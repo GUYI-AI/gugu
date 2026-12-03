@@ -1,7 +1,7 @@
 import { useState, type FormEvent, type KeyboardEvent, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Eye, EyeOff, Server } from '@/lib/icons'
-import type { ServerSshInstallPrompt } from '../../../lib/serverSshInstall'
+import type { ServerSshInstallPrompt } from '../../../../shared/server-ssh-install'
 import { cn } from '../../../lib/cn'
 import { Button } from '../../ui/Button'
 import { Field } from '../../ui/Field'
@@ -28,7 +28,7 @@ const caption = 'text-[length:var(--font-caption)] leading-[1.5]'
 export type SshPromptVariant = 'inline' | 'floating'
 
 /** floating 卡片顶上那一行:哪台机器(`name`)+ 在连什么(`detail`,如 `alice@box:22`、「转发 3000 端口」)。 */
-export type SshPromptContext = { name: string; detail?: string | null }
+type SshPromptContext = { name: string; detail?: string | null }
 
 export function SshPromptCard(props: {
   prompt: ServerSshInstallPrompt
@@ -180,31 +180,19 @@ function SshPromptBody({
     )
   }
 
-  const title =
-    prompt.kind === 'password'
-      ? prompt.subject
-        ? t('devices.addServer.prompt.passwordFor', { subject: prompt.subject })
-        : t('devices.addServer.prompt.passwordTitle')
-      : prompt.kind === 'passphrase'
-        ? t('devices.addServer.prompt.passphraseTitle')
-        : t('devices.addServer.prompt.otpTitle')
+  const title = prompt.kind === 'password' && prompt.subject
+    ? t('devices.addServer.prompt.passwordFor', { subject: prompt.subject })
+    : t(`devices.addServer.prompt.${prompt.kind}Title`)
   const subtitle =
     prompt.kind === 'passphrase' && prompt.subject
       ? t('devices.addServer.prompt.passphraseFor', { subject: prompt.subject })
       : prompt.kind === 'otp'
         ? prompt.label
         : null
-  const retry =
-    prompt.retry &&
-    (prompt.kind === 'password'
-      ? t('devices.addServer.prompt.retryPassword')
-      : prompt.kind === 'passphrase'
-        ? t('devices.addServer.prompt.retryPassphrase')
-        : t('devices.addServer.prompt.retryOtp'))
+  const kindSuffix = { password: 'Password', passphrase: 'Passphrase', otp: 'Otp' } as const
+  const retry = prompt.retry && t(`devices.addServer.prompt.retry${kindSuffix[prompt.kind]}`)
   const note = prompt.kind !== 'otp' ? t('devices.addServer.prompt.secretNote') : null
-  const submit = !busy && (
-    <Button size="sm" variant="primary" type="submit">{t('devices.addServer.prompt.submit')}</Button>
-  )
+  const actions = <>{cancelButton}{!busy && <Button size="sm" variant="primary" type="submit">{t('devices.addServer.prompt.submit')}</Button>}</>
 
   const input = (
     <Field.Input
@@ -212,13 +200,7 @@ function SshPromptBody({
       variant={floating ? 'bare' : 'default'}
       type={visible ? 'text' : 'password'}
       value={value}
-      placeholder={
-        prompt.kind === 'password'
-          ? t('devices.addServer.prompt.placeholderPassword')
-          : prompt.kind === 'passphrase'
-            ? t('devices.addServer.prompt.placeholderPassphrase')
-            : t('devices.addServer.prompt.placeholderOtp')
-      }
+      placeholder={t(`devices.addServer.prompt.placeholder${kindSuffix[prompt.kind]}`)}
       disabled={busy}
       spellCheck={false}
       autoCapitalize="off"
@@ -278,12 +260,7 @@ function SshPromptBody({
         testId={`add-server-prompt-${prompt.kind}`}
         onKeyDown={onEscape}
         status={connecting || note}
-        actions={
-          <>
-            {cancelButton}
-            {submit}
-          </>
-        }
+        actions={actions}
       >
         <Field.Root className="gap-1">
           <Field.Label className={cn(text, 'font-semibold text-[var(--fg)]')}>{title}</Field.Label>
@@ -318,12 +295,7 @@ function SshPromptBody({
       {keyOption}
       {/* 添加机器:不要了就点底下那颗「取消」(整次安装一起停);那里 ❌ 再摆一颗意思不同的「取消」。 */}
       <div className={cn(caption, 'flex items-center justify-end gap-2 text-[var(--faint-fg)]')}>
-        {connecting || (
-          <>
-            {cancelButton}
-            {submit}
-          </>
-        )}
+        {connecting || actions}
       </div>
     </form>
   )

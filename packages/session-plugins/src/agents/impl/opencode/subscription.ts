@@ -30,7 +30,7 @@ import {
  */
 const AUTH_PATH = '.local/share/opencode/auth.json';
 const RELOCATION_VARS = ['XDG_DATA_HOME'];
-export const OPENCODE_CONSOLE_URL = 'https://opencode.ai/auth';
+const OPENCODE_CONSOLE_URL = 'https://opencode.ai/auth';
 
 const PROVIDER_NAMES: Record<string, string> = {
   'opencode-go': 'OpenCode Go',
@@ -42,7 +42,7 @@ const PROVIDER_NAMES: Record<string, string> = {
   google: 'Google',
 };
 
-export async function readOpencodePlan(ctx: AgentAuthContext): Promise<SubscriptionPlanReading> {
+async function readOpencodePlan(ctx: AgentAuthContext): Promise<SubscriptionPlanReading> {
   const relocated = relocatedAway(ctx, RELOCATION_VARS);
   if (relocated) return relocatedReading(relocated);
 
@@ -67,7 +67,7 @@ export async function readOpencodePlan(ctx: AgentAuthContext): Promise<Subscript
   return { payer: 'api-key', via };
 }
 
-export async function readOpencodeUsage(
+async function readOpencodeUsage(
   _ctx: AgentAuthContext,
   plan: SubscriptionPlanReading
 ): Promise<SubscriptionUsageReading> {

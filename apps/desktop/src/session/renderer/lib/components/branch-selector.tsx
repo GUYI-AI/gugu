@@ -210,7 +210,7 @@ export function BranchSelector({
           }
         />
         <ComboboxList>
-          {(item) => (
+          {(item: (typeof options)[number]) => (
             <ComboboxItem value={item} disabled={item.disabled}>
               {item.label}
             </ComboboxItem>

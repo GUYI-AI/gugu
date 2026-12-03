@@ -1,0 +1,237 @@
+// @vitest-environment jsdom
+import { act } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { ChatItem } from '@gugu/core/shared/types/chat';
+
+Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+
+/**
+ * Opening a file never moves the person out of the conversation they asked it in (gugu-dev#1855). A topic shares its
+ * source group's folder: a file of that folder asked for from the topic — by a message, or by an App page drawn in the
+ * topic (`gugu.openLink`, a Markdown image) — shows in the topic. Only an open asked nowhere (a banner, a URL from the OS)
+ * brings the file's own chat up.
+ */
+const GROUP = '10000000-0000-4000-8000-000000000001';
+const TOPIC = '20000000-0000-4000-8000-000000000002';
+const OTHER = '30000000-0000-4000-8000-000000000003';
+const ITEM = '40000000-0000-4000-8000-000000000004';
+const state = vi.hoisted(() => ({
+  fileChat: '',
+  fileLookup: vi.fn(),
+  fileLookupPending: null as Promise<void> | null,
+}));
+vi.mock('@/components/appSlot/appsHere', () => ({
+  appsHere: {
+    groupFileOpener: async (request: { itemId: string }) => {
+      state.fileLookup(request);
+      if (state.fileLookupPending) await state.fileLookupPending;
+      return {
+        success: true,
+        data: { chatId: state.fileChat, itemId: request.itemId, name: 'gradient.png', typedName: 'gradient.png', file: { contentType: 'image/png' }, choice: { kind: 'none' } },
+      };
+    },
+  },
+}));
+
+const { readableTopic } = await import('@/lib/readableTopic');
+const { useLinkNavigation } = await import('@/hooks/useLinkNavigation');
+const { chatShowingFile, openLinkTarget, openWithPlace, OPEN_LINK_TARGET, OpenSuperseded } = await import('@/lib/guguLinks');
+const { APP_OPEN_WITH_EVENT } = await import('@/session/shared/extensions/app-runtime-protocol');
+const { applyAppHostAction } = await import('@renderer/features/apps/host-action-handlers');
+
+const chats = [
+  { id: GROUP, kind: 'group', source_chat_id: null },
+  { id: TOPIC, kind: 'topic', source_chat_id: GROUP },
+  { id: OTHER, kind: 'group', source_chat_id: null },
+] as unknown as ChatItem[];
+const folderOf = (id: string) => { const row = chats.find((chat) => chat.id === id); return row ? (row.kind === 'topic' ? row.source_chat_id ?? null : row.id) : null; };
+
+describe('chatShowingFile', () => {
+  it('shows a file where it was asked when that chat shows its folder, else in its own chat', () => {
+    expect(chatShowingFile(TOPIC, GROUP, folderOf)).toBe(TOPIC);
+    expect(chatShowingFile(GROUP, GROUP, folderOf)).toBe(GROUP);
+    // Another chat's file (a forwarded one), or asked nowhere: its own chat comes up.
+    expect(chatShowingFile(OTHER, GROUP, folderOf)).toBe(GROUP);
+    expect(chatShowingFile(undefined, GROUP, folderOf)).toBe(GROUP);
+  });
+});
+
+describe("a page's files.openWith answer", () => {
+  it('shows in the chat the page is drawn in when that chat shows the folder, with the asking tab', () => {
+    expect(openWithPlace({ askedIn: TOPIC, chatId: GROUP, from: 'tab-1' }, folderOf)).toEqual({ chatId: TOPIC, from: 'tab-1' });
+    // Another chat's file: that chat comes up, and the asking tab (a tab of the topic) does not go with it.
+    expect(openWithPlace({ askedIn: TOPIC, chatId: OTHER, from: 'tab-1' }, folderOf)).toEqual({ chatId: OTHER });
+    // A page in no chat (an App's own page, a session's tab): the file's chat.
+    expect(openWithPlace({ chatId: GROUP }, folderOf)).toEqual({ chatId: GROUP });
+  });
+
+  it("names the chat of a message's card that asked (no panel tab: its origin's chat)", async () => {
+    const seen: unknown[] = [];
+    const listener = (event: Event) => { seen.push((event as CustomEvent).detail); };
+    window.addEventListener(APP_OPEN_WITH_EVENT, listener);
+    try {
+      const detail = { chatId: GROUP, itemId: ITEM, name: 'gradient.png', typedName: 'gradient.png', file: { contentType: 'image/png' }, choice: { kind: 'none' } };
+      await applyAppHostAction({ origin: { pageId: null, extensionId: 'cards', sessionId: null, tabId: 'widget:w1', chatId: TOPIC }, action: { kind: 'openWith', detail } as never });
+    } finally { window.removeEventListener(APP_OPEN_WITH_EVENT, listener); }
+    expect(seen).toEqual([expect.objectContaining({ chatId: GROUP, askedIn: TOPIC })]);
+    expect(openWithPlace(seen[0] as { askedIn?: string; chatId: string }, folderOf).chatId).toBe(TOPIC);
+  });
+});
+
+describe('opening links in the chat shell', () => {
+  let root: Root;
+  const opened = vi.fn();
+  const openChat = vi.fn();
+  const readChat = vi.fn<(id: string) => Promise<ChatItem | undefined>>();
+  const openSender = vi.fn();
+  const openApp = vi.fn();
+  const openProject = vi.fn();
+  const openOwnApp = vi.fn();
+  const sender = { id: 'fixture-sender', display_name: 'Fixture sender', avatar: null, bio: null };
+  beforeEach(async () => {
+    state.fileChat = GROUP;
+    state.fileLookupPending = null;
+    for (const mock of [state.fileLookup, opened, readChat, openChat, openSender, openApp, openProject, openOwnApp]) mock.mockReset();
+    function Shell() {
+      useLinkNavigation({
+        ownerId: 'owner', chats: () => chats, contacts: () => [sender], readChat,
+        openChat, openSender, openFile: (chatId) => { opened(chatId); }, openApp, openProject, openOwnApp,
+      });
+      return null;
+    }
+    root = createRoot(document.createElement('div'));
+    await act(async () => { root.render(<Shell />); });
+  });
+  afterEach(() => act(() => root.unmount()));
+
+
+  it('opens a readable topic missing from the inbox without waiting for its list row', async () => {
+    const id = '50000000-0000-4000-8000-000000000005';
+    const lookup = vi.spyOn(readableTopic, 'reread').mockResolvedValue({ ...chats[1]!, id });
+    readChat.mockRejectedValue(new Error('list read timed out'));
+    try {
+      await openLinkTarget({ kind: 'chat', chatId: id });
+      expect(lookup).toHaveBeenCalledWith(id);
+      expect(readChat).not.toHaveBeenCalled();
+      expect(openChat).toHaveBeenCalledWith(id, false);
+    } finally { lookup.mockRestore(); }
+  });
+
+  it('still opens a joined conversation when the topic lookup fails', async () => {
+    const id = '50000000-0000-4000-8000-000000000005';
+    const lookup = vi.spyOn(readableTopic, 'reread').mockRejectedValue(new Error('read failed'));
+    readChat.mockResolvedValue({ ...chats[0]!, id });
+    try {
+      await openLinkTarget({ kind: 'chat', chatId: id });
+      expect(openChat).toHaveBeenCalledWith(id, false);
+    } finally { lookup.mockRestore(); }
+  });
+
+  it('keeps a missing reference distinct from a failed identity read', async () => {
+    const id = '50000000-0000-4000-8000-000000000005';
+    const failure = new Error('read failed');
+    const lookup = vi.spyOn(readableTopic, 'reread').mockResolvedValueOnce(null).mockRejectedValueOnce(failure);
+    try {
+      const open = () => openLinkTarget({ kind: 'chat', chatId: id });
+      const missing = await open().catch((error: Error) => error);
+      const failed = await open().catch((error: Error) => error);
+      expect(missing).toBeInstanceOf(Error);
+      expect(failed).toMatchObject({ cause: failure });
+      expect((failed as Error).message).not.toBe((missing as Error).message);
+      expect(openChat).not.toHaveBeenCalled();
+    } finally { lookup.mockRestore(); }
+  });
+
+  it('stays in the topic when an App page drawn there asks (its origin names the topic)', async () => {
+    await act(async () => {
+      await applyAppHostAction({ origin: { pageId: null, extensionId: 'workspace', sessionId: null, tabId: 'widget:md', chatId: TOPIC }, action: { kind: 'openLinkTarget', target: { kind: 'file', itemId: ITEM } } });
+    });
+    expect(opened).toHaveBeenCalledWith(TOPIC);
+  });
+
+  it('stays in the topic when a message there asks', async () => {
+    await act(async () => { await openLinkTarget({ kind: 'file', itemId: ITEM }, { message: { id: 'm', chat_id: TOPIC } as never, fileName: 'gradient.png' }); });
+    expect(opened).toHaveBeenCalledWith(TOPIC);
+  });
+
+  it("brings the file's own chat up when the open was asked nowhere (a banner, the OS)", async () => {
+    await act(async () => { await applyAppHostAction({ origin: null, action: { kind: 'openLinkTarget', target: { kind: 'file', itemId: ITEM } } }); });
+    expect(opened).toHaveBeenCalledWith(GROUP);
+  });
+
+  it("brings another chat's file up in that chat", async () => {
+    state.fileChat = OTHER;
+    await act(async () => { await openLinkTarget({ kind: 'file', itemId: ITEM }, { from: { chatId: TOPIC } }); });
+    expect(opened).toHaveBeenCalledWith(OTHER);
+  });
+
+  it('joins a second click on a pending file and resolves it in the source group', async () => {
+    const pending = Promise.withResolvers<void>();
+    state.fileLookupPending = pending.promise;
+    await act(async () => {
+      const target = { kind: 'file' as const, itemId: ITEM };
+      const first = openLinkTarget(target, { chatId: TOPIC, from: { chatId: TOPIC, tabId: 'asking-tab' } });
+      const second = openLinkTarget(target);
+      await vi.waitFor(() => expect(state.fileLookup).toHaveBeenCalledWith({ itemId: ITEM, chatId: GROUP }));
+      pending.resolve();
+      await Promise.all([first, second]);
+    });
+    expect(state.fileLookup).toHaveBeenCalledTimes(1);
+    expect(opened.mock.calls).toEqual([[TOPIC]]);
+  });
+
+  it('does not open an older file when a project navigation overtakes its reply', async () => {
+    const pending = Promise.withResolvers<void>();
+    state.fileLookupPending = pending.promise;
+    await act(async () => {
+      const first = openLinkTarget({ kind: 'file', itemId: ITEM }, { from: { chatId: TOPIC } });
+      const superseded = expect(first).rejects.toBeInstanceOf(OpenSuperseded);
+      await vi.waitFor(() => expect(state.fileLookup).toHaveBeenCalledTimes(1));
+      await openLinkTarget({ kind: 'project', projectId: 'fixture-project' });
+      pending.resolve();
+      await superseded;
+    });
+    expect(openProject).toHaveBeenCalledWith('fixture-project');
+    expect(opened).not.toHaveBeenCalled();
+  });
+
+  it('opens a sender inside the source group or beside the current layout when requested', async () => {
+    await act(async () => {
+      await expect(openLinkTarget({ kind: 'sender', userId: sender.id, sourceChatId: TOPIC })).resolves.toBe('own');
+      await expect(openLinkTarget({ kind: 'sender', userId: sender.id, sourceChatId: TOPIC, beside: true })).resolves.toBe('own');
+    });
+    expect(openSender.mock.calls).toEqual([[sender, GROUP], [sender, undefined, true]]);
+  });
+
+  it('reports the placement of an App link using the requested tab', async () => {
+    const app = { kind: 'app' as const, extensionId: 'fixture-app', tab: 'detail', path: '', query: {} };
+    await act(async () => {
+      await expect(openLinkTarget({ ...app, place: null })).resolves.toBe('own');
+      await expect(openLinkTarget({ ...app, place: { chat: TOPIC } })).resolves.toEqual({ chat: TOPIC });
+    });
+    expect(openOwnApp).toHaveBeenCalledWith('fixture-app', 'detail');
+    expect(openApp).toHaveBeenCalledWith(TOPIC, 'fixture-app', 'detail');
+  });
+
+  it('propagates a beside request when opening a plain conversation', async () => {
+    await act(async () => { await openLinkTarget({ kind: 'chat', chatId: TOPIC, beside: true }); });
+    expect(openChat).toHaveBeenCalledWith(TOPIC, true);
+  });
+});
+
+describe("the phone's App page link", () => {
+  it("is handed to the window as the page's own action, so it opens where the page is", async () => {
+    const { openPhoneLink } = await import('@/components/appSlot/phoneAppHost');
+    const asker = vi.fn(async () => undefined);
+    const seen = vi.fn();
+    // The window's shell, had the link come to it without the page: it answers, so a regression fails here, not by timing out.
+    const listener = (event: Event) => { seen(); event.preventDefault(); (event as CustomEvent<{ resolve(): void }>).detail.resolve(); };
+    window.addEventListener(OPEN_LINK_TARGET, listener);
+    try {
+      await openPhoneLink(`gugu-file://${ITEM}`, undefined, asker);
+    } finally { window.removeEventListener(OPEN_LINK_TARGET, listener); }
+    expect(asker).toHaveBeenCalledWith({ kind: 'openLinkTarget', target: { kind: 'file', itemId: ITEM } });
+    expect(seen).not.toHaveBeenCalled();
+  });
+});

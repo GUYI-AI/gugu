@@ -10,11 +10,14 @@ import { i18n } from '@/i18n'
 import '@/i18n/registerMessagingCatalog'
 import { readFileSync } from 'node:fs'
 
+const copy = vi.hoisted(() => vi.fn(async (_text: string) => {}))
+vi.mock('@/lib/copyTextWithFeedback', () => ({ copyTextWithFeedback: copy }))
 vi.mock('@/platform', () => ({ platform: { kind: 'web' } }))
 ;(globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
 let host: HTMLDivElement, root: Root
 beforeEach(() => {
+  copy.mockClear()
   host = document.createElement('div')
   document.body.append(host)
   root = createRoot(host)
@@ -26,7 +29,7 @@ afterEach(async () => {
 })
 
 const file = { name: 'notes.txt', target: '/home/me/notes.txt' }
-/** A chat's text preview on a phone (no annotation editor): Copy · Cite, the cite handed to `cite`. */
+/** A chat's text preview on a phone (no annotation editor): Copy only. */
 const selectable = (cite = vi.fn()) => ({ conversation: { kind: 'chat' as const, chatId: 'group-1' }, file, cite, sends: false })
 
 async function markdown(content: string) {
@@ -71,6 +74,19 @@ describe('file source ranges', () => {
     expect(fileTextRange(host, range, content, 'markdown')).toEqual({ startLine: 1, endLine: 1, text: 'still first' })
     range.selectNodeContents(second)
     expect(fileTextRange(host, range, content, 'markdown')).toEqual({ startLine: 2, endLine: 2, text: 'second' })
+  })
+
+  it('does not count the newlines around a loose list item\'s paragraph as source lines', async () => {
+    const content = 'x\n\n- first item text\n\n  ![pic](a.png)\n- next'
+    await markdown(content)
+    const words = [...host.querySelectorAll('span[data-file-source-start]')].find(span => span.textContent === 'first item text')!
+    const item = words.closest('li')!
+    const after = [...item.childNodes].filter(node => node.nodeType === Node.TEXT_NODE)[1] as Text
+    expect(after.data).toBe('\n')
+    const range = document.createRange()
+    range.setStart(words.firstChild!, 0)
+    range.setEnd(after, after.length)
+    expect(fileTextRange(host, range, content, 'markdown')).toMatchObject({ startLine: 3, endLine: 3 })
   })
 
   it('excludes the untouched next line at an end boundary and keeps code text without line numbers', async () => {
@@ -124,7 +140,7 @@ describe('file source ranges', () => {
   })
 })
 
-it('cites each selected range on its own, as many times as asked', async () => {
+it('copies each selected range on its own, as many times as asked', async () => {
   const onCite = vi.fn()
   await act(async () => root.render(createElement(FileTextContent, { content: 'first\nsecond\nthird', kind: 'text', selectable: selectable(onCite) })))
   for (const line of [2, 3]) {
@@ -138,16 +154,17 @@ it('cites each selected range on its own, as many times as asked', async () => {
     })
     await act(async () => { await new Promise(resolve => requestAnimationFrame(resolve)) })
     const buttons = document.querySelectorAll<HTMLButtonElement>('.gugu-selection-menu button')
-    expect([...buttons].map(button => button.dataset.fileSelectionAction)).toEqual(['copy', 'cite'])
+    expect([...buttons].map(button => button.dataset.fileSelectionAction)).toEqual(['copy'])
     expect(document.querySelector('.gugu-selection-menu input')).toBeNull()
-    await act(async () => buttons[1].click())
-    expect(onCite).toHaveBeenLastCalledWith(selectionCite(selectable().conversation, file, { text: line === 2 ? 'second' : 'third', places: [{ at: { lines: `${line}` } }], code: true }))
+    await act(async () => buttons[0].click())
+    expect(copy).toHaveBeenLastCalledWith(line === 2 ? 'second' : 'third')
     expect(document.querySelector('.gugu-selection-menu')).toBeNull()
   }
-  expect(onCite).toHaveBeenCalledTimes(2)
+  expect(copy).toHaveBeenCalledTimes(2)
+  expect(onCite).not.toHaveBeenCalled()
 })
 
-it('cites a code gutter range, including the empty final source line', async () => {
+it('copies a code gutter range, including the empty final source line', async () => {
   const onCite = vi.fn()
   await act(async () => root.render(createElement(FileTextContent, { content: 'one\n', kind: 'text', selectable: selectable(onCite) })))
   const gutter = host.querySelectorAll<HTMLButtonElement>('.gg-file-line-number')
@@ -157,8 +174,60 @@ it('cites a code gutter range, including the empty final source line', async () 
     document.dispatchEvent(new Event('selectionchange'))
     await new Promise(resolve => requestAnimationFrame(resolve))
   })
-  await act(async () => document.querySelector<HTMLButtonElement>('.gugu-selection-menu [data-file-selection-action="cite"]')!.click())
-  expect(onCite).toHaveBeenCalledWith(selectionCite(selectable().conversation, file, { text: 'one\n', places: [{ at: { lines: '1-2' } }], code: true }))
+  await act(async () => document.querySelector<HTMLButtonElement>('.gugu-selection-menu [data-file-selection-action="copy"]')!.click())
+  expect(copy).toHaveBeenCalledWith('one\n')
+  expect(onCite).not.toHaveBeenCalled()
+})
+
+it('waits for the pointer to settle before offering to copy a native selection', async () => {
+  await act(async () => root.render(createElement(FileTextContent, { content: 'one\ntwo', kind: 'text', selectable: selectable() })))
+  const line = host.querySelector('[data-file-line="2"]')!
+  const range = document.createRange()
+  range.selectNodeContents(line)
+  await act(async () => {
+    line.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, button: 0 }))
+    document.getSelection()?.addRange(range)
+    document.dispatchEvent(new Event('selectionchange'))
+    await new Promise(resolve => requestAnimationFrame(resolve))
+  })
+  expect(document.querySelector('.gugu-selection-menu')).toBeNull()
+
+  await act(async () => {
+    document.dispatchEvent(new MouseEvent('pointerup', { bubbles: true, button: 0 }))
+    await new Promise(resolve => requestAnimationFrame(resolve))
+  })
+  const copyButton = document.querySelector<HTMLButtonElement>('.gugu-selection-menu [data-file-selection-action="copy"]')
+  expect(copyButton).not.toBeNull()
+  await act(async () => copyButton!.click())
+  expect(copy).toHaveBeenCalledWith('two')
+})
+
+it('drops the selection menu when the native range moves outside the preview', async () => {
+  await act(async () => root.render(createElement(FileTextContent, { content: 'one', kind: 'text', selectable: selectable() })))
+  const range = document.createRange()
+  range.selectNodeContents(host.querySelector('[data-file-line="1"]')!)
+  await act(async () => {
+    document.getSelection()?.addRange(range)
+    document.dispatchEvent(new Event('selectionchange'))
+    await new Promise(resolve => requestAnimationFrame(resolve))
+  })
+  expect(document.querySelector('.gugu-selection-menu')).not.toBeNull()
+
+  const elsewhere = document.createElement('p')
+  elsewhere.textContent = 'outside'
+  document.body.append(elsewhere)
+  try {
+    range.selectNodeContents(elsewhere)
+    await act(async () => {
+      document.getSelection()?.removeAllRanges()
+      document.getSelection()?.addRange(range)
+      document.dispatchEvent(new Event('selectionchange'))
+      await new Promise(resolve => requestAnimationFrame(resolve))
+    })
+    expect(document.querySelector('.gugu-selection-menu')).toBeNull()
+  } finally {
+    elsewhere.remove()
+  }
 })
 
 it('says a place and quotes code as the Files App does, word for word', async () => {
@@ -174,10 +243,10 @@ it('says a place and quotes code as the Files App does, word for word', async ()
 })
 
 it("a chat file's words picked without places (a JSON view's lines are not the file's) are quoted beside its pill", () => {
-  const chatFile = { name: 'cfg.json', target: 'gugu-file://0b6d3a52-5a3e-4b70-9f0e-1d2c3b4a5f71?v=2' }
+  const chatFile = { name: 'cfg.json', target: 'gugu-file://0b6d3a52-5a3e-4b70-9f0e-1d2c3b4a5f71' }
   const cite = selectionCite({ kind: 'chat', chatId: 'group-1' }, chatFile, { places: [], text: '"a": 1', code: true })
   expect(cite.quote).toBe(selectedTextQuote({ text: '"a": 1', code: true }))
-  expect(cite.refs).toEqual([{ label: 'cfg.json', link: 'gugu-file://0b6d3a52-5a3e-4b70-9f0e-1d2c3b4a5f71?v=2' }])
+  expect(cite.refs).toEqual([{ label: 'cfg.json', link: 'gugu-file://0b6d3a52-5a3e-4b70-9f0e-1d2c3b4a5f71' }])
   expect(cite.draft.startsWith(cite.quote)).toBe(true)
   // The file whole (Quote File): its pill alone.
   expect(selectionCite({ kind: 'chat', chatId: 'group-1' }, chatFile, { places: [] }).quote).toBe('')

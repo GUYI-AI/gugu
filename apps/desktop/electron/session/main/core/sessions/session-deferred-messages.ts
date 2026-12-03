@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { sessionBootTasks } from '../boot-tasks';
 import { and, asc, eq, sql } from 'drizzle-orm';
 import { db } from '@main/db/client';
@@ -7,7 +8,8 @@ import { getSessionMessageRouter } from './session-message-router';
 
 /**
  * 附带(defer:推迟到对方下次进入运行中时再送;App 的 `dispatch(…, { to: { agent }, delivery: 'defer' })`,owner 10-09「直接用"进入运行中"这个事件不就得了」):一次普通的 session-direct 发送,
- * ACP 通信输入在准入前把待附带消息拼入同一次请求；已在工作的会话与终端仍由 working 边沿投递。
+ * ACP 通信输入在准入前把待附带消息拼入同一次请求；已在工作的会话与终端仍由 working 边沿投递(ACP 会话只收 session-life 的投递,
+ * 边沿上交给 session-life 排队,#3916)。
  *
  * - 唯一的原文是 `messages` 表里的一行:content = 发送时拼好的整个信封,metadata `state: 'deferred'`(待附带)、
  *   `defer: true`、按发信方加过前缀的 `key`。会话删了它随外键级联走;归档的会话不跑,所以不发,取消归档、再跑起来照发。
@@ -20,6 +22,14 @@ import { getSessionMessageRouter } from './session-message-router';
  */
 
 type DeferredMetadata = { kind: 'session-direct'; state: string; defer: true; key?: string; nativeReceiptId?: string };
+
+/**
+ * An ACP session takes messages only through session-life (#3916): the router refuses to inject into one. The owner's
+ * enqueue is handed in at install, so a flush passes such a row to session-life like any session-direct send. Its state
+ * there says what became of it. Not installed (headless tests) = the row stays deferred.
+ */
+type LifeEnqueue = (input: { sessionId: string; messageId: string; text: string }) => 'queued' | 'dispatching' | 'accepted' | 'failed' | 'unknown';
+let lifeEnqueue: LifeEnqueue | null = null;
 
 const flushes = new Map<string, Promise<void>>();
 const admissions = new Map<string, Promise<void>>();
@@ -66,6 +76,15 @@ export function storeDeferredMessage(input: { sessionId: string; id: string; tex
   });
 }
 
+/**
+ * Store one for the session, then deliver it at once if the session is already working: the edge into working may have
+ * passed while it was being stored. Not working, it waits for the next edge; the session is not woken for it.
+ */
+export function deferToSession(input: { sessionId: string; id: string; text: string; key?: string }): void {
+  storeDeferredMessage(input);
+  if (sessionIsWorking(input.sessionId)) void flushDeferredMessages(input.sessionId);
+}
+
 function setState(id: string, from: string, to: string, extra: Partial<DeferredMetadata> = {}): boolean {
   const [row] = db.select({ metadata: messages.metadata }).from(messages).where(eq(messages.id, id)).limit(1).all();
   const parsed = metadataOf(row?.metadata ?? null);
@@ -77,25 +96,26 @@ function setState(id: string, from: string, to: string, extra: Partial<DeferredM
   return result.changes === 1;
 }
 
+/** This session's waiting deferred messages, oldest first. */
+function waitingDeferredMessages(sessionId: string) {
+  return db.select({ id: messages.id, content: messages.content }).from(messages).where(and(
+    eq(messages.sessionId, sessionId), sql`json_extract(${messages.metadata}, '$.defer') = 1`,
+    sql`json_extract(${messages.metadata}, '$.state') = 'deferred'`,
+  )).orderBy(asc(messages.timestamp), asc(sql`rowid`)).all();
+}
+
 /** 投完挂着的;`true` = 有一条没投进去、退回了待附带。 */
 async function flushNow(sessionId: string): Promise<boolean> {
+  const [session] = db.select({ runtime: sessions.runtime }).from(sessions).where(eq(sessions.id, sessionId)).limit(1).all();
+  const pending = waitingDeferredMessages(sessionId);
+  if (session?.runtime === 'acp') return handToLife(sessionId, pending);
   const router = getSessionMessageRouter();
   if (!router) return false;
-  const [session] = db.select({ runtime: sessions.runtime }).from(sessions).where(eq(sessions.id, sessionId)).limit(1).all();
-  const pending = db.select({ id: messages.id, content: messages.content })
-    .from(messages)
-    .where(and(
-      eq(messages.sessionId, sessionId),
-      sql`json_extract(${messages.metadata}, '$.defer') = 1`,
-      sql`json_extract(${messages.metadata}, '$.state') = 'deferred'`,
-    ))
-    .orderBy(asc(messages.timestamp), asc(sql`rowid`))
-    .all();
   for (const row of pending) {
     if (!setState(row.id, 'deferred', 'dispatching')) continue;
     try {
-      const receipt = await router(sessionId, { id: row.id, text: row.content, kind: 'session-direct',
-        ...(session?.runtime === 'acp' ? { deferredDispatch: true as const } : {}) });
+      // The edge's own dispatch: a terminal injection must not claim (and wait on) the rows this flush is sending.
+      const receipt = await router(sessionId, { id: row.id, text: row.content, kind: 'session-direct', deferredDispatch: true });
       if (receipt.status === 'accepted') {
         setState(row.id, 'dispatching', 'accepted', receipt.nativeReceiptId ? { nativeReceiptId: receipt.nativeReceiptId } : {});
         continue;
@@ -109,6 +129,30 @@ async function flushNow(sessionId: string): Promise<boolean> {
       log.warn('deferred message delivery failed', { sessionId, messageId: row.id, state, error: String(error) });
       return true;
     }
+  }
+  return false;
+}
+
+/** ACP: each waiting row goes to session-life under a fresh message id (session-life writes its own message row). */
+function handToLife(sessionId: string, pending: ReturnType<typeof waitingDeferredMessages>): boolean {
+  if (!lifeEnqueue) return pending.length > 0;
+  for (const row of pending) {
+    if (!setState(row.id, 'deferred', 'dispatching')) continue;
+    let state: ReturnType<LifeEnqueue>;
+    try {
+      state = lifeEnqueue({ sessionId, messageId: randomUUID(), text: row.content });
+    } catch (error) {
+      // Refused before anything was written: it waits for the next time.
+      setState(row.id, 'dispatching', 'deferred');
+      log.warn('deferred message hand-off to session-life refused; kept for the next time', { sessionId, messageId: row.id, error: String(error) });
+      return true;
+    }
+    if (state === 'failed' || state === 'unknown') {
+      setState(row.id, 'dispatching', 'outcome-unknown');
+      log.warn('deferred message hand-off to session-life did not land', { sessionId, messageId: row.id, state });
+      return true;
+    }
+    setState(row.id, 'dispatching', 'accepted');
   }
   return false;
 }
@@ -150,11 +194,7 @@ export async function withDeferredMessagesBeforeAdmission<T extends { declined: 
   const current = previous.catch(() => undefined).then(async () => {
     await deferredMessagesSettled(sessionId);
     const claimed = db.transaction(() => {
-      const waiting = db.select({ id: messages.id, content: messages.content }).from(messages).where(and(
-        eq(messages.sessionId, sessionId), sql`json_extract(${messages.metadata}, '$.defer') = 1`,
-        sql`json_extract(${messages.metadata}, '$.state') = 'deferred'`,
-      )).orderBy(asc(messages.timestamp), asc(sql`rowid`)).all();
-      return waiting.filter(row => setState(row.id, 'deferred', 'dispatching'));
+      return waitingDeferredMessages(sessionId).filter(row => setState(row.id, 'deferred', 'dispatching'));
     });
     const prompt = [...claimed.map(row => row.content), text].join('\n\n');
     try {
@@ -202,7 +242,8 @@ export function claimInterruptedDeferredMessages(): number {
  */
 export function installDeferredMessageDelivery(writer: {
   on(event: 'agent:status', cb: (change: { sessionId: string; reading: { status: string } | null }) => void): () => void;
-}): () => void {
+}, life: { enqueue: LifeEnqueue }): () => void {
+  lifeEnqueue = life.enqueue;
   const last = new Map<string, string | null>();
   /** 这一段运行中有一条没投进去:下一次发布时再冲。 */
   const retry = new Set<string>();

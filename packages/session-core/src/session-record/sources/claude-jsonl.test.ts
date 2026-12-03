@@ -71,6 +71,32 @@ function start(source: SessionRecordSource): Promise<ContentEntry[]> {
 }
 
 describe('claude jsonl 记录源', () => {
+  it.each([
+    { status: 'failed', state: 'failed' },
+    { status: 'killed', state: 'stopped' },
+  ])('correlates $status background notifications only with a task launched in the record', async ({ status, state }) => {
+    const userLine = (uuid: string, content: unknown, extra: Record<string, unknown> = {}) =>
+      JSON.stringify({ uuid, type: 'user', sessionId: SESSION_ID,
+        message: { role: 'user', content }, ...extra });
+    const notification = (id: string) =>
+      `<task-notification><task-id>${id}</task-id><tool-use-id>bash-call</tool-use-id><status>${status}</status></task-notification>`;
+    const { root } = await stage([
+      userLine('other-done', notification('other')),
+      userLine('invalid-start', [{ type: 'tool_result', content: 'missing call id' }], { toolUseResult: { backgroundTaskId: 'invalid' } }),
+      userLine('invalid-done', notification('invalid')),
+      userLine('task-start', [{ type: 'tool_result', tool_use_id: 'bash-call', content: 'started' }], { toolUseResult: { backgroundTaskId: 'active' } }),
+      userLine('task-done', notification('active')),
+    ]);
+    const source = createClaudeJsonlSource({ harness: 'claude', providerSessionId: SESSION_ID, roots: [root] }, { readMode: 'snapshot' });
+
+    const taskEvents = (await startAll(source)).map(entry => entry.event)
+      .filter(event => event?.kind === 'async_task' || event?.kind === 'async_task_state');
+    expect(taskEvents).toEqual([
+      expect.objectContaining({ kind: 'async_task', asyncTaskId: 'active', toolCallId: 'bash-call' }),
+      { kind: 'async_task_state', asyncTaskId: 'active', toolCallId: 'bash-call', state },
+    ]);
+  });
+
   it('uses a captured native fork after its parent continued, without duplicating the common prefix', async () => {
     const fixture = new URL('../__fixtures__/claude-fork-native/', import.meta.url);
     const parentId = 'e0ce6657-09cc-4b4e-b3c8-b4908b276b42';
@@ -207,6 +233,42 @@ describe('claude jsonl 记录源', () => {
     const lines = await fixtureLines();
     expect(lines.some((line) => line.includes('"isMeta":true'))).toBe(true);
     expect(lines.some((line) => line.includes('<command-name>'))).toBe(true);
+  });
+
+  // The real line shapes (claude record, 11-30): an automatic boundary names its summary line, which follows it.
+  it('reads an automatic compaction inside its turn, with its readings and summary; a /compact one is not the record\'s', async () => {
+    const line = (value: Record<string, unknown>) => JSON.stringify({ isSidechain: false, sessionId: SESSION_ID, ...value });
+    const boundary = (uuid: string, trigger: string, anchor: string, at: string) => line({ type: 'system', subtype: 'compact_boundary', uuid, parentUuid: null,
+      content: 'Conversation compacted', timestamp: at, compactMetadata: { trigger, preTokens: 668_679, postTokens: 16_042, durationMs: 91_716,
+        preservedSegment: { anchorUuid: anchor }, preservedMessages: { anchorUuid: anchor } } });
+    const summary = (uuid: string, text: string, at: string) => line({ type: 'user', uuid, isCompactSummary: true, isVisibleInTranscriptOnly: true, timestamp: at,
+      message: { role: 'user', content: text } });
+    const { root } = await stage([
+      line({ type: 'user', uuid: 'u1', timestamp: '2026-11-30T10:00:00.000Z', message: { role: 'user', content: 'refactor the parser' } }),
+      line({ type: 'assistant', uuid: 'a1', timestamp: '2026-11-30T10:00:01.000Z', message: { id: 'm1', role: 'assistant', stop_reason: 'tool_use',
+        content: [{ type: 'tool_use', id: 'call-1', name: 'Bash', input: { command: 'ls' } }] } }),
+      line({ type: 'user', uuid: 'r1', timestamp: '2026-11-30T10:00:02.000Z', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'call-1', content: 'a b' }] } }),
+      boundary('auto-boundary', 'auto', 'auto-summary', '2026-11-30T10:00:03.000Z'),
+      summary('auto-summary', 'This session is being continued… the parser keeps two call sites.', '2026-11-30T10:00:04.000Z'),
+      line({ type: 'assistant', uuid: 'a2', timestamp: '2026-11-30T10:00:05.000Z', message: { id: 'm2', role: 'assistant', stop_reason: 'end_turn',
+        content: [{ type: 'text', text: 'Continuing with the remaining two call sites' }] } }),
+      boundary('manual-boundary', 'manual', 'manual-summary', '2026-11-30T10:01:00.000Z'),
+      summary('manual-summary', 'This session is being continued… after /compact.', '2026-11-30T10:01:01.000Z'),
+    ]);
+    const entries = await startAll(createClaudeJsonlSource({ harness: 'claude', providerSessionId: SESSION_ID, roots: [root] }));
+    const turns = recordProjection(entries).turns.map((turn) => JSON.parse(turn) as { items: Array<Record<string, unknown>> });
+    const compactions = turns.flatMap((turn) => turn.items.filter((item) => item.kind === 'compaction'));
+    expect(compactions).toEqual([expect.objectContaining({ compactionId: 'auto-boundary', status: 'completed', trigger: 'automatic',
+      preTokens: 668_679, postTokens: 16_042, durationMs: 91_716, summary: 'This session is being continued… the parser keeps two call sites.' })]);
+    // Inside the turn it happened in, between the work before it and the words after it.
+    const kinds = turns[0]!.items.map((item) => item.kind);
+    expect(kinds.indexOf('compaction')).toBeGreaterThan(kinds.findIndex((kind) => String(kind).includes('tool')));
+    expect(turns[0]!.items.at(-1)).toMatchObject({ kind: 'message', role: 'assistant' });
+    // The /compact summary has no row to land on, and opens no turn of its own (an empty header after the last turn).
+    expect(turns).toHaveLength(1);
+    // Neither summary is a message anyone said.
+    expect(JSON.stringify(turns)).not.toContain('after /compact');
+    expect(turns.flatMap((turn) => turn.items).filter((item) => item.kind === 'message' && item.role === 'user')).toHaveLength(1);
   });
 
   it('canonical gugu delivery input is retained as a user message', async () => {
@@ -626,7 +688,7 @@ describe('claude jsonl 记录源', () => {
           said: 'API Error: 400 此 session 已绑定另外的ai账号，请执行/new 开启新 session' },
         { kind: 'error', reason: 'prompt_failed',
           detail: '400 {"error":{"type":"<nil>","message":"prompt is too long: 2160124 tokens > 1000000 maximum (request id: 2026110522)"},"type":"error"}',
-          said: 'prompt is too long: 2160124 tokens > 1000000 maximum (request id: 2026110522)' },
+          said: 'prompt is too long: 2160124 tokens > 1000000 maximum (request id: 2026110522) (HTTP 400)' },
         { kind: 'done', reason: 'end_turn' }
       ]);
       // The error text is the outcome's, never a reply that would fold what the agent did say into its steps.
@@ -890,6 +952,79 @@ describe('claude jsonl 记录源', () => {
       .filter((update) => (update.kind === 'message' && update.role === 'user'))
       .map((update) => (update as { text?: string }).text ?? '');
     expect(userTexts.some((text) => text.includes('interrupted by user'))).toBe(false);
+  });
+
+  // Claude writes a `/compact` the person ran after the compaction: its boundary, the summary, a caveat, the command
+  // line, the command's output. That command line is the turn: the person's `/compact`, the compaction, the end.
+  it('reads a /compact the person ran as a turn of its own: their words, the compaction, its end', async () => {
+    const lines = await fixtureLines();
+    const at = (s: number) => `2026-09-15T11:51:${String(s).padStart(2, '0')}.000Z`;
+    const line = (uuid: string, s: number, fields: Record<string, unknown>) => JSON.stringify({ isSidechain: false, uuid, timestamp: at(s), sessionId: SESSION_ID, ...fields });
+    const compact = [
+      line('c0000000-0000-4000-8000-000000000001', 1, { parentUuid: null, type: 'system', subtype: 'compact_boundary', content: 'Conversation compacted',
+        compactMetadata: { trigger: 'manual', preTokens: 33832, postTokens: 2888, durationMs: 12000 } }),
+      line('c0000000-0000-4000-8000-000000000002', 2, { parentUuid: 'c0000000-0000-4000-8000-000000000001', type: 'user', isCompactSummary: true,
+        message: { role: 'user', content: 'This session is being continued from a previous conversation.' } }),
+      line('c0000000-0000-4000-8000-000000000003', 3, { parentUuid: 'c0000000-0000-4000-8000-000000000002', type: 'user', isMeta: true,
+        message: { role: 'user', content: '<local-command-caveat>Caveat: the command below was run directly.</local-command-caveat>' } }),
+      line('c0000000-0000-4000-8000-000000000004', 4, { parentUuid: 'c0000000-0000-4000-8000-000000000003', type: 'user',
+        message: { role: 'user', content: '<command-name>/compact</command-name>\n            <command-message>compact</command-message>\n            <command-args></command-args>' } }),
+      line('c0000000-0000-4000-8000-000000000005', 5, { parentUuid: 'c0000000-0000-4000-8000-000000000004', type: 'user',
+        message: { role: 'user', content: '<local-command-stdout>Compacted secret-ish output</local-command-stdout>' } }),
+    ];
+    const { root } = await stage([...lines, ...compact]);
+    const all = await startAll(createClaudeJsonlSource({ harness: 'claude', providerSessionId: SESSION_ID, roots: [root] }));
+    const tail = all.filter((entry) => entry.key.includes('c0000000-'));
+    expect(tail.map((entry) => entry.event?.kind ?? entry.boundary?.kind)).toEqual(['message', 'compaction', 'turn_end']);
+    expect(tail[0]!.event).toMatchObject({ kind: 'message', role: 'user', text: '/compact' });
+    // The summary Claude wrote is the compaction's, not a line anyone said.
+    expect(tail[1]!.event).toMatchObject({ kind: 'compaction', status: 'completed', trigger: 'manual', durationMs: 12000,
+      summary: 'This session is being continued from a previous conversation.' });
+    // The turn starts when the compaction began (its end less its duration), not when Claude wrote the command line.
+    expect(tail[0]!.at).toBe(Date.parse(at(1)) - 12000);
+    expect(tail.every((entry) => entry.key.includes('c0000000-0000-4000-8000-000000000004'))).toBe(true);
+    // Negative control: the summary, the caveat and the command's output are no one's words.
+    expect(JSON.stringify(all)).not.toContain('secret-ish');
+    expect(all.filter((entry) => entry.event?.kind === 'message' && JSON.stringify(entry.event).includes('being continued'))).toEqual([]);
+  });
+
+  // A `/compact` Claude turned down ("Not enough messages to compact."): a caveat, the command line, the command's output,
+  // no compaction. The turn still ends where Claude answered it, so it does not stay open.
+  it('reads a /compact Claude turned down as a finished turn of the person\'s /compact, its compaction failed', async () => {
+    const lines = await fixtureLines();
+    const at = (s: number) => `2026-09-15T11:52:${String(s).padStart(2, '0')}.000Z`;
+    const line = (uuid: string, s: number, fields: Record<string, unknown>) => JSON.stringify({ isSidechain: false, uuid, timestamp: at(s), sessionId: SESSION_ID, ...fields });
+    const refused = [
+      line('d0000000-0000-4000-8000-000000000001', 1, { parentUuid: null, type: 'user', isMeta: true,
+        message: { role: 'user', content: '<local-command-caveat>Caveat: the command below was run directly.</local-command-caveat>' } }),
+      line('d0000000-0000-4000-8000-000000000002', 1, { parentUuid: 'd0000000-0000-4000-8000-000000000001', type: 'user',
+        message: { role: 'user', content: '<command-name>/compact</command-name>\n            <command-message>compact</command-message>\n            <command-args></command-args>' } }),
+      line('d0000000-0000-4000-8000-000000000003', 1, { parentUuid: 'd0000000-0000-4000-8000-000000000002', type: 'system', subtype: 'local_command',
+        content: '<local-command-stdout>Not enough messages to compact.</local-command-stdout>' }),
+    ];
+    const { root } = await stage([...lines, ...refused]);
+    const all = await startAll(createClaudeJsonlSource({ harness: 'claude', providerSessionId: SESSION_ID, roots: [root] }));
+    const tail = all.filter((entry) => entry.key.includes('d0000000-'));
+    expect(tail.map((entry) => entry.event?.kind ?? entry.boundary?.kind)).toEqual(['message', 'compaction', 'turn_end']);
+    expect(tail[0]!.event).toMatchObject({ kind: 'message', role: 'user', text: '/compact' });
+    // Live shows the failed row (the adapter's compaction_update); a reload reads the same from Claude's answer.
+    expect(tail[1]!.event).toMatchObject({ kind: 'compaction', compactionId: 'd0000000-0000-4000-8000-000000000002', status: 'failed', trigger: 'manual',
+      error: 'Not enough messages to compact.' });
+    expect(tail[2]!.boundary).toMatchObject({ kind: 'turn_end', messageId: 'd0000000-0000-4000-8000-000000000002' });
+    // Negative control: a `/compact` line that meets anything but its output (the fixture's line 9) stays unread.
+    expect(all.some((entry) => entry.key.includes('3006f53b') && entry.event?.kind === 'message' && (entry.event as { text?: string }).text === '/compact')).toBe(false);
+  });
+
+  it('reads a compaction Claude ran on its own where it ran, in the turn it ran in', async () => {
+    const lines = await fixtureLines();
+    const auto = JSON.stringify({ parentUuid: null, isSidechain: false, type: 'system', subtype: 'compact_boundary', content: 'Conversation compacted',
+      compactMetadata: { trigger: 'auto', preTokens: 180000, postTokens: 9000 }, uuid: 'a0000000-0000-4000-8000-000000000001',
+      timestamp: '2026-09-15T11:52:00.000Z', sessionId: SESSION_ID });
+    const { root } = await stage([...lines, auto]);
+    const all = await startAll(createClaudeJsonlSource({ harness: 'claude', providerSessionId: SESSION_ID, roots: [root] }));
+    const tail = all.filter((entry) => entry.key.includes('a0000000-'));
+    expect(tail.map((entry) => entry.event)).toEqual([expect.objectContaining({ kind: 'compaction', compactionId: 'a0000000-0000-4000-8000-000000000001',
+      status: 'completed', trigger: 'automatic', preTokens: 180000, postTokens: 9000 })]);
   });
 
   it('stop_reason 收尾：end_turn 出边界，tool_use 不出（否则一轮被切成好几轮）', async () => {

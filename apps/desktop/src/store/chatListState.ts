@@ -4,7 +4,7 @@ import type { ChatItem } from '@gugu/core/shared/types/chat'
 /** One list owner for projection, functional patches, rollback and deletion.
  * React subscribes to this value; there is no layout-effect mirror to reconcile.
  */
-export function createChatListState(initial: ChatItem[] = []) {
+function createChatListState(initial: ChatItem[] = []) {
   let rows = initial
   const listeners = new Set<() => void>()
   const set: Dispatch<SetStateAction<ChatItem[]>> = update => {

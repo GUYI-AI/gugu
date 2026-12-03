@@ -18,10 +18,18 @@ import { useLocale } from '@/i18n'
 import { translateSessionMessage } from '@renderer/localization/locale-store'
 import { annotatedSend, sessionAnnotations, type SessionAnnotation } from '@renderer/features/sessions/annotations/session-annotations'
 
+type SendSubmission = {
+  id: string
+  revision: object
+  annotations?: readonly SessionAnnotation[]
+  destination: string
+  failure: ReturnType<typeof messageFailureNotice>
+}
+
 /** Chat delivery owns recipients and rollback; the shared editor only submits its document. */
 export function useChatMessageSend(props: ChatMessageComposerProps, draft: ChatDraft, members: MentionCandidate[], activeMentionTargets: MentionTarget[], inputRef: RefObject<HTMLElement | null>, mobile = false) {
-  const { onSend, beforeSend, onSendAttachments, quoteContent, onQuoteConsumed, chatId, currentUserId, isGroupChat, disabled, disabledReason, whisperTarget, onExitWhisper } = props
-  const { text, attachments, clear, flush, setMentionTargets, setAttachments, persistTo } = draft
+  const { onSend, beforeSend, onSendAttachments, quoteContent, onQuoteConsumed, chatId, currentUserId, isGroupChat, disabled, disabledReason, whisperTarget, onExitWhisper, groupMembers } = props
+  const { text, attachments } = draft
   const { writeDraft } = useChatStore('writeDraft')
   const { t } = useTranslation('messaging')
   const { resolvedLocale } = useLocale()
@@ -29,147 +37,134 @@ export function useChatMessageSend(props: ChatMessageComposerProps, draft: ChatD
   const { toast } = useToast()
   const [sending, setSending] = useState(false)
   const sendingRef = useRef(false)
-  const submissions = useRef(new Map<string, { id: string; revision: object; annotations?: readonly SessionAnnotation[]; destination: string; failure: ReturnType<typeof messageFailureNotice> }>())
-  const activeChatIdRef = useRef(chatId ?? null)
-  activeChatIdRef.current = chatId ?? null
-  const rosterNameIndex = useMemo(() => buildRosterNameIndex(props.groupMembers ?? []), [props.groupMembers])
+  const submissions = useRef(new Map<string, SendSubmission>())
+  const draftChatId = chatId ?? null
+  const activeChatIdRef = useRef(draftChatId)
+  activeChatIdRef.current = draftChatId
+  const rosterNameIndex = useMemo(() => buildRosterNameIndex(groupMembers ?? []), [groupMembers])
   const handleSend = useCallback(async (value?: string) => {
-    // 回车走 handleKeyDown 直达这里、不看按钮的 disabled:在途时再进就会把同一批附件重发一遍。
+    // Enter reaches this hook directly, including while an attachment is becoming a message.
     if (sendingRef.current) return
     const submittedAt = performance.now()
     const typed = (value ?? text).trim()
     const annotated = annotationDraft?.items ?? []
     const images = annotated.flatMap(item => item.kind === 'browser' ? [item.screenshot] : [])
-    const pendingFiles = [...attachments.map((a) => a.file), ...images]
+    const pendingFiles = [...attachments.map(attachment => attachment.file), ...images]
     if (disabled) {
       toast(disabledReason || t('composer.disabled'), 'info')
       return
     }
-    if (!typed && pendingFiles.length === 0 && !annotated.length) return
+    if (!typed && !pendingFiles.length && !annotated.length) return
     if (images.length && !onSendAttachments) {
       toast(translateSessionMessage('annotations.sendUnavailable'), 'info')
       return
     }
-    // The words stay the words; the comments travel beside them (cards for people, their promptText for agents).
-    // Pictures placed in the words go out as this message's files, the words as its text: one message, as typed.
+    // Inline images and comments travel with the text as one message.
     const words = withoutInlineImages(typed).trim()
     const { annotations } = annotatedSend(words, annotated, resolvedLocale)
+    const annotationFields = annotations ? { annotations } : {}
     const content = contentWithQuote(words, quoteContent)
-    // @@@whisper (#820) — 悄悄话模式下覆盖 toUserIds + 附加 isWhisper flag；禁用 @提及。
     const replyToMessageId = quoteContent?.messageId ?? null
-    const explicitRecipientIds = resolveMentionUserIds(
-      typed,
-      activeMentionTargets.map((target) => target.userId),
-      members,
-      !!isGroupChat,
-    )
-    const undirected = !whisperTarget && isGroupChat && explicitRecipientIds.length === 0 && !replyToMessageId
-    const rosterRecipientIds = undirected ? resolveOpeningAgentCall(rosterNameIndex, typed) : []
+    const explicitIds = resolveMentionUserIds(typed, activeMentionTargets.map(target => target.userId), members, !!isGroupChat)
+    const openingCall = () => !whisperTarget && isGroupChat && !explicitIds.length && !replyToMessageId
+      ? resolveOpeningAgentCall(rosterNameIndex, typed) : null
+    const rosterIds = openingCall()
     sendingRef.current = true
     setSending(true)
-    // A message that cites chat files or comments on members' messages or files, and names no one, goes to the members who
-    // made those files and wrote those messages.
-    const memberIds = (props.groupMembers ?? []).map((member) => member.id)
-    const citedRecipientIds = undirected && rosterRecipientIds.length === 0 && currentUserId && chatId
-      ? [...await citeRecipientIds(chatId, [typed, ...annotated.flatMap((item) => item.kind === 'file' ? [item.file.target] : [])].join('\n'), currentUserId, memberIds), ...annotated.flatMap((item) =>
-        item.kind === 'message' && item.authorId && item.authorId !== currentUserId && memberIds.includes(item.authorId) ? [item.authorId] : [])]
-      : []
-    const sendOptions = whisperTarget
-      ? {
-          toUserIds: [whisperTarget.userId],
-          replyToMessageId,
-          isWhisper: true,
-        }
-      : {
-          // @@@1703 — union picker selections with @tokens typed inline. Typing "@Name " without selecting the
-          // picker left mentionTargets empty → to_user_ids=null → the DB non-@ branch drops passive members
-          // (listen_mode = active) → silence. Parse the typed text for member @tokens too so a typed
-          // @mention hard-triggers identically to a picked one.
-          // #1641 human-only send adapter: an opening call resolved against the already-subscribed group
-          // roster becomes the same structural recipient as @. The DB trigger still reads no message text.
-          toUserIds: [...new Set(explicitRecipientIds.length ? explicitRecipientIds : rosterRecipientIds.length ? rosterRecipientIds : citedRecipientIds)],
-          replyToMessageId,
-        }
+
+    // With no named recipient, address the editors or authors of the cited material.
+    const citedScope = () => rosterIds && !rosterIds.length && currentUserId && chatId
+      ? { ownerId: currentUserId, groupId: chatId, memberIds: (groupMembers ?? []).map(member => member.id) } : null
+    const cited = citedScope()
+    const citedText = () => [typed, ...annotated.flatMap(item => item.kind === 'file' ? [item.file.target] : [])].join('\n')
+    const citedIds = cited ? [
+      ...await citeRecipientIds(cited.groupId, citedText(), cited.ownerId, cited.memberIds),
+      ...annotated.flatMap(item => item.kind === 'message' && item.authorId && item.authorId !== cited.ownerId && cited.memberIds.includes(item.authorId) ? [item.authorId] : []),
+    ] : []
+    // @@@1703 Typed and picked @mentions have the same structured delivery; #1641 does the same for opening calls.
+    const route = () => whisperTarget ? { toUserIds: [whisperTarget.userId], replyToMessageId, isWhisper: true }
+      : { toUserIds: [...new Set(explicitIds.length ? explicitIds : rosterIds?.length ? rosterIds : citedIds)], replyToMessageId }
+    const sendOptions = route()
 
     const scope = JSON.stringify([currentUserId, chatId])
-    const revision = draft.revisionOf(chatId ?? null)
-    const annotationRevision = annotated.length ? annotated : undefined
-    const destination = JSON.stringify([!!sendOptions.isWhisper, sendOptions.replyToMessageId, [...sendOptions.toUserIds].sort()])
-    let submission = submissions.current.get(scope)
-    if (!submission || submission.revision !== revision || submission.annotations !== annotationRevision || submission.destination !== destination) {
+    const revision = draft.revisionOf(draftChatId)
+    const getSubmission = () => {
+      const annotationRevision = annotated.length ? annotated : undefined
+      const destination = JSON.stringify([!!sendOptions.isWhisper, replyToMessageId, [...sendOptions.toUserIds].sort()])
+      const previous = submissions.current.get(scope)
+      if (previous?.revision === revision && previous.annotations === annotationRevision && previous.destination === destination) return previous
       const id = crypto.randomUUID()
-      submission = { id, revision, annotations: annotationRevision, destination, failure: messageFailureNotice(['im', currentUserId ?? 'signed-out', chatId ?? 'composer', id]) }
-      submissions.current.set(scope, submission)
+      const next = { id, revision, annotations: annotationRevision, destination, failure: messageFailureNotice(['im', currentUserId ?? 'signed-out', chatId ?? 'composer', id]) }
+      submissions.current.set(scope, next)
+      return next
     }
+    const submission = getSubmission()
     const attempt = submission.failure.begin()
     let clearedRevision = revision
-
-    // Snapshot current attachments so we can roll back on failure
-    const snapshotAttachments = attachments
-    // Once the files are rows in the conversation they belong to those rows (uploading, failing, resending there):
-    // a later failure in this send never puts them back in the composer.
     let filesOwned = false
-    // #2581 文字和文件是一次发出的一条:文字挂在最后一个文件上(什么类型都一样),带引用回复时引用也跟着文件走。
-    const captionOnFiles = pendingFiles.length > 0 && !!onSendAttachments
-    try {
-      // C1:先清空输入框、先上屏乐观气泡。会话就绪不再挡在前面(它可能要重开会话,气泡迟迟不出):
-      // 文字消息把它交给 outbox 在投递前 await,失败时气泡变「未送达」可重试,❌ 退回输入框。
-      clear(typed)
-      flush()
-      clearedRevision = draft.revisionOf(chatId ?? null)
-      onQuoteConsumed?.()
-      scheduleComposerFocus('message-sent', { target: () => inputRef.current, mobileShell: mobile })
-      if (pendingFiles.length > 0 && onSendAttachments) await beforeSend?.()
 
-      // Resolves once the files are on screen; their bytes upload after the composer is free again. The text goes with them.
-      if (captionOnFiles && onSendAttachments) {
-        await onSendAttachments(pendingFiles, { toUserIds: sendOptions.toUserIds, replyToMessageId: replyToMessageId ?? undefined, isWhisper: !!whisperTarget, caption: content || undefined, ...(annotations ? { annotations } : {}) })
-        filesOwned = true
-      } else if (content || annotations) {
-        await onSend(content, { ...sendOptions, clientMessageId: submission.id, beforeDeliver: beforeSend, submittedAt, ...(annotations ? { annotations } : {}) })
-      }
+    const afterSend = () => {
       annotationDraft?.submitted(annotated)
       if (attempt.succeeded() && submissions.current.get(scope) === submission) submissions.current.delete(scope)
-      // Successful send → object URLs are no longer needed
-      revokeAttachmentPreviewUrls(snapshotAttachments)
+      // The outbox now holds the sent files and their previews.
+      revokeAttachmentPreviewUrls(attachments)
       if (!mobile && isGroupChat && currentUserId && chatId && !whisperTarget) {
-        const first = firstMentionedUserId(typed, explicitRecipientIds, members)
+        const first = firstMentionedUserId(typed, explicitIds, members)
         if (first !== undefined) rememberGroupMention(currentUserId, chatId, first)
       }
-      // @@@whisper (#820) — clear whisper mode after a successful send.
       if (whisperTarget) onExitWhisper?.()
-    } catch (err) {
-      const unchanged = draft.revisionOf(chatId ?? null) === clearedRevision
-      const reason = String((err as Error)?.message ?? err)
-      rendererLogger('chat/send').error({ chatId, error: reason }, 'message send failed')
-      // Rollback restores only UNSENT intent. @@@2188 - units already in the conversation must NOT return to the
-      // draft, or a retry re-sends them (duplicate attachment). Files become rows all together or not at all.
-      const unsentAttachments = filesOwned ? [] : snapshotAttachments
-      // @@@draft-attachment (#1872) - restore WITHOUT contaminating the wrong chat: send is async, so the
-      // user may have switched away mid-flight (composer stays mounted, chatId differs). Restore into the
-      // LIVE composer only when still on the sending chat; otherwise re-persist into the ORIGINAL chat's
-      // store (its restore path picks it up on return) — never leaking a private file into another chat.
-      const restoredMentions = sendOptions.toUserIds.length > 0 ? activeMentionTargets : []
-      // `?? null` so a composer with no chat context (chatId undefined) still matches the null-initialized
-      // ref and restores locally — the "switched away" branch only applies to a real chatId change.
-      if (activeChatIdRef.current === (chatId ?? null)) {
-        // Reuse the same File objects but mint fresh preview URLs (the old ones may already be revoked).
-        // 合并而非覆盖:多件逐一上传的空档里用户可能又加了附件、又打了字,整体替换会把它们吞掉。
-        writeDraft(chatId, { at: 'start', text: typed })
-        setMentionTargets((current) => [...restoredMentions, ...current.filter((m) => !restoredMentions.some((r) => r.userId === m.userId))])
-        setAttachments((current) => [...unsentAttachments.map(withPreviewUrl), ...current])
-      } else if (chatId) {
-        persistTo(chatId, { text: typed, mentions: restoredMentions, attachments: unsentAttachments })
-      }
-      // Drop the now-stale snapshot URLs (replaced by fresh ones above, or unused when persisting to store).
-      revokeAttachmentPreviewUrls(snapshotAttachments)
-      if (unchanged) submission.revision = draft.revisionOf(chatId ?? null)
-      attempt.failed(chatSendFailureNotice(unsentAttachments.map((attachment) => attachment.file), err, t))
-    } finally {
-      sendingRef.current = false
-      setSending(false)
     }
-  }, [draft, beforeSend, chatId, currentUserId, text, attachments, activeMentionTargets, members, rosterNameIndex, isGroupChat, props.groupMembers, onSend, onSendAttachments, quoteContent, onQuoteConsumed, t, toast, disabled, disabledReason, whisperTarget, onExitWhisper, writeDraft, setMentionTargets, setAttachments, clear, persistTo, flush, inputRef, mobile, annotationDraft, resolvedLocale])
+
+    const restore = (error: unknown) => {
+      const unchanged = draft.revisionOf(draftChatId) === clearedRevision
+      const reason = String((error as { message?: unknown } | null | undefined)?.message ?? error)
+      rendererLogger('chat/send').error({ chatId, error: reason }, 'message send failed')
+      // Conversation-owned files retry there. Restore only unsent files into the original chat.
+      const unsent = filesOwned ? [] : attachments
+      const mentions = sendOptions.toUserIds.length ? activeMentionTargets : []
+      if (activeChatIdRef.current === draftChatId) {
+        // Preserve edits made while sending; the restored draft reacquires the same files' previews.
+        writeDraft(chatId, { at: 'start', text: typed })
+        draft.setMentionTargets(current => [...mentions, ...current.filter(item => !mentions.some(mention => mention.userId === item.userId))])
+        draft.setAttachments(current => [...unsent.map(withPreviewUrl), ...current])
+      } else if (chatId) {
+        draft.persistTo(chatId, { text: typed, mentions, attachments: unsent })
+      }
+      // The restored draft now owns its preview. Release the submission's holder.
+      revokeAttachmentPreviewUrls(attachments)
+      if (unchanged) submission.revision = draft.revisionOf(draftChatId)
+      attempt.failed(chatSendFailureNotice(unsent.map(attachment => attachment.file), error, t))
+    }
+
+    const send = async () => {
+      try {
+        // Show text optimistically. The outbox awaits readiness and owns failed text retries.
+        draft.clear(typed)
+        draft.flush()
+        clearedRevision = draft.revisionOf(draftChatId)
+        onQuoteConsumed?.()
+        scheduleComposerFocus('message-sent', { target: () => inputRef.current, mobileShell: mobile })
+        if (pendingFiles.length && onSendAttachments) {
+          await beforeSend?.()
+          // Resolves when file rows are on screen. Uploading continues after the composer is free.
+          await onSendAttachments(pendingFiles, { toUserIds: sendOptions.toUserIds, replyToMessageId: replyToMessageId ?? undefined,
+            isWhisper: !!whisperTarget, caption: content || undefined, ...annotationFields,
+            // The pending files sent read-only (their chips' 「只读」).
+            ...(attachments.some(a => a.readOnly) ? { readOnly: new Set(attachments.flatMap(a => a.readOnly ? [a.file] : [])) } : {}) })
+          filesOwned = true
+        } else if (content || annotations) {
+          await onSend(content, { ...sendOptions, clientMessageId: submission.id, beforeDeliver: beforeSend, submittedAt, ...annotationFields })
+        }
+        afterSend()
+      } catch (error) {
+        restore(error)
+      } finally {
+        sendingRef.current = false
+        setSending(false)
+      }
+    }
+    return send()
+  }, [draft, beforeSend, chatId, draftChatId, currentUserId, text, attachments, activeMentionTargets, members, rosterNameIndex, isGroupChat, groupMembers, onSend, onSendAttachments, quoteContent, onQuoteConsumed, t, toast, disabled, disabledReason, whisperTarget, onExitWhisper, writeDraft, inputRef, mobile, annotationDraft, resolvedLocale])
 
   return { sending, handleSend }
 }

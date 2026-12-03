@@ -1,8 +1,8 @@
 import { useContext, useLayoutEffect, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
-import { useInstalledApps } from '../../session/renderer/features/extensions/installed-extensions'
+import { useInstalledApps } from '../../session/renderer/features/apps/installed-apps'
 import { LISTED_HOST } from './hereHost'
-import { extensionViewStore } from '../../session/renderer/features/extensions/extension-view-store'
+import { appViewStore } from '../../session/renderer/features/apps/app-view-store'
 import { PeekCovered } from './peekCovered'
 import type { PreparedChatFile } from '../../session/shared/extensions/app-runtime-protocol'
 import { isElementVisible } from '@/lib/elementVisibility'
@@ -39,42 +39,22 @@ export function ClaimedPage({ slotId, chatId, resourceChat, kind, itemId, takeOp
     if (!element) return
     // The same store the session page's slots claim (one module, two React roots): the root layer draws the page here.
     let token: number | null = null
-    const visible = () => {
-      if (!element.isConnected || !isElementVisible(element, { opacity: true })) return false
-      const box = element.getBoundingClientRect()
-      return box.width > 0 && box.height > 0
-    }
     const sync = () => {
-      const want = visible()
+      const want = isClaimedPageVisible(element)
       if (want === (token !== null) || (!want && coveredRef.current)) return
       if (want) {
-        token = extensionViewStore.claim(kind, { tabId: slotId, chatId, resourceChat, viewState, navigation: navigationRef.current, element, ...(itemId ? { itemId } : {}), takeOpening: () => openingRef.current?.() })
+        token = appViewStore.claim(kind, { tabId: slotId, chatId, resourceChat, viewState, navigation: navigationRef.current, element, ...(itemId ? { itemId } : {}), takeOpening: () => openingRef.current?.() })
       }
       else if (token !== null) {
-        extensionViewStore.release(kind, token)
+        appViewStore.release(kind, token)
         token = null
       }
     }
     sync()
-    // Only whether the slot has an area can change the claim on a resize, read off the delivered size: `sync` reads the
-    // slot's box and style, and a slot resizes in every frame of a panel's motion, after an earlier observer of the same
-    // delivery has written styles — each read laid the whole page out again. Hiding without a size change is `restyled`'s.
-    let area: boolean | null = null
-    const resized = new ResizeObserver(([entry]) => {
-      const next = !!entry && entry.contentRect.width > 0 && entry.contentRect.height > 0
-      if (next === area) return
-      area = next
-      sync()
-    })
-    resized.observe(element)
-    const restyled = new MutationObserver(sync)
-    for (let node: HTMLElement | null = element; node; node = node.parentElement) {
-      restyled.observe(node, { attributes: true, attributeFilter: HIDING_ATTRIBUTES })
-    }
+    const stopObserving = observeClaimedPageVisibility(element, sync)
     return () => {
-      resized.disconnect()
-      restyled.disconnect()
-      if (token !== null) extensionViewStore.release(kind, token)
+      stopObserving()
+      if (token !== null) appViewStore.release(kind, token)
     }
   }, [chatId, resourceChat, kind, itemId, slotId, viewState, navigation?.canBack, navigation?.canForward, navigation?.backToConversation])
   return (
@@ -86,4 +66,33 @@ export function ClaimedPage({ slotId, chatId, resourceChat, kind, itemId, takeOp
       ) : null}
     </div>
   )
+}
+
+function isClaimedPageVisible(element: HTMLElement): boolean {
+  // faded is still its place: its opacity is the layer's to follow
+  if (!element.isConnected || !isElementVisible(element)) return false
+  const box = element.getBoundingClientRect()
+  return box.width > 0 && box.height > 0
+}
+
+function observeClaimedPageVisibility(element: HTMLElement, sync: () => void): () => void {
+  // Only whether the slot has an area can change the claim on a resize, read off the delivered size: `sync` reads the
+  // slot's box and style, and a slot resizes in every frame of a panel's motion, after an earlier observer of the same
+  // delivery has written styles — each read laid the whole page out again. Hiding without a size change is `restyled`'s.
+  let area: boolean | null = null
+  const resized = new ResizeObserver(([entry]) => {
+    const next = !!entry && entry.contentRect.width > 0 && entry.contentRect.height > 0
+    if (next === area) return
+    area = next
+    sync()
+  })
+  resized.observe(element)
+  const restyled = new MutationObserver(sync)
+  for (let node: HTMLElement | null = element; node; node = node.parentElement) {
+    restyled.observe(node, { attributes: true, attributeFilter: HIDING_ATTRIBUTES })
+  }
+  return () => {
+    resized.disconnect()
+    restyled.disconnect()
+  }
 }

@@ -10,7 +10,7 @@ import { isPhoneDevice } from '@gugu/core/cloud/devices'
 import { useAuth } from './auth'
 import { useChatStore } from './chatContext'
 import { DevicesContext } from './devicesContext'
-import { publishDirectoryDevices } from '@/session/shared/remote-sessions/session-directory'
+import { publishDirectoryDevices } from '@/session/renderer/lib/remote-sessions/session-directory'
 import type { Device } from '@gugu/core/shared/types/chat'
 import { readDeviceRevision } from '../lib/accountRevisionCoordinator'
 import type { AccountRevisionOperation } from '../lib/accountRevisionRuntime'
@@ -25,7 +25,7 @@ import { withSshLinkOnline } from '../lib/sshLinkOnline'
 import { useSshLinkProblems, useSshMachineIds } from '../hooks/useSshLinkProblems'
 import { desktopIpc } from '../platform/desktopIpc'
 import { platform } from '../platform'
-import { SERVER_SSH_MACHINES_CHANNELS } from '../lib/serverSshMachines'
+import { SERVER_SSH_MACHINES_CHANNELS } from '../../shared/server-ssh-machines'
 import {
   cloudComputer,
   cloudComputerPollMs,
@@ -62,7 +62,7 @@ export function DevicesProvider({ children, active = true }: { children: React.R
   // 界面还不活跃(active=false)时只画、不读。
   const reading = useReplica(devicesModel, [], { read: userId !== null })
   const readError = reading.state === 'error' ? reading.error : reading.state === 'value' ? reading.error : null
-  const error = readError ? String(readError.message ?? readError) : null
+  const error = readError?.message ?? null
   // 列着的(含快照)各台的项目这一次没读到:标成「上次的」。
   const devices = useMemo(() => {
     if (reading.state !== 'value') return []
@@ -83,8 +83,6 @@ export function DevicesProvider({ children, active = true }: { children: React.R
     return platform.subscribeLocalDeviceIdentified?.(() => { void refresh() })
   }, [userId, refresh])
 
-
-  // #7199 云电脑此刻怎样:replica `cloudComputer`(管家的 /state)。
   const cloud = useCloudComputer()
   // 开通、唤醒途中(管家每 3 秒问一次)每问到一次也重读设备列表:新机器第一次出现得快一点(❌ 只等 device_changed)。
   useEffect(() => {
@@ -140,9 +138,13 @@ export function DevicesProvider({ children, active = true }: { children: React.R
       // 与整读同一条:本机还没认出自己时不算失败,认出那一刻会整读一次(上面)。
       if (isLocalDeviceUnidentified(err)) return
       if (!isLifecycleCancellation(err)) {
-        devicesLog.error({ err: String((err as Error)?.message ?? err) }, 'read changed devices failed')
-        // 重读那几台的项目没成(游标会重试):重试成功前它们列着的是上次的。
-        if (projectsOf.size > 0) cache.set(withProjectsRead(readCachedDevices(), String((err as Error)?.message ?? err), readCachedDevices(), projectsOf))
+        const message = err instanceof Error ? err.message : String((err as { message?: unknown } | null)?.message ?? err)
+        devicesLog.error({ err: message }, 'read changed devices failed')
+        // 项目重读失败时保留上次快照，游标会重试。
+        if (projectsOf.size > 0) {
+          const previous = readCachedDevices()
+          cache.set(withProjectsRead(previous, message, previous, projectsOf))
+        }
       }
       throw err
     }
@@ -172,6 +174,10 @@ export function DevicesProvider({ children, active = true }: { children: React.R
         return key.removed || key.deviceId === cloudDeviceId || !known.has(key.deviceId)
       })) void cloudComputer.refresh()
       return applyDeviceRevisions(operations)
+    }, () => {
+      // Skipped revisions: every device, and the cloud computer's, read again as the mount reads them.
+      void cloudComputer.refresh()
+      return devicesModel.refresh()
     })
   }, [userId, applyDeviceRevisions, subscribeAccountRevision])
 
@@ -241,9 +247,7 @@ export function DevicesProvider({ children, active = true }: { children: React.R
   // 布局期发布:头像角标、收回着与否从这份读,首帧就要是这份,❌ 先画一帧旧的再翻。
   useLayoutEffect(() => { publishDirectoryDevices(directoryDevices) }, [directoryDevices])
 
-  const listBoundAgents = useCallback(async (deviceId: string) => {
-    return chatService.listAgentsOnDevice(deviceId)
-  }, [])
+  const listBoundAgents = useCallback(async (deviceId: string) => chatService.listAgentsOnDevice(deviceId), [])
 
   // A fresh value on every provider render re-rendered every device reader (sidebar, composer, contacts sections) even when
   // the render changed nothing they read.
@@ -251,9 +255,5 @@ export function DevicesProvider({ children, active = true }: { children: React.R
     () => ({ devices: machines, phones, loading, error, refresh, rename, remove, listBoundAgents }),
     [machines, phones, loading, error, refresh, rename, remove, listBoundAgents],
   )
-  return (
-    <DevicesContext.Provider value={value}>
-      {children}
-    </DevicesContext.Provider>
-  )
+  return <DevicesContext.Provider value={value}>{children}</DevicesContext.Provider>
 }

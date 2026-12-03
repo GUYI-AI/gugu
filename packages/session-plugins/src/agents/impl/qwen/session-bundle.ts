@@ -21,6 +21,7 @@ import {
 } from '../../helpers/session-mcp';
 import { qwenHookSpecs } from './hooks';
 import { sessionContextPrompt, sessionPromptText, sessionRunHome } from '../../helpers/session-bundle';
+import { definedEnv } from '../../helpers/session-bundle-env';
 
 const VERSION = '0.21.10';
 const unverified = (unit: string): Degradation => ({
@@ -41,6 +42,7 @@ const QWEN_NATIVE_HOME = {
 
 export const qwenSessionBundleDescriptor = {
   injectionMode: 'managed-config-root',
+  skills: { configRoot: ['skills'], project: [], evidence: 'Qwen Code reads $QWEN_HOME/skills with --experimental-skills (index.ts launch flag); a project folder is not verified.' },
   nativeHome: QWEN_NATIVE_HOME,
   configRoot: {
     ...QWEN_NATIVE_HOME,
@@ -644,9 +646,7 @@ export function materializeQwenSessionBundle(
   if (!qwenSessionBundleDescriptor.surfaces.includes(ctx.surface as never)) {
     throw new Error(`Qwen session adapter does not support surface '${ctx.surface}'`);
   }
-  const env = Object.fromEntries(
-    Object.entries(bundle.env).filter((entry): entry is [string, string] => entry[1] !== undefined)
-  );
+  const env = definedEnv(bundle.env);
   const surface = ctx.surface as 'acp' | 'tui';
   const systemSettings = systemSettingsDelivery(bundle, surface);
   if (systemSettings) Object.assign(env, systemSettings.env);

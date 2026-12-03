@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import type { ServerSshInstallFailure } from '../../../lib/serverSshInstall'
+import type { ServerSshInstallFailure } from '../../../../shared/server-ssh-install'
 import { platform } from '../../../platform'
 import { useToast } from '../../toastContext'
 import { messageForUser } from '../../../lib/userFacingError'

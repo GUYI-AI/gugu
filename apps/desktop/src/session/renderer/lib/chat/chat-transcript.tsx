@@ -1,4 +1,3 @@
-import { subscribeNativeConversationHistoryClear } from '@/lib/nativeConversationHistoryClear';
 /**
  * chat-transcript.tsx — React adapter for @gugu/session-chat-ui.
  *
@@ -51,7 +50,7 @@ import { translateSessionMessage } from '@renderer/localization/locale-store';
 import { platform } from '@/platform';
 import { SurfaceShownContext } from '@/lib/retainedSurface';
 
-const onCopyError = (error: unknown) => toast({ title: translateSessionMessage('task.copyFailed'), description: messageForUser(error), tier: 'error' });
+const onCopyError = (error: unknown) => toast({ title: translateSessionMessage('session.copyFailed'), description: messageForUser(error), tier: 'error' });
 const writeClipboardText = (text: string) => platform.writeClipboardText(text);
 
 export type ChatTranscriptProps = Pick<
@@ -120,13 +119,13 @@ export function ChatTranscript(props: ChatTranscriptProps): React.ReactElement {
   shownRef.current = shown;
 
   const viewRef = useRef<ChatView | null>(null);
-  const [tooltips, setTooltips] = useState<Parameters<NonNullable<ChatCommands['onTooltipMount']>>[0][]>([]);
+  const [tooltips, setTooltips] = useState<TranscriptTooltip[]>([]);
   const onTooltipMount = useCallback<NonNullable<ChatCommands['onTooltipMount']>>(target => {
     setTooltips(current => [...current, target]);
     return () => setTooltips(current => current.filter(entry => entry !== target));
   }, []);
 
-  const [inputFailures, setInputFailures] = useState<Parameters<NonNullable<ChatCommands['onInputSendFailureMount']>>[0][]>([]);
+  const [inputFailures, setInputFailures] = useState<TranscriptInputFailure[]>([]);
   const onInputSendFailureMount = useCallback<NonNullable<ChatCommands['onInputSendFailureMount']>>(target => {
     setInputFailures(current => [...current, target]);
     return () => setInputFailures(current => current.filter(entry => entry !== target));
@@ -140,59 +139,39 @@ export function ChatTranscript(props: ChatTranscriptProps): React.ReactElement {
   }), []);
   // A file the agent handed its owner is read where its session keeps it, by the session's own file read.
   useEffect(() => {
-    const sessionId = props.commands?.conversationAgentSession?.(), read = props.commands?.readConversationFile;
+    const commands = props.commands;
+    const sessionId = commands?.conversationAgentSession?.(), read = commands?.readConversationFile;
     if (!sessionId || !read) return;
     return lendSessionFileReader(sessionId, async path =>
       new Blob([await readWholeOpenedFile({ read, conversationId: sessionId, path })], { type: mimeTypeFromName(path) ?? '' }));
   }, [props.commands]);
 
-  // 模块已经加载过(`loadChatUi`)就在 layout effect 里同步建视图:**第一次绘制之前**就有正文。❌ passive effect / 每次 import():
-  // 先画一帧空容器、过几百 ms 才长出正文 —— 手机把它嵌在思考行里,一进页那一行先 0 高再撑开,
-  // 整条线程跟着再跳一次(owner 10-12「进去就颤两下」,WebView 113 实测 +27px)。
+  // A warm module mounts before first paint. A lazy import reads the latest session after it resolves.
+  // ❌ Deferring a warm mount would paint an empty frame, then grow the transcript again (owner 10-12「进去就颤两下」, WebView 113 measured +27 px).
   useLayoutEffect(() => {
     if (!ref.current) return;
     let disposed = false;
     let createdView: ChatView | null = null;
 
     const create = ({ createChatView }: ChatUi) => {
-      if (disposed || !ref.current) return;
-      // 这一份 props **必须在 import 落地之后才读**。
-      //
-      // `AcpChatPanel` 整块面板只挂一个 ChatTranscript,换会话只换 `props.state` 的身份
-      // (见那边 `// One persistent ChatTranscript` 那段)。把 mount 那一刻的 props 捕获在
-      // `import()` 之前的话:用户在 chunk 还没到的这段窗口里切了会话 ⇒ `[props.state]` 那条
-      // effect 先跑,而 `viewRef.current` 还是 null(view 还没造出来)⇒ 它什么也没做;
-      // chunk 到了之后 view 用**上一条会话**的 ChatState 造出来,而那条 effect 再也不会重跑
-      // ⇒ 标题是新会话、正文是旧会话(旧会话空则整片空白),此后一直如此。
-      //
-      // 真机 A/B(chole/Windows,用 CDP Fetch 把那个 chunk 压 5s 模拟慢盘,切换间隔 ~120ms):
-      // dev 上正文渲染的是 ALPHA、而选中的是 BRAVO;读最新 props 后两者都是 BRAVO。
-      // 对照:同样压 5s、但等 7s 之后再切,dev 也是对的 —— 坏的是那段窗口,不是压测本身。
-      const p = propsRef.current;
+      const parent = ref.current;
+      if (disposed || !parent) return;
+      // AcpChatPanel reuses this transcript across sessions. A switch during lazy load runs the state effect
+      // before the view exists, so capturing old props would mount the wrong body under the new title indefinitely.
+      // Windows CDP A/B: with a 5 s chunk delay and ~120 ms switch, old code showed ALPHA under BRAVO; reading
+      // the current props showed BRAVO. Switching after 7 s worked both ways.
+      const current = propsRef.current;
       const view = createChatView({
-        context: p.context,
-        state: p.state,
-        parent: ref.current,
-        shown: shownRef.current,
-        composer: p.composer,
-        composerPlacement: p.composerPlacement,
-        contentOverlay: p.contentOverlay,
-        stickToBottom: p.stickToBottom,
-        class: p.class,
-        contentClass: p.contentClass,
-        commands: { onCopyError, onTooltipMount, onInputSendFailureMount, onMessageBodyMount, ...p.commands,
-          onRechargeCredits: billingLinksAvailable() ? p.commands?.onRechargeCredits ?? openCreditSettings : undefined, writeClipboardText },
-        padTop: p.padTop,
-        embedded: p.embedded,
-        // Thread stable wrappers that read from propsRef at call time — never stale.
-        onReachStart: p.onReachStart ? () => propsRef.current.onReachStart?.() : undefined,
-        onAtBottomChange: p.onAtBottomChange
-          ? (b: boolean) => propsRef.current.onAtBottomChange?.(b)
-          : undefined,
-        onActiveUserMessageVisibilityChange: p.onActiveUserMessageVisibilityChange
-          ? (v: boolean) => propsRef.current.onActiveUserMessageVisibilityChange?.(v)
-          : undefined,
-        onViewMounted: (v) => propsRef.current.onReady?.(v),
+        parent, shown: shownRef.current, context: current.context, state: current.state,
+        composer: current.composer, composerPlacement: current.composerPlacement, contentOverlay: current.contentOverlay,
+        stickToBottom: current.stickToBottom, padTop: current.padTop, embedded: current.embedded,
+        class: current.class ? 'gg-scroll-top-fade ' + current.class : 'gg-scroll-top-fade', contentClass: current.contentClass,
+        commands: transcriptCommands({ onTooltipMount, onInputSendFailureMount, onMessageBodyMount }, current.commands),
+        onReachStart: current.onReachStart ? () => propsRef.current.onReachStart?.() : undefined,
+        onAtBottomChange: current.onAtBottomChange ? bottom => propsRef.current.onAtBottomChange?.(bottom) : undefined,
+        onActiveUserMessageVisibilityChange: current.onActiveUserMessageVisibilityChange
+          ? visible => propsRef.current.onActiveUserMessageVisibilityChange?.(visible) : undefined,
+        onViewMounted: view => propsRef.current.onReady?.(view),
       });
       createdView = view;
       viewRef.current = view;
@@ -207,31 +186,24 @@ export function ChatTranscript(props: ChatTranscriptProps): React.ReactElement {
       viewRef.current = null;
       if (hadView) propsRef.current.onDisposed?.();
     };
-     
-  }, []);
+  }, [onTooltipMount, onInputSendFailureMount, onMessageBodyMount]);
 
   useLayoutEffect(() => {
     viewRef.current?.setShown(shown);
   }, [shown]);
 
   // Swap the underlying ChatState when props.state identity changes (setModel path).
-  useLayoutEffect(() => subscribeNativeConversationHistoryClear(props.state.uri,
-    floor => props.state.transcript?.setHistoryFloor?.(floor)), [props.state]);
   // The view handle, composer slot, and commands remain stable across swaps.
   useEffect(() => {
     viewRef.current?.setModel(props.state);
   }, [props.state]);
 
-  // Push top padding updates reactively.
-  useEffect(() => {
-    viewRef.current?.setContentPadding({ top: props.padTop });
-  }, [props.padTop]);
+  useEffect(() => { viewRef.current?.setContentPadding({ top: props.padTop }); }, [props.padTop]);
 
   // Push command callbacks reactively so inline functions are never stale.
   useEffect(() => {
-    viewRef.current?.setCommands({ onCopyError, onTooltipMount, onInputSendFailureMount, onMessageBodyMount, ...props.commands,
-      onRechargeCredits: billingLinksAvailable() ? props.commands?.onRechargeCredits ?? openCreditSettings : undefined, writeClipboardText });
-  }, [props.commands]);
+    viewRef.current?.setCommands(transcriptCommands({ onTooltipMount, onInputSendFailureMount, onMessageBodyMount }, props.commands));
+  }, [onTooltipMount, onInputSendFailureMount, onMessageBodyMount, props.commands]);
 
   // Layout lives on the process-long context (measurement-coupled), not on the
   // view: applying it here rather than at createChatView keeps the preference
@@ -246,16 +218,35 @@ export function ChatTranscript(props: ChatTranscriptProps): React.ReactElement {
     ref,
     style: { height: '100%', ...props.style },
     className: props.className,
-  }), tooltips.map((entry, index) => createPortal(entry.onOpenOriginal ? createElement(ConversationSourcePopover,
-    { text: entry.text, label: entry.originalLabel ?? entry.text, onOpenOriginal: entry.onOpenOriginal }) : createElement(Hint, { label: entry.text, side: 'top', children:
-    createElement('span', { style: { display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', width: '100%' } }, entry.text),
-  }), entry.root, String(index))), inputFailures.map(entry => createPortal(createElement(FailedSendStatus, {
-    reason: entry.error,
-    label: [translateSessionMessage(entry.unknown ? 'transcript.sendUnknown' : 'transcript.sendFailed'), safeFailureLine(entry.reason ?? entry.error ?? '').slice(0, 64)].filter(Boolean).join(metadataSeparator()),
-    onRetry: entry.retryable ? () => propsRef.current.commands?.onRetrySend?.(entry.itemId) : undefined,
-    onDiscard: () => propsRef.current.commands?.onDiscardSend?.(entry.itemId),
-  }), entry.root, entry.itemId)));
+  }), tooltips.map(renderTranscriptTooltip), inputFailures.map(entry =>
+    createPortal(createElement(FailedSendStatus, {
+      reason: entry.error,
+      label: entry.discardable === false ? translateSessionMessage('transcript.sendFailed') : [translateSessionMessage(entry.unknown ? 'transcript.sendUnknown' : 'transcript.sendFailed'), safeFailureLine(entry.reason ?? entry.error ?? '').slice(0, 64)].filter(Boolean).join(metadataSeparator()),
+      onRetry: entry.retryable ? () => propsRef.current.commands?.onRetrySend?.(entry.itemId) : undefined,
+      onDiscard: entry.discardable === false ? undefined : () => propsRef.current.commands?.onDiscardSend?.(entry.itemId),
+    }), entry.root, entry.itemId)
+  ));
+}
 
+type TranscriptTooltip = Parameters<NonNullable<ChatCommands['onTooltipMount']>>[0];
+type TranscriptInputFailure = Parameters<NonNullable<ChatCommands['onInputSendFailureMount']>>[0];
+type TranscriptMountCommands = Pick<ChatCommands, 'onTooltipMount' | 'onInputSendFailureMount' | 'onMessageBodyMount'>;
+
+function transcriptCommands(mountCommands: TranscriptMountCommands, commands: ChatCommands | undefined): ChatCommands {
+  return {
+    onCopyError,
+    ...mountCommands,
+    ...commands,
+    onRechargeCredits: billingLinksAvailable() ? commands?.onRechargeCredits ?? openCreditSettings : undefined,
+    writeClipboardText,
+  };
+}
+
+function renderTranscriptTooltip(entry: TranscriptTooltip, index: number) {
+  return createPortal(entry.onOpenOriginal ? createElement(ConversationSourcePopover,
+    { text: entry.text, head: entry.head, label: entry.originalLabel ?? entry.text, onOpenOriginal: entry.onOpenOriginal }) : createElement(Hint, { label: entry.text, side: 'top', children:
+    createElement('span', { style: { display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', width: '100%' } }, entry.text),
+  }), entry.root, String(index));
 }
 
 // Re-export imperative types so consumers don't need to import from @gugu/session-chat-ui directly.

@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { cloneElement, useState, type ReactElement } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { ChatItem } from '@gugu/core/shared/types/chat'
 import { useChatStore } from '@/store/chatContext'
@@ -6,6 +6,7 @@ import { useAuth } from '@/store/auth'
 import { withSourceLineCandidates } from '@/lib/mention'
 import { messageForUser } from '@/lib/userFacingError'
 import { ChatPickSheet } from './ChatPickSheet'
+import { AddTrigger } from './GroupAddMenu'
 
 type CardSheetProps = { chat: ChatItem; onClose: () => void }
 
@@ -49,4 +50,18 @@ export function TopicInviteSheet({ chat, onClose }: CardSheetProps) {
     query={query} onQuery={setQuery} placeholder={t('group.memberList.search')}
     empty={!loaded ? t('common.loading') : query ? t('group.memberList.noMatches', { query }) : t('topic.noInviteCandidates')}
     actionLabel={t('topic.sendInvitation')} actionDisabled={!loaded || sending || !selected.size} onAction={() => void invite()} error={error} />
+}
+
+/**
+ * A topic's 「+」 where a group draws its add menu (the details members block, the members page's title): the group's button
+ * (AddTrigger), opening the topic's picker, as the title card's 「+」 does. Drawn for whoever has a seat in the source line.
+ */
+export function TopicAddButton({ chat, canAdd, labeled, size }: { chat: ChatItem; canAdd: boolean; labeled?: boolean; size?: 'sm' | 'md' }) {
+  const [inviting, setInviting] = useState(false)
+  if (!canAdd) return null
+  return <>
+    <AddTrigger labeled={labeled} size={size}
+      render={(button) => cloneElement(button as ReactElement<{ onClick?: () => void; 'data-testid'?: string }>, { onClick: () => setInviting(true), 'data-testid': 'topic-add-members' })} />
+    {inviting && <TopicInviteSheet key={chat.id} chat={chat} onClose={() => setInviting(false)} />}
+  </>
 }

@@ -5,9 +5,10 @@ import {
   makeStdinHookCommand,
   type HookSpec,
 } from '@gugu/session-core/agents/plugins/helpers';
+import { stopFailureEvent } from '../../helpers/claude-shaped-hook-events';
 import { claudePresenceFile } from './presence';
 
-export const CLAUDE_SETTINGS_PATH = '.claude/settings.local.json';
+const CLAUDE_SETTINGS_PATH = '.claude/settings.local.json';
 
 /** 停下来等人回答的工具。它们的对话框也报 `permission_prompt`,只有工具名分得开批准与问题。 */
 const QUESTION_TOOL_WAIT_KINDS: Readonly<Record<string, HookWaitKind>> = {
@@ -69,12 +70,12 @@ function parseToolCompletion(body: Record<string, unknown>): CanonicalHookEvent 
 const NOT_WORKING_BACKGROUND_TYPES = new Set(['monitor', 'teammate']);
 
 function readStopSelfDrivenWork(body: Record<string, unknown>): { backgroundTasks?: number; scheduledTasks?: number } {
-  const tasks = body.background_tasks;
+  const sessions = body.background_tasks;
   const crons = body.session_crons;
-  if (tasks !== undefined && !Array.isArray(tasks)) throw new Error('claude Stop hook background_tasks is not an array');
+  if (sessions !== undefined && !Array.isArray(sessions)) throw new Error('claude Stop hook background_tasks is not an array');
   if (crons !== undefined && !Array.isArray(crons)) throw new Error('claude Stop hook session_crons is not an array');
-  const types = tasks?.map((task) => {
-    const type = (task as { type?: unknown } | null)?.type;
+  const types = sessions?.map((session) => {
+    const type = (session as { type?: unknown } | null)?.type;
     if (typeof type !== 'string') throw new Error('claude Stop hook background task carries no type');
     return type;
   });
@@ -88,15 +89,7 @@ function readStopSelfDrivenWork(body: Record<string, unknown>): { backgroundTask
 
 /** `StopFailure` 代替 Stop 到达:失败类别与细节进 `message`,成为 error 的原因。 */
 function parseStopFailure(body: Record<string, unknown>): CanonicalHookEvent {
-  const error = requireString(body, 'error', 'StopFailure');
-  const details = typeof body.error_details === 'string' && body.error_details ? body.error_details : undefined;
-  const lam = body.last_assistant_message;
-  return {
-    kind: 'status',
-    type: 'error',
-    message: details ? `${error}: ${details}` : error,
-    lastAssistantMessage: typeof lam === 'string' ? lam : undefined,
-  };
+  return stopFailureEvent(requireString(body, 'error', 'StopFailure'), body);
 }
 
 /**
@@ -150,7 +143,7 @@ function parseClaudeHookEvent(
 }
 
 /** 咕咕给 Claude 装的全部 hook 条目。 */
-export function claudeHookSpecs(): HookSpec[] {
+function claudeHookSpecs(): HookSpec[] {
   return [
     { hookKey: 'UserPromptSubmit', command: makeStdinHookCommand('start') },
     // 这一发进程真实的会话 id(`session_id`)。`--fork-session` 的子 id 由 claude 铸,子 transcript 也正是在第一句话

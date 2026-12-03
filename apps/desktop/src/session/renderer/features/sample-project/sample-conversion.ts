@@ -1,5 +1,5 @@
 import { observable, runInAction } from 'mobx';
-import { joinPath } from '@/components/remoteFolderPath';
+import { joinPath } from '@/lib/remoteFolderPath';
 import type { SampleProjectState } from '@/lib/sampleProject';
 
 /**
@@ -24,7 +24,7 @@ export type SampleConversionFailure =
   /** 项目好了,但没能打开它、把这一句交给它的新任务框。 */
   | { kind: 'open'; error: unknown };
 
-export type SampleConversionProgress = {
+type SampleConversionProgress = {
   status: 'idle' | 'working' | 'handed-off';
   failure: SampleConversionFailure | null;
   /**
@@ -34,7 +34,7 @@ export type SampleConversionProgress = {
   chatId: string | null;
 };
 
-export type SampleConversionState = SampleConversionProgress & {
+type SampleConversionState = SampleConversionProgress & {
   /** 这一份是哪个账号的;别的账号看到的是 {@link sampleConversionOf} 给的「还没开始」。 */
   owner: string | null;
 };
@@ -86,7 +86,7 @@ export type SampleConversionDeps = {
   logError: (message: string, error: unknown) => void;
 };
 
-export type SampleProjectSeed = { name: string; files: readonly { name: string; text: string }[] };
+type SampleProjectSeed = { name: string; files: readonly { name: string; text: string }[] };
 
 const MAX_NUMBERED_NAME = 99;
 /** 每个账号在这个窗口建出来的那个项目(账号上还没记上时,重试靠它 ❌ 另建一个;❌ 给别的账号接着用)。 */

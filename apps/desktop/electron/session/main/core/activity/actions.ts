@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import type { TranscriptTurn } from '@gugu/session-core/acp';
 import { identityKeys } from '@gugu/session-core/session-record';
-import type { ActivityEvent, ActivityQuery } from '@shared/core/activity';
+import type { ActivityEvent, ActivityQuery } from '../../../../foundation/activity-contract';
 import { activityJournal } from './collector';
 
 export type ActivityAction = ({ action: 'activity_list' } & ActivityQuery)

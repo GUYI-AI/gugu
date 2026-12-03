@@ -1,6 +1,6 @@
 import { useEffect, type MutableRefObject } from 'react'
 import type { ChatItem } from '@gugu/core/shared/types/chat'
-import type { AccountRevisionCoordinator, AccountRevisionEvent, AccountRevisionListener } from '../lib/accountRevisionCoordinator'
+import type { AccountRevisionCoordinator, AccountRevisionEvent, AccountRevisionListener, AccountRevisionResync } from '../lib/accountRevisionCoordinator'
 import { watchRendererRevisionReconcile } from '../lib/accountRevisionReconcile'
 import { bindBackendProbe } from '@gugu/core/cloud/backendReachability'
 import type { AccountImRepository } from '../lib/imRepository'
@@ -16,13 +16,14 @@ const storeLog = rendererLogger('chat/store')
 export type RevisionRegistration = {
   events: AccountRevisionEvent | readonly AccountRevisionEvent[]
   listener: AccountRevisionListener
+  resync: AccountRevisionResync
   unsubscribe: (() => void) | null
 }
 
 /**
- * @@@account-start-beat - one owner for the account's reconcile beat (interval / visible / online / foreground).
+ * @@@account-start-beat - one owner for the account's reconcile beat (visible / online / foreground).
  * Until the repository and coordinator have started, each beat advances that start again (a transient snapshot
- * failure is one failed step, not a dead account); afterwards it is a head-unknown wake of the revision drain.
+ * failure is one failed step, not a dead account); afterwards recovery restarts the drain backoff and an ordinary hint respects it.
  */
 export function useAccountStartBeat(userId: string | null | undefined, ports: {
   getImRepository: () => Promise<AccountImRepository>
@@ -50,19 +51,21 @@ export function useAccountStartBeat(userId: string | null | undefined, ports: {
           paintLocal(repository) // initialization may have rebuilt the store from the account snapshot
           await loadChats()
         })
-        .catch((err) => {
+        .catch((err: unknown) => {
           storeLog.error({ error: err }, 'open IM repository failed')
           if (!cancelled) setChatsLoad('failed') // an empty list here is a failure, not "no conversations"
         })
     }
     open()
-    const beat = () => {
+    const beat = (kind: 'wake' | 'resume' = 'wake') => {
       open()
       const coordinator = coordinatorRef.current
-      if (coordinator) coordinator.wake()
-      else if (registrationsRef.current.size > 0) void getRevisionCoordinator().catch((error) => revisionLog.error({ error }, 'coordinator failed'))
+      if (coordinator) coordinator[kind]()
+      else if (registrationsRef.current.size > 0) void getRevisionCoordinator().catch((error: unknown) => revisionLog.error({ error }, 'coordinator failed'))
     }
-    const stopBeat = watchRendererRevisionReconcile(beat)
+    const stopBeat = watchRendererRevisionReconcile(() => beat('resume'))
+    const wake = () => beat()
+    window.addEventListener('gugu:ios-push-reconcile', wake)
     const onPublication = (data: unknown) => {
       const hint = data as { accountId?: unknown; revision?: unknown } | null
       if (hint?.accountId !== userId || typeof hint.revision !== 'string' || !/^(0|[1-9]\d*)$/.test(hint.revision)) return
@@ -71,11 +74,19 @@ export function useAccountStartBeat(userId: string | null | undefined, ports: {
       else beat()
     }
     const stopNative = desktopIpc()?.eventOn(nativePersonalPublicationChannel.name, onPublication)
-    const onPhone = (event: Event) => onPublication((event as CustomEvent).detail)
+    const onPhone = (event: Event) => onPublication((event as CustomEvent<unknown>).detail)
     window.addEventListener(nativePersonalPublicationChannel.name, onPhone)
     // A failed backend write asks for this same beat now; the beat's pull is what tells the backend came back.
-    const unbindProbe = bindBackendProbe(beat)
+    const unbindProbe = bindBackendProbe(wake)
     // Reads this account could not write, and wakes it read, are this account's: they never carry over to the next one.
-    return () => { cancelled = true; stopBeat(); stopNative?.(); window.removeEventListener(nativePersonalPublicationChannel.name, onPhone); unbindProbe(); forgetMessageAgentWakes() }
+    return () => {
+      cancelled = true
+      stopBeat()
+      window.removeEventListener('gugu:ios-push-reconcile', wake)
+      stopNative?.()
+      window.removeEventListener(nativePersonalPublicationChannel.name, onPhone)
+      unbindProbe()
+      forgetMessageAgentWakes()
+    }
   }, [coordinatorRef, getImRepository, getRevisionCoordinator, loadChats, paintLocal, registrationsRef, setChats, setChatsLoad, userId])
 }

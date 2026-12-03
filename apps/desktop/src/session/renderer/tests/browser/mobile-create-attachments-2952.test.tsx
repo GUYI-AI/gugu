@@ -12,7 +12,7 @@ import { registerImageViewerHost, type ImageViewerItem } from '@/lib/imageViewer
 import { CreateSessionPage } from '@/mobile/agent-watch/CreateSessionPage'
 import { composerDrafts } from '@renderer/features/sessions/composer-drafts'
 import { mobileCreationDraftKey } from '@/mobile/agent-watch/create-session-draft'
-import type { SessionCreateAttachmentDraftRequest, SessionCreateAttachmentDraftResult } from '@gugu/session-core/session-record/creation-attachment-protocol'
+import type { SessionpageSessionCreateRequest } from '@gugu/session-core/session-record/contract'
 import { until } from '../../../../../../../tests/support/awaitCondition'
 import '@/i18n/registerMessagingCatalog'
 import '@/i18n/registerMainCatalog'
@@ -22,15 +22,14 @@ import '@/styles/tokens.css'
 import '@/mobile/phone-shell.css'
 import '@/mobile/phone-look.css'
 
-// Real page, Thread, input and creation coordinator. Only account/device and host/upload transport are isolated.
+// Real page, Thread and input. Only account/device, the host, the folder placement and the input outbox are isolated.
 // These captures establish renderer behavior, not native picker, cloud upload or a real host admission.
 const fixture = vi.hoisted(() => ({
   owner: 'attachment-page-owner',
   device: { device_id: 'attachment-device', label: 'Test device', hostname: 'fixture', platform: 'linux', status: 'online', is_online: true, last_seen_at: '2026-11-17T00:00:00Z', capabilities: { terminals: [], runtimes: ['codex'] } },
-  legacyCreate: vi.fn(), created: vi.fn(), skills: vi.fn(), models: vi.fn(),
-  ports: { assertAccount: vi.fn(), describe: vi.fn(), create: vi.fn(), place: vi.fn(), admit: vi.fn() },
+  create: vi.fn(), created: vi.fn(), skills: vi.fn(), models: vi.fn(), chat: vi.fn(), place: vi.fn(), enqueue: vi.fn(),
 }))
-// This fixture exercises attachment admission on a host whose configuration is already ready.
+// A first turn with files on a host whose configuration is already ready: create, place into its DM, then send.
 
 vi.mock('@/store/auth', async original => ({ ...(await original<typeof import('@/store/auth')>()), useAuth: () => ({ user: { id: fixture.owner } }) }))
 vi.mock('@/store/devicesContext', () => ({ useDevicesStore: () => ({ devices: [fixture.device], phones: [] }) }))
@@ -42,32 +41,27 @@ vi.mock('@/components/session-watch/sessionpage-rpc', () => ({
   machineRpc: (deviceId: string) => ({ sessionTimeline: { sessionCreateSkills: (input: unknown) => fixture.skills(deviceId, input) } }),
   fetchCreateOptions: async () => ({ projects: [], lastUsed: null, harnesses: [{ id: 'codex', name: 'Codex', status: 'available', watchable: true, sessionViews: ['general'], permissionModes: [] }] }),
   fetchCreateModels: (...args: unknown[]) => fixture.models(...args),
-  createSession: fixture.legacyCreate,
-  fetchPhoneCreateOptions: vi.fn(), fetchPhoneCreateModels: vi.fn(), createPhoneSession: fixture.legacyCreate,
+  createSession: fixture.create, ensureAgentChatOn: fixture.chat,
+  fetchPhoneCreateOptions: vi.fn(), fetchPhoneCreateModels: vi.fn(), createPhoneSession: fixture.create,
 }))
-vi.mock('@/mobile/agent-watch/create-attachment-rpc', () => ({ creationAttachmentPorts: () => fixture.ports }))
+vi.mock('@/lib/attachmentsEndpoint', () => ({ placeTurnFile: (file: File, to: unknown) => fixture.place(file, to) }))
+vi.mock('@/lib/outbox/kinds/sessionInput', async original => ({ ...(await original<object>()), enqueueSessionInput: fixture.enqueue }))
 let root: Root | null = null, host: HTMLDivElement | null = null, sequence = 0
-let receipt: SessionCreateAttachmentDraftResult
+const created = { conversationId: 'created-task', projectId: 'actual-project', title: 'Attachment task' }
+const turnFile = (file: File) => ({ itemId: file.name, name: file.name, mimeType: file.type, sizeBytes: file.size, promptText: `[附件] ${file.name}` })
 const originalModels = {
   harness: 'codex', transport: 'acp', selected: 'native-model', selectedEffort: null, efforts: [],
   harnessState: 'ready', harnessAuth: 'signed-in', selectedCredential: 'credentialed', models: [{ id: 'native-model', name: 'Native model', source: 'harness' }],
 }
 beforeEach(() => {
   fixture.owner = `attachment-page-owner-${++sequence}`
-  for (const mock of [fixture.created, fixture.legacyCreate, fixture.skills, ...Object.values(fixture.ports)]) mock.mockReset()
+  for (const mock of [fixture.created, fixture.create, fixture.skills, fixture.chat, fixture.place, fixture.enqueue]) mock.mockReset()
   fixture.models.mockReset().mockResolvedValue(originalModels)
   fixture.skills.mockResolvedValue({ ok: false, error: { code: 'unknown_method', message: "No handler registered for 'sessionTimeline.sessionCreateSkills'" } })
-  fixture.legacyCreate.mockRejectedValue(new Error('The caption-only creation route must not receive attachments'))
-  fixture.ports.assertAccount.mockResolvedValue(undefined)
-  fixture.ports.describe.mockImplementation(async (file: File) => ({ name: file.name, sizeBytes: file.size, mimeType: file.type, sha256: 'a'.repeat(64) }))
-  fixture.ports.create.mockImplementation(async (request: SessionCreateAttachmentDraftRequest) => {
-    receipt = { conversationId: 'created-task', projectId: 'actual-project', title: 'Attachment task',
-      attachmentTarget: { agentUserId: 'actual-agent', chatId: 'actual-dm' },
-      attachmentDraft: { protocol: 1, clientRequestId: request.clientRequestId, initialMessageId: request.initialMessageId, state: 'awaiting-placement' } }
-    return receipt
-  })
-  fixture.ports.place.mockImplementation(async (file: File) => ({ itemId: file.name, version: 1, name: file.name, mimeType: file.type, sizeBytes: file.size }))
-  fixture.ports.admit.mockImplementation(async () => ({ ...receipt, attachmentDraft: { ...receipt.attachmentDraft, state: 'admitted' } }))
+  fixture.create.mockResolvedValue(created)
+  fixture.chat.mockResolvedValue('actual-dm')
+  fixture.place.mockImplementation(async (file: File) => turnFile(file))
+  fixture.enqueue.mockImplementation(async (input: object) => ({ ...input, id: 'first-input' }))
 })
 afterEach(() => {
   root?.unmount(); host?.remove(); root = null; host = null
@@ -136,7 +130,7 @@ it.each(['light', 'dark'] as const)('%s: New task opens its picker without a dra
   await page.screenshot({ path: `__screenshots__/owner-phone-regression/A-${theme}-create-file-draft.png` })
   await page.elementLocator(host!.querySelector<HTMLElement>('[data-slot="composer-attachment"] button[aria-label]')!).click()
   await until('file removed', () => !host?.querySelector('[data-slot="composer-attachment"]'))
-  expect(fixture.ports.create).not.toHaveBeenCalled(); expect(fixture.legacyCreate).not.toHaveBeenCalled()
+  expect(fixture.create).not.toHaveBeenCalled()
 })
 it('replaces only the chosen draft image and places the edited File on first send', async () => {
   await mount('light')
@@ -164,26 +158,71 @@ it('replaces only the chosen draft image and places the edited File on first sen
     expect(draft.pending.map(({ chip }) => chip.id)).toEqual(ids)
     expect(draft.pending.map(({ file }) => file)).toEqual([edited, second])
     await send()
-    await until('first turn admitted', () => fixture.created.mock.calls.length === 1)
-    expect(fixture.ports.place.mock.calls.map(([file]) => file)).toEqual([edited, second])
+    await until('first turn sent', () => fixture.created.mock.calls.length === 1)
+    expect(fixture.place.mock.calls).toEqual([[edited, { chatId: 'actual-dm', owner: fixture.owner }], [second, { chatId: 'actual-dm', owner: fixture.owner }]])
+    expect(fixture.enqueue).toHaveBeenCalledExactlyOnceWith({ deviceId: fixture.device.device_id, sessionId: created.conversationId, text: '', files: [turnFile(edited), turnFile(second)] })
   } finally {
     unregister()
   }
 })
-it('retains the original File after placement fails, then retries the same task before first-turn admission', async () => {
+it('a first turn with files: the session is made with none, its files go into its DM, then the turn is sent; a failed file retries into the same session', async () => {
   await mount('dark')
-  fixture.ports.place.mockRejectedValueOnce(new Error('Upload disconnected'))
+  fixture.place.mockRejectedValueOnce(new Error('Upload disconnected'))
   const file = new File(['original bytes'], 'retry.txt', { type: 'text/plain' })
   await choose(file); await send()
   await until('failure and restored original file', () => !!host?.querySelector('[role="alert"]') && !!host?.querySelector('[data-slot="composer-attachment"]'))
-  expect(fixture.ports.create).toHaveBeenCalledTimes(1); expect(fixture.ports.admit).not.toHaveBeenCalled()
+  expect(fixture.create).toHaveBeenCalledTimes(1); expect(fixture.enqueue).not.toHaveBeenCalled()
+  const request = fixture.create.mock.calls[0]![1] as SessionpageSessionCreateRequest
+  expect(request).toMatchObject({ prompt: '', fileNames: ['retry.txt'] }); expect(request).not.toHaveProperty('files')
+  expect(fixture.chat).toHaveBeenCalledWith(fixture.device.device_id, { projectId: created.projectId, sessionId: created.conversationId })
   expect(composerDrafts.forKey(mobileCreationDraftKey(fixture.owner)).pending[0]!.file).toBe(file)
   await page.screenshot({ path: '__screenshots__/owner-phone-regression/A-create-placement-failed.png' })
   await send()
-  await until('same task admitted and handed over', () => fixture.created.mock.calls.length === 1)
-  expect(fixture.ports.create).toHaveBeenCalledTimes(1); expect(fixture.ports.admit).toHaveBeenCalledTimes(1)
-  expect(fixture.ports.create.mock.calls[0]![0].prompt).toBe('')
-  expect(fixture.legacyCreate).not.toHaveBeenCalled()
+  await until('the same session gets its first turn', () => fixture.created.mock.calls.length === 1)
+  expect(fixture.create).toHaveBeenCalledTimes(1)
+  expect(fixture.enqueue).toHaveBeenCalledExactlyOnceWith({ deviceId: fixture.device.device_id, sessionId: created.conversationId, text: '', files: [turnFile(file)] })
+  // onCreated(device, session, firstPrompt, result): the first turn is the one the outbox took.
+  expect(fixture.created.mock.calls[0]![2]).toMatchObject({ id: 'first-input', text: '' })
+})
+
+async function chooseBoth(first: File, second: File) {
+  await choose(first); await choose(second)
+  await until('both files staged', () => host!.querySelectorAll('[data-slot="composer-attachment"]').length === 2)
+}
+it('two files, the second did not go into the DM: the retry places only that one and sends both once', async () => {
+  await mount('dark')
+  const first = new File(['first bytes'], 'first.txt', { type: 'text/plain' })
+  const second = new File(['second bytes'], 'second.txt', { type: 'text/plain' })
+  let failSecond = true
+  fixture.place.mockImplementation(async (file: File) => {
+    if (file === second && failSecond) { failSecond = false; throw new Error('Upload disconnected') }
+    return turnFile(file)
+  })
+  await chooseBoth(first, second); await send()
+  await until('failure and both files restored', () => !!host?.querySelector('[role="alert"]')
+    && host!.querySelectorAll('[data-slot="composer-attachment"]').length === 2)
+  expect(fixture.place.mock.calls.map(([file]) => file)).toEqual([first, second])
+  expect(fixture.enqueue).not.toHaveBeenCalled()
+  await send()
+  await until('the same session gets its first turn', () => fixture.created.mock.calls.length === 1)
+  expect(fixture.create).toHaveBeenCalledTimes(1)
+  expect(fixture.place.mock.calls.map(([file]) => file)).toEqual([first, second, second])
+  expect(fixture.enqueue).toHaveBeenCalledExactlyOnceWith({ deviceId: fixture.device.device_id, sessionId: created.conversationId, text: '', files: [turnFile(first), turnFile(second)] })
+})
+it('two files that both went into the DM are not placed again when the turn is resent', async () => {
+  await mount('dark')
+  const first = new File(['first bytes'], 'first.txt', { type: 'text/plain' })
+  const second = new File(['second bytes'], 'second.txt', { type: 'text/plain' })
+  fixture.enqueue.mockRejectedValueOnce(new Error('Outbox unavailable'))
+  await chooseBoth(first, second); await send()
+  await until('failure and both files restored', () => !!host?.querySelector('[role="alert"]')
+    && host!.querySelectorAll('[data-slot="composer-attachment"]').length === 2)
+  await send()
+  await until('the same session gets its first turn', () => fixture.created.mock.calls.length === 1)
+  expect(fixture.create).toHaveBeenCalledTimes(1)
+  expect(fixture.place.mock.calls.map(([file]) => file)).toEqual([first, second])
+  const turn = { deviceId: fixture.device.device_id, sessionId: created.conversationId, text: '', files: [turnFile(first), turnFile(second)] }
+  expect(fixture.enqueue.mock.calls).toEqual([[turn], [turn]])
 })
 
 // Observe the real Page catch -> rendererLogger -> console sink for a phone/web target.
@@ -194,42 +233,32 @@ function creationLogCapture() {
   return { sink, rows: () => sink.mock.calls.filter(args => args[0] === '[mobile/agent-watch] create session failed') }
 }
 
-it('logs only a fixed code from the actual Page catch and retries the original File and creation identities', async () => {
+it('logs only a fixed code from the actual Page catch and retries the original File into the same session', async () => {
   const logs = creationLogCapture()
   await mount('dark')
   const file = new File(['original private bytes'], 'page.owner@example.invalid.txt', { type: 'text/plain' })
-  const failure = Object.assign(new Error('/private/edge-page-sentinel/receipt.json; page.owner@example.invalid'), {
-    code: 'attachment_creation_unverified',
-  })
-  fixture.ports.place.mockRejectedValueOnce(failure)
+  const failure = Object.assign(new Error('/private/edge-page-sentinel/receipt.json; page.owner@example.invalid'), { code: 'EACCES' })
+  fixture.place.mockRejectedValueOnce(failure)
   await choose(file); await send()
   await until('real Page failure is logged and the File is restored', () => logs.rows().length === 1
     && !!host?.querySelector('[role="alert"]') && !!host?.querySelector('[data-slot="composer-attachment"]'))
 
-  expect(logs.rows()).toEqual([['[mobile/agent-watch] create session failed', { code: 'attachment_creation_unverified' }]])
+  expect(logs.rows()).toEqual([['[mobile/agent-watch] create session failed', { code: 'EACCES' }]])
   expect(JSON.stringify(logs.sink.mock.calls)).not.toMatch(/edge-page-sentinel|page\.owner@example\.invalid|receipt\.json/)
-  expect(fixture.ports.create).toHaveBeenCalledTimes(1)
-  expect(fixture.ports.admit).not.toHaveBeenCalled()
+  expect(fixture.create).toHaveBeenCalledTimes(1)
+  expect(fixture.enqueue).not.toHaveBeenCalled()
   expect(composerDrafts.forKey(mobileCreationDraftKey(fixture.owner)).pending[0]!.file).toBe(file)
-  const original = fixture.ports.create.mock.calls[0]![0] as SessionCreateAttachmentDraftRequest
 
   await send()
-  await until('the same task first input is admitted after retry', () => fixture.created.mock.calls.length === 1)
-  expect(fixture.ports.create).toHaveBeenCalledTimes(1)
-  expect(fixture.ports.place).toHaveBeenCalledTimes(2)
-  for (const [placed] of fixture.ports.place.mock.calls) expect(placed).toBe(file)
-  expect(fixture.ports.admit).toHaveBeenCalledExactlyOnceWith({
-    conversationId: receipt.conversationId, clientRequestId: original.clientRequestId,
-    initialMessageId: original.initialMessageId,
-    placements: [{ attachmentId: original.attachments[0]!.id, file: {
-      itemId: file.name, version: 1, name: file.name, mimeType: file.type, sizeBytes: file.size,
-    } }],
-  })
-  expect(fixture.legacyCreate).not.toHaveBeenCalled()
+  await until('the same session gets its first turn after retry', () => fixture.created.mock.calls.length === 1)
+  expect(fixture.create).toHaveBeenCalledTimes(1)
+  expect(fixture.place).toHaveBeenCalledTimes(2)
+  for (const [placed] of fixture.place.mock.calls) expect(placed).toBe(file)
+  expect(fixture.enqueue).toHaveBeenCalledOnce()
   expect(logs.rows()).toHaveLength(1)
 })
 
-it('keeps a late A failure out of logs and B draft, then retries only the original A task', async () => {
+it('keeps a late A failure out of logs and B draft, then retries only the original A session', async () => {
   const logs = creationLogCapture()
   await mount('dark')
   const ownerA = fixture.owner, ownerB = `${ownerA}-next`
@@ -237,11 +266,10 @@ it('keeps a late A failure out of logs and B draft, then retries only the origin
   const fileB = new File(['account B draft bytes'], 'account-b-draft.txt', { type: 'text/plain' })
   const pending = Promise.withResolvers<never>()
   let placementStarted = false
-  fixture.ports.place.mockImplementationOnce(() => { placementStarted = true; return pending.promise })
+  fixture.place.mockImplementationOnce(() => { placementStarted = true; return pending.promise })
   try {
     await choose(fileA); await send()
-    await until('A placement is in flight', () => fixture.ports.place.mock.calls.length === 1)
-    const original = fixture.ports.create.mock.calls[0]![0] as SessionCreateAttachmentDraftRequest
+    await until('A placement is in flight', () => fixture.place.mock.calls.length === 1)
 
     fixture.owner = ownerB
     followRendererSession('SIGNED_IN', ownerB); render('dark')
@@ -255,7 +283,7 @@ it('keeps a late A failure out of logs and B draft, then retries only the origin
     expect(logs.rows()).toEqual([['[mobile/agent-watch] create session failed', { code: 'EACCES' }]])
     expect(JSON.stringify(logs.sink.mock.calls)).not.toMatch(/edge-late-sentinel|late\.owner@example\.invalid|receipt\.json/)
     expect(fixture.created).not.toHaveBeenCalled()
-    expect(fixture.ports.admit).not.toHaveBeenCalled()
+    expect(fixture.enqueue).not.toHaveBeenCalled()
     expect(host!.querySelector('[role="alert"]')).toBeNull()
     expect(composerDrafts.forKey(mobileCreationDraftKey(ownerB)).pending).toHaveLength(1)
     expect(composerDrafts.forKey(mobileCreationDraftKey(ownerB)).pending[0]!.file).toBe(fileB)
@@ -267,16 +295,12 @@ it('keeps a late A failure out of logs and B draft, then retries only the origin
       && !!host?.textContent?.includes(fileA.name))
     expect(composerDrafts.forKey(mobileCreationDraftKey(ownerA)).pending[0]!.file).toBe(fileA)
     await send()
-    await until('only original A creation is handed over', () => fixture.created.mock.calls.length === 1)
-    expect(fixture.ports.create).toHaveBeenCalledTimes(1)
-    expect(fixture.ports.admit).toHaveBeenCalledTimes(1)
-    expect(fixture.ports.admit.mock.calls[0]![0]).toMatchObject({
-      conversationId: receipt.conversationId, clientRequestId: original.clientRequestId, initialMessageId: original.initialMessageId,
-    })
-    expect(fixture.ports.place).toHaveBeenCalledTimes(2)
-    for (const [placed] of fixture.ports.place.mock.calls) expect(placed).toBe(fileA)
+    await until('only original A session gets its first turn', () => fixture.created.mock.calls.length === 1)
+    expect(fixture.create).toHaveBeenCalledTimes(1)
+    expect(fixture.enqueue).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ sessionId: created.conversationId, files: [turnFile(fileA)] }))
+    expect(fixture.place).toHaveBeenCalledTimes(2)
+    for (const [placed] of fixture.place.mock.calls) expect(placed).toBe(fileA)
     expect(composerDrafts.forKey(mobileCreationDraftKey(ownerB)).pending[0]!.file).toBe(fileB)
-    expect(fixture.legacyCreate).not.toHaveBeenCalled()
   } finally {
     if (placementStarted) pending.reject(new Error('fixture cleanup'))
     composerDrafts.discard(mobileCreationDraftKey(ownerA))

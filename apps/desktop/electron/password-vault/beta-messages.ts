@@ -1,5 +1,7 @@
 import type { PasswordRequestView } from '@gugu/core/shared/passwordBetaProtocol'
 import { PASSWORD_ASK_OPEN, PASSWORD_ASK_SOURCE } from '@gugu/core/shared/passwordBetaProtocol'
+import { loadAsks } from '../sessionpage/host-api/asks'
+import { loadSessionTimelineService } from '../sessionpage/host-api/password-vault-asks'
 
 /**
  * A pending password request (password_fill's approval, password_save's form) is an Ask of its Agent's session (source
@@ -11,7 +13,7 @@ import { PASSWORD_ASK_OPEN, PASSWORD_ASK_SOURCE } from '@gugu/core/shared/passwo
 const open = new Map<string, AbortController>()
 
 export async function openPasswordRequest(view: PasswordRequestView): Promise<void> {
-  const [{ ask }, { readSessionRow }] = await Promise.all([import('../session/main/core/asks'), import('../session/main/core/session-timeline/service')])
+  const [{ ask }, { readSessionRow }] = await Promise.all([loadAsks(), loadSessionTimelineService()])
   if (!readSessionRow(view.sessionId)) throw new Error('password_notification_unavailable')
   const controller = new AbortController()
   open.get(view.requestId)?.abort()

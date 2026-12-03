@@ -1,5 +1,5 @@
 import { LeftSidebar } from '@renderer/features/sidebar/left-sidebar';
-import { InnerSidebar, InnerSidebarRestore } from '@renderer/features/sidebar/inner-sidebar';
+import { ScreenHomeColumn, screenColumnBeside, useHomeColumnSwitch } from '@renderer/features/sidebar/home-column';
 import { PinnedSidebarAgentsPublisher } from '@renderer/features/sidebar/sidebar-pinned-agents';
 import { SessionKeyboardNavListener } from '@renderer/features/sidebar/session-keyboard-nav-listener';
 import { SESSION_NAV_FOCUS_REGION } from '@renderer/features/sidebar/session-navigation-focus';
@@ -20,17 +20,17 @@ import { registeredViews } from '@renderer/lib/layout/registered-views';
 import type { ViewDefinition, ViewId } from './view-registry';
 import { useRecentSessions, type SessionParams } from './recent-session-pages';
 import { ScreenBlockContext } from './screen-block-context';
-import { anchoredToBlock, ScreenFrame, screenDropHandlers } from './screen-frame';
+import { ScreenFrame, screenDropHandlers } from './screen-frame';
+import { screenPark, sessionPageHost, sessionPageHosts } from './screen-block-boxes';
+import { FILLS_BOX, placeIn } from '@renderer/lib/layout/place-in';
+import { createPortal } from 'react-dom';
 import { DropHighlightLayer, hideDropHighlight } from '@renderer/lib/drop-highlight';
 import { hasDraggedScreenContent } from '@renderer/lib/drag-screen-content';
 import { shieldNativeDrags } from '@renderer/lib/drag-shield';
 import { screenLayout } from './screen-layout';
-import { ensureScreenLayoutSync, focusScreenBlock, isScreenView, putBackFromWindow, setBlockDropPreview } from './screen-layout-actions';
+import { ensureScreenLayoutSync, focusScreenBlock, isScreenView, setBlockDropPreview } from './screen-layout-actions';
 import { auxWindows } from './aux-windows';
-import { followBox, PEEKED_PAGE_STYLE, sessionPeek } from './session-peek';
-import { sessionRegistry } from '@renderer/features/sessions/stores/session-registry';
-import { Button } from '@renderer/lib/ui/button';
-import { useSessionMessages } from '@renderer/localization/use-session-messages';
+import { layOver, PEEKED_PAGE_STYLE, sessionPeek } from './session-peek';
 import { RETAINED_SURFACE_HIDDEN_STYLE, SurfaceShown, useRetainedHiddenStyle } from '@/lib/retainedSurface';
 import { sessionView } from '@renderer/features/sessions/view';
 import { runInAction } from 'mobx';
@@ -74,8 +74,6 @@ export function Workspace() {
       <PinnedSidebarAgentsPublisher />
       <WorkspaceLayout
         leftSidebar={<LeftSidebar />}
-        innerSidebar={<InnerSidebar />}
-        innerSidebarRestore={<InnerSidebarRestore />}
         mainContent={
           <PageArea page={page} />
         }
@@ -116,6 +114,7 @@ const ScreenArea = observer(function ScreenArea({
   // 焦点在某扇子窗:主窗这屏没有「正看着的那块」,快捷键全给那扇窗。
   const mainFocused = auxWindows.focusedWindowId === null;
   const handlers = screenDropHandlers(onSessionView);
+  useHomeColumnSwitch(onSessionView);
   const embedVisible = useSyncExternalStore(subscribeEmbedVisibility, isEmbedVisible);
   // 原生拖放(左边一行、⋮⋮):拖着的时候内嵌网页让开指针;落点只在拖的过程中画,拖到窗口外松手、按 Esc 取消也收掉。
   useEffect(
@@ -134,20 +133,23 @@ const ScreenArea = observer(function ScreenArea({
   const areaRef = useRef<HTMLDivElement>(null);
   const hiddenStyle = useRetainedHiddenStyle(areaRef, onSessionView);
   return (
-    <div ref={areaRef} className="relative flex min-h-0 min-w-0 flex-1 flex-col" {...handlers}>
+    <div
+      ref={(area) => { areaRef.current = screenPark.current = area; }}
+      className="relative flex min-h-0 min-w-0 flex-1 flex-col"
+      {...handlers}
+    >
       {/* @@@retained-screen — the screen stays mounted under Library & the other places: going back flips it visible,
           its chat blocks keep their live message windows (no remount, no refetch, no restyle of the whole list). */}
       <div style={onSessionView ? SHOWN_IN_PLACE : hiddenStyle}>
         {/* The frame itself hidden (another of gugu's tabs) hides the screen with it. */}
         <SurfaceShown shown={onSessionView && embedVisible}>
-          <ScreenFrame />
+          <ScreenHomeColumn><ScreenFrame /></ScreenHomeColumn>
         </SurfaceShown>
       </div>
       {recentSessions.map(({ projectId, sessionId }) => {
         // Beside an App the page is where the App is: on another of gugu's tabs this screen is not drawn, its blocks with it.
         const peeked = peek?.sessionId === sessionId && (!embedVisible || !onSessionView || !screenLayout.blockOfSession(sessionId));
         const blockId = onSessionView && !peeked ? (screenLayout.blockOfSession(sessionId) ?? null) : null;
-        const corners = blockId ? screenLayout.corners(blockId) : { topLeft: false };
         return (
           <RetainedSessionPage
             key={sessionId}
@@ -156,36 +158,13 @@ const ScreenArea = observer(function ScreenArea({
             blockId={blockId}
             peekBox={peeked && peek ? peek.box : null}
             focused={peeked || (blockId !== null && mainFocused && screenLayout.focusedBlockId === blockId)}
-            topLeft={corners.topLeft}
+            beside={screenColumnBeside(blockId)}
             multi={multi}
           />
         );
       })}
-      {onSessionView && !screenLayout.layout && currentWindow ? <InWindowNotice windowId={currentWindow.id} /> : null}
       <DropHighlightLayer />
       {children}
-    </div>
-  );
-});
-
-/** 这屏唯一那块开到了单独的窗里:这里说一句它在哪,能切过去、能放回来(照原型)。 */
-const InWindowNotice = observer(function InWindowNotice({ windowId }: { windowId: string }) {
-  const { translate } = useSessionMessages();
-  const window = auxWindows.windows.get(windowId);
-  if (!window || window.content.kind !== 'session') return null;
-  const { sessionId } = window.content;
-  const title = sessionRegistry.get(sessionId)?.sessions.get(sessionId)?.data.title ?? '';
-  return (
-    <div className="flex h-full flex-col items-center justify-center gap-3 text-sm text-foreground-muted" data-in-window-notice="">
-      <span>{translate('screen.inWindow', { title })}</span>
-      <div className="flex gap-2">
-        <Button variant="outline" size="sm" onClick={() => window.handle?.focus()}>
-          {translate('screen.goToWindow')}
-        </Button>
-        <Button variant="outline" size="sm" onClick={() => putBackFromWindow(windowId)}>
-          {translate('screen.putBackHere')}
-        </Button>
-      </div>
     </div>
   );
 });
@@ -197,21 +176,28 @@ const RetainedSessionPage = memo(function RetainedSessionPage({
   blockId,
   peekBox,
   focused,
-  topLeft,
+  beside,
   multi,
-}: SessionParams & { blockId: string | null; peekBox: HTMLElement | null; focused: boolean; topLeft: boolean; multi: boolean }) {
+}: SessionParams & { blockId: string | null; peekBox: HTMLElement | null; focused: boolean; beside: boolean; multi: boolean }) {
   // A block is drawn only while the frame is; a page peeked beside an App is drawn over the shell even when the frame is hidden.
   const embedVisible = useSyncExternalStore(subscribeEmbedVisibility, isEmbedVisible);
   const shown = (blockId !== null && embedVisible) || peekBox !== null;
   const pageRef = useRef<HTMLDivElement | null>(null);
-  useLayoutEffect(() => (pageRef.current && peekBox ? followBox(pageRef.current, peekBox) : undefined), [peekBox]);
-  const place = useMemo(() => ({ blockId, focused, topLeft, multi }), [blockId, focused, topLeft, multi]);
-  return (
+  useLayoutEffect(() => (pageRef.current && peekBox ? layOver(pageRef.current, peekBox) : undefined), [peekBox]);
+  // Rendered once, into its host (@@@placed-surface): its block puts the host in its box; on no block it is in the
+  // screen's.
+  const host = sessionPageHost(sessionId);
+  useLayoutEffect(() => { if (!host.isConnected) placeIn(host, screenPark.current); });
+  useLayoutEffect(() => () => { host.remove(); sessionPageHosts.delete(sessionId); }, [host, sessionId]);
+  const place = useMemo(() => ({ blockId, focused, multi }), [blockId, focused, multi]);
+  return createPortal(
     <div
       className="flex min-h-0 min-w-0 flex-col"
       ref={pageRef}
-      style={blockId ? anchoredToBlock(blockId) : peekBox ? PEEKED_PAGE_STYLE : RETAINED_SURFACE_HIDDEN_STYLE}
+      style={blockId ? FILLS_BOX : peekBox ? PEEKED_PAGE_STYLE : RETAINED_SURFACE_HIDDEN_STYLE}
       data-screen-page={blockId ?? undefined}
+      // Its block's column is drawn beside it: the page gives up its left corners to it (desktop-shell.css @@@inner-on-card).
+      data-inner-column={beside ? '' : undefined}
       // 在一块里按下 = 看这一块(导航跟到它的会话);已经是正看着的就什么都不做。
       onPointerDownCapture={blockId && !focused ? () => focusScreenBlock(blockId) : undefined}
     >
@@ -222,7 +208,8 @@ const RetainedSessionPage = memo(function RetainedSessionPage({
           </sessionView.WrapView>
         </ScreenBlockContext.Provider>
       </SurfaceShown>
-    </div>
+    </div>,
+    host
   );
 });
 

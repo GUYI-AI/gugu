@@ -24,19 +24,39 @@ describe('which record turn is the runtime turn', () => {
     expect(sameTurnAs(live)(anchored(turn('rec-1', 'continue'), 'turn-a'))).toBe(false);
     expect(sameTurnAs(live)(anchored(turn('rec-2', 'worded its own way'), 'turn-b'))).toBe(true);
   });
-  it('a turn that does not name itself yet is told by what it shares, as before', () => {
-    const live = turn('S:turn:2', 'continue', { ended: false });
-    expect(sameTurnAs(live)(anchored(turn('rec-2', 'continue'), 'turn-b'))).toBe(true);
+  // @@@turn-identity: the record's copy takes the runtime's name from the receipt of the prompt that opened it.
+  const named = (one: TranscriptTurn, referenceId: string): TranscriptTurn => ({ ...one, referenceId });
+  it('a record turn with the runtime turn\'s name is that turn; one another runtime turn named is not, whatever they share', () => {
+    const live = named(turn('S:source:b', 'continue', { ended: false, tool: 'call-1' }), 'source:b');
+    expect(sameTurnAs(live)(named(turn('S:source:b', 'continue'), 'source:b'))).toBe(true);
+    expect(sameTurnAs(live)(named(turn('S:source:a', 'continue', { tool: 'call-1' }), 'source:a'))).toBe(false);
   });
-  it('a record turn that started before the runtime turn did is not its copy, read late or not', () => {
-    // Read late: nothing had ended when the runtime turn started, so `before` holds nothing.
-    const live = at(turn('S:turn:2', 'continue', { ended: false }), 20_000);
-    const first = at(turn('rec-1', 'continue'), 5_000);
-    const second = at(turn('rec-2', 'continue', { ended: false }), 20_400);
-    expect(withRuntimeTurn([first, second], live).map((t) => t.id)).toEqual(['rec-1', 'S:turn:2']);
-    // A record whose clock counts whole seconds still gives the turn its copy.
-    expect(withRuntimeTurn([first, at(second, 19_000)], live).map((t) => t.id)).toEqual(['rec-1', 'S:turn:2']);
-    expect(recordHolds([first], { turn: at(turn('S:turn:2', 'continue'), 20_000), before: new Set() }, true)).toBe(false);
+  it('words are not a name: a record turn that only opens with the same words is not the runtime turn', () => {
+    const live = turn('S:turn:2', 'continue', { ended: false });
+    expect(sameTurnAs(live)(anchored(turn('rec-2', 'continue'), 'turn-b'))).toBe(false);
+  });
+  it('the same words sent again are two turns, each copy known by its own name, read late or not', () => {
+    // Read late: nothing had ended when the runtime turn started, so `before` holds nothing; the names still tell.
+    const live = at(named(turn('S:source:b', 'continue', { ended: false }), 'source:b'), 20_000);
+    const first = at(named(turn('S:source:a', 'continue'), 'source:a'), 5_000);
+    const second = at(named(turn('S:source:b', 'continue', { ended: false }), 'source:b'), 20_400);
+    expect(withRuntimeTurn([first, second], live).map((t) => t.id)).toEqual(['S:source:a', 'S:source:b']);
+    expect(withRuntimeTurn([first, second], live).at(-1)).toBe(live);
+    // Nothing had ended, but the record held `first` when the runtime turn started.
+    expect(recordHolds([first], { turn: named(turn('S:source:b', 'continue'), 'source:b'), before: new Set(), existed: new Set(['S:source:a']) }, true)).toBe(false);
+  });
+});
+
+describe('a turn that only compacts', () => {
+  // A `/compact` turn: the person's line is the host's own (unrecorded), the agent numbered only its compaction.
+  const compaction = (id: string, compactionId: string, extra: Partial<TranscriptTurn> = {}): TranscriptTurn => ({
+    id, seq: 0, initiator: 'user', ...extra,
+    items: [{ kind: 'compaction', id: `${id}:compaction:${compactionId}`, seq: 0, compactionId, status: 'completed', summary: '', startedAt: 0 }],
+  } as TranscriptTurn);
+  it('is the record turn that holds the same compaction, and not one holding another', () => {
+    const live = { ...compaction('S:turn:1', 'cmp_1'), outcome: undefined } as TranscriptTurn;
+    expect(sameTurnAs(live)(compaction('rec-2', 'cmp_1', { outcome: { kind: 'done' } }))).toBe(true);
+    expect(sameTurnAs(live)(compaction('rec-3', 'cmp_2', { outcome: { kind: 'done' } }))).toBe(false);
   });
 });
 
@@ -44,7 +64,7 @@ describe('a turn its runtime ended is shown until the record holds it', () => {
   const none = new Set<string>();
   const ended = turn('S:turn:1', 'second', { tool: 'call-2' });
   it('is held by an ended copy, read to now or not', () => {
-    expect(recordHolds([turn('rec-2', 'second')], { turn: ended, before: none }, false)).toBe(true);
+    expect(recordHolds([turn('S:turn:1', 'second')], { turn: ended, before: none }, false)).toBe(true);
   });
   it('is not held by an open copy until the record was read as written at that end', () => {
     const open = turn('rec-2', 'second', { ended: false });
@@ -55,17 +75,19 @@ describe('a turn its runtime ended is shown until the record holds it', () => {
     expect(recordHolds([], { turn: ended, before: none }, true)).toBe(false);
     expect(recordHolds([turn('rec-1', 'second')], { turn: ended, before: new Set(['rec-1']) }, true)).toBe(false);
   });
-  it('is held by a later turn of a record that shares nothing with it, by when each started', () => {
-    const at = (one: TranscriptTurn, startedAt: number): TranscriptTurn => ({ ...one, startedAt });
-    const held = { turn: at(ended, 10), before: none };
-    expect(recordHolds([at(turn('rec-2', 'worded its own way'), 12)], held, true)).toBe(true);
-    expect(recordHolds([at(turn('rec-2', 'worded its own way'), 5)], held, true)).toBe(false);
-    expect(recordHolds([at(turn('rec-2', 'worded its own way'), 12)], held, false)).toBe(false);
+  it('is held, once the record was read to now, by a turn it did not hold when this one started, though they share nothing', () => {
+    // Not by when each started: the record held `rec-1` then (`existed`), open or not, and `rec-2` came after.
+    const held = { turn: ended, before: none, existed: new Set(['rec-1']) };
+    const earlier = turn('rec-1', 'the turn before', { ended: false });
+    const later = turn('rec-2', 'worded its own way');
+    expect(recordHolds([earlier, later], held, true)).toBe(true);
+    expect(recordHolds([earlier], held, true)).toBe(false);
+    expect(recordHolds([earlier, later], held, false)).toBe(false);
   });
   it('draws held turns and the running one, oldest first, each in place of its copies', () => {
     const first = turn('S:turn:1', 'first', { tool: 'call-1' });
     const running = turn('S:turn:2', 'second', { ended: false });
-    const record = [turn('rec-0', 'zero'), turn('rec-1', 'first', { ended: false, tool: 'call-1' }), turn('rec-2', 'second', { ended: false })];
+    const record = [turn('rec-0', 'zero'), turn('rec-1', 'first', { ended: false, tool: 'call-1' }), turn('S:turn:2', 'second', { ended: false })];
     expect(withDrawnTurns(record, [{ turn: first, before: none }, { turn: running, before: none }]).map((t) => t.id)).toEqual(['rec-0', 'S:turn:1', 'S:turn:2']);
   });
 });
@@ -74,7 +96,6 @@ describe('a turn its runtime ended is shown until the record holds it', () => {
 // turn before and opens no turn for it. The runtime's ended /goal turn then had no copy and stayed drawn, running, for good;
 // the journal's turn for the person's input (`journalUnrecordedInput`) is that copy.
 describe('a /goal turn the record holds no input for', () => {
-  const none = new Set<string>();
   const goalLine = { kind: 'message' as const, id: 'S:turn:2:message:goal:c1', seq: 0, role: 'user' as const, text: '/goal ship it',
     _meta: { [HOST_PROMPT_HASH]: 'f'.repeat(64), guguUnrecorded: true } };
   const runtime = { id: 'S:turn:2', seq: 2, initiator: 'user', startedAt: 20_000, outcome: { kind: 'done' },
@@ -82,13 +103,15 @@ describe('a /goal turn the record holds no input for', () => {
   // The record: the turn before, with the goal's work appended to it.
   const record = [{ ...turn('rec-1', 'seed', { message: 'msg_goal' }), startedAt: 10_000 }];
 
+  // The turn before had ended when the /goal turn started (`before`), and the record held it (`existed`).
+  const then = { turn: runtime, before: new Set(['rec-1']), existed: new Set(['rec-1']) };
   it('is not held by the record alone, however far it was read', () => {
-    expect(recordHolds(record, { turn: runtime, before: none }, true)).toBe(false);
+    expect(recordHolds(record, then, true)).toBe(false);
   });
 
   it('is held once the journal has the input as a turn of its own', () => {
     const input = { ...runtime, id: 'S:turn:2~input', items: [goalLine], endedAt: 20_000 } as TranscriptTurn;
-    expect(recordHolds([...record, input], { turn: runtime, before: none }, true)).toBe(true);
+    expect(recordHolds([...record, input], then, true)).toBe(true);
   });
 });
 
@@ -99,7 +122,7 @@ describe('the runtime turn in progress replaces the record copy of it', () => {
   });
   it('replaces the open turn at the tail of the record that is this turn, and not an open turn that is another one', () => {
     const live = turn('S:turn:1', 'second', { ended: false });
-    expect(withRuntimeTurn([older, turn('rec-2', 'second', { ended: false })], live).map((t) => t.id)).toEqual(['rec-1', 'S:turn:1']);
+    expect(withRuntimeTurn([older, turn('S:turn:1', 'second', { ended: false })], live).map((t) => t.id)).toEqual(['rec-1', 'S:turn:1']);
     expect(withRuntimeTurn([older, turn('rec-2', 'before', { ended: false })], live).map((t) => t.id)).toEqual(['rec-1', 'rec-2', 'S:turn:1']);
   });
   it('replaces an ended record turn that shares a tool call or a message id', () => {
@@ -108,16 +131,16 @@ describe('the runtime turn in progress replaces the record copy of it', () => {
     const byMessage = turn('S:turn:1', 'x', { ended: false, message: 'msg_9' });
     expect(withRuntimeTurn([older, turn('rec-2', 'y', { message: 'msg_9' })], byMessage).map((t) => t.id)).toEqual(['rec-1', 'S:turn:1']);
   });
-  it('replaces an ended record turn opened by the same prompt when no id is shared', () => {
+  it('keeps an ended record turn that only opens with the same words: words are not a name', () => {
     const live = turn('S:turn:1', 'fix  the\nbug', { ended: false, tool: 'exec-1' });
-    expect(withRuntimeTurn([older, turn('rec-2', 'fix the bug', { tool: 'call_1' })], live).map((t) => t.id)).toEqual(['rec-1', 'S:turn:1']);
+    expect(withRuntimeTurn([older, turn('rec-2', 'fix the bug', { tool: 'call_1' })], live).map((t) => t.id)).toEqual(['rec-1', 'rec-2', 'S:turn:1']);
   });
   it('keeps a turn that had ended when this one started, though it opens with the same words', () => {
     const again = turn('rec-2', 'same words');
     const live = turn('S:turn:3', 'same words', { ended: false });
     expect(withRuntimeTurn([older, again], live, endedTurnIds([older, again])).map((t) => t.id)).toEqual(['rec-1', 'rec-2', 'S:turn:3']);
     // Its own copy, written once it had started, still steps aside.
-    expect(withRuntimeTurn([older, again, turn('rec-3', 'same words')], live, endedTurnIds([older, again])).map((t) => t.id)).toEqual(['rec-1', 'rec-2', 'S:turn:3']);
+    expect(withRuntimeTurn([older, again, turn('S:turn:3', 'same words')], live, endedTurnIds([older, again])).map((t) => t.id)).toEqual(['rec-1', 'rec-2', 'S:turn:3']);
   });
   it('keeps an ended turn that is not this one, and everything before it', () => {
     const live = turn('S:turn:2', 'third', { ended: false, tool: 'call-1' });

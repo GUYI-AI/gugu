@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 import { resolveGuguHome } from '@gugu/core/local/state/paths';
 import { log } from '@main/lib/logger';
-import { encodeResult, withPictures } from '../../../../mcp/sessionpage-tool-result';
+import { encodeResult, withPictures } from '../../../../../shared/mcp/sessionpage-tool-result';
 import { stringifyMention } from '@gugu/session-shared/markdown';
 
 export type HumanToolKind = `app_${string}`;
@@ -100,7 +100,7 @@ export function deliverHumanToolResult(record: HumanToolRecord, projectId?: stri
     // Also migrate a pre-fix finished record before retrying it. Never encode typed IDs twice.
     record = prepareHumanToolResult(record, record.result);
     saveHumanToolRecord(record);
-    const project = projectId ?? (await import('../session-timeline/service')).readSessionRow(record.sessionId)?.projectId;
+    const project = projectId ?? (await import('../session-timeline/session-rows')).readSessionRow(record.sessionId)?.projectId;
     if (!project) throw new Error('Human tool result has no session project');
     const { sendMessage } = await import('../sessions/sendMessage');
     const payload = JSON.stringify({ tool: record.tool, request_id: record.requestId, state: 'finished', result: record.result,

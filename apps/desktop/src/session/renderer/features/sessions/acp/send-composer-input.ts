@@ -1,4 +1,4 @@
-import type { TurnFileRef } from '@gugu/session-core/session-record/contract';
+import type { TurnFile } from '@gugu/session-core/session-record/contract';
 import type { TurnAnnotation } from '@gugu/session-core/acp/client';
 import type { AnnotatedSend } from '../annotations/session-annotations';
 
@@ -7,9 +7,9 @@ type ComposerSendPort = {
   unsettled(): boolean;
   waitForUploads(): Promise<void>;
   hasFailedAttachments(): boolean;
-  files(): TurnFileRef[];
+  files(): TurnFile[];
   status(value: 'waiting' | 'blocked' | null): void;
-  deliver(text: string, files: TurnFileRef[], annotations?: TurnAnnotation[]): void | Promise<void>;
+  deliver(text: string, files: TurnFile[], annotations?: TurnAnnotation[]): void | Promise<void>;
   committed(): void;
 };
 

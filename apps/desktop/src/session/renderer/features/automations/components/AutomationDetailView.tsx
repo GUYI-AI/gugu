@@ -22,11 +22,11 @@ import { useAutomationSettingsAutoSave } from '../useAutomationSettingsAutoSave'
 import { AutomationSettingsFields } from './AutomationSettingsFields';
 import { NextRunBanner } from './NextRunBanner';
 import { RunHistory } from './RunHistory';
-import { SheetHeader } from './sheet-header';
+import { AutomationDrawerHeader } from './automation-drawer-header';
 
 type AutomationTab = 'runs' | 'settings';
 
-export interface AutomationDetailViewProps {
+interface AutomationDetailViewProps {
   automation: Automation;
   onClose: () => void;
   onDelete?: (automation: Automation) => void;
@@ -59,7 +59,7 @@ const AutomationSettingsDetailView = observer(function AutomationSettingsDetailV
   if (agents.state !== 'unknown' || props.readOnly) return <AutomationSettingsForm {...props} />;
   return (
     <div className="flex h-full flex-col" data-testid="automation-detail-pending">
-      <SheetHeader title={translate('automations.detailsLabel')} onClose={props.onClose} />
+      <AutomationDrawerHeader title={translate('automations.detailsLabel')} onClose={props.onClose} />
       <div className="flex flex-col gap-2 px-4">
         <Unknown className="h-9 w-full" />
         <Unknown className="h-8 w-full rounded-lg" />
@@ -98,7 +98,7 @@ const AutomationSettingsForm = observer(function AutomationSettingsForm({
 
   return (
     <div className="flex h-full flex-col">
-      <SheetHeader title={translate('automations.detailsLabel')} onClose={onClose} />
+      <AutomationDrawerHeader title={translate('automations.detailsLabel')} onClose={onClose} />
       <div className="flex flex-col gap-2 px-4">
         <div className="flex w-full items-center justify-between gap-2">
           <div className="flex flex-1 flex-row items-center gap-3">
@@ -224,7 +224,7 @@ const AgentScheduleDetailView = observer(function AgentScheduleDetailView({
 
   return (
     <div className="flex h-full flex-col">
-      <SheetHeader title={translate('automations.detailsLabel')} onClose={onClose} />
+      <AutomationDrawerHeader title={translate('automations.detailsLabel')} onClose={onClose} />
       <div className="flex flex-col gap-2 px-4">
         <div className="flex w-full items-center justify-between gap-2">
           <div className="flex flex-1 flex-row items-center gap-3">

@@ -10,7 +10,7 @@
 // Keeping this as a pure function (no React, no refs) makes the IM semantics unit-testable in isolation,
 // independent of the list's imperative scroll calls (which can only be judged on a real device).
 
-export interface FeedTrack {
+interface FeedTrack {
   /** id of the window's first (oldest) message at the previous render, or null. */
   firstId: string | null
   /** id of the window's last (newest) message at the previous render, or null. */
@@ -22,7 +22,7 @@ export interface FeedItem {
   is_mine?: boolean
 }
 
-export interface FeedChange {
+interface FeedChange {
   /** True when a new tail row arrives while this viewport is at the bottom. */
   pin: boolean
 }

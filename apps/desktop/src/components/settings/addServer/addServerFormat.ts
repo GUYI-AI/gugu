@@ -1,7 +1,7 @@
 // #6264 添加一台机器:界面上要拼的几样文字(字节、系统摘要、要复制给管理员的命令)。纯函数,单测直接测。
 import { metadataSeparator } from '@/i18n/format'
 import type { Device } from '@gugu/core/shared/types/chat'
-import type { ServerSshInstallMachine, ServerSshInstallStep, SshConfigHost } from '../../../lib/serverSshInstall'
+import type { ServerSshInstallMachine, ServerSshInstallStep, SshConfigHost } from '../../../../shared/server-ssh-install'
 
 /** 1536 → `1.5 KB`;给进度用,一位小数、按 1024 进位。 */
 export function formatBytes(bytes: number): string {

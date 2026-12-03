@@ -17,20 +17,3 @@ export function createCapacitorPlatformTestDouble() {
     },
   }
 }
-
-export function createDesktopPlatformTestDouble() {
-  return {
-    kind: 'desktop',
-    capabilities: {
-      directoryPicker: true,
-      appVersion: true,
-      appUpdates: true,
-      agentRuntime: true,
-      badge: true,
-      clipboard: true,
-      notifications: true,
-      rendererCommandBridge: true,
-      readingZoomMemory: true,
-    },
-  }
-}

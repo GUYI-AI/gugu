@@ -1,9 +1,9 @@
 import { comparer, reaction } from 'mobx';
 import { useEffect, useSyncExternalStore } from 'react';
-import type { SupportedLocale } from '@/i18n/locale';
+import type { SupportedLocale } from '../../../../../shared/locale';
 import { dismissSampleProject, readSampleProject, subscribeSampleProject } from '@/lib/sampleProject';
 import { useSidebarChatSignals } from '@/lib/sidebarChatsBridge';
-import { useAssistantShell } from '@renderer/features/assistant/assistant-shell';
+import { useShellIdentity } from '@/lib/shellIdentity';
 import { accountProjectsStore } from '@renderer/features/projects/stores/account-projects-store';
 import { log } from '@renderer/utils/logger';
 import { sampleConversionOf } from './sample-conversion';
@@ -115,11 +115,11 @@ function givenWay(userId: string, keyBecame: string | null, listedGroups: Readon
 
 /**
  * `shown` = 键在、没删,也还没让给它变成的项目(#2569);`settled` = 这个账号的键读完了(读完是 hidden 的,屏上留着的那一块收掉)。
- * 主人(对话里「你」那一方)用他自己的名字和头像,壳经 assistant-shell 那条桥交过来(这棵树里没有登录态)。
+ * 主人(对话里「你」那一方)用他自己的名字和头像,壳经 shellIdentity 那条桥交过来(这棵树里没有登录态)。
  * 调用方是 observer:让没让读的有 mobx 里的项目表(另一份聊天列表经壳的通知读)。
  */
 export function useSampleProject(): { shown: boolean; settled: boolean; owner: SampleProjectOwner | null } {
-  const shell = useAssistantShell();
+  const shell = useShellIdentity();
   const userId = shell?.ownerId ?? null;
   useEffect(() => {
     if (!userId) return;
@@ -127,8 +127,8 @@ export function useSampleProject(): { shown: boolean; settled: boolean; owner: S
     if (readers === 1 || reading?.userId !== userId) load(userId);
     return () => {
       if (--readers !== 0) return;
-      // Sign-out unmounts the account tree. The same account signing back in
-      // must read its persisted choice, and old in-flight responses lose ownership.
+      // On sign-out, invalidate pending reads so signing in again reads the persisted choice.
+      // Signing out unmounts the account tree. Re-read the persisted choice when that account returns and keep old requests from changing it.
       generation++;
       if (retry) clearTimeout(retry);
       retry = null;

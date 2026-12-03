@@ -3,7 +3,7 @@
 // IndexedDB(localStorage 会超配额);按 userId 分键,共享机上不串草稿。
 
 export type FeedbackDraftImage = { id: string; dataUrl: string; name: string }
-export type FeedbackDraft = { content: string; images: FeedbackDraftImage[] }
+type FeedbackDraft = { content: string; images: FeedbackDraftImage[] }
 
 const DB_NAME = 'gugu-feedback-draft'
 const STORE = 'draft'

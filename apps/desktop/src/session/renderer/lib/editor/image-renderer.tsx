@@ -32,7 +32,7 @@ const VIEWPORT_PADDING_PX = 16;
  * ❌ 缩放整个界面:只缩放这张图(#669)。
  */
 export function ImageRenderer({ file, onError }: ImageRendererProps) {
-  const fileName = file.path.split('/').pop() ?? file.path;
+  const fileName = file.path.slice(file.path.lastIndexOf('/') + 1);
   const viewportRef = useRef<HTMLDivElement>(null);
   const [box, setBox] = useState<Size>({ width: 0, height: 0 });
   // 两样都按图片来源记:换了一张图,上一张的原始尺寸和缩放就不算数了。
@@ -64,8 +64,7 @@ export function ImageRenderer({ file, onError }: ImageRendererProps) {
   const fitScale = natural ? imageFitScale(natural, box) : 1;
   const maxScale = imageMaxScale(fitScale);
   // 没捏过就一直是「适合窗格」,跟着窗格大小走;捏过就钉在那个比例上(仍落在当前的上下限里)。
-  const scale =
-    clampZoom(fitScale * zoom, fitScale, maxScale);
+  const scale = clampZoom(fitScale * zoom, fitScale, maxScale);
 
   const zoomTo = (next: number, point: PinchPoint) => {
     const viewport = viewportRef.current;
@@ -86,9 +85,7 @@ export function ImageRenderer({ file, onError }: ImageRendererProps) {
     setZoom(next / fitScale);
   };
 
-  usePinchZoom(viewportRef, (deltaY, point) => {
-    zoomTo(pinchZoom(scale, deltaY, fitScale, maxScale), point);
-  });
+  usePinchZoom(viewportRef, (deltaY, point) => zoomTo(pinchZoom(scale, deltaY, fitScale, maxScale), point));
 
   // 比例一变,量一次图片新画在哪,把图片上同一点滚回指针下。
   useLayoutEffect(() => {
@@ -103,9 +100,8 @@ export function ImageRenderer({ file, onError }: ImageRendererProps) {
   }, [scale]);
 
   const onDoubleClick = (event: MouseEvent<HTMLDivElement>) => {
-    const viewport = viewportRef.current;
-    if (!viewport || !natural) return;
-    const rect = viewport.getBoundingClientRect();
+    if (!natural) return;
+    const rect = event.currentTarget.getBoundingClientRect();
     const point = { x: event.clientX - rect.left, y: event.clientY - rect.top };
     // 放大着就回到适合窗格;适合窗格时放到原图 100%(本来就是原大的小图放到 2 倍)。
     zoomTo(scale > fitScale ? fitScale : clampZoom(Math.max(1, fitScale * 2), fitScale, maxScale), point);
@@ -126,15 +122,9 @@ export function ImageRenderer({ file, onError }: ImageRendererProps) {
           alt={fileName}
           draggable={false}
           onError={onError}
-          onLoad={(event) =>
-            setLoaded({
-              src: file.content,
-              size: {
-                width: event.currentTarget.naturalWidth,
-                height: event.currentTarget.naturalHeight,
-              },
-            })
-          }
+          onLoad={({ currentTarget: { naturalWidth: width, naturalHeight: height } }) => {
+            setLoaded({ src: file.content, size: { width, height } });
+          }}
           className={natural ? 'max-w-none' : 'max-h-full max-w-full'}
           style={
             natural

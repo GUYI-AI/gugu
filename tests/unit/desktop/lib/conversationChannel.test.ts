@@ -1,0 +1,212 @@
+// @vitest-environment node
+import { describe, expect, it, vi } from 'vitest'
+
+vi.mock('../../../../apps/desktop/src/lib/supabase', () => ({ chatDb: {}, dataClient: {}, identityDb: {} }))
+const { attachConversationChannel, attachMyCopies, conversationOpened, heldConversationEv, readConversationEvent, readMyCopy } = await import('../../../../apps/desktop/src/lib/conversationChannel')
+type Ports = Parameters<typeof attachConversationChannel>[3]
+
+const A = 'aaaaaaaa-0000-4000-8000-000000000001'
+const B = 'bbbbbbbb-0000-4000-8000-000000000002'
+const CHAT = 'chat-1'
+// Rows as chat.message_row gives them (aa5b596 channel samples).
+const row = (seq: number, ev: number, extra: Record<string, unknown> = {}) => ({
+  ev, id: `m-${seq}`, seq, chat_id: CHAT, content: `message ${seq}`, via_app: null, edited_at: null, reactions: [],
+  created_at: '2026-11-29T10:27:54.280742+00:00', deleted_at: null, deliveries: [], is_whisper: false, annotations: null,
+  to_user_ids: ['*'], via_webhook: null, agent_sender: null, content_type: 'text', file_blob_id: null, file_item_id: null, retracted_at: null, file_metadata: null, send_group_id: null, sent_by_agent: false, is_thread_root: false,
+  sender_user_id: A, thread_root_id: null, delivery_blocks: [], send_group_size: null, reply_to_content: null, via_webhook_name: null,
+  client_message_id: null, reply_to_message_id: null, reply_to_sender_user_id: null, forwarded_from_message_id: null, ...extra,
+})
+const message = (seq: number, ev: number, extra: Record<string, unknown> = {}) => ({ ev, id: `rt-${ev}`, row: row(seq, ev, extra) })
+const ROOM = { roster: 3, settings: 1, tasks: 1, announcements: 0 }
+
+/** One realtime topic per name; `subscribed()` is the server's join answer (first time and after a reconnect). */
+function topicBus() {
+  const listeners = new Map<string, (payload: unknown) => void>()
+  const joins: Array<() => void> = []
+  return {
+    port: {
+      subscribe: (topic: string, event: string, onEvent: (payload: unknown) => void, options: { onSubscribed: () => void }) => {
+        listeners.set(`${topic}|${event}`, onEvent)
+        joins.push(options.onSubscribed)
+        return `${topic}|${event}`
+      },
+      unsubscribe: (handle: string) => { listeners.delete(handle) },
+    },
+    emit: (topic: string, event: string, payload: unknown) => listeners.get(`${topic}|${event}`)?.(payload),
+    subscribed: () => { for (const join of joins) join() },
+    topics: () => [...listeners.keys()],
+  }
+}
+const settle = () => new Promise(resolve => setTimeout(resolve, 0))
+
+function rig(opened = { ev: 5, room: ROOM }, since: Ports['eventsSince'] = async () => ({ events: [], truncated: false })) {
+  const bus = topicBus()
+  const landed: Array<{ from: number; to: number; evs: number[] }> = []
+  const wakes = new Set<() => void>()
+  const ports = {
+    open: vi.fn(async () => opened),
+    land: vi.fn(async (span: Parameters<Ports['land']>[0]) => { landed.push({ from: span.from, to: span.to, evs: span.events.map(event => event.ev) }) }),
+    eventsSince: vi.fn(since),
+    read: vi.fn(), room: vi.fn(), failed: vi.fn(),
+    wake: (listener: () => void) => { wakes.add(listener); return () => { wakes.delete(listener) } },
+  }
+  const { stop, reopen } = attachConversationChannel(CHAT, B, bus.port, ports)
+  return { bus, ports, landed, stop, reopen, wake: () => { for (const listener of wakes) listener() }, wakes,
+    emit: (event: string, payload: unknown) => bus.emit(`chat:${CHAT}`, event, payload) }
+}
+
+describe('a conversation\'s channel', () => {
+  it('reads the conversation once its channel stands, then lands each next event with no read', async () => {
+    const r = rig()
+    expect(r.bus.topics()).toEqual(['message', 'hidden', 'read', 'room'].map(event => `chat:${CHAT}|${event}`))
+    r.emit('message', message(6, 5))
+    expect(r.ports.open).not.toHaveBeenCalled()
+    r.bus.subscribed()
+    await settle()
+    expect(r.ports.open).toHaveBeenCalledTimes(1)
+    // The event that arrived before the read is in it (ev 5 <= 5).
+    expect(r.landed).toEqual([])
+    r.emit('message', message(6, 6))
+    r.emit('hidden', { ev: 7, seq: 7, id: 'x' })
+    await settle()
+    // Events that arrive together land as one span.
+    expect(r.landed).toEqual([{ from: 5, to: 7, evs: [6, 7] }])
+    expect(r.ports.eventsSince).not.toHaveBeenCalled()
+    expect(r.ports.failed).not.toHaveBeenCalled()
+  })
+
+  it('fills a gap in the numbers with events_since, then lands them in order', async () => {
+    const numbered = [readConversationEvent(CHAT, 'hidden', { ev: 6, seq: 1 }, B), readConversationEvent(CHAT, 'message', message(2, 7), B)]
+    const r = rig(undefined, async ev => ({ truncated: false, events: numbered.filter(event => 'ev' in event && event.ev > ev) as never }))
+    r.bus.subscribed(); await settle()
+    r.emit('message', message(3, 8))
+    await settle()
+    expect(r.ports.eventsSince).toHaveBeenCalledWith(5)
+    expect(r.landed).toEqual([{ from: 5, to: 8, evs: [6, 7, 8] }])
+  })
+
+  it('past the limit of events_since, opens the conversation again', async () => {
+    const opens = [{ ev: 5, room: ROOM }, { ev: 40, room: ROOM }]
+    const r = rig(undefined, async () => ({ events: [], truncated: true }))
+    r.ports.open.mockImplementation(async () => opens.shift()!)
+    r.bus.subscribed(); await settle()
+    r.emit('message', message(30, 30))
+    await settle()
+    expect(r.ports.open).toHaveBeenCalledTimes(2)
+    expect(r.landed).toEqual([])
+    r.emit('message', message(41, 41))
+    await settle()
+    expect(r.landed).toEqual([{ from: 40, to: 41, evs: [41] }])
+  })
+
+  it('after a reconnect, reads what it missed from the number it holds', async () => {
+    const r = rig(undefined, async ev => ({ truncated: false, events: ev === 6
+      ? [readConversationEvent(CHAT, 'message', message(7, 7), B) as never] : [] }))
+    r.bus.subscribed(); await settle()
+    r.emit('message', message(6, 6)); await settle()
+    r.bus.subscribed(); await settle()
+    expect(r.ports.open).toHaveBeenCalledTimes(1)
+    expect(r.ports.eventsSince).toHaveBeenCalledWith(6)
+    expect(r.landed.map(span => span.evs)).toEqual([[6], [7]])
+  })
+
+  it('when the app wakes, reads what it missed without waiting for its channel to stand again', async () => {
+    const r = rig(undefined, async ev => ({ truncated: false, events: ev === 5
+      ? [readConversationEvent(CHAT, 'message', message(6, 6), B) as never] : [] }))
+    // Not opened yet: a wake has no number to read from.
+    r.wake(); await settle()
+    expect(r.ports.eventsSince).not.toHaveBeenCalled()
+    r.bus.subscribed(); await settle()
+    r.wake(); await settle()
+    expect(r.ports.eventsSince).toHaveBeenCalledWith(5)
+    expect(r.landed.map(span => span.evs)).toEqual([[6]])
+    // The channel standing again reads once more from the number now held, and finds nothing new.
+    r.bus.subscribed(); await settle()
+    expect(r.ports.eventsSince).toHaveBeenLastCalledWith(6)
+    expect(r.landed.map(span => span.evs)).toEqual([[6]])
+    r.stop()
+    expect(r.wakes.size).toBe(0)
+    expect(r.ports.failed).not.toHaveBeenCalled()
+  })
+
+  it('reads and room versions carry no number: another member\'s read lands, mine does not; a room kind is read past the open', async () => {
+    const r = rig()
+    r.emit('room', { kind: 'roster', v: 3 })
+    r.emit('room', { kind: 'roster', v: 4 })
+    r.bus.subscribed(); await settle()
+    expect(r.ports.room.mock.calls).toEqual([['roster']])
+    r.emit('room', { kind: 'settings', v: 2 })
+    r.emit('room', { kind: 'settings', v: 2 })
+    expect(r.ports.room.mock.calls).toEqual([['roster'], ['settings']])
+    r.emit('read', { user_id: A, last_read_seq: 4, version: 2 })
+    r.emit('read', { user_id: B, last_read_seq: 4, version: 3 })
+    expect(r.ports.read.mock.calls).toEqual([[A, 4]])
+  })
+
+  it('a payload outside the contract is rejected loudly and changes nothing', async () => {
+    const r = rig()
+    r.bus.subscribed(); await settle()
+    r.emit('message', { ev: 6, row: { ...row(6, 6), chat_id: 'elsewhere' } })
+    r.emit('room', { kind: 'weather', v: 1 })
+    await settle()
+    expect(r.landed).toEqual([])
+    expect(r.ports.room).not.toHaveBeenCalled()
+  })
+
+  it('opens again when what I see of it changed beyond its events (view_v), then lands from the new number', async () => {
+    const opens = [{ ev: 5, room: ROOM }, { ev: 9, room: ROOM }]
+    const r = rig()
+    r.ports.open.mockImplementation(async () => opens.shift()!)
+    r.bus.subscribed(); await settle()
+    r.reopen(); await settle()
+    expect(r.ports.open).toHaveBeenCalledTimes(2)
+    r.emit('message', message(10, 10)); await settle()
+    expect(r.landed).toEqual([{ from: 9, to: 10, evs: [10] }])
+  })
+
+  it('a page read of a conversation still opening waits for its open (the stored ranges it confirms)', async () => {
+    const r = rig()
+    let waited = false
+    const page = conversationOpened(B, CHAT).then(() => { waited = true; return heldConversationEv(B, CHAT) })
+    await settle()
+    expect(waited).toBe(false)
+    r.bus.subscribed()
+    expect(await page).toBe(5)
+    r.stop()
+    await expect(conversationOpened(B, CHAT)).resolves.toBeUndefined()
+  })
+
+  it('stops listening when the conversation closes', async () => {
+    const r = rig()
+    r.stop()
+    expect(r.bus.topics()).toEqual([])
+  })
+})
+
+describe('what reaches only me on user:', () => {
+  it('a whisper to me and a whisper I sent are stored from their rows; a public message is the conversation channel\'s', () => {
+    const whisper = row(3, 4, { is_whisper: true, to_user_ids: [B], content: 'just between us' })
+    expect(readMyCopy('call', { chat_id: CHAT, ev: 4, row: whisper, reason: 'named', preview: {} }, B))
+      .toEqual([{ type: 'put', message: expect.objectContaining({ id: 'm-3', content: 'just between us', is_whisper: true }) }])
+    expect(readMyCopy('sent', { chat_id: CHAT, ev: 4, row: whisper }, A))
+      .toEqual([{ type: 'put', message: expect.objectContaining({ id: 'm-3', is_mine: true }) }])
+    expect(readMyCopy('call', { chat_id: CHAT, ev: 1, row: row(1, 1), reason: 'peer', preview: {} }, B)).toEqual([])
+  })
+
+  it('my agent\'s message for me gives the store only my agent\'s name (sample step 18)', () => {
+    expect(readMyCopy('sent', { seq: 4, chat_id: 'd-1', preview: { content_type: 'text', preview: 'sent by my agent' },
+      message_id: 'm-18', agent_sender: { id: null, name: 'Sample Agent' } }, A))
+      .toEqual([{ type: 'agentSender', chatId: 'd-1', id: 'm-18', agent_sender: { id: null, name: 'Sample Agent' } }])
+  })
+
+  it('listens on user: for call and sent only', async () => {
+    const bus = topicBus()
+    const ingest = vi.fn(async () => [])
+    const stop = attachMyCopies(B, bus.port, ingest)
+    expect(bus.topics()).toEqual([`user:${B}|call`, `user:${B}|sent`])
+    bus.emit(`user:${B}`, 'call', { chat_id: CHAT, ev: 4, row: row(3, 4, { is_whisper: true, to_user_ids: [B] }), reason: 'named', preview: {} })
+    expect(ingest).toHaveBeenCalledTimes(1)
+    stop()
+    expect(bus.topics()).toEqual([])
+  })
+})

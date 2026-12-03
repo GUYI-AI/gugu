@@ -66,9 +66,9 @@ for (const width of [360, 390]) for (const theme of ['dark', 'light'] as const) 
       html: composer.outerHTML,
     })
     let lastDom = readDom()
-    onTestFailed(({ task }) => {
+    onTestFailed(({ task: session }) => {
       const reason = new Error(`Phone composer DOM at failure: ${JSON.stringify(lastDom)}`)
-      task.result?.errors?.push({ name: reason.name, message: reason.message, stack: reason.stack })
+      session.result?.errors?.push({ name: reason.name, message: reason.message, stack: reason.stack })
     })
     engine.commands.setContent(`<p>${text}</p>`)
     // Text can commit before the multiline controls mount. Wait on the actual boxes, not a frame delay.

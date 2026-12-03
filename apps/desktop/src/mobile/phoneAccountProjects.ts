@@ -1,14 +1,14 @@
 import type { Device } from '@gugu/core/shared/types/chat'
 import type { AccountProject } from '@gugu/core/cloud/deviceProjects'
 import type { DeviceProject } from '@gugu/core/shared/types/deviceProject'
-import type { AssistantHomeRow } from '@/lib/assistantHome'
+import type { CloudComputerRow } from '@/lib/cloudComputerDevice'
 import { groupRowOrder } from '@/session/renderer/features/projects/stores/project-group-layout'
 
 /** 一个项目在一台机器上的那一份:那台机器、它上面的本地项目、那台发布在账号上的记录(还没读到 = undefined)。 */
-export type PhoneProjectMember = { device: Device; localProjectId: string; record: DeviceProject | undefined }
+type PhoneProjectMember = { device: Device; localProjectId: string; record: DeviceProject | undefined }
 
 /** 账号上的一个项目在手机上:`members` 按 groupRowOrder 排(第一个 = 代表,与桌面侧栏那一行同一个);一台都没有 = []。 */
-export type PhoneAccountProject = { project: AccountProject; members: PhoneProjectMember[] }
+type PhoneAccountProject = { project: AccountProject; members: PhoneProjectMember[] }
 
 const orderRow = (member: PhoneProjectMember) => ({
   id: member.localProjectId,
@@ -26,7 +26,7 @@ const orderRow = (member: PhoneProjectMember) => ({
 export function phoneAccountProjects(
   projects: readonly AccountProject[],
   devices: readonly Device[],
-  isHome: (device: AssistantHomeRow) => boolean,
+  isHome: (device: CloudComputerRow) => boolean,
 ): PhoneAccountProject[] {
   const byDevice = new Map(devices.map((device) => [device.device_id, device]))
   const home = (deviceId: string) => isHome(byDevice.get(deviceId) ?? { device_id: deviceId })
@@ -40,9 +40,4 @@ export function phoneAccountProjects(
     })
     return [{ project, members: members.sort((a, b) => groupRowOrder(orderRow(a), orderRow(b))) }]
   })
-}
-
-/** 这个项目的文件夹里有读不到、列着上次那份的机器(设备 store 的 projects_error)。 */
-export function hasStaleMember(members: readonly PhoneProjectMember[]): boolean {
-  return members.some((member) => !!member.device.projects_error)
 }

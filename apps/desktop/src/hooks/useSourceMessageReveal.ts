@@ -8,12 +8,12 @@ export function askReveal(chatId: string, messageId: string, viewportKey = 'prim
   askedReveals.set(JSON.stringify([viewportKey, chatId]), messageId)
 }
 /** A task's view takes reveals under its own key in the same map: search asks, the task view takes it once on screen. */
-const taskKey = (sessionId: string) => `task:${sessionId}`
-export function askTaskReveal(sessionId: string, reference: string): void {
-  askReveal(taskKey(sessionId), reference)
+const sessionKey = (sessionId: string) => `task:${sessionId}`
+export function askSessionReveal(sessionId: string, reference: string): void {
+  askReveal(sessionKey(sessionId), reference)
 }
-export function takeTaskReveal(sessionId: string): string | undefined {
-  const asked = JSON.stringify(['primary', taskKey(sessionId)]), reference = askedReveals.get(asked)
+export function takeSessionReveal(sessionId: string): string | undefined {
+  const asked = JSON.stringify(['primary', sessionKey(sessionId)]), reference = askedReveals.get(asked)
   askedReveals.delete(asked)
   return reference
 }

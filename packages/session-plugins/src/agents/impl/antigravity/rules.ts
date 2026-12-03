@@ -63,7 +63,7 @@ export async function readAntigravityRules(ctx: AcpCommandDiscoveryContext): Pro
   ].join('\n\n');
 }
 
-export function parseRule(text: string): { body: string; trigger?: string; description?: string; globs?: string } {
+function parseRule(text: string): { body: string; trigger?: string; description?: string; globs?: string } {
   const match = /^\uFEFF?---\r?\n([\s\S]*?)\r?\n---\r?\n?/.exec(text);
   if (!match) return { body: text.trim() };
   const meta: Record<string, string> = {};

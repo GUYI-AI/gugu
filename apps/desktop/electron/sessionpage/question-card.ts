@@ -4,11 +4,11 @@
 //   · The message id is the question's own uuid, so a retried ask converges on the same message.
 import type { RemoteSessionCaller } from '@gugu/session-core/session-record/contract'
 import { parseConversationLink } from '@gugu/core/shared/ui/guguLink'
-import { serializeComposerCard } from '@gugu/core/shared/ui/taskCardModels'
+import { serializeComposerCard } from '@gugu/core/shared/ui/agentCardModels'
 import { makeChatClient } from '../supabase'
 import { agentSettlementQuestions, type AgentQuestionInput } from '../session/main/core/sessions/agent-question-model'
 
-export interface QuestionCardInput {
+interface QuestionCardInput {
   auth: { accessToken: string; userId: string }
   /** The asking session, as the host knows it (its agent, this machine). */
   caller: Pick<RemoteSessionCaller, 'agentUserId' | 'deviceId' | 'deviceLabel' | 'sessionId'>

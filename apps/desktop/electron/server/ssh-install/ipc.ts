@@ -16,7 +16,7 @@ import {
   type ServerSshInstallStartRequest,
   type ServerSshInstallStartResponse,
   type ServerSshInstallState,
-} from '../../../src/lib/serverSshInstall'
+} from '../../../shared/server-ssh-install'
 import { createLogger } from '../../lib/logger'
 import { serverDownloadBase } from '../server-download'
 import { createSshPromptBroker, openAskpassWorkspace, workspaceControlPath, type AskpassWorkspace, type SshPromptBroker } from '../ssh-prompts'

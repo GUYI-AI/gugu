@@ -1,11 +1,14 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import type { ChatItem } from '@gugu/core/shared/types/chat'
 import { isRoomChat } from '@gugu/core/shared/ui/chatModels'
 import { Avatar } from '../Avatar'
+import { TAB_ICON_PX } from '@/lib/session/tabIcon'
 import { Popover } from '../ui/Popover'
 import { ChatConversationCard } from './ChatConversationCard'
 import { TopicInviteSheet } from './RoomCardActions'
+import { useGroupDetailsEntryHint } from '@/lib/messages/groupDetailsEntryHint'
+import './group-details-entry-hint.css'
 
 /**
  * gugu-dev#181 聊天画在会话页一块里(项目块的项目群、对话块,见 ChatSlotHost)时的头:对话的头像和名字画进第一枚页签
@@ -13,42 +16,64 @@ import { TopicInviteSheet } from './RoomCardActions'
  * 第 16 版:顶上只留对话的名字这一颗(#8),点它出名片(#37),名片里「详情 ›」进右边的详情页签;原来页签条右端那排
  * (成员、话题、应用、⋯)都搬进了详情页(ChatSettingsPanel 的 ChatDetailsQuickActions),这里不再画。
  */
+const tabbed = (trigger: Element | null) => !trigger?.closest('[data-chat-workspace-title]') && !!trigger?.closest('[data-chat-workspace-conversation-tab]')
+
 export function ChatBlockHead({ host, chat, name, avatar, isAgent }: {
-  host: { title: HTMLElement | null }
+  host: { icon: HTMLElement | null; title: HTMLElement | null }
   chat: ChatItem
   name: string
   avatar: string | null
   isAgent: boolean
 }) {
   const room = isRoomChat(chat.kind)
+  const showDetailsHint = useGroupDetailsEntryHint() && chat.kind === 'group'
   const [open, setOpen] = useState(false)
   const [inviting, setInviting] = useState(false)
   const trigger = useRef<HTMLButtonElement>(null)
   // Focus goes back to the name only when the card is closed with Escape. Its rows close it on their way somewhere else
   // (search's input takes focus in the same render): handing focus back to the name there stole it from the search prompt.
   const escaped = useRef(false)
+  // The card on the conversation's tab: a right click anywhere on the tab (its icon, its name, the blank after it), ❌ only on
+  // the name — the tab is where the hand goes. The tab moves with the head's host (full view ⇄ split), so this follows it.
+  useEffect(() => {
+    const tab = tabbed(trigger.current) ? trigger.current?.closest<HTMLElement>('[data-chat-workspace-conversation-tab]') : null
+    if (!tab) return
+    const card = (event: MouseEvent) => { event.preventDefault(); setOpen(true) }
+    tab.addEventListener('contextmenu', card)
+    return () => tab.removeEventListener('contextmenu', card)
+  }, [host.title])
   return host.title ? createPortal(
-    <><Popover.Root open={open} modal={false} onOpenChange={(next, details) => { escaped.current = details.reason === 'escape-key'; setOpen(next) }}>
-      <Popover.Trigger ref={trigger} nativeButton={false} data-testid="conversation-capsule" render={<span className="flex h-full min-w-0 items-center gap-1" data-chat-block-title="" />}>
-        <span className="flex" data-chat-block-avatar=""><Avatar
-          name={name}
-          avatarUrl={avatar}
-          seed={room ? chat.id : chat.peer_user_id ?? undefined}
-          isAgent={isAgent}
-          variant={room ? 'group' : 'default'}
-          size={16}
-          still
-        /></span>
+    <><Popover.Root open={open} modal={false} onOpenChange={(next, details) => {
+      // On the conversation's tab a press is the tab's (back to the conversation) and the card is its right click: one
+      // gesture, one meaning (owner 12-02). ❌ the first press switching and a second opening the card.
+      if (next && details.reason === 'trigger-press' && tabbed(trigger.current)) return
+      escaped.current = details.reason === 'escape-key'; setOpen(next)
+    }}>
+      <Popover.Trigger ref={trigger} nativeButton={false} data-testid="conversation-capsule"
+        render={<span className="relative flex h-full min-w-0 items-center" data-chat-block-title="" />}>
         <span className="min-w-0 truncate">{name}</span>
+        {showDetailsHint && <span aria-hidden="true" data-testid="group-details-entry-dot" className="group-details-entry-dot" />}
       </Popover.Trigger>
-      {open ? <Popover.Portal><Popover.Positioner side="bottom" align="center" sideOffset={3} collisionPadding={8}
-        anchor={() => trigger.current?.closest<HTMLElement>('[data-chat-workspace-title]') ?? trigger.current}>
+      {/* Under the capsule, centred; under the conversation's tab (one shared strip), from the tab's left edge like any tab's
+          menu, ❌ centred on its name (it spilled left over the column, owner 12-02). */}
+      {open ? <Popover.Portal><Popover.Positioner side="bottom" align={tabbed(trigger.current) ? 'start' : 'center'} sideOffset={3} collisionPadding={8}
+        anchor={() => trigger.current?.closest<HTMLElement>('[data-chat-workspace-title], [data-chat-workspace-conversation-tab]') ?? trigger.current}>
         <Popover.Popup aria-label={name} finalFocus={() => escaped.current}>
           <ChatConversationCard chat={chat} name={name} avatar={avatar} isAgent={isAgent} onClose={() => setOpen(false)} onInvite={() => { setOpen(false); setInviting(true) }} />
         </Popover.Popup>
       </Popover.Positioner></Popover.Portal> : null}
     </Popover.Root>
-    {inviting && chat.kind === 'topic' && <TopicInviteSheet key={chat.id} chat={chat} onClose={() => setInviting(false)} />}</>,
+    {inviting && chat.kind === 'topic' && <TopicInviteSheet key={chat.id} chat={chat} onClose={() => setInviting(false)} />}
+    {/* The face goes in a slot of its own: where the conversation is a tab, the tab draws it as its icon (TabChip preSlot),
+        so its size and gap are the tab's like any other tab's, ❌ a size of this head's. */}
+    {host.icon ? createPortal(<span className="flex" data-chat-block-avatar=""><Avatar
+      name={name}
+      avatarUrl={avatar}
+      seed={room ? chat.id : chat.peer_user_id ?? undefined}
+      isAgent={isAgent}
+      variant={room ? 'group' : 'default'}
+      size={TAB_ICON_PX}
+    /></span>, host.icon) : null}</>,
     host.title,
   ) : null
 }

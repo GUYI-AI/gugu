@@ -1,5 +1,5 @@
 /**
- * #2548 固定到左侧栏: the session row menu offers it for a top-level session only, and clicking it writes through the
+ * #2548 固定到左侧栏: the session row menu offers it for both top-level and child sessions, and clicking it writes through the
  * row's own session store. It is set once per agent, so by the shared order (session/shared/menu-table.ts
  * @@@menu-order) it is the first row of 更多.
  */
@@ -37,6 +37,11 @@ vi.mock('@renderer/features/sessions/stores/session-registry', () => ({
     }),
   },
 }))
+// session-selectors reads the registry through page-sessions-lookup: route it to the stand-in above, as its import did.
+vi.mock('@renderer/features/sessions/stores/page-sessions-lookup', async () => {
+  const { sessionRegistry } = await import('@renderer/features/sessions/stores/session-registry')
+  return { bindPageSessionsLookup: () => {}, lookupPageSessions: (sessionId: string) => sessionRegistry.get(sessionId) }
+})
 vi.mock('@renderer/lib/stores/app-state', () => ({
   appState: {
     projects: { projects: new Map() },
@@ -49,6 +54,11 @@ vi.mock('@renderer/lib/stores/app-state', () => ({
     launchedByAssistant: () => false,
   },
 }))
+// Modules app-state's construction loads read the singleton through app-state-ref: route it to the stand-in above.
+vi.mock('@renderer/lib/stores/app-state-ref', async () => {
+  const actual = await import('@renderer/lib/stores/app-state')
+  return { appState: actual.appState, sidebarStore: actual.sidebarStore, bindAppState: () => {} }
+})
 vi.mock('@renderer/features/sessions/archive-session-flow', () => ({
   requestArchiveSession: () => undefined,
   archiveSessionNow: () => undefined,
@@ -67,10 +77,10 @@ import { SidebarSessionItem } from '@renderer/features/sidebar/sidebar-session-i
 import { SessionLocalizationProvider } from '@renderer/localization/localization-provider'
 import '@/styles/tokens.css'
 import '@renderer/index.css'
-import { installedExtensions } from '@renderer/features/extensions/installed-extensions'
+import { installedApps } from '@renderer/features/apps/installed-apps'
 
 // Nothing installed on this computer (the sidebar's rows name no App).
-installedExtensions.set(['local'], { extensions: [], invalid: [] } as never)
+installedApps.set(['local'], { extensions: [], invalid: [] } as never)
 
 let root: Root
 let host: HTMLDivElement
@@ -135,8 +145,12 @@ it('already pinned: offers 取消固定到左侧栏, which unpins', async () => 
   expect(state.setSessionPinnedToSidebar.mock.calls).toEqual([['conv-1', false]])
 })
 
-it('a child session never offers it', async () => {
+it('a child session can also be pinned to the sidebar', async () => {
   state.parentSessionId = 'parent-1'
   const items = await openMenu()
-  expect(sidebarItem(items), `menu: ${labels(items).join(' | ')}`).toBeUndefined()
+  expect(labels(items)).toContainEqual(expect.stringMatching(/^(固定到左侧栏|Pin to sidebar)$/))
+
+  await userEvent.click(sidebarItem(items)!)
+  await until('child pin written', () => state.setSessionPinnedToSidebar.mock.calls.length > 0)
+  expect(state.setSessionPinnedToSidebar.mock.calls).toEqual([['conv-1', true]])
 })

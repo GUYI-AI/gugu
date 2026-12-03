@@ -1,6 +1,7 @@
 import { lstat, mkdir, readdir, readFile, readlink, stat, symlink, unlink } from 'node:fs/promises';
 import { dirname, isAbsolute, join, resolve } from 'node:path';
 import type { AcpSessionPrepareContext } from '@gugu/session-core/agents/plugins';
+import { directoryLinkType } from '@gugu/session-core/agents/plugins/helpers';
 
 /**
  * `config/skills.json` 另加的 skill 目录 → 咕咕托管的 `config/skills/` 里一条条软链接(#6335)。
@@ -46,7 +47,7 @@ export async function linkSkillsJsonRoots(ctx: AcpSessionPrepareContext): Promis
       if (!(await isFile(join(source, 'SKILL.md')))) continue;
       const link = join(skillsDir, name);
       if (await exists(link)) continue;
-      await symlink(source, link, process.platform === 'win32' ? 'junction' : 'dir');
+      await symlink(source, link, directoryLinkType(source));
       linked += 1;
     }
   }
@@ -89,12 +90,12 @@ function passes(filter: Entry['filters'][number], name: string): boolean {
 function asEntries(value: unknown): RawEntry[] {
   if (!Array.isArray(value)) return [];
   return value.filter(
-    (item): item is RawEntry => typeof item === 'object' && item !== null && typeof (item as RawEntry).path === 'string'
+    (item: unknown): item is RawEntry => typeof item === 'object' && item !== null && typeof (item as RawEntry).path === 'string'
   );
 }
 
 /** 绝对路径与 `~/` 路径;相对路径(相对工作区)一律不接,理由见抬头。 */
-export function resolveHomePath(path: string, homeDir: string): string | null {
+function resolveHomePath(path: string, homeDir: string): string | null {
   const trimmed = path.trim();
   if (trimmed === '~') return homeDir;
   if (trimmed.startsWith('~/')) return resolve(homeDir, trimmed.slice(2));
@@ -128,10 +129,8 @@ async function listDirs(dir: string): Promise<string[]> {
   const entries = await readdir(dir, { withFileTypes: true }).catch(() => []);
   const out: string[] = [];
   for (const entry of entries) {
-    if (entry.isDirectory()) out.push(entry.name);
-    else if (entry.isSymbolicLink() && (await stat(join(dir, entry.name)).catch(() => null))?.isDirectory()) {
+    if (entry.isDirectory() || (entry.isSymbolicLink() && (await stat(join(dir, entry.name)).catch(() => null))?.isDirectory()))
       out.push(entry.name);
-    }
   }
   return out;
 }

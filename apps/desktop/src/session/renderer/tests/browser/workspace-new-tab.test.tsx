@@ -1,17 +1,19 @@
+import { UI_EVENTS } from '@/lib/uiEvents';
+import { publishChatSummaries } from '@/lib/chatSummariesBridge';
 import { Folder, Globe } from '@/lib/icons';
 import { i18n } from '@/i18n';
 import { clearViewState, writeViewState } from '@/lib/viewStateTable';
 import { act, type ReactNode } from 'react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
-import { createReactHarness } from '../../../../../../../tests/support/testHarness';
+import { createReactHarness, renderWithAppProviders } from '../../../../../../../tests/support/testHarness';
 import { until } from '../../../../../../../tests/support/awaitCondition';
 import { ChatPanes, ChatTabChip } from '@renderer/features/chats/chat-tabs/chat-panes';
 import { chatLayoutOf, closeChatTab, panelTabsOf } from '@renderer/features/chats/chat-tabs/chat-layouts';
 import { installSessionTabViews } from '@renderer/features/sessions/session-tab-views';
 import { BrowserWorkspaceStartContent } from '@renderer/features/browser/browser-workspace-start-page';
 import { recentToolPanel, type RecentTool } from '@renderer/features/browser/workspace-recent-tools';
-import { TabKindMark } from '@renderer/features/extensions/extension-mark';
+import { TabKindMark } from '@renderer/features/apps/app-mark';
 import { WORKSPACE_APP_KIND } from '@renderer/features/chats/chat-tabs/chat-panel-item';
 import { commandRegistry } from '@renderer/lib/commands/registry';
 import { appState } from '@renderer/lib/stores/app-state';
@@ -19,6 +21,12 @@ import '@renderer/index.css';
 import '@/styles/tokens.css';
 
 const { navigate, registerBrowser } = vi.hoisted(() => ({ navigate: vi.fn(), registerBrowser: vi.fn(async () => ({ success: false })) }));
+const { readGroupApps, pickGroupApp } = vi.hoisted(() => ({
+  readGroupApps: vi.fn((chatId: string) => chatId === 'app-source-group'
+    ? [{ extensionId: 'board', name: '组织工单', kind: 'board.main', iconDataUrl: null }] : []),
+  pickGroupApp: vi.fn(async (app: { extensionId: string }, _chatId: string, open: (id: string) => void) => open(app.extensionId)),
+}));
+vi.mock('@/components/chat/GroupAppsHere', () => ({ useGroupApps: readGroupApps, openGroupApp: pickGroupApp }));
 vi.mock('@renderer/features/chats/owned-agent-chat-boundary', () => ({
   OwnedAgentChatBoundary: ({ children }: { children: ReactNode }) => children,
 }));
@@ -105,7 +113,7 @@ it('shows the context tools, opens recent resources, and removes them only from 
       actions={[
         { id: 'files', label: '文件', icon: <Folder />, onClick: openFolder },
         { id: 'browser', label: '浏览器', icon: <Globe />, onClick: () => {} },
-        { id: 'browser-app', label: '浏览器', icon: <Globe />, section: 'extensions', onClick: openApp },
+        { id: 'browser-app', label: '浏览器', icon: <Globe />, section: 'apps', onClick: openApp },
       ]}
       onOpenUrl={openUrl}
     />
@@ -173,7 +181,8 @@ it('opens the actual group tab from the header and reveals explicitly requested 
     <ChatPanes chatId={group.place.chatId} actionsSlot={null} body={<div>群聊正文</div>}
       chip={({ tab, host }) => <ChatTabChip tab={tab} host={host} label="示例群聊" menu={null} focused />} />,
   ));
-  const header = (mode: string) => view.container.querySelector(`[data-chat-workspace-header="${mode}"]`);
+  // Side by side each pane's cell has its head; the tools' strip is in theirs.
+  const header = (mode: string) => view.container.querySelector(`[data-chat-workspace-header="${mode}"]:has([data-chat-tool-strip])`) ?? view.container.querySelector(`[data-chat-workspace-header="${mode}"]`);
   try {
     await expect.poll(() => header('empty')).not.toBeNull();
     await act(() => userEvent.click(page.getByRole('button', { name: '显示标签页' })));
@@ -251,6 +260,38 @@ it('draws the start page in the app theme and the pinned-light web area in light
           if (entry.kind !== 'chat') closeChatTab(group.place.chatId, entry.tabId);
         }
       }
+    });
+  }
+});
+
+
+it('lists the parent group app in a Topic and opens it in the Topic sidebar', async () => {
+  await i18n.changeLanguage('zh-CN');
+  await page.viewport(1240, 640);
+  const view = harness = createReactHarness();
+  view.container.className = 'emlight gugu-skin';
+  view.container.style.cssText = 'position:fixed;inset:0;width:1200px;height:580px';
+  const chatId = 'app-topic';
+  const sourceChatId = 'app-source-group';
+  const opened = vi.fn((event: Event) => (event as CustomEvent).detail);
+  window.addEventListener(UI_EVENTS.openApp, opened);
+  installSessionTabViews();
+  const layout = chatLayoutOf(chatId);
+  // As in the app: the shell publishes the topic's summary; the session page's own chat store holds no chats.
+  publishChatSummaries([{ id: chatId, kind: 'topic', source_chat_id: sourceChatId, first_unread: null, calls: 0 }]);
+  try {
+    await renderWithAppProviders(view, <ChatPanes chatId={chatId} actionsSlot={null} body={<div>话题正文</div>}
+      chip={({ tab, host }) => <ChatTabChip tab={tab} host={host} label="示例话题" menu={null} focused />} />);
+    await act(() => userEvent.click(page.getByRole('button', { name: '显示标签页' })));
+    await act(() => userEvent.click(page.getByRole('button', { name: '组织工单', exact: true })));
+    expect(readGroupApps).toHaveBeenCalledWith(sourceChatId);
+    expect(pickGroupApp).toHaveBeenCalledWith(expect.objectContaining({ extensionId: 'board' }), sourceChatId, expect.any(Function));
+    expect(opened).toHaveReturnedWith({ extensionId: 'board', chatId, from: expect.any(String) });
+  } finally {
+    publishChatSummaries([]);
+    window.removeEventListener(UI_EVENTS.openApp, opened);
+    await act(() => {
+      for (const { pane } of layout.groups) for (const tab of [...pane.resolvedTabs]) if (tab.kind !== 'chat') closeChatTab(chatId, tab.tabId);
     });
   }
 });

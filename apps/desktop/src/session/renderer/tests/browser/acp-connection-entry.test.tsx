@@ -26,6 +26,11 @@ vi.mock('@renderer/features/tabs/pane-context', () => ({
   usePaneContext: () => ({ pane: { resolvedTabs: [{ isActive: true, kind: 'acp-chat', resource: { store: active.store } }] } }),
 }))
 vi.mock('@renderer/features/sessions/stores/session-registry', () => ({ sessionRegistry: { get: () => active.source, allSessions: () => new Map() } }))
+// session-selectors reads the registry through page-sessions-lookup: route it to the stand-in above, as its import did.
+vi.mock('@renderer/features/sessions/stores/page-sessions-lookup', async () => {
+  const { sessionRegistry } = await import('@renderer/features/sessions/stores/session-registry')
+  return { bindPageSessionsLookup: () => {}, lookupPageSessions: (sessionId: string) => sessionRegistry.get(sessionId) }
+})
 vi.mock('@renderer/lib/chat/use-session-chat-layout', () => ({ useSessionChatLayout: () => ({ preset: 'single', userGutter: 0 }) }))
 vi.mock('@renderer/features/integrations/use-connected-issue-providers', () => ({ useConnectedIssueProviders: () => ({ connectedProviders: [], isProviderUsable: () => false }) }))
 vi.mock('@renderer/features/library/prompts/use-prompt-library', () => ({ usePromptLibrary: () => ({ value: [] }) }))
@@ -40,6 +45,8 @@ Object.defineProperty(window, 'electronAPI', {
   },
 })
 const { AcpChatStore } = await import('@renderer/features/sessions/acp/acp-chat-store')
+// app-state-ref is bound when app-state loads; this import loaded app-state only through modules that read the ref.
+await import('@renderer/lib/stores/app-state')
 const { AcpChatPanel } = await import('@renderer/features/sessions/acp/acp-chat-panel')
 let root: Root | null = null
 let host: HTMLDivElement | null = null

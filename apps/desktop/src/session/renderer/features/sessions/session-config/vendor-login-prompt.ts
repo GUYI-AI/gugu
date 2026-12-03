@@ -21,7 +21,7 @@ import type { HarnessCatalogState } from '@renderer/lib/stores/use-harness-model
  *    `required`，弹窗自动就有了；反过来把一家从 `required` 改成 `not-required`，得先拿出一次
  *    真跑通的读数（`vendor-account-conformance` 那卷钉着）。
  */
-export function shouldPromptVendorLogin(
+function shouldPromptVendorLogin(
   capabilities: AgentCapabilities | null | undefined,
   catalogState: Pick<HarnessCatalogState, 'kind'>,
 ): boolean {
@@ -40,7 +40,7 @@ export function shouldPromptVendorLogin(
  *    判不出不是没登录。它没有「给了三方 key 也能跑」那种例外要防:API key 模式由它的读数本身判成已登录。
  *  · 否则照旧(主程序的目录读数 + `vendorAccount`,见 `shouldPromptVendorLogin`),逐字节不变。
  */
-export type LegLoginGate = {
+type LegLoginGate = {
   /** 切到这一家时弹一次「需要先登录」。 */
   prompt: boolean;
   /** 模型清单里给一条「去登录」的入口。 */

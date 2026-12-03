@@ -5,9 +5,7 @@ import { notify } from '@/lib/notices';
 import { match } from 'ts-pattern';
 import { sessionRegistry } from '@renderer/features/sessions/stores/session-registry';
 import type { GitRepositoryStore } from '@renderer/features/projects/stores/git-repository-store';
-import {
-  getProjectManagerStore,
-} from '@renderer/features/projects/stores/project-selectors';
+import { getProjectManagerStore } from '@renderer/features/projects/stores/project-selectors';
 import type { ProjectSettingsStore } from '@renderer/features/projects/stores/project-settings-store';
 import { getSessionGitWorktreeStore } from '@renderer/features/sessions/stores/session-selectors';
 import { onMachineEvent, rpc } from '@renderer/lib/ipc';
@@ -22,6 +20,7 @@ import { sessionBornInChatId, type Session } from '@shared/core/sessions/session
 import { firstUtteranceOf, initialAgentStatus } from '@shared/core/sessions/initial-agent-status';
 import { gitWorktreeUpdateChannel } from '@shared/core/git/events';
 import { prSyncProgressChannel, prUpdatedChannel } from '@shared/core/pull-requests/prEvents';
+import type { PullRequest } from '@shared/core/pull-requests/pull-requests';
 import {
   lifecycleScriptStatusChannel,
   sessionProvisionProgressChannel,
@@ -51,7 +50,7 @@ import { workspaceRegistry } from './workspace-registry';
 import { translateSessionMessage } from '@renderer/localization/locale-store';
 import { rendererLogger } from '../../../../../lib/log';
 import { agentsMetadata } from '@renderer/lib/stores/agent-replicas';
-import { rememberTask } from '@renderer/features/command-palette/recent-tasks';
+import { rememberSession } from '@renderer/features/command-palette/recent-sessions';
 
 /**
  * 这一家 hooks descriptor 的 kind(#6206 状态源判据的输入),读 `useAgents` 同一份清单:composer 选 harness 时
@@ -70,7 +69,7 @@ async function agentHooksKind(provider: string): Promise<string> {
 // 失败在 store 里只以**领域语义**存放（见 session-failure.ts）：不成句、不认识 catalog、不读 locale。
 // 成句在渲染边界（sessionErrorMessage）发生 —— 切换语言时那条已经显示出来的错误才会跟着变，
 // 而且不需要重跑任何创建/准备流程。setup step 名与底层 message 都作为具名字段原样保存。
-export function createSessionFailure(error: CreateSessionError): SessionFailure {
+function createSessionFailure(error: CreateSessionError): SessionFailure {
   return match<CreateSessionError, SessionFailure>(error)
     .with({ type: 'project-not-found' }, () => ({ kind: 'project-not-found' }))
     .with({ type: 'harness-unavailable' }, (e) => ({
@@ -88,7 +87,7 @@ export function createSessionFailure(error: CreateSessionError): SessionFailure 
     .exhaustive();
 }
 
-export function provisionWorkspaceFailure(error: ProvisionWorkspaceError): SessionFailure {
+function provisionWorkspaceFailure(error: ProvisionWorkspaceError): SessionFailure {
   return match<ProvisionWorkspaceError, SessionFailure>(error)
     .with({ type: 'no-intent' }, () => ({ kind: 'workspace-no-intent' }))
     .with({ type: 'missing-workspace' }, () => ({ kind: 'workspace-missing' }))
@@ -122,7 +121,7 @@ export class ProjectSessionsStore {
   private readonly _settingsStore: ProjectSettingsStore;
   private _loadPromise: Promise<void> | null = null;
   private _provisionPromises = new Map<string, Promise<void>>();
-  private readonly _offs: Array<() => void> = [];
+  private readonly _offs: Array<() => void>;
   private _disposeRepositoryReaction: (() => void) | null = null;
 
   sessions = observable.map<string, SessionPageStore>();
@@ -141,24 +140,28 @@ export class ProjectSessionsStore {
 
     // 这个项目在哪台机器上,它的会话事件就在那台机器上订(本机 = null)。
     const machine = machineRegistry.machineOf(projectId);
-    this._offs.push(
-      onMachineEvent(machine, sessionCreatedChannel, ({ session }) => {
-        this.acceptCreatedSession(session);
-      }),
+    this._offs = this._watchProject(machine);
+
+    this._disposeRepositoryReaction = reaction(
+      () => this._repository.pullRequestRepositoryUrl,
+      () => this._reloadProvisionedPrs()
+    );
+  }
+
+  private _watchProject(machine: ReturnType<typeof machineRegistry.machineOf>): Array<() => void> {
+    return [
+      onMachineEvent(machine, sessionCreatedChannel, ({ session }) => this.acceptCreatedSession(session)),
       // 归档 = 这条会话离开列表:与删除同形,收起它在会话页的那一份(恢复时 session:created 再放回来)。
       onMachineEvent(machine, sessionChangedChannel, ({ sessionId, projectId: evtProjectId, changes }) => {
         if (evtProjectId !== this.projectId || !changes.archivedAt) return;
-        rememberTask(sessionId, true);
+        rememberSession(sessionId, true);
         this._removeSessionLocally(sessionId);
       }),
       onMachineEvent(machine, sessionProvisionProgressChannel, ({ sessionId, projectId: evtProjectId, message }) => {
         if (evtProjectId !== this.projectId) return;
         const store = this.sessions.get(sessionId);
-        if (store?.isBootstrapping) {
-          runInAction(() => {
-            store.provisionProgressMessage = message;
-          });
-        }
+        if (!store?.isBootstrapping) return;
+        runInAction(() => { store.provisionProgressMessage = message; });
       }),
       onMachineEvent(machine, lifecycleScriptStatusChannel, (statusEvent) => {
         if (
@@ -174,8 +177,8 @@ export class ProjectSessionsStore {
         const label = type[0].toUpperCase() + type.slice(1);
         notify({
           title: sessionName
-            ? translateSessionMessage('taskError.scriptFailedForTask', { label, sessionName })
-            : translateSessionMessage('taskError.scriptFailed', { label }),
+            ? translateSessionMessage('sessionError.scriptFailedForTask', { label, sessionName })
+            : translateSessionMessage('sessionError.scriptFailed', { label }),
           // description 是用户自己那段脚本的输出,不是内部报错 —— 留着。
           description: message,
           tier: 'error',
@@ -198,48 +201,42 @@ export class ProjectSessionsStore {
         if (!session || !isProvisioned(session)) return;
         runInAction(() => session.transitionToUnprovisioned('idle'));
       }),
-      onMachineEvent(machine, prUpdatedChannel, ({ prs }) => {
-        const repoUrl = this._repository.pullRequestRepositoryUrl;
-        if (!repoUrl) return;
-        for (const pr of prs) {
-          if (pr.repositoryUrl !== repoUrl) continue;
-          for (const [, store] of this.sessions) {
-            if (!isRegistered(store)) continue;
-            const branchName = getSessionGitWorktreeStore(this.projectId, store.id)?.branchName;
-            if (branchName !== pr.headRefName) continue;
-            runInAction(() => {
-              const idx = store.prs.findIndex((p) => p.url === pr.url);
-              store.prs = idx >= 0 ? store.prs.map((p, i) => (i === idx ? pr : p)) : [...store.prs, pr];
-            });
-          }
-        }
-      }),
+      onMachineEvent(machine, prUpdatedChannel, ({ prs }) => this._applyPullRequestUpdates(prs)),
       onMachineEvent(machine, prSyncProgressChannel, (progress) => {
         if (progress.status !== 'done') return;
         const repoUrl = this._repository.pullRequestRepositoryUrl;
-        if (!repoUrl || progress.remoteUrl !== repoUrl) return;
-        for (const [, store] of this.sessions) {
-          if (isProvisioned(store)) void this._reloadPrsForSession(store);
-        }
+        if (repoUrl && progress.remoteUrl === repoUrl) this._reloadProvisionedPrs();
       }),
       workspaceEvents.on(gitWorktreeUpdateChannel, (payload) => {
         if (payload.projectId !== this.projectId || payload.update.kind !== 'head') return;
-        for (const [, store] of this.sessions) {
-          if (isProvisioned(store) && store.workspaceId === payload.workspaceId) {
-            void this._reloadPrsForSession(store);
-          }
-        }
+        this._reloadProvisionedPrs(payload.workspaceId);
       })
-    );
+    ];
+  }
 
-    this._disposeRepositoryReaction = reaction(
-      () => this._repository.pullRequestRepositoryUrl,
-      () => {
-        for (const [, store] of this.sessions) {
-          if (isProvisioned(store)) void this._reloadPrsForSession(store);
-        }
+  private _applyPullRequestUpdates(prs: readonly PullRequest[]): void {
+    const repoUrl = this._repository.pullRequestRepositoryUrl;
+    if (!repoUrl) return;
+    for (const pr of prs) {
+      if (pr.repositoryUrl !== repoUrl) continue;
+      for (const [, store] of this.sessions) {
+        if (!isRegistered(store)) continue;
+        const branchName = getSessionGitWorktreeStore(this.projectId, store.id)?.branchName;
+        if (branchName !== pr.headRefName) continue;
+        runInAction(() => {
+          const idx = store.prs.findIndex((p) => p.url === pr.url);
+          store.prs = idx >= 0 ? store.prs.map((p, i) => (i === idx ? pr : p)) : [...store.prs, pr];
+        });
       }
-    );
+    }
+  }
+
+  private _reloadProvisionedPrs(workspaceId?: string): void {
+    for (const store of this.sessions.values()) {
+      if (isProvisioned(store) && (workspaceId === undefined || store.workspaceId === workspaceId)) {
+        void this._reloadPrsForSession(store);
+      }
+    }
   }
 
   acceptCreatedSession(session: Session): void {
@@ -339,7 +336,7 @@ export class ProjectSessionsStore {
     return this._loadPromise;
   }
 
-  async createSession(params: CreateSessionParams, options?: { placingFiles?: boolean; onOptimistic?: () => void }) {
+  async createSession(params: CreateSessionParams, options?: { onOptimistic?: () => void }) {
     const ic = params.sessionConfig.initialSession;
     if (!ic) throw new Error('createSession: a session is created together with its initial agent config');
     const id = ic.id;
@@ -349,9 +346,8 @@ export class ProjectSessionsStore {
     const optimistic: Session = {
       id,
       projectId: this.projectId,
-      // For repository-instance sessions the workspace is known at creation time —
-      // set it immediately so consumers can reference it before provisioning completes.
-      ...(workspace.kind === 'repository-instance' && { workspaceId: workspace.workspaceId }),
+      // Readers can reference the repository workspace before provisioning completes.
+      workspaceId: workspace.workspaceId,
       ...(params.sessionConfig.linkedIssue && { linkedIssue: params.sessionConfig.linkedIssue }),
       ...(params.automationRunId && { automationRunId: params.automationRunId }),
       providerId: ic.provider as AgentProviderId,
@@ -388,7 +384,7 @@ export class ProjectSessionsStore {
       terminalRegistry.acquire(id, this.projectId);
     });
 
-    const pending = this._completeCreateSession(params, optimistic, options);
+    const pending = this._completeCreateSession(params, optimistic);
     this._provisionPromises.set(id, pending);
     try {
       options?.onOptimistic?.();
@@ -398,10 +394,10 @@ export class ProjectSessionsStore {
     }
   }
 
-  private async _completeCreateSession(params: CreateSessionParams, optimistic: Session, options?: { placingFiles?: boolean }) {
+  private async _completeCreateSession(params: CreateSessionParams, optimistic: Session) {
     const id = optimistic.id;
     const outcome = await rpc.sessionCreate
-      .createAndProvisionSession(JSON.parse(JSON.stringify(toJS(params))) as typeof params, options?.placingFiles ? { placingFiles: true } : undefined)
+      .createAndProvisionSession(JSON.parse(JSON.stringify(toJS(params))) as typeof params)
       .catch((e: unknown) => {
         // 抛出来的是未知错误：原文逐字存进 store，渲染时原样呈现、永不翻译。
         const message = e instanceof Error ? e.message : String(e);
@@ -548,16 +544,14 @@ export class ProjectSessionsStore {
     workspaceId: string
   ): Promise<void> {
     const savedSnapshot = loadSavedSessionView(sessionId);
-    let opened = false;
-    runInAction(() => {
+    const opened = runInAction(() => {
       const current = this.sessions.get(sessionId);
-      if (current && isUnprovisioned(current)) {
-        sessionRegistry.acquire(sessionId, this.projectId);
-        terminalRegistry.acquire(sessionId, this.projectId);
-        current.transitionToProvisioned(path, workspaceId, this._repository, savedSnapshot);
-        current.activate();
-        opened = true;
-      }
+      if (!current || !isUnprovisioned(current)) return false;
+      sessionRegistry.acquire(sessionId, this.projectId);
+      terminalRegistry.acquire(sessionId, this.projectId);
+      current.transitionToProvisioned(path, workspaceId, this._repository, savedSnapshot);
+      current.activate();
+      return true;
     });
     // 会话的 PR 在它打开时取(会话页里的 PR 视图用);❌ 列出时给每条会话各问一次 —— 381 条就是 381 问。
     // 打开只有一次:准备的回包和 sessionProvisioned 广播都会走到这里,只有真正把它转成已准备的那一次去取。

@@ -36,7 +36,7 @@ export interface IHostDependencyStore {
  *
  * Lives in the app's KV, keyed `<hostId>:<depId>` (only `local` exists since SSH remote was removed, #6264).
  */
-export interface IInstallRecordStore {
+interface IInstallRecordStore {
   getInstallRecord(hostId: string, depId: DependencyId): Promise<InstallRecord | null>;
   setInstallRecord(
     hostId: string,

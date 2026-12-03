@@ -15,7 +15,7 @@
  * reader's state, so a later open or resume knows them from the start and reads once.
  */
 import { withoutSessionContext } from '../../acp/session-context';
-import { nativePromptDigest, RECORDED_PROMPT_DIGEST } from '../../acp/native-prompt';
+import { RECORDED_PROMPT_DIGEST, sentPromptDigest } from '../../acp/native-prompt';
 import type { RecordEntry } from '../contract';
 
 export type RecordNode = {
@@ -60,8 +60,11 @@ export function markTurn(entries: RecordEntry[], node: RecordNode): RecordEntry[
     if (!hasEvent(entry) || entry.event.kind !== 'message' || entry.event.role !== 'user') return [entry];
     const text = withoutSessionContext(entry.event.text);
     if (text === entry.event.text) return [entry];
-    // The receipt is of the prompt as sent, context and all (`recordedPromptDigest`).
-    const _meta = { ...entry.event._meta, [RECORDED_PROMPT_DIGEST]: nativePromptDigest(entry.event.text) };
+    // The receipt is of the prompt as sent: the context block, then the person's words (`cell.ts` sends them as blocks).
+    // A record may glue the two its own way (Qwen: with a space), so the blocks are rebuilt before the receipt is taken.
+    const context = entry.event.text.slice(0, entry.event.text.length - text.length).trimEnd();
+    const sent = sentPromptDigest([{ type: 'text', text: context }, ...(text ? [{ type: 'text', text }] : [])]);
+    const _meta = { ...entry.event._meta, [RECORDED_PROMPT_DIGEST]: sent };
     return text ? [{ ...entry, event: { ...entry.event, text, _meta } }] : [];
   });
   const first = entries.findIndex((entry) => entry.event?.kind === 'message' && entry.event.role === 'user' && entry.event.steering !== true);

@@ -1,7 +1,7 @@
 import { enumerateLocalDays, isLocalDay } from './local-day';
 
 /** 一次最多取多少天(含两端)。用量页最大的档是「近一年」,留出余量。 */
-export const MAX_USAGE_RANGE_DAYS = 400;
+const MAX_USAGE_RANGE_DAYS = 400;
 
 /** 合法返回 null,否则返回一句说明。 */
 export function validateLocalUsageRequest(request: unknown): string | null {

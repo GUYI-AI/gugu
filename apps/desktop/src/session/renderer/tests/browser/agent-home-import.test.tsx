@@ -294,7 +294,7 @@ it('deduplicates the existing prompt by account and machine and routes its actio
   showFirstInstallImportNotice([home], 'notice-a', 'account-b')
   expect(calls.notice).toHaveBeenCalledTimes(3)
   const notice = calls.notice.mock.calls[0]![0]
-  expect(notice.description).toContain('notice-a')
+  expect(notice.description()).toContain('notice-a')
   notice.action.onClick()
   expect(settingsDeviceStore.selected).toBe('notice-a')
   expect(calls.importHome).not.toHaveBeenCalled()

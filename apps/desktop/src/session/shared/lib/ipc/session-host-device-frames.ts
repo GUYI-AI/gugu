@@ -51,7 +51,7 @@ export type SessionHostPaneSubscribe = {
 export type PackedFrameCarrier = { z: string };
 export const SESSION_HOST_PACK = 'gzip';
 /** A text frame shorter than this goes as it is: packing it saves little. */
-export const PACK_MIN_CHARS = 4_000;
+const PACK_MIN_CHARS = 4_000;
 
 /** 一条推送 / 一次请求里的一片。 */
 export type SessionHostPiece = (HostFrameCarrier | PackedFrameCarrier) & { p?: number; n?: number };

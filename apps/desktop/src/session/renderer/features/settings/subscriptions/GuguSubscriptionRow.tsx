@@ -9,8 +9,8 @@ import { compareCreditAmounts } from '@gugu/core/billing/creditAmount';
 import { creditRatio } from '@/lib/billing/creditGeometry';
 import { platform } from '@/platform';
 import { billingLinksAvailable, GUGU_BILLING_URL, GUGU_TOPUP_URL } from '@/lib/appLinks';
-import { openDashboard } from '@/lib/openDashboard';
-import { useSessionMessages } from '@renderer/localization/use-session-messages';
+import { openDashboard } from '@/lib/session/openDashboard';
+import { useSessionMessages, type SessionTranslate } from '@renderer/localization/use-session-messages';
 import { Button } from '@/components/ui/Button';
 import type { ReactNode } from 'react';
 import { SettingsGroup, SettingsNote, SettingsRow } from '@/components/settings/SettingsPrimitives';
@@ -26,6 +26,58 @@ const deviceFreeCredits = replica({
   read: async () => (await platform.readDeviceFreeCreditsStatus?.()) ?? null,
   persist: { maxBytes: 256, maxEntries: 1 },
 });
+
+function subscriptionIdentity(
+  signedIn: boolean, accountError: string | null | undefined, unknown: boolean,
+  plan: ReturnType<typeof useSpendingPower>['membership'], date: (value: Date) => string, translate: SessionTranslate,
+): ReactNode {
+  return !signedIn
+    ? translate('subscriptions.gugu.signIn')
+    : accountError
+      ? translate('subscriptions.unavailable.error', { message: accountError })
+      : unknown
+        ? <Unknown className="w-32" />
+        : plan
+          ? plan.expiresAt
+            ? translate('subscriptions.gugu.expires', { date: date(plan.expiresAt) })
+            : translate('subscriptions.gugu.noExpiry')
+          : translate('subscriptions.payer.unknown');
+}
+
+function renderSubscriptionPeriod(
+  period: ReturnType<typeof quotaWindowViews>['period'] | null, unknown: boolean,
+  amount: (value: string | null) => ReactNode, date: (value: Date) => string, translate: SessionTranslate,
+) {
+  return (
+    <SettingsRow title={translate('subscriptions.gugu.period')} data-testid="subscription-period"
+      description={period ? <>
+        <span className="subscription-meter" role="meter" aria-label={translate('subscriptions.gugu.period')}
+          aria-valuemin={0} aria-valuemax={1} aria-valuenow={creditRatio(period.remaining, period.limit)}
+          aria-valuetext={`${formatCredits(period.remaining)} / ${formatCredits(period.limit)}`}>
+          <i style={{ width: `${creditRatio(period.remaining, period.limit) * 100}%` }} />
+        </span>
+        {translate('subscriptions.gugu.resets', { date: date(period.freesAt) })}
+      </> : unknown ? <Unknown className="w-32" /> : undefined}
+      control={<span className="subscription-figure"><span data-testid="subscription-period-credits">{amount(period && formatCredits(period.remaining))}</span>
+        {period && <small> / {formatCredits(period.limit)}</small>}</span>} />
+  );
+}
+
+function subscriptionFooter(
+  accountError: string | null | undefined, deviceFull: boolean, plan: ReturnType<typeof useSpendingPower>['membership'],
+  translate: SessionTranslate, deviceFullMessage: () => string,
+) {
+  if (accountError) {
+    return <SettingsNote tone="danger" role="status">{translate('subscriptions.unavailable.error', { message: accountError })}</SettingsNote>;
+  }
+  return deviceFull && plan?.tier === 'free' ? <SettingsNote>{deviceFullMessage()}</SettingsNote> : undefined;
+}
+
+function reservedCredits(power: ReturnType<typeof useSpendingPower>['power'], translate: SessionTranslate) {
+  return power && compareCreditAmounts(power.held, 0) > 0
+    ? translate('subscriptions.gugu.reserved', { credits: formatCredits(power.held) })
+    : undefined;
+}
 
 /** Gugu membership: the plan on a summary surface, then its credits as rows. `actions` sit beside top-up (the Settings page's refresh). */
 export function GuguSubscriptionRow({ actions }: { actions?: ReactNode } = {}) {
@@ -43,17 +95,7 @@ export function GuguSubscriptionRow({ actions }: { actions?: ReactNode } = {}) {
     new Intl.DateTimeFormat(locale, { year: 'numeric', month: 'short', day: 'numeric' }).format(value);
   const period = windows ? quotaWindowViews(windows).period : null;
   const badge = plan ? plan.tier[0].toUpperCase() + plan.tier.slice(1) : undefined;
-  const identity = !user
-    ? translate('subscriptions.gugu.signIn')
-    : accountError
-      ? translate('subscriptions.unavailable.error', { message: accountError })
-      : unknown
-        ? <Unknown className="w-32" />
-        : plan
-          ? plan.expiresAt
-            ? translate('subscriptions.gugu.expires', { date: date(plan.expiresAt) })
-            : translate('subscriptions.gugu.noExpiry')
-          : translate('subscriptions.payer.unknown');
+  const identity = subscriptionIdentity(!!user, accountError, unknown, plan, date, translate);
   return (
     <div className="contents" data-testid="subscription-row-gugu">
       <SettingsGroup presentation="summary">
@@ -68,23 +110,11 @@ export function GuguSubscriptionRow({ actions }: { actions?: ReactNode } = {}) {
           ) : undefined}
         />
       </SettingsGroup>
-      <SettingsGroup footer={accountError
-        ? <SettingsNote tone="danger" role="status">{translate('subscriptions.unavailable.error', { message: accountError })}</SettingsNote>
-        : deviceFull && plan?.tier === 'free' ? <SettingsNote>{t('usage.na.deviceFull')}</SettingsNote> : undefined}>
+      <SettingsGroup footer={subscriptionFooter(accountError, deviceFull, plan, translate, () => t('usage.na.deviceFull'))}>
         <SettingsRow title={translate('subscriptions.gugu.available')}
-          description={power && compareCreditAmounts(power.held, 0) > 0 ? translate('subscriptions.gugu.reserved', { credits: formatCredits(power.held) }) : undefined}
+          description={reservedCredits(power, translate)}
           control={<span className="subscription-figure" data-testid="subscription-credits-balance">{amount(power && formatCredits(power.spendable))}</span>} />
-        <SettingsRow title={translate('subscriptions.gugu.period')} data-testid="subscription-period"
-          description={period ? <>
-            <span className="subscription-meter" role="meter" aria-label={translate('subscriptions.gugu.period')}
-              aria-valuemin={0} aria-valuemax={1} aria-valuenow={creditRatio(period.remaining, period.limit)}
-              aria-valuetext={`${formatCredits(period.remaining)} / ${formatCredits(period.limit)}`}>
-              <i style={{ width: `${creditRatio(period.remaining, period.limit) * 100}%` }} />
-            </span>
-            {translate('subscriptions.gugu.resets', { date: date(period.freesAt) })}
-          </> : unknown ? <Unknown className="w-32" /> : undefined}
-          control={<span className="subscription-figure"><span data-testid="subscription-period-credits">{amount(period && formatCredits(period.remaining))}</span>
-            {period && <small> / {formatCredits(period.limit)}</small>}</span>} />
+        {renderSubscriptionPeriod(period, unknown, amount, date, translate)}
         <SettingsRow title={translate('subscriptions.gugu.wallet')} data-testid="subscription-wallet"
           control={<span className="subscription-figure" data-testid="subscription-wallet-credits">{amount(power && formatCredits(power.walletCredits))}</span>} />
         {(billingLinksAvailable() || actions) && <SettingsRow

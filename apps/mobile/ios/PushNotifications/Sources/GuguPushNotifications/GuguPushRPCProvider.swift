@@ -15,16 +15,18 @@ import CoreFoundation
 @MainActor final class GuguPushRPCProvider: GuguPushProvider {
     private let transport: GuguPushRPCTransport
     private let environment: GuguPushEnvironment?
-    init(transport: GuguPushRPCTransport, environment: GuguPushEnvironment) {
-        self.transport = transport; self.environment = environment
+    private let topic: String
+    static func supportsTopic(_ value: String) -> Bool { ["app.gugu.chat", "app.gugu.chat.beta"].contains(value) }
+    init(transport: GuguPushRPCTransport, environment: GuguPushEnvironment, topic: String = Bundle.main.bundleIdentifier ?? "") {
+        self.transport = transport; self.environment = environment; self.topic = topic
     }
     /// Only durable original-session close. It cannot advertise or perform
     /// ordinary registration/revoke when a signed APNs environment is unknown.
     init(retirementTransport: GuguPushRPCTransport) {
-        transport = retirementTransport; environment = nil
+        transport = retirementTransport; environment = nil; topic = ""
     }
     func register(_ request: GuguPushRegistrationRequest) async throws -> GuguPushRegistrationReceipt {
-        guard let environment else { throw GuguPushFailure.unavailable }
+        guard let environment, Self.supportsTopic(topic) else { throw GuguPushFailure.unavailable }
         try request.ticket.binding.validate()
         let parameters: [String: Any] = try request.withDeviceToken { bytes in
             guard !bytes.isEmpty, bytes.count <= 2048 else {
@@ -33,7 +35,7 @@ import CoreFoundation
             return ["p_installation_id": request.ticket.binding.installationId,
                     "p_device_id": request.ticket.binding.deviceId,
                     "p_token": bytes.map { String(format: "%02x", $0) }.joined(),
-                    "p_environment": environment.rawValue, "p_topic": "app.gugu.chat",
+                    "p_environment": environment.rawValue, "p_topic": topic,
                     "p_chat_enabled": request.preferences.chatEnabled,
                     "p_task_enabled": request.preferences.taskEnabled,
                     "p_chat_sound_enabled": request.preferences.chatSoundEnabled,

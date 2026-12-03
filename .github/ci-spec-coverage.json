@@ -2,10 +2,11 @@
   "version": 3,
   "automaticExecutors": [
     {
-      "id": "pr-web-smoke-slice",
+      "id": "web-smoke-dispatch",
       "workflow": ".github/workflows/ci.yml",
       "job": "web-smoke",
-      "requiredGate": "gate"
+      "requiredGate": "gate",
+      "event": "workflow_dispatch"
     }
   ],
   "exemptionReasons": {

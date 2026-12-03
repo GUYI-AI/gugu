@@ -5,7 +5,7 @@ import { lazyWorker } from '@gugu/session-wire/worker';
 import { fsWatchContract, type FsWatchStreamEvent } from '../api';
 import type { WatchBackend, WatchKey, WatchOnError } from './backend';
 
-export type ProcessWatchBackendOptions = {
+type ProcessWatchBackendOptions = {
   entry: string;
   scope?: Scope;
   host?: ProcessHost;

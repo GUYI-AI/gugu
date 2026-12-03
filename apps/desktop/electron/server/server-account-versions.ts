@@ -4,11 +4,11 @@ import path from 'node:path'
 import { isServerVersion } from '@gugu/core/cloud/serverDesktopVersions'
 
 /** Verified installation outcomes project this pin for legacy readers and rollback reclamation. */
-export const VERSION_PIN_FILE = 'server-version.json'
+const VERSION_PIN_FILE = 'server-version.json'
 /** `gugu-server match-version` 为已发布桌面保留的机器可读行。 */
 export const MATCH_MARK = '__GUGU_MATCH__'
 
-export type VersionPin = { version: string; previous: string | null; at: number }
+type VersionPin = { version: string; previous: string | null; at: number }
 
 export function readVersionPin(dataDir: string): VersionPin | null {
   try {
@@ -30,7 +30,7 @@ export const versionBinary = (versionsDir: string, version: string): string => p
  * versions/ 下留哪些:正在被任一账号(以及守护进程自己)用的 + 明确传入的上一版(按目录的修改时刻,
  * 装好 / 换过去时都会刷新它)。以 `.` 开头的是下载中的临时目录,不归这里管。纯函数。
  */
-export function versionsToKeep(input: {
+function versionsToKeep(input: {
   installed: ReadonlyArray<{ name: string; mtimeMs: number }>
   inUse: Iterable<string>
 }): Set<string> {

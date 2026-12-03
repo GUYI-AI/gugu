@@ -4,7 +4,7 @@
  * 转录(ChatRoot)与对话左缘的时间线都把它当成一轮来画,所以「它长什么样」只在这里定一次 ——
  * 两处各拼一份,交接给真的那一轮时总有一处对不上(位置跳、刻度晚到)。
  */
-import type { ChatAttachment, ChatItem, TranscriptTurn, TurnProcessItem } from '@session-chat/model';
+import type { ChatAttachment, ChatItem, TranscriptMessage, TranscriptTurn, TurnProcessItem } from '@session-chat/model';
 import type { ToolNode } from '@gugu/session-core/acp/client';
 import { nativeMessageKey } from '@gugu/session-core/session-record/native-read';
 import { deliverySourceIds as sourceMessageIds } from '@gugu/core/local/agent/deliveryIdentity';
@@ -14,7 +14,7 @@ export type PendingPrompt = {
   text: string;
   attachments?: ChatAttachment[];
   /** Folder files sent with it, drawn as its turn will draw them. */
-  files?: readonly import('@gugu/session-core/session-record/contract').TurnFileRef[];
+  files?: readonly import('@gugu/session-core/acp/client').TranscriptFileRef[];
   /** The comments sent with it, drawn as its turn will draw them. */
   annotations?: readonly import('@gugu/session-core/acp/client').TurnAnnotation[];
   /**
@@ -43,7 +43,7 @@ export type PendingPrompt = {
   nativeEcho?: { turnId: string; itemId: string };
 };
 
-type NativeDelivery = { item: TranscriptTurn['items'][number]; sourceIds: ReadonlySet<string> };
+type NativeDelivery = { item: TranscriptMessage; sourceIds: ReadonlySet<string> };
 export type PendingMessageProjectionCache = WeakMap<TranscriptTurn, { inputs: readonly (PendingPrompt | undefined)[]; turn: TranscriptTurn; native?: readonly NativeDelivery[] }>;
 const projectionEchoes = new WeakMap<PendingMessageProjectionCache, Map<string, NonNullable<PendingPrompt['nativeEcho']>>>();
 
@@ -65,18 +65,15 @@ function positionInTurn(position: PendingPrompt['position'], turn: TranscriptTur
   const original = position.turnId;
   const anchor = position.afterItemId;
   const mapped = anchor?.startsWith(original + ':') ? turn.id + anchor.slice(original.length) : anchor;
-  if (position.referenceId) {
-    if (turn.referenceId !== position.referenceId) return undefined;
-  } else {
-    // Older/replayed turns lack referenceId. Require the same session, original clock and existing
-    // rewritten anchor; the caller rejects ambiguous matches rather than guessing a store sequence.
-    const marker = original.lastIndexOf(':turn:');
-    const session = marker < 0 ? undefined : original.slice(0, marker + 6);
-    const has = (items: readonly ChatItem[]): boolean => items.some(item => item.id === mapped || (item.kind === 'tool-group' && has(item.children)));
-    if (!session || !turn.id.startsWith(session) || !/^s\d+$/.test(turn.id.slice(session.length))
-      || position.turnStartedAt === undefined || position.turnStartedAt !== turn.startedAt || (mapped && !has(turn.items))) return undefined;
-  }
-  return { ...position, turnId: turn.id, afterItemId: mapped };
+  const mappedPosition = { ...position, turnId: turn.id, afterItemId: mapped };
+  if (position.referenceId) return turn.referenceId === position.referenceId ? mappedPosition : undefined;
+  // Older/replayed turns lack referenceId. Require the same session, original clock and existing
+  // rewritten anchor; the caller rejects ambiguous matches rather than guessing a store sequence.
+  const marker = original.lastIndexOf(':turn:');
+  const session = marker < 0 ? undefined : original.slice(0, marker + 6);
+  const has = (items: readonly ChatItem[]): boolean => items.some(item => item.id === mapped || (item.kind === 'tool-group' && has(item.children)));
+  if (session && turn.id.startsWith(session) && /^s\d+$/.test(turn.id.slice(session.length))
+    && position.turnStartedAt !== undefined && position.turnStartedAt === turn.startedAt && (!mapped || has(turn.items))) return mappedPosition;
 }
 
 /** A growing tool group can straddle the boundary; retain both groups and every native child id. */
@@ -86,42 +83,45 @@ function splitTools(items: readonly ToolNode[], anchor: string, suffix: string):
     if (item.id === anchor) return { before: items.slice(0, i + 1), after: items.slice(i + 1) };
     if (item.kind !== 'tool-group') continue;
     const split = splitTools(item.children, anchor, suffix);
-    if (split) return { before: [...items.slice(0, i), { ...item, children: split.before }],
-      after: [...(split.after.length ? [{ ...item, id: `${item.id}@${suffix}`, children: split.after }] : []), ...items.slice(i + 1)] };
+    if (!split) continue;
+    const after = items.slice(i + 1);
+    if (split.after.length) after.unshift({ ...item, id: `${item.id}@${suffix}`, children: split.after });
+    return { before: [...items.slice(0, i), { ...item, children: split.before }], after };
   }
 }
+
+function hasPromptId(item: TranscriptMessage, id: string): boolean {
+  return item._meta?.guguClientMessageId === id || item.id === id || (id.length >= 16 && item.id.includes(id));
+}
+
+const normalizedPromptText = (text: string) => text.replace(/\s+/g, ' ').trim();
 
 /** A new history seed or an unrelated active turn is not a receipt for this input. */
 function findPendingPromptEcho(prompt: PendingPrompt, turns: readonly TranscriptTurn[]): PendingPrompt['nativeEcho'] {
   const deliveryIds = prompt.received ? sourceMessageIds(prompt.text) : [];
-  const baseline = new Set((prompt.baselineMessageIds ?? []).map(nativeMessageKey));
-  let anchor = turns.findIndex(turn => turn.id === prompt.afterTurnId);
+  const promptText = normalizedPromptText(prompt.text);
+  const baseline = new Set(prompt.baselineMessageIds?.map(nativeMessageKey));
+  const before = turns.findIndex(turn => turn.id === prompt.afterTurnId);
   // Persisting a runtime turn renumbers its display prefix. Its native user identity remains the same anchor.
-  if (anchor < 0 && prompt.afterTurnId !== undefined) {
-    turns.forEach((turn, index) => {
-      if (turn.items.some(item => item.kind === 'message' && item.role === 'user' && baseline.has(nativeMessageKey(item.id)))) anchor = index;
-    });
+  const anchor = before >= 0 || prompt.afterTurnId === undefined ? before : turns.findLastIndex(turn =>
+    turn.items.some(item => item.kind === 'message' && item.role === 'user' && baseline.has(nativeMessageKey(item.id))));
+  const matches = (item: TranscriptTurn['items'][number], index: number) => {
+    if (item.kind !== 'message' || item.role !== 'user') return false;
+    if (prompt.nativeEcho) return nativeMessageKey(item.id) === nativeMessageKey(prompt.nativeEcho.itemId);
+    if (hasPromptId(item, prompt.id)) return true;
+    if (deliveryIds.length) {
+      const nativeIds = new Set(sourceMessageIds(item.text));
+      if (deliveryIds.every(id => nativeIds.has(id))) return true;
+    }
+    if (baseline.has(nativeMessageKey(item.id)) || normalizedPromptText(item.text) !== promptText) return false;
+    // Sender and host clocks are independent. An empty baseline anchors a first input before the first turn.
+    return prompt.afterTurnId === undefined ? baseline.size === 0 : anchor >= 0 && index > anchor;
+  };
+  for (let index = turns.length - 1; index >= 0; index--) {
+    const turn = turns[index];
+    const item = turn.items.findLast(item => matches(item, index));
+    if (item) return { turnId: turn.id, itemId: item.id };
   }
-  const flat = (text: string) => text.replace(/\s+/g, ' ').trim();
-  let echo: PendingPrompt['nativeEcho'];
-  turns.forEach((turn, index) => turn.items.forEach(item => {
-    const matches = () => {
-      if (item.kind !== 'message' || item.role !== 'user') return false;
-      if (prompt.nativeEcho) return nativeMessageKey(item.id) === nativeMessageKey(prompt.nativeEcho.itemId);
-      if (item._meta?.guguClientMessageId === prompt.id) return true;
-      if (item.id === prompt.id || (prompt.id.length >= 16 && item.id.includes(prompt.id))) return true;
-      if (deliveryIds.length) {
-        const nativeIds = new Set(sourceMessageIds(item.text));
-        if (deliveryIds.every(id => nativeIds.has(id))) return true;
-      }
-      if (baseline.has(nativeMessageKey(item.id))) return false;
-      if (flat(item.text) !== flat(prompt.text)) return false;
-      // Sender and host clocks are independent. An empty baseline anchors a first input before the first turn.
-      return prompt.afterTurnId === undefined ? baseline.size === 0 : anchor >= 0 && index > anchor;
-    };
-    if (matches()) echo = { turnId: turn.id, itemId: item.id };
-  }));
-  return echo;
 }
 
 export function pendingPromptLanded(prompt: PendingPrompt, turns: readonly TranscriptTurn[]): boolean {
@@ -139,48 +139,57 @@ function pendingPromptInHistory(prompt: PendingPrompt, committed: readonly Trans
 }
 
 /** Keep the input visible when a native turn starts before its user-message echo arrives. */
-export function activeTurnWithPending(turn: TranscriptTurn | null, prompt: PendingPrompt | null, committed: readonly TranscriptTurn[] = []): TranscriptTurn | null {
+function activeTurnWithPending(turn: TranscriptTurn | null, prompt: PendingPrompt | null, committed: readonly TranscriptTurn[] = []): TranscriptTurn | null {
   if (!prompt) return turn;
   // History already draws the input: keep only its running header until the live turn takes over, or it is drawn twice.
-  if (!turn) return pendingPromptInHistory(prompt, committed) ? { ...pendingPromptTurn(prompt), items: [] } : pendingPromptTurn(prompt);
-  if (!prompt.delivery || pendingPromptLanded(prompt, [...committed, turn])) return turn;
-  if (turn.items.some(item => item.kind === 'message' && item.role === 'user')) {
-    return { ...turn, items: [...turn.items, ...pendingPromptTurn(prompt).items] };
+  if (!turn) {
+    const pending = pendingPromptTurn(prompt);
+    if (pendingPromptInHistory(prompt, committed)) pending.items = [];
+    return pending;
   }
-  return { ...turn, items: [...pendingPromptTurn(prompt).items, ...turn.items] };
+  if (!prompt.delivery || pendingPromptLanded(prompt, [...committed, turn])) return turn;
+  const { items } = pendingPromptTurn(prompt);
+  return { ...turn, items: turn.items.some(item => item.kind === 'message' && item.role === 'user')
+    ? [...turn.items, ...items] : [...items, ...turn.items] };
 }
 
 /** Empty previous process headers must collapse when the pending row first becomes visible, not at native echo. */
 export function latestVisibleTurnId(active: TranscriptTurn | null, committed: readonly TranscriptTurn[],
   prompt: PendingPrompt | null, incoming: readonly PendingPrompt[] = []): string | undefined {
-  if (active) return active.id
-  const pending = prompt ?? incoming.find(input => !pendingPromptLanded(input, committed))
-  return pending ? `pending:${pending.id}:turn` : committed.at(-1)?.id
+  if (active) return active.id;
+  const pending = prompt ?? incoming.find(input => !pendingPromptLanded(input, committed));
+  return pending ? `pending:${pending.id}:turn` : committed.at(-1)?.id;
 }
 
 /** Incoming deliveries occupy their native position after the current turn's already visible items. */
 export function activeTurnWithInputs(turn: TranscriptTurn | null, prompt: PendingPrompt | null, incoming: readonly PendingPrompt[], committed: readonly TranscriptTurn[] = []): TranscriptTurn | null {
   const waiting = incoming.filter(input => input.id !== prompt?.id && !pendingPromptLanded(input, turn ? [turn] : []));
   const active = activeTurnWithPending(turn, prompt, committed);
-  if (!active) return waiting.length ? { ...pendingPromptTurn(waiting[0]!), items: waiting.flatMap(input => pendingPromptTurn(input).items) } : null;
   if (!waiting.length) return active;
-  let items = [...active.items];
+  if (!active) return { ...pendingPromptTurn(waiting[0]), items: waiting.flatMap(input => pendingPromptTurn(input).items) };
+  const items = [...active.items];
   const inserted = new Map<string, string>();
-  for (const input of waiting) {
-    const boundary = input.position && `${input.position.turnId ?? ''}\0${input.position.afterItemId ?? ''}`;
-    const position = positionInTurn(input.position, active);
-    const anchor = boundary !== undefined ? inserted.get(boundary) ?? position?.afterItemId : undefined;
-    const offset = position ? (anchor ? items.findIndex(item => item.id === anchor) + 1 : 0) : items.length;
-    const groupIndex = anchor && offset === 0 ? items.findIndex(item => item.kind === 'tool-group'
-      && splitTools(item.children, anchor, input.id)) : -1;
-    const group = items[groupIndex];
-    if (group?.kind === 'tool-group') {
-      const split = splitTools(group.children, anchor!, input.id)!;
-      items = [...items.slice(0, groupIndex), { ...group, children: split.before }, ...pendingPromptTurn(input).items,
-        ...(split.after.length ? [{ ...group, id: `${group.id}@${input.id}`, children: split.after }] : []), ...items.slice(groupIndex + 1)];
-    } else items = [...items.slice(0, offset), ...pendingPromptTurn(input).items, ...items.slice(offset)];
-    if (boundary !== undefined) inserted.set(boundary, input.id);
-  }
+  waiting.forEach(input => {
+    const { position } = input;
+    const boundary = position && `${position.turnId ?? ''}\0${position.afterItemId ?? ''}`;
+    const { items: promptItems } = pendingPromptTurn(input);
+    if (boundary === undefined) { items.push(...promptItems); return; }
+    const mapped = positionInTurn(position, active);
+    const anchor = inserted.get(boundary) ?? mapped?.afterItemId;
+    inserted.set(boundary, input.id);
+    const offset = mapped ? (anchor ? items.findIndex(item => item.id === anchor) + 1 : 0) : items.length;
+    if (anchor && offset === 0) {
+      for (const [index, group] of items.entries()) {
+        if (group.kind !== 'tool-group') continue;
+        const split = splitTools(group.children, anchor, input.id);
+        if (!split) continue;
+        items.splice(index, 1, { ...group, children: split.before }, ...promptItems,
+          ...(split.after.length ? [{ ...group, id: `${group.id}@${input.id}`, children: split.after }] : []));
+        return;
+      }
+    }
+    items.splice(offset, 0, ...promptItems);
+  });
   return { ...active, items };
 }
 
@@ -189,12 +198,12 @@ export function projectPendingMessages(committed: readonly TranscriptTurn[], act
   committed: readonly TranscriptTurn[]; active: TranscriptTurn | null; waiting: readonly PendingPrompt[];
 } {
   if (!incoming.length) return { committed, active, waiting: incoming };
-  const all = [...committed, ...(active ? [active] : [])];
-  const bindings = new Map<string, PendingPrompt>();
-  const waiting: PendingPrompt[] = [];
-  let remembered = cache ? projectionEchoes.get(cache) : undefined;
-  if (cache && !remembered) { remembered = new Map(); projectionEchoes.set(cache, remembered); }
-  for (const id of remembered?.keys() ?? []) if (!incoming.some(input => input.id === id)) remembered?.delete(id);
+  const all = active ? [...committed, active] : committed;
+  /** The cache's remembered echoes, created on first use and pruned to the inputs still incoming. */
+  let remembered = cache && projectionEchoes.get(cache);
+  if (cache && !remembered) projectionEchoes.set(cache, remembered = new Map());
+  remembered?.forEach((_, id, echoes) => { if (!incoming.some(input => input.id === id)) echoes.delete(id); });
+
   // Committed native messages are immutable. Do not reparse their full envelopes for every streaming token.
   const native = all.map(turn => {
     const previous = turn === active ? undefined : cache?.get(turn);
@@ -203,16 +212,21 @@ export function projectPendingMessages(committed: readonly TranscriptTurn[], act
     if (turn !== active && !previous?.native) cache?.set(turn, { inputs: [], turn, ...previous, native: messages });
     return { turn, messages };
   });
+  const bindings = new Map<string, PendingPrompt>();
+  const waiting: PendingPrompt[] = [];
   for (const input of incoming) {
-    let match: { turnId: string; itemId: string } | undefined;
     const ids = input.received ? sourceMessageIds(input.text) : [];
     const known = input.nativeEcho ?? remembered?.get(input.id) ?? (ids.length ? undefined : findPendingPromptEcho(input, all));
-    for (const { turn, messages } of native) for (const { item, sourceIds } of messages) {
-      const landed = known ? nativeMessageKey(item.id) === nativeMessageKey(known.itemId)
-        : (item.kind === 'message' && item._meta?.guguClientMessageId === input.id) || item.id === input.id || (input.id.length >= 16 && item.id.includes(input.id))
-          || (ids.length ? ids.every(id => sourceIds.has(id)) : pendingPromptLanded(input, [{ ...turn, items: [item] }]));
-      if (landed) match = { turnId: turn.id, itemId: item.id };
-    }
+    const locate = (): PendingPrompt['nativeEcho'] => {
+      for (let i = native.length - 1; i >= 0; i--) {
+        const { turn, messages } = native[i];
+        const match = messages.findLast(({ item, sourceIds }) => known
+          ? nativeMessageKey(item.id) === nativeMessageKey(known.itemId)
+          : hasPromptId(item, input.id) || (ids.length > 0 && ids.every(id => sourceIds.has(id))));
+        if (match) return { turnId: turn.id, itemId: match.item.id };
+      }
+    };
+    const match = locate();
     if (match) { bindings.set(`${match.turnId}\0${match.itemId}`, input); remembered?.set(input.id, match); }
     else if (!known) waiting.push(input);
   }
@@ -222,55 +236,49 @@ export function projectPendingMessages(committed: readonly TranscriptTurn[], act
   const remaining = waiting.filter(input => {
     const matches = input.position?.withinTurn ? committed.filter(turn => positionInTurn(input.position, turn)) : [];
     const target = matches.find(turn => turn.id === input.position?.turnId) ?? (matches.length === 1 ? matches[0] : undefined);
-    if (!target) return true;
-    inserted.set(target, [...(inserted.get(target) ?? []), input]);
-    return false;
+    if (target) inserted.set(target, [...(inserted.get(target) ?? []), input]);
+    return !target;
   });
   if (!bindings.size && !inserted.size) return { committed, active, waiting };
-  const decorate = (turn: TranscriptTurn): TranscriptTurn => {
+  return { committed: committed.map(decorate), active: active ? decorate(active) : null, waiting: remaining };
+
+  function decorate(turn: TranscriptTurn): TranscriptTurn {
     const added = inserted.get(turn) ?? [];
     const inputs = [...turn.items.map(item => bindings.get(`${turn.id}\0${item.id}`)), ...added];
     const previous = turn === active ? undefined : cache?.get(turn);
     if (previous && previous.inputs.length === inputs.length && previous.inputs.every((input, index) => input === inputs[index])) return previous.turn;
-    let changed = false;
+    // A native user input is positive delivery evidence, even when its turn ended in an error.
     const items = turn.items.map((item, index) => {
-      const input = inputs[index];
-      // A native user input is positive delivery evidence, even when its turn ended in an error.
-      if (!input?.delivery || input.delivery.state === 'unknown') return item;
-      changed = true;
-      return { ...item, sendStatus: input.delivery };
+      const delivery = inputs[index]?.delivery;
+      return delivery && delivery.state !== 'unknown' ? { ...item, sendStatus: delivery } : item;
     });
-    const decorated = changed ? { ...turn, items } : turn;
+    const decorated = items.some((item, index) => item !== turn.items[index]) ? { ...turn, items } : turn;
     const result = added.length ? activeTurnWithInputs(decorated, null, added)! : decorated;
     if (turn !== active) cache?.set(turn, { inputs, turn: result, native: previous?.native });
     return result;
-  };
-  return { committed: committed.map(decorate), active: active ? decorate(active) : null, waiting: remaining };
+  }
 }
 
 /** 乐观行画成的那一轮:只有人说的那一句。 */
 export function pendingPromptTurn(prompt: PendingPrompt): TranscriptTurn {
-  const turn = {
+  return {
     id: `pending:${prompt.id}:turn`,
     seq: 0,
     initiator: prompt.received ? 'agent' : 'user',
     ...(prompt.stopped ? { outcome: { kind: 'cancelled' as const, reason: 'cancelled' as const } } : {}),
     ...(prompt.sentAt !== undefined ? { startedAt: prompt.sentAt } : {}),
-    items: [
-      {
-        kind: 'message',
-        id: prompt.id,
-        seq: 0,
-        ...(prompt.sentAt !== undefined ? { at: prompt.sentAt } : {}),
-        role: 'user',
-        text: prompt.text,
-        _meta: { guguClientMessageId: prompt.id },
-        attachments: prompt.attachments,
-        ...(prompt.files?.length ? { files: [...prompt.files] } : {}),
-        ...(prompt.annotations?.length ? { annotations: [...prompt.annotations] } : {}),
-        ...(prompt.delivery ? { sendStatus: prompt.delivery } : {}),
-      } as TranscriptTurn['items'][number],
-    ],
-  } satisfies TranscriptTurn;
-  return turn;
+    items: [{
+      kind: 'message',
+      id: prompt.id,
+      seq: 0,
+      ...(prompt.sentAt !== undefined ? { at: prompt.sentAt } : {}),
+      role: 'user',
+      text: prompt.text,
+      _meta: { guguClientMessageId: prompt.id },
+      attachments: prompt.attachments,
+      ...(prompt.files?.length ? { files: [...prompt.files] } : {}),
+      ...(prompt.annotations?.length ? { annotations: [...prompt.annotations] } : {}),
+      ...(prompt.delivery ? { sendStatus: prompt.delivery } : {}),
+    } as TranscriptTurn['items'][number]],
+  };
 }

@@ -1,16 +1,15 @@
 import { z } from 'zod';
 import { APP_CREDENTIAL_HEADERS, APP_CREDENTIALS_API_VERSION, siteHosts } from './app-credentials';
 import { WIDGET_HEIGHT_MIN, WIDGET_HEIGHT_MAX } from '@gugu/core/shared/ui/widgetModels';
-import { EXTENSION_API_VERSION, EXTENSION_ASSISTANT_RULES_API_VERSION, EXTENSION_TOOL_CONFINEMENT_API_VERSION } from './bridge-protocol';
+import { EXTENSION_API_VERSION, EXTENSION_TOOL_CONFINEMENT_API_VERSION } from './bridge-protocol';
 import { networkHostAllowed } from './network-host';
 import { APP_PLATFORMS } from './app-platforms';
-import { claimTakes } from './file-openers';
+import { claimedSuffixes, claimTakes } from './file-claims';
+import { withoutRetiredWords } from './retired-words';
 import { INSTRUCTIONS_MAX_CHARS, SUBTITLE_MAX_CHARS } from './app-listing';
-import { BINDING_ACTION_API_VERSION, BINDING_ACTION_CAPABILITY, BINDING_NAME, CONVERSATION_BINDING_ACTIONS, CONVERSATION_SURFACE_HEADER_API_VERSION, CONVERSATION_SURFACE_HEADERS, CONVERSATION_SURFACE_PLACEMENTS } from './unread-binding';
+import { BINDING_ACTION_API_VERSION, BINDING_ACTION_CAPABILITY, BINDING_NAME, CONVERSATION_BINDING_ACTIONS, CONVERSATION_SURFACE_PLACEMENTS } from './unread-binding';
 import { PHONE_BINDING_API_VERSION } from './phone-binding';
-import { RESOURCE_BINDING_ACTIONS, resourceDomainProblem } from './agent-resources';
 import { HOST_LINK_MAX, HOST_LINKS, HOST_LINKS_API_VERSION } from './host-links';
-import { COMPOSER_ACTION_MAX, COMPOSER_ACTIONS_API_VERSION, COMPOSER_RUN_ACTION, composerActionSchema } from './composer-actions';
 
 /**
  * Extension (App) manifest — the `manifest.json` at the root of an
@@ -355,32 +354,10 @@ export const EXTENSION_CAPABILITIES = [
   // The App's main page drawn beside that same conversation (#1925, API 41), the host's own native conversation in the main
   // column (`contributes.conversationSurface`): the App sees none of it, only whether it is shown (`gugu.bindings.surface`).
   'chat:surface',
-  // When that conversation is the person's private one with an agent of theirs (#1927, API 42): that agent's panel
-  // resources, in the domains the binding lists — read (`gugu.bindings.resources` / `resource` / `onResourcesChanged`),
-  // and changed through the resource store (`save` / `remove`). Each needs its binding action declared.
-  'chat:resources',
-  'chat:resources:write',
-  // API 50 (resources-management.ts): that agent's voice notes as the assistant's own page works them — one waiting
-  // transcribed, one removed once the person said yes, one exported where they save it. Needs `resources` reading them.
-  'chat:voice-notes:manage',
   // #1928 (API 43): when that conversation is the person's private one with an agent of theirs, that agent's schedules —
   // listed (`gugu.bindings.schedules`), and changed through the host's own schedule store (`controlSchedule`).
   'chat:schedules',
   'chat:schedules:control',
-  // #1925 (API 44) That same selected conversation's assistant, when it is the person's own: a snapshot of it and its
-  // changes (`gugu.assistant.status` / `onChanged`) — and, in the person's click, one of the host's own screens for it
-  // opened, or its setup moved on a step (`gugu.assistant.open` / `advanceSetup`) — or it renamed (`gugu.assistant.rename`).
-  // Each with its binding action.
-  'assistant:status',
-  'assistant:open',
-  'assistant:rename',
-  // #1925 (API 46) When that same conversation is the person's private chat with their own assistant: the work it handed out
-  // (`gugu.bindings.work` / `onWorkChanged`, each row as the built-in list draws it) and, in a click, one task's conversation
-  // drawn by the host in the App's panel (`openWork` / `closeWork`): the App sees none of that conversation.
-  'chat:work',
-  // That same personal assistant's voice-note recorder (#1927, API 47): the host records from the microphone when the
-  // person clicks in the App; the App drives it and hears its state, never the audio (`gugu.voiceNote`).
-  'chat:voice-notes:record',
   /*
    * Seeing the agents at work (behavior tab-extensions:「agent 的可见与可控」).
    *
@@ -500,11 +477,6 @@ const permissionsSchema = z.strictObject({
       .refine((actions) => actions.includes('unread') && new Set(actions).size === actions.length, {
         message: 'a conversation binding has the unread action, and each action once',
       }),
-    /** #1927 (42): the resource domains each resource action asks for, from a closed list (agent-resources.ts). */
-    domains: z.strictObject({
-      resources: z.array(z.string()).min(1).max(8).optional(),
-      'resources:write': z.array(z.string()).min(1).max(8).optional(),
-    }).optional(),
   })).length(1).optional(),
   /**
    * API 61 (app-credentials.ts): saved credentials the App's requests may carry, one per website. The person picks which
@@ -675,14 +647,10 @@ export const extensionManifestSchema = z
        * API 41 (#1925): the main page is presented beside the binding's conversation, which the host draws (its composer,
        * streaming, voice, attachments, read state): the conversation is the main column, the page the collapsible panel on
        * its right. Needs the binding's `surface` action and `chat:surface`; unbound or not granted, the page opens alone.
-       * API 48 (#1927): `composerActions`, entries in that conversation's composer 「+」 the host draws and runs on the
-       * person's click (composer-actions.ts), for the person's own assistant chat only.
        */
       conversationSurface: z.strictObject({
         binding: z.string().regex(BINDING_NAME),
         placement: z.enum(CONVERSATION_SURFACE_PLACEMENTS),
-        header: z.enum(CONVERSATION_SURFACE_HEADERS).optional(),
-        composerActions: z.array(composerActionSchema).min(1).max(COMPOSER_ACTION_MAX).optional(),
       }).optional(),
       mcpServers: z.array(mcpServerContributionSchema).min(1).max(4).optional(),
       /**
@@ -716,12 +684,6 @@ export const extensionManifestSchema = z
        * A closed `<family>:<page>` set; `library:` is the first family, the prefix leaves room for others.
        */
       hostLinks: z.array(z.enum(HOST_LINKS)).min(1).max(HOST_LINK_MAX).optional(),
-      /**
-       * API 45 (#1931): bundle-relative folder of the personal assistant's product rules — `rules.json` and one `<key>.md`
-       * per text (@gugu/core/shared/assistantRulesFormat). Text and data the host reads at its own read points; nothing in
-       * it runs. Honoured only for the App the host trusts as the product's rules provider: any other App's folder is never read.
-       */
-      assistantRules: bundlePathSchema.optional(),
     }),
   })
   .superRefine((manifest, ctx) => {
@@ -799,9 +761,6 @@ export const extensionManifestSchema = z
     if (new Set(hostLinks).size !== hostLinks.length) ctx.addIssue({ code: 'custom', path: ['contributes', 'hostLinks'], message: 'duplicate host link' });
     const prompts = manifest.contributes.prompts ?? [];
     if (prompts.length > 0 && manifest.apiVersion < 34) ctx.addIssue({ code: 'custom', path: ['contributes', 'prompts'], message: 'prompts require apiVersion 34' });
-    if (manifest.contributes.assistantRules !== undefined && manifest.apiVersion < EXTENSION_ASSISTANT_RULES_API_VERSION) {
-      ctx.addIssue({ code: 'custom', path: ['contributes', 'assistantRules'], message: `assistantRules requires apiVersion ${EXTENSION_ASSISTANT_RULES_API_VERSION}` });
-    }
     if (new Set(prompts.map((prompt) => prompt.name)).size !== prompts.length) ctx.addIssue({ code: 'custom', path: ['contributes', 'prompts'], message: 'duplicate prompt name' });
     if (manifest.permissions?.credentials && manifest.apiVersion < APP_CREDENTIALS_API_VERSION) ctx.addIssue({ code: 'custom', path: ['permissions', 'credentials'], message: `credentials require apiVersion ${APP_CREDENTIALS_API_VERSION}` });
     for (const [index, credential] of (manifest.permissions?.credentials ?? []).entries()) {
@@ -847,52 +806,6 @@ export const extensionManifestSchema = z
     }
     if (Boolean(surface) !== (unreadBinding?.actions.includes('surface') ?? false)) {
       ctx.addIssue({ code: 'custom', path: ['contributes', 'conversationSurface'], message: 'contributes.conversationSurface requires the conversation binding\'s "surface" action, and the action requires conversationSurface' });
-    }
-    // #1925 (46) The host's own row above the conversation: an App of 46 or later.
-    if (surface?.header && manifest.apiVersion < CONVERSATION_SURFACE_HEADER_API_VERSION) {
-      ctx.addIssue({ code: 'custom', path: ['contributes', 'conversationSurface', 'header'], message: `contributes.conversationSurface.header requires apiVersion ${CONVERSATION_SURFACE_HEADER_API_VERSION}` });
-    }
-    // #1927 (48): composer entries, each run needing its binding action (whose capability the loop above pairs with it).
-    const entries = surface?.composerActions ?? [];
-    if (entries.length > 0 && manifest.apiVersion < COMPOSER_ACTIONS_API_VERSION) {
-      ctx.addIssue({ code: 'custom', path: ['apiVersion'], message: `contributes.conversationSurface.composerActions requires apiVersion ${COMPOSER_ACTIONS_API_VERSION}` });
-    }
-    if (new Set(entries.map((entry) => entry.id)).size !== entries.length) {
-      ctx.addIssue({ code: 'custom', path: ['contributes', 'conversationSurface', 'composerActions'], message: 'each composer action id once' });
-    }
-    // The row above the composer has one capsule at its end (the built-in 「灵感」's place).
-    if (entries.filter((entry) => entry.chip).length > 1) {
-      ctx.addIssue({ code: 'custom', path: ['contributes', 'conversationSurface', 'composerActions'], message: 'one composer action at most is a chip' });
-    }
-    entries.forEach((entry, at) => {
-      const needs = COMPOSER_RUN_ACTION[entry.run.kind];
-      if (!unreadBinding?.actions.includes(needs)) {
-        ctx.addIssue({ code: 'custom', path: ['contributes', 'conversationSurface', 'composerActions', at, 'run'], message: `a "${entry.run.kind}" composer action requires the conversation binding's "${needs}" action` });
-      }
-    });
-    // #1927 (42): an agent's resources, as `files` is (the action and its capability, and the API, are the loop above's):
-    // each action names the domains it wants from the closed list; a writer writes only domains it also reads.
-    for (const action of RESOURCE_BINDING_ACTIONS) {
-      const has = unreadBinding?.actions.includes(action) ?? false;
-      const domains = unreadBinding?.domains?.[action];
-      if (has !== (domains !== undefined)) {
-        ctx.addIssue({ code: 'custom', path: ['permissions', 'bindings', 0, 'domains'], message: `the "${action}" action and its domains come together: domains: { "${action}": [...] }` });
-      }
-      for (const domain of domains ?? []) {
-        const problem = resourceDomainProblem(action, domain);
-        if (problem) ctx.addIssue({ code: 'custom', path: ['permissions', 'bindings', 0, 'domains', action], message: problem });
-      }
-      if (domains && new Set(domains).size !== domains.length) {
-        ctx.addIssue({ code: 'custom', path: ['permissions', 'bindings', 0, 'domains', action], message: 'each domain once' });
-      }
-    }
-    // 50: the voice-note operations work on notes the binding also reads.
-    if (unreadBinding?.actions.includes('voice-notes:manage') && !unreadBinding.domains?.resources?.includes('voice-notes')) {
-      ctx.addIssue({ code: 'custom', path: ['permissions', 'bindings', 0, 'actions'], message: '"voice-notes:manage" works on notes the binding also reads: domains: { "resources": [..., "voice-notes"] }' });
-    }
-    const writes = unreadBinding?.domains?.['resources:write'] ?? [];
-    if (writes.length > 0 && !(unreadBinding?.actions.includes('resources') && writes.every((domain) => unreadBinding.domains?.resources?.includes(domain)))) {
-      ctx.addIssue({ code: 'custom', path: ['permissions', 'bindings', 0, 'domains', 'resources:write'], message: '"resources:write" changes only domains the binding also reads ("resources")' });
     }
     // #1928 (43): control decides on the revisions it read, so it comes with `schedules` (the pairing and API are above).
     if (unreadBinding?.actions.includes('schedules:control') && !unreadBinding.actions.includes('schedules')) {
@@ -1027,7 +940,8 @@ export function safeParseExtensionManifest(
   // promised to keep, so listing each field it lacks would read as a list of fixes instead of the one thing to do.
   const declared = (raw as { apiVersion?: unknown } | null)?.apiVersion;
   if (typeof declared === 'number' && declared < EXTENSION_API_VERSION_MIN_SUPPORTED) return { ok: false, issues: [`apiVersion: ${olderInterface(declared)}`] };
-  const result = extensionManifestSchema.safeParse(raw);
+  // Words the host retired are dropped first (retired-words.ts): an installed App that still declares one keeps parsing.
+  const result = extensionManifestSchema.safeParse(withoutRetiredWords(raw));
   if (result.success) return { ok: true, manifest: result.data };
   return { ok: false, issues: formatIssues(result.error) };
 }
@@ -1051,8 +965,8 @@ export function isValidExtensionId(value: string): boolean {
  */
 export type ExtensionTabKind = `${string}.${string}`;
 
-export function extensionTabKind(extensionId: string, tabName: string): ExtensionTabKind {
-  return `${extensionId}.${tabName}`;
+export function extensionTabKind(appId: string, tabName: string): ExtensionTabKind {
+  return `${appId}.${tabName}`;
 }
 
 export function parseExtensionTabKind(
@@ -1060,11 +974,11 @@ export function parseExtensionTabKind(
 ): { extensionId: string; tabName: string } | null {
   const separator = kind.indexOf('.');
   if (separator === -1) return null;
-  const extensionId = kind.slice(0, separator);
+  const appId = kind.slice(0, separator);
   const tabName = kind.slice(separator + 1);
-  if (!EXTENSION_ID_PATTERN.test(extensionId)) return null;
+  if (!EXTENSION_ID_PATTERN.test(appId)) return null;
   if (!TAB_NAME_PATTERN.test(tabName)) return null;
-  return { extensionId, tabName };
+  return { extensionId: appId, tabName };
 }
 
 /**
@@ -1143,13 +1057,5 @@ export function opensInChats(manifest: ExtensionManifest): boolean {
   });
 }
 
-/**
- * What `tab` claims in `context`: suffixes (`.csv`) and, since 摩擦单 F82, file names (`todo.md`, `todo-*.md`),
- * lowercased — matched and ranked by `fileOpenersFor` (file-openers.ts).
- */
-export function claimedSuffixes(
-  tab: { opensFiles?: { session?: readonly string[]; chat?: readonly string[] } },
-  context: FileOpenContext
-): readonly string[] {
-  return tab.opensFiles?.[context] ?? [];
-}
+/** What a tab claims in a context: defined in file-claims.ts, part of this contract. */
+export { claimedSuffixes };

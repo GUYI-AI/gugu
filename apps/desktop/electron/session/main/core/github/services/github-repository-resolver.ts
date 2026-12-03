@@ -10,13 +10,13 @@ import {
   type GitHubHostService,
 } from './github-host-service';
 
-export type GitHubResolveError =
+type GitHubResolveError =
   | { type: 'not_parseable'; error: RepositoryRefParseError }
   | GitHubHostProbeError;
 
-export type GitHubResolveResult = Result<RepositoryRef, GitHubResolveError>;
+type GitHubResolveResult = Result<RepositoryRef, GitHubResolveError>;
 
-export class GitHubRepositoryResolver {
+class GitHubRepositoryResolver {
   constructor(private readonly hostService: Pick<GitHubHostService, 'probe'> = githubHostService) {}
 
   async resolve(input: string | null | undefined): Promise<GitHubResolveResult> {

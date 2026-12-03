@@ -33,7 +33,7 @@ export function createCodebuddyJsonlSource(locator: SessionRecordLocator, option
         ? { id: raw.id, parentId: typeof raw.parentId === 'string' ? raw.parentId : null, raw }
         : null,
     kind: (node) => node.raw.type === FORK_NOTICE ? 'rewind'
-      : node.raw.type === 'message' && node.raw.role === 'user' && isRealUserMessage(node.raw) ? 'prompt' : 'line',
+      : node.raw.type === 'message' && node.raw.role === 'user' && (isRealUserMessage(node.raw) || compactCommand(node.raw) !== null) ? 'prompt' : 'line',
     decode
   });
 }
@@ -71,6 +71,27 @@ function decode(node: TreeNode): RecordEntry[] {
     events.map((event, index) => ({ key: key(index), ...stamp, event }));
 
   if (record.type === 'message' && record.role === 'user') {
+    // A compaction (`recordCompactionBoundary`; 2.188.0 record): a user item with `providerData.isCompacted`, its
+    // `compactionId` and `compactionKind`, the summary as its text and `contextTokens` (the context after it). Lines of
+    // one compaction share the id. A manual one is the whole of the person's `/compact` turn, so it ends that turn.
+    const data = asRecord(record.providerData);
+    if (data?.isCompacted === true && data.injectedHistory !== true) {
+      // CodeBuddy wraps the summary it keeps in `<cb_summary>…</cb_summary>`, its own markup for the model.
+      const text = texts(record.content, 'input_text').join('\n').trim();
+      const summary = /^<cb_summary>[\s\S]*<\/cb_summary>$/.test(text) ? text.slice('<cb_summary>'.length, -'</cb_summary>'.length).trim() : text;
+      const after = typeof data.contextTokens === 'number' && Number.isFinite(data.contextTokens) && data.contextTokens >= 0 ? data.contextTokens : undefined;
+      const out = entries([{ kind: 'compaction',
+        compactionId: typeof data.compactionId === 'string' && data.compactionId ? data.compactionId : node.id,
+        status: 'completed',
+        ...(typeof data.compactionKind === 'string' ? { trigger: data.compactionKind === 'manual' ? 'manual' as const : 'automatic' as const } : {}),
+        ...(after !== undefined ? { postTokens: after } : {}),
+        ...(summary ? { summary } : {}) }]);
+      if (data.compactionKind === 'manual') out.push(boundaryEntry(`codebuddy:${node.id}`, at, { kind: 'turn_end', stopReason: 'end_turn' }));
+      return out;
+    }
+    // The person's `/compact`: CodeBuddy records the command as a user line it does not run (`skipRun`).
+    const command = compactCommand(record);
+    if (command !== null) return entries([{ kind: 'message', role: 'user', messageId: node.id, text: command }]);
     if (!isRealUserMessage(record)) return [];
     // One prompt is one message: the blocks it was sent as, joined by line as the host's receipt joins them
     // (`nativePromptText`), so the receipt reads it back as the person sent it.
@@ -131,6 +152,13 @@ function isRealUserMessage(record: Record<string, unknown>): boolean {
     && typeof data?.compactType !== 'string' && data?.isMeta !== true && typeof asRecord(data?.teammateMessage)?.from !== 'string';
 }
 
+/** The person's `/compact` line (2.188.0): a user message CodeBuddy keeps but does not run, whose text is the command. */
+function compactCommand(record: Record<string, unknown>): string | null {
+  if (record.type !== 'message' || record.role !== 'user' || asRecord(record.providerData)?.skipRun !== true) return null;
+  const text = texts(record.content, 'input_text').join('\n').trim();
+  return /^\/compact(\s|$)/.test(text) ? text : null;
+}
+
 /** 首轮输入里 CodeBuddy 自己插的 `<system-reminder>` 不是人说的(咕咕的会话级背景由 `markTurn` 去掉)。 */
 function isPersonText(text: string): boolean {
   return !/^\s*<system-reminder\b/.test(text);
@@ -139,7 +167,7 @@ function isPersonText(text: string): boolean {
 function texts(content: unknown, type: string): string[] {
   if (typeof content === 'string') return content ? [content] : [];
   if (!Array.isArray(content)) return [];
-  return content.flatMap((part) => {
+  return content.flatMap((part: unknown) => {
     const block = asRecord(part);
     return block?.type === type && typeof block.text === 'string' && block.text ? [block.text] : [];
   });
@@ -163,8 +191,8 @@ function outputText(output: unknown): string | null {
   if (typeof text !== 'string') return null;
   try {
     const blocks = JSON.parse(text) as unknown;
-    if (Array.isArray(blocks) && blocks.length > 0 && blocks.every((block) => asRecord(block)?.type === 'text')) {
-      return blocks.map((block) => String(asRecord(block)!.text ?? '')).join('\n');
+    if (Array.isArray(blocks) && blocks.length > 0 && blocks.every((block: unknown) => asRecord(block)?.type === 'text')) {
+      return blocks.map((block: unknown) => String(asRecord(block)!.text ?? '')).join('\n');
     }
   } catch {
     // 不是内容块数组：原样就是正文。

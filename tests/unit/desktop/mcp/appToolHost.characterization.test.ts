@@ -1,0 +1,74 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import type { GuguMcpContext } from '../../../../apps/desktop/electron/acp-engine-utils'
+import { runAppAction } from '../../../../apps/desktop/electron/mcp/app-tool-host'
+
+const chat = vi.hoisted(() => ({ sendCard: vi.fn(), widgetScope: vi.fn() }))
+vi.mock('../../../../apps/desktop/electron/mcp/gugu-im-server.mjs', () => ({
+  sendAppCardOf: chat.sendCard,
+  widgetCheckScopeOf: chat.widgetScope,
+}))
+vi.mock('../../../../apps/desktop/electron/sessionpage/host-api/app-tool-host', () => ({
+  runHumanToolAction: vi.fn(),
+}))
+
+const context: GuguMcpContext = {
+  kind: 'social',
+  expectedOwnerUserId: 'fixture-owner',
+  subjectId: 'fixture-agent',
+  agentId: 'fixture-agent',
+  supabaseUrl: 'https://fixture.invalid',
+  anonKey: 'fixture-anon',
+  guguHome: '/fixture',
+  getAccessToken: async () => 'fixture-token',
+}
+
+describe('host-side App actions', () => {
+  beforeEach(() => { chat.sendCard.mockReset(); chat.widgetScope.mockReset() })
+
+  it('bumps and repacks once when the chat already has different bytes for this version', async () => {
+    const action = { action: 'pack', chat_id: 'storage-chat', source_dir: '/fixture/example' }
+    const original = { file_path: '/fixture/app-1.guguext', file_name: 'app-1.guguext', sha256: 'old' }
+    const bumped = { file_path: '/fixture/app-2.guguext', file_name: 'app-2.guguext', sha256: 'new' }
+    const run = vi.fn<(input: unknown) => Promise<unknown>>()
+      .mockResolvedValueOnce(original).mockResolvedValueOnce({ version: '1.0.1' }).mockResolvedValueOnce(bumped)
+    chat.sendCard
+      .mockResolvedValueOnce({ alreadyThere: true, differs: true, messageId: 'old-card' })
+      .mockResolvedValueOnce({ alreadyThere: false, differs: false, messageId: 'new-card' })
+
+    expect(await runAppAction(action, context, run, undefined))
+      .toMatchObject({ ...bumped, message_id: 'new-card', next: expect.stringContaining('1.0.1') })
+    expect(run.mock.calls).toEqual([[action, undefined], [{ action: 'bump', source_dir: action.source_dir }, undefined], [action, undefined]])
+    expect(chat.sendCard.mock.calls).toEqual([
+      [context, { chatId: action.chat_id, filePath: original.file_path, fileName: original.file_name, sha256: original.sha256 }],
+      [context, { chatId: action.chat_id, filePath: bumped.file_path, fileName: bumped.file_name, sha256: bumped.sha256 }],
+    ])
+  })
+
+  it('does not pack or share when installation was declined', async () => {
+    const action = { action: 'install', chat_id: 'storage-chat', source_dir: '/fixture/app' }
+    const declined = { installed: false, outcome: 'declined' }
+    const run = vi.fn(async (_action: unknown) => declined)
+    expect(await runAppAction(action, context, run, undefined)).toBe(declined)
+    expect(run).toHaveBeenCalledExactlyOnceWith(action, undefined)
+    expect(chat.sendCard).not.toHaveBeenCalled()
+  })
+
+  it('uses the resolved widget scope and rejects a caller-supplied conflicting tab kind', async () => {
+    const id = '00000000-0000-4000-8000-000000000001'
+    const widget = { item_id: 'fixture-widget' }
+    const scope = { tabKind: 'example.main', chatId: 'storage-chat', widget }
+    chat.widgetScope.mockResolvedValue(scope)
+    const run = vi.fn(async (_action: unknown) => 'checked')
+    const action = { action: 'check', message_id: `msg:${id}` }
+
+    expect(await runAppAction(action, context, run, undefined)).toBe('checked')
+    expect(chat.widgetScope).toHaveBeenCalledExactlyOnceWith(context, { messageId: id })
+    expect(run).toHaveBeenCalledExactlyOnceWith({
+      action: 'check', tab_kind: scope.tabKind, chat_id: scope.chatId, widget,
+    }, undefined)
+    run.mockClear()
+    await expect(runAppAction({ ...action, tab_kind: 'another.main' }, context, run, undefined))
+      .rejects.toThrow('this widget uses example.main, not another.main')
+    expect(run).not.toHaveBeenCalled()
+  })
+})

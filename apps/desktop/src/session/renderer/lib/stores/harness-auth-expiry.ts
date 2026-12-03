@@ -47,15 +47,6 @@ export function expiredProviderIds(list: Record<string, { auth?: AuthStatusModel
   return ids;
 }
 
-/**
- * 最近一轮是不是因为「登录不能用了」失败的 —— 读 session-runtime 分好类的那一格(`outcome.signInRequired`),
- * ❌ 不看回复原文。之后又有一轮(成功、取消、别的失败)就不再算:那时的状况由那一轮说。
- */
-export function lastTurnSignInRequired(turns: readonly Pick<TranscriptTurn, 'outcome'>[]): boolean {
-  const outcome = turns.at(-1)?.outcome;
-  return outcome?.kind === 'error' && outcome.signInRequired === true;
-}
-
 export function lastTurnSignInReason(turns: readonly Pick<TranscriptTurn, 'outcome'>[]): 'required' | 'revoked' | null {
   const outcome = turns.at(-1)?.outcome;
   return outcome?.kind === 'error' && outcome.signInRequired

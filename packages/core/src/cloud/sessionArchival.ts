@@ -27,7 +27,7 @@ export async function agentSessionArchivalRevision(agentUserId: string, token: s
   return revision
 }
 
-export type LiveArchiveEndpoint = { id: string; edge: 'archived_at' | 'restored_at' }
+type LiveArchiveEndpoint = { id: string; edge: 'archived_at' | 'restored_at' }
 
 export function agentSessionArchivalRpcArgs(agentUserId: string, deviceId: string, operation: AgentSessionArchivalOperation, live?: LiveArchiveEndpoint) {
   return {

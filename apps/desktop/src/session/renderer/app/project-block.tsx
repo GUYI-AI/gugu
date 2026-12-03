@@ -4,17 +4,17 @@ import { ProjectMainPanel } from '@renderer/features/projects/components/main-pa
 import { getProjectStore, projectDisplayName } from '@renderer/features/projects/stores/project-selectors';
 import { TabStripShell } from '@renderer/features/tabs/tab-bar';
 import { TabChip, TabSlot } from '@renderer/features/tabs/tab-bar/tab-chip';
-import { shellRestoreLaneTaken } from '@renderer/features/sidebar/inner-sidebar-fold';
+import { screenColumnRestoreLane } from '@renderer/features/sidebar/home-column';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 import { accountProjectsStore } from '@renderer/features/projects/stores/account-projects-store';
 import { ChatEmptyContent, ChatPartSlot, ChatSlot } from '@renderer/lib/chat-slot';
 import { cancelComposerVerb, composerVerbLook } from '@renderer/features/sessions/composer-verb-tag';
 import { composerDrafts, projectDraftKey } from '@renderer/features/sessions/composer-drafts';
-import { ProjectTaskComposer } from '@renderer/features/projects/components/main-panel/project-home';
+import { ProjectSessionComposer } from '@renderer/features/projects/components/main-panel/project-home';
 import { setComposerVerb, takeComposerCarry, useComposerVerb } from '@/lib/composerVerbBridge';
 import { useProjectFolderStage } from '@renderer/features/projects/components/main-panel/project-folder-stage';
 import { useFloatingCardKeys, useFloatingCardShown } from './floating-card-keys';
-import { BlockEdgeActions, BlockGrip } from './block-grip';
+import { BlockEdgeActions } from './block-grip';
 import { ChatTabMenuItems, chatTabHasActions } from '@renderer/features/chats/chat-tab-menu-items';
 import { ChatPanes, ChatTabChip } from '@renderer/features/chats/chat-tabs/chat-panes';
 import { rpcOn } from '@renderer/lib/ipc';
@@ -38,7 +38,6 @@ export const ProjectBlock = observer(function ProjectBlock({
   projectId: string;
 }) {
   const { translate } = useSessionMessages();
-  const corners = screenLayout.corners(blockId);
   const focused = screenLayout.focusedBlockId === blockId;
   const label = projectDisplayName(getProjectStore(projectId)) ?? translate('projects.fallbackName');
   const account = accountProjectsStore.projectOfLocal(projectId);
@@ -57,7 +56,6 @@ export const ProjectBlock = observer(function ProjectBlock({
       if (!result.success) log.warn('[project-block] 项目群没建成', { projectId, error: result.error });
     }).catch((error: unknown) => log.warn('[project-block] 项目群没建成', { projectId, error: String(error) }));
   }, [projectId]);
-  const grip = <BlockGrip blockId={blockId} content={{ kind: 'project', projectId, title: label }} label={translate('screen.gripApp')} />;
   const projectChip = (
     <TabSlot data-project-block-tab={projectId}>
       <TabChip isActive isFocusedPane={focused} label={label} />
@@ -68,9 +66,9 @@ export const ProjectBlock = observer(function ProjectBlock({
     return (
       <>
         <TabStripShell
-          reserveShellRestoreLane={corners.topLeft && shellRestoreLaneTaken()}
-          leadingSlot={grip}
-          actionsSlot={<BlockEdgeActions blockId={blockId} />}
+          reserveShellRestoreLane={screenColumnRestoreLane(blockId)}
+          frameStart
+          actionsSlot={<BlockEdgeActions />}
         >
           {projectChip}
         </TabStripShell>
@@ -85,9 +83,8 @@ export const ProjectBlock = observer(function ProjectBlock({
     <ChatPanes
       chatId={chatId}
       blockId={blockId}
-      leading={grip}
-      reserveShellRestoreLane={corners.topLeft && shellRestoreLaneTaken()}
-      actionsSlot={<BlockEdgeActions blockId={blockId}>{actions}</BlockEdgeActions>}
+      reserveShellRestoreLane={screenColumnRestoreLane(blockId)}
+      actionsSlot={<BlockEdgeActions>{actions}</BlockEdgeActions>}
       // 项目群那一枚写项目名;点它 = 看群(并排着的那一页照旧在旁边)。它和别的群页签一样没有右键菜单:项目的文件夹在「文件」的电脑文件里打开,移除项目在侧栏那一行的右键里。
       chip={({ tab, host }) => (
         <ChatTabChip
@@ -96,6 +93,7 @@ export const ProjectBlock = observer(function ProjectBlock({
           focused={focused}
           data-project-block-tab={projectId}
           label={label}
+          iconSlot={<ChatPartSlot chatId={chatId} part="icon" className="flex shrink-0" />}
           labelSlot={<ChatPartSlot chatId={chatId} part="title" className="flex min-w-0 flex-1" />}
           menu={chatTabHasActions(chatId) ? <ChatTabMenuItems chatId={chatId} /> : undefined}
         />
@@ -106,7 +104,7 @@ export const ProjectBlock = observer(function ProjectBlock({
           <ChatSlot chatId={chatId} className="flex min-h-0 min-w-0 flex-1 flex-col" />
           <ChatEmptyContent chatId={chatId}><ProjectMainPanel projectId={projectId} /></ChatEmptyContent>
           {/* gugu-dev#181 群里输入框选了「新任务」:那个框收起,这里换上新任务的框(建在这个项目里)。 */}
-          {verb === 'task' ? <ProjectTaskDock chatId={chatId} projectId={projectId} /> : null}
+          {verb === 'task' ? <ProjectSessionDock chatId={chatId} projectId={projectId} /> : null}
         </div>
       }
     />
@@ -119,7 +117,7 @@ export const ProjectBlock = observer(function ProjectBlock({
  * 卡让开;按 Esc 卡也让开。打字不让开(owner 10-26「一打字，彩色文件夹就消失了，这不对」),框里本来就有字也照样浮着。
  * 点卡旁边的空白不让开(owner 10-23:点空了不该把这一页退掉)。卡就是项目首页那一张(useProjectFolderStage),❌ 另画一份。
  */
-const ProjectTaskDock = observer(function ProjectTaskDock({ chatId, projectId }: { chatId: string; projectId: string }) {
+const ProjectSessionDock = observer(function ProjectSessionDock({ chatId, projectId }: { chatId: string; projectId: string }) {
   const { translate } = useSessionMessages();
   // 选「新任务」那一刻群里输入框写着的话跟过来:要在新建框挂上(读草稿)之前放好。
   useState(() => {
@@ -145,11 +143,11 @@ const ProjectTaskDock = observer(function ProjectTaskDock({ chatId, projectId }:
         </div>
       ) : null}
       <div ref={dockRef} className="relative z-30">
-        <ProjectTaskComposer
+        <ProjectSessionComposer
           projectId={projectId}
           stage={stage}
-          verb={composerVerbLook('task', { label: translate('taskDispatch.task'), onCancel: () => cancelComposerVerb(chatId, projectDraftKey(projectId)), testId: 'task-dispatch' })}
-          placeholder={(agent) => translate('taskDispatch.placeholder', { agent })}
+          verb={composerVerbLook('task', { label: translate('sessionDispatch.task'), onCancel: () => cancelComposerVerb(chatId, projectDraftKey(projectId)), testId: 'task-dispatch' })}
+          placeholder={(agent) => translate('sessionDispatch.placeholder', { agent })}
           onSessionCreated={close}
           focusOnOpen
         />

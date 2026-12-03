@@ -4,20 +4,20 @@ import {
   isSessionShellUnsupported,
   onSessionpageIdentityEvent,
 } from '@renderer/lib/shell-port';
-import { remoteHostsStore } from '@renderer/features/remote-hosts/remote-hosts-store';
-import { subscribeDeviceSessions } from '@/session/shared/remote-sessions/session-directory';
+import { remoteDirectoryPeers } from './remote-directory-peers';
+import { subscribeDeviceSessions } from '@/session/renderer/lib/remote-sessions/session-directory';
 import { readIdentityDirectoryBridge, type IdentityDirectoryBridge } from '@/lib/identityDirectoryBridge';
 import { agentNamesFromPeers, type SessionShellAgentName } from '@shared/lib/ipc/shell-port';
 import { log } from '@renderer/utils/logger';
 import { onAccountChange } from '@/lib/replica';
 
 /** 一条会话背后的咕咕身份:它的 agent id。名字不在这里 —— 任务只有一个名字,是会话的 `title`。 */
-export interface SessionAgentBinding {
+interface SessionAgentBinding {
   agentUserId: string;
 }
 
 /** 这张表从哪里读、听什么(默认接壳口;单测换成假的)。 */
-export interface SessionAgentBindingsSource {
+interface SessionAgentBindingsSource {
   /** 本机那一份;null = 没有壳(SSR / 测试),表留空。 */
   readAll(): Promise<SessionShellAgentName[]> | null;
   /** 别的机器上的:会话目录里带 agent id 的行(❌ 逐台去问)。 */
@@ -33,7 +33,7 @@ export interface SessionAgentBindingsSource {
 
 const shellSource: SessionAgentBindingsSource = {
   readAll: () => findSessionShellPort()?.agentNames() ?? null,
-  readRemote: () => agentNamesFromPeers(remoteHostsStore.directoryPeers().peers),
+  readRemote: () => agentNamesFromPeers(remoteDirectoryPeers()),
   onRemoteChange: subscribeDeviceSessions,
   onIdentityEvent: onSessionpageIdentityEvent,
   directory: () => readIdentityDirectoryBridge(),
@@ -54,7 +54,7 @@ const shellSource: SessionAgentBindingsSource = {
  *    和重启后冷启动读到的是同一份。
  *  · 名字 ❌ 在这里:任务的名字只有一份,是会话的 `title`(宿主的 taskName)。
  */
-export class SessionAgentBindings {
+class SessionAgentBindings {
   /** conversationId → 绑定。不在表里 = 这条会话还没有身份。 */
   bindings = new Map<string, SessionAgentBinding>();
   /** 整份读过一次了吗。没读过与「读过、这条没有」在界面上是同一副样子,所以单独记一格备诊断。 */

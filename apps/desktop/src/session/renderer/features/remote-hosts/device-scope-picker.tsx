@@ -20,7 +20,7 @@ import { LOCAL_DEVICE_SCOPE, deviceScopeTrayDevices, type DeviceScopeStore } fro
 import { MachinePicker } from './machine-picker';
 import { useWakeCloudOnce } from './use-wake-cloud-once';
 
-export type SelectedRemoteDevice = {
+type SelectedRemoteDevice = {
   deviceId: string;
   device: RemoteHostDevice;
 };
@@ -46,7 +46,7 @@ export const DeviceScopePicker = observer(function DeviceScopePicker({
   const { translate } = useSessionMessages();
   useEffect(() => remoteHostsStore.start(), []);
   const machines = deviceScopeTrayDevices(
-    translate('task.deviceLocal'),
+    translate('session.deviceLocal'),
     [...remoteHostsStore.hosts.values()].map(({ device }) => ({
       device,
       connection: remoteHostsStore.connectionState(device.id),

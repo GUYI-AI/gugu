@@ -10,7 +10,7 @@ type Answer<T, E extends { type?: string; message?: string } = { type?: string; 
   | { success: true; data: T }
   | { success: false; error: E }
 export type ProjectAgentAction =
-  | { action: 'project_list' }
+  | { action: 'project_list'; onlyMounted?: boolean }
   | { action: 'project_create'; name: string; path: string }
   | { action: 'project_get'; project_id?: string }
   | { action: 'project_add_folder'; project_id?: string; path: string; merge_existing?: boolean; source_project_id?: string }
@@ -78,6 +78,10 @@ export async function runProjectAgentAction(context: { projectId?: string }, act
     for (const project of await api.list()) {
       const chatId = outward(project.id)
       if (project.kind === 'workspace' || isImplicitSessionHomeProjectId(project.id) || !chatId || seen.has(chatId)) continue
+      if (action.onlyMounted) {
+        const locals = await localProjectsOf(chatId, deps)
+        if (!(await Promise.all(locals.map(async (id) => value(await api.folders(id))))).some((list) => list.length)) continue
+      }
       seen.add(chatId)
       const primary = await localProjectOf(chatId, { bindings: async () => bindings, get: api.get })
       rows.push(row(primary === project.id ? project : await api.get(primary) ?? project, chatId))
@@ -87,7 +91,7 @@ export async function runProjectAgentAction(context: { projectId?: string }, act
   if (action.action === 'project_create') {
     const project = value(await api.create(action.name, action.path))
     const chatId = value(await api.ensureGroup(project.id)).chatId
-    return { ...row(project, chatId), group_notice: notice(chatId, `创建了项目「${project.name}」，根目录是 ${project.path}。`) }
+    return { ...row(project, chatId), group_notice: notice(chatId, '挂载了一个文件夹。') }
   }
   if (action.action === 'project_bind_folder') return bindFolder(action, api)
   if (action.action === 'project_add_device') throw new Error('project_add_device must be routed through the device host')
@@ -104,9 +108,12 @@ export async function runProjectAgentAction(context: { projectId?: string }, act
     const source = (await api.inspect(action.path)).existingProject
     if (!source || !sameFolder(source.path, action.path)) throw new Error(`No project root at ${action.path} on this device`)
     value(await api.bind(source.id, chatId, action.expected_chat_id))
-    return { ...row(source, chatId), restored: true, group_notice: notice(chatId, `恢复了这台设备上的「${source.name}」与共享项目的关联。`), undo: { tool: 'project_remove_device', project_id: chatId, path: source.path } }
+    return { ...row(source, chatId), restored: true, group_notice: notice(chatId, '恢复了一个文件夹的挂载。'), undo: { tool: 'project_remove_device', project_id: chatId, path: source.path } }
   }
-  if (!locals.length) throw new Error(`This device has no folder for project:${chatId}. Link one with project_add_device`)
+  if (!locals.length) {
+    if (chatId && action.action === 'project_add_folder') return bindFolder({ action: 'project_bind_folder', chat_id: chatId, name: action.path.split(/[\\/]/).filter(Boolean).at(-1) ?? chatId, path: action.path, merge_existing: action.merge_existing }, api)
+    throw new Error(`This device has no folder for project:${chatId}. Link one with project_add_device`)
+  }
   const id = locals[0]!
   const project = await api.get(id)
   if (!project) throw new Error(`Project not found: ${id}`)
@@ -137,13 +144,13 @@ export async function runProjectAgentAction(context: { projectId?: string }, act
     }
     const folder = value(attached)
     const group = chatId ?? value(await api.ensureGroup(id)).chatId
-    return { ...row(project, group), folder_id: folder.workspaceId, path: folder.path, group_notice: notice(group, `把文件夹 ${folder.path} 挂进了项目「${project.name}」。`), undo: { tool: 'project_remove_folder', project_id: group, folder_id: folder.workspaceId } }
+    return { ...row(project, group), folder_id: folder.workspaceId, path: folder.path, group_notice: notice(group, '挂载了一个文件夹。'), undo: { tool: 'project_remove_folder', project_id: group, folder_id: folder.workspaceId } }
   }
   if (action.action === 'project_remove_folder') {
     const folder = (await foldersOf()).find((f) => f.workspaceId === action.folder_id)
     if (!folder) throw new Error(`Folder not found in project: ${action.folder_id}`)
     value(await api.detach(folder.owner, action.folder_id))
-    return { ...row(project, chatId), detached: folder.path, group_notice: notice(chatId, `从项目「${project.name}」摘下了文件夹 ${folder.path}，文件和已有会话保留。`), undo: { tool: 'project_add_folder', ...(chatId ? { project_id: chatId } : {}), path: folder.path } }
+    return { ...row(project, chatId), detached: folder.path, group_notice: notice(chatId, '移除了一个文件夹的挂载。'), undo: { tool: 'project_add_folder', ...(chatId ? { project_id: chatId } : {}), path: folder.path } }
   }
   // project_remove_device: one of this device's folder bindings of the project, picked by its root path when there are several.
   if (!chatId) return { ...row(project, null), unlinked: false, already_unlinked: true }
@@ -157,7 +164,7 @@ export async function runProjectAgentAction(context: { projectId?: string }, act
     throw new Error(`This device has several folders in project:${chatId}; pass path, one of: ${roots.join(', ')}`)
   }
   const { expectedChatId } = value(await api.unbind(local.id))
-  return { ...row(local, chatId), unlinked: true, group_notice: notice(chatId, `把这台设备上的「${local.name}」从共享项目中解除关联，文件和会话保留。`), undo: { tool: 'project_restore_device', project_id: chatId, path: local.path, expected_chat_id: expectedChatId } }
+  return { ...row(local, chatId), unlinked: true, group_notice: notice(chatId, '解除了一台设备的挂载。'), undo: { tool: 'project_restore_device', project_id: chatId, path: local.path, expected_chat_id: expectedChatId } }
 }
 
 async function attachExistingProjectRoot(
@@ -195,7 +202,7 @@ async function attachExistingProjectRoot(
   value(await api.bind(sourceId, group, sourceChatId))
   return {
     ...row(target, group), ...(sourceChatId ? { source_project_id: sourceChatId } : {}), folder_id: root.workspaceId, path: root.path,
-    group_notice: notice(group, `把这台设备上的项目「${source.name}」及其 ${sourceFolders.length} 个目录接进了项目「${target.name}」，文件、会话和原群历史保留。`),
+    group_notice: notice(group, `挂载了 ${sourceFolders.length} 个文件夹。`),
     undo: sourceChatId
       ? { tool: 'project_restore_device', project_id: sourceChatId, path: root.path, expected_chat_id: group }
       : { tool: 'project_remove_device', project_id: group, path: root.path },
@@ -208,7 +215,7 @@ async function bindFolder(action: Extract<ProjectAgentAction, { action: 'project
     const already = value(await api.folders(projectId)).find((f) => sameFolder(f.path, action.path))
     if (already) return { project_id: action.chat_id, folder_id: already.workspaceId, path: already.path, already_attached: true }
     const folder = value(await api.attach(projectId, action.path))
-    return { project_id: action.chat_id, folder_id: folder.workspaceId, path: folder.path, group_notice: notice(action.chat_id, `把这台设备上的 ${folder.path} 挂进了项目「${action.name}」。`), undo: { tool: 'project_remove_folder', project_id: action.chat_id, folder_id: folder.workspaceId } }
+    return { project_id: action.chat_id, folder_id: folder.workspaceId, path: folder.path, group_notice: notice(action.chat_id, '挂载了一个文件夹。'), undo: { tool: 'project_remove_folder', project_id: action.chat_id, folder_id: folder.workspaceId } }
   }
   const existing = (await api.inspect(action.path)).existingProject
   if (existing && !sameFolder(existing.path, action.path)) throw new Error(`Folder already belongs to project ${existing.name}`)
@@ -225,7 +232,7 @@ async function bindFolder(action: Extract<ProjectAgentAction, { action: 'project
     sessionCountOf: api.sessionCount,
   }, { rowId: '', machine: null, path: action.path })
   if (!linked.ok) throw linked.error
-  return { project_id: action.chat_id, path: action.path, group_notice: notice(action.chat_id, `把这台设备上的 ${action.path} 接进了项目「${action.name}」。`), undo: { tool: 'project_remove_device', project_id: action.chat_id, path: action.path } }
+  return { project_id: action.chat_id, path: action.path, group_notice: notice(action.chat_id, '挂载了一个文件夹。'), undo: { tool: 'project_remove_device', project_id: action.chat_id, path: action.path } }
 }
 
 export function isProjectAgentAction(action: { action: string }): action is ProjectAgentAction {

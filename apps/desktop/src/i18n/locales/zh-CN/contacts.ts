@@ -67,6 +67,7 @@ export default {
   "confirmations": {
     "archiveAgent": "归档 Agent「{{name}}」？保留对话历史、文件和配置。",
     "archiveAgentNoTask": "该 Agent 已不在任何设备上运行，此操作仅将其移出群聊和联系人。",
+    "archiveRetiredAssistant": "该助理已退役。归档将保留身份、群席位和联系人关系。",
     "deleteAgent": "归档 Agent",
     "deleteContact": "删除联系人「{{name}}」？删除后将解除好友关系。",
     "dissolveGroup": "解散后所有成员将退出，确认解散群聊？",
@@ -80,15 +81,12 @@ export default {
     "dissolveGroup": "解散群聊",
     "enableNotifications": "开启通知",
     "leaveGroup": "退出群聊",
-    "markUnread": "标记未读",
     "pin": "置顶",
     "setAlias": "设置备注",
     "startChat": "发消息",
     "unpin": "取消置顶"
   },
   "createGroup": {
-    "noContactsHint": "群里至少要有另一个人。先去联系人里加一个人。",
-    "noContactsTitle": "还没有可以拉进群的人",
     "invitesSent": "群已创建，{{count}} 个邀请等待对方接受。",
     "invitesSent_one": "群已创建，{{count}} 个邀请等待对方接受。",
     "invitesSent_other": "群已创建，{{count}} 个邀请等待对方接受。",
@@ -108,7 +106,6 @@ export default {
     "noResults": "未找到成员",
     "removeMember": "移除 {{name}}",
     "searchPlaceholder": "搜索名字、Agent、项目或设备",
-    "selectAtLeastOne": "请至少选择一个成员",
     "title": "新建群聊"
   },
   "memberPicker": {

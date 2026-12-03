@@ -100,6 +100,12 @@ export function runHumanTool<T>(sessionId: string, tool: HumanToolKind, signal: 
   });
 }
 
+/** runHumanTool for an app_* tool call: a steer answers the caller with humanToolPending. */
+export function runHumanToolAction(sessionId: string, tool: HumanToolKind, signal: AbortSignal | undefined,
+  perform: (signal: AbortSignal) => Promise<unknown>): Promise<unknown> {
+  return runHumanTool<unknown>(sessionId, tool, signal, perform, humanToolPending);
+}
+
 /** Process-bound operations cannot be resurrected as approvals. Say ended, using the original result ID. */
 export function restoreHumanToolResults(sessionId: string, projectId: string, resumed = false): void {
   for (const saved of readHumanToolRecords(sessionId)) {

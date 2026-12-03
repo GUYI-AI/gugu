@@ -3,7 +3,7 @@ import type { ChatSeq, ReadTarget } from '../../readWriter'
 import { ensureKind, outbox, type OutboxKind } from '..'
 
 /** A cloud read position (a stream's) or a per-message read receipt. */
-export type CloudRead = Exclude<ReadTarget, { kind: 'native' }>
+type CloudRead = Exclude<ReadTarget, { kind: 'native' }>
 const READ = 'read'
 
 function readKey(target: CloudRead): string {

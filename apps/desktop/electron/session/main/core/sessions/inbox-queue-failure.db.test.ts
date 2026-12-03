@@ -2,7 +2,6 @@ import { openFixture } from '@tooling/utils/db';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { AppDb } from '@main/db/client';
 import { markInboxRowsRead, pullAgentInbox, resetAgentInboxReaderStateForTests, type AgentInboxReaderDeps, type AgentInboxUnreadRow } from '@gugu/core/local/agent/agentInboxReader';
-import { memoryGroupRulesLedger } from '@gugu/core/local/agent/groupRulesDelivery';
 const mocks = vi.hoisted(() => ({ db: undefined as AppDb | undefined }));
 vi.mock('@main/db/client', () => ({ get db() { if (!mocks.db) throw new Error('Missing fixture'); return mocks.db; } }));
 import { enqueuePending, claimedSessionSources, lifeStore } from './session-pending';
@@ -20,7 +19,7 @@ const CHAT = '00000000-0000-4000-8000-000000000002';
 const HUMAN = '00000000-0000-4000-8000-000000000003';
 const row = (seq: number): AgentInboxUnreadRow => ({
   id: `00000000-0000-4000-8000-${String(seq + 10).padStart(12, '0')}`, seq, chatId: CHAT, chatKind: 'group', chatPublicId: 1, chatName: 'Group', chatCreatorUserId: HUMAN,
-  groupRules: '', listenMode: 'active', notificationLevel: 'all', lastReadSeq: 0, senderUserId: HUMAN, senderType: 'human', senderDisplayName: 'Sender', senderGuguNumber: null,
+  clientMessageId: null, listenMode: 'active', notificationLevel: 'all', lastReadSeq: 0, senderUserId: HUMAN, senderType: 'human', senderDisplayName: 'Sender', senderGuguNumber: null,
   content: seq === 1 ? 'bad payload' : 'good payload', contentType: 'text', toUserIds: [AGENT], isWhisper: false, replyToMessageId: null, replyToSenderUserId: null, replyToContent: null,
   threadRootId: null, isThreadRoot: false, createdAt: '2026-11-02T00:00:00Z',
 });
@@ -33,7 +32,7 @@ it('persists one rejected item, discloses a terminal failure, and admits the fol
     publish, removed: vi.fn(), failed: vi.fn(), now: Date.now });
   const postDisclosure = vi.fn(async () => {});
   const deps: AgentInboxReaderDeps = {
-    accessToken: 'fixture', groupRulesLedger: memoryGroupRulesLedger(), deliveryTiming: () => 'next-tool-call',
+    accessToken: 'fixture', deliveryTiming: () => 'next-tool-call',
     fetchUnread: async () => cloudRows.filter(message => !read.has(message.id)),
     claimedSources: (_agent, ids) => claimedSessionSources('s', ids),
     queuesInbox: () => true,
@@ -70,7 +69,7 @@ it('an archived queue row stays unread and is not delivered again after a restar
     publish: vi.fn(), removed: vi.fn(), failed: vi.fn(), now: Date.now });
   const inject = vi.fn(async () => 'enqueued' as const);
   const deps: AgentInboxReaderDeps = {
-    accessToken: 'fixture', groupRulesLedger: memoryGroupRulesLedger(), deliveryTiming: () => 'next-tool-call',
+    accessToken: 'fixture', deliveryTiming: () => 'next-tool-call',
     fetchUnread: async () => cloudRows.filter(message => !read.has(message.id)),
     claimedSources: (_agent, ids) => claimedSessionSources('s', ids),
     queuesInbox: () => true, inject,

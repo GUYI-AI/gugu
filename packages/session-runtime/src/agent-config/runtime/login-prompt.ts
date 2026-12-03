@@ -42,7 +42,7 @@ const URL_PATTERN = /https?:\/\/\S+/gi;
  * 随登录状态发布的那一份。❌ 不含 `tail`:转圈的 CLI 每秒重绘十几次,随每段输出发布就是十几次状态推送;
  * 原话只在进程退出那一刻要(`tail()`)。
  */
-export type LoginOutputReading = {
+type LoginOutputReading = {
   userCode: string | null;
   awaitingInput: boolean;
   /** 第几次提示要码(重新要一次 = 上一次的码没被接受);没提示过为 0。 */
@@ -51,7 +51,7 @@ export type LoginOutputReading = {
   inputKind: 'code' | 'key';
 };
 
-export function stripTerminalCodes(text: string): string {
+function stripTerminalCodes(text: string): string {
   return text.replace(ANSI_PATTERN, '');
 }
 
@@ -140,7 +140,7 @@ export class LoginOutputReader {
 }
 
 /** 输出停在哪个「要输入」的提示上;没有就 null。 */
-export function activePrompt(text: string): string | null {
+function activePrompt(text: string): string | null {
   const lines = text.split('\n').map((line) => line.trim());
   while (lines.length > 0 && !lines.at(-1)) lines.pop();
   const last = lines.at(-1);
@@ -160,7 +160,7 @@ export function activePrompt(text: string): string | null {
   return null;
 }
 
-export function isInputPrompt(line: string): boolean {
+function isInputPrompt(line: string): boolean {
   const text = line.replace(URL_PATTERN, ' ').trim();
   return PROMPT_END.test(text) && PROMPT_WORDS.some((pattern) => pattern.test(text));
 }

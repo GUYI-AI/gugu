@@ -6,7 +6,7 @@ import { connectionAvailability, connectionDetails, harnessConnections } from '.
 import { useReplica } from '@/lib/replica'
 
 /** Manages saved accounts for harnesses that declare account vaults or vendor keys. */
-export function useSubscriptionConnections(machine: string | null, agent: Pick<AgentPayload, 'id' | 'capabilities'>) {
+function useSubscriptionConnections(machine: string | null, agent: Pick<AgentPayload, 'id' | 'capabilities'>) {
   return useReplica(harnessConnections, agentAccountForm(agent) !== null ? [machine, agent.id] : null)
 }
 
@@ -18,7 +18,7 @@ export function useConnectionDetails(machine: string | null, providerId: string,
   return details.state === 'unknown' && signIn.state === 'value' ? { ...signIn, value: { status: signIn.value, plan: null, planError: undefined } } : details
 }
 
-export type ConnectionDetails = Extract<ReturnType<typeof useConnectionDetails>, { state: 'value' }>['value']
+type ConnectionDetails = Extract<ReturnType<typeof useConnectionDetails>, { state: 'value' }>['value']
 
 /** 读得出「谁在付钱」就说明这份配置真有东西(没登录、判不出都不算)。 */
 const CONFIGURED_PAYERS: ReadonlySet<SubscriptionPayer> = new Set(['subscription', 'api-key', 'custom-endpoint'])
@@ -38,7 +38,7 @@ export function nativeConfigured(details: ConnectionDetails | undefined): boolea
  * 或环境里导出了 `OPENAI_API_KEY` 的,是 API 连接,归「API」组,❌ 在这里再冒一条「已登录」;只有 ChatGPT 登录
  * (含登录已过期)才列。其余家照 `nativeConfigured`。
  */
-export function nativeListed(agentId: string, details: ConnectionDetails | undefined): boolean {
+function nativeListed(agentId: string, details: ConnectionDetails | undefined): boolean {
   if (!details || !nativeConfigured(details)) return false
   if (agentId !== 'codex') return true
   const { status, plan } = details
@@ -77,7 +77,9 @@ export function useListedConnections(
     : !nativeRead
       ? undefined
       : form
-        ? connections.state === 'value' ? connections.value.filter((connection) => connection.kind !== 'native' || configured) : undefined
+        // By id, not kind: the host labels Antigravity's CLI connection an account (it can be removed), yet a signed-out
+        // CLI is still not a connection — it must not count as current, or a newly signed-in account is never adopted.
+        ? connections.state === 'value' ? connections.value.filter((connection) => connection.id !== 'native' || configured) : undefined
         : configured
           ? [CLI_CONFIGURATION]
           : []

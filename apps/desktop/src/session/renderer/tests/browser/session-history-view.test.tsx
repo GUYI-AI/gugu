@@ -139,6 +139,8 @@ vi.mock('@renderer/features/projects/stores/project-selectors', () => ({
 vi.mock('@renderer/lib/stores/app-state', () => ({
   sidebarStore: {},
 }));
+// Modules app-state's construction loads read the singleton through app-state-ref: route it to the stand-in above.
+vi.mock('@renderer/lib/stores/app-state-ref', async () => ({ sidebarStore: (await import('@renderer/lib/stores/app-state')).sidebarStore, bindAppState: () => {} }));
 vi.mock('@renderer/features/sessions/archive-session-flow', () => ({ confirmArchive: mocks.confirmArchive }));
 vi.mock('@renderer/features/sessions/leave-session-view', () => ({ leaveSessionView: () => {} }));
 vi.mock('@renderer/features/sessions/children-not-reached', () => ({ tellChildrenNotReached: mocks.tellChildrenNotReached }));

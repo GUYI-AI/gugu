@@ -8,7 +8,7 @@ import { parseCsv } from '../../../../apps/desktop/src/session/renderer/lib/edit
 import { getTerminalLinkAtBufferCell } from '../../../../apps/desktop/src/session/renderer/lib/pty/terminal-context-link'
 import {
   SubmittedInputBuffer,
-  isRealTaskInput
+  isRealSessionInput
 } from '../../../../apps/desktop/src/session/renderer/lib/pty/pty-input-buffer'
 const resolve = (resourcePath: string) =>
   resolveWorkspaceResourcePath({
@@ -94,9 +94,9 @@ it('moves across supplementary terminal input', () => {
 })
 
 it('tracks non Latin terminal task descriptions', () => {
-  expect(isRealTaskInput('修复登录')).toBe(true)
-  expect(isRealTaskInput('проверить код')).toBe(true)
-  expect(isRealTaskInput('1234')).toBe(false)
-  expect(isRealTaskInput('😀😀')).toBe(false)
-  expect(isRealTaskInput('/帮助')).toBe(false)
+  expect(isRealSessionInput('修复登录')).toBe(true)
+  expect(isRealSessionInput('проверить код')).toBe(true)
+  expect(isRealSessionInput('1234')).toBe(false)
+  expect(isRealSessionInput('😀😀')).toBe(false)
+  expect(isRealSessionInput('/帮助')).toBe(false)
 })

@@ -24,7 +24,7 @@ export const AutoGenerateSessionNamesRow: React.FC = () => {
   const { translate } = useSessionMessages();
   return (
     <SettingsRow
-      title={translate('taskDefaults.autoGenerateName')}
+      title={translate('sessionDefaults.autoGenerateName')}
       control={<SettingSwitch api={sessions} field="autoGenerateName" resetLabel={translate('reset.on')} />}
     />
   );
@@ -59,19 +59,17 @@ export const SessionTitleModelRow: React.FC<{ auxiliary?: boolean }> = ({ auxili
   const ordered = catalog.state === 'value'
     ? [...catalog.value.filter((option) => !option.requiresMembership), ...catalog.value.filter((option) => option.requiresMembership)]
     : null;
-  // 目录还没读到时,模型的名字画占位,❌ 画原始 id;读失败才只剩 id 可写。
+  const modelName = (id: string) => ordered?.find(option => option.id === id)?.displayName ?? id;
+  // 目录还没读到时画占位，读失败才只剩 id。
   const labelOf = (value: string): React.ReactNode =>
     value === TITLE_MODEL_OFF
-      ? translate('taskDefaults.titleModelOff')
-      : ordered !== null
-        ? ordered.find((option) => option.id === value)?.displayName ?? value
-        : catalog.state === 'unknown' ? <Unknown className="w-24" /> : value;
-  const defaultLabel = SESSION_TITLE_DEFAULT_MODEL;
+      ? translate('sessionDefaults.titleModelOff')
+      : catalog.state === 'unknown' ? <Unknown className="w-24" /> : modelName(value);
 
   return (
     <SettingsRow
-      title={auxiliary ? <span className="flex items-center gap-2">{translate('customModels.sessionNaming')}<InfoTooltip label={translate('customModels.sessionNaming')} content={translate('customModels.auxiliaryFallback')} /></span> : translate('taskDefaults.titleModel')}
-      description={auxiliary ? undefined : translate('taskDefaults.titleModelDescription')}
+      title={auxiliary ? <span className="flex items-center gap-2">{translate('customModels.sessionNaming')}<InfoTooltip label={translate('customModels.sessionNaming')} content={translate('customModels.auxiliaryFallback')} /></span> : translate('sessionDefaults.titleModel')}
+      description={auxiliary ? undefined : translate('sessionDefaults.titleModelDescription')}
       control={
         <SettingValue reading={sessions.settings} placeholder="h-8 w-[252px]">
           {({ value }) => {
@@ -86,7 +84,7 @@ export const SessionTitleModelRow: React.FC<{ auxiliary?: boolean }> = ({ auxili
               <>
                 {!auxiliary && <ResetToDefaultButton
                   visible={sessions.isFieldOverridden('titleModel')}
-                  defaultLabel={ordered !== null ? ordered.find((option) => option.id === defaultLabel)?.displayName ?? defaultLabel : catalog.state === 'error' ? defaultLabel : undefined}
+                  defaultLabel={catalog.state === 'unknown' ? undefined : modelName(SESSION_TITLE_DEFAULT_MODEL)}
                   onReset={() => sessions.resetField('titleModel')}
                   disabled={sessions.isSaving}
                 />}
@@ -105,15 +103,15 @@ export const SessionTitleModelRow: React.FC<{ auxiliary?: boolean }> = ({ auxili
                         <span className="flex items-center gap-2">
                           {labelOf(option.id)}
                           {option.requiresMembership ? (
-                            <span className="text-xs text-muted-foreground">{translate('taskDefaults.titleModelMembership')}</span>
+                            <span className="text-xs text-muted-foreground">{translate('sessionDefaults.titleModelMembership')}</span>
                           ) : null}
                         </span>
                       </SelectItem>
                     ))}
                     {catalog.state === 'unknown' ? <Unknown className="m-2 w-24" /> : catalog.state === 'error' ? (
-                      <div className="p-2 text-sm text-muted-foreground">{translate('taskDefaults.titleModelsLoadFailed')}</div>
+                      <div className="p-2 text-sm text-muted-foreground">{translate('sessionDefaults.titleModelsLoadFailed')}</div>
                     ) : null}
-                    <SelectItem value={TITLE_MODEL_OFF}>{translate('taskDefaults.titleModelOff')}</SelectItem>
+                    <SelectItem value={TITLE_MODEL_OFF}>{translate('sessionDefaults.titleModelOff')}</SelectItem>
                   </SelectContent>
                 </Select>
               </>
@@ -135,15 +133,15 @@ export const SessionTitleInstructionsRow: React.FC = () => {
 
   return (
     <SettingsRow
-      title={translate('taskDefaults.titleInstructions')}
-      description={translate('taskDefaults.titleInstructionsDescription')}
+      title={translate('sessionDefaults.titleInstructions')}
+      description={translate('sessionDefaults.titleInstructionsDescription')}
       control={
         <SettingValue reading={sessions.settings} placeholder="h-8 w-[252px]">
           {({ value }) => (
             <>
               <ResetToDefaultButton
                 visible={sessions.isFieldOverridden('titleInstructions')}
-                defaultLabel={translate('taskDefaults.titleInstructionsEmpty')}
+                defaultLabel={translate('sessionDefaults.titleInstructionsEmpty')}
                 onReset={() => sessions.resetField('titleInstructions')}
                 disabled={sessions.isSaving}
               />
@@ -151,8 +149,8 @@ export const SessionTitleInstructionsRow: React.FC = () => {
                 key={value.titleInstructions}
                 defaultValue={value.titleInstructions}
                 maxLength={SESSION_TITLE_INSTRUCTIONS_MAX}
-                placeholder={translate('taskDefaults.titleInstructionsPlaceholder')}
-                aria-label={translate('taskDefaults.titleInstructions')}
+                placeholder={translate('sessionDefaults.titleInstructionsPlaceholder')}
+                aria-label={translate('sessionDefaults.titleInstructions')}
                 onBlur={(event) => {
                   const next = event.currentTarget.value.trim();
                   if (next !== value.titleInstructions) sessions.update({ titleInstructions: next });
@@ -173,8 +171,8 @@ export const AutoApproveByDefaultRow: React.FC = () => {
   const { translate } = useSessionMessages();
   return (
     <SettingsRow
-      title={translate('taskDefaults.autoApprove')}
-      description={translate('taskDefaults.autoApproveDescription')}
+      title={translate('sessionDefaults.autoApprove')}
+      description={translate('sessionDefaults.autoApproveDescription')}
       control={
         <SettingSwitch
           api={sessions}
@@ -193,14 +191,14 @@ export const AutoTrustWorktreesRow: React.FC = () => {
     <SettingsRow
       title={
         <div className="flex items-center gap-1.5">
-          {translate('taskDefaults.autoTrustWorktrees')}
+          {translate('sessionDefaults.autoTrustWorktrees')}
           <InfoTooltip
-            label={translate('taskDefaults.autoTrustWorktreesInfoLabel')}
-            content={translate('taskDefaults.autoTrustWorktreesInfo')}
+            label={translate('sessionDefaults.autoTrustWorktreesInfoLabel')}
+            content={translate('sessionDefaults.autoTrustWorktreesInfo')}
           />
         </div>
       }
-      description={translate('taskDefaults.autoTrustWorktreesDescription')}
+      description={translate('sessionDefaults.autoTrustWorktreesDescription')}
       control={<SettingSwitch api={sessions} field="autoTrustWorktrees" resetLabel={translate('reset.on')} />}
     />
   );
@@ -211,8 +209,8 @@ export const PreserveSessionNameCapitalizationRow: React.FC = () => {
   const { translate } = useSessionMessages();
   return (
     <SettingsRow
-      title={translate('taskDefaults.preserveCapitalization')}
-      description={translate('taskDefaults.preserveCapitalizationDescription')}
+      title={translate('sessionDefaults.preserveCapitalization')}
+      description={translate('sessionDefaults.preserveCapitalizationDescription')}
       control={<SettingSwitch api={sessions} field="preserveNameCapitalization" resetLabel={translate('reset.off')} />}
     />
   );
@@ -224,8 +222,8 @@ export const IdleCompactionRow: React.FC = () => {
   const { translate } = useSessionMessages();
   return (
     <SettingsRow
-      title={translate('taskDefaults.idleCompaction')}
-      description={translate('taskDefaults.idleCompactionDescription')}
+      title={translate('sessionDefaults.idleCompaction')}
+      description={translate('sessionDefaults.idleCompactionDescription')}
       control={<SettingSwitch api={sessions} field="idleCompaction" resetLabel={translate('reset.on')} />}
     />
   );
@@ -237,8 +235,8 @@ export const EnableTmuxRow: React.FC = () => {
   return (
     <>
       <SettingsRow
-        title={translate('taskDefaults.enableTmux')}
-        description={translate('taskDefaults.enableTmuxDescription')}
+        title={translate('sessionDefaults.enableTmux')}
+        description={translate('sessionDefaults.enableTmuxDescription')}
         control={<SettingSwitch api={project} field="tmuxByDefault" resetLabel={translate('reset.off')} />}
       />
       <DeviceSettingsNotice

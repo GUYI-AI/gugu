@@ -1,7 +1,7 @@
 import { execFile } from '@gugu/core/local/childProcess';
 import { readdir, readFile } from 'node:fs/promises';
 import { join, basename } from 'node:path';
-import { enginePidDir, parseEnginePidfile, shouldReapEngineGroup } from '../../../../enginePidReap';
+import { enginePidDir, parseEnginePidfile, shouldReapEngineGroup } from '../../../../foundation/enginePidReap';
 import type { ResourceProcess, ResourceProcessRoot } from './process-accounting';
 
 function output(file: string, args: string[]): Promise<string> {

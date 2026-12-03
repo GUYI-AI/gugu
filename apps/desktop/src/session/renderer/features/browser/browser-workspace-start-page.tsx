@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import { Globe, Plus, X } from '@/lib/icons';
 import { FileMark } from '@gugu/session-ui/file-mark';
-import { TabKindMark } from '../extensions/extension-mark';
+import { TabKindMark } from '../apps/app-mark';
 import { WORKSPACE_APP_KIND } from '../chats/chat-tabs/chat-panel-item';
 import { Button } from '@renderer/lib/ui/button';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
@@ -18,14 +18,14 @@ type WorkspaceRecentItem = {
   remove: () => void;
 };
 
-export function BrowserWorkspaceStartPage({ actions, recent }: {
+function BrowserWorkspaceStartPage({ actions, recent }: {
   actions: readonly WorkspacePanelAction[];
   recent: readonly WorkspaceRecentItem[];
 }) {
   const { translate } = useSessionMessages();
   const shortcutTitle = useShortcutTitle();
   // Built-ins first, then Apps, then the door to add one: one row of tiles, the same tile as Recent.
-  const ordered = [...actions.filter((item) => item.section !== 'extensions'), ...actions.filter((item) => item.section === 'extensions')];
+  const ordered = [...actions.filter((item) => item.section !== 'apps'), ...actions.filter((item) => item.section === 'apps')];
   return (
     <div className="h-full overflow-auto bg-tab-face px-6 py-8 [container-type:inline-size]" data-workspace-new-tab-page="">
       <div className="mx-auto flex max-w-[720px] flex-col gap-9">

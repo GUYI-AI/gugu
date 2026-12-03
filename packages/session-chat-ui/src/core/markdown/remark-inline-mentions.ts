@@ -37,6 +37,40 @@ export interface ParseData {
 
 type AnyNode = Text | MdastMention;
 
+function foldBracketMentions(tree: Root, mentionProvider: MentionProvider, uri?: string): void {
+  visit(tree, 'link', (node: Link, index: number | undefined, parent: Parent | undefined) => {
+    if (index === undefined || index === 0 || !parent) return;
+    const prev = parent.children.at(index - 1);
+    if (prev?.type !== 'text' || !prev.value.endsWith('@')) return;
+    prev.value = prev.value.slice(0, -1);
+
+    const label = toString(node);
+    const target = node.url; // angle-bracket wrapping already stripped by remark
+    const meta = mentionProvider.resolve(target, uri) ?? null;
+
+    const mention: MdastMention = {
+      type: 'mention',
+      syntax: 'at-bracket',
+      label,
+      target,
+      // 作者**显式写出来的** label 说了算。provider 只认得 target,它给的 `name` 是
+      // 路径的 basename —— 于是输入框里那枚写着 `code-card.png` 的附件 chip,发出去
+      // 在消息里变成了 `gugu-drop-<uuid>-code-card.png`:传输路径爬到了用户脸上(#5269)。
+      // label 与 target 逐字相同时(agent 惯写 `@[src/a/b.ts](src/a/b.ts)`)仍让 provider
+      // 的短名去截它 —— ❌ 别把那种 pill 变成整条路径。
+      name: label !== target ? label : (meta?.name ?? label),
+      mentionKind: meta?.kind ?? 'file',
+      title: meta?.title,
+      engine: meta?.engine,
+      iconUrl: meta?.iconUrl,
+    };
+
+    // Replace the link node with the mention node.
+    parent.children[index] = mention as unknown as (typeof parent.children)[number];
+    return SKIP;
+  });
+}
+
 export function remarkInlineMentions() {
   return (tree: Root, file: VFile): void => {
     const { mentionProvider, commandProvider, uri } = file.data as unknown as ParseData;
@@ -45,43 +79,7 @@ export function remarkInlineMentions() {
     //
     // remark has already parsed `[label](target)` as a `link` node; we detect
     // the `@` prefix by inspecting the immediately-preceding text sibling.
-    if (mentionProvider) {
-      visit(tree, 'link', (node: Link, index: number | undefined, parent: Parent | undefined) => {
-        if (index == null || !parent) return;
-        const prev = parent.children[index - 1];
-        if (prev?.type !== 'text') return;
-        const textNode = prev as Text;
-        if (!textNode.value.endsWith('@')) return;
-
-        // Strip the trailing '@' from the preceding text.
-        textNode.value = textNode.value.slice(0, -1);
-
-        const label = toString(node);
-        const target = node.url; // angle-bracket wrapping already stripped by remark
-        const meta = mentionProvider.resolve(target, uri) ?? null;
-
-        const mention: MdastMention = {
-          type: 'mention',
-          syntax: 'at-bracket',
-          label,
-          target,
-          // 作者**显式写出来的** label 说了算。provider 只认得 target,它给的 `name` 是
-          // 路径的 basename —— 于是输入框里那枚写着 `code-card.png` 的附件 chip,发出去
-          // 在消息里变成了 `gugu-drop-<uuid>-code-card.png`:传输路径爬到了用户脸上(#5269)。
-          // label 与 target 逐字相同时(agent 惯写 `@[src/a/b.ts](src/a/b.ts)`)仍让 provider
-          // 的短名去截它 —— ❌ 别把那种 pill 变成整条路径。
-          name: label !== target ? label : (meta?.name ?? label),
-          mentionKind: meta?.kind ?? 'file',
-          title: meta?.title,
-          engine: meta?.engine,
-          iconUrl: meta?.iconUrl,
-        };
-
-        // Replace the link node with the mention node.
-        parent.children[index] = mention as unknown as (typeof parent.children)[number];
-        return SKIP;
-      });
-    }
+    if (mentionProvider) foldBracketMentions(tree, mentionProvider, uri);
 
     // ── Pass 2: split text nodes on @bare and /command ──────────────────────
     visit(tree, (node, index, parent) => {
@@ -90,8 +88,7 @@ export function remarkInlineMentions() {
       if (node.type === 'link' || node.type === 'linkReference') return SKIP;
       if (node.type !== 'text' || index == null || !parent) return;
       const replacements = splitTextNode(node.value, mentionProvider, commandProvider, uri);
-      if (replacements.length === 1 && (replacements[0] as { type: string }).type === 'text')
-        return;
+      if (replacements.length === 1 && replacements[0].type === 'text') return;
       parent.children.splice(index, 1, ...(replacements as typeof parent.children));
       // Return the new index to skip re-visiting the injected nodes.
       return [SKIP, index + replacements.length] as [typeof SKIP, number];

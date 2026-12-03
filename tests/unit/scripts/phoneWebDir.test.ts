@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest'
 import { phoneFiles } from '../../../scripts/build/phone-web-dir.mts'
 
-const TASK = 'session-embedded.html'
+const SESSION = 'session-embedded.html'
 const dist: Record<string, string> = {
   'index.html': '<script type="module" src="./assets/index-AAAAAAAA.js"></script>',
-  [TASK]: '<script type="module" src="./assets/task-BBBBBBBB.js"></script><link href="./assets/task-CCCCCCCC.css">',
+  [SESSION]: '<script type="module" src="./assets/task-BBBBBBBB.js"></script><link href="./assets/task-CCCCCCCC.css">',
   'assets/index-AAAAAAAA.js': 'import"./shared-DDDDDDDD.js";const p=()=>import("./preview-EEEEEEEE.js")',
   'assets/shared-DDDDDDDD.js': 'export const x=1',
   'assets/preview-EEEEEEEE.js': 'new Worker(new URL("pdf.worker-FFFFFFFF.mjs",import.meta.url))',
@@ -18,12 +18,12 @@ const dist: Record<string, string> = {
   '_gugu/1/gugu.js': 'import"./chunk-JJJJJJJJ.js"',
   'apps/workspace/index.html': '',
 }
-const keep = (files = dist) => phoneFiles(Object.keys(files), (f: string) => files[f], TASK)
+const keep = (files = dist) => phoneFiles(Object.keys(files), (f: string) => files[f], SESSION)
 
 describe('phone web dir', () => {
   it('drops what only the task entry can reach: its chunks, a big editor behind its dynamic import, its fonts', () => {
     const kept = keep()
-    for (const f of [TASK, 'assets/task-BBBBBBBB.js', 'assets/task-CCCCCCCC.css', 'assets/editor.main-GGGGGGGG.js', 'assets/ts.worker-HHHHHHHH.js', 'assets/devicon-IIIIIIII.ttf']) {
+    for (const f of [SESSION, 'assets/task-BBBBBBBB.js', 'assets/task-CCCCCCCC.css', 'assets/editor.main-GGGGGGGG.js', 'assets/ts.worker-HHHHHHHH.js', 'assets/devicon-IIIIIIII.ttf']) {
       expect(kept.has(f), f).toBe(false)
     }
   })
@@ -40,7 +40,7 @@ describe('phone web dir', () => {
   })
 
   it('fails loudly when the build no longer has the task entry', () => {
-    const { [TASK]: _task, ...rest } = dist
+    const { [SESSION]: _session, ...rest } = dist
     expect(() => keep(rest)).toThrow(/任务页入口/)
   })
 })

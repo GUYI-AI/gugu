@@ -1,6 +1,6 @@
 import type { Device } from '@gugu/core/shared/types/chat'
 import type { SessionpageSessionSummary } from '@gugu/session-core/session-record/contract'
-import { retainDeviceSessions, updateDeviceSessions } from '../../../../apps/desktop/src/session/shared/remote-sessions/session-directory'
+import { retainDeviceSessions, updateDeviceSessions } from '../../../../apps/desktop/src/session/renderer/lib/remote-sessions/session-directory'
 import { showPhoneAppView } from '../../../../apps/desktop/src/components/appSlot/phoneAppState'
 // @vitest-environment jsdom
 import { rpcQuery } from '../../../support/rpcQuery'
@@ -24,7 +24,7 @@ const ORIGIN = 'https://board.acct.apps.gugu.invalid'
 /** The chat compose names: one the person signed in to this page is in (`composeInChat` reads it as them). */
 const CHAT = '0b000000-0000-4000-8000-0000000000b4'
 const DECK = '0c000000-0000-4000-8000-0000000000b4'
-vi.mock('../../../../apps/desktop/src/session/renderer/features/extensions/installed-extensions', async (original) => {
+vi.mock('../../../../apps/desktop/src/session/renderer/features/apps/installed-apps', async (original) => {
   const installed = { manifests: [], icons: {}, isEnabled: () => true, manifestFor: () => ({ id: 'board', name: 'Board' }) }
   return { ...(await original<object>()), peekInstalledApps: () => installed, fetchInstalledApps: async () => installed }
 })
@@ -40,7 +40,7 @@ vi.mock('@gugu/core/cloud/supabase', () => ({
       eq: () => query,
       maybeSingle: async () => ({ data: { id: CHAT }, error: null }),
       // The file a compose's refs point at (App 引用 pill), read as the person.
-      in: async () => ({ data: [{ id: DECK, chat_id: CHAT, filename: 'deck.pptx', version: 3 }], error: null }),
+      in: async () => ({ data: [{ id: DECK, chat_id: CHAT, filename: 'deck.pptx' }], error: null }),
     }
     // The folder's doors, as the person: the deck by its id, who may delete what (everyone, everything).
     // (Built when asked: this client is made while the module loads, before DECK is.)
@@ -52,7 +52,7 @@ vi.mock('@gugu/core/cloud/supabase', () => ({
         // Not kept on a machine: a cloud file.
         : name === 'file_resolve_as'
         ? { data: { status: 'ready', source: 'managed-object' }, error: null }
-        : { data: [{ id: DECK, chat_id: CHAT, kind: 'file', filename: 'deck.pptx', version: 3, parent_id: null, system_role: null, path: 'deck.pptx' }], error: null })
+        : { data: [{ id: DECK, chat_id: CHAT, kind: 'file', filename: 'deck.pptx', read_only: false, parent_id: null, system_role: null, path: 'deck.pptx' }], error: null })
     return { from: () => query, rpc }
   },
 }))
@@ -64,7 +64,7 @@ const activation = { isActive: false }
 /** This page's own activation: any tap anywhere on the phone's screen — the host's sign before the gate (11-02). */
 const pageActivation = { isActive: false }
 /** The task tab's list, as the slot reads it for `showSession`: what it answers, and which sessions were asked for. */
-const taskList = { answer: { shown: true } as { shown: true } | { unread: string[] }, asked: [] as string[] }
+const sessionList = { answer: { shown: true } as { shown: true } | { unread: string[] }, asked: [] as string[] }
 Object.defineProperty(navigator, 'userActivation', { value: pageActivation, configurable: true })
 
 let frame: HTMLIFrameElement
@@ -78,8 +78,8 @@ function start(capabilities: PhoneAppBinding['capabilities'], widget?: PhoneAppB
     {
       showMessage: vi.fn(),
       showSession: (sessionId: string) => {
-        taskList.asked.push(sessionId)
-        return taskList.answer
+        sessionList.asked.push(sessionId)
+        return sessionList.answer
       },
       openWith: vi.fn(),
       chrome: vi.fn(),
@@ -94,10 +94,7 @@ beforeEach(() => {
   document.body.appendChild(frame)
   posted = vi.fn()
   Object.defineProperty(frame.contentWindow!, 'postMessage', { value: posted, configurable: true })
-  // `assistant:open`, `assistant:rename` (#1925, 44), `chat:work` (#1925, 46), `chat:voice-notes:record` (#1927, 47) and the
-  // 50 managing words are the desktop's alone: held here only so their verbs reach the gesture door, which refuses them
-  // in the same sentence.
-  start(['files:read', 'files:write', 'agents:tools', 'assistant:open', 'assistant:rename', 'chat:work', 'chat:voice-notes:record', 'chat:resources:write', 'chat:voice-notes:manage'])
+  start(['files:read', 'files:write', 'agents:tools'])
 })
 afterEach(() => {
   host?.dispose()
@@ -133,20 +130,6 @@ const gestureCalls: Record<string, Record<string, unknown>> = {
   credentialsChoose: { site: 'github.com' },
   pickAgent: {},
   taskMessage: { intent: 'pause' },
-  assistantOpen: { name: 'main', screen: 'move' },
-  assistantAdvanceSetup: { name: 'main', next: 'ready' },
-  bindingsUpload: { name: 'main' },
-  bindingsRemoveFolder: { name: 'main', key: 'docs' },
-  bindingsTranscribeVoiceNote: { name: 'main', key: 'n1' },
-  bindingsRemoveVoiceNote: { name: 'main', key: 'n1' },
-  bindingsExportVoiceNote: { name: 'main', key: 'n1' },
-  assistantRename: { name: 'main', text: 'Pip' },
-  assistantConnect: { name: 'main', id: 'feishu' },
-  bindingsOpenWork: { name: 'main', handle: 'wAAAAAAAAAAAAAAAAAAAAAA' },
-  voiceNoteStart: { name: 'main' },
-  voiceNoteResume: { name: 'main' },
-  voiceNoteRetry: { name: 'main', job: 'job-1' },
-  voiceNoteOpenMicSettings: { name: 'main' },
 }
 
 describe('the phone refuses a verb outside the gesture it needs, in the same sentence as the desktop (L11 B4)', () => {
@@ -273,7 +256,7 @@ describe('the phone refuses a verb outside the gesture it needs, in the same sen
     window.removeEventListener(APP_COMPOSE_EVENT, take)
     expect(composed).toEqual([
       { chatId: CHAT, text: '> picked\n' },
-      { chatId: CHAT, text: '', refs: [{ label: 'deck.pptx (第 2 页)', link: `gugu-file://${DECK}?v=3#slide=2` }] },
+      { chatId: CHAT, text: '', refs: [{ label: 'deck.pptx (第 2 页)', link: `gugu-file://${DECK}#slide=2` }] },
     ])
   })
 })
@@ -306,27 +289,27 @@ it('answers getAppState and pushes actual view changes once, independent of the 
 
 describe("showSession on the phone: the task tab opens the session's row, on whichever of the person's computers", () => {
   beforeEach(() => {
-    taskList.answer = { shown: true }
-    taskList.asked = []
+    sessionList.answer = { shown: true }
+    sessionList.asked = []
     activation.isActive = true
   })
 
   it('listed: the row is opened, and the page is told nothing more', async () => {
     expect(await call('showSession', { id: 's-1' })).toMatchObject({ ok: true })
-    expect(taskList.asked).toEqual(['s-1'])
+    expect(sessionList.asked).toEqual(['s-1'])
   })
 
   it('listed nowhere: not-found when every computer was read; failed, naming them, when one was not', async () => {
-    taskList.answer = { unread: [] }
+    sessionList.answer = { unread: [] }
     expect(await call('showSession', { id: 's-1' })).toMatchObject({ ok: false, code: 'not-found', message: 'Session s-1 is not in your task list' })
-    taskList.answer = { unread: ['Mac Studio'] }
+    sessionList.answer = { unread: ['Mac Studio'] }
     expect(await call('showSession', { id: 's-1' })).toMatchObject({ ok: false, code: 'failed', message: 'Session s-1 is not in your task list (not read: Mac Studio)' })
   })
 
   it('one spelling, as on the desktop: an address is invalid and the list is not even asked', async () => {
     expect(await call('showSession', { id: 'user:0a000000-0000-4000-8000-0000000000b4' })).toMatchObject({ ok: false, code: 'invalid' })
     expect(await call('showSession', {})).toMatchObject({ ok: false, code: 'invalid' })
-    expect(taskList.asked).toEqual([])
+    expect(sessionList.asked).toEqual([])
   })
 })
 

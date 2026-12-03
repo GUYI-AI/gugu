@@ -14,7 +14,7 @@
 /** Marker row height and the resting pill length. */
 export const ITEM_SIZE = 12;
 /** Hovered pill length as a multiple of ITEM_SIZE. */
-export const MAGNIFICATION = 3;
+const MAGNIFICATION = 3;
 /** Neighbours on each side of the hovered marker that swell with it. */
 const LENS_RANGE = 3;
 /** Pill thickness. */

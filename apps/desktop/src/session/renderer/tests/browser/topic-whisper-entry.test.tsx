@@ -36,7 +36,7 @@ it.each(['topic', 'group'] as const)('a card opened on a message in a %s offers 
   vi.mocked(chatService.getGroupCollab).mockImplementation((async () => ({
     snapshot: { scheduler: { chat_id: room.id, paused: false, queue_count: 0, blocked_count: 0, summary: null, updated_at: '2026-11-25T00:00:00.000Z' },
       humans: [{ id: 'owner', role: 'owner', type: 'human', account_status: null }, { id: 'mate', role: 'member', type: 'human', account_status: null }],
-      agents: [], tasks: [] },
+      agents: [], sessions: [] },
     identities: [displayIdentity('owner', { display_name: 'Owner' }), displayIdentity('mate', { display_name: 'Mate' })],
   })) as never)
   const messages = [message({ id: 'm1', seq: 1, chat_id: room.id, sender_user_id: 'mate', content: 'hello from mate', created_at: '2026-11-25T08:00:00Z' })]

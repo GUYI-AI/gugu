@@ -3,7 +3,7 @@ import { AUTOMATION_TEST_IDS } from '@/lib/automationDom'
 import { mobileListDiagnostics, type ElementGeometry, type ShellListGeometry, type ShellListState } from './mobileListDiagnostics'
 
 /** Read fixed shell markers only: never text, input values, URLs, titles or arbitrary attributes. */
-export function readMobileListGeometry(root: HTMLElement): ShellListGeometry {
+function readMobileListGeometry(root: HTMLElement): ShellListGeometry {
   const win = root.ownerDocument.defaultView!
   const geometry = (element: Element | null): ElementGeometry | null => {
     if (!element) return null

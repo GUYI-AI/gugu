@@ -27,35 +27,35 @@ export const enUSCapabilityMessages = {
   'settings.refreshFailed': 'Could not read the latest value; showing the last value read',
 
   // ── settings · task defaults ───────────────────────────────────────────────
-  'taskDefaults.autoGenerateName': 'Auto-generate agent names',
-  'taskDefaults.titleModel': 'Name agents with a model',
-  'taskDefaults.titleModelDescription':
+  'sessionDefaults.autoGenerateName': 'Auto-generate agent names',
+  'sessionDefaults.titleModel': 'Name agents with a model',
+  'sessionDefaults.titleModelDescription':
     'When a new agent starts, this model reads the first message and gives the agent a short name. Billed in credits; without credits the first message stays as the name.',
-  'taskDefaults.titleModelOff': 'Do not name',
-  'taskDefaults.titleModelMembership': 'Membership',
-  'taskDefaults.titleModelsLoadFailed': 'Could not read the model list.',
-  'taskDefaults.titleInstructions': 'Naming preferences',
-  'taskDefaults.titleInstructionsDescription':
+  'sessionDefaults.titleModelOff': 'Do not name',
+  'sessionDefaults.titleModelMembership': 'Membership',
+  'sessionDefaults.titleModelsLoadFailed': 'Could not read the model list.',
+  'sessionDefaults.titleInstructions': 'Naming preferences',
+  'sessionDefaults.titleInstructionsDescription':
     'Added to the model instructions when it names an agent. Style only, such as the language or a prefix.',
-  'taskDefaults.titleInstructionsPlaceholder': 'e.g. in English; start with the project name',
-  'taskDefaults.titleInstructionsEmpty': 'empty',
-  'taskDefaults.autoApprove': 'Auto-approve by default',
-  'taskDefaults.autoApproveDescription':
+  'sessionDefaults.titleInstructionsPlaceholder': 'e.g. in English; start with the project name',
+  'sessionDefaults.titleInstructionsEmpty': 'empty',
+  'sessionDefaults.autoApprove': 'Auto-approve by default',
+  'sessionDefaults.autoApproveDescription':
     'Skip permission prompts for supported agents when creating new agents.',
-  'taskDefaults.autoTrustWorktrees': 'Auto-trust worktree directories',
-  'taskDefaults.autoTrustWorktreesInfoLabel': 'More info about auto-trust worktrees',
-  'taskDefaults.autoTrustWorktreesInfo':
+  'sessionDefaults.autoTrustWorktrees': 'Auto-trust worktree directories',
+  'sessionDefaults.autoTrustWorktreesInfoLabel': 'More info about auto-trust worktrees',
+  'sessionDefaults.autoTrustWorktreesInfo':
     'Applies to Claude Code and GitHub Copilot. Writes trust entries before launching.',
-  'taskDefaults.autoTrustWorktreesDescription':
+  'sessionDefaults.autoTrustWorktreesDescription':
     'Skip the folder trust prompt in supported CLIs for new agents.',
-  'taskDefaults.preserveCapitalization': 'Preserve agent name capitalization',
-  'taskDefaults.preserveCapitalizationDescription':
+  'sessionDefaults.preserveCapitalization': 'Preserve agent name capitalization',
+  'sessionDefaults.preserveCapitalizationDescription':
     'Keep uppercase letters in generated and manually entered agent names. Defaults to lowercase.',
-  'taskDefaults.idleCompaction': 'Compact long conversations while you are away',
-  'taskDefaults.idleCompactionDescription':
+  'sessionDefaults.idleCompaction': 'Compact long conversations while you are away',
+  'sessionDefaults.idleCompactionDescription':
     'Claude Code conversations are summarized before the prompt cache expires, so your next message costs less and replies sooner.',
-  'taskDefaults.enableTmux': 'Enable tmux',
-  'taskDefaults.enableTmuxDescription':
+  'sessionDefaults.enableTmux': 'Enable tmux',
+  'sessionDefaults.enableTmuxDescription':
     'Use tmux for agents and terminals unless the project has its own setting.',
 
   // ── settings · theme ───────────────────────────────────────────────────────
@@ -431,6 +431,7 @@ export const enUSCapabilityMessages = {
   'agentsPage.signInChooseMethod': 'Choose how to sign in to {provider}',
   'agentsPage.signInCancel': 'Cancel sign-in',
   'agentsPage.signInRetry': 'Try again',
+  'agentsPage.signInManualOnly': "{provider} {version} can't be signed in from here yet. Run the command below in a terminal, then come back.",
   'agentsPage.signInOpening': 'Opening the sign-in page…',
   'agentsPage.signInWaiting': 'Complete sign-in in your browser. This window continues automatically.',
   'agentsPage.signInWaitingShort': 'Waiting for authorization…',
@@ -482,13 +483,6 @@ export const enUSCapabilityMessages = {
   'agentsPage.reinstall': 'Reinstall',
   'agentsPage.errorDetails': 'Error details',
   'agentsPage.phaseDownloadingPackage': 'Downloading package',
-  'agentsPage.failureNetwork': 'The download connection was interrupted. {operation} did not finish.',
-  'agentsPage.failurePermission': 'Cannot write to the installation directory.',
-  'agentsPage.failureDisk': 'There is not enough disk space. {operation} did not finish.',
-  'agentsPage.failureExists': 'The installation location is already in use. {operation} did not finish.',
-  'agentsPage.failureIncomplete': '{operation} did not finish.',
-  'agentsPage.failureDependencies': '{operation} stopped while resolving package dependencies.',
-  'agentsPage.failureCancelled': '{operation} cancelled.',
 
   'agentsPage.installOptions': 'Installation options',
   'agentsPage.connectionGroup': 'Accounts',
@@ -577,7 +571,6 @@ export const enUSCapabilityMessages = {
   'agentsPage.updateFailedTitle': 'Could not update {name}',
   'agentsPage.errPermissionDenied': 'Not enough permission to run that command.',
   'agentsPage.errCommandFailed': 'The command failed',
-  'agentsPage.errDownloadHostUnreachable': 'Cannot reach the download source {host}. Check that your network can access this address, then try again.',
   'agentsPage.errPtyOpenFailed': 'Could not open a terminal to run the command: {detail}',
   'agentsPage.errUnsupportedHost':
     'Automatic install not supported. Install it yourself, then select it above.',
@@ -601,10 +594,6 @@ export const enUSCapabilityMessages = {
   'agentsPage.errNotDetectedAfterUpdate': 'The command finished, but the agent still cannot be found.',
   'agentsPage.errVersionUnchanged':
     'Update finished, but v{version} is still in use ({path}). The new version was installed elsewhere.',
-  'agentsPage.errBinPathTakenByKnown':
-    '{path} already holds another program ({who}) that npm will not overwrite. Select it under “Source”, or remove it and retry.',
-  'agentsPage.errBinPathTakenByUnknown':
-    '{path} holds a file npm does not own, so it will not overwrite it and retrying cannot help. Remove that file, or install from a different source.',
   'agentsPage.uninstalling': 'Uninstalling {name}...',
   'agentsPage.agentFallbackName': 'Agent',
   'agentsPage.updateAction': 'Update',
@@ -692,6 +681,22 @@ export const enUSCapabilityMessages = {
   'automations.nameLabel': 'Name',
   'automations.projectLabel': 'Project',
   'automations.scheduleLabel': 'Schedule',
+  'automations.cronEvery': 'Every',
+  'automations.cronPeriod.minute': 'Minute',
+  'automations.cronPeriod.hour': 'Hour',
+  'automations.cronPeriod.day': 'Day',
+  'automations.cronPeriod.week': 'Week',
+  'automations.cronPeriod.month': 'Month',
+  'automations.cronPeriod.year': 'Year',
+  'automations.cronInMonth': 'in',
+  'automations.cronOnMonthDay': 'on the',
+  'automations.cronOnWeekday': 'on',
+  'automations.cronMonthDay': '{day}',
+  'automations.cronAtTime': 'at',
+  'automations.cronAtMinute': 'at minute',
+  'automations.cronMinuteSuffix': '',
+  'automations.cronParseError':
+    'Could not parse the cron expression. Showing defaults — saving will overwrite it.',
   'automations.promptTab': 'Prompt',
   'automations.unattendedAccess':
     'Runs unattended with full access and automatically approves agent actions.',
@@ -1054,31 +1059,31 @@ export const zhCNCapabilityMessages: Record<CapabilityMessageKey, string> = {
   'settings.refreshFailed': '无法读取最新值，当前显示上次读取的值',
 
   // ── 设置 · 任务默认值 ───────────────────────────────────────────────────────
-  'taskDefaults.autoGenerateName': '自动生成 Agent 名称',
-  'taskDefaults.titleModel': '使用模型为 Agent 命名',
-  'taskDefaults.titleModelDescription':
+  'sessionDefaults.autoGenerateName': '自动生成 Agent 名称',
+  'sessionDefaults.titleModel': '使用模型为 Agent 命名',
+  'sessionDefaults.titleModelDescription':
     '新 Agent 开始后，此模型读取第一条消息并生成简短名称，按积分计费；没有积分时以第一条消息作为名称。',
-  'taskDefaults.titleModelOff': '不命名',
-  'taskDefaults.titleModelMembership': '会员',
-  'taskDefaults.titleModelsLoadFailed': '无法读取模型列表。',
-  'taskDefaults.titleInstructions': '命名要求',
-  'taskDefaults.titleInstructionsDescription': '命名时附加给模型的要求，仅影响风格，例如使用的语言或前缀。',
-  'taskDefaults.titleInstructionsPlaceholder': '例如：使用英文；以项目名开头',
-  'taskDefaults.titleInstructionsEmpty': '空',
-  'taskDefaults.autoApprove': '默认自动批准',
-  'taskDefaults.autoApproveDescription': '新建 Agent 时，对支持的智能体跳过权限确认。',
-  'taskDefaults.autoTrustWorktrees': '自动信任 worktree 目录',
-  'taskDefaults.autoTrustWorktreesInfoLabel': '关于自动信任 worktree 的更多说明',
-  'taskDefaults.autoTrustWorktreesInfo':
+  'sessionDefaults.titleModelOff': '不命名',
+  'sessionDefaults.titleModelMembership': '会员',
+  'sessionDefaults.titleModelsLoadFailed': '无法读取模型列表。',
+  'sessionDefaults.titleInstructions': '命名要求',
+  'sessionDefaults.titleInstructionsDescription': '命名时附加给模型的要求，仅影响风格，例如使用的语言或前缀。',
+  'sessionDefaults.titleInstructionsPlaceholder': '例如：使用英文；以项目名开头',
+  'sessionDefaults.titleInstructionsEmpty': '空',
+  'sessionDefaults.autoApprove': '默认自动批准',
+  'sessionDefaults.autoApproveDescription': '新建 Agent 时，对支持的智能体跳过权限确认。',
+  'sessionDefaults.autoTrustWorktrees': '自动信任 worktree 目录',
+  'sessionDefaults.autoTrustWorktreesInfoLabel': '关于自动信任 worktree 的更多说明',
+  'sessionDefaults.autoTrustWorktreesInfo':
     '适用于 Claude Code 和 GitHub Copilot。启动前会写入信任记录。',
-  'taskDefaults.autoTrustWorktreesDescription': '新建的 Agent 在支持的 CLI 中跳过目录信任提示。',
-  'taskDefaults.preserveCapitalization': '保留 Agent 名称大小写',
-  'taskDefaults.preserveCapitalizationDescription':
+  'sessionDefaults.autoTrustWorktreesDescription': '新建的 Agent 在支持的 CLI 中跳过目录信任提示。',
+  'sessionDefaults.preserveCapitalization': '保留 Agent 名称大小写',
+  'sessionDefaults.preserveCapitalizationDescription':
     '在生成和手动输入的 Agent 名称中保留大写字母，默认转小写。',
-  'taskDefaults.idleCompaction': '离开时压缩长对话',
-  'taskDefaults.idleCompactionDescription': 'Claude Code 的长对话在提示缓存过期前压缩为摘要，下次发送消息时费用更低、响应更快。',
-  'taskDefaults.enableTmux': '启用 tmux',
-  'taskDefaults.enableTmuxDescription': '除非项目有单独设置，否则在 tmux 会话中运行 Agent 和终端。',
+  'sessionDefaults.idleCompaction': '离开时压缩长对话',
+  'sessionDefaults.idleCompactionDescription': 'Claude Code 的长对话在提示缓存过期前压缩为摘要，下次发送消息时费用更低、响应更快。',
+  'sessionDefaults.enableTmux': '启用 tmux',
+  'sessionDefaults.enableTmuxDescription': '除非项目有单独设置，否则在 tmux 会话中运行 Agent 和终端。',
 
   // ── 设置 · 主题 ─────────────────────────────────────────────────────────────
   'theme.sidebarTint': '侧栏渐进底色',
@@ -1442,6 +1447,7 @@ export const zhCNCapabilityMessages: Record<CapabilityMessageKey, string> = {
   'agentsPage.signInChooseMethod': '选择 {provider} 的登录方式',
   'agentsPage.signInCancel': '取消登录',
   'agentsPage.signInRetry': '重试',
+  'agentsPage.signInManualOnly': '{provider} {version} 暂不支持在这里登录。请在终端里运行下面这条命令，登录好后再回来。',
   'agentsPage.signInOpening': '正在打开登录页…',
   'agentsPage.signInWaiting': '请在浏览器中完成授权，完成后此处将自动继续',
   'agentsPage.signInWaitingShort': '正在等待授权…',
@@ -1493,13 +1499,6 @@ export const zhCNCapabilityMessages: Record<CapabilityMessageKey, string> = {
   'agentsPage.reinstall': '重新安装',
   'agentsPage.errorDetails': '错误详情',
   'agentsPage.phaseDownloadingPackage': '正在下载安装包',
-  'agentsPage.failureNetwork': '下载连接中断，未完成{operation}',
-  'agentsPage.failurePermission': '没有写入安装目录的权限',
-  'agentsPage.failureDisk': '磁盘空间不足，未完成{operation}',
-  'agentsPage.failureExists': '安装位置已被占用，未完成{operation}',
-  'agentsPage.failureIncomplete': '{operation}未完成',
-  'agentsPage.failureDependencies': '未能解析软件包依赖，{operation}未完成。',
-  'agentsPage.failureCancelled': '已取消{operation}',
 
   'agentsPage.installOptions': '安装选项',
   'agentsPage.connectionGroup': '账号',
@@ -1578,7 +1577,6 @@ export const zhCNCapabilityMessages: Record<CapabilityMessageKey, string> = {
   'agentsPage.updateFailedTitle': '无法更新 {name}',
   'agentsPage.errPermissionDenied': '权限不足，无法运行此命令。',
   'agentsPage.errCommandFailed': '命令失败',
-  'agentsPage.errDownloadHostUnreachable': '无法连接下载源 {host}。请确认当前网络能访问该地址后重试。',
   'agentsPage.errPtyOpenFailed': '无法打开终端运行此命令：{detail}',
   'agentsPage.errUnsupportedHost': '不支持自动安装。请手动安装后在上方选择。',
   'agentsPage.errUnknownDependency': '未知依赖：{id}',
@@ -1600,10 +1598,6 @@ export const zhCNCapabilityMessages: Record<CapabilityMessageKey, string> = {
   'agentsPage.errNotDetectedAfterUpdate': '命令已执行完成，但仍未找到该智能体。',
   'agentsPage.errVersionUnchanged':
     '更新已完成，但在用的仍是 v{version}（{path}），新版本装在了别的位置。',
-  'agentsPage.errBinPathTakenByKnown':
-    '{path} 已有另一份程序（{who}），npm 不会覆盖。请在「程序来源」中选择它，或删除后重试。',
-  'agentsPage.errBinPathTakenByUnknown':
-    '{path} 上有一个不属于 npm 的文件，npm 不会覆盖它，重试无效。请删除该文件，或改用其他来源安装。',
   'agentsPage.uninstalling': '正在卸载 {name}...',
   'agentsPage.agentFallbackName': '智能体',
   'agentsPage.updateAction': '更新',
@@ -1682,6 +1676,21 @@ export const zhCNCapabilityMessages: Record<CapabilityMessageKey, string> = {
   'automations.nameLabel': '名称',
   'automations.projectLabel': '项目',
   'automations.scheduleLabel': '计划',
+  'automations.cronEvery': '每',
+  'automations.cronPeriod.minute': '分钟',
+  'automations.cronPeriod.hour': '小时',
+  'automations.cronPeriod.day': '天',
+  'automations.cronPeriod.week': '周',
+  'automations.cronPeriod.month': '月',
+  'automations.cronPeriod.year': '年',
+  'automations.cronInMonth': '',
+  'automations.cronOnMonthDay': '',
+  'automations.cronOnWeekday': '',
+  'automations.cronMonthDay': '{day}日',
+  'automations.cronAtTime': '于',
+  'automations.cronAtMinute': '第',
+  'automations.cronMinuteSuffix': '分钟',
+  'automations.cronParseError': '无法解析 Cron 表达式。当前显示默认计划，保存后会覆盖原计划。',
   'automations.promptTab': '提示词',
   'automations.unattendedAccess': '无人值守运行会使用完整访问权限，并自动批准 Agent 操作。',
   'automations.unattendedAccessUnsupported':

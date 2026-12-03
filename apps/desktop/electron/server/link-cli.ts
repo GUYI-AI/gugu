@@ -35,7 +35,7 @@ import {
   parseJson,
   ptyAttachSocketPath,
   type AttachError,
-} from '../session/main/core/pty/attach/attach-protocol'
+} from '../foundation/server/attach-protocol'
 import { describeConnectError, accountRequestError } from './account-call'
 import { readServerAccount, writeServerConnectVia, type ServerAccount } from './server-layout'
 
@@ -46,7 +46,7 @@ const ID = /^[A-Za-z0-9_-]{1,128}$/
  * 这里从第一次连不上算,前面还有 ssh 握手、登录 shell 的 rc、node 起 CLI。得在桌面超时杀掉它之前自己给出结论
  * (退 3 = 没在跑),否则原因会被桌面说成「超时 / 连不上」⇒ 留出 10 s。
  */
-export const LINK_SERVER_WAIT_MS = 20_000
+const LINK_SERVER_WAIT_MS = 20_000
 
 /** 这两种 = 账号进程此刻没在听(还没起来 / 死了留下的套接字),值得等;别的错误照实报。 */
 const NOT_LISTENING = new Set(['ENOENT', 'ECONNREFUSED'])
@@ -59,7 +59,7 @@ export const pollServer: RetryWhileWaiting = (dir, retry) => {
   return () => clearInterval(timer)
 }
 
-export type LinkArgs = { account: string | null; adoptSsh: boolean }
+type LinkArgs = { account: string | null; adoptSsh: boolean }
 
 export function parseLinkArgs(args: readonly string[]): LinkArgs | { error: string } {
   let account: string | null = null
@@ -232,20 +232,17 @@ export async function runLink(
         io.stdin.on('error', () => current.end())
         io.stdin.resume?.()
       })
-      current.on('error', (error: NodeJS.ErrnoException) => {
+      const disconnected = (error?: NodeJS.ErrnoException) => {
         if (acked) return done(0)
         if (socket !== current) return
         socket = null
+        if (!error) return notRunning('账号进程没有应答就断开了')
         current.destroy()
         if (error.code && NOT_LISTENING.has(error.code)) return waitForServer(error)
         notRunning(describeConnectError(error, account.email))
-      })
-      current.on('close', () => {
-        if (acked) return done(0)
-        if (socket !== current) return
-        socket = null
-        notRunning('账号进程没有应答就断开了')
-      })
+      }
+      current.on('error', disconnected)
+      current.on('close', () => disconnected())
     }
     attempt()
   })

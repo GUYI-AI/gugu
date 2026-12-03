@@ -31,9 +31,9 @@ export type ChatFolderPreviewCopy = {
 };
 
 /** One answer to a `Range` at most this long: a video plays while its next piece is asked for. */
-export const BESIDE_RANGE_BYTES = 4 * 1024 * 1024;
+const BESIDE_RANGE_BYTES = 4 * 1024 * 1024;
 /** A whole file (no `Range`) past this is refused rather than cut: half a stylesheet breaks a page with no word said. */
-export const BESIDE_MAX_BYTES = 256 * 1024 * 1024;
+const BESIDE_MAX_BYTES = 256 * 1024 * 1024;
 /** One read of the resolver's (`FILE_CHUNK_BYTES`). */
 const READ_BYTES = 512 * 1024;
 

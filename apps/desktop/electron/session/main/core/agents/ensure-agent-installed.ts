@@ -12,7 +12,7 @@ import type { DependencyInstallError, InstallProgressReport } from '@gugu/sessio
 
 type InstallResult = { success: true } | { success: false; error: DependencyInstallError };
 
-export interface EnsureAgentInstalledDeps {
+interface EnsureAgentInstalledDeps {
   /** Resolve the requested runtime; launching one agent must not await all other runtimes. */
   probe: (provider: string) => Promise<void>;
   /** 探测后的状态;`available` 以外的一律当作要装。 */
@@ -34,27 +34,6 @@ export class AgentInstallFailedError extends Error {
     super(describeAgentInstallFailure(provider, cause));
     this.name = 'AgentInstallFailedError';
   }
-}
-
-/** npm / mise 的输出里夹着 ANSI 与盲文进度点阵,挑一行能说明原因的给人看(完整输出进日志)。 */
-function causeLine(output: string | undefined): string | null {
-  if (!output) return null;
-  const lines = output
-    .replace(/\u001b\[[0-?]*[ -/]*[@-~]/g, '')
-    .replace(/[\u2800-\u28ff]+/g, ' ')
-    .split('\n')
-    .map((line) => line.replace(/\s+/g, ' ').trim())
-    .filter(Boolean);
-  // 越具体越优先:系统错误码 / 权限 / 网络 → 安装器自己的 ERROR 行 → 任意 fail/error 行 → 最后一行。
-  // 错误码按大小写认(`/i` 下 `\bE[A-Z]+` 会命中任何 e 开头的词,比如包名 earendil —— 实测挑错过一次)。
-  const specific = lines.find(
-    (line) =>
-      /\bE(?:ACCES|PERM|NOENT|NOSPC|NOTFOUND|CONNRESET|CONNREFUSED|TIMEDOUT|AI_AGAIN|EXIST)\b/.test(line) ||
-      /permission denied|os error \d+|network|timed out|certificate/i.test(line),
-  );
-  const installerError = lines.find((l) => /\bERROR\b/.test(l) && !/\bVersion:|--verbose/.test(l));
-  const line = specific ?? installerError ?? lines.find((l) => /fail|error/i.test(l)) ?? lines[lines.length - 1];
-  return line ? line.slice(0, 300) : null;
 }
 
 /**
@@ -86,7 +65,8 @@ export function describeAgentInstallFailure(provider: string, error: DependencyI
         return '安装命令出错 / install command failed';
     }
   })();
-  const detail = 'output' in error ? causeLine(error.output) : null;
+  // The installer's own words (mise's error chain); the full output stays in the log.
+  const detail = error.type === 'command-failed' ? error.cause : null;
   const stuck = 'lastProgress' in error && error.lastProgress ? describeStuckAt(error.lastProgress) : null;
   return [`${head}: ${reason}`, stuck, detail].filter(Boolean).join(' — ');
 }
@@ -107,7 +87,7 @@ function megabytes(bytes: number): string {
  * 停在哪一步(#7199):取清单 / 下载(已下多少、共多少、多快)/ 解压安装 / 校验。
  * 字节数都是实测(mise 自己报的,或落点目录量出来的);缺哪样就不说哪样,❌ 不估。
  */
-export function describeStuckAt(progress: InstallProgressReport): string {
+function describeStuckAt(progress: InstallProgressReport): string {
   const amounts: string[] = [];
   if (progress.bytesDone !== undefined) {
     amounts.push(
@@ -122,7 +102,7 @@ export function describeStuckAt(progress: InstallProgressReport): string {
   return `停在:${PHASE_WORDS[progress.phase]}(${amounts.join(', ')}) / stopped at ${progress.phase}`;
 }
 
-export function createEnsureAgentInstalled(deps: EnsureAgentInstalledDeps) {
+function createEnsureAgentInstalled(deps: EnsureAgentInstalledDeps) {
   /**
    * 同一家 agent 同时只装一次:两个入口(或手机连点两下)撞在一起时,后到的等同一趟,❌ 不报「已有安装在跑」。
    * `waiting`:还在等这一趟的人数。每个人自己取消只是不再等;**所有人都取消了**才停下这次安装(#7199)——

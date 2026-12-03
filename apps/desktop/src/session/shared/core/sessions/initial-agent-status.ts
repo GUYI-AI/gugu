@@ -35,7 +35,7 @@ export function firstUtteranceOf(facts: SessionCreationFacts): string | undefine
 }
 
 /** 判断一条会话有没有状态源所需的两个事实:它跑在哪条腿上,以及这一家的 hooks descriptor 声明了什么。 */
-export type SessionStatusSource = { runtime: SessionRuntime; hooksKind: string };
+type SessionStatusSource = { runtime: SessionRuntime; hooksKind: string };
 
 /**
  * 这条会话有没有状态源(#6206)。终端腿「这一轮在不在跑」的知识只来自 harness 打回的 hook 边沿;

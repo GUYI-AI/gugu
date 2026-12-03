@@ -26,15 +26,17 @@ import * as styles from './mention-pill.css';
 
 /** Plain text as the editor's paragraphs: one per line. */
 export function plainTextInsertContent(text: string) {
-  const lines = text.length > 0 ? text.split(/\r?\n/) : [''];
-  return lines.map((line) => ({
+  return text.split(/\r?\n/).map((line) => ({
     type: 'paragraph',
     ...(line.length > 0 ? { content: [{ type: 'text', text: line }] } : {}),
   }));
 }
 
+type SlashCommandAttrs = { id?: string | null; name?: string | null; token?: string | null; kind?: 'prompt' | null };
+
 function FoldedPrompt({ node, editor, getPos }: NodeViewProps) {
-  const text = (node.attrs.token as string | null) ?? '';
+  const { id, name, token } = node.attrs as SlashCommandAttrs;
+  const text = token ?? '';
   const unfold = () => {
     const pos = getPos();
     if (typeof pos !== 'number') return;
@@ -46,9 +48,9 @@ function FoldedPrompt({ node, editor, getPos }: NodeViewProps) {
       contentEditable={false}
       role="button"
       tabIndex={0}
-      aria-label={`${node.attrs.name as string}: ${text}`}
+      aria-label={`${name}: ${text}`}
       className={styles.foldedPrompt}
-      data-folded-prompt={node.attrs.id as string}
+      data-folded-prompt={id}
       onMouseDown={(event: React.MouseEvent) => {
         event.preventDefault();
         unfold();
@@ -60,26 +62,24 @@ function FoldedPrompt({ node, editor, getPos }: NodeViewProps) {
         unfold();
       }}
     >
-      <span className={styles.foldedPromptTitle}>{node.attrs.name as string}</span>
+      <span className={styles.foldedPromptTitle}>{name}</span>
       <span className={styles.foldedPromptText}>{text}</span>
     </NodeViewWrapper>
   );
 }
 
 export function SlashCommandPill(props: NodeViewProps) {
-  const { node, deleteNode } = props;
-  if (node.attrs.kind === 'prompt') return <FoldedPrompt {...props} />;
-  const token =
-    (node.attrs.token as string | null)
-    ?? fallbackToken((node.attrs.name as string | null) ?? (node.attrs.id as string | null) ?? '');
-  const { sigil, label } = splitToken(token);
+  const { deleteNode } = props;
+  const { id, kind, name, token } = props.node.attrs as SlashCommandAttrs;
+  if (kind === 'prompt') return <FoldedPrompt {...props} />;
+  const { sigil, label } = splitToken(token ?? fallbackToken(name ?? id ?? ''));
 
   return (
     <NodeViewWrapper as="span" className={cx('slash-command-pill-wrapper', styles.pillWrapper)}>
       <span
         contentEditable={false}
         className={styles.pill}
-        data-slash-command-id={node.attrs.id as string}
+        data-slash-command-id={id}
       >
         {/* Slash prefix area — relative so the ✕ overlay is positioned inside it */}
         <span className={styles.pillIconArea} aria-hidden="true">
@@ -98,7 +98,6 @@ export function SlashCommandPill(props: NodeViewProps) {
             <X style={{ width: '0.625rem', height: '0.625rem' }} />
           </button>
         </span>
-        {/* Command name */}
         <span className={styles.pillName}>{label}</span>
       </span>
     </NodeViewWrapper>

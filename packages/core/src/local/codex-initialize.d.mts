@@ -5,5 +5,6 @@ export declare function codexBackfillWaiting(error: unknown): boolean
 export declare function parseCodexPreparation(line: string): CodexPreparation | null | undefined
 export declare function retryCodexPreparation<T>(start: () => Promise<T>, options?: {
   stop?: () => Promise<void>; onProgress?: (progress: CodexPreparation | null) => void;
-  signal?: AbortSignal; wait?: (ms: number, signal?: AbortSignal) => Promise<unknown>; retryDelayMs?: number
+  signal?: AbortSignal; wait?: (ms: number, signal?: AbortSignal) => Promise<unknown>; retryDelayMs?: number;
+  retryAccountRouting?: boolean; random?: () => number
 }): Promise<T>

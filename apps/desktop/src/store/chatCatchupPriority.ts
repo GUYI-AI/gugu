@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef } from 'react'
-import { createAccountCatchupPriority } from '../lib/accountCatchupPriority'
+import { createAccountCatchupPriority } from '../lib/account/accountCatchupPriority'
 import { platform } from '../platform'
 import { rendererLogger } from '../lib/log'
 import { ACCOUNT_REVISION_CURSOR_KEY } from '../lib/accountRevisionRuntime'
@@ -21,12 +21,10 @@ export type ChatCatchupPriority = ReturnType<typeof useChatCatchupPriority>
 export function useChatCatchupResume(
   priority: ChatCatchupPriority,
   refreshList: () => Promise<void>,
-  refreshConversation: (chatId: string) => Promise<void>,
-  activeChatId: { readonly current: string | null },
   getRepository: () => Promise<AccountImRepository>,
 ) {
-  const current = useRef({ refreshList, refreshConversation, activeChatId, getRepository })
-  current.current = { refreshList, refreshConversation, activeChatId, getRepository }
+  const current = useRef({ refreshList, getRepository })
+  current.current = { refreshList, getRepository }
   useEffect(() => {
     if (!priority) return
     let disposed = false
@@ -36,7 +34,7 @@ export function useChatCatchupResume(
       if (disposed || running || document.visibilityState === 'hidden') return
       running = true
       const done = priority.begin()
-      const { refreshList: list, refreshConversation: conversation, activeChatId: selected, getRepository: repository } = current.current
+      const { refreshList: list, getRepository: repository } = current.current
       const read = async () => {
         const repo = await repository()
         if (disposed) return
@@ -56,9 +54,6 @@ export function useChatCatchupResume(
             if (!disposed && !isLifecycleCancellation(error)) rendererLogger('chat/catchup-priority').error({ error }, 'foreground summary refresh failed')
           })
         })
-        // The selected tail is independent of the account journal. Let one page
-        // commit afterwards, then summaries above get priority over the rest.
-        if (selected.current) await conversation(selected.current)
       }
       void read().catch((error: unknown) => {
         if (!disposed && !isLifecycleCancellation(error)) rendererLogger('chat/catchup-priority').error({ error }, 'foreground catch-up read failed')

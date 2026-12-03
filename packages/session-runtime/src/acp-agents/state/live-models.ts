@@ -91,8 +91,8 @@ function assignDraft<T>(draft: T, next: T): T | void {
     }
     draft.length = next.length;
     for (let index = 0; index < next.length; index += 1) {
-      const current = draft[index];
-      const incoming = next[index];
+      const current: unknown = draft[index];
+      const incoming: unknown = next[index];
       if (Object.is(current, incoming)) continue;
       if (isObjectLike(current) && isObjectLike(incoming)) {
         const replacement = assignDraft(current, incoming);

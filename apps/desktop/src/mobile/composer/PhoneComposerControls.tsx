@@ -82,9 +82,9 @@ export function PhoneComposerSheet({ open, onClose, onBack, title, titleCount, c
   const popup = useRef<HTMLDivElement | null>(null)
   const compact = !!anchor
   const measure = useCallback(() => {
-    const v = window.visualViewport
-    const left = v?.offsetLeft ?? 0, top = v?.offsetTop ?? 0
-    const width = v?.width ?? innerWidth, height = v?.height ?? innerHeight
+    const viewport = window.visualViewport
+    const left = viewport?.offsetLeft ?? 0, top = viewport?.offsetTop ?? 0
+    const width = viewport?.width ?? innerWidth, height = viewport?.height ?? innerHeight
     const anchorTop = anchor?.current?.getBoundingClientRect().top ?? 0
     const rowLeft = anchor?.current?.closest('[data-phone-composer-controls]')?.getBoundingClientRect().left
     const inset = compact && rowLeft !== undefined ? Math.max(12, rowLeft - left) : 12
@@ -106,12 +106,11 @@ export function PhoneComposerSheet({ open, onClose, onBack, title, titleCount, c
   useLayoutEffect(() => {
     if (!open) return
     measure()
-    window.visualViewport?.addEventListener('resize', measure)
-    window.visualViewport?.addEventListener('scroll', measure)
+    const viewport = window.visualViewport
+    for (const event of ['resize', 'scroll']) viewport?.addEventListener(event, measure)
     window.addEventListener('resize', measure)
     return () => {
-      window.visualViewport?.removeEventListener('resize', measure)
-      window.visualViewport?.removeEventListener('scroll', measure)
+      for (const event of ['resize', 'scroll']) viewport?.removeEventListener(event, measure)
       window.removeEventListener('resize', measure)
     }
   }, [open, measure])

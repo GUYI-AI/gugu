@@ -3,11 +3,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, createElement } from 'react'
 import type { ChatItem } from '@gugu/core/shared/types/chat'
 import type { SessionpageSessionSummary } from '@gugu/session-core/session-record/contract'
-import { createReactHarness } from '../../support/testHarness'
+import { createReactHarness, unread } from '../../support/testHarness'
 
 const topic = (id: string): ChatItem => ({
   id, kind: 'topic', status: 'active', name: `topic ${id}`, source_chat_id: 'g', created_at: '2026-10-01T00:00:00Z', last_message_at: null,
-  last_message_preview: null, unread_count: 0, pinned_message_id: null, last_read_seq: 0, next_message_seq: 0,
+  last_message_preview: null, ...unread(0), pinned_message_id: null, last_read_seq: 0, next_message_seq: 0,
 } as ChatItem)
 
 vi.mock('react-i18next', async (importOriginal) => ({ ...await importOriginal<typeof import('react-i18next')>(), useTranslation: () => ({ t: (key: string) => key }) }))
@@ -21,10 +21,10 @@ vi.mock('@/store/chatContext', () => ({
   // The project's group avatar (#2600) reads its chat through a selector.
   useChatStoreSelect: <T,>(select: (store: typeof chatStore) => T) => select(chatStore),
 }))
-// Whose assistant is which agent (the myAssistant replica's reading): read, and none of these agents (or not read yet).
+// Whose assistant is which agent (the retiredAssistant replica's reading): read, and none of these agents (or not read yet).
 const mine = vi.hoisted(() => ({ reading: { state: 'value', value: { agentId: null, provisionDeviceId: null }, stale: false, error: null } as unknown }))
 const refreshMyAssistant = vi.hoisted(() => vi.fn(async () => undefined))
-vi.mock('@/lib/myAssistant', () => ({ useMyAssistant: () => mine.reading }))
+vi.mock('@/lib/retiredAssistant', async (importOriginal) => ({ ...(await importOriginal<object>()), useRetiredAssistant: () => mine.reading }))
 vi.mock('@/store/contactsContext', () => ({
   useContactsStore: () => ({
     contacts: [{ id: 'agent-a', display_name: 'Coder', avatar: null, bio: null, type: 'agent', owner_user_id: 'me' }],

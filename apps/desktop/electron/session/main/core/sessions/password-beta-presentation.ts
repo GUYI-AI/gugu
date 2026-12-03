@@ -1,7 +1,7 @@
 import { and, eq, isNull } from 'drizzle-orm'
 import { db } from '@main/db/client'
 import { projects, sessions } from '@main/db/schema'
-import { boundTaskName, knownTaskName } from './task-name'
+import { boundSessionName, knownSessionName } from './session-name'
 
 const readable = (value: string | undefined, fallback: string) => {
   const name = value?.trim()
@@ -12,11 +12,11 @@ const readable = (value: string | undefined, fallback: string) => {
 export function passwordRequestPresentation(ownerId: string, agentId: string, sessionId: string) {
   const row = db.select().from(sessions).where(eq(sessions.id, sessionId)).get()
   if (!row || row.archivedAt || row.runtime !== 'acp') throw new Error('password_presentation_unavailable')
-  const bound = boundTaskName(sessionId)
+  const bound = boundSessionName(sessionId)
   if (bound && (bound.ownerUserId !== ownerId || bound.agentUserId !== agentId)) throw new Error('password_presentation_unavailable')
   return {
     agentName: readable(bound?.name, '此 Agent'),
-    sessionTitle: readable(knownTaskName(row), '当前会话'),
+    sessionTitle: readable(knownSessionName(row), '当前会话'),
   }
 }
 
@@ -24,18 +24,18 @@ export function passwordRequestPresentation(ownerId: string, agentId: string, se
 export function passwordGrantSubjects(ownerId: string, agentId: string, sessionId: string): string[] {
   const row = db.select().from(sessions).where(eq(sessions.id, sessionId)).get()
   if (!row || row.archivedAt || row.runtime !== 'acp') return []
-  const bound = boundTaskName(sessionId)
+  const bound = boundSessionName(sessionId)
   if (bound && (bound.ownerUserId !== ownerId || bound.agentUserId !== agentId)) return []
   return [`agent:${agentId}`, ...(row.projectId ? [`project:${row.projectId}`] : [])]
 }
 
-export interface PasswordGrantCandidate { subject: string; name: string; kind: 'agent' | 'project'; project?: string }
+interface PasswordGrantCandidate { subject: string; name: string; kind: 'agent' | 'project'; project?: string }
 /** Who the person can authorize on a credential: their bound task Agents and their projects. Presentation only. */
 export function passwordGrantCandidates(ownerId: string): PasswordGrantCandidate[] {
   const names = new Map(db.select({ id: projects.id, name: projects.name }).from(projects).all().map(row => [row.id, row.name]))
   const out = new Map<string, PasswordGrantCandidate>()
   for (const row of db.select({ id: sessions.id, projectId: sessions.projectId }).from(sessions).where(and(isNull(sessions.archivedAt), eq(sessions.runtime, 'acp'))).all()) {
-    const bound = boundTaskName(row.id)
+    const bound = boundSessionName(row.id)
     if (!bound || bound.pending || bound.ownerUserId !== ownerId) continue
     const subject = `agent:${bound.agentUserId}`
     if (!out.has(subject)) out.set(subject, { subject, kind: 'agent', name: readable(bound.name, '未命名 Agent'), project: row.projectId ? names.get(row.projectId) : undefined })

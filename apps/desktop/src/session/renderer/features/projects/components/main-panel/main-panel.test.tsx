@@ -10,6 +10,8 @@ import type { CanonicalPath } from '@gugu/session-shared/canonical-path';
 const mocks = vi.hoisted(() => ({ store: undefined as unknown }));
 
 vi.mock('@renderer/lib/stores/app-state', () => ({ appState: { projects: { projects: new Map() } } }));
+// Modules app-state's construction loads read the singleton through app-state-ref: route it to the stand-in above.
+vi.mock('@renderer/lib/stores/app-state-ref', async () => ({ appState: (await import('@renderer/lib/stores/app-state')).appState, bindAppState: () => {} }));
 vi.mock('@renderer/localization/use-session-messages', () => ({ useSessionMessages: () => ({ translate: (key: string) => key }) }));
 vi.mock('@renderer/features/projects/hooks/use-confirm-delete-project', () => ({ useConfirmDeleteProject: () => () => {} }));
 vi.mock('@renderer/lib/ipc', () => ({ rpc: {} }));

@@ -15,7 +15,7 @@ const KEY = 'sampleProject'
 const log = rendererLogger('sample-project')
 const listeners = new Set<(userId: string) => void>()
 
-export function parseSampleProject(config: Record<string, unknown>): SampleProjectState | null {
+function parseSampleProject(config: Record<string, unknown>): SampleProjectState | null {
   const value = config[KEY]
   if (value === undefined) return null
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('Invalid sample project state')

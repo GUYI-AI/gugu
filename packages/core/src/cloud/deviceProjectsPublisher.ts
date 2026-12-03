@@ -20,7 +20,7 @@ export const SETTLE_MS = 1_000
 export const PUBLISH_TIMEOUT_MS = 60_000
 export const REFRESH_MS = 15 * 60_000
 
-export type DeviceProjectsPublisherDeps = {
+type DeviceProjectsPublisherDeps = {
   getAuth: () => Promise<{ accessToken: string; userId: string } | null>
   /** 这台机器在当前账号下的设备 id(第一次问时先登记设备行,见 createLocalDeviceIdResolver)。 */
   deviceId: () => Promise<string | null>

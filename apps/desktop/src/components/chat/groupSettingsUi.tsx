@@ -120,13 +120,12 @@ export function SettingsNavRow({ title, value, onClick, testId }: {
   )
 }
 
-export function SettingsToggleRow({ title, description, ariaLabel, checked, onChange, disabled }: {
+export function SettingsToggleRow({ title, description, ariaLabel, checked, onChange }: {
   title: string
   description?: string
   ariaLabel: string
   checked: boolean
   onChange: (next: boolean) => void
-  disabled?: boolean
 }) {
   return (
     <div style={settingsRowStyle}>
@@ -134,7 +133,7 @@ export function SettingsToggleRow({ title, description, ariaLabel, checked, onCh
         <div style={settingsRowTitleStyle}>{title}</div>
         {description ? <div style={settingsRowSubtitleStyle}>{description}</div> : null}
       </div>
-      <Switch checked={checked} onCheckedChange={onChange} aria-label={ariaLabel} disabled={disabled} style={switchStyle} />
+      <Switch checked={checked} onCheckedChange={onChange} aria-label={ariaLabel} style={switchStyle} />
     </div>
   )
 }

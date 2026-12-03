@@ -3,7 +3,7 @@ import type { HarnessCatalogState } from '@renderer/lib/stores/use-harness-model
 import type { HarnessCatalogFailure } from '@main/core/agents/harness-model-catalog';
 
 /** 本模块用到的词表 key —— 与 messages-capabilities 里的 `harnessCatalog.*` 一一对应。 */
-export type HarnessCatalogMessageKey =
+type HarnessCatalogMessageKey =
   | 'harnessCatalog.loading'
   | 'harnessCatalog.notInstalled'
   | 'harnessCatalog.authRequired'

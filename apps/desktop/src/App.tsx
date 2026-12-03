@@ -18,21 +18,18 @@ import { ShareIntakeHost } from './mobile/share-intake/ShareIntakeHost'
 import { AgentPresencePrewarm } from './components/AgentPresencePrewarm'
 import { AgentStatusFeedBridge } from './components/AgentStatusFeedBridge'
 import { ImagePreviewProvider } from './components/ImagePreviewProvider'
-import { SessionExpiredNotice } from './components/SessionExpiredNotice'
 import { AndroidChatBackgroundWatch } from './mobile/AndroidChatBackgroundWatch'
 import { FullScreenLoader } from './components/FullScreenLoader'
 import { FirstRunGate } from './components/firstRun/FirstRunGate'
 import { ShellErrorBoundary } from './components/ShellErrorBoundary'
 import { ReleaseNotesOpener } from './components/ReleaseNotesOpener'
 import { AppModalHost } from './components/appModal/AppModalHost'
-import { ConversationDeleteConfirmationHost } from './components/chat/ConversationDeleteConfirmationHost'
 import { ContentContextMenuHost } from './components/ContentContextMenuHost'
 import { ThemeProvider } from './store/theme'
-import { rendererCommandEventName } from './lib/rendererCommandProtocol'
+import { rendererCommandEventName } from '../shared/renderer-command-protocol'
 import { imageCommandHandlers } from './lib/imagePreview'
 import { sessionCoordinator } from './lib/sessionCoordinator'
 import { publishSelfIdentity } from './lib/selfIdentityBridge'
-import { installAssistantPanelHost } from './components/assistant/assistant-panel-host'
 import { installConnectionHost } from './components/connections/connection-host'
 import { usePhoneImeDismiss } from './mobile/usePhoneImeDismiss'
 import { useAndroidNotificationReminder } from './lib/useAndroidNotificationReminder'
@@ -48,13 +45,13 @@ import { startIOSOwnerPublication } from './mobile/ios-runtime/startIOSOwnerPubl
 import { IOSHostRoot } from './mobile/ios-host/IOSHostRoot'
 import { observeAccountClosureV2Recovery } from './components/settings/accountDeletion/accountClosureV2Runtime'
 import { rendererLogger } from './lib/log'
-import { isAccountClosureV2ErrorCode } from './platform/accountClosureV2'
+import { isAccountClosureV2ErrorCode } from '../shared/account-closure-v2'
 
 import { platform } from './platform'
 import { type RendererRpcHandlers, useRendererRpcHandlers } from './rpc-renderer/rendererRpc'
 import { KeyboardDispatcher } from '@renderer/lib/commands/keyboard-dispatcher'
 
-if (typeof window !== 'undefined') { installAssistantPanelHost(); installConnectionHost() }
+if (typeof window !== 'undefined') installConnectionHost()
 
 function AuthenticatedProduct({ user }: { user: AuthUser }) {
   const [effectsActive, setEffectsActive] = useState(false)
@@ -95,11 +92,9 @@ function AuthenticatedProduct({ user }: { user: AuthUser }) {
         <StarterContinuationHost active={effectsActive} />
         <ShareIntakeHost active={effectsActive} />
         <UnfinishedAgentCreateSweeper active={effectsActive} />
-        <SessionExpiredNotice />
         <AndroidChatBackgroundWatch active={effectsActive} />
         <ReleaseNotesOpener />
         <AppModalHost />
-        <ConversationDeleteConfirmationHost />
       </ImagePreviewProvider>
     </ChatProvider>
   )
@@ -146,7 +141,7 @@ export default function App() {
     rendererLogger('account-closure/recovery').warn({ code: isAccountClosureV2ErrorCode(code) ? code : 'closure_unavailable' }, 'Original account closure remains pending')
   }), [])
   useEffect(startAuthCallbackRouting, [])
-  useEffect(() => watchReferralLinks(platform.watchOpenedLinks, sessionCoordinator), [])
+  useEffect(() => watchReferralLinks(platform.watchOpenedLinks), [])
   useEffect(() => teamInvitation.start(), [])
   useEffect(() => { authCallbacks.setAuthenticated(Boolean(session.session)) }, [session.session])
   useEffect(() => { googleLogin.initialize() }, [])

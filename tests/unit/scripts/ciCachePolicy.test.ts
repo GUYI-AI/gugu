@@ -4,10 +4,11 @@ import YAML from 'yaml'
 
 const read = (file: string) => YAML.parse(readFileSync(file, 'utf8'))
 type Step = { uses?: string; if?: string; with?: Record<string, string>; run?: string }
-function runs(step: Step, event: string, ref: string, save = 'true', local = false) {
+function runs(step: Step, event: string, ref: string, save = 'true', local = false, electron = 'true') {
   const expression = (step.if ?? 'true').replace(/^\$\{\{\s*|\s*\}\}$/g, '')
     .replaceAll('github.event_name', JSON.stringify(event)).replaceAll('github.ref', JSON.stringify(ref))
     .replaceAll('inputs.save-cache', JSON.stringify(save)).replaceAll('inputs.container-image', "''")
+    .replaceAll('inputs.electron', JSON.stringify(electron))
     .replace(/steps\.[\w-]+\.outputs\.cache-hit/g, "'false'")
     .replace(/steps\.[\w-]+\.outputs\.local-cache/g, JSON.stringify(String(local)))
   return Function(`return (${expression})`)() as boolean
@@ -41,7 +42,7 @@ describe('CI cache sharing from dev (#1840)', () => {
       expect(caches).toHaveLength(1)
       expect(caches[0].uses).toBe('actions/cache/restore@v4')
     }
-    expect(ci.jobs.unit.steps.some((step: Step) => step.run?.includes('--shard=${{ matrix.shard }}/6'))).toBe(true)
+    expect(ci.jobs.unit.steps.some((step: Step) => step.run?.includes('--shard=${{ matrix.shard }}/3'))).toBe(true)
     expect(ci.jobs.policy.steps.some((step: Step) => step.run === 'pnpm lint:source')).toBe(true)
   })
 
@@ -50,7 +51,7 @@ describe('CI cache sharing from dev (#1840)', () => {
     expect(warm.on).toEqual({ push: { branches: ['dev'] } })
     expect(warm['cache-mode']).toBe('write')
     expect(warm.concurrency['cancel-in-progress']).toBe(false)
-    expect(warm.jobs.unit.strategy.matrix.shard).toEqual([1, 2, 3, 4, 5, 6])
+    expect(warm.jobs.unit.strategy.matrix.shard).toEqual([1, 2, 3])
     const ci = read('.github/workflows/ci.yml')
     for (const [producer, consumer] of [['eslint', 'policy'], ['unit', 'unit']]) {
       const cache = (warm.jobs[producer].steps as Step[]).find(step => step.uses === 'actions/cache@v4')!
@@ -72,5 +73,34 @@ describe('CI cache sharing from dev (#1840)', () => {
     ])
     expect(stores[0].with!.key).toContain('${{ steps.node.outputs.node-version }}')
     expect(stores[0].with!.key).toContain("hashFiles('pnpm-lock.yaml')")
+  })
+
+  it('restores and saves no Electron download only for Source checks, which never loads electron', () => {
+    const steps: Step[] = read('.github/actions/setup-community/action.yml').runs.steps
+    const electron = steps.filter(step => step.with?.path === '${{ steps.cache-paths.outputs.electron }}')
+    expect(electron).toHaveLength(2)
+    for (const step of electron) {
+      expect(runs(step, 'push', 'refs/heads/dev', 'true', false, 'false')).toBe(false)
+      expect(runs(step, 'push', 'refs/heads/dev', 'true', false, 'true')).toBe(true)
+    }
+    // The install skips only the eager download; electron's index.js would fetch the binary on require.
+    const installs = steps.filter(step => step.run?.startsWith('pnpm install '))
+    expect(installs).toHaveLength(2)
+    for (const step of installs) {
+      expect((step as Step & { env?: Record<string, string> }).env?.GUGU_SKIP_ELECTRON_BINARY)
+        .toBe("${{ inputs.electron == 'false' && '1' || '' }}")
+    }
+    const ci = read('.github/workflows/ci.yml')
+    const warm = read('.github/workflows/ci-cache.yml')
+    const setupOf = (job: { steps: Step[] }) => job.steps.find(step => step.uses === './.github/actions/setup-community')!
+    expect(setupOf(ci.jobs.policy).with?.electron).toBe('false')
+    // Unit test files import electron, whose index.js downloads the binary in each process when it is missing.
+    for (const job of [ci.jobs.unit, warm.jobs.unit, read('.github/workflows/ci-dev-linux.yml').jobs['linux-checks']]) {
+      expect(setupOf(job).with?.electron).toBeUndefined()
+    }
+    for (const id of ['renderer-build', 'desktop-build-linux', 'android-build', 'session-browser', 'web-smoke', 'supabase-contract']) {
+      expect(setupOf(ci.jobs[id]).with?.electron).toBeUndefined()
+    }
+    expect(setupOf(warm.jobs.eslint).with?.electron).toBeUndefined()
   })
 })

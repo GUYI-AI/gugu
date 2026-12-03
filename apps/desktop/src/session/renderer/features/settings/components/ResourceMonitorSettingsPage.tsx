@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { observer } from 'mobx-react-lite';
 import { SettingsGroup, SettingsNote, SettingsPage, SettingsRow } from '@/components/settings/SettingsPrimitives';
 import { Switch } from '@/components/ui/Switch';
-import { DEVICE_ACTIONS_CHANNELS, type DeviceActionsConnectResult } from '@/lib/deviceActionsIpc';
+import { DEVICE_ACTIONS_CHANNELS, type DeviceActionsConnectResult } from '../../../../../../shared/device-actions-ipc';
 import { desktopIpc } from '@/platform/desktopIpc';
 import { useAppSettingsKey } from '@renderer/features/settings/use-app-settings-key';
 import { appState } from '@renderer/lib/stores/app-state';

@@ -7,23 +7,9 @@
  * 终端与会话本身不走这里:别的机器上的会话与本机同一套 rpc.pty,帧走那台机器的设备连接
  * (远程 SSH 的机器那条连接就是 SSH,见 host-ws/device-session-host.ts)。
  */
-import type { DirectTerminalCommand } from './ssh-connect';
+import type { DirectTerminalResolver } from '@shared/direct-terminal-link';
 
-/** 经 SSH 直连那台机器去干什么:把这台电脑的 localPort 转到那台机器的 remotePort(工作区的「浏览器」打开 localhost 时)。 */
-export type DirectSshPurpose = { kind: 'forward'; localPort: number; remotePort: number };
-
-export type DirectTerminalTarget = { deviceId: string; sessionId: string; purpose?: DirectSshPurpose };
-
-/**
- * #6264 端口转发骑在这台机器那条共享连接上时的三条 ssh:确保连接在(要密码就经 askpass 问一次)、
- * 加这条转发(`-O forward`)、撤掉它(`-O cancel`)。没有复用连接(Windows)时不给,转发单开一条连接。
- */
-export type SshMuxForward = { ensureArgs: string[]; forwardArgs: string[]; cancelArgs: string[] };
-
-/** 宿主给的:这台机器可以直连就给出连法,否则 null。 */
-export type DirectTerminalResolver = (
-  target: DirectTerminalTarget
-) => Promise<(Omit<DirectTerminalCommand, 'cwd' | 'env'> & { mux?: SshMuxForward }) | null>;
+export type { DirectTerminalResolver, DirectTerminalTarget, SshMuxForward } from '@shared/direct-terminal-link';
 
 /** 端口转发那边也要问同一个宿主(port-forward.ts)。 */
 export function directSshResolver(): DirectTerminalResolver | null {

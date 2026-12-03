@@ -7,15 +7,15 @@ import { APP_SHOW_SESSION_EVENT, type AppShowSessionDetail } from '@/session/sha
  * open as a tap on it does (`AgentWatchPage`'s `openRequest`) — each request a new object, so the same session asked
  * twice opens twice.
  */
-export function useAppShowSession(toTasks: () => void): AppShowSessionDetail | null {
+export function useAppShowSession(toSessions: () => void): AppShowSessionDetail | null {
   const [request, setRequest] = useState<AppShowSessionDetail | null>(null)
-  const toTasksRef = useRef(toTasks)
-  toTasksRef.current = toTasks
+  const toSessionsRef = useRef(toSessions)
+  toSessionsRef.current = toSessions
   useEffect(() => {
     const show = (event: Event) => {
       const detail = (event as CustomEvent<AppShowSessionDetail>).detail
       if (!detail) return
-      toTasksRef.current()
+      toSessionsRef.current()
       setRequest({ ...detail })
     }
     window.addEventListener(APP_SHOW_SESSION_EVENT, show)

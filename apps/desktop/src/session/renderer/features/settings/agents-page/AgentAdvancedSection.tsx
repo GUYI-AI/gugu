@@ -5,7 +5,7 @@ import { observer } from 'mobx-react-lite';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { parseEnvAssignmentPaste, replaceEnvEntryWithPaste } from '@renderer/lib/env-paste';
 import { Button } from '@renderer/lib/ui/button';
-import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@renderer/lib/ui/collapsible';
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/Collapsible';
 import {
   Select,
   SelectContent,
@@ -27,7 +27,7 @@ import type { RegistryRow } from './installation-sources';
 
 type EnvEntry = { key: string; value: string };
 
-export interface AgentAdvancedSectionProps {
+interface AgentAdvancedSectionProps {
   agentId: string;
   children?: React.ReactNode;
   compact?: boolean;
@@ -296,9 +296,10 @@ export const AgentAdvancedSection = observer(function AgentAdvancedSection({
     );
   }
   return (
-    <Collapsible open={open} onOpenChange={setOpen}>
+    <Collapsible data-slot="collapsible" open={open} onOpenChange={setOpen}>
       <div className="relative flex items-center justify-between gap-3">
         <CollapsibleTrigger
+          data-slot="collapsible-trigger"
           type="button"
           data-testid="agent-advanced-trigger"
           className="flex w-full items-center justify-between text-sm font-semibold"
@@ -308,7 +309,7 @@ export const AgentAdvancedSection = observer(function AgentAdvancedSection({
         </CollapsibleTrigger>
         {resetButton}
       </div>
-      <CollapsibleContent className="pt-2">
+      <CollapsibleContent data-slot="collapsible-content" className="pt-2">
         {children}
         <RefreshFailed error={settingsError} onRetry={retrySettings} />
         <SettingsGroup>

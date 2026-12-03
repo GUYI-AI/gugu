@@ -41,7 +41,7 @@ export interface UpdateStatusPayload {
 }
 
 /** electron-updater 的 autoUpdater 用到的那几样。 */
-export interface UpdaterLike {
+interface UpdaterLike {
   onUpdateAvailable: (listener: (info: UpdateInfoLike) => void) => void
   onUpdateNotAvailable: (listener: (info: unknown) => void) => void
   onDownloadProgress: (listener: (progress: { percent: number }) => void) => void
@@ -51,7 +51,7 @@ export interface UpdaterLike {
   downloadUpdate: () => Promise<unknown>
 }
 
-export interface UpdateFlowDeps {
+interface UpdateFlowDeps {
   updater: UpdaterLike
   /** 这个包追不追更新(updaterPolicy.enabled)。 */
   enabled: boolean
@@ -72,7 +72,7 @@ export interface UpdateFlowDeps {
   logWarn: (message: string, detail?: Record<string, unknown>) => void
 }
 
-export interface UpdateFlow {
+interface UpdateFlow {
   /** feed 上最新查到的那一条(dmg 路径要它的 files/version)。 */
   readonly lastUpdateInfo: UpdateInfoLike | null
   markDownloading: (percent?: number) => void
@@ -84,6 +84,7 @@ export interface UpdateFlow {
 
 const versionOf = (info: UpdateInfoLike | null): string | null =>
   typeof info?.version === 'string' ? info.version : null
+const versionPayload = (version: string | null) => version === null ? null : { version }
 
 export function createUpdateFlow(deps: UpdateFlowDeps): UpdateFlow {
   // @@@663 update-available 时暂存,mac dmg 路径下载要用它的 files/version(autoUpdater 不吐完整 URL)
@@ -100,11 +101,10 @@ export function createUpdateFlow(deps: UpdateFlowDeps): UpdateFlow {
   // 198MB 在后台下了 7 分钟界面上什么都没有(owner 10-08 实测)。横幅照旧不为用户没要求的下载
   // 弹出来(@@@5576)—— 那由横幅自己判断,❌ 靠在这里瞒。
   function markDownloading(percent?: number): void {
-    const version = versionOf(lastUpdateInfo)
     deps.emit({
       success: true,
       status: 'downloading',
-      updateInfo: version === null ? null : { version },
+      updateInfo: versionPayload(versionOf(lastUpdateInfo)),
       ...(percent === undefined ? {} : { percent: Number.isFinite(percent) ? Math.max(0, Math.min(100, percent)) : 0 }),
     })
   }
@@ -166,14 +166,15 @@ export function createUpdateFlow(deps: UpdateFlowDeps): UpdateFlow {
     return true
   }
 
-  deps.updater.onDownloadProgress((progress) => markDownloading(progress.percent))
+  // A rejected target or a rolled-back feed must clear the cached download URL.
+  function markNotAvailable(info: unknown): void {
+    lastUpdateInfo = null
+    deps.emit({ success: true, status: 'not-available', updateInfo: info, messageKey: 'about.updateUpToDate' })
+  }
 
+  deps.updater.onDownloadProgress((progress) => markDownloading(progress.percent))
   deps.updater.onUpdateAvailable((info) => {
-    if (deps.rejectTarget(info)) {
-      lastUpdateInfo = null // 不留缓存:用户即便手点「更新」也无从下到这个包
-      deps.emit({ success: true, status: 'not-available', updateInfo: info, messageKey: 'about.updateUpToDate' })
-      return
-    }
+    if (deps.rejectTarget(info)) return markNotAvailable(info)
     lastUpdateInfo = info
     // @@@5576 静默路径不发 'available':发了界面就会弹「发现新版本 [更新]」,然后自己变成下载中 ——
     // 用户看见一个不用点的按钮,那不是「后台把它下好」,是把准备工作演给他看。
@@ -181,11 +182,7 @@ export function createUpdateFlow(deps: UpdateFlowDeps): UpdateFlow {
     deps.emit({ success: true, status: 'available', updateInfo: info, messageKey: 'about.updateAvailable' })
   })
 
-  deps.updater.onUpdateNotAvailable((info) => {
-    lastUpdateInfo = null // 发布被回滚(曾 available 现 not)后清缓存,防按旧 URL 下到 404(#663 review)
-    deps.emit({ success: true, status: 'not-available', updateInfo: info, messageKey: 'about.updateUpToDate' })
-  })
-
+  deps.updater.onUpdateNotAvailable(markNotAvailable)
   deps.updater.onUpdateDownloaded(markDownloaded)
 
   function markDownloaded(): void {
@@ -195,7 +192,7 @@ export function createUpdateFlow(deps: UpdateFlowDeps): UpdateFlow {
       success: true,
       status: 'downloaded',
       // @@@5837 带上版本号:状态源要说得出等着装的是**哪一版**。
-      updateInfo: downloadedVersion === null ? null : { version: downloadedVersion },
+      updateInfo: versionPayload(downloadedVersion),
       messageKey: 'about.updateDownloaded',
     })
     deps.onReady()

@@ -307,7 +307,7 @@ it.each([1440, 390])(
   }
 )
 
-function TaskDraft({ id = 'codex', machine = null }: { id?: string; machine?: string | null }) {
+function SessionDraft({ id = 'codex', machine = null }: { id?: string; machine?: string | null }) {
   const [prompt, setPrompt] = useState('Original draft')
   const panel = useConnectionPanel()
   return (
@@ -326,7 +326,7 @@ function TaskDraft({ id = 'codex', machine = null }: { id?: string; machine?: st
 }
 
 it('with nothing configured, Codex opens the account form directly and keeps the draft', async () => {
-  render(<TaskDraft id="codex" />)
+  render(<SessionDraft id="codex" />)
   const href = location.href
   await userEvent.fill(page.getByRole('textbox', { name: 'Task draft' }), 'Keep this draft')
   await userEvent.click(page.getByTestId('composer-model-trigger'))
@@ -348,7 +348,7 @@ it('with nothing configured, Codex opens the account form directly and keeps the
 it('a task panel shows the busy refusal of its first vendor key with Close and switch', async () => {
   control.rejectSelect = true
   control.busy = true
-  render(<TaskDraft id="kilocode" />)
+  render(<SessionDraft id="kilocode" />)
   await userEvent.click(page.getByTestId('composer-model-trigger'))
   await userEvent.click(page.getByRole('button', { name: 'Go sign in', exact: true }))
   await expect.element(page.getByRole('dialog', { name: 'Add a Kilo Code account', exact: true })).toBeVisible()
@@ -368,7 +368,7 @@ it('a rejected task connection remains visible with its cause and keeps the orig
   control.nativeState = 'authenticated'
   control.rejectSelect = true
   control.connections.push({ id: 'api', kind: 'account', name: 'Saved API', current: false })
-  render(<TaskDraft />)
+  render(<SessionDraft />)
   await userEvent.click(page.getByTestId('composer-model-trigger'))
   await userEvent.click(page.getByRole('button', { name: 'Go sign in', exact: true }))
   await userEvent.click(page.getByTestId('connection-use-api'))
@@ -451,7 +451,7 @@ it('working sessions refuse a task connection switch with a calm status and keep
   control.rejectSelect = true
   control.busy = true
   control.connections.push({ id: 'api', kind: 'account', name: 'Saved API', current: false })
-  render(<TaskDraft />)
+  render(<SessionDraft />)
   await userEvent.click(page.getByTestId('composer-model-trigger'))
   await userEvent.click(page.getByRole('button', { name: 'Go sign in', exact: true }))
   await userEvent.click(page.getByTestId('connection-use-api'))
@@ -549,7 +549,7 @@ it('a task on another machine signs in that machine\'s own CLI from Add connecti
     } as never)
   )
   try {
-    render(<TaskDraft id="opencode" machine="dev-walk" />)
+    render(<SessionDraft id="opencode" machine="dev-walk" />)
     await userEvent.click(page.getByTestId('composer-model-trigger'))
     await userEvent.click(page.getByRole('button', { name: 'Go sign in', exact: true }))
     await expect.element(page.getByRole('dialog', { name: 'Add a OpenCode account', exact: true })).toBeVisible()

@@ -12,7 +12,7 @@ import { isSshAttention, machineBlockIsStatus, machineNoticeLabel, machineUnavai
  * 正在连 / 重连的提示等这么久才出现:一次转瞬的重连(几百毫秒)不值得打扰人 ——
  * 出现又消失的提示本身就是闪烁。已经出现了的,后面的变化立刻换,不再等。
  */
-export const CONNECTING_NOTICE_DELAY_MS = 2_500;
+const CONNECTING_NOTICE_DELAY_MS = 2_500;
 
 export type MachineNoticeSpec = Pick<Notice, 'title' | 'description' | 'tier' | 'waiting' | 'action'> & {
   /** 是个「还在试」的状态:先等 CONNECTING_NOTICE_DELAY_MS 看会不会自己好。 */
@@ -34,8 +34,7 @@ export function machineNotice(input: {
   deviceId?: string;
   translate: Translate;
 }): MachineNoticeSpec | null {
-  const { connection, label, dials, translate } = input;
-  const update = input.serverUpdate;
+  const { connection, label, dials, translate, serverUpdate: update, signIn, deviceId } = input;
   const versionNotice = machineNoticeLabel(input.notices, label ?? '', translate, { connection, protocolOnly: true, serverUpdate: update });
   if (versionNotice) {
     const updateNotice = input.notices?.some(notice => notice.kind === 'desktop-too-old') ? undefined : update;
@@ -51,9 +50,9 @@ export function machineNotice(input: {
     // 离线 / 休眠 / 正在连只是那台此刻用不了;叫醒没成、要先登录、版本太旧是要人知道、可能要人去做点什么的事。
     tier: machineBlockIsStatus(connection, input.signInExpiredAt) ? 'info' : 'error',
     waiting: trying || connection === 'waking' || connection === 'updating',
-    action: connection === 'sign-in' && input.signIn ? { label: translate('remoteHost.signIn'), onClick: input.signIn }
-      : input.deviceId && isSshAttention(connection) ? {
-          label: translate('remoteHost.ssh.settings'), onClick: () => openDeviceRecovery(input.deviceId!),
+    action: connection === 'sign-in' && signIn ? { label: translate('remoteHost.signIn'), onClick: signIn }
+      : deviceId && isSshAttention(connection) ? {
+          label: translate('remoteHost.ssh.settings'), onClick: () => openDeviceRecovery(deviceId),
         } : undefined,
     delayed: trying,
   };
@@ -143,6 +142,6 @@ export function useMachineNotice(deviceId: string | null, label: string, spec: M
       if (latest) show(deviceId, latest.spec);
     }, CONNECTING_NOTICE_DELAY_MS);
     pending.set(deviceId, { spec, timer });
-    // 按提示的内容重跑;spec / translate 每次渲染都是新对象,signature 才是变没变。
-  }, [deviceId, signature]);
+    // 按提示的内容重跑:spec 每次渲染都是新对象,signature 才是变没变。translate 只在切换语言时换(use-session-messages),
+      }, [deviceId, signature, translate]);
 }

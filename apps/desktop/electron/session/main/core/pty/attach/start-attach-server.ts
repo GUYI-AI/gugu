@@ -57,7 +57,7 @@ export function startSessionPtyAttachServer(dataDir: string, options: { link?: A
         return { result: { resumed: true, pid: process.pid } };
       }
       if (type === AGENT_HOME_CALL) {
-        const { answerAgentHomeCall } = await import('../../agents/agent-homes');
+        const { answerAgentHomeCall } = await import('../../agents/agent-home-call');
         return answerAgentHomeCall(payload);
       }
       if (type === OPEN_EXTERNAL_CALL) {

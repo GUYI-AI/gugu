@@ -15,6 +15,7 @@ import { db } from '@main/db/client';
 import { appSettings } from '@main/db/schema';
 import type { SessionpageLeg } from '@shared/core/sessions/sessions';
 import type { AcpPlatformInjection } from '@gugu/session-core/acp';
+import type { IAcpBehavior } from '@gugu/session-core/agents/plugins';
 import {
   setAcpSpawnResolver,
   setCatalogKeyResolver,
@@ -24,7 +25,7 @@ import {
 } from './harness-model-catalog';
 import { getPlugin } from './plugin-registry';
 import { scrubCodexProbeTrustEntries } from './codex-probe-trust-scrub';
-import { createLogger } from '../../../../lib/logger';
+import { createLogger } from '../../../../foundation/lib/logger';
 
 const log = createLogger('harness-model-catalog');
 
@@ -44,17 +45,11 @@ export function wireHarnessModelCatalog(): void {
   if (wired) return;
   wired = true;
 
-  // 探针必须用**跑会话的那座桥**去探(#5050):桥入口由宿主按插件的 `acp.bridge` 声明解析,
-  // 探针与会话都从 `AgentRunContext.acpAdapterEntry` 取同一个值(#6394),见下面的 resolveHarnessModelCatalogSpawn。
-
-  // 起法完全交给插件自己声明的 `acp.buildSpawn` —— 它知道该用 adapter 包还是 harness 二进制
-  // 原生 ACP、该注入哪些环境变量（CLAUDE_CODE_EXECUTABLE / GUGU_CODEX_BIN …）;桥的入口由宿主按 `acp.bridge` 声明解析好递进去。
-  // ❌ 探测这边不复制任何一家的知识：复制一次就是又开一张会漂的表。
+  // #5050/#6394 探针走会话实际使用的 AgentRunContext.acpAdapterEntry，插件负责启动方式和环境。
   setAcpSpawnResolver(resolveHarnessModelCatalogSpawn);
 
-  // 「这一趟会跑哪一份东西」—— 与真起进程走**同一个**解析器(`resolveLocalAcpSpawnContext`),
-  // 所以它认的身份和会话实际跑的那一份恒等;❌ 这边不另写一份「哪些东西算身份」的判据,
-  // 复制一次就是又开一张会漂的表。
+  // 目录身份与会话启动都由 resolveLocalAcpSpawnContext 解析。
+  // ❌ A separate identity resolver would let the probed catalog drift from the adapter and credentials actually used to start the session.
   setSpawnIdentityResolver(resolveHarnessSpawnIdentity);
 
   // 按腿分缓存只看声明(#6246):腿的配置根不同的家才分,其余两条腿共用一份 —— 否则每家多冷启一次。
@@ -62,11 +57,7 @@ export function wireHarnessModelCatalog(): void {
 
   setCatalogStore({
     read: async () => {
-      const [row] = await db
-        .select()
-        .from(appSettings)
-        .where(eq(appSettings.key, STORAGE_KEY))
-        .execute();
+      const [row] = await db.select().from(appSettings).where(eq(appSettings.key, STORAGE_KEY)).execute();
       if (!row) return {};
       try {
         const parsed: unknown = JSON.parse(row.value);
@@ -117,7 +108,7 @@ export function wireHarnessModelCatalog(): void {
  * ❌ 不走 `buildSpawn`:那要一个 cwd,而 cwd 每趟都是新建的临时目录、并不是身份的一部分。
  * 解析不出来(没装 / 运行时版本不兼容)返回 `null`,由调用方退回 TTL。
  */
-export async function resolveHarnessSpawnIdentity(
+async function resolveHarnessSpawnIdentity(
   pluginId: string,
   leg: SessionpageLeg
 ): Promise<string | null> {
@@ -144,14 +135,13 @@ export async function resolveHarnessSpawnIdentity(
  */
 let codexProbeTrustScrub: Promise<void> | null = null;
 function scrubCodexProbeTrustOnce(env: Record<string, string | undefined>): Promise<void> {
-  codexProbeTrustScrub ??= scrubCodexProbeTrustEntries(env)
+  return codexProbeTrustScrub ??= scrubCodexProbeTrustEntries(env)
     .then((removed) => {
       if (removed > 0) log.info({ removed }, 'removed stale gugu model-probe trust entries from codex config');
     })
     .catch((error: unknown) => {
       log.warn({ error: String(error) }, 'could not scrub gugu model-probe trust entries from codex config');
     });
-  return codexProbeTrustScrub;
 }
 
 /** Catalog-only resolution. It never records startup diagnostics. */
@@ -162,7 +152,7 @@ export async function resolveHarnessModelCatalogSpawn(
   /** 第二遍探测的占位平台载荷(codex 那族的信封);第一遍没有。 */
   probePlatform?: AcpPlatformInjection
 ): Promise<AcpSpawnSpec | 'not-found' | null> {
-  let plugin;
+  let plugin: ReturnType<typeof getPlugin>;
   try {
     plugin = getPlugin(pluginId);
   } catch {
@@ -172,7 +162,7 @@ export async function resolveHarnessModelCatalogSpawn(
   if (plugin.capabilities.acp.kind !== 'supported' || !acp) return null;
 
   const { resolveLocalAcpSpawnContext } = await import('../acp/transport/local-acp-process-host');
-  const { cli, agentEnv, runContext } = await resolveLocalAcpSpawnContext(pluginId);
+  const { cli, agentEnv, runContext, harnessVersion } = await resolveLocalAcpSpawnContext(pluginId);
   if (pluginId === 'codex') await scrubCodexProbeTrustOnce(agentEnv);
   const spawn = acp.buildSpawn({
     cwd,
@@ -184,7 +174,7 @@ export async function resolveHarnessModelCatalogSpawn(
     ...(runContext.acpAdapterEntry ? { adapterEntry: runContext.acpAdapterEntry } : {}),
   });
   // `cwd` is the probe's own scratch directory, removed when the probe ends.
-  const overlay = acp.catalogProbeOverlay?.(cwd);
+  const overlay = acp.catalogProbeOverlay?.(cwd, harnessVersion);
   for (const file of overlay?.files ?? []) await writeFile(file.path, file.content, { mode: 0o600 });
   return {
     command: spawn.command,
@@ -204,6 +194,15 @@ export async function resolveHarnessModelCatalogSpawn(
       providerEnv: spawn.env,
       hostInjections: [legConfigRootEnv(pluginId, leg)],
     }),
+    ...catalogModelSignals(acp, pluginId),
+  };
+}
+
+function catalogModelSignals(acp: IAcpBehavior, pluginId: string): Pick<
+  AcpSpawnSpec,
+  'sessionMeta' | 'modelsInConfigUpdate' | 'modelSource' | 'authenticateWhenAdvertised' | 'readSignIn'
+> {
+  return {
     ...(acp.catalogProbeSessionMeta ? { sessionMeta: acp.catalogProbeSessionMeta } : {}),
     ...(acp.catalogModelsInConfigUpdate ? { modelsInConfigUpdate: true } : {}),
     ...(acp.catalogModelSource ? { modelSource: acp.catalogModelSource } : {}),
@@ -214,7 +213,7 @@ export async function resolveHarnessModelCatalogSpawn(
 
 async function readSignIn(pluginId: string) {
   const { readAgentAuthStatus } = await import('@main/core/agent-config/runtime-process/host');
-  return readAgentAuthStatus(pluginId).catch((error) => {
+  return readAgentAuthStatus(pluginId).catch((error: unknown) => {
     log.warn({ pluginId, error: String(error) }, 'model catalog: sign-in reading failed');
     return null;
   });
@@ -236,7 +235,7 @@ function legConfigRootEnv(pluginId: string, leg: SessionpageLeg): Record<string,
  * 目录缓存键:两条腿读的配置根不同(声明了 `acpConfigRoot`)才按腿分开,否则一家一份(#6246)。
  * 未知插件交给探针自己报 `not-installed`,这里不先判。
  */
-export function harnessCatalogKey(pluginId: string, leg: SessionpageLeg): string {
+function harnessCatalogKey(pluginId: string, leg: SessionpageLeg): string {
   let declaresLegRoot = false;
   try {
     declaresLegRoot = !!getPlugin(pluginId).capabilities.sessionBundle.acpConfigRoot;

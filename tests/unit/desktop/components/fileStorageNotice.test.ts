@@ -2,7 +2,7 @@
 import { act, createElement, Fragment } from 'react'
 import { focusManager, notifyManager, onlineManager } from '@tanstack/react-query'
 import { toast } from 'sonner'
-import { persistentNotices, dismissNotice } from '../../../../apps/desktop/src/lib/notices'
+import { persistentNotices, dismissNotice, noticeText } from '../../../../apps/desktop/src/lib/notices'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { chat, createReactHarness, message, renderWithAppProviders } from '../../../support/testHarness'
 import type { ChatItem, MessageItem } from '@gugu/core/shared/types/chat'
@@ -54,7 +54,7 @@ describe('group manager storage notice', () => {
     await tick()
   }
   // The storage warning is a persistent notice: it lives in the banner slot (lib/notices), not in the toast strip.
-  const shown = () => persistentNotices.read().find((banner) => banner.title?.startsWith('attachmentView.storage'))
+  const shown = () => persistentNotices.read().find((banner) => noticeText(banner.title)?.startsWith('attachmentView.storage'))
   const attachment = (id: string) => message({ chat_id: chatId, id, content_type: 'attachment' })
 
   it.each(['owner', 'admin'] as const)('reads only the existing metadata RPC as the actual %s account', async role => {

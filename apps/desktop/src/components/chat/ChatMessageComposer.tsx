@@ -18,7 +18,7 @@ import { useTheme } from '../../store/theme'
 import { useMobileShell } from '../../hooks/useMobileShell'
 import { useInChatSlot, useChatSlotProjectName } from '../../lib/shellSlots'
 import { sessionComposerDockedWidthClassName } from '../../session/renderer/features/sessions/session-composer-styles'
-import { useChatTaskDrop } from './useChatTaskDrop'
+import { useChatSessionDrop } from './useChatSessionDrop'
 import { translateSessionMessage } from '../../session/renderer/localization/locale-store'
 import { useDraftAttachmentPreview } from './useDraftAttachmentPreview'
 import { useChatDraft, makePendingAttachment, revokeAttachmentPreviewUrls } from './useChatDraft'
@@ -36,6 +36,8 @@ import type { ChatMessageComposerProps } from './chatComposerModels'
 import { AgentConversationComposer } from '@renderer/lib/chat/agent-conversation-view'
 import { useAttachmentFileSelection } from '@/hooks/useAttachmentFileSelection'
 import { useGroupMentionHint } from './useGroupMentionHint'
+import { useComposerNotification } from './useComposerNotification'
+import { ComposerNotificationControl } from './ComposerNotificationControl'
 import { usePromptLibrary } from '@renderer/features/library/prompts/use-prompt-library'
 import { promptSlashItems } from '@renderer/features/library/prompts/prompt-slash-items'
 import './group-mention-hint.css'
@@ -100,7 +102,7 @@ export const ChatMessageComposer = observer(function ChatMessageComposer(props: 
     }))])
     return picked
   }, [fileSelection, setAttachments])
-  const { dataDropTypes, onDataDropped, onDirectoriesDropped, invitation } = useChatTaskDrop({ chatId, isGroupChat: isGroupChat && !mobile, groupMembers, provider: mentionProvider, editorApiRef, enabled: !hidden && !disabled, attachFiles: enqueueFiles })
+  const { dataDropTypes, onDataDropped, onDirectoriesDropped, invitation } = useChatSessionDrop({ chatId, isGroupChat: isGroupChat && !mobile, groupMembers, provider: mentionProvider, editorApiRef, enabled: !hidden && !disabled, attachFiles: enqueueFiles })
   // 照片 / 拍摄先原样进附件区,压完按 id 换成压缩件:这期间发送、删除、切会话都找不到这个 id,换不到别处去。
   const enqueuePhotos = useCallback((files: File[], recentPhotoId?: string) => {
     for (const { file, id } of enqueueFiles(files, recentPhotoId)) {
@@ -118,7 +120,7 @@ export const ChatMessageComposer = observer(function ChatMessageComposer(props: 
     if (!previous) return
     revokeAttachmentPreviewUrls([previous])
     setAttachments((pending) => pending.map((item) => item.id === id
-      ? { ...makePendingAttachment(file, id), recentPhotoId: item.recentPhotoId } : item))
+      ? { ...makePendingAttachment(file, id), recentPhotoId: item.recentPhotoId, readOnly: item.readOnly } : item))
     if (caption) editorApiRef.current?.insertText(caption, 'end')
     if (previous.photo) void compressPhoto(file).then((compressed) => { if (compressed !== file) setAttachments((pending) => pending.map((item) => item.id === id && item.file === file ? { ...item, file: compressed, photo: { original: file, compressed } } : item)) })
   }
@@ -161,6 +163,7 @@ export const ChatMessageComposer = observer(function ChatMessageComposer(props: 
     previewUrl: attachment.previewUrl ?? undefined, mimeType: attachment.file.type, meta: formatAttachmentSize(attachment.file.size),
     hasLocalPreview: mobile,
     imageQuality: attachment.photo && (attachment.file === attachment.photo.compressed ? 'compressed' : 'original'),
+    readOnly: attachment.readOnly === true,
   }))
   const onMentionInsert = (item: MentionItem) => {
     const pick = pickOf(item)
@@ -170,6 +173,10 @@ export const ChatMessageComposer = observer(function ChatMessageComposer(props: 
   const { hint, ...hintEvents } = useGroupMentionHint({ accountId: currentUserId, chatId, members: recallMembers, text,
     enabled: !mobile && !!isGroupChat && !props.conversation && !disabled && !sending && !hidden && !takenOver && !whisperTarget,
     editor: editorApiRef, input: inputRef })
+  const notification = useComposerNotification({ enabled: !!isGroupChat && !props.conversation && !disabled && !sending && !hidden && !takenOver && !whisperTarget,
+    text, chatId, currentUserId, members: groupMembers, mentionMembers: members, agents: props.groupAgents, rules: props.groupNotificationRules,
+    mentionIds: activeTargets.map(target => target.userId), reply: quoteContent ? { messageId: quoteContent.messageId, senderId: quoteContent.source?.sender_user_id } : null,
+    annotations: annotationDraft?.items })
   const editorOptions = { inputTestId: AUTOMATION_TEST_IDS.chatComposer,
     inputRef: receiveInput, clearOnSubmit: false, enterBehavior: mobile ? 'newline' as const : 'submit' as const, emptyHint: hint }
   // `/`: the person's prompts and their Apps' (prompt-slash-items.ts, the session composer's same list) — the chat's `/` had nothing.
@@ -196,6 +203,10 @@ export const ChatMessageComposer = observer(function ChatMessageComposer(props: 
           attachments={composerAttachments} onViewAttachment={draftPreview.open} onAttachmentsChange={(next) => { const kept = attachments.filter((file) => next.some((item) => item.id === file.id)); revokeAttachmentPreviewUrls(attachments.filter((file) => !kept.includes(file))); setAttachments(kept) }}
           attachmentExtra={annotationConversation && annotationDraft?.items.length ? <AnnotationTray conversation={annotationConversation} onSend={() => { void handleSend() }} enabled={!disabled && !sending && !hidden && !takenOver} /> : null}
           onAttachmentQualityChange={(id) => setAttachments((pending) => pending.map((item) => item.id === id && item.photo ? { ...item, file: item.file === item.photo.compressed ? item.photo.original : item.photo.compressed } : item))}
+          onAttachmentReadOnlyChange={(id) => setAttachments((pending) => pending.map((item) => item.id === id ? { ...item, readOnly: !item.readOnly } : item))}
+          beforeSubmit={<ComposerNotificationControl key={chatId} preview={notification} userId={currentUserId} onMention={member => editorApiRef.current?.insertMention({
+            id: member.id, label: member.name, name: member.name, role: member.type, kind: 'custom',
+          })} />}
           toolbarExtra={mobile
             ? <IconButton shape="pill" size="md" title={t('composer.attach')} aria-label={t('composer.attach')} aria-expanded={attachOpen} disabled={disabled} data-testid="chat-composer-attach-menu"
           data-phone-attachment=""

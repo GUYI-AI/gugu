@@ -5,7 +5,7 @@ import { customComposerOptions, ownModelTag } from './custom-model-options';
 import { useAgentAuthStatus } from '@renderer/lib/stores/use-agent-auth-status';
 import { subscriptionPlan } from '@renderer/features/settings/subscriptions/subscription-queries';
 import { subscriptionPlans } from '@gugu/session-core/models/provider-presets';
-import { customModelOptionId, type CustomModelRef } from '@gugu/session-core/models/custom-model';
+import { customModelOptionId, nativeModelMenuOptions, runtimeModelId, type CustomModelConnection, type CustomModelRef } from '@gugu/session-core/models/custom-model';
 import { useMemo } from 'react';
 import { vendorName } from '@/i18n/vendorName';
 import type { ComposerModelOption } from '@gugu/session-ui/react/components';
@@ -19,40 +19,25 @@ import { PLATFORM_GROUP_HEADING_KEY } from '@/session/shared/platform-model-labe
 import { composerModelOptions, type PlatformModelRow } from './platform-model-options';
 import { modelProviderIcon } from './model-provider-icon';
 import { billingLinksAvailable } from '@/lib/appLinks';
-import { openDashboard } from '@/lib/openDashboard';
+import { openDashboard } from '@/lib/session/openDashboard';
 import type { ComposerModelUpgrade } from '@gugu/session-ui/react/components';
 import { openShellSettings } from '@renderer/lib/open-shell-settings';
 import { platform } from '@/platform';
 
 /**
- * @@@composer-model-assembly —— **模型下拉的装配只有这一份**。
- *
- * 三个入口(新建会话页 `initial-session-section`、会话页 `acp-chat-panel`、终端会话 `terminal-model-menu`)
- * 点开的是同一张卡:一张平的清单,咕咕的模型在前、不带标签;用户自己配的每行带标签说是谁的
- * (Coding Plan 写家名、按量 key 写域名,owner 11-19 / 11-25)。组头与顶上的厂商筛选块都已撤。
- *
- * ⚠️ 从前这两处**各自手搓这段参数**,于是同一个下拉已经开始两种长相:新建页取不到 agent 名
- * 时兜底成 `'agent'`(组头照在),会话页那份写的是 `providerId ? … : null`(**组头整个消失**)。
- * 渲染出来一时看不出,因为常态下 providerId 都在 —— 这类漂移正是「两份卡」的起点。
- * ⇒ 装配收在这里,两处只递数据。❌ 别再在调用点自己拼 `ownTierLabel` / `icon`。
- *
- * 这个 hook 碰 React 与 i18n,所以**不能**并进 `platform-model-options.ts`:那个模块被黑盒
- * e2e 直接引用,必须保持无 React、无 i18n。分工是「它算合并,这里配翻译与图标」。
- *
- * 两处**唯一合法的差别是喂进来的数据**:新建页喂 harness 静态目录,会话页喂活会话自报的清单
- * (会话里能不能切,是调用点在拿到结果之后另判的,见 @@@session-options-disabled)。
- *
- * 装配还管**读回**:下面那两个函数把「这条 option id 是哪一路」与「这一路该高亮哪条 id」
- * 收在这里。id 是这份装配铸的(`composerModelOptions` 给平台条目加前缀),❌ 那就别让调用点
- * 各自再解一遍前缀 —— 第二处解码就是第二份分流,而它们会各自被改。判据在
- * `composer-model-assembly.test.ts` ③。
+ * @@@composer-model-assembly — desktop creation, live/terminal sessions and phone menus share this assembly.
+ * Settings owns a managed native API configuration; subscriptions retain their native catalog. The policy itself
+ * lives in session-core so child-agent discovery uses it too. Platform billing stays separate, and a running
+ * selection can remain named without being offered again. These helpers format options and IDs, never change
+ * the running session's connection. Regression coverage: tests/unit/mobile/sessionModelMenu.test.ts.
  */
 export function useComposerModelOptions(
   harnessOptions: Record<string, ComposerModelOption> | null,
   platformModels: PlatformModelOption[],
   providerId: string | null | undefined,
   /** 会话正在用的平台模型:要会员或被关掉了也照列(见 `composerModelOptions`)。新建页没有。 */
-  currentPlatformModelId?: string | null
+  currentPlatformModelId?: string | null,
+  currentOptionId?: string | null
 ): Record<string, ComposerModelOption> | null | undefined {
   const { translate } = useSessionMessages();
   const agents = useAgents();
@@ -77,19 +62,18 @@ export function useComposerModelOptions(
   return useMemo(
     () => {
       if (agentName === null) return undefined;
-      const base = assembleComposerModelOptions(harnessOptions, platformModels, agentName, translate, currentPlatformModelId, ownTag);
-      if (!providerId) return base;
-      const options = records && customComposerOptions(records, agent, translate, platform.capabilities.modelSettings ? machine : undefined);
-      if (!records || error) {
-        return { ...base, ...options, 'custom-models-status': {
+      const options = assembleComposerModelOptions(harnessOptions, platformModels, agentName, translate, currentPlatformModelId, ownTag,
+        records && { connections: records, agent, repairMachine: platform.capabilities.modelSettings ? machine : undefined, currentOptionId });
+      if (providerId && (!records || error)) {
+        return { ...options, 'custom-models-status': {
           name: translate(error ? 'customModels.listFailed' : 'customModels.loading'),
           disabled: true,
           disabledReason: error ? translate('customModels.retryInSettings') : undefined,
         } };
       }
-      return base || Object.keys(options ?? {}).length ? { ...base, ...options } : null;
+      return options;
     },
-    [harnessOptions, platformModels, translate, agentName, currentPlatformModelId, ownTag, records, error, agent, providerId, machine]
+    [harnessOptions, platformModels, translate, agentName, currentPlatformModelId, currentOptionId, ownTag, records, error, agent, providerId, machine]
   );
 }
 
@@ -106,14 +90,26 @@ export function assembleComposerModelOptions(
   translate: Translate = translateSessionMessage,
   currentPlatformModelId?: string | null,
   /** 用户自己那档的标签(`ownModelTag`)。不给 = 不贴。 */
-  ownTag?: string | null
+  ownTag?: string | null,
+  custom?: {
+    connections: readonly CustomModelConnection[];
+    agent: Parameters<typeof customComposerOptions>[1];
+    repairMachine?: string | null;
+    currentOptionId?: string | null;
+  }
 ): Record<string, ComposerModelOption> | null {
-  return composerModelOptions(
-    harnessOptions,
+  const base = composerModelOptions(
+    custom ? nativeModelMenuOptions(custom.agent?.id, custom.connections, harnessOptions) : harnessOptions,
     platformModels,
     { ownTierLabel: composerTierLabel('own', agentName, translate), icon: modelProviderIcon, providerName: vendorName, ownTag },
     currentPlatformModelId
   );
+  const options = { ...base, ...(custom && customComposerOptions(custom.connections, custom.agent, translate, custom.repairMachine)) };
+  const current = custom?.currentOptionId;
+  // A running selection remains named in the trigger even when Settings no longer offers it.
+  if (current && !options[current]) options[current] = { ...harnessOptions?.[current],
+    name: harnessOptions?.[current]?.name ?? runtimeModelId(current) ?? current, hiddenFromPicker: true };
+  return Object.keys(options).length ? options : null;
 }
 
 /** 一档的组头。某一档空着、清单里没有条目可带组头时(手机新建页要写「这一组为什么空」),也取这一份。 */

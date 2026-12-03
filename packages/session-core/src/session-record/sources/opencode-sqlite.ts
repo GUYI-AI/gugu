@@ -13,7 +13,8 @@ import {
   type SessionRecordSourceOptions,
   toolCallStart,
   toolCallResult,
-  toolKindTable
+  toolKindTable,
+  failedBoundary,
 } from './shared';
 import { SqlitePollSource, openSessionDb } from './sqlite-db';
 
@@ -72,13 +73,46 @@ class OpencodeSqliteSource extends SqlitePollSource<SessionRecordLocator> {
     this.filterArgs = agentId ? [agentId] : [];
   }
 
+  /**
+   * Which generation of opencode's tables holds this session, by the table it was found in, never by version number:
+   * a 1.x database that OpenCode 2.x has opened keeps its 1.x sessions in `session` and adds `session_v2` beside it.
+   */
+  private generation: 'v1' | 'v2' = 'v1';
+
   protected open(): { db: Database.Database; dbPath: string } {
-    return openSessionDb({
+    const opened = openSessionDb({
       name: 'opencode',
       dbPaths: [...this.locator.roots, ...channelDbPaths(this.locator.channelDbs)],
-      table: 'session',
+      tables: ['session_v2', 'session'],
       sessionId: this.locator.providerSessionId
     });
+    this.generation = opened.table === 'session_v2' ? 'v2' : 'v1';
+    if (this.generation === 'v2' && this.locator.agentId) {
+      throw new Error(`opencode 2.x tables carry no agent_id; cannot read only agent ${this.locator.agentId}`);
+    }
+    return opened;
+  }
+
+  /**
+   * One read of the session's rows, as the 1.x `message` / `part` rows the decoder below knows. `since` = the
+   * watermark of a tail read; without it, the whole session.
+   */
+  private select(since?: number): { messages: MessageRow[]; parts: PartRow[] } {
+    const db = this.db!;
+    const id = this.locator.providerSessionId;
+    if (this.generation === 'v2') return selectV2(db, id, since);
+    const tail = since === undefined ? '' : ' and time_updated >= ?';
+    const tailArgs = since === undefined ? [] : [since];
+    const messages = db.prepare(
+      'select id, time_created, time_updated, data from message ' +
+        `where session_id = ?${tail}${this.messageFilter} order by time_created, id`
+    ).all(id, ...tailArgs, ...this.filterArgs) as MessageRow[];
+    const parts = db.prepare(
+      'select id, message_id, time_created, time_updated, data from part ' +
+        `where session_id = ?${tail}${this.partFilter} ` +
+        `order by ${since === undefined ? '' : 'time_updated, '}time_created, id`
+    ).all(id, ...tailArgs, ...this.filterArgs) as PartRow[];
+    return { messages, parts };
   }
 
   protected read(first: boolean): void {
@@ -94,14 +128,7 @@ class OpencodeSqliteSource extends SqlitePollSource<SessionRecordLocator> {
     }
     // `>=` 而不是 `>`:同一毫秒里写进来的行会被 `>` 整批漏掉，而「漏掉的那条正好是最后一条」
     // 在界面上就是永远差最后一句。重复读回来的行由 signature 挡住，代价只是一次字符串比对。
-    const messages = this.db!.prepare(
-      'select id, time_created, time_updated, data from message ' +
-        `where session_id = ? and time_updated >= ?${this.messageFilter} order by time_created, id`
-    ).all(this.locator.providerSessionId, this.watermark, ...this.filterArgs) as MessageRow[];
-    const parts = this.db!.prepare(
-      'select id, message_id, time_created, time_updated, data from part ' +
-        `where session_id = ? and time_updated >= ?${this.partFilter} order by time_updated, time_created, id`
-    ).all(this.locator.providerSessionId, this.watermark, ...this.filterArgs) as PartRow[];
+    const { messages, parts } = this.select(this.watermark);
     this.absorb(messages, parts);
   }
 
@@ -126,14 +153,7 @@ class OpencodeSqliteSource extends SqlitePollSource<SessionRecordLocator> {
   }
 
   private readAll(): void {
-    const messages = this.db!.prepare(
-      'select id, time_created, time_updated, data from message ' +
-        `where session_id = ?${this.messageFilter} order by time_created, id`
-    ).all(this.locator.providerSessionId, ...this.filterArgs) as MessageRow[];
-    const parts = this.db!.prepare(
-      'select id, message_id, time_created, time_updated, data from part ' +
-        `where session_id = ?${this.partFilter} order by time_created, id`
-    ).all(this.locator.providerSessionId, ...this.filterArgs) as PartRow[];
+    const { messages, parts } = this.select();
     this.revertMarker = this.readRevertMarker();
     this.hidden = hiddenByRevert(this.revertMarker, messages, parts);
     this.absorb(messages, parts);
@@ -141,9 +161,10 @@ class OpencodeSqliteSource extends SqlitePollSource<SessionRecordLocator> {
 
   private readRevertMarker(): string | null {
     // The column is the one opencode itself writes; a database without it has never been reverted.
-    this.hasRevertColumn ??= (this.db!.prepare('pragma table_info(session)').all() as Array<{ name: string }>).some(column => column.name === 'revert');
+    const table = this.generation === 'v2' ? 'session_v2' : 'session';
+    this.hasRevertColumn ??= (this.db!.prepare(`pragma table_info(${table})`).all() as Array<{ name: string }>).some(column => column.name === 'revert');
     if (!this.hasRevertColumn) return null;
-    const row = this.db!.prepare('select revert from session where id = ?').get(this.locator.providerSessionId) as { revert?: string | null } | undefined;
+    const row = this.db!.prepare(`select revert from ${table} where id = ?`).get(this.locator.providerSessionId) as { revert?: string | null } | undefined;
     return row?.revert ?? null;
   }
   private hasRevertColumn: boolean | undefined;
@@ -206,10 +227,12 @@ class OpencodeSqliteSource extends SqlitePollSource<SessionRecordLocator> {
     const cached = this.roles.get(messageId);
     if (cached) return cached;
     if (!this.db) return null;
-    const row = this.db.prepare('select data from message where id = ?').get(messageId) as
-      | { data: string }
-      | undefined;
-    const role = row ? parseJson(row.data)?.role : undefined;
+    const role = this.generation === 'v2'
+      ? (this.db.prepare('select type from session_message where id = ?').get(messageId) as { type?: string } | undefined)?.type
+      : (() => {
+          const row = this.db!.prepare('select data from message where id = ?').get(messageId) as { data: string } | undefined;
+          return row ? parseJson(row.data)?.role : undefined;
+        })();
     if (role !== 'user' && role !== 'assistant') return null;
     this.roles.set(messageId, role);
     return role;
@@ -269,10 +292,14 @@ class OpencodeSqliteSource extends SqlitePollSource<SessionRecordLocator> {
     const key = emissions === 0 ? `opencode:${row.id}` : `opencode:${row.id}#${emissions}`;
     this.parts.set(row.id, { emittedText: text, signature, emissions: emissions + 1 });
 
-    const messageId = `opencode:${row.id}`;
+    // The agent's own message ids, as its ACP agent streams them live (opencode 1.19.6 `handlePartDelta`): reasoning by
+    // its part id, the agent's text by its message id, so the record's copy of a turn shares them with the runtime's
+    // (`identityKeys`, `HostPrompts.nameOf`). ACP never sees the person's message id; their parts keep their own.
     const event: NormalizedEvent = type === 'reasoning'
-      ? { kind: 'thinking', messageId, text: delta }
-      : { kind: 'message', role: this.roleOf(row.message_id) === 'user' ? 'user' : 'assistant', messageId, text: delta };
+      ? { kind: 'thinking', messageId: row.id, text: delta }
+      : this.roleOf(row.message_id) === 'user'
+        ? { kind: 'message', role: 'user', messageId: `opencode:${row.id}`, text: delta }
+        : { kind: 'message', role: 'assistant', messageId: row.message_id, text: delta };
     return { key, at: row.time_created, event };
   }
 
@@ -329,7 +356,10 @@ function settledOf(data: Record<string, unknown>): Settled | null {
   const at = typeof value === 'number' && Number.isFinite(value) ? value : undefined;
   const stamp = at !== undefined ? { at } : {};
   const error = asRecord(data.error);
-  if (error) return { ...stamp, boundary: error.name === 'MessageAbortedError' ? { kind: 'turn_aborted' } : { kind: 'turn_failed' } };
+  if (error) {
+    const said = asRecord(error.data);
+    return { ...stamp, boundary: error.name === 'MessageAbortedError' ? { kind: 'turn_aborted' } : failedBoundary(said?.message, said?.statusCode) };
+  }
   if (at === undefined || data.finish === 'tool-calls') return null;
   return { ...stamp, boundary: { kind: 'turn_end', stopReason: data.finish === 'length' ? 'max_tokens' : 'end_turn' } };
 }
@@ -339,8 +369,9 @@ function settledOf(data: Record<string, unknown>): Settled | null {
  *
  * ⚠️ 一律追加到批尾是**不行**的：首轮整份读会把整个会话装进一批，那样所有边界都排在
  * 最后一条 part 之后 —— 第一条关掉的是最后一轮，剩下的成了空操作，中间那些轮的结局就丢了。
- * 这一批里没有任何 part 的已完成消息（它的 part 在更早一批里读过了）排在批尾，
- * 那是它相对本批内容唯一说得通的位置。
+ * 这一批里没有任何 part 的已完成消息（它的 part 在更早一批里读过了，或者它压根没有 part:
+ * 2.x 里请求被拒的那条 assistant 消息就只有一个 error）按它了结的时刻排：紧跟本批里不晚于它的最后一条内容；
+ * 没有时刻的排在批尾。一律排批尾会让它关掉同一批里后来那一轮。
  */
 function withBoundaries(
   entries: RecordEntry[],
@@ -363,12 +394,29 @@ function withBoundaries(
     else afterIndex.set(index, [item]);
   }
   const boundaryOf = (item: Item): RecordEntry => boundaryEntry(`opencode:${item.messageId}`, item.at, item.boundary);
-  const out: RecordEntry[] = [];
+  const before: Item[] = [];
+  const atEnd: Item[] = [];
+  for (const item of trailing) {
+    const at = item.at;
+    if (at === undefined) {
+      atEnd.push(item);
+      continue;
+    }
+    const index = entries.findLastIndex(entry => entry.at !== undefined && entry.at <= at);
+    if (index < 0) {
+      before.push(item);
+      continue;
+    }
+    const bucket = afterIndex.get(index);
+    if (bucket) bucket.push(item);
+    else afterIndex.set(index, [item]);
+  }
+  const out: RecordEntry[] = before.map(boundaryOf);
   for (let i = 0; i < entries.length; i += 1) {
     out.push(entries[i]);
     for (const item of afterIndex.get(i) ?? []) out.push(boundaryOf(item));
   }
-  for (const item of trailing) out.push(boundaryOf(item));
+  for (const item of atEnd) out.push(boundaryOf(item));
   return out;
 }
 
@@ -402,7 +450,7 @@ function mapToolStatus(status: unknown): NormalizedToolStatus {
 }
 
 /** opencode 的工具名是小写动词。名单外一律 'other'，理由同 claude 侧。 */
-const opencodeToolKind = toolKindTable({ read: ['read'], edit: ['edit', 'write', 'patch'], execute: ['bash'], search: ['grep', 'glob', 'list'], fetch: ['webfetch'] });
+const opencodeToolKind = toolKindTable({ read: ['read'], edit: ['edit', 'write', 'patch'], execute: ['bash', 'shell'], search: ['grep', 'glob', 'list'], fetch: ['webfetch'] });
 
 /**
  * What opencode's revert marker takes out of the conversation, the way its own `SessionRevert.cleanup` will delete it
@@ -424,4 +472,97 @@ function hiddenByRevert(marker: string | null, messages: MessageRow[], parts: Pa
     if (cut >= 0) for (const row of own.slice(cut)) hidden.parts.add(row.id);
   }
   return hidden;
+}
+
+type V2MessageRow = { id: string; type: string; time_created: number; time_updated: number; data: string };
+type V2PartRow = { message_id: string; ordinal: number; type: string; call_id: string | null; time_created: number; time_updated: number; data: string };
+
+/**
+ * OpenCode 2.x (`@opencode/cli`) rows, read as the 1.x rows the decoder knows. Shapes as 2.4.3 writes them
+ * (gpu2 2026-12-01, `opencode acp` and `opencode run`):
+ * - `session_message.type` is the role (`user` / `assistant`; also `idle` and others, which are not conversation).
+ *   The person's words are on the message itself (`data.text`), not in a part.
+ * - `session_part` has no id: it is (`message_id`, `ordinal`). ACP streams reasoning as `<message id>:reasoning:<n>`,
+ *   so that is the part's id here too; the record then shares ids with the live stream, as on 1.x.
+ * - a tool part says `id` / `name` and keeps its output as `state.content` text blocks.
+ * - an error is `{ type, message, status }` on the assistant message.
+ * - a session 2.x migrated from the 1.x tables (2.4.3, first run on a 1.x database: `session_v2.version` is the 1.x
+ *   version) keeps each message's parts inline in `data.content`, in order, and has no `session_part` rows. The same
+ *   session stays in the 1.x `session` table; the 2.x copy is the one 2.x continues, so that is the one read.
+ */
+function selectV2(db: Database.Database, sessionId: string, since?: number): { messages: MessageRow[]; parts: PartRow[] } {
+  const tail = since === undefined ? '' : ' and time_updated >= ?';
+  const args = since === undefined ? [sessionId] : [sessionId, since];
+  const rows = db.prepare(
+    'select id, type, time_created, time_updated, data from session_message ' +
+      `where session_id = ? and type in ('user', 'assistant')${tail} order by seq`
+  ).all(...args) as V2MessageRow[];
+  const v2Parts = db.prepare(
+    'select message_id, ordinal, type, call_id, time_created, time_updated, data from session_part ' +
+      `where session_id = ?${tail} order by time_created, message_id, ordinal`
+  ).all(...args) as V2PartRow[];
+  const messages: MessageRow[] = [];
+  const parts: PartRow[] = [];
+  const withPartRows = new Set(v2Parts.map(row => row.message_id));
+  for (const row of rows) {
+    const data = parseJson(row.data);
+    messages.push({ ...row, data: data ? JSON.stringify(v1MessageData(row.type, data)) : row.data });
+    if (row.type === 'user' && data && typeof data.text === 'string') {
+      parts.push({
+        id: `${row.id}:text:user`, message_id: row.id, time_created: row.time_created, time_updated: row.time_updated,
+        data: JSON.stringify({ type: 'text', text: data.text }),
+      });
+    }
+    // Migrated from 1.x: the parts are inline. A message with part rows of its own is read from those.
+    const inline = data && Array.isArray(data.content) && !withPartRows.has(row.id) ? data.content : [];
+    inline.forEach((value: unknown, ordinal: number) => {
+      const part = asRecord(value);
+      const type = typeof part?.type === 'string' ? part.type : null;
+      if (!part || !type) return;
+      v2Parts.push({
+        message_id: row.id, ordinal, type, call_id: typeof part.id === 'string' ? part.id : null,
+        time_created: row.time_created, time_updated: row.time_updated, data: JSON.stringify(part),
+      });
+    });
+  }
+  for (const row of v2Parts) {
+    const data = parseJson(row.data);
+    parts.push({
+      id: `${row.message_id}:${row.type}:${row.ordinal}`, message_id: row.message_id,
+      time_created: row.time_created, time_updated: row.time_updated,
+      data: data ? JSON.stringify(row.type === 'tool' ? v1ToolData(row, data) : data) : row.data,
+    });
+  }
+  // The person's message sits before the agent's parts of the same turn, as its time says.
+  const key = since === undefined ? (row: PartRow) => row.time_created : (row: PartRow) => row.time_updated;
+  parts.sort((a, b) => key(a) - key(b) || a.time_created - b.time_created);
+  return { messages, parts };
+}
+
+function v1MessageData(type: string, data: Record<string, unknown>): Record<string, unknown> {
+  const error = asRecord(data.error);
+  if (!error) return { ...data, role: type };
+  const name = typeof error.type === 'string' && /abort/i.test(error.type) ? 'MessageAbortedError' : error.type;
+  return { ...data, role: type, error: { name, data: { message: error.message, statusCode: error.status } } };
+}
+
+function v1ToolData(row: V2PartRow, data: Record<string, unknown>): Record<string, unknown> {
+  const state = asRecord(data.state);
+  const content = Array.isArray(state?.content) ? state.content : [];
+  const text = content
+    .map(block => asRecord(block))
+    .filter(block => block?.type === 'text' && typeof block.text === 'string')
+    .map(block => block!.text as string)
+    .join('\n');
+  const error = state?.error;
+  return {
+    type: 'tool',
+    callID: typeof data.id === 'string' ? data.id : row.call_id ?? undefined,
+    tool: data.name,
+    state: {
+      ...state,
+      ...(content.length > 0 ? { output: text } : {}),
+      ...(error !== undefined ? { error: typeof error === 'string' ? error : asRecord(error)?.message ?? JSON.stringify(error) } : {}),
+    },
+  };
 }

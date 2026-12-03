@@ -88,9 +88,9 @@ it.runIf(enabled).each(['sessions', 'archived_sessions', 'missing'])("native res
     + line(2, 'response_item', { type: 'message', role: 'assistant', content: [{ type: 'output_text', text: 'I will remember it.' }] });
   const primary = `sessions/2026/11/19/rollout-2026-11-19T00-00-00-${taskId}.jsonl`;
   const ancestor = `${location === 'missing' ? 'sessions' : location}/rollout-2026-11-19T00-00-00-${parentId}.jsonl`;
-  const task = line(3, 'session_meta', meta(taskId, { thread_id: parentId, end_ordinal_exclusive: 3, end_byte_offset: Buffer.byteLength(parent) }))
+  const session = line(3, 'session_meta', meta(taskId, { thread_id: parentId, end_ordinal_exclusive: 3, end_byte_offset: Buffer.byteLength(parent) }))
     + line(4, 'response_item', { type: 'message', role: 'user', content: [{ type: 'input_text', text: 'Continue this task.' }] });
-  for (const [path, content] of [[primary, task], [ancestor, parent]]) {
+  for (const [path, content] of [[primary, session], [ancestor, parent]]) {
     if (location === 'missing' && path === ancestor) continue;
     await mkdir(dirname(join(home.userConfigRoot, path)), { recursive: true }); await writeFile(join(home.userConfigRoot, path), content);
   }
@@ -109,7 +109,7 @@ it.runIf(enabled).each(['sessions', 'archived_sessions', 'missing'])("native res
     expect(scan.rows).toHaveLength(0); expect(scan.blocked).toEqual([{ id: taskId, reason: 'missing-history' }]);
     // Negative native control deliberately installs the incomplete synthetic fixture; product import refused it above.
     await mkdir(dirname(join(home.configRoot, primary)), { recursive: true });
-    await writeFile(join(home.configRoot, primary), task);
+    await writeFile(join(home.configRoot, primary), session);
   }
   const sourceHash = hash(await readFile(join(home.userConfigRoot, primary)));
   let observed = false, requests = 0;
@@ -135,7 +135,7 @@ it.runIf(enabled).each(['sessions', 'archived_sessions', 'missing'])("native res
         .rejects.toThrow(/invalid paginated history lineage.*missing source rollout/);
       expect(requests).toBe(0);
       await writeFile(join(caseRoot, 'result.json'), JSON.stringify({ case: location, rejectedBeforeImport: true, nativeResumeRejected: true,
-        noTaskCreated: true, loopbackResponses: 0, upstreamCalls: 0 }));
+        noSessionCreated: true, loopbackResponses: 0, upstreamCalls: 0 }));
       return;
     }
     const resumed = await native.request('thread/resume', { threadId: taskId, excludeTurns: true });

@@ -12,7 +12,7 @@ export interface SessionState {
   ownerSessionId?: string;
 }
 
-export interface SessionOpenArgs {
+interface SessionOpenArgs {
   sessionId: string;
   ownerSessionId?: string;
 }

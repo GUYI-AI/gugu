@@ -10,10 +10,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
  * 1.19.6 / mimocode 0.1.15 with an uncached plugin configured (measured 2026-11-30): without `--pure` it stays silent
  * and never answers `initialize`; with `--pure` it answers at once.
  */
-const spawnContext = vi.hoisted(() => ({ cli: '' }))
+const spawnContext = vi.hoisted(() => ({ cli: '', version: '1.19.6' as string | null }))
 vi.mock('@main/db/client', () => ({ db: {} }))
 vi.mock('../../../../apps/desktop/electron/session/main/core/acp/transport/local-acp-process-host', () => ({
-  resolveLocalAcpSpawnContext: async () => ({ cli: spawnContext.cli, agentEnv: {}, runContext: { env: {} } }),
+  resolveLocalAcpSpawnContext: async (providerId: string) => {
+    const agentEnv = providerId === 'antigravity' ? { GEMINI_HOME: join(dir, 'managed-gemini') } : {}
+    return { cli: spawnContext.cli, agentEnv, runContext: { env: agentEnv }, harnessVersion: spawnContext.version }
+  },
 }))
 
 const {
@@ -28,11 +31,16 @@ const { resolveHarnessModelCatalogSpawn } = await import(
   '../../../../apps/desktop/electron/session/main/core/agents/harness-model-catalog-wiring'
 )
 
-const FAKE_OPENCODE = `#!${process.execPath}
-if (!process.argv.includes('--pure')) setInterval(() => {}, 1000); // installing plugins: silent, no answer
+/** OpenCode 2.x (2.4.3, gpu2 2026-12-01): `acp --pure` exits 1 with `Unrecognized flag: --pure`; without it, answers. */
+const V2_PRELUDE = `if (process.argv.includes('--pure')) { process.stderr.write('Unrecognized flag: --pure\\n'); process.exit(1); }
+const ready = true;`
+const V1_PRELUDE = `if (!process.argv.includes('--pure')) setInterval(() => {}, 1000); // installing plugins: silent, no answer
+const ready = process.argv.includes('--pure');`
+const fakeOpencode = (prelude: string) => `#!${process.execPath}
+${prelude}
 let buf = '';
 process.stdin.on('data', (c) => {
-  if (!process.argv.includes('--pure')) return;
+  if (!ready) return;
   buf += c.toString();
   let i;
   while ((i = buf.indexOf('\\n')) >= 0) {
@@ -48,6 +56,7 @@ process.stdin.on('data', (c) => {
   }
 });
 `
+const FAKE_OPENCODE = fakeOpencode(V1_PRELUDE)
 
 let dir: string
 
@@ -79,6 +88,38 @@ describe.skipIf(process.platform === 'win32')('opencode-family model-catalog pro
     const acp = getPlugin(pluginId).behavior.acp
     const spawn = acp?.buildSpawn({ cwd: dir, programs: {}, env: {}, cli: spawnContext.cli } as never)
     expect(spawn?.args).not.toContain('--pure')
-    expect(acp?.catalogProbeOverlay?.(dir).args).toEqual(['--pure'])
+    expect(acp?.catalogProbeOverlay?.(dir, '1.19.6').args).toEqual(['--pure'])
+  })
+})
+
+describe.skipIf(process.platform === 'win32')('OpenCode 2.x model-catalog probe', () => {
+  it('runs without --pure, which 2.x does not have, and reads the models', async () => {
+    spawnContext.version = '2.4.3'
+    await writeFile(spawnContext.cli, fakeOpencode(V2_PRELUDE))
+    try {
+      const state = await probeHarnessModelCatalog('opencode', 'acp')
+      expect(state).toMatchObject({ kind: 'ready', selected: 'opencode-go/deepseek-v4.1-flash' })
+    } finally {
+      spawnContext.version = '1.19.6'
+    }
+  })
+})
+
+describe('model-catalog spawn declarations', () => {
+  it('passes the native config update signal only for the harness that declares it', async () => {
+    const kiro = await resolveHarnessModelCatalogSpawn('kiro', 'acp', dir)
+    const opencode = await resolveHarnessModelCatalogSpawn('opencode', 'acp', dir)
+    expect(kiro).toMatchObject({ command: spawnContext.cli, modelsInConfigUpdate: true })
+    expect(opencode).toMatchObject({ command: spawnContext.cli })
+    expect(opencode).not.toHaveProperty('modelsInConfigUpdate')
+  })
+
+  it('projects the config-options source and advertised authentication declaration', async () => {
+    const declared = getPlugin('antigravity').behavior.acp?.authenticateWhenAdvertised
+    expect(declared).toBeDefined()
+    expect(await resolveHarnessModelCatalogSpawn('antigravity', 'acp', dir)).toMatchObject({
+      modelSource: 'config-options',
+      authenticateWhenAdvertised: declared,
+    })
   })
 })

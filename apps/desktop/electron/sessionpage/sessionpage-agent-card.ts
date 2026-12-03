@@ -12,9 +12,9 @@ import type { SessionShellAgentCard } from '../../src/session/shared/lib/ipc/she
 import { localAgentForSession } from './sessionpage-session-agent'
 
 // 线上形状与会话页壳口共用同一份定义(#5012),❌ 两边各抄一份再漂移。
-export type SessionpageAgentCard = SessionShellAgentCard
+type SessionpageAgentCard = SessionShellAgentCard
 
-export type SessionpageCanonicalIdentityReader = (
+type SessionpageCanonicalIdentityReader = (
   agentUserIds: readonly string[],
 ) => Promise<readonly { id: string; display_name: string }[]>
 

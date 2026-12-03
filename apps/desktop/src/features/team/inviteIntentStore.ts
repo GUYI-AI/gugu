@@ -1,22 +1,21 @@
 import { TeamApiError } from './errors'
+import { object, revision } from './readers'
 import { invitationSettled, readInvitationReceipt } from './invitation-receipt'
 import type { TeamInvitationReceipt } from './types'
 
 type Storage = Pick<globalThis.Storage, 'getItem' | 'setItem' | 'removeItem'>
 /** A resend names its seat; an invite only the address. */
-export interface TeamInviteResend { member_id: string; expected_revision: number }
-export interface TeamInviteIntent { email: string; role: 'member'; idempotency_key: string; receipt: TeamInvitationReceipt | null; resend?: TeamInviteResend }
+interface TeamInviteResend { member_id: string; expected_revision: number }
+interface TeamInviteIntent { email: string; role: 'member'; idempotency_key: string; receipt: TeamInvitationReceipt | null; resend?: TeamInviteResend }
 const listeners = new Set<() => void>()
 export const subscribeInviteIntents = (listener: () => void) => { listeners.add(listener); return () => { listeners.delete(listener) } }
 const publish = () => { for (const listener of listeners) listener() }
 const canonical = (email: string) => email.trim().toLowerCase()
+const inviteKey = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i
 const validEmail = (email: string) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)
 
-/**
- * Original commands and safe receipts only. Capability links never enter this store.
- * A command is kept only while its outcome is unknown, so a retry repeats it with the same key and creates nothing twice.
- * Once an answer settles it (`invitationSettled`: a receipt that says whether it was created, or a refusal without one), the command is dropped: the next send is a new one.
- */
+/** Keep unsettled commands and safe receipts so retries reuse the same key. */
+// Persist commands only while their outcome is unknown, using safe receipts. Capability links must remain out of this store.
 export function createTeamInviteIntentStore(storage: Storage, teamId: string, actorId: string, newKey: () => string = () => crypto.randomUUID()) {
   const scope = `gugu:team-invite:v1:${encodeURIComponent(teamId)}:${encodeURIComponent(actorId)}`
   const recordKey = (email: string) => `${scope}:${encodeURIComponent(canonical(email))}`
@@ -25,16 +24,20 @@ export function createTeamInviteIntentStore(storage: Storage, teamId: string, ac
   function decode(value: string | null, email: string): TeamInviteIntent | null {
     if (value === null) return null
     try {
-      const row = JSON.parse(value)
+      const row = object(JSON.parse(value), 'stored invitation')
       if (row.version !== 1 || row.team_id !== teamId || row.actor_id !== actorId || row.role !== 'member'
         || typeof row.email !== 'string' || !validEmail(row.email) || row.email !== row.email.trim()
-        || canonical(row.email) !== canonical(email) || typeof row.idempotency_key !== 'string'
-        || !/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(row.idempotency_key)
-        || row.resend !== undefined && (typeof row.resend?.member_id !== 'string' || !Number.isSafeInteger(row.resend.expected_revision)
-          || row.resend.expected_revision < 1)) throw new Error('Invalid invitation command')
+        || row.email.toLowerCase() !== canonical(email) || typeof row.idempotency_key !== 'string'
+        || !inviteKey.test(row.idempotency_key)) throw new Error('Invalid invitation command')
+      let resend: TeamInviteResend | undefined
+      if (row.resend !== undefined) {
+        const { member_id, expected_revision } = object(row.resend, 'stored resend')
+        const version = revision(expected_revision, 'expected_revision')
+        if (!version || typeof member_id !== 'string') throw new Error('Invalid invitation command')
+        resend = { member_id, expected_revision: version }
+      }
       return { email: row.email, role: 'member', idempotency_key: row.idempotency_key,
-        receipt: row.receipt === null ? null : readInvitationReceipt(row.receipt),
-        ...(row.resend ? { resend: { member_id: row.resend.member_id, expected_revision: row.resend.expected_revision } } : {}) }
+        receipt: row.receipt === null ? null : readInvitationReceipt(row.receipt), ...(resend ? { resend } : {}) }
     } catch { throw new TeamApiError('invitation_storage_unavailable') }
   }
   function save(command: TeamInviteIntent) {
@@ -45,7 +48,6 @@ export function createTeamInviteIntentStore(storage: Storage, teamId: string, ac
     try { storage.setItem(recordKey(command.email), value) } catch { throw new TeamApiError('invitation_storage_unavailable') }
     publish()
   }
-  /** Nothing left to repeat with this command's key. */
   function settle(email: string) {
     try {
       storage.removeItem(recordKey(email))
@@ -64,7 +66,6 @@ export function createTeamInviteIntentStore(storage: Storage, teamId: string, ac
         return command
       } catch { throw new TeamApiError('invitation_storage_unavailable') }
     },
-    /** The address's unsettled command, or a new one (a resend when `resend` names the seat). */
     prepare(email: string, resend?: TeamInviteResend) {
       if (!teamId || !actorId || !validEmail(email.trim())) throw new TeamApiError('invalid_request')
       const existing = decode(raw(email), email)
@@ -73,7 +74,6 @@ export function createTeamInviteIntentStore(storage: Storage, teamId: string, ac
       try { storage.setItem(activeKey, canonical(command.email)) } catch { throw new TeamApiError('invitation_storage_unavailable') }
       return command
     },
-    /** A refusal that came without a receipt and settles the command (see `invitationSettled`). */
     noteRefusal(email: string, key: string, error: unknown) {
       const command = decode(raw(email), email)
       if (!command || command.idempotency_key !== key) throw new TeamApiError('version_conflict')

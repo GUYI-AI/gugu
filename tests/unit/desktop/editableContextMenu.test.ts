@@ -2,17 +2,17 @@
 import type { App, BrowserWindow, ContextMenuParams, WebContents, WebFrameMain } from 'electron'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { registerFileViewerMenus } from '../../../apps/desktop/electron/file-viewer-context-menu'
-import { captureEditableContext } from '../../../apps/desktop/electron/editable-context-menu'
+import { captureEditableContext } from '../../../apps/desktop/electron/session/main/core/context-menu/editable-context-menu'
 import type { ContentMenuEntry } from '@/session/shared/content-context-menu'
 import { CONTENT_MENU_EVENT } from '@gugu/session-shared/content-menu'
 
 const showMenu = vi.hoisted(() => vi.fn())
-vi.mock('../../../apps/desktop/electron/content-context-menu', () => ({ showContentContextMenu: showMenu }))
+vi.mock('../../../apps/desktop/electron/session/main/core/context-menu/content-context-menu', () => ({ showContentContextMenu: showMenu }))
 vi.mock('electron', () => ({
   BrowserWindow: { fromWebContents: (contents: { owner: BrowserWindow }) => contents.owner },
   clipboard: {},
 }))
-const labels = { undo: 'Undo', redo: 'Redo', cut: 'Cut', copy: 'Copy', paste: 'Paste', selectAll: 'Select All', quoteSelection: 'Quote Selection', quoteFile: 'Quote File' }
+const labels = { undo: 'Undo', redo: 'Redo', cut: 'Cut', copy: 'Copy', comment: 'Comment', paste: 'Paste', selectAll: 'Select All', quoteFile: 'Quote File' }
 const originalHitTest = document.elementFromPoint
 afterEach(() => {
   document.body.replaceChildren()

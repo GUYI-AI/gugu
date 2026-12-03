@@ -32,7 +32,7 @@ import { anySignal } from '../shared/anySignal'
 import { withServerClock } from '../shared/serverClock'
 import { parsePlatformConnectionReceipt, type PlatformConnectionReceipt } from './connections'
 
-export type PlatformIntegrationAccount = {
+type PlatformIntegrationAccount = {
   accountId: string
   /** false = 平台存着,但用不了了(对方不认、换钥后解不开):要重连。 */
   connected: boolean
@@ -51,18 +51,18 @@ export type PlatformIntegrationProvider = {
 }
 
 /** #649 留在设备上的 key 搬上平台时带上:平台据此不覆盖已存着的、不推翻这个人断开过的。savedAt = null:不知道它是什么时候存的。 */
-export type PlatformCredentialMigration = { savedAt: string | null }
+type PlatformCredentialMigration = { savedAt: string | null }
 
 /** 每一次 PUT 都说清是谁在存:人在连接页填的(`manual`),或 #649 那把 key 的搬迁。没有第三种。 */
-export type PlatformCredentialSource = { connect: 'manual' } | { migration: PlatformCredentialMigration }
+type PlatformCredentialSource = { connect: 'manual' } | { migration: PlatformCredentialMigration }
 
-export type PlatformCredentialSaved = { connected: true; updatedAt: string | null; checkedAt: string | null }
+type PlatformCredentialSaved = { connected: true; updatedAt: string | null; checkedAt: string | null }
 
 /**
  * 转发口不收这一次请求:读不出(400 invalid_request)、一批里工具调用太多(413 too_large)。不是没连、不是要重连、
  * 也不是过会儿就好 —— 照实说被拒的是什么。
  */
-export class PlatformForwarderRefusedError extends Error {
+class PlatformForwarderRefusedError extends Error {
   constructor(readonly provider: string, readonly reason: 'invalid_request' | 'too_large') {
     super(
       reason === 'too_large'
@@ -74,7 +74,7 @@ export class PlatformForwarderRefusedError extends Error {
 }
 
 /** 转发口说对方回了话、但这会儿用不了(额度、QPS、临时错误;502 upstream_unavailable):稍后再试,❌ 重连、❌ 登录。 */
-export class PlatformProviderUnavailableError extends Error {
+class PlatformProviderUnavailableError extends Error {
   constructor(readonly provider: string) {
     super(`${provider} isn't available right now; try again later.`)
     this.name = 'PlatformProviderUnavailableError'
@@ -85,7 +85,7 @@ export class PlatformProviderUnavailableError extends Error {
 export type PlatformMcpEndpoint = { url: string; headers: Record<string, string>; fetch: typeof globalThis.fetch }
 
 /** 转发口说这一家没存凭据(在哪台设备上断开过,或从没连过)。 */
-export class PlatformIntegrationNotConnectedError extends Error {
+class PlatformIntegrationNotConnectedError extends Error {
   constructor(readonly provider: string) {
     super(`${provider} is not connected in Gugu any more; reconnect it.`)
     this.name = 'PlatformIntegrationNotConnectedError'
@@ -96,7 +96,7 @@ export class PlatformIntegrationNotConnectedError extends Error {
  * 转发口暂时转不了:同一人同时开着的调用太多(429 too_many_streams)、被限流(429 rate_limited)、超时(408 request_timeout)。
  * 过一会儿再试就好 —— ❌ 说成「没连」「要重连」或登录问题。
  */
-export class PlatformForwarderBusyError extends Error {
+class PlatformForwarderBusyError extends Error {
   constructor(
     readonly provider: string,
     readonly reason: 'too_many_streams' | 'rate_limited' | 'request_timeout',
@@ -178,7 +178,7 @@ function badResponse(what: string): CloudComputerError {
 }
 
 /** GET /integrations 的应答 → 每一家的账号;形状不对就抛(❌ 当成「哪家都没连」)。 */
-export function parsePlatformIntegrations(value: unknown): PlatformIntegrationProvider[] {
+function parsePlatformIntegrations(value: unknown): PlatformIntegrationProvider[] {
   const providers = (value as { providers?: unknown } | null)?.providers
   if (!Array.isArray(providers)) throw badResponse('/integrations')
   return providers.map((entry: unknown) => {
@@ -208,7 +208,7 @@ export function parsePlatformIntegrations(value: unknown): PlatformIntegrationPr
  * 每个请求最多等这么久。平台试一把 key 最长 30 s(它去问高德),它的公网入口给控制器 60 s:
  * 取 45 s —— 比 30 s 的试 key 多留 15 s 给来回和转发,又在入口掐断之前自己先放手(放手后连接页会重读一次列表)。
  */
-export const PLATFORM_REQUEST_TIMEOUT_MS = 45_000
+const PLATFORM_REQUEST_TIMEOUT_MS = 45_000
 
 export function createPlatformIntegrationsClient(options: {
   baseUrl: string

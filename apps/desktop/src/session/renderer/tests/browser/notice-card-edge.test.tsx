@@ -6,11 +6,13 @@ import { notify, dismissNotice } from '@/lib/notices'
 import { readThemePreference, writeThemePreference } from '@renderer/lib/theme/host-theme'
 import { clickElement, createReactHarness } from '../../../../../../../tests/support/testHarness'
 import { until } from '../../../../../../../tests/support/awaitCondition'
+import { i18n } from '@/i18n/runtime'
+import '@/i18n/registerMainCatalog'
 import '@/styles/tokens.css'
 
 let harness: ReturnType<typeof createReactHarness>
 let previousTheme: ReturnType<typeof readThemePreference> = 'light'
-afterEach(() => { dismissNotice('card-edge'); dismissNotice('first-install-card'); harness?.cleanup(); if (previousTheme) writeThemePreference(previousTheme) })
+afterEach(() => { dismissNotice('card-edge'); dismissNotice('first-install-card'); dismissNotice('language-card'); harness?.cleanup(); if (previousTheme) writeThemePreference(previousTheme) })
 
 it.each(['light', 'dark'] as const)('paints the real notice lower outline and safe-gap shadow in %s theme', async theme => {
   await page.viewport(1000, 700)
@@ -112,4 +114,23 @@ it('「以后再说」 takes a card off the deck into the bell; the next one sho
   expect(card()!.textContent).not.toContain('/2')
   await clickElement(card()!.querySelector<HTMLButtonElement>('[data-notice-close]')!)
   expect(document.querySelector('[data-testid="notice-deck"]')).toBeNull()
+})
+
+it('a card that stays up redraws its words in the language the person switches to', async () => {
+  await i18n.changeLanguage('zh-CN')
+  harness = createReactHarness()
+  await harness.render(<NoticeHost />)
+  await act(async () => {
+    notify({ key: 'language-card', ongoing: true, title: () => i18n.t('firstInstallImport.title', { ns: 'main' }),
+      description: () => i18n.t('firstInstallImport.description', { ns: 'main' }),
+      action: { label: () => i18n.t('settings.dataImport.action', { ns: 'main' }), onClick() {} } })
+  })
+  const card = () => document.querySelector<HTMLElement>('[data-notice-key="language-card"]')
+  const words = () => [i18n.t('firstInstallImport.title', { ns: 'main' }), i18n.t('firstInstallImport.description', { ns: 'main' }), i18n.t('settings.dataImport.action', { ns: 'main' })]
+  await until('the card shows the Chinese words', () => words().every(word => card()?.innerText.includes(word)))
+  const chinese = words()
+  await act(async () => { await i18n.changeLanguage('en-US') })
+  expect(words()).not.toEqual(chinese)
+  await until('the same card shows the English words', () => words().every(word => card()?.innerText.includes(word)))
+  expect(chinese.some(word => card()!.innerText.includes(word))).toBe(false)
 })

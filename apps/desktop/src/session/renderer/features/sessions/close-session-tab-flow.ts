@@ -53,13 +53,13 @@ export function confirmCloseSessionTab(
       resolve(close);
     };
     showModal('confirmActionModal', {
-      title: translateSessionMessage('task.closeSessionWithTabsTitle'),
-      description: translateSessionMessage('task.closeSessionWithTabsDescription', {
+      title: translateSessionMessage('session.closeSessionWithTabsTitle'),
+      description: translateSessionMessage('session.closeSessionWithTabsDescription', {
         count: others.size,
         kinds: kindsOf(layout, others),
       }),
-      confirmLabel: translateSessionMessage('task.closeSessionOnly'),
-      cancelLabel: translateSessionMessage('task.closeSessionAndTabs'),
+      confirmLabel: translateSessionMessage('session.closeSessionOnly'),
+      cancelLabel: translateSessionMessage('session.closeSessionAndTabs'),
       variant: 'default',
       onCancel: () => {
         if (decided) return;
@@ -73,7 +73,7 @@ export function confirmCloseSessionTab(
 }
 
 /** 这一块里除了会话自己那枚以外的每一枚页签(所有格子)。 */
-export function otherTabs(layout: LayoutLike, sessionId: string): ReadonlySet<string> {
+function otherTabs(layout: LayoutLike, sessionId: string): ReadonlySet<string> {
   const ids = new Set<string>();
   for (const { pane } of layout.groups) {
     for (const id of pane.tabOrder) {
@@ -93,11 +93,11 @@ function kindsOf(layout: LayoutLike, ids: ReadonlySet<string>): string {
   for (const { pane } of layout.groups) {
     for (const id of pane.tabOrder) {
       if (!ids.has(id)) continue;
-      const key = KIND_LABEL[pane.entries.get(id)?.kind ?? ''] ?? 'task.closeSessionKindOther';
+      const key = KIND_LABEL[pane.entries.get(id)?.kind ?? ''] ?? 'session.closeSessionKindOther';
       labels.push(names.get(id) || translateSessionMessage(key));
     }
   }
-  return labels.join(translateSessionMessage('task.closeSessionKindSeparator'));
+  return labels.join(translateSessionMessage('session.closeSessionKindSeparator'));
 }
 
 /** 一格一格关:每一枚照样先问它自己(没存的文件、在跑的终端),格子关空了由布局收掉。 */

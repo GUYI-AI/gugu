@@ -10,7 +10,7 @@ import './pane-header.css'
  * 做成两个只吃 tokens.css `--pane-*` / `--nav-col-w` 的壳:同一角色 = 同一几何 = 同一底色。
  * 几何全在 tokens.css 的 `.gg-pane*` 类里,这里不写任何数字。
  */
-export interface PaneProps extends HTMLAttributes<HTMLDivElement> {
+interface PaneProps extends HTMLAttributes<HTMLDivElement> {
   role?: never
   /** nav = 左侧导航列(定宽、带右分隔线);detail = 右侧详情列(弹性)。 */
   paneRole: 'nav' | 'detail'
@@ -34,7 +34,7 @@ export function Pane({ paneRole, mobile, className, children, ...rest }: PanePro
   )
 }
 
-export interface PaneHeaderProps extends Omit<HTMLAttributes<HTMLDivElement>, 'title'> {
+interface PaneHeaderProps extends Omit<HTMLAttributes<HTMLDivElement>, 'title'> {
   /** New structured headers set titleLevel; omitted slots retain the legacy title rendering. */
   title?: ReactNode
   /** Secondary context or actual state, below the title. */

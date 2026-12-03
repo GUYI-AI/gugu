@@ -1,5 +1,5 @@
 import { createContext, useContext } from 'react'
-import type { SessionCoordinatorStatus } from '../lib/sessionCoordinator'
+import type { SessionCoordinatorStatus } from '../lib/sessionCoordinatorStatus'
 
 export interface AuthUser {
   id: string

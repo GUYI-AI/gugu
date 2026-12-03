@@ -44,7 +44,7 @@ const file = {
 }
 
 // One block per run of lines between blank lines, saying its lines (1-based) as `sourceLines` does — a run of list
-// lines a list whose items say theirs too.
+// lines a list whose items say theirs too — and each line's words theirs (`data-file-source-start` / `-end`).
 const md = {
   render: vi.fn((element: Element, text: string) => {
     if (text === SESSION_TEXT) {
@@ -54,13 +54,14 @@ const md = {
     const blocks: string[] = []
     let start = 0
     const lines = text.split('\n')
+    const words = (line: string, n: number) => `<span data-file-source-start="${n}" data-file-source-end="${n}">${line}</span>`
     lines.forEach((line, i) => {
       if (line.trim() && (i === 0 || !lines[i - 1]!.trim())) start = i + 1
       if (!line.trim() || (i < lines.length - 1 && lines[i + 1]!.trim())) return
       const run = lines.slice(start - 1, i + 1)
       blocks.push(run.every((l) => l.startsWith('- '))
-        ? `<ul data-line="${start}-${i + 1}">${run.map((l, k) => `<li data-line="${start + k}-${start + k}">${l.slice(2)}</li>`).join('')}</ul>`
-        : `<p data-line="${start}-${i + 1}">${run.join(' ')}</p>`)
+        ? `<ul data-line="${start}-${i + 1}">${run.map((l, k) => `<li data-line="${start + k}-${start + k}">${words(l.slice(2), start + k)}</li>`).join('')}</ul>`
+        : `<p data-line="${start}-${i + 1}">${run.map((l, k) => words(l, start + k)).join(' ')}</p>`)
     })
     element.innerHTML = `<div class="gg-md">${blocks.join('')}</div>`
   }),
@@ -189,11 +190,11 @@ describe('Cite: pills to the picked lines, and no quote beside them', () => {
     // From the paragraph on lines 3–4 into the block on lines 6–7 (a heading and its list, no blank line between).
     const [from, to] = [blocks.find((b) => b.getAttribute('data-line') === '3-4')!, blocks.find((b) => b.getAttribute('data-line') === '6-7')!]
     const range = document.createRange()
-    range.setStart(from.firstChild!, 0)
-    range.setEnd(to.firstChild!, 6)
+    range.setStart(from.firstChild!.firstChild!, 0)
+    range.setEnd(to.firstChild!.firstChild!, 5)
     document.getSelection()!.addRange(range)
     document.dispatchEvent(new Event('selectionchange'))
-    // It ends six characters into line 6 (`## 风险`): the list item on line 7 is not picked.
+    // It ends at the end of line 6 (`## 风险`): the list item on line 7 is not picked.
     expect(placesOf(await menuOf())).toEqual([{ lines: '3-6', h: fingerprint(TEXT.split('\n').slice(2, 6).join('\n')) }])
   })
 })

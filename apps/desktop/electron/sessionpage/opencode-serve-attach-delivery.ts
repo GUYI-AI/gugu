@@ -47,7 +47,7 @@ type Binding = {
 }
 
 /** What the serve leg hands main.ts so it can build the user-facing `attach <url> --session <id>` argv. */
-export interface OpencodeServeHandle {
+interface OpencodeServeHandle {
   url: string
   providerSessionId: string
 }
@@ -60,7 +60,7 @@ export class OpencodeServeAttachSessionDelivery implements SessionpageDeliveryTa
   private readonly serves = new Map<string, OpencodeServeSession>()
   /**
    * agentUserId → conversationId for a serve that is still booting. This is **not** a claim — it never
-   * answers `liveSessionIdByAgent`, so the router still sees exactly one owner (the offline blocker).
+   * answers `boundSessionIdByAgent`, so the router still sees exactly one owner (the offline blocker).
    * It exists only so teardown can reach the child: every release path is agent-keyed
    * (`releaseAgentClaim`), and between `startSession` and `promoteSessionpageDeliveryOwner` there is a real
    * await (the host persists the native session id). A cancel landing in that gap would otherwise find
@@ -109,7 +109,7 @@ export class OpencodeServeAttachSessionDelivery implements SessionpageDeliveryTa
     return Boolean(serve?.providerSessionId && serve.isAlive())
   }
 
-  liveSessionIdByAgent(agentUserId: string): string | null {
+  boundSessionIdByAgent(agentUserId: string): string | null {
     return [...this.bindings.values()].find((b) => b.agentUserId === agentUserId)?.sessionId ?? null
   }
 
@@ -165,7 +165,7 @@ export class OpencodeServeAttachSessionDelivery implements SessionpageDeliveryTa
 
   /** Cancel the in-flight turn for this agent (POST /session/{id}/abort). false = nothing was running. */
   async cancelTurn(agentUserId: string): Promise<boolean> {
-    const sessionId = this.liveSessionIdByAgent(agentUserId)
+    const sessionId = this.boundSessionIdByAgent(agentUserId)
     if (!sessionId) return false
     const serve = this.serves.get(sessionId)
     if (!serve) return false

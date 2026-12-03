@@ -1,5 +1,4 @@
 import { metadataSeparator } from '@/i18n/format'
-import { useAssistantPanelBack } from '@/lib/assistantPanelPage'
 /** Device pages summarize grants; only Settings → Permissions enables editing. */
 import { useCallback, useMemo, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -13,7 +12,7 @@ import {
   type DeviceActionsGroupView,
   type DeviceActionsRecentCall,
   type DeviceActionsState,
-} from '../../lib/deviceActionsIpc'
+} from '../../../shared/device-actions-ipc'
 import { desktopIpc } from '../../platform/desktopIpc'
 import { platform } from '../../platform'
 import { messageForUser } from '../../lib/userFacingError'
@@ -53,6 +52,12 @@ import { SettingsGroup, SettingsNote, SettingsPage, SettingsRow, Toggle } from '
 import { useDeviceActionGroupText } from './deviceActionGroupText'
 import { devicesModel } from '../../store/devicesCache'
 import { useReplica } from '../../lib/replica'
+import { deviceUploads } from '@gugu/core/shared/fileStorage'
+import { writeDeviceUpload } from '../../lib/fileStorage'
+import { ownSettings } from '../../lib/ownSettings'
+import { useAuth } from '../../store/auth'
+import { useMobileShell } from '@/hooks/useMobileShell'
+import { DeviceFileUploadControl } from './FileStorageSection'
 import { UI_EVENTS } from '../../lib/uiEvents'
 import { useSettingsDetail } from './SettingsDetailNavigation'
 import { DeviceMachineConfigurations, type DeviceConfigurationActions } from '../devices/DeviceMachineConfigurations'
@@ -106,7 +111,7 @@ const FALLBACK_ICONS: Record<string, IconComponent> = {
 /** 两档:列表行 28px、详情页大图 48px。尺寸走类名,❌ 行内 style(ui 视觉规范的行内样式计数)。 */
 const ICON_BOX = { row: { px: 28, box: 'size-7', glyph: 16 }, hero: { px: 48, box: 'size-12', glyph: 26 } } as const
 
-export function GroupIcon({ group, size }: { group: { id: string; icon?: string }; size: keyof typeof ICON_BOX }) {
+function GroupIcon({ group, size }: { group: { id: string; icon?: string }; size: keyof typeof ICON_BOX }) {
   const dims = ICON_BOX[size]
   if (group.icon) return <img src={group.icon} alt="" width={dims.px} height={dims.px} className="shrink-0" draggable={false} />
   const Icon = FALLBACK_ICONS[group.id] ?? Settings
@@ -130,7 +135,7 @@ export function DeviceActionsPage({ device, isThisDevice, onBack, embedded = fal
   const renameFailed = deviceRename.failedFor(device.device_id)
   return (
     <SettingsPage data-testid="settings-device-actions">
-      {!embedded && <PageHeader panelNavigation={panelNavigation} navigationKey={`device:${device.device_id}`}
+      {!embedded && <PageHeader panelNavigation={panelNavigation}
         title={renaming
           ? <DeviceRenameField label={device.label} onSave={(next) => void deviceRename.save(device, next)} onCancel={deviceRename.cancel} />
           : t('devices.deviceActions.otherTitle', { name: device.label })}
@@ -142,13 +147,13 @@ export function DeviceActionsPage({ device, isThisDevice, onBack, embedded = fal
         subtitle={renameFailed ? <span className="text-[var(--danger-fg)]">{renameFailed}</span> : undefined}
         backLabel={t('devices.deviceActions.back')} onBack={onBack} />}
       {versions}
+      {!isPhoneDevice(selected) && <DeviceFileUpload device={selected} />}
       <OtherDeviceActions device={selected} compact={embedded} machineOnline={device.is_online || configurations?.some(version => version.is_online) === true} />
     </SettingsPage>
   )
 }
 
-function PageHeader({ title, subtitle, backLabel, onBack, trailing, testId, panelNavigation = false, navigationKey }: { panelNavigation?: boolean; navigationKey?: string; title: ReactNode; subtitle?: ReactNode; backLabel: string; onBack?: () => void; trailing?: ReactNode; testId?: string }) {
-  useAssistantPanelBack(panelNavigation && onBack ? navigationKey ?? String(title) : null, onBack ?? (() => {}))
+function PageHeader({ title, subtitle, backLabel, onBack, trailing, testId, panelNavigation = false }: { panelNavigation?: boolean; title: ReactNode; subtitle?: ReactNode; backLabel: string; onBack?: () => void; trailing?: ReactNode; testId?: string }) {
   if (panelNavigation) return <div className="flex flex-col gap-1"><div className="flex items-center gap-2"><h1 className="ta-page-title min-w-0 flex-1">{title}</h1>{trailing}</div>{subtitle ? <SettingsNote>{subtitle}</SettingsNote> : null}</div>
   return (
     <div className="flex flex-col gap-1">
@@ -180,7 +185,7 @@ export function ThisDeviceActions({ onBack, bare = false, panelNavigation = fals
 
   const header = bare ? null : (
     <PageHeader
-      title={t('devices.deviceActions.thisTitle')} panelNavigation={panelNavigation} navigationKey="device:this-computer"
+      title={t('devices.deviceActions.thisTitle')} panelNavigation={panelNavigation}
       backLabel={t('devices.deviceActions.back')}
       onBack={onBack}
     />
@@ -201,7 +206,7 @@ export function ThisDeviceActions({ onBack, bare = false, panelNavigation = fals
       {connected.length ? <SettingsGroup title={t('devices.deviceActions.connected')}>
         {connected.map(group => <SettingsRow key={group.id} leading={<GroupIcon group={group} size="row" />} title={text.name(group.id)}
           data-testid={`device-granted-${group.id}`} control={group.blocked ? <Chip tone="warn">{t(group.blocked.reason === 'os_permission' ? 'devices.deviceActions.statusBlocked' : 'devices.deviceActions.statusUnsupported')}</Chip> : undefined} />)}
-      </SettingsGroup> : <SettingsNote>{t('devices.assistantPage.noneGranted')}</SettingsNote>}
+      </SettingsGroup> : <SettingsNote>{t('devices.actionsPage.noneGranted')}</SettingsNote>}
       {permissionLink}
     </SettingsPage>
   )
@@ -340,7 +345,7 @@ function GroupDetail({ group, denyAll, onBack, reload, backLabel, panelNavigatio
   return (
     <SettingsPage data-testid={`settings-device-action-detail-${group.id}`}>
       <PageHeader
-        title={settingsDetail ? null : name} panelNavigation={panelNavigation} navigationKey={`device-group:${group.id}`}
+        title={settingsDetail ? null : name} panelNavigation={panelNavigation}
         backLabel={backLabel ?? t('devices.deviceActions.thisTitle')}
         onBack={settingsDetail ? undefined : onBack}
         testId="settings-device-action-detail-back"
@@ -456,43 +461,54 @@ function ActionRow({ action, english, disabled, save }: { action: DeviceActionsA
 function OtherDeviceActions({ device, compact = false, machineOnline }: { device: Device; compact?: boolean; machineOnline: boolean }) {
   const { t } = useTranslation('settings')
   const text = useDeviceActionGroupText()
-  const actions = device.capabilities?.actions?.actions ?? null
+  const report = device.capabilities.actions
+  const actions = report?.actions
   // Rows kept from before carry no action list (devicesModel's snapshot): until the read lands it is not read yet, ❌ "none".
   const devices = useReplica(devicesModel, [], { read: false })
   const groups = useMemo(() => {
-    const out = new Map<string, DeviceActionSummary[]>()
-    for (const a of actions ?? []) out.set(a.group, [...(out.get(a.group) ?? []), a])
-    return [...out.entries()]
+    const grouped = new Map<string, DeviceActionSummary[]>()
+    for (const action of actions ?? []) grouped.set(action.group, [...(grouped.get(action.group) ?? []), action])
+    return grouped
   }, [actions])
   if (isPhoneDevice(device)) return <SettingsGroup><SettingsRow title={t('devices.kind.phone')} description={t('devices.phoneActions.localAgentOnly')} control={<Chip>{t(device.is_online ? 'devices.online' : 'devices.offline')}</Chip>} /></SettingsGroup>
-  if (device.capabilities?.host_kind === 'server') return <SettingsNote data-testid="settings-device-actions-server">{t('devices.deviceActions.serverNone')}</SettingsNote>
-  const readError = device.capabilities?.actions?.read_error
+  if (device.capabilities.host_kind === 'server') return <SettingsNote data-testid="settings-device-actions-server">{t('devices.deviceActions.serverNone')}</SettingsNote>
+  const readError = report?.read_error
   if (readError) return <SettingsNote role="alert" tone="danger" data-testid="settings-device-actions-read-failed">{t('devices.deviceActions.otherReadFailed', { message: readError })}</SettingsNote>
-  if (!actions && devices.state === 'value' && devices.stale) return <SettingsNote>{t('devices.assistantPage.reading')}</SettingsNote>
+  if (!actions && devices.state === 'value' && devices.stale) return <SettingsNote>{t('devices.actionsPage.reading')}</SettingsNote>
   if (!actions) return <SettingsNote>{t('devices.deviceActions.otherNone')}</SettingsNote>
   return (
     <>
       {!machineOnline && <SettingsNote tone="danger">{t('devices.deviceActions.otherOffline')}</SettingsNote>}
       <SettingsGroup>
-        {groups.map(([group, list]) => {
-          const on = list.some((a) => a.available)
-          const reason = list.find((a) => !a.available)?.unavailable_reason
-          return (
-            <SettingsRow
-              key={group}
-              data-testid={`settings-device-action-other-${group}`}
-              leading={<GroupIcon group={{ id: group }} size="row" />}
-              title={text.name(group)}
-              description={compact ? undefined : text.description(group)}
-              control={!device.is_online
-                ? <Chip>{t('devices.offline')}</Chip>
-                : on
-                ? <Chip tone="ok">{t('devices.deviceActions.availableNow')}</Chip>
-                : <Chip>{t(`devices.deviceActions.unavailable.${reason ?? 'not_granted'}`)}</Chip>}
-            />
-          )
+        {[...groups].map(([group, list]) => {
+          const on = list.some(action => action.available)
+          const reason = list.find(action => !action.available)?.unavailable_reason
+          return <SettingsRow key={group} data-testid={`settings-device-action-other-${group}`}
+            leading={<GroupIcon group={{ id: group }} size="row" />} title={text.name(group)}
+            description={compact ? undefined : text.description(group)}
+            control={!device.is_online ? <Chip>{t('devices.offline')}</Chip>
+              : on ? <Chip tone="ok">{t('devices.deviceActions.availableNow')}</Chip>
+              : <Chip>{t(`devices.deviceActions.unavailable.${reason ?? 'not_granted'}`)}</Chip>}
+          />
         })}
       </SettingsGroup>
     </>
   )
+}
+
+/** The file storage choice for this account's remote device. */
+function DeviceFileUpload({ device }: { device: Device }) {
+  const mobile = useMobileShell()
+  const userId = useAuth().user?.id
+  const row = useReplica(ownSettings, userId ? ['user'] : null)
+  const [failed, setFailed] = useState('')
+  if (row.state !== 'value' || !userId) return null
+  const uploads = deviceUploads(row.value, device.device_id, device.capabilities.connect_via)
+  return <SettingsGroup footer={failed ? <SettingsNote tone="danger">{failed}</SettingsNote> : undefined}>
+    <DeviceFileUploadControl id={`device-file-mode-${device.device_id}`} name={device.label} uploads={uploads} mobile={mobile}
+      onChange={upload => {
+        setFailed('')
+        writeDeviceUpload(userId, device.device_id, upload).catch((cause: unknown) => setFailed(messageForUser(cause)))
+      }} />
+  </SettingsGroup>
 }

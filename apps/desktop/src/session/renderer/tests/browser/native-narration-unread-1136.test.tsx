@@ -1,11 +1,12 @@
 import { act } from 'react';
 import { afterEach, expect, it, vi } from 'vitest';
+import { userEvent } from 'vitest/browser';
 import { createChatContext, createChatState, type ChatView, type TranscriptTurn } from '@gugu/session-chat-ui';
 import { addNativeReplies, seeNativeReplies, unreadNativeMessages } from '@gugu/session-core/session-record/native-read';
 import { AgentConversationView } from '@renderer/lib/chat/agent-conversation-view';
 import { loadChatUi } from '@renderer/lib/chat/chat-transcript';
 import { useNativeConversationRead } from '@/hooks/useNativeConversationRead';
-import { updateDeviceSessions, removeDeviceSessions } from '@/session/shared/remote-sessions/session-directory';
+import { updateDeviceSessions, removeDeviceSessions } from '@/session/renderer/lib/remote-sessions/session-directory';
 import { createReactHarness } from '../../../../../../../tests/support/testHarness';
 import { until } from '../../../../../../../tests/support/awaitCondition';
 import '@/styles/tokens.css';
@@ -141,4 +142,52 @@ it('does not move a retained reader to the replies that arrived while its page w
   await until('the reply that arrived while away is read where it is', () =>
     rpc.visible.mock.calls.some(([request]) => (request as { itemIds: string[] }).itemIds.includes(id(9))));
   expect(reveal).not.toHaveBeenCalled();
+});
+
+it('pauses acknowledgements when the document is hidden and resumes on visibility change', async () => {
+  const { context, state, harness } = fixture();
+  const visible = vi.fn<(ids: readonly string[]) => void>();
+  let view: ChatView | undefined;
+  const visibility = vi.spyOn(document, 'visibilityState', 'get');
+  try {
+    await loadChatUi();
+    await harness.render(<AgentConversationView context={context} state={state} style={{ position: 'absolute', inset: 0 }}
+      onReady={ready => { view = ready; }} onVisibleItems={visible} />);
+    await until('the conversation view is ready', () => !!view);
+    await act(async () => {
+      view?.revealItem(id(0));
+      view?.scrollToItem(id(0), { align: 'end' });
+    });
+    const readNarration = () => visible.mock.calls.some(([ids]) => ids.includes(id(0)));
+    await until('the narration qualifies for acknowledgement', readNarration);
+
+    visibility.mockReturnValue('hidden');
+    visible.mockClear();
+    harness.container.querySelector('[data-agent-conversation]')!.dispatchEvent(new Event('scroll'));
+    await new Promise<void>(done => requestAnimationFrame(() => done()));
+    expect(visible).not.toHaveBeenCalled();
+
+    visibility.mockReturnValue('visible');
+    document.dispatchEvent(new Event('visibilitychange'));
+    await until('the narration is acknowledged again after the visibility event', readNarration);
+  } finally {
+    visibility.mockRestore();
+  }
+});
+
+it('keeps the older-window recovery action enabled at its local bottom', async () => {
+  const { context, state, harness } = fixture();
+  const returnToLatest = vi.fn();
+  const reader = (older: boolean) => <AgentConversationView context={context} state={state}
+    style={{ position: 'absolute', inset: 0 }}
+    composerContent={<div style={{ height: 48 }}>Composer</div>}
+    onReturnToLatest={older ? returnToLatest : undefined} />;
+  const recovery = () => harness.container.querySelector<HTMLButtonElement>('[data-slot="aui-thread-scroll-to-bottom"] button');
+  await loadChatUi();
+  await harness.render(reader(true));
+  await until('the composer recovery button can return to the newest history', () => recovery()?.disabled === false);
+  await userEvent.click(recovery()!);
+  expect(returnToLatest).toHaveBeenCalledOnce();
+  await harness.render(reader(false));
+  await until('the same button is disabled at the newest history bottom', () => recovery()?.disabled === true);
 });

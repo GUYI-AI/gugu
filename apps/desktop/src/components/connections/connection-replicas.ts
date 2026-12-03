@@ -1,16 +1,14 @@
-import { isAssistantPanelReadRetryable, retryAssistantPanelRead } from '@gugu/core/cloud/assistantPanelRead'
 import { isCloudComputerNotOpen } from '@gugu/core/cloud/cloudComputer'
 import type { ChatChannel, ChatChannelList } from '@gugu/core/cloud/chatChannels'
 import { ConnectionError } from '@gugu/core/cloud/connections'
-import { rendererChatChannelsClient } from '@/lib/chatChannels'
+import { rendererChatChannelsClient } from '@/lib/messages/chatChannels'
 import { connectionBridge, connectionRoute } from '@/lib/connectionBridge'
 import { refreshTag, refreshTagOn, replica, useReplica, type Reading } from '@/lib/replica'
-import { onAssistantPanelChanged } from '@/components/assistant/assistant-panel-replica'
-import { isTooOld, libraryHostOf, peekLibraryHost } from '@/session/renderer/features/library/library-host'
+import { isTooOld, libraryHostOf } from '@/session/renderer/features/library/library-host'
 import type { rpc } from '@/session/renderer/lib/ipc'
-import type { ConnectionMetadataSnapshot, ConnectionMetadataStore } from './connection-metadata'
+import type { ConnectionMetadataSnapshot, ConnectionMetadataStore } from '@/lib/connection-metadata'
 import { connectionNeedsConfirmation } from './connection-application-status'
-import { connectionReadDelay } from './connection-read-policy'
+import { connectionReadDelay } from '@/lib/connection-read-policy'
 import { CONNECTIONS_CHANGED } from './owner-connection-metadata'
 
 /**
@@ -57,15 +55,14 @@ export const chatChannels = replica({
   refreshEvery: (value) => (value && !('absent' in value) ? healthRecheck(value.channels) : false),
   // A surface opening within it is no reason to read again.
   fresh: 10_000,
-  // A connection change (made here, heard from the owner's bus, an assistant panel's) reads every connection model again
+  // A connection change (made here, or heard from the owner's bus) reads every connection model again
   // while one is shown (or held: the integrations provider). Starting reads them once: what changed while nobody listened.
   watch: {
     start: () => {
       void refreshTag(CONNECTIONS)
       return refreshTagOn(CONNECTIONS, (fire) => {
         window.addEventListener(CONNECTIONS_CHANGED, fire)
-        const stopPanels = onAssistantPanelChanged(undefined, fire)
-        return () => { window.removeEventListener(CONNECTIONS_CHANGED, fire); stopPanels() }
+        return () => { window.removeEventListener(CONNECTIONS_CHANGED, fire) }
       })
     },
   },
@@ -99,25 +96,19 @@ export function prefetchConnections(): void {
 }
 
 export function useOwnerConnectionsReading(store: ConnectionMetadataStore | undefined): Reading<ConnectionMetadataSnapshot> {
-  return useReplica(ownerConnections, store?.authorityEpoch && !store.assistantId ? [store.authorityEpoch, store.deviceId ?? null] : null)
+  return useReplica(ownerConnections, store?.authorityEpoch ? [store.authorityEpoch, store.deviceId ?? null] : null)
 }
 
 type IntegrationsRpc = typeof rpc.integrations
 type IntegrationList = Awaited<ReturnType<IntegrationsRpc['list']>>
 type ConnectionStatuses = Awaited<ReturnType<IntegrationsRpc['checkAllConnections']>>
 type ConfiguredConnections = Awaited<ReturnType<IntegrationsRpc['checkConfiguredConnections']>>
-export type IntegrationAccounts =
+type IntegrationAccounts =
   | { supported: true; accounts: Awaited<ReturnType<IntegrationsRpc['accounts']>> }
   /** The host is older than accounts per provider (#7240): the detail draws one account. */
   | { supported: false }
 
-// Only a host behind the assistant panel retries (its computer waking); another machine is not (an offline one would only hang).
-const panelHost = (hostKey: string) => !!peekLibraryHost(hostKey)?.assistantPanelExpected
-const hostRetry = (failures: number, error: Error, hostKey: string) => panelHost(hostKey) && retryAssistantPanelRead(failures, error)
-const hostRecheck = (_value: unknown, error: Error | null, hostKey: string) =>
-  error && panelHost(hostKey) && isAssistantPanelReadRetryable(error) ? 30_000 : false
-const hostReadPolicy = { retry: hostRetry, retryDelay: connectionReadDelay, refreshEvery: hostRecheck }
-const hostPolled = { fresh: 30_000, refreshOnFocus: true, ...hostReadPolicy }
+const hostPolled = { fresh: 30_000, refreshOnFocus: true }
 
 export const integrationsCatalog = replica({
   name: 'integrationsCatalog',
@@ -125,7 +116,6 @@ export const integrationsCatalog = replica({
   scope: 'device',
   read: (_owner: string, hostKey: string, locale: string): Promise<IntegrationList> => libraryHostOf(hostKey).integrations.list(locale),
   fresh: Infinity,
-  ...hostReadPolicy,
 })
 
 export const integrationStatuses = replica({
@@ -142,7 +132,6 @@ export const configuredConnections = replica({
   scope: 'device',
   read: (_owner: string, hostKey: string): Promise<ConfiguredConnections> => libraryHostOf(hostKey).integrations.checkConfiguredConnections(),
   fresh: Infinity,
-  ...hostReadPolicy,
 })
 
 export const integrationAccounts = replica({

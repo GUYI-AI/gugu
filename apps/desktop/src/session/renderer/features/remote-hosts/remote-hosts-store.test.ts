@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
-import type { SshLinkFailure } from '@/lib/sshLink';
+import type { SshLinkFailure } from '../../../../../shared/ssh-link';
 import { remoteLinkFacts, reportedSshUpdate } from '@/lib/sshLinkOnline';
 import { machineNotice } from './machine-notice';
 import { describe, expect, it, vi } from 'vitest';
+import { runInAction } from 'mobx';
 import { installRemoteHostsBridge, type RemoteHostDevice } from '@/session/shared/remote-hosts';
 import {
   RemoteHostsStore,
@@ -61,7 +62,7 @@ describe('machine picker projection', () => {
       device({ id: 'active', machineId: 'remote', label: 'Current install', directTerminal: false }),
       device({ id: 'local-other-version', machineId: 'local', directTerminal: false }),
       device({ id: 'local-current', machineId: 'local', isCurrentMachine: true, isOnline: false, directTerminal: false }),
-      device({ id: 'assistant', machineId: 'home', assistantHome: true, directTerminal: false }),
+      device({ id: 'assistant', machineId: 'home', cloudComputerHost: true, directTerminal: false }),
       device({ id: 'other', machineId: 'different-hardware', label: 'Current install', directTerminal: false }),
     ];
     const listeners = new Set<() => void>();
@@ -255,7 +256,7 @@ describe('没连着的机器照账号上记着的那份', () => {
       chatId: project.chatId, name: 'repo', archived: false,
       bindings: [{ deviceId, localProjectId: project.localProjectId }],
     }];
-    const lists = await import('@/session/shared/remote-sessions/session-list-sync');
+    const lists = await import('@renderer/lib/remote-sessions/session-list-sync');
     const watch = vi.spyOn(lists, 'startSessionListSync').mockReturnValue({ stop: () => {}, reconnect: () => {} });
     const link = vi.spyOn(links, 'machineLinkState').mockReturnValue('open');
     const inventory = Promise.withResolvers<[]>();
@@ -317,7 +318,7 @@ describe('没连着的机器照账号上记着的那份', () => {
     try {
       const original = appState.projects.projects.get(legacy.localProjectId)!;
       expect(isWorkspaceProject(original)).toBe(false);
-      listed = listed.map(row => row.id === 'legacy-cloud' ? { ...row, assistantHome: true as const } : row);
+      listed = listed.map(row => row.id === 'legacy-cloud' ? { ...row, cloudComputerHost: true as const } : row);
       listeners.forEach(listener => listener());
       expect(isWorkspaceProject(original)).toBe(true);
       expect(appState.projects.projects.get(legacy.localProjectId)).toBe(original);
@@ -570,6 +571,77 @@ describe('#7158 gugu.showSession: the row the task list draws for another machin
 });
 
 describe('#7199 打开云电脑上的会话:醒着也现问管家(设备表里的「醒着」可能还是睡下之前的)', () => {
+  it('starts wake tracking once and checks the viewed cloud machine again only on a visible return', async () => {
+    const { appState, sidebarStore } = await import('@renderer/lib/stores/app-state');
+    const { machineRegistry } = await import('@renderer/lib/machine-routing');
+    const nav = appState.navigation;
+    const previousView = nav.currentViewId;
+    const previousSession = nav.viewParamsStore.session;
+    const previousMachines = sidebarStore.machines;
+    const projectId = crypto.randomUUID();
+    const sessionId = crypto.randomUUID();
+    const deviceId = 'cloud-wake-start-fixture';
+    const store = new RemoteHostsStore();
+    const wake = vi.spyOn(store, 'wakeCloudComputer').mockResolvedValue(true);
+    const revalidate = vi.spyOn(nav, 'revalidate').mockImplementation(() => {});
+    const addEvent = vi.spyOn(document, 'addEventListener');
+    const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
+
+    try {
+      runInAction(() => { nav.currentViewId = 'home'; });
+      store.start();
+      const firstPassRevalidations = revalidate.mock.calls.length;
+      expect(firstPassRevalidations).toBeGreaterThan(0);
+      store.start();
+      expect(revalidate).toHaveBeenCalledTimes(firstPassRevalidations);
+      const registered = addEvent.mock.calls.filter(([event]) => event === 'visibilitychange');
+      expect(registered).toHaveLength(1);
+      const listener = registered[0]?.[1];
+      if (typeof listener !== 'function') throw new Error('Expected a visibility listener');
+
+      machineRegistry.register(deviceId, [projectId]);
+      const record = device({ id: deviceId, directTerminal: false, cloudComputer: 'awake' });
+      runInAction(() => {
+        store.hosts.set(deviceId, { device: record, link: 'closed', synced: false });
+        nav.viewParamsStore.session = { projectId, sessionId };
+        nav.currentViewId = 'session';
+      });
+      expect(wake).toHaveBeenCalledExactlyOnceWith(deviceId);
+
+      runInAction(() => {
+        store.hosts.set(deviceId, { device: { ...record, cloudComputer: 'asleep' }, link: 'closed', synced: false });
+      });
+      listener(new Event('visibilitychange'));
+      expect(wake).toHaveBeenCalledTimes(1);
+
+      visibility.mockReturnValue('visible');
+      listener(new Event('visibilitychange'));
+      expect(wake).toHaveBeenCalledTimes(2);
+      expect(wake).toHaveBeenLastCalledWith(deviceId);
+
+      runInAction(() => {
+        store.hosts.set(deviceId, { device: { ...record, cloudComputer: 'waking' }, link: 'closed', synced: false });
+      });
+      listener(new Event('visibilitychange'));
+      expect(wake).toHaveBeenCalledTimes(2);
+    } finally {
+      for (const [event, listener] of addEvent.mock.calls) {
+        if (event === 'visibilitychange') document.removeEventListener(event, listener);
+      }
+      runInAction(() => {
+        nav.currentViewId = previousView;
+        nav.viewParamsStore.session = previousSession;
+        sidebarStore.machines = previousMachines;
+        store.hosts.delete(deviceId);
+      });
+      machineRegistry.forgetMachine(deviceId);
+      visibility.mockRestore();
+      addEvent.mockRestore();
+      revalidate.mockRestore();
+      wake.mockRestore();
+    }
+  });
+
   it('keeps a terminal wake timeout through repeated waking snapshots until the host is awake', async () => {
     const store = new RemoteHostsStore();
     store.start();

@@ -109,7 +109,7 @@ export type PrSyncProgress = {
   error?: string;
 };
 
-export type RemoteNotReadyPullRequestError = { type: 'remote_not_ready'; status: string };
+type RemoteNotReadyPullRequestError = { type: 'remote_not_ready'; status: string };
 
 export type PullRequestAuthError =
   | { type: 'github_auth_required'; host: string; hint: string }

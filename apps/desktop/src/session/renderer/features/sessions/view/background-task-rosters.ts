@@ -1,3 +1,5 @@
+import { hostNow } from '@/lib/devices/hostClocks';
+import { machineRegistry } from '@renderer/lib/machine-routing';
 import {
   collectBackgroundCommandRoster,
   collectSubagentRoster,
@@ -28,7 +30,8 @@ export function collectSubagents(sessionId: string | undefined, fallbackName: st
     transcript.committedTurns,
     active,
     fallbackName,
-    Date.now(),
+    // Now on the session machine's clock, which stamped the tasks (`@@@host-clock`).
+    hostNow(machineRegistry.machineOf(store.runtimeSessionId)),
     store.liveSubagents
   ).filter((entry) =>
     // 库里读出来的旧轮可能是上一个进程派的:随进程没了、永远等不来完成通知 ⇒ 只留运行时登记册说还在跑的

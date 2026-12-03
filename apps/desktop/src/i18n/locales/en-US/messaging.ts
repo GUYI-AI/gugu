@@ -1,3 +1,5 @@
+import { enUSWidgetUnavailable } from '../../../../shared/locale-subtables'
+
 export default {
   "humanDm": { "notFriends": "This person is not your friend yet.", "addFriend": "Add friend" },
   "fileCite": { "selectLine": "Select line {{line}}", "line": "Line {{first}}", "lines": "Lines {{first}}–{{last}}" },
@@ -59,6 +61,45 @@ export default {
       }
     },
     "turnFailure": {
+      "reply": {
+        "quota": {
+          "lead": "My model account has ",
+          "cause": "run out of quota",
+          "tail": ". "
+        },
+        "rateLimited": {
+          "lead": "My model account is ",
+          "cause": "rate limited",
+          "tail": ". "
+        },
+        "modelUnavailable": {
+          "lead": "My ",
+          "cause": "model is unavailable",
+          "tail": ". "
+        },
+        "network": {
+          "lead": "My connection to the model service was ",
+          "cause": "interrupted",
+          "tail": ". "
+        },
+        "timeout": {
+          "lead": "The model ",
+          "cause": "timed out",
+          "tail": ". "
+        },
+        "authentication": {
+          "lead": "My model account is ",
+          "cause": "not authorized",
+          "tail": ". "
+        },
+        "one": "I couldn’t reply to this message. ",
+        "many": "I couldn’t reply to the recent messages. ",
+        "changeModel": "Switch models and send it to me again.",
+        "afterRecovery": "Send it to me again after it recovers.",
+        "tryAgain": "Try sending it to me again.",
+        "openSession": "Open session",
+        "sessionUnavailable": "This Agent’s session could not be found."
+      },
       "card": {
         "appUnavailable": "App unavailable",
         "deliveryRejected": "Message not delivered",
@@ -68,7 +109,6 @@ export default {
         "network": "Cannot reach the model service",
         "timeout": "Response timed out",
         "rateLimited": "Too many requests",
-        "nextMessage": "The next message will retry automatically",
         "recovered_one": "{{name}} has recovered after {{count}} earlier failed reply.",
         "recovered_other": "{{name}} has recovered after {{count}} earlier failed replies.",
         "settings": "Open settings"
@@ -146,11 +186,8 @@ export default {
     "loadFailedRetry": "Retry",
     "loadFailedStale": "Could not load the latest messages. Showing messages loaded earlier.",
     "loadFailedTitle": "Could not load this chat",
+    "loadingMessages": "Loading messages…",
     "management": {
-      "actionFailed": "{{action}} failed: {{reason}}",
-      "clear": "Clear",
-      "clearConfirm": "Clear all chat history?",
-      "clearHistory": "Clear chat history",
       "dissolve": "Dissolve group",
       "dissolveConfirm": "Dissolving this group removes every member. Continue?",
       "exit": "Leave group",
@@ -166,9 +203,7 @@ export default {
     "newMessages": "{{count}} new messages ↓",
     "newMessages_one": "{{count}} new message ↓",
     "newMessages_other": "{{count}} new messages ↓",
-    "unreadAbove": "↑ {{count}} new messages",
-    "unreadAbove_one": "↑ {{count}} new message",
-    "unreadAbove_other": "↑ {{count}} new messages",
+    "unreadAbove": "↑ New messages",
     "noMessages": "No messages yet. Send one to start chatting.",
     "mobileEmpty": { "title": "No messages yet", "hint": "Messages will appear here after they are sent" },
     "notificationLevel": {
@@ -267,21 +302,8 @@ export default {
     }
   },
   "chatList": {
-    "undoHideRetry": "Retry",
-    "undoHideChanged": "The conversation changed; this action can no longer be undone",
-    "clearHistory": "Clear chat history",
-    "clearHistoryTitle": "Clear the chat history of “{{name}}”?",
-    "clearHistoryConfirm": "Clear",
-    "hiddenNotice": "“{{name}}” is hidden",
-    "undoHide": "Undo",
-    "undoHideFailed": "Could not undo hiding",
     "unpinFromSidebar": "Unpin from sidebar",
-    "hiddenRefreshFailed": "Removed from list, but the list could not refresh. Please retry.",
     "agentDeleted": "Agent deleted",
-    "hideAgentDescription": "This conversation will leave your list and return when a new message arrives.",
-    "removeFromList": "Remove from list",
-    "hideFailed": "Could not remove this conversation from the list",
-    "deleteHistoryDescription": "Clear your chat history. Other members are not affected.",
     "hide": "Hide from list",
     "createAgent": "Create agent",
     "addContact": "Add contact",
@@ -318,9 +340,9 @@ export default {
     "markAllReadPartial": "{{count}} chats could not be marked as read. Try again.",
     "markAllReadPartial_one": "{{count}} chat could not be marked as read. Try again.",
     "markAllReadPartial_other": "{{count}} chats could not be marked as read. Try again.",
-    "markUnreadFailed": "Could not mark this chat unread. Try again.",
     "muted": "Notifications muted",
     "newMessage": "New message",
+    "openLatestCall": "Open latest mention ({{count}} unread calls)",
     "newsNotCallingYou": "New messages, none mentioning you",
     "sendPreview": "[{{count}} attachments]",
     "noResults": "No chats found",
@@ -388,7 +410,7 @@ export default {
   "attachmentView": {
     "types": {"pdf": "PDF document", "word": "Word document", "excel": "Excel spreadsheet", "presentation": "Presentation", "text": "Text", "markdown": "Markdown document", "csv": "CSV spreadsheet", "html": "Web page", "json": "JSON document", "archive": "Archive", "image": "Image", "audio": "Audio", "video": "Video"},
     "fileGone": "File deleted",
-    "fileVersion": "Version {{n}}",
+    "readOnly": "Read-only",
     "fileExpired": "File expired",
     "originalExpired": "The original has expired; only this preview is left",
     "fileMissing": "Expired",
@@ -415,7 +437,6 @@ export default {
     "uploading": "Uploading",
     "notUploaded": "Not uploaded yet",
     "uploadFailed": "Upload failed, tap to retry", "uploadOriginalChanged": "Not sent: the file changed or was removed before its upload finished. Send it again.",
-    "newerInFolder": "Newer version in the folder",
     "retry": "Retry"
   },
   "dispatchPick": {
@@ -438,6 +459,41 @@ export default {
     "action": "Add to composer"
   },
   "composer": {
+    "notification": {
+      "noAgents": "No agents notified",
+      "noAgentsTitle": "No agents can be notified",
+      "filteredPassiveTitle": "No agents notified. Pick one to mention.",
+      "filteredEveryoneTitle": "Agents notified ({{count}})",
+
+      "listening": "Notify {{count}} agents",
+      "listening_one": "Notify {{count}} agent",
+      "listening_other": "Notify {{count}} agents",
+      "one": "Only notify {{name}}",
+      "mentions": "Only notify the {{count}} mentioned",
+      "directed": "Only notify these {{count}}",
+      "everyone": "Notify everyone",
+      "passive": "No agents notified. Mention one to notify them.",
+      "listeningTitle": "Actively listening · {{count}} notified",
+      "mentionsTitle": "Only the {{count}} you mentioned",
+      "directedTitle": "Only these {{count}} notified",
+      "everyoneTitle": "Notify everyone",
+      "passiveTitle": "No active listeners. Pick an agent to mention.",
+      "withoutMentions": "Without mentions, notify {{count}} active listeners",
+      "withoutActive": "Without mentions, no agents are notified",
+      "mentionPerson": "Click to mention",
+      "more": "{{count}} more",
+      "showAll": "Click to see everyone",
+      "introTitle": "Who will be notified",
+      "introText": "Without mentions, only actively listening agents are notified.",
+      "introMessage": "A message without mentions",
+      "introActive": "Actively listening · notified",
+      "introOthers": "Others · mention to notify",
+      "understood": "Got it",
+      "owner": "Owner",
+      "admin": "Admin",
+      "member": "Member",
+      "human": "Person"
+},
     "sessionInput": {
       "attachmentsKept": "The attachment draft is kept. You can send it when the connection is restored.",
       "composerNotReady": "The agent input is not ready yet. The draft is kept.",
@@ -780,9 +836,6 @@ export default {
       "dissolveConfirm": "Dissolving this group removes every member. Continue?",
       "emptyMembers": "No group members",
       "groupFallback": "Group",
-      "hideHistory": "Hide chat history",
-      "hideHistoryAria": "Hide earlier chat history from new members",
-      "hideHistoryDescription": "New members cannot see messages sent before they joined",
       "imageRequired": "Choose an image file",
       "imageTooLarge": "The file must be 5 MB or smaller",
       "inviteCopied": "Invite link copied",
@@ -844,6 +897,7 @@ export default {
     "agents_one": "{{count}} agent"
   },
   "conversationCard": {
+    "groupDetailsHint": "Announcements, members",
     "rename": "Rename",
     "notifications": "Notifications",
     "details": "Details"
@@ -994,8 +1048,9 @@ export default {
       "noViewbox": "This SVG could not be drawn: its root needs a viewBox",
       "tooLarge": "This SVG could not be drawn: it is larger than 64 KB"
     },
-    "taskCard": {
-      "task": "New agent",
+    "agentCard": {
+      "groupDestination": "Your message will go to the new {{engine}} Agent, which will join this group.",
+      "title": "New agent",
       "schedule": "Scheduled",
       "handedTo": "Assigned to",
       "onMachine": "on {{machine}}",
@@ -1024,7 +1079,7 @@ export default {
     "whisperTo": "Whisper to {{name}}, visible only to you both.",
     "widget": "[Widget]",
     "reference": { "loading": "Loading…", "unreadable": "A message you cannot see", "widgetUnreadable": "A widget you cannot see", "widgetRetracted": "This widget was retracted", "widgetElsewhere": "This widget is in another conversation", "locate": "Go to original", "locateActive": "Go to active widget", "previewQuote": "[Quote]", "previewMessage": "[Quoted message]" },
-    "widgetUnavailable": { "missing": "App is not installed.", "disabled": "App is switched off.", "view": "This App view is unavailable.", "platform": "This App cannot run here." }
+    "widgetUnavailable": enUSWidgetUnavailable
   },
   "outbox": {
     "selectFileAgain": "Upload interrupted. Select the file again.",
@@ -1111,8 +1166,5 @@ export default {
     "pathConflict": "This folder already belongs to another project. Choose a different folder.",
     "stateChanged": "The project status has changed. Confirm again.",
     "failed": "The operation did not complete. Check the folder access permissions and the project group permissions, then try again."
-  },
-  "filePill": {
-    "picked": "Picked on version {{version}}"
   }
 } as const;

@@ -12,8 +12,8 @@ export interface WidgetMessage {
 export const WIDGET_HEIGHT_MIN = 64
 export const WIDGET_HEIGHT_MAX = 520
 export const WIDGET_HEIGHT_ERROR = `height must be an integer from ${WIDGET_HEIGHT_MIN} to ${WIDGET_HEIGHT_MAX}`
-export const WIDGET_DATA_MAX_BYTES = 4096
-export const WIDGET_CONTENT_MAX_BYTES = 6144
+const WIDGET_DATA_MAX_BYTES = 4096
+const WIDGET_CONTENT_MAX_BYTES = 6144
 const bytes = (text: string) => new TextEncoder().encode(text).length
 const object = (value: unknown): value is Record<string, unknown> => value !== null && typeof value === 'object' && !Array.isArray(value)
 const validHeight = (height: unknown): height is number => typeof height === 'number' && Number.isInteger(height) && height >= WIDGET_HEIGHT_MIN && height <= WIDGET_HEIGHT_MAX
@@ -40,7 +40,7 @@ function dataSourceBytes(content: string): number {
 }
 
 /** The same checks at the tool and the untrusted rendering boundary; errors include measured byte sizes. */
-export function widgetMessageError(value: unknown): string | null {
+function widgetMessageError(value: unknown): string | null {
   if (!object(value) || value.v !== 2) return 'widget must be a v2 object'
   if ('id' in value || 'title' in value) return 'widget cannot contain top-level id or title'
   if (typeof value.text !== 'string' || !value.text.length || [...value.text].length > 200) return 'text must contain 1–200 plain text characters'
@@ -65,11 +65,6 @@ export function parseWidgetMessage(content: string | null | undefined): WidgetMe
     const { text, app, view, height, data, wid } = raw as WidgetMessage
     return { v: 2, text, app, view, ...(height === undefined ? {} : { height }), ...(data === undefined ? {} : { data }), ...(typeof wid === 'string' && wid.length > 0 ? { wid } : {}) }
   } catch { return null }
-}
-
-/** New messages name their widget; historical v2 messages keep their original message id. */
-export function widgetIdOf(message: { id: string; content: string | null | undefined }): string {
-  return parseWidgetMessage(message.content)?.wid ?? message.id
 }
 
 export function serializeWidgetMessage(widget: WidgetMessage): string {

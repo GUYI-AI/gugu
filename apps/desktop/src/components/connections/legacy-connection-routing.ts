@@ -1,7 +1,7 @@
 import { ConnectionError } from '@gugu/core/cloud/connections'
 import type { ConnectionRoute } from '@gugu/core/cloud/connectionRouting'
 import { connectionBridge } from '@/lib/connectionBridge'
-import type { ConnectionMetadataStore } from './connection-metadata'
+import type { ConnectionMetadataStore } from '@/lib/connection-metadata'
 
 /** Preserve an original legacy attempt without redirecting its late result. */
 export function createLegacyConnectionGuard() {

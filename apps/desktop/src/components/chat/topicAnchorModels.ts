@@ -8,7 +8,7 @@ import type { MessageItem, TopicSummary } from '@gugu/core/shared/types/chat'
 import { displayAgentReferences } from '@/lib/mentionMdast'
 
 /** The chat UI passes this default to create_topic and uses it to recognize an unchanged automatic name. */
-export const TOPIC_NAME_CUT_LENGTH = 40
+const TOPIC_NAME_CUT_LENGTH = 40
 
 export function topicNameFromMessage(content: string | null | undefined): string | null {
   const firstLine = displayAgentReferences(content ?? '', (_id, label) => `@${label}`).split('\n')[0]?.trim() ?? ''
@@ -19,7 +19,7 @@ export function topicNameFromMessage(content: string | null | undefined): string
 }
 
 /** 名字还是从来源消息截出来的那一份(= 没人改过名)。取不到来源正文时按「改过」处理,宁可多写一遍也不隐瞒。 */
-export function isTopicNameCutFromSource(
+function isTopicNameCutFromSource(
   topicName: string | null | undefined,
   sourceContent: string | null | undefined,
 ): boolean {
@@ -28,7 +28,7 @@ export function isTopicNameCutFromSource(
   return (topicName ?? '').trim() === cut
 }
 
-export type TopicAnchorLine = {
+type TopicAnchorLine = {
   /** 第一段:改过名就是名字,没改过就是「话题」这个词(调用方给,便于 i18n)。 */
   lead: string
   /** 中间几段,按顺序用「 · 」接起来:条数、谁开的、最后动静。空数组表示只有 lead。 */
@@ -68,7 +68,7 @@ export function topicAnchorLine(
 }
 
 /** Source eligibility matches server privacy rules; outbox waits for local sources. */
-export type TopicSourceCandidate =
+type TopicSourceCandidate =
   Pick<MessageItem, 'id' | 'seq' | 'local_send_state' | 'is_whisper' | 'retracted_at' | 'content_type'>
 
 export function canSourceTopic(message: TopicSourceCandidate): boolean {

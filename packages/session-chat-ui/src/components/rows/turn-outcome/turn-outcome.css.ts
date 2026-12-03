@@ -2,7 +2,7 @@ import { globalStyle, style } from '@vanilla-extract/css';
 import { vars } from '@session-chat/styles/theme.css';
 
 /** 悬停时才点亮动作按钮的作用域标记；只在自己这一行内生效，不跨行泄漏。 */
-export const outcomeRowGroup = style({});
+const outcomeRowGroup = style({});
 
 export const outcomeShell = style({
   display: 'flex',

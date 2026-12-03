@@ -14,13 +14,13 @@ import { log } from '@main/lib/logger';
  * ENAMETOOLONG. Spilling to a file keeps the invocation small regardless of the
  * agent, and the agent simply reads the file to recover the full context.
  */
-export const MAX_INLINE_PROMPT_CHARS = 16_384;
+const MAX_INLINE_PROMPT_CHARS = 16_384;
 
 const TEMP_DIR_PREFIX = 'gugu-prompt-';
 const CONTEXT_FILE_NAME = 'task-context.md';
 
 /** Build the short pointer message handed to the agent in place of a huge prompt. */
-export function buildPromptPointerMessage(filePath: string): string {
+function buildPromptPointerMessage(filePath: string): string {
   return (
     `The full task context was too large to pass on the command line, so it has ` +
     `been written to a file. Read the file at ${filePath} and complete the task ` +
@@ -28,7 +28,7 @@ export function buildPromptPointerMessage(filePath: string): string {
   );
 }
 
-export type SpillLargePromptDeps = {
+type SpillLargePromptDeps = {
   maxChars?: number;
   createTempDir?: () => Promise<string>;
   writeContextFile?: (filePath: string, contents: string) => Promise<void>;

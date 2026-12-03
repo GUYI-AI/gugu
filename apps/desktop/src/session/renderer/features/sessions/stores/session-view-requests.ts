@@ -16,7 +16,16 @@ export interface SessionViewRequestBridge {
   /** Resource requests follow the same conversation destination and are hosted beside the owned session. */
   /** `within`: opened from inside the screen (a profile card's 「发消息」), so it stays that screen's entry's. */
   openChat(chatId: string, beside: boolean, purpose?: 'resource', within?: boolean): void;
+  /** The row of the conversation already open was clicked again: back to the conversation itself, its timeline. */
+  returnToChat(chatId: string): void;
   openChatResource?(target: { projectId: string; sessionId: string; chatId: string; sourceTabId: string }): Promise<void>;
+  /** A double-click on a conversation's row (group, topic, person): it opens in a window of its own. */
+  openChatInWindow?(chatId: string): void;
+  /**
+   * The image viewer in a window of its own (screen-layout-actions openImageWindow): the same pop-out windows as a
+   * conversation's. One for the app: open again = the same window, resized, raised.
+   */
+  openImageWindow?(spec: { title: string; bounds: { width: number; height: number; left?: number; top?: number }; onClosed: () => void }): Promise<{ win: Window; drawn: () => void; close: () => Promise<void> }>;
   /** Desktop group-name entry: preserve the group and let the session page own the single auxiliary pane. */
   openGroupChat?(sourceChatId: string, chatId: string): void;
   prepareGroupSession?(sourceChatId: string, target: { projectId: string; sessionId: string }): import('@renderer/features/chats/group-participant-requests').GroupParticipantRequest;

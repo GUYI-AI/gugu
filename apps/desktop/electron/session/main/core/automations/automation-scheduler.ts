@@ -1,7 +1,6 @@
 import { log } from '@main/lib/logger';
 import type { Automation } from '@shared/core/automations/automation';
 import type { AutomationRun } from '@shared/core/automations/automation-run';
-export { automationRunDeadline } from './repo';
 import {
   enabledAutomationsWithoutQueuedRun,
   ensureNextCronRun,
@@ -50,10 +49,10 @@ class SlotPool {
     return Math.max(0, this.limit - this.activeCount);
   }
 
-  start(task: () => Promise<void>): boolean {
+  start(session: () => Promise<void>): boolean {
     if (this.availableSlots <= 0) return false;
     this.activeCount += 1;
-    void task().finally(() => {
+    void session().finally(() => {
       this.activeCount -= 1;
       this.onSlotFreed();
     });
@@ -85,10 +84,10 @@ export class AutomationScheduler {
   start(): void {
     if (this.timer) return;
 
-    this.recoveryTail = this.recoverInterruptedRuns().catch((error) => {
+    this.recoveryTail = this.recoverInterruptedRuns().catch((error: unknown) => {
       log.error('AutomationScheduler recovery failed', { error: String(error) });
     });
-    this.reload().catch((error) => {
+    this.reload().catch((error: unknown) => {
       log.error('AutomationScheduler bootstrap failed', { error: String(error) });
     });
     this.armTick();
@@ -114,7 +113,7 @@ export class AutomationScheduler {
   private scanNow(): void {
     this.tickTail = Promise.all([this.tickTail, this.tick()]).then(() => undefined);
     void this.tickTail.then(() => this.armDueWake())
-      .catch(error => log.error('Automation scan failed',{ error: String(error) }));
+      .catch((error: unknown) => log.error('Automation scan failed',{ error: String(error) }));
   }
 
   /**
@@ -141,12 +140,12 @@ export class AutomationScheduler {
   async reload(): Promise<void> {
     await this.recoveryTail;
     const run = this.bootstrapTail.then(() => this.bootstrapDueRuns());
-    this.bootstrapTail = run.catch((error) => {
+    this.bootstrapTail = run.catch((error: unknown) => {
       log.error('AutomationScheduler bootstrap failed', { error: String(error) });
     });
     await this.bootstrapTail;
     // 新排的、改过的排程都经这里(automations-service 改完就 reload):按它重新对准准点唤醒。
-    await this.armDueWake().catch((error) => {
+    await this.armDueWake().catch((error: unknown) => {
       log.error('AutomationScheduler failed to arm the due wake', { error: String(error) });
     });
   }
@@ -266,7 +265,7 @@ export class AutomationScheduler {
         .then(() => {
           this.callbacks.onScheduledRunChanged(automation.id);
         })
-        .catch((error) => {
+        .catch((error: unknown) => {
           log.error('AutomationScheduler failed to schedule next cron run after transition', {
             automationId: automation.id,
             error: String(error),
@@ -291,7 +290,7 @@ export class AutomationScheduler {
           .then(() => {
             this.callbacks.onScheduledRunChanged(automation.id);
           })
-          .catch((error) => {
+          .catch((error: unknown) => {
             log.error('AutomationScheduler failed to schedule next cron run', {
               automationId: automation.id,
               error: String(error),
@@ -311,7 +310,7 @@ export class AutomationScheduler {
   async drainQueue(): Promise<void> {
     await this.recoveryTail;
     const run = this.drainTail.then(() => this.pumpQueue());
-    this.drainTail = run.catch((error) => {
+    this.drainTail = run.catch((error: unknown) => {
       log.error('AutomationScheduler queue drain failed', { error: String(error) });
     });
     await this.drainTail;
@@ -404,7 +403,7 @@ export class AutomationScheduler {
       });
     }
     this.inFlight.set(automation.id, run.id);
-    void this.runWorker(automation, run).catch((error) => {
+    void this.runWorker(automation, run).catch((error: unknown) => {
       log.error('AutomationScheduler.executeNow worker failed', {
         automationId: automation.id,
         runId: run.id,

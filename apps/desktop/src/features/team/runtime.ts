@@ -7,7 +7,7 @@ import { anySignal } from '@gugu/core/shared/anySignal'
 const PUBLIC_ACTIONS = new Set(['email_challenge', 'email_verify', 'create', 'sign_in', 'accept_invitation', 'invitation_info', 'google_sign_in'])
 
 /** Existing regional data client publishes the actor token; no second auth refresh loop. */
-export const teamHttpTransport: TeamTransport = async ({ endpoint, action, method, body, signal, authorization }) => {
+const teamHttpTransport: TeamTransport = async ({ endpoint, action, method, body, signal, authorization }) => {
   // Proof/anonymous auth is isolated from the signed-in data client's 401 recovery and session boundary.
   if (endpoint === 'team-accounts' && PUBLIC_ACTIONS.has(action)) {
     const response = await fetch(`${getSupabaseUrl()}/functions/v1/team-accounts`, {
@@ -23,7 +23,7 @@ export const teamHttpTransport: TeamTransport = async ({ endpoint, action, metho
     if (value !== undefined) query.set(key, String(value))
   }
   const name = method === 'GET' ? `${endpoint}?${query}` : endpoint
-  const { data, error } = await dataClient.functions.invoke(name, {
+  const { data, error }: { data: unknown; error: Error | null } = await dataClient.functions.invoke(name, {
     method, signal: anySignal([...(signal ? [signal] : []), AbortSignal.timeout(30_000)]),
     ...(method === 'POST' ? { body: { action, ...body } } : {}),
     ...(authorization ? { headers: { Authorization: authorization } } : {}),

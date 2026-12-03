@@ -42,7 +42,7 @@ export async function runQueuedAutomation(
   }
 
   const result = await executeSessionCreate(automation, run, onStepCompleted).catch(
-    (error): Result<string, string> => ({
+    (error: unknown): Result<string, string> => ({
       success: false,
       error: error instanceof Error ? error.message : String(error),
     })

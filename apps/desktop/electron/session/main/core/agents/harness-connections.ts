@@ -38,10 +38,9 @@ import {
 } from './harness-connection-launch';
 import { customModelRefFromOption } from '@gugu/session-core/models/custom-model';
 import { migrateCustomModelConnections } from './custom-models';
-import { reportAgentHomeMigrationFailure } from '../../../../error-summary-reporting-host';
+import { reportAgentHomeMigrationFailure } from '../../../../foundation/error-summary-reporting-host';
 import { loginShellEnv } from '@main/utils/userEnv';
 import { nativeConfigRoot } from './native-config-root';
-export { nativeConfigRoot };
 import { nativeCodexAuthEnvironment, readNativeCodexOAuth } from './codex-native-auth-source';
 import { reconcileCodexNativeReference } from './codex-native-auth-migration';
 import { CODEX_NATIVE_AUTH_ROOT, codexOAuthIdentity } from '@gugu/core/local/codex-native-auth.mjs';
@@ -52,6 +51,18 @@ import { ANTIGRAVITY_ACCOUNT_ENV, antigravitySignInSaved, ensureAntigravityVault
 type Provider = 'claude' | 'codex';
 
 const namespace = (providerId: string) => `harness:${providerId}`;
+
+type PrepareMigration = (providerId: string) => Promise<void>;
+let migrationPreparation: PrepareMigration | undefined;
+
+export function setSubscriptionMigrationPreparation(prepare: PrepareMigration): void {
+  migrationPreparation = prepare;
+}
+
+async function prepareMigration(providerId: Provider): Promise<void> {
+  if (!migrationPreparation) throw new Error('Harness subscription migration is not wired');
+  await migrationPreparation(providerId);
+}
 
 /** Claude / Codex:账号连接 + API 连接,换凭据的代码逐家写(下面那一整套)。 */
 function isAccountProvider(providerId: string): providerId is Provider {
@@ -183,12 +194,16 @@ export async function assertHarnessConnectionSelectable(
   if (providerId === 'codex') {
     // Returning to the native connection is also how the user returns to a signed-out state.
     if (connectionId === 'native') return;
-    const auth = await readNativeCodexOAuth(await codexConnectionCredentialRoot(connectionId));
-    const tokens = auth?.tokens as { access_token?: unknown } | undefined;
-    if (codexOAuthIdentity(auth) && typeof tokens?.access_token === 'string' && tokens.access_token.trim()) return;
+    if (await hasSelectableCodexSignIn(connectionId)) return;
   } else if ((await claudeConnectionCredentialRoot(connectionId, options.nativeEnv)) === 'native'
     || await claudeSignInSaved(claudeSlotPaths(options.nativeEnv), connectionId)) return;
   throw new Error(`The selected ${providerId === 'codex' ? 'Codex' : 'Claude'} account has no saved sign-in; sign in to it again`);
+}
+
+async function hasSelectableCodexSignIn(connectionId: string): Promise<boolean> {
+  const auth = await readNativeCodexOAuth(await codexConnectionCredentialRoot(connectionId));
+  const tokens = auth?.tokens as { access_token?: unknown } | undefined;
+  return Boolean(codexOAuthIdentity(auth) && typeof tokens?.access_token === 'string' && tokens.access_token.trim());
 }
 
 /**
@@ -290,7 +305,7 @@ function reconcileNativeCodex(nativeEnv?: Record<string, string | undefined>): P
     stateRoot: join(app.getPath('userData'), 'harness-connections', 'codex'), vaultRoot: paths.vaultRoot,
     rows: () => registry.listAccounts(namespace('codex')),
     commit: value => registry.commitCodexNativeReference(value),
-    beforeMove: async () => { const { prepareSubscriptionMigration } = await import('../sessions/subscription-switch'); await prepareSubscriptionMigration('codex'); },
+    beforeMove: () => prepareMigration('codex'),
     });
   })();
   nativeReconciliation = work;
@@ -331,17 +346,7 @@ export async function resolveHarnessConnection(
   providerId: string,
   input: HarnessConnectionInput = {},
 ): Promise<Partial<AgentRunContext>> {
-  if (providerId === 'antigravity') {
-    await ensureNative(providerId);
-    const id = (!input.sessionId ? input.connectionId : undefined) ?? await registry.getDefaultAccountId(namespace(providerId)) ?? 'native';
-    const row = await registry.getAccount(namespace(providerId), id);
-    if (!row || row.meta?.harnessConnection?.removed && (id !== 'native' || input.forLogin)) throw new Error('The Antigravity account is unavailable');
-    if (id === 'native' && !row.meta?.harnessConnection?.removed) return { connectionId: id };
-    const root = antigravityVaultRoot(id === 'native' ? 'signed-out' : id);
-    await ensureAntigravityVault(root, antigravityManagedRoot());
-    return { connectionId: id, credentialHome: join(root, '..'), configRootEnv: { GEMINI_HOME: root },
-      credentialEnv: { ...ANTIGRAVITY_ACCOUNT_ENV }, unsetEnv: ['GEMINI_API_KEY', 'GOOGLE_API_KEY'] };
-  }
+  if (providerId === 'antigravity') return resolveAntigravityConnection(input);
   if (!isAccountProvider(providerId)) {
     const vendor = vendorKeyOf(providerId);
     if (!vendor) return {};
@@ -356,6 +361,19 @@ export async function resolveHarnessConnection(
   }
   await ensureNative(providerId);
   return resolveAccountHarnessConnection(providerId, input);
+}
+
+async function resolveAntigravityConnection(input: HarnessConnectionInput): Promise<Partial<AgentRunContext>> {
+  await ensureNative('antigravity');
+  const scope = namespace('antigravity');
+  const id = (!input.sessionId ? input.connectionId : undefined) ?? await registry.getDefaultAccountId(scope) ?? 'native';
+  const row = await registry.getAccount(scope, id);
+  if (!row || row.meta?.harnessConnection?.removed && (id !== 'native' || input.forLogin)) throw new Error('The Antigravity account is unavailable');
+  if (id === 'native' && !row.meta?.harnessConnection?.removed) return { connectionId: id };
+  const root = antigravityVaultRoot(id === 'native' ? 'signed-out' : id);
+  await ensureAntigravityVault(root, antigravityManagedRoot());
+  return { connectionId: id, credentialHome: join(root, '..'), configRootEnv: { GEMINI_HOME: root },
+    credentialEnv: { ...ANTIGRAVITY_ACCOUNT_ENV }, unsetEnv: ['GEMINI_API_KEY', 'GOOGLE_API_KEY'] };
 }
 
 async function resolveAccountHarnessConnection(
@@ -449,29 +467,42 @@ type RestoredTerminal = {
   moved?: { connectionId: string; identity: string };
 };
 
-/** Split the old shared slot and use the compatibility copy only for an existing installation. */
-export async function migrateOwnedHarnessAccounts(providerId: Provider, env: Record<string, string | undefined>, automatic = false): Promise<{
+type HarnessAccountMigrationResult = {
   terminalNeedsSignIn: boolean; relogin: { connectionId: string; name: string; methodId: string }[];
   upgradeSignIn?: 'copied' | 'relogin' | 'reference';
-}> {
-  if (providerId === 'codex') {
-    await ensureNative(providerId);
-    try {
-      await assertCodexFileCredentialStore(nativeConfigRoot('codex', env));
-      if (await reconcileNativeCodex(env)) return { terminalNeedsSignIn: false, relogin: [], upgradeSignIn: 'reference' as const };
-      // OAuth is never copied, restored, or written into the terminal directory. API keys keep the old copy path.
-      if (automatic) {
-        const managed = codexSlotPaths();
-        const copied = await copyCodexUpgradeSignIn({ ...managed, nativeRoot: nativeConfigRoot('codex', env) }, managed, 'native');
-        if (copied === false) return { terminalNeedsSignIn: false, relogin: [], upgradeSignIn: 'relogin' };
-      }
-      return { terminalNeedsSignIn: false, relogin: [] };
-    } catch (error) {
-      if (!automatic) throw error;
-      reportAgentHomeMigrationFailure(error, 'sign-in');
-      return { terminalNeedsSignIn: false, relogin: [], upgradeSignIn: 'relogin' as const };
+};
+
+type CopyUpgradeSignIn = (vaultIdentity?: string) => Promise<'oauth' | 'api-key' | false | undefined>;
+
+async function migrateOwnedCodexAccounts(
+  env: Record<string, string | undefined>,
+  automatic: boolean,
+): Promise<HarnessAccountMigrationResult> {
+  await ensureNative('codex');
+  try {
+    await assertCodexFileCredentialStore(nativeConfigRoot('codex', env));
+    if (await reconcileNativeCodex(env)) return { terminalNeedsSignIn: false, relogin: [], upgradeSignIn: 'reference' };
+    // OAuth is never copied, restored, or written into the terminal directory. API keys keep the old copy path.
+    if (automatic) {
+      const managed = codexSlotPaths();
+      const copied = await copyCodexUpgradeSignIn({ ...managed, nativeRoot: nativeConfigRoot('codex', env) }, managed, 'native');
+      if (copied === false) return { terminalNeedsSignIn: false, relogin: [], upgradeSignIn: 'relogin' };
     }
+    return { terminalNeedsSignIn: false, relogin: [] };
+  } catch (error) {
+    if (!automatic) throw error;
+    reportAgentHomeMigrationFailure(error, 'sign-in');
+    return { terminalNeedsSignIn: false, relogin: [], upgradeSignIn: 'relogin' };
   }
+}
+
+/** Split the old shared slot and use the compatibility copy only for an existing installation. */
+export async function migrateOwnedHarnessAccounts(
+  providerId: Provider,
+  env: Record<string, string | undefined>,
+  automatic = false,
+): Promise<HarnessAccountMigrationResult> {
+  if (providerId === 'codex') return migrateOwnedCodexAccounts(env, automatic);
   const ids = await accountConnectionIds(providerId);
   const selected = await defaultConnectionId(providerId);
   const account = await registry.getAccount(namespace(providerId), selected);
@@ -481,11 +512,10 @@ export async function migrateOwnedHarnessAccounts(providerId: Provider, env: Rec
   const oldNativeVault = join(stateDir, 'native', requireNativeHome(providerId).userPath);
   const previousVaultRoot = (id: string) => id === 'native' ? oldNativeVault : vaultRoot(providerId, id);
   const liveStateFile = join(stateDir, 'live-account.json');
-  const finish = async (restore: () => Promise<RestoredTerminal>, activate: () => Promise<unknown>, copy: (vaultIdentity?: string) => Promise<'oauth' | 'api-key' | false | undefined>) => {
+  const finish = async (restore: () => Promise<RestoredTerminal>, activate: () => Promise<unknown>, copy: CopyUpgradeSignIn) => {
     let result: RestoredTerminal = { relogin: null, terminalNeedsSignIn: false };
     try {
-      const { prepareSubscriptionMigration } = await import('../sessions/subscription-switch');
-      await prepareSubscriptionMigration(providerId);
+      await prepareMigration(providerId);
       result = await restore();
       if (owned && result.relogin !== selected) {
         await activate();
@@ -498,16 +528,7 @@ export async function migrateOwnedHarnessAccounts(providerId: Provider, env: Rec
     }
     let upgradeSignIn: 'copied' | 'relogin' | undefined;
     if (automatic && (owned || selected === 'native')) {
-      try {
-        // If B is already back in the terminal, the old in-use sign-in is the verified A now in its vault.
-        const copied = await copy(result.moved?.connectionId === selected ? result.moved.identity : undefined);
-        upgradeSignIn = copied === 'oauth' ? 'copied' : copied === false ? 'relogin' : undefined;
-      }
-      catch (error) {
-        log.warn('Could not transfer the previous sign-in during upgrade', { providerId });
-        reportAgentHomeMigrationFailure(error, 'sign-in');
-        upgradeSignIn = 'relogin';
-      }
+      upgradeSignIn = await copyRestoredSignIn(providerId, selected, result.moved, copy);
     }
     const notice = await migrationNotice(providerId, result);
     return upgradeSignIn ? { ...notice, upgradeSignIn } : notice;
@@ -527,6 +548,23 @@ export async function migrateOwnedHarnessAccounts(providerId: Provider, env: Rec
         } : previous, managed, selected, vaultIdentity);
         return copied ? 'oauth' : copied;
       });
+  }
+}
+
+async function copyRestoredSignIn(
+  providerId: Provider,
+  selected: string,
+  moved: RestoredTerminal['moved'],
+  copy: CopyUpgradeSignIn,
+): Promise<'copied' | 'relogin' | undefined> {
+  try {
+    // If B is already back in the terminal, the old in-use sign-in is the verified A now in its vault.
+    const copied = await copy(moved?.connectionId === selected ? moved.identity : undefined);
+    return copied === 'oauth' ? 'copied' : copied === false ? 'relogin' : undefined;
+  } catch (error) {
+    log.warn('Could not transfer the previous sign-in during upgrade', { providerId });
+    reportAgentHomeMigrationFailure(error, 'sign-in');
+    return 'relogin';
   }
 }
 

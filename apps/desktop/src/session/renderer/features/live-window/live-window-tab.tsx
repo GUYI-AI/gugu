@@ -10,7 +10,7 @@ import { getSessionView } from '../sessions/stores/session-selectors';
 import type { SessionTabContext } from '../tabs/core/session-tab-context';
 import { useLiveWindowLabels } from './desktop-labels';
 
-export type LiveWindowTabState = { conversationKey: string; sourceId: string; chatTabId: string };
+type LiveWindowTabState = { conversationKey: string; sourceId: string; chatTabId: string };
 export class LiveWindowTabResource implements TabResource {
   constructor(readonly state: LiveWindowTabState, readonly conversation: LiveWindowConversation, readonly chatSelected: () => boolean) {}
   onActivate() {

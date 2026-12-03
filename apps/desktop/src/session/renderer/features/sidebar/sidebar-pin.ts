@@ -4,18 +4,15 @@ import { activityMs, compareByRecentActivity } from '@gugu/core/shared/ui/chatMo
 // #2548 固定到左侧栏 (Pin to sidebar). 置顶 only orders a session first within the list it is in; 固定到左侧栏 gives
 // an agent that lives in a group or a project its own row at the top of the desktop left list, saying where it lives.
 
-export type SidebarPinMenuAction = 'pin' | 'unpin';
+type SidebarPinMenuAction = 'pin' | 'unpin';
 
 /**
- * Which 固定到左侧栏 item the session menu offers, next to 置顶: none for a child session (a child is never a row of the
- * left list; it stays under its parent). Desktop only by construction: the session menu lives in the task renderer,
+ * Which 固定到左侧栏 item to offer for a session, including a child. The menu lives in the desktop task renderer,
  * which never runs in the phone shell (ui-visual-spec §2, lint-enforced).
  */
 export function sidebarPinMenuAction(input: {
-  parentSessionId: string | null | undefined;
   isPinnedToSidebar: boolean | undefined;
-}): SidebarPinMenuAction | null {
-  if (input.parentSessionId !== null && input.parentSessionId !== undefined) return null;
+}): SidebarPinMenuAction {
   return input.isPinnedToSidebar === true ? 'unpin' : 'pin';
 }
 
@@ -36,7 +33,7 @@ export function sidebarAgentHome<H extends SidebarHomeCandidate>(entry: ChatAgen
 }
 
 /** The facts of a session this needs; both a mounted session's data and a listed directory row map onto it. */
-export type SidebarPinCandidate = {
+type SidebarPinCandidate = {
   sessionId: string;
   parentSessionId?: string | null;
   isPinnedToSidebar?: boolean;
@@ -45,13 +42,11 @@ export type SidebarPinCandidate = {
   createdAt?: string | null;
 };
 
-export type PinnedSidebarAgent<T extends SidebarPinCandidate, H extends SidebarAgentHome> = { session: T; home: H };
+type PinnedSidebarAgent<T extends SidebarPinCandidate, H extends SidebarAgentHome> = { session: T; home: H | null };
 
 /**
  * The agents pinned to the top of the left list, in display order (newest interaction first, like the Pinned section).
- * A session counts when it is pinned to the sidebar, top-level, not archived, and its agent lives in a group or a
- * project (`homeOf` returns where; null = a standalone agent, which is a row of the list already). The same session
- * listed twice (overlapping snapshots) counts once, the later listing winning.
+ * A pinned, unarchived session counts wherever it lives. The same session listed twice counts once.
  */
 export function pinnedSidebarAgents<T extends SidebarPinCandidate, H extends SidebarAgentHome>(
   sessions: readonly T[],
@@ -62,9 +57,7 @@ export function pinnedSidebarAgents<T extends SidebarPinCandidate, H extends Sid
   const pinned: PinnedSidebarAgent<T, H>[] = [];
   for (const session of latest.values()) {
     if (session.isPinnedToSidebar !== true || session.archivedAt) continue;
-    if (session.parentSessionId !== null && session.parentSessionId !== undefined) continue;
-    const home = homeOf(session);
-    if (home) pinned.push({ session, home });
+    pinned.push({ session, home: homeOf(session) });
   }
   // 智能体的那一种次序(compareByRecentActivity),同侧栏「我的智能体」。
   const stamp = ({ session }: PinnedSidebarAgent<T, H>) => ({ id: session.sessionId, activityMs: activityMs(session.lastInteractedAt, session.createdAt) });

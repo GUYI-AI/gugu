@@ -51,7 +51,7 @@ export type StopFailedError = BaseError<'stop_failed', SerializedError>;
 export type StopPendingError = BaseError<'stop_pending'>;
 
 /** 停某个后台任务(#5117)的请求没送到/被适配器拒了 —— 与 stop_failed(停整个会话)是两件事。 */
-export type StopTaskFailedError = BaseError<'stop_task_failed', SerializedError>;
+export type StopSessionFailedError = BaseError<'stop_task_failed', SerializedError>;
 
 /** A setSessionConfigOption() call to the agent failed. */
 export type SetConfigFailedError = BaseError<'set_config_failed', SerializedError>;
@@ -72,7 +72,7 @@ export type AcpRuntimeError =
   | PromptFailedError
   | CancelFailedError
   | StopFailedError
-  | StopTaskFailedError
+  | StopSessionFailedError
   | SetConfigFailedError
   | SetModeFailedError;
 
@@ -103,7 +103,7 @@ export type AcpCancelTurnError = InvalidStateError | CancelFailedError;
 export type AcpStopBackgroundTaskError =
   | SessionNotFoundError
   | InvalidStateError
-  | StopTaskFailedError;
+  | StopSessionFailedError;
 export type AcpSetModelOptionError =
   | SessionNotFoundError
   | InvalidStateError
@@ -145,7 +145,7 @@ export const acpErr = {
   stopFailed: (cause: SerializedError) => fail('stop_failed', { cause }),
   stopPending: () => fail('stop_pending'),
 
-  stopTaskFailed: (cause: SerializedError) => fail('stop_task_failed', { cause }),
+  stopSessionFailed: (cause: SerializedError) => fail('stop_task_failed', { cause }),
 
   setConfigFailed: (cause: SerializedError) => fail('set_config_failed', { cause }),
 

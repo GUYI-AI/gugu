@@ -110,7 +110,8 @@ export default {
     "names": {
       "agents": "智能体",
       "apps": "应用",
-      "connectors": "连接器"
+      "connectors": "连接器",
+      "skills": "技能"
     },
     "searchLocal": "搜索已安装的{{section}}",
     "searchRemote": "搜索 {{device}} 上的{{section}}",
@@ -126,7 +127,48 @@ export default {
     "offlineStatus": "离线",
     "sectionsBack": "返回连接器",
     "connectorEditFailed": "无法保存连接器设置，请重试。",
-    "manageConnections": "管理连接"
+    "manageConnections": "管理连接",
+    "projects": "项目",
+    "readOnly": "只读",
+    "projectNote": "{{project}} 里的{{section}}由各家 Agent 在这个项目里自己读取，不进「{{device}}」的共享列表。",
+    "appSkills": "App 带的技能 · 在各自的 App 里管理",
+    "librarySkills": "技能 · 这台电脑上所有 agent 都能用",
+    "appSkillsFailed": "App 带的技能读取失败",
+    "projectRootFolder": "根目录 · {{path}}",
+    "projectAttachedFolder": "挂上的文件夹 · {{path}}",
+    "searchProject": "搜索 {{project}} 里的{{section}}",
+    "projectReaders": "{{names}} 读取 · {{root}}",
+    "projectMcpReaders": "{{names}} 读取 · {{target}}",
+    "addSkill": "添加技能",
+    "addSkillFailed": "这个文件夹里没有可用的 SKILL.md（需要 name 和 description）。",
+    "searchSkills": "搜索技能",
+    "importedSkills": "Imported · 按来源，开关决定给谁",
+    "importedShared": "共用目录 {{root}}",
+    "shareOwn": "只给 {{names}}",
+    "shareAll": "给所有 agent",
+    "shareSaveFailed": "无法保存这批技能给谁，请重试。",
+    "groupCount_one": "{{count}} 个技能",
+    "groupCount_other": "{{count}} 个技能",
+    "skillFrom": {
+      "library": "技能 · 这台电脑上所有 agent 都能用",
+      "imported": "Imported · {{source}} · {{audience}}",
+      "app": "随 {{app}} 安装",
+      "project": "{{project}} · {{names}} 在 {{root}} 里读"
+    },
+    "skillAudienceAll": "给所有 agent",
+    "skillAudienceOwn": "只给 {{names}}",
+    "manageInApp": "在 {{app}} 里管理",
+    "skillReadFailed": "无法读取这份 SKILL.md",
+    "skillEditFailed": "无法保存技能设置，请重试。",
+    "source": {
+      "harness": "引用 {{names}} 的技能目录",
+      "shared": "引用共享目录 {{root}}（{{names}} 自己会读）",
+      "folder": "引用 {{path}}",
+      "imported": "从 {{from}} 导入的副本",
+      "app": "连接应用",
+      "mcp": "自己添加 · {{target}}"
+    },
+    "importedFrom": { "chatgpt": "ChatGPT", "unknown": "外部来源" }
   },
   "agentHome": {
   "sourceUnavailable": "无法读取这台机器的终端配置。",
@@ -508,7 +550,6 @@ export default {
       "permissionLabel": "权限档",
       "lastUsedDropped": "上次使用的{{items}}在此机器上不可用，已恢复默认。",
       "lastUsedJoiner": "、",
-      "taskGroup": "任务卡将发送到「{{name}}」，agent 将加入该群",
       "modelDefault": "默认",
       "modelDefaultHint": "未指定时使用该 harness 的默认模型",
       "modelLoading": "正在读取该设备的模型列表…",
@@ -625,6 +666,9 @@ export default {
     "legal": "继续即表示你同意<terms>《服务条款》</terms>和<privacy>《隐私政策》</privacy>",
     "login": "登录",
     "networkFailed": "网络连接失败，请检查网络后重试。",
+    "sessionExpired": "登录已失效，请重新登录。",
+    "sessionUnverified": "无法确认当前登录，请重试或退出后重新登录。",
+    "sessionStorageFailed": "无法更新本机登录状态，请重试。",
     "logoutFailed": "退出登录失败，请重试",
     "notSignedIn": "未登录",
     "otpInvalid": "验证码已过期或无效，请重新获取验证码",
@@ -641,10 +685,6 @@ export default {
     "retry": "重试",
     "sendFailed": "发送失败，请重试",
     "verifyFailed": "验证失败，请重试"
-  },
-  "assistantRules": {
-    "stuckTitle": "咕咕暂时无法启动",
-    "stuckBody": "咕咕需要「咕咕助理」应用，该应用未能安装或已停用。连接网络或重新启用后将自动继续。"
   },
   "brand": {
     "name": "咕咕"
@@ -725,6 +765,14 @@ export default {
     "backToMy": "返回我的",
     "close": "关闭设置",
     "general": {
+      "composerHints": "辅助提示",
+      "groupDetailsEntryHint": "群详情入口提示",
+      "groupDetailsEntryHintDescription": "在群名和详情入口显示群公告、群成员提示",
+      "composerListeningHint": "主动收听提示",
+      "composerListeningHintDescription": "发消息前显示会通知的主动收听 agent",
+      "composerMentionHint": "@ 提示",
+      "composerMentionHintDescription": "显示点名后会通知谁，以及没有主动收听时的提示",
+
       "dark": "深色",
       "language": "语言",
       "languageOptions": {

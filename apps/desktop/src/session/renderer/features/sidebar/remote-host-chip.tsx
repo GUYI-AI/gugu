@@ -6,7 +6,7 @@ import { cn } from '@renderer/utils/utils';
 // 这里只剩两样小图标:群文件夹里的文件存在哪台机器上(FileHostMark),挂在父会话下、在别的项目里的 child 的项目标记。
 
 /**
- * The machine mark itself, wherever something says which machine it is on (a task's row, a project chat's file): an icon
+ * The machine mark itself, wherever something says which machine it is on (a task's row, a file kept on a machine): an icon
  * only, in the faintest ink — Monitor for this computer, Server for another — and everything else said on hover.
  */
 export function HostMark({ local = false, label, dimmed = false, long = false, ...data }: {

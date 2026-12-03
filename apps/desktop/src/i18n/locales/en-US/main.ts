@@ -112,7 +112,8 @@ export default {
     "names": {
       "agents": "agents",
       "apps": "apps",
-      "connectors": "connectors"
+      "connectors": "connectors",
+      "skills": "skills"
     },
     "searchLocal": "Search installed {{section}}",
     "searchRemote": "Search {{section}} on {{device}}",
@@ -130,7 +131,48 @@ export default {
     "offlineStatus": "Offline",
     "sectionsBack": "Back to Connectors",
     "connectorEditFailed": "Could not save the connector settings. Try again.",
-    "manageConnections": "Manage connections"
+    "manageConnections": "Manage connections",
+    "projects": "Projects",
+    "readOnly": "Read only",
+    "projectNote": "In {{project}}, {{section}} are read by each agent itself and stay out of the shared list on {{device}}.",
+    "appSkills": "Skills from Apps · managed in each App",
+    "librarySkills": "Skills · every agent on this computer",
+    "appSkillsFailed": "Couldn't read the skills Apps bring",
+    "projectRootFolder": "Root folder · {{path}}",
+    "projectAttachedFolder": "Attached folder · {{path}}",
+    "searchProject": "Search {{section}} in {{project}}",
+    "projectReaders": "Read by {{names}} · {{root}}",
+    "projectMcpReaders": "Read by {{names}} · {{target}}",
+    "addSkill": "Add skill",
+    "addSkillFailed": "This folder has no usable SKILL.md (it needs a name and a description).",
+    "searchSkills": "Search skills",
+    "importedSkills": "Imported · each source decides who gets its skills",
+    "importedShared": "The shared folder {{root}}",
+    "shareOwn": "Only {{names}}",
+    "shareAll": "All agents",
+    "shareSaveFailed": "Could not save who gets these skills. Try again.",
+    "groupCount_one": "{{count}} skill",
+    "groupCount_other": "{{count}} skills",
+    "skillFrom": {
+      "library": "Skill · every agent on this computer",
+      "imported": "Imported · {{source}} · {{audience}}",
+      "app": "Comes with {{app}}",
+      "project": "{{project}} · read by {{names}} in {{root}}"
+    },
+    "skillAudienceAll": "every agent",
+    "skillAudienceOwn": "only {{names}}",
+    "manageInApp": "Manage in {{app}}",
+    "skillReadFailed": "Couldn't read this SKILL.md",
+    "skillEditFailed": "Could not save the skill setting. Try again.",
+    "source": {
+      "harness": "Linked from {{names}}'s skills folder",
+      "shared": "Linked from the shared folder {{root}} ({{names}} read it themselves)",
+      "folder": "Linked from {{path}}",
+      "imported": "Copy imported from {{from}}",
+      "app": "Connected app",
+      "mcp": "Added by you · {{target}}"
+    },
+    "importedFrom": { "chatgpt": "ChatGPT", "unknown": "an outside source" }
   },
   "agentHome": {
   "sourceUnavailable": "The terminal configuration on this machine cannot be read.",
@@ -526,7 +568,6 @@ export default {
       "permissionLabel": "Permission mode",
       "lastUsedDropped": "The last used {{items}} is not available on this machine. The default is used.",
       "lastUsedJoiner": ", ",
-      "taskGroup": "The task card will be sent to \"{{name}}\" and the agent will join it",
       "modelDefault": "Default",
       "modelDefaultHint": "Not set: uses the harness default model",
       "modelLoading": "Reading the model list from the device…",
@@ -643,6 +684,9 @@ export default {
     "legal": "By continuing, you agree to the <terms>Terms of Service</terms> and <privacy>Privacy Policy</privacy>.",
     "login": "Sign in",
     "networkFailed": "Could not connect. Check your network and try again.",
+    "sessionExpired": "Your sign-in has expired. Please sign in again.",
+    "sessionUnverified": "Your sign-in could not be verified. Try again, or sign out and sign in again.",
+    "sessionStorageFailed": "Your local sign-in state could not be updated. Please try again.",
     "logoutFailed": "Could not sign out. Try again.",
     "notSignedIn": "You are not signed in.",
     "otpInvalid": "This code is invalid or has expired. Request a new code.",
@@ -659,10 +703,6 @@ export default {
     "retry": "Retry",
     "sendFailed": "Could not send the code. Try again.",
     "verifyFailed": "Could not verify the code. Try again."
-  },
-  "assistantRules": {
-    "stuckTitle": "Gugu cannot start",
-    "stuckBody": "Gugu requires the Gugu Assistant App, which could not be installed or is turned off. Startup continues automatically when you are online or the App is turned on again."
   },
   "brand": {
     "name": "Gugu"
@@ -743,6 +783,14 @@ export default {
     "backToMy": "Back to Me",
     "close": "Close settings",
     "general": {
+      "composerHints": "Hints",
+      "groupDetailsEntryHint": "Group details entry hints",
+      "groupDetailsEntryHintDescription": "Highlight where to find group announcements and members",
+      "composerListeningHint": "Active-listening hints",
+      "composerListeningHintDescription": "Show actively listening agents who will be notified",
+      "composerMentionHint": "Mention hints",
+      "composerMentionHintDescription": "Show addressed recipients and when no agents are listening",
+
       "dark": "Dark",
       "language": "Language",
       "languageOptions": {

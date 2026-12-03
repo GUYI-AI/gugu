@@ -1,7 +1,7 @@
-import type { AccountClosureV2Native } from './accountClosureV2'
-import type { AccountClosureNative } from './accountClosure'
+import type { AccountClosureV2Native } from '../../shared/account-closure-v2'
+import type { AccountClosureNative } from '../../shared/account-closure'
 import type { LocalUsageRequest, LocalUsageSnapshot } from '@gugu/core/shared/usage/dailyUsage'
-import type { RendererCommandDomain } from '../lib/rendererCommandProtocol'
+import type { RendererCommandDomain } from '../../shared/renderer-command-protocol'
 import type { Device } from '@gugu/core/shared/types/chat'
 import type { HumanAuthSession } from '@gugu/core'
 import type { NativeTextSelection } from './nativeTextSelection'
@@ -174,6 +174,8 @@ export interface AppPlatform {
    * 安卓的 WebView 不接下载,交给系统的「保存到…」。saved:false = 人在系统界面里取消了(不是失败);写不进去照常抛。
    */
   saveFile: (blob: Blob, filename: string) => Promise<{ saved: boolean }>
+  /** A picture a message names by a web address, fetched for the reader without their cookies or Referer (a public host only). */
+  fetchWebImage: (url: string) => Promise<Blob>
   writeClipboardText: (value: string) => Promise<void>
   setBadge: (count: number) => void
   // @@@scan (#537-A) - native camera QR/barcode scan; resolves the decoded raw string a user would
@@ -216,6 +218,8 @@ export interface AppPlatform {
   subscribeOpenedLinks?: (listener: (url: string) => void, onError: (error: unknown) => void) => () => void
   /** 用户点了咕咕发的系统通知;拉起 App 的那一次在首次订阅时补发。只有安卓壳有此口,桌面走 notificationClicked。 */
   subscribeNotificationClicks?: (listener: (click: { chatId: string | null }) => void) => () => void
+  prepareAccountIdentityMigration?: (ownerId: string) => Promise<void>
+  finishAccountIdentityMigration?: (ownerId: string) => Promise<void>
   writeHumanAuthSession: (session: HumanAuthSession) => Promise<void>
   /** 登出了,还是会话永久丢了(主进程据此决定 getAuth 是答「没登录」还是抛「会话丢了」)。 */
   clearHumanAuthSession: (reason: 'signed-out' | 'lost') => Promise<void>

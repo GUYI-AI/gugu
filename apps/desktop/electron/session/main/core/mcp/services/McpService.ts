@@ -47,6 +47,17 @@ export class McpService {
       .filter((reg) => reg.enabled !== false && !isGuguDelivery(reg.args))
       .map((r) => registrationToMcpServer(r, [agentId]));
   }
+
+  /** #1800 只有项目级那一层(这个项目里的文件,如 `.mcp.json`):本地级记在这个人自己的配置里,不算项目的。 */
+  async listProjectServers(agentId: string, projectDir: string): Promise<McpServer[]> {
+    const mcp = mcpBehaviorOf(agentId);
+    if (!mcp?.readScopedServers) return [];
+    const fs = createPluginFs(await resolveAgentHomeRoot(agentId));
+    const scoped = await mcp.readScopedServers(fs, await scopeDirs([projectDir]));
+    return scoped.filter((entry) => entry.kind === 'project').flatMap((entry) => entry.servers)
+      .filter((reg) => reg.enabled !== false && !isGuguDelivery(reg.args))
+      .map((reg) => registrationToMcpServer(reg, [agentId]));
+  }
 }
 
 export const mcpService = new McpService();

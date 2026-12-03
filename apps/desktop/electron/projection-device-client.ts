@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { createDeviceRpcRequester, type DeviceRpcPipe, type DeviceRpcPipeHandlers } from '@gugu/core/cloud/deviceRpcRequester';
 import { projectionViewerPacket } from '../src/session/shared/extensions/projection-protocol';
-import { projectionControlSigner } from './projection-control-auth';
+import { projectionControlSigner } from './foundation/projection-control-auth';
 import type { ProjectionIdentityLease } from './projection-host-identity';
 
 export type ProjectionViewerPage = Readonly<{
@@ -51,7 +51,7 @@ export async function createProjectionDeviceClient(options: {
     if (disposing) return disposing;
     let resolve!: () => void, reject!: (error: unknown) => void;
     disposing = new Promise<void>((yes, no) => { resolve = yes; reject = no; });
-    void disposing.catch(error => { try { options.report(error); } catch { process.stderr.write(`Projection viewer cleanup failed: ${String(error).slice(0, 1000)}\n`); } });
+    void disposing.catch((error: unknown) => { try { options.report(error); } catch { process.stderr.write(`Projection viewer cleanup failed: ${String(error).slice(0, 1000)}\n`); } });
     lifetime.abort(new Error('Projection viewer closed'));
     void (async () => {
       try {

@@ -64,7 +64,7 @@ export interface DeviceCapabilities {
 }
 
 // @@@host-runtime-capability-value (#647) - bump when a critical host capability lands, then raise the DB
-export const HOST_RUNTIME_CAPABILITY = 1
+const HOST_RUNTIME_CAPABILITY = 1
 
 type DeviceHeartbeatResult = {
   error: { message: string } | null
@@ -109,7 +109,7 @@ export interface DeviceCapabilityProbe {
   pathExists?: (path: string, signal?: AbortSignal) => Promise<boolean> | boolean
 }
 
-export interface DeviceCapabilitiesSourceContext {
+interface DeviceCapabilitiesSourceContext {
   signal: AbortSignal
 }
 
@@ -266,7 +266,7 @@ export const DEVICE_COMMAND_DRAIN_RETRY_INTERVAL_MS = 2_000
  */
 export const DEVICE_SUPERVISE_INTERVAL_MS = 30_000
 export const DEVICE_HEARTBEAT_INTERVAL_MS = 30_000
-export const DEVICE_CAPABILITY_TIMEOUT_MS = 10_000
+const DEVICE_CAPABILITY_TIMEOUT_MS = 10_000
 
 export class LocalDeviceIdUnreadableError extends Error {
   readonly code = 'DEVICE_ID_UNREADABLE'
@@ -474,7 +474,7 @@ async function resolveMachineIdentifier(
 //   · 卸载会删掉整个安装目录 ⇒ 重装算一台新机器;旧行不会自己消失(stale 回收已于 gugu-supabase 20261110051000 撤掉),
 //     只在主人移除它时删(identity.remove_device)。这期间旧行的账号副本照样写着同一批项目 id,见 machine-routing 的 propose。
 // 桌面(含 Linux 桌面)照旧走硬件标识,已有设备 id 一个字节都不变(见 @@@tier-isolated-device-id)。
-export const SERVER_INSTALL_ID_FILE = 'install-id'
+const SERVER_INSTALL_ID_FILE = 'install-id'
 
 /**
  * 咕咕 server 这一次安装的机器标识(与它设备行上的 machine_id 同一个)。登录前就拿得到:

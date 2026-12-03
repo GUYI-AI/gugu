@@ -31,7 +31,7 @@ import { useTranslation } from 'react-i18next'
 import { Check, Copy, X } from '@/lib/icons'
 import { Popover } from '../ui/Popover'
 
-export interface AgentSharePopoverProps {
+interface AgentSharePopoverProps {
   name: string
   /** 未公开的 agent 还没有咕咕号(懒分配);null = 未分配。 */
   guguNumber: number | null
@@ -138,10 +138,22 @@ function ShareRowItem({ row, unassigned, copiedLabel, copyLabel }: {
     if (timer.current) clearTimeout(timer.current)
     timer.current = setTimeout(() => setState(null), COPIED_MS)
   }
+  const { value } = row
+  const copyState = state === null ? 'idle' : state === copiedLabel ? 'copied' : 'failed'
+  const valueStyle: React.CSSProperties = {
+    ...rowValue,
+    ...(row.mono ? { fontFamily: 'var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace)', fontVariantLigatures: 'none' } : null),
+    ...(value === null || copyState !== 'idle' ? { color: 'var(--text-secondary)' } : null),
+    ...(copyState === 'failed' ? { whiteSpace: 'normal', overflowWrap: 'anywhere' } : null),
+  }
+  if (value === null) return <div data-share-row={row.key} style={rowBase}>
+    <span style={rowLabel}>{row.label}</span>
+    <span style={valueStyle}>{unassigned}</span>
+  </div>
+
   const copy = async () => {
-    if (row.value === null) return
     try {
-      await platform.writeClipboardText(row.value)
+      await platform.writeClipboardText(value)
       flash(copiedLabel)
     } catch (error) {
       const reason = String((error as Error)?.message ?? error)
@@ -149,26 +161,11 @@ function ShareRowItem({ row, unassigned, copiedLabel, copyLabel }: {
       flash(safeFailureLine(reason))
     }
   }
-  const valueStyle: React.CSSProperties = {
-    ...rowValue,
-    ...(row.mono ? { fontFamily: 'var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace)', fontVariantLigatures: 'none' } : null),
-    ...(row.value === null || state !== null ? { color: 'var(--text-secondary)' } : null),
-    ...(state !== null && state !== copiedLabel ? { whiteSpace: 'normal', overflowWrap: 'anywhere' } : null),
-  }
-
-  if (row.value === null) {
-    return (
-      <div data-share-row={row.key} style={rowBase}>
-        <span style={rowLabel}>{row.label}</span>
-        <span style={valueStyle}>{unassigned}</span>
-      </div>
-    )
-  }
   return (
     <button
       type="button"
       data-share-row={row.key}
-      data-copy-state={state === null ? 'idle' : state === copiedLabel ? 'copied' : 'failed'}
+      data-copy-state={copyState}
       aria-label={copyLabel}
       onClick={() => void copy()}
       onMouseEnter={() => setHovered(true)}
@@ -181,10 +178,10 @@ function ShareRowItem({ row, unassigned, copiedLabel, copyLabel }: {
       <span style={rowLabel}>{row.label}</span>
       {/* 反馈**就地替换值那一格**,不另占一列:右侧只留 16px 给图标(与侧栏身份卡同一形状)。 */}
       <span aria-live="polite" style={valueStyle}>
-        {state ?? row.value}
+        {state ?? value}
       </span>
       <span style={{ ...rowIcon, opacity: hovered || state !== null ? 1 : 0 }}>
-        {state === copiedLabel ? <Check size={13} /> : <Copy size={13} />}
+        {copyState === 'copied' ? <Check size={13} /> : <Copy size={13} />}
       </span>
     </button>
   )

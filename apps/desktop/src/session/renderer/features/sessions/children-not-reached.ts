@@ -9,11 +9,11 @@ import type { ArchiveOutcome } from '@shared/core/sessions/sessions';
 export function tellChildrenNotReached(unreached: ArchiveOutcome['unreached']): void {
   if (unreached.length === 0) return;
   const machines = unreached
-    .map((machine) => machine.label ?? translateSessionMessage('task.anotherMachine'))
+    .map((machine) => machine.label ?? translateSessionMessage('session.anotherMachine'))
     .filter((label, index, labels) => labels.indexOf(label) === index)
     .join(', ');
   toast({
-    title: translateSessionMessage('task.childrenNotReached'),
-    description: translateSessionMessage('task.childrenNotReachedHint', { machines }),
+    title: translateSessionMessage('session.childrenNotReached'),
+    description: translateSessionMessage('session.childrenNotReachedHint', { machines }),
   });
 }

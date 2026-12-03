@@ -11,6 +11,7 @@ import { useShownAgentName } from '@/hooks/useShownAgentName';
 import { useAvatarIdentity } from '@/lib/avatarIdentity';
 import { agentChatOf, setChatRowNotificationLevel, useChatSummaries } from '@/lib/chatSummariesBridge';
 import { log } from '@renderer/utils/logger';
+import { useScreenBlock } from '@renderer/app/screen-block-context';
 import { openInWindow } from '@renderer/app/screen-layout-actions';
 import { WORKSPACE_APP_KIND } from '@renderer/features/chats/chat-tabs/chat-panel-item';
 import { openGlobalSearch } from '@renderer/features/global-search/search-session';
@@ -37,7 +38,7 @@ export const TabContent = observer(function SessionDetailsTabContent({ host }: T
 
 /**
  * 我的 agent 这条会话的「详情」(第 16 版设计稿,私聊详情那一页):头像 + 名字(点了直接改)+ 在哪台机器;
- * 它的电脑(用到才有,#43);搜索 / 文件 / 应用 / 单独成窗;置顶、固定到左侧栏、子会话 N ›(私聊不再带一级侧边栏,#45);
+ * 它的电脑(用到才有,#43);搜索 / 文件 / 应用 / 单独成窗(在单独的窗里没有这一格,读 ScreenBlockContext.windowId;回主窗 = 关窗);置顶、固定到左侧栏、子会话 N ›(私聊不再带一级侧边栏,#45);
  * 会话那一组;最后是红色的归档。每一行的动作都是页签右键那张动作表里的同一个(session-menu.ts,经
  * useSessionTabCommands)—— 表里有的这里一个不少(#42),❌ 另抄一份。
  */
@@ -45,6 +46,7 @@ const SessionDetails = observer(function SessionDetails({ sessionId }: { session
   const { translate } = useSessionMessages();
   const { projectId } = useSessionViewContext();
   const view = useWorkspaceViewModel();
+  const { windowId } = useScreenBlock();
   const store = sessionRegistry.get(sessionId)?.sessions.get(sessionId);
   const [editing, setEditing] = useState(false);
   const commands = useSessionTabCommands(sessionId, () => setEditing(true));
@@ -63,7 +65,7 @@ const SessionDetails = observer(function SessionDetails({ sessionId }: { session
     pinned: store.data.isPinned === true,
     setPinned: (pinned) => void sessionRegistry.get(sessionId)?.setSessionPinned(sessionId, pinned),
   });
-  const sidebarPin = pin.row === 'chat' ? null : sidebarPinMenuAction({ parentSessionId: store.data.parentSessionId, isPinnedToSidebar: store.data.isPinnedToSidebar });
+  const sidebarPin = sidebarPinMenuAction({ isPinnedToSidebar: store.data.isPinnedToSidebar });
   const children = [...sessionRegistry.allSessions()].filter(([, child]) => child.data.parentSessionId === sessionId);
   const openChild = ([id, child]: (typeof children)[number]) => {
     const target = { projectId: child.data.projectId, sessionId: id };
@@ -80,11 +82,11 @@ const SessionDetails = observer(function SessionDetails({ sessionId }: { session
   return (
     <DetailsPage testId="session-details">
       <DetailsHero
-        avatar={<Avatar name={name} seed={agentId || sessionId} avatarUrl={identity?.avatar} isAgent size={64} still />}
+        avatar={<Avatar name={name} seed={agentId || sessionId} avatarUrl={identity?.avatar} isAgent size={64} />}
         name={editing
           ? <InlineNameInput name={store.data.title ?? ''} onCommit={(next) => sessionRegistry.get(sessionId)!.renameSession(sessionId, next)} onClose={() => setEditing(false)} testId="session-details-name-input" />
           : <DetailsName name={name} onEdit={() => setEditing(true)} testId="session-details-name" />}
-        sub={local ? <DetailsChip><span className="size-1.5 rounded-full bg-[var(--green)]" />{translate('task.deviceLocal')}</DetailsChip> : null}
+        sub={local ? <DetailsChip><span className="size-1.5 rounded-full bg-[var(--green)]" />{translate('session.deviceLocal')}</DetailsChip> : null}
       />
       <LiveWindowDetailsCard projectId={projectId} sessionId={sessionId} />
       <DetailsTiles>
@@ -95,7 +97,7 @@ const SessionDetails = observer(function SessionDetails({ sessionId }: { session
           <Popover.Trigger ref={appsAnchor} render={<DetailsTile icon={<LayoutGrid />} label={translate('details.apps')} testId="session-details-apps" />} />
           {appsOpen ? <ChatAppsPicker chatId={null} anchor={appsAnchor} onOpen={(app) => view.paneLayout.openBeside(app.kind, {})} onClose={() => setAppsOpen(false)} /> : null}
         </Popover.Root>
-        <DetailsTile icon={<AppWindow />} label={translate('details.window')} testId="session-details-window" onClick={() => openInWindow({ kind: 'session', projectId, sessionId })} />
+        {windowId ? null : <DetailsTile icon={<AppWindow />} label={translate('details.window')} testId="session-details-window" onClick={() => openInWindow({ kind: 'session', projectId, sessionId })} />}
       </DetailsTiles>
       <DetailsList>
         {chat ? <DetailsRow icon={<Bell />} label={translate('details.notifications')} testId="session-details-notifications"

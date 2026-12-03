@@ -49,7 +49,7 @@ export function PhoneTextSelection({ source, onDone, onComment }: {
         if (!active || !opened) return
         if (closed?.comment) callbacks.current.onComment?.(closed.comment)
         callbacks.current.onDone()
-      }, error => {
+      }, (error: unknown) => {
         if (!active) return
         callbacks.current.toast(callbacks.current.t('message.selectTextFailed'), 'error', safeFailureLine(String((error as Error)?.message ?? error)))
         callbacks.current.onDone()
@@ -57,7 +57,7 @@ export function PhoneTextSelection({ source, onDone, onComment }: {
       return () => {
         active = false
         element.style.visibility = previousVisibility
-        if (opened) void native.close({ id }).catch(error => rendererLogger('phone-text-selection').error({ error }, 'Cannot close native text selection'))
+        if (opened) void native.close({ id }).catch((error: unknown) => rendererLogger('phone-text-selection').error({ error }, 'Cannot close native text selection'))
       }
     }
     const selection = window.getSelection()

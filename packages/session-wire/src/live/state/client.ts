@@ -8,7 +8,7 @@ import { LiveStateWaiters } from './waiters';
 
 export type LiveChangeMeta = { kind: 'seed' } | { kind: 'update'; mutationIds: string[] };
 
-export type LiveStateClientOptions<T = unknown> = {
+type LiveStateClientOptions<T = unknown> = {
   instrumentation?: WireInstrumentation;
   logger?: Logger;
   topic?: string;

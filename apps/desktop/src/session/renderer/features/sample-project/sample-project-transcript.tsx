@@ -4,15 +4,16 @@ import { Avatar } from '@/components/Avatar';
 import { EngineIcon } from '@/components/AgentHarnessIdentity';
 import type { MemberProfileCardModel } from '@/components/MemberProfileCard';
 import { memberNameHue } from '@/lib/memberNameHue';
-import { ComposerCardFrame, TaskCardHandedTo, TaskStatusMark } from '@/components/chat/ComposerCardView';
+import { ComposerCardFrame, AgentCardHandedTo, SessionStatusMark } from '@/components/chat/ComposerCardView';
 import { FileAttachmentCard } from '@/components/chat/FileAttachmentCard';
-import { MessageQuoteFrame } from '@/components/chat/MessageQuote';
+import { MessageQuoteFrame } from '@/components/chat/MessageQuoteFrame';
 import { buildBubbleStyle } from '@/components/chat/messageBubbleStyle';
 import { useMentionRender } from '@/components/chat/useMentionRender';
 import '@/components/chat/messageBubbleChrome.css';
 import { Markdown } from '@/components/markdown/Markdown';
 import { Chip } from '@/components/ui/Chip';
 import { parseGroupFileLink } from '@gugu/core/shared/ui/guguLink';
+import { prependMentions } from '@gugu/core/shared/prependMentions';
 import type { SampleFile, SampleMessage, SampleProjectContent } from './content/types';
 import type { SampleProjectOwner } from './use-sample-project';
 
@@ -27,13 +28,13 @@ const senderOf = (message: SampleMessage) => (message.kind === 'task' ? 'owner' 
 
 /**
  * 示例项目群里那段已经发生过的对话(#709):一次真跑固化下来的。长相照群聊(MessageBubble 那一套量值、气泡、分组、时刻、
- * 任务卡、文件卡、引用、@),但这是读的 ❌ 悬停菜单、回应、已读 —— 那些在这里什么都做不了,就不画。
+ * Agent 卡、文件卡、引用、@),但这是读的 ❌ 悬停菜单、回应、已读 —— 那些在这里什么都做不了,就不画。
  */
-export function SampleProjectTranscript({ content, owner, onOpenFile, onOpenTask }: {
+export function SampleProjectTranscript({ content, owner, onOpenFile, onOpenSession }: {
   content: SampleProjectContent;
   owner: SampleProjectOwner;
   onOpenFile: (fileId: string) => void;
-  onOpenTask: () => void;
+  onOpenSession: () => void;
 }) {
   const { messages } = content;
   return (
@@ -41,7 +42,7 @@ export function SampleProjectTranscript({ content, owner, onOpenFile, onOpenTask
       {messages.map((message, index) => {
         const previous = messages[index - 1];
         const next = messages[index + 1];
-        // 群聊同一条(computeGroupedWithPrev):同一个人、中间没另起时刻,就并成一组 —— 任务卡也算它发的人的。
+        // 群聊同一条(computeGroupedWithPrev):同一个人、中间没另起时刻,就并成一组 —— Agent 卡 也算它发的人的。
         const groupedWithPrev = !!previous && !message.divider && senderOf(previous) === senderOf(message);
         const groupedWithNext = !!next && !next.divider && senderOf(next) === senderOf(message);
         return (
@@ -58,7 +59,7 @@ export function SampleProjectTranscript({ content, owner, onOpenFile, onOpenTask
               groupedWithPrev={groupedWithPrev}
               groupedWithNext={groupedWithNext}
               onOpenFile={onOpenFile}
-              onOpenTask={onOpenTask}
+              onOpenSession={onOpenSession}
             />
           </div>
         );
@@ -67,20 +68,20 @@ export function SampleProjectTranscript({ content, owner, onOpenFile, onOpenTask
   );
 }
 
-function SampleMessageRow({ message, content, owner, groupedWithPrev, groupedWithNext, onOpenFile, onOpenTask }: {
+function SampleMessageRow({ message, content, owner, groupedWithPrev, groupedWithNext, onOpenFile, onOpenSession }: {
   message: SampleMessage;
   content: SampleProjectContent;
   owner: SampleProjectOwner;
   groupedWithPrev: boolean;
   groupedWithNext: boolean;
   onOpenFile: (fileId: string) => void;
-  onOpenTask: () => void;
+  onOpenSession: () => void;
 }) {
   const { t } = useTranslation('messaging');
   const mine = senderOf(message) === 'owner';
   const card = message.kind === 'task';
   const avatar = mine
-    ? <Avatar name={owner.name} avatarUrl={owner.avatarUrl} seed={owner.id} size="sm" still />
+    ? <Avatar name={owner.name} avatarUrl={owner.avatarUrl} seed={owner.id} size="sm" />
     : <SampleAgentAvatar name={content.agent.name} />;
   let body: ReactNode;
   if (message.kind === 'task') {
@@ -88,13 +89,13 @@ function SampleMessageRow({ message, content, owner, groupedWithPrev, groupedWit
       <ComposerCardFrame
         cardType="task"
         mark={<EngineIcon engine={content.agent.engine} size={13} />}
-        title={t('message.taskCard.task')}
+        title={t('message.agentCard.title')}
         time={message.time}
         text={message.text}
-        onOpen={onOpenTask}
-        tour="sample-task-card"
+        onOpen={onOpenSession}
+        tour="sample-agent-card"
       >
-        <TaskCardHandedTo agentName={content.agent.name} agentAvatar={null} agentUserId={SAMPLE_AGENT_SEED} note="" mark={<TaskStatusMark status="idle" />} />
+        <AgentCardHandedTo agentName={content.agent.name} agentAvatar={null} agentUserId={SAMPLE_AGENT_SEED} note="" mark={<SessionStatusMark status="idle" />} />
       </ComposerCardFrame>
     );
   } else if (message.kind === 'file') {
@@ -154,7 +155,7 @@ function SampleMessageRow({ message, content, owner, groupedWithPrev, groupedWit
 function SampleText({ message, owner, onOpenFile }: { message: Extract<SampleMessage, { kind: 'text' }>; owner: SampleProjectOwner; onOpenFile: (fileId: string) => void }) {
   const mine = message.from === 'owner';
   const mention = message.mentionsOwner && owner.name ? owner : null;
-  const text = mention ? `@${mention.name} ${message.text}` : message.text;
+  const text = mention ? prependMentions([`@${mention.name}`], message.text) : message.text;
   const rendered = useMentionRender(
     { content: text, to_user_ids: mention ? [mention.id] : [], is_whisper: false, reply_to_sender_user_id: null },
     true,
@@ -170,23 +171,23 @@ function SampleText({ message, owner, onOpenFile }: { message: Extract<SampleMes
   };
   return (
     <div
-      className="msg-time-room"
+      className="gg-md-tail-room"
       onClickCapture={claimFileLink}
-      style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: '4px', '--msg-time-room': `"${message.time}"` } as CSSProperties}
+      style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: '4px', '--gg-md-tail-text': `"${message.time}"` } as CSSProperties}
     >
       <Markdown trust="chat" content={rendered.content ?? text} mentionMarker={rendered.mentionMarker} onAccent={mine} hardBreaks={mine} />
     </div>
   );
 }
 
-/** agent 回群时引的那一条(它自己那张任务卡,或人说的话),画群聊引用块那一面。 */
+/** agent 回群时引的那一条(它自己那张 Agent 卡,或人说的话),画群聊引用块那一面。 */
 function SampleQuote({ quoted, mine, content, owner }: { quoted: SampleMessage; mine: boolean; content: SampleProjectContent; owner: SampleProjectOwner }) {
   const { t } = useTranslation('messaging');
   if (quoted.kind === 'task') {
     const head = (
       <span className="inline-flex items-center gap-1 align-middle">
         <EngineIcon engine={content.agent.engine} size={12} />
-        {t('message.taskCard.task')}
+        {t('message.agentCard.title')}
       </span>
     );
     return <MessageQuoteFrame mine={mine} head={head} text={quoted.text} />;
@@ -203,7 +204,7 @@ function SampleTime({ time, mine, inline }: { time: string; mine: boolean; inlin
 /** 群里收到的、一组的第一条:名字 + 「我的 agent」,和 BubbleSender 同一个样子(那一个要查真 agent 的主人)。 */
 function SampleAgentSender({ name }: { name: string }) {
   const { t } = useTranslation('messaging');
-  const hue = memberNameHue({ id: SAMPLE_AGENT_SEED, isAgent: true });
+  const hue = memberNameHue(SAMPLE_AGENT_SEED);
   return (
     <div data-message-who="true" data-message-sender-name="true" className="msg-sender" style={{ '--member-hue': hue } as CSSProperties}>
       <span className="msg-sender-name">{name}</span>
@@ -213,6 +214,6 @@ function SampleAgentSender({ name }: { name: string }) {
 }
 
 /** The sample agent's avatar: the same face every agent row draws (no corner mark: an agent's engine is not drawn on its avatar). */
-export function SampleAgentAvatar({ name, size = 32 }: { name: string; size?: number }) {
-  return <Avatar name={name} avatarUrl={null} seed={SAMPLE_AGENT_SEED} size={size} isAgent still />;
+function SampleAgentAvatar({ name }: { name: string }) {
+  return <Avatar name={name} avatarUrl={null} seed={SAMPLE_AGENT_SEED} size={32} isAgent />;
 }

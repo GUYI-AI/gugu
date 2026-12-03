@@ -1,5 +1,57 @@
 import Foundation
 
+private final class GuguLocalSignOutRedirects: NSObject, URLSessionTaskDelegate {
+    func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
+                    newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) { completionHandler(nil) }
+}
+
+/// One bounded attempt after local commit. This immutable original scope never
+/// reads current Auth, refreshes credentials or mutates a later login.
+@MainActor enum GuguIOSLocalSignOutCleanup {
+    static func run(original: GuguIOSOwnerCredentials, configuration: GuguIOSBackendConfiguration,
+                    send injected: GuguIOSPushTransport.Send? = nil) async -> Bool {
+        do {
+            let payload = original.accessToken.split(separator: ".", omittingEmptySubsequences: false)
+            guard payload.count == 3 else { return false }
+            var base64 = String(payload[1]).replacingOccurrences(of: "-", with: "+").replacingOccurrences(of: "_", with: "/")
+            base64 += String(repeating: "=", count: (4 - base64.count % 4) % 4)
+            guard let bytes = Data(base64Encoded: base64),
+                  let claims = try JSONSerialization.jsonObject(with: bytes) as? [String: Any],
+                  let exp = claims["exp"] as? TimeInterval else { return false }
+            let expires = min(original.expiresAt, Date(timeIntervalSince1970: exp))
+            guard expires > Date() else { return false }
+            let scope = GuguPushRetirementScope(binding: .init(ownerId: original.binding.ownerId,
+                deviceId: original.binding.deviceId, installationId: original.binding.installationId),
+                originalSessionId: try original.originalSessionId())
+            let settings = URLSessionConfiguration.ephemeral
+            settings.httpCookieStorage = nil; settings.urlCache = nil
+            settings.timeoutIntervalForRequest = 5; settings.timeoutIntervalForResource = 5
+            let session = URLSession(configuration: settings, delegate: GuguLocalSignOutRedirects(), delegateQueue: nil)
+            defer { session.invalidateAndCancel() }
+            let send: GuguIOSPushTransport.Send = injected ?? { request in
+                var request = request; request.timeoutInterval = min(5, expires.timeIntervalSinceNow)
+                guard request.timeoutInterval > 0 else { throw GuguPushFailure.stale }
+                let (bytes, response) = try await session.data(for: request)
+                guard let response = response as? HTTPURLResponse else { throw GuguPushFailure.stale }
+                return (bytes, response)
+            }
+            let transport = try GuguIOSPushTransport(configuration: configuration, authorize: { function, _, binding in
+                guard function == "mobile_push_close_installation", binding == original.binding, expires > Date() else { throw GuguPushFailure.stale }
+                return .init(credentials: original, validateReceipt: {})
+            }, send: send)
+            let pushClosed = (try? await GuguPushRPCProvider(retirementTransport: transport).closeInstallation(scope: scope)) != nil
+            guard expires > Date() else { return false }
+            var request = URLRequest(url: try configuration.baseURL().appendingPathComponent("auth/v1/logout"))
+            request.url = URL(string: request.url!.absoluteString + "?scope=local")
+            request.httpMethod = "POST"; request.timeoutInterval = min(5, expires.timeIntervalSinceNow)
+            request.setValue(configuration.anonKey, forHTTPHeaderField: "apikey")
+            request.setValue("Bearer " + original.accessToken, forHTTPHeaderField: "Authorization")
+            let (_, response) = try await send(request)
+            return pushClosed && response.url == request.url && (200..<300).contains(response.statusCode)
+        } catch { return false }
+    }
+}
+
 /// The native credential-write barrier. Empty local push state never proves
 /// server cleanup; only a matching original-session close can release the write.
 @MainActor final class GuguIOSPushRetirement {

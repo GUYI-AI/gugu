@@ -93,7 +93,7 @@ export function GroupSectionRow({
         emphasis={facts.calls > 0 || facts.news}
         leading={<AvatarUnread calls={facts.calls} news={facts.news}><ContactGroupAvatar group={group} size="sm" /></AvatarUnread>}
         title={groupDisplayName(group)}
-        accessory={facts.project ? <Chip className="gap-1"><Folder size={12} aria-hidden="true" />{facts.project.project.name}</Chip> : undefined}
+        accessory={facts.projects.length ? <Chip className="gap-1" title={facts.projects.map(({ device, project }) => `${device.label}: ${project.rootPath}`).join("\n")}><Folder size={12} aria-hidden="true" />{facts.projects.map(({ project }) => project.name).join(", ")}</Chip> : undefined}
         meta={facts.activityAt ? formatCalendarDay(facts.activityAt) : undefined}
         subtitle={<GroupMembersLine facts={facts} />}
         onClick={onSelect}

@@ -2,16 +2,7 @@ import type { ChatState } from '@gugu/session-chat-ui'
 import type { TranscriptTurn } from '@gugu/session-core/acp/client'
 import { batch } from 'solid-js'
 
-/**
- * 一份完整的时间线(`TranscriptTurn[]`,按序)怎么喂给一个 ChatState:最后一轮还没收尾(没有 `outcome`)
- * 就是正在进行的那一轮(`activeTurn`),其余都是定稿的历史。
- */
-export function splitActiveTurn(turns: readonly TranscriptTurn[]): { settled: readonly TranscriptTurn[]; active: TranscriptTurn | null } {
-  const last = turns.at(-1)
-  return last && !last.outcome ? { settled: turns.slice(0, -1), active: last } : { settled: turns, active: null }
-}
-
-export type HistorySync =
+type HistorySync =
   | { op: 'none' }
   | { op: 'append'; turns: readonly TranscriptTurn[] }
   | { op: 'prepend'; turns: readonly TranscriptTurn[] }

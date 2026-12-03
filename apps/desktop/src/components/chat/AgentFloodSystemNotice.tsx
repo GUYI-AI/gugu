@@ -39,7 +39,7 @@ const AGENT_FLOOD_UNDONE_STYLE: React.CSSProperties = { marginLeft: 4, color: 'v
 // 两条失败行(撤回失败 / 台账读不出)版式本来就一模一样 ⇒ 同一个常量。
 const AGENT_FLOOD_ERROR_LINE_STYLE: React.CSSProperties = { marginTop: 4, color: 'var(--danger-fg)' }
 
-export type AgentFloodSystemNoticeProps = {
+type AgentFloodSystemNoticeProps = {
   /** 那条 content_type='system' 的消息 */
   messageId: string
   /** 服务端写的原文;按读者语言说(systemNoticeText),在这里算,换语言时跟着变 */

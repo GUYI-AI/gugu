@@ -5,6 +5,7 @@ import { createReactHarness, renderWithAppProviders } from '../../../../../../..
 import { until } from '../../../../../../../tests/support/awaitCondition';
 import { ModelSection } from '@/components/settings/ModelSection';
 import { AuxiliaryModelsGroup } from '@/components/settings/AuxiliaryModelsGroup';
+import { Pane } from '@/components/ui/Pane';
 import { capacitorPlatform } from '@/platform/capacitor';
 import { iosPlatform } from '@/platform/ios';
 import { platform } from '@/platform';
@@ -16,6 +17,9 @@ import '@/i18n/registerSettingsCatalog';
 import '@/components/settings/settings.css';
 import '@/styles/tokens.css';
 import '@renderer/index.css';
+// Modules here read the store through app-state-ref, which app-state binds when it loads; this test loaded app-state
+// only through remote-hosts-store, so load it here as before.
+import '@renderer/lib/stores/app-state';
 
 const state = vi.hoisted(() => ({ os: 'android', config: vi.fn(), settings: vi.fn(), agents: vi.fn(), hidden: vi.fn() }));
 vi.mock('@/platform', async original => {
@@ -70,7 +74,7 @@ it.each(['android', 'ios'])('%s keeps one desktop guidance line, never starts de
   expect(state.agents).not.toHaveBeenCalled();
 });
 
-it('retains the desktop model groups and their add action when the host supports model settings', async () => {
+it('keeps groups flat and the add action available in the phone layout for hosts with model settings', async () => {
   state.os = 'desktop';
   expect(platform.capabilities.modelSettings).toBe(true);
   state.config.mockResolvedValue({ listCustomModels: async () => ({ success: true, data: [] }) });
@@ -78,12 +82,21 @@ it('retains the desktop model groups and their add action when the host supports
     const value = key === 'autoReviewModel' ? null : { titleModel: 'gugu-fast' };
     return { value, defaults: value, overrides: {} };
   });
-  await renderWithAppProviders(harness, <ModelSection />, { auth: { id: 'desktop-models', nickname: '测试账号', avatarUrl: '' }, contacts: {} });
+  await renderWithAppProviders(harness, <Pane paneRole="detail" mobile className="gg-settings-detail">
+    <div className="gg-settings-body"><ModelSection /></div>
+  </Pane>, { auth: { id: 'desktop-models', nickname: '测试账号', avatarUrl: '' }, contacts: {} });
   await until('desktop model configuration is read', () => state.config.mock.calls.length > 0);
   await expect.element(page.getByTestId('settings-coding-plans')).toBeVisible();
   expect(page.getByTestId('settings-api-models').query()).toBeNull();
-  await expect.element(page.getByTestId('settings-custom-models')).toBeVisible();
-  await expect.element(page.getByTestId('settings-custom-models').getByTestId('settings-model-provided-manage')).toBeVisible();
+  const customModels = page.getByTestId('settings-custom-models');
+  await expect.element(customModels).toBeVisible();
+  const group = customModels.element();
+  const style = getComputedStyle(group);
+  expect(style.boxShadow).toBe('none');
+  expect(style.backgroundColor).toBe('rgba(0, 0, 0, 0)');
+  expect(style.borderRadius).toBe('0px');
+  expect(getComputedStyle(group.querySelector('.gg-section-label')!, '::after').borderTopWidth).toBe('1px');
+  await expect.element(customModels.getByTestId('settings-model-provided-manage')).toBeVisible();
   expect(page.getByTestId('settings-models-desktop-only').query()).toBeNull();
   await act(async () => { await userEvent.click(page.getByTestId('custom-model-add')); });
   await expect.element(page.getByTestId('custom-model-dialog')).toBeVisible();

@@ -71,7 +71,7 @@ export class DroidDaemonSessionDelivery implements SessionpageDeliveryTarget {
     }
   }
 
-  liveSessionIdByAgent(agentUserId: string): string | null {
+  boundSessionIdByAgent(agentUserId: string): string | null {
     return [...this.bindings.values()].find((b) => b.agentUserId === agentUserId)?.sessionId ?? null
   }
 

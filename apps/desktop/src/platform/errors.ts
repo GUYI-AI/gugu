@@ -1,4 +1,4 @@
-export type PlatformErrorCode =
+type PlatformErrorCode =
   | 'PLATFORM_CAPABILITY_UNAVAILABLE'
   | 'BARCODE_SCAN_CAMERA_PERMISSION_DENIED'
   | 'BARCODE_SCAN_FAILED'

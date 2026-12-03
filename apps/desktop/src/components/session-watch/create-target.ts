@@ -3,7 +3,7 @@ import { isPhoneDevice } from '@gugu/core/cloud/devices'
 import { deviceAcceptsWork } from '@gugu/core/cloud/cloudComputer'
 import type { RunMachineCandidate } from '@renderer/features/projects/components/main-panel/project-run-machine'
 import type { AccountProject } from '@gugu/core/cloud/deviceProjects'
-import { isAssistantHome } from '@/lib/assistantHome'
+import { isCloudComputer } from '@/lib/cloudComputerDevice'
 import { phoneAccountProjects } from '../../mobile/phoneAccountProjects'
 
 /**
@@ -19,7 +19,7 @@ export type CreateProject = { chatId: string; name: string; homes: ReadonlyMap<s
  * 合并与助理宿主的判据只走 phoneAccountProjects(#1629 只绑在个人助理宿主上的项目是助理的家,不列;那台宿主也不算项目的机器)。
  */
 export function accountProjects(projects: readonly AccountProject[], devices: readonly Device[], cloudDeviceId: string | null): CreateProject[] {
-  return phoneAccountProjects(projects, devices, (device) => isAssistantHome(device, cloudDeviceId)).map(({ project, members }) => ({
+  return phoneAccountProjects(projects, devices, (device) => isCloudComputer(device, cloudDeviceId)).map(({ project, members }) => ({
     chatId: project.chatId,
     name: project.name,
     homes: new Map(members.map((member) => [member.device.device_id, member.localProjectId] as const)),

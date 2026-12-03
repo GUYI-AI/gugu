@@ -208,9 +208,9 @@ export type SessionHistoryDirectoryPage = {
   local: SessionHistoryPage['local'];
 };
 
-export type HistorySortable = { updatedAt: number; lastPromptAt: number | null; addedAt: number | null };
-export type HistoryRowSortable = HistorySortable & { title: string };
-export type HistorySectionSortable = HistorySortable & Pick<SessionHistoryDirectoryRow, 'directory' | 'projectName'>;
+type HistorySortable = { updatedAt: number; lastPromptAt: number | null; addedAt: number | null };
+type HistoryRowSortable = HistorySortable & { title: string };
+type HistorySectionSortable = HistorySortable & Pick<SessionHistoryDirectoryRow, 'directory' | 'projectName'>;
 
 /** 时间倒序、没有那个时间的排最后、字母正序;并列按更新时间倒序。 */
 function compareBy<T extends HistorySortable>(sort: SessionHistorySort, nameOf: (row: T) => string) {

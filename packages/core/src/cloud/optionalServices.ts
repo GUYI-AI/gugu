@@ -4,7 +4,7 @@
 declare const __GUGU_CLOUD_COMPUTER_ENABLED__: string | undefined
 declare const __GUGU_PLATFORM_MODELS_ENABLED__: string | undefined
 
-export function parseOptionalServiceEnabled(value: string | undefined, key: string): boolean {
+function parseOptionalServiceEnabled(value: string | undefined, key: string): boolean {
   const flag = value?.trim().toLowerCase()
   if (!flag || flag === 'true') return true
   if (flag === 'false') return false

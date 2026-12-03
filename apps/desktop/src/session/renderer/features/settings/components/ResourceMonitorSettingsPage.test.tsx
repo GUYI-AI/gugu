@@ -11,6 +11,8 @@ vi.mock('@renderer/features/settings/use-app-settings-key', () => ({
 }));
 vi.mock('@/platform/desktopIpc', () => ({ desktopIpc: () => ({ invoke: rig.invoke, eventOn: () => () => undefined }) }));
 vi.mock('@renderer/lib/stores/app-state', () => ({ appState: { resourceMonitor: { watch: () => () => undefined, setInternals: async () => undefined } } }));
+// Modules app-state's construction loads read the singleton through app-state-ref: route it to the stand-in above.
+vi.mock('@renderer/lib/stores/app-state-ref', async () => ({ appState: (await import('@renderer/lib/stores/app-state')).appState, bindAppState: () => {} }));
 vi.mock('./resource-timeline', () => ({ ResourceTimeline: () => null }));
 vi.mock('@renderer/localization/use-session-messages', () => ({ useSessionMessages: () => ({ translate: (key: string) => key }) }));
 

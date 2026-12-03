@@ -6,7 +6,7 @@ import { MoreHorizontal } from '@/lib/icons'
 import { chatService } from '../../lib/chat'
 import { groupAgentDisplayStatus } from '../../lib/groupAgentStatus'
 import { useShownAgentStatus } from './useAgentsOnCloudComputer'
-import { canEditAgentListenMode, groupInviteAccess, isProjectGroupChat } from '../../lib/groupMemberPermissions'
+import { canEditAgentListenMode, groupInviteAccess } from '../../lib/groupMemberPermissions'
 import { transferGroupOwner } from '../../lib/groupAdmin'
 import type { DisplayIdentity } from '../../lib/displayIdentity'
 import { MemberProfilePopover, MemberProfileRoot } from '../MemberProfilePopover'
@@ -53,14 +53,12 @@ export function useGroupMemberPanelControls({ chatId, chatKind, settings, snapsh
 
   const shownAgent = useShownAgentStatus() // #7199 资料卡画的那一格:宿主闲时收回着 ≠ 不在线
   const profileOf = useCallback((memberId: string): MemberProfileCardModel | null => {
-    if (!snapshot) return null
+    if (!snapshot || !Object.hasOwn(identities, memberId)) return null
     const identity = identities[memberId]
-    if (!identity) return null
     const human = snapshot.humans.find((member) => member.id === memberId)
     if (human) return toHumanProfile(human, identity)
     const agent = snapshot.agents.find((member) => member.id === memberId)
-    if (agent) return toAgentProfile(agent, identity, shownAgent.status(agent.id, groupAgentDisplayStatus(agent, agentStatuses)), agentOwnerDisplayName(identity, identities))
-    return null
+    return agent ? toAgentProfile(agent, identity, shownAgent.status(agent.id, groupAgentDisplayStatus(agent, agentStatuses)), agentOwnerDisplayName(identity, identities)) : null
   }, [agentStatuses, identities, shownAgent, snapshot])
 
   const runMutation = useCallback(async (action: () => Promise<void>): Promise<boolean> => {
@@ -71,7 +69,7 @@ export function useGroupMemberPanelControls({ chatId, chatKind, settings, snapsh
       await onReload()
       return true
     } catch (err) {
-      setError(String((err as Error)?.message ?? err))
+      setError(String((err as { message?: unknown } | null | undefined)?.message ?? err))
       // @@@2247 失败后按权威名册重读:删不掉的幽灵行靠 allow-shrink 自愈,没权限的成员留着、错误显示出来。
       void onReload()
       return false
@@ -130,24 +128,25 @@ export function useGroupMemberPanelControls({ chatId, chatKind, settings, snapsh
 
   const editControlsFor = useCallback((profile: MemberProfileCardModel): MemberProfileEditControls | undefined => {
     const manageable = canManage(profile)
-    const owned = ownsAgent(profile)
-    const self = isSelfLeaving(profile)
-    if (!manageable && !owned && !self && !canEditListenMode(profile)) return undefined
+    const canRemove = manageable || ownsAgent(profile) || isSelfLeaving(profile)
+    const canChangeListenMode = canEditListenMode(profile)
+    if (!canRemove && !canChangeListenMode) return undefined
+    const canChangeRole = isGroup && manageable
     return {
-      canChangeRole: isGroup && manageable,
-      onChangeRole: isGroup && manageable ? (role) => { void setRole(profile, role) } : undefined,
-      onChangeListenMode: canEditListenMode(profile) ? (mode) => { void setListenMode(profile, mode) } : undefined,
+      canChangeRole,
+      onChangeRole: canChangeRole ? (role) => { void setRole(profile, role) } : undefined,
+      onChangeListenMode: canChangeListenMode ? (mode) => { void setListenMode(profile, mode) } : undefined,
       transferOwner: canTransferOwner(profile)
-        ? isProjectGroupChat(chatId) ? { blockedReason: t('group.memberList.transferOwnerProjectGroup') } : { onTransfer: () => { void transferOwner(profile) } }
+        ? { onTransfer: () => { void transferOwner(profile) } }
         : undefined,
-      canRemove: manageable || owned || self,
+      canRemove,
       removeLabel: !isGroup ? topicRemovalLabel(profile) : undefined,
       removeHint: !isGroup ? topicRemovalHint(profile) : undefined,
       onRemove: () => remove(profile),
       busy,
       editError: error,
     }
-  }, [busy, canEditListenMode, canManage, canTransferOwner, chatId, error, isGroup, isSelfLeaving, ownsAgent, remove, setListenMode, setRole, t, topicRemovalHint, topicRemovalLabel, transferOwner])
+  }, [busy, canEditListenMode, canManage, canTransferOwner, error, isGroup, isSelfLeaving, ownsAgent, remove, setListenMode, setRole, topicRemovalHint, topicRemovalLabel, transferOwner])
 
   const profileTrigger = useCallback((memberId: string): { handle: MemberProfileHandle; payload: ActiveMemberProfile } | null => {
     const profile = profileOf(memberId)
@@ -156,7 +155,7 @@ export function useGroupMemberPanelControls({ chatId, chatKind, settings, snapsh
 
 
   // 项目群不拉人类进来:「添加成员」还在(加自己的 agent),人类那一页换成原因(GroupAddMembersSheet)。
-  const { showInvite } = groupInviteAccess(chatId, chatKind, settings)
+  const { showInvite } = groupInviteAccess(chatKind, settings)
   const mobile = useMobileShell()
 
 

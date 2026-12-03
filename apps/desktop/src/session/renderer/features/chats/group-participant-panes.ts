@@ -23,7 +23,7 @@ takeLegacyLocalStorageForAccount((key) => key === LEGACY_KEY, (_, raw, account) 
 });
 
 /** Placement only: closing/replacing this auxiliary block never closes the target's workspace or tabs. */
-export class GroupParticipantPanes {
+class GroupParticipantPanes {
   readonly placements = observable.map<string, Placement>({}, { deep: false });
   rightWidth = 480;
   private accountId: string | null = replicaAccount().id;

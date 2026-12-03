@@ -111,7 +111,7 @@ export function copilotPlanName(user: CopilotUser): { plan: string; tierUnknown?
   return { plan: 'Copilot', tierUnknown: true };
 }
 
-export function copilotUsageWindows(user: CopilotUser): SubscriptionUsageWindow[] {
+function copilotUsageWindows(user: CopilotUser): SubscriptionUsageWindow[] {
   const snapshots = isRecord(user.quota_snapshots) ? user.quota_snapshots : {};
   const resetRaw = user.quota_reset_date_utc ?? user.quota_reset_date;
   const resetsAt = typeof resetRaw === 'string' ? Date.parse(resetRaw) : NaN;

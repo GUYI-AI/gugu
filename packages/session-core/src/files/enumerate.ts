@@ -3,7 +3,7 @@ import path from 'node:path';
 import { includeAllFiles, type FileExclusionPredicate } from './exclusions';
 import { validateAbsolutePath } from './paths';
 
-export type FileEnumerationOptions = {
+type FileEnumerationOptions = {
   exclude?: FileExclusionPredicate;
   includeSymlinkFiles?: boolean;
 };

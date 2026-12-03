@@ -1,10 +1,10 @@
 /**
  * #7333 IM 会话列表在母版角色里:行仍是「头像 + 两行」的控件形态(ListRow,圆角 8,❌ 套胶囊 nav),
  * 名字 / 预览 = 紧凑界面 14/20,时间 = 标注 12/18,未读数 = 18 高的墨色计数(反相字),选中 = 中性 --selected,
- * 悬停 = --hover,键盘焦点有环;话题子行名字 14/20,「更多 · N」12/18;「添加联系人」弹层标题 16/24。
+ * 悬停 = --hover,键盘焦点有环;「添加联系人」弹层标题 16/24。
  * 渲染的是真 ChatListPanel(共享 testHarness 的会话 store);只换掉设备、agent 在线态与加人搜索体这三处外部依赖。
  */
-import { chat, createNode, createReactHarness, displayIdentity, renderWithAppProviders } from '../../../../../../../tests/support/testHarness';
+import { chat, createNode, createReactHarness, displayIdentity, renderWithAppProviders, unread } from '../../../../../../../tests/support/testHarness';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import { i18n } from '@/i18n';
@@ -14,7 +14,6 @@ import '@/i18n/registerMainCatalog';
 import '@/styles/tokens.css';
 import { until, untilStable } from '../../../../../../../tests/support/awaitCondition';
 import { publishSidebarChatView } from '@/lib/sidebarChatsBridge';
-import { installSessionViewRequestBridge, SESSION_VIEW_REQUEST_BRIDGE_KEY } from '@renderer/features/sessions/stores/session-view-requests';
 
 vi.mock('@gugu/core/cloud/config', async (original) => ({ ...(await original<object>()), getSupabaseUrl: () => 'http://supabase.test.local', getSupabaseAnonKey: () => 'test-anon-key' }));
 vi.mock('@/store/devicesContext', async (original) => ({ ...(await original<object>()), useDevicesStore: () => ({ devices: [] }) }));
@@ -22,6 +21,8 @@ vi.mock('@/hooks/useAgentDisplayStatus', async (original) => ({ ...(await origin
 vi.mock('@/components/AddFriendSearch', () => ({ AddFriendSearch: () => null }));
 
 const { ChatListPanel } = await import('@/components/ChatListPanel');
+// app-state-ref is bound when app-state loads; this import loaded app-state only through remote-hosts-store.
+await import('@renderer/lib/stores/app-state');
 
 const CAPTION = { size: 12, leading: 18 } as const;
 const COMPACT = { size: 14, leading: 20 } as const;
@@ -45,10 +46,10 @@ const now = Date.now();
 const recent = new Date(now - 5 * 60_000).toISOString();
 const longAgo = new Date(now - 60 * 24 * 60 * 60_000).toISOString();
 const chats = [
-  chat({ id: 'dm-1', kind: 'dm', peer_user_id: 'peer-lin', name: '', avatar: null, last_message_at: recent, last_message_preview: '周六去爬山吗?', unread_count: 3 }),
+  chat({ id: 'dm-1', kind: 'dm', peer_user_id: 'peer-lin', name: '', avatar: null, last_message_at: recent, last_message_preview: '周六去爬山吗?', ...unread(3) }),
   chat({ id: 'grp-1', kind: 'group', name: '周末小组', avatar: null, last_message_at: recent, last_message_preview: '好的', member_user_ids: ['peer-lin'] }),
-  chat({ id: 't-live', kind: 'topic', name: '去哪儿', source_chat_id: 'grp-1', last_message_at: recent, unread_count: 1 }),
-  chat({ id: 't-sunk', kind: 'topic', name: '上个月的事', source_chat_id: 'grp-1', last_message_at: longAgo, unread_count: 0 }),
+  chat({ id: 't-live', kind: 'topic', name: '去哪儿', source_chat_id: 'grp-1', last_message_at: recent, ...unread(1) }),
+  chat({ id: 't-sunk', kind: 'topic', name: '上个月的事', source_chat_id: 'grp-1', last_message_at: longAgo, ...unread(0) }),
 ];
 
 let harness: ReturnType<typeof createReactHarness>;
@@ -90,8 +91,8 @@ describe('the IM chat list in the master\'s roles (#7333)', () => {
       { members: ['chat:grp-1', 'chat:dm-1'], onScreen: true },
     ] });
     const root = await renderList('grp-1', vi.fn(), false, null, 'sidebar');
-    // dm-1 sorts first; the group moves there while retaining its on-screen member order and nested topic.
-    expect([...root.querySelectorAll('[data-chat-row]')].map((row) => row.getAttribute('data-chat-row'))).toEqual(['grp-1', 't-live', 'dm-1']);
+    // dm-1 sorts first; the group moves there while retaining its on-screen member order. Topics are not rows of this list.
+    expect([...root.querySelectorAll('[data-chat-row]')].map((row) => row.getAttribute('data-chat-row'))).toEqual(['grp-1', 'dm-1']);
     expect(root.querySelector('[data-chat-row="grp-1"]')?.closest('[data-join]')?.getAttribute('data-join')).toBe('first');
     expect(root.querySelector('[data-chat-row="dm-1"]')?.getAttribute('data-join')).toBe('last');
     expect(root.querySelector('[data-chat-row="dm-1"]')?.hasAttribute('data-join-on')).toBe(true);
@@ -101,125 +102,6 @@ describe('the IM chat list in the master\'s roles (#7333)', () => {
   it.each([false, true])('chat and topic rows are not draggable (mobile: %s)', async (mobile) => {
     const root = await renderList('grp-1', vi.fn(), mobile);
     for (const row of root.querySelectorAll<HTMLElement>('[data-chat-row]')) expect(row.draggable).toBe(false);
-  });
-
-  // #62 in the sidebar a topic row opens the topic itself; while it is open its own row is lit, and its source row only when the
-  // topic rows are folded away (nothing else on screen says where the open conversation lives).
-  it('sidebar: a topic row opens the topic itself; the open topic lights its row, and its source row once the topics fold', async () => {
-    const openChat = vi.fn();
-    installSessionViewRequestBridge(window, { openChat });
-    try {
-      publishSidebarChatView({ focusedChatId: 't-live', groups: [] });
-      const root = await renderList('t-live', vi.fn(), false, null, 'sidebar');
-      const source = () => root.querySelector<HTMLElement>('[data-chat-row="grp-1"]')!;
-      await until('the topic sub-row rendered', () => root.querySelector('[data-topic-subrow="t-live"]') !== null);
-      expect(root.querySelector('[data-topic-subrow="t-live"]')?.getAttribute('aria-selected')).toBe('true');
-      expect(source().getAttribute('aria-selected')).toBe('false');
-      await userEvent.click(root.querySelector<HTMLElement>('[data-topic-subrow="t-live"]')!);
-      expect(openChat).toHaveBeenCalledWith('t-live', false);
-      await userEvent.click(source().querySelector<HTMLElement>('button[aria-expanded="true"]')!);
-      await until('the topic rows folded', () => root.querySelector('[data-topic-subrow="t-live"]') === null);
-      expect(source().getAttribute('aria-selected')).toBe('true');
-    } finally {
-      delete (window as unknown as Record<string, unknown>)[SESSION_VIEW_REQUEST_BRIDGE_KEY];
-    }
-  });
-
-  it('a topic activation opens the topic itself as the main conversation', async () => {
-    const setActiveChatId = vi.fn();
-    const onChatSelected = vi.fn();
-    harness = createReactHarness();
-    harness.container.style.cssText = 'width: 320px; height: 640px; display: flex;';
-    await renderWithAppProviders(harness, createNode(ChatListPanel, { activeTab: 'chats', mobile: false, placement: 'page', onChatSelected }),
-      { chat: { chats, activeChatId: 'grp-1', setActiveChatId, identitiesById: { 'peer-lin': displayIdentity('peer-lin', { display_name: '林知夏' }) } } });
-    await until('the topic row rendered', () => harness.container.querySelector('[data-topic-subrow="t-live"]') !== null);
-    await userEvent.click(harness.container.querySelector<HTMLElement>('[data-topic-subrow="t-live"]')!);
-    expect(setActiveChatId).toHaveBeenCalledExactlyOnceWith('t-live');
-    expect(onChatSelected).toHaveBeenCalledExactlyOnceWith('composer');
-  });
-
-  it('#7589 only a source with topics has a chevron; repeated clicks fold all its subrows without navigating', async () => {
-    const onChatSelected = vi.fn();
-    const root = await renderList('grp-1', onChatSelected);
-    const source = () => root.querySelector<HTMLElement>('[data-chat-row="grp-1"]')!;
-    const plain = root.querySelector<HTMLElement>('[data-chat-row="dm-1"]')!;
-    expect(plain.hasAttribute('aria-expanded')).toBe(false);
-    expect(plain.querySelector('button[aria-expanded]')).toBeNull();
-    expect(source().getAttribute('aria-expanded')).toBe('true');
-    const disclosure = () => source().querySelector<HTMLButtonElement>('button[aria-expanded]')!;
-    expect(disclosure().getAttribute('aria-expanded')).toBe('true');
-    expect(root.querySelector('[data-topic-subrow="t-live"]')).not.toBeNull();
-    expect(root.querySelector('[data-testid="topic-sunk-section"]')).not.toBeNull();
-
-    await userEvent.click(source().querySelector<HTMLElement>('.gg-list-row-title')!);
-    await until('source topics fold', () => source().getAttribute('aria-expanded') === 'false');
-    expect(root.querySelector('[data-topic-subrow="t-live"]')).toBeNull();
-    expect(root.querySelector('[data-testid="topic-sunk-section"]')).toBeNull();
-    expect(disclosure().getAttribute('aria-expanded')).toBe('false');
-    expect(source().getAttribute('aria-selected')).toBe('true');
-    expect(onChatSelected).not.toHaveBeenCalled();
-
-    await userEvent.click(source().querySelector<HTMLElement>('.gg-list-row-title')!);
-    await until('source topics unfold', () => root.querySelector('[data-topic-subrow="t-live"]') !== null);
-    expect(source().getAttribute('aria-expanded')).toBe('true');
-    expect(disclosure().getAttribute('aria-expanded')).toBe('true');
-    expect(root.querySelector('[data-testid="topic-sunk-section"]')).not.toBeNull();
-    expect(onChatSelected).not.toHaveBeenCalled();
-  });
-
-  it('opens unread in an already selected source with topics instead of folding the source', async () => {
-    const openUnreadChat = vi.fn().mockResolvedValue(undefined);
-    const onChatSelected = vi.fn();
-    harness = createReactHarness();
-    harness.container.style.cssText = 'width: 320px; height: 640px; display: flex;';
-    await renderWithAppProviders(harness,
-      createNode(ChatListPanel, { activeTab: 'chats', onChatSelected }),
-      { chat: { activeChatId: 'grp-1', openUnreadChat,
-        chats: chats.map((row) => row.id === 'grp-1' ? { ...row, unread_count: 1,
-          unread_locator: { stream_id: 'main:grp-1', stream_kind: 'main', thread_root_id: null,
-            message_id: 'unread-target', message_seq: 1, unread_count: 1, addressed_count: 1, cursor_seq: 0,
-            version: 0, is_marked_unread: true } } : row),
-        identitiesById: { 'peer-lin': displayIdentity('peer-lin', { display_name: '林知夏' }) },
-      } },
-    );
-    const source = harness.container.querySelector<HTMLElement>('[data-chat-row="grp-1"]')!;
-    expect(source.getAttribute('aria-expanded')).toBe('true');
-    await userEvent.click(source.querySelector<HTMLElement>('.gg-list-row-title')!);
-    expect(openUnreadChat).toHaveBeenCalledExactlyOnceWith('grp-1');
-    expect(source.getAttribute('aria-expanded')).toBe('true');
-    expect(harness.container.querySelector('[data-topic-subrow="t-live"]')).not.toBeNull();
-    expect(onChatSelected).toHaveBeenCalledExactlyOnceWith('composer');
-  });
-
-  it('#7589 selecting a different source navigates without folding its topics', async () => {
-    const onChatSelected = vi.fn();
-    const root = await renderList('dm-1', onChatSelected);
-    const source = () => root.querySelector<HTMLElement>('[data-chat-row="grp-1"]')!;
-    await userEvent.click(source().querySelector<HTMLElement>('.gg-list-row-title')!);
-    expect(source().getAttribute('aria-expanded')).toBe('true');
-    expect(root.querySelector('[data-topic-subrow="t-live"]')).not.toBeNull();
-    expect(onChatSelected).toHaveBeenCalledExactlyOnceWith('composer');
-  });
-
-  it.each(['grp-1', 'dm-1'])('the chevron toggles topics without navigation when %s is selected', async (activeChatId) => {
-    const onChatSelected = vi.fn();
-    const root = await renderList(activeChatId, onChatSelected);
-    const source = () => root.querySelector<HTMLElement>('[data-chat-row="grp-1"]')!;
-    const disclosure = () => source().querySelector<HTMLButtonElement>('button[aria-expanded]')!;
-
-    await userEvent.click(disclosure());
-    await until('the button collapses topics', () => source().getAttribute('aria-expanded') === 'false');
-    expect(root.querySelector('[data-topic-subrow="t-live"]')).toBeNull();
-    expect(root.querySelector('[data-testid="topic-sunk-section"]')).toBeNull();
-    expect(source().getAttribute('aria-selected')).toBe(String(activeChatId === 'grp-1'));
-    expect(onChatSelected).not.toHaveBeenCalled();
-
-    disclosure().focus();
-    await userEvent.keyboard('{Enter}');
-    await until('keyboard activates only the button', () => source().getAttribute('aria-expanded') === 'true');
-    expect(root.querySelector('[data-topic-subrow="t-live"]')).not.toBeNull();
-    expect(source().getAttribute('aria-selected')).toBe(String(activeChatId === 'grp-1'));
-    expect(onChatSelected).not.toHaveBeenCalled();
   });
 
   it('mobile rows navigate without topic sub-rows, and include topic unread in the group', async () => {
@@ -238,23 +120,6 @@ describe('the IM chat list in the master\'s roles (#7333)', () => {
     await userEvent.click(title());
     expect(root.querySelector('[data-topic-subrow]')).toBeNull();
     expect(onChatSelected).toHaveBeenCalledTimes(2);
-  });
-
-  it('#7589 collapsed topics are skipped by keyboard navigation and Enter restores them', async () => {
-    const root = await renderList();
-    const source = () => root.querySelector<HTMLElement>('[data-chat-row="grp-1"]')!;
-    source().focus();
-    await userEvent.keyboard('{ArrowDown}');
-    await until('expanded topic receives focus', () => document.activeElement?.getAttribute('data-chat-row') === 't-live');
-    await userEvent.click(source().querySelector<HTMLElement>('.gg-list-row-title')!);
-    await until('topics collapse', () => source().getAttribute('aria-expanded') === 'false');
-    source().focus();
-    await userEvent.keyboard('{ArrowDown}');
-    expect(document.activeElement?.getAttribute('data-chat-row')).toBe('grp-1');
-    await userEvent.keyboard('{Enter}');
-    await until('keyboard unfolds topics', () => root.querySelector('[data-topic-subrow="t-live"]') !== null);
-    await userEvent.keyboard('{ArrowDown}');
-    await until('restored topic receives focus', () => document.activeElement?.getAttribute('data-chat-row') === 't-live');
   });
 
   it('a row is avatar + two lines: name and preview 14/20, time 12/18, the unread count an 18px red chip on the avatar top-right; corners 8, not a capsule', async () => {
@@ -290,15 +155,6 @@ describe('the IM chat list in the master\'s roles (#7333)', () => {
     const focused = document.activeElement as HTMLElement;
     expect(focused.matches(':focus-visible'), 'the arrow-key focus is not :focus-visible').toBe(true);
     expect(getComputedStyle(focused).outlineStyle).toBe('solid');
-  });
-
-  it('a topic sub-row\'s name is 14/20; the "more · N" bar under it is 12/18', async () => {
-    const root = await renderList();
-    const sub = root.querySelector<HTMLElement>('[data-topic-subrow="t-live"]')!;
-    expect(tier(sub.querySelector('.gg-list-row-title > span') ?? sub.querySelector('.gg-list-row-title'))).toEqual(COMPACT);
-    const more = root.querySelector<HTMLElement>('[data-testid="topic-sunk-section"]')!;
-    expect(more, 'the sunk topic did not fold into "more"').not.toBeNull();
-    expect(tier(more)).toEqual(CAPTION);
   });
 
   it('the add-contact sheet\'s title is 16/24', async () => {

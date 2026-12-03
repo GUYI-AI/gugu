@@ -18,9 +18,9 @@ export function basename(path: string): string {
 const KEPT_DIR_SEGMENTS = 2;
 
 /** The head-elision marker. A whole directory level was dropped, never half of one. */
-export const PATH_ELLIPSIS = '…/';
+const PATH_ELLIPSIS = '…/';
 
-export type DisplayPath = {
+type DisplayPath = {
   /** `…/` when directory levels were dropped from the head, otherwise empty. */
   elided: string;
   /** The kept directory levels, trailing slash included. Empty for a bare file name. */

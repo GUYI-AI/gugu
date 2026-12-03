@@ -1,6 +1,6 @@
 // The page a remote task opens on before its workspace is ready, the toasts that name an unreachable machine and the
 // session page's condition row say the machine's state in the sidebar dot's words, only while its line is not open.
-import type { SshLinkState } from '@/lib/sshLink'
+import type { SshLinkState } from '../../../../apps/desktop/shared/ssh-link'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const state = vi.hoisted(() => ({

@@ -13,7 +13,7 @@ import { projectGroupBindings } from './project-group-bindings';
  * 没连着的机器(离线、太旧):那台的绑定照账号上记着的那份(#113,由远程主机那边交进来,见 applyBindings)——
  * 离线机器上的项目照样并在原来那一行里(product spec:机器离线时文件夹照样列在项目里),❌ 一掉线就拆成单独一行。
  */
-export class ProjectGroupsStore {
+class ProjectGroupsStore {
   private readonly byProject = observable.map<string, string>();
   private stop: (() => void) | null = null;
   /** 此刻连着、项目清单同步过的机器(由远程主机那边给;❌ 在这里 import 它 —— 那边反过来要用这里)。 */

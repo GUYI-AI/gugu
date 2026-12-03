@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
+import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { useContactsStore } from '../store/contactsContext'
 import { useAuth } from '../store/auth'
 import { userSearch } from '../lib/contactsReplicas'
@@ -330,7 +330,7 @@ export function AddFriendSearch({
   const waiting = sentRequests.filter((request) => request.receiver)
   const failure = submitted ? refreshFailure(found) : null
 
-  let body
+  let body: ReactNode
   if (!submitted) {
     body = (
       <div className="flex flex-col">

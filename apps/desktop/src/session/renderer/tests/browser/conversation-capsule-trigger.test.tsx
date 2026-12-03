@@ -2,7 +2,7 @@
 // card's trigger, and it fills the whole capsule — a short name in the capsule's minimum width still opens the card from
 // the capsule's empty sides, ❌ only from the text.
 import { useEffect, useState } from 'react';
-import { afterEach, expect, it } from 'vitest';
+import { afterEach, beforeEach, expect, it } from 'vitest';
 import { userEvent } from 'vitest/browser';
 import { createReactHarness, renderWithAppProviders } from '../../../../../../../tests/support/testHarness';
 import { commandRegistry } from '@renderer/lib/commands/registry';
@@ -12,22 +12,24 @@ import { ChatTabChip } from '@renderer/features/chats/chat-tabs/chat-panes';
 import { ChatWorkspaceTabContext } from '@renderer/features/tabs/chat-workspace-context';
 import '@/styles/tokens.css';
 import '@renderer/index.css';
+import { writeDevicePreferences } from '@/lib/devicePreferences';
 
 let harness: ReturnType<typeof createReactHarness>;
-afterEach(() => harness?.cleanup());
+beforeEach(() => writeDevicePreferences({ groupDetailsEntryHint: false }));
+afterEach(() => { harness?.cleanup(); writeDevicePreferences({ groupDetailsEntryHint: false }); });
 
 const chat = { id: 'chat-1', kind: 'group', name: 'w' } as unknown as ChatItem;
 
-function Capsule() {
+function Capsule({ kind = 'group' }: { kind?: 'group' | 'dm' | 'topic' }) {
   // The chat's title slot (ChatPartSlot part="title"): the element the chat's head portals its name into.
   const [title, setTitle] = useState<HTMLElement | null>(null);
   return (
     <ChatWorkspaceTabContext.Provider value={{ role: 'capsule', layout: null as never }}>
       <div style={{ position: 'relative', width: 600, height: 48 }}>
-        <ChatTabChip tab={{ isActive: true } as never} host={null as never} focused label="w" menu={undefined}
+        <ChatTabChip tab={null as never} host={null as never} focused label="w" menu={undefined}
           labelSlot={<span ref={setTitle} className="flex min-w-0 flex-1" data-chat-part="title" />} />
       </div>
-      <ChatBlockHead host={{ title }} chat={chat} name="w" avatar={null} isAgent={false} />
+      <ChatBlockHead host={{ icon: null, title }} chat={{ ...chat, kind }} name="w" avatar={null} isAgent={false} />
     </ChatWorkspaceTabContext.Provider>
   );
 }
@@ -42,6 +44,84 @@ it('a one-letter name: the trigger covers the whole capsule, so its empty sides 
   // A point near the capsule's left end, well clear of the name, hits the trigger.
   const hit = document.elementFromPoint(capsule.left + 4, capsule.top + capsule.height / 2);
   expect(hit?.closest('[data-testid="conversation-capsule"]')).not.toBeNull();
+});
+
+it.each(['group', 'dm', 'topic'] as const)('entry hints only decorate groups: %s', async kind => {
+  writeDevicePreferences({ groupDetailsEntryHint: true });
+  harness = createReactHarness();
+  await renderWithAppProviders(harness, <Capsule kind={kind} />);
+  const trigger = document.querySelector<HTMLElement>('[data-testid="conversation-capsule"]')!;
+  expect(!!document.querySelector('[data-testid="group-details-entry-dot"]')).toBe(kind === 'group');
+  await userEvent.click(trigger);
+  const row = await waitFor(() => document.querySelector<HTMLElement>('[data-testid="conversation-card-details"]'));
+  expect(row.classList.contains('group-details-entry-row')).toBe(kind === 'group');
+  expect(!!row.querySelector('.group-details-entry-label')).toBe(kind === 'group');
+  if (kind === 'group') {
+    expect(getComputedStyle(row, '::after').animationIterationCount).toBe('1');
+    // It is one sweep per opening, not an acknowledgement or a view-count dismissal.
+    await userEvent.keyboard('{Escape}');
+    await waitFor(() => !document.querySelector('[data-testid="conversation-card"]'));
+    await userEvent.click(trigger);
+    const reopened = await waitFor(() => document.querySelector<HTMLElement>('.group-details-entry-row'));
+    expect(reopened.querySelector('.group-details-entry-label')).not.toBeNull();
+  }
+});
+
+it('turning the switch off removes both cues from an already open group card, and back on restores them', async () => {
+  writeDevicePreferences({ groupDetailsEntryHint: true });
+  harness = createReactHarness();
+  await renderWithAppProviders(harness, <Capsule />);
+  await userEvent.click(document.querySelector<HTMLElement>('[data-testid="conversation-capsule"]')!);
+  await waitFor(() => document.querySelector('.group-details-entry-row'));
+  writeDevicePreferences({ groupDetailsEntryHint: false });
+  await waitFor(() => !document.querySelector('[data-testid="group-details-entry-dot"]') && !document.querySelector('.group-details-entry-label'));
+  expect(document.querySelector('[data-testid="conversation-card-details"]')).not.toBeNull();
+  writeDevicePreferences({ groupDetailsEntryHint: true });
+  await waitFor(() => document.querySelector('[data-testid="group-details-entry-dot"]') && document.querySelector('.group-details-entry-label'));
+});
+
+function ConversationTab({ kind, name = 'w' }: { kind: 'group' | 'dm'; name?: string }) {
+  const [title, setTitle] = useState<HTMLElement | null>(null);
+  return <ChatWorkspaceTabContext.Provider value={{ role: 'conversation', layout: { showChatWorkspaceConversation() {} } as never }}>
+    <div style={{ display: 'flex', width: 160, height: 48 }}>
+      <ChatTabChip tab={{ isActive: true } as never} host={null as never} focused label={name} menu={undefined}
+        labelSlot={<span ref={setTitle} className="flex min-w-0 flex-1" data-chat-part="title" />} />
+    </div>
+    <ChatBlockHead host={{ icon: null, title }} chat={{ ...chat, kind }} name={name} avatar={null} isAgent={false} />
+  </ChatWorkspaceTabContext.Provider>;
+}
+
+it.each(['group', 'dm'] as const)('full-view %s tab opens its shared card on right click, with group hints only', async kind => {
+  writeDevicePreferences({ groupDetailsEntryHint: true });
+  harness = createReactHarness();
+  await renderWithAppProviders(harness, <ConversationTab kind={kind} />);
+  const tab = document.querySelector<HTMLElement>('[data-chat-workspace-conversation-tab]')!;
+  await userEvent.click(document.querySelector<HTMLElement>('[data-testid="conversation-capsule"]')!);
+  expect(document.querySelector('[data-testid="conversation-card"]')).toBeNull();
+  await userEvent.click(tab, { button: 'right' });
+  const row = await waitFor(() => document.querySelector<HTMLElement>('[data-testid="conversation-card-details"]'));
+  expect(!!document.querySelector('[data-testid="group-details-entry-dot"]')).toBe(kind === 'group');
+  expect(!!row.querySelector('.group-details-entry-label')).toBe(kind === 'group');
+});
+
+it.each(['switch-alpha', '群详情入口提示验收：一个超过页签宽度的长群名 switch-alpha'])('full-view hint stays outside the visible name, including its ellipsis: %s', async name => {
+  writeDevicePreferences({ groupDetailsEntryHint: true });
+  harness = createReactHarness();
+  await harness.render(<ConversationTab kind="group" name={name} />);
+  const dot = document.querySelector<HTMLElement>('.group-details-entry-dot')!.getBoundingClientRect();
+  const title = document.querySelector<HTMLElement>('[data-chat-block-title]')!;
+  const text = title.firstElementChild!;
+  const label = text.getBoundingClientRect();
+  expect(dot.left - label.right).toBeCloseTo(2, 1);
+  expect(dot.right).toBeLessThanOrEqual(title.parentElement!.getBoundingClientRect().right);
+  for (let ancestor = title.parentElement; ancestor; ancestor = ancestor.parentElement) {
+    if (['hidden', 'clip'].includes(getComputedStyle(ancestor).overflowY)) {
+      const clip = ancestor.getBoundingClientRect();
+      expect(dot.top).toBeGreaterThanOrEqual(clip.top);
+      expect(dot.bottom).toBeLessThanOrEqual(clip.bottom);
+    }
+  }
+  if (name !== 'switch-alpha') expect(text.scrollWidth).toBeGreaterThan(text.clientWidth);
 });
 
 // Owner 11-26: 「点 Search chat history 到 prompt 最终出现」 — the search panel mounts with its input focused in the same

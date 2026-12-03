@@ -1,6 +1,4 @@
 // @vitest-environment jsdom
-// gugu-dev#181(yangchichi 10-23「项目群是我的 agent 和我交流的地方,没有第三者」):项目群里不提供拉人类进来的入口,
-// 每处说一句原因;普通群照旧。判断只有一处(isProjectGroupChat → projectGroupsStore.projectOfChat)。
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { GroupChatSettings } from '../../../../packages/core/src/shared/types/chat'
 import { act } from 'react'
@@ -19,7 +17,6 @@ vi.mock('../../../../apps/desktop/src/session/renderer/features/projects/stores/
 vi.mock('../../../../apps/desktop/src/components/chat/GroupAgentFloodSettings', () => ({ GroupAgentFloodSettings: () => null }))
 
 const { contactsService } = await import('../../../../apps/desktop/src/lib/contacts')
-const { isProjectGroupChat } = await import('../../../../apps/desktop/src/lib/groupMemberPermissions')
 const { GroupSettingsManagePage } = await import('../../../../apps/desktop/src/components/chat/GroupSettingsManagePage')
 const { AddGroupMembers } = await import('../../../../apps/desktop/src/components/chat/AddGroupMembers')
 
@@ -36,19 +33,12 @@ const manage = (chatId: string) => createNode(GroupSettingsManagePage, {
   chatId, settings, totalMembers: 1, onUpdate: vi.fn(async () => true),
 })
 
-describe('a project group offers no way to bring people in', () => {
-  it('knows a project group from the project bindings alone', () => {
-    projectGroups.add('pg')
-    expect(isProjectGroupChat('pg')).toBe(true)
-    expect(isProjectGroupChat('ordinary')).toBe(false)
-  })
-
-  it('group management: the join mode, member invites and the invite link give way to the reason', async () => {
+describe('mounted folders do not change group invitations', () => {
+  it('offers the join controls for a group with mounted folders', async () => {
     projectGroups.add('pg')
     await renderWithAppProviders(harness, manage('pg'))
-    expect(harness.container.textContent).toContain(REASON)
-    expect(harness.container.textContent).not.toContain('邀请链接')
-    expect(harness.container.querySelector('select')).toBeNull()
+    expect(harness.container.textContent).toContain('邀请链接')
+    expect(harness.container.querySelector('select')).not.toBeNull()
   })
 
   it('positive control: an ordinary group keeps them', async () => {
@@ -61,7 +51,7 @@ describe('a project group offers no way to bring people in', () => {
   it('the member picker says why its people page is empty', async () => {
     projectGroups.add('pg')
     await renderWithAppProviders(harness, createNode(AddGroupMembers, {
-      chatId: 'pg', snapshot: { humans: [], agents: [] } as never, settings, canInviteHumans: false, humanDeniedHint: REASON,
+      chatId: 'pg', snapshot: { humans: [], agents: [] } as never, settings: { ...settings, invite_link_enabled: false }, canInviteHumans: false, humanDeniedHint: REASON,
       onClose: vi.fn(), onReload: vi.fn(async () => {}),
     }))
     // It does not open on people (your own agents still join); the people source says why it is empty.

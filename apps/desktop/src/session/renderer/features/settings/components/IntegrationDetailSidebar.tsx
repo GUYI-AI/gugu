@@ -20,7 +20,7 @@ import {
 } from '@renderer/features/library/library-host';
 import { remoteHostsStore } from '@renderer/features/remote-hosts/remote-hosts-store';
 import { Button } from '@renderer/lib/ui/button';
-import { SHEET_SAFE_INSET_RIGHT } from '@renderer/lib/ui/sheet';
+import { DRAWER_SAFE_INSET_RIGHT } from '@renderer/lib/ui/drawer';
 import { MicroLabel } from '@renderer/lib/ui/label';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@renderer/lib/ui/tooltip';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
@@ -57,8 +57,8 @@ export function IntegrationDetailSidebar({
         size="sm"
         onClick={onClose}
         className="absolute top-4 p-0"
-        // 这颗 ✕ 是 `absolute` 钉在抽屉右上角的,不在 header 行里 ⇒ 写 `right` 而不是 padding,数是 sheet.tsx 那一个。
-        style={{ right: SHEET_SAFE_INSET_RIGHT }}
+        // 这颗 ✕ 是 `absolute` 钉在抽屉右上角的,不在 header 行里 ⇒ 写 `right` 而不是 padding,数是 drawer.tsx 的右内距。
+        style={{ right: DRAWER_SAFE_INSET_RIGHT }}
         aria-label={translate('common.close')}
       >
         <X className="size-4" />
@@ -198,16 +198,16 @@ function InfoRow({ label, children }: { label: string; children: ReactNode }) {
  * 绿 = 连着;红 = 存着却用不了(要重连);灰 = 这台没连。
  * ❌ 没连画成红点:从没连过不是出了错(11-07 资源库盘点:「未连接」配红点,看着像坏了)。
  */
-export type StatusDotTone = 'connected' | 'failed' | 'notConnected';
+type StatusDotTone = 'connected' | 'failed' | 'notConnected';
 
-export const STATUS_DOT_CLASS: Record<StatusDotTone, string> = {
+const STATUS_DOT_CLASS: Record<StatusDotTone, string> = {
   connected: 'bg-foreground-success',
   failed: 'bg-foreground-destructive',
   notConnected: 'bg-foreground-muted/40',
 };
 
 /** 「可用于以下设备」那一行的点:那台连没连(问得到时)。 */
-export function deviceStatusTone(isConfigured: boolean): StatusDotTone {
+function deviceStatusTone(isConfigured: boolean): StatusDotTone {
   return isConfigured ? 'connected' : 'notConnected';
 }
 
@@ -404,9 +404,9 @@ const DeviceAvailability = observer(function DeviceAvailability({ integration }:
   const current = useLibraryHost();
   useEffect(() => remoteHostsStore.start(), []);
   const machines: { key: string; label: string; online: boolean; host: LibraryHost }[] = [
-    { key: LOCAL_LIBRARY_HOST.key, label: translate('task.deviceLocal'), online: true, host: LOCAL_LIBRARY_HOST },
+    { key: LOCAL_LIBRARY_HOST.key, label: translate('session.deviceLocal'), online: true, host: LOCAL_LIBRARY_HOST },
     // #7199 个人助理住的那台不列(用户看不到它住在哪;它用的账号服务在「助理」App 的「连接应用 · 云端」)。
-    ...[...remoteHostsStore.hosts.values()].filter(({ device }) => !device.assistantHome).map(({ device }) => {
+    ...[...remoteHostsStore.hosts.values()].filter(({ device }) => !device.cloudComputerHost).map(({ device }) => {
       const host = machineLibraryHost({
         deviceId: device.id,
         deviceLabel: device.label,

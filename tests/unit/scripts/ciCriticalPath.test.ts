@@ -14,7 +14,7 @@ function due(step: Step, local: boolean) {
   return Function('return (' + (step.if ?? 'true')
     .replace(/steps\.[\w-]+\.outputs\.local-cache/g, JSON.stringify(String(local)))
     .replace(/steps\.[\w-]+\.outputs\.cache-hit/g, "'false'")
-    .replaceAll('inputs.container-image', "''").replaceAll('inputs.save-cache', "'true'")
+    .replaceAll('inputs.container-image', "''").replaceAll('inputs.save-cache', "'true'").replaceAll('inputs.electron', "'true'")
     .replaceAll('github.event_name', "'push'").replaceAll('github.ref', "'refs/heads/dev'") + ')')() as boolean
 }
 
@@ -114,8 +114,8 @@ it('fits the full PR plus existing dev background work in the 20-hosted-job budg
   const ci = YAML.parse(readFileSync('.github/workflows/ci.yml', 'utf8'))
   const warm = YAML.parse(readFileSync('.github/workflows/ci-cache.yml', 'utf8'))
   const units = ci.jobs.unit.strategy.matrix.shard
-  expect(units).toEqual([1, 2, 3, 4, 5, 6])
-  expect(ci.jobs.unit.steps.find((step: Step) => step.run?.includes('vitest run')).run).toContain('--shard=${{ matrix.shard }}/6')
+  expect(units).toEqual([1, 2, 3])
+  expect(ci.jobs.unit.steps.find((step: Step) => step.run?.includes('vitest run')).run).toContain('--shard=${{ matrix.shard }}/3')
   expect(warm.jobs.unit.strategy.matrix.shard).toEqual(units)
   // Every cache stage runs even after an earlier failure, but never overlaps it.
   expect(warm.jobs.unit.needs).toBe('eslint')
@@ -123,9 +123,12 @@ it('fits the full PR plus existing dev background work in the 20-hosted-job budg
   expect(warm.jobs.unit.strategy['max-parallel']).toBe(1)
   // Each reusable Mac call uses one hosted route, then at most one hosted fork child.
   const jobs = Object.entries(ci.jobs) as [string, { uses?: string; strategy?: { matrix?: { shard?: number[] } } }][]
-  const peak = jobs.filter(([id]) => !['changes', 'gate'].includes(id)).reduce((sum, [, job]) => sum + (job.strategy?.matrix?.shard?.length ?? 1), 0)
-  // 19 = the PR's hosted jobs with four browser groups; one more and a dev push's seeder would queue a PR job.
-  expect(peak).toBe(19)
+  const common = jobs.filter(([id]) => !['changes', 'gate', 'unit', 'unit-mac'].includes(id))
+    .reduce((sum, [, job]) => sum + (job.strategy?.matrix?.shard?.length ?? 1), 0)
+  // Fork PRs use three hosted shards. Internal PRs use one hosted route and run the shards on mac1.
+  expect(common + units.length).toBe(16)
+  expect(common + 1).toBe(14)
+  const peak = Math.max(common + units.length, common + 1)
   expect(peak + 1 /* serial cache producer */).toBeLessThanOrEqual(20)
 })
 
@@ -145,11 +148,23 @@ it('only persistent Mac checkouts preserve caches, without changing either immut
     const checkout = current.jobs[id].steps.find((step: Step) => step.uses === 'actions/checkout@v4')
     expect(checkout.with.clean).toBe("${{ runner.environment != 'self-hosted' }}")
     delete checkout.with.clean
+    // The route starts only when the child it routes is due (the same caller input as the child's own condition).
+    expect(current.jobs.route.if).toBe(current.jobs[id].if)
+    delete current.jobs.route.if
     if (id === 'build') {
       // The Mac build keeps only its macOS-specific payload: darwin tool bundles and the native rebuild.
       const build = previous.jobs.build
       delete build.env
       build.steps[build.steps.findIndex((step: Step) => step.run === 'pnpm build:app:ci')] = { run: 'pnpm build:vendor' }
+      // Last, and only when native code changed (or on a manual run), it compiles the Swift mac helper once.
+      previous.on.workflow_call.inputs['native-required'] = {
+        description: 'Original changes decision for native code; never grants runner access.', required: true, type: 'string',
+      }
+      build.steps.push({
+        name: 'Compile the Swift mac helper', if: "${{ inputs.native-required == 'true' }}", run: 'node scripts/build/build-mac-native.mjs',
+      })
+    } else {
+      for (const step of previous.jobs.session.steps.slice(5)) step.if = "github.event_name == 'workflow_dispatch'"
     }
     expect(current).toEqual(previous)
   }

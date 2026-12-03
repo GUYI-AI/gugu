@@ -43,7 +43,7 @@ function trailingTogglePrefix(text: string): string {
   return '\x1b[?2026'.startsWith(tail) || '\x1b[?25'.startsWith(tail) ? tail : '';
 }
 
-export class PtySessionRegistry {
+class PtySessionRegistry {
   private ptyMap: Map<string, Pty> = new Map();
   private ptyInputSubscriptions: Map<string, () => void> = new Map();
   /** 每条会话的屏幕;`preserveBufferOnExit` 的会话退出后留着,供之后才打开的视图看到最后的样子。 */
@@ -176,14 +176,10 @@ export class PtySessionRegistry {
       // 否则一条已死的 PTY 仍会被读成「启动期已过、可以直接写」。在 isCurrentPty 那道守卫**之前**清:
       // 换代之后老对象也该忘掉自己的活动记录。
       forgetPtyOutput(pty);
-      const isCurrentPty = this.ptyMap.get(ptySessionId) === pty;
-      if (!isCurrentPty) return;
+      if (this.ptyMap.get(ptySessionId) !== pty) return;
 
       // Flush any buffered output before emitting exit
-      if (flushTimer !== null) {
-        clearTimeout(flushTimer);
-        flush();
-      }
+      if (flushTimer !== null) flush();
       events.emit(ptyExitChannel, info, ptySessionId);
       if (preserveBufferOnExit) {
         // Partial cleanup: keep the screen so late-connecting renderers still see the final output

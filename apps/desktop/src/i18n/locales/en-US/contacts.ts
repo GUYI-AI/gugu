@@ -67,6 +67,7 @@ export default {
   "confirmations": {
     "archiveAgent": "Archive agent “{{name}}”? Its conversation history, files and configuration are kept.",
     "archiveAgentNoTask": "This agent no longer runs on any device. It will only be removed from groups and contacts.",
+    "archiveRetiredAssistant": "This assistant is retired. Archiving keeps its identity, group memberships and contact relationships.",
     "deleteAgent": "Archive agent",
     "deleteContact": "Delete contact “{{name}}”? This also removes them from your friends.",
     "dissolveGroup": "Dissolving this group removes every member. Continue?",
@@ -80,15 +81,12 @@ export default {
     "dissolveGroup": "Dissolve group chat",
     "enableNotifications": "Enable notifications",
     "leaveGroup": "Leave group chat",
-    "markUnread": "Mark unread",
     "pin": "Pin",
     "setAlias": "Set alias",
     "startChat": "Message",
     "unpin": "Unpin"
   },
   "createGroup": {
-    "noContactsHint": "A group needs at least one other person. Add someone in Contacts first.",
-    "noContactsTitle": "No contacts to add yet",
     "invitesSent": "Group created; {{count}} invitations are awaiting acceptance.",
     "invitesSent_one": "Group created; {{count}} invitation is awaiting acceptance.",
     "invitesSent_other": "Group created; {{count}} invitations are awaiting acceptance.",
@@ -108,7 +106,6 @@ export default {
     "noResults": "No members found",
     "removeMember": "Remove {{name}}",
     "searchPlaceholder": "Search names, agents, projects or devices",
-    "selectAtLeastOne": "Select at least one member",
     "title": "New group chat"
   },
   "memberPicker": {

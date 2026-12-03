@@ -6,7 +6,7 @@ import { drawnWithoutWorkspace, machineUnavailableLabel } from './machine-unavai
 import { sessionRegistry } from './stores/session-registry';
 import { toast } from '@renderer/lib/hooks/use-toast';
 import { translateSessionMessage } from '@renderer/localization/locale-store';
-import { rememberTask } from '@renderer/features/command-palette/recent-tasks';
+import { rememberSession } from '@renderer/features/command-palette/recent-sessions';
 
 interface OpenSessionInSessionOptions {
   projectId: string;
@@ -49,7 +49,7 @@ export function openSessionInSessionWhenReady({
   onReady,
 }: OpenSessionInSessionOptions): () => void {
   const kind = sessionViewKind(getSessionPageStore(projectId, sessionId), projectId);
-  if (!onlyIfNoTabs && kind !== 'archived' && kind !== 'missing') rememberTask(sessionId);
+  if (!onlyIfNoTabs && kind !== 'archived' && kind !== 'missing') rememberSession(sessionId);
   // A session whose machine does not answer opens now (SessionContentGate): its usual page and conversation without a
   // workspace when it is listed here. Preparing would only fail until that machine is back, when view.tsx prepares it.
   const withoutWorkspace = () => drawnWithoutWorkspace(getSessionPageStore(projectId, sessionId));
@@ -61,38 +61,28 @@ export function openSessionInSessionWhenReady({
   const paneReady = withoutWorkspace() ? () => false : sessionPaneReady(projectId, sessionId, { reviveArchived: false });
   return when(
     () => {
-      const session = sessionRegistry
-        .get(sessionId)
-        ?.sessions.get(sessionId);
+      const session = sessionRegistry.get(sessionId)?.sessions.get(sessionId);
       return Boolean((paneReady() || withoutWorkspace()) && getSessionView(host?.projectId ?? projectId, host?.sessionId ?? sessionId) && session);
     },
     () => {
-      const session = sessionRegistry
-        .get(sessionId)
-        ?.sessions.get(sessionId);
+      const session = sessionRegistry.get(sessionId)?.sessions.get(sessionId);
       if (!session) return;
       const paneLayout = getSessionView(host?.projectId ?? projectId, host?.sessionId ?? sessionId)?.paneLayout;
-      if (!onlyIfNoTabs || !paneLayout?.groups.some((g) => g.pane.tabOrder.length > 0)) {
-        const existing = paneLayout?.groups.flatMap((group) => [...group.pane.entries.values()]
-          .filter((entry) => entry.kind === sessionTabKind(session.data.runtime) && (entry.state as { sessionId?: string } | null)?.sessionId === sessionId)
-          .map((entry) => ({ group, entry })))[0];
+      if (paneLayout && (!onlyIfNoTabs || !paneLayout.groups.some(group => group.pane.tabOrder.length > 0))) {
+        const tabKind = sessionTabKind(session.data.runtime);
+        const existing = paneLayout.groups.flatMap(group => [...group.pane.entries.values()]
+          .filter(entry => entry.kind === tabKind && (entry.state as { sessionId?: string } | null)?.sessionId === sessionId)
+          .map(entry => ({ group, entry }))).at(0);
         if (existing) {
-          paneLayout!.setActiveGroup(existing.group.paneId);
+          paneLayout.setActiveGroup(existing.group.paneId);
           existing.group.pane.setActiveTab(existing.entry.tabId);
-          onReady?.();
-          return;
-        }
-        paneLayout?.open(
-          sessionTabKind(session.data.runtime),
-          { sessionId, ...(host ? { projectId, ownerSessionId: sessionId } : {}) },
-          { from: null, intent: 'newTab' }
-        );
+        } else paneLayout.open(tabKind, { sessionId, ...(host ? { projectId, ownerSessionId: sessionId } : {}) }, { from: null, intent: 'newTab' });
       }
       onReady?.();
     },
     {
       timeout,
-      onError: (error) => {
+      onError: (error: unknown) => {
         console.error('[gugu] Timed out while opening a session-page session', {
           projectId,
           sessionId,

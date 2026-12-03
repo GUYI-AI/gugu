@@ -28,6 +28,8 @@ vi.mock('@renderer/lib/ipc', () => {
 vi.mock('@renderer/lib/stores/app-state', () => ({
   appState: {},
 }));
+// Modules app-state's construction loads read the singleton through app-state-ref: route it to the stand-in above.
+vi.mock('@renderer/lib/stores/app-state-ref', async () => ({ appState: (await import('@renderer/lib/stores/app-state')).appState, bindAppState: () => {} }));
 
 vi.mock('@renderer/features/sessions/acp/acp-chat-store', () => ({
   AcpChatStore: class {
@@ -343,7 +345,7 @@ describe('SidebarStore project ordering', () => {
       ]);
       (manager.projects.get(home) as unknown as { data: { kind?: string } }).data = { kind: 'workspace' };
       const store = sidebarOf(manager);
-      store.setAssistantAgentId('assistant');
+      store.setRetiredAssistantId('assistant');
       expect(store.orderedProjects.map((p) => p.id)).toEqual(['business']);
       expect([...store.placement.nodeById.keys()].sort()).toEqual(['executor', 'grandchild', 'other']);
       expect(['executor', 'grandchild', 'other'].map((id) => placedRow(store, id))).toEqual([null, null, null]);
@@ -351,7 +353,7 @@ describe('SidebarStore project ordering', () => {
       // With the project visible again its sessions return to the project, without duplicates.
       (manager.projects.get(home) as unknown as { data: { kind?: string } }).data = {};
       const userProjectStore = sidebarOf(manager);
-      userProjectStore.setAssistantAgentId('assistant');
+      userProjectStore.setRetiredAssistantId('assistant');
       expect(userProjectStore.orderedProjects.map((p) => p.id)).toContain(home);
       expect(placedRow(userProjectStore, 'executor')).toBe(home);
       expect(manager.projects.size).toBe(2);
@@ -361,19 +363,20 @@ describe('SidebarStore project ordering', () => {
     }
   });
 
-  // #2548 the one list draws my standalone tasks as their agents' conversations; a task whose session has no 咕咕 identity
-  // (never driven, an engine that cannot be addressed) has no conversation, so it is a row of its own (oneListTail).
-  it('lists the top-level standalone tasks with no agent identity, once this machine\'s identities are read', () => {
+  // #2548 the one list draws my standalone tasks as their agents' conversations, and a task as a row of its own while its
+  // agent has no conversation in the list (withoutAgentDm); a task born in a group lives in that group, never here.
+  it('lists the top-level standalone tasks with their agent identity, once this machine\'s identities are read', () => {
     const home = 'tasks-workspace';
-    const record = (id: string, lastInteractedAt: string, parentSessionId?: string) => ({
+    const record = (id: string, lastInteractedAt: string, parentSessionId?: string, bornInChatId?: string) => ({
       id, projectId: home, providerId: 'codex', title: id, runtime: 'pty' as const, agentStatus: 'idle' as const,
-      parentSessionId, lastInteractedAt,
+      parentSessionId, lastInteractedAt, bornInChatId,
     });
     const records = [
       record('no-identity-old', '2026-01-01T00:00:01.000Z'),
       record('no-identity-new', '2026-01-01T00:00:03.000Z'),
       record('with-identity', '2026-01-01T00:00:02.000Z'),
       record('fork-no-identity', '2026-01-01T00:00:04.000Z', 'with-identity'),
+      record('born-in-group', '2026-01-01T00:00:05.000Z', undefined, 'group-chat'),
     ];
     for (const record of records) sessionRegistry.acquire(record.id, home, [record]);
     const identity = vi.spyOn(sessionAgentBindings, 'bindingFor').mockImplementation((id) =>
@@ -385,11 +388,12 @@ describe('SidebarStore project ordering', () => {
       (manager.projects.get(home) as unknown as { data: { kind?: string } }).data = { kind: 'workspace' };
       const store = sidebarOf(manager);
       runInAction(() => { sessionAgentBindings.isLoaded = false; });
-      expect(store.tasksWithoutAgent, 'not known yet: none rather than a row that is about to move').toEqual([]);
+      expect(store.standaloneSessions, 'not known yet: none rather than a row that is about to move').toEqual([]);
       runInAction(() => { sessionAgentBindings.isLoaded = true; });
-      expect(store.tasksWithoutAgent).toEqual([
-        { projectId: home, sessionId: 'no-identity-new' },
-        { projectId: home, sessionId: 'no-identity-old' },
+      expect(store.standaloneSessions).toEqual([
+        { projectId: home, sessionId: 'no-identity-new', agentUserId: null },
+        { projectId: home, sessionId: 'with-identity', agentUserId: 'agent-1' },
+        { projectId: home, sessionId: 'no-identity-old', agentUserId: null },
       ]);
     } finally {
       runInAction(() => { sessionAgentBindings.isLoaded = false; });
@@ -511,9 +515,9 @@ describe('SidebarStore: 别的机器上的会话归到那台机器的项目下',
       { id: 'd22-business', path: '/root/business', name: 'Business', sessionIds: ['rt-business'] },
       { id: 'local-business', path: '/me/business', name: '咕咕', sessionIds: [] },
     ]));
-    store.machines = { ...machines, isAssistantHome: () => true, label: () => 'Renamed assistant',
+    store.machines = { ...machines, isCloudComputer: () => true, label: () => 'Renamed assistant',
       sessionsOf: () => ({ sessions: [...listed.values()], live }) };
-    store.setAssistantAgentId('assistant-id');
+    store.setRetiredAssistantId('assistant-id');
     try {
       expect(store.orderedProjects.map((p) => p.id).sort()).toEqual(['d22-business', 'local-business']);
       expect(store.projectLabel('d22-home')).toBeNull();
@@ -652,13 +656,13 @@ describe('SidebarStore: 别的机器上的会话归到那台机器的项目下',
     expect(store.parentOf('rc-kid')).toBe('rc-asst');
     expect(store.launchedByAssistant(REMOTE_SESSION_HOME, 'rc-kid')).toBe(false);
 
-    store.setAssistantAgentId('u-asst');
+    store.setRetiredAssistantId('u-asst');
     expect(shown()).toEqual(['rc-kid', 'rc-other']);
     expect(store.remoteSession(REMOTE_SESSION_HOME, 'rc-asst')).toBeNull();
     expect(store.launchedByAssistant(REMOTE_SESSION_HOME, 'rc-kid')).toBe(true);
     expect(store.launchedByAssistant(REMOTE_SESSION_HOME, 'rc-other')).toBe(false);
     // Only the canonical identity is hidden; a matching title or project is insufficient.
-    store.setAssistantAgentId('u-kid');
+    store.setRetiredAssistantId('u-kid');
     expect(shown()).toEqual(['rc-asst', 'rc-other']);
     for (const id of ['rt-asst', 'rt-kid', 'rt-other']) sessionRegistry.release(id);
   });

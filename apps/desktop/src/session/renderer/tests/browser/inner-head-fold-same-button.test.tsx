@@ -14,9 +14,9 @@ import '@/components/sessionpage/EmdashSessionFrame.css';
 import '@renderer/index.css';
 
 /**
- * The inner column's head and the content's tab strip share one line: same top, same height. Folding the column swaps
- * its fold button (head row, far end) for the restore lane's expand button: both are the one panel toggle icon
- * (PanelToggleIcon: open in the head, folded in the lane) on the same 28px target.
+ * The block's column toggle has one place (@@@block-head-band, index.css): the inner column's collapse button in its head and,
+ * folded, the restore lane's expand button both centre on the block's head band from the card's top, so folding moves the
+ * button sideways only, ❌ up or down. Both are the one panel toggle icon on the same 28px target.
  */
 
 let harness: ReturnType<typeof createReactHarness>;
@@ -33,15 +33,17 @@ afterEach(() => {
   delete document.documentElement.dataset.theme;
 });
 
-it('the head band and the tab strip line up, and the fold button is the expand button\'s size', async () => {
+it('the collapse and expand buttons sit on one line, the head band\'s middle, and are the same size', async () => {
   unpublish = publishPanelToggle('column:inner', { open: false, label: '展开内层栏', toggle: () => {} });
   harness = createReactHarness();
   await harness.render(
     <div className="gugu-skin emlight" style={{ position: 'fixed', inset: 0, display: 'flex', alignItems: 'flex-start' }}>
       <SessionLocalizationProvider>
-        <div style={{ width: 260 }} data-head-column="">
-          <InnerHeadRowLayout headKey="room" name="产品讨论群" avatar={<span className="block size-6" />} active onOpen={() => {}} trailingButtons={1}>
-            <InnerSidebarFoldButton />
+        {/* The real head: the group's two-line block with its create action (inner-sidebar.tsx). */}
+        <div style={{ width: 220 }} data-region="inner-sidebar">
+          <InnerHeadRowLayout headKey="room" name="产品讨论群" avatar={<span className="block size-10" />} active onOpen={() => {}} trailingButtons={1}
+            createAction={{ label: '创建智能体', onClick: () => {} }}>
+            <InnerSidebarFoldButton onClick={() => {}} />
           </InnerHeadRowLayout>
         </div>
         <div style={{ position: 'relative', flex: 1 }}>
@@ -54,13 +56,13 @@ it('the head band and the tab strip line up, and the fold button is the expand b
     </div>
   );
   const box = (selector: string) => harness.container.querySelector<HTMLElement>(selector)!.getBoundingClientRect();
-  const band = harness.container.querySelector<HTMLElement>('[data-inner-head]')!.parentElement!;
-  const strip = harness.container.querySelector<HTMLElement>('.session-tab-bar')!;
   expect(box('.session-tab-bar').width, 'real CSS geometry must be present').toBeGreaterThan(400);
-
-  const head = band.getBoundingClientRect();
-  expect(head.top).toBeCloseTo(strip.getBoundingClientRect().top, 1);
-  expect(head.height).toBeCloseTo(strip.getBoundingClientRect().height, 1);
+  const row = harness.container.querySelector<HTMLElement>('[data-inner-head]')!.parentElement!.getBoundingClientRect();
+  const strip = box('.session-tab-bar');
+  // The column's head row and the content start on the same top: the card's.
+  expect(row.top).toBeCloseTo(strip.top, 1);
+  const band = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--block-head-band'));
+  expect(band, 'the head band is the design strip\'s height').toBe(46);
 
   const fold = box('[data-inner-head-fold]');
   const expand = box('[data-shell-restore-lane] button');
@@ -69,9 +71,9 @@ it('the head band and the tab strip line up, and the fold button is the expand b
   expect([fold.width, fold.height]).toEqual([expand.width, expand.height]);
   expect([foldIcon.width, foldIcon.height]).toEqual([TITLEBAR_ACTION_ICON_SIZE_PX, TITLEBAR_ACTION_ICON_SIZE_PX]);
   expect([expandIcon.width, expandIcon.height]).toEqual([foldIcon.width, foldIcon.height]);
-  // Both centred on the band's middle line.
-  expect(fold.top + fold.height / 2).toBeCloseTo(head.top + head.height / 2, 1);
-  expect(expand.top + expand.height / 2).toBeCloseTo(head.top + head.height / 2, 1);
+  // Both centred on the band's middle line, from the card's top: folding moves the button sideways only.
+  expect(fold.top + fold.height / 2).toBeCloseTo(row.top + band / 2, 1);
+  expect(expand.top + expand.height / 2).toBeCloseTo(strip.top + band / 2, 1);
 });
 
 it('the two-line group button covers the avatar and lower row, with independent actions above it', async () => {
@@ -87,7 +89,7 @@ it('the two-line group button covers the avatar and lower row, with independent 
             avatar={<span data-proof-avatar="" className="block size-10" />}
             createAction={{ label: '创建智能体', onClick: create }}
           >
-            <InnerSidebarFoldButton />
+            <InnerSidebarFoldButton onClick={() => {}} />
           </InnerHeadRowLayout>
         </div>
       </SessionLocalizationProvider>
@@ -144,7 +146,7 @@ it('pointing at the collapse button lights the button alone, not the group block
             avatar={<span className="block size-10" />}
             createAction={{ label: '创建智能体', onClick: () => {} }}
           >
-            <InnerSidebarFoldButton />
+            <InnerSidebarFoldButton onClick={() => {}} />
           </InnerHeadRowLayout>
         </div>
       </SessionLocalizationProvider>

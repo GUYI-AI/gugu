@@ -97,7 +97,7 @@ export function shouldPurgeStagedUpdate(stagedVersion: string | null, runningVer
 }
 
 /** pending 里有没有一份「下好了等着装」的记录。有记录却读不出版本,与压根没有记录是两回事。 */
-export function hasStagedInfo(cacheDir: string): boolean {
+function hasStagedInfo(cacheDir: string): boolean {
   return existsSync(join(cacheDir, 'pending', 'update-info.json'))
 }
 

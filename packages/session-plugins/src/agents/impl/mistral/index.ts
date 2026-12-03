@@ -9,6 +9,7 @@ import {
 import {
   createUnverifiedSessionBundleBehavior,
   UNVERIFIED_SESSION_BUNDLE_DELIVERY,
+  UNVERIFIED_SESSION_BUNDLE_UNITS,
 } from '../../helpers/session-bundle';
 import { buildStandardCommand, recognisedDependency } from '@gugu/session-core/agents/plugins/helpers';
 import { createNativeAcpBehavior } from '../../helpers/acp-stdio';
@@ -17,19 +18,14 @@ import { icon } from './icon';
 
 const sessionBundle = {
   injectionMode: 'runtime' as const,
+  skills: { home: ['.vibe/skills', '.agents/skills'], project: ['.vibe/skills', '.agents/skills'], evidence: 'mistralai/mistral-vibe@a84be039 vibe/core/skills/builtins/vibe.py:871-874 lists the four search paths.' },
   platform: PLATFORM_NOT_WIRED,
   surfaces: ['acp', 'tui'],
   sessionpage: {
     'acp': { identity: 'none', messageTransport: 'none' },
     'tui': { identity: 'addressable', messageTransport: 'local-session' },
   },
-  units: {
-    mcp: UNVERIFIED_SESSION_BUNDLE_DELIVERY,
-    env: UNVERIFIED_SESSION_BUNDLE_DELIVERY,
-    model: UNVERIFIED_SESSION_BUNDLE_DELIVERY,
-    autonomy: UNVERIFIED_SESSION_BUNDLE_DELIVERY,
-    promptBlocks: UNVERIFIED_SESSION_BUNDLE_DELIVERY,
-  },
+  units: { ...UNVERIFIED_SESSION_BUNDLE_UNITS },
   extension: UNVERIFIED_SESSION_BUNDLE_DELIVERY,
   coexistence: {
     // 四条都由 ACP 腿提供(`surfaces` 含 'acp',本文件 provider.acp =

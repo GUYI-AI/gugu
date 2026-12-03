@@ -13,7 +13,7 @@ import {
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 import { cn } from '@renderer/utils/utils';
 import { isSessionView, type SessionView } from '@shared/core/sessions/sessions';
-import type { SessionViewLockReason, SessionViewLockState } from './session-view-lock';
+import type { SessionViewLockState } from './session-view-lock';
 
 /**
  * 展示切换控件:「终端 | 通用」(英文 Terminal | General)。只在设置 → 通用里「允许以终端（TUI）模式启动 agent」
@@ -81,10 +81,10 @@ export function SessionViewControl({
   const { translate } = useSessionMessages();
   const collapsed = useToolbarOutOfRoom();
   const segments: ReadonlyArray<{ view: SessionView; label: string }> = [
-    { view: 'code', label: translate('taskConfig.sessionViewCode') },
-    { view: 'general', label: translate('taskConfig.sessionViewGeneral') },
+    { view: 'code', label: translate('sessionSettings.sessionViewCode') },
+    { view: 'general', label: translate('sessionSettings.sessionViewGeneral') },
   ];
-  const lockReason = lock ? lockReasonText(lock.reason, agentName, translate) : undefined;
+  const lockReason = lock ? lockReasonText(lock, agentName, translate) : undefined;
   const isSegmentLocked = (view: SessionView) => (lock ? lock.view !== view : false);
 
   // 静息只留当前那一段,另一段原地收成零宽(owner 2026-09-07「默认是折叠的」)。
@@ -112,7 +112,7 @@ export function SessionViewControl({
     return (
       <DropdownMenu>
         <DropdownMenuTrigger
-          aria-label={translate('taskConfig.sessionView')}
+          aria-label={translate('sessionSettings.sessionView')}
           data-testid="session-view-control"
           data-locked={lock ? lock.view : undefined}
           data-collapsed="true"
@@ -158,7 +158,7 @@ export function SessionViewControl({
 
   return (
     <RadioGroup
-      aria-label={translate('taskConfig.sessionView')}
+      aria-label={translate('sessionSettings.sessionView')}
       data-testid="session-view-control"
       data-locked={lock ? lock.view : undefined}
       title={lockReason}
@@ -239,18 +239,20 @@ export function SessionViewControl({
 }
 
 function lockReasonText(
-  reason: SessionViewLockReason,
+  { reason, version }: SessionViewLockState,
   agentName: string,
   translate: ReturnType<typeof useSessionMessages>['translate']
 ): string {
   switch (reason) {
     case 'general-only':
-      return translate('taskConfig.sessionViewGeneralOnly', { name: agentName });
+      return translate('sessionSettings.sessionViewGeneralOnly', { name: agentName });
     case 'general-required-here':
-      return translate('taskConfig.sessionViewGeneralRequiredHere', { name: agentName });
+      return translate('sessionSettings.sessionViewGeneralRequiredHere', { name: agentName });
     case 'code-only':
-      return translate('taskConfig.sessionViewCodeOnly', { name: agentName });
+      return translate('sessionSettings.sessionViewCodeOnly', { name: agentName });
+    case 'terminal-unsupported-version':
+      return translate('taskConfig.sessionViewTerminalUnsupportedVersion', { name: agentName, version: version ?? '' });
     case 'remote-needs-ssh':
-      return translate('taskConfig.sessionViewRemoteNeedsSsh');
+      return translate('sessionSettings.sessionViewRemoteNeedsSsh');
   }
 }

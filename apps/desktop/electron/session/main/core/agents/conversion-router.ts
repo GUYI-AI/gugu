@@ -16,7 +16,7 @@ type RouterOptions = {
   relayKey: string;
 };
 
-export type ConversionRouter = {
+type ConversionRouter = {
   endpoint: string;
   pid: number;
   directory: string;
@@ -132,13 +132,7 @@ function providerSettings(harness: ConversionHarness, upstream: URL, relayKey: s
   return JSON.stringify({ auth: { OPENAI_API_KEY: relayKey }, config });
 }
 
-/**
- * Runs the pinned foreground converter against a local relay in a private directory.
- * The stock binary has no ingress authentication (owner 11-19: accepted for user-configured third-party models). Its
- * upstream is gugu's custom-model forwarder, so the router holds only the forwarder's per-process token, never a key.
- */
-export async function launchConversionRouter(options: RouterOptions): Promise<ConversionRouter> {
-  const upstream = new URL(options.upstream);
+function assertRouterOptions(upstream: URL, options: RouterOptions): void {
   if (upstream.protocol !== 'http:' || upstream.hostname !== '127.0.0.1' || !upstream.port ||
       upstream.username || upstream.password || upstream.search || upstream.hash) {
     throw new Error('The conversion router requires a local relay');
@@ -146,6 +140,16 @@ export async function launchConversionRouter(options: RouterOptions): Promise<Co
   if (!isAbsolute(options.executable) || !isAbsolute(options.scratchRoot)) {
     throw new Error('The conversion binary and scratch root require absolute paths');
   }
+}
+
+/**
+ * Runs the pinned foreground converter against a local relay in a private directory.
+ * The stock binary has no ingress authentication (owner 11-19: accepted for user-configured third-party models). Its
+ * upstream is gugu's custom-model forwarder, so the router holds only the forwarder's per-process token, never a key.
+ */
+export async function launchConversionRouter(options: RouterOptions): Promise<ConversionRouter> {
+  const upstream = new URL(options.upstream);
+  assertRouterOptions(upstream, options);
   await access(options.executable, constants.X_OK);
   await mkdir(options.scratchRoot, { mode: 0o700, recursive: true });
   const directory = await mkdtemp(join(options.scratchRoot, 'router-'));
@@ -231,21 +235,14 @@ type RouterEntry = {
 
 export class ConversionRouterPool {
   private readonly entries = new Map<string, RouterEntry>();
-  private readonly installation: Pick<RouterOptions, 'executable' | 'scratchRoot'>;
-  get executable(): string { return this.installation.executable; }
-  private readonly idleMs: number;
-  private readonly reportCleanupError: (error: unknown) => void;
   private closing?: Promise<void>;
+  get executable(): string { return this.installation.executable; }
 
   constructor(
-    installation: Pick<RouterOptions, 'executable' | 'scratchRoot'>,
-    idleMs: number,
-    reportCleanupError: (error: unknown) => void,
-  ) {
-    this.installation = installation;
-    this.idleMs = idleMs;
-    this.reportCleanupError = reportCleanupError;
-  }
+    private readonly installation: Pick<RouterOptions, 'executable' | 'scratchRoot'>,
+    private readonly idleMs: number,
+    private readonly reportCleanupError: (error: unknown) => void,
+  ) {}
 
   async acquire(
     harness: ConversionHarness,

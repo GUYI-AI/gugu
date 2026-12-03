@@ -1,10 +1,7 @@
-import { makeAutoObservable } from 'mobx'
 import { rendererLogger } from '../../lib/log'
 import { platform } from '../../platform'
-import { events, rpc } from '../../session/renderer/lib/ipc'
-import { fetchInstalledApps, PHONE_HOST } from '../../session/renderer/features/extensions/installed-extensions'
-import { firstRunRunner, type FirstRunArriving, type FirstRunDeps, type FirstRunState } from '../../session/shared/extensions/first-run'
-import { firstRunArrivingChannel } from '../../session/shared/extensions/marketEvents'
+import { fetchInstalledApps, PHONE_HOST } from '../../session/renderer/features/apps/installed-apps'
+import { firstRunRunner, type FirstRunDeps } from '../../session/shared/extensions/first-run'
 import type { ExtensionManifest } from '../../session/shared/extensions/manifest'
 import { appsHere } from './appsHere'
 import { phoneApps } from './phoneApps'
@@ -14,23 +11,9 @@ const log = rendererLogger('app-slot/first-run')
 
 /**
  * 首启默认组在这一页里(规矩在 @shared/extensions/first-run.ts):一启动就开始(main.tsx),❌ 等登录,❌ 出任何页面。
- * - 桌面:装在 main(first-run-apps.ts),这里只记着「还在路上的有哪些」—— 群面板对它们会开的文件说「正在装好」,装上当场打开。
+ * - Desktop: installed in main (first-run-apps.ts); this page does nothing.
  * - 手机:手机没有 main,装在这一页里,经它自己的 App store(phoneApps.ts),同一个 runner、同一套规矩。
  */
-class FirstRunArrivals {
-  apps: FirstRunArriving[] = []
-  /** The set is still to be done on this device (the market maybe not read yet). */
-  pending = false
-  constructor() {
-    makeAutoObservable(this)
-  }
-  set(state: FirstRunState) {
-    this.apps = state.apps
-    this.pending = state.pending
-  }
-}
-
-export const firstRunArrivals = new FirstRunArrivals()
 
 /** Unwraps an answer of the phone's store, saying what failed. */
 async function answered<T>(call: Promise<{ success: boolean; data?: T; error?: string }>): Promise<T> {
@@ -64,7 +47,7 @@ function phoneDeps(): FirstRunDeps {
       if (!done.installed) throw new Error(`${id}@${version} did not go in (${done.outcome})`)
       log.info({ id, version }, 'first-run: in')
     },
-    arriving: (state) => firstRunArrivals.set(state),
+    arriving: () => {},
     now: () => new Date().toISOString(),
     warn: (message, detail) => log.warn(detail, `first-run: ${message}`),
   }
@@ -73,30 +56,12 @@ function phoneDeps(): FirstRunDeps {
 let phoneRunner: ReturnType<typeof firstRunRunner> | null = null
 let started = false
 
-/** Once a page load, at its very start: the desktop listens to main, the phone runs the set itself. */
+/** Once a page load, at its very start: the phone runs the set itself. */
 export function startFirstRunApps(): void {
   if (started) return
   started = true
-  if (platform.kind === 'electron') {
-    events.on(firstRunArrivingChannel, (state) => firstRunArrivals.set(state))
-    void rpc.extensions.firstRunArriving().then(
-      (answer) => answer.success && firstRunArrivals.set(answer.data),
-      (error: unknown) => log.warn({ error: error instanceof Error ? error.message : String(error) }, 'what the first-run set has on its way could not be read'),
-    )
-    return
-  }
   if (platform.kind === 'capacitor' && appsHere) {
     phoneRunner = firstRunRunner(phoneDeps())
     void phoneRunner.run()
   }
-}
-
-/** Another go at what did not go in (a file of it was opened): answered once that go is over; what is left is in `firstRunArrivals`. */
-export async function retryFirstRun(): Promise<void> {
-  if (platform.kind === 'electron') {
-    const answer = await rpc.extensions.retryFirstRun()
-    if (!answer.success) log.warn({ error: answer.error }, 'the first-run set was not tried again')
-    return
-  }
-  await phoneRunner?.run()
 }

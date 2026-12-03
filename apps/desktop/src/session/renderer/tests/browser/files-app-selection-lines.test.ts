@@ -4,7 +4,6 @@ import * as cmView from '@codemirror/view';
 import { EditorView } from '@codemirror/view';
 import { documentToHtml } from '@gugu/session-chat-ui/markdown-html';
 import katex from 'katex';
-// @ts-expect-error The preinstalled App is an unbundled ES module.
 import { lineNumberSelection, previewSelectionLines, previewSelectionText } from '../../../../../preinstalled-apps/workspace/selection-lines.js';
 import { until } from '../../../../../../../tests/support/awaitCondition';
 
@@ -62,4 +61,33 @@ it('says a formula in a preview selection once, as its TeX', () => {
   expect(previewSelectionText(range)).toBe('上确界 $\\sup a_n$ 就是极限。');
   range.selectNodeContents(host.querySelector('.gg-md')!);
   expect(previewSelectionText(range)).toBe('上确界 $\\sup a_n$ 就是极限。$$L-\\varepsilon$$');
+});
+
+it('reads each selected word on the source line it was written on, whatever block holds it', () => {
+  host = document.createElement('div');
+  document.body.append(host);
+  const lineOf = (markdown: string, words: string) => {
+    host.innerHTML = `<div class="gg-md">${documentToHtml(markdown, { trust: 'chat', sourceLines: true })}</div>`;
+    const walker = document.createTreeWalker(host, NodeFilter.SHOW_TEXT);
+    for (let node = walker.nextNode() as Text | null; node; node = walker.nextNode() as Text | null) {
+      const at = node.data.indexOf(words);
+      if (at < 0) continue;
+      const range = document.createRange();
+      range.setStart(node, at);
+      range.setEnd(node, at + words.length);
+      return previewSelectionLines(range);
+    }
+    throw new Error(`not rendered: ${words}`);
+  };
+  // A loose list item's paragraph sits between the newlines HTML puts around it; they are not lines of the file.
+  expect(lineOf('- **Pivot**: drop a table in.\n\n  ![chart](a.png)\n- next\n', 'drop a table')).toEqual([1, 1]);
+  expect(lineOf('x\n\n- a\n\n  ![pic](a.png)\n- b item\n\n  more of b\n', 'b item')).toEqual([6, 6]);
+  expect(lineOf('x\n\n> quoted\n> more\n', 'quoted')).toEqual([3, 3]);
+  expect(lineOf('x\n\n> first\n>\n> second\n', 'first')).toEqual([3, 3]);
+  // A code block's body starts after its fence; its language label is no line.
+  expect(lineOf('x\n\n```js\nconst a = 1\nconst b = 2\n```\n', 'const a')).toEqual([4, 4]);
+  expect(lineOf('x\n\n```js\nconst a = 1\nconst b = 2\n```\n', 'const b')).toEqual([5, 5]);
+  expect(lineOf('intro\n\n- one\n- two\n- three\n', 'three')).toEqual([5, 5]);
+  expect(lineOf('x\n\n| h1 | h2 |\n| --- | --- |\n| c1 | c2 |\n| d1 | d2 |\n', 'd2')).toEqual([6, 6]);
+  expect(lineOf('x\n\nline a\nline b\n', 'line b')).toEqual([4, 4]);
 });

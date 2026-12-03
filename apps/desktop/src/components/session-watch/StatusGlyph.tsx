@@ -22,7 +22,7 @@ export function SessionAvatar({
   return (
     <Avatar seed={agentId || sessionId} avatarUrl={identity?.avatar} isAgent size={size}
         name={name}
-        statusLabel={presentation?.label ?? 'none'} agentStatus={presentation ? displayStatusOf(presentation.tone) : undefined} />
+        agentStatus={presentation ? displayStatusOf(presentation.tone) : undefined} />
   )
 }
 

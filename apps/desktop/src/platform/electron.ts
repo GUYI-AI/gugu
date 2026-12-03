@@ -9,7 +9,7 @@ import type { AppPlatform } from './types'
 import type { FeedbackAttachments } from '../../shared/feedback-attachments'
 import { writeBrowserClipboardText } from './browserClipboard'
 import { desktopIpc } from './desktopIpc'
-import { DEVICE_ACTIONS_CHANNELS } from '../lib/deviceActionsIpc'
+import { DEVICE_ACTIONS_CHANNELS } from '../../shared/device-actions-ipc'
 import { unavailableCapability } from './errors'
 import { systemSettingsUrl, type HostOs } from '../../shared/system-settings-urls'
 import { detectHostOs } from '@shared/host-os'
@@ -183,6 +183,13 @@ export const electronPlatform: AppPlatform = {
     return api?.getAppVersion ? api.getAppVersion() : ''
   },
   saveFile: saveThroughMainDialog,
+  // A picture in a message is fetched by main, without the page's cookies or Referer (electron/web-image-host.ts).
+  async fetchWebImage(url) {
+    const api = electronApi()
+    if (!api?.invoke) throw unavailable('Web pictures')
+    const { bytes, contentType } = await api.invoke('web-image:fetch', url) as { bytes: Uint8Array; contentType: string }
+    return new Blob([bytes as Uint8Array<ArrayBuffer>], { type: contentType })
+  },
   async openRemoteFile(file, filename) {
     const api = electronApi()
     if (!api?.invoke) throw unavailable('External file open')
@@ -231,6 +238,16 @@ export const electronPlatform: AppPlatform = {
   },
   async shareToApps() {
     throw unavailable('Share to other apps')
+  },
+  async prepareAccountIdentityMigration(ownerId: string) {
+    const api = electronApi()
+    if (!api?.prepareAccountIdentityMigration) throw unavailable('Account identity migration')
+    await api.prepareAccountIdentityMigration(ownerId)
+  },
+  async finishAccountIdentityMigration(ownerId: string) {
+    const api = electronApi()
+    if (!api?.finishAccountIdentityMigration) throw unavailable('Account identity migration')
+    await api.finishAccountIdentityMigration(ownerId)
   },
   async writeHumanAuthSession(session: HumanAuthSession) {
     const api = electronApi()

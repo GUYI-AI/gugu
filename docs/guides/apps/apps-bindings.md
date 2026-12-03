@@ -25,8 +25,9 @@ streaming, voice, attachments, read state) as the main column; your main page is
 - `panel.inset` `{ top, right }` (px): the host's collapse button covers your page's top-right corner, centred in the top
   `top` px, within `right` px of the edge. Make your top row (name, tabs) `top` px high and keep `right` px clear.
 - You get no chat, message, person or DOM of it. Opening your page marks nothing read; a `{ binding }` draft lands in that composer.
-API 42 to 46, when that conversation is the person's private one with their own agent or assistant (its resources,
-schedules, the work it handed out): `guide_read apps-bindings-agent`; the assistant itself (`gugu.assistant`, 44) and
-`toast`: `guide_read apps-assistant`; the host's top row over it, its voice-note recorder, your composer "+" entries
-(46 to 48): `guide_read apps-bindings-assistant`. On a phone (49): `guide_read apps-bindings-phone`.
-Managing its files and voice notes, and drafts carrying files (API 50): `guide_read apps-bindings-manage`.
+API 50: a `{ binding }` draft may carry files of that conversation's folder: `gugu.dispatch(text, { draft: true, to: { binding: "main" },
+attach: [{ file: path }] })`, up to 9, each one `list` gives you (needs `"files"`). Pills in the composer; nothing is sent.
+API 43, when that conversation is the person's private one with an agent of theirs (its schedules): `apps-bindings-agent.md`.
+The binding is the desktop's: an App listing `"phone"` may not declare these capabilities (its manifest is refused).
+Free (API 44, desktop page): `toast(text)` → one line in gugu's own toast, as its "Changes saved": ≤ 80 characters,
+text only, while your page is on screen and focused (else `denied`), one every 2 s (else `rate-limited`).

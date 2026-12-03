@@ -112,7 +112,7 @@ export function writeStoredServerSession(tokens: ServerSessionTokens): void {
  * 续期后的新令牌落盘:写不进就留在手上,每 {@link PERSIST_RETRY_MS} 再试一次、进程退出前再试最后一次,
  * 直到写进去为止 —— ❌ 当成暂时性错误吞掉(那样盘上永远是作废的那一枚)。
  */
-export const PERSIST_RETRY_MS = 30_000
+const PERSIST_RETRY_MS = 30_000
 
 export function createSessionPersister(deps: {
   write: (tokens: ServerSessionTokens) => void

@@ -1,0 +1,260 @@
+import type { ImMessageWrite } from '../session/shared/core/im-messages'
+import { chatChannel, userChannel } from './chatChannelNames'
+import { messageFromChannelRow, type ChannelMessage } from './channelMessageRow'
+import type { TopicPort } from './listChannels'
+import { rendererLogger } from './log'
+
+/**
+ * @@@conversation-channel — an open conversation kept current by its own channel `chat:<id>` (delivery contract §3.4).
+ *
+ * - `message {ev, row}`: a new message or any change of one (edit, recall, deletion, reaction, receipt, block, file
+ *   state), the row as the transaction left it. `hidden {ev, seq}`: a whisper this reader may not see on the channel; it
+ *   only advances the number (its content, for the two people it is between, comes on user:).
+ * - `read {user_id, last_read_seq}`: a member's read position. `room {kind, v}`: room information of that kind moved
+ *   to version v.
+ *
+ * Every `message` and `hidden` takes the conversation's next `ev`, in commit order. The reader holds the number it is
+ * current through: from the open (open_chat answers it), then each event one past it. A number further on is a gap,
+ * filled by events_since; past its limit the conversation is opened again. Reads and room versions carry no ev.
+ */
+export const ROOM_KINDS = ['roster', 'settings', 'tasks', 'announcements'] as const
+export type RoomKind = (typeof ROOM_KINDS)[number]
+export type RoomVersions = Record<RoomKind, number>
+
+export type NumberedEvent =
+  | { kind: 'message'; ev: number; message: ChannelMessage }
+  | { kind: 'hidden'; ev: number; seq: number }
+export type ConversationEvent = NumberedEvent
+  | { kind: 'read'; user_id: string; last_read_seq: number }
+  | { kind: 'room'; room: RoomKind; v: number }
+
+const CHAT_EVENTS = ['message', 'hidden', 'read', 'room'] as const
+const log = rendererLogger('chat/conversation-channel')
+
+export function requireConversationRecord(value: unknown, what: string): Record<string, unknown> {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error(`${what} is malformed`)
+  return value as Record<string, unknown>
+}
+
+export function requireConversationCount(raw: Record<string, unknown>, field: string, what: string): number {
+  const value = raw[field]
+  if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 0) throw new Error(`${what} requires a numeric ${field}`)
+  return value
+}
+
+/** One event of `chat:<id>`, or one event of events_since's answer (the same shapes, its name in `event`). */
+export function readConversationEvent(chatId: string, event: string, payload: unknown, viewerId: string): ConversationEvent {
+  const what = `conversation channel ${event}`
+  const raw = requireConversationRecord(payload, `${what} payload`)
+  switch (event) {
+    case 'message': {
+      const message = messageFromChannelRow(raw.row, viewerId)
+      if (message.chat_id !== chatId) throw new Error(`${what} belongs to another conversation`)
+      if (message.ev !== requireConversationCount(raw, 'ev', what)) throw new Error(`${what} ev differs from its row's`)
+      return { kind: 'message', ev: message.ev, message }
+    }
+    case 'hidden':
+      return { kind: 'hidden', ev: requireConversationCount(raw, 'ev', what), seq: requireConversationCount(raw, 'seq', what) }
+    case 'read': {
+      if (typeof raw.user_id !== 'string' || !raw.user_id) throw new Error(`${what} requires user_id`)
+      return { kind: 'read', user_id: raw.user_id, last_read_seq: requireConversationCount(raw, 'last_read_seq', what) }
+    }
+    case 'room': {
+      if (!(ROOM_KINDS as readonly unknown[]).includes(raw.kind)) throw new Error(`${what} has an unknown kind: ${String(raw.kind)}`)
+      return { kind: 'room', room: raw.kind as RoomKind, v: requireConversationCount(raw, 'v', what) }
+    }
+    default:
+      throw new Error(`unknown conversation channel event: ${event}`)
+  }
+}
+
+export type ConversationPorts = {
+  /** Read the conversation once (open_chat), landing what it answers; resolves to the number and room versions it is as of. */
+  open: () => Promise<{ ev: number; room: RoomVersions }>
+  /** Land events from just after `from` through `to`, gapless, in order. */
+  land: (span: { from: number; to: number; events: readonly NumberedEvent[] }) => Promise<void>
+  /** The numbered events after `ev` (events_since); `truncated` when there are more than it gives. */
+  eventsSince: (ev: number) => Promise<{ events: NumberedEvent[]; truncated: boolean }>
+  read: (userId: string, lastReadSeq: number) => void
+  /** Room information of this kind moved past what the open read: read it again. */
+  room: (kind: RoomKind) => void
+  /** Something outside the contract or a failed read: said loudly; the conversation is opened again on its next use. */
+  failed: (error: unknown) => void
+  /** The app woke (network back, visible, foreground); returns the stop. */
+  wake: (listener: () => void) => () => void
+}
+
+/**
+ * Subscribe `chat:<id>` and keep the conversation current. The conversation is read once the channel stands (a read
+ * before would miss what arrives until then), and its events are numbered from what that read answered. What the
+ * channel missed is read with events_since from the number held: when the app wakes, without waiting for the channel to
+ * stand again (after a long time offline that waits behind every other channel's join), and once more when it stands.
+ */
+/** Each attached conversation, by viewer and chat: the number its events are applied through (null: not opened yet). */
+const attached = new Map<string, { held: () => number | null; opened: Promise<void>; reopen: () => Promise<void> | undefined }>()
+/** Every event of the conversation up to this number is in the store; null when its channel is not attached and open. */
+export const heldConversationEv = (viewerId: string, chatId: string): number | null => attached.get(`${viewerId}:${chatId}`)?.held() ?? null
+/** Settles when an attached conversation's first open has answered (or failed, or it was stopped); at once if not attached. */
+export const conversationOpened = (viewerId: string, chatId: string): Promise<void> => attached.get(`${viewerId}:${chatId}`)?.opened ?? Promise.resolve()
+/** Only a subscribed channel with a failed open needs its cursor restored; other refreshes keep their page read. */
+export const reopenConversation = (viewerId: string, chatId: string): Promise<void> | undefined => attached.get(`${viewerId}:${chatId}`)?.reopen()
+
+export function attachConversationChannel<Handle>(chatId: string, viewerId: string, topics: TopicPort<Handle>,
+  ports: ConversationPorts): { stop: () => void; reopen: () => void } {
+  let stopped = false
+  let held: number | null = null
+  let rooms: RoomVersions | null = null
+  const pending = new Map<number, NumberedEvent>()
+  const earlyRooms: Array<{ room: RoomKind; v: number }> = []
+  let work: Promise<void> = Promise.resolve()
+  let settleOpened = () => {}
+  const opened = new Promise<void>(resolve => { settleOpened = resolve })
+  const serial = (step: () => Promise<void>) => {
+    work = work.then(() => (stopped ? undefined : step())).catch((error: unknown) => {
+      settleOpened()
+      if (stopped) return
+      held = null
+      pending.clear()
+      ports.failed(error)
+    })
+    return work
+  }
+
+  const open = async () => {
+    const opened = await ports.open()
+    if (stopped) return
+    held = opened.ev
+    rooms = { ...opened.room }
+    for (const ev of [...pending.keys()]) if (ev <= opened.ev) pending.delete(ev)
+    for (const early of earlyRooms.splice(0)) noteRoom(early.room, early.v)
+    settleOpened()
+    await drain()
+  }
+
+  /** Land the run of events one past `held`; a gap is read with events_since, past its limit the conversation reopens. */
+  const drain = async () => {
+    let filled = false
+    while (!stopped && held !== null && pending.size > 0) {
+      const run: NumberedEvent[] = []
+      for (let next = held + 1; pending.has(next); next++) run.push(pending.get(next)!)
+      if (run.length > 0) {
+        const from = held
+        const to = run[run.length - 1]!.ev
+        for (const event of run) pending.delete(event.ev)
+        await ports.land({ from, to, events: run })
+        held = to
+        filled = false
+        continue
+      }
+      for (const ev of [...pending.keys()]) if (ev <= held) pending.delete(ev)
+      if (pending.size === 0) break
+      if (filled) throw new Error(`conversation ${chatId} still has a gap after ${held} once events_since answered`)
+      const since = await ports.eventsSince(held)
+      if (stopped) return
+      if (since.truncated) { pending.clear(); held = null; await open(); return }
+      for (const event of since.events) if (event.ev > held && !pending.has(event.ev)) pending.set(event.ev, event)
+      filled = true
+    }
+  }
+
+  const noteRoom = (room: RoomKind, v: number) => {
+    if (!rooms) { earlyRooms.push({ room, v }); return }
+    if (v <= rooms[room]) return
+    rooms[room] = v
+    ports.room(room)
+  }
+
+  const onEvent = (name: string, payload: unknown) => {
+    if (stopped) return
+    let event: ConversationEvent
+    try { event = readConversationEvent(chatId, name, payload, viewerId) } catch (error) {
+      log.error({ chatId, event: name, error: String(error) }, 'conversation channel event rejected')
+      return
+    }
+    if (event.kind === 'read') { if (event.user_id !== viewerId) ports.read(event.user_id, event.last_read_seq); return }
+    if (event.kind === 'room') { noteRoom(event.room, event.v); return }
+    if (held !== null && event.ev <= held) return
+    pending.set(event.ev, event)
+    if (held !== null) serial(drain)
+  }
+
+  let subscribedOnce = false
+  const key = `${viewerId}:${chatId}`
+  const reopen = () => subscribedOnce ? serial(async () => { pending.clear(); held = null; await open() }) : Promise.resolve()
+  const entry = { held: () => held, opened, reopen: () => subscribedOnce && held === null ? reopen() : undefined }
+  attached.set(key, entry)
+  /** What the channel carried while it was down, read from the number held. */
+  const catchUp = () => serial(async () => {
+    if (held === null) return
+    const since = await ports.eventsSince(held)
+    if (stopped || held === null) return
+    if (since.truncated) { pending.clear(); held = null; await open(); return }
+    for (const event of since.events) if (event.ev > held && !pending.has(event.ev)) pending.set(event.ev, event)
+    await drain()
+  })
+  const stopWake = ports.wake(() => { if (!stopped && held !== null) void catchUp() })
+  const topic = chatChannel(chatId)
+  const handles = CHAT_EVENTS.map((name, index) => topics.subscribe(topic, name, payload => onEvent(name, payload), {
+    // One bus per topic: the first listener hears the subscription for all of them.
+    onSubscribed: index !== 0 ? () => undefined : () => {
+      if (stopped) return
+      if (!subscribedOnce || held === null) { subscribedOnce = true; serial(open); return }
+      void catchUp()
+    },
+  }))
+  return {
+    stop: () => {
+      stopped = true
+      stopWake()
+      settleOpened()
+      if (attached.get(key) === entry) attached.delete(key)
+      for (const handle of handles) topics.unsubscribe(handle)
+    },
+    /** What I see of the conversation changed beyond its events (@@@view-v): open it again from what it holds. */
+    reopen,
+  }
+}
+
+/** A message's store writes: present, or gone (deleted on the server). */
+export function channelMessageWrite(message: ChannelMessage): ImMessageWrite {
+  return message.message ? { type: 'put', message: message.message } : { type: 'delete', chatId: message.chat_id, id: message.id }
+}
+
+/**
+ * @@@my-copies — what reaches only me on `user:<me>` about a message's content: a whisper to me (`call` with its row)
+ * and a whisper I sent (`sent` with its row) — their conversation's channel carries only `hidden` — and which of my
+ * agents sent a message for me (`sent` with `agent_sender`, @@@mine-overlay). Each is a store write whether or not the
+ * conversation is open; an open one shows it from its window.
+ */
+export function readMyCopy(event: string, payload: unknown, viewerId: string): ImMessageWrite[] {
+  const what = `user channel ${event}`
+  const raw = requireConversationRecord(payload, `${what} payload`)
+  if (event === 'call' || (event === 'sent' && raw.row !== undefined)) {
+    const row = requireConversationRecord(raw.row, `${what} row payload`)
+    if (row.is_whisper !== true) return []
+    const message = messageFromChannelRow(row, viewerId)
+    return [channelMessageWrite(message)]
+  }
+  if (event === 'sent') {
+    const sender = requireConversationRecord(raw.agent_sender, `${what} agent_sender payload`)
+    if (typeof sender.name !== 'string' || !sender.name) throw new Error(`${what} agent_sender requires a name`)
+    if (typeof raw.chat_id !== 'string' || typeof raw.message_id !== 'string') throw new Error(`${what} requires chat_id and message_id`)
+    return [{ type: 'agentSender', chatId: raw.chat_id, id: raw.message_id,
+      agent_sender: { id: typeof sender.id === 'string' ? sender.id : null, name: sender.name } }]
+  }
+  return []
+}
+
+export function attachMyCopies<Handle>(viewerId: string, topics: TopicPort<Handle>,
+  ingest: (writes: ImMessageWrite[]) => Promise<unknown>): () => void {
+  const topic = userChannel(viewerId)
+  const handles = (['call', 'sent'] as const).map(name => topics.subscribe(topic, name, (payload) => {
+    let writes: ImMessageWrite[]
+    try { writes = readMyCopy(name, payload, viewerId) } catch (error) {
+      log.error({ event: name, error: String(error) }, 'user channel copy rejected')
+      return
+    }
+    if (writes.length) void ingest(writes).catch((error: unknown) => log.error({ event: name, error: String(error) }, 'user channel copy not stored'))
+  }, { onSubscribed: () => undefined }))
+  return () => { for (const handle of handles) topics.unsubscribe(handle) }
+}

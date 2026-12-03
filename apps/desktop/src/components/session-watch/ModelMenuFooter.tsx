@@ -1,7 +1,7 @@
 import { metadataSeparator } from '@/i18n/format'
 import { Button } from '@/components/ui/Button'
 import { billingLinksAvailable } from '@/lib/appLinks'
-import { openDashboard } from '@/lib/openDashboard'
+import { openDashboard } from '@/lib/session/openDashboard'
 import { openShellSettings } from '@renderer/lib/open-shell-settings'
 import { translateSessionMessage } from '@renderer/localization/locale-store'
 

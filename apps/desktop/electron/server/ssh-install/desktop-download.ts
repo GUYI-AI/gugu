@@ -21,9 +21,9 @@ export type DesktopPackage = {
   installSh: string
 }
 
-export class DesktopDownloadError extends Error {}
+class DesktopDownloadError extends Error {}
 
-export type FetchLike = (url: string, init?: { signal?: AbortSignal }) => Promise<Response>
+type FetchLike = (url: string, init?: { signal?: AbortSignal }) => Promise<Response>
 
 export async function downloadServerOnDesktop(options: {
   manifestUrl: string

@@ -1,0 +1,2222 @@
+[
+  {
+    "rule": "cast-any",
+    "file": "apps/desktop/electron/session/main/core/browser/browser-page-views.test.ts",
+    "count": 4
+  },
+  {
+    "rule": "cast-any",
+    "file": "apps/desktop/src/session/renderer/features/sessions/acp/acp-chat-store.session-absent.test.ts",
+    "count": 6
+  },
+  {
+    "rule": "cast-any",
+    "file": "apps/desktop/src/session/renderer/features/tabs/core/tab-provider-registry.ts",
+    "count": 1
+  },
+  {
+    "rule": "cast-any",
+    "file": "packages/session-chat-ui/src/components/primitives/BlockStackView.tsx",
+    "count": 1
+  },
+  {
+    "rule": "cast-any",
+    "file": "packages/session-chat-ui/src/components/rows/markdown/block-stack.ts",
+    "count": 1
+  },
+  {
+    "rule": "cast-any",
+    "file": "packages/session-chat-ui/src/components/rows/message/user-message-stop.test.ts",
+    "count": 4
+  },
+  {
+    "rule": "cast-any",
+    "file": "packages/session-chat-ui/src/tests/perf/harness.tsx",
+    "count": 4
+  },
+  {
+    "rule": "cast-any",
+    "file": "packages/session-chat-ui/src/tests/row-slot-after-commit.contract.test.tsx",
+    "count": 2
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/electron/account-closure/operation-record.ts",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/electron/account-closure/receipts.ts",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/electron/account-closure/v2-http.ts",
+    "count": 2
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/electron/account-closure/v2-ipc.ts",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/electron/account-closure/v2-service.ts",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/electron/activity-summary-query.ts",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/electron/app-session-mcp.ts",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/electron/device-actions/families/calendar.ts",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/electron/device-actions/families/files.ts",
+    "count": 6
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/electron/device-actions/families/mail.ts",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/electron/device-actions/families/messages.ts",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/electron/device-actions/families/system.ts",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/electron/foundation/bundled-npm/format.cjs",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/electron/foundation/enginePidReap.ts",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/electron/foundation/platform-credential/platform-credential-proxy.ts",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/electron/foundation/platform-credential/platform-stream-timing.ts",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/electron/gugu-mcp-host.ts",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/electron/harness-catalog-probe-env.ts",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/electron/local-renderer-diagnostics.ts",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/electron/local-session-actions.ts",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/electron/mcp/gugu-im-server.mjs",
+    "count": 3
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/electron/model-access.ts",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/electron/password-vault/beta-login.ts",
+    "count": 2
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/electron/password-vault/beta-save.ts",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/electron/password-vault/service.ts",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/electron/permissions/operation.ts",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/electron/permissions/password-beta-access.ts",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/electron/permissions/password-execution.ts",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/electron/permissions/rules.ts",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/electron/projectFileSsh.ts",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/electron/runtime/codex-subagents.mjs",
+    "count": 2
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/electron/runtime/hermes-serve-acp.ts",
+    "count": 2
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/electron/server/device-link-host.ts",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/electron/server/owner-timezone.ts",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/electron/server/resume-cli.ts",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/electron/server/server-account-lock-probe.cjs",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/electron/server/server-installation.ts",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/electron/server/ssh-host-key-recovery.ts",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/electron/server/ssh-install/auto-upgrade.ts",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/electron/server/ssh-install/ipc.ts",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/electron/server/ssh-install/logic.ts",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/electron/server/ssh-install/runner.ts",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/electron/server/tunnel-machines.ts",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/electron/session-materialization.ts",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/electron/session-title-namer.ts",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/electron/session/main/agent-session-start.ts",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/electron/session/main/core/agent-hooks/presence-interrupt.ts",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/electron/session/main/core/agent-status/status-event-log.ts",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/electron/session/main/core/agent-status/status-event-translator.ts",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/electron/session/main/core/agents/claude-auth-slot.ts",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/electron/session/main/core/agents/codex-native-auth-lease.ts",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/electron/session/main/core/agents/codex-native-auth-migration.ts",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/electron/session/main/core/agents/codex-native-auth-source.ts",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/electron/session/main/core/agents/codex-probe-trust-scrub.ts",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/electron/session/main/core/agents/custom-model-migration.ts",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/electron/session/main/core/agents/local-connection-discovery.ts",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/electron/session/main/core/agents/qwen-upgrade-sign-in.ts",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/electron/session/main/core/app-pages/projection-remote-host.ts",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/electron/session/main/core/apps/app-market-install.ts",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/electron/session/main/core/apps/app-session-app-pages.ts",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/electron/session/main/core/apps/session-file-payloads.ts",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/electron/session/main/core/apps/test-support/projection-media-electron.ts",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/electron/session/main/core/automations/actions/deliverToAgent.ts",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/electron/session/main/core/browser/leased-page-input.ts",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/electron/session/main/core/browser/native-session-app-page-screen.ts",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/electron/session/main/core/browser/page-protocol-maintenance.ts",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/electron/session/main/core/browser/page-protocol.ts",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/electron/session/main/core/dependencies/install-source-race.ts",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/electron/session/main/core/dependencies/mise-distribution.ts",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/electron/session/main/core/environment-import/connectors.ts",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/electron/session/main/core/environment-import/skills.ts",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/electron/session/main/core/integrations/integration-credential-store.ts",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/electron/session/main/core/integrations/platform-credentials.db.test.ts",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/electron/session/main/core/projects/operations/assistant-project-cleanup.ts",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/electron/session/main/core/projects/project-agent-actions.ts",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/electron/session/main/core/projects/settings/legacy-project-settings-migration.ts",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/electron/session/main/core/pty/attach/attach-server.ts",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/electron/session/main/core/pty/attach/start-attach-server.ts",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/electron/session/main/core/pty/pty-env.ts",
+    "count": 2
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/electron/session/main/core/pull-requests/pr-sync-engine.ts",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/electron/session/main/core/resource-monitor/process-accounting.ts",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/electron/session/main/core/session-import/codex-task-source.ts",
+    "count": 2
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/electron/session/main/core/session-index/worker.ts",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/electron/session/main/core/session-timeline/create-session.ts",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/electron/session/main/core/session-timeline/record-timeline.ts",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/electron/session/main/core/sessions/attach-agent-to-session.ts",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/electron/session/main/core/sessions/impl/resolve-agent-executable.ts",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/electron/session/main/core/sessions/native-publication-turn.ts",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/electron/session/main/core/sessions/permanently-delete-session.ts",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/electron/session/main/core/sessions/record-unstarted-session-choice.ts",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/electron/session/main/core/sessions/session-reload.ts",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/electron/session/main/core/usage/token-readers/codex.ts",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/electron/sessionpage-mcp-injector.ts",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/electron/sessionpage-reload-host.ts",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/electron/sessionpage/agent-status-feed.ts",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/electron/sessionpage/codex-app-server-delivery.ts",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/electron/sessionpage/opencode-serve-attach-transport.ts",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/electron/sessionpage/question-card-sync.ts",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/electron/sessionpage/sessionpage-agent-archival.ts",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/electron/sessionpage/sessionpage-platform-model.ts",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/electron/sessionpage/sessionpage-platform-recovery.ts",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/electron/sessionpage/sessionpage-platform-search.ts",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/electron/sessionpage/sessionpage-project-group-binding.ts",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/electron/sessionpage/transcript-prefix-metadata.ts",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/electron/team-issue-intents.ts",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/electron/team-payment-checkout.ts",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/electron/typing-stall-capture.ts",
+    "count": 2
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/native/projection-media/node/host.mjs",
+    "count": 2
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/native/projection-media/web/viewer.mjs",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/preinstalled-apps/workspace/app.js",
+    "count": 13
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/preinstalled-apps/workspace/blocks.js",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/shared/cross-machine-sessions.ts",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/shared/error-summary.ts",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/shared/local-renderer-diagnostics.ts",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/shared/oauth-attempt.ts",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/shared/oauth-callback.ts",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/shared/phone-device-file.ts",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/shared/unified-session-message.ts",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/src/components/AddFriendSearch.tsx",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/src/components/appBundle/AppBundleCard.tsx",
+    "count": 2
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/src/components/appSlot/GroupTabContent.tsx",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/src/components/appSlot/phoneAppHost.ts",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/src/components/appSlot/useChatOpener.tsx",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/src/components/assistant-ui/tool-fallback.aui.tsx",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/src/components/chat/AgentQuestionCard.tsx",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/src/components/chat/AnnouncementDrawer.tsx",
+    "count": 2
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/src/components/chat/ChatConversationCard.tsx",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/src/components/chat/ChatHeaderActions.tsx",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/src/components/chat/chatList/ChatRow.tsx",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/src/components/chat/ChatMessageComposer.tsx",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/src/components/chat/ComposerNotificationControl.tsx",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/src/components/chat/DispatchSheet.tsx",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/src/components/chat/GroupWebhookPages.tsx",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/src/components/chat/hover-owner.ts",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/src/components/chat/MessageBubble.tsx",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/src/components/chat/MessageFilePreview.tsx",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/src/components/chat/MessageList.tsx",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/src/components/chat/MessageReferenceContent.tsx",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/src/components/chat/phoneTextSelectionRichText.ts",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/src/components/chat/phoneTextSelectionSource.ts",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/src/components/chat/useChatHistoryPagination.ts",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/src/components/chat/useComposerNotification.ts",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/src/components/chat/WidgetBubble.tsx",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/src/components/ChatAreaPanel.tsx",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/src/components/ChatListPanel.tsx",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/src/components/connections/ConnectedAppsCatalog.tsx",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/src/components/connections/connection-metadata-view.ts",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/src/components/connections/OwnerConnectorDetail.tsx",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/src/components/connections/OwnerConnectorsSettings.tsx",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/src/components/contacts/ContactDetail.tsx",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/src/components/contacts/JoinGroupById.tsx",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/src/components/ContactsPanel.tsx",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/src/components/imageAnnotate/useAnnotateCanvas.ts",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/src/components/legacy-dm-history/LegacyDmHistory.tsx",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/src/components/needsYou/NeedsYouSessionRow.tsx",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/src/components/NewFriendsPanel.tsx",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/src/components/password/PasswordDeviceHost.tsx",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/src/components/referralPreview/InvitationPanel.tsx",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/src/components/RemoteFolderPicker.tsx",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/src/components/session-watch/CreateOptionsPill.tsx",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/src/components/session-watch/CreateSkills.tsx",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/src/components/session-watch/CreateTarget.tsx",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/src/components/session-watch/phone-send-queue-host.ts",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/src/components/session-watch/PhoneWatchWindow.tsx",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/src/components/session-watch/SessionsPage.tsx",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/src/components/session-watch/SessionTimelinePage.tsx",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/src/components/settings/accountDeletion/AccountDeletionSettings.tsx",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/src/components/settings/accountDeletion/PersonalAccountDeletion.tsx",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/src/components/settings/addServer/MachineLimitNotice.tsx",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/src/components/settings/addServer/SshPromptCard.tsx",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/src/components/settings/data-import/import-queue.ts",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/src/components/settings/data-import/import-sync.ts",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/src/components/settings/DeviceActionsPage.tsx",
+    "count": 2
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/src/components/settings/DeviceRecoveryPanel.tsx",
+    "count": 2
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/src/components/settings/MobileAppsSection.tsx",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/src/components/SettingsPanel.tsx",
+    "count": 2
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/src/components/sharePosterCanvas.ts",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/src/features/team/AccountIdentityMigration.tsx",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/src/features/team/TeamAuthPane.tsx",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/src/features/team/TeamInviteDialog.tsx",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/src/features/team/TeamMembers.tsx",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/src/features/team/TeamPage.tsx",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/src/features/team/TeamTopupDialog.tsx",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/src/lib/account/authErrors.ts",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/src/lib/account/googleLoginFlow.ts",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/src/lib/chat.ts",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/src/lib/listChannels.ts",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/src/lib/localSyncDb.ts",
+    "count": 2
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/src/lib/messages/chatProjection.ts",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/src/lib/outbox/core.ts",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/src/lib/replica.ts",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/src/lib/session/projectTurnFailureMessages.ts",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/src/mobile/agent-watch/CreateSessionPage.tsx",
+    "count": 2
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/src/mobile/agent-watch/ProjectsPage.tsx",
+    "count": 2
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/src/mobile/chat/PhoneSessionSidebarControls.tsx",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/src/mobile/ios-host/iosAgentClient.ts",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/src/mobile/ios-runtime/iosOwnerPublication.ts",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/src/mobile/local-agent/PhoneAgentHostControl.tsx",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/src/mobile/local-agent/PhoneAgentHostView.tsx",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/src/mobile/local-agent/PhoneSessionSkillsButton.tsx",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/src/mobile/phone-device/phoneActionCatalog.ts",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/src/mobile/server-login/ServerLoginApproveSheet.tsx",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/src/session/app-runtime/json-proxy.ts",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/src/session/app-runtime/projection-client.ts",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/src/session/app-runtime/sync-link.ts",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/src/session/renderer/features/apps/app-detail-link.ts",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/src/session/renderer/features/apps/app-settings-page.tsx",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/src/session/renderer/features/apps/app-view-layer.tsx",
+    "count": 2
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/src/session/renderer/features/apps/installed/InstalledItems.tsx",
+    "count": 2
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/src/session/renderer/features/apps/installed/InstalledManager.tsx",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/src/session/renderer/features/apps/installed/InstalledSkills.tsx",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/src/session/renderer/features/apps/panel/app-version-history.tsx",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/src/session/renderer/features/automations/components/AutomationDeviceGroup.tsx",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/src/session/renderer/features/automations/components/AutomationRow.tsx",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/src/session/renderer/features/automations/components/AutomationRunRow.tsx",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/src/session/renderer/features/automations/useAutomationFormState.ts",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/src/session/renderer/features/browser/browser-annotations.tsx",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/src/session/renderer/features/browser/browser-load-error.ts",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/src/session/renderer/features/browser/browser-page-surface.tsx",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/src/session/renderer/features/browser/browser-pane.tsx",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/src/session/renderer/features/live-window/model.ts",
+    "count": 2
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/src/session/renderer/features/live-window/transport.ts",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/src/session/renderer/features/projects/components/main-panel/project-folder-card.tsx",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/src/session/renderer/features/sample-project/sample-conversion.ts",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/src/session/renderer/features/session-history/session-history-row.tsx",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/src/session/renderer/features/session-history/session-history-view.tsx",
+    "count": 2
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/src/session/renderer/features/sessions/acp/acp-chat-panel.tsx",
+    "count": 3
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/src/session/renderer/features/sessions/acp/acp-composer-for-store.tsx",
+    "count": 2
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/src/session/renderer/features/sessions/acp/acp-load-error.ts",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/src/session/renderer/features/sessions/add-remote-modal.tsx",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/src/session/renderer/features/sessions/agent-creation-block.tsx",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/src/session/renderer/features/sessions/create-session-modal/use-create-session-state.ts",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/src/session/renderer/features/sessions/diff-view/changes-panel/components/commit-card.tsx",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/src/session/renderer/features/sessions/diff-view/changes-panel/components/pr-entry/create-pr-modal.tsx",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/src/session/renderer/features/sessions/diff-view/changes-panel/pr-section.tsx",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/src/session/renderer/features/sessions/main-panel.tsx",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/src/session/renderer/features/sessions/new-session-composer.tsx",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/src/session/renderer/features/sessions/session-config/model-switch-plan.ts",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/src/session/renderer/features/sessions/session-dispatch-composer.tsx",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/src/session/renderer/features/sessions/sessions-panel.tsx",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/src/session/renderer/features/sessions/view/session-machine-status.tsx",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/src/session/renderer/features/settings/agents-page/AgentSignInModal.tsx",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/src/session/renderer/features/settings/agents-page/AgentSourceList.tsx",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/src/session/renderer/features/settings/agents-page/InstallSection.tsx",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/src/session/renderer/features/settings/components/AppsSettingsCard.tsx",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/src/session/renderer/features/settings/components/IntegrationDetailSidebar.tsx",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/src/session/renderer/features/settings/components/resource-timeline.tsx",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/src/session/renderer/features/settings/subscriptions/connection-status.tsx",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/src/session/renderer/features/sidebar/home-column.tsx",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/src/session/renderer/features/sidebar/sidebar-session-item.tsx",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/src/session/renderer/features/tabs/chat-workspace-chrome.tsx",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/src/session/renderer/features/tabs/pane-tree-view.tsx",
+    "count": 2
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/src/session/renderer/features/tabs/tab-bar.tsx",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/src/session/renderer/features/tabs/tab-bar/generic-tab-item.tsx",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/src/session/renderer/features/tabs/tab-bar/tab-chip.tsx",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/src/session/renderer/lib/commands/keyboard-dispatcher.tsx",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/src/session/renderer/lib/components/branch-selector.tsx",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/src/session/renderer/lib/components/page-header.tsx",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/src/session/renderer/lib/CronPicker/cron-utils.ts",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/src/session/renderer/lib/layout/panel-track.ts",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/src/session/renderer/lib/pty/pty-input-buffer.ts",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/src/session/renderer/tests/browser/pending-input-position-1344.test.tsx",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/src/session/shared/core/im-message-store.ts",
+    "count": 3
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/src/session/shared/extensions/app-listing.ts",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/src/session/shared/extensions/file-sync-core.ts",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/src/session/shared/extensions/manifest.ts",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/src/session/shared/extensions/projection-presentation.ts",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/src/session/shared/extensions/projection-protocol.ts",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/src/session/shared/lib/versioned-schema/versioned-schema.ts",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/src/session/shared/session-permission-options.ts",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/src/store/chat.tsx",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/desktop/src/store/contacts.tsx",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/mobile/runtime/ios/delivery.mjs",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/mobile/runtime/ios/timeline.mjs",
+    "count": 2
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/mobile/runtime/phone-actions.mjs",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/mobile/runtime/phone-agent-file-read.mjs",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/mobile/runtime/phone-agent-live.mjs",
+    "count": 2
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/mobile/runtime/phone-agent-provision.mjs",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/mobile/runtime/phone-agent-web.mjs",
+    "count": 2
+  },
+  {
+    "rule": "complexity",
+    "file": "apps/mobile/runtime/pi-session.mjs",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "examples/extensions/cache-keeper/background.js",
+    "count": 2
+  },
+  {
+    "rule": "complexity",
+    "file": "examples/extensions/session-lens/lens.js",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "packages/core/src/cloud/cloudComputer.ts",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "packages/core/src/cloud/connectionRouting.ts",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "packages/core/src/cloud/connections.ts",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "packages/core/src/cloud/declaredUploads.ts",
+    "count": 2
+  },
+  {
+    "rule": "complexity",
+    "file": "packages/core/src/cloud/deviceRpcProtocol.ts",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "packages/core/src/cloud/deviceRuntime.ts",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "packages/core/src/cloud/machineLimit.ts",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "packages/core/src/local/codex-startup-failure.mjs",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "packages/core/src/local/files/fileSnapshots.ts",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "packages/core/src/shared/healthSummary.ts",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "packages/core/src/shared/ui/messageListModels.ts",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "packages/session-chat-ui/src/components/rows/message/PasswordRequestCard.tsx",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "packages/session-chat-ui/src/components/rows/turn-outcome/turn-outcome.def.tsx",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "packages/session-chat-ui/src/lib/subagent-roster.ts",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "packages/session-chat-ui/src/state/conversation-messages.ts",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "packages/session-chat-ui/src/state/conversation-segments.ts",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "packages/session-chat-ui/src/stories/_harness/turn-reducer.ts",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "packages/session-core/src/acp/transport/decode.ts",
+    "count": 4
+  },
+  {
+    "rule": "complexity",
+    "file": "packages/session-core/src/agents/plugins/helpers/agent-home-import.ts",
+    "count": 2
+  },
+  {
+    "rule": "complexity",
+    "file": "packages/session-core/src/agents/plugins/session-runtime-compatibility.ts",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "packages/session-core/src/session-record/live-reply.ts",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "packages/session-core/src/session-record/send-addresses.ts",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "packages/session-core/src/session-record/sent-attachment.ts",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "packages/session-core/src/session-record/sent-message.ts",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "packages/session-core/src/session-record/sources/codebuddy-jsonl.ts",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "packages/session-core/src/session-record/sources/codex-jsonl.ts",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "packages/session-core/src/session-record/sources/copilot-events.ts",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "packages/session-plugins/src/agents/impl/antigravity/stop-hooks.ts",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "packages/session-plugins/src/agents/impl/codex/credentials.ts",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "packages/session-plugins/src/agents/impl/hermes/subscription.ts",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "packages/session-plugins/src/agents/impl/index.test.ts",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "packages/session-plugins/src/agents/impl/qwen/subscription.ts",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "packages/session-plugins/tooling/fixtures/create-acp-transcript.ts",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "packages/session-runtime/src/acp-agents/runtime/startup-permission-mode.ts",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "packages/session-ui/src/react/components/chat-composer/composer-attachment-chip.tsx",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "packages/session-ui/src/react/components/chat-composer/composer-thinking.tsx",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "packages/session-ui/src/react/primitives/combobox/combobox-popup.tsx",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "packages/session-wire/src/api/controller.ts",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "packages/session-wire/src/api/protocol.ts",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "scripts/build-provenance.mjs",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "scripts/build/build-env-preflight.mts",
+    "count": 2
+  },
+  {
+    "rule": "complexity",
+    "file": "scripts/build/mobile-runtime-notices.mjs",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "scripts/checks/arch-ratchet.mts",
+    "count": 2
+  },
+  {
+    "rule": "complexity",
+    "file": "scripts/checks/check-jsonl-readline.mts",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "scripts/checks/check-permanent-removal.mts",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "scripts/checks/check-ui-visual-spec.mts",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "scripts/checks/effect-fetch-state.mts",
+    "count": 2
+  },
+  {
+    "rule": "complexity",
+    "file": "scripts/checks/supabase-client-contract.mjs",
+    "count": 5
+  },
+  {
+    "rule": "complexity",
+    "file": "scripts/ci/check-verdict.mts",
+    "count": 4
+  },
+  {
+    "rule": "complexity",
+    "file": "scripts/ci/ci-spec-coverage.mts",
+    "count": 4
+  },
+  {
+    "rule": "complexity",
+    "file": "scripts/ci/inherited-job-source.mts",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "scripts/dev/cdp.cjs",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "scripts/normalize-mac-feed.cjs",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "scripts/smoke/p0-agent-acp-smoke.mjs",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "tests/unit/core/agent/agentInboxReader.test.ts",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "tests/unit/core/sessionLife/cases.ts",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "tests/unit/desktop/electron/serverSshInstall.test.ts",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "tests/unit/desktop/lib/teamProvisionSaga.test.ts",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "tests/unit/desktop/mcp/guguGuide6614.test.ts",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
+    "file": "tests/unit/desktop/mcp/guguImMcp.test.ts",
+    "count": 1
+  },
+  {
+    "rule": "explicit-any",
+    "file": "apps/desktop/electron/runtime/codex-route-history.d.mts",
+    "count": 1
+  },
+  {
+    "rule": "explicit-any",
+    "file": "apps/desktop/electron/session/main/core/browser/browser-page-views.test.ts",
+    "count": 8
+  },
+  {
+    "rule": "explicit-any",
+    "file": "apps/desktop/electron/session/main/core/projects/operations/migrate-canonical-paths.db.test.ts",
+    "count": 1
+  },
+  {
+    "rule": "explicit-any",
+    "file": "apps/desktop/electron/session/main/core/projects/operations/migrate-project-kind.db.test.ts",
+    "count": 1
+  },
+  {
+    "rule": "explicit-any",
+    "file": "apps/desktop/electron/session/main/core/search/session-turn-search.test.ts",
+    "count": 1
+  },
+  {
+    "rule": "explicit-any",
+    "file": "apps/desktop/electron/session/main/core/session-import/codex-task-lineage.native.db.test.ts",
+    "count": 4
+  },
+  {
+    "rule": "explicit-any",
+    "file": "apps/desktop/electron/session/main/core/session-import/cursor-ipc.test.ts",
+    "count": 4
+  },
+  {
+    "rule": "explicit-any",
+    "file": "apps/desktop/electron/session/main/lib/hookable.ts",
+    "count": 1
+  },
+  {
+    "rule": "explicit-any",
+    "file": "apps/desktop/src/session/renderer/app/modal-registry.ts",
+    "count": 2
+  },
+  {
+    "rule": "explicit-any",
+    "file": "apps/desktop/src/session/renderer/app/view-registry.ts",
+    "count": 1
+  },
+  {
+    "rule": "explicit-any",
+    "file": "apps/desktop/src/session/renderer/features/tabs/core/tab-provider-registry.ts",
+    "count": 4
+  },
+  {
+    "rule": "explicit-any",
+    "file": "apps/desktop/src/session/renderer/features/tabs/core/tab-provider.ts",
+    "count": 1
+  },
+  {
+    "rule": "explicit-any",
+    "file": "apps/desktop/src/session/renderer/lib/modal/modal-provider.tsx",
+    "count": 2
+  },
+  {
+    "rule": "explicit-any",
+    "file": "apps/desktop/src/session/renderer/lib/modal/modal-renderer.tsx",
+    "count": 2
+  },
+  {
+    "rule": "explicit-any",
+    "file": "apps/desktop/src/session/renderer/lib/modal/modal-store.ts",
+    "count": 2
+  },
+  {
+    "rule": "explicit-any",
+    "file": "apps/desktop/src/session/renderer/lib/modal/modal-surface-context.tsx",
+    "count": 3
+  },
+  {
+    "rule": "explicit-any",
+    "file": "apps/desktop/src/session/renderer/lib/modal/modal-surface.tsx",
+    "count": 1
+  },
+  {
+    "rule": "explicit-any",
+    "file": "apps/desktop/src/session/renderer/lib/modal/surface-modal-renderer.tsx",
+    "count": 2
+  },
+  {
+    "rule": "explicit-any",
+    "file": "apps/desktop/src/session/renderer/lib/text-model/model-registry.ts",
+    "count": 1
+  },
+  {
+    "rule": "explicit-any",
+    "file": "apps/desktop/src/session/shared/lib/ipc/rpc.ts",
+    "count": 2
+  },
+  {
+    "rule": "explicit-any",
+    "file": "packages/session-chat-ui/src/components/rows/markdown/block-registry.ts",
+    "count": 2
+  },
+  {
+    "rule": "explicit-any",
+    "file": "packages/session-chat-ui/src/components/rows/tools/tool-group/tool-group.def.tsx",
+    "count": 2
+  },
+  {
+    "rule": "explicit-any",
+    "file": "packages/session-chat-ui/src/tests/contract.tsx",
+    "count": 1
+  },
+  {
+    "rule": "explicit-any",
+    "file": "packages/session-chat-ui/src/tests/markdown-rows.contract.test.tsx",
+    "count": 1
+  },
+  {
+    "rule": "explicit-any",
+    "file": "packages/session-shared/src/result/index.ts",
+    "count": 6
+  },
+  {
+    "rule": "renderer-main-import",
+    "file": "apps/desktop/src/session/renderer/features/sessions/view/session-timeline-outline.test.tsx",
+    "count": 1
+  },
+  {
+    "rule": "renderer-main-import",
+    "file": "apps/desktop/src/session/renderer/features/settings/components/NotificationSettingsCard.test.tsx",
+    "count": 3
+  },
+  {
+    "rule": "test-tmp-path",
+    "file": "apps/desktop/electron/session/main/core/acp/platform-adapter-env.test.ts",
+    "count": 2
+  },
+  {
+    "rule": "test-tmp-path",
+    "file": "apps/desktop/electron/session/main/core/apps/app-agent-actions.test.ts",
+    "count": 35
+  },
+  {
+    "rule": "test-tmp-path",
+    "file": "apps/desktop/electron/session/main/core/apps/app-agent-control.test.ts",
+    "count": 1
+  },
+  {
+    "rule": "test-tmp-path",
+    "file": "apps/desktop/electron/session/main/core/apps/app-files-working-copy-stream.test.ts",
+    "count": 1
+  },
+  {
+    "rule": "test-tmp-path",
+    "file": "apps/desktop/electron/session/main/core/apps/consent-in-session.test.ts",
+    "count": 1
+  },
+  {
+    "rule": "test-tmp-path",
+    "file": "apps/desktop/electron/session/main/core/automations/actions/sessionCreate.test.ts",
+    "count": 1
+  },
+  {
+    "rule": "test-tmp-path",
+    "file": "apps/desktop/electron/session/main/core/projects/operations/project-workspace-lease.test.ts",
+    "count": 7
+  },
+  {
+    "rule": "test-tmp-path",
+    "file": "apps/desktop/electron/session/main/core/projects/settings/project-settings.test.ts",
+    "count": 2
+  },
+  {
+    "rule": "test-tmp-path",
+    "file": "apps/desktop/electron/session/main/core/pty/direct-terminal/port-forward.test.ts",
+    "count": 1
+  },
+  {
+    "rule": "test-tmp-path",
+    "file": "apps/desktop/electron/session/main/core/pty/local-pty.test.ts",
+    "count": 1
+  },
+  {
+    "rule": "test-tmp-path",
+    "file": "apps/desktop/electron/session/main/core/session-timeline/create-session.test.ts",
+    "count": 2
+  },
+  {
+    "rule": "test-tmp-path",
+    "file": "apps/desktop/electron/session/main/core/session-timeline/service.test.ts",
+    "count": 1
+  },
+  {
+    "rule": "test-tmp-path",
+    "file": "apps/desktop/electron/session/main/core/sessions/impl/session-provider-respawn.test.ts",
+    "count": 6
+  },
+  {
+    "rule": "test-tmp-path",
+    "file": "apps/desktop/electron/session/main/db/tests/migrations/0017_promote_session_id.test.ts",
+    "count": 1
+  },
+  {
+    "rule": "test-tmp-path",
+    "file": "apps/desktop/electron/session/main/db/tests/migrations/0022_parent_conversation.test.ts",
+    "count": 1
+  },
+  {
+    "rule": "test-tmp-path",
+    "file": "apps/desktop/src/session/renderer/features/apps/app-file-watches-elsewhere.test.ts",
+    "count": 1
+  },
+  {
+    "rule": "test-tmp-path",
+    "file": "apps/desktop/src/session/renderer/features/apps/app-install-consent.test.ts",
+    "count": 1
+  },
+  {
+    "rule": "test-tmp-path",
+    "file": "apps/desktop/src/session/renderer/features/apps/apps-host.test.ts",
+    "count": 1
+  },
+  {
+    "rule": "test-tmp-path",
+    "file": "apps/desktop/src/session/renderer/features/apps/use-session-host-ask.test.tsx",
+    "count": 1
+  },
+  {
+    "rule": "test-tmp-path",
+    "file": "apps/desktop/src/session/renderer/features/sessions/acp/acp-chat-store-helpers.test.ts",
+    "count": 1
+  },
+  {
+    "rule": "test-tmp-path",
+    "file": "apps/desktop/src/session/renderer/features/sessions/new-session-page.test.ts",
+    "count": 1
+  },
+  {
+    "rule": "test-tmp-path",
+    "file": "apps/desktop/src/session/renderer/features/sessions/session-config/initial-session-section.test.ts",
+    "count": 3
+  },
+  {
+    "rule": "test-tmp-path",
+    "file": "apps/desktop/src/session/renderer/features/sessions/stores/open-file-in-file-editor.test.ts",
+    "count": 14
+  },
+  {
+    "rule": "test-tmp-path",
+    "file": "apps/desktop/src/session/renderer/features/sessions/stores/project-sessions-store.test.ts",
+    "count": 6
+  },
+  {
+    "rule": "test-tmp-path",
+    "file": "apps/desktop/src/session/renderer/features/sessions/stores/workspace-view-model.test.ts",
+    "count": 5
+  },
+  {
+    "rule": "test-tmp-path",
+    "file": "apps/desktop/src/session/renderer/features/settings/components/apps-folder-install.test.ts",
+    "count": 1
+  },
+  {
+    "rule": "test-tmp-path",
+    "file": "apps/desktop/src/session/renderer/lib/editor/workspace-resource-path.test.ts",
+    "count": 5
+  },
+  {
+    "rule": "test-tmp-path",
+    "file": "apps/desktop/src/session/renderer/localization/locale-store.test.ts",
+    "count": 2
+  },
+  {
+    "rule": "test-tmp-path",
+    "file": "apps/mobile/runtime/phone-agent-file-write.test.mjs",
+    "count": 2
+  },
+  {
+    "rule": "test-tmp-path",
+    "file": "packages/session-chat-ui/src/core/markdown/parse.test.ts",
+    "count": 1
+  },
+  {
+    "rule": "test-tmp-path",
+    "file": "packages/session-core/src/workspace-server/agent-config/schemas.test.ts",
+    "count": 8
+  },
+  {
+    "rule": "test-tmp-path",
+    "file": "packages/session-plugins/src/agents/conformance/harness-capability-adapters.test.ts",
+    "count": 2
+  },
+  {
+    "rule": "test-tmp-path",
+    "file": "packages/session-plugins/src/agents/impl/index.test.ts",
+    "count": 7
+  },
+  {
+    "rule": "test-tmp-path",
+    "file": "packages/session-runtime/src/acp-agents/runtime/session-manager.test.ts",
+    "count": 12
+  },
+  {
+    "rule": "test-tmp-path",
+    "file": "packages/session-runtime/src/agent-config/runtime/runtime.test.ts",
+    "count": 1
+  },
+  {
+    "rule": "test-tmp-path",
+    "file": "tests/contract/supabase/chatActivityMetadata.test.ts",
+    "count": 1
+  },
+  {
+    "rule": "test-tmp-path",
+    "file": "tests/contract/supabase/ownerGroupTools6492.test.ts",
+    "count": 1
+  },
+  {
+    "rule": "test-tmp-path",
+    "file": "tests/contract/supabase/whisperAgentScope6835.test.ts",
+    "count": 1
+  },
+  {
+    "rule": "test-tmp-path",
+    "file": "tests/contract/supabase/whoamiStanding.test.ts",
+    "count": 1
+  },
+  {
+    "rule": "test-tmp-path",
+    "file": "tests/unit/core/local/transcriptSources.test.ts",
+    "count": 4
+  },
+  {
+    "rule": "test-tmp-path",
+    "file": "tests/unit/desktop/components/markdownWebLinks.test.tsx",
+    "count": 1
+  },
+  {
+    "rule": "test-tmp-path",
+    "file": "tests/unit/desktop/components/sessionHostAskSubscription.test.tsx",
+    "count": 1
+  },
+  {
+    "rule": "test-tmp-path",
+    "file": "tests/unit/desktop/electron/acp-engine-utils.characterisation.test.ts",
+    "count": 2
+  },
+  {
+    "rule": "test-tmp-path",
+    "file": "tests/unit/desktop/electron/appSessionInjection6387.test.ts",
+    "count": 9
+  },
+  {
+    "rule": "test-tmp-path",
+    "file": "tests/unit/desktop/electron/capabilityBundle.characterisation.test.ts",
+    "count": 1
+  },
+  {
+    "rule": "test-tmp-path",
+    "file": "tests/unit/desktop/electron/capturedBearerClients.test.ts",
+    "count": 1
+  },
+  {
+    "rule": "test-tmp-path",
+    "file": "tests/unit/desktop/electron/codexAppServerForkRpc.test.ts",
+    "count": 1
+  },
+  {
+    "rule": "test-tmp-path",
+    "file": "tests/unit/desktop/electron/codexAppServerWindowsTransport.test.ts",
+    "count": 1
+  },
+  {
+    "rule": "test-tmp-path",
+    "file": "tests/unit/desktop/electron/codexPtyModelEffort.test.ts",
+    "count": 26
+  },
+  {
+    "rule": "test-tmp-path",
+    "file": "tests/unit/desktop/electron/guguMcpHost.test.ts",
+    "count": 1
+  },
+  {
+    "rule": "test-tmp-path",
+    "file": "tests/unit/desktop/electron/hostScopedCredentials.test.ts",
+    "count": 5
+  },
+  {
+    "rule": "test-tmp-path",
+    "file": "tests/unit/desktop/electron/macWebAuthnPasskeys.test.ts",
+    "count": 1
+  },
+  {
+    "rule": "test-tmp-path",
+    "file": "tests/unit/desktop/electron/modelAccess.test.ts",
+    "count": 5
+  },
+  {
+    "rule": "test-tmp-path",
+    "file": "tests/unit/desktop/electron/nativeClaimantPublishesAtPromotion5049.test.ts",
+    "count": 6
+  },
+  {
+    "rule": "test-tmp-path",
+    "file": "tests/unit/desktop/electron/serverAppBackground.test.ts",
+    "count": 1
+  },
+  {
+    "rule": "test-tmp-path",
+    "file": "tests/unit/desktop/electron/serverPrivatePermissions.test.ts",
+    "count": 2
+  },
+  {
+    "rule": "test-tmp-path",
+    "file": "tests/unit/desktop/electron/serverSshInstall.test.ts",
+    "count": 4
+  },
+  {
+    "rule": "test-tmp-path",
+    "file": "tests/unit/desktop/electron/sessionpagePlatformModel2503.test.ts",
+    "count": 3
+  },
+  {
+    "rule": "test-tmp-path",
+    "file": "tests/unit/desktop/electron/sshKeyInstall.test.ts",
+    "count": 6
+  },
+  {
+    "rule": "test-tmp-path",
+    "file": "tests/unit/desktop/electron/sshLink.test.ts",
+    "count": 2
+  },
+  {
+    "rule": "test-tmp-path",
+    "file": "tests/unit/desktop/mcp/guguHtmlPreviewTool.test.ts",
+    "count": 2
+  },
+  {
+    "rule": "test-tmp-path",
+    "file": "tests/unit/desktop/mcp/guguImTokenRefresh2083.test.ts",
+    "count": 1
+  },
+  {
+    "rule": "test-tmp-path",
+    "file": "tests/unit/desktop/mcp/guguMcpServerName4281.test.ts",
+    "count": 3
+  },
+  {
+    "rule": "test-tmp-path",
+    "file": "tests/unit/desktop/mcp/guguSessionMcp.test.ts",
+    "count": 7
+  },
+  {
+    "rule": "test-tmp-path",
+    "file": "tests/unit/desktop/preinstalledApps/workspaceFolderTools.test.ts",
+    "count": 1
+  },
+  {
+    "rule": "test-tmp-path",
+    "file": "tests/unit/scripts/ciPathFiltering.test.ts",
+    "count": 5
+  },
+  {
+    "rule": "test-tmp-path",
+    "file": "tests/unit/scripts/macBundleId7394.test.ts",
+    "count": 1
+  }
+]

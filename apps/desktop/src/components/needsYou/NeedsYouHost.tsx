@@ -6,7 +6,6 @@ import { isNeedsYou } from '@gugu/core/shared/agentStatusPresentation'
 import { useMobileShell } from '@/hooks/useMobileShell'
 import { sessionPresentation } from '@/lib/agent-wait/watch-status'
 import { followLink } from '@/lib/guguLinks'
-import { readAssistantShellBridge } from '@/lib/assistantShellBridge'
 import { Bell, ChevronLeft } from '@/lib/icons'
 import { installShellSlots, readShellSlots } from '@/lib/shellSlots'
 import { setSidebarNotificationsOpen, useSidebarNotificationsOpen } from '@/lib/sidebarChatsBridge'
@@ -21,28 +20,30 @@ import { Popover } from '../ui/Popover'
 import { menuSurfaceClassName } from '../ui/Menu'
 import { rowKeyActivate } from '../contacts/contactsPanelStyles'
 import { NOTIFICATION_LIST_SLOT_PREFIX, NOTIFICATION_TOGGLE_SLOT_PREFIX } from './NotificationSlot'
-import { NeedsYouTaskRow } from './NeedsYouTaskRow'
+import { NeedsYouSessionRow } from './NeedsYouSessionRow'
 import { GrowingList } from '@gugu/session-ui/react/growing-list'
-import { isAssistantAgent } from '@/session/renderer/features/assistant/assistant-lineage'
-import { markNeedsYouTaskSeen, useNeedsYouTasks, type NeedsYouTask } from './useNeedsYouTasks'
+import { isRetiredAssistantAgent } from '@gugu/core/shared/retiredAssistant'
+import { retiredAssistantChatId } from '@/lib/retiredAssistantRoutes'
+import { readShellIdentityBridge } from '@/lib/shellIdentity'
+import { markNeedsYouSessionSeen, useNeedsYouSessions, type NeedsYouSession } from './useNeedsYouSessions'
 import { passwordNotifications, usePasswordVault, openPasswordRequest, openPasswordDevicePrompt } from '@/lib/passwordBetaNotifications'
 import { promptedRequests } from '../password/passwordModel'
 import { isInboxNotice, persistentNotices } from '@/lib/notices'
 import { NoticeCard } from '../NoticeHost'
 
-const taskKey = (task: NeedsYouTask) => `${task.deviceId}/${task.session.conversationId}`
-const taskRowEstimate = () => 56
-const mobileTaskRowEstimate = () => 72
+const sessionKey = (session: NeedsYouSession) => `${session.deviceId}/${session.session.conversationId}`
+const sessionRowEstimate = () => 56
+const mobileSessionRowEstimate = () => 72
 
 installShellSlots()
 const EMPTY_SLOTS: ReadonlyMap<string, HTMLElement> = new Map()
-const unread = (task: NeedsYouTask) => isNeedsYou(sessionPresentation(task.session, true), task.session.unseen === true)
+const unread = (session: NeedsYouSession) => isNeedsYou(sessionPresentation(session.session, true), session.session.unseen === true)
 
 /** One account-owned notification list, shared by the desktop workspace and phone Messages header. */
 export const NeedsYouHost = observer(function NeedsYouHost() {
   const { t } = useTranslation()
   const mobile = useMobileShell()
-  const { tasks, count, error, loading } = useNeedsYouTasks()
+  const { rows: sessions, count, error, loading } = useNeedsYouSessions()
   const vault = usePasswordVault()
   const passwords = passwordNotifications(vault.snapshot)
   const sync = vault.snapshot?.sync
@@ -59,17 +60,17 @@ export const NeedsYouHost = observer(function NeedsYouHost() {
   const [marking, setMarking] = useState(0)
   const [readError, setReadError] = useState<string | null>(null)
   useEffect(() => { setReadError(null) }, [open])
-  const markRead = useCallback(async (items: NeedsYouTask[]) => {
+  const markRead = useCallback(async (items: NeedsYouSession[]) => {
     setMarking(count => count + 1)
-    const results = await Promise.allSettled(items.map(markNeedsYouTaskSeen))
+    const results = await Promise.allSettled(items.map(markNeedsYouSessionSeen))
     const errors = results.flatMap(result => result.status === 'rejected' ? [String(result.reason instanceof Error ? result.reason.message : result.reason)] : [])
     if (errors.length) setReadError(previous => [previous, ...errors].filter(Boolean).join('\n'))
     setMarking(count => count - 1)
   }, [])
   // Opening the list reads nothing: a failure is read when its task is opened (the task view's read bit) or by Mark all read.
-  const unreadFailures = tasks.filter(task => unread(task) && sessionPresentation(task.session, true)?.tone === 'error')
+  const unreadFailures = sessions.filter(session => unread(session) && sessionPresentation(session.session, true)?.tone === 'error')
   const title = t('settings.general.notifications', { ns: 'main' })
-  const showEmpty = !loading && !error && !readError && tasks.length === 0 && passwords.length === 0 && devices.length === 0 && deferred.length === 0
+  const showEmpty = !loading && !error && !readError && sessions.length === 0 && passwords.length === 0 && devices.length === 0 && deferred.length === 0
   // The list's head: the phone's says the way back to its chats (the list takes their place); the desktop's popover names
   // itself, and Esc, a click outside or the bell again close it.
   const list = (head: ReactNode) => <>
@@ -90,22 +91,21 @@ export const NeedsYouHost = observer(function NeedsYouHost() {
       {deferred.length > 0 && <div className="flex flex-col gap-2 px-2 pb-2" data-testid="notification-notices">
         {deferred.map(notice => <NoticeCard key={notice.key} notice={notice} onClear={() => persistentNotices.clear(notice.key)} />)}
       </div>}
-      <GrowingList scroller={scroller} count={tasks.length} getKey={index => taskKey(tasks[index]!)} estimateSize={mobile ? mobileTaskRowEstimate : taskRowEstimate} renderLine={index => {
-        const task = tasks[index]!
-        // The assistant's own session is the assistant, not a task of its: its row opens the assistant's chat, which the one
-        // decision (lib/assistantEntry.ts) sends to its App, or, when the App is not usable here, opens as any chat — never the
-        // task view, which has no place for it. The task view's read bit is not set by a chat, so this click sets it.
-        // Read at the click: the list does not follow the assistant's snapshot. On the desktop the popover closes, as a menu does.
-        const openTask = () => {
+      <GrowingList scroller={scroller} count={sessions.length} getKey={index => sessionKey(sessions[index]!)} estimateSize={mobile ? mobileSessionRowEstimate : sessionRowEstimate} renderLine={index => {
+        const session = sessions[index]!
+        // The retired assistant's own session is not a task: its row opens its chat as any chat (lib/retiredAssistantRoutes.ts), never
+        // the task view. The task view's read bit is not set by a chat, so this click sets it. Read at the click: the list does
+        // not follow the shell's snapshot. On the desktop the popover closes, as a menu does.
+        const openSession = () => {
           if (!mobile) setSidebarNotificationsOpen(false)
-          const failure = sessionPresentation(task.session, true)?.tone === 'error'
-          if (failure) void markRead([task])
-          const assistant = readAssistantShellBridge()?.getSnapshot()
-          if (!assistant?.chatId || !isAssistantAgent(task.session.agent?.userId, assistant.assistant?.id)) return followLink({ kind: 'session', sessionId: task.session.conversationId, deviceId: task.deviceId })
-          if (!failure) void markRead([task])
-          return followLink({ kind: 'chat', chatId: assistant.chatId })
+          const failure = sessionPresentation(session.session, true)?.tone === 'error'
+          if (failure) void markRead([session])
+          const chatId = retiredAssistantChatId()
+          if (!chatId || !isRetiredAssistantAgent(session.session.agent?.userId, readShellIdentityBridge()?.getSnapshot()?.retiredAssistant?.id)) return followLink({ kind: 'session', sessionId: session.session.conversationId, deviceId: session.deviceId })
+          if (!failure) void markRead([session])
+          return followLink({ kind: 'chat', chatId })
         }
-        return <NeedsYouTaskRow task={task} mobile={mobile} emphasis={unread(task)} onClick={openTask} onKeyDown={rowKeyActivate(openTask)} />
+        return <NeedsYouSessionRow entry={session} mobile={mobile} emphasis={unread(session)} onClick={openSession} onKeyDown={rowKeyActivate(openSession)} />
       }} />
     </div>}
   </>

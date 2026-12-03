@@ -11,7 +11,7 @@ export interface CreditUnitMeta {
   fx_published_at_utc: string | null
 }
 
-export type CreditPriceState = 'v2-projection-v1-pricing' | 'v2-active'
+type CreditPriceState = 'v2-projection-v1-pricing' | 'v2-active'
 export type CreditRead<T> = { rows: T[]; meta: CreditUnitMeta | null }
 
 export class CreditReadContractError extends Error {
@@ -43,7 +43,7 @@ export function instant(value: unknown, field: string): string {
   return result
 }
 
-export function finiteNumber(value: unknown, field: string): number {
+function finiteNumber(value: unknown, field: string): number {
   if (typeof value !== 'number' || !Number.isFinite(value)) throw new CreditReadContractError(field)
   return value
 }

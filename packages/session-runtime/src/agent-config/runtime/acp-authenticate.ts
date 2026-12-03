@@ -2,6 +2,7 @@ import type { ChildProcessWithoutNullStreams } from 'node:child_process';
 import { defaultEngineTreeOps, signalEngineTree } from '@gugu/session-core/acp/node';
 import { spawnOwnedChild, type OwnedChild } from '@gugu/session-core/exec';
 import type { AuthLoginOutcome } from '@gugu/session-core/workspace-server';
+import { log } from '@gugu/session-shared/logger';
 
 /**
  * 协议登录 —— 起 harness 的 ACP 进程,发 `initialize` 再发 `authenticate {methodId}`,等它返回。
@@ -45,7 +46,7 @@ export type AcpAuthenticateOptions = {
   onUrl?: (url: string) => void;
 };
 
-export const ACP_AUTHENTICATE_TIMEOUT_MS = 10 * 60_000;
+const ACP_AUTHENTICATE_TIMEOUT_MS = 10 * 60_000;
 
 /** 协议版本与模型目录探针发的一致(ACP v1)。 */
 const PROTOCOL_VERSION = 1;
@@ -66,7 +67,7 @@ export async function runAcpAuthenticate(options: AcpAuthenticateOptions): Promi
       env: options.spawn.env,
       stdio: 'pipe',
       detached: true,
-      // spawn 的 'error' 由下面的 `ended` 变成这次登录的结论;收树失败由 finally 的 stop() 报出。
+      // spawn 的 'error' 由下面的 `ended` 变成这次登录的结论;收树失败由 finally 记日志,不改结论。
       onError: () => {},
     });
     const proc = owned.child;
@@ -174,8 +175,16 @@ export async function runAcpAuthenticate(options: AcpAuthenticateOptions): Promi
     if (onAbort) options.signal.removeEventListener('abort', onAbort);
     if (owned) {
       // 孙进程(agy_acp_server 再起的 localharness_external)可能还占着回调端口:整树收掉并等它停下。
-      signalEngineTree(owned, 'SIGKILL', defaultEngineTreeOps());
-      await owned.stop();
+      // 停不下来是这棵树的事:登录的结论在它回包时已经定了,❌ 拿收树失败顶掉它(同模型目录探针)。
+      try {
+        try {
+          signalEngineTree(owned, 'SIGKILL', defaultEngineTreeOps());
+        } finally {
+          await owned.stop();
+        }
+      } catch (error) {
+        log.error('ACP authenticate process tree did not stop (outcome kept)', { pid: owned.child.pid, error });
+      }
     }
   }
 }

@@ -16,8 +16,8 @@ import { PermanentDeleteDialog } from '@renderer/features/session-history/perman
 import { HarnessLoginRequiredModal } from '@renderer/features/sessions/session-config/harness-login-required-modal'
 import { CreatePrModal } from '@renderer/features/sessions/diff-view/changes-panel/components/pr-entry/create-pr-modal'
 import { ConfirmActionDialog } from '@renderer/lib/components/confirm-action-dialog'
-import { OpenWithChooser } from '@renderer/features/extensions/open-with-chooser'
-import { AppCredentialDialog } from '@renderer/features/extensions/panel/app-credential-dialog'
+import { OpenWithChooser } from '@renderer/features/apps/open-with-chooser'
+import { AppCredentialDialog } from '@renderer/features/apps/panel/app-credential-dialog'
 import { GithubDeviceFlowModal } from '@renderer/lib/components/github-device-flow-modal'
 import { UnsavedChangesDialog } from '@renderer/lib/components/unsaved-changes-dialog'
 import { createModal, type ModalRegistryEntry } from '@/components/ui/modal-registry'
@@ -25,7 +25,7 @@ export type { ModalSize, ModalPosition, ModalRegistryEntry } from '@/components/
 
 export const modalRegistry = {
   agentHomeReimportModal: createModal(ReimportDialog, { size: 'lg' }),
-  commandPaletteModal: createModal(CommandPaletteModal, { size: 'md' }),
+  commandPaletteModal: createModal(CommandPaletteModal, { size: 'lg' }),
   globalSearchModal: createModal(GlobalSearchModal, { size: 'lg' }),
   localFolderProjectModal: createModal(LocalFolderProjectModal, { size: 'sm' }),
   createProjectNameModal: createModal(CreateProjectNameModal, { size: 'sm' }),

@@ -5,7 +5,7 @@ import { oneListAgentRows, oneListShows, useAgentHomes } from '@/lib/sidebarOneL
 import { isOwnedAgentPeer, useOwnedAgentEntries } from '@/lib/ownedAgentConversation'
 import { useChatStore } from '@/store/chatContext'
 import { useTopicsOfChat } from '@/hooks/useTopics'
-import { directoryRows, useDirectoryDevices, useLiveDeviceSessions } from '@/session/shared/remote-sessions/session-directory'
+import { directoryRows, useDirectoryDevices, useLiveDeviceSessions } from '@/session/renderer/lib/remote-sessions/session-directory'
 import { accountProjectsStore } from '@renderer/features/projects/stores/account-projects-store'
 import { agentFamilies, type ChatAgentScope } from '@renderer/features/sidebar/chat-agents'
 import { followInnerSidebar, viewAnchor, type InnerSidebarRoomAnchor } from '@renderer/features/sidebar/inner-sidebar-anchor'
@@ -13,7 +13,7 @@ import { columnAgents, standaloneAgentAnchor } from '@renderer/features/sidebar/
 import { chatViewOf } from '@renderer/features/sidebar/inner-sidebar-scope'
 
 export function usePhoneSessionSidebar({ sessionId, entry }: { sessionId: string; entry: string | null }) {
-  const { chats, identitiesById, drafts, subscribeAccountRevision } = useChatStore('chats', 'identitiesById', 'drafts', 'subscribeAccountRevision')
+  const { chats, identitiesById, drafts } = useChatStore('chats', 'identitiesById', 'drafts')
   const summaries = useChatSummaries()
   const devices = useDirectoryDevices()
   const live = useLiveDeviceSessions()
@@ -29,11 +29,13 @@ export function usePhoneSessionSidebar({ sessionId, entry }: { sessionId: string
     time: Date.parse(session.lastInteractedAt ?? '') || 0, agentUserId: session.agent?.userId,
     bornInChatId: session.bornInChatId })))
   const projects = accountProjectsStore.projects.filter(project => !project.archived)
-  const projectIds = new Set(projects.flatMap(project => project.bindings.map(binding => projectKey(binding.deviceId, binding.localProjectId))))
   const scope = (room: InnerSidebarRoomAnchor): ChatAgentScope => ({ kind: room.kind,
     projectIds: room.kind === 'project' ? projects.filter(project => project.chatId === room.chatId).flatMap(project => project.bindings.map(binding => projectKey(binding.deviceId, binding.localProjectId))) : [],
     bornHere: id => id === room.chatId || summaries.get(id)?.sourceChatId === room.chatId,
-    inProject: id => projectIds.has(id) })
+    isRoom: id => {
+      const kind = summaries.get(id)?.kind
+      return kind === 'group' || kind === 'topic'
+    } })
   const agentAnchor = (id: string) => standaloneAgentAnchor(id, families, rows)
   const entryId = entry?.startsWith('chat:') ? entry.slice(5) : null
   const entryAnchor = entryId ? viewAnchor(chatViewOf(entryId, summaries))
@@ -42,7 +44,7 @@ export function usePhoneSessionSidebar({ sessionId, entry }: { sessionId: string
     (room, id) => columnAgents(room, families, summaries, rows, scope).some(agent => agent.id === id), agentAnchor, () => false)
   const listed = anchor ? columnAgents(anchor, families, summaries, rows, scope) : []
   const source = anchor && anchor.kind !== 'agent' ? anchor.chatId : null
-  const topics = useTopicsOfChat(source, subscribeAccountRevision)
+  const topics = useTopicsOfChat(source)
   return { anchor, listed, directory, devices, identitiesById, families, source, topics, sessionId }
 }
 

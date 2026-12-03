@@ -1,5 +1,5 @@
 import { LoadingIndicator } from '@/lib/loading/LoadingIndicator';
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { readOnce } from '@/lib/replica';
 import { Button } from '@/components/ui/Button';
 import { translateSessionMessage } from '@renderer/localization/locale-store';
@@ -12,7 +12,7 @@ const log = rendererLogger('html-preview');
 
 /** 登记一次预览的结果:拿到地址,或一句「起不来」的原因(画在预览位置上)。 */
 export type HtmlPreviewRegistration =
-  | { ok: true; url: string; update: (html: string) => Promise<string>; release: () => void; assetsChanged?: (paths?: string[]) => Promise<boolean> }
+  | { ok: true; url: string; update: (html: string) => Promise<string>; release: () => void; assetsChanged?: (paths?: string[]) => Promise<boolean>; document?: (url: string) => string | undefined }
   | { ok: false; message: string };
 
 interface HtmlPreviewFrameProps {
@@ -23,8 +23,8 @@ interface HtmlPreviewFrameProps {
    * 按「哪个文件」记住它;正文变了不重登记,只推新正文(见下)。
    */
   register: (documentHtml: string) => Promise<HtmlPreviewRegistration>;
-  /** 页面里要离开这个预览的点击(注入脚本 postMessage 过来的 href)。 */
-  onLink: (href: string) => void;
+  /** 页面里要离开这个预览的点击(注入脚本 postMessage 过来的 href),咕咕自己的链接除外;答开没开。 */
+  onLink: (href: string) => boolean;
   /**
    * Explicit retry/reload request. Workspace changes use subscribeChanges and the fetched dependency list.
    */
@@ -54,29 +54,25 @@ export function HtmlPreviewFrame({ fileName, rawContent, register, onLink, reloa
   /** 登记没起来之后,`reloadKey` 再变(那台机器回来了 / 文件变了)就重新登记一次。 */
   const [attempt, setAttempt] = useState(0);
 
-  // frame 只管理一次登记的生命周期;协议登记或 Blob 的更新/撤销由传输适配提供。
+  // frame 只管理一次登记的生命周期;协议登记或 srcdoc 的更新/撤销由传输适配提供。
   useEffect(() => {
     let cancelled = false;
     let registered: Extract<HtmlPreviewRegistration, { ok: true }> | null = null;
     setPreview(null);
     setFailed(null);
-    void (async () => {
-      const content = rawContentRef.current;
-      // A registration that comes up after the frame closed is released just below.
-      const result = await readOnce(async () => {
-        const result = await register(content);
-        if (!result.ok) throw new Error(result.message);
-        return result;
-      }, { retry: 3 });
-      if (cancelled) {
-        if (result.ok) result.release();
-        return;
-      }
+    const content = rawContentRef.current;
+    void readOnce(async () => {
+      const result = await register(content);
+      if (!result.ok) throw new Error(result.message);
+      return result;
+    }, { retry: 3 }).then((result) => {
+      // A mount closed during registration still owns its eventual release.
+      if (cancelled) return result.release();
       registered = result;
       registeredContentRef.current = content;
       setUrl(result.url);
       setPreview(result);
-    })().catch((error: unknown) => {
+    }).catch((error: unknown) => {
       if (!cancelled) setFailed(error instanceof Error ? error.message : 'Preview unavailable');
     });
     return () => {
@@ -86,21 +82,23 @@ export function HtmlPreviewFrame({ fileName, rawContent, register, onLink, reloa
   }, [register, attempt]);
 
   // 预览看的是**编辑器缓冲区**,不是磁盘那一份:改一个字、切到预览就该看见,不必先保存。
-  // 更新后的地址由适配给出:协议追加版本,Blob 重建地址;frame 不判断平台。
+  // 更新后的地址由适配给出:协议追加版本,srcdoc 换一版正文的名字;frame 不判断平台。
   const [revision, setRevision] = useState(0);
+  const reload = useCallback(() => {
+    // A different host may only have been briefly unavailable. Retry registration instead of leaving a recoverable failure on screen.
+    if (failed) setAttempt((n) => n + 1);
+    else { registeredContentRef.current = null; setRevision((n) => n + 1); }
+  }, [failed]);
   useEffect(() => {
     if (!subscribeChanges || (!preview?.assetsChanged && !failed)) return;
-    const queue = previewReloadQueue(preview?.assetsChanged ?? (async () => true), () => {
-      if (failed) setAttempt((n) => n + 1);
-      else { registeredContentRef.current = null; setRevision((n) => n + 1); }
-    }, (error) => log.error({ error: String(error) }, 'Could not check preview dependencies'));
+    const queue = previewReloadQueue(preview?.assetsChanged ?? (async () => true), reload,
+      (error) => log.error({ error: String(error) }, 'Could not check preview dependencies'));
     const off = subscribeChanges(queue.changed);
     return () => { off(); queue.dispose(); };
-  }, [preview, subscribeChanges, failed]);
+  }, [preview, subscribeChanges, failed, reload]);
   useEffect(() => {
-    if (!preview) return;
-    // 登记时那一份已经发过去了,这里不重复推一遍 —— 否则每次打开预览都要白加载两次。
-    if (registeredContentRef.current === rawContent) return;
+    // The registered text is already loaded. Only push edits and explicit refreshes.
+    if (!preview || registeredContentRef.current === rawContent) return;
     let cancelled = false;
     const timer = setTimeout(() => {
       void preview.update(rawContent).then((nextUrl) => {
@@ -122,13 +120,8 @@ export function HtmlPreviewFrame({ fileName, rawContent, register, onLink, reloa
   useEffect(() => {
     if (seenReloadKey.current === reloadKey) return;
     seenReloadKey.current = reloadKey;
-    // 上次没登记上(别的机器上的页面:那台机器一时没应答):重新登记,❌ 一直停在那句失败上。
-    if (failed) setAttempt((n) => n + 1);
-    else {
-      registeredContentRef.current = null;
-      setRevision((n) => n + 1);
-    }
-  }, [reloadKey, failed]);
+    reload();
+  }, [reloadKey, reload]);
 
   if (failed) {
     return (
@@ -142,10 +135,10 @@ export function HtmlPreviewFrame({ fileName, rawContent, register, onLink, reloa
   return (
     <div className="flex h-full w-full flex-col overflow-hidden bg-[var(--bg-elevated)]">
       {preview && url ? (
-        <HtmlPreviewSurface fileName={fileName} url={url} onLink={onLink} scrollPosition={scrollPosition} anchor={anchor} annotation={annotation} />
+        <HtmlPreviewSurface fileName={fileName} url={url} document={preview.document} onLink={onLink} scrollPosition={scrollPosition} anchor={anchor} annotation={annotation} />
       ) : (
         <div className="flex h-full items-center justify-center">
-          <LoadingIndicator ariaLabel={translateSessionMessage('task.loading')} />
+          <LoadingIndicator ariaLabel={translateSessionMessage('session.loading')} />
         </div>
       )}
     </div>

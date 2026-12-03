@@ -5,7 +5,7 @@
 //
 // What it reads, read-only:
 //   - the run's project group on the shared test database (service role from .envs/shared-test.env; it refuses the
-//     production host): the task card, the agent's replies to it, and the sha256 the server recorded for each file
+//     production host): the Agent card, the agent's replies to it, and the sha256 the server recorded for each file
 //     the agent put in the group folder;
 //   - the agent session's turns from the run instance's local database (gugu4.db): what it said on the way, what it
 //     searched, which files it wrote and shared;
@@ -69,15 +69,15 @@ async function rows(query, what) {
   return data
 }
 
-// The session's group and its task card, as the run instance recorded them; its turns: the process is kept only there.
+// The session's group and its Agent card, as the run instance recorded them; its turns: the process is kept only there.
 const local = new DatabaseSync(args['local-db'], { readOnly: true })
 const session = local.prepare('SELECT config FROM sessions WHERE id = ?').get(args.session)
 if (!session) fail(`session ${args.session} is not in ${args['local-db']}`)
 const { taskChatId: chatId, initialMessageId } = JSON.parse(session.config)
-if (!chatId || !initialMessageId) fail(`session ${args.session} was not started from a task card in a group`)
-const [cardRow] = await rows(chatDb.from('messages').select('*').eq('id', initialMessageId).eq('chat_id', chatId), 'the task card')
+if (!chatId || !initialMessageId) fail(`session ${args.session} was not started from an Agent card in a group`)
+const [cardRow] = await rows(chatDb.from('messages').select('*').eq('id', initialMessageId).eq('chat_id', chatId), 'the Agent card')
 const card = cardRow?.content_type === 'card' ? { row: cardRow, body: JSON.parse(cardRow.content) } : null
-if (card?.body.type !== 'task' || card.body.sessionId !== args.session) fail(`message ${initialMessageId} is not the task card of session ${args.session}`)
+if (card?.body.type !== 'task' || card.body.sessionId !== args.session) fail(`message ${initialMessageId} is not the Agent card of session ${args.session}`)
 const ownerId = card.row.sender_user_id
 const agentId = card.body.agentUserId
 if (card.body.agentType !== 'codex') fail(`the sample draws a Codex agent; this run's agent is ${card.body.agentType}`)
@@ -96,36 +96,27 @@ if (!turns.every((turn) => Number.isFinite(turn.startedAt) && Number.isFinite(tu
 // The group's messages from the card until the last frozen turn ended: the card, and what the agent posted.
 const messages = (await rows(chatDb.from('messages').select('*').eq('chat_id', chatId).gte('seq', card.row.seq).order('seq'), 'the group messages'))
   .filter((row) => Date.parse(row.created_at) <= endedAt && !row.deleted_at && !row.retracted_at)
-if (!messages.some((row) => row.id === card.row.id)) fail('the task card is not among the messages up to the end of the run')
+if (!messages.some((row) => row.id === card.row.id)) fail('the Agent card is not among the messages up to the end of the run')
 
 // Files in the frozen messages — posted as file cards, or linked from text: one sample id each, and the bytes that
-// match what the server recorded for the version the card or the link carries (the latest one for a bare link).
-const FILE_LINK = /gugu-file:\/\/([0-9a-f-]{36})(?:\?v=(\d+))?/gi
-const versionOf = new Map()
-const pinVersion = (itemId, version) => {
-  if (version === undefined) return
-  if (versionOf.has(itemId) && versionOf.get(itemId) !== version) fail(`file ${itemId} is shown at versions ${versionOf.get(itemId)} and ${version} in one run`)
-  versionOf.set(itemId, version)
-}
+// match what the server recorded for the file (one file is one object: its row carries the device copy it points at).
+const FILE_LINK = /gugu-file:\/\/([0-9a-f-]{36})(?:\?[^\s)\]]*)?/gi
 const itemIds = [...new Set(messages.flatMap((row) => {
-  if (row.content_type === 'attachment') return (pinVersion(row.file_item_id, row.file_version), [row.file_item_id])
-  return [...String(row.content).matchAll(FILE_LINK)].map(([, id, version]) => (pinVersion(id.toLowerCase(), version === undefined ? undefined : Number(version)), id.toLowerCase()))
+  if (row.content_type === 'attachment') return [row.file_item_id]
+  return [...String(row.content).matchAll(FILE_LINK)].map(([, id]) => id.toLowerCase())
 }))]
 const sampleIdOf = new Map(itemIds.map((itemId, index) => [itemId, `00000000-0000-4000-8000-${String(index + 1).padStart(12, '0')}`]))
 const files = []
 for (const itemId of itemIds) {
-  // One record per file version (gugu-supabase#239): a version the device keeps carries its path, sha256 and name.
-  const revisions = await rows(chatDb.from('workspace_item_versions').select('version:n, relative_path, sha256, file_name, content_type')
-    .eq('item_id', itemId).not('host_project_id', 'is', null), `file ${itemId}`)
-  if (revisions.length === 0) fail(`file ${itemId} has no recorded revision`)
-  const wanted = versionOf.get(itemId)
-  const latest = wanted === undefined ? revisions.reduce((a, b) => (b.version > a.version ? b : a)) : revisions.find((revision) => revision.version === wanted)
-  if (!latest) fail(`file ${itemId} has no recorded version ${wanted}`)
-  const bytes = readFileSync(join(args.snapshot, latest.relative_path))
+  // A file a device keeps carries its path, sha256 and name on its own row.
+  const [item] = await rows(chatDb.from('workspace_items').select('relative_path, sha256, filename, content_type')
+    .eq('id', itemId).not('host_project_id', 'is', null), `file ${itemId}`)
+  if (!item) fail(`file ${itemId} is not kept on a device`)
+  const bytes = readFileSync(join(args.snapshot, item.relative_path))
   const sha256 = createHash('sha256').update(bytes).digest('hex')
-  if (sha256 !== latest.sha256) fail(`${latest.relative_path} in the snapshot is not version ${latest.version} of the group's file (${sha256} ≠ ${latest.sha256})`)
-  const mimeType = latest.content_type === 'text/csv' ? 'text/csv' : latest.content_type === 'text/markdown' ? 'text/markdown' : fail(`${latest.file_name}: the sample shows markdown and csv only, not ${latest.content_type}`)
-  files.push({ id: sampleIdOf.get(itemId), name: latest.file_name, mimeType, text: bytes.toString('utf8'), sha256, itemId, version: latest.version })
+  if (sha256 !== item.sha256) fail(`${item.relative_path} in the snapshot is not the group's file (${sha256} ≠ ${item.sha256})`)
+  const mimeType = item.content_type === 'text/csv' ? 'text/csv' : item.content_type === 'text/markdown' ? 'text/markdown' : fail(`${item.filename}: the sample shows markdown and csv only, not ${item.content_type}`)
+  files.push({ id: sampleIdOf.get(itemId), name: item.filename, mimeType, text: bytes.toString('utf8'), sha256, itemId })
 }
 const fileNameOf = new Map(files.map((file) => [file.itemId, file.name]))
 
@@ -144,7 +135,7 @@ function frozenMessage(row) {
   const from = row.sender_user_id === ownerId ? 'owner' : row.sender_user_id === agentId ? 'agent' : fail(`message ${row.seq} is from someone else`)
   // A project group's files are shared from the owner's computer, so their cards are the owner's: kept as they were.
   if (row.content_type === 'attachment') return { id, kind: 'file', from, time: time(row.created_at), file: sampleIdOf.get(row.file_item_id) }
-  if (row.content_type !== 'text') fail(`message ${row.seq} is a ${row.content_type}; the sample shows text, files and the task card only`)
+  if (row.content_type !== 'text') fail(`message ${row.seq} is a ${row.content_type}; the sample shows text, files and the Agent card only`)
   let text = String(row.content)
   const mentionsOwner = from === 'agent' && (row.to_user_ids ?? []).includes(ownerId) && text.startsWith(ownerMention)
   if (mentionsOwner) text = text.slice(ownerMention.length)
@@ -203,7 +194,7 @@ const header = [
   `// Generated by scripts/dev/freeze-sample-project.mjs (#709): one real run, frozen. Do not edit by hand — run it again.`,
   `// Run: ${new Date(turns[0].startedAt).toISOString().slice(0, 10)} on the shared test database; group ${chatId}; session ${args.session}` +
     `; ${turnCount} turn(s); agent ${card.body.agentName} (codex${model ? `, ${model}` : ''}).`,
-  ...files.map((file) => `// File ${file.name}: group folder item ${file.itemId} version ${file.version}, sha256 ${file.sha256}.`),
+  ...files.map((file) => `// File ${file.name}: group folder item ${file.itemId}, sha256 ${file.sha256}.`),
 ]
 const out = join(OUT_DIR, `${args.locale}.ts`)
 writeFileSync(out, `${header.join('\n')}\nimport type { SampleProjectContent } from './types';\n\nexport const ${exportName}: SampleProjectContent = ${JSON.stringify(content, null, 2)};\n`)

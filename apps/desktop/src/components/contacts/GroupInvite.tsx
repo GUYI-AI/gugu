@@ -19,8 +19,7 @@ import type {
 } from '@gugu/core/shared/types/contacts'
 import { AUTOMATION_TEST_IDS } from '../../lib/automationDom'
 import { groupInviteLinkFor } from '../../lib/groupInviteShareUrl'
-import { isProjectGroupChat } from '../../lib/groupMemberPermissions'
-import { useGroupInviteJoin } from '../../lib/groupInviteJoin'
+import { useGroupInviteJoin } from '../../lib/groups/groupInviteJoin'
 import { GroupInviteCard } from '../groups/GroupInviteCard'
 import { Button } from '../ui/Button'
 import { IconButton } from '../ui/IconButton'
@@ -31,19 +30,10 @@ import { groupSettings } from '../chat/useGroupChatSettings'
 import { groupRoster } from '../../hooks/useRoomCollab'
 import { useReplica, retryOf } from '../../lib/replica'
 import { RefreshFailed } from '../ui/RefreshFailed'
-import { publicGroupInvite } from '../../lib/publicGroupInvite'
+import { publicGroupInvite } from '../../lib/groups/publicGroupInvite'
 
-/** 群资料上的「邀请」一行:复制链接 + 海报(带码),与邀请单同一份动作。项目群不拉人(gugu-dev#181):不给动作,说一句原因。 */
-/** The group card's invite actions (copy link · QR code), in the card's light action row. */
+/** The group card's invite actions (copy link and QR code). */
 export function GroupInviteRow({ group }: { group: ContactGroupChat }) {
-  const { t } = useTranslation('messaging')
-  if (isProjectGroupChat(group.id)) {
-    return <span data-testid="project-group-no-invite" className="self-center px-3 text-[length:var(--font-caption)] text-[var(--muted-fg)]">{t('group.projectGroupNoInvite')}</span>
-  }
-  return <GroupInviteLink group={group} />
-}
-
-function GroupInviteLink({ group }: { group: ContactGroupChat }) {
   // Only groups with a 群号 can be shared (channels and number-less groups never are).
   const hasGroupNumber = group.kind === 'group' && typeof group.public_id === 'number' && Number.isInteger(group.public_id) && group.public_id > 0
   // The group's own settings and roster readings (the same link and decision, groupInviteLinkFor, as its Invite sheet;
@@ -51,7 +41,7 @@ function GroupInviteLink({ group }: { group: ContactGroupChat }) {
   const settings = useReplica(groupSettings, hasGroupNumber ? [group.id] : null)
   const roster = useReplica(groupRoster, hasGroupNumber ? [group.id, 'group'] : null)
   const failure = settings.state === 'error' ? settings.error : roster.state === 'error' ? roster.error : null
-  const link = settings.state === 'value' ? groupInviteLinkFor(group.id, settings.value) : undefined
+  const link = settings.state === 'value' ? groupInviteLinkFor(settings.value) : undefined
 
   // Sharing switched off, or not read yet: no invite actions. A failed read says why instead of hiding them.
   if (failure) return <span role="alert" className="self-center px-3 text-[length:var(--font-caption)] text-[var(--danger-fg)]">{messageForUser(failure)}</span>

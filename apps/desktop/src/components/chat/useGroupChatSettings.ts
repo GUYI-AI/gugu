@@ -105,16 +105,7 @@ export function warmRowAuthority(chatId: string): void {
   if (groupSettings.peek(chatId).state === 'unknown') void groupSettings.prefetch(chatId)
 }
 
-export function useGroupChatSettings(chatId: string | null, revision?: string, authorityRevision = 0) {
-  const { t } = useTranslation('messaging')
-  const reading = useReplica(groupSettings, chatId ? [chatId] : null)
-  const settings = reading.state === 'value' ? reading.value : null
-  const readFailure = reading.state === 'error' ? reading.error : reading.state === 'value' ? reading.error : null
-  // A write's failure belongs to the surface that wrote; a read's to every surface of the chat.
-  const [writeError, setError] = useState<{ chatId: string | null; message: string } | null>(null)
-  const error = writeError && writeError.chatId === chatId ? writeError.message
-    : readFailure ? t('group.settings.loadFailed', { reason: String(readFailure.message ?? readFailure) }) : null
-
+function useGroupSettingsRefresh(chatId: string | null, revision: string | undefined, authorityRevision: number) {
   // A role change re-reads in place (the first roster load is not a change); so does an authority revision.
   const seenRevision = useRef<{ chatId: string | null; revision?: string }>({ chatId })
   useEffect(() => {
@@ -129,6 +120,19 @@ export function useGroupChatSettings(chatId: string | null, revision?: string, a
     seenAuthority.current = authorityRevision
     if (chatId) void groupSettings.refresh(chatId)
   }, [chatId, authorityRevision])
+}
+
+export function useGroupChatSettings(chatId: string | null, revision?: string, authorityRevision = 0) {
+  const { t } = useTranslation('messaging')
+  const reading = useReplica(groupSettings, chatId ? [chatId] : null)
+  const settings = reading.state === 'value' ? reading.value : null
+  const readFailure = reading.state === 'error' ? reading.error : reading.state === 'value' ? reading.error : null
+  // A write's failure belongs to the surface that wrote; a read's to every surface of the chat.
+  const [writeError, setError] = useState<{ chatId: string | null; message: string } | null>(null)
+  const error = writeError && writeError.chatId === chatId ? writeError.message
+    : readFailure ? t('group.settings.loadFailed', { reason: String(readFailure.message ?? readFailure) }) : null
+
+  useGroupSettingsRefresh(chatId, revision, authorityRevision)
 
   const update = useCallback(async (input: UpdateGroupChatSettingsInput): Promise<boolean> => {
     if (!chatId || groupSettings.peek(chatId).state !== 'value') {

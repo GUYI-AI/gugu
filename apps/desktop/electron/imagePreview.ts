@@ -1,7 +1,7 @@
 import { invokeRendererImages } from './ipc-bridge'
-import { IMAGE_PREVIEW, type ScaleImage } from '../src/lib/imagePreview'
+import { IMAGE_PREVIEW, type ScaleImage } from '../shared/image-preview'
 
-export type MainScaledImage = { bytes: Uint8Array; type: string; width: number; height: number }
+type MainScaledImage = { bytes: Uint8Array; type: string; width: number; height: number }
 
 /**
  * An image scaled for the desktop's main process by the window's renderer (src/lib/imagePreview.ts scaleImage), where

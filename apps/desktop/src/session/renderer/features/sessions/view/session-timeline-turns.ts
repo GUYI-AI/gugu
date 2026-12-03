@@ -7,12 +7,8 @@ import { parseConversationLink } from '@gugu/core/shared/ui/guguLink';
 import type { SessionOutlineTurn } from '@shared/core/sessions/session-outline';
 import { freezeInDev } from '@/lib/freeze-in-dev';
 
-/**
- * Who a delivered turn came from. The rail paints these ticks differently from
- * the user's own turns and names the sender in the preview (#4874, owner
- * 2026-09-04:「别人发过来的消息…要看出来消息来自于谁」— identical ticks made
- * the two indistinguishable).
- */
+/** Sender shown on a delivered turn's tick and preview. */
+// #4874 Owner 2026-09-04 asked to show who sent a delivered turn. Identical rail ticks had hidden its source; distinguish it and name the sender.
 export type TimelineSender =
   | { kind: 'chat'; name: string }
   /** `chatId` 从来源链接里取(信封的 chat 是群号,给 agent 寻址用);名字由画的那一层按它去认。 */
@@ -56,6 +52,32 @@ function senderOf(facts: DeliveryReadFacts, self: SelfIdentity | null): Timeline
   return { kind: 'chat', name };
 }
 
+function timelineEntry(turnId: string, itemId: string, index: number, first: boolean, prompt: string, sender?: TimelineSender): TimelineTurn {
+  const isFirst = first && index === 0;
+  return {
+    id: isFirst ? turnId : `${turnId}:${itemId}${index ? `:${index}` : ''}`,
+    ...(isFirst ? {} : { sourceTurnId: turnId }),
+    anchorItemId: itemId, itemIds: [itemId], prompt, reply: '',
+    ...(sender ? { sender } : {}),
+  };
+}
+
+function appendTimelineInputs(
+  turn: TranscriptTurn, item: { id: string; text: string }, firstInput: boolean,
+  self: SelfIdentity | null, options: TimelineRailOptions, turns: TimelineTurn[],
+): TimelineTurn | undefined {
+  const delivery = readDeliveryEnvelope(item.text);
+  if (turn.initiator !== 'user' && !delivery) return undefined;
+  const humans = timelineRailMessages(item.text, { ...options, selfUserId: self?.userId ?? options.selfUserId });
+  let current: TimelineTurn | undefined;
+  for (const [index, human] of humans.entries()) {
+    current = timelineEntry(turn.id, item.id, index, firstInput, human.text, human.sender ? senderOf(human.sender, self) : undefined);
+    turns.push(current);
+  }
+  // A reply to a mixed batch cannot be attributed to any one human.
+  return delivery && delivery.segments.length !== humans.length ? undefined : current;
+}
+
 /**
  * Provider turns can contain several user inputs (steer / chat deliveries).
  * Each input owns only the items up to the next input, so preview, reading
@@ -76,27 +98,8 @@ export function timelineTurnsFromTranscript(
     for (const item of turn.items) {
       if (item.kind === 'message' && item.role === 'user') {
         // Every input ends the preceding preview, including a hidden delivery.
-        current = undefined;
-        const firstInput = first;
+        current = appendTimelineInputs(turn, item, first, self, options, turns);
         first = false;
-        const delivery = readDeliveryEnvelope(item.text);
-        if (turn.initiator !== 'user' && !delivery) continue;
-        const humans = timelineRailMessages(item.text, { ...options, selfUserId: self?.userId ?? options.selfUserId });
-        for (const [index, human] of humans.entries()) {
-          const isFirst = firstInput && index === 0;
-          current = {
-            id: isFirst ? turn.id : `${turn.id}:${item.id}${index ? `:${index}` : ''}`,
-            ...(isFirst ? {} : { sourceTurnId: turn.id }),
-            anchorItemId: item.id,
-            itemIds: [item.id],
-            prompt: human.text,
-            reply: '',
-            ...(human.sender ? { sender: senderOf(human.sender, self) } : {}),
-          };
-          turns.push(current);
-        }
-        // A reply to a mixed batch cannot be attributed to any one human.
-        if (delivery && delivery.segments.length !== humans.length) current = undefined;
         continue;
       }
       if (!current) continue;
@@ -127,15 +130,10 @@ export function timelineTurnsFromOutline(
     // A reply to a mixed batch cannot be attributed to any one human.
     const attributed = input.segments === null || input.segments === humans.length;
     for (const [index, human] of humans.entries()) {
-      const isFirst = input.first && index === 0;
+      const sender = human.sender ? senderOf(human.sender as DeliveryReadFacts, self) : undefined;
       turns.push({
-        id: isFirst ? turn.id : `${turn.id}:${input.itemId}${index ? `:${index}` : ''}`,
-        ...(isFirst ? {} : { sourceTurnId: turn.id }),
-        anchorItemId: input.itemId,
-        itemIds: [input.itemId],
-        prompt: human.text,
+        ...timelineEntry(turn.id, input.itemId, index, input.first, human.text, sender),
         reply: attributed && index === humans.length - 1 ? input.reply : '',
-        ...(human.sender ? { sender: senderOf(human.sender as DeliveryReadFacts, self) } : {}),
         reference: input.reference,
       });
     }

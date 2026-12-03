@@ -7,7 +7,7 @@ import { openRegistryFixture, type RegistryFixture } from '@tooling/utils/provid
 import { providerAccounts, sessions } from '@main/db/schema';
 import { customModelOptionId } from '@gugu/session-core/models/custom-model';
 import { installEnvironmentFetch } from '@gugu/core/shared/egress';
-import { createEnvironmentFetch } from '../../../../egress/environment';
+import { createEnvironmentFetch } from '../../../../foundation/egress/environment';
 import { releaseCustomModelForwarders } from './custom-model-forwarder';
 
 const state = vi.hoisted(() => ({ fixture: null as RegistryFixture | null }));

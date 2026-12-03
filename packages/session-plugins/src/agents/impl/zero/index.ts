@@ -9,6 +9,7 @@ import {
 import {
   createUnverifiedSessionBundleBehavior,
   UNVERIFIED_SESSION_BUNDLE_DELIVERY,
+  UNVERIFIED_SESSION_BUNDLE_UNITS,
 } from '../../helpers/session-bundle';
 import {
   MANAGED_NODE_VERSION,
@@ -22,13 +23,7 @@ const sessionBundle = {
   platform: PLATFORM_NOT_WIRED,
   surfaces: ['tui'],
   sessionpage: { 'tui': { identity: 'addressable', messageTransport: 'local-session' } },
-  units: {
-    mcp: UNVERIFIED_SESSION_BUNDLE_DELIVERY,
-    env: UNVERIFIED_SESSION_BUNDLE_DELIVERY,
-    model: UNVERIFIED_SESSION_BUNDLE_DELIVERY,
-    autonomy: UNVERIFIED_SESSION_BUNDLE_DELIVERY,
-    promptBlocks: UNVERIFIED_SESSION_BUNDLE_DELIVERY,
-  },
+  units: { ...UNVERIFIED_SESSION_BUNDLE_UNITS },
   extension: UNVERIFIED_SESSION_BUNDLE_DELIVERY,
   /**
    * TUI 腿的中断键 —— **Esc,连按两次**。

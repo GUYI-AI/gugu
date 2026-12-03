@@ -1,7 +1,6 @@
-import { retryAssistantPanelRead } from '@gugu/core/cloud/assistantPanelRead';
 import { useMutation } from '@tanstack/react-query';
 import { queryClient, replica, useReplica, type Reading } from '@/lib/replica';
-import { keepLibraryHost, libraryHostOf, peekLibraryHost, useLibraryHost, type LibraryHost } from '@renderer/features/library/library-host';
+import { keepLibraryHost, libraryHostOf, useLibraryHost, type LibraryHost } from '@renderer/features/library/library-host';
 import { CONNECTIONS } from '@/components/connections/connection-replicas';
 import { refreshTag } from '@/lib/replica';
 import type { GitHubAccountSummary } from '@shared/github';
@@ -13,16 +12,13 @@ export const githubAccounts = replica({
   name: 'githubAccounts',
   scope: 'device',
   read: (_owner, hostKey: string): Promise<GitHubAccountSummary[]> => libraryHostOf(hostKey).github.listAccounts(),
-  // An assistant panel's store may still be settling right after it opened: its read is retried (another host's is not).
-  retry: (failures, error, hostKey) => !!peekLibraryHost(hostKey)?.assistantPanelExpected && retryAssistantPanelRead(failures, error),
   fresh: 30_000,
   refreshOnFocus: true,
 });
 
-/** Whether this host can be asked now: its store is there (assistant panel, connection metadata), its machine online. */
+/** Whether this host can be asked now: its store is there (connection metadata), its machine online. */
 function askable(host: LibraryHost): boolean {
   if (host.connectionMetadataExpected) return !!host.connectionMetadata;
-  if (host.assistantPanelExpected) return !!host.assistantPanel;
   return host.remote?.online !== false;
 }
 

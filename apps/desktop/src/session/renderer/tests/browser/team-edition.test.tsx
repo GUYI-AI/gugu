@@ -19,6 +19,9 @@ import { until } from '../../../../../../../tests/support/awaitCondition'
 import '@/styles/tokens.css'
 import '@renderer/index.css'
 import '@/features/team/team.css'
+// Modules here read the store through app-state-ref, which app-state binds when it loads; this test loaded app-state
+// only through remote-hosts-store, so load it here as before.
+import '@renderer/lib/stores/app-state'
 
 const auth = vi.hoisted(() => ({ accept: vi.fn(async () => undefined), begin: vi.fn(() => 41) }))
 vi.mock('@/lib/sessionCoordinator', () => ({ sessionCoordinator: { beginInteractiveLogin: auth.begin, acceptInteractiveSession: auth.accept } }))
@@ -256,7 +259,7 @@ it('verifies email before creating a team and installs only the independent team
   const api = mockTeamApi(), create = vi.fn(api.create), verify = vi.fn(api.verify)
   harness = createReactHarness()
   await renderWithAppProviders(harness, <TeamApiProvider api={{ ...api, create, verify }}><TeamAuthPane googleEnabled={false} onPersonal={vi.fn()} /></TeamApiProvider>, { auth: null })
-  await userEvent.click(page.getByRole('tab', { name: '创建团队' }))
+  await userEvent.click(page.getByRole('button', { name: '创建团队' }))
   await userEvent.fill(page.getByRole('textbox', { name: '团队名称' }), '测试团队')
   await userEvent.fill(page.getByRole('textbox', { name: '管理员邮箱' }), 'admin@example.test')
   await capture('create-team')
@@ -293,13 +296,17 @@ it('accepts an invitation only after verifying the invited email while keeping i
 
 it('keeps verified team choices in the same login form and reuses the verified receipt once', async () => {
   const api = mockTeamApi(), verify = vi.fn(api.verify), signIn = vi.fn(api.signIn).mockRejectedValueOnce(new TeamApiError('context_required', 409, undefined, undefined,
-    [{ team_id: 'team-ming', team_name: '明川研究院', role: 'member', member_state: 'active', region: 'cn' }]))
+    Array.from({ length: 20 }, (_, index) => ({ team_id: index === 0 ? 'team-ming' : `team-${index}`, team_name: index === 0 ? '明川研究院' : `协作团队 ${index}`, role: 'member' as const, member_state: 'active' as const, region: 'cn' as const }))))
   harness = createReactHarness()
   await renderWithAppProviders(harness, <TeamApiProvider api={{ ...api, signIn, verify }}><TeamAuthPane googleEnabled={false} onPersonal={vi.fn()} /></TeamApiProvider>, { auth: null })
   await userEvent.fill(page.getByRole('textbox', { name: '邮箱', exact: true }), 'lin@example.test'); await click('继续')
   await until('the verified-code field is available', () => !!harness.container.querySelector('input[autocomplete="one-time-code"]'))
   await userEvent.fill(page.getByRole('textbox', { name: '验证码' }), '123456'); await click('验证并登录')
-  await until('verified team choices appear inline', () => document.body.textContent?.includes('请选择本次登录的团队') === true)
+  await until('verified team choices appear inline', () => !!document.querySelector('[role="group"][aria-label="选择团队"]'))
+  await userEvent.fill(page.getByRole('searchbox', { name: '搜索团队' }), '不存在的团队')
+  await until('an unmatched search has an empty state', () => document.body.textContent?.includes('没有叫「不存在的团队」的团队') === true)
+  await userEvent.fill(page.getByRole('searchbox', { name: '搜索团队' }), '明川')
+  expect(signIn).toHaveBeenCalledOnce()
   await userEvent.click(page.getByRole('button', { name: /明川研究院.*成员/ }))
   await until('the chosen team session is accepted', () => auth.accept.mock.calls.length === 1)
   expect(verify).toHaveBeenCalledOnce(); expect(signIn).toHaveBeenLastCalledWith('receipt-fixture', 'team-ming')

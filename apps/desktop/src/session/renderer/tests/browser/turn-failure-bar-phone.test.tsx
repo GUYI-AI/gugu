@@ -9,6 +9,8 @@ import '@/styles/tokens.css'
 vi.mock('@/lib/supabase', async original => ({ ...(await original<object>()), requeueErroredDeviceCommand: vi.fn(async () => false) }))
 
 const { AgentTurnFailureBar } = await import('@/components/AgentTurnFailureBar')
+// app-state-ref is bound when app-state loads; this import loaded app-state only through remote-hosts-store.
+await import('@renderer/lib/stores/app-state')
 
 let root: Root | null = null
 let host: HTMLDivElement | null = null

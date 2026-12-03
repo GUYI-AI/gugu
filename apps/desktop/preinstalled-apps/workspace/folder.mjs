@@ -1,7 +1,7 @@
 /* global gugu */ // An App program's gugu: the page's, for the page's own verbs (guide apps-programs).
 // The Files App's tools for an agent's chat files (moved into the App 2026-10-11): list, edit (rename / move), delete. A
-// file's bytes come and go through the host alone: message_download_file saves one here, file_put puts one there — new,
-// or a downloaded file's next version — and message_send's file_path sends one.
+// file's bytes come and go through the host alone: download_file saves one here, file_put puts one there — new, or a
+// downloaded file's replacement — and message_send's file_path sends one.
 // Every one acts as the agent that calls it: a chat it hands (`gugu-chat`) or a file it hands (`gugu-file`) is checked as
 // that agent at the gateway, and what the tool reads and writes there is the agent's, by its own membership.
 // Only the public API: gugu.files, and Node's own modules for the files on this computer.
@@ -66,7 +66,7 @@ const rowOf = async (entry) => ({
   path: entry.path,
   type: entry.type,
   size: entry.size,
-  ...(Number.isInteger(entry.version) ? { version: entry.version } : {}),
+  ...(entry.readOnly ? { read_only: true } : {}),
   by: byOf(entry),
   updated_at: entry.updatedAt,
   metadata: entry.metadata ?? {},
@@ -101,7 +101,7 @@ function agentFolder(agent, what) {
 }
 export const list = {
   description:
-    'Chat files (聊天文件 in the Files App), shared by a source group or private chat, newest first: id, name, path (from the top: 合同/2026/甲方.pdf), type (folder for a subfolder), size, version, who made it, link (its gugu-file:// target is what message_download_file saves on this computer and message_send\'s file sends); the header counts its text files, stored files and folders. folder lists only what is directly in that folder.',
+    'Chat files (聊天文件 in the Files App), shared by a source group or private chat, newest first: id, name, path (from the top: 合同/2026/甲方.pdf), type (folder for a subfolder), size, read_only (only on a file that refuses every change), who made it, link (its gugu-file:// target is what download_file saves on this computer and message_send\'s file sends); the header counts its text files, stored files and folders. folder lists only what is directly in that folder.',
   inputSchema: {
     type: 'object',
     required: ['chat_id'],
@@ -155,7 +155,7 @@ export const list = {
 
 export const edit = {
   description:
-    'Rename or move a file of a chat\'s folder: name renames it — a name with / moves it (合同/2026/甲方.pdf; /甲方.pdf to the top), a folder too, with all in it; a name ending in / (合同/2026/) moves it there keeping its name. item_ids with such a name moves several, stopping at the first refusal: moved counts them, stopped_at says which and why. Its content changes through file_put: download it (message_download_file), change your copy, put it back with its file link.',
+    'Rename or move a file of a chat\'s folder: name renames it — a name with / moves it (合同/2026/甲方.pdf; /甲方.pdf to the top), a folder too, with all in it; a name ending in / (合同/2026/) moves it there keeping its name. item_ids with such a name moves several, stopping at the first refusal: moved counts them, stopped_at says which and why. Its content changes through file_put: download it (download_file), change your copy, put it back with its file link.',
   inputSchema: {
     type: 'object',
     properties: {
@@ -168,9 +168,10 @@ export const edit = {
     },
   },
   async run({ item_id, item_ids, name, ...rest }) {
-    if (['old', 'new', 'path', 'expected_version'].some((key) => key in rest)) {
-      throw new Error('edit renames and moves only. To change what is in a file: message_download_file, change your copy, then file_put it back with its gugu-file://<id>?v=<n> link')
+    if (['old', 'new', 'path'].some((key) => key in rest)) {
+      throw new Error('edit renames and moves only. To change what is in a file: download_file, change your copy, then file_put it back with the file link download_file gives')
     }
+    if ('read_only' in rest) throw new Error('read_only is fixed when a file is made and never changes. For a writable copy of a read-only file: download_file, then file_put your copy as a new file')
     const ids = idsOf(item_id, item_ids)
     if (item_ids !== undefined && (typeof name !== 'string' || !name.trim().endsWith('/'))) {
       throw new Error('item_ids goes with a name ending in / alone: the folder they all move into (合同/2026/, / the top)')
@@ -204,7 +205,7 @@ export const edit = {
 
 const remove = {
   description:
-    'Delete a file from a chat\'s folder, with its kept versions — or a subfolder with everything in it. Only whoever made them (you, or your owner) can; a folder holding something you cannot delete is left as it is. item_ids deletes several: if any of them may not be deleted, none is, and the answer names those.',
+    'Delete a file from a chat\'s folder — or a subfolder with everything in it. Only whoever made them (you, or your owner) can; a folder holding something you cannot delete is left as it is. item_ids deletes several: if any of them may not be deleted, none is, and the answer names those.',
   inputSchema: { type: 'object', properties: { item_id: ITEM, item_ids: ITEMS } },
   async run({ item_id, item_ids }) {
     const ids = idsOf(item_id, item_ids)

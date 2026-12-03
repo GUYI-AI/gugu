@@ -17,7 +17,7 @@ import type {
   ProviderAccountMetaInput,
   ProviderAccountRegistry,
 } from '@main/core/provider-accounts/provider-account-registry';
-import { PLATFORM_CREDENTIAL_SOURCE, REJECTED_KEY_SOURCE } from '@shared/core/provider-accounts/provider-account-meta';
+import { PLATFORM_CREDENTIAL_SOURCE, REJECTED_KEY_SOURCE } from '@main/core/provider-accounts/provider-account-meta';
 import { DEFAULT_INTEGRATION_ACCOUNT_ID } from './integration-credential-store';
 
 /**
@@ -35,7 +35,7 @@ import { DEFAULT_INTEGRATION_ACCOUNT_ID } from './integration-credential-store';
  * 凭据 ❌ 进日志、❌ 进任何报错。
  */
 
-export type PlatformCustodyProvider = {
+type PlatformCustodyProvider = {
   id: string;
   name: string;
   fields: readonly { id: string; secret: boolean; required: boolean }[];
@@ -68,7 +68,7 @@ type Log = {
   warn(message: string, context?: Record<string, unknown>): void;
 };
 
-export type PlatformCredentialDeps = {
+type PlatformCredentialDeps = {
   /** null = this installation has no platform to keep credentials. */
   client: () => PlatformIntegrationsClient | null;
   accounts: Accounts;
@@ -79,13 +79,13 @@ export type PlatformCredentialDeps = {
   listTimeoutMs?: number;
 };
 
-export type PlatformConnectResult =
+type PlatformConnectResult =
   | { success: true }
   | { success: false; error: string; errorType?: IntegrationError['type'] }
   /** 这个安装没有这项平台服务:由调用方照本机保管的老路连(核对、存进这台电脑的加密凭据库)。 */
   | { keepHere: true };
 
-export type PlatformConnectionCheck =
+type PlatformConnectionCheck =
   | { connected: true }
   | { connected: false; error?: string; errorType?: IntegrationError['type'] };
 

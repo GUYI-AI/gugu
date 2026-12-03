@@ -13,7 +13,7 @@ import { recordTrace } from './record-trace';
 const DUMP_INTERVAL_MS = 250;
 const RECORD_MS = 900;
 
-export interface ProcessMemoryDump {
+interface ProcessMemoryDump {
   pid: number;
   privateFootprintBytes?: number;
   /** Allocator name → size in bytes, for the allocators that matter here. */

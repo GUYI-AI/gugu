@@ -1,6 +1,6 @@
 import { ptyTurnEnds, recordPtyEngineEnd } from '../sessions/pty-turn-ends';
 import { sessionEngine, sessionProcess } from '../sessions/session-process';
-import { nativePromptReceipt } from '../sessions/native-prompt-receipts';
+import { nativePromptReceipt, promptTurnByNativeId, promptTurnsByReceipt } from '../sessions/native-prompt-receipts';
 import {
   type RecordLineageNode,
   type SessionRecordLocator,
@@ -11,8 +11,10 @@ import {
   pruneTimelineArchives,
   timelineArchiveFile,
 } from './archive-store';
-import { createFoldClient, type FoldClient } from './fold-client';
+import { createFoldClient, FOLD_TOO_LARGE, type FoldClient } from './fold-client';
+import { sessionHostCopy } from '../host-copy';
 import { readSessionRow } from './session-rows';
+import { countTurnHandover } from './turn-handovers';
 
 /** 记录源:一条会话的记录 + journal 怎么开成 timeline(`setSessionTimelineFactory` 换实现)。 */
 
@@ -58,6 +60,14 @@ const defaultTimelineFactory: SessionTimelineFactory = async ({ locator, journal
     ...(journal ? { journal: createSessionRecordSource(journal) } : {}),
     ...(answerableQuestions ? { answerableQuestions } : {}),
     hostPrompts: (digest) => nativePromptReceipt(sessionId, digest),
+    promptTurns: { byReceipt: (digest) => promptTurnsByReceipt(sessionId, digest), byNativeId: (nativeId) => promptTurnByNativeId(sessionId, nativeId) },
+    // @@@turn-identity - every handover is counted (resource monitor `turnHandovers`); a miss is the one case a running
+    // turn's rows are drawn again, so it is also logged.
+    onTurnHandedOver: (outcome) => {
+      const harness = locator?.harness ?? 'journal';
+      countTurnHandover(harness, outcome);
+      if (outcome !== 'kept') log.warn('turn identity: record turn kept its own id', { sessionId, harness, reason: outcome });
+    },
   });
   try {
     // Observe only an uncovered native turn. Reopening an ended record must not create new end facts.
@@ -79,7 +89,7 @@ const defaultTimelineFactory: SessionTimelineFactory = async ({ locator, journal
 
 let foldClient: FoldClient | null = null;
 
-/** The record folded on the fold thread (`fold.ts`); if that thread fails, the timeline folds the record here. */
+/** A failed fold stays a read failure: repeating it on the main thread can take down every session. */
 async function foldedArchive(input: { locator: SessionRecordLocator; sessionId: string; parentLineage?: readonly RecordLineageNode[]; answerableQuestions?: boolean }) {
   const checkpoint = timelineArchiveFile(input.sessionId);
   if (!checkpoint) return null;
@@ -94,8 +104,11 @@ async function foldedArchive(input: { locator: SessionRecordLocator; sessionId: 
     void pruneTimelineArchives();
     return archive;
   } catch (error) {
-    log.warn('sessionTimeline: fold thread failed; folding on the main thread', { sessionId: input.sessionId, error: String(error) });
-    return null;
+    log.warn('sessionTimeline: fold thread failed', { sessionId: input.sessionId, error: String(error) });
+    if ((error as NodeJS.ErrnoException).code === FOLD_TOO_LARGE) {
+      throw Object.assign(new Error(sessionHostCopy().timelineRecordTooLong), { code: FOLD_TOO_LARGE });
+    }
+    throw error;
   }
 }
 

@@ -2,11 +2,10 @@ import { sessionBootTasks } from '../boot-tasks';
 import { and, eq } from 'drizzle-orm';
 import { resolveSessionpageSessionIntegration } from '@gugu/session-plugins/agents';
 import { recordLocalSessionDeliveryFailureForTest } from '@main/core/sessionpage/local-session-delivery';
-import { resolveSession } from '@main/core/projects/utils';
+import { resolveSession } from '@main/core/projects/resolve-session';
 import { db } from '@main/db/client';
 import { sessions, messages } from '@main/db/schema';
 import { log } from '@main/lib/logger';
-import { taskExchangeRecorded } from '../session-timeline/task-exchanges';
 import { activitySignal } from '../activity/signals';
 import { readDeliveryEnvelope } from '@gugu/core/local/agent/deliveryEnvelope';
 import { conversationLink, parseConversationLink } from '@gugu/core/shared/ui/guguLink';
@@ -18,7 +17,7 @@ import {
   markSessionMessageDispatching,
   markSessionMessagePending,
   nextPendingSessionMessage,
-} from '@shared/core/sessions/message-outbox-state';
+} from './message-outbox-state';
 import { mapSessionRowToSession } from './utils';
 import { getSessionMessageRouter, setSessionMessageOutboxDrain } from './session-message-router';
 import { isNoLocalMessageEncodingError } from './impl/keystroke-injection';
@@ -40,7 +39,7 @@ import { queueNativeInput, type NativePublicationContext } from './native-public
 import { nativePersonalInputContext } from './native-publication-host';
 import { isLifeSession } from './session-pending';
 
-export interface SendSessionMessageParams {
+interface SendSessionMessageParams {
   projectId: string;
   sessionId: string;
   clientMessageId: string;
@@ -60,7 +59,7 @@ export interface SendSessionMessageParams {
   beforeAdmission?: () => void;
 }
 
-export type SendSessionMessageResult = {
+type SendSessionMessageResult = {
   id: string;
   status: 'queued' | 'accepted' | 'outcome-unknown' | 'delivered';
 };
@@ -179,7 +178,11 @@ async function readSession(params: {
 }
 
 export function readAcceptedMessage(messageId: string): AcceptedMessageReceipt | undefined {
-  return db
+  return readMessageReceipt(db, messageId);
+}
+
+function readMessageReceipt(store: Pick<typeof db, 'select'>, messageId: string): AcceptedMessageReceipt | undefined {
+  return store
     .select({
       id: messages.id,
       sessionId: messages.sessionId,
@@ -196,23 +199,24 @@ export function readAcceptedMessage(messageId: string): AcceptedMessageReceipt |
 
 function receiptState(
   receipt: AcceptedMessageReceipt,
-  expected: { sessionId: string; id: string; text: string },
+  sessionId: string,
+  { id, text }: { id: string; text: string },
   kind: SendSessionMessageParams['kind'],
 ): MessageReceiptState {
   if (
-    receipt.id !== expected.id
-    || receipt.sessionId !== expected.sessionId
+    receipt.id !== id
+    || receipt.sessionId !== sessionId
     || (kind === 'session-direct'
-      ? sessionDirectMessageIdentity(receipt.content,expected.id) !== sessionDirectMessageIdentity(expected.text,expected.id)
-      : receipt.content !== expected.text)
+      ? sessionDirectMessageIdentity(receipt.content, id) !== sessionDirectMessageIdentity(text, id)
+      : receipt.content !== text)
     || receipt.sender !== 'user'
   ) {
-    throw new Error(`message receipt ${expected.id} conflicts with existing message bytes`);
+    throw new Error(`message receipt ${id} conflicts with existing message bytes`);
   }
   const metadata = parseMessageMetadata(receipt.metadata);
   const expectedKind = JSON.parse(messageMetadata(kind, 'queued')) as { kind: string };
   if (metadata?.kind === expectedKind.kind) return metadata.state;
-  throw new Error(`message receipt ${expected.id} has incompatible metadata`);
+  throw new Error(`message receipt ${id} has incompatible metadata`);
 }
 
 function persistDispatchState(
@@ -235,25 +239,9 @@ function persistDispatchState(
     const nextConfig = state === 'dispatching'
       ? markSessionMessageDispatching(row.config, pending.id)
       : markSessionMessagePending(row.config, pending.id);
-    const existing = tx
-      .select({
-        id: messages.id,
-        sessionId: messages.sessionId,
-        content: messages.content,
-        sender: messages.sender,
-        metadata: messages.metadata,
-      })
-      .from(messages)
-      .where(eq(messages.id, pending.id))
-      .limit(1)
-      .all()
-      .find((receipt) => receipt.id === pending.id);
+    const existing = readMessageReceipt(tx, pending.id);
     if (existing) {
-      receiptState(existing, {
-        sessionId: params.sessionId,
-        id: pending.id,
-        text: pending.text,
-      }, pending.kind);
+      receiptState(existing, params.sessionId, pending, pending.kind);
       tx.update(messages)
         .set({ metadata: messageMetadata(pending.kind, state, undefined, parseMessageMetadata(existing.metadata)?.sourceInput) })
         .where(eq(messages.id, pending.id))
@@ -301,25 +289,9 @@ function persistAcceptedMessage(
       ? markSessionMessageDispatching(row.config, pending.id)
       : row.config;
     const acceptedConfig = acceptSessionMessage(acceptanceConfig, pending, receipt.messageId);
-    const existing = tx
-      .select({
-        id: messages.id,
-        sessionId: messages.sessionId,
-        content: messages.content,
-        sender: messages.sender,
-        metadata: messages.metadata,
-      })
-      .from(messages)
-      .where(eq(messages.id, pending.id))
-      .limit(1)
-      .all()
-      .find((receipt) => receipt.id === pending.id);
+    const existing = readMessageReceipt(tx, pending.id);
     if (!existing) throw new Error(`outbox ${pending.id} has no durable receipt row`);
-    receiptState(existing, {
-      sessionId: params.sessionId,
-      id: pending.id,
-      text: pending.text,
-    }, pending.kind);
+    receiptState(existing, params.sessionId, pending, pending.kind);
     tx.update(messages)
       .set({ metadata: messageMetadata(pending.kind, 'accepted', receipt.nativeReceiptId, parseMessageMetadata(existing.metadata)?.sourceInput) })
       .where(eq(messages.id, pending.id))
@@ -409,9 +381,8 @@ function persistDeliveredSessionDirect(
   sessionDirectAccepted(params.sessionId, message);
 }
 
-/** A session-direct message its recipient accepted: the task exchange views and the delivery activity hear of it. */
+/** A session-direct message its recipient accepted: the delivery activity hears of it. */
 export function sessionDirectAccepted(sessionId: string, message: { id: string; text: string }): void {
-  taskExchangeRecorded(sessionId);
   recordDeliveryActivity(sessionId, message);
 }
 
@@ -452,11 +423,7 @@ async function enqueuePendingSessionDirectMessage(
     const pending = { id: params.clientMessageId, text, kind: 'session-direct' as const }
     const existing = readAcceptedMessage(params.clientMessageId)
     if (existing) {
-      const state = receiptState(existing, {
-        sessionId: params.sessionId,
-        id: params.clientMessageId,
-        text,
-      }, 'session-direct')
+      const state = receiptState(existing, params.sessionId, pending, pending.kind)
       if (state !== 'queued') return
     }
     const enqueue = enqueueSessionMessage(row.config, pending)
@@ -617,37 +584,10 @@ async function sendMessageOnce(
 
     const existing = readAcceptedMessage(clientMessageId);
     if (existing) {
-      const persistedState = receiptState(existing, {
-        sessionId: params.sessionId,
-        id: clientMessageId,
-        text,
-      }, params.kind);
-      if (persistedState === 'accepted') return { id: clientMessageId, status: 'delivered' };
-      if (persistedState === 'dispatching') return { id: clientMessageId, status: 'outcome-unknown' };
-      if (persistedState === 'queued') {
-        throw new SessionDirectDeliveryError(params.sessionId, 'message already has a durable pending receipt');
-      }
-      if (persistedState === 'failed') {
-        throw new Error(`message ${clientMessageId} previously failed delivery`);
-      }
-      return { id: clientMessageId, status: persistedState };
+      return existingDirectMessageResult(params, existing, clientMessageId, text);
     }
 
-    const router = getSessionMessageRouter();
-    if (!router) {
-      throw new SessionDirectDeliveryError(params.sessionId, 'no session message router is installed');
-    }
-    params.signal?.throwIfAborted();
-    params.beforeAdmission?.();
-    const routedMessage = {
-      id: clientMessageId,
-      text,
-      kind: 'session-direct' as const,
-      ...(params.delivery ? { delivery: params.delivery } : {}),
-    };
-    const receipt = await (params.beforeAdmission
-      ? router(params.sessionId, routedMessage, params.signal, params.beforeAdmission)
-      : router(params.sessionId, routedMessage, params.signal));
+    const receipt = await routeLiveSessionMessage(params, clientMessageId, text);
     if (receipt.status === 'not-ready') {
       // The outbox keeps text only: a kept message with `delivery` would later go out the default way — into the
       // current turn, its key lost. So it is not kept; the sender is told now and sends it again.
@@ -676,80 +616,129 @@ async function sendMessageOnce(
     return { id: clientMessageId, status: 'delivered' };
   }
 
-  const status = await serialize(enqueueOperations, params.sessionId, async (): Promise<SendSessionMessageResult['status']> => {
-    const row = await readSession(params);
-    const integration = resolveSessionpageSessionIntegration(row.provider, 'tui');
-    if (integration.messageTransport === 'none') {
-      recordLocalSessionDeliveryFailureForTest({
-        sessionId: params.sessionId,
-        providerId: row.provider,
-        messageId: clientMessageId,
-        text,
-        error: `session ${params.sessionId} does not declare a session message transport`,
-      });
-      throw new Error(
-        `session ${params.sessionId} does not declare a session message transport`,
-      );
-    }
-    const accepted = readAcceptedMessage(clientMessageId);
-    if (accepted) {
-      const persistedState = receiptState(accepted, {
-        sessionId: params.sessionId,
-        id: clientMessageId,
-        text,
-      }, params.kind);
-      // 收据是 `dispatching` = 同一条消息此刻正在投递中。对**这次调用**来说结果确实还不知道，
-      // 所以照旧回 outcome-unknown（调用方的处置不变）。库里留的仍是 dispatching —— 界面靠这个
-      // 区别才不会把「正在投」画成「永远不知道了」。
-      if (persistedState === 'failed') throw new Error(`message ${clientMessageId} previously failed delivery`);
-      return persistedState === 'dispatching' ? 'outcome-unknown' : persistedState;
-    }
-    const pending = {
-      id: clientMessageId,
-      text,
-      kind: params.kind ?? 'ordinary',
-    };
-    const enqueue = enqueueSessionMessage(row.config, pending);
-    if (enqueue.config === row.config) return enqueue.status;
-
-    db.transaction((tx) => {
-      tx.insert(messages).values({
-        id: clientMessageId,
-        sessionId: params.sessionId,
-        content: text,
-        sender: 'user',
-        metadata: messageMetadata(params.kind, 'queued', undefined, params.sourceInput),
-      }).run();
-      if (params.personalPublication) queueNativeInput(params.personalPublication, params.sessionId, clientMessageId, new Date().toISOString(), tx);
-      tx.update(sessions)
-        .set({ config: enqueue.config })
-        .where(and(
-          eq(sessions.id, params.sessionId),
-          eq(sessions.projectId, params.projectId),
-        ))
-        .run();
-    });
-    return enqueue.status;
-  });
+  const status = await serialize(enqueueOperations, params.sessionId, () =>
+    enqueueSessionMessageOnce(params, clientMessageId, text),
+  );
 
   if (status === 'queued') {
     void drainSessionMessageOutbox(params).catch((error) => {
-      try {
-        persistFailedMessage(
-          params,
-          { id: clientMessageId, text, kind: params.kind ?? 'ordinary' },
-          error,
-        );
-      } catch (settlementError) {
-        log.error('session message drain failure could not be settled', {
-          sessionId: params.sessionId,
-          messageId: clientMessageId,
-          error: settlementError instanceof Error ? settlementError.message : String(settlementError),
-        });
-      }
+      settleMessageDrainFailure(params, clientMessageId, text, error);
     });
   }
   return { id: clientMessageId, status };
+}
+
+function existingDirectMessageResult(
+  params: SendSessionMessageParams,
+  existing: AcceptedMessageReceipt,
+  clientMessageId: string,
+  text: string,
+): SendSessionMessageResult {
+  const persistedState = receiptState(existing, params.sessionId, { id: clientMessageId, text }, params.kind);
+  if (persistedState === 'accepted') return { id: clientMessageId, status: 'delivered' };
+  if (persistedState === 'dispatching') return { id: clientMessageId, status: 'outcome-unknown' };
+  if (persistedState === 'queued') {
+    throw new SessionDirectDeliveryError(params.sessionId, 'message already has a durable pending receipt');
+  }
+  if (persistedState === 'failed') {
+    throw new Error(`message ${clientMessageId} previously failed delivery`);
+  }
+  return { id: clientMessageId, status: persistedState };
+}
+
+function routeLiveSessionMessage(params: SendSessionMessageParams, clientMessageId: string, text: string) {
+  const router = getSessionMessageRouter();
+  if (!router) {
+    throw new SessionDirectDeliveryError(params.sessionId, 'no session message router is installed');
+  }
+  params.signal?.throwIfAborted();
+  params.beforeAdmission?.();
+  const routedMessage = {
+    id: clientMessageId,
+    text,
+    kind: 'session-direct' as const,
+    ...(params.delivery ? { delivery: params.delivery } : {}),
+  };
+  return params.beforeAdmission
+    ? router(params.sessionId, routedMessage, params.signal, params.beforeAdmission)
+    : router(params.sessionId, routedMessage, params.signal);
+}
+
+async function enqueueSessionMessageOnce(
+  params: SendSessionMessageParams,
+  clientMessageId: string,
+  text: string,
+): Promise<SendSessionMessageResult['status']> {
+  const row = await readSession(params);
+  const integration = resolveSessionpageSessionIntegration(row.provider, 'tui');
+  if (integration.messageTransport === 'none') {
+    recordLocalSessionDeliveryFailureForTest({
+      sessionId: params.sessionId,
+      providerId: row.provider,
+      messageId: clientMessageId,
+      text,
+      error: `session ${params.sessionId} does not declare a session message transport`,
+    });
+    throw new Error(
+      `session ${params.sessionId} does not declare a session message transport`,
+    );
+  }
+  const accepted = readAcceptedMessage(clientMessageId);
+  if (accepted) {
+    const persistedState = receiptState(accepted, params.sessionId, { id: clientMessageId, text }, params.kind);
+    // 收据是 `dispatching` = 同一条消息此刻正在投递中。对**这次调用**来说结果确实还不知道，
+    // 所以照旧回 outcome-unknown（调用方的处置不变）。库里留的仍是 dispatching —— 界面靠这个
+    // 区别才不会把「正在投」画成「永远不知道了」。
+    if (persistedState === 'failed') throw new Error(`message ${clientMessageId} previously failed delivery`);
+    return persistedState === 'dispatching' ? 'outcome-unknown' : persistedState;
+  }
+  const pending = {
+    id: clientMessageId,
+    text,
+    kind: params.kind ?? 'ordinary',
+  };
+  const enqueue = enqueueSessionMessage(row.config, pending);
+  if (enqueue.config === row.config) return enqueue.status;
+
+  db.transaction((tx) => {
+    tx.insert(messages).values({
+      id: clientMessageId,
+      sessionId: params.sessionId,
+      content: text,
+      sender: 'user',
+      metadata: messageMetadata(params.kind, 'queued', undefined, params.sourceInput),
+    }).run();
+    if (params.personalPublication) queueNativeInput(params.personalPublication, params.sessionId, clientMessageId, new Date().toISOString(), tx);
+    tx.update(sessions)
+      .set({ config: enqueue.config })
+      .where(and(
+        eq(sessions.id, params.sessionId),
+        eq(sessions.projectId, params.projectId),
+      ))
+      .run();
+  });
+  return enqueue.status;
+}
+
+function settleMessageDrainFailure(
+  params: SendSessionMessageParams,
+  clientMessageId: string,
+  text: string,
+  error: unknown,
+): void {
+  try {
+    persistFailedMessage(
+      params,
+      { id: clientMessageId, text, kind: params.kind ?? 'ordinary' },
+      error,
+    );
+  } catch (settlementError) {
+    log.error('session message drain failure could not be settled', {
+      sessionId: params.sessionId,
+      messageId: clientMessageId,
+      error: settlementError instanceof Error ? settlementError.message : String(settlementError),
+    });
+  }
 }
 
 /** Project the pending local session-direct outbox into the host inbox reader. */
@@ -837,8 +826,8 @@ export async function drainAllSessionMessageOutboxes(): Promise<void> {
   const targets = rows.filter((row) => !row.archivedAt && row.runtime !== 'acp');
   await Promise.all(targets.map((row) => sessionBootTasks.run('outbox-drain', row.id, async () => {
     try {
-      const task = db.select({ config: sessions.config }).from(sessions).where(eq(sessions.id, row.id)).get();
-      if (!task?.config || !nextPendingSessionMessage(task.config)) return;
+      const session = db.select({ config: sessions.config }).from(sessions).where(eq(sessions.id, row.id)).get();
+      if (!session?.config || !nextPendingSessionMessage(session.config)) return;
       await drainSessionMessageOutbox({ projectId: row.projectId, sessionId: row.id });
     } catch (error) {
       // Archival may win after selection; this is not a boot failure. Restore owns the next drain.
@@ -868,9 +857,9 @@ export function claimInterruptedDispatches(): number {
   let claimed = 0;
   for (const row of rows) {
     const result = sessionBootTasks.runSync('dispatch-recovery', row.id, () => db.transaction((tx) => {
-      let taskClaimed = 0;
-      const task = tx.select({ config: sessions.config }).from(sessions).where(eq(sessions.id, row.id)).get();
-    for (const messageId of (task?.config?.messageOutbox ?? []).filter((message) => message.state === 'dispatching').map((message) => message.id)) {
+      let sessionClaimed = 0;
+      const session = tx.select({ config: sessions.config }).from(sessions).where(eq(sessions.id, row.id)).get();
+    for (const messageId of (session?.config?.messageOutbox ?? []).filter((message) => message.state === 'dispatching').map((message) => message.id)) {
       const [receipt] = tx
         .select({ id: messages.id, metadata: messages.metadata })
         .from(messages)
@@ -887,9 +876,9 @@ export function claimInterruptedDispatches(): number {
         .set({ metadata: JSON.stringify({ ...parsed, state: 'outcome-unknown' }) })
         .where(eq(messages.id, messageId))
         .run();
-      taskClaimed += 1;
+      sessionClaimed += 1;
     }
-      return taskClaimed;
+      return sessionClaimed;
     }));
     claimed += result ?? 0;
   }

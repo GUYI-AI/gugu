@@ -80,8 +80,8 @@ describe('connectStdioAcpV2', () => {
   it('yields between decoded messages from one stdout chunk while preserving notification order', async () => {
     const stdin = new PassThrough(), stdout = new PassThrough();
     const received: unknown[] = [];
-    let seenByOtherTask: number | undefined;
-    let otherTask: Promise<void> | undefined;
+    let seenByOtherSession: number | undefined;
+    let otherSession: Promise<void> | undefined;
     stdin.on('data', bytes => {
       const request = JSON.parse(bytes.toString());
       if (request.method === 'initialize') stdout.write(JSON.stringify({ jsonrpc: '2.0', id: request.id,
@@ -93,7 +93,7 @@ describe('connectStdioAcpV2', () => {
     const api = connectStdioAcpV2({ stdin, stdout }, () => ({
       sessionEvent: ({ trace }) => {
         received.push(trace);
-        if (received.length === 1) otherTask = new Promise(resolve => setImmediate(() => { seenByOtherTask = received.length; resolve(); }));
+        if (received.length === 1) otherSession = new Promise(resolve => setImmediate(() => { seenByOtherSession = received.length; resolve(); }));
       },
       requestPermission: async () => ({ outcome: { outcome: 'cancelled' } }),
     }));
@@ -104,8 +104,8 @@ describe('connectStdioAcpV2', () => {
     try {
       await api.loadSession!({ sessionId: 's1', cwd: '/w', mcpServers: [] });
       expect(received).toHaveLength(100); // The resume reply cannot overtake its preceding updates.
-      await otherTask;
-      expect(seenByOtherTask).toBeLessThan(100);
+      await otherSession;
+      expect(seenByOtherSession).toBeLessThan(100);
       expect(received).toEqual(updates);
     } finally { clock.mockRestore(); stdout.end(); stdin.end(); }
   });

@@ -6,8 +6,7 @@ import { readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { beforeEach, describe, expect, test, vi } from 'vitest'
-import { HANDED_CHAT_FORMAT, handedIds } from '../../../../apps/desktop/electron/session/main/core/extensions/extension-programs'
-import { expectedVersionOf, replacedSinceError } from '../../../../apps/desktop/src/session/shared/extensions/app-files-core'
+import { HANDED_CHAT_FORMAT, handedIds } from '../../../../apps/desktop/electron/session/main/core/apps/app-programs'
 import { savedFileName } from '../../../../apps/desktop/src/session/shared/extensions/app-runtime-protocol'
 import { guguLink, linkTargetOf } from '@gugu/core/shared/ui/guguLink'
 
@@ -23,7 +22,7 @@ const by = { id: 'user:22222222-2222-4222-8222-222222222222', name: 'Kip', kind:
 const entry = (id: string, name: string, type: string, more: Record<string, unknown> = {}) => {
   const file = {
     id, chat: CHAT, name, type, contentType: type === 'json' ? 'application/json' : type === 'binary' ? 'application/pdf' : 'text/markdown',
-    size: 10, version: 1, createdBy: by, updatedAt: '2026-10-11T00:00:00Z', sourceMessageIds: [], ...more,
+    size: 10, createdBy: by, updatedAt: '2026-10-11T00:00:00Z', sourceMessageIds: [], ...more,
   }
   return { ...file, savedName: savedFileName(file) }
 }
@@ -74,17 +73,6 @@ beforeEach(() => {
         return [entry('0d000000-0000-4000-8000-00000000000a', file.name, binary ? 'binary' : 'text', binary ? { contentType: 'application/octet-stream' } : {})]
       },
       rename: async (ref: unknown, name: string) => (calls.push(['rename', ref, name]), entry(DOC, name, 'text')),
-      // The folder's own version check (app-files-core, #7174), its functions not a copy of them; the fake only knows
-      // which version the file is at. In the order files.replace asks: a version first, then the kind of file.
-      replace: async (ref: { id: string }, blob: Blob, options?: { expectedVersion?: number }) => {
-        calls.push(['replace', ref, new Uint8Array(await blob.arrayBuffer()), options])
-        const expected = expectedVersionOf(options?.expectedVersion)
-        if (ref.id === DOC) throw coded('invalid', 'notes.md is a live text file: change it through files.open, it is never replaced', 'live-text-file')
-        const pdf = ENTRIES.find((candidate) => candidate.id === PDF)!
-        if (pdf.version !== expected) throw replacedSinceError(pdf.name, pdf.version, expected)
-        pdf.version += 1
-        return { ...pdf }
-      },
       remove: async (ref: unknown) => calls.push(['remove', ref]),
     },
   })
@@ -123,7 +111,7 @@ describe('the folder\'s tools as tools.js gives them', () => {
     expect(calls[0]).toEqual(['list', { chat: CHAT }])
     expect(all).toMatchObject({ chat_id: CHAT, documents: 2, files: 1, total: 3, rows: '1-3', next: null })
     expect(all.items[0]).toEqual({
-      id: DOC, name: 'notes [v2].md', path: undefined, metadata: {}, type: 'text', size: 10, version: 1, by, updated_at: '2026-10-11T00:00:00Z',
+      id: DOC, name: 'notes [v2].md', path: undefined, metadata: {}, type: 'text', size: 10, by, updated_at: '2026-10-11T00:00:00Z',
       link: `[notes &#91;v2&#93;.md](gugu-file://${DOC})`,
     })
     expect(await list!.run({ chat_id: CHAT, rows: '2' })).toMatchObject({ total: 3, rows: '1-2', next: '3-4' })
@@ -131,6 +119,9 @@ describe('the folder\'s tools as tools.js gives them', () => {
     expect(((await list!.run({ chat_id: CHAT, kind: 'file' })) as { items: { id: string }[] }).items.map((item) => item.id)).toEqual([PDF])
     expect(((await list!.run({ chat_id: CHAT, kind: 'document', name: 'PRICE' })) as { items: { id: string }[] }).items.map((item) => item.id)).toEqual([SHEET])
     await expect(list!.run({ chat_id: CHAT, rows: 'all' })).rejects.toThrow(/rows takes "20" or "21-40"/)
+    // A file that refuses every change says so; a writable one carries no read_only at all (the DOC row above).
+    ENTRIES[2] = entry(PDF, 'deck.pdf', 'binary', { readOnly: true })
+    expect(((await list!.run({ chat_id: CHAT, kind: 'file' })) as { items: Record<string, unknown>[] }).items[0]).toMatchObject({ id: PDF, read_only: true })
   })
 
   // chat_id 的说明请 agent 给「the number people see」:agent 照着传 JSON 数字 211178(A/B 10-12)。那个数要在网关里变成
@@ -157,16 +148,17 @@ describe('the folder\'s tools as tools.js gives them', () => {
     expect(calls).toHaveLength(1)
   })
 
-  // Content goes in with file_put (a file on this computer, its next version from the version downloaded): edit renames
-  // and moves, and says where a content change goes instead.
+  // Content goes in with file_put (a file on this computer, replacing the file downloaded): edit renames and moves, and
+  // says where a content change goes instead; read_only is fixed when a file is made.
   test('edit: name renames it; old/new or path is not edit\'s any more and says file_put, before the folder is asked', async () => {
     const { edit } = await tools()
     expect(await edit!.run({ item_id: DOC, name: ' plan.md ' })).toMatchObject({ renamed: { id: DOC, name: 'plan.md' } })
     expect(calls.at(-1)).toEqual(['rename', { id: DOC }, 'plan.md'])
     const asked = calls.length
-    for (const args of [{ old: '## Two', new: '## Second' }, { path: '/tmp/deck-v2.pdf', expected_version: 1 }]) {
-      await expect(edit!.run({ item_id: DOC, ...args })).rejects.toThrow(/^edit renames and moves only\. To change what is in a file: message_download_file, change your copy, then file_put it back/)
+    for (const args of [{ old: '## Two', new: '## Second' }, { path: '/tmp/deck-v2.pdf' }]) {
+      await expect(edit!.run({ item_id: DOC, ...args })).rejects.toThrow(/^edit renames and moves only\. To change what is in a file: download_file, change your copy, then file_put it back/)
     }
+    await expect(edit!.run({ item_id: DOC, name: 'plan.md', read_only: false })).rejects.toThrow(/^read_only is fixed when a file is made and never changes\. For a writable copy of a read-only file: download_file, then file_put your copy as a new file$/)
     expect(calls).toHaveLength(asked)
     const params = Object.keys(edit!.inputSchema.properties).sort()
     expect(params).toEqual(['item_id', 'item_ids', 'name'])

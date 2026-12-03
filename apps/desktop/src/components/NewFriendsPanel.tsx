@@ -133,11 +133,12 @@ function GroupJoinRequestItem({ request, onDecided }: { request: ManagedGroupJoi
   const [loading, setLoading] = useState(false)
   const [open, setOpen] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const requester = identitiesById[request.requester_user_id]
-  const requestedBy = request.requested_by_user_id ? identitiesById[request.requested_by_user_id] : undefined
+  const identityFor = (id: string) => Object.hasOwn(identitiesById, id) ? identitiesById[id] : undefined
+  const requester = identityFor(request.requester_user_id)
   const groupName = useGroupDisplayName(request.group)
-  const joinLine = request.requester_type === 'agent' && request.requested_by_user_id
-    ? t('groupJoinRequests.agentRequestedBy', { owner: resolveOrLoud(requestedBy?.display_name, `agent join requested by ${request.requested_by_user_id}`), group: groupName })
+  const agentRequest = request.requester_type === 'agent' && request.requested_by_user_id
+  const joinLine = agentRequest
+    ? t('groupJoinRequests.agentRequestedBy', { owner: resolveOrLoud(identityFor(agentRequest)?.display_name, `agent join requested by ${agentRequest}`), group: groupName })
     : t('groupJoinRequests.wantsToJoin', { group: groupName })
   const note = request.message?.trim() || null
   const status = request.status === 'pending' ? null : t(request.status === 'accepted' ? 'groupJoinRequests.statusAccepted' : 'groupJoinRequests.statusRejected')
@@ -158,35 +159,33 @@ function GroupJoinRequestItem({ request, onDecided }: { request: ManagedGroupJoi
     }
   }
 
-  return (
-    <div data-testid="group-join-request" data-join-request-id={request.id}>
-      <RequestRow
-        avatar={<Avatar name={requester?.display_name ?? ''} avatarUrl={requester?.avatar ?? null} seed={request.requester_user_id} size="sm" isAgent={request.requester_type === 'agent'} />}
-        name={resolveOrLoud(requester?.display_name, `group join requester ${request.requester_user_id}`)}
-        sub={note ? `${joinLine}: ${note}` : joinLine}
-        status={status}
-        onOpen={() => setOpen(true)}
-        selected={open}
-        loading={loading}
-        onAccept={() => { void decide(true) }}
-        onReject={() => { void decide(false) }}
-        acceptLabel={t('friendRequests.accept')}
-        rejectLabel={t('groupJoinRequests.reject')}
-        acceptData={{ 'data-testid': 'group-join-request-accept' }}
-        rowData={{ 'data-request-status': request.status }}
+  return <div data-testid="group-join-request" data-join-request-id={request.id}>
+    <RequestRow
+      avatar={<Avatar name={requester?.display_name ?? ''} avatarUrl={requester?.avatar ?? null} seed={request.requester_user_id} size="sm" isAgent={request.requester_type === 'agent'} />}
+      name={resolveOrLoud(requester?.display_name, `group join requester ${request.requester_user_id}`)}
+      sub={note ? `${joinLine}: ${note}` : joinLine}
+      status={status}
+      onOpen={() => setOpen(true)}
+      selected={open}
+      loading={loading}
+      onAccept={() => { void decide(true) }}
+      onReject={() => { void decide(false) }}
+      acceptLabel={t('friendRequests.accept')}
+      rejectLabel={t('groupJoinRequests.reject')}
+      acceptData={{ 'data-testid': 'group-join-request-accept' }}
+      rowData={{ 'data-request-status': request.status }}
+    />
+    {error ? <div role="alert" style={styleRowError}>{error}</div> : null}
+    {open && requester ? (
+      <RequestDetailSheet
+        peer={requester}
+        context={joinLine}
+        message={note}
+        onClose={() => setOpen(false)}
+        footer={<DetailFooter status={status} loading={loading} onAccept={() => { void decide(true) }} onReject={() => { void decide(false) }} acceptLabel={t('friendRequests.accept')} rejectLabel={t('groupJoinRequests.reject')} />}
       />
-      {error ? <div role="alert" style={styleRowError}>{error}</div> : null}
-      {open && requester ? (
-        <RequestDetailSheet
-          peer={requester}
-          context={joinLine}
-          message={note}
-          onClose={() => setOpen(false)}
-          footer={<DetailFooter status={status} loading={loading} onAccept={() => { void decide(true) }} onReject={() => { void decide(false) }} acceptLabel={t('friendRequests.accept')} rejectLabel={t('groupJoinRequests.reject')} />}
-        />
-      ) : null}
-    </div>
-  )
+    ) : null}
+  </div>
 }
 
 // ── Back chevron icon ─────────────────────────────────────────────────────────
@@ -320,8 +319,9 @@ export function NewFriendsPanel({ onOpenGroupChat, onBack }: { onOpenGroupChat?:
         {kinds.map((kind) => (
           <section key={kind.key} data-request-kind={kind.key}>
             <SectionLabel className="!mt-4">{kind.label} · {kind.count}</SectionLabel>
-            {/* Rows end in their actions (Accept / Ignore): stop short of the drawer that floats over the right side, open or not, so nothing reflows. */}
-            <div className="flex max-w-[min(720px,calc(100%-var(--contacts-drawer-w,0px)))] flex-col">{kind.body}</div>
+            {/* Rows take the card's full width (the modal already caps it). The open drawer may float over a row's actions;
+                that row's actions are in the drawer's footer too. */}
+            <div className="flex flex-col">{kind.body}</div>
           </section>
         ))}
         {kinds.length === 0 && requestsStatus === 'loading' ? (
@@ -357,11 +357,9 @@ export function NewFriendsPanel({ onOpenGroupChat, onBack }: { onOpenGroupChat?:
       {/* Header — prototype .reqview-head (lines 789, 236–237) */}
       <div className={requestHeadClass}>
         {/* 返回 chevron — prototype #req-back; mobile-only (@@@1944) */}
-        {onBack ? (
-          <button className={requestBackButtonClass} aria-label={t('common.back')} onClick={onBack}>
-            <BackChevron />
-          </button>
-        ) : null}
+        <button className={requestBackButtonClass} aria-label={t('common.back')} onClick={onBack}>
+          <BackChevron />
+        </button>
         {t('friendRequests.title')}
       </div>
 

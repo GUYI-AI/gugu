@@ -38,6 +38,8 @@ vi.mock('@renderer/localization/use-session-messages', () => ({
 }));
 
 const { AgentSignInModal } = await import('./AgentSignInModal');
+// app-state-ref is bound when app-state loads; this import loaded app-state only through modules that read the ref.
+await import('@renderer/lib/stores/app-state');
 
 describe('AgentSignInModal 几步依次登(#6335)', () => {
   let dom: JSDOM;

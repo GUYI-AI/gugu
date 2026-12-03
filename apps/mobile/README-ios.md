@@ -36,4 +36,4 @@ The project adopts UIKit's scene lifecycle, required by the iOS 27 SDK. The WebV
 
 ## Device declaration
 
-`TARGETED_DEVICE_FAMILY = 1` declares an iPhone app, usable in iPad compatibility mode. `UIRequiredDeviceCapabilities` is absent: there is no telephony or SMS requirement. The deployment target is iOS 15; runtime verification is reported separately from this declaration.
+`TARGETED_DEVICE_FAMILY = "1,2"` declares a native iPhone and iPad app; `UISupportedInterfaceOrientations~ipad` allows all four iPad orientations. `UIRequiredDeviceCapabilities` is absent: there is no telephony or SMS requirement. The deployment target is iOS 15; runtime verification is reported separately from this declaration.

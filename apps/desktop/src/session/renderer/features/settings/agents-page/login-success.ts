@@ -14,7 +14,7 @@ import type { AuthStatusModelState } from '@gugu/session-core/workspace-server/a
  *
  * 判的其实是「上一次探测的结论」,不是「这次登录的结果」。⇒ 抽成一个纯函数,让这件事可判。
  */
-export type LoginAttemptProgress = {
+type LoginAttemptProgress = {
   /**
    * 挂载那一刻的那一次读数已经过去了。
    *

@@ -9,22 +9,22 @@ import { Button } from '@/components/ui/Button'
 import { IconButton } from '@/components/ui/IconButton'
 import { SectionLabel } from '@/components/ui/SectionLabel'
 import { ChevronDown, ChevronRight, Plus } from '@/lib/icons'
-import { useAssistantName } from '@/hooks/useAssistantHomeLabel'
+import { useCloudComputerName } from '@/hooks/useCloudComputerName'
 import { useDevicesStore } from '@/store/devicesContext'
-import { deviceSessionsOf, directoryRows, useLiveDeviceSessions } from '@/session/shared/remote-sessions/session-directory'
+import { deviceSessionsOf, directoryRows, useLiveDeviceSessions } from '@/session/renderer/lib/remote-sessions/session-directory'
 import { translateSessionMessage } from '@/session/renderer/localization/locale-store'
 import { AgentWatchNote, AgentWatchScreen } from '../../components/session-watch/AgentWatchChrome'
 import { ConnectionStatus } from '@/components/connection/ConnectionStatus'
 import { DropdownMenu } from '@/components/ui/Menu'
 import { type SessionMenuTarget, SessionActions, SessionRow } from '../../components/session-watch/SessionsPage'
-import { assistantGroupIds, locateSession, projectSectionKey, sectionProjects, sessionSections, type SessionNode, type SessionSection } from './session-sections'
+import { cloudComputerGroupIds, locateSession, projectSectionKey, sectionProjects, sessionSections, type SessionNode, type SessionSection } from './session-sections'
 import { useMachineLabel } from '../../components/session-watch/useMachineLabel'
 import { accountProjectsStore } from '@/session/renderer/features/projects/stores/account-projects-store'
 import { directoryMachines, visibleMachines } from '../../components/session-watch/machine-list'
 import { DeviceDirectoryRetry } from '../../components/session-watch/DeviceDirectoryRetry'
 import { PhoneHostSetupEntry } from '../../components/session-watch/PhoneHostSetupEntry'
 import { platform } from '@/platform'
-import '../../components/session-watch/task-flow-catalog'
+import '../../components/session-watch/session-flow-catalog'
 import { takeLegacyInterface, useInterface } from '@/lib/viewStateTable'
 
 // 折叠与「展开显示」只是本机的阅读偏好。键是格(`project|项目群`,没绑群的 `机器|项目`)与父会话 id,全局唯一,所以一份就够。
@@ -102,7 +102,7 @@ export const ProjectsPage = observer(function ProjectsPage({
   const { devices: allDevices, phones, loading: devicesLoading, error: devicesError } = useDevicesStore()
   const devices = useMemo(() => [...new Map([...(phones ?? []), ...allDevices].map((device) => [device.device_id, device])).values()], [allDevices, phones])
   const live = useLiveDeviceSessions()
-  const assistantName = useAssistantName()
+  const cloudName = useCloudComputerName()
   const { label: machineLabel, isHome } = useMachineLabel()
 
   const machines = useMemo(() => directoryMachines(devices, isHome), [devices, isHome])
@@ -111,9 +111,7 @@ export const ProjectsPage = observer(function ProjectsPage({
   const homeIds = useMemo(() => new Set(devices.filter((device) => isHome(device)).map((device) => device.device_id)), [devices, isHome])
   const deviceOf = useMemo(() => new Map(devices.map((device) => [device.device_id, device])), [devices])
   const rows = useMemo(() => directoryRows(devices, live), [devices, live])
-  // The phone never knows the (retired) assistant: its sessions are listed like any.
-  const assistantId = null
-  const groupIds = useMemo(() => assistantGroupIds(rows, assistantId, homeIds), [rows, assistantId, homeIds])
+  const groupIds = useMemo(() => cloudComputerGroupIds(rows, homeIds), [rows, homeIds])
   // 一个本地项目属于账号上哪个项目,只读 accountProjectsStore(桌面侧栏同一份):同一个项目的各台机器并成一格,格名 = 项目名。
   const accountList = accountProjectsStore.projects
   const sectionMachines = useMemo(
@@ -142,16 +140,16 @@ export const ProjectsPage = observer(function ProjectsPage({
   const [sessionMenu] = useState(() => DropdownMenu.createHandle<SessionMenuTarget>())
 
   // Read during every observer render: React's useMemo cannot track MobX presence dependencies.
-  const sections = sessionSections(sectionMachines, rows, { assistantId, homeIds }, { expanded: moreOpen, online })
+  const sections = sessionSections(sectionMachines, rows, homeIds, { expanded: moreOpen, online })
 
   // 定位到已显示的行;目标被手动收起时,滚到可见的祖先或分区头。
   const bodyRef = useRef<HTMLDivElement>(null)
   const located = useMemo(() => {
     if (!reveal) return null
-    const all = sessionSections(sectionMachines, rows, { assistantId, homeIds }, { expanded: ALL_OPEN, online })
+    const all = sessionSections(sectionMachines, rows, homeIds, { expanded: ALL_OPEN, online })
     if ('projectId' in reveal) { const section = all.find((item) => item.projectIds.includes(reveal.projectId)); return section ? { section, ancestors: [] } : null }
     return locateSession(all, reveal.sessionId)
-  }, [reveal, sectionMachines, rows, assistantId, homeIds, online])
+  }, [reveal, sectionMachines, rows, homeIds, online])
   const revealed = useRef<typeof reveal>(undefined)
   const [scrollTarget, setScrollTarget] = useState<{ attribute: string; id: string } | null>(null)
   useEffect(() => {
@@ -192,7 +190,7 @@ export const ProjectsPage = observer(function ProjectsPage({
   }
   const sectionKeyOf = (deviceId: string, projectId: string): string =>
     projectSectionKey(deviceId, projectId, projectOf(deviceId, projectId)?.chatId)
-  const launchedBy = translateSessionMessage('sidebar.launchedByAssistant', { name: assistantName })
+  const launchedBy = translateSessionMessage('sidebar.launchedByAssistant', { name: cloudName })
   const manyMachines = machines.length > 1
   const twins = nameTwinIds(sections.flatMap((section) => (section.project ? [{ id: section.key, name: section.project.name }] : [])))
   /**
@@ -333,10 +331,10 @@ export const ProjectsPage = observer(function ProjectsPage({
         const machine = section.deviceId ? deviceOf.get(section.deviceId) : undefined
         const heading = section.pinned
           ? t('agentWatch.sessions.pinned')
-          : section.assistant
-            ? assistantName
+          : section.cloudComputer
+            ? cloudName
             : section.project?.name ?? t('agentWatch.sessions.tasks')
-        const noteDevice = section.assistant ? (onHome(section.roots) ? homeDevice : undefined) : machine
+        const noteDevice = section.cloudComputer ? (onHome(section.roots) ? homeDevice : undefined) : machine
         return (
           <div
             key={key}
@@ -345,7 +343,7 @@ export const ProjectsPage = observer(function ProjectsPage({
             data-project-id={section.project?.id}
             data-section-key={key}
             data-collapsed={isCollapsed ? 'true' : 'false'}
-            data-assistant={section.assistant ? 'true' : undefined}
+            data-cloud-computer={section.cloudComputer ? 'true' : undefined}
           >
             <SectionLabel
               interactive

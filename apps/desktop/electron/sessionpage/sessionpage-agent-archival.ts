@@ -5,7 +5,8 @@ import { archiveAgents, listAgents, restoreArchivedAgents, type LocalAgentRecord
 import { atomicWriteText, resolveGuguHome } from '@gugu/core/local/state/paths'
 import { agentSessionArchivalRevision, syncAgentSessionArchival, type AgentSessionArchivalOperation } from '@gugu/core/cloud/sessionArchival'
 import type { SessionArchivalState } from '@gugu/core/shared/sessionArchival'
-import { cacheString, OWNER_CACHE_KEY, SESSION_CACHE_KEY, PARKED_SESSION_CACHE_KEY } from './emdash-agent-provisioning'
+import { OWNER_CACHE_KEY, SESSION_CACHE_KEY, PARKED_SESSION_CACHE_KEY } from './emdash-agent-provisioning'
+import { cacheString } from './roster-cache'
 import { createLogger } from '../lib/logger'
 
 interface SyncedAgent {

@@ -28,14 +28,9 @@ import {
 } from '@shared/core/session-timeline/sessionTimelineEvents';
 import { createRPCController, withSender } from '@shared/lib/ipc/rpc';
 import * as create from './create-session';
-import type { SessionCreateAttachmentDraftRequest, SessionAdmitCreatedAttachmentsRequest } from '@gugu/session-core/session-record/creation-attachment-protocol';
 import { createSkills } from '../agents/create-skills';
 import * as service from './service';
-import { prefetchFiles } from './turn-files';
 import { markNativeConversationVisible, nativeConversationUnread, nativeOwnerNotificationUnread } from '../sessions/session-conversation-read';
-import { readTaskExchanges, watchTaskExchanges, unwatchTaskExchanges } from './task-exchanges';
-import type { TaskExchangeRequest } from '@shared/core/sessions/task-collaboration';
-import { taskExchangeChannel } from '@shared/core/session-timeline/sessionTimelineEvents';
 
 /**
  * 会话时间线的口:本机窗口、别的电脑、手机问的都是这一张(经会话页宿主那条线;别的机器上走 `taskhost.*`)。
@@ -46,11 +41,11 @@ import { taskExchangeChannel } from '@shared/core/session-timeline/sessionTimeli
  *
  * `trim`:调用方要「过长的工具内容裁掉」的那一份(手机)。桌面不给,一个字都不裁。
  */
-const owned = new Map<number, { timeline: Set<string>; sessions: Set<string>; exchanges: Set<string> }>();
+const owned = new Map<number, { timeline: Set<string>; sessions: Set<string> }>();
 
 function ownedBy(sender: number) {
   let entry = owned.get(sender);
-  if (!entry) owned.set(sender, (entry = { timeline: new Set(), sessions: new Set(), exchanges: new Set() }));
+  if (!entry) owned.set(sender, (entry = { timeline: new Set(), sessions: new Set() }));
   return entry;
 }
 
@@ -61,7 +56,6 @@ export function releaseSubscriptionsOf(sender: number): void {
   owned.delete(sender);
   for (const id of entry.timeline) service.unsubscribe(id);
   for (const id of entry.sessions) service.unsubscribeSessions(id);
-  for (const id of entry.exchanges) unwatchTaskExchanges(`${sender}:${id}`);
 }
 
 /**
@@ -81,30 +75,6 @@ function trimmed<T>(result: service.SessionTimelineResult<T>, trim: boolean | un
 }
 
 export const sessionTimelineController = createRPCController({
-  // Attachment identity/resolver dependencies are needed only by these two verbs, not every timeline read.
-  sessionCreateAttachmentDraft: async (input: SessionCreateAttachmentDraftRequest) =>
-    (await import('./creation-attachment-production')).createAttachmentDraft(input),
-  sessionAdmitCreatedAttachments: async (input: SessionAdmitCreatedAttachmentsRequest) =>
-    (await import('./creation-attachment-production')).admitCreatedAttachments(input),
-  prefetchFiles,
-  taskExchanges: (input: TaskExchangeRequest) => readTaskExchanges(input),
-  taskExchangesSubscribe: withSender(async (sender: number, input: TaskExchangeRequest & { subscriptionId: string }) => {
-    const page = readTaskExchanges(input);
-    let cursor = page.cursor;
-    ownedBy(sender).exchanges.add(input.subscriptionId);
-    watchTaskExchanges(`${sender}:${input.subscriptionId}`, input, () => {
-      let next;
-      do {
-        next = readTaskExchanges({ ...input, after: cursor });
-        cursor = next.cursor;
-        events.emit(taskExchangeChannel, next, input.subscriptionId);
-      } while (next.hasMore);
-    });
-    return page;
-  }),
-  taskExchangesUnsubscribe: withSender(async (sender: number, { subscriptionId }: { subscriptionId: string }) => {
-    if (owned.get(sender)?.exchanges.delete(subscriptionId)) unwatchTaskExchanges(`${sender}:${subscriptionId}`);
-  }),
   sessionsList: async () => service.listSessions(),
   sessionOfAgent: (agentUserId: string) => service.sessionOfAgent(agentUserId),
   sessionNativeAttachment: service.nativeAttachment,

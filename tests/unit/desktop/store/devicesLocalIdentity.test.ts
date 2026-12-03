@@ -6,12 +6,13 @@ import { followRendererSession, queryClient } from '../../../../apps/desktop/src
 import type { Device } from '@gugu/core/shared/types/chat'
 import { MIN_SERVER_PROTOCOL } from '@gugu/core/cloud/serverMachineHealth'
 import { applyUpgradeEvent, sshLinkProblems } from '../../../../apps/desktop/src/lib/sshLinkChannel'
-import { SSH_LINK_CHANNELS } from '../../../../apps/desktop/src/lib/sshLink'
+import { SSH_LINK_CHANNELS } from '../../../../apps/desktop/shared/ssh-link'
 import { DevicesProvider } from '../../../../apps/desktop/src/store/devices'
 import { useDevicesStore } from '../../../../apps/desktop/src/store/devicesContext'
 import { writeCachedDevices } from '../../../../apps/desktop/src/store/devicesCache'
 import { LocalDeviceUnidentifiedError } from '../../../../apps/desktop/src/lib/localDeviceIdentity'
 import { createNode, createReactHarness } from '../../../support/testHarness'
+import type { ChatContextValue } from '../../../../apps/desktop/src/store/chatContext'
 // The devices read loads its module on first use: loaded here, so its answer lands inside the render's act whatever
 // the machine's load (a first import outlasting act made React warn, which this cell reads as a failure).
 await import('../../../../apps/desktop/src/store/devicesRead')
@@ -20,17 +21,19 @@ await import('../../../../apps/desktop/src/store/devicesRead')
 
 const mocks = vi.hoisted(() => ({
   listDevices: vi.fn(),
+  listMyDeviceProjects: vi.fn(async (_deviceIds?: readonly string[]) => []),
+  subscribeAccountRevision: vi.fn<ChatContextValue['subscribeAccountRevision']>(() => () => undefined),
   // The account project list also re-reads on identification (it subscribes itself): every subscriber is kept.
   identified: new Set<() => void>(),
 }))
 
 vi.mock('../../../../apps/desktop/src/store/auth', () => ({ useAuth: () => ({ user: { id: 'account-a' } }) }))
 vi.mock('../../../../apps/desktop/src/lib/chat', () => ({ chatService: { listDevices: mocks.listDevices } }))
-// The assistant marker's resubscription watch (myAssistant, signal tier) rides the account's private bus: no socket in a unit test.
-vi.mock('../../../../apps/desktop/src/lib/myAssistant', () => ({ useMyAssistant: () => ({ state: 'value', value: { agentId: null, provisionDeviceId: null }, stale: false, error: null }) }))
-vi.mock('../../../../apps/desktop/src/lib/deviceProjects', () => ({ listMyDeviceProjects: async () => [], listMyAccountProjects: async () => [] }))
+// The assistant marker's resubscription watch (retiredAssistant, signal tier) rides the account's private bus: no socket in a unit test.
+vi.mock('../../../../apps/desktop/src/lib/retiredAssistant', async (importOriginal) => ({ ...(await importOriginal<object>()), useRetiredAssistant: () => ({ state: 'value', value: { agentId: null, provisionDeviceId: null }, stale: false, error: null }) }))
+vi.mock('../../../../apps/desktop/src/lib/deviceProjects', () => ({ listMyDeviceProjects: mocks.listMyDeviceProjects, listMyAccountProjects: async () => [] }))
 vi.mock('../../../../apps/desktop/src/store/chatContext', () => ({
-  useChatStore: () => ({ subscribeAccountRevision: () => () => undefined }),
+  useChatStore: () => ({ subscribeAccountRevision: mocks.subscribeAccountRevision }),
 }))
 vi.mock('../../../../apps/desktop/src/platform', async (importOriginal) => {
   const original = await importOriginal<typeof import('../../../../apps/desktop/src/platform')>()
@@ -60,6 +63,15 @@ function Probe() {
   return null
 }
 
+function emitDeviceRevision(deviceId: string, kind: 'row' | 'projects') {
+  const subscriptions = mocks.subscribeAccountRevision.mock.calls.filter(([events]) =>
+    typeof events === 'string' ? events === 'device_changed' : events.includes('device_changed'))
+  expect(subscriptions.length).toBeGreaterThan(0)
+  return Promise.all(subscriptions.map(([, listener]) => listener([
+    { revision: '1', event: 'device_changed', payload: { device_id: deviceId, kind, tombstone: false } },
+  ])))
+}
+
 /**
  * Beta 1040: on every start the first device read ran before the local host had the sign-in, came back with this
  * computer's row unmarked, and the session page took that row for another, offline computer — whose "projects" were
@@ -75,6 +87,8 @@ describe('DevicesProvider', () => {
     localStorage.clear()
     seen = []
     mocks.identified.clear()
+    mocks.subscribeAccountRevision.mockClear()
+    mocks.listMyDeviceProjects.mockReset().mockResolvedValue([])
     harness = createReactHarness()
     consoleError = vi.spyOn(console, 'error').mockImplementation(() => {})
   })
@@ -101,6 +115,38 @@ describe('DevicesProvider', () => {
     await act(async () => { mocks.identified.forEach((listener) => listener()); await Promise.resolve() })
     await vi.waitFor(() => expect(mocks.listDevices).toHaveBeenCalledTimes(2))
     expect(seen.find((row) => row.device_id === 'this-mac')).toMatchObject({ is_current_device: true, label: 'renamed-mac' })
+  })
+
+  it('rereads only the device row named by a row revision and leaves other rows intact', async () => {
+    mocks.listDevices.mockReset().mockResolvedValue([device('changed'), device('kept')])
+    await harness.render(createNode(DevicesProvider, {}, createNode(Probe)))
+    await vi.waitFor(() => expect(seen.map(row => row.device_id).sort()).toEqual(['changed', 'kept']))
+
+    mocks.listDevices.mockReset().mockResolvedValue([device('changed', { label: 'new label' }), device('unrequested')])
+    mocks.listMyDeviceProjects.mockClear()
+    await act(async () => {
+      await emitDeviceRevision('changed', 'row')
+    })
+    expect(mocks.listDevices).toHaveBeenCalledExactlyOnceWith({ includePhones: true, deviceIds: ['changed'] })
+    expect(mocks.listMyDeviceProjects).not.toHaveBeenCalled()
+    expect(seen.map(row => [row.device_id, row.label]).sort()).toEqual([['changed', 'new label'], ['kept', 'kept']])
+  })
+
+  it('marks only the failed device project reading stale and returns its failure to the revision listener', async () => {
+    mocks.listDevices.mockReset().mockResolvedValue([device('stale-projects'), device('kept')])
+    await harness.render(createNode(DevicesProvider, {}, createNode(Probe)))
+    await vi.waitFor(() => expect(seen).toHaveLength(2))
+
+    const failure = new Error('project read failed')
+    mocks.listDevices.mockClear()
+    mocks.listMyDeviceProjects.mockReset().mockRejectedValueOnce(failure)
+    await act(async () => {
+      await expect(emitDeviceRevision('stale-projects', 'projects')).rejects.toBe(failure)
+    })
+    expect(mocks.listMyDeviceProjects).toHaveBeenCalledExactlyOnceWith(['stale-projects'])
+    expect(mocks.listDevices).not.toHaveBeenCalled()
+    expect(seen.find(row => row.device_id === 'stale-projects')?.projects_error).toBe('project read failed')
+    expect(seen.find(row => row.device_id === 'kept')?.projects_error).toBeUndefined()
   })
 
   it('checks only unresolved versions while mounted and stops checking each recovered device', async () => {

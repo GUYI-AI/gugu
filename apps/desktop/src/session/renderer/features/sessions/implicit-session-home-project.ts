@@ -17,7 +17,7 @@ let ensurePromise: Promise<string> | null = null;
  * 文案在 render boundary（新建会话页）按当前 locale 映射。`detail` 是底层原始诊断，
  * 原样带出、不改写，也不进 catalog。
  */
-export type ImplicitSessionHomeProjectFailure =
+type ImplicitSessionHomeProjectFailure =
   /** 解析成功但没有可用的工作区 id —— 只能请用户自己选一个项目。 */
   | 'unavailable'
   | 'pending'
