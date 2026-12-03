@@ -20,11 +20,11 @@ function setup() {
   const inScopeOf = vi.fn(() => true)
   const globals = {
     loadEmdashBridge, stableMcpPersistence, createAppGatewayHost,
-    emdashBridge: emdash, inScopeOf, sessionpageSurfaceKey: (id: string) => `taskpage:${id}`,
+    state: { emdashBridge: emdash }, inScopeOf, sessionpageSurfaceKey: (id: string) => `taskpage:${id}`,
   }
   const source = readFileSync(new URL('../../../../apps/desktop/electron/main.ts', import.meta.url), 'utf8')
   const start = source.indexOf('const {\n  currentHost: currentAppGatewayHost')
-  const end = source.indexOf('let sessionpageArchival:', start)
+  const end = source.indexOf('const getSessionpageLocalDelivery =', start)
   if (start < 0 || end < 0) throw new Error('Missing extension gateway startup wiring')
   const { outputText } = ts.transpileModule(`${source.slice(start, end)}\n;({
     getAppGatewayHost, appActionsFor, appCallerSessionContext, currentHost: currentAppGatewayHost,

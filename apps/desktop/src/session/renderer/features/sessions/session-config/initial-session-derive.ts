@@ -65,7 +65,7 @@ export function sessionpageLegForCreation(input: {
  * person's or the factory guess) — a field of the app setting `newSessionMemory` (main's settings schema), which this
  * box writes when a session starts and main's spawnAgent reads.
  */
-export type LastStartedSessionConfiguration = NonNullable<NewSessionMemory['lastStarted']>;
+type LastStartedSessionConfiguration = NonNullable<NewSessionMemory['lastStarted']>;
 
 export function resolveInitialModel(
   provider: AgentProviderId | null,

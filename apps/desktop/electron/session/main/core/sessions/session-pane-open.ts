@@ -49,7 +49,7 @@ export async function requestPaneOpen(
       () => finish(() => reject(new Error(`timed out waiting for the session pane to open the ${what}`))),
       timeoutMs,
     );
-    timer?.unref?.();
+    timer?.unref();
     signal?.addEventListener('abort', abort, { once: true });
     emit(requestId);
   });

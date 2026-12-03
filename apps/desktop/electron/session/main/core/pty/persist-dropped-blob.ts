@@ -177,7 +177,7 @@ export async function persistClipboardImagePath(): Promise<string | null> {
   const imageTypes = items.flatMap((item) =>
     item.types.filter((type) => type.startsWith('image/')).map((type) => ({ item, type })),
   );
-  const picked = imageTypes.find((t) => t.type === 'image/png') ?? imageTypes[0];
+  const picked = imageTypes.find((t) => t.type === 'image/png') ?? imageTypes.at(0);
   if (!picked) return null;
 
   const blob = (await picked.item.getType(picked.type)) as Blob;

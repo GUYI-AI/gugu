@@ -154,7 +154,7 @@ function readFailureReason(value: unknown, depth: number): string | undefined {
  * the caller then shows the text exactly as it arrived. Nothing is ever dropped:
  * see toolDisclosedResult for where the full payload goes.
  */
-export function toolFailureReason(text: string): string | undefined {
+function toolFailureReason(text: string): string | undefined {
   const trimmed = text.trim();
   if (!trimmed.startsWith('{')) return undefined;
   let parsed: unknown;

@@ -418,7 +418,7 @@ export class GitRepository implements IGitRepository {
         const remoteName = slash === -1 ? upstreamRef : upstreamRef.slice(0, slash);
         branch.remote = remoteByName.get(remoteName) ?? { name: remoteName, url: '' };
       }
-      const divergence = parseDivergence(upstreamTrack ?? '');
+      const divergence = parseDivergence(upstreamTrack);
       if (divergence) {
         Object.assign(branch, { divergence });
       }

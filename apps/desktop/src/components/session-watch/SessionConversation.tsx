@@ -123,7 +123,15 @@ export function SessionConversation({ timeline, deviceId, sessionId, agentName, 
   const { theme } = useTheme()
   const visibility = useConversationVisibility(true)
   const localClient = local ? sessionTimelineClient(true) : null
-  const reading = useSessionConversationReading(timeline, visibility.shown, { deviceId, sessionId, local, phoneHost, unseen })
+  const reading = useNativeConversationRead(deviceId, phoneHost ? undefined : sessionId, visibility.shown, () => timeline.turns)
+  useMarkSeenWhenShown(useMemo(() => ({
+    seen: !unseen,
+    markSeen: () => {
+      markNeedsYouSessionSeen({ deviceId, local, phoneHost, session: { conversationId: sessionId } }).catch((error: unknown) => {
+        rendererLogger('session/read').warn({ sessionId, error: String(error) }, 'The shown task could not be marked read')
+      })
+    },
+  }), [unseen, deviceId, local, phoneHost, sessionId]), visibility.shown)
   const view = useRef<ChatView | null>(null)
   // Loading and empty notes go over the messages, under the composer — as the desktop session page draws its loading.
   const [overlay, setOverlay] = useState<HTMLElement | null>(null)
@@ -179,21 +187,6 @@ export function SessionConversation({ timeline, deviceId, sessionId, agentName, 
       onReachStart={quotes.loadOlder} composerContent={composer} shown={visibility.shown} onAtBottomChange={atBottom => { reading.onAtBottomChange(atBottom); if (atBottom) onAtBottom?.() }} onVisibleItems={reading.onVisibleItems} contentOverlay onReady={ready => { view.current = ready; setOverlay(ready.contentOverlay ?? null); reading.onReady(ready) }} className="relative min-h-0 flex-1" />
     {overlay ? createPortal(turns.length === 0 ? emptyNote : null, overlay) : null}</div>{outputs.panel}{options.confirmation}{draftPreview.panel}
   </MessageProvider></SessionUiTheme>
-}
-
-function useSessionConversationReading(timeline: AgentWatchTimeline, shown: boolean,
-  { deviceId, sessionId, local, phoneHost, unseen }: SessionLocation & { unseen: boolean },
-) {
-  const reading = useNativeConversationRead(deviceId, phoneHost ? undefined : sessionId, shown, () => timeline.turns)
-  useMarkSeenWhenShown(useMemo(() => ({
-    seen: !unseen,
-    markSeen: () => {
-      markNeedsYouSessionSeen({ deviceId, local, phoneHost, session: { conversationId: sessionId } }).catch((error: unknown) => {
-        rendererLogger('session/read').warn({ sessionId, error: String(error) }, 'The shown task could not be marked read')
-      })
-    },
-  }), [unseen, deviceId, local, phoneHost, sessionId]), shown)
-  return reading
 }
 
 function useSessionAttachmentState(deviceId: string, sessionId: string) {
@@ -590,6 +583,11 @@ function useSessionTranscriptCommands(
     classifyLink: classifyFileLink, onOpenLink: followConversationLink, onOpenSender: openMessageSender,
     onOpenFile: ({ path, source }) => openFile(path, source),
     // The session's turns are stamped on its machine's clock: time them on that clock (`@@@host-clock`).
+    readToolImage: async (itemId, index) => {
+      const result = await machineRpc(deviceId, local).sessionTimeline.sessionToolImageRead({ conversationId: sessionId, itemId, index })
+      if (!result.ok) throw new Error(result.error.message)
+      return result.value
+    },
     conversationClock: () => hostNow(local ? null : deviceId),
     conversationAgentSession: () => sessionId, conversationAgentUserId: () => agentUserId ?? null, readConversationFile: input => readConversationFile(local, deviceId, input),
     ...quotes.commands,

@@ -2,7 +2,7 @@ export default {
   "firstInstallImport": {
     "remoteDescription": "Import memories, project rules, and work habits from {{machine}}",
     "title": "Import your data",
-    "description": "Import your memories, project rules, and work habits",
+    "description": "Import your memories, project rules, work habits, and model configurations",
     "available": "Import the {{name}} configuration from this machine"
   },
   "usagePopover": {

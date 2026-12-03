@@ -75,7 +75,7 @@ const sessionBundle = {
   },
 } satisfies SessionBundleDescriptor;
 
-export const plugin = definePlugin(
+const plugin = definePlugin(
   {
     id: 'codebuff',
     name: 'Codebuff',

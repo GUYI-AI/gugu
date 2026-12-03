@@ -22,7 +22,7 @@ import type { buildDeviceSessionpageBridge } from './device-sessionpage-bridge'
 type EmdashBridgeModule = typeof import('./sessionpage/emdash-main-bridge')
 
 /** What the test hooks read from main.ts and from app.whenReady's `if (emdash)` block. */
-export interface SessionTestHooksDeps {
+interface SessionTestHooksDeps {
   /** The callback's `const emdash`, loaded before this point and never reassigned. */
   emdash: EmdashBridgeModule
   /** main.ts's function declaration; called each time a test invokes injectViaWrappedBridge, as before. */

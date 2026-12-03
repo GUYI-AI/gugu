@@ -940,6 +940,26 @@ describe('session timeline service', () => {
     expect(sessions.find((s) => s.conversationId === 'conv-3')).not.toHaveProperty('recordState');
   });
 
+  it('reads a history image without opening or catching up the record', async () => {
+    const { timeline } = makeTimeline();
+    const image = { mimeType: 'image/png', data: 'aGVsbG8=' };
+    timeline.readToolImage = vi.fn(async () => image);
+    const catchUp = vi.spyOn(timeline, 'catchUp');
+    const factory = vi.fn(async () => timeline);
+    service.setSessionTimelineFactory(factory);
+    const request = { conversationId: 'conv-1', itemId: 'screenshot', index: 0 };
+
+    await expect(service.readToolImage(request)).resolves.toMatchObject({ ok: false, error: { code: 'timeline_unavailable' } });
+    expect(factory).not.toHaveBeenCalled();
+    await service.snapshot({ conversationId: 'conv-1' });
+    catchUp.mockClear();
+
+    await expect(service.readToolImage(request)).resolves.toEqual({ ok: true, value: image });
+    expect(timeline.readToolImage).toHaveBeenCalledExactlyOnceWith('screenshot', 0);
+    expect(factory).toHaveBeenCalledTimes(1);
+    expect(catchUp).not.toHaveBeenCalled();
+  });
+
   it('同一条会话只开一份 timeline（两个端看同一个 epoch）', async () => {
     const factory = vi.fn(async () => makeTimeline().timeline);
     service.setSessionTimelineFactory(factory);

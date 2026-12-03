@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { miseFailure } from './mise-process';
+import { miseFailure } from '../../../../foundation/mise-process';
 
 // Captured from the bundled mise 2026.9.18 on Windows 11 (unresolvable host, wrong checksum, unwritable install dir).
 const TAIL = 'mise ERROR Version: 2026.9.18 windows-x64 (2026-09-30)\nmise ERROR Run with --verbose or MISE_VERBOSE=1 for more information\n';

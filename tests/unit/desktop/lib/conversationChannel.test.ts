@@ -42,14 +42,17 @@ const settle = () => new Promise(resolve => setTimeout(resolve, 0))
 function rig(opened = { ev: 5, room: ROOM }, since: Ports['eventsSince'] = async () => ({ events: [], truncated: false })) {
   const bus = topicBus()
   const landed: Array<{ from: number; to: number; evs: number[] }> = []
+  const wakes = new Set<() => void>()
   const ports = {
     open: vi.fn(async () => opened),
     land: vi.fn(async (span: Parameters<Ports['land']>[0]) => { landed.push({ from: span.from, to: span.to, evs: span.events.map(event => event.ev) }) }),
     eventsSince: vi.fn(since),
     read: vi.fn(), room: vi.fn(), failed: vi.fn(),
+    wake: (listener: () => void) => { wakes.add(listener); return () => { wakes.delete(listener) } },
   }
   const { stop, reopen } = attachConversationChannel(CHAT, B, bus.port, ports)
-  return { bus, ports, landed, stop, reopen, emit: (event: string, payload: unknown) => bus.emit(`chat:${CHAT}`, event, payload) }
+  return { bus, ports, landed, stop, reopen, wake: () => { for (const listener of wakes) listener() }, wakes,
+    emit: (event: string, payload: unknown) => bus.emit(`chat:${CHAT}`, event, payload) }
 }
 
 describe('a conversation\'s channel', () => {
@@ -105,6 +108,40 @@ describe('a conversation\'s channel', () => {
     expect(r.ports.open).toHaveBeenCalledTimes(1)
     expect(r.ports.eventsSince).toHaveBeenCalledWith(6)
     expect(r.landed.map(span => span.evs)).toEqual([[6], [7]])
+  })
+
+  it('when the app wakes, reads what it missed without waiting for its channel to stand again', async () => {
+    const r = rig(undefined, async ev => ({ truncated: false, events: ev === 5
+      ? [readConversationEvent(CHAT, 'message', message(6, 6), B) as never] : [] }))
+    r.bus.subscribed(); await settle()
+    r.wake(); await settle()
+    expect(r.ports.eventsSince).toHaveBeenCalledWith(5)
+    expect(r.landed.map(span => span.evs)).toEqual([[6]])
+    // The channel standing again reads once more from the number now held, and finds nothing new.
+    r.bus.subscribed(); await settle()
+    expect(r.ports.eventsSince).toHaveBeenLastCalledWith(6)
+    expect(r.landed.map(span => span.evs)).toEqual([[6]])
+    r.stop()
+    expect(r.wakes.size).toBe(0)
+    expect(r.ports.failed).not.toHaveBeenCalled()
+  })
+
+  it('when the app wakes holding no number, opens the conversation without waiting for its channel', async () => {
+    const opens = [{ ev: 5, room: ROOM }, { ev: 9, room: ROOM }]
+    const r = rig(undefined, async ev => { if (ev === 5) throw new Error('offline'); return { truncated: false, events: [] } })
+    r.ports.open.mockImplementation(async () => opens.shift()!)
+    // Not opened yet: the wake opens it, and the channel standing later reads only what came between.
+    r.wake(); await settle()
+    expect(r.ports.open).toHaveBeenCalledTimes(1)
+    r.bus.subscribed(); await settle()
+    expect(r.ports.open).toHaveBeenCalledTimes(1)
+    expect(r.ports.eventsSince).toHaveBeenLastCalledWith(5)
+    // That read failed while offline and dropped the number: the next wake opens again, with the channel still down.
+    expect(r.ports.failed).toHaveBeenCalledTimes(1)
+    r.wake(); await settle()
+    expect(r.ports.open).toHaveBeenCalledTimes(2)
+    r.emit('message', message(10, 10)); await settle()
+    expect(r.landed).toEqual([{ from: 9, to: 10, evs: [10] }])
   })
 
   it('reads and room versions carry no number: another member\'s read lands, mine does not; a room kind is read past the open', async () => {

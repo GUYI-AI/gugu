@@ -73,9 +73,7 @@ import {
   localizedManifestText,
   type MarketCategory,
 } from '@shared/extensions/catalog';
-import type {
-  MarketSourceRef,
-} from '@shared/extensions/market';
+import type { MarketListItem, MarketSourceRef } from '@shared/extensions/market';
 import { marketDownloadProgressChannel, marketRefreshedChannel } from '@shared/extensions/marketEvents';
 import type { MarketRefreshed } from '@shared/extensions/market-snapshot';
 import { declaredContexts, type ExtensionManifest } from '@shared/extensions/manifest';
@@ -104,11 +102,8 @@ import {
   takenBack,
   type AppDetail,
   type MarketSubject,
-  type ShelfItem,
   type ShelfState,
 } from './apps-settings-derive';
-
-export type { MarketSubject } from './apps-settings-derive';
 
 export const AppsSettingsCard = observer(function AppsSettingsCard({ onOpenAgentDetail, installedPage, renderInstalledApps, onOpenInstalledApp }: {
   onOpenAgentDetail?: (agentId: string) => void;
@@ -259,10 +254,10 @@ export const AppsSettingsCard = observer(function AppsSettingsCard({ onOpenAgent
     operations.set(operationKey(id), { result: { version, error } });
   });
   // Permission switches in flight, as `<extensionId>\u0000<permission>`, same shape.
-  const [pendingPermissions, setPendingPermissions] = useState<Record<string, true>>({});
-  const permissionsInFlight = useRef<Record<string, true>>({});
+  const [pendingPermissions, setPendingPermissions] = useState<Partial<Record<string, true>>>({});
+  const permissionsInFlight = useRef<Partial<Record<string, true>>>({});
   // On/off switches in flight, by extension id.
-  const [switching, setSwitching] = useState<Record<string, true>>({});
+  const [switching, setSwitching] = useState<Partial<Record<string, true>>>({});
 
 
   // `useSessionMessages` hands back a fresh closure every render, so keying an
@@ -345,11 +340,11 @@ export const AppsSettingsCard = observer(function AppsSettingsCard({ onOpenAgent
    * null = 市场里没有它;市场读不到就 reject —— 两者对人说的不一样。
    */
   const shelfItemFor = useCallback(
-    async (appId: string): Promise<ShelfItem | null> =>
+    async (appId: string): Promise<MarketListItem | null> =>
       fullShelf?.items.find((item) => item.manifest.id === appId) ?? (await marketEntry.fetch(hostKeyRef.current, appId)),
     [fullShelf]
   );
-  const withShelfItem = async (appId: string, name: string, act: (item: ShelfItem) => void): Promise<void> => {
+  const withShelfItem = async (appId: string, name: string, act: (item: MarketListItem) => void): Promise<void> => {
     try {
       const item = await shelfItemFor(appId);
       if (item) act(item);
@@ -755,10 +750,10 @@ export const AppsSettingsCard = observer(function AppsSettingsCard({ onOpenAgent
   // ── derived views ───────────────────────────────────────────────────────
   const installedById = useMemo(() => (apps ? new Map(apps.manifests.map((manifest) => [manifest.id, manifest])) : null), [apps]);
 
-  const lifecycleOf = (appId: string, item?: Pick<ShelfItem, 'manifest' | 'cloud'>): AppLifecycle =>
+  const lifecycleOf = (appId: string, item?: Pick<MarketListItem, 'manifest' | 'cloud'>): AppLifecycle =>
     lifecycleFor({ apps, installedById, updates, onRail, translate }, appId, item);
 
-  const runLifecycle = (appId: string, state: AppLifecycle, item?: ShelfItem) => {
+  const runLifecycle = (appId: string, state: AppLifecycle, item?: MarketListItem) => {
     const installed = installedById?.get(appId);
     if (!state) return;
     if (state.kind === 'get' && item) void installFromShelf(item.ref, appId);
@@ -815,7 +810,7 @@ export const AppsSettingsCard = observer(function AppsSettingsCard({ onOpenAgent
     if (host.local) setMarketDetail({ agentId });
     else (onOpenAgentDetail ?? setAgentDetailId)(agentId);
   };
-  const openShelfDetail = (item: ShelfItem) => {
+  const openShelfDetail = (item: MarketListItem) => {
     setJustInstalled(null);
     keepSubject({ manifest: item.manifest, installRef: item.ref, cloud: item.cloud });
     // Another App picked beside the list: the same step, so the way back is still to before the first.

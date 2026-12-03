@@ -42,7 +42,7 @@ export class ImplicitSessionHomeProjectError extends Error {
 /**
  * 只管本机;别的机器上的任务工作区见 remoteHostsStore.ensureTaskWorkspace(#609)。
  */
-export async function ensureImplicitSessionHomeProjectId(): Promise<string> {
+async function ensureImplicitSessionHomeProjectId(): Promise<string> {
   if (ensurePromise) return ensurePromise;
   const homeId = IMPLICIT_SESSION_HOME_PROJECT_ID;
 
@@ -133,5 +133,3 @@ export const implicitSessionHome = replica({
   read: () => ensureImplicitSessionHomeProjectId(),
   fresh: Infinity,
 });
-
-export { IMPLICIT_SESSION_HOME_PROJECT_NAME } from './session-home-project-constants';

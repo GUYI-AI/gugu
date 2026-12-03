@@ -11,7 +11,7 @@ import { isRetiredAssistant, isRetiredAssistantAgent } from './sessionpage/retir
 type EmdashBridgeModule = typeof import('./sessionpage/emdash-main-bridge')
 type DeliveryBridgeOptions = Parameters<typeof createDeviceDeliveryBridge>[1]
 
-export interface DeviceSessionpageBridgeDeps {
+interface DeviceSessionpageBridgeDeps {
   getSessionpageLocalDelivery: () => SessionpageLocalDeliveryRouter
   stopSessionpageAgent: NonNullable<DeliveryBridgeOptions['stopAgent']>
   retireSessionpageAgent: NonNullable<DeliveryBridgeOptions['retireAgent']>

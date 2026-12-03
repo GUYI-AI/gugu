@@ -3,8 +3,8 @@ import { join } from 'path'
 import { hostCopy } from './host-locale-store'
 import { OVERLAY_BADGE_SIZE, buildOverlayBadgeBitmap, formatBadgeCount, paintBadgeOnBitmap } from './tray-badge'
 
-export function createDesktopTrayHost({ mainWindow, focusMainWindow, setDockBadge, setTaskbarBadge }: {
-  mainWindow: () => BrowserWindow | null
+export function createDesktopTrayHost({ state, focusMainWindow, setDockBadge, setTaskbarBadge }: {
+  state: Readonly<{ mainWindow: BrowserWindow | null }>
   focusMainWindow: () => void
   setDockBadge: (count: number) => void
   setTaskbarBadge: (window: BrowserWindow, icon: NativeImage | null, label: string) => void
@@ -54,7 +54,7 @@ export function createDesktopTrayHost({ mainWindow, focusMainWindow, setDockBadg
     }
     tray?.setImage(badgedTrayIcon(label))
     if (process.platform !== 'win32') return
-    const window = mainWindow()
+    const window = state.mainWindow
     if (window && !window.isDestroyed()) {
       // ⚠️ #5929 Windows adds the overlay to the existing taskbar icon. Pass the badge alone to avoid two birds.
       setTaskbarBadge(window, label ? overlayBadgeIcon(label) : null, label)

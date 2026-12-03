@@ -1,8 +1,12 @@
+import { Readable } from 'node:stream';
+import { createZstdDecompress } from 'node:zlib';
 import { createHash } from 'node:crypto';
 import { open, type FileHandle } from 'node:fs/promises';
 
 import type { NormalizedEvent } from '../../acp/reducer/normalized-event';
-import type { RecordEntry } from '../contract';
+import type { RecordEntry, RecordImageRef } from '../contract';
+import { openWindowByteSource } from '../window-cache/file-source';
+import type { WindowByteSource } from '../window-cache/types';
 
 /** 核对用的首尾各取多少个字。 */
 const PROBE_CHARS = 32;
@@ -60,3 +64,54 @@ export async function jsonlCheckAt(path: string, position: number): Promise<stri
   }
 }
 const CHECK_BYTES = 4096;
+
+async function* compressedChunks(source: WindowByteSource, limit: number) {
+  for (let offset = 0; offset < limit;) {
+    const chunk = Buffer.allocUnsafe(Math.min(64 * 1024, limit - offset));
+    const count = await source.read(chunk, 0, chunk.length, offset);
+    if (!count) break;
+    offset += count;
+    yield chunk.subarray(0, count);
+  }
+}
+
+/** These offsets come from the timeline's own record, never a renderer request. */
+export async function readRecordImage(ref: RecordImageRef): Promise<string | null> {
+  if (ref.chars <= 0 || ref.chars > 8 * 1024 * 1024) return null;
+  const buffer = Buffer.alloc(ref.chars);
+  let read = 0;
+  const source = await openWindowByteSource(ref.path);
+  try {
+    const original = await source.snapshot();
+    if (ref.path.endsWith('.zst')) {
+      // Decoded offsets are sequential in a zstd archive. Keep an in-view fetch bounded.
+      if (ref.start > 128 * 1024 * 1024) return null;
+      const input = Readable.from(compressedChunks(source, Math.min(original.size, 32 * 1024 * 1024)));
+      const stream = createZstdDecompress();
+      input.on('error', error => stream.destroy(error));
+      try {
+        let offset = 0;
+        for await (const chunk of input.pipe(stream) as AsyncIterable<Buffer>) {
+          const from = Math.max(0, ref.start - offset);
+          if (from < chunk.length) read += chunk.copy(buffer, read, from);
+          if (read === buffer.length) break;
+          offset += chunk.length;
+        }
+      } finally {
+        input.destroy();
+        stream.destroy();
+      }
+    } else {
+      while (read < buffer.length) {
+        const count = await source.read(buffer, read, buffer.length - read, ref.start + read);
+        if (!count) break;
+        read += count;
+      }
+    }
+    if ((await source.snapshot()).sourceInstance !== original.sourceInstance) return null;
+  } finally {
+    await source.close();
+  }
+  const data = buffer.toString('ascii');
+  return read === buffer.length && data.startsWith(ref.head) && data.endsWith(ref.tail) && /^[a-z0-9+/]+={0,2}$/i.test(data) ? data : null;
+}

@@ -244,12 +244,6 @@ export const invariantCases: readonly { name: string; run: () => void }[] = [
   } },
 ]
 
-export function verifyAllCases(): void {
-  assert.deepEqual(transitionCases.map(c => c.row), Array.from({ length: 47 }, (_, i) => i + 1))
-  for (const c of transitionCases) c.run()
-  for (const c of invariantCases) c.run()
-  verifyMatrix()
-}
 
 /** An independent domain table covers every Event kind, both generation fields, and every Life variant. */
 export function verifyMatrix(): void {

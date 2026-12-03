@@ -42,7 +42,7 @@ export interface OpenCodeFamilyModelSpec {
    * 值是 AI SDK 的 provider option,不是请求体字段:opencode 系把它交给 provider 包,由包自己
    * 翻成线上字段。两家都用 `reasoningEffort`(见 `OPENCODE_REASONING_VARIANTS` 的实测)。
    */
-  readonly reasoningVariants?: Readonly<Record<string, Readonly<Record<string, unknown>>>>;
+  readonly reasoningVariants?: Readonly<Partial<Record<string, Readonly<Record<string, unknown>>>>>;
 }
 
 /**

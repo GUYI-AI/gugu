@@ -3,7 +3,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import type { IDisposable } from '@gugu/session-shared';
 import type { WatchEvent } from '../api';
-import { MAX_RESUBSCRIBE_DELAY_MS, RESUBSCRIBE_DELAY_MS } from './native-watch';
+import { MAX_RESUBSCRIBE_DELAY_MS, RESUBSCRIBE_DELAY_MS } from './retry-delays';
 
 /**
  * 单层目录监听：只报这一层的直接子项。
@@ -94,7 +94,6 @@ export class DirectoryWatch implements IDisposable {
       if (this.recover || this.disposed || this.watcher !== watcher) return;
       this.watcher = null;
       this.onError(`watch ${this.root}`, new Error(`Directory watch closed: ${this.root}`));
-      if (this.recover) this.scheduleReattach();
     });
     this.watcher = watcher;
     this.retryAttempts = 0;

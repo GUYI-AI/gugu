@@ -22,7 +22,7 @@ const zoomAt = (view: View, zoom: number, from: Point, to: Point, stage: DOMRect
   const ratio = zoom / view.zoom, cx = stage.left + stage.width / 2, cy = stage.top + stage.height / 2
   return { zoom, x: to.x - cx - (from.x - cx - view.x) * ratio, y: to.y - cy - (from.y - cy - view.y) * ratio }
 }
-const toolKeys: Record<string, AnnotateTool> = { r: 'rect', a: 'arrow', n: 'marker', p: 'pen', t: 'text', m: 'mosaic', c: 'crop' }
+const toolKeys: Record<string, AnnotateTool | undefined> = { r: 'rect', a: 'arrow', n: 'marker', p: 'pen', t: 'text', m: 'mosaic', c: 'crop' }
 const fitFor = (viewport: { width: number; height: number }, image: Pick<Box, 'width' | 'height'>) =>
   Math.max(.001, Math.min(1, (viewport.width - 32) / image.width, (viewport.height - 32) / image.height))
 

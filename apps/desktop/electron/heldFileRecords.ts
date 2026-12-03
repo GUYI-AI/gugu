@@ -11,7 +11,7 @@ const FILE_NAME = 'held-files.json'
 const FILE_CACHE_MAX = 2000
 
 /** `{ <account id>: { <item id>: record } }`, oldest first. */
-type Records = Record<string, Record<string, FileRevision>>
+type Records = Partial<Record<string, Record<string, FileRevision>>>
 
 const filePath = (env: NodeJS.ProcessEnv) => join(resolveGuguHome(env), FILE_NAME)
 

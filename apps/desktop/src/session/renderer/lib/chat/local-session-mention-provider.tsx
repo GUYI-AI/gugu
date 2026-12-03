@@ -80,10 +80,8 @@ export function localSessionMentionHiddenContext(
     .map((match) => match[1]);
   const bareTokens = [...text.matchAll(new RegExp(AT_BARE_PATTERN, 'g'))]
     .map((match) => match[1])
-    .filter((token): token is string => token?.startsWith('user:') === true);
-  const tokens = [...bracketTokens, ...bareTokens].filter(
-    (token): token is string => typeof token === 'string'
-  );
+    .filter((token) => token.startsWith('user:'));
+  const tokens = [...bracketTokens, ...bareTokens];
   const seen = new Set<string>();
   const facts = tokens.flatMap((token) => {
     // 去重按**归一之后**的地址算:同一条会话可能在一段话里既以新写法出现、又以旧的

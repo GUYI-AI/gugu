@@ -2,6 +2,7 @@ import '@/i18n/registerSettingsCatalog'
 import { useTranslation } from 'react-i18next'
 import { Button } from '@/components/ui/Button'
 import { SettingsGroup, SettingsNote, SettingsRow } from '@/components/settings/SettingsPrimitives'
+import { CopyValue } from '@/components/CopyValue'
 import '../phone-device/phone-device.css'
 
 interface PhoneAgentHostViewProps {
@@ -13,6 +14,7 @@ interface PhoneAgentHostViewProps {
   changing: 'stop' | 'restart' | null
   error: string | null
   hostError: string | null
+  failure?: { code: string; message: string } | null
   statusText: string
   changeHost: (kind: 'stop' | 'restart') => Promise<void>
   enable: () => void
@@ -20,8 +22,11 @@ interface PhoneAgentHostViewProps {
 }
 
 /** One existing layout for either native host protocol. */
-export function PhoneAgentHostView({ setup, summary, enabled, ready, failed, changing, error, hostError, statusText, changeHost, enable, unavailable }: PhoneAgentHostViewProps) {
+export function PhoneAgentHostView({ setup, summary, enabled, ready, failed, changing, error, hostError, failure, statusText, changeHost, enable, unavailable }: PhoneAgentHostViewProps) {
   const { t } = useTranslation('settings')
+  const problem = failure ? `${failure.message} (${failure.code})` : error ?? hostError
+  const note = problem ? <SettingsNote tone="danger" role="alert">{failure
+    ? <CopyValue value={problem} message={t('common:agentShare.copied')} feedback="inline" /> : problem}</SettingsNote> : null
   if (summary) return (
     <div className="gg-phone-setup-field gg-phone-setup-host-summary">
       <div className="gg-phone-setup-field-main">
@@ -45,7 +50,7 @@ export function PhoneAgentHostView({ setup, summary, enabled, ready, failed, cha
           else enable()
         }}>{changing ? t('devices.phoneActions.host.changing') : failed ? t('devices.phoneActions.host.restart') : enabled ? t('devices.phoneActions.host.stop') : t('devices.phoneActions.host.enable')}</Button>
       </div>
-      {(error || hostError) && <SettingsNote tone="danger" role="alert">{error ?? hostError}</SettingsNote>}
+      {note}
     </div>
   )
 
@@ -53,7 +58,7 @@ export function PhoneAgentHostView({ setup, summary, enabled, ready, failed, cha
     <SettingsGroup
       className="gg-phone-host-control"
       data-testid="phone-agent-host-settings"
-      footer={error || hostError ? <SettingsNote tone="danger" role="alert">{error ?? hostError}</SettingsNote> : undefined}
+      footer={note}
     >
       <SettingsRow
         title={t('devices.phoneActions.host.tasks')}

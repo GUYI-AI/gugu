@@ -36,7 +36,7 @@ const sessionBundle = codebuddySessionBundleDescriptor satisfies SessionBundleDe
  * CodeBuddy Code —— 腾讯的终端 agent。命令行、hooks、settings、stream-json 的形状几乎就是 Claude Code,
  * 实现是它自己的(原生 ACP、自己的转录格式)。调研与实测在 2026-10-19。
  */
-export const plugin = definePlugin(
+const plugin = definePlugin(
   {
     id: 'codebuddy',
     name: 'CodeBuddy',

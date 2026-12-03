@@ -121,3 +121,13 @@ it('shows the custom empty body only after the contact reading is ready', async 
   expect(harness.container.querySelector('[data-testid="empty-picker"]')).not.toBeNull()
   expect(harness.container.querySelector('input[role="combobox"]')).toBeNull()
 })
+
+it('confirms with no one picked only when the picker allows none', async () => {
+  const onConfirm = vi.fn()
+  await renderPicker({ onConfirm })
+  expect(confirmation().disabled).toBe(true)
+  await renderPicker({ onConfirm, allowNone: true })
+  expect(confirmation().disabled).toBe(false)
+  await clickElement(confirmation())
+  expect(onConfirm).toHaveBeenCalledExactlyOnceWith([])
+})

@@ -9,7 +9,7 @@ import { variantNameSchema, type AppVariant } from '@shared/extensions/variants'
 import { compareExtensionVersions } from '@shared/extensions/manifest';
 import { bundleEntryRejection, isOfficialMarketSource, type MarketCodeSource } from '@shared/extensions/market';
 import type { GitHubAccountSummary } from '@shared/github';
-import { getGitExecutable } from '../utils/exec';
+import { appForkGitHub, getGitExecutable } from '../session-extension-services';
 import { reviewGitEnv } from '../runtime/review-git-env';
 import { loginShellEnv } from '@main/utils/userEnv';
 import { appSourcesRoot, appsService } from './apps-root';
@@ -79,9 +79,7 @@ export async function createAppFork(id: string, requestedName?: string) {
   await requireAgentFileTreeAccess(root);
   await requireAgentFileAccess(path.join(root, '.git', 'gugu-fork.json'));
   const { marketSources, branch } = forkCheckoutBranch(source, id, name);
-  const [{ githubAccountService }, { githubApiAuthService }, { getOctokit }] = await Promise.all([
-    import('../github/accounts/github-account-service-instance'), import('../github/services/github-api-auth-service-instance'), import('../github/services/octokit-provider'),
-  ]);
+  const [{ githubAccountService }, { githubApiAuthService }, { getOctokit }] = await appForkGitHub();
   const account = (await githubAccountService.listAccounts()).find((entry) => entry.isDefault && entry.host === 'github.com');
   const auth = account ? await githubApiAuthService.getToken('github.com', { accountId: account.accountId }) : null;
   if (auth && !auth.success) throw new Error(`Reconnect GitHub in Settings before forking: ${auth.error.message}`);
@@ -155,7 +153,7 @@ async function publishForkBranch({
   account, getOctokit, root, sourceDir, source, branch, token,
 }: {
   account: Pick<GitHubAccountSummary, 'accountId' | 'login'>;
-  getOctokit: typeof import('../github/services/octokit-provider').getOctokit;
+  getOctokit: Awaited<ReturnType<typeof appForkGitHub>>[2]['getOctokit'];
   root: string;
   sourceDir: string;
   source: MarketCodeSource;

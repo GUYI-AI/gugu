@@ -57,7 +57,7 @@ export type DeviceRpcHandlers = Record<string, DeviceRpcHandler>
  * 外面传进来的注册表撞上内建类型时**构造期就抛**，❌ 不静默让调用方顶掉 `fs.list-directory`
  * （那会让「手机的文件浏览忽然读到别的东西」变成一次悄无声息的注册顺序问题）。
  */
-function builtinHandlers(): DeviceRpcHandlers {
+function builtinHandlers(): Partial<DeviceRpcHandlers> {
   return {
     'fs.list-directory': (payload, ctx) =>
       listDeviceDirectory(payload as DeviceFsListPayload, {

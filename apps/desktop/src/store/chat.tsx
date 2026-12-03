@@ -14,7 +14,7 @@ import { useToast, type ToastType } from '../components/toastContext'
 import { chatAttention, upsertChatRow } from '@gugu/core/shared/ui/chatModels'
 import { writeRead } from '../lib/readWriter'
 import { useGroupCreation } from './useGroupCreation'
-import { mergeMessagesById, optimisticReplyFields, upsertMessageById } from '@gugu/core/shared/ui/messageListModels'
+import { optimisticReplyFields, upsertMessageById } from '@gugu/core/shared/ui/messageListModels'
 import { useDevicePreferences } from '../lib/devicePreferences'
 import {
   openImRepository,
@@ -24,7 +24,7 @@ import {
 } from '../lib/imRepository'
 import { closeImRepository, completeWindowIdentities } from '../lib/chatMessageWindowPublication'
 import { paintLocalChats, publishLocalFirstFrame } from '../lib/chatSnapshotPublication'
-import { createChatListProjectionLedger, useChatProjectionBinding, notifyForArrival } from './chatListProjection'
+import { createChatListProjectionLedger, createNotificationHistory, useChatProjectionBinding, notifyForArrival } from './chatListProjection'
 import { subscribeMessageArrivals } from '../lib/messageArrivals'
 import { adoptOptimisticChatRow } from '../lib/optimisticChatIdentity'
 import { bindRepositoryMessageCache } from './chatDiskWindow'
@@ -90,7 +90,7 @@ export function ChatProvider({ children, active = true }: { children: React.Reac
   const revisionCoordinatorRef = useRef<AccountRevisionCoordinator | null>(null)
   const revisionCoordinatorPromiseRef = useRef<Promise<AccountRevisionCoordinator> | null>(null)
   const revisionRegistrationsRef = useRef(new Set<RevisionRegistration>()) // @@@revision-registrations, see accountStartBeat
-  const imRepositoryScope = useMemo(() => ({ accountId: userId, disposed: false }), [userId])
+  const imRepositoryScope = useMemo(() => ({ accountId: userId, disposed: false, claimNotification: createNotificationHistory() }), [userId])
   const outboxRef = useRef<OutboxWiring | null>(null)
   // Live mirrors for the debug bridge; async window reads are fenced by their observer and snapshot epoch.
   const activeChatIdRef = useRef<string | null>(null)
@@ -289,7 +289,7 @@ export function ChatProvider({ children, active = true }: { children: React.Reac
         const chat = chatsRef.current.find(row => row.id === arrival.chat_id)
         if (!chat) { revisionLog.error({ chatId: arrival.chat_id }, 'an announced message has no published list row'); continue }
         const peerName = chat.peer_user_id && imRepositoryRef.current ? imSelectors.identitiesById(imRepositoryRef.current.snapshot())[chat.peer_user_id]?.display_name : null
-        void notifyForArrival(userId, chat, arrival, { onScreen: isChatOnScreen, isCurrent: () => !imRepositoryScope.disposed, notificationsEnabled, soundEnabled, peerName })
+        void notifyForArrival(userId, chat, arrival, { claimNotification: imRepositoryScope.claimNotification, onScreen: isChatOnScreen, isCurrent: () => !imRepositoryScope.disposed, notificationsEnabled, soundEnabled, peerName })
           .catch((error: unknown) => revisionLog.error({ error, chatId: arrival.chat_id }, 'message notification failed'))
       }
     })
@@ -340,34 +340,34 @@ export function ChatProvider({ children, active = true }: { children: React.Reac
       commit: (msgs, readSeqs) => { applyMessagesSnapshot(chatId, msgs, readSeqs, epoch) } })
   }, [applyMessagesSnapshot, getMessageSnapshotEpoch, trackMessageRead, userId])
 
+  const commitHistoryWindow = useCallback((chatId: string, messages: MessageItem[], atTail: boolean) => {
+    if (atTail) cache.establishTail(chatId, messages)
+    else cache.update(chatId, messages)
+    completeIdentities(chatId)
+  }, [cache, completeIdentities])
   const loadHistoryPage = useCallback(async (direction: 'older' | 'newer' | 'latest', chatId = activeChatIdRef.current, viewport?: ConversationViewport) => {
     if (!userId || !chatId) return
     const targetWindow = cache.history(chatId, viewport)
     try {
       const changed = await targetWindow.load(direction, fetchChatHistoryPage(userId))
-      const window = targetWindow.getSnapshot()
-      if (changed && window.chatId) {
-        if (direction === 'latest') cache.establishTail(window.chatId, window.messages)
-        else cache.update(window.chatId, (rows) => mergeMessagesById(rows, window.messages, window.chatId!))
-        completeIdentities(window.chatId)
-      }
-      if (direction !== 'older' && window.chatId) noteFreshMessageRead(window.chatId) // #7199 往新翻 / 回到最新成了:读得到最新的了
+      const { chatId: loadedChatId, messages } = targetWindow.getSnapshot()
+      if (!loadedChatId) return
+      if (changed) commitHistoryWindow(loadedChatId, messages, direction === 'latest')
+      if (direction !== 'older') noteFreshMessageRead(loadedChatId) // #7199 往新翻 / 回到最新成了:读得到最新的了
     } catch (err) {
       if (!isLifecycleCancellation(err)) console.error('[ChatStore] history page failed', err)
       throw err
     }
-  }, [userId, cache, completeIdentities, noteFreshMessageRead])
+  }, [userId, cache, commitHistoryWindow, noteFreshMessageRead])
   const loadMessageAnchor = useCallback(async (messageId: string, targetChatId = activeChatIdRef.current, viewport?: ConversationViewport, commit?: UnreadLocatorCommit) => {
     if (!userId || !targetChatId) return
     const targetWindow = cache.history(targetChatId, viewport)
     const changed = commit ? await targetWindow.restoreAnchor(async () => ({ messages: commit.rows, hasNewer: !commit.reachedTail })) : await restoreChatHistoryAnchor(targetWindow, userId, messageId)
     if (changed) {
-      const window = targetWindow.getSnapshot()
-      if (!window.hasNewer) cache.establishTail(targetChatId, window.messages)
-      else cache.update(targetChatId, (rows) => mergeMessagesById(rows, window.messages, targetChatId))
-      completeIdentities(targetChatId)
+      const { hasNewer, messages } = targetWindow.getSnapshot()
+      commitHistoryWindow(targetChatId, messages, !hasNewer)
     }
-  }, [userId, cache, completeIdentities])
+  }, [userId, cache, commitHistoryWindow])
   const markMessageVisible = useCallback((message: MessageItem) => {
     const chatId = message.chat_id
     if (!userId || !isAppActive() || !cache.isObserved(chatId)) return

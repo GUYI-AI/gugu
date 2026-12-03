@@ -4,7 +4,7 @@
 import type { guguMcpTools } from '../../../../acp-engine-utils';
 import type { listConnectedTools } from '../../../../integration-mcp-bridge';
 
-export interface ProvidedToolsHost {
+interface ProvidedToolsHost {
   guguMcpTools: typeof guguMcpTools;
   listConnectedTools: typeof listConnectedTools;
 }

@@ -49,7 +49,7 @@ import {
 
 /** A task working copy's documents (the desktop's local file service) are named `wc:<key>@<gen>`. */
 export const LOCAL_DOC_PREFIX = 'wc:';
-export const isLocalDoc = (docName: string) => docName.startsWith(LOCAL_DOC_PREFIX);
+const isLocalDoc = (docName: string) => docName.startsWith(LOCAL_DOC_PREFIX);
 
 export interface Grant {
   /** One read of the entry's decorations after the page has painted. Gone when requested or when the grant ends. */

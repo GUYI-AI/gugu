@@ -1,8 +1,7 @@
 import { nativeClaudeReviewEnv } from '@gugu/session-core/models/auto-review-source';
 import type { AgentRunContext } from '@gugu/session-core/agents/agent-run-context';
 import { pinnedEnv, readProviderSettings } from './agent-spawn-env';
-import type { AgentProgramRole } from '@gugu/session-core/deps/runtime';
-import { agentProgramFor } from '@gugu/session-core/deps/runtime';
+import { agentProgramFor, type AgentProgramRole } from '@gugu/session-core/deps/runtime';
 import type { BridgeWait } from '@main/core/agents/acp-bridge';
 import { getPlugin } from '@main/core/agents/plugin-registry';
 import { resolveAgentHomeEnv } from '@main/core/agents/agent-home';

@@ -101,10 +101,11 @@ export async function showAppNotification(params: unknown, deps: AppNotification
 
 
 interface NativeAppNotificationDeps extends Omit<AppNotificationHostDeps, 'clickNotification'> {
-  readonly mainWindow: BrowserWindow | null
+  state: Readonly<{ mainWindow: BrowserWindow | null }>
   readAppState: () => Record<string, unknown>
   writeAppState: (state: Record<string, unknown>) => void
   reportAuthExpired: (message: string) => void
+  notifyClicked: (chatId: AppNotification['chatId']) => void
 }
 
 export function createNativeAppNotifications(deps: NativeAppNotificationDeps) {
@@ -137,17 +138,25 @@ export function createNativeAppNotifications(deps: NativeAppNotificationDeps) {
   }
 
   function notifyPasswordVault(title: string, body: string): void {
-    if (isTestMode || deps.mainWindow?.isFocused()) return
+    if (isTestMode || deps.state.mainWindow?.isFocused()) return
     void notificationGate.usable().then(usable => {
       if (!usable) return
       showNative({ title, body }, '密码设备', () => {
-        if (deps.mainWindow && !deps.mainWindow.isDestroyed()) {
-          deps.mainWindow.show()
-          deps.mainWindow.focus()
+        if (deps.state.mainWindow && !deps.state.mainWindow.isDestroyed()) {
+          deps.state.mainWindow.show()
+          deps.state.mainWindow.focus()
         }
       })
     })
   }
 
-  return { maybeShowCloseToTrayHint, showAuthExpiredNotification, notifyPasswordVault }
+  const showNotification = (params: unknown) => showAppNotification(params, {
+    notificationGate, isTestMode, notificationLogger,
+    clickNotification: ({ chatId }) => {
+      deps.state.mainWindow?.show()
+      deps.state.mainWindow?.focus()
+      deps.notifyClicked(chatId)
+    },
+  })
+  return { maybeShowCloseToTrayHint, showAuthExpiredNotification, notifyPasswordVault, showNotification }
 }

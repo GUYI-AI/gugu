@@ -4,7 +4,7 @@ import { messageForUser } from '@/lib/userFacingError';
 import type { AppsHost } from '@renderer/features/apps/apps-host';
 import { useInstalledApps } from '@renderer/features/apps/installed-apps';
 import { marketEntry } from '@renderer/features/apps/market-replicas';
-import type { MarketSubject } from '@renderer/features/settings/components/AppsSettingsCard';
+import type { MarketSubject } from '@renderer/features/settings/components/apps-settings-derive';
 import { toast } from '@renderer/lib/hooks/use-toast';
 import type { AppsLocation } from './apps-location';
 

@@ -11,7 +11,6 @@ import { summaryRuntime } from './session-rows';
 import type { TimelineEntry } from './timeline-entries';
 import { syncPending } from './asked-sync';
 
-export { syncPending } from './asked-sync';
 
 /** 实时流:运行时那一半(待答、排队、直播回复、终端、运行中的一轮)怎么进 timeline。 */
 

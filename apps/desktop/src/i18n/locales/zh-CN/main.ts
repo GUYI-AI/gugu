@@ -2,7 +2,7 @@ export default {
   "firstInstallImport": {
     "remoteDescription": "从 {{machine}} 导入记忆、项目规则和工作习惯",
     "title": "导入已有数据",
-    "description": "导入你的记忆、项目规则和工作习惯",
+    "description": "导入你的记忆、项目规则、工作习惯和模型配置",
     "available": "导入这台机器的 {{name}} 配置"
   },
   "usagePopover": {

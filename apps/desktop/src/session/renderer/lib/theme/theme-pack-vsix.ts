@@ -92,7 +92,7 @@ export function pickVariants(
     const usable = themes.filter((t) => t.mode === mode && t.palette);
     const named = prefer[mode] ? usable.find((t) => t.label === prefer[mode]) : undefined;
     if (prefer[mode] && !named) throw new Error(`the extension has no ${mode} theme named "${prefer[mode]}"`);
-    const chosen = named ?? usable[0];
+    const chosen = named ?? usable.at(0);
     if (chosen) picked[mode] = chosen;
   }
   return picked;

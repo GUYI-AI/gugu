@@ -1,8 +1,7 @@
 import { useCallback, type RefObject } from 'react';
 import { desktopIpc } from '@/platform/desktopIpc';
 import { useBrowserAnnotations, type InspectAnnotation } from '@renderer/features/browser/browser-annotations';
-import type { BrowserAnnotationInspection } from '@shared/browser-annotation';
-import { HTML_PREVIEW_ANNOTATION_CHANNEL, PREVIEW_ANNOTATION_SPACE_RELEASE, type HtmlPreviewAnnotationRequest } from '@shared/preview/html-preview-annotation';
+import { PREVIEW_ANNOTATION_SPACE_RELEASE } from '@shared/preview/html-preview-annotation';
 
 export type HtmlPreviewAnnotationContext = { sessionId: string; path: string; toolbar?: HTMLElement | null };
 
@@ -25,10 +24,9 @@ export function useHtmlPreviewAnnotations({ context, root, frames, source, ready
     try {
       if (layers.length) await new Promise<void>(resolve => win.requestAnimationFrame(() => win.requestAnimationFrame(() => resolve())));
       const { x, y, width, height } = frame.getBoundingClientRect();
-      const request: HtmlPreviewAnnotationRequest = {
+      const result = await ipc.rpc['gugu:html-preview-annotation']({
         windowName: win.name, frameName: frame.name, url: source, bounds: { x, y, width, height }, query, capture,
-      };
-      const result = await ipc.invoke(HTML_PREVIEW_ANNOTATION_CHANNEL, request) as BrowserAnnotationInspection;
+      });
       return { ...result, target: { ...result.target, url: context.path } };
     } finally {
       layers.forEach((layer, index) => { layer.style.opacity = previous[index]; });

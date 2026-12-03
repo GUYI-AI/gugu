@@ -85,7 +85,7 @@ export function toolFromItem(item: ToolNode, ctx: SegmentCtx): ChatToolCall {
   return {
     kind: 'tool',
     id: item.id,
-    ...(base?.trimmedChars ? { transportNote: ctx.translate('transcript.outputTrimmed', { chars: base?.trimmedChars }) } : {}),
+    ...(base?.trimmedChars ? { transportNote: ctx.translate('transcript.outputTrimmed', { chars: base.trimmedChars }) } : {}),
     name,
     ...(toolNames.length ? { toolNames } : {}),
     status: 'status' in item ? item.status : 'done',

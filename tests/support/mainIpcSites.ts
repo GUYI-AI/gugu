@@ -19,7 +19,7 @@ import ts from 'typescript'
  * `context` is the chain of functions enclosing the site, so that registering at load time differs from
  * registering inside `app.whenReady()` or inside a helper.
  */
-export type IpcSite = { style: string; channel: string; context: string }
+type IpcSite = { style: string; channel: string; context: string }
 
 const IPC_MAIN_METHODS = new Set(['handle', 'on', 'once', 'handleOnce', 'removeHandler', 'removeAllListeners'])
 const HELPER_NAME = /^(register\w*Ipc\w*|registerErrorSummary\w+|registerFileViewerMenus|setupRendererCommandIpcHandlers|bootEmdashModule)$/

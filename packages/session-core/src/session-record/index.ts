@@ -98,3 +98,4 @@ export function createSessionRecordSource(
 }
 
 export { questionAnswerError } from './question-answer';
+export { readRecordImage } from './sources/record-images';

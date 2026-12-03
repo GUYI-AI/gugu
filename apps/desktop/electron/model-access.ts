@@ -45,7 +45,7 @@ function isModelAccessProtocol(value: unknown): value is ModelAccessProtocol {
     && (MODEL_ACCESS_PROTOCOL_IDS as string[]).includes(value)
 }
 
-export interface PlatformModelCatalogItem {
+interface PlatformModelCatalogItem {
   id: string
   displayName: string
   protocols: ModelAccessProtocol[]

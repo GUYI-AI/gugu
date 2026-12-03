@@ -71,6 +71,7 @@ export default {
     "removed": "Removed",
     "pending": "Confirming",
     "starting": "Starting",
+    "resuming": "Resuming",
     "none": "Status unavailable"
   },
   "agentShare": {

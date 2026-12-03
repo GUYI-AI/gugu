@@ -519,7 +519,7 @@ export const AcpChatPanel = observer(function AcpChatPanel({
           // 说是哪一步、原话照原样(owner 12-02 msg:d7980b6d、msg:54458bdc;user-copy-leak-check 的基线登记了这一处)。
           const reason = failureReason(error.message);
           const membership = reason !== null && guguReasonCopy(reason).action === 'join-membership';
-          const text = reason ? failureText(error.message, translate, membership ? membershipLock?.modelName : null) : sessionStartFailureLine(error, store.startFailureStage, translate);
+          const text = reason ? failureText(error.message, translate, membership ? membershipLock?.modelName : null) : sessionStartFailureLine(error, store.startFailureAt, translate);
           if (!reason) return { code: 'start-failed', label: text, detail: text, actions: isCodexProviderStartupKind(codexStartupKind(error))
             ? [{ label: translate('sessionError.codexChooseModel'), run: () => setModelMenuRequest((value) => value + 1) }]
             : [retry] };
@@ -703,7 +703,7 @@ export const AcpChatPanel = observer(function AcpChatPanel({
       onViewAttachment: (arg: {
         attachment: { id: string; name: string; kind?: 'image' | 'file' | 'annotation'; dataUrl?: string };
         itemId: string;
-        source: 'user-message';
+        source: 'user-message' | 'tool-output';
         thumb?: HTMLElement;
       }) => {
         const path = pathAttachmentTarget(arg.attachment.id);
@@ -748,6 +748,12 @@ export const AcpChatPanel = observer(function AcpChatPanel({
           from: sessionConversationTabId(layout, sessionId),
           intent: 'beside',
         });
+      },
+      readToolImage: async (itemId: string, index: number) => {
+        if (!store) return null;
+        const result = await rpc.sessionTimeline.sessionToolImageRead({ conversationId: store.sessionId, itemId, index });
+        if (!result.ok) throw new Error(result.error.message);
+        return result.value;
       },
       onOpenOutput: ({ output }) => {
         if (!store) return;

@@ -14,7 +14,7 @@ import { readableLabel, rowTranslator } from '../readable-label';
 import { toRow } from './agent-send.css';
 
 /** 一行高(px)。⚠️ 改它要同时改 `agent-send.css.ts` 的 height / line-height。 */
-export const AGENT_SEND_TO_ROW_H = 18;
+const AGENT_SEND_TO_ROW_H = 18;
 
 function destinationLayout(data: AgentSendItem, ctx: MeasureCtx) {
   const t = rowTranslator(ctx);

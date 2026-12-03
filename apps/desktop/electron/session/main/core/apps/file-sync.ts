@@ -11,8 +11,7 @@ import {
 } from '@shared/extensions/file-sync-core';
 import { SYNC_PORT_CHANNEL, type SyncRevokeReason } from '@shared/extensions/app-runtime-protocol';
 import { appsService } from '@main/core/apps/apps-root';
-import { currentAccountAccessToken } from '@main/core/apps/account-token';
-import { fileRuntime, log, tapMainEvents } from '../session-extension-services';
+import { currentAccountAccessToken, fileRuntime, log, tapMainEvents } from '../session-extension-services';
 import { fileChangesChannel, type FileChangesEvent } from '@shared/core/fs/fsEvents';
 import { createLocalFileService } from '@main/core/apps/local-files';
 

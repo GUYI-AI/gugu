@@ -15,7 +15,7 @@ import { toIssueDetail, toSearchIssueData } from './mapper';
 
 const SEARCH_MIN_LENGTH = 2;
 
-export async function searchIssues(
+async function searchIssues(
   host: ConnectedIntegrationHostContext,
   opts: IssueSearchOpts
 ): Promise<IssueListResult> {
@@ -45,7 +45,7 @@ export async function searchIssues(
   }
 }
 
-export async function getIssue(
+async function getIssue(
   host: ConnectedIntegrationHostContext,
   opts: IssueGetOpts
 ): Promise<IssueGetResult> {

@@ -16,7 +16,6 @@
  * 重开后断言模型也要问它(#6196),而 worker 够不着这个目录。这里原样转出(那个模块自身零依赖)。
  */
 export {
-  PLATFORM_NATIVE_OPTION_PREFIX,
   platformModelIdFromNativeOption,
   platformModelIdFromRuntimeOption,
   runtimeOptionForPlatformModelId,

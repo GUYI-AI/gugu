@@ -17,7 +17,7 @@ function start(ownsLock: boolean, SERVER_MODE = false) {
   const globals = { app, createLogger, removeLegacyBrowserLogins, removeLegacyAssistantPanelState, resolveGuguHome, process, SERVER_MODE }
   const source = readFileSync(new URL('../../../../apps/desktop/electron/main.ts', import.meta.url), 'utf8')
   const from = source.indexOf('const hasSingleInstanceLock =')
-  const to = source.indexOf('let mainWindow:', from)
+  const to = source.indexOf('let startSessionpageAgentRehydration!', from)
   if (from < 0 || to < 0) throw new Error('Missing startup migration wiring')
   const helper = readFileSync(new URL('../../../../apps/desktop/electron/desktop-startup-maintenance.ts', import.meta.url), 'utf8')
   const { outputText } = ts.transpileModule(helper, {

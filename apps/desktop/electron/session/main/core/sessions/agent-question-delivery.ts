@@ -17,11 +17,10 @@ function validStoredQuestionLink(sourceLink: unknown): boolean {
 }
 
 function restoredAnswerId(settlement: Settlement, data: Record<string, unknown>): string {
-  const legacyId = settlement.itemId.replace(/^agent-question:/, '');
-  // Old pending cards had no outbox id. Their UUID can safely become one before the first answer.
-  // Never replay an old resolved card: its former process used a different, unrecorded id.
-  return data.deliveryVersion === 1 && typeof data.answerMessageId === 'string' ? data.answerMessageId
-    : settlement.state === 'pending' && settlement.itemId.startsWith('agent-question:') ? legacyId : '';
+  if (data.deliveryVersion === 1 && typeof data.answerMessageId === 'string') return data.answerMessageId;
+  // Only old pending cards can reuse their UUID; resolved cards sent from an unrecorded outbox id.
+  return settlement.state === 'pending' && settlement.itemId.startsWith('agent-question:')
+    ? settlement.itemId.slice('agent-question:'.length) : '';
 }
 
 function restoredQuestionAnswer(settlement: Settlement, questions: NonNullable<Settlement['questions']>): AskAnswer | null {

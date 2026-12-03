@@ -11,7 +11,8 @@ import {
   pruneTimelineArchives,
   timelineArchiveFile,
 } from './archive-store';
-import { createFoldClient, type FoldClient } from './fold-client';
+import { createFoldClient, FOLD_TOO_LARGE, type FoldClient } from './fold-client';
+import { sessionHostCopy } from '../host-copy';
 import { readSessionRow } from './session-rows';
 import { countTurnHandover } from './turn-handovers';
 
@@ -41,7 +42,7 @@ export type SessionTimelineFactory = (input: {
  * 真开一份时间线的那一刻才加载。
  */
 const defaultTimelineFactory: SessionTimelineFactory = async ({ locator, journal, conversationId: sessionId, answerableQuestions, readMode, parentLineage, onError }) => {
-  const { createSessionRecordSource, createSessionTimeline, emptyRecordSource } = await import(
+  const { createSessionRecordSource, createSessionTimeline, emptyRecordSource, readRecordImage } = await import(
     '@gugu/session-core/session-record'
   );
   const own = locator ?? journal;
@@ -53,6 +54,7 @@ const defaultTimelineFactory: SessionTimelineFactory = async ({ locator, journal
   const source = locator ? createSessionRecordSource(locator, { readMode, parentLineage }) : emptyRecordSource(own);
   const timeline = await createSessionTimeline(source, {
     onError,
+    readRecordImage,
     sessionId,
     ...(pty && locator ? { hostTurnEnds: ptyTurnEnds(sessionId, locator.providerSessionId) } : {}),
     archive,
@@ -88,12 +90,13 @@ const defaultTimelineFactory: SessionTimelineFactory = async ({ locator, journal
 
 let foldClient: FoldClient | null = null;
 
-/** The record folded on the fold thread (`fold.ts`); if that thread fails, the timeline folds the record here. */
+/** A failed fold stays a read failure: repeating it on the main thread can take down every session. */
 async function foldedArchive(input: { locator: SessionRecordLocator; sessionId: string; parentLineage?: readonly RecordLineageNode[]; answerableQuestions?: boolean }) {
   const checkpoint = timelineArchiveFile(input.sessionId);
   if (!checkpoint) return null;
   try {
-    const archive = await (foldClient ??= createFoldClient((message, detail) => log.warn(message, detail))).fold({
+    const archive = await (foldClient ??= createFoldClient((message, detail) => log.warn(message, detail), undefined,
+      (message, detail) => log.info(message, detail))).fold({
       locator: input.locator,
       sessionId: input.sessionId,
       checkpoint,
@@ -103,8 +106,11 @@ async function foldedArchive(input: { locator: SessionRecordLocator; sessionId: 
     void pruneTimelineArchives();
     return archive;
   } catch (error) {
-    log.warn('sessionTimeline: fold thread failed; folding on the main thread', { sessionId: input.sessionId, error: String(error) });
-    return null;
+    log.warn('sessionTimeline: fold thread failed', { sessionId: input.sessionId, error: String(error) });
+    if ((error as NodeJS.ErrnoException).code === FOLD_TOO_LARGE) {
+      throw Object.assign(new Error(sessionHostCopy().timelineRecordTooLong), { code: FOLD_TOO_LARGE });
+    }
+    throw error;
   }
 }
 

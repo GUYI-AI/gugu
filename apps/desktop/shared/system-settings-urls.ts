@@ -9,7 +9,7 @@
  * 访问授权(Electron 无接口;node-mac-permissions 2.5.0 的 getAuthStatus 也没有这两档),
  * 所以桌面上这两项**读不到真值**、不进「权限」页 —— 那一页只列读得到的。
  */
-export type SystemSettingsTarget = 'notifications' | 'fileAccess'
+type SystemSettingsTarget = 'notifications' | 'fileAccess'
 
 export type HostOs = 'mac' | 'win' | 'linux' | ''
 

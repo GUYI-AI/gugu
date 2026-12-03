@@ -39,7 +39,7 @@ const sessionSummaryListSchema = z.record(z.string(), sessionSummarySchema);
 export type SessionStateWatch = { dispose(): void };
 
 /** The runtime's own state of a session, as the timeline is told it (`RuntimeReading`); null when nothing reports on it. */
-export type RuntimeState = RuntimeReading | null;
+type RuntimeState = RuntimeReading | null;
 
 type LiveStateListener = (requests: PendingRequest[], queuedPrompts: QueuedPrompt[], liveReply: SessionLiveReply | null,
   terminals: readonly TerminalState[], activeTurn?: TranscriptTurn | null, runtime?: RuntimeState) => void;

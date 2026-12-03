@@ -105,9 +105,7 @@ async function openScreen(sessionId: string, page: SessionAppPageScreenTarget): 
       if (own) for (const command of releaseHeld(own)) await page.input(command.method, command.params).catch(() => {});
     },
     // A new viewer gets the current picture: starting the screencast again paints it at once.
-    refresh() {
-      start();
-    },
+    refresh: start,
     async close() { stopped = true; offFeedback(); await starting?.catch(() => {}); await page.stopScreen(); },
   });
   offFeedback = page.feedback?.subscribe(() => {

@@ -6,6 +6,7 @@ import { queryClient } from '@/lib/replica';
 import { UI_EVENTS } from '@/lib/uiEvents';
 import { setLocalePreference } from '@/i18n';
 import { CustomModelsGroup } from '@/components/settings/CustomModelsGroup';
+import { ModelImportDialog } from '@/components/settings/ModelImportDialog';
 import { CustomModelDialog } from '@/components/settings/CustomModelDialog';
 import { CustomModelRouteRepairHost } from '@/components/settings/CustomModelRouteRepairHost';
 import { Sheet } from '@/components/ui/Sheet';
@@ -48,7 +49,7 @@ vi.mock('@renderer/lib/agent-config/runtime-client', () => ({ getAgentConfigRunt
 let root: Root, host: HTMLDivElement;
 beforeEach(() => { queryClient.clear(); catalog.results.clear(); setLocalePreference('en-US'); state.rows = []; state.saved = null; state.reads = []; state.probe = null; state.probes = []; state.testResult = null; state.agents = []; state.saveError = null; state.toasts = []; host = document.createElement('div'); host.className = 'gugu-skin emlight'; document.body.append(host); root = createRoot(host); });
 afterEach(() => { root.unmount(); host.remove(); });
-const record = (): CustomModelConnection => ({ id: '481825a8-60b9-4c83-8d1b-f104e3db0269', name: 'Existing provider', credentialRef: 'ref', keySaved: false, preset: null, endpoints: [{ protocol: 'openai-responses', baseUrl: 'https://provider.test/v1' }], models: [] });
+const record = (): CustomModelConnection => ({ id: '481825a8-60b9-4c83-8d1b-f104e3db0269', name: 'Existing provider', credentialRef: 'ref', keySaved: false, confirmedAt: 1, preset: null, endpoints: [{ protocol: 'openai-responses', baseUrl: 'https://provider.test/v1' }], models: [] });
 // One model's form, for the tests of its fields: a saved connection with no model yet opens it, as a new connection did before
 // gugu-dev#1969 (a new one now offers the models its address lists to check).
 const unnamed = (group: 'custom' | 'api' = 'custom'): CustomModelConnection => {
@@ -259,11 +260,11 @@ it('opens model settings from the composer without requesting the add-model dial
   const onOpen = vi.fn<(event: Event) => void>();
   window.addEventListener(UI_EVENTS.openSettings, onOpen, { once: true });
   try {
-    composerModelFooter([]).onManageModels();
+    composerModelFooter([], null).onManageModels();
     expect(onOpen).toHaveBeenCalledTimes(1);
     const event = onOpen.mock.calls[0]?.[0];
     expect(event).toBeInstanceOf(CustomEvent);
-    expect((event as CustomEvent).detail).toEqual({ section: 'model', action: undefined });
+    expect((event as CustomEvent).detail).toEqual({ section: 'model', action: undefined, machine: null });
   } finally {
     window.removeEventListener(UI_EVENTS.openSettings, onOpen);
   }
@@ -942,6 +943,34 @@ it('adding a connection whose address lists no models says so, and saves the nam
   await until('the form saved', () => state.saved !== null);
   expect(state.saved?.models.map(({ id }) => id)).toEqual(['typed-model']);
 });
+it.each(['api', 'custom'] as const)('shows advanced fields only while a new %s connection has a selected model', async group => {
+  const model = 'glm-5-air';
+  state.testResult = { kind: 'listed', models: [model] };
+  state.probe = { endpoints: [{ protocol: 'openai-chat-completions', baseUrl: 'https://relay.test/v1' }], models: [model], failures: [] };
+  render(<CustomModelDialog machine={null} group={group} onClose={() => {}} />);
+  if (group === 'api') {
+    await userEvent.click(page.getByTestId('custom-model-provider'));
+    await userEvent.click(page.getByRole('option', { name: 'Zhipu Open Platform', exact: true }));
+  } else {
+    await userEvent.fill(page.getByTestId('custom-model-address-0'), 'https://relay.test/v1');
+  }
+  await userEvent.fill(page.getByTestId('custom-model-key'), 'sk-test');
+  const picker = page.getByTestId('custom-model-picker');
+  const advanced = page.getByTestId('custom-model-advanced');
+  const protocol = page.getByTestId('custom-model-custom-protocol');
+  await expect.element(page.getByTestId('custom-model-add-all')).toBeVisible();
+  await userEvent.click(picker.getByRole('combobox'));
+  await expect.element(page.getByRole('option', { name: model, exact: true })).toBeVisible();
+  expect(advanced.query()).toBeNull();
+  expect(protocol.query()).toBeNull();
+  await userEvent.click(page.getByRole('option', { name: model, exact: true }));
+  await userEvent.keyboard('{Escape}');
+  await expect.element(advanced).toBeVisible();
+  await expect.element(protocol).toBeVisible();
+  await userEvent.click(picker.getByRole('button', { name: 'Remove ' + model }));
+  expect(advanced.query()).toBeNull();
+  expect(protocol.query()).toBeNull();
+});
 it('a preset offers the models its list read returned as candidates for the name', async () => {
   state.testResult = { kind: 'listed', models: ['glm-5', 'glm-5-air'] };
   render(<CustomModelDialog machine={null} connection={unnamed('api')} onClose={() => {}} />);
@@ -1166,4 +1195,38 @@ it('shows a setting the selected models disagree on as a dash, not as unchecked'
   expect(box(mixed).mark).toBe(true);
   expect(box(mixed).fill).toBe(box(checked).fill);
   expect(box(mixed).glyph).not.toBe(box(checked).glyph);
+});
+
+// Import is drawn by the shell's settings Sheet, outside the model settings theme/portal scope.
+it('keeps the sequential import form inside the settings sheet and its themed popup layer', async () => {
+  const candidate: CustomModelConnection = { ...record(), pendingImport: true, confirmedAt: undefined, keySaved: false,
+    models: [{ id: 'relay-model' }], discovered: { source: 'codex-provider', keyLast4: '1234', keyAvailable: true } };
+  render(<Sheet onClose={() => {}}><ModelImportDialog connections={[candidate]} onClose={() => {}} /></Sheet>);
+  await expect.element(page.getByTestId('custom-model-dialog')).toBeVisible();
+  const dialog = page.getByTestId('custom-model-dialog').element();
+  expect(dialog.closest('.gg-sheet-content')).not.toBeNull();
+  expect(dialog.closest('.gugu-skin')).not.toBeNull();
+});
+it('keeps review and the existing model connection actions on one row', async () => {
+  state.rows = [{ ...record(), name: 'Legacy relay', keySaved: true, confirmedAt: undefined, models: [{ id: 'relay-model' }] }];
+  render(<div className="gg-model-page"><CustomModelsGroup /></div>);
+  await expect.element(page.getByRole('button', { name: 'Review', exact: true })).toBeVisible();
+  const actions = document.querySelector('[data-custom-connection] .gg-model-connection-actions')!;
+  const centers = [...actions.children].map(child => { const box = child.getBoundingClientRect(); return box.top + box.height / 2; });
+  expect(Math.max(...centers) - Math.min(...centers)).toBeLessThan(1);
+});
+
+it('aligns a pending channel icon with saved rows and leaves 14px after the import description', async () => {
+  const candidate: CustomModelConnection = { ...record(), pendingImport: true, confirmedAt: undefined, keySaved: false,
+    models: [{ id: 'relay-model' }], discovered: { source: 'codex-provider', keyLast4: '1234', keyAvailable: true } };
+  state.rows = [candidate];
+  render(<div className="gg-model-page"><CustomModelsGroup /></div>);
+  await expect.element(page.getByRole('button', { name: 'Confirm', exact: true })).toBeVisible();
+  const row = document.querySelector('[data-custom-connection]')!;
+  expect(row.querySelector('.gg-settings-row-leading svg')).not.toBeNull();
+  await userEvent.click(page.getByRole('button', { name: 'Confirm', exact: true }));
+  await until('the confirmation form finishes moving', settled);
+  const note = document.querySelector('.gg-model-import-description')!;
+  const provider = page.getByTestId('custom-model-provider').element().closest('.gg-model-field')!;
+  expect(provider.getBoundingClientRect().top - note.getBoundingClientRect().bottom).toBe(14);
 });

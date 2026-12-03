@@ -96,7 +96,7 @@ export function customComposerOptions(
   const tagOf = (connection: CustomModelConnection) => connectionTag(presetOf(connection), connection.endpoints[0]?.baseUrl);
   // Use Settings order and include connections whose keys are missing when numbering labels.
   const labels = numberSharedLabels(connections, connection => tagOf(connection) ?? connection.name);
-  return Object.fromEntries(connections.filter(({ keySaved }) => keySaved).flatMap((connection) => {
+  return Object.fromEntries(connections.filter(({ keySaved, pendingImport }) => keySaved && !pendingImport).flatMap((connection) => {
     const preset = presetOf(connection);
     const tag = connectionTag(preset, connection.endpoints[0]?.baseUrl);
     const providerLabel = labels.get(connection)!;

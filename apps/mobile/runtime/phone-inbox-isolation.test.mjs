@@ -4,17 +4,17 @@ import { mkdtemp, rm, readFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { randomUUID } from 'node:crypto'
+import { EventEmitter, once } from 'node:events'
 import { startPhoneAgentHost } from './phone-agent-host.mjs'
 import { openPhoneAgentStore } from './phone-agent-store.mjs'
 
 const ownerId = '68a158dd-1832-4671-ac02-ebde330d3d7a'
 const installId = '22a953e8-e021-4789-9fc9-e41ecb37295b'
 const deviceId = `phone-${installId}-${ownerId}`
-const agentId = '558fcc98-9d61-4054-8a18-900d969b1849'
 const chatId = 'a540c592-971b-4bcf-89c3-944484a14640'
 const groupId = '0c44ad9d-8fed-4285-ab8c-469c91101cf6'
 
-function fakeCloud() {
+function fakeCloud(agentId) {
   const commands = []
   const calls = []
   const messages = []
@@ -119,11 +119,11 @@ function fakeCloud() {
   return { cloud, commands, calls, messages, notices, inboxRows, devices, users }
 }
 
-async function fixture(runTurn, { nativeCall = async () => ({ ok: true }), cancelTurn = () => true, actionFactory = async () => ({ tools: () => [], confirmationForMessage: () => null, cancel: async () => undefined }), prepare = async () => undefined, onRpcStart = () => undefined, onSessionReply = () => undefined, preparationOptions = {} } = {}) {
+async function fixture(agentId, runTurn, { nativeCall = async () => ({ ok: true }), cancelTurn = () => true, actionFactory = async () => ({ tools: () => [], confirmationForMessage: () => null, cancel: async () => undefined }), prepare = async () => undefined, onRpcStart = () => undefined, onSessionReply = () => undefined, onEvent, preparationOptions = {} } = {}) {
   const root = await mkdtemp(join(tmpdir(), 'gugu-phone-host-'))
   const previousHome = process.env.GUGU_AGENT_HOME
   process.env.GUGU_AGENT_HOME = root
-  const fake = fakeCloud()
+  const fake = fakeCloud(agentId)
   const events = []
   const sessionReplies = []
   let authChanged
@@ -131,7 +131,7 @@ async function fixture(runTurn, { nativeCall = async () => ({ ok: true }), cance
   const config = { ownerId, deviceId, installId, supabaseUrl: 'https://test.invalid', supabaseAnonKey: 'public', accessToken: 'private', refreshToken: 'private', grants: { calendar: true, photos: true }, deviceRow: { device_id: deviceId, user_id: ownerId, label: '测试手机', hostname: 'test-phone', platform: 'android', capabilities: { actions: { v: 1, actions: [] } } } }
   await prepare({ root, ...fake, events })
   const host = await startPhoneAgentHost(config, {
-    runTurn, cancelTurn, emit: (event) => events.push(event), nativeCall, preparationOptions,
+    runTurn, cancelTurn, emit: (event) => { events.push(event); onEvent(event) }, nativeCall, preparationOptions,
     cloudFactory: (_config, onSession) => { authChanged = onSession; return fake.cloud },
     actionFactory,
     resolveIdentities: async () => new Map([[ownerId, { displayName: '主人', guguNumber: 1, isAgent: false }], [agentId, { displayName: '手机 Agent', guguNumber: 2, isAgent: true }]]),
@@ -150,24 +150,24 @@ async function fixture(runTurn, { nativeCall = async () => ({ ok: true }), cance
   })
   return { ...fake, root, config, host, events, sessionReplies, authChanged: (...args) => authChanged(...args), connectivityChanged: (connected) => connectivityChanged(connected), async close() { await host.close(); if (previousHome === undefined) delete process.env.GUGU_AGENT_HOME; else process.env.GUGU_AGENT_HOME = previousHome; await rm(root, { recursive: true }) } }
 }
-const until = async (predicate, events) => {
-  const deadline = Date.now() + 5_000
-  while (!(await predicate())) {
-    if (Date.now() > deadline) throw new Error(`expected turn did not settle: ${JSON.stringify(events.filter((event) => ['turn_failed', 'host_log'].includes(event.type)))}`)
-    await new Promise((resolve) => setTimeout(resolve, 10))
-  }
-}
-
-const recipientB = '74521d22-4a6e-4909-81d9-e9c62bf43205'
 const sourceId = '26acc8d3-d040-4334-a6ee-77cbb3cdb6f9'
 
-for (const legacyStatus of [null, 'done', 'running']) for (const lostAckForA of [false, true]) test(`same group source has independent custody (legacy=${legacyStatus}, lost A ACK=${lostAckForA})`, async () => {
+const turnsSettled = event => event.type === 'host_state' && event.sessions.length === 2
+  && event.sessions.every(session => ['done', 'interrupted', 'failed', 'cancelled'].includes(session.lastJobStatus))
+
+for (const legacyStatus of [null, 'done', 'running']) for (const lostAckForA of [false, true]) test(`same group source has independent custody (legacy=${legacyStatus}, lost A ACK=${lostAckForA})`, async (t) => {
+  // This exercises the reconnect trigger. Keep the background retry clock stopped so it cannot race that trigger.
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const agentId = randomUUID()
+  const recipientB = randomUUID()
+  const checkpoints = new EventEmitter()
   const receipts = []
   const pending = new Set([agentId, recipientB])
   let readJournal
   let failAck = lostAckForA
   const turns = []
-  const fx = await fixture(async command => { turns.push(command.sessionId); return { status: 'done', text: '[NO_REPLY]' } }, {
+  const fx = await fixture(agentId, async command => { turns.push(command.sessionId); return { status: 'done', text: '[NO_REPLY]' } }, {
+    onEvent: event => { if (turnsSettled(event)) checkpoints.emit('turnsSettled') },
     prepare: async ({ root, users, cloud }) => {
       readJournal = async () => JSON.parse(await readFile(join(root, 'hosts', ownerId, 'host.json'), 'utf8'))
       const store = await openPhoneAgentStore(root, ownerId)
@@ -195,6 +195,7 @@ for (const legacyStatus of [null, 'done', 'running']) for (const lostAckForA of 
             failed: failAck && args.p_user_id === agentId })
           if (failAck && args.p_user_id === agentId) throw new Error('simulated target A ACK loss')
           pending.delete(args.p_user_id)
+          if (args.p_user_id === agentId) checkpoints.emit('targetARead')
           return {}
         }
         return rpc(schema, name, args)
@@ -211,17 +212,22 @@ for (const legacyStatus of [null, 'done', 'running']) for (const lostAckForA of 
     assert.ok(receipts.every(receipt => receipt.source === sourceId), 'ACK preserves the authoritative source message UUID')
     assert.equal(pending.has(recipientB), false, 'target B independently commits its receipt')
     assert.equal(pending.has(agentId), lostAckForA, 'target B cannot commit target A unread cursor')
-    await until(async () => Object.values((await readJournal()).jobs).every(job => ['done', 'interrupted'].includes(job.status)), fx.events)
+    if (!fx.events.some(turnsSettled)) await once(checkpoints, 'turnsSettled', { signal: AbortSignal.timeout(5_000) })
     const completed = await readJournal()
+    assert.ok(Object.values(completed.jobs).every(job => ['done', 'interrupted'].includes(job.status)), JSON.stringify(completed.jobs))
     if (legacyStatus) {
       assert.equal(completed.jobs[sourceId].status, legacyStatus === 'running' ? 'interrupted' : 'done')
       assert.equal(completed.jobs[sourceId].prompt, 'original legacy input')
     }
     assert.equal(turns.length, legacyStatus ? 1 : 2, 'a pre-upgrade completed or unknown execution must not run again')
-    failAck = false
-    fx.connectivityChanged(false)
-    fx.connectivityChanged(true)
-    await until(() => pending.size === 0, fx.events)
+    if (lostAckForA) {
+      failAck = false
+      const received = once(checkpoints, 'targetARead', { signal: AbortSignal.timeout(5_000) })
+      fx.connectivityChanged(false)
+      fx.connectivityChanged(true)
+      await received
+    }
+    assert.equal(pending.size, 0)
     const retried = await readJournal()
     assert.deepEqual(Object.keys(retried.jobs), Object.keys(completed.jobs), 're-pull retains the same admitted jobs')
     assert.equal(turns.length, legacyStatus ? 1 : 2, 'lost ACK recovery never re-executes a turn')

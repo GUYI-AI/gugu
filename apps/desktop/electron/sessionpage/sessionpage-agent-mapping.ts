@@ -20,7 +20,7 @@ import {
 } from './emdash-agent-provisioning'
 
 /** 会话页里能直接打开的一处坐标 —— 正好是 openSessionInSessionWhenReady 要的两件。 */
-export interface SessionpageOpenTarget {
+interface SessionpageOpenTarget {
   projectId: string
   sessionId: string
 }

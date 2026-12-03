@@ -8,7 +8,7 @@ import type { ChatFileRef } from './app-files-core';
 export type ChatFolderText = { itemId: string; updatedAt: string; text: string };
 
 /** 读不到是哪一步:没登录 / 列不出 / 文件服务不答 / 那是存的文件不是文本。 */
-export type ChatFolderReadKind = 'signed-out' | 'list' | 'file-service' | 'not-text';
+type ChatFolderReadKind = 'signed-out' | 'list' | 'file-service' | 'not-text';
 
 export class ChatFolderReadError extends Error {
   constructor(
@@ -23,7 +23,7 @@ export class ChatFolderReadError extends Error {
 
 type ItemRow = { id: string; kind: string; updated_at: string };
 
-export interface ChatFolderReadPlatform {
+interface ChatFolderReadPlatform {
   /** 此刻登录着的令牌;没登录 = null。 */
   token(): Promise<string | null>;
   /** 这条聊天文件夹里叫 filename 的、最近改的那一行(以这个令牌的身份问库)。 */

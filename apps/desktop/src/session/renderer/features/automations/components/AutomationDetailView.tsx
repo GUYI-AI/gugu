@@ -4,15 +4,15 @@ import { observer } from 'mobx-react-lite';
 import { useState } from 'react';
 import { Button } from '@renderer/lib/ui/button';
 import {
-  DropdownMenu,
+  DropdownMenuRoot as DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuTrigger,
-} from '@renderer/lib/ui/dropdown-menu';
+} from '@/components/ui/Menu';
 import { EditableNameField } from '@renderer/lib/ui/editable-name-field';
 import { PanelTabs } from '@renderer/lib/ui/panel-tabs';
 import { Switch } from '@renderer/lib/ui/switch';
-import { Tooltip, TooltipContent, TooltipTrigger } from '@renderer/lib/ui/tooltip';
+import { TooltipRoot as Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/Tooltip';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 import { isSpentOneTimeAutomation, type Automation } from '@shared/core/automations/automation';
 import { useAutomations } from '../use-automations';

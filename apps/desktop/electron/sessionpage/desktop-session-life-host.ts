@@ -6,10 +6,9 @@ export function createDesktopSessionLifeHost(deps: {
   readAuth: () => Promise<{ userId: string } | null>
   loadEmdashBridge: () => Pick<typeof import('./emdash-main-bridge'), 'sessionLife'> | null
   desktopClosureHost: () => { isPaused(ownerId: string): Promise<boolean> }
-  isBooted: () => boolean
-  markBooted: () => void
+  state: { sessionLifeBooted: boolean }
 }) {
-  const { serverMode, accountId, readAuth, loadEmdashBridge, desktopClosureHost, isBooted, markBooted } = deps
+  const { serverMode, accountId, readAuth, loadEmdashBridge, desktopClosureHost, state } = deps
 
   /** Booted ⇒ the bridge is loaded; a missing bridge here is a broken boot, said loudly. */
   function bootedSessionLife() {
@@ -20,18 +19,18 @@ export function createDesktopSessionLifeHost(deps: {
 
   async function sessionLifeLeaveIfChanging(nextUserId: string | null): Promise<void> {
     const current = accountId()
-    if (isBooted() && current && current !== nextUserId) await bootedSessionLife().signOut()
+    if (state.sessionLifeBooted && current && current !== nextUserId) await bootedSessionLife().signOut()
   }
 
   async function sessionLifeEnter(): Promise<void> {
     const userId = accountId()
-    if (isBooted() && userId && (serverMode || !await desktopClosureHost().isPaused(userId))) await bootedSessionLife().signIn(userId)
+    if (state.sessionLifeBooted && userId && (serverMode || !await desktopClosureHost().isPaused(userId))) await bootedSessionLife().signIn(userId)
   }
 
   // Session-life first signs in once the backend that owns it is up. Later account changes come through the auth IPC.
   function watchSessionLifeBoot(boot: Promise<void>): void {
     void boot.then(async () => {
-      markBooted()
+      state.sessionLifeBooted = true
       const auth = await readAuth()
       if (auth?.userId && (serverMode || !await desktopClosureHost().isPaused(auth.userId))) await bootedSessionLife().signIn(auth.userId)
     }).catch((error: unknown) => createLogger('session-life').error({ error: String(error) }, 'session-life could not sign in at boot'))
