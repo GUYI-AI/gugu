@@ -35,11 +35,11 @@ import { pageSocket, restPageSocket, syncLink } from './sync-link';
  * editor binding re-attaches itself (`onSwap`).
  */
 
-export type FileStatus = 'online' | 'offline' | 'gone';
+type FileStatus = 'online' | 'offline' | 'gone';
 type TextDelta = Array<{ retain: number } | { insert: string } | { delete: number }>;
 type FileChange = { local: boolean; delta?: TextDelta; entry?: true };
 
-export interface Peer {
+interface Peer {
   id: string;
   userId: string;
   name: string;
@@ -74,7 +74,7 @@ interface FieldWatcher {
   handler: (event: { local: boolean; delta?: TextDelta }) => void;
 }
 
-export type RefusedReason = 'too-large' | 'rate-limited';
+type RefusedReason = 'too-large' | 'rate-limited';
 
 const JSON_CONTENT_TYPE = 'application/json';
 
@@ -375,11 +375,12 @@ export class OpenFile {
 
   private observe(): void {
     this.detachDoc?.();
-    // Filling a new replica (its first sync, the replay) is not a change the App sees: the swap says the net one.
+    // The swap reports the net change. Ignore intermediate sync and replay events.
+    const shouldEmit = (transaction: Y.Transaction) => !this.swapping && (!this.filling || transaction.local);
     if (this.type === 'text') {
       const text = this.doc.getText('content');
       const handler = (event: Y.YTextEvent, transaction: Y.Transaction) => {
-        if (this.swapping || (this.filling && !transaction.local)) return;
+        if (!shouldEmit(transaction)) return;
         this.emitChange({ local: transaction.local, delta: event.delta as TextDelta });
         if (transaction.local) this.localChanged();
       };
@@ -388,7 +389,7 @@ export class OpenFile {
     } else {
       const root = this.doc.getMap('root');
       const handler = (events: Y.YEvent<Y.AbstractType<unknown>>[], transaction: Y.Transaction) => {
-        if (this.swapping || (this.filling && !transaction.local)) return;
+        if (!shouldEmit(transaction)) return;
         this.emitChange({ local: transaction.local });
         this.emitFieldChanges(events, transaction.local);
         if (transaction.local) {
@@ -1056,7 +1057,7 @@ export class OpenFile {
 
   /** Decorations arrived after the first frame; a file change carries no text delta when only its entry changed. */
   entryChanged(entry: AppFileEntry): void {
-    if (entry.id !== this.entry.id || entry.version !== this.entry.version) return;
+    if (entry.id !== this.entry.id || entry.updatedAt !== this.entry.updatedAt) return;
     this.entry = entry;
     this.emitChange({ local: false, entry: true });
   }

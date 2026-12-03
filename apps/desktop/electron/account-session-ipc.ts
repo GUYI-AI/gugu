@@ -12,10 +12,7 @@ import { loadCustomModels } from './sessionpage/host-api/platform-models'
 
 /** What the handlers use from main.ts. Sign-in and window state change after registration: those are read at call time. */
 interface AccountSessionIpcDeps {
-  /** main.ts `let mainWindow`, created later. */
-  mainWindow: () => BrowserWindow | null
-  /** main.ts `let mainRendererDocument`, bumped on each main-frame navigation. */
-  mainRendererDocument: () => number
+  state: Readonly<{ mainWindow: BrowserWindow | null; mainRendererDocument: number; deviceRuntimeHost: DeviceRuntimeHost | null }>
   identityMigrationPause: IdentityMigrationPause
   accountId: () => string | null
   humanAuthSessionIpc: {
@@ -23,50 +20,48 @@ interface AccountSessionIpcDeps {
     clear(reason: unknown): Promise<unknown>
   }
   desktopFiles: Pick<ReturnType<typeof createDesktopFileAccess>, 'forgetAccount'>
-  /** main.ts `let deviceRuntimeHost`, created later. */
-  deviceRuntimeHost: () => DeviceRuntimeHost | null
   getLocalDeviceSelfSnapshot: () => Promise<unknown>
 }
 
 export function registerAccountSessionIpcHandlers(deps: AccountSessionIpcDeps): void {
   // A model key in plain text goes only to this computer's own window: device and browser connections never reach ipcMain.
   ipcMain.handle(CUSTOM_MODEL_KEY_CHANNEL, async (event, connectionId: unknown) => {
-    if (!isNativeAccountSender(event, deps.mainWindow()) || typeof connectionId !== 'string') throw new Error('A model key is shown only in this computer’s own window')
+    if (!isNativeAccountSender(event, deps.state.mainWindow) || typeof connectionId !== 'string') throw new Error('A model key is shown only in this computer’s own window')
     return (await loadCustomModels()).readCustomModelKey(connectionId)
   })
   ipcMain.handle('account-identity-migration:prepare', async (event, ownerId: unknown) => {
-    if (!isNativeAccountSender(event, deps.mainWindow()) || typeof ownerId !== 'string') {
+    if (!isNativeAccountSender(event, deps.state.mainWindow) || typeof ownerId !== 'string') {
       throw new Error('Account identity migration owner changed')
     }
-    await deps.identityMigrationPause.prepare(ownerId, deps.mainRendererDocument())
+    await deps.identityMigrationPause.prepare(ownerId, deps.state.mainRendererDocument)
   })
   ipcMain.handle('account-identity-migration:finish', async (event, ownerId: unknown) => {
-    if (!isNativeAccountSender(event, deps.mainWindow()) || typeof ownerId !== 'string') return
+    if (!isNativeAccountSender(event, deps.state.mainWindow) || typeof ownerId !== 'string') return
     await deps.identityMigrationPause.finish(ownerId)
   })
   ipcMain.handle('human-auth-session:write', async (event, session: unknown) => {
-    if (!isNativeAccountSender(event, deps.mainWindow())) throw new ClosureFailure('wrong_local_owner')
-    const document = deps.mainRendererDocument()
+    if (!isNativeAccountSender(event, deps.state.mainWindow)) throw new ClosureFailure('wrong_local_owner')
+    const document = deps.state.mainRendererDocument
     const written = await deps.humanAuthSessionIpc.write(session as Parameters<typeof writeHumanAuthSession>[0])
     await deps.identityMigrationPause.reconnected(deps.accountId(), document)
     return written
   })
   ipcMain.handle('human-auth-session:clear', async (event, reason: unknown) => {
-    if (!isNativeAccountSender(event, deps.mainWindow())) throw new ClosureFailure('wrong_local_owner')
+    if (!isNativeAccountSender(event, deps.state.mainWindow)) throw new ClosureFailure('wrong_local_owner')
     const leaving = deps.accountId()
     const cleared = await deps.humanAuthSessionIpc.clear(reason)
     // Signed out: the chat files this account read here no longer open offline (the bytes stay a cache like any other).
-    if (reason === 'signed-out' && leaving) await deps.desktopFiles.forgetAccount(leaving).catch((error: unknown) => createLogger('files/file-versions').warn({ error: String(error) }, 'File versions not forgotten at sign-out'))
+    if (reason === 'signed-out' && leaving) await deps.desktopFiles.forgetAccount(leaving).catch((error: unknown) => createLogger('files/file-revisions').warn({ error: String(error) }, 'File records not forgotten at sign-out'))
     return cleared
   })
   // #5906 —— 渲染层刚把一条设备命令放回了 pending(失败条的「重试」)。那是 UPDATE,库那侧的 `command_created`
   // 广播只挂在 INSERT 上 ⇒ 没有任何事件会叫醒宿主;由发起方在这里说一声。
   ipcMain.on('device-runtime:commands-changed', () => {
-    deps.deviceRuntimeHost()?.notifyCommandsChanged()
+    deps.state.deviceRuntimeHost?.notifyCommandsChanged()
   })
   // 渲染层刚建 / 改 / 删了定时任务。agent_scheduled_tasks 上没有任何事件,宿主只在兜底周期(wake 订着时 5 分钟)重读 ⇒ 由发起方说一声。
   ipcMain.on('device-runtime:scheduled-tasks-changed', () => {
-    deps.deviceRuntimeHost()?.notifyScheduledTasksChanged()
+    deps.state.deviceRuntimeHost?.notifyScheduledTasksChanged()
   })
   // @@@local-device-self - The renderer should not ask the cloud whether its own machine
   ipcMain.handle('device:get-self-snapshot', () => deps.getLocalDeviceSelfSnapshot())

@@ -11,79 +11,7 @@ import { findFrpc, frpcCandidates } from './server/frpc-runner'
 let tunnelEndpointStart: Promise<void> | null = null
 let tunnelEndpointSettled = false
 
-function ensureServerTunnelEndpointStarted(SERVER_MODE: boolean, startServerTunnelEndpoint: () => Promise<void>): void {
-  if (!SERVER_MODE || tunnelEndpointSettled || tunnelEndpointStart) return
-  tunnelEndpointStart = startServerTunnelEndpoint().finally(() => { tunnelEndpointStart = null })
-}
-
-interface StartServerTunnelEndpointDeps {
-  localDeviceId: () => Promise<string | null>
-  deviceRuntimeHost: () => DeviceRuntimeHost | null
-  setTunnelEndpoint: (endpoint: TunnelEndpoint) => void
-  tunnelEndpointProblem: () => string
-  setTunnelEndpointProblem: (problem: string) => void
-}
-
-async function runServerTunnelEndpointStart(deps: StartServerTunnelEndpointDeps): Promise<void> {
-  const { localDeviceId, deviceRuntimeHost, setTunnelEndpoint, tunnelEndpointProblem, setTunnelEndpointProblem } = deps
-  const log = createLogger('server/tunnel')
-  // 认出设备 id 之前什么都不开(❌ 先开 ssh 监听、再发现没有 id 而丢下一个开着的端口)。
-  const deviceId = await localDeviceId()
-  if (!deviceId) {
-    setTunnelEndpointProblem('远程隧道起不来:这台机器还没有设备 id(连上咕咕云后会自己起)')
-    log.warn({}, tunnelEndpointProblem())
-    return
-  }
-  tunnelEndpointSettled = true
-  if (!REMOTE_TUNNEL_OPEN) return
-  const relay = resolveRelayEndpoint(process.env)
-  if (!relay) {
-    setTunnelEndpointProblem('这个版本的咕咕 server 没有配远程隧道的中转')
-    log.warn({}, tunnelEndpointProblem())
-    return
-  }
-  const frpcBinary = findFrpc(frpcCandidates({
-    env: process.env,
-    platform: process.platform,
-    arch: process.arch,
-    isPackaged: app.isPackaged,
-    resourcesPath: process.resourcesPath,
-    appPath: app.getAppPath(),
-  }))
-  if (!frpcBinary) {
-    setTunnelEndpointProblem('咕咕 server 的安装包里缺 frpc')
-    log.error({}, tunnelEndpointProblem())
-    return
-  }
-  const accountUserId = process.env.GUGU_SERVER_ACCOUNT
-  if (!accountUserId) {
-    setTunnelEndpointProblem('账号进程不知道自己是谁(GUGU_SERVER_ACCOUNT)')
-    log.error({}, tunnelEndpointProblem())
-    return
-  }
-  try {
-    setTunnelEndpoint(await startTunnelEndpoint({
-      dataDir: app.getPath('userData'),
-      accountUserId,
-      deviceId: async () => deviceId,
-      relay,
-      frpcBinary,
-      log: { info: (message, fields) => log.info(fields ?? {}, message), warn: (message, fields) => log.warn(fields ?? {}, message) },
-    }))
-    // 中转通 / 断:当场跑一轮心跳,别的电脑据 capabilities.tunnel_relay 决定开不开终端那条路(❌ 等下一个 30 秒)。
-    onTunnelRelayChange(() => {
-      void deviceRuntimeHost()?.tickOnce().catch((error: unknown) => log.warn({ err: String(error) }, 'heartbeat after tunnel relay change failed'))
-    })
-  } catch (error) {
-    setTunnelEndpointProblem(`远程隧道起不来:${(error as Error).message}`)
-    log.error({ err: error }, tunnelEndpointProblem())
-  }
-}
-
-/**
- * 账号进程起来后起一次。起不成就把原因留着，别的电脑来要 tunnel.open 时如实答。
- * 开机认不出本机设备 id 时，设备运行时续上租约后可以再起。
- */
+/** 启动失败时由 tunnel.open 报原因，没设备 id 时等设备运行时续上租约再试。 */
 export function createServerTunnelHost({ SERVER_MODE, localDeviceId, deviceRuntimeHost }: {
   SERVER_MODE: boolean
   localDeviceId: () => Promise<string | null>
@@ -92,14 +20,48 @@ export function createServerTunnelHost({ SERVER_MODE, localDeviceId, deviceRunti
   let tunnelEndpoint: TunnelEndpoint | null = null
   let tunnelEndpointProblem = '远程隧道还在启动'
 
-  function startServerTunnelEndpoint(): Promise<void> {
-    return runServerTunnelEndpointStart({
-      localDeviceId,
-      deviceRuntimeHost,
-      setTunnelEndpoint: (endpoint) => { tunnelEndpoint = endpoint },
-      tunnelEndpointProblem: () => tunnelEndpointProblem,
-      setTunnelEndpointProblem: (problem) => { tunnelEndpointProblem = problem },
-    })
+  async function startServerTunnelEndpoint(remoteTunnelOpen: boolean): Promise<void> {
+    const log = createLogger('server/tunnel')
+    const report = (level: 'warn' | 'error', message: string) => {
+      tunnelEndpointProblem = message
+      log[level]({}, message)
+    }
+    // 先认设备 id，避免隧道无主时遗留开放的 SSH 监听。
+    const deviceId = await localDeviceId()
+    if (!deviceId) return report('warn', '远程隧道起不来:这台机器还没有设备 id(连上咕咕云后会自己起)')
+    tunnelEndpointSettled = true
+    if (!remoteTunnelOpen) return
+    const relay = resolveRelayEndpoint(process.env)
+    if (!relay) return report('warn', '这个版本的咕咕 server 没有配远程隧道的中转')
+    const frpcBinary = findFrpc(frpcCandidates({
+      env: process.env,
+      platform: process.platform,
+      arch: process.arch,
+      isPackaged: app.isPackaged,
+      resourcesPath: process.resourcesPath,
+      appPath: app.getAppPath(),
+    }))
+    if (!frpcBinary) return report('error', '咕咕 server 的安装包里缺 frpc')
+    const accountUserId = process.env.GUGU_SERVER_ACCOUNT
+    if (!accountUserId) return report('error', '账号进程不知道自己是谁(GUGU_SERVER_ACCOUNT)')
+    try {
+      tunnelEndpoint = await startTunnelEndpoint({
+        dataDir: app.getPath('userData'),
+        accountUserId,
+        deviceId: async () => deviceId,
+        relay,
+        frpcBinary,
+        log: { info: (message, fields) => log.info(fields ?? {}, message), warn: (message, fields) => log.warn(fields ?? {}, message) },
+      })
+      // 中转状态变化时立刻更新给其它设备的 capabilities.tunnel_relay。
+      // Other devices gate the terminal on this capability. Waiting for the next 30-second heartbeat would leave their route stale.
+      onTunnelRelayChange(() => {
+        void deviceRuntimeHost()?.tickOnce().catch((error: unknown) => log.warn({ err: String(error) }, 'heartbeat after tunnel relay change failed'))
+      })
+    } catch (error) {
+      tunnelEndpointProblem = `远程隧道起不来:${(error as Error).message}`
+      log.error({ err: error }, tunnelEndpointProblem)
+    }
   }
 
   function tunnelRpcHandlers(): DeviceRpcHandlers {
@@ -113,7 +75,10 @@ export function createServerTunnelHost({ SERVER_MODE, localDeviceId, deviceRunti
   }
 
   return {
-    ensureServerTunnelEndpoint: () => ensureServerTunnelEndpointStarted(SERVER_MODE, startServerTunnelEndpoint),
+    ensureServerTunnelEndpoint() {
+      if (!SERVER_MODE || tunnelEndpointSettled || tunnelEndpointStart) return
+      tunnelEndpointStart = startServerTunnelEndpoint(REMOTE_TUNNEL_OPEN).finally(() => { tunnelEndpointStart = null })
+    },
     tunnelRpcHandlers,
     currentEndpoint: () => tunnelEndpoint,
   }

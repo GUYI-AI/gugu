@@ -63,13 +63,13 @@ import {
 import { guguCatalogReasonCode, guguReasonInText } from '@gugu/session-core/session-record/contract'
 import { createLogger } from '../lib/logger'
 import { getSessions } from '../session/main/core/sessions/getSessions'
-import { agentEndpointServer, EndpointPorts, listenStable, PersistedRecords, PrivateJsonFile, type EndpointLog } from '../session/main/lib/stable-endpoint'
+import { agentEndpointServer, EndpointPorts, listenStable, PersistedRecords, PrivateJsonFile, type EndpointLog } from '../foundation/stable-endpoint'
 import { recordModelSource } from '../session/main/core/usage/model-source-recorder'
 import { guguAgentUserIdForSession } from './sessionpage-session-agent'
 import type { PlatformCredentialRuntimeObservation } from './sessionpage-platform-recovery'
 import type { HostCatalog } from '../../shared/host-localization'
 import { hostCopy } from '../host-locale-store'
-import { quoteShellArg } from '../session/main/utils/shellEscape'
+import { quoteShellArg } from '../foundation/shell-escape'
 import { serverNow } from '@gugu/core/shared/serverClock'
 
 import { proxyPlatformCredentialRequest, withinCredentialDeadline } from '../foundation/platform-credential/platform-credential-proxy'
@@ -986,6 +986,12 @@ export async function credentialForRuntimeRequest(sessionId: string): Promise<st
 
 type ActiveRuntimeAccess = NonNullable<ReturnType<typeof activeAccessSessions.get>>
 
+type LeaseObservation = Omit<PlatformCredentialRuntimeObservation, 'generation' | 'source' | 'observedAt'>
+
+function observeLease(held: ActiveRuntimeAccess, generation: string, details: () => LeaseObservation): void {
+  held.observationSink?.({ generation, source: 'lease', observedAt: new Date().toISOString(), ...details() })
+}
+
 function requestCredentialNeedsRotation(held: ActiveRuntimeAccess): boolean {
   return !held.token || platformModelIsExpired(held.launch, serverNow() + CREDENTIAL_EXPIRY_MARGIN_MS)
     || held.renewalFailedAt !== undefined
@@ -998,15 +1004,9 @@ function hasUsableRuntimeCredential(held: ActiveRuntimeAccess): boolean {
 function handleRequestCredentialRotationFailure(sessionId: string, held: ActiveRuntimeAccess, error: unknown): void {
   if (activeAccessSessions.get(sessionId) !== held) throw error
   const { error: unavailable, attempts, retryAt } = recordIssueFailure(sessionId, held.agentUserId, held.modelId ?? null, error)
-  held.observationSink?.({
-    generation: held.accessSessionId,
-    source: 'lease',
-    observedAt: new Date().toISOString(),
-    leaseExpiresAt: held.launch.expiresAt,
-    operation: 'issue',
-    outcome: 'failure',
-    classification: unavailable.kind,
-  })
+  observeLease(held, held.accessSessionId, () => ({
+    leaseExpiresAt: held.launch.expiresAt, operation: 'issue', outcome: 'failure', classification: unavailable.kind,
+  }))
   // A failed renewal does not necessarily mean the current token has expired. Keep that
   // still-valid token usable while surfacing the replacement failure. Once wall-clock
   // expiry is reached, fail loud — fast, with a reason the harness shows the user.
@@ -1112,7 +1112,7 @@ function scheduleRenewal(sessionId: string, expiresAt: string): void {
     void renewOnce(sessionId, expiresAt)
   }, Math.floor(remaining / 2))
   // 不要因为一个续期定时器吊住主进程的退出。
-  timer.unref?.()
+  timer.unref()
   held.renewTimer = timer
 }
 
@@ -1139,15 +1139,9 @@ async function renewOnce(sessionId: string, previousExpiresAt: string): Promise<
     if (held.token) held.renewalFailedAt = undefined
     noteMembershipLocked(sessionId, held, renewed.membershipLocked)
     persistRelaySession(sessionId)
-    held.observationSink?.({
-      generation: accessSessionId,
-      source: 'lease',
-      observedAt: new Date().toISOString(),
-      leaseExpiresAt: renewed.expiresAt,
-      operation: 'renew',
-      outcome: 'success',
-      classification: 'lease-renewed',
-    })
+    observeLease(held, accessSessionId, () => ({
+      leaseExpiresAt: renewed.expiresAt, operation: 'renew', outcome: 'success', classification: 'lease-renewed',
+    }))
     log.info({ sessionId, accessSessionId: held.accessSessionId, expiresAt: renewed.expiresAt }, '平台模型令牌续期成功')
     scheduleRenewal(sessionId, renewed.expiresAt)
   } catch (error) {
@@ -1160,15 +1154,10 @@ async function renewOnce(sessionId: string, previousExpiresAt: string): Promise<
       { sessionId, accessSessionId: held.accessSessionId, expiresAt: previousExpiresAt, err: error },
       '平台模型令牌续期失败',
     )
-    held.observationSink?.({
-      generation: accessSessionId,
-      source: 'lease',
-      observedAt: new Date().toISOString(),
-      leaseExpiresAt: previousExpiresAt,
-      operation: 'renew',
-      outcome: 'failure',
+    observeLease(held, accessSessionId, () => ({
+      leaseExpiresAt: previousExpiresAt, operation: 'renew', outcome: 'failure',
       classification: error instanceof Error ? error.message : String(error),
-    })
+    }))
     if (held.credentialRoute) {
       log.error({ sessionId, accessSessionId: held.accessSessionId }, 'harness 将在下一次 credential helper/relay 请求时重新签发平台令牌')
       return
@@ -1254,15 +1243,9 @@ async function rotatePlatformLease(sessionId: string): Promise<boolean> {
     // 一次完整签发 = 一条新链:盲续上限从这一刻重新起算。
     held.renewUntil = Date.now() + renewedLifetimeMs()
     persistRelaySession(sessionId)
-    held.observationSink?.({
-      generation: replacement.accessSessionId,
-      source: 'lease',
-      observedAt: new Date().toISOString(),
-      leaseExpiresAt: replacement.expiresAt,
-      operation: 'issue',
-      outcome: 'success',
-      classification: 'lease-reissued',
-    })
+    observeLease(held, replacement.accessSessionId, () => ({
+      leaseExpiresAt: replacement.expiresAt, operation: 'issue', outcome: 'success', classification: 'lease-reissued',
+    }))
     await rotation.revoke(previousAccessSessionId, () => revokePlatformModelAccess(held.authProvider, previousAccessSessionId)).catch((error: unknown) => {
       log.error({ sessionId, accessSessionId: previousAccessSessionId, err: error }, '平台模型旧会话撤销失败')
     })
@@ -2067,6 +2050,13 @@ async function resolvePlatformModelForSession(input: PlatformModelForSessionInpu
  */
 export function heldPlatformModelForSession(sessionId: string): SessionpagePlatformModel | null {
   return activeAccessSessions.get(sessionId)?.launch ?? null
+}
+
+/** Only a callable route on the active runtime lease can send a host tool request. */
+export function platformToolRelayForSession(sessionId: string, route: string, models: readonly string[]): string | undefined {
+  const held = activeAccessSessions.get(sessionId)
+  const granted = held?.launch.modelCapability?.platformCallableRoutes?.[route]
+  return held?.credentialRoute && models.some(model => granted?.includes(model)) ? held.relayUrl : undefined
 }
 
 /** Host-only metadata for the Claude search tool; credentials stay in the runtime lease. */

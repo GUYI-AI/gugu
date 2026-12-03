@@ -162,7 +162,7 @@ export const remotePreviewReadResultChannel = defineEvent<{
  * `tabKind` is the runtime `<extension-id>.<tab-name>` string; the renderer opens it
  * through the pane layout, which is what takes a runtime kind.
  */
-export const sessionOpenExtensionInPaneChannel = defineEvent<{
+export const sessionOpenAppInPaneChannel = defineEvent<{
   requestId: string;
   projectId: string;
   sessionId: string;
@@ -184,7 +184,7 @@ export const sessionOpenExtensionInPaneChannel = defineEvent<{
 }>('session:open-extension-in-pane');
 
 /** Renderer acknowledgement for a host-requested extension tab. */
-export const sessionOpenExtensionInPaneResultChannel = defineEvent<{
+export const sessionOpenAppInPaneResultChannel = defineEvent<{
   tabs?: SessionPaneTab[];
   requestId: string;
   success: boolean;
@@ -204,13 +204,6 @@ type PlanEvent = {
 };
 
 export const planEventChannel = defineEvent<PlanEvent>('plan:event');
-
-export const ptyDataChannel = defineEvent<string>('pty:data');
-
-export const ptyExitChannel = defineEvent<{
-  exitCode: number;
-  signal?: number;
-}>('pty:exit');
 
 /** Emitted when an agent installation status changes (probe, install, update, or selection change). */
 export const agentInstallationStatusUpdatedChannel = defineEvent<AgentInstallationStatus>(

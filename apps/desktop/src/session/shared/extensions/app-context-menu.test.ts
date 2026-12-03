@@ -31,10 +31,10 @@ it('carries fold, alone and a hotkey (API 62), and drops a malformed hotkey or a
     { id: 'c', label: 'Delete' },
   ] });
 });
-it('API 68: a menu about an opened file carries its file, the version shown and what is picked there', () => {
+it('API 68: a menu about an opened file carries its file and what is picked there', () => {
   const place = { at: { lines: '3-4', h: 'abc' } };
-  expect(appContextMenuOf({ x: 1, y: 2, items: [], file: { chat: '0b6d3a52-5a3e-4b70-9f0e-1d2c3b4a5f70', id: 'f1', version: 2 }, selection: { text: 'two lines', places: [place] } }))
-    .toEqual({ x: 1, y: 2, items: [], file: { ref: { chat: '0b6d3a52-5a3e-4b70-9f0e-1d2c3b4a5f70', id: 'f1' }, version: 2, pick: { text: 'two lines', places: [place] }, place: null } });
+  expect(appContextMenuOf({ x: 1, y: 2, items: [], file: { chat: '0b6d3a52-5a3e-4b70-9f0e-1d2c3b4a5f70', id: 'f1' }, selection: { text: 'two lines', places: [place] } }))
+    .toEqual({ x: 1, y: 2, items: [], file: { ref: { chat: '0b6d3a52-5a3e-4b70-9f0e-1d2c3b4a5f70', id: 'f1' }, pick: { text: 'two lines', places: [place] }, place: null } });
   // Where the pointer is, apart from what is selected.
   expect(appContextMenuOf({ x: 1, y: 2, items: [], file: { chat: '0b6d3a52-5a3e-4b70-9f0e-1d2c3b4a5f70', id: 'f1' }, place: { at: { lines: '6' } } }).file)
     .toEqual({ ref: { chat: '0b6d3a52-5a3e-4b70-9f0e-1d2c3b4a5f70', id: 'f1' }, pick: null, place: { at: { lines: '6' } } });
@@ -49,7 +49,7 @@ it('API 68: a menu about an opened file carries its file, the version shown and 
 
 // The one file menu of an App's file, both hosts (API 68): rows as a reader wants them; the window runs what it has to.
 const chatFile = { chat: '0b6d3a52-5a3e-4b70-9f0e-1d2c3b4a5f70', id: '0b6d3a52-5a3e-4b70-9f0e-1d2c3b4a5f71' };
-const named = { conversation: { kind: 'chat', chatId: chatFile.chat } as const, file: { name: 'plan.md', target: `gugu-file://${chatFile.id}?v=3` } };
+const named = { conversation: { kind: 'chat', chatId: chatFile.chat } as const, file: { name: 'plan.md', target: `gugu-file://${chatFile.id}` } };
 const fileMenu = (args: Record<string, unknown>, at: Parameters<typeof appFileMenuItems>[1] = named, editing?: { canPaste: boolean }) => {
   const run = { copy: vi.fn(), ask: vi.fn(), edit: vi.fn() };
   const rows = appFileMenuItems(appContextMenuOf({ x: 0, y: 0, items: [], file: chatFile, ...args }).file!, at, hostCatalog('en-US'), run, [{ id: 'app:mark', label: 'Mark' }], editing);
@@ -65,7 +65,7 @@ it('API 68 file menu: a selection can be copied or commented on; the links fold;
   expect(run.ask).toHaveBeenCalledWith(expect.objectContaining({ action: 'comment-selection', pick: { text: 'First', places: [{ at: { lines: '9' } }] } }));
   // The link is the place under the pointer, never the selection's.
   row('Copy gugu URL').click();
-  expect(run.ask).toHaveBeenLastCalledWith(expect.objectContaining({ action: 'copy-resource-url', link: { itemId: chatFile.id, version: 3, at: { lines: '3' } } }));
+  expect(run.ask).toHaveBeenLastCalledWith(expect.objectContaining({ action: 'copy-resource-url', link: { itemId: chatFile.id, at: { lines: '3' } } }));
 });
 it('API 68 file menu: nothing selected quotes the file; no conversation, no quote; an editor adds Cut and Paste', () => {
   const none = fileMenu({});

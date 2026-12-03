@@ -1,4 +1,5 @@
 import { useObserver } from 'mobx-react-lite'
+import { hostNow } from '@/lib/devices/hostClocks'
 import { AnnotationTray } from '@renderer/features/sessions/annotations/annotation-tray'
 import { annotatedSend, sessionAnnotations } from '@renderer/features/sessions/annotations/session-annotations'
 import { annotationImageId, currentAnnotationImages, isAnnotationImage, prepareAnnotationImages } from '@renderer/features/sessions/annotations/annotation-images'
@@ -32,7 +33,7 @@ import { AgentConversationComposer } from '@renderer/lib/chat/agent-conversation
 import { useDraftAttachmentPreview } from '../chat/useDraftAttachmentPreview'
 import { useComposerFileUploads } from '@renderer/features/sessions/acp/use-composer-file-uploads'
 import { translateSessionMessage } from '@renderer/localization/locale-store'
-import type { SettlementResponse, SessionpageSessionRespondResult, SessionpageSessionSummary, TurnFileRef } from '@gugu/session-core/session-record/contract'
+import type { SettlementResponse, SessionpageSessionRespondResult, SessionpageSessionSummary, TurnFile } from '@gugu/session-core/session-record/contract'
 import { chatService } from '@/lib/chat'
 import { getRendererSession } from '@/lib/sessionPublication'
 import type { AgentWatchTimeline } from './agent-watch-store'
@@ -83,7 +84,7 @@ type SessionConversationProps = {
   local?: boolean; nativeRecord?: boolean; hostReachable?: boolean; machineLabel?: string
   startupPrompt?: import('@gugu/session-chat-ui').PendingPrompt | null
   sessionRuntime: SessionpageSessionSummary['runtime']; respondingItemId: string | null
-  onRespond: (input: SettlementResponse) => Promise<SessionpageSessionRespondResult>; onSend: (text: string, files?: TurnFileRef[], annotations?: TurnAnnotation[]) => Promise<void>
+  onRespond: (input: SettlementResponse) => Promise<SessionpageSessionRespondResult>; onSend: (text: string, files?: TurnFile[], annotations?: TurnAnnotation[]) => Promise<void>
   onBeforeSend?: () => void
   pendingSends: readonly PendingSend[]; sending: boolean; agentWorking: boolean
   headerRunning?: boolean
@@ -122,7 +123,15 @@ export function SessionConversation({ timeline, deviceId, sessionId, agentName, 
   const { theme } = useTheme()
   const visibility = useConversationVisibility(true)
   const localClient = local ? sessionTimelineClient(true) : null
-  const reading = useSessionConversationReading(timeline, visibility.shown, { deviceId, sessionId, local, phoneHost, unseen })
+  const reading = useNativeConversationRead(deviceId, phoneHost ? undefined : sessionId, visibility.shown, () => timeline.turns)
+  useMarkSeenWhenShown(useMemo(() => ({
+    seen: !unseen,
+    markSeen: () => {
+      markNeedsYouSessionSeen({ deviceId, local, phoneHost, session: { conversationId: sessionId } }).catch((error: unknown) => {
+        rendererLogger('session/read').warn({ sessionId, error: String(error) }, 'The shown task could not be marked read')
+      })
+    },
+  }), [unseen, deviceId, local, phoneHost, sessionId]), visibility.shown)
   const view = useRef<ChatView | null>(null)
   // Loading and empty notes go over the messages, under the composer — as the desktop session page draws its loading.
   const [overlay, setOverlay] = useState<HTMLElement | null>(null)
@@ -148,7 +157,7 @@ export function SessionConversation({ timeline, deviceId, sessionId, agentName, 
     { deviceId, sessionId, local, phoneHost, hostReachable, pendingSends, mobile, agentWorking, stopping, queueReady, steers: options.steers })
   const quotes = usePhoneSessionQuotes({ deviceId, sessionId, timeline, draftText, setDraftText, queue: queue.props, onLoadOlder, editor, view })
   const receiveEditor = useReceiveSessionEditor(editor, draftText, quotes.composer.queuedPromptEdit)
-  const { uploads, draftPreview } = useSessionAttachmentUploads({ deviceId, sessionId, local, agentUserId,
+  const { uploads, draftPreview } = useSessionAttachmentUploads({ agentUserId,
     localQueueKey, shown: visibility.shown, mobile }, editor, inFlight, setAttachments)
   const { addFiles, changeAttachments } = sessionAttachmentActions(attachmentState, uploads, inFlight, mobile)
   useConversationComposerHandoff(sessionId, visibility.shown, editor, { addFiles, setDraftText, draftText })
@@ -157,7 +166,7 @@ export function SessionConversation({ timeline, deviceId, sessionId, agentName, 
   const recoveryComposer = useSessionDraftRecovery(composerDraft, attachments)
   const outputs = useSessionConversationOutputs(deviceId, sessionId, local, setDraftText)
   const { openFile, handlers: outputHandlers } = outputs
-  const background = usePhoneBackgroundTasks(deviceId, sessionId, timeline.turns, dismissals, !phoneHost, timeline.subagents, local)
+  const background = usePhoneBackgroundTasks(deviceId, sessionId, timeline.turns, dismissals, !phoneHost, timeline.subagents, local, timeline.runtime)
   const { waitingInputs, placeableLife, projectedInputs, pendingPrompt } = useSessionPendingPrompts(
     timeline, sessionId, senderInputs, life.view, startupPrompt)
   const { received, lifeView, receiptHistory, turns, pendingMessages } = useSessionReceivedInputs(
@@ -174,25 +183,10 @@ export function SessionConversation({ timeline, deviceId, sessionId, agentName, 
       receiveEditor, submit, attachmentWaiting, editor, inFlight, uploads, setAttachments, changeAttachments, draftPreview },
   )
   return <SessionUiTheme theme={theme}><MessageProvider locale={resolvedLocale} translate={translateSessionMessage}>
-    <div ref={visibility.ref} className="relative flex min-h-0 flex-1 flex-col"><SessionTranscriptView uri={sessionId} turns={turns} activeTurnId={timelineUnavailable ? null : undefined} pendingPrompt={pendingPrompt ?? startupPrompt ?? pendingSends[0] ?? null} pendingMessages={pendingMessages} mobile commands={commands} backgroundTasks={background}
+    <div ref={visibility.ref} className="relative flex min-h-0 flex-1 flex-col"><SessionTranscriptView uri={sessionId} turns={turns} activeTurnId={timelineUnavailable ? null : timeline.runtime?.activeTurnId} pendingPrompt={pendingPrompt ?? startupPrompt ?? pendingSends[0] ?? null} pendingMessages={pendingMessages} mobile commands={commands} backgroundTasks={background}
       onReachStart={quotes.loadOlder} composerContent={composer} shown={visibility.shown} onAtBottomChange={atBottom => { reading.onAtBottomChange(atBottom); if (atBottom) onAtBottom?.() }} onVisibleItems={reading.onVisibleItems} contentOverlay onReady={ready => { view.current = ready; setOverlay(ready.contentOverlay ?? null); reading.onReady(ready) }} className="relative min-h-0 flex-1" />
     {overlay ? createPortal(turns.length === 0 ? emptyNote : null, overlay) : null}</div>{outputs.panel}{options.confirmation}{draftPreview.panel}
   </MessageProvider></SessionUiTheme>
-}
-
-function useSessionConversationReading(timeline: AgentWatchTimeline, shown: boolean,
-  { deviceId, sessionId, local, phoneHost, unseen }: SessionLocation & { unseen: boolean },
-) {
-  const reading = useNativeConversationRead(deviceId, phoneHost ? undefined : sessionId, shown, () => timeline.turns)
-  useMarkSeenWhenShown(useMemo(() => ({
-    seen: !unseen,
-    markSeen: () => {
-      markNeedsYouSessionSeen({ deviceId, local, phoneHost, session: { conversationId: sessionId } }).catch((error: unknown) => {
-        rendererLogger('session/read').warn({ sessionId, error: String(error) }, 'The shown task could not be marked read')
-      })
-    },
-  }), [unseen, deviceId, local, phoneHost, sessionId]), shown)
-  return reading
 }
 
 function useSessionAttachmentState(deviceId: string, sessionId: string) {
@@ -273,18 +267,17 @@ function useReceiveSessionEditor(editor: EditorRef, draftText: string,
 }
 
 function useSessionAttachmentUploads(
-  { deviceId, sessionId, local, agentUserId, localQueueKey, shown, mobile }:
-    Pick<SessionLocation, 'deviceId' | 'sessionId' | 'local'> & Pick<SessionConversationProps, 'agentUserId'>
+  { agentUserId, localQueueKey, shown, mobile }: Pick<SessionConversationProps, 'agentUserId'>
     & { localQueueKey: string; shown: boolean; mobile: boolean },
   editor: EditorRef, inFlight: InFlightSubmission, setAttachments: AttachmentState['setAttachments'],
 ) {
-  // 附件放进这个 agent 私聊的文件夹(P3;与通讯录「发消息」同一个 getOrCreateDM),这一轮带着引用发出去。
+  // 附件放进这个 agent 私聊的文件夹(P3;与通讯录「发消息」同一个 getOrCreateDM),这一轮带着它们发出去。
   const uploads = useComposerFileUploads({ setAttachments, translate: translateSessionMessage,
     to: async () => {
       const owner = getRendererSession()?.user.id
       if (!owner) throw new Error('attachments: not signed in')
       if (!agentUserId) throw Object.assign(new Error('attachments: no agent chat to place them in'), { code: 'task_identity_missing' })
-      return { chatId: await chatService.getOrCreateDM(owner, agentUserId), owner, deviceId: local ? null : deviceId, sessionId }
+      return { chatId: await chatService.getOrCreateDM(owner, agentUserId), owner }
     } })
   const draftPreview = useDraftAttachmentPreview(localQueueKey, shown, uploads.draftFile, (id, file, caption, original) => {
     if (inFlight.current) throw new Error(translateSessionMessage('composer.attachmentWaiting'))
@@ -427,7 +420,7 @@ function submissionFailure(failures: Map<string, SubmissionFailure>, scope: stri
   return failure
 }
 
-function hasSubmissionContent(text: string, files: TurnFileRef[], annotations: TurnAnnotation[] | undefined) {
+function hasSubmissionContent(text: string, files: TurnFile[], annotations: TurnAnnotation[] | undefined) {
   return !!(text || files.length || annotations)
 }
 
@@ -589,6 +582,13 @@ function useSessionTranscriptCommands(
     ...(nativeRecord && !phoneHost ? userAttachments : { onViewAttachment: userAttachments.onViewAttachment }),
     classifyLink: classifyFileLink, onOpenLink: followConversationLink, onOpenSender: openMessageSender,
     onOpenFile: ({ path, source }) => openFile(path, source),
+    // The session's turns are stamped on its machine's clock: time them on that clock (`@@@host-clock`).
+    readToolImage: async (itemId, index) => {
+      const result = await machineRpc(deviceId, local).sessionTimeline.sessionToolImageRead({ conversationId: sessionId, itemId, index })
+      if (!result.ok) throw new Error(result.error.message)
+      return result.value
+    },
+    conversationClock: () => hostNow(local ? null : deviceId),
     conversationAgentSession: () => sessionId, conversationAgentUserId: () => agentUserId ?? null, readConversationFile: input => readConversationFile(local, deviceId, input),
     ...quotes.commands,
     onDismissBackgroundTask: ({ entryId }) => { dismissSubagent(sessionId, entryId); setDismissals(value => value + 1) },

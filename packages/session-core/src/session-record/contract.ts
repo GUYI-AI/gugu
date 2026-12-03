@@ -1,11 +1,6 @@
 import type { CustomModelConnection, ModelProtocol } from '../models/custom-model';
 import type { QuestionAnswer, SettlementOption, SettlementQuestion } from '../../../core/src/shared/questionAnswer.ts';
-import type { TurnFileRef } from '../acp/models/turn-files';
-export type {
-  CreationAttachmentManifest, CreationAttachmentTarget, CreationAttachmentDraftReceipt,
-  SessionCreateAttachmentDraftRequest, SessionCreateAttachmentDraftResult, SessionAdmitCreatedAttachmentsRequest,
-  RegisteredCreationAttachments, ResolvedCreationAttachment,
-} from './creation-attachment-protocol';
+import type { TurnFile } from '../acp/models/turn-files';
 import type { TerminalState } from '../acp/models/terminals';
 import type { PermissionSubject } from '../acp/models/permissions';
 /**
@@ -27,6 +22,7 @@ import type { NormalizedEvent } from '../acp/reducer/normalized-event';
 import type { TranscriptItem, TranscriptTurn } from '../acp/models/turns/turn';
 import type { ToolNode } from '../acp/models/turns/tool-calls';
 import type { QueuedPrompt } from '../acp/models/prompt';
+import type { SessionFailure, SessionLifecycle } from '../acp/models/session';
 import type { SessionLiveReply } from './live-reply';
 export type { SessionLiveReply } from './live-reply';
 export type { TurnHandover, TurnNameMiss } from './host-prompts';
@@ -82,6 +78,8 @@ export type SessionRecordLocator = {
    * ⚠️ 是**列表**:各家的环境变量是覆盖不是替换，只认一个 ⇒ 挪过家的机器上旧会话在手机上静默消失。
    */
   roots: string[];
+  /** A native file receipt identifying this thread's authoritative store. Never search another store for its tail. */
+  recordPath?: string;
   /**
    * opencode 族：只读这个 agent 的消息(`message.agent_id`)。mimocode 把子 agent(checkpoint-writer 之类)
    * 的消息存在父会话里、靠这一列区分，它自己的 ACP 也只取 `main`;opencode 没有这一列，不填。
@@ -190,8 +188,7 @@ export type TurnStart = { position: number; state?: unknown; timeline?: unknown 
  *
  * 为什么(#980):图本来就在记录里,时间线存档再抄一份,存档 72–96% 是 base64(一份 50MB 的存档里 36MB 是图),
  * 每次冷开都要整份读进来再解析。存档只记位置。
- * Nothing reads a picture back by its place any more (tool pictures are not drawn); the archive keeps the field so its
- * format does not change.
+ * The timeline reads the referenced bytes on demand for a visible tool output.
  */
 export type RecordImageRef = {
   readonly path: string;
@@ -374,7 +371,41 @@ export const TIMELINE_SUBAGENT_TEXT = 8192;
 export const TIMELINE_SUBAGENT_STEPS = 200;
 
 /** 整份快照：从最新往回取 `limit` 轮。 */
+/**
+ * A runtime failure as the timeline carries it: its kind and its words, as the runtime said them. A start failure's
+ * cause keeps its name, message and code but not its `stack` or `data`: diagnostics stay on the session's own failure
+ * path (the session life view, logs), and the timeline is pushed to every reader of the session.
+ */
+export type TimelineFailure =
+  | Extract<SessionFailure, { kind: 'adapter-exit' }>
+  | { kind: 'start-failed'; message: string; error: { type: StartFailure['error']['type']; message?: string; cause?: { name: string; message: string; code?: number | string } } };
+type StartFailure = Extract<SessionFailure, { kind: 'start-failed' }>;
+
+/**
+ * What the agent's runtime itself says about the session now (ACP), so a reader never guesses it from the turns: a
+ * record without turn ends keeps its last turn open, and a turn left open by a process that is gone still reads as running.
+ * Absent: a host before this field, or a session no runtime reports on (terminal harnesses, a runtime not attached yet);
+ * a reader then reads the turns as before. Every snapshot and batch carries it whole.
+ */
+export type TimelineRuntime = {
+  lifecycle: SessionLifecycle;
+  /** What ended it when `lifecycle` is `lost`, as a summary (`TimelineFailure`). */
+  failure?: TimelineFailure | null;
+  /** The timeline turn the runtime is running now (`syncActiveTurn`), or null. */
+  activeTurnId: string | null;
+  /** Foreground or background work is active. */
+  generating: boolean;
+  /** Running background commands' task ids; absent from an older runtime that does not report them. */
+  backgroundCommandTaskIds?: string[];
+  backgroundAgentCount: number;
+};
+
+/** The runtime's state of a session as a timeline is told it (`syncRuntime`): the failure whole; the timeline keeps its summary. */
+export type RuntimeReading = Omit<TimelineRuntime, 'activeTurnId' | 'failure'> & { failure?: SessionFailure | null };
+
 export type TimelineSnapshot = {
+  /** Process-local publication refusals: publication UUIDs and existing input aliases, never engine receipts. */
+  nativePublicationFailures?: string[];
   cursor: RecordCursor;
   turns: TranscriptTurn[];
   settlements: Settlement[];
@@ -394,6 +425,8 @@ export type TimelineSnapshot = {
   terminals?: readonly TerminalState[];
   /** Running subagents with their calls; absent on older hosts. See `TimelineSubagent`. */
   subagents?: TimelineSubagent[];
+  /** See `TimelineRuntime`. */
+  runtime?: TimelineRuntime;
 };
 
 /**
@@ -419,6 +452,8 @@ export type TurnPatch = Omit<TranscriptTurn, 'items'> & {
  * `removedTurnIds` 给分叉/回滚用。
  */
 export type TimelineBatch = {
+  /** Whole current read-only publication-failure set, absent on older hosts. */
+  nativePublicationFailures?: string[];
   /**
    * 这一批是从哪个序号接上的（= 收批人应有的当前 seq）。
    *
@@ -450,6 +485,8 @@ export type TimelineBatch = {
    * new state, any other keeps the one the reader holds. A host that does not know `terminalPatch` never sends it.
    */
   terminalIds?: string[];
+  /** See `TimelineRuntime`: the whole of it, in every batch. */
+  runtime?: TimelineRuntime;
 };
 
 export type TimelineAfterResult =
@@ -510,6 +547,7 @@ export interface SessionTimeline {
   readonly epoch: string;
   getCursor(): RecordCursor;
   getRecordLineage?(): readonly RecordLineageNode[] | null;
+  readToolImage?(itemId: string, index: number): Promise<import('../acp/models/turns/tool-calls').ToolImage | null>;
   getSnapshot(options?: { limit?: number; committedOnly?: boolean }): TimelineSnapshot;
   /** 从 cursor 之后取；epoch 不对或 cursor 超前 → reset + 快照。`terminalPatch`: see `TimelineBatch.terminalIds`. */
   getAfter(cursor: RecordCursor, options?: { terminalPatch?: boolean }): TimelineAfterResult;
@@ -546,6 +584,11 @@ export interface SessionTimeline {
    * The runtime hands it over trimmed for transport.
    */
   syncActiveTurn(turn: TranscriptTurn | null): void;
+  /**
+   * The runtime's own state of this session (`RuntimeReading`; its running turn comes from `syncActiveTurn`), null when
+   * no runtime reports on it. The timeline keeps the failure's summary (`TimelineFailure`).
+   */
+  syncRuntime(state: RuntimeReading | null): void;
 
   /** 一个 item 已由 provider 侧了结（超时、取消）时由宿主调用。终态，❌ 不能再答。 */
   cancelSettlement(itemId: string): void;
@@ -1141,6 +1184,14 @@ export type SessionpageSessionCreateRequest = {
   taskChatId?: string;
   /** 在项目的哪个文件夹里开工(那台机器上的绝对路径或 `~` 开头),须是这个项目的文件夹;不给 = 项目根目录。老宿主不认这一格。 */
   cwd?: string;
+  /** The first turn's files, already in the folder of the chat its card lands in (with `taskChatId`): queued with it. */
+  files?: TurnFile[];
+  /**
+   * The first turn has files that go into the agent's DM folder, which exists only once the session does: the session is
+   * created with no first turn, and the caller sends it with its files (`sessionSend`, id `initialMessageId`). These are
+   * their names, the first turn's content until then (its title, `firstUtterance`).
+   */
+  fileNames?: string[];
 };
 
 /** 建成了：手机拿这两个 id 直接跳进新会话的时间线。 */
@@ -1159,6 +1210,8 @@ export type SessionpageSessionCreateResult = {
   startFailure?: string;
   /** 这条会话此刻的摘要(与 `sessionsList` 同一个投影,读数由这台机器写):发起方拿它直接画页头。老宿主不带这一格。 */
   session?: SessionpageSessionSummary;
+  /** A phone host's answer: its agent's chat with the owner (DM), where the person's files for the session go. */
+  chatId?: string;
 };
 
 /**
@@ -1284,19 +1337,14 @@ export type SessionpageSessionSendRequest = {
   clientMessageId?: string;
   /** The person's explicit insert-now action; ordinary sends never set this. */
   steerIfBusy?: true;
-  /** The turn's attachments: files of the agent's DM folder (P3), resolved on the host. */
-  files?: TurnFileRef[];
+  /** The files sent with the turn, already in a chat's folder: what the turn shows, and the lines its agent reads (P3). */
+  files?: TurnFile[];
   /** Existing runtime-store images, used only when replaying an edited turn. */
   attachments?: import('../acp/models/attachments').PromptAttachment[];
   /** Comments left on what the person was looking at (only to a host whose device row reports `task_annotations`). */
   annotations?: import('../acp/models/turn-annotations').TurnAnnotation[];
 };
-/**
- * A task turn's attachment (P3): a version of a file in the agent's DM folder, placed there by the owner. `path`: the file
- * the agent works on, on the device that placed it (the dragged original, or the copy a paste was written to); a host on
- * another device fetches the version itself, as the owner.
- */
-export type { TurnFileRef } from '../acp/models/turn-files';
+export type { TurnFile } from '../acp/models/turn-files';
 /** 端上对一条结算的回答(会话 id 与回答者由调用方补上)。 */
 export type SettlementResponse =
   /**

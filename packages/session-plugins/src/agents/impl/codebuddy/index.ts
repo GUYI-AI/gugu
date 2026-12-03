@@ -1,3 +1,4 @@
+import { standardEffortLabels } from '../../helpers/reasoning-effort-labels';
 import { platformModel } from './platform-model';
 import {
   definePlugin,
@@ -35,7 +36,7 @@ const sessionBundle = codebuddySessionBundleDescriptor satisfies SessionBundleDe
  * CodeBuddy Code —— 腾讯的终端 agent。命令行、hooks、settings、stream-json 的形状几乎就是 Claude Code,
  * 实现是它自己的(原生 ACP、自己的转录格式)。调研与实测在 2026-10-19。
  */
-export const plugin = definePlugin(
+const plugin = definePlugin(
   {
     id: 'codebuddy',
     name: 'CodeBuddy',
@@ -62,10 +63,7 @@ export const plugin = definePlugin(
       kind: 'selectable',
       effortOptions: {
         minimal: { name: '最低', description: '几乎不做额外推理' },
-        low: { name: '低', description: '快速回应，推理较浅' },
-        medium: { name: '中', description: '兼顾速度与推理深度，适合日常任务' },
-        high: { name: '高', description: '更深的推理，适合复杂问题' },
-        xhigh: { name: '极高', description: '超高推理深度，适合疑难问题' },
+        ...standardEffortLabels,
         max: { name: '最高', description: '最大推理深度，留给最难的问题' },
       },
     },

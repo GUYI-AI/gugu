@@ -59,8 +59,6 @@ import { confirmOwnedAgentArchive } from '../lib/archiveOwnedAgent'
 import { confirmConversationAction } from '../lib/confirmDanger'
 import { ContactDetail, GroupChatRow, PaneBackButton } from './contacts/ContactDetail'
 import { ct, profileBodyClass, groupChatListCountLabel, groupChatListTitle, groupChatSummaryLabel } from './contacts/contactsPanelStyles'
-// #855 契约：GroupJoinConfirmDialog 曾从本模块导出，实现搬走后仍从这里透出，外部 import 不受影响。
-export { GroupJoinConfirmDialog } from './contacts/GroupInvite'
 interface ContactsPanelProps {
   externalContactId?: string
   mobile?: boolean
@@ -678,10 +676,7 @@ export const ContactsPanel = memo(function ContactsPanel({
   }, [agentContacts, contacts, humanContacts, selectedGroup, selectedNav])
 
   const selectedContact = useMemo(
-    () =>
-      scopedContacts.find((contact) => contact.id === selectedContactId) ??
-      scopedContacts[0] ??
-      null,
+    () => scopedContacts.find((contact) => contact.id === selectedContactId) ?? scopedContacts.at(0) ?? null,
     [selectedContactId, scopedContacts]
   )
 
@@ -702,7 +697,7 @@ export const ContactsPanel = memo(function ContactsPanel({
     if (!mobile || selectedNav === 'group_chats') return
     if (selectedContactId && scopedContacts.some((contact) => contact.id === selectedContactId))
       return
-    setSelectedContactId(scopedContacts[0]?.id ?? null)
+    setSelectedContactId(scopedContacts.at(0)?.id ?? null)
   }, [mobile, selectedContactId, selectedNav, scopedContacts])
 
   useEffect(() => {

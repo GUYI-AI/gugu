@@ -39,7 +39,7 @@ import type { HostLocalSessionSource } from './sessionpage/local-session-source'
 import type { SessionpagePlatformHooks } from './sessionpage/sessionpage-platform-hooks'
 import type { SessionpagePlatformRecoveryCoordinator } from './sessionpage/sessionpage-platform-recovery'
 import type { installSessionIntegrationMcp } from './sessionpage/session-integration-mcp-host'
-import type { createExtensionGatewayRuntimeHost } from './extension-gateway-runtime-host'
+import type { createAppGatewayRuntimeHost } from './app-gateway-runtime-host'
 
 type EmdashBridgeModule = typeof import('./sessionpage/emdash-main-bridge')
 type Account = ReturnType<typeof createAccountAuth>
@@ -63,6 +63,7 @@ interface SessionReadyState {
   sessionpagePlatformRecoveryHooks: SessionpagePlatformHooks | null
   desktopClosureBootReady: boolean
   watchOwnerConnections: (() => void) | null
+  notifyNativePublicationIdentityChanged: (() => void) | null
   adoptCloudSessionNames: (() => Promise<void>) | null
   reconcileSessionpagePlatformOnResume: (() => Promise<void>) | null
   sessionpageArchival: ReturnType<typeof startSessionpageAgentArchivalSync> | undefined
@@ -95,8 +96,8 @@ interface SessionReadyDeps extends Pick<LocalSessionActionDispatcherDeps,
   envelopeSenderIdentities: FirstTurn['envelopeSenderIdentities']
   handleShellChannel: (channel: string, handler: Parameters<typeof ipcMain.handle>[1]) => void
   integrationMcp: Pick<ReturnType<typeof installSessionIntegrationMcp>, 'currentHost'>
-  currentExtensionGatewayHost: ReturnType<typeof createExtensionGatewayRuntimeHost>['currentHost']
-  extensionActionsFor: McpInjector['extensionActionsFor']
+  currentAppGatewayHost: ReturnType<typeof createAppGatewayRuntimeHost>['currentHost']
+  appActionsFor: McpInjector['appActionsFor']
   runLocalSessionAction: McpInjector['runLocalSessionAction']
   sessionSocialBridge: McpInjector['sessionSocialBridge']
   loadEmdashBridge: () => EmdashBridgeModule | null
@@ -125,7 +126,7 @@ export function createSessionpageReadyStages(deps: SessionReadyDeps) {
     deviceActionsRuntime, setLocalSessionActionDispatcher, ensureSessionpageSessionReady, kickInboxForAgent,
     settleSessionLifeSources, desktopClosureHost, appPresence, notifyPasswordVault, tellRenamedAgentsSession,
     notifyAgentRenamed, revokeAgentCards, getLocalDeviceSelfSnapshot, envelopeSenderIdentities, handleShellChannel,
-    integrationMcp, currentExtensionGatewayHost, extensionActionsFor, runLocalSessionAction, sessionSocialBridge,
+    integrationMcp, currentAppGatewayHost, appActionsFor, runLocalSessionAction, sessionSocialBridge,
     loadEmdashBridge, autonomyDebugLogger, createDeviceSessionpageBridge, desktopClosureReady, resumeAccountClosureV2,
     watchPlatformCredentialsBoot, refreshPlatformCredentials, watchSessionLifeBoot, liveTmuxSessionIds,
     startSessionpageAgentRehydration, fatalSessionpageBoot, reportMissingProject, bootRosterLog, reportBootFailure, continuation,
@@ -145,7 +146,7 @@ export function createSessionpageReadyStages(deps: SessionReadyDeps) {
     const remoteCaller = createRemoteCaller({ emdash, crossMachine, senderBinding })
     const resolvePrefixes = createResolvePrefixes({ crossMachine, emdash })
     const unifiedSessionMessage = createUnifiedSessionMessage({
-      emdash, crossMachine, localSessionPeers, senderBinding, remoteCaller, localSessionsOfAgents, resolvePrefixes,
+      emdash, crossMachine, localSessionPeers, remoteCaller, localSessionsOfAgents, resolvePrefixes,
     })
     setLocalSessionActionDispatcher(createLocalSessionActionDispatcher({
       emdash, authProvider: () => state.authProvider, senderBinding, remoteCaller, resolvePrefixes, unifiedSessionMessage,
@@ -206,6 +207,7 @@ export function createSessionpageReadyStages(deps: SessionReadyDeps) {
   function installSessionActions(emdash: EmdashBridgeModule, identity: ReturnType<typeof installDeliveryAndIdentity>) {
     const { bootOwnerWithin, sessionpageIdentityHost, sessionpageIdentityDeps } = identity
     const { adoptSessionNames, nativeInbox } = startSessionIdentityPublication(emdash, sessionpageIdentityHost)
+    state.notifyNativePublicationIdentityChanged = nativeInbox.identityChanged
     app.once('will-quit', installTeamActivityTransport(emdash.startTeamActivityUpload, deps.activeTeamMember, getSessionpageAuth, localDeviceId))
     const ownerConnections = createDesktopOwnerConnectionRuntime({
       emdash, getSessionpageAuth, getDeviceRuntimeHost: () => state.deviceRuntimeHost, localDeviceId,
@@ -266,13 +268,13 @@ export function createSessionpageReadyStages(deps: SessionReadyDeps) {
     emdash.setEmdashIdentityProvisioner(request =>
       provisionSessionpageAgentForSession({ ...request, surface: 'acp' }, sessionpageIdentityDeps))
     const { openedProviderSession, sessionToolsListed } = createSessionMcpStartupHooks(() => [
-      state.primaryGuguMcpHost, integrationMcp.currentHost(), currentExtensionGatewayHost(),
+      state.primaryGuguMcpHost, integrationMcp.currentHost(), currentAppGatewayHost(),
     ])
     emdash.setEmdashMcpInjector(createSessionpageMcpInjector({
       authProvider: () => state.authProvider,
       primaryGuguMcpHost: () => state.primaryGuguMcpHost,
       emdashBridge: () => state.emdashBridge,
-      extensionActionsFor,
+      appActionsFor,
       runLocalSessionAction,
       sessionSocialBridge,
       sessionpagePlatformHooks,

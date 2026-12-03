@@ -21,7 +21,7 @@ async function readPlan(machine: string | null, providerId: string): Promise<Sub
   return result.data;
 }
 
-export async function readUsage(machine: string | null, providerId: string, force: boolean, connectionId?: string): Promise<SubscriptionUsageReading> {
+async function readUsage(machine: string | null, providerId: string, force: boolean, connectionId?: string): Promise<SubscriptionUsageReading> {
   const result = await (await getAgentConfigRuntimeClient(machine)).readSubscriptionUsage({ providerId, force, connectionId });
   if (!result.success) throw new Error(errorText(result.error));
   return result.data;
@@ -67,7 +67,7 @@ export const connectionDetails = replica({
   read: async (_device: string, machine: Machine, providerId: string, connectionId: string) => {
     const client = await getAgentConfigRuntimeClient(machine);
     const input = { providerId, connectionId };
-    const [status, plan] = await Promise.all([client.refreshAuthStatus({ ...input, ...(providerId === 'antigravity' ? { program: 'antigravity-cli' } : {}) }), client.readSubscription(input)]);
+    const [status, plan] = await Promise.all([client.refreshAuthStatus(input), client.readSubscription(input)]);
     if (!status.success) throw new Error(errorText(status.error));
     return { status: status.data, plan: plan.success ? plan.data : null, ...(plan.success ? {} : { planError: errorText(plan.error) }) };
   },
@@ -75,14 +75,13 @@ export const connectionDetails = replica({
   persist: { maxBytes: 1024, maxEntries: 6 },
 });
 
-/** A provider's own sign-in on a machine (the credential predicate's reading; the payer is not a credential). */
+/** One connection's sign-in, read without the plan (a fast first reading while the plan's tier probe runs). */
 export const connectionAvailability = replica({
   name: 'connectionAvailability',
   scope: 'device',
   tags: [SUBSCRIPTIONS],
-  read: async (_device: string, machine: Machine, providerId: string, connectionId?: string): Promise<AgentAuthStatus> => {
-    const result = await (await getAgentConfigRuntimeClient(machine)).refreshAuthStatus({ providerId,
-      ...(connectionId !== undefined ? { connectionId } : {}), ...(providerId === 'antigravity' ? { program: 'antigravity-cli' } : {}) });
+  read: async (_device: string, machine: Machine, providerId: string, connectionId: string): Promise<AgentAuthStatus> => {
+    const result = await (await getAgentConfigRuntimeClient(machine)).refreshAuthStatus({ providerId, connectionId });
     if (!result.success) throw new Error('message' in result.error ? result.error.message : result.error.type);
     return result.data;
   },

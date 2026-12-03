@@ -25,7 +25,7 @@ vi.mock('@renderer/lib/layout/navigation-provider', () => ({ useNavigate: () => 
 vi.mock('@renderer/lib/layout/layout-provider', () => ({ useWorkspaceLayoutContext: () => ({ isLeftOpen: state.open }) }));
 vi.mock('@/lib/shellIdentity', async (original) => ({ ...(await original<object>()), useShellIdentity: () => state.shell }));
 vi.mock('@renderer/utils/logger', () => ({ log: { error: vi.fn() } }));
-vi.mock('@/session/shared/remote-sessions/session-directory', () => ({
+vi.mock('@/session/renderer/lib/remote-sessions/session-directory', () => ({
   useDirectoryDevices: () => state.machines,
   useLiveDeviceSessions: () => ({}),
   deviceSessionsOf: (device: { sessions: Session[] }) => ({ sessions: device.sessions }),

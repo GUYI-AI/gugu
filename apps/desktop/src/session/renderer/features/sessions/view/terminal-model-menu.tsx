@@ -24,7 +24,7 @@ import { requestTerminalModelMenu, useTerminalModelMenuRequest } from './termina
 import { codexStartupKind, isCodexProviderStartupKind } from '@gugu/core/local/codex-startup-failure.mjs';
 import { sessionStartupFailureCopy } from '../session-input-failure-copy';
 import { usePlatformModelCatalog } from '../session-config/platform-model-catalog';
-import { composerModelFooter, useComposerModelOptions } from '../session-config/use-composer-model-options';
+import { useComposerModelFooter, useComposerModelOptions } from '../session-config/use-composer-model-options';
 import { useCodexPreparationNotice } from '@renderer/lib/stores/use-codex-preparation-notice';
 import { useHarnessModelOptions } from '../session-config/use-harness-model-options';
 import {
@@ -105,11 +105,14 @@ export function TerminalModelMenu({
   });
   const selectedOptionId = applied.optionId ?? recordedSelected;
   // 正在用的那个平台模型要会员了、或被他在设置里关掉了,也照列 —— 触发器写的就是它(见 `composerModelOptions`)。
+  const modelFooter = useComposerModelFooter(platformCatalog.models, machineRegistry.machineOf(sessionId) ?? null);
   const options = useComposerModelOptions(
     harnessCatalog.options,
     platformCatalog.models,
     providerId,
-    selectedOptionId ? platformModelIdFromOption(selectedOptionId) : null
+    machineRegistry.machineOf(sessionId) ?? null,
+    selectedOptionId ? platformModelIdFromOption(selectedOptionId) : null,
+    selectedOptionId
   );
   const currentEffort =
     applied.effort !== undefined ? applied.effort : recordedEffort?.trim() || null;
@@ -152,7 +155,6 @@ export function TerminalModelMenu({
   const panel = resolveComposerModelPanel({
     modelCount: modelItems.length,
     effortCount: effortItems.length,
-    unlock: false,
     notice: !!modelPreparationNotice,
   });
 
@@ -280,7 +282,7 @@ export function TerminalModelMenu({
         registerOpenCommand={registerComposerModelCommand}
         openRequest={menuRequests - menuRequestsAtMount.current}
         // 底部「管理模型 / 升级解锁更多模型」(#7056),三个模型菜单同一份。
-        {...composerModelFooter(platformCatalog.models)}
+        {...modelFooter}
         effortItems={effortItems}
         selectedEffort={currentEffort && effortOptions?.[currentEffort] ? currentEffort : undefined}
         onEffortChange={handleEffortChange}

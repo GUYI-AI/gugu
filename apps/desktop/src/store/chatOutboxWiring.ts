@@ -6,7 +6,6 @@ import { AttachmentsError, commitAttachment, forwardAttachment, shareAttachment,
 import { messageItemFromRow } from '@gugu/core/cloud/messageItem'
 import { attachmentsEndpoint, commitPreparedChatAttachment, prepareChatAttachment, type PreparedChatAttachment } from '../lib/attachmentsEndpoint'
 import { parseComposerCard } from '@gugu/core/shared/ui/agentCardModels'
-import { parseAttachmentContent } from '@gugu/core/shared/ui/attachmentModels'
 import { topicService, type CreateTopicInput, type CreatedTopic } from '../lib/topics'
 // @@@send-outbox (#1762 洞③/#1941) — outbox 与 chat store 的接线层(卫星,参照 chatRealtimeMutations
 // 的 mutators-bag 抽法):乐观行构造、状态迁移落 UI、送达连带动作(水位/预览/agent 运行态点亮)、
@@ -117,23 +116,6 @@ export function bindOutboxActions(
   }
 }
 
-/** Every forward comes through here: a file kept on a machine has no cloud object to refer to, so what it holds goes instead. */
-export function forwardingDeviceFiles<Actions extends Pick<ChatContextValue, 'forwardMessage'>>(
-  actions: Actions, sendAttachments: (chatId: string, files: File[], opts?: { caption?: string }) => Promise<unknown>,
-): Actions {
-  return {
-    ...actions,
-    forwardMessage: async (source, targetChatId, opts) => {
-      const { deviceFileCopy } = await import('../lib/forwardDeviceFile')
-      const copy = await deviceFileCopy(source)
-      if (!copy) return actions.forwardMessage(source, targetChatId, opts)
-      // A message holds one file; its caption goes with the copy, as it does with a forward by reference.
-      const caption = 'itemId' in source ? undefined : parseAttachmentContent(source.content)?.caption
-      await sendAttachments(targetChatId, [copy], caption ? { caption } : undefined)
-    },
-  }
-}
-
 // 乐观行从 outbox 记录重建(恢复路径)/首建(发送路径)共用一个构造,字段口径一处定。
 function outboxRecordToMessage(
   record: OutboxRecord,
@@ -171,7 +153,7 @@ function outboxRecordForMessage(message: MessageItem, operation: OutboxOperation
   const now = new Date().toISOString()
   return {
     clientMessageId: message.id, chatId: message.chat_id, senderUserId: message.sender_user_id,
-    preview: { file_item_id: message.file_item_id, file_version: message.file_version, file_blob_id: message.file_blob_id,
+    preview: { file_item_id: message.file_item_id, file_blob_id: message.file_blob_id,
       file_metadata: message.file_metadata, image_dimensions: message.image_dimensions,
       send_group_id: message.send_group_id, send_group_size: message.send_group_size, annotations: message.annotations },
     operation, dependsOn: dependsOn ?? (operation.kind === 'forward' && operation.source.kind === 'message' ? operation.source.id : message.reply_to_message_id ?? undefined),
@@ -215,7 +197,7 @@ export function createOutboxWiring(io: OutboxWiringIo): OutboxWiring {
   }
   // Bytes never enter persistence. An interrupted native publication requires a fresh selection.
   const attachmentTimings = new Map<string, AttachmentSendTiming>()
-  // A project chat's file is published from this device: its File lives only in this run (a restart reads back instead).
+  // A file this device keeps is published from it: its File lives only in this run (a restart reads back instead).
   const nativeFiles = new Map<string, File>()
   const topicResults = new Map<string, CreatedTopic | undefined>()
   // Failed uploads whose File this run still holds: retrying sends those bytes again. A reload forgets them (select the file again).
@@ -228,6 +210,16 @@ export function createOutboxWiring(io: OutboxWiringIo): OutboxWiring {
     || (record.operation?.kind !== 'upload' && (record.operation?.kind !== 'nativeAttachment' || nativeFiles.has(record.clientMessageId))))
   // clientMessageId → 本次会话里发送方交来的投递前置。送达/丢弃即删;失败保留,手动重试会再跑一次。
   const beforeDeliverHooks = new Map<string, () => Promise<void>>()
+  // clientMessageId → a file kept on a device that this send copies elsewhere, which the server said has no cloud copy to
+  // copy yet (upload_needed): before the next attempt its device uploads it, as for a reader (gugu-dev#2137).
+  const keptUploads = new Map<string, string>()
+  /** A share or forward the server answers upload_needed: the file is noted, and the send is tried again once it is uploaded. */
+  const copyingKept = (record: OutboxRecord) => (error: unknown): never => {
+    if (!(error instanceof AttachmentsError) || error.code !== 'upload_needed' || !error.details) throw error
+    keptUploads.set(record.clientMessageId, error.details)
+    // No status: the outbox sends it again (after its backoff), the upload made in prepare.
+    throw new Error(error.reason)
+  }
   // 状态迁移 → 乐观行 local_send_state(pending/sending 统一显示「发送中」,failed 显示「未送达」)。
   function reflectState(record: OutboxRecord): void {
     if (!active) return
@@ -262,6 +254,7 @@ export function createOutboxWiring(io: OutboxWiringIo): OutboxWiring {
   function removeRow(record: OutboxRecord): void {
     settleFailure(record)
     beforeDeliverHooks.delete(record.clientMessageId)
+    keptUploads.delete(record.clientMessageId)
     nativeFiles.delete(record.clientMessageId)
     attachmentTimings.delete(record.clientMessageId)
     uploadRetries.delete(record.clientMessageId)
@@ -283,6 +276,7 @@ export function createOutboxWiring(io: OutboxWiringIo): OutboxWiring {
   async function handleSent(record: OutboxRecord, persisted: MessageItem): Promise<void> {
     settleFailure(record)
     beforeDeliverHooks.delete(record.clientMessageId)
+    keptUploads.delete(record.clientMessageId)
     nativeFiles.delete(record.clientMessageId)
     if (record.operation?.kind !== 'nativeAttachment') attachmentTimings.get(record.clientMessageId)?.finish('success', 'outbox')
     attachmentTimings.delete(record.clientMessageId)
@@ -342,6 +336,12 @@ export function createOutboxWiring(io: OutboxWiringIo): OutboxWiring {
     },
     prepare: async (record) => {
       await beforeDeliverHooks.get(record.clientMessageId)?.()
+      const kept = keptUploads.get(record.clientMessageId)
+      if (kept) {
+        const { resolveFile, fileReader } = await import('../lib/fileAccess')
+        await resolveFile.uploadKept({ item_id: kept }, fileReader(record.senderUserId))
+        keptUploads.delete(record.clientMessageId)
+      }
       return resolveOutboxRecipients(record, (chatId, userId) => chatService.getDmPeerUserId(chatId, userId))
     },
     deliver: async (record, signal) => {
@@ -366,16 +366,16 @@ export function createOutboxWiring(io: OutboxWiringIo): OutboxWiring {
       if (operation?.kind === 'nativeAttachment') return publishNativeAttachment(record, operation.commit)
       if (operation?.kind === 'forward' && operation.source.kind === 'file') {
         raw = await shareAttachment(attachmentAttemptEndpoint(await attachmentsEndpoint(), signal), {
-          item_id: operation.source.id, version: operation.source.version, message_id: record.clientMessageId,
+          item_id: operation.source.id, message_id: record.clientMessageId,
           chat_id: record.chatId, sender_user_id: record.senderUserId,
-        })
+        }).catch(copyingKept(record))
       }
       if (operation?.kind === 'forward' && operation.source.kind === 'message' && record.payload.contentType === 'attachment') {
         raw = await forwardAttachment(attachmentAttemptEndpoint(await attachmentsEndpoint(), signal), {
           source_message_id: operation.source.id, message_id: record.clientMessageId,
           chat_id: record.chatId, sender_user_id: record.senderUserId, to_user_ids: record.payload.toUserIds ?? [],
           ...(record.preview?.send_group_id && record.preview.send_group_size ? { send_group_id: record.preview.send_group_id, send_group_size: record.preview.send_group_size } : {}),
-        })
+        }).catch(copyingKept(record))
       }
       if (raw) return authoritativeAttachment(record, messageItemFromRow(raw, record.senderUserId))
       return chatService.sendMessage(record.chatId, record.senderUserId, record.payload.content,
@@ -404,22 +404,22 @@ export function createOutboxWiring(io: OutboxWiringIo): OutboxWiring {
 
   /**
    * A file this account just sent, once its message is confirmed, opens offline from the bytes it was sent from (main's
-   * record). The version lives in its chat's folder, which for a topic is the folder of the chat it came from; a chat not
+   * record). The file lives in its chat's folder, which for a topic is the folder of the chat it came from; a chat not
    * in the list says neither, so nothing is recorded.
    */
   function recordSent(record: OutboxRecord, sent: MessageItem, commit: CommitArgs): void {
-    const { file_item_id: itemId, file_version: version } = sent
+    const itemId = sent.file_item_id
     const chat = io.chats().find(item => item.id === record.chatId)
-    if (!itemId || !version || !chat || !commit.sha256 || commit.size_bytes === undefined || record.senderUserId !== io.user()?.id) return
-    void recordSentFile({ source: 'managed-object', item_id: itemId, version, chat_id: chat.source_chat_id ?? chat.id,
+    if (!itemId || !chat || !commit.sha256 || commit.size_bytes === undefined || record.senderUserId !== io.user()?.id) return
+    void recordSentFile({ source: 'managed-object', item_id: itemId, chat_id: chat.source_chat_id ?? chat.id,
       file_name: commit.file_name, content_type: commit.content_type || 'application/octet-stream', size_bytes: commit.size_bytes, sha256: commit.sha256 })
-      .catch((error: unknown) => rendererLogger('chat/outbox').warn({ error: String(error) }, 'sent file version not recorded'))
+      .catch((error: unknown) => rendererLogger('chat/outbox').warn({ error: String(error) }, 'sent file not recorded'))
   }
 
   /**
-   * A project chat's file, published from this device with its message. Publishing again is refused once the message
-   * exists (its id is taken), so a replay whose first answer was lost reads the message back instead; after a restart the
-   * File is gone and only that read-back can confirm it.
+   * A file this device keeps (its own file storage setting), published from this device with its message. Publishing
+   * again is refused once the message exists (its id is taken), so a replay whose first answer was lost reads the message
+   * back instead; after a restart the File is gone and only that read-back can confirm it.
    */
   async function publishNativeAttachment(record: OutboxRecord, commit: Omit<CommitArgs, 'staging_key'>): Promise<MessageItem> {
     const file = nativeFiles.get(record.clientMessageId)
@@ -497,7 +497,7 @@ export function createOutboxWiring(io: OutboxWiringIo): OutboxWiring {
         seq: -1, created_at: new Date().toISOString(), reactions: [], is_mine: true, local_send_state: 'sending',
         retracted_at: null, delivered: false, delivery_status: null, send_group_id: opts?.sendGroup?.id ?? null, send_group_size: opts?.sendGroup?.size ?? null }
       const record = outboxRecordForMessage(message, { kind: 'forward', source: file
-        ? { kind: 'file', id: source.itemId, version: source.document ? null : source.version }
+        ? { kind: 'file', id: source.itemId }
         : { kind: 'message', id: source.id } })
       const target = io.chats().find(chat => chat.id === targetChatId)
       record.payload.resolveDmPeer = !record.payload.toUserIds && target?.kind === 'dm'
@@ -511,7 +511,7 @@ export function createOutboxWiring(io: OutboxWiringIo): OutboxWiring {
       for (const ref of card.files) {
         let row: Awaited<ReturnType<typeof placeholderRow>> | undefined
         try {
-          const resolved = await resolveFile({ item_id: ref.itemId, version: ref.version }, fileReader(senderUserId), { signal: fileReadSignal() })
+          const resolved = await resolveFile({ item_id: ref.itemId }, fileReader(senderUserId), { signal: fileReadSignal() })
           if (resolved.status !== 'ready') throw new Error('File is no longer available')
           let attachment: File
           try {
@@ -559,6 +559,7 @@ export function createOutboxWiring(io: OutboxWiringIo): OutboxWiring {
       for (const failure of failures.values()) failure.discard()
       failures.clear()
       beforeDeliverHooks.clear()
+      keptUploads.clear()
       nativeFiles.clear()
       attachmentTimings.clear()
       topicResults.clear()

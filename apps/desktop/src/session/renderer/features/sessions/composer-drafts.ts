@@ -3,7 +3,7 @@
 // 已开会话的草稿不在这里 —— 那一份跟着会话走(AcpChatStore → runtime 会话格)。
 import type { ComposerAttachmentDraft } from './composer-attachment-draft';
 import { action, makeAutoObservable, observable } from 'mobx';
-import type { TurnFileRef } from '@gugu/session-core/session-record/contract';
+import type { TurnFile } from '@gugu/session-core/session-record/contract';
 import type { SessionFailure } from './stores/session-failure';
 import type { GuguPermissionMode } from '@gugu/session-core/acp/client';
 import type { SessionView } from '@shared/core/sessions/sessions';
@@ -16,7 +16,20 @@ export interface PendingCreationMessage {
   clientMessageId: string;
   prompt: string;
   text: string;
-  files?: TurnFileRef[];
+  /**
+   * The first turn has files: they go into the agent's DM folder once it exists, then the turn is sent with them —
+   * beside the words (an ACP session), or their lines after the words (a terminal reads one text).
+   */
+  files?: {
+    as: 'beside' | 'after-words';
+    /**
+     * Each of those files once it is in that folder, recorded as it goes in: a retry places only the files not here,
+     * ❌ these again. By the file itself, ❌ its chip's id: an edited picture keeps its chip and is a new file.
+     */
+    byFile: Map<File, TurnFile>;
+  };
+  /** All of those files once they are in, in the turn's order: their chips left the composer; a retry sends these. */
+  placed?: TurnFile[];
 }
 
 export type SubmittedComposerDraft = ComposerAttachmentDraft & { prompt: string };
@@ -51,9 +64,15 @@ export class ComposerDraft {
   deliveryError: SessionFailure | null = null;
   handoff: ComposerHandoff | null = null;
   contextSelection: DraftContextSelection | undefined = undefined;
+  /**
+   * The files a first turn landing as a card put into a chat's folder, by chat id, then by file: kept across a creation
+   * that failed, so the next send places only the files not in that chat yet (❌ these again).
+   */
+  private readonly cardFiles = new Map<string, Map<File, TurnFile>>();
 
   constructor() {
-    makeAutoObservable(this, {
+    makeAutoObservable<ComposerDraft, 'cardFiles'>(this, {
+      cardFiles: false,
       pending: observable.ref,
       pendingMessage: observable.ref,
       deliveryError: observable.ref,
@@ -85,8 +104,14 @@ export class ComposerDraft {
   clearSubmittedContextSelection(selection: DraftContextSelection): void {
     if (this.contextSelection === selection) this.contextSelection = undefined;
   }
-  /** The task this draft became exists: the handed-over turn is done. */
-  completeHandoff(): void { this.handoff = null; }
+  /** The files already in this chat's folder for a card; a placement records each one there as it goes in. */
+  cardFilesIn(chatId: string): Map<File, TurnFile> {
+    let files = this.cardFiles.get(chatId);
+    if (!files) { files = new Map(); this.cardFiles.set(chatId, files); }
+    return files;
+  }
+  /** The task this draft became exists: the handed-over turn is done, and the files its card placed went with it. */
+  completeHandoff(): void { this.handoff = null; this.cardFiles.clear(); }
 
   private clearEmptyRetry(): void {
     if (!this.creating && !this.prompt && !this.pending.length) this.pendingMessage = null;

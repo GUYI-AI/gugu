@@ -5,7 +5,8 @@ import { loadChatUi } from '@renderer/lib/chat/chat-transcript'
 import { useSessionChatLayout } from '@renderer/lib/chat/use-session-chat-layout'
 import { AgentConversationView } from '@renderer/lib/chat/agent-conversation-view'
 import { createSessionChatContext } from '@renderer/lib/chat/shared-chat-context'
-import { applyTranscriptSnapshot, planHistorySync, splitActiveTurn } from './transcript-sync'
+import { splitActiveTurn } from '@gugu/session-core/session-record/runtime-turn'
+import { applyTranscriptSnapshot, planHistorySync } from './transcript-sync'
 import { QueryClientProvider } from '@tanstack/react-query'
 import { batch } from 'solid-js'
 import { queryClient } from '@/lib/replica'
@@ -58,6 +59,7 @@ function SessionTranscriptContent({
   /** A layer over the messages, under the composer (`onReady`'s `contentOverlay`): an empty thread's note goes there. */
   contentOverlay?: boolean
   shown?: boolean
+  /** The running turn's id as its runtime says (`TimelineRuntime.activeTurnId`); undefined = guess it (`splitActiveTurn`). */
   activeTurnId?: string | null
   pendingPrompt?: import('@gugu/session-chat-ui').PendingPrompt | null
   pendingMessages?: readonly import('@gugu/session-chat-ui').PendingPrompt[]
@@ -73,7 +75,6 @@ function SessionTranscriptContent({
   style?: CSSProperties
 }): ReactElement | null {
   const defaultLayout = useSessionChatLayout()
-  const shownLayout = layout ?? defaultLayout
   const [model, setModel] = useState<Model | null>(null)
   const written = useRef<readonly TranscriptTurn[]>([])
   useEffect(() => {
@@ -106,7 +107,7 @@ function SessionTranscriptContent({
     const fresh = last.model !== model
     batch(() => {
       if (fresh || last.turns !== turns || last.activeTurnId !== activeTurnId) {
-        const { settled, active } = transcriptTurnsForActiveId(turns, activeTurnId)
+        const { settled, active } = splitActiveTurn(turns, activeTurnId)
         const plan = planHistorySync(written.current, settled)
         applyTranscriptSnapshot(model.state.transcript, plan, active)
         written.current = settled
@@ -134,18 +135,11 @@ function SessionTranscriptContent({
       onReady={onReady}
       composer="none"
       stickToBottom
-      layout={shownLayout}
+      layout={layout ?? defaultLayout}
       onReachStart={onReachStart}
       contentOverlay={contentOverlay}
       className={[mobile ? 'gg-session-transcript gg-session-transcript--mobile' : 'gg-session-transcript', className].filter(Boolean).join(' ')}
       style={style}
     />
   )
-}
-
-function transcriptTurnsForActiveId(turns: readonly TranscriptTurn[], activeTurnId: string | null | undefined) {
-  return activeTurnId === undefined ? splitActiveTurn(turns) : {
-    settled: turns.filter(turn => turn.id !== activeTurnId),
-    active: turns.find(turn => turn.id === activeTurnId) ?? null,
-  }
 }

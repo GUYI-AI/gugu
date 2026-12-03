@@ -213,7 +213,7 @@ export class AutomationsService implements Hookable<AutomationsServiceHooks> {
       .where(
         and(eq(automationRuns.automationId, automationId), ne(automationRuns.status, 'scheduled'))
       );
-    return result ?? { all: 0, done: 0, failed: 0, skipped: 0 };
+    return result;
   }
 
   async getLatestRun(automationId: string): Promise<AutomationRun | null> {

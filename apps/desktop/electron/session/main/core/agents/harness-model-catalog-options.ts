@@ -1,5 +1,4 @@
-import { flattenSelectOptions } from '@gugu/session-core/acp';
-import type { SessionCommandDefinition } from '@gugu/session-core/acp';
+import { flattenSelectOptions, type SessionCommandDefinition } from '@gugu/session-core/acp';
 import type { SessionConfigSelectOptions } from '@agentclientprotocol/sdk';
 import type { HarnessCatalogState, HarnessModelChoice } from './harness-model-catalog-types';
 

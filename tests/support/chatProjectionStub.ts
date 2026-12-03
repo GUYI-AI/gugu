@@ -6,15 +6,13 @@
 //
 // 这些判据守的是 **store 怎么消费投影**,不是投影自己的代数。
 
-import { vi } from 'vitest'
-
 /** 投影认领的那组 event(替身里写一份:被 mock 的模块拿不到真常量)。 */
-export const PROJECTED_EVENTS_STUB = [
+const PROJECTED_EVENTS_STUB = [
   'chat_changed', 'chat_meta_changed', 'chat_members_changed', 'reaction_changed',
   'agent_changed', 'friendship_changed',
 ] as const
 
-export type ChatProjectionStub = {
+type ChatProjectionStub = {
   /** 服务端此刻的会话列表(hydrate 与 advance 默认都交这个)。 */
   rows: unknown[]
   identityRows: unknown[]
@@ -83,18 +81,4 @@ export function chatProjectionModuleStub(read: () => ChatProjectionStub) {
     toProjectionOperations: (operations: readonly unknown[]) => operations,
     PROJECTED_REVISION_EVENTS: PROJECTED_EVENTS_STUB,
   }
-}
-
-/**
- * coordinator 替身的 subscribe:认领一组 event 的 consumer(投影就是)注册一次,
- * 这里摊平回按 event 索引,好让用例仍能按事件名驱动。
- */
-export function fanOutRevisionSubscribe(
-  listeners: Map<string, (operations: readonly unknown[]) => void | Promise<void>>,
-) {
-  return vi.fn((events: string | readonly string[], listener: (operations: readonly unknown[]) => void | Promise<void>) => {
-    const claimed = typeof events === 'string' ? [events] : [...events]
-    for (const event of claimed) listeners.set(event, listener)
-    return () => { for (const event of claimed) listeners.delete(event) }
-  })
 }

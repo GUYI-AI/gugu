@@ -84,7 +84,7 @@ import {
 // 无声分家 —— 读者查不到、回执悄悄退回点对点,正是 #4566 的病灶形状。所以键名只有一处定义。
 export const SESSION_CACHE_KEY = SESSIONPAGE_SESSION_CACHE_KEY
 export const GROUP_CACHE_KEY = SESSIONPAGE_GROUP_CHAT_CACHE_KEY
-export const DIRECT_CHAT_CACHE_KEY = 'sessionpage_direct_chat_id'
+const DIRECT_CHAT_CACHE_KEY = 'sessionpage_direct_chat_id'
 export const PROJECT_CACHE_KEY = SESSIONPAGE_PROJECT_CACHE_KEY
 const PROVIDER_CACHE_KEY = 'sessionpage_provider_id'
 export const OWNER_CACHE_KEY = SESSIONPAGE_OWNER_CACHE_KEY
@@ -97,7 +97,7 @@ const SURFACE_CACHE_KEY = 'sessionpage_session_surface'
  * 定义在 @gugu/core:设备运行时(packages/core)也要读它 —— 它的 gone-agent 守卫必须能认出
  * 「云端还没这一行」与「云端那一行没了」的区别,否则会把一条正在起的会话的名册行删掉。
  */
-export const CLOUD_STATE_CACHE_KEY = AGENT_CLOUD_IDENTITY_STATE_CACHE_KEY
+const CLOUD_STATE_CACHE_KEY = AGENT_CLOUD_IDENTITY_STATE_CACHE_KEY
 /** Fallback group name when the project's display name can't be resolved. */
 const FALLBACK_PROJECT_GROUP_NAME = '任务项目'
 /**
@@ -780,16 +780,13 @@ async function provisionLocked(
   deliveryOwnerKind: SessionpageDeliveryOwnerKind,
 ): Promise<ProvisionedSessionpageAgent> {
   const env = deps.env ?? process.env
-  // session-page provider id → gugu agent_type ('codex'→'codex', 'claude'→'claude-code'). The gate above only
-  // admits providers normalizeAgentType knows, so this never throws for a session-page session.
-  // A conversation under the implicit task-home project — or on a cloud computer — has no project AS FAR AS
-  // THE USER IS CONCERNED, so it gets no group — its agent is just a DM contact (spec ⑨; groupProjectIdFor).
+  // Task-home and cloud sessions have no project group in the product model.
+  // Spec ⑨: an implicit task-home or cloud session has no project in the UI; its agent is a DM contact.
   const projectId = groupProjectIdFor(info.projectId, env)
   const mark = provisionStage(`session ${info.sessionId}`, Date.now())
   mark('provision-begin', { providerId: info.providerId, surface: info.surface })
   // #5331 后台那些云端回写要等前台把名册写完(读-改-写不加锁,撞车就是「Agent 不存在」)。
-  let bindingDone: () => void = () => {}
-  const afterBinding = new Promise<void>((resolve) => { bindingDone = resolve })
+  const { promise: afterBinding, resolve: bindingDone } = Promise.withResolvers<void>()
   try {
     return await provisionLockedBody(info, deps, deliveryOwnerKind, { env, projectId, mark, afterBinding })
   } finally {
@@ -814,11 +811,7 @@ async function provisionLockedBody(
 ): Promise<ProvisionedSessionpageAgent> {
   const { env, mark } = ctx
 
-  // 1. Idempotent resolve: a roster record already bound to this conversation → reuse it (session resume /
-  //    reopen). Register the live binding and return without minting a second identity. chatId may be ''
-  //    for an agent the owner never opened a private chat with — that is a legitimate state (@@@no-auto-dm).
-  //    #4277 —— 会话不带账号:按(会话, **当下登录的账号**)找。命中别家的行 ⇒ 停放它、再找自己停放过的
-  //    行恢复;都没有 ⇒ 下面第 2 步为当前账号登记一个新的。
+  // Reuse by conversation and current owner. Park a different owner's binding before restoring or minting ours.
   const ownerAuth = await deps.getAuth()
   if (!ownerAuth?.userId) throw new Error('session-page agent provisioning: owner not authenticated')
   const roster = await listAgents(env, { includeGuests: true })
@@ -848,25 +841,17 @@ async function reuseSessionpageAgentBinding(
    */
   const { directChatId, groupChatId } = resolveCachedSessionpageChats(existing, projectId)
   const projectName = projectId ? await resolveProjectGroupName(deps, projectId) : ''
-  // #5331 重开也不等云端:缓存里的群 / 私聊直接用;「群还在不在」「owner 后来开没开私聊」「有项目却缺群」
-  // 三件事都是公网那一层的核对与补齐,放到后台做,结果回写名册,下次重开就对了。老代码在这里串着
-  // 1–3 发云往返(groupIsUsable / findOwnerDirectChat / ensureProjectGroupMembership),全挡在 spawn 前。
+  // Reuse cached chats immediately; reconcile them in the background.
   if (ownerAuth.accessToken && (groupChatId || !directChatId || (projectId && !groupChatId))) {
     startReuseBackfill({
-      env,
-      accessToken: ownerAuth.accessToken,
-      ownerUserId,
-      sessionId: info.sessionId,
-      agentUserId: existing.gugu_user_id,
-      projectId,
-      projectName,
-      groupChatId,
-      directChatId,
-      afterBinding,
+      env, accessToken: ownerAuth.accessToken, ownerUserId, sessionId: info.sessionId, agentUserId: existing.gugu_user_id,
+      projectId, projectName, groupChatId, directChatId, afterBinding,
     })
   }
   mark('reuse-chats-resolved')
-  retryReusedSessionpageCloudIdentity(info, deps, ctx, ownerAuth, existing, projectName, groupChatId)
+  // A pre-cloud roster row has no stored state; its identity already landed.
+  const landed = !['pending', 'failed'].includes(cacheString(existing.cache, CLOUD_STATE_CACHE_KEY))
+  if (!landed) retryReusedSessionpageCloudIdentity(info, deps, ctx, ownerAuth, existing, projectName, groupChatId)
   await updateAgent({ guguUserId: existing.gugu_user_id }, {
     ...(existing.status === 'archived' ? { status: 'idle' } : {}),
     cache: {
@@ -895,8 +880,6 @@ async function reuseSessionpageAgentBinding(
   // #2347 — the roster records the group only after the landed identity joined it. A refused or still
   // pending join leaves it empty; the session is still told its project group (the mapping), as unconfirmed.
   const contextGroupId = groupChatId || (projectId ? await readProjectGroupId(projectId, ownerUserId, env) ?? '' : '')
-  // Rows from before #5331 carry no state: those identities landed long ago (the retry below reads it the same way).
-  const landed = !['pending', 'failed'].includes(cacheString(existing.cache, CLOUD_STATE_CACHE_KEY))
   const membership = groupChatId && landed ? 'member' : 'unconfirmed'
   return {
     guguAgentUserId: existing.gugu_user_id,
@@ -928,37 +911,20 @@ function retryReusedSessionpageCloudIdentity(
   projectName: string,
   groupChatId: string,
 ): void {
-  const { env, projectId, afterBinding } = ctx
-  const ownerUserId = ownerAuth.userId
-  // #5331 上次起会话时公网那一发没落地(pending = 进程半路死了 / failed = 重试完还是失败)⇒ 这次重开在后台再试一次。
-  const cloudState = cacheString(existing.cache, CLOUD_STATE_CACHE_KEY)
-  if (cloudState === 'pending' || cloudState === 'failed') {
-    const agentType = normalizeAgentType(info.providerId)
-    const deviceId = Promise.resolve(deps.resolveDeviceId())
-    deviceId.catch(() => undefined)
-    startCloudProvision({
-      oneTrip: deps.provisionOneTrip,
-      env,
-      ownerAuth: { accessToken: ownerAuth.accessToken ?? '', refreshToken: ownerAuth.refreshToken ?? '', userId: ownerUserId },
-      sessionId: info.sessionId,
-      projectId,
-      guguAgentUserId: existing.gugu_user_id,
-      displayName: existing.name ?? '',
-      // #6396 这个名字早就发出去了(会话、agent 自己、owner 都拿它称呼这个身份),云端这一发只是补登记
-      // ⇒ 保名:此刻没被占就原样收下(被占才从账本往上占号)。按 serial 递上去,服务端会把低于账本的号
-      // 往上抬 —— 离线时先起的会话一重开就被改名。
-      nameMode: 'explicit',
-      agentType,
-      deviceId,
-      localPath: info.cwd || null,
-      groupName: projectId ? projectName : null,
-      groupChatId,
-      afterBinding,
-      provisionalLocalRow: false,
-      // The creation's cloud send never landed, so this is still its first mint — it still joins where it was born.
-      ...(!info.replacesRemovedIdentity && deps.birthGroupOf ? { birthGroup: () => deps.birthGroupOf!(info.sessionId) } : {}),
-    })
-  }
+  const agentType = normalizeAgentType(info.providerId)
+  const deviceId = Promise.resolve(deps.resolveDeviceId())
+  deviceId.catch(() => undefined)
+  startCloudBinding(info, deps, ctx, projectName, {
+    ownerAuth: { accessToken: ownerAuth.accessToken ?? '', refreshToken: ownerAuth.refreshToken ?? '', userId: ownerAuth.userId },
+    guguAgentUserId: existing.gugu_user_id,
+    displayName: existing.name ?? '',
+    // This name is already visible. Keep it unless another cloud identity claimed it.
+    nameMode: 'explicit',
+    agentType,
+    deviceId,
+    groupChatId,
+    provisionalLocalRow: false,
+  })
 }
 
 async function provisionNewSessionpageAgentBinding(
@@ -971,8 +937,6 @@ async function provisionNewSessionpageAgentBinding(
 ): Promise<ProvisionedSessionpageAgent> {
   const { env, projectId, mark, afterBinding } = ctx
   const ownerUserId = ownerAuth.userId
-  // 2. Fresh provision: a new identity (local-first) or one the caller names (adopt).
-  //    This session caller adds project/session binding and a delivery owner below.
   if (!ownerAuth.accessToken) throw new Error('session-page agent provisioning: owner not authenticated')
   // 第 19 条:这条会话上一个身份开户失败被撤了 ⇒ 铸新身份之前先收它的卡,新身份才要得到卡。铸新身份与接既有身份都从这里过。
   // Restoring an archived task mints a new identity the same way: the removed one's cards must go first.
@@ -1088,15 +1052,7 @@ async function provisionNewSessionpageAgentBinding(
   }
 }
 
-/**
- * #5331 全新身份的一次往返供给。失败照旧 fail-loud。
- * 名字:先按本机名册去重(spec agent-provisioning 的那条规则),云端那一半(#4277 名册重置场景)由服务端补。
- * 群:映射里的群 id 与「要建就用这个」的新 id 都由客户端预生成递上去,服务端核状态后二选一,与 joinProjectGroup 同形。
- */
-/**
- * #5331 内网身份即刻:本机预生成 agent id + 按本机名册取名 + 群 id(映射里有就用它,没有就预生成),写名册、
- * 写 runtime session,立刻返回让会话起来;公网那一发(铸身份 + 云端名字去重 + 进群/建群,一次往返)登记到后台。
- */
+// Write the local identity and chosen project group first; the cloud mint runs in the background.
 async function provisionFreshLocalFirst(
   info: SessionpageSessionInfo,
   deps: SessionpageProvisionDeps,
@@ -1109,7 +1065,7 @@ async function provisionFreshLocalFirst(
     afterBinding: Promise<void>
   },
 ): Promise<{ guguAgentUserId: string; displayName: string; groupChatId: string; projectName: string }> {
-  const { env, ownerAuth, roster, projectId, mark, afterBinding } = ctx
+  const { env, ownerAuth, roster, projectId, mark } = ctx
   const agentType = normalizeAgentType(info.providerId)
   // 设备 id 是**铸公网身份**的入参(death-bind),本机身份不需要它 —— 冷的那一次是一发云往返
   // (gugu_devices 查询,440ms 的库上实测 0.49 s)。❌ 不 await:整个交给后台那一发,连同它的失败。
@@ -1157,24 +1113,11 @@ async function provisionFreshLocalFirst(
   if (projectId && groupChatId) await rememberProjectGroupId(projectId, groupChatId, ownerAuth.userId, env)
   mark('local-identity-ready', { localFirst: true })
 
-  startCloudProvision({
-    oneTrip: deps.provisionOneTrip,
-    env,
-    ownerAuth,
-    sessionId: info.sessionId,
-    projectId,
-    guguAgentUserId,
-    displayName,
-    // A name shaped `<label> <n>` is a serial name the server may lift past numbers used elsewhere (#6396).
+  startCloudBinding(info, deps, ctx, projectName, {
+    ownerAuth, guguAgentUserId, displayName, agentType, deviceId: deviceIdPromise, groupChatId,
+    // The cloud ledger can advance serial names past numbers used on another device.
     nameMode: agentNameSerial(displayName, label) === null ? 'explicit' : 'serial',
-    agentType,
-    deviceId: deviceIdPromise,
-    localPath: info.cwd || null,
-    groupName: projectId ? projectName : null,
-    groupChatId,
-    afterBinding,
     provisionalLocalRow: true,
-    ...(!info.replacesRemovedIdentity && deps.birthGroupOf ? { birthGroup: () => deps.birthGroupOf!(info.sessionId) } : {}),
   })
   return { guguAgentUserId, displayName, groupChatId, projectName }
 }
@@ -1210,6 +1153,23 @@ type CloudProvisionJob = {
   provisionalLocalRow: boolean
   /** The chat it was born in — given only while the identity has never landed (its creation, or a retry of it). */
   birthGroup?: () => Promise<BirthGroup | null | undefined>
+}
+
+async function currentCloudRosterRow({ env, guguAgentUserId }: CloudProvisionJob) {
+  return (await listAgents(env, { includeGuests: true })).find(agent => agent.gugu_user_id === guguAgentUserId)
+}
+
+function startCloudBinding(
+  info: SessionpageSessionInfo, deps: SessionpageProvisionDeps,
+  { env, projectId, afterBinding }: Pick<SessionpageProvisionContext, 'env' | 'projectId' | 'afterBinding'>, projectName: string,
+  identity: Pick<CloudProvisionJob, 'ownerAuth' | 'guguAgentUserId' | 'displayName' | 'nameMode' | 'agentType' | 'deviceId' | 'groupChatId' | 'provisionalLocalRow'>,
+): void {
+  startCloudProvision({
+    ...identity, env, projectId, afterBinding, oneTrip: deps.provisionOneTrip, sessionId: info.sessionId,
+    localPath: info.cwd || null, groupName: projectId ? projectName : null,
+    // A retry before the first mint still joins the original birth group.
+    ...(!info.replacesRemovedIdentity && deps.birthGroupOf ? { birthGroup: () => deps.birthGroupOf!(info.sessionId) } : {}),
+  })
 }
 
 /**
@@ -1253,7 +1213,7 @@ function startCloudProvision(job: CloudProvisionJob): void {
           await removeAgents((agent) => agent.gugu_user_id === job.guguAgentUserId, job.env)
           withdrawnIdentityBySession.set(job.sessionId, job.guguAgentUserId)
         } else {
-          const current = (await listAgents(job.env, { includeGuests: true })).find((a) => a.gugu_user_id === job.guguAgentUserId)
+          const current = await currentCloudRosterRow(job)
           await updateAgent({ guguUserId: job.guguAgentUserId }, {
             cache: { ...(current?.cache ?? {}), [CLOUD_STATE_CACHE_KEY]: 'failed' },
           }, job.env)
@@ -1270,13 +1230,13 @@ function startCloudProvision(job: CloudProvisionJob): void {
 }
 
 async function runCloudProvision(job: CloudProvisionJob, log: ReturnType<typeof createLogger>, startedAt: number): Promise<void> {
+  const binding = { sessionId: job.sessionId, agentUserId: job.guguAgentUserId }
   const deviceId = await job.deviceId
-  if (!deviceId) {
-    throw new Error('session-page agent provisioning: local device id unresolved (runtime not registered yet)')
-  }
-  let minted: ProvisionedSessionpageAgentOneTrip | null = null
+  if (!deviceId) throw new Error('session-page agent provisioning: local device id unresolved (runtime not registered yet)')
+  let minted: ProvisionedSessionpageAgentOneTrip
   for (let attempt = 0; ; attempt++) {
     try {
+      // #5331 One cloud trip owns identity, name dedupe, and project-group reconciliation; failures stay visible in the job.
       minted = await job.oneTrip({
         supabaseUrl: getSupabaseUrl(),
         anonKey: getSupabaseAnonKey(),
@@ -1296,13 +1256,12 @@ async function runCloudProvision(job: CloudProvisionJob, log: ReturnType<typeof 
       const delay = cloudProvisionRetryDelaysMs[attempt]
       if (delay === undefined) throw error
       log.warn(
-        { sessionId: job.sessionId, agentUserId: job.guguAgentUserId, attempt, error: (error as Error).message },
+        { ...binding, attempt, error: (error as Error).message },
         '#5331 cloud identity provisioning failed — retrying',
       )
       await new Promise((resolve) => setTimeout(resolve, delay))
     }
   }
-  if (!minted) throw new Error('unreachable')
   noteAgentName(job.ownerAuth.userId, minted.displayName, getAgentTypeLabel(job.agentType))
   await job.afterBinding
   // The server may lift a serial past numbers used elsewhere: that is the identity's name now.
@@ -1311,12 +1270,12 @@ async function runCloudProvision(job: CloudProvisionJob, log: ReturnType<typeof 
   const groupChatId = resolved.groupChatId
   if (resolved.kind === 'pending-approval') {
     log.info(
-      { sessionId: job.sessionId, agentUserId: job.guguAgentUserId, groupChatId: job.groupChatId },
+      { ...binding, groupChatId: job.groupChatId },
       'project group requires approval for Agents — join request queued, agent not in the group yet',
     )
   } else if (resolved.kind === 'not-joined') {
     log.warn(
-      { sessionId: job.sessionId, agentUserId: job.guguAgentUserId, groupChatId: job.groupChatId, priorGroupState: minted.priorGroupState },
+      { ...binding, groupChatId: job.groupChatId, priorGroupState: minted.priorGroupState },
       'cloud identity created without project group membership',
     )
   } else if (resolved.kind === 'remapped') {
@@ -1332,7 +1291,7 @@ async function runCloudProvision(job: CloudProvisionJob, log: ReturnType<typeof 
       agentUserId: job.guguAgentUserId, group: await job.birthGroup(), log,
     })
   }
-  const current = (await listAgents(job.env, { includeGuests: true })).find((a) => a.gugu_user_id === job.guguAgentUserId)
+  const current = await currentCloudRosterRow(job)
   await updateAgent({ guguUserId: job.guguAgentUserId }, {
     cache: {
       ...(current?.cache ?? {}),
@@ -1343,8 +1302,7 @@ async function runCloudProvision(job: CloudProvisionJob, log: ReturnType<typeof 
   cloudStateByAgent.set(job.guguAgentUserId, 'ready')
   log.info(
     {
-      sessionId: job.sessionId,
-      agentUserId: job.guguAgentUserId,
+      ...binding,
       displayName: minted.displayName,
       renamed: minted.displayName !== job.displayName,
       groupChatId,

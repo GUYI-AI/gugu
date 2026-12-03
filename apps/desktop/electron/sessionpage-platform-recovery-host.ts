@@ -21,7 +21,7 @@ import {
 } from './sessionpage/sessionpage-platform-model'
 import type { createSessionpagePlatformHooks, SessionpagePlatformHooks } from './sessionpage/sessionpage-platform-hooks'
 import type { SessionpagePlatformRecoveryCoordinator } from './sessionpage/sessionpage-platform-recovery'
-import { forgetSessionAppScope } from './extension-gateway'
+import { forgetSessionAppScope } from './app-gateway'
 import type { DesktopGuguMcpHost } from './acp-engine-utils'
 import type { createAccountAuth } from './foundation/account'
 import { sessionpageSurfaceKey } from './sessionpage/session-surface'
@@ -169,7 +169,7 @@ export function createReconcileSessionpagePlatformOnResume(deps: {
 }
 
 /** What the session-page reap reads from main.ts and from app.whenReady's `if (emdash)` block. */
-export interface RunSessionpageReapDeps {
+interface RunSessionpageReapDeps {
   /** The callback's `const emdash`; its members are read when the reap runs, as before. */
   emdash: EmdashBridgeModule
   /** The callback's `getSessionpageAuth` (`mainAccount.sessionpageAuth`), a const declared before the reap. */

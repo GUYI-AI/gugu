@@ -18,8 +18,8 @@ vi.mock('@/store/contactsContext', async (original) => ({
   }),
 }))
 vi.mock('@/hooks/useMobileShell', () => ({ useMobileShell: () => false }))
-vi.mock('@/session/shared/remote-sessions/session-directory', async (original) => ({
-  ...await original<typeof import('@/session/shared/remote-sessions/session-directory')>(),
+vi.mock('@/session/renderer/lib/remote-sessions/session-directory', async (original) => ({
+  ...await original<typeof import('@/session/renderer/lib/remote-sessions/session-directory')>(),
   usePhoneSessionDirectory: vi.fn(),
   useLiveDeviceSessions: () => ({}),
 }))
@@ -120,4 +120,14 @@ it('shows the custom empty body only after the contact reading is ready', async 
   await renderPicker(props)
   expect(harness.container.querySelector('[data-testid="empty-picker"]')).not.toBeNull()
   expect(harness.container.querySelector('input[role="combobox"]')).toBeNull()
+})
+
+it('confirms with no one picked only when the picker allows none', async () => {
+  const onConfirm = vi.fn()
+  await renderPicker({ onConfirm })
+  expect(confirmation().disabled).toBe(true)
+  await renderPicker({ onConfirm, allowNone: true })
+  expect(confirmation().disabled).toBe(false)
+  await clickElement(confirmation())
+  expect(onConfirm).toHaveBeenCalledExactlyOnceWith([])
 })

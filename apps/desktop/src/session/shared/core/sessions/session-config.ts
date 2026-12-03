@@ -1,5 +1,5 @@
 import z from 'zod';
-import { GUGU_PERMISSION_MODES, turnFileRefSchema, promptInputSchema, providerSessionStateSchema } from '@gugu/session-core/acp/client';
+import { GUGU_PERMISSION_MODES, turnFileSchema, promptInputSchema, providerSessionStateSchema } from '@gugu/session-core/acp/client';
 import { defineVersionedSchema } from '@shared/lib/versioned-schema/versioned-schema';
 
 const sessionConfigV0Schema = z.object({
@@ -15,7 +15,7 @@ const sessionConfigV0Schema = z.object({
 
 const initialQueuePromptSchema = z.object({
   text: z.string(),
-  files: z.array(turnFileRefSchema).optional(),
+  files: z.array(turnFileSchema).optional(),
   hiddenContext: z.string().optional(),
   // Absent only on text stored without one (rows from before #6823, 「重来」's replay); the row reader fills it.
   origin: promptInputSchema.shape.origin,
@@ -99,16 +99,12 @@ export type SessionLibraryMcpFact = z.infer<typeof sessionLibraryMcpFactSchema>;
 export const sessionContextChoiceSchema = z.object({
   model: z.string().min(1),
   window: z.number().int().positive().max(Number.MAX_SAFE_INTEGER),
+  // Preserve the native ceiling when subsequent usage reports contain only the overridden window.
+  modelWindow: z.number().int().positive().max(Number.MAX_SAFE_INTEGER).optional(),
 });
 export type SessionContextChoice = z.infer<typeof sessionContextChoiceSchema>;
 
-const ptyConfigV1 = z.object({
-  subscriptionConnectionId: z.string().optional(),
-  version: z.literal('1'),
-  type: z.literal('pty'),
-  permissionMode: z.enum(GUGU_PERMISSION_MODES).optional(),
-  /** Initial prompt to deliver on first spawn (delivered once, gated on sessionId === null). */
-  initialPrompt: z.string().optional(),
+export const sessionModelFields = {
   /** Model to pass to the agent CLI. Empty string or absent = CLI default. */
   model: z.string().optional(),
   /** Reasoning-effort level for the model above. Absent = the CLI's own default for it. */
@@ -116,6 +112,19 @@ const ptyConfigV1 = z.object({
   /** Per-session Fast intent; absent means off. */
   fastMode: z.boolean().optional(),
   contextChoice: sessionContextChoiceSchema.optional(),
+};
+
+export const sessionStartupFields = {
+  /** Product surface that originated this startup intent. */
+  startupOrigin: z.enum(['chat-page', 'session-page']).optional(),
+  /** Stable id for a startup-delivered first user message. */
+  initialMessageId: z.string().optional(),
+  /** gugu-dev#181: the chat whose composer dispatched this task — its first turn lands there as an Agent card. */
+  taskChatId: z.string().optional(),
+};
+
+const sessionLaunchFields = {
+  ...sessionModelFields,
   /**
    * The task's name until it is bound to an agent identity (its pending-bind record, session-name.ts):
    * written at creation, consumed by provisioning, and the permanent name of a session that never
@@ -130,11 +139,7 @@ const ptyConfigV1 = z.object({
    * ❌ 不是投递载荷:载荷是上面的 `initialPrompt`,可能已经被投递路径搬走。
    */
   firstUtterance: z.string().optional(),
-  startupOrigin: z.enum(['chat-page', 'session-page']).optional(),
-  /** Stable id for a startup-delivered first user message. */
-  initialMessageId: z.string().optional(),
-  /** gugu-dev#181: the chat whose composer dispatched this task — its first turn lands there as an Agent card. */
-  taskChatId: z.string().optional(),
+  ...sessionStartupFields,
   /** #2599 the group this agent was created in (it joined it at birth): where it lives, whatever groups it joins later. */
   birthChatId: z.string().optional(),
   /** Its join there was announced (an App's agent, an ordinary seat); absent = a task seat, joined quietly. */
@@ -155,8 +160,9 @@ const ptyConfigV1 = z.object({
   forkedFrom: z.object({ sessionId: z.string() }).optional(),
   /** Host-owned provider control endpoint for native session-TUI sessions. */
   providerSessionEndpoint: z.string().url().optional(),
-  /** 换计费路的重开留下的待办,与 ACP 那份同义(见 ACP 配置的同名字段)。 */
-  forkOnStartProviderSessionId: z.string().optional(),
+};
+
+const libraryMcpFields = {
   /**
    * 资源库 → MCP:新建这条任务时带上的那几台(资源库里「默认启用」的)(名字)。每次开 / 续开按名字现取那台机器列表里的记录,
    * 经会话能力包送进去(`owner: 'integration'`)。缺席 = 一台都没带(或这一格之前的任务)。
@@ -167,9 +173,25 @@ const ptyConfigV1 = z.object({
    * ❌ 读名单)。原因:这一家自己有同名的 / 资源库里已删 / 这条腿收不到 / 这条腿只收 http / 和咕咕自己的撞了。
    */
   mcpSessionLibrary: sessionLibraryMcpFactSchema.optional(),
+};
+
+const ptyConfigV1 = z.object({
+  /** Native record location, bound to the thread that reported it. */
+  nativeRecord: z.object({ providerSessionId: z.string(), path: z.string() }).optional(),
+  subscriptionConnectionId: z.string().optional(),
+  version: z.literal('1'),
+  type: z.literal('pty'),
+  permissionMode: z.enum(GUGU_PERMISSION_MODES).optional(),
+  /** Initial prompt to deliver on first spawn (delivered once, gated on sessionId === null). */
+  initialPrompt: z.string().optional(),
+  ...sessionLaunchFields,
+  /** 换计费路的重开留下的待办,与 ACP 那份同义(见 ACP 配置的同名字段)。 */
+  forkOnStartProviderSessionId: z.string().optional(),
+  ...libraryMcpFields,
 });
 
 const acpConfigV1 = z.object({
+  nativeRecord: z.object({ providerSessionId: z.string(), path: z.string() }).optional(),
   subscriptionConnectionId: z.string().optional(),
   version: z.literal('1'),
   type: z.literal('acp'),
@@ -178,47 +200,7 @@ const acpConfigV1 = z.object({
   initialPrompt: z.string().optional(),
   /** Initial queued prompts to deliver on first spawn (delivered once, gated on sessionId === null). */
   initialQueue: z.array(initialQueuePromptSchema).optional(),
-  /** Model to pass to the agent CLI. Empty string or absent = CLI default. */
-  model: z.string().optional(),
-  /** Reasoning-effort level for the model above. Absent = the CLI's own default for it. */
-  effort: z.string().optional(),
-  /** Per-session Fast intent; absent means off. */
-  fastMode: z.boolean().optional(),
-  contextChoice: sessionContextChoiceSchema.optional(),
-  /**
-   * The task's name until it is bound to an agent identity (its pending-bind record, session-name.ts):
-   * written at creation, consumed by provisioning, and the permanent name of a session that never
-   * gets an identity. Optional only for rows written before 0043; the migration filled every one.
-   */
-  agentDisplayName: z.string().optional(),
-  providerSessionState: providerSessionStateSchema.optional(),
-  pendingRestart: pendingRestartSchema.optional(),
-  /** spec session-resume:口径与 pty 那份完全一致 —— 咕咕记着的那句首轮。 */
-  firstUtterance: z.string().optional(),
-  startupOrigin: z.enum(['chat-page', 'session-page']).optional(),
-  /** Stable id for a startup-delivered first user message. */
-  initialMessageId: z.string().optional(),
-  /** gugu-dev#181: the chat whose composer dispatched this task — its first turn lands there as an Agent card. */
-  taskChatId: z.string().optional(),
-  /** #2599 the group this agent was created in (it joined it at birth): where it lives, whatever groups it joins later. */
-  birthChatId: z.string().optional(),
-  /** Its join there was announced (an App's agent, an ordinary seat); absent = a task seat, joined quietly. */
-  birthJoinAnnounced: z.literal(true).optional(),
-  /** Typed session messages queued through sessions.sendMessage before the runtime is ready. */
-  messageOutbox: z.array(sessionMessageSchema).optional(),
-  /** Provider-neutral spawn lifecycle. Present only while a gugu_session spawn is starting. */
-  spawnStartupState: spawnStartupStateSchema.optional(),
-  /** 由另一台机器上的会话派出来的(见 spawnedByRemoteSchema)。Additive optional。 */
-  spawnedByRemote: spawnedByRemoteSchema.optional(),
-  /** Original requests for delegated work, including reuse of this agent. No chat content is copied. */
-  activitySourceLinks: z.array(z.string()).optional(),
-  /** 父会话在别的机器上(见 parentRemoteSchema)。Additive optional。 */
-  parentRemote: parentRemoteSchema.optional(),
-  /** spec session-fork-share:谱系标记 —— 口径与 pty 那份完全一致。 */
-  // The parent's name is read live from the parent; rows written before carry a `title` copy, stripped on parse.
-  forkedFrom: z.object({ sessionId: z.string() }).optional(),
-  /** Host-owned provider control endpoint for native session-TUI sessions. */
-  providerSessionEndpoint: z.string().url().optional(),
+  ...sessionLaunchFields,
   /**
    * spec session-fork-share:要分叉的**来源 provider 会话 id**,首次启动时用它走 ACP 的
    * `session/fork`,拿回一个独立的新 provider 会话 id 落进 `session_id`,此后这条会话就是
@@ -288,16 +270,7 @@ const acpConfigV1 = z.object({
     .optional(),
   /** #7342 引擎最后一次报的上下文读数(见 `sessionContextUsageSchema`)。缺席 = 还没报过,或这一格之前的会话。 */
   contextUsage: sessionContextUsageSchema.optional(),
-  /**
-   * 资源库 → MCP:新建这条任务时带上的那几台(资源库里「默认启用」的)(名字)。每次开 / 续开按名字现取那台机器列表里的记录,
-   * 经会话能力包送进去(`owner: 'integration'`)。缺席 = 一台都没带(或这一格之前的任务)。
-   */
-  libraryMcp: z.array(z.string()).optional(),
-  /**
-   * 事实:这条任务这一次起进程时,资源库带的那几台哪几台真送进去了、哪几台留在外面和为什么(`/mcp` 面板读它,
-   * ❌ 读名单)。原因:这一家自己有同名的 / 资源库里已删 / 这条腿收不到 / 这条腿只收 http / 和咕咕自己的撞了。
-   */
-  mcpSessionLibrary: sessionLibraryMcpFactSchema.optional(),
+  ...libraryMcpFields,
 });
 
 export const sessionConfig = defineVersionedSchema()

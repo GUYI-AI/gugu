@@ -4,7 +4,7 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import { IDBFactory, IDBKeyRange } from 'fake-indexeddb'
 import type { MessageItem } from '@gugu/core/shared/types/chat'
-import { createLocalMessageStore } from '../../../../apps/desktop/src/lib/localMessageStore'
+import { createLocalMessageStore } from '../../../../apps/desktop/src/lib/messages/localMessageStore'
 import { heldMessageEv, ingestMessagePage, ingestMessages, initializeMessages, readMessageCoverage } from '../../../../apps/desktop/src/lib/messageIngest'
 
 const stores: ReturnType<typeof createLocalMessageStore>[] = []

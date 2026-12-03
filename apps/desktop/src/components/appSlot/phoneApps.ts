@@ -2,10 +2,10 @@ import { registerPlugin } from '@capacitor/core'
 import { readDisplayIdentities } from '../../lib/identityReadAdapter'
 import { rendererLogger } from '../../lib/log'
 import { redrawImage } from '../../lib/redrawImage'
-import { installedExtensions, marketUpdates as marketUpdatesReplica, PHONE_HOST, type InstalledExtensionsList } from '../../session/renderer/features/extensions/installed-extensions'
-import { definePhoneStore, unwrap } from '../../session/renderer/features/extensions/extensions-api'
-import { askInShell, installConsentPrompt, type InstallConsentAsk } from '../../session/renderer/features/extensions/install-consent'
-import { extensionContentSecurityPolicy } from '../../session/shared/extensions/app-csp'
+import { installedApps, marketUpdates as marketUpdatesReplica, PHONE_HOST, type InstalledAppsList } from '../../session/renderer/features/apps/installed-apps'
+import { definePhoneStore, unwrap } from '../../session/renderer/features/apps/apps-api'
+import { askInShell, installConsentPrompt, type InstallConsentAsk } from '../../session/renderer/features/apps/install-consent'
+import { appContentSecurityPolicy } from '../../session/shared/extensions/app-csp'
 import { appDataTooLarge } from '../../session/shared/extensions/app-data'
 import { GUGU_PUBLISHER, publisherOf, type Publisher } from '../../session/shared/extensions/app-identity'
 import { appFrameChannel, appOrigin, gateOrigin } from './appOrigin'
@@ -179,10 +179,10 @@ function rememberedAll(): Record<string, string> {
  * Every page is the gugu page's to frame, through the App's own gate (frame-ancestors names every ancestor): the phone
  * draws each App in its gate's iframe, in an iframe of this page.
  */
-const cspOf = (manifest: ExtensionManifest) => extensionContentSecurityPolicy(`${location.origin} ${gateOrigin(manifest.id)}`, manifest.permissions?.network ?? [])
+const cspOf = (manifest: ExtensionManifest) => appContentSecurityPolicy(`${location.origin} ${gateOrigin(manifest.id)}`, manifest.permissions?.network ?? [])
 
 /** What is installed here, in the shape main lists it (L9). */
-function listed(): InstalledExtensionsList {
+function listed(): InstalledAppsList {
   const installed = Object.values(index.installed)
   // Each installed App read with the desktop's one check, as the desktop reads its folders: one this build no longer runs
   // (installed under an older apiVersion, say) is not opened — listed as invalid with its refusal as it is, still removable.
@@ -216,7 +216,7 @@ function listed(): InstalledExtensionsList {
 let toldVersions: string | null = null
 function tell(): void {
   const list = listed()
-  installedExtensions.set([PHONE_HOST], list)
+  installedApps.set([PHONE_HOST], list)
   // An App updated by itself (owner 10-19): what the market says of it is read again.
   const versions = list.extensions.map((manifest) => `${manifest.id}@${manifest.version}`).join(' ')
   if (toldVersions !== null && versions !== toldVersions) void marketUpdatesReplica.refresh(PHONE_HOST)
@@ -651,52 +651,24 @@ type MarketPackage = ReadPackage & { source: MarketCodeSource; releaseNotes: str
 /** Packages read for an ask handed back (`return`), kept until the person's yes installs them (`given`): never fetched twice. */
 const held = new Map<string, MarketPackage>()
 
-function requireMarketPackageIdentity(manifest: MarketPackage['manifest'], extensionId: string, version: string) {
-  // What is in the package is what the market said it was: else the permissions read are not the ones on its card.
-  if (manifest.id !== extensionId || manifest.version !== version) {
-    throw new Error(`The package holds ${manifest.id}@${manifest.version}, not ${extensionId}@${version}`)
-  }
-}
-
-function marketInstallConsent(pkg: MarketPackage, installed: ReturnType<typeof installedHere>) {
-  const grantable = grantableBy(pkg.manifest, PHONE_CAPABILITIES)
-  const before = installed && grantableBy(installed.manifest, PHONE_CAPABILITIES)
-  const { asks } = installAsks({ installed: before, installedOrigin: installed?.origin, revokedPermissions: [], candidate: grantable, origin: 'market' })
-  const ask: InstallConsentAsk = {
-    manifest: grantable,
-    manifestDigest: pkg.manifestDigest,
-    installed: before,
-    revokedPermissions: [],
-    market: { source: pkg.source, releaseNotes: pkg.releaseNotes },
-  }
-  return { grantable, ask, asks }
-}
-
-function requireUnattendedMarketInstall(
-  pkg: MarketPackage,
-  installed: ReturnType<typeof installedHere>,
-  over: { version: string; manifestDigest: string } | undefined,
-  signed: boolean,
-) {
+function requireUnattendedMarketInstall(pkg: MarketPackage, installed: ReturnType<typeof installedHere>,
+  over: { manifestDigest: string } | undefined, signed: boolean) {
   const { manifest } = pkg
   // Nobody asked: so only gugu's own (its code in gugu's repository, the bytes checked against what the market published
   // from there), and never over an App here — its update asks as any update does — but its signed release over gugu's
   // own market copy named by `over` (the #1931 ensure step); never over the person's (from a chat, switched off).
   if (!isOfficialMarketSource(pkg.source)) throw new Error(`${manifest.id} is not gugu's own App (its code is at ${pkg.source.repo}); only gugu's own go in without asking`)
-  if (installed) {
-    const refused = notOverGugusCopy(manifest.id, over)
-    if (refused) throw new Error(`${manifest.id} is installed here already; ${refused}`)
-    if (!signed) throw new Error(`${manifest.id}@${manifest.version} is not a signed release; it does not go over the copy here`)
-  }
+  if (!installed) return
+  const refused = notOverGugusCopy(manifest.id, over)
+  if (refused) throw new Error(`${manifest.id} is installed here already; ${refused}`)
+  if (!signed) throw new Error(`${manifest.id}@${manifest.version} is not a signed release; it does not go over the copy here`)
 }
 
 /**
  * An App from the market, installed on this phone — the phone's side of main's installExtensionFromMarket, with its ways
  * to ask: here (none), handed back (`return`, always, `asks` false when there is nothing to agree to), agreed to already
- * (`given`: these bytes only, by their manifest digest), or nobody (`gugu`: gugu's own App put in by gugu itself, the
- * first-run set — only one whose code is in gugu's own repository, and only as a first install). Fetched through the shell and checked against the size
- * and sha256 the market recorded (phoneMarket.ts), read with the desktop's checks, asked about only what a phone can grant,
- * stored as the market's App (gugu's).
+ * (`given`: these bytes only, by digest), or nobody (`gugu`: first run or a named signed update of gugu's own copy).
+ * The shell checks the market's size and SHA-256. The package uses desktop checks, phone grants, and the market publisher.
  */
 async function installFromMarket(args: {
   ref: { extensionId: string; version?: string }
@@ -705,30 +677,36 @@ async function installFromMarket(args: {
 }): Promise<Result<PhoneMarketOutcome>> {
   try {
     await writable()
-    const { extensionId } = args.ref
-    const key = (version: string) => `${extensionId}@${version}`
-    let pkg = args.consent?.kind === 'given' && args.ref.version ? held.get(key(args.ref.version)) : undefined
+    const { extensionId: appId, version } = args.ref
+    const key = (version: string) => `${appId}@${version}`
+    let pkg = args.consent?.kind === 'given' && version ? held.get(key(version)) : undefined
     let signed = false
     if (!pkg) {
-      const fetched = await market.fetch(extensionId, args.ref.version)
+      const fetched = await market.fetch(appId, version)
       signed = fetched.release !== undefined
       pkg = { ...(await readPackage(fetched.bytes)), source: fetched.source, releaseNotes: fetched.releaseNotes }
-      requireMarketPackageIdentity(pkg.manifest, extensionId, fetched.version)
+      // Check the identity before presenting the package's permissions on the requested App's card.
+      if (pkg.manifest.id !== appId || pkg.manifest.version !== fetched.version)
+        throw new Error(`The package holds ${pkg.manifest.id}@${pkg.manifest.version}, not ${appId}@${fetched.version}`)
     }
     const { manifest } = pkg
     const installed = installedHere(manifest.id)
     // E-05: what ships with gugu is gugu's; no package takes its id.
     if (installed?.origin === 'preinstalled') throw new Error(`"${manifest.id}" ships with gugu and cannot be replaced`)
-    const { grantable, ask: request, asks } = marketInstallConsent(pkg, installed)
+    const grantable = grantableBy(manifest, PHONE_CAPABILITIES)
+    const before = installed && grantableBy(installed.manifest, PHONE_CAPABILITIES)
+    const { asks } = installAsks({ installed: before, installedOrigin: installed?.origin, revokedPermissions: [], candidate: grantable, origin: 'market' })
+    const request: InstallConsentAsk = { manifest: grantable, manifestDigest: pkg.manifestDigest, installed: before,
+      revokedPermissions: [], market: { source: pkg.source, releaseNotes: pkg.releaseNotes } }
     const summary = { id: manifest.id, name: manifest.name, version: manifest.version }
+    const { files, sha256, manifestDigest, source: marketSource } = pkg
+    const install = () => store(manifest, files, { publisher: { id: GUGU_PUBLISHER }, sha256, manifestDigest, origin: 'market', marketSource })
     if (args.consent?.kind === 'gugu') {
       requireUnattendedMarketInstall(pkg, installed, args.consent.over, signed)
-      await store(manifest, pkg.files, { publisher: { id: GUGU_PUBLISHER }, sha256: pkg.sha256, manifestDigest: pkg.manifestDigest, origin: 'market', marketSource: pkg.source })
+      await install()
       return { success: true, data: { installed: true, outcome: 'confirmed', ...summary } }
     }
-    const got = pkg
-    const done = await agreeThenInstall(request, asks, args.consent ?? { kind: 'here' }, () => askHere(request, grantable), () =>
-      store(manifest, got.files, { publisher: { id: GUGU_PUBLISHER }, sha256: got.sha256, manifestDigest: got.manifestDigest, origin: 'market', marketSource: got.source }))
+    const done = await agreeThenInstall(request, asks, args.consent ?? { kind: 'here' }, () => askHere(request, grantable), install)
     if (done.outcome === 'ask') {
       held.set(key(manifest.version), pkg)
       return { success: true, data: { installed: false, outcome: 'ask', ...summary, ask: request, asks } }
@@ -736,8 +714,8 @@ async function installFromMarket(args: {
     held.delete(key(manifest.version))
     if (done.outcome !== 'confirmed') return { success: true, data: { installed: false, outcome: done.outcome, ...summary } }
     // An older version than the market gives this phone, picked by the person: it stays, not updated by itself (as on the desktop).
-    const offered = (await market.entries()).find((entry) => entry.manifest.id === extensionId)?.version ?? null
-    if (pinsAutoUpdate(manifest.version, offered)) await writeAutoUpdate(extensionId, false)
+    const offered = (await market.entries()).find((entry) => entry.manifest.id === appId)?.version ?? null
+    if (pinsAutoUpdate(manifest.version, offered)) await writeAutoUpdate(appId, false)
     return { success: true, data: { installed: true, outcome: 'confirmed', ...summary, ...(installed ? { updatedFrom: installed.manifest.version } : {}) } }
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error)

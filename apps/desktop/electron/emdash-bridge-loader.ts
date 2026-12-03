@@ -7,25 +7,25 @@
 import { app, type BrowserWindow } from 'electron'
 import type { createDeviceRpcRequester } from '@gugu/core/cloud/deviceRpcRequester'
 import {
-  invokeRendererExtensions,
+  invokeRendererApps,
   isHostWindowFocused,
   isHostWindowFullScreen,
   onHostWindowFocusChange,
   onHostWindowFullScreenChange,
 } from './ipc-bridge'
 import {
-  EXTENSION_HOST_ACTION_METHOD,
-  EXTENSION_INSTALL_CONSENT_CLOSE_METHOD,
-  EXTENSION_INSTALL_CONSENT_METHOD,
-  EXTENSION_INSTALLED_CHANGED_METHOD,
-  EXTENSION_LISTED_SESSION_METHOD,
-  EXTENSION_MEMBER_FACES_METHOD,
-  type ExtensionInstallConsentResult,
+  APP_HOST_ACTION_METHOD,
+  APP_INSTALL_CONSENT_CLOSE_METHOD,
+  APP_INSTALL_CONSENT_METHOD,
+  APP_INSTALLED_CHANGED_METHOD,
+  APP_LISTED_SESSION_METHOD,
+  APP_MEMBER_FACES_METHOD,
+  type AppInstallConsentResult,
 } from '@shared/extensions/host-actions'
 import { buildProbePlatformCredentials, buildNativeHistoryProbeCredentials } from './harness-catalog-probe-env'
 import { loginShellEnvSnapshot, refreshUserPath } from './shellPath'
 import { heldPlatformModelForSession } from './sessionpage/sessionpage-platform-model'
-import { setExtensionCheckAvailable } from './mcp/gugu-extension-tool'
+import { setAppCheckAvailable } from './mcp/gugu-app-tool'
 import { setGuideLookPicture } from './mcp/gugu-guide-tool'
 import type { CrossMachineSessions } from './cross-machine-sessions'
 import type { createProjectionDeviceRuntime } from './projection-device-runtime'
@@ -35,7 +35,7 @@ import type { createSelfGuguNumber } from './self-gugu-number'
 type EmdashBridgeModule = typeof import('./sessionpage/emdash-main-bridge')
 
 /** What the body reads and writes in main.ts. The lets stay declared there, so every other reader sees them as before. */
-export interface EmdashBridgeLoaderDeps {
+interface EmdashBridgeLoaderDeps {
   /** main.ts `let emdashBridgeModule`: set by the dynamic import in app.whenReady; read on each attempt. */
   emdashBridgeModule: () => EmdashBridgeModule | null
   /** main.ts `let emdashBridge`: written the moment the preloaded module is adopted, before any hook is injected. */
@@ -78,7 +78,7 @@ export function adoptEmdashBridge(deps: EmdashBridgeLoaderDeps): EmdashBridgeMod
     // 一旦出问题就从「默认拒绝」退化成「默认放行」。注册幂等,boot 里那次照旧。
     emdashBridge.registerWebviewAttachPolicy()
     // F14 (L7-b) 列出来就得能用:会话 MCP server 建出来之前就定下 app_check 列不列。
-    setExtensionCheckAvailable(emdashBridge.emdashExtensionCheckAvailable())
+    setAppCheckAvailable(emdashBridge.emdashExtensionCheckAvailable())
     // 同理:guide_read apps-ui 的图只在能开隐藏页的地方有(咕咕 server 上那篇指南只有字)。
     const bridgeForPicture = emdashBridge
     setGuideLookPicture(bridgeForPicture.emdashExtensionCheckAvailable() ? () => bridgeForPicture.emdashLookPicture() : null)
@@ -89,14 +89,14 @@ export function adoptEmdashBridge(deps: EmdashBridgeLoaderDeps): EmdashBridgeMod
     // @@@2374 — 同理,加载即注入:扩展的宿主动作(改标题/角标、开浏览器 tab、报错、投进对话)
     // 全要走宿主这个 renderer 通道,而通道的实现住在 main.js。传函数不传值,所以此刻窗口还没建
     // 也没关系——调用时才读。
-    emdashBridge.setExtensionHostWindowChannel({
+    emdashBridge.setAppHostWindowChannel({
       openProjectionViewer: pageId => projectionDeviceRuntime.openViewer(pageId),
       callMachine: (deviceId, type, payload, options) => {
         crossMachine()
         if (!crossMachineRequester()) return Promise.reject(new Error('device RPC requester is not ready'))
         return crossMachineRequester()!.call(deviceId, type, payload, options)
       },
-      invokeRendererExtensions,
+      invokeRendererExtensions: invokeRendererApps,
       requestExtensionInstallConsent: (request, options) => {
         if (!mainWindow() || mainWindow()!.isDestroyed()) {
           return Promise.reject(new Error('Renderer not ready'))
@@ -118,35 +118,35 @@ export function adoptEmdashBridge(deps: EmdashBridgeLoaderDeps): EmdashBridgeMod
           // 「会跳到眼前」。❌ 别再用那两个探针去判它,要判就人看,或者用能读 app 激活的手段。
           app.focus({ steal: true })
         }
-        return invokeRendererExtensions(
-          EXTENSION_INSTALL_CONSENT_METHOD,
+        return invokeRendererApps(
+          APP_INSTALL_CONSENT_METHOD,
           request,
           mainWindow()!.webContents.id,
-        ) as Promise<ExtensionInstallConsentResult>
+        ) as Promise<AppInstallConsentResult>
       },
       closeExtensionInstallConsent: async (requestId) => {
         if (!mainWindow() || mainWindow()!.isDestroyed()) return
-        await invokeRendererExtensions(EXTENSION_INSTALL_CONSENT_CLOSE_METHOD, { requestId }, mainWindow()!.webContents.id)
+        await invokeRendererApps(APP_INSTALL_CONSENT_CLOSE_METHOD, { requestId }, mainWindow()!.webContents.id)
       },
       notifyInstalledExtensionsChanged: async () => {
         if (!mainWindow() || mainWindow()!.isDestroyed()) return
-        await invokeRendererExtensions(
-          EXTENSION_INSTALLED_CHANGED_METHOD,
+        await invokeRendererApps(
+          APP_INSTALLED_CHANGED_METHOD,
           {},
           mainWindow()!.webContents.id,
         )
       },
       drawMemberFaces: (people) => {
         if (!mainWindow() || mainWindow()!.isDestroyed()) return Promise.reject(new Error('Renderer not ready'))
-        return invokeRendererExtensions(EXTENSION_MEMBER_FACES_METHOD, { people }, mainWindow()!.webContents.id) as Promise<Record<string, string>>
+        return invokeRendererApps(APP_MEMBER_FACES_METHOD, { people }, mainWindow()!.webContents.id) as Promise<Record<string, string>>
       },
       listedSession: (sessionId, hint) => {
         if (!mainWindow() || mainWindow()!.isDestroyed()) return Promise.reject(new Error('Renderer not ready'))
-        return invokeRendererExtensions(EXTENSION_LISTED_SESSION_METHOD, { sessionId, ...hint }, mainWindow()!.webContents.id) as Promise<string | null>
+        return invokeRendererApps(APP_LISTED_SESSION_METHOD, { sessionId, ...hint }, mainWindow()!.webContents.id) as Promise<string | null>
       },
       act: async (command) => {
         if (!mainWindow() || mainWindow()!.isDestroyed()) throw new Error('Renderer not ready')
-        const result = await invokeRendererExtensions(EXTENSION_HOST_ACTION_METHOD, command, mainWindow()!.webContents.id) as { opened?: import('../src/session/shared/extensions/host-actions').ExtensionHostActionResult }
+        const result = await invokeRendererApps(APP_HOST_ACTION_METHOD, command, mainWindow()!.webContents.id) as { opened?: import('../src/session/shared/extensions/host-actions').AppHostActionResult }
         return result.opened
       },
       isHostWindowFullScreen,

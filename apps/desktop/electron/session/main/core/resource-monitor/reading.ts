@@ -4,11 +4,7 @@ import { captureStretch } from './capture';
 import { resourceHistory } from './history';
 import { resourceSamplingSince, sampleOnDemand } from './resource-sampler';
 
-/**
- * What every reader outside the monitor page gets (device actions `perf.*`): the last recorded sample and the history the page
- * draws, through one projection. The reader was granted this, which is the consent to sample: with the setting off, a reading
- * starts the sampler for a while (`sampleOnDemand`), and history says honestly from when it has records.
- */
+/** The perf.* grant allows a short sample even with monitoring off. History reports when sampling started. */
 async function currentReading(): Promise<PublicResourceReading> {
   return publicResourceReading(await sampleOnDemand());
 }

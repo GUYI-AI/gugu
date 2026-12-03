@@ -86,9 +86,9 @@ export function subscribeSshMachineIds(listener: (ids: ReadonlySet<string>) => v
 // 连通了就与远程 SSH 的机器同一套 —— 设备连接、终端、浏览器、端口。连不上的原因单独记(❌ 混进远程 SSH 的「要先登录」)。
 
 function tunnelStateOf(value: unknown): TunnelState | null {
-  const state = value as TunnelState | null
+  const state = value as { ready?: unknown; problems?: TunnelState['problems'] | null } | null
   if (!state || !Array.isArray(state.ready) || typeof state.problems !== 'object' || !state.problems) return null
-  return { ready: [...new Set(state.ready.filter((id): id is string => typeof id === 'string'))], problems: { ...state.problems } }
+  return { ready: [...new Set(state.ready.filter((id: unknown): id is string => typeof id === 'string'))], problems: { ...state.problems } }
 }
 
 /** Which machines main has linked over a remote tunnel, and why the others are not. Pushed whole (`changed`, every `want` answer). */
@@ -226,8 +226,8 @@ function setLinkProblem(deviceId: string, next: SshLinkFailure | null | undefine
 }
 
 function hasPendingServerUpdate(caps: Device['capabilities'] | undefined): boolean {
-  const update = caps?.server_update
-  return !!update && update.state !== 'idle' && update.version !== caps?.app_version
+  const { server_update: update, app_version: appVersion } = caps ?? {}
+  return !!update && update.state !== 'idle' && update.version !== appVersion
 }
 
 /** A successful taskhost.open negotiated both ends of this device's application protocol. */
@@ -343,13 +343,13 @@ export function openSshLink(deviceId: string, handlers: LinkHandlers): SshLinkHa
   handlersByDevice.set(deviceId, handlers)
   let closed = false
   const current = () => !closed && handlersByDevice.get(deviceId) === handlers
-  const ready = (electron.invoke(SSH_LINK_CHANNELS.open, deviceId) as Promise<SshLinkOpenResult>).then(
+  const ready = (electron.invoke(SSH_LINK_CHANNELS.open, deviceId) as Promise<SshLinkOpenResult | null | undefined>).then(
     (result) => {
       if (sshDisconnected(deviceId)) throw new SshLinkError('disconnected', deviceId)
-      if (!result || !result.ok) {
-        const reason = result && !result.ok ? result.reason : 'unreachable'
-        if (current() && !(result && !result.ok && result.via === 'tunnel')) recordLinkProblem(deviceId, reason)
-        if (result && !result.ok && result.controlOnly) return
+      if (!result?.ok) {
+        const reason = result ? result.reason : 'unreachable'
+        if (current() && result?.via !== 'tunnel') recordLinkProblem(deviceId, reason)
+        if (result?.controlOnly) return
         throw new SshLinkError(reason, deviceId)
       }
       if (current()) setLinkProblem(deviceId, null)
@@ -437,7 +437,6 @@ export function subscribeSshUpgradeEvents(listener: (event: SshUpgradeEvent) => 
   return () => { upgradeEventListeners.delete(listener) }
 }
 
-
 /** 主进程报来的一步:在升 → 「正在更新」;升好 → 清掉问题并当场重连(与刚登上同一条路);只有升级失败事件才记为 updateFailed。 */
 export function applyUpgradeEvent(event: SshUpgradeEvent | null): void {
   if (!event || typeof event.deviceId !== 'string') return
@@ -452,25 +451,17 @@ export function applyUpgradeEvent(event: SshUpgradeEvent | null): void {
   }
   if (event.phase === 'failed' && event.reinstall) reinstallCommands.set(deviceId, event.reinstall)
   else reinstallCommands.delete(deviceId)
-  applyUpgradePhase(event, deviceId)
-}
-
-function applyUpgradePhase(event: SshUpgradeEvent, deviceId: string): void {
-  if (event.phase === 'updating') {
+  const { phase } = event
+  if (phase === 'updating') {
     patch(upgrades, deviceId, typeof event.percent === 'number' ? event.percent : null)
-    setLinkProblem(deviceId, 'updating')
-  } else if (event.phase === 'waitingIdle' || event.phase === 'confirmationRequired') {
-    patch(upgrades, deviceId, undefined)
-    setLinkProblem(deviceId, event.phase)
-  } else if (event.phase === 'desktopTooOld' || event.phase === 'unconfirmed') {
-    // 连接本身没毛病;「请更新这台电脑上的咕咕」由那台机器报的协议窗口说(serverMachineNotices)。
-    patch(upgrades, deviceId, undefined)
-    setLinkProblem(deviceId, undefined)
-  } else {
-    patch(upgrades, deviceId, undefined)
-    setLinkProblem(deviceId, event.phase === 'done' ? undefined : 'updateFailed')
-    if (event.phase === 'done') for (const listener of [...signedInListeners]) listener(deviceId)
+    setLinkProblem(deviceId, phase)
+    return
   }
+  patch(upgrades, deviceId, undefined)
+  // desktopTooOld/unconfirmed belong to the protocol notice, not the connection state.
+  if (phase === 'waitingIdle' || phase === 'confirmationRequired') setLinkProblem(deviceId, phase)
+  else setLinkProblem(deviceId, ['done', 'desktopTooOld', 'unconfirmed'].includes(phase) ? undefined : 'updateFailed')
+  if (phase === 'done') for (const listener of [...signedInListeners]) listener(deviceId)
 }
 
 /** For `useSelect`: the machines being upgraded (deviceId → percent, null = total unknown); subscribing wires main's events. */
@@ -511,9 +502,7 @@ export async function requestSshServerUpgrade(deviceId: string, options?: {
 /** 人刚登上了这台(deviceRpc.ts 据此当场重开这台的频道,❌ 等退避计时)。 */
 export function onSshMachineSignedIn(listener: (deviceId: string) => void): () => void {
   signedInListeners.add(listener)
-  return () => {
-    signedInListeners.delete(listener)
-  }
+  return () => { signedInListeners.delete(listener) }
 }
 
 export function answerSshSignInPrompt(answer: SshLinkAnswer): void {

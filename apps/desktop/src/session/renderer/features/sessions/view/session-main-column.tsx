@@ -24,7 +24,7 @@ import { screenColumnRestoreLane } from '@renderer/features/sidebar/home-column'
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 import { sessionViewOfRuntime } from '@shared/core/sessions/sessions';
 import { parseExtensionTabKind } from '@shared/extensions/manifest';
-import { isSessionOwnedTab } from '../../extensions/session-owned-tab';
+import { isSessionOwnedTab } from '../../apps/session-owned-tab';
 import { openSessionInSessionWhenReady } from '../open-session-in-session';
 import { PaneEmptyState } from '../pane-empty-state';
 import { keepBlockFilled } from './keep-block-filled';

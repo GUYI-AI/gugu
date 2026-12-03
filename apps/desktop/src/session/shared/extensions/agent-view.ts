@@ -13,28 +13,6 @@ export function agentReport(agents: ExtensionAgentView[], unreached: UnreachedMa
 }
 
 /**
- * Live counters exist only where there is a live ACP session to count.
- *
- * That is narrower than "panel sessions": a terminal session never has one, and
- * a panel session that is not currently open does not have one *yet*. Both come
- * back `null` rather than `0`, because「一个都没有」and「问不出来」are different
- * answers and a surface that draws a badge must be able to tell them apart
- * (behavior:「如实给空,❌ 凑一个数字冒充」).
- *
- * ❌ 别把这个函数改成按 transport 判断:那会让一条冷的面板会话报出 `0`,即
- * 「我问过了,确实没有」——而其实没人问得到。
- */
-function countersFor(
-  summary: { pendingPermissionCount: number; queuedPromptCount: number } | undefined
-): Pick<ExtensionAgentView, 'pendingPermissionCount' | 'queuedPromptCount'> {
-  if (!summary) return { pendingPermissionCount: null, queuedPromptCount: null };
-  return {
-    pendingPermissionCount: summary.pendingPermissionCount,
-    queuedPromptCount: summary.queuedPromptCount,
-  };
-}
-
-/**
  * Why its engine went away (`lifecycle: 'lost'`), in the runtime's own words: the process exited (code / signal), or the
  * session never started. `start-failed`'s structured error stays inside — its shape is the runtime's, not this surface's.
  */
@@ -53,7 +31,7 @@ function failureOf(failure: SessionFailure | null | undefined): ExtensionAgentVi
 export function agentViewOf(
   row: ListedSession,
   agentOf: ReadonlyMap<string, string>,
-  extensionId: string,
+  appId: string,
   live: { summary: SessionSummary | undefined; model: string | null; modelLabel?: string | null } | null,
   /** Its project's id (the project group's chat id, as an agent says `project:<id>`), told by the caller; null: in none. */
   projectId: string | null,
@@ -77,7 +55,7 @@ export function agentViewOf(
     transport: session.runtime === 'acp' ? 'acp' : 'pty',
     parentAgentId: session.parentConversationId ? (agentOf.get(session.parentConversationId) ?? null) : null,
     // 只说「是不是我起的」,❌ 给出别的扩展的 id:装了哪些别的扩展不是这个扩展该知道的事。
-    spawnedByThisExtension: session.spawnedByExtensionId === extensionId,
+    spawnedByThisExtension: session.spawnedByExtensionId === appId,
     status: session.status?.status ?? null,
     detail: session.status?.detail ?? null,
     ...activityFieldsOf(summary, session),
@@ -96,6 +74,8 @@ function activityFieldsOf(summary: SessionSummary | undefined, session: Sessionp
     rateLimit: summary?.rateLimit
       ? { ...summary.rateLimit, resetsAt: summary.rateLimit.resetsAt === null ? null : new Date(summary.rateLimit.resetsAt).toISOString() }
       : null,
-    ...countersFor(summary),
+    // A terminal or unopened panel has no live ACP count. Null distinguishes that from a measured zero.
+    pendingPermissionCount: summary?.pendingPermissionCount ?? null,
+    queuedPromptCount: summary?.queuedPromptCount ?? null,
   };
 }

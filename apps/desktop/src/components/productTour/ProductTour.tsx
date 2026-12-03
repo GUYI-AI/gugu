@@ -61,10 +61,8 @@ export function ProductTour({ userId, steps, start, onDone }: {
   }, [])
 
   // 普通目标照常能点;之后键盘换步时,焦点回新卡片,不留在刚才的功能入口。
-  useLayoutEffect(() => {
-    const popup = card.current
-    if (popup) (popup.querySelector<HTMLElement>('[data-primary]') ?? popup).focus({ preventScroll: true })
-  }, [step, target?.element])
+  const focusTarget = () => card.current?.querySelector<HTMLElement>('[data-primary]') ?? card.current
+  useLayoutEffect(() => { focusTarget()?.focus({ preventScroll: true }) }, [step, target?.element])
 
   // 进度先在界面上走,再串行存到账号:存是为了换设备接着看,❌ 锁住下一步。
   const persist = (state: ProductTourState) => {
@@ -139,7 +137,7 @@ export function ProductTour({ userId, steps, start, onDone }: {
     <Spotlight rect={rect} />
     <TourBubble
       anchor={target.element} side="right" align="start" alignOffset={-PAD} sideOffset={PAD + 12} collisionPadding={12} positionerClassName="product-tour-positioner"
-      popupRef={card} initialFocus={() => card.current?.querySelector<HTMLElement>('[data-primary]') ?? card.current}
+      popupRef={card} initialFocus={focusTarget}
       testId={`product-tour-step-${step}`} buttonTestIdPrefix="product-tour"
       current={index + 1} total={tourSteps.length} title={t(`steps.${copy}.title`)} body={t(`steps.${copy}.body`)} error={error}
       onSkip={() => exit('skipped')} onPrevious={index > 0 ? previous : undefined} onNext={next}

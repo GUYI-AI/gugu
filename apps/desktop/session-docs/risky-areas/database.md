@@ -150,7 +150,7 @@ guidance.
 | Column | Schema file |
 |--------|-------------|
 | `workspaces.config` | `apps/desktop/src/session/shared/workspace-config.ts` |
-| `workspaces.data` | `apps/desktop/src/session/shared/workspace-provider-data.ts` |
+| `workspaces.data` | `apps/desktop/electron/session/main/core/workspaces/workspace-provider-data.ts` |
 | `sessions.config` | `apps/desktop/src/task/shared/conversation-config.ts` |
 | `sessions.linked_issue` | `apps/desktop/src/session/shared/core/linked-issue.ts` |
 | `automations.trigger_config` | `apps/desktop/src/session/shared/automations/config.ts` |

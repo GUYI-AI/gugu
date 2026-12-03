@@ -80,19 +80,17 @@ function probeSessionAuthRequired(error: unknown, initAuthMethods: HarnessAuthMe
   // ⚠️ 少了第二条的后果(2026-08-26 MBP 实测):kimi 被判成 `unavailable`,界面说
   //    「读取 Kimi 的模型失败」—— 用户被告知「坏了」,而真相是「去登录就行」;
   //    并且 `auth-required` 专属的第二遍探测不会跑,推理强度那一行跟着一起消失。
-  const methods = error instanceof AcpRpcError ? error.authMethods() : null;
-  const authByCode = error instanceof AcpRpcError && error.isAuthRequiredCode();
-  // 档位这两格由**第二遍**探测填(见 probeHarnessModelCatalog);第一遍读不到就是空。
-  if (methods || authByCode) {
-    return {
-      kind: 'auth-required',
-      // 错误里那份优先(它更贴近这一次拒绝的原因),没有就用 initialize 时收下的。
-      authMethods: methods ?? initAuthMethods,
-      efforts: [],
-      selectedEffort: null,
-    };
-  }
-  return null;
+  if (!(error instanceof AcpRpcError)) return null;
+  const methods = error.authMethods();
+  const authByCode = error.isAuthRequiredCode();
+  if (!methods && !authByCode) return null;
+  return {
+    kind: 'auth-required',
+    // 错误里的方式最贴近本次拒绝；没有就用 initialize 的。档位由第二遍探测补齐。
+    authMethods: methods ?? initAuthMethods,
+    efforts: [],
+    selectedEffort: null,
+  };
 }
 
 function hasProbeModelOption(response: ProbeSessionResponse | null): boolean {

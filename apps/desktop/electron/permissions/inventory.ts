@@ -8,7 +8,7 @@ export const CORE_TOOL_RISKS: Readonly<Record<string, ToolRisk>> = {
   ...entries('discovery', 'low', `app_search catalog_list device_actions guide_read
     session_list_harnesses session_list_models`),
   ...entries('read', 'medium', `activity_chat_list activity_context activity_list
-    message_conversations message_download_file message_history message_invitations message_search owner_friends_list
+    message_conversations download_file message_history message_invitations message_search owner_friends_list
     project_list group_folder_list group_folder_get schedule_list session_children session_get session_list_tabs session_peers group_join_requests
     profile_lookup profile_whoami session_devices message_members message_rules topic_list topic_members group_info group_list
     widget_get`),

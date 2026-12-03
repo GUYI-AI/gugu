@@ -77,6 +77,19 @@ it('reads a folded snapshot, registers events before subscribing, and stops that
   expect(client.unsubscribeSession).toHaveBeenCalledWith('folded-device', id)
 })
 
+it('drops a snapshot that arrives after detaching', async () => {
+  const { client } = wire()
+  const request = deferred<TimelineSnapshot>()
+  client.fetchSnapshot.mockReturnValue(request.promise)
+  const view = reader(client, 'late-snapshot-device')
+  await view.render()
+  await vi.waitFor(() => expect(client.fetchSnapshot).toHaveBeenCalledOnce())
+  await view.render(null)
+  await act(async () => { request.resolve(snapshot('a', 'late')) })
+  expect(client.subscribeSession).not.toHaveBeenCalled()
+  expect(client.unsubscribeSession).toHaveBeenCalledOnce()
+})
+
 it('keeps a first prompt and removes only the optimistic row for a rejected send', async () => {
   const { client } = wire()
   const view = reader(client, 'send-device')

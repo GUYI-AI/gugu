@@ -32,16 +32,14 @@ export function createPhoneChatAccess({ agent, cloud, store }) {
     if (typeof address !== 'string' || !address.trim()) throw new Error("chat_id is required; take it from message_conversations or this turn's envelope")
     // A public_id resolves with the agent's own visibility (chat_facts, the desktop resolver's read): a bare `chats`
     // read is judged by the owner's token, so a group the agent is in without its owner named no chat by number.
-    if (/^\d+$/.test(address)) {
-      const row = await facts(address)
-      if (typeof row?.id !== 'string') throw new Error(`chat_id ${address}: no conversation you can see has this public_id. Either no chat has this number, or neither you nor your owner is in it (for a topic: in its group). Use an id from message_conversations`)
-      return uuid(row.id, 'chat_id')
-    }
-    return uuid(address, 'chat_id')
+    if (!/^\d+$/.test(address)) return uuid(address, 'chat_id')
+    const row = await facts(address)
+    if (typeof row?.id !== 'string') throw new Error(`chat_id ${address}: no conversation you can see has this public_id. Either no chat has this number, or neither you nor your owner is in it (for a topic: in its group). Use an id from message_conversations`)
+    return uuid(row.id, 'chat_id')
   }
   const userId = async (address) => {
     if (typeof address !== 'string') throw new Error('Recipients must use a typed address')
-    if (address.startsWith('user:') || address.startsWith('aid:')) return uuid(address.slice(address.indexOf(':') + 1), 'recipient')
+    if (/^(?:user|aid):/.test(address)) return uuid(address.slice(address.indexOf(':') + 1), 'recipient')
     if (address.startsWith('session:')) {
       const target = Object.values(store.state.agents).find((item) => item.sessionId === bare(address, 'session'))
       if (!target) throw new Error('That session is not on this phone; contact it with session_message')

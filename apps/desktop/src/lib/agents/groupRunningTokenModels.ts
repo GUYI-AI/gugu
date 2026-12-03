@@ -3,7 +3,7 @@ import { isTransientAgentConversationStatus } from '@gugu/core/shared/ui/agentCo
 import type { RunningToken } from '../runningToken'
 import { latestRecentAction } from '../agentRecentActionModel'
 import type { AgentRecentActivity } from '../../hooks/useAgentDisplayStatus'
-import { kindToRunningState } from '../agentRunningVerb'
+import { kindToRunningState } from './agentRunningVerb'
 import type { DisplayIdentity } from '../displayIdentity'
 
 /**
@@ -51,7 +51,7 @@ function selectGroupRunningAgents<T extends { id: string }>(input: {
   const spoke = (id: string) => input.spokeAt?.[id] ?? -Infinity
   return input.agents
     .filter((agent) => isTransientAgentConversationStatus(input.statuses[agent.id] ?? 'offline'))
-    .sort((a, b) => (spoke(b.id) - spoke(a.id) || 0) || Number(isOwn(b.id)) - Number(isOwn(a.id)))
+    .sort((a, b) => spoke(b.id) - spoke(a.id) || Number(isOwn(b.id)) - Number(isOwn(a.id)))
 }
 
 function isOwnAgent(input: {

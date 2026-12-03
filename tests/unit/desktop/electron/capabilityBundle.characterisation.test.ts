@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
   loadCodexAppServerCapabilities,
   PRODUCT_CAPABILITY_PACKAGES,
+  sessionBundleUserMcpFor,
   type SessionCapabilityBundle,
 } from '../../../../apps/desktop/electron/capability-bundle'
 
@@ -21,9 +22,9 @@ function materialize(
     autonomy: null,
     promptBlocks: { platform: 'Fixture platform.' },
     packages: PRODUCT_CAPABILITY_PACKAGES,
-    extensionSkills: [],
-    extensionApps: [],
-    extensionServerOrigins: [],
+    appSkills: [],
+    apps: [],
+    appServerOrigins: [],
   }, context)
 }
 
@@ -60,6 +61,19 @@ describe('desktop MCP bundle materialization', () => {
         { name: 'X-Second', value: 'fixture-two' },
       ],
     }])).toThrow("Session MCP 'gugu' has unsupported headers: X-First, X-Second")
+  })
+
+  it('keeps the first authorization value from case variants in user configuration', async () => {
+    const result = await sessionBundleUserMcpFor('droid', async () => [{
+      name: 'fixture', transport: 'http', url: fixtureUrl, providers: ['droid'],
+      headers: { Authorization: 'Bearer first-fixture', authorization: 'Bearer second-fixture' },
+    }])
+    const ref = '${GUGU_SESSION_MCP_ENV_FIXTURE_AUTH}'
+    expect(result.servers).toEqual([{
+      name: 'fixture', transport: 'http', url: fixtureUrl, owner: 'user',
+      headers: [{ name: 'Authorization', value: ref }, { name: 'authorization', value: ref }],
+    }])
+    expect(result.env).toEqual({ GUGU_SESSION_MCP_ENV_FIXTURE_AUTH: 'Bearer first-fixture' })
   })
 
   it('preserves stdio command arguments and working directory in the provider configuration', () => {

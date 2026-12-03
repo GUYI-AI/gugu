@@ -30,7 +30,7 @@ function setup(SERVER_MODE: boolean) {
   const deviceActionsRuntime = vi.fn(() => ({ capability: () => ['file-open'] }))
   const globals = {
     SERVER_MODE, process: { env }, serverDeviceLabel, createLocalDeviceIdResolver, announceLocalDeviceIdentity,
-    BrowserWindow, authProvider: { getAuth }, deviceHeartbeatLogger, makeIdentityClient,
+    BrowserWindow, state: { authProvider: { getAuth } }, deviceHeartbeatLogger, makeIdentityClient,
     createDeviceSelfHost: () => ({ localCapabilitiesOnce }), loadEmdashBridge, deviceActionsRuntime,
   }
   const source = readFileSync(new URL('../../../../apps/desktop/electron/main.ts', import.meta.url), 'utf8')

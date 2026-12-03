@@ -62,7 +62,7 @@ export function ComposerCardView({ card, isMine, isGroup, chatId, senderName, ti
    * 谁的卡都能点 —— 话题跟着群,群里的人都看得见;过程在派它的那台电脑上,话题里是它每一轮说的话。
    */
   onOpenTopic?: () => void
-  /** A chat's file opener (MessageBubble's): a task's attachments are versions in its agent's DM folder, opened by id. */
+  /** A chat's file opener (MessageBubble's): a task's attachments are files in its agent's DM folder, opened by id. */
   onOpenFile?: (file: ParsedAttachment) => void
 }) {
   const { t } = useTranslation('messaging')
@@ -131,11 +131,11 @@ function agentCardFiles(session: AgentCard | null, onOpenFile?: (file: ParsedAtt
   return session?.files?.length ? (
     <span className="flex flex-col break-words text-[var(--font-caption)] text-[var(--muted-fg)]">
       {session.files.map(file => {
-        const open = onOpenFile && (() => onOpenFile({ kind: isRenderableImage(file.name, file.mimeType) ? 'image' : 'file', fileName: file.name, mimeType: file.mimeType, sizeBytes: file.sizeBytes, source: { kind: 'item', itemId: file.itemId, version: file.version } }))
+        const open = onOpenFile && (() => onOpenFile({ kind: isRenderableImage(file.name, file.mimeType) ? 'image' : 'file', fileName: file.name, mimeType: file.mimeType, sizeBytes: file.sizeBytes, source: { kind: 'item', itemId: file.itemId } }))
         return open
-          ? <span key={`${file.itemId}@${file.version}`} role="link" tabIndex={0} data-testid="agent-card-file" className="cursor-pointer hover:underline"
+          ? <span key={file.itemId} role="link" tabIndex={0} data-testid="agent-card-file" className="cursor-pointer hover:underline"
             onClick={event => { event.stopPropagation(); open() }} onKeyDown={event => { if (event.key === 'Enter') { event.stopPropagation(); open() } }}>{file.name}</span>
-          : <span key={`${file.itemId}@${file.version}`}>{file.name}</span>
+          : <span key={file.itemId}>{file.name}</span>
       })}
     </span>
   ) : null
@@ -234,7 +234,7 @@ export function AgentCardHandedTo({ agentName, agentAvatar, agentUserId, note, m
  */
 export function SessionStatusMark({ status }: { status: AgentDisplayStatus | undefined }) {
   const { t } = useTranslation('common')
-  if (!status || status === 'pending' || status === 'starting' || status === 'removed' || status === 'archived' || status === 'offline') return null
+  if (!status || status === 'pending' || status === 'starting' || status === 'resuming' || status === 'removed' || status === 'archived' || status === 'offline') return null
   if (status === 'idle') return <Check role="img" aria-label={t('agentStatus.idle')} size={14} className="text-[var(--muted-fg)]" />
   const presentation = presentAgentStatus({
     reading: status === 'parked' ? { status: 'working', detail: 'parked' } : { status, detail: null },
@@ -272,7 +272,8 @@ function useMyAgentJoin(chatId: string | null, agentUserId: string | null): 'pen
   const reading = useReplica(myAgentJoinRequests, chatId && agentUserId ? [chatId] : null)
   useEffect(() => {
     if (!chatId || !agentUserId) return
-    return subscribeAccountRevision('friend_requests_changed', () => { void myAgentJoinRequests.refresh(chatId) })
+    const refresh = () => { void myAgentJoinRequests.refresh(chatId) }
+    return subscribeAccountRevision('friend_requests_changed', refresh, refresh)
   }, [chatId, agentUserId, subscribeAccountRevision])
   if (!chatId || !agentUserId) return null
   if (reading.state !== 'value') return reading.state === 'unknown' ? 'unknown' : null

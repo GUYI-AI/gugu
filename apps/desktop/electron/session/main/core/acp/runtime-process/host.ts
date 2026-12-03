@@ -36,7 +36,7 @@ import { applyStartToAuthExpiry, applyTurnToAuthExpiry, type AuthExpiryWriter } 
 import { clearProviderSessionMissing, markProviderSessionMissing } from '@main/core/sessions/mark-provider-session-missing';
 import { isResidentNeverRun } from '@main/core/sessions/never-run-session';
 import { setSessionMcpServers } from '@main/core/sessions/set-session-mcp-servers';
-import type { SessionExtensionDelivery } from '@shared/core/sessions/sessions';
+import type { SessionAppDelivery } from '@shared/core/sessions/sessions';
 import { mcpService } from '@main/core/mcp/services/McpService';
 import { GUGU_MCP_SERVER_NAME } from '../../../../../foundation/gugu-mcp-name.mjs';
 import { getSessions } from '@main/core/sessions/getSessions';
@@ -68,9 +68,8 @@ import { GUGU_MCP_STDIO_RELAY_ENTRY_ENV } from '@gugu/session-plugins/agents';
 import { harnessWorkerHost } from '@main/harness-worker-host';
 import { stripUntrustedSessionAuthority, trustedPlatformInputPatch } from './session-meta';
 import { withSessionBrowserEnv } from '../../pty/server-browser-env';
-import { cancelExtensionSessionCalls } from '@main/core/extensions/extension-program-access';
+import { cancelAppSessionCalls } from '../../sessions/app-session-calls';
 
-export { mergeTrustedSessionMeta, stripUntrustedSessionAuthority } from './session-meta';
 
 import { withTerminalOutputNegotiation } from './terminal-output-negotiation';
 
@@ -344,7 +343,7 @@ export async function getAcpRuntimeClient(): Promise<AcpRuntimeClient> {
   return (await initializeAcpRuntimeProcess()).client;
 }
 
-export type AcpWorkerLease = {
+type AcpWorkerLease = {
   client: AcpRuntimeProcessClient;
   running(): boolean;
   onGone(listener: (cause: string) => void): () => void;
@@ -421,7 +420,7 @@ export async function withEmdashMcpInjection<T extends { input: { sessionId: str
   facts: SessionInjectionFacts,
   identity: EmdashSessionIdentity | null,
   firstTurnText?: string,
-  firstTurnFiles?: import('@gugu/session-core/session-record/contract').TurnFileRef[],
+  firstTurnFiles?: import('@gugu/session-core/session-record/contract').TurnFile[],
   applyMaterialization?: import('../emdash-mcp-injector').ApplyAcpMaterialization,
 ): Promise<{
   command: T;
@@ -433,7 +432,7 @@ export async function withEmdashMcpInjection<T extends { input: { sessionId: str
   platformConfigured?: boolean;
   platformModel?: string;
   platformAccessSessionId?: string;
-  extensionDelivery?: SessionExtensionDelivery;
+  extensionDelivery?: SessionAppDelivery;
   firstTurn?: EmdashSessionCapabilityInjection['firstTurn'];
   awaitToolsListed?: () => Promise<void>;
   notices?: EmdashSessionCapabilityInjection['notices'];
@@ -703,7 +702,7 @@ async function stopAcpWorkerSession(
  * A worker whose process is gone owns nothing (it died first, e.g. the whole process tree got SIGTERM): it is not asked.
  */
 export async function stopAcpSessionAndSettle(worker: Pick<AcpWorkerLease, 'client' | 'running'>, sessionId: string): Promise<void> {
-  cancelExtensionSessionCalls(sessionId);
+  cancelAppSessionCalls(sessionId);
   const [result] = await Promise.all([
     worker.running() ? stopAcpWorkerSession(worker.client, { sessionId }) : null, stopAcpHumanToolWaits(sessionId)]);
   if (result && !result.success && worker.running() && await worker.client.adapterProvenance({ sessionId }) !== null) {
@@ -736,7 +735,7 @@ function decorateRuntimeClient(client: ContractClient<AcpRuntimeApiContract>): A
     cancelTurn: async (input, meta) => {
       // Snapshot the current calls before any async cleanup. A later turn's calls
       // must not be cancelled when this interruption eventually finishes.
-      cancelExtensionSessionCalls(input.sessionId);
+      cancelAppSessionCalls(input.sessionId);
       const { stopHumanToolWaits } = await import('../../asks/human-tool-wait');
       stopHumanToolWaits(input.sessionId);
       return client.cancelTurn(input, meta);
@@ -839,7 +838,7 @@ export async function persistSessionMcpServers(
   providerId: string,
   cwd: string,
   disabled: readonly string[] | undefined,
-  extensionDelivery: SessionExtensionDelivery | undefined
+  appDelivery: SessionAppDelivery | undefined
 ): Promise<void> {
   try {
     // 按这条会话的目录读:分目录的那几层(Claude 的本地级 / 项目级)也是它起进程时带上的。
@@ -850,7 +849,7 @@ export async function persistSessionMcpServers(
       // 咕咕自己那台不进面板,也不进这份事实 —— 面板与事实的可见域必须一致,
       // 否则用户会在"这条会话里有哪几台"里看到一台他从没装过、也关不掉的东西。
       .filter((name) => name !== GUGU_MCP_SERVER_NAME && !off.has(name));
-    await setSessionMcpServers(sessionId, names, extensionDelivery);
+    await setSessionMcpServers(sessionId, names, appDelivery);
   } catch (error) {
     log.warn('ACP runtime failed to record the session MCP server snapshot', {
       sessionId,

@@ -1,7 +1,7 @@
 import { performance } from 'node:perf_hooks'
 import { stopRuntimeHostWithTimeout } from '@gugu/core'
 
-export interface RuntimeStopHost {
+interface RuntimeStopHost {
   stop: () => Promise<void> | void
 }
 

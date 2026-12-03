@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { createDeviceRpcRequester, type DeviceRpcPipe, type DeviceRpcPipeHandlers } from '@gugu/core/cloud/deviceRpcRequester';
 import { projectionViewerPacket } from '../src/session/shared/extensions/projection-protocol';
-import { projectionControlSigner } from './projection-control-auth';
+import { projectionControlSigner } from './foundation/projection-control-auth';
 import type { ProjectionIdentityLease } from './projection-host-identity';
 
 export type ProjectionViewerPage = Readonly<{

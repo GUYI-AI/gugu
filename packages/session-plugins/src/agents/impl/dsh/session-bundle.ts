@@ -142,7 +142,8 @@ function platformRows(bundle: SessionCapabilityBundle): Record<string, unknown>[
         // 没有这一格:2026-11-05 中转实测 GLM 5.3 Flash 拒收(「限制数值范围[1,131072]」),DeepSeek 两档收。
         // 取 Claude Code 在同一个中转上默认发的 32000,所有可切模型都收。
         maxTokens: PLATFORM_MAX_TOKENS,
-        models: choices.map(dshCatalogRow),
+        models: choices.map(entry => dshCatalogRow(entry.id === selected && model.contextWindow
+          ? { ...entry, contextWindow: model.contextWindow } : entry)),
       },
     },
     { id: 'acp', config: { provider: DSH_PROVIDER, model: selected } },

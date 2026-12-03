@@ -24,39 +24,28 @@ import type { MentionAttrs } from './serialize';
 import type { MentionKind } from './types';
 import * as styles from './mention-pill.css';
 
-type MentionViewProps = Omit<NodeViewProps, 'node'> & {
-  node: Omit<NodeViewProps['node'], 'attrs'> & { attrs: Partial<MentionAttrs> };
-};
-
-function mentionDisplayOf(node: MentionViewProps['node']) {
-  const label = (node.attrs as MentionAttrs).label ?? (node.attrs as MentionAttrs).id ?? '';
-  const rawName = (node.attrs as MentionAttrs).name ?? null;
-  const name = rawName ?? label;
-  const kind = ((node.attrs as MentionAttrs).kind ?? 'custom') as MentionKind;
-  const role = (node.attrs as MentionAttrs).role ?? null;
-  const engine = (node.attrs as MentionAttrs).engine?.trim() || null;
+function mentionDisplayOf(attrs: Partial<MentionAttrs>) {
+  const label = attrs.label ?? attrs.id ?? '';
+  const name = attrs.name ?? label;
+  const kind = (attrs.kind ?? 'custom') as MentionKind;
+  const role = attrs.role ?? null;
+  const engine = attrs.engine?.trim() || null;
   const isParticipant = role !== null;
   const isAgent = role === 'agent';
-  // file 引用 = 斜杠命令 pill 同款:真 pill + 文件图标。旧的 bare-文本处理里 ✕ 覆盖层
-  // (surfaceHover 色块)被拉满整枚 pill,悬浮时文字整段被吞(#5736 试玩反馈);✕ 只许盖图标位。
-  // 参与者身份优先。provider 偶发返回过期或错误的 file 类型时，不能把群成员变成文件 pill，
-  // 否则悬停删除按钮会盖住可见的 `@name` 文字。
+  // A participant's role takes precedence over a stale file kind so the remove control cannot cover @name.
+  // #5736 The old hover cover erased the whole file label. ❌ The ✕ may cover only the icon.
   const isFile = !isParticipant && kind === 'file';
   const isSkill = isFile && /[\\/]SKILL\.md$/.test(label);
   const title = isAgent || isFile
-    ? ((node.attrs as MentionAttrs).title?.trim() || name)
+    ? (attrs.title?.trim() || name)
     : null;
   return { label, name, kind, role, engine, isParticipant, isFile, isSkill, title };
 }
 
-// ── Component ─────────────────────────────────────────────────────────────────
-
-export function MentionPill({
-  node,
-  deleteNode,
-}: MentionViewProps) {
-  const { label, name, kind, role, engine, isParticipant, isFile, isSkill, title } = mentionDisplayOf(node);
-  const pending = node.attrs.pending === true;
+export function MentionPill({ node, deleteNode }: NodeViewProps) {
+  const attrs = node.attrs as Partial<MentionAttrs>;
+  const { label, name, kind, role, engine, isParticipant, isFile, isSkill, title } = mentionDisplayOf(attrs);
+  const pending = attrs.pending === true;
   // A file's place stays whole and the name gives way, as in the sent message (`fileLabelParts`).
   const { name: pillName, place } = isFile ? fileLabelParts(name) : { name, place: '' };
 
@@ -87,7 +76,7 @@ export function MentionPill({
           pending && styles.pillPending,
         )}
         data-skill-reference={isSkill ? label : undefined}
-        data-mention-id={(node.attrs as MentionAttrs).id}
+        data-mention-id={attrs.id}
         data-mention-kind={kind}
         data-mention-role={role ?? undefined}
         data-mention-engine={engine ?? undefined}
@@ -103,10 +92,9 @@ export function MentionPill({
             {removeBtn}
           </span>
         )}
-        {/* Display name */}
         <span className={styles.pillName}>{isParticipant || kind === 'custom' ? '@' : ''}{pillName}</span>
         {place && <span className={styles.pillPlace}>{place}</span>}
-        {node.attrs.annotation && <small data-mention-annotation="" className={styles.pillAnnotation}>{String(node.attrs.annotation)}</small>}
+        {attrs.annotation && <small data-mention-annotation="" className={styles.pillAnnotation}>{String(attrs.annotation)}</small>}
       </span>
     </NodeViewWrapper>
   );

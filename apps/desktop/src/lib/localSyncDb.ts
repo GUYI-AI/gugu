@@ -17,7 +17,7 @@ const DB_NAME = 'gugu.localSync.v2'
 const DB_VERSION = 2
 const MIGRATION_STORE = 'migration'
 const LEGACY_DB_NAME = 'gugu.localSync.v1'
-// v4(#7290):消息行多了指向字节的列(file_item_id / file_version / file_blob_id)。老客户端存下的行没有这几列,
+// v4(#7290):消息行多了指向字节的列(file_item_id / file_blob_id 等)。老客户端存下的行没有这几列,
 // 新客户端照它们画会把新式附件当成「文件已删除」(安卓从旧包升上来实测,2026-10-17)。
 // ⇒ 升级时丢掉缓存的消息窗口和从它们推出来的东西:`view`(消息窗口视图、账号修订记录)与 `sync_state`(修订游标 ——
 //   游标留着,会话列表就当本机已是最新、只拿空的消息仓推可见会话,列表变空,安卓实测)。游标归零 = 冷启动那条路:
@@ -479,7 +479,15 @@ function createIndexedDbAdapter(handle: IndexedDbHandle): LocalImDbAdapter {
       await done
       if (isRetired) return Object.fromEntries(IM_STORE_NAMES.map(name => [name, []])) as unknown as Record<ImStoreName, LocalImRow[]>
       const raw = Object.fromEntries(entries) as Record<ImStoreName, LocalImRow[]>
-      const { rows, dropped } = validatedCachedRows(raw, accountId)
+      // Validate user-authored data first; never discard an invalid unsent message.
+      const outbox = raw.outbox.map((row) => validateCurrentRow('outbox', row, accountId))
+      // @@@row-level-cache - server-derived rows are a cache: one row an older build wrote in a shape this build rejects
+      // drops that row only. Everything else stays the first frame; dropping the revision cursor makes the account snapshot
+      // rebuild the dropped rows behind it. (Discarding the whole cache emptied the list after updates until the snapshot.)
+      const dropped: DroppedRow[] = []
+      const rows = Object.fromEntries(IM_STORE_NAMES.map((name) => [name, name === 'outbox' ? outbox : raw[name].flatMap((row) => {
+        try { return [validateCurrentRow(name, row, accountId)] } catch (error) { dropped.push(droppedRow(name, row, error)); return [] }
+      })])) as Record<ImStoreName, LocalImRow[]>
       if (dropped.length === 0) return rows
       cacheLog.error({ accountId, count: dropped.length, dropped: dropped.slice(0, 20) }, 'dropped local IM rows this build rejects; rebuilding them from the account snapshot')
       return { ...rows, sync_state: rows.sync_state.filter((row) => row.key !== ACCOUNT_REVISION_CURSOR_KEY) }
@@ -541,19 +549,6 @@ function createIndexedDbAdapter(handle: IndexedDbHandle): LocalImDbAdapter {
     },
     close: () => handle.close(),
   }
-}
-
-function validatedCachedRows(raw: Record<ImStoreName, LocalImRow[]>, accountId: string) {
-  // Validate user-authored data first; never discard an invalid unsent message.
-  const outbox = raw.outbox.map((row) => validateCurrentRow('outbox', row, accountId))
-  // @@@row-level-cache - server-derived rows are a cache: one row an older build wrote in a shape this build rejects
-  // drops that row only. Everything else stays the first frame; dropping the revision cursor makes the account snapshot
-  // rebuild the dropped rows behind it. (Discarding the whole cache emptied the list after updates until the snapshot.)
-  const dropped: DroppedRow[] = []
-  const rows = Object.fromEntries(IM_STORE_NAMES.map((name) => [name, name === 'outbox' ? outbox : raw[name].flatMap((row) => {
-    try { return [validateCurrentRow(name, row, accountId)] } catch (error) { dropped.push(droppedRow(name, row, error)); return [] }
-  })])) as Record<ImStoreName, LocalImRow[]>
-  return { rows, dropped }
 }
 
 // @@@account-key-range - every store's primary key starts with accountId (KEY_PATHS), so one account's rows are exactly

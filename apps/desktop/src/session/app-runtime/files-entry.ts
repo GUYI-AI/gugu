@@ -108,7 +108,8 @@ const CHUNK_BYTES = 512 * 1024;
  */
 function chunkedFile(host: GuguHost, entry: AppFileEntry): object {
   const plain = refOf(entry);
-  const ref = { ...plain, ...(!('workspace' in plain) ? { version: entry.version ?? undefined } : {}) };
+  // A chat file's ranges are of the content it was opened at (its `updatedAt`): one that changed since is `content-changed`.
+  const ref = { ...plain, ...(!('workspace' in plain) && entry.updatedAt ? { updatedAt: entry.updatedAt } : {}) };
   let size = entry.size;
   let closed = false;
   const read = async (offset = 0, length = CHUNK_BYTES): Promise<Uint8Array<ArrayBuffer>> => {
@@ -198,7 +199,7 @@ function checked<T>(read: () => T): T {
  * `files.create({ chat | session, name, folder }, content)`: a new file, named where it goes (`folder`: 子文件夹). Its name
  * is its format (`.md`, `.json`…): a chat's folder refuses a name without a text suffix. An object is a JSON file's content.
  */
-export function createFile(host: GuguHost, target: unknown, content: string | object, options?: { sourceMessageIds?: string[]; ifExists?: 'use' }) {
+export function createFile(host: GuguHost, target: unknown, content: string | object, options?: { sourceMessageIds?: string[]; ifExists?: 'use'; readOnly?: boolean }) {
   const place = where(target);
   const name = (target as { name?: unknown }).name;
   const folder = folderNamed((target as { folder?: unknown }).folder);
@@ -216,6 +217,7 @@ export function createFile(host: GuguHost, target: unknown, content: string | ob
     sourceMessageIds: options?.sourceMessageIds,
     ...(folder === undefined ? {} : { folder }),
     ...(options?.ifExists === undefined ? {} : { ifExists: options.ifExists }),
+    ...(options?.readOnly === undefined ? {} : { readOnly: options.readOnly }),
   });
 }
 

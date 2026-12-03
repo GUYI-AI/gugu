@@ -58,13 +58,12 @@ function fileShown(reading: Reading<FileMetadata>, file: FileMetadata | null, pi
 export function FilePicture({ link, alt, message }: { link: GroupFileLink; alt: string; message?: MessageItem }) {
   const here = useRef<HTMLSpanElement>(null)
   const near = useNearViewport(here)
-  const reading = useReplica(chatFileMetadata, [link.itemId, link.version ?? null])
+  const reading = useReplica(chatFileMetadata, [link.itemId])
   const file = reading.state === 'value' ? reading.value : null
   const revision = file?.status === 'ready' ? file.revision : null
-  const version = link.version ?? revision?.version
   const picture = !revision || isRenderableImage(revision.file_name, revision.content_type)
-  const source = { kind: 'item' as const, itemId: link.itemId, version: version ?? 0 }
-  const view = useAttachmentObjectUrl(source, 'thumb', near && version !== undefined && picture, file ?? undefined)
+  const source = { kind: 'item' as const, itemId: link.itemId }
+  const view = useAttachmentObjectUrl(source, 'thumb', near && revision !== null && picture, file ?? undefined)
   const key = filePictureKey(link)
   // The record's size is the picture's: the next mount lays it out from the first frame.
   useEffect(() => { if (revision?.width && revision.height) rememberPictureSize(key, { width: revision.width, height: revision.height }) }, [key, revision?.width, revision?.height])

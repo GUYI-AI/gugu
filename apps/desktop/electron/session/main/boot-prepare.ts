@@ -13,12 +13,12 @@ import { setSubscriptionMigrationPreparation } from '@main/core/agents/harness-c
 import { prepareSubscriptionMigration } from './core/sessions/subscription-migration'
 import { setAgentScheduleDelivery } from './core/automations/actions/deliverToAgent'
 import { messageSessionDeliveryFrom } from '@main/core/sessions/session-orchestration'
-import { setProgramSurfaceBridge } from './core/extensions/extension-program-surface'
-import { answerCall, registerExtensionBridge, stopPageWatches } from '@main/core/extensions/extension-bridge'
+import { setProgramSurfaceBridge } from './core/apps/app-program-surface'
+import { answerCall, registerAppBridge, stopPageWatches } from '@main/core/apps/app-bridge'
 import { releaseSubscriptionsOf } from '@main/core/session-timeline/controller'
-import { releasePlacementsOf } from '@main/core/sessions/first-turn-placement'
-import { captureAgentHomeUpgradeProfile } from './core/extensions/first-run-record'
-import { firstRunAtBoot } from './core/extensions/first-run-apps'
+import { captureAgentHomeUpgradeProfile } from './core/apps/first-run-record'
+import { migrateAppInstallDirectory } from './migrations/app-install-directory'
+import { firstRunAtBoot } from './core/apps/first-run-apps'
 import { installClearDataPolyfill } from '@main/app/session-clear-data-polyfill'
 import { registerWebviewAttachPolicy } from '@main/app/webview-policy'
 import { setupPreviewProtocol } from '@main/core/files/preview-protocol'
@@ -26,7 +26,6 @@ import { setSessionAcpSessionStopper } from '@main/core/sessions/session-workspa
 import { db } from '@main/db/client'
 import { sessions } from '@main/db/schema'
 import { sessionLife } from '@main/core/sessions/session-life'
-import { installExtensionBridgeRelay } from '@main/core/extensions/extension-bridge-relay'
 import { guguNodeTarget, installGuguNode } from './core/pty/gugu-node'
 import { log } from '@main/lib/logger'
 
@@ -58,7 +57,7 @@ function installSessionClearDataShim(): void {
   }
 }
 
-export function prepareSessionHost(options: SessionHostBootOptions, HEADLESS_SERVER: boolean) {
+export function prepareSessionHost(options: SessionHostBootOptions, HEADLESS_SERVER: boolean, installAppBridgeRelay: () => void) {
   options = { ...options, hostIpc: withDatabaseActivity(options.hostIpc) }
   setHostIpc(options.hostIpc)
   setWorkspaceRestorer((projectId, workspaceId) =>
@@ -76,8 +75,6 @@ export function prepareSessionHost(options: SessionHostBootOptions, HEADLESS_SER
   setProgramSurfaceBridge({ answerCall, stopPageWatches })
   // 经网络连进来的线(别的电脑、手机)开的时间线 / 会话列表订阅,线断了一并拆:寿命跟着连接走,❌ 另设保活。
   options.hostIpc.onConnectionClosed?.(releaseSubscriptionsOf)
-  // #2558 一条线断了,它正在放的首轮附件不会再放完:那几句照已放好的发出,❌ 一直等。
-  options.hostIpc.onConnectionClosed?.(releasePlacementsOf)
   const { ipcMain } = options.hostIpc
   const { browserFeatures } = options
   const migrateAgentHomes = browserFeatures || HEADLESS_SERVER
@@ -86,6 +83,7 @@ export function prepareSessionHost(options: SessionHostBootOptions, HEADLESS_SER
   // 只归桌面和咕咕 server(first-run-apps.ts `firstRunAtBoot`):网页版的无头宿主不记、不装。
   const firstRun = firstRunAtBoot(browserFeatures)
   firstRun.noteProfile(app.getPath('userData'))
+  migrateAppInstallDirectory(app.getPath('userData'))
   // --- Electron-28 API gap shim FIRST — before any code path can touch a Session (index.ts:0). ---
   if (browserFeatures) installSessionClearDataShim()
 
@@ -106,7 +104,7 @@ export function prepareSessionHost(options: SessionHostBootOptions, HEADLESS_SER
   // its title, or learn its own context. It went unnoticed because a surface that can draw its
   // own HTML still LOOKS fine, and the examples' empty states ("这个工作副本里没有 .sql 文件")
   // are the same words they print when every call fails. ❌ 别把「面画出来了」当成「桥通了」。
-  if (browserFeatures) registerExtensionBridge()
+  if (browserFeatures) registerAppBridge()
 
   // @@@4467 任务结束的**第二条腿**:PTY 会话归 SessionMount 自己 destroyAll,ACP 会话活在 ACP worker 里,
   // 只认它自己的 stopSession —— 而平台令牌的结清正挂在那个 stop 上(runtime 停记录 → 通知宿主 release →
@@ -127,7 +125,7 @@ export function prepareSessionHost(options: SessionHostBootOptions, HEADLESS_SER
   // --- The half of the bridge that acts (#2374). Installed here rather than beside the attach
   // policy because it is not a gate: with it missing, an allowed action throws「host is not
   // installed」and the extension is told it failed. ❌ 别把它挪到能静默缺席的地方。
-  if (browserFeatures) installExtensionBridgeRelay()
+  if (browserFeatures) installAppBridgeRelay()
 
   // --- 咕咕自带的 Node 摆上 agent 的 PATH(gugu-node.ts):早于任何会话起来。装不上只少了这一样,响亮记一笔、不挡启动。
   try {

@@ -1,3 +1,5 @@
+import { splitAbsolutePath, type AbsoluteParts } from '@shared/preview/preview-url';
+
 interface WorkspaceResourcePathArgs {
   /** Absolute workspace root. Resolution fails closed when this is missing. */
   workspacePath: string | undefined;
@@ -160,19 +162,4 @@ function parseFileUrl(input: string): string | null {
   }
   // `/C:/x` 这种带盘符的,去掉前导斜杠还原成 `C:/x`。
   return /^\/[A-Za-z]:\//.test(decoded) ? decoded.slice(1) : decoded;
-}
-
-type AbsoluteParts = { prefix: string; segments: string[] };
-
-function splitAbsolutePath(input: string): AbsoluteParts | null {
-  const normalized = input.replace(/\\/g, '/');
-  const driveMatch = /^([A-Za-z]:)\//.exec(normalized);
-  if (driveMatch) {
-    const prefix = `${driveMatch[1]}/`;
-    return { prefix, segments: normalized.slice(prefix.length).split('/').filter(Boolean) };
-  }
-  if (normalized.startsWith('/')) {
-    return { prefix: '/', segments: normalized.slice(1).split('/').filter(Boolean) };
-  }
-  return null;
 }

@@ -1,6 +1,7 @@
 import type {
   ExitFact, Gen, Have, SerializedError, StageName, StageOut, Timing,
 } from '@gugu/core/local/session-life/types';
+import type { AcpStartStage } from '@gugu/session-core/acp';
 import type { SessionMessage, SessionMessageDelivery } from '@shared/core/sessions/sessions';
 import type { AgentInboxSource } from '@gugu/core/local/agent/agentInboxReader';
 
@@ -44,4 +45,8 @@ export interface LegAdapter {
    * normal interactive stop (for example a late platform ticket release). */
   closureDrain?(): Promise<void>;
   onExit(have: Pick<StageOut, 'process'>, cb: (exit: ExitFact) => void): () => void;
+  /** The step its process reports while the channel opens (LifeView `stage.step`); a leg whose process reports none omits it. */
+  onStartStep?(cb: (step: LegStartStep | null) => void): () => void;
 }
+
+export type LegStartStep = Readonly<{ at: AcpStartStage; since: number }>;

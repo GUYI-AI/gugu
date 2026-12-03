@@ -17,7 +17,7 @@ import { resolveAsanaWorkspace } from './workspace-resolver';
 const SESSION_OPT_FIELDS =
   'name,notes,permalink_url,completed,modified_at,assignee.name,projects.name,memberships.section.name,memberships.project.name';
 
-export async function searchIssues(
+async function searchIssues(
   host: ConnectedIntegrationHostContext,
   opts: IssueSearchOpts
 ): Promise<IssueListResult> {

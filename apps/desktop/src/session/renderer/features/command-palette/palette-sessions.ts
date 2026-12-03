@@ -1,7 +1,7 @@
 import type { SearchItem } from '@shared/core/search';
 import type { SessionpageSessionSummary } from '@gugu/session-core/session-record/contract';
 import { isRetiredAssistantSession } from '@gugu/core/shared/retiredAssistant';
-import { rowOpens } from '@/session/shared/remote-sessions/session-directory';
+import { rowOpens } from '@/session/renderer/lib/remote-sessions/session-directory';
 import { rankPaletteMatches } from './palette-rank';
 
 type ListedSession = { deviceId: string; summary: SessionpageSessionSummary; live: boolean };

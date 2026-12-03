@@ -72,17 +72,16 @@ export function useNoticeComposerAnchor(active: boolean): NoticeAnchor | undefin
     let rescan = false
     const schedule = (again: boolean) => { rescan ||= again; if (!frame) frame = requestAnimationFrame(() => { frame = 0; const scanNow = rescan; rescan = false; if (scanNow) scan(); else read() }) }
     const reread = () => schedule(false)
-    const isNotice = (node: Node) => node instanceof Element && (node.matches(NOTICE) || node.querySelector(NOTICE) !== null)
-    const containsComposer = (node: Node) => node instanceof Element && (node.matches(ANCHORS) || node.querySelector(ANCHORS) !== null)
+    const contains = (node: EventTarget | null, selector: string) => node instanceof Element && (node.matches(selector) || node.querySelector(selector) !== null)
     // A scroll moves the composer only if the box scrolled holds it (❌ the transcript beside it, which scrolls as it rewraps).
-    const scrolled = (event: Event) => { if (event.target === document || (event.target instanceof Node && containsComposer(event.target))) reread() }
+    const scrolled = (event: Event) => { if (event.target === document || contains(event.target, ANCHORS)) reread() }
     const mutations = new MutationObserver((records) => {
       // Streaming transcript rows and Sonner's own style updates do not change the anchor.
       if (records.some((record) => record.type === 'attributes'
-        ? (record.attributeName !== 'style' || showsOrHides(record)) && containsComposer(record.target)
-        : [...record.addedNodes, ...record.removedNodes].some(containsComposer))) schedule(true)
+        ? (record.attributeName !== 'style' || showsOrHides(record)) && contains(record.target, ANCHORS)
+        : [...record.addedNodes, ...record.removedNodes].some(node => contains(node, ANCHORS)))) schedule(true)
       // A notice appearing reads where it sits now: the composer may have moved sideways since the last read.
-      else if (records.some((record) => [...record.addedNodes].some(isNotice))) read()
+      else if (records.some((record) => [...record.addedNodes].some(node => contains(node, NOTICE)))) read()
     })
     mutations.observe(document.body, { childList: true, subtree: true, attributes: true, attributeOldValue: true, attributeFilter: ['class', 'style', 'hidden', 'data-state'] })
     window.addEventListener('resize', reread)

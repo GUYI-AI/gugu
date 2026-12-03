@@ -5,8 +5,8 @@ import { join } from 'node:path';
 import { awaitFact } from '../../../../../../../tests/support/awaitFact';
 import * as asks from '../asks';
 import { forkStore, openRuntimeFork } from '../sessions/session-life-forks';
-import { askInstallInSession } from '../extensions/consent-in-session';
-import { answerAppInstall } from '@renderer/features/extensions/app-install-approval';
+import { askInstallInSession } from '../apps/consent-in-session';
+import { answerAppInstall } from '@renderer/features/apps/app-install-approval';
 import { EXTENSION_API_VERSION_MIN_SUPPORTED } from '@shared/extensions/manifest';
 import type { AppInstallAsk } from '@shared/extensions/host-actions';
 import type { QueuedPrompt } from '@gugu/session-core/acp/client';
@@ -91,8 +91,8 @@ vi.mock('../sessions/session-journal', () => ({
   journalHasTurns: () => false,
   journalLocator: (sessionId: string) => ({ harness: 'gugu', providerSessionId: sessionId, roots: [] }),
 }));
-vi.mock('../extensions/extension-bridge-relay', () => ({ requestExtensionInstallConsent: vi.fn(), closeExtensionInstallConsent: vi.fn() }));
-vi.mock('@renderer/features/extensions/install-consent', () => ({ askInShell: vi.fn(), installConsentPrompt: vi.fn() }));
+vi.mock('../apps/app-bridge-relay', () => ({ requestAppInstallConsent: vi.fn(), closeAppInstallConsent: vi.fn() }));
+vi.mock('@renderer/features/apps/install-consent', () => ({ askInShell: vi.fn(), installConsentPrompt: vi.fn() }));
 vi.mock('../sessions/agent-question-store', () => ({
   readAgentQuestionRecords: (id: string) => persistedQuestions.get(id) ?? [],
   rememberAgentQuestion: (id: string, item: PendingRequest | Settlement) => {
@@ -156,6 +156,18 @@ vi.mock('@main/lib/events', () => ({
     return () => mainTaps.delete(tap);
   },
 }));
+
+const publicationListeners = vi.hoisted(() => new Set<(event: { sessionId: string; failures: string[] }) => void>());
+vi.mock('../sessions/native-publication-host', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  onNativePublicationState: (listener: (event: { sessionId: string; failures: string[] }) => void) => {
+    publicationListeners.add(listener);
+    return () => { publicationListeners.delete(listener); };
+  },
+}));
+function publicationChanged(event: { sessionId: string; failures: string[] }): void {
+  for (const listener of publicationListeners) listener(event);
+}
 
 // 三家都是 runtime 注入 ⇒ 没有托管配置根。这里钉住那条事实，让用例不依赖真实插件表。
 vi.mock('@gugu/session-core/agents/plugins/helpers', async (importOriginal) => ({
@@ -405,6 +417,7 @@ function makeTimeline(onCatchUp: () => void = () => undefined) {
     syncTerminals: () => {},
     syncLiveReply: () => undefined,
     syncActiveTurn: () => undefined,
+    syncRuntime: () => undefined,
     syncQueuedPrompts: (prompts) => {
       queuedPrompts = prompts.map(({ id, text }) => ({ id, text }));
     },
@@ -927,6 +940,26 @@ describe('session timeline service', () => {
     expect(sessions.find((s) => s.conversationId === 'conv-3')).not.toHaveProperty('recordState');
   });
 
+  it('reads a history image without opening or catching up the record', async () => {
+    const { timeline } = makeTimeline();
+    const image = { mimeType: 'image/png', data: 'aGVsbG8=' };
+    timeline.readToolImage = vi.fn(async () => image);
+    const catchUp = vi.spyOn(timeline, 'catchUp');
+    const factory = vi.fn(async () => timeline);
+    service.setSessionTimelineFactory(factory);
+    const request = { conversationId: 'conv-1', itemId: 'screenshot', index: 0 };
+
+    await expect(service.readToolImage(request)).resolves.toMatchObject({ ok: false, error: { code: 'timeline_unavailable' } });
+    expect(factory).not.toHaveBeenCalled();
+    await service.snapshot({ conversationId: 'conv-1' });
+    catchUp.mockClear();
+
+    await expect(service.readToolImage(request)).resolves.toEqual({ ok: true, value: image });
+    expect(timeline.readToolImage).toHaveBeenCalledExactlyOnceWith('screenshot', 0);
+    expect(factory).toHaveBeenCalledTimes(1);
+    expect(catchUp).not.toHaveBeenCalled();
+  });
+
   it('同一条会话只开一份 timeline（两个端看同一个 epoch）', async () => {
     const factory = vi.fn(async () => makeTimeline().timeline);
     service.setSessionTimelineFactory(factory);
@@ -1178,6 +1211,64 @@ describe('session timeline service', () => {
     expect(timeline.listenerCount()).toBe(0);
     emit({ ok: true, batch: { from: 3, cursor: { epoch: 'e1', seq: 4 }, turns: [], removedTurnIds: [], settlements: [] } });
     expect(events).toHaveLength(1);
+  });
+
+  it('pushes publication failure and ACK as view-only batches without changing the record cursor or items', async () => {
+    const { timeline } = makeTimeline();
+    service.setSessionTimelineFactory(async () => timeline);
+    const before = timeline.getSnapshot();
+    const pushed: Array<{ result: TimelineAfterResult }> = [];
+    await service.subscribe({ conversationId: 'conv-1', subscriptionId: 'publication-watch', cursor: null }, event => pushed.push(event));
+    publicationChanged({ sessionId: 'another', failures: ['foreign'] });
+    expect(pushed).toEqual([]);
+    for (const failures of [['publication-one', 'input-one'], []]) {
+      publicationChanged({ sessionId: 'conv-1', failures });
+      expect(pushed.at(-1)?.result).toEqual({ ok: true, batch: { from: before.cursor.seq, cursor: before.cursor,
+        turns: [], removedTurnIds: [], settlements: [], nativePublicationFailures: failures } });
+    }
+    expect(timeline.getSnapshot()).toEqual(before);
+    service.unsubscribe('publication-watch');
+    expect(publicationListeners.size).toBe(0);
+    publicationChanged({ sessionId: 'conv-1', failures: ['late'] });
+    expect(pushed).toHaveLength(2);
+  });
+
+  it('keeps a publication notification contiguous when another listener emits it before this subscriber receives the advancing batch', async () => {
+    const { createSessionRecordSource, createSessionTimeline } = await import('@gugu/session-core/session-record');
+    const { applySnapshot, applyTimelineResult, emptyAgentWatchTimeline } = await import('../../../../../src/components/session-watch/agent-watch-store');
+    const root = await mkdtemp(join(tmpdir(), 'publication-cursor-'));
+    await writeFile(join(root, 'record.jsonl'), JSON.stringify({ type: 'user', uuid: 'q', parentUuid: null, sessionId: 'record',
+      timestamp: '2026-10-31T00:00:00Z', message: { id: 'q', role: 'user', content: [{ type: 'text', text: 'hello' }] } }) + '\n');
+    const timeline = await createSessionTimeline(createSessionRecordSource({ harness: 'claude', providerSessionId: 'record', roots: [root] }), { sessionId: 'conv-1' });
+    const before = timeline.getSnapshot();
+    let held = applySnapshot(emptyAgentWatchTimeline(), before);
+    const pushed: TimelineAfterResult[] = [];
+    const resets: unknown[] = [];
+    const stopEarlier = timeline.subscribe(before.cursor, () => {
+      publicationChanged({ sessionId: 'conv-1', failures: ['publication-one'] });
+    });
+    service.setSessionTimelineFactory(async () => timeline);
+    try {
+      await service.subscribe({ conversationId: 'conv-1', subscriptionId: 'publication-interleaved', cursor: before.cursor }, event => {
+        pushed.push(event.result);
+        held = applyTimelineResult(held, event.result);
+        if (held.needsSnapshot) resets.push(held.needsSnapshot);
+      });
+      timeline.syncQueuedPrompts([{ id: 'q1', clientMessageId: 'c1', text: 'next' }]);
+      expect(resets).toEqual([]);
+      expect(pushed[0]).toMatchObject({ ok: true, batch: { from: before.cursor.seq, cursor: before.cursor, nativePublicationFailures: ['publication-one'] } });
+      expect(held.queuedPrompts.map(prompt => prompt.id)).toEqual(['q1']);
+      expect(held.cursor).toEqual(timeline.getCursor());
+      publicationChanged({ sessionId: 'conv-1', failures: [] });
+      expect(held.needsSnapshot).toBeNull();
+      expect(held.nativePublicationFailures).toEqual([]);
+      expect(held.queuedPrompts.map(prompt => prompt.id)).toEqual(['q1']);
+    } finally {
+      service.unsubscribe('publication-interleaved');
+      stopEarlier();
+      timeline.dispose();
+      await rm(root, { recursive: true, force: true });
+    }
   });
 
   it('同一个 subscriptionId 再订阅会顶掉前一条,不留下双份监听', async () => {

@@ -202,16 +202,13 @@ type LocalStart = {
   stopFirstTurnWatch?: () => void;
 };
 
-type LocalStartPreparation = {
+type LocalStartPreparation = Awaited<ReturnType<LocalSessionProvider['prepareStartupPrompt']>> & {
   workspaceTrust: WorkspaceTrust;
   sessionpageHook: ReturnType<typeof getEmdashPtySessionpageHook>;
   agentSession: SessionCommandArgs;
   runContext: AgentRunContext;
   executableCli: string;
   compatibleRuntime: RuntimeResolution;
-  effectiveInitialPrompt?: string;
-  startupTurnText?: string;
-  bootstrap: ReturnType<typeof planSystemBootstrap>;
   storageForkedProviderSessionId?: string;
   commandResuming: boolean;
   platformModelForSpawn: PlatformModel;
@@ -286,7 +283,7 @@ export class LocalSessionProvider implements SessionProvider {
 
   async startSession(
     session: Session,
-    initialSize: { cols: number; rows: number } = {
+    initialSize: PtySize = {
       cols: DEFAULT_COLS,
       rows: DEFAULT_ROWS,
     },
@@ -315,7 +312,7 @@ export class LocalSessionProvider implements SessionProvider {
 
   private startSessionInternal(
     session: Session,
-    initialSize: { cols: number; rows: number },
+    initialSize: PtySize,
     isResuming: boolean,
     initialPrompt: string | undefined,
     requireDesired: boolean,
@@ -348,7 +345,7 @@ export class LocalSessionProvider implements SessionProvider {
 
   private async startSessionOnce(
     session: Session,
-    initialSize: { cols: number; rows: number },
+    initialSize: PtySize,
     isResuming: boolean,
     initialPrompt: string | undefined,
     requireDesired: boolean,
@@ -1428,15 +1425,15 @@ export class LocalSessionProvider implements SessionProvider {
   private detachPty(ptySessionId: string): void {
     this.detachedPtySessionIds.add(ptySessionId);
     const pty = this.supervisor.stop(ptySessionId) ?? this.ptysBySession.get(ptySessionId);
-    if (pty && this.ptysBySession.get(ptySessionId) === pty) {
-      // Detach/dehydrate keeps the task identity and roster resumable. Keep a synchronous offline
-      // blocker while the PTY is detached so ordinary Contacts delivery cannot fall through to native.
-      preserveLocalSessionDeliveryForSession(ptySessionId);
-    } else if (!pty) {
-      // A prior generation may already have installed the blocker before this detach completes.
-      // Do not clear it here: detach is recoverable and the identity remains addressable.
+    // Detach leaves the roster identity resumable. Without its offline binding, Contacts could route around the missing PTY.
+    // Keep the recoverable identity mapped offline unless a different PTY generation owns it.
+    if (!pty || this.ptysBySession.get(ptySessionId) === pty) {
       preserveLocalSessionDeliveryForSession(ptySessionId);
     }
+    this.unregisterAndKillPty(ptySessionId, pty);
+  }
+
+  private unregisterAndKillPty(ptySessionId: string, pty: Pty | undefined): void {
     this.ptysBySession.delete(ptySessionId);
     ptySessionRegistry.unregister(ptySessionId);
     if (pty) {
@@ -1477,18 +1474,7 @@ export class LocalSessionProvider implements SessionProvider {
     // stopSession tears down transport only. The persisted session-page identity remains addressable until the
     // reaper has deleted it, so keep an offline blocker across both the PTY-present and no-PTY races.
     preserveLocalSessionDeliveryForSession(ptySessionId);
-    this.ptysBySession.delete(ptySessionId);
-    ptySessionRegistry.unregister(ptySessionId);
-    if (pty) {
-      try {
-        pty.kill();
-      } catch (e) {
-        log.warn('LocalAgentProvider: error killing PTY', {
-          ptySessionId,
-          error: String(e),
-        });
-      }
-    }
+    this.unregisterAndKillPty(ptySessionId, pty);
     if (sessionTmux) {
       await killTmuxSession(this.ctx, makeTmuxSessionName(ptySessionId));
     }
@@ -1566,7 +1552,7 @@ export class LocalSessionProvider implements SessionProvider {
     initialSize,
   }: {
     session: Session;
-    initialSize: { cols: number; rows: number };
+    initialSize: PtySize;
   }): void {
     setTimeout(() => {
       this.startSessionInternal(session, initialSize, true, undefined, true).catch(

@@ -5,7 +5,7 @@ import { oneListAgentRows, oneListShows, useAgentHomes } from '@/lib/sidebarOneL
 import { isOwnedAgentPeer, useOwnedAgentEntries } from '@/lib/ownedAgentConversation'
 import { useChatStore } from '@/store/chatContext'
 import { useTopicsOfChat } from '@/hooks/useTopics'
-import { directoryRows, useDirectoryDevices, useLiveDeviceSessions } from '@/session/shared/remote-sessions/session-directory'
+import { directoryRows, useDirectoryDevices, useLiveDeviceSessions } from '@/session/renderer/lib/remote-sessions/session-directory'
 import { accountProjectsStore } from '@renderer/features/projects/stores/account-projects-store'
 import { agentFamilies, type ChatAgentScope } from '@renderer/features/sidebar/chat-agents'
 import { followInnerSidebar, viewAnchor, type InnerSidebarRoomAnchor } from '@renderer/features/sidebar/inner-sidebar-anchor'
@@ -20,8 +20,8 @@ export function usePhoneSessionSidebar({ sessionId, entry }: { sessionId: string
   const directory = directoryRows(devices, live)
   useOwnedAgentEntries()
   const pins = useSidebarPinnedAgents()
-  const homes = useAgentHomes(true, chats, pins)
-  const shown = chats.filter(chat => homes && oneListShows(chat, isChatListed(chat, { hasDraft: !!drafts[chat.id]?.trim() }), homes, isOwnedAgentPeer))
+  const homes = useAgentHomes(chats, pins)
+  const shown = chats.filter(chat => oneListShows(chat, isChatListed(chat, { hasDraft: !!drafts[chat.id]?.trim() }), homes, isOwnedAgentPeer))
   const rows = oneListAgentRows(shown, new Map(pins.map(pin => [chats.find(chat => chat.peer_user_id === pin.agentUserId)?.id ?? pin.sessionId, pin])), isOwnedAgentPeer, identitiesById)
   const projectKey = (device: string, project: string) => `${device}\u0000${project}`
   const families = agentFamilies(directory.map(({ deviceId, session }) => ({ id: session.conversationId,

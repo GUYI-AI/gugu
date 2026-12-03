@@ -77,7 +77,9 @@ export function useListedConnections(
     : !nativeRead
       ? undefined
       : form
-        ? connections.state === 'value' ? connections.value.filter((connection) => connection.kind !== 'native' || configured) : undefined
+        // By id, not kind: the host labels Antigravity's CLI connection an account (it can be removed), yet a signed-out
+        // CLI is still not a connection — it must not count as current, or a newly signed-in account is never adopted.
+        ? connections.state === 'value' ? connections.value.filter((connection) => connection.id !== 'native' || configured) : undefined
         : configured
           ? [CLI_CONFIGURATION]
           : []

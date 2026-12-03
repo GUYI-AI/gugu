@@ -36,7 +36,7 @@ describe('queuedPromptTurn', () => {
   });
 
   it('keeps files and annotations as given', () => {
-    const files: NonNullable<QueuedPrompt['files']> = [{ itemId: 'f1', version: 1, name: 'a.txt', mimeType: 'text/plain', sizeBytes: 3 }];
+    const files: NonNullable<QueuedPrompt['files']> = [{ itemId: 'f1', name: 'a.txt', mimeType: 'text/plain', sizeBytes: 3, promptText: '[附件] a.txt (text/plain)' }];
     const annotations: NonNullable<QueuedPrompt['annotations']> = [{ number: 1, target: 'line 2', comment: 'why?', promptText: 'hello' }];
     const item = queuedPromptTurn(prompt({ files, annotations })).items[0] as { files?: unknown; annotations?: unknown };
     expect(item.files).toBe(files);

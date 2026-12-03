@@ -10,6 +10,7 @@
  * 每条判据都带必失败对照(变异构造为显式测试用例,红以「断言变异后必然出现坏结果」的形式常驻)。
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { errorDetail } from '@gugu/session-shared'
 import {
   __pullOnceUnguardedForTests,
   kickAgentInboxPull,
@@ -27,6 +28,7 @@ import {
   combineCoalescedPulls,
   isSaidInChat,
   postDeliveryDisclosureRow,
+  deliveryDisclosureMessage,
 } from '@gugu/core/local/agent/agentInboxReader'
 import { resolveListenModeDefault } from '@gugu/core/cloud/listenMode'
 import { buildAgentDeliveryEnvelope, readDeliveryEnvelope } from '@gugu/core/local/agent/deliveryEnvelope'
@@ -58,7 +60,6 @@ type CloudRow = {
   createdAt?: string
   ingestSeq?: number
   fileItemId?: string | null
-  fileVersion?: number | null
   fileBlobId?: string | null
   /** A server-written system row's kind (@@@system-notice), as pull_agent_inbox_v2 returns it. */
   clientMessageId?: string | null
@@ -151,7 +152,6 @@ class FakeCloud {
         content: row.content,
         contentType: row.contentType ?? 'text',
         fileItemId: row.fileItemId ?? null,
-        fileVersion: row.fileVersion ?? null,
         fileBlobId: row.fileBlobId ?? null,
         toUserIds: row.toUserIds ?? null,
         isWhisper: row.isWhisper ?? false,
@@ -736,7 +736,7 @@ describe('reader 对 RPC 交来的行不做资格判断', () => {
 
   it('pull_agent_inbox_v2 names the webhook beside its id; an id without its name is a broken row', () => {
     const row = { chat_id: 'c', id: '10000000-0000-4000-8000-000000000032', seq: 1, content: 'x', created_at: '2026-11-26T00:00:00Z',
-      file_item_id: null, file_version: null, file_blob_id: null, client_message_id: null, named_identities: {}, sender_user_id: null }
+      file_item_id: null, file_blob_id: null, client_message_id: null, named_identities: {}, sender_user_id: null }
     expect(unreadRowFromRpc(row).viaWebhook).toBeNull()
     expect(unreadRowFromRpc({ ...row, via_webhook: 'h', via_webhook_name: 'CI' }).viaWebhook).toEqual({ id: 'h', name: 'CI' })
     expect(() => unreadRowFromRpc({ ...row, via_webhook: 'h', via_webhook_name: null })).toThrow('webhook message without its webhook name')
@@ -1085,7 +1085,7 @@ describe('P-E4 离线追赶:未读行逐条受理,由队列 drain 合批', () =>
   })
 
   // An attachment reaches its agent as a reference: what it is and how to fetch it. The inbox moves no bytes; the agent
-  // calls message_download_file when it wants the file, on the machine it runs on.
+  // calls download_file with the file's link when it wants the file, on the machine it runs on.
   it('an attachment row is delivered as a reference: no download, no inline image, the exact call that fetches it', async () => {
     const fetched = vi.fn(async () => { throw new Error('the inbox must not fetch file bytes') })
     vi.stubGlobal('fetch', fetched)
@@ -1097,7 +1097,7 @@ describe('P-E4 离线追赶:未读行逐条受理,由队列 drain 合批', () =>
       cloud.post({ chatId: '00000000-0000-4000-8000-000000000005', id: '10000000-0000-4000-8000-000000000017', seq: 1, senderUserId: HUMAN, senderType: 'human', content: '10000000-0000-4000-8000-000000000017' })
       cloud.post({
         chatId: '00000000-0000-4000-8000-000000000005', id: '10000000-0000-4000-8000-000000000008', seq: 2, senderUserId: HUMAN, senderType: 'human',
-        contentType: 'attachment', content: '[附件] one.png (image/png)\n[Size] 3\n[Kind] image\n[Caption]\nwhat is this', fileItemId: 'item-1', fileVersion: 2,
+        contentType: 'attachment', content: '[附件] one.png (image/png)\n[Size] 3\n[Kind] image\n[Caption]\nwhat is this', fileItemId: 'item-1',
       })
       cloud.post({ chatId: '00000000-0000-4000-8000-000000000005', id: '10000000-0000-4000-8000-000000000018', seq: 3, senderUserId: HUMAN, senderType: 'human', content: '10000000-0000-4000-8000-000000000018' })
       const batches: Array<{ agentUserId: string; rows: number; units: number }> = []
@@ -1110,8 +1110,8 @@ describe('P-E4 离线追赶:未读行逐条受理,由队列 drain 合批', () =>
       const image = injections[1]!.text
       expect(image).toContain('[附件] one.png (image/png)')
       expect(image).toContain('what is this')
-      expect(image).toContain('[Folder file gugu-file://item-1?v=2')
-      expect(image).toContain('[Not on this computer. To read or change it: message_download_file {source_message_id: "msg:10000000-0000-4000-8000-000000000008"}]')
+      expect(image).toContain('[Folder file gugu-file://item-1 —')
+      expect(image).toContain('[Not on this computer. To read or change it: download_file {file: "gugu-file://item-1"}]')
       expect(image).not.toContain('local path')
       expect(fetched).not.toHaveBeenCalled()
     } finally {
@@ -1119,29 +1119,30 @@ describe('P-E4 离线追赶:未读行逐条受理,由队列 drain 合批', () =>
     }
   })
 
-  // Every kind of attachment row gets the same last line: a folder file, a whisper's blob, an old URL attachment (the resolver
-  // reads it by its message, never by the body's public URL), and a deleted item, which says there is nothing to fetch.
-  it('folder file, whisper blob and legacy URL rows name message_download_file by their message; a deleted item says so', async () => {
+  // A folder file is fetched by its link (download_file's one argument), a whisper's blob (kept outside the folder) by its
+  // message's link; a deleted item says there is nothing to fetch. An old URL attachment's body carries its own link.
+  it('a folder file row names download_file by its link, a whisper blob by its message link; a deleted item says so; a legacy URL row has no fetch line', async () => {
     const cloud = new FakeCloud()
     cloud.addChat('00000000-0000-4000-8000-000000000008', 'group')
     cloud.join('00000000-0000-4000-8000-000000000008', AGENT, { listenMode: 'active' })
     cloud.join('00000000-0000-4000-8000-000000000008', HUMAN)
     const pkg = '[附件] poll-0.1.0.guguext (application/vnd.gugu.extension+zip)\n[Size] 1200\n[Kind] file'
-    cloud.post({ chatId: '00000000-0000-4000-8000-000000000008', id: '10000000-0000-4000-8000-000000000005', seq: 1, senderUserId: HUMAN, senderType: 'human', contentType: 'attachment', content: pkg, fileItemId: 'item-7', fileVersion: 1 })
+    cloud.post({ chatId: '00000000-0000-4000-8000-000000000008', id: '10000000-0000-4000-8000-000000000005', seq: 1, senderUserId: HUMAN, senderType: 'human', contentType: 'attachment', content: pkg, fileItemId: 'item-7' })
     cloud.post({ chatId: '00000000-0000-4000-8000-000000000008', id: '10000000-0000-4000-8000-000000000006', seq: 2, senderUserId: HUMAN, senderType: 'human', contentType: 'attachment', content: '[附件] a.pdf (application/pdf)\n[URL] https://example.test/a.pdf\n[Size] 3\n[Kind] file' })
-    cloud.post({ chatId: '00000000-0000-4000-8000-000000000008', id: '10000000-0000-4000-8000-000000000004', seq: 3, senderUserId: HUMAN, senderType: 'human', contentType: 'attachment', content: pkg, fileItemId: null, fileVersion: 1 })
+    cloud.post({ chatId: '00000000-0000-4000-8000-000000000008', id: '10000000-0000-4000-8000-000000000004', seq: 3, senderUserId: HUMAN, senderType: 'human', contentType: 'attachment', content: pkg, fileItemId: null })
     cloud.post({ chatId: '00000000-0000-4000-8000-000000000008', id: '10000000-0000-4000-8000-00000000000c', seq: 4, senderUserId: HUMAN, senderType: 'human', contentType: 'attachment', content: '[附件] two.png (image/png)\n[Size] 3\n[Kind] image', fileBlobId: 'blob-9' })
     const { deps, injections } = makeDeps(cloud)
     await expect(pullAgentInbox(AGENT, deps)).resolves.toMatchObject({ pulled: 4 })
     const byId = new Map(injections.map((entry) => [entry.messageId, entry.text]))
-    const fetchLine = (id: string) => `[Not on this computer. To read or change it: message_download_file {source_message_id: "msg:${id}"}]`
-    expect(byId.get('10000000-0000-4000-8000-000000000005')).toContain('[Folder file gugu-file://item-7?v=1 — show it again: message_send {file: "gugu-file://item-7?v=1"}')
-    expect(byId.get('10000000-0000-4000-8000-000000000005')).toContain(fetchLine('10000000-0000-4000-8000-000000000005'))
-    expect(byId.get('10000000-0000-4000-8000-000000000006')).toContain(fetchLine('10000000-0000-4000-8000-000000000006'))
-    expect(byId.get('10000000-0000-4000-8000-00000000000c')).toContain(fetchLine('10000000-0000-4000-8000-00000000000c'))
-    expect(byId.get('10000000-0000-4000-8000-00000000000c'), 'a whisper attachment is not a folder file').not.toContain('[Folder file')
+    expect(byId.get('10000000-0000-4000-8000-000000000005')).toContain('[Folder file gugu-file://item-7 — show it again: message_send {file: "gugu-file://item-7"}')
+    expect(byId.get('10000000-0000-4000-8000-000000000005')).toContain('[Not on this computer. To read or change it: download_file {file: "gugu-file://item-7"}]')
+    for (const id of ['10000000-0000-4000-8000-000000000006', '10000000-0000-4000-8000-00000000000c']) {
+      expect(byId.get(id), 'not a folder file').not.toContain('[Folder file')
+    }
+    expect(byId.get('10000000-0000-4000-8000-000000000006')).not.toContain('download_file')
+    expect(byId.get('10000000-0000-4000-8000-00000000000c')).toContain('[Not on this computer. To read or change it: download_file {file: "gugu-chat://00000000-0000-4000-8000-000000000008/10000000-0000-4000-8000-00000000000c"}]')
     expect(byId.get('10000000-0000-4000-8000-000000000004')).toContain('[Deleted: there are no bytes to fetch]')
-    expect(byId.get('10000000-0000-4000-8000-000000000004')).not.toContain('message_download_file')
+    expect(byId.get('10000000-0000-4000-8000-000000000004')).not.toContain('download_file')
   })
 
   // Only an attachment message is an attachment: a text that happens to read like an envelope gets no reference line.
@@ -1156,20 +1157,20 @@ describe('P-E4 离线追赶:未读行逐条受理,由队列 drain 合批', () =>
     await expect(pullAgentInbox(AGENT, deps)).resolves.toMatchObject({ pulled: 1 })
     expect(injections[0]!.text).toContain(quoted)
     expect(injections[0]!.text).not.toContain('[Deleted')
-    expect(injections[0]!.text).not.toContain('message_download_file')
+    expect(injections[0]!.text).not.toContain('download_file')
   })
 
-  it('a pull_agent_inbox_v2 row without file_item_id / file_version / file_blob_id is refused (the database is older than this client)', () => {
+  it('a pull_agent_inbox_v2 row without file_item_id / file_blob_id is refused (the database is older than this client)', () => {
     const row = { chat_id: 'c', id: '10000000-0000-4000-8000-00000000000e', seq: 1, content: 'x', created_at: '2026-10-16T00:00:00Z', client_message_id: null, named_identities: {} }
-    expect(() => unreadRowFromRpc(row)).toThrow('no file_item_id / file_version / file_blob_id')
-    expect(() => unreadRowFromRpc({ ...row, file_item_id: null, file_version: null })).toThrow('database is older than this client')
-    expect(unreadRowFromRpc({ ...row, file_item_id: 'item-1', file_version: 2, file_blob_id: null })).toMatchObject({ fileItemId: 'item-1', fileVersion: 2, fileBlobId: null })
-    expect(unreadRowFromRpc({ ...row, file_item_id: null, file_version: null, file_blob_id: 'blob-1' })).toMatchObject({ fileItemId: null, fileVersion: null, fileBlobId: 'blob-1' })
+    expect(() => unreadRowFromRpc(row)).toThrow('no file_item_id / file_blob_id')
+    expect(() => unreadRowFromRpc({ ...row, file_item_id: null })).toThrow('database is older than this client')
+    expect(unreadRowFromRpc({ ...row, file_item_id: 'item-1', file_blob_id: null })).toMatchObject({ fileItemId: 'item-1', fileBlobId: null })
+    expect(unreadRowFromRpc({ ...row, file_item_id: null, file_blob_id: 'blob-1' })).toMatchObject({ fileItemId: null, fileBlobId: 'blob-1' })
   })
 
   it('a pull_agent_inbox_v2 row carries its client_message_id and the named identities; without them it is refused', () => {
     const row = { chat_id: 'c', chat_kind: 'topic', id: '10000000-0000-4000-8000-00000000000e', seq: 1, content: 'x', created_at: '2026-10-16T00:00:00Z',
-      file_item_id: null, file_version: null, file_blob_id: null }
+      file_item_id: null, file_blob_id: null }
     expect(() => unreadRowFromRpc(row)).toThrow('no client_message_id / named_identities')
     const parsed = unreadRowFromRpc({ ...row, client_message_id: 'group-rules:10000000-0000-4000-8000-00000000000e:set', named_identities: { [AGENT]: { type: 'agent', display_name: ' Claude 1 ', gugu_number: 7 } } })
     expect(parsed.clientMessageId).toBe('group-rules:10000000-0000-4000-8000-00000000000e:set')
@@ -1179,7 +1180,7 @@ describe('P-E4 离线追赶:未读行逐条受理,由队列 drain 合批', () =>
   it('takes the widget identity from the actor-scoped registry projection, not from the historical body', () => {
     const row = { chat_id: 'c', id: 'original', seq: 1, content_type: 'widget',
       content: JSON.stringify({ v: 2, text: 'Counter', app: 'counter', view: 'main', wid: 'another-origin' }),
-      file_item_id: null, file_version: null, file_blob_id: null, client_message_id: null, named_identities: {} }
+      file_item_id: null, file_blob_id: null, client_message_id: null, named_identities: {} }
     expect(unreadRowFromRpc({ ...row, widget_id: 'original' }).widgetId).toBe('original')
     expect(unreadRowFromRpc({ ...row, widget_id: null }).widgetId).toBeNull()
     expect(unreadRowFromRpc(row).widgetId).toBeNull()
@@ -1707,13 +1708,13 @@ describe('三态判决与失败面', () => {
     expect(isSaidInChat(new Error('never pulled'))).toBe(false)
   })
 
-  // #7685 额度/模型类失败是 agent 的状态位，❌ 聊天里的失败行；留成「没说」，由设备命令结果(reply_notice=context)带到界面。
+  // Approved v6: quota/model failures use the same persisted reply as the other service failures.
   it.each([
     "Internal error: You've hit your weekly limit; private trace x123",
     'insufficient_quota',
     'API Error: 400 Model private/deepseek is not available (request id: private-trace)',
     'Selected model is at capacity. Please try a different model.',
-  ])('keeps a quota or model failure out of the chat and leaves it unsaid: %s', async (reason) => {
+  ])('discloses a quota or model failure in the chat without replaying its accepted source: %s', async (reason) => {
     const cloud = seed()
     let fail!: (error: Error) => void
     const completion = new Promise<void>((_, reject) => { fail = reject })
@@ -1726,22 +1727,99 @@ describe('三态判决与失败面', () => {
     const settled = admitted.completion!.catch((error: unknown) => error)
     fail(new Error(reason))
     const thrown = await settled
-    expect(notices).toEqual([])
-    expect(isSaidInChat(thrown)).toBe(false)
+    expect(notices).toHaveLength(1)
+    expect(isSaidInChat(thrown)).toBe(true)
     expect((thrown as Error).message).toBe(reason)
     expect(cloud.markReadCalls).toHaveLength(1)
   })
 
-  it('[positive control] still says a non-quota failure in the chat', async () => {
+  it.each([
+    // The gateway's HTTP 400 response as carried in the accepted turn's error message.
+    ['{"error":{"message":"咕咕积分不足。充值或开通会员后再发一次，或等下个周期额度刷新。","type":"invalid_request_error","param":"","code":"credits_exhausted"}}', 'quota'],
+    ['HTTP 403 POST /v1/responses: Not enough quota to pre-consume for this request: 积分 0.038526 remaining, 积分 0.268432 required', 'quota'],
+    ['Not enough quota to pre-consume for this request', 'quota'],
+    ['积分 0.038526 remaining, 积分 0.268432 required', 'quota'],
+    ['HTTP 403 Forbidden', 'authentication'],
+    ['HTTP 403 Forbidden: 积分 2 remaining, 积分 1 required', 'authentication'],
+    ['HTTP 403 Forbidden: 积分 1 remaining, 积分 1 required', 'authentication'],
+    ["HTTP 429 rate_limit_error: You've hit your 5-hour limit · resets 5:40am", 'quota'],
+    ["rate_limit: You’ve hit your limit · resets 8am", 'quota'],
+    ['HTTP 429 {"error":{"type":"usage_limit_reached","message":"Usage limit reached"}}', 'quota'],
+    ['HTTP 402 {"error":{"code":"quota_exceeded","message":"You have no quota"}}', 'quota'],
+    ['HTTP 429 {"error":{"status":"RESOURCE_EXHAUSTED","details":[{"reason":"QUOTA_EXHAUSTED"}]}}', 'quota'],
+    ['HTTP 429 You have exhausted your daily quota on this model.', 'quota'],
+    ["HTTP 429: You've hit your weekly limit · resets Sunday", 'weeklyQuota'],
+    ['HTTP 429 Quota exceeded for metric generate_content_requests per minute.', 'rateLimited'],
+    ['HTTP 429 {"error":{"status":"RESOURCE_EXHAUSTED","details":[{"reason":"RATE_LIMIT_EXCEEDED"}]}}', 'rateLimited'],
+    ['HTTP 429 {"error":{"status":"RESOURCE_EXHAUSTED"}}', 'rateLimited'],
+    ['{"error":{"code":429}}', 'rateLimited'],
+    ['code=429', 'rateLimited'],
+    ['HTTP 429 per-model throttle: rateLimitType=five_hour, status=allowed_warning', 'rateLimited'],
+    ['HTTP 429 account window: rateLimitType=seven_day_sonnet, status=rejected', 'weeklyQuota'],
+    ['HTTP 429 Too Many Requests: exceeded token rate limit', 'rateLimited'],
+  ])('discloses the classified reason for a rejected model request: %s', async (message, reason) => {
     const cloud = seed()
     const notices: Array<{ reason: string }> = []
     const { deps } = makeDeps(cloud, {
-      inject: async () => ({ verdict: 'accepted', completion: Promise.reject(new Error('HTTP 429 too many requests')) }),
+      inject: async () => ({ verdict: 'accepted', completion: Promise.reject(new Error(message)) }),
       postDisclosure: async (input) => { notices.push(input) },
     })
     const admitted = await pullAgentInbox(AGENT, deps)
     expect(isSaidInChat(await admitted.completion!.catch((error: unknown) => error))).toBe(true)
-    expect(notices).toEqual([expect.objectContaining({ reason: 'rateLimited' })])
+    expect(notices).toEqual([expect.objectContaining({ reason })])
+  })
+
+  const resetSeconds = Date.parse('2026-12-03T01:50:00+08:00') / 1000
+  it.each([
+    ['Claude Code', { errorKind: 'rate_limit', apiErrorType: 'rate_limit_error', apiError: 'usage_limit_reached', rateLimitType: 'five_hour', status: 'rejected', resetsAt: resetSeconds }],
+    ['Codex', { error: 'usage_limit_reached', resets_at: resetSeconds }],
+    ['Gemini', { reason: 'QUOTA_EXHAUSTED', quotaResetTimeStamp: '2026-12-03T01:50:00+08:00' }],
+  ])('keeps the %s quota reason and its reset on the persisted chat row', async (_engine, data) => {
+    const cloud = seed()
+    const written: ReturnType<typeof deliveryDisclosureMessage>[] = []
+    const message = errorDetail({ name: 'RequestError', message: 'HTTP 429 Too Many Requests', data })
+    const { deps } = makeDeps(cloud, {
+      inject: async () => ({ verdict: 'accepted', completion: Promise.reject(new Error(message)) }),
+      postDisclosure: async input => { written.push(deliveryDisclosureMessage(input)) },
+    })
+    const admitted = await pullAgentInbox(AGENT, deps)
+    await admitted.completion!.catch(() => {})
+    expect(written).toHaveLength(1)
+    expect(parseSystemNotice(written[0]!)).toEqual({ kind: 'turn-failure', reason: 'quota' })
+    expect(written[0]!.content).toContain('Quota resets at 2026-12-02T17:50:00.000Z')
+    expect(written[0]!.content).not.toContain('HTTP 429')
+  })
+
+  it.each([
+    ['HTTP 429 Retry-After: 30', 'rateLimited'],
+    ['HTTP 429 apiError=usage_limit_reached, resetsAt=1796233800bad', 'quota'],
+  ])('does not publish a reset time without a provider reset instant: %s', async (message, reason) => {
+    const written = vi.fn()
+    const { deps } = makeDeps(seed(), {
+      inject: async () => ({ verdict: 'accepted', completion: Promise.reject(new Error(message)) }),
+      postDisclosure: async input => { written(deliveryDisclosureMessage(input)) },
+    })
+    const admitted = await pullAgentInbox(AGENT, deps)
+    await admitted.completion!.catch(() => {})
+    const row = written.mock.calls[0]?.[0]
+    expect(parseSystemNotice(row)).toEqual({ kind: 'turn-failure', reason })
+    expect(row.content).not.toContain('Quota resets at')
+  })
+
+  it.each([{ named: null }, { named: [AGENT] }, { named: ['*'] }])('keeps the source reference and only addresses its explicitly named human author: $named', async ({ named }) => {
+    const cloud = seed()
+    cloud.rows[0]!.toUserIds = named ? [...named] : null
+    const notices: Array<Parameters<NonNullable<AgentInboxReaderDeps['postDisclosure']>>[0]> = []
+    const { deps } = makeDeps(cloud, {
+      inject: async () => ({ verdict: 'accepted', completion: Promise.reject(new Error('HTTP 429 too many requests')) }),
+      postDisclosure: async row => { notices.push(row) },
+    })
+    const admitted = await pullAgentInbox(AGENT, deps)
+    await admitted.completion!.catch(() => {})
+    expect(notices[0]!.sourceMessageIds).toEqual([cloud.rows[0]!.id])
+    expect(notices[0]!.notifyUserIds).toEqual(named ? [HUMAN] : [])
+    expect(cloud.markReadCalls).toHaveLength(1)
+    expect((await pullAgentInbox(AGENT, deps)).injected).toBe(0)
   })
 
   // Owner 11-30 (「失败不就是失败, 和有没有回复有毛线关系」): a turn that failed is said as failed in its chat, though the

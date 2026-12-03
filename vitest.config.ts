@@ -424,6 +424,9 @@ export default defineConfig({
             // #6264 浏览器页里的 SSH 提问卡(SshPromptCard)经 ui/Field 引了它:PR#6504 CI 原文同上
             //   ✨ new dependencies optimized: @base-ui/react/field → reloading → 5818 / 5846 整个文件挂不上行。
             '@base-ui/react/field',
+            // The model import form uses the shared provider combobox; discover it before tests mount React.
+            '@base-ui/react/autocomplete',
+            '@base-ui/react/combobox',
             // #6325 会话页投递卡的头像投影经 @/lib/identityFace 引了 DiceBear(没上传头像时的生成脸)。
             // CI 冷缓存上它跑到一半才被发现 ⇒ 预构建 + 整页重载 ⇒ 两份 React,5818 整个文件 Invalid hook call、行永远挂不上。
             '@dicebear/core',
@@ -436,6 +439,7 @@ export default defineConfig({
             // #6699 表格全屏浮层 × 窗口 chrome 的几何判据:Streamdown 本身 + 真 WindowControls(标题栏行的菜单栏 / 菜单 / 图标钮)。
             'streamdown',
             '@base-ui/react/menubar',
+            '@base-ui/react/combobox',
             '@base-ui/react/menu',
             '@base-ui/react/button',
             // #6908 手机弹层几何判据挂真 MemberProfileCard,它引了分享海报(SharePosterDialog → qrcode)。CI 原文:

@@ -7,10 +7,7 @@ import {
   type SessionTimeline,
 } from '@gugu/session-core/session-record';
 import { log } from '@main/lib/logger';
-import {
-  pruneTimelineArchives,
-  timelineArchiveFile,
-} from './archive-store';
+import { timelineArchiveFile } from './archive-store';
 import { createFoldClient, type FoldClient } from './fold-client';
 import { readSessionRow } from './session-rows';
 import { countTurnHandover } from './turn-handovers';
@@ -41,7 +38,7 @@ export type SessionTimelineFactory = (input: {
  * 真开一份时间线的那一刻才加载。
  */
 const defaultTimelineFactory: SessionTimelineFactory = async ({ locator, journal, conversationId: sessionId, answerableQuestions, readMode, parentLineage, onError }) => {
-  const { createSessionRecordSource, createSessionTimeline, emptyRecordSource } = await import(
+  const { createSessionRecordSource, createSessionTimeline, emptyRecordSource, readRecordImage } = await import(
     '@gugu/session-core/session-record'
   );
   const own = locator ?? journal;
@@ -53,6 +50,7 @@ const defaultTimelineFactory: SessionTimelineFactory = async ({ locator, journal
   const source = locator ? createSessionRecordSource(locator, { readMode, parentLineage }) : emptyRecordSource(own);
   const timeline = await createSessionTimeline(source, {
     onError,
+    readRecordImage,
     sessionId,
     ...(pty && locator ? { hostTurnEnds: ptyTurnEnds(sessionId, locator.providerSessionId) } : {}),
     archive,
@@ -93,15 +91,14 @@ async function foldedArchive(input: { locator: SessionRecordLocator; sessionId: 
   const checkpoint = timelineArchiveFile(input.sessionId);
   if (!checkpoint) return null;
   try {
-    const archive = await (foldClient ??= createFoldClient((message, detail) => log.warn(message, detail))).fold({
+    return await (foldClient ??= createFoldClient((message, detail) => log.warn(message, detail),
+      (message, detail) => log.info(message, detail))).fold({
       locator: input.locator,
       sessionId: input.sessionId,
       checkpoint,
       ...(input.parentLineage ? { parentLineage: input.parentLineage } : {}),
       ...(input.answerableQuestions ? { answerableQuestions: true } : {}),
     });
-    void pruneTimelineArchives();
-    return archive;
   } catch (error) {
     log.warn('sessionTimeline: fold thread failed; folding on the main thread', { sessionId: input.sessionId, error: String(error) });
     return null;

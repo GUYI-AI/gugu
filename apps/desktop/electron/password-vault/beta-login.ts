@@ -1,12 +1,12 @@
 import { randomUUID } from 'node:crypto'
 import type { WebContents } from 'electron'
-import { log } from '../sessionpage/host-api/password-vault'
+import { browserWebContentsRegistry as browsers } from '../sessionpage/host-api/password-vault'
+import { log } from '../sessionpage/host-api/password-vault-log'
 import { anySignal } from '@gugu/core/shared/anySignal'
 import { passwordGrantLevel, type PasswordApproval, type PasswordExtraValue, type PasswordItem } from '@gugu/core/shared/passwordBetaProtocol'
 import type { GuguMcpContext } from '../acp-engine-utils'
 import { passwordNativeMcpIdentity } from '../mcp/password-native-identity'
 import type { createBetaPasswordAccess } from '../permissions/password-beta-access'
-import { browserWebContentsRegistry as browsers } from '../sessionpage/host-api/password-vault'
 import { credentialBindingMatches } from './credential/credential-binding'
 import { createCredentialExecution } from './credential/credential-execution'
 import { AgentPageFill, type AgentPageReview } from './credential/vault-agent-page-fill'
@@ -159,7 +159,8 @@ export class BetaPasswordLogin {
         },
       }, port, signal)
       // A secret value in an ordinary input can be shown again by the page: the person sees that on the card.
-      const exposed = resolved.names.filter((_name, index) => resolved.secret[index] && !review.passwordInputs[index])
+      const plain = resolved.secret.map((secret, index) => secret && !review.passwordInputs[index])
+      const exposed = resolved.names.filter((_name, index) => plain[index])
       target = { loginSurfaceId: randomUUID(), loginSurfaceEpoch: randomUUID(), documentId: review.documentId, frameId: review.frameId,
         formFingerprint: randomUUID(), origin, accountId: identity.ownerId, installationId: installation.value.installationId,
         agentId: identity.subjectId, sessionId: identity.sessionId, browserId,
@@ -171,15 +172,14 @@ export class BetaPasswordLogin {
       assertCurrent()
       const view = await execution.request(target, randomUUID())
       binding = Object.freeze({ ...target, requestId: view.requestId, useId: view.useId })
-      const missing = resolved.sources.includes('missing')
       // An Agent already allowed on the credential is not asked, on its own websites and into inputs that keep a secret
       // hidden, when nothing is missing. Everyone else, and anything else, sees the card.
-      const granted = !!item && !!passwordGrantLevel(item.grants, subjects) && !elsewhere && !exposed.length && !missing
+      const granted = !!item && !!passwordGrantLevel(item.grants, subjects) && !elsewhere && !exposed.length && !resolved.sources.includes('missing')
       // 「记住」 has something to do when a value is typed or given, or when the Agent may be allowed for next time.
-      const keeps = resolved.sources.some(value => value !== 'saved')
-      const remember = !subjects.length ? (keeps ? 'keep' : undefined) : exposed.length ? (keeps ? 'keep' : undefined) : 'auto'
+      const canRememberAgent = subjects.length > 0 && !exposed.length
+      const remember = canRememberAgent ? 'auto' : resolved.sources.some(value => value !== 'saved') ? 'keep' : undefined
       attempt = { binding, execution, contents: source, page, fills, review, completed: false, result: 'pending', login: review.passwordInputs.some(Boolean),
-        ...(subjects.length && !exposed.length ? { subject: subjects[0] } : {}), sources: resolved.sources, names: resolved.names, secret: resolved.secret,
+        ...(canRememberAgent ? { subject: subjects[0] } : {}), sources: resolved.sources, names: resolved.names, secret: resolved.secret,
         plan: Object.freeze({ values: Object.freeze(resolved.values), elsewhere, typed: Object.freeze([...resolved.given]), ...(item ? {} : { transient: true }) }), view: {
         requestId: view.requestId, origin, agent: identity.subjectId, ...presentation, sessionId: identity.sessionId,
         deviceId: this.host.deviceId, maskedAccount: item?.maskedAccount ?? '', expiresAt: view.requestExpiresAt, fields: resolved.names,
@@ -187,7 +187,7 @@ export class BetaPasswordLogin {
         ...(elsewhere ? { elsewhere: true } : {}), ...(exposed.length ? { exposed } : {}),
         fills: resolved.names.map((value, index) => ({ value, key: keyOf(resolved.values[index]!, index), input: review.labels[index]!, source: resolved.sources[index]!,
           ...(resolved.given[index] !== undefined ? { given: resolved.given[index] } : {}), ...(resolved.secret[index] ? { secret: true } : {}),
-          ...(resolved.secret[index] && !review.passwordInputs[index] ? { plain: true } : {}) })), ...(remember ? { remember } : {}) } }
+          ...(plain[index] ? { plain: true } : {}) })), ...(remember ? { remember } : {}) } }
       this.attempts.set(view.requestId, attempt)
       registered = attempt
       if (!granted) await openPasswordRequest(attempt.view)

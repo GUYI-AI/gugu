@@ -1,7 +1,7 @@
 import type { ChatComposerProps, MentionItem } from '@gugu/session-ui/react/components';
 import { Avatar } from '@/components/Avatar';
 import { useAvatarIdentity } from '@/lib/avatarIdentity';
-import { loadLocalAgentCreationTools, type LocalAgentCreationTool } from '@/lib/agentCreationTools';
+import { loadLocalAgentCreationTools, type LocalAgentCreationTool } from '../../../../lib/agents/agentCreationTools';
 import { replica, useReplica } from '@/lib/replica';
 import { platform } from '@/platform';
 import { events } from '@renderer/lib/ipc';
@@ -18,7 +18,7 @@ function MentionAvatar({ id, name, role }: { id: string; name: string; role?: Me
 }
 
 /** The agent tools this computer can create agents with (web and mobile have the static catalog). */
-export const agentCreationTools = replica({
+const agentCreationTools = replica({
   name: 'agentCreationTools',
   scope: 'device',
   read: () => loadLocalAgentCreationTools(platform),

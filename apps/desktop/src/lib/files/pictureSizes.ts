@@ -5,9 +5,9 @@
  * makes it the newest). An entry is a key and two numbers: the whole index stays well under 200 KB.
  */
 const KEY = 'gugu.picture-sizes.v1'
-export const PICTURE_SIZES_MAX = 2000
+const PICTURE_SIZES_MAX = 2000
 
-export type PictureSize = { width: number; height: number }
+type PictureSize = { width: number; height: number }
 let sizes: Map<string, [number, number]> | null = null
 
 function index(): Map<string, [number, number]> {

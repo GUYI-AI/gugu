@@ -27,7 +27,6 @@ interface GroupDetailsMainProps {
   onOpenPage: (page: 'members' | 'announcement' | 'manage') => void
   onOpenText: (page: 'rules' | 'description') => void
   onClose: () => void
-  onClearMessages: () => Promise<void>
   onSetNotificationLevel: (level: NotificationLevel) => Promise<void>
   onTogglePinned: (pinned: boolean) => Promise<void>
   /** null: this viewer can neither leave nor dissolve it. */
@@ -67,7 +66,7 @@ export function GroupDetailsMain(props: GroupDetailsMainProps) {
         {props.manager && settings ? <DetailsRow icon={<Shield />} label={t('group.settings.manage')} testId="group-settings-manage" chevron onClick={() => props.onOpenPage('manage')} /> : null}
       </DetailsList>
       <DetailsGroupTitle>{t('group.settings.sectionChat')}</DetailsGroupTitle>
-      <ChatManagementActions activeChat={chat} appearance="details" onClose={props.onClose} onClearMessages={props.onClearMessages}
+      <ChatManagementActions activeChat={chat} appearance="details"
         onSetNotificationLevel={props.onSetNotificationLevel} onTogglePinned={props.onTogglePinned} />
       {exit ? exit.confirming ? (
         <div className="mt-2 px-1">

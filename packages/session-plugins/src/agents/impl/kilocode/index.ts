@@ -37,7 +37,7 @@ const HOT_SETTING = {
   recovery: 'none',
 } as const;
 
-export const plugin = definePlugin(
+const plugin = definePlugin(
   {
     id: 'kilocode',
     name: 'Kilo',

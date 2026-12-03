@@ -122,11 +122,9 @@ export async function createHarnessConnection(input: CreateHarnessConnection): P
   if (vendor ? !input.apiKey : input.apiKey) throw new Error(vendor ? 'An API key is required' : 'Account sign-in cannot include API credentials');
   const id = randomUUID();
   const name = input.name || `${pluginRegistry.get(input.providerId)!.metadata.name} ${(await listHarnessConnections(input.providerId)).length}`;
-  if (isAccountProvider(input.providerId)) {
-    if (input.providerId === 'codex') await ensureCodexVault(vaultRoot('codex', id));
-    else await ensureClaudeVault(vaultRoot('claude', id));
-  }
-  if (input.providerId === 'antigravity') await ensureAntigravityVault(antigravityVaultRoot(id), antigravityManagedRoot());
+  if (input.providerId === 'codex') await ensureCodexVault(vaultRoot('codex', id));
+  else if (input.providerId === 'claude') await ensureClaudeVault(vaultRoot('claude', id));
+  else if (input.providerId === 'antigravity') await ensureAntigravityVault(antigravityVaultRoot(id), antigravityManagedRoot());
   await registry.upsertAccount({
     providerId: namespace(input.providerId), accountId: id,
     ...(vendor ? { secret: input.apiKey } : {}),
@@ -444,9 +442,9 @@ export async function sessionHarnessConnectionId(sessionId: string | undefined):
   const custom = customModelRefFromOption(row.config?.model);
   if (custom) return custom.connectionId;
   // Subscription sessions follow the current default; custom-model sessions are handled above.
-  if (row.provider === 'antigravity') return await registry.getDefaultAccountId(namespace(row.provider)) ?? 'native';
-  if (row.provider === 'codex' || row.provider === 'claude') return defaultConnectionId(row.provider);
-  if (row.provider && vendorKeyOf(row.provider)) return (await registry.getDefaultAccountId(namespace(row.provider))) ?? 'native';
+  const { provider } = row;
+  if (provider === 'codex' || provider === 'claude') return defaultConnectionId(provider);
+  if (provider && (provider === 'antigravity' || vendorKeyOf(provider))) return await registry.getDefaultAccountId(namespace(provider)) ?? 'native';
   return 'native';
 }
 

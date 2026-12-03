@@ -22,7 +22,7 @@ function section(startMarker: string, endMarker: string, source = main): string 
 type Action = (auth: unknown, context: unknown, action: unknown, signal: AbortSignal) => Promise<unknown>
 
 function dispatchHost() {
-  const state = section('const { run: runLocalSessionAction,', 'let crossMachineRequester:')
+  const state = section('const { run: runLocalSessionAction,', '\n', main)
   const helper = compile(readFileSync(new URL('local-session-actions.ts', electron), 'utf8'))
   const createLocalSessionActionPort = runInNewContext(`${helper}\nexports.createLocalSessionActionPort`, {
     exports: {}, require: () => ({}),
@@ -51,6 +51,44 @@ function addressHost() {
 }
 
 describe('local session dispatch readiness', () => {
+  it('keeps identity and timeout on phone file chunks and asks for a grant only on the first call', async () => {
+    const input = { id: 'photo' }
+    const signal = new AbortController().signal
+    const transfer = { ok: true, file: 'local-photo' }
+    const first = { ok: true, offset: 0 }
+    const call = vi.fn().mockResolvedValueOnce(first).mockResolvedValueOnce({ ok: true, offset: 4 })
+    const receivePhoneDeviceFile = vi.fn(async ({ read }: { read: (args: unknown) => Promise<unknown> }) => {
+      await read({ ...input, offset: 4 })
+      return transfer
+    })
+    const imports: Record<string, unknown> = {
+      path: { join: (...parts: string[]) => parts.join('/') },
+      '@gugu/core': { resolveGuguHome: () => '/data' },
+      './activity-summary-query': { createActivitySummaryQuery: () => vi.fn() },
+      './phone-device-file': { receivePhoneDeviceFile },
+      './device-action-results': { hoistDevicePictures: (value: unknown) => value },
+    }
+    const helper = compile(readFileSync(new URL('local-session-actions.ts', electron), 'utf8'))
+    const dispatcher = runInNewContext(`${helper}\nexports.createLocalSessionActionDispatcher`, {
+      exports: {}, process: { env: {} }, require: (name: string) => imports[name] ?? {},
+    })({
+      remoteCaller: async () => ({ agentUserId: 'agent', name: 'Caller' }),
+      deviceActionCaller: () => ({ call }),
+    }) as Action
+    await expect(dispatcher({ userId: 'owner' }, { sessionId: 'session' }, {
+      action: 'device_call', name: 'photos.read', device: 'phone', args: input, timeout_ms: 7000,
+    }, signal)).resolves.toBe(transfer)
+    const request = { deviceId: 'phone', action: 'photos.read', timeoutMs: 7000, caller: { agent_user_id: 'agent', name: 'Caller' }, signal }
+    const askGrant: unknown = expect.any(Function)
+    expect(call.mock.calls).toEqual([
+      [{ ...request, args: { ...input, _phone_file_transport: 1 }, askGrant }],
+      [{ ...request, args: { ...input, offset: 4, _phone_file_transport: 1 } }],
+    ])
+    expect(receivePhoneDeviceFile).toHaveBeenCalledWith(expect.objectContaining({
+      first, args: input, root: '/data/device-reads/session', signal,
+    }))
+  })
+
   it('throws before wiring and after teardown, while passing all action inputs unchanged when installed', async () => {
     const host = dispatchHost()
     const run = vi.fn(async () => 'accepted')

@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
 import { useDevicesStore } from '../../store/devicesContext'
-import { listedSession, useLiveDeviceSessions } from '../../session/shared/remote-sessions/session-directory'
+import { listedSession, useLiveDeviceSessions } from '../../session/renderer/lib/remote-sessions/session-directory'
 import { sessionTimelinePage } from './sessionTimelinePageRegistry'
 
 /**

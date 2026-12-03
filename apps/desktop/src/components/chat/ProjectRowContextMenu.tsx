@@ -2,7 +2,7 @@ import type { ReactNode } from 'react'
 import { useRowContextMenu } from '../../hooks/useRowContextMenu'
 import { useChatSummaries } from '../../lib/chatSummariesBridge'
 import { requestShellChatAction } from '../../lib/sidebarChatsBridge'
-import { chatsInReadScope, hasUnreadInRows } from '../../session/shared/conversation-row-menu'
+import { chatsInReadScope, hasUnreadInRows } from '@renderer/lib/conversation-row-menu'
 import { ConversationRowContextMenu } from './ConversationRowContextMenu'
 
 /** Projects use the shell's existing chat projection/action channel across the two React roots. */

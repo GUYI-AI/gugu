@@ -1,4 +1,4 @@
-import { chmodSync, existsSync, linkSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, linkSync, rmSync, writeFileSync } from 'node:fs'
 
 import { cachedFixtureExecutable } from './cachedFixtureExecutable'
 
@@ -76,7 +76,7 @@ esac
 `
 
 /** 桩正文落在可执行文件旁边,后缀由蹦床写死。 */
-export const FIXTURE_BODY_SUFFIX = '.body'
+const FIXTURE_BODY_SUFFIX = '.body'
 
 /**
  * 在 `path` 放一个可执行桩,正文为 `body`(bash,无需 shebang)。返回 `path`。
@@ -98,9 +98,4 @@ export function fixtureExecutable(path: string, body: string): string {
     chmodSync(path, 0o755)
     return path
   }
-}
-
-/** 判断某个桩是不是走了蹦床(用于自检与测试)。 */
-export function fixtureExecutableHasBody(path: string): boolean {
-  return existsSync(`${path}${FIXTURE_BODY_SUFFIX}`)
 }

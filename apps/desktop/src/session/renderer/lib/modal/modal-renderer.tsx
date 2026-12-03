@@ -5,10 +5,10 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { modalRegistry, type ModalRegistryEntry } from '@renderer/app/modal-registry';
 import { UiPortalContainerProvider, useUiPortalContainer } from '@gugu/session-ui/react/primitives';
 import { Dialog, DialogOverlay, DialogPortal } from '@renderer/lib/ui/dialog';
+import { DialogSurface } from '@/components/ui/Dialog';
 import { cn } from '@renderer/utils/utils';
 import { modalStore } from './modal-store';
 import { noteOverlayRequest } from '@/lib/localRendererDiagnostics';
-import { useOverlayOcclusionProbe } from '@/lib/overlayOcclusion';
 import { DIALOG_SCROLL_BODY, MODAL_POPUP_CLASS, MODAL_POSITION_CLASSES, MODAL_SIZE_CLASSES } from './modal-chrome';
 import { ModalSurfaceProvider } from './modal-surface';
 
@@ -90,8 +90,6 @@ export const ModalRenderer = observer(function ModalRenderer() {
   };
 
   const popupRef = useRef<HTMLDivElement>(null);
-  const probe = useOverlayOcclusionProbe('session-modal');
-  const popupProbeRef = useCallback((el: HTMLDivElement | null) => { popupRef.current = el; probe(el); }, [probe]);
 
   // Restore focus to the element captured by modalStore.setModal when the modal closes.
   useEffect(
@@ -124,8 +122,9 @@ export const ModalRenderer = observer(function ModalRenderer() {
     <Dialog key={portal.revision} open={modalStore.isOpen} onOpenChange={handleOpenChange}>
       <DialogPortal container={portalContainer}>
         <DialogOverlay />
-        <DialogPrimitive.Popup
-          ref={popupProbeRef}
+        <DialogSurface
+          ref={popupRef}
+          probeOwner="session-modal"
           finalFocus={false}
           initialFocus={initialFocus}
           data-slot="dialog-content"
@@ -152,7 +151,7 @@ export const ModalRenderer = observer(function ModalRenderer() {
               {DisplayComponent && displayArgs ? <DisplayComponent key={lastRequestRef.current} {...displayArgs} /> : null}
             </ModalSurfaceProvider>
           </UiPortalContainerProvider>
-        </DialogPrimitive.Popup>
+        </DialogSurface>
       </DialogPortal>
     </Dialog>
   );

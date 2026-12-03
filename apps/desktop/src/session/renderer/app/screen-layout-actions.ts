@@ -1,17 +1,17 @@
 import { comparer, observable, reaction, runInAction, when } from 'mobx';
 import { onViewStateAccount, readViewState, takeLegacyLocalStorageForAccount, writeViewState, type ViewPanel } from '@/lib/viewStateTable';
-import { appPlacementStore } from '@renderer/features/extensions/app-placement-store';
+import { appPlacementStore } from '@renderer/features/apps/app-placement-store';
 import type { PaneEdge } from '@renderer/features/tabs/pane-layout-tree';
 import { toast } from '@renderer/lib/hooks/use-toast';
 import { appState, sidebarStore } from '@renderer/lib/stores/app-state-ref';
 import { translateSessionMessage } from '@renderer/localization/locale-store';
-import { peekInstalledAppsTracked } from '@renderer/features/extensions/installed-extensions';
+import { peekInstalledAppsTracked } from '@renderer/features/apps/installed-apps';
 import { getSessionPageStore } from '@renderer/features/sessions/stores/session-selectors';
 import { openSessionInSessionWhenReady } from '@renderer/features/sessions/open-session-in-session';
 import { cancelComposerVerb, sessionDispatchDraftKey } from '@renderer/features/sessions/composer-verb-tag';
 import { MIN_PANE_HEIGHT_PX, MIN_PANE_WIDTH_PX, type PaneLayoutStore } from '@renderer/features/tabs/pane-layout-store';
 import { minExtent, paneExtent, removePane } from '@renderer/features/tabs/pane-layout-tree';
-import { auxWindows, type AuxImageContent, type AuxWindowBounds, type TabWindowHome } from './aux-windows';
+import { isBlockWindow, auxWindows, type AuxImageContent, type AuxWindowBounds, type TabWindowHome } from './aux-windows';
 import { readChatSummaries } from '@/lib/chatSummariesBridge';
 import { readComposerVerb, setComposerVerb } from '@/lib/composerVerbBridge';
 import { accountProjectsStore } from '@renderer/features/projects/stores/account-projects-store';
@@ -22,6 +22,7 @@ import { groupParticipantPanes } from '@renderer/features/chats/group-participan
 import { chatViewOf, homeRoomOfContent, roomListsSession, roomOfEntry } from '@renderer/features/sidebar/inner-sidebar-scope';
 import { tabFullscreen } from '@renderer/features/tabs/tab-fullscreen';
 import { dropShapeOf, hideDropHighlight, showDropHighlight, type DropShape } from '@renderer/lib/drop-highlight';
+import { focusConversationWindow } from './focus-conversation-window';
 
 export { isScreenView };
 
@@ -152,9 +153,9 @@ function forgetChatOnScreen(chatId: string): void {
   if (navigation.currentViewId === 'chat' && asked?.chatId === chatId) navigation.navigate('home');
 }
 
-/** The groups this screen shows: a conversation's block, or a project's block (its group). */
+/** The groups drawn in the main screen or a standalone window. */
 function groupsOnScreen(): string[] {
-  return [...screenLayout.blocks.values()].flatMap((block) => {
+  return [...screenLayout.blocks.values(), ...[...auxWindows.windows.values()].map(({ content }) => content)].flatMap((block) => {
     if (block.kind === 'chat') return [block.chatId];
     const chatId = block.kind === 'project' ? accountProjectsStore.projectOfLocal(block.projectId)?.chatId : undefined;
     return chatId ? [chatId] : [];
@@ -231,8 +232,27 @@ function showNavigationBlock(content: ScreenBlockContent | undefined): void {
 export function raiseWindowOf(content: ScreenBlockContent): boolean {
   const windowed = auxWindows.windowOf(content);
   if (!windowed) return false;
-  if (auxWindows.focusedWindowId !== windowed.id) windowed.handle?.focus();
+  if (windowed.handle) focusConversationWindow(windowed.handle);
   return true;
+}
+
+/** A click inside a pop-out changes that window; content already drawn elsewhere is raised there. */
+export function showInWindow(windowId: string, content: Extract<WindowableContent, { kind: 'chat' | 'session' }>): void {
+  const target = auxWindows.windows.get(windowId);
+  if (!target) return; // The originating window may have closed while a session was being prepared.
+  const existing = auxWindows.windowOf(content);
+  if (existing) {
+    if (existing.handle) focusConversationWindow(existing.handle);
+    return;
+  }
+  const onMain = blockOf(content);
+  if (onMain) {
+    focusScreenBlock(onMain);
+    focusConversationWindow(window);
+    return;
+  }
+  screenLayout.release(content);
+  auxWindows.update(windowId, content);
 }
 
 /** 摆出一样东西,算在它该在的那一行入口下(entryFor):切走时这一屏记在那行名下,再点那行回到这里。 */
@@ -445,16 +465,17 @@ export function showOnScreen(content: ScreenBlockContent): void {
  * 回到群本身(群标题、已经在这个群的屏里再点它那一行):这个群名下记着的那一屏(从群里点开的私聊、智能体)不要了,
  * 群单独一屏;正在群里建的智能体也退出来,回到群聊。
  */
-export function navigateToGroupRoot(chatId: string, beside = false): void {
+export function navigateToGroupRoot(chatId: string, beside = false, windowId?: string): void {
   // The group itself is its timeline: an agent being created there (drawn in the timeline's place) is left the way its
   // composer tag's × leaves it, typed words handed back to the group composer.
   cancelComposerVerb(chatId, sessionDispatchDraftKey(chatId));
-  showGroupOnScreen(chatId, beside);
+  showGroupOnScreen(chatId, beside, windowId);
 }
 
 /** The group alone on the screen, whatever its block shows now (creating an agent in it lands here and stays creating). */
-export function showGroupOnScreen(chatId: string, beside = false): void {
+export function showGroupOnScreen(chatId: string, beside = false, windowId?: string): void {
   const root: ScreenBlockContent = { kind: 'chat', chatId };
+  if (windowId) return showInWindow(windowId, root);
   if (raiseWindowOf(root)) return;
   if (beside) return showBesideOnScreen(root);
   tabFullscreen.exit();
@@ -552,7 +573,17 @@ export function takeAppOffScreen(tabKind: string): void {
  * 已经在窗里 = 把那扇窗提到前面。
  * `at`:拖到窗口外松手的那一点(屏幕坐标),新窗开在那里。
  */
-export function openInWindow(content: WindowableContent, at?: { screenX: number; screenY: number }): void {
+export function openInWindow(content: WindowableContent, at?: { screenX: number; screenY: number }, fromWindowId?: string): void {
+  const existing = auxWindows.windowOf(content);
+  // The two clicks have already opened this row inside its originating window. Detach it from there,
+  // leaving that window at its entry when the entry is not already drawn elsewhere.
+  if (existing && existing.id === fromWindowId && isBlockWindow(existing.entry) && contentKey(existing.entry) !== contentKey(content)) {
+    const entry = existing.entry;
+    if (!auxWindows.windowOf(entry) && !blockOf(entry)) auxWindows.update(existing.id, entry);
+    else auxWindows.remove(existing.id);
+    auxWindows.add(content, at);
+    return;
+  }
   if (raiseWindowOf(content)) return;
   const blockId = blockOf(content);
   // 它在收起来的组里(左边那行右键「在新窗口打开」):从那组拿出来 —— 一条会话只在一处。

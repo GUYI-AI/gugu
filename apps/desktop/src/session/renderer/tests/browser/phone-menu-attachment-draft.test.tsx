@@ -73,7 +73,7 @@ async function pick(kind: 'file' | 'photo', names: string[]) {
 }
 
 async function removeFirst() {
-  const remove = tiles()[0]!.querySelector<HTMLButtonElement>('button[aria-label]')!
+  const remove = tiles()[0]!.querySelector<HTMLButtonElement>('[data-slot="composer-attachment-remove"]')!
   expect(remove).not.toBeNull()
   await act(async () => remove.click())
 }

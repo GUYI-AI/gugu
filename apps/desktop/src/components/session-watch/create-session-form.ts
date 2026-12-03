@@ -77,7 +77,7 @@ export function harnessBlockReason(
  */
 export function defaultSelection(options: SessionpageSessionCreateOptions): CreateSelection {
   const usable = options.harnesses.filter(harnessUsable)
-  const harness = PREFERRED_SESSION_PROVIDERS.map((id) => usable.find((h) => h.id === id)).find(Boolean) ?? usable[0] ?? null
+  const harness = PREFERRED_SESSION_PROVIDERS.map((id) => usable.find((h) => h.id === id)).find(Boolean) ?? usable.at(0)
   return {
     harness: harness?.id ?? null,
     model: null,

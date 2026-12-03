@@ -144,7 +144,7 @@ interface GqlPrNode {
     owner: { login: string };
   } | null;
   baseRepository: { url: string } | null;
-  labels: { nodes: Array<{ name: string; color: string }> };
+  labels: { nodes: Array<{ name: string; color?: string | null }> };
   assignees: { nodes: GqlUser[] };
   reviewDecision: string | null;
 }
@@ -159,7 +159,7 @@ interface GqlCheckRunNode {
   completedAt: string | null;
   checkSuite: {
     app: { name: string; logoUrl: string } | null;
-    workflowRun: { workflow: { name: string } } | null;
+    workflowRun: { workflow?: { name: string } | null } | null;
   } | null;
 }
 
@@ -405,7 +405,7 @@ class PrSyncEngine {
         }
 
         const lastUpdatedAt =
-          batch[batch.length - 1]?.updatedAt ?? existing?.lastUpdatedAt ?? new Date().toISOString();
+          batch.at(-1)?.updatedAt ?? existing?.lastUpdatedAt ?? new Date().toISOString();
         const done = !pageInfo.hasNextPage || synced >= PR_SYNC_MAX_COUNT;
 
         await this.kv.set(`fullsync:${repositoryUrl}`, {
@@ -712,7 +712,7 @@ class PrSyncEngine {
     const node = response.repository.pullRequest;
     if (!node) return ok(null);
 
-    const [pr] = await this._upsertBatch(repositoryUrl, [node]);
+    const pr = (await this._upsertBatch(repositoryUrl, [node])).at(0);
     if (pr) {
       this._notifyPrUpdated(pr);
     }
@@ -829,7 +829,7 @@ class PrSyncEngine {
                     };
                   } | null;
                 };
-              }>;
+              } | undefined>;
             };
           } | null;
         };
@@ -931,11 +931,11 @@ class PrSyncEngine {
   }
 
   private async _notifyPrWithChecks(pullRequestUrl: string): Promise<void> {
-    const [prRow] = await db
+    const prRow = (await db
       .select()
       .from(pullRequests)
       .where(eq(pullRequests.url, pullRequestUrl))
-      .limit(1);
+      .limit(1)).at(0);
 
     if (!prRow) return;
 
@@ -957,12 +957,11 @@ class PrSyncEngine {
 
     let authorRow: typeof pullRequestUsers.$inferSelect | null = null;
     if (prRow.authorUserId) {
-      const [a] = await db
+      authorRow = (await db
         .select()
         .from(pullRequestUsers)
         .where(eq(pullRequestUsers.userId, prRow.authorUserId))
-        .limit(1);
-      authorRow = a ?? null;
+        .limit(1)).at(0) ?? null;
     }
 
     const assembled = assemblePullRequest(
@@ -1038,58 +1037,40 @@ class PrSyncEngine {
         });
     }
 
+    const updatedFields = {
+      baseRefName: node.baseRefName,
+      baseRefOid: node.baseRefOid,
+      headRepositoryUrl,
+      headRefName: node.headRefName,
+      headRefOid: node.headRefOid,
+      title: node.title,
+      description: node.body ?? null,
+      status,
+      isDraft: node.isDraft ? 1 : 0,
+      authorUserId,
+      additions: node.additions,
+      deletions: node.deletions,
+      changedFiles: node.changedFiles,
+      commitCount: node.commitCount?.totalCount ?? null,
+      mergeableStatus: node.mergeable,
+      mergeStateStatus: node.mergeStateStatus ?? null,
+      reviewDecision: node.reviewDecision ?? null,
+      pullRequestUpdatedAt: node.updatedAt,
+    };
+
     // Upsert PR row
-    const [prRow] = await db
+    const prRow = (await db
       .insert(pullRequests)
       .values({
         url: node.url,
         provider: 'github',
         repositoryUrl: baseRepositoryUrl,
-        baseRefName: node.baseRefName,
-        baseRefOid: node.baseRefOid,
-        headRepositoryUrl,
-        headRefName: node.headRefName,
-        headRefOid: node.headRefOid,
         identifier: `#${node.number}`,
-        title: node.title,
-        description: node.body ?? null,
-        status,
-        isDraft: node.isDraft ? 1 : 0,
-        authorUserId,
-        additions: node.additions,
-        deletions: node.deletions,
-        changedFiles: node.changedFiles,
-        commitCount: node.commitCount?.totalCount ?? null,
-        mergeableStatus: node.mergeable,
-        mergeStateStatus: node.mergeStateStatus ?? null,
-        reviewDecision: node.reviewDecision ?? null,
         pullRequestCreatedAt: node.createdAt,
-        pullRequestUpdatedAt: node.updatedAt,
+        ...updatedFields,
       })
-      .onConflictDoUpdate({
-        target: pullRequests.url,
-        set: {
-          baseRefName: node.baseRefName,
-          baseRefOid: node.baseRefOid,
-          headRepositoryUrl,
-          headRefName: node.headRefName,
-          headRefOid: node.headRefOid,
-          title: node.title,
-          description: node.body ?? null,
-          status,
-          isDraft: node.isDraft ? 1 : 0,
-          authorUserId,
-          additions: node.additions,
-          deletions: node.deletions,
-          changedFiles: node.changedFiles,
-          commitCount: node.commitCount?.totalCount ?? null,
-          mergeableStatus: node.mergeable,
-          mergeStateStatus: node.mergeStateStatus ?? null,
-          reviewDecision: node.reviewDecision ?? null,
-          pullRequestUpdatedAt: node.updatedAt,
-        },
-      })
-      .returning();
+      .onConflictDoUpdate({ target: pullRequests.url, set: updatedFields })
+      .returning()).at(0);
 
     if (!prRow) return null;
 

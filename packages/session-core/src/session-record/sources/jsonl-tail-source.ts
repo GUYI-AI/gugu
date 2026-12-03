@@ -156,6 +156,8 @@ class JsonlTailSource<S> {
   private seed: Tracked<S> | null = null;
   /** A read from `start` is running: a fork it finds is read again once it ends (`readAgain`). */
   private reading = false;
+  /** The whole read, including a replacement that another catch-up started. */
+  private readingDone: Promise<void> | null = null;
   /** A read again that a tailed fork started; `catchUp` waits for it. */
   private again: Promise<void> | null = null;
   private recordEvents: CodexRecordEvents | null = null;
@@ -215,7 +217,8 @@ class JsonlTailSource<S> {
 
   private async whole(read: () => Promise<void>) {
     this.reading = true;
-    try { await read(); } finally { this.reading = false; }
+    try { await (this.readingDone = read()); }
+    finally { this.reading = false; this.readingDone = null; }
   }
 
   /** While a read found a fork it did not know: drop what was read, and read the record again through `record.start`. */
@@ -242,10 +245,9 @@ class JsonlTailSource<S> {
 
   // A fill read: every entry carries the state its line was decoded from, so a later read can start at that line.
   private readonly decodeNoting = (record: Record<string, unknown>) => {
-    const { format } = this;
-    const { state } = this.record;
+    const { format, record: { state } } = this;
     const before = format.snapshot ? format.snapshot(state) : structuredClone(state);
-    const entries = format.decode(record, this.record.state);
+    const entries = format.decode(record, state);
     for (const entry of entries ?? []) entry.state = before;
     return entries;
   };
@@ -290,13 +292,15 @@ class JsonlTailSource<S> {
     else { await this.record.reader?.catchUp(); await this.again; }
   }
 
-  private async catchUp(source: SessionRecordSource) {
+  private async catchUp(source: SessionRecordSource): Promise<void> {
+    while (this.reading) await this.readingDone;
     if (this.options?.readMode === 'snapshot') return;
-    if (this.adapter.continuesElsewhere && this.record.sink && (this.record.path || this.awaiting) && !this.reading) {
+    if (this.adapter.continuesElsewhere && this.record.sink && (this.record.path || this.awaiting)) {
       const events = this.record.sink;
       const found = await this.format.resolve().catch(() => null);
-      // `reading`, asked again: another catch-up may have started that read while this one looked.
-      if (found && found !== this.record.path && !this.record.stopped && !this.reading) {
+      // Another catch-up may have started a whole read while this one looked: wait, then locate again.
+      if (this.reading) return this.catchUp(source);
+      if (found && found !== this.record.path && !this.record.stopped) {
         this.record.reader?.stop();
         // A record awaited until now gave no entries: there is nothing to replace.
         if (this.record.path) events.onReset('source_replaced');

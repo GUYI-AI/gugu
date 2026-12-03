@@ -10,6 +10,9 @@ type Pending = {
   head?: TimelineArchive;
   expected?: number;
   turns: TranscriptTurn[];
+  sessionId: string;
+  startedAt: number | null;
+  fileBytes: number | null;
 };
 
 export type FoldClient = {
@@ -19,10 +22,8 @@ export type FoldClient = {
 };
 
 /** One fold thread, started on first use; opens running at once share it, their reads interleaving in slices. */
-export function createFoldClient(
-  warn: (message: string, detail: Record<string, unknown>) => void,
-  spawn = () => new Worker(desktopWorkerPath('session-timeline-fold'), { name: 'session-timeline-fold' }),
-): FoldClient {
+export function createFoldClient(warn: (message: string, detail: Record<string, unknown>) => void,
+  info?: (message: string, detail: Record<string, unknown>) => void): FoldClient {
   let worker: Worker | null = null;
   let nextId = 0;
   const pending = new Map<number, Pending>();
@@ -36,12 +37,17 @@ export function createFoldClient(
     request.resolve({ ...head, parser: { ...head.parser, transcript: { ...head.parser.transcript, committed: request.turns } } });
   };
   function start(): Worker {
-    const own = spawn();
+    const own = new Worker(desktopWorkerPath('session-timeline-fold'), { name: 'session-timeline-fold' });
     own.on('message', (reply: FoldReply) => {
       if ('warning' in reply) { warn('sessionTimeline: fold thread', { warning: reply.warning }); return; }
       const request = pending.get(reply.id);
       if (!request) return;
-      if ('error' in reply) {
+      if ('started' in reply) {
+        request.fileBytes = reply.started.fileBytes;
+        request.startedAt = reply.started.at;
+        info?.('sessionTimeline: fold started', { sessionId: request.sessionId, fileBytes: request.fileBytes,
+          workerStartedAt: request.startedAt });
+      } else if ('error' in reply) {
         pending.delete(reply.id);
         request.reject(Object.assign(new Error(reply.error.message), { name: reply.error.name }));
       } else if ('archive' in reply) {
@@ -78,7 +84,14 @@ export function createFoldClient(
       const own = worker ??= start();
       const id = ++nextId;
       return new Promise((resolve, reject) => {
-        pending.set(id, { resolve, reject, turns: [] });
+        const finished = (success: boolean, error?: Error) => info?.('sessionTimeline: fold finished', {
+          sessionId: request.sessionId, fileBytes: entry.fileBytes, success,
+          durationMs: entry.startedAt === null ? 0 : Date.now() - entry.startedAt,
+          started: entry.startedAt !== null, errorCode: (error as NodeJS.ErrnoException | undefined)?.code ?? error?.name,
+        });
+        const entry: Pending = { sessionId: request.sessionId, turns: [], startedAt: null, fileBytes: null,
+          resolve: archive => { finished(true); resolve(archive); }, reject: error => { finished(false, error); reject(error); } };
+        pending.set(id, entry);
         try { own.postMessage({ id, request }); } catch (error) { pending.delete(id); reject(error as Error); }
       });
     },

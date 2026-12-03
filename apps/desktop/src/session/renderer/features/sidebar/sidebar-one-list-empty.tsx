@@ -1,5 +1,5 @@
 import { useEffect, useMemo } from 'react';
-import { deviceSessionsOf, useDirectoryDevices, useLiveDeviceSessions } from '@/session/shared/remote-sessions/session-directory';
+import { deviceSessionsOf, useDirectoryDevices, useLiveDeviceSessions } from '@/session/renderer/lib/remote-sessions/session-directory';
 import { useShellIdentity } from '@/lib/shellIdentity';
 import { retiredAssistantIdOf } from '@gugu/core/shared/retiredAssistant';
 import { SESSION_HISTORY_IMPORT_PART } from '@renderer/features/session-history/session-history-import-part';

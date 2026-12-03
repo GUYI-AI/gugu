@@ -48,9 +48,8 @@ const REMOTE_ALLOWED_APP = new Set([
   'app.getElectronVersion',
   'app.readUserFile',
   'app.readUserImageDataUrl',
-  // The assistant's books belong to this host and signed-in owner, including when read on a phone.
 ]);
-const REMOTE_DENIED_EXTENSIONS = /^extensions\.(bindSurface|retargetSurface|invokeCommand|reportLayout|setAppState|programNotifiedElsewhere|downloadWorkingCopyFile|saveFile)$/;
+const REMOTE_DENIED_APPS = /^extensions\.(bindSurface|retargetSurface|invokeCommand|reportLayout|setAppState|programNotifiedElsewhere|downloadWorkingCopyFile|saveFile)$/;
 /** 屏上有哪些会话:那台桌面的屏,❌ 盖掉这台机器自己报的(闲置回收读它,见 core/sessions/sessions-on-screen.ts)。 */
 const REMOTE_DENIED_CHANNELS = new Set(['sessions.reportSessionsOnScreen']);
 
@@ -58,7 +57,7 @@ const remoteInvokePolicy: FrameInvokePolicy = (channel) => {
   const namespace = channel.split('.', 1)[0] ?? '';
   if (REMOTE_DENIED_NAMESPACES.has(namespace) || REMOTE_DENIED_CHANNELS.has(channel)) return false;
   if (namespace === 'app') return REMOTE_ALLOWED_APP.has(channel);
-  return !REMOTE_DENIED_EXTENSIONS.test(channel);
+  return !REMOTE_DENIED_APPS.test(channel);
 };
 
 /**
@@ -151,8 +150,7 @@ function openDeviceWindow(
       );
     }
   };
-  const joiner = createPieceJoiner((frame) => frameCb?.(frame));
-  const order = createSeqOrderer<SessionHostPiece[]>(joiner);
+  const order = createSeqOrderer<SessionHostPiece[]>(createPieceJoiner((frame) => frameCb?.(frame)));
   const socket: FrameSocket = {
     send: (frame) => {
       if (closed) return;
@@ -176,12 +174,7 @@ function openDeviceWindow(
   };
   // #7233 开它的发问端那条线没了(宿主空闲关 / 让位 / 收摊):帧推不过去了,窗口一并关掉;发问端重新报到后会重开一条。
   const stopWatchingAsker = asker?.onDetached(() => shut('asker detached'));
-  const link: ClientLink = {
-    receive: (seq, pieces) => {
-      order(seq, pieces);
-    },
-    close: shut,
-  };
+  const link: ClientLink = { receive: order, close: shut };
   clients.set(client, link);
   // 开与关成对落盘(关那句在 shut 里),两头的日志才对得上是哪一条窗口(桌面那头按同一个 client 记,remoteSessionHost)。
   // 用 warn 是因为会话进程默认只落 warn 及以上(@gugu/session-shared/logger 的 resolveLogLevel):frame-host 那句
@@ -209,7 +202,8 @@ function forwardDeviceWindowFrames(clients: Map<string, ClientLink>, payload: un
   // 这台机器已经不认这条窗口(重启过 / 频道换过):让桌面那边重开一条,❌ 静默吞帧。
   if (!link) return { error: { code: 'not_open', message: 'session host window is not open' } };
   link.receive(body.seq, body.frames);
-  return { result: { ok: true } };
+  // This machine's clock at the answer: the viewer reads this host's turn times against it (hostClocks.ts).
+  return { result: { ok: true, now: Date.now() } };
 }
 
 async function callDeviceSessionHost(host: () => FrameSessionHost | null, payload: unknown) {
@@ -221,7 +215,7 @@ async function callDeviceSessionHost(host: () => FrameSessionHost | null, payloa
   }
   try {
     const value = (await frameHost.invokeOnce(body.channel, body.args, remoteInvokePolicy)) ?? null;
-    return { result: { value, protocol: REMOTE_PROTOCOL_VERSION } };
+    return { result: { value, protocol: REMOTE_PROTOCOL_VERSION, now: Date.now() } };
   } catch (error) {
     const failed = serializeHostWsError(error);
     return { error: { code: failed.code ?? 'call_failed', message: failed.message } };
@@ -259,7 +253,7 @@ export function createSessionHostDeviceRpcHandlers(options: { host?: () => Frame
       // The reader says what it can read packed; one that says nothing is sent every frame as it is.
       const pack = (payload as { pack?: unknown }).pack;
       openDeviceWindow(clients, client, ctx.publishEvent, frameHost, ctx.asker, Array.isArray(pack) && pack.includes(SESSION_HOST_PACK));
-      return { result: { opened: true, protocol: REMOTE_PROTOCOL_VERSION } };
+      return { result: { opened: true, protocol: REMOTE_PROTOCOL_VERSION, now: Date.now() } };
     },
     [SESSION_HOST_RPC.frame]: (payload) => forwardDeviceWindowFrames(clients, payload),
     [SESSION_HOST_RPC.call]: (payload) => callDeviceSessionHost(host, payload),

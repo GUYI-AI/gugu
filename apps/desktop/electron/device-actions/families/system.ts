@@ -84,7 +84,7 @@ function decodeXml(text: string): string {
 }
 
 /** 读 Info.plist 里的几个字符串键。文本格式直接读;二进制格式请 plutil 转成文本再读(❌ 转 JSON:带日期 / 数据的 plist 转不了)。 */
-async function plistStrings(ctx: ActionRunContext, file: string, keys: readonly string[], boundary?: Awaited<ReturnType<typeof agentFileBoundary>>): Promise<Record<string, string>> {
+async function plistStrings(ctx: ActionRunContext, file: string, keys: readonly string[], boundary?: Awaited<ReturnType<typeof agentFileBoundary>>): Promise<Partial<Record<string, string>>> {
   await requireAgentFileAccess(file, boundary)
   let raw: Buffer
   try {
@@ -327,7 +327,7 @@ function summarizeSdef(xml: string): SuiteOut[] {
   }
   const tagRe = /<(\/?)([A-Za-z][\w.:-]*)((?:\s+[\w.:-]+\s*=\s*(?:"[^"]*"|'[^']*'))*)\s*(\/?)>/g
   for (const m of clean.matchAll(tagRe)) {
-    const [, close, tag, rawAttrs, selfClose] = m as unknown as [string, string, string, string, string]
+    const [, close, tag, rawAttrs, selfClose] = m
     if (close) {
       if (tag === 'suite') suite = null
       else if (tag === 'command' || tag === 'event') finishCommand()
@@ -336,8 +336,8 @@ function summarizeSdef(xml: string): SuiteOut[] {
       else if (tag === 'property' || tag === 'parameter' || tag === 'direct-parameter' || tag === 'result') typed = null
       continue
     }
-    const a: Record<string, string> = {}
-    for (const [, k, v1, v2] of rawAttrs.matchAll(/([\w.:-]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/g)) a[k!] = decodeXml(v1 ?? v2 ?? '')
+    const a: Partial<Record<string, string>> = {}
+    for (const attr of rawAttrs.matchAll(/([\w.:-]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/g)) a[attr[1]] = decodeXml(attr.at(2) ?? attr.at(3) ?? '')
     const hidden = a.hidden === 'yes'
     const open = !selfClose
     switch (tag) {
@@ -386,7 +386,7 @@ function summarizeSdef(xml: string): SuiteOut[] {
       }
       case 'property': {
         if (!klass) break
-        const item = { name: a.name ?? '', ro: a.access === 'r' } as { name: string; ro: boolean } & Typed
+        const item: { name: string; ro: boolean } & Typed = { name: a.name ?? '', ro: a.access === 'r' }
         addType(item, a.type, false)
         if (!hidden) klass._props.push(item)
         if (open) typed = item
@@ -538,16 +538,14 @@ export function createSystemFamily(options: SystemFamilyOptions = {}): ActionFam
         input_schema: EMPTY_SCHEMA,
         async run(_args, ctx) {
           const shell = os.userInfo().shell || process.env.SHELL || '/bin/zsh'
-          const base = path.basename(shell)
           const [idOut, shellsText, version] = await Promise.all([
             must(ctx, '/usr/bin/id', []),
             fsp.readFile('/etc/shells', 'utf8').catch(() => ''),
-            ['zsh', 'bash', 'fish'].includes(base) ? maybe(ctx, shell, ['--version']) : Promise.resolve(null),
+            ['zsh', 'bash', 'fish'].includes(path.basename(shell)) ? maybe(ctx, shell, ['--version']) : Promise.resolve(null),
           ])
           const id = parseId(idOut)
           const shells = shellsText.split('\n').map((l) => l.trim()).filter((l) => l && !l.startsWith('#'))
-          const env: Record<string, string | null> = {}
-          for (const k of ['HOME', 'USER', 'LANG', 'LC_ALL', 'TERM', 'EDITOR', 'VISUAL', 'TMPDIR']) env[k] = process.env[k] ?? null
+          const env = Object.fromEntries(['HOME', 'USER', 'LANG', 'LC_ALL', 'TERM', 'EDITOR', 'VISUAL', 'TMPDIR'].map((key) => [key, process.env[key] ?? null]))
           return ok({
             default_shell: shell,
             default_shell_version: version?.split('\n')[0] ?? null,
@@ -590,7 +588,7 @@ export function createSystemFamily(options: SystemFamilyOptions = {}): ActionFam
             is_admin: id.groups.includes('admin'),
             groups: id.groups,
             locale,
-            languages: languages ? [...languages.matchAll(/"([^"]+)"|^\s*([\w-]+),?\s*$/gm)].map((m) => (m[1] ?? m[2])!).filter(Boolean) : [],
+            languages: languages ? [...languages.matchAll(/"([^"]+)"|^\s*([\w-]+),?\s*$/gm)].map((m) => m.at(1) ?? m.at(2)).filter(Boolean) : [],
             timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
             utc_offset: localIso(now).slice(-6),
           })
@@ -610,8 +608,8 @@ export function createSystemFamily(options: SystemFamilyOptions = {}): ActionFam
           additionalProperties: false,
         },
         async run(args, ctx) {
-          const dscl = (key: string) => must(ctx, '/usr/bin/dscl', ['.', '-list', '/Users', key])
-          const [uids, names, homes, shells, admins, who] = await Promise.all([
+          const dscl = (key: string) => must(ctx, '/usr/bin/dscl', ['.', '-list', '/Users', key]).then(dsclColumn)
+          const [uids, realNames, homeDirs, userShells, admins, who] = await Promise.all([
             dscl('UniqueID'),
             dscl('RealName'),
             dscl('NFSHomeDirectory'),
@@ -619,14 +617,11 @@ export function createSystemFamily(options: SystemFamilyOptions = {}): ActionFam
             maybe(ctx, '/usr/bin/dscl', ['.', '-read', '/Groups/admin', 'GroupMembership']),
             maybe(ctx, '/usr/bin/who', []),
           ])
-          const realNames = dsclColumn(names)
-          const homeDirs = dsclColumn(homes)
-          const userShells = dsclColumn(shells)
           const adminSet = new Set((admins ?? '').replace(/^GroupMembership:/, '').trim().split(/\s+/).filter(Boolean))
           const loggedIn = new Set((who ?? '').split('\n').map((l) => l.split(/\s+/)[0]).filter(Boolean))
           const current = os.userInfo().username
           const includeSystem = bool(args, 'includeSystem') === true
-          const users = [...dsclColumn(uids)]
+          const users = [...uids]
             .map(([username, uid]) => ({ username, uid: Number(uid) }))
             .filter((u) => Number.isFinite(u.uid))
             .filter((u) => includeSystem || !(u.username.startsWith('_') || u.uid < 500 || ['root', 'daemon', 'nobody'].includes(u.username)))

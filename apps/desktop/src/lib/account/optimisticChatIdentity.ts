@@ -1,4 +1,4 @@
-import { readChatListIdentities } from '../chatListIdentityCompleteness'
+import { readChatListIdentities } from '../messages/chatListIdentityCompleteness'
 import { rendererLogger } from '../log'
 import { currentAuthSessionSignal } from '../authSessionLoss'
 import { imSelectors, type AccountImRepository } from '../imRepository'

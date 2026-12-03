@@ -17,10 +17,10 @@ import type { HostCatalog } from '../../../../shared/host-localization';
 const HOTKEY = /^((Mod|Control|Alt|Shift|Meta)\+)*[A-Za-z0-9]+$/;
 
 /**
- * API 68 `file` (an opened file's entry, its `version` the one shown): two things, never one for the other — `selection`, what
+ * API 68 `file` (an opened file's entry): two things, never one for the other — `selection`, what
  * the person selected (as `files.showSelection` says it; a press never makes one), and `place`, the `{ at }` under the pointer.
  */
-export interface AppFileMenu { ref: AppFileRef; version?: number; pick: FileSelectionPick | null; place: SelectionPlace | null }
+export interface AppFileMenu { ref: AppFileRef; pick: FileSelectionPick | null; place: SelectionPlace | null }
 // Words without places too: a view whose lines are not the file's (a JSON tree) quotes its words beside the file.
 const pick = z.object({ ...selectionPick, places: selectionPick.places.optional() }).strict().refine((given) => given.places || given.text);
 const place = selectionPick.places.element.omit({ label: true });
@@ -29,8 +29,11 @@ export function appContextMenuOf(args: Record<string, unknown>): { x: number; y:
   if (typeof args.x !== 'number' || !Number.isFinite(args.x) || typeof args.y !== 'number' || !Number.isFinite(args.y) || !Array.isArray(args.items)) {
     throw new Error('showContextMenu needs finite x/y and an items array');
   }
-  const { placed, picked } = fileSelectionOf(args);
-  const version = (args.file as { version?: unknown } | null | undefined)?.version;
+  if (args.file === undefined && (args.selection !== undefined || args.place !== undefined)) throw new Error('showContextMenu takes a selection or a place only with its file');
+  const placed = args.place === undefined ? null : place.safeParse(args.place);
+  if (placed && !placed.success) throw new Error('showContextMenu place is { at } (where the pointer is in the file)');
+  const picked = args.selection === undefined ? null : pick.safeParse(args.selection);
+  if (picked && !picked.success) throw new Error('showContextMenu selection is { places?: [{ at, label? }] (1–8), text?, code? }, with places or text');
   const ids = new Set<string>();
   const itemsOf = (list: unknown[]): ContentMenuItem[] => list.map((raw: unknown): ContentMenuItem => {
     if (!raw || typeof raw !== 'object') throw new Error('Invalid context menu item');
@@ -58,19 +61,9 @@ export function appContextMenuOf(args: Record<string, unknown>): { x: number; y:
   if (args.file === undefined) return { x: args.x, y: args.y, items };
   return { x: args.x, y: args.y, items, file: {
     ref: fileRefOf(args.file),
-    ...(Number.isSafeInteger(version) && (version as number) > 0 ? { version: version as number } : {}),
     pick: picked?.data ? { ...picked.data, places: picked.data.places ?? [] } : null,
     place: placed?.data ?? null,
   } };
-}
-
-function fileSelectionOf(args: Record<string, unknown>) {
-  if (args.file === undefined && (args.selection !== undefined || args.place !== undefined)) throw new Error('showContextMenu takes a selection or a place only with its file');
-  const placed = args.place === undefined ? null : place.safeParse(args.place);
-  if (placed && !placed.success) throw new Error('showContextMenu place is { at } (where the pointer is in the file)');
-  const picked = args.selection === undefined ? null : pick.safeParse(args.selection);
-  if (picked && !picked.success) throw new Error('showContextMenu selection is { places?: [{ at, label? }] (1–8), text?, code? }, with places or text');
-  return { placed, picked };
 }
 
 /** An App's rows in a host menu: ids kept apart from the host's own rows (`app:`); a pick answers the App its own id. */

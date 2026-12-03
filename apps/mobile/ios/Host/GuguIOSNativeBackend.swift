@@ -53,6 +53,7 @@ final class GuguIOSNativeBackend: GuguIOSHostBackend {
     var inboxRunning = false, inboxHealthy = false
     var inboxError: Error?
     var stopping: [(Error?) -> Void] = []
+    private var lastDiagnosticCode: String?
     // Readiness requires the installed text-delivery adapter and an actual
     // successful inbox reconciliation, independently of HTTP/Realtime probes.
     var missingDelivery: Error? {
@@ -200,7 +201,16 @@ final class GuguIOSNativeBackend: GuguIOSHostBackend {
     }
     func publish() {
         guard let binding else { return }
-        if let state = try? snapshot(binding) { emit(state) }
+        if let state = try? snapshot(binding) {
+            let code = state["errorCode"] as? String
+            if let code, code != lastDiagnosticCode {
+                // Native logging remains available with Capacitor bridge logging disabled.
+                // Deliberately omit bindings, requests, credentials and arbitrary error text.
+                NSLog("Gugu iOS Agent host failed (%@)", code)
+            }
+            lastDiagnosticCode = code
+            emit(state)
+        }
     }
     func sync<T>(_ work: () throws -> T) rethrows -> T { if DispatchQueue.getSpecific(key: queueKey) == true { return try work() }; return try queue.sync(execute: work) }
     static func safe(_ error: Error) -> GuguHostFailure { error as? GuguHostFailure ?? failure("host_failed", "Native host operation failed") }

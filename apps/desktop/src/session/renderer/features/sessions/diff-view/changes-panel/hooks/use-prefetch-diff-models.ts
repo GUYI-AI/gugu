@@ -66,8 +66,7 @@ export function usePrefetchDiffModels(
           modelRegistry.toGitUri(uri, STAGED_REF),
         ];
       } else {
-        const effectiveModifiedRef =
-          (group === 'git' || group === 'pr') && modifiedRef ? modifiedRef : HEAD_REF;
+        const effectiveModifiedRef = modifiedRef || HEAD_REF;
         void modelRegistry
           .registerModel(projectId, workspaceId, root, filePath, language, 'git', originalRef)
           .catch(() => {});

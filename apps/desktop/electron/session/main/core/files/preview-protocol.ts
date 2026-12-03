@@ -1,17 +1,6 @@
-/**
- * `gugu-preview://` —— 网页预览的文件供给。
- *
- * 以前预览走 `srcdoc`:文档没有自己的地址,于是相对资源得由渲染层手工内联(300 行),
- * 页内锚点会被当成跨文档导航把 iframe 整个导走(#6156 的白屏)。现在预览有了真地址,
- * 相对路径、锚点、`srcset`、CSS 里的 `url(...)`、音视频、`@import` 全部回到浏览器手里 ——
- * 这一条的价值不在于少写代码,在于**我们不再需要把浏览器已经实现好的 URL 解析重写一遍,
- * 也就不会每次只重写我们碰巧遇到过的那几种**。
- *
- * 形状照 `extensions/extension-protocol.ts`:一个 scheme、一个 handler、一道路径围栏。
- * 那一套已经在扩展上跑着,预览这一处此前是同一个仓里唯一还在手工内联的那种做法。
- *
- * 围栏本身是纯函数,住在 `@shared/preview/preview-url`,主进程与渲染层读同一份、单测直接打它。
- */
+// #6156 Preview URLs replace srcdoc: without an address, 300 lines inlined relative assets by hand and anchor clicks
+// took the iframe away to a white page. A real address lets the browser resolve assets, anchors and CSS.
+// Follow the App protocol’s scheme/handler/boundary shape. Main and renderer share the tested boundary in @shared/preview/preview-url.
 
 import { protocol, session, type Session } from 'electron';
 import { createHash, randomUUID } from 'node:crypto';
@@ -21,6 +10,7 @@ import { events } from '@main/lib/events';
 import { claimBeforeRequest } from '@main/core/shared/before-request';
 import { log } from '@main/lib/logger';
 import { previewHolderOfflineChannel, remotePreviewReadChannel, remotePreviewReadResultChannel } from '@shared/events/appEvents';
+import type { BesideDocument, createAppFiles } from '@shared/extensions/app-files-core';
 import { answerBesideDocument, byteRange, chatFolderPreviewCsp, unavailableAnswer, type ChatFolderPreviewCopy, type PreviewAnswer } from '@shared/preview/chat-folder-preview';
 import {
   PREVIEW_SCHEME,
@@ -46,7 +36,7 @@ type PreviewSource =
    * A document in a chat's folder: its page's relative URLs name the files beside it in that folder, read as the
    * signed-in person (in the cloud, or fetched from the machine that keeps them). The root is the document's own folder.
    */
-  | { kind: 'chat'; chatId: string };
+  | { kind: 'chat'; readBeside: ReadBesideDocument };
 
 /**
  * 在哪一处被加载:
@@ -89,7 +79,7 @@ interface PreviewRegistration {
    */
   failureCopy?: PreviewFailureCopy;
   /** A chat document's files already resolved, by path: one verified snapshot serves every range of a video. */
-  beside?: Map<string, Promise<BesideFile | null>>;
+  beside?: Map<string, Promise<BesideDocument | null>>;
 }
 
 /**
@@ -98,7 +88,8 @@ interface PreviewRegistration {
  */
 export type PreviewFailureCopy = { unavailable: string; outside: string; offline?: string; palette?: ChatFolderPreviewCopy['palette'] };
 
-type BesideFile = Awaited<ReturnType<typeof import('@main/core/extensions/app-files').besideChatDocument>>;
+type ReadBesideDocument = (path: string) => Promise<BesideDocument | null>;
+export type ChatPreviewFiles = Pick<ReturnType<typeof createAppFiles>, 'documentPlace' | 'besideDocument'>;
 
 /** 群正文没有文件系统根;类型和请求入口都禁止退回本地/远端文件读取。 */
 type DocumentPreviewRegistration = {
@@ -192,10 +183,10 @@ export function createDocumentPreview(documentHtml: string): { url: string; prev
 export async function createChatFolderPreview(
   itemId: string,
   documentHtml: string,
-  failureCopy: PreviewFailureCopy
+  failureCopy: PreviewFailureCopy,
+  { documentPlace, besideDocument }: ChatPreviewFiles
 ): Promise<{ url: string; previewId: string } | null> {
-  const { chatDocumentPlace } = await import('@main/core/extensions/app-files');
-  const place = await chatDocumentPlace(itemId);
+  const place = await documentPlace(itemId);
   if (!place) return null;
   const segments = place.path.split('/').filter(Boolean);
   const documentPath = '/' + segments.join('/');
@@ -203,7 +194,10 @@ export async function createChatFolderPreview(
   const previewId = newPreviewId();
   const url = previewUrl(previewId, root, documentPath);
   if (!url) return null;
-  registry.set(previewId, { source: { kind: 'chat', chatId: place.chatId }, surface: 'pane', root, documentPath, documentHtml, failureCopy });
+  registry.set(previewId, {
+    source: { kind: 'chat', readBeside: (path) => besideDocument(place.chatId, path) },
+    surface: 'pane', root, documentPath, documentHtml, failureCopy,
+  });
   return { url, previewId };
 }
 
@@ -241,19 +235,14 @@ export async function createPreview(
   return { url, previewId };
 }
 
-/**
- * #6264 别的机器上一条会话的工作目录登记一次预览。
- *
- * 根(会话工作目录)由渲染层给 —— 本机那条「围栏不由被围的一侧给」在这里由**那台机器**守:
- * 每一块字节都经读文件动词取,它按会话目录核路径与符号链接,根给错了也只会取不到,❌ 取到目录外的东西。
- * 这里的根只决定 URL 怎么排。
- *
- *  · `pane`:「文件」页签的 HTML 预览,带 `documentPath`(+ 编辑器正文),返回那份文档的地址;
- *  · `browser`:「浏览器」页签,不带文档 —— 页签按 `remote-page-url.ts` 自己把 `file:` 地址排进来。
- */
 /** The machine a remote preview's files are on, and its workspace as that machine names it (`@@@machine-file-stream`). */
 type StreamMachine = { deviceId: string; projectId: string; workspaceId: string };
 
+/**
+ * #6264 The renderer's root only lays out URLs. The remote machine checks each read against its workspace and symlinks.
+ * ❌ A bad renderer root can make a read fail, but cannot make the remote machine serve bytes outside the workspace.
+ * The pane serves a document and its editor buffer. The browser tab maps its own file URLs via `remote-page-url.ts`.
+ */
 export function createRemotePreview(input: {
   /** 那台机器上的项目与工作区(渲染层按项目所在机器把读块请求路由过去)。 */
   projectId: string;
@@ -437,7 +426,7 @@ function withDeadline<T>(work: Promise<T>, ms: number, onTimeout: () => T): Prom
       try { resolve(onTimeout()); }
       catch (error) { reject(error); }
     }, ms);
-    timer.unref?.();
+    timer.unref();
     work.then(
       (value) => {
         clearTimeout(timer);
@@ -519,7 +508,7 @@ async function servePreviewRequest(url: URL, surface: PreviewSurface, range: str
     return htmlResponse(registration.documentHtml, registration);
   }
 
-  if (registration.source.kind === 'chat') return serveBesideDocument(url.hostname, registration, registration.source.chatId, resolved, range);
+  if (registration.source.kind === 'chat') return serveBesideDocument(url.hostname, registration, registration.source.readBeside, resolved, range);
 
   const recordAsset = trackServedAsset(url, registration, resolved, generation);
   const operation = new AbortController();
@@ -615,14 +604,14 @@ async function readPreviewBytes(
  * person) and read through the one file resolver — in the cloud, or fetched from the machine that keeps it. A `Range`
  * (a video being sought) is answered from the same verified snapshot; a machine that is off is said on the page.
  */
-async function serveBesideDocument(previewId: string, registration: PreviewRegistration, chatId: string, resolved: string, range: string | null): Promise<Response> {
+async function serveBesideDocument(previewId: string, registration: PreviewRegistration, readBeside: ReadBesideDocument, resolved: string, range: string | null): Promise<Response> {
   const path = resolved.replace(/^\/+/, '');
   const copy = chatFolderCopy(registration.failureCopy);
   const csp = chatFolderPreviewCsp(`${PREVIEW_SCHEME}:`);
-  const beside = (registration.beside ??= new Map<string, Promise<BesideFile | null>>());
+  const beside = (registration.beside ??= new Map<string, Promise<BesideDocument | null>>());
   let pending = beside.get(path);
   if (!pending) {
-    pending = import('@main/core/extensions/app-files').then(({ besideChatDocument }) => besideChatDocument(chatId, path));
+    pending = Promise.resolve().then(() => readBeside(path));
     beside.set(path, pending);
   }
   let answer: PreviewAnswer;
@@ -714,7 +703,7 @@ function readRemoteChunk(
       cleanup();
       reject(Object.assign(new Error('remote read timed out'), { code: 'timeout' }));
     }, REMOTE_CHUNK_TIMEOUT_MS);
-    timer.unref?.();
+    timer.unref();
     signal?.addEventListener('abort', abort, { once: true });
     events.emit(remotePreviewReadChannel, { requestId, projectId, workspaceId, ...chunk });
   });

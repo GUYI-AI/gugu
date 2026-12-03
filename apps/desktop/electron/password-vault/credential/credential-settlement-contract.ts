@@ -3,10 +3,7 @@
  * Existing v4 capability/claim remains the only approval/submission authority.
  * This file specifies adapters; it does not claim runtime implementation.
  */
-import type {
-  VaultUseCapability, CredentialUseBinding, CredentialLoginOutcome,
-  CredentialHandoffReason, CredentialLoginPersonView,
-} from './credential-use-contract';
+import type { VaultUseCapability, CredentialUseBinding, CredentialLoginOutcome } from './credential-use-contract';
 
 export type SettledUseOutcome = CredentialLoginOutcome | 'unavailable';
 
@@ -42,23 +39,6 @@ export interface FixedOutcomeAuditPort {
   matches(recorded: RecordedPostUseAudit, expected: UseOutcomeContext): boolean;
 }
 
-/**
- * The handback coordinator owns actual cleanup state. The status projection remains compatible
- * with v4 CredentialUseCleanup; disposition is retained in trusted lifecycle/UI.
- */
-export type CredentialCleanupReport =
-  | Readonly<{ status: 'cleaned' }>
-  | Readonly<{
-      status: 'isolated_login_retained';
-      disposition: 'awaiting_person';
-      reason: 'person_interaction_required' | 'handoff_unconfirmed';
-    }>
-  | Readonly<{
-      status: 'isolated_login_retained';
-      disposition: 'fault';
-      reason: CredentialHandoffReason;
-    }>;
-
 export type CredentialUseSettlement = UseOutcomeContext & Readonly<{
   postUseAudit: PostUseAuditResult;
 }>;
@@ -72,13 +52,6 @@ export type CredentialUseSettlement = UseOutcomeContext & Readonly<{
  */
 export interface FixedVaultUseSettlementSink {
   settle(event: CredentialUseSettlement): Promise<void>;
-}
-
-/** Internal shape; the fixed sink adapter maps postUseAudit to audit and drops this private view. */
-export interface CredentialHandoffCoordinator {
-  settle(capability: VaultUseCapability, binding: CredentialUseBinding,
-    result: Readonly<{ outcome: SettledUseOutcome; effectPossible: boolean; audit: PostUseAuditResult }>
-  ): Promise<CredentialLoginPersonView>;
 }
 
 /**

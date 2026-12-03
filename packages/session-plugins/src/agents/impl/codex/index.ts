@@ -87,7 +87,7 @@ function codexAppServerPlatformArgs(platform: AcpPlatformInjection): string[] {
 
 const sessionBundle = codexSessionBundleDescriptor satisfies SessionBundleDescriptor;
 
-export const plugin = definePlugin(
+const plugin = definePlugin(
   {
     id: 'codex',
     name: 'Codex',

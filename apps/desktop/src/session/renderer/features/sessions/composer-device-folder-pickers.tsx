@@ -17,7 +17,7 @@ import { sessionComposerTrayTriggerClassName } from './session-composer-styles';
  */
 export type ComposerFolder = { deviceId: string; projectId: string; workspaceId: string; path: string };
 
-export const folderName = (path: string) => path.replace(/[\\/]+$/, '').split(/[\\/]/).pop() || path;
+const folderName = (path: string) => path.replace(/[\\/]+$/, '').split(/[\\/]/).pop() || path;
 
 const selectedMenuRow = 'aria-checked:bg-(--em-surface-base-hover)';
 const pickerTrigger = cn(sessionComposerTrayTriggerClassName,
@@ -28,7 +28,7 @@ export function composerDeviceIds(): (string | null)[] {
   return [accountProjectsStore.localDeviceId, ...remoteHostsStore.pickableMachineIds()];
 }
 
-export function useComposerDeviceLabel() {
+function useComposerDeviceLabel() {
   const { translate } = useSessionMessages();
   const localDeviceId = accountProjectsStore.localDeviceId;
   return (id: string | null) => !id || id === localDeviceId

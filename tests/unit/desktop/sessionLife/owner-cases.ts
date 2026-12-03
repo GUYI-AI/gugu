@@ -46,7 +46,7 @@ function rig(options: { block?: StageName; delayReceipt?: boolean; dispatchThrow
   let counter = 0;
   const forks = new Map<string, string>();
   const store: LifeStore = {
-    read(id) { const record = records.get(id); assert.ok(record); return record; },
+    read(id) { const record = records.get(id); assert.ok(record); return { ...record, resumes: false }; },
     pending(id) { const local = [...rows.values()].filter(row => row.sessionId === id).sort((a, b) => a.seq - b.seq);
       return { queued: local.filter(row => row.state === 'queued').map(row => row.seq), dispatching: local.filter(row => row.state === 'dispatching').map(row => row.seq) }; },
     row(id, s) { const row = rows.get(s); assert.ok(row && row.sessionId === id); return row; },
@@ -497,7 +497,5 @@ export const ownerCases: readonly { name: string; run: () => Promise<void> }[] =
     await r.owner.signOut();
   } },
 ];
-
-export async function verifyOwnerCases(): Promise<void> { for (const c of ownerCases) await c.run(); }
 
 export { rig as sessionLifeOwnerFixture };

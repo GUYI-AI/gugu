@@ -87,9 +87,8 @@ const mocks = vi.hoisted(() => ({
   invoke: vi.fn(),
   /** 访达拖进来的那条真路径;粘贴进来的是空串(Chromium 给不出路径)。 */
   droppedPath: '',
-  /** 放进私聊文件夹那一步(P3):只在任务建好之后由 placeAttachments 发起。 */
-  prepareSessionAttachment: vi.fn(async (file: File) => ({ itemId: `item-${file.name}`, version: 1, name: file.name, mimeType: file.type, sizeBytes: file.size, path: `/local/${file.name}` })),
-  placeSessionAttachment: vi.fn(async (_file: File, prepared: unknown) => prepared),
+  /** 放进会话文件夹那一步(P3):只在发首轮时由 placeAttachments 发起。 */
+  placeTurnFile: vi.fn(async (file: File) => ({ itemId: `item-${file.name}`, name: file.name, mimeType: file.type, sizeBytes: file.size, promptText: `[附件] ${file.name}` })),
   editorText: '',
   editorApi: {
     focus: vi.fn(),
@@ -532,7 +531,6 @@ vi.mock('@renderer/lib/ipc', () => {
     agents: { modelCatalog: async () => ({ state: harnessCatalogRef.current, refreshing: false, gugu: guguOfferRef.current }) },
     sessions: { sendMessage: mocks.sendMessage },
     sessionTimeline: { sessionStart: async () => ({ ok: true }) },
-    sessionCreate: { admitFirstMessages: async () => {} },
     issues: {
       searchIssues: vi.fn(),
       getIssueContext: vi.fn(),
@@ -549,7 +547,7 @@ vi.mock('@renderer/lib/ipc', () => {
   };
 });
 
-vi.mock('@/lib/attachmentsEndpoint', () => ({ placeSessionAttachment: mocks.placeSessionAttachment, prepareSessionAttachment: mocks.prepareSessionAttachment }));
+vi.mock('@/lib/attachmentsEndpoint', () => ({ placeTurnFile: mocks.placeTurnFile }));
 
 vi.mock('@renderer/utils/logger', () => ({
   log: { warn: vi.fn(), error: vi.fn() },
@@ -660,7 +658,7 @@ const creationState = {
   sessionName: { effectiveSessionName: 'fixture-task' },
   workspaceConfig: { resolvedConfig: { version: '2' } },
 } as unknown as CreateSessionState;
-const CreationProbe = observer(function CreationProbe({ draftKey, local = false }: { draftKey: string; local?: boolean }) {
+const CreationProbe = observer(function CreationProbe({ draftKey, local = false, agentCardChatId = 'chat-1' }: { draftKey: string; local?: boolean; agentCardChatId?: string }) {
   const draft = React.useMemo(() => composerDrafts.forKey?.(draftKey), [draftKey]);
   const state = useInitialSessionState('project-1', undefined, false, {
     resetPromptOnProjectChange: false,
@@ -673,7 +671,7 @@ const CreationProbe = observer(function CreationProbe({ draftKey, local = false 
   latestState = state;
   latestCreation = useCreateSessionCallback({
     selectedProjectId: 'project-1', state: creationState, initialSession: state,
-    navigate: mocks.navigate, onClose: () => {}, onCreated: mocks.created, agentCardChatId: 'chat-1',
+    navigate: mocks.navigate, onClose: () => {}, onCreated: mocks.created, agentCardChatId,
   });
   return React.createElement(React.Fragment, null,
     React.createElement('textarea', { value: state.prompt, readOnly: true, 'data-draft-input': true }),
@@ -750,7 +748,7 @@ function toolbarText(): string {
  * ⚠️ 为什么不直接断言那句「去登录」文案不出现:那个词表键(`harnessCatalog.signInAction`)
  * 已经随按钮一起删掉,系统**根本不会再吐这个词** —— 断言一个不存在的词不出现永远为真,
  * 是个恒绿的假守卫,谁把按钮加回来它也不会红(那时用的多半还是另一个新键)。
- * ⇒ 断言**行为**:这一排里不存在任何通向登录的路(它搬去了模型清单)。
+ * ⇒ 断言**行为**:这一排里不存在任何通向登录的路。
  */
 function toolbarOpensSignIn(): boolean {
   const host = document.createElement('div');
@@ -941,8 +939,8 @@ describe('useInitialSessionState', () => {
     });
   }
 
-  async function renderCreation(draftKey: string, local = false) {
-    await act(async () => root.render(React.createElement(CreationProbe, { draftKey, local })));
+  async function renderCreation(draftKey: string, local = false, agentCardChatId?: string) {
+    await act(async () => root.render(React.createElement(CreationProbe, { draftKey, local, agentCardChatId })));
   }
   async function remountCreation(draftKey: string, local = false) {
     await act(async () => root.render(null));
@@ -1092,7 +1090,7 @@ describe('useInitialSessionState', () => {
     await act(async () => pending.resolve());
     expect(latestState?.prompt).toBe('');
     expect(latestState?.attachments).toEqual([]);
-    expect(composerDrafts.forKey(key).pendingMessage?.files).toHaveLength(1);
+    expect(composerDrafts.forKey(key).pendingMessage?.placed).toHaveLength(1);
     await remountCreation(key, true);
     await act(async () => latestState?.setPrompt('retry this image'));
     await act(async () => latestCreation?.handleCreateSession());
@@ -1101,6 +1099,121 @@ describe('useInitialSessionState', () => {
     expect(mocks.sendMessage.mock.calls[1]?.[0].sessionId).toBe(mocks.sendMessage.mock.calls[0]?.[0].sessionId);
     expect(mocks.sendMessage.mock.calls[1]?.[0].delivery.files).toHaveLength(1);
     expect(latestState?.prompt).toBe('retry this image');
+  });
+
+  /** placeTurnFile as the fixture has it, except that the named file fails the first time it is placed. */
+  function failFirstPlacementOf(name: string) {
+    const place = mocks.placeTurnFile.getMockImplementation()!;
+    let fail = true;
+    mocks.placeTurnFile.mockImplementation(async (file: File) => {
+      if (file.name === name && fail) { fail = false; throw new Error('fixture-place-failed'); }
+      return place(file);
+    });
+    return () => mocks.placeTurnFile.mockImplementation(place);
+  }
+  /** Each placement as [file name, chat id], in the order they were asked for. */
+  const placedInto = () => mocks.placeTurnFile.mock.calls.map((call) => {
+    const [file, to] = call as unknown as [File, { chatId: string }];
+    return [file.name, to.chatId];
+  });
+  const cardTurnFiles = () => mocks.createSession.mock.calls[0]?.[0].sessionConfig.initialSession.initialQueue[0].files;
+
+  it('a first turn whose second file did not go in places only that one on retry and sends both once', async () => {
+    const key = 'partial-placement-retry';
+    composerDrafts.set(key, 'two files');
+    const pending = deferCreation();
+    const restore = failFirstPlacementOf('second.txt');
+    try {
+      await renderCreation(key, true);
+      const first = new File(['first'], 'first.txt');
+      const second = new File(['second'], 'second.txt');
+      await act(async () => latestState?.enqueueAttachments([first, second]));
+      await act(async () => latestCreation?.handleCreateSession());
+      await act(async () => pending.resolve());
+      expect(mocks.placeTurnFile.mock.calls.map(([file]) => file)).toEqual([first, second]);
+      expect(mocks.sendMessage).not.toHaveBeenCalled();
+      expect(latestState?.attachments.map(({ name }) => name)).toEqual(['first.txt', 'second.txt']);
+      await act(async () => latestCreation?.handleCreateSession());
+      expect(mocks.createSession).toHaveBeenCalledOnce();
+      expect(mocks.placeTurnFile.mock.calls.map(([file]) => file)).toEqual([first, second, second]);
+      expect(mocks.sendMessage).toHaveBeenCalledOnce();
+      expect(mocks.sendMessage.mock.calls[0]?.[0].delivery.files).toEqual([
+        expect.objectContaining({ itemId: 'item-first.txt' }), expect.objectContaining({ itemId: 'item-second.txt' }),
+      ]);
+    } finally {
+      restore();
+    }
+  });
+
+  it('a card whose second file did not go into the chat places only that one on the next send', async () => {
+    const key = 'card-partial-placement';
+    composerDrafts.set(key, 'two files on a card');
+    const pending = deferCreation();
+    const restore = failFirstPlacementOf('second.txt');
+    try {
+      await renderCreation(key);
+      await act(async () => latestState?.enqueueAttachments([new File(['first'], 'first.txt'), new File(['second'], 'second.txt')]));
+      await act(async () => latestCreation?.handleCreateSession());
+      expect(mocks.createSession).not.toHaveBeenCalled();
+      expect(latestState?.attachments.map(({ name }) => name)).toEqual(['first.txt', 'second.txt']);
+      await act(async () => latestCreation?.handleCreateSession());
+      await act(async () => pending.resolve());
+      expect(placedInto()).toEqual([['first.txt', 'chat-1'], ['second.txt', 'chat-1'], ['second.txt', 'chat-1']]);
+      expect(mocks.createSession).toHaveBeenCalledOnce();
+      expect(cardTurnFiles()).toEqual([
+        expect.objectContaining({ itemId: 'item-first.txt' }), expect.objectContaining({ itemId: 'item-second.txt' }),
+      ]);
+    } finally {
+      restore();
+    }
+  });
+
+  it('a card sent to another chat after a failed try places every file into that chat', async () => {
+    const key = 'card-chat-changed';
+    composerDrafts.set(key, 'two files on a card');
+    const pending = deferCreation();
+    const restore = failFirstPlacementOf('second.txt');
+    try {
+      await renderCreation(key, false, 'chat-1');
+      await act(async () => latestState?.enqueueAttachments([new File(['first'], 'first.txt'), new File(['second'], 'second.txt')]));
+      await act(async () => latestCreation?.handleCreateSession());
+      expect(mocks.createSession).not.toHaveBeenCalled();
+      await renderCreation(key, false, 'chat-2');
+      await act(async () => latestCreation?.handleCreateSession());
+      await act(async () => pending.resolve());
+      expect(placedInto()).toEqual([
+        ['first.txt', 'chat-1'], ['second.txt', 'chat-1'], ['first.txt', 'chat-2'], ['second.txt', 'chat-2'],
+      ]);
+      expect(mocks.createSession).toHaveBeenCalledOnce();
+      expect(cardTurnFiles()).toEqual([
+        expect.objectContaining({ itemId: 'item-first.txt' }), expect.objectContaining({ itemId: 'item-second.txt' }),
+      ]);
+    } finally {
+      restore();
+    }
+  });
+
+  it('a first turn whose files all went in is resent after a failed send without placing them again', async () => {
+    const key = 'placed-send-retry';
+    composerDrafts.set(key, 'two files');
+    const pending = deferCreation();
+    mocks.sendMessage.mockRejectedValueOnce(new Error('fixture-send-failed'));
+    await renderCreation(key, true);
+    const first = new File(['first'], 'first.txt');
+    const second = new File(['second'], 'second.txt');
+    await act(async () => latestState?.enqueueAttachments([first, second]));
+    await act(async () => latestCreation?.handleCreateSession());
+    await act(async () => pending.resolve());
+    expect(latestState?.attachments).toEqual([]);
+    await act(async () => latestCreation?.handleCreateSession());
+    expect(mocks.createSession).toHaveBeenCalledOnce();
+    expect(mocks.placeTurnFile.mock.calls.map(([file]) => file)).toEqual([first, second]);
+    expect(mocks.sendMessage).toHaveBeenCalledTimes(2);
+    for (const [message] of mocks.sendMessage.mock.calls) {
+      expect(message.delivery.files).toEqual([
+        expect.objectContaining({ itemId: 'item-first.txt' }), expect.objectContaining({ itemId: 'item-second.txt' }),
+      ]);
+    }
   });
 
   it('discarding a failed task retry lets a reopened composer create a different task', async () => {
@@ -1422,27 +1535,21 @@ describe('useInitialSessionState', () => {
       expect(latestState?.attachments).toEqual([]);
     });
 
-    it('附件在建任务之前只是 chip:先定名(首轮正文要写),建好之后才按那个名放进私聊文件夹(P3)', async () => {
+    it('附件在发首轮之前只是 chip:发的时候才放进那个会话的文件夹(P3),交回这一轮带的文件', async () => {
       await renderRemote(true);
-      mocks.placeSessionAttachment.mockClear();
-      mocks.prepareSessionAttachment.mockClear();
+      mocks.placeTurnFile.mockClear();
       await act(async () => {
         await latestState?.enqueueAttachments([new File(['x'], 'notes.txt', { type: 'text/plain' })]);
       });
       expect(latestState?.attachments.map((chip) => chip.name)).toEqual(['notes.txt']);
-      expect(mocks.placeSessionAttachment).not.toHaveBeenCalled();
-      let named: unknown;
-      await act(async () => { named = await latestState?.prepareAttachments(); });
-      expect(named).toEqual([expect.objectContaining({ itemId: 'item-notes.txt', version: 1, path: '/local/notes.txt' })]);
-      expect(mocks.placeSessionAttachment).not.toHaveBeenCalled();
+      expect(mocks.placeTurnFile).not.toHaveBeenCalled();
       let files: unknown;
       await act(async () => {
-        files = await latestState?.placeAttachments(async () => ({ chatId: 'dm-1', owner: 'owner-1' }));
+        files = await latestState?.placeAttachments(async () => ({ chatId: 'dm-1', owner: 'owner-1' }), new Map());
       });
-      expect(mocks.prepareSessionAttachment).toHaveBeenCalledTimes(1);
-      expect(mocks.placeSessionAttachment).toHaveBeenCalledWith(expect.any(Object), expect.objectContaining({ itemId: 'item-notes.txt' }),
-        { chatId: 'dm-1', owner: 'owner-1' }, expect.any(Function), { signal: expect.any(AbortSignal), placement: {} });
-      expect(files).toEqual([expect.objectContaining({ itemId: 'item-notes.txt', version: 1 })]);
+      expect(mocks.placeTurnFile).toHaveBeenCalledExactlyOnceWith(expect.any(Object), { chatId: 'dm-1', owner: 'owner-1' },
+        { signal: expect.any(AbortSignal), onProgress: expect.any(Function) });
+      expect(files).toEqual([expect.objectContaining({ itemId: 'item-notes.txt', promptText: '[附件] notes.txt' })]);
     });
 
     it('本机新建照常走本机附件通道', async () => {
@@ -2423,143 +2530,23 @@ describe('InitialSessionField', () => {
     expect(modalStore.activeModalId).not.toBe('agentSignInModal');
   }
 
-  it('hands a needs-login harness a way to actually sign in, not just the news', async () => {
-    // owner 2026-08-26 实测的缺口:咕咕说了「需要先登录(Login with Kimi account)」,
-    // 然后就没有然后了 —— 一句陈述,没有下一步。这条断言钉的是「下一步存在,且它真的通向
-    // 那个跑 `<cli> login` 的登录终端」。
+  it.each([
+    { provider: 'claude', expired: false },
+    { provider: 'codex', expired: false },
+    { provider: 'kimi', expired: false },
+    { provider: 'kimi', expired: true },
+  ])('omits the model menu login entry for $provider (expired: $expired)', async ({ provider, expired }) => {
     harnessCatalog({
       kind: 'auth-required',
-      authMethods: [{ id: 'login', name: 'Login with Kimi account', kind: 'agent' }],
+      authMethods: [{ id: 'login', name: 'Vendor sign-in', kind: 'agent' }],
       efforts: [],
       selectedEffort: null,
+      expired,
     });
-    platformCatalog({ models: [GLM], agentDefault: null });
-
-    await renderField({ provider: 'kimi' });
-
-    // ⚠️ **2026-08-28 换了载体**:这条路从前挂在一条右下角 toast(「{name} 未登录」)上,
-    //    现在挂在模型清单**里**的一组(渐进披露,owner 定;理由见组件那侧的
-    //    `ComposerModelUnlock`)。断言跟着换到入口本身,不再断言那条已删除的 toast。
-    const unlock = latestState?.harnessModelUnlock;
-    // 先证明入口本身还在 —— 没有它,下面那句「点了会开登录终端」会平凡地对 undefined 为真。
-    expect(unlock, '未登录时模型清单里那条「去登录」不见了').toBeTruthy();
-    // translate 的 mock 把参数拼在 key 后面 —— 所以顺带钉住「这一组说的是**哪一家**」。
-    // 组头与「登录之后」那一档共用同一个键 —— 同一档换内容不换标题。
-    expect(unlock?.groupLabel).toBe('harnessCatalog.ownModelsGroup|Kimi');
-    expect(unlock?.label).toBe('harnessCatalog.unlockModels|Kimi');
-    // Kimi's only account is its CLI's own sign-in: the label says it, no second line listing the ways in.
-    expect(unlock?.detail).toBeUndefined();
-
-    // 反例对照:那条 toast 必须**真的没了** —— 只删渲染、判据仍绿的话这里会红。
-    expect(
-      mocks.toast.mock.calls.some(([arg]) =>
-        (arg as { title?: string }).title?.startsWith('harnessCatalog.byokLoginOptional')
-      ),
-      '那条「未登录」toast 又回来了 —— 它对当下的任务没作用,是噪音'
-    ).toBe(false);
-
-    (window as typeof window & {
-      __GUGU_OPEN_SESSIONPAGE_AGENT_INSTALL__?: (agentId: string) => void
-    }).__GUGU_OPEN_SESSIONPAGE_AGENT_INSTALL__ = mocks.hostInstallNavigation;
-    mocks.navigate.mockClear(); mocks.hostInstallNavigation.mockClear();
-    await act(async () => { latestState?.harnessSignIn?.(); });
-
-    /**
-     * 真的走到了那条路 —— 落点是**这一家的那一块**(#2507,与 Claude / Codex 同一个组件),留在原草稿;
-     * ❌ 跳资源库。Kimi 只能登 CLI 自己那一个号(`agentSignsInOnly`),所以直接请求登录(`signInRequested`),
-     * ❌ 先弹一个只有「添加 → 登录」的面板(owner 2026-11-30 批的简化稿)。
-     * 入口的判据没变:这一条只对**自己声明了命令行登录方式**的家出现(kimi 声明了 kimi-login),
-     * 那道闸在 `resolveSignInMethod`,阴控在下面那条「没声明 CLI 登录的家没有这条出路」。
-     */
-    expectConnectionPanel('kimi', null);
-    expect((latestState?.connectionPanel as React.ReactElement<{ signInRequested?: object }>).props.signInRequested).toBeTruthy();
-  });
-
-  it.each([{ provider: 'claude', declared: false }, { provider: 'claude', declared: true }, { provider: 'codex', declared: false }, { provider: 'codex', declared: true }])('$provider declared=$declared opens the shared connection menu over the original task draft', async ({ provider, declared }) => {
-    await renderField();
-    const previousAgents = agentFixtureRef.current;
-    const template = previousAgents?.find(item => (item as { id: string }).id === 'claude') as { capabilities: object };
-    agentFixtureRef.current = [{ ...template, id: provider, name: provider,
-      capabilities: { ...template.capabilities, auth: { kind: 'supported', ...(declared ? { connections: { kind: 'managed' } } : {}), methods: [{ kind: 'cli-login', id: `${provider}-login`, name: provider, args: ['login'] }] } },
-    }];
-    harnessCatalog({ kind: 'auth-required', authMethods: [], efforts: [], selectedEffort: null });
-    platformCatalog({ models: [GLM], agentDefault: null });
-    queryClient.clear();
-    mocks.navigate.mockClear(); mocks.hostInstallNavigation.mockClear(); mocks.createSession.mockClear();
-    try {
-      await act(async () => root.render(React.createElement(QueryClientProvider, { client: queryClient }, React.createElement(FieldProbe, { provider }))));
-      await act(async () => latestState?.setPrompt('Keep the original task draft'));
-      const before = latestState;
-      const trigger = document.createElement('button');
-      trigger.textContent = 'Go sign in'; container.append(trigger);
-      expect(latestState?.harnessSignIn).toBeTypeOf('function');
-      // The row inside the model menu that a signed-out catalog (`auth-required`) turns into.
-      expect(latestState?.harnessModelUnlock).toMatchObject({
-        groupLabel: `harnessCatalog.ownModelsGroup|${provider}`,
-        label: `harnessCatalog.unlockModels|${provider}`,
-        detail: 'harnessCatalog.access.account',
-      });
-      await act(async () => { latestState?.harnessSignIn?.(trigger); });
-      // Base UI portals are browser-only. This node suite checks the real state
-      // request; agent-connection-panel.test.tsx exercises its actual menu/form.
-      const panel = latestState?.connectionPanel;
-      expect(React.isValidElement(panel)).toBe(true);
-      expect((panel as React.ReactElement).type).toBe(SubscriptionConnections);
-      // 一个连接都没有(「现有 CLI 配置」没登上就不列,owner 2026-11-12):面板请求打开后自己换成「添加连接」表单,
-      // 菜单那一格随即收起(表单在 agent-connection-panel.test.tsx 里真画出来看)。
-      expect((panel as React.ReactElement<{ agent: { id: string }; machine: string | null }>).props)
-        .toMatchObject({ agent: { id: provider }, machine: null });
-      expect(latestState?.prompt).toBe('Keep the original task draft');
-      expect(latestState?.attachments).toEqual(before?.attachments);
-      expect(latestState?.provider).toBe(provider);
-      expect(mocks.navigate).not.toHaveBeenCalled();
-      expect(mocks.hostInstallNavigation).not.toHaveBeenCalled();
-      expect(modalStore.activeModalId).not.toBe('agentSignInModal');
-      expect(mocks.createSession).not.toHaveBeenCalled();
-    } finally {
-      agentFixtureRef.current = previousAgents;
-      await act(async () => root.render(null));
-      queryClient.clear();
-    }
-  });
-
-  it('#6264 所选机器不是本机:「登录以使用」在那台机器上登录,❌ 跳本机资源库', async () => {
-    // owner 2026-09-23 真机:远端选 Codex,点「登录以使用 Codex 模型」打开的是**本机**资源库的 Codex
-    // (/opt/homebrew/bin/codex、「已登录」)—— 全是这台电脑的事。钉住:落点是登录窗口、目标是那台机器。
-    harnessCatalog({ kind: 'auth-required', authMethods: [], efforts: [], selectedEffort: null });
-    platformCatalog({ models: [GLM], agentDefault: null });
-    runInAction(() =>
-      remoteHostsStore.hosts.set('dev-walk', {
-        device: { id: 'dev-walk', label: '走查机', isOnline: true, platform: 'linux', lastSeenAt: null, sessionDigest: null, directTerminal: false },
-        link: 'open',
-        synced: true,
-      })
-    );
-    await act(async () => {
-      root.render(
-        React.createElement(
-          QueryClientProvider,
-          { client: queryClient },
-          React.createElement(
-            LibraryHostProvider,
-            { value: machineLibraryHost({ deviceId: 'dev-walk', deviceLabel: '走查机', online: true, lastSeenAt: null }) },
-            React.createElement(FieldProbe, { provider: 'kimi' })
-          )
-        )
-      );
-    });
-    await act(async () => {});
-
-    expect(latestState?.harnessModelUnlock?.label).toBe('harnessCatalog.unlockModels|Kimi');
-    (window as typeof window & {
-      __GUGU_OPEN_SESSIONPAGE_AGENT_INSTALL__?: (agentId: string) => void
-    }).__GUGU_OPEN_SESSIONPAGE_AGENT_INSTALL__ = mocks.hostInstallNavigation;
-    await act(async () => { latestState?.harnessSignIn?.(); });
-
-    // 连接面板开在**那台机器**上(读、登都在那台机器上;登录窗口的远端参数见 agent-connection-panel.test.tsx)。
-    expectConnectionPanel('kimi', 'dev-walk');
-    // 「去装」同理:远端没有跳本机资源库这一步。
-    expect(chatComposerProps().onAgentAction).toBeUndefined();
+    await renderField({ provider });
+    expect(chatComposerProps()).not.toHaveProperty('modelUnlock');
+    expect(chatComposerProps()).not.toHaveProperty('onModelUnlock');
+    expect(modalStore.activeModalId).not.toBe('agentSignInModal');
   });
 
   it('tells a forced-login harness how to sign in, and does not claim Gugu models work', async () => {
@@ -2624,46 +2611,17 @@ describe('InitialSessionField', () => {
     ).toBeNull();
   });
 
-  it('keeps the only way to sign in inside the model list, never in the toolbar', async () => {
-    // 咕咕的模型这时**拿不到**（默认 invoke 就是 reject）⇒ 那句「需要先登录」占着工具栏。
-    // 这一排里从前还并排着一枚「去登录」，owner 2026-09-05 令删：用咕咕提供的模型不需要登录
-    // 任何一家，那颗按钮在用户扫一眼底排的那一刻与他要做的事无关；更硬的理由是它会退化成
-    // **语义为空** —— 选了平台模型时那句状态被刻意闭掉、按钮却不受这个条件管，于是变成一个
-    // 没有上下文的「去登录」贴在一个不需要登录的模型旁边（owner 截图报的正是这一格）。
+  it('shows the unavailable model catalog notice without a login button in the toolbar', async () => {
     harnessCatalog({
       kind: 'auth-required',
       authMethods: [{ id: 'login', name: 'Login with Kimi account', kind: 'agent' }],
       efforts: [],
       selectedEffort: null,
     });
-
     await renderField({ provider: 'kimi' });
     await guguCatalogAnswers();
-
-    // 阳性对照：那句状态确实还在这一排里 —— 否则下面「这一排点不出登录」平凡为真。
     expect(noticeText()).toContain('harnessCatalog.authRequiredWith');
-    expect(toolbarOpensSignIn(), '工具栏又长出一条通向登录的路了').toBe(false);
-
-    // 而这条路本身必须存在，它搬去了模型清单里那一组。
-    expect(latestState?.harnessModelUnlock, '路没了不等于搬走了').toBeTruthy();
-    (window as typeof window & {
-      __GUGU_OPEN_SESSIONPAGE_AGENT_INSTALL__?: (agentId: string) => void
-    }).__GUGU_OPEN_SESSIONPAGE_AGENT_INSTALL__ = mocks.hostInstallNavigation;
-    mocks.navigate.mockClear(); mocks.hostInstallNavigation.mockClear();
-    await act(async () => { latestState?.harnessSignIn?.(); });
-    // #2507:落点是这一家的连接面板 —— 登录终端只有一个主人(面板里「添加连接 → 账号」)。
-    expectConnectionPanel('kimi', null);
-  });
-
-  it('offers no sign-in for the other three catalog states', async () => {
-    // 「该去装」与「坏了可重试」各有各的去处 —— 共用这条路会把用户送去一个解决不了他问题的地方。
-    harnessCatalog({ kind: 'not-installed' });
-    await renderField({ provider: 'kimi' });
-    expect(latestState?.harnessSignIn).toBeNull();
-
-    harnessCatalog({ kind: 'unavailable', reason: 'boom' });
-    await renderField({ provider: 'kimi' });
-    expect(latestState?.harnessSignIn).toBeNull();
+    expect(toolbarOpensSignIn()).toBe(false);
   });
 
   it('drops the harness notice once a platform model is picked', async () => {
@@ -2926,28 +2884,6 @@ describe('InitialSessionField', () => {
       expect(sessionViewControlProps()).toMatchObject({
         value: 'code', lock: { view: 'code', reason: 'code-only' }, agentName: 'Half Wired',
       });
-    });
-
-    it('says "sign in again" in the model list when the sign-in expired, and that row opens the sign-in', async () => {
-      harnessCatalog({
-        kind: 'auth-required',
-        authMethods: [{ id: 'login', name: 'Login with Kimi account', kind: 'agent' }],
-        efforts: [],
-        selectedEffort: null,
-        expired: true,
-      });
-      platformCatalog({ models: [GLM], agentDefault: null });
-
-      await renderField({ provider: 'kimi' });
-
-      expect(latestState?.harnessModelUnlock).toEqual({
-        groupLabel: 'harnessCatalog.ownModelsGroup|Kimi',
-        label: 'harnessCatalog.signInAgain|Kimi',
-        title: 'harnessCatalog.signInAgainHint|Kimi',
-      });
-      expect(chatComposerProps().modelUnlock).toBe(latestState?.harnessModelUnlock);
-      expect(chatComposerProps().onModelUnlock).toBeTypeOf('function');
-      expect(chatComposerProps().onModelUnlock).toBe(latestState?.harnessSignIn);
     });
 
     it('typing writes the prompt and the agents it mentions; removing the issue pill detaches the issue', async () => {

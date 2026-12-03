@@ -17,6 +17,7 @@ const sameSources = (a: readonly LiveWindowSource[], b: readonly LiveWindowSourc
   a.length === b.length && a.every((source, index) => sameSource(source, b[index]!));
 const bound = (context: LiveWindowContext, source: LiveWindowSource) => source.deviceId === context.deviceId
   && source.sessionId === context.sessionId && source.agentId === context.agentId;
+const mostActive = (sources: readonly LiveWindowSource[]) => [...sources].sort((a, b) => (b.activity ?? 0) - (a.activity ?? 0))[0];
 
 /** One instance belongs to one signed-in account and is cleared with that account's renderer lifetime. */
 export class LiveWindowModel {
@@ -58,15 +59,14 @@ export class LiveWindowModel {
     const newcomers = next.filter(source => source.status === 'operating' && !entry!.presentation.dismissedSourceIds.includes(source.id)
       && !entry!.sources.some(old => old.id === source.id && old.status === 'operating'));
     const previousActivity = Math.max(0, ...entry.sources.map(source => source.activity ?? 0));
-    const current = [...next].sort((a, b) => (b.activity ?? 0) - (a.activity ?? 0))[0];
+    const current = mostActive(next);
     if (!sameSources(entry.sources, next)) entry.sources = next;
     if (current && (current.activity ?? 0) > previousActivity) {
       entry.presentation = { ...entry.presentation, selectedSourceId: current.id };
     }
     if (context.privateAgentChat && newcomers.length && !entry.opened) {
-      const selected = current ?? newcomers[0]!;
       entry.opened = true;
-      entry.presentation = { ...entry.presentation, mode: 'floating', selectedSourceId: selected.id, controlsRevealed: false,
+      entry.presentation = { ...entry.presentation, mode: 'floating', selectedSourceId: current.id, controlsRevealed: false,
         dismissedSourceIds: entry.presentation.dismissedSourceIds.filter(sourceId => !newcomers.some(source => source.id === sourceId)) };
     }
     if (!next.some(source => source.id === entry!.presentation.selectedSourceId) && next.length) {
@@ -83,14 +83,14 @@ export class LiveWindowModel {
     if (!entry || !entry.context.privateAgentChat) return;
     const before = entry.presentation, state = { ...before };
     const available = () => entry.sources.filter(source => !state.dismissedSourceIds.includes(source.id));
-    const select = (id: string | undefined) => id && available().some(source => source.id === id);
+    const select = (id: string) => available().some(source => source.id === id);
     switch (action.type) {
       case 'toggle-window': {
         const open = state.mode !== 'closed' && !(state.mode === 'tabbed' && state.selectedTab === 'chat');
         state.mode = open ? 'closed' : 'floating'; state.selectedTab = 'chat'; state.controlsRevealed = false;
         if (!open) {
           state.dismissedSourceIds = [];
-          state.selectedSourceId = [...entry.sources].sort((a, b) => (b.activity ?? 0) - (a.activity ?? 0))[0]?.id ?? null;
+          state.selectedSourceId = mostActive(entry.sources)?.id ?? null;
         }
         entry.opened = true;
         break;
@@ -109,8 +109,8 @@ export class LiveWindowModel {
         state.selectedTab = action.tab;
         if (action.sourceId) state.selectedSourceId = action.sourceId;
         break;
-      case 'close-small':
-        if (this.platform === 'desktop') { state.mode = 'tabbed'; state.selectedTab = 'chat'; state.controlsRevealed = false; }
+      case 'close': case 'close-small':
+        if (action.type === 'close-small' && this.platform === 'desktop') { state.mode = 'tabbed'; state.selectedTab = 'chat'; state.controlsRevealed = false; }
         else { state.mode = 'closed'; state.dismissedSourceIds = entry.sources.map(source => source.id); }
         break;
       case 'close-tab': {
@@ -122,7 +122,6 @@ export class LiveWindowModel {
         if (!next) { state.mode = 'closed'; state.selectedTab = 'chat'; }
         break;
       }
-      case 'close': state.mode = 'closed'; state.dismissedSourceIds = entry.sources.map(source => source.id); break;
       case 'show-from-tool': {
         const source = entry.sources.find(source => !action.kind || source.kind === action.kind);
         if (!source) break;
@@ -155,8 +154,7 @@ export class LiveWindowModel {
       this.snapshot = EMPTY;
     } else {
       const { context, presentation } = entry;
-      const headerSource = context.shown && context.privateAgentChat
-        ? [...entry.sources].sort((a, b) => (b.activity ?? 0) - (a.activity ?? 0))[0] ?? null : null;
+      const headerSource = context.shown && context.privateAgentChat ? mostActive(entry.sources) ?? null : null;
       const sources = entry.sources.filter(source => !presentation.dismissedSourceIds.includes(source.id));
       const source = sources.find(candidate => candidate.id === presentation.selectedSourceId) ?? sources[0] ?? null;
       const visible = context.shown && context.privateAgentChat && !!source && presentation.mode !== 'closed'

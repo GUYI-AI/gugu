@@ -57,7 +57,6 @@ interface GroupMembersSectionProps {
   onWhisper?: MemberListPanelProps['onWhisper']
   onSetNotificationLevel: (level: NotificationLevel) => Promise<void>
   onTogglePinned: (pinned: boolean) => Promise<void>
-  onClearMessages: () => Promise<void>
 }
 
 export function GroupMembersSection({
@@ -75,7 +74,6 @@ export function GroupMembersSection({
   onWhisper,
   onSetNotificationLevel,
   onTogglePinned,
-  onClearMessages,
 }: GroupMembersSectionProps) {
   const chatId = chat.id
   const { t } = useTranslation('messaging')
@@ -105,10 +103,26 @@ export function GroupMembersSection({
   }, [update])
 
   // #1730/#1731 离开/解散都 await 回调,失败进错误行;busy 防双击并发。确认改为抽屉内确认(与单聊清空同一形态)。
-  const handleExit = useCallback(() => runGroupExit({
-    busy, chatId, currentUserId, onDissolveGroup, onLeaveGroup, onReload, settings, viewerRole,
-    setBusy, setActionError, setConfirmExit,
-  }), [busy, chatId, currentUserId, onDissolveGroup, onLeaveGroup, onReload, settings, viewerRole])
+  const handleExit = useCallback(async () => {
+    if (busy || !currentUserId || !settings) return
+    setBusy(true)
+    setActionError(null)
+    try {
+      if (viewerRole === 'owner') {
+        await onDissolveGroup?.()
+      } else if (onLeaveGroup) {
+        await onLeaveGroup()
+      } else {
+        await chatService.removeGroupMember(chatId, currentUserId)
+        await onReload()
+      }
+      setConfirmExit(false)
+    } catch (err) {
+      setActionError(String((err as Error)?.message ?? err))
+    } finally {
+      setBusy(false)
+    }
+  }, [busy, chatId, currentUserId, onDissolveGroup, onLeaveGroup, onReload, settings, viewerRole])
 
   const { draft, setDraft, openTextPage, saveTextPage } = useGroupTextDraft({ page, settings, setSettingsError, push, pop, update })
 
@@ -128,44 +142,12 @@ export function GroupMembersSection({
     content = renderGroupMainSettings({
       t, onClose, bodyStyle, chat, groupName, settings, snapshot, unifiedMembers, setAvatarUrl,
       setActionError, handleRename, chatId, totalMembers, push, openTextPage, viewerIsManager,
-      onClearMessages, onSetNotificationLevel, onTogglePinned, canExit, confirmExit,
+      onSetNotificationLevel, onTogglePinned, canExit, confirmExit,
       viewerRole, busy, handleExit, setConfirmExit, mobileShell, errorLine,
     })
   }
 
   return <SettingsPageFrame page={page}>{content}</SettingsPageFrame>
-}
-
-async function runGroupExit({
-  busy, chatId, currentUserId, onDissolveGroup, onLeaveGroup, onReload, settings, viewerRole,
-  setBusy, setActionError, setConfirmExit,
-}: Pick<GroupMembersSectionProps, 'currentUserId' | 'onDissolveGroup' | 'onLeaveGroup' | 'onReload'> & {
-  busy: boolean
-  chatId: string
-  settings: GroupChatSettingsState['settings']
-  viewerRole: NonNullable<GroupChatSettingsState['settings']>['my_role'] | null
-  setBusy: (value: boolean) => void
-  setActionError: (value: string | null) => void
-  setConfirmExit: (value: boolean) => void
-}) {
-  if (busy || !currentUserId || !settings) return
-  setBusy(true)
-  setActionError(null)
-  try {
-    if (viewerRole === 'owner') {
-      await onDissolveGroup?.()
-    } else if (onLeaveGroup) {
-      await onLeaveGroup()
-    } else {
-      await chatService.removeGroupMember(chatId, currentUserId)
-      await onReload()
-    }
-    setConfirmExit(false)
-  } catch (err) {
-    setActionError(String((err as Error)?.message ?? err))
-  } finally {
-    setBusy(false)
-  }
 }
 
 function renderGroupTextSettings({
@@ -222,9 +204,9 @@ interface GroupExitView {
 function renderGroupMainSettings({
   t, onClose, bodyStyle, chat, groupName, settings, snapshot, unifiedMembers, setAvatarUrl,
   setActionError, handleRename, chatId, totalMembers, push, openTextPage, viewerIsManager,
-  onClearMessages, onSetNotificationLevel, onTogglePinned, canExit, confirmExit,
+  onSetNotificationLevel, onTogglePinned, canExit, confirmExit,
   viewerRole, busy, handleExit, setConfirmExit, mobileShell, errorLine,
-}: Pick<GroupMembersSectionProps, 'chat' | 'snapshot' | 'onClose' | 'onClearMessages' | 'onSetNotificationLevel' | 'onTogglePinned'> & GroupExitView & {
+}: Pick<GroupMembersSectionProps, 'chat' | 'snapshot' | 'onClose' | 'onSetNotificationLevel' | 'onTogglePinned'> & GroupExitView & {
   bodyStyle: CSSProperties
   groupName: string | null
   settings: GroupChatSettingsState['settings']
@@ -240,7 +222,7 @@ function renderGroupMainSettings({
   errorLine: ReactNode
 }) {
   if (!mobileShell) { // Desktop uses the Details tab. The mobile settings page closes from its own header.
-    return <GroupDetailsMain chat={chat} name={groupName} settings={settings} manager={viewerIsManager} memberIds={unifiedMembers.map((member) => member.id)} total={totalMembers} people={snapshot ? snapshot.humans.length : null} agents={snapshot ? snapshot.agents.length : null} setAvatarUrl={setAvatarUrl} onAvatarError={setActionError} onRename={handleRename} onOpenPage={push} onOpenText={openTextPage} onClose={onClose} onClearMessages={onClearMessages} onSetNotificationLevel={onSetNotificationLevel} onTogglePinned={onTogglePinned} exit={canExit ? { owner: viewerRole === 'owner', busy, confirming: confirmExit, setConfirming: setConfirmExit, run: () => { void handleExit() } } : null} errorLine={errorLine} />
+    return <GroupDetailsMain chat={chat} name={groupName} settings={settings} manager={viewerIsManager} memberIds={unifiedMembers.map((member) => member.id)} total={totalMembers} people={snapshot ? snapshot.humans.length : null} agents={snapshot ? snapshot.agents.length : null} setAvatarUrl={setAvatarUrl} onAvatarError={setActionError} onRename={handleRename} onOpenPage={push} onOpenText={openTextPage} onClose={onClose} onSetNotificationLevel={onSetNotificationLevel} onTogglePinned={onTogglePinned} exit={canExit ? { owner: viewerRole === 'owner', busy, confirming: confirmExit, setConfirming: setConfirmExit, run: () => { void handleExit() } } : null} errorLine={errorLine} />
   }
   return (
     <>
@@ -262,12 +244,10 @@ function renderGroupMainSettings({
         <ChatManagementActions
           activeChat={chat}
           appearance="settings"
-          onClose={onClose}
-          onClearMessages={onClearMessages}
-          beforeClear={<div style={settingsSectionLabelStyle}>{t('group.settings.sectionDanger')}</div>}
           onSetNotificationLevel={onSetNotificationLevel}
           onTogglePinned={onTogglePinned}
         />
+        {canExit ? <div style={settingsSectionLabelStyle}>{t('group.settings.sectionDanger')}</div> : null}
 
         {renderGroupExit({ canExit, confirmExit, viewerRole, busy, handleExit, setConfirmExit, mobileShell, t })}
         {errorLine}

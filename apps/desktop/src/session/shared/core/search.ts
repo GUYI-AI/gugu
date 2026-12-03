@@ -36,6 +36,31 @@ export function excerpt(text: string, query: string): string {
   return `${start > 0 ? '…' : ''}${sliceWholeCharacters(flat, start, end)}${end < flat.length ? '…' : ''}`;
 }
 
+/** Whitespace, punctuation and symbols: not part of a name's key. */
+export const NAME_KEY_IGNORED = /[\s\p{P}\p{S}]+/gu
+
+/** 字形簇:分解形(e + 重音、韩文字母)在簇内才合得回一个字,高亮也按簇切,不把代理对切成两半。 */
+export const graphemes = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
+
+/** 逐簇折叠:NFKC(全角→半角、分解形合成)、先大写再小写(ς/σ 这类只差大小写的并成一种)、去掉空白/标点/符号。
+ *  from[i] = 折叠后第 i 个字来自原文哪个簇(簇首下标)。查询与名字走同一套,两边才比得上:@ 选人、快速切换的排序,
+ *  和本机搜索索引(search-service 存名字的键、把查询的每个词折成同样的键)。 */
+export function foldNameKey(value: string): { key: string; from: number[] } {
+  let key = '';
+  const from: number[] = [];
+  for (const { segment, index } of graphemes.segment(value)) {
+    const folded = segment.normalize('NFKC').toUpperCase().toLowerCase().replace(NAME_KEY_IGNORED, '');
+    key += folded;
+    for (let k = 0; k < folded.length; k += 1) from.push(index);
+  }
+  return { key, from };
+}
+
+/** 比较用的键(见 foldNameKey)。 */
+export function normalizeMentionKey(value: string): string {
+  return foldNameKey(value).key;
+}
+
 export interface CommandPaletteQuery {
   query: string;
 }
@@ -67,7 +92,7 @@ export function matchRanges(text: string, query: string): { start: number; end: 
   ranges.sort((a, b) => a.start - b.start);
   const merged: { start: number; end: number }[] = [];
   for (const range of ranges) {
-    const last = merged[merged.length - 1];
+    const last = merged.at(-1);
     if (last && range.start <= last.end) last.end = Math.max(last.end, range.end);
     else merged.push({ ...range });
   }

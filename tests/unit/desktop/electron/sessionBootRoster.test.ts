@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs'
 import { runInNewContext } from 'node:vm'
 import ts from 'typescript'
 import { describe, expect, it, vi } from 'vitest'
+import { cacheString } from '../../../../apps/desktop/electron/sessionpage/roster-cache'
 
 function setup() {
   const registerExistingSessionpageAgents = vi.fn(async () => 2)
@@ -28,7 +29,7 @@ function setup() {
     registerExistingSessionpageAgents, unregisterForeignSessionpageAgents, bootOwnerWithin,
     kickInboxForAgent, listAgents, agentsForOwner, startSessionpageAgentRehydration,
     createLogger: () => logger, bootRosterLog: console, process: { env }, emdash: { sessionBootTasks },
-    cacheString: (cache: Record<string, string>, key: string) => cache[key],
+    cacheString,
     SESSION_CACHE_KEY: 'session',
   }
   const source = readFileSync(new URL('../../../../apps/desktop/electron/sessionpage-ready-stages.ts', import.meta.url), 'utf8')

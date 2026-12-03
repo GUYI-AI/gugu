@@ -28,10 +28,8 @@ import {
 } from '@shared/core/session-timeline/sessionTimelineEvents';
 import { createRPCController, withSender } from '@shared/lib/ipc/rpc';
 import * as create from './create-session';
-import type { SessionCreateAttachmentDraftRequest, SessionAdmitCreatedAttachmentsRequest } from '@gugu/session-core/session-record/creation-attachment-protocol';
 import { createSkills } from '../agents/create-skills';
 import * as service from './service';
-import { prefetchFiles } from './turn-files';
 import { markNativeConversationVisible, nativeConversationUnread, nativeOwnerNotificationUnread } from '../sessions/session-conversation-read';
 
 /**
@@ -77,12 +75,6 @@ function trimmed<T>(result: service.SessionTimelineResult<T>, trim: boolean | un
 }
 
 export const sessionTimelineController = createRPCController({
-  // Attachment identity/resolver dependencies are needed only by these two verbs, not every timeline read.
-  sessionCreateAttachmentDraft: async (input: SessionCreateAttachmentDraftRequest) =>
-    (await import('./creation-attachment-production')).createAttachmentDraft(input),
-  sessionAdmitCreatedAttachments: async (input: SessionAdmitCreatedAttachmentsRequest) =>
-    (await import('./creation-attachment-production')).admitCreatedAttachments(input),
-  prefetchFiles,
   sessionsList: async () => service.listSessions(),
   sessionOfAgent: (agentUserId: string) => service.sessionOfAgent(agentUserId),
   sessionNativeAttachment: service.nativeAttachment,
@@ -117,6 +109,7 @@ export const sessionTimelineController = createRPCController({
     service.unsubscribeSessions(subscriptionId);
   }),
   /** 手机点开附件卡(#7193):这条会话打开给人看的那份文件,按块读;只认它真的打开过的。 */
+  sessionToolImageRead: service.readToolImage,
   sessionOpenedFileRead: (input: SessionpageOpenedFileReadRequest) => service.readOpenedFile(input),
   /** 这条会话给人打开过什么(桌面「输出」、手机):会话所在这台机器上的那一份(sessions/session-outputs.ts)。 */
   sessionOutputs: (input: { conversationId: string }) => service.outputs(input),

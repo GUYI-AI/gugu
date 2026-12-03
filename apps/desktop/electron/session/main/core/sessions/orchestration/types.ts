@@ -1,4 +1,3 @@
-import type { SessionAttachmentRef } from '@gugu/core/cloud/sessionAttachments';
 import type { ActivityAction } from '../../activity/actions';
 import type { MessagePreviewEntry, MessagePreviewProjection } from '@gugu/session-core/session-record/message-preview';
 import type { SessionSummary } from '@gugu/session-core/acp';
@@ -43,7 +42,6 @@ export type SessionAction =
   | {
       action: 'message';
       delivery_id?: string; delivery_at?: string; // Host-owned durable retry identity; not a model tool argument.
-      attachments?: SessionAttachmentRef[];
       /** Internal account-outbox receipt; one destination only. Never generated again during retry. */
       client_message_id?: string;
       client_message_at?: string;

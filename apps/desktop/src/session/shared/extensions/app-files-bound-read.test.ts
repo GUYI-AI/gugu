@@ -16,7 +16,7 @@ const ITEM = '44444444-4444-4444-8444-444444444444';
 const row = (patch: Record<string, unknown> = {}) => ({
   id: ITEM, chat_id: CHAT, kind: 'document', filename: 'today.json', content_type: 'application/json', size_bytes: 20,
   created_at: '2026-11-11T00:00:00Z', updated_at: '2026-11-11T01:00:00Z', created_by: PERSON, source_message_ids: [], pointer: null,
-  epoch: 3, version: 2, parent_id: null, system_role: null, path: 'today.json', ...patch,
+  epoch: 3, read_only: false, parent_id: null, system_role: null, path: 'today.json', ...patch,
 });
 const state = vi.hoisted(() => ({
   found: [] as Record<string, unknown>[],
@@ -48,7 +48,7 @@ const platform: FilesPlatform = {
 const files = createAppFiles(platform);
 const MAX = 1024;
 const stored = (bytes: Uint8Array, fields: Record<string, unknown> = {}) => async () =>
-  verifiedFileHandle(bytes, { item_id: ITEM, chat_id: CHAT, version: 2, file_name: 'today.json', content_type: 'application/json', ...fields });
+  verifiedFileHandle(bytes, { item_id: ITEM, chat_id: CHAT, file_name: 'today.json', content_type: 'application/json', ...fields });
 
 beforeEach(() => {
   state.found = [row()];
@@ -64,7 +64,7 @@ describe('a bound conversation\'s file by its path (#1927)', () => {
     state.found = [row({ path: 'notes/today.json', parent_id: '66666666-6666-4666-8666-666666666666' })];
     const read = await files.readAtPath(CHAT, 'notes/today.json', MAX);
     expect(state.asked[0]).toEqual({ name: 'workspace_list_as', args: { p_chat_id: CHAT, p_as_user_id: PERSON, p_name: 'today.json', p_folder: 'notes', p_exact: true } });
-    expect(read).toMatchObject({ state: 'ready', content: '{"days":[]}', truncated: false, totalSize: 11, entry: { name: 'today.json', path: 'notes/today.json', version: 2 } });
+    expect(read).toMatchObject({ state: 'ready', content: '{"days":[]}', truncated: false, totalSize: 11, entry: { name: 'today.json', path: 'notes/today.json', readOnly: false } });
   });
 
   it('missing: nothing at that path, a document the file service no longer has, a stored file deleted or cleared', async () => {
@@ -120,7 +120,7 @@ describe('a bound conversation\'s file by its path (#1927)', () => {
     const big = new Uint8Array(MAX + 5).fill(0x61);
     // Called when the first byte is read.
     const acquire = vi.fn(async () => big.slice());
-    state.resolved = async () => verifiedFileHandle(big, { item_id: ITEM, chat_id: CHAT, version: 2, file_name: 'today.json', content_type: 'application/json' }, acquire);
+    state.resolved = async () => verifiedFileHandle(big, { item_id: ITEM, chat_id: CHAT, file_name: 'today.json', content_type: 'application/json' }, acquire);
     expect(await files.readAtPath(CHAT, 'today.json', MAX)).toMatchObject({ state: 'ready', content: '', truncated: true, totalSize: MAX + 5 });
     expect(acquire).not.toHaveBeenCalled();
   });
@@ -145,7 +145,7 @@ describe('a bound conversation\'s file by its path (#1927)', () => {
 
   it('bytes that are not their pinned sha (a forged upload claim) fail integrity_failed, nothing of them read', async () => {
     state.found = [row({ kind: 'file', size_bytes: 2 })];
-    const server = forgedFileServer(new TextEncoder().encode('{}'), new TextEncoder().encode('[]'), { item_id: ITEM, chat_id: CHAT, version: 2, file_name: 'today.json', content_type: 'application/json' });
+    const server = forgedFileServer(new TextEncoder().encode('{}'), new TextEncoder().encode('[]'), { item_id: ITEM, chat_id: CHAT, file_name: 'today.json', content_type: 'application/json' });
     state.resolved = () => server.handle();
     await expect(files.readAtPath(CHAT, 'today.json', MAX)).rejects.toMatchObject({ code: 'failed', message: expect.stringContaining('integrity_failed') });
     expect(server.delivered).toEqual([]);

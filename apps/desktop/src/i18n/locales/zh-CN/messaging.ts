@@ -61,6 +61,46 @@ export default {
       }
     },
     "turnFailure": {
+      "reply": {
+        "quota": {
+          "lead": "我的模型账号",
+          "cause": "额度用完",
+          "tail": "了，"
+        },
+        "rateLimited": {
+          "lead": "我的模型账号被",
+          "cause": "限流",
+          "tail": "了，"
+        },
+        "modelUnavailable": {
+          "lead": "我用的",
+          "cause": "模型不可用",
+          "tail": "，"
+        },
+        "network": {
+          "lead": "我和模型服务的",
+          "cause": "连接断开",
+          "tail": "了，"
+        },
+        "timeout": {
+          "lead": "模型",
+          "cause": "响应超时",
+          "tail": "，"
+        },
+        "authentication": {
+          "lead": "我的模型账号",
+          "cause": "没有授权",
+          "tail": "，"
+        },
+        "one": "这条没回上，",
+        "quotaReset": "额度重置时间 {{time}}。",
+        "many": "刚才的消息没回上，",
+        "changeModel": "换个模型再发我一次。",
+        "afterRecovery": "恢复后再发我一次。",
+        "tryAgain": "再发我一次试试。",
+        "openSession": "打开会话",
+        "sessionUnavailable": "找不到这个 Agent 的会话。"
+      },
       "card": {
         "appUnavailable": "应用不可用",
         "deliveryRejected": "消息未送达",
@@ -146,11 +186,8 @@ export default {
     "loadFailedRetry": "重试",
     "loadFailedStale": "无法加载最新的聊天记录，以下为之前加载的内容。",
     "loadFailedTitle": "无法加载聊天记录",
+    "loadingMessages": "正在读取消息…",
     "management": {
-      "actionFailed": "{{action}}失败：{{reason}}",
-      "clear": "清空",
-      "clearConfirm": "确认清空所有聊天记录？",
-      "clearHistory": "清空聊天记录",
       "dissolve": "解散群聊",
       "dissolveConfirm": "解散后所有成员将退出，确认解散群聊？",
       "exit": "退出群聊",
@@ -265,21 +302,8 @@ export default {
     }
   },
   "chatList": {
-    "undoHideRetry": "重试",
-    "undoHideChanged": "会话状态已更新，无法撤销这次操作",
-    "clearHistory": "删除",
-    "clearHistoryTitle": "删除「{{name}}」？",
-    "clearHistoryConfirm": "删除",
-    "hiddenNotice": "「{{name}}」已从列表隐藏",
-    "undoHide": "撤销",
-    "undoHideFailed": "无法撤销隐藏",
     "unpinFromSidebar": "取消固定到左侧栏",
-    "hiddenRefreshFailed": "已从列表删除，但列表刷新失败，请重试",
     "agentDeleted": "Agent 已删除",
-    "hideAgentDescription": "这条对话会从你的列表移除，有新消息时会重新出现。",
-    "removeFromList": "从列表删除",
-    "hideFailed": "无法隐藏这条对话",
-    "deleteHistoryDescription": "从你的列表删除，并清空你这边的聊天记录。其他成员不受影响，有新消息时会重新出现。",
     "hide": "从列表隐藏",
     "createAgent": "创建 Agent",
     "addContact": "添加联系人",
@@ -318,6 +342,7 @@ export default {
     "markAllReadPartial_other": "有 {{count}} 个会话未能标为已读，请重试",
     "muted": "消息免打扰",
     "newMessage": "收到一条新消息",
+    "openLatestCall": "打开最近一次点名（{{count}} 条未读提醒）",
     "newsNotCallingYou": "有新消息，未提及你",
     "sendPreview": "[{{count}} 个附件]",
     "noResults": "未找到对话",
@@ -385,7 +410,7 @@ export default {
   "attachmentView": {
     "types": {"pdf": "PDF 文档", "word": "Word 文档", "excel": "Excel 表格", "presentation": "演示文稿", "text": "文本", "markdown": "Markdown 文档", "csv": "CSV 表格", "html": "网页", "json": "JSON 文档", "archive": "压缩文件", "image": "图片", "audio": "音频", "video": "视频"},
     "fileGone": "文件已删除",
-    "fileVersion": "第 {{n}} 版",
+    "readOnly": "只读",
     "fileExpired": "文件已过期",
     "originalExpired": "原图已过期，只剩这张缩略图",
     "fileMissing": "已失效",
@@ -412,7 +437,6 @@ export default {
     "uploading": "正在上传",
     "notUploaded": "尚未上传完成",
     "uploadFailed": "上传失败，点按重试", "uploadOriginalChanged": "没发出去：文件在上传完成前被改动或删除了，请重新发送",
-    "newerInFolder": "文件夹里有新版",
     "retry": "重试"
   },
   "dispatchPick": {
@@ -561,8 +585,6 @@ export default {
     "sendTo": "发送给：",
     "several": "多选",
     "fileFailed": "{{name}} 转发失败",
-    "fileGone": "{{name}} 已不可用，未转发。",
-    "fileTooLarge": "{{name}} 过大，单次最多转发 512 MB。",
     "batchPreview": "转发 {{count}} 条消息",
     "batchPreview_one": "转发 {{count}} 条消息",
     "batchPreview_other": "转发 {{count}} 条消息",
@@ -952,7 +974,7 @@ export default {
       "openLinkSystem": "在系统浏览器中打开",
       "selectText": "选择文本",
       "delete": "删除",
-      "deleteConfirm": "删除这条消息？删除后无法恢复。",
+      "deleteConfirm": "在这台设备上隐藏这条消息？你的其他设备和其他成员仍然可以看到它。",
       "deleteTitle": "删除消息",
       "forward": "转发",
       "more": "更多",
@@ -1138,8 +1160,5 @@ export default {
     "pathConflict": "此文件夹已属于其他项目，请选择其他文件夹。",
     "stateChanged": "项目状态已变化，请重新确认。",
     "failed": "操作未完成，请检查文件夹访问权限和项目群权限后重试。"
-  },
-  "filePill": {
-    "picked": "选自第 {{version}} 版"
   }
 } as const;

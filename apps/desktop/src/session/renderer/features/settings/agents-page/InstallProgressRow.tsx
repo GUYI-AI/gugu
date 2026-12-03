@@ -5,37 +5,6 @@ import { Button } from '@renderer/lib/ui/button'
 import { useSessionMessages } from '@renderer/localization/use-session-messages'
 import { installProgressLine } from './install-progress-line'
 
-function renderInstallProgressTrack(line: ReturnType<typeof installProgressLine>, compact: boolean) {
-  return (!compact || line?.ratio != null) && (
-    <div
-      data-testid="install-progress-track"
-      className="mt-1 h-1.5 overflow-hidden rounded-full bg-background-2"
-    >
-      {/* 设置行只画有真实分母的进度；其他既有入口保留原有未知进度样式。 */}
-      {line !== null && line.ratio !== null ? (
-        <span
-          data-testid="install-progress-determinate"
-          className={
-            compact
-              ? 'block h-full w-full origin-left bg-foreground transition-transform duration-500 motion-reduce:transition-none'
-              : 'block h-full w-full origin-left bg-foreground-info transition-transform duration-500 motion-reduce:transition-none'
-          }
-          style={{ transform: `scaleX(${Math.round(line.ratio * 100) / 100})` }}
-        />
-      ) : (
-        <span
-          data-testid="install-progress-indeterminate"
-          className={
-            compact
-              ? 'gg-progress-indeterminate block h-full w-[38%] bg-foreground'
-              : 'gg-progress-indeterminate block h-full w-[38%] bg-foreground-info'
-          }
-        />
-      )}
-    </div>
-  )
-}
-
 /**
  * 安装进行中那一格：一句「在干什么、到哪了、多快、还要多久」＋ 取消 ＋ 一条进度条。
  *
@@ -60,6 +29,8 @@ export function InstallProgressRow({
   const { translate } = useSessionMessages()
   const [cancelRequested, setCancelRequested] = useState(false)
   const line = installProgressLine(progress, translate)
+  const ratio = line?.ratio
+  const fill = compact ? 'bg-foreground' : 'bg-foreground-info'
   const heading =
     progress?.phase === 'downloading'
       ? [
@@ -81,7 +52,7 @@ export function InstallProgressRow({
             {compact ? (
               <>
                 {heading}
-                {line?.ratio != null && `${metadataSeparator()}${Math.round(line.ratio * 100)}%`}
+                {ratio != null && `${metadataSeparator()}${Math.round(ratio * 100)}%`}
               </>
             ) : (
               (label ?? line?.text ?? translate('agentsPage.installingToGuguHome'))
@@ -104,7 +75,26 @@ export function InstallProgressRow({
           {translate('agentsPage.installCancel')}
         </Button>
       </div>
-      {renderInstallProgressTrack(line, compact)}
+      {(!compact || ratio != null) && (
+        <div
+          data-testid="install-progress-track"
+          className="mt-1 h-1.5 overflow-hidden rounded-full bg-background-2"
+        >
+          {/* 设置行只画有真实分母的进度；其他既有入口保留原有未知进度样式。 */}
+          {ratio != null ? (
+            <span
+              data-testid="install-progress-determinate"
+              className={`block h-full w-full origin-left ${fill} transition-transform duration-500 motion-reduce:transition-none`}
+              style={{ transform: `scaleX(${Math.round(ratio * 100) / 100})` }}
+            />
+          ) : (
+            <span
+              data-testid="install-progress-indeterminate"
+              className="gg-progress-indeterminate block h-full w-[38%] bg-foreground-info"
+            />
+          )}
+        </div>
+      )}
     </>
   )
 }

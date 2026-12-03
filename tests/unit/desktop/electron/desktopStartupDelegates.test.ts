@@ -28,16 +28,47 @@ function wiring<T extends (...args: never[]) => unknown>(name: string, globals: 
   const statement = statementOf(source, name)
   if (statement.startsWith('const ')) {
     const [factory, path] = factories[name]
-    const helper = readFileSync(new URL(`../../../../apps/desktop/electron/${path}`, import.meta.url), 'utf8')
-    const { outputText } = ts.transpileModule(`${statementOf(helper, factory)}\nexports.${factory}`, { compilerOptions })
-    const factoryValue = runInNewContext(outputText, Object.assign(globals, { exports: {} }))
-    Object.assign(globals, { [factory]: factoryValue })
+    if (!(factory in globals)) {
+      const helper = readFileSync(new URL(`../../../../apps/desktop/electron/${path}`, import.meta.url), 'utf8')
+      const { outputText } = ts.transpileModule(`${statementOf(helper, factory)}\nexports.${factory}`, { compilerOptions })
+      const factoryValue = runInNewContext(outputText, Object.assign(globals, { exports: {} }))
+      Object.assign(globals, { [factory]: factoryValue })
+    }
   }
   const { outputText } = ts.transpileModule(`${statement}\n${name}`, { compilerOptions })
   return runInNewContext(outputText, globals) as T
 }
 
 describe('desktop startup delegates', () => {
+  it('registers update callbacks before reading the updater host', async () => {
+    const file = ts.createSourceFile('main.ts', source, ts.ScriptTarget.ES2022)
+    const registration = file.statements.find(statement => ts.isExpressionStatement(statement)
+      && ts.isCallExpression(statement.expression)
+      && statement.expression.expression.getText(file) === 'registerAppServicesIpcHandlers')
+    if (!registration) throw new Error('Missing app services registration')
+    const delegates = file.statements.filter(statement => ts.isFunctionDeclaration(statement)
+      && ['downloadUpdate', 'installUpdate'].includes(statement.name?.text ?? ''))
+    const { outputText } = ts.transpileModule([registration, ...delegates].map(statement => statement.getText(file)).join('\n'), { compilerOptions })
+    const downloadUpdate = vi.fn()
+    const pending = Promise.resolve()
+    const installUpdate = vi.fn(() => pending)
+    type UpdateCallbacks = { downloadUpdate: () => void; installUpdate: () => Promise<void> }
+    const registerAppServicesIpcHandlers = vi.fn((_deps: UpdateCallbacks) => {})
+    const readUpdater = vi.fn<() => UpdateCallbacks>(() => { throw new Error('Updater was read before initialization') })
+    runInNewContext(outputText, {
+      registerAppServicesIpcHandlers, collectFeedbackAttachments: vi.fn(), forwardRendererLog: vi.fn(),
+      get updateHost() { return readUpdater() },
+    })
+    expect(registerAppServicesIpcHandlers).toHaveBeenCalledTimes(1)
+    expect(readUpdater).not.toHaveBeenCalled()
+    readUpdater.mockReturnValue({ downloadUpdate, installUpdate })
+    const [registered] = registerAppServicesIpcHandlers.mock.calls[0]
+    registered.downloadUpdate()
+    expect(registered.installUpdate()).toBe(pending)
+    expect(downloadUpdate).toHaveBeenCalledTimes(1)
+    expect(installUpdate).toHaveBeenCalledTimes(1)
+  })
+
   it('restores a minimized window, shows it if needed, and then focuses it', () => {
     const order: string[] = []
     const window = {
@@ -48,10 +79,10 @@ describe('desktop startup delegates', () => {
       show: () => order.push('show'),
       focus: () => order.push('focus'),
     }
-    const globals = { mainWindow: null as typeof window | null }
+    const globals = { state: { mainWindow: null as typeof window | null } }
     const focus = wiring<() => void>('focusMainWindow', globals)
     focus()
-    globals.mainWindow = window
+    globals.state.mainWindow = window
     window.isDestroyed.mockReturnValueOnce(true)
     focus()
     expect(order).toEqual([])
@@ -71,9 +102,9 @@ describe('desktop startup delegates', () => {
     }) => void>()
     const noop = () => undefined
     const globals = {
-      createMainWindow, mainWindow: null as object | null, windowBackground: noop,
-      IS_TEST_MODE: true, isQuitting: false, trayHost: { currentTray: noop },
-      maybeShowCloseToTrayHint: noop, mainRendererDocument: 0, menuCloseRouting: {},
+      createMainWindow, state: { mainWindow: null as object | null, isQuitting: false, mainRendererDocument: 0 },
+      windowBackground: noop, IS_TEST_MODE: true, trayHost: { currentTray: noop },
+      maybeShowCloseToTrayHint: noop, menuCloseRouting: {},
       handleMainRendererGone: noop, mainRendererResponsiveness: {}, loadMainWindowContents: noop,
     }
     const create = wiring<(load?: boolean) => void>('createWindow', globals)
@@ -98,10 +129,10 @@ describe('desktop startup delegates', () => {
     const noop = () => undefined
     const desktopAuthProvider = vi.fn(noop)
     const globals = {
-      startDeviceRuntime, mainWindow: null as object | null, deviceRuntimeHost: null as object | null, desktopAuthProvider,
+      startDeviceRuntime, state: { mainWindow: null as object | null, deviceRuntimeHost: null as object | null }, desktopAuthProvider,
       SERVER_MODE: false, stableMcpPersistence: noop, integrationMcp: { serversFor: noop }, integrationMcpLogger: {},
       loadEmdashBridge: noop, ensureServerTunnelEndpoint: noop, desktopClosureHost: noop,
-      createPrimaryDeviceRpcHandlers: noop, drainProjectFiles: noop, deviceLabelOption: noop, localCapabilitiesOnce: noop,
+      createPrimaryDeviceRpcHandlers: noop, uploadHeldFile: noop, deviceLabelOption: noop, localCapabilitiesOnce: noop,
       createDeviceSessionpageBridge: noop, onLocalAgentRosterRemoved: noop, claimFreeCreditsForOwner: noop,
       showAuthExpiredNotification: noop, serverDeviceRemovedHandler: noop,
     }
@@ -111,7 +142,7 @@ describe('desktop startup delegates', () => {
     const deps = startDeviceRuntime.mock.calls[0][0]
     const host = {}, window = {}
     deps.setDeviceRuntimeHost(host)
-    globals.mainWindow = window
+    globals.state.mainWindow = window
     expect(deps.deviceRuntimeHost()).toBe(host)
     expect(deps.mainWindow()).toBe(window)
     expect(deps.desktopAuthProvider).toBe(desktopAuthProvider)
@@ -123,7 +154,7 @@ describe('desktop startup delegates', () => {
     const noop = () => undefined
     const localDeviceId = vi.fn(async () => 'local')
     const globals = {
-      buildDeviceSessionpageBridge, localDeviceId, authProvider: null as object | null,
+      buildDeviceSessionpageBridge, localDeviceId, state: { authProvider: null as object | null },
       getSessionpageLocalDelivery: noop, stopSessionpageAgent: noop, retireSessionpageAgent: noop,
       ensureSessionpageSessionReady: noop, applyAgentModelSelectionOnDevice: noop, desktopAuthProvider: noop, loadEmdashBridge: noop,
     }
@@ -131,7 +162,7 @@ describe('desktop startup delegates', () => {
     expect(buildDeviceSessionpageBridge).not.toHaveBeenCalled()
     const bridge = create()
     const auth = {}
-    globals.authProvider = auth
+    globals.state.authProvider = auth
     expect(bridge.authProvider()).toBe(auth)
     expect(localDeviceId).not.toHaveBeenCalled()
     await expect(bridge.localDeviceId()).resolves.toBe('local')
@@ -142,28 +173,44 @@ describe('desktop startup delegates', () => {
   it('keeps one closure host cache, a pending readiness gate and a live account reader', async () => {
     const boot = Promise.withResolvers<void>()
     const host = {}
-    const getDesktopClosureV2Host = vi.fn(async (deps: {
-      desktopClosureReady: { promise: Promise<void> }
-      desktopClosureV2Service(): object | undefined
-      setDesktopClosureV2Service(value: object): object
-      humanAuthUserId(): string | null
-    }) => {
-      await deps.desktopClosureReady.promise
-      return deps.desktopClosureV2Service() ?? deps.setDesktopClosureV2Service(host)
-    })
+    const createHost = vi.fn((_deps: { auth(): Promise<unknown> }) => host)
+    const loadEmdashBridge = vi.fn(() => ({ createDesktopAccountClosureV2Host: createHost }))
     const noop = () => undefined
-    const accountId = vi.fn(() => 'account')
+    const pending = { userId: 'account' }
+    const accountId = vi.fn(() => pending.userId)
+    const helper = readFileSync(new URL('../../../../apps/desktop/electron/account-closure-host.ts', import.meta.url), 'utf8')
+    const { outputText } = ts.transpileModule(`${helper}\nexports.createDesktopClosureV2Host`, { compilerOptions })
+    const imports = {
+      app: { getPath: () => '/profile' },
+      resolveGuguHome: () => '/home',
+      getSupabaseUrl: () => 'https://fixture.invalid',
+      getSupabaseAnonKey: () => 'anon',
+      closureV2Auth: (auth: unknown) => auth,
+    }
+    const createFactory: typeof import('../../../../apps/desktop/electron/account-closure-host').createDesktopClosureV2Host =
+      runInNewContext(outputText, { exports: {}, require: () => imports, process: { env: {} } })
+    const createDesktopClosureV2Host = vi.fn(createFactory)
     const globals = {
-      getDesktopClosureV2Host, desktopClosureReady: boot, desktopClosureV2Service: undefined as object | undefined,
-      loadEmdashBridge: noop, desktopClosureHost: noop, localDeviceId: noop, bootedSessionLife: noop, accountId,
+      createDesktopClosureV2Host, desktopClosureReady: boot, loadEmdashBridge,
+      desktopClosureHost: noop, localDeviceId: noop, bootedSessionLife: noop, accountId,
+      state: { pushedHumanAuth: pending },
     }
     const read = wiring<() => Promise<object>>('desktopClosureV2Host', globals)
+    const [readDeps] = createDesktopClosureV2Host.mock.calls[0]
+    expect(readDeps().humanAuthUserId).toBe(accountId)
     const first = read()
-    expect(getDesktopClosureV2Host.mock.calls[0][0].desktopClosureV2Service()).toBeUndefined()
-    expect(getDesktopClosureV2Host.mock.calls[0][0].humanAuthUserId).toBe(accountId)
+    const second = read()
+    expect(loadEmdashBridge).not.toHaveBeenCalled()
     boot.resolve()
     await expect(first).resolves.toBe(host)
+    await expect(second).resolves.toBe(host)
     await expect(read()).resolves.toBe(host)
+    expect(createHost).toHaveBeenCalledTimes(1)
     expect(accountId).not.toHaveBeenCalled()
+
+    const { auth } = createHost.mock.calls[0][0]
+    await expect(auth()).resolves.toBe(pending)
+    globals.state.pushedHumanAuth = { userId: 'next-account' }
+    await expect(auth()).resolves.toBe(globals.state.pushedHumanAuth)
   })
 })

@@ -1,5 +1,6 @@
 /** @jsxImportSource solid-js */
 import { attachmentKind } from '@gugu/core/shared/ui/attachmentType';
+import { nativePublicationRecordKey } from '@gugu/session-core/acp/native-prompt';
 import { fileImageLinks, withoutFileImages } from '@gugu/session-core/acp/inline-file-images';
 import { safeDeliveredBody, type DeliveryMessagePresentation } from '@session-chat/state/delivery-presentation';
 import { rowTranslator } from '../readable-label';
@@ -42,6 +43,7 @@ import {
   effectiveMessageVars,
   type MessageVars,
 } from './metrics';
+import { InputSendStatus, inputSendStatusHeight } from './InputSendStatus';
 import { UserMessageCard } from './UserMessageCard';
 import { estimateUserMessage, measureUserMessage } from './user-message-metrics';
 import { DELIVERY_VARS, DeliveryCard, estimateDelivery, measureDelivery } from './DeliveryCard';
@@ -110,7 +112,7 @@ function messageAttachments(
 }
 
 function sentFileAttachment(file: NonNullable<ChatMessage['files']>[number]): ChatAttachment {
-  const href = `gugu-file://${file.itemId}?v=${file.version}`;
+  const href = `gugu-file://${file.itemId}`;
   return { id: href, href, name: file.name, kind: attachmentKind({ fileName: file.name, mimeType: file.mimeType }),
     ...(file.imageDimensions ? { imageDimensions: file.imageDimensions } : {}) };
 }
@@ -169,8 +171,13 @@ export function normalizeMessage(item: ChatMessage, deliveredMessage?: (id: stri
 }
 
 export function messageFromItem(item: ChatMessage, ctx: SegmentCtx): ChatMessage {
+  const failures = ctx.nativePublicationFailures;
+  const recordKey = failures?.size ? nativePublicationRecordKey(item) : undefined;
   return {
     ...normalizeMessage(item, ctx.deliveredMessage),
+    // A warm handover keeps the row ID; a reopened record knows the provider's message ID.
+    publicationFailed: !!failures && (failures.has(String(item._meta?.guguPublicationId ?? item._meta?.guguClientMessageId ?? item.id))
+      || (recordKey !== undefined && failures.has(recordKey))),
     streaming: ctx.active && item.role === 'assistant' && !item.ownerNotification,
   };
 }
@@ -207,7 +214,7 @@ export function measureMessage(item: ChatMessage, ctx: MeasureCtx, baseVars: Mes
   if (usesUserMessageMeasurement(item)) return measureUserMessage(item, ctx, baseVars);
 
   // assistant / thought
-  const footer = isFinalReply(item, ctx) ? vars.footerH : 0;
+  const footer = (isFinalReply(item, ctx) ? vars.footerH : 0) + inputSendStatusHeight(item);
   if (blocks.length === 0) {
     return ctx.theme.fonts.body.lineHeight + footer;
   }
@@ -291,6 +298,7 @@ function AssistantRender(props: { data: ChatMessage; ctx: RenderCtx; vars: Messa
       <StreamContext.Provider value={props.data.streaming ? streamAnimation : null}>
         <Show when={stack()}>{(s) => <BlockStackView node={s()} />}</Show>
       </StreamContext.Provider>
+      <Show when={props.data.publicationFailed}><InputSendStatus item={props.data} right={0} top={0} /></Show>
       <Show when={showFooter()}>
         <div class={footerRow} style={{ height: `${props.vars.footerH}px` }}>
           <CopyButton text={props.data.text} variant="inline" />
@@ -413,7 +421,7 @@ export const messageUnitDef = defineUnit<ChatMessage, MessageVars>({
     }
     if (item.role === 'user' || item.sentAttachment || item.sentAttachments || item.ownerNotification?.files?.length) return estimateUserMessage(item, ctx, baseVars);
     const lines = Math.max(1, Math.ceil(item.text.length / 60));
-    const footer = isFinalReply(item, ctx) ? vars.footerH : 0;
+    const footer = (isFinalReply(item, ctx) ? vars.footerH : 0) + inputSendStatusHeight(item);
     return proseLinesHeight(lines, ctx.theme) + footer;
   },
 

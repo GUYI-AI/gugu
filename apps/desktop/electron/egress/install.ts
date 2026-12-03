@@ -2,7 +2,7 @@ import { powerMonitor, session } from 'electron'
 import { causeCode, type EgressBackend } from '@gugu/core/shared/egress'
 import { createLogger } from '../lib/logger'
 import { installNodeEgress } from './install-node'
-import { cachedProxyAnswers, chromiumRoutes } from './proxy-route'
+import { cachedProxyAnswers, chromiumRoutes } from '../foundation/egress/proxy-route'
 
 // Errors can include full request/proxy URLs: record the kind and code only, never credentials or query strings.
 const log: EgressBackend['log'] = ({ kind, host, backend, cause }) => {

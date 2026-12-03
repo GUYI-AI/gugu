@@ -4,12 +4,13 @@ import { sessions, workspaces } from '@main/db/schema';
 import { readProjects } from '../projects/operations/getProjects';
 import { log } from '@main/lib/logger';
 import type { Session } from '@shared/core/sessions/sessions';
-import type {
-  CommandPaletteQuery,
-  SearchItem,
-  SearchItemKind,
-  SessionTurnHit,
-  WorkspaceFileHit,
+import {
+  normalizeMentionKey,
+  type CommandPaletteQuery,
+  type SearchItem,
+  type SearchItemKind,
+  type SessionTurnHit,
+  type WorkspaceFileHit,
 } from '@shared/core/search';
 import type { Project } from '@shared/projects';
 import { sessionEvents } from '../sessions/session-events';
@@ -20,8 +21,6 @@ import { searchSessionTurnMatches } from './session-turn-search';
 import { textCondition } from './text-condition';
 import { workspaceFileIndexService } from './workspace-file-index-service';
 import { taskTurnIndexStatus } from '@main/db/search-backfill-state';
-import { nativeConversationHistoryFloor } from '../sessions/native-publication-host';
-import { historyTime } from '@gugu/core/shared/conversationHistoryTime';
 
 type FtsRow = {
   item_type: string;
@@ -44,6 +43,12 @@ const LOCAL_PROJECTS_ONLY = `NOT EXISTS (SELECT 1 FROM projects p
     CASE WHEN search_index.item_type = 'project' THEN search_index.item_id END)
     AND p.workspace_provider != 'local')`;
 
+/** What a row is found by: its name and keywords folded as @ matching folds them (normalizeMentionKey); `title` stays as
+ *  shown. The query's words are folded the same way, so case, width and punctuation never decide a match. */
+function nameKeys(title: string, keywords: string): string {
+  return `${normalizeMentionKey(title)} ${normalizeMentionKey(keywords)}`;
+}
+
 class SearchService {
   taskTurnIndexStatus() { return taskTurnIndexStatus(); }
   initialize(): void {
@@ -58,7 +63,7 @@ class SearchService {
     // Every change of a task's one name is announced here (renameSession.ts), bound names included:
     // a rename, a publish, another device, and the roster projection filling in at sign-in.
     sessionEvents.on('session:renamed', (sessionId) => {
-      const [row] = db.select().from(sessions).where(eq(sessions.id, sessionId)).limit(1).all();
+      const row = db.select().from(sessions).where(eq(sessions.id, sessionId)).limit(1).all().at(0);
       if (row) void this.upsertSession(mapSessionRowToSession(row));
     });
     // 已归档任务离开活动搜索,历史仍保留。
@@ -77,7 +82,8 @@ class SearchService {
   search({ query }: CommandPaletteQuery): SearchItem[] {
     if (!query.trim()) return this.recents();
 
-    const condition = textCondition(query, 'search_index', ['title', 'keywords']);
+    // Each word folded as the index folds names (normalizeMentionKey): an IME's 「你好？」 finds 「你好?」.
+    const condition = textCondition(query.split(/\s+/).map(normalizeMentionKey).join(' '), 'search_index', ['keywords']);
     if (!condition) return [];
     let rows: FtsRow[];
     try {
@@ -104,14 +110,10 @@ class SearchService {
   /** What was said in local tasks, newest first: matched off the main thread (session-turn-matches.ts), named here. */
   async searchSessionTurns(query: string, limit?: number): Promise<SessionTurnHit[]> {
     const size = Math.min(Math.max(limit ?? 30, 1), 100), hits: SessionTurnHit[] = [];
-    const floors = new Map<string, string | null>(), retained = new Set<string>();
+    const retained = new Set<string>();
     for (let offset = 0; hits.length < size; offset += size) {
       const batch = await searchSessionTurnMatches(query, size, offset);
-      await Promise.all([...new Set(batch.map(hit => hit.sessionId))].filter(id => !floors.has(id))
-        .map(async id => { floors.set(id, await nativeConversationHistoryFloor(id)); }));
-      for (const { agentDisplayName, messageTime, ...match } of batch) {
-        const floor = floors.get(match.sessionId);
-        if (floor && (messageTime === undefined || messageTime < historyTime(floor))) continue;
+      for (const { agentDisplayName, ...match } of batch) {
         const key = JSON.stringify([match.sessionId, match.itemId]);
         if (retained.has(key)) continue;
         retained.add(key);
@@ -152,12 +154,11 @@ class SearchService {
   private async upsertSession(session: Session): Promise<void> {
     let branchName: string | undefined;
     if (session.workspaceId) {
-      const [ws] = await db
+      branchName = (await db
         .select({ branchName: workspaces.branchName })
         .from(workspaces)
         .where(eq(workspaces.id, session.workspaceId))
-        .limit(1);
-      branchName = ws?.branchName ?? undefined;
+        .limit(1)).at(0)?.branchName ?? undefined;
     }
     const keywords = [branchName, session.linkedIssue?.identifier, session.linkedIssue?.title]
       .filter(Boolean)
@@ -185,7 +186,7 @@ class SearchService {
     sqlite.transaction(() => {
       sqlite.prepare('DELETE FROM search_index WHERE item_id = ? AND item_type = ?').run(itemId, itemType);
       sqlite.prepare('INSERT INTO search_index(item_type, item_id, project_id, title, keywords) VALUES (?, ?, ?, ?, ?)')
-        .run(itemType, itemId, projectId, title, keywords);
+        .run(itemType, itemId, projectId, title, nameKeys(title, keywords));
     })();
   }
 
@@ -231,11 +232,11 @@ class SearchService {
       // name change arrives as `session:renamed` and is reindexed above.
       sqlite.transaction(() => {
         for (const p of allProjects) {
-          upsertStmt.run('project', p.id, null, p.name, p.path);
+          upsertStmt.run('project', p.id, null, p.name, nameKeys(p.name, p.path));
         }
         for (const c of allSessions) {
           const keywords = [c.branchName, c.linkedIssue?.identifier, c.linkedIssue?.title].filter(Boolean).join(' ');
-          upsertStmt.run('session', c.id, c.projectId, sessionName(c), keywords);
+          upsertStmt.run('session', c.id, c.projectId, sessionName(c), nameKeys(sessionName(c), keywords));
         }
       })();
 

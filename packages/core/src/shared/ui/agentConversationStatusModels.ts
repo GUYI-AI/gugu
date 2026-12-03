@@ -71,6 +71,7 @@ export function displayStatusOf(tone: AgentStatusTone): AgentDisplayStatus {
     case 'removed':
     case 'pending':
     case 'starting':
+    case 'resuming':
       return tone
     case 'done':
     case 'idle':
@@ -96,6 +97,7 @@ export function labelOfDisplayStatus(status: AgentDisplayStatus): AgentStatusLab
     case 'removed':
     case 'pending':
     case 'starting':
+    case 'resuming':
       return status
   }
 }

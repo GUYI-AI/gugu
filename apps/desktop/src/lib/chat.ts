@@ -1,4 +1,4 @@
-import { heldMessageEv, ingestMessages } from './messageIngest'
+import { heldMessageEv, ingestMessages, visibleMessageRows } from './messageIngest'
 import { ingestFetchedMessagePage } from './chatMessagePages'
 import { dbPayload } from '@gugu/core/cloud/supabase'
 import { createGroupWithInvitations, groupInvitationNote } from '@gugu/core/cloud/groupChat'
@@ -66,7 +66,6 @@ import { readGroupMemberIdentities } from './chatGroupIdentity'
 import { requireThreadCapableChat } from './chatThreadGate'
 import { addGroupAgent, type GroupAgentJoinOutcome, groupJoinError, listMyAgentJoinRequests } from './groupAgentJoinService'
 import { currentGroupAdmin } from './groupAdmin'
-import { hideListedConversation } from './hideListedConversation'
 export type {
   MessageOverlay,
 } from './chatMessageRevalidation'
@@ -311,7 +310,14 @@ export const chatService = {
     const { data: msgs, error } = await query.order('seq', { ascending }).limit(limit)
     if (error) throw new Error(error.message)
 
-    return ingestFetchedMessagePage((msgs ?? []) as RawMessageRow[], userId, { ev, chatId, limit, beforeSeq, afterSeq })
+    const rows = await ingestFetchedMessagePage((msgs ?? []) as RawMessageRow[], userId, { ev, chatId, limit, beforeSeq, afterSeq })
+    // An entire network page can be hidden here. An empty display page would end scrolling despite older/newer history.
+    if (!rows.length && limit > 0 && msgs?.length === limit) {
+      const next = Number(msgs.at(-1)?.seq)
+      if (!Number.isSafeInteger(next) || (ascending ? next <= afterSeq! : next >= (beforeSeq ?? Infinity))) throw new Error('Message page did not advance')
+      return chatService.getMessages(chatId, userId, source, limit, ascending ? undefined : next, ascending ? next : undefined)
+    }
+    return rows
   },
 
   /** @@@threads (#957/#2525) — 群话题 root + 回复，按 seq 正序；主线已过滤回复。 */
@@ -355,7 +361,7 @@ export const chatService = {
   async getChatFiles(chatId: string, userId: string): Promise<ChatFileItem[]> {
     const { data, error } = await chatDb
       .from('messages_view')
-      .select('id, sender_user_id, content, created_at, file_item_id, file_version, file_blob_id')
+      .select('id, chat_id, sender_user_id, content, created_at, file_item_id, file_blob_id')
       .eq('chat_id', chatId)
       .eq('content_type', 'attachment')
       .is('deleted_at', null)
@@ -365,7 +371,7 @@ export const chatService = {
       .limit(200)
     if (error) throw new Error(error.message)
     const out: ChatFileItem[] = []
-    for (const row of (data ?? []) as Array<{ id: string; sender_user_id: string; content: string | null; created_at: string; file_item_id: string | null; file_version: number | null; file_blob_id: string | null }>) {
+    for (const row of await visibleMessageRows(userId, (data ?? []) as Array<{ id: string; chat_id: string; sender_user_id: string; content: string | null; created_at: string; file_item_id: string | null; file_blob_id: string | null }>)) {
       const meta = parseAttachmentContent(row.content, row)
       if (!meta) continue
       if (typeof row.sender_user_id !== 'string' || !row.sender_user_id) throw new Error(`History file ${row.id} has no sender identity id`)
@@ -422,30 +428,8 @@ export const chatService = {
     })
   },
 
-  async deleteMessage(messageId: string): Promise<{ chatId: string; globallyDeleted: boolean }> {
-    const { data, error }: import('@supabase/supabase-js').PostgrestSingleResponse<
-      { chat_id: string; globally_deleted: boolean } | { chat_id: string; globally_deleted: boolean }[]
-    > = await chatDb.rpc('delete_message', {
-      p_message_id: messageId
-    })
-    if (error) throw new Error(error.message)
-
-    const row = Array.isArray(data) ? data[0] : data
-    if (!row || typeof row.chat_id !== 'string') {
-      throw new Error(`delete_message returned no chat_id for ${messageId}`)
-    }
-
-    return {
-      chatId: row.chat_id,
-      globallyDeleted: Boolean(row.globally_deleted)
-    }
-  },
-
-  async clearMessagesForMe(chatId: string): Promise<void> {
-    const { error } = await chatDb.rpc('clear_messages_for_me', {
-      p_chat_id: chatId
-    })
-    if (error) throw new Error(error.message)
+  async deleteMessage(messageId: string, chatId: string, userId: string): Promise<void> {
+    await ingestMessages(userId, { writes: [{ type: 'delete', chatId, id: messageId }], revisions: [] })
   },
 
   async setChatPinned(chatId: string, userId: string, pinned: boolean): Promise<void> {
@@ -477,8 +461,9 @@ export const chatService = {
     if (error) throw new Error(error.message)
     if (!msg) return null
     const item = messageItemFromRow(msg as RawMessageRow, userId)
-    if (item) await ingestMessages(userId, { writes: [{ type: 'put', message: item }], revisions: [] })
-    return item
+    if (!item) return null
+    const [stored] = await ingestMessages(userId, { writes: [{ type: 'put', message: item }], revisions: [] })
+    return stored?.type === 'put' ? stored.message : null
   },
 
 
@@ -789,8 +774,7 @@ export const chatService = {
     return createGroupWithInvitations(chatDb, name, creatorId, await getCurrentAuthUserId(), identities, groupPrompt)
   },
 
-  hideConversation: hideListedConversation,
-  /** Archive the group globally; personal list removal uses hideConversation. */
+  /** Archive the group globally; hiding a row is local to the device (useLocalConversationHiding). */
   async archiveChat(chatId: string) { await (await currentGroupAdmin()).archive(chatId) },
 
   /**

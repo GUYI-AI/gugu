@@ -5,8 +5,8 @@ import { GitFork, GitPullRequest } from '@/lib/icons'
 import { observer } from 'mobx-react-lite';
 import type { PaneLayoutStore } from '@renderer/features/tabs/pane-layout-store';
 import { useState } from 'react';
-import { TabKindMark } from '@renderer/features/extensions/extension-mark';
-import { LOCAL_HOST, useInstalledApps } from '@renderer/features/extensions/installed-extensions';
+import { TabKindMark } from '@renderer/features/apps/app-mark';
+import { LOCAL_HOST, useInstalledApps } from '@renderer/features/apps/installed-apps';
 import { retryOf, type Reading, valueOf } from '@/lib/replica';
 import { messageForUser } from '@/lib/userFacingError';
 import { Unknown } from '@/components/ui/Unknown';
@@ -120,7 +120,7 @@ const ChatAddItems = observer(function ChatAddItems({ chatId }: { chatId: string
 function NotReadMenuItem({ reading }: { reading: Reading<unknown> }) {
   const { translate } = useSessionMessages();
   if (reading.state !== 'error') return <DropdownMenuItem disabled><Unknown className="w-24" /></DropdownMenuItem>;
-  return <DropdownMenuItem data-read-failed="" onClick={retryOf(reading)}>{messageForUser(reading.error)} · {translate('extensions.retry')}</DropdownMenuItem>;
+  return <DropdownMenuItem data-read-failed="" onClick={retryOf(reading)}>{messageForUser(reading.error)} · {translate('apps.retry')}</DropdownMenuItem>;
 }
 
 /** One built-in folder entry; its context supplies the name and the page to open. */
@@ -220,9 +220,9 @@ export const SplitPaneHotkey = observer(function SplitPaneHotkey({ chatLayout }:
       const mode = chatLayout?.chatWorkspaceMode;
       if (mode) {
         if (mode === 'empty') return [];
-        const split = { id: 'session.splitPane' as const, execute: () => { chatLayout?.toggleChatToolSplit(); } };
+        const split = { id: 'session.splitPane' as const, execute: () => { chatLayout.toggleChatToolSplit(); } };
         if (mode === 'hidden') return [split];
-        const full = { id: 'session.fullscreenTab' as const, execute: () => chatLayout?.setChatToolLayout(mode === 'full' ? 'split' : 'full') };
+        const full = { id: 'session.fullscreenTab' as const, execute: () => chatLayout.setChatToolLayout(mode === 'full' ? 'split' : 'full') };
         return [full, split];
       }
       // 页签全屏(tab-fullscreen.ts)和拆开是两件事:这个键只盖住 / 放开工作区,❌ 动布局。

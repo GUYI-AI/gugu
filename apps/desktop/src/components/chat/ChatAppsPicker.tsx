@@ -1,7 +1,7 @@
 import type { ComponentProps, RefObject } from 'react'
 import { useTranslation } from 'react-i18next'
 import { LayoutGrid, X } from '@/lib/icons'
-import { useInstalledApps, type InstalledApps, type RailApp } from '../../session/renderer/features/extensions/installed-extensions'
+import { useInstalledApps, type InstalledApps, type RailApp } from '../../session/renderer/features/apps/installed-apps'
 import { ReadingSlot } from '../ui/ReadingSlot'
 import { RailAppIcon } from '../RailAppIcon'
 import { Button } from '../ui/Button'

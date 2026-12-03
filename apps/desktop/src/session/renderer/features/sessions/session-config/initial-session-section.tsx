@@ -7,7 +7,6 @@ import {
   composerPermissionModeOptions,
   draftPermissionMode,
   effortKeyOf,
-  harnessModelUnlockOf,
   resolveInitialModel,
   resolvePlatformModel,
   sessionpageLegForCreation,
@@ -126,7 +125,7 @@ import { buildIssueContextText } from '../context-bar/context-actions';
 import { rpcOn } from '@renderer/lib/ipc';
 import { toast } from '@renderer/lib/hooks/use-toast';
 import { asMounted, getProjectStore } from '@renderer/features/projects/stores/project-selectors';
-import { pushSessionDirectory, sessionAttachmentUsesSsh } from '@/lib/sessionAttachmentTarget';
+import { pushSessionDirectory, usesSshLink } from '@/lib/files/sshFolderDrop';
 import { droppedDirectoryMention, pathMention } from '@renderer/lib/drag-files';
 import {
   createLocalSessionMentionProvider,
@@ -135,8 +134,9 @@ import {
 import { useSessionAgentCreationTools } from '@renderer/lib/chat/use-session-agent-creation-tools';
 import { useSessionMentionDrop } from '@renderer/lib/chat/use-session-mention-drop';
 import { remoteHostsStore } from '@renderer/features/remote-hosts/remote-hosts-store';
-import { useComposerFileUploads, type SessionAttachmentTarget } from '@renderer/features/sessions/acp/use-composer-file-uploads';
-import type { TurnFileRef } from '@gugu/session-core/session-record/contract';
+import { useComposerFileUploads } from '@renderer/features/sessions/acp/use-composer-file-uploads';
+import type { TurnFileTarget } from '@/lib/attachmentsEndpoint';
+import type { TurnFile } from '@gugu/session-core/session-record/contract';
 import { guguReasonInText } from '@gugu/session-core/session-record/contract';
 import type { ComposerDraft, DraftContextSelection, SubmittedComposerDraft } from '../composer-drafts';
 import type { SessionContextChoice } from '@shared/core/sessions/session-config';
@@ -147,7 +147,7 @@ import {
 import {
   composerModelSelection,
   composerSelectedOptionId,
-  composerModelFooter,
+  useComposerModelFooter,
   composerOwnTierAgentName,
   useComposerModelOptions,
 } from './use-composer-model-options';
@@ -220,33 +220,7 @@ export type InitialSessionState = {
   harnessNotice: string | null;
   /** Diagnostic reason, only passed to the local log. */
   harnessNoticeDetail: string | null;
-  /**
-   * 去登录的那条路；不是「该去登录」那一态、或开不了登录终端时为 null。
-   *
-   * ⚠️ 它存在的理由就是那句状态本身**不够**：owner 2026-08-26 实测读到「Kimi 需要先登录
-   * （Login with Kimi account）」之后无处可去。一句陈述不是一步操作。
-   * ❌ null 时**不渲染**任何入口 —— 控件要么真生效要么不渲染。
-   *
-   * ⚠️ **2026-09-05 起它只喂模型清单里那一条**(`harnessModelUnlock`)。工具栏上原本还并排着
-   * 一枚「去登录」,已删:用咕咕提供的模型不需要登录任何一家,那颗按钮在用户打开任务、扫一眼
-   * 底排的那一刻与他要做的事无关。更硬的理由是它会**退化成语义为空**——工具栏那句状态在选了
-   * 平台模型时被刻意闭掉(那条会话根本不经过本机 harness),动作词却不受这个条件管,于是句子
-   * 没了、按钮还在,变成一个没有上下文的「去登录」贴在一个不需要登录的模型旁边(owner 2026-09-05
-   * 截图报的正是这一格)。⇒ 登录入口只在用户**正在挑模型**时出现。
-   *
-   * ⚠️ Claude/Codex 就地打开订阅的连接面板，完成或取消仍保留草稿；其他家沿用原有登录入口。
-   */
-  harnessSignIn: ((anchor?: HTMLElement) => void) | null;
   connectionPanel: ReactNode;
-  /**
-   * 模型清单里那一组「你的〈厂商〉模型 / 去登录」,与 `harnessSignIn` 同生共死。
-   *
-   * ⚠️ 为什么非得在**清单里**:没登录时 harness 那档是空的,原来那一行整个不渲染,面板上就只剩
-   * 「推理强度」—— owner 2026-08-26 实测报的正是这句「只有推理强度,反而没有模型」。
-   * 而它又必须**排在清单最前**:owner 2026-08-28 实测放末尾时它躺在咕咕那十几个模型下面,
-   * 「我翻了半天才找到」。
-   */
-  harnessModelUnlock: { groupLabel: string; label: string; title: string; detail?: string } | null;
   /**
    * 选中的平台模型 id,null = 用 harness 自家模型(纯 BYOK)。
    * composer 是会话的唯一决策点:这里为 null 就不注入平台环境,即使 agent 级 model_access
@@ -319,15 +293,11 @@ export type InitialSessionState = {
   /** 把文件收进待发队列。异步:入列时要读一份文本预览(#5269)。 */
   enqueueAttachments: (files: File[]) => Promise<void>;
   /**
-   * path-mention 通道:任务建好、私聊开好之后,把待发的那几件放进这个 agent 私聊的文件夹(进度在 chip 上,P3),
-   * 交回这一轮要带的引用;有一件没放成 → null(那一件的 chip 上写着,能重试)。已放好的不再放第二遍。
+   * 把待发的那几件放进 `to` 那个会话的文件夹(进度在 chip 上,P3),交回这一轮要带的文件;有一件没放成 → null
+   * (那一件的 chip 上写着,能重试)。`placed` 是已经放进那个会话的(按文件本身,❌ 按 chip id:改过的图还是那枚
+   * chip,却是另一份文件):里面有的不再放第二遍,新放进去的一件一件记进去。
    */
-  placeAttachments: (to: () => Promise<SessionAttachmentTarget>) => Promise<TurnFileRef[] | null>;
-  /**
-   * path-mention 通道,建任务之前:给待发的那几件定名(它们放进私聊文件夹之后的 id、agent 要用的本机文件),
-   * 首轮正文按这几个引用写(P3)。定不了名(这台不是桌面)→ null。
-   */
-  prepareAttachments: () => Promise<TurnFileRef[] | null>;
+  placeAttachments: (to: () => Promise<TurnFileTarget>, placed: Map<File, TurnFile>) => Promise<TurnFile[] | null>;
   pendingAttachmentFiles: () => Array<{ id: string; file: File }>;
   dropAttachment: (id: string) => void;
   /** 点了失败 chip 上的「重试」。 */
@@ -387,24 +357,17 @@ function useInitialDraftAttachmentPlacement(
   setAttachmentsState: Dispatch<SetStateAction<ComposerAttachment[]>>,
   translate: InitialSessionTranslate,
 ) {
-  const placeTarget = useRef<() => Promise<SessionAttachmentTarget>>(() => Promise.reject(new Error('no task to attach to yet')));
+  const placeTarget = useRef<() => Promise<TurnFileTarget>>(() => Promise.reject(new Error('no task to attach to yet')));
   const placements = useComposerFileUploads({ to: () => placeTarget.current(), setAttachments: setAttachmentsState, translate });
-  const placeAttachments = useCallback(async (to: () => Promise<SessionAttachmentTarget>) => {
+  const placeAttachments = useCallback(async (to: () => Promise<TurnFileTarget>, placed: Map<File, TurnFile>) => {
     placeTarget.current = to;
-    const sources = [...pendingAttachmentFilesRef.current].map(([id, file]) => ({ id, file }));
-    const ids = sources.map(({ id }) => id);
-    for (const { id, file } of sources) {
+    const entries = [...pendingAttachmentFilesRef.current].flatMap(([id, file]) => {
       const chip = attachmentsRef.current.find((attachment) => attachment.id === id);
-      if (chip && !placements.has(id)) void placements.add(chip, file);
-    }
-    if (!(await placements.waitForUploads())) return null;
-    return placements.files(ids);
+      return chip ? [{ chip, file }] : [];
+    });
+    return placements.placeEach(entries, placed);
   }, [placements]);
-  const prepareAttachments = useCallback(
-    () => placements.prepare([...pendingAttachmentFilesRef.current].map(([id, file]) => ({ id, file }))),
-    [placements]
-  );
-  return { placements, placeAttachments, prepareAttachments };
+  return { placements, placeAttachments };
 }
 
 function useEnqueueInitialDraftAttachments(
@@ -492,11 +455,11 @@ function useInitialDraftAttachments(
   const { attachments, fileSelection, setAttachmentsState } = useInitialDraftAttachmentSelection(draft);
   // 用户**自己**动过附件多少次(见 use-create-session-callback 的 deliveryErrorSubject)。
   const [attachmentEditSeq, setAttachmentEditSeq] = useState(0);
-  // path-mention 通道:同一个队列,只是送达在任务建好之后 —— 放进这个 agent 私聊的文件夹(P3),进度在 chip 上,
-  // 与任务内输入框同一套(use-composer-file-uploads.ts)。
+  // path-mention 通道:同一个队列,送达时放进首轮所在那个会话的文件夹(派成任务卡:那个群,建任务之前;否则:任务建好后
+  // 这个 agent 的私聊,P3),进度在 chip 上,与任务内输入框同一套(use-composer-file-uploads.ts)。
   const pendingAttachmentFilesRef = useRef(new Map<string, File>());
   const attachmentsRef = useRef<ComposerAttachment[]>([]);
-  const { placements, placeAttachments, prepareAttachments } = useInitialDraftAttachmentPlacement(
+  const { placements, placeAttachments } = useInitialDraftAttachmentPlacement(
     pendingAttachmentFilesRef, attachmentsRef, setAttachmentsState, translate,
   );
   const enqueueAttachments = useEnqueueInitialDraftAttachments(
@@ -534,7 +497,6 @@ function useInitialDraftAttachments(
     pendingAttachmentFiles,
     dropAttachment,
     placeAttachments,
-    prepareAttachments,
     retryAttachment: placements.retry,
     setAttachments,
     takeDraft,
@@ -1017,7 +979,7 @@ function initialSessionHarnessNoticeAction({
   machine: InitialSessionState['machine'];
   upgradeCodex: boolean;
   harnessNoticeMessage: ReturnType<typeof harnessCatalogNotice>;
-  harnessSignIn: InitialSessionState['harnessSignIn'];
+  harnessSignIn: (() => void) | null;
   agentDisplayName: string;
   sessionpageSurface: ReturnType<typeof sessionpageLegForCreation>;
   translate: InitialSessionTranslate;
@@ -1056,7 +1018,7 @@ function useInitialSessionHarnessNotice({
   navigate: ReturnType<typeof useNavigate>['navigate'];
   providerId: AgentProviderId | null;
   machine: InitialSessionState['machine'];
-  harnessSignIn: InitialSessionState['harnessSignIn'];
+  harnessSignIn: (() => void) | null;
   agentDisplayName: string;
   sessionpageSurface: ReturnType<typeof sessionpageLegForCreation>;
   translate: InitialSessionTranslate;
@@ -1639,7 +1601,7 @@ export function useInitialSessionState(
   } = useInitialSessionDraftSettings(draft, initialPrompt, handed);
   const {
     attachments, attachmentEditSeq, enqueueAttachments, pendingAttachmentFiles, dropAttachment,
-    placeAttachments, prepareAttachments, retryAttachment, setAttachments, takeDraft,
+    placeAttachments, retryAttachment, setAttachments, takeDraft,
   } = useInitialDraftAttachments(draft, translate);
   useInitialSessionProjectReset(projectId, () => {
     if (resetPromptOnProjectChange) {
@@ -1717,14 +1679,6 @@ export function useInitialSessionState(
    */
   // 按这条腿的程序判(#6335,`resolveLegLoginGate`):主程序那一路仍是「目录 auth-required 且声明了登录」。
   const harnessSignIn = legLoginGate.signIn ? openAgentAccount : null;
-  const harnessModelUnlock = harnessModelUnlockOf({
-    harnessSignIn,
-    agents,
-    providerId,
-    agentDisplayName,
-    harnessCatalogState,
-    translate,
-  });
   const { platformCatalogNotice, platformNotice } =
     initialSessionPlatformNotice(platformCatalog, harnessCatalogState, machineUnreachable, translate);
   const harnessNoticeDetail = useInitialSessionHarnessNotice({
@@ -1739,13 +1693,7 @@ export function useInitialSessionState(
   /**
    * ⚠️ **这里原来有一条右下角 toast:「{name} 未登录」。2026-08-28 去掉了(owner 定)。**
    *
-   * 去它的理由不是「话说得不好」,是**说错了时机**:用咕咕自己的模型**不需要**登录任何一家,
-   * 所以用户刚进会话页、还没决定用什么跑的那一刻,这条提示与他要做的事无关 —— 是噪音。
-   * 它还离模型选择器隔了大半屏,而且会自己消失;消失之后那条「去登录」的路就没了。
-   *
-   * 替代它的是**渐进披露**:登录入口挪进模型清单里(见 `harnessModelUnlock` 与
-   * `ComposerModelUnlock`)。用户点开清单、正在挑模型时才看到它 —— 那一刻它才第一次相关,
-   * 而且就在视线里、不会消失。
+   * 用咕咕自己的模型无需登录，刚进会话时没登录的提示与当前任务无关。
    *
    * ❌ 别把它加回来:`byokLoginOptional` 这个判据还留着,但它现在只用来**闭掉**那句
    * 「尚未安装/未登录」的行内说明(见上面 `harnessNoticeMessage`),不再驱动任何弹出物。
@@ -1816,9 +1764,7 @@ export function useInitialSessionState(
     promptCapability: capabilities?.prompt ?? null,
     harnessNotice,
     harnessNoticeDetail,
-    harnessSignIn,
     connectionPanel: connections.panel,
-    harnessModelUnlock,
     setPlatformModel,
     effortOptions,
     effortOptionsForModel,
@@ -1845,7 +1791,6 @@ export function useInitialSessionState(
     pendingAttachmentFiles,
     dropAttachment,
     placeAttachments,
-    prepareAttachments,
     retryAttachment,
     setAttachments,
     draft,
@@ -2138,7 +2083,7 @@ function useInitialSessionDirectoryDrop(
     (files: File[], entries: FileSystemDirectoryEntry[]) => {
       if (files.length === 0) return;
       if (remoteMachine) {
-        if (!sessionAttachmentUsesSsh(remoteMachine)) {
+        if (!usesSshLink(remoteMachine)) {
           toast({ title: translate('chat.folderDropUnsupportedTitle'), description: translate('chat.folderDropUnsupportedDescription'), variant: 'destructive' });
           return;
         }
@@ -2154,7 +2099,7 @@ function useInitialSessionDirectoryDrop(
           if (!acquired.success) throw new Error('The task workspace is not available');
           try {
             for (const entry of entries) {
-              const path = await pushSessionDirectory({ deviceId: remoteMachine, projectId, workspaceId, chatId: '', owner: '' }, entry);
+              const path = await pushSessionDirectory({ deviceId: remoteMachine, projectId, workspaceId }, entry);
               editorApiRef.current?.insertMention({ id: path, label: path, kind: 'file', name: entry.name });
             }
           } finally {
@@ -2270,6 +2215,7 @@ function initialSessionModelControls(
   refreshHarnessModels: ReturnType<typeof useHarnessModelOptions>['refresh'],
   modelPreparationNotice: ReturnType<typeof useCodexPreparationNotice>,
   contextThresholds: ReturnType<typeof useContextThresholds>,
+  modelFooter: ReturnType<typeof useComposerModelFooter>,
 ) {
   return {
     modelOptions: modelOptions === undefined ? null : modelOptions,
@@ -2290,10 +2236,8 @@ function initialSessionModelControls(
     // 一个模型都拿不到时,「模型」那一行改放一枚「登录解锁 X」的标签,点了开登录终端。
     // ❌ 不靠左边工具栏那句「需要先登录」代劳:它离模型控件隔了半个底排,
     //    人在模型那里找不到任何交代(owner 2026-08-26 实测)。
-    modelUnlock: state.harnessModelUnlock,
-    onModelUnlock: state.harnessSignIn ?? undefined,
     // 底部「管理模型 / 升级解锁更多模型」(#7056),三个模型菜单同一份。
-    ...composerModelFooter(state.platformModels),
+    ...modelFooter,
     contextThresholds,
     effortOptions: state.effortOptions,
     selectedEffort: state.effort ?? undefined,
@@ -2362,10 +2306,14 @@ export function InitialSessionField({
   // 翻译与图标由装配那边给成品 —— `platform-model-options` 自己不碰 i18n(它同时被黑盒 e2e 引用),
   // 也够不到 React。
   // 装配在 `useComposerModelOptions` 里(@@@composer-model-assembly),两个入口共用一份。
+  const modelFooter = useComposerModelFooter(state.platformModels, state.machine);
   const modelOptions = useComposerModelOptions(
     harnessModelOptions,
     state.platformModels,
-    state.provider
+    state.provider,
+    state.machine,
+    null,
+    composerSelectedOptionId(state)
   );
   const agentOptions = useInitialSessionAgentOptions(agents, state, remoteCreateForActions, translate);
   const defaultIssueContext = useMemo(
@@ -2463,7 +2411,7 @@ export function InitialSessionField({
           agentOptionsLoading={agentOptionsLoading}
           onAgentChange={(id) => state.setProvider(id as AgentProviderId)}
           onAgentAction={remoteCreateForActions ? undefined : (id) => openAgentAppDetail(navigate, id)}
-          {...initialSessionModelControls(state, modelOptions, refreshHarnessModels, modelPreparationNotice, contextThresholds)}
+          {...initialSessionModelControls(state, modelOptions, refreshHarnessModels, modelPreparationNotice, contextThresholds, modelFooter)}
           permissionModeOptions={withAutoReviewHint(permissionModeOptions, state.provider, state.autoReviewCostSource ?? 'unknown')}
           selectedPermissionMode={permissionModeOptions ? state.permissionMode : undefined}
           onPermissionModeChange={(modeId) => {

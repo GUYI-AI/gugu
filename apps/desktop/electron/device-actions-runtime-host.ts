@@ -1,30 +1,30 @@
-// Building this computer's device actions runtime, split out of main.ts: grants, Mac actions, the callee's send and
-// receive, with the clipboard, notification, perf, image and screen hooks it is handed. main.ts keeps
-// deviceActionsRuntime as a function declaration and its `let deviceActionsRuntimeInstance` cache: it returns the
-// cached runtime itself and calls this only while there is none, so this runs once per process, on first use.
 import { app, clipboard, desktopCapturer, screen, shell, systemPreferences } from 'electron'
 import type { DeviceRuntimeHost } from '@gugu/core'
 import { createDeviceActionsRuntime, nativeComponentsDir, type DeviceActionsRuntime } from './device-actions/runtime'
 import { createScreenCapture } from './device-actions/screen-capture'
 import { createLogger } from './lib/logger'
-import { loadExtensionNotifications } from './sessionpage/host-api/app-host'
+import { loadAppNotifications } from './sessionpage/host-api/app-host'
 import { rendererScaleImage } from './imagePreview'
 import { resourceReadings } from './sessionpage/host-api/resources'
 
-/** What the body reads and writes in main.ts. The cache let stays declared there, so its other readers see it as before. */
-export interface DeviceActionsRuntimeHostDeps {
-  /** main.ts `const localDeviceId`, declared after deviceActionsRuntime: a thunk, read each time the device id is asked for. */
+/** Read the device ID on demand and the current host when grants change. */
+interface DeviceActionsRuntimeHostDeps {
   localDeviceId: () => Promise<string | null>
-  /** main.ts `let deviceRuntimeHost`: read each time the grants change. */
   deviceRuntimeHost: () => DeviceRuntimeHost | null
-  /** main.ts `const SERVER_MODE`. */
   SERVER_MODE: boolean
-  /** main.ts `let deviceActionsRuntimeInstance`: written the moment the runtime is built, after its grants listener. */
-  setDeviceActionsRuntimeInstance: (runtime: DeviceActionsRuntime) => void
 }
 
-export function buildDeviceActionsRuntime(deps: DeviceActionsRuntimeHostDeps): DeviceActionsRuntime {
-  const { localDeviceId, deviceRuntimeHost, SERVER_MODE, setDeviceActionsRuntimeInstance } = deps
+/** Build on demand. Resource monitoring and shutdown only read the existing instance. */
+export function createDeviceActionsRuntimeHost(deps: DeviceActionsRuntimeHostDeps) {
+  let instance: DeviceActionsRuntime | null = null
+  return {
+    deviceActionsRuntime: () => instance ??= buildDeviceActionsRuntime(deps),
+    deviceActionsRuntimeInstance: () => instance,
+  }
+}
+
+function buildDeviceActionsRuntime(deps: DeviceActionsRuntimeHostDeps): DeviceActionsRuntime {
+  const { localDeviceId, deviceRuntimeHost, SERVER_MODE } = deps
   const log = createLogger('device-actions')
   const runtime = createDeviceActionsRuntime({
     deviceId: async () => { const id = await localDeviceId(); if (!id) throw new Error("Local device identity is unavailable"); return id },
@@ -45,7 +45,7 @@ export function buildDeviceActionsRuntime(deps: DeviceActionsRuntimeHostDeps): D
         return null
       },
       notify: async (...args) => {
-        const { showDeviceNotification } = await loadExtensionNotifications()
+        const { showDeviceNotification } = await loadAppNotifications()
         return showDeviceNotification(...args)
       },
       openExternal: (url) => shell.openExternal(url),
@@ -70,7 +70,7 @@ export function buildDeviceActionsRuntime(deps: DeviceActionsRuntimeHostDeps): D
     openSystemSettings: (url) => shell.openExternal(url),
     log,
   })
+  // #7199 Advertise grants as soon as they change, so callers do not wait for the next 30-second heartbeat.
   runtime.onGrantsChanged(() => { void deviceRuntimeHost()?.notifyHostInfoChanged() })
-  setDeviceActionsRuntimeInstance(runtime)
   return runtime
 }

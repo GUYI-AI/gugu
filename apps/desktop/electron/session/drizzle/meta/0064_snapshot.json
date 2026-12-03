@@ -91,20 +91,6 @@
           "notNull": false,
           "autoincrement": false
         },
-        "upload_owner": {
-          "name": "upload_owner",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "agent_user_id": {
-          "name": "agent_user_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
         "data": {
           "name": "data",
           "type": "text",
@@ -144,15 +130,6 @@
             "seq"
           ],
           "isUnique": false
-        },
-        "activity_events_upload": {
-          "name": "activity_events_upload",
-          "columns": [
-            "upload_owner",
-            "seq"
-          ],
-          "isUnique": false,
-          "where": "upload_owner IS NOT NULL"
         }
       },
       "foreignKeys": {},
@@ -696,13 +673,6 @@
           "notNull": true,
           "autoincrement": false,
           "default": 0
-        },
-        "history_cleared_at": {
-          "name": "history_cleared_at",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
         },
         "view_v": {
           "name": "view_v",
@@ -3022,6 +2992,6 @@
   "internal": {
     "indexes": {}
   },
-  "id": "9d3c12fd-9b3b-41b0-a9dd-125c82fd0c11",
+  "id": "2a65bd63-3410-4925-8731-a166d5ff579f",
   "prevId": "430d50e9-97a0-498c-9432-19c64b4c6fc2"
 }

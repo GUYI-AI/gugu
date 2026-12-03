@@ -114,7 +114,7 @@ const BrowserAnnotationOverlay = observer(function BrowserAnnotationOverlay({ co
     const stop = events.on(browserAnnotationSpaceChannel, event => {
       if (event.browserId !== browserId || event.pressed) return;
       stopBrowsing();
-      void rpc.browser.focusHost(win.name ?? '').then(() => {
+      void rpc.browser.focusHost(win.name).then(() => {
         win.requestAnimationFrame(() => root.current?.focus({ preventScroll: true }));
       });
     });
@@ -196,7 +196,7 @@ const BrowserAnnotationOverlay = observer(function BrowserAnnotationOverlay({ co
         void select(query.width * size.width > 4 || query.height * size.height > 4 ? query : { ...from, width: 0, height: 0 });
       }} onPointerCancel={() => { start.current = null; setDrag(null); }}>
       {!markersHidden && browserItems.filter(item => item.browserId === browserId && item.url === page?.url && item.viewport.scrollX === page.viewport.scrollX && item.viewport.scrollY === page.viewport.scrollY).map(item =>
-        <AnnotationMarker key={item.id} number={item.number} className="absolute z-[1]"
+        <AnnotationMarker key={item.id} number={item.number}
           style={{ left: `clamp(0px, ${item.rect.x / item.viewport.width * 100}%, calc(100% - 24px))`, top: `clamp(0px, ${item.rect.y / item.viewport.height * 100}%, calc(100% - 24px))` }}
           onClick={() => { if (!busy) { setHover(null); setSelection(null); setEditingId(item.id); } }} />)}
       {target && <div className="pointer-events-none absolute border-2 border-[var(--live-light)] bg-[color-mix(in_oklab,var(--live-light)_10%,transparent)]" style={box(target)} />}

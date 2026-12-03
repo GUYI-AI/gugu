@@ -20,7 +20,7 @@ export async function copySnapshot(source: string, target: string) {
       if (failure.code !== 1) throw error
       // cp cannot distinguish unsupported cloning from ordinary I/O errors. The exclusive copy below still throws
       // for missing/unreadable sources or a full disk; it succeeds when only cloning was unavailable.
-      coreLogger('project-file-import').warn({ err: error, stderr: failure.stderr }, 'Could not clone version snapshot; copying the file')
+      coreLogger('project-file-import').warn({ err: error, stderr: failure.stderr }, 'Could not clone the file; copying it')
       await rm(target, { force: true })
     }
   }

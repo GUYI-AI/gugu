@@ -53,7 +53,7 @@ export type DeviceRpcAskerLimits = {
   queueChars: number
 }
 
-export const DEVICE_RPC_ASKER_LIMITS: DeviceRpcAskerLimits = {
+const DEVICE_RPC_ASKER_LIMITS: DeviceRpcAskerLimits = {
   maxAskers: 32,
   idleMs: 5 * 60_000,
   queueFrames: 4_096,

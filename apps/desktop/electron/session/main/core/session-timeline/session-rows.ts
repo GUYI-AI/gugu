@@ -158,6 +158,7 @@ export function locateRow(row: SessionRow, managedOnly = false): SessionRecordLo
   return locateSessionRecord({
     provider: row.provider,
     providerSessionId: row.providerSessionId,
+    recordPath: row.config?.nativeRecord?.providerSessionId === row.providerSessionId ? row.config.nativeRecord.path : undefined,
     managedConfigRoot: managed.root,
     managedOnly: managedOnly && !!managed.root,
     // 这一家在本机 hook 里报过的配置目录(包装器在进程里改过的那种)排在默认根之后一起找。

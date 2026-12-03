@@ -54,16 +54,16 @@ export type MarketCompat =
 /** Every market surface uses the same reason and interpolation values, including log-only hosts. */
 export function marketCompatText(
   compat: NonNullable<MarketCompat>,
-  translate?: (key: 'extensions.needsNewerApp' | 'extensions.needsAppApi' | 'extensions.needsAuthorUpdate' | 'extensions.tileNeedsApp', values?: Readonly<Record<string, string | number>>) => string,
+  translate?: (key: 'apps.needsNewerApp' | 'apps.needsAppApi' | 'apps.needsAuthorUpdate' | 'apps.tileNeedsApp', values?: Readonly<Record<string, string | number>>) => string,
   short = false
 ): string {
-  if (compat.reason === 'needs-author-update') return translate ? translate('extensions.needsAuthorUpdate') : `targets apiVersion ${compat.apiVersion}, which this gugu no longer runs; its author has to update it`;
-  if (short) return translate ? translate('extensions.tileNeedsApp') : 'needs a newer gugu';
+  if (compat.reason === 'needs-author-update') return translate ? translate('apps.needsAuthorUpdate') : `targets apiVersion ${compat.apiVersion}, which this gugu no longer runs; its author has to update it`;
+  if (short) return translate ? translate('apps.tileNeedsApp') : 'needs a newer gugu';
   if (compat.gate === 'api' && compat.firstRelease === null) {
-    return translate ? translate('extensions.needsAppApi', { apiVersion: compat.apiVersion }) : `needs a gugu version that supports App API ${compat.apiVersion}`;
+    return translate ? translate('apps.needsAppApi', { apiVersion: compat.apiVersion }) : `needs a gugu version that supports App API ${compat.apiVersion}`;
   }
   const version = compat.gate === 'api' ? compat.firstRelease! : compat.minAppVersion;
-  return translate ? translate('extensions.needsNewerApp', { version }) : `needs gugu ${version} or newer`;
+  return translate ? translate('apps.needsNewerApp', { version }) : `needs gugu ${version} or newer`;
 }
 
 /** Optional release metadata: an absent or damaged table changes copy, never list/install eligibility. */
@@ -76,7 +76,7 @@ const hostApiSchema = z.array(z.object({
   }),
 }));
 
-export function firstReleaseFor(hostApi: unknown, apiVersion: number, channel: 'beta' | 'stable'): string | null {
+function firstReleaseFor(hostApi: unknown, apiVersion: number, channel: 'beta' | 'stable'): string | null {
   const parsed = hostApiSchema.safeParse(hostApi);
   if (!parsed.success) return null;
   const first = parsed.data.filter(entry => entry.apiVersion >= apiVersion && entry.firstRelease[channel])
@@ -251,13 +251,13 @@ export interface MarketReleaseProof {
 export type MarketInstallRecord = MarketCodeSource & { release?: MarketReleaseProof };
 
 /** The market's own repository, where gugu's own Apps' code lives. It moved here from `shuxueshuxue/gugu-apps`. */
-export const GUGU_APPS_REPO = 'GUYI-AI/gugu-apps';
+const GUGU_APPS_REPO = 'GUYI-AI/gugu-apps';
 /**
  * The same repository under its name before the move (GitHub redirects it). The index's CI still records this name for
  * every App it builds from `sources/` — the first-run Apps among them — and a published version never changes, so these
  * stay valid. Compiled releases (`release.keyId`) are recorded under the current name.
  */
-export const GUGU_APPS_REPO_FORMER_NAME = 'shuxueshuxue/gugu-apps';
+const GUGU_APPS_REPO_FORMER_NAME = 'shuxueshuxue/gugu-apps';
 
 /**
  * Whether a market version's code is in gugu's own market repository, under either of its names: gugu's own App, reviewed
@@ -300,7 +300,7 @@ export function semverCore(version: string): string | null {
 }
 
 /** 这台咕咕(appVersion)满不满足这一版的最低要求。版本号读不出 x.y.z 时按不满足算。 */
-export function appSatisfies(minAppVersion: string, appVersion: string): boolean {
+function appSatisfies(minAppVersion: string, appVersion: string): boolean {
   const app = semverCore(appVersion);
   const min = semverCore(minAppVersion);
   if (!app || !min) return false;

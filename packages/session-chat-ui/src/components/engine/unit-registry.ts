@@ -25,7 +25,7 @@ import { sessionNoticeUnitDef } from '@session-chat/components/rows/boundary/ses
 import { daySeparatorUnitDef } from '@session-chat/components/rows/day-separator/day-separator.def';
 import { messageFromItem, messageUnitDef } from '@session-chat/components/rows/message/message.def';
 import { fileChangeSummaryUnitDef } from '@session-chat/components/rows/file-change-summary/file-change-summary.def';
-import { openedOutputUnitDef } from '@session-chat/components/rows/opened-output/opened-output.def';
+import { turnOutputsUnitDef } from '@session-chat/components/rows/turn-outputs/turn-outputs.def';
 import { agentSendToUnitDef } from '@session-chat/components/rows/agent-send/agent-send.def';
 import { planFromItem, planUnitDef } from '@session-chat/components/rows/plan/plan.def';
 import { resourceLinkUnitDef } from '@session-chat/components/rows/resource-link/resource-link.def';
@@ -290,10 +290,10 @@ export const SEGMENTERS: Record<string, ItemSegmenter> = {
   'turn-completion': nativePassthrough<SyntheticItem>('turn-completion', (item) => item, MESSAGE_CHROME),
   'tool-run': nativePassthrough<SyntheticItem>('tool-run', (item) => item, COMPOSITE_CHROME),
   'file-change-summary': nativePassthrough<SyntheticItem>('file-change-summary', (item) => item, MESSAGE_CHROME),
-  'opened-output': {
-    kind: 'opened-output',
+  'turn-outputs': {
+    kind: 'turn-outputs',
     segment: (item, ctx) => [{
-      ...unit('opened-output', item, item, { key: 'self' }),
+      ...unit('turn-outputs', item, item, { key: 'self' }),
       chrome: ctx.agentConversation ? MESSAGE_CHROME : COMPOSITE_CHROME,
     }],
   },
@@ -338,6 +338,6 @@ export const UNIT_REGISTRY: Record<string, RegistryUnitDef> = {
   'conversation-step': conversationStepUnitDef as unknown as RegistryUnitDef,
   'plan-review': planReviewUnitDef as unknown as RegistryUnitDef,
   'file-change-summary': fileChangeSummaryUnitDef as unknown as RegistryUnitDef,
-  'opened-output': openedOutputUnitDef as unknown as RegistryUnitDef,
+  'turn-outputs': turnOutputsUnitDef as unknown as RegistryUnitDef,
   'agent-send-to': agentSendToUnitDef as unknown as RegistryUnitDef,
 };

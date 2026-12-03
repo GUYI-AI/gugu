@@ -4,7 +4,7 @@ import { useAppSettingsKey } from '@renderer/features/settings/use-app-settings-
 import { platform } from '@/platform';
 
 export { getEffectiveHotkey };
-export type { CommandDef, CommandId } from '@shared/commands';
+export type { CommandId } from '@shared/commands';
 export { COMMANDS } from '@shared/commands';
 export { resolveDefaultHotkey, sharesChordIntentionally } from '@shared/shortcuts';
 

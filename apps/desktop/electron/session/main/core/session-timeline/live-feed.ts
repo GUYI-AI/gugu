@@ -11,7 +11,6 @@ import { summaryRuntime } from './session-rows';
 import type { TimelineEntry } from './timeline-entries';
 import { syncPending } from './asked-sync';
 
-export { syncPending } from './asked-sync';
 
 /** 实时流:运行时那一半(待答、排队、直播回复、终端、运行中的一轮)怎么进 timeline。 */
 
@@ -23,7 +22,7 @@ export { syncPending } from './asked-sync';
  * 一起拖死。接不上就 warn 一句，时间线照常可读，只是没有审批卡（与接这条之前的行为一致）。
  */
 function attachPendingRequests(entry: TimelineEntry): void {
-  void watchSessionState(entry.conversationId, (requests, queuedPrompts, liveReply, terminals, activeTurn) => {
+  void watchSessionState(entry.conversationId, (requests, queuedPrompts, liveReply, terminals, activeTurn, runtime) => {
     if (entry.disposed) return;
     entry.runtimeRequests = requests;
     syncPending(entry);
@@ -31,6 +30,7 @@ function attachPendingRequests(entry: TimelineEntry): void {
     entry.timeline.syncLiveReply(liveReply ?? null);
     entry.timeline.syncTerminals(terminals);
     entry.timeline.syncActiveTurn(activeTurn ?? null);
+    entry.timeline.syncRuntime(runtime ?? null);
   })
     .then((watch) => {
       if (!watch) return;

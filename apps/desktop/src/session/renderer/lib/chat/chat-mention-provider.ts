@@ -1,19 +1,15 @@
 import type { ChatMentionMeta, MentionProvider } from '@gugu/session-chat-ui';
 import type { AgentIconAsset } from '@shared/core/agents/agent-payload';
-import type { IssueProviderType } from '@shared/issue-providers';
+import { parseIssueMentionToken } from '@shared/core/issues/issue-context';
 import { pickIconVariant } from '../components/agent-icon-variant';
 import { workspaceFileMentionProvider } from './workspace-file-mention-provider';
+
+export { issueMentionToken, parseIssueMentionToken } from '@shared/core/issues/issue-context';
 
 type IntegrationIconInput = {
   id: string;
   icon?: AgentIconAsset;
   features?: string[];
-};
-
-export type IssueMentionTarget = {
-  token: string;
-  provider: IssueProviderType;
-  identifier: string;
 };
 
 const issueProviderIconUrls = new Map<string, string>();
@@ -55,21 +51,6 @@ export function registerLocalSessionMentions(
 
 export function clearLocalSessionMentions(uri: string): void {
   localSessionMentionsByUri.delete(uri);
-}
-
-export function issueMentionToken(provider: IssueProviderType, identifier: string): string {
-  return `issue:${provider}:${identifier}`;
-}
-
-export function parseIssueMentionToken(token: string): IssueMentionTarget | null {
-  if (!token.startsWith('issue:')) return null;
-  const rest = token.slice('issue:'.length);
-  const providerEnd = rest.indexOf(':');
-  if (providerEnd <= 0) return null;
-  const provider = rest.slice(0, providerEnd) as IssueProviderType;
-  const identifier = rest.slice(providerEnd + 1);
-  if (!identifier) return null;
-  return { token, provider, identifier };
 }
 
 export function registerIssueMentionIcons(integrations: IntegrationIconInput[]): void {

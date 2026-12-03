@@ -56,7 +56,7 @@ export const PLATFORM_NAMES: Record<string, string> = {
  * cloudComputerId:管家 /state 给的 deviceId(认云电脑只靠它)。开通中 / 出错时那一行还没有 `cloud_computer`,
  * 设备页靠这个 id 照样认出它。
  */
-export function deviceKind(device: Device, cloudComputerId?: string | null): DeviceRowKind {
+function deviceKind(device: Device, cloudComputerId?: string | null): DeviceRowKind {
   if (device.is_current_device) return 'this'
   if (device.platform === 'cloud' || device.device_id.startsWith('cloud:')) return 'cloud'
   if (device.cloud_computer || (cloudComputerId && device.device_id === cloudComputerId)) return 'cloudComputer'
@@ -65,7 +65,7 @@ export function deviceKind(device: Device, cloudComputerId?: string | null): Dev
   return 'desktop'
 }
 
-export function deviceSystem(device: Device): string | null {
+function deviceSystem(device: Device): string | null {
   if (device.platform === 'cloud') return null
   const os = device.capabilities.os_name ?? PLATFORM_NAMES[device.platform.toLowerCase()] ?? null
   const arch = device.capabilities.arch ?? null

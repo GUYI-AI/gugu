@@ -15,9 +15,6 @@ import { EmptyRows, ModelBadge, Pagination } from './UsageParts'
 import { ConsumptionCard, ModelAnalysisCard } from './UsageChartCards'
 import type { Loadable } from './useUsageData'
 
-function message(error: unknown): string {
-  return error instanceof Error ? error.message : String(error)
-}
 const EMPTY: CreditUsageDay[] = []
 
 /** Account consumption follows the page period; balances and membership belong in subscriptions. */
@@ -27,29 +24,21 @@ export function UsageCredits({ credits, range }: {
 }) {
   const { t } = useTranslation('settings')
   const rows = credits.status === 'ready' ? credits.value : EMPTY
-  const creditValues = useMemo(() => creditAmounts(rows, 'credits'), [rows])
-  const requestValues = useMemo(() => creditAmounts(rows, 'requests'), [rows])
-  return (
-    <section className="gg-usage-section" data-testid="usage-credits">
-      {credits.status === 'loading' && <div className="gg-usage-skeleton gg-usage-bars" data-testid="usage-credits-loading" />}
-      {credits.status === 'error' && <span className="gg-usage-muted" data-testid="usage-credit-bars-error" title={credits.error}>{t('credits.activityError', { error: credits.error })}</span>}
-      {credits.status === 'ready' && (
-        <>
-          <ConsumptionCard amounts={creditValues} range={range} format={formatUsageCredits} testId="usage-consumption" />
-          <ModelAnalysisCard amounts={requestValues} range={range} kind="calls" format={(n: number) => plain(n)} testId="usage-model-calls" />
-        </>
-      )}
-      <Ledger range={range} />
-    </section>
-  )
+  const [creditValues, requestValues] = useMemo(() => [creditAmounts(rows, 'credits'), creditAmounts(rows, 'requests')] as const, [rows])
+  return <section className="gg-usage-section" data-testid="usage-credits">
+    {credits.status === 'loading' && <div className="gg-usage-skeleton gg-usage-bars" data-testid="usage-credits-loading" />}
+    {credits.status === 'error' && <span className="gg-usage-muted" data-testid="usage-credit-bars-error" title={credits.error}>{t('credits.activityError', { error: credits.error })}</span>}
+    {credits.status === 'ready' && (
+      <>
+        <ConsumptionCard amounts={creditValues} range={range} format={formatUsageCredits} testId="usage-consumption" />
+        <ModelAnalysisCard amounts={requestValues} range={range} kind="calls" format={(n: number) => plain(n)} testId="usage-model-calls" />
+      </>
+    )}
+    <Ledger range={range} />
+  </section>
 }
 
-const DEFAULT_PAGE_SIZE = 20
-
-/**
- * 使用日志表 —— 时间 / 模型 / Tokens / 费用,顶上是「模型名称」筛选,底下是分页器
- * (❌ 一路往下滚的长列表)。总数是库里精确计数,翻页按页码取。
- */
+/** Query the usage ledger by model and page, with the exact total. */
 const ledgerPage = replica({
   name: 'usageLedgerPage',
   scope: 'account',
@@ -75,17 +64,17 @@ function Ledger({ range }: { range: DayRange }) {
 type LedgerPage = Awaited<ReturnType<typeof fetchLedgerPage>>
 
 function ledgerDisplay(reading: Reading<LedgerPage>, latest: LedgerPage | null) {
-  const error = reading.state === 'error' ? message(reading.error) : null
+  const error = reading.state === 'error' ? (reading.error instanceof Error ? reading.error.message : String(reading.error)) : null
   const rows = error === null ? latest?.rows ?? null : null
   const total = latest?.total ?? 0
   const busy = reading.state === 'unknown'
   const showSkeleton = rows === null && error === null
-  const empty = rows !== null && rows.length === 0 && error === null
+  const empty = rows !== null && rows.length === 0
   return { error, rows, total, busy, showSkeleton, empty }
 }
 
 function ledgerDataRows(rows: LedgerRow[] | null, t: TFunction<'settings'>) {
-  return rows !== null && rows.length > 0 && rows.map((row) => (
+  return rows?.map((row) => (
     <tr key={row.id}>
       <td data-field="time" data-label={t('usage.na.colTime')}>
         <div className="na-cell-stack">
@@ -124,10 +113,9 @@ function LedgerRows({ range, creditVersion }: { range: DayRange; creditVersion: 
     setPageRange({ from: range.from, to: range.to })
     setPage(1)
   }
-  const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE)
+  const [pageSize, setPageSize] = useState(20)
   const reading = useReplica(ledgerPage, [page, pageSize, model, range.from, range.to, creditVersion])
-  // 翻页时上一页先留在表里(半透明),新的一页到了再换,❌ 每翻一页闪一次骨架。
-  // 这一页读失败:❌ 把上一页的行挂在新页码下冒充这一页;页码器留着(总数照旧),好翻回去或重试。
+  // Keep the last page during loading. On failure keep only its total for navigation.
   const [shown, setShown] = useState<LedgerPage | null>(null)
   const result = reading.state === 'value' ? reading.value : null
   if (result && result !== shown) setShown(result)
@@ -135,16 +123,13 @@ function LedgerRows({ range, creditVersion }: { range: DayRange; creditVersion: 
   // 翻到了已经不存在的页(别处刚删过数据、或换了每页行数)→ 退到最后一页。
   if (result && page > Math.max(1, Math.ceil(result.total / pageSize))) setPage(Math.max(1, Math.ceil(result.total / pageSize)))
 
-  const search = () => { setModel(draft.trim() || null); setPage(1) }
-  const reset = () => { setDraft(''); setModel(null); setPage(1) }
-
   return (
     <div className="grid gap-[var(--spacing-md)]" data-testid="usage-ledger">
       <div className="gg-usage-caption">{t('usage.na.logs')}</div>
-      <form className="na-filter gg-settings-surface" onSubmit={(e) => { e.preventDefault(); search() }}>
+      <form className="na-filter gg-settings-surface" onSubmit={(e) => { e.preventDefault(); setModel(draft.trim() || null); setPage(1) }}>
         <input className="na-input" value={draft} onChange={(e) => setDraft(e.target.value)} placeholder={t('usage.na.modelName')}
           aria-label={t('usage.na.modelName')} data-testid="usage-ledger-model" />
-        <Button variant="secondary" size="md" onClick={reset} data-testid="usage-ledger-reset">{t('usage.na.reset')}</Button>
+        <Button variant="secondary" size="md" onClick={() => { setDraft(''); setModel(null); setPage(1) }} data-testid="usage-ledger-reset">{t('usage.na.reset')}</Button>
         <Button type="submit" variant="primary" size="md" data-testid="usage-ledger-search">{t('usage.na.search')}</Button>
       </form>
       {error !== null && (

@@ -14,7 +14,7 @@ function setup(serverMode = false) {
   const error = vi.fn()
   const globals = {
     loadEmdashBridge, accountId, readAuth, desktopClosureHost: () => ({ isPaused }),
-    SERVER_MODE: serverMode, sessionLifeBooted: false, emdashBoot: boot.promise,
+    SERVER_MODE: serverMode, state: { sessionLifeBooted: false }, emdashBoot: boot.promise,
     createLogger: () => ({ error }),
   }
   const config = { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS } }
@@ -43,7 +43,7 @@ describe('desktop session-life account transitions', () => {
   it('signs out the previous account after boot only when identity is changing', async () => {
     const f = setup()
     await f.sessionLifeLeaveIfChanging('next')
-    f.globals.sessionLifeBooted = true
+    f.globals.state.sessionLifeBooted = true
     await f.sessionLifeLeaveIfChanging('current')
     f.accountId.mockReturnValueOnce(null)
     await f.sessionLifeLeaveIfChanging('next')
@@ -56,7 +56,7 @@ describe('desktop session-life account transitions', () => {
     const f = setup()
     await f.sessionLifeEnter()
     expect(f.isPaused).not.toHaveBeenCalled()
-    f.globals.sessionLifeBooted = true
+    f.globals.state.sessionLifeBooted = true
     f.isPaused.mockResolvedValueOnce(true)
     await f.sessionLifeEnter()
     expect(f.signIn).not.toHaveBeenCalled()
@@ -65,7 +65,7 @@ describe('desktop session-life account transitions', () => {
     expect(f.signIn).toHaveBeenCalledExactlyOnceWith('next')
 
     const server = setup(true)
-    server.globals.sessionLifeBooted = true
+    server.globals.state.sessionLifeBooted = true
     await server.sessionLifeEnter()
     expect(server.isPaused).not.toHaveBeenCalled()
     expect(server.signIn).toHaveBeenCalledExactlyOnceWith('current')
@@ -75,7 +75,7 @@ describe('desktop session-life account transitions', () => {
     const f = setup()
     expect(f.readAuth).not.toHaveBeenCalled()
     f.readAuth.mockImplementationOnce(async () => {
-      expect(f.globals.sessionLifeBooted).toBe(true)
+      expect(f.globals.state.sessionLifeBooted).toBe(true)
       return { userId: 'fresh' }
     })
     f.boot.resolve()
@@ -88,7 +88,7 @@ describe('desktop session-life account transitions', () => {
     const f = setup()
     f.boot.reject(new Error('offline'))
     await vi.waitFor(() => expect(f.error).toHaveBeenCalledExactlyOnceWith({ error: 'Error: offline' }, 'session-life could not sign in at boot'))
-    expect(f.globals.sessionLifeBooted).toBe(false)
+    expect(f.globals.state.sessionLifeBooted).toBe(false)
     expect(f.readAuth).not.toHaveBeenCalled()
   })
 })

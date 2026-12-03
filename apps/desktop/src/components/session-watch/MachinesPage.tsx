@@ -9,7 +9,7 @@ import { useDevicesStore } from '@/store/devicesContext'
 import { formatRelativeTime } from '@/i18n/format'
 import { AgentWatchNote, AgentWatchScreen } from './AgentWatchChrome'
 import { LiveGlyph } from './StatusGlyph'
-import { sessionListFromDigest } from '@/session/shared/remote-sessions/session-list-sync'
+import { sessionListFromDigest } from '@renderer/lib/remote-sessions/session-list-sync'
 import { useMachineLabel } from './useMachineLabel'
 import { visibleMachines, workspaceDevices } from './machine-list'
 import { DeviceDirectoryRetry } from './DeviceDirectoryRetry'
@@ -70,7 +70,7 @@ export function MachinesPage({
 
       {devices.length === 0 && !loading && !error ? (
         <div className="gg-aw-placeholder">
-          <div>{platform.capabilities?.phoneAgentHost ? tFlow('noHost') : t('agentWatch.machines.empty')}</div>
+          <div>{platform.capabilities.phoneAgentHost ? tFlow('noHost') : t('agentWatch.machines.empty')}</div>
           <PhoneHostSetupEntry />
         </div>
       ) : null}

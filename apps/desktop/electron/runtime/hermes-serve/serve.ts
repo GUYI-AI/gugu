@@ -10,6 +10,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { parse as parseYaml } from 'yaml';
 import { spawnOwnedChild, type OwnedChild } from '../../../../../packages/session-core/src/exec/owned-child.ts';
+import { contextThresholdTokens, contextWindowOverride } from '../../../../../packages/session-core/src/models/context-threshold.ts';
 import { HERMES_TRANSPORT } from '../../../../../packages/session-plugins/src/agents/impl/hermes/platform.ts';
 import { PLATFORM_PROVIDER, type Json } from './mapping.ts';
 
@@ -25,7 +26,7 @@ export type AcpMcpServer = {
 type PlatformRelay = { baseUrl: string; apiKey: string };
 
 /** Secret values never enter the overlay file: it names `${GUGU_HERMES_SECRET_<n>}`, the value rides serve's env. */
-export function managedOverlay(servers: readonly AcpMcpServer[], platform: PlatformRelay | null): { config: Json; env: Record<string, string> } {
+export function managedOverlay(servers: readonly AcpMcpServer[], platform: PlatformRelay | null, preferences: NodeJS.ProcessEnv = {}): { config: Json; env: Record<string, string> } {
   const env: Record<string, string> = {};
   const secret = (value: string) => {
     const name = `GUGU_HERMES_SECRET_${Object.keys(env).length}`;
@@ -47,6 +48,10 @@ export function managedOverlay(servers: readonly AcpMcpServer[], platform: Platf
     }
   }
   const config: Json = { mcp_servers: mcp };
+  const window = contextWindowOverride(preferences);
+  const threshold = contextThresholdTokens(preferences, window);
+  if (window) config.model = { context_length: window };
+  if (threshold) config.compression = { threshold: 1, threshold_tokens: threshold };
   if (platform) {
     env.GUGU_HERMES_PLATFORM_KEY = platform.apiKey;
     config.providers = {
@@ -81,8 +86,11 @@ function writeManagedDir(overlay: Json, env: NodeJS.ProcessEnv): string {
     if (existsSync(orgConfigPath)) {
       const orgConfig = (parseYaml(readFileSync(orgConfigPath, 'utf8')) ?? {}) as Json;
       merged = { ...orgConfig };
-      for (const key of ['mcp_servers', 'providers'] as const) {
-        if (overlay[key]) merged[key] = { ...(overlay[key] as Json), ...((orgConfig[key] as Json | undefined) ?? {}) };
+      for (const key of ['mcp_servers', 'providers', 'model', 'compression'] as const) {
+        if (!overlay[key]) continue;
+        const orgValue = orgConfig[key];
+        merged[key] = orgValue === undefined || (typeof orgValue === 'object' && orgValue !== null && !Array.isArray(orgValue))
+          ? { ...(overlay[key] as Json), ...orgValue as Json | undefined } : orgValue;
       }
     }
     if (existsSync(join(org, '.env'))) cpSync(join(org, '.env'), join(dir, '.env'));

@@ -4,12 +4,12 @@ import { cloudFileProviders } from '../../../../packages/core/src/cloud/fileProv
 import { createFileDownloadSession, type FileDownloadSession } from '../../../../packages/core/src/cloud/fileDownloadRouting'
 import { attachmentRequest, AttachmentsError } from '../../../../packages/core/src/cloud/attachmentsApi'
 import { setCoreLoggerFactory } from '../../../../packages/core/src/log'
-import type { FileSink } from '../../../../packages/core/src/shared/fileCipher'
+import type { FileSink } from '../../../../packages/core/src/shared/fileDigest'
 import { FileReadRevokedError, type FileRevision } from '../../../../packages/core/src/shared/fileResolver'
 
 const bytes = new Uint8Array(600_000).fill(53)
 const sha = (data: Uint8Array) => createHash('sha256').update(data).digest('hex')
-const revision: FileRevision = { source: 'managed-object', item_id: 'file', version: 1, chat_id: 'chat', file_name: 'test.bin', content_type: 'application/octet-stream', size_bytes: bytes.length, sha256: sha(bytes) }
+const revision: FileRevision = { source: 'managed-object', item_id: 'file', chat_id: 'chat', file_name: 'test.bin', content_type: 'application/octet-stream', size_bytes: bytes.length, sha256: sha(bytes) }
 const context = { ref: { item_id: 'file' }, actor: { actorId: 'reader', accountId: 'owner' } }
 const network = (code = 'ECONNRESET') => new TypeError('fetch failed', { cause: Object.assign(new Error('socket'), { code }) })
 const logger = { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() }

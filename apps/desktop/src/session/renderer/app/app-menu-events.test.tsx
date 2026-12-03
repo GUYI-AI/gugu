@@ -46,13 +46,13 @@ vi.mock('@renderer/lib/layout/navigation-provider', () => ({ useNavigate: () => 
 vi.mock('@renderer/lib/modal/modal-provider', () => ({ useShowModal: () => host.showModal }));
 vi.mock('@renderer/features/sessions/stores/open-file-in-file-editor', () => ({
   openHostRequestedBrowserInSessionWhenReady: host.openBrowser,
-  openHostRequestedExtensionInSessionWhenReady: vi.fn(),
+  openHostRequestedAppInSessionWhenReady: vi.fn(),
   openHostRequestedFileInSessionWhenReady: vi.fn(),
   manageSessionTabsWhenReady: vi.fn(),
 }));
 vi.mock('@renderer/features/sessions/stores/session-pane-tabs', () => ({ readSessionPaneTabs: () => [] }));
 vi.mock('@renderer/features/sessions/workspace-backend/machine-preview-reads', () => ({ answerMachinePreviewReads: () => () => {} }));
-vi.mock('@renderer/features/extensions/app-file-watches-elsewhere', () => ({ answerAppFileWatches: () => () => {} }));
+vi.mock('@renderer/features/apps/app-file-watches-elsewhere', () => ({ answerAppFileWatches: () => () => {} }));
 
 function fromHost<T>(channel: EventDefinition<T>, data: T) {
   const deliver = host.subscriptions.get(channel.name);

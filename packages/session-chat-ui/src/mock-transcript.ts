@@ -482,78 +482,26 @@ function mockExecution(rng: ReturnType<typeof makeRng>, i: number): ChatItem {
     kind: 'execute',
     id: `exec-${i}`,
     command: pick(rng, COMMANDS),
-    status: isError ? 'error' : ('done' as ToolStatus),
+    status: isError ? 'error' : 'done',
     startedAt: 0,
     ...(hasDuration ? { durationMs: 500 + Math.floor(rng() * 4500) } : {}),
   };
 }
 
-function mockEditedFiles(rng: ReturnType<typeof makeRng>, i: number): ChatItem {
-  // ── file-op multi edit (2-8 paths) ───────────────────────────────────
-  const opCount = 2 + Math.floor(rng() * 7); // 2-8 paths
-  const ops = Array.from({ length: opCount }, () => ({ path: pick(rng, FILE_PATHS) }));
-  return {
-    kind: 'file-op',
-    id: `fo-${i}`,
-    op: 'edit' as FileOpKind,
-    status: 'done' as ToolStatus,
-    ops,
-  };
+function mockFileOperation(rng: ReturnType<typeof makeRng>, i: number, op: FileOpKind, count = 1, status: ToolStatus = 'done'): ChatItem {
+  const ops = Array.from({ length: count }, () => ({ path: pick(rng, FILE_PATHS) }));
+  return { kind: 'file-op', id: `fo-${i}`, op, status, ops };
 }
 
-function mockModifiedFile(rng: ReturnType<typeof makeRng>, i: number): ChatItem {
-  // ── diff modify (existing file) ───────────────────────────────────────
+function mockDiff(rng: ReturnType<typeof makeRng>, i: number, added = false): ChatItem {
   const path = pick(rng, FILE_PATHS);
-  const sample = pick(
-    rng,
-    DIFF_SAMPLES.filter((s) => s.oldText !== null)
-  ) as {
-    oldText: string;
-    newText: string;
-  };
-  return {
-    kind: 'diff',
-    id: `diff-${i}:${path}`,
-    patches: [textFilePatch(path, sample.oldText, sample.newText)],
-    status: 'done' as ToolStatus,
-  };
+  const sample = added ? DIFF_SAMPLES.find(entry => entry.oldText === null)!
+    : pick(rng, DIFF_SAMPLES.filter(entry => entry.oldText !== null));
+  return { kind: 'diff', id: `diff-${i}:${path}`, patches: [textFilePatch(path, sample.oldText, sample.newText)], status: 'done' };
 }
 
-function mockNewFile(rng: ReturnType<typeof makeRng>, i: number): ChatItem {
-  // ── diff new file (oldText null) ──────────────────────────────────────
-  const path = pick(rng, FILE_PATHS);
-  const sample = DIFF_SAMPLES.find((s) => s.oldText === null)!;
-  return {
-    kind: 'diff',
-    id: `diff-${i}:${path}`,
-    patches: [textFilePatch(path, null, sample.newText)],
-    status: 'done' as ToolStatus,
-  };
-}
-
-function mockFileRemoval(rng: ReturnType<typeof makeRng>, i: number): ChatItem {
-  // ── file-op delete or move ────────────────────────────────────────────
-  const op: FileOpKind = rng() < 0.5 ? 'delete' : 'move';
-  return {
-    kind: 'file-op',
-    id: `fo-${i}`,
-    op,
-    status: 'done' as ToolStatus,
-    ops: [{ path: pick(rng, FILE_PATHS) }],
-  };
-}
-
-function mockFailedEdit(rng: ReturnType<typeof makeRng>, i: number): ChatItem {
-  // ── file-op multi edit with error status (terminal) ───────────────────
-  const opCount = 1 + Math.floor(rng() * 3); // 1-3 paths
-  const ops = Array.from({ length: opCount }, () => ({ path: pick(rng, FILE_PATHS) }));
-  return {
-    kind: 'file-op',
-    id: `fo-${i}`,
-    op: 'edit' as FileOpKind,
-    status: 'error' as ToolStatus,
-    ops,
-  };
+function mockMessage(i: number, role: ChatRole, text: string): ChatItem {
+  return { kind: 'message', id: `msg-${i}`, role, text };
 }
 
 function mockResourceLink(rng: ReturnType<typeof makeRng>, i: number): ChatItem {
@@ -584,78 +532,23 @@ function mockItem(
   assistantBody: (idx: number, phase: number, fallback: () => string) => string,
 ): ChatItem {
   switch (slot) {
-    case 0:
-      // ── user message ─────────────────────────────────────────────────────
-      return {
-        kind: 'message',
-        id: `msg-${i}`,
-        role: 'user' as ChatRole,
-        text: words(rng, 4, 16) + '?',
-      };
+    case 0: return mockMessage(i, 'user', words(rng, 4, 16) + '?');
     case 1: return mockThinking(rng, i);
-    case 2:
-      // ── file-op single read ───────────────────────────────────────────────
-      return {
-        kind: 'file-op',
-        id: `fo-${i}`,
-        op: 'read' as FileOpKind,
-        status: 'done' as ToolStatus,
-        ops: [{ path: pick(rng, FILE_PATHS) }],
-      };
-    case 3:
-      // ── assistant message (all 8 bodyFor variants) ────────────────────────
-      return {
-        kind: 'message',
-        id: `msg-${i}`,
-        role: 'assistant' as ChatRole,
-        text: assistantBody(i, 0, () => bodyFor(rng, i)),
-      };
+    case 2: return mockFileOperation(rng, i, 'read');
+    case 3: return mockMessage(i, 'assistant', assistantBody(i, 0, () => bodyFor(rng, i)));
     case 4: return mockExecution(rng, i);
-    case 5: return mockEditedFiles(rng, i);
+    case 5: return mockFileOperation(rng, i, 'edit', 2 + Math.floor(rng() * 7));
     case 6:
-      // ── generic tool ─────────────────────────────────────────────────────
-      return {
-        kind: 'tool',
-        id: `tool-${i}`,
-        name: pick(rng, GENERIC_TOOL_NAMES),
-        status: 'done' as ToolStatus,
-        inputSummary: pick(rng, GENERIC_TOOL_SUMMARIES),
-      };
-    case 7: return mockModifiedFile(rng, i);
-    case 8: return mockNewFile(rng, i);
-    case 9:
-      // ── assistant message (varied markdown, offset phase from slot 3) ─────
-      return {
-        kind: 'message',
-        id: `msg-${i}`,
-        role: 'assistant' as ChatRole,
-        text: assistantBody(i, 7, () => bodyFor(rng, i + 3)),
-      };
-    case 10: return mockFileRemoval(rng, i);
-    case 11:
-      // ── thought-role message (short reasoning aside) ───────────────────────
-      return {
-        kind: 'message',
-        id: `msg-${i}`,
-        role: 'thought' as ChatRole,
-        text: words(rng, 10, 35) + '.',
-      };
-    case 12: return mockFailedEdit(rng, i);
-    case 13:
-      // ── assistant message (heavy — large table or large code) ──────────────
-      return {
-        kind: 'message',
-        id: `msg-${i}`,
-        role: 'assistant' as ChatRole,
-        text: assistantBody(i, 13, () => heavyBodyFor(rng, i)),
-      };
-    case 14:
-      // ── plan (task list with mixed statuses and priorities) ───────────────
-      return {
-        kind: 'plan',
-        id: `plan-${i}`,
-        entries: PLAN_ENTRIES,
-      };
+      return { kind: 'tool', id: `tool-${i}`, name: pick(rng, GENERIC_TOOL_NAMES), status: 'done',
+        inputSummary: pick(rng, GENERIC_TOOL_SUMMARIES) };
+    case 7: return mockDiff(rng, i);
+    case 8: return mockDiff(rng, i, true);
+    case 9: return mockMessage(i, 'assistant', assistantBody(i, 7, () => bodyFor(rng, i + 3)));
+    case 10: return mockFileOperation(rng, i, rng() < 0.5 ? 'delete' : 'move');
+    case 11: return mockMessage(i, 'thought', words(rng, 10, 35) + '.');
+    case 12: return mockFileOperation(rng, i, 'edit', 1 + Math.floor(rng() * 3), 'error');
+    case 13: return mockMessage(i, 'assistant', assistantBody(i, 13, () => heavyBodyFor(rng, i)));
+    case 14: return { kind: 'plan', id: `plan-${i}`, entries: PLAN_ENTRIES };
     default: return mockResourceLink(rng, i);
   }
 }

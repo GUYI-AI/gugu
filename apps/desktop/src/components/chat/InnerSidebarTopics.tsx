@@ -1,5 +1,4 @@
-import type { PersonalConversationHiding } from '../../lib/hideListedConversation'
-import { memo, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { ChatItem, NotificationLevel, TopicSummary } from '@gugu/core/shared/types/chat'
 import { chatAttention, chatHasUnread } from '@gugu/core/shared/ui/chatModels'
@@ -42,13 +41,13 @@ const topicColumnPreviewCard = new RowHoverCardController('topic-column', undefi
  * 点搜索图标 = 这一格原地摊开(yangchichi 11-24 msg:a5090525):顶上一个搜索框筛名字,下面是全部话题;主区照旧是当前会话。
  * 全部 = 我加入的那些，再接上这个群其余所有进行中的话题(与手机话题面板同一份 useTopicsOfChat,不另筛):同群成员点进去只读，不算加入(#1792)。
  */
-export function InnerSidebarTopics({ chatId }: { chatId: string }) {
+export function InnerSidebarTopics({ chatId, windowId }: { chatId: string; windowId?: string }) {
   const all = useInnerSidebarTopicsAll() === chatId
   // 搜索词只活在摊开的这一段里:‹ 返回 再打开 = 空框。
-  return all ? <AllTopics chatId={chatId} /> : <TopicRows chatId={chatId} all={false} query="" />
+  return all ? <AllTopics chatId={chatId} windowId={windowId} /> : <TopicRows chatId={chatId} windowId={windowId} all={false} query="" />
 }
 
-function AllTopics({ chatId }: { chatId: string }) {
+function AllTopics({ chatId, windowId }: { chatId: string; windowId?: string }) {
   const { t } = useTranslation('messaging')
   const [query, setQuery] = useState('')
   const others = useTopicsOfChat(chatId).topics ?? []
@@ -65,7 +64,7 @@ function AllTopics({ chatId }: { chatId: string }) {
           autoFocus
         />
       </div>
-      <TopicRows chatId={chatId} all query={query} others={others} />
+      <TopicRows chatId={chatId} windowId={windowId} all query={query} others={others} />
     </>
   )
 }
@@ -95,7 +94,21 @@ function useActiveTopicViewport(active: string | null, all: boolean) {
   return list
 }
 
-function TopicRows({ chatId, all, query, others = [] }: { chatId: string; all: boolean; query: string; others?: readonly TopicSummary[] }) {
+function useWindowChatId(windowId: string | undefined): string | null {
+  return useSyncExternalStore(useCallback((listener: () => void) => {
+    if (!windowId) return () => {}
+    const bridge = readSessionpageViewRequestBridge()
+    if (!bridge?.subscribeWindowContent) throw new Error('sessionpage view request bridge cannot subscribe to a window')
+    return bridge.subscribeWindowContent(windowId, listener)
+  }, [windowId]), () => {
+    if (!windowId) return null
+    const bridge = readSessionpageViewRequestBridge()
+    if (!bridge?.windowChatId) throw new Error('sessionpage view request bridge cannot read a window')
+    return bridge.windowChatId(windowId)
+  })
+}
+
+function TopicRows({ chatId, windowId, all, query, others = [] }: { chatId: string; windowId?: string; all: boolean; query: string; others?: readonly TopicSummary[] }) {
   const { t } = useTranslation('messaging')
   const { toast } = useToast()
   const closeTopic = useCloseTopic()
@@ -105,7 +118,9 @@ function TopicRows({ chatId, all, query, others = [] }: { chatId: string; all: b
     (store) => topicsOfChat(store.chats, chatId),
     (store) => [chatId, store.chats.filter((chat) => chat.source_chat_id === chatId)],
   )
-  const { focusedChatId, split = [] } = useSidebarChatView()
+  const { focusedChatId: screenChatId, split = [] } = useSidebarChatView()
+  const windowChatId = useWindowChatId(windowId)
+  const focusedChatId = windowId ? windowChatId : screenChatId
   const { needle, rows, unjoined, calling, active } = selectTopicRows(topics, others, query, focusedChatId)
   const list = useActiveTopicViewport(active, all)
   const sourceRole = useChatStoreSelect((store) => store.chats.find((chat) => chat.id === chatId)?.my_role ?? 'unknown')
@@ -121,13 +136,18 @@ function TopicRows({ chatId, all, query, others = [] }: { chatId: string; all: b
   const open = useStableHandler((topic: Pick<ChatItem, 'id'>, beside: boolean) => {
     const sessionPage = readSessionpageViewRequestBridge()
     if (!sessionPage) throw new Error('sessionpage view request bridge is not installed')
+    if (windowId) {
+      if (!sessionPage.openChatWithinWindow) throw new Error('sessionpage view request bridge cannot open a topic inside a window')
+      sessionPage.openChatWithinWindow(windowId, topic.id)
+      return
+    }
     sessionPage.openChat(topic.id, beside)
   })
-  // 在新窗口打开 in the row's menu: the topic in a window of its own (a click opens it here, so no double-click; design 12-02).
-  const openInWindow = useStableHandler((topic: ChatItem) => {
+  // A double-click and the row menu open the same topic window; single-click keeps its normal destination.
+  const openInWindow = useStableHandler((topic: Pick<ChatItem, 'id'>) => {
     const sessionPage = readSessionpageViewRequestBridge()
     if (!sessionPage?.openChatInWindow) throw new Error('sessionpage view request bridge cannot open a conversation in a window')
-    sessionPage.openChatInWindow(topic.id)
+    sessionPage.openChatInWindow(topic.id, ...(windowId ? [windowId] : []))
   })
   const pin = useStableHandler((topic: ChatItem) => {
     void pinChat(topic.id, !topic.is_pinned).catch((error: unknown) => {
@@ -149,10 +169,10 @@ function TopicRows({ chatId, all, query, others = [] }: { chatId: string; all: b
   return (
     <div ref={list} role="list" aria-label={t('history.tabs.topics')} data-inner-sidebar-topics={chatId}>
       {rows.map((topic) => (
-        <InnerTopicRow key={topic.id} topic={topic} active={topic.id === focusedChatId} onOpen={open} onOpenInWindow={openInWindow} onPin={pin} onClose={canClose ? close : undefined} onSetLevel={setLevel} onRemove={remove} onLeaveSplit={split.includes(blockKey.chat(topic.id)) ? leaveSplit : undefined} />
+        <InnerTopicRow key={topic.id} topic={topic} active={topic.id === focusedChatId} onOpen={open} onOpenInWindow={openInWindow} onPin={pin} onClose={canClose ? close : undefined} onSetLevel={setLevel} onRemove={remove} onLeaveSplit={!windowId && split.includes(blockKey.chat(topic.id)) ? leaveSplit : undefined} />
       ))}
       {unjoined.map((topic) => (
-        <SidebarMenuRow key={topic.chat_id} role="listitem" className="gap-1 pr-1" onClick={(event) => open({ id: topic.chat_id }, event.metaKey || event.ctrlKey)}>
+        <SidebarMenuRow key={topic.chat_id} role="listitem" className="gap-1 pr-1" onClick={(event) => open({ id: topic.chat_id }, event.metaKey || event.ctrlKey)} onDoubleClick={() => openInWindow({ id: topic.chat_id })}>
           <SidebarMenuAction data-topic-row={topic.chat_id} data-pane-opener="" aria-label={topic.name} className={cn('gap-2', sidebarRowContentInsetX)}>
             <MessageSquare className="h-5 w-5 shrink-0 sm:h-4 sm:w-4" />
             <span className="truncate">{topic.name}</span>
@@ -170,7 +190,7 @@ const InnerTopicRow = memo(function InnerTopicRow({ topic, active, onOpen, onOpe
   onOpenInWindow: (topic: ChatItem) => void
   onPin: (topic: ChatItem) => void
   onClose?: (topic: ChatItem) => void
-  onRemove: (topicId: string) => Promise<PersonalConversationHiding | undefined>
+  onRemove: (topicId: string) => void
   onSetLevel: (topicId: string, level: NotificationLevel) => void
   /** Only while the topic is a block of the split screen. */
   onLeaveSplit?: (topicId: string) => void
@@ -179,7 +199,7 @@ const InnerTopicRow = memo(function InnerTopicRow({ topic, active, onOpen, onOpe
   const menu = useRowContextMenu()
   const preview = useChatPreviewHover(topicColumnPreviewCard, topic)
   const calls = chatAttention(topic).callsYou
-  const unread = <TopicAttention calls={calls} unread={chatHasUnread(topic)} />
+  const unread = <TopicAttention calls={calls} unread={chatHasUnread(topic)} latest={topic.latest_call} />
   // 拖进聊天区 = 开成一块(startChatDrag);行里那枚按钮因此放开原生拖拽。
   return (
     <>
@@ -191,6 +211,10 @@ const InnerTopicRow = memo(function InnerTopicRow({ topic, active, onOpen, onOpe
         onDragStart={(event) => startChatDrag(event, topic, topic.name)}
         onDragEnd={clearDraggedScreenContent}
         onClick={(event) => onOpen(topic, event.metaKey || event.ctrlKey)}
+        onDoubleClick={(event) => {
+          if ((event.target as HTMLElement).closest('[data-row-hover-actions]')) return
+          onOpenInWindow(topic)
+        }}
         {...preview.hover}
         onContextMenu={(event) => { preview.dismiss(); menu.onContextMenu(event) }}
       >

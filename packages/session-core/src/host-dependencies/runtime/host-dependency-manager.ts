@@ -433,6 +433,7 @@ export class HostDependencyManager<Ctx extends IExecutionContext = IExecutionCon
           err({
             type: 'command-failed' as const,
             message: 'No install runner configured',
+            cause: 'No install runner configured',
             output: '',
             exitCode: undefined,
           }),

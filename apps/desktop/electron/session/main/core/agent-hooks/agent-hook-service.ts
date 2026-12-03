@@ -12,7 +12,7 @@ import type { AgentEvent } from '@shared/core/agents/agentEvents';
 import { parseHookEvent } from './event-enricher';
 import { forgetSessionAutonomy } from './turn-autonomy';
 import { HookServer, type HookSource, type PersistedHookSource } from './hook-server';
-import { EndpointPorts, PersistedRecords } from '@main/lib/stable-endpoint';
+import { EndpointPorts, PersistedRecords } from '../../../../foundation/stable-endpoint';
 import {
   applyHookToAuthExpiry,
   sessionUsesHostCredentials,
@@ -88,7 +88,7 @@ export async function handleSessionEvent(
 ): Promise<string | undefined> {
   // Provider-specific session-id validation lives in the plugin (e.g. Droid UUIDs,
   // Amp 'T-' threads). Absent a validator the id is accepted as-is.
-  const validateProviderSessionId = getPlugin(ctx.providerId).behavior?.sessions?.validateProviderSessionId;
+  const validateProviderSessionId = getPlugin(ctx.providerId).behavior.sessions?.validateProviderSessionId;
   if (validateProviderSessionId && !validateProviderSessionId(providerSessionId)) return undefined;
 
   // @@@hook-fork-id - a TUI fork the person makes (claude `/branch`) moves the terminal onto the child session, and

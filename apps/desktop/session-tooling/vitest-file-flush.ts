@@ -9,7 +9,7 @@
 //
 // So FileHandle flushes resolve without the syscall. A closed handle still rejects, as the real call does.
 // Spies and per-test overrides of `sync` keep working: they wrap whatever is on the prototype. A test that
-// wants the real barrier calls fs.fsync(handle.fd), which stays native (creation-attachment-durability does).
+// wants the real barrier calls fs.fsync(handle.fd), which stays native.
 import { open } from 'node:fs/promises';
 
 const probe = await open(process.execPath, 'r');

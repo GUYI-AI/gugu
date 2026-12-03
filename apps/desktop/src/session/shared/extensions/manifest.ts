@@ -131,7 +131,7 @@ const tabCommandSchema = z.strictObject({
 const MCP_SERVER_NAME_PATTERN = /^[a-z][a-z0-9-]{0,31}$/;
 const mcpServerName = z.string().regex(MCP_SERVER_NAME_PATTERN, { message: `must match ${String(MCP_SERVER_NAME_PATTERN)}` });
 const mcpServerEnv = z.record(z.string().regex(/^[A-Z_][A-Z0-9_]*$/), z.string().max(4096)).optional();
-export const mcpServerContributionSchema = z.union([
+const mcpServerContributionSchema = z.union([
   z.strictObject({
     name: mcpServerName,
     // `node`, `./<in-bundle>` or a bare PATH name — ❌ an absolute path or `..`: that names
@@ -410,7 +410,7 @@ export const AGENT_REACH = ['own', 'all', 'all-machines'] as const;
 export type AgentReach = (typeof AGENT_REACH)[number];
 
 /** A word's family (`agents:read`) and its reach (`agents:read:all` → `all`); a word without a reach suffix is `own`. */
-export function capabilityReach(word: string): { family: string; reach: AgentReach } {
+function capabilityReach(word: string): { family: string; reach: AgentReach } {
   for (const reach of ['all-machines', 'all'] as const) {
     if (word.endsWith(`:${reach}`)) return { family: word.slice(0, -(reach.length + 1)), reach };
   }
@@ -453,7 +453,7 @@ export function grantedReach(granted: readonly string[], family: string): AgentR
  * to and withdrawn on its own, from the closed list above). It was 12 when no binding had actions; the conversation
  * binding's actions each bring a capability of their own (15 today), so the assistant App alone lists 14.
  */
-export const EXTENSION_CAPABILITIES_MAX = 24;
+const EXTENSION_CAPABILITIES_MAX = 24;
 
 const permissionsSchema = z.strictObject({
   /**
@@ -965,8 +965,8 @@ export function isValidExtensionId(value: string): boolean {
  */
 export type ExtensionTabKind = `${string}.${string}`;
 
-export function extensionTabKind(extensionId: string, tabName: string): ExtensionTabKind {
-  return `${extensionId}.${tabName}`;
+export function extensionTabKind(appId: string, tabName: string): ExtensionTabKind {
+  return `${appId}.${tabName}`;
 }
 
 export function parseExtensionTabKind(
@@ -974,11 +974,11 @@ export function parseExtensionTabKind(
 ): { extensionId: string; tabName: string } | null {
   const separator = kind.indexOf('.');
   if (separator === -1) return null;
-  const extensionId = kind.slice(0, separator);
+  const appId = kind.slice(0, separator);
   const tabName = kind.slice(separator + 1);
-  if (!EXTENSION_ID_PATTERN.test(extensionId)) return null;
+  if (!EXTENSION_ID_PATTERN.test(appId)) return null;
   if (!TAB_NAME_PATTERN.test(tabName)) return null;
-  return { extensionId, tabName };
+  return { extensionId: appId, tabName };
 }
 
 /**

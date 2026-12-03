@@ -20,17 +20,17 @@ import { agentStatusFeed } from './sessionpage/agent-status-feed'
 import { refreshAgentNamingFacts } from './sessionpage/emdash-agent-provisioning'
 import { forgetProjectGroupId } from './sessionpage/sessionpage-project-groups'
 import {
-  setSessionExtensionBridge,
+  setSessionAppBridge,
   setSessionLibraryMcpBridge,
   setSessionLibrarySkillBridge,
   setSessionContextThresholdReader,
 } from './capability-bundle'
-import { cloudExtensionMarket, toolsRuntimePath } from './sessionpage/host-api/app-market'
-import { buildExtensionGateway, createExtensionCatalog, setSessionAppScope, type ExtensionGatewayHost } from './extension-gateway'
+import { cloudAppMarket, toolsRuntimePath } from './sessionpage/host-api/app-market'
+import { buildAppGateway, createAppCatalog, setSessionAppScope, type AppGatewayHost } from './app-gateway'
 import { appScopeOf, inAppScope } from './app-scope'
 import { sessionpageSessionOfGrantKey } from './stable-mcp-persistence'
-import { setSessionExtensionCatalog } from './acp-engine-utils'
-import { agentAppsOf, extensionAgentPrograms } from './extension-session-mcp'
+import { setSessionAppCatalog } from './acp-engine-utils'
+import { agentAppsOf, appAgentPrograms } from './app-session-mcp'
 import type { createAccountAuth } from './foundation/account'
 import { callServerUpdate } from './server/server-updater'
 import { guguKeyDir } from './server/ssh-key-install'
@@ -42,7 +42,7 @@ import type { createDesktopFileAccess } from './desktopFileAccess'
 type EmdashBridgeModule = typeof import('./sessionpage/emdash-main-bridge')
 
 /** What the body reads and writes in main.ts and in app.whenReady's `if (emdash)` block. */
-export interface SessionpageBootContinuationDeps {
+interface SessionpageBootContinuationDeps {
   /** main.ts `let sessionpageAgentRehydration`: awaited when the body runs. */
   sessionpageAgentRehydration: () => Promise<void>
   /** main.ts `const SERVER_MODE`. */
@@ -67,10 +67,10 @@ export interface SessionpageBootContinuationDeps {
   flushPendingGuguLinks: () => void
   /** main.ts `const { GUGU_LINK_SCHEME }` from installDeepLinkHost. */
   GUGU_LINK_SCHEME: string
-  extensionCallerSessionContext: NonNullable<Parameters<typeof createExtensionCatalog>[0]['sessionContext']>
+  appCallerSessionContext: NonNullable<Parameters<typeof createAppCatalog>[0]['sessionContext']>
   /** main.ts `let authProvider`: read each time a session's extension bridge runs, where the old code read it. */
   authProvider: () => RuntimeAuthProvider | null
-  getExtensionGatewayHost: () => ExtensionGatewayHost
+  getAppGatewayHost: () => AppGatewayHost
   /** The whenReady callback's `const runSessionpageReap`. */
   runSessionpageReap: (reason: string) => void
   /** main.ts `let deviceProjectsPublisher`: created here when still empty, then read where the old code read it. */
@@ -91,8 +91,8 @@ export function createSessionpageBootContinuation(deps: SessionpageBootContinuat
   const {
     sessionpageAgentRehydration, SERVER_MODE, emdash, remoteShellHandlers, desktopFiles, createPrimaryDeviceRpcHandlers,
     resumeAccountMessaging, recordDeviceSleep, ensureServerTunnelEndpoint, sshMachineStore, desktopAuthProvider,
-    tunnelMachines, flushPendingGuguLinks, GUGU_LINK_SCHEME, extensionCallerSessionContext, authProvider,
-    getExtensionGatewayHost, runSessionpageReap, deviceProjectsPublisher, setDeviceProjectsPublisher, localDeviceId,
+    tunnelMachines, flushPendingGuguLinks, GUGU_LINK_SCHEME, appCallerSessionContext, authProvider,
+    getAppGatewayHost, runSessionpageReap, deviceProjectsPublisher, setDeviceProjectsPublisher, localDeviceId,
     sessionpageActivityLogger, bootOwnerWithin, getSessionpageAuth,
   } = deps
   // @@@2302 正向信号:产物启动冒烟(scripts/appimage-boot-smoke.sh)靠这一行断言「会话页
@@ -163,25 +163,25 @@ export function createSessionpageBootContinuation(deps: SessionpageBootContinuat
     // The programs installed now, read at every call by the catalog, the gateway and the extension's own pages (#6635):
     // the very descriptors sessions get, and those of extensions that may not give tools too — every reader asks
     // agentToolsRefusal first. A broken skill was already reported when the session opened; only programs here.
-    emdash.emdashExtensionPrograms().setSource(() =>
-      extensionAgentPrograms(emdash.emdashExtensionAgentContributions(), { ...programHost, onProblem: () => {} }).programs)
-    const extensionCatalog = createExtensionCatalog({
-      programs: () => emdash.emdashExtensionPrograms(),
+    emdash.emdashAppPrograms().setSource(() =>
+      appAgentPrograms(emdash.emdashAppAgentContributions(), { ...programHost, onProblem: () => {} }).programs)
+    const appCatalog = createAppCatalog({
+      programs: () => emdash.emdashAppPrograms(),
       onProblem,
-      sessionContext: extensionCallerSessionContext,
+      sessionContext: appCallerSessionContext,
       // A broken skill was reported when the session opened (extensionAgentPrograms below); the catalog only leaves it out.
-      skills: () => extensionAgentPrograms(emdash.emdashExtensionAgentContributions(), { ...programHost, onProblem: () => {} }).skills,
-      apps: () => emdash.emdashExtensionAgentContributions().map(({ manifest, enabled }) => ({
+      skills: () => appAgentPrograms(emdash.emdashAppAgentContributions(), { ...programHost, onProblem: () => {} }).skills,
+      apps: () => emdash.emdashAppAgentContributions().map(({ manifest, enabled }) => ({
         manifest, enabled, givesAgents: givesAgentTools(manifest),
       })),
-      market: () => cloudExtensionMarket().entries(),
+      market: () => cloudAppMarket().entries(),
     })
-    setSessionExtensionCatalog({
-      tools: (grantKey, agentUserId, name) => extensionCatalog.tools(grantKey, sessionpageSessionOfGrantKey(grantKey) ?? undefined, agentUserId, name),
-      apps: (grantKey, withMarket) => extensionCatalog.apps(grantKey, withMarket),
-      skills: (grantKey) => extensionCatalog.skills(grantKey),
+    setSessionAppCatalog({
+      tools: (grantKey, agentUserId, name) => appCatalog.tools(grantKey, sessionpageSessionOfGrantKey(grantKey) ?? undefined, agentUserId, name),
+      apps: (grantKey, withMarket) => appCatalog.apps(grantKey, withMarket),
+      skills: (grantKey) => appCatalog.skills(grantKey),
     })
-    setSessionExtensionBridge(async (session) => {
+    setSessionAppBridge(async (session) => {
       // D-30 (主人 10-06「肯定是能选的啊」): an App's tools and skills reach this agent only where its owner gave them — this
       // computer's places (every agent unless the person chose), or a chat the agent is in. Read whenever asked (编号 4,
       // 10-12): a place given while this session runs counts from its next call; waited for here only when a skill or the
@@ -194,15 +194,15 @@ export function createSessionpageBootContinuation(deps: SessionpageBootContinuat
         onProblem(`Apps given at chats left out this time: ${(error as Error).message}`)
         return new Set<string>()
       })
-      let contributions = emdash.emdashExtensionAgentContributions()
-        .filter((contribution) => !emdash.emdashExtensionPrograms().agentToolsRefusal(contribution.extensionId))
+      let contributions = emdash.emdashAppAgentContributions()
+        .filter((contribution) => !emdash.emdashAppPrograms().agentToolsRefusal(contribution.extensionId))
         // Do not change the person's App settings or grants. Only this
         // assistant's opening uses the existing progressive-disclosure path.
         .map((contribution) => session.extensionTools === 'catalog'
           ? { ...contribution, disclosure: 'progressive' as const }
           : contribution)
-      const inScope = (extensionId: string) => {
-        const given = emdash.emdashAppGiven(extensionId)
+      const inScope = (appId: string) => {
+        const given = emdash.emdashAppGiven(appId)
         return inAppScope(given.here, given.app, readScope)
       }
       setSessionAppScope(session.grantKey, inScope)
@@ -211,7 +211,7 @@ export function createSessionpageBootContinuation(deps: SessionpageBootContinuat
         const kept = await Promise.all(contributions.map((contribution) => inScope(contribution.extensionId)))
         contributions = contributions.filter((_, index) => kept[index])
       }
-      const { programs: installed, skills } = extensionAgentPrograms(contributions, programHost)
+      const { programs: installed, skills } = appAgentPrograms(contributions, programHost)
       // D-10:开场只给「完全披露」的扩展开网关卡,其余经 catalog_*。
       const full = new Set(contributions.filter((c) => c.disclosure === 'full').map((c) => c.extensionId))
       const programs = installed.filter((program) => full.has(program.extensionId))
@@ -224,12 +224,12 @@ export function createSessionpageBootContinuation(deps: SessionpageBootContinuat
       const gateway = programs.length === 0 || !authProvider()
         ? { servers: [], origins: [] }
         : await requireRuntimeAuth(authProvider()!, 'extension gateway')
-          .then(({ userId }) => buildExtensionGateway(getExtensionGatewayHost(), { ...session, ownerUserId: userId }, programs, onProblem))
+          .then(({ userId }) => buildAppGateway(getAppGatewayHost(), { ...session, ownerUserId: userId }, programs, onProblem))
           .catch((error: unknown) => {
             onProblem(`extension gateway left out of the session: ${(error as Error).message}`)
             return { servers: [], origins: [] }
           })
-      extensionCatalog.listedNatively(session.grantKey, gateway.origins.map((origin) => origin.extensionId))
+      appCatalog.listedNatively(session.grantKey, gateway.origins.map((origin) => origin.extensionId))
       return { ...gateway, skills, apps }
     })
     setSessionContextThresholdReader(async (id) => {
@@ -238,7 +238,7 @@ export function createSessionpageBootContinuation(deps: SessionpageBootContinuat
     })
     // 资源库 → MCP:这条任务带上的那几台,经能力包送进去。包建好以后连同留在外面的(让给这一家自己的、
     // 这条腿收不到的、和咕咕自己的撞了的、资源库里已删的)记成这一次的事实,任务的 `/mcp` 面板读它。
-    // #1800 资源库 → 技能:与 App 的技能同一条路(extensionSkills),各家原样挂。
+    // #1800 资源库 → 技能:与 App 的技能同一条路(appSkills),各家原样挂。
     setSessionLibrarySkillBridge((sessionId) => emdash.emdashLibrarySkillsForSession(sessionId))
     setSessionLibraryMcpBridge(async (sessionId, selectionFrom) => {
       const picked = await emdash.emdashLibraryMcpForSession(selectionFrom ?? sessionId)

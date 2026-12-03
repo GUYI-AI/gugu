@@ -168,7 +168,7 @@ export async function streamImportFile(
   };
   await checkParents();
   const before = await disk.lstat(source)
-  const input = await disk.open(source, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0))
+  const input = await disk.open(source, constants.O_RDONLY | constants.O_NOFOLLOW)
   let output: Awaited<ReturnType<typeof disk.open>> | undefined
   try {
     const opened = await input.stat()
@@ -196,7 +196,9 @@ export async function streamImportFile(
     const after = await input.stat(),
       current = await disk.lstat(source),
       digest = hash.digest('hex')
-    if (sourceChanged(total, before, after, current, expected, digest)) {
+    if (total !== before.size || after.size !== before.size ||
+        [after, current].some(stat => stat.mtimeMs !== before.mtimeMs) ||
+        current.ino !== before.ino || current.dev !== before.dev || (expected && digest !== expected)) {
       throw Object.assign(new Error('Source changed'), { code: 'ESTALE' })
     }
     return digest
@@ -204,23 +206,4 @@ export async function streamImportFile(
     await output?.close()
     await input.close()
   }
-}
-type FileIdentity = { size: number; mtimeMs: number; ino: number; dev: number }
-function sourceChanged(
-  total: number,
-  before: FileIdentity,
-  after: FileIdentity,
-  current: FileIdentity,
-  expected: string | undefined,
-  digest: string
-) {
-  return (
-    total !== before.size ||
-    after.size !== before.size ||
-    after.mtimeMs !== before.mtimeMs ||
-    current.ino !== before.ino ||
-    current.dev !== before.dev ||
-    current.mtimeMs !== before.mtimeMs ||
-    (expected && digest !== expected)
-  )
 }

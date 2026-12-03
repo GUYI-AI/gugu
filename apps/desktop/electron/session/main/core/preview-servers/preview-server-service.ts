@@ -77,7 +77,6 @@ export class PreviewServerService {
         (server) =>
           server.projectId === input.projectId &&
           server.workspaceId === input.workspaceId &&
-          server.source.kind === 'terminal-output' &&
           server.source.terminalId === input.terminalId &&
           matchesDetectedServer(server, input.server)
       )

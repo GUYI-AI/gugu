@@ -474,7 +474,7 @@ describe('device-link frame timeout recovery', () => {
       expect(delivered).toEqual(lostBatch ? [] : ['execute once', 'next operation'])
       rejectFirst(new DeviceRpcTimeoutError('lost batch or acknowledgement'))
       await flush()
-      expect(replies).toEqual(Array.from({ length: lostBatch ? 2 : 3 }, () => ({ result: { ok: true } })))
+      expect(replies).toEqual(Array.from({ length: lostBatch ? 2 : 3 }, () => ({ result: { ok: true, now: expect.any(Number) } })))
       expect(delivered).toEqual(['execute once', 'next operation'])
       expect(closed).not.toHaveBeenCalled()
     } finally {

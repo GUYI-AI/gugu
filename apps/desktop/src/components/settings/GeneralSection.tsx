@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { Capacitor } from '@capacitor/core'
 import { useTranslation } from 'react-i18next'
 import { SUPPORTED_LOCALES, useLocale, type LocalePreference } from '@/i18n'
 import { useTheme } from '../../store/theme'
@@ -27,14 +28,12 @@ import { useGroupDetailsEntryHint } from '../../lib/messages/groupDetailsEntryHi
 
 const LANGUAGE_OPTIONS: readonly LocalePreference[] = ['system', ...SUPPORTED_LOCALES]
 const THEME_OPTIONS = ['light', 'dark', 'system'] as const
+const COMPOSER_HINTS = ['composerListeningHint', 'composerMentionHint'] as const
 
 /**
- * @@@5301 通知开关按**来源**排行:一行 = 一类发给你的东西,而不是一行 = 一个抽象层级。
- *
- * 刻意**没有**单独的「系统横幅」开关:聊天这一路唯一的出口就是系统横幅,再加一个总开关,
- * 它和「聊天消息通知」就是同一件事的两个名字 —— 关掉其一另一个必然失效。
- * 那种开关正是本票要删掉的 `requests` 那类死字段,❌ 别为了和任务面板层数对齐把它造出来。
+ * @@@5301 通知开关按来源排列。系统横幅是聊天消息的唯一出口，共用「聊天消息通知」开关。
  */
+// ❌ A separate system-banner switch would name the same outlet twice. Turning either one off would silently defeat the other.
 const NOTIFICATION_ROWS: ReadonlyArray<{
   key: 'chatMessages' | 'chatSound'
   labelKey: string
@@ -54,10 +53,7 @@ const NOTIFICATION_ROWS: ReadonlyArray<{
   },
 ]
 
-// 前三种是**系统给的**结论(见 lib/notificationDiagnostics.ts)。
-// ⚠️ 系统给的原因**只进日志**(主进程 notificationLogger),❌ 不拼进用户可见文案 ——
-// scripts/checks/user-copy-leak-check.mts 的 copy-leaks-internal-detail 就是拦这个的:
-// "Notifications are not allowed for this application" 对用户不可操作,他要的是下一步怎么办。
+// 系统诊断原因只进 notificationLogger。用户文案给可执行的下一步，由 copy-leaks-internal-detail 把关。
 const NOTIFICATION_HINT_KEYS = {
   accepted: 'settings.general.notificationsTestSent',
   rejected: 'settings.general.notificationsTestRejected',
@@ -82,11 +78,14 @@ const NOTIFICATION_PERMISSION: readonly SystemPermission[] = ['notifications']
  */
 export function GeneralSection({ onOpenPermissions }: { onOpenPermissions: () => void }) {
   const { t } = useTranslation('main')
+  // 选中态看偏好：系统此刻是浅色时，跟随系统也不能把高亮落在「浅色」。
   const { preference: themePreference, setTheme } = useTheme()
   const mobile = useMobileShell()
   const { preference, setPreference } = useLocale()
   const devicePreferences = useDevicePreferences()
   const groupDetailsEntryHint = useGroupDetailsEntryHint()
+  const themeLabel = t('settings.general.theme')
+  const themeChoices = THEME_OPTIONS.map(value => ({ value, label: t(`settings.general.${value}`) }))
   const confirmSendLabel = translateSessionMessage('settings.confirmBeforeCancelAndSend')
 
   return (
@@ -98,28 +97,19 @@ export function GeneralSection({ onOpenPermissions }: { onOpenPermissions: () =>
             value={preference} onChange={setPreference}
             options={LANGUAGE_OPTIONS.map(value => ({ value, label: t(`settings.general.languageOptions.${value}`) }))} />}
         />
-        {/* 主题开关放在通用页。三种偏好(浅/深/跟随系统)——选中态画的是**偏好**不是真值,
-            「跟随系统」在系统当下为浅色时解析出来也是 light,照真值画会把高亮落在「浅色」上。
-            单选、每次只有一个选中。手机复用用量页的分段胶囊，桌面保留独立选项按钮。 */}
+        {/* 选中态跟随主题偏好。系统偏好解析为浅色时仍选中「跟随系统」。 */}
         <SettingsRow
-          title={t('settings.general.theme')}
+          title={themeLabel}
           control={mobile ? (
             <div className="[&_.gg-segtab]:min-h-[var(--control-h-touch)]">
-              <SegmentedTabs ariaLabel={t('settings.general.theme')} value={themePreference} onChange={setTheme}
-                items={THEME_OPTIONS.map(value => ({ value, label: t(`settings.general.${value}`) }))} />
+              <SegmentedTabs ariaLabel={themeLabel} value={themePreference} onChange={setTheme} items={themeChoices} />
             </div>
           ) : (
-            <div role="radiogroup" aria-label={t('settings.general.theme')} className="flex gap-[var(--spacing-xs)]">
-              {THEME_OPTIONS.map((themeOption) => (
-                <Button
-                  key={themeOption}
-                  variant="option"
-                  size="sm"
-                  role="radio"
-                  aria-checked={themePreference === themeOption}
-                  onClick={() => setTheme(themeOption)}
-                >
-                  {t(`settings.general.${themeOption}`)}
+            <div role="radiogroup" aria-label={themeLabel} className="flex gap-[var(--spacing-xs)]">
+              {themeChoices.map(({ value, label }) => (
+                <Button key={value} variant="option" size="sm" role="radio"
+                  aria-checked={themePreference === value} onClick={() => setTheme(value)}>
+                  {label}
                 </Button>
               ))}
             </div>
@@ -136,12 +126,12 @@ export function GeneralSection({ onOpenPermissions }: { onOpenPermissions: () =>
       </SettingsGroup>}
 
       <SettingsGroup title={t('settings.general.composerHints')}>
-        <SettingsRow title={t('settings.general.composerListeningHint')} description={t('settings.general.composerListeningHintDescription')}
-          control={<Toggle ariaLabel={t('settings.general.composerListeningHint')} checked={devicePreferences.composerListeningHint}
-            onChange={composerListeningHint => writeDevicePreferences({ composerListeningHint })} />} />
-        <SettingsRow title={t('settings.general.composerMentionHint')} description={t('settings.general.composerMentionHintDescription')}
-          control={<Toggle ariaLabel={t('settings.general.composerMentionHint')} checked={devicePreferences.composerMentionHint}
-            onChange={composerMentionHint => writeDevicePreferences({ composerMentionHint })} />} />
+        {COMPOSER_HINTS.map(key => {
+          const label = t(`settings.general.${key}`)
+          return <SettingsRow key={key} title={label} description={t(`settings.general.${key}Description`)}
+            control={<Toggle ariaLabel={label} checked={devicePreferences[key]}
+              onChange={on => writeDevicePreferences({ [key]: on })} />} />
+        })}
         <SettingsRow title={t('settings.general.groupDetailsEntryHint')} description={t('settings.general.groupDetailsEntryHintDescription')}
           control={<Toggle ariaLabel={t('settings.general.groupDetailsEntryHint')} checked={groupDetailsEntryHint}
             onChange={groupDetailsEntryHint => writeDevicePreferences({ groupDetailsEntryHint })} />} />
@@ -151,25 +141,17 @@ export function GeneralSection({ onOpenPermissions }: { onOpenPermissions: () =>
           会话页 agent 的通知是另一条独立的链、归任务设置面板。两个面板是既定结构,❌ 不要合并。 */}
       <NotificationSettingsGroup devicePreferences={devicePreferences} onOpenPermissions={onOpenPermissions} />
 
-      {/* 终端开关:默认关,普通用户不需要知道终端是什么。开着 = 终端的入口与界面全部回来、新任务走编程;
-          它取代了原来的「通用 / 编程」手动切换。只管人看不看得到,❌ 管 agent 自己跑 pty。
-          手机上没有本机的会话运行时,不出现。与会话页读的是同一个设置读模型,拨了那边立刻跟着变。 */}
+      {/* 本机终端可见性与会话页共用设置，打开恢复终端入口和编程模式。agent 自己的 pty 独立。 */}
       {platform.capabilities.agentRuntime ? <TerminalGroup /> : null}
 
-      {/* @@@5295 托盘角标。它数的是**未读聊天消息**(#6433),但它是窗口外观不是通知,所以自成一组 ——
-          ❌ 别并进上面的通知组:关掉角标不等于关掉通知,反过来也是。
-          只在有托盘角标的宿主上出现(能力位 badge,目前只有桌面):手机上没有托盘,一个拨了也不会有任何
-          变化的开关就是 fake。 */}
+      {/* @@@5295 有托盘的宿主才有未读消息角标。角标的可见性独立于通知开关。 */}
       {platform.capabilities.badge && (
         <SettingsGroup title={t('settings.general.trayBadge')}>
           <SettingsRow
             title={t('settings.general.trayBadgeEnabled')}
             control={(
-              <Toggle
-                checked={devicePreferences.trayBadge}
-                onChange={(on) => writeDevicePreferences({ trayBadge: on })}
-                ariaLabel={t('settings.general.trayBadgeAria')}
-              />
+              <Toggle checked={devicePreferences.trayBadge} ariaLabel={t('settings.general.trayBadgeAria')}
+                onChange={trayBadge => writeDevicePreferences({ trayBadge })} />
             )}
           />
         </SettingsGroup>
@@ -195,6 +177,17 @@ function NotificationSettingsGroup({ devicePreferences, onOpenPermissions }: {
     silent?: boolean
   } | null>(null)
   const [bannerSeen, setBannerSeen] = useState<boolean | null>(null)
+  const [settingsUnavailable, setSettingsUnavailable] = useState(false)
+  const ios = platform.kind === 'capacitor' && Capacitor.getPlatform() === 'ios'
+  const openNotificationSettings = async () => {
+    if (!ios) return onOpenPermissions()
+    setSettingsUnavailable(false)
+    try {
+      setSettingsUnavailable(!(await platform.openSystemPermissionSettings('notifications')))
+    } catch {
+      setSettingsUnavailable(true)
+    }
+  }
   const foreground = useAppActive()
   const testSilent = notificationTest?.silent
   const reading = useReplica(androidNotificationProblem, testSilent === undefined ? null : [testSilent], { read: foreground })
@@ -202,18 +195,17 @@ function NotificationSettingsGroup({ devicePreferences, onOpenPermissions }: {
   useEffect(() => {
     if (testSilent !== undefined && foreground) void androidNotificationProblem.refresh(testSilent)
   }, [foreground, testSilent])
-  const notificationBlocked = systemNotificationStates.notifications === 'prompt'
-    || systemNotificationStates.notifications === 'blocked'
-  const notificationHint = notificationTest?.kind
+  const notificationPermission = systemNotificationStates.notifications
+  const notificationBlocked = notificationPermission === 'prompt' || notificationPermission === 'blocked'
 
   if (platform.kind === 'capacitor' && !platform.capabilities.notifications) return null
   return (
     <SettingsGroup
       title={t('settings.general.notifications')}
       note={t('settings.general.notificationsScope')}
-      footer={notificationHint && <NotificationTestFeedback
+      footer={notificationTest && <NotificationTestFeedback
         problem={androidProblem}
-        kind={notificationHint}
+        kind={notificationTest.kind}
         silent={testSilent}
         bannerSeen={bannerSeen}
         onBannerSeen={setBannerSeen}
@@ -228,9 +220,14 @@ function NotificationSettingsGroup({ devicePreferences, onOpenPermissions }: {
           stack
           description={t('settings.general.notificationsBlocked')}
           control={(
-            <Button variant="secondary" size="sm" onClick={onOpenPermissions}>
-              {t('settings.general.notificationsBlockedAction')}
-            </Button>
+            <>
+              <Button variant="secondary" size="sm" onClick={() => { void openNotificationSettings() }}>
+                {ios ? t('devices.deviceActions.openSystemSettings', { ns: 'settings' }) : t('settings.general.notificationsBlockedAction')}
+              </Button>
+              {settingsUnavailable && <SettingsNote role="status">
+                {t('settings.permissions.settingsUnreachable', { name: t('settings.permissions.notifications') })}
+              </SettingsNote>}
+            </>
           )}
         />
       )}

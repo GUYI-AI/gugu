@@ -15,6 +15,11 @@ export const INNER_SIDEBAR_TOPICS_SLOT_PREFIX = 'inner-topics:'
 export const innerSidebarTopicsSlotKey = (chatId: string, place: string) => `${INNER_SIDEBAR_TOPICS_SLOT_PREFIX}${chatId}#${place}`
 /** The chat a topics slot key is for. */
 export const innerSidebarTopicsSlotChat = (key: string) => key.slice(INNER_SIDEBAR_TOPICS_SLOT_PREFIX.length).split('#')[0]
+/** The column's owning pop-out; screen columns have no window destination. */
+export const innerSidebarTopicsSlotWindow = (key: string) => {
+  const place = key.slice(INNER_SIDEBAR_TOPICS_SLOT_PREFIX.length).split('#')[1]
+  return place?.startsWith('window:') ? place.slice('window:'.length) : undefined
+}
 
 export type InnerSidebarTopicsView = {
   readonly chatId: string

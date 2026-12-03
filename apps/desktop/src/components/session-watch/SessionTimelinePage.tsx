@@ -16,7 +16,7 @@ import { useTranslation } from 'react-i18next'
 import { PhoneSessionSkills } from '../../mobile/local-agent/PhoneSessionSkillsButton'
 import type { Device } from '@gugu/core/shared/types/chat'
 import { isAgentHostDevice, isPhoneDevice } from '@gugu/core/cloud/devices'
-import { remoteFailureKind, type SessionpageSessionSummary, type TurnFileRef } from '@gugu/session-core/session-record/contract'
+import { remoteFailureKind, type SessionpageSessionSummary, type TurnFile } from '@gugu/session-core/session-record/contract'
 import type { TurnAnnotation } from '@gugu/session-core/acp/client'
 import { AgentFailureSlot } from '@/components/AgentFailureSlot'
 import { Button } from '@/components/ui/Button'
@@ -43,7 +43,7 @@ import { type SessionMenuTarget, SessionActions, SessionMenuButton } from './Ses
 import { SessionAppMenu, SessionAppMenuItems } from './SessionAppMenu'
 import { useMachineLabel } from './useMachineLabel'
 import { SessionAppFrame } from '@/components/appSlot/SessionAppFrame'
-import { useInstalledApps } from '@/session/renderer/features/extensions/installed-extensions'
+import { useInstalledApps } from '@/session/renderer/features/apps/installed-apps'
 import { HERE_HOST } from '@/components/appSlot/hereHost'
 import type { Reading } from '@/lib/replica'
 import { useNetworkOnline } from '@/hooks/useNetworkOnline'
@@ -70,7 +70,7 @@ function useSessionApps(): Reading<Array<{ kind: string; name: string }>> {
  * 第三张页:一条会话的时间线 + 回复 + 审批/提问。
  *
  * 页头状态是宿主写下的那份读数(`session` 是机器推来的最新一份,见 AgentWatchPage),与列表、提醒、桌面同一句话;
- * 时间线自己的推导(deriveAttention)只管这一页内部:最后一轮还没结算时线尾画「在干活」。
+ * 时间线自己的推导(deriveAttention)只管这一页内部:运行时说有一轮在跑(运行时不报时:最后一轮还没结算)线尾画「在干活」。
  */
 export const SessionTimelinePage = observer(function SessionTimelinePage({
   device,
@@ -166,7 +166,7 @@ export const SessionTimelinePage = observer(function SessionTimelinePage({
       throw new Error(t('settings:devices.notice.serverTooOldHint'))
     }
   }
-  const send = async (text: string, files?: TurnFileRef[], annotations?: TurnAnnotation[]) => {
+  const send = async (text: string, files?: TurnFile[], annotations?: TurnAnnotation[]) => {
     beforeSend()
     const request = { deviceId: device.device_id, sessionId: session.conversationId, text, composer: true as const,
       ...phoneInputQueueIntent(foregroundWorking, queuedInputs), ...sessionInputBaseline(conversation.turns), ...(files?.length ? { files } : {}),

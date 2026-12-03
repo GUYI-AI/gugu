@@ -25,27 +25,17 @@ export function sessionInputWaitingReason(failure: SessionInputFailure): string 
   return translateSessionMessage(key)
 }
 
-function ordinarySenderInput(previous: PendingPrompt | null, sender: readonly SessionInput[]): SessionInput | undefined {
-  const ordinary = sender.filter(row => row.admission !== 'rejected' && row.queued === false && !row.sendQueue)
-  const terminal = previous?.delivery?.state === 'failed' || previous?.delivery?.state === 'unknown'
-  return ordinary.find(row => !previous?.delivery || row.id === previous.id)
-    ?? (terminal ? ordinary.find(row => row.id !== previous?.id) : undefined)
+function senderFields(input: SessionInput) {
+  return { id: input.id, text: input.text, sentAt: input.createdAt, baselineMessageIds: input.baseline, afterTurnId: input.afterTurnId,
+    // The row draws folder files as the echo will, with the same id and box.
+    ...(input.files?.length ? { files: input.files } : {}),
+    ...(input.annotations?.length ? { annotations: input.annotations } : {}) }
 }
 
 function senderPrompt(input: SessionInput): PendingPrompt {
-  return {
-    id: input.id, text: input.text, sentAt: input.createdAt, baselineMessageIds: input.baseline, afterTurnId: input.afterTurnId,
-    // The folder files themselves, as its turn carries them: the row draws them as the echo will, same id and box.
-    ...(input.files?.length ? { files: input.files } : {}),
-    ...(input.annotations?.length ? { annotations: input.annotations } : {}),
-    held: true, delivery: input.undelivered && input.failure ? { state: 'failed', retryable: true, reason: i18n.t('message.sendStatus.notSentWillResend', { ns: 'messaging' }), error: sessionInputFailureText(input.failure) }
+  return { ...senderFields(input), held: true, delivery: input.undelivered && input.failure ? { state: 'failed', retryable: true, reason: i18n.t('message.sendStatus.notSentWillResend', { ns: 'messaging' }), error: sessionInputFailureText(input.failure) }
       : input.failure ? { state: 'waiting', retryable: false, reason: sessionInputWaitingReason(input.failure), error: sessionInputFailureText(input.failure) } : { state: 'sending' },
   }
-}
-
-function previousPrompt(previous: PendingPrompt | null, host: readonly HostPendingRow[]): PendingPrompt | null {
-  return previous?.delivery && !(previous.delivery.state === 'failed' && previous.delivery.retryable === true && !host.some(row => row.messageId === previous.id))
-    ? { ...previous, held: true, delivery: { state: 'receiving' } } : null
 }
 
 function receiptPrompt(prompt: PendingPrompt, input: SessionInput | undefined, receipt: HostPendingRow | undefined): PendingPrompt {
@@ -60,11 +50,17 @@ function receiptPrompt(prompt: PendingPrompt, input: SessionInput | undefined, r
 }
 
 /** One ordinary input follows sender custody, host custody and its native echo without changing its row. */
-export function projectSessionPendingInput(previous: PendingPrompt | null, sender: readonly SessionInput[],
+export function projectSessionPendingInput(prior: PendingPrompt | null, sender: readonly SessionInput[],
   host: readonly HostPendingRow[], turns: readonly TranscriptTurn[]): PendingPrompt | null {
-  if (sender.some(row => row.id === previous?.id && row.admission === 'rejected')) previous = null
-  const input = ordinarySenderInput(previous, sender)
-  const prompt = input ? senderPrompt(input) : previousPrompt(previous, host)
+  const previous = sender.some(row => row.id === prior?.id && row.admission === 'rejected') ? null : prior
+  const ordinary = sender.filter(row => row.admission !== 'rejected' && row.queued === false && !row.sendQueue)
+  const terminal = previous?.delivery?.state === 'failed' || previous?.delivery?.state === 'unknown'
+  const input = ordinary.find(row => !previous?.delivery || row.id === previous.id)
+    ?? (terminal ? ordinary.find(row => row.id !== previous?.id) : undefined)
+  const prompt: PendingPrompt | null = input ? senderPrompt(input)
+    : previous?.delivery && !(previous.delivery.state === 'failed' && previous.delivery.retryable === true
+      && !host.some(row => row.messageId === previous.id))
+      ? { ...previous, held: true, delivery: { state: 'receiving' } } : null
   if (!prompt) return null
   const promptId = prompt.id
   const next = receiptPrompt(prompt, input, host.find(row => row.messageId === promptId))
@@ -74,12 +70,9 @@ export function projectSessionPendingInput(previous: PendingPrompt | null, sende
 /** Rejected inputs use ordinary transcript messages, including more than one refusal for a task. */
 export function projectRejectedSessionInputs(sender: readonly SessionInput[], turns: readonly TranscriptTurn[]): PendingPrompt[] {
   return sender.filter(input => input.admission === 'rejected').flatMap(input => {
-    const prompt: PendingPrompt = { id: input.id, text: input.text, sentAt: input.createdAt, held: true, senderRejected: true,
-      baselineMessageIds: input.baseline, afterTurnId: input.afterTurnId,
-      ...(input.files?.length ? { files: input.files } : {}),
-      ...(input.annotations?.length ? { annotations: input.annotations } : {}),
-      delivery: { state: 'failed', retryable: true, reason: input.failure ? sessionInputFailureText(input.failure) : undefined,
-        error: input.failure ? sessionInputFailureText(input.failure) : undefined } }
+    const reason = input.failure ? sessionInputFailureText(input.failure) : undefined
+    const prompt: PendingPrompt = { ...senderFields(input), held: true, senderRejected: true,
+      delivery: { state: 'failed', retryable: true, reason, error: reason } }
     return pendingPromptLanded(prompt, turns) ? [] : [prompt]
   })
 }

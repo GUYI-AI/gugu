@@ -9,7 +9,7 @@ import Foundation
         var sends = 0, auths = 0, checked = 0, denyAuthority = false, staleReceipt = false
         var access = "synthetic-access"
         var last: URLRequest?, digest: String?, status = 200, responseBody = "true", alternateURL = false
-        let transport = try GuguIOSPushTransport(configuration: config, authorize: { function, hash, actual in
+        let transport = try GuguIOSPushTransport(configuration: config, topic: "app.gugu.chat", authorize: { function, hash, actual in
             auths += 1
             guard !denyAuthority, actual == native else { throw GuguHostFailure(code: "stale_context", message: "synthetic") }
             guard ["mobile_push_register", "mobile_push_revoke", "mobile_push_close_installation"].contains(function), hash.count == 64 else { throw GuguHostFailure(code: "invalid_args", message: "synthetic") }
@@ -69,7 +69,7 @@ import Foundation
         check(await rejects("mobile_push_close_installation", close) && sends == beforeClose, "missing JWT session scope issues zero close requests")
         access = "synthetic-access"
         responseBody = "{\"registration_id\":\"55555555-5555-4555-8555-555555555555\",\"generation\":\"66666666-6666-4666-8666-666666666666\"}"
-        let provider = GuguPushRPCProvider(transport: transport, environment: .production)
+        let provider = GuguPushRPCProvider(transport: transport, environment: .production, topic: "app.gugu.chat")
         let preferences = GuguPushPreferences(chatEnabled: true, taskEnabled: true, chatSoundEnabled: false, taskSoundEnabled: true)
         let ack = try await provider.register(.init(ticket: .init(binding: binding, generation: UUID()), preferences: preferences,
                                                     deviceToken: Data([0, 171])))
@@ -78,6 +78,9 @@ import Foundation
         check(sent.count == 9 && sent["p_sound_enabled"] == nil && sent["p_chat_sound_enabled"] as? Bool == false && sent["p_task_sound_enabled"] as? Bool == true,
               "chat silence and task sound remain independent on the actual request body")
         let afterRegister = sends
+        var wrongTopic = sent; wrongTopic["p_topic"] = "app.gugu.chat.beta"
+        check(await rejects("mobile_push_register", wrongTopic) && sends == afterRegister,
+              "a production transport rejects a Beta topic before credentials or I/O")
         var bad = sent; bad["p_sound_enabled"] = false
         check(await rejects("mobile_push_register", bad) && sends == afterRegister, "obsolete shared sound parameter is rejected before I/O")
         bad = sent; bad.removeValue(forKey: "p_chat_sound_enabled")

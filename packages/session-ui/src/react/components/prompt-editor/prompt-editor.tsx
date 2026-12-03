@@ -27,6 +27,7 @@ import {
   useEffect,
   useId,
   useImperativeHandle,
+  useLayoutEffect,
   useRef,
   useState,
   useMemo,
@@ -221,6 +222,18 @@ const HOST_EDIT = 'guguHostEdit';
 
 type NodeWithAttrs<A> = Omit<ProseMirrorNode, 'attrs'> & { attrs: Partial<A> };
 
+function removeMentions(editor: Editor, id: string): void {
+  const tr = editor.state.tr;
+  const ranges: Array<{ from: number; to: number }> = [];
+  editor.state.doc.descendants((node: NodeWithAttrs<MentionAttrs>, pos) => {
+    if (node.type.name === 'mention' && node.attrs.id === id) {
+      ranges.push({ from: pos, to: pos + node.nodeSize });
+    }
+  });
+  for (const range of ranges.reverse()) tr.delete(range.from, range.to);
+  if (ranges.length > 0) editor.view.dispatch(tr);
+}
+
 function inlineImageIdsOf(doc: ProseMirrorNode): string[] {
   const ids: string[] = [];
   doc.descendants((node) => { if (node.type.name === INLINE_IMAGE_NODE) ids.push((node.attrs as InlineImageAttrs).id); });
@@ -244,6 +257,7 @@ export const PromptEditor = forwardRef<PromptEditorRef, PromptEditorProps>(funct
     onSubmit,
     clearOnSubmit = true,
     onMentionInsert,
+    onMentionMenuOpenChange,
     mentionProvider,
     renderMentionIcon,
     queryMentions,
@@ -553,31 +567,11 @@ export const PromptEditor = forwardRef<PromptEditorRef, PromptEditorProps>(funct
     },
     prependMention(item) {
       if (!editor || item.insertText !== undefined) return;
-      const tr = editor.state.tr;
-      const ranges: Array<{ from: number; to: number }> = [];
-      editor.state.doc.descendants((node: NodeWithAttrs<MentionAttrs>, pos) => {
-        if (node.type.name !== 'mention' || node.attrs.id !== item.id) return;
-        ranges.push({ from: pos, to: pos + node.nodeSize });
-      });
-      for (const range of [...ranges].reverse()) {
-        tr.delete(range.from, range.to);
-      }
-      if (ranges.length > 0) editor.view.dispatch(tr);
+      removeMentions(editor, item.id);
       editor.commands.insertContentAt(1, mentionInsertContent(item));
     },
     removeMention(id) {
-      if (!editor) return;
-      const tr = editor.state.tr;
-      const ranges: Array<{ from: number; to: number }> = [];
-      editor.state.doc.descendants((node: NodeWithAttrs<MentionAttrs>, pos) => {
-        if (node.type.name !== 'mention' || node.attrs.id !== id) return;
-        ranges.push({ from: pos, to: pos + node.nodeSize });
-      });
-      if (ranges.length === 0) return;
-      for (const range of [...ranges].reverse()) {
-        tr.delete(range.from, range.to);
-      }
-      editor.view.dispatch(tr);
+      if (editor) removeMentions(editor, id);
     },
     inlineImageIds() {
       return editor ? inlineImageIdsOf(editor.state.doc) : [];
@@ -634,6 +628,17 @@ export const PromptEditor = forwardRef<PromptEditorRef, PromptEditorProps>(funct
 
   const mentionActive = mentionSuggestion.items.length > 0 || Boolean(mentionProvider?.emptyLabel && mentionSuggestion.rect);
   const commandActive = commandSuggestion.items.length > 0;
+  const mentionMenuOpen = mentionActive && !menusHidden;
+  useLayoutEffect(() => {
+    if (!onMentionMenuOpenChange) return;
+    if (mentionMenuOpen) {
+      onMentionMenuOpenChange(true);
+      return;
+    }
+    // Give the event that closed the picker time to finish before another popup can handle it.
+    const frame = requestAnimationFrame(() => onMentionMenuOpenChange(false));
+    return () => cancelAnimationFrame(frame);
+  }, [mentionMenuOpen, onMentionMenuOpenChange]);
 
   /**
    * @@@aui-combobox-aria —— 菜单开着的时候,把编辑器接成一个 editable combobox。
@@ -694,7 +699,7 @@ export const PromptEditor = forwardRef<PromptEditorRef, PromptEditorProps>(funct
           </span>
         )}
       </div>
-      {mentionActive && !menusHidden &&
+      {mentionMenuOpen &&
         createPortal(
           <ComboboxPopup
             ref={mentionPopupRef}
