@@ -685,10 +685,10 @@ export function CustomModelDialog({ machine, connection, modelId, group = provid
       }} />{recognized && <span className="gg-model-hint" data-testid="custom-model-recognized">{recognized}</span>}</label>}
       {renderModelKey()}
       {renderModelSelection()}
-      <div className="gg-model-advanced" data-testid="custom-model-advanced">
+      {(connection || enabledModels.length > 0) && <div className="gg-model-advanced" data-testid="custom-model-advanced">
         <span className="gg-model-field-label">{translate('customModels.advancedConfig')}</span>
         {catalog ? renderCatalogFields() : renderSingleModelFields()}
-      </div>
+      </div>}
     </form>;
   }
   return <Dialog open onOpenChange={(open) => { if (!open && !busy && !accountCreating) onClose(); }}>

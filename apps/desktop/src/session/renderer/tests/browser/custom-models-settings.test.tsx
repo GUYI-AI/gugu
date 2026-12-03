@@ -942,6 +942,33 @@ it('adding a connection whose address lists no models says so, and saves the nam
   await until('the form saved', () => state.saved !== null);
   expect(state.saved?.models.map(({ id }) => id)).toEqual(['typed-model']);
 });
+it.each(['api', 'custom'] as const)('shows advanced fields only while a new %s connection has a selected model', async group => {
+  const model = 'glm-5-air';
+  state.testResult = { kind: 'listed', models: [model] };
+  state.probe = { endpoints: [{ protocol: 'openai-chat-completions', baseUrl: 'https://relay.test/v1' }], models: [model], failures: [] };
+  render(<CustomModelDialog machine={null} group={group} onClose={() => {}} />);
+  if (group === 'api') {
+    await userEvent.click(page.getByTestId('custom-model-provider'));
+    await userEvent.click(page.getByRole('option', { name: 'Zhipu Open Platform', exact: true }));
+  } else {
+    await userEvent.fill(page.getByTestId('custom-model-address-0'), 'https://relay.test/v1');
+  }
+  await userEvent.fill(page.getByTestId('custom-model-key'), 'sk-test');
+  const picker = page.getByTestId('custom-model-picker');
+  const advanced = page.getByTestId('custom-model-advanced');
+  const protocol = page.getByTestId('custom-model-custom-protocol');
+  await userEvent.click(picker.getByRole('combobox'));
+  await expect.element(page.getByRole('option', { name: model, exact: true })).toBeVisible();
+  expect(advanced.query()).toBeNull();
+  expect(protocol.query()).toBeNull();
+  await userEvent.click(page.getByRole('option', { name: model, exact: true }));
+  await userEvent.keyboard('{Escape}');
+  await expect.element(advanced).toBeVisible();
+  await expect.element(protocol).toBeVisible();
+  await userEvent.click(picker.getByRole('button', { name: 'Remove ' + model }));
+  expect(advanced.query()).toBeNull();
+  expect(protocol.query()).toBeNull();
+});
 it('a preset offers the models its list read returned as candidates for the name', async () => {
   state.testResult = { kind: 'listed', models: ['glm-5', 'glm-5-air'] };
   render(<CustomModelDialog machine={null} connection={unnamed('api')} onClose={() => {}} />);
