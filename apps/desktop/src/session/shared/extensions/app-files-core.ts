@@ -1578,7 +1578,8 @@ async function replaceCloudAppFile(
     if (error instanceof AttachmentsError && error.code === 'read_only') throw readOnlyError(row.filename);
     throw new AppFileError(refusalCode(error), `${row.filename} was not replaced: ${error instanceof Error ? error.message : String(error)}`);
   }
-  return appFileEntry(runtime, token, { ...replaced, metadata: row.metadata }, surface.asAgent ?? userId);
+  // Read-only is fixed when a file is made and a replace never changes it (file_replace_as answers no read_only).
+  return appFileEntry(runtime, token, { ...replaced, metadata: row.metadata, read_only: row.read_only }, surface.asAgent ?? userId);
 }
 
 /**

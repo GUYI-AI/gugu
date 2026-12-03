@@ -1381,11 +1381,6 @@
   },
   {
     "rule": "complexity",
-    "file": "apps/desktop/src/session/shared/extensions/session-app-page-files.ts",
-    "count": 1
-  },
-  {
-    "rule": "complexity",
     "file": "apps/desktop/src/session/shared/lib/versioned-schema/versioned-schema.ts",
     "count": 1
   },
@@ -1752,7 +1747,7 @@
   {
     "rule": "complexity",
     "file": "tests/unit/desktop/mcp/guguImMcp.test.ts",
-    "count": 2
+    "count": 1
   },
   {
     "rule": "explicit-any",

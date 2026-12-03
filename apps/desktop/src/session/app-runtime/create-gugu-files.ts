@@ -102,6 +102,9 @@ export function filesApi(
     onChanged,
     viewPreferences: (place: unknown, options?: { showAppData?: boolean }) => withPlace(place, (where) => host.appFiles.viewPreferences({ place: where, ...options })),
     replace,
+    /** A writable copy of a chat file (a read-only one's way to change): beside it, or `{ name, folder }`; answers its entry. */
+    copy: (file: unknown, options?: { name?: string; folder?: string }) =>
+      withRef(file, (ref) => host.appFiles.copy({ ref, ...(options?.name === undefined ? {} : { name: options.name }), ...(options?.folder === undefined ? {} : { folder: options.folder }) })),
     /** A working copy's text whole, where the page holds it and no live document does; and whether it is there. */
     readText: (file: unknown, options?: { maxBytes?: number; onProgress?: (done: number, total: number) => void }) => withRef(file, (ref) => {
       const read = { ref, ...(options?.maxBytes === undefined ? {} : { maxBytes: options.maxBytes }) };
@@ -118,9 +121,6 @@ export function filesApi(
     writeText: (file: unknown, text: string) => withRef(file, (ref) => host.appFiles.writeText({ ref, text })),
     /** Whether whoever reads may delete each file (an entry, or a list of them), in order — ask as its menu opens. */
     canDelete: (files: unknown) => withRefs(files, (refs) => host.appFiles.canDelete({ refs })),
-    /** A writable copy of a chat file (a read-only one's way to change): beside it, or `{ name, folder }`; answers its entry. */
-    copy: (file: unknown, options?: { name?: string; folder?: string }) =>
-      withRef(file, (ref) => host.appFiles.copy({ ref, ...(options?.name === undefined ? {} : { name: options.name }), ...(options?.folder === undefined ? {} : { folder: options.folder }) })),
     // Straight to the host, not through the lazily loaded module: the picker and the save dialog
     // are allowed only inside the person's gesture, checked on this very call. Bytes the caller has need none (G5).
     // A4 `{ sourceMessageIds }`: the messages the files came from, as an entry gives them back.

@@ -11,17 +11,16 @@ const citation = groupFileLink(fileId)
 
 beforeEach(() => {
   vi.resetAllMocks()
-  single.mockResolvedValue({ data: { created_by: 'creator', updated_by: 'sender' }, error: null })
-  rpc.mockImplementation((method: string) => method === 'workspace_get_as'
-    ? { select: () => ({ single }) }
-    : Promise.resolve({ data: [{ made_by: 'old-editor' }, { made_by: 'creator' }, { made_by: 'outside' }], error: null }))
+  single.mockResolvedValue({ data: { created_by: 'creator', updated_by: 'editor' }, error: null })
+  rpc.mockReturnValue({ select: () => ({ single }) })
 })
 
-it('keeps file order, deduplicates editors and addresses only other group members', async () => {
-  const recipients = await citeRecipientIds('chat', `${citation} ${citation}?v=2`, 'sender', ['old-editor', 'sender', 'creator'])
-  expect(recipients).toEqual(['creator', 'old-editor'])
-  const args = { p_item_id: fileId, p_as_user_id: 'sender' }
-  expect(rpc.mock.calls).toEqual([['workspace_get_as', args], ['workspace_versions_as', args]])
+it('reads each cited file once and addresses its creator and last editor among the other group members', async () => {
+  const recipients = await citeRecipientIds('chat', `${citation} ${citation}`, 'sender', ['editor', 'sender', 'creator'])
+  expect(recipients).toEqual(['creator', 'editor'])
+  expect(rpc.mock.calls).toEqual([['workspace_get_as', { p_item_id: fileId, p_as_user_id: 'sender' }]])
+  single.mockResolvedValue({ data: { created_by: 'creator', updated_by: 'sender' }, error: null })
+  expect(await citeRecipientIds('chat', citation, 'sender', ['sender', 'creator'])).toEqual(['creator'])
 })
 
 it('reports a refused file read and leaves the recipients empty', async () => {

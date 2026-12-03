@@ -112,6 +112,25 @@ async function placeTurnFiles(files: readonly File[], to: TurnFileTarget, placed
   return files.map((file) => placed.get(file)!)
 }
 
+/**
+ * A first turn with files sent once its session exists: the files go into the session's agent DM (each at most once,
+ * across tries), then the turn goes as any later one. Until it is sent, the draft keeps the made session
+ * (`createdAwaitingFiles`), so sending the draft again finishes this turn instead of making another session.
+ */
+async function sendFirstTurnAfterCreation({ draftKey, deviceId, phone, owner, request, result, awaiting, files, text }: {
+  draftKey: string | null; deviceId: string; phone: boolean; owner: string; request: SessionpageSessionCreateRequest
+  result: SessionpageSessionCreateResult; awaiting: { placed: Map<File, TurnFile> } | undefined; files: readonly File[]; text: string
+}): Promise<{ id: string }> {
+  const placed = awaiting?.placed ?? new Map<File, TurnFile>()
+  if (draftKey) createdAwaitingFiles.set(draftKey, { deviceId, request, result, placed })
+  const chatId = phone ? result.chatId : await ensureAgentChatOn(deviceId, { projectId: result.projectId, sessionId: result.conversationId })
+  if (!chatId) throw new Error('The agent chat of this session is not available')
+  const turnFiles = await placeTurnFiles(files, { chatId, owner }, placed)
+  const sent = await enqueueSessionInput({ deviceId, sessionId: result.conversationId, text, files: turnFiles })
+  if (draftKey) createdAwaitingFiles.delete(draftKey)
+  return sent
+}
+
 type CreatedHandler = (session: SessionpageSessionSummary, firstPrompt: FirstPrompt | undefined, result?: SessionpageSessionCreateResult) => void
 
 type AgentCardGroup = { chatId: string; name: string }
@@ -393,13 +412,7 @@ function CreateOnMachine({
         }
         let firstPrompt = request.initialMessageId ? { id: request.initialMessageId, text, sentAt } : undefined
         if (later) {
-          const placed = awaiting?.placed ?? new Map<File, TurnFile>()
-          if (draftKey) createdAwaitingFiles.set(draftKey, { deviceId: device.device_id, request, result, placed })
-          const chatId = phone ? result.chatId : await ensureAgentChatOn(device.device_id, { projectId: result.projectId, sessionId: result.conversationId })
-          if (!chatId) throw new Error('The agent chat of this session is not available')
-          const turnFiles = await placeTurnFiles(originals, { chatId, owner: ownerId! }, placed)
-          const sent = await enqueueSessionInput({ deviceId: device.device_id, sessionId: result.conversationId, text, files: turnFiles })
-          if (draftKey) createdAwaitingFiles.delete(draftKey)
+          const sent = await sendFirstTurnAfterCreation({ draftKey, deviceId: device.device_id, phone, owner: ownerId!, request, result, awaiting, files: originals, text })
           firstPrompt = { id: sent.id, text, sentAt }
         }
         submittedDraft?.accepted(originalText, files)
