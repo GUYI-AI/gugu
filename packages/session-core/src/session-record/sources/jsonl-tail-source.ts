@@ -292,7 +292,7 @@ class JsonlTailSource<S> {
     else { await this.record.reader?.catchUp(); await this.again; }
   }
 
-  private async catchUp(source: SessionRecordSource) {
+  private async catchUp(source: SessionRecordSource): Promise<void> {
     while (this.reading) await this.readingDone;
     if (this.options?.readMode === 'snapshot') return;
     if (this.adapter.continuesElsewhere && this.record.sink && (this.record.path || this.awaiting)) {
