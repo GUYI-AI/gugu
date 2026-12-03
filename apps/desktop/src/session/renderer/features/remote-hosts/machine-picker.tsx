@@ -249,7 +249,7 @@ export function MachinePicker({
       className={cn(sidebar
         ? 'flex w-full cursor-pointer items-center gap-2 rounded-md px-3 py-2 text-left outline-none hover:bg-row-hover active:bg-row-press focus-visible:bg-row-hover data-popup-open:bg-row-selected'
         : compact ? sessionComposerTrayTriggerClassName : titleTriggerClassName,
-        outlined && 'border border-border bg-background px-2.5 text-foreground')}
+        outlined && 'border border-border bg-background px-3 text-foreground')}
       data-testid={testId}
       data-size={sidebar ? 'sidebar' : size}
       data-selected-id={selected?.id ?? ''}

@@ -32,7 +32,7 @@ function AgentDeviceVersion({ agentId, device }: { agentId: string; device: Mach
   const update = agent.updateAvailable || !!marketAgentInstallPlan(agent);
   return <>
     {agentVersion(agent.version) ?? translate('agentsPage.sourceVersionUnknown')}
-    {update && <span role="img" aria-label={translate('agentsPage.updateAvailable')} className="ml-1.5 inline-block size-1.5 rounded-full bg-foreground" />}
+    {update && <span role="img" aria-label={translate('agentsPage.updateAvailable')} className="ml-2 inline-block size-1.5 rounded-full bg-foreground" />}
   </>;
 }
 

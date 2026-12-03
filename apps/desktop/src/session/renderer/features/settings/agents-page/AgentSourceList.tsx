@@ -46,7 +46,7 @@ export function AgentSourceList({ vm, agent, active, inUse, local, managed, busy
     : available && !(missingCompanion && action === install) ? 'agentsPage.programUpgrade' : 'apps.installAction';
   const copies = ([['local', local], ['managed', managed]] as const).filter(([kind, copy]) => kind === 'local' ? copy?.status === 'available' : copy || install);
   return (
-    <div className="overflow-hidden rounded-xl border border-border" data-testid="agent-installation-row">
+    <div className="gg-settings-surface overflow-hidden" data-testid="agent-installation-row">
       <div className="flex min-h-20 items-center justify-between gap-3 px-4 py-4">
         {progressing ? <div className="w-full" data-testid="market-detail-install-progress"><InstallProgressRow progress={vm.installProgress} onCancel={() => void vm.cancelInstall()} compact /></div> : <>
           <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
@@ -55,7 +55,7 @@ export function AgentSourceList({ vm, agent, active, inUse, local, managed, busy
                 : translate(active?.status === 'error' ? 'agentsPage.stateBroken' : 'agentsPage.notInstalled')}
             </strong>
             {available && inUse && <span className="text-xs text-foreground-muted">{translate(SOURCE_LABELS[inUse])}</span>}
-            {available && hasUpdate && <span className="rounded-full bg-primary-button-background px-2 py-0.5 text-xs text-primary-button-foreground">
+            {available && hasUpdate && <span className="rounded-full bg-primary-button-background px-2 py-1 text-xs text-primary-button-foreground">
               {translate('agentsPage.updateAvailable')}{latest && ` ${latest}`}
             </span>}
             {available && !hasUpdate && latest && latest === agentVersion(active.version) && <Badge variant="secondary">{translate('agentsPage.programCurrent')}</Badge>}
@@ -73,8 +73,9 @@ export function AgentSourceList({ vm, agent, active, inUse, local, managed, busy
       {(available || progressing) && copies.length > 0 && <div role="radiogroup" aria-label={translate('agentsPage.sourceHeading')} className="grid gap-1 p-2 pt-0">
         {copies.map(([kind, copy]) => (
           <label key={kind} className="flex min-h-11 items-center gap-2 rounded-lg px-2 py-2 text-sm has-[:checked]:bg-row-selected has-[input:enabled]:cursor-pointer has-[input:enabled]:hover:bg-row-hover">
-            <input type="radio" className="peer sr-only" name={group} checked={kind === inUse} disabled={busy || progressing || copy?.status !== 'available'} onChange={() => onSelect(kind)} />
-            <span aria-hidden="true" className="grid size-3.5 shrink-0 place-items-center rounded-full border border-foreground/30 peer-checked:border-foreground peer-checked:after:size-1.5 peer-checked:after:rounded-full peer-checked:after:bg-foreground peer-checked:after:content-[''] peer-focus-visible:outline peer-focus-visible:outline-offset-2" />
+            <input type="radio" className="peer sr-only focus-visible:[&+span]:outline focus-visible:[&+span]:outline-offset-2"
+              name={group} checked={kind === inUse} disabled={busy || progressing || copy?.status !== 'available'} onChange={() => onSelect(kind)} />
+            <span aria-hidden="true" className="grid size-3.5 shrink-0 place-items-center rounded-full border border-foreground/30 peer-checked:border-foreground peer-checked:after:size-1.5 peer-checked:after:rounded-full peer-checked:after:bg-foreground peer-checked:after:content-['']" />
             <span>{translate(SOURCE_LABELS[kind])}</span>
             <span className="text-xs tabular-nums text-foreground-muted">{copy?.status === 'available'
               ? agentVersion(copy.version) : translate(progressing ? 'agentsPage.installingToGuguHome' : 'agentsPage.programNotDownloaded')}</span>

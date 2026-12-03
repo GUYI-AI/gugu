@@ -20,7 +20,7 @@ import { DeviceScopeNoticeLine } from '@renderer/features/remote-hosts/device-sc
 import { marketAgentDescription } from './market-agent-description';
 
 type Tab = 'program' | 'advanced';
-const tabClassName = 'flex h-8 items-center gap-1.5 rounded-md px-3 text-sm text-foreground-muted outline-offset-2 data-active:bg-background data-active:text-foreground';
+const tabClassName = 'flex h-8 items-center gap-2 rounded-md px-3 text-sm text-foreground-muted outline-offset-2 data-active:bg-background data-active:text-foreground';
 
 export function MarketAgentDetail({ agentId, titleId, devices, tab, onTabChange }: {
   agentId: string;
@@ -69,7 +69,7 @@ export function MarketAgentDetail({ agentId, titleId, devices, tab, onTabChange 
         </DropdownMenu>}
       </div>
       <div className="mt-5 flex shrink-0 items-center justify-between gap-2 px-6 pb-4">
-        <Tabs.List className="flex gap-0.5 rounded-lg bg-row-hover p-0.5">
+        <Tabs.List className="flex gap-1 rounded-lg bg-row-hover p-1">
           <Tabs.Tab value="program" className={tabClassName}>
             {translate('agentsPage.program')}{installation?.hasUpdate && <span role="img" aria-label={translate('agentsPage.updateAvailable')} className="size-1.5 rounded-full bg-foreground" />}
           </Tabs.Tab>
