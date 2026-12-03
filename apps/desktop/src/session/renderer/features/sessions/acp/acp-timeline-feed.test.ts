@@ -23,6 +23,25 @@ function pushGap(subscriptionId: string) {
   } });
 }
 describe('local session history', () => {
+  it('recovers an old unknown location on the resume observation, without a retry clock', async () => {
+    host.subscribe.mockResolvedValueOnce({ ok: false, error: { code: 'record_not_found', message: 'native record not found' } });
+    const changed = vi.fn();
+    const locationReady = vi.fn();
+    const feed = new AcpTimelineFeed('S', changed, vi.fn(), () => true, locationReady);
+    await expect(feed.open()).rejects.toMatchObject({ code: 'record_not_found' });
+    expect(vi.getTimerCount()).toBe(0);
+    host.subscribe.mockImplementationOnce(async input => {
+      push({ subscriptionId: input.subscriptionId, result: { ok: false, reset: 'epoch_changed', snapshot } });
+      return { ok: true, value: { subscriptionId: input.subscriptionId } };
+    });
+    host.listeners.get('session:changed')?.({ sessionId: 'S', changes: { nativeRecordPath: true } });
+    await vi.waitFor(() => expect(feed.opened).toBe(true));
+    expect(host.subscribe).toHaveBeenCalledTimes(2);
+    await vi.waitFor(() => expect(locationReady).toHaveBeenCalledOnce());
+    expect(host.snapshot).not.toHaveBeenCalled();
+    feed.close();
+    expect(host.listeners.size).toBe(0);
+  });
   beforeEach(() => {
     vi.useFakeTimers();
     host.listeners.clear();
@@ -57,7 +76,7 @@ describe('local session history', () => {
     expect(host.snapshot).not.toHaveBeenCalled();
     feed.close();
   });
-  it('exposes the host deadline failure without another read or subscription', async () => {
+  it('exposes a missing record without another read, retaining only the native-location listener', async () => {
     const feed = new AcpTimelineFeed('S', vi.fn(), vi.fn(), () => true);
     const opening = feed.open();
     const failed = expect(opening).rejects.toMatchObject({ code: 'record_not_found' });
@@ -65,6 +84,9 @@ describe('local session history', () => {
     await failed;
     expect(host.subscribe).toHaveBeenCalledOnce();
     expect(host.snapshot).not.toHaveBeenCalled();
+    expect([...host.listeners.keys()]).toEqual(['session:changed']);
+    expect(vi.getTimerCount()).toBe(0);
+    feed.close();
     expect(host.listeners.size).toBe(0);
   });
   it('close settles an outstanding open and ignores a late snapshot', async () => {

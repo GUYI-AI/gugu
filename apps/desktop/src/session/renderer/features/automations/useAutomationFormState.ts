@@ -1,4 +1,3 @@
-import type { AgentProviderId } from '@gugu/session-plugins/agents';
 import { useState } from 'react';
 import { DEFAULT_CRON_STATE, toCron } from '@renderer/lib/CronPicker/cron-utils';
 import { useAgents } from '@renderer/lib/stores/use-agents';
@@ -6,7 +5,6 @@ import { valueOf } from '@/lib/replica';
 import type { Automation } from '@shared/core/automations/automation';
 import { sessionViewOfRuntime } from '@shared/core/sessions/sessions';
 import type {
-  AgentConfig,
   StoredAutomationSessionConfig,
   TriggerConfig,
 } from '@shared/core/automations/config';
@@ -53,12 +51,10 @@ export function useAutomationFormState(
   const effectiveProjectId =
     projectId && asMounted(getProjectStore(projectId)) ? projectId : firstMountedProjectId(machine);
 
-  const seedProvider = agents?.some((agent) => agent.id === seedSessionConfig?.provider)
-    ? (seedSessionConfig?.provider as AgentProviderId)
-    : undefined;
-
-  const seedModel = seedSessionConfig?.model ?? undefined;
-  const seedEffort = seedSessionConfig?.effort ?? undefined;
+  const storedProvider = seedSessionConfig?.provider;
+  const seedProvider = agents?.find((agent) => agent.id === storedProvider)?.id;
+  const seedModel = seedSessionConfig?.model;
+  const seedEffort = seedSessionConfig?.effort;
   // 三态:undefined = 这一维出现之前存下的旧记录(没决策过,❌ 播种成 null —— 那是「明确要 harness」)。
   const seedPlatformModel = seedSessionConfig?.platformModel;
 
@@ -78,14 +74,12 @@ export function useAutomationFormState(
 
   // 模型的选择按 agent 记:composer 落到这条记录的 agent 上之前播进去,会记在别家名下然后丢掉
   // (agent 名单是异步到的,到之前 composer 手上可能还没有这一家)。
-  const seedAgentLanded = !!seedProvider && initialSession.provider === seedProvider;
   const [modelSeeded, setModelSeeded] = useState(false);
-  if (!modelSeeded && seedAgentLanded && (seedModel || seedPlatformModel !== undefined)) {
+  if (!modelSeeded && seedProvider && initialSession.provider === seedProvider && (seedModel || seedPlatformModel !== undefined)) {
     setModelSeeded(true);
     // 两者互斥(选平台模型时 harness 那一格不存);setModel 本身就是「不上平台」的表态。
-    if (seedPlatformModel) initialSession.setPlatformModel(seedPlatformModel.modelId);
-    else if (seedModel) initialSession.setModel(seedModel);
-    else initialSession.setPlatformModel(null);
+    if (seedModel && !seedPlatformModel) initialSession.setModel(seedModel);
+    else initialSession.setPlatformModel(seedPlatformModel?.modelId ?? null);
   }
 
   // 强度必须在模型**落定之后**播种:档位按模型算(effort 的记忆键里就有模型),模型目录又是异步到的 ——
@@ -93,9 +87,7 @@ export function useAutomationFormState(
   const [effortSeeded, setEffortSeeded] = useState(false);
   const seededSelectionLanded = seedPlatformModel
     ? initialSession.platformModel === seedPlatformModel.modelId
-    : seedModel
-      ? initialSession.model === seedModel
-      : true;
+    : !seedModel || initialSession.model === seedModel;
   if (modelSeeded && !effortSeeded && seedEffort && seededSelectionLanded) {
     setEffortSeeded(true);
     initialSession.setEffort(seedEffort);
@@ -120,11 +112,7 @@ export function useAutomationFormState(
 
   const workspaceConfig = useWorkspaceConfig({ repositoryWorkspaceId });
 
-  const prompt = initialSession.prompt;
-  const provider = initialSession.provider;
-  const model = initialSession.model;
-  const effort = initialSession.effort;
-  const autoApprove = initialSession.autoApprove;
+  const { prompt, provider, model, effort, autoApprove } = initialSession;
 
   const canSave =
     name.trim().length > 0 &&
@@ -135,7 +123,7 @@ export function useAutomationFormState(
     workspaceConfig.isValid;
 
   function buildSessionConfig(targetProjectId: string): StoredAutomationSessionConfig | null {
-    const effectiveRepoWsId = asMounted(getProjectStore(targetProjectId))?.data?.repositoryWorkspaceId ?? null;
+    const effectiveRepoWsId = asMounted(getProjectStore(targetProjectId))?.data.repositoryWorkspaceId;
 
     // Re-resolve with the target project's repositoryWorkspaceId in case it differs from
     // the one the form was edited against.
@@ -168,10 +156,6 @@ export function useAutomationFormState(
 
   const triggerConfig: TriggerConfig = { expr: cronExpr.trim(), tz: cronTz };
 
-  function buildAgentConfig(): AgentConfig | null {
-    return automationSessionConfig(initialSession);
-  }
-
   function applyTemplate(template: BuiltinAutomationTemplate) {
     setName(template.name);
     setCronExpr(template.defaultTrigger.expr);
@@ -198,6 +182,6 @@ export function useAutomationFormState(
     triggerConfig,
     applyTemplate,
     buildSessionConfig,
-    buildAgentConfig,
+    buildAgentConfig: () => automationSessionConfig(initialSession),
   };
 }

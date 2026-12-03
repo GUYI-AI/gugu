@@ -6,11 +6,31 @@ import { chatService } from '../lib/chat'
 import { openConversation, refreshStoredRange, type OpenedConversation } from '../lib/conversationReads'
 import { seedCacheFromDisk } from './chatDiskWindow'
 import { readMessagePage } from '../lib/messageIngest'
-import { conversationOpened, heldConversationEv } from '../lib/conversationChannel'
+import { conversationOpened, heldConversationEv, reopenConversation } from '../lib/conversationChannel'
 import { messageWindow, setMessageWindow } from '../lib/messageWindows'
 
 import { ChatWindowCache } from './chatWindowCache'
 import type { ChatHistoryWindow, FetchHistoryPage } from './chatHistoryWindow'
+import { INITIAL_PAGE } from './chatMessageWindow'
+
+/** Retry the conversation's read owner, including its live cursor; a closed chat still uses a bounded page read. */
+export async function refreshConversationWindow(options: {
+  chatId: string; userId: string; revalidating: Set<string>
+  track: (chatId: string, read: Promise<[MessageItem[], Record<string, number>]>) => Promise<[MessageItem[], Record<string, number>]>
+  commit: (rows: MessageItem[], reads: Record<string, number>) => void
+}): Promise<void> {
+  const { chatId, userId, revalidating, track, commit } = options
+  const reopening = reopenConversation(userId, chatId)
+  if (reopening) return reopening
+  revalidating.add(chatId)
+  try {
+    const [rows, reads] = await track(chatId, Promise.all([
+      chatService.getMessages(chatId, userId, 'initialLoad', INITIAL_PAGE),
+      chatService.getOtherMembersReadSeqs(chatId, userId),
+    ]))
+    commit(rows, reads)
+  } finally { revalidating.delete(chatId) }
+}
 
 export function useChatWindowCache(accountId?: string | null) {
   const cache = useMemo(() => new ChatWindowCache(accountId), [accountId])

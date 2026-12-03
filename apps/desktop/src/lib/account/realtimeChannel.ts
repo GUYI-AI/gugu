@@ -221,9 +221,9 @@ function createPrivateTopicPhysicalChannel(bus: PrivateTopicBus): ManagedRealtim
   const channel = dataClient.channel(topic, { config: { private: true, broadcast: { self: false, ack: true } } })
   bus.channel = channel
   // @@@shared-user-event-bus - Supabase channels do not expose per-callback off; keep one wildcard physical channel and dispatch into removable app listeners.
-  channel.on('broadcast', { event: '*' }, (payload: { event?: string; payload?: unknown }) => {
-    const eventName = typeof payload?.event === 'string' ? payload.event : ''
-    if (!eventName) return
+  channel.on('broadcast', { event: '*' }, (payload: { event?: string; payload?: unknown } | null | undefined) => {
+    if (typeof payload?.event !== 'string' || !payload.event) return
+    const eventName = payload.event
     // Listeners receive the event's inner payload, matching the old per-event channel callbacks.
     const eventPayload = Object.prototype.hasOwnProperty.call(payload, 'payload') ? payload.payload : payload
     if (SHOULD_RECORD_REALTIME_BROADCAST_DEBUG) {
@@ -266,38 +266,6 @@ export function subscribeAuthenticatedRealtimeChannel(
   return channel
 }
 
-function onRegistrySubscribeStatus(id: string, current: InternalRealtimeChannelRegistryEntry,
-  channel: ManagedRealtimeChannel, status: string, error?: Error): void {
-  const active = registry.get(id)
-  if (!active || active.channel !== channel) return
-  clearSubscribeWatchdog(id)
-  active.onStatus(status, error)
-  if (status === 'SUBSCRIBED' || String(status).endsWith('.SUBSCRIBED')) {
-    clearReconnectTimer(id)
-    const subscribed = registry.get(id)
-    if (subscribed) {
-      subscribed.reconnectAttempt = 0
-      // @@@stale-subscription-watchdog (#840) - reset lastEventAt on (re)subscribe so the
-      // stale watchdog gives the fresh subscription a full grace period.
-      subscribed.lastEventAt = Date.now()
-    }
-    setRegistryStatus(id, 'subscribed')
-    subscribed?.onSubscribed()
-    return
-  }
-  if (error) {
-    setRegistryStatus(id, 'error', errorMessage(error))
-    console.error(`[Realtime] ${current.label} subscribe error`, error)
-  }
-  if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') {
-    const latestStatus = registry.get(id)?.status
-    if (status === 'CLOSED' && (latestStatus === 'reconnecting' || latestStatus === 'closed')) return
-    setRegistryStatus(id, 'error', status)
-    console.error(`[Realtime] ${current.label} subscribe status: ${status}`)
-    scheduleReconnect(id)
-  }
-}
-
 function subscribeRegistryEntry(id: string, pendingStatus: RealtimeChannelStatus): void {
   const entry = registry.get(id)
   if (!entry) return
@@ -310,16 +278,40 @@ function subscribeRegistryEntry(id: string, pendingStatus: RealtimeChannelStatus
       setRegistryStatus(id, 'subscribing')
       const channel = current.channel
       startSubscribeWatchdog(id, channel)
-      const handleSubscribeStatus = (status: string, error?: Error) =>
-        onRegistrySubscribeStatus(id, current, channel, status, error)
+      const handleSubscribeStatus = (status: string, error?: Error) => {
+        const active = registry.get(id)
+        if (!active || active.channel !== channel) return
+        clearSubscribeWatchdog(id)
+        active.onStatus(status, error)
+        if (status === 'SUBSCRIBED' || String(status).endsWith('.SUBSCRIBED')) {
+          clearReconnectTimer(id)
+          const subscribed = registry.get(id)
+          if (subscribed) {
+            subscribed.reconnectAttempt = 0
+            // @@@stale-subscription-watchdog (#840) - reset lastEventAt on (re)subscribe so the
+            // stale watchdog gives the fresh subscription a full grace period.
+            subscribed.lastEventAt = Date.now()
+          }
+          setRegistryStatus(id, 'subscribed')
+          subscribed?.onSubscribed()
+          return
+        }
+        if (error) {
+          setRegistryStatus(id, 'error', errorMessage(error))
+          console.error(`[Realtime] ${current.label} subscribe error`, error)
+        }
+        if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') {
+          const latestStatus = registry.get(id)?.status
+          if (status === 'CLOSED' && (latestStatus === 'reconnecting' || latestStatus === 'closed')) return
+          setRegistryStatus(id, 'error', status)
+          console.error(`[Realtime] ${current.label} subscribe status: ${status}`)
+          scheduleReconnect(id)
+        }
+      }
       const subscribing = registry.get(id)
       if (subscribing) subscribing.debugEmitStatus = handleSubscribeStatus
-      // @@@stale-subscription-watchdog (#840) - layer-owned wildcard listener bumps lastEventAt on
-      // EVERY received broadcast (all channels, all builds), so runStaleSubscriptionCheck only
-      // reconnects genuinely-stalled channels. Without this, lastEventAt was bumped only on
-      // (re)subscribe in prod (recordRealtimeChannelBroadcast is DEV-only + event-bus-only) → every
-      // channel looked stale after STALE_SUBSCRIPTION_MS and churn-reconnected even while healthy.
-      // Coexists with callers' own specific-event listeners (Supabase fans out to all matching binds).
+      // @@@stale-subscription-watchdog (#840): count every broadcast, in all builds, to avoid
+      // reconnecting healthy channels. Supabase also dispatches to callers' event listeners.
       channel.on('broadcast', { event: '*' }, () => markRealtimeChannelEvent(channel))
       channel.subscribe(handleSubscribeStatus)
     })
@@ -502,7 +494,7 @@ function recordRealtimeChannelBroadcast(
 
 function stringifyRealtimePayloadForDebug(payload: unknown): string {
   try {
-    return JSON.stringify(payload) ?? 'null'
+    return (JSON.stringify(payload) as string | undefined) ?? 'null'
   } catch (error) {
     return `[unserializable:${errorMessage(error)}]`
   }

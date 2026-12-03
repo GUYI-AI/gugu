@@ -53,7 +53,7 @@ export function PhoneSkillsManager({ deviceId, sessionId, busy, onClose }: { dev
   const [saving, setSaving] = useState(false)
   const [importing, setImporting] = useState(false)
   const [actionError, setError] = useState<string | null>(null)
-  const error = actionError ?? (reading.state === 'error' ? reading.error.message : reading.state === 'value' && reading.error ? reading.error.message : null)
+  const error = actionError ?? (loading ? null : reading.error && reading.error.message)
   const [discard, setDiscard] = useState<'close' | 'reload' | null>(null)
   const fileInput = useRef<HTMLInputElement>(null)
   const alive = useRef(true)
@@ -77,8 +77,7 @@ export function PhoneSkillsManager({ deviceId, sessionId, busy, onClose }: { dev
     setSaving(true); setError(null)
     const entry = phoneSessionSkills.at(deviceId, sessionId)
     try {
-      const value = await savePhoneSessionSkills(deviceId, sessionId, edited?.base ?? loaded.revision, draft)
-      entry.set(value)
+      entry.set(await savePhoneSessionSkills(deviceId, sessionId, edited?.base ?? loaded.revision, draft))
       if (!alive.current) return
       setEdited(null); onClose()
     } catch (cause) { if (alive.current) setError(cause instanceof Error ? cause.message : String(cause)) }

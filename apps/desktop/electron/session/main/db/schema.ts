@@ -17,10 +17,10 @@ import {
 } from '@shared/core/automations/config';
 import { sessionConfig } from '@shared/core/sessions/session-config';
 import { linkedIssue } from '@shared/core/linked-issue';
-import { providerAccountMeta } from '@shared/core/provider-accounts/provider-account-meta';
+import { providerAccountMeta } from '@main/core/provider-accounts/provider-account-meta';
 import type { TerminalShellId } from '@shared/core/terminals/terminal-settings';
 import { workspaceConfig } from '@shared/core/workspaces/workspace-config';
-import { workspaceProviderData } from '@shared/core/workspaces/workspace-provider-data';
+import { workspaceProviderData } from '@main/core/workspaces/workspace-provider-data';
 import type { Hold } from '@gugu/core/local/session-life/types';
 
 /** Durable local IM rows. Their original body is never part of the disposable search schema. */

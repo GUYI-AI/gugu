@@ -67,6 +67,7 @@ export default {
   "confirmations": {
     "archiveAgent": "归档 Agent「{{name}}」？保留对话历史、文件和配置。",
     "archiveAgentNoTask": "该 Agent 已不在任何设备上运行，此操作仅将其移出群聊和联系人。",
+    "archiveRetiredAssistant": "该助理已退役。归档将保留身份、群席位和联系人关系。",
     "deleteAgent": "归档 Agent",
     "deleteContact": "删除联系人「{{name}}」？删除后将解除好友关系。",
     "dissolveGroup": "解散后所有成员将退出，确认解散群聊？",

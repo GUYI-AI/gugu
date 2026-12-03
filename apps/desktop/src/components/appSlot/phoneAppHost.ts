@@ -6,7 +6,7 @@ import { findContentMenuItem } from '../../session/shared/content-context-menu'
 import { hostCatalog } from '../../../shared/host-localization'
 import { FALLBACK_LOCALE, matchSupportedLocale } from '../../../shared/locale'
 import { guguLink, linkTargetOf } from '@gugu/core/shared/ui/guguLink'
-import type { ExtensionHostAction } from '../../session/shared/extensions/host-actions'
+import type { AppHostAction } from '../../session/shared/extensions/host-actions'
 import { platform } from '../../platform'
 import { AppFileError, rosterMoved, type ChatFileRef, type FileSurface, type MemberChange } from '../../session/shared/extensions/app-files-core'
 import { chatSelectionPills, dispatchFromApp } from '../../session/shared/extensions/app-send-core'
@@ -48,7 +48,7 @@ import { appFrameChannel } from './appOrigin'
 import { PHONE_CAPABILITIES, phoneApps } from './phoneApps'
 import { cachedPhoneAgents, phoneDispatch } from './phoneDispatch'
 import { onPhoneAppState, phoneAppState } from './phoneAppState'
-import { subscribeDeviceSessions } from '../../session/shared/remote-sessions/session-directory'
+import { subscribeDeviceSessions } from '../../session/renderer/lib/remote-sessions/session-directory'
 import { callOnComputer } from './phoneProgramCall'
 import { isImplicitSessionHomeProjectId } from '../../session/shared/core/projects/session-home-project'
 import { accountProjectsStore } from '../../session/renderer/features/projects/stores/account-projects-store'
@@ -301,14 +301,14 @@ export function hostAppFrame(
       refused('unsupported', 'A phone binds no App to a conversation')
     }
     // A chat folder's file of this frame as its pill names it, read once per file; a computer's file is not this phone's.
-    const chatFileName = async (ref: AppFileMenu['ref'], version?: number): Promise<FileReference | null> => {
+    const chatFileName = async (ref: AppFileMenu['ref']): Promise<FileReference | null> => {
       const filesChat = 'workspace' in ref ? null : ref.chat ?? chat?.id
       if (!filesChat) return null
       const named = selectionNames.get(hosted) ?? new Map<string, FileReference | null>()
       selectionNames.set(hosted, named)
-      const key = JSON.stringify([ref, version ?? null])
+      const key = JSON.stringify(ref)
       if (!named.has(key)) {
-        const [pill] = await chatSelectionPills(sendPlatform, filesChat, [{ file: ref, ...(version === undefined ? {} : { version }) }])
+        const [pill] = await chatSelectionPills(sendPlatform, filesChat, [{ file: ref }])
         named.set(key, pill ? { name: pill.label, target: pill.target } : null)
       }
       return named.get(key) ?? null
@@ -334,8 +334,8 @@ export function hostAppFrame(
       }
       case 'openLink': {
         // The page's own action, as its `openChatFile` is: what it opens shows where the page is (its chat, its tab).
-        const asker = (action: ExtensionHostAction) => import('../../session/renderer/features/extensions/host-action-handlers')
-          .then(({ applyExtensionHostAction }) => applyExtensionHostAction({ origin: { pageId: null, extensionId: hosted.binding.extensionId, sessionId: null, tabId: hosted.binding.tabId, chatId: hosted.binding.chatId }, action }))
+        const asker = (action: AppHostAction) => import('../../session/renderer/features/apps/host-action-handlers')
+          .then(({ applyAppHostAction }) => applyAppHostAction({ origin: { pageId: null, extensionId: hosted.binding.extensionId, sessionId: null, tabId: hosted.binding.tabId, chatId: hosted.binding.chatId }, action }))
         const result = await openPhoneLink(typeof args.url === 'string' ? args.url : '', undefined, asker)
         if (result.kind !== 'opened') refused(result.kind === 'failed' ? 'failed' : 'invalid', result.kind === 'failed' ? result.detail ?? result.reason : 'Only gugu resource links open here')
         return undefined
@@ -435,7 +435,7 @@ export function hostAppFrame(
         const pressed = parseSelectionAction(args)
         const conversation = selectionConversationOf({ session: session?.id, chat: hosted.binding.chatId })
         if (conversation?.kind !== 'chat' || !('workspace' in pressed.file ? null : pressed.file.chat ?? chat?.id)) refused('denied', 'This page\'s selection has no chat to go to')
-        const file = await chatFileName(pressed.file, pressed.version)
+        const file = await chatFileName(pressed.file)
         if (!file) refused('not-found', 'This file is not in this chat')
         const { runFileSelection } = await import('../../session/renderer/features/sessions/annotations/file-selection-overlay')
         runFileSelection(hosted.frame, null, { webContentsId: 0, action: pressed.action, conversation, file, pick: pressed.pick, rect: pressed.rect, viewport: pressed.viewport })
@@ -522,7 +522,7 @@ export function hostAppFrame(
       case 'filesClose':
         return Promise.resolve(files.close(surface(), args as never))
       case 'filesRead':
-        return files.read(surface(), { ref: { ...chatRef(args.ref), version: (args.ref as { version?: number })?.version }, offset: Number(args.offset), length: Number(args.length) })
+        return files.read(surface(), { ref: { ...chatRef(args.ref), updatedAt: (args.ref as { updatedAt?: string })?.updatedAt }, offset: Number(args.offset), length: Number(args.length) })
       case 'filesList':
         return files.groupFiles(chatPlace(args.place), chatListOptionsOf(args, true))
       case 'filesSearch':
@@ -539,7 +539,7 @@ export function hostAppFrame(
         const appItems = appMenuEntries(menu.items, (id) => { answer = id })
         // API 68 (@@@file-content-menu): the host's file menu for the frame's file, the App's rows after it, as on a computer.
         const conversation = selectionConversationOf({ session: session?.id, chat: hosted.binding.chatId })
-        const items = menu.file ? appFileMenuItems(menu.file, { conversation: conversation?.kind === 'chat' ? conversation : null, file: await chatFileName(menu.file.ref, menu.file.version) },
+        const items = menu.file ? appFileMenuItems(menu.file, { conversation: conversation?.kind === 'chat' ? conversation : null, file: await chatFileName(menu.file.ref) },
           hostCatalog(matchSupportedLocale(hosted.binding.locale) ?? FALLBACK_LOCALE), {
             copy: (text) => platform.writeClipboardText(text),
             ask: async (ask) => (await import('../../session/renderer/features/sessions/annotations/file-selection-overlay')).runAppFileMenu(ask, { guest: frame, container: null, x: menu.x, y: menu.y }),
@@ -566,24 +566,21 @@ export function hostAppFrame(
       case 'filesRemove':
         return files.remove(surface(), { ref: chatRef(args.ref) })
       case 'filesReplace':
-        return files.replace(surface(), { ref: chatRef(args.ref), file: args.file as AppFileUpload,
-          expectedUpdatedAt: (args.expectedUpdatedAt ?? null) as string | null, expectedVersion: (args.expectedVersion ?? null) as number | null })
+        return files.replace(surface(), { ref: chatRef(args.ref), file: args.file as AppFileUpload, expectedUpdatedAt: args.expectedUpdatedAt })
       case 'filesCanDelete':
         return files.canDelete(surface(), { refs: (Array.isArray(args.refs) ? args.refs : []).map(chatRef) })
-      case 'filesVersions':
-        return files.versions(surface(), { ref: chatRef(args.ref) })
-      case 'filesReadVersion':
-        return files.readVersion(surface(), { ref: chatRef(args.ref), n: Number(args.n) })
+      case 'filesCopy':
+        return files.copy(surface(), { ref: chatRef(args.ref), name: args.name, folder: args.folder })
       case 'filesWatch':
         return answerPhoneAppFileWatch(args, currentWatches, readFiles)
       case 'filesUpload': {
         const chatId = chatPlace(args.place)
         if (args.pick === true) {
           // Opened now, in this very turn: the picker needs the person's activation.
-          return pickFiles().then((picked) => (picked.length === 0 ? [] : files.upload(chatId, picked, { sourceMessageIds: args.sourceMessageIds, folder: args.folder, keep: args.keep })))
+          return pickFiles().then((picked) => (picked.length === 0 ? [] : files.upload(chatId, picked, { sourceMessageIds: args.sourceMessageIds, folder: args.folder, keep: args.keep, readOnly: args.readOnly })))
         }
         if (!Array.isArray(args.files)) refused('invalid', 'files.upload takes files, or none to pick')
-        return files.upload(chatId, args.files as AppFileUpload[], { sourceMessageIds: args.sourceMessageIds, folder: args.folder, keep: args.keep })
+        return files.upload(chatId, args.files as AppFileUpload[], { sourceMessageIds: args.sourceMessageIds, folder: args.folder, keep: args.keep, readOnly: args.readOnly })
       }
       case 'filesForward':
         // The shell's forward page (ChatFileForwardHost), as main's relay brings it up on the desktop.

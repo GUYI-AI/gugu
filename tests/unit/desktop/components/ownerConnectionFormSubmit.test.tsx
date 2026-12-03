@@ -15,8 +15,8 @@ const fixture = vi.hoisted(() => ({ bridge: {} as Record<string,unknown>,notify:
   platform: { saveCredential: vi.fn(),list: vi.fn(),beginOAuth: vi.fn(),oauthStatus: vi.fn(),cancelOAuth: vi.fn() } }))
 vi.mock('@/lib/notices',() => ({ notify: fixture.notify }))
 vi.mock('@/lib/connectionBridge',() => ({ connectionBridge: () => fixture.bridge }))
-vi.mock('@/lib/platformIntegrations',() => ({ rendererPlatformIntegrationsClient: () => fixture.platform }))
-vi.mock('@/lib/openAuthorizationLink',() => ({ openAuthorizationLink: vi.fn() }))
+vi.mock('@/lib/devices/platformIntegrations',() => ({ rendererPlatformIntegrationsClient: () => fixture.platform }))
+vi.mock('@/lib/account/openAuthorizationLink',() => ({ openAuthorizationLink: vi.fn() }))
 
 import type { LibraryHost } from '@/session/renderer/features/library/library-host'
 import { LOCAL_LIBRARY_HOST,LibraryHostProvider } from '@/session/renderer/features/library/library-host'

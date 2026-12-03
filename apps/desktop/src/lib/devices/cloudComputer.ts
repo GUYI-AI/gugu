@@ -16,7 +16,7 @@ import type { Device } from '@gugu/core/shared/types/chat'
 import { serverNow } from '@gugu/core/shared/serverClock'
 import { rendererCloudComputerClient } from '../cloudComputerClient'
 import { rendererLogger } from '../log'
-import { onAccountChange, refreshFailure, replica, useReplica, type Reading } from '../replica'
+import { onAccountChange, replica, useReplica, type Reading } from '../replica'
 import { createSelectStore, patch, useSelect } from '../selectStore'
 import { anySignal } from '@gugu/core/shared/anySignal'
 import { readCachedDevices } from '../../store/devicesCache'
@@ -105,12 +105,6 @@ export function useCloudComputer(): Reading<CloudComputerState> {
 /** 读到的那份管家快照;还没读到、读不到、或没有云电脑这项服务 = null(调用方据此不补「收回着 / 醒着」)。 */
 export function cloudSnapshotOf(reading: Reading<CloudComputerState>): CloudComputerSnapshot | null {
   return reading.state === 'value' && reading.value.available ? reading.value.snapshot : null
-}
-
-/** 最近一次问管家没问到是哪一类(问到了 = null;原文进日志)。 */
-export function cloudFailureOf(reading: Reading<CloudComputerState>): CloudComputerFailureKind | null {
-  const failure = refreshFailure(reading)
-  return failure ? cloudComputerFailureKind(failure) : null
 }
 
 /** 叫醒被管家拒了的那几台(按设备记,属于这个账号):醒不来,❌ 当「收回着、有事自己醒」;只在快照仍是那台 asleep 时算数。 */

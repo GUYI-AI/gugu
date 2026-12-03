@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { promptAttachmentSchema } from './attachments';
-import { promptFileSchema } from './turn-files';
+import { turnFileSchema } from './turn-files';
 import { turnAnnotationSchema } from './turn-annotations';
 export type { PromptAttachment } from './attachments';
 
@@ -10,7 +10,7 @@ export const promptInputSchema = z.object({
   clientMessageId: z.string().min(1).optional(),
   hiddenContext: z.string().optional(),
   attachments: z.array(promptAttachmentSchema).optional(),
-  files: z.array(promptFileSchema).optional(),
+  files: z.array(turnFileSchema).optional(),
   /** Comments left on what the person was looking at; shown as cards, sent to the agent as their promptText. */
   annotations: z.array(turnAnnotationSchema).optional(),
   /**

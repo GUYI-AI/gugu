@@ -1,7 +1,3 @@
-// The cross-machine requester and sessions, and the agent device-action caller built on them, split out of main.ts.
-// Each is built on its first use and kept. main.ts keeps crossMachine and deviceActionCaller as function declarations
-// that build the deps and call these each time, so the first call builds the object at the same moment as before and
-// every later call returns that same object.
 import { app } from 'electron'
 import { listDevices, type DeviceTableClient, type RuntimeAuth, type RuntimeAuthProvider } from '@gugu/core'
 import { createDeviceActionCaller, type DeviceActionCaller } from '@gugu/core/cloud/deviceActionCaller'
@@ -23,6 +19,9 @@ import type { TunnelMachines } from './server/tunnel-machines'
 type EmdashBridgeModule = typeof import('./sessionpage/emdash-main-bridge')
 type DeviceRpcRequester = ReturnType<typeof createDeviceRpcRequester>
 
+const cloudComputerError = (error: unknown): string =>
+  String((error as { message?: unknown } | null | undefined)?.message ?? error)
+
 /** Direct-link routing follows the account's mappings even when the link is temporarily down. */
 export async function linkReachesDevice(deviceId: string, deps: {
   requireAuth: () => Promise<RuntimeAuth>
@@ -35,40 +34,29 @@ export async function linkReachesDevice(deviceId: string, deps: {
     || !!deps.tunnelMachines()?.linkMachine(deviceId)
 }
 
-/** What deviceActionCaller reads from main.ts. */
 export interface DeviceActionCallerDeps {
-  /** main.ts `function crossMachine`: the cross-machine sessions below, built on first use. */
   crossMachine: () => CrossMachineSessions
   desktopAuthProvider: () => RuntimeAuthProvider
   localDeviceId: () => Promise<string | null>
   deviceActionsRuntime: () => DeviceActionsRuntime
-  /** main.ts `let crossMachineRequester`, set by crossMachine(): read on each remote call, not when the caller is built. */
   crossMachineRequester: () => DeviceRpcRequester | null
 }
 
-/** What crossMachine reads from and writes to main.ts. */
 export interface CrossMachineDeps {
   requireAuth: () => Promise<RuntimeAuth>
-  /** main.ts `let sshLinks`: read each time a pipe opens, at the same two points as before. */
   sshLinks: () => ReturnType<typeof registerSshLinkIpc> | null
   linkReaches: (deviceId: string) => Promise<boolean>
-  /** main.ts `let emdashBridge`: read on each device event. */
   emdashBridge: () => EmdashBridgeModule | null
-  /** main.ts `let crossMachineRequester`, which the rest of main.ts reads. */
   setCrossMachineRequester: (requester: DeviceRpcRequester) => void
   localDeviceId: () => Promise<string | null>
   loadEmdashBridge: () => EmdashBridgeModule | null
   cloudComputerClient: () => Promise<CloudComputerClient | null>
 }
 
-// Only this file reads or writes these two; they were main.ts lets until this split.
 let crossMachineSessions: CrossMachineSessions | null = null
 let deviceActionCallerInstance: DeviceActionCaller | null = null
 
-/**
- * Agent native actions stay on this computer; other devices are discovery-only.
- * Local calls go directly to this host. Receiver-side rejection also protects against remote RPC bypasses.
- */
+// Discover other devices, but route this device's actions directly to its native host.
 export function sharedDeviceActionCaller(deps: DeviceActionCallerDeps): DeviceActionCaller {
   if (deviceActionCallerInstance) return deviceActionCallerInstance
   const { crossMachine, desktopAuthProvider, localDeviceId, deviceActionsRuntime, crossMachineRequester } = deps
@@ -78,24 +66,18 @@ export function sharedDeviceActionCaller(deps: DeviceActionCallerDeps): DeviceAc
       const auth = await desktopAuthProvider().getAuth()
       if (!auth?.accessToken || !auth.userId) throw new Error('this machine is not signed in to 咕咕')
       const thisId = await localDeviceId()
-      // Native discovery needs every endpoint's full action manifest; the UI device list carries summaries only.
-      // Physical machine grouping is shared with the UI by createDeviceActionCaller.
+      // Native discovery needs the full action manifest; the UI device list carries summaries.
       const { data, error } = await makeIdentityClient(auth.accessToken)
         .from('gugu_devices')
         .select('device_id, machine_id, label, platform, status, last_seen_at, capabilities')
         .eq('user_id', auth.userId)
       if (error) throw new Error(`list devices failed: ${error.message}`)
       return ((data ?? []) as Array<{ device_id: string; machine_id: string | null; label: string | null; platform: string | null; status: string; last_seen_at: string | null; capabilities: Record<string, unknown> | null }>)
-        .map((d) => ({
-          device_id: d.device_id,
-          machine_id: d.machine_id,
-          label: d.label ?? d.device_id,
-          platform: d.platform,
-          online: d.status === 'online',
-          last_seen_at: d.last_seen_at,
-          host_kind: d.capabilities?.host_kind,
-          actions: d.capabilities?.actions,
-          this_machine: d.device_id === thisId,
+        .map(({ device_id, machine_id, label, platform, status, last_seen_at, capabilities }) => ({
+          device_id, machine_id, label: label ?? device_id, platform, last_seen_at,
+          online: status === 'online',
+          host_kind: capabilities?.host_kind, actions: capabilities?.actions,
+          this_machine: device_id === thisId,
         }))
     },
     rpc: async (deviceId, type, payload, options) => {
@@ -118,13 +100,13 @@ export function sharedCrossMachineSessions(deps: CrossMachineDeps): CrossMachine
     requireAuth, sshLinks, linkReaches, emdashBridge, setCrossMachineRequester, localDeviceId, loadEmdashBridge,
     cloudComputerClient,
   } = deps
+  const userId = async () => (await requireAuth()).userId
   const requester = createDeviceRpcRequester({
-    userId: async () => (await requireAuth()).userId,
+    userId,
     openPipe: async (deviceId, handlers) => (sshLinks() && await linkReaches(deviceId)
       ? openSshDeviceRpcPipe(sshLinks()!, deviceId, handlers)
-      : openCloudDeviceRpcPipe({ supabase, deviceId, userId: async () => (await requireAuth()).userId, ...handlers })),
-    // #7199 第二步:设备推回来的「还在跑」与结果。「收到」之后管道本来就留着(只有超时且没有在途请求才拆),
-    // 拆了也无妨:重发同一个 call_id 会重开管道,设备每 5 秒重推结果。
+      : openCloudDeviceRpcPipe({ supabase, deviceId, userId, ...handlers })),
+    // #7199 Keep the result channel while calls are in flight. Reusing the call id can reopen a closed channel because the device republishes the result every 5 s.
     onEvent: (deviceId, payload) => {
       // #1607 node 5: a picture of an App projection this computer watches there.
       if (emdashBridge()?.projectionRemoteEvent(deviceId, payload)) return
@@ -161,15 +143,15 @@ export function sharedCrossMachineSessions(deps: CrossMachineDeps): CrossMachine
       if (!bridge) throw new Error('Project registry is unavailable')
       await bridge.assertOutboundProjectIds(action)
     },
-    // #7199 云电脑管家:地址同渲染层(开发实例的 GUGU_CLOUD_COMPUTER_URL,否则这套库的云端函数),带这台桌面登着的用户 JWT。
+    // #7199 Share the renderer's cloud-computer manager address; development may override it. Use the signed-in account's token.
     cloudComputerState: async () => {
       try {
         const client = await cloudComputerClient()
         return client ? await client.state() : null
       } catch (error) {
-        // 此环境未配置可选云电脑服务(云端函数还没配管家,503 not_open):和没配地址一样 = 没有云电脑这回事。
+        // A 503 not_open from the manager means this environment has no optional cloud computer service.
         if (isCloudComputerNotOpen(error)) return null
-        createLogger('cloud-computer').warn({ err: String((error as Error)?.message ?? error) }, 'cloud computer state unavailable')
+        createLogger('cloud-computer').warn({ err: cloudComputerError(error) }, 'cloud computer state unavailable')
         throw error
       }
     },
@@ -177,11 +159,12 @@ export function sharedCrossMachineSessions(deps: CrossMachineDeps): CrossMachine
       signal?.throwIfAborted()
       const client = await cloudComputerClient()
       if (!client) return false
-      // 先认它是不是这个账号的云电脑:问不到管家 = 不知道 ⇒ 照普通离线说(❌ 把一台离线的笔记本说成「云电脑醒不来」)。
+      // Wake only the confirmed cloud computer. Manager errors leave this device plainly offline;
+      // misclassifying an offline laptop here would tell the person its wake failed.
       try {
         if ((await client.state(signal)).deviceId !== deviceId) return false
       } catch (error) {
-        createLogger('cloud-computer').warn({ deviceId, err: String((error as Error)?.message ?? error) }, 'cloud computer state unavailable; treating the device as plainly offline')
+        createLogger('cloud-computer').warn({ deviceId, err: cloudComputerError(error) }, 'cloud computer state unavailable; treating the device as plainly offline')
         return false
       }
       const auth = await requireAuth()
@@ -208,29 +191,25 @@ interface CrossMachineSessionHostDeps {
 
 export function installCrossMachineSessionHost(deps: CrossMachineSessionHostDeps): void {
   const { emdash, readAuth, crossMachine, localSessionPeers, ensureSessionpageSessionReady } = deps
-  // 别的机器交过来的 session 动作:名录在宿主这一侧,其余交给会话页编排 —— 都与本机工具同一份实现。
   emdash.setAgentSessionHost(async (name, caller, action) => {
     const auth = await readAuth().catch(() => null)
     if (!auth?.accessToken || !auth.userId) throw new CrossMachineError('host_not_signed_in', 'that machine is not signed in to 咕咕')
     const signal = new AbortController().signal
     return crossMachine().answer(name, caller, action, {
       peers: (sessionId) => localSessionPeers(emdash, auth, sessionId),
-      // app_install { device } from another machine: installed here the way a card's package is — fetched and checked
-      // here (L4 10-02); the same dispatcher as this machine's app_*. D-31: that machine asks the person, as its agent's
-      // approval — `consent` says hand back the ask, or install the bytes they agreed to.
-      // #7290 A folder of the owner's from that machine comes over this channel part by part, then installs as a folder;
-      // a card by its message.
+      // Install cards or transferred folders through the same consent dispatcher as local Apps.
+      // #7290 L4 10-02: check the package at the destination. D-31 The agent's source session asks the person, while the destination installs only the approved bytes.
       run: (caller, action) => action.action === 'app_manage'
         ? emdash.runEmdashExtensionAction({ ...action, action: 'manage', consent: action.consent ?? { kind: 'return' } })
         : action.action === 'app_install'
           ? emdash.runEmdashExtensionAction(appInstallFrom(caller.deviceId, action))
           : emdash.runRemoteSessionAction(caller, action as never, signal),
       app: (caller, action) => emdash.answerAppMessage(caller, action),
-      appSpawn: (caller, action) => emdash.spawnAgentForExtension({ extensionId: caller.extensionId, extensionName: caller.extensionName, prompt: action.prompt, ...action.spawn }),
+      appSpawn: (caller, action) => emdash.spawnAgentForApp({ extensionId: caller.extensionId, extensionName: caller.extensionName, prompt: action.prompt, ...action.spawn }),
       appCall: (caller, action) => emdash.answerAppCall(caller, action),
     })
   })
-  // 归档「连同子会话」跨机器(owner 2026-10-01「一起收」):人点的与 agent 的同一个动作,都经这里到别的机器。
+  // Owner 2026-10-01「一起收」: a person and an agent use the same cross-machine action when archiving with children.
   emdash.setOtherMachines({
     devices: () => crossMachine().devices(),
     isThisDevice: (deviceId) => crossMachine().isThisDevice(deviceId),
@@ -246,7 +225,7 @@ export function installCrossMachineSessionHost(deps: CrossMachineSessionHostDeps
       return listAccountProjects(makeIdentityClient(auth.accessToken) as unknown as AccountProjectsRpcClient)
     },
   })
-  // 打开会话只有一条路(gugu-links.openLink):agent 的会话先看本机映射,再到它所在的机器上找;本机会话打开前先做平台恢复。
+  // Prefer a local session mapping and recover its platform credentials before opening.
   emdash.setSessionOpening({
     agentSession: async (agentId, deviceId) => {
       const here = await readSessionpageOpenTarget(agentId)

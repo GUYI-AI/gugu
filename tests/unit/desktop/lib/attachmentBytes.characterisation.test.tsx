@@ -158,7 +158,7 @@ it('joins a shown read and keeps its bytes only after acknowledgement', async ()
   expect(files.keep).toHaveBeenCalledWith(fullKey(file.reader.accountId, revision.sha256!), blob)
 })
 
-it('evicts the copy and remembered version when the shown read loses access', async () => {
+it('evicts the copy and the remembered file when the shown read loses access', async () => {
   const file = handle()
   const server = Promise.withResolvers<void>()
   files.resolve.mockResolvedValue(file)
@@ -171,6 +171,19 @@ it('evicts the copy and remembered version when the shown read loses access', as
   expect(files.cache.delete).toHaveBeenCalledWith(fullKey(file.reader.accountId, revision.sha256!))
   expect(files.cache.delete).toHaveBeenCalledWith(expect.stringContaining('/source/attachment%3Aphoto'))
   expect(files.keep).not.toHaveBeenCalled()
+})
+
+it('forgets what was known of a folder file whose content moved on, under the item and the source', async () => {
+  const file = handle()
+  const server = Promise.withResolvers<void>()
+  files.resolve.mockResolvedValue({ ...file, revision: { ...revision, item_id: 'doc' } })
+  files.shown.mockResolvedValue({ blob, acknowledged: server.promise })
+  const bytes = await attachmentBytes({ kind: 'item', itemId: 'doc' }, 'shown')
+  if (bytes.status !== 'ready') throw new Error('Expected bytes before acknowledgement')
+  const moved = new FileReadRevokedError('revision')
+  server.reject(moved)
+  await expect(bytes.acknowledged).rejects.toBe(moved)
+  expect(files.cache.delete).toHaveBeenCalledWith(expect.stringContaining('/source/item%3Adoc'))
 })
 
 it('maps missing objects and failed uploads to the public statuses', async () => {
@@ -209,7 +222,7 @@ it('defers an offscreen read and revokes only the owned URL after unmounting', a
   expect(revoke).toHaveBeenCalledExactlyOnceWith('blob:owned-photo')
 })
 
-it('keeps the sending preview until its replacement decodes and never revokes the sender URL', async () => {
+it.each(['shown', 'unmounted'] as const)('keeps ownership when a decoding replacement is %s', async outcome => {
   const decoding = Promise.withResolvers<void>()
   const decode = vi.fn(() => decoding.promise)
   const revoke = vi.fn()
@@ -223,16 +236,25 @@ it('keeps the sending preview until its replacement decodes and never revokes th
   })
   const harness = createReactHarness()
   files.kept.mockResolvedValue(blob)
+  let mounted = true
   try {
     await harness.render(<View file={{ kind: 'url', url: 'blob:sender' }} />)
     expect(harness.container.textContent).toBe('blob:sender')
     await harness.render(<View given={metadata} />)
     expect(decode).toHaveBeenCalledOnce()
     expect(harness.container.textContent).toBe('blob:sender')
+    if (outcome === 'unmounted') {
+      harness.cleanup()
+      mounted = false
+    }
+    expect(revoke).not.toHaveBeenCalled()
     await act(async () => { decoding.resolve() })
-    expect(harness.container.textContent).toBe('blob:replacement')
+    if (mounted) {
+      expect(harness.container.textContent).toBe('blob:replacement')
+      expect(revoke).not.toHaveBeenCalled()
+    }
   } finally {
-    harness.cleanup()
+    if (mounted) harness.cleanup()
   }
   expect(revoke).toHaveBeenCalledExactlyOnceWith('blob:replacement')
 })

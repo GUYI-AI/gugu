@@ -1,11 +1,11 @@
-import { useState, type Dispatch, type SetStateAction } from 'react';
+import { useState } from 'react';
 import type { ManagedAgentVersions } from '@shared/core/agents/managed-versions';
 import { SettingsRow } from '@/components/settings/SettingsPrimitives';
 import { replicaAccount, useReplica, retryOf } from '@/lib/replica';
 import { messageForUser } from '@/lib/userFacingError';
 import { rendererLogger } from '@/lib/log';
 import { useLibraryHost } from '@renderer/features/library/library-host';
-import { useSessionMessages, type SessionTranslate } from '@renderer/localization/use-session-messages';
+import { useSessionMessages } from '@renderer/localization/use-session-messages';
 import { useConfirm } from '@renderer/lib/modal/modal-surface';
 import { toast } from '@renderer/lib/hooks/use-toast';
 import { Button } from '@renderer/lib/ui/button';
@@ -27,47 +27,6 @@ export function ManagedVersionsRow({ agentId, name, disabled }: { agentId: strin
   return <KnownManagedVersionsRow agentId={agentId} name={name} disabled={disabled} data={reading.value} readFailed={!!reading.error} retry={retryOf(reading)} />;
 }
 
-function requestVersionCleanup({
-  agentId, name, deviceId, chosen, readFailed, confirm, setBusy, setSelected, setOpen, translate,
-}: {
-  agentId: string;
-  name: string;
-  deviceId: string | null;
-  chosen: readonly string[];
-  readFailed: boolean;
-  confirm: ReturnType<typeof useConfirm>;
-  setBusy: (busy: boolean) => void;
-  setSelected: Dispatch<SetStateAction<string[]>>;
-  setOpen: (open: boolean) => void;
-  translate: SessionTranslate;
-}): void {
-  const owner = replicaAccount().id;
-  const versions = [...chosen];
-  if (!owner || versions.length === 0 || readFailed) return;
-  confirm({
-    title: translate('agentsPage.oldVersionsConfirm'),
-    confirmLabel: translate('agentsPage.oldVersionsCleanAction'), variant: 'destructive',
-    description: <ul className="space-y-1">{versions.map(version => <li key={version}>{translate('agentsPage.oldVersionsDescription', { name, version: displayVersion(version) })}</li>)}</ul>,
-    onSuccess: () => {
-      if (replicaAccount().id !== owner) return;
-      setBusy(true);
-      void cleanManagedVersions(deviceId, agentId, versions).then(result => {
-        if (replicaAccount().id !== owner) return;
-        setSelected(previous => previous.filter(version => !result.removed.includes(version)));
-        if (result.failed.length) {
-          rendererLogger('agents/managed-versions').error({ failed: result.failed }, 'selected version cleanup incomplete');
-          toast({ title: translate('agentsPage.oldVersionsPartialFailure'), variant: 'destructive' });
-        } else { setOpen(false); toast({ title: translate('agentsPage.oldVersionsCleaned') }); }
-      }).catch(error => {
-        if (replicaAccount().id === owner) {
-          toast({ title: translate('agentsPage.oldVersionsCleanFailed'), description: messageForUser(error), variant: 'destructive' });
-          void managedVersions.refresh(deviceId, agentId);
-        }
-      }).finally(() => setBusy(false));
-    },
-  });
-}
-
 function KnownManagedVersionsRow({ agentId, name, disabled, data, readFailed, retry }: { agentId: string; name: string; disabled: boolean; data: ManagedAgentVersions; readFailed: boolean; retry: (() => void) | undefined }) {
   const host = useLibraryHost();
   const deviceId = host.remote?.deviceId ?? null;
@@ -78,7 +37,32 @@ function KnownManagedVersionsRow({ agentId, name, disabled, data, readFailed, re
   const [busy, setBusy] = useState(false);
   const chosen = selected.filter(version => old.includes(version));
   const confirm = useConfirm();
-  const clean = () => requestVersionCleanup({ agentId, name, deviceId, chosen, readFailed, confirm, setBusy, setSelected, setOpen, translate });
+  const clean = () => {
+    const owner = replicaAccount().id;
+    if (!owner || !chosen.length || readFailed) return;
+    confirm({
+      title: translate('agentsPage.oldVersionsConfirm'),
+      confirmLabel: translate('agentsPage.oldVersionsCleanAction'), variant: 'destructive',
+      description: <ul className="space-y-1">{chosen.map(version => <li key={version}>{translate('agentsPage.oldVersionsDescription', { name, version: displayVersion(version) })}</li>)}</ul>,
+      onSuccess: () => {
+        if (replicaAccount().id !== owner) return;
+        setBusy(true);
+        void cleanManagedVersions(deviceId, agentId, chosen).then(result => {
+          if (replicaAccount().id !== owner) return;
+          setSelected(previous => previous.filter(version => !result.removed.includes(version)));
+          if (result.failed.length) {
+            rendererLogger('agents/managed-versions').error({ failed: result.failed }, 'selected version cleanup incomplete');
+            toast({ title: translate('agentsPage.oldVersionsPartialFailure'), variant: 'destructive' });
+          } else { setOpen(false); toast({ title: translate('agentsPage.oldVersionsCleaned') }); }
+        }).catch(error => {
+          if (replicaAccount().id === owner) {
+            toast({ title: translate('agentsPage.oldVersionsCleanFailed'), description: messageForUser(error), variant: 'destructive' });
+            void managedVersions.refresh(deviceId, agentId);
+          }
+        }).finally(() => setBusy(false));
+      },
+    });
+  };
   const unavailable = disabled || busy;
   return <SettingsRow title={translate('agentsPage.oldVersions')} data-testid="managed-old-versions"
     description={readFailed ? translate('agentsPage.oldVersionsReadFailed') : !old.length ? translate('agentsPage.oldVersionsNoOld') : !open ? old.map(displayVersion).join('、') : undefined}

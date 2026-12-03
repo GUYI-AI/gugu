@@ -1,5 +1,5 @@
 {
   "repository": "GUYI-AI/gugu-supabase",
-  "ref": "0d2a0aaa725a7d2950abb3d375331fecd3bb1209",
-  "status": "Backend #490 merged on gugu-supabase dev as 0d2a0aaa (the agent inbox returns client_message_id and hands a group-rules notice only to a host that passes p_group_rules_notices; contains #487 and #465 d24f91dd). The client reads both since gugu#4360."
+  "ref": "4e4a5bb17478ef68338c8f03033631f4808af097",
+  "status": "gugu-supabase#500 is merged into dev: one file is one object (no versions), read_only fixed at creation, files kept on a device uploaded on demand. Merge this client into dev only after the backend is deployed to staging and verified."
 }

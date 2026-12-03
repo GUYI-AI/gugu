@@ -88,7 +88,9 @@ function paragraphContinuesBefore(markdown, lineStart, quoteDepth) {
 
 function parseContainerPrefix(markdown, lineStart, prefixEnd, options = {}, allowTrailingContent = false) {
   const prefix = markdown.slice(lineStart, prefixEnd).replace(/\r$/, '')
-  let { offset, column } = leadingIndent(prefix)
+  // A tab reaches at least column four, outside a valid container's initial indent.
+  let offset = /^ {0,3}/.exec(prefix)[0].length
+  let column = offset
   const steps = []
   let leadingQuoteDepth = 0
   let sawList = false
@@ -126,19 +128,6 @@ function parseContainerPrefix(markdown, lineStart, prefixEnd, options = {}, allo
   if (!allowTrailingContent && offset !== prefix.length) return null
   if (steps.length === 0 && (allowTrailingContent || offset !== prefix.length)) return null
   return { steps, consumed: offset }
-}
-
-/** Up to three columns of leading spaces or tabs: the offset after them and the column they reach. */
-function leadingIndent(prefix) {
-  let offset = 0
-  let column = 0
-  while (offset < prefix.length && (prefix[offset] === ' ' || prefix[offset] === '\t')) {
-    const nextColumn = advanceMarkdownColumn(column, prefix[offset])
-    if (nextColumn > 3) break
-    column = nextColumn
-    offset += 1
-  }
-  return { offset, column }
 }
 
 /** The first list marker of a prefix is an ordered one not starting at 1 and the paragraph above continues into it. */

@@ -9,6 +9,7 @@ function setup(browserFeatures: boolean) {
   const wait = (name: string) => vi.fn(async () => { order.push(name) })
   const presence = Promise.withResolvers<void>()
   const stopActivity = vi.fn()
+  const sweepAppSessionLeftovers = action('clear-extensions')
   const globals = {
     process: { env: {} },
     browserFeatures, presenceReconciliation: presence.promise, stopActivityCollector: undefined as (() => void) | undefined,
@@ -16,9 +17,15 @@ function setup(browserFeatures: boolean) {
     searchService: { initialize: action('search') },
     workspaceFileIndexService: { initialize: action('file-index') },
     migrateLegacyBrowserPartitionDirs: action('browser-partitions'),
-    sweepExtensionSessionLeftovers: action('clear-extensions'),
+    sweepAppSessionLeftovers,
+    appsService: () => ({ list: () => {
+      sweepAppSessionLeftovers()
+      return { extensions: [] }
+    } }),
+    app: { getPath: () => '/test/profile' },
+    pruneSessionSnapshots: vi.fn(),
     ensurePreinstalledApps: action('preinstalled-apps'),
-    syncExtensionBackgrounds: action('extension-backgrounds'),
+    syncAppBackgrounds: action('extension-backgrounds'),
     firstRun: { start: action('first-run') },
     autoUpdateAtBoot: action('app-updates'),
     projectSettingsService: { initialize: action('project-settings') },
@@ -46,7 +53,7 @@ function setup(browserFeatures: boolean) {
     installRunIntervalRecorder: action('run-intervals'), sessionEvents: {},
     sessionBootTasks: { runSync: (_stage: string, _key: string, work: () => void) => work() },
     installDeferredMessageDelivery: action('deferred'), installIdleReclaim: action('idle-reclaim'),
-    installExtensionAgentChangeFeed: action('extension-feed'),
+    installAppAgentChangeFeed: action('extension-feed'),
     setSessionStatusFeed: action('session-status-feed'), onAgentStatus: vi.fn(() => () => {}),
     setConnectionConfigRootResolver: action('connection-config'), connectionConfigRoot: vi.fn(),
     setSessionWake: action('session-wake'), ensureEmdashSession: vi.fn(),
@@ -60,8 +67,15 @@ function setup(browserFeatures: boolean) {
     compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
   })
   runInNewContext(outputText, { exports, require: () => globals })
+  const hostPath = '../../../../apps/desktop/electron/session/main/core/apps/host-app-management.ts'
+  const hostSource = readFileSync(new URL(hostPath, import.meta.url), 'utf8')
+  const appStartup = {} as typeof import('../../../../apps/desktop/electron/session/main/core/apps/host-app-management')
+  const hostModule = ts.transpileModule(hostSource, {
+    compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
+  })
+  runInNewContext(hostModule.outputText, { exports: appStartup, require: () => globals })
   const run = async () => {
-    exports.prepareSessionHostApps(browserFeatures, globals.firstRun, globals.sweepExtensionSessionLeftovers)
+    exports.prepareSessionHostApps(browserFeatures, () => appStartup.prepareAppHostAtBoot(browserFeatures, globals.firstRun))
     await exports.initializeSessionHostSettings(stop => { globals.stopActivityCollector = stop })
     exports.connectSessionHostServices({
       ...globals,
@@ -75,7 +89,7 @@ function setup(browserFeatures: boolean) {
 describe('embedded startup services', () => {
   it('keeps app background activation before runtime services and installs status sinks first', async () => {
     const f = setup(true)
-    f.globals.sweepExtensionSessionLeftovers.mockImplementationOnce(() => { throw new Error('leftover cleanup failed') })
+    f.globals.sweepAppSessionLeftovers.mockImplementationOnce(() => { throw new Error('leftover cleanup failed') })
     await f.run()
     expect(f.globals.log.warn).toHaveBeenCalledWith('extensions: failed to sweep session leftovers', expect.objectContaining({ error: expect.any(Error) }))
     expect(f.order).toEqual([
@@ -93,7 +107,7 @@ describe('embedded startup services', () => {
     const f = setup(false)
     await f.run()
     expect(f.globals.migrateLegacyBrowserPartitionDirs).not.toHaveBeenCalled()
-    expect(f.globals.installExtensionAgentChangeFeed).not.toHaveBeenCalled()
+    expect(f.globals.installAppAgentChangeFeed).not.toHaveBeenCalled()
     expect(f.globals.setSessionStatusFeed).toHaveBeenCalledExactlyOnceWith(f.globals.onAgentStatus)
     expect(f.globals.installDeferredMessageDelivery).not.toHaveBeenCalled()
     f.presence.resolve()

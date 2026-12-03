@@ -22,7 +22,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { resolveGuguHome } from '@gugu/core';
-import { quoteShellArg } from '@main/utils/shellEscape';
+import { quoteShellArg } from '../../../../foundation/shell-escape';
 import { type HelperFs, pathWithFirst, writeHelperScripts } from './server-browser-env';
 
 const GUGU_NODE = 'gugu-node';

@@ -538,16 +538,14 @@ export function createSystemFamily(options: SystemFamilyOptions = {}): ActionFam
         input_schema: EMPTY_SCHEMA,
         async run(_args, ctx) {
           const shell = os.userInfo().shell || process.env.SHELL || '/bin/zsh'
-          const base = path.basename(shell)
           const [idOut, shellsText, version] = await Promise.all([
             must(ctx, '/usr/bin/id', []),
             fsp.readFile('/etc/shells', 'utf8').catch(() => ''),
-            ['zsh', 'bash', 'fish'].includes(base) ? maybe(ctx, shell, ['--version']) : Promise.resolve(null),
+            ['zsh', 'bash', 'fish'].includes(path.basename(shell)) ? maybe(ctx, shell, ['--version']) : Promise.resolve(null),
           ])
           const id = parseId(idOut)
           const shells = shellsText.split('\n').map((l) => l.trim()).filter((l) => l && !l.startsWith('#'))
-          const env: Record<string, string | null> = {}
-          for (const k of ['HOME', 'USER', 'LANG', 'LC_ALL', 'TERM', 'EDITOR', 'VISUAL', 'TMPDIR']) env[k] = process.env[k] ?? null
+          const env = Object.fromEntries(['HOME', 'USER', 'LANG', 'LC_ALL', 'TERM', 'EDITOR', 'VISUAL', 'TMPDIR'].map((key) => [key, process.env[key] ?? null]))
           return ok({
             default_shell: shell,
             default_shell_version: version?.split('\n')[0] ?? null,
@@ -610,8 +608,8 @@ export function createSystemFamily(options: SystemFamilyOptions = {}): ActionFam
           additionalProperties: false,
         },
         async run(args, ctx) {
-          const dscl = (key: string) => must(ctx, '/usr/bin/dscl', ['.', '-list', '/Users', key])
-          const [uids, names, homes, shells, admins, who] = await Promise.all([
+          const dscl = (key: string) => must(ctx, '/usr/bin/dscl', ['.', '-list', '/Users', key]).then(dsclColumn)
+          const [uids, realNames, homeDirs, userShells, admins, who] = await Promise.all([
             dscl('UniqueID'),
             dscl('RealName'),
             dscl('NFSHomeDirectory'),
@@ -619,14 +617,11 @@ export function createSystemFamily(options: SystemFamilyOptions = {}): ActionFam
             maybe(ctx, '/usr/bin/dscl', ['.', '-read', '/Groups/admin', 'GroupMembership']),
             maybe(ctx, '/usr/bin/who', []),
           ])
-          const realNames = dsclColumn(names)
-          const homeDirs = dsclColumn(homes)
-          const userShells = dsclColumn(shells)
           const adminSet = new Set((admins ?? '').replace(/^GroupMembership:/, '').trim().split(/\s+/).filter(Boolean))
           const loggedIn = new Set((who ?? '').split('\n').map((l) => l.split(/\s+/)[0]).filter(Boolean))
           const current = os.userInfo().username
           const includeSystem = bool(args, 'includeSystem') === true
-          const users = [...dsclColumn(uids)]
+          const users = [...uids]
             .map(([username, uid]) => ({ username, uid: Number(uid) }))
             .filter((u) => Number.isFinite(u.uid))
             .filter((u) => includeSystem || !(u.username.startsWith('_') || u.uid < 500 || ['root', 'daemon', 'nobody'].includes(u.username)))

@@ -35,7 +35,7 @@ export function AnnouncementDrawer({
   const announcements = reading.state === 'value' ? reading.value : null
   const loading = reading.state === 'unknown'
   const [actionError, setError] = useState<string | null>(null)
-  const readError = reading.state === 'error' ? reading.error : reading.state === 'value' ? reading.error : null
+  const readError = loading ? null : reading.error
   const error = actionError ?? (readError ? String(readError.message ?? readError) : null)
 
   // Composer state
@@ -64,8 +64,7 @@ export function AnnouncementDrawer({
   }, [chatId, draft, fetchAnnouncements, posting])
 
   const handleDelete = useCallback(async (announcementId: string) => {
-    const ok = window.confirm(t('announcement.deleteConfirm'))
-    if (!ok) return
+    if (!window.confirm(t('announcement.deleteConfirm'))) return
     setError(null)
     try {
       await chatService.deleteAnnouncement(announcementId)

@@ -30,6 +30,14 @@ function fixtureRoot(): string {
   return root
 }
 
+function initFixtureRepo(root: string): void {
+  execFileSync('git', ['init', '--quiet'], { cwd: root })
+  // Commit and fetch can detach maintenance before returning. Keep it in the
+  // foreground so cleanup starts after Git has finished writing the fixture.
+  execFileSync('git', ['config', '--local', 'maintenance.autoDetach', 'false'], { cwd: root })
+  execFileSync('git', ['config', '--local', 'gc.autoDetach', 'false'], { cwd: root })
+}
+
 /**
  * 一棵**在仓库树之外**、能真跑 Playwright 收集的根:配置逐字节复制(testDir 相对它自己的目录解析),
  * 依赖与脚本软链回仓库。❌ 别把临时 spec 写进本仓的 tests/e2e/:并发跑着的其它用例在遍历 tests/e2e/**,
@@ -80,9 +88,9 @@ describe('CI e2e/integration spec coverage', () => {
     const gateRun = workflow.jobs.gate.steps.map((step: { run?: string }) => step.run ?? '').join('\n')
 
     expect(workflow.on.pull_request).toEqual(null)
-    // Full runs only, decided at job level so an ordinary PR starts no runner; one local project, no matrix
+    // Manual full CI only; one local project, no matrix
     // (共享那两片已摘出必过闸, owner 2026-08-12:4 天 9 次报红,真产品回归 0 次).
-    expect(job.if).toBe("needs.changes.outputs.full == 'true'")
+    expect(job.if).toBe("needs.changes.outputs.browser == 'true'")
     expect(job.needs).toBe('changes')
     expect(job['continue-on-error']).toBeUndefined()
     expect(job.strategy).toBeUndefined()
@@ -105,7 +113,7 @@ describe('CI e2e/integration spec coverage', () => {
     const manifest = JSON.parse(readFileSync('.github/ci-spec-coverage.json', 'utf8'))
     expect(manifest.automaticExecutors).toHaveLength(1)
     expect(manifest.automaticExecutors[0].specs).toBeUndefined()
-    expect(manifest.automaticExecutors[0].pullRequestScope).toBe('full')
+    expect(manifest.automaticExecutors[0].event).toBe('workflow_dispatch')
   })
 
   // 这条守的是自动发现机制本身:往「还在自动执行的目录」放一个新 spec,它必须被收进去,
@@ -123,6 +131,7 @@ describe('CI e2e/integration spec coverage', () => {
     const commands = collectAutomaticRunnerCommands({
       workflows: [{ ...loadCoverageWorkflowInventory(process.cwd()).find(entry => entry.path === '.github/workflows/ci.yml'), path: '.github/workflows/ci.yml', workflow }],
       changedPaths: [relativeSpec],
+      event: 'workflow_dispatch',
       packageScripts: {},
     }).filter((command) => command.job === 'web-smoke' && command.env.GUGU_E2E_CI_PROJECT === 'local')
 
@@ -165,7 +174,7 @@ describe('CI e2e/integration spec coverage', () => {
     const root = fixtureRoot()
     mkdirSync(path.join(root, '.github/workflows'), { recursive: true })
     writeFileSync(path.join(root, '.github/workflows/ci.yml'), readFileSync('.github/workflows/ci.yml', 'utf8').replace(
-      '             [ "${{ needs.web-smoke.result }}" != "success" ] || \\\n',
+      '              if [ "${{ needs.web-smoke.result }}" != "success" ]; then exit 1; fi\n',
       '',
     ))
     const repositoryManifest = JSON.parse(readFileSync('.github/ci-spec-coverage.json', 'utf8'))
@@ -184,7 +193,7 @@ describe('CI e2e/integration spec coverage', () => {
     })
 
     expect(mutated.errors).toEqual([
-      'automatic executor web-smoke-full-run required gate does not explicitly reject a non-success web-smoke result',
+      'automatic executor web-smoke-dispatch required gate does not explicitly reject a non-success web-smoke result',
     ])
   })
 
@@ -280,7 +289,7 @@ describe('CI e2e/integration spec coverage', () => {
     const root = fixtureRoot()
     const manifestPath = path.join(root, '.github/ci-spec-coverage.json')
     mkdirSync(path.dirname(manifestPath), { recursive: true })
-    execFileSync('git', ['init', '--quiet'], { cwd: root })
+    initFixtureRepo(root)
     execFileSync('git', ['config', 'user.name', 'ci-spec-coverage'], { cwd: root })
     execFileSync('git', ['config', 'user.email', 'ci-spec-coverage@example.invalid'], { cwd: root })
 
@@ -361,15 +370,12 @@ describe('CI e2e/integration spec coverage', () => {
     expect(exempted.errors).toContain(`exemption ${spec}: ${NO_NEW_E2E}`)
 
     const bare = auditCoverage({ root, manifest: exemption([]), trackedPaths: [spec] })
-    expect(bare.errors).toContain(`e2e spec not run by any automatic PR executor: ${spec}; ${NO_NEW_E2E}`)
+    expect(bare.errors).toContain(`e2e spec not run by any declared CI executor: ${spec}; ${NO_NEW_E2E}`)
   })
 
-  // The full-run key is the only guard besides `tests` that an e2e executor may carry: it is true on
-  // workflow_dispatch and on every PR that changes tests/e2e/, so a changed e2e spec still runs on its own PR.
-  // Any other guard, a workflow without pull_request, a missing scope marker, or an exemption stays rejected.
-  it('accepts an e2e executor on the full-run key and still rejects any other guard or an exemption (#6270)', () => {
+  it('requires manual CI to collect the registered web specs and rejects unverified guards and exemptions', () => {
     const spec = 'tests/e2e/ci/local/next.spec.ts'
-    const unexecuted = `e2e spec not run by any automatic PR executor: ${spec}; ${NO_NEW_E2E}`
+    const unexecuted = `e2e spec not run by any declared CI executor: ${spec}; ${NO_NEW_E2E}`
     const [repositoryExecutor] = JSON.parse(readFileSync('.github/ci-spec-coverage.json', 'utf8')).automaticExecutors
     type Workflow = ReturnType<typeof YAML.parse>
     function audit(
@@ -398,15 +404,13 @@ describe('CI e2e/integration spec coverage', () => {
     const label = `automatic executor ${repositoryExecutor.id}`
 
     expect(audit()).toEqual([])
-    // Moved from the job's full-run guard to the per-PR tests guard, the executor must no longer declare full scope.
     const everySourcePr = (workflow: Workflow) => {
       delete workflow.jobs['web-smoke'].if
       runStep(workflow).if = "needs.changes.outputs.tests == 'true'"
     }
-    expect(audit(everySourcePr, { ...repositoryExecutor, pullRequestScope: undefined })).toEqual([])
-    expect(audit(everySourcePr)).toContain(
-      `${label} must declare "pullRequestScope": "full" exactly when its job or runner steps are guarded by needs.changes.outputs.full`,
-    )
+    expect(audit(everySourcePr, { ...repositoryExecutor, event: undefined })).toEqual([])
+    const scopeMismatch = `${label} must declare event workflow_dispatch exactly when the job is guarded by needs.changes.outputs.browser`
+    expect(audit(everySourcePr)).toContain(scopeMismatch)
 
     for (const guard of [
       "needs.changes.outputs.android == 'true'",
@@ -421,12 +425,10 @@ describe('CI e2e/integration spec coverage', () => {
     const jobGuarded = audit((workflow) => { workflow.jobs['web-smoke'].if = "github.event_name == 'workflow_dispatch'" })
     expect(jobGuarded).toContain(`${label} job has an if condition and is not unconditional`)
     expect(jobGuarded).toContain(unexecuted)
-    const manualOnly = audit((workflow) => { workflow.on = { schedule: [{ cron: '0 3 * * *' }], workflow_dispatch: null } })
-    expect(manualOnly).toContain(`${label} workflow is not triggered by pull_request`)
-    expect(manualOnly).toContain(unexecuted)
-    expect(audit(undefined, { ...repositoryExecutor, pullRequestScope: undefined })).toContain(
-      `${label} must declare "pullRequestScope": "full" exactly when its job or runner steps are guarded by needs.changes.outputs.full`,
-    )
+    const missingDispatch = audit((workflow) => { delete workflow.on.workflow_dispatch })
+    expect(missingDispatch).toContain(`${label} workflow is not triggered by workflow_dispatch`)
+    expect(missingDispatch).toContain(unexecuted)
+    expect(audit(undefined, { ...repositoryExecutor, event: undefined })).toContain(scopeMismatch)
     expect(audit(undefined, repositoryExecutor, { [spec]: 'full-run-only' })).toContain(`exemption ${spec}: ${NO_NEW_E2E}`)
   })
 
@@ -766,7 +768,8 @@ describe('immutable reusable workflow coverage', () => {
   it('loads pinned bytes from Git even when the working copy changes', () => {
     const root = fixtureRoot()
     const git = (...args: string[]) => execFileSync('git', args, { cwd: root, encoding: 'utf8' }).trim()
-    git('init', '-q'); git('config', 'user.name', 'Fixture'); git('config', 'user.email', 'fixture@gugu.test')
+    initFixtureRepo(root)
+    git('config', 'user.name', 'Fixture'); git('config', 'user.email', 'fixture@gugu.test')
     mkdirSync(path.join(root, '.github/workflows'), { recursive: true })
     const child = '.github/workflows/check.yml'
     const source = { on: { workflow_call: null }, jobs: { tests: { steps: [{ run: 'pnpm exec vitest run tests/integration/pinned.test.ts' }] } } }
@@ -784,12 +787,14 @@ describe('immutable reusable workflow coverage', () => {
     const commandsBeforeTests = workflow.jobs.policy.steps.map((step: { run?: string }) => step.run ?? '').join('\n')
     const admittedSha = workflow.jobs[job].uses.split('@')[1]
     const fetch = commandsBeforeTests.split('\n').find((line: string) => line.includes('git fetch') && line.includes('--no-write-fetch-head') && line.endsWith(admittedSha))
-    expect(fetch).toMatch(new RegExp(` ${admittedSha}$`))
+    expect(admittedSha).toMatch(/^[0-9a-f]{40}$/)
+    if (job !== 'session-db') expect(fetch).toMatch(new RegExp(` ${admittedSha}$`))
 
     const origin = fixtureRoot()
     const shallow = fixtureRoot()
     const git = (root: string, ...args: string[]) => execFileSync('git', args, { cwd: root, encoding: 'utf8' }).trim()
-    git(origin, 'init', '-q'); git(origin, 'config', 'user.name', 'Fixture'); git(origin, 'config', 'user.email', 'fixture@gugu.test')
+    initFixtureRepo(origin)
+    git(origin, 'config', 'user.name', 'Fixture'); git(origin, 'config', 'user.email', 'fixture@gugu.test')
     mkdirSync(path.join(origin, '.github/workflows'), { recursive: true })
     const child = '.github/workflows/ci-mac-build.yml'
     writeFileSync(path.join(origin, child), YAML.stringify({ on: { workflow_call: null }, jobs: { tests: { steps: [{ run: 'pnpm exec vitest run tests/integration/pinned.test.ts' }] } } }))
@@ -797,15 +802,17 @@ describe('immutable reusable workflow coverage', () => {
     const sha = git(origin, 'rev-parse', 'HEAD')
     writeFileSync(path.join(origin, '.github/workflows/ci.yml'), YAML.stringify({ on: { pull_request: null }, jobs: { delegate: { uses: `GUYI-AI/gugu/${child}@${sha}` } } }))
     git(origin, 'add', '.'); git(origin, 'commit', '-qm', 'caller')
-    git(shallow, 'init', '-q'); git(shallow, 'remote', 'add', 'origin', pathToFileURL(origin).href)
+    initFixtureRepo(shallow)
+    git(shallow, 'remote', 'add', 'origin', pathToFileURL(origin).href)
     git(shallow, 'fetch', '--quiet', '--no-tags', '--depth=1', 'origin', 'HEAD')
     git(shallow, 'checkout', '-q', '--detach', 'FETCH_HEAD')
     const base = git(shallow, 'rev-parse', 'FETCH_HEAD')
     expect(() => loadCoverageWorkflowInventory(shallow)).toThrow()
 
-    execFileSync('bash', ['-e', '-c', fetch.replace(admittedSha, sha)], { cwd: shallow })
+    if (fetch) execFileSync('bash', ['-e', '-c', fetch.replace(admittedSha, sha)], { cwd: shallow })
+    const workflows = loadCoverageWorkflowInventory(shallow, job === 'session-db')
     expect(git(shallow, 'rev-parse', 'FETCH_HEAD')).toBe(base)
-    const commands = collectAutomaticRunnerCommands({ workflows: loadCoverageWorkflowInventory(shallow), changedPaths: [], packageScripts: {} })
+    const commands = collectAutomaticRunnerCommands({ workflows, changedPaths: [], packageScripts: {} })
     expect(commands.map(command => command.args)).toEqual([['tests/integration/pinned.test.ts']])
   })
 })

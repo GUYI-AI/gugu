@@ -385,11 +385,11 @@ export function useAgentInstallationStatuses() {
     isInstalling: installMutation.isPending,
     isUpdating: updateMutation.isPending,
     isUninstalling: uninstallMutation.isPending,
-    installingMethod: installMutation.isPending ? installMutation.variables?.method : undefined,
-    installingRegistry: installMutation.isPending ? installMutation.variables?.registry : undefined,
-    updatingMethod: updateMutation.isPending ? updateMutation.variables?.method : undefined,
+    installingMethod: installMutation.isPending ? installMutation.variables.method : undefined,
+    installingRegistry: installMutation.isPending ? installMutation.variables.registry : undefined,
+    updatingMethod: updateMutation.isPending ? updateMutation.variables.method : undefined,
     uninstallingMethod: uninstallMutation.isPending
-      ? uninstallMutation.variables?.method
+      ? uninstallMutation.variables.method
       : undefined,
   };
 }
@@ -455,29 +455,6 @@ export type HostDependencyInstallation = {
  * agent. `agentPayload` (optional) hydrates a synthetic installation before the
  * first probe completes so the UI can render immediately.
  */
-function installationsBeforeProbe(
-  statusEntry: { installations: Installation[] } | null, agentPayload: AgentPayload | undefined,
-): Installation[] {
-  if (statusEntry) return statusEntry.installations;
-  if (!agentPayload) return [];
-  // Synthetic installation before the first probe completes
-  const syntheticPath = agentPayload.command;
-  return [
-    {
-      id: syntheticPath ?? 'auto',
-      realpath: syntheticPath ?? 'auto',
-      pathEntry: syntheticPath,
-      isActive: true,
-      manageable: false,
-      provenance: { kind: 'unknown', confidence: 'inferred' } as const,
-      status: agentPayload.status,
-      version: agentPayload.version,
-      latestVersion: agentPayload.latestVersion,
-      updateAvailable: agentPayload.updateAvailable,
-    },
-  ];
-}
-
 export function useAgentInstallationStatus(
   id: string,
   agentPayload?: AgentPayload,
@@ -525,7 +502,26 @@ export function useAgentInstallationStatus(
   // Not read yet (or not readable): the library row's own view of this agent stands in (`agentPayload`) until it is.
   const statusEntry = statusesReading.state === 'value' ? statusesReading.value.find((s) => s.id === id) ?? null : null;
 
-  const installations = useMemo(() => installationsBeforeProbe(statusEntry, agentPayload), [statusEntry, agentPayload]);
+  const installations = useMemo<Installation[]>(() => {
+    if (statusEntry) return statusEntry.installations;
+    if (!agentPayload) return [];
+    // Synthetic installation before the first probe completes
+    const syntheticPath = agentPayload.command;
+    return [
+      {
+        id: syntheticPath ?? 'auto',
+        realpath: syntheticPath ?? 'auto',
+        pathEntry: syntheticPath,
+        isActive: true,
+        manageable: false,
+        provenance: { kind: 'unknown', confidence: 'inferred' } as const,
+        status: agentPayload.status,
+        version: agentPayload.version,
+        latestVersion: agentPayload.latestVersion,
+        updateAvailable: agentPayload.updateAvailable,
+      },
+    ];
+  }, [statusEntry, agentPayload]);
 
   // 最近一次安装失败,按**这个 agent** 取。挑选口径在 `pickLastInstallError`(带测试),
   // 这里只负责把缓存喂进去。
@@ -533,20 +529,15 @@ export function useAgentInstallationStatus(
     filters: { mutationKey: opKey('install', host.key) },
     select: selectOpState,
   });
-  const lastInstallError = pickLastInstallError(settledInstalls, id, isInstalling, {
-    installations,
-    translate,
-  });
+  const errorContext = { installations, translate };
+  const lastInstallError = pickLastInstallError(settledInstalls, id, isInstalling, errorContext);
   const lastInstallSucceededAt = pickLastInstallSuccessAt(settledInstalls, id);
   // 更新失败与安装失败同一条路子(#6101):留在卡里,❌ 不只活 6 秒。
   const settledUpdates = useMutationState({
     filters: { mutationKey: opKey('update', host.key) },
     select: selectOpState,
   });
-  const lastUpdateError = pickLastUpdateError(settledUpdates, id, isUpdating, {
-    installations,
-    translate,
-  });
+  const lastUpdateError = pickLastUpdateError(settledUpdates, id, isUpdating, errorContext);
 
   const used: SelectedSource | undefined = statusEntry?.used ?? agentPayload?.used;
   const status: DependencyStatus = statusEntry?.status ?? agentPayload?.status ?? 'missing';

@@ -1,8 +1,5 @@
 import type { LibraryMcpProjectServer } from '@shared/mcp-library';
 import type { AppSkill, LibrarySkill, ProjectFolderReading, ProjectSkill } from '@shared/skill-library';
-import { join } from 'node:path';
-import { readExtensionSkills } from '../extensions/extension-skills';
-import { extensionsService } from '../extensions/extensions-root';
 import { createRPCController } from '@shared/lib/ipc/rpc';
 import { listPlugins } from '../agents/plugin-registry';
 import { mcpLibraryService } from '../mcp-library/service';
@@ -17,20 +14,11 @@ async function eachFolder<T>(projectId: string, read: (dir: string) => Promise<T
   return Promise.all(folders.map(async ({ kind, path }) => ({ folder: { kind, path }, items: await read(path) })));
 }
 
-/** The skills enabled Apps bring, read the way sessions read them (`readExtensionSkills`). */
-function enabledAppSkills(): AppSkill[] {
-  const service = extensionsService();
-  return service.list().extensions
-    .filter(({ manifest }) => manifest.contributes.skills && service.isEnabled(manifest.id))
-    .flatMap(({ manifest, rootDir }) => readExtensionSkills(manifest.id, join(rootDir, manifest.contributes.skills!), () => {})
-      .map(({ name, description, dir }) => ({ extensionId: manifest.id, app: manifest.name, name, description, dir })));
-}
-
 /**
  * 资源库 → 技能的读写,和市场「项目」组的只读读数(这台机器上的项目里各家项目级的技能、MCP)。
  * 别的机器经 `rpcOn(机器).skillLibrary.*` 问到它自己的这一个控制器:项目和目录都是那台机器的。
  */
-export const skillLibraryController = createRPCController({
+export const createSkillLibraryController = (enabledAppSkills: () => AppSkill[]) => createRPCController({
   list: (): Promise<LibrarySkill[]> => skillLibraryService.list(),
   setEnabled: (id: string, enabled: boolean): Promise<void> => skillLibraryService.setEnabled(id, enabled),
   setShared: (group: string, shared: boolean): Promise<void> => skillLibraryService.setShared(group, shared),

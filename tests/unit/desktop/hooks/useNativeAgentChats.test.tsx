@@ -9,7 +9,7 @@ import {
   publishDirectoryDevices,
   removeDeviceSessions,
   updateDeviceSessions,
-} from '../../../../apps/desktop/src/session/shared/remote-sessions/session-directory'
+} from '../../../../apps/desktop/src/session/renderer/lib/remote-sessions/session-directory'
 import { chat, createReactHarness, device } from '../../../support/testHarness'
 
 const host = 'native-chat-fixture'

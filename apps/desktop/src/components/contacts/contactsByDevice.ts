@@ -110,13 +110,11 @@ export function partitionContactsByDevice(
     .sort((a, b) => order(a) - order(b))
 
   // 同名设备消歧:只给真重名的那几个补 id,别的保持干净的原名。
+  const namedDevices = sections.filter((section): section is ContactsDeviceSection & { deviceLabel: string } =>
+    section.scope === 'device' && !!section.deviceLabel)
   const labelCount = new Map<string, number>()
-  for (const section of sections) {
-    if (section.scope !== 'device' || !section.deviceLabel) continue
-    labelCount.set(section.deviceLabel, (labelCount.get(section.deviceLabel) ?? 0) + 1)
-  }
-  for (const section of sections) {
-    if (section.scope !== 'device' || !section.deviceLabel) continue
+  for (const { deviceLabel } of namedDevices) labelCount.set(deviceLabel, (labelCount.get(deviceLabel) ?? 0) + 1)
+  for (const section of namedDevices) {
     if ((labelCount.get(section.deviceLabel) ?? 0) > 1) section.displayLabel = `${section.deviceLabel} (${section.key.slice(0, 6)})`
   }
 

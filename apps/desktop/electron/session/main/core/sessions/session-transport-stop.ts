@@ -2,7 +2,7 @@ import { eq } from 'drizzle-orm';
 import { db } from '@main/db/client';
 import { sessions } from '@main/db/schema';
 import { resolveSession } from '@main/core/projects/utils';
-import { cancelExtensionSessionCalls } from '@main/core/extensions/extension-program-access';
+import { cancelAppSessionCalls } from './app-session-calls';
 import { agentStatusWriter } from '@main/core/agent-status/agent-status-writer';
 import { LocalExecutionContext } from '@main/core/execution-context/local-execution-context';
 import { killTmuxSession, listTmuxSessionNames, makeTmuxSessionName } from '@main/core/pty/tmux-session-name';
@@ -22,7 +22,7 @@ export async function stopSessionTransport(target: SessionRow, reason: SessionSt
   } else {
     // ACP cancels at its runtime stop/cancel entry. The terminal leg has no such
     // client, so withdraw this task's App calls before stopping its process here.
-    cancelExtensionSessionCalls(target.id);
+    cancelAppSessionCalls(target.id);
     // 终端挂在这条会话的挂载下:没挂着 ⇒ 本进程里没有这条会话的终端,没有东西可停。
     // ❌ 为了停去挂载:挂载(连已挂载的快路径在内)会广播 session:provisioned,渲染层据此把会话准备起来、
     // 复原标签、按原会话把进程拉起来 —— 停了等于重启(#4377 mac1 实测:停后 0.1 s 内 `--resume` 重生)。

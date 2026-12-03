@@ -50,7 +50,7 @@ describe('the renderer build refuses Node built-ins', () => {
   }, 60_000)
 
   it('builds the page\'s release check: the contract\'s web copy, not the mirror and no shim', async () => {
-    const web = join(repo, 'apps/desktop/src/session/shared/extensions/release/release-trust-web.ts')
+    const web = join(repo, 'apps/desktop/src/session/renderer/lib/apps/release/release-trust-web.ts')
     const modules = await rendererBuild('release', `export { verifyMarketRelease, verifyReleaseProof } from '${web}'\n`)
     expect(modules.some((id) => id.endsWith('/release-contract-web.mjs'))).toBe(true)
     expect(modules.some((id) => id.endsWith('/release-crypto-web.ts'))).toBe(true)

@@ -326,7 +326,6 @@
     "session-main:apps/desktop/electron/session/main/core/pty/controller.test.ts": 1.2,
     "session-main:apps/desktop/electron/session/main/core/session-timeline/controller.test.ts": 1.3,
     "session-main:apps/desktop/electron/session/main/core/session-timeline/create-session.test.ts": 1.7,
-    "session-main:apps/desktop/electron/session/main/core/session-timeline/creation-attachment-native-admission.test.ts": 1.5,
     "session-main:apps/desktop/electron/session/main/core/session-timeline/device-rpc.test.ts": 2.3,
     "session-main:apps/desktop/electron/session/main/core/session-timeline/service.test.ts": 2.5,
     "session-main:apps/desktop/electron/session/main/core/session-timeline/write-bridge.test.ts": 1.8,

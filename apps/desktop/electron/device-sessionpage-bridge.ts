@@ -1,6 +1,4 @@
-// The device's session-page runtime bridge, split out of main.ts: the delivery bridge with its agent-session start,
-// the app inbox, rejected inbox input and the local session-direct inbox. main.ts keeps createDeviceSessionpageBridge
-// as a function declaration that builds the deps and calls this each time, so every caller gets what it got before.
+// Device delivery and inbox operations. The factory reads dependencies afresh for each bridge.
 import { provisionSessionpageAgentOneTrip, type RuntimeAuthProvider } from '@gugu/core'
 import type { AppInboxPort } from '@gugu/core/local/agent/appInbox'
 import { egress } from '@gugu/core/shared/egress'
@@ -130,11 +128,12 @@ export function buildDeviceSessionpageBridge(deps: DeviceSessionpageBridgeDeps) 
       })
     },
   })
-  const appInboxPort = () => {
+  const requireSessionRuntime = () => {
     const emdash = loadEmdashBridge()
     if (!emdash) throw new Error('session-page session runtime is unavailable')
-    return emdash.appInbox
+    return emdash
   }
+  const appInboxPort = () => requireSessionRuntime().appInbox
   return {
     ...bridge,
     appInbox: {
@@ -146,15 +145,12 @@ export function buildDeviceSessionpageBridge(deps: DeviceSessionpageBridgeDeps) 
     rejectAgentInbox: async (input: import('@gugu/core/local/agent/agentInboxReader').AgentInboxInjectionInput, cause: unknown) => {
       const local = (input.sources ?? []).filter(source => source.row.localSessionDirect);
       if (local.length) {
-        const emdash = loadEmdashBridge();
-        if (!emdash) throw new Error('session-page session runtime is unavailable');
+        const emdash = requireSessionRuntime();
         for (const source of local) emdash.rejectPendingSessionDirectMessage(source.row.localSessionDirect!.sessionId, source.row.id, cause);
       }
       const sessionId = getSessionpageLocalDelivery().sessionIdForAgent(input.agentUserId);
       if (!sessionId) throw new Error(`No recipient session owns rejected inbox input for ${input.agentUserId}`);
-      const emdash = loadEmdashBridge();
-      if (!emdash) throw new Error('session-page session runtime is unavailable');
-      emdash.sessionLife().rejectInbox({ sessionId, text: input.text, kind: 'inbox-batch',
+      requireSessionRuntime().sessionLife().rejectInbox({ sessionId, text: input.text, kind: 'inbox-batch',
         sources: (input.sources ?? []).map(source => ({ ...source, agentUserId: input.agentUserId })) }, cause);
     },
     fetchLocalSessionDirectInbox: async (agentUserId: string) => {
@@ -230,9 +226,7 @@ export function buildDeviceSessionpageBridge(deps: DeviceSessionpageBridgeDeps) 
       }))
     },
     markLocalSessionDirectRead: async ({ sessionId, messageId }: { agentUserId: string; sessionId: string; messageId: string }) => {
-      const emdash = loadEmdashBridge()
-      if (!emdash) throw new Error('session-page session runtime is unavailable')
-      emdash.acceptPendingSessionDirectMessage(sessionId, messageId)
+      requireSessionRuntime().acceptPendingSessionDirectMessage(sessionId, messageId)
     },
   }
 }

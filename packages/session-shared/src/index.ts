@@ -54,3 +54,4 @@ export type {
 } from './lifecycle';
 export { LifecycleMap, type LifecycleHooks, type LifecycleStatus } from './lifecycle-map';
 export { onErrorEvent, onErrorEvents, type ErrorEmitterLike } from './error-events';
+export { normalizeGitRemoteSlug } from './git-remote-slug';

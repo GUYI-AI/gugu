@@ -22,7 +22,7 @@ import { guguError } from './host';
 
 type Density = 'compact' | 'comfortable';
 type RenderOptions = { trust: MarkdownTrust; density: Density; frontmatter: boolean; sourceLines: boolean; file: unknown };
-type FileChange = { kind: string; entries?: { id: string; version?: number | null }[]; gone?: string[] };
+type FileChange = { kind: string; entries?: { id: string; updatedAt?: string | null }[]; gone?: string[] };
 /** What a link, an image and a code block's copy button need of `gugu` (create-gugu.ts hands its own object). */
 type LinkVerbs = {
   openLink(url: string): Promise<unknown>;
@@ -34,7 +34,6 @@ type LinkVerbs = {
   files: {
     openWith?(file: unknown, options?: { at?: Record<string, string> }): Promise<unknown>;
     open(file: unknown): Promise<unknown>;
-    readVersion(file: unknown, n: number): Promise<unknown>;
     onChanged(place: unknown, handler: (change: FileChange) => void): () => void;
   };
 };
@@ -174,16 +173,16 @@ function followLink(root: HTMLElement, gugu: LinkVerbs, file: unknown, href: str
 
 // ── images: a file the document names, read through this page's `gugu.files` (its grants, the host's resolver) ──
 
-/** An image's file: a group file's link (`?v=` that kept version), or a file beside the document. Anything else is none. */
-function imageOf(file: unknown, src: string): { ref: object; version?: number } | null {
+/** An image's file: a group file's link, or a file beside the document. Anything else is none. */
+function imageOf(file: unknown, src: string): { ref: object } | null {
   const link = parseGroupFileLink(src);
-  if (link) return { ref: { id: link.itemId }, ...(link.version === undefined ? {} : { version: link.version }) };
+  if (link) return { ref: { id: link.itemId } };
   const sibling = siblingOf(file, src);
   return sibling && { ref: sibling };
 }
 
 /** `url` once read; `failed` the host's reason; neither once settled: not a picture (a text file), the chip it was. */
-type Picture = { settled: boolean; url?: string; failed?: string; chat?: string; id?: string; version?: number | null };
+type Picture = { settled: boolean; url?: string; failed?: string; chat?: string; id?: string; updatedAt?: string | null };
 const MAX_PICTURES = 100;
 /** Per file named: read once for the page however often its documents render, so a re-render paints it at once. */
 const pictures = new Map<string, Picture>();
@@ -195,27 +194,23 @@ function forget(key: string): void {
   pictures.delete(key);
 }
 
-async function readPicture(gugu: LinkVerbs, { ref, version }: { ref: object; version?: number }): Promise<Omit<Picture, 'settled'>> {
-  if (version !== undefined) {
-    const kept = await gugu.files.readVersion(ref, version);
-    return kept instanceof Blob && kept.type.startsWith('image/') ? { url: URL.createObjectURL(kept) } : {};
-  }
-  const opened = (await gugu.files.open(ref)) as { type?: string; entry?: { id?: string; chat?: string; version?: number | null; contentType?: string }; blob?(): Promise<Blob>; close?(): void };
+async function readPicture(gugu: LinkVerbs, { ref }: { ref: object }): Promise<Omit<Picture, 'settled'>> {
+  const opened = (await gugu.files.open(ref)) as { type?: string; entry?: { id?: string; chat?: string; updatedAt?: string | null; contentType?: string }; blob?(): Promise<Blob>; close?(): void };
   if (opened.type !== 'binary' || !opened.entry?.contentType?.startsWith('image/') || !opened.blob) {
     opened.close?.();
     return {};
   }
-  const { id, chat, version: current } = opened.entry;
-  return { url: URL.createObjectURL(await opened.blob()), id, chat, version: current };
+  const { id, chat, updatedAt } = opened.entry;
+  return { url: URL.createObjectURL(await opened.blob()), id, chat, updatedAt };
 }
 
-/** A new version of a picture's file, or the file gone: read it again where it is shown (`files.onChanged`, its chat). */
+/** A picture's file changed (its `updatedAt`), or gone: read it again where it is shown (`files.onChanged`, its chat). */
 function watchChat(gugu: LinkVerbs, chat: string): void {
   if (watched.has(chat)) return;
   watched.add(chat);
   gugu.files.onChanged({ chat }, (change) => {
-    const now = new Map((change.entries ?? []).map((entry) => [entry.id, entry.version]));
-    const stale = [...pictures].filter(([, p]) => p.chat === chat && p.id && (change.gone?.includes(p.id) || (now.has(p.id) && now.get(p.id) !== p.version)));
+    const now = new Map((change.entries ?? []).map((entry) => [entry.id, entry.updatedAt]));
+    const stale = [...pictures].filter(([, p]) => p.chat === chat && p.id && (change.gone?.includes(p.id) || (now.has(p.id) && now.get(p.id) !== p.updatedAt)));
     for (const [key] of stale) forget(key);
     if (stale.length > 0) repaint();
   });
@@ -256,10 +251,7 @@ function paintImages({ root, gugu, options }: Rendered): void {
           }
           Object.assign(picture, read, { settled: true });
           if (picture.chat) watchChat(gugu, picture.chat);
-          for (const root of document.querySelectorAll(`[${ROOT_MARK}]`)) {
-            const entry = byRoot.get(root);
-            if (entry) paintImages(entry);
-          }
+          repaint(paintImages);
         });
     }
     fill(slot, pictures.get(key));
@@ -297,11 +289,11 @@ function paint(entry: Rendered): void {
   paintImages(entry);
 }
 
-/** Every document on the page, drawn again. */
-function repaint(): void {
+/** Repaint all attached markdown roots, either fully or for a settled image. */
+function repaint(draw: (entry: Rendered) => void = paint): void {
   for (const root of document.querySelectorAll(`[${ROOT_MARK}]`)) {
     const entry = byRoot.get(root);
-    if (entry) paint(entry);
+    if (entry) draw(entry);
   }
 }
 
@@ -309,7 +301,7 @@ let themeWatch: MutationObserver | null = null;
 /** A diagram is drawn for the page's theme: when the person switches it, the documents on the page are drawn again. */
 function watchTheme(): void {
   if (themeWatch) return;
-  themeWatch = new MutationObserver(repaint);
+  themeWatch = new MutationObserver(() => repaint());
   themeWatch.observe(document.documentElement, { attributes: true, attributeFilter: ['data-gugu-theme'] });
 }
 

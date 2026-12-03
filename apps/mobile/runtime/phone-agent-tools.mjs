@@ -1,5 +1,4 @@
 import { recordPhoneOwnerNotice } from './phone-conversation-publications.mjs'
-import { effectiveGroupRules } from '../../../packages/core/src/local/agent/groupRules.ts'
 import { stableId, uuid } from './phone-agent-store.mjs'
 import { createPhoneChatAccess } from './phone-agent-chat.mjs'
 
@@ -11,31 +10,12 @@ const rowOf = (data) => Array.isArray(data) ? data[0] : data
 /** The Pi tools are real Gugu writes with the agent's own sender identity. */
 export function phoneCommunicationTools({ agent, job, cloud, store, deviceId, sendSession, emit, publicationQueued = () => {}, authorize }) {
   const chatAccess = createPhoneChatAccess({ agent, cloud, store })
-  const chatId = async (value) => {
-    const target = text(value, 'chat_id')
-    if (/^\d+$/.test(target)) {
-      const { data, error } = await cloud.chat.from('chats').select('id').eq('public_id', Number(target)).single()
-      if (error) throw new Error(error.message)
-      return uuid(data.id, 'chat_id')
-    }
-    return uuid(target, 'chat_id')
-  }
+  const chatId = async (value) => chatAccess.chatId(text(value, 'chat_id'))
   const userId = async (value) => {
     if (value.startsWith('user:')) return uuid(bare(value, 'user'), 'recipient')
-    if (value.startsWith('session:')) {
-      const target = Object.values(store.state.agents).find((item) => item.sessionId === bare(value, 'session'))
-      if (!target) throw new Error('That session is not on this phone; contact it with session_message')
-      return target.agentUserId
-    }
-    if (/^gugu:\d+$/.test(value)) {
-      const { data, error } = await cloud.identity.from('active_users').select('id').eq('gugu_number', Number(bare(value, 'gugu'))).single()
-      if (error) throw new Error(error.message)
-      return uuid(data.id, 'recipient')
-    }
+    if (value.startsWith('session:') || /^gugu:\d+$/.test(value)) return chatAccess.userId(value)
     throw new Error('Recipients must use a user:, gugu: or session: address')
   }
-  const facts = async (id) => rowOf(await cloud.rpc('chat', 'chat_facts', { p_chat_id: id, p_as_user_id: agent.agentUserId }))
-  const rules = async (id) => effectiveGroupRules(id, facts)
   const messageSend = async (callId, args) => {
     await authorize(job.usedGroups ?? [])
     const id = await chatId(args.chat_id)
@@ -70,7 +50,7 @@ export function phoneCommunicationTools({ agent, job, cloud, store, deviceId, se
       parameters: { type: 'object', required: ['chat_id'], properties: { chat_id: { type: 'string' } } },
       execute: async (_callId, args) => {
         const id = await chatId(args.chat_id)
-        return toolResult({ chat_id: id, rules: await rules(id) })
+        return toolResult({ chat_id: id, rules: await chatAccess.rules(id) })
       },
     },
     {

@@ -3,11 +3,11 @@ import { egress, type EgressFetchInit } from '@gugu/core/shared/egress'
 import { listAgentNameSerialsViaSupabase } from '@gugu/core/cloud/agentIdentityReconcile'
 import { recordAgentDeliverOutcome } from '@gugu/core/local/agent/agentDeliverOutcome'
 import { unregisterAccountNow } from '../../../../apps/desktop/electron/server/server-unregister-wiring'
-import { grantedUnreadBindings } from '@main/core/extensions/app-unread-bindings'
-import { packageReads, readAccount } from '@main/core/extensions/app-files'
-import { readChatFolderText } from '@main/core/extensions/chat-folder-text'
-import { handedFilesAs } from '@main/core/extensions/extension-program-surface'
-import { recordMarketInstall } from '@main/core/extensions/market-ranking'
+import { grantedUnreadBindings } from '@main/core/apps/app-unread-bindings'
+import { packageReads, readAccount } from '@main/core/apps/app-files'
+import { readChatFolderText } from '@main/core/apps/chat-folder-text'
+import { handedFilesAs } from '@main/core/apps/app-program-surface'
+import { recordMarketInstall } from '@main/core/apps/market-ranking'
 import { createAppCloud } from '@shared/extensions/app-cloud-core'
 import { createAppMessages } from '@shared/extensions/app-messages-core'
 
@@ -24,15 +24,15 @@ vi.mock('electron', () => ({
   app: { getLocale: () => 'en-US', getPath: () => '/tmp' },
   BrowserWindow: {}, dialog: {}, shell: {}, webContents: {}, ipcMain: { handle: vi.fn(), on: vi.fn() },
 }))
-vi.mock('@main/core/extensions/account-token', () => ({
+vi.mock('@main/core/apps/account-token', () => ({
   currentAccountAccessToken: readAccountToken,
-  resolveAccountFile: vi.fn(), publishAccountFile: vi.fn(), knownAccountFile: vi.fn(), forgetAccountFile: vi.fn(),
+  resolveAccountFile: vi.fn(), publishAccountFile: vi.fn(), forgetAccountFile: vi.fn(),
 }))
-vi.mock('@main/core/extensions/file-sync', () => ({
+vi.mock('@main/core/apps/file-sync', () => ({
   fileSync: {}, localFileService: {}, fileServiceUrl: () => 'https://files.example.invalid/files',
 }))
-vi.mock('@main/core/extensions/extensions-root', () => ({
-  extensionsService: () => ({
+vi.mock('@main/core/apps/apps-root', () => ({
+  appsService: () => ({
     list: () => ({ extensions: [{ manifest: { id: 'reader', contributes: { unreadSource: { binding: 'main' } } } }] }),
     isEnabled: () => true,
     hasCapability: () => true,

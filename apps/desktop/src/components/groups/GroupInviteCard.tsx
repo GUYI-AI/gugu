@@ -1,6 +1,5 @@
 import { useGroupDisplayName } from '../../hooks/useGroupDisplayName'
 import { useTranslation } from 'react-i18next'
-import type { TFunction } from 'i18next'
 import type { GroupJoinMode } from '@gugu/core/shared/types/chat'
 import { Avatar } from '../Avatar'
 import { Button } from '../ui/Button'
@@ -17,14 +16,6 @@ export interface GroupInviteCardGroup {
   description?: string | null
   creator_name?: string | null
 }
-type GroupInviteCardState =
-  | 'joinable'
-  | 'joined'
-  | 'pending'
-  | 'invite_only'
-  | 'invite_link_closed'
-  | 'failed'
-  | 'link_required'
 interface GroupInviteCardProps {
   group: GroupInviteCardGroup
   density?: 'inline' | 'list'
@@ -37,7 +28,7 @@ interface GroupInviteCardProps {
   className?: string
   testId?: string
 }
-function cardState(group: GroupInviteCardGroup, inviteLinkEnabled: boolean, joinTokenAvailable: boolean, joinError: string | null): GroupInviteCardState {
+function cardState(group: GroupInviteCardGroup, inviteLinkEnabled: boolean, joinTokenAvailable: boolean, joinError: string | null) {
   if (group.is_member) return 'joined'
   if (group.join_request_status === 'pending') return 'pending'
   if (!inviteLinkEnabled) return 'invite_link_closed'
@@ -63,8 +54,9 @@ export function GroupInviteCard({
   const state = cardState(group, inviteLinkEnabled, joinTokenAvailable, joinError)
   const requestApproval = group.join_mode === 'approval'
   const actionable = (state === 'joinable' || state === 'failed') && onJoin != null
-  const stateLabel: Record<GroupInviteCardState, string> = {
-    joinable: requestApproval ? t('groupInvite.requestJoin') : t('groupInvite.join'),
+  const actionLabel = t(requestApproval ? 'groupInvite.requestJoin' : 'groupInvite.join')
+  const stateLabel = {
+    joinable: actionLabel,
     joined: t('groupInvite.joined'),
     pending: t('groupInvite.pendingApproval'),
     invite_only: t('groupInvite.inviteOnly'),
@@ -72,8 +64,7 @@ export function GroupInviteCard({
     failed: t('groupInvite.joinFailed'),
     link_required: t('groupInvite.scanToJoin'),
   }
-  const actionLabel = requestApproval ? t('groupInvite.requestJoin') : t('groupInvite.join')
-  const busyLabel = requestApproval ? t('groupInvite.requesting') : t('groupInvite.joining')
+  const busyLabel = t(requestApproval ? 'groupInvite.requesting' : 'groupInvite.joining')
   const inline = density === 'inline'
   return (
     <div
@@ -91,7 +82,7 @@ export function GroupInviteCard({
         <div data-group-invite-meta="" className="flex flex-wrap gap-x-2" style={{ color: 'var(--text-secondary)', fontSize: 'var(--font-caption)', lineHeight: 'var(--lh-caption)', marginTop: 2 }}>
           <span>{t('groupInvite.groupNumber', { number: group.public_id })}</span>{' '}<span>{t('groupInvite.memberCount', { count: group.member_count })}</span>
         </div>
-        {renderGroupInviteDetails(group, state, joinError, t)}
+        {renderDetails()}
       </div>
       {actionable ? (
         <Button
@@ -115,16 +106,9 @@ export function GroupInviteCard({
       )}
     </div>
   )
-}
 
-function renderGroupInviteDetails(
-  group: GroupInviteCardGroup,
-  state: GroupInviteCardState,
-  joinError: string | null,
-  t: TFunction<'contacts'>,
-) {
-  return (
-    <>
+  function renderDetails() {
+    return <>
       {group.creator_name ? (
         <div style={{ color: 'var(--text-tertiary)', fontSize: 'var(--font-caption)', lineHeight: 'var(--lh-caption)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{t('groupInvite.creator', { name: group.creator_name })}</div>
       ) : null}
@@ -138,5 +122,5 @@ function renderGroupInviteDetails(
         <div className="gg-group-join-error" role="alert" data-testid="group-join-error" style={{ color: 'var(--danger-fg)', fontSize: 'var(--font-body)', lineHeight: 'var(--lh-body)', marginTop: 4 }}>{joinError}</div>
       ) : null}
     </>
-  )
+  }
 }

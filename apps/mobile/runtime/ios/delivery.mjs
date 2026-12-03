@@ -10,6 +10,11 @@ const uuid = (value, label) => {
 }
 const object = (value) => value !== null && typeof value === 'object' && !Array.isArray(value)
 const optionalUUID = (value, label) => value == null ? null : uuid(value, label)
+const deliveryIdentity = (number, name, type) => ({
+  guguNumber: typeof number === 'number' ? number : null,
+  displayName: typeof name === 'string' ? name.trim() || null : null,
+  isAgent: type === 'agent',
+})
 
 // Native-only projection of an authoritative pull_agent_inbox_v2 row. This
 // calls the shared sole envelope producer, never a second XML implementation.
@@ -20,7 +25,7 @@ export function nativeChatDelivery(input) {
   const chat = uuid(row.chat_id, 'Chat'), id = uuid(row.id, 'Message')
   if (!Number.isSafeInteger(row.seq) || row.seq < 1 || typeof row.content !== 'string') throw fail('cloud_protocol_error', 'Inbox message content or sequence is invalid')
   if (!['dm', 'ai', 'group', 'topic'].includes(row.chat_kind)) throw fail('unsupported', 'Inbox chat kind is unsupported')
-  if (!['file_item_id', 'file_version', 'file_blob_id'].every(key => Object.hasOwn(row, key))) throw fail('cloud_protocol_error', 'Inbox has no authoritative private attachment reference columns')
+  if (!['file_item_id', 'file_blob_id'].every(key => Object.hasOwn(row, key))) throw fail('cloud_protocol_error', 'Inbox has no authoritative private attachment reference columns')
   if (!['text', 'system'].includes(row.content_type) || row.file_item_id != null || row.file_blob_id != null) throw fail('unsupported', 'Verified private inbox attachment adapter is required')
   if (!Object.hasOwn(row, 'client_message_id') || !Object.hasOwn(row, 'named_identities')) throw fail('cloud_protocol_error', 'Inbox has no client_message_id or named identities')
   if (row.client_message_id != null && typeof row.client_message_id !== 'string') throw fail('cloud_protocol_error', 'Inbox client_message_id is invalid')
@@ -31,18 +36,12 @@ export function nativeChatDelivery(input) {
   const identities = new Map(Object.entries(row.named_identities ?? {}).map(([id, value]) => {
     uuid(id, 'Named identity')
     if (!object(value)) throw fail('cloud_protocol_error', 'Named identity row is invalid')
-    return [id, { guguNumber: typeof value.gugu_number === 'number' ? value.gugu_number : null,
-      displayName: typeof value.display_name === 'string' && value.display_name.trim() ? value.display_name.trim() : null,
-      isAgent: value.type === 'agent' }]
+    return [id, deliveryIdentity(value.gugu_number, value.display_name, value.type)]
   }))
-  if (sender) identities.set(sender, { guguNumber: typeof row.sender_gugu_number === 'number' ? row.sender_gugu_number : null,
-    displayName: typeof row.sender_display_name === 'string' && row.sender_display_name.trim() ? row.sender_display_name.trim() : null,
-    isAgent: row.sender_type === 'agent' })
-  let recipients = null
-  if (row.to_user_ids != null) {
-    if (!Array.isArray(row.to_user_ids)) throw fail('cloud_protocol_error', 'Inbox recipients are invalid')
-    recipients = row.to_user_ids.map(value => value === '*' ? value : uuid(value, 'Recipient'))
-  }
+  if (sender) identities.set(sender, deliveryIdentity(row.sender_gugu_number, row.sender_display_name, row.sender_type))
+  const toUserIds = row.to_user_ids
+  if (toUserIds != null && !Array.isArray(toUserIds)) throw fail('cloud_protocol_error', 'Inbox recipients are invalid')
+  const recipients = toUserIds == null ? null : toUserIds.map(value => value === '*' ? value : uuid(value, 'Recipient'))
   // A server notice whispered to this agent (a reaction, its group rules) has no sender; its one recipient is the agent.
   if (row.is_whisper === true && (recipients?.length !== 1 || recipients[0] === '*' || (!sender && recipients[0] !== agent))) throw fail('cloud_protocol_error', 'Private inbox message has no exact whisper pair')
   const replyId = optionalUUID(row.reply_to_message_id, 'Reply message'), replySender = optionalUUID(row.reply_to_sender_user_id, 'Reply sender')

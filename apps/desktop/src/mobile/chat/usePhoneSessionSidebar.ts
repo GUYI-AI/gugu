@@ -5,7 +5,7 @@ import { oneListAgentRows, oneListShows, useAgentHomes } from '@/lib/sidebarOneL
 import { isOwnedAgentPeer, useOwnedAgentEntries } from '@/lib/ownedAgentConversation'
 import { useChatStore } from '@/store/chatContext'
 import { useTopicsOfChat } from '@/hooks/useTopics'
-import { directoryRows, useDirectoryDevices, useLiveDeviceSessions } from '@/session/shared/remote-sessions/session-directory'
+import { directoryRows, useDirectoryDevices, useLiveDeviceSessions } from '@/session/renderer/lib/remote-sessions/session-directory'
 import { accountProjectsStore } from '@renderer/features/projects/stores/account-projects-store'
 import { agentFamilies, type ChatAgentScope } from '@renderer/features/sidebar/chat-agents'
 import { followInnerSidebar, viewAnchor, type InnerSidebarRoomAnchor } from '@renderer/features/sidebar/inner-sidebar-anchor'

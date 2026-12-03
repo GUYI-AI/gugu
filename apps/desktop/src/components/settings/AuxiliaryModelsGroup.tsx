@@ -24,8 +24,8 @@ export function AuxiliaryModelsGroup() {
 const PLATFORM_PREFIX = 'platform:';
 type ReviewerOption = { value: string; label: string; source: string; preference: NonNullable<AutoReviewModel> };
 
-function sameReviewer(a: AutoReviewModel, b: AutoReviewModel): boolean {
-  if (!a || !b || a.kind !== b.kind || a.modelId !== b.modelId) return false;
+function sameReviewer(a: ReviewerOption['preference'], b: AutoReviewModel): boolean {
+  if (!b || a.kind !== b.kind || a.modelId !== b.modelId) return false;
   return a.kind === 'platform' || (b.kind === 'custom' && a.connectionId === b.connectionId);
 }
 
@@ -41,15 +41,13 @@ function AvailableAuxiliaryModelsGroup() {
     row?.scrollIntoView({ block: 'center' });
     row?.querySelector<HTMLElement>('[data-testid="auto-review-model"]')?.focus();
   })), []);
-  // Gugu's models that can review (they review Gugu-model sessions, on credits): not known until the catalog is read;
-  // a catalog that cannot be read offers none of them and says so under the row (RefreshFailed below).
+  // A failed catalog offers only connection models; an unread catalog still shows the placeholder.
   const platformOptions: ReviewerOption[] | null = catalog.state === 'unknown' ? null
     : catalog.state === 'error' ? []
     : platformAutoReviewModelOptions(catalog.value).map(option => ({
       value: `${PLATFORM_PREFIX}${option.modelId}`, label: option.label, source: translate('customModels.reviewerPlatformSource'),
       preference: { kind: 'platform' as const, modelId: option.modelId },
     }));
-  // Then the user's connection models.
   const options: ReviewerOption[] | null = models.state === 'value' && platformOptions !== null ? [
     ...platformOptions,
     ...autoReviewModelOptions(models.value).map(option => ({
@@ -58,18 +56,18 @@ function AvailableAuxiliaryModelsGroup() {
     })),
   ] : null;
   const preference = reviewer.settings.state === 'value' ? reviewer.settings.value.value : null;
+  const selected = options?.find(option => sameReviewer(option.preference, preference));
   // A stored pick no longer listed (a removed connection, a model the catalog dropped) stays visible, named as such.
-  const stale = preference && options && !options.some(option => sameReviewer(option.preference, preference)) ? preference : null;
+  const stale = preference && options && !selected;
   return <SettingsGroup className="gg-auxiliary-models" data-testid="settings-auxiliary-models"
     title={translate('customModels.auxiliaryTitle')} note={translate('customModels.auxiliaryDescription')}>
     <SessionTitleModelRow auxiliary />
     <SettingsRow data-settings-anchor="review-model" title={<span className="flex items-center gap-2">{translate('customModels.reviewerModel')}
       <InfoTooltip label={translate('customModels.reviewerModel')} content={translate('customModels.reviewerHint')} />
     </span>} control={<SettingValue reading={reviewer.settings} placeholder="h-8 w-[355px]">
-      {({ value }) => {
+      {() => {
         if (options === null) return <Unknown className="h-8 w-[355px]" />;
-        const selected = value ? options.find(option => sameReviewer(option.preference, value)) : undefined;
-        const current = selected?.value ?? (value ? '__stale__' : '__default__');
+        const current = selected?.value ?? (stale ? '__stale__' : '__default__');
         return <Select value={current} disabled={reviewer.isSaving}
           onValueChange={next => {
             if (next === '__stale__') return;
@@ -79,11 +77,11 @@ function AvailableAuxiliaryModelsGroup() {
             void reviewer.updateAsync(picked).catch(error => setFailure(errorText(error)));
           }}>
           <SelectTrigger className="gg-auxiliary-model-select" data-testid="auto-review-model"><SelectValue>
-            {selected?.label ?? (value ? value.modelId : translate('customModels.defaultRecommended'))}
+            {selected?.label ?? preference?.modelId ?? translate('customModels.defaultRecommended')}
           </SelectValue></SelectTrigger>
           <SelectContent align="end"><SelectItem value="__default__">{translate('customModels.defaultRecommended')}</SelectItem>
-            {value && !selected && <SelectItem value="__stale__" disabled>
-              <span className="flex flex-col"><span>{value.modelId}</span><span className="text-xs text-muted-foreground">{translate('customModels.reviewerStale')}</span></span>
+            {stale && <SelectItem value="__stale__" disabled>
+              <span className="flex flex-col"><span>{preference.modelId}</span><span className="text-xs text-muted-foreground">{translate('customModels.reviewerStale')}</span></span>
             </SelectItem>}
             {options.map(option => <SelectItem key={option.value} value={option.value}>
               <span className="flex flex-col"><span>{option.label}</span><span className="text-xs text-muted-foreground">{option.source}</span></span>

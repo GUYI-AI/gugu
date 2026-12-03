@@ -1,15 +1,8 @@
 import { requireAgentFileAccess } from '@gugu/core/local/state/agentFileBoundary';
 import { canonicalPath, inWorkingCopy } from '@gugu/session-core/files';
-/**
- * #6264 一套工作台:别的电脑打开这台机器上的会话时,工作区里那几件「字节要过线」的事 ——
- * 预览 / 下载按块读、上传按块写(带版本号防覆盖)。文件树、编辑器、git 走的是与本机同一套 `workspace.*` 动词;
- * 只有「把一份任意大小的字节搬到另一台电脑」需要分块(单帧有上限,见 session-host-device-frames.ts)。
- *
- * 边界与本机工作区同一条:路径必须落在这个工作区里,符号链接逃出去也不行(按真实路径再核一次);
- * 写回按「打开时那一版」核对,agent 正在改同一个文件时拒绝,❌ 静默盖掉它的改动。
- */
+/** Remote workspace bytes use bounded chunks, the local path boundary and a checked write version. */
 import { createReadStream, createWriteStream } from 'node:fs';
-import { appendFile, open, rename, rm, stat, type FileHandle } from 'node:fs/promises';
+import { appendFile, open, rename, rm, stat } from 'node:fs/promises';
 import { pipeline } from 'node:stream/promises';
 import { randomBytes } from 'node:crypto';
 import path from 'node:path';
@@ -57,7 +50,7 @@ function fsError(error: unknown, target: string): WorkspaceTransferError {
   if (code === 'EACCES' || code === 'EPERM' || code === 'EROFS') {
     return new WorkspaceTransferError('permission_denied', `permission denied: ${target}`);
   }
-  return new WorkspaceTransferError('internal_error', (error as Error)?.message ?? String(error));
+  return new WorkspaceTransferError('internal_error', (error as { message?: string } | null)?.message ?? String(error));
 }
 
 /** 这一版的标记:纳秒级修改时间 + 大小(同一秒里被 agent 改两次也分得出来)。 */
@@ -93,12 +86,7 @@ export async function readWorkspaceChunk(
   const file = await inWorkspace(root, request.path, true);
   const offset = Math.max(0, Math.floor(request.offset));
   const length = Math.max(0, Math.min(Math.floor(request.length), REMOTE_WORKSPACE_CHUNK_BYTES));
-  let handle: FileHandle;
-  try {
-    handle = await open(file, 'r');
-  } catch (error) {
-    throw fsError(error, file);
-  }
+  const handle = await open(file, 'r').catch((error: unknown) => { throw fsError(error, file); });
   try {
     const info = await handle.stat({ bigint: true });
     if (!info.isFile()) throw new WorkspaceTransferError('not_a_file', `not a file: ${file}`);
@@ -127,8 +115,7 @@ type PendingUpload = {
   received: number;
   /** 收到的字节先落在目标旁边这个文件里:一份文件多大,内存都只占一段。 */
   temp: string;
-  timer: ReturnType<typeof setTimeout>;
-  expiry: object;
+  timer?: ReturnType<typeof setTimeout>;
 };
 
 function decodeUploadPart(request: WorkspaceWriteChunk, maxBytes: number): Buffer {
@@ -149,8 +136,6 @@ function beginUpload(file: string, request: WorkspaceWriteChunk): PendingUpload 
     expectedEtag: request.expectedEtag,
     received: 0,
     temp: path.join(path.dirname(file), `.${path.basename(file)}.${randomBytes(4).toString('hex')}.gugu-tmp`),
-    timer: setTimeout(() => undefined, 0),
-    expiry: {},
   };
 }
 
@@ -166,16 +151,9 @@ function requireNextUploadPart(upload: PendingUpload, file: string, request: Wor
   }
 }
 
-function requireUploadVersion(expected: string | null, current: string | null): void {
-  if (expected !== WORKSPACE_WRITE_FORCE && current !== expected) {
-    throw new WorkspaceTransferError(WORKSPACE_CONFLICT_CODE, current ?? '');
-  }
-}
-
-/**
- * 按块收一次上传;半截的保存留两分钟等下一段(一次保存的各段带同一个 uploadId)。`maxBytes` 是一份文件的上限(默认工作副本的;
- * 另一台机器发来的 App 包用它自己的,received-packages.ts)。
- */
+/** Hold incomplete uploads up to the idle limit and abort explicitly when the sender stops. */
+// A save's chunks share one upload ID. Keep an unfinished upload for two minutes by default.
+// maxBytes caps the whole file; a received App package can supply its own limit.
 export function createWorkspaceUploads(options: { idleMs?: number; maxBytes?: number; createMode?: number } = {}) {
   const uploads = new Map<string, PendingUpload>();
   const operations = new Map<string, Promise<void>>();
@@ -196,12 +174,11 @@ export function createWorkspaceUploads(options: { idleMs?: number; maxBytes?: nu
   };
   const touch = (uploadId: string, upload: PendingUpload) => {
     clearTimeout(upload.timer);
-    const expiry = upload.expiry = {};
-    upload.timer = setTimeout(() => {
-      void locked(uploadId, () => upload.expiry === expiry ? drop(uploadId, upload) : Promise.resolve())
+    const timer = setTimeout(() => {
+      void locked(uploadId, () => upload.timer === timer ? drop(uploadId, upload) : Promise.resolve())
         .catch((error: unknown) => log.warn('Workspace upload cleanup failed', { uploadId, error }));
     }, idleMs);
-    upload.timer.unref?.();
+    upload.timer = timer.unref();
   };
   return {
     /** The sender stopped: what it had sent goes now, not when the wait for its next part runs out. */
@@ -235,7 +212,9 @@ export function createWorkspaceUploads(options: { idleMs?: number; maxBytes?: nu
         if ((await stat(upload.temp)).size !== upload.total) throw new WorkspaceTransferError('upload_lost', 'Staged file length does not match this save');
         if (validate) await validate(file);
         const now = await currentEtag(file);
-        requireUploadVersion(upload.expectedEtag, now);
+        if (upload.expectedEtag !== WORKSPACE_WRITE_FORCE && now !== upload.expectedEtag) {
+          throw new WorkspaceTransferError(WORKSPACE_CONFLICT_CODE, now ?? '');
+        }
         // 已有的文件就地写(跟随符号链接、保留权限与属主),与 VS Code 默认的保存方式一致;新文件搬过去就是。
         if (now === null) await rename(upload.temp, file);
         else await pipeline(createReadStream(upload.temp), createWriteStream(file));
@@ -253,13 +232,7 @@ export function createWorkspaceUploads(options: { idleMs?: number; maxBytes?: nu
 /** One piece of a stream: the reader sees bytes (and its bar moves) a piece at a time, and a message on the link waits one piece at most. */
 const FILE_STREAM_PIECE_BYTES = 64 * 1024
 
-/**
- * The bytes of one version of a file from `offset`, in stream pieces, to a reader over the device link. The version is the
- * one on disk when the stream opens, said to the reader before its first piece (`head`); a reader that names one (`pin`:
- * a resumed or later range of the version it already has) is refused unless it is still that one. A file that moves
- * while it streams is refused ("changed"), never sent as a mix. One loop for every stream a machine serves (`file.stream`,
- * `files.stream`). Returns the version it streamed.
- */
+/** Stream one pinned version in chunks. Check size, etag and ownership again after sending. */
 export async function streamFileRange(file: string, pin: { size?: number; etag?: string }, offset: number,
   context: { head(version: { size: number; etag: string }): void; write(offset: number, bytes: Uint8Array): Promise<void>; signal: AbortSignal },
   stillBound: () => Promise<boolean> = async () => true): Promise<{ size: number; etag: string }> {

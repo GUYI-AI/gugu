@@ -1,11 +1,11 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises'
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createHash } from 'node:crypto'
 import { openPhoneAgentStore } from './phone-agent-store.mjs'
-import { receivePhoneArtifact, phoneFileTools, phoneTurnFiles, registerArtifact } from './phone-agent-files.mjs'
+import { receivePhoneArtifact, phoneFileTools, registerArtifact } from './phone-agent-files.mjs'
 import { drawImagePreviews } from '../../../packages/core/src/cloud/attachmentsApi.ts'
 
 // agent.mjs registers the phone's preview drawer at start; this one never finishes a preview, so only the send's own requests are seen.
@@ -18,75 +18,6 @@ const proof = { permissions: ['READ_MEDIA_IMAGES'], mediaRefs: [{ kind: 'image',
 const bytes = Buffer.from('phone media bytes must not become model text')
 const chunk = { phone_file_chunk: { offset: 0, total_size: bytes.length, version: 'v1', name: 'image.jpg', mime_type: 'image/jpeg', data_base64: bytes.toString('base64'), eof: true } }
 const json = (value) => new Response(JSON.stringify(value), { status: 200, headers: { 'Content-Type': 'application/json' } })
-
-test('turn prefetch registers the canonical artifact path and sends the same version without another request', async () => {
-  const root = await mkdtemp(join(tmpdir(), 'gugu-phone-turn-'))
-  try {
-    await mkdir(join(root, 'actual'))
-    await symlink(join(root, 'actual'), join(root, 'alias'))
-    const store = { directory: join(root, 'alias'), state: { ownerId, artifacts: {} }, save: async () => {} }
-    const ref = { itemId: 'f8928aa1-88d0-4709-a62b-111c8f93090a', version: 1, name: 'brief.txt', mimeType: 'text/plain', sizeBytes: bytes.length }
-    const revision = { source: 'managed-object', item_id: ref.itemId, version: ref.version, file_name: ref.name, content_type: ref.mimeType,
-      size_bytes: bytes.length, sha256: createHash('sha256').update(bytes).digest('hex') }
-    const routes = []
-    const turn = phoneTurnFiles({ store, cloud: { attachmentEndpoint: async () => ({ supabaseUrl: 'https://files.invalid', anonKey: 'public', token: 'test',
-      fetch: async url => {
-        routes.push(String(url))
-        if (String(url).endsWith('/file-resolve')) return json({ status: 'ready', ...revision })
-        if (String(url).endsWith('/file-download')) return json({ status: 'ready', url: 'https://objects.invalid/file', download_id: 'file', size_bytes: bytes.length, sha256: revision.sha256 })
-        if (String(url) === 'https://objects.invalid/file') return new Response(bytes)
-        throw new Error('Unexpected file request')
-      } }) } })
-    assert.deepEqual(await turn.prefetch(agent, [ref]), [{ itemId: ref.itemId, ok: true }])
-    const requests = routes.length, artifact = Object.values(store.state.artifacts)[0]
-    assert.equal(artifact.file_path, await realpath(artifact.file_path))
-    assert.equal(artifact.file_path.includes('/alias/'), false)
-    assert.equal((await turn(agent, [ref])).text.includes(artifact.file_path), true)
-    assert.equal(routes.length, requests)
-    assert.deepEqual(await readFile(artifact.file_path), bytes)
-    await writeFile(artifact.file_path, 'edited by agent A')
-    const other = { ...agent, sessionId: '11111111-1111-4111-8111-111111111111' }
-    const next = await turn(other, [ref])
-    assert.doesNotMatch(next.text, /not saved/)
-    assert.equal((await readFile(artifact.file_path)).toString(), 'edited by agent A')
-    const otherArtifact = Object.values(store.state.artifacts).find(row => row.sessionId === other.sessionId)
-    assert.notEqual(otherArtifact.file_path, artifact.file_path)
-    await rm(otherArtifact.file_path)
-    const beforeRetry = routes.length
-    assert.doesNotMatch((await turn(other, [ref])).text, /not saved/)
-    assert.equal(routes.length > beforeRetry, true)
-    assert.deepEqual(await readFile(otherArtifact.file_path), bytes)
-  } finally {
-    console.log('Removing own phone turn fixture:', root)
-    assert.equal(root.startsWith(join(tmpdir(), 'gugu-phone-turn-')), true)
-    await rm(root, { recursive: true, force: true })
-  }
-})
-
-test('a strict first input rejects a missing digest before file access; ordinary input retains the versioned link', async () => {
-  const root = await mkdtemp(join(tmpdir(), 'gugu-phone-turn-'))
-  try {
-    const store = { directory: root, state: { ownerId, artifacts: {} }, save: async () => {} }
-    const ref = { itemId: 'f8928aa1-88d0-4709-a62b-111c8f93090a', version: 2, name: 'brief.txt', mimeType: 'text/plain', sizeBytes: 1 }
-    const warnings = []
-    let endpointReads = 0
-    const cloud = { attachmentEndpoint: async () => {
-      endpointReads++
-      return { supabaseUrl: 'https://files.invalid', anonKey: 'public', token: 'test', fetch: async () => json({ status: 'gone', sha256: null }) }
-    } }
-    const turn = phoneTurnFiles({ store, cloud, warn: message => warnings.push(message) })
-    await assert.rejects(turn(agent, [ref], undefined, { requireComplete: true }), /original first-input file digest is missing/)
-    assert.equal(endpointReads, 0)
-    assert.deepEqual(warnings, [])
-    const ordinary = await turn(agent, [ref])
-    assert.match(ordinary.text, /Not on this computer/)
-    assert.ok(ordinary.text.includes(`gugu-file://${ref.itemId}?v=2`))
-    assert.equal(endpointReads, 1)
-    assert.equal(warnings.length, 1)
-    assert.match(warnings[0], /Task attachment could not be saved/)
-    assert.deepEqual(store.state.artifacts, {})
-  } finally { await rm(root, { recursive: true, force: true }) }
-})
 
 async function fixture() {
   const root = await mkdtemp(join(tmpdir(), 'gugu-phone-file-'))
@@ -146,6 +77,16 @@ test('file sending declares the file in its commit (agent sender, stable message
     assert.equal(sent.details.message_id, `msg:${commit.message_id}`)
     assert.equal(checked.length >= 2, true)
     assert.deepEqual(checked[0][1], [proof])
+    assert.equal('read_only' in commit, false)
+  } finally { await fx.close() }
+})
+
+test('file sending with read_only commits a read-only new file', async () => {
+  const fx = await fixture()
+  try {
+    const tool = phoneFileTools({ agent, job: fx.job, cloud: fx.cloud, store: fx.store, authorize: async () => undefined, emit: () => undefined }).find((item) => item.name === 'message_send_file')
+    await tool.execute('frozen', { chat_id: chatId, file_path: fx.artifact.data.file_path, read_only: true })
+    assert.equal(JSON.parse(fx.requests.find(([url]) => url.endsWith('/commit'))[1].body).read_only, true)
   } finally { await fx.close() }
 })
 
@@ -178,14 +119,15 @@ test('retry finishes a committed attachment after a finish refusal without a sec
   } finally { await fx.close() }
 })
 
-test('missing or ambiguous download selectors do not query the attachment service', async () => {
+test('download_file takes one file or message link; anything else queries nothing', async () => {
   const fx = await fixture()
   try {
     const tool = phoneFileTools({ agent, job: fx.job, cloud: fx.cloud, store: fx.store, env: {}, authorize: async () => undefined, emit: () => undefined })
-      .find(item => item.name === 'message_download_file')
-    await assert.rejects(tool.execute('empty', {}), /Provide exactly one/)
-    await assert.rejects(tool.execute('ambiguous', { source_message_id: 'message', file: 'gugu-file://x' }), /Provide exactly one/)
-    await assert.rejects(tool.execute('retired', { source_attachment_id: '00000000-0000-4000-8000-000000000008' }), /source_attachment_id\) were retired/)
+      .find(item => item.name === 'download_file')
+    assert.deepEqual(tool.parameters.required, ['file'])
+    assert.deepEqual(Object.keys(tool.parameters.properties), ['file'])
+    await assert.rejects(tool.execute('empty', {}), /file must be a gugu-file:\/\/<item_id> or gugu-chat:\/\/<chat_id>\/<message_id> link/)
+    await assert.rejects(tool.execute('bare id', { file: '4f6dac4f-a3f2-48da-9876-d3a4567d8b64' }), /file must be a gugu-file:\/\/<item_id> or gugu-chat:\/\/<chat_id>\/<message_id> link/)
     assert.deepEqual(fx.requests, [])
   } finally { await fx.close() }
 })
@@ -204,46 +146,67 @@ test('unregistered paths, changed bytes and permission revocation before commit 
   } finally { await fx.close() }
 })
 
-test('attachment download ignores an untrusted body URL and requires message ACL before requesting any object bytes', async () => {
+// A link is the file as it is now — an old link's ?v= too — read as the agent: its link for people, and the stamp file_put
+// hands back; a read-only file hands no stamp, and says how to work on a copy.
+test('download_file reads the folder file as the agent, an old ?v= link as that file; a read-only file gives no stamp', async () => {
   const fx = await fixture()
+  const id = '4f6dac4f-a3f2-48da-9876-d3a4567d8b64', stamp = '2026-12-02T08:00:00.000001+00:00'
   try {
+    let readOnly = false
     fx.cloud.rpc = async (_schema, name, args) => {
-      assert.deepEqual([name, args], ['messages_by_id_as', { p_as: agent.agentUserId, p_id: '4f6dac4f-a3f2-48da-9876-d3a4567d8b64' }])
-      return [{ id: '4f6dac4f-a3f2-48da-9876-d3a4567d8b64', content_type: 'attachment', content: '[附件] secret.txt (text/plain)\n[URL] http://127.0.0.1/secret\n[Size] 42\n[Kind] file' }]
+      assert.deepEqual([name, args], ['workspace_get_as', { p_item_id: id, p_as_user_id: agent.agentUserId }])
+      return [{ id, chat_id: chatId, kind: 'file', filename: 'private.bin', read_only: readOnly }]
     }
-    fx.cloud.chat = { from: () => { throw new Error('read as the agent, not with the owner\'s token') } }
     const endpoint = await fx.cloud.attachmentEndpoint()
-    fx.cloud.attachmentEndpoint = async () => ({ ...endpoint, fetch: async (url, init) => { fx.requests.push([String(url), init]); return json({ status: 'gone', sha256: null }) } })
-    const tool = phoneFileTools({ agent, job: fx.job, cloud: fx.cloud, store: fx.store, authorize: async () => undefined, emit: () => undefined }).find((item) => item.name === 'message_download_file')
-    await assert.rejects(tool.execute('unsafe', { source_message_id: 'msg:4f6dac4f-a3f2-48da-9876-d3a4567d8b64' }), /deleted or not visible/)
-    assert.deepEqual(fx.requests.map(([url]) => url), ['https://files.invalid/functions/v1/attachments/file-resolve'])
-    assert.deepEqual(JSON.parse(fx.requests[0][1].body), { ref: { message_id: '4f6dac4f-a3f2-48da-9876-d3a4567d8b64' }, as: agent.agentUserId })
+    const revision = { status: 'ready', source: 'managed-object', item_id: id, file_name: 'private.bin', content_type: 'application/octet-stream', size_bytes: bytes.length,
+      sha256: createHash('sha256').update(bytes).digest('hex'), updated_at: stamp }
+    fx.cloud.attachmentEndpoint = async () => ({ ...endpoint, fetch: async (url, init) => {
+      fx.requests.push([String(url), init])
+      if (String(url).endsWith('/file-resolve')) { assert.deepEqual(JSON.parse(init.body), { ref: { item_id: id }, as: agent.agentUserId }); return json(revision) }
+      if (String(url).endsWith('/file-download')) { assert.equal(JSON.parse(init.body).as, agent.agentUserId); return json({ ...revision, download_id: 'download', url: 'https://storage.invalid/original' }) }
+      assert.equal(String(url), 'https://storage.invalid/original'); return new Response(bytes)
+    } })
+    const tool = phoneFileTools({ agent, job: fx.job, cloud: fx.cloud, store: fx.store, authorize: async () => undefined, emit: () => undefined }).find(item => item.name === 'download_file')
+    const saved = (await tool.execute('old link', { file: `gugu-file://${id}?v=3` })).details
+    assert.deepEqual(await readFile(saved.file_path), bytes)
+    assert.equal(saved.link, `gugu-file://${id}`)
+    assert.equal(saved.file, `gugu-file://${id}?stamp=${encodeURIComponent(stamp)}`)
+    assert.match(saved.next, /file_put \{file: "gugu-file:\/\/[^"]+\?stamp=/)
+    readOnly = true
+    const frozen = (await tool.execute('read-only', { file: `gugu-file://${id}` })).details
+    assert.equal(frozen.link, `gugu-file://${id}`)
+    assert.equal('file' in frozen, false)
+    assert.match(frozen.next, /read-only: nobody can change it\. To work on it, download it \(download_file\), then file_put your copy as a new file/)
   } finally { await fx.close() }
 })
 
-test('the message authority downloads the verified original even when its body contains a local-network URL', async () => {
+// A text document holds no object: it is read through the same resolver as any file, its text inline in the attachments
+// function's answer (nothing signed, no storage, no file service call here), and the stamp is that answer's.
+test('download_file reads a text document through the resolver: its inline text, with the answer\'s stamp', async () => {
   const fx = await fixture()
-  const id = '4f6dac4f-a3f2-48da-9876-d3a4567d8b64'
+  const id = '9b0f3c1e-5d2a-4c7b-8e61-2f4a6d8c0b13', stamp = '2026-12-03T10:00:00.123456+00:00'
+  const text = '# brief, as it is now\n'
+  const answer = { status: 'ready', source: 'live-document', item_id: id, chat_id: chatId, file_name: 'brief.md', content_type: 'text/markdown',
+    size_bytes: Buffer.byteLength(text), sha256: createHash('sha256').update(text).digest('hex'), updated_at: stamp }
   try {
-    fx.cloud.rpc = async (_schema, name) => {
-      assert.equal(name, 'messages_by_id_as')
-      return [{ id, content_type: 'attachment', content: '[附件] private.bin (application/octet-stream)\n[URL] http://127.0.0.1/secret\n[Size] 42\n[Kind] file' }]
+    fx.cloud.rpc = async (_schema, name, args) => {
+      assert.deepEqual([name, args], ['workspace_get_as', { p_item_id: id, p_as_user_id: agent.agentUserId }])
+      return [{ id, chat_id: chatId, kind: 'document', filename: 'brief.md', read_only: false }]
     }
-    fx.cloud.chat = { from: () => { throw new Error('read as the agent, not with the owner\'s token') } }
     const endpoint = await fx.cloud.attachmentEndpoint()
-    const revision = { status: 'ready', source: 'managed-object', file_name: 'private.bin', content_type: 'application/octet-stream', size_bytes: bytes.length, sha256: createHash('sha256').update(bytes).digest('hex') }
+    const routes = []
     fx.cloud.attachmentEndpoint = async () => ({ ...endpoint, fetch: async (url, init) => {
-      fx.requests.push([String(url), init])
-      if (String(url).endsWith('/file-resolve')) { assert.deepEqual(JSON.parse(init.body), { ref: { message_id: id }, as: agent.agentUserId }); return json(revision) }
-      if (String(url).endsWith('/file-download')) { assert.equal(JSON.parse(init.body).as, agent.agentUserId); return json({ ...revision, download_id: 'download', url: 'https://storage.invalid/original' }) }
-      assert.equal(String(url), 'https://storage.invalid/original'); assert.equal(init?.headers?.Authorization, undefined); return new Response(bytes)
+      routes.push(String(url).split('/').at(-1))
+      if (String(url).endsWith('/file-resolve')) { assert.deepEqual(JSON.parse(init.body), { ref: { item_id: id }, as: agent.agentUserId }); return json(answer) }
+      if (String(url).endsWith('/file-download')) { assert.equal(JSON.parse(init.body).as, agent.agentUserId); return json({ ...answer, text }) }
+      throw new Error(`a text document is read from its answer, not ${url}`)
     } })
-    const tool = phoneFileTools({ agent, job: fx.job, cloud: fx.cloud, store: fx.store, authorize: async () => undefined, emit: () => undefined }).find(item => item.name === 'message_download_file')
-    const original = (await tool.execute('original', { source_message_id: `msg:${id}` })).details
-    assert.deepEqual(await readFile(original.file_path), bytes)
-    assert.equal(original.sha256, revision.sha256)
-    assert.deepEqual(fx.requests.map(([url]) => url), ['https://files.invalid/functions/v1/attachments/file-resolve', 'https://files.invalid/functions/v1/attachments/file-download', 'https://storage.invalid/original', 'https://files.invalid/functions/v1/attachments/file-resolve'])
-    assert.equal(JSON.stringify(original).includes('127.0.0.1'), false)
+    const tool = phoneFileTools({ agent, job: fx.job, cloud: fx.cloud, store: fx.store, authorize: async () => undefined, emit: () => undefined }).find(item => item.name === 'download_file')
+    const saved = (await tool.execute('document', { file: `gugu-file://${id}` })).details
+    assert.equal(await readFile(saved.file_path, 'utf8'), text)
+    assert.deepEqual(routes, ['file-resolve', 'file-download'])
+    assert.equal(saved.link, `gugu-file://${id}`)
+    assert.equal(saved.file, `gugu-file://${id}?stamp=${encodeURIComponent(stamp)}`)
   } finally { await fx.close() }
 })
 

@@ -67,7 +67,7 @@ describe('chat editor draft writes', () => {
 
   it('inserts multiline program content after live unsaved input without replacing its mention nodes', async () => {
     await renderComposer()
-    await act(async () => { store.writeDraft('chat', 'draft @[document](gugu-file://0c000000-0000-4000-8000-0000000000a1?v=7)') })
+    await act(async () => { store.writeDraft('chat', 'draft @[document](gugu-file://0c000000-0000-4000-8000-0000000000a1)') })
     const before = readComposer(input())
     const mention = editor().state.doc.firstChild!.lastChild!
     await act(async () => { store.writeDraft('chat', { at: 'end', text: 'App line 1\nApp line 2' }) })

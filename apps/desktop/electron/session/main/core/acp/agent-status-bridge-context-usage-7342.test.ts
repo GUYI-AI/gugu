@@ -26,7 +26,7 @@ vi.mock('@gugu/session-wire', async (importOriginal) => ({
   },
 }));
 vi.mock('@main/core/agent-hooks/agent-hook-service', () => ({ agentHookService: { emitAgentEvent: () => {} } }));
-vi.mock('@main/core/agent-status/agent-status-writer', () => ({ agentStatusWriter: { interrupt: async () => {} } }));
+vi.mock('@main/core/agent-status/agent-status-writer', () => ({ agentStatusWriter: { interrupt: store.interrupt } }));
 vi.mock('@main/lib/logger', () => ({ log: { warn: vi.fn(), error: vi.fn() } }));
 vi.mock('../sessions/renameSession', () => ({ applyHarnessTitle: () => {} }));
 vi.mock('@main/db/client', () => ({ db: {} }));
@@ -36,6 +36,8 @@ const store = vi.hoisted(() => ({
   reads: [] as string[],
   writes: [] as Array<{ sessionId: string; change: unknown }>,
   recorded: null as unknown,
+  interrupt: vi.fn(async (_target: { sessionId: string; projectId: string }) => {}),
+  onExit: undefined as ((exit: { willRestart: boolean }) => void) | undefined,
   models: vi.fn(async (_sessionId: string, _modelId: string, _source?: 'harness' | 'gugu') => {}),
 }));
 vi.mock('../sessions/session-reported-model', () => ({ recordReportedSessionModel: store.models }));
@@ -50,7 +52,12 @@ vi.mock('../sessions/record-context-usage', async (importOriginal) => ({
 
 vi.mock('./controller', () => ({
   initializeAcpRuntimeProcess: async () => ({
-    process: { onExit: () => () => {} },
+    process: {
+      onExit: (listener: NonNullable<typeof store.onExit>) => {
+        store.onExit = listener;
+        return () => { store.onExit = undefined; };
+      },
+    },
     client: { sessions: { state: () => ({ value: {} }) } },
   }),
   onAcpRuntimeSpawned: () => () => {},
@@ -103,6 +110,25 @@ describe('#7342 状态桥记上下文读数', () => {
     store.writes.length = 0;
     store.recorded = null;
     store.models.mockClear();
+    store.interrupt.mockClear();
+  });
+
+  it('resets the reported session and project on disappearance or terminal runtime exit', async () => {
+    const { bridge, push } = await attachedBridge();
+    push({ [SESSION]: summary({}), other: summary({ sessionId: 'other', projectId: 'project-2' }) });
+    push({ other: summary({ sessionId: 'other', projectId: 'project-2' }) });
+    expect(store.interrupt.mock.calls).toEqual([[{ sessionId: SESSION, projectId: 'project-1' }]]);
+
+    store.onExit!({ willRestart: true });
+    expect(store.interrupt).toHaveBeenCalledTimes(1);
+    store.onExit!({ willRestart: false });
+    await settle();
+    expect(store.interrupt.mock.calls).toEqual([
+      [{ sessionId: SESSION, projectId: 'project-1' }],
+      [{ sessionId: 'other', projectId: 'project-2' }],
+    ]);
+    expect(bridge.current().size).toBe(0);
+    bridge.dispose();
   });
 
   it('#2038 records the runtime model on attach and on provider-driven changes, without a startup choice', async () => {

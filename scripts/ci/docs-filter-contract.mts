@@ -2,7 +2,7 @@ import { isDeepStrictEqual } from 'node:util'
 
 type Parsed = ReturnType<typeof JSON.parse>
 
-// Paths whose change makes a pull request run every job (`full=true`): CI, toolchain, dependencies,
+// Paths whose change makes a pull request run the full non-browser checks (`full=true`): CI, toolchain, dependencies,
 // native code (Swift helper, Go media), repository scripts and their tests (the tooling project), test
 // configuration and the e2e specs.
 // Other source PRs run Source checks and the unit shards only.
@@ -11,6 +11,21 @@ export const FULL_RUN_PATTERNS: readonly string[] = [
   '.github/*', '.node-version', '.npmrc', 'package.json', '*/package.json', '*/package-lock.json',
   'pnpm-lock.yaml', 'pnpm-workspace.yaml', 'patches/*', 'apps/desktop/native/*', 'scripts/*', 'tests/unit/scripts/*',
   'vitest.config.ts', 'playwright.config.mts', 'tests/e2e/*',
+]
+
+// Paths that run the session database tests (`db=true`): a database test, the schema and its migrations. The classifier
+// also sets db for any changed file that imports the main database (`@main/db/`), and whenever `full` is true. The
+// classifier embeds this list verbatim (a test holds them equal).
+export const DB_RUN_PATTERNS: readonly string[] = [
+  '*.db.test.ts', 'apps/desktop/electron/session/drizzle/*', 'apps/desktop/electron/session/drizzle.config.ts',
+  'apps/desktop/electron/session/main/db/*', 'apps/desktop/electron/migrations/*', 'apps/desktop/electron/session/main/migrations/*',
+]
+
+// Paths that run the client/community database contracts (`contract=true`): the community client, its pinned
+// backend and the contract tests. The classifier also sets contract for any changed file calling the community
+// backend (`.rpc('…')` or `.from('…')`), and whenever `full` is true. Embedded verbatim like DB_RUN_PATTERNS.
+export const CONTRACT_RUN_PATTERNS: readonly string[] = [
+  'packages/core/src/*', '.github/community-backend.json', 'tests/contract/*',
 ]
 
 // The only permitted conditional-test classifier: exact command, job and allowed environment.
@@ -22,7 +37,11 @@ export const DOCS_CLASSIFIER_RUN = [
   "android=true",
   "tests=true",
   "full=true",
+  "browser=false",
+  "if [ \"$EVENT_NAME\" = workflow_dispatch ]; then browser=true; fi",
   "native=true",
+  "db=true",
+  "contract=true",
   "# Preserve the approved exact same-repository integration full-validation window.",
   "if [ \"$EVENT_NAME\" = pull_request ] && {",
   "  [ \"$GITHUB_REPOSITORY\" != GUYI-AI/gugu ] ||",
@@ -36,9 +55,19 @@ export const DOCS_CLASSIFIER_RUN = [
   "  tests=false",
   "  full=false",
   "  native=false",
+  "  db=false",
+  "  contract=false",
   "  changed=$(git diff --name-only HEAD^1 HEAD)",
   "  # An empty/unavailable change list must never silently exempt a source PR.",
   "  test -n \"$changed\"",
+  "  # One batched fetch of the changed files' both versions for mentions() below (a sparse checkout has no blobs).",
+  "  git diff --numstat HEAD^1 HEAD > /dev/null 2>&1 || true",
+  "  # Does the file, before or after this change, contain the pattern? (No pipe: grep -q must not cut a writer short.)",
+  "  mentions() {",
+  "    local content",
+  "    content=$(git show \"HEAD:$1\" 2>/dev/null || true; git show \"HEAD^1:$1\" 2>/dev/null || true)",
+  "    grep -Eq -- \"$2\" <<< \"$content\"",
+  "  }",
   "  while IFS= read -r file; do",
   "    [ -n \"$file\" ] || continue",
   "    case \"$file\" in",
@@ -46,10 +75,29 @@ export const DOCS_CLASSIFIER_RUN = [
   "    esac",
   "    tests=true",
   "    build=true",
-  "    # CI, toolchain, dependency, native-code, script and test-configuration changes run every job.",
+  "    # CI, toolchain, dependency, native-code, script and test-configuration changes run the full non-browser checks.",
   "    case \"$file\" in",
   "      .github/*|.node-version|.npmrc|package.json|*/package.json|*/package-lock.json|pnpm-lock.yaml|pnpm-workspace.yaml|patches/*|apps/desktop/native/*|scripts/*|tests/unit/scripts/*|vitest.config.ts|playwright.config.mts|tests/e2e/*)",
   "        full=true",
+  "        ;;",
+  "    esac",
+  "    # The session database tests run for a database test, the schema and its migrations, and any file using the main database.",
+  "    case \"$file\" in",
+  "      *.db.test.ts|apps/desktop/electron/session/drizzle/*|apps/desktop/electron/session/drizzle.config.ts|apps/desktop/electron/session/main/db/*|apps/desktop/electron/migrations/*|apps/desktop/electron/session/main/migrations/*)",
+  "        db=true",
+  "        ;;",
+  "      *)",
+  "        if mentions \"$file\" \"@main/db/\"; then db=true; fi",
+  "        ;;",
+  "    esac",
+  "    # The community database contracts run for the community client, its pinned backend, the contract tests,",
+  "    # and any file calling the community backend (a supabase rpc or a table read).",
+  "    case \"$file\" in",
+  "      packages/core/src/*|.github/community-backend.json|tests/contract/*)",
+  "        contract=true",
+  "        ;;",
+  "      *)",
+  "        if mentions \"$file\" \"\\\\.(rpc|from)\\\\([[:space:]]*['\\\"\\`]\"; then contract=true; fi",
   "        ;;",
   "    esac",
   "    # Mobile-only inputs still build the web renderer and Android, but no desktop app.",
@@ -84,6 +132,11 @@ export const DOCS_CLASSIFIER_RUN = [
   "    desktop_linux=false",
   "    android=false",
   "  fi",
+  "  # A full run runs the database and contract jobs too.",
+  "  if [ \"$full\" = true ]; then",
+  "    db=true",
+  "    contract=true",
+  "  fi",
   "fi",
   "# Route source checks and any due unit tests; the pinned Mac callee verifies admission.",
   "policy_hosted=true",
@@ -93,7 +146,7 @@ export const DOCS_CLASSIFIER_RUN = [
   "if [ \"$EVENT_NAME\" = pull_request ] &&",
   "   [ \"$GITHUB_REPOSITORY\" = GUYI-AI/gugu ] && [ \"$PR_HEAD_REPOSITORY\" = \"$GITHUB_REPOSITORY\" ]; then",
   "  case \"$PR_BASE_REF\" in",
-  "    dev|main) policy_hosted=false; policy_mac=true; unit_hosted=false; unit_mac=$tests ;;",
+  "    # Keep the hosted defaults until PR routing is re-enabled.",
   "  esac",
   "fi",
   "{",
@@ -103,13 +156,16 @@ export const DOCS_CLASSIFIER_RUN = [
   "  echo \"android=$android\"",
   "  echo \"tests=$tests\"",
   "  echo \"full=$full\"",
+  "  echo \"browser=$browser\"",
   "  echo \"native=$native\"",
   "  echo \"unit-hosted=$unit_hosted\"",
   "  echo \"unit-mac=$unit_mac\"",
   "  echo \"policy-hosted=$policy_hosted\"",
   "  echo \"policy-mac=$policy_mac\"",
+  "  echo \"db=$db\"",
+  "  echo \"contract=$contract\"",
   "} >> \"$GITHUB_OUTPUT\"",
-  "echo \"::notice title=ci-job-outputs::build=$build desktop-mac=$desktop_mac desktop-linux=$desktop_linux android=$android tests=$tests full=$full native=$native unit-hosted=$unit_hosted unit-mac=$unit_mac policy-hosted=$policy_hosted policy-mac=$policy_mac\"",
+  "echo \"::notice title=ci-job-outputs::build=$build desktop-mac=$desktop_mac desktop-linux=$desktop_linux android=$android tests=$tests full=$full browser=$browser native=$native unit-hosted=$unit_hosted unit-mac=$unit_mac policy-hosted=$policy_hosted policy-mac=$policy_mac db=$db contract=$contract\"",
 ].join("\n") + "\n"
 
 const WORKFLOW_ENV = {
@@ -143,11 +199,14 @@ const CHANGES_JOB = {
     "tests": "${{ steps.classify.outputs.tests }}",
     "android": "${{ steps.classify.outputs.android }}",
     "full": "${{ steps.classify.outputs.full }}",
+    "browser": "${{ steps.classify.outputs.browser }}",
     "native": "${{ steps.classify.outputs.native }}",
     "unit-hosted": "${{ steps.classify.outputs.unit-hosted }}",
     "unit-mac": "${{ steps.classify.outputs.unit-mac }}",
     "policy-hosted": "${{ steps.classify.outputs.policy-hosted }}",
-    "policy-mac": "${{ steps.classify.outputs.policy-mac }}"
+    "policy-mac": "${{ steps.classify.outputs.policy-mac }}",
+    "db": "${{ steps.classify.outputs.db }}",
+    "contract": "${{ steps.classify.outputs.contract }}"
   },
   "steps": [
     {
@@ -184,13 +243,27 @@ export function selfClassifies(workflow: Parsed, job: Parsed): boolean {
 }
 
 // Shell `case` globbing: `*` also matches `/`.
-const FULL_RUN_PATH = new RegExp(`^(?:${FULL_RUN_PATTERNS
+const pathPattern = (patterns: readonly string[]) => new RegExp(`^(?:${patterns
   .map((pattern) => pattern.replace(/[.+?^${}()|[\]\\]/g, '\\$&').replaceAll('*', '.*'))
   .join('|')})$`)
+const FULL_RUN_PATH = pathPattern(FULL_RUN_PATTERNS)
+const DB_RUN_PATH = pathPattern(DB_RUN_PATTERNS)
+const CONTRACT_RUN_PATH = pathPattern(CONTRACT_RUN_PATTERNS)
+const sourcePaths = (changedPaths: readonly string[]) =>
+  changedPaths.filter((file) => file !== '' && !file.endsWith('.md') && !file.startsWith('docs/'))
 
 /** The verified classifier's `full` output for a pull request that changes `changedPaths`. */
 export function fullRunDue(changedPaths: readonly string[]): boolean {
-  return changedPaths.some((file) => file !== ''
-    && !file.endsWith('.md') && !file.startsWith('docs/')
-    && FULL_RUN_PATH.test(file))
+  return sourcePaths(changedPaths).some((file) => FULL_RUN_PATH.test(file))
+}
+
+/**
+ * The classifier's `db` / `contract` output as far as the paths decide it. The classifier also turns them on from a
+ * changed file's content, so this is a lower bound: it never says a job runs that the workflow skips.
+ */
+export function dbRunDue(changedPaths: readonly string[]): boolean {
+  return fullRunDue(changedPaths) || sourcePaths(changedPaths).some((file) => DB_RUN_PATH.test(file))
+}
+export function contractRunDue(changedPaths: readonly string[]): boolean {
+  return fullRunDue(changedPaths) || sourcePaths(changedPaths).some((file) => CONTRACT_RUN_PATH.test(file))
 }

@@ -138,7 +138,7 @@ function ActionItemRow({
     case 'linked-issue':
       return (
         <ActionItemBaseRow
-          icon={<ProviderLogo provider={action.provider} className="h-3.5 w-3.5 shrink-0" />}
+          icon={<ProviderLogo provider={action.provider} />}
           label={action.issue.title}
           text={action.issue.identifier}
         />

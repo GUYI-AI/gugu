@@ -44,6 +44,8 @@ body:not(.show-doc):not(.no-list) .doc { display: none; }
 .file-keep[data-soon] { color: var(--em-foreground-muted); }
 .file-host { display: inline-flex; align-items: center; gap: 3px; flex: none; }
 .file-host gugu-icon { width: 12px; height: 12px; }
+.file-lock { display: inline-flex; flex: none; color: var(--em-foreground-passive, var(--em-foreground-muted)); }
+.file-lock gugu-icon { width: 12px; height: 12px; }
 
 /* Which kind, and the order: a row of segments and the order's button, under the search. */
 .files-tools { display: flex; align-items: center; gap: var(--em-spacing-sm); padding: 0 var(--em-spacing-lg) var(--em-spacing-sm); flex: none; min-width: 0; }
@@ -124,9 +126,6 @@ img.details-picture { object-fit: contain; }
 .details-keep { display: inline-flex; overflow: visible; }
 .details-keep button:disabled { cursor: default; }
 .details-note { margin-top: 2px; color: var(--em-foreground-muted); }
-.details-sub { margin: var(--em-spacing-xs) 0 0; font-size: var(--em-font-caption); color: var(--em-foreground-muted); }
-.details-versions { margin: 0; padding-inline-start: 0; list-style: none; font-size: var(--em-font-caption); }
-.details-versions li[data-expired] { opacity: .6; }
 
 /* Wide (an expanded tab): the rows line up as a table, and the details sit beside the list. */
 .files { container-type: inline-size; }

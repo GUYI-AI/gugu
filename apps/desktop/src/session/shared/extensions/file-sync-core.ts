@@ -121,7 +121,7 @@ export interface FileSyncPlatform {
   awaitLocalReturn?(docName: string, back: () => void): () => void;
   /** The signed-in account's access token, or null when signed out. */
   token(): Promise<string | null>;
-  hasCapability(extensionId: string, capability: ExtensionCapability): boolean;
+  hasCapability(appId: string, capability: ExtensionCapability): boolean;
   warn(message: string, data?: Record<string, unknown>): void;
   /** One line per step of a page's way into its open files (hello → up, the connection's open / close): 摩擦单 F28. */
   note?(message: string, data?: Record<string, unknown>): void;
@@ -311,10 +311,10 @@ export class FileSyncRelay {
    * A page's open files state, over the port the platform made for it. The platform delivers the
    * page's messages to `fromPage` and calls `pageGone` when the page's document ends.
    */
-  attachPage(id: number, extensionId: string, port: PagePort, detach?: () => void): PageSync {
+  attachPage(id: number, appId: string, port: PagePort, detach?: () => void): PageSync {
     const page: PageSync = {
       id,
-      extensionId,
+      extensionId: appId,
       port,
       grants: new Map(),
       keys: new Map(),
@@ -435,9 +435,9 @@ export class FileSyncRelay {
     this.dropGrant(page, docName);
   }
 
-  revokeExtension(extensionId: string, reason: SyncRevokeReason): void {
+  revokeApp(appId: string, reason: SyncRevokeReason): void {
     for (const page of this.pages.values()) {
-      if (page.extensionId === extensionId) this.revoke(page.id, reason);
+      if (page.extensionId === appId) this.revoke(page.id, reason);
     }
   }
 

@@ -163,9 +163,9 @@ const { setInnerSidebarTopicsAll, publishInnerSidebarTopicsView, publishOneListA
 const readInnerSidebarTopicsAll = () => ((window as unknown as Record<string, unknown>).__GUGU_INNER_SIDEBAR_TOPICS_ALL__ as string | undefined) ?? null;
 const { installShellSlots, readShellSlots } = await import('@/lib/shellSlots');
 const { innerSidebarChat, innerSidebarShownFor } = await import('./inner-sidebar');
-const { BlockHomeColumn, homeColumnAway, useHomeColumnSwitch } = await import('./home-column');
+const { ScreenHomeColumn, screenColumnRestoreLane, useHomeColumnSwitch } = await import('./home-column');
 const { isScreenView } = await import('@renderer/app/screen-views');
-const { blockColumnFolded, forgetGoneBlockFolds, setBlockColumnFolded } = await import('./inner-sidebar-fold');
+const { screenColumnFolded, setScreenColumnFolded } = await import('./inner-sidebar-fold');
 const { sidebarFolds } = await import('./sidebar-folds');
 const { readPanelToggle } = await import('@/lib/panelToggles');
 const { sidebarStore } = await import('@renderer/lib/stores/app-state');
@@ -178,18 +178,18 @@ let root: Root;
 const sections = () => [...host.querySelectorAll<HTMLElement>('[data-inner-sidebar-section]')].map((section) => section.dataset.innerSidebarSection);
 const sessionRows = () => [...host.querySelectorAll<HTMLElement>('[data-session-row]')].map((row) => row.dataset.sessionRow);
 const moreRows = () => [...host.querySelectorAll<HTMLElement>('[data-more-row]')].map((row) => row.textContent);
-// The block being looked at, with its home's column (@@@block-home): what navigation put on the screen.
+// The screen's one column, attached to the stable navigation entry.
 const FocusedBlock = observer(function FocusedBlock() {
   useHomeColumnSwitch(isScreenView(state.live.pageViewId));
   const id = screenLayout.focusedBlockId;
-  return id ? <BlockHomeColumn key={id} blockId={id} content={screenLayout.blocks.get(id)}>{null}</BlockHomeColumn> : null;
+  return id ? <ScreenHomeColumn>{null}</ScreenHomeColumn> : null;
 });
 const render = () => act(async () => root.render(<FocusedBlock />));
 // Folded = the block's column is away (its slot goes to 0 on the track, its expand button is up).
-const folded = () => homeColumnAway(screenLayout.focusedBlockId);
-// The focused block's own fold (@@@block-fold), as its fold and expand buttons set it.
-const foldFocused = (value: boolean) => setBlockColumnFolded(screenLayout.focusedBlockId!, 'home', value);
-const away = () => homeColumnAway(screenLayout.focusedBlockId);
+const folded = () => screenColumnRestoreLane(screenLayout.order[0]);
+// The screen's shared fold, as its fold and expand buttons set it.
+const foldFocused = (value: boolean) => setScreenColumnFolded(value);
+const away = () => screenColumnRestoreLane(screenLayout.order[0]);
 const expandButton = () => host.querySelector<HTMLElement>('[data-shell-restore-lane] button');
 const agentsCount = () => host.querySelector('[data-inner-sidebar-section="agents"] [data-inner-agents-count]')?.textContent;
 const topicsView = (chatId: string, fields: { total: number; calling?: number }) =>
@@ -284,7 +284,7 @@ describe('inner sidebar', () => {
     expect(host.querySelector('[data-inner-sidebar-section="agents"]')?.textContent).toContain('sidebar.agents');
     expect(sessionRows()).toEqual(['mine-in-group']);
     expect(agentsCount(), 'v16: no count beside Agents').toBeUndefined();
-    expect(readShellSlots()!.getSlots().has(`inner-topics:group#${screenLayout.focusedBlockId}`), 'one topics slot per column').toBe(true);
+    expect(readShellSlots()!.getSlots().has('inner-topics:group#screen'), 'one topics slot per column').toBe(true);
   });
 
   it('a project: Topics above Agents, as a group (v16) — its own sessions plus agents created in its group with no project; members living elsewhere are not listed (#2599)', async () => {
@@ -488,7 +488,7 @@ describe('inner sidebar', () => {
 
     await act(async () => fold.click());
     expect(folded(), 'folded: its slot closes, the content is the card alone').toBe(true);
-    expect(blockColumnFolded(screenLayout.focusedBlockId!, 'home')).toBe(true);
+    expect(screenColumnFolded()).toBe(true);
     expect(innerSidebarShownFor.get()).toBeNull();
     // Still the group's block: the list keeps the group lit.
     expect(innerSidebarChat.get()).toEqual({ kind: 'group', chatId: 'group' });
@@ -605,80 +605,72 @@ describe('inner sidebar', () => {
   });
 });
 
-describe('each block folds its own column (@@@block-fold)', () => {
-  const TOPICS = [{ id: 'group', kind: 'group', name: 'Planning', first_unread: null, calls: 0 }, { id: 'topic', kind: 'topic', source_chat_id: 'group', name: 'Notes', first_unread: null, calls: 0 }] as const;
-  const Blocks = ({ blocks }: { blocks: ReadonlyArray<[string, string]> }) => (
-    <>{blocks.map(([id, chatId]) => <div key={id} data-test-block={id}><BlockHomeColumn blockId={id} content={{ kind: 'chat', chatId }}>{null}</BlockHomeColumn></div>)}</>
-  );
-  const drawBlocks = (blocks: ReadonlyArray<[string, string]>) => act(async () => root.render(<Blocks blocks={blocks} />));
-  const press = (id: string, selector: string) => act(async () => host.querySelector<HTMLElement>(`[data-test-block="${id}"] ${selector}`)!.click());
+describe('one screen owns one conversation list', () => {
+  const TOPICS = [{ id: 'group', kind: 'group', name: 'Planning', first_unread: null, calls: 0 }, { id: 'topic', kind: 'topic', source_chat_id: 'group', name: 'Notes', first_unread: null, calls: 0 }, { id: 'topic-2', kind: 'topic', source_chat_id: 'group', name: 'Ideas', first_unread: null, calls: 0 }] as const;
 
-  it('a topic clicked in the group\'s column opens with the column as it was', async () => {
+  it('splitting messages into two or three blocks keeps one mounted list outside every block', async () => {
     publishChatSummaries([...TOPICS]);
     openChat('group');
     await render();
-    expect(folded()).toBe(false);
-    openChat('topic');
+    const column = host.querySelector('[data-region="inner-sidebar"]');
+    const first = screenLayout.order[0];
+    for (const chatId of ['topic', 'topic-2']) {
+      act(() => screenLayout.showBeside({ kind: 'chat', chatId }));
+      await render();
+      expect(host.querySelectorAll('[data-region="inner-sidebar"]')).toHaveLength(1);
+      expect(host.querySelector('[data-region="inner-sidebar"]')).toBe(column);
+      expect(innerSidebarChat.get()?.chatId).toBe('group');
+      act(() => screenLayout.focus(first));
+      await render();
+      expect(host.querySelector('[data-region="inner-sidebar"]')).toBe(column);
+    }
+    await act(async () => host.querySelector<HTMLElement>('[data-inner-head-fold]')!.click());
+    expect(host.querySelectorAll('[data-shell-restore-lane]')).toHaveLength(1);
+    expect(screenColumnRestoreLane(first)).toBe(true);
+    for (const id of screenLayout.order.slice(1)) expect(screenColumnRestoreLane(id)).toBe(false);
+    await act(async () => expandButton()!.click());
+    expect(screenColumnFolded()).toBe(false);
+  });
+
+  it('closing the group message block preserves the screen entry and its list beside the remaining topic', async () => {
+    publishChatSummaries([...TOPICS]);
+    openChat('group');
     await render();
-    expect(innerSidebarChat.get()?.chatId, 'the topic\'s column').toBe('group');
-    expect(folded(), 'opening a topic folded the column').toBe(false);
+    const first = screenLayout.order[0];
+    act(() => screenLayout.showBeside({ kind: 'chat', chatId: 'topic' }));
+    await render();
+    const column = host.querySelector('[data-region="inner-sidebar"]');
+    act(() => screenLayout.close(first));
+    await render();
+    expect(screenLayout.entry).toBe('chat:group');
+    expect(host.querySelector('[data-region="inner-sidebar"]')).toBe(column);
+    expect(innerSidebarChat.get()?.chatId).toBe('group');
   });
 
-  it('a group and its topic side by side: folding or opening one leaves the other', async () => {
+  it('a standalone group agent uses the same group boundary as its visible column', async () => {
+    const { showBesideOnScreen } = await import('@renderer/app/screen-layout-actions');
+    openSession('mine-in-group');
+    await render();
+    expect(innerSidebarChat.get()?.chatId).toBe('group');
+    act(() => showBesideOnScreen({ kind: 'chat', chatId: 'shop-chat' }));
+    await render();
+    expect(screenLayout.order).toHaveLength(1);
+    expect(innerSidebarChat.get()?.chatId).toBe('shop-chat');
+  });
+
+  it('opening a topic and the View menu use the same persisted screen fold', async () => {
     publishChatSummaries([...TOPICS]);
-    await drawBlocks([['b-group', 'group'], ['b-topic', 'topic']]);
-    expect(homeColumnAway('b-topic'), 'a topic block starts as the last group was left: open').toBe(false);
-    expect(homeColumnAway('b-group'), 'a group block starts open').toBe(false);
-    await press('b-group', '[data-inner-head-fold]');
-    expect(homeColumnAway('b-group')).toBe(true);
-    expect(homeColumnAway('b-topic'), 'still its own').toBe(false);
-    await press('b-topic', '[data-inner-head-fold]');
-    expect(homeColumnAway('b-topic')).toBe(true);
-    await press('b-topic', '[data-shell-restore-lane] button');
-    expect(homeColumnAway('b-topic')).toBe(false);
-    expect(homeColumnAway('b-group'), 'opening the topic\'s column leaves the group\'s folded').toBe(true);
-  });
-
-  it('a block that goes from a topic to its group and back keeps the fold it chose for each', async () => {
-    publishChatSummaries([...TOPICS]);
-    await drawBlocks([['b-1', 'topic']]);
-    expect(homeColumnAway('b-1')).toBe(false);
-    await press('b-1', '[data-inner-head-fold]');
-    await drawBlocks([['b-1', 'group']]);
-    expect(homeColumnAway('b-1'), 'the group starts open in it').toBe(false);
-    await press('b-1', '[data-inner-head-fold]');
-    await drawBlocks([['b-1', 'topic']]);
-    expect(homeColumnAway('b-1'), 'the topic as it was left: folded').toBe(true);
-    await drawBlocks([['b-1', 'group']]);
-    expect(homeColumnAway('b-1'), 'the group as it was left: folded').toBe(true);
-  });
-
-  it('the View menu switch folds the focused block only', async () => {
     openChat('group');
     await render();
     await act(async () => readPanelToggle('column:inner')!.toggle());
-    expect(folded()).toBe(true);
-    expect(blockColumnFolded(screenLayout.focusedBlockId!, 'home')).toBe(true);
-    expect([...sidebarFolds].filter((fold) => fold.startsWith('block:')), 'that block alone').toEqual([`block:${screenLayout.focusedBlockId}:home:folded`]);
-    expect(readPanelToggle('column:inner')).toMatchObject({ open: false, label: 'sidebar.expandInner' });
-  });
-
-  it('a new group block starts as the last group block was left; blocks already there keep theirs', async () => {
-    publishChatSummaries([...TOPICS, { id: 'shop-chat', kind: 'group', name: 'Shop', first_unread: null, calls: 0 }]);
-    await drawBlocks([['b-group', 'group']]);
-    await press('b-group', '[data-inner-head-fold]');
-    await drawBlocks([['b-group', 'group'], ['b-shop', 'shop-chat'], ['b-topic', 'topic']]);
-    expect(homeColumnAway('b-shop'), 'the new group block starts folded, as the last was left').toBe(true);
-    expect(homeColumnAway('b-topic'), 'a new topic block starts folded too, as the last group was left').toBe(true);
-    await press('b-shop', '[data-shell-restore-lane] button');
-    expect(homeColumnAway('b-shop')).toBe(false);
-    expect(homeColumnAway('b-group'), 'the block already there keeps its own').toBe(true);
-  });
-
-  it('forgets the state of blocks no screen has any more, and nothing else', () => {
-    act(() => { setBlockColumnFolded('block-1', 'home', true); setBlockColumnFolded('block-2', 'topic', false); sidebarFolds.add('left'); sidebarFolds.add('inner:topics'); });
-    act(() => forgetGoneBlockFolds(['block-1']));
-    expect([...sidebarFolds].sort()).toEqual(['block:block-1:home:folded', 'inner', 'inner:topics', 'left']);
+    expect(screenColumnFolded()).toBe(true);
+    openChat('topic');
+    await render();
+    expect(screenColumnFolded()).toBe(true);
+    expect([...sidebarFolds].filter((fold) => fold.startsWith('block:'))).toEqual([]);
+    await act(async () => readPanelToggle('column:inner')!.toggle());
+    expect(screenColumnFolded()).toBe(false);
+    expect(readPanelToggle('column:inner')).toMatchObject({ open: true, label: 'sidebar.collapseInner' });
   });
 });
 

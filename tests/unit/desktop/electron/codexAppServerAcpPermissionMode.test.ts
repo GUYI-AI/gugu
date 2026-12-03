@@ -1,11 +1,12 @@
 // @@@vitest-environment node
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
-import { chmodSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { createInterface } from 'node:readline'
 import { afterEach, expect, it } from 'vitest'
 import { awaitFact } from '../../../support/awaitFact'
+import { cachedFixtureExecutable } from '../../../support/cachedFixtureExecutable'
 
 const ADAPTER = resolve(__dirname, '../../../../apps/desktop/electron/runtime/codex-app-server-acp.mjs')
 const FAKE_CODEX = `#!/usr/bin/env node
@@ -46,10 +47,8 @@ afterEach(async () => {
 
 async function startBridge(threshold?: string, catalogPages?: Record<string, object>, modelSwitch = false) {
   dir = realpathSync(mkdtempSync(join(tmpdir(), 'codex-permission-mode-')))
-  const fake = join(dir, 'fake-codex.cjs')
+  const fake = cachedFixtureExecutable('fake-codex.cjs', FAKE_CODEX)
   const record = join(dir, 'requests.jsonl')
-  writeFileSync(fake, FAKE_CODEX)
-  chmodSync(fake, 0o755)
   writeFileSync(record, '')
   const child = spawn(process.execPath, [ADAPTER], {
     cwd: dir,

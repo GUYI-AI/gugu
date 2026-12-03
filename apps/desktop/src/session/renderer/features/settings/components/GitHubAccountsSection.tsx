@@ -15,7 +15,7 @@ import { useShowModal } from '@renderer/lib/modal/modal-provider';
 import { Button } from '@renderer/lib/ui/button';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@renderer/lib/ui/tooltip';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
-import { PRODUCT_NAME } from '@shared/app-identity';
+import { PRODUCT_NAME } from '@renderer/lib/app-identity';
 import type { GitHubAccountSummary } from '@shared/github';
 
 export function GitHubAccountsSection() {

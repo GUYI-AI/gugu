@@ -7,6 +7,7 @@ import type {
   TimelineOlderResult,
   TimelineSnapshot,
   TimelineSubagent,
+  TimelineRuntime,
   SessionLiveReply,
   TurnPatch,
 } from '@gugu/session-core/session-record/contract'
@@ -38,12 +39,15 @@ export type AgentWatchTimeline = {
   recentActions: readonly string[]
   /** 最近一次已知动作的 provider 时间;没有动作时为 null。 */
   lastActionAt: number | null
+  nativePublicationFailures?: readonly string[]
   /** 已发出、还排着没被 agent 接走的输入:那台机器上的队列,与桌面「Queued prompts」同一份。只读投影。 */
   queuedPrompts: NonNullable<TimelineSnapshot['queuedPrompts']>
   liveReply: SessionLiveReply | null
   terminals: NonNullable<TimelineSnapshot['terminals']>
   /** Running subagents with the calls each has made (#2500): beside the turns, not inside the launching turn. */
   subagents: readonly TimelineSubagent[]
+  /** What the agent's runtime says now (`TimelineRuntime`); null when the host does not say. Live only, never cached. */
+  runtime: TimelineRuntime | null
   /** 最近一次整份重载的原因;null = 没重载过。 */
   lastReset: RecordResetReason | null
   /**
@@ -65,6 +69,7 @@ export function emptyAgentWatchTimeline(): AgentWatchTimeline {
     liveReply: null,
     subagents: [],
     terminals: [],
+    runtime: null,
     lastReset: null,
     needsSnapshot: null,
   }
@@ -117,10 +122,12 @@ export function applySnapshot(
     hasOlder: snapshot.hasOlder,
     recentActions: snapshot.recentActions ?? [],
     lastActionAt: snapshot.lastActionAt ?? null,
+    nativePublicationFailures: snapshot.nativePublicationFailures ?? [],
     queuedPrompts: snapshot.queuedPrompts ?? [],
     liveReply: snapshot.liveReply ?? null,
     terminals: snapshot.terminals ?? [],
     subagents: snapshot.subagents ?? [],
+    runtime: snapshot.runtime ?? null,
     lastReset: reset ?? state.lastReset,
     needsSnapshot: null,
   }
@@ -222,16 +229,26 @@ export function applyBatch(state: AgentWatchTimeline, batch: TimelineBatch): Age
     turns,
     settlements: mergeSettlements(state.settlements, batch.settlements, !state.cursor || batch.cursor.seq > state.cursor.seq),
     hasOlder: state.hasOlder,
-    recentActions: batch.recentActions !== undefined ? batch.recentActions : state.recentActions,
-    lastActionAt: batch.lastActionAt !== undefined ? batch.lastActionAt : state.lastActionAt,
-    queuedPrompts: batch.queuedPrompts ?? state.queuedPrompts,
-    liveReply: batch.liveReply !== undefined ? batch.liveReply : state.liveReply,
+    ...liveBatchState(state, batch),
     terminals,
-    subagents: batch.subagents !== undefined ? mergeSubagents(state.subagents, batch.subagents) : state.subagents,
     // 一条正常增量到了 = 重载后的那份已经接上了,「时间线已整份重载」的横幅到此为止。
     // 以前这里原样保留 ⇒ 横幅一旦出现就挂到离开这一页(#3566 审计)。
     lastReset: null,
     needsSnapshot: null,
+  }
+}
+
+/** Read-only runtime projections travel beside record deltas, including zero-change publication notifications. */
+function liveBatchState(state: AgentWatchTimeline, batch: TimelineBatch) {
+  return {
+    recentActions: batch.recentActions !== undefined ? batch.recentActions : state.recentActions,
+    lastActionAt: batch.lastActionAt !== undefined ? batch.lastActionAt : state.lastActionAt,
+    nativePublicationFailures: batch.nativePublicationFailures ?? state.nativePublicationFailures,
+    queuedPrompts: batch.queuedPrompts ?? state.queuedPrompts,
+    liveReply: batch.liveReply !== undefined ? batch.liveReply : state.liveReply,
+    subagents: batch.subagents !== undefined ? mergeSubagents(state.subagents, batch.subagents) : state.subagents,
+    // Every batch of a host that knows it carries it whole; absent = nothing reports on the session now.
+    runtime: batch.runtime ?? null,
   }
 }
 
@@ -272,18 +289,24 @@ function pendingSettlements(state: AgentWatchTimeline): Settlement[] {
 /**
  * 这条会话现在要不要打扰人。
  *   waiting = 有等着答的审批/提问(「在等你」)
- *   done    = 最后一轮已经结算、且没人在等(「做完了」)
- *   running = 最后一轮还没结算
+ *   running = 它的运行时说有一轮在跑;运行时不报时(终端腿、旧宿主)= 最后一轮还没结算
+ *   done    = 有轮、没在跑、没人在等(「做完了」)
  *   idle    = 一轮都没有
- * 只读时间线本身,不另信一个会与它矛盾的状态字段。
+ * 运行时报了就信它:记录不写回合结束的那几家会把最后一轮一直开着,进程没了的那一轮也永远等不来结局。
  */
 type AgentWatchAttention = 'waiting' | 'done' | 'running' | 'idle'
 
 export function deriveAttention(state: AgentWatchTimeline): AgentWatchAttention {
   if (pendingSettlements(state).length > 0) return 'waiting'
+  if (state.runtime && runtimeRunning(state.runtime)) return 'running'
   const last = state.turns.at(-1)
   if (!last) return 'idle'
+  if (state.runtime) return 'done'
   return last.outcome ? 'done' : 'running'
+}
+
+function runtimeRunning(runtime: TimelineRuntime): boolean {
+  return runtime.activeTurnId !== null || runtime.lifecycle === 'working' || runtime.lifecycle === 'cancelling'
 }
 
 /**

@@ -1,7 +1,7 @@
 import { registerPasswordBetaTools } from './mcp/password-beta-tools'
 import { guguMcpToolScope } from './mcp/password-native-identity'
 import { registerGuguActivityTools } from './mcp/gugu-activity-tool'
-import type { ProjectFileMessage, ProjectFileNextVersion, SelectedProjectFile } from './projectFilePublication'
+import type { ProjectFileMessage, ProjectFileReplacement, SelectedProjectFile } from './projectFilePublication'
 import type { createAttachmentUploadHost } from './attachmentUploadHost'
 import { registerGuguWebSearchTool, type SessionWebSearch } from './mcp/gugu-web-search-tool'
 // ACP 引擎运行时工具 —— 从已删除的 JSON-RPC automation 层(原 rpc/methods/acpEngine.ts)抽出的
@@ -24,7 +24,7 @@ import { registerGuguScheduleTools } from './mcp/gugu-schedule-tool'
 import { isProjectMountAlias, registerGuguProjectTools } from './mcp/gugu-project-tool'
 import { registerGuguSessionTools, type SessionDispatcher } from './mcp/gugu-session-tool'
 import { withResolvedChatId } from './mcp/sessionpage-tool-registrar'
-import { registerGuguExtensionTools } from './mcp/gugu-extension-tool'
+import { registerGuguAppTools } from './mcp/gugu-app-tool'
 import { runAppAction } from './mcp/app-tool-host'
 import { registerGuguGuideTools } from './mcp/gugu-guide-tool'
 import { registerGuguHtmlPreviewTool } from './mcp/gugu-html-preview-tool'
@@ -147,7 +147,7 @@ interface GuguMcpContextBase {
   subjectId: string
   runSessionAction?: (action: unknown, signal?: AbortSignal) => Promise<unknown>
   /** @@@2374 `gugu_session` 的 app_* 动作:写一个会话页 tab 扩展并装上。不需要 owner 令牌。 */
-  runExtensionAction?: (action: unknown, signal?: AbortSignal) => Promise<unknown>
+  runAppAction?: (action: unknown, signal?: AbortSignal) => Promise<unknown>
   /** #6615 这张卡的 key(`taskpage:<会话>`):扩展目录按它认会话。 */
   grantKey?: string
   /** Raw session ID stamped by the native bridge creator; never parse grantKey for identity. */
@@ -160,7 +160,7 @@ interface GuguMcpContextBase {
 }
 
 /** #6615 会话经 catalog_* 够得到的扩展工具,与此刻被排除在外的程序(问题 16);扩展服务就绪后由宿主设上,没设 = 没有。 */
-interface SessionExtensionCatalog {
+interface SessionAppCatalog {
   /** `agentUserId`: the calling agent's gugu id, stamped on its program calls (F16 `_meta['gugu/agent']`). */
   tools(grantKey: string, agentUserId?: string, name?: string): Promise<CatalogTool[]>
   /** Every installed App and what this session can do with it now; with `withMarket`, the market's Apps not installed here too. */
@@ -168,10 +168,10 @@ interface SessionExtensionCatalog {
   /** The skills of the Apps this session reaches now, listed with their tools (an App given after it opened, too). */
   skills(grantKey: string): Promise<ExtensionSkill[]>
 }
-let sessionExtensionCatalog: SessionExtensionCatalog | null = null
+let sessionAppCatalog: SessionAppCatalog | null = null
 
-export function setSessionExtensionCatalog(catalog: SessionExtensionCatalog | null): void {
-  sessionExtensionCatalog = catalog
+export function setSessionAppCatalog(catalog: SessionAppCatalog | null): void {
+  sessionAppCatalog = catalog
 }
 
 export type GuguMcpContext = GuguMcpContextBase & (
@@ -183,8 +183,6 @@ export type GuguMcpContext = GuguMcpContextBase & (
       guguHome: string
       getAccessToken: (signal?: AbortSignal) => Promise<string>
       resolveFile?: (ref: FileRef, actorId: string, options?: { progress?: FileContext['progress'] }) => Promise<ResolvedFile>
-      /** A live text file of a chat's folder, its text now as this agent reads it (the file service's). */
-      readDocument?: (itemId: string, actorId: string) => Promise<{ text: string; updatedAt: string | null }>
       publishFile?: ProjectFilePublish
       attachments?: Pick<ReturnType<typeof createAttachmentUploadHost>, 'declare' | 'drop'>
       runHostAction?: (action: unknown, signal?: AbortSignal) => Promise<unknown>
@@ -237,11 +235,11 @@ function registerGuguSessionDomains(
   registerGuguActivityTools(server, sessionDispatcher, trackRequest)
   // #7221 schedule_* 与 session_* 同一个分派器:给自己排的已安排只作用于这条会话。
   registerGuguScheduleTools(server, sessionDispatcher, trackRequest)
-  registerGuguExtensionTools(
+  registerGuguAppTools(
     server,
-    getContext().runExtensionAction
+    getContext().runAppAction
       ? withResolvedChatId((action, requestSignal) => {
-          const run = getContext().runExtensionAction
+          const run = getContext().runAppAction
           if (!run) throw new Error('app_* tools are unavailable for this grant')
           const signal = anySignal([grantSignal, requestSignal])
           const runSession = getContext().runSessionAction
@@ -259,8 +257,8 @@ function registerGuguSessionDomains(
 }
 
 // 侧边聊天(分叉)不带扩展,与原生条目同一条规矩。
-function extensionsFor(context: GuguMcpContext): SessionExtensionCatalog | null {
-  return context.kind === 'social' && context.forkOf === undefined && context.grantKey ? sessionExtensionCatalog : null
+function appsFor(context: GuguMcpContext): SessionAppCatalog | null {
+  return context.kind === 'social' && context.forkOf === undefined && context.grantKey ? sessionAppCatalog : null
 }
 
 function registerGuguCatalogAndWidgets(
@@ -274,18 +272,18 @@ function registerGuguCatalogAndWidgets(
   registerGuguCatalogTools(server, async (name) => {
     const context = getContext()
     const agentUserId = context.kind === 'social' ? context.agentId : undefined
-    return context.grantKey ? await extensionsFor(context)?.tools(context.grantKey, agentUserId, name) ?? [] : []
+    return context.grantKey ? await appsFor(context)?.tools(context.grantKey, agentUserId, name) ?? [] : []
   }, async () => {
     // #6634 问题 16: the installed Apps this session cannot use, and why — the same states app_search shows.
-    const found = await extensionsFor(getContext())?.apps(getContext().grantKey, false)
+    const found = await appsFor(getContext())?.apps(getContext().grantKey, false)
     return (found?.apps ?? []).filter((app) => app.state !== 'on').map((app) => `${app.manifest.name} (${app.manifest.id}): ${app.next}`)
   }, async () => {
     const context = getContext()
-    return context.grantKey ? await extensionsFor(context)?.skills(context.grantKey) ?? [] : []
+    return context.grantKey ? await appsFor(context)?.skills(context.grantKey) ?? [] : []
   }, listedTools)
   // 10-19 Finding an App is app_search's alone (owner: catalog_list lists tools, not Apps); in the catalog, not the native list.
-  registerGuguAppSearchTool(server, () => extensionsFor(getContext())?.apps(getContext().grantKey, true) ?? null)
-  registerGuguWidgetTool(server, () => extensionsFor(getContext())?.apps(getContext().grantKey, false) ?? null, async (args, content) => {
+  registerGuguAppSearchTool(server, () => appsFor(getContext())?.apps(getContext().grantKey, true) ?? null)
+  registerGuguWidgetTool(server, () => appsFor(getContext())?.apps(getContext().grantKey, false) ?? null, async (args, content) => {
     const context = getContext()
     if (context.kind !== 'social') throw new Error('widget_send needs a Gugu identity')
     return trackRequest(sendWidgetOf({ ...context, getAccessToken: () => context.getAccessToken(grantSignal) }, args, content, {}, imState), 'widget_send')
@@ -316,7 +314,7 @@ function buildGuguMcpServer(off: ReadonlySet<string>, ...[getContext, grantSigna
   // session_* 与 app_* 两个域(#4191)与社交域同 server 注册:
   // 一条 grant 只要拿得到其中任一半就两个域全部注册,缺的那一半在调用时报错 —— 工具清单不随
   // 同角色的 grant 变,否则每种组合都是一份新的模型前缀。工具面固定、复用前缀,不是按会话的动态授权清单。
-  if (getContext().runSessionAction || getContext().runExtensionAction) {
+  if (getContext().runSessionAction || getContext().runAppAction) {
     registerGuguSessionDomains(server, getContext, grantSignal, trackRequest)
   }
   registerGuguGuideTools(server)
@@ -348,7 +346,7 @@ export async function guguMcpTools(): Promise<Tool[]> {
   const unavailable = async (): Promise<never> => { throw new Error('listing only') }
   const context: GuguMcpContext = {
     kind: 'social', expectedOwnerUserId: '', subjectId: '', supabaseUrl: '', anonKey: '', agentId: '', guguHome: '',
-    getAccessToken: unavailable, runSessionAction: unavailable, runExtensionAction: unavailable,
+    getAccessToken: unavailable, runSessionAction: unavailable, runAppAction: unavailable,
     webSearch: { available: () => true, run: unavailable },
   }
   const server = buildGuguMcpServer(new Set(), () => context, new AbortController().signal, (work) => work)
@@ -374,18 +372,16 @@ export function createDesktopGuguMcpHost(persistence?: GuguMcpHostPersistence): 
 
 /** chat, file on this machine, acting agent, its message → the sent message; null when the chat does not keep files here. */
 /**
- * `next`: the folder file this is the next version of, from the version named (message_send with file and file_path).
+ * `next`: the folder file this is new content for, from the stamp it was read at (message_send with file and file_path).
  * `parentId`: the subfolder a new file goes in (file_put's folder); null, the top.
  */
 type ProjectFilePublish = (chatId: string, file: SelectedProjectFile, actor: string, message: ProjectFileMessage,
-  next?: ProjectFileNextVersion, parentId?: string | null) => Promise<{ message?: Record<string, unknown> } | null>
+  next?: ProjectFileReplacement, parentId?: string | null) => Promise<{ message?: Record<string, unknown> } | null>
 
 export interface BuildSocialBridgeDeps {
   webSearch?: SessionWebSearch
   resolveFile?: (ref: FileRef, actor: FileActor, options?: { progress?: FileContext['progress'] }) => Promise<ResolvedFile>
-  /** The file service's text of a live text file, read with the bound account's token as this agent. */
-  readDocument?: (itemId: string, accessToken: string, actorId: string) => Promise<{ text: string; updatedAt: string | null }>
-  /** The host's project file publisher (the composer's): a file of a chat that keeps files on this machine, with its message. */
+  /** The host's file publisher (the composer's): keeps the file on this device when it keeps what it sends; else null. */
   publishFile?: ProjectFilePublish
   attachments: Pick<ReturnType<typeof createAttachmentUploadHost>, 'declare' | 'drop'>
   getSupabaseUrl?: () => string
@@ -397,7 +393,7 @@ export interface BuildSocialBridgeDeps {
   runHostAction?: (action: unknown, auth: RuntimeAuth, signal: AbortSignal) => Promise<unknown>
   runSessionAction?: (action: unknown, auth: RuntimeAuth, signal: AbortSignal) => Promise<unknown>
   /** @@@2374 无需 owner 令牌:写文件与装扩展都不代表用户去调任何云端接口。 */
-  runExtensionAction?: (action: unknown, signal?: AbortSignal) => Promise<unknown>
+  runAppAction?: (action: unknown, signal?: AbortSignal) => Promise<unknown>
   /** 运行时分叉:来源 agent 的显示名。见 GuguMcpContext.forkOf。 */
   forkOf?: string
 }
@@ -447,7 +443,6 @@ export async function buildSocialBridge(
       } } : {}),
       getAccessToken: async (signal?: AbortSignal) => (await getBoundAuth(signal)).accessToken,
       ...(deps.resolveFile ? { resolveFile: (ref: FileRef, actorId: string, options?: { progress?: FileContext['progress'] }) => deps.resolveFile!(ref, { accountId: expectedOwnerUserId, actorId }, options) } : {}),
-      ...(deps.readDocument ? { readDocument: async (itemId: string, actorId: string) => deps.readDocument!(itemId, (await getBoundAuth()).accessToken, actorId) } : {}),
       ...(deps.publishFile ? { publishFile: async (...args: Parameters<ProjectFilePublish>) => {
         await getBoundAuth()
         return deps.publishFile!(...args)
@@ -467,7 +462,7 @@ export async function buildSocialBridge(
             return result
           } }
         : {}),
-      ...(deps.runExtensionAction ? { runExtensionAction: deps.runExtensionAction } : {}),
+      ...(deps.runAppAction ? { runAppAction: deps.runAppAction } : {}),
       ...(deps.runSessionAction
         ? { runSessionAction: async (action: unknown, signal?: AbortSignal) => {
             const result = await deps.runSessionAction!(action, await getBoundAuth(signal), signal!)
@@ -493,7 +488,7 @@ export async function buildSocialBridge(
 export async function buildSessionOnlyBridge(
   context: AcpEngineRuntimeContext,
   subjectId: string,
-  deps: Pick<BuildSocialBridgeDeps, 'host' | 'grantKey' | 'nativeSessionId' | 'runSessionAction' | 'runExtensionAction'>,
+  deps: Pick<BuildSocialBridgeDeps, 'host' | 'grantKey' | 'nativeSessionId' | 'runSessionAction' | 'runAppAction'>,
 ): Promise<AcpMcpServer[]> {
   if (!deps.runSessionAction) throw new Error('session_* action dispatcher is required')
   const { userId: expectedOwnerUserId } = await requireRuntimeAuth(
@@ -522,7 +517,7 @@ export async function buildSessionOnlyBridge(
     },
     // #6387 调用方传了扩展分派器就接上 —— 从前这里只挑了 session 那半,于是侧边聊天里的
     // app_* 全部报「unavailable」,哪怕调用方明明给了分派器。
-    ...(deps.runExtensionAction ? { runExtensionAction: deps.runExtensionAction } : {}),
+    ...(deps.runAppAction ? { runAppAction: deps.runAppAction } : {}),
   })
   return [{
     name: GUGU_MCP_SERVER_NAME,

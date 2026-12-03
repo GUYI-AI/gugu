@@ -36,10 +36,3 @@ export function connectedApps(items: readonly IntegrationMetadata[], services: R
       : services.state === 'unknown' ? 'checking' : 'notConnected' })
   return [...apps.values()]
 }
-
-export function connectedAppCounts(items: readonly IntegrationMetadata[], configured: Record<string, boolean | undefined>,
-  statuses: Record<string, { connected: boolean } | undefined> | null | undefined, services: ChatChannelsValue) {
-  // Counted only once the channels are read (a list, or `absent`: no cloud computer, so none).
-  const apps = connectedApps(items, { state: 'value', value: services, stale: false, error: null }, id => id, '', id => statuses?.[id]?.connected ? 'connected' : 'unverified', configured)
-  return { connected: apps.filter(app => app.state === 'connected').length, saved: apps.filter(app => app.saved).length }
-}

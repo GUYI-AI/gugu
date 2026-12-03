@@ -77,10 +77,10 @@ export type AppUnreadBinding = { name: string; state: 'unbound'; actions: readon
  * A bound conversation's file as an App sees it: where it is in that folder and what it is — never the chat, an item id,
  * who made or changed it, the messages it came from or another App's metadata.
  */
-export type AppBoundEntry = Pick<AppFileEntry, 'name' | 'path' | 'type' | 'contentType' | 'size' | 'version' | 'createdAt' | 'updatedAt'>;
+export type AppBoundEntry = Pick<AppFileEntry, 'name' | 'path' | 'type' | 'contentType' | 'size' | 'createdAt' | 'updatedAt'>;
 export function boundEntryOf(entry: AppFileEntry): AppBoundEntry {
-  const { name, path, type, contentType, size, version, createdAt, updatedAt } = entry;
-  return { name, path, type, contentType, size, version, createdAt, updatedAt };
+  const { name, path, type, contentType, size, createdAt, updatedAt } = entry;
+  return { name, path, type, contentType, size, createdAt, updatedAt };
 }
 
 /**

@@ -80,7 +80,7 @@ describe('the server keeps no more than the reader\'s window on the line', () =>
 
 describe('the reader learns the version from the stream\'s head, acknowledges, resumes from what it has, and verifies nothing itself (copyVerifiedFile does)', () => {
   const bytes = Buffer.from(Array.from({ length: 700_000 }, (_, i) => i % 251))
-  const revision = { item_id: 'item', version: 1, size_bytes: bytes.length, sha256: createHash('sha256').update(bytes).digest('hex'), content_type: 'video/mp4',
+  const revision = { item_id: 'item', size_bytes: bytes.length, sha256: createHash('sha256').update(bytes).digest('hex'), content_type: 'video/mp4',
     source: 'local', chat_id: 'c', file_name: 'v.mp4', relative_path: 'v.mp4', host_account_id: 'owner', host_device_id: 'dev', host_project_id: 'p' } as FileRevision
   const fakeLinks = () => {
     const taps = new Set<{ onMessage(m: unknown): void; onClosed(r: string): void; onData?(p: { stream: string; offset: number; bytes: Buffer }): void }>()

@@ -1,4 +1,5 @@
-import { Autocomplete as AutocompletePrimitive, Combobox as ComboboxPrimitive } from '@base-ui/react';
+import { Autocomplete as AutocompletePrimitive } from '@base-ui/react/autocomplete';
+import { Combobox as ComboboxPrimitive } from '@base-ui/react/combobox';
 import { CheckIcon, XIcon } from '@/lib/icons'
 import * as React from 'react';
 import { useUiPortalContainer, useUiPopupZIndex, OpenLayer } from '@gugu/session-ui/react/primitives';
@@ -11,7 +12,6 @@ import {
 } from '@renderer/lib/ui/input-group';
 import { cn } from '@renderer/utils/utils';
 import { useProbedRef } from '@/lib/overlayOcclusion';
-
 const Combobox = ComboboxPrimitive.Root;
 /** Free text with the items as suggestions: Base UI's Autocomplete root drives the same Content, List, Item and Empty parts. */
 const Autocomplete = AutocompletePrimitive.Root;
