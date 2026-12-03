@@ -1,17 +1,39 @@
 import { egress } from '@gugu/core/shared/egress';
-import { describe, expect, it, vi } from 'vitest';
+import type { InstallMethod } from '@gugu/session-core/deps';
+import type {
+  DependencyDescriptor,
+  DependencyState,
+  DependencyStatusUpdatedEvent,
+  HostDependency,
+  HostDependencyManager,
+} from '@gugu/session-core/deps/runtime';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('@main/lib/events', () => ({ events: { emit: vi.fn() } }));
-vi.mock('../agents/agent-payload-builder', () => ({ toAgentInstallationStatus: vi.fn() }));
+vi.mock('../agents/agent-payload-builder', () => ({
+  toAgentInstallationStatus: (id: string, state: DependencyState, host: HostDependency) => ({
+    id,
+    latestVersion: state.latestVersion,
+    updateAvailable: host.installations[0]?.updateAvailable ?? false,
+  }),
+}));
 vi.mock('./registry', () => ({ getDependencyDescriptor: vi.fn() }));
-vi.mock('../agents/plugin-registry', () => ({ getPlugin: vi.fn() }));
+vi.mock('../agents/plugin-registry', () => ({
+  getPlugin: (id: string) => ({
+    metadata: { id, name: 'Pi' },
+    capabilities: { hostDependency: { binaryNames: [id] } },
+  }),
+}));
 
+import { events } from '@main/lib/events';
+import { agentInstallationStatusUpdatedChannel } from '@shared/events/appEvents';
 import { AgentUpdateService } from './agent-update-service';
 import { LatestVersionService } from './latest-version-service';
+import { getDependencyDescriptor } from './registry';
 
 const platform = process.platform === 'darwin' ? 'macos' : process.platform === 'win32' ? 'windows' : 'linux';
 
-function descriptor(methods: string[]) {
+function descriptor(methods: InstallMethod[]): DependencyDescriptor {
   return {
     id: 'pi',
     name: 'Pi',
@@ -25,10 +47,10 @@ function descriptor(methods: string[]) {
 /** 用户自己用 Homebrew 装的那份:不归咕咕管(manageable=false)。 */
 function ownCopy(version: string) {
   return {
-    id: 'brew',
+    id: 'homebrew',
     version,
     manageable: false,
-    provenance: { kind: 'brew', ours: false },
+    provenance: { kind: 'homebrew', confidence: 'confirmed' },
   };
 }
 
@@ -98,7 +120,7 @@ describe('AgentUpdateService 的「有新版本」判据', () => {
   });
 
   it('咕咕装不了这一家(没有托管安装)→ 不报:点了没有下一步', () => {
-    expect(enrich(descriptor(['brew']), '0.84.2', '0.87.0').updateAvailable).toBe(false);
+    expect(enrich(descriptor(['homebrew']), '0.84.2', '0.87.0').updateAvailable).toBe(false);
   });
 
 });
@@ -127,5 +149,96 @@ describe('npm release metadata', () => {
     } finally {
       fetch.mockRestore();
     }
+  });
+});
+
+describe('npm update notifications in management', () => {
+  beforeEach(() => {
+    vi.mocked(getDependencyDescriptor).mockReturnValue(descriptor(['mise']));
+    vi.mocked(events.emit).mockClear();
+  });
+
+  afterEach(() => {
+    vi.mocked(getDependencyDescriptor).mockReset();
+    vi.restoreAllMocks();
+  });
+
+  function localDiscovery() {
+    const path = '/usr/bin/pi';
+    const state: DependencyState = {
+      id: 'pi', category: 'agent', status: 'available', version: '1.0.0', path, checkedAt: 0,
+    };
+    const host: HostDependency = {
+      hostId: 'local',
+      dependencyId: 'pi',
+      used: { kind: 'auto' },
+      installations: [{
+        id: path, version: state.version, manageable: false,
+        provenance: { kind: 'homebrew', confidence: 'confirmed' },
+        realpath: path, pathEntry: path, isActive: true, status: 'available',
+        latestVersion: null, updateAvailable: false,
+      }],
+    };
+    let inventory: HostDependency | undefined;
+    let onStatus: (event: DependencyStatusUpdatedEvent) => void;
+    const manager = {
+      onStatusUpdated: {
+        subscribe: (listener: typeof onStatus) => { onStatus = listener; },
+      },
+      getAll: () => new Map([[state.id, state]]),
+      getHostDependency: () => inventory,
+    } as unknown as HostDependencyManager;
+    const service = new AgentUpdateService();
+    service.attach(manager);
+    return {
+      service,
+      manager,
+      publishInventory: () => {
+        inventory = host;
+        onStatus({ id: state.id, state, hostDependency: inventory });
+      },
+    };
+  }
+
+  it('waits for management demand and publishes a badge when a pending inventory arrives', async () => {
+    const result = Promise.withResolvers<string>();
+    const fetch = vi.spyOn(LatestVersionService.prototype, 'fetchLatestVersion').mockReturnValue(result.promise);
+    localDiscovery().publishInventory();
+    expect(fetch).not.toHaveBeenCalled();
+
+    const { service, manager, publishInventory } = localDiscovery();
+    service.checkManagementUpdates(manager);
+    expect(fetch).not.toHaveBeenCalled();
+
+    publishInventory();
+    expect(fetch).toHaveBeenCalledExactlyOnceWith({ kind: 'npm', package: 'pi' }, 'official');
+    expect(events.emit).toHaveBeenLastCalledWith(
+      agentInstallationStatusUpdatedChannel, { id: 'pi', latestVersion: null, updateAvailable: false },
+    );
+    result.resolve('2.0.0');
+    await result.promise;
+    expect(events.emit).toHaveBeenLastCalledWith(
+      agentInstallationStatusUpdatedChannel, { id: 'pi', latestVersion: '2.0.0', updateAvailable: true },
+    );
+  });
+
+  it('publishes the first badge even if the details already filled the version cache', async () => {
+    vi.spyOn(LatestVersionService.prototype, 'fetchLatestVersion').mockResolvedValue('2.0.0');
+    const { service, manager, publishInventory } = localDiscovery();
+    publishInventory();
+    await service.fetchInstallSourceVersions('pi', [
+      { method: 'mise', command: 'install', registry: 'official', registryPackage: 'pi' },
+    ]);
+    expect(service.getUpdateInfo('pi', '1.0.0')).toEqual({ latestVersion: '2.0.0', updateAvailable: true });
+    expect(events.emit).toHaveBeenCalledTimes(1);
+
+    service.checkManagementUpdates(manager);
+    await Promise.resolve();
+    expect(events.emit).toHaveBeenLastCalledWith(
+      agentInstallationStatusUpdatedChannel, { id: 'pi', latestVersion: '2.0.0', updateAvailable: true },
+    );
+    service.checkManagementUpdates(manager);
+    await Promise.resolve();
+    expect(events.emit).toHaveBeenCalledTimes(2);
   });
 });

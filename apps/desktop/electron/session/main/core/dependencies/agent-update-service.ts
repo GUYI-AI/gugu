@@ -66,8 +66,7 @@ type StoredEvent = {
  * Subscribes to manager.onStatusUpdated events, enriches them with update info, and
  * emits the enriched events on the desktop event channels.
  *
- * A single instance is shared across local and SSH managers (latest-version is host-agnostic;
- * updateAvailable is computed per-host from each host's reported installed version).
+ * The desktop uses one instance for its local dependency manager.
  *
  * Gating: each installation's updateAvailable is additionally gated through
  * installationCanUpdate() — unknown-source installs with a package-manager strategy
@@ -82,6 +81,9 @@ export class AgentUpdateService {
   private readonly logger?: Logger;
   /** Cache of latest versions keyed by dependency and, for npm, registry. */
   private latestVersionCache = new Map<string, string | null>();
+
+  /** Management requests waiting for the local installation inventory. */
+  private pendingNpmUpdates = new Set<DependencyId>();
 
   /** Last raw event per depId for re-emitting after async fetch. */
   private storedEvents = new Map<string, StoredEvent>();
@@ -233,20 +235,17 @@ export class AgentUpdateService {
     this.storedEvents.set(storageKey, { raw: event, installedVersion: event.state.version });
 
     const registry = this.registryFor(descriptor, event.hostDependency);
-    const latestCached = this.latestVersionCache.get(
-      this.cacheKey(event.id as DependencyId, descriptor, registry),
-    );
+    const latestCached = this.latestVersionCache.get(this.cacheKey(event.id, descriptor, registry));
 
-    if (latestCached !== undefined) {
-      // We have a cached latest version — enrich and emit immediately
-      this.emitEnrichedEvent(event, descriptor, latestCached);
+    this.emitEnrichedEvent(event, descriptor, latestCached ?? null);
+    // Discovery also runs when opening a chat. npm checks start only after a management request.
+    if (descriptor.updates?.kind === 'supported' && descriptor.updates.releaseSource.kind === 'npm') {
+      if (this.pendingNpmUpdates.has(event.id)) {
+        this.checkNpmManagementUpdate(event.id, descriptor, event.hostDependency);
+      }
       return;
     }
-
-    this.emitEnrichedEvent(event, descriptor, null);
-    // Local discovery also runs when opening a chat. Only management surfaces need npm update badges.
-    if (descriptor.updates?.kind === 'supported' && descriptor.updates.releaseSource.kind === 'npm') return;
-    void this.fetchLatestAndReemit(event.id as DependencyId, descriptor, registry);
+    if (latestCached === undefined) void this.fetchLatestAndReemit(event.id, descriptor, registry);
   }
 
   checkManagementUpdates(manager: HostDependencyManager, pluginId?: string): void {
@@ -254,10 +253,21 @@ export class AgentUpdateService {
       const descriptor = getDependencyDescriptor(id);
       if (descriptor?.updates?.kind !== 'supported' || descriptor.updates.releaseSource.kind !== 'npm') continue;
       if (pluginId && (descriptor.ownerId ?? id) !== pluginId) continue;
-      const host = manager.getHostDependency(id);
-      if (!host?.installations.some((installation) => installation.version !== null)) continue;
-      void this.fetchLatestAndReemit(id, descriptor, this.registryFor(descriptor, host));
+      this.checkNpmManagementUpdate(id, descriptor, manager.getHostDependency(id));
     }
+  }
+
+  private checkNpmManagementUpdate(
+    id: DependencyId,
+    descriptor: DependencyDescriptor,
+    host: HostDependency | undefined,
+  ): void {
+    if (!host?.installations.some((installation) => installation.version !== null)) {
+      this.pendingNpmUpdates.add(id);
+      return;
+    }
+    this.pendingNpmUpdates.delete(id);
+    void this.fetchLatestAndReemit(id, descriptor, this.registryFor(descriptor, host));
   }
 
   private async fetchLatestAndReemit(
@@ -282,21 +292,19 @@ export class AgentUpdateService {
       registry,
     );
 
-    const key = this.cacheKey(id, descriptor, registry);
-    if (this.latestVersionCache.get(key) === latestVersion) return;
-    this.latestVersionCache.set(key, latestVersion);
+    this.latestVersionCache.set(this.cacheKey(id, descriptor, registry), latestVersion);
 
     // Re-emit with enriched data using the latest stored event for this host+dep
     const storageKey = `local:${id}`;
     const stored = this.storedEvents.get(storageKey);
     if (!stored) return;
 
-    // A user can switch registries while the previous request is in flight. Do not apply the
-    // older source's result to the newer event; the newer request owns that re-emission.
-    // Both sides are normalised registry ids, so this is the same test the two cache keys
-    // performed — minus two registry lookups and two string concatenations.
+    // A user can switch registries while a request is in flight. Publish a result only
+    // if its registry still matches the latest inventory.
     if (this.registryFor(descriptor, stored.raw.hostDependency) !== registry) return;
 
+    // Detail reads can populate the cache before the renderer receives the same version.
+    if (this.lastStatuses.get(id)?.latestVersion === latestVersion) return;
     this.emitEnrichedEvent(stored.raw, descriptor, latestVersion);
   }
 
