@@ -28,6 +28,13 @@ describe('child-agent catalog uses the Settings-native model policy', () => {
     expect(result.models[0]).toMatchObject({ source: 'harness', name: 'Saved model' })
     expect(result.selected).toBe(id)
   })
+  it('unconfirmed local candidates are absent from session_list_models and retain the native defaults', async () => {
+    for (const keySaved of [false, true]) {
+      const result = await catalog([{ ...connection, pendingImport: true, keySaved }]);
+      expect(result.models.map(model => model.id)).toEqual(['extra', 'kept', 'platform:kept']);
+      expect(result.selected).toBe('kept');
+    }
+  });
   it('account subscriptions without a managed record retain the native list', async () => {
     expect((await catalog([])).models.map(model => model.id)).toEqual(['extra', 'kept', 'platform:kept'])
   })

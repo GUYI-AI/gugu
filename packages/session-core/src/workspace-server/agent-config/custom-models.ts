@@ -8,7 +8,7 @@ export const saveCustomModelSchema = z.object({
   id: z.string().min(1).optional(),
   name: z.string().trim().min(1).max(80),
   apiKey: z.string().trim().min(1).max(8192).optional(),
-  ...customModelMetaSchema.omit({ removed: true }).shape,
+  ...customModelMetaSchema.omit({ removed: true, confirmedAt: true }).shape,
 }).refine(({ id, models, disabledModels }) => models.length > 0 || Boolean(id && disabledModels?.length), 'Pick at least one model');
 export type SaveCustomModel = z.infer<typeof saveCustomModelSchema>;
 

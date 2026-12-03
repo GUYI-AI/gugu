@@ -14,7 +14,7 @@ import { Button } from '@/components/ui/Button'
 import { remoteHostsStore } from '@renderer/features/remote-hosts/remote-hosts-store'
 import { settingsDeviceStore } from '@renderer/features/remote-hosts/device-scope-store'
 import { importDeviceChoices } from '@renderer/features/session-import/import-device'
-import { FoldingRow, ImportSourceIcon, LocalImportSources, RemoteImportSources } from './ImportSourceRows'
+import { FoldingRow, ImportSourceIcon, LocalImportSources, RemoteImportSources, type ModelImports } from './ImportSourceRows'
 import { importedSourceHistory, importSourceCounts } from './import-replicas'
 import { importJobs, type ImportedEntry } from './import-queue'
 import { importProviders, registerExtraImportProviders, type ImportProvider } from './import-providers'
@@ -68,8 +68,8 @@ const NO_EXTRA_PROVIDERS: readonly ImportProvider[] = []
 type ImportTab = 'apps' | 'devices'
 
 export const DataImportSection = observer(function DataImportSection({
-  onClose, extraProviders = NO_EXTRA_PROVIDERS, localDetails, machineDetails,
-}: { onClose: () => void; extraProviders?: readonly ImportProvider[]; localDetails?: ReactNode; machineDetails?: (machine: string) => ReactNode }) {
+  onClose, extraProviders = NO_EXTRA_PROVIDERS, localDetails, machineDetails, modelImports,
+}: { onClose: () => void; extraProviders?: readonly ImportProvider[]; modelImports?: ModelImports; localDetails?: ReactNode; machineDetails?: (machine: string) => ReactNode }) {
   const { t } = useTranslation('main')
   const { user } = useAuth()
   const importSettings = useAppSettingsKey('dataImport').settings
@@ -129,14 +129,14 @@ export const DataImportSection = observer(function DataImportSection({
           { value: 'apps', label: t('settings.dataImport.thisComputer'), panelId },
           { value: 'devices', label: t('settings.dataImport.machineList'), panelId },
         ]} />
-        {local && <Button variant="ghost" size="sm" onClick={() => { void importSourceCounts.refresh() }}>
+        {local && <Button variant="ghost" size="sm" onClick={() => { void importSourceCounts.refresh(); modelImports?.refresh?.() }}>
           <RefreshCw size={14} />{t('settings.dataImport.refresh')}</Button>}
       </div>
       <div id={panelId} className="gg-settings-page" role="tabpanel"
         aria-label={t(local ? 'settings.dataImport.appTab' : 'settings.dataImport.deviceTab')}>
         {user && (local ? (
           <>
-            <LocalImportSources providers={providers} ownerId={user.id} jobs={ownerJobs} />
+            <LocalImportSources modelImports={modelImports} providers={providers} ownerId={user.id} jobs={ownerJobs} />
             {localDetails}
             <ImportSyncSettings ownerId={user.id} />
           </>
