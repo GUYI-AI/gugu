@@ -113,9 +113,6 @@ describe('a conversation\'s channel', () => {
   it('when the app wakes, reads what it missed without waiting for its channel to stand again', async () => {
     const r = rig(undefined, async ev => ({ truncated: false, events: ev === 5
       ? [readConversationEvent(CHAT, 'message', message(6, 6), B) as never] : [] }))
-    // Not opened yet: a wake has no number to read from.
-    r.wake(); await settle()
-    expect(r.ports.eventsSince).not.toHaveBeenCalled()
     r.bus.subscribed(); await settle()
     r.wake(); await settle()
     expect(r.ports.eventsSince).toHaveBeenCalledWith(5)
@@ -127,6 +124,24 @@ describe('a conversation\'s channel', () => {
     r.stop()
     expect(r.wakes.size).toBe(0)
     expect(r.ports.failed).not.toHaveBeenCalled()
+  })
+
+  it('when the app wakes holding no number, opens the conversation without waiting for its channel', async () => {
+    const opens = [{ ev: 5, room: ROOM }, { ev: 9, room: ROOM }]
+    const r = rig(undefined, async ev => { if (ev === 5) throw new Error('offline'); return { truncated: false, events: [] } })
+    r.ports.open.mockImplementation(async () => opens.shift()!)
+    // Not opened yet: the wake opens it, and the channel standing later reads only what came between.
+    r.wake(); await settle()
+    expect(r.ports.open).toHaveBeenCalledTimes(1)
+    r.bus.subscribed(); await settle()
+    expect(r.ports.open).toHaveBeenCalledTimes(1)
+    expect(r.ports.eventsSince).toHaveBeenLastCalledWith(5)
+    // That read failed while offline and dropped the number: the next wake opens again, with the channel still down.
+    expect(r.ports.failed).toHaveBeenCalledTimes(1)
+    r.wake(); await settle()
+    expect(r.ports.open).toHaveBeenCalledTimes(2)
+    r.emit('message', message(10, 10)); await settle()
+    expect(r.landed).toEqual([{ from: 9, to: 10, evs: [10] }])
   })
 
   it('reads and room versions carry no number: another member\'s read lands, mine does not; a room kind is read past the open', async () => {
