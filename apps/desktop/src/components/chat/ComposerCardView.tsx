@@ -272,7 +272,8 @@ function useMyAgentJoin(chatId: string | null, agentUserId: string | null): 'pen
   const reading = useReplica(myAgentJoinRequests, chatId && agentUserId ? [chatId] : null)
   useEffect(() => {
     if (!chatId || !agentUserId) return
-    return subscribeAccountRevision('friend_requests_changed', () => { void myAgentJoinRequests.refresh(chatId) })
+    const refresh = () => { void myAgentJoinRequests.refresh(chatId) }
+    return subscribeAccountRevision('friend_requests_changed', refresh, refresh)
   }, [chatId, agentUserId, subscribeAccountRevision])
   if (!chatId || !agentUserId) return null
   if (reading.state !== 'value') return reading.state === 'unknown' ? 'unknown' : null

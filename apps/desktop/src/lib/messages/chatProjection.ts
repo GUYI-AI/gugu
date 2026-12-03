@@ -59,6 +59,7 @@ import {
   readRevisionResourceKey,
   type AccountRevisionEvent,
   type AccountRevisionListener,
+  type AccountRevisionResync,
 } from '../accountRevisionCoordinator'
 import { imSelectors, type AccountImRepository } from '../imRepository'
 import { readDisplayIdentities } from '../identityReadAdapter'
@@ -152,7 +153,7 @@ export type ChatProjection = {
 
 /** store 交给投影的四件事:怎么认领、游标从哪读、用哪个 signal、行怎么发布。 */
 export type ChatProjectionAttachment = {
-  subscribe: (events: readonly AccountRevisionEvent[], listener: AccountRevisionListener) => () => void
+  subscribe: (events: readonly AccountRevisionEvent[], listener: AccountRevisionListener, resync: AccountRevisionResync) => () => void
   cursor: () => string
   signal: () => AbortSignal
   publish: (rows: ChatItem[]) => Promise<void>
@@ -903,6 +904,10 @@ export function createChatProjection(viewerId: string, held?: HeldObjects): Chat
       const copies = attachMyCopies(viewerId, topics, writes => ingestMessages(viewerId, { writes, revisions: [] }))
       const stop = subscribe(PROJECTED_REVISION_EVENTS, async (operations) => {
         await published(await owner.advance(toProjectionOperations(operations), cursor(), signal()))
+      }, async () => {
+        // The revisions were skipped and the account snapshot rewrote the stored list: start over from it, as a cold start does.
+        owner.reset()
+        await published(await owner.hydrate(cursor(), signal()))
       })
       return () => { followRows = null; stop(); channels.stop(); copies() }
     },

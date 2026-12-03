@@ -124,10 +124,11 @@ export function ContactsProvider({ children, active = true }: { children: React.
     const handleOwnedAgentRenamed = () => { void contactRelations.refresh() }
     window.addEventListener(UI_EVENTS.ownedAgentRenamed, handleOwnedAgentRenamed)
     const unsubscribes = [
-      subscribeAccountRevision('friend_requests_changed', handleRequestChange),
-      subscribeAccountRevision('group_invitations_changed', () => refreshStrictly(contactRequests)),
-      subscribeAccountRevision('friendship_changed', refreshFriendshipSurfaces),
-      subscribeAccountRevision('agent_changed', refreshAgentSurfaces),
+      // Each of these reads its surfaces whole, so a skipped stretch of revisions (resync) is the same read.
+      subscribeAccountRevision('friend_requests_changed', handleRequestChange, handleRequestChange),
+      subscribeAccountRevision('group_invitations_changed', () => refreshStrictly(contactRequests), () => refreshStrictly(contactRequests)),
+      subscribeAccountRevision('friendship_changed', refreshFriendshipSurfaces, refreshFriendshipSurfaces),
+      subscribeAccountRevision('agent_changed', refreshAgentSurfaces, refreshAgentSurfaces),
     ]
 
     return () => {
