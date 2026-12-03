@@ -146,7 +146,7 @@ export const DOCS_CLASSIFIER_RUN = [
   "if [ \"$EVENT_NAME\" = pull_request ] &&",
   "   [ \"$GITHUB_REPOSITORY\" = GUYI-AI/gugu ] && [ \"$PR_HEAD_REPOSITORY\" = \"$GITHUB_REPOSITORY\" ]; then",
   "  case \"$PR_BASE_REF\" in",
-  "    # Keep the hosted defaults until PR routing is re-enabled.",
+  "    dev|main) policy_hosted=false; policy_mac=true; unit_hosted=false; unit_mac=$tests ;;",
   "  esac",
   "fi",
   "{",

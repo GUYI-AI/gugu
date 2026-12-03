@@ -57,19 +57,18 @@ const noBuilds = { build: 'false', 'desktop-mac': 'false', 'desktop-linux': 'fal
 const allBuilds = { build: 'true', 'desktop-mac': 'true', 'desktop-linux': 'true', android: 'true' }
 
 describe('PR macOS path classification', () => {
-  it('keeps source checks and due unit tests on hosted runners', () => {
+  it('selects one unit runner for each PR or manual run', () => {
     const source = ['apps/desktop/src/App.tsx']
-    for (const [files, env, hosted] of [
-      [source, {}, 'true'],
-      [source, { PR_BASE_REF: 'main' }, 'true'],
-      [['pnpm-lock.yaml'], {}, 'true'],
-      [source, { PR_HEAD_REPOSITORY: 'fork/gugu' }, 'true'],
-      [source, { PR_BASE_REF: 'fixture' }, 'true'],
-      [[], { EVENT_NAME: 'workflow_dispatch' }, 'true'],
-      [['README.md'], {}, 'false'],
+    for (const [files, env, hosted, mac, policyMac] of [
+      [source, {}, 'false', 'true', 'true'],
+      [['pnpm-lock.yaml'], {}, 'false', 'true', 'true'],
+      [source, { PR_HEAD_REPOSITORY: 'fork/gugu' }, 'true', 'false', 'false'],
+      [source, { PR_BASE_REF: 'fixture' }, 'true', 'false', 'false'],
+      [[], { EVENT_NAME: 'workflow_dispatch' }, 'true', 'false', 'false'],
+      [['README.md'], {}, 'false', 'false', 'true'],
     ] as const) {
-      expect(classifyOutputs([...files], env)).toMatchObject({ 'unit-hosted': hosted, 'unit-mac': 'false',
-        'policy-mac': 'false', 'policy-hosted': 'true' })
+      expect(classifyOutputs([...files], env)).toMatchObject({ 'unit-hosted': hosted, 'unit-mac': mac,
+        'policy-mac': policyMac, 'policy-hosted': policyMac === 'true' ? 'false' : 'true' })
     }
   })
 
