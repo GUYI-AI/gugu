@@ -27,7 +27,7 @@ export function CodexPreparationStatus({ sessionId }: { sessionId: string }) {
     setNow(clock());
     const timer = setInterval(() => setNow(clock()), 1_000);
     return () => clearInterval(timer);
-  }, [preparation?.startedAt]); // eslint-disable-line react-hooks/exhaustive-deps -- clock reads the session's machine each tick
+  }, [preparation?.startedAt]);
   const seconds = preparation ? Math.max(0, Math.floor((now - preparation.startedAt) / 1_000)) : 0;
   // A start that is over within its first second gets no band: drawn, it pushes the transcript up and back for a few frames.
   if (!preparation || seconds < 1) return null;
