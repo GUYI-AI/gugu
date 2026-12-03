@@ -321,6 +321,7 @@ import { scheduleDesktopRelaunch } from './desktop-relaunch'
 import { createAgentModelSelectionHost } from './sessionpage/agent-model-selection-host'
 import { createDesktopReadyStages } from './desktop-ready-stages'
 import { createSessionpageReadyStages } from './sessionpage-ready-stages'
+import { logMainEventLoopStalls } from './main-event-loop-log'
 
 const IS_TEST_MODE = process.env.GUGU_TEST_MODE === '1'
 // 咕咕 server(product spec):同一份主进程,没有窗口。由 server-entry.ts 置位。
@@ -339,6 +340,8 @@ initLogging({
   stdout: !app.isPackaged || process.env.GUGU_LOG_STDOUT === '1',
 })
 installConsoleBridge()
+const mainLoopLogger = createLogger('process/event-loop')
+app.once('will-quit', logMainEventLoopStalls((detail, message) => mainLoopLogger.info(detail, message)))
 // core 是 transport-agnostic 的(同一份代码也跑在 cloud worker / 脚本里),所以它只认接口;
 // 主进程在这里把 pino 塞进去,core 的日志就和主进程同流、同脱敏、同落盘。
 setCoreLoggerFactory((scope) => createLogger(`core/${scope}`))
