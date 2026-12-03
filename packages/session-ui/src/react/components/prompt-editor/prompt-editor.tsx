@@ -44,6 +44,7 @@ import { buildMentionExtension } from './extensions/mention';
 import { buildSlashCommandExtension } from './extensions/slash-command';
 import { buildSubmitKeymap } from './extensions/submit-keymap';
 import { buildPromptHistoryKeymap } from './extensions/prompt-history-keymap';
+import { Dictation, beginDictation } from './extensions/dictation';
 import { InlineImage, INLINE_IMAGE_NODE } from './extensions/inline-image';
 import { compactMentionPath } from './mention-pill-helpers';
 import { isEmptyPromptDocument, mentionInsertContent, plainTextDoc, serializeDoc, serializeNode, type InlineImageAttrs, type MentionAttrs } from './serialize';
@@ -440,6 +441,7 @@ export const PromptEditor = forwardRef<PromptEditorRef, PromptEditorProps>(funct
         // live once sent, read by the one message dialect. A click here only places the caret.
         link: false,
       }),
+      Dictation,
       mentionExtension,
       slashExtension,
       submitKeymap,
@@ -535,6 +537,9 @@ export const PromptEditor = forwardRef<PromptEditorRef, PromptEditorProps>(funct
   }, [editor, editorDom]);
 
   useImperativeHandle(ref, () => ({
+    beginDictation() {
+      return editor ? beginDictation(editor) : null;
+    },
     focus(position) {
       editor?.commands.focus(position);
     },
