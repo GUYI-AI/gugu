@@ -44,8 +44,6 @@ function rendererReconcileSignals(): RevisionReconcileSignals {
 }
 
 /** The renderer's reconcile beat (visible / online / foreground). */
-export function watchRendererRevisionReconcile(resume: () => void, wake: () => void): Unsubscribe {
-  const stop = watchRevisionReconcile(resume, rendererReconcileSignals())
-  window.addEventListener('gugu:ios-push-reconcile', wake)
-  return () => { stop(); window.removeEventListener('gugu:ios-push-reconcile', wake) }
+export function watchRendererRevisionReconcile(resume: () => void): Unsubscribe {
+  return watchRevisionReconcile(resume, rendererReconcileSignals())
 }

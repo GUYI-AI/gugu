@@ -63,7 +63,9 @@ export function useAccountStartBeat(userId: string | null | undefined, ports: {
       if (coordinator) coordinator[kind]()
       else if (registrationsRef.current.size > 0) void getRevisionCoordinator().catch((error: unknown) => revisionLog.error({ error }, 'coordinator failed'))
     }
-    const stopBeat = watchRendererRevisionReconcile(() => beat('resume'), () => beat())
+    const stopBeat = watchRendererRevisionReconcile(() => beat('resume'))
+    const wake = () => beat()
+    window.addEventListener('gugu:ios-push-reconcile', wake)
     const onPublication = (data: unknown) => {
       const hint = data as { accountId?: unknown; revision?: unknown } | null
       if (hint?.accountId !== userId || typeof hint.revision !== 'string' || !/^(0|[1-9]\d*)$/.test(hint.revision)) return
@@ -75,8 +77,16 @@ export function useAccountStartBeat(userId: string | null | undefined, ports: {
     const onPhone = (event: Event) => onPublication((event as CustomEvent<unknown>).detail)
     window.addEventListener(nativePersonalPublicationChannel.name, onPhone)
     // A failed backend write asks for this same beat now; the beat's pull is what tells the backend came back.
-    const unbindProbe = bindBackendProbe(beat)
+    const unbindProbe = bindBackendProbe(wake)
     // Reads this account could not write, and wakes it read, are this account's: they never carry over to the next one.
-    return () => { cancelled = true; stopBeat(); stopNative?.(); window.removeEventListener(nativePersonalPublicationChannel.name, onPhone); unbindProbe(); forgetMessageAgentWakes() }
+    return () => {
+      cancelled = true
+      stopBeat()
+      window.removeEventListener('gugu:ios-push-reconcile', wake)
+      stopNative?.()
+      window.removeEventListener(nativePersonalPublicationChannel.name, onPhone)
+      unbindProbe()
+      forgetMessageAgentWakes()
+    }
   }, [coordinatorRef, getImRepository, getRevisionCoordinator, loadChats, paintLocal, registrationsRef, setChats, setChatsLoad, userId])
 }
