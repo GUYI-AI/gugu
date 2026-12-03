@@ -2191,3 +2191,27 @@ test('a delivery from an App is recorded as failed with its reason, and reads no
     assert.equal(inboxCalls(fx).length, before)
   } finally { await fx.close() }
 })
+
+test('a send to an archived recipient beside an active one is refused whole before any is admitted, in either order', async () => {
+  const archivedId = '55555555-5555-4555-8555-555555555555'
+  const activeSession = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'
+  const archivedSession = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'
+  const caller = { deviceId: 'fixture', sessionId: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc' }
+  for (const order of [[archivedSession, activeSession], [activeSession, archivedSession]]) {
+    const fx = await fixture(async () => ({ status: 'done', text: '[NO_REPLY]' }), {
+      prepare: async ({ root }) => {
+        const store = await openPhoneAgentStore(root, ownerId)
+        for (const [id, sessionId, status] of [[agentId, activeSession, 'idle'], [archivedId, archivedSession, 'archived']]) {
+          store.state.agents[id] = { agentUserId: id, ownerId, deviceId, sessionId, status, chatId, modelId: 'free', displayName: 'Fixture', contextEpoch: randomUUID(), createdAt: new Date().toISOString() }
+        }
+        await store.save()
+      }
+    })
+    try {
+      await assert.rejects(fx.host.invoke('agentSession.message', [caller, { action: 'message', session_ids: order, text: 'hello' }], randomUUID()),
+        { code: 'SESSION_NOT_FOUND', admission: 'rejected' })
+      const journal = JSON.parse(await readFile(join(fx.root, 'hosts', ownerId, 'host.json'), 'utf8'))
+      assert.deepEqual(Object.values(journal.jobs), [], `order ${order.join(', ')}`)
+    } finally { await fx.close() }
+  }
+})
