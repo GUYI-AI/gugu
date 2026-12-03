@@ -25,10 +25,13 @@ vi.mock('@renderer/lib/stores/use-agents', () => ({
 vi.mock('../projects/stores/project-selectors', () => ({
   asMounted: (project: unknown) => project,
   firstMountedProjectId: () => 'local-project',
-  getProjectStore: () => ({ data: {} }),
+  getProjectStore: (projectId: string) => {
+    if (projectId === 'local-project') return { data: { repositoryWorkspaceId: 'local-root' } };
+    if (projectId === 'other-project') return { data: { repositoryWorkspaceId: 'other-root' } };
+    return undefined;
+  },
 }));
-vi.mock('../sessions/create-session-modal/use-session-name', () => ({ useSessionName: () => ({}) }));
-vi.mock('../sessions/create-session-modal/use-workspace-config', () => ({ useWorkspaceConfig: () => ({ isValid: true }) }));
+vi.mock('../sessions/create-session-modal/use-session-name', () => ({ useSessionName: () => ({ effectiveSessionName: '' }) }));
 vi.mock('../sessions/session-config/initial-session-section', () => ({ useInitialSessionState: io.initialSession }));
 vi.mock('./automations-host', () => ({ useAutomationsHost: () => ({ remote: null }) }));
 
@@ -60,6 +63,19 @@ beforeEach(() => {
 afterEach(() => act(() => root.unmount()));
 
 describe('useAutomationFormState', () => {
+  it('uses the target project workspace when available and preserves the form name', () => {
+    let form: ReturnType<typeof useAutomationFormState> | undefined;
+    function Draft() {
+      form = useAutomationFormState(seed);
+      return null;
+    }
+    act(() => root.render(<Draft />));
+    expect([form?.buildSessionConfig('other-project'), form?.buildSessionConfig('unknown')]).toMatchObject([
+      { sessionConfig: { name: 'Nightly' }, workspaceConfig: { workspace: { kind: 'repository-instance', workspaceId: 'other-root' } } },
+      { sessionConfig: { name: 'Nightly' }, workspaceConfig: { workspace: { kind: 'repository-instance', workspaceId: 'local-root' } } },
+    ]);
+  });
+
   it('seeds the stored model only on its agent and seeds effort only when that model lands', () => {
     const render = () => act(() => root.render(<Form automation={seed} />));
     render();
