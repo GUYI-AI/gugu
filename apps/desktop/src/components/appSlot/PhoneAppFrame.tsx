@@ -356,7 +356,8 @@ function usePhoneAppRevisions(
       subscribeAccountRevision('workspace_changed', (operations) => {
         const changes = readWorkspaceChanges(operations.map((operation) => operation.payload))
         if (changes.length > 0) void hostRef.current?.filesChanged(changes)
-      }),
+        // Skipped revisions name no file or member: the page reads its files and members again.
+      }, () => hostRef.current?.revisionsSkipped()),
     [hostRef, subscribeAccountRevision],
   )
   // A row of its chat's members changed: the App's context says who is in the chat (摩擦单 F36) — told when that moved
@@ -366,7 +367,7 @@ function usePhoneAppRevisions(
     return subscribeAccountRevision('chat_members_changed', (operations) => {
       const changes = operations.map((operation) => readMemberRosterRevision(operation.payload)).filter((change) => change.chatId === chatId)
       if (changes.length > 0) hostRef.current?.membersChanged(changes)
-    })
+    }, () => undefined) // the workspace_changed resync above reads the members again
   }, [chatId, hostRef, subscribeAccountRevision])
   // A name or face is the person's, not a member row's: no chat_members_changed comes for it (`MemberChange.renamed`).
   useEffect(() => {
@@ -374,6 +375,6 @@ function usePhoneAppRevisions(
     return subscribeAccountRevision('agent_changed', (operations) => {
       const renamed = readRenamedMembers(operations.map((operation) => operation.payload))
       if (renamed.length > 0) hostRef.current?.membersChanged(renamed.map((memberId) => ({ memberId, left: false, renamed: true })))
-    })
+    }, () => undefined) // the workspace_changed resync reads the members again
   }, [chatId, hostRef, subscribeAccountRevision])
 }

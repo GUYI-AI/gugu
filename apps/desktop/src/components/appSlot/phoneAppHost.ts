@@ -41,7 +41,7 @@ import {
   type ExtensionHostEvent,
   type ExtensionMember,
 } from '../../session/shared/extensions/bridge-protocol'
-import { coalescedReads } from '../../session/shared/extensions/coalesced-reads'
+import { coalescedReads, type WantedIds } from '../../session/shared/extensions/coalesced-reads'
 import { localizedManifestText } from '../../session/shared/extensions/catalog'
 import { opensInChats, withCoveredCapabilities, type ExtensionManifest } from '../../session/shared/extensions/manifest'
 import { appFrameChannel } from './appOrigin'
@@ -138,7 +138,7 @@ export function hostAppFrame(
     /** The document has painted its first content. */
     painted?(): void
   },
-): { pageId: number; update(binding: PhoneAppBinding): void; filesChanged(changes: readonly { chatId: string; itemIds: readonly string[] }[]): Promise<void>; membersChanged(changes: readonly MemberChange[]): void; command(commandId: string): void; back(): void; programNotified(notification: { server: string; method: string; params?: unknown }): void; dispose(): void } {
+): { pageId: number; update(binding: PhoneAppBinding): void; filesChanged(changes: readonly { chatId: string; itemIds: readonly string[] }[]): Promise<void>; membersChanged(changes: readonly MemberChange[]): void; revisionsSkipped(): Promise<void>; command(commandId: string): void; back(): void; programNotified(notification: { server: string; method: string; params?: unknown }): void; dispose(): void } {
   const pageId = nextPageId++
   const modalHosts = new Map<ReturnType<typeof hostAppFrame>, PhoneAppBinding>()
   // Only ever the App's own document, both ways (appOrigin.ts).
@@ -224,7 +224,7 @@ export function hostAppFrame(
   const readFiles = coalescedReads((chatId, error) =>
     log.error({ error: error instanceof Error ? error.message : String(error), chatId }, 'reading the files a revision named failed twice; they go with its next read'),
   )
-  const readChanged = (chatId: string, ids: readonly string[]): Promise<void> =>
+  const readChanged = (chatId: string, ids: WantedIds): Promise<void> =>
     readFiles.want(chatId, ids, async (wanted) => {
       const change = await files.groupChange(chatId, wanted)
       if (hosted.binding.capabilities.includes('files:read') && (change.entries.length > 0 || change.gone.length > 0)) {
@@ -705,6 +705,13 @@ export function hostAppFrame(
       if (!contextHasMembers()) return
       if (!rosterMoved(members ?? null, changes)) return
       void readMembers().then(() => event({ type: 'context', context: contextOf() }), unread)
+    },
+    /** The account's revisions were skipped (a snapshot replaced the replay): what the page was told it reads again, all of it. */
+    revisionsSkipped() {
+      const children = [...modalHosts.keys()].map((childHost) => childHost.revisionsSkipped())
+      if (contextHasMembers()) void readMembers().then(() => event({ type: 'context', context: contextOf() }), unread)
+      const sources = hosted.binding.capabilities.includes('files:read') ? new Set([...watched.values()].map(({ source }) => source)) : new Set<string>()
+      return Promise.all([...children, ...[...sources].map((chatId) => readChanged(chatId, 'all'))]).then(() => undefined)
     },
     /** One of the tab's declared toolbar / menu entries, picked on the slot's header (摩擦单 F13). */
     command(commandId) {

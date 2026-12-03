@@ -21,7 +21,7 @@ function builder(key: string, args?: { p_chat_ids?: readonly string[] }): unknow
           const rows = rowsByKey.get(key) ?? []
           const id = (row: Record<string, unknown>) => String(key === 'rpc:list_rows' ? (row.chat as { id: string }).id : key === 'chats' ? row.id : row.chat_id)
           const scoped = call.ids && key !== 'contact_overrides' ? rows.filter(row => call.ids!.includes(id(row))) : rows
-          return Promise.resolve({ data: scoped, error: null }).then(onFulfilled)
+          return Promise.resolve({ data: scoped, count: scoped.length, error: null }).then(onFulfilled)
         }
       }
       return () => chain

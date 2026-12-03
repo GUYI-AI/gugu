@@ -145,6 +145,11 @@ export function DevicesProvider({ children, active = true }: { children: React.R
         return key.removed || key.deviceId === cloudDeviceId || !known.has(key.deviceId)
       })) void cloudComputer.refresh()
       return applyDeviceRevisions(operations)
+    }, () => {
+      // Skipped revisions: every device, the cloud computer's, and this account's folder mounts, read again as the mount reads them.
+      void cloudComputer.refresh()
+      void myMounts.reread().catch(() => undefined)
+      return devicesModel.refresh()
     })
   }, [userId, applyDeviceRevisions, subscribeAccountRevision])
 

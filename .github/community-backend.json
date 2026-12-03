@@ -1,5 +1,5 @@
 {
   "repository": "GUYI-AI/gugu-supabase",
-  "ref": "4e4a5bb17478ef68338c8f03033631f4808af097",
-  "status": "gugu-supabase#500 is merged into dev: one file is one object (no versions), read_only fixed at creation, files kept on a device uploaded on demand. Merge this client into dev only after the backend is deployed to staging and verified."
+  "ref": "9036aafaea93f0994b9d2ebb18704cb723eb5ac3",
+  "status": "gugu-supabase#518 (account sync batch: agent_presence_changed events, account revision catch-up) is merged into dev. Merge this client into dev only after the backend is deployed to devdb and verified."
 }

@@ -45,6 +45,7 @@ interface ChatRowProps {
   chat: ChatItem
   /** 这一行叫到你的数(chatLineCalls,话题并进来源行);其余新消息是头像右上的小灰点(chatLineNews)。 */
   unreadCount: number
+  latestCall?: ChatItem['latest_call']
   /** #2548 the desktop one list's layout: the bigger avatar, no time. */
   oneList?: boolean
   agentStatus?: AgentDisplayStatus
@@ -65,7 +66,7 @@ interface ChatRowProps {
 
 // @@@chat-row-memo - 一条消息只重画它那一行:props 只有这一行自己的数据(store 里没变的会话行是同一个对象,
 // 见 applyFetchedChatList 的结构共享) + 一份稳定的动作。❌ 每次渲染新建的闭包 / 对象 props —— 那会让一次更新重画整列。
-export const ChatRow = memo(function ChatRow({ chat, unreadCount, oneList = false, agentStatus, isActive, draft, mobile = false, tabIndex, actions, joinPos, joinOnScreen, pinnedHome, pinnedSessionId }: ChatRowProps) {
+export const ChatRow = memo(function ChatRow({ chat, unreadCount, latestCall, oneList = false, agentStatus, isActive, draft, mobile = false, tabIndex, actions, joinPos, joinOnScreen, pinnedHome, pinnedSessionId }: ChatRowProps) {
   const { t } = useTranslation('messaging')
   const { identitiesById } = useChatStore('identitiesById')
   const menu = useRowContextMenu()
@@ -79,7 +80,7 @@ export const ChatRow = memo(function ChatRow({ chat, unreadCount, oneList = fals
   const peerName = isRoom ? '' : resolveOrLoud(peerIdentity?.display_name, `chat-list peer ${chat.peer_user_id ?? 'missing'} for chat ${chat.id}`)
   const displayName = chatDisplayName(chat, peerName)
   const shownName = useShownAgentName({ name: displayName, createdAt: isAgentChat ? peerIdentity?.created_at ?? undefined : undefined })
-  const preview = chatPreviewText(chat)
+  const preview = latestCall?.preview ?? chatPreviewText(chat)
   const newsDot = chatLineNews(chat, unreadCount)
 
   return (
@@ -106,7 +107,7 @@ export const ChatRow = memo(function ChatRow({ chat, unreadCount, oneList = fals
         leading={
           // Avatar — agent status lives in the corner badge (AvatarStatusBadge); the old
           // top-right dot was consolidated into it (#793 follow-up).
-          <AvatarUnread calls={unreadCount} news={newsDot}><Avatar
+          <AvatarUnread calls={unreadCount} news={newsDot} latest={latestCall}><Avatar
             name={shownName}
             avatarUrl={isRoom ? chat.avatar : peerIdentity?.avatar}
             seed={isRoom ? chat.id : chat.peer_user_id ?? undefined}

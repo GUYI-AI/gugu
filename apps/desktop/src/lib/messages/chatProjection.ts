@@ -12,6 +12,8 @@
 // 会话列表的云端取数只有这一条路(I7):从前冷启另走 `chatListLoader` 的 8 波串行链,
 // 那就是第二个属主在原地 —— #3271 的病只治了增量那一半。
 
+import { readListMemberships } from './readListMemberships'
+import { readCallPreview } from '../listCallPreview'
 import type { PostgrestSingleResponse } from '@supabase/supabase-js'
 import type { ChatItem, ChatMessagePosition, GroupMemberRole, NotificationLevel } from '@gugu/core/shared/types/chat'
 import { isPendingDelivery, parseSystemNotice } from '@gugu/core/shared/ui/systemNotice'
@@ -57,6 +59,7 @@ import {
   readRevisionResourceKey,
   type AccountRevisionEvent,
   type AccountRevisionListener,
+  type AccountRevisionResync,
 } from '../accountRevisionCoordinator'
 import { imSelectors, type AccountImRepository } from '../imRepository'
 import { readDisplayIdentities } from '../identityReadAdapter'
@@ -87,7 +90,7 @@ const STORED_VALUE_STAMP = '0'
  */
 /** `alongside`: a value of another family the same response carried (list_rows' conversation and my seat); it settles
  * in this wave as if read, so the same row is not read twice. */
-type FamilyReader = (ids: readonly string[], signal: AbortSignal, onReferenceRead: () => void,
+type FamilyReader = (ids: readonly string[], signal: AbortSignal, onExtraRead: (family?: 'reference' | 'membership', depth?: number) => void,
   alongside: (family: EntityFamily, id: string, value: unknown) => void) => Promise<Map<string, unknown>>
 
 export type ChatProjectionLedgerEntry = {
@@ -150,7 +153,7 @@ export type ChatProjection = {
 
 /** store 交给投影的四件事:怎么认领、游标从哪读、用哪个 signal、行怎么发布。 */
 export type ChatProjectionAttachment = {
-  subscribe: (events: readonly AccountRevisionEvent[], listener: AccountRevisionListener) => () => void
+  subscribe: (events: readonly AccountRevisionEvent[], listener: AccountRevisionListener, resync: AccountRevisionResync) => () => void
   cursor: () => string
   signal: () => AbortSignal
   publish: (rows: ChatItem[]) => Promise<void>
@@ -352,13 +355,11 @@ export function createChatProjection(viewerId: string, held?: HeldObjects): Chat
       const found = (data ?? []) as Array<Record<string, unknown> & { id: string }>
       return indexBy(ids, found, (row) => row.id)
     },
-    membership: async (ids, signal) => {
+    membership: async (ids, signal, onExtraRead) => {
       // membership 的键是 <chatId>/<userId>。按 chat 分组成一次 in(),再按键落位。
       const parsed = ids.map((id) => ({ id, ...splitMembershipId(id) }))
       const chatIds = [...new Set(parsed.map((entry) => entry.chatId))]
-      const { data, error }: PostgrestSingleResponse<unknown> = await chatDb.rpc('list_conversation_memberships', { p_chat_ids: chatIds }).abortSignal(signal)
-      if (error) throw new Error(error.message)
-      const found = (data ?? []) as Array<Record<string, unknown> & { chat_id: string; user_id: string }>
+      const found = await readListMemberships(chatIds, signal, depth => onExtraRead('membership', depth))
       const byKey = new Map<string, unknown>()
       for (const row of found) byKey.set(membershipId(row.chat_id, row.user_id), membershipValue(row))
       // 这一发是按 chat 取的 ⇒ 它已经把这些会话的**全部**成员行拿回来了。把它们一起落位:
@@ -494,7 +495,7 @@ export function createChatProjection(viewerId: string, held?: HeldObjects): Chat
       }
       const issued = [...planned.groups.entries()].flatMap(([family, batches]) =>
         batches.map((batch) => [family, batch] as const))
-      let referenceReadWave = false
+      let extraDepth = 0
       const carried: CarriedRead[] = []
       planner = planned.next
       let results: ReadonlyArray<readonly [EntityFamily, Map<string, unknown>]>
@@ -502,10 +503,11 @@ export function createChatProjection(viewerId: string, held?: HeldObjects): Chat
         results = await Promise.all(issued.map(async ([family, batch]) => {
           requests += 1
           requestsByFamily[family] = (requestsByFamily[family] ?? 0) + 1
-          return [family, await readers[family](batch, signal, () => {
+          return [family, await readers[family](batch, signal, (extra = 'reference', depth = 1) => {
             requests += 1
-            requestsByFamily.reference = (requestsByFamily.reference ?? 0) + 1
-            if (!referenceReadWave) { referenceReadWave = true; waves += 1 }
+            requestsByFamily[extra] = (requestsByFamily[extra] ?? 0) + 1
+            waves += Math.max(0, depth - extraDepth)
+            extraDepth = Math.max(extraDepth, depth)
           }, (other, id, value) => carried.push([other, id, value]))] as const
         }))
         signal.throwIfAborted()
@@ -748,8 +750,8 @@ export function createChatProjection(viewerId: string, held?: HeldObjects): Chat
           // what the row shows (its preview is the newest visible message) or the last event it counted.
           const seen = Math.max(state.preview?.seq ?? (state.origin === 'event' ? 0 : state.latest_seq), state.origin === 'event' ? state.seen_seq : 0)
           if (event.last_read_seq < seen) { reread.add(event.chat_id); continue }
-          if (!state.first_unread && state.calls === 0) continue
-          write(event.chat_id, { ...state, first_unread: null, calls: 0, first_call: null,
+          if (!state.first_unread && state.calls === 0 && event.last_read_seq <= state.seen_seq) continue
+          write(event.chat_id, { ...state, first_unread: null, calls: 0, first_call: null, latest_call: null,
             seen_seq: Math.max(state.seen_seq, event.last_read_seq) })
           continue
         }
@@ -760,10 +762,20 @@ export function createChatProjection(viewerId: string, held?: HeldObjects): Chat
         const at = { message_id: event.message_id, seq: event.seq }
         // A direct conversation is ordered by its latest seq; a call in a group does not move the group's channel.
         const order = event.kind === 'news' ? event.order : direct ? event.seq : state.order
+        if (event.kind !== 'sent' && event.preview.send_group_id && event.seq > state.seen_seq &&
+          (event.kind === 'call' || event.calls_me)) {
+          // Separate files in one send share a badge unit, even across a partial read.
+          reread.add(event.chat_id)
+          continue
+        }
         let next = applyAttention(state, event.kind === 'call' ? { order, ...at, mine: false, call: event.explicit ? 'explicit' : 'peer' }
           : event.kind === 'sent' ? { order, ...at, mine: true, call: null }
             : { order, ...at, mine: event.mine, call: event.calls_me ? 'explicit' : null })
         // Group and topic previews come only from their head channel; a direct conversation's also from its calls.
+        const explicit = event.kind === 'call' ? event.explicit : event.kind === 'news' && event.calls_me && !event.mine
+        if (explicit && event.seq > state.seen_seq && event.preview) {
+          next = { ...next, latest_call: readCallPreview({ ...event.preview, message_id: event.message_id }, event.chat_id) }
+        }
         const preview = event.kind === 'news' || direct ? previews[index] : null
         if (preview && event.seq > next.latest_seq) next = { ...next, preview, latest_seq: event.seq }
         write(event.chat_id, next)
@@ -779,6 +791,17 @@ export function createChatProjection(viewerId: string, held?: HeldObjects): Chat
           if (!membersByChat.get(id)?.size) dirty.set(entityKey('membership', membershipId(id, viewerId)), cursor)
         }
         planner = { dirty, inflight: planner.inflight }
+      }
+      // Already trusted rows can publish independently of another conversation's repair.
+      if (reread.size === 0 && snapshotAt !== null && (planner.dirty.size || planner.inflight.size)
+        && events.every(event => event.kind === 'head_gap' || event.kind === 'news' || event.kind === 'call')) {
+        const changed = new Set(events.flatMap(event => event.kind === 'news' || event.kind === 'call' ? [event.chat_id] : []))
+        const pending = touchedChats([...planner.dirty.keys(), ...planner.inflight.keys()], user => chatsByUser.get(user) ?? [])
+        if (changed.size && [...changed].every(id => !pending.has(id) && rows.some(row => row.id === id))) {
+          setRows(reassemble(rows, changed, source, viewerId))
+          for (const id of changed) unpublished.delete(entityKey('line', id))
+          return rows
+        }
       }
       return schedule({ head: cursor, from: cursor, trigger: ['channel'] }, snapshotAt === null, signal)
     },
@@ -881,6 +904,10 @@ export function createChatProjection(viewerId: string, held?: HeldObjects): Chat
       const copies = attachMyCopies(viewerId, topics, writes => ingestMessages(viewerId, { writes, revisions: [] }))
       const stop = subscribe(PROJECTED_REVISION_EVENTS, async (operations) => {
         await published(await owner.advance(toProjectionOperations(operations), cursor(), signal()))
+      }, async () => {
+        // The revisions were skipped and the account snapshot rewrote the stored list: start over from it, as a cold start does.
+        owner.reset()
+        await published(await owner.hydrate(cursor(), signal()))
       })
       return () => { followRows = null; stop(); channels.stop(); copies() }
     },
@@ -990,6 +1017,7 @@ export function lineValue(row: Record<string, unknown>, preview: PreviewValue | 
     first_unread: position(row.first_unread, 'first_unread'),
     calls,
     first_call: position(row.first_call, 'first_call'),
+    ...(row.latest_call === undefined ? {} : { latest_call: readCallPreview(row.latest_call, chatId) }),
     preview, latest_seq: latest, order: head ?? latest, seen_seq: latest, origin: 'read',
   }
 }

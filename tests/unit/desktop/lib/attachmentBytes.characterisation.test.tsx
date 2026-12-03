@@ -2,11 +2,13 @@
 import { act } from 'react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { FileReadRevokedError, MissingFileObjectError, type FileHandle, type FileMetadata, type FileRevision } from '@gugu/core/shared/fileResolver'
-import type { AttachmentSource } from '@gugu/core/shared/ui/attachmentModels'
+import { attachmentEnvelope, type AttachmentSource } from '@gugu/core/shared/ui/attachmentModels'
 import { attachmentBytes, useAttachmentObjectUrl, type AttachmentVariant } from '@/lib/attachmentBytes'
+import { followRendererSession } from '@/lib/replica'
 import { fullKey } from '@/lib/attachmentLocalCopies'
 import { lendSessionFileReader } from '@/lib/sessionFileReaders'
-import { createReactHarness } from '../../../support/testHarness'
+import { adoptSentFile, dropSentFile, forgetSentFiles, holdSentFile, sentFileOf, sentFilePreview, THUMB_GC_MS } from '@/lib/sentFileCopies'
+import { createReactHarness, message } from '../../../support/testHarness'
 
 const files = vi.hoisted(() => ({
   resolve: vi.fn(),
@@ -288,4 +290,92 @@ it('shows a pending thumbnail from this sender’s local copy', async () => {
     harness.cleanup()
   }
   expect(revoke).toHaveBeenCalledExactlyOnceWith('blob:pending-photo')
+})
+
+it('keeps the sent preview under its committed address until that thumbnail is unused', async () => {
+  vi.useFakeTimers()
+  const revoke = vi.fn()
+  vi.stubGlobal('URL', class extends URL { static revokeObjectURL = revoke })
+  const file = { kind: 'item', itemId: 'picture' } as const
+  const url = 'blob:sent'
+  const harness = createReactHarness()
+  try {
+    holdSentFile('message', blob, url)
+    await harness.render(<View file={{ kind: 'url', url }} variant="thumb" />)
+    expect(harness.container.textContent).toBe(url)
+    await harness.render(<View file={file} given={{ status: 'pending', sha256: null }} variant="thumb" />)
+    expect(harness.container.textContent).toBe(url)
+    adoptSentFile('message', message({ id: 'message', file_item_id: file.itemId,
+      content: attachmentEnvelope('photo.png', blob.size, blob.type) }))
+    await harness.render(null)
+    await vi.advanceTimersByTimeAsync(30_000)
+    await harness.render(<View file={file} given={metadata} variant="thumb" enabled={false} />)
+    expect(harness.container.textContent).toBe(url)
+    await vi.advanceTimersByTimeAsync(THUMB_GC_MS)
+    expect(revoke).not.toHaveBeenCalled()
+    await harness.render(<View file={file} given={{ status: 'gone', sha256: null }} variant="thumb" />)
+    expect(harness.container.textContent).toBe('gone')
+    await vi.advanceTimersByTimeAsync(THUMB_GC_MS)
+    expect(revoke).toHaveBeenCalledExactlyOnceWith(url)
+    expect(sentFileOf('message')).toBeNull()
+    expect(files.resolve).not.toHaveBeenCalled()
+  } finally {
+    harness.cleanup()
+    forgetSentFiles()
+    vi.useRealTimers()
+  }
+})
+
+it('keeps the sent address through the receipt and takes it down on refusal', async () => {
+  const harness = createReactHarness()
+  const url = 'blob:prior-to-receipt'
+  const file = { kind: 'item', itemId: 'approved-file' } as const
+  const reply = Promise.withResolvers<{ status: 'gone'; sha256: null }>()
+  const frames: string[] = []
+  function Thumbnail({ from }: { from: AttachmentSource }) {
+    const view = useAttachmentObjectUrl(from, 'thumb', true, undefined, 'mine')
+    frames.push(view.status === 'ready' ? (view.objectUrl === url ? 'sent' : 'other') : view.status)
+    return null
+  }
+  vi.stubGlobal('URL', class extends URL { static revokeObjectURL = vi.fn() })
+  followRendererSession('SIGNED_IN', 'local-picture-owner')
+  try {
+    files.resolve.mockReturnValue(reply.promise)
+    holdSentFile('mine', blob, url)
+    await harness.render(<Thumbnail from={{ kind: 'url', url }} />)
+    adoptSentFile('mine', message({ id: 'mine', file_item_id: file.itemId,
+      content: attachmentEnvelope('photo.png', blob.size, blob.type) }))
+    await harness.render(<Thumbnail from={file} />)
+    await harness.render(null)
+    await harness.render(<Thumbnail from={file} />)
+    expect(new Set(frames)).toEqual(new Set(['sent']))
+    expect(files.resolve).toHaveBeenCalled()
+    await act(async () => { reply.resolve({ status: 'gone', sha256: null }) })
+    expect(frames.at(-1)).toBe('gone')
+  } finally {
+    harness.cleanup()
+    forgetSentFiles()
+    followRendererSession('SIGNED_OUT', null)
+  }
+})
+
+
+it('keeps a shared draft preview for each send until its own release', async () => {
+  const source = { kind: 'url', url: 'blob:shared' } as const
+  const releaseFirst = vi.fn(), releaseSecond = vi.fn()
+  try {
+    holdSentFile('one', blob, source.url, undefined, releaseFirst)
+    holdSentFile('two', blob, source.url, undefined, releaseSecond)
+    expect(sentFileOf('two')).toBe(blob)
+    expect(sentFilePreview(source, 'two')?.messageId).toBe('two')
+    dropSentFile('two')
+    await vi.waitFor(() => expect(releaseSecond).toHaveBeenCalledOnce())
+    expect(sentFilePreview(source)?.file).toBe(blob)
+    expect(sentFilePreview(source)?.messageId).toBe('one')
+    expect(releaseFirst).not.toHaveBeenCalled()
+  } finally {
+    forgetSentFiles()
+  }
+  expect(sentFilePreview(source)).toBeUndefined()
+  await vi.waitFor(() => expect(releaseFirst).toHaveBeenCalledOnce())
 })
