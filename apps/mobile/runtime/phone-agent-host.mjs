@@ -1008,8 +1008,7 @@ async function listPhoneAgentModels(host, action) {
 }
 
 function listPhoneAgentPeers(host) {
-  const { project } = host
-  return host.agents().map((agent) => ({ sessionId: agent.sessionId, session_id: agent.sessionId, agentUserId: agent.agentUserId, name: agent.displayName, title: agent.displayName, harness: 'pi', status: agent.status, detail: agent.status === 'working' ? 'running' : agent.status === 'needs_user' ? 'question' : null, pinned: false, project: project.name, identity: { users: { id: agent.agentUserId, display_name: agent.displayName, gugu_number: agent.guguNumber ?? null } }, model: { spawn_model_id: `platform:${agent.modelId}`, source: 'gugu', id: agent.modelId } }))
+  return host.agents().map((agent) => ({ sessionId: agent.sessionId, session_id: agent.sessionId, agentUserId: agent.agentUserId, name: agent.displayName, title: agent.displayName, harness: 'pi', status: agent.status, detail: agent.status === 'working' ? 'running' : agent.status === 'needs_user' ? 'question' : null, pinned: false, identity: { users: { id: agent.agentUserId, display_name: agent.displayName, gugu_number: agent.guguNumber ?? null } }, model: { spawn_model_id: `platform:${agent.modelId}`, source: 'gugu', id: agent.modelId } }))
 }
 
 function listPhoneAgentChildren(host, action, caller) {
