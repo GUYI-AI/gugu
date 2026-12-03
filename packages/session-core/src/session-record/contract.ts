@@ -27,6 +27,7 @@ import type { NormalizedEvent } from '../acp/reducer/normalized-event';
 import type { TranscriptItem, TranscriptTurn } from '../acp/models/turns/turn';
 import type { ToolNode } from '../acp/models/turns/tool-calls';
 import type { QueuedPrompt } from '../acp/models/prompt';
+import type { SessionFailure, SessionLifecycle } from '../acp/models/session';
 import type { SessionLiveReply } from './live-reply';
 export type { SessionLiveReply } from './live-reply';
 export type { TurnHandover, TurnNameMiss } from './host-prompts';
@@ -376,6 +377,25 @@ export const TIMELINE_SUBAGENT_TEXT = 8192;
 export const TIMELINE_SUBAGENT_STEPS = 200;
 
 /** 整份快照：从最新往回取 `limit` 轮。 */
+/**
+ * What the agent's runtime itself says about the session now (ACP), so a reader never guesses it from the turns: a
+ * record without turn ends keeps its last turn open, and a turn left open by a process that is gone still reads as running.
+ * Absent: a host before this field, or a session no runtime reports on (terminal harnesses, a runtime not attached yet);
+ * a reader then reads the turns as before. Every snapshot and batch carries it whole.
+ */
+export type TimelineRuntime = {
+  lifecycle: SessionLifecycle;
+  /** Structured cause when `lifecycle` is `lost`. */
+  failure?: SessionFailure | null;
+  /** The timeline turn the runtime is running now (`syncActiveTurn`), or null. */
+  activeTurnId: string | null;
+  /** Foreground or background work is active. */
+  generating: boolean;
+  /** Running background commands' task ids; absent from an older runtime that does not report them. */
+  backgroundCommandTaskIds?: string[];
+  backgroundAgentCount: number;
+};
+
 export type TimelineSnapshot = {
   /** Process-local publication refusals: publication UUIDs and existing input aliases, never engine receipts. */
   nativePublicationFailures?: string[];
@@ -398,6 +418,8 @@ export type TimelineSnapshot = {
   terminals?: readonly TerminalState[];
   /** Running subagents with their calls; absent on older hosts. See `TimelineSubagent`. */
   subagents?: TimelineSubagent[];
+  /** See `TimelineRuntime`. */
+  runtime?: TimelineRuntime;
 };
 
 /**
@@ -456,6 +478,8 @@ export type TimelineBatch = {
    * new state, any other keeps the one the reader holds. A host that does not know `terminalPatch` never sends it.
    */
   terminalIds?: string[];
+  /** See `TimelineRuntime`: the whole of it, in every batch. */
+  runtime?: TimelineRuntime;
 };
 
 export type TimelineAfterResult =
@@ -552,6 +576,11 @@ export interface SessionTimeline {
    * The runtime hands it over trimmed for transport.
    */
   syncActiveTurn(turn: TranscriptTurn | null): void;
+  /**
+   * The runtime's own state of this session (`TimelineRuntime` without `activeTurnId`, which comes from `syncActiveTurn`);
+   * null when no runtime reports on it.
+   */
+  syncRuntime(state: Omit<TimelineRuntime, 'activeTurnId'> | null): void;
 
   /** 一个 item 已由 provider 侧了结（超时、取消）时由宿主调用。终态，❌ 不能再答。 */
   cancelSettlement(itemId: string): void;

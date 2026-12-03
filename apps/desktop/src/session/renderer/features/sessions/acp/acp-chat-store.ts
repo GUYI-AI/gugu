@@ -21,6 +21,8 @@ import {
   type PromptInput,
   type QueuedPrompt,
   type QueuedPromptEdit,
+  terminalPresentation,
+  type TerminalState,
 } from '@gugu/session-core/acp/client';
 import type {
   CommandItem,
@@ -62,7 +64,7 @@ import { sideChatOwnTurns } from './history-composition';
 import { AcpTimelineFeed, type TimelineFeed } from './acp-timeline-feed';
 import { RemoteTimelineFeed } from './remote-timeline-feed';
 import { projectOwnerNotifications } from '@gugu/session-core/session-record/owner-notifications';
-import { endedTurnIds, withoutCopiesOf } from '@gugu/session-core/session-record/runtime-turn';
+import { splitActiveTurn } from '@gugu/session-core/session-record/runtime-turn';
 import { toast } from '@renderer/lib/hooks/use-toast';
 import { translateSessionMessage } from '@renderer/localization/locale-store';
 import type { SessionMessageKey } from '@renderer/localization/messages';
@@ -76,7 +78,7 @@ import { type AcpLoadError, isConnectionLostError, resultError, toLoadError } fr
 import { bindSessionTerminalOutputs } from './acp-terminal-output-binding';
 import { recordedContextUsage } from './recorded-context-usage';
 import { notifyCommittedTurn } from '@renderer/lib/session-output-observers';
-import { containsUserPrompt, copyOf, describeFailureCause, failedTurnId, lifeFailureError, pendingPersistentFork, queuedPromptTurn, stoppedTurnId } from './acp-chat-store-helpers';
+import { containsUserPrompt, describeFailureCause, failedTurnId, lifeFailureError, pendingPersistentFork, queuedPromptTurn, stoppedTurnId } from './acp-chat-store-helpers';
 import * as editRevert from './acp-chat-store-edit';
 import * as historyWindow from './acp-chat-store-history';
 import * as queue from './acp-chat-store-queue';
@@ -306,10 +308,10 @@ export class AcpChatStore {
   readonly _history: TimelineFeed | null;
   /** The timeline's first read (and the pages to the reader's row) has landed: until then nothing of it is drawn. */
   private _historyDrawn = false;
-  /** The turn the runtime just committed, kept on screen while the timeline holds it open (`_seedFromTimeline`). */
-  private _committedFrame: TranscriptTurn | null = null;
-  /** The timeline's turns that had ended when the drawn running turn started (`endedTurnIds`). */
-  private _endedBeforeLive: ReadonlySet<string> = new Set();
+  /** The running turn as the timeline last drew it (`_seedFromTimeline`); read through `runningTurn`. */
+  private _timelineRunningTurn: TranscriptTurn | null = null;
+  /** The timeline's terminals as last drawn: a push that kept them draws nothing new. */
+  private _drawnTerminals: readonly TerminalState[] | null = null;
   // @internal The side chat's runtime window below is also read and written by acp-chat-store-history.ts.
   /** A side chat's turns as its runtime has them: the page read when it attached, then each change (@@@history-change-cursor). */
   _runtimeTurns: TranscriptTurn[] = [];
@@ -363,8 +365,9 @@ export class AcpChatStore {
       this.commands.map((command) => command.name)
     );
 
-    makeObservable<this, '_bootstrapped' | '_bootstrapsInFlight' | '_runtimeBackgroundTaskIds' | '_runtimeLiveSubagentIds' | '_runtimeLiveSubagents' | '_storedQueue' | '_loadError' | '_lifeRetriedVersion' | '_senderInputs'>(this, {
+    makeObservable<this, '_timelineRunningTurn' | '_bootstrapped' | '_bootstrapsInFlight' | '_runtimeBackgroundTaskIds' | '_runtimeLiveSubagentIds' | '_runtimeLiveSubagents' | '_storedQueue' | '_loadError' | '_lifeRetriedVersion' | '_senderInputs'>(this, {
       _senderInputs: observable.ref,
+      _timelineRunningTurn: observable.ref,
       _bootstrapped: observable,
       _storedQueue: observable.ref,
       _runtimeBackgroundTaskIds: observable.ref,
@@ -585,8 +588,16 @@ export class AcpChatStore {
    * 读会话自己的 activeTurn(mobx),❌ 流的 transcript(Solid):工具行一到，输入框(observer)当场重算。
    */
   hasActiveToolCall(toolCallId: string): boolean {
-    const items = this.session?.activeTurn.current()?.items ?? [];
+    const items = this.runningTurn?.items ?? [];
     return items.some((item) => 'toolCallId' in item && item.toolCallId === toolCallId);
+  }
+
+  /**
+   * The turn running now. It is the timeline's, the one its runtime names (`splitActiveTurn`): the page draws the session
+   * from its timeline alone. A side chat has no timeline (a runtime-only fork) and reads its runtime's.
+   */
+  get runningTurn(): TranscriptTurn | null {
+    return this._history ? this._timelineRunningTurn : this.session?.activeTurn.current() ?? null;
   }
 
   get queuedPrompts(): ComposerQueuedPrompt[] { return queue.queuedPrompts(this); }
@@ -1825,8 +1836,10 @@ export class AcpChatStore {
     runInAction(() => {
       this.session?.dispose();
       this.session = clientSession;
-      // With the session in place: its running turn is the session's to draw, not the timeline's copy of it.
-      this.chatState.transcript.history.seed(this._composedHistory());
+      // A page draws from its timeline whatever the session (`_seedFromTimeline`); a side chat draws its runtime's page,
+      // its running turn from the session (`connectSession`).
+      if (this._history) this._seedFromTimeline();
+      else this.chatState.transcript.history.seed(this._composedHistory());
       this._subscribeLiveSession(clientSession);
       this._resumeDraftSync(clientSession);
       this._applyDraftSnapshot(clientSession.draft.current());
@@ -1930,7 +1943,7 @@ export class AcpChatStore {
       // 起引擎与读历史**并行**:两件事互不依赖。❌ 不许把 spawn 排在一次读之后 ——
       // 本机读起来接近零延迟,会把这个串行藏得看不见,换到读得慢的那一侧(记录大、盘忙、
       // 别的机器上的会话)它就是白等的一段,而 spec 要求会话启动不被任何东西挡住。
-      const clientSessionReady = attachAcpSessionWhenReady(this.runtimeSessionId, attachmentAbort.signal);
+      const clientSessionReady = attachAcpSessionWhenReady(this.runtimeSessionId, attachmentAbort.signal, { transcript: this._history === null });
       // 引擎这一路的错误统一在下面 await 时抛;这里只是别让它在等历史期间变成未处理拒绝。
       clientSessionReady.catch(() => {});
 
@@ -2075,7 +2088,7 @@ export class AcpChatStore {
     // only when what its card shows changes, so that is the only time a side chat reads its history again (the
     // timeline revises it on its own).
     const cardFacts = (agents: readonly AgentState[]): string => agents
-      .filter((agent) => agent.subagentSessionId && agent.launchTurnId !== session.activeTurn.current()?.id)
+      .filter((agent) => agent.subagentSessionId && agent.launchTurnId !== this.runningTurn?.id)
       .map((agent) => [agent.agentId, agent.status, agent.startedAt, agent.canCancel === true, agent.model ?? ''].join('\u0001')).join('\u0002');
     let shownCardFacts = cardFacts(session.agents.current());
     this._unsubs.push(() => { unsubscribed = true; }, session.agents.onChange((agents) => {
@@ -2098,7 +2111,7 @@ export class AcpChatStore {
         && !prompt.clientMessageId
         && !next.queuedPrompts.some((current) => current.id === prompt.id)
     );
-    const active = session.activeTurn.current();
+    const active = this.runningTurn;
     if (
       startedNewTurn
       && removedManual
@@ -2108,8 +2121,11 @@ export class AcpChatStore {
       // for the few frames between their updates; the authoritative active turn replaces it.
       this.chatState.transcript.activeTurn.set(queuedPromptTurn(removedManual));
     }
+    const runningMoved = next.activeTurnId !== this._lastActiveTurnId;
     this._lastQueuedPrompts = [...next.queuedPrompts];
     this._lastActiveTurnId = next.activeTurnId;
+    // @@@legacy-shim - a host before the timeline's runtime reading names the running turn here (`_legacyRunningTurnId`).
+    if (runningMoved && this._history && !this._history.state.runtime) this._seedFromTimeline();
     this._syncRuntimeBackgroundTaskIds(next);
     if (next.lifecycle === 'lost' && this.session === session) {
       this._onSessionLost(next);
@@ -2133,26 +2149,13 @@ export class AcpChatStore {
       this._syncRuntimeBackgroundTaskIds(initialState);
       this._syncLiveSubagentIds(session.agents.current());
     });
-    let drawnLiveId = session.activeTurn.current()?.id ?? null;
-    if (drawnLiveId !== null) this._endedBeforeLive = endedTurnIds(this._history?.state.turns ?? []);
+    // The page draws the transcript from the timeline alone (`_seedFromTimeline`): the running turn and its terminals
+    // included. Only a side chat, which has no timeline, draws its runtime's running turn.
+    const sideChat = this._history === null;
     const disconnectChatSession = connectSession(
       this.chatState,
       {
-        activeTurn: {
-          getSnapshot: () => this._historyView(session.activeTurn.current()).activeTurn,
-          // The host timeline and this runtime replica report the same running turn on two channels, in either order.
-          // Both tiers are drawn from both in one batch, so neither channel's lead draws that turn in both (@@@turn-one-owner).
-          subscribe: cb => session.activeTurn.onChange(() => batch(() => {
-            cb();
-            // A streaming patch keeps the turn: only a turn starting or ending moves it between the tiers.
-            const id = session.activeTurn.current()?.id ?? null;
-            if (id === drawnLiveId) return;
-            // A turn starting now is no copy of one that had already ended (`withoutCopiesOf`); the frame kept after it keeps that.
-            if (id !== null) this._endedBeforeLive = endedTurnIds(this._history?.state.turns ?? []);
-            drawnLiveId = id;
-            this._seedFromTimeline();
-          })),
-        },
+        ...(sideChat ? { activeTurn: asValueSource(session.activeTurn) } : {}),
         plan: asValueSource(session.plan),
         sessionState: asValueSource(session.sessionState),
       },
@@ -2163,14 +2166,13 @@ export class AcpChatStore {
             { projectId: this.projectId, sessionId: this.sessionId },
             this.chatState.transcript.state.activeTurnSnapshot
           );
-          this._committedFrame = this.chatState.transcript.state.activeTurnSnapshot;
           void this._refreshHistory();
         },
       }
     );
     this._unsubs.push(
       disconnectChatSession,
-      this._bindTerminalOutputs(session),
+      ...(sideChat ? [this._bindTerminalOutputs(session), session.activeTurn.onChange(() => runInAction(() => this._syncMessageCount()))] : []),
       session.sessionState.onChange(() => runInAction(() => this._onLiveSessionStateChange(session))),
       // #7327 运行时进程重启过(本机 worker 被拉起、server 升级重起账号进程):新进程里没有这条会话,
       // 旧进程也没来得及发 `closed`。重连时这份状态被拒(NOT_FOUND)就是那句话 —— 与宿主停掉是同一个状态。
@@ -2192,7 +2194,6 @@ export class AcpChatStore {
           this._syncMessageCount();
         })
       ),
-      session.activeTurn.onChange(() => runInAction(() => this._syncMessageCount())),
       session.draft.onChange((draft) =>
         runInAction(() => {
           this._applyDraftSnapshot(draft);
@@ -2273,7 +2274,6 @@ export class AcpChatStore {
   private async _openHistory(generation: number): Promise<void> {
     const history = this._history!;
     this._historyDrawn = false;
-    this._committedFrame = null;
     await history.open();
     const mode = this.chatState.scroll.get();
     if (mode.kind === 'anchor') {
@@ -2294,44 +2294,37 @@ export class AcpChatStore {
   }
 
   /**
-   * Draws the timeline. The running turn is the live session's (`connectSession`), so the timeline's copy of it is left
-   * out. A turn just committed stays as it was drawn while the timeline holds it open — ❌ a blank between the two, and
-   * ❌ the next turn drawn in its place meanwhile.
+   * Draws the timeline: its finished turns, and the turn its runtime names as running (`splitActiveTurn`). The timeline
+   * already shows a runtime's turn in place of the record's copy, and keeps a finished one until its record holds it
+   * (`runtime-turn.ts`), so what it holds is drawn as it is: one channel, one copy of each turn.
    */
   private _seedFromTimeline(): void {
     if (!this._history || !this._historyDrawn || this._transcriptReleased || this._visualEvidenceOverride) return;
     runInAction(() => batch(() => {
       this.chatState.session.setNativePublicationFailures(this._history!.state.nativePublicationFailures ?? []);
       const transcript = this.chatState.transcript;
-      const frame = transcript.state.activeTurnSnapshot;
-      const live = this.session?.activeTurn.current() ?? null;
-      // A finished runtime turn still owns its frame while the timeline has no copy or only an open one. A new task's
-      // stand-in timeline can stay empty after the runtime ends, until the native record takes over.
-      const kept = this._committedFrame;
-      const turns = this._history!.state.turns;
-      const recorded = this._timelineHasCommittedFrame(kept, turns);
-      if (recorded) this._committedFrame = null;
-      const released = recorded && frame !== null && frame.id === kept?.id;
-      const shown = released ? null : frame;
-      const view = this._historyView(live, shown);
+      const view = this._historyView();
+      const ended = this._timelineRunningTurn;
       transcript.history.seed(view.turns);
       // history.seed resets activeTurn by contract: put back what is drawn there.
-      transcript.activeTurn.set(live ? view.activeTurn : view.behind ? null : shown);
+      transcript.activeTurn.set(view.activeTurn);
+      this._timelineRunningTurn = view.activeTurn;
+      if (ended && ended.id !== view.activeTurn?.id) {
+        // 旁听口(见 session-output-observers.ts):一轮跑完,以时间线里它此刻的样子报出去。
+        notifyCommittedTurn({ projectId: this.projectId, sessionId: this.sessionId }, view.turns.find(turn => turn.id === ended.id) ?? ended);
+      }
+      const terminals = this._history!.state.terminals;
+      if (terminals !== this._drawnTerminals) {
+        this._drawnTerminals = terminals;
+        this.chatState.session.setTerminals(terminals.map(terminalPresentation));
+      }
       const pending = this.chatState.session.state.pendingPrompt;
-      if (pending && ((released && !pending.delivery) || (pending.delivery && pendingPromptLanded(pending, view.turns)))) {
+      const drawn = view.activeTurn ? [...view.turns, view.activeTurn] : view.turns;
+      if (pending && ((!pending.delivery && view.activeTurn !== null) || pendingPromptLanded(pending, drawn))) {
         this.chatState.session.setPendingPrompt(null);
       }
       this._syncMessageCount();
     }));
-  }
-
-  private _timelineHasCommittedFrame(kept: TranscriptTurn | null, turns: readonly TranscriptTurn[]): boolean {
-    const copies = kept ? turns.filter(copyOf(kept, this._endedBeforeLive)) : [];
-    return kept !== null && (copies.length > 0
-      ? copies.every(turn => turn.outcome !== undefined || turn.endedAt !== undefined)
-      // Some records wrap the input and change its ids. The same order and opening time identify its replacement.
-      : kept.startedAt !== undefined && turns.some(turn => !this._endedBeforeLive.has(turn.id)
-        && turn.seq === kept.seq && turn.startedAt === kept.startedAt));
   }
 
   private _composedHistory(): TranscriptTurn[] {
@@ -2339,32 +2332,27 @@ export class AcpChatStore {
   }
 
   /**
-   * The committed turns and the running one as drawn. Durable host messages (owner notifications) join the running
+   * The finished turns and the running one as drawn. Durable host messages (owner notifications) join the running
    * turn that made the call (`projectOwnerNotifications`); a recorded turn keeps them beside it, ordered by time.
    */
-  private _historyView(live = this.session?.activeTurn.current() ?? null, frame = this.chatState.transcript.state.activeTurnSnapshot) {
+  private _historyView(): { turns: TranscriptTurn[]; activeTurn: TranscriptTurn | null } {
     if (!this._history) {
       // 分叉重放进来的来源历史是给模型的上下文,不画;挂上之前就从这个视图开出来的那一轮照画(#6762)。
-      return { turns: sideChatOwnTurns([...this._olderHistoryTurns, ...this._runtimeTurns]), activeTurn: live, behind: false };
+      return { turns: sideChatOwnTurns([...this._olderHistoryTurns, ...this._runtimeTurns]), activeTurn: this.session?.activeTurn.current() ?? null };
     }
-    // The drawn running turn (live) and the frame kept after it ended own that turn: the timeline's copies of it step
-    // aside, whether the runtime's copy (same id) or the record's (another turn id, `sameTurnAs`) when the record is ahead.
-    let turns = this._history.state.turns.filter(turn => turn.id !== live?.id && turn.id !== frame?.id);
-    for (const drawn of [live, frame]) if (drawn) turns = withoutCopiesOf(turns, drawn, this._endedBeforeLive);
-    // A turn just committed that the timeline holds open stays as it was drawn: in the running slot while
-    // nothing follows it; once the next turn is in the timeline or running, in place of the timeline's first copy of it
-    // (`behind`) — ❌ the next turn drawn before it or in its place.
-    const kept = this._committedFrame;
-    let behind = false;
-    if (kept && kept.id !== live?.id) {
-      const copy = copyOf(kept, this._endedBeforeLive);
-      const at = turns.findIndex(copy);
-      if (live !== null || kept.id !== frame?.id || (at >= 0 && turns.slice(at + 1).some(turn => !copy(turn)))) {
-        behind = true;
-        turns = at < 0 ? [...turns, kept] : [...turns.slice(0, at), kept, ...turns.slice(at + 1).filter(turn => !copy(turn))];
-      }
-    }
-    return { ...projectOwnerNotifications(turns, live), behind };
+    const { turns, runtime } = this._history.state;
+    const { settled, active } = splitActiveTurn(turns, runtime ? runtime.activeTurnId : this._legacyRunningTurnId());
+    return projectOwnerNotifications([...settled], active);
+  }
+
+  /**
+   * @@@legacy-shim - a host before `TimelineRuntime` says which turn runs only in the session state the page holds
+   * (`activeTurnId`, the runtime's running turn: `cell.ts` `sessionState`); with no session attached, nothing runs. ❌ guess
+   * from an open last turn here: a record without turn ends keeps one open on an idle session. Remove once no host
+   * before the timeline's runtime reading is left (heartbeats below 5%).
+   */
+  private _legacyRunningTurnId(): string | null {
+    return this.session?.sessionState.current().activeTurnId ?? null;
   }
 
   /** 还能不能往上翻。到头或还没读到第一页时都是 false。 */
@@ -2430,7 +2418,6 @@ export class AcpChatStore {
     this._unsubs.splice(0).forEach((unsub) => unsub());
     this.session = null;
     // What the closed turn came to is in the record: the timeline goes on and draws it, as for a stopped session.
-    this._committedFrame = this.chatState.transcript.state.activeTurnSnapshot;
     this._seedFromTimeline();
     this._unsubs.push(
       // 等它起完(重放过往回合)再挂:挂在 starting / replaying 上,读到的引擎历史缺一截,补上来的回合会再画一遍。

@@ -9,6 +9,7 @@
 // the whole renderer graph and can outrun a hook budget under load, which turns every case into "skipped".
 import { vi } from 'vitest';
 import type { TranscriptTurn } from '@gugu/session-core/acp/client';
+import type { TimelineRuntime } from '@gugu/session-core/session-record/contract';
 
 type Invoke = (channel: string, ...args: never[]) => Promise<unknown>;
 type EventOn = (channel: string, callback: (data: unknown) => void) => () => void;
@@ -77,9 +78,10 @@ export function replica<T>(initial: T) {
  */
 export function hostTimeline(initial: TranscriptTurn[] = []) {
   let turns = initial;
+  let runtime: TimelineRuntime | undefined;
   let seq = 0;
   const subscribers = new Map<string, (data: unknown) => void>();
-  const snapshot = () => ({ cursor: { epoch: 'host', seq }, turns, settlements: [], hasOlder: false });
+  const snapshot = () => ({ cursor: { epoch: 'host', seq }, turns, settlements: [], hasOlder: false, ...(runtime ? { runtime } : {}) });
   const answer = (value: unknown) => Promise.resolve({ ok: true, value });
   return {
     reads: [] as string[],
@@ -110,8 +112,10 @@ export function hostTimeline(initial: TranscriptTurn[] = []) {
       subscribers.set(channel, callback);
       return () => subscribers.delete(channel);
     },
-    show(next: TranscriptTurn[]) {
+    /** `told`: what the runtime says now (`TimelineRuntime`), carried with the turns; absent = no runtime reports. */
+    show(next: TranscriptTurn[], told?: TimelineRuntime) {
       turns = next;
+      runtime = told;
       seq += 1;
       for (const [channel, callback] of [...subscribers]) {
         if (!channel.startsWith('session-timeline:push.')) continue;
