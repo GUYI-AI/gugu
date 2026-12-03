@@ -350,7 +350,7 @@ function AccountRow({
         <p className="truncate text-sm font-medium text-foreground">{label}</p>
         <p
           className={failed ? 'truncate text-xs text-foreground-warning' : 'truncate text-xs text-foreground-muted'}
-          title={failed ? check?.error : undefined}
+          title={failed ? check.error : undefined}
         >
           {failed
             ? translate('integrations.needsReauthorization')

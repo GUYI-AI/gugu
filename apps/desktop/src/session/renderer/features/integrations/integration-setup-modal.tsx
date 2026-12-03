@@ -244,7 +244,7 @@ function IntegrationCliLogin(props: AuthorizationDialogProps) {
     </>
   );
 
-  const renderAction = () => phase === 'waiting' && promptUrl && (prompt?.kind === 'device-link' || method.tool === 'lark-cli') ? (
+  const renderAction = () => phase === 'waiting' && promptUrl && (prompt.kind === 'device-link' || method.tool === 'lark-cli') ? (
     <ConfirmButton onClick={() => openUrl(promptUrl)}>
       <ExternalLink className="mr-2 h-4 w-4" />
       {translate('integrations.cliOpenAuthorizePage', { name: metadata.name })}

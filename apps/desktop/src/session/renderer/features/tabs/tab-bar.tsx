@@ -278,7 +278,7 @@ export function TabStripShell({
     // The size the observer delivers, ❌ the box read again: an earlier observer in the same delivery may have written
     // styles (a panel's frame), and reading the box here laid the whole page out again for it.
     const observer = new ResizeObserver(([entry]) => {
-      if (entry) setNarrow((entry.borderBoxSize[0]?.inlineSize ?? entry.contentRect.width) < TAB_STRIP_NARROW_PX);
+      setNarrow((entry.borderBoxSize[0]?.inlineSize ?? entry.contentRect.width) < TAB_STRIP_NARROW_PX);
     });
     observer.observe(bar);
     return () => observer.disconnect();

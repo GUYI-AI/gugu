@@ -145,10 +145,7 @@ export const SessionsPanel = observer(function SessionsPanel() {
   useEffect(() => {
     const el = contextBarWrapperRef.current;
     if (!el) return;
-    const observer = new ResizeObserver((entries) => {
-      const entry = entries[0];
-      if (entry) setContextBarHeight(entry.contentRect.height);
-    });
+    const observer = new ResizeObserver(([entry]) => setContextBarHeight(entry.contentRect.height));
     observer.observe(el);
     // Initial measurement.
     setContextBarHeight(el.getBoundingClientRect().height);

@@ -140,9 +140,9 @@ export function TrackCut({
     };
     measure(horizontal ? root.clientWidth : root.clientHeight);
     // The rounded content box matches client size and avoids a forced layout after another observer writes styles.
-    const observer = new ResizeObserver(([entry]) => {
-      if (entry) measure(Math.round(horizontal ? entry.contentRect.width : entry.contentRect.height));
-    });
+    const observer = new ResizeObserver(([entry]) =>
+      measure(Math.round(horizontal ? entry.contentRect.width : entry.contentRect.height))
+    );
     observer.observe(root);
     return () => observer.disconnect();
   }, [track]);

@@ -242,7 +242,7 @@ const BrowserPaneContent = observer(function BrowserPaneContent({
   );
 
   useEffect(() => {
-    if (!sessionBrowserId || !sessionPartition || !session) {
+    if (!sessionBrowserId || !sessionPartition) {
       setPageMount(null);
       return;
     }

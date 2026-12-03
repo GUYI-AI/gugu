@@ -78,7 +78,7 @@ function startPhoneAgentDirectorySync(deviceId: string, reachable: boolean, fetc
         failures += 1
         updateDeviceSessions(deviceId, { cached: true, connected: false, loading: false, error: cause instanceof Error ? cause.message : String(cause) })
       } finally {
-        if (!stopped && reachable) timer = setTimeout(() => { void refresh() }, failures ? reconnectDelayMs(failures + 1) : REFRESH_MS)
+        if (!stopped) timer = setTimeout(() => { void refresh() }, failures ? reconnectDelayMs(failures + 1) : REFRESH_MS)
       }
     })()
     requesting = pending

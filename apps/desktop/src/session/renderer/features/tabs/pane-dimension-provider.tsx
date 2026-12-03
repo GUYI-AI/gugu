@@ -91,7 +91,7 @@ export function PaneDimensionProvider({
     // the size it is given, ❌ read again: an observer before it wrote styles this pass, so a read is a forced layout
     // per frame
     const observer = new ResizeObserver(([entry]) => {
-      if (entry && toCome() === null) commitMeasurement((last = entry.contentRect).width, last.height);
+      if (toCome() === null) commitMeasurement((last = entry.contentRect).width, last.height);
     });
     observer.observe(el);
 
