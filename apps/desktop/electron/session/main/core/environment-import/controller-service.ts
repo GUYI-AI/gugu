@@ -7,9 +7,9 @@ import { appScope } from '@main/app/app-scope';
 import { resolveAgentHomeRoot } from '@main/core/agents/agent-home';
 import { loginShellEnv } from '@main/utils/userEnv';
 import {
-  isEnvironmentImportCategory,
-  type EnvironmentImportCategory, type EnvironmentImportItem,
-  type EnvironmentImportRequest, type EnvironmentImportScan,
+  isEnvironmentImportCategory, isEnvironmentImportSource, OUTSIDE_IMPORT_CATEGORIES,
+  type EnvironmentImportCategory, type EnvironmentImportItem, type EnvironmentImportRequest,
+  type EnvironmentImportScan, type EnvironmentImportSource, type OutsideImportCategory,
 } from '@shared/core/session-import/environment-import';
 import { scanCodexProjects, importCodexProjects } from './projects';
 import { scanCodexSkills, importCodexSkills } from './skills';
@@ -17,6 +17,7 @@ import { importedSkillsRoot } from '../skill-library/plan';
 import { skillLibraryService } from '../skill-library/service';
 import { scanCodexConnectors, importCodexConnectors } from './connectors';
 import { scanCodexMemories, importCodexMemories } from './memories';
+import { importOutside, scanOutsideImport } from './outside-import';
 
 const closing = new AbortController();
 appScope.add(() => closing.abort());
@@ -44,8 +45,19 @@ function category(value: unknown): asserts value is Exclude<EnvironmentImportCat
   if (!isEnvironmentImportCategory(value) || value === 'tasks') throw new Error('请选择导入类别');
 }
 
-export async function scanEnvironmentImport(value: Exclude<EnvironmentImportCategory, 'tasks'>, signal: AbortSignal = closing.signal): Promise<EnvironmentImportScan> {
+/** Grok Bot and WorkBuddy bring only skills and connectors. */
+function source(from: unknown, value: Exclude<EnvironmentImportCategory, 'tasks'>): asserts from is EnvironmentImportSource {
+  if (!isEnvironmentImportSource(from)) throw new Error('请选择导入来源');
+  if (from !== 'codex' && !(OUTSIDE_IMPORT_CATEGORIES as readonly string[]).includes(value)) throw new Error('请选择导入类别');
+}
+
+export async function scanEnvironmentImport(value: Exclude<EnvironmentImportCategory, 'tasks'>, from: EnvironmentImportSource = 'codex', signal: AbortSignal = closing.signal): Promise<EnvironmentImportScan> {
   category(value);
+  source(from, value);
+  if (from !== 'codex') {
+    const scan = await scanOutsideImport(from, value as OutsideImportCategory);
+    return { count: scan.count, items: scan.items.map(item => importItemMetadata(item)), ...(scan.absent ? { absent: true as const } : {}) };
+  }
   const home = homeForImport();
   // A scan must not wait for automatic migration or initialize an engine.
   const scan = value === 'projects' ? await scanCodexProjects({ sourceRoot: home.userConfigRoot, signal })
@@ -64,6 +76,7 @@ export function cancelEnvironmentImport(id: string): void {
 
 export async function importEnvironmentCategory(request: EnvironmentImportRequest): Promise<{ items: EnvironmentImportItem[] }> {
   category(request?.category);
+  source(request.source, request.category);
   if (typeof request.requestId !== 'string' || !request.requestId || request.requestId.length > 128
     || !Array.isArray(request.selection) || request.selection.length > 10_000
     || request.selection.some(item => !item || typeof item.localSourceId !== 'string'
@@ -75,11 +88,15 @@ export async function importEnvironmentCategory(request: EnvironmentImportReques
   active = { id: request.requestId, controller };
   const signal = anySignal([controller.signal, closing.signal]);
   try {
+    if (request.source !== 'codex') {
+      const result = await importOutside(request.source, request.category as OutsideImportCategory, request.selection, signal);
+      return { items: result.items.map(item => importItemMetadata(item)) };
+    }
     const home = homeForImport();
     // Imports append to the established home; they never race the upgrade's swap.
     await resolveAgentHomeRoot('codex');
     signal.throwIfAborted();
-    const before = await scanEnvironmentImport(request.category, signal);
+    const before = await scanEnvironmentImport(request.category, 'codex', signal);
     const names = new Map(before.items.map(item => [item.localSourceId, item.name]));
     const options = { home, signal, selection: request.selection };
     const result = request.category === 'projects' ? { items: await importCodexProjects(

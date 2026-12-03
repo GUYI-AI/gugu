@@ -14,7 +14,7 @@ import '@/styles/tokens.css'
 import '@/components/settings/data-import/data-import.css'
 
 const state = vi.hoisted(() => ({
-  counts: {} as Record<string, number | 'error' | 'unknown' | 'pending'>,
+  counts: {} as Record<string, number | 'error' | 'unknown' | 'pending' | 'denied-after-count'>,
   jobs: [] as ImportJob[], enqueue: vi.fn(), refresh: vi.fn(), cancel: vi.fn(), cancelAutomatic: vi.fn(),
   owners: { fixture: { automatic: true, sources: ['codex'], categories: ['tasks'] as string[] } },
   update: vi.fn(),
@@ -30,6 +30,8 @@ vi.mock('@/lib/replica', async load => ({ ...await load<typeof import('@/lib/rep
   useReplicas: (_source: unknown, keys: [string, string | null][]) => keys.map(([id, deviceId]) => state.counts[id] === 'error'
     ? { state: 'error', error: new Error('fixture'), retry: async () => { state.refresh(id, deviceId) } }
     : state.counts[id] === 'unknown' ? { state: 'unknown' }
+    // A refresh that failed after an earlier count: the replica keeps the old value beside the error.
+    : state.counts[id] === 'denied-after-count' ? { state: 'value', value: { count: 0, pending: false }, error: new Error('import-permission-denied:skills') }
     : { state: 'value', value: { count: typeof state.counts[id] === 'number' ? state.counts[id] : 0, pending: state.counts[id] === 'pending' } }),
 }))
 vi.mock('@/components/settings/data-import/import-replicas', () => ({ importSourceCounts: { refresh: state.refresh } }))
@@ -129,6 +131,14 @@ it('a failed category never becomes a complete total or blocks another category 
   expect(state.refresh).toHaveBeenCalledWith('codex:skills', null)
   await clickElement(rows[1]!.querySelector('button')!)
   expect(state.enqueue.mock.calls[0]![1].provider.category).toBe('projects')
+})
+
+it('says a refresh that lost permission instead of the count it had before', async () => {
+  state.counts['codex:skills'] = 'denied-after-count'
+  await harness.render(withQueries(<LocalImportSources providers={providers} ownerId="fixture" jobs={[]} />))
+  const source = harness.container.querySelector('.gg-import-source')!.textContent
+  expect(source).toContain('无权读取 skills')
+  expect(importAll().disabled).toBe(true)
 })
 
 it('persists selected sync categories and reads the saved range after remount', async () => {

@@ -410,3 +410,47 @@ The above copyright notice and this permission notice shall be included in all c
 
 THE SOFTWARE IS PROVIDED “AS IS”, WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
+
+## OpenMausBot (Grok Bot import)
+
+- Project: OpenMausBot — https://github.com/milind-soni/OpenMausBot, commit `c92fe04905bc91ab85f3ff93358b9b59d2ce1304`
+- Copyright 2026 Milind Soni and OpenMausBot contributors
+- License: Apache License 2.0 — full text in `LICENSE-APACHE-2.0`
+- Used in: the Grok Bot skill and connector import. Adapted from `shared/grok-import.ts` and its test into
+  `apps/desktop/src/session/shared/core/session-import/grok-export.ts` and `grok-export.test.ts`: only a Bot's skills and
+  connected apps are read, and text is scrubbed with Gugu's own redactor.
+
+OpenMausBot's NOTICE for these files:
+
+> Moving a Grok Bot (shared/grok-import.ts and server/grok-local.ts) adapts the export message, reader repairs,
+> credential refusal and desktop cache reading of the agent-importers plugin in hermes-official-plugins,
+> https://github.com/NousResearch/hermes-official-plugins, Copyright (c) 2026 Nous Research, used under the MIT License.
+
+### hermes-official-plugins agent-importers (through OpenMausBot)
+
+- Project: https://github.com/NousResearch/hermes-official-plugins (`agent-importers/`)
+- License: MIT
+
+```
+MIT License
+
+Copyright (c) 2026 Nous Research
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
