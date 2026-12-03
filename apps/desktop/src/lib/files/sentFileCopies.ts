@@ -1,13 +1,12 @@
 import { parseAttachmentContent, type AttachmentSource } from '@gugu/core/shared/ui/attachmentModels'
 import type { MessageItem } from '@gugu/core/shared/types/chat'
 import type { PendingLease } from '@gugu/session-shared'
-import type { LocalPicture } from './imagePreview'
 import { createManagedSource } from '@gugu/session-wire/util'
 
 /** An unused thumbnail stays available for the same interval whether sent here or read here. */
 export const THUMB_GC_MS = 30 * 60_000
 
-type SentFile = { file: Blob; messageId: string; previewUrl: string; picture?: LocalPicture; releasePreview: () => void; committedKey?: string }
+type SentFile = { file: Blob; messageId: string; previewUrl: string; size?: { width: number; height: number }; releasePreview: () => void; committedKey?: string }
 type LocalCopy = { file: Blob; messages: Map<string, SentFile> }
 const bySource = new Map<string, LocalCopy>()
 const sending = new Map<string, { sent: SentFile; lease: PendingLease<SentFile> }>()
@@ -49,8 +48,8 @@ function createSentFiles() {
 }
 let files = createSentFiles()
 
-export function holdSentFile(messageId: string, file: Blob, previewUrl: string, picture?: LocalPicture, releasePreview = () => URL.revokeObjectURL(previewUrl)): void {
-  const sent = { file, previewUrl, picture, messageId, releasePreview }
+export function holdSentFile(messageId: string, file: Blob, previewUrl: string, size?: { width: number; height: number }, releasePreview = () => URL.revokeObjectURL(previewUrl)): void {
+  const sent = { file, previewUrl, size, messageId, releasePreview }
   sending.set(messageId, { sent, lease: files.acquire(messageId, sent) })
 }
 

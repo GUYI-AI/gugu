@@ -1,4 +1,3 @@
-import type { PictureSource, PreparedPicture } from '@gugu/session-ui/react/components'
 import { IMAGE_PREVIEW, type ScaleImage, type ScaledImage } from '../../../shared/image-preview'
 
 /**
@@ -27,56 +26,25 @@ export async function imageSize(file: Blob): Promise<{ width: number; height: nu
   try { return { width: bitmap.width, height: bitmap.height } } finally { bitmap.close() }
 }
 
-/** Pixels a thumbnail can paint synchronously, independently of the document's URL cache. */
-export type LocalPicture = PreparedPicture
-
-async function localPicture(file: Blob, contentType: string): Promise<LocalPicture | undefined> {
-  if (typeof createImageBitmap !== 'function') return
-  const bitmap = await createImageBitmap(file).catch(() => undefined)
-  if (!bitmap) return
-  const size = { width: bitmap.width, height: bitmap.height }
-  try {
-    // Animated media and formats the native decoder cannot classify retain their live image element.
-    if (typeof ImageDecoder === 'undefined' || !await ImageDecoder.isTypeSupported(contentType)) return size
-    const decoder = new ImageDecoder({ type: contentType, data: file.stream() })
-    try {
-      await decoder.tracks.ready
-      if (decoder.tracks.selectedTrack?.animated !== false) return size
-    } finally { decoder.close() }
-    const scale = Math.min(1, IMAGE_PREVIEW.max / Math.max(size.width, size.height))
-    const pixels = await createImageBitmap(bitmap, {
-      resizeWidth: Math.max(1, Math.round(scale * size.width)),
-      resizeHeight: Math.max(1, Math.round(scale * size.height)),
-      resizeQuality: 'high',
-    })
-    return { ...size, pixels }
-  } catch { return size }
-  finally { bitmap.close() }
-}
-
-type LocalSource = PictureSource & { url: string; holders: number }
+type LocalSource = { url: string; holders: number }
 const localSources = new WeakMap<Blob, LocalSource>()
 
-/** Drafts and sent attachments share the exact selected file's image and display address. Each holder releases once. */
-export function acquireFilePreview(file: Blob, contentType: string | null) {
+/** Drafts and sent attachments share the exact selected file's display address. Each holder releases once. */
+export function acquireFilePreview(file: Blob) {
   let source = localSources.get(file)
   if (!source) {
-    const ready = contentType ? localPicture(file, contentType).then(image => image ?? null) : Promise.resolve(null)
-    const created: LocalSource = { url: URL.createObjectURL(file), ready, current: contentType ? 'preparing' : null, holders: 0 }
-    void ready.then(image => { created.current = image })
-    source = created
+    source = { url: URL.createObjectURL(file), holders: 0 }
     localSources.set(file, source)
   }
   const current = source
   current.holders++
   let held = true
-  return { source: current, release() {
+  return { url: current.url, release() {
     if (!held) return
     held = false
     if (--current.holders) return
     localSources.delete(file)
     URL.revokeObjectURL(current.url)
-    void current.ready.then(image => image?.pixels?.close())
   } }
 }
 

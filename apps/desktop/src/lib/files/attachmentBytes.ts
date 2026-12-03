@@ -8,7 +8,6 @@ import { unreadableHolder, type UnreadableHolder } from '../fileHost'
 import { platform } from '../../platform'
 import { openImageViewer, registerFullImage, type ImageViewerItem, type Size } from '../imageViewer'
 import type { ViewBox, ViewedImage } from '@/session/shared/extensions/app-runtime-protocol'
-import type { LocalPicture } from './imagePreview'
 import { rendererLogger } from '../log'
 import { retainSentPreview, sentFileCopy, sentFileOf, sentFilePreview, THUMB_GC_MS } from '../sentFileCopies'
 import { resumingCopy } from '../attachmentUploads'
@@ -273,7 +272,7 @@ export type AttachmentView =
   | { status: 'loading'; link?: FileRevision }
   /** No link: the sending row's own local preview. */
   /** arrived: the bytes came while the bubble was waiting for its sender's upload (it fades them in). */
-  | { status: 'ready'; objectUrl: string; link?: FileRevision; arrived?: true; picture?: LocalPicture }
+  | { status: 'ready'; objectUrl: string; link?: FileRevision; arrived?: true }
   | { status: 'gone' }
   /** objectUrl: its preview, which outlived the original. */
   | { status: 'expired'; objectUrl?: string }
@@ -348,7 +347,7 @@ function filePresentation(source: AttachmentSource, variant: AttachmentVariant, 
       if (status === 'expired' && view.status === 'expired') return view
       return { status: status === 'failed' ? 'unsent' : status }
     }
-    if (preview) return { status: 'ready', objectUrl: preview, picture: local?.picture }
+    if (preview) return { status: 'ready', objectUrl: preview }
     return view
   }
   return { sent, local, direct, presentation }
@@ -385,7 +384,7 @@ export function useAttachmentObjectUrl(source: AttachmentSource, variant: Attach
       awaited.current = false
       show({ status: 'loading' })
     }
-    if (direct) { show({ status: 'ready', objectUrl: direct, picture: sent?.picture }); return }
+    if (direct) { show({ status: 'ready', objectUrl: direct }); return }
     if (!enabled) return
     let alive = true
     const isAlive = () => alive
@@ -395,7 +394,7 @@ export function useAttachmentObjectUrl(source: AttachmentSource, variant: Attach
       if (bytes.status === 'pending') {
         // The sender draws its own copy under the ring; everyone else waits for the message's file to change (pushed).
         const sent = sentFilePreview(source, messageId)
-        if (sent) return show({ status: 'ready', objectUrl: sent.previewUrl, picture: sent.picture })
+        if (sent) return show({ status: 'ready', objectUrl: sent.previewUrl })
         // Without a held preview, only a row resumed after a restart still has its local bytes here.
         const own = sentFileCopy(source) ?? (messageId ? sentFileOf(messageId) ?? resumingCopy(messageId) : null)
         if (own) { const objectUrl = URL.createObjectURL(own); return show({ status: 'ready', objectUrl }, objectUrl) }
@@ -405,7 +404,7 @@ export function useAttachmentObjectUrl(source: AttachmentSource, variant: Attach
       if (bytes.status === 'expired' && bytes.thumb) { const objectUrl = URL.createObjectURL(bytes.thumb); return show({ status: 'expired', objectUrl }, objectUrl) }
       if (bytes.status !== 'ready') return show({ status: bytes.status })
       const sent = sentFilePreview(source, messageId)
-      if (sent && sent.file === bytes.blob) return show({ status: 'ready', objectUrl: sent.previewUrl, link: bytes.link, picture: sent.picture })
+      if (sent && sent.file === bytes.blob) return show({ status: 'ready', objectUrl: sent.previewUrl, link: bytes.link })
       const objectUrl = URL.createObjectURL(bytes.blob)
       // Pixels already on screen are swapped only once the new ones are decoded: the <img> never paints empty between them.
       if (replacing || awaited.current) {
@@ -497,7 +496,7 @@ async function recordedSizeOf(item: ImageViewerItem): Promise<Size | null> {
 }
 
 /** A mounted bubble lends a retryable original reader and owns the URLs until it unmounts. */
-export function registerAttachmentImage(thumb: HTMLElement, source: AttachmentSource, file: NonNullable<ImageViewerItem['file']>,
+export function registerAttachmentImage(thumb: HTMLImageElement, source: AttachmentSource, file: NonNullable<ImageViewerItem['file']>,
   origin?: ImageViewerItem['source'], size?: Size): () => void {
   const reader = createImageRead(async (progress) => {
     const bytes = await attachmentBytes(source, 'full', undefined, undefined, progress)

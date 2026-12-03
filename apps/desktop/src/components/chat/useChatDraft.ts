@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type SetStateAction } from 'react'
 import { useChatStore, type DraftAttachment, type DraftMention } from '../../store/chatContext'
 import { acquireFilePreview } from '../../lib/imagePreview'
-import { inferAttachmentKind, resolveFileMimeType, type AttachmentKind } from '@gugu/core/shared/ui/attachmentModels'
+import { inferAttachmentKind, type AttachmentKind } from '@gugu/core/shared/ui/attachmentModels'
 import { isRenderableImage } from '@gugu/core/shared/imageMime.mjs'
 
 export interface MentionTarget {
@@ -32,8 +32,8 @@ export function revokeAttachmentPreviewUrls(attachments: Pick<PendingAttachment,
 export function withPreviewUrl<T extends { file: File; kind: AttachmentKind }>(attachment: T) {
   // heic/tiff 也是图,但 Chromium 画不出来:只给画得出的图铸预览,其余显示文件图标而不是一张坏图。
   const renderable = attachment.kind === 'image' && isRenderableImage(attachment.file.name, attachment.file.type)
-  const preview = renderable ? acquireFilePreview(attachment.file, resolveFileMimeType(attachment.file)) : undefined
-  return { ...attachment, preview, previewUrl: preview?.source.url ?? null }
+  const preview = renderable ? acquireFilePreview(attachment.file) : undefined
+  return { ...attachment, preview, previewUrl: preview?.url ?? null }
 }
 
 // A stored draft owns the selected File. Only its mounted presentations hold display resources.

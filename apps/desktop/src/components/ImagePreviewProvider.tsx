@@ -283,7 +283,7 @@ function wireViewer(pswp: PhotoSwipe, view: ViewerWindow, dialogLabel: string, r
   pswp.addFilter('thumbBounds', (_bounds, itemData) => {
     const data = itemData as ViewerSlide
     const thumb = data.item.thumb
-    const img = thumb?.tagName === 'CANVAS' || thumb?.tagName === 'IMG' ? thumb : thumb?.querySelector('img')
+    const img = thumb instanceof view.HTMLImageElement ? thumb : thumb?.querySelector('img')
     const box = data.item.thumbRect
     if ((!img && !box) || !data.sizeKnown) return undefined as unknown as Bounds
     const size = { width: data.width ?? 0, height: data.height ?? 0 }

@@ -46,8 +46,8 @@ export interface ImageViewerItem {
 }
 
 /** 缩略图 <img> → 取它原图的办法(附件进群文件夹 ③:气泡用 CDN 缩略图,原图到看的时候才下)。 */
-const fullImageLoaders = new WeakMap<HTMLElement, Pick<ImageViewerItem, 'full' | 'resource' | 'file' | 'source' | 'size'>>()
-export function registerFullImage(thumb: HTMLElement, load: () => Promise<string>, resource?: ResourceContext, file?: ImageViewerItem['file'], source?: ImageViewerItem['source'], size?: Size): () => void {
+const fullImageLoaders = new WeakMap<HTMLImageElement, Pick<ImageViewerItem, 'full' | 'resource' | 'file' | 'source' | 'size'>>()
+export function registerFullImage(thumb: HTMLImageElement, load: () => Promise<string>, resource?: ResourceContext, file?: ImageViewerItem['file'], source?: ImageViewerItem['source'], size?: Size): () => void {
   const entry = { full: load, resource, file, ...(source ? { source } : {}), ...(size ? { size } : {}) }
   fullImageLoaders.set(thumb, entry)
   return () => {
@@ -71,10 +71,6 @@ interface ThumbBounds {
 /** 已解码的 <img> 的 natural 尺寸。只有它画的就是原图(没有另取原图的办法)时,这才是原图尺寸。 */
 export function decodedSizeOf(thumb: HTMLElement | null | undefined): Size | null {
   // By tag, not `instanceof`: a thumbnail in a pop-out window is that window's HTMLImageElement.
-  if (thumb?.tagName === 'CANVAS') {
-    const canvas = thumb as HTMLCanvasElement
-    return { width: Number(canvas.dataset.originalWidth) || canvas.width, height: Number(canvas.dataset.originalHeight) || canvas.height }
-  }
   const img = thumb?.tagName === 'IMG' ? thumb as HTMLImageElement : thumb?.querySelector('img')
   if (!img || !img.complete || img.naturalWidth === 0 || img.naturalHeight === 0) return null
   return { width: img.naturalWidth, height: img.naturalHeight }
@@ -155,22 +151,22 @@ export function openDiagramViewer(svg: string, thumb?: HTMLElement | null): void
 const IMAGE_GALLERY_ATTR = 'data-image-gallery'
 const IMAGE_VIEWER_SRC_ATTR = 'data-image-viewer-src'
 
-function itemFromThumb(thumb: HTMLElement): ImageViewerItem {
+function itemFromThumb(thumb: HTMLImageElement): ImageViewerItem {
   const url = thumb.getAttribute(IMAGE_VIEWER_SRC_ATTR)
   if (!url) throw new Error(`image thumbnail is missing ${IMAGE_VIEWER_SRC_ATTR}`)
-  return { url, alt: thumb.getAttribute('alt') ?? thumb.getAttribute('aria-label') ?? '', thumb, ...fullImageLoaders.get(thumb) }
+  return { url, alt: thumb.alt, thumb, ...fullImageLoaders.get(thumb) }
 }
 
-function galleryAround(thumb: HTMLElement): ImageViewerRequest {
+function galleryAround(thumb: HTMLImageElement): ImageViewerRequest {
   const scope = thumb.closest(`[${IMAGE_GALLERY_ATTR}]`)
   if (!scope) return { items: [itemFromThumb(thumb)], index: 0 }
-  const thumbs = Array.from(scope.querySelectorAll<HTMLElement>(`[${IMAGE_VIEWER_SRC_ATTR}]`))
+  const thumbs = Array.from(scope.querySelectorAll<HTMLImageElement>(`img[${IMAGE_VIEWER_SRC_ATTR}]`))
   const index = thumbs.indexOf(thumb)
   if (index < 0) throw new Error(`clicked thumbnail is not marked with ${IMAGE_VIEWER_SRC_ATTR}`)
   return { items: thumbs.map(itemFromThumb), index }
 }
 
-export function openImageFromThumb(thumb: HTMLElement): void {
+export function openImageFromThumb(thumb: HTMLImageElement): void {
   const { items, index } = galleryAround(thumb)
   openImageViewer(items, index)
 }

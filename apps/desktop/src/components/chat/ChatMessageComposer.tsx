@@ -5,7 +5,7 @@ import { AnnotationTray } from '@renderer/features/sessions/annotations/annotati
 import { useTranslation } from 'react-i18next'
 import { formatAttachmentSize } from '@gugu/core/shared/ui/attachmentModels'
 import { resolveReplyDelivery } from '@gugu/core/shared/replyDelivery'
-import { ChatComposer, LocalPictures, MessageProvider, type ComposerAttachment, type MentionItem, type PromptEditorRef } from '@gugu/session-ui/react/components'
+import { ChatComposer, MessageProvider, type ComposerAttachment, type MentionItem, type PromptEditorRef } from '@gugu/session-ui/react/components'
 import { SessionUiTheme } from '@/components/sessionpage/SessionUiTheme'
 import { useLocale } from '@/i18n'
 import { focusComposer, registerComposerFocusTarget, scheduleComposerFocus } from '@/lib/focusComposer'
@@ -77,7 +77,6 @@ export const ChatMessageComposer = observer(function ChatMessageComposer(props: 
   const annotationConversation = useMemo(() => chatId ? { kind: 'chat' as const, chatId } : undefined, [chatId])
   const annotationDraft = annotationConversation ? sessionAnnotations.forConversation(annotationConversation) : undefined
   const { text, setText, mentionTargets, setMentionTargets, attachments, setAttachments } = draft
-  const localPicture = useCallback((src: string) => attachments.find(item => item.previewUrl === src)?.preview?.source, [attachments])
   const fileSelection = useAttachmentFileSelection(attachments, chatId)
   const draftPreview = useDraftAttachmentPreview(chatId, mobile && !hidden, id => attachments.find(item => item.id === id)?.file, (id, file, caption) => replaceAttachment(id, file, caption))
   const editorApiRef = useRef<PromptEditorRef | null>(null)
@@ -185,7 +184,7 @@ export const ChatMessageComposer = observer(function ChatMessageComposer(props: 
   const queryPrompts = useCallback(async (query: string) => promptSlashItems(prompts, overrides, translateSessionMessage('chat.prompts'), query.trim().toLowerCase()), [prompts, overrides])
   const Composer = props.conversation ? AgentConversationComposer : ChatComposer
   return <SessionUiTheme theme={theme}>
-    <LocalPictures value={localPicture}><MessageProvider locale={resolvedLocale} translate={translateSessionMessage}>
+    <MessageProvider locale={resolvedLocale} translate={translateSessionMessage}>
       <div {...hintEvents} title={disabledReason} data-chat-composer-host="" data-mobile-group={mobile && isGroupChat || undefined} data-sending={sending} hidden={hidden || takenOver}>
         <input ref={fileInputRef} type="file" multiple hidden onChange={(event) => { enqueueFiles(Array.from(event.target.files ?? [])); event.target.value = '' }} />
         {mobile && <>
@@ -229,6 +228,6 @@ export const ChatMessageComposer = observer(function ChatMessageComposer(props: 
             }} />}
         </PhoneAttachPanel>}
       </div>
-    </MessageProvider></LocalPictures>
+    </MessageProvider>
   </SessionUiTheme>
 })

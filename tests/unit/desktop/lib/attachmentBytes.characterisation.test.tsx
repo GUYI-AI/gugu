@@ -326,30 +326,29 @@ it('keeps the sent preview under its committed address until that thumbnail is u
   }
 })
 
-it('paints the prepared pixels through the receipt and takes them down on refusal', async () => {
+it('keeps the sent address through the receipt and takes it down on refusal', async () => {
   const harness = createReactHarness()
   const url = 'blob:prior-to-receipt'
-  const picture = { width: 120, height: 75, pixels: { close: vi.fn() } as unknown as ImageBitmap }
   const file = { kind: 'item', itemId: 'approved-file' } as const
   const reply = Promise.withResolvers<{ status: 'gone'; sha256: null }>()
   const frames: string[] = []
   function Thumbnail({ from }: { from: AttachmentSource }) {
     const view = useAttachmentObjectUrl(from, 'thumb', true, undefined, 'mine')
-    frames.push(view.status === 'ready' ? (view.picture === picture ? 'pixels' : 'address') : view.status)
+    frames.push(view.status === 'ready' ? (view.objectUrl === url ? 'sent' : 'other') : view.status)
     return null
   }
   vi.stubGlobal('URL', class extends URL { static revokeObjectURL = vi.fn() })
   followRendererSession('SIGNED_IN', 'local-picture-owner')
   try {
     files.resolve.mockReturnValue(reply.promise)
-    holdSentFile('mine', blob, url, picture)
+    holdSentFile('mine', blob, url)
     await harness.render(<Thumbnail from={{ kind: 'url', url }} />)
     adoptSentFile('mine', message({ id: 'mine', file_item_id: file.itemId,
       content: attachmentEnvelope('photo.png', blob.size, blob.type) }))
     await harness.render(<Thumbnail from={file} />)
     await harness.render(null)
     await harness.render(<Thumbnail from={file} />)
-    expect(new Set(frames)).toEqual(new Set(['pixels']))
+    expect(new Set(frames)).toEqual(new Set(['sent']))
     expect(files.resolve).toHaveBeenCalled()
     await act(async () => { reply.resolve({ status: 'gone', sha256: null }) })
     expect(frames.at(-1)).toBe('gone')
