@@ -179,7 +179,7 @@ describe('places and file refs, as a call names them', () => {
     expect(placeOf({ chat: C1 })).toEqual({ chat: C1 });
     expect(placeOf({ workspace: 'session:s-1' })).toEqual({ workspace: 'session:s-1' });
     expect(placeOf({ workspace: 'folder:d-1//repo' })).toEqual({ workspace: 'folder:d-1//repo' });
-    // API 25: a session and a project are one root now — the old keys are not places; API 71: nor is `project:`.
+    // API 25: a session and a project are one root now — the old keys are not places; API 72: nor is `project:`.
     for (const bad of [undefined, {}, { chat: '' }, { chat: C1, workspace: 'session:s-1' }, { session: 's-1' }, { project: 'p-1' }, { workspace: 'project:p-1' }, { workspace: 's-1' }, { workspace: '' }, { chat: 7 }]) {
       expect(() => placeOf(bad)).toThrow(expect.objectContaining({ code: 'invalid' }));
     }

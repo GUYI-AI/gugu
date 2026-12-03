@@ -61,8 +61,6 @@ export function homeRoomOfContent(
     case 'chat':
     case 'chat-app':
       return viewAnchor(chatViewOf(content.chatId, summaries, unlistedSource));
-    case 'project':
-      return viewAnchor({ kind: 'project', chatId: accountProjectsStore.projectOfLocal(content.projectId)?.chatId });
     case 'session':
       return homeRoomOfSession(content.sessionId, summaries);
     default:

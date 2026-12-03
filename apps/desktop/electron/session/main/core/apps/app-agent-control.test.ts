@@ -552,7 +552,7 @@ describe('问题 13:扩展起的 agent 是一条独立会话(#5665),在这个扩
     ]);
   });
 
-  // API 71: an App reads the chat a session was created in, never a project id.
+  // API 72: an App reads the chat a session was created in, never a project id.
   it('chatId: the chat the session was created in; null for one created in none', async () => {
     rows.push({ id: 'in-chat', runtime: 'acp', provider: 'claude', projectId: 'p', title: 'in chat', spawnedByExtensionId: null, bornInChatId: 'chat-1' });
     rows.push({ id: 'loose', runtime: 'acp', provider: 'claude', projectId: 'loose-row', title: 'loose', spawnedByExtensionId: null });

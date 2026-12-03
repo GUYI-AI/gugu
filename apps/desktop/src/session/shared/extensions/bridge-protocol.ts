@@ -201,7 +201,11 @@ export const EXTENSION_WIDGET_READY_API_VERSION = 64;
 // has no `version` and carries `readOnly` (fixed when the file was made; a change to it is refused `read-only`);
 // `files.replace` takes `expectedUpdatedAt` only; `files.copy(file, { name?, folder? })` makes a writable copy;
 // `files.create` / `files.upload` take `readOnly`. An older host has no `files.copy`.
-export const EXTENSION_API_VERSION = 71;
+// 72 (groups only): no project ids at all. `getContext().workspace.chatId` and `listAgents()[].chatId` name the chat the session
+// was created in (null / absent: none); `gugu.projects.list()` and the `project:<id>` workspace are gone; `sessions.index({ project })`
+// takes an absolute directory only; a group's folder is `folder:<device>/<path>` (`ctx.chat.folders`: the reader's own mounts);
+// `getAppState()` has no `activeProjectId`. An older host keeps API 71.
+export const EXTENSION_API_VERSION = 72;
 
 /** `gugu.toast(text)`: the longest line, and the least time between two toasts of one App. */
 export const APP_TOAST_MAX = 80;
@@ -515,7 +519,7 @@ export interface ExtensionAgentView {
   /** Which of the person's machines it runs on (`null` = this one; others only with `agents:read:all-machines`, their live fields `null`). */
   deviceId: string | null;
   deviceLabel: string | null;
-  /** The chat its session was created in (API 71); `null`: none. */
+  /** The chat its session was created in (API 72); `null`: none. */
   chatId: string | null;
   title: string;
   /** Which engine is behind it, or `null` when the host never recorded one. */

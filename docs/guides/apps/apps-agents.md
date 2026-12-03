@@ -21,7 +21,7 @@ Free — what the app is showing:
 
 Needs `agents:read` (or `agents:read:all` / `agents:read:all-machines`, which cover it):
 
-- `listAgents()` → every agent you may see, as `{ agentId (user:<uuid>), sessionId, deviceId, deviceLabel, projectId, title,
+- `listAgents()` → every agent you may see, as `{ agentId (user:<uuid>), sessionId, deviceId, deviceLabel, chatId (the chat it was created in; null: none), title,
   providerId, model, modelLabel (its name in the model menu; null: show model), transport, parentAgentId, spawnedByThisExtension, status, detail, isGenerating,
   lastStopReason, failure, lastActionAt, pendingPermissionCount, queuedPromptCount, contextTokens, rateLimit,
   updatedAt }`.
@@ -81,7 +81,8 @@ can tell any of the person's agents. A sheet pick needs no capability.
 
 - Starting and telling an agent is `dispatch` (`to: { new: true }`, `{ agent }`): what `spawn` leaves out is what the
   person's new-session box would pick; to start one like an agent you see, pass its row's `providerId` (as
-  `harness`), `model`, `transport`, `projectId` (as `project`). It stays in your scope (`spawnedByThisExtension`).
+  `harness`), `model`, `transport`, `chatId` (as `chat`); `project` is an absolute folder on that computer. It stays in
+  your scope (`spawnedByThisExtension`).
   `:all-machines` reaches your other computers too.
   API 17: `spawn.device:'device:<id>'` explicitly starts there, requiring `agents:control:all-machines`.
   The target computer chooses its defaults and records the agent as started by this App.

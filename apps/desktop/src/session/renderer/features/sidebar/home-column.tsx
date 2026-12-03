@@ -59,7 +59,6 @@ function entryContent(): ScreenBlockContent | undefined {
   const content = [...screenLayout.blocks.values()].find((block) => contentKey(block) === entry);
   if (content) return content;
   if (entry?.startsWith('chat:')) return { kind: 'chat', chatId: entry.slice(5) };
-  if (entry?.startsWith('project:')) return { kind: 'project', projectId: entry.slice(8) };
   return screenLayout.blocks.get(screenLayout.order[0]);
 }
 
