@@ -32,9 +32,9 @@ export function turnOutputs(
     if (file && (!path || !isListedInSummary(summary, path))) {
       outputs.push({ id: `${item.id}:opened`, kind: 'opened', output: file });
     }
-    if (!('toolCallId' in item) || !('status' in item)) return;
-    const images = 'images' in item ? item.images : undefined;
-    const refs = 'imageRefs' in item ? item.imageRefs : undefined;
+    // Only the explicit screenshot tool delivers its image to the conversation.
+    if (item.kind !== 'mcp-tool-call' || item.server !== 'browser_use' || item.tool !== 'browser_take_screenshot') return;
+    const { images, imageRefs: refs } = item;
     const id = (index: number) => `${item.id}:image:${index}`;
     if (images?.length) {
       images.forEach((image, index) => {
@@ -44,7 +44,7 @@ export function turnOutputs(
       });
     } else if (refs?.length) {
       refs.forEach((_, index) => outputs.push({ id: id(index), kind: 'image-ref', itemId: item.id, index }));
-    } else if (item.kind === 'mcp-tool-call' && item.server === 'browser_use' && item.tool === 'browser_take_screenshot') {
+    } else {
       outputs.push({ id: id(0), kind: screenshotStatus(item.status, active, cancelled) });
     }
   }
