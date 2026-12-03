@@ -170,6 +170,8 @@ module.exports = {
     // 而真实源码里一条问题都没有 —— 那样的红读起来像「这次改动破坏了 lint」。
     'storybook-static',
     'storybook-static-chat',
+    // The release RPC reader is generated from the operations source.
+    'scripts/release-contract-gate/rpc-contract.generated.mjs',
     '.eslintrc.cjs',
   ],
   parser: '@typescript-eslint/parser',
