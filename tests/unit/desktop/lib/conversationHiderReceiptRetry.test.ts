@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it, vi } from 'vitest'
-import { createConversationHider } from '../../../../apps/desktop/src/lib/conversationHider'
+import { createConversationHider } from '../../../../apps/desktop/src/lib/messages/conversationHider'
 
 describe('retrying a confirmed Hide receipt', () => {
   it.each([false, true])('checks whether a saved receipt is superseded (%s)', async superseded => {

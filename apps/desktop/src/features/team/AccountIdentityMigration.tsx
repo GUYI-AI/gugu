@@ -7,13 +7,12 @@ import { SettingsGroup, SettingsRow } from '@/components/settings/SettingsPrimit
 import { sessionCoordinator } from '@/lib/sessionCoordinator'
 import { hasTeamAccountMarker } from './accountKind'
 import { TeamDialog } from './TeamPrimitives'
-import { AccountMigrationError, accountMigration, type MigrationQuote, type MigrationStatus } from './accountMigration'
+import { AccountMigrationError, accountMigration, type MigrationBlockers, type MigrationQuote, type MigrationStatus } from './accountMigration'
 import type { AuthUser } from '@/store/auth'
 import { formatDate } from '@/i18n'
 import { platform } from '@/platform'
 import { machineRpc } from '@/components/session-watch/sessionpage-rpc'
 import { migrationRemainingBlockers, migrationStopTargets, stopMigrationAgents, type MigrationStopResult } from './stopMigrationAgents'
-import type { MigrationBlockers } from './accountMigration'
 import { useDevicesStore } from '@/store/devicesContext'
 
 // Do not animate readiness: a hidden window can pause an opacity transition at
@@ -109,6 +108,11 @@ export function AccountIdentityMigration({ user }: { user: AuthUser }) {
     setBlockers(reading)
     return reading
   }
+  async function refreshClearedQuote(stamp: number) {
+    const next = await accountMigration.quote(input())
+    if (!current(stamp)) return
+    key.current = crypto.randomUUID(); setQuote(next); refreshQuote.current = false
+  }
   async function check() {
     if (busy) return
     const stamp = run.current
@@ -116,10 +120,7 @@ export function AccountIdentityMigration({ user }: { user: AuthUser }) {
     try {
       const reading = await readBlockers(stamp)
       if (reading) setStopResults([])
-      if (reading && (refreshQuote.current || quote) && !migrationRemainingBlockers(reading, localDevice).length) {
-        const next = await accountMigration.quote(input())
-        if (current(stamp)) { key.current = crypto.randomUUID(); setQuote(next); refreshQuote.current = false }
-      }
+      if (reading && (refreshQuote.current || quote) && !migrationRemainingBlockers(reading, localDevice).length) await refreshClearedQuote(stamp)
     } catch (cause) { if (current(stamp)) setError(failure(cause)) }
     finally { if (alive.current && stamp === run.current) setBusy(false) }
   }
@@ -138,10 +139,7 @@ export function AccountIdentityMigration({ user }: { user: AuthUser }) {
       if (!current(stamp)) return
       setStopResults(results)
       const reading = await readBlockers(stamp)
-      if (reading && !migrationRemainingBlockers(reading, localDevice).length && refreshQuote.current) {
-        const next = await accountMigration.quote(input())
-        if (current(stamp)) { key.current = crypto.randomUUID(); setQuote(next); refreshQuote.current = false }
-      }
+      if (reading && !migrationRemainingBlockers(reading, localDevice).length && refreshQuote.current) await refreshClearedQuote(stamp)
     } catch (cause) { if (current(stamp)) setError(failure(cause)) }
     finally { if (alive.current && stamp === run.current) { setBusy(false); setStopping(false) } }
   }
@@ -172,10 +170,11 @@ export function AccountIdentityMigration({ user }: { user: AuthUser }) {
     control={<Button onClick={() => { void start() }} disabled={busy}>{title}</Button>} />
   </SettingsGroup>{open && <TeamDialog title={title} initialFocus={cancel} onClose={() => { if (!stopping && !migrating) close() }} actions={<>
     <Button ref={cancel} disabled={stopping || migrating} onClick={close}>{t('cancel')}</Button>
-    {team ? <Button variant="primary" className={primaryTransition} disabled={busy || !quote || !blockers || remaining.length > 0} onClick={() => { void commit() }}>{busy ? t(stopping ? 'stopping' : migrating ? 'committing' : 'loading') : t('confirmLeave')}</Button>
-      : quote ? <><Button disabled={busy} onClick={() => { setQuote(null); setError('') }}>{t('back')}</Button>
-      <Button variant="primary" className={primaryTransition} disabled={busy || remaining.length > 0} onClick={() => { void commit() }}>{busy ? t(stopping ? 'stopping' : migrating ? 'committing' : 'loading') : t(team ? 'confirmLeave' : 'confirmEnter')}</Button></>
-      : <Button variant="primary" className={primaryTransition} disabled={busy || !canContinue || (!team && destination === 'new' && !name.trim()) || (!team && destination === 'invite' && !invitation.trim())}
+    {team || quote ? <>
+      {!team && <Button disabled={busy} onClick={() => { setQuote(null); setError('') }}>{t('back')}</Button>}
+      <Button variant="primary" className={primaryTransition} disabled={busy || remaining.length > 0 || (team && (!quote || !blockers))} onClick={() => { void commit() }}>
+        {t(busy ? stopping ? 'stopping' : migrating ? 'committing' : 'loading' : team ? 'confirmLeave' : 'confirmEnter')}</Button></>
+      : <Button variant="primary" className={primaryTransition} disabled={busy || !canContinue || (destination === 'new' && !name.trim()) || (destination === 'invite' && !invitation.trim())}
         onClick={() => { void preview() }}>{t(busy ? 'loading' : 'preview')}</Button>}
   </>}>
     {team ? <>

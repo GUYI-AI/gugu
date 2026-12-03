@@ -82,7 +82,7 @@ import { installSessionTabViews, prewarmSessionTabViews } from './features/sessi
 import { appState } from './lib/stores/app-state';
 import { restoreSavedScreenSessionLocations, savedScreenSessionIds } from './features/sessions/restore-session-projects';
 import { SessionLocalizationProvider } from './localization/localization-provider';
-import { publishSessionPageEntry } from '@/session/shared/lib/session-page-entry';
+import { publishSessionPageEntry } from '@renderer/lib/lib/session-page-entry';
 import { wireSharedPreviewViews } from '@/components/wire-shared-preview-views';
 
 declare global {

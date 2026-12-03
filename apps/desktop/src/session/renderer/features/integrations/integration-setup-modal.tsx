@@ -5,7 +5,7 @@ import { messageForUser } from '@/lib/userFacingError';
 import { connectionActionNoticeScope,isQuietConnectionActionFailure,reportConnectionActionFailure } from '@/components/connections/connection-action-notice';
 import { requestCloudVersionMatch, useCloudVersionMatch } from '@/lib/cloudVersionMatch';
 import { CheckCircle, Copy, ExternalLink, Eye, EyeOff } from '@/lib/icons'
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { useToast } from '@renderer/lib/hooks/use-toast';
 import { type BaseModalProps } from '@renderer/lib/modal/modal-provider';
 import { Button } from '@renderer/lib/ui/button';
@@ -37,7 +37,7 @@ import {
 import { SetupFormShell } from './SetupFormShell';
 import type { SetupIntegrationType } from './types';
 import { LoadingIndicator } from '@/lib/loading/LoadingIndicator';
-import { openAuthorizationLink } from '@/lib/openAuthorizationLink';
+import { openAuthorizationLink } from '@/lib/account/openAuthorizationLink';
 import { CliInstallProgress } from './CliInstallProgress';
 
 type IntegrationSetupModalArgs = {
@@ -64,6 +64,7 @@ function IntegrationSetupModalBody({ integration, editAccount, onSuccess, onClos
   // A summary that is only metadata has no setup form here (its full entry is never read for this dialog).
   const summary = integrationById[integration];
   const metadata = summary && !summary.metadataOnly ? summary : null;
+  const setup = metadata && { integration, metadata, onSuccess, onClose };
 
   return (
     <>
@@ -77,31 +78,11 @@ function IntegrationSetupModalBody({ integration, editAccount, onSuccess, onClos
         </DialogTitle>
         <LibraryHostDialogStatus />
       </DialogHeader>
-      {metadata ? (
-        cliMethod(metadata) ? (
-          <IntegrationCliLogin
-            integration={integration}
-            metadata={metadata}
-            onSuccess={onSuccess}
-            onClose={onClose}
-          />
-        ) : usesBrowserAuthorization(metadata) ? (
-          <IntegrationBrowserAuthorization
-            integration={integration}
-            metadata={metadata}
-            onSuccess={onSuccess}
-            onClose={onClose}
-          />
-        ) : (
-          <IntegrationSetupForm
-            integration={integration}
-            metadata={metadata}
-            {...(editAccount ? { editAccount } : {})}
-            onSuccess={onSuccess}
-            onClose={onClose}
-          />
-        )
-      ) : null}
+      {setup && (cliMethod(setup.metadata)
+        ? <IntegrationCliLogin {...setup} />
+        : usesBrowserAuthorization(setup.metadata)
+          ? <IntegrationBrowserAuthorization {...setup} />
+          : <IntegrationSetupForm {...setup} {...(editAccount ? { editAccount } : {})} />)}
     </>
   );
 }
@@ -125,53 +106,9 @@ function authorizationErrorText(error: string, cloudVersion: CloudVersion, trans
 // 点「前往授权」→ 主进程打开浏览器授权页并等回调;用户在浏览器里同意后这边自己收尾。
 // 没有要填的东西,所以这里不是表单:一句说明、一个等待态、失败时原样给出原因。
 function IntegrationBrowserAuthorization({ metadata, onClose, integration, onSuccess }: AuthorizationDialogProps) {
-  const { host, remote, cloudVersion, translate, waiting, error, start } = useBrowserAuthorization(integration, onSuccess);
-
-  return (
-    <>
-      <LibraryHostFieldset>
-      <DialogContentArea className="pt-1">
-        {metadata.auth.methods.map((method) => method.kind === 'mcp-oauth' && method.help
-          ? <p key={method.kind} className="text-sm text-foreground-muted">{method.help}</p> : null)}
-        <p className="text-sm text-foreground-muted">
-          {waiting
-            ? translate('integrations.browserAuthWaiting', { name: metadata.name })
-            : remote
-              ? // 授权在这台电脑的浏览器里做,连接存在那台机器上(#6264):说清两处各是哪台。
-                translate('deviceScope.browserAuthOnDevice', { name: metadata.name, device: remote.deviceLabel })
-              : translate('integrations.browserAuthDescription', { name: metadata.name })}
-        </p>
-        {error && !host.connectionMetadataExpected ? (
-          <p className="text-xs text-foreground-destructive" role="alert">
-            {authorizationErrorText(error, cloudVersion, translate)}
-          </p>
-        ) : null}
-      </DialogContentArea>
-      </LibraryHostFieldset>
-      <DialogFooter>
-        <Button variant="outline" onClick={onClose}>
-          {translate('common.cancel')}
-        </Button>
-        <LibraryHostFieldset>
-        <ConfirmButton onClick={() => void start()} disabled={waiting}>
-          {waiting ? (
-            <LoadingIndicator size="inline" className="mr-2" />
-          ) : (
-            <ExternalLink className="mr-2 h-4 w-4" />
-          )}
-          {error
-            ? translate('integrations.browserAuthRetry')
-            : translate('integrations.browserAuthAction')}
-        </ConfirmButton>
-        </LibraryHostFieldset>
-      </DialogFooter>
-    </>
-  );
-}
-
-function useBrowserAuthorization(integration: SetupIntegrationType, onSuccess: () => void) {
   const { authorizeIntegration, cancelIntegrationAuthorization } = useIntegrationsContext();
-  const host = useLibraryHost(),remote = host.remote;
+  const host = useLibraryHost();
+  const remote = host.remote;
   const cloudVersion = useCloudVersionMatch(remote?.deviceId ?? null);
   const { toast } = useToast();
   const { translate } = useSessionMessages();
@@ -217,7 +154,46 @@ function useBrowserAuthorization(integration: SetupIntegrationType, onSuccess: (
     }
   };
 
-  return { host, remote, cloudVersion, translate, waiting, error, start };
+  return (
+    <>
+      <LibraryHostFieldset>
+      <DialogContentArea className="pt-1">
+        {metadata.auth.methods.map((method) => method.kind === 'mcp-oauth' && method.help
+          ? <p key={method.kind} className="text-sm text-foreground-muted">{method.help}</p> : null)}
+        <p className="text-sm text-foreground-muted">
+          {waiting
+            ? translate('integrations.browserAuthWaiting', { name: metadata.name })
+            : remote
+              ? // 授权在这台电脑的浏览器里做,连接存在那台机器上(#6264):说清两处各是哪台。
+                translate('deviceScope.browserAuthOnDevice', { name: metadata.name, device: remote.deviceLabel })
+              : translate('integrations.browserAuthDescription', { name: metadata.name })}
+        </p>
+        {error && !host.connectionMetadataExpected ? (
+          <p className="text-xs text-foreground-destructive" role="alert">
+            {authorizationErrorText(error, cloudVersion, translate)}
+          </p>
+        ) : null}
+      </DialogContentArea>
+      </LibraryHostFieldset>
+      <DialogFooter>
+        <Button variant="outline" onClick={onClose}>
+          {translate('common.cancel')}
+        </Button>
+        <LibraryHostFieldset>
+        <ConfirmButton onClick={() => void start()} disabled={waiting}>
+          {waiting ? (
+            <LoadingIndicator size="inline" className="mr-2" />
+          ) : (
+            <ExternalLink className="mr-2 h-4 w-4" />
+          )}
+          {error
+            ? translate('integrations.browserAuthRetry')
+            : translate('integrations.browserAuthAction')}
+        </ConfirmButton>
+        </LibraryHostFieldset>
+      </DialogFooter>
+    </>
+  );
 }
 
 type CliPrompt = Extract<CliLoginStartResult, { prompt: unknown }>['prompt'];
@@ -232,11 +208,13 @@ function IntegrationCliLogin(props: AuthorizationDialogProps) {
   const { integration, metadata, onClose } = props;
   const method = cliMethod(metadata);
   const {
-    host, remote, cloudVersion, translate, libraryHostKey, readProgress,
+    host, remote, cloudVersion, translate, readProgress,
     phase, prompt, error, copied, start, openUrl, copyUrl,
   } = useCliAuthorization(props);
   if (!method) return null;
 
+  const instruction = cliInstructionKey(metadata);
+  const prerequisiteUrl = method.prerequisite?.url;
   const promptUrl = prompt?.url;
   // 授权页要在别的设备上打开(手机上的钉钉、另一台电脑)时用。
   const copyLink = promptUrl ? (
@@ -246,13 +224,49 @@ function IntegrationCliLogin(props: AuthorizationDialogProps) {
     </Button>
   ) : null;
 
+  const renderIntro = () => (
+    <>
+      <p className="text-sm leading-6 text-foreground-muted">
+        {instruction ? translate(instruction) : method.prerequisite?.text ?? (remote
+          ? translate('integrations.cliDescriptionOnDevice', { name: metadata.name, device: remote.deviceLabel })
+          : translate('integrations.cliDescription', { name: metadata.name }))}
+        {prerequisiteUrl ? <Button variant="link" size="xs" className="ml-1 h-auto p-0 text-xs" onClick={() => openUrl(prerequisiteUrl)}>
+          {translate('integrations.cliPrerequisiteLink')}<ExternalLink className="ml-1 size-3" />
+        </Button> : null}
+      </p>
+      {phase === 'starting' ? (
+        <CliInstallProgress
+          source={`${host.key}:${integration}`}
+          read={readProgress}
+          idle={<p className="text-sm leading-6 text-foreground-muted" role="status">{translate('integrations.cliPreparing')}</p>}
+        />
+      ) : null}
+    </>
+  );
+
+  const renderAction = () => phase === 'waiting' && promptUrl && (prompt?.kind === 'device-link' || method.tool === 'lark-cli') ? (
+    <ConfirmButton onClick={() => openUrl(promptUrl)}>
+      <ExternalLink className="mr-2 h-4 w-4" />
+      {translate('integrations.cliOpenAuthorizePage', { name: metadata.name })}
+    </ConfirmButton>
+  ) : phase === 'waiting' ? null : (
+    <ConfirmButton onClick={() => void start()} disabled={phase === 'starting' || cloudVersion?.status === 'updating'}>
+      {phase === 'starting' ? <LoadingIndicator size="inline" className="mr-2" /> : null}
+      {phase === 'starting'
+        ? translate('integrations.cliConnecting')
+        : error
+          ? translate('integrations.cliRetry')
+          : translate('integrations.connectAction')}
+    </ConfirmButton>
+  );
+
   return (
     <>
       <LibraryHostFieldset>
       <DialogContentArea className="grid gap-3 pt-1">
         {phase === 'waiting' && prompt
           ? cliPromptContent(prompt, copyLink, metadata.name, translate)
-          : cliIntro({ metadata, method, remote, phase, openUrl, readProgress, libraryHostKey, integration, translate })}
+          : renderIntro()}
         {phase === 'waiting' ? (
           <div className="flex items-center gap-2 text-xs text-foreground-muted" role="status">
             <LoadingIndicator size="inline" />
@@ -271,7 +285,7 @@ function IntegrationCliLogin(props: AuthorizationDialogProps) {
           {translate('common.cancel')}
         </Button>
         <LibraryHostFieldset>
-        {cliFooterAction({ phase, prompt, promptUrl, method, openUrl, start, cloudVersion, error, translate, name: metadata.name })}
+          {renderAction()}
         </LibraryHostFieldset>
       </DialogFooter>
     </>
@@ -279,16 +293,12 @@ function IntegrationCliLogin(props: AuthorizationDialogProps) {
 }
 
 type CliPhase = 'idle' | 'starting' | 'waiting';
-type CliAuthMethod = NonNullable<ReturnType<typeof cliMethod>>;
-type CliFailureHandler = (value: unknown, detail: string, key?: string, after?: ReturnType<typeof connectionActionNoticeScope>) => void;
-type RemoteDevice = LibraryHost['remote'];
-type LoginActions = Pick<ReturnType<typeof useIntegrationsContext>, 'startCliLogin' | 'waitCliLogin'>;
 
 function useCliAuthorization({ integration, metadata, onSuccess, onClose }: AuthorizationDialogProps) {
   const { startCliLogin, waitCliLogin, readCliProgress, cancelIntegrationAuthorization } = useIntegrationsContext();
   const readProgress = useCallback(() => readCliProgress?.(integration) ?? Promise.resolve(null), [readCliProgress, integration]);
-  const libraryHostKey = useLibraryHost().key;
-  const host = useLibraryHost(),remote = host.remote;
+  const host = useLibraryHost();
+  const remote = host.remote;
   const cloudVersion = useCloudVersionMatch(remote?.deviceId ?? null);
   const { toast } = useToast();
   const { translate } = useSessionMessages();
@@ -309,7 +319,7 @@ function useCliAuthorization({ integration, metadata, onSuccess, onClose }: Auth
     };
   }, [cancelIntegrationAuthorization, integration]);
 
-  const failed = (value: unknown,detail: string,key = 'cliPrepareFailed',after = connectionActionNoticeScope()) => {
+  const failed = (value: unknown, detail: string, key = 'cliPrepareFailed', after = connectionActionNoticeScope()) => {
     if (host.connectionMetadataExpected && isQuietConnectionActionFailure(value)) { onClose(); return; }
     setError(detail);
     if (host.connectionMetadataExpected) reportConnectionActionFailure(value,{
@@ -322,10 +332,57 @@ function useCliAuthorization({ integration, metadata, onSuccess, onClose }: Auth
     toast({ title: translate('integrations.cliConnectedToast', { name: metadata.name }) });
     onSuccess();
   };
-  const start = () => performCliLogin({
-    integration, cloudVersion, remote, startCliLogin, waitCliLogin, activeRef, mountedRef,
-    setError, setPrompt, setPhase, failed, connected,
-  });
+  const start = async () => {
+    const after = connectionActionNoticeScope();
+    setError(null);
+    setPrompt(null);
+    setPhase('starting');
+    activeRef.current = true;
+    let preparing = true;
+    try {
+      if (cloudVersion?.status === 'failed' && remote) await requestCloudVersionMatch(remote.deviceId, true);
+      const started = await startCliLogin(integration);
+      // 装到一半关了弹窗:关的那一刻已经撤了这一次(主进程见号作废,不再起登录),这里不必、也❌ 再撤一次 ——
+      // 那会撤掉人重新打开弹窗后起的新登录。
+      if (!mountedRef.current) return;
+      if (!started.success) {
+        // @@@raw detail — 安装 / 工具自己说的失败原因原样给出。
+        failed(started, started.error, 'cliPrepareFailed', after);
+        return;
+      }
+      preparing = false;
+      if ('connected' in started) {
+        connected();
+        return;
+      }
+      setPrompt(started.prompt);
+      setPhase('waiting');
+      for (;;) {
+        const result = await waitCliLogin(integration);
+        if (!mountedRef.current) return;
+        if (result.status === 'pending') {
+          if (result.prompt) setPrompt(result.prompt);
+          continue;
+        }
+        if (result.status === 'failed') {
+          failed(result, result.error, 'connectFailed', after);
+          return;
+        }
+        connected();
+        return;
+      }
+    } catch (failure) {
+      if (mountedRef.current) {
+        const detail = failure instanceof Error ? failure.message : String(failure);
+        failed(failure, detail, preparing ? 'cliPrepareFailed' : 'connectFailed', after);
+      }
+    } finally {
+      if (mountedRef.current) {
+        activeRef.current = false;
+        setPhase('idle');
+      }
+    }
+  };
 
   const openUrl = (url: string) => void openAuthorizationLink(url).catch((failure: unknown) => {
     if (mountedRef.current) failed(failure,failure instanceof Error ? failure.message : String(failure),'authorizationPageFailed');
@@ -336,70 +393,7 @@ function useCliAuthorization({ integration, metadata, onSuccess, onClose }: Auth
     window.setTimeout(() => setCopied(false), 1500);
   };
 
-  return { host, remote, cloudVersion, translate, libraryHostKey, readProgress, phase, prompt, error, copied, start, openUrl, copyUrl };
-}
-
-async function performCliLogin({
-  integration, cloudVersion, remote, startCliLogin, waitCliLogin, activeRef, mountedRef,
-  setError, setPrompt, setPhase, failed, connected,
-}: LoginActions & {
-  integration: SetupIntegrationType;
-  cloudVersion: CloudVersion;
-  remote: RemoteDevice;
-  activeRef: RefObject<boolean>;
-  mountedRef: RefObject<boolean>;
-  setError: (error: string | null) => void;
-  setPrompt: (prompt: CliPrompt | null) => void;
-  setPhase: (phase: CliPhase) => void;
-  failed: CliFailureHandler;
-  connected: () => void;
-}) {
-  const after = connectionActionNoticeScope();
-  setError(null);
-  setPrompt(null);
-  setPhase('starting');
-  activeRef.current = true;
-  let preparing = true;
-  try {
-    if (cloudVersion?.status === 'failed' && remote) await requestCloudVersionMatch(remote.deviceId, true);
-    const started = await startCliLogin(integration);
-    // 装到一半关了弹窗:关的那一刻已经撤了这一次(主进程见号作废,不再起登录),这里不必、也❌ 再撤一次 ——
-    // 那会撤掉人重新打开弹窗后起的新登录。
-    if (!mountedRef.current) return;
-    if (!started.success) {
-      // @@@raw detail — 安装 / 工具自己说的失败原因原样给出。
-      failed(started,started.error,'cliPrepareFailed',after);
-      return;
-    }
-    preparing = false;
-    if ('connected' in started) {
-      connected();
-      return;
-    }
-    setPrompt(started.prompt);
-    setPhase('waiting');
-    for (;;) {
-      const result = await waitCliLogin(integration);
-      if (!mountedRef.current) return;
-      if (result.status === 'pending') {
-        if (result.prompt) setPrompt(result.prompt);
-        continue;
-      }
-      if (result.status === 'failed') {
-        failed(result,result.error,'connectFailed',after);
-        return;
-      }
-      connected();
-      return;
-    }
-  } catch (failure) {
-    if (mountedRef.current) failed(failure,failure instanceof Error ? failure.message : String(failure),preparing ? 'cliPrepareFailed' : 'connectFailed',after);
-  } finally {
-    if (mountedRef.current) {
-      activeRef.current = false;
-      setPhase('idle');
-    }
-  }
+  return { host, remote, cloudVersion, translate, readProgress, phase, prompt, error, copied, start, openUrl, copyUrl };
 }
 
 function cliPromptContent(prompt: CliPrompt, copyLink: ReactNode, name: string, translate: SessionTranslate) {
@@ -429,58 +423,6 @@ function cliPromptContent(prompt: CliPrompt, copyLink: ReactNode, name: string, 
   );
 }
 
-function cliIntro({
-  metadata, method, remote, phase, openUrl, readProgress, libraryHostKey, integration, translate,
-}: Pick<ReturnType<typeof useCliAuthorization>, 'remote' | 'phase' | 'openUrl' | 'readProgress' | 'libraryHostKey' | 'translate'> & {
-  metadata: IntegrationMetadata;
-  method: CliAuthMethod;
-  integration: SetupIntegrationType;
-}) {
-  return (
-    <>
-      <p className="text-sm leading-6 text-foreground-muted">
-        {cliInstructionKey(metadata) ? translate(cliInstructionKey(metadata)!) : method.prerequisite?.text ?? (remote
-          ? translate('integrations.cliDescriptionOnDevice', { name: metadata.name, device: remote.deviceLabel })
-          : translate('integrations.cliDescription', { name: metadata.name }))}
-        {method.prerequisite?.url ? <Button variant="link" size="xs" className="ml-1 h-auto p-0 text-xs" onClick={() => openUrl(method.prerequisite!.url!)}>
-          {translate('integrations.cliPrerequisiteLink')}<ExternalLink className="ml-1 size-3" />
-        </Button> : null}
-      </p>
-      {phase === 'starting' ? (
-        <CliInstallProgress
-          source={`${libraryHostKey}:${integration}`}
-          read={readProgress}
-          idle={<p className="text-sm leading-6 text-foreground-muted" role="status">{translate('integrations.cliPreparing')}</p>}
-        />
-      ) : null}
-    </>
-  );
-}
-
-function cliFooterAction({
-  phase, prompt, promptUrl, method, openUrl, start, cloudVersion, error, translate, name,
-}: Pick<ReturnType<typeof useCliAuthorization>, 'phase' | 'prompt' | 'openUrl' | 'start' | 'cloudVersion' | 'error' | 'translate'> & {
-  promptUrl?: string;
-  method: CliAuthMethod;
-  name: string;
-}) {
-  return phase === 'waiting' && promptUrl && (prompt?.kind === 'device-link' || method.tool === 'lark-cli') ? (
-    <ConfirmButton onClick={() => openUrl(promptUrl)}>
-      <ExternalLink className="mr-2 h-4 w-4" />
-      {translate('integrations.cliOpenAuthorizePage', { name })}
-    </ConfirmButton>
-  ) : phase === 'waiting' ? null : (
-    <ConfirmButton onClick={() => void start()} disabled={phase === 'starting' || cloudVersion?.status === 'updating'}>
-      {phase === 'starting' ? <LoadingIndicator size="inline" className="mr-2" /> : null}
-      {phase === 'starting'
-        ? translate('integrations.cliConnecting')
-        : error
-          ? translate('integrations.cliRetry')
-          : translate('integrations.connectAction')}
-    </ConfirmButton>
-  );
-}
-
 /**
  * 填表连的那几家走「授权配置」(`connectors.credentials.*`,#7240):每格有名字;保密的那格能「显示 / 隐藏」;
  * 说明下面一个「如何获取授权码」直达对方的帮助页;「保存并连接」→「正在验证…」。
@@ -488,35 +430,17 @@ function cliFooterAction({
  * 改了就是另一个账号,该去「添加另一个账号」。
  */
 function IntegrationSetupForm({
-  integration,
-  metadata,
-  editAccount,
-  onSuccess,
-  onClose,
-}: {
-  integration: SetupIntegrationType;
-  metadata: IntegrationMetadata;
-  editAccount?: { accountId: string; fields: Record<string, string> };
-  onSuccess: () => void;
-  onClose: () => void;
-}) {
-  const { translate,locale } = useSessionMessages();
+  integration, metadata, editAccount, onSuccess, onClose,
+}: AuthorizationDialogProps & Pick<IntegrationSetupModalArgs, 'editAccount'>) {
+  const { translate, locale } = useSessionMessages();
   const method = formMethod(metadata);
   const [values, setValues] = useState<Record<string, string>>(() =>
     initialFormValues(method?.fields ?? [], editAccount?.fields)
   );
   const [revealed, setRevealed] = useState<Set<string>>(() => new Set());
 
-  const canSubmit = useMemo(
-    () => !!method && canSubmitForm(method.fields, values, !!editAccount),
-    [method, values, editAccount]
-  );
-
   if (!method) return null;
 
-  const updateField = (id: string, value: string) => {
-    setValues((current) => ({ ...current, [id]: value }));
-  };
   const toggleReveal = (id: string) =>
     setRevealed((current) => {
       const next = new Set(current);
@@ -524,24 +448,92 @@ function IntegrationSetupForm({
       else next.add(id);
       return next;
     });
+  const editing = !!editAccount;
+  const name = metadata.name;
   const secretLabel = method.fields.find((field) => field.secret)?.label;
+  const custodyLabel = secretLabel ?? method.fields[0]?.label ?? '';
+
+  const renderField = (field: FormMethod['fields'][number], index: number) => {
+    const shown = revealed.has(field.id);
+    const saved = editing && field.secret;
+    const locked = editing && field.id === 'email';
+    return (
+      <div key={field.id} className="grid gap-1.5">
+        {/* @@@raw field copy — provider 自带的 label/placeholder 是集成元数据,主进程已按界面语言挑好。 */}
+        <label htmlFor={`integration-field-${field.id}`} className="text-xs text-foreground-muted">
+          {field.label}
+          {field.required && !saved ? translate('integrations.requiredFieldSuffix') : ''}
+        </label>
+        <div className="relative">
+          <Input
+            id={`integration-field-${field.id}`}
+            type={field.secret && !shown ? 'password' : 'text'}
+            placeholder={saved
+              ? translate('integrations.credentialsSavedPlaceholder', { label: field.label })
+              : field.placeholder ?? field.label}
+            value={values[field.id] ?? ''}
+            onChange={(event) => {
+              const value = event.target.value;
+              setValues((current) => ({ ...current, [field.id]: value }));
+            }}
+            className={field.secret ? 'h-9 w-full pr-9' : 'h-9 w-full'}
+            autoComplete="off"
+            readOnly={locked}
+            disabled={locked}
+            autoFocus={editing ? field.secret : index === 0}
+          />
+          {field.secret ? (
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-xs"
+              className="absolute top-1/2 right-1.5 -translate-y-1/2"
+              aria-label={translate(shown ? 'integrations.credentialsHide' : 'integrations.credentialsShow')}
+              onClick={() => toggleReveal(field.id)}
+            >
+              {shown ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
+            </Button>
+          ) : null}
+        </div>
+      </div>
+    );
+  };
 
   return (
     <SetupFormShell
       providerId={integration}
       {...(editAccount ? { editAccountId: editAccount.accountId } : {})}
       getInput={() => formInputOf(method.fields, values)}
-      canSubmit={canSubmit}
-      validationMessage={translate('integrations.missingRequiredFields',{ fields: requiredFieldNames(method, values, !!editAccount, locale) })}
+      canSubmit={canSubmitForm(method.fields, values, editing)}
+      validationMessage={translate('integrations.missingRequiredFields',{ fields: requiredFieldNames(method, values, editing, locale) })}
       onSuccess={onSuccess}
       onClose={onClose}
     >
       <div className="grid gap-3">
-        {method.fields.map((field, index) => integrationField({
-          field, index, editing: !!editAccount, shown: revealed.has(field.id), value: values[field.id] ?? '',
-          translate, updateField, toggleReveal,
-        }))}
-        {formInstructions(method, metadata.name, secretLabel, translate)}
+        {method.fields.map(renderField)}
+        {method.help ? <p className="text-xs leading-5 text-foreground-muted">{method.help}</p> : null}
+        {method.custody ? (
+          <p className="text-xs leading-5 text-foreground-muted">
+            {method.custody === 'platform'
+              ? translate('integrations.platformCustodyNote', { label: custodyLabel, name })
+              : translate('integrations.localCustodyNote', { label: custodyLabel })}
+          </p>
+        ) : null}
+        {method.helpUrl ? (
+          <Button
+            type="button"
+            variant="link"
+            size="xs"
+            className="h-auto justify-self-start p-0 text-xs"
+            aria-label={translate('integrations.setupGuideLabel', { name })}
+            onClick={() => window.open(method.helpUrl, '_blank', 'noopener,noreferrer')}
+          >
+            {secretLabel
+              ? translate('integrations.credentialsHelp', { label: secretLabel })
+              : translate('integrations.setupGuideLabel', { name })}
+            <ExternalLink className="ml-1 h-3 w-3" />
+          </Button>
+        ) : null}
       </div>
     </SetupFormShell>
   );
@@ -554,88 +546,4 @@ function requiredFieldNames(method: FormMethod, values: Record<string, string>, 
     .filter((field) => field.required && !(editing && field.secret) && !values[field.id]?.trim())
     .map((field) => field.label)
     .join(locale === 'zh-CN' ? '、' : ', ');
-}
-
-function integrationField({
-  field, index, editing, shown, value, translate, updateField, toggleReveal,
-}: {
-  field: FormMethod['fields'][number];
-  index: number;
-  editing: boolean;
-  shown: boolean;
-  value: string;
-  translate: SessionTranslate;
-  updateField: (id: string, value: string) => void;
-  toggleReveal: (id: string) => void;
-}) {
-  const locked = editing && field.id === 'email';
-  return (
-    <div key={field.id} className="grid gap-1.5">
-      {/* @@@raw field copy — provider 自带的 label/placeholder 是集成元数据,主进程已按界面语言挑好。 */}
-      <label htmlFor={`integration-field-${field.id}`} className="text-xs text-foreground-muted">
-        {field.label}
-        {field.required && !(editing && field.secret) ? translate('integrations.requiredFieldSuffix') : ''}
-      </label>
-      <div className="relative">
-        <Input
-          id={`integration-field-${field.id}`}
-          type={field.secret && !shown ? 'password' : 'text'}
-          placeholder={
-            editing && field.secret
-              ? translate('integrations.credentialsSavedPlaceholder', { label: field.label })
-              : (field.placeholder ?? field.label)
-          }
-          value={value}
-          onChange={(event) => updateField(field.id, event.target.value)}
-          className={field.secret ? 'h-9 w-full pr-9' : 'h-9 w-full'}
-          autoComplete="off"
-          readOnly={locked}
-          disabled={locked}
-          autoFocus={editing ? field.secret : index === 0}
-        />
-        {field.secret ? (
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon-xs"
-            className="absolute top-1/2 right-1.5 -translate-y-1/2"
-            aria-label={translate(shown ? 'integrations.credentialsHide' : 'integrations.credentialsShow')}
-            onClick={() => toggleReveal(field.id)}
-          >
-            {shown ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
-          </Button>
-        ) : null}
-      </div>
-    </div>
-  );
-}
-
-function formInstructions(method: FormMethod, name: string, secretLabel: string | undefined, translate: SessionTranslate) {
-  return (
-    <>
-      {method.help ? <p className="text-xs leading-5 text-foreground-muted">{method.help}</p> : null}
-      {method.custody ? (
-        <p className="text-xs leading-5 text-foreground-muted">
-          {method.custody === 'platform'
-            ? translate('integrations.platformCustodyNote', { label: secretLabel ?? method.fields[0]?.label ?? '', name })
-            : translate('integrations.localCustodyNote', { label: secretLabel ?? method.fields[0]?.label ?? '' })}
-        </p>
-      ) : null}
-      {method.helpUrl ? (
-        <Button
-          type="button"
-          variant="link"
-          size="xs"
-          className="h-auto justify-self-start p-0 text-xs"
-          aria-label={translate('integrations.setupGuideLabel', { name })}
-          onClick={() => window.open(method.helpUrl, '_blank', 'noopener,noreferrer')}
-        >
-          {secretLabel
-            ? translate('integrations.credentialsHelp', { label: secretLabel })
-            : translate('integrations.setupGuideLabel', { name })}
-          <ExternalLink className="ml-1 h-3 w-3" />
-        </Button>
-      ) : null}
-    </>
-  );
 }

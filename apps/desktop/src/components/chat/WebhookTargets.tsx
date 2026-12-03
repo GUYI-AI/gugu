@@ -6,7 +6,7 @@ import { SelectionCheckbox } from '../contacts/ContactSearch'
 import { Button } from '../ui/Button'
 import { ListRow } from '../ui/ListRow'
 import { useChatStore } from '../../store/chatContext'
-import { GROUP_WEBHOOK_TARGET_MAX, type GroupWebhook, type WebhookMember } from '../../lib/groupWebhooks'
+import { GROUP_WEBHOOK_TARGET_MAX, type GroupWebhook, type WebhookMember } from '../../lib/groups/groupWebhooks'
 
 // #3934 Webhook 的「指向」(owner 11-26 21:28):建时设、存在 Webhook 上,可选;调地址的一方改不了。
 // 只能选本群现在的成员(人或 agent),最多 20 位;已退群的指向灰着标「已退群」,全退了发来的消息会被拒收(409)。

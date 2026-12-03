@@ -1,3 +1,4 @@
+import { appIdForSession, configuredAppIds } from '../app-pages/partitions';
 import { mkdtempSync, mkdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -106,8 +107,6 @@ import {
   clearAppStorage,
   configureAppSession,
   appSessionBytes,
-  configuredAppIds,
-  appIdForSession,
 } from './app-session';
 
 const APP_ID = 'arxiv-search';

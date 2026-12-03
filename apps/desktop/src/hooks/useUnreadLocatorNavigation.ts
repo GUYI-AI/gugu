@@ -26,41 +26,6 @@ function findVisibleUnreadMessageRow(
   return row && isVisibleWithinSurface(row, surface) ? row : null
 }
 
-type UnreadLocatorNavigationInput = Parameters<typeof useUnreadLocatorNavigation>[0]
-
-function matchUnreadReveal(event: Event, activeChatId: string | null, navigationTarget: boolean, scrollerRef: UnreadLocatorNavigationInput['scrollerRef']): UnreadMessageRevealRequest | undefined {
-  const detail = (event as CustomEvent<Partial<UnreadMessageRevealRequest>>).detail
-  if (detail?.chatId !== activeChatId) return
-  const target = detail.viewport ?? 'primary'
-  if (target === 'primary' ? !navigationTarget : target !== scrollerRef.current) return
-  if (typeof detail.chatId !== 'string'
-    || typeof detail.messageId !== 'string' || typeof detail.messageSeq !== 'number'
-    || typeof detail.token !== 'string' || typeof detail.confirm !== 'function' || typeof detail.reject !== 'function') return
-  return detail as UnreadMessageRevealRequest
-}
-
-function completeUnreadReveal(pending: UnreadMessageRevealRequest, { currentChat, scrollerRef, setFlashMessageId, flashTimerRef, finish }: {
-  currentChat: RefObject<string | null>
-  scrollerRef: UnreadLocatorNavigationInput['scrollerRef']
-  setFlashMessageId: UnreadLocatorNavigationInput['setFlashMessageId']
-  flashTimerRef: UnreadLocatorNavigationInput['flashTimerRef']
-  finish: (error?: unknown) => void
-}) {
-  if (currentChat.current !== pending.chatId || (pending.isCurrent && !pending.isCurrent())) {
-    finish(new DOMException('Unread navigation was superseded', 'AbortError'))
-    return
-  }
-  if (!findVisibleUnreadMessageRow(scrollerRef.current, pending.messageId)) {
-    finish(new Error('Unread locator ' + pending.messageId + ' is not visible in ' + pending.chatId))
-    return
-  }
-  setFlashMessageId(pending.messageId)
-  if (flashTimerRef.current) clearTimeout(flashTimerRef.current)
-  // Keep in sync with tokens.css and useSourceMessageReveal's existing highlight duration.
-  flashTimerRef.current = setTimeout(() => setFlashMessageId(null), 1400)
-  finish()
-}
-
 /** Unread navigation uses the same pre-paint anchor landing as source-message navigation. */
 export function useUnreadLocatorNavigation(input: {
   activeChatId: string | null
@@ -81,12 +46,18 @@ export function useUnreadLocatorNavigation(input: {
 
   useEffect(() => {
     const onUnreadMessage = (event: Event) => {
-      const detail = matchUnreadReveal(event, activeChatId, navigationTarget, scrollerRef)
-      if (!detail) return
+      const detail = (event as CustomEvent<Partial<UnreadMessageRevealRequest>>).detail
+      if (detail?.chatId !== activeChatId) return
+      const target = detail.viewport ?? 'primary'
+      if (target === 'primary' ? !navigationTarget : target !== scrollerRef.current) return
+      if (typeof detail.chatId !== 'string'
+        || typeof detail.messageId !== 'string' || typeof detail.messageSeq !== 'number'
+        || typeof detail.token !== 'string' || typeof detail.confirm !== 'function' || typeof detail.reject !== 'function') return
+      const request = detail as UnreadMessageRevealRequest
       onNavigate?.()
       setPending((previous) => {
-        if (previous && previous.token !== detail.token) previous.reject(new Error('Unread navigation was superseded'))
-        return detail
+        if (previous && previous.token !== request.token) previous.reject(new Error('Unread navigation was superseded'))
+        return request
       })
     }
     window.addEventListener(UI_EVENTS.openUnreadMessage, onUnreadMessage)
@@ -100,17 +71,22 @@ export function useUnreadLocatorNavigation(input: {
       else pending.confirm(pending.messageId)
       setPending((current) => current === pending ? null : current)
     }
-    if (pending.chatId !== activeChatId || (pending.isCurrent && !pending.isCurrent())) {
-      finish(new DOMException('Unread navigation was superseded', 'AbortError'))
-      return
-    }
+    const isCurrent = (chatId: string | null) => chatId === pending.chatId && (!pending.isCurrent || pending.isCurrent())
+    const superseded = () => finish(new DOMException('Unread navigation was superseded', 'AbortError'))
+    if (!isCurrent(activeChatId)) return superseded()
     started.current = pending
-    // Establish the target before replacing its window. openLocation hides an absent anchor and the
-    // remounted MessageList lands on it in layout, instead of first painting the window's tail.
-    void revealMessage(pending.messageId, pending.commit).then(
-      () => completeUnreadReveal(pending, { currentChat, scrollerRef, setFlashMessageId, flashTimerRef, finish }),
-      finish,
-    )
+    // Set the anchor before replacing its window so the new list lands before paint.
+    void revealMessage(pending.messageId, pending.commit).then(() => {
+      if (!isCurrent(currentChat.current)) return superseded()
+      if (!findVisibleUnreadMessageRow(scrollerRef.current, pending.messageId)) {
+        return finish(new Error('Unread locator ' + pending.messageId + ' is not visible in ' + pending.chatId))
+      }
+      setFlashMessageId(pending.messageId)
+      if (flashTimerRef.current) clearTimeout(flashTimerRef.current)
+      // Same highlight duration as tokens.css and source-message reveal.
+      flashTimerRef.current = setTimeout(() => setFlashMessageId(null), 1400)
+      finish()
+    }, finish)
   }, [activeChatId, enabled, pending, revealMessage, scrollerRef, setFlashMessageId, flashTimerRef])
   return pending !== null && pending.chatId === activeChatId
 }

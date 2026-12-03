@@ -41,14 +41,13 @@ export function ServerLoginApproveSheet({ code, onDone }: { code: string | null;
 
   const decide = (request: ServerLoginRequest, approve: boolean) => {
     setDecision({ code: request.code, busy: true, error: null, final: null })
-    decideServerLogin(request.code, approve).then(
-      (answer) => {
-        if (answer.state === 'pending') throw new Error('still pending')
-        setDecision({ code: request.code, busy: false, error: null, final: { state: answer.state, refusal: answer.refusal } })
-      },
-    ).catch((error: unknown) => {
+    const finished = { code: request.code, busy: false }
+    decideServerLogin(request.code, approve).then(answer => {
+      if (answer.state === 'pending') throw new Error('still pending')
+      setDecision({ ...finished, error: null, final: { state: answer.state, refusal: answer.refusal } })
+    }).catch((error: unknown) => {
       log.error({ error: error instanceof Error ? error.message : String(error) }, 'server-login decide failed')
-      setDecision({ code: request.code, busy: false, error: messageForUser(error), final: null })
+      setDecision({ ...finished, error: messageForUser(error), final: null })
     })
   }
 

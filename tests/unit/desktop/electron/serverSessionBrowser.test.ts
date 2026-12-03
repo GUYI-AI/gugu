@@ -122,7 +122,7 @@ describe('a Gugu server task browser (#1607 4b)', () => {
 // Local opt-in coverage for #2914. No account, App install, model call or GUI.
 it.skipIf(!process.env.GUGU_TEST_CHROME)('real static-page capture feedback belongs to confirmed dispatch and the current target', { timeout: 60_000 }, async () => {
   const { leasePageProtocol } = await import('../../../../apps/desktop/electron/session/main/core/browser/leased-page-protocol')
-  const { browserPageFeedback } = await import('../../../../apps/desktop/src/session/shared/browser-page-feedback')
+  const { browserPageFeedback } = await import('@shared/browser-page-feedback')
   const profile = await mkdtemp(path.join(tmpdir(), 'feedback-capture-'))
   const server = createServer((request, response) => {
     response.setHeader('content-type', 'text/html')

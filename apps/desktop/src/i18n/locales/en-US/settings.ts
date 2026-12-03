@@ -100,9 +100,6 @@ export default {
     "tagline": "Stay connected, wherever you are",
     "updateDownloaded": "The update is downloaded. Restart to install it."
   },
-  "payment": {
-    "windowTitle": "Gugu Pay"
-  },
   "loginMethods": {
     "title": "Sign-in methods",
     "intro": "Use email and Google for the same account, so you can recover access if one becomes unavailable.",
@@ -160,7 +157,6 @@ export default {
     "occupation": "Occupation",
     "occupationRequired": "If you choose Other, describe your occupation",
     "occupationReadFailed": "Could not read your occupation. Check your network and try again.",
-    "occupationUnreadable": "Could not read your occupation. Reopen Settings later.",
     "occupationUnset": "Not set",
     "intro": "Your avatar, name and bio are what others see of you in Gugu.",
     "avatar": "Avatar",
@@ -170,7 +166,6 @@ export default {
     "email": "Email",
     "loggingOut": "Signing out...",
     "logout": "Sign out",
-    "logoutFailed": "Could not sign out. Try again.",
     "name": "Name",
     "nameRequired": "Name is required",
     "save": "Save",
@@ -1134,7 +1129,6 @@ export default {
     "keptHint": "How long files marked “Temporary” stay in the cloud before they are deleted. Files marked “Keep” are not deleted on a schedule; when a large unopened one is removed is shown beside “Kept” above. Applies to files sent from now on.",
     "dashboard": {"title": "Cloud usage", "total": "You uploaded {{count}} files to the cloud", "files_one": "{{count}} file", "files_other": "{{count}} files", "classes": {"temporary": "Temporary", "kept": "Kept"}, "keptRuleLabel": "How kept files are kept", "keptRule": "Kept files are not deleted on a schedule. A file over {{size}} that nobody has opened for {{days}} days is deleted from the cloud; copies on your machines are not affected, and an image keeps its preview. Files marked “Temporary” are deleted after the period set below.", "keptRuleNoExpiry": "Kept files are not deleted from the cloud. Files marked “Temporary” are deleted after the period set below.", "clean": "Delete from cloud…", "cleanTitle": "Delete these files from the cloud?", "cleanNote": "Only the cloud copy is deleted. Files on your machines stay. People in the group will no longer be able to open these files. This cannot be undone.", "confirmClean": "Delete {{size}}", "cancel": "Cancel", "soonTitle": "Expiring soon", "columns": {"name": "Name", "group": "Group", "size": "Size", "expires": "Deleted in"}, "daysLeft_one": "{{count}} day", "daysLeft_other": "{{count}} days", "today": "Today", "showAll": "Show all {{count}}", "showLess": "Show fewer", "machinesTitle": "On your machines", "machinesNote": "Stored on your machines, not in the cloud", "machineHint": "{{count}} files totaling {{size}}; {{copies}} uploaded to the cloud while others open them.", "machineHintNone": "{{count}} files totaling {{size}}, with none uploaded to the cloud."},
     "title": "File storage",
-    "entryHint": "Where the files you send are kept, and for how long.",
     "files": "Files sent from this device",
     "filesFrom": "Files sent from {{name}}",
     "filesMachine": "Keep on this device",
@@ -1151,30 +1145,12 @@ export default {
     }
   },
   "giftCode": {
-    "alreadyRedeemed": "This code has already been redeemed.",
-    "codeExpired": "This code expired on {{date}}.",
-    "description": "Enter a gift code to activate its membership.",
-    "grantRefused": "This gift code cannot be activated right now. Contact the sender.",
-    "invalidResponse": "The redemption result could not be recognized.",
-    "notFound": "This gift code is invalid. Check it and try again.",
-    "ok": "{{tier}} is active through {{date}}.",
-    "placeholder": "Enter gift code",
-    "rateLimited": "Too many attempts. Try again in a few minutes.",
-    "redeem": "Redeem",
-    "redeemFailed": "Redemption failed: {{error}}",
-    "redeeming": "Redeeming…",
-    "tierConflict": "Your {{currentTier}} membership is active through {{currentDate}}. Redeem this {{tier}} code after that date and before {{codeDate}}.",
-    "tierConflictCodeExpiresFirst": "This {{tier}} code expires on {{codeDate}}, before your {{currentTier}} membership ends on {{currentDate}}. Request a replacement code.",
-    "title": "Gift code",
-    "unknownStatus": "Unknown redemption status: {{status}}"
+    "title": "Gift code"
   },
   "lowBalance": {
     "remaining_one": "{{credits}} credit left",
     "remaining_other": "{{credits}} credits left",
     "topUp": "Top up",
-    "description": "Add credits to avoid interrupting cloud agent conversations.",
-    "later": "Later",
-    "recharge": "Add credits",
     "title_one": "Low balance ({{credits}} credit left)",
     "title_other": "Low balance ({{credits}} credits left)"
   },
@@ -1236,21 +1212,6 @@ export default {
     "upgrade": "Upgrade",
     "upgradeHint": "Get a membership to unlock these models"
   },
-  "referral": {
-    "readFailed": "Could not load invitation information",
-    "retry": "Retry",
-    "amountCredits_one": "{{credits}} credit",
-    "amountCredits_other": "{{credits}} credits",
-    "copied": "Copied",
-    "copyInvite": "Copy invite link",
-    "earned": "{{credits}} earned",
-    "invited": "{{count}} invited",
-    "invited_one": "{{count}} invited",
-    "invited_other": "{{count}} invited",
-    "inviteDescription": "Share your invite link. You and your friend both receive a credit reward after registration.",
-    "inviteLoading": "Invite link is loading",
-    "inviteTitle": "Invite friends"
-  },
   "usage": {
     "activity": "Activity",
     "allDevices": "All devices",
@@ -1267,15 +1228,8 @@ export default {
     "changeDown": "↓ {{percent}}% vs previous",
     "changeUp": "↑ {{percent}}% vs previous",
     "compareUnavailable": "Could not load comparison data",
-    "credits": "Credits",
     "deviceFilter": "Device",
     "emptyHeat": "No data yet",
-    "engineCols": {
-      "engine": "Engine",
-      "runtime": "Run time",
-      "sessions": "Agents",
-      "tokens": "Tokens"
-    },
     "engines": "By engine",
     "enginesEmpty": "No engine usage in this period.",
     "cacheHit": {
@@ -1289,8 +1243,6 @@ export default {
       "none": "no activity",
       "tip": "{{date}}: {{value}}"
     },
-    "hourTip_one": "{{hour}}:00 · {{count}} agent",
-    "hourTip_other": "{{hour}}:00 · {{count}} agents",
     "hours": "{{value}} h",
     "loadError": "Could not load. Try again later.",
     "metric": "Heatmap metric",
@@ -1335,36 +1287,19 @@ export default {
       "rhythm": "24-hour rhythm",
       "rowsPerPage": "Rows per page",
       "search": "Search",
-      "statCalls": "Total",
-      "statCredits": "Total credits",
-      "statRpm": "Avg RPM",
-      "statTokens": "Total tokens",
-      "statTpm": "Avg TPM",
       "tokenRank": "Usage ranking",
       "tokenShare": "Usage distribution",
       "tokenTrend": "Usage trend",
       "total": "Total: ",
       "typeConsume": "Consume",
-      "unitCalls": "calls",
-      "unitCredits": "credits",
-      "unitSessions": "agents",
       "colGuguTokens": "Gugu models",
       "colByokTokens": "Own account",
       "source": "Token source",
       "sourceAll": "All",
       "sourceGugu": "Gugu models",
       "sourceByok": "Own account",
-      "membership": "My membership",
-      "membershipActive": "Active",
       "deviceFull": "5 accounts on this device have already claimed free credits",
-      "membershipFree": "Free plan",
-      "periodUsedPercent": "{{percent}}% used",
-      "balanceOk": "Healthy",
-      "balanceBlocked": "Used up",
-      "periodCredits": "Membership credits",
-      "walletCredits": "Non-expiring credits",
-      "openWebBilling": "Top up on the web",
-      "statTokensHint": "Gugu models, including cache reads/writes"
+      "openWebBilling": "Top up on the web"
     },
     "noCompare": "Nothing to compare with",
     "parallelHint": "Time with two or more agents running",
@@ -1403,8 +1338,6 @@ export default {
       "tokens_one": "{{value}} token",
       "tokens_other": "{{value}} tokens"
     },
-    "usageScope": "Only Gugu-model credit usage. BYOK usage is under Activity.",
-    "notConfigured": "Official commercial services are not configured for this installation.",
     "unknownDevice": "Removed device"
   },
   "passwords": {

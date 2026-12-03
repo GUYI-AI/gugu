@@ -8,7 +8,7 @@ import { app, BrowserWindow, ipcMain } from 'electron';
 import { appProjections as bridge } from '../app-projection-bridge';
 import { appsService } from '../apps-root';
 import { EXTENSION_API_VERSION } from '@shared/extensions/manifest';
-import { revokeAppProgramAccess } from '../app-program-access';
+import { revokeAppProgramAccess } from '../../sessions/app-session-calls';
 import { projectionSources, type ProjectionHost, type ProjectionDriver } from '../../../../../../src/session/app-runtime/projection-source';
 import type { BridgeCaller } from '../app-bridge';
 import type { ProjectionInput, ProjectionSourceEvent, ProjectionHostPacket } from '@shared/extensions/projection-protocol';

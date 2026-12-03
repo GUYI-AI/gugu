@@ -2,7 +2,8 @@ import { mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, expect, it, vi } from 'vitest';
-import { workspaceFileSystemController } from './file-system/controller';
+import { createWorkspaceFileSystemController } from './file-system/controller';
+const workspaceFileSystemController = createWorkspaceFileSystemController(async () => { throw new Error('Unexpected chat preview'); });
 
 const workspace = vi.hoisted(() => ({ path: '' }));
 vi.mock('electron', () => ({ protocol: { isProtocolHandled: () => false, handle: vi.fn() } }));

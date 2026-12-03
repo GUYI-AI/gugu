@@ -389,6 +389,20 @@ describe('session-life ACP leg', () => {
     await expect(adapter.dispatch({ capabilities: { injection: {} } } as never, first, ctx())).rejects.toThrow(/did not land/);
   });
 
+  it('rejects an unknown stored turn kind before sending it to the provider', async () => {
+    const adapter = await boundAdapter();
+    const stored: Pick<Parameters<typeof adapter.dispatch>[1], 'turn'> = JSON.parse(
+      '{"kind":"ordinary-message","turn":{"kind":"unknown-saved-turn"}}'
+    );
+    const pending = { ...(row as object), turn: stored.turn } as never;
+    const have = { capabilities: { injection: { firstTurn: { kind: 'plain' } } } } as never;
+    const admitted = async () => ({ outcome: 'started', turnId: 'unexpected', completion: Promise.resolve({ success: true }) });
+    await h.inject.withImplementation(admitted, async () => {
+      await expect(adapter.dispatch(have, pending, ctx())).rejects.toThrow(TypeError);
+    });
+    expect(h.inject).not.toHaveBeenCalled();
+  });
+
   // gugu-dev#1644: in a group, an Agent card's first sentence that is one of the harness's commands runs as that command;
   // inside the card's envelope it would be words only. The command goes first, the envelope after it.
   it('sends an Agent card that opens with a harness command as the command, then the card\'s envelope', async () => {

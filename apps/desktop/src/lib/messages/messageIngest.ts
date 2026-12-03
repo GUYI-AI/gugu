@@ -3,7 +3,7 @@ import type { MessageStore, ImMessageBatch, ImMessageCoverage, ImMessagePage, Im
 import type { imMessagesController } from '../../../electron/session/main/core/im-messages/controller'
 import { createRPCClient } from '../../session/shared/lib/ipc/rpc'
 import { desktopIpc } from '../../platform/desktopIpc'
-import { createLocalMessageStore } from '../localMessageStore'
+import { createLocalMessageStore } from './localMessageStore'
 import { acceptMessageWrites, clearMessageWindows, initializeMessageWindows, messageAccountClosed, messageWindow, messageWindowGeneration, setMessageWindow } from '../messageWindows'
 import { MAX_WINDOW } from '../../store/chatMessageWindow'
 const commits = new Map<string, Promise<unknown>>()

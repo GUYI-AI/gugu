@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import type Database from 'better-sqlite3';
 import { activityEventSchema, activityObservationSchema, activityQuerySchema, type ActivityEvent, type ActivityObservation,
-  type ActivityQuery } from '@shared/core/activity';
+  type ActivityQuery } from '../../../../foundation/activity-contract';
 import { withoutSleep, type ConfirmedSleep } from './confirmed-sleep';
 import { sessionName } from '../sessions/session-name';
 
@@ -97,12 +97,9 @@ export class ActivityJournal {
     if (q.session_id) { conditions.push('session_id = ?'); args.push(q.session_id); }
     if (projects) { conditions.push(`project_id IN (${projects.map(() => '?').join(',') || 'NULL'})`); args.push(...projects); }
     const rows = this.sql.prepare(`SELECT seq, data FROM activity_events WHERE ${conditions.join(' AND ')} ORDER BY seq LIMIT ?`).all(...args, q.limit + 1) as Row[];
-    const page = rows.slice(0, q.limit);
+    const events = rows.slice(0, q.limit).map(row => ({ ...activityEventSchema.parse(JSON.parse(row.data)), sequence: row.seq }));
     // Current session metadata, not input/reply text and not an event-time title.
-    const sessionIds = [...new Set(page.flatMap(row => {
-      const event = activityEventSchema.parse(JSON.parse(row.data));
-      return event.session_id ? [event.session_id] : [];
-    }))];
+    const sessionIds = [...new Set(events.flatMap(event => event.session_id ? [event.session_id] : []))];
     // A session's one name (session-name.ts): its pending-bind record is the only stored copy.
     const named = sessionIds.length === 0 ? [] : this.sql.prepare(
       `SELECT id, json_extract(config, '$.agentDisplayName') AS agentDisplayName FROM sessions WHERE id IN (${sessionIds.map(() => '?').join(',')})`
@@ -117,9 +114,9 @@ export class ActivityJournal {
     const sleeps: ConfirmedSleep[] = sleepRows.map(row => activityObservationSchema.parse(JSON.parse(row.data)))
       .map(event => ({ since: event.occurred_at!, until: event.sleep_until_at!, source: event.sleep_source! }));
     return {
-      events: page.map(row => ({ ...activityEventSchema.parse(JSON.parse(row.data)), sequence: row.seq })),
+      events,
       session_titles: Object.fromEntries(named.map(row => [row.id, sessionName({ id: row.id, config: { agentDisplayName: row.agentDisplayName ?? undefined } })])),
-      next_cursor: rows.length > q.limit ? Buffer.from(JSON.stringify({ v: 1, signature, after: page.at(-1)!.seq, high })).toString('base64url') : null,
+      next_cursor: rows.length > q.limit ? Buffer.from(JSON.stringify({ v: 1, signature, after: events.at(-1)!.sequence, high })).toString('base64url') : null,
       order: 'observation_sequence',
       coverage: { scope: 'this_machine', queried_at: this.now(), collector_running: this.segmentId !== null,
         segments: withoutSleep(segments, sleeps), sleep_intervals: sleeps,

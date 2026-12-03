@@ -737,27 +737,13 @@ const ToolFallbackImpl: ToolCallMessagePartComponent = ({
   );
 };
 
-const ToolFallback = memo(
-  ToolFallbackImpl,
-) as unknown as ToolCallMessagePartComponent & {
-  Root: typeof ToolFallbackRoot;
-  Trigger: typeof ToolFallbackTrigger;
-  Content: typeof ToolFallbackContent;
-  Args: typeof ToolFallbackArgs;
-  Result: typeof ToolFallbackResult;
-  Error: typeof ToolFallbackError;
-  Approval: typeof ToolFallbackApproval;
-};
-
-ToolFallback.displayName = "ToolFallback";
-ToolFallback.Root = ToolFallbackRoot;
-ToolFallback.Trigger = ToolFallbackTrigger;
-ToolFallback.Content = ToolFallbackContent;
-ToolFallback.Args = ToolFallbackArgs;
-ToolFallback.Result = ToolFallbackResult;
-ToolFallback.Error = ToolFallbackError;
-ToolFallback.Approval = ToolFallbackApproval;
-
-export {
-  ToolFallback,
-};
+export const ToolFallback = Object.assign(memo(ToolFallbackImpl), {
+  displayName: "ToolFallback",
+  Root: ToolFallbackRoot,
+  Trigger: ToolFallbackTrigger,
+  Content: ToolFallbackContent,
+  Args: ToolFallbackArgs,
+  Result: ToolFallbackResult,
+  Error: ToolFallbackError,
+  Approval: ToolFallbackApproval,
+});

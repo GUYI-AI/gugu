@@ -16,13 +16,10 @@ import { warmBundledMise } from '@main/core/dependencies/mise-installer'
 import { log } from '@main/lib/logger'
 import { events } from '@main/lib/events'
 
-export function installSessionHostLifecycle(
-  publishSessionLifeView: (view: LifeView) => void,
-  migrateAgentHomes: boolean,
-  priorProfile: Parameters<typeof initializeAgentHomeUpgrade>[0],
+export function installSessionHostLifecycle(publishSessionLifeView: (view: LifeView) => void,
+  migrateAgentHomes: boolean, priorProfile: Parameters<typeof initializeAgentHomeUpgrade>[0],
 ): void {
-  // session-life: the single owner of ACP session lifecycle. Installed before any entry can deliver; the host signs
-  // it in once its account is known.
+  // Install the ACP lifecycle before any delivery can arrive.
   installSessionLife({
     sessions: lifeSessions,
     store: sessionId => runtimeFork(sessionId) ? forkStore : lifeStore,
@@ -33,7 +30,7 @@ export function installSessionHostLifecycle(
     ownedBy: (sessionId, userId) => sessionOwnedBy(sessionId, process.env, userId),
     markRead: row => sessionLifeSources.markRead(row),
     reportFailure: (rows, cause) => sessionLifeSources.reportFailure(rows, cause),
-    nativeInputs: sessionId => nativePendingInputLookup(sessionId),
+    nativeInputs: nativePendingInputLookup,
     publish: view => {
       events.emit(sessionLifeViewChannel, view)
       publishSessionLifeView(view)
@@ -52,19 +49,9 @@ export async function initializeSessionHostProxy(): Promise<void> {
 }
 
 export function startSessionHostReconciliation(): void {
-  // --- Post-registration reconcilers (index.ts:185-215). Fire-and-forget. ---
+  // @@@3130 GitHub account reconciliation stays lazy to avoid a Keychain prompt at startup.
   void reconcileResourceSampler()
-  const discover = () => {
-    // Optional startup work, like the inventory: the first agent install should not pay mise's first launch.
-    void warmBundledMise()
-    return ensureAgentDependenciesProbed(localDependencyManager)
-  }
-  discover().catch((e: unknown) => {
-    log.error('Failed to probe dependencies:', e)
-  })
-  // @@@3130 GitHub 账号对账**不在这里跑**。它三步里任何一步碰到已有数据都会写加密存储 →
-  // safeStorage → macOS 钥匙串,而开机时用户可能连登录都还没做,系统会弹窗要开机密码(全新
-  // profile 上那把钥匙其实没有任何东西要解)。改由 githubController.getAccountState 惰性触发
-  // 且只跑一次 —— renderer 的 GithubContext 在 mount 时就查这个 RPC,功能没有损失。
-  // ❌ 别把 reconcile 挪回开机。
+  // Warm the bundled mise now so the first agent install need not pay its initial launch.
+  void warmBundledMise()
+  void ensureAgentDependenciesProbed(localDependencyManager).catch((error: unknown) => log.error('Failed to probe dependencies:', error))
 }

@@ -9,7 +9,7 @@ import { Sheet } from '../ui/Sheet'
 import { useDevicesStore } from '@/store/devicesContext'
 import { usePhoneAgentDirectory } from '@/mobile/local-agent/usePhoneAgentDirectory'
 import { useMobileShell } from '@/hooks/useMobileShell'
-import { usePhoneSessionDirectoryRequested } from '@/session/shared/remote-sessions/session-directory'
+import { usePhoneSessionDirectoryRequested } from '@/session/renderer/lib/remote-sessions/session-directory'
 
 /**
  * #6264 会话页里的别的机器(按 Zed)在壳这一侧的那几件:名下机器与问那台机器的接口经桥交给会话页;

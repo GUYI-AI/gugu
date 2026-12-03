@@ -190,20 +190,8 @@ function detailBandHeight(text: string, width: number, ctx: MeasureCtx): number 
   return Math.min(6, lines) * DETAIL_LINE_H + 2 * DETAIL_PAD_Y;
 }
 
-/**
- * 徽章里的两截话。
- *
- * ⚠️ **`cancelled` 这一支只说一遍。** 它原本渲染的是「回合已取消」+「你停止了这一轮」——
- * 同一件事说了两遍，而这正是这一行读起来像一条日志而不像一个控件的一半原因（另一半是它没有
- * 任何 chrome，由 `outcomeBadge` 负责）。停止这一支的原因文案**自己就把两件事都点了名**：
- * 范围（这一轮）与原因（你停的）⇒ 它就是这一行的全部说辞，通用标签在它旁边不增加任何信息。
- *
- * send_failed 同样只有一截：「发送失败」自己说明了消息的范围和结果，条件行另说原因与重试。
- * ⚠️ 其它错误**不能照此收掉标签**：`product spec…/task-chat-ui/spec.md` 立的判据是「收尾行不画字形，
- * 因为它的文案自己点了名——说的是**这一轮**怎么了」。而「配置未能应用」「未能载入已有会话」
- * 这些原因说的是**哪件事**失败，没说这一轮到此为止 ⇒ 收掉「回合失败」就会把那条判据的前提抽走。
- * 于是它们是「说辞 · 原因」两截，只有 cancelled 和 send_failed 是一截。
- */
+// A stop reason already says which turn and who stopped it. Adding “turn cancelled” made the badge
+// say the same thing twice. Send failures name the whole outcome too; other errors retain a label.
 function badgeParts(
   outcome: TranscriptTurnOutcome,
   translate: ChatTranslator
@@ -231,61 +219,29 @@ function hasRestorablePrompt(data: TurnOutcomeItem): boolean {
     && !(data.outcome.kind === 'error' && data.outcome.reason === 'send_failed');
 }
 
-function canRetryPhoneOutcome(outcome: TranscriptTurnOutcome, commands: ChatCommands | undefined) {
-  return outcome.kind === 'error' && outcome.phoneInterruption?.retryable && commands?.onRetryPhoneSession
-    && commands.canRetryPhoneSession?.(outcome.phoneInterruption.jobId) !== false;
+function phoneRetry(outcome: TranscriptTurnOutcome, commands: ChatCommands | undefined) {
+  if (outcome.kind !== 'error' || !commands) return null;
+  const target = outcome.phoneInterruption, go = commands.onRetryPhoneSession;
+  return target?.retryable && go && commands.canRetryPhoneSession?.(target.jobId) !== false ? { jobId: target.jobId, go } : null;
 }
 
-function measureOutcomeActions(
-  data: TurnOutcomeItem,
-  ctx: MeasureCtx,
-  outcome: TranscriptTurnOutcome,
-  t: ChatTranslator,
-  commands: ChatCommands | undefined,
-  refused: ReturnType<NonNullable<ChatCommands['describeRefusal']>> | null | undefined,
-) {
+function measureOutcomeActions(data: TurnOutcomeItem, ctx: MeasureCtx, t: ChatTranslator, refusalLabel?: string) {
+  const { outcome } = data, { commands } = ctx;
   const actions: number[] = [];
   const actionWidth = (text: string, icon = false) => readableLabel(text, ctx, ctx.width, 14, 20, 500).width + 20 + (icon ? 18 : 0);
-  if (refused?.action) actions.push(actionWidth(refused.action.label));
-  if (canRetryPhoneOutcome(outcome, commands)) actions.push(actionWidth(t('transcript.retryPhoneTask')));
+  if (refusalLabel !== undefined) actions.push(actionWidth(refusalLabel));
+  if (phoneRetry(outcome, commands)) actions.push(actionWidth(t('transcript.retryPhoneTask')));
   if (outcome.kind === 'cancelled' && outcome.reason !== 'interrupted_for_message') {
     if (commands?.onContinueTurn) actions.push(actionWidth(t('transcript.continueTurn'), true));
     actions.push(actionWidth(t('transcript.discardTurn')));
   } else if (rewindItemId(data, commands)) actions.push(actionWidth(t('transcript.rewindTurn')));
-  else if (hasRestorablePrompt(data) && !refused?.action && commands?.onRestorePrompt) actions.push(actionWidth(t('transcript.restorePrompt'), true));
+  else if (hasRestorablePrompt(data) && refusalLabel === undefined && commands?.onRestorePrompt) actions.push(actionWidth(t('transcript.restorePrompt'), true));
   if (outcome.kind === 'error' && commands?.onReportTurn) actions.push(actionWidth(t('transcript.reportTurn')));
   return actions;
 }
 
-function layoutStuckOutcome(
-  data: TurnOutcomeItem,
-  ctx: MeasureCtx,
-  outcome: TranscriptTurnOutcome,
-  label: string,
-  reason: string | null,
-  actions: readonly number[],
-) {
-  const available = Math.max(1, ctx.width - FAILURE_INSET);
-  const actionSpace = actions.reduce((sum, width) => sum + Math.ceil(width) + 8, 0);
-  const wrapActions = actionSpace > 0 && available - actionSpace < readableLabel(label, ctx, available, 14, 20).width;
-  const badgeWidth = wrapActions ? available : Math.max(1, available - actionSpace);
-  const preview = reason ? label + FAILURE_SEPARATOR + reason : label;
-  const measured = readableLabel(preview, ctx, badgeWidth, 14, 20);
-  const detail = outcomeDetail(outcome) ?? (measured.height > 40 ? reason ?? label : null);
-  const badgeHeight = detail && ctx.expanded(turnOutcomeDetailId(data.turnId))
-    ? detailBandHeight(detail, badgeWidth, ctx)
-    : Math.min(40, measured.height);
-  const height = wrappedRowHeight([{ width: badgeWidth, height: badgeHeight }, ...actions.map(width => ({ width: Math.ceil(width), height: 28 }))], available, 8, 4);
-  return { label, reason, badgeWidth, badgeHeight, wrapped: wrapActions, height: Math.max(ROW_H, height + 4), detail };
-}
 
-function layoutCompactOutcome(
-  outcome: TranscriptTurnOutcome,
-  ctx: MeasureCtx,
-  labelText: string,
-  reason: string | null,
-  actions: readonly number[],
-) {
+function layoutCompactOutcome(outcome: TranscriptTurnOutcome, ctx: MeasureCtx, labelText: string, reason: string | null, actions: readonly number[]) {
   const glyph = outcome.kind === 'cancelled' ? 16 : 0;
   const label = readableLabel(labelText, ctx, ctx.width - 20 - glyph, 12, 18);
   const separator = reason ? 2 * OUTCOME_BADGE_GAP_PX : 0;
@@ -302,19 +258,28 @@ function layoutCompactOutcome(
 function outcomeLaneLayout(data: TurnOutcomeItem, ctx: MeasureCtx) {
   const t = rowTranslator(ctx), outcome = data.outcome, commands = ctx.commands;
   const refused = outcome.kind === 'error' && outcome.guguReason ? commands?.describeRefusal?.(outcome.guguReason) : null;
-  const parts = badgeParts(outcome, t);
-  const reason = refused?.text ?? parts.reason;
-  const actions = measureOutcomeActions(data, ctx, outcome, t, commands, refused);
-  return isStuckOutcome(outcome)
-    ? layoutStuckOutcome(data, ctx, outcome, parts.label, reason, actions)
-    : layoutCompactOutcome(outcome, ctx, parts.label, reason, actions);
+  const { label, reason: defaultReason } = badgeParts(outcome, t);
+  const reason = refused?.text ?? defaultReason;
+  const actions = measureOutcomeActions(data, ctx, t, refused?.action?.label);
+  if (!isStuckOutcome(outcome)) return layoutCompactOutcome(outcome, ctx, label, reason, actions);
+  const available = Math.max(1, ctx.width - FAILURE_INSET);
+  const actionSpace = actions.reduce((sum, width) => sum + Math.ceil(width) + 8, 0);
+  const wrapActions = actionSpace > 0 && available - actionSpace < readableLabel(label, ctx, available, 14, 20).width;
+  const badgeWidth = wrapActions ? available : Math.max(1, available - actionSpace);
+  const preview = reason ? label + FAILURE_SEPARATOR + reason : label;
+  const measured = readableLabel(preview, ctx, badgeWidth, 14, 20);
+  const detail = outcomeDetail(outcome) ?? (measured.height > 40 ? reason ?? label : null);
+  const badgeHeight = detail && ctx.expanded(turnOutcomeDetailId(data.turnId))
+    ? detailBandHeight(detail, badgeWidth, ctx)
+    : Math.min(40, measured.height);
+  const height = wrappedRowHeight([{ width: badgeWidth, height: badgeHeight }, ...actions.map(width => ({ width: Math.ceil(width), height: 28 }))], available, 8, 4);
+  return { label, reason, badgeWidth, badgeHeight, wrapped: wrapActions, height: Math.max(ROW_H, height + 4), detail };
 }
 
 export const turnOutcomeUnitDef = defineUnit<TurnOutcomeItem, { rowH: number }>({
   kind: 'turn-outcome',
-  // 上游把这条 lane 与上面那段字之间留了 `gap-3`（12px）—— 那正是它看起来「有呼吸」的来源，
-  // 而 lane 本身反倒是紧的。本仓这一份呼吸只能落在 margin 上（行高是常量、内部塞不下）：
-  // 8 + 行内 (32-28)/2 = 10px，取到 12 的同时不动 measure()。
+  // The outer margin leaves room for the preceding text without increasing row height.
+  // Upstream uses a 12 px gap. Keep that breathing room in the outer margin instead of changing the row's measured height.
   margin: { top: 8, bottom: 4 },
   vars: { rowH: ROW_H },
 
@@ -342,11 +307,7 @@ export const turnOutcomeUnitDef = defineUnit<TurnOutcomeItem, { rowH: number }>(
     const parts = () => badgeParts(props.data.outcome, translate);
     const detail = () => lane().detail;
     const [retryingJob, setRetryingJob] = createSignal<string | null>(null);
-    const retryablePhone = () => {
-      const outcome = props.data.outcome, go = commands().onRetryPhoneSession;
-      const target = outcome.kind === 'error' ? outcome.phoneInterruption : null;
-      return target?.retryable && go && commands().canRetryPhoneSession?.(target.jobId) !== false ? { jobId: target.jobId, go } : null;
-    };
+    const retryablePhone = () => phoneRetry(props.data.outcome, commands());
 
     /**
      * 两个门都得开：宿主接了回调 **且** 这一轮真有一条可还的用户指令。

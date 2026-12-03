@@ -86,7 +86,7 @@ export class BrowserTabResource implements TabResource {
           if (!page) return;
           const touched =
             event.update.kind === 'resync' ||
-            touchesPageAssets(page, event.update.changes.map((change) => change.path), true);
+            touchesPageAssets(page, event.update.changes.map((change) => change.path));
           if (touched) browserControlsRegistry.get(this.browserId)?.adapter?.reload();
         })
       : () => {};

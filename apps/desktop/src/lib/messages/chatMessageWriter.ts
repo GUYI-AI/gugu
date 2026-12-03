@@ -54,12 +54,11 @@ export async function writeIdempotentChatMessage(
     ? messageItemFromRow(row.message as RawMessageRow, input.senderUserId)
     : null
   if (!message || !row) throw new Error('send_message_with_overlays returned an unexpected row shape', { cause: { data } })
-  if (!('reactions' in row) || !('deliveries' in row) || !('delivery_blocks' in row)) {
+  const overlayFields = ['reactions', 'deliveries', 'delivery_blocks']
+  if (overlayFields.some(field => !(field in row))) {
     throw new Error('send_message_with_overlays result has no reactions / deliveries / delivery_blocks: the database is older than this client')
   }
-  if (!Array.isArray(row.reactions) || !Array.isArray(row.deliveries) || !Array.isArray(row.delivery_blocks)) {
-    throw new Error('send_message_with_overlays returned invalid message overlays')
-  }
+  if (overlayFields.some(field => !Array.isArray(row[field]))) throw new Error('send_message_with_overlays returned invalid message overlays')
   Object.assign(message, foldMessageOverlays([message.id], input.senderUserId, row as unknown as MessageOverlayRows).get(message.id))
   // gugu-dev#181 ⑨ a reply to an agent's question card is its answer (questionCardAnswer.ts). The reply is sent either way;
   // an answer that does not land leaves the card waiting, where the owner sees it.

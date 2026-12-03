@@ -2,7 +2,7 @@ import type { AgentDisplayStatus, GroupAgentItem, GroupCollabSnapshot, GroupMemb
 import type { DisplayIdentity } from '../lib/displayIdentity'
 import type { MemberProfileCardModel } from './MemberProfileCard'
 import type { Popover } from './ui/Popover'
-import { messageReferencedUserIds } from '../lib/messageReferencedUserIds'
+import { messageReferencedUserIds } from '../lib/messages/messageReferencedUserIds'
 
 export type MemberProfileSide = 'left' | 'right'
 

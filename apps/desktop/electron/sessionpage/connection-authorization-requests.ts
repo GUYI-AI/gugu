@@ -3,11 +3,7 @@ import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { atomicWriteText } from '@gugu/core/local/state/paths'
 
-/** A journal entry as read back: every field is compared before use. */
-interface StoredAuthorizationRequest { version?: unknown; ownerId?: unknown; deviceId?: unknown; operationId?: unknown; identityHash?: unknown; payload?: unknown; payloadHash?: unknown }
-
-/** Public metadata request bytes survive a lost native/cloud response. No
- * credentials enter this journal; re-reading a changed registry is not retry. */
+/** Journal only public request bytes so retries reuse the original metadata. */
 export function createConnectionAuthorizationRequests(input: { guguHome: string; ownerId: string; deviceId: string; assertCurrent(): Promise<void> }) {
   const key = createHash('sha256').update(JSON.stringify([input.ownerId,input.deviceId])).digest('hex')
   return async function request<T>(operationId: string,identity: unknown,build: () => Promise<T>): Promise<T> {
@@ -19,7 +15,7 @@ export function createConnectionAuthorizationRequests(input: { guguHome: string;
     try { stored = await readFile(path,'utf8') }
     catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error }
     if (stored !== undefined) {
-      const value: StoredAuthorizationRequest = JSON.parse(stored)
+      const value: Record<string, unknown> = JSON.parse(stored)
       if (value.version !== 1 || value.ownerId !== input.ownerId || value.deviceId !== input.deviceId || value.operationId !== operationId
         || value.identityHash !== identityHash || typeof value.payload !== 'string'
         || value.payloadHash !== createHash('sha256').update(value.payload).digest('hex')) throw new Error('CONNECTION_OPERATION_REUSED')

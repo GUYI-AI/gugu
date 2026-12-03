@@ -50,11 +50,11 @@ function RoomComposerControls({ chatId, topics, topicsReady, current, onPick, me
   const roomAgents = members.filter(member => member.type === 'agent' && member.membership !== 'former')
   const activityMs = useAgentActivityMs(roomAgents.map(agent => agent.id), identitiesById)
   const agents = roomAgentsByRecentActivity(roomAgents, activityMs)
-  const titleCount = roomSheetTitleCount(view, roster, agents, topicsReady, choices)
+  const titleCount = view === 'agents' ? (roster.ready ? agents.length : undefined) : (topicsReady ? choices.topics.length : undefined)
   const menu = phoneMenuBar('room', { topics: true, agents: true })
   const choose = (topic: TopicSummary | null) => {
     setView(null)
-    if ((topic?.chat_id ?? null) !== (current?.chatId ?? null)) onPick(topic)
+    if (topic?.chat_id !== current?.chatId) onPick(topic)
   }
   return <div className="gg-phone-room-controls" data-testid="phone-room-composer-controls">
     <PhoneComposerControlRow>
@@ -64,44 +64,25 @@ function RoomComposerControls({ chatId, topics, topicsReady, current, onPick, me
     </PhoneComposerControlRow>
     <PhoneComposerSheet open={view !== null} onClose={() => setView(null)} title={t(view ?? 'topics')} titleCount={titleCount} testId="phone-room-controls-sheet" className="gg-phone-room-sheet" anchor={view === 'agents' ? agentsButton : topicsButton}>
       {view === 'topics' ? <PhoneNavigationPicker key="topics" kind="topics" items={[null, ...choices.topics]} nameOf={topic => topic?.name ?? t('main')}>
-        {shown => renderRoomTopics(shown, choices, current, choose, t)}
+        {shown => <div role="radiogroup" aria-label={t('topics')}>
+          {shown.map(topic => topic ? <PhoneTopicPinRow key={topic.chat_id} topic={topic}>
+            <TopicChoice name={topic.name} calls={topic.calls} news={topic.news}
+              selected={topic.chat_id === current?.chatId} id={topic.chat_id} onClick={() => choose(topic)} />
+          </PhoneTopicPinRow>
+            : <TopicChoice key="main" name={t('main')} {...choices.main} selected={!current} main onClick={() => choose(null)} />)}
+        </div>}
       </PhoneNavigationPicker> : view === 'agents' ? <PhoneNavigationPicker key="agents" kind="agents" items={agents} nameOf={profile => profile.displayName}
         ready={roster.ready && !roster.failed && agents.length > 0}>
-        {shown => renderRoomAgents(shown, agents.length, { chatId, roster, userId, profileOpener, onOpenAgent }, () => setView(null), t)}
+        {shown => <>
+          {shown.map(profile => <RoomAgentChoice key={profile.id} profile={profile} userId={userId} opener={profileOpener}
+            onOpen={onOpenAgent ? target => { setView(null); if (!target.session || !openPhoneSidebarSession(target.session.sessionId, `chat:${chatId}`)) onOpenAgent(target) } : undefined} />)}
+          {roster.failed ? <div role="alert" className="gg-phone-room-empty">{t('failed')} <Button variant="ghost" size="sm" onClick={roster.retry}>{t('retry')}</Button></div>
+            : !roster.ready ? <p role="status" className="gg-phone-room-empty">{t('loading')}</p>
+              : agents.length === 0 && <p className="gg-phone-room-empty">{t('noAgents')}</p>}
+        </>}
       </PhoneNavigationPicker> : null}
     </PhoneComposerSheet>
   </div>
-}
-
-type RoomControlsTranslation = ReturnType<typeof useTranslation<'mobileRoomControls'>>['t']
-type RoomTopicChoices = ReturnType<typeof roomTopicChoices>
-
-function roomSheetTitleCount(view: 'topics' | 'agents' | null, roster: PhoneRoomComposerControlsProps['roster'],
-  agents: readonly MemberProfileCardModel[], topicsReady: boolean, choices: RoomTopicChoices): number | undefined {
-  return view === 'agents' ? (roster.ready ? agents.length : undefined) : (topicsReady ? choices.topics.length : undefined)
-}
-
-function renderRoomTopics(shown: readonly (RoomTopicChoices['topics'][number] | null)[], choices: RoomTopicChoices,
-  current: PhoneRoomComposerControlsProps['current'], choose: PhoneRoomComposerControlsProps['onPick'], t: RoomControlsTranslation) {
-  return <div role="radiogroup" aria-label={t('topics')}>
-    {shown.map(topic => topic ? <PhoneTopicPinRow key={topic.chat_id} topic={topic}>
-      <TopicChoice name={topic.name} calls={topic.calls} news={topic.news}
-        selected={topic.chat_id === current?.chatId} id={topic.chat_id} onClick={() => choose(topic)} />
-    </PhoneTopicPinRow>
-      : <TopicChoice key="main" name={t('main')} {...choices.main} selected={!current} main onClick={() => choose(null)} />)}
-  </div>
-}
-
-function renderRoomAgents(shown: readonly MemberProfileCardModel[], agentCount: number,
-  { chatId, roster, userId, profileOpener, onOpenAgent }: Pick<PhoneRoomComposerControlsProps, 'chatId' | 'roster' | 'userId' | 'profileOpener' | 'onOpenAgent'>,
-  close: () => void, t: RoomControlsTranslation) {
-  return <>
-    {shown.map(profile => <RoomAgentChoice key={profile.id} profile={profile} userId={userId} opener={profileOpener}
-      onOpen={onOpenAgent ? target => { close(); if (!target.session || !openPhoneSidebarSession(target.session.sessionId, `chat:${chatId}`)) onOpenAgent(target) } : undefined} />)}
-    {roster.failed ? <div role="alert" className="gg-phone-room-empty">{t('failed')} <Button variant="ghost" size="sm" onClick={roster.retry}>{t('retry')}</Button></div>
-      : !roster.ready ? <p role="status" className="gg-phone-room-empty">{t('loading')}</p>
-        : agentCount === 0 && <p className="gg-phone-room-empty">{t('noAgents')}</p>}
-  </>
 }
 
 function TopicChoice({ name, calls, news, selected, onClick, main = false, id }: {
@@ -138,6 +119,5 @@ function RoomAgentChoice({ profile, userId, opener, onOpen }: {
   if (entry === 'session' && session) return <Button {...props} onClick={() => onOpen?.({ id: profile.id,
     displayName: profile.displayName, avatar: profile.avatar, email: profile.email, bio: profile.bio ?? null, type: 'agent',
     session: { projectId: session.session.projectId, sessionId: session.session.conversationId } })}>{body}</Button>
-  return <Popover.Trigger handle={opener.handle} payload={{ member: profile }}
-    render={<Button {...props}>{body}</Button>} />
+  return <Popover.Trigger handle={opener.handle} payload={{ member: profile }} render={<Button {...props}>{body}</Button>} />
 }

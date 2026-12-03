@@ -76,7 +76,7 @@ function PromptRow({
 
 /** An App's prompt: edit the person's own version, hide it, or go back to the App's. One row for the library page and the App's settings page. */
 function AppPromptListRow({ prompt, actions, disabled }: { prompt: AppPromptRow; actions: PromptLibraryActions; disabled: boolean }) {
-  return <MultiLineListItem className="py-3"><AppPromptBody prompt={prompt} actions={actions} disabled={disabled} /></MultiLineListItem>;
+  return <MultiLineListItem><AppPromptBody prompt={prompt} actions={actions} disabled={disabled} /></MultiLineListItem>;
 }
 
 function AppPromptBody({ prompt, actions, disabled, actionsShown }: { prompt: AppPromptRow; actions: PromptLibraryActions; disabled: boolean; actionsShown?: boolean }) {
@@ -160,7 +160,7 @@ export const PromptLibraryView = observer(function PromptLibraryView() {
             <>
               <div className="px-3 pt-2 text-xs text-foreground-muted">{translate('chat.prompts')}</div>
               {filteredItems.map((prompt) => (
-                <MultiLineListItem key={prompt.id} className="py-3">
+                <MultiLineListItem key={prompt.id}>
                   <PromptRow
                     item={prompt}
                     disabled={isDisabled}

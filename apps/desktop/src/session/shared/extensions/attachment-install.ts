@@ -220,9 +220,10 @@ function consentPlanFor(installed: InstalledApp | undefined, publisher: string, 
 
 /** What the consent sheet says of a chat package (both hosts): who sent it, and what installed here it would replace. */
 export function attachmentSheetSource(publisherName: string | null | undefined, plan: AttachmentInstallPlan): AttachmentSheetSource {
+  const { replaces, over } = plan.kind === 'ask' ? plan : {};
   return {
     from: publisherName ?? '',
-    ...(plan.kind === 'ask' && plan.replaces !== undefined ? { replaces: plan.replaces } : {}),
-    ...(plan.kind === 'ask' && plan.over ? { over: plan.over } : {}),
+    ...(replaces !== undefined ? { replaces } : {}),
+    ...(over ? { over } : {}),
   };
 }

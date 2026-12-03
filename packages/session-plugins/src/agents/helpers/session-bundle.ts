@@ -52,6 +52,14 @@ export const UNVERIFIED_SESSION_BUNDLE_DELIVERY = {
   },
 } as const;
 
+export const UNVERIFIED_SESSION_BUNDLE_UNITS = {
+  mcp: UNVERIFIED_SESSION_BUNDLE_DELIVERY,
+  env: UNVERIFIED_SESSION_BUNDLE_DELIVERY,
+  model: UNVERIFIED_SESSION_BUNDLE_DELIVERY,
+  autonomy: UNVERIFIED_SESSION_BUNDLE_DELIVERY,
+  promptBlocks: UNVERIFIED_SESSION_BUNDLE_DELIVERY,
+} satisfies SessionBundleDescriptor['units'];
+
 function degraded(degradation: Degradation) {
   return { status: 'degraded' as const, reason: degradation };
 }

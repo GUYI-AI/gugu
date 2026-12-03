@@ -51,12 +51,12 @@ export type AgentFloodAdjustment = {
 export const topicService = {
   /** Archive as the signed-in human; the backend checks source-conversation authority. */
   async archiveTopic(chatId: string): Promise<void> {
-    const { data, error }: PostgrestSingleResponse<{ chat_id?: unknown; status?: unknown }> = await chatDb.rpc('archive_topic_as', {
+    const { data, error }: PostgrestSingleResponse<{ chat_id?: unknown; status?: unknown } | null> = await chatDb.rpc('archive_topic_as', {
       p_chat_id: chatId,
       p_as_user_id: await getCurrentAuthUserId(),
     })
     if (error) throw new Error(error.message)
-    if (data?.chat_id !== chatId || data?.status !== 'archived') {
+    if (data?.chat_id !== chatId || data.status !== 'archived') {
       throw new Error('archive_topic_as: database did not confirm topic deletion')
     }
   },
@@ -94,16 +94,15 @@ export const topicService = {
    * 给了 topicChatId 就只读那一条(不在这条线上、已归档或看不见 ⇒ 空)。
    */
   async listTopicsOfChat(sourceChatId: string, topicChatId?: string): Promise<TopicSummary[]> {
-    const { data, error }: PostgrestSingleResponse<unknown> = await chatDb.rpc('list_topics_of_chat', topicChatId
+    const { data, error }: PostgrestSingleResponse<RawTopicSummary[] | null> = await chatDb.rpc('list_topics_of_chat', topicChatId
       ? { p_source_chat_id: sourceChatId, p_topic_chat_id: topicChatId }
       : { p_source_chat_id: sourceChatId })
     if (error) throw new Error(error.message)
-    const rows: TopicSummary[] = []
-    for (const raw of (data ?? []) as RawTopicSummary[]) {
+    return (data ?? []).flatMap(raw => {
       const chatId = text(raw.chat_id)
       const sourceMessageId = text(raw.source_message_id)
-      if (!chatId || !sourceMessageId) continue
-      rows.push({
+      if (!chatId || !sourceMessageId) return []
+      return [{
         chat_id: chatId,
         name: text(raw.name) ?? i18n.t('topic.untitled', { ns: 'messaging' }),
         source_message_id: sourceMessageId,
@@ -112,9 +111,8 @@ export const topicService = {
         message_count: Number(raw.message_count ?? 0),
         participant_count: Number(raw.participant_count ?? 0),
         is_participant: raw.is_participant === true,
-      })
-    }
-    return rows
+      }]
+    })
   },
 
   /** 一条群里目前那条「自动转 passive」系统消息对应的台账(没有就是 null)。 */

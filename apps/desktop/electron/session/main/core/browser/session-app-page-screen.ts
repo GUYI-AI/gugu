@@ -1,7 +1,7 @@
 import type { ProjectionFrame, ProjectionHostPacket, ProjectionInput } from '@shared/extensions/projection-protocol';
 import { PROJECTION_FRAME_BYTES } from '@shared/extensions/projection-protocol';
 import type { SessionAppPageControl, SessionAppPageControlResult, SessionAppPageState } from '@shared/browser-session-app-page';
-import { AppProjections } from '../apps/app-projections';
+import { AppProjections } from '../app-pages/projection-resources';
 import type { SessionAppPageScreenTarget } from './server-session-browser';
 
 /**

@@ -2,7 +2,7 @@ import { reaction } from 'mobx';
 import {
   installSessionpageHistoryBridge,
   type SessionpageHistoryBridgeWindow,
-} from '@/lib/sessionpageHistoryBridge';
+} from '../../../lib/session/sessionpageHistoryBridge';
 import { navigateBack, navigateForward } from '@renderer/lib/components/nav-buttons';
 import { appState } from '@renderer/lib/stores/app-state';
 

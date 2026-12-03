@@ -1707,13 +1707,13 @@ describe('三态判决与失败面', () => {
     expect(isSaidInChat(new Error('never pulled'))).toBe(false)
   })
 
-  // #7685 额度/模型类失败是 agent 的状态位，❌ 聊天里的失败行；留成「没说」，由设备命令结果(reply_notice=context)带到界面。
+  // Approved v6: quota/model failures use the same persisted reply as the other service failures.
   it.each([
     "Internal error: You've hit your weekly limit; private trace x123",
     'insufficient_quota',
     'API Error: 400 Model private/deepseek is not available (request id: private-trace)',
     'Selected model is at capacity. Please try a different model.',
-  ])('keeps a quota or model failure out of the chat and leaves it unsaid: %s', async (reason) => {
+  ])('discloses a quota or model failure in the chat without replaying its accepted source: %s', async (reason) => {
     const cloud = seed()
     let fail!: (error: Error) => void
     const completion = new Promise<void>((_, reject) => { fail = reject })
@@ -1726,8 +1726,8 @@ describe('三态判决与失败面', () => {
     const settled = admitted.completion!.catch((error: unknown) => error)
     fail(new Error(reason))
     const thrown = await settled
-    expect(notices).toEqual([])
-    expect(isSaidInChat(thrown)).toBe(false)
+    expect(notices).toHaveLength(1)
+    expect(isSaidInChat(thrown)).toBe(true)
     expect((thrown as Error).message).toBe(reason)
     expect(cloud.markReadCalls).toHaveLength(1)
   })
@@ -1742,6 +1742,22 @@ describe('三态判决与失败面', () => {
     const admitted = await pullAgentInbox(AGENT, deps)
     expect(isSaidInChat(await admitted.completion!.catch((error: unknown) => error))).toBe(true)
     expect(notices).toEqual([expect.objectContaining({ reason: 'rateLimited' })])
+  })
+
+  it.each([{ named: null }, { named: [AGENT] }, { named: ['*'] }])('keeps the source reference and only addresses its explicitly named human author: $named', async ({ named }) => {
+    const cloud = seed()
+    cloud.rows[0]!.toUserIds = named ? [...named] : null
+    const notices: Array<Parameters<NonNullable<AgentInboxReaderDeps['postDisclosure']>>[0]> = []
+    const { deps } = makeDeps(cloud, {
+      inject: async () => ({ verdict: 'accepted', completion: Promise.reject(new Error('HTTP 429 too many requests')) }),
+      postDisclosure: async row => { notices.push(row) },
+    })
+    const admitted = await pullAgentInbox(AGENT, deps)
+    await admitted.completion!.catch(() => {})
+    expect(notices[0]!.sourceMessageIds).toEqual([cloud.rows[0]!.id])
+    expect(notices[0]!.notifyUserIds).toEqual(named ? [HUMAN] : [])
+    expect(cloud.markReadCalls).toHaveLength(1)
+    expect((await pullAgentInbox(AGENT, deps)).injected).toBe(0)
   })
 
   // Owner 11-30 (「失败不就是失败, 和有没有回复有毛线关系」): a turn that failed is said as failed in its chat, though the

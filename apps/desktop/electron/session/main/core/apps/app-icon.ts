@@ -1,7 +1,7 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { nativeImage } from 'electron';
-import { resolvesInside } from '@main/core/apps/path-containment';
+import { resolvesInside } from '@shared/extensions/path-containment';
 import { ICON_PIXELS, iconSizeRefusal, iconTypeRefusal } from '@shared/extensions/app-icon';
 
 /**

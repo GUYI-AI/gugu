@@ -23,7 +23,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { isProcessAlive, readProcCmdline } from './process-alive'
-import { quoteShellArg } from '../sessionpage/host-api/server'
+import { quoteShellArg } from '../foundation/shell-escape'
 import { EXIT_CONFIG, EXIT_RESTART, EXIT_SIGNED_OUT } from './server-exit'
 
 /** 守护进程发现锁被另一个活着的守护进程占着时的退出码:看门人见到它就收手。 */

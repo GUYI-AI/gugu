@@ -4,7 +4,7 @@ import type { ChatItem } from '@gugu/core/shared/types/chat'
 import { formatAttachmentSize, inferAttachmentKind } from '@gugu/core/shared/ui/attachmentModels'
 import { chatDisplayName, isRoomChat } from '@gugu/core/shared/ui/chatModels'
 import type { IncomingShare } from '../../platform/types'
-import { Avatar } from '../../components/Avatar'
+import { Avatar, type AvatarProps } from '../../components/Avatar'
 import { IconButton } from '../../components/ui/IconButton'
 import { ListRow } from '../../components/ui/ListRow'
 import { SearchField } from '../../components/ui/SearchField'
@@ -76,11 +76,7 @@ export function ShareIntakeContent({ share, onDone }: { share: IncomingShare; on
   }
 
   const sendTo = (chat: ChatItem) => {
-    const next = mergeShareIntoDraft(
-      { text: '', attachments: draftAttachments[chat.id] ?? [] },
-      share,
-      () => crypto.randomUUID(),
-    )
+    const next = mergeShareIntoDraft({ text: '', attachments: draftAttachments[chat.id] ?? [] }, share, () => crypto.randomUUID())
     if (next.text) writeDraft(chat.id, { at: 'end', text: next.text })
     setDraftAttachments(chat.id, next.attachments)
     // 与点通知进会话同一条路:选中、切到对话、手机壳下钻到会话页、聚焦输入框。
@@ -118,7 +114,13 @@ export function ShareIntakeContent({ share, onDone }: { share: IncomingShare; on
               <div className="gg-si-empty">{query.trim() ? t('shareIntake.noResults') : t('shareIntake.noChats')}</div>
             )}
             {targets.map((chat) => {
-              const identity = identitiesById[chat.peer_user_id ?? '']
+              const peer = chat.peer_user_id ?? ''
+              const identity = identitiesById[peer]
+              const name = displayName(chat)
+              // @@@2470: rooms key their group avatar by chat id, as in the forward picker.
+              const avatar: Pick<AvatarProps, 'avatarUrl' | 'seed' | 'variant'> = isRoomChat(chat.kind)
+                ? { avatarUrl: chat.avatar, seed: chat.id, variant: 'group' }
+                : { avatarUrl: identity?.avatar, seed: chat.peer_user_id ?? undefined, variant: 'default' }
               return (
                 <ListRow
                   key={chat.id}
@@ -128,18 +130,8 @@ export function ShareIntakeContent({ share, onDone }: { share: IncomingShare; on
                   mobile
                   onClick={() => sendTo(chat)}
                   onKeyDown={(event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); sendTo(chat) } }}
-                  // @@@2470 群没有 peer_user_id:要标 variant='group',口径同 ChatListPanel / ForwardMessageDialog。
-                  leading={
-                    <Avatar
-                      name={displayName(chat)}
-                      avatarUrl={isRoomChat(chat.kind) ? chat.avatar : identity?.avatar}
-                      seed={isRoomChat(chat.kind) ? chat.id : chat.peer_user_id ?? undefined}
-                      size="sm"
-                      isAgent={identity?.type === 'agent'}
-                      variant={isRoomChat(chat.kind) ? 'group' : 'default'}
-                    />
-                  }
-                  title={displayName(chat)}
+                  leading={<Avatar {...avatar} name={name} size="sm" isAgent={identity?.type === 'agent'} />}
+                  title={name}
                 />
               )
             })}

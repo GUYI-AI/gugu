@@ -54,23 +54,21 @@ export class OptimisticLiveModel<Group extends LiveModelDef> {
   readonly ready: Promise<void>;
 
   private readonly lease: PendingLease<ReplicaInstance<Group>>;
-  private readonly binding: Promise<ReplicaInstance<Group>>;
   private readonly cells: MemberCells<Group>;
   private readonly unsubscribes: Unsubscribe[] = [];
 
   constructor(
-    private readonly group: Group,
+    group: Group,
     key: LiveModelKey<Group>,
     replica: LiveModelReplica<Group>
   ) {
     makeObservable(this, { isPending: computed });
-
     this.cells = createCells(group);
     this.values = createValues(this.cells);
     this.lease = replica.acquire(key);
-    this.binding = this.lease.ready();
-    this.ready = this.binding.then((binding) => this.bindAuthoritativeState(binding));
-    this.mutations = createMutations(group, this.binding, this.cells, key);
+    const binding = this.lease.ready();
+    this.ready = binding.then((instance) => this.bindAuthoritativeState(instance));
+    this.mutations = createMutations(group, binding, this.cells, key);
   }
 
   get isPending(): boolean {
@@ -86,13 +84,8 @@ export class OptimisticLiveModel<Group extends LiveModelDef> {
     await binding.ready;
     for (const [name, state] of Object.entries<MemberState<Group>>(binding.states)) {
       const cell = this.cells[name as keyof LiveModelStates<Group>];
-      if (!cell) continue;
       cell.onAuthoritative(state.current(), { kind: 'seed' });
-      this.unsubscribes.push(
-        state.onChange((value: unknown, meta: LiveChangeMeta) => {
-          cell.onAuthoritative(value as never, meta);
-        })
-      );
+      this.unsubscribes.push(state.onChange((value: unknown, meta: LiveChangeMeta) => cell.onAuthoritative(value as never, meta)));
     }
   }
 }
@@ -169,8 +162,7 @@ class OverlayLiveModelMutationContext<
 
   commit(cells: MemberCells<Group>): void {
     for (const [name, recipes] of this.recipes) {
-      const cell = cells[name];
-      cell?.addRecipes(this.mutationId, recipes as never);
+      cells[name].addRecipes(this.mutationId, recipes as never);
     }
   }
 }

@@ -21,8 +21,8 @@ import { bindAppPageZoom } from '@/components/preview/file-content-zoom';
 import { clippedElementBox, elementBox, isElementVisible, type ElementBox as Box } from '@/lib/elementVisibility';
 import { readSelfIdentityBridge } from '@/lib/selfIdentityBridge';
 import { useTheme } from '@/store/theme';
-import { widgetSnapshotWebP, widgetSnapshots, widgetWidthBucket } from '@/lib/widgetSnapshots';
-import { widgetSnapshot, widgetSnapshotDataUrl } from '@/lib/widgetSnapshot';
+import { widgetSnapshotWebP, widgetSnapshots, widgetWidthBucket } from '@/lib/messages/widgetSnapshots';
+import { widgetSnapshot, widgetSnapshotDataUrl } from '../../../../lib/messages/widgetSnapshot';
 import { PageLoading } from '@/lib/loading/PageLoading';
 
 /**

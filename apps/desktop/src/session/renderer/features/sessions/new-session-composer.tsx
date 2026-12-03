@@ -114,7 +114,6 @@ const NewSessionComposerReady = observer(function NewSessionComposerReady({
     projectId,
     workspaceId ?? repositoryWorkspaceId,
     undefined,
-    null,
     // 这个页面只有一个输入框、没有任务名输入 → 名字必须自己生成,不能受 autoGenerateName 设置摆布。
     // runInProjectDir: 会话直接跑在项目目录,不额外开 worktree(owner 定调:session 就是 task)。
     { requireGeneratedName: true, runInProjectDir: true }

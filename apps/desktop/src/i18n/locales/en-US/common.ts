@@ -14,16 +14,9 @@ export default {
     "naming": "Generating name…"
   },
   "needsYou": {
-    "title": "Needs you",
-    "waitingTasks": "Agents waiting for you",
-    "count": "Needs you · {{count}}",
-    "loading": "Reading the request…",
-    "sourceTask": "From agent · {{title}}"
+    "title": "Needs you"
   },
   "actions": {
-    "copiedAgentId": "Agent ID copied",
-    "copiedGuguNumber": "Gugu ID copied",
-    "copiedLink": "Link copied",
     "copy": "Copy",
     "copyFailed": "Could not copy"
   },
@@ -95,23 +88,15 @@ export default {
     "makePublicFailed": "Could not make the agent public",
     "title": "Share Agent"
   },
-  "brand": {
-    "documentTitle": "Gugu"
-  },
   "dialog": {
     "close": "Close dialog",
     "label": "Dialog"
   },
   "errors": {
-    "offline": "Could not connect. Check your network and try again.",
-    "operationFailed": "The operation failed. Try again later.",
-    "permissionDenied": "You do not have permission to do this."
+    "offline": "Could not connect. Check your network and try again."
   },
   "locale": {
-    "enUS": "English",
-    "label": "Language",
-    "system": "System default",
-    "zhCN": "简体中文"
+    "label": "Language"
   },
   "relativeTime": {
     "daysAgo": "{{count}} days ago",

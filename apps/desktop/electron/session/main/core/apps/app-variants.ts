@@ -3,10 +3,9 @@ import { createHash } from 'node:crypto';
 import { forkBehind } from '@shared/extensions/variants';
 import type { HandedConsent } from '@shared/extensions/install-consent-flow';
 import { agreeThenInstall } from '@shared/extensions/install-consent-flow';
-import { requestAppInstallConsent } from './app-bridge-relay';
+import { announceInstalledChanged, requestAppInstallConsent } from './app-bridge-relay';
 import { appsService } from './apps-root';
 import { cloudAppMarket } from './market-catalog-root';
-import { announceInstalledChanged } from './app-bridge-relay';
 import { installPlan } from './install-plan';
 import { installPrepared, type InstallDependencies } from './install-prepared';
 
@@ -79,15 +78,14 @@ export async function removeAppVariant(id: string, name: string, consent?: Hande
     () => (dependencies.requestInstallConsent ?? requestAppInstallConsent)({ ...ask, sourceDir: service.variantDirectory(id, name) }),
     async () => {
       if (fingerprint() !== ask.manifestDigest) throw new Error('This fork changed while awaiting confirmation; read it and ask again.');
-      if (prepared) {
-        try {
+      let result;
+      try {
+        if (prepared) {
           const switched = await switchAppVariant(id, 'upstream', { kind: 'given', digest: prepared.manifestDigest }, dependencies);
           if (!switched.installed) return { removed: false as const, active: service.variants(id).active, outcome: switched.outcome };
-        } catch (error) { return { removed: false as const, active: service.variants(id).active, error: String(error) }; }
-      }
-      let result;
-      try { result = service.removeVariant(id, name); }
-      catch (error) { return { removed: false as const, active: service.variants(id).active, error: String(error) }; }
+        }
+        result = service.removeVariant(id, name);
+      } catch (error) { return { removed: false as const, active: service.variants(id).active, error: String(error) }; }
       const announced = await announceInstalledChanged(dependencies.notifyInstalledChanged);
       return { ...result, active: service.variants(id).active, announced };
     });
