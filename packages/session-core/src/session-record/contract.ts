@@ -378,12 +378,6 @@ export const TIMELINE_SUBAGENT_STEPS = 200;
 
 /** 整份快照：从最新往回取 `limit` 轮。 */
 /**
- * What the agent's runtime itself says about the session now (ACP), so a reader never guesses it from the turns: a
- * record without turn ends keeps its last turn open, and a turn left open by a process that is gone still reads as running.
- * Absent: a host before this field, or a session no runtime reports on (terminal harnesses, a runtime not attached yet);
- * a reader then reads the turns as before. Every snapshot and batch carries it whole.
- */
-/**
  * A runtime failure as the timeline carries it: its kind and its words, as the runtime said them. A start failure's
  * cause keeps its name, message and code but not its `stack` or `data`: diagnostics stay on the session's own failure
  * path (the session life view, logs), and the timeline is pushed to every reader of the session.
@@ -393,6 +387,12 @@ export type TimelineFailure =
   | { kind: 'start-failed'; message: string; error: { type: StartFailure['error']['type']; message?: string; cause?: { name: string; message: string; code?: number | string } } };
 type StartFailure = Extract<SessionFailure, { kind: 'start-failed' }>;
 
+/**
+ * What the agent's runtime itself says about the session now (ACP), so a reader never guesses it from the turns: a
+ * record without turn ends keeps its last turn open, and a turn left open by a process that is gone still reads as running.
+ * Absent: a host before this field, or a session no runtime reports on (terminal harnesses, a runtime not attached yet);
+ * a reader then reads the turns as before. Every snapshot and batch carries it whole.
+ */
 export type TimelineRuntime = {
   lifecycle: SessionLifecycle;
   /** What ended it when `lifecycle` is `lost`, as a summary (`TimelineFailure`). */
@@ -590,8 +590,8 @@ export interface SessionTimeline {
    */
   syncActiveTurn(turn: TranscriptTurn | null): void;
   /**
-   * The runtime's own state of this session (`TimelineRuntime` without `activeTurnId`, which comes from `syncActiveTurn`);
-   * null when no runtime reports on it.
+   * The runtime's own state of this session (`RuntimeReading`; its running turn comes from `syncActiveTurn`), null when
+   * no runtime reports on it. The timeline keeps the failure's summary (`TimelineFailure`).
    */
   syncRuntime(state: RuntimeReading | null): void;
 
