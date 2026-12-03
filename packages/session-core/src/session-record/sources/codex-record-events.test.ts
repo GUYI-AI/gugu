@@ -1,6 +1,6 @@
-import { appendFile, mkdir, mkdtemp, open, rename, rm, writeFile } from 'node:fs/promises';
+import { appendFile, mkdir, mkdtemp, open, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { dirname, join, relative, sep } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { awaitFact, awaitPending } from '../../../../../tests/support/awaitFact';
 import { SessionRecordNotFoundError } from './shared';
@@ -8,8 +8,13 @@ import type { TranscriptTurn } from '../../acp/models/turns/turn';
 import { createCodexJsonlSource } from './codex-jsonl';
 import { createSessionTimeline } from '../timeline';
 import { HOST_PROMPT_HASH, sentPromptDigest } from '../../acp/native-prompt';
+import type { WatchEvent } from '../../services/fs-watch/api';
 
-const directoryDelivery = vi.hoisted(() => ({ enabled: true }));
+/** `enabled: false` holds back what the OS reports; `watches` keeps each directory watch's own delivery for a case to drive. */
+const directoryDelivery = vi.hoisted(() => ({
+  enabled: true,
+  watches: [] as Array<{ root: string; deliver: (events: WatchEvent[]) => void }>,
+}));
 vi.mock('../../services/fs-watch/impl/directory-watch', async (load) => {
   const { DirectoryWatch } = await load<typeof import('../../services/fs-watch/impl/directory-watch')>();
   return {
@@ -17,6 +22,7 @@ vi.mock('../../services/fs-watch/impl/directory-watch', async (load) => {
       constructor(...[root, deliver, resync, onError, recover]: ConstructorParameters<typeof DirectoryWatch>) {
         super(root, events => { if (directoryDelivery.enabled) deliver(events); },
           () => { if (directoryDelivery.enabled) resync(); }, onError, recover);
+        directoryDelivery.watches.push({ root, deliver });
       }
     },
   };
@@ -42,7 +48,7 @@ const turnLines = (id: string, prompt: string, ...replies: string[]) => line('ev
   + line('event_msg', { type: 'task_complete', turn_id: id });
 const cleanups: Array<() => void | Promise<void>> = [];
 afterEach(async () => {
-  vi.useRealTimers(); directoryDelivery.enabled = true;
+  vi.useRealTimers(); directoryDelivery.enabled = true; directoryDelivery.watches.length = 0;
   while (cleanups.length) await cleanups.pop()!();
 });
 async function setup(missing = false) {
@@ -84,15 +90,24 @@ async function awaitingTimeline(s: Awaited<ReturnType<typeof setup>>, sessionId:
 
 describe('a Codex record not written yet', () => {
   it('opens its timeline with no entries, and reads the record when a directory notification says it is there', async () => {
+    // The case sends the notification itself. A real one can be lost on macOS under load: node's directory watches
+    // share one FSEvents stream that is rebuilt whenever a watch is added, which happens here right as the record's
+    // directories appear; the case then waited for it forever (mac1, 12-01). The watches themselves stay real.
+    directoryDelivery.enabled = false;
     const s = await setup(true);
-    const staged = await setup(true);
-    await staged.create(meta + turnLines('turn', 'Say hello.', '文件事件'));
     const poll = vi.spyOn(globalThis, 'setInterval');
     cleanups.push(() => poll.mockRestore());
-    const { timeline, shows } = await awaitingTimeline(s, 'codex-awaited');
-    expect(timeline.getSnapshot().turns).toEqual([]);
-    // Publish the complete subtree in one operation so the existing ancestor watch can see it.
-    await rename(dirname(staged.root), dirname(s.root));
+    const { shows } = await awaitingTimeline(s, 'codex-awaited');
+    await s.create(meta + turnLines('turn', 'Say hello.', '文件事件'));
+    // What each watched directory on the way to the record reports: its new child (DirectoryWatch's `create`).
+    let notified = 0;
+    for (const { root, deliver } of directoryDelivery.watches) {
+      const below = relative(root, s.file);
+      if (!below || below.startsWith('..')) continue;
+      deliver([{ kind: 'create', path: join(root, below.split(sep)[0]!) }]);
+      notified += 1;
+    }
+    expect(notified).toBeGreaterThan(0);
     await shows('the record read after its file was created', [['Say hello.', '文件事件']]);
     // The timeline's own housekeeping interval aside, nothing here runs on a clock.
     expect(poll.mock.calls.filter(([, ms]) => ms !== 60_000)).toEqual([]);
