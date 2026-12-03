@@ -9,7 +9,6 @@ export interface ImChatAccess {
   ownMember?: boolean
   membershipRevoked?: boolean
   archived?: boolean
-  clearedAt?: string | null
   /** My view of the conversation's version (open_chat's view_v); a change drops its stored rows and coverage. */
   viewV?: number
 }

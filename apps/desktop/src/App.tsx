@@ -24,7 +24,6 @@ import { FirstRunGate } from './components/firstRun/FirstRunGate'
 import { ShellErrorBoundary } from './components/ShellErrorBoundary'
 import { ReleaseNotesOpener } from './components/ReleaseNotesOpener'
 import { AppModalHost } from './components/appModal/AppModalHost'
-import { ConversationDeleteConfirmationHost } from './components/chat/ConversationDeleteConfirmationHost'
 import { ContentContextMenuHost } from './components/ContentContextMenuHost'
 import { ThemeProvider } from './store/theme'
 import { rendererCommandEventName } from '../shared/renderer-command-protocol'
@@ -96,7 +95,6 @@ function AuthenticatedProduct({ user }: { user: AuthUser }) {
         <AndroidChatBackgroundWatch active={effectsActive} />
         <ReleaseNotesOpener />
         <AppModalHost />
-        <ConversationDeleteConfirmationHost />
       </ImagePreviewProvider>
     </ChatProvider>
   )

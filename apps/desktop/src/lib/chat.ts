@@ -66,7 +66,6 @@ import { readGroupMemberIdentities } from './chatGroupIdentity'
 import { requireThreadCapableChat } from './chatThreadGate'
 import { addGroupAgent, type GroupAgentJoinOutcome, groupJoinError, listMyAgentJoinRequests } from './groupAgentJoinService'
 import { currentGroupAdmin } from './groupAdmin'
-import { hideListedConversation } from './hideListedConversation'
 export type {
   MessageOverlay,
 } from './chatMessageRevalidation'
@@ -441,13 +440,6 @@ export const chatService = {
     }
   },
 
-  async clearMessagesForMe(chatId: string): Promise<void> {
-    const { error } = await chatDb.rpc('clear_messages_for_me', {
-      p_chat_id: chatId
-    })
-    if (error) throw new Error(error.message)
-  },
-
   async setChatPinned(chatId: string, userId: string, pinned: boolean): Promise<void> {
     const { error } = await chatDb
       .from('chat_members')
@@ -789,8 +781,7 @@ export const chatService = {
     return createGroupWithInvitations(chatDb, name, creatorId, await getCurrentAuthUserId(), identities, groupPrompt)
   },
 
-  hideConversation: hideListedConversation,
-  /** Archive the group globally; personal list removal uses hideConversation. */
+  /** Archive the group globally; hiding a row is local to the device (useLocalConversationHiding). */
   async archiveChat(chatId: string) { await (await currentGroupAdmin()).archive(chatId) },
 
   /**

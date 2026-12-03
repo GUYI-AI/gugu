@@ -1,6 +1,3 @@
-import type { PersonalConversationHiding } from '../../lib/hideListedConversation'
-import { currentAuthSessionSignal } from '../../lib/authSessionLoss'
-import { showConversationHideNotice } from '../../lib/conversationHideNotice'
 import { chatDisplayName } from '@gugu/core/shared/ui/chatModels'
 import type { ChatItem, NotificationLevel } from '@gugu/core/shared/types/chat'
 import { useTranslation } from 'react-i18next'
@@ -12,7 +9,6 @@ import { useMarkChatsRead } from '../../hooks/useMarkChatsRead'
 import { chatsInReadScope, conversationCanHide, hasUnreadInRows, personalConversationMenu, type PersonalConversationAction } from '@renderer/lib/conversation-row-menu'
 import { directoryRows, useDirectoryDevices, useLiveDeviceSessions } from '../../session/renderer/lib/remote-sessions/session-directory'
 import { nativeUnreadTargets } from '../../lib/nativeUnreadTargets'
-import { confirmDeleteConversation } from '../../lib/confirmDeleteConversation'
 import { confirmOwnedAgentArchive } from '../../lib/archiveOwnedAgent'
 import { rendererLogger } from '../../lib/log'
 import { messageForUser } from '../../lib/userFacingError'
@@ -36,12 +32,12 @@ type ChatRowContextMenuProps = {
   /** Given only where the conversation can open in a window of its own (desktop): the menu offers 在新窗口打开. */
   onOpenInWindow?: () => void
   onSetNotificationLevel: (level: NotificationLevel) => void
-  onHide: () => Promise<PersonalConversationHiding | undefined>
+  onHide: () => void
 }
 
 /** A chat-list row's menu (desktop right-click, phone long-press). Explicit hide callback prevents a personal menu from accidentally invoking group archival. */
 export function ChatRowContextMenu({ chat, onPin, onUnpinFromSidebar, onLeaveSplit, onOpenInWindow, onSetNotificationLevel, onHide, ...menu }: ChatRowContextMenuProps) {
-  const { chats, identitiesById, clearConversation, undoConversationHide } = useChatStore('chats', 'identitiesById', 'clearConversation', 'undoConversationHide')
+  const { chats, identitiesById } = useChatStore('chats', 'identitiesById')
   const nativeRows = directoryRows(useDirectoryDevices(), useLiveDeviceSessions())
   const { user } = useAuth()
   const { removeOwnedAgent, updateAgentProfile } = useContactsStore()
@@ -61,13 +57,8 @@ export function ChatRowContextMenu({ chat, onPin, onUnpinFromSidebar, onLeaveSpl
     else if (action === 'leave-split') onLeaveSplit!()
     else if (action === 'open-window') onOpenInWindow!()
     else if (action === 'notifications') onSetNotificationLevel(chat.notification_level === 'none' ? 'all' : 'none')
-    else if (action === 'hide-chat') {
-      const boundary = currentAuthSessionSignal()
-      void onHide().then(receipt => {
-        if (receipt && user) showConversationHideNotice({ accountId: user.id, name, receipt, boundary,
-          undo: () => undoConversationHide(chat.id, receipt.operation_id) })
-      }).catch((error: unknown) => toast(t('chatList.hideFailed'), 'error', messageForUser(error)))
-    } else if (action === 'rename-agent' && ownedAgent) showModal('renameSessionModal', {
+    else if (action === 'hide-chat') onHide()
+    else if (action === 'rename-agent' && ownedAgent) showModal('renameSessionModal', {
       sessionId: '',
       currentTitle: ownedAgent.display_name,
       rename: (name) => updateAgentProfile(ownedAgent.id, { name }),
@@ -84,12 +75,11 @@ export function ChatRowContextMenu({ chat, onPin, onUnpinFromSidebar, onLeaveSpl
         log.error({ error: String(error), chatId: chat.id }, 'archive agent failed')
         toast(t('toast.deleteAgentFailed', { ns: 'contacts' }), 'error', messageForUser(error))
       })
-    } else if (action === 'delete-chat') void confirmDeleteConversation({ name, clear: () => clearConversation(chat.id) })
-      .catch((error: unknown) => toast(t('chatList.deleteFailed'), 'error', messageForUser(error)))
+    }
   }
   const state = {
-    canDelete: conversationCanHide(chat.kind), pinned: chat.is_pinned, pinnedToSidebar: onUnpinFromSidebar !== undefined,
-    notificationsMuted: chat.notification_level === 'none', agent, canRenameAgent: ownedAgent !== undefined, canArchive,
+    canHide: conversationCanHide(chat.kind), pinned: chat.is_pinned, pinnedToSidebar: onUnpinFromSidebar !== undefined,
+    notificationsMuted: chat.notification_level === 'none', canRenameAgent: ownedAgent !== undefined, canArchive,
     hasUnread: hasUnreadInRows(scope) || nativeUnreadTargets(nativeRows, scope, false).length > 0,
     inSplit: onLeaveSplit !== undefined, canOpenWindow: onOpenInWindow !== undefined,
   }

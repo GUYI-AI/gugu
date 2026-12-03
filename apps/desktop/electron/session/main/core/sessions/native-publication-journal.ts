@@ -83,10 +83,3 @@ export function onNativePublicationQueued(listener: () => void): () => void {
   listeners.add(listener);
   return () => { listeners.delete(listener); };
 }
-
-export function nativeHistoryFloorCache(ownerUserId: string, sessionId: string): { floor: string | null } | undefined {
-  return readPublicationValue(`native-history-floor:${JSON.stringify([ownerUserId, sessionId])}`, db);
-}
-export function saveNativeHistoryFloor(ownerUserId: string, sessionId: string, floor: string | null): void {
-  writePublicationValue(`native-history-floor:${JSON.stringify([ownerUserId, sessionId])}`, { floor }, db);
-}
