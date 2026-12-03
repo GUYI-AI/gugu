@@ -20,8 +20,11 @@ interface DatabaseClient {
   query<Row = Record<string, unknown>>(sql: string, values?: unknown[]): Promise<{ rows: Row[]; fields: Array<{ name: string }> }>
 }
 const { Client } = createRequire(import.meta.url)('pg') as {
-  Client: new (config: { connectionString: string }) => DatabaseClient
+  Client: new (config: { connectionString: string; types: { getTypeParser: (oid: number) => (value: string) => unknown } }) => DatabaseClient
 }
+const { getTypeParser } = createRequire(import.meta.url)('pg').types as { getTypeParser: (oid: number) => (value: string) => unknown }
+// Timestamps stay the text PostgREST answers with (a stamp is an opaque string handed back as given), not a JS Date.
+const TIMESTAMPTZ = 1184
 const connectionString = (process.env.GUGU_INTEGRATION_DATABASE_URL ?? '').trim()
 let db: DatabaseClient
 beforeAll(async () => {
@@ -30,7 +33,7 @@ beforeAll(async () => {
     || !['127.0.0.1', 'localhost', '[::1]'].includes(target.hostname)) {
     throw new Error('workspaceAgentScope6492 requires loopback PostgreSQL')
   }
-  db = new Client({ connectionString })
+  db = new Client({ connectionString, types: { getTypeParser: (oid) => (oid === TIMESTAMPTZ ? (value: string) => value : getTypeParser(oid)) } })
   await db.connect()
 })
 afterAll(async () => { await db?.end() })

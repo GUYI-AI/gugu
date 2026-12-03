@@ -40,7 +40,7 @@ describe('task input custody from the real write receipts', () => {
 
   it('retains the side chat receipt only for its original input and steering mode', () => {
     const forkId = 'side-chat';
-    const file = { itemId: 'd01ce639-d1ab-4880-b578-c9cba0ff31d8', version: 1, name: 'a.txt', mimeType: 'text/plain', sizeBytes: 4 };
+    const file = { itemId: 'd01ce639-d1ab-4880-b578-c9cba0ff31d8', name: 'a.txt', mimeType: 'text/plain', sizeBytes: 4, promptText: 'a.txt' };
     openRuntimeFork({ forkId, parentId: 's', forkFromProviderSessionId: 'provider-parent' });
     try {
       forkStore.enqueue({ sessionId: forkId, messageId: 'fork-input', text: '  original  ', kind: 'ordinary',
@@ -49,7 +49,7 @@ describe('task input custody from the real write receipts', () => {
       expect(readAcceptedMessage(replay.clientMessageId)).toBeUndefined();
       expect(priorInputAdmission(replay)).toBe('accepted');
       expect(priorInputAdmission({ ...replay, steerIfBusy: undefined })).toBe('uncertain');
-      expect(priorInputAdmission({ ...replay, files: [{ ...file, version: 2 }] })).toBe('uncertain');
+      expect(priorInputAdmission({ ...replay, files: [{ ...file, itemId: 'b7c2a0f4-5a51-4d8e-9a43-2f6b6f0e1c11' }] })).toBe('uncertain');
     } finally { forkStore.remove(forkId); }
   });
 
