@@ -1,0 +1,69 @@
+import { noopLogger } from '@gugu/session-shared/logger';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { openFixture } from '@tooling/utils/db';
+import type { AppDb } from '@main/db/client';
+import type { Gen, StageName, StageOut } from '@gugu/core/local/session-life/types';
+import type { LifeView } from '@shared/core/sessions/session-life';
+import type { LegAdapter, LegStartStep } from './session-life-adapter';
+import { SessionLife } from './session-life';
+
+const mocks = vi.hoisted(() => ({ db: undefined as AppDb | undefined }));
+vi.mock('@main/db/client', () => ({ get db() { if (!mocks.db) throw new Error('Missing fixture'); return mocks.db; } }));
+import { lifeStore } from './session-pending';
+
+let fixture: Awaited<ReturnType<typeof openFixture>>;
+beforeEach(async () => {
+  fixture = await openFixture('empty'); mocks.db = fixture.db;
+  fixture.sqlite.exec("INSERT INTO projects(id,name,path) VALUES ('p','P','/repo'); INSERT INTO sessions(id,project_id,title) VALUES ('s','p','S')");
+});
+afterEach(() => { fixture.close(); mocks.db = undefined; });
+
+/** The `channel` stage waits until the test opens it; the leg reports its steps through `report`. */
+function rig() {
+  const channel = Promise.withResolvers<void>();
+  let report: ((step: LegStartStep | null) => void) | null = null;
+  const unsubscribed = vi.fn();
+  const published: LifeView[] = [];
+  const owner = new SessionLife({ logger: noopLogger, sessions: () => ['s'], store: () => lifeStore,
+    adapter: () => ({ leg: 'acp', timing: 'next-tool-call',
+      async run<K extends StageName>(at: K, _have: unknown, ctx: { gen: Gen }): Promise<StageOut[K]> {
+        if (at === 'channel') await channel.promise;
+        return (at === 'identity' ? { kind: 'bound', agentUserId: 'agent' }
+          : at === 'channel' ? { gen: ctx.gen, timing: 'next-tool-call', nativeSession: null }
+            : { at, gen: ctx.gen }) as StageOut[K];
+      },
+      dispatch: async () => ({ result: 'accepted', nativeReceiptId: 'native' }),
+      teardown: async () => {},
+      onExit: () => () => {},
+      onStartStep: (cb) => { report = cb; return unsubscribed; } } satisfies LegAdapter),
+    forks: () => [], allForks: () => [], parentOf: () => null, ownedBy: async () => true,
+    markRead: async () => {}, reportFailure: async () => {}, publish: view => published.push(view), removed: () => {}, failed: vi.fn(), now: Date.now });
+  return { owner, channel, published, unsubscribed, report: (step: LegStartStep | null) => report?.(step), subscribed: () => report !== null };
+}
+
+it('shows the step the leg reports inside channel, and drops it once the session is ready', async () => {
+  const r = rig(); await r.owner.signIn('A');
+  r.owner.enqueue({ sessionId: 's', messageId: 'm', text: 'hi', kind: 'ordinary' });
+  await vi.waitFor(() => expect(r.owner.read('s').stage?.at).toBe('channel'));
+  expect(r.subscribed()).toBe(true);
+  expect(r.owner.read('s').stage?.step).toBeNull();
+
+  r.report({ at: 'starting-engine', since: 1000 });
+  expect(r.owner.read('s').stage?.step).toEqual({ at: 'starting-engine', since: 1000 });
+  expect(r.owner.status('s').stage?.step).toEqual({ at: 'starting-engine', since: 1000 });
+  expect(r.published.at(-1)?.stage?.step).toEqual({ at: 'starting-engine', since: 1000 });
+
+  r.report({ at: 'opening-session', since: 2000 });
+  expect(r.published.at(-1)?.stage?.step).toEqual({ at: 'opening-session', since: 2000 });
+
+  r.channel.resolve();
+  await r.owner.quiescent('s');
+  expect(r.owner.read('s').kind).toBe('ready');
+  expect(r.owner.read('s').stage).toBeNull();
+  // A late report after ready changes nothing.
+  const count = r.published.length;
+  r.report({ at: 'opening-session', since: 3000 });
+  expect(r.published.length).toBe(count);
+  await r.owner.signOut();
+  expect(r.unsubscribed).toHaveBeenCalled();
+});

@@ -1,5 +1,6 @@
 import type { Hold, Receipt, SerializedError, StageName } from '@gugu/core/local/session-life/types';
 import type { AgentStatus } from '@gugu/core/shared/agentStatus';
+import type { AcpStartStage } from '@gugu/session-core/acp';
 
 /** A start the ACP runtime refused: the failure cause carries its AcpRuntimeError as JSON `data`. */
 export const ACP_START_FAILED = 'AcpStartFailed';
@@ -18,7 +19,12 @@ export interface LifeView {
   readonly sessionId: string;
   readonly version: number;
   readonly kind: 'dormant' | 'starting' | 'ready' | 'stopping' | 'failed' | 'archived';
-  readonly stage: { readonly at: StageName; readonly index: number; readonly total: 7; readonly since: number } | null;
+  /**
+   * step: inside `channel`, the step the engine runtime reports it is on (its summary's `startProgress`), since when.
+   * null = none reported for this stage yet; absent on older hosts.
+   */
+  readonly stage: { readonly at: StageName; readonly index: number; readonly total: 7; readonly since: number;
+    readonly step?: { readonly at: AcpStartStage; readonly since: number } | null } | null;
   readonly pending: {
     readonly count: number;
     /** kind: who wrote the row (the person's own input is ordinary / session-direct; inbox-batch is the agent's mail). */

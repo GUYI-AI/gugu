@@ -9,7 +9,7 @@ import type {
 } from '@gugu/core/local/session-life/types';
 import type { Logger } from '@gugu/session-shared/logger';
 import type { LifeStatus, LifeView, NativeInputRetryOptions, NativeInputRetryResult } from '@shared/core/sessions/session-life';
-import type { LegAdapter, PendingRow } from './session-life-adapter';
+import type { LegAdapter, LegStartStep, PendingRow } from './session-life-adapter';
 import type { EnqueuePending } from './session-pending';
 import { LifeEvents, UncommittedLifeEvent } from './session-life-events';
 import { SessionLifeOwnerDrain } from './session-life-drain';
@@ -82,6 +82,8 @@ interface Entry {
   /** Ephemeral, one-use consent. Restart, account change, stop or replacing the row invalidates it. */
   resendConfirmations: Map<string, ResendConfirmation>;
   since: number;
+  /** What the leg reported of the stage in `since`; cleared whenever the stage changes. */
+  step: LegStartStep | null;
   run: Run | null;
   /** IO ownership only. Life, not this promise, answers whether a session can accept a message. */
   effects: Promise<void>;
@@ -249,7 +251,7 @@ export class SessionLife {
     const entry: Entry = { events: new LifeEvents(event => this.apply(sessionId, entry, event),
       () => this.entries.get(sessionId) === entry, error => this.ports.failed(sessionId, error)),
       life: hydrateLife(this.ports.store(sessionId).read(sessionId)), reconfigured: false, attempt: 0,
-      version: 0, recoveryEpoch: 0, resendConfirmations: new Map(), since: this.ports.now(), run: null, effects: this.draining.get(sessionId) ?? Promise.resolve() };
+      version: 0, recoveryEpoch: 0, resendConfirmations: new Map(), since: this.ports.now(), step: null, run: null, effects: this.draining.get(sessionId) ?? Promise.resolve() };
     this.entries.set(sessionId, entry);
     return entry;
   }
@@ -669,7 +671,7 @@ export class SessionLife {
 
   private known(sessionId: string): Omit<Entry, 'events'> {
     return this.entries.get(sessionId) ?? { life: hydrateLife(this.ports.store(sessionId).read(sessionId)), reconfigured: false, attempt: 0,
-      version: 0, recoveryEpoch: 0, resendConfirmations: new Map(), since: this.ports.now(), run: null, effects: Promise.resolve() };
+      version: 0, recoveryEpoch: 0, resendConfirmations: new Map(), since: this.ports.now(), step: null, run: null, effects: Promise.resolve() };
   }
 
   /** Entries whose run holds a process or is building one (starting, ready, stopping); a side chat names its parent. */
@@ -735,6 +737,7 @@ export class SessionLife {
     for (const effect of effects) if (effect.e === 'abort') oldRun?.abort.abort();
     if (life.kind !== previous.kind || (life.kind === 'starting' && previous.kind === 'starting' && life.progress.at !== previous.progress.at)) {
       entry.since = this.ports.now();
+      entry.step = null;
     }
     const removed = effects.some(effect => effect.e === 'remove');
     if (removed) {
@@ -835,9 +838,21 @@ export class SessionLife {
       return;
     }
     if (run.abort.signal.aborted) { await run.adapter.teardown({ [out.at]: out.value }, { gen: run.gen }); return; }
-    if (out.at === 'process') run.unlisten = run.adapter.onExit({ process: out.value }, exit => this.send(sessionId, { k: 'exit', gen: run.gen, exit }));
+    if (out.at === 'process') {
+      const offExit = run.adapter.onExit({ process: out.value }, exit => this.send(sessionId, { k: 'exit', gen: run.gen, exit }));
+      const offStep = run.adapter.onStartStep?.(step => this.noteStartStep(sessionId, run, step));
+      run.unlisten = offStep ? () => { offExit(); offStep(); } : offExit;
+    }
     this.send(sessionId, { k: 'stage-ok', gen: run.gen, out });
     return;
+  }
+
+  /** Display only, never an event: the reducer does not see it. A step of another run or past `channel` is dropped. */
+  private noteStartStep(sessionId: string, run: Run, step: LegStartStep | null): void {
+    const entry = this.entries.get(sessionId);
+    if (!entry || entry.run !== run || entry.life.kind !== 'starting' || entry.life.progress.at !== 'channel') return;
+    entry.step = step;
+    this.publish(sessionId, entry);
   }
 
   private async dispatchEffect(
@@ -948,9 +963,9 @@ function pendingItem(row: PendingRow, life: Life): LifeView['pending']['items'][
     resendable: (row.state === 'unknown' || (row.state === 'failed' && settledByHand(row))) && life.kind !== 'archived' && life.kind !== 'stopping', state: row.state, failure: row.state === 'failed' ? row.failure?.message ?? null : null };
 }
 
-function stageOf(entry: Pick<Entry, 'life' | 'since'>): LifeView['stage'] {
+function stageOf(entry: Pick<Entry, 'life' | 'since' | 'step'>): LifeView['stage'] {
   const life = entry.life;
-  return life.kind === 'starting' ? { at: life.progress.at, index: STAGES.indexOf(life.progress.at) + 1, total: 7, since: entry.since } : null;
+  return life.kind === 'starting' ? { at: life.progress.at, index: STAGES.indexOf(life.progress.at) + 1, total: 7, since: entry.since, step: entry.step } : null;
 }
 
 function assertNever(value: never): never { throw new Error(`Unhandled lifecycle effect: ${String(value)}`); }
