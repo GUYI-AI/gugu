@@ -18,6 +18,7 @@ async function readGroupNotificationRules(chatId: string): Promise<GroupNotifica
   ])
   if (members.error) throw members.error
   if (chat.error) throw chat.error
+  if (!chat.data) throw new Error('Chat notification scope is unavailable')
   const levels: Record<string, NotificationLevel> = {}
   for (const { user_id, notification_level } of members.data ?? []) {
     if (notification_level !== 'all' && notification_level !== 'important' && notification_level !== 'none') throw new Error('Invalid member notification level')

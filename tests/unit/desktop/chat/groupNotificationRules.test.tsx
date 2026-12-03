@@ -2,7 +2,7 @@
 import { createClient } from '@supabase/supabase-js'
 import { act } from 'react'
 import { expect, it, vi } from 'vitest'
-import { followRendererSession } from '@/lib/replica'
+import { followRendererSession, queryClient } from '@/lib/replica'
 import { useGroupNotificationRules } from '@/components/chat/groupNotificationRules'
 import { createReactHarness } from '../../../support/testHarness'
 
@@ -78,6 +78,27 @@ it.each([
     expect(fetchList).toHaveBeenCalledTimes(1)
   } finally {
     harness.cleanup()
+    followRendererSession('SIGNED_OUT', null)
+  }
+})
+
+it('reports unavailable notification scope when the chat row has a null JSON body', async () => {
+  const fetchChat = vi.fn(async () => new Response('null', { headers: { 'Content-Type': 'application/json' } }))
+  const supabase = createClient('https://fixture.invalid', 'mock-public-key', {
+    auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
+    global: { fetch: fetchChat },
+  })
+  const owner = 'notification-owner'
+  const chatId = 'missing-chat-row'
+  read.mockReset().mockImplementation(async table => table === 'chats'
+    ? await supabase.schema('chat').from('chats').select('creator_user_id,kind,source_chat_id').eq('id', chatId).single()
+    : { error: null, data: [] })
+  followRendererSession('SIGNED_IN', owner)
+  try {
+    await expect(queryClient.fetchQuery({ queryKey: ['groupNotificationRules', owner, chatId] }))
+      .rejects.toThrow('Chat notification scope is unavailable')
+    expect(fetchChat).toHaveBeenCalledOnce()
+  } finally {
     followRendererSession('SIGNED_OUT', null)
   }
 })
