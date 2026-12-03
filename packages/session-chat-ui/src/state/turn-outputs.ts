@@ -1,8 +1,10 @@
+import { toolCallName } from '@gugu/session-core/acp/client';
 import type { ChatItem, FileChangeSummaryItem, ToolStatus, TurnOutput, TurnOutputsItem } from '../model';
 import { isListedInSummary } from './file-change-summary';
 import { openedFilePath, type OpenedEntry } from './opened-outputs';
+import { transcriptionOutputs } from './transcription-output';
 
-function screenshotStatus(status: ToolStatus, active: boolean, cancelled: boolean) {
+function imageOutputStatus(status: ToolStatus, active: boolean, cancelled: boolean) {
   if (status === 'running') {
     if (active) return 'pending';
     if (cancelled) return 'cancelled';
@@ -32,20 +34,25 @@ export function turnOutputs(
     if (file && (!path || !isListedInSummary(summary, path))) {
       outputs.push({ id: `${item.id}:opened`, kind: 'opened', output: file });
     }
-    // Only the explicit screenshot tool delivers its image to the conversation.
-    if (item.kind !== 'mcp-tool-call' || item.server !== 'browser_use' || item.tool !== 'browser_take_screenshot') return;
+    if (!('toolCallId' in item)) return;
+    outputs.push(...transcriptionOutputs(item, active, cancelled));
+    const generated = toolCallName(item) === 'image_gen.imagegen';
+    const screenshot = item.kind === 'mcp-tool-call' && item.server === 'browser_use' && item.tool === 'browser_take_screenshot';
+    // Inspection images belong to the tool row. Only declared output tools get tiles.
+    if (!generated && !screenshot) return;
     const { images, imageRefs: refs } = item;
-    const id = (index: number) => `${item.id}:image:${index}`;
+    const origin = generated ? { generated: true as const, startedAt: item.at, completedAt: item.completedAt } : {};
+    const slot = (index: number) => ({ id: `${item.id}:image:${index}`, ...origin });
     if (images?.length) {
       images.forEach((image, index) => {
         outputs.push(/^image\/[a-z0-9.+-]+$/i.test(image.mimeType)
-          ? { id: id(index), kind: 'image', dataUrl: `data:${image.mimeType};base64,${image.data}` }
-          : { id: id(index), kind: 'unavailable' });
+          ? { ...slot(index), kind: 'image', dataUrl: `data:${image.mimeType};base64,${image.data}` }
+          : { ...slot(index), kind: 'unavailable' });
       });
     } else if (refs?.length) {
-      refs.forEach((_, index) => outputs.push({ id: id(index), kind: 'image-ref', itemId: item.id, index }));
+      refs.forEach((_, index) => outputs.push({ ...slot(index), kind: 'image-ref', itemId: item.id, index }));
     } else {
-      outputs.push({ id: id(0), kind: screenshotStatus(item.status, active, cancelled) });
+      outputs.push({ ...slot(0), kind: imageOutputStatus(item.status, active, cancelled) });
     }
   }
   items.forEach(collect);

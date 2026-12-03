@@ -3,10 +3,10 @@ import { page } from 'vitest/browser';
 import { createChatContext } from '@session-chat/chat-context';
 import { createChatState } from '@session-chat/state/chat-state';
 import { createChatView } from '@session-chat/chat-view';
-import type { ChatMessage, TranscriptTurn } from '@session-chat/model';
+import type { TranscriptTurn } from '@session-chat/model';
 import { until, untilStable } from '../../../../tests/support/awaitCondition';
 
-const msg = (id: string, role: ChatMessage['role'], text: string): ChatMessage => ({ kind: 'message', id, seq: 0, role, text });
+const msg = (id: string, role: 'user' | 'assistant', text: string) => ({ kind: 'message', id, seq: 0, role, text } as const);
 const openCall = (id: string, target: { path?: string; url?: string }) => ({
   kind: 'mcp-tool-call',
   id,
@@ -140,6 +140,69 @@ const screenshot = {
   kind: 'mcp-tool-call', id: 'shot', seq: 3, toolCallId: 'shot', title: 'mcp__browser_use__browser_take_screenshot',
   server: 'browser_use', tool: 'browser_take_screenshot', status: 'running',
 } as const;
+
+for (const theme of ['light', 'dark'] as const) {
+  it(`${theme}: resolves a generated image in its original tile across a user steer`, async () => {
+    const ctx = createChatContext({ locale: () => 'en-US' });
+    ctx.setLayout({ preset: 'double', userGutter: 72, agentConversation: true });
+    const state = createChatState(ctx);
+    const onViewAttachment = vi.fn();
+    const host = document.createElement('div');
+    host.classList.add(theme === 'dark' ? 'emdark' : 'emlight');
+    host.style.cssText = 'position:fixed;inset:0;width:960px;height:760px;background:var(--chat-bg);color:var(--chat-fg)';
+    document.body.appendChild(host);
+    const view = createChatView({ context: ctx, state, parent: host, commands: { onViewAttachment } });
+    const call = { kind: 'unknown-tool-call', id: 'generate', seq: 1, toolCallId: 'call-1', at: Date.now() - 5_000,
+      title: 'image_gen.imagegen', name: 'image_gen.imagegen', toolKind: 'other', status: 'running' } as const;
+    const steer = { ...msg('u2', 'user', 'Make the next version warmer.'), seq: 2 };
+    const edit = { ...call, id: 'edit', toolCallId: 'call-2', seq: 3, at: Date.now() };
+    const start = msg('u1', 'user', 'Draw a bookstore in the rain.');
+    const active = { id: 't-img', seq: 1, initiator: 'user', startedAt: 100, items: [start, call] } satisfies TranscriptTurn;
+    const tile = () => host.querySelector<HTMLElement>('[data-output-id="generate:image:0"]');
+    try {
+      state.transcript.activeTurn.set(active);
+      await until('generation reserves the first slot', () => tile()?.dataset.state, value => value === 'pending');
+      expect(tile()?.textContent).toContain('Generating image');
+      expect(tile()?.querySelector('button')?.disabled).toBe(true);
+      expect(tile()?.querySelector('[role="progressbar"]')).toBeNull();
+      const outputRow = () => tile()?.closest<HTMLElement>('[data-row-kind="turn-outputs"]');
+      const originalRowId = outputRow()?.dataset.itemId;
+      expect(originalRowId).toBeTruthy();
+      await page.screenshot({ element: host, path: `__screenshots__/image-generation-${theme}-running.png` });
+
+      state.transcript.activeTurn.set({ ...active, items: [start, call, steer, edit] });
+      const followup = () => host.querySelector('[data-agent-conversation-message="u2"]');
+      const next = () => host.querySelector('[data-output-id="edit:image:0"]');
+      await until('both segments render', () => !!followup() && !!next(), Boolean);
+      expect(tile()?.dataset.state).toBe('pending');
+      expect(outputRow()?.dataset.itemId).toBe(originalRowId);
+      expect(Number.parseFloat(tile()!.style.getPropertyValue('--output-delay'))).toBeLessThanOrEqual(-5_000);
+      expect(tile()!.compareDocumentPosition(followup()!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      expect(followup()!.compareDocumentPosition(next()!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      const pending = tile();
+
+      const completed = { ...call, status: 'done' as const, images: [pixel], completedAt: Date.now() };
+      state.transcript.activeTurn.set({ ...active, items: [start, completed, steer, edit] });
+      await until('the existing tile shows the completed image', () => tile()?.querySelector('img')?.naturalWidth, value => value === 1);
+      expect(tile()).toBe(pending);
+      expect(outputRow()?.dataset.itemId).toBe(originalRowId);
+
+      const reply = { ...msg('a1', 'assistant', 'The first illustration is ready.'), seq: 4 };
+      state.transcript.activeTurn.set({ ...active, items: [start, completed, steer, edit, reply] });
+      await until('the reply appears', () => host.textContent, value => value?.includes(reply.text) ?? false);
+      expect(outputRow()?.dataset.itemId).toBe(originalRowId);
+      expect(tile()!.compareDocumentPosition(followup()!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      expect(host.querySelectorAll('[data-slot="turn-outputs"]')).toHaveLength(2);
+      tile()?.querySelector('button')?.click();
+      expect(onViewAttachment).toHaveBeenCalledWith(expect.objectContaining({ source: 'tool-output',
+        attachment: expect.objectContaining({ dataUrl: `data:${pixel.mimeType};base64,${pixel.data}` }) }));
+      await page.screenshot({ element: host, path: `__screenshots__/image-generation-${theme}-finished.png` });
+    } finally {
+      view.dispose();
+      host.remove();
+    }
+  });
+}
 
 it('puts a typed call in the original segment and replaces it there after a steer', async () => {
   const ctx = createChatContext({ locale: () => 'en-US' });
