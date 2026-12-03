@@ -78,6 +78,30 @@ it('moves a turn from running to finished in one draw when the runtime lets it g
   } finally { stop(); }
 });
 
+it("draws the first turn's prompt and reply in every frame, from an empty session until its record holds it", async () => {
+  const prompt = turn('runtime-first', 0, 'first question');
+  const first: TranscriptTurn = {
+    ...prompt,
+    items: [...prompt.items, { kind: 'message', id: 'reply', seq: 1, role: 'assistant', text: 'first answer', at: 10 }],
+  };
+  const { store } = await opened([], runtime(null));
+  expect(committedIds(store)).toEqual([]);
+  const drawnItems = () => ({
+    finished: store.chatState.transcript.state.committedTurns.map((t) => t.items),
+    running: store.chatState.transcript.state.activeTurnSnapshot?.items ?? null,
+  });
+  // Running: the timeline holds the runtime's copy, prompt and reply.
+  host.show([first], runtime('runtime-first'));
+  expect(drawnItems()).toEqual({ finished: [], running: first.items });
+  // Ended, its record not read yet: the timeline holds the runtime's copy as finished.
+  host.show([done(first)], runtime(null));
+  expect(drawnItems()).toEqual({ finished: [first.items], running: null });
+  // The record's copy replaces it.
+  host.show([{ ...done(first), id: 'recorded-first' }], runtime(null));
+  expect(committedIds(store)).toEqual(['recorded-first']);
+  expect(drawnItems()).toEqual({ finished: [first.items], running: null });
+});
+
 it('draws each push exactly, in order, without dropping or doubling a turn across a handoff', async () => {
   const first = turn('runtime-1', 1, 'go');
   const next = turn('runtime-2', 2, 'more');
