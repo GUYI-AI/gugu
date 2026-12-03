@@ -29,6 +29,7 @@ import './index.css';
 import '@gugu/session-shared/animation-visibility.css';
 import '@gugu/session-shared/running-glyph.css';
 import { isAnimationWindowVisible } from '@gugu/session-shared/animation-visibility';
+import { scheduleIdle } from '@session-chat/components/engine/dom-utils';
 // @@@font-single-source (#3334) — 等宽规格是 JetBrains Mono Variable(见 tokens.css 的
 // --font-family-mono)。它的 @font-face 从前只由 ChatRoot 引入,于是「开过 transcript」与
 // 「没开过」两种状态下,会话页其余地方的等宽字是两张脸。在入口引一次,让它恒定可用。
@@ -154,7 +155,7 @@ function wireProcess(): void {
   // 页签的界面那半由这里登记(@@@tab-views):provider 里只留按 kind 取内容的薄壳。登记幂等,热更新再跑一遍无妨。
   // 宿主的 prewarmEmdashAssets 把这个入口预先拉下来求值;入口一起来,就趁空闲把各页签的界面也载好,第一次打开不再现等。
   installSessionTabViews();
-  requestIdleCallback(() => prewarmSessionTabViews());
+  scheduleIdle(prewarmSessionTabViews);
 
   // ⚠️ 热更新会**重新执行整个入口模块** ⇒ 本函数会被跑第二遍。下面那一整段是**一次性**
   // 接线(可见性桥、缓存失效桥、扩展注册),跑第二遍会挂重复监听。已经有 root 就说明这一遍是热更新,只重渲染。
