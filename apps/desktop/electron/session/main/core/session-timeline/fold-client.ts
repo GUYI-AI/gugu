@@ -1,3 +1,7 @@
+import { rm } from 'node:fs/promises';
+import { randomUUID } from 'node:crypto';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
 import { Worker } from 'node:worker_threads';
 import type { TimelineArchive } from '@gugu/session-core/session-record';
 import type { TranscriptTurn } from '@gugu/session-core/acp/client';
@@ -34,8 +38,8 @@ export type FoldClient = {
 
 /** One fold at a time, through its checkpoint write: an OOM belongs to that request, not the opens waiting behind it. */
 export function createFoldClient(warn: (message: string, detail: Record<string, unknown>) => void,
-  spawn = () => new Worker(desktopWorkerPath('session-timeline-fold'), {
-    name: 'session-timeline-fold', resourceLimits: FOLD_WORKER_RESOURCE_LIMITS,
+  spawn = (scratch: string) => new Worker(desktopWorkerPath('session-timeline-fold'), {
+    name: 'session-timeline-fold', resourceLimits: FOLD_WORKER_RESOURCE_LIMITS, workerData: { recordIndexDirectory: scratch },
   }), info?: (message: string, detail: Record<string, unknown>) => void): FoldClient {
   let worker: Worker | null = null;
   let nextId = 0;
@@ -43,10 +47,13 @@ export function createFoldClient(warn: (message: string, detail: Record<string, 
   let disposed = false;
   const pending = new Map<number, Pending>();
   const stopping = new Set<Promise<unknown>>();
+  const scratches = new Map<Worker, string>();
   const terminate = (own: Worker) => {
     const done = own.terminate().catch((error: unknown) => {
       warn('sessionTimeline: fold thread cleanup failed', { error: String(error) });
-    }).finally(() => stopping.delete(done));
+    }).then(() => rm(scratches.get(own)!, { recursive: true, force: true }).catch((error: unknown) => {
+      warn('sessionTimeline: decoder scratch cleanup failed', { error: String(error) });
+    })).finally(() => { stopping.delete(done); scratches.delete(own); });
     stopping.add(done);
     return done;
   };
@@ -94,7 +101,9 @@ export function createFoldClient(warn: (message: string, detail: Record<string, 
     next();
   }
   function start(): Worker {
-    const own = spawn();
+    const scratch = join(tmpdir(), `session-record-fold-${randomUUID()}`);
+    const own = spawn(scratch);
+    scratches.set(own, scratch);
     own.on('message', (reply: FoldReply) => {
       if (worker !== own) return;
       const request = pending.get(reply.id);

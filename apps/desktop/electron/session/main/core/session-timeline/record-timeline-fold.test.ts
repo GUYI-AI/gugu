@@ -12,7 +12,7 @@ vi.mock('./fold-client', () => ({ createFoldClient: () => ({ fold: state.fold })
 vi.mock('./session-rows', () => ({ readSessionRow: vi.fn() }));
 vi.mock('./turn-handovers', () => ({}));
 vi.mock('@gugu/session-core/session-record', () => ({ createSessionRecordSource: state.source,
-  createSessionTimeline: state.timeline, emptyRecordSource: vi.fn() }));
+  createSessionTimeline: state.timeline, emptyRecordSource: vi.fn(), SOURCE_INDEX_UNAVAILABLE: 'ERR_SESSION_RECORD_INDEX_UNAVAILABLE' }));
 
 import { timelineFactory } from './record-timeline';
 
@@ -31,4 +31,15 @@ it('also propagates other fold errors instead of rerunning the read on the main 
   await expect(timelineFactory!({ conversationId: 'failed', locator: { harness: 'claude', providerSessionId: 'failed', roots: [] } })).rejects.toBe(error);
   expect(state.source).not.toHaveBeenCalled();
   expect(state.timeline).not.toHaveBeenCalled();
+});
+
+it('repairs an evicted decoder generation on the fold worker and opens the replacement once', async () => {
+  const timeline = { getSnapshot: () => ({ turns: [] }), dispose: vi.fn() };
+  const first = { resume: { fingerprint: 'missing' } }, repaired = { resume: { fingerprint: 'repaired' } };
+  state.fold.mockResolvedValueOnce(first).mockResolvedValueOnce(repaired);
+  state.timeline.mockRejectedValueOnce(Object.assign(new Error('missing decoder index'), { code: 'ERR_SESSION_RECORD_INDEX_UNAVAILABLE' })).mockResolvedValueOnce(timeline);
+  const locator = { harness: 'claude' as const, providerSessionId: 'repaired', roots: [] };
+  await expect(timelineFactory!({ conversationId: 'repaired', locator })).resolves.toBe(timeline);
+  expect(state.timeline.mock.calls.slice(-2).map(([, options]) => options.archive)).toEqual([first, repaired]);
+  expect(state.source).toHaveBeenCalledWith(locator, expect.objectContaining({ indexFile: 'checkpoint.source-index' }));
 });

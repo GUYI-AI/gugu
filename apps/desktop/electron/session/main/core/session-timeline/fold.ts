@@ -1,5 +1,6 @@
 import { mkdir, open, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
+import { workerData } from 'node:worker_threads';
 import {
   createSessionRecordSource,
   createSessionTimeline,
@@ -46,7 +47,7 @@ export type FoldAck = { id: number; ack: true };
  * the archive over first.
  */
 export async function foldRecord(request: FoldRequest, started?: (fileBytes: number | null) => void): Promise<{ archive: TimelineArchive | null; write(): Promise<void> }> {
-  const source = createSessionRecordSource(request.locator, { parentLineage: request.parentLineage });
+  const source = createSessionRecordSource(request.locator, { parentLineage: request.parentLineage, indexFile: `${request.checkpoint}.source-index`, repairIndex: true, indexWorkDir: workerData?.recordIndexDirectory });
   if (started) {
     const path = await source.recordPath?.().catch(() => null);
     started(path ? await stat(path).then(info => info.size, () => null) : null);
@@ -65,7 +66,7 @@ export async function foldRecord(request: FoldRequest, started?: (fileBytes: num
   }
   const write = async () => {
     // Nothing new was read: the checkpoint on disk already says the same.
-    if (!archive || archive.sourceBytes === checkpoint?.sourceBytes) return;
+    if (!archive || (archive.sourceBytes === checkpoint?.sourceBytes && archive.resume.fingerprint === checkpoint?.resume.fingerprint)) return;
     await mkdir(dirname(request.checkpoint), { recursive: true });
     // Beside the target, so the rename is atomic.
     const tmp = `${request.checkpoint}.${process.pid}.fold.tmp`;

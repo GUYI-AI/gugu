@@ -42,17 +42,17 @@ export type SessionTimelineFactory = (input: {
  * 真开一份时间线的那一刻才加载。
  */
 const defaultTimelineFactory: SessionTimelineFactory = async ({ locator, journal, conversationId: sessionId, answerableQuestions, readMode, parentLineage, onError }) => {
-  const { createSessionRecordSource, createSessionTimeline, emptyRecordSource } = await import(
+  const { createSessionRecordSource, createSessionTimeline, emptyRecordSource, SOURCE_INDEX_UNAVAILABLE } = await import(
     '@gugu/session-core/session-record'
   );
   const own = locator ?? journal;
   if (!own) throw new Error(`session ${sessionId}: neither a record nor a journal to read`);
   // 存档只是捷径:读不出来 / 对不上,`createSessionTimeline` 自己会退回整份重读。
-  const archive = !locator || readMode === 'snapshot' ? null : await foldedArchive({ locator, sessionId, parentLineage, answerableQuestions });
+  let archive = !locator || readMode === 'snapshot' ? null : await foldedArchive({ locator, sessionId, parentLineage, answerableQuestions });
   const row = readSessionRow(sessionId, { includeArchived: true });
   const pty = row && row.runtime !== 'acp';
-  const source = locator ? createSessionRecordSource(locator, { readMode, parentLineage }) : emptyRecordSource(own);
-  const timeline = await createSessionTimeline(source, {
+  const open = () => createSessionTimeline(locator ? createSessionRecordSource(locator, { readMode, parentLineage,
+    indexFile: readMode !== 'snapshot' && timelineArchiveFile(sessionId) ? `${timelineArchiveFile(sessionId)}.source-index` : undefined }) : emptyRecordSource(own), {
     onError,
     sessionId,
     ...(pty && locator ? { hostTurnEnds: ptyTurnEnds(sessionId, locator.providerSessionId) } : {}),
@@ -69,6 +69,14 @@ const defaultTimelineFactory: SessionTimelineFactory = async ({ locator, journal
       if (outcome !== 'kept') log.warn('turn identity: record turn kept its own id', { sessionId, harness, reason: outcome });
     },
   });
+  let timeline: SessionTimeline;
+  try { timeline = await open(); }
+  catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== SOURCE_INDEX_UNAVAILABLE || !locator) throw error;
+    archive = await foldedArchive({ locator, sessionId, parentLineage, answerableQuestions });
+    timeline = await open(); // Cache eviction between worker and main: repair once on the worker, never here.
+  }
+  void pruneTimelineArchives();
   try {
     // Observe only an uncovered native turn. Reopening an ended record must not create new end facts.
     const last = timeline.getSnapshot().turns.at(-1);
@@ -102,7 +110,6 @@ async function foldedArchive(input: { locator: SessionRecordLocator; sessionId: 
       ...(input.parentLineage ? { parentLineage: input.parentLineage } : {}),
       ...(input.answerableQuestions ? { answerableQuestions: true } : {}),
     });
-    void pruneTimelineArchives();
     return archive;
   } catch (error) {
     log.warn('sessionTimeline: fold thread failed', { sessionId: input.sessionId, error: String(error) });

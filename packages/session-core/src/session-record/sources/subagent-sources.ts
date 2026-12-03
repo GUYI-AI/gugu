@@ -1,10 +1,11 @@
 import type { NormalizedEvent } from '../../acp/reducer/normalized-event';
 import type { RecordEntry, SessionRecordResume, SessionRecordSource, SessionRecordSourceEvents } from '../contract';
-import { deliverInSlices, readSlices, type SessionRecordSourceOptions } from './shared';
+import type { SessionRecordSourceOptions } from './shared';
+import { RecordDiskIndex } from './record-disk-index';
 
 type NativeChildResume = { nativeChildren?: number; root?: SessionRecordResume;
   children?: Record<string, SessionRecordResume>; known?: string[] };
-type ChildBuffer = { entries: RecordEntry[]; delivered: number };
+type ChildBuffer = { delivered: number };
 
 function projectChildEntry(id: string, entry: RecordEntry): RecordEntry | [] {
   const { key, at, boundary, event } = entry;
@@ -32,6 +33,7 @@ export function withSubagentSources(
   let replacement: SessionRecordSource | null = null;
   let childResumes: Partial<Record<string, SessionRecordResume>> = {};
   let held: Map<string, ChildBuffer> | null = null;
+  let spool: RecordDiskIndex | null = null;
 
   function stopChildren(): void {
     for (const source of children.values()) source.stop();
@@ -59,7 +61,7 @@ export function withSubagentSources(
         const mapped = entries.flatMap(entry => projectChildEntry(id, entry));
         if (stopped || children.get(id) !== source) return;
         const waiting = held?.get(id);
-        if (waiting) waiting.entries.push(...mapped);
+        if (waiting) spool!.append(mapped, id);
         else sink?.onEntries(mapped);
       },
       onReset: (reason) => {
@@ -76,19 +78,13 @@ export function withSubagentSources(
 
   async function flushInitialChildren(waiting: Map<string, ChildBuffer>): Promise<void> {
     // Flush in root launch order, holding each child's live entries behind its history.
-    const pause = readSlices();
-    for (const buffer of waiting.values()) {
-      await deliverInSlices(buffer.entries, (slice) => {
-        buffer.delivered += slice.length;
-        sink?.onEntries(slice);
-      }, () => stopped, pause);
-    }
-    // A child can receive new entries after its slice finished. Flush those buffers before live delivery resumes.
-    held = null;
-    for (const { entries, delivered } of waiting.values()) {
-      const rest = entries.slice(delivered);
-      if (rest.length && !stopped) sink?.onEntries(rest);
-    }
+    const own = spool!;
+    try {
+      for (const [id, buffer] of waiting) buffer.delivered = await own.drain(entries => sink?.onEntries(entries), () => stopped, id);
+      held = null;
+      // No await: older buffered entries reach the sink before later tail callbacks can deliver directly.
+      if (!stopped) for (const [id, buffer] of waiting) for (const [, entries] of own.batches(id, buffer.delivered)) sink?.onEntries(entries);
+    } finally { own.close(); if (spool === own) spool = null; }
   }
 
   return {
@@ -118,7 +114,9 @@ export function withSubagentSources(
         },
       }, stored ? stored.root : resume);
       initializing = false;
-      held = new Map(Array.from(childIds, id => [id, { entries: [], delivered: 0 }]));
+      if (!childIds.size || stopped) return;
+      spool = new RecordDiskIndex(undefined, undefined, options?.indexWorkDir);
+      held = new Map(Array.from(childIds, id => [id, { delivered: 0 }]));
       try {
         await Promise.all(Array.from(held.keys(), ensureChild));
         await Promise.all(starting.values());

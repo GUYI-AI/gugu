@@ -1,5 +1,5 @@
 import { recordProjection } from '../test-support';
-import { appendFile, mkdir, mkdtemp, readFile, rm, stat, utimes, writeFile } from 'node:fs/promises';
+import { appendFile, mkdir, mkdtemp, readFile, readdir, rm, stat, utimes, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -9,6 +9,8 @@ import { awaitPending } from '../../../../../tests/support/awaitFact';
 import type { RecordEntry, SessionRecordSource, SessionTimeline, TimelineAfterResult } from '../contract';
 import { createSessionTimeline } from '../timeline';
 import { createClaudeJsonlSource } from './claude-jsonl';
+import { TailReader } from './tail-reader';
+import { RecordDiskIndex } from './record-disk-index';
 import { readQuestion } from './question-tools';
 import { SessionRecordForkDivergedError, SessionRecordNotFoundError } from './shared';
 
@@ -71,6 +73,185 @@ function start(source: SessionRecordSource): Promise<ContentEntry[]> {
 }
 
 describe('claude jsonl 记录源', () => {
+  it('pre-scans the branch and delivers native root bodies without a temporary body copy', async () => {
+    const { root } = await stage();
+    const append = vi.spyOn(RecordDiskIndex.prototype, 'append').mockImplementation(() => { throw new Error('Root bodies must not be spooled'); });
+    const prefix = vi.spyOn(TailReader.prototype, 'readPrefix');
+    try {
+      const source = createClaudeJsonlSource({ harness: 'claude', providerSessionId: SESSION_ID, roots: [root] }, { tailDriver: 'external' });
+      expect((await start(source)).length).toBeGreaterThan(0);
+      expect(append).not.toHaveBeenCalled();
+      expect(prefix).toHaveBeenCalledTimes(2);
+    } finally { append.mockRestore(); prefix.mockRestore(); }
+  });
+
+  it('commits a decoder generation before immediate disposal and warms without reading its native prefix', async () => {
+    const { root, file } = await stage();
+    const locator = { harness: 'claude' as const, providerSessionId: SESSION_ID, roots: [root] };
+    const options = { tailDriver: 'external' as const, indexFile: join(root, 'cache', 'decoder') };
+    const source = createClaudeJsonlSource(locator, { ...options, repairIndex: true });
+    await startAll(source);
+    const pending = source.resumePoint!(); source.stop();
+    const point = await pending;
+    expect(point).not.toBeNull();
+    const prefix = vi.spyOn(TailReader.prototype, 'readPrefix');
+    try {
+      const warm = createClaudeJsonlSource(locator, options);
+      disposers.push(() => warm.stop());
+      const delivered: RecordEntry[] = [];
+      await warm.start({ onEntries: batch => delivered.push(...batch), onReset: () => { throw new Error('warm reset'); } }, point!);
+      expect(delivered).toEqual([]);
+      expect(prefix).not.toHaveBeenCalled();
+      expect((await warm.resumePoint!())!.fingerprint).toBe(point!.fingerprint);
+      await appendFile(file, JSON.stringify({ type: 'user', uuid: 'persisted-tail', parentUuid: null,
+        message: { role: 'user', content: 'new after persisted cursor' } }) + '\n');
+      await warm.catchUp!();
+      expect(contentEntries(delivered).map(entry => entry.event)).toContainEqual(expect.objectContaining({ text: 'new after persisted cursor' }));
+      expect((await warm.resumePoint!())!.fingerprint).not.toBe(point!.fingerprint);
+    } finally { prefix.mockRestore(); }
+  });
+
+  it('keeps the decoder generation and sealed prefix at the same offset while a checkpoint stat yields', async () => {
+    const { root, file } = await stage();
+    const locator = { harness: 'claude' as const, providerSessionId: SESSION_ID, roots: [root] };
+    const options = { tailDriver: 'external' as const, indexFile: join(root, 'decoder'), repairIndex: true };
+    const source = createClaudeJsonlSource(locator, options); await startAll(source);
+    const release = Promise.withResolvers<void>(), began = Promise.withResolvers<void>();
+    const resumePoint = TailReader.prototype.resumePoint;
+    const stat = vi.spyOn(TailReader.prototype, 'resumePoint').mockImplementationOnce(async function (this: TailReader) {
+      const pending = resumePoint.call(this); began.resolve(); await release.promise; return pending;
+    });
+    let point;
+    try {
+      const pending = source.resumePoint!(); await began.promise;
+      await appendFile(file, JSON.stringify({ type: 'user', uuid: 'during-checkpoint', parentUuid: null,
+        message: { role: 'user', content: 'arrived during checkpoint' } }) + '\n');
+      await source.catchUp!(); release.resolve(); point = await pending;
+    } finally { release.resolve(); stat.mockRestore(); source.stop(); }
+    for (const name of await readdir(root)) if (name.endsWith('.sqlite')) await rm(join(root, name));
+    const repair = createClaudeJsonlSource(locator, options); disposers.push(() => repair.stop());
+    const entries: RecordEntry[] = [];
+    await repair.start({ onEntries: batch => entries.push(...batch), onReset: () => { throw new Error('prefix reset'); } }, point!);
+    expect(contentEntries(entries).map(entry => entry.event)).toContainEqual(expect.objectContaining({ text: 'arrived during checkpoint' }));
+  });
+
+  it.each(['missing', 'corrupt'])('repairs a %s generation on the worker and persists that repair for the next open', async failure => {
+    const { root } = await stage();
+    const locator = { harness: 'claude' as const, providerSessionId: SESSION_ID, roots: [root] };
+    const options = { tailDriver: 'external' as const, indexFile: join(root, 'decoder') };
+    const worker = createClaudeJsonlSource(locator, { ...options, repairIndex: true });
+    await startAll(worker);
+    const point = await worker.resumePoint!(); worker.stop();
+    const file = join(root, (await readdir(root)).find(name => name.endsWith('.sqlite'))!);
+    if (failure === 'missing') await rm(file); else await writeFile(file, 'invalid SQLite generation');
+    const main = createClaudeJsonlSource(locator, options);
+    await expect(main.start({ onEntries: () => {}, onReset: () => {} }, point!)).rejects.toMatchObject({ code: 'ERR_SESSION_RECORD_INDEX_UNAVAILABLE' });
+    const repair = createClaudeJsonlSource(locator, { ...options, repairIndex: true });
+    disposers.push(() => repair.stop());
+    const entries: RecordEntry[] = [];
+    await repair.start({ onEntries: batch => entries.push(...batch), onReset: () => { throw new Error('repair reset'); } }, point!);
+    expect(entries).toEqual([]);
+    const repaired = await repair.resumePoint!(); repair.stop();
+    expect(repaired!.fingerprint).not.toBe(point!.fingerprint);
+    const prefix = vi.spyOn(TailReader.prototype, 'readPrefix');
+    try {
+      const warm = createClaudeJsonlSource(locator, options); disposers.push(() => warm.stop());
+      await warm.start({ onEntries: () => {}, onReset: () => {} }, repaired!);
+      expect(prefix).not.toHaveBeenCalled();
+    } finally { prefix.mockRestore(); }
+  });
+
+  it('uses the saved revision when a fill starts before UUIDs already present in its generation', async () => {
+    const { root } = await stage();
+    const locator = { harness: 'claude' as const, providerSessionId: SESSION_ID, roots: [root] };
+    const options = { tailDriver: 'external' as const, fill: true, indexFile: join(root, 'decoder') };
+    const source = createClaudeJsonlSource(locator, { ...options, repairIndex: true });
+    const whole = await startAll(source);
+    const entry = whole.find(item => (item.position ?? 0) > 0 && item.event?.kind === 'tool_update')!;
+    expect(entry).toBeDefined();
+    const point = await source.startingAt!(entry.position!, entry.state);
+    const suffix = createClaudeJsonlSource(locator, options); disposers.push(() => suffix.stop());
+    const entries: RecordEntry[] = [];
+    await suffix.start({ onEntries: batch => entries.push(...batch), onReset: () => { throw new Error('fill reset'); } }, point!);
+    expect(recordProjection(entries)).toEqual(recordProjection(whole.filter(item => (item.position ?? -1) >= entry.position!)));
+  });
+
+  it.each(['claude-rewound-session', 'claude-revert-noresend', 'claude-revert-resend'])('keeps %s branches identical across a persistent warm open and an earlier fill', async name => {
+    const lines = (await readFile(fileURLToPath(new URL(`../__fixtures__/${name}.jsonl`, import.meta.url)), 'utf8')).trim().split('\n');
+    const { root } = await stage(lines);
+    const locator = { harness: 'claude' as const, providerSessionId: SESSION_ID, roots: [root] };
+    const options = { tailDriver: 'external' as const, fill: true, indexFile: join(root, 'decoder') };
+    const source = createClaudeJsonlSource(locator, { ...options, repairIndex: true });
+    const whole = await startAll(source), point = await source.resumePoint!();
+    const warm = createClaudeJsonlSource(locator, options); disposers.push(() => warm.stop());
+    const resumed: RecordEntry[] = [];
+    await warm.start({ onEntries: batch => resumed.push(...batch), onReset: () => { throw new Error('branch reset'); } }, point!);
+    expect(resumed).toEqual([]);
+    for (const entry of whole.filter(item => (item.position ?? 0) > 0 && item.event?.kind === 'message')) {
+      const at = await source.startingAt!(entry.position!, entry.state);
+      const fill = createClaudeJsonlSource(locator, options); disposers.push(() => fill.stop());
+      const suffix: RecordEntry[] = [];
+      await fill.start({ onEntries: batch => suffix.push(...batch), onReset: () => { throw new Error('branch fill reset'); } }, at!);
+      expect(recordProjection(suffix)).toEqual(recordProjection(whole.filter(item => (item.position ?? -1) >= entry.position!)));
+      fill.stop();
+    }
+  });
+
+  it('keeps the resume point small and reconstructs decoder metadata before reading only the new suffix', async () => {
+    const row = (id: string, parent: string | null, text: string) => JSON.stringify({ type: 'user', uuid: id, parentUuid: parent,
+      sessionId: SESSION_ID, message: { role: 'user', content: text } });
+    const { root, file } = await stage(Array.from({ length: 3_000 }, (_, index) => row(`u${index}`, index ? `u${index - 1}` : null, 'synthetic')));
+    const locator = { harness: 'claude' as const, providerSessionId: SESSION_ID, roots: [root] };
+    const initial = createClaudeJsonlSource(locator, { tailDriver: 'external' });
+    disposers.push(() => initial.stop());
+    await initial.start({ onEntries: () => {}, onReset: () => {} });
+    const point = await initial.resumePoint!();
+    expect(point).not.toBeNull();
+    expect(Buffer.byteLength(JSON.stringify(point))).toBeLessThan(4_096);
+    initial.stop();
+    await appendFile(file, row('new', 'u2999', 'only the new suffix') + '\n');
+    const resumed = createClaudeJsonlSource(locator, { tailDriver: 'external' });
+    disposers.push(() => resumed.stop());
+    const entries: RecordEntry[] = [];
+    await resumed.start({ onEntries: batch => entries.push(...batch), onReset: () => { throw new Error('unchanged prefix reset'); } }, point!);
+    expect(contentEntries(entries).map(entry => entry.event)).toEqual([expect.objectContaining({ kind: 'message', text: 'only the new suffix' })]);
+  });
+
+  it('invalidates a saved continuation when its sealed ancestor was rewritten', async () => {
+    const row = (uuid: string, parentUuid: string | null, text: string) => JSON.stringify({ type: 'user', uuid, parentUuid,
+      sessionId: SESSION_ID, message: { role: 'user', content: text } });
+    const base = [row('u1', null, 'old prefix')];
+    const { root, file } = await stage(base);
+    const fork = join(dirname(file), 'continuation.jsonl');
+    await writeFile(fork, [...base, row('u2', 'u1', 'continued')].join('\n') + '\n');
+    const later = new Date(Date.now() + 60_000);
+    await utimes(fork, later, later);
+    const locator = { harness: 'claude' as const, providerSessionId: SESSION_ID, roots: [root] };
+    const source = createClaudeJsonlSource(locator, { tailDriver: 'external' });
+    disposers.push(() => source.stop());
+    await source.start({ onEntries: () => {}, onReset: () => {} });
+    await source.catchUp!();
+    const point = await source.resumePoint!();
+    expect(point).not.toBeNull();
+    source.stop();
+    await writeFile(file, row('u1', null, 'rewritten prefix') + '\n');
+    const resumed = createClaudeJsonlSource(locator, { tailDriver: 'external' });
+    disposers.push(() => resumed.stop());
+    const entries: RecordEntry[] = [], resets: string[] = [];
+    await resumed.start({ onEntries: batch => entries.push(...batch), onReset: reason => resets.push(reason) }, point!);
+    expect(resets).toEqual(['source_replaced']);
+    expect(contentEntries(entries).map(entry => entry.event)).toContainEqual(expect.objectContaining({ text: 'rewritten prefix' }));
+  });
+
+  it('can stop from an initial delivery without reading a closed scratch index', async () => {
+    const { root } = await stage();
+    const source = createClaudeJsonlSource({ harness: 'claude', providerSessionId: SESSION_ID, roots: [root] }, { tailDriver: 'external' });
+    disposers.push(() => source.stop());
+    let delivered = 0;
+    await expect(source.start({ onEntries: batch => { delivered += batch.length; source.stop(); }, onReset: () => {} })).resolves.toBeUndefined();
+    expect(delivered).toBeGreaterThan(0);
+  });
+
   it.each([
     { status: 'failed', state: 'failed' },
     { status: 'killed', state: 'stopped' },

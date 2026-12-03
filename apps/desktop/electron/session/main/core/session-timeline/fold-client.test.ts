@@ -1,3 +1,5 @@
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { EventEmitter } from 'node:events';
 import { Worker } from 'node:worker_threads';
 import { afterEach, expect, it, vi } from 'vitest';
@@ -103,4 +105,19 @@ it('does not start another worker after disposal', async () => {
   await client.dispose();
   await expect(client.fold(input('closed'))).rejects.toThrow('shutting down');
   expect(spawn).not.toHaveBeenCalled();
+});
+
+it('removes only its worker scratch after OOM, once termination has completed', async () => {
+  let scratch = '';
+  const worker = new FakeWorker();
+  const client = createFoldClient(vi.fn(), directory => {
+    scratch = directory; mkdirSync(directory); writeFileSync(join(directory, 'index.sqlite'), 'private metadata');
+    return worker as unknown as Worker;
+  });
+  clients.push(client);
+  const failed = expect(client.fold(input('scratch'))).rejects.toMatchObject({ code: FOLD_TOO_LARGE });
+  worker.emit('error', Object.assign(new Error('out of memory'), { code: 'ERR_WORKER_OUT_OF_MEMORY' }));
+  await failed; await client.dispose();
+  expect(worker.terminate).toHaveBeenCalledOnce();
+  expect(existsSync(scratch)).toBe(false);
 });

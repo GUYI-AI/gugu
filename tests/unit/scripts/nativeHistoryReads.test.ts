@@ -67,8 +67,9 @@ describe('bounded history read guard (#2062)', () => {
     expect(() => validateDebt(debt.slice(1))).not.toThrow()
   })
   it('does not let copied legacy functions multiply the exemption', () => {
-    const path = `${ROOTS[0]}/sources/claude-jsonl.ts`
+    const path = `${ROOTS[0]}/sources/jsonl-tail-source.ts`
     const text = readFileSync(join(repo, path), 'utf8')
+    expect(violations(fixture(text, path))).toEqual([])
     expect(violations(fixture(text + text, path))).not.toEqual([])
   })
   it('keeps exactly two legacy tail reads after connecting bounded prefixes and rejects an additional read', () => {
