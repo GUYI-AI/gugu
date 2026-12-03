@@ -1,10 +1,11 @@
-import { createReadStream } from 'node:fs';
+import { Readable } from 'node:stream';
 import { createZstdDecompress } from 'node:zlib';
 import { createHash } from 'node:crypto';
 import { open, type FileHandle } from 'node:fs/promises';
 
 import type { NormalizedEvent } from '../../acp/reducer/normalized-event';
 import type { RecordEntry, RecordImageRef } from '../contract';
+import { openWindowByteSource } from '../window-cache/file-source';
 
 /** 核对用的首尾各取多少个字。 */
 const PROBE_CHARS = 32;
@@ -68,33 +69,48 @@ export async function readRecordImage(ref: RecordImageRef): Promise<string | nul
   if (ref.chars <= 0 || ref.chars > 8 * 1024 * 1024) return null;
   const buffer = Buffer.alloc(ref.chars);
   let read = 0;
-  if (ref.path.endsWith('.zst')) {
-    const input = createReadStream(ref.path);
-    const stream = createZstdDecompress();
-    input.on('error', error => stream.destroy(error));
-    try {
-      let offset = 0;
-      for await (const chunk of input.pipe(stream) as AsyncIterable<Buffer>) {
-        const from = Math.max(0, ref.start - offset);
-        if (from < chunk.length) read += chunk.copy(buffer, read, from);
-        if (read === buffer.length) break;
-        offset += chunk.length;
+  const source = await openWindowByteSource(ref.path);
+  try {
+    const original = await source.snapshot();
+    const compressedReadLimit = Math.min(original.size, 32 * 1024 * 1024);
+    if (ref.path.endsWith('.zst')) {
+      // Decoded offsets are sequential in a zstd archive. Keep an in-view fetch bounded.
+      if (ref.start > 128 * 1024 * 1024) return null;
+      const input = Readable.from(compressedChunks());
+      const stream = createZstdDecompress();
+      input.on('error', error => stream.destroy(error));
+      try {
+        let offset = 0;
+        for await (const chunk of input.pipe(stream) as AsyncIterable<Buffer>) {
+          const from = Math.max(0, ref.start - offset);
+          if (from < chunk.length) read += chunk.copy(buffer, read, from);
+          if (read === buffer.length) break;
+          offset += chunk.length;
+        }
+      } finally {
+        input.destroy();
+        stream.destroy();
       }
-    } finally {
-      input.destroy();
-      stream.destroy();
-    }
-  } else {
-    const handle = await open(ref.path, 'r');
-    try {
+    } else {
       while (read < buffer.length) {
-        const { bytesRead } = await handle.read(buffer, read, buffer.length - read, ref.start + read);
-        if (!bytesRead) break;
-        read += bytesRead;
+        const count = await source.read(buffer, read, buffer.length - read, ref.start + read);
+        if (!count) break;
+        read += count;
       }
-    } finally {
-      await handle.close();
     }
+    if ((await source.snapshot()).sourceInstance !== original.sourceInstance) return null;
+
+    async function* compressedChunks() {
+      for (let offset = 0; offset < compressedReadLimit;) {
+        const chunk = Buffer.allocUnsafe(Math.min(64 * 1024, compressedReadLimit - offset));
+        const count = await source.read(chunk, 0, chunk.length, offset);
+        if (!count) break;
+        offset += count;
+        yield chunk.subarray(0, count);
+      }
+    }
+  } finally {
+    await source.close();
   }
   const data = buffer.toString('ascii');
   return read === buffer.length && data.startsWith(ref.head) && data.endsWith(ref.tail) && /^[a-z0-9+/]+={0,2}$/i.test(data) ? data : null;

@@ -1,4 +1,3 @@
-import { readRecordImage } from './sources/record-images';
 import { endedTurnIds, recordHolds, sameTurnAs, turnIds, withDrawnTurns, type DrawnTurn } from './runtime-turn';
 import { withJournalTurns } from './journal-turns';
 import { HostPrompts, type HostPromptReceipts, type PromptTurnReceipts, type TurnHandover } from './host-prompts';
@@ -104,6 +103,7 @@ export type TurnPublishArchive = {
 };
 
 export type SessionTimelineDeps = {
+  readRecordImage?: (ref: RecordImageRef) => Promise<string | null>;
   onError?: (error: unknown) => void;
   /** 进 reducer 的 turn id 前缀。同一份记录用同一个值，turn id 才在重开之间稳定。 */
   sessionId: string;
@@ -547,8 +547,8 @@ class RecordTimeline implements SessionTimeline {
         if (path) ref = { ...image.record, path, chars: image.chars };
       }
       if (!ref) return null;
-      const data = await readRecordImage(ref);
-      return data === null ? null : { mimeType: image.mimeType, data };
+      const data = await this.deps.readRecordImage?.(ref);
+      return data == null ? null : { mimeType: image.mimeType, data };
     }
     return null;
   }

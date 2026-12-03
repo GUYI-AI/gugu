@@ -42,7 +42,7 @@ export type SessionTimelineFactory = (input: {
  * 真开一份时间线的那一刻才加载。
  */
 const defaultTimelineFactory: SessionTimelineFactory = async ({ locator, journal, conversationId: sessionId, answerableQuestions, readMode, parentLineage, onError }) => {
-  const { createSessionRecordSource, createSessionTimeline, emptyRecordSource } = await import(
+  const { createSessionRecordSource, createSessionTimeline, emptyRecordSource, readRecordImage } = await import(
     '@gugu/session-core/session-record'
   );
   const own = locator ?? journal;
@@ -54,6 +54,7 @@ const defaultTimelineFactory: SessionTimelineFactory = async ({ locator, journal
   const source = locator ? createSessionRecordSource(locator, { readMode, parentLineage }) : emptyRecordSource(own);
   const timeline = await createSessionTimeline(source, {
     onError,
+    readRecordImage,
     sessionId,
     ...(pty && locator ? { hostTurnEnds: ptyTurnEnds(sessionId, locator.providerSessionId) } : {}),
     archive,
