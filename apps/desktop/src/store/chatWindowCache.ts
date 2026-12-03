@@ -5,6 +5,7 @@ import { trimToMessageWindow } from './chatMessageWindow'
 
 export type ConversationSnapshot = {
   messageWindow: HistoryWindow
+  openSettled: boolean
   loading: boolean
   memberReadSeqs: Record<string, number>
   activeThreadRootId: string | null
@@ -105,7 +106,7 @@ export class ChatWindowCache extends Map<string, MessageItem[]> {
       this.publish(chatId)
     })
     this.histories.set(chatId, { window, stop, receipts: new Set(), view: {
-      messageWindow: window.getSnapshot(), loading: window.getSnapshot().messages.length === 0, memberReadSeqs: this.readSeqsOf(chatId) ?? {},
+      messageWindow: window.getSnapshot(), openSettled: false, loading: window.getSnapshot().messages.length === 0, memberReadSeqs: this.readSeqsOf(chatId) ?? {},
       activeThreadRootId: null, threadMessages: [], loadingThread: false,
     } })
     super.set(chatId, window.getSnapshot().messages)
