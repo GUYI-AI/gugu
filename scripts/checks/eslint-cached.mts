@@ -45,26 +45,12 @@ function main(): void {
       if (entry !== bucket) rmSync(join(cacheRoot, entry), { recursive: true, force: true })
     }
   }
-  const args = process.argv.slice(2)
   const lint = join(repoRoot, 'scripts/checks/eslint-ratchet.mjs')
-  const result = spawnSync(process.execPath, [lint, ...eslintArgs(args, { bucketDir, noCache })], {
+  const result = spawnSync(process.execPath, [lint, ...eslintArgs(process.argv.slice(2), { bucketDir, noCache })], {
     cwd: repoRoot,
     stdio: 'inherit',
   })
-  if (result.status !== 0) process.exit(result.status ?? 1)
-
-  // Source checks invoke the reader after ESLint so their memory peaks stay separate.
-  // The package manifest stays out of this change, preserving the macOS dependency cache key.
-  if (process.env.GITHUB_EVENT_NAME === 'pull_request' && process.env.GUGU_ESLINT_BASE_REF && args[0] === '.') {
-    const reader = join(repoRoot, 'scripts/checks/check-release-rpc-contract.mjs')
-    const rpc = spawnSync(process.execPath, ['--max-old-space-size=2600', reader], {
-      cwd: repoRoot,
-      stdio: 'inherit',
-    })
-    if (rpc.error) throw rpc.error
-    if (rpc.signal) console.error(`Release RPC source check exited on ${rpc.signal}`)
-    process.exit(rpc.status ?? 1)
-  }
+  process.exit(result.status ?? 1)
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) main()

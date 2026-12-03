@@ -1123,11 +1123,30 @@ function runCli(): void {
   }
 }
 
+function checkReleaseRpcSource(): Promise<void> {
+  // Both hosted and macOS reach this step after source lint. Keep the reader out of
+  // the parallel lint subprocesses so it can reuse the runner's memory.
+  const reader = fileURLToPath(new URL('../checks/check-release-rpc-contract.mjs', import.meta.url))
+  const child = spawn(process.execPath, ['--max-old-space-size=2600', reader], { stdio: 'inherit' })
+  return new Promise((resolve, reject) => {
+    child.once('error', reject)
+    child.once('close', (code, signal) => {
+      if (code === 0) resolve()
+      else reject(new Error(`Release RPC source check failed (${signal ?? `exit ${code}`})`))
+    })
+  })
+}
+
 if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.argv[1])) {
   try {
     if (process.argv[2] === '--internal-collect-one') internalCollectOne()
     else if (process.argv[2] === '--internal-collect-many') await internalCollectMany(process.argv[3])
-    else runCli()
+    else {
+      const coverage = Promise.resolve().then(runCli)
+      const checks = [coverage]
+      if (process.env.GITHUB_EVENT_NAME === 'pull_request') checks.push(checkReleaseRpcSource())
+      await Promise.all(checks)
+    }
   } catch (error) {
     console.error(`::error::${(error as Error).message}`)
     process.exitCode = 1
