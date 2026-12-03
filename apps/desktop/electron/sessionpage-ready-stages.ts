@@ -144,7 +144,7 @@ export function createSessionpageReadyStages(deps: SessionReadyDeps) {
     const remoteCaller = createRemoteCaller({ emdash, crossMachine, senderBinding })
     const resolvePrefixes = createResolvePrefixes({ crossMachine, emdash })
     const unifiedSessionMessage = createUnifiedSessionMessage({
-      emdash, crossMachine, localSessionPeers, senderBinding, remoteCaller, localSessionsOfAgents, resolvePrefixes,
+      emdash, crossMachine, localSessionPeers, remoteCaller, localSessionsOfAgents, resolvePrefixes,
     })
     setLocalSessionActionDispatcher(createLocalSessionActionDispatcher({
       emdash, authProvider: () => state.authProvider, senderBinding, remoteCaller, resolvePrefixes, unifiedSessionMessage,

@@ -20,7 +20,6 @@ import { createPhoneModelAccess } from './phone-agent-model.mjs'
 import { openPhoneAgentStore, admitPhoneJob, phoneInboxJobId, stableId, uuid } from './phone-agent-store.mjs'
 import { createPhoneConversationPublisher, recordPhonePersonalReply } from './phone-conversation-publications.mjs'
 import { stopPhoneSession } from './phone-session-stop.mjs'
-import { withSessionAttachments } from '../../../packages/core/src/cloud/sessionAttachments.ts'
 import { startPhoneAgentRpc } from './phone-agent-rpc.mjs'
 import { phoneCommunicationTools, deliverPhoneOutbox } from './phone-agent-tools.mjs'
 import { phoneCalendarEventView } from '../../desktop/src/mobile/phone-device/phoneCalendarView.ts'
@@ -1021,7 +1020,7 @@ function listPhoneAgentChildren(host, action, caller) {
 
 async function deliverPhoneSessionMessages(host, caller, action, requestId, source, inputDataProof) {
   source.signal?.throwIfAborted()
-  const content = withSessionAttachments(required(action.text, 'text'), action.attachments)
+  const content = required(action.text, 'text')
   if (!Array.isArray(action.session_ids) || !action.session_ids.length) throw new Error('session_ids is required')
   if (action.delivery === 'defer') throw new Error('The phone host does not support defer messages yet')
   // Every recipient is checked before any is admitted: one that cannot take it refuses the whole send, so a retry

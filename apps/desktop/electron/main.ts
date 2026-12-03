@@ -35,7 +35,6 @@ import '@gugu/core/local/files/nodeImagePreview' // load order only: used by ./s
 import './imagePreview' // load order only: used by ./sessionpage/desktop-file-host
 import './nativeFileHost' // load order only: used by ./sessionpage/desktop-file-host
 import { registerExternalImportIpc } from './external-import/ipc'
-import '@gugu/core/local/agent/sessionFileHandoff' // load order only: used by ./session-message-routing
 import './projectFilePublication' // load order only: used by ./sessionpage/desktop-file-host
 import './resource-monitor-window' // load order only: used by ./main-window
 import './sessionpage/host-api/projects' // load order only: used by ./local-session-actions, ./sessionpage-boot-continuation

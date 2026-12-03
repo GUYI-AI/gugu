@@ -1,6 +1,5 @@
 import { agentReceiptNote } from '@gugu/core/shared/agentReceiptNote';
 import { SessionArchivedError } from '@gugu/core/shared/sessionArchival';
-import { withSessionAttachments } from '@gugu/core/cloud/sessionAttachments';
 import { sessionDirectMessageId } from '../session-direct-identity';
 import { eq } from 'drizzle-orm';
 import { db } from '@main/db/client';
@@ -195,7 +194,7 @@ function directDeliveryFailure(
 
 function prepareDirectMessageText(action: Extract<SessionAction, { action: 'message' }>): string {
   if (!action.text.trim()) throw new Error('message text is required');
-  const text = withSessionAttachments(withActivitySource(action.text.trim(), action.source_link), action.attachments);
+  const text = withActivitySource(action.text.trim(), action.source_link);
   if (!text) throw new Error('message text is required');
   if (!Array.isArray(action.session_ids) || action.session_ids.length === 0) {
     throw new Error('message requires at least one session target');
