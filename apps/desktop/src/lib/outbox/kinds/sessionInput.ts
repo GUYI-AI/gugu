@@ -12,6 +12,7 @@ import { useMemo, useSyncExternalStore } from 'react'
 import type { TranscriptTurn } from '@gugu/session-core/acp/client'
 import { nativeMessageKey } from '@gugu/session-core/session-record/native-read'
 import { sessionInputAdmission } from '@gugu/core/shared/sessionInputAdmission'
+import { upgradeStoredTurnFiles } from '@gugu/core/shared/ui/fileLinkLines'
 import { liveDeviceSessions } from '@/session/renderer/lib/remote-sessions/session-directory'
 import { translateSessionMessage } from '@renderer/localization/locale-store'
 import { sessionInputBaseline } from '../../pendingSessionInput'
@@ -35,7 +36,8 @@ const sendOf = (input: SessionInput): SessionSend => {
 }
 
 function inputOf(item: OutboxItem<SessionSend>): SessionInput {
-  const { sendQueue, ...send } = item.payload
+  // A row stored before files were linked in the words lists them beside the words: read as one written today.
+  const { sendQueue, ...send } = upgradeStoredTurnFiles(item.payload)
   const held = item.state === 'held'
   return {
     ...send, id: item.id, accountId: item.accountId,

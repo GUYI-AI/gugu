@@ -33,3 +33,33 @@ export function readFileLinkLines(text: string): { text: string; files: LinkedFo
   }
   return files.length ? { text: lines.join('\n').trimEnd(), files } : { text, files }
 }
+
+type StoredTurnFile = { itemId: string; name: string };
+
+/**
+ * @@@record-format-upgrade - A record written before files were linked in the words (2026-12-03) keeps the files a person
+ * sent with a turn beside them, `files: [{ itemId, name, … }]` (every entry names its folder file: the field was only
+ * ever written with one). Records stay on disk for as long as their session does, so this does not age out: each reader
+ * of a stored record (transcript turns, a host's prompt receipts, queued and outbox inputs, a session's first turns)
+ * passes it through here and gets what a record written today holds — the words with each file's link line after them,
+ * and no `files`. A file whose link the words already hold (a picture placed in them) is not linked again. The record's
+ * own echo of a sent file (`attachments`: the copy the agent was sent, named as the file) is that file, now drawn from
+ * its link, so it goes: the file is never drawn twice.
+ */
+export function upgradeStoredTurnFiles<T extends { text: string }>(record: T): T {
+  if (!('files' in record)) return record;
+  const { files, ...rest } = record as T & { files?: unknown };
+  const stored = Array.isArray(files) ? files.filter((file): file is StoredTurnFile =>
+    typeof file?.itemId === 'string' && file.itemId !== '' && typeof file.name === 'string') : [];
+  const text = withFileLinkLines(rest.text, stored.filter(file => !rest.text.includes(groupFileLink(file.itemId))));
+  const echoes = (rest as { attachments?: unknown }).attachments;
+  if (!Array.isArray(echoes) || !stored.length) return { ...rest, text } as unknown as T;
+  const unpaired = stored.map(file => file.name);
+  const attachments = echoes.filter((echo: { name?: unknown }) => {
+    const at = typeof echo?.name === 'string' ? unpaired.indexOf(echo.name) : -1;
+    if (at >= 0) unpaired.splice(at, 1);
+    return at < 0;
+  });
+  const { attachments: _echoes, ...upgraded } = { ...rest, text } as Record<string, unknown>;
+  return (attachments.length ? { ...upgraded, attachments } : upgraded) as unknown as T;
+}

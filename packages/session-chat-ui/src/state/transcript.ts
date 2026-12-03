@@ -1,6 +1,7 @@
 import { batch, createSignal } from 'solid-js';
 import { createStore, reconcile, unwrap } from 'solid-js/store';
 import type { ChatItem, TranscriptTurn } from '@session-chat/model';
+import { upgradeStoredTurnFiles } from '@gugu/core/shared/ui/fileLinkLines';
 
 /**
  * Global turn lifecycle status.
@@ -77,6 +78,24 @@ export type TranscriptApi = {
   /** Clear all state (e.g. at the start of a replay). */
   reset(): void;
 };
+
+// A stored turn of the older record format (a person's files beside their words, `files`) reads as a turn written
+// today, its files linked in the words (`upgradeStoredTurnFiles`): every host's stored turns (the runtime's, the
+// journal's, a renderer's cached rows, a phone's) come into the transcript here. The same upgraded turn for the same
+// stored turn, and the very array when none needed it, so identity-keyed readers see nothing change.
+const upgradedTurns = new WeakMap<TranscriptTurn, TranscriptTurn>();
+function upgradeStoredTurn(turn: TranscriptTurn): TranscriptTurn {
+  if (!turn.items.some(item => item.kind === 'message' && 'files' in item)) return turn;
+  const known = upgradedTurns.get(turn);
+  if (known) return known;
+  const upgraded = { ...turn, items: turn.items.map(item => item.kind === 'message' && 'files' in item ? upgradeStoredTurnFiles(item) : item) };
+  upgradedTurns.set(turn, upgraded);
+  return upgraded;
+}
+function upgradeStoredTurns(turns: readonly TranscriptTurn[]): readonly TranscriptTurn[] {
+  const upgraded = turns.map(upgradeStoredTurn);
+  return upgraded.some((turn, at) => turn !== turns[at]) ? upgraded : turns;
+}
 
 // ── Helpers ────────────────────────────────────────────────────────────────────
 
@@ -193,7 +212,8 @@ export function createTranscript(): TranscriptApi {
       return committed();
     },
 
-    seed(turns) {
+    seed(stored) {
+      const turns = upgradeStoredTurns(stored);
       assertOrderedTurns(turns, 'history.seed');
       batch(() => {
         setCommitted(turns);
@@ -202,8 +222,9 @@ export function createTranscript(): TranscriptApi {
       rebuildTranscriptItemMap(itemMap, turns);
     },
 
-    prepend(turns) {
-      if (turns.length === 0) return;
+    prepend(stored) {
+      if (stored.length === 0) return;
+      const turns = upgradeStoredTurns(stored);
       setCommitted((prev) => {
         const next = [...turns, ...prev];
         assertOrderedTurns(next, 'history.prepend');
@@ -212,8 +233,9 @@ export function createTranscript(): TranscriptApi {
       rebuildTranscriptItemMap(itemMap, committed());
     },
 
-    append(turns) {
-      if (turns.length === 0) return;
+    append(stored) {
+      if (stored.length === 0) return;
+      const turns = upgradeStoredTurns(stored);
       setCommitted((prev) => {
         const next = [...prev, ...turns];
         assertOrderedTurns(next, 'history.append');
@@ -237,7 +259,7 @@ export function createTranscript(): TranscriptApi {
         } else {
           assertOrderedItems(turn);
           setLive('turnStatus', status ?? 'generating');
-          setLive('activeTurn', reconcile(copyActiveTurnData(turn), { key: 'id' }));
+          setLive('activeTurn', reconcile(copyActiveTurnData(upgradeStoredTurn(turn)), { key: 'id' }));
         }
       });
     },

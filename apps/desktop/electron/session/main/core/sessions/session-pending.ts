@@ -6,6 +6,7 @@ import { messages, sessionPending, sessionPendingSource, sessions } from '@main/
 import type { LifeStore } from './session-life';
 import type { PendingRow, PendingSource, PendingTurn } from './session-life-adapter';
 import { queueNativeInput, type NativePublicationContext } from './native-publication-journal';
+import { upgradeStoredTurnFiles } from '@gugu/core/shared/ui/fileLinkLines';
 
 interface PendingMetadata {
   kind: string;
@@ -35,12 +36,14 @@ function metadata(raw: string | null): PendingMetadata {
 
 function pendingRow(row: { pending: typeof sessionPending.$inferSelect; message: typeof messages.$inferSelect }): PendingRow {
   const meta = metadata(row.message.metadata);
+  // A row stored before files were linked in the words keeps them in its delivery: read as one written today.
+  const { text, ...delivery } = upgradeStoredTurnFiles({ ...meta.delivery, text: row.message.content });
   return { seq: row.pending.seq as Seq, sessionId: row.pending.sessionId, sentAt: Date.parse(row.pending.enqueuedAt.includes('T') ? row.pending.enqueuedAt : `${row.pending.enqueuedAt.replace(' ', 'T')}Z`), // SQLite's default is UTC without a zone (rows the migration moved)
       kind: row.pending.kind, state: row.pending.state,
     failure: row.pending.failure ? JSON.parse(row.pending.failure) as SerializedError : null,
-    message: { id: row.message.id, text: row.message.content,
+    message: { id: row.message.id, text,
       ...(row.pending.kind === 'session-direct' ? { kind: 'session-direct' as const } : {}),
-      ...(meta.delivery ? { delivery: meta.delivery } : {}) }, sources: meta.sources ?? [], turn: meta.turn ?? { kind: 'prompt' } };
+      ...(meta.delivery ? { delivery: delivery as NonNullable<PendingMetadata['delivery']> } : {}) }, sources: meta.sources ?? [], turn: meta.turn ?? { kind: 'prompt' } };
 }
 
 function readPending(sessionId: string, seq: Seq): PendingRow {

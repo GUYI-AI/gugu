@@ -67,6 +67,17 @@ describe.each(['codex', 'claude'] as const)('a %s record shows what the person s
     } finally { timeline.dispose(); }
   });
 
+  it('a receipt kept before files were linked in the words reads with them linked after the words', async () => {
+    const root = await record(harness, ['look at this']);
+    const [digest, prompt] = receipt('look at this');
+    const file = { itemId: '83f78a54-dd2e-464e-a3f2-63830653f64c', name: 'shot.png', mimeType: 'image/png', sizeBytes: 4 };
+    const timeline = await createSessionTimeline(createSessionRecordSource({ harness, providerSessionId, roots: [root] }),
+      { sessionId: 'S', hostPrompts: (asked) => asked === digest ? { ...prompt, files: [file] } as HostPrompt : undefined });
+    try {
+      expect(users(timeline.getSnapshot({ limit: 100 }).turns)).toEqual([{ text: `look at this\n\n[shot.png](gugu-file://${file.itemId})` }]);
+    } finally { timeline.dispose(); }
+  });
+
   it('the comments the person sent beside their words, as cards, never the text the agent got for them', async () => {
     const root = await record(harness, ['apply each comment']);
     const annotations = [{ number: 1, target: 'docs/index.html', comment: 'Make it red', promptText: '# All comments\n\nComment:\nMake it red' }];

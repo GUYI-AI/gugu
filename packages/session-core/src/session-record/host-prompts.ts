@@ -1,4 +1,5 @@
 import type { TranscriptItem, TranscriptTurn } from '../acp/models/turns/turn';
+import { upgradeStoredTurnFiles } from '@gugu/core/shared/ui/fileLinkLines';
 import { HOST_PROMPT_HASH, indexNativePrompts, indexPromptTurns, ownMessageId, recordedPromptDigest, sameHostPrompt, type HostPrompt, type PromptTurn } from '../acp/native-prompt';
 
 /** The host's own receipts of what a person sent (`native-prompt-receipts`), by digest: undefined = none kept. */
@@ -19,7 +20,7 @@ export type TurnHandover = 'kept' | TurnNameMiss;
  * agent records them as one prompt; only the host knows which were whose. Each prompt it sends carries the receipt of
  * the native text (`nativePromptMeta`), and the host keeps what the person sent under it: in the runtime's turn while it
  * runs, then in `receipts`. A record's user message with a receipt reads as what was sent: the person's words, the
- * files they attached, and the record's own pictures of them. Every recorded user message carries its receipt, so a
+ * files they attached linked in them. Every recorded user message carries its receipt, so a
  * record's copy of a turn is the same turn as the runtime's (`identityKeys`) even when the person wrote nothing.
  */
 export class HostPrompts {
@@ -150,7 +151,9 @@ export class HostPrompts {
     const marked = { ...item, _meta: { ...item._meta, [HOST_PROMPT_HASH]: digest } };
     if (!sent) return { item: marked, unknown: sent === undefined };
     const { annotations: _annotations, ...rest } = marked;
-    return { item: { ...rest, text: sent.text, content: [{ type: 'text', text: sent.text }],
+    // A receipt kept before files were linked in the words lists them beside the words: read as one written today.
+    const restored = upgradeStoredTurnFiles({ ...rest, text: sent.text, ...('files' in sent ? { files: sent.files } : {}) });
+    return { item: { ...restored, content: [{ type: 'text', text: restored.text }],
       ...(sent.annotations?.length ? { annotations: sent.annotations } : {}) }, unknown: false };
   }
 
