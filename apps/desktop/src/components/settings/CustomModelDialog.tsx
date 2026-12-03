@@ -298,8 +298,8 @@ export function CustomModelDialog({ machine, connection, modelId, group = provid
   // Show route addresses when any route needs its own upstream.
   const routeAddresses = routes.some(({ baseUrl, outgoing }) => baseUrl || (routeEndpoints.length > 0 && !routeEndpoints.some(({ protocol }) => protocol === outgoing)));
   const routeAddressPlaceholder = (outgoing: ModelProtocol) => {
-    const endpoint = routeEndpoints.find(({ protocol }) => protocol === outgoing);
-    return endpoint?.baseUrl === normalized?.[0]?.baseUrl ? translate('customModels.sameApiAddress') : endpoint?.baseUrl;
+    const baseUrl = routeEndpoints.find(({ protocol }) => protocol === outgoing)?.baseUrl;
+    return baseUrl === normalized?.[0]?.baseUrl ? translate('customModels.sameApiAddress') : baseUrl;
   };
   const protocolLabel = (protocol: ModelProtocol) => translate(`customModels.${protocol}`);
   const recognized = address && probed.length ? translate('customModels.recognized', {
