@@ -10,7 +10,7 @@ export { projectEvents } from './projects/project-events';
 export { sessionEvents } from './sessions/session-events';
 export { rememberSessionOnScreen } from './sessions/sessions-on-screen';
 export { activitySignal } from './activity/signals';
-export { readAppSkills } from './agents/app-skills';
+export { appServerName, readAppSkills } from './agents/app-skills';
 export { isSupportedBrowserNavigationUrl } from './browser/browser-navigation';
 export { claimBeforeRequest, releaseBeforeRequest } from './shared/before-request';
 export { applyEmbeddedPagePermissions } from './shared/embedded-page-permissions';

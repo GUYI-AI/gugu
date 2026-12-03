@@ -7,6 +7,7 @@ import { browserController } from './core/browser/controller';
 import { sessionController } from './core/sessions/controller';
 import { editorBufferController } from './core/editor/controller';
 import { appsController } from './core/apps/controller';
+import { appLabel, appMcpServers, appMcpTools, enabledAppSkills } from './core/apps/library-contributions';
 import { machineFilesController } from './core/files/controller';
 import { machineController } from './core/machine/controller';
 import { workspaceFileSystemController } from './core/files/file-system/controller';
@@ -15,9 +16,9 @@ import { gitWorktreeController } from './core/git/worktree/controller';
 import { githubController } from './core/github/controller';
 import { integrationsController } from './core/integrations/controller';
 import { issueController } from './core/issues/controller';
-import { mcpController } from './core/mcp/controller';
-import { mcpLibraryController } from './core/mcp-library/controller';
-import { skillLibraryController } from './core/skill-library/controller';
+import { createMcpController } from './core/mcp/controller';
+import { createMcpLibraryController } from './core/mcp-library/controller';
+import { createSkillLibraryController } from './core/skill-library/controller';
 import { previewServersController } from './core/preview-servers/controller';
 import { projectController } from './core/projects/controller';
 import { promptLibraryController } from './core/prompt-library/controller';
@@ -65,9 +66,9 @@ export const rpcRouter = createRPCRouter({
   sessionCreate: sessionCreateController,
   sessions: sessionController,
   terminals: terminalsController,
-  mcp: mcpController,
-  mcpLibrary: mcpLibraryController,
-  skillLibrary: skillLibraryController,
+  mcp: createMcpController(appLabel),
+  mcpLibrary: createMcpLibraryController({ servers: appMcpServers, tools: appMcpTools }),
+  skillLibrary: createSkillLibraryController(enabledAppSkills),
   pullRequests: pullRequestController,
   viewState: viewStateController,
   search: searchController,
