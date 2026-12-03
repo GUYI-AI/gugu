@@ -124,10 +124,11 @@ function zoomOption(pick: 'initial' | 'secondary' | 'max'): PhotoSwipeOptions['i
   }
 }
 
-function toggleImageSize(slide: PhotoSwipe['currSlide']) {
+function toggleImageSize(slide: PhotoSwipe['currSlide'], zoomSmallImage = false) {
   if (!slide) return
   // With no pointer anchor PhotoSwipe centres the picture in its available pan area.
-  slide.zoomTo(slide.currZoomLevel === slide.zoomLevels.initial ? 1 : slide.zoomLevels.initial, undefined, DUR_SLOW_MS)
+  const original = zoomSmallImage && slide.zoomLevels.initial === 1 ? slide.zoomLevels.secondary : 1
+  slide.zoomTo(slide.currZoomLevel === slide.zoomLevels.initial ? original : slide.zoomLevels.initial, undefined, DUR_SLOW_MS)
 }
 
 function viewerOptions(request: ImageViewerRequest, view: ViewerWindow, mobile: boolean, errorMsg: string, ownWindow: boolean): PhotoSwipeOptions {
@@ -349,7 +350,7 @@ function wireViewer(pswp: PhotoSwipe, view: ViewerWindow, dialogLabel: string, r
     pswp.events.add(pswp.element, 'click', (event) => {
       const { detail, pointerType, target } = event as PointerEvent
       if (!pswp.opener.isOpen || detail !== 2 || pointerType !== 'mouse' || !(target instanceof view.Element && target.classList.contains('pswp__img'))) return
-      toggleImageSize(pswp.currSlide)
+      toggleImageSize(pswp.currSlide, true)
     })
   })
 
@@ -426,6 +427,7 @@ function ImageViewerChrome({ viewer, mobile, onEdit }: { viewer: OpenViewer; mob
     return () => pswp.off('zoomPanUpdate', update)
   }, [pswp])
   useLayoutEffect(() => {
+    if (viewer.root.hasAttribute('data-gallery') === showGallery) return
     viewer.root.toggleAttribute('data-gallery', showGallery)
     pswp.updateSize(true)
   }, [viewer.root, pswp, showGallery])

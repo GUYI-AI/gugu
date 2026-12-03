@@ -4,7 +4,8 @@ import type PhotoSwipe from 'photoswipe'
 // the slide's measured rectangle so a quarter-turn also changes its pan limits.
 export function bindImageRotation(pswp: PhotoSwipe) {
   pswp.on('imageSizeChange', ({ slide, content, width, height }) => {
-    const turns = Number(slide.data.quarterTurns ?? 0)
+    if (slide.data.quarterTurns === undefined) return
+    const turns = Number(slide.data.quarterTurns)
     const image = content.element
     if (!image) return
     const odd = turns % 2 !== 0
@@ -28,4 +29,3 @@ export function rotateViewedImage(pswp: PhotoSwipe) {
   slide.updateContentSize(true)
   slide.applyCurrentZoomPan()
 }
-

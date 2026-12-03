@@ -170,7 +170,7 @@
   height: 41px;
   padding: 2px 6px;
   gap: 4px;
-  background: var(--bg-secondary, var(--bg));
+  background: var(--page);
   border-bottom: 1px solid var(--border);
 }
 .pswp[data-own-window] .gg-image-viewer__chrome .gg-image-viewer__bar {
