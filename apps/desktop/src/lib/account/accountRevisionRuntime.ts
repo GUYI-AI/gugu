@@ -236,17 +236,21 @@ export function createAccountRevisionRuntime(
       let cursor = readCursor()
       let hasMore = true
       let replayed = 0
+      let gapResnapshotted = false
       while (currentRun(runGeneration) && hasMore) {
         const signal = abortController?.signal
         if (!signal) return
         if (scheduling) await scheduling.beforeRequest(signal)
         if (!currentRun(runGeneration)) return
+        // One snapshot per drain answers a gap; a gap right after it (snapshot revision behind the journal) is an error
+        // for the DRAIN_RETRY backoff, not a reason to pull the whole account again.
         const page = await source.syncSince(cursor, pageSize, signal).catch((error: unknown) => {
-          if (isRevisionGap(error)) return null
+          if (isRevisionGap(error) && !gapResnapshotted) return null
           throw error
         })
         if (!currentRun(runGeneration)) return
         if (page === null) {
+          gapResnapshotted = true
           await resnapshot(signal, { reason: 'revision-gap', cursor })
           cursor = readCursor()
           replayed = 0

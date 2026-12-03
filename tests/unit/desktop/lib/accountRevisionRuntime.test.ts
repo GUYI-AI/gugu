@@ -153,6 +153,34 @@ it('takes the account snapshot when the server no longer holds the rows after th
   expect(selectCursor(repository.snapshot())).toEqual({ revision: '5000' })
 })
 
+it('a gap that outlives the snapshot goes to the retry backoff instead of snapshotting again', async ({ onTestFinished }) => {
+  vi.useFakeTimers()
+  onTestFinished(() => { vi.useRealTimers() })
+  const repository = await openRepository()
+  onTestFinished(() => repository.close())
+  // The snapshot lands at 4000 but the journal now starts at 4500: every read after it is still a gap.
+  const syncSince = vi.fn(async (cursor: string) => { throw new Error(`revision gap after ${cursor}, first available 4500`) })
+  const resnapshot = vi.fn(async () => {
+    await repository.transaction(tx => tx.putSyncState(ACCOUNT_REVISION_CURSOR_KEY, { revision: '4000' }))
+  })
+  const runtime = createAccountRevisionRuntime(repository.accountId, repository, { syncSince, subscribeWake: () => () => {}, resnapshot })
+  onTestFinished(() => runtime.stop())
+
+  runtime.start()
+  await expect(runtime.whenIdle()).rejects.toThrow('revision gap after 4000')
+
+  expect(resnapshot).toHaveBeenCalledTimes(1)
+  expect(syncSince.mock.calls.map(([cursor]) => cursor)).toEqual(['0', '4000'])
+
+  await vi.advanceTimersByTimeAsync(999)
+  expect(syncSince).toHaveBeenCalledTimes(2)
+  await vi.advanceTimersByTimeAsync(1)
+  await expect(runtime.whenIdle()).rejects.toThrow('revision gap after 4000')
+  // The retry is a new drain: it may answer its first gap with one snapshot, then backs off again.
+  expect(resnapshot).toHaveBeenCalledTimes(2)
+  expect(syncSince.mock.calls.map(([cursor]) => cursor)).toEqual(['0', '4000', '4000', '4000'])
+})
+
 it('a snapshot has every consumer read again once, before the operations that follow it', async ({ onTestFinished }) => {
   const repository = await openRepository()
   onTestFinished(() => repository.close())
