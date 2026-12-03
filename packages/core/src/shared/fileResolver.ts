@@ -234,7 +234,8 @@ async function uploadedRevision(providers: FileProviders, revision: FileRevision
 
 /**
  * Authorization is already resolved; this is the sole byte selection: this machine, then (a file kept by a device of this
- * account) that device here or over its SSH link, then the cloud — a kept file is uploaded by its device first, and a
+ * account, whether or not the cloud holds a copy) that device here or over its SSH link, then the cloud — a kept file with
+ * no cloud copy is uploaded by its device first, and a
  * text document's bytes are its text, which the cloud answers inline.
  */
 export async function openFileBytes(providers: FileProviders, revision: FileRevision, context: FileContext,
@@ -248,15 +249,19 @@ export async function openFileBytes(providers: FileProviders, revision: FileRevi
   if (local) return consume(await local.open())
   const kept = revision.sha256 ? await providers.here?.(revision.sha256, context) : null
   if (kept) return consume(kept)
-  if (revision.source === 'local' && context.actor.accountId === revision.host_account_id) {
+  // A file a device of this account keeps is read on that device first, here or over its SSH link: also while the cloud
+  // holds a copy of it, which the server answers as that copy with where the device keeps it alongside (GUYI-AI/gugu-dev#2115).
+  const onDevice = revision.host_device_id && context.actor.accountId === revision.host_account_id
+    ? (revision.source === 'local' ? revision : { ...revision, source: 'local' as const }) : null
+  if (onDevice) {
     // The file's own id, however it was asked for (a message, an attachment): this device keeps files by item. Without it
     // an agent's read of a file on this very disk would miss, and have its own device upload it.
     const ref = revision.item_id ? Object.freeze({ item_id: revision.item_id }) : context.ref
     const own = { ...context, ref, actor: Object.freeze({ accountId: context.actor.accountId, actorId: context.actor.accountId }), reader: context.actor }
-    const here = await providers.local(own, revision)
+    const here = await providers.local(own, onDevice)
     if (here && sameRevision(here.revision, revision)) return consume(await here.open())
     context.signal?.throwIfAborted()
-    const ssh = await providers.ssh(revision, own)
+    const ssh = await providers.ssh(onDevice, own)
     if (ssh) return consume(ssh)
   }
   const read = async (stored: FileRevision) => destination && providers.download
