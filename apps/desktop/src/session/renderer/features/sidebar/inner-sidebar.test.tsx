@@ -147,7 +147,9 @@ const { setInnerSidebarTopicsAll, publishInnerSidebarTopicsView, publishOneListA
 // Which chat has every topic expanded, as the bridge holds it (the shell rows read it through useInnerSidebarTopicsAll).
 const readInnerSidebarTopicsAll = () => ((window as unknown as Record<string, unknown>).__GUGU_INNER_SIDEBAR_TOPICS_ALL__ as string | undefined) ?? null;
 const { installShellSlots, readShellSlots } = await import('@/lib/shellSlots');
-const { innerSidebarChat, innerSidebarShownFor } = await import('./inner-sidebar');
+const { HomeColumnBody, innerSidebarChat, innerSidebarShownFor } = await import('./inner-sidebar');
+const { ScreenBlockContext } = await import('@renderer/app/screen-block-context');
+const { FoldThisColumn } = await import('./inner-sidebar-fold');
 const { ScreenHomeColumn, screenColumnRestoreLane, useHomeColumnSwitch } = await import('./home-column');
 const { isScreenView } = await import('@renderer/app/screen-views');
 const { screenColumnFolded, setScreenColumnFolded } = await import('./inner-sidebar-fold');
@@ -331,7 +333,7 @@ describe('inner sidebar', () => {
     expect(head().getAttribute('aria-current')).toBeNull();
     // From one of its agents: back to the main chat, and only that (owner 11-14: the title is the way home, not the info).
     await act(async () => head().click());
-    expect(state.navigateToGroupRoot).toHaveBeenCalledWith('group', false);
+    expect(state.navigateToGroupRoot).toHaveBeenCalledWith('group', false, undefined);
     // With the info shown, the same click still only shows the chat.
     openChat('group');
     state.infoShown = true;
@@ -352,13 +354,34 @@ describe('inner sidebar', () => {
     expect(readComposerVerb('group')).toBe('task');
     // Creating shows the group without going back to its timeline (that would leave the creation it just opened).
     expect(state.navigateToGroupRoot).toHaveBeenCalledTimes(2);
-    expect(state.showGroupOnScreen).toHaveBeenLastCalledWith('group');
+    expect(state.showGroupOnScreen).toHaveBeenLastCalledWith('group', false, undefined);
 
     openChat('shop-chat');
     await render();
     await act(async () => host.querySelector<HTMLElement>('[data-inner-head="shop-chat"] [data-inner-head-create]')!.click());
     expect(readComposerVerb('shop-chat')).toBe('task');
-    expect(state.showGroupOnScreen).toHaveBeenLastCalledWith('shop-chat');
+    expect(state.showGroupOnScreen).toHaveBeenLastCalledWith('shop-chat', false, undefined);
+  });
+
+  it('keeps group navigation and Agent creation inside the standalone window', async () => {
+    openChat('shop-chat');
+    const mainBlock = screenLayout.focusedBlockId;
+    await act(async () => root.render(
+      <ScreenBlockContext.Provider value={{ blockId: null, focused: true, multi: false, windowId: 'w1' }}>
+        <FoldThisColumn.Provider value={() => {}}>
+          <HomeColumnBody home={{ kind: 'group', chatId: 'group' }} active={false} place="window:w1" />
+        </FoldThisColumn.Provider>
+      </ScreenBlockContext.Provider>,
+    ));
+    const head = host.querySelector<HTMLElement>('[data-inner-head="group"] [data-inner-head-open]')!;
+    await act(async () => head.click());
+    expect(state.navigateToGroupRoot).toHaveBeenCalledWith('group', false, 'w1');
+    await act(async () => host.querySelector<HTMLElement>('[data-inner-head="group"] [data-inner-head-create]')!.click());
+    expect(readComposerVerb('group')).toBe('task');
+    expect(state.showGroupOnScreen).toHaveBeenCalledWith('group', false, 'w1');
+    expect(screenLayout.focusedBlockId).toBe(mainBlock);
+    expect(state.live.viewParamsStore).toEqual({ chat: { chatId: 'shop-chat' } });
+    expect(readShellSlots()!.getSlots().has('inner-topics:group#window:w1')).toBe(true);
   });
 
   it.each(['metaKey', 'ctrlKey'])('opens the parent beside a topic when its name is clicked with %s', async modifier => {
@@ -367,7 +390,7 @@ describe('inner sidebar', () => {
     await render();
     const head = host.querySelector<HTMLElement>('[data-inner-head="group"] [data-inner-head-open]')!;
     await act(async () => { head.dispatchEvent(new MouseEvent('click', { bubbles: true, [modifier]: true })); });
-    expect(state.navigateToGroupRoot).toHaveBeenCalledWith('group', true);
+    expect(state.navigateToGroupRoot).toHaveBeenCalledWith('group', true, undefined);
   });
 
   it('the search icon (no 「All N topics」 row under them) expands the topics in place and hides what sits below; the main area stays; ‹ Back brings it back', async () => {

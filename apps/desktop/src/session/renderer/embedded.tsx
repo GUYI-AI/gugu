@@ -56,7 +56,9 @@ import { setupInstalledAppCommandProvider } from '@renderer/features/apps/app-co
 import { setupViewCommandProvider } from '@renderer/lib/commands/view-command-provider';
 import { wireExternalLinkRequests } from '@renderer/lib/external-link-requests';
 import { wireSessionsOnScreenReport } from '@renderer/app/sessions-on-screen';
-import { leaveSplit, openImageWindow, openInWindow } from '@renderer/app/screen-layout-actions';
+import { leaveSplit, openImageWindow, openInWindow, showInWindow } from '@renderer/app/screen-layout-actions';
+import { reaction } from 'mobx';
+import { auxWindows } from '@renderer/app/aux-windows';
 import { rpc, rpcOn } from '@renderer/lib/ipc';
 import { wireModelRegistryInvalidation } from '@renderer/lib/text-model/invalidation-bridges';
 import { modelRegistry } from '@renderer/lib/text-model/model-registry';
@@ -172,7 +174,13 @@ function wireProcess(): void {
     openChat: openChatOnScreen,
     returnToChat: returnToChatOnScreen,
     openChatResource,
-    openChatInWindow: (chatId) => openInWindow({ kind: 'chat', chatId }),
+    openChatInWindow: (chatId, fromWindowId) => openInWindow({ kind: 'chat', chatId }, undefined, fromWindowId),
+    openChatWithinWindow: (windowId, chatId) => showInWindow(windowId, { kind: 'chat', chatId }),
+    windowChatId: (windowId) => {
+      const content = auxWindows.windows.get(windowId)?.content;
+      return content?.kind === 'chat' ? content.chatId : null;
+    },
+    subscribeWindowContent: (windowId, listener) => reaction(() => auxWindows.windows.get(windowId)?.content, listener),
     openImageWindow,
     openGroupChat: (sourceChatId, chatId) => showGroupParticipant(sourceChatId, { kind: 'chat', chatId }),
     prepareGroupSession: (sourceChatId, target) => groupParticipantRequests.prepare(sourceChatId, target),
