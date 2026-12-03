@@ -49,7 +49,7 @@ export function TranscriptionTile(props: { output: TranscriptionOutput }) {
           <span class={css.scan} aria-hidden="true" /><span class={css.ring} aria-hidden="true" />
         </Show>
         <span role="status" class={css.pill}>
-          <span class={props.output.status === 'running' ? paper.label : undefined}>{status()}</span>
+          <span class={props.output.status === 'running' ? css.pendingLabel : undefined}>{status()}</span>
         </span>
       </div>
     }>{file => (

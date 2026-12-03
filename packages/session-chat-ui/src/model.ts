@@ -20,6 +20,7 @@ import type {
   TranscriptTurnOutcome,
 } from '@gugu/session-core/acp/client';
 import type { ToolRunNow } from '@session-chat/state/tool-run';
+import type { VideoOutput } from '@session-chat/state/video-output';
 import type { TranscriptionOutput } from '@session-chat/state/transcription-output';
 
 export type {
@@ -488,7 +489,7 @@ export type ImageOrFileOutput = { id: string } & (
   | { kind: 'image-ref'; itemId: string; index: number }
   | { kind: 'pending' | 'failed' | 'cancelled' | 'unavailable' }
 );
-export type TurnOutput = ImageOrFileOutput | TranscriptionOutput;
+export type TurnOutput = ImageOrFileOutput | TranscriptionOutput | VideoOutput;
 
 export type TurnOutputsItem = {
   kind: 'turn-outputs';
