@@ -63,7 +63,7 @@ it.each(['remote-device', null])('reads import notices from the execution machin
   const root = createRoot(host);
   function Footer() {
     const footer = useComposerModelFooter([], machine);
-    return <button onClick={footer.onManageModels}>{footer.manageModelsNotice}</button>;
+    return <button onClick={footer.onManageModels}>{'manageModelsNotice' in footer ? footer.manageModelsNotice : undefined}</button>;
   }
   try {
     await act(async () => root.render(<Footer />));
