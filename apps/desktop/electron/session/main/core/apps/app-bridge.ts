@@ -16,7 +16,7 @@ import { onAppProgramNotification } from '@main/core/apps/app-programs';
 import { appProjections } from './app-projection-bridge';
 import { closeAppPageResources, layoutAppPageResources } from './app-page-resources';
 import { sendTaskMessage } from './task-message';
-import { appAgentRoster, appProjectList, events, log, notificationFocus, outwardProjectIdsOnMachines, rememberSessionOnScreen, remoteMachines, sessionActions } from '../session-extension-services';
+import { appAgentRoster, appProjectList, currentAccountAccessToken, events, log, notificationFocus, outwardProjectIdsOnMachines, rememberSessionOnScreen, remoteMachines, sessionActions } from '../session-extension-services';
 import { rendererDrawingId } from '../../../../foundation/window-drawer';
 import { appProgramNotifiedChannel } from '@shared/extensions/marketEvents';
 import { knownSessionMachine, type SessionMachine } from './app-programs-elsewhere';
@@ -53,7 +53,6 @@ import { appContextMenuOf } from '@shared/extensions/app-context-menu';
 import { APP_FILE_SELECTION_METHOD, parseSelectionAction, selectionConversationOf, selectionMenu, type FileReference, type FileSelectionAsk } from '@shared/extensions/file-selection';
 import type { AnnotationConversation } from '@shared/browser-annotation';
 import { fileSync } from '@main/core/apps/file-sync';
-import { currentAccountAccessToken } from '@main/core/apps/account-token';
 import { endCallsIn } from '@main/core/apps/app-program-surface';
 import { userIdFromSupabaseAccessToken } from '@gugu/core';
 import { isImplicitSessionHomeProjectId } from '@shared/core/projects/session-home-project';
@@ -64,9 +63,9 @@ import { rosterMoved, unanswered, type MemberChange } from '@shared/extensions/a
 import { coalescedReads } from '@shared/extensions/coalesced-reads';
 import { agentReport } from '@shared/extensions/agent-view';
 import { changedGroupFiles, resourceChatOf, type DesktopFilePage } from '@main/core/apps/app-files';
-import type { BridgeCaller, SurfaceBinding } from './app-bridge-types';
+import type { BridgeCaller } from './app-bridge-types';
 import { bindingDispatchHandlers } from './app-bridge-bindings';
-import { bindings, deliver, reportFrom, sayAboutPage } from '../app-pages/bindings';
+import { bindings, deliver, reportFrom, sayAboutPage, type SurfaceBinding } from '../app-pages/bindings';
 import {
   deliverToChatFilePage,
   deliverToApp,

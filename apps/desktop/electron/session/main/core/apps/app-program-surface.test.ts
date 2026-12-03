@@ -44,7 +44,7 @@ vi.mock('@main/core/apps/apps-root', () => ({
     grantedCapabilities: () => [...granted],
   }),
 }));
-vi.mock('@main/core/apps/account-token', async (importOriginal) => ({ ...(await importOriginal<object>()), currentAccountAccessToken: async () => null }));
+vi.mock('@main/core/integrations/account-token', async (importOriginal) => ({ ...(await importOriginal<object>()), currentAccountAccessToken: async () => null }));
 const ports = new Map<number, { post: (data: unknown) => void }>();
 const fileSync = {
   attachPort: vi.fn((id: number, appId: string, port: { post: (data: unknown) => void }) => {

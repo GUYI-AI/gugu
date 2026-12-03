@@ -19,7 +19,7 @@ const files = vi.hoisted(() => ({ list: vi.fn(), read: vi.fn(), resourceChat: vi
 const groupFile = vi.hoisted(() => vi.fn());
 const denied = (message: string) => Object.assign(new Error(message), { code: 'denied' });
 vi.mock('@gugu/core', () => ({ userIdFromSupabaseAccessToken: (token: string) => token || null }));
-vi.mock('./account-token', () => ({ currentAccountAccessToken: async () => state.owner || null }));
+vi.mock('../integrations/account-token', () => ({ currentAccountAccessToken: async () => state.owner || null }));
 vi.mock('./app-files', () => ({ unreadBindingChatChoices: async () => [], boundConversationFiles: files, groupFile }));
 vi.mock('./apps-root', () => ({ appsService: () => ({
   conversationBinding: (owner: string, _app: string, name: string, action: string) => {

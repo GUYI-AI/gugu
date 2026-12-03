@@ -1,5 +1,5 @@
 import { createBearerSupabaseClient } from '@gugu/core/cloud/bearerSupabaseClient';
-import { currentAccountAccessToken } from '@main/core/apps/account-token';
+import { currentAccountAccessToken } from '@main/core/integrations/account-token';
 
 /**
  * Record each account’s first market install; the renderer reads the ranking directly.

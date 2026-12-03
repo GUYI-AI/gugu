@@ -2,7 +2,7 @@ import type { ChildProcess } from 'node:child_process';
 import { userIdFromSupabaseAccessToken } from '@gugu/core';
 import { createBearerSupabaseClient } from '@gugu/core/cloud/bearerSupabaseClient';
 import { APP_FRAME_MARKER, fileRefOf, isWorkspace, placeOf, type FrameToHost, type HostToFrame } from '@shared/extensions/app-runtime-protocol';
-import { currentAccountAccessToken } from '@main/core/apps/account-token';
+import { currentAccountAccessToken } from '@main/core/integrations/account-token';
 import { log } from '@main/lib/logger';
 import type { BridgeCaller } from './app-bridge-types';
 import type { answerCall, stopPageWatches } from './app-bridge';

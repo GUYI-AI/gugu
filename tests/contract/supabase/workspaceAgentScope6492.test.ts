@@ -136,7 +136,7 @@ const client = {
   },
 }
 vi.mock('@gugu/core/cloud/supabase', () => ({ createGuguSupabaseClient: () => client }))
-vi.mock('@main/core/apps/account-token', () => ({ currentAccountAccessToken: async () => `h.${Buffer.from(JSON.stringify({ sub: current!.owner })).toString('base64url')}.s` }))
+vi.mock('@main/core/integrations/account-token', () => ({ currentAccountAccessToken: async () => `h.${Buffer.from(JSON.stringify({ sub: current!.owner })).toString('base64url')}.s` }))
 vi.mock('@main/core/apps/file-sync', () => ({ fileSync: { ensureFor: () => undefined } }))
 vi.mock('@main/lib/logger', () => ({ log: { warn: () => undefined } }))
 const { handedChatsAs } = await import('../../../apps/desktop/electron/session/main/core/apps/app-program-surface')
