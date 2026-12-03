@@ -3,6 +3,9 @@ import type { ReactNode } from 'react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import { ChatComposer, MessageProvider } from '@gugu/session-ui/react/components';
+import { ThemeProvider } from '@gugu/session-ui/react/primitives';
+import { appSettingsModel, LOCAL_SETTINGS_HOST_KEY } from '@renderer/features/settings/app-settings-client';
+import { useContextThresholds } from '@renderer/features/sessions/session-config/use-context-thresholds';
 import { enUSMessages } from '@renderer/localization/messages';
 
 const agents = [
@@ -17,7 +20,7 @@ function render(children: ReactNode) {
   mount = document.createElement('div');
   document.body.append(mount);
   root = createRoot(mount);
-  root.render(children);
+  root.render(<ThemeProvider theme="light">{children}</ThemeProvider>);
 }
 
 afterEach(() => {
@@ -98,13 +101,25 @@ it('shows a saved threshold before the engine reports a default', async () => {
   }
 );
 
+function EngineContextControls({ model, name, harness = model, window = 1_000_000, select }: {
+  model: string;
+  name: string;
+  harness?: string;
+  window?: number | null;
+  select?: Parameters<typeof useContextThresholds>[3];
+}) {
+  const contextThresholds = useContextThresholds(harness, undefined, undefined, select);
+  return <div style={{ position: 'fixed', left: 430, bottom: 48, width: 600 }}>
+    <ChatComposer onSubmit={() => {}} onModelChange={() => {}} selectedModel={model}
+      modelOptions={{ [model]: { name, modelFeatures: window == null ? undefined : { contextWindowSize: window } } }}
+      contextThresholds={contextThresholds} contextUsage={null} />
+  </div>;
+}
+
 it('keeps the ZCode threshold disabled and explains the engine limit', async () => {
+  await page.viewport(1200, 720);
   render(<MessageProvider locale="en-US" translate={translate}>
-    <ChatComposer onSubmit={() => {}} selectedModel="zcode-model"
-      contextThresholds={() => ({
-        minimum: 8_000, maximum: 0, value: null, thresholdDisabledReason: 'composer.zcodeAutoCompactUnsupported',
-      })}
-      contextUsage={null} />
+    <EngineContextControls model="zcode" name="ZCode" />
   </MessageProvider>);
   await page.getByTestId('context-usage-trigger').click();
   const panel = page.getByTestId('context-usage-panel');
@@ -113,17 +128,18 @@ it('keeps the ZCode threshold disabled and explains the engine limit', async () 
 });
 
 it.each([
-  { model: 'kiro', name: 'Kiro Auto', reason: 'composer.kiroContextWindowLimited' },
-  { model: 'copilot', name: 'Copilot subscription', reason: 'composer.copilotContextWindowLimited' },
-] as const)('displays the $name context setting with its reason', async ({ model, name, reason }) => {
+  { model: 'kiro', name: 'Kiro Auto', reason: 'composer.kiroContextWindowLimited', compact: 'composer.kiroAutoCompactScope' },
+  { model: 'copilot', name: 'Copilot subscription', reason: 'composer.copilotContextWindowLimited', compact: 'composer.copilotAutoCompactUnsupported' },
+] as const)('displays the $name context settings with their reasons', async ({ model, name, reason, compact }) => {
   await page.viewport(1200, 720);
   render(<MessageProvider locale="en-US" translate={translate}>
-    <div style={{ position: 'fixed', left: 430, bottom: 48, width: 600 }}>
-      <ChatComposer onSubmit={() => {}} onModelChange={() => {}} selectedModel={model}
-        modelOptions={{ [model]: { name, modelFeatures: { contextWindowSize: 1_000_000 } } }}
-        contextThresholds={() => ({ minimum: 8_000, maximum: 1_000_000, value: null, windowDisabledReason: reason })} />
-    </div>
+    <EngineContextControls model={model} name={name} />
   </MessageProvider>);
+  await page.getByTestId('context-usage-trigger').click();
+  const panel = page.getByTestId('context-usage-panel');
+  await expect.element(panel.getByRole('button', { name: /Auto.?compact/i })).toBeDisabled();
+  await expect.element(panel.getByText(enUSMessages[compact])).toBeVisible();
+  await panel.getByRole('button', { name: 'Close context usage' }).click();
   await page.getByTestId('composer-model-trigger').click();
   await page.getByRole('option', { name, exact: true }).hover();
   await expect.element(page.getByRole('button', { name: 'Context window', exact: true })).toBeDisabled();
@@ -132,13 +148,10 @@ it.each([
 
 it('sets a custom window on a subscription model without a catalog limit', async () => {
   await page.viewport(1200, 720);
+  appSettingsModel.set(['contextThresholds', LOCAL_SETTINGS_HOST_KEY], { value: {}, defaults: {}, overrides: {} });
   const selectWindow = vi.fn().mockResolvedValue(undefined);
   render(<MessageProvider locale="en-US" translate={translate}>
-    <div style={{ position: 'fixed', left: 430, bottom: 48, width: 600 }}>
-      <ChatComposer onSubmit={() => {}} onModelChange={() => {}} selectedModel="subscription"
-        modelOptions={{ subscription: { name: 'Subscription model' } }}
-        contextThresholds={() => ({ minimum: 8_000, maximum: 0, value: null, selectWindow })} />
-    </div>
+    <EngineContextControls harness="codex" model="subscription" name="Subscription model" window={null} select={selectWindow} />
   </MessageProvider>);
   await page.getByTestId('composer-model-trigger').click();
   await page.getByRole('option', { name: 'Subscription model', exact: true }).hover();
@@ -146,7 +159,7 @@ it('sets a custom window on a subscription model without a catalog limit', async
   const input = page.getByRole('textbox', { name: 'Enter a context window' });
   await input.fill('300k');
   await userEvent.keyboard('{Enter}');
-  expect(selectWindow).toHaveBeenCalledExactlyOnceWith(300_000, undefined);
+  expect(selectWindow).toHaveBeenCalledExactlyOnceWith({ model: 'subscription', window: 300_000 }, undefined);
 });
 
 it.each([

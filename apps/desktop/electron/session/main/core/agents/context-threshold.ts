@@ -10,11 +10,11 @@ async function sessionModelChoice(id: string) {
   const { config, provider } = db.select({
     config: sessions.config, provider: sessions.provider,
   }).from(sessions).where(eq(sessions.id, id)).get() ?? {};
-  if (!provider || !config) return undefined;
+  if (!provider) return undefined;
   const platform = (await sessionPlatformModel(id))?.modelId;
   const model = platform ? platformOptionId(platform) : config?.model;
   if (!model) return undefined;
-  const choice = config.contextChoice;
+  const choice = config?.contextChoice;
   const window = choice?.model === model && supportsContextWindow(provider, model) && choice.window >= contextWindowMinimum(provider)
     ? Math.min(choice.window, choice.modelWindow ?? choice.window) : undefined;
   return { provider, model, window };
