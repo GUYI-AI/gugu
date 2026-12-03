@@ -327,7 +327,9 @@ function createSessionState(transcript: TranscriptApi): ChatSessionState {
   const [permissions, setPermissions] = createSignal<readonly AcpPermissionRequest[]>([]);
   const [plan, setPlan] = createSignal<SessionPlans | null>(null);
   const [pendingPrompt, setPendingPrompt] = createSignal<PendingPrompt | null>(null);
-  const [nativePublicationFailures, setNativePublicationFailures] = createSignal<ReadonlySet<string>>(new Set());
+  const [nativePublicationFailures, setNativePublicationFailures] = createSignal<ReadonlySet<string>>(new Set(), {
+    equals: (before, next) => before.size === next.size && [...before].every(id => next.has(id)),
+  });
   const [pendingMessages, setPendingMessages] = createSignal<readonly PendingPrompt[]>([]);
   const [generating, setGenerating] = createSignal(false);
   const [condition, setCondition] = createSignal<SessionCondition | null>(null);
