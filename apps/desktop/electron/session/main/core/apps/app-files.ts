@@ -52,7 +52,7 @@ import { workspaceFileText } from '@gugu/core/shared/workspaceUpload.mjs';
 import { renderAppIcon } from '@main/core/apps/app-icon';
 import { fileIconKey } from '@shared/extensions/app-icon';
 import { claimantOf, openerChoice as chatOpenerChoice, requireOwnTabChoice } from '@shared/extensions/file-openers';
-import { changedOnItsMachine, currentAccountAccessToken, desktopOpenIn, events, fileRuntime, forgetAccountFile, log, machineFileStreams, openStreamVersion, publishAccountFile, remoteMachines, resolveAccountFile, sessionHostLocale, streamedRange, streamGoesOn } from '../session-extension-services';
+import { changedOnItsMachine, currentAccountAccessToken, desktopOpenIn, events, fileRuntime, forgetAccountFile, log, machineFileStreams, openStreamVersion, publishAccountFile, remoteMachines, resolveAccountFile, sessionHostLocale, streamedRange, streamGoesOn, uploadAccountKeptFile } from '../session-extension-services';
 import { localizedManifestText } from '@shared/extensions/catalog';
 import type { PackageMessageRow, PackageReads } from '@shared/extensions/attachment-install';
 import type { ExtensionManifest } from '@shared/extensions/manifest';
@@ -156,6 +156,7 @@ async function accounts(token: string, ids: readonly string[]) {
 
 const files = createAppFiles({
   resolveFile: resolveAccountFile,
+  uploadKept: uploadAccountKeptFile,
   publishFile: publishAccountFile,
   forgetFile: forgetAccountFile,
   async account() {

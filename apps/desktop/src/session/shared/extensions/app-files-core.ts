@@ -121,6 +121,11 @@ export interface FilesPlatform {
     options?: { next?: { itemId: string; expectedAt: string } }): Promise<ItemRow | null>;
   /** Delegates to the one file resolver; localOnly performs no cloud lookup or byte read. */
   resolveFile?(ref: ChatFileRef, actorId: string | null, options: { localOnly?: boolean; signal?: AbortSignal }): Promise<ResolvedFile | null>;
+  /**
+   * A file kept on a device with no readable cloud copy, about to be copied: its device uploads it, as for a reader (the
+   * one file resolver's `uploadKept`). Resolves once the file is stored.
+   */
+  uploadKept?(itemId: string, actorId: string): Promise<void>;
   /** The server refused this account the file: this machine forgets the bytes it read of it. */
   forgetFile?(itemId: string): Promise<void>;
   /** The signed-in account; throw `AppFileError('failed', …)` when there is none. */
@@ -653,6 +658,8 @@ const FOLDER_CODES: Readonly<Record<string, AppFileError['code']>> = {
   // How long a cloud copy is kept (gugu-supabase #68 `file_storage_mark_as`): someone else's upload; no cloud copy.
   file_transfer_denied: 'denied',
   file_transfer_invalid: 'invalid',
+  // A file kept on a device with no readable cloud copy, to be copied: its device uploads it first (gugu-dev#2137).
+  file_upload_needed: 'unavailable',
 };
 
 /**
@@ -845,7 +852,7 @@ async function agentRows(token: string, name: string, args: Record<string, unkno
   const { data, error }: PostgrestSingleResponse<unknown> = await chatClient(token).rpc(name, args);
   // Its doors say not-a-member and not-found in one sentence each, on purpose (a chat it is not in is not there); the
   // folder's (子文件夹, gugu-supabase 20261016012659) say their code in hint — deleting what someone else made among them.
-  if (error) throw new AppFileError(codeOf(error), error.message);
+  if (error) throw new AppFileError(codeOf(error), error.message, error.hint === 'file_upload_needed' ? { reason: 'upload-needed' } : undefined);
   return (Array.isArray(data) ? data : data ? [data] : []) as ItemRow[];
 }
 
@@ -1517,7 +1524,13 @@ async function copyAppFile(runtime: AppFileRuntime, surface: FileSurface, args: 
   const folder = folderOf(args.folder);
   const row = await readableAppFile(runtime, surface, { token, userId }, args.ref, 'copying');
   const actor = surface.asAgent ?? userId;
-  const copy = await agentRow(token, 'workspace_copy_as', { p_item_id: row.id, p_as_user_id: actor, p_name: name, p_folder: folder ?? null });
+  const copyArgs = { p_item_id: row.id, p_as_user_id: actor, p_name: name, p_folder: folder ?? null };
+  // A file kept on a device is copied from its upload: its device uploads it first, then it is asked again.
+  const copy = await agentRow(token, 'workspace_copy_as', copyArgs).catch(async (error: unknown) => {
+    if (!(error instanceof AppFileError && error.detail?.reason === 'upload-needed' && platform.uploadKept)) throw error;
+    await platform.uploadKept(row.id, actor);
+    return agentRow(token, 'workspace_copy_as', copyArgs);
+  });
   return appFileEntry(runtime, token, copy, actor);
 }
 

@@ -29,6 +29,11 @@ async function openFileInSession(target: Awaited<ReturnType<typeof ownedAgentCon
   await makeFileLinkHandlers(projectId, sessionId, besideGroup ? { from: null } : { beside: true }).onOpenFile(file.path, file.at)
 }
 
+/** A plain sidebar open may raise a window; carrying content or opening group resources must run its normal flow. */
+function isPlainSidebarOpen(mobile: boolean, place: OwnedAgentPlace | undefined, sourceChatId: string | undefined, purpose: string | undefined, file: SenderFile | undefined, text: string, attachments: number): boolean {
+  return !mobile && !place && !sourceChatId && !purpose && !file && !text && attachments === 0
+}
+
 /** Ownership is checked before looking up a private timeline. An async open cannot cross an account switch. */
 export function useOwnedAgentConversationEntry(input: {
   ownerId: string; chats: () => readonly ChatItem[]; contacts: () => readonly ContactUser[]; mobile: boolean; onOpen: () => void
@@ -97,6 +102,14 @@ export function useOwnedAgentConversationEntry(input: {
         if (purpose && chatId && isCurrent()) hostOwnedAgentResources(state.ownerId, chatId, destination)
         if (!isCurrent()) superseded()
         else receipt?.resolve()
+      }
+      if (isPlainSidebarOpen(state.mobile, place, sourceChatId, purpose, file, text, carried.length)) {
+        const [{ machineCodec }, { raiseWindowOf }] = await Promise.all([import('@renderer/lib/machine-routing'), import('@renderer/app/screen-layout-actions')])
+        if (!isCurrent()) return superseded()
+        const content = target.kind === 'local'
+          ? { kind: 'session' as const, projectId: target.projectId, sessionId: target.sessionId }
+          : { kind: 'session' as const, projectId: machineCodec(target.deviceId).inbound(target.session.projectId), sessionId: target.session.conversationId }
+        if (raiseWindowOf(content)) { finish(); return }
       }
       const requestArgs = groupArgs()
       if (place === 'window') {

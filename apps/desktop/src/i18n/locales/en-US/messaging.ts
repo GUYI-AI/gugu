@@ -588,8 +588,6 @@ export default {
     "sendTo": "Send to:",
     "several": "Select several",
     "fileFailed": "{{name}} could not be forwarded with the task",
-    "fileGone": "{{name}} is no longer available and was not forwarded.",
-    "fileTooLarge": "{{name}} is too large. You can forward up to 512 MB at a time.",
     "batchPreview": "Forward {{count}} messages",
     "batchPreview_one": "Forward {{count}} message",
     "batchPreview_other": "Forward {{count}} messages",

@@ -86,7 +86,10 @@ async function storeAnswer(url: string, response: Response): Promise<string> {
 
 /** A refusal from the function, with its code (upload_used, version_conflict, too_large, denied, …) — said, never swallowed. */
 export class AttachmentsError extends Error {
-  /** `details`: only on recipient_not_member — the refused ids, comma-separated in to_user_ids order (gugu-supabase#242). */
+  /**
+   * `details`: on recipient_not_member, the refused ids, comma-separated in to_user_ids order (gugu-supabase#242); on
+   * upload_needed, the file kept on a device that its device uploads before it is copied (gugu-dev#2137).
+   */
   /** `retryAfter`: only on upload_in_progress — when the other permit writing these bytes ends (server clock, ms). */
   /** `currentUpdatedAt`: only on version_conflict — the file's updated_at now, an opaque stamp (gugu-dev#1865). */
   constructor(readonly route: string, readonly status: number, readonly code: string, readonly reason: string, readonly details?: string, readonly retryAfter?: number,

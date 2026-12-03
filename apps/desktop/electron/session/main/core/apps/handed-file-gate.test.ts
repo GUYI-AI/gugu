@@ -33,7 +33,7 @@ vi.mock('@main/core/apps/apps-root', () => ({
   appDataRoot: () => f.root,
 }));
 vi.mock('@main/core/apps/app-programs', () => ({ appProgramRegistry: { agentToolsRefusal: () => null, callFromPage: vi.fn() } }));
-vi.mock('@main/core/apps/account-token', () => ({ currentAccountAccessToken: vi.fn(), resolveAccountFile: vi.fn(), publishAccountFile: vi.fn(), forgetAccountFile: vi.fn() }));
+vi.mock('@main/core/apps/account-token', () => ({ currentAccountAccessToken: vi.fn(), resolveAccountFile: vi.fn(), uploadAccountKeptFile: vi.fn(), publishAccountFile: vi.fn(), forgetAccountFile: vi.fn() }));
 vi.mock('@main/core/apps/file-sync', () => ({ fileSync: {}, localFileService: { removed() {}, renamed() {} }, fileServiceUrl: vi.fn() }));
 vi.mock('@main/core/apps/app-icon', () => ({ renderAppIcon: vi.fn() }));
 // The session is on this machine for `local`, and on the other one (`dev-there`) for the cross-machine cases.
