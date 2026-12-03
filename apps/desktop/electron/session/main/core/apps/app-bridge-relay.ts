@@ -241,7 +241,7 @@ export function announceInstalledChanged(
     () => 'failed' as const,
   );
   const waited = new Promise<'pending'>((resolve) => {
-    setTimeout(() => resolve('pending'), INSTALLED_CHANGED_WAIT_MS).unref?.();
+    setTimeout(() => resolve('pending'), INSTALLED_CHANGED_WAIT_MS).unref();
   });
   return Promise.race([told, waited]);
 }
