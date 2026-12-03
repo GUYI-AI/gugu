@@ -1,4 +1,5 @@
 import { harnessPlatform } from './platform';
+import { contextCompactionSettings, contextWindowOverride } from '@gugu/session-core/models/context-threshold';
 import { join } from 'node:path';
 import { MIMOCODE_PLUGIN_CONTENT } from './plugin-file';
 import { MIMOCODE_REASONING_VARIANTS } from './efforts';
@@ -348,12 +349,21 @@ export function materializeMimocodeSessionBundle(
   );
 
   const env = definedEnv(bundle.env);
+  const window = contextWindowOverride(bundle.env, bundle.model?.contextWindow);
+  const threshold = contextCompactionSettings(bundle.env, window ?? bundle.model?.contextWindow);
+  const overrides = window
+    ? { compaction: { ...config.compaction as Record<string, unknown> | undefined, max_context: window } }
+    : {};
+  if (threshold) {
+    // MiMo floors working window times the trigger ratio, including one-token boundaries.
+    env.MIMOCODE_COMPACTION_TRIGGER_RATIO = String((threshold.tokens + 0.5) / (threshold.tokens + threshold.reserve));
+  }
   // 四样（模型 / 权限 / MCP / 指令）全空 ⇒ 这次会话咕咕没有任何东西要投递，
   // ❌ 那就别改调用方已经放在环境里的那份配置。
   const ownsConfig =
     Boolean(bundle.model) || Boolean(bundle.autonomy)
-    || bundle.mcpServers.length > 0 || Boolean(instructionsPath);
-  if (ownsConfig) env[MIMOCODE_CONFIG_ENV] = JSON.stringify(config);
+    || bundle.mcpServers.length > 0 || Boolean(instructionsPath) || window !== undefined;
+  if (ownsConfig) env[MIMOCODE_CONFIG_ENV] = JSON.stringify({ ...config, ...overrides });
   if (instructionsPath) {
     // ⚠️ 少了这一行，上面那份 `instructions` 一个字都不会进系统提示，而且不报错。
     //    见 units.promptBlocks 的注释：整个加载器关在这个 gate 后面。

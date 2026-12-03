@@ -9,11 +9,12 @@ export interface ContextThreshold {
   minimum: number;
   maximum: number;
   value: number | null;
-  /** Where the harness compacts by itself when nothing is saved, if Gugu knows it; a reported value wins. */
-  defaultTokens?: number;
-  unsupported?: boolean;
   set?: (value: number | null) => Promise<void>;
   selectedWindow?: number;
+  windowMinimum?: number;
+  windowMaximum?: number;
+  windowDisabledReason?: string;
+  thresholdDisabledReason?: string;
   selectWindow?: (window: number, effort?: string) => Promise<void>;
 }
 
@@ -28,9 +29,9 @@ interface AutoCompactLimits {
 }
 
 export function effectiveAutoCompactThreshold(threshold: ContextThreshold, limits?: AutoCompactLimits): number | null {
-  const tokens = threshold.value ?? limits?.defaultTokens ?? threshold.defaultTokens;
+  const tokens = threshold.value ?? limits?.defaultTokens;
   // A saved value is already below the window; a default may be the window itself (Claude compacts at the limit).
-  return tokens == null ? null : Math.min(tokens, limits?.ceiling ?? tokens, threshold.maximum);
+  return tokens == null ? null : Math.min(tokens, limits?.ceiling ?? tokens, threshold.maximum || tokens);
 }
 
 export function formatAutoCompactThreshold(tokens: number | null): string | null {
@@ -40,12 +41,12 @@ export function formatAutoCompactThreshold(tokens: number | null): string | null
 
 const PRESETS = [64_000, 128_000, 200_000, 300_000, 600_000, 1_000_000];
 
-function parseContextThreshold(text: string, minimum: number, maximum: number): number | null {
+function parseContextThreshold(text: string, minimum: number, maximum: number | undefined): number | null {
   const match = /^(\d+(?:\.\d+)?)\s*([km万]?)$/i.exec(text.trim());
   if (!match) return null;
   const factor = { k: 1_000, m: 1_000_000, 万: 10_000 }[match[2]!.toLowerCase()] ?? 1;
   const tokens = Number(match[1]) * factor;
-  return Number.isSafeInteger(tokens) && tokens >= minimum && tokens < maximum ? tokens : null;
+  return Number.isSafeInteger(tokens) && tokens >= minimum && (maximum === undefined || tokens <= maximum) ? tokens : null;
 }
 
 export function ContextThresholdChoices({ threshold, onCommit, lengths, defaultLength, effort, autoCompact }: {
@@ -67,6 +68,10 @@ export function ContextThresholdChoices({ threshold, onCommit, lengths, defaultL
   if (!lengths && current != null && current !== defaultValue && !presets.includes(current)) presets.push(current);
   const options = lengths ?? presets.sort((a, b) => a - b);
   const largest = lengths ? Math.max(...lengths) : undefined;
+  const inputLabel = translate(lengths ? 'composer.contextWindowCustom' : 'composer.autoCompactCustom');
+  const inputMinimum = lengths ? threshold.windowMinimum ?? minimum + 1 : minimum;
+  const inputMaximum = lengths ? threshold.windowMaximum
+    : maximum ? Math.min(maximum - 1, autoCompact?.ceiling ?? maximum - 1) : autoCompact?.ceiling;
   const commit = async (value: number | null) => {
     if (saving) return;
     setSaving(true);
@@ -84,19 +89,21 @@ export function ContextThresholdChoices({ threshold, onCommit, lengths, defaultL
   return (
     <>
         {lengths && <div className={styles.contextThresholdHeading}>{translate('composer.contextWindowThreshold')}</div>}
-        {!lengths && minimum < maximum && <input className={styles.contextThresholdInput} aria-label={translate('composer.autoCompactCustom')}
-          placeholder={translate('composer.autoCompactCustom')} value={text} aria-invalid={error ? true : undefined}
+        {(inputMaximum === undefined || inputMinimum <= inputMaximum) && <input className={styles.contextThresholdInput} aria-label={inputLabel}
+          placeholder={inputLabel} value={text} aria-invalid={error ? true : undefined}
           onChange={event => { setText(event.target.value); setError(null); }}
           onKeyDown={event => {
             if (event.key !== 'Enter') return;
             event.preventDefault();
             event.stopPropagation();
-            const value = parseContextThreshold(text, minimum, maximum);
+            const value = parseContextThreshold(text, inputMinimum, inputMaximum);
             if (value === null) setError('input');
             else void commit(value);
           }} />}
         {error === 'input' && <div role="alert" className={styles.contextThresholdError}>
-          {translate('composer.contextThresholdRange', { minimum: formatTokenCount(minimum), maximum: formatExactThreshold(maximum - 1) })}
+          {inputMaximum === undefined
+            ? translate('composer.contextThresholdMinimum', { minimum: formatExactThreshold(inputMinimum) })
+            : translate('composer.contextThresholdRange', { minimum: formatTokenCount(inputMinimum), maximum: formatExactThreshold(inputMaximum) })}
         </div>}
         {error === 'save' && <div role="alert" className={styles.contextThresholdError}>{translate('sessionError.settingFailedRetry')}</div>}
         {options.map(value => (

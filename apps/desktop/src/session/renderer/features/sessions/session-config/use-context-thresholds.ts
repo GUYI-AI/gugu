@@ -1,6 +1,6 @@
 import { useReplica } from '@/lib/replica';
 import { appSettingsModel, LOCAL_SETTINGS_HOST_KEY, writeAppSetting, type SettingsMeta } from '@renderer/features/settings/app-settings-client';
-import { contextThresholdForWindow, contextThresholdKey, contextThresholdMinimum, defaultAutoCompactTokens, supportsContextThreshold } from '@gugu/session-core/models/context-threshold';
+import { contextThresholdForWindow, contextThresholdKey, contextThresholdMinimum, contextWindowMinimum, supportsAbsoluteContextThreshold, supportsContextThreshold, supportsContextWindow } from '@gugu/session-core/models/context-threshold';
 import type { SessionContextChoice } from '@shared/core/sessions/session-config';
 import type { ComposerContextThresholds } from '@gugu/session-ui/react/components';
 
@@ -13,12 +13,42 @@ export function useContextThresholds(
   apply?: (model: string) => Promise<void>,
 ): ComposerContextThresholds {
   const host = machine ?? LOCAL_SETTINGS_HOST_KEY;
-  const reading = useReplica(appSettingsModel, harness && supportsContextThreshold(harness) ? ['contextThresholds', host] : null);
+  const canSetThreshold = Boolean(harness && supportsContextThreshold(harness));
+  const reading = useReplica(appSettingsModel, canSetThreshold ? ['contextThresholds', host] : null);
   return (model, maximum) => {
-    if (!harness || !maximum) return undefined;
+    if (!harness) return undefined;
     const minimum = contextThresholdMinimum(harness);
-    if (!supportsContextThreshold(harness)) return { minimum, maximum, value: null, unsupported: true };
-    if (reading.state !== 'value') return undefined;
+    const windowMinimum = contextWindowMinimum(harness);
+    const ownChoice = choice?.model === model ? choice : undefined;
+    const windowMaximum = ownChoice?.modelWindow ?? (ownChoice?.window === maximum ? undefined : maximum);
+    const selectedWindow = ownChoice?.window;
+    const limit = selectedWindow ?? maximum ?? 0;
+    const needsWindow = limit === 0 && !supportsAbsoluteContextThreshold(harness);
+    const canSetWindow = supportsContextWindow(harness, model);
+    const windowDisabledReason = harness === 'kiro' ? 'composer.kiroContextWindowLimited'
+      : harness === 'copilot' ? 'composer.copilotContextWindowLimited'
+        : harness === 'kilocode' ? 'composer.kiloContextWindowLimited' : 'composer.contextSettingUnsupported';
+    const windowControl = {
+      minimum, maximum: limit, selectedWindow, windowMinimum, windowMaximum,
+      windowDisabledReason: canSetWindow ? undefined : windowDisabledReason,
+      selectWindow: canSetWindow && select ? async (window: number, effort?: string) => {
+        if (!Number.isSafeInteger(window) || window < windowMinimum || (windowMaximum != null && window > windowMaximum)) {
+          throw new Error('Context window is out of range');
+        }
+        await select({ model, window, ...(windowMaximum != null && { modelWindow: windowMaximum }) }, effort);
+      } : undefined,
+    };
+    if (!canSetThreshold) return {
+      ...windowControl, value: null,
+      thresholdDisabledReason: harness === 'zcode' ? 'composer.zcodeAutoCompactUnsupported'
+        : harness === 'kiro' ? 'composer.kiroAutoCompactScope'
+          : harness === 'copilot' ? 'composer.copilotAutoCompactUnsupported' : 'composer.contextSettingUnsupported',
+    };
+    if (reading.state !== 'value' || needsWindow || (limit > 0 && limit <= minimum)) return {
+      ...windowControl, value: null,
+      ...(needsWindow && { thresholdDisabledReason: 'composer.setContextWindowFirst' }),
+      ...(limit > 0 && limit <= minimum && { thresholdDisabledReason: 'composer.contextWindowTooSmall' }),
+    };
     const key = contextThresholdKey(harness, model);
     const stored = (reading.value as SettingsMeta<'contextThresholds'>).value[key];
     const write = async (change: (existing: typeof stored) => typeof stored | undefined) => {
@@ -33,24 +63,16 @@ export function useContextThresholds(
       await writeAppSetting('contextThresholds', next, host);
       return true;
     };
-    const selectedWindow = choice?.model === model && choice.window > minimum && choice.window <= maximum ? choice.window : undefined;
-    const limit = selectedWindow ?? maximum;
-    const defaultTokens = defaultAutoCompactTokens(harness, model, limit);
-    const tokens = selectedWindow && stored ? contextThresholdForWindow(stored, selectedWindow).tokens : stored?.tokens;
+    const tokens = stored && limit > 0 ? contextThresholdForWindow(stored, limit).tokens : stored?.tokens;
     return {
-      minimum, maximum: limit, selectedWindow,
-      ...(defaultTokens !== undefined && { defaultTokens }),
-      value: tokens != null && tokens >= minimum && tokens < limit ? tokens : null,
+      ...windowControl,
+      value: tokens != null && tokens >= minimum && (limit === 0 || tokens < limit) ? tokens : null,
       set: async (value) => {
-        if (value !== null && (!Number.isSafeInteger(value) || value < minimum || value >= limit)) {
+        if (value !== null && (!Number.isSafeInteger(value) || value < minimum || (limit > 0 && value >= limit))) {
           throw new Error('Context threshold is out of range');
         }
-        if (await write(() => value === null ? undefined : { tokens: value, maximum })) await apply?.(model);
+        if (await write(() => value === null ? undefined : { tokens: value, ...(limit > 0 && { maximum: limit }) })) await apply?.(model);
       },
-      selectWindow: select && (async (window, effort) => {
-        if (!Number.isSafeInteger(window) || window <= minimum || window > maximum) throw new Error('Context window is out of range');
-        await select({ model, window }, effort);
-      }),
     };
   };
 }

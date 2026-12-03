@@ -13,7 +13,7 @@ import {
   useHoverCard,
 } from '@session-ui/react/primitives/hover-card';
 import { useMessages } from '../../localization/message-provider';
-import { modelContextLengths } from '@gugu/session-core/models/context-threshold';
+import { contextTierChoice, modelContextLengths } from '@gugu/session-core/models/context-threshold';
 import * as styles from './chat-composer.css';
 // 圆钮直径的**唯一真源** —— 填充末端要落在圆心上,这里跟着它算,❌ 别再写一遍字面量。
 import { ComposerFastMode, type RenderFastModeHint } from './composer-fast-mode';
@@ -147,11 +147,13 @@ type ModelDetailProps = {
 
 function modelContextControl(item: ComposerModelItem, contextThresholds: ComposerContextThresholds | undefined) {
   const f = item.modelFeatures;
-  const context = modelContextLengths(f?.contextLengths, f?.defaultContextLength, f?.contextWindowSize);
   const threshold = !item.disabled ? contextThresholds?.(item.id, f?.contextWindowSize) : undefined;
-  const canSetThreshold = threshold?.selectWindow && context && context.contextLengths.length > 1 &&
-    context.contextLengths.every(value => value > threshold.minimum);
-  return canSetThreshold ? { threshold, context } : null;
+  if (!threshold?.selectWindow && !threshold?.windowDisabledReason) return null;
+  const maximum = threshold.windowMaximum ?? f?.contextWindowSize;
+  const reported = modelContextLengths(f?.contextLengths, f?.defaultContextLength, maximum);
+  const lengths = reported?.contextLengths ?? (maximum ? contextTierChoice(maximum).contextLengths : []);
+  return { threshold, lengths: lengths.filter(value => value >= (threshold.windowMinimum ?? threshold.minimum + 1)),
+    window: threshold.selectedWindow ?? reported?.defaultContextLength ?? maximum };
 }
 
 function lockedModelEffortReason(efforts: ModelDetailProps['efforts'], translate: ReturnType<typeof useMessages>['translate']) {
@@ -259,7 +261,7 @@ function ModelDetail({ item, contextThresholds, efforts, effort, onEffortChange,
   function renderDetailSubmenu() {
     const content = submenu.open && (submenu.activeKey === 'context' ? (
       contextControl && <ContextThresholdChoices threshold={contextControl.threshold} onCommit={onContextCommit}
-        lengths={contextControl.context.contextLengths} defaultLength={contextControl.context.defaultContextLength} effort={contextEffort} />
+        lengths={contextControl.lengths} defaultLength={contextControl.window} effort={contextEffort} />
     ) : (
       <>
         <div className={styles.contextThresholdHeading}>{effortLabel}</div>
@@ -298,8 +300,14 @@ function ModelDetail({ item, contextThresholds, efforts, effort, onEffortChange,
       </div>}
       {canEditEffort && detailTrigger('effort', effortLabel, effort?.name)}
       {fastControl}
-      {contextControl && detailTrigger('context', translate('composer.contextWindowThreshold'),
-        formatModelContextLength(contextControl.threshold.selectedWindow ?? contextControl.context.defaultContextLength))}
+      {contextControl?.threshold.selectWindow && detailTrigger('context', translate('composer.contextWindowThreshold'),
+        contextControl.window ? formatModelContextLength(contextControl.window) : undefined)}
+      {contextControl?.threshold.windowDisabledReason && <>
+        <button type="button" disabled className={styles.contextThresholdTrigger}>
+          {translate('composer.contextWindowThreshold')}
+        </button>
+        <p className={styles.effortMenuLockedReason}>{translate(contextControl.threshold.windowDisabledReason)}</p>
+      </>}
       {renderDetailSubmenu()}
       {item.disabled && item.disabledReason && (
         <p className={styles.modelDetailSummary}>{item.disabledReason}</p>

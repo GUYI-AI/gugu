@@ -1,4 +1,4 @@
-import { CONTEXT_THRESHOLD_ENV, contextCompactionSettings } from '@gugu/session-core/models/context-threshold';
+import { CONTEXT_THRESHOLD_ENV, CONTEXT_WINDOW_OVERRIDE_ENV, contextThresholdTokens, contextWindowOverride } from '@gugu/session-core/models/context-threshold';
 import { harnessPlatform } from './platform';
 import { createHash } from 'node:crypto';
 import { join } from 'node:path';
@@ -928,10 +928,12 @@ function appendCodexAppServerMcpEntries(
 
 function codexAppServerThreadConfig(
   bundle: SessionCapabilityBundle, env: Record<string, string>,
-  threshold: ReturnType<typeof contextCompactionSettings>, toggleDirective: CodexSessionMcpToggle,
+  threshold: number | undefined, toggleDirective: CodexSessionMcpToggle,
 ) {
   const entries: CodexThreadConfigEntry[] = [['tools.update_plan.enabled', true]];
-  if (threshold) entries.push(['model_auto_compact_token_limit', threshold.tokens]);
+  const window = contextWindowOverride(bundle.env, bundle.model?.contextWindow);
+  if (window) entries.push(['model_context_window', window]);
+  if (threshold) entries.push(['model_auto_compact_token_limit', threshold]);
   appendCodexAppServerMcpEntries(entries, bundle, env);
   if (toggleDirective.kind === 'config-content') {
     for (const name of toggleDirective.disabled) {
@@ -1020,8 +1022,10 @@ export function materializeCodexSessionBundle(
   const skillRoot = extensionSkillRoot(bundle);
   if (ctx.surface === 'acp') configureCodexAcpDefaults(bundle, env, skillRoot);
   const usesAcpChannel = ctx.surface === 'acp';
-  const threshold = contextCompactionSettings(bundle.env, bundle.model?.contextWindow);
-  if (usesAcpChannel && threshold) env[CONTEXT_THRESHOLD_ENV] = String(threshold.tokens);
+  const window = contextWindowOverride(bundle.env, bundle.model?.contextWindow);
+  const threshold = contextThresholdTokens(bundle.env, window ?? bundle.model?.contextWindow);
+  if (usesAcpChannel && threshold) env[CONTEXT_THRESHOLD_ENV] = String(threshold);
+  if (usesAcpChannel && window) env[CONTEXT_WINDOW_OVERRIDE_ENV] = String(window);
   const threadConfig = ctx.surface === 'app-server'
     ? codexAppServerThreadConfig(bundle, env, threshold, toggleDirective)
     : undefined;

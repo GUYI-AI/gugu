@@ -3,7 +3,7 @@
 import { tagCodexStartupFailure } from '../../../../packages/core/src/local/codex-startup-failure.mjs'
 import { initializeNativeCodexSession, nativeCodexSessionArgs } from '../../../../packages/core/src/local/codex-native-auth.mjs'
 import { isUserFacingModelId } from '../../../../packages/session-core/src/acp/models/model-visibility.ts'
-import { CONTEXT_THRESHOLD_ENV } from '../../../../packages/session-core/src/models/context-threshold.ts'
+import { CONTEXT_THRESHOLD_ENV, contextWindowOverride } from '../../../../packages/session-core/src/models/context-threshold.ts'
 import { codexTerminalUpdate } from './codex-terminals.mjs'
 import { codexFastConfigOptions, codexFastTier, codexTierForTurn } from './codex-fast-mode.mjs'
 
@@ -108,7 +108,9 @@ function configuredContextWindow(argv = process.argv) {
 }
 
 // The native model catalog is the source for platform aliases and effort levels, so ACP does not maintain another list.
-const declaredContextWindow = configuredContextWindow()
+const launchContextWindow = configuredContextWindow()
+const contextOverride = contextWindowOverride(process.env, launchContextWindow)
+const declaredContextWindow = contextOverride ?? launchContextWindow
 
 // Notify on resume if the route switch dropped a sealed summary.
 /** @type {string | null} */
@@ -896,6 +898,7 @@ async function startAppOnce(servers) {
 /** @param {NativeThreadConfig} config @param {McpServers} servers */
 function configureCodexThread(config, servers) {
   config['tools.update_plan.enabled'] = true
+  if (contextOverride !== undefined) config.model_context_window = contextOverride
   const threshold = Number(process.env[CONTEXT_THRESHOLD_ENV])
   if (Number.isSafeInteger(threshold) && threshold > 0) {
     config.model_auto_compact_token_limit = threshold

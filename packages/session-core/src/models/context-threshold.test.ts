@@ -2,10 +2,13 @@ import { expect, it } from 'vitest';
 import {
   CONTEXT_THRESHOLD_ENV,
   CONTEXT_WINDOW_ENV,
+  CONTEXT_WINDOW_OVERRIDE_ENV,
   contextCompactionSettings,
   contextThresholdForWindow,
   contextTierChoice,
-  defaultAutoCompactTokens,
+  contextWindowOverride,
+  supportsContextWindow,
+  supportsContextThreshold,
 } from './context-threshold';
 
 it('lowers a saved auto-compaction threshold strictly below a smaller window', () => {
@@ -27,18 +30,17 @@ it('offers the tiers under a max context plus the max, defaulting to 300K', () =
   expect(contextTierChoice(200_000)).toEqual({ contextLengths: [200_000], defaultContextLength: 200_000 });
 });
 
-// Each harness's own default compaction point, from its docs (sources on `defaultAutoCompactTokens`).
-it('shows where each harness compacts by itself', () => {
-  // Claude: at the window, except near 400K for a model it knows with a native 1M window; a gateway ID compacts at the window it is told.
-  expect(defaultAutoCompactTokens('claude', 'opus[1m]', 1_000_000)).toBe(400_000);
-  expect(defaultAutoCompactTokens('claude', 'sonnet', 200_000)).toBe(200_000);
-  expect(defaultAutoCompactTokens('claude', 'platform:claude-opus-5-5', 1_000_000)).toBe(1_000_000);
-  expect(defaultAutoCompactTokens('claude', 'custom:00000000-0000-0000-0000-000000000000:glm-5.3', 600_000)).toBe(600_000);
-  expect(defaultAutoCompactTokens('claude', 'custom:00000000-0000-0000-0000-000000000000:claude-sonnet-5-5', 1_000_000)).toBe(400_000);
-  // OpenCode keeps 15% free, at least 16K; Pi keeps 16384.
-  expect(defaultAutoCompactTokens('opencode', 'x', 1_000_000)).toBe(850_000);
-  expect(defaultAutoCompactTokens('opencode', 'x', 100_000)).toBe(84_000);
-  expect(defaultAutoCompactTokens('pi', 'x', 300_000)).toBe(283_616);
-  // Codex reports its own.
-  expect(defaultAutoCompactTokens('codex', 'x', 300_000)).toBeUndefined();
+it('separates window and threshold support across model routes', () => {
+  expect(supportsContextThreshold('kilocode')).toBe(true);
+  expect(supportsContextWindow('kilocode', 'platform:glm')).toBe(true);
+  expect(supportsContextWindow('kilocode', 'kilo/glm')).toBe(false);
+  expect(supportsContextWindow('codex', 'gpt-5.5')).toBe(true);
+  expect(supportsContextThreshold('zcode')).toBe(false);
+  expect(supportsContextWindow('kiro', 'auto')).toBe(false);
+});
+
+it('distinguishes the saved threshold bound from an explicit window override', () => {
+  expect(contextWindowOverride({ [CONTEXT_WINDOW_ENV]: '300000' })).toBeUndefined();
+  expect(contextWindowOverride({ [CONTEXT_WINDOW_OVERRIDE_ENV]: '300000' }, 200_000)).toBe(200_000);
+  expect(contextWindowOverride({ [CONTEXT_WINDOW_OVERRIDE_ENV]: '300000' })).toBe(300_000);
 });

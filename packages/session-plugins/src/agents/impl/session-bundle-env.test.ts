@@ -2,6 +2,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { HarnessSessionSurface, SessionCapabilityBundle } from '@gugu/session-core/agents/plugins';
+import { CONTEXT_THRESHOLD_ENV, CONTEXT_WINDOW_ENV, CONTEXT_WINDOW_OVERRIDE_ENV } from '@gugu/session-core/models/context-threshold';
 import { afterAll, describe, expect, it } from 'vitest';
 import {
   CLAUDE_GUGU_CAPABILITY_PACKAGE,
@@ -89,4 +90,47 @@ describe('session materializer child env', () => {
     expect(env.KEEP_PROBE).toBe('kept');
     if (authStripped !== null) expect(Object.hasOwn(env, AUTH_ENV)).toBe(!authStripped);
   });
+});
+
+it.each([
+  ['opencode', 'OPENCODE_CONFIG_CONTENT', 'buffer', 150_000],
+  ['kilocode', 'KILO_CONFIG_CONTENT', 'threshold_percent', 50.00016666666667],
+] as const)('delivers the saved threshold to %s and preserves the engine’s other settings', (provider, key, setting, expected) => {
+  const input = bundle();
+  input.env = {
+    ...input.env, [key]: JSON.stringify({ compaction: { auto: false } }),
+    [CONTEXT_THRESHOLD_ENV]: '150000', [CONTEXT_WINDOW_ENV]: '300000',
+  };
+  const { env } = pluginRegistry.get(provider)!.behavior.sessionBundle!
+    .materialize({ surface: 'acp', lifecycle: 'resume', cwd: CWD }, input);
+  const config = JSON.parse(env[key]!);
+  expect(config.compaction.auto).toBe(false);
+  expect(config.compaction[setting]).toBeCloseTo(expected, 8);
+});
+
+it('passes a subscription model window and threshold to Codex on reopen', () => {
+  const input = bundle();
+  input.env = {
+    ...input.env, [CONTEXT_THRESHOLD_ENV]: '150000', [CONTEXT_WINDOW_ENV]: '300000', [CONTEXT_WINDOW_OVERRIDE_ENV]: '300000',
+  };
+  const adapter = pluginRegistry.get('codex')!.behavior.sessionBundle!;
+  const lifecycle = { lifecycle: 'resume', cwd: CWD } as const;
+  expect(adapter.materialize({ ...lifecycle, surface: 'app-server' }, input).threadConfig).toMatchObject({
+    model_context_window: 300_000, model_auto_compact_token_limit: 150_000,
+  });
+  expect(adapter.materialize({ ...lifecycle, surface: 'acp' }, input).env).toMatchObject({
+    [CONTEXT_WINDOW_OVERRIDE_ENV]: '300000', [CONTEXT_THRESHOLD_ENV]: '150000',
+  });
+});
+
+it('uses MiMo’s window budget, leaving other compaction options intact', () => {
+  const input = bundle();
+  input.env = {
+    ...input.env, MIMOCODE_CONFIG_CONTENT: JSON.stringify({ compaction: { auto: false } }),
+    [CONTEXT_THRESHOLD_ENV]: '150000', [CONTEXT_WINDOW_ENV]: '300000', [CONTEXT_WINDOW_OVERRIDE_ENV]: '300000',
+  };
+  const { env } = pluginRegistry.get('mimocode')!.behavior.sessionBundle!
+    .materialize({ surface: 'acp', lifecycle: 'resume', cwd: CWD }, input);
+  expect(JSON.parse(env.MIMOCODE_CONFIG_CONTENT!).compaction).toEqual({ auto: false, max_context: 300_000 });
+  expect(Math.floor(Number(env.MIMOCODE_COMPACTION_TRIGGER_RATIO) * 300_000)).toBe(150_000);
 });

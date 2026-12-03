@@ -1,3 +1,4 @@
+import { contextCompactionSettings, contextWindowOverride } from '@gugu/session-core/models/context-threshold';
 import { harnessPlatform } from './platform';
 import { platformModel } from './platform-model';
 import type {
@@ -203,8 +204,14 @@ export function materializeCodebuddySessionBundle(
    */
   const { CODEBUDDY_API_KEY: platformKey, ...settingsDocEnv } = settingsEnv ?? {};
   if (platformKey) env.CODEBUDDY_API_KEY = platformKey;
+  const window = contextWindowOverride(bundle.env, bundle.model?.contextWindow);
+  const threshold = contextCompactionSettings(bundle.env, window ?? bundle.model?.contextWindow);
+  if (window) settingsDocEnv.CODEBUDDY_CONTEXT_WINDOW = String(window);
+  if (threshold) {
+    settingsDocEnv.CODEBUDDY_AUTOCOMPACT_PCT_OVERRIDE = String((threshold.tokens + 0.5) / (threshold.tokens + threshold.reserve) * 100);
+  }
   const settings = {
-    ...(settingsEnv ? { env: settingsDocEnv } : {}),
+    ...(settingsEnv || threshold || window ? { env: settingsDocEnv } : {}),
     ...(ctx.surface === 'tui' ? { trustedDirectories: [realpathSync(ctx.cwd)] } : {}),
   };
   if (Object.keys(settings).length > 0) {

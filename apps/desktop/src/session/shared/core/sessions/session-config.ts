@@ -99,6 +99,8 @@ export type SessionLibraryMcpFact = z.infer<typeof sessionLibraryMcpFactSchema>;
 export const sessionContextChoiceSchema = z.object({
   model: z.string().min(1),
   window: z.number().int().positive().max(Number.MAX_SAFE_INTEGER),
+  // Preserve the native ceiling when subsequent usage reports contain only the overridden window.
+  modelWindow: z.number().int().positive().max(Number.MAX_SAFE_INTEGER).optional(),
 });
 export type SessionContextChoice = z.infer<typeof sessionContextChoiceSchema>;
 

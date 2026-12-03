@@ -2,6 +2,7 @@ import {
   randomUUID,
 } from 'node:crypto';
 import { realpathSync } from 'node:fs';
+import { contextThresholdTokens } from '@gugu/session-core/models/context-threshold';
 import {
   join,
 } from 'node:path';
@@ -739,12 +740,17 @@ export function materializeAntigravitySessionBundle(
   // http 的凭据另有去处(中继读的那两个变量 / 旧服务的 `session/new` 请求头),原来那格 ❌ 不再留在子进程环境里。
   dropRemoteMcpAuthorizationEnv(env, bundle.mcpServers);
   const loaded = { status: 'loaded' as const };
-  if (ctx.surface === 'tui') return materializeSessionTui(ctx, bundle, env);
+  const threshold = contextThresholdTokens(bundle.env);
+  if (ctx.surface === 'tui') {
+    if (threshold) env.AGY_CLI_AUTO_COMPACT_OVERRIDE = String(threshold);
+    return materializeSessionTui(ctx, bundle, env);
+  }
 
   // 聊天面板腿的两条通道(理由见 descriptor 的 `units.mcp`):旧服务的会话全部随 `session/new`;
   // 其余会话咕咕托管的走配置文件中继,这个人自己的仍随 `session/new`。
   const legacy = ctx.providerSessionId !== undefined
     && isLegacyAntigravityConversation(managedRootPath(bundle), ctx.providerSessionId);
+  if (threshold && !legacy) env.AGY_CLI_AUTO_COMPACT_OVERRIDE = String(threshold);
   // `gugu-mcp` 是这一腿认咕咕自己那台(自述点名、免批)的名字:别的 server 不许顶着它。
   const servers = bundle.mcpServers.map((server) =>
     server.owner !== 'gugu' && server.name === ANTIGRAVITY_ACP_GUGU_SERVER

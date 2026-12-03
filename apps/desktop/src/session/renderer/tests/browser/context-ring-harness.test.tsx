@@ -1,7 +1,7 @@
 import { createRoot, type Root } from 'react-dom/client';
 import type { ReactNode } from 'react';
 import { afterEach, expect, it, vi } from 'vitest';
-import { page } from 'vitest/browser';
+import { page, userEvent } from 'vitest/browser';
 import { ChatComposer, MessageProvider } from '@gugu/session-ui/react/components';
 import { enUSMessages } from '@renderer/localization/messages';
 
@@ -67,42 +67,87 @@ it('shows the harness default in K and returns to it by choosing the checked def
   expect(set).toHaveBeenCalledExactlyOnceWith(null);
 });
 
-it('shows a harness default Gugu knows when the harness reports none', async () => {
+it('lets a user set a threshold with no engine-reported default', async () => {
   const set = vi.fn().mockResolvedValue(undefined);
   render(<MessageProvider locale="en-US" translate={translate}>
     <ChatComposer onSubmit={() => {}} selectedModel="opencode-model"
-      contextThresholds={() => ({ minimum: 8_000, maximum: 1_000_000, value: null, defaultTokens: 850_000, set })}
+      contextThresholds={() => ({ minimum: 8_000, maximum: 1_000_000, value: null, set })}
       contextUsage={{ used: 25_000, size: 1_000_000, costSource: 'subscription' }} />
   </MessageProvider>);
   await page.getByTestId('context-usage-trigger').click();
   const footer = page.getByTestId('context-usage-panel').getByRole('button', { name: /Auto.?compact/i });
-  await expect.element(footer).toHaveTextContent('850K');
+  await expect.element(footer).toHaveTextContent('—');
   await footer.click();
   await page.getByRole('button', { name: '300K', exact: true }).click();
   expect(set).toHaveBeenCalledExactlyOnceWith(300_000);
 });
 
-it.each([{ value: null, label: null }, { value: 128_000, label: '128K' }])(
-  'shows a threshold without harness metadata only when the user explicitly chose it',
-  async ({ value, label }) => {
+it('shows a saved threshold before the engine reports a default', async () => {
     render(<MessageProvider locale="en-US" translate={translate}>
       <ChatComposer onSubmit={() => {}} selectedModel="older-task-model"
-        contextThresholds={() => ({ minimum: 8_000, maximum: 200_000, value, set: vi.fn().mockResolvedValue(undefined) })}
+        contextThresholds={() => ({ minimum: 8_000, maximum: 200_000, value: 128_000, set: vi.fn().mockResolvedValue(undefined) })}
         contextUsage={{ used: 40_000, size: 200_000, costSource: 'unknown' }} />
     </MessageProvider>);
     await page.getByTestId('context-usage-trigger').click();
     const panel = page.getByTestId('context-usage-panel');
     await expect.element(panel.getByText('20.0%')).toBeVisible();
     const footer = panel.getByRole('button', { name: /Auto.?compact/i });
-    if (!label) {
-      expect(footer.query()).toBeNull();
-      return;
-    }
-    await expect.element(footer).toHaveTextContent(label);
+    await expect.element(footer).toHaveTextContent('128K');
     await footer.click();
-    await expect.element(page.getByRole('button', { name: label, exact: true })).toHaveAttribute('aria-pressed', 'true');
+    await expect.element(page.getByRole('button', { name: '128K', exact: true })).toHaveAttribute('aria-pressed', 'true');
   }
 );
+
+it('keeps the ZCode threshold disabled and explains the engine limit', async () => {
+  render(<MessageProvider locale="en-US" translate={translate}>
+    <ChatComposer onSubmit={() => {}} selectedModel="zcode-model"
+      contextThresholds={() => ({
+        minimum: 8_000, maximum: 0, value: null, thresholdDisabledReason: 'composer.zcodeAutoCompactUnsupported',
+      })}
+      contextUsage={null} />
+  </MessageProvider>);
+  await page.getByTestId('context-usage-trigger').click();
+  const panel = page.getByTestId('context-usage-panel');
+  await expect.element(panel.getByRole('button', { name: /Auto.?compact/i })).toBeDisabled();
+  await expect.element(panel.getByText(enUSMessages['composer.zcodeAutoCompactUnsupported'])).toBeVisible();
+});
+
+it.each([
+  { model: 'kiro', name: 'Kiro Auto', reason: 'composer.kiroContextWindowLimited' },
+  { model: 'copilot', name: 'Copilot subscription', reason: 'composer.copilotContextWindowLimited' },
+] as const)('displays the $name context setting with its reason', async ({ model, name, reason }) => {
+  await page.viewport(1200, 720);
+  render(<MessageProvider locale="en-US" translate={translate}>
+    <div style={{ position: 'fixed', left: 430, bottom: 48, width: 600 }}>
+      <ChatComposer onSubmit={() => {}} onModelChange={() => {}} selectedModel={model}
+        modelOptions={{ [model]: { name, modelFeatures: { contextWindowSize: 1_000_000 } } }}
+        contextThresholds={() => ({ minimum: 8_000, maximum: 1_000_000, value: null, windowDisabledReason: reason })} />
+    </div>
+  </MessageProvider>);
+  await page.getByTestId('composer-model-trigger').click();
+  await page.getByRole('option', { name, exact: true }).hover();
+  await expect.element(page.getByRole('button', { name: 'Context window', exact: true })).toBeDisabled();
+  await expect.element(page.getByText(enUSMessages[reason])).toBeVisible();
+});
+
+it('sets a custom window on a subscription model without a catalog limit', async () => {
+  await page.viewport(1200, 720);
+  const selectWindow = vi.fn().mockResolvedValue(undefined);
+  render(<MessageProvider locale="en-US" translate={translate}>
+    <div style={{ position: 'fixed', left: 430, bottom: 48, width: 600 }}>
+      <ChatComposer onSubmit={() => {}} onModelChange={() => {}} selectedModel="subscription"
+        modelOptions={{ subscription: { name: 'Subscription model' } }}
+        contextThresholds={() => ({ minimum: 8_000, maximum: 0, value: null, selectWindow })} />
+    </div>
+  </MessageProvider>);
+  await page.getByTestId('composer-model-trigger').click();
+  await page.getByRole('option', { name: 'Subscription model', exact: true }).hover();
+  await page.getByRole('button', { name: 'Context window', exact: true }).click();
+  const input = page.getByRole('textbox', { name: 'Enter a context window' });
+  await input.fill('300k');
+  await userEvent.keyboard('{Enter}');
+  expect(selectWindow).toHaveBeenCalledExactlyOnceWith(300_000, undefined);
+});
 
 it.each([
   { surface: 'a new task (no session yet)', contextUsage: undefined, ring: false },

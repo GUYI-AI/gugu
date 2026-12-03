@@ -58,7 +58,7 @@ export function ContextUsageIndicator({
 }) {
   const autoCompact = threshold && formatAutoCompactThreshold(effectiveAutoCompactThreshold(threshold, usage?.autoCompact));
   const { locale, translate } = useMessages();
-  const size = threshold?.maximum ?? usage?.size ?? 0;
+  const size = threshold?.maximum || usage?.size || 0;
   const fraction = usage && size > 0 ? Math.min(1, Math.max(0, usage.used / size)) : 0;
   const pct = Math.round(fraction * 1000) / 10;
   const providerCost = usage && providerCostForRoute(usage);
@@ -106,7 +106,7 @@ export function ContextUsageIndicator({
             <span className={styles.usageTokenCount}>
               {usage
                 ? translate('composer.contextTokensUsed', { used: formatTokens(usage.used), size: formatTokens(size) })
-                : formatTokens(size)}
+                : size > 0 ? formatTokens(size) : '—'}
             </span>
           </div>
           <div className={styles.usageBarTrack} aria-hidden="true">
@@ -120,15 +120,18 @@ export function ContextUsageIndicator({
               {translate('composer.cost', { cost: formatCost(providerCost, locale) })}
             </div>
           ) : null}
-          {threshold?.set && autoCompact && size > threshold.minimum && (
+          {threshold && (threshold.set || threshold.thresholdDisabledReason) && (
             <div className={styles.contextUsageFooter}>
               <ContextThresholdMenu threshold={threshold} autoCompact={usage?.autoCompact} label={<>
                 <span>{translate('composer.autoCompact')}</span>
                 <span className={styles.modelDetailControlValue}>
-                  {autoCompact}
-                  <ChevronRight size={14} aria-hidden />
+                  {autoCompact ?? '—'}
+                  {threshold.set && <ChevronRight size={14} aria-hidden />}
                 </span>
               </>} />
+              {threshold.thresholdDisabledReason && <p className={styles.effortMenuLockedReason}>
+                {translate(threshold.thresholdDisabledReason)}
+              </p>}
             </div>
           )}
         </div>

@@ -128,6 +128,7 @@ export function zcodePlatformEnv(model: SessionModelCapability | null | undefine
     apiType: model.wireProtocol ?? harnessPlatform.wireProtocol,
     baseUrl: platform.baseUrl,
     selected,
+    contextWindow: model.contextWindow,
     modelIds: [...new Set([selected, ...(model.platformModels ?? []).map((entry) => entry.id)])],
   });
 }
@@ -143,6 +144,7 @@ function zcodeProviderTableEnv(input: {
   baseUrl: string;
   selected: string;
   modelIds: readonly string[];
+  contextWindow?: number | null;
 }): Record<string, string> {
   const table = {
     schemaVersion: 1,
@@ -162,7 +164,7 @@ function zcodeProviderTableEnv(input: {
         providerModelRules: input.modelIds.map((modelId) => ({
           providerId: input.providerId,
           modelId,
-          config: { properties: {} },
+          config: { properties: modelId === input.selected && input.contextWindow ? { contextWindow: input.contextWindow } : {} },
         })),
         manualProviderModelRules: [],
       },
