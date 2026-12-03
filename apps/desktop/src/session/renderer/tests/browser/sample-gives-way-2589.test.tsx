@@ -85,7 +85,7 @@ vi.mock('@renderer/lib/stores/app-state', async () => {
       get sidebarProjects() {
         return accountProjectsStore.projects.filter((project) => !project.archived).map((project) => ({ id: project.chatId, chatId: project.chatId }));
       },
-      sessionsWithoutAgent: [],
+      standaloneSessions: [],
     },
   };
 });
