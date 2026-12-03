@@ -98,6 +98,11 @@ const createdAwaitingFiles = new Map<string, {
   deviceId: string; request: SessionpageSessionCreateRequest; result: SessionpageSessionCreateResult; placed: Map<File, TurnFile>
 }>()
 
+/** The machine a draft's session was made on while its first turn waits for its files; none, no such session. */
+function awaitingDeviceId(draftKey: string | null): string | null {
+  return (draftKey && createdAwaitingFiles.get(draftKey)?.deviceId) || null
+}
+
 /**
  * Puts a turn's files into a chat's folder, each at most once: `placed` is that chat's record, by file (❌ by
  * attachment id: an edited picture keeps its id and is a new file); a file it has is not placed again. Every placement
@@ -173,7 +178,7 @@ function CreateSessionForm({ agentCardGroup = null, onBack, onCreated }: CreateS
   const rows = useMemo(() => createMachines(project, machines), [project, machines])
   const { machine: machineId, pick } = useProjectRunMachine(project?.chatId ?? '', runCandidates(rows, project), project?.chatId)
   const draftKey = ownerId ? mobileCreationDraftKey(ownerId, agentCardGroup?.chatId) : null
-  const submittedDeviceId = draftKey ? createdAwaitingFiles.get(draftKey)?.deviceId ?? null : null
+  const submittedDeviceId = awaitingDeviceId(draftKey)
   const projectSession = usePhoneProjectSessionFolder(agentCardGroup?.chatId)
   const machine = projectSession ? projectSession.machine : rows.find(row => row.device.device_id === (submittedDeviceId ?? machineId))
   const previous = useRef<{ ownerId: typeof ownerId; machine?: typeof machine }>({ ownerId })
