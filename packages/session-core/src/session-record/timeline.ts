@@ -31,6 +31,7 @@ import type { TurnStart,
   TimelineOlderResult,
   TimelineSnapshot,
   TimelineSubagent,
+  TimelineRuntime,
   TurnPatch
 } from './contract';
 import { TIMELINE_SUBAGENT_STEPS, TIMELINE_SUBAGENT_TEXT } from './contract';
@@ -261,6 +262,9 @@ class RecordTimeline implements SessionTimeline {
   private endedBeforeRuntime: ReadonlySet<string> = new Set();
   /** Every turn the record held when the runtime's turn started: none of them is it (`DrawnTurn.existed`). */
   private heldBeforeRuntime: ReadonlySet<string> = new Set();
+  /** The runtime's own state of the session (`syncRuntime`); null when no runtime reports on it. Never archived. */
+  private runtimeState: Omit<TimelineRuntime, 'activeTurnId'> | null = null;
+  private runtimeDirty = false;
   /**
    * The runtime's turns that ended before the record held them (`recordHolds`), oldest first: each is shown until the
    * record does, so a turn never leaves the timeline between its runtime letting go and its record being read.
@@ -535,7 +539,8 @@ class RecordTimeline implements SessionTimeline {
       queuedPrompts: [...this.queued],
       liveReply: this.liveReply,
       terminals: this.terminals,
-      subagents: this.subagentSteps(null)
+      subagents: this.subagentSteps(null),
+      ...this.runtimeSnapshot()
     };
   }
 
@@ -673,6 +678,17 @@ class RecordTimeline implements SessionTimeline {
     this.publish();
   }
 
+  syncRuntime(state: Omit<TimelineRuntime, 'activeTurnId'> | null): void {
+    if (this.disposed || JSON.stringify(state) === JSON.stringify(this.runtimeState)) return;
+    this.runtimeState = state;
+    this.runtimeDirty = true;
+    this.publish();
+  }
+
+  private runtimeSnapshot(): { runtime?: TimelineRuntime } {
+    return this.runtimeState ? { runtime: { ...this.runtimeState, activeTurnId: this.runtimeTurn?.id ?? null } } : {};
+  }
+
   syncTerminals(terminals: readonly TerminalState[]): void {
     if (this.disposed || JSON.stringify(this.terminals) === JSON.stringify(terminals)) return;
     this.terminals = terminals;
@@ -692,6 +708,7 @@ class RecordTimeline implements SessionTimeline {
       this.heldBeforeRuntime = turnIds(turns);
     }
     this.runtimeTurn = turn;
+    if (moved && this.runtimeState) this.runtimeDirty = true;
     this.sent.learn(turn);
     // @@@runtime-wakes-record - a turn starting, ending or getting a new item is when its record changes: the first
     // file of a record not written yet (`awaiting`), another file it goes on in, a child's. The runtime says so itself,
@@ -1100,7 +1117,7 @@ class RecordTimeline implements SessionTimeline {
     const turns = this.currentTurns();
     this.cancelRequestsFromEndedTurns(turns);
     const nextSeq = this.seq + 1;
-    const dirty = this.needsPublish || this.dirtySettlements.size > 0 || this.queuedDirty || this.liveReplyDirty || this.terminalsDirty;
+    const dirty = this.needsPublish || this.dirtySettlements.size > 0 || this.liveDirty();
 
     // 先把要变的都算出来放一边，确认真有变化才提交 —— seq 只在有变化时前进。
     const { staged, alive } = this.stagePublishedTurns(turns, nextSeq);
@@ -1127,9 +1144,15 @@ class RecordTimeline implements SessionTimeline {
     this.queuedDirty = false;
     this.liveReplyDirty = false;
     this.terminalsDirty = false;
+    this.runtimeDirty = false;
     this.needsPublish = false;
 
     for (const subscriber of [...this.subscribers]) this.deliver(subscriber);
+  }
+
+  /** A side channel (queue, live reply, terminals, the runtime's reading) changed since the last publish. */
+  private liveDirty(): boolean {
+    return this.queuedDirty || this.liveReplyDirty || this.terminalsDirty || this.runtimeDirty;
   }
 
   private cancelRequestsFromEndedTurns(turns: TranscriptTurn[]): void {
@@ -1275,7 +1298,8 @@ class RecordTimeline implements SessionTimeline {
       queuedPrompts: [...this.queued],
       liveReply: this.liveReply,
       ...(terminalPatch ? this.terminalsAfter(seq) : { terminals: this.terminals }),
-      subagents: this.subagentSteps(seq)
+      subagents: this.subagentSteps(seq),
+      ...this.runtimeSnapshot()
     };
   }
 
