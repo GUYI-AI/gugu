@@ -39,15 +39,16 @@ describe('video in the output grid', () => {
     try {
       render([user, call]);
       await until('video in progress', phase, value => value === 'running');
-      expect(tile()?.querySelector('[role="status"]')?.textContent).toBe('Generating…');
+      expect(tile()?.querySelector('[data-slot="output-pending"] [role="status"]')?.textContent).toBe('Generating…');
       expect(tile()?.querySelector('button')).toBeNull();
 
       render([user, { ...call, rawOutput: JSON.stringify({ type: 'job.updated', status: 'queued' }) }, steer]);
       await until('video queued', phase, value => value === 'queued');
-      expect(tile()?.querySelector('[role="status"]')?.textContent).toBe('Queued');
+      expect(tile()?.querySelector('[data-slot="output-pending"] [role="status"]')?.textContent).toBe('Queued');
 
       render([user, { ...call, status: 'done', rawOutput: JSON.stringify({ structuredContent: receipt }) }, steer]);
       await until('video ready', phase, value => value === 'ready');
+      expect(tile()?.querySelector('[data-slot="output-pending"]')).toBeNull();
       const button = tile()?.querySelector('button');
       await until('video poster', () => button?.querySelector('img'), Boolean);
       expect(resolveAttachment).toHaveBeenCalledWith({ id: `gugu-file://${posterId}`, name: '' });

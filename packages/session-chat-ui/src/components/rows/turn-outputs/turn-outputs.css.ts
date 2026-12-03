@@ -9,21 +9,19 @@ const entering = keyframes({
   from: { opacity: 0, transform: 'translateY(6px) scale(.92)', filter: 'blur(6px)' },
   to: { opacity: 1, transform: 'none', filter: 'none' },
 });
-const drift = keyframes({
-  '0%': { transform: 'translate(-12%, -8%)' },
-  '50%': { transform: 'translate(10%, 6%) rotate(25deg) scale(1.15)' },
-  '100%': { transform: 'translate(-6%, 12%) rotate(-15deg) scale(1.05)' },
+const motion = '(prefers-reduced-motion: no-preference) and (forced-colors: none)';
+const drifting = keyframes({
+  from: { transform: 'translate(-11%, 7%) rotate(-16deg) scale(1.1)' },
+  to: { transform: 'translate(12%, -8%) rotate(18deg) scale(1.21)' },
 });
-const driftSecondary = keyframes({
-  from: { transform: 'translate(10%, 8%)' },
-  to: { transform: 'translate(-12%, -10%) rotate(-30deg) scale(1.15)' },
+const sweeping = keyframes({
+  from: { transform: 'translateX(-102%)' },
+  '56%, 100%': { transform: 'translateX(102%)' },
 });
-const sweeping = keyframes({ '0%': { transform: 'translateX(-120%)' }, '55%, 100%': { transform: 'translateX(120%)' } });
-const rotating = keyframes({ to: { transform: 'rotate(360deg)' } });
+const rotating = keyframes({ to: { transform: 'rotate(1turn)' } });
 const revealing = keyframes({
-  '0%': { opacity: 0, filter: 'blur(18px)', transform: 'scale(1.06)' },
-  '70%': { opacity: 1, filter: 'brightness(1.14)' },
-  '100%': { opacity: 1, filter: 'none', transform: 'none' },
+  from: { opacity: .4, filter: 'blur(10px)', transform: 'scale(1.05)' },
+  to: { opacity: 1, filter: 'none', transform: 'none' },
 });
 
 export const grid = style({
@@ -48,42 +46,55 @@ export const surface = style({
     '&:focus-visible:not([data-pointer-focus])': { outline: `2px solid ${vars.link}`, outlineOffset: -2 },
   },
 });
-const glow = style({ position: 'absolute', inset: '-35%', pointerEvents: 'none',
-  '@media': { '(prefers-reduced-motion: reduce)': { display: 'none' } },
+export const pending = style({
+  position: 'absolute', inset: 0, display: 'grid', placeItems: 'center', isolation: 'isolate',
+  borderRadius: 'inherit', overflow: 'hidden', background: vars.bg,
+  boxShadow: `inset 0 0 0 1px ${vars.border}`,
 });
-export const ink = style([glow, {
-  filter: 'blur(16px)',
-  background: `radial-gradient(circle at 30% 35%, color-mix(in oklab, ${vars.fg} 20%, transparent), transparent 45%),
-    radial-gradient(circle at 70% 65%, color-mix(in oklab, ${vars.fg} 15%, transparent), transparent 45%)`,
-  animation: `${drift} 7s ease-in-out var(--output-delay, 0ms) infinite alternate`,
+export const pendingLabel = style({
+  position: 'relative', padding: '4px 10px', fontSize: 12, lineHeight: '16px',
+  fontWeight: 500, textAlign: 'center', color: vars.fg,
+});
+const ink = (amount: number) => `color-mix(in oklab, ${vars.fg} ${amount}%, transparent)`;
+export const glow = style({
+  position: 'absolute', inset: '-20%', pointerEvents: 'none',
+  background: `radial-gradient(ellipse at 27% 25%, ${ink(28)}, transparent 54%),
+    radial-gradient(ellipse at 76% 78%, ${ink(19)}, transparent 52%)`,
+  '@media': { [motion]: { animation: `${drifting} 5.8s ease-in-out var(--output-delay, 0ms) infinite alternate` } },
+});
+const scan = style({
+  position: 'absolute', inset: '-18%', pointerEvents: 'none', display: 'none',
+  background: `linear-gradient(115deg, transparent 34%, ${ink(11)} 45%, ${ink(21)} 50%, transparent 62%)`,
+  '@media': { [motion]: { display: 'block' } },
+});
+export const pendingScan = style([scan, {
+  '@media': { [motion]: { animation: `${sweeping} 3.8s cubic-bezier(.45,0,.2,1) var(--output-delay, 0ms) infinite` } },
 }]);
-export const inkSecondary = style([glow, {
-  filter: 'blur(22px)',
-  background: `radial-gradient(circle at 22% 78%, color-mix(in oklab, ${vars.fg} 13%, transparent), transparent 42%),
-    radial-gradient(circle at 80% 22%, color-mix(in oklab, ${vars.fg} 17%, transparent), transparent 45%)`,
-  animation: `${driftSecondary} 9s ease-in-out var(--output-delay, 0ms) infinite alternate`,
-}]);
-export const scan = style([glow, {
-  inset: '-20%',
-  background: `linear-gradient(115deg, transparent 38%, color-mix(in srgb, ${vars.bg} 80%, transparent) 50%, transparent 62%)`,
-  animation: `${sweeping} 3s cubic-bezier(.45,0,.2,1) var(--output-delay, 0ms) infinite`,
-}]);
-export const finishScan = style([glow, {
-  inset: '-20%',
-  background: `linear-gradient(115deg, transparent 38%, color-mix(in srgb, ${vars.bg} 70%, transparent) 50%, transparent 62%)`,
-  animation: `${sweeping} 1.3s ease-out calc(240ms + var(--output-finish-delay, 0ms)) both`,
+export const finishScan = style([scan, {
+  '@media': { [motion]: { animation: `${sweeping} 1.25s ease-out calc(140ms + var(--output-finish-delay, 0ms)) both` } },
 }]);
 export const ring = style({
-  position: 'absolute', inset: 0, borderRadius: 'inherit', padding: 1.5, pointerEvents: 'none',
-  maskImage: 'linear-gradient(currentColor 0 0), linear-gradient(currentColor 0 0)', maskClip: 'content-box, border-box', maskComposite: 'exclude',
-  selectors: { '&::before': { content: '""', position: 'absolute', inset: '-35%',
-    background: `conic-gradient(transparent 200deg, color-mix(in oklab, ${vars.fg} 45%, transparent) 310deg, ${vars.fg} 352deg, transparent 360deg)`,
-    animation: `${rotating} 2.6s linear var(--output-delay, 0ms) infinite` } },
-  '@media': { '(prefers-reduced-motion: reduce)': { display: 'none' } },
+  position: 'absolute', inset: 0, borderRadius: 'inherit', padding: 1.5, pointerEvents: 'none', display: 'none',
+  maskImage: 'linear-gradient(currentColor 0 0), linear-gradient(currentColor 0 0)',
+  maskClip: 'content-box, border-box', maskComposite: 'exclude',
+  '@media': {
+    [motion]: {
+      display: 'block',
+      selectors: { '&::before': {
+        content: '""', position: 'absolute', inset: '-36%',
+        background: `conic-gradient(transparent 150deg, ${ink(26)} 247deg, ${ink(69)} 315deg, ${vars.fg} 348deg, transparent 360deg)`,
+        animation: `${rotating} 3s linear var(--output-delay, 0ms) infinite`,
+      } },
+    },
+  },
 });
 export const image = style({ position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'cover' });
-globalStyle(`${tile}[data-generated][data-animate] ${image}`, {
-  '@media': { '(prefers-reduced-motion: no-preference)': { animation: `${revealing} .65s ease-out var(--output-finish-delay, 0ms) both` } },
+export const reveal = style({
+  '@media': { [motion]: {
+    selectors: { [`${tile}[data-animate] &`]: {
+      animation: `${revealing} .85s cubic-bezier(.2,.7,.2,1) var(--output-finish-delay, 0ms) both`,
+    } },
+  } },
 });
 export const pill = style({
   position: 'relative', background: `color-mix(in oklab, ${vars.bg} 72%, transparent)`,
@@ -102,27 +113,11 @@ globalStyle(`${document} strong`, {
 });
 globalStyle(`${document} small`, { fontSize: vars.typeChromeTinyFontSize, lineHeight: '14px', color: vars.fgMuted, marginTop: 2, overflowWrap: 'anywhere' });
 export const menu = style({ position: 'absolute', top: 6, right: 6, containerType: 'inline-size', width: 28 });
-export const videoReference = style([image, { opacity: .55, transform: 'scale(1.18)', filter: 'blur(9px)' }]);
+export const videoReference = style([image, { opacity: .28, transform: 'scale(1.14)', filter: 'grayscale(1) blur(8px)' }]);
+export const videoArtwork = style({ position: 'absolute', inset: 0, display: 'grid', placeItems: 'center' });
 export const videoPlay = style([pill, {
   display: 'grid', placeItems: 'center', width: 36, height: 36, padding: 0,
 }]);
 export const videoDuration = style([pill, {
   position: 'absolute', right: 6, bottom: 6, padding: '0 6px', fontVariantNumeric: 'tabular-nums',
 }]);
-
-const shimmer = keyframes({
-  to: { backgroundPosition: '-120% 0' },
-});
-
-export const pendingLabel = style({
-  position: 'relative',
-  '@media': {
-    '(prefers-reduced-motion: no-preference) and (forced-colors: none)': {
-      backgroundImage: `linear-gradient(110deg, ${vars.fg} 35%, ${vars.fgMuted} 50%, ${vars.fg} 65%)`,
-      backgroundSize: '240% 100%',
-      backgroundClip: 'text',
-      color: 'transparent',
-      animation: `${shimmer} 3s linear infinite`,
-    },
-  },
-});

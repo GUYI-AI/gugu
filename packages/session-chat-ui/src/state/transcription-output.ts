@@ -3,7 +3,7 @@ import type { ChatItem } from '@session-chat/model';
 
 type TranscriptFile = { filename: string; href: string; sizeBytes?: number };
 
-export type TranscriptionOutput = { kind: 'transcription'; id: string } & (
+export type TranscriptionOutput = { kind: 'transcription'; id: string; startedAt?: number; completedAt?: number } & (
   | { status: 'running' | 'failed' | 'cancelled' | 'unavailable' }
   | { status: 'ready'; file: TranscriptFile }
 );
@@ -39,7 +39,7 @@ function readTranscriptFile(rawOutput: string | undefined): TranscriptFile | und
 
 export function transcriptionOutputs(item: ChatItem, active: boolean, cancelled: boolean): readonly TranscriptionOutput[] {
   if (item.kind !== 'mcp-tool-call' || item.tool !== 'transcribe_audio' || item.parentToolCallId) return [];
-  const tile = { kind: 'transcription', id: `${item.id}:transcription:0` } as const;
+  const tile = { kind: 'transcription', id: `${item.id}:transcription:0`, startedAt: item.at, completedAt: item.completedAt } as const;
   const file = readTranscriptFile(item.rawOutput);
   if (file) return [{ ...tile, status: 'ready', file }];
   if (item.status === 'error') return [{ ...tile, status: 'failed' }];

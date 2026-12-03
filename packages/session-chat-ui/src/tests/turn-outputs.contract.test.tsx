@@ -162,7 +162,8 @@ for (const theme of ['light', 'dark'] as const) {
     try {
       state.transcript.activeTurn.set(active);
       await until('generation reserves the first slot', () => tile()?.dataset.state, value => value === 'pending');
-      expect(tile()?.textContent).toContain('Generating image');
+      const placeholder = tile()?.querySelector('[data-slot="output-pending"]');
+      expect(placeholder?.querySelector('[role="status"]')?.textContent).toContain('Generating image');
       expect(tile()?.querySelector('button')?.disabled).toBe(true);
       expect(tile()?.querySelector('[role="progressbar"]')).toBeNull();
       const outputRow = () => tile()?.closest<HTMLElement>('[data-row-kind="turn-outputs"]');
@@ -181,10 +182,14 @@ for (const theme of ['light', 'dark'] as const) {
       expect(followup()!.compareDocumentPosition(next()!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
       const pending = tile();
 
-      const completed = { ...call, status: 'done' as const, images: [pixel], completedAt: Date.now() };
+      const completed = { ...call, status: 'done' as const, images: [pixel], completedAt: Date.now() - 2_000 };
       state.transcript.activeTurn.set({ ...active, items: [start, completed, steer, edit] });
       await until('the existing tile shows the completed image', () => tile()?.querySelector('img')?.naturalWidth, value => value === 1);
       expect(tile()).toBe(pending);
+      expect(tile()?.querySelector('[data-slot="output-pending"]')).toBeNull();
+      if (window.matchMedia('(prefers-reduced-motion: no-preference) and (forced-colors: none)').matches) {
+        expect(tile()?.querySelector('img')?.getAnimations().some(animation => animation.playState === 'running')).toBe(true);
+      }
       expect(outputRow()?.dataset.itemId).toBe(originalRowId);
 
       const reply = { ...msg('a1', 'assistant', 'The first illustration is ready.'), seq: 4 };

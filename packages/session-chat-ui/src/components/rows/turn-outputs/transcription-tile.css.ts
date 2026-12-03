@@ -6,24 +6,10 @@ const write = keyframes({
   to: { transform: 'scaleX(1)' },
 });
 
-const reveal = keyframes({
-  from: { opacity: 0, transform: 'translateY(4px)' },
-  to: { opacity: 1, transform: 'translateY(0)' },
-});
-
-export const document = style({
-  '@media': {
-    '(prefers-reduced-motion: no-preference)': {
-      selectors: { '[data-animate] &': { animation: `${reveal} .25s ease-out both` } },
-    },
-  },
-});
-
 export const paper = style({
-  background: vars.bg,
   alignContent: 'end',
   justifyItems: 'start',
-  padding: 10,
+  padding: '0 2px 10px',
 });
 
 export const lines = style({
@@ -41,7 +27,7 @@ export const line = style({
   transformOrigin: 'left',
   '@media': {
     '(prefers-reduced-motion: no-preference)': {
-      animation: `${write} .65s ease-out both`,
+      animation: `${write} .65s ease-out calc(var(--output-delay, 0ms) + var(--paper-line-delay)) both`,
     },
   },
 });
