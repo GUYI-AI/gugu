@@ -231,8 +231,8 @@ jobs:
           git fetch --no-tags --no-write-fetch-head --depth=1 origin c3c0241add0e9d42d18829988648935f6b2a0fac
           args=()
           if [ "${{ github.event_name }}" = "pull_request" ]; then
-            git fetch --no-tags --depth=1 origin "${{ github.base_ref }}"
-            args+=(--base FETCH_HEAD --head HEAD --base-ref "${{ github.base_ref }}" --event-action "${{ github.event.action }}")
+            # The frozen source check already fetched the merge commit's first parent.
+            args+=(--base HEAD^1 --head HEAD --base-ref "${{ github.base_ref }}" --event-action "${{ github.event.action }}")
           fi
           node scripts/ci/ci-spec-coverage.mts "${args[@]}"
   # Three shards balanced by measured file duration (scripts/test-infra/vitest-duration-sequencer.ts).
