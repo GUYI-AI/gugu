@@ -53,7 +53,7 @@ export function startServerUsageSync(options: {
   }
   const first = setTimeout(run, USAGE_FIRST_DELAY_MS)
   const timer = setInterval(run, USAGE_SYNC_INTERVAL_MS)
-  first.unref?.()
-  timer.unref?.()
+  first.unref()
+  timer.unref()
   return () => { stopped = true; clearTimeout(first); clearInterval(timer) }
 }
