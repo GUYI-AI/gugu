@@ -142,7 +142,8 @@ function HtmlBlockView(props: { node: Measured<HtmlLeafLayout> }) {
         root.innerHTML = html;
         onCleanup(hydrateMentionIcons(root));
         highlightNestedCode(root, caches);
-        if (stream) {
+        // A reply that just committed is parsed whole (one block where streaming had many): its text is already on screen.
+        if (stream?.streaming()) {
           const now = performance.now();
           // A block first painted before the reply grew was already there when its row mounted: none of it fades.
           const from = stream.frontier.get(id) ?? (stream.grewSinceMount() ? 0 : Infinity);
