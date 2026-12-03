@@ -103,14 +103,15 @@ const worker = {
   },
   cancelLogin: async () => ({ success: true, data: undefined }),
   // 与 plugin-host 同一条:选中的是 API Key ⇒ 读数就是它;否则看 CLI 自己的目录里登没登上。
-  refreshAuthStatus: async (input: { providerId: string; connectionId?: string; runContext: AgentRunContext }) => {
-    refreshed.push(input);
-    if (input.runContext.vendorKeyAccount) return { success: true, data: { kind: 'authenticated', credentialKind: 'api-key' } };
-    const home = composeAgentSpawnEnv(input.runContext).HOME;
-    const signedIn = existsSync(join(home, '.fake-cli', 'credentials.json'));
-    return { success: true, data: signedIn ? { kind: 'authenticated' } : { kind: 'unauthenticated' } };
-  },
+  refreshAuthStatus: readFakeCliStatus,
 };
+async function readFakeCliStatus(input: { providerId: string; connectionId?: string; runContext: AgentRunContext }) {
+  refreshed.push(input);
+  if (input.runContext.vendorKeyAccount) return { success: true, data: { kind: 'authenticated', credentialKind: 'api-key' } };
+  const home = composeAgentSpawnEnv(input.runContext).HOME;
+  const signedIn = existsSync(join(home, '.fake-cli', 'credentials.json'));
+  return { success: true, data: signedIn ? { kind: 'authenticated' } : { kind: 'unauthenticated' } };
+}
 const host = withHostResolvedCli(worker as unknown as ContractClient<AgentConfigRuntimeContract>);
 
 beforeEach(async () => {
@@ -190,6 +191,23 @@ it('commits a Codex switch without a separate CLI sign-in status request', async
   expect(state.switches).toEqual([{ providerId: 'codex', connectionId: work.id }]);
   expect(await state.fixture!.registry.getDefaultAccountId('harness:codex')).toBe(work.id);
   expect(refreshed).toEqual([]);
+});
+
+it('switches to an Antigravity account signed in through agy, the program its account row reads', async () => {
+  const account = await createHarnessConnection({ providerId: 'antigravity', kind: 'account', name: 'Antigravity 1' });
+  // Only `agy` (the subscription program) holds this account's sign-in; the ACP server reads signed out.
+  const reads: Array<string | undefined> = [];
+  worker.refreshAuthStatus = (async (input: { providerId: string; program?: string }) => {
+    reads.push(input.program);
+    return { success: true, data: { kind: input.program === 'antigravity-cli' ? 'authenticated' : 'unauthenticated' } };
+  }) as typeof worker.refreshAuthStatus;
+  try {
+    expect(await host.selectConnection({ providerId: 'antigravity', connectionId: account.id })).toEqual({ success: true, data: undefined });
+  } finally {
+    worker.refreshAuthStatus = readFakeCliStatus;
+  }
+  expect(reads[0]).toBe('antigravity-cli');
+  expect(await state.fixture!.registry.getDefaultAccountId('harness:antigravity')).toBe(account.id);
 });
 
 it('removing the only, current key goes through the switch: refused while a session is busy, then falls back to native', async () => {

@@ -268,7 +268,10 @@ export function withHostResolvedCli(
         await switchSubscription(input.providerId, input.connectionId, {}, { stopBusySessions });
         return;
       }
-      const status = await client.refreshAuthStatus({ ...input, runContext: await runContextFor(input) });
+      // A connection's sign-in is the one its declared subscription program holds (Antigravity: `agy`, not the ACP
+      // server) — the same reading the account rows show, so a row shown signed in can be switched to.
+      const signIn = { ...input, program: subscriptionProgram(input.providerId) };
+      const status = await client.refreshAuthStatus({ ...signIn, runContext: await runContextFor(signIn) });
       if (!status.success) throw new Error('Cannot read the connection’s sign-in status');
       if (input.connectionId !== 'native' && status.data.kind !== 'authenticated') throw new Error('Sign in before using this connection');
       if (harnessHasConnections(input.providerId)) {
@@ -310,11 +313,14 @@ async function connectionOperation<T>(operation: () => Promise<T>): Promise<Resu
   catch (error) { return err(connectionFailure(error)); }
 }
 
+function subscriptionProgram(providerId: string): string | undefined {
+  const descriptor = getPlugin(providerId)?.capabilities.subscription;
+  return descriptor?.kind === 'supported' ? descriptor.program : undefined;
+}
+
 function subscriptionRunContext(providerId: string, connectionId?: string) {
   const plugin = getPlugin(providerId);
-  const descriptor = plugin?.capabilities.subscription;
-  const program = descriptor?.kind === 'supported' ? descriptor.program : undefined;
-  return resolveLocalAgentRunContext(providerId, { role: plugin ? authProgramRole(plugin, program) : 'primary', connectionId });
+  return resolveLocalAgentRunContext(providerId, { role: plugin ? authProgramRole(plugin, subscriptionProgram(providerId)) : 'primary', connectionId });
 }
 
 /** 与 ACP 那条同形(见 acp/runtime-process/host.ts `exposeRendererWire`):开机就挂上,每次 connect 先 `get()`。 */
