@@ -20,7 +20,7 @@ export type ComposerFolderPlace = { deviceId: string; path: string };
 /** The place resolved to the engine's workspace there (`openFolderProject`): what an agent is created in. */
 export type ComposerFolder = ComposerFolderPlace & { projectId: string; workspaceId: string };
 
-export const folderName = (path: string) => path.replace(/[\\/]+$/, '').split(/[\\/]/).pop() || path;
+const folderName = (path: string) => path.replace(/[\\/]+$/, '').split(/[\\/]/).pop() || path;
 
 const selectedMenuRow = 'aria-checked:bg-(--em-surface-base-hover)';
 const pickerTrigger = cn(sessionComposerTrayTriggerClassName,
@@ -31,7 +31,7 @@ export function composerDeviceIds(localDeviceId: string | null): (string | null)
   return [localDeviceId, ...remoteHostsStore.pickableMachineIds()];
 }
 
-export function useComposerDeviceLabel() {
+function useComposerDeviceLabel() {
   const { translate } = useSessionMessages();
   const localDeviceId = useThisDeviceId();
   return (id: string | null) => !id || id === localDeviceId

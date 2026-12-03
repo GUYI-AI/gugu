@@ -1,6 +1,6 @@
 import { sanitizeErrorSummary } from './error-summary'
 
-export const ERROR_SUMMARY_PROTOCOL_VERSION = 1
+const ERROR_SUMMARY_PROTOCOL_VERSION = 1
 
 /** Only the official intake route is accepted; GlitchTip DSNs stay server-side. */
 export function errorSummaryDestination(endpoint: string): { url: string } | null {

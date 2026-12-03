@@ -56,7 +56,6 @@ function hasKeyboardOwningOverlay(event: KeyboardEvent): boolean {
   );
 }
 
-export { hasOpenModalDialog } from '@renderer/lib/modal/modal-open';
 
 /**
  * Which of the three rule sets applies to this event, or null for "not ours".

@@ -206,7 +206,7 @@ export class PtyScreen {
           }
           this.stall(`snapshot: parser made no progress for ${this.stallMs}ms`);
         }, this.stallMs);
-        timer.unref?.();
+        timer.unref();
       };
       watch();
       this.terminal.write('', () => {

@@ -59,8 +59,6 @@ import { confirmOwnedAgentArchive } from '../lib/archiveOwnedAgent'
 import { confirmConversationAction } from '../lib/confirmDanger'
 import { ContactDetail, GroupChatRow, PaneBackButton } from './contacts/ContactDetail'
 import { ct, profileBodyClass, groupChatListCountLabel, groupChatListTitle, groupChatSummaryLabel } from './contacts/contactsPanelStyles'
-// #855 契约：GroupJoinConfirmDialog 曾从本模块导出，实现搬走后仍从这里透出，外部 import 不受影响。
-export { GroupJoinConfirmDialog } from './contacts/GroupInvite'
 interface ContactsPanelProps {
   externalContactId?: string
   mobile?: boolean

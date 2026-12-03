@@ -1,4 +1,5 @@
 import { i18n } from '@/i18n'
+import { customModels } from '@renderer/features/sessions/session-config/custom-models'
 import { dismissNotice, notify } from '@/lib/notices'
 import { replica } from '@/lib/replica'
 import type { AgentHomeScan } from '@gugu/session-core/workspace-server/agent-config'
@@ -27,9 +28,9 @@ function noticeKeyFor(machine: string | null, accountId?: string): string {
   return accountId ? `${key}:${encodeURIComponent(accountId)}:${encodeURIComponent(machine ?? 'local')}` : machine ? `${key}:${encodeURIComponent(machine)}` : key
 }
 
-export function showFirstInstallImportNotice(homes: readonly AgentHomeScan[], machine: string | null = null, accountId?: string): void {
+export function showFirstInstallImportNotice(homes: readonly AgentHomeScan[], machine: string | null = null, accountId?: string, modelCount = 0): void {
   const noticeKey = noticeKeyFor(machine, accountId)
-  if (!homes.length || shown.has(noticeKey)) return
+  if ((!homes.length && !modelCount) || shown.has(noticeKey)) return
   try { if (localStorage.getItem(noticeKey) || (!machine && localStorage.getItem(key))) return } catch { /* A window can still show and dismiss this notice. */ }
   shown.add(noticeKey)
   const handled = () => {
@@ -57,9 +58,11 @@ export function watchFirstInstallImportNotices(accountId: string): () => void {
   let active = true
   const raised = new Set<string>()
   const read = (machine: string | null) => {
-    void firstInstallImportHomes.fetch(machine).then(homes => {
+    void Promise.allSettled([firstInstallImportHomes.fetch(machine), machine ? Promise.resolve([]) : customModels.fetch(null)]).then(([homes, models]) => {
       if (!active) return
-      showFirstInstallImportNotice(homes, machine, accountId)
+      if (homes.status === 'rejected') log.error({ error: String(homes.reason), machine }, 'read configuration import suggestions failed')
+      if (models.status === 'rejected') log.error({ error: String(models.reason), machine }, 'read model import suggestions failed')
+      showFirstInstallImportNotice(homes.status === 'fulfilled' ? homes.value : [], machine, accountId, models.status === 'fulfilled' ? models.value.filter(model => model.pendingImport).length : 0)
       raised.add(noticeKeyFor(machine, accountId))
     }).catch((error: unknown) => log.error({ error: String(error), machine }, 'read configuration import suggestions failed'))
   }

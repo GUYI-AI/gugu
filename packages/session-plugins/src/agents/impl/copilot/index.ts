@@ -22,7 +22,7 @@ import {
 import { copilotMcpAdapter } from './mcp';
 import { COPILOT_LOGIN_METHOD_ID, copilotAuthStatus } from './auth';
 
-export const plugin = definePlugin(
+const plugin = definePlugin(
   {
     id: 'copilot',
     name: 'GitHub Copilot',

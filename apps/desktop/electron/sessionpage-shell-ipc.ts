@@ -25,6 +25,16 @@ import { makeIdentityClient } from './supabase'
 
 type EmdashBridgeModule = typeof import('./sessionpage/emdash-main-bridge')
 
+/** Preserve shell registration for device sessions: Electron does not expose its handler table. */
+export function createShellChannelRegistry() {
+  const remoteShellHandlers = new Map<string, Parameters<typeof ipcMain.handle>[1]>()
+  function handleShellChannel(channel: string, handler: Parameters<typeof ipcMain.handle>[1]): void {
+    ipcMain.handle(channel, handler)
+    remoteShellHandlers.set(channel, handler)
+  }
+  return { remoteShellHandlers, handleShellChannel }
+}
+
 /** What the session-page shell channels use from main.ts. */
 interface SessionpageShellIpcDeps {
   /** main.ts's wrapper around `ipcMain.handle` that also serves the channel to other computers' device sessions. */

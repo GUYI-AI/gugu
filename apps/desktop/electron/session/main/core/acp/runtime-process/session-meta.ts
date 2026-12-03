@@ -81,7 +81,7 @@ export function stripUntrustedSessionAuthority<T extends Record<string, unknown>
  * 两边都空 ⇒ 返回 `undefined` 而不是 `{}`；该 env 只承载本次会话的 spawn 输入，
  * 连接归属由 session-manager 按 conversation id 固定，不由 env 是否存在决定。
  */
-export function mergeTrustedSpawnEnv(
+function mergeTrustedSpawnEnv(
   capabilityEnv: Record<string, string> | undefined,
   platformEnv: Record<string, string> | undefined
 ): Record<string, string> | undefined {
@@ -93,7 +93,7 @@ export function mergeTrustedSpawnEnv(
 /**
  * 能力注入与平台注入两份 spawn argv 的合并,平台那份在后(同 env 的叠放顺序)。两边都空 ⇒ 不产出这一格。
  */
-export function mergeTrustedSpawnArgs(
+function mergeTrustedSpawnArgs(
   capabilityArgs: readonly string[] | undefined,
   platformArgs: readonly string[] | undefined
 ): { capabilitySpawnArgs?: string[] } {

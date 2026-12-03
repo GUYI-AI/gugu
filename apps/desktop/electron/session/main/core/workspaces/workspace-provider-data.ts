@@ -28,6 +28,3 @@ export const workspaceProviderData = defineVersionedSchema().unversioned(v0Schem
 // ---------------------------------------------------------------------------
 // Exports
 // ---------------------------------------------------------------------------
-
-/** The TypeScript type for BYOI workspace provider data. */
-export type WorkspaceProviderData = typeof workspaceProviderData.Type;

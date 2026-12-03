@@ -475,7 +475,7 @@ export interface ExtensionPaneView {
  * installs anything. A surface that does not recognise a kind should ignore it,
  * not treat it as a bug.
  */
-export interface ExtensionPaneTab {
+interface ExtensionPaneTab {
   tabId: string;
   kind: string;
   /**
@@ -773,7 +773,7 @@ export type ExtensionHostEvent =
 /** The background page's own preload argument: its `gugu` has the background's members, not a page's (`VerbFacts.only`). */
 export const BACKGROUND_PAGE_ARG = '--gugu-app-background';
 
-export type ExtensionFileChangeKind = 'create' | 'update' | 'delete';
+type ExtensionFileChangeKind = 'create' | 'update' | 'delete';
 
 export interface ExtensionFileChange {
   kind: ExtensionFileChangeKind;
@@ -788,7 +788,7 @@ export type ExtensionFileChangeBatch =
   | { kind: 'entries'; entries: AppFileEntry[]; gone: string[] };
 
 /** Everything the host knows about one verb — one row each in `BRIDGE_VERBS`. */
-export interface VerbFacts {
+interface VerbFacts {
   /** The capability it needs, or null when it needs none — or which one, from what the call names (`dispatch`'s target). */
   needs: ExtensionCapability | null | ((args: Record<string, unknown>) => ExtensionCapability | null);
   /**
@@ -1150,9 +1150,6 @@ export type MachineVerb = { [K in ExtensionBridgeMethod]: (typeof BRIDGE_VERBS)[
 /** The verbs whose row says `machine: 'place'`: done on the machine of the working copy a call names. */
 export type PlaceVerb = { [K in ExtensionBridgeMethod]: (typeof BRIDGE_VERBS)[K] extends { machine: 'place' } ? K : never }[ExtensionBridgeMethod];
 
-export function isMachineVerb(method: string): method is MachineVerb {
-  return verbFacts(method)?.machine === true;
-}
 
 /** A verb's row, or undefined for a name that is not one. */
 export function verbFacts(method: string): VerbFacts | undefined {
@@ -1169,7 +1166,7 @@ export function needsGesture(method: string, args: unknown): boolean {
 }
 
 /** The capability this call needs, by its verb's row (for `dispatch`, by the target it names). */
-export function capabilityNeeded(facts: VerbFacts, args: unknown): ExtensionCapability | null {
+function capabilityNeeded(facts: VerbFacts, args: unknown): ExtensionCapability | null {
   return typeof facts.needs === 'function' ? facts.needs((args ?? {}) as Record<string, unknown>) : facts.needs;
 }
 
@@ -1178,7 +1175,7 @@ export function gestureRefusal(method: string): { code: 'denied'; message: strin
   return { code: 'denied', message: `${method} needs a gesture from the person: call it from a click or key handler` };
 }
 
-export const CALLER_WORDS = { page: 'a page', background: 'the background page', program: 'a program' } as const;
+const CALLER_WORDS = { page: 'a page', background: 'the background page', program: 'a program' } as const;
 
 /**
  * Who is calling, as the verb's row needs to know it. A page's `gesture` is a fact, never the page's word: whether the

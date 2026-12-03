@@ -18,7 +18,7 @@ const calls = vi.hoisted(() => ({ scanHomes: vi.fn(), importHome: vi.fn(), diffH
 vi.mock('@/lib/notices', async (load) => ({ ...await load<typeof import('@/lib/notices')>(), notify: calls.notice, dismissNotice: calls.dismiss }))
 vi.mock('@renderer/lib/agent-config/runtime-client', () => ({
   getAgentConfigRuntimeClient: async (machine: string | null = null) => { calls.machines.push(machine); return ({
-    scanAgentHomes: calls.scanHomes, importAgentHome: calls.importHome, diffAgentHome: calls.diffHome, reimportAgentHome: calls.reimportHome,
+    listCustomModels: async () => ({ success: true, data: [] }), scanAgentHomes: calls.scanHomes, importAgentHome: calls.importHome, diffAgentHome: calls.diffHome, reimportAgentHome: calls.reimportHome,
   }); },
 }))
 // The provider ids come from this computer's icon table; another machine's (every icon, read over its link) is not asked.
@@ -357,3 +357,14 @@ it('does not publish a remote discovery response after its account watcher is di
   await firstInstallImportHomes.fetch('late-machine')
   expect(calls.notice).not.toHaveBeenCalled()
 })
+
+it('uses the existing import notice for model-only discovery', () => {
+  const account = 'model-only-discovery';
+  showFirstInstallImportNotice([], null, account, 2);
+  expect(calls.notice).toHaveBeenCalledTimes(1);
+  const [notice] = calls.notice.mock.calls[0]!;
+  expect(notice.ongoing).toBe(true);
+  notice.action.onClick();
+  expect(localStorage.getItem(notice.key)).toBe('1');
+  localStorage.removeItem(notice.key);
+});

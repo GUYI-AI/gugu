@@ -146,7 +146,7 @@ export class SessionpagePlatformRecoveryCoordinator {
   }
 
   async ensureReady(sessionId: string, _trigger = 'use'): Promise<SessionpageSessionReadyResult> {
-    const target = await this.deps.resolveTarget(sessionId) ?? this.targets.get(sessionId) ?? null
+    const target = await this.deps.resolveTarget(sessionId) ?? this.targets.get(sessionId)
     if (!target) return { status: 'ready' }
     if (target.credentialGeneration && this.deps.currentGeneration && !this.deps.currentGeneration(sessionId)) {
       this.forget(sessionId)
@@ -194,9 +194,8 @@ export class SessionpagePlatformRecoveryCoordinator {
     if (this.deps.isExpired(sessionId)) this.markExpired(target)
 
     const next = this.states.get(sessionId)
-    if (!next || next.status === 'live') return { status: 'ready' }
-    if (next.status === 'failed') return { status: 'failed', error: next.error ?? 'platform credential recovery failed' }
-    if (next.status !== 'expired') return { status: 'ready' }
+    if (next?.status === 'failed') return { status: 'failed', error: next.error ?? 'platform credential recovery failed' }
+    if (next?.status !== 'expired') return { status: 'ready' }
 
     // An active turn belongs to the old inference owner. Reopening it here would preserve only
     // history and necessarily interrupt the provider's in-flight work. Leave the state expired so

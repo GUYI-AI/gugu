@@ -17,7 +17,7 @@ import { RemotePaneError, remotePaneQueuedNote, type RemotePaneRoute } from './r
 
 export { OPEN_EXTERNAL_CALL } from '../pty/attach/attach-protocol';
 
-export type OpenExternalRequest = {
+type OpenExternalRequest = {
   /** 程序给的那个参数:网址,或一个文件路径。 */
   target: string;
   /** 助手脚本被调起时的当前目录(相对路径据它解析)。 */
@@ -26,11 +26,11 @@ export type OpenExternalRequest = {
   sessionId: string;
 };
 
-export type OpenExternalReply =
+type OpenExternalReply =
   | { outcome: 'opened' }
   | { outcome: 'queued'; note: string };
 
-export class OpenExternalError extends Error {
+class OpenExternalError extends Error {
   constructor(
     readonly code: 'unsupported' | 'outside_workspace' | 'not_a_file' | 'no_session',
     message: string

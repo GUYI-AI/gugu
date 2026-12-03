@@ -119,7 +119,7 @@ function platformComposerOption(model: PlatformModelRow): ComposerModelOption {
  * 背后的中转网关)真报了 `platform:` 开头的名字,炸的就是开发者的整个渲染进程,而且谁也改不了
  * 那个 id。所以按**来源**分:静态表照旧炸,外部来的一律记一条并丢掉。
  */
-export function sanitizeHarnessModelOptions(
+function sanitizeHarnessModelOptions(
   harnessOptions: Record<string, ComposerModelOption> | null,
   /** id 是否出自本仓库的插件静态表(可当场修)。默认 false = 外部 harness 报的,永不抛。 */
   options?: { fromStaticTable?: boolean }

@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
-import type { BrowserWindow, IpcMain, WebContents } from 'electron';
-import { CONTENT_CONTEXT_MENU_ACTION, CONTENT_CONTEXT_MENU_OPEN, type ContentContextMenu, type ContentMenuAction, type ContentMenuEntry, type ContentMenuItem, findContentMenuItem } from '@shared/content-context-menu';
+import type { BrowserWindow, IpcMain, IpcMainInvokeEvent, WebContents } from 'electron';
+import { CONTENT_CONTEXT_MENU_OPEN, type ContentContextMenu, type ContentMenuEntry, type ContentMenuItem, findContentMenuItem } from '@shared/content-context-menu';
 
 const pending = new WeakMap<WebContents, { requestId: string; items: ContentMenuEntry[]; onClose?: () => void }>();
 const observed = new WeakSet<WebContents>();
@@ -35,18 +35,19 @@ const presentation = (items: ContentMenuEntry[]): ContentMenuItem[] => items.map
   return nested ? { ...item, items: presentation(nested) } : item;
 });
 
-export function registerContentContextMenus(ipc: IpcMain): void {
-  ipc.handle(CONTENT_CONTEXT_MENU_ACTION, async (event, input: ContentMenuAction) => {
-    const menu = pending.get(event.sender);
-    if (!menu || menu.requestId !== input?.requestId) return;
-    pending.delete(event.sender);
-    event.sender.setIgnoreMenuShortcuts(false);
-    try {
-      if (!input.actionId) return;
-      const item = findContentMenuItem(menu.items, input.actionId);
-      if (item?.enabled !== false) await item?.click?.();
-    } finally {
-      menu.onClose?.();
-    }
-  });
+/** Dismissing the menu omits actionId. */
+export async function handleContentMenuAction(event: IpcMainInvokeEvent, input: { requestId: string; actionId?: string }) {
+  const menu = pending.get(event.sender);
+  if (!menu || menu.requestId !== input?.requestId) return;
+  pending.delete(event.sender);
+  event.sender.setIgnoreMenuShortcuts(false);
+  try {
+    if (!input.actionId) return;
+    const item = findContentMenuItem(menu.items, input.actionId);
+    if (item?.enabled !== false) await item?.click?.();
+  } finally {
+    menu.onClose?.();
+  }
 }
+
+export function registerContentContextMenus(ipc: IpcMain): void { ipc.handle('content-context-menu:action', handleContentMenuAction); }

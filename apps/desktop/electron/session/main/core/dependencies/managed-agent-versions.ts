@@ -5,7 +5,7 @@ import { buildAgentEnv } from '@main/core/pty/pty-env';
 import type { ManagedAgentVersions, ManagedAgentVersionCleanup } from '@shared/core/agents/managed-versions';
 import { managedAgentPrefix, managedMiseBinDir } from './managed-agent-home';
 import { bundledMisePath, miseEnvironment, miseToolName } from './mise-installer';
-import { MISE_COMMAND_TIMEOUT_MS, runMiseProcess } from './mise-process';
+import { MISE_COMMAND_TIMEOUT_MS, runMiseProcess } from '../../../../foundation/mise-process';
 import type { MiseTarget } from './mise-distribution';
 import { withManagedLauncherPublication } from './managed-launcher-publication';
 

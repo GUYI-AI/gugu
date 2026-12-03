@@ -1,6 +1,7 @@
 import { spawnOwnedChild, type OwnedChild } from '@gugu/session-core/exec';
 import type { InstallProgressReport } from '@gugu/session-core/deps';
 
+// eslint-disable-next-line no-control-regex -- Mise emits ANSI SGR sequences that begin with the escape character.
 const ANSI = /\u001b\[[0-?]*[ -/]*[@-~]/g;
 /** 剩余时间上限,口径同 `install-progress-meter.ts` 的同名常量。 */
 const MAX_PLAUSIBLE_ETA_SECONDS = 6 * 60 * 60;

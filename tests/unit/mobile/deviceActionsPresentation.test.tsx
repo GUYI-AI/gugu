@@ -13,12 +13,14 @@ import { clickElement, createReactHarness, typeInto } from '../../support/testHa
 const mocks = vi.hoisted(() => ({ invoke: vi.fn(), reload: vi.fn(), state: { supported: true, platform: 'darwin', denyAll: false, groups: [], recent: [] } as DeviceActionsState }))
 vi.mock('../../../apps/desktop/src/platform', () => ({ platform: { kind: 'electron', capabilities: { agentRuntime: false }, systemPermissions: ['notifications'], checkSystemPermission: async () => 'granted', subscribeAppForeground: () => () => {} } }))
 vi.mock('../../../apps/desktop/src/mobile/phone-device/PhonePermissionsList', () => ({ PhonePermissionsList: () => null }))
-vi.mock('../../../apps/desktop/src/platform/desktopIpc', () => ({ desktopIpc: () => ({ invoke: mocks.invoke }) }))
 vi.mock('../../../apps/desktop/src/hooks/useThisDeviceActions', () => ({ useThisDeviceState: () => ({ state: mocks.state, reload: mocks.reload }) }))
 
 let h: ReturnType<typeof createReactHarness>
-beforeEach(() => { h = createReactHarness(); vi.clearAllMocks(); mocks.state.groups = []; mocks.state.denyAll = false; mocks.invoke.mockResolvedValue(undefined) })
-afterEach(() => h.cleanup())
+beforeEach(() => {
+  h = createReactHarness(); vi.clearAllMocks(); mocks.state.groups = []; mocks.state.denyAll = false; mocks.invoke.mockResolvedValue(undefined)
+  vi.stubGlobal('electronAPI', { invoke: mocks.invoke, eventOn: () => () => undefined })
+})
+afterEach(() => { h.cleanup(); vi.unstubAllGlobals() })
 const device = (online: boolean, phone = false) => ({ device_id: 'remote', label: 'Remote', is_online: online, platform: phone ? 'android' : 'darwin',
   capabilities: { host_kind: phone ? 'phone' : 'desktop', actions: { actions: [{ name: 'calendar.list', title: 'Calendar', group: 'calendar', available: true }] } },
 }) as Device

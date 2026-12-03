@@ -1461,11 +1461,6 @@
   },
   {
     "rule": "complexity",
-    "file": "packages/core/src/cloud/deviceRpcProtocol.ts",
-    "count": 1
-  },
-  {
-    "rule": "complexity",
     "file": "packages/core/src/cloud/deviceRuntime.ts",
     "count": 1
   },
@@ -1507,11 +1502,6 @@
   {
     "rule": "complexity",
     "file": "packages/session-chat-ui/src/lib/subagent-roster.ts",
-    "count": 1
-  },
-  {
-    "rule": "complexity",
-    "file": "packages/session-chat-ui/src/state/conversation-messages.ts",
     "count": 1
   },
   {

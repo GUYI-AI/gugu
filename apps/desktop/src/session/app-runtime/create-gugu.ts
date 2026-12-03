@@ -10,9 +10,9 @@ import { cloudPart, dispatchPart, navigationPart, readersPart, viewsPart } from 
  * is not there: a program has no editor and no clipboard, and its host refuses what needs a person's gesture.
  */
 
-export type FilesModule = typeof import('./files-entry');
-export type CodemirrorModule = typeof import('./codemirror-entry');
-export type MarkdownModule = typeof import('./markdown-entry');
+type FilesModule = typeof import('./files-entry');
+type CodemirrorModule = typeof import('./codemirror-entry');
+type MarkdownModule = typeof import('./markdown-entry');
 
 export function createGugu(
   raw: GuguHost & Record<string, unknown>,

@@ -15,7 +15,7 @@ async function sha256Hex(text: string): Promise<string> {
  * there. A site that later serves other bytes at the same address is not asked again: a message's picture stays the one
  * first drawn here. Two pictures of one address on screen share one read.
  */
-export function webImageBlob(url: string): Promise<Blob> {
+function webImageBlob(url: string): Promise<Blob> {
   let read = reading.get(url)
   if (!read) {
     read = (async () => {

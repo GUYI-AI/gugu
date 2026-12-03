@@ -11,7 +11,7 @@ import { toIssueData } from './mapper';
 const SEARCH_FIELDS = ['summary', 'description', 'updated', 'project', 'status', 'assignee'];
 const JIRA_KEY_PATTERN = /^[A-Za-z][A-Za-z0-9_]*-\d+$/;
 
-export async function searchIssues(
+async function searchIssues(
   host: ConnectedIntegrationHostContext,
   opts: IssueSearchOpts
 ): Promise<IssueListResult> {

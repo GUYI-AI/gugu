@@ -38,7 +38,7 @@ import type { createDesktopFileAccess } from './desktopFileAccess'
 type EmdashBridgeModule = typeof import('./sessionpage/emdash-main-bridge')
 
 /** What the body reads and writes in main.ts and in app.whenReady's `if (emdash)` block. */
-export interface SessionpageBootContinuationDeps {
+interface SessionpageBootContinuationDeps {
   /** main.ts `let sessionpageAgentRehydration`: awaited when the body runs. */
   sessionpageAgentRehydration: () => Promise<void>
   /** main.ts `const SERVER_MODE`. */

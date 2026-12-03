@@ -1,6 +1,7 @@
 import { metadataSeparator } from '@/i18n/format'
 import { memo, useCallback, useLayoutEffect, useRef, useState } from 'react';
-import { PreviewCard, PreviewCardContent, PreviewCardTrigger } from '@renderer/lib/ui/preview-card';
+import { HoverCard } from '@/components/ui/RowHoverCard';
+import { useProbedRef } from '@/lib/overlayOcclusion';
 import { cn } from '@renderer/utils/utils';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 import {
@@ -132,6 +133,7 @@ const TimelineTick = memo(function TimelineTick({ turn, chat, from, to, delivere
   onJump: (anchorItemId: string) => void;
 }) {
   const { translate } = useSessionMessages();
+  const previewRef = useProbedRef<HTMLDivElement>('session-preview-card');
   const spansMany = to > from;
   const label = senderLabel(turn.sender, chat, translate);
   const range = translate('session.timelineTurnRange', { from, to });
@@ -147,8 +149,9 @@ const TimelineTick = memo(function TimelineTick({ turn, chat, from, to, delivere
     ? translate('session.jumpToDelivery', { sender: label, prompt: [...turn.prompt].slice(0, 50).join('') })
     : translate('session.jumpToTurn', { prompt: [...turn.prompt].slice(0, 50).join('') });
   return (
-    <PreviewCard>
-      <PreviewCardTrigger
+    <HoverCard.Root>
+      <HoverCard.Trigger
+        data-slot="preview-card-trigger"
         delay={100}
         closeDelay={100}
         render={
@@ -179,8 +182,8 @@ const TimelineTick = memo(function TimelineTick({ turn, chat, from, to, delivere
           )}
           style={{ width, height: PILL_WIDTH }}
         />
-      </PreviewCardTrigger>
-      <PreviewCardContent side="right" sideOffset={8} className="w-72">
+      </HoverCard.Trigger>
+      <HoverCard.Content ref={previewRef} data-slot="preview-card-content" align="center" side="right" sideOffset={8} surfaceClassName="flex w-72 flex-col gap-1 p-3">
         <div
           data-slot="preview-sender"
           className={cn(
@@ -200,7 +203,7 @@ const TimelineTick = memo(function TimelineTick({ turn, chat, from, to, delivere
         </div>
         <p className="line-clamp-2 text-sm font-medium">{turn.prompt}</p>
         {turn.reply && <p className="line-clamp-4 text-xs text-foreground-muted">{turn.reply}</p>}
-      </PreviewCardContent>
-    </PreviewCard>
+      </HoverCard.Content>
+    </HoverCard.Root>
   );
 });

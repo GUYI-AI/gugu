@@ -19,8 +19,8 @@ function setup() {
   const rehydration = Promise.resolve()
   const globals = {
     sessionpageDeliveryTargets: vi.fn(() => targets), loadEmdashBridge, kickInboxForAgent,
-    sessionpageLocalDelivery: null, sessionpageArchival: { sync: { confirmedRevision } },
-    sessionpageAgentRehydration: rehydration, isQuitting: false,
+    sessionpageLocalDelivery: null,
+    state: { sessionpageArchival: { sync: { confirmedRevision } }, sessionpageAgentRehydration: rehydration, isQuitting: false },
   }
   class SessionpageLocalDeliveryRouter {
     constructor(readonly targets: Map<unknown, unknown>, readonly options: {
@@ -71,7 +71,7 @@ describe('local session delivery host wiring', () => {
     expect(router.targets).toBe(f.targets)
     expect(router.options.waitUntilReady()).toBe(f.rehydration)
     const next = Promise.resolve()
-    f.scope.sessionpageAgentRehydration = next
+    f.scope.state.sessionpageAgentRehydration = next
     expect(router.options.waitUntilReady()).toBe(next)
     expect(router.options.archivalState('session')).toEqual({ session: 'archival' })
     expect(router.options.confirmedRevision('agent', 'live')).toBe(4)
@@ -92,7 +92,7 @@ describe('local session delivery host wiring', () => {
     expect(f.emdash.ensureEmdashSession).toHaveBeenCalledExactlyOnceWith('session')
     f.scope.loadEmdashBridge.mockReturnValue(null)
     await expect(options.wakeSession('session')).rejects.toThrow('session-page session lifecycle is unavailable')
-    f.scope.isQuitting = true
+    f.scope.state.isQuitting = true
     await expect(options.wakeSession('session')).rejects.toThrow('session-page host is shutting down')
     expect(f.emdash.ensureEmdashSession).toHaveBeenCalledTimes(1)
     options.onWakeComplete('agent')

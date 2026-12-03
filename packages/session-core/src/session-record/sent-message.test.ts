@@ -26,3 +26,14 @@ it.each([
     content: attachmentEnvelope('note.txt', 7, 'text/plain', caption),
   });
 });
+
+it.each([[' A line\n', ' A line\n'], [' \n', null], [42, null]] as const)('projects a text send with input %j', (text, expected) => {
+  const message = sentMessageOf({
+    kind: 'mcp-tool-call', id: 'call', seq: 1, toolCallId: 'call', title: 'message_send',
+    tool: 'message_send', server: 'gugu', status: 'done',
+    rawInput: JSON.stringify({ chat_id: chat, text }),
+    outputText: `sent (id=msg:${id})`,
+  });
+  if (expected === null) expect(message).toBeNull();
+  else expect(message).toMatchObject({ id, chat_id: chat, content: expected, content_type: 'text' });
+});

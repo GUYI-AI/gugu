@@ -95,10 +95,6 @@ function push(kind: RecentError['kind'], value: unknown, ctx: ForwardContext = {
   forwardToMainLog(kind, message, { stack: ctx.stack ?? stackOf(value), source: ctx.source })
 }
 
-type BrowserErrorEvent = Pick<ErrorEvent, 'message' | 'filename' | 'lineno' | 'colno'> & {
-  readonly error: unknown
-}
-
 let installed = false
 
 // 入口(main.tsx)尽早调用一次;幂等,StrictMode/热重载重复调用不叠钩。
@@ -106,7 +102,7 @@ export function installErrorRingBuffer(): void {
   if (installed) return
   installed = true
   // 带上 stack 与出错位置:`TypeError: Failed to fetch` 这种只有一句消息的报错,没有这两样就查不下去(#2391 ④)。
-  window.addEventListener('error', (e: BrowserErrorEvent) => push('error', e.message || e.error, {
+  window.addEventListener('error', (e: Pick<ErrorEvent, 'message' | 'filename' | 'lineno' | 'colno'> & { readonly error: unknown }) => push('error', e.message || e.error, {
     stack: stackOf(e.error),
     source: e.filename ? `${e.filename}:${e.lineno}:${e.colno}` : undefined,
   }))

@@ -109,7 +109,7 @@ export function conversationCanHide(kind: string | null): boolean {
 }
 export type PersonalConversationAction = 'leave-split' | 'pin' | 'mark-read' | 'notifications' | 'hide-chat' | 'rename-agent' | 'archive' | 'unpin-from-sidebar' | 'open-window'
 /** `canArchive`: it is my active Agent. */
-export type PersonalConversationMenuState = {
+type PersonalConversationMenuState = {
   canHide: boolean; pinned?: boolean; pinnedToSidebar?: boolean; notificationsMuted?: boolean
   hasUnread: boolean; canRenameAgent?: boolean; canArchive?: boolean
   /** The conversation is a block of a split screen: 取消并排 takes it off the screen (session-menu.ts has the same row). */

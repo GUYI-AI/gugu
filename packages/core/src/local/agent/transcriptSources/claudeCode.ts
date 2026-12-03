@@ -253,10 +253,10 @@ function readClaudeAssistantMessage(record: ClaudeRecord, entry: Record<string, 
 
 function linkRecordedFileChange(record: ClaudeRecord, entry: Record<string, unknown>): void {
   // The top-level result belongs to one tool result. Multiple result blocks provide no unambiguous owner.
-  const [result, extraResult] = record.items.filter(item => item.kind === 'tool_result')
-  if (!result || extraResult || result.isError) return
+  const results = record.items.filter(item => item.kind === 'tool_result')
+  if (results.length !== 1 || results[0].isError) return
   const fileChange = recordedFileChange(entry.toolUseResult)
-  if (fileChange) result.fileChange = fileChange
+  if (fileChange) results[0].fileChange = fileChange
 }
 
 export function readClaudeRecord(entry: Record<string, unknown>): ClaudeRecord {

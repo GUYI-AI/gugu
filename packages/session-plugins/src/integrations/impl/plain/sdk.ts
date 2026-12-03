@@ -8,7 +8,7 @@
  *
  * 类型照常 `import type`(编译期擦除,不产生运行时依赖);❌ 在别处写值 import,那会把它拉回启动路径。
  */
-export type PlainSdk = typeof import('@team-plain/graphql');
+type PlainSdk = typeof import('@team-plain/graphql');
 
 let sdk: Promise<PlainSdk> | null = null;
 

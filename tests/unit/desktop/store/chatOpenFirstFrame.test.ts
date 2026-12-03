@@ -248,17 +248,26 @@ describe('打开会话的第一帧', () => {
     } finally { await harness.cleanup() }
   })
 
-  it('refreshes a healthy live conversation with a bounded page without reopening its cursor', async () => {
+  it('refreshes with a bounded page when the first open has painted rows but still owes its cursor', async () => {
+    const firstReads = deferred<Record<string, number>>()
+    vi.mocked(chatService.getOtherMembersReadSeqs).mockReturnValueOnce(firstReads.promise)
     network.resolve()
     const harness = await mount(createElement(ScopedProbe, { chatId: 'chatA' }))
     try {
       await vi.waitFor(() => expect(scopedLines.get('chatA')!.messages.map(row => row.id)).toEqual(['msgA1']), WAIT)
       expect(openConversation).toHaveBeenCalledTimes(1)
       vi.mocked(chatService.getMessages).mockClear()
-      await act(async () => { await scopedLines.get('chatA')!.refreshMessages() })
+      await act(async () => {
+        const refresh = scopedLines.get('chatA')!.refreshMessages()
+        firstReads.resolve({})
+        await refresh
+      })
       expect(chatService.getMessages).toHaveBeenCalledWith('chatA', 'user1', 'initialLoad', 30)
       expect(openConversation).toHaveBeenCalledTimes(1)
-    } finally { await harness.cleanup() }
+    } finally {
+      firstReads.resolve({})
+      await harness.cleanup()
+    }
   })
 
   it.each(['foreground', 'online'] as const)('a native %s resumes the account journal and catches up the open channel', async (signal) => {

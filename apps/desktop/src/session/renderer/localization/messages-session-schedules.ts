@@ -41,7 +41,7 @@ export const enUSSessionScheduleMessages = {
   'transcript.deliveryScheduledTitled': 'scheduled “{title}”, due now',
 } as const;
 
-export type SessionScheduleMessageKey = keyof typeof enUSSessionScheduleMessages;
+type SessionScheduleMessageKey = keyof typeof enUSSessionScheduleMessages;
 
 export const zhCNSessionScheduleMessages: Record<SessionScheduleMessageKey, string> = {
   'sessionSchedule.today': '今天 {time}',

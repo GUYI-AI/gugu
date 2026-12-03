@@ -19,9 +19,8 @@ import { WebhookSenderName } from './WebhookSenderCard'
 // #3934 Webhook 不是人:名字取一个固定色相(设计稿),旁边一直带「Webhook」标签。
 const WEBHOOK_NAME_HUE = 250
 
-// @@@owner-fit-batch: one pre-paint observer measures all rows before any write. Per-message
-// layout accounted for ~0.5 s of a 2 s conversation switch in the owner-scale profile.
-// The owner's switch profile spent ~0.5 s of 2 s in per-row layouts when a row measured immediately after the previous row wrote.
+// @@@owner-fit-batch: one pre-paint observer measures all rows before any write. Measuring each row immediately after
+// the previous row wrote forced per-message layout, ~0.5 s of a 2 s conversation switch in the owner's profile.
 let ownerFit: ResizeObserver | undefined
 function ownerFitObserver(): ResizeObserver {
   return ownerFit ??= new ResizeObserver((entries) => {

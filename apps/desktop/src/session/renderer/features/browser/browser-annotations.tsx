@@ -114,7 +114,7 @@ const BrowserAnnotationOverlay = observer(function BrowserAnnotationOverlay({ co
     const stop = events.on(browserAnnotationSpaceChannel, event => {
       if (event.browserId !== browserId || event.pressed) return;
       stopBrowsing();
-      void rpc.browser.focusHost(win.name ?? '').then(() => {
+      void rpc.browser.focusHost(win.name).then(() => {
         win.requestAnimationFrame(() => root.current?.focus({ preventScroll: true }));
       });
     });

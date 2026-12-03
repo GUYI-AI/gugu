@@ -261,19 +261,20 @@ export class AutomationScheduler {
     const transitioned = await markDueCronRunsQueued(now);
     for (const { automation } of transitioned.slice(0, MAX_DUE_ENQUEUE)) {
       if (this.deletingAutomationIds.has(automation.id)) continue;
-      await ensureNextCronRun(automation, now)
-        .then(() => {
-          this.callbacks.onScheduledRunChanged(automation.id);
-        })
-        .catch((error: unknown) => {
-          log.error('AutomationScheduler failed to schedule next cron run after transition', {
-            automationId: automation.id,
-            error: String(error),
-          });
-        });
+      await this.scheduleNextCronRun(automation, now, 'AutomationScheduler failed to schedule next cron run after transition');
     }
 
     await this.drainQueue();
+  }
+
+  private scheduleNextCronRun(automation: Automation, now: number, failureMessage: string): Promise<void> {
+    return ensureNextCronRun(automation, now)
+      .then(() => {
+        this.callbacks.onScheduledRunChanged(automation.id);
+      })
+      .catch((error: unknown) => {
+        log.error(failureMessage, { automationId: automation.id, error: String(error) });
+      });
   }
 
   private async tick(): Promise<void> {
@@ -286,16 +287,7 @@ export class AutomationScheduler {
       const transitioned = await markDueCronRunsQueued(now);
       for (const { automation } of transitioned.slice(0, MAX_DUE_ENQUEUE)) {
         if (this.deletingAutomationIds.has(automation.id)) continue;
-        await ensureNextCronRun(automation, now)
-          .then(() => {
-            this.callbacks.onScheduledRunChanged(automation.id);
-          })
-          .catch((error: unknown) => {
-            log.error('AutomationScheduler failed to schedule next cron run', {
-              automationId: automation.id,
-              error: String(error),
-            });
-          });
+        await this.scheduleNextCronRun(automation, now, 'AutomationScheduler failed to schedule next cron run');
       }
 
       // Phase 2: drain the queue.

@@ -11,7 +11,7 @@ import { CONNECTION_CONTROL_READY_TIMEOUT_MS } from '@/lib/connectionControlRead
  * 那台机器还不认这一问(旧版本)就照旧直接起登录。
  */
 
-export type CliToolPrepareResult = { status: 'ready' } | { status: 'installing' } | { status: 'failed'; error: string };
+type CliToolPrepareResult = { status: 'ready' } | { status: 'installing' } | { status: 'failed'; error: string };
 
 type CliToolPrepareApi<Start> = {
   cliToolPrepare?: (integrationId: string, signal?: AbortSignal) => Promise<CliToolPrepareResult>;

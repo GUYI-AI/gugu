@@ -52,7 +52,7 @@ type SectionFold = {
 
 const PINNED_SECTION_KEY = '\u0000pinned'
 // The value predates the name (a kept collapsed state is keyed by it).
-export const CLOUD_COMPUTER_SECTION_KEY = '\u0000assistant'
+const CLOUD_COMPUTER_SECTION_KEY = '\u0000assistant'
 // 哨兵键用转义写法,❌ 把裸 NUL 字节敲进源码:git 会判整个文件是二进制。
 const SESSIONS_SECTION_KEY = '\u0000tasks'
 

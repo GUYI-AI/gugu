@@ -78,6 +78,18 @@ final class IOSAccountClosureTests: XCTestCase {
 // Explicitly opt in only on a newly created simulator; ordinary native suites never seed a login.
 @MainActor
 final class IOSChannelIdentityTests: XCTestCase {
+    @available(iOS 16.4, *)
+    func testWebInspectionIsRestrictedToBeta() {
+        let web = WKWebView()
+        GuguViewController.configureInspection(web, bundleIdentifier: "app.gugu.chat.beta")
+        XCTAssertTrue(web.isInspectable)
+        for identifier: String? in ["app.gugu.chat", "app.gugu.chat.beta.other", nil] {
+            // Explicitly turn it off even when a prior configuration/debug default enabled it.
+            web.isInspectable = true
+            GuguViewController.configureInspection(web, bundleIdentifier: identifier)
+            XCTAssertFalse(web.isInspectable)
+        }
+    }
     private let sentinel = Data("synthetic-channel-isolation-not-a-credential".utf8)
     private func isolatedSimulator() throws {
         let expected = ProcessInfo.processInfo.environment["GUGU_IDENTITY_ISOLATION_UDID"] ?? ""

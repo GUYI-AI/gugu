@@ -13,6 +13,7 @@ import { createMemoryLocalSyncDb } from '../../../../apps/desktop/src/lib/localS
 import { chatTabSlotKey, InChatSlot, installShellSlots, readShellSlots } from '../../../../apps/desktop/src/lib/shellSlots'
 import { isFolderItem } from '../../../../apps/desktop/src/session/renderer/features/chats/chat-tabs/chat-panel-item'
 import { closeChatTab, closeInfoTab, focusedChatTab, infoTabOf, openInfoTab, panelTabsOf, showChatOnly, showChatTab, shownPanelTab } from '../../../../apps/desktop/src/session/renderer/features/chats/chat-tabs/chat-layouts'
+import { setLocalePreference } from '../../../../apps/desktop/src/i18n'
 import { publishChatSummaries } from '../../../../apps/desktop/src/lib/chatSummariesBridge'
 
 const { getImRepositoryMock } = vi.hoisted(() => ({ getImRepositoryMock: vi.fn() }))
@@ -60,6 +61,8 @@ let actions: HTMLElement
 let title: HTMLElement
 
 beforeEach(async () => {
+  // The assertions use Chinese labels; persist the same locale that settings writes read.
+  setLocalePreference('zh-CN')
   vi.stubGlobal('IntersectionObserver', class { observe() {} unobserve() {} disconnect() {} })
   harness = createReactHarness()
   repository = await openImRepository('user-1', { adapter: createMemoryLocalSyncDb() })

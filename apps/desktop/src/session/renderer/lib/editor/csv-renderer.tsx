@@ -7,10 +7,7 @@ import { MAX_PREVIEW_COLUMNS, MAX_PREVIEW_ROWS, parseCsv } from '@renderer/lib/e
 export function CsvTable({ content }: { content: string }) {
   const parsed = useMemo(() => parseCsv(content), [content]);
   const [header, ...bodyRows] = parsed.rows;
-  const columnCount = Math.max(
-    1,
-    ...(parsed.rows.length ? parsed.rows.map((row) => row.length) : [1])
-  );
+  const columnCount = Math.max(1, ...parsed.rows.map((row) => row.length));
 
   return (
     <div className="h-full w-full overflow-hidden bg-background-secondary-1">
@@ -19,7 +16,7 @@ export function CsvTable({ content }: { content: string }) {
           <table className="min-w-full border-separate border-spacing-0 cursor-text text-left text-xs">
             <thead>
               <tr>
-                {normalizeRow(header ?? [], columnCount).map((cell, index) => (
+                {normalizeRow(header, columnCount).map((cell, index) => (
                   <th
                     key={index}
                     className="text-foreground sticky top-0 z-[1] max-w-80 border-b border-border bg-background-secondary-2 px-3 py-2 font-medium last:pr-28"

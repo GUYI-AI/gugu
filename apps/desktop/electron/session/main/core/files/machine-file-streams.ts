@@ -108,8 +108,7 @@ async function readRange(key: string, deviceId: string, pin: Version | null, req
   if (read.next >= read.size) drop(key);
   else {
     const current = read;
-    read.idle = setTimeout(() => { if (reads.get(key) === current) drop(key); }, IDLE_MS);
-    read.idle.unref?.();
+    read.idle = setTimeout(() => { if (reads.get(key) === current) drop(key); }, IDLE_MS).unref();
   }
   return { ...version, bytes };
 }

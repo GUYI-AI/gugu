@@ -8,7 +8,6 @@ import type { DeviceActionSummary } from '@gugu/core/shared/deviceActions'
 import {
   DEVICE_ACTIONS_CHANNELS,
   type DeviceActionsActionView,
-  type DeviceActionsConnectResult,
   type DeviceActionsGroupView,
   type DeviceActionsRecentCall,
   type DeviceActionsState,
@@ -319,7 +318,7 @@ function GroupDetail({ group, denyAll, onBack, reload, backLabel, panelNavigatio
     setBusy(true)
     setFailure(null)
     try {
-      const result = (await ipc.invoke(DEVICE_ACTIONS_CHANNELS.connect, group.id)) as DeviceActionsConnectResult
+      const result = await ipc.rpc['device-actions:connect'](group.id)
       if (!result.ok) setFailure({ message: result.message, ...(result.settingsUrl ? { settingsUrl: result.settingsUrl } : {}), ...(result.restart ? { restart: true } : {}) })
     } catch (error) {
       setFailure({ message: messageForUser(error) })
@@ -378,7 +377,7 @@ function GroupDetail({ group, denyAll, onBack, reload, backLabel, panelNavigatio
             <div>{failure ? t('devices.deviceActions.connectFailed', { message: problem }) : problem}</div>
             <div className="flex items-center gap-1">
               {settingsUrl && (
-                <Button variant="ghost" size="sm" onClick={() => void desktopIpc()?.invoke(DEVICE_ACTIONS_CHANNELS.openSystemSettings, settingsUrl)}>
+                <Button variant="ghost" size="sm" onClick={() => void desktopIpc()?.rpc['device-actions:open-system-settings'](settingsUrl)}>
                   {t('devices.deviceActions.openSystemSettings')}
                 </Button>
               )}

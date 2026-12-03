@@ -14,12 +14,6 @@ const inputId = (ownerId, sessionId, clientId) => stableId('phone-task-input', o
 // Comments join the fingerprint only when sent, so inputs admitted before them keep their fingerprints.
 const inputFingerprint = (text, files, annotations = []) => stableId('phone-task-input-body', JSON.stringify([text.trim(), files.map((file) => file.itemId),
   ...(annotations.length ? [{ annotations }] : [])]))
-/** Only a matching actual input job proves admission; a renderer upload flag cannot. */
-export function phoneTaskInputReceipt(store, ownerId, agentUserId, input) {
-  const existing = store.state.jobs[inputId(ownerId, input.conversationId, input.clientRequestId)]
-  if (!existing) return null
-  return existing.agentUserId === agentUserId && existing.inputFingerprint === inputFingerprint(input.text, input.files ?? [], input.annotations ?? []) ? 'accepted' : 'uncertain'
-}
 
 /** Task-page methods share the native and remote taskhost.call transport. No DM or workspace
  * pipe is needed; only a Java-originated native UI command may approve a phone operation. */
