@@ -1,4 +1,4 @@
-import { runtimeModelId, customModelRefFromOption, customModelOptionId } from '@gugu/session-core/models/custom-model';
+import { runtimeModelId, customModelRefFromOption, subscriptionModelRefFromOption, customModelOptionId } from '@gugu/session-core/models/custom-model';
 import { knownSessionName, sessionName } from './session-name';
 import type { AgentProviderId } from '@gugu/session-plugins/agents';
 import { type SessionRow } from '@main/db/schema';
@@ -105,7 +105,7 @@ export function mapSessionRowToSession(
     providerSessionId: row.providerSessionId ?? undefined,
     providerSessionState: config?.providerSessionState,
     pendingRestart: config?.pendingRestart,
-    model: runtimeModelId(config?.model),
+    model: subscriptionModelRefFromOption(config?.model) ? config?.model : runtimeModelId(config?.model),
     customModel: customModelRefFromOption(config?.model) ?? undefined,
     effort: config?.effort,
     fastMode: config?.fastMode,

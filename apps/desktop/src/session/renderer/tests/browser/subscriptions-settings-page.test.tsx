@@ -829,6 +829,27 @@ function ModelsFixture() {
   return <QueryClientProvider client={queryClient}><SessionLocalizationProvider><UiPortalContainerProvider value={layer}><CustomModelsGroup /></UiPortalContainerProvider></SessionLocalizationProvider></QueryClientProvider>;
 }
 
+it('shows both saved Codex subscriptions while the native CLI plan is still loading', async () => {
+  control.codex = true;
+  control.connectionsByProvider.codex = [
+    { id: 'native', kind: 'native', name: '', current: true },
+    { id: 'codex-a', kind: 'account', name: 'Account A', current: false },
+    { id: 'codex-b', kind: 'account', name: 'Account B', current: false },
+  ];
+  let release!: () => void;
+  control.hold = new Promise<void>(resolve => { release = resolve; });
+  try {
+    root.render(<ModelsFixture />);
+    await until('both saved Codex accounts appear', () =>
+      host.querySelectorAll('[data-subscription-model^="codex:"]').length === 2);
+    expect(host.querySelector('[data-subscription-model="codex:native"]')).toBeNull();
+    expect(host.querySelector('[data-subscription-model="codex:codex-a"]')?.textContent).toContain('Account A');
+    expect(host.querySelector('[data-subscription-model="codex:codex-b"]')?.textContent).toContain('Account B');
+  } finally {
+    release();
+  }
+});
+
 it('manages Antigravity accounts with their own sign-in program, switching and removal', async () => {
   control.antigravity = true;
   control.connectionsByProvider.antigravity = [

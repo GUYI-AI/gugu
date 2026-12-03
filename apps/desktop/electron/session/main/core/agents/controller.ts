@@ -420,7 +420,7 @@ export const agentsController = createRPCController({
     const gate = getPlatformModelGate();
     const reason = gate ? gate({ providerId: id, surface: leg }) : guguCatalogReasonCode('host-not-ready');
     const gugu: GuguModelsOffer = reason === null ? { offered: true } : { offered: false, reason };
-    const lookup = await lookupHarnessModelCatalog(id, {
+    const options = {
       // 目录替哪条腿读(#6246):两条腿的配置根可能不同,渲染层按它所在的那条腿问。
       leg,
       // 版本是缓存的主作废闸：harness 一升级，清单就可能变（codex 0.144.6 的缓存报出
@@ -429,13 +429,20 @@ export const agentsController = createRPCController({
       harnessVersion:
         mgr.get(agentProgramFor(getPlugin(id), leg).dependencyId as DependencyId)?.version ?? null,
       ...(force ? { force: true } : {}),
-    });
-    return { ...lookup, gugu } satisfies AgentModelCatalogAnswer;
+    };
+    const lookup = await lookupHarnessModelCatalog(id, options);
+    if (id !== 'codex') return { ...lookup, gugu } satisfies AgentModelCatalogAnswer;
+    const { readCodexSubscriptionCatalogs } = await import('./codex-subscription-catalog');
+    const subscriptions = await readCodexSubscriptionCatalogs(options, false);
+    return { ...lookup, gugu, refreshing: lookup.refreshing || subscriptions.refreshing,
+      state: { ...lookup.state, subscriptionGroups: subscriptions.groups } } satisfies AgentModelCatalogAnswer;
   },
   /** Disposable target read: it never replaces the default-model catalog/cache. */
   targetModelCatalog: async (id: string, leg: SessionpageLeg, model: string) => {
     if (!model.trim()) throw new Error('A target model is required');
     await catalogDependencyManager();
-    return probeHarnessModelCatalog(id, leg, model);
+    const { subscriptionModelRefFromOption } = await import('@gugu/session-core/models/custom-model');
+    const subscription = id === 'codex' ? subscriptionModelRefFromOption(model) : null;
+    return probeHarnessModelCatalog(id, leg, subscription?.modelId ?? model, undefined, subscription?.connectionId);
   },
 });
