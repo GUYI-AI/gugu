@@ -185,7 +185,7 @@ export async function mountProjection(host: ProjectionHost, root: HTMLElement, i
     frozen = true; interactive = false; ready = false; input.disabled = true; surface.style.pointerEvents = 'none';
     lifetime.abort();
     // Closing the watch releases held input. Keep its last decoded picture until the presentation is closed.
-    freezing = Promise.resolve(client?.close());
+    freezing = Promise.resolve(client.close());
     return freezing;
   };
   return Object.freeze({
