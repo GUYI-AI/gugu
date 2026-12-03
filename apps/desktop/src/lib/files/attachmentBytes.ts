@@ -328,7 +328,12 @@ const readThumb = (_accountId: string, sourceKey: string, _metadataKey: string |
 const immutableThumb = replica({ name: 'attachment-thumb', scope: 'account', read: readThumb, fresh: Infinity, keep: THUMB_GC_MS })
 const liveThumb = replica({ name: 'attachment-thumb-live', scope: 'account', read: readThumb, keep: THUMB_GC_MS })
 
-/** The receipt names bytes already held by the sender. The normal thumbnail read still decides their availability. */
+/**
+ * The receipt names bytes already held by the sender. The normal thumbnail read still decides their availability.
+ * Three tiers, each a narrower claim: `optimistic` is a sending row's own blob URL, always shown; `local` is this
+ * account's held copy of a committed row, shown unless its metadata or the cached thumbnail read refused the file;
+ * `direct` is that copy when the row's metadata already says ready or pending, shown without starting a read.
+ */
 function filePresentation(source: AttachmentSource, variant: AttachmentVariant, metadata: FileMetadata | undefined, messageId?: string) {
   const optimistic = source.kind === 'url' && source.url.startsWith('blob:') ? source.url : null
   const sent = variant === 'thumb' ? sentFilePreview(source, messageId) : undefined
