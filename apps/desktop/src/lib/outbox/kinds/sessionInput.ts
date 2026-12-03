@@ -35,9 +35,15 @@ const sendOf = (input: SessionInput): SessionSend => {
   return send
 }
 
+/** A queue transition changes scheduling only. Releasing or moving an older row must preserve its wire body. */
+function storedPayload(id: string): SessionSend {
+  const row = outbox().items().find(item => item.id === id && item.kind === SESSION_INPUT)
+  if (!row) throw new Error('Session input is no longer in the outbox')
+  return row.payload as SessionSend
+}
+
 function inputOf(item: OutboxItem<SessionSend>): SessionInput {
-  // A row stored before files were linked in the words lists them beside the words: read as one written today.
-  const { sendQueue, ...send } = upgradeStoredTurnFiles(item.payload)
+  const { sendQueue, ...send } = item.payload
   const held = item.state === 'held'
   return {
     ...send, id: item.id, accountId: item.accountId,
@@ -99,7 +105,7 @@ export const sessionInputOutboxAvailable = (): boolean => state().valid()
 /** The account's session inputs as rows, in lane order (held ones by their place in the queue). */
 export function publishRows(): void {
   const own = state()
-  const rows = own.valid() ? (outbox().items() as OutboxItem<SessionSend>[]).filter(item => item.kind === SESSION_INPUT && item.accountId === own.accountId).map(inputOf) : EMPTY
+  const rows = own.valid() ? (outbox().items() as OutboxItem<SessionSend>[]).filter(item => item.kind === SESSION_INPUT && item.accountId === own.accountId).map(item => upgradeStoredTurnFiles(inputOf(item))) : EMPTY
   own.rows = rows.length ? rows : EMPTY
   changed()
 }
@@ -161,7 +167,7 @@ export function changeRejectedSessionInput(id: string, action: { kind: 'retry' }
     // Inputs queued after it wait for the one before it instead.
     for (const row of sessionRows(input.sessionId).filter(row => row.sendQueue?.afterInputId === id)) {
       const { afterInputId: _after, ...sendQueue } = row.sendQueue!
-      await outbox().edit(row.id, { ...sendOf(row), sendQueue })
+      await outbox().edit(row.id, { ...storedPayload(row.id), sendQueue })
     }
     await outbox().discard(id)
   })
@@ -212,8 +218,8 @@ export async function releaseQueuedSessionInput(sessionId: string, turns: readon
     const predecessor = input.sendQueue.afterInputId
     if (!nowId && predecessor && !completed.has(predecessor) && !rows.some(row => row.id === predecessor && row.admission === 'rejected')) return null
     // Remaining entries wait for this exact input to finish, including across a restart.
-    for (const row of queued.filter(row => row.id !== input.id)) await outbox().edit(row.id, { ...sendOf(row), sendQueue: { ...row.sendQueue!, afterInputId: input.id } })
-    const { sendQueue: _queue, ...released } = sendOf(input)
+    for (const row of queued.filter(row => row.id !== input.id)) await outbox().edit(row.id, { ...storedPayload(row.id), sendQueue: { ...row.sendQueue!, afterInputId: input.id } })
+    const { sendQueue: _queue, ...released } = storedPayload(input.id)
     const sent = await outbox().release<SessionSend>(input.id, { ...released, ...sessionInputBaseline(turns), queued: false, releasedFromQueue: true, ...(steers ? { steerIfBusy: true } : {}) })
     publishRows()
     return sent ? inputOf(sent) : null

@@ -76,7 +76,9 @@ export function OutboxHost({ accountId }: { accountId: string }) {
           }
           const extras = (['attachments', 'annotations'] as const)
             .filter(key => input[key]?.length).map(key => [key, input[key]] as const)
-          const request = { conversationId: sessionId, text, ...(steerIfBusy ? { steerIfBusy: true as const } : {}), ...Object.fromEntries(extras) }
+          // A previous client may already have sent this persisted body. Its retry must match the host's receipt.
+          const legacyFiles = 'files' in input && Array.isArray(input.files) ? input.files : undefined
+          const request = { conversationId: sessionId, text, ...(legacyFiles?.length ? { files: legacyFiles } : {}), ...(steerIfBusy ? { steerIfBusy: true as const } : {}), ...Object.fromEntries(extras) }
           if (phone) {
             const { invokePhoneHost } = await import('@/mobile/local-agent/phoneHostRpc')
             const result = await invokePhoneHost<{ accepted?: boolean }>(device.device_id, 'sessionTimeline.sessionSend', [{ ...request, clientRequestId: id }])

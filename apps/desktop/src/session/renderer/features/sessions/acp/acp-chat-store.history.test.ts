@@ -188,11 +188,12 @@ describe('changing the model on a live session', () => {
 });
 
 describe('#7304 原地回退后的历史对账', () => {
-  async function setup(canRevert = true) {
+  async function setup(canRevert = true, storedFiles?: { itemId: string; name: string }[]) {
     const { store, internals } = makeStore();
     const turns: TranscriptTurn[] = [0, 1, 2].map((seq) => ({ ...turn(`s${seq}`, seq), items: [
       { kind: 'message' as const, id: `m${seq}`, seq: 0, role: 'user' as const, text: `text-${seq}`, revertAnchor: `native-${seq}` },
     ] }));
+    if (storedFiles) Object.assign(turns[1]!.items[0]!, { files: storedFiles });
     host.show(turns);
     await internals._openHistory(internals._historyGeneration);
     const session = {
@@ -254,6 +255,17 @@ describe('#7304 原地回退后的历史对账', () => {
     expect(store.draftText).toBe('main composer draft');
     expect(session.revertSession).not.toHaveBeenCalled();
     expect(custody).not.toHaveBeenCalled();
+  });
+
+  it('opens an older message for editing with its original file link and resends the edited caption', async () => {
+    const itemId = '392ddb27-53d9-44bb-9731-f45d7c14f668';
+    const { store } = await setup(true, [{ itemId, name: 'notes.txt' }]);
+    store.beginMessageEdit('m1');
+    const link = '[notes.txt](gugu-file://' + itemId + ')';
+    expect(store.messageEdit?.text).toBe('text-1\n\n' + link);
+    store.changeMessageEdit('m1', store.messageEdit!.text.replace('text-1', 'Revised notes'));
+    await store.sendMessageEdit('m1');
+    expect(custody.mock.calls[0]?.[1]).toBe('Revised notes\n\n' + link);
   });
 
   it('发送编辑先原地回退再发送修改内容,保留原附件、评论和主输入框草稿', async () => {

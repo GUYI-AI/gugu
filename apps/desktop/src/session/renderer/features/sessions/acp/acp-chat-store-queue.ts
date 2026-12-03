@@ -66,7 +66,7 @@ export async function editQueuedPrompt(store: QueueHost, id: string, text: strin
   const existing = session.sessionState.current().queuedPrompts.find((prompt) => prompt.id === id);
   if (!existing) return false;
   const input: PromptInput = {
-    text: editedConversationQueueText(existing.text, text), hiddenContext: existing.hiddenContext, attachments: existing.attachments, files: existing.files, annotations: existing.annotations,
+    text: editedConversationQueueText(existing.text, text), hiddenContext: existing.hiddenContext, attachments: existing.attachments, annotations: existing.annotations,
     ...(existing.origin ? { origin: existing.origin } : {}),
   };
   try {

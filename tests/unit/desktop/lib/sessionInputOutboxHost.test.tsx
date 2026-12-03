@@ -13,6 +13,9 @@ import { SessionInputAdmissionError, sessionInputAdmission } from '@gugu/core/sh
 import type { LifeView } from '../../../../apps/desktop/src/session/shared/core/sessions/session-life'
 import { REMOTE_PROTOCOL_VERSION } from '@gugu/core/cloud/serverMachineHealth'
 
+import previousSend from '../../../fixtures/session-input-with-files.json'
+import { memoryOutboxStorage } from '../../../helpers/sessionInputOutbox'
+
 const toast = vi.hoisted(() => vi.fn())
 vi.mock('../../../../apps/desktop/src/session/renderer/lib/hooks/use-toast', () => ({ toast }))
 const notices = vi.hoisted(() => ({ show: vi.fn(), dismiss: vi.fn() }))
@@ -48,6 +51,25 @@ beforeEach(() => { toast.mockClear(); notices.show.mockClear(); notices.dismiss.
 afterEach(() => { harness.cleanup(); core?.dispose(); core = undefined; scope.owner = 'account-a'; scope.platform = 'electron'; scope.phones = []; scope.devices = [{ device_id: 'host-a', is_online: false, capabilities: {} }]; scope.received.clear(); scope.send.mockReset(); scope.machines = [] })
 
 describe('native input shell lifecycle', () => {
+  it('replays a persisted attachment request with the exact body the host already admitted', async () => {
+    // Captured from the previous task host after accepting the input and before its ACK reached the sender.
+    const { input, ownerId } = previousSend
+    const storage = memoryOutboxStorage()
+    await storage.write(ownerId, [{
+      accountId: ownerId, id: input.clientRequestId, kind: 'sessionInput', lane: 'session:local/' + input.conversationId,
+      order: 1, dependsOn: [], state: 'sending', rev: 1, attempts: 1,
+      payload: { deviceId: null, sessionId: input.conversationId, text: input.text, files: input.files, createdAt: 1 },
+    }], [])
+    core?.dispose()
+    scope.owner = ownerId
+    core = installOutboxCore({ accountId: ownerId, storage })
+    const { clientRequestId: clientMessageId, ...original } = input
+    scope.send.mockResolvedValue({ ok: true, value: { clientMessageId } })
+    await harness.render(<SessionInputOutboxHost accountId={ownerId} />)
+    await vi.waitFor(() => expect(scope.send).toHaveBeenCalledExactlyOnceWith({ ...original, clientMessageId }))
+    await vi.waitFor(() => expect(storage.rows.size).toBe(0))
+  })
+
   it('shows a native device failure once and retries the same saved input from the notice', async () => {
     const message = 'Native personal-message device is unavailable'
     scope.send.mockResolvedValue({ ok: false, error: { code: 'send_failed', message, admission: 'uncertain' } })

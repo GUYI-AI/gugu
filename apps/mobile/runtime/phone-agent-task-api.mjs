@@ -10,9 +10,8 @@ const timelineReads = { sessionSnapshot: 'snapshot', sessionAfter: 'after', sess
 const methods = new Set([...Object.keys(timelineReads), 'sessionQueue', 'sessionSend', 'sessionRetry', 'sessionRespond', 'sessionOptions', 'sessionSetOption', 'sessionReloadModel'])
 
 const inputId = (ownerId, sessionId, clientId) => stableId('phone-task-input', ownerId, sessionId, clientId)
-// Comments join the fingerprint only when sent, so inputs admitted before them keep their fingerprints. The empty list
-// stands where a turn's files were listed before they were linked in its words: inputs without files keep theirs too.
-const inputFingerprint = (text, annotations = []) => stableId('phone-task-input-body', JSON.stringify([text.trim(), [],
+// The receipt covers the original wire body, including the ordered file ids from clients that sent files separately.
+const inputFingerprint = (text, files, annotations = []) => stableId('phone-task-input-body', JSON.stringify([text.trim(), files.map(file => file.itemId),
   ...(annotations.length ? [{ annotations }] : [])]))
 /**
  * @@@legacy-shim - a client released before a turn's files were linked in its words sends them beside the words
@@ -34,6 +33,10 @@ export function createPhoneTaskApi({ ownerId, store, models, timelines, actions,
     if (input.annotations !== undefined && !turnAnnotationSchema.array().safeParse(input.annotations).success) throw failure('invalid_args', '评论无效')
     const annotations = input.annotations ?? []
     if (typeof input.text !== 'string') throw failure('invalid_args', '请先填写任务内容')
+    if (input.files !== undefined && (!Array.isArray(input.files) || input.files.some(file =>
+      !file || typeof file.itemId !== 'string' || !file.itemId || typeof file.promptText !== 'string' || !file.promptText.trim()))) {
+      throw failure('invalid_args', '附件无效')
+    }
     const text = inputText(input)
     if (!text.trim() && !annotations.length) throw failure('invalid_args', '请先填写任务内容')
     let clientId, sessionId
@@ -42,7 +45,7 @@ export function createPhoneTaskApi({ ownerId, store, models, timelines, actions,
       sessionId = uuid(typeof input.conversationId === 'string' ? input.conversationId.replace(/^session:/, '') : input.conversationId, 'session_id')
     } catch (error) { throw failure('invalid_args', error.message) }
     const id = inputId(ownerId, sessionId, clientId)
-    const fingerprint = inputFingerprint(text, annotations)
+    const fingerprint = inputFingerprint(input.text, input.files ?? [], annotations)
     const pending = admitting.get(id)
     if (pending) {
       if (pending.fingerprint !== fingerprint) throw new SessionInputAdmissionError('原消息尚在确认，不能更换内容', 'uncertain', 'invalid_args')

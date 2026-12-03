@@ -7,6 +7,18 @@ import { join } from 'node:path'
 import { openPhoneAgentStore } from './phone-agent-store.mjs'
 import { createPhoneTaskApi } from './phone-agent-task-api.mjs'
 
+test('replaying an attachment admitted before update confirms the same stored job', async () => {
+  const previous = JSON.parse(await readFile(new URL('../../../tests/fixtures/session-input-with-files.json', import.meta.url), 'utf8'))
+  const { ownerId, input, job } = previous
+  const store = { state: { jobs: { [job.id]: structuredClone(job) } }, save: async () => {} }
+  const api = createPhoneTaskApi({ ownerId, store, admit: () => assert.fail('already admitted') })
+  const replay = request => api('sessionTimeline.sessionSend', [request], input.clientRequestId)
+  assert.deepEqual((await replay(input)).value, { accepted: true, admission: 'accepted', messageId: job.id })
+  assert.deepEqual(Object.keys(store.state.jobs), [job.id])
+  await assert.rejects(replay({ ...input, text: 'different request' }), { admission: 'uncertain' })
+  await assert.rejects(replay({ ...input, files: [{ ...input.files[0], itemId: randomUUID() }] }), { admission: 'uncertain' })
+})
+
 test('local history remains readable without live identity ownership while mutations remain denied', async () => {
   const agent = { sessionId: randomUUID(), agentUserId: randomUUID(), ownershipError: 'identity moved' }
   let verified = 0, admitted = 0, reads = 0

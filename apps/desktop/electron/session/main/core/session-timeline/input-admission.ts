@@ -37,7 +37,8 @@ type ReceiptMetadata = { kind: string; delivery?: SessionMessageDelivery;
 
 function matchReceipt(input: InputAdmissionPayload, text: string, delivery?: SessionMessageDelivery, source?: ReceiptMetadata['sourceInput']) {
   const original = source ?? { text, attachments: delivery?.attachments, annotations: delivery?.annotations };
-  return sameInput(input, { ...input, ...original, steerIfBusy: delivery?.steerIfBusy }) ? 'accepted' : 'uncertain';
+  const storedFiles = 'files' in original ? original.files : delivery && 'files' in delivery ? delivery.files : undefined;
+  return sameInput(input, { ...input, ...original, text: withLegacyTurnFiles(original.text, storedFiles), steerIfBusy: delivery?.steerIfBusy }) ? 'accepted' : 'uncertain';
 }
 
 /** A lost ACK cannot undo custody. Check the original receipt before refusing a replay. */
