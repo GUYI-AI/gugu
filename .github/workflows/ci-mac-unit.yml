@@ -89,13 +89,14 @@ jobs:
       - uses: ./.github/actions/setup-community
       # The tests read the job's own empty home, not the runner account's real Codex and agent configuration.
       # Set after setup-community, which keeps the runner's warm caches; the tests are the job's last step.
-      # The temporary folder is a real path: macOS's default /var/folders is a link to /private/var/folders,
-      # and the tests compare the paths they create with the paths they read back.
+      # The temporary folder is a short real path: macOS's default /var/folders is a link to /private/var/folders,
+      # the tests compare the paths they create with the paths they read back, and the Unix sockets they open
+      # there must fit macOS's 104-byte limit, which the runner's own temporary folder leaves no room for.
       - name: Give the tests the job's own home and temporary folder
         shell: bash
         run: |
-          mkdir -p "${GUGU_HOME%/home}/tmp"
-          printf '%s\n' "HOME=$GUGU_HOME" "TMPDIR=${GUGU_HOME%/home}/tmp/" >> "$GITHUB_ENV"
+          tmp="$(mktemp -d /private/tmp/gugu-unit-XXXXXX)"
+          printf '%s\n' "HOME=$GUGU_HOME" "TMPDIR=$tmp/" >> "$GITHUB_ENV"
       - name: Run all unit tests
         shell: bash
         run: pnpm exec vitest run --project gugu --project session-packages --project session-main --project session-chat-ui
