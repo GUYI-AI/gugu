@@ -560,7 +560,9 @@ describe('NewSessionPage', () => {
     } finally { composerDrafts.discard('sample-test'); }
   });
 
-  it('with no folder anywhere: the folder dialog opens, and creation waits for a folder (owner 12-04, no 「不用文件夹」)', async () => {
+  // gugu-dev#2243: the New Agent page is the home view. With no folder it asks nothing until the person creates: no
+  // dialog on launch, no red line; the folder button says what is needed and sending waits for a folder.
+  it('with no folder anywhere: no dialog and no warning on the home page; creation waits for a folder', async () => {
     folderDialog.open.mockClear();
     await renderPage();
     await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
@@ -569,13 +571,13 @@ describe('NewSessionPage', () => {
     expect(container.textContent).toContain('新建智能体');
     expect(container.textContent).not.toContain('新建任务');
     expect(container.textContent).not.toContain('新建会话');
-    expect(folderDialog.open).toHaveBeenCalledOnce();
+    expect(folderDialog.open).not.toHaveBeenCalled();
     expect(container.querySelector('[data-testid="group-agent-folder-trigger"]')?.textContent).toBe('选择文件夹');
     expect(container.textContent).not.toContain('不用文件夹');
+    expect(container.textContent).not.toContain('还没有文件夹');
     expect(container.querySelector('[data-testid="active-session-composer"]')).not.toBeNull();
     expect(mocks.createSessionStateProjectId).toBeUndefined();
     expect(mocks.sessionFieldProps?.canSubmit).toBe(false);
-    expect(container.textContent).toContain('还没有文件夹。先选一个文件夹（也可以在那里新建），再建智能体。');
     expect(container.textContent).toContain('选其他文件夹…');
     // The older project picker is gone from this page (11-30 design).
     expect(container.textContent).not.toContain('未选择项目');
@@ -693,6 +695,17 @@ describe('NewSessionPage', () => {
 
   // owner 12-03 (one menu): in a group the folder menu alone says where — each folder, its computer under it; another
   // folder is browsed on a computer picked inside it, and a computer is added there too. No computer picker beside it.
+  // The group's Create Agent page is the person asking to create there: a group with no folder opens the dialog at once.
+  it('in a group with no folder: the Create Agent page opens the folder dialog by itself, once', async () => {
+    folderDialog.open.mockClear();
+    await act(async () => {
+      root.render(localized(React.createElement(AgentCreationBlock, {
+        memoryKey: 'group-1', chatId: 'group-1', draftKey: 'group-1-draft', title: 'New Agent', hint: '', lastUsedLabel: '上次在这个群用的', testId: 'group-agent',
+      })));
+    });
+    await act(async () => { await vi.waitFor(() => expect(folderDialog.open).toHaveBeenCalledOnce()); });
+  });
+
   it('in a group: one folder menu names the computer; another folder and a new device are inside it, no computer picker', async () => {
     myMountRows.rows = [{ chat_id: 'group-1', device_id: 'this-computer', path: '/work/gugu', created_at: '2026-12-03T10:00:00Z' }];
     const openAddMachine = vi.fn();
