@@ -47,6 +47,11 @@ export function CustomModelsGroup(props: AddRequest) {
   return <AvailableCustomModelsGroup {...props} />;
 }
 
+function withLatestCatalog(connection: CustomModelConnection, connections: CustomModelConnection[]): CustomModelConnection {
+  const catalogModels = connections.find(row => row.id === connection.id)?.catalogModels ?? connection.catalogModels;
+  return { ...connection, catalogModels };
+}
+
 const AvailableCustomModelsGroup = observer(function AvailableCustomModelsGroup({ addRequested, onAddClose, providedModels }: AddRequest) {
   const { theme } = useTheme();
   const selected = useSelectedRemoteDevice(settingsDeviceStore);
@@ -60,14 +65,19 @@ const AvailableCustomModelsGroup = observer(function AvailableCustomModelsGroup(
 const CustomModels = observer(function CustomModels({ machine, addRequested, onAddClose, providedModels }: { machine: string | null } & AddRequest) {
   const { translate } = useSessionMessages();
   const reading = useReplica(customModels, [machine]);
-  const connectionNames = numberSharedLabels(valueOf(reading) ?? [], connectionName);
+  const connections = valueOf(reading) ?? [];
+  const connectionNames = numberSharedLabels(connections, connectionName);
   const agents = valueOf(useAgents());
   const accountAgents = agents?.filter(agent => agent.id === 'claude' || agent.id === 'codex' || agent.id === 'antigravity') ?? [];
   const planAgents = agents?.filter(agent => agent.id !== 'claude' && agent.id !== 'codex' && agent.id !== 'antigravity' &&
     agent.capabilities.subscription && agent.reading === 'installed') ?? [];
   const [userEdit, setEditing] = useState<CustomModelConnection | NewModel | null>(null);
   const [editingModel, setEditingModel] = useState<string | undefined>(undefined);
-  const editModel = (connection: CustomModelConnection, modelId?: string) => { setEditingModel(modelId); setEditing(connection); };
+  const editModel = (connection: CustomModelConnection, modelId?: string) => {
+    setEditingModel(modelId);
+    setEditing(connection);
+    void customModels.refresh(machine);
+  };
   const editing: CustomModelConnection | NewModel | null = addRequested ? { group: 'api' } : userEdit;
   const [refreshing, setRefreshing] = useState(false);
   const refreshPlans = async () => {
@@ -169,7 +179,7 @@ const CustomModels = observer(function CustomModels({ machine, addRequested, onA
       machine={machine}
       group={'group' in editing ? editing.group : (providerPresets.find(preset => preset.id === editing.preset)?.group ?? 'custom')}
       initialAccount={'group' in editing ? editing.account : undefined}
-      connection={'group' in editing ? undefined : editing}
+      connection={'group' in editing ? undefined : withLatestCatalog(editing, connections)}
       modelId={'group' in editing ? undefined : editingModel}
       manageCatalog={!('group' in editing) && groupOf(editing) !== 'coding-plan' && (editing.keySaved || editing.pendingImport) && editingModel === undefined}
       onClose={() => { setEditing(null); onAddClose?.(); }}

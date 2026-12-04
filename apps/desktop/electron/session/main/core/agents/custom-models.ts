@@ -274,6 +274,9 @@ function customModelMetadataForSave(input: SaveCustomModel, apiUrl: string, prio
     // The reason travels with the mark: a save that says it is unverified says why, one the address answered clears both.
     unverifiedReason: unverified ? (input.unverified ? input.unverifiedReason : prior?.unverifiedReason) : undefined,
     disabledModels: (input.disabledModels ?? prior?.disabledModels)?.filter(entry => !input.models.some(model => model.id === entry.id)),
+    catalogModels: prior && !input.apiKey && customModelApiUrl(prior) === apiUrl
+      ? prior.catalogModels ?? input.catalogModels
+      : input.catalogModels,
   });
 }
 
@@ -356,6 +359,10 @@ export async function testCustomModel(input: TestCustomModel): Promise<Connectio
   if (!endpoint) throw new Error('An API address is required');
   const target = { endpoint: endpoint.baseUrl, apiKey: key, protocol: endpoint.protocol, env: connectionProbeEnv() };
   const result = await listEndpointModels(target);
+  if (result.kind === 'listed' && input.connectionId && !input.apiKey) {
+    await rememberModelCatalog(input.connectionId, key, result.models, meta =>
+      meta.endpoints.some(({ protocol, baseUrl }) => protocol === target.protocol && baseUrl === target.endpoint));
+  }
   return input.modelId && result.kind === 'unlisted' && result.reason === 'no-list'
     ? verifyEndpointModel(target, input.modelId)
     : result;
@@ -365,11 +372,27 @@ export async function testCustomModel(input: TestCustomModel): Promise<Connectio
 export async function detectCustomModelProtocols(input: DetectCustomModelProtocols): Promise<CustomModelProtocolProbe> {
   const apiKey = input.apiKey ?? (input.connectionId ? (await heldConnection(input.connectionId)).key : undefined);
   if (!apiKey) throw new Error('The model’s API key is unavailable on this device');
+  const baseUrl = normalizeModelBaseUrl(input.baseUrl);
   const probe = await probeEndpointProtocols({
-    baseUrl: normalizeModelBaseUrl(input.baseUrl), apiKey, modelId: input.modelId, listOnly: input.listOnly, hint: detectModelProtocol(input.baseUrl), env: connectionProbeEnv(),
+    baseUrl, apiKey, modelId: input.modelId, listOnly: input.listOnly, hint: detectModelProtocol(input.baseUrl), env: connectionProbeEnv(),
   });
+  if (probe.models.length && input.connectionId && !input.apiKey) {
+    await rememberModelCatalog(input.connectionId, apiKey, probe.models, meta => customModelApiUrl(meta) === baseUrl);
+  }
   const normalized = (endpoints: CustomModelMeta['endpoints']) => endpoints.map((endpoint) => ({ ...endpoint, baseUrl: normalizeModelBaseUrl(endpoint.baseUrl) }));
   return { ...probe, endpoints: normalized(probe.endpoints), ...(probe.refused ? { refused: normalized(probe.refused) } : {}) };
+}
+
+async function rememberModelCatalog(connectionId: string, key: string, models: string[], sameAddress: (meta: CustomModelMeta) => boolean) {
+  // A request that finished after removal or a credential/address change cannot update the saved catalog.
+  await serializeCustomModelWrite(async () => {
+    const row = await registry.getAccount(namespace, connectionId);
+    const meta = row?.meta?.customModel;
+    if (!row || !meta || !isActive(row) || !sameAddress(meta)) return;
+    if (meta.catalogModels?.length === models.length && models.every((model, index) => model === meta.catalogModels?.[index])) return;
+    if (await registry.resolveSecret(namespace, connectionId) !== key) return;
+    await registry.upsertAccount({ providerId: namespace, accountId: connectionId, meta: { ...row.meta, customModel: { ...meta, catalogModels: models } } });
+  }).catch(() => log.warn('[custom-models] could not remember the model list', { connectionId }));
 }
 
 export type ResolvedCustomModel = {

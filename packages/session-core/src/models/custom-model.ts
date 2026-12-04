@@ -116,6 +116,8 @@ export const customModelMetaSchema = z.object({
   models: modelEntriesSchema,
   // Keep per-model settings when a model is switched off. Runtime pickers read only `models`.
   disabledModels: modelEntriesSchema.optional(),
+  /** Last nonempty provider list, for editing the connection. It does not enable any models. */
+  catalogModels: z.array(z.string()).min(1).optional(),
   routes: z.array(customModelRouteSchema).max(100)
     .refine((routes) => new Set(routes.map(({ id }) => id)).size === routes.length, 'Route IDs must be unique').optional(),
   /** The protocol the person picked for a harness (harness id → protocol); a harness not named here takes `matchCustomModel`'s order. */
