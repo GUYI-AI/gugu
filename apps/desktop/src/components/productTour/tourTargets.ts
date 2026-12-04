@@ -4,10 +4,10 @@ import { readPanelToggle } from '../../lib/panelToggles'
 import { isElementVisible } from '@/lib/elementVisibility'
 
 /**
- * 每一步指着的真实入口。有示例项目时,也可以点开它继续;「下一步」始终可用。
- * 「创建智能体」「对话」两步在任务页的侧栏里(#2548 一张表),其余几步在侧栏底部我的头像菜单里(界面减法 #51)。
+ * 每一步指着的真实入口;「下一步」始终可用。
+ * 「创建智能体」「按项目建群」「对话」三步在任务页的侧栏里(#2548 一张表),其余几步在侧栏底部我的头像菜单里(界面减法 #51)。
  */
-type Target = { element: HTMLElement; action: boolean }
+type Target = { element: HTMLElement }
 const visible = (el: Element | null): el is HTMLElement => {
   if (!(el instanceof HTMLElement)) return false
   const box = el.getBoundingClientRect()
@@ -16,26 +16,25 @@ const visible = (el: Element | null): el is HTMLElement => {
 }
 /** The task page's one-list sidebar (left-sidebar). */
 const SIDEBAR = '[data-region="left-sidebar"]'
-const usesSessionList = (step: TourStepId) => step === 'tasks' || step === 'chats'
+const usesSessionList = (step: TourStepId) => step === 'tasks' || step === 'group' || step === 'chats'
 
 function findTarget(step: TourStepId): Target | null {
   if (usesSessionList(step) && readPanelToggle('list:sessions')?.open === false) return null
-  if (step === 'tasks') {
-    const sample = document.querySelector('[data-tour="sample-project"]')
-    if (visible(sample)) return { element: sample, action: true }
-    const create = document.querySelector(`${SIDEBAR} [data-testid="sidebar-create-agent"]`)
-    return visible(create) ? { element: create, action: false } : null
+  if (step === 'tasks' || step === 'group') {
+    // 第 1 步是「创建智能体」;第 2 步只挖出它旁边的「+」(新建群聊在它的菜单里)。
+    const entry = document.querySelector(`${SIDEBAR} [data-testid="${step === 'tasks' ? 'sidebar-create-agent' : 'sidebar-create-menu'}"]`)
+    return visible(entry) ? { element: entry } : null
   }
   if (step === 'chats') {
     // The one list itself: its scroller holds every row (the conversations the shell draws into the list's slot, then the
     // project rows after them) and is the column on screen. ❌ The slot alone: it leaves out those project rows, is a
     // sliver on a new account and runs past the window on a long list. ❌ The 「对话」 header: it is going away.
     const list = document.querySelector(`${SIDEBAR} [data-region="sidebar-scroll"]`)
-    return visible(list) ? { element: list, action: false } : null
+    return visible(list) ? { element: list } : null
   }
   // 界面减法 #51: 联系人, 市场, the assistant and 设置 are in my menu, behind my avatar at the sidebar's foot.
   const me = document.querySelector(`${SIDEBAR} [data-testid="me-menu-trigger"]`)
-  return visible(me) ? { element: me, action: false } : null
+  return visible(me) ? { element: me } : null
 }
 
 /** 这一刻界面上找得到的步骤;找不到的那一步不出现,N 跟着少(规范 2.3)。「创建智能体」「对话」在「消息」里,能打开就算有。 */
@@ -86,7 +85,7 @@ export function useTourTarget(step: TourStepId): { target: Target | null; rect: 
       }
       const box = next?.element.getBoundingClientRect() ?? null
       setMeasurement((current) => {
-        const sameTarget = current?.target?.element === next?.element && current?.target?.action === next?.action
+        const sameTarget = current?.target?.element === next?.element
         const previous = current?.rect
         const sameBox = previous === box || (previous && box && previous.x === box.x && previous.y === box.y && previous.width === box.width && previous.height === box.height)
         return current?.step === step && sameTarget && sameBox ? current : { step, target: next, rect: box }
