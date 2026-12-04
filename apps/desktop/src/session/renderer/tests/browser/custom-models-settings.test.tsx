@@ -577,19 +577,19 @@ it('an address the background check could not resolve is said before saving, and
   expect(state.saved).toMatchObject({ unverified: true, unverifiedReason: { reason: 'dns', modelId: 'my-model' } });
   expect(state.toasts).toEqual([]);
 });
-it('a converted third-party model is selectable and tagged with its vendor; an IP relay is tagged with its saved name', async () => {
+it('a converted third-party model is selectable and tagged with its vendor; an IP address gets no tag', async () => {
   const chat = (id: string, baseUrl: string, model: string): CustomModelConnection => ({ ...record(), id, name: id, keySaved: true, endpoints: [{ protocol: 'openai-chat-completions', baseUrl }], models: [{ id: model }] });
   const models = customComposerOptions([
     chat('e7d4a5a8-6f1e-4b52-9a51-0d4d1d0d0001', 'https://api.deepseek.com/v1', 'deepseek-v4-flash'),
     chat('e7d4a5a8-6f1e-4b52-9a51-0d4d1d0d0002', 'https://open.bigmodel.cn/api/paas/v4', 'glm-5.3'),
-    { ...chat('e7d4a5a8-6f1e-4b52-9a51-0d4d1d0d0003', 'http://10.0.0.8:8000/v1', 'local-model'), name: 'Lab relay' },
+    chat('e7d4a5a8-6f1e-4b52-9a51-0d4d1d0d0003', 'http://10.0.0.8:8000/v1', 'local-model'),
     { ...chat('e7d4a5a8-6f1e-4b52-9a51-0d4d1d0d0004', 'https://no-key.example/v1', 'hidden-model'), keySaved: false },
   ], { id: 'claude', name: 'Claude', capabilities: { modelProtocols: ['anthropic-messages'], customModel: { convertFrom: ['openai-chat-completions'] } } }, translateSessionMessage);
-  expect(Object.values(models).map(({ tag, disabled }) => [tag, disabled])).toEqual([['deepseek', undefined], ['bigmodel', undefined], ['Lab relay', undefined]]);
+  expect(Object.values(models).map(({ tag, disabled }) => [tag, disabled])).toEqual([['deepseek', undefined], ['bigmodel', undefined], [undefined, undefined]]);
   render(<ChatComposer modelOptions={models} selectedModel={Object.keys(models)[0]} onModelChange={() => {}} onSubmit={() => {}} onStop={() => {}} />);
   await userEvent.click(page.getByTestId('composer-model-trigger'));
-  await until('the tags render', () => document.querySelectorAll('[data-slot=composer-model-tag]').length === 3);
-  expect([...document.querySelectorAll('[data-slot=composer-model-tag]')].map((tag) => tag.textContent)).toEqual(['deepseek', 'bigmodel', 'Lab relay']);
+  await until('the tags render', () => document.querySelectorAll('[data-slot=composer-model-tag]').length === 2);
+  expect([...document.querySelectorAll('[data-slot=composer-model-tag]')].map((tag) => tag.textContent)).toEqual(['deepseek', 'bigmodel']);
   // The trigger names only the model: nothing of the vendor besides the model's own label.
   expect(document.querySelector('[data-slot=composer-model-trigger-label]')?.textContent).toBe('deepseek-v4-flash');
   expect(document.querySelector('[data-testid=composer-model-trigger]')?.textContent?.replace('deepseek-v4-flash', '')).not.toContain('deepseek');
@@ -639,7 +639,6 @@ it('owner 11-24: own models say the plan as sold, the vendor while the tier is u
   expect(ownModelTag('codex', { credentialKind: 'api-key' })).toBe('openai');
   expect(ownModelTag('claude', { plan: { payer: 'api-key' } })).toBe('anthropic');
   expect(ownModelTag('claude', { plan: { payer: 'custom-endpoint', endpoint: 'relay.example.com' } })).toBe('example');
-  expect(ownModelTag('claude', { plan: { payer: 'custom-endpoint', endpoint: '10.0.0.8:8000' } })).toBe('10.0.0.8:8000');
   expect(ownModelTag('pi', { credentialKind: 'subscription' })).toBeUndefined();
 });
 // owner 2026-11-26 20:12/20:32/20:46: the person typed this key, so a refusal does not stop the save or drop the key, and no

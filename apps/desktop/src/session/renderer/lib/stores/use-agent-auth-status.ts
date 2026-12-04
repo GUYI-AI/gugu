@@ -48,8 +48,8 @@ export function useAgentAuthStatus(
   program?: string,
   options: AuthStatusOptions = {}
 ) {
-  const { auths, connectionAuth, refresh } = useAgentAuthStatuses(providerId, [program], options);
-  return { auth: auths[0] ?? null, connectionAuth, refresh };
+  const { auths, refresh } = useAgentAuthStatuses(providerId, [program], options);
+  return { auth: auths[0] ?? null, refresh };
 }
 
 /**
@@ -110,8 +110,7 @@ export function useAgentAuthStatuses(
     await probeRef.current?.();
   }, []);
 
-  const connectionAuth = list.state === 'value' && providerId ? list.value[providerId]?.connectionAuth : undefined;
-  return { auths, connectionAuth, refresh };
+  return { auths, refresh };
 }
 
 /**

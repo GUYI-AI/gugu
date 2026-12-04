@@ -97,7 +97,6 @@ export type SubscriptionModelGroup = {
   connectionId: string;
   name: string;
   current: boolean;
-  plan?: string;
   models: HarnessModelChoice[];
 };
 

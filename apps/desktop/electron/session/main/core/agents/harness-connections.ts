@@ -46,7 +46,6 @@ import { nativeConfigRoot } from './native-config-root';
 import { nativeCodexAuthEnvironment, readNativeCodexOAuth } from './codex-native-auth-source';
 import { withCodexNativeAuthLease } from './codex-native-auth-lease';
 import { reconcileCodexNativeReference } from './codex-native-auth-migration';
-import { planFromAuthJson } from '@gugu/session-plugins/agents/codex-auth';
 import { CODEX_NATIVE_AUTH_ROOT, codexOAuthIdentity } from '@gugu/core/local/codex-native-auth.mjs';
 import { ANTIGRAVITY_ACCOUNT_ENV, antigravitySignInSaved, ensureAntigravityVault } from './antigravity-auth-slot';
 
@@ -266,35 +265,27 @@ export function canonicalCodexConnectionId(connectionId: string): string {
   return completedCodexDrafts.get(connectionId) ?? connectionId;
 }
 
-function usableCodexIdentity(auth: Record<string, unknown> | null): string | null {
+async function savedCodexIdentity(root: string): Promise<string | null> {
+  const auth = await readNativeCodexOAuth(root);
   const tokens = auth?.tokens as { access_token?: unknown } | undefined;
   return typeof tokens?.access_token === 'string' && tokens.access_token.trim() ? codexOAuthIdentity(auth) : null;
 }
 
-async function savedCodexIdentity(root: string): Promise<string | null> {
-  return usableCodexIdentity(await readNativeCodexOAuth(root));
-}
-
-type SignedInCodexAccount = HarnessConnection & { plan: string };
-
-export async function listSignedInCodexAccounts(): Promise<SignedInCodexAccount[]> {
+export async function listSignedInCodexAccounts(): Promise<HarnessConnection[]> {
   const scope = namespace('codex');
   const rows = (await registry.listAccounts(scope)).filter(row =>
     row.meta?.harnessConnection?.kind === 'account' && !row.meta.harnessConnection.removed && !row.meta.harnessConnection.migratedTo);
   // The saved identity is read only from each connection's own vault. A damaged one cannot hide the others.
   const accounts = await Promise.all(rows.map(async row => {
     try {
-      const auth = await readNativeCodexOAuth(await codexConnectionCredentialRoot(row.accountId));
-      const identity = usableCodexIdentity(auth);
-      if (!identity) return null;
-      const plan = planFromAuthJson(auth);
-      return { identity, connection: { ...connectionView(row), plan: plan.payer === 'subscription' ? plan.plan ?? 'ChatGPT' : 'ChatGPT' } };
+      const identity = await savedCodexIdentity(await codexConnectionCredentialRoot(row.accountId));
+      return identity ? { identity, connection: connectionView(row) } : null;
     } catch {
       log.warn('Could not read Codex subscription sign-in', { connectionId: row.accountId });
       return null;
     }
   }));
-  const distinct = new Map<string, SignedInCodexAccount>();
+  const distinct = new Map<string, HarnessConnection>();
   for (const account of accounts) {
     if (account && (!distinct.has(account.identity) || account.connection.current)) distinct.set(account.identity, account.connection);
   }
