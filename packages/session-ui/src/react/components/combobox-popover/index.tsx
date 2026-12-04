@@ -125,13 +125,6 @@ export function ComboboxPopover<T>({
   const selectedItem = value != null ? (items.find((i) => itemToKey(i) === value) ?? null) : null;
   const triggerTitleValue = triggerTitle?.(selectedItem);
 
-  const activeDetailItem =
-    renderItemDetail && hoverCard.activeKey != null
-      ? (items.find((i) => itemToKey(i) === hoverCard.activeKey) ?? null)
-      : null;
-
-  const activeDetail = renderItemDetail && activeDetailItem ? renderItemDetail(activeDetailItem) : null;
-
   const defaultFilter = React.useCallback(
     (item: T, query: string) => itemToLabel(item).toLowerCase().includes(query.toLowerCase()),
     [itemToLabel]
@@ -217,7 +210,7 @@ export function ComboboxPopover<T>({
         )}
       </Combobox.Content>
 
-      {activeDetail != null && activeDetail !== false && (
+      {renderItemDetail && (
         <HoverCard
           anchor={anchorEl}
           ownPopup={anchorEl ?? undefined}
@@ -225,7 +218,10 @@ export function ComboboxPopover<T>({
           side={detailSide}
           align={detailAlign}
         >
-          {activeDetail}
+          {({ activeKey }) => {
+            const item = activeKey == null ? undefined : items.find((i) => itemToKey(i) === activeKey);
+            return item ? renderItemDetail(item) : null;
+          }}
         </HoverCard>
       )}
     </Combobox.Root>

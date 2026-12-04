@@ -167,4 +167,29 @@ describe('composer model menu', () => {
     await move(second!);
     await waitForCondition(() => second!.hasAttribute('data-highlighted'), 'the highlight follows the pointer again');
   });
+
+  it('moves the detail card from row to row without re-rendering the other rows', async () => {
+    let idleRowRenders = 0;
+    const idle = { id: 'idle', get name() { idleRowRenders += 1; return 'Idle model'; } };
+    await renderMenu({ modelItems: [...modelItems, idle] });
+    await clickElement(trigger()!);
+    const detail = () => document.querySelector('[data-slot="composer-model-detail"]');
+    const hover = async (from: HTMLElement | null, to: HTMLElement) => {
+      await act(async () => {
+        from?.dispatchEvent(new MouseEvent('mouseout', { bubbles: true, relatedTarget: to }));
+        to.dispatchEvent(new MouseEvent('mouseover', { bubbles: true, relatedTarget: from }));
+      });
+    };
+    const old = document.querySelector<HTMLElement>('[data-model-option-id="old"]')!;
+    const next = document.querySelector<HTMLElement>('[data-model-option-id="new"]')!;
+    await hover(null, old);
+    await waitForCondition(() => detail()?.textContent?.includes('Old model') === true, 'first row opens its card');
+
+    idleRowRenders = 0;
+    await hover(old, next);
+    await waitForCondition(() => detail()?.textContent?.includes('New model') === true, 'the card follows the pointer');
+    await hover(next, old);
+    await waitForCondition(() => detail()?.textContent?.includes('Old model') === true, 'and back');
+    expect(idleRowRenders).toBe(0);
+  });
 });
