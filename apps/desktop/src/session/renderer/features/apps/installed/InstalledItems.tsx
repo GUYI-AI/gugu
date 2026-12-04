@@ -107,9 +107,8 @@ export function InstalledItems({ items, groupHeads, loading, error, offline, sec
   focusId?: string
   query: string
   setQuery: (query: string) => void
-  /** The search box names what it searches when it is not "installed on this device" (a project's own files). */
+  /** The search box names what it searches when it is not "installed on this device". */
   searchLabel?: string
-
 }) {
   const { t } = useTranslation('main')
   const [managing, setManaging] = useState(false)
