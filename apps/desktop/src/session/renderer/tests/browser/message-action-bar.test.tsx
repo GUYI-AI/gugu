@@ -25,7 +25,7 @@ async function mount({ isMine = false, width = 1000, phone = false, content = 'A
   await renderWithAppProviders(harness, <>
     {['previous', 'target', 'next'].map((id) => <MessageBubble key={id}
       msg={message({ id, is_mine: isMine, content: id === 'target' ? content : `${id} message` })}
-      isGroup compactMobile={phone} groupedWithPrev={id !== 'previous'} groupedWithNext={id !== 'next'}
+      isGroup compactMobile={phone} groupedWithPrev={id !== 'previous'} groupedWithNext={id !== 'next'} readReceiptRead={0} readReceiptTotal={2}
       onReaction={() => {}} onQuote={() => {}} onForward={() => {}} onDelete={() => {}} />)}
   </>);
   const bubble = harness.container.querySelectorAll<HTMLElement>('[data-testid="message-bubble-action-target"]')[1]!;

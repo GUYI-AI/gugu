@@ -273,7 +273,7 @@ export const MessageBubble = memo(function MessageBubble({
 
       {/* Bubble + meta */}
       <div
-        data-message-bubble-column="true" data-actions={compactMobile ? undefined : ''} data-mine={msg.is_mine || undefined}
+        data-message-bubble-column="true" data-actions={compactMobile ? undefined : ''}
         style={{
           display: 'flex',
           flexDirection: 'column',
