@@ -889,46 +889,107 @@ function updatePlanSlice(
   } };
 }
 
-function assertTurnInvariants(turn: TranscriptTurn): void {
-  const ids = new Set<string>();
-  const assertSortedSiblings = (items: TranscriptItem[] | ToolNode[]): void => {
-    let previousSeq = -1;
-    const siblingSeqs = new Set<number>();
-    for (const item of items) {
-      if (item.seq < previousSeq) {
-        throw new Error(
-          'AcpTranscriptParser invariant failed: sibling items are not sorted by seq'
-        );
-      }
-      previousSeq = item.seq;
-      if (siblingSeqs.has(item.seq)) {
-        throw new Error(
-          `AcpTranscriptParser invariant failed: duplicate sibling seq '${item.seq}'`
-        );
-      }
-      siblingSeqs.add(item.seq);
+function assertSortedSiblings(items: readonly (TranscriptItem | ToolNode)[]): void {
+  let previousSeq = -1;
+  const siblingSeqs = new Set<number>();
+  for (const item of items) {
+    if (item.seq < previousSeq) {
+      throw new Error(
+        'AcpTranscriptParser invariant failed: sibling items are not sorted by seq'
+      );
     }
-  };
-  const visit = (item: TranscriptItem | ToolNode): void => {
-    if (ids.has(item.id)) {
-      throw new Error(`AcpTranscriptParser invariant failed: duplicate item id '${item.id}'`);
+    previousSeq = item.seq;
+    if (siblingSeqs.has(item.seq)) {
+      throw new Error(
+        `AcpTranscriptParser invariant failed: duplicate sibling seq '${item.seq}'`
+      );
     }
-    ids.add(item.id);
-    if ('children' in item && item.children?.length) {
-      assertSortedSiblings(item.children);
-      for (const child of item.children) visit(child);
-    }
-  };
+    siblingSeqs.add(item.seq);
+  }
+}
 
+/** Adds the ids of `item` and everything under it to `ids`, checking each child list is sorted; a repeated id throws. */
+function collectItemIds(item: TranscriptItem | ToolNode, ids: Set<string>): void {
+  if (ids.has(item.id)) {
+    throw new Error(`AcpTranscriptParser invariant failed: duplicate item id '${item.id}'`);
+  }
+  ids.add(item.id);
+  if ('children' in item && item.children?.length) {
+    assertSortedSiblings(item.children);
+    for (const child of item.children) collectItemIds(child, ids);
+  }
+}
+
+function forgetItemIds(item: TranscriptItem | ToolNode, ids: Set<string>): void {
+  ids.delete(item.id);
+  if ('children' in item && item.children?.length) for (const child of item.children) forgetItemIds(child, ids);
+}
+
+const isOpenThinking = (item: TranscriptItem): boolean => item.kind === 'thinking' && item.status === 'thinking';
+
+/** What a full check of an open turn's items found: every id in the tree and the open thinking rows. */
+type CheckedItems = { ids: Set<string>; openThinking: number };
+
+export function checkItems(items: readonly TranscriptItem[]): CheckedItems {
+  const ids = new Set<string>();
   let openThinking = 0;
-  assertSortedSiblings(turn.items);
-  for (const item of turn.items) {
-    visit(item);
-    if (item.kind === 'thinking' && item.status === 'thinking') openThinking += 1;
+  assertSortedSiblings(items);
+  for (const item of items) {
+    collectItemIds(item, ids);
+    if (isOpenThinking(item)) openThinking += 1;
   }
   if (openThinking > 1) {
     throw new Error('AcpTranscriptParser invariant failed: multiple open thinking rows');
   }
+  return { ids, openThinking };
+}
+
+/**
+ * @@@open-turn-invariants - the open turn is a new object at every event, so checking it once per object still walked
+ * the whole turn per event: quadratic in a long turn (9 s of a 4,000-tool turn). An event changes a few top-level items
+ * of the previous list in place or appends after it. Then only those items are checked, against the ids the previous
+ * check found; the set moves to the new list, so the old list is checked in full if it is ever seen again. Any other
+ * change is checked in full. The same three rules hold either way.
+ */
+const openTurnChecks = new WeakMap<readonly TranscriptItem[], CheckedItems>();
+const INCREMENTAL_CHECK_ITEMS = 16;
+
+export function checkOpenTurnItems(items: readonly TranscriptItem[], previous: readonly TranscriptItem[] | undefined): void {
+  const carried = previous && previous !== items ? openTurnChecks.get(previous) : undefined;
+  if (!carried || items.length < previous!.length) {
+    openTurnChecks.set(items, checkItems(items));
+    return;
+  }
+  const changed: number[] = [];
+  for (let i = 0; i < items.length; i++) {
+    if (i < previous!.length && items[i] === previous![i]) continue;
+    changed.push(i);
+    if (changed.length > INCREMENTAL_CHECK_ITEMS) {
+      openTurnChecks.set(items, checkItems(items));
+      return;
+    }
+  }
+  openTurnChecks.delete(previous!);
+  const { ids } = carried;
+  let { openThinking } = carried;
+  for (const i of changed) {
+    if (i >= previous!.length) break;
+    forgetItemIds(previous![i], ids);
+    if (isOpenThinking(previous![i])) openThinking -= 1;
+  }
+  for (const i of changed) {
+    const item = items[i];
+    // Unchanged neighbours kept their order from the previous check; only the pairs around a changed item can break it.
+    if ((i > 0 && items[i - 1].seq >= item.seq) || (i + 1 < items.length && item.seq >= items[i + 1].seq)) {
+      assertSortedSiblings(items);
+    }
+    collectItemIds(item, ids);
+    if (isOpenThinking(item)) openThinking += 1;
+  }
+  if (openThinking > 1) {
+    throw new Error('AcpTranscriptParser invariant failed: multiple open thinking rows');
+  }
+  openTurnChecks.set(items, { ids, openThinking });
 }
 
 /**
@@ -950,11 +1011,12 @@ const checkedHistories = new WeakSet<TranscriptTurn[]>();
 
 function assertTurnInvariantsOnce(turn: TranscriptTurn): void {
   if (checkedTurns.has(turn)) return;
-  assertTurnInvariants(turn);
+  checkItems(turn.items);
   checkedTurns.add(turn);
 }
 
-function assertTranscriptInvariants(transcript: TranscriptSlice): void {
+/** `previousActive`: the open turn's items before this event, when the event folded into the same turn. */
+function assertTranscriptInvariants(transcript: TranscriptSlice, previousActive?: readonly TranscriptItem[]): void {
   if (process.env.NODE_ENV === 'production') return;
   const { committed, active } = transcript;
   // 历史整段只在它真被换过时查:committed 是追加或整体替换出来的,数组身份没变就说明
@@ -978,7 +1040,10 @@ function assertTranscriptInvariants(transcript: TranscriptSlice): void {
     if (active.seq <= lastCommittedSeq) {
       throw new Error('AcpTranscriptParser invariant failed: active turn seq is not after history');
     }
-    assertTurnInvariantsOnce(active);
+    if (!checkedTurns.has(active)) {
+      checkOpenTurnItems(active.items, previousActive);
+      checkedTurns.add(active);
+    }
   }
 }
 
@@ -1379,7 +1444,7 @@ function foldActiveTranscriptEvent(
   }
   const transcript: TranscriptSlice =
     items === active.items ? t : { ...t, active: { ...active, items } };
-  assertTranscriptInvariants(transcript);
+  assertTranscriptInvariants(transcript, active.items);
   const next: ParserState = { ...s, transcript, segment, agents, plan };
   return commandDoneAfterFold
     ? reduce(next, { kind: 'event', event: commandDoneAfterFold, at: input.at }, deps)
