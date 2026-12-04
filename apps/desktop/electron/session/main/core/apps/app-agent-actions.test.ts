@@ -1730,11 +1730,11 @@ describe('app_install { market }', () => {
 
   it('takes exactly one of a folder, a market App or an installed App', async () => {
     await expect(runAppAgentAction({ action: 'install', source_dir: '/tmp/x', market: 'reader' }, quietly))
-      .rejects.toThrow(/exactly one of source_dir, source_message_id, market or app/);
+      .rejects.toThrow(/exactly one of source_dir, file, market or app/);
     await expect(runAppAgentAction({ action: 'install', market: 'reader', app: 'reader', chat_id: 'chat-1' }, quietly))
-      .rejects.toThrow(/exactly one of source_dir, source_message_id, market or app/);
+      .rejects.toThrow(/exactly one of source_dir, file, market or app/);
     await expect(runAppAgentAction({ action: 'install' }, quietly))
-      .rejects.toThrow(/exactly one of source_dir, source_message_id, market or app/);
+      .rejects.toThrow(/exactly one of source_dir, file, market or app/);
   });
 
   it('a group App from the market: the call that sends it into the chat names the market, never a folder', async () => {
