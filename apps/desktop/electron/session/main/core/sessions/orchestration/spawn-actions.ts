@@ -152,25 +152,29 @@ async function modelForAppSpawn(input: AppSessionSpawnInput) {
 export function spawnSessionForApp(input: AppSessionSpawnInput & { device?: undefined }): Promise<SessionRow>;
 export function spawnSessionForApp(input: AppSessionSpawnInput): Promise<SessionRow | { agentId: string }>;
 export async function spawnSessionForApp(input: AppSessionSpawnInput): Promise<SessionRow | { agentId: string }> {
+  // An App says where the agent goes, as session_spawn does: a group, or explicitly none (owner 12-04).
+  if (!input.chat) throw new Error(`spawn.chat is required: the group the agent joins (getContext().chat.id), or "${NOT_IN_ANY_CHAT}"`);
   if (input.device !== undefined) {
     const deviceId = appDeviceId(input.device);
     if (!(await otherMachines().isThisDevice(deviceId))) {
       if (!input.extensionName) throw new Error('App spawn needs the installed App name');
-      const { title, harness, model, transport, project, chat } = input;
+      const { title, harness, model, transport, cwd, chat } = input;
       return await otherMachines().appSpawn({ extensionId: input.extensionId, extensionName: input.extensionName }, deviceId, {
-        action: 'spawn', prompt: input.prompt, spawn: { title, harness, model, transport, project, chat },
+        action: 'spawn', prompt: input.prompt, spawn: { title, harness, model, transport, cwd, chat },
       });
     }
   }
   const ledger = spawnLedger('App spawn', { extensionId: input.extensionId });
   const prompt = input.prompt.trim();
   if (!prompt) throw new Error('prompt is required');
-  // An App names the child's directory on this machine (its `project`: a folder path); none = this machine's home.
-  const { projectId, workspaceId } = await directoryPlacement(input.project?.trim() || undefined);
+  // Born in a group: one of its folders here (groupFolderOf). In no group: the folder named, else this machine's home.
+  const chat = input.chat === NOT_IN_ANY_CHAT ? undefined : input.chat;
+  const cwd = input.cwd?.trim() || undefined;
+  const { projectId, workspaceId } = await directoryPlacement(chat ? await groupFolderOf(chat, cwd) : cwd);
   const model = await modelForAppSpawn(input);
   return createChildSession({
     ledger, projectId, workspaceId, ...model, prompt, title: input.title, envelope: input.envelope,
-    ...(input.chat ? { birthGroup: { chatId: input.chat, asTask: false } } : {}),
+    ...(chat ? { birthGroup: { chatId: chat, asTask: false } } : {}),
     awaitStart: true,
     bindIdentityFirst: true,
     relations: {

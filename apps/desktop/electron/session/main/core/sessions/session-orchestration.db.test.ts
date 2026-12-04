@@ -809,9 +809,9 @@ describe('session orchestration', () => {
         appMessage: vi.fn(), appCall: vi.fn(), sessionHome: vi.fn(),
       });
       try {
-        expect(await spawnSessionForApp({ extensionId: 'context', extensionName: 'Context', envelope, prompt: 'inspect', device: 'device:remote', project: '/remote/project', harness: 'codex' })).toEqual({ agentId: 'user:remote-agent' });
+        expect(await spawnSessionForApp({ chat: 'not_in_any_chat', extensionId: 'context', extensionName: 'Context', envelope, prompt: 'inspect', device: 'device:remote', cwd: '/remote/project', harness: 'codex' })).toEqual({ agentId: 'user:remote-agent' });
         expect(appSpawn).toHaveBeenCalledWith({ extensionId: 'context', extensionName: 'Context' }, 'remote', {
-          action: 'spawn', prompt: 'inspect', spawn: expect.objectContaining({ project: '/remote/project', harness: 'codex' }),
+          action: 'spawn', prompt: 'inspect', spawn: expect.objectContaining({ cwd: '/remote/project', harness: 'codex' }),
         });
         expect(appSpawn.mock.calls[0]?.[2]?.spawn).not.toHaveProperty('device');
       } finally { setOtherMachines(null); }
@@ -827,8 +827,8 @@ describe('session orchestration', () => {
         appMessage: vi.fn(), appCall: vi.fn(), sessionHome: vi.fn(),
       });
 
-      const result = await spawnSessionForApp({
-        extensionId: 'board', envelope, prompt: 'inspect', device: 'device:local', project: ' /other ', harness: 'codex',
+      const result = await spawnSessionForApp({ chat: 'not_in_any_chat',
+        extensionId: 'board', envelope, prompt: 'inspect', device: 'device:local', cwd: ' /other ', harness: 'codex',
       });
       expect(isThisDevice).toHaveBeenCalledOnce();
       expect(isThisDevice).toHaveBeenCalledWith('local');
@@ -845,7 +845,7 @@ describe('session orchestration', () => {
         appMessage: vi.fn(), appCall: vi.fn(), sessionHome: vi.fn(),
       });
 
-      await expect(spawnSessionForApp({
+      await expect(spawnSessionForApp({ chat: 'not_in_any_chat',
         extensionId: 'board', envelope, prompt: 'inspect', device: 'device:remote',
       })).rejects.toThrow('App spawn needs the installed App name');
       expect(appSpawn).not.toHaveBeenCalled();
@@ -853,9 +853,23 @@ describe('session orchestration', () => {
       expect(childRows()).toEqual([]);
     });
 
+    it('refuses an App spawn that names no chat, before any placement', async () => {
+      await expect(spawnSessionForApp({ extensionId: 'board', envelope, prompt: 'inspect', cwd: '/other' }))
+        .rejects.toThrow('spawn.chat is required: the group the agent joins (getContext().chat.id), or "not_in_any_chat"');
+      expect(mocks.resolveProjectWorkspace).not.toHaveBeenCalled();
+      expect(childRows()).toEqual([]);
+    });
+
+    it('refuses an App spawn into a group outside its folders, naming them', async () => {
+      groupMounts('/repo/ws-1');
+      await expect(spawnSessionForApp({ extensionId: 'board', envelope, prompt: 'inspect', cwd: '/other', chat: 'chat-7' }))
+        .rejects.toThrow(/cwd \/other is not one of group chat-7's folders on this machine/);
+      expect(childRows()).toEqual([]);
+    });
+
     it('rejects a blank local App prompt before resolving its project', async () => {
-      await expect(spawnSessionForApp({
-        extensionId: 'board', envelope, prompt: '   ', project: '/other',
+      await expect(spawnSessionForApp({ chat: 'not_in_any_chat',
+        extensionId: 'board', envelope, prompt: '   ', cwd: '/other',
       })).rejects.toThrow('prompt is required');
       expect(mocks.resolveProjectWorkspace).not.toHaveBeenCalled();
       expect(childRows()).toEqual([]);
@@ -864,7 +878,7 @@ describe('session orchestration', () => {
     it('naming nothing: the engine and shape the new-session memory holds — in the home project; started before it answers', async () => {
       project2Root();
       memory = { lastPicked: null, lastStarted: { provider: 'codex', providerChosenByUser: true }, sessionView: 'general' };
-      const row = await spawnSessionForApp({ extensionId: 'board', envelope, prompt: ' keep it warm ' });
+      const row = await spawnSessionForApp({ chat: 'not_in_any_chat', extensionId: 'board', envelope, prompt: ' keep it warm ' });
       expect(mocks.resolveProjectWorkspace).toHaveBeenCalledWith({ projectPath: '' });
       expect(appRow(row.id)).toEqual({
         provider: 'codex',
@@ -882,7 +896,8 @@ describe('session orchestration', () => {
 
     it('naming harness, transport and folder: that, there; born in the chat it names', async () => {
       project2Root();
-      const row = await spawnSessionForApp({ extensionId: 'board', envelope, prompt: 'x', harness: 'codex', transport: 'pty', project: '/other', chat: 'chat-7' });
+      groupMounts('/other');
+      const row = await spawnSessionForApp({ extensionId: 'board', envelope, prompt: 'x', harness: 'codex', transport: 'pty', cwd: '/other', chat: 'chat-7' });
       expect(mocks.resolveProjectWorkspace).toHaveBeenCalledWith({ projectPath: '/other' });
       expect(appRow(row.id)).toMatchObject({ provider: 'codex', runtime: 'pty', project_id: 'project-2' });
       // An App's agent is pulled into its chat on purpose: an ordinary seat, not a task seat.
@@ -897,9 +912,9 @@ describe('session orchestration', () => {
     it('for the agent that works the page: spawned by it, its child even in a named folder; still the App\'s', async () => {
       project2Root();
       const relationsOf = (id: string) => fixture.sqlite.prepare('SELECT spawned_by_session_id, parent_session_id, spawned_by_extension_id FROM sessions WHERE id = ?').get(id);
-      const child = await spawnSessionForApp({ extensionId: 'board', bySession: 'caller', envelope, prompt: 'x' });
+      const child = await spawnSessionForApp({ chat: 'not_in_any_chat', extensionId: 'board', bySession: 'caller', envelope, prompt: 'x' });
       expect(relationsOf(child.id)).toEqual({ spawned_by_session_id: 'caller', parent_session_id: 'caller', spawned_by_extension_id: 'board' });
-      const placed = await spawnSessionForApp({ extensionId: 'board', bySession: 'caller', envelope, prompt: 'x', project: '/other' });
+      const placed = await spawnSessionForApp({ chat: 'not_in_any_chat', extensionId: 'board', bySession: 'caller', envelope, prompt: 'x', cwd: '/other' });
       expect(relationsOf(placed.id)).toEqual({ spawned_by_session_id: 'caller', parent_session_id: 'caller', spawned_by_extension_id: 'board' });
     });
 
@@ -910,10 +925,10 @@ describe('session orchestration', () => {
       project2Root();
       defaultAgent = 'claude';
       memory = { lastPicked: null, lastStarted: { provider: 'codex', providerChosenByUser: true }, sessionView: 'code' };
-      const remembered = await spawnSessionForApp({ extensionId: 'board', envelope, prompt: 'x' });
+      const remembered = await spawnSessionForApp({ chat: 'not_in_any_chat', extensionId: 'board', envelope, prompt: 'x' });
       expect(appRow(remembered.id)).toMatchObject({ provider: 'codex' });
       memory = { lastPicked: null, lastStarted: null, sessionView: 'code' };
-      const byDefault = await spawnSessionForApp({ extensionId: 'board', envelope, prompt: 'x' });
+      const byDefault = await spawnSessionForApp({ chat: 'not_in_any_chat', extensionId: 'board', envelope, prompt: 'x' });
       expect(appRow(byDefault.id)).toMatchObject({ provider: 'claude' });
     });
 
@@ -924,11 +939,11 @@ describe('session orchestration', () => {
       project2Root();
       defaultAgent = 'codex';
       memory = { lastPicked: null, lastStarted: { provider: 'claude', providerChosenByUser: false }, sessionView: 'code' };
-      const row = await spawnSessionForApp({ extensionId: 'board', envelope, prompt: 'x' });
+      const row = await spawnSessionForApp({ chat: 'not_in_any_chat', extensionId: 'board', envelope, prompt: 'x' });
       expect(appRow(row.id)).toMatchObject({ provider: 'codex' });
       // Picked by hand earlier, started as a guess since: the hand pick is the memory.
       memory = { ...memory, lastPicked: 'claude' };
-      const picked = await spawnSessionForApp({ extensionId: 'board', envelope, prompt: 'x' });
+      const picked = await spawnSessionForApp({ chat: 'not_in_any_chat', extensionId: 'board', envelope, prompt: 'x' });
       expect(appRow(picked.id)).toMatchObject({ provider: 'claude' });
     });
 
@@ -936,25 +951,25 @@ describe('session orchestration', () => {
       project2Root();
       mocks.listLocalPlatformModels.mockResolvedValue({ models: [{ id: 'platform:gpt-5.6-luna' }], meta: { available: true, reason: null } });
       memory = { lastPicked: null, lastStarted: { provider: 'codex', platformModel: 'gpt-5.6-luna', providerChosenByUser: true }, sessionView: 'code' };
-      const row = await spawnSessionForApp({ extensionId: 'board', envelope, prompt: 'x' });
+      const row = await spawnSessionForApp({ chat: 'not_in_any_chat', extensionId: 'board', envelope, prompt: 'x' });
       expect(await sessionPlatformModel(row.id)).toMatchObject({ modelId: 'gpt-5.6-luna' });
       // One no longer offered: the engine's own default, as the box drops it.
       memory = { ...memory, lastStarted: { provider: 'codex', platformModel: 'gone-model', providerChosenByUser: true } };
-      const fallback = await spawnSessionForApp({ extensionId: 'board', envelope, prompt: 'x' });
+      const fallback = await spawnSessionForApp({ chat: 'not_in_any_chat', extensionId: 'board', envelope, prompt: 'x' });
       expect(await sessionPlatformModel(fallback.id)).toBeNull();
     });
 
     it('nothing remembered, no default: the box\'s pick of what is installed (Codex first); nothing usable: said, and nothing made', async () => {
       project2Root();
       installed('claude', 'codex');
-      const picked = await spawnSessionForApp({ extensionId: 'board', envelope, prompt: 'x' });
+      const picked = await spawnSessionForApp({ chat: 'not_in_any_chat', extensionId: 'board', envelope, prompt: 'x' });
       expect(appRow(picked.id)).toMatchObject({ provider: 'codex' });
       fixture.sqlite.exec(`DELETE FROM sessions WHERE id = '${picked.id}'`);
       installed();
       setSessionHostLocale('en-US');
-      await expect(spawnSessionForApp({ extensionId: 'board', envelope, prompt: 'x' })).rejects.toThrow('No agent is installed on this computer yet. Install one from New task, then try again.');
+      await expect(spawnSessionForApp({ chat: 'not_in_any_chat', extensionId: 'board', envelope, prompt: 'x' })).rejects.toThrow('No agent is installed on this computer yet. Install one from New task, then try again.');
       setSessionHostLocale('zh-CN');
-      await expect(spawnSessionForApp({ extensionId: 'board', envelope, prompt: 'x' })).rejects.toThrow('这台电脑上尚未安装 agent。请先在「新建任务」中安装，然后重试。');
+      await expect(spawnSessionForApp({ chat: 'not_in_any_chat', extensionId: 'board', envelope, prompt: 'x' })).rejects.toThrow('这台电脑上尚未安装 agent。请先在「新建任务」中安装，然后重试。');
       expect(childRows()).toEqual([]);
     });
 
@@ -968,7 +983,7 @@ describe('session orchestration', () => {
         harness: 'claude', transport: 'acp', selected: null, harnessState: 'ready', selectedCredential: 'uncredentialed', harnessAuth: 'signed-out',
         models: [{ id: 'sonnet', name: 'Sonnet', source: 'harness' }, { id: 'platform:deepseek-v4.1-flash', name: 'DeepSeek V4.1 Flash', source: 'gugu' }],
       } });
-      const row = await spawnSessionForApp({ extensionId: 'board', envelope, prompt: 'x' });
+      const row = await spawnSessionForApp({ chat: 'not_in_any_chat', extensionId: 'board', envelope, prompt: 'x' });
       expect(mocks.createModels).toHaveBeenCalledWith({ harness: 'claude', sessionView: 'general' });
       expect(await sessionPlatformModel(row.id)).toMatchObject({ modelId: 'deepseek-v4.1-flash' });
     });
@@ -979,7 +994,7 @@ describe('session orchestration', () => {
       project2Root();
       const asked: Array<string | undefined> = [];
       setEmdashIdentityProvisioner(async (request) => { asked.push(request.displayName); return { guguAgentUserId: 'app-agent', chatId: 'dm' }; });
-      const row = await spawnSessionForApp({ extensionId: 'board', envelope, prompt: 'x', harness: 'codex' });
+      const row = await spawnSessionForApp({ chat: 'not_in_any_chat', extensionId: 'board', envelope, prompt: 'x', harness: 'codex' });
       expect(asked).toEqual([expect.stringMatching(/^codex \d+$/)]);
       expect(fixture.sqlite.prepare('SELECT json_extract(config, \'$.agentDisplayName\') AS name FROM sessions WHERE id = ?').get(row.id)).toEqual({ name: asked[0] });
     });
