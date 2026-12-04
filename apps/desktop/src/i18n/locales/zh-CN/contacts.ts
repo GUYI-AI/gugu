@@ -30,7 +30,7 @@ export default {
     "failed": "保存失败，请重试"
   },
   "common": {
-    "agent": "Agent",
+    "agent": "智能体",
     "back": "返回",
     "cancel": "取消",
     "close": "关闭",
@@ -124,7 +124,7 @@ export default {
     "accept": "同意",
     "addAgent": "申请添加智能体：{{name}}",
     "agentJoin": "智能体加入请求",
-    "agentTab": "Agent",
+    "agentTab": "智能体",
     "emptyAgents": "暂无新的智能体请求",
     "emptyFriends": "暂无新的好友请求",
     "friendsTab": "好友",
@@ -169,7 +169,7 @@ export default {
     "waitingForReply": "等待对方回复 · {{count}}"
   },
   "groupDetail": {
-    "agents": "Agent",
+    "agents": "智能体",
     "copiedNumber": "已复制群号",
     "emptyMembers": "暂无可展示成员",
     "loadingMembers": "正在加载成员...",
@@ -188,9 +188,9 @@ export default {
     "title": "群资料"
   },
   "groupRow": {
-    "agents": "{{count}} Agent",
-    "agents_one": "{{count}} Agent",
-    "agents_other": "{{count}} Agent",
+    "agents": "{{count}} 个智能体",
+    "agents_one": "{{count}} 个智能体",
+    "agents_other": "{{count}} 个智能体",
     "humans": "{{count}} 人",
     "humans_one": "{{count}} 人",
     "humans_other": "{{count}} 人"
@@ -292,7 +292,7 @@ export default {
     "title": "搜索「{{query}}」"
   },
   "sectionPane": {
-    "agents": "Agent",
+    "agents": "智能体",
     "count_one": "{{count}} 个",
     "count_other": "{{count}} 个",
     "groups": "群",
@@ -301,7 +301,7 @@ export default {
   },
   "panel": {
     "addContact": "添加联系人",
-    "agentSectionTitle": "Agent",
+    "agentSectionTitle": "智能体",
     "cloudDeviceSectionTitle": "咕咕云",
     "allContacts": "全部联系人",
     "backToContactList": "返回联系人列表",

@@ -41,7 +41,7 @@ export const zhCNLegacyDmMessages: Record<keyof typeof enUSLegacyDmMessages, str
   'legacyDm.history': '旧私聊历史',
   'details.title': '详情',
   'details.children': '子智能体',
-  'details.session': 'Agent',
+  'details.session': '智能体',
   'details.search': '搜索对话',
   'details.window': '单独成窗',
   'details.notifications': '消息通知',

@@ -432,7 +432,7 @@ export default {
     "sessions": {
       "loadFailed": "读取智能体失败",
       "actionFailed": "操作失败",
-      "tasks": "Agent",
+      "tasks": "智能体",
       "menu": "更多",
       "cancel": "取消",
       "stop": "停止当前智能体",
@@ -861,7 +861,7 @@ export default {
       "passwords": "密码",
       "permissions": "本机控制",
       "prompts": "提示词",
-      "sessions": "Agent",
+      "sessions": "智能体",
       "team": "团队",
       "subscriptions": "订阅",
       "usage": "用量"
@@ -1068,8 +1068,8 @@ export default {
       "loading": "智能体页加载中",
       "reload": "重新加载"
     },
-    "tasks": "Agent",
-    "sessionView": "Agent",
+    "tasks": "智能体",
+    "sessionView": "智能体",
     "apps": "市场",
     "appDockFailed": "无法修改左栏",
     "moreApps": "更多应用",

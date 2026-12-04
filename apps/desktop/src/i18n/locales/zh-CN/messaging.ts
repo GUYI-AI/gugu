@@ -257,7 +257,7 @@ export default {
     },
     "peek": {
       "openFull": "整页打开",
-      "session": "Agent",
+      "session": "智能体",
       "unsupported": "此类文件不支持预览，请用系统应用打开。"
     },
     "openWith": {
@@ -539,7 +539,7 @@ export default {
     "recentPhotoReadFailed": "无法读取这张照片",
     "camera": "拍摄",
     "memberType": {
-      "agent": "Agent",
+      "agent": "智能体",
       "all": "全员",
       "member": "成员"
     },
@@ -692,7 +692,7 @@ export default {
       "setPassive": "改为被动",
       "loadFailed": "无法加载成员列表。请关闭并重新打开「成员列表」后重试。",
       "notParticipant": "暂时看不到这条话题的成员",
-      "sectionAgents": "Agent",
+      "sectionAgents": "智能体",
       "sectionPeople": "人",
       "myAgents": "我的智能体",
       "otherAgents": "其他人的智能体",
@@ -786,7 +786,7 @@ export default {
       "targetsSaved": "已更新指向",
       "targetLeft": "已退群",
       "targetsAllLeft": "指向的成员都已退群，发来的消息会被拒收（HTTP 409）。改一下指向就能再发。",
-      "agentTag": "Agent",
+      "agentTag": "智能体",
       "sectionRecord": "记录",
       "createdBy": "添加者",
       "creatorGone": "已注销用户",
@@ -969,7 +969,7 @@ export default {
     "topicMessages_other": "{{count}} 条"
   },
   "importedHistory": {
-    "agentRole": "Agent",
+    "agentRole": "智能体",
     "backToList": "返回导入历史列表",
     "label": "导入历史",
     "turnMeta": "{{count}} 条 · {{date}}",
@@ -1010,7 +1010,7 @@ export default {
       "quoteToComposer": "引用",
       "openFile": "打开",
       "editMessage": "编辑重发",
-      "forkTask": "Fork 这个智能体",
+      "forkTask": "复制这个智能体",
       "select": "多选"
     },
     "attachment": "[附件]",

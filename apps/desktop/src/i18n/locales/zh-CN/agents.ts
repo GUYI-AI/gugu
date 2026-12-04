@@ -164,7 +164,7 @@ export default {
       "claude-code": "Anthropic 的 AI 编程助手",
       "codex": "OpenAI 的 AI 编程助手",
       "gemini": "Google 的 AI 编程助手",
-      "hermes": "Nous Research 自学习 AI Agent",
+      "hermes": "Nous Research 的自学习智能体",
       "openclaw": "开源 AI 编程助手",
       "opencode": "SST 开源 AI 编程助手"
     }
@@ -273,7 +273,7 @@ export default {
       "deleteFailed": "归档智能体失败，请重试。",
       "deleting": "归档中…",
       "emptyFile": "头像文件不能为空",
-      "idLabel": "Agent ID",
+      "idLabel": "智能体 ID",
       "invalidType": "头像必须是 PNG、JPEG、GIF 或 WebP 图片",
       "name": "名称",
       "nameRequired": "名称不能为空",

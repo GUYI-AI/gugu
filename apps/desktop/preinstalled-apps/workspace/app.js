@@ -182,7 +182,7 @@ const STRINGS = {
     createdBy: '{who} 于 {time} 创建',
     editedBy: '{who} 于 {time} 编辑',
     editedAt: '编辑于 {time}',
-    agent: 'Agent',
+    agent: '智能体',
     system: '系统',
     sources: '来源消息',
     source: '第 {n} 条',

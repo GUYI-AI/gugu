@@ -843,7 +843,7 @@ export const zhCNSessionWorkflowMessages: Record<keyof typeof enUSSessionWorkflo
   'sessionImport.error.unnamedFile': '这个会话文件',
   'sessionImport.selectSession': '选择 {title}',
   'sessionImport.roleUser': '你',
-  'sessionImport.roleAgent': 'agent',
+  'sessionImport.roleAgent': '智能体',
   'sessionImport.previewEmptyTitle': '请在左侧选择一条会话',
   'sessionImport.previewTurnCount_one': '{count} 条消息',
   'sessionImport.previewTurnCount_other': '{count} 条消息',

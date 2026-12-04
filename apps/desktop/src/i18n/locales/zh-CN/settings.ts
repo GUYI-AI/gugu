@@ -1244,7 +1244,7 @@ export default {
     "loadError": "无法加载，请稍后重试。",
     "metric": "热力图显示的量",
     "metrics": {
-      "sessions": "Agent",
+      "sessions": "智能体",
       "tokens": "Token"
     },
     "minutes_one": "{{value}} 分钟",
@@ -1259,7 +1259,7 @@ export default {
       "colEngine": "引擎",
       "colModel": "模型",
       "colRuntime": "运行时长",
-      "colSessions": "Agent",
+      "colSessions": "智能体",
       "colTime": "时间",
       "colTokens": "Tokens",
       "inputOutputTokens": "输入 / 输出 Tokens",
@@ -1322,7 +1322,7 @@ export default {
     "thisDevice": "（本机）",
     "tiles": {
       "runtime": "运行时长",
-      "sessions": "Agent",
+      "sessions": "智能体",
       "guguTokens": "咕咕模型 Token",
       "byokTokens": "自己账号 Token",
       "tokensUnknown_one": "另有 {{value}} token 来源未知（开始记录来源之前的智能体）",

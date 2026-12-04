@@ -109,7 +109,7 @@ it('keeps a narrow sheet in the viewport and exposes a real failed read with Ret
 
 it('does not present an unread roster as an empty group',async()=>{
  await mount('dark','loading');await page.getByTestId('phone-room-agents').click()
- await expect.element(page.getByRole('heading',{name:'Agent',exact:true})).toBeVisible()
+ await expect.element(page.getByRole('heading',{name:'智能体',exact:true})).toBeVisible()
  await expect.element(page.getByRole('status')).toHaveTextContent('正在读取智能体')
  expect(document.body.textContent).not.toContain('群里暂无智能体')
 })
@@ -126,7 +126,7 @@ it('closes a retained room sheet when the host switches to another topic',async(
  expect(document.querySelector('[data-topic-id="topic-1"]')?.getAttribute('aria-checked')).toBe('true')
 })
 
-it.each([['zh-CN','话题','Agent'],['en-US','Topics','Agents']] as const)('%s: long topic names stay inside the menu and do not widen the trigger',async(locale,label,agents)=>{
+it.each([['zh-CN','话题','智能体'],['en-US','Topics','Agents']] as const)('%s: long topic names stay inside the menu and do not widen the trigger',async(locale,label,agents)=>{
  await mount('dark','ready',topics[1],locale)
  const trigger=harness!.container.querySelector<HTMLButtonElement>('[data-testid="phone-room-topics"]')!
  expect(trigger.textContent).toBe(label)
