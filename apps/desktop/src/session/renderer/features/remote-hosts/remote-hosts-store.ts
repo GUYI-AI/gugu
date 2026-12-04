@@ -282,11 +282,6 @@ export class RemoteHostsStore {
     return pickableMachineIdsOf(this.hosts.values());
   }
 
-  /** The common device menu for creating an Agent and adding a group folder. */
-  workDeviceIds(localDeviceId: string | null): (string | null)[] {
-    return [localDeviceId, ...this.pickableMachineIds().filter(id => id !== localDeviceId)];
-  }
-
   /**
    * 别的机器的项目清单这一端还没齐:还没接上设备名册(开机恢复上次视图的那一刻,会话页还没起来),或名下有一台机器
    * 还没连上读过。是 ⇒ 不在项目表里的项目还不知道在不在(见 projects/project-presence.ts)。

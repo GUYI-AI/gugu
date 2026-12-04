@@ -1,5 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react'
-import { observer } from 'mobx-react-lite'
+import { useState, useSyncExternalStore, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { GroupAgentItem } from '@gugu/core/shared/types/chat'
 import { Folder, Monitor, MoreHorizontal, Plus } from '@/lib/icons'
@@ -11,13 +10,13 @@ import { useDevicesStore } from '@/store/devicesContext'
 import { useThisDeviceId } from '@/store/thisDevice'
 import { rpc } from '@renderer/lib/ipc'
 import { homeDirectory } from '@renderer/lib/machine-paths'
-import { remoteHostsStore } from '@renderer/features/remote-hosts/remote-hosts-store'
+import { findRemoteHostsBridge, pickableWorkDevices, readRemoteHostDevices, subscribeRemoteHostDevices } from '@shared/remote-hosts'
 import { Button } from '../ui/Button'
 import { IconButton } from '../ui/IconButton'
 import { DropdownMenu, MenuItem, MenuSeparator } from '../ui/Menu'
 import { Unknown } from '../ui/Unknown'
 
-export const GroupFoldersPage = observer(function GroupFoldersPage({ chatId, mounts, agents, ownerId, readOnly, onError }: {
+export function GroupFoldersPage({ chatId, mounts, agents, ownerId, readOnly, onError }: {
   chatId: string
   mounts: Reading<GroupMount[]>
   agents: readonly GroupAgentItem[]
@@ -52,7 +51,7 @@ export const GroupFoldersPage = observer(function GroupFoldersPage({ chatId, mou
     void updateMount(async () => {
       const path = deviceId === localId
         ? await rpc.app.openSelectDirectoryDialog({ title: t('group.folders.add'), message: t('group.folders.pickMessage') })
-        : await remoteHostsStore.pickFolder(deviceId, '~')
+        : await findRemoteHostsBridge()?.pickFolder(deviceId, '~')
       if (path) await mountFolder({ deviceId, chatId, path })
     })
   }
@@ -102,7 +101,7 @@ export const GroupFoldersPage = observer(function GroupFoldersPage({ chatId, mou
       ))}
     </div>
   )
-})
+}
 
 function FolderRow({ mount, path, agentCount, offline, action }: {
   mount: GroupMount
@@ -126,14 +125,16 @@ function FolderRow({ mount, path, agentCount, offline, action }: {
   )
 }
 
-const AddFolderMenu = observer(function AddFolderMenu({ localId, busy, centered, onPick }: {
+function AddFolderMenu({ localId, busy, centered, onPick }: {
   localId: string | null
   busy: boolean
   centered: boolean
   onPick: (deviceId: string) => void
 }) {
   const { t } = useTranslation('messaging')
-  useEffect(() => remoteHostsStore.start(), [])
+  const devices = useSyncExternalStore(subscribeRemoteHostDevices, readRemoteHostDevices)
+  const choices = pickableWorkDevices(devices, localId)
+  const addMachine = findRemoteHostsBridge()?.openAddMachine
   return (
     <DropdownMenu.Root>
       <DropdownMenu.Trigger data-testid="group-folder-add" disabled={busy}
@@ -142,26 +143,25 @@ const AddFolderMenu = observer(function AddFolderMenu({ localId, busy, centered,
         </Button>} />
       <DropdownMenu.Content align={centered ? 'center' : 'end'} className="w-64 max-w-[calc(100vw-2rem)]">
         <div className="px-3 pt-2 pb-1 text-[length:var(--font-caption)] text-[var(--muted-fg)]">{t('group.folders.addOn')}</div>
-        {remoteHostsStore.workDeviceIds(localId).map(id => {
-          const local = id === localId
-          const device = id ? remoteHostsStore.device(id) : null
-          const online = device?.isOnline === true
-          return (
-            <MenuItem key={id ?? 'local'} data-testid="group-folder-device" disabled={!id || (!local && !online)}
-              icon={<Monitor size={14} />} shortcut={local ? t('group.folders.thisComputer') : online ? t('group.folders.online') : t('group.folders.offline')}
-              onClick={() => { if (id) onPick(id) }}>
-              {local ? t('group.folders.local') : device?.label ?? id}
-            </MenuItem>
-          )
-        })}
-        {remoteHostsStore.canAddMachine && <>
+        <MenuItem data-testid="group-folder-device" disabled={!localId} icon={<Monitor size={14} />}
+          shortcut={t('group.folders.thisComputer')} onClick={() => { if (localId) onPick(localId) }}>
+          {t('group.folders.local')}
+        </MenuItem>
+        {choices.map(device => (
+          <MenuItem key={device.id} data-testid="group-folder-device" disabled={!device.isOnline}
+            icon={<Monitor size={14} />} shortcut={device.isOnline ? t('group.folders.online') : t('group.folders.offline')}
+            onClick={() => onPick(device.id)}>
+            {device.label}
+          </MenuItem>
+        ))}
+        {addMachine && <>
           <MenuSeparator />
-          <MenuItem icon={<Plus size={14} />} onClick={() => remoteHostsStore.openAddMachine()}>{t('group.folders.addDevice')}</MenuItem>
+          <MenuItem icon={<Plus size={14} />} onClick={addMachine}>{t('group.folders.addDevice')}</MenuItem>
         </>}
       </DropdownMenu.Content>
     </DropdownMenu.Root>
   )
-})
+}
 
 function RemoveFolderMenu({ name, busy, onRemove }: { name: string; busy: boolean; onRemove: () => void }) {
   const { t } = useTranslation('messaging')

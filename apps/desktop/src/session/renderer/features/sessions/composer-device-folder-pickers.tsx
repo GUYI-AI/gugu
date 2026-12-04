@@ -29,7 +29,7 @@ const pickerTrigger = cn(sessionComposerTrayTriggerClassName,
 
 /** The computers this account can create an agent on: this one first, then the pickable machines. */
 export function composerDeviceIds(localDeviceId: string | null): (string | null)[] {
-  return remoteHostsStore.workDeviceIds(localDeviceId);
+  return [localDeviceId, ...remoteHostsStore.pickableMachineIds()];
 }
 
 function useComposerDeviceLabel() {

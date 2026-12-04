@@ -9,6 +9,7 @@
 //   ⑤ 协作规则在二级页编辑,「完成」才写,写完回到一级页。
 //   ⑥ 退出群聊走抽屉内确认,❌ window.confirm。
 import { act } from 'react'
+import { installRemoteHostsBridge } from '@shared/remote-hosts'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 // Destructive actions ask first (lib/confirmDanger); here the person confirms.
 const confirmDangerMock = vi.hoisted(() => vi.fn(async (_args: unknown) => true))
@@ -32,6 +33,7 @@ vi.mock('../../../apps/desktop/src/lib/chat', () => ({
 const folders = vi.hoisted(() => ({
   path: null as string | null,
   unmount: vi.fn(async () => {}),
+  mount: vi.fn(async () => {}),
 }))
 vi.mock('@/lib/groups/groupMounts', async original => {
   const { useSyncExternalStore } = await import('react')
@@ -51,6 +53,7 @@ vi.mock('@/lib/groups/groupMounts', async original => {
       return { state: 'value', value: path ? [{ chatId: 'chat-1', deviceId: 'box', path }] : [], error: null }
     },
     unmountFolder: folders.unmount,
+    mountFolder: folders.mount,
   }
 })
 
@@ -514,6 +517,37 @@ describe('Devices and folders in group settings', () => {
     expect(q('[data-testid="group-folders-empty"]')?.textContent).toContain('还没有添加文件夹')
     expect(q('[data-testid="group-folder-add"]')).toBeTruthy()
     expect(confirmDangerMock).not.toHaveBeenCalled()
+  })
+
+  it('shares the device list, disables offline machines, and adds through the selected remote folder picker', async () => {
+    const device = (id: string, machineId: string, label: string, isOnline: boolean) => ({
+      id, machineId, label, isOnline, directTerminal: false, sessionDigest: null, lastSeenAt: null, platform: 'linux',
+    })
+    const pickFolder = vi.fn(async () => '/home/remote/selected')
+    const devices = [
+      device('online-old', 'office', 'Old office installation', false),
+      device('online', 'office', 'Office', true),
+      device('offline', 'home', 'Home', false),
+    ]
+    const dispose = installRemoteHostsBridge({
+      listDevices: () => devices,
+      subscribeDevices: () => () => {},
+      pickFolder,
+      openAddMachine: () => {},
+    })
+    try {
+      await renderDrawer('owner-1')
+      await click(q('[data-testid="group-settings-devices-folders"]'))
+      await click(q('[data-testid="group-folder-add"]'))
+      const choices = [...document.querySelectorAll<HTMLElement>('[data-testid="group-folder-device"]')]
+      expect(choices.map(choice => choice.textContent)).toEqual(['本机这台电脑', 'Office在线', 'Home离线'])
+      expect(choices[2].getAttribute('aria-disabled')).toBe('true')
+      await click(choices[1])
+      expect(pickFolder).toHaveBeenCalledExactlyOnceWith('online', '~')
+      expect(folders.mount).toHaveBeenCalledExactlyOnceWith({ chatId: 'chat-1', deviceId: 'online', path: '/home/remote/selected' })
+    } finally {
+      await act(async () => { dispose() })
+    }
   })
 
   it('opens the same grouped page read-only on mobile and keeps the separate chat files entry', async () => {
