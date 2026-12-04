@@ -1,5 +1,6 @@
 /** Live account package identity; never substitute a pin or the installed package for a running process. */
 import fs from 'node:fs'
+import { currentPackageDirectory } from './server-boot.cjs'
 import path from 'node:path'
 import { accountLockHolder, type AccountLockDeps } from './server-account-lock'
 
@@ -39,5 +40,5 @@ export function readAccountRuntime(dataDir: string, deps: AccountLockDeps & {
 }
 
 export function installedPackageVersion(home: string): string | null {
-  try { return path.basename(fs.realpathSync(path.join(home, 'current'))) } catch { return null }
+  try { return path.basename(currentPackageDirectory(home)) } catch { return null }
 }

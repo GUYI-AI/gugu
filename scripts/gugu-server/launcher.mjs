@@ -38,3 +38,31 @@ fi
 exec "$dir/node/bin/node" "$dir/app/dist-electron/server.js" "$@"
 `
 }
+
+export function windowsServerLauncher(version, channel) {
+  if (!/^[0-9A-Za-z][0-9A-Za-z._-]{0,63}$/.test(version) || !/^[a-z][a-z0-9-]*$/.test(channel)) {
+    throw new Error('Invalid Windows server package identity')
+  }
+  const suffix = channel === 'stable' ? '' : `-${channel}`
+  return `$ErrorActionPreference = 'Stop'
+$package = Split-Path -Parent $PSScriptRoot
+$env:GUGU_TASK_HOST_APP_PATH = Join-Path $package 'app'
+$env:GUGU_TASK_HOST_VERSION = '${version}'
+$env:GUGU_TMUX_BIN = Join-Path $package 'app/psmux-bundle/tmux.exe'
+if (!$env:GUGU_SERVER_HOME) {
+  $versions = Split-Path -Parent $package
+  if ((Split-Path -Leaf $versions) -eq 'versions') { $env:GUGU_SERVER_HOME = Split-Path -Parent $versions }
+  else { $env:GUGU_SERVER_HOME = Join-Path $env:USERPROFILE '.gugu-server${suffix}' }
+}
+$node = Join-Path $package 'node/node.exe'
+$main = Join-Path $package 'app/dist-electron/server.js'
+if (!$args.Count) { $args = @('run') }
+if ($args[0] -eq 'run') {
+  $preload = Join-Path $package 'app/dist-electron/server-boot.cjs'
+  & $node --require $preload $main @args
+} else {
+  & $node $main @args
+}
+exit $LASTEXITCODE
+`
+}
