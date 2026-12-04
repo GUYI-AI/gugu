@@ -8,18 +8,49 @@ import { Checkbox } from '@renderer/lib/ui/checkbox';
 import { Input } from '@renderer/lib/ui/input';
 import { Button } from '@renderer/lib/ui/button';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
-import { listedModels, type ModelList } from '@renderer/features/settings/subscriptions/ConnectionModelPicker';
+import type { ModelList } from '@renderer/features/settings/subscriptions/ConnectionModelPicker';
 
 type ModelSettings = Partial<Omit<CustomModelEntry, 'id'>>;
 type ModelSettingsUpdate = (entry: ModelSettings | undefined) => ModelSettings;
 
-function ModelCatalogPicker({ ids, value, onChange, entries, labelId, statusId }: {
+type SearchMatch = readonly [rank: number, position: number];
+const compareMatches = ([rank, position]: SearchMatch, [otherRank, otherPosition]: SearchMatch) =>
+  rank - otherRank || position - otherPosition;
+
+function searchMatch(name: string, needle: string): SearchMatch | undefined {
+  const text = name.toLowerCase();
+  let index = text.indexOf(needle);
+  if (index < 0) return;
+  if (index === 0) return [0, 0];
+  // Any word-boundary match outranks a substring, even if there was an earlier match inside a word.
+  const substring = index;
+  while (index > 0) {
+    if (!/[\p{L}\p{N}]$/u.test(text.slice(0, index))) return [1, index];
+    index = text.indexOf(needle, index + 1);
+  }
+  return [2, substring];
+}
+
+function matchingModelIds(ids: string[], needle: string, label: (id: string) => string): string[] {
+  if (!needle) return ids;
+  const matches = ids.flatMap(id => {
+    const idMatch = searchMatch(id, needle);
+    const display = label(id);
+    const labelMatch = display === id ? undefined : searchMatch(display, needle);
+    const best = idMatch && labelMatch && compareMatches(labelMatch, idMatch) < 0 ? labelMatch : idMatch ?? labelMatch;
+    return best ? [{ id, best }] : [];
+  });
+  return matches.sort((a, b) => compareMatches(a.best, b.best)).map(({ id }) => id);
+}
+
+function ModelCatalogPicker({ ids, value, onChange, entries, labelId, statusId, empty }: {
   ids: string[];
   value: string[];
   onChange: (ids: string[]) => void;
   entries?: ReadonlyMap<string, CustomModelEntry>;
   labelId?: string;
   statusId?: string;
+  empty?: string;
 }) {
   const { translate } = useSessionMessages();
   const anchor = useComboboxAnchor();
@@ -36,7 +67,7 @@ function ModelCatalogPicker({ ids, value, onChange, entries, labelId, statusId }
   };
   const needle = query.trim().toLowerCase();
   const label = (id: string) => entries?.get(id)?.label || id;
-  const shown = ids.filter(id => id.toLowerCase().includes(needle) || label(id).toLowerCase().includes(needle));
+  const shown = matchingModelIds(ids, needle, label);
   const searchLabel = translate('subscriptions.connections.modelsSearch');
 
   return <Combobox<string, true> multiple openOnInputClick={false} items={ids} filteredItems={shown} value={value} open={open}
@@ -53,12 +84,12 @@ function ModelCatalogPicker({ ids, value, onChange, entries, labelId, statusId }
         onClick={event => {
           event.currentTarget.focus();
           cancelClose();
-          if (ids.length) setOpen(true);
+          if (ids.length || empty) setOpen(true);
         }}
         onKeyDown={event => { if (event.key === 'Enter') event.preventDefault(); }} />
     </ComboboxChips>
     <ComboboxContent anchor={anchor} initialFocus={false} onPointerEnter={cancelClose} onPointerLeave={scheduleClose}>
-      <ComboboxEmpty className="px-3 py-2">{translate('subscriptions.connections.modelsNoMatch')}</ComboboxEmpty>
+      <ComboboxEmpty className="px-3 py-2">{empty ?? translate('subscriptions.connections.modelsNoMatch')}</ComboboxEmpty>
       <ComboboxList aria-label={translate('subscriptions.connections.models')}>
         {(id: string) => (
           <ComboboxItem key={id} value={id} className="data-selected:bg-transparent data-selected:data-highlighted:bg-row-hover">
@@ -70,8 +101,9 @@ function ModelCatalogPicker({ ids, value, onChange, entries, labelId, statusId }
   </Combobox>;
 }
 
-export function CustomModelCatalog({ list, enabled, entries, onChange, allowManual }: {
+export function CustomModelCatalog({ list, available, enabled, entries, onChange, allowManual }: {
   list: ModelList;
+  available: string[];
   enabled: string[];
   entries: ReadonlyMap<string, CustomModelEntry>;
   onChange: (ids: string[]) => void;
@@ -80,14 +112,16 @@ export function CustomModelCatalog({ list, enabled, entries, onChange, allowManu
   const { translate } = useSessionMessages();
   const labelId = useId();
   const [manualModel, setManualModel] = useState('');
-  const available = listedModels(list);
   const ids = [...new Set([...available, ...enabled, ...entries.keys()])];
   // Every model the address lists, after the ones already on, in the list's order.
   const missing = available.filter(id => !enabled.includes(id));
-  const status = list.kind === 'reading' && !available.length ? 'subscriptions.connections.modelsReading'
-    // Said as one model's name field says it: the names are typed below.
-    : list.kind === 'unlisted' && list.reason === 'no-list' ? 'subscriptions.connections.modelsUnlisted.no-list'
+  const missingList = list.kind === 'unlisted' || list.kind === 'failed';
+  const loading = list.kind === 'reading' && !available.length;
+  const status = loading ? 'subscriptions.connections.modelsReading'
+    : missingList ? available.length ? 'customModels.catalogKept' : 'customModels.presetListFailed'
     : ids.length === 0 && !allowManual ? 'subscriptions.connections.modelsWaiting' : null;
+  const empty = loading ? translate('subscriptions.connections.modelsReading')
+    : missingList && !available.length ? translate('customModels.catalogEnterName') : undefined;
   const statusId = status ? `${labelId}-status` : undefined;
 
   // Where one model's form has its Model name field, spaced the same way.
@@ -98,7 +132,7 @@ export function CustomModelCatalog({ list, enabled, entries, onChange, allowManu
       {available.length > 0 && <Button type="button" variant="ghost" size="sm" className="ms-auto" data-testid="custom-model-add-all"
         disabled={!missing.length} onClick={() => onChange([...enabled, ...missing])}>{translate('customModels.addAllListed')}</Button>}
     </div>
-    <ModelCatalogPicker ids={ids} value={enabled} onChange={onChange} entries={entries} labelId={labelId} statusId={statusId} />
+    <ModelCatalogPicker ids={ids} value={enabled} onChange={onChange} entries={entries} labelId={labelId} statusId={statusId} empty={empty} />
     {allowManual && <div className="flex items-center gap-2">
       <Input aria-label={translate('customModels.modelName')} placeholder={translate('customModels.modelNamePlaceholder')} value={manualModel}
         maxLength={200} onChange={event => setManualModel(event.target.value)}
