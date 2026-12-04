@@ -114,7 +114,9 @@ const control = vi.hoisted(() => ({
   progressListeners: new Set<(data: { providerId: string; closed: number; total: number }) => void>(),
   usageByConnection: {} as Record<string, { windowMinutes: number; usedPercent: number; group?: string; resetsAt?: number }[]>,
   /** A whole usage answer for one connection: a reading, a failed read, or one that never settles. */
-  usageAnswerByConnection: {} as Record<string, 'pending' | 'fail' | Record<string, unknown>>,
+  usageAnswerByConnection: {} as Record<string, 'pending' | 'fail' | 'fail-once' | 'error-once' | Record<string, unknown>>,
+  /** How many times each connection's usage was read. */
+  usageReads: {} as Record<string, number>,
   connectionsError: false,
   keyed: false,
   /** 这几家各有各的连接(缺席的家共用 `connections`,与之前一样)。 */
@@ -278,9 +280,11 @@ vi.mock('@renderer/lib/agent-config/runtime-client', () => ({
     readSubscriptionUsage: async ({ connectionId, force }: { connectionId?: string; force?: boolean }) => {
       if (force && connectionId) control.forcedUsage.push(connectionId);
       const answer = connectionId ? control.usageAnswerByConnection[connectionId] : undefined;
+      const reads = connectionId ? control.usageReads[connectionId] = (control.usageReads[connectionId] ?? 0) + 1 : 0;
       if (answer === 'pending') return new Promise(() => {});
-      if (answer === 'fail') return { success: false, error: { type: 'invalid-state', message: 'Usage service offline' } };
-      if (answer) return { success: true, data: answer };
+      if (answer === 'fail' || answer === 'fail-once' && reads === 1) return { success: false, error: { type: 'invalid-state', message: 'Usage service offline' } };
+      if (answer === 'error-once' && reads === 1) return { success: true, data: { kind: 'unavailable', reason: 'error', message: 'No quota windows', readAt: Date.now() } };
+      if (answer && typeof answer === 'object') return { success: true, data: answer };
       return {
       success: true,
       data: {
@@ -338,6 +342,7 @@ beforeEach(() => {
   control.progressListeners.clear();
   control.usageByConnection = {};
   control.usageAnswerByConnection = {};
+  control.usageReads = {};
   control.connectionsError = false;
   control.signInFixture = false;
   control.nextAttempt = 0;
@@ -741,17 +746,52 @@ it.each(['light', 'dark'] as const)('says reading, could not read, or no usage o
     const row = (id: string) => host.querySelector<HTMLElement>(`[data-subscription-model$=":${id}"]`);
     await until('every row shows its quota state', () =>
       !!row('quota-bars')?.querySelector('[role="meter"]')
-      && !!row('quota-loading')?.querySelector('[data-unknown]')
+      && !!row('quota-loading')?.querySelector('[data-testid="model-quota-loading"]')
       && !!row('quota-failed')?.querySelector('[data-testid="model-quota-failed"]')
       && !!row('quota-not-reported')?.querySelector('[data-testid="model-quota-unavailable"]'));
-    expect(row('quota-failed')!.querySelector('[data-testid="model-quota-failed"]')!.textContent).toContain('读取失败');
+    // Reading: the usage page's skeleton, one per window, each where the bar that replaces it starts and ends.
+    const bones = [...row('quota-loading')!.querySelectorAll<HTMLElement>('.gg-usage-skeleton')];
+    const bars = [...row('quota-bars')!.querySelectorAll<HTMLElement>('.gg-model-quota-window')];
+    expect(bones).toHaveLength(2);
+    expect(bones.map(bone => Math.round(bone.getBoundingClientRect().left - row('quota-loading')!.getBoundingClientRect().left)))
+      .toEqual(bars.map(bar => Math.round(bar.getBoundingClientRect().left - row('quota-bars')!.getBoundingClientRect().left)));
+    expect(bones.map(bone => Math.round(bone.getBoundingClientRect().width))).toEqual(bars.map(bar => Math.round(bar.getBoundingClientRect().width)));
+    expect(row('quota-loading')!.querySelector('[role="meter"]')).toBeNull();
+    // Could not read: said only after one more read, in the same muted line as 「不支持查询余量」, never the host's own words.
+    const failed = row('quota-failed')!.querySelector<HTMLElement>('[data-testid="model-quota-failed"]')!;
+    expect(control.usageReads['quota-failed']).toBe(2);
+    expect(failed.textContent).toBe('读取失败');
+    expect(failed.className).toBe(row('quota-not-reported')!.querySelector('[data-testid="model-quota-unavailable"]')!.className);
+    expect(failed.getAttribute('role')).toBeNull();
+    expect(row('quota-failed')!.textContent).not.toContain('Usage service offline');
     expect(row('quota-failed')!.textContent).not.toContain('0%');
     expect(row('quota-not-reported')!.querySelector('[data-testid="model-quota-unavailable"]')!.textContent).toBe('不支持查询余量');
-    expect(row('quota-loading')!.querySelector('[role="meter"]')).toBeNull();
     await new Promise(resolve => setTimeout(resolve, 400)); // the skeleton fades in after 150 ms (@@@placeholder-reveal)
     await page.screenshot({ element: host, path: `../../../../../../../test-results/quota-row-states-${theme}.png` });
   } finally {
     delete document.documentElement.dataset.theme;
+  }
+});
+
+// A read that fails once and then answers is retried silently: the row goes from the skeleton to bars, never through 「读取失败」.
+// The host answering "could not read" (no windows, reason `error`) is that same failed read.
+it.each(['fail-once', 'error-once'] as const)('retries a failed usage read once before saying it, and a read that then answers shows its bars (%s)', async (first) => {
+  await setLocalePreference('zh-CN');
+  control.codex = true;
+  control.connectionsByProvider.codex = [{ id: 'quota-blink', kind: 'account', name: '闪断的号', current: true }];
+  control.usageByConnection = { 'quota-blink': [{ windowMinutes: 300, usedPercent: 30 }, { windowMinutes: 10_080, usedPercent: 72 }] };
+  control.usageAnswerByConnection = { 'quota-blink': first };
+  const seen = new Set<string>();
+  const observer = new MutationObserver(() => { if (host.querySelector('[data-testid="model-quota-failed"]')) seen.add('failed'); });
+  observer.observe(host, { subtree: true, childList: true, characterData: true });
+  try {
+    root.render(<div className="gg-pane gg-settings-detail"><div className="gg-settings-page gg-model-page"><ModelsFixture /></div></div>);
+    const row = () => host.querySelector<HTMLElement>('[data-subscription-model$=":quota-blink"]');
+    await until('the bars after the second read', () => row()?.querySelectorAll('[role="meter"]').length === 2);
+    expect(control.usageReads['quota-blink']).toBe(2);
+    expect(seen.has('failed')).toBe(false);
+  } finally {
+    observer.disconnect();
   }
 });
 

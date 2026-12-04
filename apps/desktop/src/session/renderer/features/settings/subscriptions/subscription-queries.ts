@@ -1,5 +1,6 @@
 import type { HarnessConnection } from '@gugu/session-core/workspace-server/agent-config';
 import { messageForUser } from '@/lib/userFacingError';
+import { safeFailureLine } from '@renderer/features/sessions/gugu-reason';
 import type { AgentAuthStatus, SubscriptionPlanReading, SubscriptionUsageReading } from '@gugu/session-core/agents/plugins';
 import { getAgentConfigRuntimeClient } from '@renderer/lib/agent-config/runtime-client';
 import { replica, useReplica } from '@/lib/replica';
@@ -23,7 +24,11 @@ async function readPlan(machine: string | null, providerId: string): Promise<Sub
 
 async function readUsage(machine: string | null, providerId: string, force: boolean, connectionId?: string): Promise<SubscriptionUsageReading> {
   const result = await (await getAgentConfigRuntimeClient(machine)).readSubscriptionUsage({ providerId, force, connectionId });
-  if (!result.success) throw new Error(errorText(result.error));
+  // The host's own failure rides as `cause`: `failureReason` tells whether any copy knows it.
+  if (!result.success) throw new Error(errorText(result.error), { cause: result.error });
+  // A host that answers "could not read" (no windows, reason `error`) failed this read as a thrown failure does: the same
+  // retry, the same failure said. Not signed in, not reported and the rest are answers, not failures.
+  if (result.data.kind === 'unavailable' && result.data.reason === 'error') throw new Error(errorText(result.data.message ?? ''), { cause: result.data.message ?? '' });
   return result.data;
 }
 
@@ -43,6 +48,8 @@ export const subscriptionUsage = replica({
   tags: [SUBSCRIPTIONS],
   read: (_device: string, machine: Machine, providerId: string, connectionId: string | null) => readUsage(machine, providerId, false, connectionId ?? undefined),
   fresh: SUBSCRIPTION_STALE_MS,
+  // A usage service that blinks is read once more before the failure is said; until then the reading is still on its way.
+  retry: 1,
 });
 
 /** The connections a provider has on a machine. */
@@ -147,6 +154,22 @@ export function sessionsBusyOf(error: unknown): { providerId: string; count: num
   const busy = failure.sessionsBusy;
   if (!busy || typeof busy !== 'object' || !('providerId' in busy) || !('count' in busy)) return null;
   return typeof busy.providerId === 'string' && typeof busy.count === 'number' ? { providerId: busy.providerId, count: busy.count } : null;
+}
+
+/**
+ * A failure as the person's language says it, or null when no copy knows it: `messageForUser` then only cleans the host's own
+ * line (an English "Usage service offline"), which a surface does not show. Takes a read's error (its host failure is the
+ * `cause`) or the failure itself.
+ */
+export function failureReason(failure: unknown): string | null {
+  const raw = failure instanceof Error && failure.cause !== undefined ? failure.cause : failure;
+  const said = errorText(raw);
+  return said === safeFailureLine(rawLine(raw)) ? null : said;
+}
+
+function rawLine(error: unknown): string {
+  if (error && typeof error === 'object' && 'message' in error && typeof error.message === 'string') return error.message;
+  return typeof error === 'string' ? error : JSON.stringify(error);
 }
 
 export function errorText(error: unknown): string {

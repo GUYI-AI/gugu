@@ -2,13 +2,13 @@ import type { ReactNode } from 'react'
 import type { SubscriptionUsageReading, SubscriptionUsageWindow } from '@gugu/session-core/agents/plugins'
 import { Meter as MeterPrimitive } from '@base-ui/react/meter'
 import { Tooltip } from '@/components/ui/Tooltip'
-import { Unknown } from '@/components/ui/Unknown'
 import { refreshFailure } from '@/lib/replica'
-import { errorText } from '@renderer/features/settings/subscriptions/subscription-queries'
+import { failureReason } from '@renderer/features/settings/subscriptions/subscription-queries'
 import { useQuotaWindows } from './subscription-quota-windows'
 import { formatPercent, windowLabel } from '@renderer/features/settings/subscriptions/subscription-view'
 import { useSessionMessages } from '@renderer/localization/use-session-messages'
 import { remainingUsagePercent, subscriptionWindow, type SubscriptionUsageProvider } from '../usage/subscriptionUsagePresentation'
+import '../usage/usage.css'
 import './SubscriptionModelQuota.css'
 
 function Meter({ window, compact = false, grouped = false }: { window: SubscriptionUsageWindow; compact?: boolean; grouped?: boolean }) {
@@ -35,15 +35,27 @@ const UNAVAILABLE_COPY = {
   'not-read-yet': 'subscriptions.unavailable.notReadYet',
 } as const
 
-/** What the row says instead of bars: still reading, could not read (said, never a blank or a 0%), or why there is none. */
-function QuotaState({ loading, failure, reading }: { loading: boolean; failure: string | null; reading: SubscriptionUsageReading | undefined }) {
+/**
+ * The two bars while the reading is on its way (a failed read is retried once before it is said): the usage page's skeleton,
+ * one per window, each laid out as the bar that replaces it (label, track and a two-digit value held invisibly), so nothing moves when it lands.
+ */
+function QuotaLoading() {
   const { translate } = useSessionMessages()
-  if (loading) return <Unknown className="h-3 w-28" />
+  return <div className="gg-model-quota" aria-busy="true" data-testid="model-quota-loading">
+    {[300, 10_080].map(windowMinutes => <div key={windowMinutes} className="gg-model-quota-window gg-usage-skeleton">
+      <span className="gg-model-quota-label invisible">{windowLabel({ windowMinutes, usedPercent: 0 }, translate)}</span>
+      <span className="gg-model-quota-track invisible" />
+      <span className="gg-model-quota-value invisible">{translate('subscriptions.remainingPercent', { percent: formatPercent(50) })}</span>
+    </div>)}
+  </div>
+}
+
+/** What the row says instead of bars: still reading, could not read (its reason is the hover's), or why there is none — all in the muted line. */
+function QuotaState({ loading, failed, reading }: { loading: boolean; failed: boolean; reading: SubscriptionUsageReading | undefined }) {
+  const { translate } = useSessionMessages()
+  if (loading) return <QuotaLoading />
   const reason = reading?.kind === 'unavailable' ? reading.reason : null
-  if (failure !== null || !reason || reason === 'error') {
-    const message = failure ?? (reading?.kind === 'unavailable' ? reading.message : undefined) ?? ''
-    return <span role="alert" className="subscription-error text-xs" data-testid="model-quota-failed">{translate('subscriptions.unavailable.error', { message })}</span>
-  }
+  if (failed || !reason || reason === 'error') return <span className="text-xs text-foreground-muted" data-testid="model-quota-failed">{translate('subscriptions.payer.unknown')}</span>
   return <span className="text-xs text-foreground-muted" data-testid="model-quota-unavailable">{translate(UNAVAILABLE_COPY[reason])}</span>
 }
 
@@ -62,8 +74,9 @@ export function SubscriptionModelQuota({ machine, provider, connectionId, accoun
   const compactWindows = provider === 'antigravity' ? [subscriptionWindow(windows, 10_080) ?? subscriptionWindow(windows, 300)]
     .filter((window): window is SubscriptionUsageWindow => window !== undefined) : windows
   const failed = refreshFailure(usage)
-  const state = enabled && !windows.length && <QuotaState loading={usage.state === 'unknown'} reading={reading}
-    failure={failed ? errorText(failed) : null} />
+  const state = enabled && !windows.length && <QuotaState loading={usage.state === 'unknown'} reading={reading} failed={failed !== null} />
+  // Why it could not be read, in the person's language; a line no copy knows (the host's own words) is not shown at all.
+  const reasonOfFailure = failed ? failureReason(failed) : reading?.kind === 'unavailable' && reading.reason === 'error' && reading.message ? failureReason(reading.message) : null
   const inline = state || windows.length > 0 && <div tabIndex={children ? undefined : 0} className="gg-model-quota gg-model-quota-colors" data-usage-provider={provider} data-testid={`model-quota-${connectionId}`} aria-label={brand}>
     {compactWindows.map(window => <Meter key={`${window.group ?? ''}:${window.windowMinutes}`} window={window} grouped={provider === 'antigravity'} compact />)}
   </div>
@@ -79,7 +92,8 @@ export function SubscriptionModelQuota({ machine, provider, connectionId, accoun
           <Meter window={window} grouped={provider === 'antigravity'} />
           {window.resetsAt !== undefined && Number.isFinite(window.resetsAt) && <div className="gg-model-quota-reset">{translate('subscriptions.resets', { time: date(window.resetsAt) })}</div>}
         </div>)}
-        {(refreshFailure(usage) || reading?.kind === 'windows' && reading.refreshError) && <div className="gg-model-quota-error">{translate('subscriptions.payer.unknown')}</div>}
+        {(failed || reading?.kind === 'unavailable' && reading.reason === 'error' || reading?.kind === 'windows' && reading.refreshError) && <div className="gg-model-quota-error">{translate('subscriptions.payer.unknown')}</div>}
+        {reasonOfFailure && <div className="gg-model-quota-updated" data-testid="model-quota-failure-reason">{reasonOfFailure}</div>}
       </Tooltip.Popup>
     </Tooltip.Positioner></Tooltip.Portal>
   </Tooltip.Root>
