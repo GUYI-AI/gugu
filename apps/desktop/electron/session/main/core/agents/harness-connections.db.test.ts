@@ -175,7 +175,8 @@ it('isolates Antigravity sign-ins while preserving managed history and native cr
   const a = await resolveHarnessConnection('antigravity', { connectionId: first.id, forLogin: true });
   const b = await resolveHarnessConnection('antigravity', { connectionId: second.id, forLogin: true });
   expect(a.configRootEnv!.GEMINI_HOME).not.toBe(b.configRootEnv!.GEMINI_HOME);
-  expect(a.credentialEnv).toEqual({ SSH_CONNECTION: '127.0.0.1 1 127.0.0.1 2' });
+  // Both legs, login and the model catalog read the vault file; the shared keyring item is never used (agy >= 1.5.16).
+  expect(a.credentialEnv).toEqual({ SSH_CONNECTION: '127.0.0.1 1 127.0.0.1 2', AGY_CLI_FORCE_FILE_TOKEN_STORAGE: '1' });
   await expect(assertHarnessConnectionSelectable('antigravity', second.id)).rejects.toThrow('no saved sign-in');
   const token = (root: string, name: string) => writeFile(join(root, 'antigravity-cli/antigravity-oauth-token'), JSON.stringify({ token: { refresh_token: name } }), { mode: 0o600 });
   await token(a.configRootEnv!.GEMINI_HOME, 'account-a');
