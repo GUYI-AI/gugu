@@ -151,8 +151,7 @@ type CommonEnvelopeFacts = {
    */
   messageContext?: string | null
   /**
-   * 群/话题的群规,只在 group-rules 系统通知那一条上有(agent 入群、群规改了时由后端写,GUYI-AI/gugu-dev#1992):
-   * 原文,不砍字不翻译;null = 这里现在没有群规。
+   * 群/话题的群规原文,不砍字不翻译;null = 这里现在没有群规。
    */
   groupRules?: { text: string | null } | null
   /** #6562 系统通知是「不是请求」（见 `arrivalHint`）。 */

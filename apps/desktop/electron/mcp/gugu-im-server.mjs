@@ -1194,8 +1194,8 @@ async function chatFactsOf(deps, chatId, { fresh = false } = {}) {
 }
 
 async function currentGroupRules(deps, chatId) {
-  // 每次现读:群规是可变量(见 chatFactsOf 的注释)。话题自己没立规矩时沿用来源群的 —— 与后端写给 agent 的
-  // group-rules 通知(chat_private.group_rules_in_force)同一个判定。
+  // 每次现读:群规是可变量(见 chatFactsOf 的注释)。话题自己没立规矩时沿用来源群的
+  // (与后端 chat_private.group_rules_in_force 同一个判定)。
   return effectiveGroupRules(chatId, (id) => chatFactsOf(deps, id, { fresh: true }))
 }
 
