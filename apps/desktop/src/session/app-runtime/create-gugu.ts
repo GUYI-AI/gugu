@@ -18,13 +18,15 @@ export function createGugu(
   raw: GuguHost & Record<string, unknown>,
   load: { files(): Promise<FilesModule>; codemirror?(): Promise<CodemirrorModule>; markdown?(): Promise<MarkdownModule> },
 ): Readonly<Record<string, unknown>> {
-  // Every request verb and every `appFiles` call rejects with a coded Error (see `coded`);
-  // subscriptions (`on…`) and `apiVersion` pass through as they are.
+  // Every request verb, top-level or in a group (`appFiles`, `pages`, `surfaces`, `projection` …), rejects with a coded
+  // Error (see `coded`); subscriptions (`on…`) and `apiVersion` pass through as they are.
   const verbs = new Set(Object.keys(BRIDGE_VERBS));
-  const appFiles = Object.fromEntries(
-    Object.entries(raw.appFiles).map(([key, fn]) => [key, coded(fn as (...args: never[]) => unknown)]),
-  ) as unknown as GuguHost['appFiles'];
-  const host = { ...raw, reportError: coded(raw.reportError), appFiles } as GuguHost;
+  const host = { ...raw, reportError: coded(raw.reportError) } as GuguHost & Record<string, unknown>;
+  for (const [key, group] of Object.entries(raw)) {
+    if (!group || typeof group !== 'object' || Array.isArray(group)) continue;
+    host[key] = Object.fromEntries(Object.entries(group).map(([member, fn]) =>
+      [member, typeof fn === 'function' ? coded(fn as (...args: never[]) => unknown) : fn]));
+  }
   /** Loaded with the first files verb: `bind.text` takes a file already open, so the module is here by then. */
   let filesModule: FilesModule | null = null;
   const loadFiles = () =>
