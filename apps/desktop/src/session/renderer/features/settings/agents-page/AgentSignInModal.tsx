@@ -2,13 +2,13 @@ import { ExternalLink } from '@/lib/icons'
 // 「复制去那台机器上敲」的一行命令:与设置 → 设备里那几处同一个 CommandBlock,❌ 另写一份孪生体。
 import { CommandBlock } from '@/components/settings/addServer/CommandBlock';
 import '@/i18n/registerSettingsCatalog';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type RefObject } from 'react';
 import { AcpAuthLoginBinding } from '@renderer/lib/acp/auth-login-binding';
 import type { AuthStatusModelState } from '@gugu/session-core/workspace-server/agent-config';
 import type { BaseModalProps } from '@renderer/lib/modal/modal-provider';
 import { openExternalLinkInBrowser } from '@renderer/lib/open-web-link';
 import { cancelsLoginOnClose, loginAttemptSucceeded, pendingUrlToOpen, rereadOnReturn } from './login-success';
-import { SignInLinkBody, type SignInCodeEntry, type SignInLinkPhase } from './SignInLinkBody';
+import { SignInLinkBody, SubscriptionAuthPanel, type SignInCodeEntry, type SignInLinkPhase } from './SignInLinkBody';
 import { AcpAuthenticateSignIn } from './AcpAuthenticateSignIn';
 import { resolveSignInMethods, signInManualCommand } from './agent-account';
 import { useAgent } from '@renderer/lib/stores/use-agents';
@@ -90,6 +90,20 @@ type StepProps = BaseModalProps<void> & {
   /** 多步时标题旁的「第 1 步,共 2 步」;单步为 null,❌ 不多画。 */
   stepLabel: string | null;
   remote?: AgentSignInRemoteTarget;
+};
+
+type PreparedSignIn = {
+  connectionId: string;
+  confirm: () => Promise<void>;
+  cancel: (started: boolean) => Promise<void>;
+};
+
+type InlineSignIn = {
+  mode: 'code' | 'device' | 'callback';
+  queue: RefObject<Promise<void>>;
+  prepare: () => Promise<PreparedSignIn>;
+  onCancel: () => void;
+  onRetry: () => void;
 };
 
 export function AgentSignInModal({ providerId, providerName, steps, remote, connectionId, onSuccess, onClose }: AgentSignInModalProps) {
@@ -216,7 +230,7 @@ const EXIT_GRACE_MS = 10_000;
  * 链接 + 等待;CLI 要把码贴回去时给一个输入框;设备码单独摆出来;失败时把 CLI 最后几行原话摆出来。
  * 读数全来自主进程那份登录态(`pendingUrl` / `userCode` / `awaitingInput` / `exit.tail`)。
  */
-function LinkSignIn({
+export function LinkSignIn({
   connectionId,
   providerId,
   methodId,
@@ -226,7 +240,8 @@ function LinkSignIn({
   remote,
   onSuccess,
   onClose,
-}: StepProps) {
+  inline,
+}: StepProps & { inline?: InlineSignIn }) {
   const { translate } = useSessionMessages();
   const [attempt, setAttempt] = useState(0);
   const [startFailed, setStartFailed] = useState(false);
@@ -239,16 +254,28 @@ function LinkSignIn({
   /** 人从浏览器回到过这个窗口:这时还没登上,才给「网页给了授权码?」的手动入口。 */
   const [returned, setReturned] = useState(false);
   const [exitGraceOver, setExitGraceOver] = useState(false);
+  const [confirming, setConfirming] = useState(false);
   const bindingRef = useRef<LoginBinding | null>(null);
+  const stopInline = useRef<(() => void) | null>(null);
+  const inlineRef = useRef(inline);
+  inlineRef.current = inline;
   const onSuccessRef = useRef(onSuccess);
   onSuccessRef.current = onSuccess;
   const remoteDeviceId = remote?.deviceId ?? null;
+  const inlineMode = inline?.mode;
 
   useEffect(() => {
     let disposed = false;
     let stop: (() => void) | null = null;
     let startedSignedOut: boolean | null = null;
     const handled = new Set<string>();
+    const item = inlineRef.current;
+    const previous = item?.queue.current;
+    const lease = item ? Promise.withResolvers<void>() : undefined;
+    if (item && lease) item.queue.current = lease.promise;
+    let target: PreparedSignIn | undefined;
+    let started = false;
+    let settlement: Promise<void> | undefined;
     setStartFailed(false);
     setState(null);
     setLink(null);
@@ -256,6 +283,7 @@ function LinkSignIn({
     setSubmittedAt(null);
     setReturned(false);
     setExitGraceOver(false);
+    setConfirming(false);
     /**
      * 人从浏览器回到这个窗口(`focus`)那一下再问一次登录态:有的家登完不退出(Antigravity 的 `agy`,#6335),
      * 退出是它从前唯一会触发重读的事件。只挂事件,❌ 轮询。从「已登录」开始的那一趟(换账号)不挂 ——
@@ -267,58 +295,94 @@ function LinkSignIn({
       bindingRef.current?.refreshStatus?.();
     };
     window.addEventListener('focus', onFocus);
-    void AcpAuthLoginBinding.create({
-      connectionId,
-      providerId,
-      methodId,
-      program,
-      // #6264 别的机器:在那台机器上跑这家不靠回跳的那种登录。
-      ...(remoteDeviceId ? { machine: remoteDeviceId, headless: true } : {}),
-    }).then(
-      (binding) => {
-        if (disposed) {
-          binding.dispose();
-          return;
-        }
-        bindingRef.current = binding;
-        binding.resize(LOGIN_COLS, LOGIN_ROWS);
-        // 挂载这一刻的登录态是**登录前**的读数,❌ 当成本次的结果(判据与为什么见 `login-success.ts`)。
-        const progress = { sawInitialReading: false };
-        stop = binding.status.follow((current) => {
-          startedSignedOut ??= rereadOnReturn(current);
-          if (loginAttemptSucceeded(current, progress)) {
-            // 凭据已落地 ⇒ 这一趟的进程可以收掉(登完不退出的家不收就一直挂着)。
+    const startup = (async () => {
+      if (item) {
+        // Wait for the old mode/provider to finish cleanup before reusing the host's callback port.
+        await previous;
+        if (disposed) return;
+        target = await item.prepare();
+        if (disposed) return;
+      }
+      const binding = await AcpAuthLoginBinding.create({
+        connectionId: target?.connectionId ?? connectionId,
+        providerId,
+        methodId,
+        program,
+        ...(remoteDeviceId ? { machine: remoteDeviceId } : {}),
+        ...(remoteDeviceId || inlineMode === 'device' ? { headless: true } : {}),
+        ...(item ? { manualBrowser: true } : {}),
+      });
+      started = true;
+      if (disposed) {
+        binding.dispose(!item);
+        return;
+      }
+      bindingRef.current = binding;
+      binding.resize(LOGIN_COLS, LOGIN_ROWS);
+      // The first snapshot can be the auth reading from before this attempt.
+      const progress = { sawInitialReading: false };
+      stop = binding.status.follow((current) => {
+        if (disposed || settlement) return;
+        startedSignedOut ??= rereadOnReturn(current);
+        if (loginAttemptSucceeded(current, progress) &&
+          (current.login?.transport !== 'acp-authenticate' || current.login.outcome?.kind === 'succeeded')) {
+          if (!item) {
             binding.dispose(true);
             bindingRef.current = null;
             onSuccessRef.current();
             return;
           }
-          progress.sawInitialReading = true;
-          const pending = pendingUrlToOpen(current, handled);
-          if (pending) {
-            handled.add(pending.id);
-            setLink(pending.url);
-            binding.markUrlHandled(pending.id);
+          setConfirming(true);
+          void settle(true);
+          return;
+        }
+        progress.sawInitialReading = true;
+        const pending = pendingUrlToOpen(current, handled);
+        if (pending) {
+          handled.add(pending.id);
+          setLink(pending.url);
+          binding.markUrlHandled(pending.id);
+        }
+        setState(current);
+      });
+    })().catch((error: unknown) => {
+      rendererLogger('settings/agent-sign-in').warn({ error, providerId }, 'login start failed');
+      if (!disposed) setStartFailed(true);
+    });
+
+    const settle = (confirm: boolean) => {
+      settlement ??= (async () => {
+        await startup;
+        if (confirm) {
+          try {
+            await target?.confirm();
+            if (!disposed) onSuccessRef.current();
+            return;
+          } catch (error) {
+            rendererLogger('settings/subscriptions').warn({ error, providerId }, 'sign-in could not be confirmed');
+            if (!disposed) {
+              setConfirming(false);
+              setStartFailed(true);
+            }
           }
-          setState(current);
-        });
-      },
-      (error: unknown) => {
-        // 起不来是宿主那头的故障,原文进日志;界面只说「没有登录成功」并给「重试」。
-        rendererLogger('settings/agent-sign-in').warn({ error, providerId }, 'login start failed');
-        if (!disposed) setStartFailed(true);
-      }
-    );
+        }
+        await target?.cancel(started);
+      })().catch(error => {
+        rendererLogger('settings/subscriptions').warn({ error, providerId }, 'sign-in cleanup failed');
+      }).finally(() => lease?.resolve());
+      return settlement;
+    };
+    if (item) stopInline.current = () => { void settle(false); };
     return () => {
       disposed = true;
       stop?.();
       window.removeEventListener('focus', onFocus);
-      // 关窗取消不取消,判据在 `cancelsLoginOnClose`:本机 ❌ 取消(设备码流程要人离开窗口去授权,
-      // 厂商的 `<cli> login` 得活着才收得到);别的机器取消(窗口没了就再没人盯着那台机器上的登录命令)。
-      bindingRef.current?.dispose(cancelsLoginOnClose({ remote: !!remoteDeviceId }));
+      bindingRef.current?.dispose(!item && cancelsLoginOnClose({ remote: !!remoteDeviceId }));
       bindingRef.current = null;
+      if (item) void settle(false);
+      stopInline.current = null;
     };
-  }, [attempt, connectionId, methodId, program, providerId, remoteDeviceId]);
+  }, [attempt, connectionId, inlineMode, methodId, program, providerId, remoteDeviceId]);
 
   const login = state?.login ?? null;
   const exit = login?.exit ?? null;
@@ -331,20 +395,23 @@ function LinkSignIn({
 
   const prompts = login?.inputPromptCount ?? 0;
   const askingAgain = submittedAt !== null && login?.awaitingInput === true && prompts > submittedAt;
-  const failed = startFailed || (exit !== null && (!exitedCleanly || exitGraceOver));
+  const failed = startFailed || login?.outcome?.kind === 'failed' || (exit !== null && (!exitedCleanly || exitGraceOver));
+  useEffect(() => {
+    if (failed) stopInline.current?.();
+  }, [failed]);
   // 登录命令自己打出来的最后几行是给人看的原话(厂商写给用户的),不是我们的内部异常。
   const failure = !startFailed && failed ? exit?.tail || null : null;
   const signInPhase = (): SignInLinkPhase => {
     if (failed) return 'failed';
-    if (exit || (submittedAt !== null && !askingAgain)) return 'verifying';
+    if (confirming || exit || login?.outcome?.kind === 'succeeded' || (submittedAt !== null && !askingAgain)) return 'verifying';
     return login && (link || login.userCode) ? 'waiting' : 'starting';
   };
   // 宿主读得出「在不在要码」(新版本)⇒ 只在它要的时候开;读不出(老版本的机器)⇒ 留手动入口。
-  const signInCode = (): SignInCodeEntry | null => login && !failed
+  const signInCode = (): SignInCodeEntry | null => login && login.transport !== 'acp-authenticate' && !failed
     ? {
-        open: login.awaitingInput === true || revealed,
+        open: (inlineMode === 'code' && !!link) || login.awaitingInput === true || revealed,
         rejected: askingAgain,
-        canReveal: login.awaitingInput === undefined || returned,
+        canReveal: inlineMode === 'callback' || login.awaitingInput === undefined || returned,
         kind: login.inputKind ?? 'code',
         onReveal: () => setRevealed(true),
         onSubmit: (code) => {
@@ -375,6 +442,10 @@ function LinkSignIn({
         </Button>}
       </DialogFooter>
   );
+  if (inline) {
+    return <SubscriptionAuthPanel phase={signInPhase()} link={link} userCode={login?.userCode}
+      codeEntry={signInCode()} mode={inline.mode} onClose={onClose} onCancel={inline.onCancel} onRetry={inline.onRetry} />;
+  }
   return (
     <>
       <DialogHeader>

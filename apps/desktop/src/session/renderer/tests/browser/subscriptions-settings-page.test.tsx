@@ -1,16 +1,18 @@
+import { StrictMode } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import { until, untilStable } from '../../../../../../../tests/support/awaitCondition';
 import { SessionSettingsContent } from '@renderer/features/settings/components/SettingsPage';
 import { CustomModelsGroup } from '@/components/settings/CustomModelsGroup';
+
 import { GuguSubscriptionRow } from '@renderer/features/settings/subscriptions/GuguSubscriptionRow';
 import { UiPortalContainerProvider } from '@gugu/session-ui/react/primitives';
 import { SessionLocalizationProvider } from '@renderer/localization/localization-provider';
 import { QueryClientProvider } from '@tanstack/react-query';
 import { followRendererSession, queryClient } from '@/lib/replica';
 import { setLocalePreference } from '@/i18n';
-import type { AgentHomeScan, HarnessConnection } from '@gugu/session-core/workspace-server/agent-config';
+import type { AgentHomeScan, AuthStatusModelState, HarnessConnection } from '@gugu/session-core/workspace-server/agent-config';
 import { modalStore } from '@renderer/lib/modal/modal-store';
 import '@/styles/tokens.css';
 import '@renderer/index.css';
@@ -39,7 +41,7 @@ vi.mock('@renderer/lib/ipc', async (importOriginal) => {
   const answers: Record<string, (...args: never[]) => Promise<unknown>> = {
     listManagement: async () => [
       CLAUDE,
-      ...(control.codex ? [{ id: 'codex', name: 'Codex', reading: 'installed', status: 'available', capabilities: CLAUDE.capabilities }] : []),
+      ...(control.codex ? [{ id: 'codex', name: 'Codex', reading: 'installed', status: 'available', capabilities: { auth: { ...CLAUDE.capabilities.auth, methods: [{ kind: 'cli-login', id: 'codex-login', name: 'Codex', args: ['login'], headlessArgs: ['login', '--device-auth'] }] } } }] : []),
       ...(control.others ? [KIMI, PI] : []),
       ...(control.detectedPlan ? [{ id: 'copilot', name: 'Copilot', reading: 'installed', status: 'available', capabilities: { ...CLAUDE.capabilities, subscription: true } }] : []),
       ...(control.keyed ? [QWEN, KIRO, MIMO] : []),
@@ -119,11 +121,58 @@ const control = vi.hoisted(() => ({
   nativePayer: undefined as 'api-key' | 'custom-endpoint' | undefined,
   /** Signed in with no account name and no plan reader (CodeBuddy, Kimi): the plan reading is a bare `unknown`. */
   bareLogin: false,
+  signInFixture: false,
+  nextAttempt: 0,
+  starts: [] as { providerId: string; connectionId: string; methodId: string; program?: string; headless?: boolean; manualBrowser?: boolean }[],
+  endedAttempts: [] as string[],
+  drafts: new Map<string, { providerId: string; connection: HarnessConnection; authenticated: boolean }>(),
+  authListeners: new Map<string, (state: AuthStatusModelState) => void>(),
+  clipboard: [] as string[],
+  externalOpens: [] as string[],
+  inputs: [] as string[],
+  createHold: null as Promise<void> | null,
+
 }));
 
 function connectionsOf(providerId: string | undefined): HarnessConnection[] {
   return (providerId && control.connectionsByProvider[providerId]) || control.connections;
 }
+
+vi.mock('@renderer/lib/open-web-link', async importOriginal => ({
+  ...(await importOriginal<typeof import('@renderer/lib/open-web-link')>()),
+  copyExternalLink: async (url: string) => { control.clipboard.push(url); return true; },
+  openExternalLinkInBrowser: (url: string) => { control.externalOpens.push(url); },
+}));
+
+vi.mock('@renderer/lib/acp/auth-login-binding', () => ({
+  AcpAuthLoginBinding: {
+    create: async (input: (typeof control.starts)[number]) => {
+      control.starts.push(input);
+      const device = input.providerId === 'codex' && input.headless === true;
+      const code = input.providerId === 'claude';
+      const asksForCode = code || input.providerId === 'antigravity';
+      const url = device ? 'https://auth.openai.com/codex/device'
+        : code ? 'https://claude.ai/oauth/authorize?fixture=review'
+          : input.providerId === 'antigravity' ? 'https://accounts.google.com/o/oauth2/v2/auth?fixture=review'
+            : 'https://auth.openai.com/oauth/authorize?fixture=review';
+      return {
+        status: { follow: (listener: (state: AuthStatusModelState) => void) => {
+          control.authListeners.set(input.connectionId, listener);
+          listener({ status: { kind: 'unauthenticated' }, login: {
+            methodId: input.methodId, startedAt: 1, exit: null,
+            transport: code || device || input.providerId === 'antigravity' ? 'terminal' : 'acp-authenticate',
+            pendingUrl: { id: input.connectionId, url }, userCode: device ? 'TEST-1234' : null, awaitingInput: asksForCode,
+          } });
+          return () => control.authListeners.delete(input.connectionId);
+        } },
+        resize: () => {},
+        markUrlHandled: () => {},
+        dispose: () => control.authListeners.delete(input.connectionId),
+        sendInput: (text: string) => control.inputs.push(text),
+      };
+    },
+  },
+}));
 
 vi.mock('@/store/auth', () => ({ useAuth: () => ({ user: { id: 'subscription-test' } }) }));
 vi.mock('@/lib/billing', async importOriginal => ({
@@ -151,9 +200,29 @@ vi.mock('@renderer/lib/agent-config/runtime-client', () => ({
       ? { success: false, error: { message: 'Connections offline' } }
       // Copies, as the real host's answer is after IPC: the cache keeps (and in development freezes) what it is handed.
       : { success: true, data: connectionsOf(providerId).map(connection => ({ ...connection })) },
-    refreshAuthStatus: async ({ providerId }: { providerId: string }) => ({ success: true, data: control.signedOut ? { kind: 'unauthenticated', ...(control.expired ? { reason: 'expired' } : {}) } : { kind: 'authenticated', account: 'me@example.test', ...(providerId === 'antigravity' ? { credentialKind: 'subscription' } : {}), ...(control.origin ? { credentialSource: control.origin } : {}) } }),
+    refreshAuthStatus: async ({ providerId, connectionId }: { providerId: string; connectionId?: string }) => {
+      const draft = connectionId && control.drafts.get(connectionId);
+      if (draft) {
+        if (draft.authenticated && !connectionsOf(providerId).some(connection => connection.id === draft.connection.id)) connectionsOf(providerId).push(draft.connection);
+        return { success: true, data: { kind: draft.authenticated ? 'authenticated' : 'unauthenticated' } };
+      }
+      return { success: true, data: control.signedOut ? { kind: 'unauthenticated', ...(control.expired ? { reason: 'expired' } : {}) } : { kind: 'authenticated', account: 'me@example.test', ...(providerId === 'antigravity' ? { credentialKind: 'subscription' } : {}), ...(control.origin ? { credentialSource: control.origin } : {}) } };
+    },
+    cancelLogin: async ({ connectionId }: { connectionId: string }) => {
+      control.endedAttempts.push(connectionId);
+      const draft = control.drafts.get(connectionId);
+      if (draft?.providerId === 'codex') control.drafts.delete(connectionId);
+      return { success: true };
+    },
     createConnection: async (input: Record<string, unknown>) => {
       control.created = input;
+      if (control.signInFixture) {
+        if (control.createHold) await control.createHold;
+        const connection: HarnessConnection = { id: `attempt-${++control.nextAttempt}`, kind: 'account',
+          name: input.providerId === 'codex' ? 'Codex 2' : 'Claude 2', current: false };
+        control.drafts.set(connection.id, { providerId: input.providerId as string, connection, authenticated: false });
+        return { success: true, data: connection };
+      }
       if (input.reauthenticateConnectionId) {
         const draft: HarnessConnection = { id: 'codex-reauth-attempt', kind: 'account', name: 'Saved plan', current: false };
         return { success: true, data: draft };
@@ -176,8 +245,10 @@ vi.mock('@renderer/lib/agent-config/runtime-client', () => ({
     listConnectionModels: async () => ({ success: true, data: { kind: 'listed', models: ['qwen3-coder-plus', 'qwen3-max'] } }),
     removeConnection: async ({ providerId, connectionId }: { providerId?: string; connectionId: string }) => {
       control.removed.push(connectionId);
+      control.drafts.delete(connectionId);
       const list = connectionsOf(providerId);
-      list.splice(list.findIndex(c => c.id === connectionId), 1);
+      const index = list.findIndex(c => c.id === connectionId);
+      if (index !== -1) list.splice(index, 1);
       return { success: true };
     },
     selectConnection: async ({ providerId, connectionId, stopBusySessions }: { providerId?: string; connectionId: string; stopBusySessions?: boolean }) => {
@@ -261,6 +332,16 @@ beforeEach(() => {
   control.progressListeners.clear();
   control.usageByConnection = {};
   control.connectionsError = false;
+  control.signInFixture = false;
+  control.nextAttempt = 0;
+  control.starts = [];
+  control.authListeners.clear();
+  control.drafts.clear();
+  control.clipboard = [];
+  control.externalOpens = [];
+  control.inputs = [];
+  control.endedAttempts = [];
+  control.createHold = null;
   control.keyed = false;
   control.connectionsByProvider = {};
   control.connections = [{ id: 'native', kind: 'native', name: '', current: true }];
@@ -373,6 +454,110 @@ it.each(['claude', 'codex'].flatMap(provider => [{ provider, expired: true }, { 
 function ModelsFixture() {
   return <QueryClientProvider client={queryClient}><SessionLocalizationProvider><UiPortalContainerProvider value={layer}><CustomModelsGroup /></UiPortalContainerProvider></SessionLocalizationProvider></QueryClientProvider>;
 }
+
+function enableAuthorizationFixture() {
+  control.signInFixture = true;
+  control.codex = true;
+  control.antigravity = true;
+  control.connectionsByProvider.claude = [];
+  control.connectionsByProvider.antigravity = [];
+  control.connectionsByProvider.codex = [{ id: 'existing-codex', kind: 'account', name: 'Codex 1', current: true }];
+}
+
+function finishFixtureAuthorization() {
+  const last = control.starts.at(-1)!;
+  control.drafts.get(last.connectionId)!.authenticated = true;
+  control.authListeners.get(last.connectionId)!({ status: { kind: 'authenticated' }, login: null });
+}
+
+it('adds Claude in the same dialog, verifies the code and renames the saved account', async () => {
+  enableAuthorizationFixture();
+  await setLocalePreference('zh-CN');
+  root.render(<StrictMode><ModelsFixture /></StrictMode>);
+  await userEvent.click(page.getByTestId('coding-plan-add'));
+  const link = page.getByTestId('subscription-authorization-url');
+  await expect.element(link).toHaveTextContent('https://claude.ai/oauth/authorize?fixture=review');
+  expect(document.querySelectorAll('[role="dialog"]')).toHaveLength(1);
+  expect(control.starts).toHaveLength(1);
+  expect(control.externalOpens).toEqual([]);
+  expect(host.querySelector('[data-subscription-model^="claude:"]')).toBeNull();
+  await userEvent.click(page.getByTestId('agent-sign-in-copy-link'));
+  expect(control.clipboard).toEqual(['https://claude.ai/oauth/authorize?fixture=review']);
+  await userEvent.click(page.getByTestId('agent-sign-in-open-page'));
+  expect(control.externalOpens).toEqual(control.clipboard);
+  const input = page.getByTestId('agent-sign-in-code-input');
+  await userEvent.fill(input, 'fixture-code');
+  await userEvent.keyboard('{Enter}');
+  expect(control.inputs).toEqual(['fixture-code\r']);
+  finishFixtureAuthorization();
+  await expect.element(page.getByRole('dialog', { name: '添加套餐' })).not.toBeInTheDocument();
+  await userEvent.click(page.getByRole('button', { name: '重命名 Claude 2' }));
+  await userEvent.fill(page.getByRole('textbox', { name: '重命名' }), 'Claude 工作');
+  await userEvent.keyboard('{Enter}');
+  await expect.element(page.getByRole('button', { name: '重命名 Claude 工作' })).toBeVisible();
+  expect(control.renamed).toEqual([{ providerId: 'claude', connectionId: 'attempt-1', name: 'Claude 工作' }]);
+});
+
+it('switches Codex from device to local browser and cancels each previous attempt before starting the next', async () => {
+  enableAuthorizationFixture();
+  root.render(<ModelsFixture />);
+  await userEvent.click(page.getByTestId('coding-plan-add'));
+  await expect.element(page.getByTestId('subscription-authorization-url')).toBeVisible();
+  await userEvent.click(page.getByTestId('custom-model-provider'));
+  await userEvent.click(page.getByRole('option', { name: 'ChatGPT subscription' }));
+  await expect.element(page.getByTestId('agent-sign-in-user-code')).toHaveTextContent('TEST-1234');
+  expect(control.endedAttempts).toEqual(['attempt-1']);
+  expect(control.removed).toEqual(['attempt-1']);
+  await userEvent.click(page.getByTestId('subscription-copy-device-code'));
+  expect(control.clipboard).toEqual(['TEST-1234']);
+  expect(control.starts.at(-1)).toMatchObject({ providerId: 'codex', methodId: 'codex-login', connectionId: 'attempt-2', headless: true, manualBrowser: true });
+  await userEvent.click(page.getByRole('radio', { name: 'Browser (local callback)' }));
+  await expect.element(page.getByTestId('subscription-authorization-url')).toHaveTextContent('https://auth.openai.com/oauth/authorize?fixture=review');
+  expect(control.endedAttempts).toEqual(['attempt-1', 'attempt-2']);
+  expect(control.starts.at(-1)).toMatchObject({ providerId: 'codex', connectionId: 'attempt-3', manualBrowser: true });
+  expect(control.starts.at(-1)?.headless).toBeUndefined();
+  expect(control.externalOpens).toEqual([]);
+  expect(page.getByTestId('agent-sign-in-user-code').query()).toBeNull();
+  finishFixtureAuthorization();
+  await expect.element(page.getByRole('dialog', { name: 'Add plan' })).not.toBeInTheDocument();
+  await expect.element(page.getByRole('button', { name: 'Rename Codex 2' })).toBeVisible();
+  expect(control.connectionsByProvider.codex.map(({ id }) => id)).toEqual(['existing-codex', 'attempt-3']);
+});
+
+it('cancels a draft after closing while the host is still creating it', async () => {
+  enableAuthorizationFixture();
+  const creation = Promise.withResolvers<void>();
+  control.createHold = creation.promise;
+  root.render(<ModelsFixture />);
+  await userEvent.click(page.getByTestId('coding-plan-add'));
+  await until('the create request reaches the host', () => !!control.created);
+  await userEvent.keyboard('{Escape}');
+  await expect.element(page.getByRole('dialog', { name: 'Add plan' })).not.toBeInTheDocument();
+  creation.resolve();
+  await until('the late draft was removed', () => control.removed.includes('attempt-1'));
+  expect(control.starts).toEqual([]);
+  expect(control.connectionsByProvider.claude).toEqual([]);
+});
+
+it('cancels and retries in place without listing an unfinished Antigravity connection', async () => {
+  enableAuthorizationFixture();
+  root.render(<ModelsFixture />);
+  await userEvent.click(page.getByTestId('coding-plan-add'));
+  await expect.element(page.getByTestId('subscription-authorization-url')).toBeVisible();
+  await userEvent.click(page.getByTestId('custom-model-provider'));
+  await userEvent.click(page.getByRole('option', { name: 'Antigravity' }));
+  await expect.element(page.getByTestId('subscription-authorization-url')).toHaveTextContent('https://accounts.google.com/o/oauth2/v2/auth?fixture=review');
+  expect(control.starts.at(-1)?.program).toBe('antigravity-cli');
+  await expect.element(page.getByTestId('agent-sign-in-code-input')).toBeVisible();
+  const dialog = page.getByRole('dialog', { name: 'Add plan' });
+  await userEvent.click(dialog.getByRole('button', { name: 'Cancel sign-in' }));
+  await expect.element(dialog.getByRole('alert')).toBeVisible();
+  await until('the unfinished connection was removed', () => control.removed.includes('attempt-2'));
+  expect(control.connectionsByProvider.antigravity).toEqual([]);
+  await userEvent.click(dialog.getByRole('button', { name: 'Try again' }));
+  await expect.element(page.getByTestId('subscription-authorization-url')).toBeVisible();
+  expect(control.starts.at(-1)?.connectionId).toBe('attempt-3');
+});
 
 it('shows both saved Codex subscriptions while the native CLI plan is still loading', async () => {
   control.codex = true;

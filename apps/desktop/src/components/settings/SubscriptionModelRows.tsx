@@ -12,7 +12,6 @@ import { InlineConnectionName } from './InlineConnectionName';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 import { useConnectionDetails } from '@renderer/features/settings/subscriptions/listed-connections';
 import { useAgentAuthStatus } from '@renderer/lib/stores/use-agent-auth-status';
-import { errorText } from '@renderer/features/settings/subscriptions/subscription-queries';
 import { refreshFailure } from '@/lib/replica';
 import { SubscriptionModelQuota } from './SubscriptionModelQuota';
 
@@ -80,29 +79,4 @@ function SubscriptionModelRow({ agent, machine, connection, busy, onSignIn, onRe
     if (plan?.plan) return plan.plan.toLowerCase().includes(brand.toLowerCase()) ? plan.plan : `${brand} ${plan.plan}`;
     return translate(provider === 'claude' ? 'customModels.claudeAccount' : 'customModels.codexAccount');
   }
-}
-
-export function SubscriptionAccountField({ agent, machine, connectionId, creating, failure, onLogin, onSave, onCancel }: {
-  agent: AgentPayload; machine: string | null; connectionId?: string; creating: boolean; failure: string | null;
-  onLogin: () => void; onSave: () => void; onCancel: () => void;
-}) {
-  const { translate } = useSessionMessages();
-  const details = useConnectionDetails(machine, agent.id, connectionId);
-  const pending = Boolean(connectionId) && details.state === 'unknown';
-  const failed = connectionId && refreshFailure(details);
-  const account = details.state === 'value' && details.value.status.kind === 'authenticated' ? details.value.status : undefined;
-  return <div className="subscription-connection-form">
-    <label>{translate('customModels.account')}<span className="flex items-center gap-2">
-      <input className="h-9 min-w-0 flex-1 rounded-md border bg-muted px-3 text-sm" readOnly aria-label={translate('customModels.account')}
-        value={account ? account.account || translate('subscriptions.connections.account') : translate('customModels.notSignedIn')} />
-      <Button type="button" variant="outline" size="sm" disabled={creating || pending} onClick={onLogin}>{translate('subscriptions.connections.signIn')}</Button>
-    </span></label>
-    {failure && <SettingsNote tone="danger" role="alert">{failure}</SettingsNote>}
-    {failed && <SettingsNote tone="danger" role="alert">{errorText(failed)}</SettingsNote>}
-    {pending && <Unknown className="h-3 w-32" />}
-    <div className="flex justify-end gap-2 pt-2">
-      <Button type="button" variant="outline" disabled={creating} onClick={onCancel}>{translate('common.cancel')}</Button>
-      <Button type="button" data-testid="subscription-model-save" disabled={!account || creating} onClick={onSave}>{translate('common.save')}</Button>
-    </div>
-  </div>;
 }
