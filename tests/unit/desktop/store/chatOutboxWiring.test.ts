@@ -695,18 +695,18 @@ it('keeps a refused nonfriend DM failed and puts its cause in the existing offsc
 it('a file sent read-only keeps read_only in its durable commit and sends it with the commit', async () => {
   vi.spyOn(attachmentEndpoint, 'attachmentsEndpoint').mockResolvedValue(endpoint)
   let answer!: () => void
-  const committed = vi.spyOn(attachmentsApi, 'commitAttachment').mockImplementation(async (_endpoint, args) => {
+  const committed = vi.spyOn(attachmentEndpoint, 'commitCloudChatAttachment').mockImplementation(async (_endpoint, args) => {
     await new Promise<void>((resolve) => { answer = resolve })
     return { ...persistedMessage(args.message_id), content_type: 'attachment', file_item_id: 'item-read-only' }
   })
   const f = wiringHarness('read-only-1')
   const row = { ...optimisticMessage('read-only-1'), content_type: 'attachment' as const }
   await f.wiring.stageAttachment(row)
-  await f.wiring.commitAttachment(row, { staging_key: 'staged', sha256: 'ab'.repeat(32), size_bytes: 5 }, nativeCommit('read-only-1', 'deck.pdf', { read_only: true }))
+  await f.wiring.commitAttachment(row, { sha256: 'ab'.repeat(32), size_bytes: 5 }, nativeCommit('read-only-1', 'deck.pdf', { read_only: true }))
   await vi.waitFor(() => expect(committed).toHaveBeenCalledOnce())
-  expect(committed.mock.calls[0]![1]).toMatchObject({ message_id: 'read-only-1', staging_key: 'staged', read_only: true })
+  expect(committed.mock.calls[0]![1]).toMatchObject({ message_id: 'read-only-1', sha256: 'ab'.repeat(32), read_only: true })
   expect(outboxRows()).toEqual([expect.objectContaining({ clientMessageId: 'read-only-1',
-    operation: { kind: 'attachment', commit: expect.objectContaining({ staging_key: 'staged', read_only: true }) } })])
+    operation: { kind: 'attachment', commit: expect.objectContaining({ sha256: 'ab'.repeat(32), read_only: true }) } })])
   answer()
   await vi.waitFor(() => expect(f.appendMessage).toHaveBeenCalledWith(expect.objectContaining({ id: 'read-only-1', seq: 42 })))
   f.wiring.dispose()
