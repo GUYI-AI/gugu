@@ -294,6 +294,22 @@ it('a first turn with files: the session is made with none, its files go into it
   expect(fixture.created.mock.calls[0]![2]).toMatchObject({ id: 'first-input', text: '' })
 })
 
+it('in a group, files with no words: the agent is born in that group, so they go into its folder, ❌ the agent\'s DM', async () => {
+  const sheet = await mount('dark', true)
+  const file = new File(['group bytes'], 'brief.txt', { type: 'text/plain' })
+  // The sheet is drawn over the page (a portal), not in the page's host.
+  const picker = sheet.querySelector<HTMLInputElement>('input[type="file"]')!
+  const selection = new DataTransfer(); selection.items.add(file); picker.files = selection.files
+  picker.dispatchEvent(new Event('change', { bubbles: true }))
+  await until('the sheet staged the file', () => !!sheet.querySelector('[data-slot="composer-attachment"]'))
+  await until('the sheet can send', () => sheet.querySelector<HTMLButtonElement>('[data-phone-send]')?.disabled === false)
+  await page.elementLocator(sheet.querySelector<HTMLElement>('[data-phone-send]')!).click()
+  await until('the first turn was sent', () => fixture.created.mock.calls.length === 1)
+  expect(fixture.place.mock.calls).toEqual([[file, { chatId: group.chatId, owner: fixture.owner }]])
+  expect(fixture.chat).not.toHaveBeenCalled()
+  expect(fixture.enqueue).toHaveBeenCalledExactlyOnceWith({ deviceId: fixture.device.device_id, sessionId: created.conversationId, text: links(file) })
+})
+
 async function chooseBoth(first: File, second: File) {
   await choose(first); await choose(second)
   await until('both files staged', () => host!.querySelectorAll('[data-slot="composer-attachment"]').length === 2)
