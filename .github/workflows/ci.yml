@@ -1,4 +1,4 @@
-name: TypeScript cache hosted diagnostic
+name: TypeScript checker parallelism diagnostic
 on:
   workflow_dispatch:
 permissions:
@@ -8,94 +8,46 @@ jobs:
   measure:
     if: github.repository == 'GUYI-AI/gugu' && github.ref == 'refs/heads/ci/tsgo-hosted-diagnostic'
     runs-on: ubuntu-24.04
-    timeout-minutes: 12
+    timeout-minutes: 15
     strategy:
       fail-fast: false
       max-parallel: 2
       matrix:
-        scenario: [quota, publication, subscriptions]
+        trial: [1, 2, 3]
     env:
       CI: 'true'
-      SCENARIO: ${{ matrix.scenario }}
-      SMALL_BASE: 4ceb3b7c0c9f4c3659d644defa666dceb82edcc1
-      SMALL_TIP: 8d8d7cac2fe080d0be79b010feecf3116187f966
-      LARGE_BASE: 84866b32ad750092e7fdaf66107151bbc181bace
+      TRIAL: ${{ matrix.trial }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: 8d8d7cac2fe080d0be79b010feecf3116187f966
       - uses: ./.github/actions/setup-community
         with:
           electron: 'false'
           native-pnpm: 'true'
           save-cache: 'false'
-      - name: Install exact test snapshots
-        id: prepare
+      - name: Measure full typecheck across parallelism settings
         run: |
-          du -sh node_modules
+          git rev-parse HEAD
           node --version
+          pnpm --version
           pnpm exec tsgo --version
-          nproc
-          free -h
-          cp .github/actions/typecheck/action.yml "$RUNNER_TEMP/typecheck-action.yml"
-          base="$SMALL_BASE"
-          tip="$SMALL_TIP"
-          case "$SCENARIO" in
-            large)
-              base="$LARGE_BASE"
-              tip="$SMALL_BASE"
-              ;;
-            subscriptions)
-              base=d30e7f1a1bbe7f75e9a1aab939c0ab892714d46f
-              tip=fade1936e69bf112a39917284b33398892e72175
-              ;;
-            quota)
-              base=98ca2adb188a786cee97b5f190903241de2ac1f2
-              tip=0c1383f4e7f11792034d73a7f831d7e81d5c47bc
-              ;;
-            publication)
-              base=12c61323d3e9c1d9b8c554931bdb1bfe91f3b8d9
-              tip=76860bc64bbc0ea8003b580aeaa3b01e86a21a2f
-              ;;
+          help="$RUNNER_TEMP/tsgo-help"
+          pnpm exec tsgo --help --all > "$help"
+          grep -A1 '^--checkers$' "$help"
+          printf 'logical_cpus=%s GOMAXPROCS=%s\n' "$(nproc)" "${GOMAXPROCS:-unset}"
+          lscpu | grep -E '^Model name:|^Thread\(s\) per core:'
+          case "$TRIAL" in
+            1) order=(default checkers1 checkers3 go3 checkers2) ;;
+            2) order=(checkers2 go3 checkers3 checkers1 default) ;;
+            3) order=(checkers3 checkers2 default checkers1 go3) ;;
           esac
-          git fetch --no-tags --depth=1 origin "$base" "$tip"
-          git diff --shortstat "$base" "$tip"
-          git diff --exit-code "$base" "$tip" -- pnpm-lock.yaml pnpm-workspace.yaml .node-version tsconfig.json
-          if [[ "$SCENARIO" != miss ]]; then
-            git switch --detach "$base"
-            mkdir -p "$RUNNER_TEMP/gugu-typecheck"
-            /usr/bin/time -f 'seed wall_seconds=%e cpu_user_seconds=%U cpu_sys_seconds=%S peak_rss_kib=%M exit=%x' \
-              pnpm typecheck --incremental --tsBuildInfoFile "$RUNNER_TEMP/gugu-typecheck/tsconfig.tsbuildinfo"
-            cp "$RUNNER_TEMP/gugu-typecheck/tsconfig.tsbuildinfo" "$RUNNER_TEMP/seed.tsbuildinfo"
-            stat -c 'seed_bytes=%s' "$RUNNER_TEMP/seed.tsbuildinfo"
-          fi
-          git switch --detach "$tip"
-          mkdir -p .github/actions/typecheck
-          cp "$RUNNER_TEMP/typecheck-action.yml" .github/actions/typecheck/action.yml
-          echo "tree=$(git rev-parse HEAD^{tree})" >> "$GITHUB_OUTPUT"
-          echo "base-tree=$(git rev-parse "$base^{tree}")" >> "$GITHUB_OUTPUT"
-      - name: Measure full control on the same target
-        if: matrix.scenario != 'miss'
-        run: |
-          /usr/bin/time -f 'control wall_seconds=%e cpu_user_seconds=%U cpu_sys_seconds=%S peak_rss_kib=%M exit=%x' pnpm typecheck
-      - name: Measure the production typecheck action
-        uses: ./.github/actions/typecheck
-        with:
-          source-tree: ${{ steps.prepare.outputs.tree }}
-          base-tree: ${{ steps.prepare.outputs.base-tree }}
-      - name: Restore seed and add a genuine type mismatch
-        if: matrix.scenario == 'small'
-        run: |
-          cp "$RUNNER_TEMP/seed.tsbuildinfo" "$RUNNER_TEMP/gugu-typecheck/tsconfig.tsbuildinfo"
-          printf '\nexport const ciTypecheckCacheProbe: string = 42\n' >> scripts/checks/arch-ratchet.mts
-      - name: A restored seed must reject the type mismatch
-        if: matrix.scenario == 'small'
-        id: reject
-        continue-on-error: true
-        uses: ./.github/actions/typecheck
-        with:
-          source-tree: ${{ steps.prepare.outputs.tree }}
-          base-tree: ${{ steps.prepare.outputs.base-tree }}
-      - name: Assert that the warm check failed
-        if: matrix.scenario == 'small'
-        env:
-          RESULT: ${{ steps.reject.outcome }}
-        run: test "$RESULT" = failure
+          for setting in "${order[@]}"; do
+            args=()
+            command=(pnpm typecheck)
+            case "$setting" in
+              checkers*) args=(--checkers "${setting#checkers}") ;;
+              go3) command=(env GOMAXPROCS=3 pnpm typecheck) ;;
+            esac
+            /usr/bin/time -f "tsgo-parallel trial=$TRIAL setting=$setting wall_s=%e user_s=%U sys_s=%S rss_kib=%M exit=%x" "${command[@]}" "${args[@]}"
+          done
