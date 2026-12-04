@@ -1,5 +1,5 @@
 {
   "repository": "GUYI-AI/gugu-supabase",
-  "ref": "9036aafaea93f0994b9d2ebb18704cb723eb5ac3",
-  "status": "gugu-supabase#518 (account sync batch: agent_presence_changed events, account revision catch-up) is merged into dev. Merge this client into dev only after the backend is deployed to devdb and verified."
+  "ref": "f163bd4e8fa285eb10add7e7397e59e091be9922",
+  "status": "gugu-supabase#559 (folder rules: release 20261205010000_folder_rules) is not merged yet: this ref is that PR's head, for the contract job. Before this client merges, point ref at the merged dev commit, and merge only after the backend is deployed to devdb and verified."
 }
