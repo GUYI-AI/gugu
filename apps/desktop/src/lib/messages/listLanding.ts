@@ -28,27 +28,25 @@ function rowPlacement(scroller: HTMLElement, messageId: string, index: number): 
 }
 
 /**
- * 盯住一行:它在视口上方时为 true;滚到看得见过一次之后恒为 false(#6530 微信式「↑ 新消息」)。
+ * 盯住一行:它在视口外时给出在上方还是下方;滚到看得见过一次之后恒为 undefined(#6530 微信式「↑ 新消息」)。
  * index = 行在数据里的下标,-1 = 比窗口最早一条还早;null = 还判不了(行还没进窗口)。enabled = 列表已落位显形。
  * resetKey = 列表换滚动容器的那把钥匙(同 useFlowList):换了就改听新容器,否则盯着的是已经卸掉的旧容器,行滚进来也判不到。
- * includeBelow = 点名还在视口下方时也显示同一个入口;普通新消息仍只提示上方。
  */
-export function useRowAboveViewport(scrollerRef: RefObject<HTMLElement | null>, resetKey: string | number | undefined, messageId: string | undefined, index: number | null, enabled: boolean, onSeen?: () => void, includeBelow = false): boolean {
-  const [state, setState] = useState<{ id?: string; above: boolean; seen: boolean }>({ above: false, seen: false })
+export function useRowOffscreen(scrollerRef: RefObject<HTMLElement | null>, resetKey: string | number | undefined, messageId: string | undefined, index: number | null, enabled: boolean, onSeen?: () => void): 'above' | 'below' | undefined {
+  const [state, setState] = useState<{ id?: string; where?: 'above' | 'below'; seen: boolean }>({ seen: false })
   const seen = state.id === messageId && state.seen
   useEffect(() => {
     const scroller = scrollerRef.current
     if (!scroller || !messageId || index === null || !enabled || seen) return
     const place = () => {
       const where = rowPlacement(scroller, messageId, index)
-      const outside = where === 'above' || (includeBelow && where === 'below')
-      setState((s) => (s.id === messageId && (s.seen || (s.above === outside && where !== 'visible')) ? s
-        : { id: messageId, above: outside, seen: where === 'visible' }))
+      setState((s) => (s.id === messageId && (s.seen || s.where === where) ? s
+        : where === 'visible' ? { id: messageId, seen: true } : { id: messageId, where, seen: false }))
       if (where === 'visible') onSeen?.()
     }
     place()
     scroller.addEventListener('scroll', place, { passive: true })
     return () => scroller.removeEventListener('scroll', place)
-  }, [scrollerRef, resetKey, messageId, index, enabled, seen, onSeen, includeBelow])
-  return state.id === messageId && state.above && !seen
+  }, [scrollerRef, resetKey, messageId, index, enabled, seen, onSeen])
+  return state.id === messageId && !seen ? state.where : undefined
 }

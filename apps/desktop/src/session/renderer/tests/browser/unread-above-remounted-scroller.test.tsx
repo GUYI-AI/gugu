@@ -25,9 +25,11 @@ const entryOf = (consume: () => void): CapturedUnreadEntry => ({ chatId: 'group'
 const pill = () => harness!.container.querySelector('[data-unread-above]')
 const scroller = () => harness!.container.querySelector<HTMLElement>('[data-unread-stream-surface="main"]')!
 
-async function present(entry: CapturedUnreadEntry | null, viewVersion: number) {
+const tailNotice = () => harness!.container.querySelector<HTMLElement>('[data-tail-notice]')
+
+async function present(entry: CapturedUnreadEntry | null, viewVersion: number, jumpToUnreadEntry = vi.fn(async () => {})) {
   await renderWithAppProviders(harness!, <div style={{ height: 600, display: 'flex', flexDirection: 'column' }}><ChatAreaPanel /></div>, { chat: {
-    chats: [group], activeChat: group, activeChatId: 'group', messages, unreadEntry: entry, jumpToUnreadEntry: vi.fn(async () => {}),
+    chats: [group], activeChat: group, activeChatId: 'group', messages, unreadEntry: entry, jumpToUnreadEntry,
     messageWindow: { viewVersion, hasNewer: false, hasOlder: false, loading: null, change: 'latest' } as never } })
 }
 
@@ -55,7 +57,7 @@ it.each([390, 1100])('ends the pill when the first unread is scrolled into a rem
 })
 
 
-it('shows arriving mentions below the reading viewport and clears them when seen', async () => {
+it('counts arriving mentions below the reading viewport on the tail notice, which jumps to them, and clears them when seen', async () => {
   await page.viewport(1100, 700)
   harness = createReactHarness()
   await present(null, 1)
@@ -65,11 +67,15 @@ it('shows arriving mentions below the reading viewport and clears them when seen
     const row = scroller().querySelector<HTMLElement>('[data-msg-id="m40"]')?.getBoundingClientRect()
     return !row || row.top >= scroller().getBoundingClientRect().bottom
   })
-  const consume = vi.fn()
+  const consume = vi.fn(), jump = vi.fn(async () => {})
   await present({ chatId: 'group', calls: 3, consume, locator: {
-    message_id: 'm40', message_seq: 40, first_call: { message_id: 'm40', seq: 40 } } }, 1)
-  await until('mentions outside the viewport have the existing pill', () => !!pill())
-  expect(pill()?.textContent).toContain('3')
+    message_id: 'm40', message_seq: 40, first_call: { message_id: 'm40', seq: 40 } } }, 1, jump)
+  // One entry for one batch, its arrow towards the mentions: no 「↑」 pill for calls below.
+  await until('the tail notice counts the mentions below', () => !!tailNotice()?.textContent?.includes('@3'))
+  expect(tailNotice()?.textContent).toMatch(/↓$/)
+  expect(pill()).toBeNull()
+  tailNotice()!.click()
+  expect(jump).toHaveBeenCalledTimes(1)
   expect(consume).not.toHaveBeenCalled()
   await until('scrolling down brings the mention on screen', () => {
     const row = scroller().querySelector<HTMLElement>('[data-msg-id="m40"]')?.getBoundingClientRect(), view = scroller().getBoundingClientRect()
@@ -77,5 +83,6 @@ it('shows arriving mentions below the reading viewport and clears them when seen
     scroller().scrollTop += 150
     return false
   })
-  await until('seeing the mention consumes the pill', () => !pill() && consume.mock.calls.length > 0)
+  await until('seeing the mention clears its count', () => !tailNotice()?.textContent?.includes('@3') && consume.mock.calls.length > 0)
+  expect(pill()).toBeNull()
 })
