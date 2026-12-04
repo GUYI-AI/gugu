@@ -164,7 +164,7 @@ async function ensureCatalog(
   const running = inFlight.get(key);
   if (running) return running;
 
-  const session: Promise<HarnessCatalogState> = (async (): Promise<HarnessCatalogState> => {
+  const session = (async (): Promise<HarnessCatalogState> => {
     // @@@catalog-probe-no-spin (#7649):抛出也要缓存终态,否则 lookup 永远返回 unknown 并反复探测。
     // 原因码由界面按当前语言呈现,异常细节只进日志。
     let state: HarnessCatalogState;
@@ -183,7 +183,8 @@ async function ensureCatalog(
       };
     }
     const all = await loadAll();
-    if (invalidated.has(session)) return { kind: 'unknown' };
+    const probe = inFlight.get(key);
+    if (probe && invalidated.has(probe)) return { kind: 'unknown' };
     const next = { ...all, [key]: { state, inputsHash, probedAt: Date.now() } };
     memory = next;
     // 落盘失败不该让这次探测作废 —— 内存里已经有结果，界面照常用。
