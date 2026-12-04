@@ -362,7 +362,7 @@ export default {
     "tourChoiceSkip": "跳过导览",
     "themeTitle": "选一个主题",
     "themeSub": "默认是 GitHub，以后可以在设置 → 界面里随时更换。",
-    "themeSkip": "跳过",
+    "skip": "跳过",
     "themeDone": "完成",
     "back": "上一步",
     "stepCount": "{{current}} / {{total}}",
