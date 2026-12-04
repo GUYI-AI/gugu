@@ -16,7 +16,8 @@ import { HOST_PROMPT_HASH } from '@gugu/session-core/acp/native-prompt';
  */
 type SessionOutlineSender = Pick<DeliveryReadFacts, 'route' | 'from' | 'fromId' | 'fromType' | 'chatKind' | 'sourceLink'>;
 export type SessionOutlineInput = DisplayOutlineInput;
-export type SessionOutlineTurn = { id: string; inputs: SessionOutlineInput[] };
+/** `seq`: the turn's 0-based place in the whole conversation, so a page of the rail can number its ticks from the start. */
+export type SessionOutlineTurn = { id: string; seq: number; inputs: SessionOutlineInput[] };
 export const OUTLINE_PAGE_TURNS = 32;
 export type SessionOutlineCursor = { turnId: string; direction: 'older' | 'newer' };
 export type SessionOutlineRequest = { beforeTurnId: string; cursor?: SessionOutlineCursor };

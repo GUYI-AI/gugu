@@ -8,7 +8,7 @@ const mocks = vi.hoisted(() => ({ getOutlinePage: vi.fn() }));
 vi.mock('@renderer/lib/ipc', () => ({ rpc: { sessions: { getOutlinePage: mocks.getOutlinePage } } }));
 const { resetOutlines, useOutline } = await import('./session-timeline-outline');
 
-const turns = (from: number, to: number) => Array.from({ length: to - from }, (_, index) => ({ id: `t${from + index}`, inputs: [] }));
+const turns = (from: number, to: number) => Array.from({ length: to - from }, (_, index) => ({ id: `t${from + index}`, seq: from + index, inputs: [] }));
 let seen: ReturnType<typeof useOutline>;
 function Probe({ oldest, epoch }: { oldest: string; epoch: number }) {
   seen = useOutline('s1', oldest, true, epoch);

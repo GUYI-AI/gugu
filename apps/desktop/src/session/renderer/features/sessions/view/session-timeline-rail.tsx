@@ -1,5 +1,5 @@
 import { ChevronDown, ChevronUp } from '@/lib/icons';
-import { metadataSeparator } from '@/i18n/format'
+import { formatNumber, metadataSeparator } from '@/i18n/format'
 import { memo, useCallback, useLayoutEffect, useRef, useState } from 'react';
 import { HoverCard } from '@/components/ui/RowHoverCard';
 import { useProbedRef } from '@/lib/overlayOcclusion';
@@ -85,8 +85,11 @@ export function SessionTimelineRail({
   if (!hasTurns) return null;
 
   const paging = Number(Boolean(outline?.page.older)) + Number(Boolean(outline?.page.newer));
-  const stride = turnsPerTick(turns.length, railCapacity(railHeight - paging * ITEM_SIZE));
-  const ticks = ticksFromTurns(turns, stride);
+  const capacity = railCapacity(railHeight - paging * ITEM_SIZE);
+  let stride = turnsPerTick(turns.length, capacity);
+  let ticks = ticksFromTurns(turns, stride, paging > 0);
+  // Keeping the page and the loaded end apart can cost one tick: take the next stride rather than overflow the column.
+  while (ticks.length > capacity && stride < turns.length) ticks = ticksFromTurns(turns, ++stride, true);
   const currentIndex = currentTurnId ? turns.findIndex((turn) => turn.id === currentTurnId) : -1;
 
   return (
@@ -109,7 +112,6 @@ export function SessionTimelineRail({
           from={tick.from}
           to={tick.to}
           delivered={tick.delivered}
-          paged={paging > 0}
           // Read here, every render: a group renamed redraws its tick (the turn object does not change for a rename).
           chat={tick.turn.sender?.kind === 'group' && tick.turn.sender.chatId ? chatDisplayName(tick.turn.sender.chatId) : null}
           index={index}
@@ -142,13 +144,12 @@ function OutlinePageButton({ direction, outline }: { direction: 'older' | 'newer
  * a message arriving redraws the rail, and the turns it draws keep their objects (`useTranscriptTimeline`). What a label
  * reads beyond its props is the language (`useSessionMessages`, which redraws it); a group's name comes in as `chat`.
  */
-const TimelineTick = memo(function TimelineTick({ turn, chat, from, to, delivered, paged, index, isCurrent, width, onHover, onJump }: {
+const TimelineTick = memo(function TimelineTick({ turn, chat, from, to, delivered, index, isCurrent, width, onHover, onJump }: {
   turn: TimelineTurn;
   chat: string | null;
   from: number;
   to: number;
   delivered: boolean;
-  paged: boolean;
   index: number;
   isCurrent: boolean;
   width: number;
@@ -159,7 +160,7 @@ const TimelineTick = memo(function TimelineTick({ turn, chat, from, to, delivere
   const previewRef = useProbedRef<HTMLDivElement>('session-preview-card');
   const spansMany = to > from;
   const label = senderLabel(turn.sender, chat, translate);
-  const range = translate(paged ? 'session.timelinePageTurnRange' : 'session.timelineTurnRange', { from, to });
+  const range = translate('session.timelineTurnRange', { from: formatNumber(from), to: formatNumber(to) });
   // design.md:blue 只表示 live/running/connected/**currently selected**;「这一轮是不是
   // 从别处送进来的」是来源属性,不是活的状态,不该抢那个蓝 —— 2026-09-22 按它改:isCurrent
   // 一件事拿蓝(foreground-info = --live),delivered 只改墨的填充比例(深浅)分来源。

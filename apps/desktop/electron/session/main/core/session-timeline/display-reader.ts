@@ -331,9 +331,9 @@ function finishOutlinePage(
   lookup: Parameters<typeof outlineInputWithReceipt>[1],
 ): SessionOutlinePage {
   if (!entries.length) return { turns: [] };
-  const turns = entries.flatMap(({ turnId, inputs }) => {
+  const turns = entries.flatMap(({ turnId, seq, inputs }) => {
     const visible = inputs.flatMap(input => outlineInputWithReceipt(input, lookup) ?? []);
-    return visible.length ? [{ id: turnId, inputs: visible }] : [];
+    return visible.length ? [{ id: turnId, seq, inputs: visible }] : [];
   });
   return { turns, ...(older ? { older: entries[0]!.turnId } : {}), ...(newer ? { newer: entries.at(-1)!.turnId } : {}) };
 }
