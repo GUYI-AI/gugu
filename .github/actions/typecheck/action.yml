@@ -4,31 +4,51 @@ inputs:
   source-tree:
     description: Git tree of the checked-out source.
     required: true
+  base-tree:
+    description: Exact base Git tree whose metadata a PR may reuse.
+    required: false
 runs:
   using: composite
   steps:
     - id: paths
       shell: bash
       env:
+        BASE_TREE: ${{ inputs.base-tree }}
+        SOURCE_TREE: ${{ inputs.source-tree }}
+        SEED: ${{ github.event_name == 'push' && github.ref == 'refs/heads/dev' }}
         CACHE_PREFIX: tsgo-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('pnpm-lock.yaml', 'pnpm-workspace.yaml', '.npmrc', '.node-version', 'tsconfig*.json') }}-
       run: |
-        echo "prefix=$CACHE_PREFIX" >> "$GITHUB_OUTPUT"
         echo "file=$RUNNER_TEMP/gugu-typecheck/tsconfig.tsbuildinfo" >> "$GITHUB_OUTPUT"
+        if [[ "$SEED" == true ]]; then
+          tree="$SOURCE_TREE"
+        elif [[ -n "$BASE_TREE" ]]; then
+          # Large invalidations can cost more than a full check. Compare to the exact cached tree.
+          changed=$(git diff --name-only --no-renames -z "$BASE_TREE" "$SOURCE_TREE" -- | tr -cd '\000' | wc -c)
+          if (( changed > 50 )); then
+            echo "Skip typecheck cache: $changed files differ from the base tree"
+            exit 0
+          fi
+          tree="$BASE_TREE"
+        else
+          exit 0
+        fi
+        echo "key=$CACHE_PREFIX$tree" >> "$GITHUB_OUTPUT"
     - id: snapshot
+      if: steps.paths.outputs.key != ''
       uses: actions/cache/restore@v4
       with:
         path: ${{ steps.paths.outputs.file }}
-        key: ${{ steps.paths.outputs.prefix }}${{ inputs.source-tree }}
-        restore-keys: ${{ (github.event_name != 'push' || github.ref != 'refs/heads/dev') && steps.paths.outputs.prefix || '' }}
+        key: ${{ steps.paths.outputs.key }}
     - name: Run pnpm typecheck
       shell: bash
       env:
         BUILD_INFO: ${{ steps.paths.outputs.file }}
+        CACHE_KEY: ${{ steps.paths.outputs.key }}
         SEED: ${{ github.event_name == 'push' && github.ref == 'refs/heads/dev' }}
       run: |
         args=()
         mode=full
-        if [[ "$SEED" == true || -f "$BUILD_INFO" ]]; then
+        if [[ "$SEED" == true || ( -n "$CACHE_KEY" && -f "$BUILD_INFO" ) ]]; then
           mode=incremental
           mkdir -p "$(dirname "$BUILD_INFO")"
           args=(--incremental --tsBuildInfoFile "$BUILD_INFO")
@@ -39,4 +59,4 @@ runs:
       uses: actions/cache/save@v4
       with:
         path: ${{ steps.paths.outputs.file }}
-        key: ${{ steps.paths.outputs.prefix }}${{ inputs.source-tree }}
+        key: ${{ steps.paths.outputs.key }}

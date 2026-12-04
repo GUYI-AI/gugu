@@ -13,7 +13,7 @@ jobs:
       fail-fast: false
       max-parallel: 2
       matrix:
-        scenario: [small, large, miss]
+        scenario: [small, large, miss, subscriptions, voice]
     env:
       CI: 'true'
       SCENARIO: ${{ matrix.scenario }}
@@ -36,13 +36,23 @@ jobs:
           nproc
           free -h
           cp .github/actions/typecheck/action.yml "$RUNNER_TEMP/typecheck-action.yml"
-          git fetch --no-tags --depth=1 origin "$SMALL_BASE" "$SMALL_TIP" "$LARGE_BASE"
           base="$SMALL_BASE"
           tip="$SMALL_TIP"
-          if [[ "$SCENARIO" == large ]]; then
-            base="$LARGE_BASE"
-            tip="$SMALL_BASE"
-          fi
+          case "$SCENARIO" in
+            large)
+              base="$LARGE_BASE"
+              tip="$SMALL_BASE"
+              ;;
+            subscriptions)
+              base=d30e7f1a1bbe7f75e9a1aab939c0ab892714d46f
+              tip=fade1936e69bf112a39917284b33398892e72175
+              ;;
+            voice)
+              base=2cf7bfaf9535f158219b00b12679e1b0b84e789d
+              tip=c781af8cc2ef27a625e359e0f5b072e379c8c475
+              ;;
+          esac
+          git fetch --no-tags --depth=1 origin "$base" "$tip"
           git diff --shortstat "$base" "$tip"
           git diff --exit-code "$base" "$tip" -- pnpm-lock.yaml pnpm-workspace.yaml .node-version tsconfig.json
           if [[ "$SCENARIO" != miss ]]; then
@@ -57,6 +67,7 @@ jobs:
           mkdir -p .github/actions/typecheck
           cp "$RUNNER_TEMP/typecheck-action.yml" .github/actions/typecheck/action.yml
           echo "tree=$(git rev-parse HEAD^{tree})" >> "$GITHUB_OUTPUT"
+          echo "base-tree=$(git rev-parse "$base^{tree}")" >> "$GITHUB_OUTPUT"
       - name: Measure full control on the same target
         if: matrix.scenario != 'miss'
         run: |
@@ -65,6 +76,7 @@ jobs:
         uses: ./.github/actions/typecheck
         with:
           source-tree: ${{ steps.prepare.outputs.tree }}
+          base-tree: ${{ steps.prepare.outputs.base-tree }}
       - name: Restore seed and add a genuine type mismatch
         if: matrix.scenario == 'small'
         run: |
@@ -77,6 +89,7 @@ jobs:
         uses: ./.github/actions/typecheck
         with:
           source-tree: ${{ steps.prepare.outputs.tree }}
+          base-tree: ${{ steps.prepare.outputs.base-tree }}
       - name: Assert that the warm check failed
         if: matrix.scenario == 'small'
         env:
