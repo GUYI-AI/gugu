@@ -60,7 +60,12 @@ jobs:
             && ['dev', 'main'].includes(pr?.base?.ref)
             && process.env.CALLER_REF === mergeRef
             && process.env.CALLER_WORKFLOW_REF === canonical + '/.github/workflows/ci.yml@' + mergeRef;
-          const runner = trusted ? ['self-hosted', 'macOS', 'ARM64', 'gugu-ci'] : ['macos-15'];
+          // Starting a run by hand or pushing needs write access to this repository, as a same-repository PR does.
+          const written = ['workflow_dispatch', 'push'].includes(process.env.CALLER_EVENT_NAME)
+            && process.env.CALLER_REPOSITORY === canonical
+            && process.env.CALLER_REPOSITORY_ID === String(canonicalId)
+            && process.env.CALLER_WORKFLOW_REF === canonical + '/.github/workflows/ci.yml@' + process.env.CALLER_REF;
+          const runner = trusted || written ? ['self-hosted', 'macOS', 'ARM64', 'gugu-ci'] : ['macos-15'];
           fs.appendFileSync(process.env.GITHUB_OUTPUT, 'runner=' + JSON.stringify(runner) + '\n');
           NODE
   session:
