@@ -16,7 +16,7 @@ import { Pane, PaneHeader } from './ui/Pane'
 import { IconButton } from './ui/IconButton'
 import { useChatStore } from '../store/chatContext'
 import { chatPreviewText } from '../lib/systemNoticeText'
-import { CreateGroupChatForm, MEMBER_PICKER_SHEET } from './CreateGroupChatModal'
+import { CreateGroupChatSheet } from './CreateGroupChatModal'
 import { chatLineCalls, chatLineIsUnread, latestLineCalls } from '@/lib/chatLineUnread'
 import { AUTOMATION_TEST_IDS } from '../lib/automationDom'
 import { readSessionpageViewRequestBridge } from '../lib/sessionpageViewRequestBridge'
@@ -166,6 +166,8 @@ export function ChatListPanel({
     return subscribeShellChatActions(take)
   }, [inSidebar])
   const [showPlusMenu, setShowPlusMenu] = useState(false)
+  // A picked item opens a dialog that takes the focus: the closing menu ❌ hands it back to the 「+」 (Esc still does).
+  const plusPicked = useRef(false)
   const [searchQuery, setSearchQuery] = useState('')
   const [focusedChatId, setFocusedChatId] = useState<string | null>(activeChatId)
   // @@@ui-ruler — ListRow(见 ui/ListRow.tsx)是纯函数组件,没有声明 `ref` prop,React 19 的
@@ -545,13 +547,8 @@ export function ChatListPanel({
         {showAddFriendModal ? <AddFriendContent onClose={() => setShowAddFriendModal(false)} /> : null}
       </Sheet>
 
-      <Sheet open={showGroupModal === true} onClose={() => setShowGroupModal(false)} onClosed={() => { if (typeof showGroupModal === 'string') { openCreatedGroup(showGroupModal); setShowGroupModal(false) } }} {...MEMBER_PICKER_SHEET} testId="create-group-modal" ariaLabel={t('createGroup.title', { ns: 'contacts' })}>
-        {showGroupModal === true ? <CreateGroupChatForm
-          onClose={() => setShowGroupModal(false)}
-          onCreated={setShowGroupModal}
-        />
-        : null}
-      </Sheet>
+      <CreateGroupChatSheet open={showGroupModal === true} onClose={() => setShowGroupModal(false)} onCreated={setShowGroupModal}
+        onClosed={() => { if (typeof showGroupModal === 'string') { openCreatedGroup(showGroupModal); setShowGroupModal(false) } }} />
     </>
   )
   if (inSidebar) return <>{list}{dialogs}</>
@@ -573,7 +570,7 @@ export function ChatListPanel({
             <DropdownMenu.Root
               open={showPlusMenu}
               modal={false}
-              onOpenChange={setShowPlusMenu}
+              onOpenChange={(open) => { if (open) plusPicked.current = false; setShowPlusMenu(open) }}
             >
               <DropdownMenu.Trigger
                 data-testid={CHAT_LIST_PLUS_BUTTON_SELECTOR}
@@ -593,6 +590,8 @@ export function ChatListPanel({
                   align="end"
                   sideOffset={4}
                   style={PLUS_MENU_CONTENT_STYLE}
+                  onClick={() => { plusPicked.current = true }}
+                  finalFocus={() => !plusPicked.current}
                 >
                   <PlusMenuItems
                     onSessionCreate={onOpenSessionCreate

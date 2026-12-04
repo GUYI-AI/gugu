@@ -768,10 +768,10 @@ export const chatService = {
    * Create a group chat and add all member IDs (creator becomes owner). Returns the new chat ID.
    * groupPrompt(章程)随建群经 SECURITY DEFINER RPC 一次性写入——chats.group_prompt 无客户端 GRANT UPDATE,建群后分开 update 会 RLS 失败(@@@preset-team)。
    */
-  async createGroupChat(name: string, creatorId: string, memberIds: string[], groupPrompt?: string | null) {
+  async createGroupChat(name: string, creatorId: string, memberIds: string[], groupPrompt?: string | null, chatId?: string) {
     const identities = await readDisplayIdentities([...new Set(memberIds)])
     if (identities.length !== new Set(memberIds).size) throw new Error('Selected group member was not found')
-    return createGroupWithInvitations(chatDb, name, creatorId, await getCurrentAuthUserId(), identities, groupPrompt)
+    return createGroupWithInvitations(chatDb, name, creatorId, await getCurrentAuthUserId(), identities, groupPrompt, chatId)
   },
 
   /** Archive the group globally; hiding a row is local to the device (useLocalConversationHiding). */

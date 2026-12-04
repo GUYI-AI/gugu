@@ -82,6 +82,9 @@ function followNames(element: HTMLElement, progress: number) {
 export function SidebarOneListTop({ collapsed, onCreateAgent }: { collapsed: boolean; onCreateAgent: () => void }) {
   const { translate } = useSessionMessages();
   const [menuOpen, setMenuOpen] = useState(false);
+  // A picked item opens a dialog or page that takes the focus (新建群聊 puts it in the name field): the closing menu ❌
+  // hands it back to the 「+」. Esc or a click outside still does.
+  const picked = useRef(false);
   const rowRef = useSidebarProgressFollow<HTMLDivElement>(followTopRow);
   const createRef = useSidebarProgressFollow<HTMLButtonElement>(followNames);
   const menuLabel = [...(collapsed ? [translate('sidebar.createAgent')] : []), ...ONE_LIST_CREATE_MENU.map((action) => translate(CREATE_MENU_LABEL[action]))].join(' / ');
@@ -102,7 +105,7 @@ export function SidebarOneListTop({ collapsed, onCreateAgent }: { collapsed: boo
         <SquarePen className="size-4 shrink-0" />
         <span className="truncate">{translate('sidebar.createAgent')}</span>
       </Button>
-      <DropdownMenu.Root open={menuOpen} modal={false} onOpenChange={setMenuOpen}>
+      <DropdownMenu.Root open={menuOpen} modal={false} onOpenChange={(open) => { if (open) picked.current = false; setMenuOpen(open); }}>
         {/* The chat list header's 「+」 (ChatListPanel): the same trigger on the same icon-button skin. */}
         {/* A constant label: an empty one renders the bare button (Hint), so blanking it while open remounted the 「+」 and Esc
             had no trigger to give focus back to. The tooltip closes on the press by itself. */}
@@ -119,7 +122,8 @@ export function SidebarOneListTop({ collapsed, onCreateAgent }: { collapsed: boo
           </DropdownMenu.Trigger>
         </Hint>
         {menuOpen ? (
-          <DropdownMenu.Content aria-label={menuLabel} side={collapsed ? 'right' : 'bottom'} align={collapsed ? 'start' : 'end'} sideOffset={collapsed ? 8 : 4}>
+          <DropdownMenu.Content aria-label={menuLabel} side={collapsed ? 'right' : 'bottom'} align={collapsed ? 'start' : 'end'} sideOffset={collapsed ? 8 : 4}
+            onClick={() => { picked.current = true; }} finalFocus={() => !picked.current}>
             {collapsed && (
               <MenuItem icon={<SquarePen size={15} />} data-testid="sidebar-create-create-agent" onClick={onCreateAgent}>
                 {translate('sidebar.createAgent')}
