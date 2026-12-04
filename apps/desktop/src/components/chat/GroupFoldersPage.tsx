@@ -68,7 +68,7 @@ export function GroupFoldersPage({ chatId, mounts, agents, ownerId, readOnly, on
       {mounts.state === 'unknown' && <Unknown className="mt-3 w-[12ch]" />}
       {empty && (
         <div className="flex flex-col items-center px-3 py-9 text-center" data-testid="group-folders-empty">
-          <Folder size={20} aria-hidden className="mb-3 text-[var(--muted-fg)]" />
+          <Folder size={28} aria-hidden className="mb-3 text-[var(--faint-fg)]" />
           <p className="text-[length:var(--font-body)] font-medium">{t('group.folders.empty')}</p>
           <p className="mt-1 mb-3 text-[length:var(--font-caption)] leading-[var(--lh-caption)] text-[var(--muted-fg)]">{t('group.folders.emptyHint')}</p>
           {addMenu(true)}
@@ -114,7 +114,7 @@ function FolderRow({ mount, path, agentCount, offline, action }: {
   return (
     <div data-testid="group-folder-row" className="group/folder relative -me-2 flex min-h-11 items-center rounded-[var(--radius-control)] ps-6 pe-2 hover:bg-[var(--hover)]">
       <div className={cn('flex min-w-0 flex-1 items-center gap-2', offline && 'opacity-60',
-        action && 'group-hover/folder:pe-9 group-focus-within/folder:pe-9')}>
+        action && 'group-hover/folder:pe-9 group-focus-within/folder:pe-9 group-has-[[data-popup-open]]/folder:pe-9')}>
         <Folder size={16} aria-hidden className="shrink-0 text-[var(--muted-fg)]" />
         <div className="flex min-w-0 flex-1 flex-col">
           <span className="truncate text-[length:var(--font-body)] leading-5" title={folderName(mount.path)}>{folderName(mount.path)}</span>
@@ -143,7 +143,7 @@ function AddFolderMenu({ localId, busy, centered, onPick }: {
         render={<Button variant="ghost" size="sm" className={centered
           ? 'bg-[var(--muted)] text-[var(--fg)]'
           : 'min-h-7 gap-1 px-2 text-[length:var(--font-caption)] leading-[var(--lh-caption)] text-[var(--muted-fg)] max-[719px]:min-h-7'}>
-          <Plus size={centered ? 14 : 12} aria-hidden />{t('group.folders.add')}
+          <Plus size={14} aria-hidden />{t('group.folders.add')}
         </Button>} />
       <DropdownMenu.Content align={centered ? 'center' : 'end'} className="w-64 max-w-[calc(100vw-2rem)]">
         <div className="px-3 pt-2 pb-1 text-[length:var(--font-caption)] text-[var(--muted-fg)]">{t('group.folders.addOn')}</div>

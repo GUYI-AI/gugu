@@ -519,6 +519,23 @@ describe('Devices and folders in group settings', () => {
     expect(confirmDangerMock).not.toHaveBeenCalled()
   })
 
+  // Design 12-03 (devices and folders): the open ⋯ menu keeps the row's text clear of it, the empty folder is a 28px
+  // faint glyph, and both 「添加文件夹」 buttons carry a 14px plus. The pixels are checked in the app; these are the values.
+  it('draws the folder menu, the empty state and the add buttons to the design values', async () => {
+    folders.path = '/srv/work/repo'
+    await renderDrawer('owner-1')
+    await click(q('[data-testid="group-settings-devices-folders"]'))
+    expect(q('[data-testid="group-folder-add"] svg')?.getAttribute('width')).toBe('14')
+    const more = q('[data-testid="group-folder-more"]')
+    await click(more)
+    expect(more?.hasAttribute('data-popup-open')).toBe(true)
+    expect(q('[data-testid="group-folder-row"]')?.firstElementChild?.className).toContain('group-has-[[data-popup-open]]/folder:pe-9')
+    await click(q('[role="menuitem"]'))
+    const glyph = q('[data-testid="group-folders-empty"] svg')
+    expect([glyph?.getAttribute('width'), glyph?.getAttribute('class')]).toEqual(['28', expect.stringContaining('text-[var(--faint-fg)]')])
+    expect(q('[data-testid="group-folder-add"] svg')?.getAttribute('width')).toBe('14')
+  })
+
   it('shares the device list, disables offline machines, and adds through the selected remote folder picker', async () => {
     const device = (id: string, machineId: string, label: string, isOnline: boolean) => ({
       id, machineId, label, isOnline, directTerminal: false, sessionDigest: null, lastSeenAt: null, platform: 'linux',
