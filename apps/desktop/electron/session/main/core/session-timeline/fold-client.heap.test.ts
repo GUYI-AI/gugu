@@ -1,11 +1,11 @@
 import { Worker } from 'node:worker_threads';
 import { afterEach, expect, it } from 'vitest';
 import { createFoldClient, type FoldClient } from './fold-client';
-import { foldHeapQuota, mainHeap } from './fold-admission';
+import { FoldHeapShortError, foldHeapQuota, mainHeap, type FoldHeapReading } from './fold-admission';
 import type { FoldRequest } from './fold';
 
-// Self-check with real threads and real heap readings (synthetic folds): the quota keeps a fold waiting, and a fold always
-// starts when nothing else runs. Each synthetic fold holds `mb` MB on its thread's heap for `ms` milliseconds.
+// Self-check with real threads and real heap readings (synthetic folds): the quota keeps a fold waiting, and a fold that
+// does not fit with nothing else running is refused until the heap has room. Each synthetic fold holds `mb` MB on its thread's heap for `ms` milliseconds.
 const SYNTHETIC_FOLD = `
 const { parentPort } = require('node:worker_threads');
 parentPort.on('message', ({ id, request }) => {
@@ -27,12 +27,12 @@ const fold = (name: string, mb: number, ms: number, checkpoint = name): FoldRequ
   locator: { harness: 'claude', providerSessionId: name, roots: [] },
 });
 
-function client(estimateBytes: number) {
+function client(estimateBytes: number, heap: () => Pick<FoldHeapReading, 'limit' | 'mainUsed'> = mainHeap, heapFreed?: () => void) {
   const events: { event: string; name: string; detail: Record<string, unknown> }[] = [];
   const workers: Worker[] = [];
   const created = createFoldClient(() => {},
     (event, detail) => events.push({ event, name: String(detail.sessionId).split('|')[0]!, detail }),
-    { threads: 2, estimateBytes, mainHeap },
+    heapFreed, { threads: 2, estimateBytes, marginBytes: 0, mainHeap: heap },
     () => { const worker = new Worker(SYNTHETIC_FOLD, { eval: true }); workers.push(worker); return worker; });
   clients.push(created);
   const at = (event: string, name: string) => events.findIndex(entry => entry.event === `sessionTimeline: fold ${event}` && entry.name === name);
@@ -41,7 +41,7 @@ function client(estimateBytes: number) {
 
 it('holds a fold that does not fit beside a running one, then runs it once the heap is free', async () => {
   // Size the estimate against the live quota: one fold alone fits, two together do not.
-  const { fold: run, events, at } = client(0.6 * foldHeapQuota({ ...mainHeap(), workerUsed: [] }));
+  const { fold: run, events, at } = client(0.6 * foldHeapQuota({ ...mainHeap(), workerUsed: [] }, 0));
   const first = run(fold('first', 64, 300));
   const second = run(fold('second', 64, 50));
   await first;
@@ -59,10 +59,17 @@ it('lets folds that fit run side by side on separate threads, measured from real
   expect(workers).toHaveLength(2);
 }, 20_000);
 
-it('starts a fold whose estimate exceeds the whole heap when nothing else runs', async () => {
-  const { fold: run, events } = client(Number.MAX_SAFE_INTEGER);
-  await run(fold('huge', 32, 10));
-  expect(events.filter(entry => entry.event === 'sessionTimeline: fold admitted').map(entry => entry.name)).toEqual(['huge']);
+it('refuses a fold that does not fit with nothing else running, and reports when the heap has room again', async () => {
+  const limit = 4 * 1024 * MB;
+  let mainUsed = limit;
+  let freed = 0;
+  const { fold: run, events, workers } = client(8 * MB, () => ({ limit, mainUsed }), () => { freed += 1; });
+  await expect(run(fold('short', 8, 10))).rejects.toBeInstanceOf(FoldHeapShortError);
+  expect(workers).toHaveLength(0);
+  expect(events.filter(entry => entry.event === 'sessionTimeline: fold refused for heap').map(entry => entry.name)).toEqual(['short']);
+  mainUsed = 0;
+  await expect.poll(() => freed, { timeout: 10_000 }).toBe(1);
+  await run(fold('short', 8, 10));
 }, 20_000);
 
 it('runs two folds of one checkpoint one after the other', async () => {
