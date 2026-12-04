@@ -42,11 +42,7 @@ export async function boundAppScheduleServices(ownerId: string, agentId: string,
 }
 export const runAppInstallForSession = async (sessionId: string, signal: AbortSignal | undefined, perform: (signal: AbortSignal) => Promise<unknown>) =>
   (await import('./asks/human-tool-wait')).runHumanToolAction(sessionId, 'app_install', signal, perform);
-export const appProjectList = async () => (await import('./projects/project-agent-actions')).runProjectAgentAction({}, { action: 'project_list' }) as Promise<Array<{ project_id: string; name: string }>>;
 export const remoteMachines = async () => (await import('./sessions/session-family')).otherMachines;
-export const machineLocalProject = async () => (await import('./projects/project-public-id')).machineLocalProjectOf;
-export const projectRootFolder = async () => (await import('./projects/operations/project-folders')).projectRootFolder;
-export const projectFolderOfWorkspace = async (workspaceId: string) => (await import('./projects/operations/project-folders')).projectFolderOfWorkspace(workspaceId);
 export const persistedWorkspacePath = async (workspaceId: string) => (await import('./projects/utils')).persistedWorkspacePath(workspaceId);
 export const resolveWorkspace = async (projectId: string, workspaceId: string) => (await import('./projects/utils')).resolveWorkspace(projectId, workspaceId);
 export const appVersion = async () => (await import('./app/utils')).resolveAppVersion();
@@ -56,7 +52,6 @@ export const defaultAppGitHubCredential = async (site: string) =>
 export const appForkGitHub = () => Promise.all([
   import('./github/accounts/github-account-service-instance'), import('./github/services/github-api-auth-service-instance'), import('./github/services/octokit-provider'),
 ]);
-export const projectGroupBindings = async () => (await import('./projects/operations/device-project-records')).recordedProjectGroupBindings();
 export async function sessionProject(sessionId: string) {
   const [{ db }, { sessions }] = await loadDatabase();
   const [session] = await db.select({ projectId: sessions.projectId, archivedAt: sessions.archivedAt })
@@ -166,7 +161,6 @@ export async function notificationPreferences() {
 }
 
 export const notificationFocus = async (): Promise<() => void> => (await import('./agent-hooks/notification')).focusAppFromNotification;
-export const outwardProjectIdsOnMachines = async () => (await import('./projects/project-public-id')).outwardProjectIdsOnMachines();
 export const appAgentHistoryPage = async (sessionId: string, limit: number, beforeSeq?: number) =>
   (await import('./session-timeline/service')).recordHistoryPage({ conversationId: sessionId, limit, ...(beforeSeq === undefined ? {} : { beforeSeq }) });
 export const appAgentAcpHistory = async (sessionId: string, limit: number, before?: number) =>

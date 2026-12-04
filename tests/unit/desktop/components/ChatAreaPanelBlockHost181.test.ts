@@ -80,11 +80,11 @@ afterEach(() => {
   title.remove()
 })
 
-async function renderPanel(blockHost?: { actions: HTMLElement | null; icon?: HTMLElement | null; title: HTMLElement | null; tabs: HTMLElement | null }, kind: 'group' | 'dm' | 'agent' = 'group', mobile = false, project = false, hideRunningStatus = false) {
+async function renderPanel(blockHost?: { actions: HTMLElement | null; icon?: HTMLElement | null; title: HTMLElement | null; tabs: HTMLElement | null }, kind: 'group' | 'dm' | 'agent' = 'group', mobile = false, inSlot = false, hideRunningStatus = false) {
   shell.mobile = mobile
   const chrome = hideRunningStatus ? { placeholder: 'Chat', attachGlyph: null, hideRunningStatus: true } : undefined
   const panel = createNode(ChatAreaPanel, { openNonce: 0, blockHost, mobile, ...(chrome ? { chrome } : {}) })
-  await renderWithAppProviders(harness, project ? createNode(InChatSlot.Provider, { value: { projectName: 'Settings project' } }, panel) : panel, {
+  await renderWithAppProviders(harness, inSlot ? createNode(InChatSlot.Provider, { value: true }, panel) : panel, {
     chat: {
       getImRepository: getImRepositoryMock,
       activeChatId: 'group-1',
@@ -169,15 +169,16 @@ describe('ChatAreaPanel hosted in a block (gugu-dev#181)', () => {
     })
   }
 
-  it('an empty project keeps its home in the chat column while its info opens beside it', async () => {
-    publishChatSummaries([{ id: 'group-1', kind: 'group', ...unread(0), name: 'Settings project', last_message_at: null }])
+  it('an empty group keeps its chat column while its info opens beside it', async () => {
+    publishChatSummaries([{ id: 'group-1', kind: 'group', ...unread(0), name: 'Settings group', last_message_at: null }])
     try {
       await renderPanel({ actions, title, tabs: null }, 'group', false, true)
-      const home = harness.container.querySelector('[data-chat-part="empty"]')
-      expect(home, 'the project home has a place inside the same conversation surface').not.toBeNull()
+      const column = harness.container.querySelector('[data-testid="session-chat-panel"]')
+      expect(column, 'an empty group draws the same conversation surface as any group').not.toBeNull()
+      expect(harness.container.querySelector('[data-chat-part="empty"]'), 'no separate empty-group page').toBeNull()
       await openDetailsFromCapsule()
       expect(infoTabOf('group-1')?.shown, 'the group info is a tab beside the chat').toBe(true)
-      expect(harness.container.contains(home)).toBe(true)
+      expect(harness.container.contains(column)).toBe(true)
     } finally {
       await act(async () => { closeInfoTab('group-1') })
     }

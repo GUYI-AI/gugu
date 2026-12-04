@@ -4,7 +4,7 @@ import { fetchInChunks } from '@gugu/core/shared/inChunks';
 import { appsService } from '@main/core/apps/apps-root';
 import { appIdentityOf, appKey, type AppIdentity } from '@shared/extensions/app-identity';
 import { enablementChatOf, readEnablements, setEnablement } from '@shared/extensions/app-enablements-core';
-import { currentAccountAccessToken, log, projectGroupBindings } from '../session-extension-services';
+import { currentAccountAccessToken, log } from '../session-extension-services';
 import { givesAgentTools, hereGives, isHerePlace, placesOfChats, type PlaceChat, type PlaceIdentity } from '@shared/extensions/app-places';
 import { HERE_ALL, type EnablePlace, type InstallGrant } from '@shared/extensions/host-actions';
 import type { ExtensionManifest } from '@shared/extensions/manifest';
@@ -78,10 +78,8 @@ export async function appPlaces(appId: string): Promise<EnablePlace[]> {
   const identity = appsService().identityOf(appId);
   const on = new Set<string>(identity ? hereGivenOf(identity) : [HERE_ALL]);
   if (identity) for (const row of await readEnablements(token, userId)) if (appKey(row.app) === appKey(identity)) on.add(row.chatId);
-  // The project groups this machine records on the account: a workspace's or hidden project's old binding is not one.
-  const projects = new Set((await projectGroupBindings()).map((entry) => entry.chatId));
   const { chats, identities } = await placeChats(token, userId);
-  return placesOfChats(chats, identities, { me: userId, enabled: on, projects, here: true });
+  return placesOfChats(chats, identities, { me: userId, enabled: on, here: true });
 }
 
 /** This computer's places for an App; none recorded (installed before anyone chose) is every agent here (`hereGives`). */

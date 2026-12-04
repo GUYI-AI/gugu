@@ -48,7 +48,7 @@ The transport follows request/grant cancellation and does not replay an uncertai
 
 Installed Apps and connected services are dynamic, so a static market-wide list cannot be complete. Each actual dynamic call receives a high-risk, unclassified operation; MCP read-only hints and similar names cannot downgrade it. Explicit denials still apply; an allow does not suppress its enforced confirmation requirement. New core tools fail closed as unclassified. Browser/Computer actions with opaque business effects are not treated as safe reads because their names resemble clicks or navigation.
 
-Classification follows actual effects: `app_check` runs a page with real writes and is high-risk execution; `project_get` can join the Agent to the project group and is social access. Project association changes and the default identity-removing `session_archive` alter access and are high-risk permission operations. The explicit `remove_social_identity:false` archive variant is a reversible write. Mixed operations otherwise keep their highest known effect until a trusted adapter can distinguish them.
+Classification follows actual effects: `app_check` runs a page with real writes and is high-risk execution. Group folder mounts (`group_folder_add` / `group_folder_remove`) and the default identity-removing `session_archive` alter access and are high-risk permission operations. The explicit `remove_social_identity:false` archive variant is a reversible write. Mixed operations otherwise keep their highest known effect until a trusted adapter can distinguish them.
 
 ## Post-call and private record limits
 

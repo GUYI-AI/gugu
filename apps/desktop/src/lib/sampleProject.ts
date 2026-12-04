@@ -5,9 +5,10 @@ import { rendererLogger } from './log'
 // for it. This one account key is the only thing that decides whether it is shown. Only the new
 // first-run intro writes it, so accounts that existed before never get the sample; a dismissal keeps
 // the key, so the sample never comes back on any device.
-// #2569 the first message sent in the sample turns it into a real project. Version 2 records how far that got:
-// `projectId` once the project exists (a retry or another window continues with it, ❌ makes a second one), `chatId`
-// once its files are written and its group exists (the sample gives way wherever that project is listed).
+// #2569 the first message sent in the sample turns it into a real group with the sample's folder mounted. Version 2
+// records how far that got: `projectId` once the folder exists as this computer's engine project (a retry or another
+// window continues with it, ❌ makes a second one), `chatId` once its files are written and its group exists (the sample
+// gives way wherever that group is listed).
 export type SampleProjectState =
   | { version: 1; dismissed: boolean }
   | { version: 2; dismissed: boolean; projectId: string; chatId?: string }

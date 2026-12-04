@@ -9,6 +9,7 @@ import type { McpServer } from '@agentclientprotocol/sdk';
 import type { GuguPermissionMode } from '@gugu/session-core/acp';
 import type { SessionPlatformModel } from '@main/core/sessions/platform-model-selection';
 import type { SessionAppDelivery } from '@shared/core/sessions/sessions';
+import type { SessionpageChatContext } from '@shared/prompt-injection';
 
 /** The slice of the ACP start input the injector needs to decide what (if anything) to inject. */
 export interface EmdashSessionStartInfo {
@@ -142,7 +143,7 @@ export interface EmdashSessionIdentity {
   guguAgentUserId: string;
   chatId: string;
   agentIdentityFacts?: { specialFocus: string | null };
-  projectContext?: { projectId: string; projectName: string; projectPath: string; groupChatId: string; groupName: string; membership?: 'member' | 'unconfirmed' };
+  chatContext?: SessionpageChatContext;
 }
 
 interface EmdashIdentityRequest {

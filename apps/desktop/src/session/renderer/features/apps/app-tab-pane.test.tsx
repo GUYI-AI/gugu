@@ -16,7 +16,7 @@ const h = vi.hoisted(() => ({
 }));
 
 vi.mock('@renderer/lib/ipc', () => ({ rpc: { extensions: h } }));
-vi.mock('@/lib/sessionConversation', () => ({ useSessionConversation: () => null, useSessionProjectChat: () => null }));
+vi.mock('@/lib/sessionConversation', () => ({ useSessionConversation: () => null, useSessionBirthChat: () => null }));
 vi.mock('@renderer/localization/use-session-messages', () => ({ useSessionMessages: () => ({ translate: (key: string) => key }) }));
 vi.mock('./app-tab-toolbar', () => ({ AppTabToolbar: () => null }));
 

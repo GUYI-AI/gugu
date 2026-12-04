@@ -15,7 +15,7 @@ import type { ChatComposerProps, ComposerModelOption } from '@gugu/session-ui/re
 import { ModelChoices } from './CreateOptionsPill'
 import { phoneModelName } from './phone-model-copy'
 import { createPermissionModes, harnessBlockReason, harnessUsable, selectHarness, selectedModelName, type CreateSelection } from './create-session-form'
-import type { CreateMachine, CreateProject } from './create-target'
+import type { CreateMachine } from './create-target'
 import './create-controls-catalog'
 import './session-flow-catalog'
 import { phoneMenuBar } from '../../mobile/composer/phone-menu-bar'
@@ -26,7 +26,7 @@ import { creationThinking } from './creation-thinking'
 export type ExistingSessionModel = { options?: Record<string, ComposerModelOption> | null; selected?: string; onPick?: (id: string) => void; onOpen?: () => void; fastModePending?: boolean }
   & Pick<ChatComposerProps, 'effortOptions' | 'selectedEffort' | 'onEffortChange' | 'defaultEffort' | 'fastMode' | 'onFastModeChange'
     | 'permissionModeOptions' | 'selectedPermissionMode' | 'onPermissionModeChange'>
-type View = 'device' | 'harness' | 'model' | 'effort' | 'permission' | 'project' | 'skills'
+type View = 'device' | 'harness' | 'model' | 'effort' | 'permission' | 'skills'
 export type CreationConfiguration = {
   options: SessionpageSessionCreateOptions | null; selection: CreateSelection
   onChange: (next: CreateSelection, modelPicked?: boolean) => void
@@ -35,17 +35,16 @@ export type CreationConfiguration = {
   skills: readonly CreationSkill[]; onSkills: (skills: CreationSkill[]) => void
 }
 
-/** The mobile creation row reads the same device, project and model catalogs as before. */
-export function CreateTarget({ projects, project, onProject, machines, machine, onMachine, machineLabel: label, busy, configuration, projectSession, existingSession, controlsExtra, scopeChatId, conversationKey }: {
-  projects: readonly CreateProject[]; project: CreateProject | null; onProject: (key: string | null) => void
+/** The mobile creation row: device, model, skills, and in a group the folder to start in. */
+export function CreateTarget({ machines, machine, onMachine, machineLabel: label, busy, configuration, groupFolder, existingSession, controlsExtra, scopeChatId, conversationKey }: {
   machines: readonly CreateMachine[]; machine: CreateMachine | undefined; onMachine: (deviceId: string) => void
   machineLabel: (device: CreateMachine['device']) => string; busy: boolean
   configuration?: CreationConfiguration; scopeChatId?: string | null
   existingSession?: { agentName: string; model?: ExistingSessionModel }
   controlsExtra?: ReactNode
   conversationKey?: string
-  /** An in-place project task already owns its project; its folder determines the run device. */
-  projectSession?: { onFolder: (anchor: RefObject<HTMLButtonElement | null>) => void; open: boolean }
+  /** A task created in a group: one of my folders mounted there may be where it starts (and so its device). */
+  groupFolder?: { onFolder: (anchor: RefObject<HTMLButtonElement | null>) => void; open: boolean }
 }) {
   const { t } = useTranslation('mobileCreateControls')
   const { t: tm } = useTranslation('main')
@@ -53,7 +52,7 @@ export function CreateTarget({ projects, project, onProject, machines, machine, 
   const [view, setView] = useState<View | null>(null)
   const [search, setSearch] = useState('')
   const modelButton = useRef<HTMLButtonElement>(null)
-  const projectButton = useRef<HTMLButtonElement>(null)
+  const folderButton = useRef<HTMLButtonElement>(null)
   const skillsButton = useRef<HTMLButtonElement>(null)
   const baseSelectedHarness = configuration?.options?.harnesses.find((h) => h.id === configuration.selection.harness)
   const selectedHarness = baseSelectedHarness && configuration ? { ...baseSelectedHarness, permissionModes: createPermissionModes(baseSelectedHarness, configuration.models, configuration.modelsState, configuration.selection) } : baseSelectedHarness
@@ -67,9 +66,9 @@ export function CreateTarget({ projects, project, onProject, machines, machine, 
   const activeModel = existingModel?.options?.[activeModelId ?? '']
   const modelLabel = existingSession ? activeModel?.shortName ?? activeModel?.name : modelName
   const phone = !!machine && isPhoneDevice(machine.device)
-  const menu = phoneMenuBar(existingSession ? 'agent' : projectSession ? 'projectTask' : 'create', {
+  const menu = phoneMenuBar(existingSession ? 'agent' : groupFolder ? 'groupTask' : 'create', {
     work: !existingSession || !!machine || !!existingModel?.options || existingPermissions.length > 0,
-    project: !existingSession && !projectSession, folder: !!projectSession,
+    folder: !!groupFolder,
     skills: !!machine && !phone && (!existingSession || !!configuration?.selection.harness),
   })
   const skillCatalog = useReplica(creationSkills, view === 'skills' && machine && !phone && configuration?.selection.harness
@@ -79,19 +78,16 @@ export function CreateTarget({ projects, project, onProject, machines, machine, 
   const autoReview = configuration?.models?.autoReview
   const title = t(view === 'device' || !view ? 'modelDevice' : view === 'harness' ? 'agent' : view)
   const select = (next: CreateSelection, modelPicked?: boolean) => { configuration?.onChange(next, modelPicked); setView('device') }
-  const workOpen = view !== null && view !== 'project' && view !== 'skills'
-  const panelAnchor = view === 'project' ? projectButton : view === 'skills' ? skillsButton : modelButton
+  const workOpen = view !== null && view !== 'skills'
+  const panelAnchor = view === 'skills' ? skillsButton : modelButton
   return <>
     <div className="gg-phone-create-controls" data-testid="agent-watch-create-target"><PhoneComposerControlRow conversationKey={conversationKey ?? scopeChatId ?? undefined}>
       {menu.includes('work') && <PhoneComposerControl label={t('modelDevice')} icon={<DeviceIcon device={machine?.device} />} active={workOpen} disabled={busy}
         menuExpanded={workOpen}
         testId="agent-watch-create-model-device" buttonRef={modelButton} onClick={() => setView('device')} />}
-      {menu.includes('folder') && projectSession ? <PhoneComposerControl label={t('project')} icon={<Folder />} disabled={busy}
-          menuExpanded={projectSession.open}
-          testId="agent-watch-create-folder" buttonRef={projectButton} onClick={() => projectSession.onFolder(projectButton)} />
-      : menu.includes('project') && <PhoneComposerControl label={t('project')} icon={<Folder />} active={view === 'project'} disabled={busy}
-        menuExpanded={view === 'project'}
-        testId="agent-watch-create-project" buttonRef={projectButton} onClick={() => setView('project')} />}
+      {menu.includes('folder') && groupFolder && <PhoneComposerControl label={t('folder')} icon={<Folder />} disabled={busy}
+          menuExpanded={groupFolder.open}
+          testId="agent-watch-create-folder" buttonRef={folderButton} onClick={() => groupFolder.onFolder(folderButton)} />}
       {menu.includes('skills') && <PhoneComposerControl label={t('skills')} icon={<Sparkles />} active={view === 'skills'} disabled={busy || !machine?.available}
         menuExpanded={view === 'skills'}
         testId="agent-watch-create-skills" buttonRef={skillsButton} onClick={() => { setSearch(''); setView('skills') }} />}
@@ -105,7 +101,7 @@ export function CreateTarget({ projects, project, onProject, machines, machine, 
         {existingSession ? <Summary dimension="machine" title={t('device')} value={machine ? label(machine.device) : tf('noMachine')} readOnly onClick={() => {}} /> : <>
         <div className="gg-phone-composer-section-label">{t('device')}</div>
         {machines.map((row) => <Choice key={row.device.device_id} id={row.device.device_id} dimension="machine" name={label(row.device)}
-          icon={<DeviceIcon device={row.device} />} description={row.available ? row.path : tf('noFolderHere')}
+          icon={<DeviceIcon device={row.device} />} description={row.path}
           selected={machine?.device.device_id === row.device.device_id} disabled={!row.available || busy} onClick={() => onMachine(row.device.device_id)} />)}
         {!machines.length && <p className="gg-phone-composer-sheet-status">{tf('noMachine')}</p>}
         </>}
@@ -125,11 +121,6 @@ export function CreateTarget({ projects, project, onProject, machines, machine, 
           disabled={busy} onClick={() => setView('permission')} />}
         {!phone && !!selectedHarness?.permissionModes.length && <Summary dimension="permission" title={t('permission')} value={configuration?.selection.permissionMode ? tm(`agentWatch.create.permission.${configuration.selection.permissionMode}.name`) : tm('agentWatch.create.modelDefault')} onClick={() => setView('permission')} />}
       </>}
-      {view === 'project' && <div role="radiogroup">
-        <Choice id="" dimension="project" name={tf('noProject')} selected={!project} onClick={() => { onProject(null); setView(null) }} />
-        {projects.map((one) => <Choice key={one.chatId} id={one.chatId} dimension="project" name={one.name} icon={<Folder />} selected={project?.chatId === one.chatId}
-          onClick={() => { onProject(one.chatId); setView(null) }} />)}
-      </div>}
       {!existingSession && view === 'harness' && configuration?.options && <div role="radiogroup">
         {configuration.options.harnesses.map((one) => { const reason = harnessBlockReason(one); return <Choice key={one.id} id={one.id} dimension="harness" name={one.name}
           selected={configuration.selection.harness === one.id} disabled={!harnessUsable(one)} description={reason ? tm(`agentWatch.create.harnessStatus.${reason}`) : null}

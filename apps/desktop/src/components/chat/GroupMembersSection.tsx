@@ -4,8 +4,8 @@ import type { TFunction } from 'i18next'
 import type { CSSProperties, ReactNode } from 'react'
 import { useMobileShell } from '../../hooks/useMobileShell'
 import type { ChatItem, GroupCollabSnapshot, NotificationLevel } from '@gugu/core/shared/types/chat'
-import { GroupFolderRow, GroupMembersRow } from './GroupInfoRows'
-import { GroupFolderHeader } from './GroupFolderHeader'
+import { GroupFolderRows, GroupMembersRow } from './GroupInfoRows'
+import { GroupHeader } from './GroupHeader'
 import { GroupDetailsMain } from './GroupDetailsMain'
 import { Button } from '../ui/Button'
 import { useUnifiedMembers } from './useUnifiedMembers'
@@ -228,12 +228,12 @@ function renderGroupMainSettings({
     <>
       <SettingsPageHead title={t('header.groupInfoAndSettings')} onClose={onClose} mobile />
       <div style={bodyStyle}>
-        <GroupFolderHeader chat={chat} name={groupName} settings={settings} agents={snapshot ? snapshot.agents.length : null}
+        <GroupHeader chat={chat} name={groupName} settings={settings} agents={snapshot ? snapshot.agents.length : null}
           memberIds={unifiedMembers.map((member) => member.id)} setAvatarUrl={setAvatarUrl}
-          onAvatarError={setActionError} onRename={handleRename} onClose={onClose} />
+          onAvatarError={setActionError} onRename={handleRename} />
 
         <GroupMembersRow chatId={chatId} settings={settings} memberIds={unifiedMembers.map((member) => member.id)} total={totalMembers} onOpen={() => push('members')} />
-        <GroupFolderRow chatId={chatId} />
+        <GroupFolderRows chatId={chatId} />
         <SettingsNavRow title={t('header.announcement')} testId="group-settings-announcement" onClick={() => push('announcement')} />
         <SettingsNavRow title={t('group.settings.rules')} testId="group-settings-rules" value={settings ? firstLine(settings.group_prompt) ?? t('group.settings.rulesUnset') : undefined} onClick={() => openTextPage('rules')} />
         <SettingsNavRow title={t('group.settings.description')} testId="group-settings-description" value={settings ? firstLine(settings.description) ?? t('group.settings.descriptionUnset') : undefined} onClick={() => openTextPage('description')} />

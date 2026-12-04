@@ -1,11 +1,11 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { observer } from 'mobx-react-lite';
-import { useReplica } from '@/lib/replica';
+import { useReplica, valueOf } from '@/lib/replica';
+import { myMounts, mountsOf } from '@/lib/groups/groupMounts';
+import { useThisDeviceId } from '@/store/thisDevice';
 import { focusSessionComposer } from '@renderer/features/sidebar/session-keyboard-nav';
 import { machineLibraryHost } from '@renderer/features/library/library-host';
 import { useEnsureMounted } from '@renderer/features/projects/hooks/use-ensure-mounted';
-import { accountProjectsStore } from '@renderer/features/projects/stores/account-projects-store';
-import { useProjectFolders } from '@renderer/features/projects/components/main-panel/project-folders';
 import { remoteHostsStore } from '@renderer/features/remote-hosts/remote-hosts-store';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 import { log } from '@renderer/utils/logger';
@@ -14,8 +14,9 @@ import { implicitSessionHome } from './implicit-session-home-project';
 import { ComposerEmptyHero, NewSessionComposer } from './new-session-composer';
 import { ComposerTray } from './composer-tray';
 import { sessionComposerDockBandClassName, sessionComposerDockedWidthClassName } from './session-composer-styles';
-import { ComposerDevicePicker, ComposerFolderPicker, composerDeviceIds, useComposerFolderBrowse, type ComposerFolder } from './composer-device-folder-pickers';
+import { ComposerDevicePicker, ComposerFolderPicker, composerDeviceIds, useComposerFolderBrowse, type ComposerFolder, type ComposerFolderPlace } from './composer-device-folder-pickers';
 import { describeImplicitProjectFailure, machineComposerProps, useMachineCreateContext } from './use-machine-create-target';
+import { openFolderProject } from './open-folder-project';
 import { rememberGroupFolder, retryGroupFolderMemory, useGroupFolderMemory } from './group-agent-folder';
 
 const folderPrompts = ['groupAgent.explainFolder', 'groupAgent.fixTest', 'groupAgent.summarizeFile'] as const;
@@ -23,154 +24,167 @@ const generalPrompts = ['groupAgent.research', 'groupAgent.releaseNotes', 'group
 
 type Selection = { deviceId: string | null; folder: ComposerFolder | null };
 type ComposerExtras = Omit<Parameters<typeof NewSessionComposer>[0], 'draftKey' | 'workspaceId' | 'onSessionCreated' | 'projectId'>;
+type Created = { projectId: string; sessionId: string };
+
+const openFolder = async (machine: string | null, path: string) => (await openFolderProject(machine, path)).folder;
 
 /**
- * Creating an Agent: the empty-state hero, then the computer and folder pickers above the composer (11-30 design
- * 「选文件夹：电脑和文件夹是两个选择」). The group's Create Agent page and the sidebar's New Agent page render this one
- * block; a page says only what is its own: the words, where the last choice is remembered, the folders it binds, and
- * what a picked path becomes.
- *
+ * Where a new agent works: a computer, then a folder on it (11-30 design「选文件夹：电脑和文件夹是两个选择」). One rule for
+ * every place an agent is created (the group's Create Agent page, the New Agent page, a chat's 派任务 box):
  * - Computers: every device on the account (composerDeviceIds), offline ones included and marked.
- * - Folders: the account's folders on the chosen computer. The remembered one comes first (marked), then the ones
- *   `bound` to this place, then the rest.
- * - No folder = that computer's task workspace, and the starters turn to ones that need no file.
+ * - Default folder: the one remembered for `memoryKey`, else my first mount in `chatId`'s group on the chosen computer,
+ *   else none (that computer's task workspace). The folders offered: the remembered one, then my mounts in that group.
+ * - 「选其他文件夹…」 picks any folder on the chosen computer; it mounts nothing.
+ * A folder is a path; it becomes the engine's workspace on that computer (openFolderProject) when it is chosen.
+ */
+function useAgentFolderChoice({ memoryKey, chatId, initial }: { memoryKey: string; chatId: string | null; initial?: Selection }) {
+  const { translate } = useSessionMessages();
+  const [selection, setSelection] = useState<Selection | undefined>(initial);
+  const { userId, memory } = useGroupFolderMemory(memoryKey);
+  const localDeviceId = useThisDeviceId();
+  const mountsReading = useReplica(myMounts, chatId ? [] : null);
+  useEffect(() => remoteHostsStore.start(), []);
+
+  const ownedIds = new Set(composerDeviceIds(localDeviceId));
+  const remembered = memory.state === 'value' && !memory.error ? memory.value : undefined;
+  const mounts = chatId ? mountsOf(valueOf(mountsReading) ?? [], chatId) : [];
+  const defaultDevice = remembered?.deviceId ?? localDeviceId;
+  const deviceId = selection ? selection.deviceId : defaultDevice && ownedIds.has(defaultDevice) ? defaultDevice : localDeviceId;
+  const rememberedPath = remembered?.deviceId === deviceId ? remembered.path : undefined;
+  const places: ComposerFolderPlace[] = deviceId ? [
+    ...(rememberedPath ? [{ deviceId, path: rememberedPath }] : []),
+    ...mounts.filter((mount) => mount.deviceId === deviceId && mount.path !== rememberedPath).map(({ path }) => ({ deviceId, path })),
+  ] : [];
+  const waiting = !selection && (memory.state === 'unknown' || !localDeviceId || (chatId !== null && mountsReading.state === 'unknown'));
+  const readFailed = !selection && (memory.state === 'error' || (memory.state === 'value' && Boolean(memory.error)));
+  const missing = !selection && !waiting && Boolean(remembered && !ownedIds.has(remembered.deviceId));
+  // The default folder: the remembered one (a computer remembered with no folder = none), else my first mount here.
+  const defaultPlace = remembered === null || (remembered && !rememberedPath) ? undefined : places[0];
+
+  const browse = useComposerFolderBrowse(openFolder, (picked) => setSelection({ deviceId: picked.deviceId, folder: picked }));
+  // The default is opened as a click on it would be (once): until then the box waits.
+  const defaultKey = !selection && !waiting && !readFailed && !missing && defaultPlace ? `${defaultPlace.deviceId}\u0000${defaultPlace.path}` : null;
+  useEffect(() => { if (defaultPlace && defaultKey) void browse.pick(defaultPlace); }, [defaultKey]);
+  const choice = selection ? selection.folder : null;
+  const remote = deviceId && deviceId !== localDeviceId ? deviceId : null;
+  const target = choice?.projectId;
+  useEnsureMounted(target ? [target] : []);
+  const context = useMachineCreateContext(remote ? { deviceId: remote, projectId: target } : null);
+  const pending = waiting || readFailed || browse.browsing || (defaultKey !== null && !browse.failed);
+  const home = useReplica(implicitSessionHome, !remote && !choice && !pending && !missing ? [] : null);
+  const homeFailure = home.state === 'error' ? describeImplicitProjectFailure(home.error, translate) : null;
+
+  const pickFolder = (folder: ComposerFolderPlace | null) => {
+    if (folder) void browse.pick(folder);
+    else {
+      setSelection({ deviceId, folder: null });
+      browse.clearFailed();
+    }
+  };
+  const pickDevice = (nextId: string | null) => {
+    setSelection({ deviceId: nextId, folder: null });
+    browse.clearFailed();
+  };
+  return {
+    choice,
+    remote,
+    host: context?.host ?? machineLibraryHost(null),
+    readFailed,
+    devicePicker: <ComposerDevicePicker deviceId={deviceId} onPick={pickDevice} disabled={browse.browsing} />,
+    folderPicker: (lastUsedLabel?: string) => (
+      <ComposerFolderPicker
+        deviceId={deviceId}
+        folders={places}
+        choice={choice}
+        lastUsed={rememberedPath}
+        lastUsedLabel={lastUsedLabel}
+        onPick={pickFolder}
+        onBrowse={() => void browse.browse(remote)}
+        canBrowse={browse.canBrowse(remote)}
+        disabled={browse.browsing}
+      />
+    ),
+    composerProps: {
+      workspaceId: choice?.workspaceId ?? null,
+      ...machineComposerProps(context, {
+        projectId: target ?? (home.state === 'value' ? home.value : undefined),
+        blockReason: browse.failed ? translate('groupAgent.folderFailed') : missing ? translate('groupAgent.folderMissing') : homeFailure,
+        isContextPending: pending,
+      }),
+    },
+    remember: () => {
+      if (!userId) return;
+      const saved = choice ? { deviceId: choice.deviceId, path: choice.path } : deviceId ? { deviceId } : null;
+      void rememberGroupFolder(userId, memoryKey, saved).catch((error: unknown) => {
+        log.warn('[agent-creation] could not remember the folder', { error });
+        toast({ title: translate('session.newSessionMemoryNotSaved'), tier: 'warning' });
+      });
+    },
+  };
+}
+
+function MemoryReadFailed({ shown }: { shown: boolean }) {
+  const { translate } = useSessionMessages();
+  return shown ? <button type="button" className="mb-1 px-2 text-xs underline" onClick={() => void retryGroupFolderMemory()}>{translate('sessionDispatch.projectMemoryFailed')}</button> : null;
+}
+
+/**
+ * Creating an Agent: the empty-state hero, then the computer and folder pickers above the composer. The group's Create
+ * Agent page and the sidebar's New Agent page render this one block; a page says only what is its own: the words, where
+ * the last choice is remembered, and the group whose mounts it offers.
  */
 export const AgentCreationBlock = observer(function AgentCreationBlock({
   memoryKey,
+  chatId = null,
   draftKey,
   title,
   hint,
   lastUsedLabel,
-  bound = [],
   initial,
-  openFolder,
   onCreated,
   composer,
   testId,
 }: {
   /** Where the last device and folder are remembered (group: its chat id). */
   memoryKey: string;
+  /** The group whose mounts are offered and lead the default; none = only the remembered folder. */
+  chatId?: string | null;
   draftKey: string;
   title: string;
   hint: string;
   lastUsedLabel: string;
-  /** Folders this place is bound to (a group's project on each device): they lead the list and the default. */
-  bound?: readonly { deviceId: string; localProjectId: string }[];
-  /** A choice made before the block opened (a folder picked in the group's header, a device asked for elsewhere). */
+  /** A computer asked for before the block opened. */
   initial?: Selection;
-  openFolder: (machine: string | null, path: string) => Promise<Omit<ComposerFolder, 'deviceId'>>;
-  onCreated?: (result: { projectId: string; sessionId: string }) => void;
+  onCreated?: (result: Created) => void;
   composer?: ComposerExtras;
   testId: string;
 }) {
   const { translate } = useSessionMessages();
-  const [selection, setSelection] = useState<Selection | undefined>(initial);
   const dock = useRef<HTMLDivElement>(null);
-  const { userId, memory } = useGroupFolderMemory(memoryKey);
-  useEffect(() => remoteHostsStore.start(), []);
-
-  const localDeviceId = accountProjectsStore.localDeviceId;
-  const ownedIds = new Set(composerDeviceIds());
-  const remembered = memory.state === 'value' && !memory.error ? memory.value : undefined;
-  const isBound = (folder: ComposerFolder) => bound.some((binding) => binding.localProjectId === folder.projectId && binding.deviceId === folder.deviceId);
-  const projectIds = accountProjectsStore.projects.filter((project) => !project.archived)
-    .flatMap((project) => project.bindings.flatMap((binding) => ownedIds.has(binding.deviceId) ? [binding.localProjectId] : []));
-  for (const binding of bound) if (ownedIds.has(binding.deviceId)) projectIds.push(binding.localProjectId);
-  if (remembered?.projectId && ownedIds.has(remembered.deviceId)) projectIds.push(remembered.projectId);
-  const rows = useProjectFolders(memoryKey, projectIds);
-  const folders: ComposerFolder[] = rows.folders?.flatMap(({ deviceId, projectId, workspaceId, path, placeholder }) => {
-    const device = deviceId ?? localDeviceId;
-    return !placeholder && device && ownedIds.has(device) ? [{ deviceId: device, projectId, workspaceId, path }] : [];
-  }) ?? [];
-  const rememberedFolder = remembered?.workspaceId ? folders.find((folder) => (
-    folder.workspaceId === remembered.workspaceId && folder.deviceId === remembered.deviceId && folder.projectId === remembered.projectId
-  )) : undefined;
-  const defaultFolder = remembered === undefined ? folders.find(isBound) : rememberedFolder;
-  const defaultDevice = remembered?.deviceId ?? defaultFolder?.deviceId ?? localDeviceId;
-  const deviceId = selection ? selection.deviceId : defaultDevice && ownedIds.has(defaultDevice) ? defaultDevice : localDeviceId;
-  const choice = selection ? selection.folder : defaultFolder;
-  const waiting = !selection && (memory.state === 'unknown' ||
-    (remembered !== null && (!localDeviceId || accountProjectsStore.status === 'loading' || (rows.folders === null && !rows.loadError))));
-  const readFailed = !selection && (memory.state === 'error' || (memory.state === 'value' && Boolean(memory.error)));
-  const missing = !selection && !waiting && !choice && Boolean(remembered?.projectId || rows.loadError || (defaultDevice && !ownedIds.has(defaultDevice)));
-  const remote = deviceId && deviceId !== localDeviceId ? deviceId : null;
-  const target = choice?.projectId;
-  useEnsureMounted(target ? [target] : []);
-  const context = useMachineCreateContext(remote ? { deviceId: remote, projectId: target } : null);
-  const home = useReplica(implicitSessionHome, !remote && !choice && !waiting && !readFailed && !missing ? [] : null);
-  const homeFailure = home.state === 'error' ? describeImplicitProjectFailure(home.error, translate) : null;
-  const host = context?.host ?? machineLibraryHost(null);
-
-  const { browsing, failed: browseFailed, clearFailed, browse, pick, canBrowse } = useComposerFolderBrowse(openFolder, (picked) => {
-    setSelection({ deviceId: picked.deviceId, folder: picked });
-    rows.reload();
-  });
-  const pickFolder = (folder: ComposerFolder | null) => {
-    if (folder) void pick(folder);
-    else {
-      setSelection({ deviceId, folder: null });
-      clearFailed();
-    }
-  };
-  const pickDevice = (nextId: string | null) => {
-    setSelection({ deviceId: nextId, folder: defaultFolder?.deviceId === nextId ? defaultFolder : null });
-    clearFailed();
-  };
-  const rank = (folder: ComposerFolder) => folder === rememberedFolder ? 0 : isBound(folder) ? 1 : 2;
-  const visibleFolders = folders.filter((folder) => folder.deviceId === deviceId).sort((left, right) => rank(left) - rank(right));
-
+  const place = useAgentFolderChoice({ memoryKey, chatId, initial });
   return (
     <section data-testid={testId} className="flex min-h-0 min-w-0 flex-1 flex-col">
       <div className="flex min-h-0 flex-1 items-center justify-center px-4">
         <ComposerEmptyHero
           title={title}
           hint={hint}
-          starters={(choice ? folderPrompts : generalPrompts).map((key) => ({ label: translate(key), prompt: translate(key) }))}
+          starters={(place.choice ? folderPrompts : generalPrompts).map((key) => ({ label: translate(key), prompt: translate(key) }))}
           draftKey={draftKey}
           onStarter={() => { if (dock.current) focusSessionComposer(dock.current); }}
         />
       </div>
       <div className={sessionComposerDockBandClassName}>
         <div ref={dock} className={sessionComposerDockedWidthClassName} data-testid={`${testId}-composer`}>
-          {readFailed ? <button type="button" className="mb-1 px-2 text-xs underline" onClick={() => void retryGroupFolderMemory()}>{translate('sessionDispatch.projectMemoryFailed')}</button> : null}
-          <ComposerTray
-            bare
-            projectPicker={null}
-            devicePicker={<ComposerDevicePicker deviceId={deviceId} onPick={pickDevice} disabled={browsing} />}
-            folderPicker={
-              <ComposerFolderPicker
-                deviceId={deviceId}
-                folders={visibleFolders}
-                choice={choice}
-                lastUsed={rememberedFolder}
-                lastUsedLabel={lastUsedLabel}
-                onPick={pickFolder}
-                onBrowse={() => void browse(remote)}
-                canBrowse={canBrowse(remote)}
-                disabled={browsing}
-              />
-            }
-            host={host}
-          >
+          <MemoryReadFailed shown={place.readFailed} />
+          <ComposerTray bare projectPicker={null} devicePicker={place.devicePicker} folderPicker={place.folderPicker(lastUsedLabel)} host={place.host}>
             <NewSessionComposer
               // A different computer is a different create target: its agents and models, not the last one's.
-              key={remote ?? 'local'}
+              key={place.remote ?? 'local'}
               {...composer}
               draftKey={draftKey}
-              workspaceId={choice?.workspaceId ?? null}
-              {...machineComposerProps(context, {
-                projectId: target ?? (home.state === 'value' ? home.value : undefined),
-                blockReason: browseFailed ? translate('groupAgent.folderFailed') : missing ? translate('groupAgent.folderMissing') : homeFailure,
-                isContextPending: waiting || readFailed || browsing,
-              })}
+              {...place.composerProps}
               onSessionCreated={(result) => {
-                if (userId) {
-                  const saved = choice ? { deviceId: choice.deviceId, projectId: choice.projectId, workspaceId: choice.workspaceId } : deviceId ? { deviceId } : null;
-                  void rememberGroupFolder(userId, memoryKey, saved).catch((error: unknown) => {
-                    log.warn('[agent-creation] could not remember the folder', { error });
-                    toast({ title: translate('session.newSessionMemoryNotSaved'), tier: 'warning' });
-                  });
-                }
+                place.remember();
                 onCreated?.(result);
               }}
             />
@@ -178,5 +192,38 @@ export const AgentCreationBlock = observer(function AgentCreationBlock({
         </div>
       </div>
     </section>
+  );
+});
+
+/**
+ * A chat's 派任务 box (SessionDispatchComposer): the same computer and folder choice as AgentCreationBlock, docked under
+ * the chat, remembered per chat; `trailing` (the group chip) follows the folder picker.
+ */
+export const AgentDispatchTray = observer(function AgentDispatchTray({ chatId, groupId, draftKey, trailing, composer, onCreated }: {
+  chatId: string;
+  /** The group this chat is (or is a topic of): its mounts are offered. null = not in a group. */
+  groupId: string | null;
+  draftKey: string;
+  trailing: ReactNode;
+  composer: ComposerExtras;
+  onCreated: (result: Created) => void;
+}) {
+  const place = useAgentFolderChoice({ memoryKey: chatId, chatId: groupId });
+  return (
+    <>
+      <MemoryReadFailed shown={place.readFailed} />
+      <ComposerTray projectPicker={null} devicePicker={place.devicePicker} folderPicker={<>{place.folderPicker()}{trailing}</>} host={place.host}>
+        <NewSessionComposer
+          key={place.remote ?? 'local'}
+          {...composer}
+          draftKey={draftKey}
+          {...place.composerProps}
+          onSessionCreated={(result) => {
+            place.remember();
+            onCreated(result);
+          }}
+        />
+      </ComposerTray>
+    </>
   );
 });

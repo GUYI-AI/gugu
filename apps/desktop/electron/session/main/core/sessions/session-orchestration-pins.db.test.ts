@@ -6,10 +6,8 @@
  * file that moves these functions has to keep them. The module mocks are that suite's, with the same factories.
  */
 import { openFixture } from '@tooling/utils/db';
-import { ok } from '@gugu/session-shared';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AppDb } from '@main/db/client';
-import { setProjectGroupHost } from '../projects/project-group-host';
 import { setSessionIdentityHost } from './session-identity-host';
 import { setSessionNamer } from './session-name';
 
@@ -70,7 +68,6 @@ vi.mock('./sendMessage', () => ({
   },
 }));
 vi.mock('@main/core/sessionpage/sessionpage-session-agent', () => ({
-  sessionpageProjectGroupForSession: vi.fn(async () => ({ kind: 'none', reason: 'no-project' })),
   localAgentForSession: vi.fn(async () => null),
 }));
 vi.mock('../session-timeline/create-session', () => ({ resolveProjectWorkspace: vi.fn(), resolveCreateEffort: vi.fn(), createModels: vi.fn() }));
@@ -122,10 +119,6 @@ beforeEach(async () => {
   setSessionNamer({ defaultName: async (provider, taken) => `${provider} ${taken.length + 1}`, renameBound: async () => { throw new Error('no identities in this test'); } });
   fixture = await openFixture('empty');
   setSessionIdentityHost({ archive: async () => null, release: async () => {}, restore: async () => {} });
-  setProjectGroupHost({
-    listBindings: async (ids) => ok(ids.flatMap((projectId) => /^project-\d$/.test(projectId) ? [{ projectId, chatId: projectId.replace('project', 'group') }] : [])),
-    ensureGroup: vi.fn(), bindToGroup: vi.fn(), unbind: vi.fn(),
-  });
   mocks.db = fixture.db;
   mocks.listener = undefined;
   mocks.nextResult = { success: true };
@@ -161,7 +154,6 @@ beforeEach(async () => {
 
 afterEach(() => {
   setRemotePaneOpener(null);
-  setProjectGroupHost(null);
   setSessionIdentityHost(null);
   setSessionNamer(null);
   fixture.close();

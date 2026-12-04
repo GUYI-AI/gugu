@@ -16,10 +16,7 @@ import { readDeviceRevision } from '../lib/accountRevisionCoordinator'
 import type { AccountRevisionOperation } from '../lib/accountRevisionRuntime'
 import { cachedDevicesAccount, devicesModel, readCachedDevices } from './devicesCache'
 import { replica, useReplica } from '../lib/replica'
-import { withDeviceProjects } from '@gugu/core/cloud/deviceProjects'
-import { withProjectsRead } from './deviceProjectsRead'
-import { listMyDeviceProjects } from '../lib/deviceProjects'
-import { accountProjectsStore } from '@/session/renderer/features/projects/stores/account-projects-store'
+import { myMounts } from '../lib/groups/groupMounts'
 import { verifySshVersionOnHeartbeat } from '../lib/sshLinkChannel'
 import { withSshLinkOnline } from '../lib/sshLinkOnline'
 import { useSshLinkProblems, useSshMachineIds } from '../hooks/useSshLinkProblems'
@@ -55,7 +52,7 @@ const sshVersionReports = replica({
 })
 
 export function DevicesProvider({ children, active = true }: { children: React.ReactNode; active?: boolean }) {
-  const { user: authenticatedUser, loading: authLoading } = useAuth()
+  const { user: authenticatedUser } = useAuth()
   const { subscribeAccountRevision } = useChatStore('subscribeAccountRevision')
   const userId = active ? authenticatedUser?.id ?? null : null
   // 第一帧就用上次那份铺开(读模型的快照),❌ 不是空列表 + 转圈;重读一返回就换成此刻的事实。
@@ -63,12 +60,10 @@ export function DevicesProvider({ children, active = true }: { children: React.R
   const reading = useReplica(devicesModel, [], { read: userId !== null })
   const readError = reading.state === 'error' ? reading.error : reading.state === 'value' ? reading.error : null
   const error = readError?.message ?? null
-  // 列着的(含快照)各台的项目这一次没读到:标成「上次的」。
   const devices = useMemo(() => {
     if (reading.state !== 'value') return []
-    const rows = sortDevices(reading.value)
-    return error ? withProjectsRead(rows, error, rows) : rows
-  }, [reading, error])
+    return sortDevices(reading.value)
+  }, [reading])
   const loading = userId !== null && reading.state === 'unknown'
 
   const refresh = useCallback(async () => {
@@ -98,19 +93,8 @@ export function DevicesProvider({ children, active = true }: { children: React.R
   const cloudSnapshot = cloudSnapshotOf(cloud)
   const refused = useWakeRefusal(cloudSnapshot)
 
-  // 账号上的项目(项目的唯一来源,桌面与手机同一份):登录的人交给它,什么时候再读由它自己订;登出清空。
-  const signedOut = !authLoading && !authenticatedUser
-  useEffect(() => {
-    if (signedOut) {
-      accountProjectsStore.clear()
-      return
-    }
-    if (!userId) return
-    return accountProjectsStore.start(userId, subscribeAccountRevision)
-  }, [userId, signedOut, subscribeAccountRevision])
-
   // gugu_devices 任何增删改都落账号 revision journal。初始拉取 + durable cursor 覆盖订阅建立前与离线期间的变更。
-  // 每条带着是哪一台、是那一行还是它的项目:只读变了的那一样(心跳每 30 秒一条,从前每条都把整个账号的设备和项目重读一遍)。
+  // 每条带着是哪一台、是那一行还是它挂在群上的文件夹:只读变了的那一样(心跳每 30 秒一条,❌ 每条都把整个账号重读一遍)。
   // 云电脑睡下 / 醒来,它那一行的在线与否就会翻 ⇒ 顺带再问一次管家(❌ 让它拖住设备列表的游标)。
   const applyDeviceRevisions = useCallback(async (operations: readonly AccountRevisionOperation[]) => {
     if (!userId) return
@@ -118,41 +102,28 @@ export function DevicesProvider({ children, active = true }: { children: React.R
     const cache = devicesModel.at()
     const changed = new Set<string>()
     const removed = new Set<string>()
-    const projectsOf = new Set<string>()
+    let mounts = false
     for (const operation of operations) {
       const key = readDeviceRevision(operation.payload)
       if (key.removed) removed.add(key.deviceId)
-      else {
-        if (key.row) changed.add(key.deviceId)
-        if (key.projects) projectsOf.add(key.deviceId)
-      }
+      else if (key.row) changed.add(key.deviceId)
+      if (key.mounts || key.removed) mounts = true
     }
+    if (mounts) void myMounts.reread().catch(() => undefined)
+    if (changed.size === 0 && removed.size === 0) return
     let listed: Device[]
-    let projects: Awaited<ReturnType<typeof listMyDeviceProjects>> | null
     try {
-      [listed, projects] = await Promise.all([
-        changed.size > 0 ? chatService.listDevices({ includePhones: true, deviceIds: [...changed] }) : Promise.resolve([]),
-        projectsOf.size > 0 ? listMyDeviceProjects([...projectsOf]) : Promise.resolve(null),
-      ])
+      listed = changed.size > 0 ? await chatService.listDevices({ includePhones: true, deviceIds: [...changed] }) : []
     } catch (err) {
       // 与整读同一条:本机还没认出自己时不算失败,认出那一刻会整读一次(上面)。
       if (isLocalDeviceUnidentified(err)) return
-      if (!isLifecycleCancellation(err)) {
-        const message = err instanceof Error ? err.message : String((err as { message?: unknown } | null)?.message ?? err)
-        devicesLog.error({ err: message }, 'read changed devices failed')
-        // 项目重读失败时保留上次快照，游标会重试。
-        if (projectsOf.size > 0) {
-          const previous = readCachedDevices()
-          cache.set(withProjectsRead(previous, message, previous, projectsOf))
-        }
-      }
+      if (!isLifecycleCancellation(err)) devicesLog.error({ err: err instanceof Error ? err.message : String((err as { message?: unknown } | null)?.message ?? err) }, 'read changed devices failed')
       throw err
     }
-    // 那几台此刻的样子(没读回来的 = 已经不在了);其余各台原样,项目没变就沿用。
+    // 那几台此刻的样子(没读回来的 = 已经不在了);其余各台原样。
     const fresh = listed.filter((row) => changed.has(row.device_id))
-    const previous = readCachedDevices()
-    const kept = previous.filter((row) => !changed.has(row.device_id) && !removed.has(row.device_id))
-    const rows = withProjectsRead(withDeviceProjects([...kept, ...fresh], projects, previous, projectsOf), null, previous, projectsOf)
+    const kept = readCachedDevices().filter((row) => !changed.has(row.device_id) && !removed.has(row.device_id))
+    const rows = [...kept, ...fresh]
     cache.set(rows)
     if (removed.size > 0) void desktopIpc()?.invoke(SERVER_SSH_MACHINES_CHANNELS.reconcile, { owner: userId, present: rows.map((row) => row.device_id) }).catch(() => undefined)
   }, [userId])
@@ -175,8 +146,9 @@ export function DevicesProvider({ children, active = true }: { children: React.R
       })) void cloudComputer.refresh()
       return applyDeviceRevisions(operations)
     }, () => {
-      // Skipped revisions: every device, and the cloud computer's, read again as the mount reads them.
+      // Skipped revisions: every device, the cloud computer's, and this account's folder mounts, read again as the mount reads them.
       void cloudComputer.refresh()
+      void myMounts.reread().catch(() => undefined)
       return devicesModel.refresh()
     })
   }, [userId, applyDeviceRevisions, subscribeAccountRevision])

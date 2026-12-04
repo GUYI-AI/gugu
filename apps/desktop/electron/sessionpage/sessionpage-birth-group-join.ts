@@ -41,8 +41,8 @@ function pendingOf(cache: Record<string, unknown> | null | undefined): PendingJo
 }
 
 /**
- * Joins `group` as `ownerUserId`; retries only transient rollbacks. Returns null when the group answered (joined, already a
- * member, or queued for approval — the group's own decision), else the error the last attempt ended with.
+ * Joins `group` as `ownerUserId`; retries only transient rollbacks. Returns what the group answered (`seated`: joined or
+ * already a member; queued for approval is the group's own decision, not a seat), else the error the last attempt ended with.
  */
 async function attemptJoin(
   accessToken: string,
@@ -50,19 +50,19 @@ async function attemptJoin(
   group: BirthGroup,
   agentUserId: string,
   log: ReturnType<typeof createLogger>,
-): Promise<string | null> {
+): Promise<{ seated: boolean } | { reason: string }> {
   for (let attempt = 0; ; attempt++) {
     try {
       const data = await createGroupAdmin(makeChatClient(accessToken), ownerUserId).addAgent(group.chatId, agentUserId, { asTask: group.asTask })
       log.info({ agentUserId, chatId: group.chatId, asTask: group.asTask, status: data.status, attempt }, 'agent born in a chat: asked to join it, the group answered')
-      return null
+      return { seated: data.status !== 'pending_approval' }
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error)
       const code = (error as { code?: unknown } | null)?.code
       const delay = typeof code === 'string' && TRANSIENT_CODES.has(code) ? retryDelaysMs[attempt] : undefined
       if (delay === undefined) {
         log.error({ agentUserId, chatId: group.chatId, code, attempt, error: message }, 'agent born in a chat could not join it')
-        return message
+        return { reason: message }
       }
       log.warn({ agentUserId, chatId: group.chatId, code, attempt, error: message }, 'agent born in a chat: join rolled back by a concurrent transaction — retrying')
       await new Promise((resolve) => setTimeout(resolve, delay))
@@ -88,7 +88,7 @@ async function settle(
   return join
 }
 
-/** The first join, run by provisioning once the identity has landed. */
+/** The first join, run by provisioning once the identity has landed. Returns the chat the agent now sits in ('' = none). */
 export async function joinBirthGroup(input: {
   env: NodeJS.ProcessEnv
   accessToken: string
@@ -97,16 +97,17 @@ export async function joinBirthGroup(input: {
   agentUserId: string
   group: BirthGroup | null | undefined
   log: ReturnType<typeof createLogger>
-}): Promise<void> {
+}): Promise<string> {
   const { group } = input
-  if (!group) return
-  const reason = await attemptJoin(input.accessToken, input.ownerUserId, group, input.agentUserId, input.log)
-  if (reason === null) return
+  if (!group) return ''
+  const answer = await attemptJoin(input.accessToken, input.ownerUserId, group, input.agentUserId, input.log)
+  if ('seated' in answer) return answer.seated ? group.chatId : ''
   // The identity itself landed; recording the failed join must not turn it into a failed mint.
-  await settle(input.env, input.sessionId, input.agentUserId, { ...group, reason }).catch((error: unknown) => {
+  await settle(input.env, input.sessionId, input.agentUserId, { ...group, reason: answer.reason }).catch((error: unknown) => {
     input.log.error({ agentUserId: input.agentUserId, chatId: group.chatId, error: error instanceof Error ? error.message : String(error) },
       'agent born in a chat: could not record the failed join')
   })
+  return ''
 }
 
 /** What the session page shows: the birth chat this session's agent has not joined, or null. */
@@ -125,6 +126,6 @@ export async function retrySessionpageBirthGroupJoin(
   const agent = await localAgentForSession(sessionId, env, auth.userId)
   const pending = pendingOf(agent?.cache)
   if (!agent?.gugu_user_id || !pending) return null
-  const reason = await attemptJoin(auth.accessToken, auth.userId, pending, agent.gugu_user_id, log)
-  return settle(env, sessionId, agent.gugu_user_id, reason === null ? null : { ...pending, reason })
+  const answer = await attemptJoin(auth.accessToken, auth.userId, pending, agent.gugu_user_id, log)
+  return settle(env, sessionId, agent.gugu_user_id, 'reason' in answer ? { ...pending, reason: answer.reason } : null)
 }

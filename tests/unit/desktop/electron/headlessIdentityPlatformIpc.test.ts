@@ -30,12 +30,6 @@ vi.mock('@gugu/core/cloud/deviceRuntime', () => ({ createLocalDeviceIdResolver: 
 vi.mock('../../../../apps/desktop/electron/supabase', () => ({}))
 vi.mock('../../../../apps/desktop/electron/model-access', () => ({}))
 vi.mock('../../../../apps/desktop/electron/session/main/embedded-boot', () => ({ setSessionNamer: () => {} }))
-vi.mock('../../../../apps/desktop/electron/sessionpage/sessionpage-project-group-binding', () => ({
-  createSessionpageProjectGroupHost: () => null,
-}))
-vi.mock('../../../../apps/desktop/electron/sessionpage/sessionpage-project-groups', () => ({
-  onProjectGroupMappingChanged: () => mocks.unsubscribe,
-}))
 vi.mock('../../../../apps/desktop/electron/sessionpage/sessionpage-platform-hooks', () => ({
   createSessionpagePlatformHooks: () => ({ catalog: mocks.catalog }),
 }))

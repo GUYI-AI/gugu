@@ -8,7 +8,8 @@ import { useReplica } from '../../lib/replica'
 import { groupAnnouncements } from '../../lib/groupAnnouncements'
 import { ChatDetailsQuickActions } from './ChatDetailsQuickActions'
 import { ChatManagementActions } from './ChatManagementActions'
-import { GroupFolderHeader } from './GroupFolderHeader'
+import { GroupFoldersSection } from './GroupFoldersSection'
+import { GroupHeader } from './GroupHeader'
 import { GroupMembersBlock } from './GroupInfoRows'
 
 interface GroupDetailsMainProps {
@@ -52,9 +53,10 @@ export function GroupDetailsMain(props: GroupDetailsMainProps) {
   const latestAnnouncement = announcements.state === 'value' ? firstLine(announcements.value[0]?.content) : null
   return (
     <DetailsPage testId="group-details">
-      <GroupFolderHeader chat={chat} name={name} settings={settings} agents={props.agents} memberIds={memberIds}
-        setAvatarUrl={props.setAvatarUrl} onAvatarError={props.onAvatarError} onRename={props.onRename} onClose={props.onClose} />
+      <GroupHeader chat={chat} name={name} settings={settings} agents={props.agents} memberIds={memberIds}
+        setAvatarUrl={props.setAvatarUrl} onAvatarError={props.onAvatarError} onRename={props.onRename} />
       <GroupMembersBlock chatId={chat.id} settings={settings} memberIds={memberIds} total={total} people={props.people} agents={props.agents} onOpen={() => props.onOpenPage('members')} />
+      <GroupFoldersSection chatId={chat.id} />
       <ChatDetailsQuickActions chatId={chat.id} isGroup />
       <DetailsList>
         <DetailsRow icon={<FileText />} label={t('header.announcement')} testId="group-settings-announcement" chevron onClick={() => props.onOpenPage('announcement')}

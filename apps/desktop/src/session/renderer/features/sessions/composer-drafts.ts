@@ -135,10 +135,6 @@ const drafts = observable.map<string, ComposerDraft>({}, { deep: false });
 /** 新建会话页(home / new-task 两个视图、手机全屏新建)共用一格:换机器、换项目都带着走。 */
 export const NEW_SESSION_DRAFT_KEY = 'new-session';
 
-export function projectDraftKey(projectId: string): string {
-  return `projectRoot:${projectId}`;
-}
-
 const forKey = action((key: string): ComposerDraft => {
   let draft = drafts.get(key);
   if (!draft) { draft = new ComposerDraft(); drafts.set(key, draft); }

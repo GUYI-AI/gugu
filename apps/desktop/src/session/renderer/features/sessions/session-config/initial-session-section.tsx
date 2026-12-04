@@ -1861,7 +1861,7 @@ function useInitialSessionAgentOptions(
   translate: InitialSessionTranslate,
 ) {
   const installingAgents = useInstallingAgents();
-  // spec 项目首页 (owner): provider selector lives in the composer toolbar (下方小按钮), next to
+  // spec 群页 (owner): provider selector lives in the composer toolbar (下方小按钮), next to
   // Model / 询问 — not as a big full-width row above the input.
   // @@@task-fusion (#2802) — 每个 agent 自带安装读数,从前这里把它扔了:于是列表
   // 扁平一列、全部可选,点中没装的 agent 只会在会话启动时炸(owner 实遇)。口径见
@@ -2388,7 +2388,7 @@ export function InitialSessionField({
         className="hidden"
         onChange={handleAttachPicked}
       />
-      {/* The project home and the New session page use the same composer as a session, so they carry
+      {/* The group page and the New session page use the same composer as a session, so they carry
           the same region marker: ← lands the keyboard in here (behavior session-page「键盘导航」), and
           `session.focusComposer` (⇧Esc) — a no-op on these pages until now — starts working too. */}
       <div

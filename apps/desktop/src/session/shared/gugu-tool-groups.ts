@@ -9,7 +9,7 @@ import z from 'zod';
  * 关掉它们,agent 收得到消息却回不了、找不到工具。
  */
 const GUGU_TOOL_GROUPS = [
-  { id: 'projects', locked: false, match: /^(project_|group_folder_|group_device_)/ },
+  { id: 'projects', locked: false, match: /^group_folder_/ },
   { id: 'messages', locked: true, match: /^(message_|topic_|group_|profile_|contact_friend$|owner_friends_list$|activity_chat_list$)/ },
   { id: 'sessions', locked: true, match: /^(session_|activity_list$|activity_context$)/ },
   { id: 'catalog', locked: true, match: /^(catalog_|guide_)/ },

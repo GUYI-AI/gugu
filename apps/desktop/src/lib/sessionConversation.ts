@@ -8,7 +8,7 @@ import { directoryDevices, directoryRows, listedSession, liveDeviceSessions, sub
  * yet (its private chat is made when it is provisioned).
  */
 export function useSessionConversation(sessionId: string | null | undefined, deviceId?: string | null): string | null {
-  // Subscribed to the one value it is (a chat id), as useTaskProjectChat below: a device heartbeat re-renders nothing here.
+  // Subscribed to the one value it is (a chat id), as useSessionBirthChat below: a device heartbeat re-renders nothing here.
   const read = useCallback(() => sessionConversation(sessionId, deviceId), [sessionId, deviceId])
   return useSyncExternalStore(subscribeDeviceSessions, read)
 }
@@ -23,20 +23,18 @@ function sessionConversation(sessionId: string | null | undefined, deviceId?: st
 }
 
 /**
- * The task's project group, for Files' chat root. Other Apps keep the task's private conversation. Subscribed to the one
- * value it is (a chat id): device heartbeats and session-list changes that leave it as it was re-render nothing.
+ * The chat the task was created in (its birth group), for Files' chat root. Other Apps keep the task's private conversation.
+ * Subscribed to the one value it is (a chat id): device heartbeats and session-list changes that leave it as it was
+ * re-render nothing.
  */
-export function useSessionProjectChat(sessionId: string | null | undefined, deviceId?: string | null): string | null {
-  const read = useCallback(() => sessionProjectChat(sessionId, deviceId), [sessionId, deviceId])
+export function useSessionBirthChat(sessionId: string | null | undefined, deviceId?: string | null): string | null {
+  const read = useCallback(() => sessionBirthChat(sessionId, deviceId), [sessionId, deviceId])
   return useSyncExternalStore(subscribeDeviceSessions, read)
 }
 
-function sessionProjectChat(sessionId: string | null | undefined, deviceId?: string | null): string | null {
+function sessionBirthChat(sessionId: string | null | undefined, deviceId?: string | null): string | null {
   if (!sessionId) return null
   const devices = directoryDevices()
   const listed = listedSession(deviceId ? devices.filter((device) => device.device_id === deviceId) : devices, liveDeviceSessions(), sessionId)
-  if (!('row' in listed)) return null
-  const { row } = listed
-  return devices.find((device) => device.device_id === row.deviceId)?.projects
-    ?.find((project) => project.localProjectId === row.session.projectId)?.chatId ?? null
+  return 'row' in listed ? listed.row.session.bornInChatId ?? null : null
 }

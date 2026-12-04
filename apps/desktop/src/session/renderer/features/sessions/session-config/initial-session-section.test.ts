@@ -1402,7 +1402,7 @@ describe('useInitialSessionState', () => {
     expect(mocks.setProviderOverride).not.toHaveBeenCalled();
   });
 
-  // owner 2026-09-21 真机实遇:在项目首页把 Codex 改成 Claude,回到「新建任务」又变回 Codex。
+  // owner 2026-09-21 真机实遇:在群页把 Codex 改成 Claude,回到「新建任务」又变回 Codex。
   // 换页面 = 重新挂载,而「这一次的选择」是挂载态;点一下就要落盘,❌ 不能等到会话建起来。
   it('carries a manual pick across a remount of the composer', async () => {
     await renderProbe('project-1');

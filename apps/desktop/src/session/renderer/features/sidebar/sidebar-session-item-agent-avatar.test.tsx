@@ -63,10 +63,8 @@ vi.mock('@renderer/lib/stores/app-state', () => ({
   appState: { navigation: { get currentViewId() { return state.view; }, viewParamsStore: {}, navigate: state.navigate } },
   sidebarStore: {
     remoteSession: () => undefined,
-    rowOfSession: () => 'project-row',
     agentNameOnHoverEnabled: false,
     launchedByAssistant: () => false,
-    nestedProjectLabel: () => null,
     parentOf: () => null,
     isWithin: () => false,
   },

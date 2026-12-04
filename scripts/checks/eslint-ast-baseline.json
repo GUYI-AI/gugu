@@ -411,11 +411,6 @@
   },
   {
     "rule": "complexity",
-    "file": "apps/desktop/electron/session/main/core/projects/project-agent-actions.ts",
-    "count": 1
-  },
-  {
-    "rule": "complexity",
     "file": "apps/desktop/electron/session/main/core/projects/settings/legacy-project-settings-migration.ts",
     "count": 1
   },
@@ -547,11 +542,6 @@
   {
     "rule": "complexity",
     "file": "apps/desktop/electron/sessionpage/sessionpage-platform-search.ts",
-    "count": 1
-  },
-  {
-    "rule": "complexity",
-    "file": "apps/desktop/electron/sessionpage/sessionpage-project-group-binding.ts",
     "count": 1
   },
   {

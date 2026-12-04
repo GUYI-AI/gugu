@@ -40,10 +40,9 @@ const mocks = vi.hoisted(() => ({
 /** 这次进会话历史带的那一部分(useParams('session-history'));默认什么都不带。 */
 const entry = vi.hoisted(() => ({ params: {} as Record<string, unknown> }));
 // #6956 推到渲染层的事件:按机器分(与真 onMachineEvent 同一个判据,null = 本机),用例自己当主进程往里发。
-// 离线机器的心跳摘要(remoteHostsStore.sessionsOf)、账号上的项目(accountProjectsStore,`bound` = 各台上绑着 webapp 的本地项目)与本地项目表:用例自己摆。
+// 离线机器的心跳摘要(remoteHostsStore.sessionsOf)与本地项目表:用例自己摆。
 const world = vi.hoisted(() => ({
   digests: {} as Record<string, unknown[]>,
-  bound: [] as Array<{ deviceId: string; localProjectId: string }>,
   projects: new Map<string, { id: string; name: string; data: { path: string } }>(),
   projectMachine: {} as Record<string, string>,
 }));
@@ -164,25 +163,19 @@ import { setPortalContainer } from '@renderer/lib/portal-container';
 import { SessionLocalizationProvider } from '@renderer/localization/localization-provider';
 import { SessionHistoryMainPanel } from '@renderer/features/session-history/session-history-view';
 import { SESSION_HISTORY_IMPORT_PART } from '@renderer/features/session-history/session-history-import-part';
-import { accountProjectsStore } from '@renderer/features/projects/stores/account-projects-store';
-import { runInAction } from 'mobx';
 import { followRendererSession, queryClient } from '@/lib/replica';
 import { thisDeviceId } from '@/store/thisDevice';
 
-/** 账号上的项目:webapp(这台电脑上的 p1,加上用例绑在别的机器上的)。 */
-function seedAccounts(): void {
+/** This computer, as the local host knows it. */
+function seedThisDevice(): void {
   thisDeviceId.set([], 'this-computer');
-  runInAction(() => {
-    accountProjectsStore.list = [{ chatId: 'chat-webapp', name: 'webapp', archived: false, activeAt: '2026-01-01T00:00:00.000Z', bindings: [{ deviceId: 'this-computer', localProjectId: 'p1' }, ...world.bound] }];
-    accountProjectsStore.status = 'ready';
-  });
 }
 
 const NOW = Date.now();
 const WEBAPP = '/Users/me/work/webapp';
 const BILLING = '/Users/me/work/billing-service';
-/** 主进程给的节 key:webapp 在项目群 chat-webapp 里。 */
-const WEBAPP_SECTION = 'project:chat-webapp';
+/** 主进程给的节 key:webapp 的目录。 */
+const WEBAPP_SECTION = WEBAPP;
 
 function gugu(overrides: Partial<SessionHistoryRow> & { key: string }): SessionHistoryRow {
   const sessionId = overrides.key.replace('gugu:', '');
@@ -386,8 +379,7 @@ describe('会话历史(按目录分节)核心合同', () => {
     // 别的机器默认什么都没有(它们一直和本机一起被问);要它们有行的用例自己摆。
     mocks.remoteListDirectories.mockResolvedValue(directoryPageOf([], { directories: [] }));
     world.digests = {};
-    world.bound = [];
-    seedAccounts();
+    seedThisDevice();
     world.projects = new Map();
     world.projectMachine = {};
     mocks.remoteImport.mockImplementation((_machine: string, _params: { providerSessionId: string }) =>
@@ -429,14 +421,14 @@ describe('会话历史(按目录分节)核心合同', () => {
     const list = screen.getByTestId('session-history-list');
     await vi.waitFor(() => expect(list.getByTestId('session-history-section').all()).toHaveLength(2));
     const sections = list.getByTestId('session-history-section').all();
-    // 咕咕行的一节 = 它的项目(侧栏那一行);对不上项目的原件按「机器 · 目录」一节。
-    expect(sections.map((s) => s.element().getAttribute('data-section-key'))).toEqual(['project:chat-webapp', `dir:local:${BILLING}`]);
+    // 咕咕行与原件一样,按「机器 · 目录」一节。
+    expect(sections.map((s) => s.element().getAttribute('data-section-key'))).toEqual([`dir:local:${WEBAPP}`, `dir:local:${BILLING}`]);
     await expect.element(list.getByText('webapp', { exact: true })).toBeVisible();
-    // 目录一节的名字 = 目录末级名(参照页就是一个词);完整路径在 title 上。项目一节不挂路径(几台机器上路径各不同)。
+    // 目录一节的名字 = 目录末级名(参照页就是一个词);完整路径在 title 上。
     await expect.element(list.getByText('billing-service', { exact: true })).toBeVisible();
     expect(
       list.getByTestId('session-history-section-name').all().map((el) => el.element().getAttribute('title'))
-    ).toEqual([null, BILLING]);
+    ).toEqual([WEBAPP, BILLING]);
     // 第 2 稿:节默认收起,一行都不画;节头一行写各状态几条(当前筛选下)。
     expect(list.getByTestId('session-history-section-head').all().map((h) => h.element().getAttribute('aria-expanded'))).toEqual(['false', 'false']);
     expect(screen.getByTestId('session-history-row').all()).toHaveLength(0);
@@ -697,52 +689,6 @@ describe('会话历史(按目录分节)核心合同', () => {
     await vi.waitFor(() => expect(searchEl.getAttribute('aria-activedescendant')).toContain('gugu:zebra'));
   });
 
-  it('全部机器一起读:同一个项目在本机与 d22 上的任务进同一节,行上标机器;离线那台不去问', async () => {
-    // d22 上的 webapp 是另一台上的本地项目 rp1,与本机 p1 绑在同一个项目群上 ⇒ d22 的主进程也给 project:chat-webapp 这一节。
-    world.bound = [{ deviceId: 'dev-d22', localProjectId: 'rp1' }];
-    seedAccounts();
-    const remoteRow = gugu({ key: 'gugu:remote-w', title: 'd22 上的 webapp 任务', directory: '/home/alice/webapp', updatedAt: NOW - 5 * 60 * 60 * 1000, gugu: { projectId: 'rp1', sessionId: 'remote-w', runtime: 'acp' } });
-    mocks.remoteListDirectories.mockImplementation((machine: string) =>
-      Promise.resolve(
-        machine === 'dev-d22'
-          ? directoryPageOf([dir({ key: WEBAPP_SECTION, projectName: 'webapp', sessionCount: 1, countsByStatus: { active: 1, archived: 0, 'not-imported': 0 }, providers: ['claude'], updatedAt: remoteRow.updatedAt, sessions: [remoteRow] })])
-          : directoryPageOf([], { directories: [] })
-      )
-    );
-    render();
-    const list = screen.getByTestId('session-history-list');
-    await expandUntil(() => expect(rowKeys()).toContain('dev-d22/gugu:remote-w'));
-    const sections = list.getByTestId('session-history-section').all();
-    expect(sections.map((s) => s.element().getAttribute('data-section-key'))).toEqual(['project:chat-webapp', `dir:local:${BILLING}`]);
-    // 一节三条:按更新时间跨机器归并(zebra 3h 前 → d22 那条 5h 前 → alpha 10h 前)。
-    expect(sections[0].getByTestId('session-history-row').all().map((row) => row.element().getAttribute('data-row-key'))).toEqual([
-      'gugu:zebra', 'dev-d22/gugu:remote-w', 'gugu:alpha',
-    ]);
-    await expect.element(sections[0].getByTestId('session-history-section-count')).toHaveTextContent('活跃 2 条，已归档 1 条');
-    expect(sections[0].getByTestId('session-history-row-machine').all().map((el) => el.element().textContent)).toEqual(['本机', 'd22', '本机']);
-    // 每台问得到的都问了;离线的 off ❌ 去问(只会挂满超时)。
-    expect(mocks.remoteListDirectories).toHaveBeenCalledWith('dev-d22', expect.objectContaining({ sessionsPerDirectory: 20, source: 'gugu' }));
-    expect(mocks.remoteListDirectories).toHaveBeenCalledWith('dev-tunnel', expect.anything());
-    expect(mocks.remoteListDirectories.mock.calls.some(([machine]) => machine === 'dev-off')).toBe(false);
-
-    // 打开 d22 那条:带着它的机器。
-    (sections[0].getByTestId('session-history-action').nth(1).element() as HTMLElement).click();
-    await vi.waitFor(() =>
-      expect(mocks.openLink).toHaveBeenCalledWith({ kind: 'session', sessionId: 'remote-w', projectId: 'rp1', deviceId: 'dev-d22' })
-    );
-
-    // 机器筛选:只看 d22 ⇒ 只剩它的行,本机不再问。
-    const localCalls = mocks.listDirectories.mock.calls.length;
-    await pick('session-history-machine', 'session-history-machine-dev-d22');
-    await vi.waitFor(() => expect(rowKeys()).toEqual(['dev-d22/gugu:remote-w']));
-    await expect.element(screen.getByTestId('session-history-machine')).toHaveTextContent('d22');
-    expect(mocks.listDirectories.mock.calls.length).toBe(localCalls);
-    // 一台机器的行:不再标机器。
-    expect(screen.getByTestId('session-history-row-machine').all()).toHaveLength(0);
-    await pick('session-history-machine', 'session-history-machine-all');
-    await vi.waitFor(() => expect(rowKeys()).toHaveLength(5));
-  });
-
   // owner 2026-11-24「每次点进去都跳」: the pages live in the replica, so coming back draws the last complete page on the
   // first frame, while the new read is still on its way (❌ a loading frame, then one machine, then the next).
   it('再进页:首帧就是上次那份完整的页,不等这一次的读', async () => {
@@ -758,7 +704,7 @@ describe('会话历史(按目录分节)核心合同', () => {
     await vi.waitFor(() => expect(container?.querySelector('[data-testid="session-history-list"]')).not.toBeNull());
     // 节默认收起:首帧就是上次那两节(❌ 先一帧空的),点开就是上次的行。
     expect(screen.getByTestId('session-history-section').all().map((s) => s.element().getAttribute('data-section-key'))).toEqual([
-      'project:chat-webapp', `dir:local:${BILLING}`,
+      `dir:local:${WEBAPP}`, `dir:local:${BILLING}`,
     ]);
     await expandUntil(() => expect(rowKeys()).toEqual(ROWS.map((row) => row.key)));
     expect(screen.getByTestId('session-history-machine-reading').all()).toHaveLength(0);
@@ -793,7 +739,7 @@ describe('会话历史(按目录分节)核心合同', () => {
       // a ceiling on waiting, not a speed claim: d22 stays unanswered past the first-draw wait.
       await vi.waitFor(() => expect(screen.getByTestId('session-history-machine-reading').all()).toHaveLength(1), { timeout: 10_000 });
       const drawn = screen.getByTestId('session-history-section').all().map((s) => s.element().getAttribute('data-section-key'));
-      expect(drawn).toEqual(['project:chat-webapp', `dir:local:${BILLING}`]);
+      expect(drawn).toEqual([`dir:local:${WEBAPP}`, `dir:local:${BILLING}`]);
       for (const answer of held.splice(0)) answer();
       // d22's section is the newest by time, yet it lands after the sections already on screen.
       await vi.waitFor(() =>
@@ -805,46 +751,6 @@ describe('会话历史(按目录分节)核心合同', () => {
     } finally {
       for (const answer of held) answer();
     }
-  });
-
-  it('离线的机器:心跳摘要里的任务按项目归节、行标离线,节尾写哪台离线;点得开的照侧栏的判据打开', async () => {
-    world.bound = [{ deviceId: 'dev-off', localProjectId: 'offp' }];
-    seedAccounts();
-    const summary = (conversationId: string, title: string, at: string, supported: boolean) => ({
-      conversationId, projectId: 'offp', title, harness: 'codex', runtime: 'acp', agentStatus: null,
-      lastInteractedAt: at, supported,
-    });
-    world.digests = {
-      'dev-off': [
-        summary('off-1', 'off 上能打开的', new Date(NOW - 2 * 60 * 60 * 1000).toISOString(), true),
-        summary('off-2', 'off 上打不开的', new Date(NOW - 20 * 60 * 60 * 1000).toISOString(), false),
-      ],
-    };
-    render();
-    // 离线那台的行当场就有(心跳摘要),本机的行要等主进程回来:等整节到齐再比次序。
-    const webapp = screen.getByTestId('session-history-section').first();
-    await expandUntil(() =>
-      expect(webapp.getByTestId('session-history-row').all().map((row) => row.element().getAttribute('data-row-key'))).toEqual([
-        'dev-off/gugu:off-1', 'gugu:zebra', 'gugu:alpha', 'dev-off/gugu:off-2',
-      ])
-    );
-    expect(webapp.element().getAttribute('data-section-key')).toBe('project:chat-webapp');
-    expect(webapp.getByTestId('session-history-row-offline').all()).toHaveLength(2);
-    await expect.element(webapp.getByTestId('session-history-section-offline')).toHaveTextContent('off 离线');
-    // 别的节里没有离线的行:没有这一句。
-    expect(screen.getByTestId('session-history-section').nth(1).getByTestId('session-history-section-offline').all()).toHaveLength(0);
-    expect(mocks.remoteListDirectories.mock.calls.some(([machine]) => machine === 'dev-off')).toBe(false);
-
-    const actions = webapp.getByTestId('session-history-action').all();
-    expect((actions[3].element() as HTMLButtonElement).disabled).toBe(true);
-    (actions[0].element() as HTMLElement).click();
-    await vi.waitFor(() =>
-      expect(mocks.openLink).toHaveBeenCalledWith({ kind: 'session', sessionId: 'off-1', projectId: 'offp', deviceId: 'dev-off' })
-    );
-
-    // 摘要行也过同一套筛选:只看已归档 ⇒ 它们(都是活跃的)不在了。
-    await pick('session-history-filter', 'session-history-filter-status-archived');
-    await vi.waitFor(() => expect(rowKeys().some((key) => key?.startsWith('dev-off/'))).toBe(false));
   });
 
   it('恢复 / 导入作用在行所在的机器上:d22 的已归档行先挂上 d22 再恢复,本机的不挂;d22 的原件导入建在 d22', async () => {
@@ -865,7 +771,7 @@ describe('会话历史(按目录分节)核心合同', () => {
     const rowAction = (key: string) =>
       screen.getByTestId('session-history-row').all().find((row) => row.element().getAttribute('data-row-key') === key)!
         .getByTestId('session-history-action').element() as HTMLElement;
-    // 对不上项目的原件一节:节头标着它的机器。
+    // 另一台机器上的目录一节:节头标着它的机器。
     await expect.element(screen.getByTestId('session-history-section-machine').first()).toHaveTextContent('d22');
 
     rowAction('dev-d22/gugu:remote-z').click();

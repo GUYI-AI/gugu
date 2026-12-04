@@ -59,7 +59,6 @@ function entryContent(): ScreenBlockContent | undefined {
   const content = [...screenLayout.blocks.values()].find((block) => contentKey(block) === entry);
   if (content) return content;
   if (entry?.startsWith('chat:')) return { kind: 'chat', chatId: entry.slice(5) };
-  if (entry?.startsWith('project:')) return { kind: 'project', projectId: entry.slice(8) };
   return screenLayout.blocks.get(screenLayout.order[0]);
 }
 
@@ -211,7 +210,7 @@ export const ScreenHomeColumn = observer(function ScreenHomeColumn({ children }:
           />
         ) : null}>
           <FoldThisColumn.Provider value={fold}>
-            <HomeColumnBody home={home} place="screen" active={home !== 'sample' && (focusedContent?.kind === 'project' || (focusedContent?.kind === 'chat' && focusedContent.chatId === home.chatId))} />
+            <HomeColumnBody home={home} place="screen" active={home !== 'sample' && focusedContent?.kind === 'chat' && focusedContent.chatId === home.chatId} />
           </FoldThisColumn.Provider>
         </PanelSlot>
       ) : null}

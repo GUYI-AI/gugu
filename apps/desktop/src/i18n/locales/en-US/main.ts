@@ -1151,33 +1151,8 @@ export default {
     },
   },
   "partners": {
-    "search": "Search",
-    "noResults": "No results",
-    "projects": "Projects ({{count}})",
     "friends": "Friends ({{count}})",
     "groupAgents": "Agents met in groups ({{count}})",
-    "rooms": "Chats ({{count}})",
-    "agents": "Agents ({{count}})",
-    "groupChat": "Group chat",
-    "assistant": "Personal assistant",
-    "groupOffline": "The computer with this project is offline",
-    "groupUnavailable": "Could not open the project group",
-    "newProject": {
-      "title": "New project",
-      "name": "Project name",
-      "create": "Create",
-      "machine": "Computer",
-      "folder": "Folder",
-      "newFolder": "New folder",
-      "existingFolder": "Existing folder",
-      "pickFolder": "Choose folder",
-      "offline": "Offline",
-      "noMachine": "Sign in on a computer and keep it online",
-      "noDefaultDirectory": "This computer has no default projects folder",
-      "invalidName": "A project name cannot contain / \\ : * ? \" < > |",
-      "pathTaken": "This folder is already used by “{{name}}”",
-      "failed": "Could not create the project"
-    }
   },
   "widget": {
     "empty": "No content"

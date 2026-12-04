@@ -279,8 +279,8 @@ it('onAgentsChanged observes the existing directory, filters App scope, and stop
 })
 
 it('answers getAppState and pushes actual view changes once, independent of the App context', async () => {
-  expect(await call('getAppState', {})).toMatchObject({ ok: true, value: { activeSessionId: null, activeProjectId: null, panes: [] } })
-  const next = { activeSessionId: 'shown', activeProjectId: 'project', panes: [] }
+  expect(await call('getAppState', {})).toMatchObject({ ok: true, value: { activeSessionId: null, panes: [] } })
+  const next = { activeSessionId: 'shown', panes: [] }
   const clear = showPhoneAppView(next)
   expect(await call('getAppState', {})).toMatchObject({ ok: true, value: next })
   expect(posted.mock.calls.filter(([message]) => message.t === 'event' && message.event?.type === 'appState')).toHaveLength(1)

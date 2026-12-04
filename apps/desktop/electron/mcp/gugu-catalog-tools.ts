@@ -17,7 +17,6 @@ import type { ExtensionSkill } from '@gugu/session-core/agents/plugins'
 import { advertisedTool } from './gugu-im-server.mjs'
 import { bestKeywordMatches } from '../../src/session/shared/extensions/query-score'
 import { firstSentence } from './first-sentence'
-import { isProjectMountAlias } from './gugu-project-tool'
 import { listWindowShape, windowList } from './list-window.mjs'
 import { assertMcpToolDescriptionWithinBudget } from './mcp-tool-description-budget.mjs'
 
@@ -53,6 +52,17 @@ const RETIRED_TOOLS: Readonly<Record<string, string>> = {
   guide_topics: 'guide_read without a topic',
   catalog_describe: 'catalog_list with the exact tool name as name',
   project_create: 'group_folder_add with the existing group and an owned device',
+  project_list: 'group_folder_list with the group',
+  project_get: 'group_folder_list with the group',
+  group_folder_get: 'group_folder_list with the group',
+  project_add_folder: 'group_folder_add',
+  project_add_device: 'group_folder_add with device',
+  group_device_add: 'group_folder_add with device',
+  project_remove_folder: 'group_folder_remove',
+  project_remove_device: 'group_folder_remove with device',
+  group_device_remove: 'group_folder_remove with device',
+  project_restore_device: 'group_folder_add with device',
+  group_device_restore: 'group_folder_add with device',
   workspace__create: 'file_put with file_path (a file you wrote on this computer; its name is its format)',
 }
 
@@ -213,7 +223,7 @@ export function registerGuguCatalogTools(server: McpServer, source: CatalogSourc
       // An exact catalog tool name gives that tool's full definition: what to pass, without another round trip. Asked
       // before any listing, and of the one source holding the name, so an App that never answers holds nothing else up.
       const wanted = args.name?.trim()
-      if (wanted && !isProjectMountAlias(wanted) && /^[\w-]+$/.test(wanted)) {
+      if (wanted && /^[\w-]+$/.test(wanted)) {
         const exact = await lookup(wanted)
         if (exact) return text({ name: exact.name, description: exact.description, inputSchema: exact.inputSchema, ...(exact.annotations ? { annotations: exact.annotations } : {}) })
         const retired = retiredToolRefusal(wanted)
@@ -228,7 +238,7 @@ export function registerGuguCatalogTools(server: McpServer, source: CatalogSourc
         text: `${skill.name} ${skill.extensionId} ${skill.description}`,
       }))
       const visible = [...unlistedTools(server, listedTools), ...await source()]
-        .filter(tool => !isProjectMountAlias(tool.name) && (searched || tool.listed !== false))
+        .filter(tool => searched || tool.listed !== false)
       // …and so do 咕咕's own listed tools (#7317).
       const own = searched ? ownListedTools(server, listedTools).map(tool => ({ ...tool, listed: false })) : []
       const toolEntries = [...visible, ...own].map((tool) => ({

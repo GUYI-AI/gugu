@@ -10,8 +10,6 @@ import { DevicesSection } from '@/components/settings/DevicesSection'
 import { signInSshMachine } from '@/lib/sshLinkChannel'
 import type { SshLinkOpenResult } from '../../../../apps/desktop/shared/ssh-link'
 import { Sheet } from '@/components/ui/Sheet'
-import { SessionLocalizationProvider } from '@/session/renderer/localization/localization-provider'
-import { ProjectFolderCard } from '@/session/renderer/features/projects/components/main-panel/project-folder-card'
 import { DevicesContext, type DevicesContextValue } from '@/store/devicesContext'
 import type { Device } from '@gugu/core/shared/types/chat'
 import { SERVER_SSH_MACHINES_CHANNELS, type ServerUninstallStartResponse, type ServerUninstallState } from '../../../../apps/desktop/shared/server-ssh-machines'
@@ -214,40 +212,6 @@ describe('DevicesSection interaction', () => {
       : { ...capabilities, server_update_outcome: { kind: 'switched', request: 42 } } })
     expect(container.querySelector('[data-testid="settings-device-restarting"]')).toBeNull()
     expect(restartNow).not.toHaveBeenCalled()
-  })
-
-  it('uses the same device name in Attach and the version dialog, with the tier in the description', async () => {
-    const versions = [device({ device_id: 'old', label: 'Previous install', machine_id: 'same-mac', tier: 'production', is_online: false }),
-      device({ device_id: 'active', label: 'Current install', machine_id: 'same-mac', tier: 'beta' })]
-    const value = store({ devices: versions })
-    const onAttach = vi.fn()
-    const local = { id: null, label: 'This computer', online: true, kind: 'computer' as const }
-    await act(async () => { root.render(createElement(DevicesContext.Provider, { value }, createElement('div', null,
-      createElement(DevicesSection),
-      createElement(SessionLocalizationProvider, { children: createElement(ProjectFolderCard, {
-        projectId: 'p1', projectName: 'Project',
-        folders: { folders: [], loadError: false, unanswered: [], chosen: null, fresh: undefined,
-          choose: vi.fn(), reload: vi.fn(), attach: vi.fn(), detach: vi.fn() },
-        machines: [null], machineOf: () => local,
-        attachMachines: [local, { id: versions[1]!.device_id, label: versions[1]!.label, online: true, kind: 'server' }],
-        onAttach, onDropFolder: vi.fn(),
-      }) })))) })
-    await act(async () => { container.querySelector<HTMLElement>('[data-testid="project-folder-attach"]')!.click() })
-    await flush()
-    const attachRow = document.body.querySelectorAll<HTMLElement>('[data-testid="project-folder-attach-machine"]')[1]!
-    const attachName = attachRow.textContent?.trim()
-    expect(attachName).toBe(versions[1]!.label)
-    await act(async () => { attachRow.click() })
-    expect(onAttach).toHaveBeenCalledWith(versions[1]!.device_id)
-    await openMenuItem('settings-device-remove-versions')
-    const dialog = document.body.querySelector('[data-testid="settings-device-versions-dialog"]')!
-    expect(dialog.querySelector('[data-testid="device-configuration-active"] .gg-settings-row-title')?.textContent).toBe(attachName)
-    for (const version of versions) {
-      const row = dialog.querySelector(`[data-testid="device-configuration-${version.device_id}"]`)!
-      expect(row.querySelector('.gg-settings-row-title')?.textContent).toBe(version.label)
-      expect(row.querySelector('.gg-settings-row-description')?.textContent).toContain(version.tier === 'beta' ? '咕咕 Beta' : '咕咕')
-    }
-    expect(value.remove).not.toHaveBeenCalled()
   })
 
   it('closes the versions list with its visible Cancel without removing a version', async () => {

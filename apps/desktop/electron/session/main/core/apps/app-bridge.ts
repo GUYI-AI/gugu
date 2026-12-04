@@ -16,7 +16,7 @@ import { onAppProgramNotification } from '@main/core/apps/app-programs';
 import { appProjections } from './app-projection-bridge';
 import { closeAppPageResources, layoutAppPageResources } from './app-page-resources';
 import { sendTaskMessage } from './task-message';
-import { appAgentRoster, appProjectList, currentAccountAccessToken, events, log, notificationFocus, outwardProjectIdsOnMachines, rememberSessionOnScreen, remoteMachines, sessionActions } from '../session-extension-services';
+import { appAgentRoster, currentAccountAccessToken, events, log, notificationFocus, rememberSessionOnScreen, remoteMachines, sessionActions } from '../session-extension-services';
 import { rendererDrawingId } from '../../../../foundation/window-drawer';
 import { appProgramNotifiedChannel } from '@shared/extensions/marketEvents';
 import { knownSessionMachine, type SessionMachine } from './app-programs-elsewhere';
@@ -56,7 +56,7 @@ import { fileSync } from '@main/core/apps/file-sync';
 import { endCallsIn } from '@main/core/apps/app-program-surface';
 import { userIdFromSupabaseAccessToken } from '@gugu/core';
 import { isImplicitSessionHomeProjectId } from '@shared/core/projects/session-home-project';
-import { chatListOptionsOf, fileRefOf, folderOf, isWorkspace, openingNameOf, openingViewOf, opensAsLink, openWithIntentOf, openWithTabOf, placeKey, placeOf, projectWorkspace, sessionIdOf, sessionWorkspace, workspaceFolder, workspaceSession, workspaceTarget, type AppFileEntry, type AppFileOpened, type AppFileRef, type AppPlace, type AppWhere, type WorkspacePlace, type ChatListOptions, type PreparedChatFile } from '@shared/extensions/app-runtime-protocol';
+import { chatListOptionsOf, fileRefOf, folderOf, isWorkspace, openingNameOf, openingViewOf, opensAsLink, openWithIntentOf, openWithTabOf, placeKey, placeOf, sessionIdOf, sessionWorkspace, workspaceFolder, workspaceSession, workspaceTarget, type AppFileEntry, type AppFileOpened, type AppFileRef, type AppPlace, type AppWhere, type WorkspacePlace, type ChatListOptions, type PreparedChatFile } from '@shared/extensions/app-runtime-protocol';
 import { placeFor, placeLink, type FileOpenerCandidate, type OpenerChoice } from '@shared/extensions/file-openers';
 import type { FilePlace } from '@gugu/core/shared/ui/guguLink';
 import { rosterMoved, unanswered, type MemberChange } from '@shared/extensions/app-files-core';
@@ -954,7 +954,7 @@ async function readChatMembers(chatId: string, includeMembers = true): Promise<v
   }
   const files = await import('@main/core/apps/app-files');
   const [members, read] = await Promise.all([includeMembers ? files.chatMembersOf(chatId) : undefined, files.surfaceChatOf(chatId)]);
-  // Which of a project's folders are on this computer: the account's record cannot say, the machine reading it can.
+  // Which of a group's folders are on this computer: the account's record cannot say, the machine reading it can.
   const others = read?.folders ? (await remoteMachines())() : null;
   const folders = others && read?.folders && await Promise.all(read.folders.map(async (folder) => ({ ...folder, thisMachine: await others.isThisDevice(workspaceFolder({ workspace: folder.workspace })!.deviceId) })));
   chatsDrawnIn.set(chatId, { chat: read && folders ? { ...read, folders } : read, members });
@@ -975,8 +975,8 @@ function chatRead(chatId: string, includeMembers = true): Promise<void> {
 const unread = (chatId: string) => (error: unknown) =>
   log.warn('The chat could not be read', { chatId, message: error instanceof Error ? error.message : String(error) });
 
-/** The account's record of this machine's projects moved: a group's pages read its folders again and are told. */
-export function projectFoldersPublished(): void {
+/** The account's mounts moved (group_folder_add / _remove): a group's pages read its folders again and are told. */
+export function groupMountsChanged(): void {
   for (const chatId of chatsWithPages()) {
     const drawn = chatsDrawnIn.get(chatId);
     if (drawn?.chat?.kind !== 'group') continue;
@@ -1022,7 +1022,7 @@ export async function chatMembersChanged(chatId: string, changes: readonly Membe
 
 /**
  * The working copy a page works on, as `getContext().workspace` gives it (真源原则 13): a session's — its agent (the id an
- * App names it by, `user:<uuid>`, F35), its project, the machine it is on — or a project's root folder; with
+ * App names it by, `user:<uuid>`, F35), the chat it was created in, the machine it is on — or a group's folder; with
  * `files:read`/`:write`, its path, found the one way main finds a session's (`agentSessionContext`). Read when asked: none
  * of it is the page's to say.
  */
@@ -1033,7 +1033,7 @@ async function workspaceOf(binding: SurfaceBinding): Promise<ExtensionWorkspace 
   // Absent means "not granted": handing back the path regardless would say where the working copy is after a no.
   const mayReachWorkspace = capabilities.includes('files:read') || capabilities.includes('files:write');
   const sessionId = workspaceSession({ workspace: id });
-  if (!sessionId) return await appProjectWorkspace(id, mayReachWorkspace);
+  if (!sessionId) return await appFolderWorkspace(id, mayReachWorkspace);
   // A session on another machine: where it is, and what that machine's list says of it. Its path is that machine's.
   const elsewhere = await sessionMachineOf(sessionId);
   if (elsewhere) {
@@ -1041,7 +1041,7 @@ async function workspaceOf(binding: SurfaceBinding): Promise<ExtensionWorkspace 
       id,
       sessionId,
       ...(elsewhere.agentId ? { agentId: elsewhere.agentId } : {}),
-      ...(await projectFactsOf(elsewhere.projectId, elsewhere.deviceId)),
+      ...sessionFactsOf(elsewhere.projectId, elsewhere.chatId),
       deviceId: elsewhere.deviceId,
       ...(elsewhere.deviceLabel ? { deviceLabel: elsewhere.deviceLabel } : {}),
     };
@@ -1055,31 +1055,22 @@ async function workspaceOf(binding: SurfaceBinding): Promise<ExtensionWorkspace 
     id,
     sessionId,
     ...(agentId ? { agentId } : {}),
-    ...(await projectFactsOf(facts?.projectId, null)),
+    ...sessionFactsOf(facts?.projectId, (await (await import('@main/core/sessions/session-birth-group')).sessionBirthGroup(sessionId))?.chatId),
     ...(mayReachWorkspace && facts?.workspaceRoot ? { root: facts.workspaceRoot } : {}),
   };
 }
 
-/**
- * A session's (or a local folder's) project as an App is told it: the project's id (its project group's chat id,
- * project-public-id.ts), the same `project:<id>` an agent says; none in no project group. The folder tasks with no
- * project share is `taskHome`. `localId` is what the machine it is on (`deviceId`, null = this computer) records.
- */
-async function projectFactsOf(localId: string | null | undefined, deviceId: string | null): Promise<Pick<ExtensionWorkspace, 'projectId' | 'taskHome'>> {
-  if (!localId) return {};
-  if (isImplicitSessionHomeProjectId(localId)) return { taskHome: true };
-  const projectId = await (await outwardProjectIdsOnMachines())(localId, deviceId);
-  return projectId ? { projectId } : {};
+/** A session's facts as an App is told them: the chat it was created in; `taskHome` for the folder tasks with no project share. */
+function sessionFactsOf(projectId: string | null | undefined, chatId: string | null | undefined): Pick<ExtensionWorkspace, 'chatId' | 'taskHome'> {
+  return { ...(chatId ? { chatId } : {}), ...(projectId && isImplicitSessionHomeProjectId(projectId) ? { taskHome: true as const } : {}) };
 }
 
-async function appProjectWorkspace(id: string, mayReachWorkspace: boolean): Promise<ExtensionWorkspace> {
-  // A project's root folder, or one of its folders (`folder:`, on this computer or another — its path is said only here).
+/** A group's folder (`folder:<device>/<path>`): its path only with `files:read`/`:write` and only on this computer. */
+async function appFolderWorkspace(id: string, mayReachWorkspace: boolean): Promise<ExtensionWorkspace> {
   const target = workspaceTarget({ workspace: id });
-  const { localRootOf } = await import('./app-workspace-location');
-  const root = mayReachWorkspace ? await localRootOf({ workspace: id }).catch(() => null) : null;
-  const projectId = 'project' in target ? target.project : root ? (await projectFactsOf(root.projectId, null)).projectId : undefined;
-  const elsewhere = 'folder' in target && !(await (await remoteMachines())().isThisDevice(target.folder.deviceId));
-  return { id, ...(projectId ? { projectId } : {}), ...(root ? { root: root.workspaceRoot } : {}), ...(elsewhere ? { thisMachine: false as const } : {}) };
+  if (!('folder' in target)) throw new Error(`${id} is not a group folder`);
+  const here = await (await remoteMachines())().isThisDevice(target.folder.deviceId);
+  return { id, ...(here && mayReachWorkspace ? { root: target.folder.path } : {}), ...(here ? {} : { thisMachine: false as const }) };
 }
 
 /**
@@ -1836,12 +1827,6 @@ const appDispatchHandlers = {
     // its agent's, anything else the person's.
     if (caller.callingAgent === null) throw Object.assign(new Error('This call has no agent to list chats as'), { code: 'denied' });
     return { chats: await files.chatsOf({ asAgent: caller.callingAgent ?? caller.filePage({}).asAgent ?? null }) };
-  },
-  async projectsList() {
-    // The projects this computer has a folder of, as an agent's `project_list` lists them: one per project, by its id
-    // (its project group's chat id, project-public-id.ts) — the `project:<id>` an agent hands an App.
-    const rows = await appProjectList();
-    return { projects: rows.map(({ project_id: id, name }) => ({ id, name, workspace: projectWorkspace(id) })) };
   },
   promptsList(caller, args) { return dispatchPrompts(caller, 'promptsList', args); },
   promptsSave(caller, args) { return dispatchPrompts(caller, 'promptsSave', args); },
