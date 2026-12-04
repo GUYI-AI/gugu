@@ -197,8 +197,6 @@ export type ChatToolCall = {
   result?: string;
   /** A measured disclosure explaining transport-shortened tool content. */
   transportNote?: string;
-  /** Said where the result would be while the output left in the session record is read, or when it cannot be. */
-  heldNote?: string;
   /** Id of the parent tool call (for hierarchical rendering). */
   parentId?: string;
 };

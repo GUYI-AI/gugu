@@ -78,27 +78,6 @@ export interface BaseToolCallItem {
    * left out. Never stored. The reader reads the item's turn again, whole, when a row drawn from it comes on screen.
    */
   held?: true;
-  /** A large output left in the session record, read back when the card is opened; see `ToolOutputRecord`. */
-  outputRecord?: ToolOutputRecord;
-}
-
-/** One held output field: its length and its first and last characters, to check what is read back. */
-export const heldOutputSchema = z.object({ chars: z.number().int().positive(), head: z.string(), tail: z.string() });
-export type HeldOutput = z.infer<typeof heldOutputSchema>;
-/**
- * Where a settled tool's large output is in its session record: the line that produced it (`start`, `bytes` in the
- * primary record, decoded offsets in a `.zst`), and which output fields were left there.
- */
-export const toolOutputRecordSchema = z.object({
-  start: z.number().int().nonnegative(),
-  bytes: z.number().int().positive(),
-  outputText: heldOutputSchema.optional(),
-  rawOutput: heldOutputSchema.optional(),
-});
-export type ToolOutputRecord = z.infer<typeof toolOutputRecordSchema>;
-
-export function matchesHeld(text: string | undefined, held: HeldOutput): boolean {
-  return text !== undefined && text.length === held.chars && text.startsWith(held.head) && text.endsWith(held.tail);
 }
 
 export interface ExecuteToolCall extends BaseToolCallItem {
@@ -342,8 +321,6 @@ export const baseToolCallItemSchema = z.object({
   trimmedChars: z.number().int().positive().optional(),
   /** Transport trace: sent as its folded form, see BaseToolCallItem. */
   held: z.literal(true).optional(),
-  /** A large output left in the session record; see `ToolOutputRecord`. */
-  outputRecord: toolOutputRecordSchema.optional(),
   /** Raw provider parent id used to rebuild the tree; not a render link. */
   parentToolCallId: z.string().optional(),
   /** Nested provider or reducer-derived tool nodes owned by this call. */

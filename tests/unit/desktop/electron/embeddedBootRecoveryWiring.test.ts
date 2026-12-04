@@ -25,7 +25,6 @@ function setup(held = false) {
     reconcileSurvivorsWithPresence: vi.fn(() => { order.push('presence'); return presence.promise }),
     claimInterruptedDispatches: vi.fn(),
     claimInterruptedDeferredMessages: vi.fn(),
-    sweepArchivedSessionDisplays: vi.fn(async () => { order.push('archived-display-drop') }),
   }
   const source = readFileSync(new URL('../../../../apps/desktop/electron/session/main/boot-recovery.ts', import.meta.url), 'utf8')
   const { outputText } = ts.transpileModule(source, {
@@ -56,7 +55,7 @@ describe('embedded session boot recovery', () => {
     const f = setup()
     f.listTmuxSessionNames.mockRejectedValueOnce(new Error('tmux unavailable'))
     const result = await f.run()
-    expect(f.order).toEqual(['occupancy', 'claim', 'run-interval-sweep', 'dispatch-sweep', 'deferred-sweep', 'archived-display-sweep', 'archived-display-drop'])
+    expect(f.order).toEqual(['occupancy', 'claim', 'run-interval-sweep', 'dispatch-sweep', 'deferred-sweep'])
     expect(f.log.error).toHaveBeenCalledOnce()
     expect(f.takeLastExit).not.toHaveBeenCalled()
     expect(f.agentStatusWriter.settleAfterRestart).not.toHaveBeenCalled()
@@ -69,7 +68,6 @@ describe('embedded session boot recovery', () => {
     const result = await f.run()
     expect(f.order).toEqual([
       'occupancy', 'claim', 'run-interval-sweep', 'status-sweep', 'running-turn-sweep', 'presence', 'dispatch-sweep', 'deferred-sweep',
-      'archived-display-sweep', 'archived-display-drop',
     ])
     expect(f.agentStatusWriter.settleAfterRestart).toHaveBeenCalledExactlyOnceWith(['survivor'], 'update')
     expect(f.commitLeftRunningTurns).toHaveBeenCalledOnce()

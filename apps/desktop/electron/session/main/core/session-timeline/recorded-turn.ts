@@ -1,4 +1,4 @@
-import { indexedTurnCount, prepareSessionIndex } from '../session-index/session-index';
+import { indexedTurnCount, indexSessionRecord, prepareSessionIndex } from '../session-index/session-index';
 import { indexSource, locateRow, readSessionRow } from './session-rows';
 import { entries } from './timeline-entry-cache';
 
@@ -12,7 +12,6 @@ export async function sessionHasRecordedTurn(conversationId: string): Promise<bo
   if (!row) return false;
   const source = indexSource(row, locateRow(row));
   if (!source.locator && !source.journal) return false;
-  const { prepareSessionDisplayForIndex } = await import('./record-timeline');
-  const display = await prepareSessionDisplayForIndex({ sessionId: conversationId, ...source });
-  return (display?.head.turnCount ?? 0) > 0;
+  await indexSessionRecord(conversationId, source);
+  return indexedTurnCount(conversationId) > 0;
 }

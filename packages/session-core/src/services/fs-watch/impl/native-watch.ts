@@ -3,8 +3,9 @@ import type { IDisposable } from '@gugu/session-shared';
 import parcelWatcher from '@parcel/watcher';
 import type { WatchEvent } from '../api';
 import { createFseventsSubscribe } from './fsevents-transport';
-import { watchRetryDelay } from './retry-delay';
 
+export const RESUBSCRIBE_DELAY_MS = 250;
+export const MAX_RESUBSCRIBE_DELAY_MS = 30_000;
 const RESYNC_DELAY_MS = 250;
 const NATIVE_UNSUBSCRIBE_TIMEOUT_MS = 5_000;
 
@@ -134,7 +135,10 @@ export class NativeWatch implements IDisposable {
       this.retryRequested = true;
       return;
     }
-    const delay = watchRetryDelay(this.retryAttempts);
+    const delay = Math.min(
+      RESUBSCRIBE_DELAY_MS * 2 ** this.retryAttempts,
+      MAX_RESUBSCRIBE_DELAY_MS
+    );
     this.retryAttempts += 1;
     this.retryTimer = setTimeout(() => {
       this.retryTimer = null;

@@ -67,9 +67,6 @@ const fallbackMessages = {
   'transcript.thought': 'Thought',
   // `{name}` 是用户自己的附件文件名——原始数据，不翻译，只被这句话包住。
   'transcript.outputTrimmed': '{chars} characters omitted from this preview; the original record is unchanged.',
-  'transcript.outputHeldReading': 'Reading the output…',
-  'transcript.outputHeldFailed': 'This output could not be read',
-  'transcript.outputRecordGone': 'This output is no longer in the session record',
   'transcript.viewImage': 'View image: {name}',
   'transcript.viewAttachment': 'Open attachment: {name}',
   'transcript.copy': 'Copy',

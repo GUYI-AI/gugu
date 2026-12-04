@@ -165,26 +165,7 @@ function toToolGroupNode(item: ToolNode, ctx: SegmentCtx): ItemNode {
   return { item: header, children };
 }
 
-/**
- * A tool whose large output stayed in the session record (`outputRecord`) is drawn with the output read when its card
- * was opened; until then, or when the record is gone, its card says so where the output would be.
- */
 function toUnitData(item: ToolNode, ctx: SegmentCtx): ToolPresentationData {
-  if (!('outputRecord' in item) || !item.outputRecord) return presentTool(item, ctx);
-  const held = ctx.heldOutput?.(item.id);
-  if (held?.kind === 'read') {
-    const { kind: _kind, ...output } = held;
-    return presentTool({ ...item, ...output } as ToolNode, ctx);
-  }
-  const data = presentTool(item, ctx);
-  // Only the tool row draws a result slot to say it in.
-  if (data.kind !== 'tool') return data;
-  const note = ctx.translate(held?.kind === 'gone' ? 'transcript.outputRecordGone'
-    : held?.kind === 'failed' ? 'transcript.outputHeldFailed' : 'transcript.outputHeldReading');
-  return { ...data, heldNote: note };
-}
-
-function presentTool(item: ToolNode, ctx: SegmentCtx): ToolPresentationData {
   switch (item.kind) {
     case 'execute-tool-call':
       return executeFromItem(item, ctx);

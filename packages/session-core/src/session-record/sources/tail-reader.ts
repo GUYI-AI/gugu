@@ -1,6 +1,5 @@
-import { open, stat, type FileHandle } from 'node:fs/promises';
-import { watch, type FSWatcher, type Stats } from 'node:fs';
-import { Readable } from 'node:stream';
+import { open, stat } from 'node:fs/promises';
+import { createReadStream, watch, type FSWatcher, type ReadStream, type Stats } from 'node:fs';
 import { StringDecoder } from 'node:string_decoder';
 import { pipeline } from 'node:stream/promises';
 import { createZstdDecompress } from 'node:zlib';
@@ -12,59 +11,18 @@ import type { RecordSourceWarn } from './shared';
 
 type TailRestartReason = 'source_replaced' | 'source_unreadable';
 
-export class TailDeliveryError extends Error {
-  constructor(cause: unknown) {
-    super(`Record delivery failed; reopen from the committed checkpoint: ${cause instanceof Error ? cause.message : String(cause)}`, { cause });
-  }
-}
-
 /**
- * 一块读到的完整行。每段字节区间可以交付多批。
+ * 一块读到的完整行。整份读会调多次 —— 见 `readFromStart` 的说明。
  * `offsets[i]` 是 `lines[i]` 第一个字节在文件里的位置(工具图按它记原文位置,见 `RecordImageRef`)。
  */
-type LineSink = (lines: string[], offsets: number[]) => unknown;
+type LineSink = (lines: string[], offsets: number[]) => void;
 
 type TailReaderEvents = {
   /** 新读到的**完整**行（不含结尾换行；末尾半行留在缓冲里等下一轮）。 */
-  onLines(lines: string[], offsets: number[]): unknown;
+  onLines(lines: string[], offsets: number[]): void;
   /** 文件被截断 / 换了 inode / 读不到了 —— 已读到的东西全部作废。 */
   onRestart(reason: TailRestartReason): void;
-  onError?(error: TailDeliveryError): void;
 };
-
-async function requireLineBoundary(
-  source: Awaited<ReturnType<typeof openWindowByteSource>>,
-  offset: number,
-  edge: 'begin' | 'end',
-): Promise<void> {
-  if (offset === 0) return;
-  const last = new Uint8Array(1);
-  if (await source.read(last, 0, 1, offset - 1) !== 1 || last[0] !== 10) {
-    throw new Error(`JSONL prefix does not ${edge} at a record boundary`);
-  }
-}
-
-function checkPrefixSource(snapshot: { ino: number; size: number }, endByteOffset: number, expectedInode?: number): void {
-  if (expectedInode !== undefined && snapshot.ino !== expectedInode) throw new Error('JSONL prefix source was replaced');
-  if (endByteOffset > snapshot.size) throw new Error('JSONL prefix extends beyond its source');
-}
-
-/** Positional reads stop at the captured exclusive bound even when the file grows. */
-async function* positionalChunks(file: FileHandle, from: number, through: number, shortRead: 'allow' | 'reject' = 'reject') {
-  if (!Number.isSafeInteger(from) || !Number.isSafeInteger(through) || from < 0 || through < from) {
-    throw new RangeError('Invalid JSONL byte range');
-  }
-  for (let position = from; position < through;) {
-    const chunk = Buffer.allocUnsafe(Math.min(256 * 1024, through - position));
-    const { bytesRead } = await file.read(chunk, 0, chunk.length, position);
-    if (!bytesRead) {
-      if (shortRead === 'allow') return;
-      throw new Error('JSONL input ended before its byte range');
-    }
-    position += bytesRead;
-    yield chunk.subarray(0, bytesRead);
-  }
-}
 
 /**
  * 单文件尾读器：**轮询是主，fs.watch 是加速**。
@@ -109,16 +67,14 @@ export class TailReader {
   private inflight: Promise<void> | null = null;
   private stopped = false;
   private missing = false;
-  private deliveryFailure?: TailDeliveryError;
-  private snapshotInput: Readable | null = null;
+  private snapshotInput: ReadStream | null = null;
 
   constructor(
     private path: string,
     private readonly pollIntervalMs: number,
     private readonly events: TailReaderEvents,
     private readonly warn: RecordSourceWarn,
-    elidePictures = false,
-    private readonly applyBlock?: (apply: () => Promise<void>) => Promise<void>,
+    elidePictures = false
   ) {
     this.elider = elidePictures ? new PictureElider() : null;
   }
@@ -137,45 +93,31 @@ export class TailReader {
     return this.lineOffset;
   }
 
-  /** A sealed ancestor prefix: the caller supplies exclusive byte bounds on complete lines. */
-  async readPrefix(endByteOffset: number, sink: LineSink,
-    options?: { openTail?: boolean; startByteOffset?: number; expectedInode?: number }): Promise<void> {
-    this.assertCheckpointable();
-    const start = options?.startByteOffset ?? 0;
-    if (!Number.isSafeInteger(start) || !Number.isSafeInteger(endByteOffset) || start < 0 || endByteOffset < start) {
-      throw new RangeError('Invalid JSONL prefix bound');
-    }
+  /** A sealed ancestor prefix: the caller supplies an exclusive byte bound, never an ordinal or EOF scan. */
+  async readPrefix(endByteOffset: number, sink: LineSink): Promise<void> {
+    if (!Number.isSafeInteger(endByteOffset) || endByteOffset < 0) throw new RangeError('Invalid JSONL prefix bound');
     const source = await openWindowByteSource(this.path);
     try {
       const before = await source.snapshot();
-      checkPrefixSource(before, endByteOffset, options?.expectedInode);
-      await requireLineBoundary(source, start, 'begin');
-      if (!options?.openTail) await requireLineBoundary(source, endByteOffset, 'end');
-      // A checkpoint taken inside the first block must identify the file already delivering it.
-      this.ino = before.ino;
-      this.lineOffset = start;
-      this.partial = '';
-      this.decoder = new StringDecoder('utf8');
-      const buffer = new Uint8Array(Math.min(1024 * 1024, endByteOffset - start));
-      for (let position = start; position < endByteOffset;) {
+      if (endByteOffset > before.size) throw new Error('JSONL prefix extends beyond its source');
+      const last = new Uint8Array(1);
+      if (endByteOffset > 0 && (await source.read(last, 0, 1, endByteOffset - 1) !== 1 || last[0] !== 10)) {
+        throw new Error('JSONL prefix does not end at a record boundary');
+      }
+      const buffer = new Uint8Array(Math.min(64 * 1024, endByteOffset));
+      for (let position = 0; position < endByteOffset;) {
         if (this.stopped) return;
         const got = await source.read(buffer, 0, Math.min(buffer.length, endByteOffset - position), position);
         if (!got) throw new Error('JSONL prefix ended before its bound');
         position += got;
-        await this.acceptChunk(buffer.subarray(0, got), sink);
+        this.acceptText(this.decoder.write(buffer.subarray(0, got)), sink);
       }
-      if (!options?.openTail) await this.acceptChunk(null, sink);
+      this.acceptText(this.decoder.end(), sink);
       const after = await source.snapshot();
-      if (after.sourceInstance !== before.sourceInstance || after.size < endByteOffset || (!options?.openTail && this.partial.length)) {
+      if (after.sourceInstance !== before.sourceInstance || after.size < endByteOffset || this.partial.length) {
         throw new Error('JSONL prefix changed while being read');
       }
     } finally { await source.close(); }
-    if (options?.openTail && !this.stopped) {
-      // Prime the live cursor at the last complete line, preserving a writer's unfinished UTF-8/JSON tail.
-      const info = await stat(this.path);
-      const ready = await this.resumeFrom({ ino: info.ino, size: info.size, mtimeMs: info.mtimeMs, lineOffset: this.lineOffset }, sink);
-      if (!ready) throw new Error('Native record changed before its indexed tail was opened');
-    }
   }
 
   /** 换一份文件（claude 的分叉串联会把尾读交接到链条最后一份上）。 */
@@ -191,21 +133,36 @@ export class TailReader {
     this.rewatch();
   }
 
-  /** Prime a new reader from the captured on-disk extent, one block at a time. */
-  async readInitial(mode: 'live' | 'snapshot', sink: LineSink): Promise<void> {
-    if (mode === 'snapshot' && this.path.endsWith('.zst')) {
-      await this.readCompressedFrames(sink);
-      return;
-    }
-    await this.readInto(sink);
-    if (mode === 'live') return;
-    await this.acceptChunk(null, sink);
-    // Ignore the crashed writer's final fragment in a frozen plain JSONL snapshot.
-    if (this.partial.length) this.warn('Ignored unterminated JSONL snapshot fragment', { bytes: Buffer.byteLength(this.partial) });
+  /**
+   * 整份读一遍，**按块**交出去，并把游标钉在已读末尾。
+   *
+   * ❌ 不返回"全部行"的数组：本机最大的一份 codex rollout 是 54MB，一次性堆成字符串数组
+   * 再解码，峰值内存是文件的好几倍 —— 这条代码跑在 Electron 主进程里，那一下会把
+   * 宿主连同它承载的所有会话一起拖垮。按块交出去让每一块用完就能回收。
+   */
+  async readFromStart(sink: LineSink): Promise<void> {
+    this.offset = 0;
+    this.lineOffset = 0;
     this.partial = '';
+    this.decoder = new StringDecoder('utf8');
+    this.ino = null;
+    this.missing = false;
+    await this.readInto(sink);
   }
 
-  private async readCompressedFrames(sink: LineSink): Promise<void> {
+  /** A complete historical archive, streamed through the same UTF-8/line decoder without tail-follow. */
+  async readSnapshot(sink: LineSink): Promise<void> {
+    if (!this.path.endsWith('.zst')) {
+      await this.readFromStart(sink);
+      this.acceptText(this.decoder.end(), sink);
+      // JSONL records end at a newline. A crashed writer's final fragment is not a record.
+      if (this.partial.length) this.warn('Ignored unterminated JSONL snapshot fragment', { bytes: Buffer.byteLength(this.partial) });
+      this.partial = '';
+      return;
+    }
+    this.lineOffset = 0;
+    this.partial = '';
+    this.decoder = new StringDecoder('utf8');
     const file = await open(this.path, 'r');
     let decoded = 0n;
     try {
@@ -214,20 +171,20 @@ export class TailReader {
       // Node 24 can finish a truncated stream without error. Prove each frame envelope and declared size too.
       for await (const frame of zstdFrames(file, size)) {
         if (this.stopped) throw new Error('Record snapshot stopped');
-        const input = Readable.from(positionalChunks(file, frame.start, frame.end + 1), { objectMode: false });
+        const input = createReadStream(this.path, { fd: file.fd, autoClose: false, start: frame.start, end: frame.end });
         this.snapshotInput = input;
         let frameBytes = 0n;
         await pipeline(input, createZstdDecompress(), async (chunks: AsyncIterable<Buffer>) => {
           for await (const chunk of chunks) {
             frameBytes += BigInt(chunk.length);
-            await this.acceptChunk(chunk, sink);
+            this.acceptText(this.decoder.write(chunk), sink);
           }
         });
         if (frame.contentSize !== null && frame.contentSize !== frameBytes) throw new Error('Zstd frame content size mismatch');
         decoded += frameBytes;
       }
       if (size > 0 && decoded === 0n) throw new Error('Non-empty zstd snapshot decoded no content');
-      await this.acceptChunk(null, sink);
+      this.acceptText(this.decoder.end(), sink);
       if (this.partial.length) throw new Error('Incomplete zstd JSONL snapshot line');
     } finally {
       this.snapshotInput = null;
@@ -245,14 +202,12 @@ export class TailReader {
    * @returns 真的续上了 = true；续不上 = false（**什么都没读**，由调用方决定怎么重来）。
    */
   async resumeFrom(resume: TailResume, sink: LineSink): Promise<boolean> {
-    this.assertCheckpointable();
     let info: Stats;
     try {
       info = await stat(this.path);
     } catch {
       return false;
     }
-    this.assertCheckpointable();
     const usable =
       info.ino === resume.ino &&
       info.size >= resume.size &&
@@ -267,24 +222,20 @@ export class TailReader {
     this.decoder = new StringDecoder('utf8');
     this.ino = info.ino;
     this.missing = false;
-    await this.readInto(sink, this.events.onRestart);
+    await this.readInto(sink);
     return true;
-  }
-
-  /** The sink or decoder may have applied only part of a rejected block. Reopen before publishing another cursor. */
-  private assertCheckpointable(): void {
-    if (this.deliveryFailure) throw this.deliveryFailure;
   }
 
   /** 此刻的续读点。文件还没读过（或读不到）时返回 null。 */
   async resumePoint(): Promise<TailResume | null> {
-    this.assertCheckpointable();
     if (this.ino === null) return null;
-    const ino = this.ino, lineOffset = this.lineOffset;
-    const info = await stat(this.path).catch(() => null);
-    this.assertCheckpointable();
-    if (info?.ino !== ino) return null;
-    return { ino, size: info.size, mtimeMs: info.mtimeMs, lineOffset };
+    try {
+      const info = await stat(this.path);
+      if (info.ino !== this.ino) return null;
+      return { ino: this.ino, size: info.size, mtimeMs: info.mtimeMs, lineOffset: this.lineOffset };
+    } catch {
+      return null;
+    }
   }
 
   start(): void {
@@ -305,9 +256,8 @@ export class TailReader {
 
   /** 立刻对账一次。测试直接调它，免得把用例时长押在轮询节拍上。 */
   async pump(): Promise<void> {
-    if (this.stopped || this.inflight || this.deliveryFailure) return;
-    try { await this.run(); }
-    catch (error) { if (!this.deliveryFailure) throw error; }
+    if (this.stopped || this.inflight) return;
+    await this.run();
   }
 
   /**
@@ -316,7 +266,6 @@ export class TailReader {
    */
   async catchUp(): Promise<void> {
     while (this.inflight) await this.inflight;
-    this.assertCheckpointable();
     if (this.stopped) return;
     await this.run();
   }
@@ -331,10 +280,19 @@ export class TailReader {
 
   private async readOnce(): Promise<void> {
     try {
-      await this.readInto((lines, offsets) => this.events.onLines(lines, offsets),
-        reason => this.events.onRestart(reason));
+      // restart 必须在任何一行之前送达，所以先攒着 —— 尾读的增量本来就只有一两块大小。
+      const pending: Array<[string[], number[]]> = [];
+      const restart = await this.readInto((lines, offsets) => pending.push([lines, offsets]));
+      // A reader stopped while it read hands nothing over: whoever stopped it reads those lines again.
+      if (this.stopped) return;
+      if (restart) this.events.onRestart(restart);
+      // A batch can stop the reader (a fork read again from the start): the batches after it are read again too.
+      for (const [lines, offsets] of pending) {
+        if (this.stopped) return;
+        this.events.onLines(lines, offsets);
+      }
     } catch (error) {
-      if (this.deliveryFailure || this.pollIntervalMs === 0) throw error;
+      if (this.pollIntervalMs === 0) throw error; // The external event owner reports this failure.
       // 读一次失败不等于这份记录没了（EMFILE、临时 EACCES 都会这样）：报出来，下个节拍再试。
       this.warn('尾读失败，将在下个轮询节拍重试', {
         path: this.path,
@@ -363,76 +321,66 @@ export class TailReader {
     }
   }
 
-  /** 读增量到 `sink`，换代时先让订阅者清空旧状态。 */
-  private async readInto(sink: LineSink, restarted?: (reason: TailRestartReason) => void): Promise<void> {
-    let info: Stats;
+  /**
+   * 读增量到 `sink`。返回非 null 表示这份文件已经不是原来那份了。
+   */
+  private async readInto(sink: LineSink): Promise<TailRestartReason | null> {
+    let info;
     try {
       info = await stat(this.path);
     } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
-      return this.noteDisappearance(restarted);
-    }
-
-    const replaced = this.missing || (this.ino !== null && info.ino !== this.ino) || info.size < this.offset;
-    this.missing = false;
-    if (replaced) await this.resetPosition(info.ino, 'source_replaced', restarted);
-    else this.ino = info.ino;
-    if (this.stopped || info.size <= this.offset) return;
-
-    let handle: FileHandle;
-    try { handle = await open(this.path, 'r'); }
-    catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
-      return this.noteDisappearance(restarted);
-    }
-    try {
-      for await (const chunk of positionalChunks(handle, this.offset, info.size, 'allow')) {
-        await this.acceptChunk(chunk, sink);
-        this.offset += chunk.length;
-        if (this.stopped) break;
+      const code = (error as NodeJS.ErrnoException).code;
+      if (code !== 'ENOENT') throw error;
+      // 只在"从有到无"的那一次报 restart：文件一直不在时反复报会把上层的重载打成死循环。
+      if (this.missing || this.offset === 0) {
+        this.missing = true;
+        return null;
       }
-    } finally {
-      await handle.close();
+      this.missing = true;
+      return 'source_unreadable';
     }
-  }
 
-  private async noteDisappearance(restarted?: (reason: TailRestartReason) => void): Promise<void> {
-    if (this.missing) return;
-    this.missing = true;
-    if (this.ino !== null) await this.resetPosition(null, 'source_unreadable', restarted);
-  }
-
-  private async resetPosition(ino: number | null, reason: TailRestartReason, restarted?: (reason: TailRestartReason) => void): Promise<void> {
-    await this.withBlock(async () => {
-      this.ino = ino;
+    let restart: TailRestartReason | null = null;
+    if (this.missing) {
+      restart = 'source_replaced';
+    } else if (this.ino !== null && info.ino !== this.ino) {
+      restart = 'source_replaced';
+    } else if (info.size < this.offset) {
+      // 变短只可能是被截断/重写：已读的偏移量对新内容毫无意义。
+      restart = 'source_replaced';
+    }
+    if (restart) {
       this.offset = 0;
       this.lineOffset = 0;
       this.partial = '';
       this.decoder = new StringDecoder('utf8');
-      restarted?.(reason);
-    });
-  }
+    }
+    this.missing = false;
+    this.ino = info.ino;
 
-  private withBlock(apply: () => Promise<void>): Promise<void> {
-    return this.applyBlock ? this.applyBlock(apply) : apply();
-  }
+    if (info.size <= this.offset) return restart;
 
-  private async acceptChunk(chunk: Uint8Array | null, sink: LineSink): Promise<void> {
-    await this.withBlock(async () => {
-      if (this.stopped) return;
-      this.assertCheckpointable();
-      try {
-        await this.acceptText(chunk === null ? this.decoder.end() : this.decoder.write(chunk), sink);
-      } catch (cause) {
-        const failure = this.deliveryFailure = cause instanceof TailDeliveryError ? cause : new TailDeliveryError(cause);
-        this.stop();
-        this.events.onError?.(failure);
-        throw cause;
+    const handle = await open(this.path, 'r');
+    try {
+      const chunkSize = 256 * 1024;
+      const buffer = Buffer.alloc(chunkSize);
+      while (this.offset < info.size) {
+        const want = Math.min(chunkSize, info.size - this.offset);
+        const { bytesRead } = await handle.read(buffer, 0, want, this.offset);
+        if (bytesRead === 0) break;
+        this.offset += bytesRead;
+        // `text` 的第一个字符正对着文件里的 `lineOffset` 那个字节 —— 这条对齐关系是
+        // lineOffset 能当续读点的全部依据，所以推进它要按**消掉的那一段的字节数**算，
+        // ❌ 不能按字符数（一个 CJK 字符 3 字节，按字符算会把偏移量算短一大截）。
+        this.acceptText(this.decoder.write(buffer.subarray(0, bytesRead)), sink);
       }
-    });
+    } finally {
+      await handle.close();
+    }
+    return restart;
   }
 
-  private async acceptText(text: string, sink: LineSink): Promise<void> {
+  private acceptText(text: string, sink: LineSink): void {
     if (this.elider) {
       // Every read starts with a fresh decoder, at `lineOffset` with nothing partial.
       if (this.elidedFor !== this.decoder) { this.elidedFor = this.decoder; this.elider.restart(this.lineOffset + Buffer.byteLength(this.partial, 'utf8')); }
@@ -447,6 +395,6 @@ export class TailReader {
       if (part.trim()) { lines.push(part); offsets.push(this.lineOffset); }
       this.lineOffset += Buffer.byteLength(part, 'utf8') + 1 + (this.elider && part.includes(ELIDED_PICTURE) ? elidedBytes(part) : 0);
     }
-    if (lines.length > 0) await sink(lines, offsets);
+    if (lines.length > 0) sink(lines, offsets);
   }
 }
