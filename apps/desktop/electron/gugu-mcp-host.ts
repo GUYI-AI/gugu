@@ -486,6 +486,7 @@ export class GuguMcpHost<TContext> {
   private async handleSessionContext(record: GrantRecord<TContext>, request: IncomingMessage, response: ServerResponse): Promise<void> {
     if (request.method !== 'GET' || !this.sessionContext) return void response.writeHead(404).end()
     const additionalContext = await this.sessionContext(record.context)
+    log.info({ grantKey: record.key, chars: additionalContext.length, rooms: (additionalContext.match(/<group_rules /g) ?? []).length }, 'session context read by the session start hook')
     response.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' })
     response.end(JSON.stringify({ hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext } }))
   }

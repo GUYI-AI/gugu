@@ -886,7 +886,11 @@ async function injectInboxUnit(batch: InboxBatch, admission: InboxAdmission, uni
   }
   admission.injected += unit.members.length
   if (completion) admission.completions.push(completion)
-  for (const { row, groupRules } of unit.members) if (groupRules) recordGroupRulesTold(agentUserId, row.chatId, groupRules.text)
+  for (const { row, groupRules } of unit.members) {
+    if (!groupRules) continue
+    recordGroupRulesTold(agentUserId, row.chatId, groupRules.text)
+    log.info({ agentUserId, chatId: row.chatId, messageId: row.id, removed: groupRules.text === null }, 'group rules told with this delivery')
+  }
   // Enqueued: the host's queue owns these rows now; acceptance settles them (markInboxRowsRead).
   if (verdict === 'enqueued') admission.enqueued = true
   else await settleAccepted(agentUserId, unit.members, deps)
