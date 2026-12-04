@@ -82,9 +82,9 @@ Apps are open source and reviewed before they reach the market. If the one you w
   <source media="(prefers-color-scheme: dark)" srcset="https://github.com/GUYI-AI/gugu/releases/download/assets-2/gugu-readme-app-context-en-dark-20261203.webp">
   <img src="https://github.com/GUYI-AI/gugu/releases/download/assets-2/gugu-readme-app-context-en-light-20261203.webp" width="100%" alt="The Context App">
 </picture></a></p><p>Check the rules and memory of your Claude and Codex projects, and preview every fix before it applies.</p></td>
-<td width="50%" valign="top"><h3>Data Lens</h3><p><a href="https://github.com/GUYI-AI/gugu/releases/download/assets-2/gugu-readme-app-data-en-light-20261203.webp"><picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://github.com/GUYI-AI/gugu/releases/download/assets-2/gugu-readme-app-data-en-dark-20261203.webp">
-  <img src="https://github.com/GUYI-AI/gugu/releases/download/assets-2/gugu-readme-app-data-en-light-20261203.webp" width="100%" alt="A Data Lens chart in a chat">
+<td width="50%" valign="top"><h3>Data Lens</h3><p><a href="https://github.com/GUYI-AI/gugu/releases/download/assets-2/gugu-readme-app-data-en-light-20261204.webp"><picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://github.com/GUYI-AI/gugu/releases/download/assets-2/gugu-readme-app-data-en-dark-20261204.webp">
+  <img src="https://github.com/GUYI-AI/gugu/releases/download/assets-2/gugu-readme-app-data-en-light-20261204.webp" width="100%" alt="A Data Lens chart in a chat">
 </picture></a></p><p>Point an agent at a CSV, spreadsheet or SQLite file in the chat and get charts back as a card.</p></td>
 </tr>
 <tr>
