@@ -303,8 +303,8 @@ jobs:
       - name: Verify e2e and integration spec execution coverage
         run: |
           # Read exact callee objects without moving the original PR base.
-          git fetch --no-tags --no-write-fetch-head --depth=1 origin 48551fd65005cffce7d85319a353172e618b8196
-          git fetch --no-tags --no-write-fetch-head --depth=1 origin 665b639a04f6060dabaeed4e7129ced686fe7e19
+          git fetch --no-tags --no-write-fetch-head --depth=1 origin 5aa32f9132b75f7631a863b3ebcf743f49890433
+          git fetch --no-tags --no-write-fetch-head --depth=1 origin 3e0fa23fcdae1291f4ac67753d1bc5cff3c70f62
           args=()
           if [ "${{ github.event_name }}" = "pull_request" ]; then
             # The frozen source check already fetched the merge commit's first parent.
@@ -342,11 +342,11 @@ jobs:
   unit-mac:
     name: macOS unit tests
     needs: changes
-    uses: GUYI-AI/gugu/.github/workflows/ci-mac-unit.yml@665b639a04f6060dabaeed4e7129ced686fe7e19
+    uses: GUYI-AI/gugu/.github/workflows/ci-mac-unit.yml@3e0fa23fcdae1291f4ac67753d1bc5cff3c70f62
     with:
       tests-required: ${{ needs.changes.outputs.unit-mac }}
       policy-required: ${{ needs.changes.outputs.policy-mac }}
-      unit-workflow-sha: 665b639a04f6060dabaeed4e7129ced686fe7e19
+      unit-workflow-sha: 3e0fa23fcdae1291f4ac67753d1bc5cff3c70f62
   renderer-build:
     name: Renderer build (web target)
     needs: changes
@@ -393,7 +393,7 @@ jobs:
   desktop-build-mac:
     name: Desktop app build (macos-15)
     needs: changes
-    uses: GUYI-AI/gugu/.github/workflows/ci-mac-build.yml@48551fd65005cffce7d85319a353172e618b8196
+    uses: GUYI-AI/gugu/.github/workflows/ci-mac-build.yml@5aa32f9132b75f7631a863b3ebcf743f49890433
     with:
       build-required: ${{ needs.changes.outputs.desktop-mac }}
       native-required: ${{ needs.changes.outputs.native }}
@@ -454,7 +454,7 @@ jobs:
   session-db:
     name: Session database, chat UI browser and tooling
     needs: changes
-    uses: GUYI-AI/gugu/.github/workflows/ci-mac-session.yml@665b639a04f6060dabaeed4e7129ced686fe7e19
+    uses: GUYI-AI/gugu/.github/workflows/ci-mac-session.yml@5aa32f9132b75f7631a863b3ebcf743f49890433
     with:
       tests-required: ${{ needs.changes.outputs.db }}
   projection-media:
