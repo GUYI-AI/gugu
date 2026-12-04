@@ -24,6 +24,7 @@ import { useTheme } from '@/store/theme';
 import { widgetSnapshotWebP, widgetSnapshots, widgetWidthBucket } from '@/lib/messages/widgetSnapshots';
 import { widgetSnapshot, widgetSnapshotDataUrl } from '../../../../lib/messages/widgetSnapshot';
 import { PageLoading } from '@/lib/loading/PageLoading';
+import { isDom } from '@shared/dom-realm';
 
 /**
  * 常驻扩展的页都住在这一层:每个 App 在每个地方(一个群、一个任务)一张,一生不换地方(摩擦单 F48,
@@ -111,7 +112,7 @@ const MOVING_MS = 100;
 
 function releaseHiddenFocus(box: HTMLElement, claim?: AppViewClaim): void {
   const focused = box.ownerDocument.activeElement;
-  if (!(focused instanceof HTMLElement) || !box.contains(focused)) return;
+  if (!isDom(focused, 'HTMLElement') || !box.contains(focused)) return;
   // A resident guest is outside its pane and can retain native focus after
   // DOM blur. Use the existing window host-focus route, then its pane context.
   void rpc.browser.focusHost(box.ownerDocument.defaultView?.name ?? '')
