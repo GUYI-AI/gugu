@@ -344,14 +344,18 @@ export function flattenTier(
         sentActivity = output.reply && activityEvent?.direction === 'sent' ? activityEvent : undefined;
         if (activityEvent && live && block === blocks.at(-1)) activityEvent.live = true;
         const replyActivity = activityEvent;
-        // Failure and permission rows must remain discoverable without opening a historical A2A fold. A reply to the
-        // viewer folds its process once the run has moved past it; while the turn still ends on it, the process is
-        // what the viewer watches, so only the send goes into the A2G row.
-        if (mustStayVisible(block) || (replyActivity?.toViewer && live && block === blocks.at(-1))) activityEvent = undefined;
+        if (keepsProcessOutsideFold(block, replyActivity)) activityEvent = undefined;
         // The line stays outside the fold but its send folds into it: under that line the agent's own last words are
         // the bubble, ❌ a line with nothing under it (owner 2026-11-13, #2593). The send stays in the A2A row.
         const standIn = output.said && replyActivity && !activityEvent ? output.said : undefined;
         return { replyActivity, standIn };
+      }
+
+      // Failure and permission rows must remain discoverable without opening a historical A2A fold. A reply to the
+      // viewer folds its process once the run has moved past it; while the turn still ends on it, the process is what
+      // the viewer watches, so only the send goes into the A2G row.
+      function keepsProcessOutsideFold(block: ConversationSegment, event: AgentActivityEvent | undefined) {
+        return mustStayVisible(block) || (event?.toViewer === true && live && block === blocks.at(-1));
       }
 
       function mustStayVisible(block: ConversationSegment) {
