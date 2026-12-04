@@ -47,8 +47,13 @@ function render(kind: 'native' | 'account') {
   return { html, onSignIn };
 }
 
-it('keeps re-login visible for an authenticated saved account whose auth file still exists', () => {
+it('leaves an authenticated saved account in its normal state', () => {
+  expect(render('account').html).not.toContain('subscriptions.connections.signInAgain');
+});
+it('lets the current saved account re-login when the runtime reports expiry despite the local auth file', () => {
+  fixture.expired = true;
   const result = render('account');
+  expect(result.html).toContain('subscriptions.connections.expired');
   expect(result.html).toContain('subscriptions.connections.signInAgain');
   (fixture.buttons.find(button => button['data-testid'] === 'model-sign-in-saved')!.onClick as () => void)();
   expect(result.onSignIn).toHaveBeenCalledWith('saved');

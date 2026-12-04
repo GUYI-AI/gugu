@@ -171,7 +171,7 @@
 .gg-plan-dialog [data-slot='dialog-header'] { padding: 18px 20px 7px; }
 .gg-plan-dialog .gg-model-dialog-body { padding: 8px 20px 0; scrollbar-gutter: auto; }
 .gg-plan-dialog .gg-model-field { gap: 6px; }
-.gg-plan-dialog .gg-model-field-label { color: var(--fg); font-size: 13px; }
+.gg-plan-dialog .gg-model-field-label { color: var(--fg); font-size: var(--font-body); }
 .gg-plan-dialog .gg-model-select-trigger { height: 38px; border-radius: 9px; }
 .gg-plan-dialog .gg-model-dialog-footer,
 .gg-plan-auth-footer {
@@ -181,7 +181,7 @@
 .gg-plan-dialog .gg-model-dialog-body:has(> .gg-model-form) { padding-bottom: 14px; }
 .gg-plan-auth-flow { margin-top: 13px; }
 .gg-plan-modes { min-width: 0; margin: 0 0 13px; padding: 0; border: 0; }
-.gg-plan-modes legend { margin-bottom: 6px; color: var(--fg); font-size: 13px; }
+.gg-plan-modes legend { margin-bottom: 6px; color: var(--fg); font-size: var(--font-body); }
 .gg-plan-modes > div { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px; padding: 3px; border-radius: 9px; background: var(--muted); }
 .gg-plan-modes label {
   position: relative; display: grid; place-items: center; min-height: 28px; padding: 3px 5px; border-radius: 7px;
@@ -193,20 +193,16 @@
 .gg-plan-modes label:has(:disabled) { opacity: .55; cursor: default; }
 .gg-plan-modes .gg-plan-auth-hint { margin-top: 6px; }
 .gg-plan-authorization {
-  display: flex; flex-direction: column; gap: 10px; padding: 13px 14px; border: 1px solid var(--border);
-  border-radius: 11px; background: var(--background-secondary);
+  display: flex; flex-direction: column; gap: 10px; padding: 13px 14px; background: var(--background-secondary);
 }
 .gg-plan-auth-header, .gg-plan-device-code { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .gg-plan-auth-header > span { display: flex; align-items: center; gap: 5px; }
-.gg-plan-auth-header > span:first-child { font-size: 13px; font-weight: 600; }
+.gg-plan-auth-header > span:first-child { font-size: var(--font-body); font-weight: 600; }
 .gg-plan-auth-status { padding: 2px 8px; border-radius: 99px; background: var(--muted); color: var(--fg); font-size: 12px; }
 .gg-plan-auth-status[data-failed] { color: var(--foreground-destructive); }
-.gg-plan-auth-url, .gg-plan-device-code {
-  min-width: 0; margin: 0; padding: 8px 10px; border: 1px solid var(--border);
-  border-radius: 8px; background: var(--background);
-}
+.gg-plan-auth-url, .gg-plan-device-code { margin: 0; padding: 8px 10px; background: var(--background); }
 .gg-plan-auth-url { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 12px/17px ui-monospace, monospace; user-select: text; }
-.gg-plan-device-code > span { display: flex; flex-direction: column; font-size: 11px; }
+.gg-plan-device-code > span { display: flex; flex-direction: column; font-size: var(--font-caption); }
 .gg-plan-auth-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
 .gg-plan-auth-actions button { white-space: normal; }
 .gg-plan-auth-code { display: grid; gap: 7px; padding-top: 10px; border-top: 1px solid var(--border); }

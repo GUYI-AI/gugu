@@ -147,7 +147,7 @@ export function SubscriptionAuthPanel({ phase, link, userCode, codeEntry, mode, 
     : asksForCode ? 'customModels.authorization.codeHint'
       : device ? 'customModels.authorization.deviceHint' : 'customModels.authorization.callbackHint');
   return <>
-    <div className="gg-plan-authorization" data-testid="subscription-authorization">
+    <div className="gg-settings-surface gg-plan-authorization" data-testid="subscription-authorization">
       <div className="gg-plan-auth-header">
         <span><Link2 aria-hidden className="size-3.5" />{translate(device ? 'customModels.authorization.verificationLink' : 'customModels.authorization.link')}</span>
         <span className="gg-plan-auth-status" data-failed={failed || undefined} role={failed ? 'alert' : 'status'}>
@@ -155,8 +155,8 @@ export function SubscriptionAuthPanel({ phase, link, userCode, codeEntry, mode, 
         </span>
       </div>
       {!failed && <>
-        {link && <p className="gg-plan-auth-url" title={link} data-testid="subscription-authorization-url">{link}</p>}
-        {device && userCode && <div className="gg-plan-device-code">
+        {link && <p className="gg-settings-surface gg-plan-auth-url" title={link} data-testid="subscription-authorization-url">{link}</p>}
+        {device && userCode && <div className="gg-settings-surface gg-plan-device-code">
           <span><span className="text-foreground-muted">{translate('agentsPage.signInUserCode')}</span>
             <strong className="font-mono text-base tracking-widest" data-testid="agent-sign-in-user-code">{userCode}</strong></span>
           <Button type="button" size="sm" variant="outline" data-testid="subscription-copy-device-code"
