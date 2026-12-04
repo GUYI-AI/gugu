@@ -80,12 +80,25 @@ it('an agent born in a group: the row and its page are the group\'s folders, ❌
   await expect.element(page.getByTestId('session-details-devices-folders')).toBeVisible();
 });
 
-it('an agent born in no chat: its private chat\'s folders', async () => {
+// owner 12-04: on its private chat the row names the agent's folders (no 「未添加」 state); with none it asks for one.
+it('an agent born in no chat: its private chat\'s folders, named', async () => {
   mounts.byChat.set('dm-1', ['/srv/private/notes']);
   await mount(row({ bornInChatId: null, chatId: 'dm-1' }));
-  await expect.element(page.getByTestId('session-details-devices-folders')).toHaveTextContent('1 台设备，1 个文件夹');
+  await expect.element(page.getByTestId('session-details-devices-folders')).toHaveTextContent('设备与文件夹notes');
   await page.getByTestId('session-details-devices-folders').click();
   await expect.element(page.getByTestId('group-folder-row')).toHaveTextContent('notes');
+});
+
+it('an agent born in no chat with several folders: the first, and how many', async () => {
+  mounts.byChat.set('dm-1', ['/srv/private/notes', '/srv/private/drafts']);
+  await mount(row({ bornInChatId: null, chatId: 'dm-1' }));
+  await expect.element(page.getByTestId('session-details-devices-folders')).toHaveTextContent('notes 等 2 个');
+});
+
+it('an agent born in no chat before folders were required: the row asks for one, ❌ 「未添加文件夹」', async () => {
+  await mount(row({ bornInChatId: null, chatId: 'dm-1' }));
+  await expect.element(page.getByTestId('session-details-devices-folders')).toHaveTextContent('还没有文件夹，选一个给它干活');
+  expect(page.getByTestId('session-details-devices-folders').element().textContent).not.toContain('未添加');
 });
 
 it('a side session: its parent\'s birth group', async () => {

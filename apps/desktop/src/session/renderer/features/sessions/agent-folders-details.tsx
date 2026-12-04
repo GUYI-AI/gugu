@@ -7,6 +7,8 @@ import { useGroupFolderDetails } from '@/components/chat/useGroupFolderDetails';
 import { DetailsRow } from '@/components/details/DetailsParts';
 import { useChatSummariesSelect } from '@/lib/chatSummariesBridge';
 import { Monitor } from '@/lib/icons';
+import { basenameFromAnyPath } from '@shared/path-name';
+import { Unknown } from '@/components/ui/Unknown';
 import { getRendererSession } from '@/lib/sessionPublication';
 
 const NO_MEMBERS: readonly string[] = [];
@@ -19,12 +21,22 @@ function useFolderRoom(chatId: string): string {
   });
 }
 
-/** The agent's 「设备与文件夹」 row: its folder chat's (`agentFolderChat`), as the group details' row says a group's. */
-export function AgentFoldersRow({ chatId, onOpen }: { chatId: string; onOpen: () => void }) {
+/**
+ * The agent's 「设备与文件夹」 row: its folder chat's (`agentFolderChat`), as the group details' row says a group's. On its
+ * private chat (born in no chat) the row names its folders, and with none it asks for one (owner 12-04: an Agent is born
+ * with a folder; one born before that is asked, never given one).
+ */
+export function AgentFoldersRow({ chatId, inPrivateChat = false, onOpen }: { chatId: string; inPrivateChat?: boolean; onOpen: () => void }) {
   const { t } = useTranslation('messaging');
   const folders = useGroupFolderDetails({ chatId: useFolderRoom(chatId), page: 'main', push: onOpen, t });
+  const mounts = folders.mounts;
+  const end = !inPrivateChat ? folders.summary
+    : mounts.state === 'unknown' ? <Unknown className="w-[6ch]" />
+      : mounts.state === 'error' ? t('group.folders.readFailed')
+        : !mounts.value.length ? t('group.folders.privateNone')
+          : t('group.folders.privateNames', { first: basenameFromAnyPath(mounts.value[0]!.path) || mounts.value[0]!.path, count: mounts.value.length });
   return <DetailsRow icon={<Monitor />} label={t('group.folders.title')} testId="session-details-devices-folders" chevron
-    end={folders.summary} onClick={folders.open} />;
+    end={end} onClick={folders.open} />;
 }
 
 /** The page that row opens: the group's folders page on the agent's folder chat, mounted and unmounted there. */

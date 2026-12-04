@@ -27,7 +27,7 @@ import { openSessionInSessionWhenReady } from './open-session-in-session';
 import type { SessionDetailsResource } from './session-details-tab';
 import { useSessionViewContext, useWorkspaceViewModel } from './session-view-context';
 import { AgentFoldersPage, AgentFoldersRow } from './agent-folders-details';
-import { useAgentFolderChat } from '@/lib/sessionConversation';
+import { useAgentFolderChat, useSessionConversation } from '@/lib/sessionConversation';
 import { sessionAgentBindings } from './stores/session-agent-bindings';
 import { sessionRegistry } from './stores/session-registry';
 import { useSessionTabCommands } from './view/session-actions';
@@ -63,6 +63,7 @@ const SessionDetails = observer(function SessionDetails({ sessionId }: { session
   const [appsOpen, setAppsOpen] = useState(false);
   // 「设备与文件夹」: the agent's one folder (出生群,否则私聊), opened as a page of its own over this one.
   const folderChat = useAgentFolderChat(sessionId);
+  const privateChat = useSessionConversation(sessionId);
   const [foldersOpen, setFoldersOpen] = useState(false);
   if (!store) return null;
   if (foldersOpen && folderChat) return <AgentFoldersPage chatId={folderChat} onBack={() => setFoldersOpen(false)} />;
@@ -106,7 +107,7 @@ const SessionDetails = observer(function SessionDetails({ sessionId }: { session
         {windowId ? null : <DetailsTile icon={<AppWindow />} label={translate('details.window')} testId="session-details-window" onClick={() => openInWindow({ kind: 'session', projectId, sessionId })} />}
       </DetailsTiles>
       <DetailsList>
-        {folderChat ? <AgentFoldersRow chatId={folderChat} onOpen={() => setFoldersOpen(true)} /> : null}
+        {folderChat ? <AgentFoldersRow chatId={folderChat} inPrivateChat={folderChat === privateChat} onOpen={() => setFoldersOpen(true)} /> : null}
         {chat ? <DetailsRow icon={<Bell />} label={translate('details.notifications')} testId="session-details-notifications"
           end={<DetailsSegmented value={chat.summary.notificationLevel} onChange={(level) => void setChatRowNotificationLevel(chat.chatId, level)
             .catch((error: unknown) => log.error('[session-details] notification level failed', { error: error instanceof Error ? error.message : String(error) }))}
