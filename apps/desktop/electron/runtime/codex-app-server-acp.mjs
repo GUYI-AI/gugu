@@ -1924,7 +1924,7 @@ function questionTitle(question) {
   const header = String(question?.header ?? '').trim()
   const body = String(question?.question ?? '').trim()
   if (header && body && header !== body) return `${header} — ${body}`
-  return body || header || 'Agent 有一个问题'
+  return body || header || '智能体有一个问题'
 }
 
 /** @param {string} itemId @param {UserInputQuestion & {options: UserInputOption[]}} question */

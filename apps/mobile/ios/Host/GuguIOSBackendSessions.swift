@@ -34,7 +34,7 @@ extension GuguIOSNativeBackend {
                 let id = raw.hasPrefix("user:") ? String(raw.dropFirst(5)) : raw
                 if let row = try store?.record("agents", id: id) { result(["projectId": try project(call.binding)["id"]!, "sessionId": row["sessionId"]!]) } else { result(NSNull()) }
             case "sessionTimeline.sessionCreateOptions":
-                result(["projects": [try project(call.binding)], "harnesses": [["id": "pi", "name": "手机 Agent", "status": "available", "sessionViews": ["general"], "permissionModes": [], "watchable": true, "chatAvailable": false]], "lastUsed": NSNull()])
+                result(["projects": [try project(call.binding)], "harnesses": [["id": "pi", "name": "手机智能体", "status": "available", "sessionViews": ["general"], "permissionModes": [], "watchable": true, "chatAvailable": false]], "lastUsed": NSNull()])
             case "sessionTimeline.sessionCreateModels":
                 let input = call.arguments.first as? [String: Any] ?? [:]
                 guard input["harness"] as? String == "pi" else { throw Self.failure("unsupported", "This phone provides only its native Pi runtime") }
@@ -160,7 +160,7 @@ extension GuguIOSNativeBackend {
             do {
                 let models = try response.get()
                 result(["mode": NSNull(), "effort": NSNull(), "model": ["selected": "platform:\(modelId)", "available": models.map { ["id": "platform:\($0["id"] as? String ?? "")", "name": $0["display_name"] ?? $0["id"] ?? ""] }],
-                    "modelMenu": ["conversationSelection": ["modelId": modelId], "agentName": "手机 Agent", "platformModels": models.map { row -> [String: Any] in
+                    "modelMenu": ["conversationSelection": ["modelId": modelId], "agentName": "手机智能体", "platformModels": models.map { row -> [String: Any] in
                         ["id": row["id"] ?? "", "displayName": row["display_name"] ?? row["id"] ?? "", "creditMultiplier": row["credit_multiplier"] ?? NSNull(), "contextWindow": row["context_window"] ?? NSNull(), "reasoningEfforts": NSNull(), "requiresMembership": row["requires_membership"] as? Bool == true, "hidden": row["hidden"] as? Bool == true]
                     }, "ownCatalog": NSNull(), "ownAuth": NSNull(), "liveSetting": ["channel": "acp-config-option", "ack": "ack-read-back", "busy": "reject", "reloadRequired": false, "recovery": "none"]]])
             } catch { failed(error) }
