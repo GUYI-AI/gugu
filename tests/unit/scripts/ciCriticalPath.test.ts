@@ -134,9 +134,12 @@ it('fits the full PR plus existing dev background work in the 20-hosted-job budg
   expect(warm.jobs.unit.strategy['max-parallel']).toBe(1)
   // Each reusable Mac call uses one hosted route, then at most one hosted fork child.
   const jobs = Object.entries(ci.jobs) as [string, { uses?: string; strategy?: { matrix?: { shard?: number[] } } }][]
-  const peak = jobs.filter(([id]) => !['changes', 'gate'].includes(id)).reduce((sum, [, job]) => sum + (job.strategy?.matrix?.shard?.length ?? 1), 0)
-  // 16 = the PR's hosted jobs with four browser groups and three unit shards; the dev seeder fits beside them.
-  expect(peak).toBe(16)
+  const common = jobs.filter(([id]) => !['changes', 'gate', 'unit', 'unit-mac'].includes(id))
+    .reduce((sum, [, job]) => sum + (job.strategy?.matrix?.shard?.length ?? 1), 0)
+  // Fork PRs use three hosted shards. Internal PRs use one hosted route and run the shards on mac1.
+  expect(common + units.length).toBe(16)
+  expect(common + 1).toBe(14)
+  const peak = Math.max(common + units.length, common + 1)
   expect(peak + 1 /* serial cache producer */).toBeLessThanOrEqual(20)
 })
 

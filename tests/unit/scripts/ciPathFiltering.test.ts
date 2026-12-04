@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import YAML from 'yaml'
 import { deriveCheckProfiles, evaluateCheckSnapshots } from '../../../scripts/ci/check-verdict.mts'
-import { collectAutomaticRunnerCommands, loadCoverageWorkflowInventory } from '../../../scripts/ci/ci-spec-coverage.mts'
+import { auditChangedSpecExecution, collectAutomaticRunnerCommands, loadCoverageWorkflowInventory } from '../../../scripts/ci/ci-spec-coverage.mts'
 
 const source = readFileSync('.github/workflows/ci.yml', 'utf8')
 const ci = YAML.parse(source)
@@ -22,11 +22,13 @@ const profiles = deriveCheckProfiles([{
 }])
 const browserJobs = ['session-browser', 'projection-media', 'web-smoke']
 const fullRunTests = ['session-db', 'supabase-contract']
-const dueTests = ['unit', ...fullRunTests, ...browserJobs]
+const dueTests = ['unit', 'unit-mac', ...fullRunTests, ...browserJobs]
 // `db` and `contract` follow `full` unless given: the classifier turns both on whenever full is.
-function gate(tests: string, overrides: Record<string, string> = {}, full = tests, browser = 'false',
+function gate(tests: string, overrides: Record<string, string> = {}, full = tests, mac = 'false', hosted = mac === 'true' ? 'false' : tests, policyMac = mac, browser = 'false',
   switches: { db?: string, contract?: string } = {}) {
-  const outputs: Record<string, string> = { tests, full, browser, db: switches.db ?? full, contract: switches.contract ?? full }
+  const outputs: Record<string, string> = { tests, full, browser, 'unit-mac': mac, 'unit-hosted': hosted,
+    'policy-mac': policyMac, 'policy-hosted': policyMac === 'true' ? 'false' : 'true',
+    db: switches.db ?? full, contract: switches.contract ?? full }
   const step = ci.jobs.gate.steps[0].run.replace(/\$\{\{\s*needs\.([\w-]+)\.(result|outputs\.[\w-]+)\s*\}\}/g,
     (_: string, id: string, property: string) => property === 'result' ? (overrides[id] ?? 'success')
       : outputs[property.slice('outputs.'.length)])
@@ -43,13 +45,18 @@ describe('documentation/mobile filtering with immutable Mac calls', () => {
       expect(ci.jobs[id].uses).toBe(`GUYI-AI/gugu/.github/workflows/${id === 'session-db' ? 'ci-mac-session' : 'ci-mac-build'}.yml@${sha}`)
       expect(ci.jobs[id].with[input]).toBe(`\${{ needs.changes.outputs.${key} }}`)
     }
+    expect(ci.jobs['unit-mac'].if).toBeUndefined()
+    expect(ci.jobs['unit-mac'].uses).toBe('GUYI-AI/gugu/.github/workflows/ci-mac-unit.yml@a6ac9ee4855f8586366ef5282c817b36ef4153de')
+    expect(ci.jobs['unit-mac'].with).toEqual({
+      'tests-required': '${{ needs.changes.outputs.unit-mac }}',
+      'policy-required': '${{ needs.changes.outputs.policy-mac }}',
+      'unit-workflow-sha': 'a6ac9ee4855f8586366ef5282c817b36ef4153de',
+    })
     expect(ci.jobs['desktop-build-mac'].with['native-required']).toBe('${{ needs.changes.outputs.native }}')
   })
-  it('runs source checks at once, the unit shards after classification, and leaves full-run jobs job-gated', () => {
-    expect(ci.jobs.policy.if).toBeUndefined()
-    expect(ci.jobs.policy.needs).toBeUndefined()
+  it('routes hosted unit work after classification and leaves full-run jobs job-gated', () => {
     const unit = ci.jobs.unit
-    expect(unit.if).toBe("needs.changes.outputs.tests == 'true'")
+    expect(unit.if).toBe("needs.changes.outputs.unit-hosted == 'true'")
     expect(unit.needs).toBe('changes')
     expect(unit.strategy.matrix.shard).toEqual([1, 2, 3])
     expect(unit.strategy['fail-fast']).toBe(false)
@@ -82,13 +89,36 @@ describe('documentation/mobile filtering with immutable Mac calls', () => {
     expect(gate('true', browserSkipped)).toBe(0)
     for (const id of browserJobs) {
       expect(gate('true', { [id]: 'failure' })).toBe(1)
-      expect(gate('true', { [id]: 'skipped' }, 'true', 'true')).toBe(1)
+      expect(gate('true', { [id]: 'skipped' }, 'true', 'false', 'true', 'false', 'true')).toBe(1)
     }
   })
-  it('rejects a failed or skipped source-check job, even on docs-only PRs', () => {
+  it('keeps the Mac source checks identical to Linux and shares the dependency preparation', () => {
+    const mac = YAML.parse(reusableWorkflows[ci.jobs['unit-mac'].uses].source).jobs
+    expect(mac.route.if).toBe("${{ inputs.policy-required == 'true' }}")
+    expect(mac.policy.if).toBe(mac.route.if)
+    expect(mac.unit.if).toBe("${{ inputs.tests-required == 'true' }}")
+    expect(mac.policy.needs).toBe('route')
+    expect(mac.policy.steps[0].with).toEqual({ 'fetch-depth': 2, 'persist-credentials': false })
+    expect(mac.policy.steps[1]).toEqual(mac.unit.steps[2])
+    expect(ci.jobs.policy.if).toBe("needs.changes.outputs.policy-hosted == 'true'")
+    const hosted = ci.jobs.policy.steps.slice(3)
+    expect(ci.jobs.policy.steps[2].uses).toBe('actions/cache/restore@v4')
+    const local = mac.policy.steps.slice(2)
+    const localCoverage = local.at(-1)
+    expect(localCoverage.env).toEqual({ UNIT_WORKFLOW_SHA: '${{ inputs.unit-workflow-sha }}' })
+    const normalized = {
+      name: localCoverage.name,
+      run: localCoverage.run.split('\n')
+        .filter((line: string) => !line.includes('[[ "$UNIT_WORKFLOW_SHA"'))
+        .join('\n').replace('"$UNIT_WORKFLOW_SHA"', ci.jobs['unit-mac'].with['unit-workflow-sha']),
+    }
+    expect([...local.slice(0, -1), normalized]).toEqual(hosted)
+  })
+  it('rejects any failed selected source-check job, even on docs-only PRs', () => {
     const skipped = Object.fromEntries([...dueTests, 'policy'].map(id => [id, 'skipped']))
-    expect(gate('false', skipped)).toBe(1)
-    expect(gate('true', { policy: 'failure' })).toBe(1)
+    expect(gate('false', { ...skipped, 'unit-mac': 'success' }, 'false', 'false', 'false', 'true')).toBe(0)
+    expect(gate('false', skipped, 'false', 'false', 'false', 'true')).toBe(1)
+    expect(gate('true', { policy: 'failure', unit: 'skipped' }, 'true', 'true')).toBe(1)
   })
   it('rejects a failed/cancelled/skipped required test, including each Mac payload, on full runs', () => {
     expect(gate('true')).toBe(0)
@@ -108,11 +138,21 @@ describe('documentation/mobile filtering with immutable Mac calls', () => {
     const skippedRest = Object.fromEntries(fullRunTests.map(id => [id, 'skipped']))
     for (const [id, key] of [['session-db', 'db'], ['supabase-contract', 'contract']] as const) {
       const run = (overrides: Record<string, string>, value: string) =>
-        gate('true', { ...skippedRest, ...overrides }, 'false', undefined, { [key]: value })
+        gate('true', { ...skippedRest, ...overrides }, 'false', undefined, undefined, undefined, undefined, { [key]: value })
       expect(run({ [id]: 'success' }, 'true')).toBe(0)
       for (const result of ['failure', 'cancelled', 'skipped', '']) expect(run({ [id]: result }, 'true')).toBe(1)
       for (const value of ['', 'unknown', 'TRUE']) expect(run({}, value)).toBe(1)
     }
+  })
+  it('requires the selected Mac unit checks and rejects invalid routing flags', () => {
+    expect(gate('true', { unit: 'skipped' }, 'true', 'true')).toBe(0)
+    for (const result of ['failure', 'cancelled', 'skipped', '']) {
+      expect(gate('true', { 'unit-mac': result }, 'true', 'true')).toBe(1)
+    }
+    for (const [tests, hosted, mac] of [
+      ['true', 'false', 'false'], ['true', 'true', 'true'], ['false', 'true', 'false'],
+      ['false', 'false', 'true'], ['true', '', 'true'],
+    ]) expect(gate(tests, {}, 'false', mac, hosted)).toBe(1)
   })
   it('accepts only success or designed skips for docs, retaining the classifier and policy gates', () => {
     expect(gate('false', Object.fromEntries(dueTests.map(id => [id, 'skipped'])))).toBe(0)
@@ -143,10 +183,10 @@ describe('documentation/mobile filtering with immutable Mac calls', () => {
   it('requires every registered check, even for docs-only paths', () => {
     const runs = profiles.flatMap(profile => profile.checks).map((name, index) => ({
       id: index, event: 'pull_request', name, status: 'completed', conclusion: 'success',
-      outputs: name === 'Detect changed areas' ? { tests: 'false', full: 'false', browser: 'false', build: 'false', 'desktop-linux': 'false', 'desktop-mac': 'false', android: 'false', db: 'false', contract: 'false' } : undefined,
+      outputs: name === 'Detect changed areas' ? { tests: 'false', full: 'false', browser: 'false', 'unit-hosted': 'false', 'unit-mac': 'false', 'policy-hosted': 'true', 'policy-mac': 'false', build: 'false', 'desktop-linux': 'false', 'desktop-mac': 'false', android: 'false', db: 'false', contract: 'false' } : undefined,
     }))
     const filtered = profiles[0].pathFiltered ?? {}
-    for (const run of runs) if (filtered[run.name]) run.conclusion = 'skipped'
+    for (const run of runs) if (filtered[run.name] && filtered[run.name].output !== 'policy-hosted') run.conclusion = 'skipped'
     expect(evaluateCheckSnapshots(profiles, [runs, runs]).verdict).toBe('GREEN')
     for (const name of Object.keys(filtered)) {
       const missing = runs.filter(run => run.name !== name)
@@ -156,11 +196,11 @@ describe('documentation/mobile filtering with immutable Mac calls', () => {
     expect(evaluateCheckSnapshots(profiles, [noMarker, noMarker]).verdict).toBe('RED')
   })
   it('is GREEN on a source PR only when the skipped jobs are exactly the ones full=false (and db/contract) left out', () => {
-    const outputs = (full: string) => ({ tests: 'true', full, browser: 'false', build: 'false', 'desktop-linux': 'false', 'desktop-mac': 'false', android: 'false', db: full, contract: full })
+    const outputs = (full: string) => ({ tests: 'true', full, browser: 'false', 'unit-hosted': 'true', 'unit-mac': 'false', 'policy-hosted': 'true', 'policy-mac': 'false', build: 'false', 'desktop-linux': 'false', 'desktop-mac': 'false', android: 'false', db: full, contract: full })
     const filtered = profiles[0].pathFiltered ?? {}
     const runsFor = (full: string) => profiles.flatMap(profile => profile.checks).map((name, index) => ({
       id: index, event: 'pull_request', name, status: 'completed',
-      conclusion: filtered[name] && filtered[name].output !== 'tests' ? 'skipped' : 'success',
+      conclusion: filtered[name] && !['unit-hosted', 'policy-hosted'].includes(filtered[name].output) ? 'skipped' : 'success',
       outputs: name === 'Detect changed areas' ? outputs(full) : undefined,
     }))
     // session-db's route and child follow db, supabase-contract contract; no test job follows full alone any more.
@@ -191,6 +231,33 @@ describe('documentation/mobile filtering with immutable Mac calls', () => {
       changedPaths: ['apps/desktop/electron/session/main/core/automations/agent-schedules.db.test.ts'] })
     expect(db.some(command => command.job === 'session-db/session' && command.args.includes('session-main-db'))).toBe(true)
     expect(db.some(command => command.job === 'web-smoke')).toBe(false)
+  })
+  it('derives all Mac checks and requires spec discovery on both unit routes', () => {
+    expect(profiles[0].checks.filter(name => name.startsWith('macOS unit tests / ')).sort())
+      .toEqual(['macOS unit tests / Route', 'macOS unit tests / Source checks', 'macOS unit tests / Unit tests'])
+    const spec = 'tests/integration/canonical.fixture.test.ts'
+    const inputs = { workflows: entries, changedPaths: [spec], packageScripts: {} }
+    const commands = collectAutomaticRunnerCommands({ ...inputs, unitRoute: 'unit-mac' })
+    const local = commands.filter(command => command.job === 'unit-mac/unit')
+    expect(local).toHaveLength(1)
+    expect(local[0].env.GUGU_CI_WORKER_BUDGET).toBe('16')
+    expect(local[0].args.some(arg => arg.startsWith('--shard'))).toBe(false)
+    expect(commands.some(command => command.job === 'unit')).toBe(false)
+    expect(auditChangedSpecExecution({ ...inputs, root: process.cwd(),
+      collectFiles: (_root, cmd) => cmd.job === 'unit' ? [spec] : [],
+    }).gaps).toEqual([spec])
+    expect(auditChangedSpecExecution({ ...inputs, root: process.cwd(),
+      collectFiles: (_root, cmd) => cmd.job === 'unit' || cmd.job === 'unit-mac/unit' ? [spec] : [],
+    }).gaps).toEqual([])
+  })
+  it('rejects dynamic arguments in the macOS unit command', () => {
+    const entry = structuredClone(entries[0])
+    const use = entry.workflow.jobs['unit-mac'].uses
+    const step = entry.reusableWorkflows![use].workflow.jobs.unit.steps.at(-1)
+    step.run += ' --project="$OTHER_PROJECT"'
+    expect(() => collectAutomaticRunnerCommands({ workflows: [entry], changedPaths: ['tests/integration/new.test.ts'],
+      packageScripts: {}, unitRoute: 'unit-mac',
+    })).toThrow('dynamic runner arguments')
   })
   it.each(['constant-false', 'missing-step', 'wrong-event', 'wrong-checkout', 'wrong-output', 'workflow-bash-env', 'job-bash-env', 'job-container', 'workflow-path', 'workflow-loader', 'job-services', 'job-defaults', 'workflow-defaults'])('rejects %s classifiers in both coverage and canonical', mutation => {
     const entry = structuredClone(entries[0])
