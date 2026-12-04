@@ -21,9 +21,13 @@ function setup(ownerReady: Promise<void> = Promise.resolve()) {
     hasPendingSessionNames: vi.fn(() => true),
     adoptLegacySessionNames: vi.fn(async () => {}),
     startNativeConversationInboxHost: vi.fn(() => nativeInbox),
+    startTeamActivityUpload: vi.fn(),
   }
   const globals = {
     emdash,
+    app: { once: vi.fn() },
+    deps: { activeTeamMember: vi.fn() },
+    installTeamActivityTransport: vi.fn(() => () => {}),
     createSessionpageIdentityHost: vi.fn(() => identityHost),
     deviceRuntimeHost: null,
     getSessionpageAuth: vi.fn(),
@@ -80,6 +84,7 @@ describe('session identity startup wiring', () => {
     const boot = await f.installed
     expect(boot.sessionpageIdentityDeps).toBe(f.identityHost.provisionDeps)
     expect(boot.nativeInbox).toBe(f.nativeInbox)
+    expect(f.installTeamActivityTransport).toHaveBeenCalledExactlyOnceWith(f.emdash.startTeamActivityUpload, f.deps.activeTeamMember, f.getSessionpageAuth, f.localDeviceId)
     await boot.adoptSessionNames()
     expect(f.identityHost.adoptCloudNames.mock.invocationCallOrder[0]).toBeLessThan(f.emdash.adoptLegacySessionNames.mock.invocationCallOrder[0])
   })

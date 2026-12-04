@@ -133,6 +133,10 @@ describe('permanentlyDeleteSessions', () => {
     const provider = 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee';
     insertSession('gone', { removed: 'agent-now', providerSessionId: provider, workspace: 'ws-own' });
     identityHost.history.gone = ['agent-before'];
+    const activity = fixture.sqlite.prepare(`INSERT INTO activity_events (event_id, observed_at, kind, session_id, data, upload_owner)
+      VALUES (?, 1, 'session.renamed', ?, '{}', 'owner')`);
+    activity.run('removed-activity', 'gone');
+    activity.run('kept-activity', 'another-session');
     fixture.sqlite.prepare(`INSERT INTO workspaces (id, type) VALUES ('ws-own', 'local')`).run();
     fixture.sqlite.prepare(`INSERT INTO kv (key, value, updated_at) VALUES ('session-archival-refusal:gone:m1', 'agent_archived', 0)`).run();
     const journal = put(join(mocks.userData, 'session-journal', 'gone.jsonl'));
@@ -153,6 +157,7 @@ describe('permanentlyDeleteSessions', () => {
     expect(identityHost.archive).not.toHaveBeenCalled();
     expect(exists('gone')).toBe(false);
     expect(kvKeys('session-archival')).toEqual([]);
+    expect(fixture.sqlite.prepare('SELECT event_id FROM activity_events WHERE upload_owner = ?').pluck().all('owner')).toEqual(['kept-activity']);
     expect(fixture.sqlite.prepare("SELECT id FROM workspaces WHERE id = 'ws-own'").get()).toBeUndefined();
     for (const file of [journal, timeline, ...managed]) expect(existsSync(file), file).toBe(false);
     expect(existsSync(otherSession)).toBe(true);

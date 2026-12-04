@@ -449,6 +449,13 @@
       "when": 1794701000000,
       "tag": "0064_drop_im_history_cleared_at",
       "breakpoints": true
+    },
+    {
+      "idx": 65,
+      "version": "6",
+      "when": 1796227200000,
+      "tag": "0065_team_activity_upload",
+      "breakpoints": true
     }
   ]
 }

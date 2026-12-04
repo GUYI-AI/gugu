@@ -97,6 +97,7 @@ interface DesktopAccountChangeEffects {
   markRendererAccountKnown: () => void
   resumeClosure: () => void
   wakeQuestions: () => Promise<unknown>
+  resumeTeamActivity: () => void
   notifyExternalImport: () => void
   resumeDeclaredUploads: () => void
   invalidateProjection: () => void
@@ -119,6 +120,7 @@ export function createDesktopAccountChangeHandler(effects: DesktopAccountChangeE
     if (effects.state.pushedHumanAuth !== undefined) effects.markRendererAccountKnown()
     effects.resumeClosure()
     void effects.wakeQuestions()
+    effects.resumeTeamActivity()
     effects.notifyExternalImport()
     effects.resumeDeclaredUploads()
     effects.invalidateProjection()
