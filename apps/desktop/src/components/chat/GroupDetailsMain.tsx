@@ -1,14 +1,14 @@
 import type { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { ChatItem, GroupChatSettings, NotificationLevel } from '@gugu/core/shared/types/chat'
-import { BookOpen, FileText, Info, LogOut, Shield } from '@/lib/icons'
+import { BookOpen, FileText, Info, LogOut, Monitor, Shield } from '@/lib/icons'
 import { DetailsGroupTitle, DetailsList, DetailsPage, DetailsRow } from '../details/DetailsParts'
 import { Button } from '../ui/Button'
 import { useReplica } from '../../lib/replica'
 import { groupAnnouncements } from '../../lib/groupAnnouncements'
 import { ChatDetailsQuickActions } from './ChatDetailsQuickActions'
 import { ChatManagementActions } from './ChatManagementActions'
-import { GroupFolderHeader } from './GroupFolderHeader'
+import { GroupHeader } from './GroupHeader'
 import { GroupMembersBlock } from './GroupInfoRows'
 
 interface GroupDetailsMainProps {
@@ -25,6 +25,8 @@ interface GroupDetailsMainProps {
   onAvatarError: (error: string | null) => void
   onRename: (name: string) => Promise<void>
   onOpenPage: (page: 'members' | 'announcement' | 'manage') => void
+  onOpenFolders: () => void
+  folderSummary: ReactNode
   onOpenText: (page: 'rules' | 'description') => void
   onClose: () => void
   onSetNotificationLevel: (level: NotificationLevel) => Promise<void>
@@ -52,8 +54,8 @@ export function GroupDetailsMain(props: GroupDetailsMainProps) {
   const latestAnnouncement = announcements.state === 'value' ? firstLine(announcements.value[0]?.content) : null
   return (
     <DetailsPage testId="group-details">
-      <GroupFolderHeader chat={chat} name={name} settings={settings} agents={props.agents} memberIds={memberIds}
-        setAvatarUrl={props.setAvatarUrl} onAvatarError={props.onAvatarError} onRename={props.onRename} onClose={props.onClose} />
+      <GroupHeader chat={chat} name={name} settings={settings} agents={props.agents} memberIds={memberIds}
+        setAvatarUrl={props.setAvatarUrl} onAvatarError={props.onAvatarError} onRename={props.onRename} />
       <GroupMembersBlock chatId={chat.id} settings={settings} memberIds={memberIds} total={total} people={props.people} agents={props.agents} onOpen={() => props.onOpenPage('members')} />
       <ChatDetailsQuickActions chatId={chat.id} isGroup />
       <DetailsList>
@@ -61,6 +63,8 @@ export function GroupDetailsMain(props: GroupDetailsMainProps) {
           end={latestAnnouncement ?? undefined} />
         <DetailsRow icon={<BookOpen />} label={t('group.settings.rules')} testId="group-settings-rules" chevron onClick={() => props.onOpenText('rules')}
           end={settings ? firstLine(settings.group_prompt) ?? t('group.settings.rulesUnset') : undefined} />
+        <DetailsRow icon={<Monitor />} label={t('group.folders.title')} testId="group-settings-devices-folders" chevron
+          end={props.folderSummary} onClick={props.onOpenFolders} />
         <DetailsRow icon={<Info />} label={t('group.settings.description')} testId="group-settings-description" chevron onClick={() => props.onOpenText('description')}
           end={settings ? firstLine(settings.description) ?? t('group.settings.descriptionUnset') : undefined} />
         {props.manager && settings ? <DetailsRow icon={<Shield />} label={t('group.settings.manage')} testId="group-settings-manage" chevron onClick={() => props.onOpenPage('manage')} /> : null}

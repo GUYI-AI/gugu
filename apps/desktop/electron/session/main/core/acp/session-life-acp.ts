@@ -225,7 +225,7 @@ async function bindAcpCapabilities(attempt: AcpAttempt, have: Have<'capabilities
     // The injector lands a still-queued first turn's gugu message; it only needs that row's text.
     const firstTurn = (fork ? forkStore : lifeStore).unaccepted(sessionId).find(row => row.turn.kind === 'chat-page-first-turn' && row.state === 'queued');
     const injection = await withEmdashMcpInjection(command, lifecycleOf(knownAcpRow(attempt), fork), attempt.facts, attempt.identity,
-      firstTurn?.message.text, firstTurn?.message.delivery?.files, apply);
+      firstTurn?.message.text, apply);
     return lease<Capabilities>({ injection, facts: attempt.facts }) as CapabilityGrant;
   } catch (error) {
     signal.throwIfAborted();
@@ -332,14 +332,13 @@ async function leadsWithHarnessCommand(providerId: string, text: string): Promis
 }
 
 type AcpAdmission = Awaited<ReturnType<typeof injectEmdashPromptDetached>>;
-type AcpTurnFiles = Pick<NonNullable<Parameters<typeof injectEmdashPromptDetached>[2]>, 'attachments' | 'files' | 'annotations'>;
+type AcpTurnBeside = Pick<NonNullable<Parameters<typeof injectEmdashPromptDetached>[2]>, 'attachments' | 'annotations'>;
 
 async function admitAcpPendingTurn(attempt: AcpAttempt, have: StageOut, pending: PendingRow): ReturnType<LegAdapter['dispatch']> {
   const delivery = pending.message.delivery;
-  // What rides with the words: replayed images, the files sent with the turn (each carries the lines its agent reads), comments.
-  const attachments: AcpTurnFiles = {
+  // What rides with the words: replayed images and comments (the files sent with the turn are linked in its words).
+  const attachments: AcpTurnBeside = {
     ...(delivery?.attachments?.length ? { attachments: delivery.attachments } : {}),
-    ...(delivery?.files?.length ? { files: delivery.files } : {}),
     ...(delivery?.annotations?.length ? { annotations: delivery.annotations } : {}),
   };
   let sent: AcpAdmission;
@@ -354,7 +353,7 @@ function sendAcpPrompt(
   attempt: AcpAttempt,
   pending: PendingRow,
   turn: Extract<PendingRow['turn'], { kind: 'prompt' }>,
-  attachments: AcpTurnFiles,
+  attachments: AcpTurnBeside,
 ): Promise<AcpAdmission> {
   const { sessionId } = attempt;
   const { delivery } = pending.message;
@@ -375,7 +374,7 @@ function sendAcpPrompt(
   });
 }
 
-async function sendAcpFirstTurn(attempt: AcpAttempt, have: StageOut, pending: PendingRow, attachments: AcpTurnFiles): Promise<AcpAdmission> {
+async function sendAcpFirstTurn(attempt: AcpAttempt, have: StageOut, pending: PendingRow, attachments: AcpTurnBeside): Promise<AcpAdmission> {
   const { sessionId } = attempt;
   const render = read<Capabilities>(have.capabilities).injection.firstTurn;
   if (!render) throw new Error(`Session ${sessionId}: the first turn's gugu message did not land in this attempt`);

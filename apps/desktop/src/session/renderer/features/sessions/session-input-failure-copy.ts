@@ -1,3 +1,4 @@
+import { safeFailureLine } from './gugu-reason';
 import { codexStartupKind } from '@gugu/core/local/codex-startup-failure.mjs';
 import type { SessionTranslate } from './stores/session-failure-message';
 import type { SessionFailure } from './stores/session-failure';
@@ -46,12 +47,12 @@ export function sessionStartFailureLine(error: { message: string }, where: { at:
 export function creationFailureCopy(failure: SessionFailure, translate: SessionTranslate): string {
   switch (failure.kind) {
     case 'attachment-host-update-required': return translate('composer.attachmentHostUpdateRequired');
-    case 'raw': return isCodexStartupFailure(failure) ? sessionStartupFailureCopy(failure, translate) : translate('sessionError.createFailedRetry');
+    case 'raw': return isCodexStartupFailure(failure) ? sessionStartupFailureCopy(failure, translate) : safeFailureLine(failure.detail) || translate('sessionError.createFailedRetry');
     case 'harness-unavailable': return translate(failure.reason === 'updating' ? 'sessionError.harnessUpdating' : 'sessionError.harnessMissing', { harnessName: failure.harnessName });
     case 'project-not-found': return translate('sessionError.createProjectMissing');
     case 'workspace-no-intent':
     case 'workspace-missing': return translate('sessionError.createWorkspaceMissing');
-    case 'setup-step-failed': return translate('sessionError.createSetupFailed');
+    case 'setup-step-failed': return safeFailureLine(failure.detail ?? '') || translate('sessionError.createSetupFailed');
     case 'provision-timeout': return translate('sessionError.createTimedOut');
   }
 }

@@ -11,7 +11,7 @@ export interface SurfaceBinding {
   extensionId: string;
   /**
    * Where this surface is (真源原则 13), the one shape every host keeps (`AppWhere`): the working copy it works on — a
-   * session's (`session:<id>`, a session's tab) or a project's root folder (`project:<chat id>`, a page opened on a file of it)
+   * session's (`session:<id>`, a session's tab) or a group's folder (`folder:<device>/<path>`, a page opened on a file of it)
    * — and the conversation it is in: a group, a topic, a private chat; in a session's tab, the person's private chat with
    * that session's agent. Facts for `getContext().workspace`, never a target a call falls back on. What the page sends into
    * (a draft, a cite, a Send) goes to `conversation`, where it is drawn.

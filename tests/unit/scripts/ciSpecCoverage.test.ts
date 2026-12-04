@@ -203,7 +203,8 @@ describe('CI e2e/integration spec coverage', () => {
       (candidate: { run?: string }) => candidate.run?.includes('node scripts/ci/ci-spec-coverage.mts'),
     )
 
-    expect(step.run).toContain('--base FETCH_HEAD --head HEAD')
+    expect(step.run).toContain('--base HEAD^1 --head HEAD')
+    expect(step.run).not.toContain('origin "${{ github.base_ref }}"')
     expect(step.run).toContain('--event-action "${{ github.event.action }}"')
     expect(step.run).toContain('node scripts/ci/ci-spec-coverage.mts "${args[@]}"')
     expect(step.if).toBeUndefined()
@@ -782,7 +783,7 @@ describe('immutable reusable workflow coverage', () => {
     const commands = collectAutomaticRunnerCommands({ workflows: loadCoverageWorkflowInventory(root), changedPaths: [], packageScripts: {} })
     expect(commands.map(command => command.args)).toEqual([['tests/integration/pinned.test.ts']])
   })
-  it.each(['desktop-build-mac', 'session-db', 'unit-mac'])('fetches the immutable %s callee without moving the PR base', (job) => {
+  it.each(['desktop-build-mac', 'session-db'])('fetches the immutable %s callee without moving the PR base', (job) => {
     const workflow = YAML.parse(readFileSync('.github/workflows/ci.yml', 'utf8'))
     const commandsBeforeTests = workflow.jobs.policy.steps.map((step: { run?: string }) => step.run ?? '').join('\n')
     const admittedSha = workflow.jobs[job].uses.split('@')[1]

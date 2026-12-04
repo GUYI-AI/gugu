@@ -28,6 +28,7 @@ export type {
   ComposerEffortItem,
   ComposerEffortOption,
   ComposerPermissionModeOption,
+  ComposerVoice,
   ComposerNotice,
   ComposerNoticeVariant,
   ComposerQueuedPrompt,

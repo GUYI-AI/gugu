@@ -46,7 +46,7 @@ describe('approved compact account closure dialog', () => {
   it('shows the two effects, one credit waiver and one code field in a single dialog', async () => {
     await render(view())
     const text = dialog().textContent!
-    expect(text).toContain('Agent、项目和文件会删除')
+    expect(text).toContain('Agent、群和文件会删除')
     expect(text).toContain('发过的消息保留，显示为「已注销用户」')
     expect(text).toContain('放弃剩余 1,280 积分')
     expect(dialog().querySelectorAll('input')).toHaveLength(2)

@@ -26,7 +26,7 @@ declare global { interface Window { passwordVaultBeta?: PasswordBetaUi } }
  * Settings → 密码. Four screens, laid out after the reference the owner chose (Muse 「安全存储」):
  * list → add/edit → detail (login info, Agent access, delete) → authorized Agents.
  * A credential is key-value: website, account, password, plus any named fields.
- * Access is per credential: listed Agents/projects may read or write; everyone else must ask each time.
+ * Access is per credential: listed Agents may read or write; everyone else must ask each time.
  */
 type View = { kind: 'list' } | { kind: 'form'; id?: string } | { kind: 'request'; requestId: string } | { kind: 'detail'; id: string } | { kind: 'grants'; id: string }
 
@@ -307,7 +307,6 @@ function GrantsPage({ item, snapshot, busy, run, go, error }: ScreenProps & { it
   const granted = item.grants.filter(grant => (label(grant.subject)?.name ?? '').toLowerCase().includes(needle))
   const available = useMemo(() => candidates.filter(value => !item.grants.some(grant => grant.subject === value.subject) && value.name.toLowerCase().includes(needle)),
     [candidates, item.grants, needle])
-  const describe = (value: (typeof candidates)[number] | undefined) => value?.kind === 'project' ? t('passwords.allProjectTasks') : value?.project
   const levels = (subject: string, current?: 'read' | 'write') => <div className="flex items-center gap-1" role="radiogroup" aria-label={t('passwords.permission')}>
     {(['read', 'write'] as const).map(level => <Button key={level} variant="option" size="sm" role="radio" aria-checked={current === level} disabled={busy}
       onClick={() => set(subject, level)}>{t(LEVEL[level])}</Button>)}
@@ -316,12 +315,12 @@ function GrantsPage({ item, snapshot, busy, run, go, error }: ScreenProps & { it
   return <SettingsPage data-testid="password-grants">
     <SearchField aria-label={t('passwords.searchAgents')} placeholder={t('passwords.searchAgentsPlaceholder')} value={query} onChange={event => setQuery(event.target.value)} />
     <SettingsGroup note={t('passwords.grantsNote')}>
-      {granted.map(grant => <SettingsRow key={grant.subject} title={label(grant.subject)?.name ?? t('passwords.removedAgent')} description={describe(label(grant.subject))} control={levels(grant.subject, grant.level)} />)}
+      {granted.map(grant => <SettingsRow key={grant.subject} title={label(grant.subject)?.name ?? t('passwords.removedAgent')} control={levels(grant.subject, grant.level)} />)}
       {!item.grants.length && <SettingsRow title={<span className="text-[var(--text-secondary)]">{t('passwords.noGrants')}</span>} />}
       <SettingsRow title={<Button variant="ghost" size="sm" onClick={() => setAdding(value => !value)}><Plus size={14} aria-hidden="true" />{t('passwords.grantAgent')}</Button>} />
     </SettingsGroup>
     {adding && <SettingsGroup title={t('passwords.chooseSubject')}>
-      {available.map(value => <SettingsRow key={value.subject} title={value.name} description={describe(value)} control={levels(value.subject)} />)}
+      {available.map(value => <SettingsRow key={value.subject} title={value.name} control={levels(value.subject)} />)}
       {!available.length && <SettingsRow title={<span className="text-[var(--text-secondary)]">{t('passwords.noCandidates')}</span>} />}
     </SettingsGroup>}
     {error && <SettingsNote tone="danger" role="alert">{error}</SettingsNote>}

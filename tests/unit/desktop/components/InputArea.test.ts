@@ -5,8 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ChatMessageComposer } from '../../../../apps/desktop/src/components/chat/ChatMessageComposer'
 import { setLocalePreference } from '../../../../apps/desktop/src/i18n'
 import { ChatStoreProvider, type DraftAttachment, type DraftMention } from '../../../../apps/desktop/src/store/chatContext'
-import { chat, chatStore, contactsStore, createReactHarness, message } from '../../../support/testHarness'
-import { publishProjectGroupChats } from '../../../../apps/desktop/src/session/renderer/features/projects/stores/project-group-chats-bridge'
+import { chatStore, contactsStore, createReactHarness, message } from '../../../support/testHarness'
 import { ContactsContext } from '../../../../apps/desktop/src/store/contactsContext'
 import { AUTOMATION_TEST_IDS } from '../../../../apps/desktop/src/lib/automationDom'
 import { appendToComposer, readComposer, writeComposer, selectComposer } from '../../../support/composerEditor'
@@ -34,7 +33,6 @@ async function flush() {
   })
 }
 beforeEach(() => {
-  publishProjectGroupChats([], new Map(), new Map())
   mobileShellState.enabled = false
   setLocalePreference('zh-CN')
   toastMock.mockClear(); noticeMock.mockClear()
@@ -141,23 +139,21 @@ describe('ChatMessageComposer', () => {
     await harness.render(createElement(Profiler, { id: 'composer', onRender: () => { commits += 1 } },
       createElement(ChatMessageComposer, { onSend: vi.fn(async () => {}) })))
     await flush()
+    // Mounting leaves one frame callback: the prompt editor reports its mention menu closed on the next frame,
+    // a same-value state write that still commits once with nothing rendered. When that frame comes depends on
+    // the clock, so without this wait it lands in whichever key is being counted. Wait for the frame itself.
+    await act(() => new Promise<void>((resolve) => { requestAnimationFrame(() => resolve()) }))
     const textarea = container.querySelector('[contenteditable]') as HTMLElement
-    // The first input after mount also yields one commit in which no component renders (no update origin —
-    // measured with a devtools commit hook); it is not a state write and never repeats, so count from key 2.
-    await act(async () => {
-      writeComposer(textarea, 'h')
-    })
-    await flush()
     const perKey: number[] = []
-    for (const value of ['he', 'hel', 'hell', 'hello']) {
+    for (const value of ['h', 'he', 'hel', 'hell', 'hello']) {
       const before = commits
       await act(async () => {
         writeComposer(textarea, value)
-        })
+      })
       await flush()
       perKey.push(commits - before)
     }
-    expect(perKey).toEqual([1, 1, 1, 1])
+    expect(perKey).toEqual([1, 1, 1, 1, 1])
     expect(readComposer(textarea)).toBe('hello')
   })
   it('revokes pending image preview urls when unmounted', async () => {
@@ -735,31 +731,6 @@ describe('ChatMessageComposer', () => {
     expect(readComposer(container.querySelector('[contenteditable]') as HTMLElement)).toBe('@Atlas ')
     await clickSend()
     expect(onSend).toHaveBeenCalledWith('@Atlas', expect.objectContaining({ toUserIds: ['atlas'] }))
-  })
-  it.each(['project-group', 'project-topic', 'ordinary-group'] as const)('uses project affiliation in %s without changing the selected identity', async (chatId) => {
-    vi.spyOn(Date, 'now').mockReturnValue(Date.UTC(2026, 9, 25, 12))
-    publishProjectGroupChats(['project-group'], new Map([['project-group', ['ada']]]), new Map())
-    const onSend = vi.fn(async () => {})
-    const topic = chatId === 'project-topic'
-    await harness.render(createElement(ChatStoreProvider, { value: chatStore({ chats: [chat({
-      id: chatId, kind: topic ? 'topic' : 'group', source_chat_id: topic ? 'project-group' : null,
-    })] }) }, createElement(ChatMessageComposer, {
-      onSend, chatId, isGroupChat: true, currentUserId: 'me',
-      groupMembers: [rosterMember('atlas', 'Atlas', 'agent'), rosterMember('ada', 'Ada', 'agent')],
-      messages: [message({ chat_id: chatId, sender_user_id: 'me', to_user_ids: ['atlas'], created_at: '2026-10-25T11:59:00Z' })],
-    })))
-    await flush()
-    await typeInComposer('@a')
-    const options = Array.from(document.body.querySelectorAll('[role="option"]'))
-    // A project group's main line offers its whole roster, the same as an ordinary group.
-    expect(options).toHaveLength(2)
-    const expectedId = chatId === 'ordinary-group' ? 'atlas' : 'ada'
-    const expectedName = chatId === 'ordinary-group' ? 'Atlas' : 'Ada'
-    expect(options[0].querySelector(`[data-agent-id="${expectedId}"]`)).not.toBeNull()
-    await pressEnter()
-    expect(readComposer(container.querySelector('[contenteditable]') as HTMLElement)).toBe(`@${expectedName} `)
-    await clickSend()
-    expect(onSend).toHaveBeenCalledWith(`@${expectedName}`, expect.objectContaining({ toUserIds: [expectedId] }))
   })
   it('#6722 keeps the keyboard-highlighted mention visible beyond the first popup viewport', async () => {
     const members = Array.from({ length: 12 }, (_, index) =>

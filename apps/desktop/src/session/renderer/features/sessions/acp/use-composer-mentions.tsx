@@ -29,6 +29,7 @@ import { linkedIssueMentionName, type LinkedIssue } from '@shared/core/linked-is
 import type { AcpChatStore } from './acp-chat-store';
 import { catalogCommandItems, filterSlashCommands } from './slash-command-matching';
 import type { HarnessCatalogState } from '@main/core/agents/harness-model-catalog';
+import { isDom } from '@shared/dom-realm';
 
 type Translate = ReturnType<typeof useSessionMessages>['translate'];
 type PromptLibrary = ReturnType<typeof usePromptLibrary>;
@@ -147,7 +148,7 @@ export function useComposerMentions({ store, editorApiRef, composerSlot, attachF
   // 取代 10-09 那句「正中什么都不发生」(那次把这一段删了,于是拖进来要么分屏、要么没反应)。
   useEffect(() => {
     const surface = composerSlot.closest('[data-session-chat-surface]');
-    if (!(surface instanceof HTMLElement)) return;
+    if (!isDom(surface, 'HTMLElement')) return;
     const accepts = (event: DragEvent) => event.dataTransfer && getDraggedScreenContent(event.dataTransfer)?.kind === 'session';
     const onDragOver = (event: DragEvent) => {
       if (accepts(event)) event.preventDefault();
@@ -155,7 +156,7 @@ export function useComposerMentions({ store, editorApiRef, composerSlot, attachF
     const onDrop = (event: DragEvent) => {
       if (!accepts(event)) return;
       const target = event.target;
-      if (target instanceof Element && target.closest('[data-slot="composer-bar"]')) return;
+      if (isDom(target, 'Element') && target.closest('[data-slot="composer-bar"]')) return;
       event.preventDefault();
       onDataDropped(event.dataTransfer!);
     };

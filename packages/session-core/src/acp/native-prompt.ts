@@ -1,6 +1,5 @@
 import { sha256 } from '@noble/hashes/sha2.js';
 import { bytesToHex, utf8ToBytes } from '@noble/hashes/utils.js';
-import type { TranscriptFileRef } from './models/turn-files';
 import type { TurnAnnotation } from './models/turn-annotations';
 import { HOST_PROMPT_HASH, SESSION_CONTEXT_SENT, UNRECORDED_PROMPT, type SessionContextSent } from './native-prompt-key.ts';
 
@@ -52,17 +51,17 @@ export function recordedPromptDigest(message: { text: string; content?: readonly
   return sentPromptDigest(message.content?.filter(block => block.type === 'text') ?? [{ type: 'text', text: message.text }]);
 }
 
-/** What the person sent with a prompt: their own words, the files they attached and the comments they left. */
-export type HostPrompt = { text: string; files?: TranscriptFileRef[]; annotations?: TurnAnnotation[] };
+/** What the person sent with a prompt: their own words (the files they attached are linked in them) and the comments they left. */
+export type HostPrompt = { text: string; annotations?: TurnAnnotation[] };
 export type NativePromptIndex = ReadonlyMap<string, HostPrompt | null>;
 
 /** Only host-persisted user rows supply a boundary; a provider row or a tag name cannot supply one. */
-export function indexNativePrompts(messages: Iterable<{ kind: string; role?: string; text?: string; files?: TranscriptFileRef[]; annotations?: TurnAnnotation[]; _meta?: Record<string, unknown> }>): NativePromptIndex {
+export function indexNativePrompts(messages: Iterable<{ kind: string; role?: string; text?: string; annotations?: TurnAnnotation[]; _meta?: Record<string, unknown> }>): NativePromptIndex {
   const index = new Map<string, HostPrompt | null>();
   for (const item of messages) {
     const digest = item._meta?.[HOST_PROMPT_HASH];
     if (item.kind !== 'message' || item.role !== 'user' || typeof item.text !== 'string' || typeof digest !== 'string' || !/^[a-f0-9]{64}$/.test(digest)) continue;
-    const prompt: HostPrompt = { text: item.text, ...(item.files?.length ? { files: item.files } : {}), ...(item.annotations?.length ? { annotations: item.annotations } : {}) };
+    const prompt: HostPrompt = { text: item.text, ...(item.annotations?.length ? { annotations: item.annotations } : {}) };
     // Identical flattened bytes can have two original block boundaries. Do not guess in that case.
     if (index.has(digest) && !sameHostPrompt(index.get(digest), prompt)) index.set(digest, null);
     else index.set(digest, prompt);
@@ -87,6 +86,12 @@ export function ownMessageId(item: { kind?: string; id?: string; role?: string; 
   if (typeof native === 'string' && native) return native;
   const own = item.id ? /^.*?:(?:message|thinking):(.+)$/.exec(item.id)?.[1] : undefined;
   return own && !own.startsWith('auto:') ? own : undefined;
+}
+
+/** The same publication alias on a runtime message and the agent's recorded copy. Never use message text. */
+export function nativePublicationRecordKey(item: Parameters<typeof ownMessageId>[0]): string | undefined {
+  const nativeId = ownMessageId(item);
+  return nativeId === undefined ? undefined : `native-publication:${item.role}:${nativeId}`;
 }
 
 /**

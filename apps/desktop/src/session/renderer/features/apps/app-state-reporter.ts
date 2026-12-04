@@ -2,7 +2,6 @@ import { autorun } from 'mobx';
 import { rpc } from '@renderer/lib/ipc';
 import { log } from '@renderer/utils/logger';
 import type { PaneLayoutStore } from '@renderer/features/tabs/pane-layout-store';
-import { accountProjectsStore } from '@renderer/features/projects/stores/account-projects-store';
 
 /**
  * Reports what the workspace panel is showing, so extension surfaces can be told.
@@ -37,6 +36,7 @@ interface ReportedPane {
 
 interface ReportedAppView {
   activeSessionId: string | null;
+  /** The session's engine project (main keeps it for idle reclaim); Apps are not told it. */
   activeProjectId: string | null;
   panes: ReportedPane[];
 }
@@ -59,9 +59,7 @@ export function setInstalledAppStateSource(
   sourceSessionId = sessionId;
   disposeReport?.();
   disposeReport = autorun(() => {
-    // The App is told the project's id (its project group's chat id, the `project:<id>` agents say), not this row's.
-    const activeProjectId = accountProjectsStore.projectOfLocal(projectId)?.chatId ?? null;
-    push({ activeSessionId: sessionId, activeProjectId, panes: readPanes(layout) });
+    push({ activeSessionId: sessionId, activeProjectId: projectId, panes: readPanes(layout) });
   });
 }
 

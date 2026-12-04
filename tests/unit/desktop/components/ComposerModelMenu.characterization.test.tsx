@@ -3,7 +3,7 @@ import { act } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ComposerModelMenu, type ComposerModelMenuProps } from '../../../../packages/session-ui/src/react/components/chat-composer/composer-model-menu';
 import { MessageProvider } from '../../../../packages/session-ui/src/react/localization/message-provider';
-import { clickElement, createReactHarness } from '../../../support/testHarness';
+import { clickElement, createReactHarness, waitForCondition } from '../../../support/testHarness';
 
 const modelItems: ComposerModelMenuProps['modelItems'] = [
   { id: 'old', name: 'Old model' },
@@ -92,5 +92,45 @@ describe('composer model menu', () => {
     await clickElement(low!);
     expect(onEffortChange).toHaveBeenCalledExactlyOnceWith('low');
     expect(onModelChange).not.toHaveBeenCalled();
+  });
+
+  it('closes the detail card while the list scrolls and opens it for the hovered row once the scroll ends', async () => {
+    await renderMenu({});
+    await clickElement(trigger()!);
+    const row = document.querySelector<HTMLElement>('[data-model-option-id="old"]')!;
+    await act(async () => {
+      row.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
+    });
+    const detail = () => document.querySelector('[data-slot="composer-model-detail"]');
+    expect(detail()).not.toBeNull();
+
+    await act(async () => { detail()!.dispatchEvent(new Event('scroll')); });
+    expect(detail()).not.toBeNull();
+
+    const list = row.parentElement!;
+    await act(async () => { list.dispatchEvent(new Event('scroll')); });
+    await waitForCondition(() => detail() === null, 'detail card closes after the list scrolls');
+
+    const hovered = document.querySelector<HTMLElement>('[data-model-option-id="new"]')!;
+    await act(async () => { row.dispatchEvent(new MouseEvent('mouseout', { bubbles: true, relatedTarget: hovered })); });
+    await new Promise(resolve => setTimeout(resolve, 200));
+    expect(detail()).toBeNull();
+
+    await act(async () => { list.dispatchEvent(new Event('scrollend')); });
+    await waitForCondition(() => detail()?.textContent?.includes('New model') === true, 'hovered row opens its card after the scroll');
+  });
+
+  it('reopens the card for the same row when a short scroll leaves the pointer on it', async () => {
+    await renderMenu({});
+    await clickElement(trigger()!);
+    const row = document.querySelector<HTMLElement>('[data-model-option-id="new"]')!;
+    const detail = () => document.querySelector('[data-slot="composer-model-detail"]');
+    await act(async () => { row.dispatchEvent(new MouseEvent('mouseover', { bubbles: true, relatedTarget: null })); });
+    await waitForCondition(() => detail()?.textContent?.includes('New model') === true, 'hovered row opens its card');
+
+    await act(async () => { row.parentElement!.dispatchEvent(new Event('scroll')); });
+    await waitForCondition(() => detail() === null, 'detail card closes after the list scrolls');
+    await act(async () => { row.parentElement!.dispatchEvent(new Event('scrollend')); });
+    await waitForCondition(() => detail()?.textContent?.includes('New model') === true, 'the same row opens its card again');
   });
 });

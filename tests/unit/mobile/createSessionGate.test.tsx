@@ -11,11 +11,12 @@ import { until } from '../../support/awaitCondition'
 import { readComposer, writeComposer } from '../../support/composerEditor'
 import { freshReplicaAccount } from '../../support/replicaAccount'
 import { setLocalePreference } from '../../../apps/desktop/src/i18n'
+import { translateSessionMessage } from '../../../apps/desktop/src/session/renderer/localization/locale-store'
 
 const rpc = vi.hoisted(() => ({ options: vi.fn(), models: vi.fn(), create: vi.fn(), place: vi.fn() }))
 vi.mock('../../../apps/desktop/src/lib/attachmentsEndpoint', async (original) => ({
   ...(await original<object>()),
-  placeTurnFile: (file: File, to: { chatId: string }) => rpc.place(file, to),
+  placeFolderFile: (file: File, to: { chatId: string }) => rpc.place(file, to),
 }))
 vi.mock('@renderer/features/settings/subscriptions/ensure-agent-home', () => ({
   ensureAgentHomeImported: async () => undefined,
@@ -77,18 +78,18 @@ beforeEach(async () => {
   rpc.options.mockReset()
   rpc.models.mockReset().mockResolvedValue({ harness: 'pi', models: [], efforts: [], selected: null, selectedEffort: null })
   rpc.create.mockReset().mockResolvedValue({ conversationId: 'made', projectId: 'phone-project', title: 'Task', session: { conversationId: 'made', supported: true } })
-  rpc.place.mockReset().mockImplementation(async (file: File) => turnFile(file))
+  rpc.place.mockReset().mockImplementation(async (file: File) => folderFile(file))
 })
 afterEach(() => {
   harness.cleanup()
   Element.prototype.scrollTo = scrollTo
 })
-function turnFile(file: File) {
-  return { itemId: file.name, name: file.name, mimeType: file.type, sizeBytes: file.size, promptText: `[附件] ${file.name}` }
+function folderFile(file: File) {
+  return { itemId: file.name, name: file.name }
 }
 const form = () => document.querySelector('[data-testid="phone-group-agent-sheet"]') ?? harness.container
 const input = () => form().querySelector<HTMLElement>('[data-testid="prompt-editor"]')!
-const send = () => form().querySelector<HTMLButtonElement>('[data-slot="composer-actions-end"] > button')!
+const send = () => form().querySelector<HTMLButtonElement>(`button[aria-label="${translateSessionMessage('composer.sendMessage')}"]`)!
 async function write(text: string) {
   await act(async () => { writeComposer(input(), text) })
 }
@@ -163,18 +164,13 @@ describe('phone first-send host readiness', () => {
       { id: request.initialMessageId, text: 'Keep one bubble', sentAt: expect.any(Number) }, expect.anything())
   })
 
-  it('shows the selected engine in the group hint and sends the first message to the same group', async () => {
+  it('sends the first message to the selected group without a destination hint', async () => {
     prepareCodex()
     store.devices = [remote]
     await harness.render(createNode(CreateSessionSheet, { group: { chatId: 'group-1', name: 'Group' }, onClose: vi.fn(), onCreated: vi.fn() }))
-    const hint = () => form().querySelector('[data-testid="agent-card-group-hint"]')?.textContent
-    expect(hint()).toBe('这条消息将发给新建的 Claude Code Agent，它会加入这个群。')
     await pickCodex()
-    expect(hint()).toBe('这条消息将发给新建的 Codex Agent，它会加入这个群。')
     await write('Look at the build')
-    expect(hint()).toBe('这条消息将发给新建的 Codex Agent，它会加入这个群。')
-    await act(async () => { setLocalePreference('en-US') })
-    expect(hint()).toBe('Your message will go to the new Codex Agent, which will join this group.')
+    expect(form().textContent).not.toContain('它会加入这个群')
     await act(async () => { send().click() })
     expect(rpc.create).toHaveBeenCalledExactlyOnceWith(remote.device_id, expect.objectContaining({
       harness: 'codex', chatId: 'group-1', taskChatId: 'group-1', prompt: 'Look at the build',
@@ -202,7 +198,7 @@ describe('phone first-send host readiness', () => {
       let fail = true
       rpc.place.mockImplementation(async (file: File) => {
         if (file === second && fail) { fail = false; throw new Error('Upload disconnected') }
-        return turnFile(file)
+        return folderFile(file)
       })
     }
     const placedInto = () => rpc.place.mock.calls.map(([file, to]) => [(file as File).name, (to as { chatId: string }).chatId])
@@ -223,7 +219,7 @@ describe('phone first-send host readiness', () => {
       await until('the card is made', () => rpc.create.mock.calls.length === 1)
       expect(placedInto()).toEqual([['first.txt', 'group-1'], ['second.txt', 'group-1'], ['second.txt', 'group-1']])
       expect(rpc.create).toHaveBeenCalledExactlyOnceWith(remote.device_id, expect.objectContaining({
-        taskChatId: 'group-1', files: [turnFile(first), turnFile(second)],
+        taskChatId: 'group-1', prompt: 'Look at these files\n\n[first.txt](gugu-file://first.txt)\n[second.txt](gugu-file://second.txt)',
       }))
     })
 
@@ -241,7 +237,7 @@ describe('phone first-send host readiness', () => {
         ['first.txt', 'group-1'], ['second.txt', 'group-1'], ['first.txt', 'group-2'], ['second.txt', 'group-2'],
       ])
       expect(rpc.create).toHaveBeenCalledExactlyOnceWith(remote.device_id, expect.objectContaining({
-        taskChatId: 'group-2', files: [turnFile(first), turnFile(second)],
+        taskChatId: 'group-2', prompt: 'Look at these files\n\n[first.txt](gugu-file://first.txt)\n[second.txt](gugu-file://second.txt)',
       }))
     })
   })

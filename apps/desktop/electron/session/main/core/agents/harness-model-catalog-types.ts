@@ -93,7 +93,15 @@ export interface HarnessAuthMethod {
  * 四种状态各自对应一种界面表现，❌ 不要合并成「有/没有」：用户需要知道的是「该去装」
  * 还是「该去登录」还是「坏了」，这三件事的下一步动作完全不同。
  */
-export type HarnessCatalogState =
+export type SubscriptionModelGroup = {
+  connectionId: string;
+  name: string;
+  current: boolean;
+  plan?: string;
+  models: HarnessModelChoice[];
+};
+
+export type HarnessCatalogState = (
   /** 还没探过。界面显示加载中，不是「没有模型」。 */
   | { kind: 'unknown' }
   /**
@@ -168,7 +176,8 @@ export type HarnessCatalogState =
       expired?: boolean;
     }
   /** 装了、登录了，但这次没读出来。界面说原因的类别(`reasonCode`),原文 `reason` 收在可展开处,并给重试。 */
-  | { kind: 'unavailable'; reason: string; reasonCode?: HarnessCatalogFailure; startupReason?: CodexStartupKind };
+  | { kind: 'unavailable'; reason: string; reasonCode?: HarnessCatalogFailure; startupReason?: CodexStartupKind }
+) & { subscriptionGroups?: SubscriptionModelGroup[] };
 
 /**
  * 一次读取为什么没读出来 —— 按**事实的来源**分,每一类都对应探针里一个确定的出口(gugu-dev#1822):

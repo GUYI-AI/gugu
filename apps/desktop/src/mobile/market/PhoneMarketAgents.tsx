@@ -166,7 +166,7 @@ function AgentDetail({ id }: { id: string }) {
     <PhoneMarketRow name={agent.name} description={marketAgentDescription(agent, locale)}
       icon={<AppIcon id={id} asset={agent.icon} size={42} />} testId="phone-market-agent-detail-title" />
     <fieldset className="contents" disabled={host.remote?.online === false}>
-      <InstallSection agentId={id} agentPayload={agent} installOptions={agent.installOptions} installDocs={agent.installDocs} />
+      <InstallSection agentId={id} agentPayload={agent} installOptions={agent.installOptions} />
     </fieldset>
   </>
 }

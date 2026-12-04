@@ -14,7 +14,7 @@ type HostDeps = Parameters<typeof createSessionpageIdentityHost>[0]
 const host = (env: NodeJS.ProcessEnv, beforeIdentityRemoval?: HostDeps['beforeIdentityRemoval'], overrides?: Partial<HostDeps>) => createSessionpageIdentityHost({
   beforeIdentityRemoval,
   env, getAuth: async () => auth, resolveDeviceId: async () => 'device',
-  resolveProjectName: async () => 'Project', sessionFacts: async () => null, listSessionFacts: async () => [],
+  sessionFacts: async () => null, listSessionFacts: async () => [],
   ...overrides,
 })
 const bind = (env: NodeJS.ProcessEnv, key: string, id = 'old-agent') => createTestLocalAgent(env,

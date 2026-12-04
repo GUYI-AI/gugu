@@ -49,15 +49,15 @@ export function MessageAlbumBubble({ members, isMine, chatId, senderName, onOpen
   const tiled = parts.filter(({ meta }) => isRenderableImage(meta.fileName, meta.mimeType) && meta.source.kind !== 'gone'
     && !(meta.source.kind === 'url' && meta.source.url.startsWith('blob:') && !sentFileCopy(meta.source)))
   const listed = parts.filter(part => !tiled.includes(part))
-  const caption = parts.findLast(({ meta }) => meta.caption)?.meta.caption
+  const captioned = parts.findLast(({ meta }) => meta.caption)
   return <div className="flex max-w-full flex-col items-start gap-1" data-message-album={members.length}>
     {tiled.length > 0 && <AlbumTiles parts={tiled} chatId={chatId} awaited={sendStillArriving(members) && !listed.length ? members[0]!.send_group_size! - members.length : 0} />}
     {listed.map(({ member, meta }) => <div key={member.id} className="relative max-w-full" data-album-failed={member.local_send_state === 'failed' || undefined}>
-      <MediaAttachmentBubble meta={{ ...meta, caption: undefined }} messageId={member.id} isMine={isMine} chatId={chatId} senderName={senderName}
+      <MediaAttachmentBubble meta={{ ...meta, caption: undefined }} message={member} isMine={isMine} chatId={chatId} senderName={senderName}
         onOpenFile={onOpenFile ? (file) => onOpenFile(file, member) : undefined} />
       {member.local_send_state === 'failed' && <span className="absolute right-1.5 top-1.5"><FailedMark /></span>}
     </div>)}
-    {caption && <Markdown trust="chat" content={caption} onAccent={isMine} />}
+    {captioned && <Markdown trust="chat" content={captioned.meta.caption!} message={captioned.member} onAccent={isMine} />}
   </div>
 }
 
@@ -70,7 +70,7 @@ function AlbumTiles({ parts, chatId, awaited }: { parts: Part[]; chatId: string;
     })
     return layoutAlbum([...ratios, ...Array<number>(awaited).fill(ratios.at(-1) ?? 1)], ALBUM_WIDTH)
   }, [parts, awaited])
-  return <div className="relative w-[min(280px,calc(100cqw-24px))] max-w-full" style={albumBox(layout)} data-testid="message-album-tiles">
+  return <div className="relative w-[min(280px,calc(100cqw_-_var(--gg-msg-actions-w,0px)_-_24px))] max-w-full" style={albumBox(layout)} data-testid="message-album-tiles">
     {parts.map((part, index) => <AlbumTile key={part.member.id} part={part} chatId={chatId} style={tileBox(layout.tiles[index]!, layout)} />)}
     {layout.tiles.slice(parts.length).map((tile, index) => <div key={`awaited-${index}`} data-attachment-pending className="chat-inline-image--awaiting absolute bg-[var(--muted)]" style={tileBox(tile, layout)} />)}
   </div>

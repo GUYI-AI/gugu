@@ -9,13 +9,8 @@ import { isActivityAction, runActivityAction } from '../activity/actions';
 import './tab-hygiene';
 import { parseConversationLink } from '@gugu/core/shared/ui/guguLink';
 import { readCurrentActivitySource } from './session-activity-source';
-import { isProjectAgentAction, runProjectAgentAction } from '../projects/project-agent-actions';
-import { machineLocalProjectsOf } from '../projects/project-public-id';
 import './session-direct-identity';
 import '@main/core/session-timeline/preview-rpc';
-import {
-  sessionpageProjectGroupForSession,
-} from '@main/core/sessionpage/sessionpage-session-agent';
 import '@main/core/sessions/session-service';
 import '@shared/extensions/machine-call';
 import '@shared/core/sessions/provider-selection';
@@ -218,7 +213,6 @@ export async function runSessionAction(
   signal?: AbortSignal,
 ): Promise<unknown> {
   signal?.throwIfAborted();
-  if (isProjectAgentAction(action)) return runProjectAgentAction(context, action);
   if (isActivityAction(action)) return runActivityAction(action);
   const caller = await callerRow(context);
   signal?.throwIfAborted();
@@ -243,30 +237,18 @@ export async function runSessionAction(
   return runLocalTargetAction(caller, action, signal);
 }
 
-/**
- * A session action leaving this machine (the one exit, cross-machine-sessions.ts `call`). Project ids are already
- * account-level (the project group, project-public-id.ts), so nothing is translated; a local project id of this machine
- * is refused here, where its right id is known.
- */
-export async function assertOutboundProjectIds(action: object): Promise<void> {
-  const { project_id, source_project_id } = action as { project_id?: unknown; source_project_id?: unknown };
-  for (const id of [project_id, source_project_id]) if (typeof id === 'string') await machineLocalProjectsOf(id);
-}
-
 /** 本机发起方在跨机器请求里的自述;机器与 Agent ID 由宿主补。 */
 export async function sessionCallerFacts(
   context: SessionCallerContext,
-): Promise<Pick<RemoteSessionCaller, 'sessionId' | 'name' | 'harness' | 'childHarness' | 'groupChatId' | 'transport' | 'model' | 'platformModel'>> {
+): Promise<Pick<RemoteSessionCaller, 'sessionId' | 'name' | 'harness' | 'childHarness' | 'transport' | 'model' | 'platformModel'>> {
   const caller = await callerRow(context);
   const sender = await localEnvelopeSender(caller);
   const platform = await sessionPlatformModel(caller.id);
-  const group = await sessionpageProjectGroupForSession(caller.id, process.env);
   return {
     sessionId: caller.id,
     name: sender.title,
     harness: caller.provider ?? null,
     childHarness: (await callerChildHarnessDefault(caller.id, caller.provider ?? null)) ?? null,
-    ...(group.kind === 'group' ? { groupChatId: group.groupChatId } : {}),
     transport: transportOf(caller),
     model: caller.config?.model ?? null,
     platformModel: platform ? platformOptionId(platform.modelId) : null,
@@ -320,7 +302,6 @@ export async function runRemoteSessionAction(
   signal?: AbortSignal,
 ): Promise<unknown> {
   signal?.throwIfAborted();
-  if (isProjectAgentAction(action)) return runProjectAgentAction({}, action);
   if (isActivityAction(action)) return runActivityAction(action);
   if (action.action === 'get_many') return readSessionDetails(action.session_ids, signal);
   if (action.action === 'children' && action.metadata_only) return childMetadata(action.session_id ?? caller.sessionId, signal);

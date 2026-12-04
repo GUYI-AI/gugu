@@ -30,8 +30,13 @@ export const recordSchema = auditSchema.extend({ id: uuid, at: z.iso.datetime(),
 const fieldSchema = z.strictObject({ id: uuid, name: z.string().trim().min(1).max(200), value: z.string().max(65536), secret: z.boolean().default(true) })
 /** Other websites this credential may be filled into (an API key pasted into another service's settings). Its own origin is implied. */
 const sitesSchema = z.array(origin).max(64)
-/** Grant subjects are verified native identities: one Agent, or every task session of one project. */
-export const grantSchema = z.strictObject({ subject: z.string().regex(/^(?:agent|project):[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i), level: z.enum(['read', 'write']) })
+/** Grant subjects are verified native identities: one Agent. */
+export const grantSchema = z.strictObject({ subject: z.string().regex(/^agent:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i), level: z.enum(['read', 'write']) })
+// @@@legacy-shim - vaults written by 0.3.15 and older may hold grants to a local project (`project:<id>`); there are no
+// projects any more, so such a grant is dropped on read (and gone from the next write). Remove with the other shims once
+// 0.3.15 and older are under 5% of 14 days' heartbeats.
+const storedGrantsSchema = z.array(z.union([grantSchema, z.strictObject({ subject: z.string().regex(/^project:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i), level: z.enum(['read', 'write']) })]))
+  .max(1024).default([]).transform(grants => grants.filter(grant => grant.subject.startsWith('agent:')))
 /** Edits may leave account/password/field values blank: blank keeps the stored value. */
 export const credentialInputSchema = z.strictObject({ origin: z.string(), name: z.string().trim().max(200).optional(), account: z.string().max(4096),
   accountSecret: z.boolean().optional(), password: z.string().max(65536), fields: z.array(fieldSchema).max(64).default([]), sites: sitesSchema.optional() })
@@ -41,7 +46,7 @@ export const payloadSchema = z.strictObject({
   // readable by Agents with access unless the person marks it secret; the password is always secret.
   credentials: z.array(z.strictObject({ id: uuid, version: z.number().int().positive(), origin, name: z.string().max(200).default(''),
     account: z.string().max(4096), accountSecret: z.boolean().default(false), password: z.string().max(65536),
-    fields: z.array(fieldSchema).max(64).default([]), grants: z.array(grantSchema).max(1024).default([]), sites: sitesSchema.default([]) })),
+    fields: z.array(fieldSchema).max(64).default([]), grants: storedGrantsSchema, sites: sitesSchema.default([]) })),
 })
 const sealedSchema = z.strictObject({ nonce: z.string(), tag: z.string(), ciphertext: z.string() })
 export const documentSchema = z.strictObject({

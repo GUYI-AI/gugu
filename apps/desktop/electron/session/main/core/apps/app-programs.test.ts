@@ -390,7 +390,7 @@ describe('extension programs run by gugu (#6615)', () => {
     expect((await whoami(program('agent-notes', 'v2'), 'conv-a')).pid).not.toBe(a.pid);
     expect(appProgramStatus('agent-notes').running).toBe(1);
     await exited('the retired version exits', a.pid);
-  }, 30_000);
+  });
 
   it('installing an upgrade retires the running version: idle at once, busy once its call is answered', async () => {
     const idle = await whoami(program('idle', 'v1'), 'conv-a');
@@ -415,7 +415,7 @@ describe('extension programs run by gugu (#6615)', () => {
     expect((await inFlight).pid).toBe(first.pid);
     await exited('the busy program exits once its call is answered', first.pid);
     expect([appProgramStatus('idle').running, appProgramStatus('busy').running]).toEqual([0, 0]);
-  }, 30_000);
+  });
 
   it('an uninstall waits on its programs: retiring settles once each has exited, a busy one after its call (10-06)', async () => {
     const idle = await whoami(program('gone-idle', 'v1'), 'conv-a');
@@ -439,7 +439,7 @@ describe('extension programs run by gugu (#6615)', () => {
     expect((await inFlight).pid).toBe(first.pid);
     await retired;
     expect(alive(first.pid)).toBe(false);
-  }, 30_000);
+  });
 
   it.skipIf(process.platform === 'win32')('a command found on PATH starts: the program has the host PATH (10-06)', async () => {
     const bin = fs.mkdtempSync(path.join(os.tmpdir(), 'gugu-path-bin-'));
@@ -454,7 +454,7 @@ describe('extension programs run by gugu (#6615)', () => {
     } finally {
       process.env.PATH = before;
     }
-  }, 30_000);
+  });
 
   it('stopping takes the whole tree, even a program that ignores stdin closing', async () => {
     // What is proven is that the tree goes after the grace, not the grace's 2 s.
@@ -467,7 +467,7 @@ describe('extension programs run by gugu (#6615)', () => {
     await stopAllAppPrograms();
     await exited('the program and its grandchild are gone', pid, grandchild);
     expect(appProgramStatus('tree')).toEqual({ running: 0, lastFailure: null });
-  }, 30_000);
+  });
 
   it('a signal exit kills the whole tree synchronously', async () => {
     const log = path.join(dir, 'grandchild-sync.log');
@@ -475,7 +475,7 @@ describe('extension programs run by gugu (#6615)', () => {
     const grandchild = Number(fs.readFileSync(log, 'utf8').trim());
     appProgramRegistry.killAllSync();
     await exited('the program and its grandchild are gone', pid, grandchild);
-  }, 30_000);
+  });
 
   it('a program that cannot start, or falls over, is seen with its own words until one works', async () => {
     const missing = { ...program('broken', 'v1'), command: path.join(dir, 'no-such-program') };
@@ -492,7 +492,7 @@ describe('extension programs run by gugu (#6615)', () => {
 
     await whoami(program('broken', 'v3'), 'conv-a');
     expect(appProgramStatus('broken').lastFailure).toBeNull();
-  }, 30_000);
+  });
 
   // 10-19 mac1: a program that failed said why, and the catalog said only "Request timed out"; one that never answers is another case.
   it('a program that exits before answering fails in its own words; one running without an answer timed out', async () => {
@@ -511,7 +511,7 @@ describe('extension programs run by gugu (#6615)', () => {
     } finally {
       vi.useRealTimers();
     }
-  }, 30_000);
+  });
 
   // 10-19: a program that gives agents nothing says why in initialize's instructions; only its first sentence is kept.
   it('keeps the first sentence of what a program says about itself at its start, and nothing for one that says nothing', async () => {
@@ -521,7 +521,7 @@ describe('extension programs run by gugu (#6615)', () => {
     const quiet = program('quiet', 'v1');
     await appProgramRegistry.tools(quiet);
     expect(appProgramRegistry.instructions(quiet)).toBeUndefined();
-  }, 30_000);
+  });
 
   // Dogfood (125, omnisearch 10-06): the program stopped idle and started on the settings its page had changed; agents
   // still got the list of the process before it, kept for the version until a ToolListChanged that never came.
@@ -546,7 +546,7 @@ describe('extension programs run by gugu (#6615)', () => {
     fs.writeFileSync(settings, 'searches with: something else');
     fs.utimesSync(settings, later, later);
     expect((await appProgramRegistry.tools(searcher)).map((tool) => tool.description)).toEqual(['searches with: firecrawl']);
-  }, 30_000);
+  });
 
   it('retiring an App (its settings changed in gugu, an upgrade) forgets its tool lists too', async () => {
     const settings = path.join(dir, 'settings-retire.txt');
@@ -557,7 +557,7 @@ describe('extension programs run by gugu (#6615)', () => {
     fs.writeFileSync(settings, 'searches with: exa');
     await retireAppPrograms('retired-searcher');
     expect((await appProgramRegistry.tools(searcher)).map((tool) => tool.description)).toEqual(['searches with: exa']);
-  }, 30_000);
+  });
 
   it("a program started anew says its own tool list, not the one before it", async () => {
     const settings = path.join(dir, 'settings.txt');
@@ -568,7 +568,7 @@ describe('extension programs run by gugu (#6615)', () => {
     fs.writeFileSync(settings, 'searches with: tavily');
     await whoami(searcher, 'conv-a');
     expect((await appProgramRegistry.tools(searcher)).map((tool) => tool.description)).toEqual(['searches with: tavily']);
-  }, 30_000);
+  });
 
   it('whether agents may use it is read now: uninstalled, switched off and revoked each say why', () => {
     const refusals: (string | null)[] = [];
@@ -645,7 +645,7 @@ describe("an extension's own pages call its programs (#6635)", () => {
     // The page's own: never an agent id, and no session of it either (an App names agents by user:<uuid>).
     expect(seen.meta).toEqual({ 'gugu/caller': 'app', 'gugu/sessionId': 'task-1', 'gugu/call': expect.any(String) });
     expect(seen.args).toEqual({ _meta: { 'gugu/agent': 'user:forged' } });
-  }, 30_000);
+  });
 
   it('hands a person page call a task binding without assigning it agent membership', async () => {
     appProgramRegistry.setSource(() => [{ ...page, onGuguNode: true }]);
@@ -670,7 +670,7 @@ describe("an extension's own pages call its programs (#6635)", () => {
     expect(JSON.parse((result.content[0] as { text: string }).text).meta).toEqual({
       'gugu/caller': 'app', 'gugu/sessionId': 'task-f', 'gugu/workspaceRoot': '/work/f', 'gugu/call': expect.any(String),
     });
-  }, 30_000);
+  });
 
   // A Gugu model's menu name rides with its id (gugu/modelLabel); an engine's own model, with no name of its own, adds nothing.
   it('stamps the model menu name beside the model id when the session has one', async () => {
@@ -698,7 +698,7 @@ describe("an extension's own pages call its programs (#6635)", () => {
     expect(from).toBe('app');
     expect([agentCall, pageCall]).toEqual([expect.stringMatching(/^[0-9a-f-]{36}$/), expect.stringMatching(/^[0-9a-f-]{36}$/)]);
     expect(pageCall).not.toBe(agentCall);
-  }, 30_000);
+  });
 
   it("calls tools visible to app and refuses the agents' own, unknown tools, and a program it may not run", async () => {
     await expect(fromPage('page_only')).resolves.toMatchObject({ content: [{ type: 'text' }] });
@@ -709,7 +709,7 @@ describe("an extension's own pages call its programs (#6635)", () => {
     service.agentTools = false;
     await expect(fromPage('page_only')).rejects.toMatchObject({ code: 'denied', message: expect.stringContaining('Extension page-ext may no longer give agents tools') });
     service.agentTools = true;
-  }, 30_000);
+  });
 
   it('hands every notification the program sends to listeners, with its extension and program', async () => {
     const heard: unknown[] = [];
@@ -721,7 +721,7 @@ describe("an extension's own pages call its programs (#6635)", () => {
       server: 'page-ext',
       notification: expect.objectContaining({ method: 'notifications/fixture/called', params: { tool: 'page_only' } }),
     }]);
-  }, 30_000);
+  });
 });
 
 // W-21: a program's first write into GUGU_EXTENSION_DATA_DIR hit ENOENT: only a page's readData/writeData made the folder.

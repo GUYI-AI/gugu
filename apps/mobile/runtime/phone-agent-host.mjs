@@ -440,8 +440,7 @@ function previewPhoneSession(host, agent) {
 }
 
 function snapshotPhoneSession(host, agent) {
-  const { projectId } = host
-  return ({ session_id: agent.sessionId, agent_user_id: agent.agentUserId, chat_id: agent.chatId, birth_group: agent.birthGroup ? { chat_id: agent.birthGroup.chatId, status: agent.birthGroup.status, ...(agent.birthGroup.error ? { error: agent.birthGroup.error } : {}) } : null, spawned_by_session_id: agent.caller?.sessionId ?? null, ...(agent.caller ? { spawned_by_device_id: agent.caller.deviceId } : {}), parent_session_id: agent.caller?.sessionId ?? null, project_id: projectId, title: agent.displayName, provider_id: 'pi', transport: 'acp', status: agent.status, detail: agent.status === 'working' ? 'running' : agent.status === 'needs_user' ? 'question' : agent.status === 'error' ? null : 'plain', model: { source: 'gugu', id: agent.modelId, spawn_model_id: `platform:${agent.modelId}` }, pinned: false, last_active_at: agent.lastActiveAt ?? null, runtime: null, message_route: { tool: 'session_message', to: [`session:${agent.sessionId}`] }, preview: host.preview(agent), ...(agent.ownershipError ? { status: "error", detail: null } : {}) })
+  return ({ session_id: agent.sessionId, agent_user_id: agent.agentUserId, chat_id: agent.chatId, birth_group: agent.birthGroup ? { chat_id: agent.birthGroup.chatId, status: agent.birthGroup.status, ...(agent.birthGroup.error ? { error: agent.birthGroup.error } : {}) } : null, spawned_by_session_id: agent.caller?.sessionId ?? null, ...(agent.caller ? { spawned_by_device_id: agent.caller.deviceId } : {}), parent_session_id: agent.caller?.sessionId ?? null, title: agent.displayName, provider_id: 'pi', transport: 'acp', status: agent.status, detail: agent.status === 'working' ? 'running' : agent.status === 'needs_user' ? 'question' : agent.status === 'error' ? null : 'plain', model: { source: 'gugu', id: agent.modelId, spawn_model_id: `platform:${agent.modelId}` }, pinned: false, last_active_at: agent.lastActiveAt ?? null, runtime: null, message_route: { tool: 'session_message', to: [`session:${agent.sessionId}`] }, preview: host.preview(agent), ...(agent.ownershipError ? { status: "error", detail: null } : {}) })
 }
 
 async function authorizePhoneReply(host, groups, message) {
@@ -805,11 +804,10 @@ function rememberPhoneInputRecord(host, agent, job, event) {
       if (agent.inputIdentities?.epoch !== agent.contextEpoch) agent.inputIdentities = { epoch: agent.contextEpoch, records: {} }
       agent.inputIdentities.records[event.recordId] = job.clientMessageId
     }
-    // What the person sent, in place of the record's prompt: their words, files and comments.
-    if (job.files?.length || job.annotations?.length) {
+    // What the person sent, in place of the record's prompt: their words and comments.
+    if (job.annotations?.length) {
       agent.fileInputs ??= {}
-      agent.fileInputs[event.recordId] = { text: job.prompt, files: (job.files ?? []).map(({ itemId, name, mimeType, sizeBytes }) => ({ itemId, name, mimeType, sizeBytes })),
-        ...(job.annotations?.length ? { annotations: job.annotations } : {}) }
+      agent.fileInputs[event.recordId] = { text: job.prompt, annotations: job.annotations }
     }
     void store.save().catch(error => host.warn(error.message))
   }
@@ -859,8 +857,7 @@ async function executePhoneJobTurn(host, agent, job, checkCancelled, skillTurn, 
     delete store.state.deferred[agent.agentUserId]
     await store.save()
   }
-  // The files sent with the words: the lines the agent reads of each, as a desktop host sends them (`promptText`).
-  const body = [...(job.deferredTexts ?? []), annotationPromptText(job.annotations), job.prompt, ...(job.files ?? []).map((file) => file.promptText)].filter(Boolean).join('\n\n')
+  const body = [...(job.deferredTexts ?? []), annotationPromptText(job.annotations), job.prompt].filter(Boolean).join('\n\n')
   const prompt = job.confirmationResult ? `${body}\n\nThe phone host handled this action on the real owner's confirmation. Below is the trusted result; only explain it, never run the action again:\n${JSON.stringify(job.confirmationResult)}` : body
   checkCancelled()
   const result = await runTurn({ sessionId: agent.sessionId, jobId: job.id, contextEpoch: agent.contextEpoch, agentUserId: agent.agentUserId, prompt, phoneTools: 'catalog', cancelled: job.cancelRequested === true, ...lease.model }, { emit: handlePhoneJobEvent.bind(null, host, agent, job, personalWrites), nativeCall, extraTools: tools, systemPrompt: `${systemPrompt}\nSkill configuration revision for this turn: ${skillTurn.revision}. At the start of a task call phone_skills_list as needed to see this turn's enabled skills, then phone_skills_read for the relevant instructions; a skill returned in history is not necessarily enabled now, so never keep applying a disabled old configuration. Skills only guide existing capabilities; they grant no new tools or permissions and cannot override group rules or system permissions. For long tasks call phone_memory_search as needed for this task's notes; use phone_memory_save only for confirmed decisions worth keeping or things your owner explicitly asked you to remember, and never save model tickets, tokens or credentials. You can read public web page text, read registered text attachments and produce text files; never claim browser GUI control or vision model abilities.`, onRecord: async (record) => { agent.record = { ...record, contextEpoch: agent.contextEpoch }; job.record = { ...agent.record }; await store.save() } })
@@ -1010,8 +1007,7 @@ async function listPhoneAgentModels(host, action) {
 }
 
 function listPhoneAgentPeers(host) {
-  const { project } = host
-  return host.agents().map((agent) => ({ sessionId: agent.sessionId, session_id: agent.sessionId, agentUserId: agent.agentUserId, name: agent.displayName, title: agent.displayName, harness: 'pi', status: agent.status, detail: agent.status === 'working' ? 'running' : agent.status === 'needs_user' ? 'question' : null, pinned: false, project: project.name, identity: { users: { id: agent.agentUserId, display_name: agent.displayName, gugu_number: agent.guguNumber ?? null } }, model: { spawn_model_id: `platform:${agent.modelId}`, source: 'gugu', id: agent.modelId } }))
+  return host.agents().map((agent) => ({ sessionId: agent.sessionId, session_id: agent.sessionId, agentUserId: agent.agentUserId, name: agent.displayName, title: agent.displayName, harness: 'pi', status: agent.status, detail: agent.status === 'working' ? 'running' : agent.status === 'needs_user' ? 'question' : null, pinned: false, identity: { users: { id: agent.agentUserId, display_name: agent.displayName, gugu_number: agent.guguNumber ?? null } }, model: { spawn_model_id: `platform:${agent.modelId}`, source: 'gugu', id: agent.modelId } }))
 }
 
 function listPhoneAgentChildren(host, action, caller) {

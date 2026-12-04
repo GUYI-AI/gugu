@@ -4,6 +4,7 @@ import { AttachmentsError, configuredEndpoint, placeAttachment, withUploadedAtta
 import { createGuguSupabaseClient } from '@gugu/core/cloud/supabase';
 import type { PostgrestSingleResponse } from '@supabase/supabase-js';
 import { coreLogger } from '@gugu/core/log';
+import { listMyMounts, type GroupMountsRpcClient } from '@gugu/core/cloud/groupMounts';
 import { isDeviceOnline } from '@gugu/core/shared/enums/deviceModels';
 import { FILE_CHUNK_BYTES, FileReadRevokedError, MissingFileObjectError, fileBlob, isFileIntegrityError, type FileHandle, type ResolvedFile } from '@gugu/core/shared/fileResolver';
 import { fetchInChunks } from '@gugu/core/shared/inChunks';
@@ -223,9 +224,9 @@ interface ItemRow {
 }
 
 /**
- * API 57 `among` for a file being opened (`groupFileOpener`, main's and the phone's): the chat's listing read while the
+ * API 57 `among` for a file being opened (`groupFileOpener`, main's and the phone's): the named items read while the
  * file itself is, when the asker named the chat — read again for the file's own chat when that is another (a topic's
- * folder is its source's). Only an image nothing claims pages; a listing that fails opens it alone, said in the log.
+ * folder is its source's). Only an image nothing claims pages; a read that fails opens it alone, said in the log.
  */
 export function viewedAmongOf(
   viewedAmong: (chatId: string, itemId: string, ids: readonly string[]) => Promise<ViewedImage[]>,
@@ -458,6 +459,25 @@ async function peerNamesOf(token: string, dms: readonly string[], viewerId: stri
 /** A chat its reader is in, as `gugu.chats.list()` gives it: `getContext().chat`'s id, name and kind, and when it last spoke. */
 export type AppChat = Pick<ExtensionChat, 'id' | 'name' | 'kind'> & { lastMessageAt: string | null };
 
+/** The folders the reader mounted on a group or private chat (identity.list_my_mounts), on any of their machines. */
+async function mountedFoldersOfChat(token: string, chatId: string): Promise<ExtensionChatFolder[]> {
+  const identity = createGuguSupabaseClient({ schema: 'identity', headers: { Authorization: `Bearer ${token}` } });
+  const mounts = (await listMyMounts(identity as unknown as GroupMountsRpcClient)).filter((mount) => mount.chatId === chatId);
+  if (!mounts.length) return [];
+  const machines = await identity.from('gugu_devices').select('device_id, label, hostname, status').in('device_id', [...new Set(mounts.map((mount) => mount.deviceId))]);
+  if (machines.error) throw new AppFileError('failed', machines.error.message);
+  const machineOf = new Map(((machines.data ?? []) as { device_id: string; label: string | null; hostname: string | null; status: string }[]).map((device) => [device.device_id, device]));
+  return mounts.map((mount) => {
+    const machine = machineOf.get(mount.deviceId);
+    return {
+      workspace: folderWorkspace(mount.deviceId, mount.path),
+      path: mount.path,
+      machine: machine?.label || machine?.hostname || mount.deviceId,
+      online: !!machine && isDeviceOnline(machine.status as Parameters<typeof isDeviceOnline>[0]),
+    };
+  });
+}
+
 /**
  * The chat a surface is drawn for, as `getContext().chat` carries it: its name and kind, and its group — a topic goes by
  * the group it grew out of, a private chat belongs to none (主人 10-05:「私聊也是得有面板的」). Read with the person's own
@@ -465,42 +485,6 @@ export type AppChat = Pick<ExtensionChat, 'id' | 'name' | 'kind'> & { lastMessag
  * they gave themselves — never the viewer's remark for them, which is the viewer's own, not the App's. Null for a chat
  * with no workspace.
  */
-/** What the account records of a project group's folders (identity.device_projects, the reader's own machines only). */
-async function projectFoldersOfChat(token: string, viewerId: string, chatId: string): Promise<ExtensionChatFolder[]> {
-  const identity = createGuguSupabaseClient({ schema: 'identity', headers: { Authorization: `Bearer ${token}` } });
-  const { data, error, status } = await identity.from('device_projects').select('device_id, folders').eq('user_id', viewerId).eq('chat_id', chatId);
-  if (error) throw dbFailure({ error, status });
-  const rows = (data ?? []) as { device_id: string; folders: { workspace_id: string; kind: string; path: string }[] }[];
-  if (!rows.length) return [];
-  const machines = await identity.from('gugu_devices').select('device_id, label, hostname, status').in('device_id', rows.map((row) => row.device_id));
-  if (machines.error) throw new AppFileError('failed', machines.error.message);
-  const machineOf = new Map(((machines.data ?? []) as { device_id: string; label: string | null; hostname: string | null; status: string }[]).map((device) => [device.device_id, device]));
-  return rows.flatMap((row) => {
-    const machine = machineOf.get(row.device_id);
-    return [...row.folders].sort((a, b) => Number(b.kind === 'root') - Number(a.kind === 'root')).map((folder) => ({
-      workspace: folderWorkspace(row.device_id, folder.workspace_id),
-      path: folder.path,
-      machine: machine?.label || machine?.hostname || row.device_id,
-      online: !!machine && isDeviceOnline(machine.status as Parameters<typeof isDeviceOnline>[0]),
-    }));
-  });
-}
-
-/**
- * One project folder on one of the reader's machines, as the account records it (the same rows as above): the project it
- * is in there and its path there (that machine's own path). Null when the account no longer records it.
- */
-export async function recordedProjectFolder(token: string, viewerId: string, folder: { deviceId: string; workspaceId: string }): Promise<{ projectId: string; path: string } | null> {
-  const identity = createGuguSupabaseClient({ schema: 'identity', headers: { Authorization: `Bearer ${token}` } });
-  const { data, error } = await identity.from('device_projects').select('local_project_id, folders').eq('user_id', viewerId).eq('device_id', folder.deviceId);
-  if (error) throw new AppFileError('failed', error.message);
-  for (const row of (data ?? []) as { local_project_id: string; folders: { workspace_id: string; path: string }[] }[]) {
-    const found = row.folders.find((each) => each.workspace_id === folder.workspaceId);
-    if (found) return { projectId: row.local_project_id, path: found.path };
-  }
-  return null;
-}
-
 export async function appChatOf(
   token: string,
   chatId: string,
@@ -516,22 +500,21 @@ export async function appChatOf(
   if (!row) throw new AppFileError('not-found', 'This chat could not be read');
   if (row.kind === 'topic') row = row.source_chat_id ? await read(row.source_chat_id) : null;
   if (!row) throw new AppFileError('not-found', 'This chat could not be read');
-  if (row.kind === 'group') {
-    // A chat whose folders cannot be read now is still that chat: its own files must not go with them.
-    const folders = await projectFoldersOfChat(token, viewerId, row.id).catch((error: unknown) => {
-      coreLogger('app-files').warn({ chatId: row.id, error: error instanceof Error ? error.message : String(error) }, 'The folders of a project group could not be read');
-      return [];
-    });
-    return { id: row.id, name: row.name ?? '', kind: 'group', groupId: row.id, ...(folders.length ? { folders } : {}) };
-  }
-  if (row.kind === 'dm') {
-    const { data, error, status } = await chatClient(token).from('active_members').select('user_id').eq('chat_id', row.id);
-    if (error) throw dbFailure({ error, status });
-    const other = ((data as { user_id: string }[] | null) ?? []).map((member) => member.user_id).find((id) => id !== viewerId);
-    const [peer] = other ? await platform.identities(token, [other]) : [];
-    return { id: row.id, name: peer?.name ?? '', kind: 'dm', groupId: null };
-  }
-  return null;
+  if (row.kind !== 'group' && row.kind !== 'dm') return null;
+  // A private chat is a group with the same code: it mounts folders the same way.
+  const chat = row;
+  // A chat whose folders cannot be read now is still that chat: its own files must not go with them.
+  const folders = await mountedFoldersOfChat(token, chat.id).catch((error: unknown) => {
+    coreLogger('app-files').warn({ chatId: chat.id, error: error instanceof Error ? error.message : String(error) }, 'The folders of a chat could not be read');
+    return [];
+  });
+  const mounted = folders.length ? { folders } : {};
+  if (chat.kind === 'group') return { id: chat.id, name: chat.name ?? '', kind: 'group', groupId: chat.id, ...mounted };
+  const { data, error, status } = await chatClient(token).from('active_members').select('user_id').eq('chat_id', chat.id);
+  if (error) throw dbFailure({ error, status });
+  const other = ((data as { user_id: string }[] | null) ?? []).map((member) => member.user_id).find((id) => id !== viewerId);
+  const [peer] = other ? await platform.identities(token, [other]) : [];
+  return { id: chat.id, name: peer?.name ?? '', kind: 'dm', groupId: null, ...mounted };
 }
 
 /**
@@ -632,10 +615,6 @@ async function listedRows(token: string, args: Record<string, unknown>): Promise
   return [...new Map(rows.map((row) => [row.id, row])).values()];
 }
 
-/** Every row of a chat, newest first, as `actor` (the person, or the agent a program works for) sees them. */
-function rowsOfChat(token: string, chatId: string, actor: string): Promise<ItemRow[]> {
-  return listedRows(token, { p_chat_id: chatId, p_as_user_id: actor });
-}
 
 /** The folder's codes (子文件夹, gugu-supabase 20261016012659): its refusals carry one in `hint`, its message is for people. */
 const FOLDER_CODES: Readonly<Record<string, AppFileError['code']>> = {
@@ -1374,17 +1353,19 @@ function forgetUnlistedAppFile(platform: FilesPlatform, itemId: string): Promise
 
 /**
  * API 57 `among`: of the files a page showed with the one it opened, those the image viewer pages to — images of that
- * file's chat with a cloud copy to read, in the page's order — from one listing of the chat. None when the opened one
+ * file's chat with a cloud copy to read, in the page's order — from one read of those items. None when the opened one
  * is not such an image itself: it opens alone.
  */
 async function appFileImagesAmong(runtime: AppFileRuntime, chatId: string, itemId: string, ids: readonly string[]): Promise<ViewedImage[]> {
   const { platform } = runtime;
   if (!ids.includes(itemId)) return [];
   const { token, userId } = await platform.account();
-  const rows = new Map((await rowsOfChat(token, chatId, userId)).map((row) => [row.id, row]));
+  // Only the items named, in one read (`workspace_items_as`): listing the whole chat for them took eleven pages of a
+  // ten-thousand-item chat on every click of a picture.
+  const rows = new Map((await agentRows(token, 'workspace_items_as', { p_chat_id: chatId, p_item_ids: ids, p_as_user_id: userId })).map((row) => [row.id, row]));
   const viewed = ids.flatMap((id) => {
     const row = rows.get(id);
-    const readable = row && row.kind === 'file' && !row.host_device_id && (row.availability ? row.availability === 'available' : !row.copy_expired_at)
+    const readable = row && row.kind === 'file' && !row.host_device_id && row.availability === 'available'
       && isRenderableImage(row.filename, row.content_type);
     return readable ? [{ itemId: row.id, name: row.filename, contentType: row.content_type }] : [];
   });

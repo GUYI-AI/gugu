@@ -5,8 +5,6 @@ import { composerDrafts } from '@renderer/features/sessions/composer-drafts';
 import { sessionDispatchDraftKey } from '@renderer/features/sessions/composer-verb-tag';
 import { leaveCreationWithGroup, navigateToGroupRoot, showGroupOnScreen, showInWindow } from './screen-layout-actions';
 import { auxWindows } from './aux-windows';
-import { accountProjectsStore } from '@renderer/features/projects/stores/account-projects-store';
-import { projectDraftKey } from '@renderer/features/sessions/composer-drafts';
 import { screenLayout } from './screen-layout';
 import { returnToChatOnScreen } from '@renderer/features/chats/open-chat';
 // Modules here read the store through app-state-ref, which app-state binds when it loads; this test loaded app-state
@@ -15,7 +13,7 @@ import '@renderer/lib/stores/app-state';
 
 vi.mock('@/lib/replica', async (original) => ({ ...(await original<typeof import('@/lib/replica')>()), replicaAccount: () => ({ id: 'me', live: true }) }));
 
-const creating = { name: 'Planning', joinable: true, inGroup: true };
+const creating = { name: 'Planning', joinable: true };
 
 describe('the group itself is its timeline', () => {
   afterEach(() => {
@@ -54,7 +52,6 @@ describe('leaving the group ends the creation started in it', () => {
     for (const id of [...auxWindows.windows.keys()]) auxWindows.remove(id);
     for (const id of ['g1', 'g2']) setComposerVerb(id, null);
     composerDrafts.discard(sessionDispatchDraftKey('g1'));
-    composerDrafts.discard(projectDraftKey('p1'));
     screenLayout.replaceWith(null);
     vi.restoreAllMocks();
   });
@@ -91,22 +88,6 @@ describe('leaving the group ends the creation started in it', () => {
     stop();
   });
 
-  it("a project's group: leaving its block ends the new task (no floating folder card on return); the group's own block is not leaving", () => {
-    vi.spyOn(accountProjectsStore, 'projectOfLocal').mockImplementation((id: string) => (id === 'p1' ? { chatId: 'g1' } : undefined) as ReturnType<typeof accountProjectsStore.projectOfLocal>);
-    const stop = leaveCreationWithGroup();
-    screenLayout.show({ kind: 'project', projectId: 'p1' });
-    setComposerVerb('g1', 'task');
-    composerDrafts.set(projectDraftKey('p1'), 'half a task');
-    // The group's 「创建 Agent」 shows the same group as a conversation block: still on screen, the creation stays.
-    showGroupOnScreen('g1');
-    expect(readComposerVerb('g1')).toBe('task');
-    screenLayout.show({ kind: 'project', projectId: 'p1' });
-    showGroupOnScreen('g2');
-    expect(readComposerVerb('g1')).toBeNull();
-    expect(composerDrafts.get(projectDraftKey('p1'))).toBe('half a task');
-    stop();
-  });
-
   it('keeps creation in the visible split pane and ends it only for the group whose pane closes', () => {
     const stop = leaveCreationWithGroup();
     try {
@@ -120,22 +101,6 @@ describe('leaving the group ends the creation started in it', () => {
       expect(screenLayout.close(first)).toBe(true);
       expect(readComposerVerb('g1')).toBeNull();
       expect(readComposerVerb('g2')).toBe('task');
-    } finally { stop(); }
-  });
-
-  it('keeps creation until the last visible block for the same project group closes', () => {
-    vi.spyOn(accountProjectsStore, 'projectOfLocal').mockImplementation((id: string) => (id === 'p1' ? { chatId: 'g1' } : undefined) as ReturnType<typeof accountProjectsStore.projectOfLocal>);
-    const stop = leaveCreationWithGroup();
-    try {
-      screenLayout.show({ kind: 'project', projectId: 'p1' });
-      setComposerVerb('g1', 'task');
-      expect(screenLayout.showBeside({ kind: 'chat', chatId: 'g1' })).toBe(true);
-      const project = screenLayout.blockOf({ kind: 'project', projectId: 'p1' })!;
-      expect(screenLayout.close(project)).toBe(true);
-      expect(readComposerVerb('g1')).toBe('task');
-
-      screenLayout.replaceWith(null);
-      expect(readComposerVerb('g1')).toBeNull();
     } finally { stop(); }
   });
 });

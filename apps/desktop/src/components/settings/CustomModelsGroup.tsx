@@ -17,11 +17,10 @@ import { useSessionMessages } from '@renderer/localization/use-session-messages'
 import { useAgents } from '@renderer/lib/stores/use-agents';
 import { refreshModelSubscriptions, subscriptionPlan, useSubscriptionPlan, errorText } from '@renderer/features/settings/subscriptions/subscription-queries';
 import { customModels } from '@renderer/features/sessions/session-config/custom-models';
-import { customModelApiUrl, type CustomModelConnection } from '@gugu/session-core/models/custom-model';
+import { customModelApiUrl, numberSharedLabels, type CustomModelConnection } from '@gugu/session-core/models/custom-model';
 import { providerPresets } from '@gugu/session-core/models/provider-presets';
 import { vendorName } from '@/i18n/vendorName';
 import { modelProviderIcon } from '@renderer/features/sessions/session-config/model-provider-icon';
-import { numberSharedLabels } from '@renderer/features/sessions/session-config/custom-model-options';
 import { useSelectedRemoteDevice } from '@renderer/features/remote-hosts/device-scope-picker';
 import { settingsDeviceStore } from '@renderer/features/remote-hosts/device-scope-store';
 import { SettingsGroup, SettingsNote, SettingsRow } from './SettingsPrimitives';
@@ -48,6 +47,11 @@ export function CustomModelsGroup(props: AddRequest) {
   return <AvailableCustomModelsGroup {...props} />;
 }
 
+function withLatestCatalog(connection: CustomModelConnection, connections: CustomModelConnection[]): CustomModelConnection {
+  const catalogModels = connections.find(row => row.id === connection.id)?.catalogModels ?? connection.catalogModels;
+  return { ...connection, catalogModels };
+}
+
 const AvailableCustomModelsGroup = observer(function AvailableCustomModelsGroup({ addRequested, onAddClose, providedModels }: AddRequest) {
   const { theme } = useTheme();
   const selected = useSelectedRemoteDevice(settingsDeviceStore);
@@ -61,14 +65,19 @@ const AvailableCustomModelsGroup = observer(function AvailableCustomModelsGroup(
 const CustomModels = observer(function CustomModels({ machine, addRequested, onAddClose, providedModels }: { machine: string | null } & AddRequest) {
   const { translate } = useSessionMessages();
   const reading = useReplica(customModels, [machine]);
-  const connectionNames = numberSharedLabels(valueOf(reading) ?? [], connectionName);
+  const connections = valueOf(reading) ?? [];
+  const connectionNames = numberSharedLabels(connections, connectionName);
   const agents = valueOf(useAgents());
   const accountAgents = agents?.filter(agent => agent.id === 'claude' || agent.id === 'codex' || agent.id === 'antigravity') ?? [];
   const planAgents = agents?.filter(agent => agent.id !== 'claude' && agent.id !== 'codex' && agent.id !== 'antigravity' &&
     agent.capabilities.subscription && agent.reading === 'installed') ?? [];
   const [userEdit, setEditing] = useState<CustomModelConnection | NewModel | null>(null);
   const [editingModel, setEditingModel] = useState<string | undefined>(undefined);
-  const editModel = (connection: CustomModelConnection, modelId?: string) => { setEditingModel(modelId); setEditing(connection); };
+  const editModel = (connection: CustomModelConnection, modelId?: string) => {
+    setEditingModel(modelId);
+    setEditing(connection);
+    void customModels.refresh(machine);
+  };
   const editing: CustomModelConnection | NewModel | null = addRequested ? { group: 'api' } : userEdit;
   const [refreshing, setRefreshing] = useState(false);
   const refreshPlans = async () => {
@@ -121,13 +130,14 @@ const CustomModels = observer(function CustomModels({ machine, addRequested, onA
         </div>}
       />;
       return <SettingsGroup key={group} data-testid={testId} title={<span className="gg-model-card-heading">
-      {translate(title)}
+      <span>{translate(title)}{group === 'coding-plan' && <span className="gg-plan-group-description">{translate('customModels.subscriptionDescription')}</span>}</span>
       <span className="flex items-center gap-2">
         {group === 'coding-plan' && <Button size="icon" variant="ghost" className="gg-model-icon-button" aria-label={translate('subscriptions.refresh')} title={translate('subscriptions.refresh')}
           data-testid="coding-plan-refresh" disabled={refreshing} onClick={() => void refreshPlans()}>{refreshing ? <LoadingIndicator size="inline" /> : <RefreshCw className="size-4" />}</Button>}
-        <Button size="icon" variant="ghost" className="gg-model-icon-button" aria-label={translate(add)} title={translate(add)}
+        <Button size={group === 'coding-plan' ? 'sm' : 'icon'} variant={group === 'coding-plan' ? 'outline' : 'ghost'}
+          className={group === 'coding-plan' ? undefined : 'gg-model-icon-button'} aria-label={translate(add)} title={translate(add)}
           onClick={() => setEditing({ group: group === 'coding-plan' ? group : 'api' })} data-testid={addId}>
-          <Plus aria-hidden="true" className="size-4" />
+          {group === 'coding-plan' ? translate(add) : <Plus aria-hidden="true" className="size-4" />}
         </Button>
       </span>
     </span>} footer={feedback?.group === group ? <SettingsNote role="status">{feedback.text}</SettingsNote> : undefined}>
@@ -169,7 +179,7 @@ const CustomModels = observer(function CustomModels({ machine, addRequested, onA
       machine={machine}
       group={'group' in editing ? editing.group : (providerPresets.find(preset => preset.id === editing.preset)?.group ?? 'custom')}
       initialAccount={'group' in editing ? editing.account : undefined}
-      connection={'group' in editing ? undefined : editing}
+      connection={'group' in editing ? undefined : withLatestCatalog(editing, connections)}
       modelId={'group' in editing ? undefined : editingModel}
       manageCatalog={!('group' in editing) && groupOf(editing) !== 'coding-plan' && (editing.keySaved || editing.pendingImport) && editingModel === undefined}
       onClose={() => { setEditing(null); onAddClose?.(); }}

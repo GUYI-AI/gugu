@@ -367,7 +367,14 @@ export function flattenTier(
         const owner = output.reply ? `${block.id}:head` : block.id;
         const summary = activityEvent && !ctx.active ? fileChangeSummary([{ items: block.items }], turn.id) : null;
         const outputs = turnOutputs(block.items, turnOutputsOpened, summary ?? allChanges, turn.id, block.id, live, turn.outcome?.kind === 'cancelled');
-        const emitOutputs = () => { if (outputs) processItem(outputs, undefined, owner); };
+        // A reply to the viewer is folded because its text is in the group. Its outputs stay on the session page: right
+        // under the folded line, and where every reply has them once it is open — under the process line, above the bubble.
+        const emitOutputs = () => {
+          if (!outputs) return;
+          const start = out.length;
+          processItem(outputs, undefined, owner);
+          if (activityEvent?.toViewer) for (const unit of out.slice(start)) unit.activityPinned = true;
+        };
         const emitArtifacts = () => {
           if (activityEvent && !ctx.active) for (const item of block.items) artifactItems.add(item.id);
           if (summary) processItem({ ...summary, id: `${block.id}:file-changes` }, undefined, owner);

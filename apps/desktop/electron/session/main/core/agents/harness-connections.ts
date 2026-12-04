@@ -1,5 +1,6 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { homedir } from 'node:os';
+import { realpath, rename, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { app } from 'electron';
 import { eq } from 'drizzle-orm';
@@ -29,6 +30,7 @@ import {
   assertCodexFileCredentialStore,
   codexAccountUsesLegacyRoot,
   bindLegacyCodexRootForLogin,
+  clearCodexLegacyAccountBinding,
   ensureCodexVault,
   type CodexAuthSlotPaths,
 } from './codex-auth-slot';
@@ -36,13 +38,15 @@ import {
   CLAUDE_CONNECTION_UNSET_ENV,
   CODEX_CONNECTION_UNSET_ENV,
 } from './harness-connection-launch';
-import { customModelRefFromOption } from '@gugu/session-core/models/custom-model';
+import { customModelRefFromOption, subscriptionModelRefFromOption } from '@gugu/session-core/models/custom-model';
 import { migrateCustomModelConnections } from './custom-models';
 import { reportAgentHomeMigrationFailure } from '../../../../foundation/error-summary-reporting-host';
 import { loginShellEnv } from '@main/utils/userEnv';
 import { nativeConfigRoot } from './native-config-root';
 import { nativeCodexAuthEnvironment, readNativeCodexOAuth } from './codex-native-auth-source';
+import { withCodexNativeAuthLease } from './codex-native-auth-lease';
 import { reconcileCodexNativeReference } from './codex-native-auth-migration';
+import { planFromAuthJson } from '@gugu/session-plugins/agents/codex-auth';
 import { CODEX_NATIVE_AUTH_ROOT, codexOAuthIdentity } from '@gugu/core/local/codex-native-auth.mjs';
 import { ANTIGRAVITY_ACCOUNT_ENV, antigravitySignInSaved, ensureAntigravityVault } from './antigravity-auth-slot';
 
@@ -133,6 +137,170 @@ export async function createHarnessConnection(input: CreateHarnessConnection): P
   return { id, name, kind: 'account', current: false };
 }
 
+// A new OAuth attempt is private until the CLI has written a usable sign-in.
+const codexDrafts = new Map<string, HarnessConnection & { expectedIdentity?: string; reauthenticateConnectionId?: string }>();
+const completedCodexDrafts = new Map<string, string>();
+let codexDraftOperations: Promise<unknown> = Promise.resolve();
+
+function codexAccountOperation<T>(operation: () => Promise<T>): Promise<T> {
+  const next = codexDraftOperations.then(operation);
+  codexDraftOperations = next.catch(() => undefined);
+  return next;
+}
+
+function codexIdentityDigest(identity: string): string {
+  return createHash('sha256').update(identity).digest('hex');
+}
+
+export async function beginCodexAccountLogin(input: CreateHarnessConnection): Promise<HarnessConnection> {
+  if (input.apiKey) throw new Error('Account sign-in cannot include API credentials');
+  const scope = namespace('codex');
+  const accounts = await registry.listAccounts(scope);
+  const expectedIdentity = input.reauthenticateConnectionId
+    ? await codexReauthenticationIdentity(input.reauthenticateConnectionId)
+    : undefined;
+  const draft: HarnessConnection = {
+    id: randomUUID(), name: input.name || `Codex ${Math.max(1, accounts.length)}`, kind: 'account', current: false,
+  };
+  codexDrafts.set(draft.id, { ...draft, expectedIdentity, reauthenticateConnectionId: input.reauthenticateConnectionId });
+  return draft;
+}
+
+async function codexReauthenticationIdentity(connectionId: string): Promise<string | undefined> {
+  const row = await registry.getAccount(namespace('codex'), connectionId);
+  const connection = row?.meta?.harnessConnection;
+  if (connection?.kind !== 'account' || connection.removed || connection.migratedTo) throw new Error('Connection no longer exists');
+  const identity = await savedCodexIdentity(await codexConnectionCredentialRoot(connectionId));
+  return identity ? codexIdentityDigest(identity) : connection.codexIdentity;
+}
+
+export function isCodexAccountDraft(providerId: string, connectionId: string | undefined): connectionId is string {
+  return providerId === 'codex' && connectionId !== undefined && codexDrafts.has(connectionId);
+}
+
+async function discardCodexDraft(connectionId: string): Promise<null> {
+  await rm(connectionHome('codex', connectionId), { recursive: true, force: true });
+  codexDrafts.delete(connectionId);
+  return null;
+}
+
+async function reuseCodexAccount(root: string, identity: string, reauthenticateConnectionId: string | undefined): Promise<string | undefined> {
+  const scope = namespace('codex');
+  const codexIdentity = codexIdentityDigest(identity);
+  const accounts = (await registry.listAccounts(scope))
+    .filter(row => row.meta?.harnessConnection?.kind === 'account' && !row.meta.harnessConnection.migratedTo)
+    .sort((a, b) => Number(a.accountId === reauthenticateConnectionId) - Number(b.accountId === reauthenticateConnectionId) ||
+      Number(Boolean(a.meta?.harnessConnection?.removed)) - Number(Boolean(b.meta?.harnessConnection?.removed)) ||
+      Number(b.isDefault) - Number(a.isDefault) || b.updatedAt - a.updatedAt);
+  for (const row of accounts) {
+    const stored = row.meta?.harnessConnection;
+    const existing = stored?.removed ? vaultRoot('codex', row.accountId) : await codexConnectionCredentialRoot(row.accountId);
+    let saved: string | null;
+    try { saved = await savedCodexIdentity(existing); }
+    catch {
+      log.warn('Could not read a previous Codex sign-in while matching accounts', { connectionId: row.accountId });
+      continue;
+    }
+    const priorDigest = saved ? codexIdentityDigest(saved) : stored?.codexIdentity;
+    const unusedTarget = !priorDigest && row.accountId === reauthenticateConnectionId;
+    if (!unusedTarget && priorDigest !== codexIdentity) continue;
+    await ensureCodexVault(existing);
+    await withCodexAccountFile(existing, async (authFile) => {
+      const currentIdentity = await savedCodexIdentity(existing);
+      if (currentIdentity && currentIdentity !== identity) throw new Error('The Codex account changed during sign-in');
+      await rename(join(root, 'auth.json'), authFile);
+      await registry.upsertAccount({ providerId: scope, accountId: row.accountId,
+        meta: { ...row.meta, harnessConnection: { kind: 'account', codexIdentity, removed: false } } });
+    });
+    return row.accountId;
+  }
+  return undefined;
+}
+
+function settleCodexDraft(connectionId: string, cancelled: boolean): Promise<string | null> {
+  return codexAccountOperation(async () => {
+    const draft = codexDrafts.get(connectionId);
+    if (!draft) return null;
+    const root = vaultRoot('codex', connectionId);
+    const identity = await savedCodexIdentity(root);
+    if (!identity) return cancelled ? discardCodexDraft(connectionId) : null;
+
+    const codexIdentity = codexIdentityDigest(identity);
+    if (draft.expectedIdentity && draft.expectedIdentity !== codexIdentity) {
+      if (cancelled) return discardCodexDraft(connectionId);
+      throw new Error('Sign in with the ChatGPT account originally used for this connection');
+    }
+    const existing = await reuseCodexAccount(root, identity, draft.reauthenticateConnectionId);
+    const canonical = existing ?? connectionId;
+    if (existing) {
+      await discardCodexDraft(connectionId);
+      completedCodexDrafts.set(connectionId, existing);
+    } else {
+      await registry.upsertAccount({ providerId: namespace('codex'), accountId: canonical,
+        meta: { displayName: draft.name, harnessConnection: { kind: 'account', codexIdentity } } });
+      codexDrafts.delete(connectionId);
+    }
+    log.info('Codex subscription sign-in saved', { connectionId: canonical });
+    return canonical;
+  });
+}
+
+async function withCodexAccountFile<T>(root: string, work: (authFile: string) => Promise<T>): Promise<T> {
+  const authFile = join(await realpath(root), 'auth.json');
+  const leaseKey = await realpath(authFile).catch((error: NodeJS.ErrnoException) => {
+    if (error.code !== 'ENOENT') throw error;
+    return authFile;
+  });
+  return withCodexNativeAuthLease(join(homedir(), '.gugu-codex-native-auth-operations'), leaseKey, () => work(authFile));
+}
+
+export function completeCodexAccountLogin(connectionId: string): Promise<string | null> {
+  return settleCodexDraft(connectionId, false);
+}
+
+export function cancelCodexAccountLogin(connectionId: string): Promise<string | null> {
+  return settleCodexDraft(connectionId, true);
+}
+
+export function canonicalCodexConnectionId(connectionId: string): string {
+  return completedCodexDrafts.get(connectionId) ?? connectionId;
+}
+
+function usableCodexIdentity(auth: Record<string, unknown> | null): string | null {
+  const tokens = auth?.tokens as { access_token?: unknown } | undefined;
+  return typeof tokens?.access_token === 'string' && tokens.access_token.trim() ? codexOAuthIdentity(auth) : null;
+}
+
+async function savedCodexIdentity(root: string): Promise<string | null> {
+  return usableCodexIdentity(await readNativeCodexOAuth(root));
+}
+
+type SignedInCodexAccount = HarnessConnection & { plan: string };
+
+export async function listSignedInCodexAccounts(): Promise<SignedInCodexAccount[]> {
+  const scope = namespace('codex');
+  const rows = (await registry.listAccounts(scope)).filter(row =>
+    row.meta?.harnessConnection?.kind === 'account' && !row.meta.harnessConnection.removed && !row.meta.harnessConnection.migratedTo);
+  // The saved identity is read only from each connection's own vault. A damaged one cannot hide the others.
+  const accounts = await Promise.all(rows.map(async row => {
+    try {
+      const auth = await readNativeCodexOAuth(await codexConnectionCredentialRoot(row.accountId));
+      const identity = usableCodexIdentity(auth);
+      if (!identity) return null;
+      const plan = planFromAuthJson(auth);
+      return { identity, connection: { ...connectionView(row), plan: plan.payer === 'subscription' ? plan.plan ?? 'ChatGPT' : 'ChatGPT' } };
+    } catch {
+      log.warn('Could not read Codex subscription sign-in', { connectionId: row.accountId });
+      return null;
+    }
+  }));
+  const distinct = new Map<string, SignedInCodexAccount>();
+  for (const account of accounts) {
+    if (account && (!distinct.has(account.identity) || account.connection.current)) distinct.set(account.identity, account.connection);
+  }
+  return [...distinct.values()];
+}
+
 /** Rename metadata on this device; never rewrite credentials or the selected account. */
 export async function renameHarnessConnection(input: { providerId: string; connectionId: string; name: string }): Promise<HarnessConnection> {
   supported(input.providerId);
@@ -219,6 +387,27 @@ export async function removeHarnessConnection(
 ): Promise<void> {
   supported(providerId);
   if (connectionId === 'native' && providerId !== 'antigravity') throw new Error('The existing CLI configuration cannot be removed');
+  if (providerId === 'codex') {
+    return codexAccountOperation(async () => {
+      const scope = namespace('codex');
+      const target = await registry.getAccount(scope, connectionId);
+      const connection = target?.meta?.harnessConnection;
+      if (!target || connection?.kind !== 'account' || connection.removed) throw new Error('Connection no longer exists');
+      const root = await codexConnectionCredentialRoot(connectionId);
+      const vault = vaultRoot('codex', connectionId);
+      const identity = await savedCodexIdentity(root);
+      if (target.isDefault) await selectHarnessConnection('codex', 'native', options);
+      for (const path of new Set([root, vault])) {
+        await withCodexAccountFile(path, authFile => rm(authFile, { force: true })).catch((error: NodeJS.ErrnoException) => {
+          if (error.code !== 'ENOENT') throw error;
+        });
+      }
+      await clearCodexLegacyAccountBinding(codexSlotPaths(), connectionId);
+      await registry.retireAccount(scope, connectionId, { ...target.meta, harnessConnection: {
+        ...connection, removed: true, codexIdentity: identity ? codexIdentityDigest(identity) : connection.codexIdentity,
+      } });
+    });
+  }
   const target = await registry.getAccount(namespace(providerId), connectionId);
   if (!target || target.meta?.harnessConnection?.removed) throw new Error('Connection no longer exists');
   if (target.isDefault) await selectHarnessConnection(providerId, 'native', options);
@@ -311,7 +500,7 @@ function reconcileNativeCodex(nativeEnv?: Record<string, string | undefined>): P
   return work;
 }
 
-/** 能把凭据换进用户根的连接:`native` 与账号连接(含已从列表移除的 —— 它的凭据仍归它)。 */
+/** `native` 与账号连接，含可能仍拥有旧版保留凭据的已移除连接。 */
 async function accountConnectionIds(providerId: Provider): Promise<string[]> {
   return (await registry.listAccounts(namespace(providerId)))
     .filter((row) => (row.meta?.harnessConnection?.kind ?? 'native') !== 'api-key')
@@ -378,16 +567,33 @@ async function resolveAccountHarnessConnection(
   providerId: Provider,
   input: HarnessConnectionInput,
 ): Promise<Partial<AgentRunContext>> {
-  // 会话(不论哪条、什么时候建的)和不指名的读取跟默认连接走;只有按连接问的(登录、登录状态、用量)才指名。
-  const forSession = Boolean(input.sessionId) || !input.connectionId;
+  const selectedModel = providerId === 'codex' ? sessionSubscriptionModel(input.sessionId, input.sourceSessionId) : null;
+  const requestedId = selectedModel?.connectionId ?? (!input.sessionId ? input.connectionId : undefined);
+  const selectedId = providerId === 'codex' && requestedId ? canonicalCodexConnectionId(requestedId) : requestedId;
   const scope = namespace(providerId);
-  let account = await registry.getAccount(scope, forSession ? undefined : input.connectionId);
+  if (isCodexAccountDraft(providerId, selectedId)) {
+    const root = vaultRoot('codex', selectedId);
+    if (input.forLogin) await ensureCodexVault(root);
+    return { connectionId: selectedId, unsetEnv: [...CODEX_CONNECTION_UNSET_ENV],
+      credentialHome: connectionHome('codex', selectedId), configRootEnv: { CODEX_HOME: root } };
+  }
+  let account = await registry.getAccount(scope, selectedId);
+  const unavailableSelection = !account || account.meta?.harnessConnection?.removed || account.meta?.harnessConnection?.migratedTo;
+  if (selectedModel && unavailableSelection) {
+    throw new Error('The selected Codex subscription is no longer available');
+  }
   if (account?.meta?.harnessConnection?.migratedTo) account = await registry.getAccount(scope, 'native');
   if (!account) throw new Error(`The session’s subscription connection is unavailable (${scope}/${input.connectionId ?? 'default'})`);
   const id = account.accountId;
-  if (providerId === 'codex') return resolveCodexConnection(id, account.meta?.harnessConnection, input);
-  const unset = account.meta?.harnessConnection?.kind === 'account' ? { unsetEnv: [...CLAUDE_CONNECTION_UNSET_ENV] } : {};
-  if (forSession || (await claudeConnectionCredentialRoot(id, input.nativeEnv)) === 'native') {
+  const details = account.meta?.harnessConnection;
+  return providerId === 'codex' ? resolveCodexConnection(id, details, input) : resolveClaudeConnection(id, details, input);
+}
+
+async function resolveClaudeConnection(
+  id: string, details: StoredConnection, input: HarnessConnectionInput,
+): Promise<Partial<AgentRunContext>> {
+  const unset = details?.kind === 'account' ? { unsetEnv: [...CLAUDE_CONNECTION_UNSET_ENV] } : {};
+  if (input.sessionId || !input.connectionId || (await claudeConnectionCredentialRoot(id, input.nativeEnv)) === 'native') {
     return { connectionId: id, ...unset };
   }
   await ensureClaudeVault(vaultRoot('claude', id));
@@ -434,6 +640,13 @@ async function resolveCodexConnection(
   return { connectionId: id };
 }
 
+function sessionSubscriptionModel(sessionId: string | undefined, sourceSessionId: string | undefined) {
+  const read = (id: string | undefined) => id ? db.select({ config: sessions.config }).from(sessions)
+    .where(eq(sessions.id, id)).get() : undefined;
+  const row = read(sessionId) ?? read(sourceSessionId);
+  return subscriptionModelRefFromOption(row?.config?.model);
+}
+
 /** An event must be attributed to the account the session actually ran on, never a guess. */
 export async function sessionHarnessConnectionId(sessionId: string | undefined): Promise<string | undefined> {
   if (!sessionId) return undefined;
@@ -441,7 +654,9 @@ export async function sessionHarnessConnectionId(sessionId: string | undefined):
   if (!row) return undefined;
   const custom = customModelRefFromOption(row.config?.model);
   if (custom) return custom.connectionId;
-  // Subscription sessions follow the current default; custom-model sessions are handled above.
+  const subscription = subscriptionModelRefFromOption(row.config?.model);
+  if (subscription) return subscription.connectionId;
+  // Sessions without a named connection use the default.
   const { provider } = row;
   if (provider === 'codex' || provider === 'claude') return defaultConnectionId(provider);
   if (provider && (provider === 'antigravity' || vendorKeyOf(provider))) return await registry.getDefaultAccountId(namespace(provider)) ?? 'native';

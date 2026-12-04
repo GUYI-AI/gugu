@@ -1,4 +1,9 @@
 import type { ReactNode } from 'react'
+import type { LibraryMcpServer } from '@shared/mcp-library'
+
+export function connectorTarget(server: Pick<LibraryMcpServer, 'url' | 'command' | 'args'>): string {
+  return server.url ?? [server.command, ...(server.args ?? [])].filter(Boolean).join(' ')
+}
 
 export type InstalledSection = 'agents' | 'apps' | 'connectors' | 'skills'
 export type InstalledItem = {
@@ -6,7 +11,7 @@ export type InstalledItem = {
   name: string
   version?: string | null
   icon: (size: number) => ReactNode
-  /** A heading the list groups rows under, in the order they come (the read-only project view: one per folder). */
+  /** A heading the list groups rows under, in the order they come (one per folder for folder installations). */
   group?: string
   open?: () => void
   enabled?: boolean

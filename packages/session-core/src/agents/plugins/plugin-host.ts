@@ -1,3 +1,4 @@
+import { suppressBrowserLaunch } from '../browser-launch';
 import { err, ok, type Result } from '@gugu/session-shared';
 import type { PluginRegistry } from '@gugu/session-shared/plugins';
 import { deduplicateRequests, type Scope } from '@gugu/session-wire/util';
@@ -546,7 +547,7 @@ export class AgentPluginHost {
     runContext: AgentRunContext,
     /** 登哪个程序(#6335),缺席 = 主程序。`runContext` 须是那个程序的(同 `checkAuthStatus`)。 */
     program?: string,
-    options: { headless?: boolean } = {}
+    options: { headless?: boolean; manualBrowser?: boolean } = {}
   ): Promise<Result<AgentHostLoginCommand, AgentHostError>> {
     const programAuth = this.resolveProgramAuth(providerId, program);
     if (!programAuth.success) return programAuth;
@@ -582,7 +583,7 @@ export class AgentPluginHost {
     const behavior = programAuth.data?.behavior;
     const build = options.headless ? behavior?.buildHeadlessLoginCommand : behavior?.buildLoginCommand;
     const override = build?.call(behavior, { cli: cli.data, env }, methodId);
-    return ok({ command: override?.command ?? cli.data, args: override?.args ?? args, env });
+    return ok({ command: override?.command ?? cli.data, args: override?.args ?? args, env: options.manualBrowser ? suppressBrowserLaunch(env) : env });
   }
 
   async readMcpServers(

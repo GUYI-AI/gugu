@@ -11,7 +11,6 @@ import {
   contentTypeOf,
   createAppFiles,
   dbFailure,
-  recordedProjectFolder,
   requireHandedOr,
   sourceMessageIdsOf,
   tooLargeError,
@@ -40,11 +39,13 @@ import {
   type WorkspaceFileRef,
   type WorkspacePlace,
   type ChatPeekFile,
+  type MountedFilePeek,
   type PeekTarget,
   type PreparedChatFile,
   FORWARD_MAX_BYTES,
 } from '@shared/extensions/app-runtime-protocol';
 import { appsService } from '@main/core/apps/apps-root';
+import { dialogWindowFor } from '@main/app/window';
 import { fileServiceUrl, fileSync, localFileService } from '@main/core/apps/file-sync';
 import { createLocalAppFiles, workingCopyEntry, type LocalSurface } from '@main/core/apps/local-files';
 import { REMOTE_WORKSPACE_MAX_FILE_BYTES } from '@gugu/session-core/session-record/contract';
@@ -890,7 +891,7 @@ export async function openWithTarget(
 ): Promise<
   | { kind: 'chat'; target: { chatId: string; itemId: string; name: string; typedName: string; file: ChatPeekFile; opening?: PreparedChatFile } }
   | { kind: 'session'; target: { sessionId: string; projectId: string | null; deviceId: string | null; path: string; ask: boolean } }
-  | { kind: 'peek'; target: Extract<PeekTarget, { kind: 'folder' }> }
+  | { kind: 'peek'; target: Extract<PeekTarget, { kind: 'folder' }> | MountedFilePeek }
 > {
   const ref = fileRefOf(args.ref);
   if (isChat(ref)) return { kind: 'chat', target: await files.openTarget(chatSurface(page), { ref }) };
@@ -902,21 +903,16 @@ export async function openWithTarget(
     mayTouch(page, ref, ['files:read', 'files:write'], 'opening');
     return { kind: 'session', target: { sessionId: elsewhere.sessionId, projectId: elsewhere.projectId, deviceId: elsewhere.deviceId, path: name, ask } };
   }
-  // A project folder on another machine: the window opens it beside the page the way it opens one of this computer's, its
-  // bytes read on that machine (the window routes its project's calls there) — the project and path the account records.
+  // @@@group-folder-elsewhere - a group folder on another machine names only its path there: the window opens that folder
+  // on that machine (MountedFilePeek) and shows the file beside the page as it shows one of this computer's.
   const there = await folderElsewhere(ref);
   if (there) {
     mayTouch(page, ref, ['files:read', 'files:write'], 'opening');
     await elsewhereGated(page, ref);
-    const account = await signedIn();
-    if (!account) throw new AppFileError('denied', 'Nobody is signed in on this computer');
-    const { workspaceId } = workspaceFolder(ref)!;
-    const recorded = await recordedProjectFolder(account.token, account.userId, { deviceId: there.deviceId, workspaceId });
-    if (!recorded) throw new AppFileError('not-found', 'This folder is no longer in a project on that computer');
+    const folder = workspaceFolder(ref)!.path;
     // That machine's own path: a Windows root keeps its separator.
-    const join = /^[A-Za-z]:\\/.test(recorded.path) ? path.win32.join : path.posix.join;
-    const absolutePath = join(recorded.path, name);
-    return { kind: 'peek', target: { kind: 'folder', place: { workspace: ref.workspace }, deviceId: there.deviceId, projectId: recorded.projectId, workspaceId, path: name, absolutePath, name: path.posix.basename(name), ask } };
+    const join = /^[A-Za-z]:\\/.test(folder) ? path.win32.join : path.posix.join;
+    return { kind: 'peek', target: { kind: 'mounted', place: { workspace: ref.workspace }, deviceId: there.deviceId, folder, path: name, absolutePath: join(folder, name), name: path.posix.basename(name), ask } };
   }
   await outsideOnlyAsOpened(page, ref);
   const copy = await localFolder(page, ref);
@@ -935,7 +931,7 @@ export async function openWithTarget(
  * the preload checked). Cancelled is an empty list. Sizes are checked before anything is read.
  */
 export async function pickFilesToUpload(owner: WebContents | null): Promise<AppFileUpload[]> {
-  const window = owner ? BrowserWindow.fromWebContents(owner) : null;
+  const window = dialogWindowFor(owner ? BrowserWindow.fromWebContents(owner) : null);
   const options = { properties: ['openFile', 'multiSelections'] as ('openFile' | 'multiSelections')[] };
   const picked = window ? await dialog.showOpenDialog(window, options) : await dialog.showOpenDialog(options);
   if (picked.canceled) return [];
@@ -1121,7 +1117,7 @@ async function atFreeName(folder: string, name: string, make: (at: string) => Pr
  * its own name — how many were saved; `0` when the person cancelled.
  */
 export async function downloadAppFile(page: DesktopFilePage, args: { ref?: unknown; refs?: unknown; folder?: unknown; transferId?: unknown }, owner: WebContents | null, report?: (transferId: string, done: number, total: number) => void, savedAt?: (filePath: string) => void): Promise<boolean | number | { skipped: string[] }> {
-  const window = owner ? BrowserWindow.fromWebContents(owner) : null;
+  const window = dialogWindowFor(owner ? BrowserWindow.fromWebContents(owner) : null);
   // A transfer the page follows: what stops it is kept for as long as it runs.
   const transferId = typeof args.transferId === 'string' ? args.transferId : null;
   const stop = new AbortController();
@@ -1183,7 +1179,7 @@ async function saveAsked(window: BrowserWindow | null, source: SaveSource, write
 
 /** The save dialog alone, for a file whose writer is elsewhere (a chat file's Download, `desktopFileAccess`): where, or `null`. */
 export async function askSaveTarget(owner: WebContents | null, name: string): Promise<string | null> {
-  const window = owner ? BrowserWindow.fromWebContents(owner) : null;
+  const window = dialogWindowFor(owner ? BrowserWindow.fromWebContents(owner) : null);
   // basename: a name carrying separators (`../x`) must not point the dialog outside Downloads.
   const options = { defaultPath: path.join(app.getPath('downloads'), path.basename(name)) };
   const target = window ? await dialog.showSaveDialog(window, options) : await dialog.showSaveDialog(options);

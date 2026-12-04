@@ -15,7 +15,7 @@ vi.mock('@main/db/client', () => ({ get db() { return state.fixture!.db; } }));
 vi.mock('@main/core/provider-accounts/provider-account-registry-instance', () => ({ get providerAccountRegistry() { return state.fixture!.registry; } }));
 // Recording a live setting broadcasts the changed row to windows; there are none here.
 vi.mock('@main/lib/events', () => ({ events: { emit: vi.fn() } }));
-const { saveCustomModel, listCustomModels, resolveCustomModel, resolveCustomModelLaunch, testCustomModel, removeCustomModel, validateCustomModelSelection, customModelFastAllowed } = await import('./custom-models');
+const { saveCustomModel, listCustomModels, storedCustomModel, resolveCustomModel, resolveCustomModelLaunch, testCustomModel, detectCustomModelProtocols, removeCustomModel, validateCustomModelSelection, customModelFastAllowed } = await import('./custom-models');
 const { recordLiveSessionSetting } = await import('@main/core/sessions/record-live-session-setting');
 const { recordSessionPlatformModel } = await import('@main/core/sessions/platform-model-selection');
 const { resolveCustomModelRunContext } = await import('./custom-model-run-context');
@@ -270,6 +270,32 @@ it('tests an edited address using its saved key only in the host request', async
   expect(new Headers(init?.headers).get('authorization')).toBe('Bearer fixture-secret');
   // Inspect the 3xx status for a specific diagnosis, without following it or forwarding the saved key.
   expect(init?.redirect).toBe('manual');
+});
+
+it('remembers nonempty catalogs without enabling them, and clears them when the source changes', async () => {
+  const baseUrl = 'https://provider.test/v1';
+  const initial = { name: 'Provider', preset: null, endpoints, models: [{ id: 'enabled' }] };
+  const { id } = await saveCustomModel({ ...initial, apiKey: 'fixture-secret', catalogModels: ['first'] });
+  const read = () => storedCustomModel(id);
+  const probe = (url = baseUrl) => detectCustomModelProtocols({ baseUrl: url, connectionId: id, listOnly: true });
+
+  stubTransport(async () => Response.json({ data: [] }));
+  await probe();
+  expect((await read())?.catalogModels).toEqual(['first']);
+
+  stubTransport(async () => Response.json({ data: [{ id: 'new-list' }] }));
+  await probe('https://another.test/v1');
+  expect((await read())?.catalogModels).toEqual(['first']);
+  await probe();
+  expect(await read()).toMatchObject({ catalogModels: ['new-list'], models: [{ id: 'enabled' }] });
+  const renamed = await saveCustomModel({ ...initial, id, name: 'Renamed', catalogModels: ['first'] });
+  expect(renamed.catalogModels).toEqual(['new-list']);
+  const rotated = await saveCustomModel({ ...initial, id, apiKey: 'rotated-secret' });
+  expect(rotated.catalogModels).toBeUndefined();
+  await probe();
+  expect((await read())?.catalogModels).toEqual(['new-list']);
+  const edited = await saveCustomModel({ ...initial, id, apiUrl: 'https://another.test/v1' });
+  expect(edited.catalogModels).toBeUndefined();
 });
 
 it('only performs a model request from an explicit test when no models are listed', async () => {

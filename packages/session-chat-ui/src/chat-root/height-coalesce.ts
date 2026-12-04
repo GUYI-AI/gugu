@@ -84,6 +84,8 @@ export function createHeightCoalescer(frame: FrameState, deps: HeightCoalescerDe
     const stored = deps.scrollEl.scrollTop;
     frame.aboveResidue = frame.expectedScrollTop - stored;
     frame.expectedScrollTop = stored - unread;
+    // Keep an event already received in the same coordinates as the compensated viewport.
+    if (frame.announcedScrollTop !== null) frame.announcedScrollTop += stored - live;
     // 平滑滚动的目标是文档坐标:上方长高,目标随之平移,否则落点差一个 delta(之后再被投影拽一下)。
     if (frame.smoothScrolling && frame.smoothScrollTarget !== undefined) {
       frame.smoothScrollTarget += delta;

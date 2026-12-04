@@ -7,7 +7,7 @@ import { useCallback, useEffect, useState } from 'react'
 // #3934 群管理下面:Webhook 列表('webhooks')与每个 Webhook 一页(`webhook:<id>`)。
 export type WebhookPage = `webhook:${string}`
 export type ManagePage = 'manage' | 'webhooks' | WebhookPage
-type SettingsPage = 'main' | 'members' | 'announcement' | 'rules' | 'description' | ManagePage
+type SettingsPage = 'main' | 'members' | 'announcement' | 'rules' | 'description' | 'folders' | ManagePage
 /** Where the group info can be opened (its members' button, a webhook's message card). */
 export type OpenablePage = 'main' | 'members' | 'announcement' | WebhookPage
 

@@ -39,6 +39,8 @@ import { createGroupWithInvitations } from '../../../../packages/core/src/cloud/
 import { createGroupAdmin, setGroupAvatar } from '../../../../packages/core/src/cloud/groupAdmin'
 import { createGroupWebhooks, groupWebhookUrl } from '../../../../packages/core/src/cloud/groupWebhooks'
 import { registerGuguTool } from './register-gugu-tool.mjs'
+import { currentGuguToolInvocation } from '../../shared/mcp/tool-call-context.mjs'
+import { GENERATE_VIDEO_TOOL, videoGenerationArgs } from './gugu-video-generation'
 import {
   agentStatusFilterSchema,
   listWindowShape,
@@ -683,12 +685,6 @@ export async function resolveChatIdOf(context, chatId, injected = {}) {
     throw new Error(`chat_id ${chatId} names no conversation; give its UUID (message_conversations id) or its public_id number, nothing around it`)
   }
   return resolved
-}
-
-export async function ownerGroupIdsOf(context, injected = {}) {
-  const deps = createDeps(context, injected)
-  const groups = await ownerGroupsAs(deps, deps.context.agentId, 'group_folder_list')
-  return new Set(groups.map((group) => group.chat_id))
 }
 
 /**
@@ -2636,6 +2632,21 @@ async function folderItemAs(deps, itemId, as) {
   }
 }
 
+async function generateVideo({ prompt, durationSeconds, chat_id }, deps) {
+  const { agentId, generateVideo: adapter } = deps.context
+  const callId = currentGuguToolInvocation()
+  if (!adapter?.available() || !callId) throw new Error('Video generation is unavailable for this session')
+  const chatId = await requireChat({ chat_id }, deps)
+  const members = await memberRowsOfMyChat(chatId, deps)
+  if (!members.some(member => String(member.user_id) === agentId)) {
+    throw new Error('generate_video: the agent must be a member of the destination chat')
+  }
+  return adapter.run(
+    { chatId, callId, prompt, durationSeconds },
+    deps.signal ?? new AbortController().signal,
+  )
+}
+
 async function transcribeAudio({ audioRef, diarize = false }, deps) {
   const { agentId, transcribeAudio: adapter } = deps.context
   if (!adapter?.available(diarize)) throw new Error('Audio transcription is unavailable for this session and mode')
@@ -2787,7 +2798,9 @@ function attachmentNameOf(message) {
 
 /**
  * 历史 / 搜索的一行:附件指着的群文件夹文件写成它的 link(download_file 取它,也是给人看的),替掉裸 id。
- * `file_version` is a column the backend keeps for old clients (always 1): a file is one object, so agents never see it.
+ * @@@legacy-shim - `file_version` is a column the backend keeps for 0.3.15 and older (always 1): a file is one object, so
+ * agents never see it. Drop it here when the backend drops the column, once 0.3.15 and older are under 5% of 14 days'
+ * heartbeats.
  */
 function withFolderFile(row) {
   const { file_item_id: itemId, file_version: _legacy, ...rest } = row
@@ -3075,6 +3088,14 @@ export const TOOL_DEFS = [
         ...(typeof item.updated_at === 'string' && args.read_only !== true ? { file: groupFileLink(String(item.id), { stamp: item.updated_at }) } : {}),
         name: item.filename, path: item.path ?? item.filename, type: item.kind === 'document' ? 'document' : 'file' })
     },
+  },
+  {
+    name: GENERATE_VIDEO_TOOL,
+    writer: true,
+    structuredOutput: true,
+    description: 'Generate a video from a text prompt and publish it in a chat folder. Use when the user asks for video generation.',
+    schema: videoGenerationArgs,
+    handler: (args, deps) => generateVideo(videoGenerationArgs.parse(args), deps),
   },
   {
     name: TRANSCRIBE_AUDIO_TOOL,
@@ -3424,15 +3445,13 @@ export const TOOL_DEFS = [
       ...listWindowShape,
       // device 的写法在 session_spawn 上写一次(P5)。
       device: z.string().min(1).optional(),
-      project: z.string().optional().describe('Project name contains this.'),
       status: agentStatusFilterSchema,
       pinned: pinnedFilterSchema,
     }),
     list: {
       namesOf: (row) => [row?.title, row?.name],
       statusFilter: true,
-      keep: (row, args) => (!args.project || String(row?.project ?? '').toLocaleLowerCase().includes(args.project.trim().toLocaleLowerCase()))
-        && matchesAgentStatus(row, args.status)
+      keep: (row, args) => matchesAgentStatus(row, args.status)
         && (args.pinned === undefined || Boolean(row?.pinned) === args.pinned),
     },
     handler: async (args, deps) => {

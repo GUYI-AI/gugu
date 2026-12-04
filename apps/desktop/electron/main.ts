@@ -32,7 +32,6 @@ import './imagePreview' // load order only: used by ./sessionpage/desktop-file-h
 import './nativeFileHost' // load order only: used by ./sessionpage/desktop-file-host
 import { registerExternalImportIpc } from './external-import/ipc'
 import './resource-monitor-window' // load order only: used by ./main-window
-import './sessionpage/host-api/projects' // load order only: used by ./local-session-actions, ./sessionpage-boot-continuation
 import { writeSharedUserDataPointer } from './foundation/shared-user-data'
 import { killAllMiseProcessesSync } from './foundation/mise-process'
 import './sessionpage/host-api/resources' // load order only: used by ./device-actions-runtime-host
@@ -158,8 +157,6 @@ import { installSessionIdentityEvents } from './sessionpage/session-identity-eve
 import type { EventDefinition } from '../src/session/shared/lib/ipc/events'
 import { MAIN_UI_EVENTS } from '../shared/main-ui-events'
 import './sessionpage/sessionpage-identity-host' // load order only: used by ./sessionpage/desktop-identity-boot
-import './sessionpage/sessionpage-project-group-binding' // load order only: used by ./sessionpage/desktop-project-host
-import './sessionpage/project-agent-notice' // load order only: used by ./local-session-actions
 import './sessionpage/sessionpage-agent-mapping' // load order only: used by ./cross-machine-host
 import { settleResidualPlatformModelAccess } from './model-access'
 import { liveTmuxSessionIds } from './sessionpage/detached-runtime'
@@ -252,8 +249,6 @@ import {
   findSshMachine,
 } from './server/ssh-machines'
 import { createDeviceHeartbeatHost } from './device-heartbeat-host'
-import '@gugu/core/cloud/deviceProjectsPublisher' // load order only: used by ./sessionpage-boot-continuation
-import type { DeviceProjectsPublisher } from '@gugu/core/cloud/deviceProjectsPublisher'
 import { createRuntimeBeforeQuitHandler, type ShutdownPhaseEvent } from './runtime-quit'
 import { holdSessionStartsForDesktopQuit, runDesktopOwnedShutdown } from './desktop-owned-shutdown'
 import './projection-device-runtime' // load order only: used by ./desktop-projection-host
@@ -433,8 +428,6 @@ const trayHost = createDesktopTrayHost({
   setDockBadge: (count) => app.setBadgeCount(count),
   setTaskbarBadge: (window, icon, label) => window.setOverlayIcon(icon, label),
 })
-// #113 这台机器的项目记到账号上(会话页后端 boot 之后才有)。
-let deviceProjectsPublisher: DeviceProjectsPublisher | null = null
 const createDeviceSessionpageBridge = createDeviceSessionpageBridgeFactory(() => ({
   getSessionpageLocalDelivery, stopSessionpageAgent, retireSessionpageAgent, ensureSessionpageSessionReady,
   applyAgentModelSelectionOnDevice, desktopAuthProvider, loadEmdashBridge,
@@ -577,6 +570,12 @@ const handleMainRendererGone = createMainRendererGoneHandler({
 })
 const mainRendererResponsiveness = createMainRendererResponsivenessLog({
   now: () => Date.now(),
+  isQuitting: () => state.isQuitting,
+  stackFrame: () => {
+    const contents = state.mainWindow?.webContents
+    if (!contents || contents.isDestroyed()) return
+    return contents.mainFrame ?? undefined
+  },
   rendererPid: () => state.mainWindow?.webContents.getOSProcessId() ?? -1,
   gpuProcess: () => {
     const gpu = app.getAppMetrics().find((metric) => metric.type === 'GPU')
@@ -584,6 +583,7 @@ const mainRendererResponsiveness = createMainRendererResponsivenessLog({
   },
   log: processGoneLogger,
 })
+app.on('before-quit', mainRendererResponsiveness.stop)
 
 const createWindow = createMainWindowHost(() => ({
   mainWindow: () => state.mainWindow,
@@ -752,7 +752,6 @@ const onHumanAuthSessionChanged = createDesktopAccountChangeHandler({
   refreshRealtimeAuth: refreshElectronSupabaseAuth,
   notifyDevice: () => state.deviceRuntimeHost?.notifyAuthChanged(),
   notifyTunnels: () => state.tunnelMachines?.accountChanged(),
-  notifyProjects: () => deviceProjectsPublisher?.notify(),
   localDeviceId,
   handOffWechat: handOffWechatIfAny,
   refreshPlatformCredentials: () => refreshPlatformCredentials(),
@@ -1029,7 +1028,7 @@ function linkReaches(deviceId: string): Promise<boolean> {
 // The cross-machine requester and sessions, built on first use and kept: ./cross-machine-host.
 function crossMachine(): CrossMachineSessions {
   return sharedCrossMachineSessions({
-    requireAuth, linkReaches, localDeviceId, loadEmdashBridge, cloudComputerClient,
+    requireAuth, linkReaches, localDeviceId, cloudComputerClient,
     state,
   })
 }
@@ -1176,8 +1175,6 @@ const sessionpageReady = createSessionpageReadyStages({
     remoteShellHandlers, desktopFiles, createPrimaryDeviceRpcHandlers, resumeAccountMessaging, recordDeviceSleep,
     ensureServerTunnelEndpoint, sshMachineStore, tunnelMachines: () => state.tunnelMachines, flushPendingGuguLinks,
     GUGU_LINK_SCHEME, appCallerSessionContext, getAppGatewayHost,
-    deviceProjectsPublisher: () => deviceProjectsPublisher,
-    setDeviceProjectsPublisher: publisher => { deviceProjectsPublisher = publisher },
     sessionpageActivityLogger,
   },
 })

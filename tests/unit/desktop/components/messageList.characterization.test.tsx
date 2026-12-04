@@ -2,11 +2,12 @@
 import { act, type ComponentProps } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { MessageItem } from '@gugu/core/shared/types/chat'
+import type { MemberProfileCardModel } from '@/components/MemberProfileCard'
 import { MessageList, type ChatListRowItem, type MessageListRowProps } from '@/components/chat/MessageList'
 import { createReactHarness, message, renderWithAppProviders } from '../../../support/testHarness'
 
 vi.mock('@/components/chat/MessageBubble', () => ({
-  MessageBubble: ({ msg }: { msg: MessageItem }) => <span>{msg.content}</span>,
+  MessageBubble: ({ msg }: { msg: MessageItem }) => <span data-message-sender-id={msg.sender_user_id ?? undefined}>{msg.content}</span>,
 }))
 
 type ListProps = ComponentProps<typeof MessageList>
@@ -94,5 +95,46 @@ describe('MessageList first unread', () => {
     await act(async () => scroller().dispatchEvent(new Event('scroll')))
     expect(onSeen).toHaveBeenCalledTimes(1)
     expect(unreadButton()).toBeNull()
+  })
+})
+
+describe('MessageList sender avatar mention', () => {
+  const sender: MemberProfileCardModel = { id: 'peer', displayName: 'Peer', avatar: null, email: null, type: 'human', role: 'member' }
+  const avatar = () => harness.container.querySelector<HTMLElement>('[data-message-sender-id="peer"]')!
+  const press = (type: string, pointerType?: string) => {
+    const event = new MouseEvent(type, { bubbles: true, cancelable: true, clientX: 5, clientY: 5 })
+    if (pointerType) Object.defineProperty(event, 'pointerType', { value: pointerType })
+    avatar().dispatchEvent(event)
+    return event
+  }
+  async function renderGroup(onMentionMember: (target: { id: string; name: string }) => void) {
+    const rows = [row('hello', 10, { sender_user_id: 'peer', is_mine: false })]
+    await renderList(rows, { rowProps: { ...rowPropsFor(rows), isGroupChat: true, memberProfiles: { peer: sender }, onMentionMember } })
+  }
+
+  it('mentions the sender on a touch long-press, where iOS sends no contextmenu', async () => {
+    vi.useFakeTimers()
+    try {
+      const onMention = vi.fn()
+      await renderGroup(onMention)
+      await act(async () => { press('pointerdown', 'touch') })
+      await act(async () => { vi.advanceTimersByTime(500) })
+      expect(onMention).toHaveBeenCalledWith({ id: 'peer', name: 'Peer' })
+      // Android also sends contextmenu for the same press: still one mention.
+      await act(async () => { press('contextmenu') })
+      expect(onMention).toHaveBeenCalledTimes(1)
+    } finally { vi.useRealTimers() }
+  })
+
+  it('mentions the sender on a right-click, once per press', async () => {
+    const onMention = vi.fn()
+    await renderGroup(onMention)
+    for (const _ of [1, 2]) {
+      await act(async () => { press('pointerdown', 'mouse') })
+      let event!: MouseEvent
+      await act(async () => { event = press('contextmenu') })
+      expect(event.defaultPrevented).toBe(true)
+    }
+    expect(onMention).toHaveBeenCalledTimes(2)
   })
 })

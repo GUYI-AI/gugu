@@ -393,7 +393,7 @@ describe('createSessionCommandProvider', () => {
     // 按键静默归档时按确认框的**默认值**走:不连子会话,移出群和通讯录(#3366)。
     expect(archiveSession).toHaveBeenCalledWith('conversation-1', { withChildren: false, removeSocialIdentity: true });
     // 这条会话就是此刻打开的那一条:归档成功后离开它的视图。
-    expect(mocks.navigate).toHaveBeenCalledWith('project', { projectId: 'project-1' });
+    expect(mocks.navigate).toHaveBeenCalledWith('new-session');
   });
 
   // 「Mod+Shift+E」是默认绑好的键。归档前询问开着时,它必须先问 —— 否则一次误触就把当前会话收走,

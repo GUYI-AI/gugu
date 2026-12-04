@@ -46,7 +46,7 @@ const v1Schema = z.object({
     /** On a removed connection: what its key was, as identities (SHA-256 of address and key, never the key), so discovery does not list it again. */
     suppresses: z.array(z.string().regex(/^[\da-f]{64}$/)).max(16).optional(),
   }).optional(),
-  /** Harness credentials belong to this device. A removed connection keeps its row (an account connection also its sign-in vault) for bound sessions, never a vendor key. */
+  /** Harness credentials belong to this device. A removed connection keeps its row for bound sessions. */
   harnessConnection: z.object({
     kind: z.enum(['native', 'account', 'api-key']),
     /** 缺席 = 这家的官方地址(用户没改预填的那一个,#2507)。 */
@@ -58,6 +58,8 @@ const v1Schema = z.object({
     /** 建连接时按地址探出来的接口(这家讲得了不止一种时才有,#2507)。 */
     protocol: z.enum(['openai-responses', 'openai-chat-completions']).optional(),
     removed: z.boolean().optional(),
+    /** Stable account and workspace identity, hashed independently of OAuth credentials. */
+    codexIdentity: z.string().regex(/^[\da-f]{64}$/).optional(),
     /**
      * The row is no longer a connection of its harness, which falls back to `native`. The value only records where it
      * went: `native` for a merged Codex alias, a `models:custom` account for a former API connection (which also

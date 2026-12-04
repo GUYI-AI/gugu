@@ -51,8 +51,7 @@ class GroupParticipantPanes {
       // The screen snapshot is restored later at boot. Retain valid identities, never arbitrary saved content.
       const source = placement?.source;
       const target = placement?.target;
-      const validSource = source?.kind === 'chat' ? typeof source.chatId === 'string'
-        : source?.kind === 'project' && typeof source.projectId === 'string';
+      const validSource = source?.kind === 'chat' && typeof source.chatId === 'string';
       const validTarget = target?.kind === 'chat' ? typeof target.chatId === 'string'
         : target?.kind === 'session' && typeof target.sessionId === 'string' && typeof target.projectId === 'string';
       if (validSource && validTarget) this.placements.set(id, placement);

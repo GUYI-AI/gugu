@@ -188,11 +188,12 @@ describe('changing the model on a live session', () => {
 });
 
 describe('#7304 原地回退后的历史对账', () => {
-  async function setup(canRevert = true) {
+  async function setup(canRevert = true, storedFiles?: { itemId: string; name: string }[]) {
     const { store, internals } = makeStore();
     const turns: TranscriptTurn[] = [0, 1, 2].map((seq) => ({ ...turn(`s${seq}`, seq), items: [
       { kind: 'message' as const, id: `m${seq}`, seq: 0, role: 'user' as const, text: `text-${seq}`, revertAnchor: `native-${seq}` },
     ] }));
+    if (storedFiles) Object.assign(turns[1]!.items[0]!, { files: storedFiles });
     host.show(turns);
     await internals._openHistory(internals._historyGeneration);
     const session = {
@@ -256,10 +257,21 @@ describe('#7304 原地回退后的历史对账', () => {
     expect(custody).not.toHaveBeenCalled();
   });
 
+  it('opens an older message for editing with its original file link and resends the edited caption', async () => {
+    const itemId = '392ddb27-53d9-44bb-9731-f45d7c14f668';
+    const { store } = await setup(true, [{ itemId, name: 'notes.txt' }]);
+    store.beginMessageEdit('m1');
+    const link = '[notes.txt](gugu-file://' + itemId + ')';
+    expect(store.messageEdit?.text).toBe('text-1\n\n' + link);
+    store.changeMessageEdit('m1', store.messageEdit!.text.replace('text-1', 'Revised notes'));
+    await store.sendMessageEdit('m1');
+    expect(custody.mock.calls[0]?.[1]).toBe('Revised notes\n\n' + link);
+  });
+
   it('发送编辑先原地回退再发送修改内容,保留原附件、评论和主输入框草稿', async () => {
     const { store, session, turns } = await setup();
     const annotations = [{ number: 1, target: 'docs/index.html', comment: 'Make it red', promptText: '# All comments\n\n## User Comment 1\nComment:\nMake it red' }];
-    Object.assign(turns[1]!.items[0]!, { attachments: [{ id: 'image-1', name: 'photo.png', mimeType: 'image/png' }], files: [{ itemId: 'pdf', name: 'brief.pdf', mimeType: 'application/pdf', sizeBytes: 3 }], annotations });
+    Object.assign(turns[1]!.items[0]!, { attachments: [{ id: 'image-1', name: 'photo.png', mimeType: 'image/png' }], annotations });
     store.setDraftText('main composer draft');
     store.beginMessageEdit('m1');
     store.changeMessageEdit('m1', 'edited B');
@@ -269,8 +281,7 @@ describe('#7304 原地回退后的历史对账', () => {
     expect(custody.mock.calls[0]![0]).toBe(store);
     expect(custody.mock.calls[0]!.slice(1)).toEqual(['edited B',
       [{ ref: { type: 'attachment', id: 'image-1', name: 'photo.png', mimeType: 'image/png' } }],
-      // The resent file carries the agent's lines for it again (attachmentPromptText), as when it was first sent.
-      [{ itemId: 'pdf', name: 'brief.pdf', mimeType: 'application/pdf', sizeBytes: 3, promptText: expect.stringContaining('gugu-file://pdf') }], annotations]);
+      annotations]);
     expect(session.revertSession.mock.invocationCallOrder[0]).toBeLessThan(custody.mock.invocationCallOrder[0]!);
     expect(committedIds(store)).toEqual(['s0']);
     expect(store.messageEdit).toBeNull();
@@ -287,7 +298,7 @@ describe('#7304 原地回退后的历史对账', () => {
     expect(custody).not.toHaveBeenCalled();
     await store.sendMessageEdit('m1');
     expect(custody).toHaveBeenCalledTimes(1);
-    expect(custody.mock.calls[0]!.slice(1)).toEqual(['edited B', [], [], []]);
+    expect(custody.mock.calls[0]!.slice(1)).toEqual(['edited B', [], []]);
   });
 
   it('发送时重新检查忙态与空文本,双击发送只回退一次', async () => {

@@ -1,4 +1,3 @@
-import { attachmentEnvelope } from './ui/attachmentModels'
 import { groupFileLink } from './ui/guguLink'
 
 /**
@@ -34,8 +33,7 @@ export type AttachmentWhere = { fetch: string } | 'gone'
 export const SHARED_READ_ONLY_COPY = 'shared read-only copy: to change it, copy it to a file of your own; do not change its permissions'
 
 /**
- * The lines after an attachment's head: the folder file, then where its bytes are. One format for an attachment message
- * delivered from a chat and a session turn's file (P3): an agent cannot tell which door a file came through.
+ * The lines after an attachment's head: the folder file, then where its bytes are.
  * `where` null: nothing to say (an old URL attachment, whose body carries its link).
  */
 export function attachmentLocationLines(itemId: string | null, where: AttachmentWhere | null): string {
@@ -45,11 +43,3 @@ export function attachmentLocationLines(itemId: string | null, where: Attachment
   return `${folder}\n[Not on this computer. To read or change it: download_file {file: "${where.fetch}"}]`
 }
 
-/**
- * What an agent reads of a file sent with a session turn: the attachment's head and lines as a chat delivers an
- * attachment message (`attachmentEnvelope`, then `attachmentLocationLines` with the folder file's link to fetch), so an
- * agent cannot tell which door a file came through.
- */
-export function attachmentPromptText(file: { itemId: string; name: string; mimeType: string; sizeBytes: number }): string {
-  return `${attachmentEnvelope(file.name, file.sizeBytes, file.mimeType)}${attachmentLocationLines(file.itemId, { fetch: groupFileLink(file.itemId) })}`
-}

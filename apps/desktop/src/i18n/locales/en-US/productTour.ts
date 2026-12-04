@@ -25,12 +25,12 @@ export default {
       "body": "Describe what you need in one line to create an agent. New agents appear in the list on the left."
     },
     "tasksSample": {
-      "title": "Projects: one thing at a time",
-      "body": "Open the sample project on the left, or choose Next to continue."
+      "title": "Groups: one thing at a time",
+      "body": "Open the sample group on the left, or choose Next to continue."
     },
     "chats": {
       "title": "Chats",
-      "body": "Agents, groups, projects and contacts appear in one list, sorted by latest activity. Items that need you show a red number."
+      "body": "Agents, groups and contacts appear in one list, sorted by latest activity. Items that need you show a red number."
     },
     "contacts": {
       "title": "Contacts: find collaborators",

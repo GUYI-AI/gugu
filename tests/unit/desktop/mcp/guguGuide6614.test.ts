@@ -103,11 +103,11 @@ describe('扩展指南与源码对得上 (#6614)', () => {
     // 阳控:从运行时读出来的动词不能是空的。
     expect(verbs).toEqual(expect.arrayContaining(['open', 'list', 'create', 'rename', 'remove', 'onChanged']))
     // `gugu.messages.*` and `gugu.chats.*` are the host's own rows (host-calls.ts), as the page reaches them.
-    const messageVerbs = Object.keys(HOST_CALLS).filter((key) => key.startsWith('messages.') || key.startsWith('chats.') || key.startsWith('projects.') || key.startsWith('sessions.'))
+    const messageVerbs = Object.keys(HOST_CALLS).filter((key) => key.startsWith('messages.') || key.startsWith('chats.') || key.startsWith('sessions.'))
     // `gugu.cloud.*`: subscribe / unsubscribe are `cloud.on`'s host half, and a program's write is `cloud.write` (create-gugu.ts).
     const cloudVerbs = ['cloud.read', 'cloud.write', 'cloud.on']
     const modalVerbs = Object.keys(HOST_CALLS).filter((key) => key.startsWith('modal.') && key !== 'modal.key')
-    expect(messageVerbs).toEqual(['messages.history', 'messages.search', 'chats.list', 'chats.members', 'projects.list', 'sessions.index', 'sessions.read'])
+    expect(messageVerbs).toEqual(['messages.history', 'messages.search', 'chats.list', 'chats.members', 'sessions.index', 'sessions.read'])
     const all = ALL_DOCS.map(({ text }) => text).join('\n')
     const missing = [...verbs.map((verb) => `gugu.files.${verb}(`), ...messageVerbs.map((key) => `gugu.${key}(`), ...cloudVerbs.map((key) => `gugu.${key}(`), ...modalVerbs.map((key) => `gugu.${key}(`), 'gugu.bind.codemirror(', 'gugu.codemirror(', 'gugu.clipboard.writeText(', 'gugu.navigation.go(']
       .filter((call) => !all.includes(call))

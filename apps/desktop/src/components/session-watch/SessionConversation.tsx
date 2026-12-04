@@ -33,7 +33,8 @@ import { AgentConversationComposer } from '@renderer/lib/chat/agent-conversation
 import { useDraftAttachmentPreview } from '../chat/useDraftAttachmentPreview'
 import { useComposerFileUploads } from '@renderer/features/sessions/acp/use-composer-file-uploads'
 import { translateSessionMessage } from '@renderer/localization/locale-store'
-import type { SettlementResponse, SessionpageSessionRespondResult, SessionpageSessionSummary, TurnFile } from '@gugu/session-core/session-record/contract'
+import type { SettlementResponse, SessionpageSessionRespondResult, SessionpageSessionSummary } from '@gugu/session-core/session-record/contract'
+import { withFileLinkLines } from '@gugu/core/shared/ui/fileLinkLines'
 import { chatService } from '@/lib/chat'
 import { getRendererSession } from '@/lib/sessionPublication'
 import type { AgentWatchTimeline } from './agent-watch-store'
@@ -84,7 +85,7 @@ type SessionConversationProps = {
   local?: boolean; nativeRecord?: boolean; hostReachable?: boolean; machineLabel?: string
   startupPrompt?: import('@gugu/session-chat-ui').PendingPrompt | null
   sessionRuntime: SessionpageSessionSummary['runtime']; respondingItemId: string | null
-  onRespond: (input: SettlementResponse) => Promise<SessionpageSessionRespondResult>; onSend: (text: string, files?: TurnFile[], annotations?: TurnAnnotation[]) => Promise<void>
+  onRespond: (input: SettlementResponse) => Promise<SessionpageSessionRespondResult>; onSend: (text: string, annotations?: TurnAnnotation[]) => Promise<void>
   onBeforeSend?: () => void
   pendingSends: readonly PendingSend[]; sending: boolean; agentWorking: boolean
   headerRunning?: boolean
@@ -371,11 +372,12 @@ function sessionSubmit(target: SessionSendTarget & Pick<SessionConversationProps
       const sentAttachments = attachmentsRef.current.filter(file => submission.attachments.has(file.id))
       const files = uploads.files(sentAttachments.map(file => file.id))
       const { text, annotations } = annotatedSend(value, annotated, resolvedLocale)
-      if (!hasSubmissionContent(text, files, annotations) || !checkBeforeSend(attempt)) return
+      if (!(text || files.length || annotations) || !checkBeforeSend(attempt)) return
       try {
         // A later reader gesture supersedes this local send, including while its commit waits.
         view.current?.setScrollMode({ kind: 'tail' })
-        await currentSendTarget().onSend(quotes.quote.prompt(text, quote), files, annotations)
+        // The files are in the agent's DM folder: the words carry their links (`fileLinkLines`).
+        await currentSendTarget().onSend(withFileLinkLines(quotes.quote.prompt(text, quote), files), annotations)
         if (getRendererSession()?.user.id !== ownerId) return
         completeSessionSubmission({
           failure, attempt, scope, failures: submissionFailures.current, quotes, quote, annotationDraft, annotated,
@@ -420,9 +422,6 @@ function submissionFailure(failures: Map<string, SubmissionFailure>, scope: stri
   return failure
 }
 
-function hasSubmissionContent(text: string, files: TurnFile[], annotations: TurnAnnotation[] | undefined) {
-  return !!(text || files.length || annotations)
-}
 
 function completeSessionSubmission(
   { failure, attempt, scope, failures, quotes, quote, annotationDraft, annotated, composerDraft, value, setAttachments, sentAttachments, uploads }: {

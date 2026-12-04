@@ -1,13 +1,11 @@
 import { useState, type ReactNode } from 'react';
 import { observer } from 'mobx-react-lite';
 import { readComposerVerbChat, setComposerVerb, takeComposerCarry, useComposerVerb, useComposerVerbRequest } from '@/lib/composerVerbBridge';
-import { accountProjectsStore } from '@renderer/features/projects/stores/account-projects-store';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 import { composerDrafts } from './composer-drafts';
 import { cancelComposerVerb, composerVerbLook, sessionDispatchDraftKey } from './composer-verb-tag';
 import { ComposerVerbDock } from './session-dispatch-composer';
 import { AgentCreationBlock } from './agent-creation-block';
-import { openGroupFolder, takeGroupCreationFolder } from './group-agent-folder';
 
 export function GroupAgentChatBody({ chatId, children }: { chatId: string; children: ReactNode }) {
   const verb = useComposerVerb(chatId);
@@ -26,23 +24,20 @@ export function GroupAgentChatBody({ chatId, children }: { chatId: string; child
 const GroupAgentCreation = observer(function GroupAgentCreation({ chatId }: { chatId: string }) {
   const { translate } = useSessionMessages();
   const draftKey = sessionDispatchDraftKey(chatId);
-  const [initial] = useState(() => {
+  useState(() => {
     const carried = takeComposerCarry(chatId);
     if (carried) composerDrafts.set(draftKey, carried);
-    const folder = takeGroupCreationFolder(chatId);
-    return folder ? { deviceId: folder.deviceId, folder } : undefined;
+    return null;
   });
   return (
     <AgentCreationBlock
       testId="group-agent-creation"
       memoryKey={chatId}
+      chatId={chatId}
       draftKey={draftKey}
       title={translate('groupAgent.title')}
       hint={translate('groupAgent.description')}
       lastUsedLabel={translate('groupAgent.lastUsed')}
-      bound={accountProjectsStore.project(chatId)?.bindings ?? []}
-      initial={initial}
-      openFolder={(machine, path) => openGroupFolder(chatId, machine, path)}
       composer={{
         placeholder: translate('groupAgent.placeholder'),
         verb: composerVerbLook('task', { label: translate('sessionDispatch.agent'), onCancel: () => cancelComposerVerb(chatId, draftKey), testId: 'task-dispatch' }),

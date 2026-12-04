@@ -2,8 +2,8 @@
 import { act } from 'react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { FileReadRevokedError, MissingFileObjectError, type FileHandle, type FileMetadata, type FileRevision } from '@gugu/core/shared/fileResolver'
-import { attachmentEnvelope, type AttachmentSource } from '@gugu/core/shared/ui/attachmentModels'
-import { attachmentBytes, useAttachmentObjectUrl, type AttachmentVariant } from '@/lib/attachmentBytes'
+import { attachmentEnvelope, attachmentFileRef, type AttachmentSource } from '@gugu/core/shared/ui/attachmentModels'
+import { attachmentBytes, useAttachmentObjectUrl, videoAddress, type AttachmentVariant } from '@/lib/attachmentBytes'
 import { followRendererSession } from '@/lib/replica'
 import { fullKey } from '@/lib/attachmentLocalCopies'
 import { lendSessionFileReader } from '@/lib/sessionFileReaders'
@@ -16,6 +16,7 @@ const files = vi.hoisted(() => ({
   cache: { match: vi.fn(), delete: vi.fn() },
   keep: vi.fn(),
   local: vi.fn(),
+  localUrl: vi.fn(),
   kept: vi.fn(),
   shown: vi.fn(),
   own: vi.fn(),
@@ -32,6 +33,7 @@ vi.mock('@/lib/attachmentLocalCopies', async original => ({
   ...await original<object>(),
   keptAttachmentCopy: files.kept,
   localAttachmentCopy: files.local,
+  localAttachmentUrl: files.localUrl,
 }))
 vi.mock('@gugu/core/shared/fileResolver', async original => ({
   ...await original<object>(),
@@ -73,6 +75,7 @@ beforeEach(() => {
   files.reader.mockReturnValue({ accountId, actorId: accountId })
   files.kept.mockResolvedValue(null)
   files.local.mockResolvedValue(null)
+  files.localUrl.mockResolvedValue(null)
 })
 afterEach(() => vi.unstubAllGlobals())
 
@@ -378,4 +381,37 @@ it('keeps a shared draft preview for each send until its own release', async () 
   }
   expect(sentFilePreview(source)).toBeUndefined()
   await vi.waitFor(() => expect(releaseFirst).toHaveBeenCalledOnce())
+})
+
+// A video plays from where it can be read in ranges: this machine's copy first, else the object store's signed link
+// (renewed by the player); one kept only on another machine has no such address. Each preview handle is released.
+it('gives a video the address it is read from in ranges', async () => {
+  const preview = (stored: FileRevision['source']) => {
+    const dispose = vi.fn(async () => {})
+    const content = vi.fn(async () => ({ url: `https://cdn.test/${stored}`, expiresAt: 42 }))
+    files.resolve.mockResolvedValueOnce({ status: 'ready', purpose: 'preview', revision: { ...revision, source: stored, content_type: 'video/mp4' }, content, dispose })
+    return { dispose, content }
+  }
+  const release = vi.fn(async () => {})
+
+  const here = preview('managed-object')
+  files.localUrl.mockResolvedValueOnce({ url: 'gugu-local://video', release })
+  expect(await videoAddress(source)).toEqual({ videoUrl: 'gugu-local://video', expiresAt: Infinity, release })
+  expect(files.localUrl).toHaveBeenLastCalledWith(revision.sha256, 'video/mp4')
+  expect(here.content).not.toHaveBeenCalled()
+  expect(here.dispose).toHaveBeenCalledTimes(1)
+
+  const stored = preview('managed-object')
+  const signed = await videoAddress(source)
+  expect(signed).toMatchObject({ videoUrl: 'https://cdn.test/managed-object', expiresAt: 42 })
+  expect(stored.dispose).not.toHaveBeenCalled()
+  await expect(signed!.renew!()).resolves.toEqual({ videoUrl: 'https://cdn.test/managed-object', expiresAt: 42 })
+  await signed!.release()
+  expect(stored.dispose).toHaveBeenCalledTimes(1)
+
+  const elsewhere = preview('local')
+  expect(await videoAddress(source)).toBeNull()
+  expect(elsewhere.content).not.toHaveBeenCalled()
+  expect(elsewhere.dispose).toHaveBeenCalledTimes(1)
+  expect(files.resolve).toHaveBeenCalledWith(attachmentFileRef(source), expect.anything(), expect.objectContaining({ purpose: 'preview' }))
 })

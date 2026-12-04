@@ -11,7 +11,7 @@ vi.mock('./app-view-store', () => ({ appViewStore: store }));
 vi.mock('./app-tab-toolbar', () => ({ AppTabToolbar: () => null }));
 vi.mock('@/lib/sessionConversation', () => ({
   useSessionConversation: (id: string | null) => id ? 'private-chat' : null,
-  useSessionProjectChat: (id: string | null) => id ? 'project-group' : null,
+  useSessionBirthChat: (id: string | null) => id ? 'birth-group' : null,
 }));
 
 const { AppSharedSlot } = await import('./app-shared-slot');
@@ -52,10 +52,10 @@ describe('ExtensionSharedSlot: the App page goes where the page on screen asks',
 
   it('only Files binds its task chat-file root to the project group', () => {
     act(() => root.render(<AppSharedSlot tabKind="workspace.main" sessionId="s" tabId="t" />));
-    expect(store.claim).toHaveBeenLastCalledWith('workspace.main', expect.objectContaining({ conversation: 'private-chat', resourceChat: 'project-group' }));
+    expect(store.claim).toHaveBeenLastCalledWith('workspace.main', expect.objectContaining({ conversation: 'private-chat', resourceChat: 'birth-group' }));
     act(() => root.render(<AppSharedSlot tabKind="omnisearch.settings" sessionId="s" tabId="t" />));
     expect(store.claim).toHaveBeenLastCalledWith('omnisearch.settings', expect.objectContaining({ conversation: 'private-chat' }));
-    expect(store.claim).toHaveBeenLastCalledWith('omnisearch.settings', expect.not.objectContaining({ resourceChat: 'project-group' }));
+    expect(store.claim).toHaveBeenLastCalledWith('omnisearch.settings', expect.not.objectContaining({ resourceChat: 'birth-group' }));
   });
 
   it('keeps a file slot in its explicit chat without inheriting the task conversation or project group', () => {
@@ -69,7 +69,7 @@ describe('ExtensionSharedSlot: the App page goes where the page on screen asks',
       sessionId: 's', chatId: 'chat', itemId: 'file', tabId: 't', perSession: true, viewState, navigation,
     }));
     expect(store.claim).toHaveBeenLastCalledWith('workspace.main', expect.not.objectContaining({ conversation: 'private-chat' }));
-    expect(store.claim).toHaveBeenLastCalledWith('workspace.main', expect.not.objectContaining({ resourceChat: 'project-group' }));
+    expect(store.claim).toHaveBeenLastCalledWith('workspace.main', expect.not.objectContaining({ resourceChat: 'birth-group' }));
   });
 
   it('releases and claims again only when the navigation flags change', () => {

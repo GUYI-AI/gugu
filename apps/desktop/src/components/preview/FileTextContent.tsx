@@ -12,6 +12,7 @@ import { openCommentLine } from '@renderer/features/sessions/annotations/selecti
 import { FileSelectionMenu } from './FileSelectionMenu'
 import { linesPlace, selectionCite, type SelectionCite } from './quote-preview-file'
 import { useOpenWebLink } from '@/hooks/useOpenWebLink'
+import { isDom } from '@shared/dom-realm'
 import './file-text-content.css'
 
 type Selection = { range: Range; quote: FileTextRange }
@@ -90,7 +91,7 @@ function useFileSelection(content: string, kind: FileTextKind, selectable?: File
     onClick(event: MouseEvent<HTMLButtonElement>) { if (event.detail === 0) select(extendFrom(line, event.shiftKey), line) },
   })
   const begin = (event: PointerEvent<HTMLDivElement>) => {
-    if (!(event.target instanceof Element) || !event.target.closest('.gg-file-line-number')) gesture.lines = null
+    if (!isDom(event.target, 'Element') || !event.target.closest('.gg-file-line-number')) gesture.lines = null
     if (event.button !== 0) return
     gesture.selecting = true
     setSelection(null)

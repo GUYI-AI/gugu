@@ -105,7 +105,7 @@ export default {
     "namePlaceholder": "Group name (optional)",
     "noResults": "No members found",
     "removeMember": "Remove {{name}}",
-    "searchPlaceholder": "Search names, agents, projects or devices",
+    "searchPlaceholder": "Search names, agents, groups or devices",
     "title": "New group chat"
   },
   "memberPicker": {
@@ -175,7 +175,6 @@ export default {
     "agents": "Agents",
     "copiedNumber": "Group ID copied",
     "emptyMembers": "No members to show",
-    "folder": "Project folder",
     "loadingMembers": "Loading members…",
     "memberCount": "{{count}} members",
     "memberCount_one": "{{count}} member",
@@ -186,7 +185,6 @@ export default {
     "pendingSync": "{{count}} awaiting sync",
     "pendingSync_one": "{{count}} awaiting sync",
     "pendingSync_other": "{{count}} awaiting sync",
-    "projectGroup": "Project group",
     "remainingMembers": "{{count}} more",
     "remainingMembers_one": "{{count}} more",
     "remainingMembers_other": "{{count}} more",
@@ -382,7 +380,7 @@ export default {
     "ownedSource": "Created by this account",
     "privateValue": "Private",
     "profileDialog": "{{name}} profile",
-    "projectPath": "Project path",
+    "projectPath": "Working folder",
     "publicAgent": "Public Agent",
     "publicStatus": "Public status",
     "publicValue": "Public; people can request to join",

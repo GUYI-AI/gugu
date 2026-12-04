@@ -28,8 +28,8 @@ export default {
       "created": "{{name}} was created and received your message",
       "device": "Choose device",
       "deviceRequired": "Choose an online device",
-      "project": "Choose project",
-      "projectRequired": "Choose the project folder where this Agent will work",
+      "project": "Choose folder",
+      "projectRequired": "Choose the folder where this Agent will work",
       "prompt": "Message the Agent…",
       "provider": "Agent",
       "providerLocked": "Creating with {{name}}",
@@ -41,7 +41,7 @@ export default {
     },
     "defaults": {
       "devicesFailed": "Could not load devices. Try again.",
-      "readFailed": "Could not read the device and project you used last time. Select them again.",
+      "readFailed": "Could not read the device and folder you used last time. Select them again.",
       "saveFailed": "Could not save this choice. You may need to select it again next time."
     },
     "devices": {
@@ -136,8 +136,8 @@ export default {
         "unsupported": "The Gugu version on the device is too old to create folders",
         "unknown": "Could not create the folder. Try again"
       },
-      "broadRoot": "This is the root folder; the agent could change any file on the device. Pick a project folder instead.",
-      "broadHome": "This is your home folder; the agent could change everything in it. Pick a project folder instead.",
+      "broadRoot": "This is the root folder; the agent could change any file on the device. Pick a specific folder instead.",
+      "broadHome": "This is your home folder; the agent could change everything in it. Pick a specific folder instead.",
       "broadUseAnyway": "Use it anyway",
       "broadPickAnother": "Pick another"
     },

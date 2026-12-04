@@ -16,7 +16,7 @@ export function createPhoneProvisioner({ ownerId, cloud, store, deviceId, projec
       if (action.transport && action.transport !== 'acp') throw new Error('Phone agents offer only general sessions, not terminal sessions')
       if (action.sessionView && action.sessionView !== 'general') throw new Error('Phone agents offer only general sessions')
       if (action.permissionMode || action.effort) throw new Error('Phone agents do not offer permission mode or thinking level choices yet')
-      if ((action.project_id && action.project_id !== projectId) || (action.projectId && action.projectId !== projectId) || (action.project_path && action.project_path !== root) || (action.projectPath && action.projectPath !== root)) throw new Error('Phone agents can only run in the App\'s private working directory on this phone')
+      if ((action.projectId && action.projectId !== projectId) || (action.projectPath && action.projectPath !== root) || (action.cwd && action.cwd !== root)) throw new Error('Phone agents can only run in the App\'s private working directory on this phone')
       // A first turn with files: they go into the agent's DM once it exists, and the caller sends the turn (`fileNames`).
       if (action.files !== undefined) throw new Error('A phone agent takes its first turn\'s files once it exists: pass fileNames, then send the turn')
       const fileNames = action.fileNames
@@ -24,7 +24,7 @@ export function createPhoneProvisioner({ ownerId, cloud, store, deviceId, projec
       const later = fileNames !== undefined
       const prompt = later && typeof action.prompt === 'string' ? action.prompt.trim() : required(action.prompt, 'prompt')
       const requestedGroup = action.chat_id ?? action.chatId ?? null
-      const inputFingerprint = stableId('phone-provision-intent', { prompt, title: action.title ?? action.displayName ?? null, harness, model: action.model ?? caller?.platformModel ?? null, chat: requestedGroup, projectId: action.projectId ?? action.project_id ?? null, projectPath: action.projectPath ?? action.project_path ?? null, callerSession: caller?.sessionId ?? null, callerDevice: caller?.deviceId ?? null, ...(later ? { fileNames } : {}) })
+      const inputFingerprint = stableId('phone-provision-intent', { prompt, title: action.title ?? action.displayName ?? null, harness, model: action.model ?? caller?.platformModel ?? null, chat: requestedGroup, projectId: action.projectId ?? null, projectPath: action.projectPath ?? null, callerSession: caller?.sessionId ?? null, callerDevice: caller?.deviceId ?? null, ...(later ? { fileNames } : {}) })
       if (request?.inputFingerprint && request.inputFingerprint !== inputFingerprint) throw new Error('One create request cannot change its task, name, group or model; start a new create request')
       if (request?.result) return request.result
       if (!request) {

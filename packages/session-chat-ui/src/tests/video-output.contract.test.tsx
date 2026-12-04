@@ -1,3 +1,4 @@
+import { AcpTranscriptParser, decodeV2SessionUpdate } from '@gugu/session-core/acp';
 import { describe, expect, it, vi } from 'vitest';
 import { createChatContext } from '@session-chat/chat-context';
 import { createChatView } from '@session-chat/chat-view';
@@ -5,17 +6,17 @@ import type { TranscriptTurn } from '@session-chat/model';
 import { createChatState } from '@session-chat/state/chat-state';
 import { videoOutput } from '@session-chat/state/video-output';
 import { until } from '../../../../tests/support/awaitCondition';
+import clip from '../../../../apps/desktop/src/assets/product-tour/feature-1.webm?url';
 
 const call = {
   kind: 'mcp-tool-call', id: 'clip', seq: 1, toolCallId: 'clip',
   title: 'generate_video', tool: 'generate_video', server: 'media', status: 'running',
 } as const;
 const itemId = '00000000-0000-4000-8000-000000000103';
-const posterId = '00000000-0000-4000-8000-000000000104';
 const receipt = {
   type: 'artifact.ready', jobId: 'clip-job', seq: 4, index: 0, kind: 'video',
   fileRef: { item_id: itemId, version: 1 }, filename: 'Clip.mp4', mimeType: 'video/mp4',
-  durationSeconds: 5.02, thumbnailRef: { item_id: posterId, version: 1 },
+  durationSeconds: 5.02,
 };
 const user = { kind: 'message', id: 'request', seq: 0, role: 'user', text: 'Generate a short clip' } as const;
 const steer = { kind: 'message', id: 'steer', seq: 2, role: 'user', text: 'Keep the original framing' } as const;
@@ -29,8 +30,9 @@ describe('video in the output grid', () => {
     host.style.cssText = 'position:fixed;top:0;left:0;width:390px;height:700px';
     document.body.appendChild(host);
     const onOpenLink = vi.fn(() => true);
-    const resolveAttachment = vi.fn(async () => 'data:image/gif;base64,R0lGODlhAQABAAAAACwAAAAAAQABAAA=');
-    const view = createChatView({ context, state, parent: host, commands: { onOpenLink, resolveAttachment } });
+    const release = vi.fn();
+    const resolveVideo = vi.fn(async () => ({ url: clip, release }));
+    const view = createChatView({ context, state, parent: host, commands: { onOpenLink, resolveVideo } });
     const render = (items: TranscriptTurn['items']) => state.transcript.activeTurn.set({
       id: 'turn', seq: 0, initiator: 'user', startedAt: 100, items,
     });
@@ -50,8 +52,16 @@ describe('video in the output grid', () => {
       await until('video ready', phase, value => value === 'ready');
       expect(tile()?.querySelector('[data-slot="output-pending"]')).toBeNull();
       const button = tile()?.querySelector('button');
-      await until('video poster', () => button?.querySelector('img'), Boolean);
-      expect(resolveAttachment).toHaveBeenCalledWith({ id: `gugu-file://${posterId}`, name: '' });
+      // The cover is the video's own first frame, read where it plays (design 12-03): no cover image is published.
+      await until('video first frame', () => button?.querySelector('video'), Boolean);
+      const cover = button?.querySelector('video');
+      expect(resolveVideo).toHaveBeenCalledExactlyOnceWith(`gugu-file://${itemId}`);
+      expect(cover!.preload).toBe('metadata');
+      expect(cover!.muted).toBe(true);
+      await until('first frame decoded', () => cover!.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA && cover!.videoWidth > 0);
+      expect(cover!.paused).toBe(true);
+      const shown = cover!.getBoundingClientRect(), tileBox = cover!.parentElement!.getBoundingClientRect();
+      expect([shown.width, shown.height]).toEqual([tileBox.width, tileBox.height]);
       expect(host.querySelectorAll('[data-output-id="clip:video:0"]')).toHaveLength(1);
       const boundary = host.querySelector('[data-agent-conversation-message="steer"]')!;
       expect(tile()!.compareDocumentPosition(boundary) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
@@ -61,12 +71,37 @@ describe('video in the output grid', () => {
       expect(onOpenLink).not.toHaveBeenCalled();
       button?.click();
       expect(onOpenLink).toHaveBeenCalledExactlyOnceWith(`gugu-file://${itemId}`);
+      expect(release).not.toHaveBeenCalled();
     } finally {
       view.dispose();
+      expect(release).toHaveBeenCalledOnce();
       state.dispose();
       context.dispose();
       host.remove();
     }
+  });
+
+  it('hydrates the original tile from the MCP text receipt if the provider drops structuredContent', () => {
+    const parser = new AcpTranscriptParser({ sessionId: 'video-text-block' });
+    parser.pushEvent(decodeV2SessionUpdate({
+      sessionUpdate: 'tool_call', toolCallId: 'clip', title: 'mcp__gugu__generate_video',
+      kind: 'other', status: 'in_progress',
+    }), 1000);
+    const started = parser.activeTurn?.items[0];
+    if (started?.kind !== 'mcp-tool-call') throw new Error('MCP call did not enter the transcript');
+    const tile = videoOutput(started, true, false);
+    expect(tile?.status).toBe('running');
+
+    parser.pushEvent(decodeV2SessionUpdate({
+      sessionUpdate: 'tool_call_update', toolCallId: 'clip', status: 'completed',
+      content: [{ type: 'content', content: { type: 'text', text: JSON.stringify(receipt) } }],
+    }), 2000);
+    const completed = parser.activeTurn?.items[0];
+    if (completed?.kind !== 'mcp-tool-call') throw new Error('MCP result did not enter the transcript');
+    expect(completed.rawOutput).toBeUndefined();
+    expect(videoOutput(completed, false, false)).toMatchObject({
+      id: tile?.id, status: 'ready', file: { href: `gugu-file://${itemId}` },
+    });
   });
 
   it('requires the declared video tool and a ready video artifact with a valid file ID', () => {

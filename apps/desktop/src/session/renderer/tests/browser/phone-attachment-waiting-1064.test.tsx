@@ -14,6 +14,7 @@ import '@gugu/session-ui/styles/global'
 import '@gugu/session-ui/theme/theme.css'
 import '@gugu/session-ui/theme/semantic.css'
 import '@gugu/session-ui/styles/base.css'
+import { readFileLinkLines } from '@gugu/core/shared/ui/fileLinkLines'
 import '@/styles/tokens.css'
 import '@renderer/index.css'
 
@@ -36,11 +37,12 @@ vi.mock('@/components/session-watch/sessionpage-rpc', async (importOriginal) => 
 }))
 vi.mock('@/lib/attachmentsEndpoint', async (importOriginal) => ({
   ...await importOriginal<typeof import('@/lib/attachmentsEndpoint')>(),
-  placeTurnFile: (file: File) => place(file),
+  placeFolderFile: (file: File) => place(file),
 }))
 vi.mock('@/components/session-watch/useSessionLifeView', () => ({ useSessionLifeView: () => ({ view: null, error: null }) }))
-const placed = (file: File) => ({ itemId: file.name, name: file.name, mimeType: file.type, sizeBytes: file.size, promptText: `[附件] ${file.name}` })
-const sentNames = (call: unknown[] | undefined) => ((call?.[1] ?? []) as Array<{ name: string }>).map((file) => file.name)
+const placed = (file: File) => ({ itemId: crypto.randomUUID(), name: file.name })
+/** The names of the files a sent turn links after its words (`fileLinkLines`). */
+const sentNames = (call: unknown[] | undefined) => readFileLinkLines(String(call?.[0] ?? '')).files.map((file) => file.name)
 
 let harness: ReturnType<typeof createReactHarness> | null = null
 let release = () => {}
@@ -68,7 +70,7 @@ afterEach(async () => {
 })
 
 async function show(onBeforeSend?: () => void) {
-  const onSend = vi.fn(async (_text: string, _files?: unknown[]) => {})
+  const onSend = vi.fn(async (_text: string, _annotations?: unknown[]) => {})
   harness = createReactHarness()
   await renderWithAppProviders(harness, <SessionConversation timeline={emptyAgentWatchTimeline()} deviceId="device" sessionId="task" agentName="Test agent" agentUserId="agent" sessionRuntime="acp"
     respondingItemId={null} onRespond={vi.fn()} onSend={onSend} onBeforeSend={onBeforeSend} pendingSends={[]} sending={false}
@@ -78,7 +80,7 @@ async function show(onBeforeSend?: () => void) {
 
 const picker = () => document.querySelector<HTMLInputElement>('input[type="file"][multiple]')!
 const status = () => document.querySelector<HTMLElement>('[data-slot="composer-attachment-status"]')
-const send = () => act(async () => { document.querySelector<HTMLButtonElement>('[data-slot="composer-actions-end"] > button')!.click() })
+const send = () => act(async () => { document.querySelector<HTMLButtonElement>(`button[aria-label="${translateSessionMessage('composer.sendMessage')}"]`)!.click() })
 async function pick(source: string | File) {
   await act(async () => {
     const files = new DataTransfer()

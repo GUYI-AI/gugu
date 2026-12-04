@@ -4,6 +4,7 @@ import type { TFunction } from 'i18next'
 import { ORIGINAL_CHANGED } from '@gugu/core/cloud/declaredUploads'
 import type { FileMetadata } from '@gugu/core/shared/fileResolver'
 import type { ParsedAttachment } from '@gugu/core/shared/ui/attachmentModels'
+import type { MessageItem } from '@gugu/core/shared/types/chat'
 import { isRenderableImage } from '@gugu/core/shared/imageMime.mjs'
 import { AUTOMATION_TEST_IDS } from '../../lib/automationDom'
 import { holderText, useHolderBack } from '../../lib/fileHost'
@@ -42,7 +43,7 @@ const FIT_BUBBLE = 'max-w-full'
 // 不看写进正文的 [Kind]:历史上 agent 不带 mime_type 发的 PNG 被记成 file,这里让它们自愈。
 // 字节一律经 lib/attachmentBytes(签名链接 + Cache Storage);临时故障由共享读取层静默重试,
 // 条目删了说「文件已删除」。
-export function MediaAttachmentBubble({ meta: sent, messageId, isMine, onOpenFile, senderName, chatId, onDownload }: { meta: ParsedAttachment; messageId: string; isMine: boolean; onOpenFile?: (meta: ParsedAttachment) => void; senderName?: string; chatId?: string; onDownload?: () => void }) {
+export function MediaAttachmentBubble({ meta: sent, message, isMine, onOpenFile, senderName, chatId, onDownload }: { meta: ParsedAttachment; message: MessageItem; isMine: boolean; onOpenFile?: (meta: ParsedAttachment) => void; senderName?: string; chatId?: string; onDownload?: () => void }) {
   const { t } = useTranslation('messaging')
   const { user } = useAuth()
   const box = useRef<HTMLDivElement>(null)
@@ -57,6 +58,7 @@ export function MediaAttachmentBubble({ meta: sent, messageId, isMine, onOpenFil
   const sourceKey = sourceKeyOf(meta.source)
   // Its sender's bytes arrived or were refused (pushed, never polled): its row comes again with the file's new state, or
   // this device's own copy became readable. The file is read again.
+  const messageId = message.id
   const changed = useAttachmentChange(messageId)
   const fileState = meta.fileMetadata?.status === 'ready' ? meta.fileMetadata.revision.sha256 : meta.fileMetadata?.status
   const seenState = useRef(fileState)
@@ -66,7 +68,7 @@ export function MediaAttachmentBubble({ meta: sent, messageId, isMine, onOpenFil
     void attachmentState.refresh(sourceKey)
   }, [changed, fileState, sourceKey])
   const upload = useAttachmentUploadProgress(messageId)
-  const caption = meta.caption ? <Markdown trust="chat" content={meta.caption} onAccent={isMine} /> : null
+  const caption = meta.caption ? <Markdown trust="chat" content={meta.caption} message={message} onAccent={isMine} /> : null
   const fromMetadata = attachmentCardFromMetadata({ meta, messageId, isMine, box, caption, metadata, upload, t })
   if (fromMetadata) return fromMetadata
   const renderable = isRenderableImage(meta.fileName, meta.mimeType)

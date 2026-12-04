@@ -21,7 +21,7 @@ import { until, untilStable } from '../../../../tests/support/awaitCondition';
 import { runningText } from '@session-chat/styles/effects.css';
 
 const canvasRowCount = (host: HTMLElement): number =>
-  host.querySelector('[data-chat-canvas]')?.childElementCount ?? 0;
+  host.querySelector('[data-chat-canvas] [data-chat-rows]')?.childElementCount ?? 0;
 
 /**
  * 视图落定(#6346):等事实,不数固定帧数。行集合由虚拟列表在调度帧里投影(viewHeight 来自
@@ -32,7 +32,7 @@ const canvasRowCount = (host: HTMLElement): number =>
 async function settled(host: HTMLElement): Promise<void> {
   await untilStable('transcript rows settle', () => {
     const canvas = host.querySelector<HTMLElement>('[data-chat-canvas]');
-    return [canvas?.childElementCount ?? -1, canvas?.offsetHeight ?? -1];
+    return [canvas?.querySelector('[data-chat-rows]')?.childElementCount ?? -1, canvas?.offsetHeight ?? -1];
   });
 }
 
@@ -57,9 +57,9 @@ const TURN: TranscriptTurn = {
   outcome: { kind: 'done' },
 };
 
-// A second turn right after the first: when the first turn folds, the row
-// index that held an assistant reply now holds this user prompt, and vice versa
-// on unfold — exactly the re-indexing a per-index row component must survive.
+// A second turn right after the first: when the first turn folds, the index
+// that held an assistant reply now holds this user prompt, and vice versa on
+// unfold. Each row must keep rendering its own unit through that shift.
 const TURN2: TranscriptTurn = {
   id: 't2',
   seq: 2,
@@ -124,7 +124,7 @@ describe('settled-turn process fold on a mounted ChatView', () => {
     await settled(host);
 
     const canvas = () => host.querySelector('[data-chat-canvas]') as HTMLElement;
-    const rowCount = () => canvas().childElementCount;
+    const rowCount = () => canvas().querySelector('[data-chat-rows]')!.childElementCount;
     const header = () => host.querySelector('[data-slot="turn-process"]') as HTMLElement | null;
     const textOf = () => canvas().textContent ?? '';
 
@@ -166,6 +166,23 @@ describe('settled-turn process fold on a mounted ChatView', () => {
       expect(h!.offsetHeight).toBe(turnProcessUnitDef.measure(item, mctx, turnProcessUnitDef.vars!));
       caches.clearAll();
 
+      // Text selected in the second turn's reply must survive the first turn
+      // unfolding and folding above it: the reply keeps its row node, so the
+      // selection's anchor is never torn out of the document.
+      const reply2 = () => canvas().querySelector<HTMLElement>('[data-item-id="a-final-2"]');
+      let reply2Row: HTMLElement | null = null;
+      const selectInReply2 = () => {
+        reply2Row = reply2();
+        const text = Array.from(reply2Row!.querySelectorAll('*')).flatMap((e) => Array.from(e.childNodes))
+          .find((n): n is Text => n instanceof Text && n.data.includes('Rate limiting'))!;
+        getSelection()!.setBaseAndExtent(text, 0, text, 'Rate limiting'.length);
+      };
+      const keepsReplyAndSelection = () => {
+        expect(reply2()).toBe(reply2Row);
+        expect(getSelection()!.toString()).toBe('Rate limiting');
+      };
+      selectInReply2();
+
       // Expand through the real click path (ChatRoot's data-collapse-id delegation).
       (h!.querySelector('[data-collapse-id]') as HTMLElement).click();
       await until('expanded header re-emits the process rows', rowCount, (n) => n >= 7);
@@ -178,6 +195,7 @@ describe('settled-turn process fold on a mounted ChatView', () => {
       expect(userCards().map((c) => c.getAttribute('data-user-card'))).toEqual(['u1', 'u2']);
       expect(userCards().some((c) => c.textContent?.includes('Done: the auth module'))).toBe(false);
       expectRowChromeFollowsData(host);
+      keepsReplyAndSelection();
 
       // The flag lives in ChatState: a re-created view comes back expanded.
       view.dispose();
@@ -188,10 +206,13 @@ describe('settled-turn process fold on a mounted ChatView', () => {
       expect(header()!.dataset.expanded).toBe('true');
 
       // Collapse again, then back to classic: every row returns, header gone.
+      // The re-created view drew new rows: select again in its reply.
+      selectInReply2();
       (header()!.querySelector('[data-collapse-id]') as HTMLElement).click();
       await until('collapsed header folds the process rows again', rowCount, (n) => n <= 5);
       await settled(host);
       expect(rowCount()).toBe(5);
+      keepsReplyAndSelection();
       expect(userCards().map((c) => c.getAttribute('data-user-card'))).toEqual(['u1', 'u2']);
       expectRowChromeFollowsData(host);
       ctx.setLayout({ preset: 'single', userGutter: 0 });

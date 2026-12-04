@@ -8,6 +8,7 @@ vi.mock('./native-publication-journal', () => ({
   onNativePublicationQueued: () => () => {},
   pendingNativePublications: () => [{ id: 'publication-a', sessionId: 'session-a', ownerUserId: 'owner-a', deviceId: 'device-a', agentUserId: 'agent-a', chatId: 'chat-a' } as NativePublication],
   saveNativePublication: vi.fn(), nativePublicationInputId: () => [],
+  rememberNativePublicationRefusal: (id: string) => ({ id, sessionId: 'session-a', refused: true }),
 }));
 vi.mock('../session-timeline/session-rows', () => ({ readSessionRow: () => ({ runtime: 'acp' }), recordReadable: () => true }));
 vi.mock('../session-timeline/timeline-entries', () => ({

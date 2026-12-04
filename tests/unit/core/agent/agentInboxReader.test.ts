@@ -10,6 +10,7 @@
  * 每条判据都带必失败对照(变异构造为显式测试用例,红以「断言变异后必然出现坏结果」的形式常驻)。
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { errorDetail } from '@gugu/session-shared'
 import {
   __pullOnceUnguardedForTests,
   kickAgentInboxPull,
@@ -27,6 +28,7 @@ import {
   combineCoalescedPulls,
   isSaidInChat,
   postDeliveryDisclosureRow,
+  deliveryDisclosureMessage,
 } from '@gugu/core/local/agent/agentInboxReader'
 import { resolveListenModeDefault } from '@gugu/core/cloud/listenMode'
 import { buildAgentDeliveryEnvelope, readDeliveryEnvelope } from '@gugu/core/local/agent/deliveryEnvelope'
@@ -1740,6 +1742,20 @@ describe('三态判决与失败面', () => {
     ['HTTP 403 Forbidden', 'authentication'],
     ['HTTP 403 Forbidden: 积分 2 remaining, 积分 1 required', 'authentication'],
     ['HTTP 403 Forbidden: 积分 1 remaining, 积分 1 required', 'authentication'],
+    ["HTTP 429 rate_limit_error: You've hit your 5-hour limit · resets 5:40am", 'quota'],
+    ["rate_limit: You’ve hit your limit · resets 8am", 'quota'],
+    ['HTTP 429 {"error":{"type":"usage_limit_reached","message":"Usage limit reached"}}', 'quota'],
+    ['HTTP 402 {"error":{"code":"quota_exceeded","message":"You have no quota"}}', 'quota'],
+    ['HTTP 429 {"error":{"status":"RESOURCE_EXHAUSTED","details":[{"reason":"QUOTA_EXHAUSTED"}]}}', 'quota'],
+    ['HTTP 429 You have exhausted your daily quota on this model.', 'quota'],
+    ["HTTP 429: You've hit your weekly limit · resets Sunday", 'weeklyQuota'],
+    ['HTTP 429 Quota exceeded for metric generate_content_requests per minute.', 'rateLimited'],
+    ['HTTP 429 {"error":{"status":"RESOURCE_EXHAUSTED","details":[{"reason":"RATE_LIMIT_EXCEEDED"}]}}', 'rateLimited'],
+    ['HTTP 429 {"error":{"status":"RESOURCE_EXHAUSTED"}}', 'rateLimited'],
+    ['{"error":{"code":429}}', 'rateLimited'],
+    ['code=429', 'rateLimited'],
+    ['HTTP 429 per-model throttle: rateLimitType=five_hour, status=allowed_warning', 'rateLimited'],
+    ['HTTP 429 account window: rateLimitType=seven_day_sonnet, status=rejected', 'weeklyQuota'],
     ['HTTP 429 Too Many Requests: exceeded token rate limit', 'rateLimited'],
   ])('discloses the classified reason for a rejected model request: %s', async (message, reason) => {
     const cloud = seed()
@@ -1751,6 +1767,43 @@ describe('三态判决与失败面', () => {
     const admitted = await pullAgentInbox(AGENT, deps)
     expect(isSaidInChat(await admitted.completion!.catch((error: unknown) => error))).toBe(true)
     expect(notices).toEqual([expect.objectContaining({ reason })])
+  })
+
+  const resetSeconds = Date.parse('2026-12-03T01:50:00+08:00') / 1000
+  it.each([
+    ['Claude Code', { errorKind: 'rate_limit', apiErrorType: 'rate_limit_error', apiError: 'usage_limit_reached', rateLimitType: 'five_hour', status: 'rejected', resetsAt: resetSeconds }],
+    ['Codex', { error: 'usage_limit_reached', resets_at: resetSeconds }],
+    ['Gemini', { reason: 'QUOTA_EXHAUSTED', quotaResetTimeStamp: '2026-12-03T01:50:00+08:00' }],
+  ])('keeps the %s quota reason and its reset on the persisted chat row', async (_engine, data) => {
+    const cloud = seed()
+    const written: ReturnType<typeof deliveryDisclosureMessage>[] = []
+    const message = errorDetail({ name: 'RequestError', message: 'HTTP 429 Too Many Requests', data })
+    const { deps } = makeDeps(cloud, {
+      inject: async () => ({ verdict: 'accepted', completion: Promise.reject(new Error(message)) }),
+      postDisclosure: async input => { written.push(deliveryDisclosureMessage(input)) },
+    })
+    const admitted = await pullAgentInbox(AGENT, deps)
+    await admitted.completion!.catch(() => {})
+    expect(written).toHaveLength(1)
+    expect(parseSystemNotice(written[0]!)).toEqual({ kind: 'turn-failure', reason: 'quota' })
+    expect(written[0]!.content).toContain('Quota resets at 2026-12-02T17:50:00.000Z')
+    expect(written[0]!.content).not.toContain('HTTP 429')
+  })
+
+  it.each([
+    ['HTTP 429 Retry-After: 30', 'rateLimited'],
+    ['HTTP 429 apiError=usage_limit_reached, resetsAt=1796233800bad', 'quota'],
+  ])('does not publish a reset time without a provider reset instant: %s', async (message, reason) => {
+    const written = vi.fn()
+    const { deps } = makeDeps(seed(), {
+      inject: async () => ({ verdict: 'accepted', completion: Promise.reject(new Error(message)) }),
+      postDisclosure: async input => { written(deliveryDisclosureMessage(input)) },
+    })
+    const admitted = await pullAgentInbox(AGENT, deps)
+    await admitted.completion!.catch(() => {})
+    const row = written.mock.calls[0]?.[0]
+    expect(parseSystemNotice(row)).toEqual({ kind: 'turn-failure', reason })
+    expect(row.content).not.toContain('Quota resets at')
   })
 
   it.each([{ named: null }, { named: [AGENT] }, { named: ['*'] }])('keeps the source reference and only addresses its explicitly named human author: $named', async ({ named }) => {

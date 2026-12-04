@@ -25,7 +25,6 @@ vi.mock('@main/core/apps/account-token', async (importOriginal) => ({ ...(await 
   currentAccountAccessToken: async () => `h.${Buffer.from(JSON.stringify({ sub: 'owner-1' })).toString('base64url')}.s`,
 }));
 vi.mock('./app-files', () => ({ folderPublisher: async () => ({ id: 'owner-1' }) }));
-vi.mock('@main/core/projects/operations/device-project-records', () => ({ recordedProjectGroupBindings: async () => [] }));
 vi.mock('@shared/extensions/app-enablements-core', () => ({
   readEnablements: async (_token: string, userId: string, chatIds?: readonly string[]) => {
     if (state.unread) throw state.unread;

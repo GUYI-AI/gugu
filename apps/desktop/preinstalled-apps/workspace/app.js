@@ -85,10 +85,10 @@ const STRINGS = {
     noWorkspace: '这里没有文件。在聊天或任务里打开「文件」，或者从聊天里的文件「用文件打开」。',
     noFiles: '这里还没有文件。',
     folderEmpty: '这个文件夹还是空的。',
-    taskHomeNote: '没选项目的任务都在这个文件夹工作',
+    taskHomeNote: '没选文件夹的 Agent 都在这个文件夹工作',
     folderMachineOffline: '{machine} 现在离线，上线后才能看这个文件夹。',
     folderGone: '这个文件夹在 {machine} 上找不到了。',
-    taskHomeEmptyDetail: '没选项目的任务都在这个文件夹工作，agent 写的文件会出现在这里。',
+    taskHomeEmptyDetail: '没选文件夹的 Agent 都在这个文件夹工作，agent 写的文件会出现在这里。',
     listing: '正在读取…',
     noMatch: '没有文件名含「{q}」的文件。',
     denied: '这个应用没有读取{folder}的权限。',
@@ -336,10 +336,10 @@ const STRINGS = {
     noWorkspace: 'There are no files here. Open Files in a chat or task, or use it to open a file from a chat.',
     noFiles: 'No files here yet.',
     folderEmpty: 'This folder is empty.',
-    taskHomeNote: 'Tasks without a project work in this folder',
+    taskHomeNote: 'Agents without a folder work in this folder',
     folderMachineOffline: '{machine} is offline. This folder can be read once it is back.',
     folderGone: 'This folder is no longer on {machine}.',
-    taskHomeEmptyDetail: 'Tasks without a project work in this folder; what their agents write shows up here.',
+    taskHomeEmptyDetail: 'Agents without a folder work in this folder; what their agents write shows up here.',
     listing: 'Loading…',
     noMatch: 'No file name contains “{q}”.',
     denied: 'This App may not read this folder.',
@@ -1719,8 +1719,11 @@ function enterFolder(folderId) {
     $('filter-clear').hidden = true
   }
   showSearch(false)
-  renderList()
   $('file-list').scrollTop = 0
+  // A chat folder found by a search whose way up is not read yet: read as a page left in it is (refreshList), the folders
+  // above it with it. Drawn before that, it is not among what was read and would be taken for gone.
+  if (!inWorkspace() && state.root === 'chat' && folderId && !state.entries.some((e) => e.id === folderId)) return void refreshList()
+  renderList()
   // A folder is read when it is entered, once (a chat's again on a refresh).
   if (inWorkspace()) void listFolder(folderId ?? '')
   else if (state.root === 'chat') readChatFolder(folderId ?? '')
@@ -4648,9 +4651,11 @@ function start() {
     void folderContextMenu(rect.left + 8, rect.top + 8)
   })
   lasso()
+  // A word being composed (pinyin before it is chosen) is not searched for: what is chosen is (compositionend).
   $('filter').oninput = (event) => {
-    setFilterText(event.target.value)
+    if (!event.isComposing) setFilterText(event.target.value)
   }
+  $('filter').addEventListener('compositionend', (event) => setFilterText(event.target.value))
   $('filter').onkeydown = (event) => { if (event.key === 'Escape') closeSearch() }
   $('filter-clear').onclick = () => { setFilterText(''); $('filter').focus() }
   $('search-cancel').onclick = () => closeSearch()

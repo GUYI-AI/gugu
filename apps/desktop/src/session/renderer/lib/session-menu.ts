@@ -60,8 +60,8 @@ const SESSION_MENU_EXCLUDES: MenuExcludes<SessionMenuEntry, SessionMenuAction> =
   },
   'sidebar-row': {
     'open-chat': 'Clicking the row opens it.',
-    'mark-read': 'A project task row has no conversation of its own to mark read.',
-    notifications: 'A project task row has no conversation of its own to mute.',
+    'mark-read': 'This task row has no conversation of its own to mark read.',
+    notifications: 'This task row has no conversation of its own to mute.',
     reload: 'Restarting asks through the session page confirmation, which lives with the open session.',
     'legacy-history': 'The legacy history dialog lives with the open session page.',
   },

@@ -31,7 +31,12 @@ import { ToastContext } from '@/components/toastContext';
 // Modules here read the store through app-state-ref, which app-state binds when it loads; this test loaded app-state
 // only through remote-hosts-store, so load it here as before.
 import '@renderer/lib/stores/app-state';
-const state = vi.hoisted(() => ({ rows: [] as CustomModelConnection[], saved: null as SaveCustomModel | null, reads: [] as unknown[], probe: null as CustomModelProtocolProbe | null, probes: [] as unknown[], testResult: null as ConnectionModelList | null, agents: [] as unknown[], saveError: null as string | null, toasts: [] as unknown[][] }));
+const state = vi.hoisted(() => ({
+  rows: [] as CustomModelConnection[], saved: null as SaveCustomModel | null, reads: [] as unknown[],
+  probe: null as CustomModelProtocolProbe | null, probes: [] as unknown[],
+  probeFor: null as ((input: { listOnly?: boolean }) => Promise<CustomModelProtocolProbe>) | null,
+  testResult: null as ConnectionModelList | null, agents: [] as unknown[], saveError: null as string | null, toasts: [] as unknown[][],
+}));
 const catalog = vi.hoisted(() => ({ results: new Map<string, CustomModelEffortResult>() }));
 vi.mock('@renderer/lib/stores/use-agents', async (importOriginal) => ({
   ...await importOriginal<typeof import('@renderer/lib/stores/use-agents')>(),
@@ -43,11 +48,14 @@ vi.mock('@renderer/lib/agent-config/runtime-client', () => ({ getAgentConfigRunt
     id, result: catalog.results.get(id) ?? { kind: 'found', catalogId: id, name: id, efforts: [] },
   })) }),
   testCustomModel: async (input: unknown) => { state.reads.push(input); return { success: true, data: state.testResult ?? { kind: 'unlisted', reason: 'no-list' } }; },
-  detectCustomModelProtocols: async (input: unknown) => { state.probes.push(input); return { success: true, data: state.probe }; },
+  detectCustomModelProtocols: async (input: { listOnly?: boolean }) => {
+    state.probes.push(input);
+    return { success: true, data: state.probeFor ? await state.probeFor(input) : state.probe ?? emptyCatalog };
+  },
   saveCustomModel: async (input: SaveCustomModel) => { if (state.saveError) return { success: false, error: { message: state.saveError } }; state.saved = input; return { success: true, data: { ...input, id: input.id ?? '481825a8-60b9-4c83-8d1b-f104e3db0269', credentialRef: 'ref', keySaved: true } }; },
 }) }));
 let root: Root, host: HTMLDivElement;
-beforeEach(() => { queryClient.clear(); catalog.results.clear(); setLocalePreference('en-US'); state.rows = []; state.saved = null; state.reads = []; state.probe = null; state.probes = []; state.testResult = null; state.agents = []; state.saveError = null; state.toasts = []; host = document.createElement('div'); host.className = 'gugu-skin emlight'; document.body.append(host); root = createRoot(host); });
+beforeEach(() => { queryClient.clear(); catalog.results.clear(); setLocalePreference('en-US'); state.rows = []; state.saved = null; state.reads = []; state.probe = null; state.probes = []; state.probeFor = null; state.testResult = null; state.agents = []; state.saveError = null; state.toasts = []; host = document.createElement('div'); host.className = 'gugu-skin emlight'; document.body.append(host); root = createRoot(host); });
 afterEach(() => { root.unmount(); host.remove(); });
 const record = (): CustomModelConnection => ({ id: '481825a8-60b9-4c83-8d1b-f104e3db0269', name: 'Existing provider', credentialRef: 'ref', keySaved: false, confirmedAt: 1, preset: null, endpoints: [{ protocol: 'openai-responses', baseUrl: 'https://provider.test/v1' }], models: [] });
 // One model's form, for the tests of its fields: a saved connection with no model yet opens it, as a new connection did before
@@ -577,19 +585,19 @@ it('an address the background check could not resolve is said before saving, and
   expect(state.saved).toMatchObject({ unverified: true, unverifiedReason: { reason: 'dns', modelId: 'my-model' } });
   expect(state.toasts).toEqual([]);
 });
-it('a converted third-party model is selectable and tagged with its vendor; an IP address gets no tag', async () => {
+it('a converted third-party model is selectable and tagged with its vendor; an IP relay is tagged with its saved name', async () => {
   const chat = (id: string, baseUrl: string, model: string): CustomModelConnection => ({ ...record(), id, name: id, keySaved: true, endpoints: [{ protocol: 'openai-chat-completions', baseUrl }], models: [{ id: model }] });
   const models = customComposerOptions([
     chat('e7d4a5a8-6f1e-4b52-9a51-0d4d1d0d0001', 'https://api.deepseek.com/v1', 'deepseek-v4-flash'),
     chat('e7d4a5a8-6f1e-4b52-9a51-0d4d1d0d0002', 'https://open.bigmodel.cn/api/paas/v4', 'glm-5.3'),
-    chat('e7d4a5a8-6f1e-4b52-9a51-0d4d1d0d0003', 'http://10.0.0.8:8000/v1', 'local-model'),
+    { ...chat('e7d4a5a8-6f1e-4b52-9a51-0d4d1d0d0003', 'http://10.0.0.8:8000/v1', 'local-model'), name: 'Lab relay' },
     { ...chat('e7d4a5a8-6f1e-4b52-9a51-0d4d1d0d0004', 'https://no-key.example/v1', 'hidden-model'), keySaved: false },
   ], { id: 'claude', name: 'Claude', capabilities: { modelProtocols: ['anthropic-messages'], customModel: { convertFrom: ['openai-chat-completions'] } } }, translateSessionMessage);
-  expect(Object.values(models).map(({ tag, disabled }) => [tag, disabled])).toEqual([['deepseek', undefined], ['bigmodel', undefined], [undefined, undefined]]);
+  expect(Object.values(models).map(({ tag, disabled }) => [tag, disabled])).toEqual([['deepseek', undefined], ['bigmodel', undefined], ['Lab relay', undefined]]);
   render(<ChatComposer modelOptions={models} selectedModel={Object.keys(models)[0]} onModelChange={() => {}} onSubmit={() => {}} onStop={() => {}} />);
   await userEvent.click(page.getByTestId('composer-model-trigger'));
-  await until('the tags render', () => document.querySelectorAll('[data-slot=composer-model-tag]').length === 2);
-  expect([...document.querySelectorAll('[data-slot=composer-model-tag]')].map((tag) => tag.textContent)).toEqual(['deepseek', 'bigmodel']);
+  await until('the tags render', () => document.querySelectorAll('[data-slot=composer-model-tag]').length === 3);
+  expect([...document.querySelectorAll('[data-slot=composer-model-tag]')].map((tag) => tag.textContent)).toEqual(['deepseek', 'bigmodel', 'Lab relay']);
   // The trigger names only the model: nothing of the vendor besides the model's own label.
   expect(document.querySelector('[data-slot=composer-model-trigger-label]')?.textContent).toBe('deepseek-v4-flash');
   expect(document.querySelector('[data-testid=composer-model-trigger]')?.textContent?.replace('deepseek-v4-flash', '')).not.toContain('deepseek');
@@ -639,6 +647,7 @@ it('owner 11-24: own models say the plan as sold, the vendor while the tier is u
   expect(ownModelTag('codex', { credentialKind: 'api-key' })).toBe('openai');
   expect(ownModelTag('claude', { plan: { payer: 'api-key' } })).toBe('anthropic');
   expect(ownModelTag('claude', { plan: { payer: 'custom-endpoint', endpoint: 'relay.example.com' } })).toBe('example');
+  expect(ownModelTag('claude', { plan: { payer: 'custom-endpoint', endpoint: '10.0.0.8:8000' } })).toBe('10.0.0.8:8000');
   expect(ownModelTag('pi', { credentialKind: 'subscription' })).toBeUndefined();
 });
 // owner 2026-11-26 20:12/20:32/20:46: the person typed this key, so a refusal does not stop the save or drop the key, and no
@@ -935,13 +944,90 @@ it('adding a connection whose address lists no models says so, and saves the nam
   render(<CustomModelDialog machine={null} group="custom" onClose={() => {}} />);
   await userEvent.fill(page.getByTestId('custom-model-address-0'), 'https://relay.test/v1');
   await userEvent.fill(page.getByTestId('custom-model-key'), 'sk-test');
-  await expect.element(page.getByText('This address does not list its models. Type the model name.')).toBeVisible();
+  await expect.element(page.getByText('Could not read the model list.')).toBeVisible();
+  // Nothing to search: no search field covers the one where the name is typed.
+  expect(page.getByTestId('custom-model-picker').query()).toBeNull();
   await userEvent.fill(page.getByRole('textbox', { name: 'Model name', exact: true }), 'typed-model');
   await userEvent.click(page.getByRole('button', { name: 'Add model', exact: true }));
   await expect.element(page.getByTestId('custom-model-picker').getByRole('button', { name: 'Remove typed-model' })).toBeVisible();
   await userEvent.click(page.getByTestId('custom-model-save'));
   await until('the form saved', () => state.saved !== null);
   expect(state.saved?.models.map(({ id }) => id)).toEqual(['typed-model']);
+});
+
+const emptyCatalog: CustomModelProtocolProbe = { endpoints: [], models: [], failures: [{ step: 'models', reason: 'no-list' }] };
+const catalogSearch = () => page.getByTestId('custom-model-picker').getByRole('combobox');
+
+it('reopens an unconfirmed catalog with its saved names, then reads the address without testing any models', async () => {
+  const connection = { ...record(), keySaved: true, confirmedAt: undefined, models: [{ id: 'deepseek' }], catalogModels: ['stored-model'] };
+  const { promise, resolve } = Promise.withResolvers<CustomModelProtocolProbe>();
+  state.probeFor = () => promise;
+  render(<CustomModelDialog machine={null} connection={connection} manageCatalog onClose={() => {}} />);
+  await userEvent.click(catalogSearch());
+  await expect.element(page.getByRole('option', { name: 'stored-model' })).toBeVisible();
+  await until('the saved catalog is refreshed', () => state.probes.length > 0);
+  expect(state.probes).toEqual([{ baseUrl: 'https://provider.test/v1', modelId: 'deepseek', connectionId: connection.id, listOnly: true }]);
+  resolve({ ...emptyCatalog, models: ['fresh-model'], failures: [] });
+  await expect.element(page.getByRole('option', { name: 'fresh-model' })).toBeVisible();
+  expect(page.getByRole('option', { name: 'stored-model' }).query()).toBeNull();
+  await userEvent.keyboard('{Escape}');
+  await expect.element(page.getByTestId('custom-model-picker').getByRole('button', { name: 'Remove deepseek' })).toBeVisible();
+  await expect.element(page.getByTestId('custom-model-recognized')).toHaveTextContent('Recognized: takes OpenAI Responses');
+});
+
+it('keeps the early catalog when automatic detection finds no list and when a manual test fails', async () => {
+  const connection = { ...record(), keySaved: true, models: [{ id: 'deepseek' }] };
+  const { promise, resolve } = Promise.withResolvers<CustomModelProtocolProbe>();
+  let manual: 'empty' | 'failed' | undefined;
+  state.probeFor = ({ listOnly }) => {
+    if (manual === 'failed') throw new Error('Request failed');
+    if (manual === 'empty') return Promise.resolve({ ...emptyCatalog, endpoints: connection.endpoints });
+    return listOnly ? Promise.resolve({ ...emptyCatalog, models: ['early-mini'], failures: [] }) : promise;
+  };
+  render(<CustomModelDialog machine={null} connection={connection} manageCatalog onClose={() => {}} />);
+  await userEvent.click(catalogSearch());
+  await expect.element(page.getByRole('option', { name: 'early-mini' })).toBeVisible();
+  resolve(emptyCatalog);
+  const retained = page.getByText('Could not refresh the model list. Showing the previous list.');
+  await expect.element(retained).toBeVisible();
+  await expect.element(page.getByRole('option', { name: 'early-mini' })).toBeVisible();
+  await userEvent.keyboard('{Escape}');
+  manual = 'empty';
+  await userEvent.click(page.getByTestId('custom-model-test'));
+  await expect.element(page.getByTestId('custom-model-test-result')).toHaveTextContent('Connected');
+  await expect.element(retained).toBeVisible();
+  await userEvent.click(catalogSearch());
+  await expect.element(page.getByRole('option', { name: 'early-mini' })).toBeVisible();
+  await userEvent.keyboard('{Escape}');
+  manual = 'failed';
+  await userEvent.click(page.getByTestId('custom-model-test'));
+  await expect.element(page.getByTestId('custom-model-test-result')).toHaveTextContent('Request failed');
+  await expect.element(retained).toBeVisible();
+  await userEvent.click(catalogSearch());
+  await userEvent.click(page.getByRole('option', { name: 'early-mini' }));
+  await expect.element(page.getByRole('button', { name: 'Remove early-mini' })).toBeVisible();
+});
+
+it('sorts case-insensitive matches by prefix, word boundary and substring, then by position', async () => {
+  const connection = { ...record(), keySaved: true, models: [{ id: 'remote-id', label: 'A Mini' }] };
+  state.probe = { ...emptyCatalog, models: ['gemini-4-hydrogen', 'gpt-4.1-mini', 'gpt-5-mini', 'MiniMax-M2', 'gemini-3-mini'], failures: [] };
+  render(<CustomModelDialog machine={null} connection={connection} manageCatalog onClose={() => {}} />);
+  await userEvent.click(catalogSearch());
+  await userEvent.fill(catalogSearch(), 'MiNi');
+  await expect.element(page.getByRole('option', { name: 'gemini-4-hydrogen' })).toBeVisible();
+  expect([...document.querySelectorAll('[role=option]')].map(option => option.textContent))
+    .toEqual(['MiniMax-M2', 'A Mini', 'gpt-5-mini', 'gpt-4.1-mini', 'gemini-3-mini', 'gemini-4-hydrogen']);
+});
+
+it.each(['NSOSStatusErrorDomain Code=-25308', 'Secure secret storage is unavailable on this system.'])('explains how to save a key after a storage failure (%s)', async message => {
+  state.saveError = message;
+  const connection = { ...record(), keySaved: true, models: [{ id: 'model' }] };
+  state.probe = { ...emptyCatalog, endpoints: connection.endpoints };
+  render(<CustomModelDialog machine={null} connection={connection} manageCatalog onClose={() => {}} />);
+  await userEvent.fill(page.getByTestId('custom-model-key'), 'sk-replacement');
+  await userEvent.click(page.getByTestId('custom-model-save'));
+  await expect.element(page.getByTestId('custom-model-save-failure')).toHaveTextContent('System keychain unavailable. The API key was not saved. Unlock the keychain and allow Gugu access before saving.');
+  expect(state.saved).toBeNull();
 });
 it.each(['api', 'custom'] as const)('shows advanced fields only while a new %s connection has a selected model', async group => {
   const model = 'glm-5-air';

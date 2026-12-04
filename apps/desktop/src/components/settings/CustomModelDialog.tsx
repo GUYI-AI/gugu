@@ -24,7 +24,7 @@ import { getAgentConfigRuntimeClient, type AgentConfigRuntimeRpcClient } from '@
 import { useSessionMessages, type SessionTranslate } from '@renderer/localization/use-session-messages';
 import { openExternalLinkInBrowser } from '@renderer/lib/open-web-link';
 import { errorText } from '@renderer/features/settings/subscriptions/subscription-queries';
-import { ModelNameField, useConnectionModelList, probeModelList, type ConnectionModelSource, type ModelList } from '@renderer/features/settings/subscriptions/ConnectionModelPicker';
+import { ModelNameField, listedModels, useConnectionModelList, probeModelList, type ConnectionModelSource, type ModelList } from '@renderer/features/settings/subscriptions/ConnectionModelPicker';
 import type { CustomModelProtocolProbe } from '@gugu/session-core/workspace-server/agent-config';
 import type { SessionMessageLookupKey } from '@renderer/localization/messages';
 import { connectionProbeMessageKey } from '@renderer/features/settings/subscriptions/connection-probe-messages';
@@ -106,6 +106,11 @@ const SAVE_REFUSALS: readonly (readonly [string, SessionMessageLookupKey])[] = [
   ['The custom model no longer exists', 'customModels.saveRefused.gone'],
   ['An API key is required on this device', 'customModels.saveRefused.keyMissing'],
   ['API key is unavailable on this device', 'customModels.saveRefused.keyMissing'],
+  ['Secure secret storage is unavailable', 'customModels.saveRefused.keychain'],
+  ['-25308', 'customModels.saveRefused.keychain'],
+  ['errSecInteractionNotAllowed', 'customModels.saveRefused.keychain'],
+  ['Error while encrypting the text provided to safeStorage.encryptString', 'customModels.saveRefused.keychain'],
+  ['Encryption is not available', 'customModels.saveRefused.keychain'],
 ];
 
 type KeySource = { apiKey: string } | { connectionId: string };
@@ -141,6 +146,20 @@ function checkbox(testId: string, label: string, checked: boolean, onChange: (ch
   return <label className="gg-model-check" data-testid={testId}><Checkbox checked={checked} onCheckedChange={onChange} />{label}</label>;
 }
 
+function useSavedCatalog(machine: string | null, source: ConnectionModelSource | null, requestAddress: string | null | undefined, {
+  connection, catalog, typedKey,
+}: Pick<CustomModelDialogProps, 'connection'> & { catalog: boolean; typedKey: string }) {
+  const confirmationRequired = Boolean(connection && !connection.confirmedAt);
+  const sameAddress = connection && requestAddress !== undefined && (requestAddress === null || customModelApiUrl(connection) === requestAddress);
+  // Opening an unconfirmed saved catalog only lists names at the saved address. It does not check or confirm protocols.
+  const readUnconfirmed = catalog && !connection?.pendingImport && (sameAddress || Boolean(typedKey));
+  const automatic = useConnectionModelList(machine, !confirmationRequired || readUnconfirmed ? source : null, confirmationRequired);
+  const configured = connection?.models.map(({ id }) => id) ?? [];
+  const list: ModelList = !catalog && confirmationRequired && configured.length ? { kind: 'listed', models: configured } : automatic.list;
+  const savedCatalog = sameAddress && !typedKey ? connection?.catalogModels : undefined;
+  return { list, confirmationRequired, automaticModels: automatic.models, savedCatalog };
+}
+
 function useModelConnectionSource({
   endpoints, translate, preset, typedKey, connection, catalog, modelName, rawAddress, machine,
 }: {
@@ -156,17 +175,16 @@ function useModelConnectionSource({
   // Keep the raw prefill for identity and saving; normalization belongs to requests to the configured address.
   const address = !preset && normalized?.[0] ? rawAddress : null;
   const keySource = typedKey ? { apiKey: typedKey } : modelKeyAvailable(connection) && connection ? { connectionId: connection.id } : null;
-  const confirmationRequired = Boolean(connection && !connection.confirmedAt);
   // The check asks about the model named here, once the person has named one (gugu-dev#1617).
   // Managing a whole connection, the check asks about its first model, as editing that model does.
   const namedModel = catalog ? connection?.models[0]?.id ?? '' : modelName.trim();
+  const requestAddress = address ? normalizeModelBaseUrl(address) : null;
   const source: ConnectionModelSource | null = !keySource || !normalized ? null
-    : address ? { ...keySource, baseUrl: normalizeModelBaseUrl(address), ...(namedModel ? { modelId: namedModel } : {}) } : { ...keySource, endpoints: normalized };
-  const automaticList = useConnectionModelList(machine, confirmationRequired ? null : source);
-  const list: ModelList = confirmationRequired && connection?.models.length ? { kind: 'listed', models: connection.models.map(({ id }) => id) } : automaticList;
-  // Unconfirmed channels show configured models; only manual additions and confirmed edits read the address automatically.
-  const listFrom = JSON.stringify(source && { ...source, modelId: undefined });
-  return { normalized, addressProblem, address, keySource, source, list, listFrom, confirmationRequired };
+    : requestAddress ? { ...keySource, baseUrl: requestAddress, ...(namedModel ? { modelId: namedModel } : {}) } : { ...keySource, endpoints: normalized };
+  const catalogReading = useSavedCatalog(machine, source, normalized ? requestAddress : undefined, { connection, catalog, typedKey });
+  const listFrom = JSON.stringify([machine, source && { ...source, modelId: undefined }]);
+  const sourceKey = JSON.stringify([machine, source]);
+  return { normalized, addressProblem, address, keySource, source, listFrom, sourceKey, ...catalogReading };
 }
 
 function connectionKeyProblem(list: ModelList, connection: CustomModelConnection | undefined, typedKey: string, preset: ProviderPreset | undefined, translate: SessionTranslate) {
@@ -175,22 +193,32 @@ function connectionKeyProblem(list: ModelList, connection: CustomModelConnection
       : translate(connectionProbeMessageKey(list.reason, Boolean(preset)));
 }
 
-type TestedModelList = { source: string; reading: ModelList; probe?: CustomModelProtocolProbe };
+type TestedModelList = { source: string; reading: ModelList; models: string[]; probe?: CustomModelProtocolProbe };
+
+function useTestedModelList(sourceKey: string) {
+  const [tested, setTested] = useState<TestedModelList | null>(null);
+  function recordTestReading(reading: ModelList, probe?: CustomModelProtocolProbe) {
+    const models = listedModels(reading);
+    setTested(prior => ({ source: sourceKey, reading, probe, models: models.length ? models : prior?.source === sourceKey ? prior.models : [] }));
+  }
+  return { currentTest: tested?.source === sourceKey ? tested : null, recordTestReading };
+}
 
 function savedEndpointsAt(connection: CustomModelConnection | undefined, address: string | null) {
   return connection && address && customModelApiUrl(connection) === address ? connection.endpoints : [];
 }
 
 function modelConnectionReading(
-  { source, list, address, normalized, confirmationRequired }: ReturnType<typeof useModelConnectionSource>,
+  { list, address, normalized, confirmationRequired }: ReturnType<typeof useModelConnectionSource>,
   connection: CustomModelConnection | undefined,
   tested: TestedModelList | null,
 ) {
   // What the address is known to take: an explicit test, or the existing background check for confirmed/manual forms.
   // A protocol the saved connection recorded stays while no check has decided it (none finished yet, or it ran out of
   // time or could not reach the address), so a slow relay never makes the line, or a save, lose what the address takes.
-  const reading = tested?.source === JSON.stringify(source) ? tested.reading : list;
-  const fresh = (!confirmationRequired || tested?.source === JSON.stringify(source)) && (reading.kind === 'listed' || reading.kind === 'unlisted') ? reading : null;
+  const reading = tested?.reading ?? list;
+  const protocolReading = reading.kind === 'failed' ? list : reading;
+  const fresh = (!confirmationRequired || tested?.probe) && (protocolReading.kind === 'listed' || protocolReading.kind === 'unlisted') ? protocolReading : null;
   const confirmed = fresh?.endpoints ?? [];
   const savedEndpoints = savedEndpointsAt(connection, address);
   const kept = savedEndpoints.filter(({ protocol }) => !confirmed.some(entry => entry.protocol === protocol) && (!fresh || fresh.undecided?.includes(protocol)));
@@ -223,6 +251,10 @@ function saveRefusal(text: string, translate: SessionTranslate) {
 }
 
 const dialogTitles = { 'coding-plan': 'customModels.addPlan', api: 'customModels.addApi', custom: 'customModels.add' } as const;
+
+function firstModelList(...lists: (string[] | undefined)[]): string[] {
+  return lists.find(models => models?.length) ?? [];
+}
 
 function useProviders(group: NonNullable<CustomModelDialogProps['group']>, connection: CustomModelConnection | undefined,
   initialAccount: CustomModelDialogProps['initialAccount'], translate: SessionTranslate) {
@@ -302,6 +334,11 @@ function connectionAddress(connection: CustomModelConnection | undefined, endpoi
   return connection && endpoints === connection.endpoints ? customModelApiUrl(connection) : endpoints[0]?.baseUrl ?? '';
 }
 
+function modelDialogLayout(group: CustomModelDialogProps['group'], connection: CustomModelConnection | undefined) {
+  const addingPlan = group === 'coding-plan' && !connection;
+  return { addingPlan, dialogClass: addingPlan ? 'gg-model-dialog gg-plan-dialog sm:max-w-[476px]' : 'gg-model-dialog sm:max-w-[640px]' };
+}
+
 export function CustomModelDialog({ machine, connection, modelId, group = providerPresets.find(preset => preset.id === connection?.preset)?.group ?? 'custom',
   initialAccount, initialRoute, manageCatalog = false, onClose, onSaved, importProgress }: CustomModelDialogProps) {
   const { translate, locale } = useSessionMessages();
@@ -323,13 +360,16 @@ export function CustomModelDialog({ machine, connection, modelId, group = provid
   const [advanced, setAdvanced] = useState<Advanced>(() => advancedOf(editedModel, routes));
   const { fromCodexConfig, limits, setLimits, limitText, setLimitText, adjusted, setAdjusted } = useModelLimits(connection, editedModel);
   const [test, setTest] = useState<ConnectionTest>({ kind: 'idle' });
-  const [tested, setTested] = useState<TestedModelList | null>(null);
   const [busy, setBusy] = useState(false);
-  const [accountCreating, setAccountCreating] = useState(false);
+  const authorizationQueue = useRef(Promise.resolve());
+  const { addingPlan, dialogClass } = modelDialogLayout(group, connection);
   const connectionSource = useModelConnectionSource({ endpoints, translate, preset, typedKey, connection, catalog, modelName, rawAddress, machine });
-  const { normalized, addressProblem, address, keySource, source, list, listFrom, confirmationRequired } = connectionSource;
+  const { normalized, addressProblem, address, keySource, source, list, listFrom, sourceKey, confirmationRequired, automaticModels, savedCatalog } = connectionSource;
+  const { currentTest, recordTestReading } = useTestedModelList(sourceKey);
+  const fetchedCatalog = firstModelList(currentTest?.models, automaticModels);
+  const availableCatalog = firstModelList(fetchedCatalog, savedCatalog);
   const keyProblem = connectionKeyProblem(list, connection, typedKey, preset, translate);
-  const { reading, checked, probed, routeEndpoints } = modelConnectionReading(connectionSource, connection, tested);
+  const { reading, checked, probed, routeEndpoints } = modelConnectionReading(connectionSource, connection, currentTest);
   // Show route addresses when any route needs its own upstream.
   const routeAddresses = routes.some(({ baseUrl, outgoing }) => baseUrl || (routeEndpoints.length > 0 && !routeEndpoints.some(({ protocol }) => protocol === outgoing)));
   const routeAddressPlaceholder = (outgoing: ModelProtocol) => {
@@ -405,16 +445,20 @@ export function CustomModelDialog({ machine, connection, modelId, group = provid
       const named = checkedModel ? { modelId: checkedModel } : {};
       if (address) {
         const probe = await within(client.detectCustomModelProtocols({ ...keySource, baseUrl: normalizeModelBaseUrl(address), ...named }), CUSTOM_MODEL_PROBE_DEADLINE_MS + 5_000);
-        if (probe === LATE) { setTest({ kind: 'failed', message: probeTimeout }); return; }
+        if (probe === LATE) {
+          recordTestReading({ kind: 'failed', message: probeTimeout });
+          setTest({ kind: 'failed', message: probeTimeout });
+          return;
+        }
         if (!probe.success) throw new Error(errorText(probe.error));
         const reading = probeModelList(probe.data);
-        setTested({ source: JSON.stringify(source), reading, probe: probe.data });
+        recordTestReading(reading, probe.data);
         setTest(probeTestStatus(probe.data, reading, { model, preset, translate, probeTimeout }));
         return;
       }
       const result = await client.testCustomModel({ ...keySource, endpoints: normalized, ...named });
       if (!result.success) throw new Error(errorText(result.error));
-      setTested({ source: JSON.stringify(source), reading: result.data.kind === 'connected' ? { kind: 'unlisted', reason: 'no-list' } : result.data });
+      recordTestReading(result.data.kind === 'connected' ? { kind: 'unlisted', reason: 'no-list' } : result.data);
       setTest(result.data.kind !== 'unlisted' ? { kind: 'ok' } : {
         kind: 'failed',
         message: translate(!typedKey && result.data.reason === 'unauthorized' ? 'customModels.heldKeyRefused'
@@ -422,6 +466,7 @@ export function CustomModelDialog({ machine, connection, modelId, group = provid
       });
     } catch (error) {
       const message = errorText(error);
+      recordTestReading({ kind: 'failed', message });
       setTest({ kind: 'failed', message: refusalText(message, translate) ?? message });
     }
   }
@@ -485,28 +530,31 @@ export function CustomModelDialog({ machine, connection, modelId, group = provid
     return { catalogModels, catalogDisabled };
   }
   function buildCustomModelRequest(saved: CustomModelMeta['endpoints'], unverified: boolean | undefined,
-    unverifiedReason: CustomModelMeta['unverifiedReason']): Parameters<AgentConfigRuntimeRpcClient['saveCustomModel']>[0] {
+    unverifiedReason: CustomModelMeta['unverifiedReason'], detectedCatalog?: string[]): Parameters<AgentConfigRuntimeRpcClient['saveCustomModel']>[0] {
     const savedRoutes = routesToSave(saved);
     const models = modelToSave(saved);
     const { catalogModels, catalogDisabled } = catalogModelsToSave(saved);
+    const lastCatalog = detectedCatalog?.length ? detectedCatalog : fetchedCatalog;
     return {
       ...(connection ? { id: connection.id } : {}),
       name: connectionName.trim() || connection?.name || preset?.name || new URL(saved[0]!.baseUrl).host,
       preset: preset?.id ?? null, endpoints: saved,
-      ...(catalog && connection ? { apiUrl: address ?? customModelApiUrl(connection) } : {}),
+      ...(catalog && (address || connection) ? { apiUrl: address ?? (connection && customModelApiUrl(connection)) } : {}),
       routes: savedRoutes,
       harnessProtocols: connection?.harnessProtocols,
       ...(unverified === undefined ? {} : { unverified }),
       ...(unverifiedReason ? { unverifiedReason } : {}),
       ...(typedKey ? { apiKey: typedKey } : {}),
       models: catalog ? catalogModels : models,
+      ...(lastCatalog.length ? { catalogModels: lastCatalog } : {}),
       ...(catalog ? { disabledModels: catalogDisabled } : {}),
     };
   }
   async function checkBeforeSave(client: AgentConfigRuntimeRpcClient, address: string, key: KeySource) {
     // An unreachable address still saves, with the reason recorded on the connection.
     const probe = await within(client.detectCustomModelProtocols({ ...key, baseUrl: normalizeModelBaseUrl(address), modelId: checkedModel }), SAVE_CHECK_MS).catch(() => null);
-    return checkedOnSave(probe && probe !== LATE && probe.success ? probe.data : null, address, checkedModel);
+    const found = probe && probe !== LATE && probe.success ? probe.data : null;
+    return { ...checkedOnSave(found, address, checkedModel), catalogModels: found?.models };
   }
   async function answerToSave<T>(work: Promise<T>, onLate?: () => void): Promise<T> {
     const answer = await within(work, SAVE_ANSWER_MS);
@@ -525,9 +573,10 @@ export function CustomModelDialog({ machine, connection, modelId, group = provid
         endpoints: CustomModelMeta['endpoints'];
         unverified?: boolean;
         unverifiedReason?: CustomModelMeta['unverifiedReason'];
+        catalogModels?: string[];
       } = { endpoints: normalized };
       if (address && confirmationRequired) {
-        const testedProbe = tested?.source === JSON.stringify(source) ? tested.probe : undefined;
+        const testedProbe = currentTest?.probe;
         if (testedProbe?.endpoints.length && checked.length) {
           endpointChoice = { endpoints: checked, unverified: false };
         } else if (testedProbe || !connection || customModelApiUrl(connection) !== address) {
@@ -536,10 +585,13 @@ export function CustomModelDialog({ machine, connection, modelId, group = provid
           endpointChoice = { endpoints: connection.endpoints, unverified: connection.unverified, unverifiedReason: connection.unverifiedReason };
         }
       } else if (address && keySource) {
-        const checkedAddress = checked.length ? { endpoints: checked } : await checkBeforeSave(client, address, keySource);
-        endpointChoice = { ...checkedAddress, unverified: Boolean(checkedAddress.unverifiedReason) };
+        if (checked.length) endpointChoice = { endpoints: checked, unverified: false };
+        else {
+          const checkedAddress = await checkBeforeSave(client, address, keySource);
+          endpointChoice = { ...checkedAddress, unverified: Boolean(checkedAddress.unverifiedReason) };
+        }
       }
-      const saving = client.saveCustomModel(buildCustomModelRequest(endpointChoice.endpoints, endpointChoice.unverified, endpointChoice.unverifiedReason));
+      const saving = client.saveCustomModel(buildCustomModelRequest(endpointChoice.endpoints, endpointChoice.unverified, endpointChoice.unverifiedReason, endpointChoice.catalogModels));
       const result = await answerToSave(saving, () => {
         // A late save can still update the list.
         void saving.then(late => { if (late.success) void customModels.refresh(machine); }, () => undefined);
@@ -548,7 +600,10 @@ export function CustomModelDialog({ machine, connection, modelId, group = provid
       // Saved: a list that is slow to reread does not hold the dialog open (it rereads on its own).
       await within(customModels.refresh(machine), SAVE_ANSWER_MS).catch(() => undefined);
       (onSaved ?? onClose)();
-    } catch (error) { setFailure(errorText(error)); }
+    } catch (error) {
+      const message = errorText(error);
+      setFailure(refusalText(message, translate) ?? message);
+    }
     finally { setBusy(false); }
   }
   const protocolRow = (() => {
@@ -624,8 +679,8 @@ export function CustomModelDialog({ machine, connection, modelId, group = provid
     const label = translate(group === 'coding-plan' ? 'customModels.plan' : 'customModels.provider');
     const docs = account?.docs ?? preset?.docsUrl;
     return <div className="gg-model-field">
-      <span className="gg-model-field-label flex items-center justify-between">{label}{docs !== undefined && <Button type="button" size="sm" variant="link" className="gg-model-provider-link" onClick={() => openExternalLinkInBrowser(docs)}>{translate(account ? 'customModels.purchasePlan' : 'customModels.docs')} ↗</Button>}</span>
-      <Combobox value={presetId} disabled={accountCreating || busy} items={[{ label: null, items: providerIds }]}
+      <span className="gg-model-field-label flex items-center justify-between">{label}{docs !== undefined && <Button type="button" size="sm" variant="link" className="gg-model-provider-link" onClick={() => openExternalLinkInBrowser(docs)}>{translate(addingPlan ? 'customModels.purchasePlan' : 'customModels.docs')} ↗</Button>}</span>
+      <Combobox value={presetId} disabled={busy} items={[{ label: null, items: providerIds }]}
         itemToStringLabel={labelOf} onValueChange={id => { if (id && id !== presetId) chooseProvider(id); }}>
         <ComboboxTrigger data-testid="custom-model-provider" aria-label={label}
           className="gg-model-select-trigger flex w-full items-center justify-between rounded-md border border-border-1 bg-transparent text-left text-sm hover:border-border-2">
@@ -645,7 +700,7 @@ export function CustomModelDialog({ machine, connection, modelId, group = provid
     </div>;
   }
   function renderModelAccount(agentId: (typeof ACCOUNT_PRESETS)[number]['agent']) {
-    return accountAgent ? <SubscriptionConnections key={agentId} agent={accountAgent} machine={machine} modelAccount={{ onClose, onBusyChange: setAccountCreating }} /> : agentsReading.state === 'error' && agentsReading.error ? <SettingsNote tone="danger" role="alert">{errorText(agentsReading.error)} <Button size="sm" variant="outline" onClick={retryOf(agentsReading)}>{translate('common.retry')}</Button></SettingsNote> : agentsReading.state === 'value' && agentsReading.value ? <SettingsNote tone="danger">{translate('customModels.accountUnavailable')}</SettingsNote> : <Unknown className="h-9 w-full" />;
+    return accountAgent ? <SubscriptionConnections key={agentId} agent={accountAgent} machine={machine} modelAccount={{ onClose, queue: authorizationQueue }} /> : agentsReading.state === 'error' && agentsReading.error ? <SettingsNote tone="danger" role="alert">{errorText(agentsReading.error)} <Button size="sm" variant="outline" onClick={retryOf(agentsReading)}>{translate('common.retry')}</Button></SettingsNote> : agentsReading.state === 'value' && agentsReading.value ? <SettingsNote tone="danger">{translate('customModels.accountUnavailable')}</SettingsNote> : <Unknown className="h-9 w-full" />;
   }
   function renderModelKey() {
     return <div className="gg-model-field">
@@ -663,7 +718,7 @@ export function CustomModelDialog({ machine, connection, modelId, group = provid
     </div>;
   }
   function renderModelSelection() {
-    return catalog ? <CustomModelCatalog list={reading} enabled={enabledModels} entries={catalogEntries} onChange={setEnabledModels}
+    return catalog ? <CustomModelCatalog list={reading} available={availableCatalog} enabled={enabledModels} entries={catalogEntries} onChange={setEnabledModels}
       allowManual={confirmationRequired || reading.kind === 'failed' || reading.kind === 'unlisted'} /> : <label className="gg-model-field gg-model-field-spaced"><span className="gg-model-field-label">{translate('customModels.modelName')}</span>
       <ModelNameField list={reading} from={listFrom} value={modelName} placeholder={translate('customModels.modelNamePlaceholder')} onChange={(name) => { setModelName(name); setTest({ kind: 'idle' }); }} />
     </label>;
@@ -759,8 +814,8 @@ export function CustomModelDialog({ machine, connection, modelId, group = provid
       </div>}
     </form>;
   }
-  return <Dialog open onOpenChange={(open) => { if (!open && !busy && !accountCreating) onClose(); }}>
-    <DialogContent className="gg-model-dialog sm:max-w-[640px]" data-testid="custom-model-dialog"
+  return <Dialog open onOpenChange={(open) => { if (!open && !busy) onClose(); }}>
+    <DialogContent className={dialogClass} data-testid="custom-model-dialog"
       initialFocus={initialFocus}>
       <DialogHeader><DialogTitle>{connection?.pendingImport ? translate('customModels.importTitle') : title}</DialogTitle></DialogHeader>
       <DialogContentArea className="gg-model-dialog-body">

@@ -1,10 +1,10 @@
+import { subscriptionModelRefFromOption } from '@gugu/session-core/models/custom-model';
 import type { CustomModelConnection, CustomModelRef, ModelProtocol } from '@gugu/session-core/models/custom-model';
 import { agentSteersActiveAcpTurn } from '@shared/core/agents/agent-payload';
 import type { ProviderPermissionModeMap } from '@gugu/session-core/acp/client';
 import type { LiveSettingCapability } from '@gugu/session-core/agents/plugins';
 import type { SessionpageSessionOptions } from '@gugu/session-core/session-record/contract';
-import { agentConfigListSchema, type AuthStatusModelState } from '@gugu/session-core/workspace-server/agent-config';
-import { ReplicaState } from '@gugu/session-wire';
+import type { AuthStatusModelState } from '@gugu/session-core/workspace-server/agent-config';
 import type { HarnessCatalogState } from '@main/core/agents/harness-model-catalog';
 import type { PlatformCatalogModel, PlatformModelCatalogResolver } from '@main/core/agents/platform-model-catalog-hook';
 import { log } from '@main/lib/logger';
@@ -18,6 +18,7 @@ export type SessionModelMenu = {
   providerId?: string;
   customModels?: CustomModelConnection[];
   customModel?: CustomModelRef;
+  subscriptionModel?: string;
   modelProtocols?: readonly ModelProtocol[];
   customModelCapability?: { modelOptional?: true; convertFrom?: readonly import('@gugu/session-core/models/custom-model').ModelProtocol[] };
   steers?: boolean;
@@ -62,7 +63,7 @@ export async function readSessionModelMenu(sessionId: string, providerId: string
       import('@main/core/agents/controller'),
     ]);
   const selection = await sessionPlatformModel(sessionId);
-  const readOwnCatalog = selection !== null || includeOwnModelCatalog === true;
+  const readOwnCatalog = providerId === 'codex' || selection !== null || includeOwnModelCatalog === true;
   const [agents, platformModels, ownCatalog, ownAuth] = await Promise.all([
     agentsController.list(),
     readPlatformModels(getPlatformModelCatalogResolver(), providerId),
@@ -74,9 +75,10 @@ export async function readSessionModelMenu(sessionId: string, providerId: string
   const liveSetting = agent?.capabilities.acp.liveSettings?.model;
   const [{ listCustomModels }, { db }, { sessions }, { eq }, { customModelRefFromOption }] = await Promise.all([import('@main/core/agents/custom-models'), import('@main/db/client'), import('@main/db/schema'), import('drizzle-orm'), import('@gugu/session-core/models/custom-model')]);
   const records = await listCustomModels();
-  const customModel = customModelRefFromOption(db.select({ config: sessions.config }).from(sessions).where(eq(sessions.id, sessionId)).get()?.config?.model);
+  const model = db.select({ config: sessions.config }).from(sessions).where(eq(sessions.id, sessionId)).get()?.config?.model;
+  const customModel = customModelRefFromOption(model);
   return {
-    providerId, customModels: records, ...(customModel ? { customModel } : {}), modelProtocols: agent?.capabilities.modelProtocols,
+    providerId, customModels: records, ...(subscriptionModelRefFromOption(model) ? { subscriptionModel: model } : {}), ...(customModel ? { customModel } : {}), modelProtocols: agent?.capabilities.modelProtocols,
     customModelCapability: agent?.capabilities.customModel,
     ...(selection !== undefined ? { conversationSelection: selection } : {}),
     agentName: agent?.name ?? providerId,
@@ -90,15 +92,8 @@ export async function readSessionModelMenu(sessionId: string, providerId: string
 
 /** 只读 worker 已发布的那一格,❌ 不探(同桌面 `useAgentAuthStatus` 的 probe:false)。 */
 async function readOwnAuth(providerId: string): Promise<AuthStatusModelState | null> {
-  const { getAgentConfigRuntimeClient } = await import('@main/core/agent-config/runtime-process/host');
-  const client = await getAgentConfigRuntimeClient();
-  const agents = new ReplicaState(client.agents.state(undefined, 'list'), { schema: agentConfigListSchema });
-  try {
-    await agents.ready;
-    return agents.current()[providerId]?.auth ?? null;
-  } finally {
-    agents.dispose();
-  }
+  const { readPublishedAgentConfig } = await import('@main/core/agent-config/runtime-process/host');
+  return (await readPublishedAgentConfig(providerId))?.auth ?? null;
 }
 
 async function readPlatformModels(

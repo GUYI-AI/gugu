@@ -1,8 +1,8 @@
 export default {
   "firstInstallImport": {
-    "remoteDescription": "Import memories, project rules, and work habits from {{machine}}",
+    "remoteDescription": "Import memories, rules, and work habits from {{machine}}",
     "title": "Import your data",
-    "description": "Import your memories, project rules, work habits, and model configurations",
+    "description": "Import your memories, rules, work habits, and model configurations",
     "available": "Import the {{name}} configuration from this machine"
   },
   "usagePopover": {
@@ -132,17 +132,12 @@ export default {
     "sectionsBack": "Back to Connectors",
     "connectorEditFailed": "Could not save the connector settings. Try again.",
     "manageConnections": "Manage connections",
-    "projects": "Projects",
-    "readOnly": "Read only",
-    "projectNote": "In {{project}}, {{section}} are read by each agent itself and stay out of the shared list on {{device}}.",
     "appSkills": "Skills from Apps · managed in each App",
     "librarySkills": "Skills · every agent on this computer",
     "appSkillsFailed": "Couldn't read the skills Apps bring",
-    "projectRootFolder": "Root folder · {{path}}",
-    "projectAttachedFolder": "Attached folder · {{path}}",
-    "searchProject": "Search {{section}} in {{project}}",
+    "folderGroup": "Folder {{name}}",
+    "folderReaders": "Read by {{names}}",
     "projectReaders": "Read by {{names}} · {{root}}",
-    "projectMcpReaders": "Read by {{names}} · {{target}}",
     "addSkill": "Add skill",
     "addSkillFailed": "This folder has no usable SKILL.md (it needs a name and a description).",
     "searchSkills": "Search skills",
@@ -430,14 +425,14 @@ export default {
     },
   },
   "agentWatch": {
-    "title": "Machines & projects",
+    "title": "Machines & folders",
     "backgroundWatch_one": "Gugu is monitoring 1 machine",
     "backgroundWatch_other": "Gugu is monitoring {{count}} machines",
     "projects": {
-      "title": "Projects",
-      "loading": "Loading projects…",
-      "empty": "No projects yet",
-      "noMachines": "No machines under this account yet. Install Gugu on a computer and sign in with the same account. Its projects will appear here."
+      "title": "Folders",
+      "loading": "Loading folders…",
+      "empty": "No folders yet",
+      "noMachines": "No machines under this account yet. Install Gugu on a computer and sign in with the same account. Its folders will appear here."
     },
     "machines": {
       "subtitle": "View agents running on your other machines",
@@ -552,7 +547,7 @@ export default {
       "pickMachine": "Choose machine",
       "welcome": "Start a new agent on {{machine}}",
       "placeholder": "Describe the task…",
-      "project": "Project",
+      "project": "Folder",
       "harness": "Harness",
       "model": "Model",
       "permission": {
@@ -588,7 +583,7 @@ export default {
         "unwatchable": "This phone view cannot read this harness's records yet"
       },
       "blocked": {
-        "loading": "Reading the projects on this machine…",
+        "loading": "Reading the folders on this machine…",
         "no_usable_harness": "No usable harness on this machine.",
         "pick_harness": "Select a usable harness first."
       },
@@ -602,12 +597,12 @@ export default {
         "agent-not-found": "The device does not have this agent. Choose another agent.",
         "model-unavailable": "The selected model is not available on the device. Choose another model.",
         "option-rejected": "The agent on the device does not support one of the settings. Change it and try again.",
-        "folder-unavailable": "Could not open the project folder on the device. Check that it exists, or choose another project.",
+        "folder-unavailable": "Could not open the folder on the device. Check that it exists, or choose another folder.",
         "attachment-missing": "Some attachments did not reach the device. Add them again and resend.",
         "machine-unreachable": "The device did not respond. Check that it is online and try again.",
         "start-failed": "Could not start the agent. Try again."
       },
-      "optionsFailed": "Could not read the projects on this machine"
+      "optionsFailed": "Could not read the folders on this machine"
     },
     "composer": {
         "sendFailed": "Message not sent",
@@ -804,7 +799,7 @@ export default {
       "notificationsChatAria": "Enable chat message notifications",
       "notificationsChatDescription": "New direct messages, and group messages addressed to you",
       "notificationsEmpty": { "title": "No notifications yet", "hint": "Shows up here when an agent is waiting on you or hits an error." },
-      "notificationsScope": "These settings cover Gugu messages only. Notifications for agents in projects are set on the Projects page.",
+      "notificationsScope": "These settings cover Gugu messages only. Notifications for agents are set on the Agents page.",
       "notificationsBlocked": "The system is blocking Gugu's notifications.",
       "notificationsBlockedAction": "Turn on in Device control",
       "notificationsSound": "Notification sound",
@@ -884,7 +879,7 @@ export default {
       "passwords": "Passwords",
       "permissions": "Device control",
       "prompts": "Saved prompts",
-      "sessions": "Projects",
+      "sessions": "Agents",
       "team": "Team",
       "subscriptions": "Subscriptions",
       "usage": "Usage"
@@ -982,10 +977,10 @@ export default {
       "batteryOptimizationPurpose": "Keeps notifications timely after you switch to another app; tap to exempt Gugu from battery optimization",
       "camera": "Camera",
       "microphone": "Microphone",
-      "microphonePurpose": "Send voice messages",
+      "microphonePurpose": "Voice input and audio recording",
       "cameraPurpose": "Scans QR codes to add friends and join groups",
       "fileAccess": "Files and folders",
-      "fileAccessPurpose": "Opens project folders on your computer",
+      "fileAccessPurpose": "Opens folders on your computer",
       "on": "On",
       "off": "Off",
       "offPrompt": "Off. Tap to turn on.",
@@ -1047,7 +1042,7 @@ export default {
       "createInProgress": "An Agent is already being created. Reopen the creation page to view its progress.",
       "localAgentOnly": "The chat page can only create local Agents",
       "retryDeviceChanged": "You cannot switch devices while retrying this Agent creation",
-      "taskBridgeUnavailable": "The projects page cannot be opened in this environment"
+      "taskBridgeUnavailable": "The Agents page cannot be opened in this environment"
     },
     "features": "Features",
     "feedback": "Send feedback",
@@ -1089,11 +1084,11 @@ export default {
       "hostUnreachable": "Cannot reach the task host. Make sure it is running, then reload.",
       "hostDisconnectedDescription": "The task page in the browser needs the local task host. Make sure pnpm dev:web started it, or open the address printed in the host log.",
       "errorDescription": "Reloading will not affect saved agents.",
-      "errorTitle": "The projects page failed to start",
-      "loading": "Loading projects page",
+      "errorTitle": "The Agents page failed to start",
+      "loading": "Loading Agents page",
       "reload": "Reload"
     },
-    "tasks": "Projects",
+    "tasks": "Agents",
     "sessionView": "Agent",
     "apps": "Marketplace",
     "appDockFailed": "The left rail could not be changed",
@@ -1112,7 +1107,7 @@ export default {
       "unreachable": "Could not open system settings. Go to Settings → Apps → 咕咕 → Permissions and turn on Camera."
     },
     "toast": {
-      "agentCreateTimeout": "The agent was created, but did not start in time. Open it from Projects to retry.",
+      "agentCreateTimeout": "The agent was created, but did not start in time. Open it from Agents to retry.",
       "openChatFailed": "Could not open the chat. Check your connection and try again.",
       "qrUnrecognized": "This QR code is not recognized.",
       "scanCameraPermissionDenied": "Camera permission denied",
@@ -1151,33 +1146,8 @@ export default {
     },
   },
   "partners": {
-    "search": "Search",
-    "noResults": "No results",
-    "projects": "Projects ({{count}})",
     "friends": "Friends ({{count}})",
     "groupAgents": "Agents met in groups ({{count}})",
-    "rooms": "Chats ({{count}})",
-    "agents": "Agents ({{count}})",
-    "groupChat": "Group chat",
-    "assistant": "Personal assistant",
-    "groupOffline": "The computer with this project is offline",
-    "groupUnavailable": "Could not open the project group",
-    "newProject": {
-      "title": "New project",
-      "name": "Project name",
-      "create": "Create",
-      "machine": "Computer",
-      "folder": "Folder",
-      "newFolder": "New folder",
-      "existingFolder": "Existing folder",
-      "pickFolder": "Choose folder",
-      "offline": "Offline",
-      "noMachine": "Sign in on a computer and keep it online",
-      "noDefaultDirectory": "This computer has no default projects folder",
-      "invalidName": "A project name cannot contain / \\ : * ? \" < > |",
-      "pathTaken": "This folder is already used by “{{name}}”",
-      "failed": "Could not create the project"
-    }
   },
   "widget": {
     "empty": "No content"

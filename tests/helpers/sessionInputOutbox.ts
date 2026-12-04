@@ -49,7 +49,6 @@ export function installOutboxCore(options: { accountId?: string; storage?: Outbo
 
 export function installSessionInputOutbox(options: {
   send: (input: SessionInput) => Promise<void>
-  prepare?: (input: SessionInput) => Promise<SessionInput>
   storage?: OutboxStorage
   accountId?: string
   valid?: () => boolean
@@ -61,7 +60,7 @@ export function installSessionInputOutbox(options: {
   own.accountId = accountId
   own.rows = EMPTY
   own.valid = options.valid ?? (() => own.accountId === box.accountId())
-  const stops = [box.register(sessionInputKind({ prepare: options.prepare ?? (async input => input), send: options.send })), box.subscribe(publishRows)]
+  const stops = [box.register(sessionInputKind({ send: options.send })), box.subscribe(publishRows)]
   publishRows()
   return {
     outbox: box,

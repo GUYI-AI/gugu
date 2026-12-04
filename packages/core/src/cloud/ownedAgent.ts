@@ -64,7 +64,7 @@ export async function provisionOwnedAgent(
   }
 }
 
-// #5331 会话页会话启动:铸身份 + 名字唯一性 + 进项目群 = **一次**往返(identity.provision_taskpage_agent)。
+// #5331 会话页会话启动:铸身份 + 名字唯一性 = **一次**往返(identity.provision_taskpage_agent)。
 // 老链是查名字面 → 铸身份 → 查群 → 加座位/建群四发串行;owner 机器上每发 0.44 s、冷连接 1.4 s。
 export interface ProvisionSessionpageAgentOneTripInput {
   supabaseUrl: string
@@ -84,12 +84,6 @@ export interface ProvisionSessionpageAgentOneTripInput {
   agentType: AgentType
   deviceId: string
   localPath?: string | null
-  /** 有项目才给:群名(= 项目名)。null ⇒ 不碰任何群。 */
-  groupName?: string | null
-  /** 映射里记着的项目群 id('' / null = 没有)。服务端核它还在不在、归档没有。 */
-  priorGroupChatId?: string | null
-  /** 要建新群时用的 id(客户端预生成,建没建看返回值)。 */
-  newGroupChatId?: string | null
   fetchImpl?: (url: string, init: RequestInit) => Promise<Response>
 }
 
@@ -131,9 +125,10 @@ export async function provisionSessionpageAgentOneTrip(
       p_agent_type: input.agentType,
       p_device_id: input.deviceId,
       p_local_path: input.localPath ?? null,
-      p_group_chat_id: input.priorGroupChatId || null,
-      p_new_group_id: input.newGroupChatId || null,
-      p_group_name: input.groupName ?? null
+      // The client never asks this RPC for a group; the agent joins its birth chat through ordinary admission.
+      p_group_chat_id: null,
+      p_new_group_id: null,
+      p_group_name: null
     })
   })
   if (!response.ok) {

@@ -144,7 +144,6 @@
   color: var(--muted-fg);
   font-size: var(--font-body);
 }
-.gg-partners[data-testid='phone-new-project'] .gg-partners-navrow-label { flex: 0 0 auto; }
 
 .gg-partners .gg-partners-navrow:disabled {
   cursor: default;

@@ -4,7 +4,7 @@ import { customComposerOptions, ownModelTag } from './custom-model-options';
 import { useAgentAuthStatus } from '@renderer/lib/stores/use-agent-auth-status';
 import { subscriptionPlan } from '@renderer/features/settings/subscriptions/subscription-queries';
 import { subscriptionPlans } from '@gugu/session-core/models/provider-presets';
-import { customModelOptionId, nativeModelMenuOptions, runtimeModelId, type CustomModelConnection, type CustomModelRef } from '@gugu/session-core/models/custom-model';
+import { customModelOptionId, nativeModelMenuOptions, runtimeModelId, subscriptionModelRefFromOption, type CustomModelConnection, type CustomModelRef } from '@gugu/session-core/models/custom-model';
 import { useMemo } from 'react';
 import { vendorName } from '@/i18n/vendorName';
 import type { ComposerModelOption } from '@gugu/session-ui/react/components';
@@ -53,7 +53,7 @@ export function useComposerModelOptions(
   const credentialKind = auth?.status.kind === 'authenticated' ? auth.status.credentialKind : undefined;
   // The tier (「ChatGPT Plus」) comes from the plan reading the Subscriptions page keeps (cached, 30 s fresh): read only
   // for a harness sold as a plan sign-in (ChatGPT / Claude) while it is signed in.
-  const readsPlan = !!providerId && !!subscriptionPlans[providerId] && auth?.status.kind === 'authenticated';
+  const readsPlan = !!providerId && providerId !== 'codex' && !!subscriptionPlans[providerId] && auth?.status.kind === 'authenticated';
   const plan = useReplica(subscriptionPlan, readsPlan && providerId ? [machine, providerId] : null);
   const ownTag = ownModelTag(providerId, { credentialKind, plan: plan.state === 'value' ? plan.value : undefined });
 
@@ -61,7 +61,7 @@ export function useComposerModelOptions(
     () => {
       if (agentName === null) return undefined;
       const options = assembleComposerModelOptions(harnessOptions, platformModels, agentName, translate, currentPlatformModelId, ownTag,
-        records && { connections: records, agent, repairMachine: platform.capabilities.modelSettings ? machine : undefined, currentOptionId });
+        { connections: records, providerId, agent, repairMachine: platform.capabilities.modelSettings ? machine : undefined, currentOptionId });
       if (providerId && (!records || error)) {
         return { ...options, 'custom-models-status': {
           name: translate(error ? 'customModels.listFailed' : 'customModels.loading'),
@@ -90,19 +90,30 @@ export function assembleComposerModelOptions(
   /** 用户自己那档的标签(`ownModelTag`)。不给 = 不贴。 */
   ownTag?: string | null,
   custom?: {
-    connections: readonly CustomModelConnection[];
+    connections?: readonly CustomModelConnection[];
     agent: Parameters<typeof customComposerOptions>[1];
+    providerId?: string | null;
     repairMachine?: string | null;
     currentOptionId?: string | null;
   }
 ): Record<string, ComposerModelOption> | null {
+  const providerId = custom?.providerId ?? custom?.agent?.id;
+  const connections = custom?.connections ?? [];
+  const visibleHarness = custom ? nativeModelMenuOptions(providerId, connections, harnessOptions) : harnessOptions;
+  const optionsWithSubscriptions = visibleHarness ?? (harnessOptions && Object.fromEntries(
+    Object.entries(harnessOptions).flatMap(([id, option]) => {
+      const account = subscriptionModelRefFromOption(id);
+      if (!account) return [];
+      return [[id, { ...option, tag: option.tag ?? ownModelTag('codex') }]];
+    })
+  ));
   const base = composerModelOptions(
-    custom ? nativeModelMenuOptions(custom.agent?.id, custom.connections, harnessOptions) : harnessOptions,
+    optionsWithSubscriptions,
     platformModels,
     { ownTierLabel: composerTierLabel('own', agentName, translate), icon: modelProviderIcon, providerName: vendorName, ownTag },
     currentPlatformModelId
   );
-  const options = { ...base, ...(custom && customComposerOptions(custom.connections, custom.agent, translate, custom.repairMachine)) };
+  const options = { ...base, ...(custom?.agent && customComposerOptions(connections, custom.agent, translate, custom.repairMachine)) };
   const current = custom?.currentOptionId;
   // A running selection remains named in the trigger even when Settings no longer offers it.
   if (current && !options[current]) options[current] = { ...harnessOptions?.[current],

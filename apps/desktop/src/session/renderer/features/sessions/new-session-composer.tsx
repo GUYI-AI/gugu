@@ -23,13 +23,13 @@ import { Button } from '@/components/ui/Button';
 import { cn } from '@/lib/cn';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 
-// 新建页与项目首页、会话页共用底部 composer。Project context is optional in the UI.
+// 新建页与群页、会话页共用底部 composer。Project context is optional in the UI.
 // The current session-page task model still requires a
 // projectId internally, so an unscoped task runs in an isolated app-owned git directory; choosing a
 // project replaces that internal context with the selected repository. Projectless sends stay in
 // the global Tasks section; selected-project sends stay under that project.
 
-// Exported so the project home and the chat's task dispatch reuse this exact createSession input and submission path;
+// Exported so the group page and the chat's task dispatch reuse this exact createSession input and submission path;
 // the context tray controls are shared too (composer-context-tray.tsx). 新建页在这份共享 composer 上加标题。
 export const NewSessionComposer = observer(function NewSessionComposer(props: Omit<NewSessionComposerProps, 'sessionSettings'>) {
   const { settings, reload } = useSessionSettings();
@@ -49,7 +49,7 @@ const NewSessionComposerReady = observer(function NewSessionComposerReady({
   isContextPending,
   birthChatId,
   agentCardChatId,
-  joinsProjectGroup = false,
+  birthFolder,
   onSessionCreated,
   machine = null,
   draftKey,
@@ -74,8 +74,8 @@ const NewSessionComposerReady = observer(function NewSessionComposerReady({
   birthChatId?: string;
   /** gugu-dev#181 派任务:首句落成这个对话里的一张 Agent 卡,人留在原处;没有 = 建完打开它(见 useCreateSessionCallback)。 */
   agentCardChatId?: string;
-  /** Project provisioning joins the Agent to the project’s group. */
-  joinsProjectGroup?: boolean;
+  /** Explicitly selected folder to mount after admission. */
+  birthFolder?: import('@shared/core/sessions/create-session').BirthGroup['folder'];
   onSessionCreated?: (result: { projectId: string; sessionId: string }) => void;
   /**
    * #6264 所选机器是另一台(一套工作台:项目就是那台机器上的项目,建会话走同一条路);
@@ -92,7 +92,7 @@ const NewSessionComposerReady = observer(function NewSessionComposerReady({
   /** 这一框是「新任务 / 定时任务」:框换色、标签进框(gugu-dev#181)。 */
   verb?: ComposerVerbLook;
   /**
-   * #7341 这个项目里从哪个文件夹开工(项目首页的文件夹卡 / 托盘上选的那一个)。
+   * #7341 这个项目里从哪个文件夹开工(群页的文件夹卡 / 托盘上选的那一个)。
    * 缺省 = 项目根目录。只能是这个项目的文件夹 —— 不是的,主进程建会话时拒掉(fail loud)。
    */
   workspaceId?: string | null;
@@ -107,7 +107,7 @@ const NewSessionComposerReady = observer(function NewSessionComposerReady({
   const { translate } = useSessionMessages();
   const { navigate } = useNavigate();
   const repositoryWorkspaceId = (projectId ? asMounted(getProjectStore(projectId)) : undefined)?.data.repositoryWorkspaceId ?? null;
-  // Repository store warms lazily; touching it keeps parity with the project home / modal.
+  // Repository store warms lazily; touching it keeps parity with the group page / modal.
   if (projectId) void getGitRepositoryStore(projectId);
 
   const state = useCreateSessionState(
@@ -147,6 +147,7 @@ const NewSessionComposerReady = observer(function NewSessionComposerReady({
       onSessionCreated?.(result);
     },
     birthChatId,
+    birthFolder,
     agentCardChatId,
     beforeCreate: remoteInstall.beforeCreate,
   });
@@ -185,7 +186,6 @@ const NewSessionComposerReady = observer(function NewSessionComposerReady({
       >
           <SessionField
             placeholder={placeholder ?? translate('composer.messagePlaceholder')}
-            showAgentCardGroupHint={Boolean(agentCardChatId && (birthChatId || joinsProjectGroup))}
             verb={verb}
             // Permission profiles are capability-backed and apply to both task and message-page
             // creation. The surface only changes where the created session lands; it must not

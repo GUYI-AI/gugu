@@ -118,7 +118,6 @@ import '@main/core/search/workspace-file-index-service' // load order only: used
 import '@main/core/browser/browser-partition-cleanup' // load order only: used by ./boot-services
 import '@main/core/projects/settings/project-settings-service' // load order only: used by ./boot-services
 import { getProjectById, getProjects } from '@main/core/projects/operations/getProjects'
-import { machineLocalProjectsOf } from '@main/core/projects/project-public-id'
 import '@main/core/projects/operations/resolve-agent-session-project' // load order only: used by ./agent-session-start
 import '@main/core/projects/operations/session-directory-workspace' // load order only: used by ./agent-session-start
 import '@main/core/projects/operations/assistant-project-cleanup' // load order only: used by ./boot-database
@@ -151,7 +150,6 @@ import '@gugu/session-core/agents/plugins' // load order only: used by ./agent-s
 import '@gugu/session-plugins/agents' // load order only: used by ./core/sessions/host-session-capabilities
 import {
   localSessionIds,
-  assertOutboundProjectIds,
   runRemoteSessionAction,
   runSessionAction,
   sessionCallerFacts,
@@ -201,14 +199,6 @@ import { setLogFileOwner } from '@main/lib/file-logger'
 import '@main/core/sessions/session-message-router' // load order only: used by ./boot-database
 import { sessionProcess } from '@main/core/sessions/session-process'
 export { sessionProcess }
-// #7341 第二步 项目跨设备:`projects.*` 的项目群四件事由宿主接上实现(对照 / 登录态 / 云端都在宿主那边);
-// 宿主那份对照的唯一写口每写一次就经这里让渲染层重读。
-export {
-  notifyProjectGroupBindingChanged,
-  setProjectGroupHost,
-  type ProjectGroupHost,
-  type ProjectGroupSubject,
-} from '@main/core/projects/project-group-host'
 export {
   localSessionIds,
   setOtherMachines,
@@ -218,7 +208,6 @@ export {
   adoptLegacySessionNames,
   runRemoteSessionAction,
   runSessionAction,
-  assertOutboundProjectIds,
   sessionCallerFacts,
   type SessionAction,
   type SessionCallerContext,
@@ -553,18 +542,7 @@ export async function exportEmdashRawAcpLog(sessionId: string): Promise<string> 
   return result.data
 }
 
-/**
- * @@@sessionpage TASKPAGE-FUSION — a project's display name, for the gugu host to name the chat group it
- * mirrors that project onto (session-page spec ⑨「项目 = 群」). Read-only projection at the module boundary so
- * the host never deep-imports the session backend's projects/DB layer (owner #43). Returns null for an unknown id; the
- * host falls back to an id-derived name rather than failing a session start over a cosmetic lookup.
- */
-export async function emdashProjectName(projectId: string): Promise<string | null> {
-  const project = await getProjectById(projectId)
-  return project?.name ?? null
-}
-/** This device's project for a chat, as the account records it (device_projects): the same pick an agent's project:<chat> gets. */
-export async function emdashProjectOfGroup(chatId: string): Promise<string | undefined> { return (await machineLocalProjectsOf(chatId))[0] }
+export async function emdashProjectRoot(projectId: string): Promise<string | null> { return (await getProjectById(projectId))?.path ?? null }
 export { sessionBirthGroup as emdashBirthGroup } from '@main/core/sessions/session-birth-group';
 
 export {

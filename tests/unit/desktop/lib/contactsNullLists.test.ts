@@ -71,6 +71,14 @@ it('still returns owned agents when the friendships query returns a null JSON bo
   expect(fetchLists).toHaveBeenCalledTimes(4)
 })
 
+it('keeps the owned agent working directory when the profile has no engine metadata', async () => {
+  const placedAgent = { ...agent, device_id: 'machine', local_path: '/work/owned-agent' }
+  respondWithNull('active_friendships', { active_users: [placedAgent], contact_overrides: [], agent_profiles: [] })
+  await expect(contactsService.getContacts(ownerId)).resolves.toEqual([
+    { ...placedAgent, alias: null, project_path: '/work/owned-agent' },
+  ])
+})
+
 it('still returns contacts without aliases when the overrides query returns a null JSON body', async () => {
   respondWithNull('contact_overrides', { active_friendships: [], active_users: [agent], agent_profiles: [] })
   await expect(contactsService.getContacts(ownerId)).resolves.toEqual([{ ...agent, alias: null }])

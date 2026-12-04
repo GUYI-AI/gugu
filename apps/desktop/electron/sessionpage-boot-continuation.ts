@@ -1,6 +1,6 @@
 // What runs once the session page backend has booted, split out of main.ts: the boot OK line, the server's account
 // socket and remote tunnel, the direct terminal resolver, pending links, the extension catalog and bridges, the
-// library bridges, the reap trigger, the device projects publisher, the agent status feed and the boot reap passes.
+// library bridges, the reap trigger, the agent status feed and the boot reap passes.
 // main.ts still writes `await emdashBoot.then(createSessionpageBootContinuation(deps), <onRejected>)` at the same
 // place; deps is built when `.then` is called, so every main.ts let is read through a getter when the body runs.
 import { app, type ipcMain } from 'electron'
@@ -10,7 +10,6 @@ import { PROJECT_FILE_STREAM } from './projectFileHost'
 import { workingCopyStreams } from './sessionpage/host-api/app-host'
 import { loadContextThreshold } from './sessionpage/host-api/platform-models'
 import { givesAgentTools } from '@shared/extensions/app-places'
-import { makeIdentityClient } from './supabase'
 import { applyOwnerTimeZoneContext } from './server/owner-timezone'
 import type { createAccountResumeHandler } from './server/account-resume-wiring'
 import { createDeviceLinkHost } from './server/device-link-host'
@@ -18,7 +17,6 @@ import { noteTunnelActivity } from '@gugu/core/cloud/remoteTunnel'
 import type { TunnelMachines } from './server/tunnel-machines'
 import { agentStatusFeed } from './sessionpage/agent-status-feed'
 import { refreshAgentNamingFacts } from './sessionpage/emdash-agent-provisioning'
-import { forgetProjectGroupId } from './sessionpage/sessionpage-project-groups'
 import {
   setSessionAppBridge,
   setSessionLibraryMcpBridge,
@@ -35,8 +33,6 @@ import type { createAccountAuth } from './foundation/account'
 import { callServerUpdate } from './server/server-updater'
 import { guguKeyDir } from './server/ssh-key-install'
 import { createDirectTerminalResolver, createMachineKeyInstaller, type SshMachineStore } from './server/ssh-machines'
-import { createDeviceProjectsPublisher, type DeviceProjectsPublisher } from '@gugu/core/cloud/deviceProjectsPublisher'
-import type { DeviceProjectsRpcClient } from '@gugu/core/cloud/deviceProjects'
 import type { createDesktopFileAccess } from './desktopFileAccess'
 
 type EmdashBridgeModule = typeof import('./sessionpage/emdash-main-bridge')
@@ -73,11 +69,6 @@ interface SessionpageBootContinuationDeps {
   getAppGatewayHost: () => AppGatewayHost
   /** The whenReady callback's `const runSessionpageReap`. */
   runSessionpageReap: (reason: string) => void
-  /** main.ts `let deviceProjectsPublisher`: created here when still empty, then read where the old code read it. */
-  deviceProjectsPublisher: () => DeviceProjectsPublisher | null
-  setDeviceProjectsPublisher: (publisher: DeviceProjectsPublisher) => void
-  /** main.ts `const localDeviceId`. */
-  localDeviceId: () => Promise<string | null>
   /** main.ts `const sessionpageActivityLogger`. */
   sessionpageActivityLogger: ReturnType<typeof createLogger>
   /** The whenReady callback's `const bootOwnerWithin`. */
@@ -92,7 +83,7 @@ export function createSessionpageBootContinuation(deps: SessionpageBootContinuat
     sessionpageAgentRehydration, SERVER_MODE, emdash, remoteShellHandlers, desktopFiles, createPrimaryDeviceRpcHandlers,
     resumeAccountMessaging, recordDeviceSleep, ensureServerTunnelEndpoint, sshMachineStore, desktopAuthProvider,
     tunnelMachines, flushPendingGuguLinks, GUGU_LINK_SCHEME, appCallerSessionContext, authProvider,
-    getAppGatewayHost, runSessionpageReap, deviceProjectsPublisher, setDeviceProjectsPublisher, localDeviceId,
+    getAppGatewayHost, runSessionpageReap,
     sessionpageActivityLogger, bootOwnerWithin, getSessionpageAuth,
   } = deps
   // @@@2302 正向信号:产物启动冒烟(scripts/appimage-boot-smoke.sh)靠这一行断言「会话页
@@ -269,27 +260,6 @@ export function createSessionpageBootContinuation(deps: SessionpageBootContinuat
     // unhandledRejection —— 会话页后端直接起不来(e2e 的 launchApp 阶段现形,dev 的 vite 产物顺序
     // 不同所以只在生产打包里暴露)。
     emdash.onEmdashSessionpageReapTrigger(runSessionpageReap)
-    // #113 这台机器的项目记到账号上(桌面与 server 同一份):现在记一次,之后一变就再记。订阅同上要在 boot 之后。
-    if (deviceProjectsPublisher() == null) setDeviceProjectsPublisher(createDeviceProjectsPublisher({
-      getAuth: () => desktopAuthProvider().getAuth(),
-      deviceId: () => localDeviceId(),
-      client: (accessToken) => makeIdentityClient(accessToken) as unknown as DeviceProjectsRpcClient,
-      records: () => emdash.listDeviceProjectRecords(),
-      dropBindings: async (ownerUserId, localProjectIds) => {
-        for (const projectId of localProjectIds) await forgetProjectGroupId(projectId, ownerUserId)
-      },
-      warn: (message, fields) => createLogger('device-projects').warn(fields, message),
-      onPublished: () => {
-        emdash.projectFoldersPublished()
-        emdash.deviceProjectsPublished()
-      },
-    }))
-    try {
-      emdash.onDeviceProjectsMaybeChanged(() => deviceProjectsPublisher()?.notify())
-    } catch (error) {
-      createLogger('device-projects').error({ err: error }, '订不上项目变化:账号上这台机器的项目只在开机与登录时更新')
-    }
-    deviceProjectsPublisher()!.notify()
     // #4008 —— 把会话页会话的 agent 状态接成咕咕侧的运行事实:「它在不在干活」是**读**会话页的状态,
     // 不再从「有没有一条投递命令正在执行」反推 —— 用户在会话页自己敲的回合、agent 之间的接力、以及
     // 一注入就返回的 transport,在咕咕的单聊/列表/群里都如实显示运行中。

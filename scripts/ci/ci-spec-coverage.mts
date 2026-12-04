@@ -437,8 +437,7 @@ function resolvedEnvironment(assignment: Record<string, unknown>, label: string,
 // Arbitrary job/step conditions remain rejected so a new spec cannot silently disappear from the
 // required test graph. A job that runs the same classifier as its own second step (selfClassifies) may guard
 // its later steps on that step's outputs instead of waiting for `changes`.
-type UnitRoute = 'unit-hosted' | 'unit-mac'
-type ClassifierGuard = 'tests' | 'full' | 'browser' | UnitRoute | 'db' | 'contract'
+type ClassifierGuard = 'tests' | 'full' | 'browser' | 'db' | 'contract'
 const MANUAL_BROWSER_STEP = "github.event_name == 'workflow_dispatch'"
 
 function classifierGuard(workflow: Parsed, job: Parsed, condition = job.if): ClassifierGuard | undefined {
@@ -453,8 +452,6 @@ function classifierGuard(workflow: Parsed, job: Parsed, condition = job.if): Cla
   if (condition === "needs.changes.outputs.db == 'true'") return 'db'
   if (condition === "needs.changes.outputs.contract == 'true'") return 'contract'
   if (condition === "needs.changes.outputs.browser == 'true'") return 'browser'
-  if (condition === "needs.changes.outputs.unit-hosted == 'true'") return 'unit-hosted'
-  if (condition === "needs.changes.outputs.unit-mac == 'true'") return 'unit-mac'
   return undefined
 }
 
@@ -469,7 +466,6 @@ export function collectAutomaticRunnerCommands({
   baseRef = 'dev',
   eventAction = 'synchronize',
   event = 'pull_request',
-  unitRoute = 'unit-hosted',
 }: {
   workflows: WorkflowEntry[]
   changedPaths: string[]
@@ -477,7 +473,6 @@ export function collectAutomaticRunnerCommands({
   baseRef?: string
   eventAction?: string
   event?: 'pull_request' | 'workflow_dispatch'
-  unitRoute?: UnitRoute
 }): RunnerCommand[] {
   const commands: RunnerCommand[] = []
   const dispatch = event === 'workflow_dispatch'
@@ -485,7 +480,6 @@ export function collectAutomaticRunnerCommands({
   // `db` and `contract` are lower bounds from the paths alone (the classifier may also set them from file content).
   const dbDue = dispatch || dbRunDue(changedPaths)
   const contractDue = dispatch || contractRunDue(changedPaths)
-  const alternateUnitRoute = unitRoute === 'unit-hosted' ? 'unit-mac' : 'unit-hosted'
   const visit = (
     entry: WorkflowEntry,
     prefix = '',
@@ -509,7 +503,7 @@ export function collectAutomaticRunnerCommands({
           (triggers && typeof triggers === 'object' && Object.hasOwn(triggers, 'workflow_call'))
         if (!callable) throw new Error(`${job.uses} is not callable`)
         const needs = typeof job.needs === 'string' ? [job.needs] : (job.needs ?? [])
-        const binding = /^\$\{\{ needs\.changes\.outputs\.(tests|full|unit-hosted|unit-mac|db|contract) \}\}$/.exec(String(job.with?.['tests-required']))
+        const binding = /^\$\{\{ needs\.changes\.outputs\.(tests|full|db|contract) \}\}$/.exec(String(job.with?.['tests-required']))
         const childInput = binding && needs.includes('changes') && hasVerifiedDocsClassifier(entry.workflow)
           ? binding[1] as ClassifierGuard
           : undefined
@@ -535,7 +529,6 @@ export function collectAutomaticRunnerCommands({
         if ((jobGuard === 'db' || stepGuard === 'db') && !dbDue) continue
         if ((jobGuard === 'contract' || stepGuard === 'contract') && !contractDue) continue
         if ((jobGuard === 'browser' || stepGuard === 'browser') && !dispatch) continue
-        if (jobGuard === alternateUnitRoute || stepGuard === alternateUnitRoute) continue
         const workingDirectory =
           step['working-directory'] ??
           job.defaults?.run?.['working-directory'] ??
@@ -814,18 +807,11 @@ export function auditChangedSpecExecution({
 }): ChangedSpecExecutionResult {
   const candidates = changedPaths.filter(isChangedExecutionCandidate).sort()
   if (candidates.length === 0) return { candidates, commands: [], executed: [], gaps: [] }
-  const routes: UnitRoute[] = workflows.some((entry) => entry.path === '.github/workflows/ci.yml'
-    && entry.workflow.jobs?.['unit-mac'])
-    ? ['unit-hosted', 'unit-mac'] : ['unit-hosted']
-  const profiles = routes.map((unitRoute) =>
-    collectAutomaticRunnerCommands({ workflows, changedPaths, packageScripts, baseRef, eventAction, unitRoute }))
-  const commands = [...new Map(profiles.flat().map((command) => [JSON.stringify(command), command])).values()]
+  const commands = collectAutomaticRunnerCommands({ workflows, changedPaths, packageScripts, baseRef, eventAction })
   const perCommand = collectFiles === collectRunnerFiles
     ? collectRunnerFilesMany(root, commands)
     : commands.map((command) => collectFiles(root, command))
-  const filesByCommand = new Map(commands.map((cmd, index) => [JSON.stringify(cmd), perCommand[index]]))
-  const perRoute = profiles.map((profile) => new Set(profile.flatMap((cmd) => filesByCommand.get(JSON.stringify(cmd)) ?? [])))
-  const executed = new Set([...perRoute[0]].filter((file) => perRoute.every((route) => route.has(file))))
+  const executed = new Set(perCommand.flat())
   const gaps = candidates.filter((file) => !executed.has(file))
   return { candidates, commands, executed: [...executed].sort(), gaps }
 }
@@ -1123,11 +1109,30 @@ function runCli(): void {
   }
 }
 
+function checkReleaseRpcSource(): Promise<void> {
+  // Both hosted and macOS reach this step after source lint. Keep the reader out of
+  // the parallel lint subprocesses so it can reuse the runner's memory.
+  const reader = fileURLToPath(new URL('../checks/check-release-rpc-contract.mjs', import.meta.url))
+  const child = spawn(process.execPath, ['--max-old-space-size=4096', reader], { stdio: 'inherit' })
+  return new Promise((resolve, reject) => {
+    child.once('error', reject)
+    child.once('close', (code, signal) => {
+      if (code === 0) resolve()
+      else reject(new Error(`Release RPC source check failed (${signal ?? `exit ${code}`})`))
+    })
+  })
+}
+
 if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.argv[1])) {
   try {
     if (process.argv[2] === '--internal-collect-one') internalCollectOne()
     else if (process.argv[2] === '--internal-collect-many') await internalCollectMany(process.argv[3])
-    else runCli()
+    else {
+      const coverage = Promise.resolve().then(runCli)
+      const checks = [coverage]
+      if (process.env.GITHUB_EVENT_NAME === 'pull_request') checks.push(checkReleaseRpcSource())
+      await Promise.all(checks)
+    }
   } catch (error) {
     console.error(`::error::${(error as Error).message}`)
     process.exitCode = 1

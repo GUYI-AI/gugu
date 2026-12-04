@@ -68,6 +68,8 @@ export interface HoverCardController {
   popupHoverProps: HoverCardRowProps;
   handleOpenChange: (open: boolean) => void;
   close: () => void;
+  /** Closes the card because `list` is scrolling its row; the row under the pointer opens it again once the scroll ends. */
+  closeForScroll: (list: EventTarget) => void;
   show: (key: string) => void;
 }
 
@@ -107,6 +109,8 @@ export function useHoverCard({
   const rowPointer = useRef<{ key: string; x: number; y: number } | null>(null);
   const aim = useRef<{ horizontal: boolean; start: number; cross: number; edge: number; min: number; max: number; until: number } | null>(null);
   const deferred = useRef<number | null>(null);
+  const pointerRow = useRef<(() => void) | null>(null);
+  const scrollWait = useRef<object | null>(null);
   const clearAim = useCallback(() => {
     aim.current = null;
     if (deferred.current !== null) window.clearTimeout(deferred.current);
@@ -182,6 +186,8 @@ export function useHoverCard({
           clearAim();
           handleRowEnter(key, activate);
         };
+        pointerRow.current = enterRow;
+        if (scrollWait.current) return;
         const triangle = aim.current;
         if (triangle && Date.now() < triangle.until) {
           const coordinate = triangle.horizontal ? x : y;
@@ -205,6 +211,7 @@ export function useHoverCard({
           else rowPointer.current = { key, x: event.clientX, y: event.clientY };
         },
         onMouseLeave: () => {
+          pointerRow.current = null;
           clearOpenTimer();
           if (deferred.current !== null) { window.clearTimeout(deferred.current); deferred.current = null; }
           const point = rowPointer.current;
@@ -246,11 +253,23 @@ export function useHoverCard({
   );
 
   const close = useCallback(() => {
+    scrollWait.current = null;
     clearAim();
     clearOpenTimer();
     clearCloseTimer();
     setOpenState(false);
   }, [clearOpenTimer, clearCloseTimer, clearAim, setOpenState]);
+
+  const closeForScroll = useCallback((list: EventTarget) => {
+    close();
+    const wait = {};
+    scrollWait.current = wait;
+    list.addEventListener('scrollend', () => {
+      if (scrollWait.current !== wait) return;
+      scrollWait.current = null;
+      pointerRow.current?.();
+    }, { once: true });
+  }, [close]);
 
   const show = useCallback((key: string) => {
     clearAim();
@@ -259,7 +278,7 @@ export function useHoverCard({
     setActiveKey(key);
     setOpenState(true);
   }, [clearAim, clearCloseTimer, clearOpenTimer, setOpenState]);
-  return { open, activeKey, getRowHoverProps, popupHoverProps, popupRef, handleOpenChange, close, show };
+  return { open, activeKey, getRowHoverProps, popupHoverProps, popupRef, handleOpenChange, close, closeForScroll, show };
 }
 
 // ── Component ─────────────────────────────────────────────────────────────────
@@ -304,7 +323,19 @@ export function HoverCard({
   id,
   initialFocus = false,
 }: HoverCardProps) {
-  const { open, popupHoverProps, handleOpenChange } = controller;
+  const { open, popupHoverProps, handleOpenChange, closeForScroll } = controller;
+
+  // A scroll that moves the anchor row would drag the card along with it, even past the list's edge.
+  // Close instead; the row under the pointer opens its own card once the scroll ends.
+  useEffect(() => {
+    if (!open || !anchor) return;
+    const document = anchor.ownerDocument;
+    const onScroll = (event: Event) => {
+      if (event.target instanceof Node && event.target.contains(anchor)) closeForScroll(event.target);
+    };
+    document.addEventListener('scroll', onScroll, { capture: true, passive: true });
+    return () => document.removeEventListener('scroll', onScroll, { capture: true });
+  }, [open, anchor, closeForScroll]);
 
   const onOpenChange = useCallback(
     (next: boolean, eventDetails: PopoverRootChangeEventDetails) => {

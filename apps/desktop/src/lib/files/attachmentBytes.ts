@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { FileReadRevokedError, MissingFileObjectError, shownFileBlob, requireFileRevision, type FileHandle, type FileMetadata, type FileProgress, type FileRevision } from '@gugu/core/shared/fileResolver'
 import { attachmentFileRef, type AttachmentSource } from '@gugu/core/shared/ui/attachmentModels'
 import { resolveFile, fileReader, fileReadSignal, attachmentCache, attachmentCacheOrigin, putAttachment, knownFileRecord, forgetFileRecord, nativeDownload, fileMetadata, mainKeepsFiles } from '../fileAccess'
-import { fullKey, keptAttachmentCopy, localAttachmentCopy } from '../attachmentLocalCopies'
+import { fullKey, keptAttachmentCopy, localAttachmentCopy, localAttachmentUrl } from '../attachmentLocalCopies'
 import { onAccountChange, replica } from '../replica'
 import { unreadableHolder, type UnreadableHolder } from '../fileHost'
 import { platform } from '../../platform'
@@ -96,9 +96,35 @@ export async function attachmentMetadata(source: AttachmentSource): Promise<File
   await file.dispose(); return { status: 'ready', revision: file.revision }
 }
 
-export async function attachmentPreview(source: AttachmentSource, metadata?: FileMetadata) {
+async function attachmentPreview(source: AttachmentSource, metadata?: FileMetadata) {
   const ref = attachmentFileRef(source)
   return ref ? resolveFile(ref, fileReader(), { purpose: 'preview', metadata, signal: fileReadSignal() }) : { status: 'gone' as const, sha256: null }
+}
+
+/**
+ * Where a <video> reads a file in ranges: this machine's copy, else the object store's signed link (renewable); ❌ read
+ * whole. Null: its bytes are kept only where they are read whole (another machine). The caller releases it.
+ */
+export async function videoAddress(source: AttachmentSource): Promise<{
+  videoUrl: string; expiresAt: number; renew?: () => Promise<{ videoUrl: string; expiresAt: number }>; release: () => Promise<void>
+} | null> {
+  const preview = await attachmentPreview(source)
+  if (preview.status !== 'ready') throw new Error(preview.status)
+  const here = await localAttachmentUrl(preview.revision.sha256, preview.revision.content_type).catch(async (error: unknown) => { await preview.dispose(); throw error })
+  if (here) {
+    await preview.dispose()
+    return { videoUrl: here.url, expiresAt: Infinity, release: here.release }
+  }
+  if (preview.revision.source === 'managed-object') {
+    const renew = async () => {
+      const content = await preview.content()
+      if (content instanceof Blob) throw new Error('Expected a video link')
+      return { videoUrl: content.url, expiresAt: content.expiresAt }
+    }
+    try { return { ...await renew(), renew, release: preview.dispose } } catch (error) { await preview.dispose(); throw error }
+  }
+  await preview.dispose()
+  return null
 }
 async function sessionFileBytes(source: Extract<AttachmentSource, { kind: 'session-file' }>): Promise<AttachmentBytes> {
   const read = sessionFileReader(source.sessionId)
@@ -584,4 +610,4 @@ export async function openAttachmentInSystemApp(source: AttachmentSource, fileNa
 }
 export const openFileHandle = (file: FileHandle, fileName: string) => platform.openRemoteFile(file, fileName)
 
-export { keepSentAttachment, localAttachmentCopy, localAttachmentUrl } from '../attachmentLocalCopies'
+export { keepSentAttachment, localAttachmentCopy } from '../attachmentLocalCopies'

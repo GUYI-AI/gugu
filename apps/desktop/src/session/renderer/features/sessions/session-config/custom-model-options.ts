@@ -1,4 +1,4 @@
-import { chatModel, customModelOptionId, matchCustomModel, type CustomModelConnection, type ModelProtocol } from '@gugu/session-core/models/custom-model';
+import { chatModel, customModelOptionId, matchCustomModel, numberSharedLabels, type CustomModelConnection, type ModelProtocol } from '@gugu/session-core/models/custom-model';
 import type { ComposerModelOption } from '@gugu/session-ui/react/components';
 import type { AgentPayload } from '@shared/core/agents/agent-payload';
 import type { useSessionMessages } from '@renderer/localization/use-session-messages';
@@ -20,38 +20,20 @@ export function connectionTag(preset: ProviderPreset | undefined, baseUrl: strin
   return preset?.group === 'coding-plan' && preset.vendor ? vendorName(preset.vendor) : vendorTag(baseUrl);
 }
 
-/**
- * Two configurations may share an address, a key and a provider (owner 11-26 23:26: different models or capabilities
- * are different configurations, never merged). Where a label would repeat, each gets its number in saved order
- * (「openai 1」「openai 2」); a label nobody shares stays as it is. Settings and the model menu number the same way.
- */
-export function numberSharedLabels<T>(items: readonly T[], labelOf: (item: T) => string): Map<T, string> {
-  const counts = new Map<string, number>();
-  for (const item of items) counts.set(labelOf(item), (counts.get(labelOf(item)) ?? 0) + 1);
-  const seen = new Map<string, number>();
-  return new Map(items.map((item) => {
-    const label = labelOf(item);
-    if (counts.get(label)! < 2) return [item, label];
-    const index = (seen.get(label) ?? 0) + 1;
-    seen.set(label, index);
-    return [item, `${label} ${index}`];
-  }));
-}
-
 /** What a harness's own sign-in reads as: the sign-in reading's kind, and the plan reading when there is one. */
 type OwnSignIn = { credentialKind?: 'subscription' | 'api-key'; plan?: SubscriptionPlanReading | null };
 
 /**
  * The tag on a harness's own models (owner 11-24 draft): signed in with a plan, the plan as the vendor sells it
  * (「ChatGPT Plus」「Claude Max 20x」), falling back to the vendor (「ChatGPT」「Claude」) while the tier cannot be read;
- * on a pay-as-you-go key, the official API's domain (openai / anthropic); pointed at another service, its domain.
- * Harnesses without a plan sign-in keep no tag.
+ * on a pay-as-you-go key, the official API's domain (openai / anthropic); pointed at another service, its domain,
+ * or the address as read when it has no domain (an IP relay). Harnesses without a plan sign-in keep no tag.
  */
 export function ownModelTag(agentId: string | null | undefined, signIn: OwnSignIn = {}): string | undefined {
   const plan = agentId ? subscriptionPlans[agentId] : undefined;
   if (!plan) return undefined;
   const reading = signIn.plan ?? undefined;
-  if (reading?.payer === 'custom-endpoint') return vendorTag(reading.endpoint);
+  if (reading?.payer === 'custom-endpoint') return vendorTag(reading.endpoint) ?? reading.endpoint;
   if (reading?.payer === 'api-key' || (reading?.payer !== 'subscription' && signIn.credentialKind === 'api-key')) {
     return vendorTag(providerPresets.find(({ id }) => id === plan.apiPreset)?.endpoints[0]?.baseUrl);
   }
@@ -98,15 +80,15 @@ export function customComposerOptions(
   const labels = numberSharedLabels(connections, connection => tagOf(connection) ?? connection.name);
   return Object.fromEntries(connections.filter(({ keySaved, pendingImport }) => keySaved && !pendingImport).flatMap((connection) => {
     const preset = presetOf(connection);
-    const tag = connectionTag(preset, connection.endpoints[0]?.baseUrl);
     const providerLabel = labels.get(connection)!;
     return connection.models.filter(chatModel).map((model) => {
       const { reason } = matchCustomModel({ connection, modelId: model.id, harness: agent?.id, nativeProtocol: protocols[0], protocols, convertFrom });
       const unavailable = unavailableFields(connection, model, reason, availability);
       return [customModelOptionId({ connectionId: connection.id, modelId: model.id }), {
         name: model.label || model.id,
+        groupLabel: translate('customModels.apiTitle'),
         providerLabel,
-        ...(tag ? { tag: providerLabel } : {}),
+        tag: providerLabel,
         // Presets use their logo, others use the model vendor or the generic menu icon.
         icon: modelProviderIcon(preset ? { id: preset.id, name: preset.name, iconKey: preset.icon } : resolveModelProvider(model.id, model.label)),
         ...unavailable,

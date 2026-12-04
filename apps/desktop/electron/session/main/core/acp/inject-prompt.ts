@@ -5,7 +5,7 @@ import { withDeferredMessagesBeforeAdmission } from '../sessions/session-deferre
 import { err, ok, toSerializedError, type Result, type SerializedError } from '@gugu/session-shared';
 
 type DetachedPromptOptions = Pick<
-  PromptInput, 'clientMessageId' | 'sentAt' | 'coalesceKey' | 'origin' | 'hiddenContext' | 'attachments' | 'files' | 'annotations'
+  PromptInput, 'clientMessageId' | 'sentAt' | 'coalesceKey' | 'origin' | 'hiddenContext' | 'attachments' | 'annotations'
 > & { steerIfBusy?: boolean; deferredDispatch?: true };
 
 function promptOrigin(text: string, prepared: string, opts?: DetachedPromptOptions): PromptInput['origin'] {
@@ -16,7 +16,6 @@ function buildDetachedPrompt(text: string, prepared: string, opts?: DetachedProm
   return {
     text: prepared,
     ...(opts?.clientMessageId ? { clientMessageId: opts.clientMessageId } : {}),
-    ...(opts?.files?.length ? { files: opts.files } : {}),
     ...(opts?.annotations?.length ? { annotations: opts.annotations } : {}),
     ...(opts?.sentAt !== undefined ? { sentAt: opts.sentAt } : {}),
     ...(opts?.hiddenContext ? { hiddenContext: opts.hiddenContext } : {}),

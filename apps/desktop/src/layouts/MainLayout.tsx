@@ -81,8 +81,6 @@ import { FeedbackHost } from '../components/FeedbackHost'
 import { useBackgroundUsageSync } from '../components/usage/useBackgroundUsageSync'
 import { useContactsReader, usePendingRequestCount } from '../store/contactsContext'
 import { chatService } from '../lib/chat'
-import { readAgentCreateDefaults, rememberAgentCreateProject } from '../lib/agentCreateDefaults'
-import { rememberedChatProject } from '@gugu/core/shared/ui/agentCreateDefaultsModels'
 import { createOptimisticDmChat, createOptimisticGroupChat } from '@gugu/core/shared/ui/chatModels'
 import { UI_EVENTS } from '../lib/uiEvents'
 import { platform } from '../platform'
@@ -277,14 +275,13 @@ type OpenLinkSender = NonNullable<Parameters<typeof useLinkNavigation>[0]['openS
 
 function useShellLinkRoutes({
   user, readChats, readContacts, openChatTarget,
-  setOpenedPhoneApp, setActiveTab, openSender, openSettings,
+  setOpenedPhoneApp, openSender, openSettings,
 }: {
   user: Pick<AuthUser, 'id'>
   readChats: ReadChats
   readContacts: ReadContacts
   openChatTarget: OpenChatTarget
   setOpenedPhoneApp: SetState<PhoneApp | null>
-  setActiveTab: ActiveTabSetter
   openSender: OpenLinkSender
   openSettings: OpenSettingsSection
 }) {
@@ -308,7 +305,6 @@ function useShellLinkRoutes({
       if (!page) throw new Error('App tab is unavailable')
       setOpenedPhoneApp({ kind: page.kind, name: page.extensionName })
     },
-    openProject: (projectId) => { setOpenedPhoneApp(null); setActiveTab('tasks'); appState.navigation.navigate('project', { projectId }) },
     openChat: (chatId, beside) => openChatTarget(chatId, undefined, beside),
   })
   return { appDetail, clearAppDetail }
@@ -352,7 +348,7 @@ function useShellNotificationsAndGroupCreation({
       const { chatId } = (event as CustomEvent<{ chatId?: unknown }>).detail ?? {}
       if (typeof chatId !== 'string' || chatId.length === 0) return
       const name = readChats().chats.find((chat) => chat.id === chatId)?.name || t('group.settings.groupFallback', { ns: 'messaging' })
-      setComposerVerb(chatId, 'task', undefined, { name, joinable: true, inGroup: true })
+      setComposerVerb(chatId, 'task', undefined, { name, joinable: true })
       openChatBlock(chatId)
     }
     window.addEventListener(UI_EVENTS.createAgentInGroup, onCreateInGroup)
@@ -383,6 +379,8 @@ function useSwitchToChat({
     const existing = readChats().chats.find((chat) => (
       chat.kind === 'dm' && chat.peer_user_id === target.id
     ))
+    // Which way a 「发消息」 went (its row, a new DM, or dropped while another is opening) is otherwise invisible.
+    openChatLog.info({ targetId: target.id, existingChatId: existing?.id ?? null, sourceChatId: sourceChatId ?? null, switching: switchingRef.current }, 'open chat with contact')
     // A group participant already owns its session; no DM record or network creation is needed to open it.
     if (!existing && sourceChatId && openOwnedAgent(undefined, target.id, draft, sourceChatId)) return
     if (existing) {
@@ -632,8 +630,6 @@ function installShellSessionpageMessages(
   const host: SessionpageMessageHost = {
     // Through the outbox like any message: durable, retried, idempotent on its id.
     async sendCardToChat(chatId, content) { await sendMessageToChat(chatId, content, { contentType: 'card' }) },
-    rememberedSessionProject: async (chatId, localDeviceId) => rememberedChatProject(await readAgentCreateDefaults(), chatId, localDeviceId),
-    rememberSessionProject: async (chatId, deviceId, projectId) => { await rememberAgentCreateProject(deviceId, projectId, chatId) },
   }
   w.__GUGU_SESSIONPAGE_MESSAGES__ = host
   return () => {
@@ -1377,7 +1373,7 @@ function InnerLayout({
     { setOpenedPhoneApp, openChatBlock, enterChat, setActiveChatId }, chatId, purpose, beside,
   ), [enterChat, openChatBlock, setActiveChatId])
   const { appDetail, clearAppDetail } = useShellLinkRoutes({
-    user, readChats, readContacts, openChatTarget, setOpenedPhoneApp, setActiveTab,
+    user, readChats, readContacts, openChatTarget, setOpenedPhoneApp,
     openSender: (target, sourceChatId, beside) => handleSwitchToChat(target, undefined, sourceChatId, !beside, beside),
     openSettings: section => openSettingsSection(section),
   })

@@ -372,17 +372,17 @@ test('client identity survives real Pi snapshot, incremental, older and reopened
   } finally { await f.close() }
 })
 
-test('file input projection survives a host restart and job cleanup, without changing unmatched native records', async () => {
+test('a commented input\'s projection survives a host restart and job cleanup, without changing unmatched native records', async () => {
   const f = await fixture(), at = 1_700_000_000_000;
-  const files = [{ itemId: 'brief', name: 'brief.txt', mimeType: 'text/plain', sizeBytes: 3 }];
+  const annotations = [{ number: 1, target: 'docs/index.html', comment: 'Make it red', promptText: 'Comment:\nMake it red at /private/docs/index.html' }];
   try {
-    f.agent.fileInputs = { u1: { text: 'original caption', files } };
-    await f.write([row('u1', null, at, { role: 'user', content: 'original caption\n\n[File saved at local path: /private/brief.txt]' }), row('a1', 'u1', at + 1, assistant('read it'))]);
+    f.agent.fileInputs = { u1: { text: 'original caption', annotations } };
+    await f.write([row('u1', null, at, { role: 'user', content: `${annotations[0].promptText}\n\noriginal caption` }), row('a1', 'u1', at + 1, assistant('read it'))]);
     const check = async () => {
       const first = await f.api.snapshot(f.agent, {}), item = first.turns[0].items.find(item => item.kind === 'message' && item.role === 'user');
       assert.equal(item.text, 'original caption');
-      assert.deepEqual(item.files, files);
-      assert.doesNotMatch(JSON.stringify(first), /private|File saved/);
+      assert.deepEqual(item.annotations, annotations);
+      assert.equal(item.files, undefined);
     };
     await check();
     f.store.state.jobs = {};

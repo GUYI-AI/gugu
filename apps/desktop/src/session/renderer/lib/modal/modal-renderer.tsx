@@ -11,6 +11,7 @@ import { modalStore } from './modal-store';
 import { noteOverlayRequest } from '@/lib/localRendererDiagnostics';
 import { DIALOG_SCROLL_BODY, MODAL_POPUP_CLASS, MODAL_POSITION_CLASSES, MODAL_SIZE_CLASSES } from './modal-chrome';
 import { ModalSurfaceProvider } from './modal-surface';
+import { isDom } from '@shared/dom-realm';
 
 export const ModalRenderer = observer(function ModalRenderer() {
   const pageLayer = useUiPortalContainer();
@@ -112,7 +113,7 @@ export const ModalRenderer = observer(function ModalRenderer() {
   const initialFocus = useCallback(() => {
     const target = popupRef.current?.querySelector<HTMLElement>('[data-autofocus]');
     if (!target) return true;
-    if (target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement) {
+    if (isDom(target, 'HTMLInputElement') || isDom(target, 'HTMLTextAreaElement')) {
       requestAnimationFrame(() => target.select());
     }
     return target;

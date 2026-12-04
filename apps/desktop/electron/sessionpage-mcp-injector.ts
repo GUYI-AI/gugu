@@ -32,7 +32,7 @@ import {
   type BuildSocialBridgeDeps,
   type DesktopGuguMcpHost,
 } from './acp-engine-utils'
-import { GUGU_PLATFORM_BLOCK, buildSessionpageProjectContextBlock } from './product-platform-prompt'
+import { GUGU_PLATFORM_BLOCK, buildSessionpageChatContextBlock } from './product-platform-prompt'
 import { resolveRuntimeForkSource } from './sessionpage/sessionpage-session-agent'
 import { writeCapabilityLoadReport } from './capability-report-store'
 import { sessionpageSurfaceKey } from './sessionpage/session-surface'
@@ -68,7 +68,6 @@ export interface SessionpageMcpInjectorDeps {
     knownChatId: string | null | undefined
     messageId: string
     text: string
-    files?: import('@gugu/session-core/session-record/contract').TurnFile[]
     taskChatId?: string
     projectId: string
   }) => Promise<{ chatId: string; render: FirstTurnRender }>
@@ -339,7 +338,6 @@ export function createSessionpageMcpInjector(deps: SessionpageMcpInjectorDeps): 
         messageId: info.initialMessageId,
         text: chatPageFirstTurnText,
         taskChatId: info.taskChatId,
-        files: info.initialMessageFiles,
         projectId: info.projectId,
       })
       provisionedChatId = delivered.chatId
@@ -393,7 +391,7 @@ export function createSessionpageMcpInjector(deps: SessionpageMcpInjectorDeps): 
       injectMark('platform-model+mcp-list+identity-block')
       // gugu-dev#1708 The personal assistant is retired: its session is not started, and only a person's retry asks again.
       if (assistantRole) throw Object.assign(new Error('assistant_retired: the personal assistant is retired and is not started'), { awaitsPerson: true })
-      const projectContextBlock = buildSessionpageProjectContextBlock(provisioned.projectContext)
+      const chatContextBlock = buildSessionpageChatContextBlock(provisioned.chatContext)
       const bundle = await buildSessionBundle({
         runtime: { authProvider: authProvider()!, env: process.env },
         agentUserId: provisioned.guguAgentUserId,
@@ -412,7 +410,7 @@ export function createSessionpageMcpInjector(deps: SessionpageMcpInjectorDeps): 
         // ⚠️ 解析式与运行时 `applyConfiguredPermissionMode` 同源(都从 permissionMode 来),
         //    ❌ 别在这里另写一套映射:两条路对同一个用户选择解释出不同档 = 界面与实际不一致。
         autonomy: { permissionMode: resolveSessionPermissionMode(info) },
-        promptBlocks: { platform: `${GUGU_PLATFORM_BLOCK}${projectContextBlock}`, identity: identityBlock },
+        promptBlocks: { platform: `${GUGU_PLATFORM_BLOCK}${chatContextBlock}`, identity: identityBlock },
         ...(processConfigPlatform
           ? {
               additionalEnv: {

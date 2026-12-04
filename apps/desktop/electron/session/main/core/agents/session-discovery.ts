@@ -8,7 +8,7 @@
 
 import type { CLIAgentPluginProvider } from '@gugu/session-core/agents/plugins'
 import type { PluginRegistry } from '@gugu/session-shared/plugins'
-import { chatModel, customModelHarnessCapabilities, customModelOptionId, matchCustomModel, nativeModelMenuOptions, runtimeModelId, type CustomModelConnection } from '@gugu/session-core/models/custom-model'
+import { chatModel, customModelHarnessCapabilities, customModelOptionId, matchCustomModel, nativeModelMenuOptions, runtimeModelId, subscriptionModelOptionId, subscriptionModelRefFromOption, type CustomModelConnection } from '@gugu/session-core/models/custom-model'
 import { resolveActiveInstallation, type DependencyState, type HostDependency } from '@gugu/session-core/deps/runtime'
 import { platformNamespaceCollisions } from '@shared/platform-model-id'
 import { listPlugins } from './plugin-registry'
@@ -296,21 +296,32 @@ export async function listModelsFrom(
     deps.getCustomModels(),
   ])
   const harness = harnessGroup(provider, catalog)
-  const native = nativeModelMenuOptions(harnessId, connections, harness.models) ?? []
+  const subscriptionGroups = catalog.subscriptionGroups ?? []
+  const subscriptionModels = subscriptionGroups.flatMap(group => group.models.map(model => ({
+    ...model, id: subscriptionModelOptionId(group.connectionId, model.id), description: group.plan ?? group.name,
+  })))
+  const native = nativeModelMenuOptions(harnessId, connections,
+    subscriptionGroups.some(group => group.current) ? [] : harness.models) ?? []
   const { modelProtocols: protocols, customModel } = customModelHarnessCapabilities(harnessId, provider.capabilities.sessionBundle)
   const custom = connections.filter(connection => connection.keySaved && !connection.pendingImport).flatMap(connection => connection.models.filter(chatModel)
     .filter(model => !matchCustomModel({ connection, modelId: model.id, harness: harnessId, nativeProtocol: protocols[0], protocols,
       convertFrom: customModel?.convertFrom ?? [] }).reason)
     .map(model => ({ id: customModelOptionId({ connectionId: connection.id, modelId: model.id }), name: model.label || model.id,
       description: connection.name, source: 'harness' as const })))
-  const models = [...withoutPlatformNamespaceCollisions(native, harnessId).map(model => ({ ...model, source: 'harness' as const })), ...custom, ...platform.models]
-  const selected = models.filter(model => model.source === 'harness' && runtimeModelId(model.id) === harness.selected)
+  const models = [...withoutPlatformNamespaceCollisions([...native, ...subscriptionModels], harnessId).map(model => ({ ...model, source: 'harness' as const })), ...custom, ...platform.models]
+  const currentSubscription = subscriptionGroups.find(group => group.current)?.connectionId
+  const selected = models.filter(model => {
+    if (model.source !== 'harness' || runtimeModelId(model.id) !== harness.selected) return false
+    const subscription = subscriptionModelRefFromOption(model.id)
+    return !subscription || subscription.connectionId === currentSubscription
+  })
 
   return {
     harness_id: harnessId,
     transport: options.transport,
     models,
-    selected: selected.find(model => model.id === harness.selected)?.id ?? (selected.length === 1 ? selected[0].id : null),
+    selected: selected.find(model => model.id === harness.selected || subscriptionModelRefFromOption(model.id))?.id
+      ?? (selected.length === 1 ? selected[0].id : null),
     efforts: harness.efforts,
     selected_effort: harness.selectedEffort,
     harness_catalog: harness.meta,
@@ -389,7 +400,8 @@ export async function probeHarnessCatalogState(
   await deps.ensureProbed()
   if (model) {
     const { probeHarnessModelCatalog } = await import('./harness-model-catalog')
-    return probeHarnessModelCatalog(harnessId, surfaceOfTransport(transport), model)
+    const subscription = harnessId === 'codex' ? subscriptionModelRefFromOption(model) : null
+    return probeHarnessModelCatalog(harnessId, surfaceOfTransport(transport), subscription?.modelId ?? model, undefined, subscription?.connectionId)
   }
   const version = deps.manager.get(harnessId)?.version ?? null
   return deps.getModelCatalog(harnessId, { leg: surfaceOfTransport(transport), harnessVersion: version })
@@ -432,11 +444,10 @@ async function loadDesktopDiscoveryDeps(): Promise<SessionDiscoveryDeps> {
      */
     getModelCatalog: async (id, options) => {
       const { getHarnessModelCatalog } = await import('./harness-model-catalog')
-      return getHarnessModelCatalog(id, {
-        leg: options.leg,
-        harnessVersion: options.harnessVersion ?? null,
-        ...(options.force ? { force: true } : {}),
-      })
+      const catalog = await getHarnessModelCatalog(id, options)
+      if (id !== 'codex') return catalog
+      const { readCodexSubscriptionCatalogs } = await import('./codex-subscription-catalog')
+      return { ...catalog, subscriptionGroups: (await readCodexSubscriptionCatalogs(options, true)).groups }
     },
     getPlatformCatalog: readPlatformCatalog,
     getCustomModels: async () => (await import('./custom-models')).listCustomModels(),

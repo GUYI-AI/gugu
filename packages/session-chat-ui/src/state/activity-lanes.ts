@@ -17,7 +17,9 @@ export function joinedActivityLanes(committed: readonly ActivityLane[], active: 
   const result = committed.map(lane => ({ ...lane }));
   const last = result.at(-1);
   if (last?.end === base && active[0]?.activityFold === last.id) {
-    for (let i = 0; i < active.length && active[i].activityFold === last.id; i++) last.end = base + i + 1;
+    for (let i = 0; i < active.length && (active[i].activityPinned || active[i].activityFold === last.id); i++) {
+      if (active[i].activityFold) last.end = base + i + 1;
+    }
   }
   return [...result, ...activityLanes(active, base)];
 }

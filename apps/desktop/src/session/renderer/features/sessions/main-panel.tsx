@@ -185,7 +185,7 @@ export const SessionContentGate = observer(function SessionContentGate({ childre
         detail={sessionErrorMessage(sessionPageStore, translate)}
         action={{
           label: translate('session.backToProject'),
-          run: () => leaveSessionView(projectId, sessionId),
+          run: () => leaveSessionView(sessionId),
         }}
       />
     );

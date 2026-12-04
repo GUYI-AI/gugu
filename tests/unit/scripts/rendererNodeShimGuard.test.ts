@@ -47,7 +47,7 @@ describe('the renderer build refuses Node built-ins', () => {
   it('fails a real renderer build that imports node:crypto', async () => {
     await expect(rendererBuild('node-crypto', "import { createHash } from 'node:crypto'\nexport const h = (s: string) => createHash('sha256').update(s).digest('hex')\n"))
       .rejects.toThrow(/\[renderer-node-shim\].*crypto \(imported by .*node-crypto\.ts\)/)
-  }, 60_000)
+  })
 
   it('builds the page\'s release check: the contract\'s web copy, not the mirror and no shim', async () => {
     const web = join(repo, 'apps/desktop/src/session/renderer/lib/apps/release/release-trust-web.ts')
@@ -55,5 +55,5 @@ describe('the renderer build refuses Node built-ins', () => {
     expect(modules.some((id) => id.endsWith('/release-contract-web.mjs'))).toBe(true)
     expect(modules.some((id) => id.endsWith('/release-crypto-web.ts'))).toBe(true)
     expect(modules.filter((id) => id.endsWith('/release-contract.mjs') || id.includes('.vite-electron-renderer'))).toEqual([])
-  }, 60_000)
+  })
 })

@@ -84,7 +84,6 @@ export function queuedPromptTurn(prompt: QueuedPrompt): TranscriptTurn {
         seq: 0,
         role: 'user',
         text: prompt.text,
-        ...(prompt.files?.length ? { files: prompt.files } : {}),
         ...(prompt.annotations?.length ? { annotations: prompt.annotations } : {}),
         ...(prompt.attachments?.length
           ? {

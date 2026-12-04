@@ -55,7 +55,7 @@ type MemberPickerProps = PickerSelection & {
   initialSelectedIds?: readonly string[]
   /** 已经在群里的:勾着、不能取消,不进已选。 */
   lockedIds?: ReadonlySet<string>
-  /** 不能拉人进来时「人」那一页说的话(项目群 / 没有邀请权限);给了就只能选 Agent。 */
+  /** 不能拉人进来时「人」那一页说的话(没有邀请权限);给了就只能选 Agent。 */
   peopleDenied?: string
   /** Agent 行上替换任务那一句的话(添加成员时的审批状态)。 */
   agentNote?: (id: string) => ReactNode | undefined

@@ -51,7 +51,7 @@ function queuedPromptModels(store: QueueHost): QueuedPrompt[] {
   return [...store.session?.sessionState.current().queuedPrompts ?? [],
     ...store._senderInputs.filter(input => input.sendQueue).sort((a, b) => a.sendQueue!.order - b.sendQueue!.order).map(input => ({
       id: input.id, text: input.text, origin: 'manual' as const, createdAt: input.createdAt, updatedAt: input.createdAt,
-      ...(input.files ? { files: input.files } : {}), ...(input.attachments ? { attachments: input.attachments } : {}),
+      ...(input.attachments ? { attachments: input.attachments } : {}),
       ...(input.annotations ? { annotations: input.annotations } : {}),
       ...(input.sendQueue!.edit ? { queueEdit: input.sendQueue!.edit } : {}),
     }))];
@@ -66,7 +66,7 @@ export async function editQueuedPrompt(store: QueueHost, id: string, text: strin
   const existing = session.sessionState.current().queuedPrompts.find((prompt) => prompt.id === id);
   if (!existing) return false;
   const input: PromptInput = {
-    text: editedConversationQueueText(existing.text, text), hiddenContext: existing.hiddenContext, attachments: existing.attachments, files: existing.files, annotations: existing.annotations,
+    text: editedConversationQueueText(existing.text, text), hiddenContext: existing.hiddenContext, attachments: existing.attachments, annotations: existing.annotations,
     ...(existing.origin ? { origin: existing.origin } : {}),
   };
   try {

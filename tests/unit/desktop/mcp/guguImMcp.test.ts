@@ -55,11 +55,12 @@ const TEST_CONTEXT = {
   getAccessToken: async () => process.env.GUGU_ACCESS_TOKEN || '',
 }
 function splitTestDeps(deps: Record<string, unknown> = {}) {
-  const { callSessionHost, transcribeAudio, ...injected } = deps
+  const { callSessionHost, transcribeAudio, generateVideo, ...injected } = deps
   const context = {
     ...TEST_CONTEXT,
     ...(typeof callSessionHost === 'function' ? { runHostAction: (action: object) => callSessionHost(action) } : {}),
     ...(transcribeAudio ? { transcribeAudio } : {}),
+    ...(generateVideo ? { generateVideo } : {}),
   }
   return { context, injected }
 }
@@ -313,6 +314,47 @@ function text(r: unknown): string {
   const c = (r as { content?: Array<{ text?: string }> }).content
   return c?.[0]?.text ?? ''
 }
+
+describe('generate_video', () => {
+  const chatId = '00000000-0000-4000-8000-000000000001'
+  const args = { chat_id: chatId, prompt: 'A paper boat drifting across a pond', durationSeconds: 5 }
+  const artifact = {
+    type: 'artifact.ready', kind: 'video', index: 0, fileRef: { item_id: W_NEW },
+    filename: 'boat.mp4', mimeType: 'video/mp4', durationSeconds: 5,
+  }
+
+  test('forwards transport call identity and returns the video receipt to the conversation', async () => {
+    const h = harness(['agent-1'])
+    const run = vi.fn(async () => artifact)
+    const client = await connect({ ...h.deps, generateVideo: { available: () => true, run } })
+    try {
+      const result = await client.callTool({
+        name: 'generate_video', arguments: args, _meta: { 'claudecode/toolUseId': 'toolu_video_1' },
+      })
+      expect(result.isError).toBeFalsy()
+      expect(result.structuredContent).toEqual(artifact)
+      expect(JSON.parse(text(result))).toEqual({ ...artifact, link: `gugu-file://${W_NEW}` })
+      expect(run).toHaveBeenCalledWith({
+        chatId, callId: JSON.stringify(['claude', 'toolu_video_1']), prompt: args.prompt, durationSeconds: 5,
+      }, expect.any(AbortSignal))
+    } finally {
+      await client.close()
+    }
+  })
+
+  test.each([false, true])('does not submit without the session grant or chat membership (%s)', async (available) => {
+    const h = harness(['owner-1'])
+    const run = vi.fn()
+    const client = await connect({ ...h.deps, generateVideo: { available: () => available, run } })
+    try {
+      const result = await client.callTool({ name: 'generate_video', arguments: args })
+      expect(result.isError).toBe(true)
+      expect(run).not.toHaveBeenCalled()
+    } finally {
+      await client.close()
+    }
+  })
+})
 
 describe('transcribe_audio', () => {
   const chatId = '00000000-0000-4000-8000-000000000001'
@@ -724,7 +766,7 @@ describe('gugu 原子工具 MCP server（#1060 SDK 迁移 → #4191 原子化）
     const client = await connect(harness().deps)
     const { tools } = await client.listTools()
     expect(tools.map((t) => t.name).sort()).toEqual([
-      'activity_chat_list', 'contact_friend', 'download_file', 'file_put', 'group_add_agent', 'group_announcement_delete', 'group_announcement_post', 'group_announcement_update', 'group_avatar_set', 'group_create', 'group_info', 'group_join_decide', 'group_join_requests', 'group_leave', 'group_list', 'group_remove_member', 'group_set_role', 'group_update', 'group_webhook', 'message_conversations', 'message_history', 'message_invitations', 'message_invite', 'message_members',
+      'activity_chat_list', 'contact_friend', 'download_file', 'file_put', 'generate_video', 'group_add_agent', 'group_announcement_delete', 'group_announcement_post', 'group_announcement_update', 'group_avatar_set', 'group_create', 'group_info', 'group_join_decide', 'group_join_requests', 'group_leave', 'group_list', 'group_remove_member', 'group_set_role', 'group_update', 'group_webhook', 'message_conversations', 'message_history', 'message_invitations', 'message_invite', 'message_members',
       'message_rules', 'message_search', 'message_send', 'message_send_as_owner',
       'owner_friends_list', 'profile_lookup', 'profile_update', 'profile_whoami', 'session_peers',
       'topic_delete', 'topic_invite', 'topic_list', 'topic_members', 'topic_open', 'transcribe_audio',
@@ -796,13 +838,12 @@ describe('gugu 原子工具 MCP server（#1060 SDK 迁移 → #4191 原子化）
     // 宿主回了不是名录的东西 ⇒ 具名报错,不是一个裸 TypeError
     await expect(peersAs({ agentId: SELF }, { peers: hostPeers })).rejects.toThrow(/non-directory result/)
   })
-  // spec im-mcp 列表约定:一台机器上可能有上百条会话,名录按窗口给、能按项目 / 名字 / 状态 / 置顶筛。
-  test('session_peers windows the host directory and filters by project, name, status and pinned', async () => {
+  // spec im-mcp 列表约定:一台机器上可能有上百条会话,名录按窗口给、能按名字 / 状态 / 置顶筛。
+  test('session_peers windows the host directory and filters by name, status and pinned', async () => {
     const peer = (n: number, extra: Record<string, unknown>) => ({
       identity: { users: { id: `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`, gugu_number: null, display_name: `Codex ${n}` } },
       sessionId: `conversation-${n}`,
       title: `Session ${n}`,
-      project: 'gugu',
       status: 'idle',
       detail: 'done',
       pinned: false,
@@ -811,8 +852,8 @@ describe('gugu 原子工具 MCP server（#1060 SDK 迁移 → #4191 原子化）
     })
     const host = [
       ...Array.from({ length: 45 }, (_, i) => peer(i + 1, {})),
-      peer(46, { project: 'gugu-website', title: 'Deploy dashboard', status: 'needs_user', detail: 'approval' }),
-      peer(47, { project: 'gugu-website', title: 'Dashboard copy', pinned: true }),
+      peer(46, { title: 'Deploy dashboard', status: 'needs_user', detail: 'approval' }),
+      peer(47, { title: 'Dashboard copy', pinned: true }),
     ]
     const peers = async (args: Record<string, unknown>) =>
       JSON.parse(await callToolImpl({ ...TEST_CONTEXT, runHostAction: async () => host }, 'session_peers', args)) as {
@@ -822,7 +863,7 @@ describe('gugu 原子工具 MCP server（#1060 SDK 迁移 → #4191 原子化）
     expect(first).toMatchObject({ total: 47, rows: '1-20', next: '21-40' })
     expect((await peers({ rows: '41-60' })).items.map((row) => row.title))
       .toEqual(['Session 41', 'Session 42', 'Session 43', 'Session 44', 'Session 45', 'Deploy dashboard', 'Dashboard copy'])
-    expect((await peers({ project: 'WEBSITE', name: 'dashboard' })).items.map((row) => row.title))
+    expect((await peers({ name: 'dashboard' })).items.map((row) => row.title))
       .toEqual(['Deploy dashboard', 'Dashboard copy'])
     expect((await peers({ status: 'approval' })).items.map((row) => row.title)).toEqual(['Deploy dashboard'])
     expect((await peers({ status: 'needs_user' })).total).toBe(1)
@@ -3852,7 +3893,7 @@ describe('write tools refuse unknown keys (#6840)', () => {
     // One writer for text and files (message_send, message_send_as_owner; MCP surface review 11-16), and file_put for a chat
     // folder's file by path (owner 11-26); renaming and moving live in the folder App.
     // One registered writer covers the webhook lifecycle.
-    expect(writers).toHaveLength(22)
+    expect(writers).toHaveLength(23)
     for (const name of writers) {
       expect(tools.find((tool) => tool.name === name)?.inputSchema, name).toMatchObject({ additionalProperties: false })
     }
@@ -3880,4 +3921,4 @@ describe('write tools refuse unknown keys (#6840)', () => {
     // The array around a recipient states the address forms; the element no longer repeats them.
     expect(said).not.toContain('"gugu:<number>\\", \\"user:<uuid>\\" or \\"session:<id>\\".')
   })
-}, 15_000)
+})

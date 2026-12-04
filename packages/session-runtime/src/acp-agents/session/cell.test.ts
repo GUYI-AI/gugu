@@ -2874,8 +2874,7 @@ describe('SessionCell idle turns and queue commands', () => {
     const active = cell.prompt({ text: 'working' });
     await Promise.resolve();
     const input = { text: 'original queued', origin: 'manual' as const, hiddenContext: 'keep context',
-      attachments: [{ type: 'attachment' as const, id: 'a1', mimeType: 'image/png' as const }],
-      files: [{ itemId: 'doc', name: 'a.txt', mimeType: 'text/plain', sizeBytes: 1, promptText: 'prepared file context' }] };
+      attachments: [{ type: 'attachment' as const, id: 'a1', mimeType: 'image/png' as const }] };
     cell.queuePrompt(input);
     const original = cell.sessionState.queuedPrompts[0];
     expect(cell.editQueuedPrompt(original.id, input, { draftText: 'unfinished', originalDraftText: 'keep my draft' }).success).toBe(true);
@@ -2890,7 +2889,6 @@ describe('SessionCell idle turns and queue commands', () => {
     expect(agent.prompt).toHaveBeenCalledTimes(2);
     expect(JSON.stringify(agent.prompt.mock.calls[1])).toContain('saved edit');
     expect(JSON.stringify(agent.prompt.mock.calls[1])).toContain('image-bytes');
-    expect(JSON.stringify(agent.prompt.mock.calls[1])).toContain('prepared file context');
     expect(resolveAttachment).toHaveBeenCalledOnce();
     expect(cell.promptDraft?.text).toBe('keep my draft');
     expect(cell.sessionState.queuedPrompts).toEqual([]);
@@ -3695,25 +3693,7 @@ describe('native in-place conversation revert', () => {
   });
 });
 
-describe('task file context stays separate from the person words', () => {
-  it('sends file lines for manual input while the transcript keeps only caption and public references', async () => {
-    const { cell, agent } = makeCell();
-    agent.prompt = vi.fn().mockResolvedValue({ stopReason: 'end_turn' });
-    cell.push({ kind: 'commands', commands: [{ name: 'review', description: '' }] });
-    const ref = { itemId: 'brief', name: 'brief.txt', mimeType: 'text/plain', sizeBytes: 3 };
-    try {
-      await cell.prompt({ text: '/review', origin: 'manual', hiddenContext: 'issue context', files: [{ ...ref, promptText: '[附件] brief.txt (text/plain)\n[Not on this computer]' }] });
-      expect(agent.prompt.mock.calls[0][0].prompt).toEqual([
-        { type: 'text', text: '/review' }, { type: 'text', text: 'issue context' },
-        { type: 'text', text: '[附件] brief.txt (text/plain)\n[Not on this computer]' },
-      ]);
-      const item = cell.history().committed[0].items[0];
-      expect(item).toMatchObject({ kind: 'message', role: 'user', text: '/review', files: [ref] });
-      expect(JSON.stringify(item)).not.toContain('Not on this computer');
-      expect(JSON.stringify(item)).not.toContain('promptText');
-    } finally { cell.dispose(); }
-  });
-
+describe('comments stay separate from the person words', () => {
   it('sends the comments as one block ahead of the words and keeps them with the message', async () => {
     const { cell, agent } = makeCell();
     agent.prompt = vi.fn().mockResolvedValue({ stopReason: 'end_turn' });

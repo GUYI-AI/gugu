@@ -599,6 +599,7 @@ export default defineConfig(({ command }) => ({
   // Electron sub-builds write here while the renderer server is live. Generated output must not
   // feed back into the renderer watcher; source changes are already handled by the Electron plugin.
   server: {
+    headers: isElectronTarget ? { 'Document-Policy': 'include-js-call-stacks-in-crash-reports' } : undefined,
     watch: { ignored: ['**/dist-electron/**', '**/.ci-cache/**'] },
   },
   optimizeDeps: {

@@ -3,7 +3,6 @@ import { useNativeAgentChats } from '@/hooks/useNativeAgentChats'
 import { useEffect, useSyncExternalStore } from 'react'
 import { createPortal } from 'react-dom'
 import { installShellSlots, readShellSlots } from '../lib/shellSlots'
-import { useProjectGroupChats } from '../lib/projectGroupChatsBridge'
 import { subscribeShellChatActions, takeShellChatAction, type ShellChatAction, CHAT_LIST_SLOT_KEY, publishSidebarChatSignals, sidebarChatSignals } from '../lib/sidebarChatsBridge'
 import { useChatStore } from '../store/chatContext'
 import { ChatListPanel } from './ChatListPanel'
@@ -36,10 +35,9 @@ export function ChatListSlotHost() {
     take()
     return subscribeShellChatActions(take)
   }, [markRead])
-  const projectGroupChats = useProjectGroupChats()
   useEffect(() => {
-    publishSidebarChatSignals(sidebarChatSignals(chats, projectGroupChats, !loadingChats))
-  }, [chats, projectGroupChats, loadingChats])
+    publishSidebarChatSignals(sidebarChatSignals(chats, !loadingChats))
+  }, [chats, loadingChats])
   const slots = readShellSlots()
   const targets = useSyncExternalStore(
     (listener) => slots?.subscribeSlots(listener) ?? (() => undefined),

@@ -1,4 +1,4 @@
-import { customModelRefFromOption } from '@gugu/session-core/models/custom-model';
+import { customModelRefFromOption, subscriptionModelRefFromOption } from '@gugu/session-core/models/custom-model';
 import { and, eq } from 'drizzle-orm';
 import { assertHarnessConnectionSelectable, selectHarnessConnection } from '@main/core/agents/harness-connections';
 import { db } from '@main/db/client';
@@ -40,7 +40,7 @@ export async function switchSubscription(
   const terminals = live.filter((session) => !session.acp);
   // Every session-life session on this provider is held, resting ones too: a delivery in the middle of the swap
   // must not start one on half-swapped credentials.
-  const parents = db.select({ id: sessions.id, config: sessions.config }).from(sessions).where(and(eq(sessions.runtime, 'acp'), eq(sessions.provider, providerId))).all().filter((row) => !customModelRefFromOption(row.config?.model)).map((row) => row.id);
+  const parents = db.select({ id: sessions.id, config: sessions.config }).from(sessions).where(and(eq(sessions.runtime, 'acp'), eq(sessions.provider, providerId))).all().filter((row) => !customModelRefFromOption(row.config?.model) && !subscriptionModelRefFromOption(row.config?.model)).map((row) => row.id);
   const held = [...parents, ...parents.flatMap((id) => runtimeForksOf(id))];
   try {
     progress(0);

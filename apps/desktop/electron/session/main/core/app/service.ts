@@ -4,7 +4,7 @@ import { homedir } from 'node:os';
 import { dirname, extname, isAbsolute, join, sep } from 'node:path';
 import type { IDisposable, IInitializable } from '@gugu/session-shared';
 import { app, clipboard, dialog, shell } from 'electron';
-import { getMainWindow } from '@main/app/window';
+import { dialogWindowFor, getMainWindow } from '@main/app/window';
 import { showContentContextMenu } from '@main/core/context-menu/content-context-menu';
 import { textContextMenuItems } from '@shared/text-context-menu';
 import { isWebLink, linkMenuEntries } from '@shared/link-menu';
@@ -350,7 +350,7 @@ class AppService implements IInitializable, IDisposable {
       // Gugu's browser opens beside the terminal: the renderer that asked knows its pane.
       else emitAction('open-link');
     }) : []), {
-      window: getMainWindow() ?? undefined,
+      window: dialogWindowFor(getMainWindow()) ?? undefined,
       x: Math.round(args.x),
       y: Math.round(args.y),
     });
@@ -504,7 +504,7 @@ class AppService implements IInitializable, IDisposable {
     if (process.env.GUGU_SESSION_TEST_HOOKS === '1' && process.env.GUGU_SELECT_DIRECTORY_PATH) {
       return process.env.GUGU_SELECT_DIRECTORY_PATH;
     }
-    const result = await dialog.showOpenDialog(getMainWindow()!, {
+    const result = await dialog.showOpenDialog(dialogWindowFor(getMainWindow())!, {
       title: args.title,
       properties: ['openDirectory'],
       message: args.message,
@@ -519,7 +519,7 @@ class AppService implements IInitializable, IDisposable {
     defaultPath: string;
     content: string | AsyncIterable<string>;
   }): Promise<string | undefined> {
-    const result = await dialog.showSaveDialog(getMainWindow()!, {
+    const result = await dialog.showSaveDialog(dialogWindowFor(getMainWindow())!, {
       title: args.title,
       defaultPath: args.defaultPath,
       filters: [

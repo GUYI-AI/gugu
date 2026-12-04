@@ -115,14 +115,14 @@ type SessionTextReceipt = { accepted: 'started' | 'queued' };
 
 async function queueAcpSessionText(
   target: SessionWriteTarget,
-  { text, clientMessageId, files, attachments, annotations, steerIfBusy }: SessionTextInput,
+  { text, clientMessageId, attachments, annotations, steerIfBusy }: SessionTextInput,
   admissionFence: (() => void) | undefined,
 ): Promise<SessionTextReceipt> {
   const personalPublication = await nativePersonalInputContext({ sessionId: target.id, text, kind: 'session-direct', delivery: { origin: 'manual' } });
   admissionFence?.();
   sessionLife().enqueue({
     sessionId: target.id, messageId: clientMessageId ?? crypto.randomUUID(), text: text.trim(), kind: 'session-direct',
-    delivery: { queue: true, origin: 'manual', ...(steerIfBusy ? { steerIfBusy } : {}), ...(files?.length ? { files } : {}), ...(attachments?.length ? { attachments } : {}),
+    delivery: { queue: true, origin: 'manual', ...(steerIfBusy ? { steerIfBusy } : {}), ...(attachments?.length ? { attachments } : {}),
       ...(annotations?.length ? { annotations } : {}) },
     ...(personalPublication ? { personalPublication } : {}),
   });
@@ -131,21 +131,20 @@ async function queueAcpSessionText(
 
 async function sendTerminalSessionText(
   target: SessionWriteTarget,
-  { text, clientMessageId, files, attachments, annotations, steerIfBusy }: SessionTextInput,
+  { text, clientMessageId, attachments, annotations, steerIfBusy }: SessionTextInput,
   admissionFence: (() => void) | undefined,
 ): Promise<SessionTextReceipt> {
   if (steerIfBusy) throw new SessionWriteError('unsupported_runtime', '终端任务不支持立即插话', 'rejected');
   if (attachments?.length) throw new SessionWriteError('unsupported_runtime', '终端任务不能回放图片附件', 'rejected');
-  // A terminal agent reads one text: the comments go ahead of the person's words, as an ACP agent gets them, and each
-  // file's lines after them.
-  const body = [annotationPromptText(annotations), text.trim(), ...(files ?? []).map(file => file.promptText)].filter(Boolean).join('\n\n');
+  // A terminal agent reads one text: the comments go ahead of the person's words, as an ACP agent gets them.
+  const body = [annotationPromptText(annotations), text.trim()].filter(Boolean).join('\n\n');
   admissionFence?.();
   const params = {
     projectId: target.projectId,
     sessionId: target.id,
     clientMessageId: clientMessageId ?? crypto.randomUUID(),
     text: body,
-    sourceInput: { text: text.trim(), ...(files?.length ? { files } : {}), ...(annotations?.length ? { annotations } : {}) },
+    sourceInput: { text: text.trim(), ...(annotations?.length ? { annotations } : {}) },
     kind: 'session-direct' as const,
     ...(admissionFence ? { beforeAdmission: admissionFence } : {}),
   };
@@ -166,8 +165,8 @@ export async function deliverSessionText(
   input: SessionTextInput,
   admissionFence?: () => void
 ): Promise<SessionTextReceipt> {
-  const { text, files, attachments, annotations } = input;
-  if (!text.trim() && !files?.length && !attachments?.length && !annotations?.length) throw new SessionWriteError('empty_text', '消息是空的', 'rejected');
+  const { text, attachments, annotations } = input;
+  if (!text.trim() && !attachments?.length && !annotations?.length) throw new SessionWriteError('empty_text', '消息是空的', 'rejected');
 
   switch (target.runtime) {
     case 'acp':
