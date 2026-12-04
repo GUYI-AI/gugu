@@ -945,10 +945,8 @@ it('adding a connection whose address lists no models says so, and saves the nam
   await userEvent.fill(page.getByTestId('custom-model-address-0'), 'https://relay.test/v1');
   await userEvent.fill(page.getByTestId('custom-model-key'), 'sk-test');
   await expect.element(page.getByText('Could not read the model list.')).toBeVisible();
-  const search = page.getByTestId('custom-model-picker').getByRole('combobox');
-  await userEvent.click(search);
-  await expect.element(page.getByText('Enter the model name below.')).toBeVisible();
-  await userEvent.keyboard('{Escape}');
+  // Nothing to search: no search field covers the one where the name is typed.
+  expect(page.getByTestId('custom-model-picker').query()).toBeNull();
   await userEvent.fill(page.getByRole('textbox', { name: 'Model name', exact: true }), 'typed-model');
   await userEvent.click(page.getByRole('button', { name: 'Add model', exact: true }));
   await expect.element(page.getByTestId('custom-model-picker').getByRole('button', { name: 'Remove typed-model' })).toBeVisible();

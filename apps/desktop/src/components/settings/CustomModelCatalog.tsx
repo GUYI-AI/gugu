@@ -118,10 +118,9 @@ export function CustomModelCatalog({ list, available, enabled, entries, onChange
   const missingList = list.kind === 'unlisted' || list.kind === 'failed';
   const loading = list.kind === 'reading' && !available.length;
   const status = loading ? 'subscriptions.connections.modelsReading'
-    : missingList ? available.length ? 'customModels.catalogKept' : 'customModels.presetListFailed'
+    : missingList ? available.length ? 'customModels.catalogKept' : 'customModels.catalogMissing'
     : ids.length === 0 && !allowManual ? 'subscriptions.connections.modelsWaiting' : null;
-  const empty = loading ? translate('subscriptions.connections.modelsReading')
-    : missingList && !available.length ? translate('customModels.catalogEnterName') : undefined;
+  const empty = loading ? translate('subscriptions.connections.modelsReading') : undefined;
   const statusId = status ? `${labelId}-status` : undefined;
 
   // Where one model's form has its Model name field, spaced the same way.
@@ -132,7 +131,8 @@ export function CustomModelCatalog({ list, available, enabled, entries, onChange
       {available.length > 0 && <Button type="button" variant="ghost" size="sm" className="ms-auto" data-testid="custom-model-add-all"
         disabled={!missing.length} onClick={() => onChange([...enabled, ...missing])}>{translate('customModels.addAllListed')}</Button>}
     </div>
-    <ModelCatalogPicker ids={ids} value={enabled} onChange={onChange} entries={entries} labelId={labelId} statusId={statusId} empty={empty} />
+    {/* With no list and nothing chosen there is nothing to search; the name is typed in the field below. */}
+    {!(missingList && !ids.length) && <ModelCatalogPicker ids={ids} value={enabled} onChange={onChange} entries={entries} labelId={labelId} statusId={statusId} empty={empty} />}
     {allowManual && <div className="flex items-center gap-2">
       <Input aria-label={translate('customModels.modelName')} placeholder={translate('customModels.modelNamePlaceholder')} value={manualModel}
         maxLength={200} onChange={event => setManualModel(event.target.value)}
