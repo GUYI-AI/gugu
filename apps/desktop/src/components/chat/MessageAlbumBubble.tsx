@@ -49,15 +49,15 @@ export function MessageAlbumBubble({ members, isMine, chatId, senderName, onOpen
   const tiled = parts.filter(({ meta }) => isRenderableImage(meta.fileName, meta.mimeType) && meta.source.kind !== 'gone'
     && !(meta.source.kind === 'url' && meta.source.url.startsWith('blob:') && !sentFileCopy(meta.source)))
   const listed = parts.filter(part => !tiled.includes(part))
-  const caption = parts.findLast(({ meta }) => meta.caption)?.meta.caption
+  const captioned = parts.findLast(({ meta }) => meta.caption)
   return <div className="flex max-w-full flex-col items-start gap-1" data-message-album={members.length}>
     {tiled.length > 0 && <AlbumTiles parts={tiled} chatId={chatId} awaited={sendStillArriving(members) && !listed.length ? members[0]!.send_group_size! - members.length : 0} />}
     {listed.map(({ member, meta }) => <div key={member.id} className="relative max-w-full" data-album-failed={member.local_send_state === 'failed' || undefined}>
-      <MediaAttachmentBubble meta={{ ...meta, caption: undefined }} messageId={member.id} isMine={isMine} chatId={chatId} senderName={senderName}
+      <MediaAttachmentBubble meta={{ ...meta, caption: undefined }} message={member} isMine={isMine} chatId={chatId} senderName={senderName}
         onOpenFile={onOpenFile ? (file) => onOpenFile(file, member) : undefined} />
       {member.local_send_state === 'failed' && <span className="absolute right-1.5 top-1.5"><FailedMark /></span>}
     </div>)}
-    {caption && <Markdown trust="chat" content={caption} onAccent={isMine} />}
+    {captioned && <Markdown trust="chat" content={captioned.meta.caption!} message={captioned.member} onAccent={isMine} />}
   </div>
 }
 

@@ -1,4 +1,4 @@
-import { clipboard, dialog, ipcMain, type BrowserWindow, type OpenDialogOptions } from 'electron'
+import { clipboard, ClipboardItem, dialog, ipcMain, type BrowserWindow, type OpenDialogOptions } from 'electron'
 import type { RuntimeAuth, RuntimeAuthProvider } from '@gugu/core'
 import { SESSIONPAGE_PLATFORM_RETRY_CHANNEL } from '../src/session/shared/core/agents/platform-model'
 import { SESSION_TITLE_MODELS_CHANNEL } from '../src/session/shared/core/sessions/session-title-namer'
@@ -80,6 +80,13 @@ export function registerClipboardNotificationIpcHandlers(deps: ClipboardNotifica
   // 必须 await 再 return true:否则 renderer 那句 await 会在剪贴板真正写好之前就拿到「成功」。
   ipcMain.handle('clipboard:write-text', async (_event, value: unknown) => {
     await clipboard.writeText(typeof value === 'string' ? value : String(value ?? ''))
+    return true
+  })
+  // A picture is written here, not with the page's navigator.clipboard: that refuses whenever the calling document is not
+  // focused, and the image viewer's own window draws a document of the main window's script.
+  ipcMain.handle('clipboard:write-image', async (_event, png: unknown) => {
+    if (!(png instanceof Uint8Array)) throw new Error('clipboard:write-image takes the PNG bytes')
+    await clipboard.write([new ClipboardItem({ 'image/png': new Blob([new Uint8Array(png)], { type: 'image/png' }) })])
     return true
   })
   ipcMain.handle('notifications:show', (_event, params: unknown) => showAppNotification(params))

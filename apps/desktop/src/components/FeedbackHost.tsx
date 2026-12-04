@@ -14,11 +14,13 @@ const painted = () => new Promise<void>((resolve) => afterPaint(resolve).schedul
 /**
  * Every entry closes what it was clicked in (the avatar menu, a title bar menu, the settings dialog) in the same click
  * that opens the form. Resolves once that close is on screen, exit animations included, so the window screenshot shows
- * the window rather than the menu that was just dismissed. Endless animations (spinners) are not waited for.
+ * the window rather than the menu that was just dismissed. Only animations that end with time are waited for: not
+ * endless ones (spinners), and not scroll-driven ones (the chat's top fade), which end only when their scroller does.
  */
 async function entryDismissed(): Promise<void> {
   await painted()
-  const ending = document.getAnimations().filter((animation) => animation.effect?.getComputedTiming().endTime !== Infinity)
+  const ending = document.getAnimations().filter((animation) => animation.timeline === document.timeline
+    && animation.effect?.getComputedTiming().endTime !== Infinity)
   await Promise.all(ending.map((animation) => animation.finished.catch(() => undefined)))
   await painted()
 }
