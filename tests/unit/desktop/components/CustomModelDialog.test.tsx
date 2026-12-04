@@ -408,7 +408,7 @@ describe('Save refuses', () => {
       ['save', {
         id: ID, name: 'Relay', preset: null, endpoints: [CHAT],
         routes: [{ id: ROUTE, incoming: 'any', outgoing: 'anthropic-messages', modelId: undefined, baseUrl: 'https://relay.test/anthropic' }],
-        harnessProtocols: undefined, unverified: false, models: [formEntry('m1')],
+        harnessProtocols: undefined, unverified: false, models: [formEntry('m1')], catalogModels: ['m1'],
       }],
       ['refresh', null],
     ])
@@ -464,7 +464,7 @@ describe('Save sends', () => {
     expect(since(from)).toStrictEqual([
       ['save', {
         id: ID, name: 'Relay', preset: null, endpoints, routes: [], harnessProtocols: undefined,
-        unverified: false, models: [formEntry('m1')],
+        unverified: false, models: [formEntry('m1')], catalogModels: ['m1'],
       }],
       ['refresh', null],
     ])
@@ -494,6 +494,7 @@ describe('Save sends', () => {
     expect(since(from)).toStrictEqual([
       ['save', {
         id: ID, name: 'Relay', preset: null, endpoints: [RESPONSES], routes: [], harnessProtocols: { codex: 'openai-responses' }, unverified: false,
+        catalogModels: ['m1', 'm2'],
         models: [
           {
             id: 'm1', toolCall: false, image: false, thinking: true, thinkingOnly: false, thinkingOptional: true, fast: true, efforts: ['low', 'high'],
@@ -526,6 +527,7 @@ describe('Save sends', () => {
       ['save', {
         id: ID, name: 'Relay', preset: null, endpoints, routes: [], harnessProtocols: undefined, unverified,
         ...(reason ? { unverifiedReason: { reason, modelId: 'm1' } } : {}), models: [formEntry('m1')],
+        ...(reason === 'answered' ? { catalogModels: ['m1'] } : {}),
       }],
       ['refresh', null],
     ])
@@ -613,6 +615,7 @@ describe('Save sends', () => {
     expect(since(from)).toStrictEqual([
       ['save', {
         id: ID, name: 'Relay', preset: null, endpoints: [CHAT], apiUrl: ADDRESS, routes: [], harnessProtocols: undefined, unverified: false,
+        catalogModels: ['a', 'b', 'c'],
         models: [{ id: 'a', maxOutput: 16_384, contextWindow: 131_072, fast: undefined }, { id: 'b', contextWindow: 131_072, maxOutput: 16_384, fast: undefined }],
         disabledModels: [{ id: 'c', image: false }],
       }],
@@ -640,7 +643,7 @@ describe('Save sends', () => {
     expect(since(from)).toStrictEqual([
       check,
       ['save', {
-        name: 'relay.test', preset: null, endpoints: [CHAT], routes: [], harnessProtocols: undefined,
+        name: 'relay.test', preset: null, endpoints: [CHAT], apiUrl: 'https://relay.test/v1/', routes: [], harnessProtocols: undefined,
         unverified: true, unverifiedReason: { reason: 'unchecked', modelId: 'my-model' }, apiKey: 'sk-typed', models: [{ id: 'my-model' }], disabledModels: [],
       }],
       ['refresh', null],

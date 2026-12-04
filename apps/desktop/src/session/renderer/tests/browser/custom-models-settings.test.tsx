@@ -50,7 +50,7 @@ vi.mock('@renderer/lib/agent-config/runtime-client', () => ({ getAgentConfigRunt
   testCustomModel: async (input: unknown) => { state.reads.push(input); return { success: true, data: state.testResult ?? { kind: 'unlisted', reason: 'no-list' } }; },
   detectCustomModelProtocols: async (input: { listOnly?: boolean }) => {
     state.probes.push(input);
-    return { success: true, data: state.probeFor ? await state.probeFor(input) : state.probe };
+    return { success: true, data: state.probeFor ? await state.probeFor(input) : state.probe ?? emptyCatalog };
   },
   saveCustomModel: async (input: SaveCustomModel) => { if (state.saveError) return { success: false, error: { message: state.saveError } }; state.saved = input; return { success: true, data: { ...input, id: input.id ?? '481825a8-60b9-4c83-8d1b-f104e3db0269', credentialRef: 'ref', keySaved: true } }; },
 }) }));
@@ -979,9 +979,10 @@ it('reopens an unconfirmed catalog with its saved names, then reads the address 
 it('keeps the early catalog when automatic detection finds no list and when a manual test fails', async () => {
   const connection = { ...record(), keySaved: true, models: [{ id: 'deepseek' }] };
   const { promise, resolve } = Promise.withResolvers<CustomModelProtocolProbe>();
-  let manual = false;
+  let manual: 'empty' | 'failed' | undefined;
   state.probeFor = ({ listOnly }) => {
-    if (manual) throw new Error('Request failed');
+    if (manual === 'failed') throw new Error('Request failed');
+    if (manual === 'empty') return Promise.resolve({ ...emptyCatalog, endpoints: connection.endpoints });
     return listOnly ? Promise.resolve({ ...emptyCatalog, models: ['early-mini'], failures: [] }) : promise;
   };
   render(<CustomModelDialog machine={null} connection={connection} manageCatalog onClose={() => {}} />);
@@ -992,7 +993,14 @@ it('keeps the early catalog when automatic detection finds no list and when a ma
   await expect.element(retained).toBeVisible();
   await expect.element(page.getByRole('option', { name: 'early-mini' })).toBeVisible();
   await userEvent.keyboard('{Escape}');
-  manual = true;
+  manual = 'empty';
+  await userEvent.click(page.getByTestId('custom-model-test'));
+  await expect.element(page.getByTestId('custom-model-test-result')).toHaveTextContent('Connected');
+  await expect.element(retained).toBeVisible();
+  await userEvent.click(catalogSearch());
+  await expect.element(page.getByRole('option', { name: 'early-mini' })).toBeVisible();
+  await userEvent.keyboard('{Escape}');
+  manual = 'failed';
   await userEvent.click(page.getByTestId('custom-model-test'));
   await expect.element(page.getByTestId('custom-model-test-result')).toHaveTextContent('Request failed');
   await expect.element(retained).toBeVisible();
