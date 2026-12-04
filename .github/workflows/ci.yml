@@ -43,7 +43,9 @@ jobs:
         run: |
           git rev-parse HEAD
           nproc
-          cat /sys/fs/cgroup/cpu.max
+          for cpu_file in /sys/fs/cgroup/cpu.max /sys/fs/cgroup/cpu/cpu.cfs_quota_us /sys/fs/cgroup/cpu/cpu.cfs_period_us /sys/fs/cgroup/cpu,cpuacct/cpu.cfs_quota_us /sys/fs/cgroup/cpu,cpuacct/cpu.cfs_period_us; do
+            if [ -r "$cpu_file" ]; then printf '%s ' "$cpu_file"; cat "$cpu_file"; fi
+          done
           export ARCH_TIMINGS="$RUNNER_TEMP/arch-timings.tsv"
           export ARCH_FORMAT='arch %e real %U user %S sys %P cpu %c involuntary'
           node --input-type=module <<'JS'
@@ -58,13 +60,13 @@ jobs:
           JS
           for mode in solo lint lint solo solo lint; do
             echo "sample $mode" | tee -a "$ARCH_TIMINGS"
-            cat /sys/fs/cgroup/cpu.stat
+            cat /proc/pressure/cpu
             if [ "$mode" = solo ]; then
               /usr/bin/time -a -o "$ARCH_TIMINGS" -f "$ARCH_FORMAT" node scripts/checks/arch-ratchet.mts check
             else
               /usr/bin/time -a -o "$ARCH_TIMINGS" -f 'lint %e real %U user %S sys %P cpu' pnpm lint:source
             fi
-            cat /sys/fs/cgroup/cpu.stat
+            cat /proc/pressure/cpu
           done
           cat "$ARCH_TIMINGS"
           git restore -- package.json
