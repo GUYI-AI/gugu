@@ -379,6 +379,8 @@ function useSwitchToChat({
     const existing = readChats().chats.find((chat) => (
       chat.kind === 'dm' && chat.peer_user_id === target.id
     ))
+    // Which way a 「发消息」 went (its row, a new DM, or dropped while another is opening) is otherwise invisible.
+    openChatLog.info({ targetId: target.id, existingChatId: existing?.id ?? null, sourceChatId: sourceChatId ?? null, switching: switchingRef.current }, 'open chat with contact')
     // A group participant already owns its session; no DM record or network creation is needed to open it.
     if (!existing && sourceChatId && openOwnedAgent(undefined, target.id, draft, sourceChatId)) return
     if (existing) {
