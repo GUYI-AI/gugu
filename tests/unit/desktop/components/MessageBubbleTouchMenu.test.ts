@@ -423,9 +423,12 @@ describe('MessageBubble touch menu', () => {
     expect(receipt?.style.right).toBe('100%')
     expect(receipt?.style.left).toBe('')
     expect(innerRow?.style.position).toBe('relative')
-    expect(innerRow?.style.width).toBe('fit-content')
-    expect(innerRow?.style.justifyContent).toBe('flex-end')
     expect(innerRow?.style.gap).toBe('4px')
+    // 气泡行和它旁边的按钮条那一格一起收成 fit-content,我方靠右。
+    const actionRow = innerRow?.parentElement as HTMLElement | null
+    expect(actionRow?.hasAttribute('data-message-actions-row')).toBe(true)
+    expect(actionRow?.style.width).toBe('fit-content')
+    expect(actionRow?.style.marginLeft).toBe('auto')
   })
   // @@@mobile-select-guard (#1227) — 触屏 long-press 已是菜单入口，必须禁原生文本选中/callout
   it('disables native text selection + callout on compact mobile (long-press is the menu)', async () => {
