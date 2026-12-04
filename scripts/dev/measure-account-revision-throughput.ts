@@ -66,6 +66,7 @@ async function main(): Promise<void> {
       }))
       return { operations, hasMore: first + count <= OPERATION_COUNT }
     },
+    head: async () => String(OPERATION_COUNT),
     subscribeWake(_accountId, _onWake, onSubscribed) {
       onSubscribed()
       return () => undefined
