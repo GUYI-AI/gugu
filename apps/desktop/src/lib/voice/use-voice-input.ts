@@ -40,8 +40,6 @@ export function useVoiceInput(editor: RefObject<PromptEditorRef | null>, createA
     if (!run) return
     if (kind === 'offline-timeout') { if (!run.microphone) run.abort.abort() }
     else { run.failed = true; cancel(false) }
-    // The service has no voice route here: retrying cannot help, so say only that.
-    if (reason === 'model_unavailable') { notify({ key: 'voice-input', ongoing: true, tier: 'error', title: () => translate('voice.unavailable') }); return }
     const descriptionKey = kind === 'offline-timeout' ? 'voice.offlineTimeout'
       : reason === 'credits_exhausted' || reason === 'no_credits' ? 'transcript.creditsExhaustedReadonly'
       : reason === 'signed_out' ? 'guguCatalog.reason.signed-out'
