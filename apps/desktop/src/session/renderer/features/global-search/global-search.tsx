@@ -11,7 +11,7 @@ import { UI_EVENTS } from '@/lib/uiEvents'
 import { messageForUser } from '@/lib/userFacingError'
 import { askSessionReveal } from '@/hooks/useSourceMessageReveal'
 import { askFlashWords } from '@/lib/sourceMessageReveal'
-import { conversationLink } from '@gugu/core/shared/ui/guguLink'
+import { storedMessageLink } from '@gugu/core/shared/ui/guguLink'
 import { messageQuoteLink } from '@gugu/core/shared/ui/messageQuote'
 import { useSessionMessages } from '@renderer/localization/use-session-messages'
 import { cn } from '@renderer/utils/utils'
@@ -55,7 +55,7 @@ function formatWhen(iso: string): string {
 
 /** Chat hits open their conversation. Ctrl/Cmd adds session hits beside the current pane. */
 function openHit(hit: SearchHit, words = '', beside = false): void {
-  if (hit.kind === 'message') { askFlashWords(hit.messageId, words); followLink(conversationLink(hit.chatId, hit.messageId)); return }
+  if (hit.kind === 'message') { askFlashWords(hit.messageId, words); followLink(storedMessageLink(hit.chatId, hit.messageId)); return }
   askSessionReveal(hit.taskId, messageQuoteLink({ kind: 'session', sessionId: hit.taskId, itemId: hit.itemId }))
   followLink({ kind: 'session', sessionId: hit.taskId, projectId: hit.projectId, ...(beside ? { beside: true as const } : {}) })
   window.dispatchEvent(new CustomEvent(UI_EVENTS.chatAsked))
@@ -135,7 +135,7 @@ export function GlobalSearch({ sessions, onClose, onOpen }: { sessions: boolean;
     if (!inChat || !day) return
     const messageId = await firstMessageOn(inChat, day)
     if (!messageId) { setDateNote(translate('globalSearch.noMessageFrom', { date: day })); return }
-    onOpen(); followLink(conversationLink(inChat, messageId))
+    onOpen(); followLink(storedMessageLink(inChat, messageId))
   }
   const quick: { key: string; icon: ReactNode; label: string; run: (target: HTMLElement) => void; scoped?: boolean }[] = [
     { key: 'member', icon: <Users size={16} />, label: translate('globalSearch.quick.member'), scoped: true,
