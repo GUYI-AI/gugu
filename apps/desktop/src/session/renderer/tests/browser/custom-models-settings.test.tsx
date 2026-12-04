@@ -972,6 +972,7 @@ it('reopens an unconfirmed catalog with its saved names, then reads the address 
   resolve({ ...emptyCatalog, models: ['fresh-model'], failures: [] });
   await expect.element(page.getByRole('option', { name: 'fresh-model' })).toBeVisible();
   expect(page.getByRole('option', { name: 'stored-model' }).query()).toBeNull();
+  await userEvent.keyboard('{Escape}');
   await expect.element(page.getByTestId('custom-model-picker').getByRole('button', { name: 'Remove deepseek' })).toBeVisible();
   await expect.element(page.getByTestId('custom-model-recognized')).toHaveTextContent('Recognized: takes OpenAI Responses');
 });
@@ -1025,6 +1026,7 @@ it.each(['NSOSStatusErrorDomain Code=-25308', 'Secure secret storage is unavaila
   const connection = { ...record(), keySaved: true, models: [{ id: 'model' }] };
   state.probe = { ...emptyCatalog, endpoints: connection.endpoints };
   render(<CustomModelDialog machine={null} connection={connection} manageCatalog onClose={() => {}} />);
+  await userEvent.fill(page.getByTestId('custom-model-key'), 'sk-replacement');
   await userEvent.click(page.getByTestId('custom-model-save'));
   await expect.element(page.getByTestId('custom-model-save-failure')).toHaveTextContent('System keychain unavailable. The API key was not saved. Unlock the keychain and allow Gugu access before saving.');
   expect(state.saved).toBeNull();
