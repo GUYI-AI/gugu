@@ -189,7 +189,7 @@
 }
 .gg-plan-modes input { position: absolute; width: 1px; opacity: 0; }
 .gg-plan-modes label:has(:checked) { background: var(--background); color: var(--fg); box-shadow: 0 1px 2px #0002; }
-.gg-plan-modes label:has(:focus-visible) { outline: 2px solid var(--fg); outline-offset: -2px; }
+.gg-plan-modes label:has(:focus-visible:not([data-pointer-focus])) { outline: 2px solid var(--fg); outline-offset: -2px; }
 .gg-plan-modes label:has(:disabled) { opacity: .55; cursor: default; }
 .gg-plan-modes .gg-plan-auth-hint { margin-top: 6px; }
 .gg-plan-authorization {
