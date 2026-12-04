@@ -61,7 +61,7 @@ export function useComposerModelOptions(
     () => {
       if (agentName === null) return undefined;
       const options = assembleComposerModelOptions(harnessOptions, platformModels, agentName, translate, currentPlatformModelId, ownTag,
-        { connections: records ?? [], providerId, agent, repairMachine: platform.capabilities.modelSettings ? machine : undefined, currentOptionId });
+        { connections: records, providerId, agent, repairMachine: platform.capabilities.modelSettings ? machine : undefined, currentOptionId });
       if (providerId && (!records || error)) {
         return { ...options, 'custom-models-status': {
           name: translate(error ? 'customModels.listFailed' : 'customModels.loading'),
@@ -90,7 +90,7 @@ export function assembleComposerModelOptions(
   /** 用户自己那档的标签(`ownModelTag`)。不给 = 不贴。 */
   ownTag?: string | null,
   custom?: {
-    connections: readonly CustomModelConnection[];
+    connections?: readonly CustomModelConnection[];
     agent: Parameters<typeof customComposerOptions>[1];
     providerId?: string | null;
     repairMachine?: string | null;
@@ -98,7 +98,8 @@ export function assembleComposerModelOptions(
   }
 ): Record<string, ComposerModelOption> | null {
   const providerId = custom?.providerId ?? custom?.agent?.id;
-  const visibleHarness = custom ? nativeModelMenuOptions(providerId, custom.connections, harnessOptions) : harnessOptions;
+  const connections = custom?.connections ?? [];
+  const visibleHarness = custom ? nativeModelMenuOptions(providerId, connections, harnessOptions) : harnessOptions;
   const optionsWithSubscriptions = visibleHarness ?? (harnessOptions && Object.fromEntries(
     Object.entries(harnessOptions).flatMap(([id, option]) => {
       const account = subscriptionModelRefFromOption(id);
@@ -112,7 +113,7 @@ export function assembleComposerModelOptions(
     { ownTierLabel: composerTierLabel('own', agentName, translate), icon: modelProviderIcon, providerName: vendorName, ownTag },
     currentPlatformModelId
   );
-  const options = { ...base, ...(custom?.agent && customComposerOptions(custom.connections, custom.agent, translate, custom.repairMachine)) };
+  const options = { ...base, ...(custom?.agent && customComposerOptions(connections, custom.agent, translate, custom.repairMachine)) };
   const current = custom?.currentOptionId;
   // A running selection remains named in the trigger even when Settings no longer offers it.
   if (current && !options[current]) options[current] = { ...harnessOptions?.[current],
