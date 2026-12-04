@@ -259,8 +259,9 @@ function firstModelList(...lists: (string[] | undefined)[]): string[] {
 function useProviders(group: NonNullable<CustomModelDialogProps['group']>, connection: CustomModelConnection | undefined,
   initialAccount: CustomModelDialogProps['initialAccount'], translate: SessionTranslate) {
   const initialPreset = group === 'custom' ? undefined : providerPresets.find(preset => preset.group === group);
-  const defaultAccount = ACCOUNT_PRESETS.find(({ agent }) => agent === initialAccount)?.id ?? ACCOUNT_PRESETS[0].id;
-  const [presetId, setPresetId] = useState(connection ? connection.preset ?? CUSTOM_PROVIDER : group === 'coding-plan' ? defaultAccount : initialPreset?.id ?? CUSTOM_PROVIDER);
+  // A plan is the person's choice: none until they pick one, unless they came for a given account (signing in again).
+  const chosenAccount = ACCOUNT_PRESETS.find(({ agent }) => agent === initialAccount)?.id ?? '';
+  const [presetId, setPresetId] = useState(connection ? connection.preset ?? CUSTOM_PROVIDER : group === 'coding-plan' ? chosenAccount : initialPreset?.id ?? CUSTOM_PROVIDER);
   const preset = providerPresets.find(({ id }) => id === presetId);
   const account = ACCOUNT_PRESETS.find(({ id }) => id === presetId);
   const agentsReading = useAgents();
@@ -362,6 +363,8 @@ export function CustomModelDialog({ machine, connection, modelId, group = provid
   const [test, setTest] = useState<ConnectionTest>({ kind: 'idle' });
   const [busy, setBusy] = useState(false);
   const authorizationQueue = useRef(Promise.resolve());
+  // Adding a plan: step one picks the account, step two (after Sign in) is its authorization.
+  const [signingIn, setSigningIn] = useState(false);
   const { addingPlan, dialogClass } = modelDialogLayout(group, connection);
   const connectionSource = useModelConnectionSource({ endpoints, translate, preset, typedKey, connection, catalog, modelName, rawAddress, machine });
   const { normalized, addressProblem, address, keySource, source, list, listFrom, sourceKey, confirmationRequired, automaticModels, savedCatalog } = connectionSource;
@@ -680,11 +683,11 @@ export function CustomModelDialog({ machine, connection, modelId, group = provid
     const docs = account?.docs ?? preset?.docsUrl;
     return <div className="gg-model-field">
       <span className="gg-model-field-label flex items-center justify-between">{label}{docs !== undefined && <Button type="button" size="sm" variant="link" className="gg-model-provider-link" onClick={() => openExternalLinkInBrowser(docs)}>{translate(addingPlan ? 'customModels.purchasePlan' : 'customModels.docs')} ↗</Button>}</span>
-      <Combobox value={presetId} disabled={busy} items={[{ label: null, items: providerIds }]}
+      <Combobox value={presetId || null} disabled={busy} items={[{ label: null, items: providerIds }]}
         itemToStringLabel={labelOf} onValueChange={id => { if (id && id !== presetId) chooseProvider(id); }}>
         <ComboboxTrigger data-testid="custom-model-provider" aria-label={label}
           className="gg-model-select-trigger flex w-full items-center justify-between rounded-md border border-border-1 bg-transparent text-left text-sm hover:border-border-2">
-          {providerLabel(presetId)}
+          {presetId ? providerLabel(presetId) : <span className="text-foreground-muted">{translate('customModels.choosePlan')}</span>}
           <ChevronDownIcon aria-hidden="true" className="pointer-events-none size-4 text-foreground-muted" />
         </ComboboxTrigger>
         <ComboboxContent className="min-w-(--anchor-width)">
@@ -700,7 +703,8 @@ export function CustomModelDialog({ machine, connection, modelId, group = provid
     </div>;
   }
   function renderModelAccount(agentId: (typeof ACCOUNT_PRESETS)[number]['agent']) {
-    return accountAgent ? <SubscriptionConnections key={agentId} agent={accountAgent} machine={machine} modelAccount={{ onClose, queue: authorizationQueue }} /> : agentsReading.state === 'error' && agentsReading.error ? <SettingsNote tone="danger" role="alert">{errorText(agentsReading.error)} <Button size="sm" variant="outline" onClick={retryOf(agentsReading)}>{translate('common.retry')}</Button></SettingsNote> : agentsReading.state === 'value' && agentsReading.value ? <SettingsNote tone="danger">{translate('customModels.accountUnavailable')}</SettingsNote> : <Unknown className="h-9 w-full" />;
+    return accountAgent ? <SubscriptionConnections key={agentId} agent={accountAgent} machine={machine}
+      modelAccount={{ onClose, queue: authorizationQueue, started: signingIn, onBack: () => setSigningIn(false) }} /> : agentsReading.state === 'error' && agentsReading.error ? <SettingsNote tone="danger" role="alert">{errorText(agentsReading.error)} <Button size="sm" variant="outline" onClick={retryOf(agentsReading)}>{translate('common.retry')}</Button></SettingsNote> : agentsReading.state === 'value' && agentsReading.value ? <SettingsNote tone="danger">{translate('customModels.accountUnavailable')}</SettingsNote> : <Unknown className="h-9 w-full" />;
   }
   function renderModelKey() {
     return <div className="gg-model-field">
@@ -776,7 +780,7 @@ export function CustomModelDialog({ machine, connection, modelId, group = provid
     </>;
   }
   function shouldDisableSave() {
-    if (busy) return true;
+    if (busy || !presetId) return true;
     if (connection?.pendingImport) return !enabledModels.length || !keySource || !normalized;
     if (!catalog || !connection?.confirmedAt || typedKey) return false;
     const catalogChanged = modelEdits.size > 0 || enabledModels.length !== connection.models.length ||
@@ -785,7 +789,24 @@ export function CustomModelDialog({ machine, connection, modelId, group = provid
       routes === (connection.routes ?? routes) && advanced.customProtocol === Boolean(connection.routes?.length);
   }
 
+  function dialogTitle() {
+    if (connection?.pendingImport) return translate('customModels.importTitle');
+    return signingIn && account ? translate('agentsPage.signInToProvider', { provider: labelOf(presetId) }) : title;
+  }
+  // Step two names the account being signed in to where the picker was.
+  function renderPlanOrPicker() {
+    return signingIn && account ? <div className="gg-plan-account" data-testid="subscription-plan-account">{providerLabel(presetId)}</div> : renderProviderPicker();
+  }
+  function renderDialogBody() {
+    if (account) return renderModelAccount(account.agent);
+    return presetId ? renderForm() : null;
+  }
   function renderDialogFooter() {
+    // Adding a plan, step one: the account is chosen here, and only Sign in asks for a link (step two is the sign-in's own).
+    if (addingPlan && (account || !presetId)) return !signingIn && <div className="gg-model-dialog-footer">
+      <Button type="button" variant="outline" onClick={onClose}>{translate('common.cancel')}</Button>
+      <Button type="button" data-testid="subscription-plan-sign-in" disabled={!account || !accountAgent} onClick={() => setSigningIn(true)}>{translate('subscriptions.connections.signIn')}</Button>
+    </div>;
     return !account && <div className="gg-model-dialog-footer">
       {/* Beside the button that was pressed: a long form (thinking levels, context lengths) puts its bottom out of view. */}
       {failure && <p className="subscription-error gg-model-dialog-failure" role="alert" data-testid="custom-model-save-failure">{failure}</p>}
@@ -817,11 +838,11 @@ export function CustomModelDialog({ machine, connection, modelId, group = provid
   return <Dialog open onOpenChange={(open) => { if (!open && !busy) onClose(); }}>
     <DialogContent className={dialogClass} data-testid="custom-model-dialog"
       initialFocus={initialFocus}>
-      <DialogHeader><DialogTitle>{connection?.pendingImport ? translate('customModels.importTitle') : title}</DialogTitle></DialogHeader>
+      <DialogHeader><DialogTitle>{dialogTitle()}</DialogTitle></DialogHeader>
       <DialogContentArea className="gg-model-dialog-body">
         {importDescription(connection, translate)}
-        {renderProviderPicker()}
-        {account ? renderModelAccount(account.agent) : renderForm()}
+        {renderPlanOrPicker()}
+        {renderDialogBody()}
       </DialogContentArea>
       {renderDialogFooter()}
     </DialogContent>

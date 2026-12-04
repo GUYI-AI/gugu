@@ -173,6 +173,8 @@
 .gg-plan-dialog .gg-model-field { gap: 6px; }
 .gg-plan-dialog .gg-model-field-label { color: var(--fg); font-size: var(--font-body); }
 .gg-plan-dialog .gg-model-select-trigger { height: 38px; border-radius: 9px; }
+/* Step two names the account being signed in to where the picker was (design: 两步登录). */
+.gg-plan-account { display: flex; align-items: center; height: 38px; padding: 0 12px; border-radius: 9px; background: var(--muted); font-weight: 500; }
 .gg-plan-dialog .gg-model-dialog-footer,
 .gg-plan-auth-footer {
   display: flex; align-items: center; justify-content: flex-end; gap: 8px;
