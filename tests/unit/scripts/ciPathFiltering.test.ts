@@ -83,7 +83,7 @@ describe('documentation/mobile filtering with immutable Mac calls', () => {
       expect.stringContaining('--project session-main-db --project session-migrations --project tooling'),
       expect.stringContaining('--project gugu --project session-main --project session-packages'),
     ])
-    expect(session.steps.slice(5).map((step: { if?: string }) => step.if))
+    expect(session.steps.slice(6).map((step: { if?: string }) => step.if))
       .toEqual(Array(6).fill("github.event_name == 'workflow_dispatch'"))
     const browserSkipped = Object.fromEntries(browserJobs.map(id => [id, 'skipped']))
     expect(gate('true', browserSkipped)).toBe(0)
