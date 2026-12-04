@@ -1,5 +1,5 @@
 import { sha256 } from '@noble/hashes/sha2.js'
-import { FILE_CHUNK_BYTES, FileIntegrityError, requireFileRevision, type FileBytes, type FileRevision } from './fileRevision'
+import { FILE_CHUNK_BYTES, FileIntegrityError, requireFileRevision, type FileBytes, type FileRevision } from './fileRevision.ts'
 
 export interface FileSink {
   /** Private staging only; commit atomically publishes the authenticated result. */

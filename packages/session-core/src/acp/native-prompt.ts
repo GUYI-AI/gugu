@@ -1,4 +1,4 @@
-import { fileSha256 } from '@gugu/core/shared/fileDigest';
+import { fileSha256 } from '../../../core/src/shared/fileDigest.ts';
 import { bytesToHex, utf8ToBytes } from '@noble/hashes/utils.js';
 import type { TurnAnnotation } from './models/turn-annotations';
 import { HOST_PROMPT_HASH, SESSION_CONTEXT_SENT, UNRECORDED_PROMPT, type SessionContextSent } from './native-prompt-key.ts';
