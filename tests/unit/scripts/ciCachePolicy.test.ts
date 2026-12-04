@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import YAML from 'yaml'
@@ -7,6 +8,7 @@ type Step = { id?: string; name?: string; uses?: string; if?: string; with?: Rec
 function runs(step: Step, event: string, ref: string, save = 'true', local = false, electron = 'true', sourceHit = false) {
   const expression = (step.if ?? 'true').replace(/^\$\{\{\s*|\s*\}\}$/g, '')
     .replaceAll('github.event_name', JSON.stringify(event)).replaceAll('github.ref', JSON.stringify(ref))
+    .replaceAll('cancelled()', 'false')
     .replaceAll('inputs.save-cache', JSON.stringify(save)).replaceAll('inputs.container-image', "''")
     .replaceAll('inputs.electron', JSON.stringify(electron))
     .replaceAll('steps.source-node-key.outputs.key', JSON.stringify(local ? '' : 'source-key'))
@@ -64,6 +66,35 @@ describe('CI cache sharing from dev (#1840)', () => {
     }
     // PR Mac jobs run self-hosted on checkout-local caches and restore nothing from GitHub's: no macOS seed fills the quota.
     expect(Object.values(warm.jobs).map(job => (job as { 'runs-on': string })['runs-on'])).not.toContain('macos-15')
+  })
+
+  it('prunes only older dev Vitest snapshots after all cache seeds finish', () => {
+    const { jobs } = read('.github/workflows/ci-cache.yml')
+    const prune = jobs['prune-vitest']
+    expect(jobs.gradle.needs).toBe('unit')
+    expect(prune.needs).toBe('gradle')
+    expect(prune.permissions).toEqual({ contents: 'read', actions: 'write' })
+    expect(runs(prune, 'push', 'refs/heads/dev')).toBe(true)
+    expect(runs(prune, 'push', 'refs/heads/main')).toBe(false)
+    expect(runs(prune, 'workflow_dispatch', 'refs/heads/dev')).toBe(false)
+    expect(runs(prune, 'pull_request', 'refs/pull/123/merge')).toBe(false)
+
+    const key = (id: number, shard = 1, digest = 'a'.repeat(64)) =>
+      `vitest-v1-Linux-X64-24.14.0-${digest}-shards-3-${shard}-${id.toString(16).padStart(40, '0')}`
+    const row = (id: number) => ({
+      id, ref: 'refs/heads/dev', key: key(id), version: 'b'.repeat(64),
+      created_at: new Date(id * 1000).toISOString(),
+    })
+    const pages = [{ actions_caches: [row(5), row(1), row(3)] }, { actions_caches: [
+      row(4), { ...row(2), last_accessed_at: '2026-12-04T00:00:00Z' },
+      { ...row(6), key: key(6, 2) }, { ...row(7), key: key(7, 1, 'c'.repeat(64)) },
+      { ...row(8), version: 'd'.repeat(64) }, { ...row(9), ref: 'refs/pull/123/merge' },
+      { ...row(10), key: 'community-pnpm-v2-Linux-X64-24.14.0' }, row(5),
+    ] }]
+    const output = execFileSync(process.execPath, ['scripts/ci/expired-vitest-caches.mjs'], {
+      input: JSON.stringify(pages), encoding: 'utf8',
+    })
+    expect(output.trim().split('\n')).toEqual(['2', '1'])
   })
 
   it('splits the dependency store from Electron downloads and includes runtime compatibility in the store key', () => {
