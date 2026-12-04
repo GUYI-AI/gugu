@@ -85,6 +85,8 @@ export type InspectProjectPathParams = InspectLocalProjectPathParams;
 
 export type ProjectPathInspection = ProjectPathStatus & {
   existingProject?: Project;
+  /** Filesystem spelling on the host, shared by the project registry and its workspace rows. */
+  existingFolderPath?: string;
   /** A provider-scoped lookup missed this row, but the global path index will reject insertion. */
   pathConflict?: ProjectPathConflict;
 };

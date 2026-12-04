@@ -59,6 +59,8 @@ export class ComposerDraft {
   prompt = '';
   pending: ComposerAttachmentDraft['pending'] = [];
   creating = false;
+  failedCreationInput: string | null = null;
+  attachmentRevision = 0;
   pendingMessage: PendingCreationMessage | null = null;
   deliveryError: SessionFailure | null = null;
   handoff: ComposerHandoff | null = null;
@@ -86,15 +88,22 @@ export class ComposerDraft {
     const next = text.trim() ? text : '';
     if (next === this.prompt) return;
     this.prompt = next;
+    this.failedCreationInput = null;
     this.deliveryError = null;
     if (this.handoff?.sendWhenReady) this.handoff = { ...this.handoff, sendWhenReady: false };
     this.clearEmptyRetry();
   }
   setPending(pending: ComposerAttachmentDraft['pending']): void {
+    if (pending.length !== this.pending.length || pending.some(({ chip, file }, i) =>
+      chip.id !== this.pending[i]?.chip.id || file !== this.pending[i]?.file)) {
+      this.attachmentRevision++;
+      this.failedCreationInput = null;
+    }
     this.pending = pending;
     this.deliveryError = null;
     this.clearEmptyRetry();
   }
+  setFailedCreationInput(input: string | null): void { this.failedCreationInput = input; }
   setCreating(creating: boolean): void { this.creating = creating; }
   setPendingMessage(message: PendingCreationMessage | null): void { this.pendingMessage = message; }
   setDeliveryError(error: SessionFailure | null): void { this.deliveryError = error; }

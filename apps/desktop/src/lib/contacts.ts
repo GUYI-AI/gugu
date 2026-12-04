@@ -262,10 +262,10 @@ async function enrichAgentMetadata(users: ContactUser[], currentUserId: string):
   return users.map((user) => {
     const contact = user as ContactUserRow
     const profile = profileById.get(user.id)
-    if (!profile) return contact
+    if (!profile && (!ownedAgentIds.has(contact.id) || !contact.local_path)) return contact
     return {
       ...contact,
-      agent_type: profile.agent_type,
+      ...(profile ? { agent_type: profile.agent_type } : {}),
       project_path: contact.local_path ?? null,
     }
   })

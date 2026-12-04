@@ -324,13 +324,6 @@ function UserMessageRender(props: { data: ChatMessage; ctx: RenderCtx; vars: Mes
   );
 }
 
-/**
- * Role dispatch must be reactive, not a one-shot `if`: UnitRow keeps one row
- * component per *index*, and a structural change above a row (a settled turn
- * folding or unfolding, #4874; loadOlder) hands that same component a message
- * of the other role. A plain `if` evaluated at creation would keep painting an
- * assistant reply inside the user card it was born with.
- */
 function MessageUnitRender(props: { data: ChatMessage; ctx: RenderCtx; vars: MessageVars }) {
   const deliveryParts = createMemo(() => scheduledPromptParts(props.data));
   const scheduled = () => props.ctx.measureCtx?.().theme.layout.agentConversation ? deliveryParts() : [];

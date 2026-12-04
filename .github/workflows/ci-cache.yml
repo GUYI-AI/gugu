@@ -133,3 +133,35 @@ jobs:
         with:
           path: ${{ steps.gradle.outputs.cache-paths }}
           key: ${{ steps.gradle.outputs.cache-key }}
+  prune-vitest:
+    name: Prune old Vitest snapshots
+    needs: gradle
+    if: github.event_name == 'push' && github.ref == 'refs/heads/dev' && !cancelled()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: scripts/ci/expired-vitest-caches.mjs
+          sparse-checkout-cone-mode: false
+      - name: Keep three snapshots per compatible Vitest shard
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          expired=$(gh api --method GET --paginate --slurp "repos/$GITHUB_REPOSITORY/actions/caches" \
+            -F ref=refs/heads/dev -F key=vitest-v1- -F per_page=100 | node scripts/ci/expired-vitest-caches.mjs)
+          while IFS= read -r id; do
+            if [[ -z "$id" ]]; then continue; fi
+            if ! response=$(gh api --method DELETE "repos/$GITHUB_REPOSITORY/actions/caches/$id" --silent 2>&1); then
+              if [[ "$response" != *'(HTTP 404)'* ]]; then
+                printf '%s\n' "$response" >&2
+                exit 1
+              fi
+            fi
+            echo "Expired Vitest cache $id"
+          done <<< "$expired"

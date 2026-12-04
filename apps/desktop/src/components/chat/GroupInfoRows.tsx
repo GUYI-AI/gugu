@@ -8,7 +8,6 @@ import { useChatStore } from '../../store/chatContext'
 import { Avatar } from '../Avatar'
 import { useChatFolderName } from './chatFolderName'
 import { GroupAddMenu } from './GroupAddMenu'
-import { GroupFoldersSection } from './GroupFoldersSection'
 import { TopicAddButton } from './RoomCardActions'
 import { SettingsNavRow } from './groupSettingsUi'
 import { Unknown } from '../ui/Unknown'
@@ -62,15 +61,9 @@ export function GroupMembersRow({ chatId, settings, memberIds, total, onOpen }: 
   )
 }
 
-/**
- * The group's folders on its info page: the chat folder row (the same action and name as 「文件」 in the header's 「…」:
- * opens this group's folder tab, useChatFolderName), then the folders mounted on the group (GroupFoldersSection).
- */
-export function GroupFolderRows({ chatId }: { chatId: string }) {
-  return <>
-    <SettingsNavRow title={useChatFolderName()} testId="group-settings-folder" onClick={() => openPanelItem(chatId, folderItem())} />
-    <GroupFoldersSection chatId={chatId} />
-  </>
+/** The mobile info page's shortcut to this chat's shared files tab. */
+export function GroupChatFolderRow({ chatId }: { chatId: string }) {
+  return <SettingsNavRow title={useChatFolderName()} testId="group-settings-folder" onClick={() => openPanelItem(chatId, folderItem())} />
 }
 
 /**

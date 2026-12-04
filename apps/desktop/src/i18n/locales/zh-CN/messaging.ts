@@ -609,15 +609,31 @@ export default {
   },
   "group": {
     "folders": {
-      "title": "文件夹",
-      "add": "挂文件夹",
-      "remove": "取消挂载",
-      "none": "还没有挂文件夹",
-      "readFailed": "读不到挂着的文件夹",
-      "memberCount_one": "{{count}} 个文件夹",
-      "memberCount_other": "{{count}} 个文件夹",
-      "asleep": "{{device}} 没有醒来，选不了它上面的文件夹",
-      "pickMessage": "选一个文件夹挂到这个聊天上"
+      "title": "设备与文件夹",
+      "mine": "我的",
+      "add": "添加文件夹",
+      "remove": "从这个群移除",
+      "more": "{{name}}的文件夹操作",
+      "none": "未添加文件夹",
+      "empty": "还没有添加文件夹",
+      "emptyHint": "添加后，在群里新建 Agent 时可以选择这些文件夹。",
+      "readFailed": "无法读取文件夹",
+      "summary": "{{devices}}，{{folders}}",
+      "deviceCount_one": "{{count}} 台设备",
+      "deviceCount_other": "{{count}} 台设备",
+      "folderCount_one": "{{count}} 个文件夹",
+      "folderCount_other": "{{count}} 个文件夹",
+      "agentCount_one": "{{count}} 个 Agent",
+      "agentCount_other": "{{count}} 个 Agent",
+      "noAgents": "暂无 Agent",
+      "online": "在线",
+      "offline": "离线",
+      "offlineHint": "「{{device}}」离线，文件夹仍保留在这里",
+      "local": "本机",
+      "thisComputer": "这台电脑",
+      "addOn": "在以下设备上添加文件夹",
+      "addDevice": "添加新设备…",
+      "pickMessage": "选择要添加到这个聊天的文件夹"
     },
     "header": {
       "agents": "{{agents}} 个 Agent，{{running}} 个运行中"
@@ -1052,7 +1068,6 @@ export default {
       "tooLarge": "这段 SVG 无法显示：超过 64 KB"
     },
     "agentCard": {
-      "groupDestination": "这条消息将发给新建的 {{engine}} Agent，它会加入这个群。",
       "title": "新建 Agent",
       "schedule": "已安排",
       "handedTo": "交给",

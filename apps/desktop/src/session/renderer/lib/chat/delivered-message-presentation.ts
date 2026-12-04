@@ -64,6 +64,15 @@ export function resolveDeliveredAttachment(id: string): Promise<string | null> {
   return keptDataUrl(id, () => readDeliveredAttachment(id));
 }
 
+/** A published video's address for its tile's first frame: read in ranges where its preview plays it (`videoAddress`). */
+export async function deliveredVideo(link: string): Promise<{ url: string; release: () => void } | null> {
+  const source = deliveredSource(link);
+  if (!source) return null;
+  const { videoAddress } = await import('@/lib/attachmentBytes');
+  const address = await videoAddress(source);
+  return address && { url: address.videoUrl, release: () => void address.release() };
+}
+
 /** The file a transcript row's link names: a message's file or a chat-folder file, read as the chat reads it. */
 function deliveredSource(link: string | undefined): Extract<AttachmentSource, { kind: 'message' | 'item' }> | null {
   const messageId = link ? parseSentAttachmentLink(link)?.messageId : undefined;

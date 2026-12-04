@@ -1,12 +1,12 @@
-import { SubscriptionModelRows, SubscriptionAccountField } from '@/components/settings/SubscriptionModelRows'
+import { SubscriptionModelRows } from '@/components/settings/SubscriptionModelRows'
 import { metadataSeparator } from '@/i18n/format'
 import { Unknown } from '@/components/ui/Unknown';
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactElement, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactElement, type ReactNode, type RefObject } from 'react'
 import { ChevronDown, MoreHorizontal, Plus } from '@/lib/icons'
 import { useMutation } from '@tanstack/react-query'
 import type { HarnessConnection } from '@gugu/session-core/workspace-server/agent-config'
 import { type AgentPayload } from '@shared/core/agents/agent-payload'
-import { getAgentConfigRuntimeClient } from '@renderer/lib/agent-config/runtime-client'
+import { getAgentConfigRuntimeClient, type AgentConfigRuntimeRpcClient } from '@renderer/lib/agent-config/runtime-client'
 import { onMachineEvent } from '@renderer/lib/ipc'
 import { subscriptionSwitchProgressChannel } from '@shared/core/sessions/subscriptionSwitchEvents'
 import { useSurfaceModal } from '@renderer/lib/modal/modal-surface'
@@ -34,11 +34,13 @@ import {
 import { useSessionMessages } from '@renderer/localization/use-session-messages'
 import { useLibraryHost } from '@renderer/features/library/library-host'
 import { remoteHostsStore } from '@renderer/features/remote-hosts/remote-hosts-store'
-import { forceRefreshHarnessModelCatalog } from '@renderer/lib/stores/use-harness-model-catalog'
+import { forceRefreshHarnessModelCatalog, removeSubscriptionFromModelCatalog } from '@renderer/lib/stores/use-harness-model-catalog'
 import { harnessModelCredential } from '@renderer/lib/stores/agent-replicas'
 import { resolveSignInMethod } from '../agents-page/agent-account'
 import { openShellSettings } from '@renderer/lib/open-shell-settings'
 import { useAgentSignIn } from '../agents-page/use-agent-sign-in'
+import { LinkSignIn } from '../agents-page/AgentSignInModal'
+import { SubscriptionAuthPanel } from '../agents-page/SignInLinkBody'
 import { dropIfNeverSignedIn } from './drop-unsigned-connection'
 import { rendererLogger } from '@/lib/log'
 import { refreshFailure, refreshTag } from '@/lib/replica'
@@ -157,7 +159,7 @@ export function SubscriptionConnections({
   signInRequested
 }: {
   modelRows?: boolean
-  modelAccount?: { onClose: () => void; onBusyChange?: (busy: boolean) => void }
+  modelAccount?: { onClose: () => void; queue: RefObject<Promise<void>> }
   /** A fresh object is created only by an explicit press on the transcript's expired-login action. */
   signInRequested?: object
   trigger?: ReactElement | null
@@ -180,7 +182,6 @@ export function SubscriptionConnections({
     [onOpenChange]
   )
   const [adding, setAdding] = useState(false)
-  const [modelAccountId, setModelAccountId] = useState<string>()
   const showSignIn = useSurfaceModal('agentSignInModal')
   const host = useLibraryHost()
   // A failed read says so at once on every surface (a value already read stays, with the failure next to it).
@@ -236,11 +237,12 @@ export function SubscriptionConnections({
             ? await client.selectConnection(command)
             : await client.removeConnection(command)
         if (!result.success) throw new ConnectionActionError(result.error)
+        if (kind === 'remove' && agent.id === 'codex') removeSubscriptionFromModelCatalog(machine, agent.id, id)
       }
       // Commit the connection first. Model refresh failure must not disguise a successful switch.
       refresh()
       setOpen(false)
-      if (kind === 'select' || (connections.state === 'value' && connections.value.some((c) => c.current && c.id === id))) {
+      if (kind === 'select' || (kind === 'remove' && agent.id === 'codex') || (connections.state === 'value' && connections.value.some((c) => c.current && c.id === id))) {
         await forceRefreshHarnessModelCatalog(agent.id, 'acp', machine)
       }
     }
@@ -305,8 +307,7 @@ export function SubscriptionConnections({
   const dropIfUnsigned = async (connectionId: string) => {
     try {
       const client = await getAgentConfigRuntimeClient(machine)
-      const outcome = await dropIfNeverSignedIn(client, { providerId: agent.id, connectionId })
-      if (outcome === 'removed') setModelAccountId(current => current === connectionId ? undefined : current)
+      await dropIfNeverSignedIn(client, { providerId: agent.id, connectionId })
     } catch (error) {
       rendererLogger('settings/subscriptions').warn({ error, providerId: agent.id }, 'unsigned connection not removed')
     } finally {
@@ -375,8 +376,7 @@ export function SubscriptionConnections({
       onClose: codexDraft ? () => {
         void getAgentConfigRuntimeClient(machine).then(async client => {
           const result = await client.cancelLogin({ providerId: agent.id, connectionId, ...(signInProgram ? { program: signInProgram } : {}) })
-          const status = result.success && await client.refreshAuthStatus({ providerId: agent.id, connectionId })
-          if (!status || !status.success || status.data.kind !== 'authenticated') setModelAccountId(current => current === connectionId ? undefined : current)
+          if (result.success) await client.refreshAuthStatus({ providerId: agent.id, connectionId })
           refresh()
         }).catch(error => rendererLogger('settings/subscriptions').warn({ error, providerId: agent.id }, 'Codex sign-in cleanup failed'))
       } : fresh ? () => void dropIfUnsigned(connectionId) : () => action.mutate({ kind: 'refresh', id: connectionId })
@@ -521,11 +521,45 @@ export function SubscriptionConnections({
   const modelReadError = connectionsError || nativeError
   const renderRows = () => modelRows ? <SubscriptionModelRows notice={switchLine ?? undefined} agent={agent} machine={machine} connections={planRows} busy={action.isPending || rename.isPending}
         onSignIn={id => signIn(id)} onRemove={id => action.mutate({ kind: 'remove', id })} onSelect={select} onRename={(id, name) => rename.mutateAsync({ id, name })}
-        onRetry={refresh} error={rename.error ? translate('mcpLibrary.saveFailed') : modelReadError ? translate('customModels.connectionsReadFailed', { provider: agent.name }) : null} /> : modelAccount ? <ConnectionForm
-          agent={agent} machine={machine} account={accountMethod} vendorKey={false}
-          onCreated={connection => { setModelAccountId(connection.id); onCreated(connection) }} onCliSignIn={signInCli}
-          modelAccount={{ connectionId: modelAccountId, onLogin: () => { if (modelAccountId) signIn(modelAccountId) }, onClose: modelAccount.onClose, onBusyChange: modelAccount.onBusyChange }}
-        /> : renderPicker()
+        onRetry={refresh} error={rename.error ? translate('mcpLibrary.saveFailed') : modelReadError ? translate('customModels.connectionsReadFailed', { provider: agent.name }) : null} /> : modelAccount ? (
+          <ModelPlanSignIn agent={agent} remote={signInRemote(machine, host)} methodId={canSignIn ? method?.id : undefined}
+            program={signInProgram} queue={modelAccount.queue} onClose={modelAccount.onClose}
+            prepare={async () => {
+              const client = await getAgentConfigRuntimeClient(machine)
+              const { id } = await createAccountConnection(client, agent.id)
+              const target = { providerId: agent.id, connectionId: id, ...(signInProgram ? { program: signInProgram } : {}) }
+              const stop = async () => {
+                const result = await client.cancelLogin(target)
+                if (!result.success) throw new ConnectionActionError(result.error)
+              }
+              return {
+                connectionId: id,
+                confirm: async () => {
+                  // The host settles a Codex draft (including account deduplication) during this read.
+                  const status = await client.refreshAuthStatus(target)
+                  if (!status.success) throw new ConnectionActionError(status.error)
+                  if (status.data.kind !== 'authenticated') throw new Error('The subscription sign-in was not confirmed')
+                  await stop().catch(error => rendererLogger('settings/subscriptions').warn({ error, providerId: agent.id }, 'confirmed login did not stop'))
+                  refresh()
+                  if (nothingCurrent) adopt(id)
+                  else if (agent.id === 'codex') void forceRefreshHarnessModelCatalog(agent.id, 'acp', machine)
+                },
+                cancel: async (started: boolean) => {
+                  try {
+                    await stop()
+                    if (agent.id === 'codex') return
+                    if (started) await dropIfNeverSignedIn(client, target)
+                    else {
+                      const result = await client.removeConnection(target)
+                      if (!result.success) throw new ConnectionActionError(result.error)
+                    }
+                  } finally {
+                    refresh()
+                  }
+                },
+              }
+            }} />
+        ) : renderPicker()
   return (
     <>
       {renderRows()}
@@ -541,6 +575,60 @@ export function SubscriptionConnections({
       </Dialog>
     </>
   )
+}
+
+type ModelPlanSignInProps = {
+  agent: AgentPayload
+  remote: ReturnType<typeof signInRemote>
+  methodId?: string
+  program?: string
+  queue: RefObject<Promise<void>>
+  onClose: () => void
+  prepare: NonNullable<Parameters<typeof LinkSignIn>[0]['inline']>['prepare']
+}
+
+function ModelPlanSignIn({ agent, remote, methodId, program, queue, onClose, prepare }: ModelPlanSignInProps) {
+  const { translate } = useSessionMessages()
+  const [device, setDevice] = useState(true)
+  const [cancelled, setCancelled] = useState(false)
+  const [attempt, setAttempt] = useState(0)
+  const codex = agent.id === 'codex'
+  const mode = codex && (remote || device) ? 'device' : agent.id === 'claude' ? 'code' : 'callback'
+  const retry = () => {
+    setCancelled(false)
+    setAttempt(previous => previous + 1)
+  }
+  if (!methodId) return <div className="gg-plan-auth-footer">
+    <span role="status">{translate('customModels.accountUnavailable')}</span>
+    <Button type="button" variant="outline" onClick={onClose}>{translate('common.close')}</Button>
+  </div>
+  return <div className="gg-plan-auth-flow">
+    {codex && <fieldset className="gg-plan-modes">
+      <legend>{translate('customModels.authorization.method')}</legend>
+      <div>
+        <label>
+          <input type="radio" name="codex-plan-login" checked={mode === 'device'} onChange={() => { setDevice(true); retry() }} />
+          {translate('customModels.authorization.device')}
+        </label>
+        <label>
+          <input type="radio" name="codex-plan-login" checked={mode === 'callback'} disabled={!!remote} onChange={() => { setDevice(false); retry() }} />
+          {translate('customModels.authorization.browser')}
+        </label>
+      </div>
+      {remote && <p className="gg-plan-auth-hint">{translate('customModels.authorization.remote')}</p>}
+    </fieldset>}
+    {cancelled
+      ? <SubscriptionAuthPanel phase="failed" mode={mode} onClose={onClose} onCancel={onClose} onRetry={retry} />
+      : <LinkSignIn key={attempt} providerId={agent.id} providerName={agent.name} program={program} methodId={methodId}
+          stepLabel={null} remote={remote ? { ...remote, headless: true, command: agent.id } : undefined}
+          onClose={onClose} onSuccess={onClose} inline={{ mode, queue, prepare, onCancel: () => setCancelled(true), onRetry: retry }} />}
+  </div>
+}
+
+async function createAccountConnection(client: AgentConfigRuntimeRpcClient, providerId: string, fields?: { name?: string; apiKey?: string }): Promise<HarnessConnection> {
+  const result = await client.createConnection({ providerId, kind: 'account', ...fields })
+  if (!result.success) throw new ConnectionActionError(result.error)
+  return result.data
 }
 
 function connectionChoiceDisabled(busy: boolean, reading: ReturnType<typeof useConnectionDetails>,
@@ -673,7 +761,7 @@ function remainingLine(
     .join(metadataSeparator())
 }
 
-function ConnectionForm({ agent, machine, account, vendorKey, onCreated, onCliSignIn, onLeave, modelAccount }: {
+function ConnectionForm({ agent, machine, account, vendorKey, onCreated, onCliSignIn, onLeave }: {
   agent: AgentPayload
   machine: string | null
   account: AccountMethod
@@ -681,30 +769,21 @@ function ConnectionForm({ agent, machine, account, vendorKey, onCreated, onCliSi
   onCreated: (connection: HarnessConnection) => void
   onCliSignIn: () => void
   onLeave?: () => void
-  modelAccount?: { connectionId?: string; onLogin: () => void; onClose: () => void; onBusyChange?: (busy: boolean) => void }
 }) {
   const { translate } = useSessionMessages()
   const cliAccount = account === 'cli' && !vendorKey
   const create = useMutation({
     mutationFn: async (element?: HTMLFormElement) => {
       const data = element ? new FormData(element) : new FormData()
-      const result = await (await getAgentConfigRuntimeClient(machine)).createConnection({
-        providerId: agent.id, kind: 'account',
+      const connection = await createAccountConnection(await getAgentConfigRuntimeClient(machine), agent.id, {
         name: String(data.get('name') ?? '').trim() || undefined,
         ...(vendorKey ? { apiKey: String(data.get('apiKey') ?? '').trim() } : {}),
       })
-      if (!result.success) throw new Error(errorText(result.error))
       element?.reset()
-      return result.data
+      return connection
     },
     onSuccess: onCreated,
   })
-  const onBusyChange = modelAccount?.onBusyChange
-  useEffect(() => { onBusyChange?.(create.isPending); return () => onBusyChange?.(false) }, [create.isPending, onBusyChange])
-  if (modelAccount) return <SubscriptionAccountField agent={agent} machine={machine} connectionId={modelAccount.connectionId}
-    creating={create.isPending} failure={create.error ? errorText(create.error) : null}
-    onLogin={() => { if (modelAccount.connectionId) modelAccount.onLogin(); else create.mutate(undefined) }}
-    onSave={modelAccount.onClose} onCancel={modelAccount.onClose} />
   return <form className="subscription-connection-form" onSubmit={(event) => {
     event.preventDefault()
     if (cliAccount) onCliSignIn()

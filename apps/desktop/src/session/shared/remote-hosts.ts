@@ -8,6 +8,7 @@
 // 会话本身走那台机器的整套会话页宿主(`openSessionHost`,一套工作台),与本机同一套界面。
 import type { SshLinkState } from '../../../shared/ssh-link';
 import type { DeviceSessionSummary } from '@gugu/core/shared/types/chat';
+import { deviceMachines } from '@gugu/core/shared/deviceMachines';
 import type { ServerMachineNotice } from '@gugu/core/cloud/serverMachineHealth';
 import type { CloudComputerPresence, DeviceServerUpdate } from '@gugu/core/shared/types/deviceHost';
 import type { SessionHostPipeOpener } from './lib/ipc/session-host-client';
@@ -174,6 +175,35 @@ export function remoteHostReachable(device: Pick<RemoteHostDevice, 'isOnline' | 
 export function findRemoteHostsBridge(): RemoteHostsBridge | null {
   if (typeof window === 'undefined') return null;
   return (window as RemoteHostsWindow)[REMOTE_HOSTS_BRIDGE_KEY] ?? null;
+}
+
+/** Both creation menus choose one routing endpoint per physical computer. */
+export function pickableWorkDevices(devices: readonly RemoteHostDevice[], localId?: string | null): RemoteHostDevice[] {
+  return deviceMachines(devices.map(device => ({
+    device, device_id: device.id, machine_id: device.machineId, is_online: device.isOnline,
+    last_seen_at: device.lastSeenAt, is_current_device: device.isCurrentMachine || device.id === localId,
+  })))
+    .filter(machine => !machine.current && !machine.device.device.cloudComputerHost)
+    .map(machine => machine.device.device);
+}
+
+const NO_REMOTE_DEVICES: readonly RemoteHostDevice[] = [];
+export function readRemoteHostDevices(): readonly RemoteHostDevice[] {
+  return findRemoteHostsBridge()?.listDevices() ?? NO_REMOTE_DEVICES;
+}
+
+export function subscribeRemoteHostDevices(listener: () => void): () => void {
+  let stop = findRemoteHostsBridge()?.subscribeDevices(listener);
+  const onBridgeChanged = () => {
+    stop?.();
+    stop = findRemoteHostsBridge()?.subscribeDevices(listener);
+    listener();
+  };
+  window.addEventListener(REMOTE_HOSTS_BRIDGE_KEY, onBridgeChanged);
+  return () => {
+    window.removeEventListener(REMOTE_HOSTS_BRIDGE_KEY, onBridgeChanged);
+    stop?.();
+  };
 }
 
 export function installRemoteHostsBridge(bridge: RemoteHostsBridge): () => void {

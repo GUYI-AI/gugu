@@ -46,6 +46,7 @@ export class AcpAuthLoginBinding {
     machine?: string | null;
     /** #6264 浏览器不在那台机器上:跑这家不靠回跳的登录方式(`headlessArgs`)。 */
     headless?: boolean;
+    manualBrowser?: boolean;
   }): Promise<AcpAuthLoginBinding> {
     const client = await getAgentConfigRuntimeClient(args.machine ?? null);
     const target = programTarget(args.providerId, args.program, args.connectionId);
@@ -53,6 +54,7 @@ export class AcpAuthLoginBinding {
       ...target,
       methodId: args.methodId,
       ...(args.headless ? { headless: true } : {}),
+      ...(args.manualBrowser ? { manualBrowser: true } : {}),
     });
     if (!result.success) throw new Error(errorMessage(result));
 

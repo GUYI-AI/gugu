@@ -16,6 +16,7 @@
     "./agents/agent-run-context": "./src/agents/agent-run-context.ts",
     "./deps/runtime/install-failure-node": "./src/host-dependencies/runtime/install-failure-node.ts",
     "./deps/runtime/types": "./src/host-dependencies/runtime/types.ts",
+    "./agents/browser-launch": "./src/agents/browser-launch.ts",
     "./agents/agent-env": "./src/agents/agent-env.ts",
     "./workspace-server": "./src/workspace-server/index.ts",
     "./agents/plugins": "./src/agents/plugins/index.ts",

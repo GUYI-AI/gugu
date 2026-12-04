@@ -23,34 +23,9 @@ import { ContextThresholdChoices, formatModelContextLength, type ComposerContext
 import type {
   ComposerEffortItem,
   ComposerEffortOption,
-  ComposerModelGroup,
   ComposerModelItem,
   ComposerModelUpgrade,
 } from './composer-options';
-
-function groupSubscriptionModels(items: ComposerModelItem[]): ComposerModelGroup[] {
-  const groups: ComposerModelGroup[] = [];
-  for (const item of items) {
-    const previous = groups.at(-1);
-    const label = item.groupLabel ?? '';
-    if (previous?.label === label && previous.items[0]?.subscriptionAccountId === item.subscriptionAccountId) {
-      previous.items.push(item);
-    } else {
-      groups.push({ label, items: [item] });
-    }
-  }
-  return groups;
-}
-
-function composerModelList(items: ComposerModelItem[], renderRow: (item: ComposerModelItem) => React.ReactNode) {
-  if (!items.some(item => item.subscriptionAccountId)) return { items, render: renderRow };
-  return {
-    items: groupSubscriptionModels(items),
-    render: (group: ComposerModelGroup) => <Combobox.Group key={group.items[0]?.id} items={group.items} label={group.label}>
-      <Combobox.Collection>{renderRow}</Combobox.Collection>
-    </Combobox.Group>,
-  };
-}
 
 /**
  * @@@composer-model-trigger-label — 常驻触发器上剥掉括号,清单里保留全名。
@@ -520,7 +495,6 @@ export function ComposerModelMenu({
   };
 
   const visibleModels = modelItems.filter(item => !item.hiddenFromPicker);
-  const modelList = composerModelList(visibleModels, renderComposerModelRow);
   const selectedRowId = selectedModelItem?.aliasOf ?? selectedModel;
   const selectedModelEntry = visibleModels.find(item => item.id === selectedRowId) ?? null;
 
@@ -702,7 +676,7 @@ export function ComposerModelMenu({
     // Keep the menu's slot addressable without introducing a toolbar flex item.
     <span data-slot="composer-model" style={{ display: 'contents' }}>
       <Combobox.Root
-        items={modelList.items}
+        items={visibleModels}
         value={selectedModelEntry}
         filter={null}
         itemToStringLabel={item => item.name}
@@ -732,7 +706,7 @@ export function ComposerModelMenu({
           )}
           {/* owner 12-04：不引导用户登录自己的账号，只配置模型。 */}
           {panel.modelRow === 'list' && <Combobox.List className={styles.modelPanelList} after={modelPanelEnd}>
-            {modelList.render}
+            {renderComposerModelRow}
           </Combobox.List>}
           {/* Thinking stays outside the scrolling list and uses the harness's effort levels. */}
           <ComposerThinking effortItems={panel.modelRow === 'list' && !phoneActions ? [] : effortItems} selectedEffort={selectedEffort}

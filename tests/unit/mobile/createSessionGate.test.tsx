@@ -164,18 +164,13 @@ describe('phone first-send host readiness', () => {
       { id: request.initialMessageId, text: 'Keep one bubble', sentAt: expect.any(Number) }, expect.anything())
   })
 
-  it('shows the selected engine in the group hint and sends the first message to the same group', async () => {
+  it('sends the first message to the selected group without a destination hint', async () => {
     prepareCodex()
     store.devices = [remote]
     await harness.render(createNode(CreateSessionSheet, { group: { chatId: 'group-1', name: 'Group' }, onClose: vi.fn(), onCreated: vi.fn() }))
-    const hint = () => form().querySelector('[data-testid="agent-card-group-hint"]')?.textContent
-    expect(hint()).toBe('这条消息将发给新建的 Claude Code Agent，它会加入这个群。')
     await pickCodex()
-    expect(hint()).toBe('这条消息将发给新建的 Codex Agent，它会加入这个群。')
     await write('Look at the build')
-    expect(hint()).toBe('这条消息将发给新建的 Codex Agent，它会加入这个群。')
-    await act(async () => { setLocalePreference('en-US') })
-    expect(hint()).toBe('Your message will go to the new Codex Agent, which will join this group.')
+    expect(form().textContent).not.toContain('它会加入这个群')
     await act(async () => { send().click() })
     expect(rpc.create).toHaveBeenCalledExactlyOnceWith(remote.device_id, expect.objectContaining({
       harness: 'codex', chatId: 'group-1', taskChatId: 'group-1', prompt: 'Look at the build',

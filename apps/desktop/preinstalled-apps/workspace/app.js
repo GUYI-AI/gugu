@@ -1719,8 +1719,11 @@ function enterFolder(folderId) {
     $('filter-clear').hidden = true
   }
   showSearch(false)
-  renderList()
   $('file-list').scrollTop = 0
+  // A chat folder found by a search whose way up is not read yet: read as a page left in it is (refreshList), the folders
+  // above it with it. Drawn before that, it is not among what was read and would be taken for gone.
+  if (!inWorkspace() && state.root === 'chat' && folderId && !state.entries.some((e) => e.id === folderId)) return void refreshList()
+  renderList()
   // A folder is read when it is entered, once (a chat's again on a refresh).
   if (inWorkspace()) void listFolder(folderId ?? '')
   else if (state.root === 'chat') readChatFolder(folderId ?? '')
@@ -4652,9 +4655,11 @@ function start() {
     void folderContextMenu(rect.left + 8, rect.top + 8)
   })
   lasso()
+  // A word being composed (pinyin before it is chosen) is not searched for: what is chosen is (compositionend).
   $('filter').oninput = (event) => {
-    setFilterText(event.target.value)
+    if (!event.isComposing) setFilterText(event.target.value)
   }
+  $('filter').addEventListener('compositionend', (event) => setFilterText(event.target.value))
   $('filter').onkeydown = (event) => { if (event.key === 'Escape') closeSearch() }
   $('filter-clear').onclick = () => { setFilterText(''); $('filter').focus() }
   $('search-cancel').onclick = () => closeSearch()

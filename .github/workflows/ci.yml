@@ -199,7 +199,10 @@ jobs:
           key: eslint-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.setup.outputs.node-version }}-${{ hashFiles('pnpm-lock.yaml', '.eslintrc*', 'scripts/checks/eslint-cached.mts', 'scripts/checks/eslint-ast-rules.mjs', 'scripts/checks/eslint-ratchet.mjs', 'scripts/checks/button-style-debt-baseline.json') }}-${{ steps.setup.outputs.source-tree }}
           restore-keys: eslint-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.setup.outputs.node-version }}-${{ hashFiles('pnpm-lock.yaml', '.eslintrc*', 'scripts/checks/eslint-cached.mts', 'scripts/checks/eslint-ast-rules.mjs', 'scripts/checks/eslint-ratchet.mjs', 'scripts/checks/button-style-debt-baseline.json') }}-
       - name: Check permanent removal call sites
-        run: node scripts/checks/check-permanent-removal.mts
+        # Hosted runners come with different CPU models; print it so a slow run can be matched to its machine.
+        run: |
+          echo "CPU: $(lscpu | sed -n 's/^Model name: *//p') x $(nproc)"
+          node scripts/checks/check-permanent-removal.mts
       - name: Check frozen source file growth
         # Counted in statements and JSX elements against scripts/checks/frozen-file-statements-baseline.json,
         # so squeezing lines cannot hide growth and splitting a line for readability is not growth. On a pull

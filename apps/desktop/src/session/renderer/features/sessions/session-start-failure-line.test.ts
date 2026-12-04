@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { sessionStartFailureLine } from './session-input-failure-copy';
+import { creationFailureCopy, sessionStartFailureLine } from './session-input-failure-copy';
 import { startFailureText } from './gugu-reason';
 import type { SessionTranslate } from './stores/session-failure-message';
 
@@ -30,5 +30,13 @@ describe('the line a failed start shows', () => {
 
   it('shows a session that could not start its error as is on the start page too', () => {
     expect(startFailureText(raw, translate)).toBe(raw);
+  });
+});
+
+describe('the line a failed creation shows', () => {
+  it('shows a provision refusal and strips diagnostics after its first line', () => {
+    const detail = '此文件夹正在其他项目中使用。请先在群详情中处理项目归属。';
+    expect(creationFailureCopy({ kind: 'raw', detail: detail + '\nat host' }, translate)).toBe(detail);
+    expect(creationFailureCopy({ kind: 'setup-step-failed', stepKind: 'prepare', stepErrorType: 'failed', detail }, translate)).toBe(detail);
   });
 });

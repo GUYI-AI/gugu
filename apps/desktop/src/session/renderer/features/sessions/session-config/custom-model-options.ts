@@ -26,14 +26,14 @@ type OwnSignIn = { credentialKind?: 'subscription' | 'api-key'; plan?: Subscript
 /**
  * The tag on a harness's own models (owner 11-24 draft): signed in with a plan, the plan as the vendor sells it
  * (「ChatGPT Plus」「Claude Max 20x」), falling back to the vendor (「ChatGPT」「Claude」) while the tier cannot be read;
- * on a pay-as-you-go key, the official API's domain (openai / anthropic); pointed at another service, its domain.
- * Harnesses without a plan sign-in keep no tag.
+ * on a pay-as-you-go key, the official API's domain (openai / anthropic); pointed at another service, its domain,
+ * or the address as read when it has no domain (an IP relay). Harnesses without a plan sign-in keep no tag.
  */
 export function ownModelTag(agentId: string | null | undefined, signIn: OwnSignIn = {}): string | undefined {
   const plan = agentId ? subscriptionPlans[agentId] : undefined;
   if (!plan) return undefined;
   const reading = signIn.plan ?? undefined;
-  if (reading?.payer === 'custom-endpoint') return vendorTag(reading.endpoint);
+  if (reading?.payer === 'custom-endpoint') return vendorTag(reading.endpoint) ?? reading.endpoint;
   if (reading?.payer === 'api-key' || (reading?.payer !== 'subscription' && signIn.credentialKind === 'api-key')) {
     return vendorTag(providerPresets.find(({ id }) => id === plan.apiPreset)?.endpoints[0]?.baseUrl);
   }
@@ -80,7 +80,6 @@ export function customComposerOptions(
   const labels = numberSharedLabels(connections, connection => tagOf(connection) ?? connection.name);
   return Object.fromEntries(connections.filter(({ keySaved, pendingImport }) => keySaved && !pendingImport).flatMap((connection) => {
     const preset = presetOf(connection);
-    const tag = connectionTag(preset, connection.endpoints[0]?.baseUrl);
     const providerLabel = labels.get(connection)!;
     return connection.models.filter(chatModel).map((model) => {
       const { reason } = matchCustomModel({ connection, modelId: model.id, harness: agent?.id, nativeProtocol: protocols[0], protocols, convertFrom });
@@ -89,7 +88,7 @@ export function customComposerOptions(
         name: model.label || model.id,
         groupLabel: translate('customModels.apiTitle'),
         providerLabel,
-        ...(tag ? { tag: providerLabel } : {}),
+        tag: providerLabel,
         // Presets use their logo, others use the model vendor or the generic menu icon.
         icon: modelProviderIcon(preset ? { id: preset.id, name: preset.name, iconKey: preset.icon } : resolveModelProvider(model.id, model.label)),
         ...unavailable,

@@ -134,6 +134,7 @@ export function setCatalogStore(next: CatalogStore | null): void {
 let memory: Record<string, CachedCatalog> | null = null;
 /** 同一家 harness 正在探时，后来的调用等同一个 promise，❌ 不并发起两个进程。 */
 const inFlight = new Map<string, Promise<HarnessCatalogState>>();
+const invalidated = new WeakSet<Promise<HarnessCatalogState>>();
 // Ephemeral facts from this same probe, never persisted as catalog results.
 const preparation = new Map<string, CodexPreparation>();
 
@@ -163,7 +164,7 @@ async function ensureCatalog(
   const running = inFlight.get(key);
   if (running) return running;
 
-  const session = (async () => {
+  const session = (async (): Promise<HarnessCatalogState> => {
     // @@@catalog-probe-no-spin (#7649):抛出也要缓存终态,否则 lookup 永远返回 unknown 并反复探测。
     // 原因码由界面按当前语言呈现,异常细节只进日志。
     let state: HarnessCatalogState;
@@ -181,7 +182,10 @@ async function ensureCatalog(
         ...(pluginId === 'codex' ? { startupReason: codexStartupKind(error, true) ?? 'unknown' } : {}),
       };
     }
-    const next = { ...(await loadAll()), [key]: { state, inputsHash, probedAt: Date.now() } };
+    const all = await loadAll();
+    const probe = inFlight.get(key);
+    if (probe && invalidated.has(probe)) return { kind: 'unknown' };
+    const next = { ...all, [key]: { state, inputsHash, probedAt: Date.now() } };
     memory = next;
     // 落盘失败不该让这次探测作废 —— 内存里已经有结果，界面照常用。
     await store?.write(persistableEntries(next)).catch((error: unknown) => {
@@ -201,6 +205,25 @@ type CatalogOptions = { leg: SessionpageLeg; harnessVersion?: string | null; for
 function catalogKey(pluginId: string, { leg, connectionId }: CatalogOptions): string {
   const key = resolveCatalogKey(pluginId, leg);
   return connectionId ? `${key}:subscription:${connectionId}` : key;
+}
+
+/** Invalidate both catalogs for a removed or expired Codex subscription. An older probe cannot restore them. */
+export async function clearCodexSubscriptionModelCatalog(connectionId: string): Promise<void> {
+  const all = { ...await loadAll() };
+  let changed = false;
+  for (const leg of ['acp', 'tui'] as const) {
+    const key = catalogKey('codex', { leg, connectionId });
+    const pending = inFlight.get(key);
+    if (pending) invalidated.add(pending);
+    if (!Object.hasOwn(all, key)) continue;
+    delete all[key];
+    changed = true;
+  }
+  if (!changed) return;
+  memory = all;
+  await store?.write(persistableEntries(all)).catch((error: unknown) => {
+    log.warn({ error }, 'Codex subscription model cache could not be cleared on disk');
+  });
 }
 
 export async function getHarnessModelCatalog(pluginId: string, options: CatalogOptions): Promise<HarnessCatalogState> {

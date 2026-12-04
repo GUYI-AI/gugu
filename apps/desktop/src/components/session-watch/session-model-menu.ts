@@ -29,7 +29,7 @@ export function createModelOptions(
     models.models
       .filter((model) => model.source === 'harness')
       .map((model) => [model.id, { name: model.name, ...(model.description ? subscriptionModelRefFromOption(model.id)
-        ? { groupLabel: model.description } : { description: model.description } : {}) }])
+        ? { tag: model.description } : { description: model.description } : {}) }])
   )
   const gugu = models.models
     .filter((model) => model.source === 'gugu')

@@ -1,6 +1,6 @@
 /* Approved phone reference: 136px / 943px single line, 295px / 943px four lines,
    and a 60px / 943px visible send circle. Existing 16/24 typography is retained. */
-[data-slot='composer'][data-phone-capsule] { --phone-composer-start-gutter: 16px; --phone-composer-end-gutter: 64px; }
+[data-slot='composer'][data-phone-capsule] { --phone-composer-start-gutter: 16px; --phone-composer-end-gutter: 64px; --phone-composer-voice-gutter: 0px; }
 /* Keep the same text width when the paperclip moves, so wrapped text cannot
    move the paperclip back and forth across the one-line boundary.
    No :has() in this file: Android System WebView before 105 drops every rule that uses one, and the capsule comes
@@ -30,7 +30,7 @@
   min-width: 0;
   min-height: 56px;
   max-height: 128px;
-  padding: 16px var(--phone-composer-end-gutter) 16px var(--phone-composer-start-gutter);
+  padding: 16px calc(var(--phone-composer-end-gutter) + var(--phone-composer-voice-gutter)) 16px var(--phone-composer-start-gutter);
   overflow-y: auto;
   overscroll-behavior: contain;
   scrollbar-width: none;
@@ -168,7 +168,7 @@
   width: 32px; height: 32px; min-width: 32px; min-height: 32px; margin-bottom: 48px;
 }
 [data-slot='composer'][data-phone-capsule][data-phone-multiline] [data-phone-send] { margin-bottom: 4px; }
-[data-slot='composer'][data-phone-capsule][data-phone-expanded][data-phone-has-text] [data-slot='composer-input'] { padding-left: var(--phone-composer-start-gutter); padding-right: var(--phone-composer-end-gutter); }
+[data-slot='composer'][data-phone-capsule][data-phone-expanded][data-phone-has-text] [data-slot='composer-input'] { padding-left: var(--phone-composer-start-gutter); padding-right: calc(var(--phone-composer-end-gutter) + var(--phone-composer-voice-gutter)); }
 [data-slot='composer'][data-phone-capsule][data-phone-expanded][data-phone-attachment-row] button[data-phone-attachment] { margin-bottom: 56px; }
 [data-slot='composer'][data-phone-capsule][data-phone-expanded] [data-phone-send] { margin-bottom: 8px; }
 

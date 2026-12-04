@@ -1,12 +1,11 @@
 // RemoteHostsStore 的纯函数(只读参数,❌ 读 store 实例或模块里会变的状态):机器的键、到那台机器的线与侧栏那颗点、
 // 名册行与会话目录行的形状。store 照旧在原处调用,调用顺序不变;这个文件 ❌ import remote-hosts-store.ts。
-import { deviceMachines } from '@gugu/core/shared/deviceMachines';
 import { normalizeAgentType } from '@gugu/core/agentTypes';
 import type { SessionpageSessionSummary } from '@gugu/session-core/session-record/contract';
 import type { SessionHostClient } from '@shared/lib/ipc/session-host-client';
 import type { MachineLinkState } from '@renderer/lib/machine-clients';
 import type { DisplayIdentity } from '@/lib/displayIdentity';
-import { remoteHostReachable, type CloudComputerWakeFailure, type RemoteHostDevice } from '@/session/shared/remote-hosts';
+import { pickableWorkDevices, remoteHostReachable, type CloudComputerWakeFailure, type RemoteHostDevice } from '@/session/shared/remote-hosts';
 import { hostConnectionState, type HostConnectionState } from './connection-status';
 
 const REMOTE_PREFIX = 'remote:';
@@ -59,12 +58,7 @@ export function wakeFailureOf(wake: CloudWake | undefined): CloudComputerWakeFai
 
 /** 人能选来开任务或挂文件夹的机器(RemoteHostsStore.pickableMachineIds):每台只列一个版本,不列本机和个人助理宿主。 */
 export function pickableMachineIdsOf(hosts: Iterable<Pick<RemoteHostState, 'device'>>): string[] {
-  return deviceMachines([...hosts].map(({ device }) => ({
-    ...device, device_id: device.id, machine_id: device.machineId,
-    is_online: device.isOnline, last_seen_at: device.lastSeenAt, is_current_device: device.isCurrentMachine,
-  })))
-    .filter(machine => !machine.current && !machine.device.cloudComputerHost)
-    .map(machine => machine.device.id);
+  return pickableWorkDevices(Array.from(hosts, ({ device }) => device)).map(device => device.id);
 }
 
 /** 有一台机器还没连上读过它的项目清单(RemoteHostsStore.awaitsMachineLists 的最后一问)。 */

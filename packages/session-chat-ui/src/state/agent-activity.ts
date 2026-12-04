@@ -125,6 +125,8 @@ export function foldActivityUnits(units: readonly RenderUnit[], previous?: Agent
     }
     // A pending send and its receipt use the call identity, so completion never double counts it.
     if (event) events.set(event.id, event);
+    // In the exchange (no second header after it), ❌ behind its gate.
+    if (unit.activityPinned) { result.push(unit); continue; }
     if (unit.kind === 'message' && (unit.data as ChatMessage).conversationPart !== 'head') messageIds.add(unit.itemId);
     const child = { ...unit, activityFold: current.id, activityGroup: current,
       folds: [{ id: current.id, stored: true }, ...(unit.folds ?? [])] };
@@ -168,6 +170,7 @@ export function continuedActivityHeader(prefix: readonly RenderUnit[], tail: rea
   if (!first?.activityFold || first.kind === 'agent-activity') return null;
   let data = first.activityGroup!;
   for (const child of tail) {
+    if (child.activityPinned) continue;
     if (child.activityFold !== data.id) break;
     data = child.activityGroup!;
   }

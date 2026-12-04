@@ -1,11 +1,12 @@
 // #7341 项目挂的文件夹,打在真 SQLite 与真目录上:一个文件夹只属于一个项目、挂两次不出两行、摘下不删行。
-import { mkdtemp, mkdir, readFile, realpath, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, mkdir, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { openFixture } from '@tooling/utils/db';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AppDb } from '@main/db/client';
 import { computeWorkspaceKey } from '@main/core/workspaces/workspace-key';
+import { inspectProjectPath } from './createProject';
 import { createLocalProject } from './create-local-project';
 import { getProjectById, getProjects } from './getProjects';
 import { onActivitySignal } from '../../activity/signals';
@@ -18,8 +19,10 @@ const mocks = vi.hoisted(() => ({
   created: vi.fn(),
 }));
 
+vi.mock('@main/core/mcp-library/service', () => ({ mcpLibraryService: { list: async () => [] } }));
+vi.mock('@main/core/sessions/impl/harness-availability', () => ({ checkLocalHarnessAvailable: async () => null }));
 vi.mock('@main/core/projects/project-manager', () => ({
-  projectManager: { openProject: mocks.opened },
+  projectManager: { openProject: mocks.opened, getProject: (id: string) => ({ id }) },
 }));
 vi.mock('@main/core/projects/project-events', () => ({
   projectEvents: { _emit: mocks.created },
@@ -105,6 +108,42 @@ describe('project folders', () => {
     fixture.close();
     mocks.db = undefined;
     await rm(tmp, { recursive: true, force: true });
+  });
+
+  it('resolves a mount through a directory alias to the existing project workspace', async () => {
+    const alias = path.join(tmp, 'shortcut');
+    await symlink(rootA, alias, 'dir');
+    const inspection = await inspectProjectPath({ type: 'local', path: alias });
+    expect(inspection.existingProject?.id).toBe('project-a');
+    expect(inspection.existingFolderPath).toBe(rootA);
+    expect(await listProjectFolders('project-a')).toMatchObject({ success: true, data: [{ path: inspection.existingFolderPath }] });
+  });
+
+  async function createGroupSession(id: string, chatId: string) {
+    const { createSession } = await import('../../sessions/operations/createSession');
+    return createSession({
+      projectId: 'project-a', birthGroup: { chatId, asTask: true, folder: { deviceId: 'device', path: rootA } },
+      workspaceConfig: { version: '2', workspace: { kind: 'repository-instance', workspaceId: 'ws-root-a' } },
+      sessionConfig: { version: '1', name: 'Review', initialSession: {
+        id, provider: 'codex', title: 'Review', origin: { kind: 'create', firstUtterance: 'Review' },
+      } },
+    });
+  }
+
+  it('creates a separate session for each group in the same workspace', async () => {
+    for (const group of ['hello-a', 'hello-b']) {
+      expect(await createGroupSession('agent-' + group, group)).toMatchObject({ success: true });
+    }
+    const rows = fixture.sqlite.prepare(`SELECT workspace_id, json_extract(config, '$.birthChatId') AS chat,
+      json_extract(config, '$.birthFolder.path') AS folder FROM sessions ORDER BY id`).all();
+    expect(rows).toEqual(['hello-a', 'hello-b'].map(chat => ({ workspace_id: 'ws-root-a', chat, folder: rootA })));
+  });
+
+  it('discards the chosen group folder when creation rolls back', async () => {
+    fixture.sqlite.exec("CREATE TRIGGER reject_session BEFORE INSERT ON sessions BEGIN SELECT RAISE(ABORT, 'create refused'); END");
+    await expect(createGroupSession('failed-agent', 'group')).rejects.toThrow('create refused');
+    expect(fixture.sqlite.prepare('SELECT config FROM sessions WHERE id = ?').get('failed-agent')).toBeUndefined();
+    expect(mocks.emitted.filter((event) => event.name === 'session:created')).toEqual([]);
   });
 
   it('a folder place names only a folder a project still holds', async () => {
