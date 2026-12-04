@@ -1,6 +1,7 @@
 import {
   listMyMounts,
   mountGroupFolder,
+  mountsOf,
   unmountGroupFolder,
   type GroupMount,
   type GroupMountPlace,
@@ -9,6 +10,7 @@ import {
 import { replica, useReplica, valueOf, type Reading } from '../replica'
 import { identityDb } from '../supabase'
 
+export { mountsOf }
 export type { GroupMount, GroupMountPlace }
 
 /**
@@ -25,11 +27,6 @@ export const myMounts = replica({
   refreshOnFocus: true,
   persist: { maxBytes: 16384, maxEntries: 1 },
 })
-
-/** My mounts on this group, in the order they were made. */
-export function mountsOf(mounts: readonly GroupMount[], chatId: string): GroupMount[] {
-  return mounts.filter((mount) => mount.chatId === chatId).sort((a, b) => a.createdAt.localeCompare(b.createdAt))
-}
 
 /** My mounts on this group as a reading (unknown until the first read). */
 export function useGroupMounts(chatId: string | null): Reading<GroupMount[]> {

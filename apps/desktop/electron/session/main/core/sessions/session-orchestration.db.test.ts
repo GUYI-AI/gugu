@@ -21,6 +21,7 @@ import { appsService } from '../apps/apps-root';
 
 const mocks = vi.hoisted(() => ({
   db: undefined as AppDb | undefined,
+  groupFolders: vi.fn(async (_chatId: string): Promise<string[]> => []),
   startSession: vi.fn(),
   stopSession: vi.fn(),
   /** session-life (owner of ACP sessions): stops and archives are interrupts carrying a reason; restore hands it back. */
@@ -435,6 +436,13 @@ describe('session orchestration', () => {
   }
 
   /** /other 的根工作区(project-2):点名 cwd 时 resolveProjectWorkspace 交回的那一个。 */
+  /** The group a spawn is born in mounts these folders on this machine (by default the caller's own). */
+  function groupMounts(...folders: string[]): void {
+    mocks.groupFolders.mockReset();
+    mocks.groupFolders.mockResolvedValue(folders.length ? folders : ['/repo/ws-1']);
+    setOtherMachines({ groupFolders: mocks.groupFolders } as unknown as OtherMachines);
+  }
+
   function project2Root(): void {
     fixture.sqlite.exec(`INSERT INTO workspaces (id, type, path) VALUES ('workspace-p2', 'local', '/other')`);
     mocks.workspaces.set('workspace-p2', { path: '/other', fileSystem: { stat: mocks.stat } });
@@ -796,7 +804,7 @@ describe('session orchestration', () => {
     it('starts on the explicitly named computer through the existing App RPC, without a local task', async () => {
       const appSpawn = vi.fn<OtherMachines['appSpawn']>(async () => ({ agentId: 'user:remote-agent' }));
       setOtherMachines({
-        devices: async () => [], isThisDevice: async () => false, appSpawn,
+        devices: async () => [], isThisDevice: async () => false, groupFolders: async () => [], appSpawn,
         sessions: async () => ({ sessions: [], unreached: [] }), archive: vi.fn(),
         appMessage: vi.fn(), appCall: vi.fn(), sessionHome: vi.fn(),
       });
@@ -814,7 +822,7 @@ describe('session orchestration', () => {
       const isThisDevice = vi.fn(async (_deviceId: string) => true);
       const appSpawn = vi.fn<OtherMachines['appSpawn']>();
       setOtherMachines({
-        devices: async () => [], isThisDevice, appSpawn,
+        devices: async () => [], isThisDevice, groupFolders: async () => [], appSpawn,
         sessions: async () => ({ sessions: [], unreached: [] }), archive: vi.fn(),
         appMessage: vi.fn(), appCall: vi.fn(), sessionHome: vi.fn(),
       });
@@ -832,7 +840,7 @@ describe('session orchestration', () => {
     it('refuses a named remote device without an installed App name before attempting an RPC', async () => {
       const appSpawn = vi.fn<OtherMachines['appSpawn']>();
       setOtherMachines({
-        devices: async () => [], isThisDevice: async () => false, appSpawn,
+        devices: async () => [], isThisDevice: async () => false, groupFolders: async () => [], appSpawn,
         sessions: async () => ({ sessions: [], unreached: [] }), archive: vi.fn(),
         appMessage: vi.fn(), appCall: vi.fn(), sessionHome: vi.fn(),
       });
@@ -1042,6 +1050,7 @@ describe('session orchestration', () => {
 
     it('routes a remote child born in a chat to that chat, naming the child', async () => {
       project2Root();
+      groupMounts('/other');
       const result = await runRemoteSessionAction(remoteCaller, { action: 'spawn', prompt: 'inspect', chat_id: 'chat-7' }) as { session_id: string; message_route: unknown };
       expect(result).toMatchObject({ chat_id: 'chat-7' });
       expect(result.message_route).toEqual({ tool: 'message_send', chat_id: 'chat-7', to_user_ids: [`session:${result.session_id}`] });
@@ -1665,7 +1674,56 @@ describe('session orchestration', () => {
     expect(childRows()).toEqual([]);
   });
 
+  describe('a child born in a group works in one of its folders', () => {
+    beforeEach(() => groupMounts());
+
+    it('takes the caller\'s folder when the group has it, among others', async () => {
+      mocks.groupFolders.mockResolvedValue(['/other', '/repo/ws-1/']);
+      const child = await runSessionAction(context, { action: 'spawn', prompt: 'inspect', chat_id: 'chat-7' }) as { session_id: string };
+      expect(mocks.groupFolders).toHaveBeenCalledWith('chat-7');
+      expect(workspaceOf(child.session_id)).toBe('workspace-1');
+    });
+
+    it('takes the group\'s only folder when the caller works elsewhere', async () => {
+      project2Root();
+      mocks.groupFolders.mockResolvedValue(['/other']);
+      const child = await runSessionAction(context, { action: 'spawn', prompt: 'inspect', chat_id: 'chat-7' }) as { session_id: string };
+      expect(mocks.resolveProjectWorkspace).toHaveBeenCalledWith({ projectPath: '/other' });
+      expect(workspaceOf(child.session_id)).toBe('workspace-p2');
+    });
+
+    it('refuses a cwd outside the group\'s folders, naming them, before any child exists', async () => {
+      mocks.groupFolders.mockResolvedValue(['/repo/ws-1']);
+      await expect(runSessionAction(context, { action: 'spawn', prompt: 'inspect', chat_id: 'chat-7', cwd: '/elsewhere' }))
+        .rejects.toThrow(/cwd \/elsewhere is not one of group chat-7's folders on this machine \("\/repo\/ws-1"\).*group_folder_add/);
+      expect(childRows()).toEqual([]);
+    });
+
+    it('refuses a group with no folder here instead of the task workspace', async () => {
+      mocks.groupFolders.mockResolvedValue([]);
+      await expect(runSessionAction(context, { action: 'spawn', prompt: 'inspect', chat_id: 'chat-7' }))
+        .rejects.toThrow(/group chat-7 has no folder on this machine.*group_folder_add.*not_in_any_chat/);
+      expect(childRows()).toEqual([]);
+    });
+
+    it('asks for a cwd when the group has several folders and the caller works in none', async () => {
+      mocks.groupFolders.mockResolvedValue(['/a', '/b']);
+      await expect(runSessionAction(context, { action: 'spawn', prompt: 'inspect', chat_id: 'chat-7' }))
+        .rejects.toThrow('group chat-7 has 2 folders on this machine; pass cwd as one of "/a", "/b"');
+      expect(childRows()).toEqual([]);
+    });
+
+    it('leaves a child born in no group free to work anywhere', async () => {
+      mocks.groupFolders.mockResolvedValue([]);
+      project2Root();
+      const child = await runSessionAction(context, { action: 'spawn', prompt: 'inspect', cwd: '/other' }) as { session_id: string };
+      expect(mocks.groupFolders).not.toHaveBeenCalled();
+      expect(workspaceOf(child.session_id)).toBe('workspace-p2');
+    });
+  });
+
   it('records a local child born in a named chat as a task seat', async () => {
+    groupMounts();
     const child = await runSessionAction(context, { action: 'spawn', prompt: 'inspect', chat_id: 'chat-7' }) as { session_id: string };
     await expect(sessionBirthGroup(child.session_id)).resolves.toEqual({ chatId: 'chat-7', asTask: true });
     expect(admittedTurns(child.session_id)).toHaveLength(1);
@@ -1674,6 +1732,7 @@ describe('session orchestration', () => {
   // #4566 —— owner 真机 0/4:四个 child 全部私发 parent,群里一条没有。回执里这一格正好落在「怎么跟新 child 说话」的
   // 决定点上,而且是机器可读的。所以判据读的是这一格:child 生在哪个群(chat_id)⇒ 回执指向那个群。
   it('routes the spawn receipt to the chat the child is born in', async () => {
+    groupMounts();
     const result = (await runSessionAction(context, {
       action: 'spawn',
       prompt: 'Implement the parser.',
@@ -2502,7 +2561,7 @@ describe('session orchestration', () => {
   it.each([false, true])('stores a chosen parent on a third machine and preserves the spawner (remote caller: %s)', async (remoteCaller) => {
     project2Root();
     setOtherMachines({
-      devices: async () => [], isThisDevice: async () => false, appSpawn: vi.fn(),
+      devices: async () => [], isThisDevice: async () => false, groupFolders: async () => [], appSpawn: vi.fn(),
       sessions: async () => ({
         sessions: [{ deviceId: 'device-c', label: 'Third computer', session: { conversationId: 'chosen-remote', projectId: 'remote-project', parentConversationId: 'unreachable-ancestor' } as SessionpageSessionSummary, listsAgents: true }],
         unreached: [{ deviceId: 'device-d', label: 'Offline computer', detail: 'no answer' }],
@@ -3083,7 +3142,7 @@ describe('session_set_parent', () => {
 
   it('records a parent on another machine in config, and drops the older nested mark so it is read only once', async () => {
     seed('visitor', null, null, { version: '1', type: 'acp', spawnedByRemote: { deviceId: 'dev-old', sessionId: 'old-parent', nested: true } });
-    setOtherMachines({ devices: async () => [], isThisDevice: async () => false, appSpawn: vi.fn(), sessionHome: vi.fn(),
+    setOtherMachines({ devices: async () => [], isThisDevice: async () => false, groupFolders: async () => [], appSpawn: vi.fn(), sessionHome: vi.fn(),
       sessions: async () => ({
         sessions: [{ deviceId: 'dev-far', label: 'far box', session: { conversationId: 'far', projectId: 'p-far', parentConversationId: null } as SessionpageSessionSummary, listsAgents: true }],
         unreached: [],
