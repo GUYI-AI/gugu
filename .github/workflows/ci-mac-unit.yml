@@ -68,7 +68,7 @@ jobs:
     if: ${{ inputs.tests-required == 'true' }}
     name: Unit tests
     needs: route
-    runs-on: [self-hosted, macOS, ARM64, gugu-pr]
+    runs-on: [self-hosted, macOS, ARM64, gugu-ci]
     timeout-minutes: 25
     env:
       GUGU_VITEST_MODULE_CACHE: '1'
@@ -76,6 +76,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          # setup-community clears stale source while keeping local dependency caches.
+          clean: ${{ runner.environment != 'self-hosted' }}
           persist-credentials: false
       - name: Bind isolated application paths
         shell: bash
@@ -84,166 +86,32 @@ jobs:
           mkdir -p "$profile/home" "$profile/user-data"
           chmod 700 "$profile" "$profile/home" "$profile/user-data"
           printf '%s\n' "GUGU_HOME=$profile/home" "GUGU_USER_DATA_DIR=$profile/user-data" >> "$GITHUB_ENV"
-      - &prepare-dependencies
-        name: Prepare dependencies in the runner's private workspace
+      - uses: ./.github/actions/setup-community
+      # The tests read the job's own empty home, not the runner account's real Codex and agent configuration.
+      # Set after setup-community, which keeps the runner's warm caches; restored right after.
+      - name: Give the tests the job's own home
         shell: bash
-        run: |
-          node scripts/build/node-version-preflight.mts
-          test "$(pnpm --version)" = 10.28.2
-          lock=$(shasum -a 256 pnpm-lock.yaml apps/desktop/session-tooling/node-deps/package-lock.json | shasum -a 256)
-          locksha=${lock%% *}
-          # Match the trusted prewarm inputs even when neither lock changed.
-          inputs=$(git ls-files -s -z -- .node-version .pnpmfile.cjs pnpmfile.cjs pnpm-workspace.yaml \
-            ':(glob)**/.npmrc' ':(glob)**/package.json' patches scripts/build | shasum -a 256)
-          inputsha=${inputs%% *}
-          eslint_inputs=$(git ls-files -s -z -- pnpm-lock.yaml '.eslintrc*' \
-            scripts/checks/eslint-cached.mts scripts/checks/eslint-ast-rules.mjs \
-            scripts/checks/eslint-ratchet.mjs scripts/checks/button-style-debt-baseline.json | shasum -a 256)
-          export GUGU_CI_ESLINT_KEY=${eslint_inputs%% *}
-          root=/opt/gugu-pr-ci/cache
-          modules="$root/$locksha/$inputsha/modules"
-          test ! -w "$root"
-          printf 'cache install inputs %s\n' "$inputsha"
-          status=0
-          /opt/gugu-pr-ci/bin/python3 -I - "$modules" "$locksha" "$inputsha" <<'PY' || status=$?
-          import ctypes
-          import fcntl
-          import hashlib
-          import json
-          import os
-          from pathlib import Path
-          import stat
-          import sys
-          import tempfile
-          import time
-
-          modules = Path(sys.argv[1])
-          locksha, inputs_sha = sys.argv[2:]
-
-          def require_shared(path, kind):
-              info = path.lstat()
-              if info.st_uid != 0 or not kind(info.st_mode) or os.access(path, os.W_OK):
-                  raise ValueError(f"Expected a root-owned, read-only cache entry: {path}")
-
-          def clone_tree(source, destination):
-              started = time.monotonic()
-              if clonefile(os.fsencode(source), os.fsencode(destination), 0) != 0:
-                  error = ctypes.get_errno()
-                  raise OSError(error, os.strerror(error), str(source))
-              return time.monotonic() - started
-
-          root = modules.parents[2]
-          require_shared(root, stat.S_ISDIR)
-          lock_path = root / ".clone.lock"
-          require_shared(lock_path, stat.S_ISREG)
-          with os.fdopen(os.open(lock_path, os.O_RDONLY | os.O_NOFOLLOW), "rb") as guard:
-              if stat.S_IMODE(os.fstat(guard.fileno()).st_mode) != 0o644:
-                  raise ValueError("Expected the root cache lock to have mode 0644")
-              fcntl.flock(guard.fileno(), fcntl.LOCK_SH)
-              try:
-                  modules.lstat()
-              except FileNotFoundError:
-                  sys.exit(75)
-              source = modules / "tree"
-              for directory in (modules.parents[1], modules.parent, modules, source):
-                  require_shared(directory, stat.S_ISDIR)
-              manifest_path = modules / "MANIFEST.json"
-              require_shared(manifest_path, stat.S_ISREG)
-              manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-              if manifest.get("cacheKey") != locksha or manifest.get("installInputsSha256") != inputs_sha:
-                  raise ValueError("Module cache manifest does not match both cache keys")
-
-              workspace = Path(os.environ["GITHUB_WORKSPACE"]).resolve(strict=True)
-              directories = set()
-              for entry in manifest["moduleDirectories"]:
-                  relative = Path(entry)
-                  if relative.is_absolute() or relative.name != "node_modules" or ".." in relative.parts:
-                      raise ValueError(f"Invalid module directory: {entry}")
-                  if relative in directories:
-                      raise ValueError(f"Duplicate module directory: {entry}")
-                  directories.add(relative)
-              if Path("node_modules") not in directories:
-                  raise ValueError("Module cache is missing the root node_modules directory")
-              for relative in directories:
-                  if any(parent in directories for parent in relative.parents):
-                      raise ValueError(f"Overlapping cached module directories: {relative}")
-                  require_shared(source / relative, stat.S_ISDIR)
-                  target = workspace / relative
-                  if target.parent.resolve(strict=True) != target.parent or os.path.lexists(target):
-                      raise ValueError(f"Module destination must be absent with a real parent: {target}")
-
-              # Vitest 4.1 caches absolute module IDs and hashes the workspace path.
-              vitest_relative = Path("node_modules", ".experimental-vitest-cache")
-              if os.path.lexists(source / vitest_relative):
-                  raise ValueError("The generic module tree must not contain a Vitest transform cache")
-              workspace_key = hashlib.sha256(str(workspace).encode("utf-8")).hexdigest()
-              vitest_source = modules / "vitest" / workspace_key
-              try:
-                  require_shared(vitest_source.parent, stat.S_ISDIR)
-                  require_shared(vitest_source, stat.S_ISDIR)
-              except FileNotFoundError:
-                  vitest_source = None
-
-              clonefile = ctypes.CDLL("/usr/lib/libSystem.B.dylib", use_errno=True).clonefile
-              clonefile.argtypes = (ctypes.c_char_p, ctypes.c_char_p, ctypes.c_int)
-              clonefile.restype = ctypes.c_int
-              with tempfile.TemporaryDirectory(prefix=".gugu-modules-", dir=workspace) as staging:
-                  tree = Path(staging) / "tree"
-                  module_seconds = clone_tree(source, tree)
-                  vitest_seconds = clone_tree(vitest_source, tree / vitest_relative) if vitest_source is not None else None
-                  if os.environ.get("GUGU_CI_PREPARE_ESLINT") == "1":
-                      eslint_relative = Path("node_modules", ".cache", "eslint")
-                      if os.path.lexists(source / eslint_relative):
-                          raise ValueError("The generic module tree must not contain an ESLint cache")
-                      key = os.environ["GUGU_CI_ESLINT_KEY"]
-                      eslint_source = modules / "eslint" / workspace_key / key
-                      try:
-                          for directory in (eslint_source.parents[1], eslint_source.parent, eslint_source):
-                              require_shared(directory, stat.S_ISDIR)
-                      except FileNotFoundError:
-                          print(f"eslint seed absent {workspace_key} {key}")
-                      else:
-                          (tree / eslint_relative).parent.mkdir(parents=True, exist_ok=True)
-                          elapsed = clone_tree(eslint_source, tree / eslint_relative)
-                          print(f"eslint seed placed {workspace_key} {key}; clone {elapsed:.3f}s")
-                  fcntl.flock(guard.fileno(), fcntl.LOCK_UN)
-                  started = time.monotonic()
-                  for relative in sorted(directories):
-                      (tree / relative).rename(workspace / relative)
-                  placement_seconds = time.monotonic() - started
-          print(f"cache hit {locksha}")
-          print(f"module clone {module_seconds:.3f}s; placement {placement_seconds:.3f}s")
-          if vitest_seconds is None:
-              print(f"vitest transform seed absent {workspace_key}")
-          else:
-              print(f"vitest transform seed placed {workspace_key}; clone {vitest_seconds:.3f}s")
-          PY
-          if [ "$status" -eq 0 ]; then exit 0; fi
-          if [ "$status" -ne 75 ]; then exit "$status"; fi
-          printf 'cache miss %s\n' "$locksha"
-          cold_started=$SECONDS
-          local_cache=$(mktemp -d "$HOME/gugu-unit-cache.XXXXXX")
-          electron_config_cache="$local_cache/electron-downloads" \
-            npm_config_cache="$local_cache/npm" \
-            pnpm install --frozen-lockfile --store-dir "$local_cache/pnpm"
-          printf 'cold install %ss\n' "$((SECONDS - cold_started))"
+        run: printf '%s\n' "GUGU_RUNNER_HOME=$HOME" "HOME=$GUGU_HOME" >> "$GITHUB_ENV"
       - name: Run all unit tests
         shell: bash
         run: pnpm exec vitest run --project gugu --project session-packages --project session-main --project session-chat-ui
+      - name: Give the later steps the runner's home back
+        shell: bash
+        run: printf '%s\n' "HOME=$GUGU_RUNNER_HOME" >> "$GITHUB_ENV"
   policy:
     if: ${{ inputs.policy-required == 'true' }}
     name: Source checks
     needs: route
-    runs-on: [self-hosted, macOS, ARM64, gugu-pr]
+    runs-on: [self-hosted, macOS, ARM64, gugu-ci]
     timeout-minutes: 30
-    env:
-      GUGU_CI_PREPARE_ESLINT: '1'
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 2
+          # setup-community clears stale source while keeping local dependency caches.
+          clean: ${{ runner.environment != 'self-hosted' }}
           persist-credentials: false
-      - *prepare-dependencies
+      - uses: ./.github/actions/setup-community
       - name: Check permanent removal call sites
         # Runners come with different CPU models; print it so a slow run can be matched to its machine.
         # lscpu answers on Linux and sysctl on macOS; the step is shared verbatim with ci-mac-unit.yml.

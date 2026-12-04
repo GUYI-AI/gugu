@@ -163,7 +163,7 @@ export const DOCS_CLASSIFIER_RUN = [
   "      # The hosted Route reserves the slot before the Mac jobs are created.",
   "      # Queued jobs can carry a placeholder started_at equal to created_at.",
   "      ages=$(gh api --paginate \"$api/runs/$run/jobs?per_page=100\" --jq '",
-  "        def mac: .labels | index(\"gugu-pr\");",
+  "        def mac: .labels | index(\"gugu-ci\");",
   "        def route: .name == \"macOS unit tests / Route\";",
   "        .jobs as $jobs | .jobs[]",
   "        | select(((.status == \"queued\" or .status == \"in_progress\") and (mac or route))",

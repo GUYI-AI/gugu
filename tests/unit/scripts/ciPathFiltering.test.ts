@@ -98,7 +98,7 @@ describe('documentation/mobile filtering with immutable Mac calls', () => {
     expect(mac.policy.if).toBe(mac.route.if)
     expect(mac.unit.if).toBe("${{ inputs.tests-required == 'true' }}")
     expect(mac.policy.needs).toBe('route')
-    expect(mac.policy.steps[0].with).toEqual({ 'fetch-depth': 2, 'persist-credentials': false })
+    expect(mac.policy.steps[0].with).toEqual({ 'fetch-depth': 2, clean: "${{ runner.environment != 'self-hosted' }}", 'persist-credentials': false })
     expect(mac.policy.steps[1]).toEqual(mac.unit.steps[2])
     expect(ci.jobs.policy.if).toBe("needs.changes.outputs.policy-hosted == 'true'")
     const hosted = ci.jobs.policy.steps.slice(3)
