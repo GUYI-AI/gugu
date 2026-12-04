@@ -107,13 +107,21 @@ export type TurnPublishArchive = {
   readonly items: readonly (readonly [string, number])[];
 };
 
+/** A record event for a turn already stored (`beforeEntries`), folded in record order as if that turn were still held. */
+export type DisplayStoredEvent = {
+  readonly entry: RecordEntry;
+  /** The stored turn as it is now: an earlier event of the same block may have revised it. */
+  row(): DisplayTurn;
+  revised(turn: TranscriptTurn, control: DisplayTurnControl): void;
+};
+
 export type SessionTimelineDeps = {
   /** Display writing applies backpressure at complete decoded input blocks, never ahead of their entries. */
   display?: {
     index: DisplayIndex;
     initial?: { head: DisplayHead; turns: readonly DisplayTurn[] };
     replayNames?: ReadonlyMap<string, PromptTurn>;
-    beforeEntries?(timeline: SessionTimeline, entries: RecordEntry[]): Promise<RecordEntry[]>;
+    beforeEntries?(timeline: SessionTimeline, entries: RecordEntry[]): Promise<Array<RecordEntry | DisplayStoredEvent>>;
     applied?(timeline: SessionTimeline): void;
     checkpoint?(timeline: SessionTimeline): Promise<void>;
     journal?: {
@@ -362,6 +370,8 @@ class RecordTimeline implements SessionTimeline {
   private retainedFrom = 0;
   /** Record position of each held turn's first entry (committed, then active), for a fill's cursor. */
   private turnStarts: Array<TurnStart | null> = [];
+  /** Display ids of the turns the parser holds, as of the last `displaySlice` (a block never cuts the window). */
+  private heldRows = new Set<string>();
   private prunedOwners = new Set<string>();
   private prunedDrops = 0;
   private resets = 0;
@@ -396,6 +406,7 @@ class RecordTimeline implements SessionTimeline {
       this.retainedFrom = initial.turns[0]?.turn.seq ?? initial.head.turnCount;
       this.parser.setTurnIndexBase(this.retainedFrom);
       this.turnStarts = initial.turns.map(row => row.start);
+      this.heldRows = new Set(initial.turns.map(row => row.turn.id));
       this.joinedNativeTurns = initial.head.state.joinedNativeTurns === true;
     }
     if (!restored && this.deps.resume && this.deps.turnIndexBase) {
@@ -882,11 +893,16 @@ class RecordTimeline implements SessionTimeline {
 
   private apply(entries: RecordEntry[]): void {
     if (this.disposed) return;
+    if (this.applyEntries(entries)) this.publish();
+    this.deps.onApplied?.(this);
+    this.deps.display?.applied?.(this);
+  }
+
+  /** Fold entries into the parser; true when any changed it (a journal publishes its own turns). */
+  private applyEntries(entries: RecordEntry[]): boolean {
     if (this.source.locator.harness === 'gugu') {
       this.applyJournal(entries);
-      this.deps.onApplied?.(this);
-      this.deps.display?.applied?.(this);
-      return;
+      return false;
     }
     let changed = false;
     const index = this.deps.display?.index;
@@ -920,17 +936,60 @@ class RecordTimeline implements SessionTimeline {
       }
       changed = true;
     }
+    return changed;
+  }
+
+  private async applyDisplay(entries: RecordEntry[]): Promise<void> {
+    const planned = await this.deps.display!.beforeEntries?.(this, entries) ?? entries;
+    if (this.disposed) return;
+    let changed = false, run: RecordEntry[] = [];
+    for (const one of planned) {
+      if (!('revised' in one)) { run.push(one); continue; }
+      changed = this.applyEntries(run) || changed;
+      run = [];
+      changed = this.applyStored(one) || changed;
+    }
+    changed = this.applyEntries(run) || changed;
     if (changed) this.publish();
     this.deps.onApplied?.(this);
     this.deps.display?.applied?.(this);
   }
 
-  private async applyDisplay(entries: RecordEntry[]): Promise<void> {
-    const ready = await this.deps.display!.beforeEntries?.(this, entries) ?? entries;
-    this.apply(ready);
+  /**
+   * An event for a stored turn folds as if that turn were still held: it joins the held turns for this one event, so
+   * what the event adds after it (a background command's or subagent's finished row) lands in the timeline exactly where
+   * it does when the turn is held. Whether a turn is still held depends on where a read cut its blocks; this does not.
+   */
+  private applyStored(stored: DisplayStoredEvent): boolean {
+    const row = stored.row();
+    const before = this.parser.snapshotState();
+    const { committed, active } = before.transcript;
+    // Never empty. A row leaves the window only through `displayCut`, which keeps the newest `defaultLimit` committed
+    // turns. A resumed fold holds the last page of the whole lineage (every segment, not just the open one, which a
+    // seal never leaves empty either), so a row older than that page has 19 or more committed turns after it.
+    if (!committed.length) throw new Error('A stored turn was revised with no held turn after it');
+    const control = row.control as DisplayTurnControl;
+    const held = new Set(before.agents.map(agent => agent.agentId));
+    const own = new Set(control.agents.map(agent => agent.agentId));
+    this.parser.restoreState({ ...before, agents: [...control.agents.filter(agent => !held.has(agent.agentId)), ...before.agents],
+      transcript: { committed: [row.turn, ...committed], active } });
+    this.parser.setTurnIndexBase(this.retainedFrom - 1);
+    this.turnStarts.unshift(row.start);
+    const changed = this.applyEntries([stored.entry]);
+    const after = this.parser.snapshotState();
+    const revised = after.transcript.committed[0];
+    if (revised?.id !== row.turn.id) throw new Error('A historical event changed its owning turn');
+    this.parser.restoreState({ ...after, agents: after.agents.filter(agent => !own.has(agent.agentId) || held.has(agent.agentId)),
+      transcript: { ...after.transcript, committed: after.transcript.committed.slice(1) } });
+    this.parser.setTurnIndexBase(this.retainedFrom);
+    this.turnStarts.shift();
+    if (changed) stored.revised(revised, { agents: after.agents.filter(agent => own.has(agent.agentId)), plan: after.plan, active: false });
+    return changed;
   }
 
   ownsDisplayEvent(event: NormalizedEvent): boolean { return this.parser.entityOwner(event) !== undefined; }
+
+  holdsDisplayTurn(id: string): boolean { return this.heldRows.has(id); }
 
   publishDisplayRevision(row: DisplayTurn): void {
     // The mixed directory assigns this turn's public position and publishes its replacement after commit.
@@ -1034,8 +1093,9 @@ class RecordTimeline implements SessionTimeline {
         collectOwnerIds(turn.items, new Set(), image => this.imageOrigins.delete(image));
       }
     }
-    const kept = [...this.parser.history, ...(this.parser.activeTurn ? [this.parser.activeTurn] : []),
-      ...this.heldTurns.map(one => one.turn), ...(this.runtimeTurn ? [this.runtimeTurn] : [])];
+    const held = [...this.parser.history, ...(this.parser.activeTurn ? [this.parser.activeTurn] : [])];
+    this.heldRows = new Set(held.map(turn => origins.turns.get(turn.id) ?? turn.id));
+    const kept = [...held, ...this.heldTurns.map(one => one.turn), ...(this.runtimeTurn ? [this.runtimeTurn] : [])];
     this.sent.retain(kept);
     const keptIds = new Set(kept.map(turn => turn.id));
     for (const id of this.adoptedIds.keys()) if (!keptIds.has(id)) this.adoptedIds.delete(id);
@@ -1252,6 +1312,7 @@ class RecordTimeline implements SessionTimeline {
     this.archivedImages = new Map();
     this.retainedFrom = 0;
     this.turnStarts = [];
+    this.heldRows = new Set();
     this.prunedOwners = new Set();
     this.displayRevisions.clear();
     this.displayJournalTurns = null;
