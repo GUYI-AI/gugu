@@ -195,8 +195,9 @@ async function applyInitialModel(
     deps.logger.warn('SessionManager: the connection model was refused; prompts stay blocked until another model is chosen', {
       sessionId: input.sessionId, providerId: input.providerId, model: target.wireValue, origin, error: result.error,
     });
-    const cause = result.error.cause?.message ?? result.error.message ?? result.error.type;
-    return ok({ code: 'model-unavailable' as const, detail: `${requested}: ${cause}` });
+    // No startup notice: `model-unavailable` says the engine's default took over, which is exactly what did not happen.
+    // The blocked prompt carries the provider's sentence ("Unknown model ID: …") through the ordinary error path.
+    return ok(null);
   }
   return confirmStartupFallbackModel(deps, record, input, origin, requested, target.wireValue, result.error, providerConfigOptions);
 }

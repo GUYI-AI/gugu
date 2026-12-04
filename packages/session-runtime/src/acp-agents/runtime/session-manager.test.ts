@@ -4116,6 +4116,8 @@ describe('recorded platform model on a resumed provider session (#6196)', () => 
     const started = await rt.startSession(input);
 
     expect(isOk(started)).toBe(true);
+    // No "switched to the engine's default" notice: nothing was switched.
+    expect(JSON.stringify(rt.getChatHistory(input.sessionId))).not.toContain('model-unavailable');
     expect(h.agent.setSessionConfigOption).toHaveBeenCalledExactlyOnceWith({ sessionId: 'gateway-session', configId: 'model', value: 'model-zeta' });
     await expect(rt.sendPrompt(input.sessionId, { text: 'must not reach the relay' })).resolves.toMatchObject({
       success: false,
