@@ -91,7 +91,7 @@ it('lets an avatar mention its own person, and one token deletion restores the a
 })
 it('opens all agents when none are listening, and Escape closes the list', async () => {
   await mount(agents.map(agent => ({ ...agent, listen_mode: 'passive' }))); await type()
-  expect(label().textContent).toBe('不通知 agent，@ 谁通知谁')
+  expect(label().textContent).toBe('不通知智能体，@ 谁通知谁')
   await userEvent.click(label())
   await until('passive list', () => page.getByTestId('composer-notification-list').elements().length === 1)
   expect(page.getByTestId('composer-notification-list').element().querySelectorAll('button')).toHaveLength(7)

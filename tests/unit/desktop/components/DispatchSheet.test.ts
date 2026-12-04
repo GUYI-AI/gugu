@@ -135,7 +135,7 @@ describe('DispatchSheet', () => {
     await expect(picked).resolves.toEqual({ to: { new: true, device: 'second' }, visible: false, text: 'cite' })
   })
 
-  it('a draft from a task\'s tab: 「我的 agent」 first, the page\'s own ticked and first, only those with a session here; a pick is the place', async () => {
+  it('a draft from a task\'s tab: 「我的智能体」 first, the page\'s own ticked and first, only those with a session here; a pick is the place', async () => {
     let picked: Promise<unknown> = Promise.resolve()
     await act(async () => { picked = ask({ preselect: 'user:a-here', local: ['user:a-here', 'user:a-other'] }) })
     expect([...document.body.querySelectorAll('[data-pick-section]')].map((s) => s.getAttribute('data-pick-section'))).toEqual(['agents', 'chats'])

@@ -599,7 +599,7 @@ describe('DevicesSection interaction', () => {
     await act(async () => {
       root.render(createElement(DevicesContext.Provider, { value: only }, createElement(DevicesSection)))
     })
-    expect(container.querySelector('[data-testid="settings-devices-empty"]')?.textContent).toContain('让 Agent 在上面运行')
+    expect(container.querySelector('[data-testid="settings-devices-empty"]')?.textContent).toContain('让智能体在上面运行')
     expect(container.querySelector('[data-testid="settings-devices-search"]')).toBeNull()
 
     const many = store({
@@ -749,7 +749,7 @@ describe('DevicesSection interaction', () => {
       expect(activeAgents).toBe(6)
       expect(hostSessions.getSessions).not.toHaveBeenCalled()
       await act(async () => { firstArchive.resolve(); finishing.resolve() })
-      expect(dialog.textContent).toContain('Agent 归档未完成')
+      expect(dialog.textContent).toContain('智能体归档未完成')
       expect(confirms()).toHaveLength(0)
       expect(bound.map(agent => agent.id)).toEqual(['agent-1'])
       await act(async () => { buttonByText(dialog, '卸载').click() })
@@ -764,7 +764,7 @@ describe('DevicesSection interaction', () => {
 
       await act(async () => { pushState!({ ...confirming, phase: 'done' }) })
       expect(value.remove).not.toHaveBeenCalled()
-      expect(dialog.textContent).toContain('已归档的 Agent 保留在原机')
+      expect(dialog.textContent).toContain('已归档的智能体保留在原机')
     } finally {
       delete (window as unknown as { electronAPI?: unknown }).electronAPI
     }

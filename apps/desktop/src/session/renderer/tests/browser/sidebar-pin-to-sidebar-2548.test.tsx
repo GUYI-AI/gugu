@@ -119,7 +119,7 @@ async function openMenu(): Promise<HTMLElement[]> {
 const labels = (items: HTMLElement[]) => items.map((item) => item.textContent?.trim() ?? '')
 const sidebarItem = (items: HTMLElement[]) => items.find((item) => /左侧栏|sidebar/i.test(item.textContent ?? ''))
 
-it('固定到左侧栏 comes right after 归档 Agent, first of the rows folded into 更多, and clicking it pins this session', async () => {
+it('固定到左侧栏 comes right after 归档智能体, first of the rows folded into 更多, and clicking it pins this session', async () => {
   // This harness draws the menu flat (the phone shell's layout), in the one order every renderer shares.
   const items = await openMenu()
   const shown = labels(items)

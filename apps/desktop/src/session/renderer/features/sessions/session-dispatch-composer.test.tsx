@@ -94,15 +94,15 @@ const verbTag = () => host.querySelector<HTMLElement>('[data-composer-placeholde
 describe('SessionDispatchComposer copy', () => {
   it('in a group: asks 新智能体要做什么？ and the chip reads 加入：<群名>', async () => {
     await act(async () => root.render(<SessionDispatchComposer chatId="group-1" chatName="产品讨论群" joinChat />));
-    expect(placeholder()).toBe('新 Agent 要做什么？');
+    expect(placeholder()).toBe('新智能体要做什么？');
     expect(chip()?.textContent).toBe('加入：产品讨论群');
-    expect(verbTag()).toContain('新建 Agent');
+    expect(verbTag()).toContain('新建智能体');
   });
 
   it('in a chat it cannot join (a DM): the same question, no group chip', async () => {
     await act(async () => root.render(<SessionDispatchComposer chatId="dm-1" />));
     await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
-    expect(placeholder()).toBe('新 Agent 要做什么？');
+    expect(placeholder()).toBe('新智能体要做什么？');
     expect(chip()).toBeNull();
   });
 });

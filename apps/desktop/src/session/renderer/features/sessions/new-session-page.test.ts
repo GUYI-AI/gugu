@@ -563,7 +563,7 @@ describe('NewSessionPage', () => {
     await renderPage();
 
     // One session is one Agent in the UI (2026-11-29), replacing the task naming of #563.
-    expect(container.textContent).toContain('新建 Agent');
+    expect(container.textContent).toContain('新建智能体');
     expect(container.textContent).not.toContain('新建任务');
     expect(container.textContent).not.toContain('新建会话');
     expect(container.querySelector('[data-testid="group-agent-folder-trigger"]')?.textContent).toBe('不用文件夹');

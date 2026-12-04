@@ -96,7 +96,7 @@ it('renames the standalone chat title on double-click only, and cancels with Esc
   const { mode, inside } = await mountWorkspace(rename);
   await mode('empty');
   const title = page.getByText('聊天标题');
-  const input = page.getByRole('textbox', { name: 'Agent 名称' });
+  const input = page.getByRole('textbox', { name: '智能体名称' });
   await userEvent.click(title);
   expect(inside('input')).toBeNull();
   await userEvent.dblClick(title);

@@ -99,7 +99,7 @@ it('keeps the short Topics trigger and does not toggle the current topic closed 
 
 it('keeps a narrow sheet in the viewport and exposes a real failed read with Retry',async()=>{
  await mount('light','failed');await page.viewport(320,640);await page.getByTestId('phone-room-agents').click()
- await expect.element(page.getByRole('alert')).toHaveTextContent('暂时无法读取群里的 Agent')
+ await expect.element(page.getByRole('alert')).toHaveTextContent('暂时无法读取群里的智能体')
  await page.getByRole('button',{name:'重试',exact:true}).click();expect(retry).toHaveBeenCalledOnce()
  const panel=document.querySelector<HTMLElement>('[data-testid="phone-room-controls-sheet"]')!
  await Promise.all(panel.getAnimations().map(a=>a.finished));const box=panel.getBoundingClientRect()
@@ -110,8 +110,8 @@ it('keeps a narrow sheet in the viewport and exposes a real failed read with Ret
 it('does not present an unread roster as an empty group',async()=>{
  await mount('dark','loading');await page.getByTestId('phone-room-agents').click()
  await expect.element(page.getByRole('heading',{name:'Agent',exact:true})).toBeVisible()
- await expect.element(page.getByRole('status')).toHaveTextContent('正在读取 Agent')
- expect(document.body.textContent).not.toContain('群里暂无 Agent')
+ await expect.element(page.getByRole('status')).toHaveTextContent('正在读取智能体')
+ expect(document.body.textContent).not.toContain('群里暂无智能体')
 })
 
 

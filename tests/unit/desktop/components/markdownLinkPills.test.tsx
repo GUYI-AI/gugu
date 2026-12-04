@@ -128,7 +128,7 @@ describe('chat link pills, drawn in place', () => {
     // This computer's list is in the directory too (the signed-in shell keeps it live there).
     machines([{ id: HERE, sessions: [{ conversationId: SESSION, title: 'Fix the login' }] }])
     await render(`ask [it](${conversationLink(AGENT_CHAT)}) about [the task](gugu://session/${SESSION}) or [that one](gugu://session/cccccccc-cccc-4ccc-8ccc-cccccccccccc)`)
-    await settle(() => expect(pills().map(pill => pill.textContent)).toEqual(['Helper', 'Fix the login', 'Agent 不可用']))
+    await settle(() => expect(pills().map(pill => pill.textContent)).toEqual(['Helper', 'Fix the login', '智能体不可用']))
     expect(pills().map(pill => !!pill.querySelector('.gg-md-mention-icon svg'))).toEqual([true, true, false])
   })
 
@@ -137,7 +137,7 @@ describe('chat link pills, drawn in place', () => {
     const TWIN = 'bbbbbbbb-0000-4bbb-8bbb-bbbbbbbbbbbb'
     machines([{ id: HERE, sessions: [{ conversationId: SESSION, title: 'Fix the login' }] }, { id: SERVER, sessions: [{ conversationId: REMOTE_SESSION, title: 'Deploy docs' }] }])
     await render('lane session:dddddddd, and gugu://session/dddddddd', 'chat', 'chat', undefined, CHAT)
-    await settle(() => expect(pills().map(pill => pill.textContent)).toEqual(['Deploy docs', 'Agent 不可用']))
+    await settle(() => expect(pills().map(pill => pill.textContent)).toEqual(['Deploy docs', '智能体不可用']))
     await act(async () => { pills()[0]!.click() })
     await vi.waitFor(() => expect(openPhoneLink).toHaveBeenCalledTimes(1))
     expect(openPhoneLink.mock.calls[0]![0]).toMatchObject({ kind: 'session', sessionId: REMOTE_SESSION })
@@ -150,7 +150,7 @@ describe('chat link pills, drawn in place', () => {
   it('names a task link on another machine by its title, and keeps the words while a machine is still being read', async () => {
     machines([{ id: HERE }, { id: SERVER, sessions: [{ conversationId: REMOTE_SESSION, title: 'Deploy docs' }] }])
     await render(`see [the lane](gugu://session/${REMOTE_SESSION}) and [that one](gugu://session/cccccccc-cccc-4ccc-8ccc-cccccccccccc)`)
-    await settle(() => expect(pills().map(pill => pill.textContent)).toEqual(['Deploy docs', 'Agent 不可用']))
+    await settle(() => expect(pills().map(pill => pill.textContent)).toEqual(['Deploy docs', '智能体不可用']))
     machines([{ id: HERE }, { id: SERVER, reading: true }])
     await settle(() => expect(pills().map(pill => pill.textContent)).toEqual(['the lane', 'that one']))
     expect(pills().map(pill => pill.dataset.unavailable)).toEqual([undefined, undefined])

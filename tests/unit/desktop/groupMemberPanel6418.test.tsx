@@ -219,8 +219,8 @@ describe('#969 leaving the group info page', () => {
   })
 })
 
-describe('gugu-dev#181 我的 agent 收成一组', () => {
-  it('「我的 agent」与「其他人的 agent」是两组同级的分区(计数在分区标签右端):我的默认展开,收起后别人的 agent 仍在自己那一组里', async () => {
+describe('gugu-dev#181 我的智能体收成一组', () => {
+  it('「我的智能体」与「其他人的智能体」是两组同级的分区(计数在分区标签右端):我的默认展开,收起后别人的智能体仍在自己那一组里', async () => {
     revisionListeners = []
     await renderWithAppProviders(
       harness,
@@ -424,22 +424,22 @@ describe('Agent owner and source-group listen-mode controls', () => {
     expect(menuItems()).toEqual(['改为主动', '设为管理员', '移出群聊'])
   })
 
-  it('普通成员只在自己的 agent 上有 ⋯:改档位、使 Agent 退出群聊', async () => {
+  it('普通成员只在自己的智能体上有 ⋯:改档位、使智能体退出群聊', async () => {
     await renderPanel('member-1')
     expect(q('[data-member-row="claude"] button[aria-label^="管理"]')).toBeNull()
     expect(q('[data-member-row="member-2"] button[aria-label^="管理"]')).toBeNull()
     await click(q('[data-member-row="codex"] button[aria-label^="管理"]'))
-    expect(menuItems()).toEqual(['改为主动', '使 Agent 退出群聊'])
-    await click([...document.querySelectorAll('[role="menuitem"]')].find((item) => item.textContent === '使 Agent 退出群聊') as HTMLElement)
+    expect(menuItems()).toEqual(['改为主动', '使智能体退出群聊'])
+    await click([...document.querySelectorAll('[role="menuitem"]')].find((item) => item.textContent === '使智能体退出群聊') as HTMLElement)
     expect(removeMember.mock.calls).toEqual([['chat-1', 'codex']])
   })
 
-  it('普通成员点开自己 agent 的资料卡:没有角色选择,有「使 Agent 退出群聊」', async () => {
+  it('普通成员点开自己智能体的资料卡:没有角色选择,有「使智能体退出群聊」', async () => {
     await renderPanel('member-1')
     await click(q('[data-member-row="codex"]'))
     expect(card()).not.toBeNull()
     expect(q('[data-testid="group-member-profile-menu"] select')).toBeNull()
-    expect(q('[data-profile-remove-button="codex"]')?.textContent).toBe('使 Agent 退出群聊')
+    expect(q('[data-profile-remove-button="codex"]')?.textContent).toBe('使智能体退出群聊')
   })
 
   it('没改成:行上写出原因,不是「点了没反应」;下一次点击先清掉', async () => {
