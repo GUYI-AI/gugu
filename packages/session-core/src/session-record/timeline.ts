@@ -374,6 +374,7 @@ class RecordTimeline implements SessionTimeline {
   private retainedFrom = 0;
   /** Record position of each held turn's first entry (committed, then active), for a fill's cursor. */
   private turnStarts: Array<TurnStart | null> = [];
+  private readonly itemOwnerKeys = new WeakMap<TranscriptItem, readonly string[]>();
   /** Display ids of the turns the parser holds, as of the last `displaySlice` (a block never cuts the window). */
   private heldRows = new Set<string>();
   private prunedOwners = new Set<string>();
@@ -1049,7 +1050,7 @@ class RecordTimeline implements SessionTimeline {
       const turn = shown.seq === sourceSeq ? shown : { ...shown, seq: sourceSeq };
       const published = this.published.get(turn.id);
       const keys = new Set<string>();
-      collectOwnerIds(turn.items, keys, () => {});
+      for (const item of turn.items) for (const key of this.ownerKeysOf(item)) keys.add(key);
       const agents = raw.agents.filter(agent => origins.turns.get(agent.launchTurnId ?? '') === turn.id);
       for (const agent of agents) {
         keys.add(`agent:${agent.agentId}`);
@@ -1121,6 +1122,18 @@ class RecordTimeline implements SessionTimeline {
     return { turns, state: { data: { parser: control }, turnIndexBase: this.retainedFrom, seq: this.seq,
       lastAt: this.lastAt, lastBoundaryMessageId: this.lastBoundaryMessageId,
       ...(this.joinedNativeTurns ? { joinedNativeTurns: true } : {}) } };
+  }
+
+  /** An item's owner keys, in `collectOwnerIds` order; a changed item is a new object. */
+  private ownerKeysOf(item: TranscriptItem): readonly string[] {
+    let keys = this.itemOwnerKeys.get(item);
+    if (!keys) {
+      const found = new Set<string>();
+      collectOwnerIds([item], found, () => {});
+      keys = [...found];
+      this.itemOwnerKeys.set(item, keys);
+    }
+    return keys;
   }
 
   private displayCut(committed: readonly TranscriptTurn[], active: TranscriptTurn | null, publishedIds: ReadonlyMap<string, string>): number {
