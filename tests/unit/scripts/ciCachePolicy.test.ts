@@ -103,4 +103,16 @@ describe('CI cache sharing from dev (#1840)', () => {
       expect(setupOf(job).with?.['native-pnpm']).toBeUndefined()
     }
   })
+
+  it('seeds and verifies desktop tools on the shard that installs Electron', () => {
+    const { eslint, unit } = read('.github/workflows/ci-cache.yml').jobs
+    const desktop = (step: Step) => step.uses === './.github/actions/setup-linux-tools' && step.with?.profile === 'desktop'
+    expect(eslint.steps.some(desktop)).toBe(false)
+    const tools = unit.steps.findIndex(desktop)
+    const setup = unit.steps.findIndex((step: Step) => step.uses === './.github/actions/setup-community')
+    expect(setup).toBeGreaterThanOrEqual(0)
+    expect(tools).toBeGreaterThan(setup)
+    expect(unit.steps[tools].if).toBe('matrix.shard == 1')
+    expect(unit.steps[setup].with?.electron).toBeUndefined()
+  })
 })
