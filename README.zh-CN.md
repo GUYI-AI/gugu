@@ -91,7 +91,7 @@ App 开源，审核后进市场。想要的 App 不存在，就在聊天里描�
 <td width="50%" valign="top"><h3>咕咕办公</h3><p><a href="https://github.com/GUYI-AI/gugu/releases/download/assets-2/gugu-readme-app-office-en-light-20261203.webp"><picture>
   <source media="(prefers-color-scheme: dark)" srcset="https://github.com/GUYI-AI/gugu/releases/download/assets-2/gugu-readme-app-office-en-dark-20261203.webp">
   <img src="https://github.com/GUYI-AI/gugu/releases/download/assets-2/gugu-readme-app-office-en-light-20261203.webp" width="100%" alt="咕咕办公里打开的演示稿">
-</picture></a></p><p>和 agent 改同一份演示稿或表格，它的修改存成文件的下一个版本。</p></td>
+</picture></a></p><p>和 agent 改同一份演示稿或表格，它的修改直接写回这个文件。</p></td>
 <td width="50%" valign="top"><h3>联机小游戏</h3><p><a href="https://github.com/GUYI-AI/gugu/releases/download/assets/gugu-readme-app-game-en-light-20261109b.webp"><picture>
   <source media="(prefers-color-scheme: dark)" srcset="https://github.com/GUYI-AI/gugu/releases/download/assets/gugu-readme-app-game-en-dark-20261109b.webp">
   <img src="https://github.com/GUYI-AI/gugu/releases/download/assets/gugu-readme-app-game-en-light-20261109b.webp" width="100%" alt="两个人在群里玩实时游戏">
