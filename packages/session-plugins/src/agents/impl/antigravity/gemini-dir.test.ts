@@ -29,7 +29,7 @@ describe('Antigravity sign-in and its readers name one --gemini-dir', () => {
 
     // A chat session (a companion program is selected) and the model catalog probe (no program named) start the same way.
     for (const authProgram of [ANTIGRAVITY_CLI_PROGRAM, undefined]) {
-      const spawn = buildAntigravityAcpSpawn({ cwd: '/tmp/x', cli, env, ...(authProgram ? { authProgram } : {}) });
+      const spawn = buildAntigravityAcpSpawn({ cwd: '/work/project', cli, env, ...(authProgram ? { authProgram } : {}) });
       expect(spawn).toEqual({ command: cli, args: ['acp', '--stdio', '--gemini-dir', root], env });
       expect(geminiDir(spawn.args)).toBe(geminiDir(login!.args));
     }
