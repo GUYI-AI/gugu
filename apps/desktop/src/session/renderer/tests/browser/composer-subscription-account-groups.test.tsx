@@ -5,6 +5,7 @@ import { page } from 'vitest/browser';
 import { ChatComposer } from '@gugu/session-ui/react/components';
 import { ThemeProvider } from '@gugu/session-ui/react/primitives';
 import { customModelOptionId, subscriptionModelOptionId, type CustomModelConnection } from '@gugu/session-core/models/custom-model';
+import { withoutSignedOutSubscriptions } from '@renderer/lib/stores/harness-auth-expiry';
 import { harnessCatalogToOptions } from '@renderer/features/sessions/session-config/harness-model-field';
 import { assembleComposerModelOptions } from '@renderer/features/sessions/session-config/use-composer-model-options';
 import { SessionLocalizationProvider } from '@renderer/localization/localization-provider';
@@ -20,12 +21,12 @@ const SECOND = 'work';
 const MODEL = 'gpt-6-luna';
 const API: CustomModelConnection = {
   id: '389b8709-e2a3-4c0a-a57d-880d35a53126',
-  name: 'Gateway',
+  name: 'Sub2API',
   keySaved: true,
   preset: null,
   credentialRef: 'fixture',
   managedNativeHarnesses: ['codex'],
-  endpoints: [{ protocol: 'openai-responses', baseUrl: 'https://api-gateway.test/v1' }],
+  endpoints: [{ protocol: 'openai-responses', baseUrl: 'http://127.0.0.1:4400/v1' }],
   models: [{ id: MODEL, label: 'GPT-6 Luna' }],
 };
 const MODEL_MENU = '[data-slot="combobox-content"]';
@@ -35,13 +36,15 @@ it.each(['light', 'dark'] as const)('keeps two subscription accounts and one API
   const other = subscriptionModelOptionId(SECOND, MODEL);
   const apiId = customModelOptionId({ connectionId: API.id, modelId: MODEL });
   const harness = harnessCatalogToOptions({
-    kind: 'ready', models: [], selected: null, efforts: [], selectedEffort: null,
+    kind: 'ready', models: [{ id: 'default-codex', name: 'Bundled Codex' }], selected: null, efforts: [], selectedEffort: null,
     subscriptionGroups: [
-      { connectionId: FIRST, name: 'ChatGPT Personal', current: true, models: [{ id: MODEL, name: 'GPT-6 Luna' }, { id: 'gpt-6-sol', name: 'GPT-6 Sol' }] },
-      { connectionId: SECOND, name: 'ChatGPT Work', current: false, models: [{ id: MODEL, name: 'GPT-6 Luna' }] },
+      { connectionId: FIRST, name: 'ChatGPT Personal', current: true, plan: 'ChatGPT Plus', models: [{ id: MODEL, name: 'GPT-6 Luna' }, { id: 'gpt-6-sol', name: 'GPT-6 Sol' }] },
+      { connectionId: SECOND, name: 'ChatGPT Work', current: false, plan: 'ChatGPT Business', models: [{ id: MODEL, name: 'GPT-6 Luna' }] },
     ],
   });
-  const options = assembleComposerModelOptions(harness, [], 'Codex', undefined, undefined, undefined, {
+  const platformModels = [{ id: MODEL, displayName: 'Luna', creditMultiplier: 2,
+    contextWindow: null, requiresMembership: false, hidden: false }];
+  const options = assembleComposerModelOptions(harness, platformModels, 'Codex', undefined, undefined, undefined, {
     connections: [API], agent: { id: 'codex', name: 'Codex', capabilities: { modelProtocols: ['openai-responses'] } },
   });
   const skin = theme === 'light' ? 'emlight' : 'emdark';
@@ -72,6 +75,15 @@ it.each(['light', 'dark'] as const)('keeps two subscription accounts and one API
     const apiGroup = picker.getByRole('group', { name: 'API' });
     await expect.element(apiGroup.getByText('GPT-6 Luna')).toBeVisible();
     expect(apiGroup.element().contains(row(apiId))).toBe(true);
+    const tag = (id: string) => row(id).querySelector('[data-slot="composer-model-tag"]')?.textContent;
+    expect(tag(apiId)).toBe('Sub2API');
+    expect(tag(current)).toBe('ChatGPT Plus');
+    expect(tag(other)).toBe('ChatGPT Business');
+    expect(tag(`platform:${MODEL}`)).toBe('Gugu');
+    // The selected row is bold; its tag keeps the regular weight of the other rows' tags.
+    const tagWeight = (id: string) => getComputedStyle(row(id).querySelector('[data-slot="composer-model-tag"]')!).fontWeight;
+    expect(getComputedStyle(row(current)).fontWeight).toBe('600');
+    expect([tagWeight(current), tagWeight(other)]).toEqual(['400', '400']);
     expect(row(current).querySelector('[data-slot="composer-model-check"] svg')).not.toBeNull();
     expect(row(other).querySelector('[data-slot="composer-model-check"] svg')).toBeNull();
     if (import.meta.env.VITE_CAPTURE_SUBSCRIPTION_MODEL_MENU === '1') {
@@ -86,4 +98,28 @@ it.each(['light', 'dark'] as const)('keeps two subscription accounts and one API
     if (previousTheme === null) html.removeAttribute('data-theme');
     else html.setAttribute('data-theme', previousTheme);
   }
+});
+
+it('hides native rows before custom settings load and removes only the signed-out account from the cached menu', () => {
+  const catalog = {
+    kind: 'ready' as const, models: [{ id: 'default-codex', name: 'Bundled Codex' }],
+    selected: null, efforts: [], selectedEffort: null,
+    subscriptionGroups: [
+      { connectionId: FIRST, name: 'Personal', current: false, models: [{ id: MODEL, name: 'Luna' }] },
+      { connectionId: SECOND, name: 'Work', current: false, plan: 'ChatGPT Business', models: [{ id: MODEL, name: 'Luna' }] },
+    ],
+  };
+  const cached = withoutSignedOutSubscriptions(catalog, {
+    [FIRST]: { status: { kind: 'unauthenticated', reason: 'expired' }, login: null },
+  });
+  const options = assembleComposerModelOptions(harnessCatalogToOptions(cached), [], 'Codex', undefined, undefined, undefined, {
+    connections: [], agent: undefined, providerId: 'codex',
+  });
+  const work = subscriptionModelOptionId(SECOND, MODEL);
+  expect(Object.keys(options ?? {})).toEqual([work]);
+  expect(options?.[work].tag).toBe('ChatGPT Business');
+  const raw = harnessCatalogToOptions({ ...catalog, subscriptionGroups: [] });
+  expect(assembleComposerModelOptions(raw, [], 'Codex', undefined, undefined, undefined, {
+    connections: [], agent: undefined, providerId: 'codex',
+  })).toBeNull();
 });

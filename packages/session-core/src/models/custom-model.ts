@@ -263,8 +263,9 @@ export const customModelConnectionSchema = z.object({
 });
 export type CustomModelConnection = z.infer<typeof customModelConnectionSchema>;
 
-/** A managed native API configuration is represented by its saved models, not a second harness catalog. */
+/** Codex advertises its built-in directory even without access. Its saved API and account options have their own IDs. */
 export function nativeModelMenuOptions<T>(harnessId: string | null | undefined, connections: readonly Pick<CustomModelConnection, 'managedNativeHarnesses' | 'pendingImport'>[], options: T): T | null {
+  if (harnessId === 'codex') return null;
   return connections.some(connection => !connection.pendingImport && connection.managedNativeHarnesses?.some(id => id === harnessId)) ? null : options;
 }
 
