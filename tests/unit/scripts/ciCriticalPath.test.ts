@@ -10,10 +10,11 @@ type Step = { name?: string; id?: string; run?: string; uses?: string; if?: stri
 const roots: string[] = []
 afterEach(() => { roots.splice(0).forEach(root => rmSync(root, { recursive: true, force: true })) })
 const steps = (action: string): Step[] => YAML.parse(readFileSync('.github/actions/' + action + '/action.yml', 'utf8')).runs.steps
-function due(step: Step, local: boolean) {
+function due(step: Step, local: boolean, sourceKey = '') {
   return Function('return (' + (step.if ?? 'true')
     .replace(/steps\.[\w-]+\.outputs\.local-cache/g, JSON.stringify(String(local)))
     .replace(/steps\.[\w-]+\.outputs\.cache-hit/g, "'false'")
+    .replaceAll('steps.source-node-key.outputs.key', JSON.stringify(sourceKey))
     .replaceAll('inputs.container-image', "''").replaceAll('inputs.save-cache', "'true'").replaceAll('inputs.electron', "'true'")
     .replaceAll('github.event_name', "'push'").replaceAll('github.ref', "'refs/heads/dev'") + ')')() as boolean
 }
@@ -35,7 +36,10 @@ it.each([
     expect(readFileSync(output, 'utf8')).toContain('local-cache=' + String(local))
     expect(readFileSync(envFile, 'utf8').includes('.ci-cache/')).toBe(!local)
     const caches = all.filter(step => step.uses?.startsWith('actions/cache'))
-    expect(caches.every(step => due(step, local) === !local)).toBe(true)
+    for (const cache of caches) {
+      const usesInstalledTree = cache.if?.includes('steps.source-node-key.outputs.key')
+      expect(due(cache, local, native ? 'source-key' : '')).toBe(usesInstalledTree ? native : !local)
+    }
     if (action === 'setup-community') {
       const outputs = new Map(readFileSync(output, 'utf8').trim().split('\n').map(line => line.split('=', 2) as [string, string]))
       expect(outputs.get('pnpm-key-prefix')).toBe(native ? 'community-pnpm-native-v1' : 'community-pnpm-v2')
