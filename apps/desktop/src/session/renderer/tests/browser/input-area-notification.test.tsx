@@ -58,7 +58,7 @@ it.each([894, 480, 358])('uses five or three visible avatars without overflow at
   expect(page.getByTestId('composer-notification').elements()).toHaveLength(0)
   await type()
   await until('active notification hint', () => page.getByTestId('composer-notification').elements().length === 1)
-  expect(label().textContent).toBe('通知 7 个 agent')
+  expect(label().textContent).toBe('通知 7 个智能体')
   const visible = [...harness.container.querySelectorAll<HTMLElement>('.composer-notification-avatar')].filter(el => getComputedStyle(el).display !== 'none')
   expect(visible).toHaveLength(width > 600 ? 5 : 3)
   const notification = page.getByTestId('composer-notification').element().getBoundingClientRect()
@@ -87,7 +87,7 @@ it('lets an avatar mention its own person, and one token deletion restores the a
   await until('avatar mention', () => label().textContent === '只通知 Agent 0')
   await input.click(); await userEvent.keyboard('{End}{Backspace}{Backspace}')
   await until('mention token removed whole', () => !input.element().querySelector('[data-mention-id]'))
-  expect(label().textContent).toBe('通知 7 个 agent')
+  expect(label().textContent).toBe('通知 7 个智能体')
 })
 it('opens all agents when none are listening, and Escape closes the list', async () => {
   await mount(agents.map(agent => ({ ...agent, listen_mode: 'passive' }))); await type()

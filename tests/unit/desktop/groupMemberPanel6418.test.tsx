@@ -236,7 +236,7 @@ describe('gugu-dev#181 我的智能体收成一组', () => {
     expect(toggle?.textContent).toContain('1')
     expect(rowIds()).toContain('claude')
     const others = q('[data-member-group="others"]')
-    expect(others?.querySelector('[data-slot="section-label"]')?.textContent).toBe('其他人的 agent1')
+    expect(others?.querySelector('[data-slot="section-label"]')?.textContent).toBe('其他人的智能体1')
     expect(others?.querySelector('[data-member-row="codex"]')).not.toBeNull()
     await click(toggle)
     expect(rowIds()).not.toContain('claude')

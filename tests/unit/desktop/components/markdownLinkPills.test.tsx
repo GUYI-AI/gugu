@@ -143,7 +143,7 @@ describe('chat link pills, drawn in place', () => {
     expect(openPhoneLink.mock.calls[0]![0]).toMatchObject({ kind: 'session', sessionId: REMOTE_SESSION })
     machines([{ id: HERE, sessions: [{ conversationId: SESSION, title: 'Fix the login' }, { conversationId: TWIN, title: 'Fix the logout' }] }])
     await render('lane session:bbbbbbbb', 'chat', 'chat', undefined, CHAT)
-    await settle(() => expect(pills().map(pill => pill.textContent)).toEqual(['2 个 Agent']))
+    await settle(() => expect(pills().map(pill => pill.textContent)).toEqual(['2 个智能体']))
   })
 
   // A task on another machine of the account is named the way a click finds it: by the session directory.

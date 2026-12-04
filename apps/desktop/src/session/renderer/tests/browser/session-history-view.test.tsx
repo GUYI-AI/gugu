@@ -944,7 +944,7 @@ describe('会话历史(按目录分节)核心合同', () => {
     (sectionCheck().element() as HTMLElement).click();
     await expect.element(screen.getByTestId('session-history-bulk-count')).toHaveTextContent('已选 2 条');
     click('session-history-bulk-archive');
-    await vi.waitFor(() => expect(mocks.confirmArchive).toHaveBeenCalledWith(expect.objectContaining({ title: '归档 webapp 里的 2 个 Agent' })));
+    await vi.waitFor(() => expect(mocks.confirmArchive).toHaveBeenCalledWith(expect.objectContaining({ title: '归档 webapp 里的 2 个智能体' })));
     await vi.waitFor(() => expect(mocks.archiveSession).toHaveBeenCalledTimes(2));
     expect(mocks.archiveSession).toHaveBeenCalledWith(null, 'p1', 'live-1', expect.objectContaining({ removeSocialIdentity: true }));
   });

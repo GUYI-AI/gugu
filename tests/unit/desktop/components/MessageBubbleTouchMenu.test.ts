@@ -384,7 +384,7 @@ describe('MessageBubble touch menu', () => {
   it('labels another user\'s agent, missing ownership, and my agent distinctly', async () => {
     const externalAgent = agentProfile({ ownerUserId: 'owner-2', ownerDisplayName: 'Alice' })
     await renderMessage(undefined, false, vi.fn(), { memberProfile: externalAgent })
-    expect(harness.container.querySelector('[data-message-agent-owner="true"]')?.textContent).toBe('Alice 的 agent')
+    expect(harness.container.querySelector('[data-message-agent-owner="true"]')?.textContent).toBe('Alice 的智能体')
 
     await renderMessage(undefined, false, vi.fn(), { memberProfile: agentProfile({ ownerUserId: 'owner-2', ownerDisplayName: null }) })
     expect(harness.container.querySelector('[data-message-agent-owner="true"]')?.textContent).toBe('主人信息不可用')

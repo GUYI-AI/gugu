@@ -337,10 +337,10 @@ it('keeps the copyable addressing name raw while the sidebar row shows the namin
 
 /**
  * 复制出去的那一段。测试进程的语言随机器走,两种文案都算;要判的是「标签：值」这个形状与值 ——
- * 中文「Agent 名：X」,英文「Agent: X」。
+ * 中文「智能体名：X」,英文「Agent: X」。
  */
 function pairOf(text: string): [string, string] {
-  const m = /^Agent 名：(.*)$/.exec(text) ?? /^Agent: (.*)$/.exec(text)
+  const m = /^智能体名：(.*)$/.exec(text) ?? /^Agent: (.*)$/.exec(text)
   expect(m, `复制出去的不是「标签：值」的形状:${JSON.stringify(text)}`).not.toBeNull()
   return ['session', m![1]]
 }
@@ -593,7 +593,7 @@ it('fork 来源写父会话此刻的名字(从父会话自己的 store 读,❌ �
   expect(fork, 'fork 会话该挂 fork 图标').not.toBeNull()
   await userEvent.hover(fork!)
   await until('fork lineage tooltip renders', () => document.querySelector('[data-slot="tooltip-content"]') !== null)
-  expect(document.querySelector('[data-slot="tooltip-content"]')!.textContent).toMatch(/^(fork 自|forked from) 母会话改过的名字$/)
+  expect(document.querySelector('[data-slot="tooltip-content"]')!.textContent).toMatch(/^(复制自|forked from) 母会话改过的名字$/)
   await userEvent.hover(park())
   await until('tooltip closes', () => document.querySelector('[data-slot="tooltip-content"]') === null)
 

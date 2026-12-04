@@ -123,7 +123,7 @@ it('固定到左侧栏 comes right after 归档智能体, first of the rows fold
   // This harness draws the menu flat (the phone shell's layout), in the one order every renderer shares.
   const items = await openMenu()
   const shown = labels(items)
-  const archiveAt = shown.findIndex((label) => /^(归档 Agent|Archive agent)$/.test(label))
+  const archiveAt = shown.findIndex((label) => /^(归档智能体|Archive agent)$/.test(label))
   expect(archiveAt, `menu: ${shown.join(' | ')}`).toBeGreaterThanOrEqual(0)
   expect(shown[archiveAt + 1], `menu: ${shown.join(' | ')}`).toMatch(/^(固定到左侧栏|Pin to sidebar)$/)
   await page.screenshot({ path: '__screenshots__/sidebar-pin-to-sidebar-2548/menu-pin.png' })

@@ -739,7 +739,7 @@ describe('DevicesSection interaction', () => {
       await openMenuItem('settings-device-uninstall-button')
       const dialog = document.body.querySelector<HTMLElement>('[data-testid="settings-device-uninstall-dialog"]')!
       expect(value.listBoundAgents).toHaveBeenCalledWith('srv')
-      expect(dialog.textContent).toContain('还有 8 个 Agent 需要归档')
+      expect(dialog.textContent).toContain('还有 8 个智能体需要归档')
       expect(dialog.textContent).toContain('/home/alice/.gugu-server')
       expect(dialog.textContent).not.toContain('Research Agent')
       expect(dialog.querySelector('input[type="checkbox"]')).toBeNull()
