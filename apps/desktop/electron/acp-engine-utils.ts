@@ -4,6 +4,8 @@ import { registerGuguActivityTools } from './mcp/gugu-activity-tool'
 import type { ProjectFileMessage, ProjectFileReplacement, SelectedProjectFile } from './projectFilePublication'
 import type { createAttachmentUploadHost } from './attachmentUploadHost'
 import { registerGuguWebSearchTool, type SessionWebSearch } from './mcp/gugu-web-search-tool'
+import { GENERATE_VIDEO_TOOL, type SessionVideoGeneration } from './mcp/gugu-video-generation'
+import { TRANSCRIBE_AUDIO_TOOL, type SessionAudioTranscription } from './mcp/gugu-audio-transcription'
 // ACP 引擎运行时工具 —— 从已删除的 JSON-RPC automation 层(原 rpc/methods/acpEngine.ts)抽出的
 // 纯生产函数：引擎配置加载 / provider 凭据 allowlist / 注入式社交桥。
 // 由 session-page 会话路径调用。原文件的 registerAcpEngineMethods()(HTTP RPC 端点)随对外
@@ -141,6 +143,10 @@ export function providerEnv(source: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
   return env
 }
 
+type BoundVideoGeneration = Omit<SessionVideoGeneration, 'run'> & {
+  run(input: Parameters<SessionVideoGeneration['run']>[0], signal: AbortSignal): ReturnType<SessionVideoGeneration['run']>
+}
+
 interface GuguMcpContextBase {
   webSearch?: SessionWebSearch
   expectedOwnerUserId: string
@@ -182,7 +188,9 @@ export type GuguMcpContext = GuguMcpContextBase & (
       agentId: string
       guguHome: string
       getAccessToken: (signal?: AbortSignal) => Promise<string>
-      resolveFile?: (ref: FileRef, actorId: string, options?: { progress?: FileContext['progress'] }) => Promise<ResolvedFile>
+      transcribeAudio?: SessionAudioTranscription
+      generateVideo?: BoundVideoGeneration
+      resolveFile?: (ref: FileRef, actorId: string, options?: Pick<FileContext, 'progress' | 'signal'>) => Promise<ResolvedFile>
       publishFile?: ProjectFilePublish
       attachments?: Pick<ReturnType<typeof createAttachmentUploadHost>, 'declare' | 'drop'>
       runHostAction?: (action: unknown, signal?: AbortSignal) => Promise<unknown>
@@ -219,6 +227,10 @@ function buildGuguMcpServer(off: ReadonlySet<string>, ...[getContext, grantSigna
   const initial = getContext()
   const search = initial.webSearch?.available() ? initial.webSearch : undefined
   const listedTools = new Set<string>(search ? [...GUGU_LISTED_TOOLS, 'web_search'] : GUGU_LISTED_TOOLS)
+  if (initial.kind === 'social') {
+    listedTools.add(TRANSCRIBE_AUDIO_TOOL)
+    listedTools.add(GENERATE_VIDEO_TOOL)
+  }
   const trackRequest: GuguMcpRequestTracker = trackHostRequest
   const imState = createSessionState()
   const server = initial.kind === 'social'
@@ -310,7 +322,13 @@ function buildGuguMcpServer(off: ReadonlySet<string>, ...[getContext, grantSigna
   liveGuguServers.add(server)
   const closed = server.server.onclose
   server.server.onclose = () => { liveGuguServers.delete(server); closed?.() }
-  serveToolsList(server, getContext, (name: string) => listedTools.has(name) && registeredTools(server)[name]?.enabled === true)
+  serveToolsList(server, getContext, (name: string) => {
+    if (!listedTools.has(name) || registeredTools(server)[name]?.enabled !== true) return false
+    const latest = getContext()
+    if (name === TRANSCRIBE_AUDIO_TOOL) return latest.kind === 'social' && latest.transcribeAudio?.available() === true
+    if (name === GENERATE_VIDEO_TOOL) return latest.kind === 'social' && latest.generateVideo?.available() === true
+    return true
+  })
   return server
 }
 
@@ -356,7 +374,9 @@ type ProjectFilePublish = (chatId: string, file: SelectedProjectFile, actor: str
 
 export interface BuildSocialBridgeDeps {
   webSearch?: SessionWebSearch
-  resolveFile?: (ref: FileRef, actor: FileActor, options?: { progress?: FileContext['progress'] }) => Promise<ResolvedFile>
+  transcribeAudio?: SessionAudioTranscription
+  generateVideo?: SessionVideoGeneration
+  resolveFile?: (ref: FileRef, actor: FileActor, options?: Pick<FileContext, 'progress' | 'signal'>) => Promise<ResolvedFile>
   /** The host's file publisher (the composer's): keeps the file on this device when it keeps what it sends; else null. */
   publishFile?: ProjectFilePublish
   attachments: Pick<ReturnType<typeof createAttachmentUploadHost>, 'declare' | 'drop'>
@@ -397,6 +417,8 @@ export async function buildSocialBridge(
       }
       return auth
     }
+    const transcription = deps.transcribeAudio
+    const video = deps.generateVideo
     const grantContext = {
       kind: 'social' as const,
       expectedOwnerUserId,
@@ -408,6 +430,23 @@ export async function buildSocialBridge(
       grantKey: deps.grantKey,
       nativeSessionId: deps.nativeSessionId,
       ...(deps.ownerReads ? { ownerReads: deps.ownerReads } : {}),
+      ...(transcription ? { transcribeAudio: {
+        available: transcription.available,
+        run: async (file: File, diarize: boolean, signal: AbortSignal) => {
+          await getBoundAuth(signal)
+          const bytes = await transcription.run(file, diarize, signal)
+          await getBoundAuth(signal)
+          return bytes
+        },
+      } } : {}),
+      ...(video ? { generateVideo: {
+        available: video.available,
+        run: async (input, signal) => {
+          const artifact = await video.run(input, getBoundAuth, signal)
+          await getBoundAuth(signal)
+          return artifact
+        },
+      } satisfies BoundVideoGeneration } : {}),
       ...(deps.webSearch ? { webSearch: {
         available: deps.webSearch.available,
         run: async (query: string, signal: AbortSignal) => {
@@ -418,7 +457,7 @@ export async function buildSocialBridge(
         },
       } } : {}),
       getAccessToken: async (signal?: AbortSignal) => (await getBoundAuth(signal)).accessToken,
-      ...(deps.resolveFile ? { resolveFile: (ref: FileRef, actorId: string, options?: { progress?: FileContext['progress'] }) => deps.resolveFile!(ref, { accountId: expectedOwnerUserId, actorId }, options) } : {}),
+      ...(deps.resolveFile ? { resolveFile: (ref: FileRef, actorId: string, options?: Pick<FileContext, 'progress' | 'signal'>) => deps.resolveFile!(ref, { accountId: expectedOwnerUserId, actorId }, options) } : {}),
       ...(deps.publishFile ? { publishFile: async (...args: Parameters<ProjectFilePublish>) => {
         await getBoundAuth()
         return deps.publishFile!(...args)

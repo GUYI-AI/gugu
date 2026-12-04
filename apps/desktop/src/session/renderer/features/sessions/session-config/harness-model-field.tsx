@@ -1,3 +1,4 @@
+import { subscriptionModelOptionId } from '@gugu/session-core/models/custom-model';
 import type { ComposerModelOption } from '@gugu/session-ui/react/components';
 import type { HarnessCatalogState } from '@renderer/lib/stores/use-harness-model-catalog';
 import type { HarnessCatalogFailure } from '@main/core/agents/harness-model-catalog';
@@ -41,20 +42,23 @@ export function harnessCatalogToOptions(
    */
   staticFallback?: Record<string, ComposerModelOption> | null
 ): Record<string, ComposerModelOption> | null {
-  if (state.kind === 'unsupported') return staticFallback ?? null;
-  if (state.kind !== 'ready' || state.models.length === 0) return null;
-  return Object.fromEntries(
-    state.models.map((model) => [
-      model.id,
-      {
+  if (state.kind === 'unsupported' && !state.subscriptionGroups?.length) return staticFallback ?? null;
+  const native = state.kind === 'ready' && !state.subscriptionGroups?.some(group => group.current)
+    ? Object.fromEntries(state.models.map(model => [model.id, {
         name: model.name,
-        // description 必须带上：harness 给的常是别名（`default` / `opus[1m]`），而 `default`
-        // 是**相对**别名 —— 它指「harness 当前推荐的那个」，含义随 harness 升级而变。
-        // 不显示描述，用户就不知道今天选中的到底是谁。
         ...(model.description ? { description: model.description } : {}),
-      },
-    ])
-  );
+      }]))
+    : state.kind === 'unsupported' ? staticFallback : null;
+  const accounts = Object.fromEntries((state.subscriptionGroups ?? []).flatMap(group =>
+    group.models.map(model => [subscriptionModelOptionId(group.connectionId, model.id), {
+      name: model.name,
+      ...(model.description ? { description: model.description } : {}),
+      groupLabel: group.name,
+      subscriptionAccountId: group.connectionId,
+    }])
+  ));
+  const options = { ...native, ...accounts };
+  return Object.keys(options).length ? options : null;
 }
 
 /**

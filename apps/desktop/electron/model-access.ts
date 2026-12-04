@@ -196,9 +196,18 @@ async function invokeModelAccess(
   return invokeModelAccessAs(auth, body)
 }
 
+export function invokeVideoModelAccess(
+  auth: RuntimeAuth,
+  body: { action: 'generate_video' | 'video_status'; session_id: string } & Record<string, unknown>,
+  signal: AbortSignal,
+): Promise<Record<string, unknown>> {
+  return invokeModelAccessAs(auth, body, signal)
+}
+
 async function invokeModelAccessAs(
   { accessToken }: RuntimeAuth,
   body: Record<string, unknown>,
+  signal?: AbortSignal,
 ): Promise<Record<string, unknown>> {
   if (!platformModelsEnabled()) throw new Error('Official model service is not configured')
   // Model credentials and other cloud requests share the selected egress backend and its connection pool.
@@ -210,6 +219,7 @@ async function invokeModelAccessAs(
       Authorization: `Bearer ${accessToken}`,
     },
     body: JSON.stringify(body),
+    signal,
   }).catch((error: unknown) => { throw new ModelAccessUnreachableError(error) })
   const payload = await response.json().catch(() => ({})) as Record<string, unknown>
   if (!response.ok) {

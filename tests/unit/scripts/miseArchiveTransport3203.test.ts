@@ -65,4 +65,4 @@ it('real curl distinguishes HTTP 503 retries/mirror from HTTP 404 and verified-b
     await exited
     rmSync(root, { recursive: true, force: true })
   }
-}, 15_000)
+})

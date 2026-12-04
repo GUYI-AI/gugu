@@ -1508,13 +1508,14 @@ async function copyAppFile(runtime: AppFileRuntime, surface: FileSurface, args: 
   const folder = folderOf(args.folder);
   const row = await readableAppFile(runtime, surface, { token, userId }, args.ref, 'copying');
   const actor = surface.asAgent ?? userId;
-  const copyArgs = { p_item_id: row.id, p_as_user_id: actor, p_name: name, p_folder: folder ?? null };
-  // A file kept on a device is copied from its upload: its device uploads it first, then it is asked again.
-  const copy = await agentRow(token, 'workspace_copy_as', copyArgs).catch(async (error: unknown) => {
-    if (!(error instanceof AppFileError && error.detail?.reason === 'upload-needed' && platform.uploadKept)) throw error;
-    await platform.uploadKept(row.id, actor);
-    return agentRow(token, 'workspace_copy_as', copyArgs);
-  });
+  // A file kept on a device is copied from its upload: its device uploads it first, then it is asked again. Each call
+  // writes its arguments out: the release contract gate reads an RPC's keys only from an object literal at the call.
+  const copy = await agentRow(token, 'workspace_copy_as', { p_item_id: row.id, p_as_user_id: actor, p_name: name, p_folder: folder ?? null })
+    .catch(async (error: unknown) => {
+      if (!(error instanceof AppFileError && error.detail?.reason === 'upload-needed' && platform.uploadKept)) throw error;
+      await platform.uploadKept(row.id, actor);
+      return agentRow(token, 'workspace_copy_as', { p_item_id: row.id, p_as_user_id: actor, p_name: name, p_folder: folder ?? null });
+    });
   return appFileEntry(runtime, token, copy, actor);
 }
 

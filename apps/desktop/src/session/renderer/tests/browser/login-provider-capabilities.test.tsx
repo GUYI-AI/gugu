@@ -60,7 +60,7 @@ for (const mode of ['on', 'off', 'timeout', 'error'] as const) for (const theme 
     await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
     expect(host.querySelectorAll('.gugu-auth-google')).toHaveLength(mode === 'on' ? 1 : 0)
     if (mode === 'on' || mode === 'off') await page.screenshot({ element: host, path: `__screenshots__/google-provider-${mode}-${theme}.png` })
-  }, 15_000)
+  })
 }
 
 for (const theme of ['light', 'dark']) it(`keeps the real login controls mounted across the single-column breakpoint, ${theme}`, async () => {

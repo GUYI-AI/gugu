@@ -666,7 +666,7 @@ describe('CloudExtensionMarket.materialize', () => {
     await expect(market.materialize('bomb', '1.0.0')).rejects.toThrow(/unpacks to more than/);
     expect(fs.existsSync(path.join(root, 'staging'))).toBe(true);
     expect(fs.readdirSync(path.join(root, 'staging'))).toHaveLength(0);
-  }, 60_000);
+  });
 });
 
 // Two installs at once (161 10-16: the first-run set goes in in the background while the person installs another): the

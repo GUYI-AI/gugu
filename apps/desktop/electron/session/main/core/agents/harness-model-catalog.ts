@@ -90,7 +90,8 @@ type AcpSpawnResolver = (
   leg: SessionpageLeg,
   cwd: string,
   /** 第二遍探测:交给插件 `buildSpawn` 的占位平台载荷(codex 那族);只为把 `thought_level` 读出来。 */
-  probePlatform?: AcpPlatformInjection
+  probePlatform?: AcpPlatformInjection,
+  connectionId?: string
 ) => Promise<AcpSpawnSpec | null | 'not-found'>;
 
 let resolveAcpSpawn: AcpSpawnResolver = async () => null;
@@ -156,7 +157,8 @@ async function ensureCatalog(
   key: string,
   pluginId: string,
   leg: SessionpageLeg,
-  inputsHash: string | null
+  inputsHash: string | null,
+  connectionId?: string
 ): Promise<HarnessCatalogState> {
   const running = inFlight.get(key);
   if (running) return running;
@@ -169,7 +171,7 @@ async function ensureCatalog(
       state = await probeHarnessModelCatalog(pluginId, leg, undefined, (progress) => {
         if (progress) preparation.set(key, progress);
         else preparation.delete(key);
-      });
+      }, connectionId);
     } catch (error) {
       log.error({ error }, `${pluginId}: 模型目录探测抛出 → 落为 unavailable(界面给原因与重试)`);
       state = {
@@ -194,16 +196,20 @@ async function ensureCatalog(
   return session;
 }
 
-export async function getHarnessModelCatalog(
-  pluginId: string,
-  options: { leg: SessionpageLeg; harnessVersion?: string | null; force?: boolean }
-): Promise<HarnessCatalogState> {
-  const key = resolveCatalogKey(pluginId, options.leg);
+type CatalogOptions = { leg: SessionpageLeg; harnessVersion?: string | null; force?: boolean; connectionId?: string };
+
+function catalogKey(pluginId: string, { leg, connectionId }: CatalogOptions): string {
+  const key = resolveCatalogKey(pluginId, leg);
+  return connectionId ? `${key}:subscription:${connectionId}` : key;
+}
+
+export async function getHarnessModelCatalog(pluginId: string, options: CatalogOptions): Promise<HarnessCatalogState> {
+  const key = catalogKey(pluginId, options);
   const all = await loadAll();
   const cached = all[key];
-  const inputsHash = await resolveInputsHash(pluginId, options.leg, options.harnessVersion ?? null);
+  const inputsHash = await resolveInputsHash(pluginId, options.leg, options.harnessVersion ?? null, options.connectionId);
   if (!options.force && cached && isFresh(cached, inputsHash)) return cached.state;
-  return ensureCatalog(key, pluginId, options.leg, inputsHash);
+  return ensureCatalog(key, pluginId, options.leg, inputsHash, options.connectionId);
 }
 
 /**
@@ -240,9 +246,9 @@ export async function getHarnessModelCatalog(
  */
 export async function lookupHarnessModelCatalog(
   pluginId: string,
-  options: { leg: SessionpageLeg; harnessVersion?: string | null; force?: boolean }
+  options: CatalogOptions
 ): Promise<HarnessCatalogLookup> {
-  const key = resolveCatalogKey(pluginId, options.leg);
+  const key = catalogKey(pluginId, options);
   const all = await loadAll();
   const cached = all[key];
 
@@ -253,13 +259,13 @@ export async function lookupHarnessModelCatalog(
     return { state: cached?.state ?? { kind: 'unknown' }, refreshing: true, ...(preparation.has(key) ? { preparation: preparation.get(key) } : {}) };
   }
 
-  const inputsHash = await resolveInputsHash(pluginId, options.leg, options.harnessVersion ?? null);
+  const inputsHash = await resolveInputsHash(pluginId, options.leg, options.harnessVersion ?? null, options.connectionId);
   if (!options.force && cached && isFresh(cached, inputsHash)) {
     return { state: cached.state, refreshing: false };
   }
 
   // 起(或搭上)后台那一趟 —— ❌ 不 await。`inFlight` 保证同一家同时只有一个进程。
-  void ensureCatalog(key, pluginId, options.leg, inputsHash).catch((error: unknown) => {
+  void ensureCatalog(key, pluginId, options.leg, inputsHash, options.connectionId).catch((error: unknown) => {
     log.error({ error }, `${pluginId}: 后台模型目录探测异常退出`);
   });
 
@@ -347,7 +353,8 @@ async function probeOnce(
    */
   probeCredentials: ProbePlatformCredentials | null,
   model?: string,
-  onPreparation?: (progress: CodexPreparation | null) => void
+  onPreparation?: (progress: CodexPreparation | null) => void,
+  connectionId?: string
 ): Promise<HarnessCatalogState> {
   // 取真实路径:macOS 的 tmpdir 在 /var → /private/var 这条符号链接后面。插件按 cwd 给的「按次信任」
   // (codex 的 `-c projects."<cwd>"…`)必须和 harness 自己看到的目录逐字相同,否则它当成没标过,
@@ -357,7 +364,7 @@ async function probeOnce(
   let stopPreparation = () => {};
   try {
     try {
-      const spec = await resolveAcpSpawn(pluginId, leg, cwd, probeCredentials?.platform);
+      const spec = await resolveAcpSpawn(pluginId, leg, cwd, probeCredentials?.platform, connectionId);
       if (spec === 'not-found') return { kind: 'not-installed' };
       if (!spec) return { kind: 'unsupported' };
 
@@ -487,12 +494,13 @@ export async function probeHarnessModelCatalog(
   pluginId: string,
   leg: SessionpageLeg,
   model?: string,
-  onPreparation?: (progress: CodexPreparation | null) => void
+  onPreparation?: (progress: CodexPreparation | null) => void,
+  connectionId?: string
 ): Promise<HarnessCatalogState> {
-  const first = await probeOnce(pluginId, leg, null, model, onPreparation);
+  const first = await probeOnce(pluginId, leg, null, model, onPreparation, connectionId);
   // The placeholder pass exists only to read the levels. A harness that already listed them signed out (Claude's
   // bridge answers `session/new` with every level, gugu-dev#1859) has nothing left for it: ❌ a second cold start.
-  if (first.kind !== 'auth-required' || first.efforts.length > 0) return first;
+  if (connectionId || first.kind !== 'auth-required' || first.efforts.length > 0) return first;
 
   // 占位凭据按这家真会话的 Chat UI 注入信封生成;需要落盘的文档只写进这一趟的临时目录,探完整目录删掉。
   // 支持平台模型却生成不出来就抛;只有插件明确不支持的读数才不适用第二趟。

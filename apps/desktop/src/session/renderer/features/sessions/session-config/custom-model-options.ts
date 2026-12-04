@@ -1,4 +1,4 @@
-import { chatModel, customModelOptionId, matchCustomModel, type CustomModelConnection, type ModelProtocol } from '@gugu/session-core/models/custom-model';
+import { chatModel, customModelOptionId, matchCustomModel, numberSharedLabels, type CustomModelConnection, type ModelProtocol } from '@gugu/session-core/models/custom-model';
 import type { ComposerModelOption } from '@gugu/session-ui/react/components';
 import type { AgentPayload } from '@shared/core/agents/agent-payload';
 import type { useSessionMessages } from '@renderer/localization/use-session-messages';
@@ -18,24 +18,6 @@ function vendorTag(baseUrl: string | undefined): string | undefined {
 /** Coding plans use the vendor's Settings label. Metered connections use the address's domain tag. */
 export function connectionTag(preset: ProviderPreset | undefined, baseUrl: string | undefined): string | undefined {
   return preset?.group === 'coding-plan' && preset.vendor ? vendorName(preset.vendor) : vendorTag(baseUrl);
-}
-
-/**
- * Two configurations may share an address, a key and a provider (owner 11-26 23:26: different models or capabilities
- * are different configurations, never merged). Where a label would repeat, each gets its number in saved order
- * (「openai 1」「openai 2」); a label nobody shares stays as it is. Settings and the model menu number the same way.
- */
-export function numberSharedLabels<T>(items: readonly T[], labelOf: (item: T) => string): Map<T, string> {
-  const counts = new Map<string, number>();
-  for (const item of items) counts.set(labelOf(item), (counts.get(labelOf(item)) ?? 0) + 1);
-  const seen = new Map<string, number>();
-  return new Map(items.map((item) => {
-    const label = labelOf(item);
-    if (counts.get(label)! < 2) return [item, label];
-    const index = (seen.get(label) ?? 0) + 1;
-    seen.set(label, index);
-    return [item, `${label} ${index}`];
-  }));
 }
 
 /** What a harness's own sign-in reads as: the sign-in reading's kind, and the plan reading when there is one. */
@@ -105,6 +87,7 @@ export function customComposerOptions(
       const unavailable = unavailableFields(connection, model, reason, availability);
       return [customModelOptionId({ connectionId: connection.id, modelId: model.id }), {
         name: model.label || model.id,
+        groupLabel: translate('customModels.apiTitle'),
         providerLabel,
         ...(tag ? { tag: providerLabel } : {}),
         // Presets use their logo, others use the model vendor or the generic menu icon.

@@ -1,3 +1,4 @@
+import { VoiceChatComposer as ChatComposer } from '@/components/chat/VoiceChatComposer';
 import { AgentCardGroupHint } from '@/components/chat/AgentCardGroupHint';
 import { registerComposerModelCommand } from '@renderer/lib/commands/composer-model-command';
 import { resolveInitialEffort } from '@shared/core/agents/create-efforts';
@@ -7,7 +8,6 @@ import {
   composerPermissionModeOptions,
   draftPermissionMode,
   effortKeyOf,
-  harnessModelUnlockOf,
   resolveInitialModel,
   resolvePlatformModel,
   sessionpageLegForCreation,
@@ -31,7 +31,6 @@ import type { AgentProviderId } from '@gugu/session-plugins/agents';
 import { nativeComposerAppearance } from '@renderer/lib/chat/native-chat-appearance.css';
 import {
   AttachmentViewerDialog,
-  ChatComposer,
   readAttachmentPreviewText,
 } from '@gugu/session-ui/react/components';
 import type {
@@ -221,33 +220,7 @@ export type InitialSessionState = {
   harnessNotice: string | null;
   /** Diagnostic reason, only passed to the local log. */
   harnessNoticeDetail: string | null;
-  /**
-   * 去登录的那条路；不是「该去登录」那一态、或开不了登录终端时为 null。
-   *
-   * ⚠️ 它存在的理由就是那句状态本身**不够**：owner 2026-08-26 实测读到「Kimi 需要先登录
-   * （Login with Kimi account）」之后无处可去。一句陈述不是一步操作。
-   * ❌ null 时**不渲染**任何入口 —— 控件要么真生效要么不渲染。
-   *
-   * ⚠️ **2026-09-05 起它只喂模型清单里那一条**(`harnessModelUnlock`)。工具栏上原本还并排着
-   * 一枚「去登录」,已删:用咕咕提供的模型不需要登录任何一家,那颗按钮在用户打开任务、扫一眼
-   * 底排的那一刻与他要做的事无关。更硬的理由是它会**退化成语义为空**——工具栏那句状态在选了
-   * 平台模型时被刻意闭掉(那条会话根本不经过本机 harness),动作词却不受这个条件管,于是句子
-   * 没了、按钮还在,变成一个没有上下文的「去登录」贴在一个不需要登录的模型旁边(owner 2026-09-05
-   * 截图报的正是这一格)。⇒ 登录入口只在用户**正在挑模型**时出现。
-   *
-   * ⚠️ Claude/Codex 就地打开订阅的连接面板，完成或取消仍保留草稿；其他家沿用原有登录入口。
-   */
-  harnessSignIn: ((anchor?: HTMLElement) => void) | null;
   connectionPanel: ReactNode;
-  /**
-   * 模型清单里那一组「你的〈厂商〉模型 / 去登录」,与 `harnessSignIn` 同生共死。
-   *
-   * ⚠️ 为什么非得在**清单里**:没登录时 harness 那档是空的,原来那一行整个不渲染,面板上就只剩
-   * 「推理强度」—— owner 2026-08-26 实测报的正是这句「只有推理强度,反而没有模型」。
-   * 而它又必须**排在清单最前**:owner 2026-08-28 实测放末尾时它躺在咕咕那十几个模型下面,
-   * 「我翻了半天才找到」。
-   */
-  harnessModelUnlock: { groupLabel: string; label: string; title: string; detail?: string } | null;
   /**
    * 选中的平台模型 id,null = 用 harness 自家模型(纯 BYOK)。
    * composer 是会话的唯一决策点:这里为 null 就不注入平台环境,即使 agent 级 model_access
@@ -1006,7 +979,7 @@ function initialSessionHarnessNoticeAction({
   machine: InitialSessionState['machine'];
   upgradeCodex: boolean;
   harnessNoticeMessage: ReturnType<typeof harnessCatalogNotice>;
-  harnessSignIn: InitialSessionState['harnessSignIn'];
+  harnessSignIn: (() => void) | null;
   agentDisplayName: string;
   sessionpageSurface: ReturnType<typeof sessionpageLegForCreation>;
   translate: InitialSessionTranslate;
@@ -1045,7 +1018,7 @@ function useInitialSessionHarnessNotice({
   navigate: ReturnType<typeof useNavigate>['navigate'];
   providerId: AgentProviderId | null;
   machine: InitialSessionState['machine'];
-  harnessSignIn: InitialSessionState['harnessSignIn'];
+  harnessSignIn: (() => void) | null;
   agentDisplayName: string;
   sessionpageSurface: ReturnType<typeof sessionpageLegForCreation>;
   translate: InitialSessionTranslate;
@@ -1706,14 +1679,6 @@ export function useInitialSessionState(
    */
   // 按这条腿的程序判(#6335,`resolveLegLoginGate`):主程序那一路仍是「目录 auth-required 且声明了登录」。
   const harnessSignIn = legLoginGate.signIn ? openAgentAccount : null;
-  const harnessModelUnlock = harnessModelUnlockOf({
-    harnessSignIn,
-    agents,
-    providerId,
-    agentDisplayName,
-    harnessCatalogState,
-    translate,
-  });
   const { platformCatalogNotice, platformNotice } =
     initialSessionPlatformNotice(platformCatalog, harnessCatalogState, machineUnreachable, translate);
   const harnessNoticeDetail = useInitialSessionHarnessNotice({
@@ -1728,13 +1693,7 @@ export function useInitialSessionState(
   /**
    * ⚠️ **这里原来有一条右下角 toast:「{name} 未登录」。2026-08-28 去掉了(owner 定)。**
    *
-   * 去它的理由不是「话说得不好」,是**说错了时机**:用咕咕自己的模型**不需要**登录任何一家,
-   * 所以用户刚进会话页、还没决定用什么跑的那一刻,这条提示与他要做的事无关 —— 是噪音。
-   * 它还离模型选择器隔了大半屏,而且会自己消失;消失之后那条「去登录」的路就没了。
-   *
-   * 替代它的是**渐进披露**:登录入口挪进模型清单里(见 `harnessModelUnlock` 与
-   * `ComposerModelUnlock`)。用户点开清单、正在挑模型时才看到它 —— 那一刻它才第一次相关,
-   * 而且就在视线里、不会消失。
+   * 用咕咕自己的模型无需登录，刚进会话时没登录的提示与当前任务无关。
    *
    * ❌ 别把它加回来:`byokLoginOptional` 这个判据还留着,但它现在只用来**闭掉**那句
    * 「尚未安装/未登录」的行内说明(见上面 `harnessNoticeMessage`),不再驱动任何弹出物。
@@ -1805,9 +1764,7 @@ export function useInitialSessionState(
     promptCapability: capabilities?.prompt ?? null,
     harnessNotice,
     harnessNoticeDetail,
-    harnessSignIn,
     connectionPanel: connections.panel,
-    harnessModelUnlock,
     setPlatformModel,
     effortOptions,
     effortOptionsForModel,
@@ -2279,8 +2236,6 @@ function initialSessionModelControls(
     // 一个模型都拿不到时,「模型」那一行改放一枚「登录解锁 X」的标签,点了开登录终端。
     // ❌ 不靠左边工具栏那句「需要先登录」代劳:它离模型控件隔了半个底排,
     //    人在模型那里找不到任何交代(owner 2026-08-26 实测)。
-    modelUnlock: state.harnessModelUnlock,
-    onModelUnlock: state.harnessSignIn ?? undefined,
     // 底部「管理模型 / 升级解锁更多模型」(#7056),三个模型菜单同一份。
     ...modelFooter,
     contextThresholds,

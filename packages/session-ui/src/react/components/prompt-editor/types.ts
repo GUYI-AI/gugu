@@ -132,6 +132,8 @@ export interface CommandItem {
 // ── Props ─────────────────────────────────────────────────────────────────────
 
 export interface PromptEditorRef {
+  /** One recording: provisional tail, append-only final words, and exact pre-recording document restoration. */
+  beginDictation(): { partial(text: string): void; append(text: string): void; restore(): void } | null;
   /** Focus the editor, optionally moving the caret to a document boundary. */
   focus(position?: 'start' | 'end'): void;
   /** Clear all content. */
@@ -209,6 +211,8 @@ export interface PromptEditorProps {
   clearOnSubmit?: boolean;
   /** Called after a mention node is inserted. Raw insertText entries do not trigger this. */
   onMentionInsert?: (item: MentionItem) => void;
+  /** Reports whether the mention picker is visible. */
+  onMentionMenuOpenChange?: (open: boolean) => void;
   /**
    * Preferred: typed provider for @ mention suggestions.
    * When both `mentionProvider` and `queryMentions` are provided,

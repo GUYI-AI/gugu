@@ -4,7 +4,7 @@ import { customComposerOptions, ownModelTag } from './custom-model-options';
 import { useAgentAuthStatus } from '@renderer/lib/stores/use-agent-auth-status';
 import { subscriptionPlan } from '@renderer/features/settings/subscriptions/subscription-queries';
 import { subscriptionPlans } from '@gugu/session-core/models/provider-presets';
-import { customModelOptionId, nativeModelMenuOptions, runtimeModelId, type CustomModelConnection, type CustomModelRef } from '@gugu/session-core/models/custom-model';
+import { customModelOptionId, nativeModelMenuOptions, runtimeModelId, subscriptionModelRefFromOption, type CustomModelConnection, type CustomModelRef } from '@gugu/session-core/models/custom-model';
 import { useMemo } from 'react';
 import { vendorName } from '@/i18n/vendorName';
 import type { ComposerModelOption } from '@gugu/session-ui/react/components';
@@ -96,8 +96,12 @@ export function assembleComposerModelOptions(
     currentOptionId?: string | null;
   }
 ): Record<string, ComposerModelOption> | null {
+  const visibleHarness = custom ? nativeModelMenuOptions(custom.agent?.id, custom.connections, harnessOptions) : harnessOptions;
+  const optionsWithSubscriptions = visibleHarness ?? (harnessOptions && Object.fromEntries(
+    Object.entries(harnessOptions).filter(([id]) => subscriptionModelRefFromOption(id))
+  ));
   const base = composerModelOptions(
-    custom ? nativeModelMenuOptions(custom.agent?.id, custom.connections, harnessOptions) : harnessOptions,
+    optionsWithSubscriptions,
     platformModels,
     { ownTierLabel: composerTierLabel('own', agentName, translate), icon: modelProviderIcon, providerName: vendorName, ownTag },
     currentPlatformModelId

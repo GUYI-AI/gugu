@@ -1,5 +1,6 @@
 /** @jsxImportSource solid-js */
 import { attachmentKind } from '@gugu/core/shared/ui/attachmentType';
+import { nativePublicationRecordKey } from '@gugu/session-core/acp/native-prompt';
 import { fileImageLinks, withoutFileImages } from '@gugu/session-core/acp/inline-file-images';
 import { safeDeliveredBody, type DeliveryMessagePresentation } from '@session-chat/state/delivery-presentation';
 import { rowTranslator } from '../readable-label';
@@ -170,9 +171,13 @@ export function normalizeMessage(item: ChatMessage, deliveredMessage?: (id: stri
 }
 
 export function messageFromItem(item: ChatMessage, ctx: SegmentCtx): ChatMessage {
+  const failures = ctx.nativePublicationFailures;
+  const recordKey = failures?.size ? nativePublicationRecordKey(item) : undefined;
   return {
     ...normalizeMessage(item, ctx.deliveredMessage),
-    publicationFailed: !!ctx.nativePublicationFailures?.has(String(item._meta?.guguPublicationId ?? item._meta?.guguClientMessageId)),
+    // A warm handover keeps the row ID; a reopened record knows the provider's message ID.
+    publicationFailed: !!failures && (failures.has(String(item._meta?.guguPublicationId ?? item._meta?.guguClientMessageId ?? item.id))
+      || (recordKey !== undefined && failures.has(recordKey))),
     streaming: ctx.active && item.role === 'assistant' && !item.ownerNotification,
   };
 }

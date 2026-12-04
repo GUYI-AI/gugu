@@ -1,4 +1,4 @@
-import { CONTEXT_WINDOW_ENV, contextCompactionSettings, contextThresholdMinimum } from '@gugu/session-core/models/context-threshold';
+import { CONTEXT_WINDOW_OVERRIDE_ENV, contextThresholdTokens, contextThresholdMinimum } from '@gugu/session-core/models/context-threshold';
 import { claudeReviewSettings } from './auto-review';
 import { harnessPlatform } from './platform';
 import {
@@ -663,8 +663,8 @@ export function materializeClaudeSessionBundle(
   materializeModel(bundle, env);
   // The saved point, else the chosen window: a model ID Claude recognizes ignores CLAUDE_CODE_MAX_CONTEXT_TOKENS, so its
   // auto-compact window is the only way to hold it to the chosen context.
-  const threshold = contextCompactionSettings(bundle.env, bundle.model?.contextWindow)?.tokens
-    ?? Number(bundle.env[CONTEXT_WINDOW_ENV]);
+  const threshold = contextThresholdTokens(bundle.env, bundle.model?.contextWindow)
+    ?? Number(bundle.env[CONTEXT_WINDOW_OVERRIDE_ENV]);
   if (Number.isSafeInteger(threshold) && threshold >= contextThresholdMinimum('claude')) {
     env.CLAUDE_CODE_AUTO_COMPACT_WINDOW = String(threshold);
   }

@@ -96,7 +96,7 @@ test('direct control is checked at execution, ordered, and results come only aft
   await host.dispose()
 })
 
-test('retarget while authority is pending never starts a child or revives an old page epoch', { timeout: 10000 }, async t => {
+test('retarget while authority is pending never starts a child or revives an old page epoch', async t => {
   const gate = deferred()
   let released = 0
   let started = 0
@@ -120,7 +120,7 @@ test('retarget while authority is pending never starts a child or revives an old
   await host.dispose()
 })
 
-test('cancels pending authority before waiting for a retargeted binding to close', { timeout: 2000 }, async t => {
+test('cancels pending authority before waiting for a retargeted binding to close', async t => {
   const gate = deferred()
   let authoritySignal, closed = false, started = 0
   const host = new ProjectionSignals({
@@ -147,7 +147,7 @@ test('cancels pending authority before waiting for a retargeted binding to close
   await Promise.all([pending, closing])
 })
 
-test('pending connections count toward the page limit before any asynchronous authority work finishes', { timeout: 10000 }, async t => {
+test('pending connections count toward the page limit before any asynchronous authority work finishes', async t => {
   const gate = deferred()
   let authorized = 0
   const host = new ProjectionSignals({
@@ -163,7 +163,7 @@ test('pending connections count toward the page limit before any asynchronous au
   await host.dispose()
 })
 
-test('closing connections retain their capacity until the driver drains, and reentrant abort releases once', { timeout: 10000 }, async t => {
+test('closing connections retain their capacity until the driver drains, and reentrant abort releases once', async t => {
   const drain = deferred()
   let released = 0
   const grants = []
@@ -210,7 +210,7 @@ test('cleanup preserves the driver failure while still closing media and releasi
   assert.equal(released, 1)
 })
 
-test('a local authority lease owns a real native helper and closing the binding awaits its exit', { timeout: 15000 }, async () => {
+test('a local authority lease owns a real native helper and closing the binding awaits its exit', async () => {
   let disconnected = false
   let released = false
   let actualMedia

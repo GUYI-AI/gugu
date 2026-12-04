@@ -70,12 +70,12 @@ export function PhoneComposerControl({ label, icon, active, dot, disabled, onCli
   </Button>
 }
 
-export function PhoneComposerSheet({ open, onClose, onBack, title, titleCount, children, footer, testId, anchor, className }: {
+export function PhoneComposerSheet({ open, onClose, onBack, title, titleCount, children, footer, testId, anchor, className, shadeClassName }: {
   open: boolean; onClose: () => void; title: string; titleCount?: number; children: ReactNode; footer?: ReactNode; testId: string
   /** Child navigation returns one level; the persistent top-right Close dismisses the whole panel. */
   onBack?: () => void
   /** A short model/device menu grows above its row; long lists use the bottom sheet. */
-  anchor?: RefObject<HTMLButtonElement | null>; className?: string
+  anchor?: RefObject<HTMLButtonElement | null>; className?: string; shadeClassName?: string
 }) {
   const { t } = useTranslation('mobileCreateControls')
   const shade = useRef<HTMLDivElement | null>(null)
@@ -120,7 +120,7 @@ export function PhoneComposerSheet({ open, onClose, onBack, title, titleCount, c
     onClose()
   }}>
     {open ? <Dialog.Portal>
-      <div ref={setShade} className="gg-phone-composer-shade"
+      <div ref={setShade} className={['gg-phone-composer-shade', shadeClassName].filter(Boolean).join(' ')}
         onPointerDown={preserveComposerFocus} onMouseDown={preserveComposerFocus} onClick={onClose} />
       <Dialog.Popup ref={setPopup} className={['gg-phone-composer-sheet', className].filter(Boolean).join(' ')} data-testid={testId} data-compact={compact || undefined}
         initialFocus={true} finalFocus={false} aria-modal={false}

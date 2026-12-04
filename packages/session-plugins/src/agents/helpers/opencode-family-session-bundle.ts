@@ -130,10 +130,13 @@ export function materializeOpenCodeFamilySession(
     ? { small_model: config.model }
     : {};
   const env = definedEnv(bundle.env);
-  const threshold = spec.configEnvKey === 'OPENCODE_CONFIG_CONTENT'
-    ? contextCompactionSettings(bundle.env, bundle.model?.contextWindow) : undefined;
-  const compaction = threshold
-    ? { compaction: { ...baseConfig.compaction as Record<string, unknown> | undefined, buffer: threshold.reserve } } : {};
+  const threshold = contextCompactionSettings(bundle.env, bundle.model?.contextWindow);
+  const compactionSetting = threshold && (spec.configEnvKey === 'KILO_CONFIG_CONTENT'
+    // Kilo applies this percentage to the full context and still respects its own safety buffer.
+    ? { threshold_percent: (threshold.tokens + 0.5) / (threshold.tokens + threshold.reserve) * 100 }
+    : { buffer: threshold.reserve });
+  const compaction = compactionSetting
+    ? { compaction: { ...baseConfig.compaction as Record<string, unknown> | undefined, ...compactionSetting } } : {};
   env[spec.configEnvKey] = JSON.stringify({ ...configWithToggles, ...smallModel, ...compaction });
   const createPatch = brand.sessionCreatePatch(bundle.autonomy);
 

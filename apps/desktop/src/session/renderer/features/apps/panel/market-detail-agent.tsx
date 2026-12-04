@@ -1,151 +1,95 @@
+import { Tabs } from '@base-ui/react/tabs';
 import { refreshFailure } from '@/lib/replica';
+import { MODAL_CLOSE_TOP } from '@/components/ui/modalGeometry';
 import { vendorName } from '@/i18n/vendorName';
+import { Ellipsis, RotateCcw, Trash2 } from '@/lib/icons';
 import type { ReactNode } from 'react';
 import { AppIcon } from '@renderer/lib/components/app-icon';
+import { Badge } from '@renderer/lib/ui/badge';
 import { Button } from '@renderer/lib/ui/button';
-import { Spinner } from '@renderer/lib/ui/spinner';
-import { DialogHeader, DialogTitle } from '@renderer/lib/ui/dialog';
-import { openWebLink } from '@renderer/lib/open-web-link';
+import { DialogTitle } from '@renderer/lib/ui/dialog';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@renderer/lib/ui/dropdown-menu';
 import { useManagementAgent } from '@renderer/lib/stores/use-agents';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 import { agentMarketCategoryOf } from '@shared/extensions/catalog';
-import type { AgentPayload } from '@shared/core/agents/agent-payload';
 import { InstallSection, type AgentInstallationHeader } from '@renderer/features/settings/agents-page/InstallSection';
 import { useAgentUninstallConfirmation } from '@renderer/features/settings/agents-page/agent-uninstall-confirmation';
-import { AgentLookupLine } from '@renderer/features/settings/agents-page/agent-lookup-line';
-import { InstallFailureDetails } from '@renderer/features/settings/agents-page/InstallFailureDetails';
-import { SettingsGroup } from '@/components/settings/SettingsPrimitives';
 import { useLibraryHost } from '@renderer/features/library/library-host';
 import { deviceScopeNotice } from '@renderer/features/remote-hosts/device-scope-notice';
 import { DeviceScopeNoticeLine } from '@renderer/features/remote-hosts/device-scope-picker';
-import { MarketDetailCard } from './market-detail-dialog';
-import { MarketAgentDevices } from './market-detail-agent-devices';
 import { marketAgentDescription } from './market-agent-description';
 
-const SOURCE_LABELS = {
-  local: 'agentsPage.sourceLocal',
-  managed: 'agentsPage.sourceManaged',
-  custom: 'agentsPage.sourceCustom',
-} as const;
+type Tab = 'program' | 'advanced';
+const tabClassName = 'flex h-8 items-center gap-2 rounded-md px-3 text-sm text-foreground-muted outline-offset-2 data-active:bg-background data-active:text-foreground';
 
-function agentVersion(version: string | null | undefined) {
-  return version ? `v${version.replace(/^v/, '')}` : null;
-}
-
-type AdvancedSettings = { advancedOpen: boolean; onToggleAdvanced: () => void };
-
-export function MarketAgentDetail({ agentId, titleId, onCreate, ...advanced }: {
-  agentId: string; titleId: string; onCreate: () => void;
-} & AdvancedSettings) {
-  const { translate } = useSessionMessages();
-  const reading = useManagementAgent(agentId);
-  const host = useLibraryHost();
-  const notice = deviceScopeNotice({ remote: host.remote, error: refreshFailure(reading), hasData: reading.state === 'value' && !!reading.value, now: Date.now() }, translate);
-  const readOnly = host.remote?.online === false || !!notice?.readOnly;
-  const noticeLine = notice && <DeviceScopeNoticeLine notice={{ ...notice, inHeading: false }} onRetry={reading.state === 'unknown' ? undefined : () => void reading.retry?.()} />;
-  if (reading.state !== 'value' || !reading.value) {
-    return (
-      <><DialogHeader showCloseButton={false}>
-        <DialogTitle id={titleId} role="status">{translate(
-          reading.state === 'unknown' ? 'apps.loading' : reading.state === 'error' ? 'agentsPage.detailLoadFailed' : 'agentsPage.detailUnavailable'
-        )}</DialogTitle>
-      </DialogHeader>{noticeLine}</>
-    );
-  }
-  const agent = reading.value;
-  return (
-    <fieldset disabled={readOnly} className="contents" data-read-only={readOnly || undefined}><InstallSection
-      manageOldVersions
-      agentId={agentId}
-      agentPayload={agent}
-      installOptions={agent.installOptions}
-      renderPage={(installation) => <AgentCard {...advanced} titleId={titleId} agent={agent} installation={installation} onCreate={onCreate} notice={noticeLine} />}
-    /></fieldset>
-  );
-}
-
-type Translate = ReturnType<typeof useSessionMessages>['translate'];
-
-function agentActions(installation: AgentInstallationHeader, agent: AgentPayload, onCreate: () => void, translate: Translate) {
-  const { installed, runnable, install, update, busy, installing, updating, uninstalling, failure } = installation;
-  // Installing and updating show the settings page's progress row below (installation.progress), with its own cancel.
-  if (installing || updating) return undefined;
-  if (uninstalling) return (
-    <Button disabled aria-busy>
-      <Spinner size="sm" />
-      {translate('apps.uninstalling')}
-    </Button>
-  );
-  if (installed) return (
-    <>
-      <Button disabled={busy || !runnable} onClick={onCreate}>{translate('sidebar.createAgent')}</Button>
-      {update && <Button variant="outline" disabled={busy} onClick={update}>{translate(failure ? 'apps.retry' : 'apps.updateAction')}</Button>}
-    </>
-  );
-  if (update || install) return (
-    <Button disabled={busy} onClick={update ?? install}>{translate(failure ? 'apps.retry' : update ? 'apps.updateAction' : 'apps.installAction')}</Button>
-  );
-  if (agent.installDocs) return (
-    <Button variant="outline" onClick={() => { if (agent.installDocs) openWebLink(agent.installDocs, 'app'); }}>
-      {translate('agentsPage.installDocsLink')}
-    </Button>
-  );
-  return undefined;
-}
-
-function agentInstallFailureNote({ failure, busy }: AgentInstallationHeader) {
-  return failure && !busy && (
-    <div role="alert" className="text-sm text-foreground-destructive">
-      <p className="m-0 whitespace-pre-line break-words">{failure.message}</p>
-      <InstallFailureDetails failure={failure} />
-    </div>
-  );
-}
-
-function AgentCard({ titleId, agent, installation, onCreate, notice, advancedOpen, onToggleAdvanced }: {
+export function MarketAgentDetail({ agentId, titleId, devices, tab, onTabChange }: {
+  agentId: string;
   titleId: string;
-  agent: AgentPayload;
-  installation: AgentInstallationHeader;
-  onCreate: () => void;
-  notice: ReactNode;
-} & AdvancedSettings) {
+  devices: ReactNode;
+  tab: Tab;
+  onTabChange: (tab: Tab) => void;
+}) {
   const { translate, locale } = useSessionMessages();
   const { confirmation, requestUninstall } = useAgentUninstallConfirmation();
-  const { installed, runnable, uninstall, busy, version, source, failure, check } = installation;
-  const actions = agentActions(installation, agent, onCreate, translate);
-  const failureNote = agentInstallFailureNote(installation);
-  return (
-    <>
-      <MarketDetailCard titleId={titleId}
-        name={agent.name}
-        publisher={agent.publisher ? translate('marketDetail.agentPublisher', { publisher: vendorName(agent.publisher) }) : undefined}
-        icon={<AppIcon id={agent.id} size={68} dimmed={!installed} />}
-        actions={actions}
-        devices={<>
-          <MarketAgentDevices agentId={agent.id} />
-          {installed && (
-            <Button variant="outline" aria-pressed={advancedOpen} className="aria-pressed:bg-row-selected aria-pressed:text-foreground"
-              onClick={onToggleAdvanced} data-testid="agent-advanced-settings">
-              {translate('agentsPage.advancedSettings')}
-            </Button>
-          )}
-        </>}
-        facts={[
-          { label: translate('apps.stripVersion'), value: agentVersion(version) ?? '—' },
-          { label: translate('agentsPage.sourceHeading'), value: source ? translate(SOURCE_LABELS[source]) : '—' },
-          { label: translate('apps.infoCategory'), value: translate(agentMarketCategoryOf(agent.id) === 'general' ? 'agentsPage.detailGeneral' : 'agentsPage.detailCoding') },
-        ]}
-        subtitle={marketAgentDescription(agent, locale)}
-        notice={<>{notice}{installation.progress && <div data-testid="market-detail-install-progress">{installation.progress}</div>}{failureNote}{!failure && !busy && !runnable && agent.lookup && <AgentLookupLine lookup={agent.lookup} onCheck={check} />}</>}
-        onUninstall={uninstall && !busy ? () => requestUninstall(agent.name, uninstall) : undefined}
-        alternate={installed ? { shown: advancedOpen, view: installation.advanced } : undefined}
-      >
-        {installed && installation.managedVersions && <SettingsGroup>{installation.managedVersions}</SettingsGroup>}
-        {/* Right after a download this is where a person signs the engine in (or adds a key); Claude's and Codex's
-            terminal configuration row is in that block too. */}
-        {installation.connections}
-      </MarketDetailCard>
+  const reading = useManagementAgent(agentId);
+  const host = useLibraryHost();
+  const agent = reading.state === 'value' ? reading.value : null;
+  const notice = deviceScopeNotice({ remote: host.remote, error: refreshFailure(reading), hasData: !!agent, now: Date.now() }, translate);
+  const readOnly = host.remote?.online === false || !!notice?.readOnly;
+
+  const renderPanel = (installation?: AgentInstallationHeader) => (
+    <Tabs.Root value={tab} onValueChange={onTabChange} className="flex min-h-0 flex-1 flex-col">
+      <div data-slot="dialog-header" className="flex shrink-0 items-start gap-4 px-6 pt-6">
+        <div className="size-[68px] shrink-0 overflow-hidden rounded-2xl [&>*]:!size-full">
+          <AppIcon id={agentId} asset={agent?.icon} size={68} dimmed={installation?.installed === false} />
+        </div>
+        <div className="min-w-0 pt-1">
+          <DialogTitle id={titleId} className="mr-16 break-words text-xl font-semibold">{agent?.name ?? agentId}</DialogTitle>
+          {agent && <>
+            <div className="mt-1 flex items-center gap-2 text-xs text-foreground-muted">
+              {agent.publisher && translate('marketDetail.agentPublisher', { publisher: vendorName(agent.publisher) })}
+              <Badge variant="secondary">{translate(agentMarketCategoryOf(agent.id) === 'general' ? 'agentsPage.detailGeneral' : 'agentsPage.detailCoding')}</Badge>
+            </div>
+            <div className="mt-2 line-clamp-2 text-sm text-foreground-muted">{marketAgentDescription(agent, locale)}</div>
+          </>}
+        </div>
+        {installation && <DropdownMenu>
+          <DropdownMenuTrigger render={<Button variant="ghost" size="icon" className="absolute right-14" style={{ top: MODAL_CLOSE_TOP }} aria-label={translate('common.more')}
+            data-testid="market-detail-more" disabled={readOnly || installation.busy} />}>
+            <Ellipsis aria-hidden />
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end">
+            <DropdownMenuItem onClick={installation.reset} disabled={!installation.reset}>
+              <RotateCcw aria-hidden />{translate('agentsPage.resetToDefaults')}
+            </DropdownMenuItem>
+            {installation.uninstall && <DropdownMenuItem variant="destructive" data-testid="market-detail-uninstall" onClick={() => {
+              if (agent && installation.uninstall) requestUninstall(agent.name, installation.uninstall);
+            }}><Trash2 aria-hidden />{translate('apps.uninstallAction')}</DropdownMenuItem>}
+          </DropdownMenuContent>
+        </DropdownMenu>}
+      </div>
+      <div className="mt-5 flex shrink-0 items-center justify-between gap-2 px-6 pb-4">
+        <Tabs.List className="flex gap-1 rounded-lg bg-row-hover p-1">
+          <Tabs.Tab value="program" className={tabClassName}>
+            {translate('agentsPage.program')}{installation?.hasUpdate && <span role="img" aria-label={translate('agentsPage.updateAvailable')} className="size-1.5 rounded-full bg-foreground" />}
+          </Tabs.Tab>
+          <Tabs.Tab value="advanced" className={tabClassName} data-testid="agent-advanced-settings">{translate('agentsPage.advanced')}</Tabs.Tab>
+        </Tabs.List>
+        {devices}
+      </div>
+      <div className="min-h-0 flex-1 space-y-2 overflow-y-auto px-6 pb-6">
+        {notice && <DeviceScopeNoticeLine notice={{ ...notice, inHeading: false }} onRetry={reading.state === 'unknown' ? undefined : () => void reading.retry?.()} />}
+        {installation ? <fieldset disabled={readOnly} className="contents" data-read-only={readOnly || undefined}>
+          <Tabs.Panel value="program" className="space-y-2">{installation.program}</Tabs.Panel>
+          <Tabs.Panel value="advanced">{installation.advanced}</Tabs.Panel>
+        </fieldset> : <p role="status" className="text-sm text-foreground-muted">{translate(
+          reading.state === 'unknown' ? 'apps.loading' : reading.state === 'error' ? 'agentsPage.detailLoadFailed' : 'agentsPage.detailUnavailable'
+        )}</p>}
+      </div>
       {confirmation}
-    </>
+    </Tabs.Root>
   );
+
+  return agent ? <InstallSection manageOldVersions agentId={agentId} agentPayload={agent}
+    installOptions={agent.installOptions} renderPage={renderPanel} /> : renderPanel();
 }

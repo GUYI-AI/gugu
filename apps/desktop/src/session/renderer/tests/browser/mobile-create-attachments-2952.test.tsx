@@ -1,3 +1,4 @@
+import { createPortal } from 'react-dom'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { page } from 'vitest/browser'
@@ -5,11 +6,15 @@ import { MessageProvider } from '@gugu/session-ui/react/components'
 import { LocalizationProvider, setLocalePreference } from '@/i18n'
 import { SessionUiTheme } from '@/components/sessionpage/SessionUiTheme'
 import { ThemeProvider } from '@/store/theme'
+import { NoticeHost } from '@/components/NoticeHost'
+import { dismissNotice } from '@/lib/notices'
+import { platform } from '@/platform'
+import type { VoiceSocket } from '@/lib/voice/realtime-transcription'
 import { writeThemePreference } from '@renderer/lib/theme/host-theme'
 import { translateSessionMessage } from '@renderer/localization/locale-store'
 import { followRendererSession } from '@/lib/replica'
 import { registerImageViewerHost, type ImageViewerItem } from '@/lib/imageViewer'
-import { CreateSessionPage } from '@/mobile/agent-watch/CreateSessionPage'
+import { CreateSessionPage, CreateSessionSheet } from '@/mobile/agent-watch/CreateSessionPage'
 import { composerDrafts } from '@renderer/features/sessions/composer-drafts'
 import { mobileCreationDraftKey } from '@/mobile/agent-watch/create-session-draft'
 import type { SessionpageSessionCreateRequest } from '@gugu/session-core/session-record/contract'
@@ -21,13 +26,14 @@ import '@renderer/index.css'
 import '@/styles/tokens.css'
 import '@/mobile/phone-shell.css'
 import '@/mobile/phone-look.css'
+import '@/mobile/chat/phone-new-session.css'
 
 // Real page, Thread and input. Only account/device, the host, the folder placement and the input outbox are isolated.
 // These captures establish renderer behavior, not native picker, cloud upload or a real host admission.
 const fixture = vi.hoisted(() => ({
   owner: 'attachment-page-owner',
   device: { device_id: 'attachment-device', label: 'Test device', hostname: 'fixture', platform: 'linux', status: 'online', is_online: true, last_seen_at: '2026-11-17T00:00:00Z', capabilities: { terminals: [], runtimes: ['codex'] } },
-  create: vi.fn(), created: vi.fn(), skills: vi.fn(), models: vi.fn(), chat: vi.fn(), place: vi.fn(), enqueue: vi.fn(),
+  create: vi.fn(), created: vi.fn(), close: vi.fn(), skills: vi.fn(), models: vi.fn(), chat: vi.fn(), place: vi.fn(), enqueue: vi.fn(), capture: vi.fn(),
 }))
 // A first turn with files on a host whose configuration is already ready: create, place into its DM, then send.
 
@@ -45,6 +51,38 @@ vi.mock('@/components/session-watch/sessionpage-rpc', () => ({
 }))
 vi.mock('@/lib/attachmentsEndpoint', () => ({ placeTurnFile: (file: File, to: unknown) => fixture.place(file, to) }))
 vi.mock('@/lib/outbox/kinds/sessionInput', async original => ({ ...(await original<object>()), enqueueSessionInput: fixture.enqueue }))
+vi.mock('@/lib/voice/microphone', () => ({ captureMicrophone: fixture.capture }))
+vi.mock('@/lib/voice/voice-access', async original => ({
+  ...(await original<typeof import('@/lib/voice/voice-access')>()),
+  createGatewayVoiceAccess: () => ({
+    connect: async () => ({ socket: new CreationVoiceSocket(), release: vi.fn() }),
+    dispose: vi.fn(),
+  }),
+}))
+vi.mock('@/lib/voice/voice-journal', () => ({ openVoiceJournal: async () => ({ save: async () => {}, remove: async () => {}, clear: async () => {} }) }))
+
+const voicePrompt = '请整理今天的会议纪要'
+const group = { chatId: 'fixture-group', name: '项目群' }
+class CreationVoiceSocket implements VoiceSocket {
+  readyState = 1
+  onopen: VoiceSocket['onopen'] = null
+  onmessage: VoiceSocket['onmessage'] = null
+  onclose: VoiceSocket['onclose'] = null
+
+  send(raw: string) {
+    const { type } = JSON.parse(raw)
+    if (type === 'session.update') queueMicrotask(() => this.event('session.updated'))
+    if (type === 'input_audio_buffer.commit') queueMicrotask(() => {
+      this.event('input_audio_buffer.committed', { item_id: 'tail' })
+      this.event('conversation.item.input_audio_transcription.completed', { item_id: 'tail', content_index: 0, transcript: voicePrompt })
+    })
+  }
+  close() { this.readyState = 3 }
+  event(type: string, fields = {}) {
+    this.onmessage?.(new MessageEvent('message', { data: JSON.stringify({ type, ...fields }) }))
+  }
+}
+
 let root: Root | null = null, host: HTMLDivElement | null = null, sequence = 0
 const created = { conversationId: 'created-task', projectId: 'actual-project', title: 'Attachment task' }
 const turnFile = (file: File) => ({ itemId: file.name, name: file.name, mimeType: file.type, sizeBytes: file.size, promptText: `[附件] ${file.name}` })
@@ -54,7 +92,7 @@ const originalModels = {
 }
 beforeEach(() => {
   fixture.owner = `attachment-page-owner-${++sequence}`
-  for (const mock of [fixture.created, fixture.create, fixture.skills, fixture.chat, fixture.place, fixture.enqueue]) mock.mockReset()
+  for (const mock of [fixture.created, fixture.create, fixture.close, fixture.skills, fixture.chat, fixture.place, fixture.enqueue, fixture.capture]) mock.mockReset()
   fixture.models.mockReset().mockResolvedValue(originalModels)
   fixture.skills.mockResolvedValue({ ok: false, error: { code: 'unknown_method', message: "No handler registered for 'sessionTimeline.sessionCreateSkills'" } })
   fixture.create.mockResolvedValue(created)
@@ -65,27 +103,37 @@ beforeEach(() => {
 afterEach(() => {
   root?.unmount(); host?.remove(); root = null; host = null
   composerDrafts.discard(mobileCreationDraftKey(fixture.owner))
+  composerDrafts.discard(mobileCreationDraftKey(fixture.owner, group.chatId))
+  dismissNotice('voice-input')
   document.documentElement.removeAttribute('data-theme')
   vi.restoreAllMocks()
   vi.unstubAllGlobals()
 })
-function render(theme: 'light' | 'dark') {
+function render(theme: 'light' | 'dark', inGroup = false) {
   root!.render(<ThemeProvider><LocalizationProvider><SessionUiTheme theme={theme}><MessageProvider locale="zh-CN" translate={translateSessionMessage}>
-    <CreateSessionPage onCreated={fixture.created} />
+    {inGroup
+      ? <CreateSessionSheet group={group} onClose={fixture.close} onCreated={fixture.created} />
+      : <CreateSessionPage onCreated={fixture.created} />}
+    {createPortal(<NoticeHost />, document.body)}
     <span hidden data-creation-fixture-owner={fixture.owner} />
   </MessageProvider></SessionUiTheme></LocalizationProvider></ThemeProvider>)
 }
-async function mount(theme: 'light' | 'dark') {
+async function mount(theme: 'light' | 'dark', inGroup = false) {
   await page.viewport(390, 844); setLocalePreference('zh-CN'); writeThemePreference(theme)
   followRendererSession('SIGNED_IN', fixture.owner)
   host = document.body.appendChild(document.createElement('div')); host.dataset.phoneShell = ''; host.dataset.taScope = ''
   // Match MainLayout's phone shell boundary; the production CreateSessionPage/Thread stay real.
   host.style.cssText = 'position:fixed;inset:0;display:flex;flex-direction:column;background:var(--ta-panel-bg)'
-  root = createRoot(host); render(theme)
-  await until('real empty creation input and attachment control', () => !!host?.querySelector('[contenteditable]') && !!host?.querySelector('[data-phone-attachment]'))
-  expect(host!.textContent).toContain('创建 Agent')
-  expect(host!.querySelector('[contenteditable]')?.getAttribute('aria-label')).toBe('输入任务内容')
-  expect(host!.textContent).not.toContain('agentWatch.')
+  root = createRoot(host); render(theme, inGroup)
+  const surface = () => document.querySelector<HTMLElement>(
+    inGroup ? '[data-testid="phone-group-agent-sheet"]' : '[data-testid="agent-watch-create-page"]',
+  )
+  await until('real empty creation input and attachment control', () => !!surface()?.querySelector('[contenteditable]') && !!surface()?.querySelector('[data-phone-attachment]'))
+  const mounted = surface()!
+  expect(mounted.textContent).toContain('创建 Agent')
+  expect(mounted.querySelector('[contenteditable]')?.getAttribute('aria-label')).toBe('输入任务内容')
+  expect(mounted.textContent).not.toContain('agentWatch.')
+  return mounted
 }
 async function choose(file: File) {
   const picker = host!.querySelector<HTMLInputElement>('input[type="file"]')!
@@ -97,6 +145,55 @@ async function send() {
   await until('real send control ready', () => host?.querySelector<HTMLButtonElement>('[data-phone-send]')?.disabled === false)
   await page.elementLocator(host!.querySelector<HTMLElement>('[data-phone-send]')!).click()
 }
+
+const voiceSurfaces = [
+  { name: 'full page', theme: 'light', inGroup: false },
+  { name: 'group sheet', theme: 'dark', inGroup: true },
+] as const
+
+it.each(voiceSurfaces)('voice entry on the $name sends the finalized recording as the first prompt', async ({ theme, inGroup }) => {
+  const stop = vi.fn()
+  fixture.capture.mockResolvedValue({ stop })
+  const surface = await mount(theme, inGroup)
+  const microphone = surface.querySelector<HTMLButtonElement>('[data-voice-microphone]')
+  const sendButton = surface.querySelector<HTMLButtonElement>('[data-phone-send]')!
+  expect(microphone).not.toBeNull()
+  expect(microphone!.querySelector('svg')!.getBoundingClientRect().right).toBeLessThanOrEqual(sendButton.querySelector('svg')!.getBoundingClientRect().left)
+  await page.elementLocator(microphone!).click()
+  await until('the microphone is capturing inside the creation composer', () => fixture.capture.mock.calls.length === 1)
+  fixture.capture.mock.calls[0]![1](new Uint8Array(14400), .5)
+  const recording = page.elementLocator(surface.querySelector('[data-slot="composer-voice-row"]')!)
+  await recording.getByRole('button', { name: '发送消息' }).click()
+  await until('the first prompt was submitted and accepted', () => fixture.created.mock.calls.length === 1)
+  expect(stop).toHaveBeenCalled()
+  expect(fixture.create).toHaveBeenCalledExactlyOnceWith(fixture.device.device_id, expect.objectContaining({ prompt: voicePrompt }))
+  expect(fixture.created.mock.calls[0]?.[2]).toMatchObject({ text: voicePrompt })
+  const request: SessionpageSessionCreateRequest = fixture.create.mock.calls[0]![1]
+  expect(request.chatId).toBe(inGroup ? group.chatId : undefined)
+  expect(request.taskChatId).toBe(inGroup ? group.chatId : undefined)
+})
+
+it.each(voiceSurfaces)('voice entry on the $name reports microphone denial in the top notice card', async ({ theme, inGroup }) => {
+  fixture.capture.mockRejectedValue(new DOMException('Denied', 'NotAllowedError'))
+  const settings = vi.spyOn(platform, 'openSystemPermissionSettings').mockResolvedValue(false)
+  const surface = await mount(theme, inGroup)
+  const microphone = surface.querySelector<HTMLButtonElement>('[data-voice-microphone]')
+  expect(microphone).not.toBeNull()
+  await page.elementLocator(microphone!).click()
+  const notice = page.getByTestId('notice-deck').getByRole('alert')
+  await expect.element(notice).toHaveTextContent('麦克风没有开')
+  await until('the returned microphone reflects the denial', () => !!surface.querySelector('[data-voice-microphone][data-denied]'))
+  expect(surface.querySelector('[role="alert"]')).toBeNull()
+  expect(fixture.create).not.toHaveBeenCalled()
+  const openSettings = notice.getByRole('button', { name: '打开系统设置' })
+  const button = await openSettings.element()
+  const { x, y, width, height } = button.getBoundingClientRect()
+  expect(button.contains(document.elementFromPoint(x + width / 2, y + height / 2))).toBe(true)
+  await openSettings.click()
+  expect(settings).toHaveBeenCalledExactlyOnceWith('microphone')
+  expect(fixture.close).not.toHaveBeenCalled()
+})
+
 it('opening the new task model list refreshes the directory without re-probing the selected model', async () => {
   await mount('light')
   await page.getByTestId('agent-watch-create-model-device').click()

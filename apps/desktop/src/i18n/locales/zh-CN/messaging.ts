@@ -93,6 +93,7 @@ export default {
           "tail": "，"
         },
         "one": "这条没回上，",
+        "quotaReset": "额度重置时间 {{time}}。",
         "many": "刚才的消息没回上，",
         "changeModel": "换个模型再发我一次。",
         "afterRecovery": "恢复后再发我一次。",

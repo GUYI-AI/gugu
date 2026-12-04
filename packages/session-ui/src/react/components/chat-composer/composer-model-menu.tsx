@@ -13,7 +13,7 @@ import {
   useHoverCard,
 } from '@session-ui/react/primitives/hover-card';
 import { useMessages } from '../../localization/message-provider';
-import { modelContextLengths } from '@gugu/session-core/models/context-threshold';
+import { contextTierChoice, modelContextLengths } from '@gugu/session-core/models/context-threshold';
 import * as styles from './chat-composer.css';
 // 圆钮直径的**唯一真源** —— 填充末端要落在圆心上,这里跟着它算,❌ 别再写一遍字面量。
 import { ComposerFastMode, type RenderFastModeHint } from './composer-fast-mode';
@@ -23,10 +23,34 @@ import { ContextThresholdChoices, formatModelContextLength, type ComposerContext
 import type {
   ComposerEffortItem,
   ComposerEffortOption,
+  ComposerModelGroup,
   ComposerModelItem,
-  ComposerModelUnlock,
   ComposerModelUpgrade,
 } from './composer-options';
+
+function groupSubscriptionModels(items: ComposerModelItem[]): ComposerModelGroup[] {
+  const groups: ComposerModelGroup[] = [];
+  for (const item of items) {
+    const previous = groups.at(-1);
+    const label = item.groupLabel ?? '';
+    if (previous?.label === label && previous.items[0]?.subscriptionAccountId === item.subscriptionAccountId) {
+      previous.items.push(item);
+    } else {
+      groups.push({ label, items: [item] });
+    }
+  }
+  return groups;
+}
+
+function composerModelList(items: ComposerModelItem[], renderRow: (item: ComposerModelItem) => React.ReactNode) {
+  if (!items.some(item => item.subscriptionAccountId)) return { items, render: renderRow };
+  return {
+    items: groupSubscriptionModels(items),
+    render: (group: ComposerModelGroup) => <Combobox.Group key={group.items[0]?.id} items={group.items} label={group.label}>
+      <Combobox.Collection>{renderRow}</Combobox.Collection>
+    </Combobox.Group>,
+  };
+}
 
 /**
  * @@@composer-model-trigger-label — 常驻触发器上剥掉括号,清单里保留全名。
@@ -72,34 +96,14 @@ export type ComposerModelPanel =
   | { kind: 'hidden' }
   | { kind: 'shown'; modelRow: 'list' | 'none' };
 
-/**
- * 面板的取舍抽成纯函数,是为了**能被判假**。
- *
- * 这段判断原本直接写在 JSX 的条件里,而 JSX 在本仓的可测范围之外(组件测在
- * `tests/unit/desktop/`,worktree 里跑不了)。⇒ 它坏掉时没有任何判据会红,
- * owner 2026-08-26 那次就是这么漏出去的:没登录 ⇒ 模型清单空 ⇒ 「模型」那一行
- * **整个不渲染**,面板上只剩「推理强度」。他的原话是「只有推理强度,反而没有模型」。
- *
- * 两条不变量,`model-groups.test.ts` 里逐条撞:
- *  · 有话可说就得开面板 —— 哪怕一个模型都没有,只要有「去登录」这条路(unlock)。
- *    ❌ 别退回「没模型就整颗触发器消失」:那样用户连「为什么没有模型」都无处可问。
- *  · 「模型」那一行不许静默消失 —— 有清单、或有登录入口,这一行就得在。
- *    只有两者皆无(既没模型也没登录入口,例如这家压根不声明模型轴)才空着。
- *
- * ⚠️ **2026-08-28 改了语义,别照旧版推理**:登录入口从前是「一个模型都没有时**顶掉**
- * 模型那一行」,于是它几乎永远不出现 —— 咕咕自家的模型一直在,清单从来不空。
- * 现在它是**清单里的一条**(渐进披露,owner 定):用户点开模型列表、正在挑模型的那一刻,
- * 才第一次看到「添加个人 X 连接」。所以这里只判「这一行要不要在」,
- * 「登录那条摆在哪」由 `ComposerModelUnlock` 在清单内部决定。
- */
+/** 有模型才画清单；实际设置提示或思考档位也能单独打开面板。 */
 export function resolveComposerModelPanel(input: {
   modelCount: number;
   effortCount: number;
-  unlock: boolean;
   /** An actual preparation or setting notice keeps an empty menu reachable. */
   notice?: boolean;
 }): ComposerModelPanel {
-  const modelRow = input.modelCount > 0 || input.unlock ? 'list' : 'none';
+  const modelRow = input.modelCount > 0 ? 'list' : 'none';
   if (modelRow === 'none' && input.effortCount === 0 && !input.notice) return { kind: 'hidden' };
   return { kind: 'shown', modelRow };
 }
@@ -147,11 +151,13 @@ type ModelDetailProps = {
 
 function modelContextControl(item: ComposerModelItem, contextThresholds: ComposerContextThresholds | undefined) {
   const f = item.modelFeatures;
-  const context = modelContextLengths(f?.contextLengths, f?.defaultContextLength, f?.contextWindowSize);
   const threshold = !item.disabled ? contextThresholds?.(item.id, f?.contextWindowSize) : undefined;
-  const canSetThreshold = threshold?.selectWindow && context && context.contextLengths.length > 1 &&
-    context.contextLengths.every(value => value > threshold.minimum);
-  return canSetThreshold ? { threshold, context } : null;
+  if (!threshold?.selectWindow) return null;
+  const maximum = threshold.windowMaximum ?? f?.contextWindowSize;
+  const reported = modelContextLengths(f?.contextLengths, f?.defaultContextLength, maximum);
+  const lengths = reported?.contextLengths ?? (maximum ? contextTierChoice(maximum).contextLengths : []);
+  return { threshold, lengths: lengths.filter(value => value >= (threshold.windowMinimum ?? threshold.minimum + 1)),
+    window: threshold.selectedWindow ?? reported?.defaultContextLength ?? maximum };
 }
 
 function lockedModelEffortReason(efforts: ModelDetailProps['efforts'], translate: ReturnType<typeof useMessages>['translate']) {
@@ -259,7 +265,7 @@ function ModelDetail({ item, contextThresholds, efforts, effort, onEffortChange,
   function renderDetailSubmenu() {
     const content = submenu.open && (submenu.activeKey === 'context' ? (
       contextControl && <ContextThresholdChoices threshold={contextControl.threshold} onCommit={onContextCommit}
-        lengths={contextControl.context.contextLengths} defaultLength={contextControl.context.defaultContextLength} effort={contextEffort} />
+        lengths={contextControl.lengths} defaultLength={contextControl.window} effort={contextEffort} />
     ) : (
       <>
         <div className={styles.contextThresholdHeading}>{effortLabel}</div>
@@ -299,7 +305,7 @@ function ModelDetail({ item, contextThresholds, efforts, effort, onEffortChange,
       {canEditEffort && detailTrigger('effort', effortLabel, effort?.name)}
       {fastControl}
       {contextControl && detailTrigger('context', translate('composer.contextWindowThreshold'),
-        formatModelContextLength(contextControl.threshold.selectedWindow ?? contextControl.context.defaultContextLength))}
+        contextControl.window ? formatModelContextLength(contextControl.window) : undefined)}
       {renderDetailSubmenu()}
       {item.disabled && item.disabledReason && (
         <p className={styles.modelDetailSummary}>{item.disabledReason}</p>
@@ -336,8 +342,7 @@ export interface ComposerModelMenuProps {
   /** See `modelMenuNotice` on the composer. */
   menuNotice?: string;
   onOpen?: () => void;
-  modelUnlock?: ComposerModelUnlock | null;
-  onModelUnlock?: (anchor?: HTMLElement) => void;
+  catalogRetry?: { reason: string; label: string; detail: string; run: () => void };
   /** 底部「管理模型」:宿主打开设置里的「模型」那一页(#7056)。不给 = 不画。 */
   onManageModels?: () => void;
   manageModelsNotice?: string;
@@ -460,8 +465,7 @@ export function ComposerModelMenu({
   settingNotice,
   menuNotice,
   onOpen,
-  modelUnlock,
-  onModelUnlock,
+  catalogRetry,
   onManageModels,
   manageModelsNotice,
   contextThresholds,
@@ -516,6 +520,7 @@ export function ComposerModelMenu({
   };
 
   const visibleModels = modelItems.filter(item => !item.hiddenFromPicker);
+  const modelList = composerModelList(visibleModels, renderComposerModelRow);
   const selectedRowId = selectedModelItem?.aliasOf ?? selectedModel;
   const selectedModelEntry = visibleModels.find(item => item.id === selectedRowId) ?? null;
 
@@ -654,30 +659,6 @@ export function ComposerModelMenu({
       </span>
     </Combobox.Item>;
   }
-  function renderComposerModelRows() {
-    return <>
-      {/* Sign-in precedes the list and stays outside the model options. */}
-      {modelUnlock ? (
-        <div className={styles.modelFilterRow}>
-          <span className={styles.modelEffortLabel}>{modelUnlock.groupLabel}</span>
-          <button
-            type="button"
-            className={styles.settingRowUnlock}
-            title={modelUnlock.title}
-            // 这颗钮跟着清单一起收走;登录菜单贴在常驻的模型触发器上,❌ 贴在一个马上离开页面的元素上。
-            onClick={event => { onModelUnlock?.(modelTrigger.current ?? event.currentTarget); setModelPanelOpen(false); }}
-            data-testid="composer-model-unlock"
-          >
-            {modelUnlock.label}
-            {modelUnlock.detail ? <span className={styles.modelEffortLabel}>{modelUnlock.detail}</span> : null}
-          </button>
-        </div>
-      ) : null}
-      <Combobox.List className={styles.modelPanelList} after={modelPanelEnd}>
-        {(m: ComposerModelItem) => renderComposerModelRow(m)}
-      </Combobox.List>
-    </>;
-  }
   function renderModelDetailCard(detailItem: ComposerModelItem, modelRow: Extract<ComposerModelPanel, { kind: 'shown' }>['modelRow']) {
     return <HoverCard
       anchor={detailAnchor}
@@ -721,7 +702,7 @@ export function ComposerModelMenu({
     // Keep the menu's slot addressable without introducing a toolbar flex item.
     <span data-slot="composer-model" style={{ display: 'contents' }}>
       <Combobox.Root
-        items={visibleModels}
+        items={modelList.items}
         value={selectedModelEntry}
         filter={null}
         itemToStringLabel={item => item.name}
@@ -742,7 +723,17 @@ export function ComposerModelMenu({
               {settingNotice || menuNotice}
             </div>
           )}
-          {panel.modelRow === 'list' && renderComposerModelRows()}
+          {catalogRetry && (
+            <div role="status" className={styles.modelSettingNotice} title={catalogRetry.detail}>
+              {catalogRetry.reason}
+              <button type="button" className={styles.modelPanelFooterAction}
+                onClick={() => { catalogRetry.run(); setModelPanelOpen(false); }}>{catalogRetry.label}</button>
+            </div>
+          )}
+          {/* owner 12-04：不引导用户登录自己的账号，只配置模型。 */}
+          {panel.modelRow === 'list' && <Combobox.List className={styles.modelPanelList} after={modelPanelEnd}>
+            {modelList.render}
+          </Combobox.List>}
           {/* Thinking stays outside the scrolling list and uses the harness's effort levels. */}
           <ComposerThinking effortItems={panel.modelRow === 'list' && !phoneActions ? [] : effortItems} selectedEffort={selectedEffort}
             onEffortChange={onEffortChange} defaultEffort={defaultEffort}
