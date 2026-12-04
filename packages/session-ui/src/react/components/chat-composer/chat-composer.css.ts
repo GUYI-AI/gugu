@@ -1685,8 +1685,6 @@ export const modelPanelItemTag = style({
   background: vars.background1,
   color: vars.foregroundMuted,
   fontSize: '10px',
-  // The selected row is bold; its tag keeps the weight of every other row's tag.
-  fontWeight: tokenVars.fontWeightNormal,
   lineHeight: '14px',
   whiteSpace: 'nowrap',
   selectors: {

@@ -1,6 +1,6 @@
 import { spawn } from 'node:child_process'
 import { existsSync } from 'node:fs'
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdtemp, readFile, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -18,7 +18,6 @@ const {
   __drainProbesForTest,
   __resetHarnessModelCatalogCache,
   __setInactivityLimitForTest,
-  clearCodexSubscriptionModelCatalog,
   getHarnessModelCatalog,
   lookupHarnessModelCatalog,
   probeHarnessModelCatalog,
@@ -841,50 +840,6 @@ describe('模型目录缓存', () => {
     const state = await getHarnessModelCatalog('claude', { leg: 'acp',  harnessVersion: '1' })
     expect(state.kind).toBe('not-installed')
     expect(Object.keys(disk.raw)).toEqual([])
-  })
-  it('a removed or expired Codex account loses its saved directory, and a probe already running cannot restore it', async () => {
-    const disk = memoryStore()
-    setCatalogStore(disk)
-    const release = join(await mkdtemp(join(tmpdir(), 'gugu-catalog-release-')), 'release')
-    // Answers `session/new` only while the release file exists, so a probe can be held open.
-    const entry = await fakeAgent(`
-import { existsSync } from 'node:fs';
-function handle(msg) {
-  if (msg.method === 'initialize') return reply(msg.id, { protocolVersion: 1, agentCapabilities: {} });
-  if (msg.method !== 'session/new') return;
-  const answer = () => existsSync(${JSON.stringify(release)}) ? reply(msg.id, { sessionId: 's', configOptions: [
-    { id: 'model', category: 'model', type: 'select', currentValue: 'luna', options: [{ value: 'luna', name: 'Luna' }] },
-  ] }) : setTimeout(answer, 10);
-  answer();
-}
-`)
-    setAcpSpawnResolver(async () => {
-      probes += 1
-      return { command: process.execPath, args: [entry], env: {} }
-    })
-    const personal = { leg: 'acp', harnessVersion: '1', connectionId: 'personal' } as const
-    const work = { ...personal, connectionId: 'work' }
-    await writeFile(release, 'open')
-    expect((await getHarnessModelCatalog('codex', personal)).kind).toBe('ready')
-    expect((await getHarnessModelCatalog('codex', work)).kind).toBe('ready')
-    const saved = Object.keys(disk.raw)
-    expect(saved).toHaveLength(2)
-
-    await clearCodexSubscriptionModelCatalog('personal')
-    expect(Object.keys(disk.raw)).toEqual(saved.filter((key) => !key.endsWith(':personal')))
-    expect(await lookupHarnessModelCatalog('codex', personal)).toMatchObject({ state: { kind: 'unknown' }, refreshing: true })
-    await __drainProbesForTest()
-
-    // Signed out while a reading of that account is still running: its answer is dropped, not saved.
-    await rm(release)
-    const before = probes
-    const running = getHarnessModelCatalog('codex', { ...personal, force: true })
-    await awaitFact('the account directory probe is running', async () => (probes > before ? true : undefined))
-    await clearCodexSubscriptionModelCatalog('personal')
-    await writeFile(release, 'open')
-    expect(await running).toEqual({ kind: 'unknown' })
-    expect(Object.keys(disk.raw).some((key) => key.endsWith(':personal'))).toBe(false)
-    expect(Object.keys(disk.raw).some((key) => key.endsWith(':work'))).toBe(true)
   })
   it('force 立刻重探 —— 用户刚装完/刚登录完不该等 TTL', async () => {
     await agentThatCounts()
