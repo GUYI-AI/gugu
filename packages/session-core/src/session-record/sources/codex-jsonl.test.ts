@@ -17,7 +17,8 @@ import {
   type ToolItemView
 } from '../test-support';
 import { toolDisplayName, type ToolCallItem } from '../../acp/models/turns/tool-calls';
-import { createCodexJsonlSource } from './codex-jsonl';
+import { codexToolOutputs, createCodexJsonlSource } from './codex-jsonl';
+import { readToolOutput } from './tool-outputs';
 import { sentMessageOf } from '../sent-message';
 import { SessionRecordNotFoundError } from './shared';
 import { TailReader } from './tail-reader';
@@ -1264,5 +1265,41 @@ describe('disk-backed Codex resume', () => {
     expect(rebuilt.resets).toBe(1);
     expect(JSON.stringify(rebuilt.entries)).toContain('replaced parent');
     expect(JSON.stringify(rebuilt.entries)).toContain('fork input');
+  });
+});
+
+describe('large tool outputs', () => {
+  it('leaves a settled large output in the rollout and reads it back from its line; a small one stays inline', async () => {
+    const big = `BEGIN ${'第一行 rollout output\n'.repeat(300)} END`;
+    const line = (type: string, payload: object) => JSON.stringify({ type, timestamp: '2026-06-18T07:03:21Z', payload });
+    const { root, file } = await stage([
+      line('event_msg', { type: 'task_started' }),
+      line('response_item', { type: 'message', role: 'user', content: [{ type: 'input_text', text: 'show the log' }] }),
+      line('response_item', { type: 'function_call', name: 'exec_command', call_id: 'big', arguments: '{"cmd":"cat log"}' }),
+      line('response_item', { type: 'function_call_output', call_id: 'big', output: big }),
+      line('response_item', { type: 'function_call', name: 'exec_command', call_id: 'small', arguments: '{"cmd":"pwd"}' }),
+      line('response_item', { type: 'function_call_output', call_id: 'small', output: 'ok' }),
+      line('response_item', { type: 'message', role: 'assistant', content: [{ type: 'output_text', text: 'done' }] }),
+      line('event_msg', { type: 'task_complete' }),
+      line('event_msg', { type: 'task_started' }),
+      line('response_item', { type: 'message', role: 'user', content: [{ type: 'input_text', text: 'next' }] }),
+    ]);
+    const locator = { harness: 'codex' as const, providerSessionId: THREAD_ID, roots: [root] };
+    const timeline = await createSessionTimeline(createCodexJsonlSource(locator), { sessionId: 'codex-held-output' });
+    disposers.push(() => timeline.dispose());
+    const live = timeline.getSnapshot().turns.flatMap(turn => turn.items);
+    expect(live.find(item => 'toolCallId' in item && item.toolCallId === 'big')).toHaveProperty('outputText', big);
+    const settled = timeline.displaySlice!().turns.flatMap(row => row.turn.items);
+    const held = settled.find(item => 'toolCallId' in item && item.toolCallId === 'big') as ToolCallItem;
+    const inline = settled.find(item => 'toolCallId' in item && item.toolCallId === 'small') as ToolCallItem;
+    expect(held.outputText).toBeUndefined();
+    expect(inline.outputText).toBe('ok');
+    expect(inline.outputRecord).toBeUndefined();
+    const decode = (record: Record<string, unknown>) => codexToolOutputs(record, locator);
+    await expect(readToolOutput(file, held.outputRecord!, 'big', decode)).resolves.toEqual({ outputText: big });
+    await expect(readToolOutput(file, { ...held.outputRecord!, start: held.outputRecord!.start + 1 }, 'big', decode)).resolves.toBeNull();
+    await expect(readToolOutput(file, held.outputRecord!, 'small', decode)).resolves.toBeNull();
+    await writeFile(file, (await readFile(file, 'utf8')).replace('第一行', '另一行'));
+    await expect(readToolOutput(file, held.outputRecord!, 'big', decode)).resolves.toBeNull();
   });
 });

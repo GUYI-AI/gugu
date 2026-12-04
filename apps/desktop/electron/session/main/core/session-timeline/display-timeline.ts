@@ -3,7 +3,7 @@ import { stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import {
-  createSessionRecordSource, createSessionTimeline, eventOwnerIds, projectLateToolImages,
+  createSessionRecordSource, createSessionTimeline, eventOwnerIds, projectLateToolImages, projectLateToolOutputs,
   type DisplayStoredEvent, type HostPromptReceipts, type RecordEntry, type SessionRecordResume, type SessionRecordSource, type SessionTimeline, type SessionTimelineDeps,
 } from '@gugu/session-core/session-record';
 import type { DisplayTurnControl } from '@gugu/session-core/session-record/display-state';
@@ -157,7 +157,7 @@ class DisplayWriter {
   }
 
   private reviseStoredTurn(timeline: SessionTimeline, entry: RecordEntry, row: DisplayTurn, turn: TranscriptTurn, control: DisplayTurnControl): void {
-    const revised = projectLateToolImages({ ...row, turn, control }, entry);
+    const revised = projectLateToolOutputs(projectLateToolImages({ ...row, turn, control }, entry), entry);
     this.keep(revised);
     this.store.index.set('seenEntries', entry.key, '1');
     timeline.publishDisplayRevision?.(this.hostPrompts ? displayTurnWithReceipts(revised, this.hostPrompts) : revised);

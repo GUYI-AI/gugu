@@ -86,21 +86,40 @@ export async function readRecordImage(ref: RecordImageRef): Promise<string | nul
   if (ref.chars <= 0 || ref.chars > 8 * 1024 * 1024) return null;
   const bytes = ref.bytes ?? ref.chars;
   if (!Number.isSafeInteger(bytes) || bytes < ref.chars || bytes > ref.chars * 6) return null;
+  const buffer = await readRecordBytes(ref.path, ref.start, bytes);
+  return buffer ? verifyPictureBody(ref, buffer) : null;
+}
+
+/** The largest stretch of a record read back at once: a held tool output's line. */
+const MAX_READ_BYTES = 256 * 1024 * 1024;
+/** Decoded offsets in a `.zst` archive are reached by decoding from the start: an in-view read stops here. */
+const MAX_ZST_START = 128 * 1024 * 1024;
+
+/** `readRecordBytes` reads this stretch back; what it never reads is not left in the record. */
+export function recordReadable(path: string, start: number, bytes: number): boolean {
+  return Number.isSafeInteger(start) && start >= 0 && Number.isSafeInteger(bytes) && bytes > 0 && bytes <= MAX_READ_BYTES
+    && !(path.endsWith('.zst') && start > MAX_ZST_START);
+}
+
+/**
+ * `bytes` bytes of a record from `start` (decoded offsets in a `.zst` archive), or null when the record is shorter or
+ * was replaced while it was read.
+ */
+export async function readRecordBytes(path: string, start: number, bytes: number): Promise<Buffer | null> {
+  if (!recordReadable(path, start, bytes)) return null;
   const buffer = Buffer.alloc(bytes);
   let read = 0;
-  const source = await openWindowByteSource(ref.path);
+  const source = await openWindowByteSource(path);
   try {
     const original = await source.snapshot();
-    if (ref.path.endsWith('.zst')) {
-      // Decoded offsets are sequential in a zstd archive. Keep an in-view fetch bounded.
-      if (ref.start > 128 * 1024 * 1024) return null;
+    if (path.endsWith('.zst')) {
       const input = Readable.from(compressedChunks(source, Math.min(original.size, 32 * 1024 * 1024)));
       const stream = createZstdDecompress();
       input.on('error', error => stream.destroy(error));
       try {
         let offset = 0;
         for await (const chunk of input.pipe(stream) as AsyncIterable<Buffer>) {
-          const from = Math.max(0, ref.start - offset);
+          const from = Math.max(0, start - offset);
           if (from < chunk.length) read += chunk.copy(buffer, read, from);
           if (read === buffer.length) break;
           offset += chunk.length;
@@ -111,7 +130,7 @@ export async function readRecordImage(ref: RecordImageRef): Promise<string | nul
       }
     } else {
       while (read < buffer.length) {
-        const count = await source.read(buffer, read, buffer.length - read, ref.start + read);
+        const count = await source.read(buffer, read, buffer.length - read, start + read);
         if (!count) break;
         read += count;
       }
@@ -120,7 +139,7 @@ export async function readRecordImage(ref: RecordImageRef): Promise<string | nul
   } finally {
     await source.close();
   }
-  return read === bytes ? verifyPictureBody(ref, buffer) : null;
+  return read === bytes ? buffer : null;
 }
 
 function verifyPictureBody(ref: RecordImageRef, buffer: Buffer): string | null {

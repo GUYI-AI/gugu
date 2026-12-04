@@ -171,6 +171,8 @@ export type RecordEntry = (
 ) & {
   /** A display replay can start in an inherited native file; startingAt still addresses only the primary file. */
   filePosition?: { file: string; offset: number };
+  /** Where a tool update's large output is in the primary record (`locateToolOutputs`). */
+  outputOrigin?: import('../acp/models/turns/tool-calls').ToolOutputRecord;
 };
 // `committed`: a whole turn the record holds already folded (gugu's journal); it goes beside the folded turns, not
 // through the reducer. `recorded`: the agent's record has that turn too; only its outcome counts (`withJournalTurns`).

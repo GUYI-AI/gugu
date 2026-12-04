@@ -12,7 +12,7 @@ import { applyHostTurnEnd, type HostTurnEnds, type HostTurnEnd } from './host-tu
 import type { NormalizedEvent } from '../acp/reducer/normalized-event';
 
 import type { QueuedPrompt } from '../acp/models/prompt';
-import { toolCallName, type ToolImage, type ToolImageRef } from '../acp/models/turns/tool-calls';
+import { matchesHeld, toolCallName, type ToolImage, type ToolImageRef, type ToolOutputRecord } from '../acp/models/turns/tool-calls';
 import type { TranscriptItem, TranscriptTurn, TranscriptTurnOutcome } from '../acp/models/turns/turn';
 import { RECENT_ACTION_MAX_ENTRIES, RECENT_ACTION_WINDOW_MS, recentActionName } from '../acp/recent-actions';
 import { AcpTranscriptParser } from '../acp/reducer';
@@ -349,6 +349,10 @@ class RecordTimeline implements SessionTimeline {
    * 存档时拿条目上的图就查得到。只给存档用。
    */
   private imageOrigins = new Map<string, RecordImageRef>();
+  /** Where each large tool output was read from, by tool call: the display file keeps only this for a settled tool. */
+  private outputOrigins = new Map<string, ToolOutputRecord>();
+  /** A settled turn's items with large outputs left in the record, by the items they came from: unchanged turns stay unchanged. */
+  private outputProjections = new WeakMap<readonly TranscriptItem[], TranscriptItem[]>();
   /** 存档装回来、图只剩位置的那些工具条目:条目 id → 每一张图的位置(与条目的 `imageRefs` 对齐)。 */
   private readonly displayBodyItems = new WeakMap<readonly TranscriptItem[], { items: TranscriptItem[]; nativePromptItems: number[] }>();
   private readonly storedNativeItems: Set<string>;
@@ -551,11 +555,21 @@ class RecordTimeline implements SessionTimeline {
     const state = this.parser.snapshotState();
     const images: Array<[string, (RecordImageRef | null)[]]> = [];
     const committed = state.transcript.committed.map((turn) => {
-      const items = projectRecordImages(turn.items, true, this.imageOrigins, this.archivedImages, images);
-      return items ? { ...turn, items } : turn;
+      const imaged = projectRecordImages(turn.items, true, this.imageOrigins, this.archivedImages, images);
+      const items = imaged ? projectToolOutputs(imaged, this.outputOrigins) ?? imaged : this.projectOutputs(turn.items);
+      return items !== turn.items ? { ...turn, items } : turn;
     });
     if (state.transcript.active) projectRecordImages(state.transcript.active.items, false, this.imageOrigins, this.archivedImages, images);
     return { parser: { ...state, transcript: { ...state.transcript, committed } }, images };
+  }
+
+  private projectOutputs(items: TranscriptItem[]): TranscriptItem[] {
+    let projected = this.outputProjections.get(items);
+    if (!projected) {
+      projected = projectToolOutputs(items, this.outputOrigins) ?? items;
+      this.outputProjections.set(items, projected);
+    }
+    return projected;
   }
 
   get epoch(): string {
@@ -926,6 +940,7 @@ class RecordTimeline implements SessionTimeline {
           continue;
         }
         keepRecordImageOrigins(this.imageOrigins, entry.imageOrigins, entry.event);
+        keepToolOutputOrigin(this.outputOrigins, entry.outputOrigin, entry.event);
         const before = this.parser.snapshotState();
         const boundaryBefore = this.lastBoundaryMessageId;
         // The turn an entry opens is named by the record (`RecordEntry.turn`, else its key), not by counting turns.
@@ -976,6 +991,8 @@ class RecordTimeline implements SessionTimeline {
     this.parser.setTurnIndexBase(this.retainedFrom - 1);
     this.turnStarts.unshift(row.start);
     const changed = this.applyEntries([stored.entry]);
+    // The stored row places its own held outputs (`projectLateToolOutputs`); no held turn here uses this origin.
+    if (stored.entry.event?.kind === 'tool_update') this.outputOrigins.delete(stored.entry.event.toolCallId);
     const after = this.parser.snapshotState();
     const revised = after.transcript.committed[0];
     if (revised?.id !== row.turn.id) throw new Error('A historical event changed its owning turn');
@@ -1087,6 +1104,7 @@ class RecordTimeline implements SessionTimeline {
           this.archivedImages.delete(item.id); this.settlements.delete(settlementId); this.settlementSeq.delete(settlementId);
           this.dirtySettlements.delete(settlementId);
           this.questionsAwaitingInput.delete(settlementId); this.recentActionSeen.delete(item.id);
+          if ('toolCallId' in item) this.outputOrigins.delete(item.toolCallId);
           if (item.kind === 'tool-group') forget(item.children);
         } };
         forget(turn.items);
@@ -1189,7 +1207,10 @@ class RecordTimeline implements SessionTimeline {
     const cut = open >= 0 && last - open <= DRAIN_HOLD_TURNS ? open : Math.max(0, last);
     const turns = committed.slice(0, cut);
     if (turns.length) {
-      for (const turn of turns) collectOwnerIds(turn.items, this.prunedOwners, (image) => this.imageOrigins.delete(image));
+      for (const turn of turns) {
+        collectOwnerIds(turn.items, this.prunedOwners, (image) => this.imageOrigins.delete(image));
+        forgetToolOutputs(turn.items, this.outputOrigins);
+      }
       this.retainedFrom += turns.length;
       this.parser.restoreState({ ...state, transcript: { ...state.transcript, committed: committed.slice(cut) } });
       this.parser.setTurnIndexBase(this.retainedFrom);
@@ -1309,6 +1330,7 @@ class RecordTimeline implements SessionTimeline {
     this.recentActionEntries = new Map();
     this.recentActionSeen = new Set();
     this.imageOrigins = new Map();
+    this.outputOrigins = new Map();
     this.archivedImages = new Map();
     this.retainedFrom = 0;
     this.turnStarts = [];
@@ -1740,6 +1762,87 @@ export function projectLateToolImages(row: DisplayTurn, entry: RecordEntry): Dis
   const images: Array<[string, (RecordImageRef | null)[]]> = [];
   const items = projectRecordImages(row.turn.items, true, origins, stored, images);
   return { ...row, turn: items ? { ...row.turn, items } : row.turn, images: images.map(([itemId, refs]) => ({ itemId, refs })) };
+}
+
+/** A historical update's large output stays in the record, as in a settled turn of the live timeline. */
+export function projectLateToolOutputs(row: DisplayTurn, entry: RecordEntry): DisplayTurn {
+  const origins = new Map<string, ToolOutputRecord>();
+  if (entry.event) keepToolOutputOrigin(origins, entry.outputOrigin, entry.event);
+  const items = projectToolOutputs(row.turn.items, origins);
+  return items ? { ...row, turn: { ...row.turn, items } } : row;
+}
+
+function keepToolOutputOrigin(into: Map<string, ToolOutputRecord>, origin: ToolOutputRecord | undefined, event: NormalizedEvent): void {
+  if (event.kind !== 'tool_update') return;
+  if (origin) into.set(event.toolCallId, origin);
+  else if (event.outputText !== undefined || event.rawOutput !== undefined) into.delete(event.toolCallId);
+}
+
+function forgetToolOutputs(items: readonly TranscriptItem[], origins: Map<string, ToolOutputRecord>): void {
+  for (const item of items) {
+    if ('toolCallId' in item) origins.delete(item.toolCallId);
+    const children = (item as { children?: readonly TranscriptItem[] }).children;
+    if (children) forgetToolOutputs(children, origins);
+  }
+}
+
+type OutputFields = {
+  kind: string; status?: string; tool?: string;
+  toolCallId?: string; outputText?: string; rawOutput?: string; outputRecord?: ToolOutputRecord; children?: TranscriptItem[];
+};
+
+/** Tools whose output is drawn only in its own card, which reads it back when opened. */
+const HOLDING_KINDS = new Set(['execute-tool-call', 'read-tool-call', 'search-tool-call', 'web-fetch-tool-call', 'mcp-tool-call', 'unknown-tool-call']);
+/** MCP tools whose small receipt (a file, a video, an opened page) is read from the output without opening the card. */
+const RECEIPT_TOOLS = new Set(['transcribe_audio', 'generate_video', 'open_in_tab']);
+
+/** A failed call's output is its reason line; subagents, plans and patches read their output where they are drawn. */
+function holdsOutputs(node: OutputFields): boolean {
+  return node.status === 'done' && HOLDING_KINDS.has(node.kind) && !(node.tool !== undefined && RECEIPT_TOOLS.has(node.tool));
+}
+
+/**
+ * Settled tools whose large output the record still has where `origins` says (checked by length, head and tail): the
+ * output leaves the item and `outputRecord` says where it is. An output that came back inline (a later update) is
+ * no longer held. Null when nothing changed.
+ */
+function projectToolOutputs(items: readonly TranscriptItem[], origins: ReadonlyMap<string, ToolOutputRecord>): TranscriptItem[] | null {
+  let changed = false;
+  const next = items.map((item) => {
+    const node = item as unknown as OutputFields;
+    const origin = node.toolCallId === undefined || !holdsOutputs(node) ? undefined : origins.get(node.toolCallId);
+    let out = (heldItem(node, origin) ?? releasedItem(node) ?? item) as unknown as TranscriptItem;
+    const children = node.children ? projectToolOutputs(node.children, origins) : null;
+    if (children) out = { ...out, children } as TranscriptItem;
+    if (out !== item) changed = true;
+    return out;
+  });
+  return changed ? next : null;
+}
+
+/** The item without the outputs `origin` holds, `outputRecord` saying where they are; undefined when it holds none. */
+function heldItem(node: OutputFields, origin: ToolOutputRecord | undefined): OutputFields | undefined {
+  const text = origin?.outputText && matchesHeld(node.outputText, origin.outputText) ? origin.outputText : undefined;
+  const raw = origin?.rawOutput && matchesHeld(node.rawOutput, origin.rawOutput) ? origin.rawOutput : undefined;
+  if (!origin || (!text && !raw)) return undefined;
+  const { outputText, rawOutput, outputRecord: _old, ...rest } = node;
+  return {
+    ...rest, ...(text || outputText === undefined ? {} : { outputText }), ...(raw || rawOutput === undefined ? {} : { rawOutput }),
+    outputRecord: { start: origin.start, bytes: origin.bytes, ...(text ? { outputText: text } : {}), ...(raw ? { rawOutput: raw } : {}) },
+  };
+}
+
+/** The item with a held output that came back inline no longer held; undefined when none did. */
+function releasedItem(node: OutputFields): OutputFields | undefined {
+  const held = node.outputRecord;
+  const backText = Boolean(held?.outputText) && node.outputText !== undefined;
+  const backRaw = Boolean(held?.rawOutput) && node.rawOutput !== undefined;
+  if (!held || (!backText && !backRaw)) return undefined;
+  const { outputRecord: _held, ...rest } = node;
+  const { outputText, rawOutput, ...where } = held;
+  const keepText = backText ? undefined : outputText, keepRaw = backRaw ? undefined : rawOutput;
+  if (!keepText && !keepRaw) return rest;
+  return { ...rest, outputRecord: { ...where, ...(keepText ? { outputText: keepText } : {}), ...(keepRaw ? { rawOutput: keepRaw } : {}) } };
 }
 
 function keepRecordImageOrigins(into: Map<string, RecordImageRef>, origins: RecordEntry['imageOrigins'], event: NormalizedEvent): void {

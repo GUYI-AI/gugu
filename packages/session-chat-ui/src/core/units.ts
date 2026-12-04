@@ -161,6 +161,8 @@ export type SegmentCtx = {
   /** 这次调用正在等的那条审批请求（计划审批卡拿它画选项）；没在等 ⇒ undefined。 */
   permissionFor?: (toolCallId: string) => AcpPermissionRequest | undefined;
   terminalSnapshot: (terminalId: string) => TerminalState | null;
+  /** A large output left in the session record (`outputRecord`), once its card was opened and it was read. */
+  heldOutput?: (itemId: string) => import('../state/held-outputs').HeldOutputState | undefined;
   /**
    * 这条会话此刻的状态（引擎没装 / 要登录 / 连接断了 …）。
    * 只有**最后一档**（active 档）读它 —— 它是贴在列表末尾的一行，不是历史。
