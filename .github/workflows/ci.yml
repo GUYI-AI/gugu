@@ -53,13 +53,14 @@ jobs:
           for heap in [2600,4096]:
            (root/f'scripts/ci/.hosted-heap-{heap}.mts').write_text(s.replace("'--max-old-space-size=4096'",f"'--max-old-space-size={heap}'"))
           p=root/'scripts/checks/check-release-rpc-contract.mjs';reader=p.read_text()
-          reader="import { writeFileSync } from 'node:fs'\n"+reader
+          reader="import { writeFileSync } from 'node:fs'\n"+reader.removeprefix("#!/usr/bin/env node\n")
           line='  const required = await readReleaseRpcContract(repoRoot)'
           assert reader.count(line)==1
           reader=reader.replace(line,line+'''\n  const contract = [...required].map(([name,value]) => [name,{args:[...value.args].sort(),optionalArgs:[...value.optionalArgs??[]].sort(),sites:[...value.sites].sort()}]).sort((a,b)=>a[0].localeCompare(b[0]))\n  writeFileSync(process.env.RPC_CONTRACT_PATH, JSON.stringify(contract))\n''')
           reader+="\nprocess.once('exit', code => writeFileSync(process.env.RPC_USAGE_PATH, JSON.stringify({code,argv:process.execArgv,usage:process.resourceUsage()})))\n"
           (root/'scripts/checks/.hosted-heap-reader.mjs').write_text(reader)
           PYCODE
+          node --check scripts/checks/.hosted-heap-reader.mjs
       - name: Measure complete coverage and RPC step
         shell: bash
         run: |
