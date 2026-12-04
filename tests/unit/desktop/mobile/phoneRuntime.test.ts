@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os'
 import { resolve, join } from 'node:path'
 import { build } from 'esbuild'
 import { expect, it } from 'vitest'
+import { assertMobileRecordIndex, mobileAgentBundleOptions } from '../../../../scripts/build/mobile-agent-bundle.mts'
 
 /** The headless modules use TS contracts plus a Capacitor transport alias, exactly as the APK
  * bundle does. Run their Node unit tests after that same compilation, without a live service. */
@@ -17,9 +18,10 @@ it('preserves phone runtime identity, delivery, permissions, confirmation and re
   expect(tests).toContain('phone-agent-host.test.mjs')
   const out = await mkdtemp(join(tmpdir(), 'gugu-phone-runtime-unit-'))
   try {
-    await build({ entryPoints: tests.map((name) => join(source, name)), outdir: out, bundle: true, platform: 'node', target: 'node24', format: 'esm', outExtension: { '.js': '.mjs' },
-      alias: { '@capacitor/core': join(source, 'phone-capacitor.mjs') },
-      banner: { js: "import { createRequire as __guguCreateRequire } from 'node:module'; const require = __guguCreateRequire(import.meta.url);" }, logLevel: 'silent' })
+    const bundle = await build({ ...mobileAgentBundleOptions(root),
+      entryPoints: tests.map((name) => join(source, name)), outdir: out, bundle: true, outExtension: { '.js': '.mjs' }, logLevel: 'silent' })
+    expect(bundle.metafile).toBeDefined()
+    assertMobileRecordIndex(bundle.metafile!)
     // esbuild does not emit data files read relative to a bundled import.meta.url.
     await cp(join(source, 'fixtures'), join(out, 'fixtures'), { recursive: true })
     // One process for all files, run one after another, and exit when the last test ends: of ~17 s, the tests took 3 s

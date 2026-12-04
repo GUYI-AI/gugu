@@ -11,8 +11,8 @@
  * attachments) never fork, so they stay.
  *
  * A fork is usually seen after the lines it abandons were already handed out. The reader then reads the record again
- * knowing its forks (`TreeState.fresh`), and this time drops those lines as it meets them. The forks travel with the
- * reader's state, so a later open or resume knows them from the start and reads once.
+ * knowing its forks from the decoder's disk index, and this time drops those lines as it meets them. A resume
+ * points at that committed index generation and reads only the new suffix.
  */
 import { withoutSessionContext } from '../../acp/session-context';
 import { RECORDED_PROMPT_DIGEST, sentPromptDigest } from '../../acp/native-prompt';
@@ -29,24 +29,8 @@ export type RecordNode = {
   kind: 'prompt' | 'rewind' | 'line';
 };
 
-export type RecordFork = { parent: string; at: string };
-
 /** The parent of a conversation's first lines, for adapters that can rewind to before them. */
 export const RECORD_START = '#start';
-
-export type TreeState = {
-  /** The newest tree line kept. */
-  leaf: string | null;
-  forks: RecordFork[];
-  /** Forks whose abandoned branch this read is inside. */
-  open: string[];
-  /** Forks whose abandoned branch this read has already met. */
-  met: string[];
-  /** A fork this read found that it did not know when it started: what it handed out before it is wrong. */
-  fresh: boolean;
-};
-
-export const initialTree = (forks: RecordFork[] = []): TreeState => ({ leaf: null, forks, open: [], met: [], fresh: false });
 
 /**
  * A person's prompt starts a turn: its first user message carries the line's id (`RecordEntry.turn`). The session
@@ -75,23 +59,3 @@ export function markTurn(entries: RecordEntry[], node: RecordNode): RecordEntry[
 }
 
 export const hasEvent = (entry: RecordEntry): entry is Extract<RecordEntry, { event: unknown }> => entry.event !== undefined;
-
-/** Takes in the next tree line in file order; false = it is on an abandoned branch. `tree` is changed in place. */
-export function keepNode(tree: TreeState, node: RecordNode): boolean {
-  for (const fork of tree.forks) {
-    if (fork.at === node.id) {
-      if (tree.open.includes(fork.at)) tree.open = tree.open.filter((at) => at !== fork.at);
-    } else if (fork.parent === node.parent && !tree.met.includes(fork.at)) {
-      tree.met = [...tree.met, fork.at];
-      tree.open = [...tree.open, fork.at];
-    }
-  }
-  if (tree.open.length > 0) return false;
-  if (node.kind !== 'line' && node.parent !== null && tree.leaf !== null && node.parent !== tree.leaf
-    && !tree.forks.some((fork) => fork.at === node.id)) {
-    tree.forks = [...tree.forks, { parent: node.parent, at: node.id }];
-    tree.fresh = true;
-  }
-  tree.leaf = node.id;
-  return true;
-}

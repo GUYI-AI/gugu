@@ -68,17 +68,41 @@ describe('bounded history read guard (#2062)', () => {
   })
   it('does not let copied legacy functions multiply the exemption', () => {
     const path = `${ROOTS[0]}/sources/claude-jsonl.ts`
-    const text = readFileSync(join(repo, path), 'utf8')
-    expect(violations(fixture(text + text, path))).not.toEqual([])
+    // Frozen pre-migration body from 19a2df1a03. Its whitespace is part of the fingerprint.
+    const legacy = `class Legacy {
+  private async fullRead(path: string): Promise<void> {
+    this.consumedFiles.clear();
+    this.consumedBytes = 0;
+    this.launches = {};
+    this.backgroundTasks = new Set();
+    this.childRoots = {};
+    this.seenUuids = new Set();
+    this.lastUuid = null;
+    this.anchors = new Set();
+    this.lineage = [];
+    this.lineageValid = true;
+    this.inherited = 0;
+    this.ownIncrement = false;
+    await this.reader!.readFromStart((lines, offsets) => this.emitLines(lines, offsets));
+    this.rememberConsumed(path, this.reader!.consumedBytes);
+    // A storage snapshot belongs to this task's primary record, not a descendant's continuation.
+    if (this.options?.readMode === 'snapshot') return;
+    // 分叉串联接在整份读之后：串上来的那份也是"已有内容"，尾读要交接到链条最后一份上。
+    const tailPath = await this.chainForks(path);
+    if (tailPath !== path) this.reader!.retarget(tailPath);
+  }
+}`
+    expect(analyze(path, legacy)).toHaveLength(1)
+    expect(violations(fixture(legacy, path))).toEqual([])
+    expect(violations(fixture(legacy + '\n' + legacy, path))).toHaveLength(1)
   })
-  it('keeps exactly two legacy tail reads after connecting bounded prefixes and rejects an additional read', () => {
+  it('keeps the JSONL tail source free of legacy history reads and still rejects one added back', () => {
     const path = `${ROOTS[0]}/sources/jsonl-tail-source.ts`
     const text = readFileSync(join(repo, path), 'utf8')
-    expect(analyze(path, text).map((finding: { rule: string }) => finding.rule).sort()).toEqual(['readFromStart', 'readSnapshot'])
+    expect(analyze(path, text)).toEqual([])
     expect(violations(fixture(text, path))).toEqual([])
-    const added = text.replace('await reader.readFromStart(emit);', 'await reader.readFromStart(emit); await reader.readFromStart(emit);')
-    expect(added).not.toBe(text)
-    expect(violations(fixture(added, path))).not.toEqual([])
+    const added = text + '\nawait reader.readSnapshot(emit);'
+    expect(violations(fixture(added, path))).toHaveLength(1)
   })
   it('changing a grandfathered function changes its fingerprint', () => {
     const a = analyze('source.ts', 'async function load() { return readFile(path) }')[0]

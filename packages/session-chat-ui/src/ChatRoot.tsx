@@ -96,6 +96,7 @@ import {
 } from './state/flatten';
 import type { UnitsView } from './state/flatten';
 import { segmentCtxFor } from './state/segment-ctx';
+import { holdsOutput } from './state/held-outputs';
 import type { LayoutSnapshot } from './state/geometry';
 import { sameRange } from './state/geometry';
 import {
@@ -598,6 +599,17 @@ export function ChatRoot(props: ChatRootProps) {
   // An incremental append only reads the new tail's fold keys. Keep the full
   // fold snapshot reactive so older headers still rebuild their hidden rows.
   const committedFolds = createMemo(() => viewState().snapshot());
+  // An opened card whose output stayed in the session record reads it, and the tier redraws when it lands.
+  const heldOutputVersion = () => state().heldOutputs.version();
+  createEffect(() => {
+    const read = commands().readToolOutput;
+    const open = Object.keys(committedFolds());
+    const { committed, active } = projectedInputs();
+    if (!read || !open.length) return;
+    const turns = active ? [...committed, active] : committed;
+    const held = state().heldOutputs;
+    untrack(() => { for (const id of open) if (holdsOutput(turns, id)) void held.load(id, read); });
+  });
 
   /**
    * One build of the committed tier, derived from the previous build.
@@ -615,6 +627,7 @@ export function ChatRoot(props: ChatRootProps) {
     state: ChatState;
     source: readonly TranscriptTurn[];
     folds: Record<string, boolean>;
+    heldOutputs: number;
     publicationFailures?: ReadonlySet<string>;
     units: ReturnType<typeof flattenTier>;
     indexById: ReadonlyMap<string, number>;
@@ -622,9 +635,10 @@ export function ChatRoot(props: ChatRootProps) {
     reseed: boolean;
   };
 
-  function canAppendCommitted(previous: CommittedBuild, next: readonly TranscriptTurn[], ctx: SegmentCtx, folds: CommittedBuild['folds']): boolean {
+  function canAppendCommitted(previous: CommittedBuild, next: readonly TranscriptTurn[], ctx: SegmentCtx, folds: CommittedBuild['folds'], heldOutputs: number): boolean {
     const old = previous.source;
-    if (ctx.nativePublicationFailures !== previous.publicationFailures || folds !== previous.folds || next.length <= old.length) return false;
+    if (ctx.nativePublicationFailures !== previous.publicationFailures || folds !== previous.folds || heldOutputs !== previous.heldOutputs
+      || next.length <= old.length) return false;
     const last = old.at(-1);
     // A new turn can move the acknowledgement or join the preceding turn's fold.
     if (last && (next[old.length - 1] !== last || isEmptyAgentTurn(last))) return false;
@@ -645,12 +659,13 @@ export function ChatRoot(props: ChatRootProps) {
     const next = projectedCommitted();
     const ctx = { ...segmentCtx(false), settled: true };
     const folds = committedFolds();
+    const heldOutputs = heldOutputVersion();
     // A model swap (view.setModel) starts from an empty incremental cache.
     const prev = previous && previous.state === s ? previous : undefined;
     const prevSource = prev?.source ?? [];
     const prevUnits = prev?.units ?? [];
 
-    if (prev && canAppendCommitted(prev, next, ctx, folds)) {
+    if (prev && canAppendCommitted(prev, next, ctx, folds, heldOutputs)) {
       // Incremental append: only process the new tail.
       const tail = next.slice(prevSource.length);
       const prevKind = prevUnits.at(-1)?.kind;
@@ -658,7 +673,7 @@ export function ChatRoot(props: ChatRootProps) {
       const indexById = new Map(prev.indexById);
       indexCommittedUnits(newUnits, indexById, prevUnits.length);
       return {
-        state: s, source: next, folds, publicationFailures: ctx.nativePublicationFailures, units: appendActivityUnits(prevUnits, newUnits), indexById,
+        state: s, source: next, folds, heldOutputs, publicationFailures: ctx.nativePublicationFailures, units: appendActivityUnits(prevUnits, newUnits), indexById,
         dayKey: trailingDayKey(tail, prev.dayKey, ctx.latestTurnId), reseed: false,
       };
     }
@@ -668,7 +683,7 @@ export function ChatRoot(props: ChatRootProps) {
     const indexById = new Map<string, number>();
     indexCommittedUnits(units, indexById);
     return {
-      state: s, source: next, folds, publicationFailures: ctx.nativePublicationFailures, units, indexById,
+      state: s, source: next, folds, heldOutputs, publicationFailures: ctx.nativePublicationFailures, units, indexById,
       dayKey: trailingDayKey(next, undefined, ctx.latestTurnId),
       // Folding, prepending and tail replacement can all move units between numeric slots.
       reseed: prevUnits.some((unit, index) => units[index]?.id !== unit.id),

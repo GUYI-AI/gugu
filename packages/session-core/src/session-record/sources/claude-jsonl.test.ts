@@ -14,6 +14,23 @@ import { SessionRecordForkDivergedError, SessionRecordNotFoundError } from './sh
 
 // 记下每份记录被「整份读」了几次：打开时间线串分叉链时，无关的记录不许被整份读进来。
 const wholeReads = vi.hoisted(() => new Map<string, number>());
+const nativeReadBytes = vi.hoisted(() => new Map<string, number>());
+vi.mock('node:fs/promises', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('node:fs/promises')>();
+  return { ...actual, async open(...args: Parameters<typeof actual.open>) {
+    const handle = await actual.open(...args);
+    const path = String(args[0]);
+    if (nativeReadBytes.has(path)) {
+      const read = handle.read.bind(handle);
+      handle.read = (async (...readArgs: unknown[]) => {
+        const result = await Reflect.apply(read, handle, readArgs) as { bytesRead: number };
+        nativeReadBytes.set(path, nativeReadBytes.get(path)! + result.bytesRead);
+        return result;
+      }) as typeof handle.read;
+    }
+    return handle;
+  } };
+});
 vi.mock('@gugu/core/local/jsonl.mjs', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@gugu/core/local/jsonl.mjs')>();
   return {
@@ -418,6 +435,65 @@ describe('claude jsonl 记录源', () => {
       })
     );
     expect(entries).toHaveLength(baseline.length + 1);
+  });
+
+  it('stores consumed fork signatures outside the head and reads only the warm suffix', async () => {
+    const forkId = 'aaaaaaaa-0000-4000-8000-0000000000ef';
+    const row = (uuid: string, parentUuid: string | null, role: 'user' | 'assistant', content: string, sessionId: string) =>
+      JSON.stringify({ uuid, parentUuid, sessionId, type: role,
+        message: { id: uuid, role, content: [{ type: 'text', text: content }] } });
+    const prompt = 'old source '.repeat(40_000);
+    const initial = [row('base-user', null, 'user', prompt, SESSION_ID),
+      row('base-answer', 'base-user', 'assistant', 'old answer', SESSION_ID)];
+    const { root, file } = await stage(initial);
+    const continuation = join(dirname(file), `${forkId}.jsonl`);
+    await writeFile(continuation, [...initial.map(line => line.replaceAll(SESSION_ID, forkId)),
+      row('fork-answer', 'base-answer', 'assistant', 'first continuation', forkId)].join('\n') + '\n');
+    const later = new Date(Date.now() + 60_000);
+    await utimes(continuation, later, later);
+    const locator = { harness: 'claude' as const, providerSessionId: SESSION_ID, roots: [root] };
+    const options = { indexFile: join(root, 'decoder'), indexWorkDir: root, repairIndex: true, tailDriver: 'external' as const };
+    const cold = createClaudeJsonlSource(locator, options);
+    const coldEntries = await startAll(cold);
+    expect(coldEntries.map(entry => entry.key)).toContain('claude:fork-answer');
+    const consumed = (await stat(file)).size + (await stat(continuation)).size;
+    const budget = { remainingBytes: consumed };
+    const resume = await cold.resumePoint!(budget);
+    expect(budget.remainingBytes).toBe(0);
+    // The bound is on what the head keeps per consumed file, not on where the test's temporary directory happens to be:
+    // that path appears in the head and its length differs between machines.
+    expect(Buffer.byteLength(JSON.stringify(resume).replaceAll(root, ''))).toBeLessThan(1024);
+    expect(JSON.stringify(resume)).not.toContain('consumedFiles');
+    cold.stop();
+
+    const suffix = row('warm-answer', 'fork-answer', 'assistant', 'only read the new suffix', forkId) + '\n';
+    await appendFile(continuation, suffix);
+    await utimes(continuation, later, later);
+    const warm = createClaudeJsonlSource(locator, options);
+    disposers.push(() => warm.stop());
+    const warmEntries: RecordEntry[] = [];
+    const onReset = vi.fn();
+    nativeReadBytes.set(file, 0);
+    nativeReadBytes.set(continuation, 0);
+    try {
+      await warm.start({ onEntries: rows => warmEntries.push(...rows), onReset }, resume!);
+      expect(onReset).not.toHaveBeenCalled();
+      expect(warmEntries.map(entry => entry.key)).toEqual(['claude:warm-answer']);
+      expect(nativeReadBytes.get(file)).toBe(0);
+      // Tree validation and delivery each read only the appended suffix.
+      expect(nativeReadBytes.get(continuation)).toBe(2 * Buffer.byteLength(suffix));
+    } finally {
+      nativeReadBytes.clear();
+      warm.stop();
+    }
+
+    await writeFile(file, initial.map(line => line.replace('old answer', 'edited old answer')).join('\n') + '\n');
+    const changed = createClaudeJsonlSource(locator, options);
+    disposers.push(() => changed.stop());
+    const afterChange: RecordEntry[] = [];
+    await changed.start({ onEntries: rows => afterChange.push(...rows), onReset }, resume!);
+    expect(onReset).toHaveBeenCalledWith('source_replaced');
+    expect(JSON.stringify(recordProjection(afterChange))).toContain('edited old answer');
   });
 
   it('串分叉链时，首条消息对不上的「更新、更大」的记录只看开头，不整份读', async () => {

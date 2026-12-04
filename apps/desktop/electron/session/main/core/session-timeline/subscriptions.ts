@@ -10,6 +10,7 @@ import { log } from '@main/lib/logger';
 import {
   sessionChangedChannel,
 } from '@shared/core/sessions/sessionEvents';
+import { withDisplayPrefix } from './display-reader';
 import { readSessionRow, recordReadable } from './session-rows';
 import { acquire, entries, evict, fail, onRecordSourceFailed, release, type SessionTimelineResult, type TimelineEntry } from './timeline-entries';
 
@@ -105,7 +106,7 @@ export async function subscribe(
       unsubscribeTimeline = entry.timeline.subscribe(cursor ?? (input.recordEvents ? { epoch: 'initial-record', seq: 0 } : null), (result) => {
         if (stopped) return;
         attachment.cursor = result.ok ? result.batch.cursor : result.snapshot.cursor;
-        emit({ subscriptionId, result: nativePublicationResult(input.conversationId, result) });
+        emit({ subscriptionId, result: nativePublicationResult(input.conversationId, withDisplayPrefix(entry.timeline, result)) });
       }, { terminalPatch: input.terminalPatch === true });
     } catch (error) {
       release(entry);

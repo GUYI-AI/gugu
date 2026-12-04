@@ -21,9 +21,9 @@ function turn(id: string, seq: number, reply: string, prompt = `Prompt ${id}`): 
   };
 }
 
-function outlineOf(id: string): TimelineOutlineTurn {
+function outlineOf(id: string, seq: number): TimelineOutlineTurn {
   return {
-    id,
+    id, seq,
     inputs: [{
       itemId: `${id}-input`, reference: `reference-${id}`, first: true, segments: null,
       candidates: [{ text: `Prompt ${id}`, sender: null }], reply: `Outline ${id}`,
@@ -39,7 +39,7 @@ it('keeps outline, committed, and streaming previews in order as an older turn l
   const active = turn('active', 3, 'First words');
   chat.transcript.history.seed([committed]);
   chat.transcript.activeTurn.set(active);
-  const outline = [outlineOf('older'), outlineOf('committed')];
+  const outline = [outlineOf('older', 1), outlineOf('committed', 2)];
 
   function Probe() {
     const turns = useTranscriptTimeline(chat.transcript, viewer, select, chat.session, outline);

@@ -4,30 +4,38 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { expect, it, vi } from 'vitest';
 import * as archiveStore from './archive-store';
-import { foldRecord, type FoldRequest } from './fold';
+import { prepareSessionDisplay, type FoldRequest } from './fold';
+import * as displayTimeline from './display-timeline';
+import { sessionDisplayDirectory } from './display-store';
 import { timelineFactory } from './record-timeline';
 
+const maintain = vi.hoisted(() => vi.fn());
 let userData: string;
 vi.mock('electron', () => ({ app: { getPath: () => userData } }));
 vi.mock('./archive-store', { spy: true });
-vi.mock('./session-rows', () => ({ readSessionRow: () => null }));
+vi.mock('./display-timeline', { spy: true });
+vi.mock('@main/db/client', () => ({ sqlite: { name: undefined } }));
+vi.mock('./session-rows', () => ({ readSessionRow: (id: string) => ({ id, runtime: 'acp' }), remoteAnswerFor: () => false }));
+vi.mock('./turn-handovers', () => ({ countTurnHandover: () => {} }));
 vi.mock('../sessions/pty-turn-ends', () => ({}));
 vi.mock('../sessions/session-process', () => ({}));
 vi.mock('../sessions/native-prompt-receipts', () => ({ nativePromptReceipt: () => null, promptTurnsByReceipt: () => [], promptTurnByNativeId: () => null }));
 vi.mock('@main/lib/logger', () => ({ log: { warn: vi.fn(), info: vi.fn() } }));
 vi.mock('./fold-client', () => ({
   createFoldClient: () => ({
-    async fold(request: FoldRequest) {
-      const { archive, write } = await foldRecord(request);
-      await write();
-      return archive;
-    },
+    fold: (request: FoldRequest) => prepareSessionDisplay(request),
+    maintain,
   }),
 }));
 
-it('keeps every session archive when a fold completes above 512 MiB in total', async ({ onTestFinished }) => {
+it('keeps other session display files when processing completes above 512 MiB in total', async ({ onTestFinished }) => {
   userData = await mkdtemp(join(tmpdir(), 'timeline-retention-'));
   onTestFinished(() => rm(userData, { recursive: true, force: true }));
+  onTestFinished(async () => {
+    for (const result of vi.mocked(displayTimeline.openDisplayTimeline).mock.results) {
+      if (result.type === 'return') await (await result.value).close();
+    }
+  });
   const files = ['older', 'newer'].map(id => archiveStore.timelineArchiveFile(id)!);
   await mkdir(dirname(files[0]), { recursive: true });
   const sizes = [256 * 1024 * 1024, 256 * 1024 * 1024 + 1];
@@ -50,11 +58,8 @@ it('keeps every session archive when a fold completes above 512 MiB in total', a
     timeline.dispose();
   }
 
-  // A completed fold can return before its archive-store work settles. Join the real calls it started.
-  for (const operation of Object.values(archiveStore)) {
-    await Promise.all(vi.mocked(operation).mock.results.map(call => call.value));
-  }
-  expect(statSync(archiveStore.timelineArchiveFile(sessionId)!).size).toBeGreaterThan(0);
+  expect(maintain).toHaveBeenCalledWith({ userData, sessionId });
+  expect(statSync(join(sessionDisplayDirectory(userData, sessionId), 'directory.sqlite')).size).toBeGreaterThan(0);
   for (const [index, file] of files.entries()) {
     expect.soft(statSync(file, { throwIfNoEntry: false })?.size, file).toBe(sizes[index]);
   }

@@ -141,7 +141,7 @@ it.each(['0172', '0173'])('snapshot reads a compressed reported rollout without 
     .toEqual(['LATEST0316-R1 完成', 'LATEST0316-R2 真排队完成']);
 });
 
-it('keeps a version-14 resume point when the reported location names the same physical file', async () => {
+it('keeps the indexed decoder resume point when the reported location names the same physical file', async () => {
   const root = await mkdtemp(join(tmpdir(), 'codex-resume-location-'));
   cleanups.push(() => rm(root, { recursive: true, force: true }));
   const bytes = await readFile(new URL('./__fixtures__/codex-0173-directory-mismatch.jsonl', import.meta.url), 'utf8');
@@ -157,7 +157,8 @@ it('keeps a version-14 resume point when the reported location names the same ph
   await first.start({ onEntries: () => {}, onReset: () => {} });
   const point = await first.resumePoint?.({ remainingBytes: 2 * 1024 * 1024 });
   expect(point).not.toBeNull();
-  expect(point).toMatchObject({ data: { root: { data: { version: 14 } } } });
+  // Version 15 moves historical decoder collections to disk; recording the same path must still resume it.
+  expect(point).toMatchObject({ data: { root: { data: { version: 15 } } } });
   first.stop();
   const resumed = createSessionRecordSource(after.locator);
   cleanups.push(() => resumed.stop());

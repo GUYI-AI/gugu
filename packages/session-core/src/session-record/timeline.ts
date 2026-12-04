@@ -1,5 +1,9 @@
+import { displayWindowState, type DisplayTurnControl } from './display-state';
+import { DISPLAY_INDEX_BATCH_KEYS, type DisplayHead, type DisplayIndex, type DisplayTailState, type DisplayTurn } from './display-contract';
 import { endedTurnIds, recordHolds, sameTurnAs, turnIds, withDrawnTurns, type DrawnTurn } from './runtime-turn';
 import { withJournalTurns } from './journal-turns';
+import { HOST_PROMPT_HASH } from '../acp/native-prompt-key';
+import type { PromptTurn } from '../acp/native-prompt';
 import { HostPrompts, type HostPromptReceipts, type PromptTurnReceipts, type TurnHandover } from './host-prompts';
 import type { TerminalState } from '../acp/models/terminals';
 import type { SessionFailure } from '../acp/models/session';
@@ -8,7 +12,7 @@ import { applyHostTurnEnd, type HostTurnEnds, type HostTurnEnd } from './host-tu
 import type { NormalizedEvent } from '../acp/reducer/normalized-event';
 
 import type { QueuedPrompt } from '../acp/models/prompt';
-import { toolCallName, type ToolImage, type ToolImageRef } from '../acp/models/turns/tool-calls';
+import { matchesHeld, toolCallName, type ToolImage, type ToolImageRef, type ToolOutputRecord } from '../acp/models/turns/tool-calls';
 import type { TranscriptItem, TranscriptTurn, TranscriptTurnOutcome } from '../acp/models/turns/turn';
 import { RECENT_ACTION_MAX_ENTRIES, RECENT_ACTION_WINDOW_MS, recentActionName } from '../acp/recent-actions';
 import { AcpTranscriptParser } from '../acp/reducer';
@@ -49,6 +53,7 @@ type PublishedSubagent = {
 };
 const NO_STEPS: readonly ToolNode[] = [];
 import { questionAnswered, readQuestion } from './sources/question-tools';
+import { readElidedPicture } from './sources/picture-elider';
 import { SESSION_PLAN_ID } from '../acp/models/plan';
 import type { ToolNode } from '../acp/models/turns/tool-calls';
 
@@ -91,7 +96,7 @@ export type TimelineArchive = {
    * 是 base64,一份 545MB 的 codex 记录折出 108MB 的存档,超上限存不下。Nothing reads the pictures back by these places any
    * more (tool pictures are not drawn); they stay so the archive format does not change.
    */
-  readonly images: readonly (readonly [string, readonly RecordImageRef[]])[];
+  readonly images: readonly (readonly [string, readonly (RecordImageRef | null)[]])[];
 };
 
 export type TurnPublishArchive = {
@@ -102,7 +107,30 @@ export type TurnPublishArchive = {
   readonly items: readonly (readonly [string, number])[];
 };
 
+/** A record event for a turn already stored (`beforeEntries`), folded in record order as if that turn were still held. */
+export type DisplayStoredEvent = {
+  readonly entry: RecordEntry;
+  /** The stored turn as it is now: an earlier event of the same block may have revised it. */
+  row(): DisplayTurn;
+  revised(turn: TranscriptTurn, control: DisplayTurnControl): void;
+};
+
 export type SessionTimelineDeps = {
+  /** Display writing applies backpressure at complete decoded input blocks, never ahead of their entries. */
+  display?: {
+    index: DisplayIndex;
+    initial?: { head: DisplayHead; turns: readonly DisplayTurn[] };
+    replayNames?: ReadonlyMap<string, PromptTurn>;
+    beforeEntries?(timeline: SessionTimeline, entries: RecordEntry[]): Promise<Array<RecordEntry | DisplayStoredEvent>>;
+    applied?(timeline: SessionTimeline): void;
+    checkpoint?(timeline: SessionTimeline): Promise<void>;
+    journal?: {
+      entries(entries: readonly RecordEntry[]): void;
+      reset(): void;
+      resume(): SessionRecordResume | undefined;
+      checkpoint(timeline: SessionTimeline): Promise<void>;
+    };
+  };
   readRecordImage?: (ref: RecordImageRef) => Promise<string | null>;
   onError?: (error: unknown) => void;
   /** 进 reducer 的 turn id 前缀。同一份记录用同一个值，turn id 才在重开之间稳定。 */
@@ -194,6 +222,19 @@ export async function createSessionTimeline(
   return timeline;
 }
 
+function* unseenDisplayEntries(entries: readonly RecordEntry[], index: DisplayIndex) {
+  for (let at = 0; at < entries.length; at += DISPLAY_INDEX_BATCH_KEYS) {
+    const batch = entries.slice(at, at + DISPLAY_INDEX_BATCH_KEYS);
+    const seen = new Set(index.getMany('seenEntries', batch.map(entry => entry.key)).keys());
+    for (const entry of batch) {
+      if (seen.has(entry.key)) continue;
+      index.set('seenEntries', entry.key, '1');
+      seen.add(entry.key);
+      yield entry;
+    }
+  }
+}
+
 type Subscriber = {
   cursor: RecordCursor;
   listener: (result: TimelineAfterResult) => void;
@@ -233,6 +274,7 @@ class RecordTimeline implements SessionTimeline {
   private seenKeys = new Set<string>();
   /** 上一次发布出去的每一轮，按 id。用来判"这一轮到底变了没有"。 */
   private published = new Map<string, PublishedTurn>();
+  private displayRevisions = new Map<string, PublishedTurn>();
   /**
    * Running subagents' calls as last published, by launch card (#2500). `source` is the registry's step list the
    * entry was built from: the reducer keeps the list and each untouched step by identity, so an unchanged subagent
@@ -283,6 +325,9 @@ class RecordTimeline implements SessionTimeline {
   private adoptedTurns = new WeakMap<TranscriptTurn, TranscriptTurn>();
   /** The journal's turns by key, in journal order; read again with the journal, never archived. */
   private journalTurns = new Map<string, { turn: TranscriptTurn; recorded: boolean }>();
+  /** Only the bounded visible suffix of the committed mixed display order. */
+  private displayJournalTurns: readonly TranscriptTurn[] | null = null;
+  private joinedNativeTurns = false;
   private liveReplyDirty = false;
   private terminals: readonly TerminalState[] = [];
   private terminalsDirty = false;
@@ -304,8 +349,16 @@ class RecordTimeline implements SessionTimeline {
    * 存档时拿条目上的图就查得到。只给存档用。
    */
   private imageOrigins = new Map<string, RecordImageRef>();
+  /** Where each large tool output was read from, by tool call: the display file keeps only this for a settled tool. */
+  private outputOrigins = new Map<string, ToolOutputRecord>();
+  /** A settled turn's items with large outputs left in the record, by the items they came from: unchanged turns stay unchanged. */
+  private outputProjections = new WeakMap<readonly TranscriptItem[], TranscriptItem[]>();
   /** 存档装回来、图只剩位置的那些工具条目:条目 id → 每一张图的位置(与条目的 `imageRefs` 对齐)。 */
-  private archivedImages = new Map<string, readonly RecordImageRef[]>();
+  private readonly displayBodyItems = new WeakMap<readonly TranscriptItem[], { items: TranscriptItem[]; nativePromptItems: number[] }>();
+  private readonly storedNativeItems: Set<string>;
+  private readonly storedTurns: Set<string>;
+  private readonly storedNativeTurns: Map<string, readonly string[]>;
+  private archivedImages = new Map<string, readonly (RecordImageRef | null)[]>();
   /** 这一代是被什么换掉的。拿旧 epoch 游标来续的人要看到真原因，不是笼统的 epoch_changed。 */
   private lastResetReason: RecordResetReason | null = null;
   private needsPublish = false;
@@ -321,6 +374,8 @@ class RecordTimeline implements SessionTimeline {
   private retainedFrom = 0;
   /** Record position of each held turn's first entry (committed, then active), for a fill's cursor. */
   private turnStarts: Array<TurnStart | null> = [];
+  /** Display ids of the turns the parser holds, as of the last `displaySlice` (a block never cuts the window). */
+  private heldRows = new Set<string>();
   private prunedOwners = new Set<string>();
   private prunedDrops = 0;
   private resets = 0;
@@ -335,15 +390,29 @@ class RecordTimeline implements SessionTimeline {
     this.epochValue = this.newEpoch();
     this.parser = new AcpTranscriptParser({ sessionId: deps.sessionId });
     this.hostEnds = deps.hostTurnEnds?.read() ?? [];
-    this.sent = new HostPrompts(deps.hostPrompts, deps.promptTurns);
+    const prior = deps.display?.initial?.turns;
+    this.storedNativeItems = new Set(prior?.flatMap(row => row.nativePromptItems?.map(at => row.turn.items[at]!.id) ?? []));
+    this.storedTurns = new Set(prior?.flatMap(row => (row.control as DisplayTurnControl | undefined)?.active ? [] : [row.turn.id]));
+    this.storedNativeTurns = new Map(prior?.flatMap(row => row.nativeTurnIds ? [[row.turn.id, row.nativeTurnIds] as const] : []));
+    this.sent = new HostPrompts(deps.hostPrompts, deps.promptTurns, deps.display && {
+      nativeItems: this.storedNativeItems, publishedTurns: this.storedTurns, replayNames: deps.display.replayNames,
+    });
   }
 
   async begin(): Promise<void> {
     // 整份读会分几十批进来。每批都发布一次只会把 seq 冲到几十，
     // 而那几十步没有任何订阅者看得到 —— 首轮统一算一次。
     this.suspended = true;
-    const archive = this.deps.archive;
+    const initial = this.deps.display?.initial;
+    const archive = initial ? displayWindowState(initial.head, initial.turns, TIMELINE_ARCHIVE_VERSION) : this.deps.archive;
     const restored = archive != null && this.restoreArchive(archive);
+    if (restored && initial) {
+      this.retainedFrom = initial.turns[0]?.turn.seq ?? initial.head.turnCount;
+      this.parser.setTurnIndexBase(this.retainedFrom);
+      this.turnStarts = initial.turns.map(row => row.start);
+      this.heldRows = new Set(initial.turns.map(row => row.turn.id));
+      this.joinedNativeTurns = initial.head.state.joinedNativeTurns === true;
+    }
     if (!restored && this.deps.resume && this.deps.turnIndexBase) {
       this.retainedFrom = this.deps.turnIndexBase;
       this.parser.setTurnIndexBase(this.retainedFrom);
@@ -357,24 +426,27 @@ class RecordTimeline implements SessionTimeline {
     try {
       await this.source.start(
         {
-          onEntries: (entries) => this.apply(entries),
+          onEntries: (entries) => this.deps.display ? this.applyDisplay(entries) : this.apply(entries),
+          onCheckpoint: () => this.deps.display?.checkpoint?.(this),
           onReset: (reason) => this.reset(reason),
           onError: (error) => this.deps.onError?.(error),
         },
         restored ? archive.resume : this.deps.resume ?? undefined
       );
+      const journal = this.deps.display?.journal;
       await this.deps.journal?.start({
-        onEntries: (entries) => {
-          for (const entry of entries) if (entry.committed) this.journalTurns.set(entry.key, { turn: entry.committed, recorded: entry.recorded === true });
-          this.needsPublish = true;
-          this.publish();
-        },
+        onEntries: (entries) => this.applyJournal(entries),
+        onCheckpoint: () => this.suspended ? undefined : journal?.checkpoint(this),
         onReset: () => {
-          this.journalTurns = new Map();
-          this.needsPublish = true;
-          this.publish();
-        }
-      });
+          if (journal) journal.reset();
+          else {
+            this.journalTurns.clear();
+            this.needsPublish = true;
+            this.publish();
+          }
+        },
+        onError: error => this.deps.onError?.(error),
+      }, journal?.resume());
     } finally {
       this.suspended = false;
     }
@@ -476,47 +548,28 @@ class RecordTimeline implements SessionTimeline {
   /**
    * 存档用的 reducer 状态:已收尾的轮里,每一张图都找得到原文位置的工具条目换成「只有 `imageRefs`」的形状,位置另记。
    * 活着的那一轮图照原样存(它的条目还会被更新,而更新是在原图上折的,`patchToolEntity` 拿旧图当底),位置也记下:
-   * 装回来以后它收了尾,下一代存档才换得成位置。有一张找不到位置的条目整条照原样存 —— 只是省不下,不会错。
+   * 装回来以后它收了尾,下一代存档才换得成位置。混有未定位小图时保留它的内联数据及大图的位置。
    * ❌ 不改 reducer 手里那一份:这里只拷要换的那几层。
    */
-  private parserForArchive(): { parser: ParserState; images: Array<[string, RecordImageRef[]]> } {
+  private parserForArchive(): { parser: ParserState; images: Array<[string, (RecordImageRef | null)[]]> } {
     const state = this.parser.snapshotState();
-    const images: Array<[string, RecordImageRef[]]> = [];
-    const visit = (items: readonly TranscriptItem[], strip: boolean): TranscriptItem[] | null => {
-      let changed = false;
-      const next: TranscriptItem[] = [];
-      for (const item of items) {
-        const node = item as unknown as { id: string; images?: ToolImage[]; imageRefs?: ToolImageRef[]; children?: TranscriptItem[] };
-        let out = item;
-        const shown = node.images;
-        if (shown?.length) {
-          // 装回来时还是活轮里的原图,位置随上一代存档带着(`archivedImages`),核对过正文才认。
-          const refs = shown.map((image, index) => [this.imageOrigins.get(image.data), this.archivedImages.get(node.id)?.[index]]
-            .find((ref) => ref !== undefined && sameImage(ref, image.data)));
-          if (refs.every((ref): ref is RecordImageRef => ref !== undefined)) {
-            images.push([node.id, refs]);
-            if (strip) {
-              const { images: _images, ...rest } = node;
-              out = { ...rest, imageRefs: shown.map(({ mimeType, data }) => ({ mimeType, chars: data.length })) } as unknown as TranscriptItem;
-            }
-          }
-        } else if (node.imageRefs?.length) {
-          const refs = this.archivedImages.get(node.id);
-          if (refs) images.push([node.id, [...refs]]);
-        }
-        const children = node.children ? visit(node.children, strip) : null;
-        if (children) out = { ...out, children } as TranscriptItem;
-        if (out !== item) changed = true;
-        next.push(out);
-      }
-      return changed ? next : null;
-    };
+    const images: Array<[string, (RecordImageRef | null)[]]> = [];
     const committed = state.transcript.committed.map((turn) => {
-      const items = visit(turn.items, true);
-      return items ? { ...turn, items } : turn;
+      const imaged = projectRecordImages(turn.items, true, this.imageOrigins, this.archivedImages, images);
+      const items = imaged ? projectToolOutputs(imaged, this.outputOrigins) ?? imaged : this.projectOutputs(turn.items);
+      return items !== turn.items ? { ...turn, items } : turn;
     });
-    if (state.transcript.active) visit(state.transcript.active.items, false);
+    if (state.transcript.active) projectRecordImages(state.transcript.active.items, false, this.imageOrigins, this.archivedImages, images);
     return { parser: { ...state, transcript: { ...state.transcript, committed } }, images };
+  }
+
+  private projectOutputs(items: TranscriptItem[]): TranscriptItem[] {
+    let projected = this.outputProjections.get(items);
+    if (!projected) {
+      projected = projectToolOutputs(items, this.outputOrigins) ?? items;
+      this.outputProjections.set(items, projected);
+    }
+    return projected;
   }
 
   get epoch(): string {
@@ -538,34 +591,39 @@ class RecordTimeline implements SessionTimeline {
       const item = find(turn.items);
       if (!item || !('toolCallId' in item)) continue;
       const inline = 'images' in item ? item.images?.[index] : undefined;
-      if (inline) return inline.data.length <= 8 * 1024 * 1024 ? inline : null;
+      if (inline && !readElidedPicture(inline.data)) return inline.data.length <= 8 * 1024 * 1024 ? inline : null;
       const image = 'imageRefs' in item ? item.imageRefs?.[index] : undefined;
-      if (!image) return null;
-      let ref = this.archivedImages.get(itemId)?.[index];
-      if (!ref && image.record) {
-        const path = await this.source.recordPath?.();
-        if (path) ref = { ...image.record, path, chars: image.chars };
-      }
+      const mimeType = (inline ?? image)?.mimeType;
+      if (mimeType === undefined) return null;
+      const ref = await this.recordImageLocation(itemId, index, inline, image);
       if (!ref) return null;
       const data = await this.deps.readRecordImage?.(ref);
-      return data == null ? null : { mimeType: image.mimeType, data };
+      return data == null ? null : { mimeType, data };
     }
     return null;
+  }
+
+  private async recordImageLocation(itemId: string, index: number, inline?: ToolImage, image?: ToolImageRef) {
+    const ref = (inline && this.imageOrigins.get(inline.data)) ?? this.archivedImages.get(itemId)?.[index];
+    if (ref || !image?.record) return ref;
+    const path = await this.source.recordPath?.();
+    return path ? { ...image.record, path, chars: image.chars } : null;
   }
 
   getCursor(): RecordCursor { return { epoch: this.epochValue, seq: this.seq }; }
 
   getRecordLineage() { return this.source.getLineage?.() ?? null; }
 
-  getSnapshot(options?: { limit?: number; committedOnly?: boolean }): TimelineSnapshot {
+  getSnapshot(options?: { limit?: number; committedOnly?: boolean; recordOnly?: boolean }): TimelineSnapshot {
     const limit = options?.limit ?? this.defaultLimit;
-    const all = options?.committedOnly ? this.recordTurns([...this.parser.history]) : this.currentTurns();
+    const all = options?.committedOnly ? this.recordTurns([...this.parser.history])
+      : options?.recordOnly ? this.recordTurns([...this.parser.history, ...(this.parser.activeTurn ? [this.parser.activeTurn] : [])]) : this.currentTurns();
     const turns = limit >= all.length ? all : all.slice(all.length - limit);
     return {
       cursor: { epoch: this.epochValue, seq: this.seq },
       turns,
       settlements: [...this.settlements.values()],
-      hasOlder: turns.length < all.length,
+      hasOlder: turns.length < all.length || (!options?.recordOnly && !options?.committedOnly && (all[0]?.seq ?? 0) > 0),
       ...this.recentActionsSnapshot(),
       queuedPrompts: [...this.queued],
       liveReply: this.liveReply,
@@ -836,13 +894,38 @@ class RecordTimeline implements SessionTimeline {
 
   // ─── 内部 ──────────────────────────────────────────────────────────────────
 
+  private applyJournal(entries: readonly RecordEntry[]): void {
+    if (this.disposed) return;
+    const journal = this.deps.display?.journal;
+    if (journal) { journal.entries(entries); return; }
+    for (const entry of entries) {
+      if (entry.committed) this.journalTurns.set(entry.key, { turn: entry.committed, recorded: entry.recorded === true });
+    }
+    this.needsPublish = true;
+    this.publish();
+  }
+
   private apply(entries: RecordEntry[]): void {
     if (this.disposed) return;
+    if (this.applyEntries(entries)) this.publish();
+    this.deps.onApplied?.(this);
+    this.deps.display?.applied?.(this);
+  }
+
+  /** Fold entries into the parser; true when any changed it (a journal publishes its own turns). */
+  private applyEntries(entries: RecordEntry[]): boolean {
+    if (this.source.locator.harness === 'gugu') {
+      this.applyJournal(entries);
+      return false;
+    }
     let changed = false;
-    for (const entry of entries) {
+    const index = this.deps.display?.index;
+    for (const entry of index ? unseenDisplayEntries(entries, index) : entries) {
       // 去重按 key：同一件事从两个来源各报一次（分叉抄录、轮询重读）也只算一次。
-      if (this.seenKeys.has(entry.key)) continue;
-      this.seenKeys.add(entry.key);
+      if (!index) {
+        if (this.seenKeys.has(entry.key)) continue;
+        this.seenKeys.add(entry.key);
+      }
       const at = entry.at ?? this.lastAt ?? this.now();
       this.lastAt = at;
       if (entry.boundary) {
@@ -856,7 +939,8 @@ class RecordTimeline implements SessionTimeline {
           this.prunedDrops += 1;
           continue;
         }
-        this.keepImageOrigins(entry.imageOrigins, entry.event);
+        keepRecordImageOrigins(this.imageOrigins, entry.imageOrigins, entry.event);
+        keepToolOutputOrigin(this.outputOrigins, entry.outputOrigin, entry.event);
         const before = this.parser.snapshotState();
         const boundaryBefore = this.lastBoundaryMessageId;
         // The turn an entry opens is named by the record (`RecordEntry.turn`, else its key), not by counting turns.
@@ -867,16 +951,227 @@ class RecordTimeline implements SessionTimeline {
       }
       changed = true;
     }
-    if (changed) this.publish();
-    this.deps.onApplied?.(this);
+    return changed;
   }
 
-  private keepImageOrigins(origins: RecordEntry['imageOrigins'], event: NormalizedEvent): void {
-    if (!origins || event.kind !== 'tool_update') return;
-    event.images?.forEach((image, index) => {
-      const origin = origins.at(index);
-      if (origin) this.imageOrigins.set(image.data, origin);
+  private async applyDisplay(entries: RecordEntry[]): Promise<void> {
+    const planned = await this.deps.display!.beforeEntries?.(this, entries) ?? entries;
+    if (this.disposed) return;
+    let changed = false, run: RecordEntry[] = [];
+    for (const one of planned) {
+      if (!('revised' in one)) { run.push(one); continue; }
+      changed = this.applyEntries(run) || changed;
+      run = [];
+      changed = this.applyStored(one) || changed;
+    }
+    changed = this.applyEntries(run) || changed;
+    if (changed) this.publish();
+    this.deps.onApplied?.(this);
+    this.deps.display?.applied?.(this);
+  }
+
+  /**
+   * An event for a stored turn folds as if that turn were still held: it joins the held turns for this one event, so
+   * what the event adds after it (a background command's or subagent's finished row) lands in the timeline exactly where
+   * it does when the turn is held. Whether a turn is still held depends on where a read cut its blocks; this does not.
+   */
+  private applyStored(stored: DisplayStoredEvent): boolean {
+    const row = stored.row();
+    const before = this.parser.snapshotState();
+    const { committed, active } = before.transcript;
+    // Never empty. A row leaves the window only through `displayCut`, which keeps the newest `defaultLimit` committed
+    // turns. A resumed fold holds the last page of the whole lineage (every segment, not just the open one, which a
+    // seal never leaves empty either), so a row older than that page has 19 or more committed turns after it.
+    if (!committed.length) throw new Error('A stored turn was revised with no held turn after it');
+    const control = row.control as DisplayTurnControl;
+    const held = new Set(before.agents.map(agent => agent.agentId));
+    const own = new Set(control.agents.map(agent => agent.agentId));
+    this.parser.restoreState({ ...before, agents: [...control.agents.filter(agent => !held.has(agent.agentId)), ...before.agents],
+      transcript: { committed: [row.turn, ...committed], active } });
+    this.parser.setTurnIndexBase(this.retainedFrom - 1);
+    this.turnStarts.unshift(row.start);
+    const changed = this.applyEntries([stored.entry]);
+    // The stored row places its own held outputs (`projectLateToolOutputs`); no held turn here uses this origin.
+    if (stored.entry.event?.kind === 'tool_update') this.outputOrigins.delete(stored.entry.event.toolCallId);
+    const after = this.parser.snapshotState();
+    const revised = after.transcript.committed[0];
+    if (revised?.id !== row.turn.id) throw new Error('A historical event changed its owning turn');
+    this.parser.restoreState({ ...after, agents: after.agents.filter(agent => !own.has(agent.agentId) || held.has(agent.agentId)),
+      transcript: { ...after.transcript, committed: after.transcript.committed.slice(1) } });
+    this.parser.setTurnIndexBase(this.retainedFrom);
+    this.turnStarts.shift();
+    if (changed) stored.revised(revised, { agents: after.agents.filter(agent => own.has(agent.agentId)), plan: after.plan, active: false });
+    return changed;
+  }
+
+  ownsDisplayEvent(event: NormalizedEvent): boolean { return this.parser.entityOwner(event) !== undefined; }
+
+  holdsDisplayTurn(id: string): boolean { return this.heldRows.has(id); }
+
+  publishDisplayRevision(row: DisplayTurn): void {
+    // The mixed directory assigns this turn's public position and publishes its replacement after commit.
+    if (this.displayJournalTurns) return;
+    const seq = ++this.seq;
+    this.displayRevisions.delete(row.turn.id);
+    this.displayRevisions.set(row.turn.id, { turn: row.turn, metaSeq: seq, orderSeq: seq, touchedSeq: seq,
+      items: new Map(row.turn.items.map(item => [item.id, { item, seq }])) });
+    const oldest = this.displayRevisions.keys().next();
+    if (this.displayRevisions.size > this.defaultLimit && !oldest.done) this.displayRevisions.delete(oldest.value);
+    for (const subscriber of [...this.subscribers]) this.deliver(subscriber);
+  }
+
+  publishDisplayJournal(rows: readonly DisplayTurn[] | null, reset: boolean): void {
+    if (rows === null && this.displayJournalTurns === null) return;
+    this.displayJournalTurns = rows?.map(row => row.turn) ?? null;
+    if (reset) {
+      this.epochValue = this.newEpoch();
+      this.lastResetReason = null;
+      this.published.clear();
+      this.removed.clear();
+      this.displayRevisions.clear();
+    }
+    this.publish();
+  }
+
+  /** Bodies and per-turn control are written separately; the head never contains a historical collection. */
+  displaySlice(): { turns: DisplayTurn[]; state: DisplayTailState } {
+    const raw = this.parser.snapshotState();
+    const { parser, images } = this.parserForArchive();
+    const { active, committed } = parser.transcript;
+    const original = active ? [...committed, active] : [...committed];
+    const origins = this.displayOrigins(original, images);
+    const native = this.recordTurns(original, origins.projected);
+    this.joinedNativeTurns ||= original.length > native.length;
+    const turns: DisplayTurn[] = native.map(shown => {
+      // The reducer resumes at the last source position in a joined turn. The public directory
+      // assigns dense positions after source turns and journal entries have been reconciled.
+      const sourceSeq = origins.ends.get(shown.id)!;
+      const turn = shown.seq === sourceSeq ? shown : { ...shown, seq: sourceSeq };
+      const published = this.published.get(turn.id);
+      const keys = new Set<string>();
+      collectOwnerIds(turn.items, keys, () => {});
+      const agents = raw.agents.filter(agent => origins.turns.get(agent.launchTurnId ?? '') === turn.id);
+      for (const agent of agents) {
+        keys.add(`agent:${agent.agentId}`);
+        if (agent.subagentSessionId) keys.add(`agent:${agent.subagentSessionId}`);
+      }
+      for (const key of keys) this.deps.display?.index.set('owners', key, turn.id);
+      const itemIds = new Set<string>();
+      const collect = (items: readonly TranscriptItem[]) => { for (const item of items) {
+        itemIds.add(item.id);
+        if (item.kind === 'tool-group') collect(item.children);
+      } };
+      collect(turn.items);
+      let body = this.displayBodyItems.get(turn.items);
+      if (!body) {
+        const nativePromptItems: number[] = [];
+        const items = turn.items.map((item, at) => {
+          const raw = origins.nativePrompts.get(item.id);
+          if (!raw) return item;
+          nativePromptItems.push(at);
+          return raw;
+        });
+        body = { items, nativePromptItems };
+        this.displayBodyItems.set(turn.items, body);
+      }
+      const { items, nativePromptItems } = body;
+      const nativeTurnIds = origins.nativeTurns.get(turn.id);
+      return { turn: nativePromptItems.length ? { ...turn, items } : turn, start: origins.starts.get(turn.id) ?? null,
+        ...(nativePromptItems.length ? { nativePromptItems } : {}),
+        ...(nativeTurnIds?.some(id => id !== turn.id) ? { nativeTurnIds } : {}),
+        published: { metaSeq: published?.metaSeq ?? this.seq + 1, orderSeq: published?.orderSeq ?? this.seq + 1,
+          touchedSeq: published?.touchedSeq ?? this.seq + 1,
+          items: [...itemIds].map(id => [id, published?.items.get(id)?.seq ?? this.seq + 1] as const) },
+        control: { agents, plan: raw.plan, active: origins.turns.get(active?.id ?? '') === turn.id },
+        settlements: [...origins.settlements].filter(([id]) => itemIds.has(id)).map(([, one]) => one),
+        images: [...origins.images].filter(([id]) => itemIds.has(id)).map(([itemId, refs]) => ({ itemId, refs })) };
     });
+    const cut = this.displayCut(raw.transcript.committed, raw.transcript.active, origins.turns);
+    if (cut) {
+      const dropped = raw.transcript.committed.slice(0, cut);
+      const keep = raw.transcript.committed.slice(cut);
+      const keepIds = new Set([...keep, ...(raw.transcript.active ? [raw.transcript.active] : [])].map(turn => turn.id));
+      this.retainedFrom = keep[0]?.seq ?? this.retainedFrom + cut;
+      this.parser.restoreState({ ...raw, agents: raw.agents.filter(agent => keepIds.has(agent.launchTurnId ?? '')),
+        transcript: { ...raw.transcript, committed: keep } });
+      this.parser.setTurnIndexBase(this.retainedFrom);
+      this.turnStarts.splice(0, cut);
+      for (const turn of dropped) {
+        this.published.delete(turn.id);
+        this.removed.delete(turn.id);
+        const forget = (items: readonly TranscriptItem[]) => { for (const item of items) {
+          const settlementId = settlementItemId(item);
+          this.archivedImages.delete(item.id); this.settlements.delete(settlementId); this.settlementSeq.delete(settlementId);
+          this.dirtySettlements.delete(settlementId);
+          this.questionsAwaitingInput.delete(settlementId); this.recentActionSeen.delete(item.id);
+          if ('toolCallId' in item) this.outputOrigins.delete(item.toolCallId);
+          if (item.kind === 'tool-group') forget(item.children);
+        } };
+        forget(turn.items);
+        collectOwnerIds(turn.items, new Set(), image => this.imageOrigins.delete(image));
+      }
+    }
+    const held = [...this.parser.history, ...(this.parser.activeTurn ? [this.parser.activeTurn] : [])];
+    this.heldRows = new Set(held.map(turn => origins.turns.get(turn.id) ?? turn.id));
+    const kept = [...held, ...this.heldTurns.map(one => one.turn), ...(this.runtimeTurn ? [this.runtimeTurn] : [])];
+    this.sent.retain(kept);
+    const keptIds = new Set(kept.map(turn => turn.id));
+    for (const id of this.adoptedIds.keys()) if (!keptIds.has(id)) this.adoptedIds.delete(id);
+    const { transcript: _transcript, agents: _agents, plan: _plan, ...control } = this.parser.snapshotState();
+    return { turns, state: { data: { parser: control }, turnIndexBase: this.retainedFrom, seq: this.seq,
+      lastAt: this.lastAt, lastBoundaryMessageId: this.lastBoundaryMessageId,
+      ...(this.joinedNativeTurns ? { joinedNativeTurns: true } : {}) } };
+  }
+
+  private displayCut(committed: readonly TranscriptTurn[], active: TranscriptTurn | null, publishedIds: ReadonlyMap<string, string>): number {
+    let cut = Math.max(0, committed.length - this.defaultLimit);
+    const first = committed[cut] ?? active;
+    if (!first) return cut;
+    const id = publishedIds.get(first.id);
+    while (cut > 0 && publishedIds.get(committed[cut - 1]!.id) === id) cut--;
+    return cut;
+  }
+
+  /** Preserve physical origins when a prompt receipt gives the turn (and its items) a published name. */
+  private displayOrigins(original: readonly TranscriptTurn[], images: Array<[string, (RecordImageRef | null)[]]>) {
+    const rawStarts = new Map(original.map((turn, index) => [turn.id, this.turnStarts[index] ?? null] as const));
+    const rawImages = new Map(images);
+    const result = {
+      starts: new Map<string, TurnStart | null>(),
+      turns: new Map<string, string>(),
+      ends: new Map<string, number>(),
+      images: new Map<string, (RecordImageRef | null)[]>(),
+      settlements: new Map<string, Settlement>(),
+      nativePrompts: new Map<string, TranscriptItem>(),
+      nativeTurns: new Map<string, string[]>(),
+      projected: (source: TranscriptTurn, shown: TranscriptTurn) => {
+        result.turns.set(source.id, shown.id);
+        const native = result.nativeTurns.get(shown.id) ?? [];
+        native.push(...(this.storedNativeTurns.get(source.id) ?? [source.id]));
+        result.nativeTurns.set(shown.id, native);
+        result.ends.set(shown.id, source.seq);
+        if (!result.starts.has(shown.id)) result.starts.set(shown.id, rawStarts.get(source.id) ?? null);
+        carry(source.items, shown.items);
+      },
+    };
+    const carry = (source: readonly TranscriptItem[], shown: readonly TranscriptItem[]) => {
+      source.forEach((item, index) => {
+        const display = shown[index]!;
+        if (item.kind === 'message' && item.role === 'user' && display.kind === 'message'
+          && (this.storedNativeItems.has(item.id) || typeof item._meta?.[HOST_PROMPT_HASH] !== 'string')
+          && typeof display._meta?.[HOST_PROMPT_HASH] === 'string') {
+          result.nativePrompts.set(display.id, { ...item, id: display.id, _meta: display._meta });
+        }
+        const refs = rawImages.get(item.id);
+        if (refs) result.images.set(display.id, refs);
+        const settlement = this.settlements.get(settlementItemId(item));
+        const displayedId = settlementItemId(display);
+        if (settlement) result.settlements.set(display.id,
+          settlement.itemId === displayedId ? settlement : { ...settlement, itemId: displayedId });
+        if (item.kind === 'tool-group' && display.kind === 'tool-group') carry(item.children, display.children);
+      });
+    };
+    return result;
   }
 
   private holdTurnStarts(entry: RecordEntry, before: ParserState, boundaryBefore: string | null, at: number): void {
@@ -886,8 +1181,10 @@ class RecordTimeline implements SessionTimeline {
       return;
     }
     // A fill's turn start keeps what a read from there needs to go on as this one does (the parser state is immutable).
-    const start: TurnStart | null = entry.position === undefined ? null
-      : { position: entry.position, ...(entry.state !== undefined ? { state: entry.state } : {}),
+    const filePosition = this.deps.display && entry.filePosition;
+    const position = entry.position ?? (filePosition ? filePosition.offset : undefined);
+    const start: TurnStart | null = position === undefined ? null
+      : { position, ...(filePosition ? { file: filePosition.file } : {}), ...(entry.state !== undefined ? { state: entry.state } : {}),
         timeline: { parser: { ...before, transcript: { committed: [], active: null } }, lastBoundaryMessageId: boundaryBefore, lastAt: at } satisfies CarriedState };
     for (let one = 0; one < held; one += 1) this.turnStarts.push(start);
   }
@@ -910,7 +1207,10 @@ class RecordTimeline implements SessionTimeline {
     const cut = open >= 0 && last - open <= DRAIN_HOLD_TURNS ? open : Math.max(0, last);
     const turns = committed.slice(0, cut);
     if (turns.length) {
-      for (const turn of turns) collectOwnerIds(turn.items, this.prunedOwners, (image) => this.imageOrigins.delete(image));
+      for (const turn of turns) {
+        collectOwnerIds(turn.items, this.prunedOwners, (image) => this.imageOrigins.delete(image));
+        forgetToolOutputs(turn.items, this.outputOrigins);
+      }
       this.retainedFrom += turns.length;
       this.parser.restoreState({ ...state, transcript: { ...state.transcript, committed: committed.slice(cut) } });
       this.parser.setTurnIndexBase(this.retainedFrom);
@@ -999,12 +1299,21 @@ class RecordTimeline implements SessionTimeline {
     this.dirtySettlements.add(settlement.itemId);
   }
 
+  private resetPrimaryJournal(): void {
+    if (this.source.locator.harness !== 'gugu') return;
+    this.deps.display?.journal?.reset();
+    this.journalTurns.clear();
+  }
+
   private reset(reason: Extract<RecordResetReason, 'source_replaced' | 'source_unreadable'>): void {
     if (this.disposed) return;
     this.epochValue = this.newEpoch();
     this.lastResetReason = reason;
     this.seq = 0;
     this.parser = new AcpTranscriptParser({ sessionId: this.deps.sessionId });
+    this.storedNativeItems.clear();
+    this.storedTurns.clear();
+    this.storedNativeTurns.clear();
     this.seenKeys = new Set();
     this.published = new Map();
     this.publishedSteps = new Map();
@@ -1021,10 +1330,16 @@ class RecordTimeline implements SessionTimeline {
     this.recentActionEntries = new Map();
     this.recentActionSeen = new Set();
     this.imageOrigins = new Map();
+    this.outputOrigins = new Map();
     this.archivedImages = new Map();
     this.retainedFrom = 0;
     this.turnStarts = [];
+    this.heldRows = new Set();
     this.prunedOwners = new Set();
+    this.displayRevisions.clear();
+    this.displayJournalTurns = null;
+    this.joinedNativeTurns = false;
+    this.resetPrimaryJournal();
     this.resets += 1;
     this.needsPublish = true;
     // 不当场发：源紧接着就会把重读的内容送进来，那时快照才是完整的。
@@ -1091,6 +1406,7 @@ class RecordTimeline implements SessionTimeline {
 
   /** The record's turns with the journal's, before the runtime's turn in progress takes its place; `base`: the first record seq. */
   private recordedTurns(): { turns: TranscriptTurn[]; base: number } {
+    if (this.displayJournalTurns) return { turns: [...this.displayJournalTurns], base: this.displayJournalTurns[0]?.seq ?? 0 };
     const active = this.parser.activeTurn;
     const folded = this.recordTurns(active ? [...this.parser.history, active] : [...this.parser.history]);
     const journal = [...this.journalTurns.values()];
@@ -1117,8 +1433,8 @@ class RecordTimeline implements SessionTimeline {
   }
 
   /** The record's turns with what only the host knows of them: how a turn ended, and what its person sent. */
-  private recordTurns(turns: TranscriptTurn[]): TranscriptTurn[] {
-    return this.sent.restore(this.withHostEnds(turns));
+  private recordTurns(turns: TranscriptTurn[], projected?: (source: TranscriptTurn, shown: TranscriptTurn) => void): TranscriptTurn[] {
+    return this.sent.restore(this.withHostEnds(turns), projected);
   }
 
   private withHostEnds(turns: TranscriptTurn[]): TranscriptTurn[] {
@@ -1157,11 +1473,7 @@ class RecordTimeline implements SessionTimeline {
       this.published.set(id, entry);
       this.removed.delete(id);
     }
-    for (const id of gone) {
-      // 轮消失只可能来自分叉/回滚：得显式告诉手机把它抹掉，否则它会永远挂在那儿。
-      this.published.delete(id);
-      this.removed.set(id, nextSeq);
-    }
+    this.removePublishedTurns(gone, turns[0]?.seq ?? 0, nextSeq);
     for (const [id, entry] of stagedSteps) this.publishedSteps.set(id, entry);
     for (const id of settledSubagents) this.publishedSteps.delete(id);
     for (const id of this.dirtySettlements) this.settlementSeq.set(id, nextSeq);
@@ -1174,6 +1486,15 @@ class RecordTimeline implements SessionTimeline {
     this.needsPublish = false;
 
     for (const subscriber of [...this.subscribers]) this.deliver(subscriber);
+  }
+
+  private removePublishedTurns(ids: readonly string[], first: number, nextSeq: number): void {
+    for (const id of ids) {
+      const evicted = this.deps.display && this.published.get(id)!.turn.seq < first;
+      this.published.delete(id);
+      // A turn aged out of this window still exists. Actual rollbacks must tell phone clients to remove it.
+      if (!evicted) this.removed.set(id, nextSeq);
+    }
   }
 
   /** A side channel (queue, live reply, terminals, the runtime's reading) changed since the last publish. */
@@ -1276,7 +1597,7 @@ class RecordTimeline implements SessionTimeline {
 
   private batchAfter(seq: number, terminalPatch: boolean): TimelineBatch {
     const turns: TurnPatch[] = [];
-    for (const entry of this.published.values()) {
+    for (const entry of [...this.published.values(), ...this.displayRevisions.values()]) {
       if (entry.touchedSeq <= seq) continue;
       const { items: _items, ...meta } = entry.turn;
       const itemIds = entry.turn.items.map((item) => item.id);
@@ -1332,6 +1653,11 @@ class RecordTimeline implements SessionTimeline {
     for (const { id } of entries) if (!keepIds.has(id)) this.recentActionEntries.delete(id);
     return { recentActions: recent.map((entry) => entry.name), lastActionAt: latest?.at ?? null };
   }
+}
+
+/** Native questions are registered by provider call ID; other settlements use the item ID. */
+function settlementItemId(item: TranscriptItem): string {
+  return 'toolCallId' in item ? item.toolCallId : item.id;
 }
 
 /** The tool calls a turn's items show as actions (`recentActionName`), nested ones included. */
@@ -1426,8 +1752,145 @@ function toolNameIn(items: readonly TranscriptItem[], toolCallId: string): strin
   return null;
 }
 
+// A historical update is folded outside the live timeline; save its source locations using the same projection as a normal turn.
+export function projectLateToolImages(row: DisplayTurn, entry: RecordEntry): DisplayTurn {
+  if (!entry.event || !entry.imageOrigins) return row;
+  const origins = new Map<string, RecordImageRef>();
+  keepRecordImageOrigins(origins, entry.imageOrigins, entry.event);
+  if (!origins.size) return row;
+  const stored = new Map(row.images.map(({ itemId, refs }) => [itemId, refs]));
+  const images: Array<[string, (RecordImageRef | null)[]]> = [];
+  const items = projectRecordImages(row.turn.items, true, origins, stored, images);
+  return { ...row, turn: items ? { ...row.turn, items } : row.turn, images: images.map(([itemId, refs]) => ({ itemId, refs })) };
+}
+
+/** A historical update's large output stays in the record, as in a settled turn of the live timeline. */
+export function projectLateToolOutputs(row: DisplayTurn, entry: RecordEntry): DisplayTurn {
+  const origins = new Map<string, ToolOutputRecord>();
+  if (entry.event) keepToolOutputOrigin(origins, entry.outputOrigin, entry.event);
+  const items = projectToolOutputs(row.turn.items, origins);
+  return items ? { ...row, turn: { ...row.turn, items } } : row;
+}
+
+function keepToolOutputOrigin(into: Map<string, ToolOutputRecord>, origin: ToolOutputRecord | undefined, event: NormalizedEvent): void {
+  if (event.kind !== 'tool_update') return;
+  if (origin) into.set(event.toolCallId, origin);
+  else if (event.outputText !== undefined || event.rawOutput !== undefined) into.delete(event.toolCallId);
+}
+
+function forgetToolOutputs(items: readonly TranscriptItem[], origins: Map<string, ToolOutputRecord>): void {
+  for (const item of items) {
+    if ('toolCallId' in item) origins.delete(item.toolCallId);
+    const children = (item as { children?: readonly TranscriptItem[] }).children;
+    if (children) forgetToolOutputs(children, origins);
+  }
+}
+
+type OutputFields = {
+  kind: string; status?: string; tool?: string;
+  toolCallId?: string; outputText?: string; rawOutput?: string; outputRecord?: ToolOutputRecord; children?: TranscriptItem[];
+};
+
+/** Tools whose output is drawn only in its own card, which reads it back when opened. */
+const HOLDING_KINDS = new Set(['execute-tool-call', 'read-tool-call', 'search-tool-call', 'web-fetch-tool-call', 'mcp-tool-call', 'unknown-tool-call']);
+/** MCP tools whose small receipt (a file, a video, an opened page) is read from the output without opening the card. */
+const RECEIPT_TOOLS = new Set(['transcribe_audio', 'generate_video', 'open_in_tab']);
+
+/** A failed call's output is its reason line; subagents, plans and patches read their output where they are drawn. */
+function holdsOutputs(node: OutputFields): boolean {
+  return node.status === 'done' && HOLDING_KINDS.has(node.kind) && !(node.tool !== undefined && RECEIPT_TOOLS.has(node.tool));
+}
+
+/**
+ * Settled tools whose large output the record still has where `origins` says (checked by length, head and tail): the
+ * output leaves the item and `outputRecord` says where it is. An output that came back inline (a later update) is
+ * no longer held. Null when nothing changed.
+ */
+function projectToolOutputs(items: readonly TranscriptItem[], origins: ReadonlyMap<string, ToolOutputRecord>): TranscriptItem[] | null {
+  let changed = false;
+  const next = items.map((item) => {
+    const node = item as unknown as OutputFields;
+    const origin = node.toolCallId === undefined || !holdsOutputs(node) ? undefined : origins.get(node.toolCallId);
+    let out = (heldItem(node, origin) ?? releasedItem(node) ?? item) as unknown as TranscriptItem;
+    const children = node.children ? projectToolOutputs(node.children, origins) : null;
+    if (children) out = { ...out, children } as TranscriptItem;
+    if (out !== item) changed = true;
+    return out;
+  });
+  return changed ? next : null;
+}
+
+/** The item without the outputs `origin` holds, `outputRecord` saying where they are; undefined when it holds none. */
+function heldItem(node: OutputFields, origin: ToolOutputRecord | undefined): OutputFields | undefined {
+  const text = origin?.outputText && matchesHeld(node.outputText, origin.outputText) ? origin.outputText : undefined;
+  const raw = origin?.rawOutput && matchesHeld(node.rawOutput, origin.rawOutput) ? origin.rawOutput : undefined;
+  if (!origin || (!text && !raw)) return undefined;
+  const { outputText, rawOutput, outputRecord: _old, ...rest } = node;
+  return {
+    ...rest, ...(text || outputText === undefined ? {} : { outputText }), ...(raw || rawOutput === undefined ? {} : { rawOutput }),
+    outputRecord: { start: origin.start, bytes: origin.bytes, ...(text ? { outputText: text } : {}), ...(raw ? { rawOutput: raw } : {}) },
+  };
+}
+
+/** The item with a held output that came back inline no longer held; undefined when none did. */
+function releasedItem(node: OutputFields): OutputFields | undefined {
+  const held = node.outputRecord;
+  const backText = Boolean(held?.outputText) && node.outputText !== undefined;
+  const backRaw = Boolean(held?.rawOutput) && node.rawOutput !== undefined;
+  if (!held || (!backText && !backRaw)) return undefined;
+  const { outputRecord: _held, ...rest } = node;
+  const { outputText, rawOutput, ...where } = held;
+  const keepText = backText ? undefined : outputText, keepRaw = backRaw ? undefined : rawOutput;
+  if (!keepText && !keepRaw) return rest;
+  return { ...rest, outputRecord: { ...where, ...(keepText ? { outputText: keepText } : {}), ...(keepRaw ? { rawOutput: keepRaw } : {}) } };
+}
+
+function keepRecordImageOrigins(into: Map<string, RecordImageRef>, origins: RecordEntry['imageOrigins'], event: NormalizedEvent): void {
+  if (!origins || event.kind !== 'tool_update') return;
+  event.images?.forEach((image, index) => {
+    const origin = origins.at(index);
+    if (origin) into.set(image.data, origin);
+  });
+}
+
+function projectRecordImages(items: readonly TranscriptItem[], strip: boolean, origins: ReadonlyMap<string, RecordImageRef>,
+  stored: ReadonlyMap<string, readonly (RecordImageRef | null)[]>, images: Array<[string, (RecordImageRef | null)[]]>): TranscriptItem[] | null {
+  let changed = false;
+  const next: TranscriptItem[] = [];
+  for (const item of items) {
+    const node = item as unknown as { id: string; images?: ToolImage[]; imageRefs?: ToolImageRef[]; children?: TranscriptItem[] };
+    let out = item;
+    const shown = node.images;
+    if (shown?.length) {
+      // 装回来时还是活轮里的原图,位置随上一代存档带着(`archivedImages`),核对过正文才认。
+      const refs = shown.map((image, index) => [origins.get(image.data), stored.get(node.id)?.[index]]
+        .find((ref) => ref != null && sameImage(ref, image.data)) ?? null);
+      if (refs.every((ref): ref is RecordImageRef => ref !== null)) {
+        images.push([node.id, refs]);
+        if (strip) {
+          const { images: _images, ...rest } = node;
+          out = { ...rest, imageRefs: shown.map(({ mimeType }, index) => ({ mimeType, chars: refs[index].chars })) } as unknown as TranscriptItem;
+        }
+      } else if (shown.some(image => readElidedPicture(image.data))) {
+        images.push([node.id, refs]);
+      }
+    } else if (node.imageRefs?.length) {
+      const refs = stored.get(node.id);
+      if (refs) images.push([node.id, [...refs]]);
+    }
+    const children = node.children ? projectRecordImages(node.children, strip, origins, stored, images) : null;
+    if (children) out = { ...out, children } as TranscriptItem;
+    if (out !== item) changed = true;
+    next.push(out);
+  }
+  return changed ? next : null;
+}
+
 /** 记下的位置说的就是这张图:字数、首尾都对得上。 */
 function sameImage(ref: RecordImageRef, data: string): boolean {
+  const elided = readElidedPicture(data);
+  if (elided) return ref.start === elided.start && ref.chars === elided.chars && ref.bytes === elided.bytes
+    && ref.head === elided.head && ref.tail === elided.tail;
   return ref.chars === data.length && data.startsWith(ref.head) && data.endsWith(ref.tail);
 }
 
@@ -1449,12 +1912,15 @@ function outcomeOf(boundary: RecordBoundary): TranscriptTurnOutcome {
 }
 
 /** The ids an event folds into: the same fields `findEntityOwner` and the tool lookups read. */
-function eventOwnerIds(event: NormalizedEvent): string[] {
+export function eventOwnerIds(event: NormalizedEvent): string[] {
   const ids: string[] = [];
   const one = event as { kind: string; messageId?: string | null; toolCallId?: string; parentToolCallId?: string | null; planId?: string };
   if ((one.kind === 'message' || one.kind === 'thinking') && one.messageId) ids.push(`message:${one.messageId}`);
   if (one.toolCallId) ids.push(`tool:${one.toolCallId}`);
   if (one.parentToolCallId) ids.push(`tool:${one.parentToolCallId}`);
+  const child = event as { subagentSessionId?: string; agentId?: string };
+  if (child.subagentSessionId) ids.push(`agent:${child.subagentSessionId}`);
+  if (child.agentId) ids.push(`agent:${child.agentId}`);
   if (one.kind === 'plan' || one.kind === 'plan_remove') ids.push(`plan:${one.planId ?? SESSION_PLAN_ID}`);
   return ids;
 }

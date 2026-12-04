@@ -5,6 +5,10 @@ import { join } from 'node:path';
 import { openFixture } from '@tooling/utils/db';
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AppDb } from '@main/db/client';
+import { HOST_PROMPT_HASH, nativePromptDigest } from '@gugu/session-core/acp/native-prompt';
+import type { TranscriptTurn } from '@gugu/session-core/acp/client';
+import { nativePromptSearchPrefix } from './native-prompt-receipt-keys';
+import { keepNativePromptReceipts } from './native-prompt-receipts';
 import type { RemovedSessionIdentity } from '@gugu/core/shared/sessionArchival';
 
 /**
@@ -34,6 +38,7 @@ vi.mock('./session-life', async importOriginal => ({
   sessionLife: () => ({ interrupt: vi.fn(async () => undefined), restore: vi.fn() }),
 }));
 vi.mock('./sendMessage', () => ({ drainSessionMessageOutbox: vi.fn(async () => undefined) }));
+vi.mock('../session-timeline/live-feed', () => ({ attachInteractive: vi.fn() }));
 vi.mock('@main/core/projects/project-manager', () => ({ projectManager: { getProject: () => undefined } }));
 vi.mock('@main/core/session-import/host-source', () => ({ hasLocalSessionSource: () => false }));
 vi.mock('@main/core/sessions/session-workspace-manager', () => ({
@@ -134,8 +139,20 @@ describe('permanentlyDeleteSessions', () => {
     identityHost.history.gone = ['agent-before'];
     fixture.sqlite.prepare(`INSERT INTO workspaces (id, type) VALUES ('ws-own', 'local')`).run();
     fixture.sqlite.prepare(`INSERT INTO kv (key, value, updated_at) VALUES ('session-archival-refusal:gone:m1', 'agent_archived', 0)`).run();
+    const digest = nativePromptDigest('Recorded input');
+    const turn: TranscriptTurn = { id: 'turn', seq: 0, initiator: 'user', items: [
+      { kind: 'message', role: 'user', id: 'message', seq: 0, text: 'Host original', _meta: { [HOST_PROMPT_HASH]: digest } },
+    ] };
+    keepNativePromptReceipts('gone', turn);
+    keepNativePromptReceipts('gone-other', turn);
+    const pending = nativePromptSearchPrefix('gone');
+    expect(kvKeys(pending)).toEqual([pending + digest]);
     const journal = put(join(mocks.userData, 'session-journal', 'gone.jsonl'));
     const timeline = put(join(mocks.userData, 'session-timeline-archive', 'gone.json'));
+    const display = join(mocks.userData, 'session-display', 'gone');
+    put(join(display, 'directory.sqlite'));
+    put(join(display, 'segment-1.jsonl'));
+    const otherDisplay = put(join(mocks.userData, 'session-display', 'other', 'directory.sqlite'));
     const managed = [
       put(join(mocks.managedRoot, 'projects', '-repo', `${provider}.jsonl`)),
       put(join(mocks.managedRoot, 'projects', '-repo', provider, 'subagents', 'a.jsonl')),
@@ -152,22 +169,28 @@ describe('permanentlyDeleteSessions', () => {
     expect(identityHost.archive).not.toHaveBeenCalled();
     expect(exists('gone')).toBe(false);
     expect(kvKeys('session-archival')).toEqual([]);
+    expect(kvKeys(pending)).toEqual([]);
+    expect(kvKeys(nativePromptSearchPrefix('gone-other'))).toEqual([nativePromptSearchPrefix('gone-other') + digest]);
     expect(fixture.sqlite.prepare("SELECT id FROM workspaces WHERE id = 'ws-own'").get()).toBeUndefined();
-    for (const file of [journal, timeline, ...managed]) expect(existsSync(file), file).toBe(false);
+    for (const file of [journal, timeline, display, ...managed]) expect(existsSync(file), file).toBe(false);
     expect(existsSync(otherSession)).toBe(true);
+    expect(existsSync(otherDisplay)).toBe(true);
     expect(existsSync(usersOwn)).toBe(true);
     expect(sessionEvents._emit).toHaveBeenCalledWith('session:deleted', 'gone');
     // Survives a restart: the tombstone is a row, not process memory.
     expect(kvKeys('fork-capture-tombstone:').sort()).toEqual([`fork-capture-tombstone:${provider}`, 'fork-capture-tombstone:gone']);
-    // Idempotent: asking again (a retried batch) reports it deleted, and touches the cloud no more.
+    // A retry can remove files left behind after the row was deleted, without asking the cloud again.
+    put(join(display, 'directory.sqlite'));
     identityHost.purgeHistory.mockClear();
     expect(await permanentlyDeleteSessions([{ projectId: 'p1', sessionId: 'gone' }])).toEqual({ deleted: [{ projectId: 'p1', sessionId: 'gone' }], unreached: [], failed: [] });
+    expect(existsSync(display)).toBe(false);
     expect(identityHost.purgeHistory).not.toHaveBeenCalled();
   });
 
   it('changes nothing locally when the cloud does not confirm, and the row can be deleted on retry', async () => {
     insertSession('stays', { removed: 'agent-x' });
     const journal = put(join(mocks.userData, 'session-journal', 'stays.jsonl'));
+    const display = put(join(mocks.userData, 'session-display', 'stays', 'directory.sqlite'));
     identityHost.purgeHistory.mockRejectedValueOnce(new Error('Removing the history needs a connection'));
     const outcome = await permanentlyDeleteSessions([{ projectId: 'p1', sessionId: 'stays' }]);
     expect(outcome.deleted).toEqual([]);
@@ -179,6 +202,7 @@ describe('permanentlyDeleteSessions', () => {
     });
     expect(exists('stays')).toBe(true);
     expect(existsSync(journal)).toBe(true);
+    expect(existsSync(display)).toBe(true);
     expect(sessionEvents._emit).not.toHaveBeenCalledWith('session:deleted', 'stays');
     // A receipt that leaves an identity out is not a receipt for this row either.
     identityHost.purgeHistory.mockResolvedValueOnce([]);
@@ -186,6 +210,7 @@ describe('permanentlyDeleteSessions', () => {
     expect(exists('stays')).toBe(true);
     expect((await permanentlyDeleteSessions([{ projectId: 'p1', sessionId: 'stays' }])).deleted).toHaveLength(1);
     expect(exists('stays')).toBe(false);
+    expect(existsSync(display)).toBe(false);
   });
 
   it('removes a still-present identity first (archive_user(true) path), then purges it', async () => {

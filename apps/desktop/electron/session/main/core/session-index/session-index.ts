@@ -6,17 +6,25 @@ import { sqlite } from '@main/db/client';
 import { resolveDatabasePath } from '@main/db/path';
 import { desktopWorkerPath } from '@main/worker-manifest';
 import { log } from '@main/lib/logger';
+import type { DisplayRepairPosition } from '../session-timeline/display-repair';
+import { nativePromptSearchPrefix } from '../sessions/native-prompt-receipt-keys';
 import { readIndexState, sessionIndexPath, type TurnRow } from './store';
-import type { IndexCommand, IndexReply, IndexSource } from './worker';
+import type { IndexCommand, IndexPreparation, IndexReply, IndexSource } from './worker';
 
 type IndexResult = Extract<IndexReply, { result: string }>['result'];
-type Waiter = { resolve: (result: IndexResult) => void; reject: (error: Error) => void };
+type Waiter = {
+  resolve: (result: IndexResult) => void;
+  reject: (error: Error) => void;
+  promise: Promise<IndexResult>;
+  display?: IndexSource & { sessionId: string };
+};
 let worker: Worker | undefined;
 let reader: Database.Database | undefined;
 let indexReady = false;
 let nextId = 0;
 const waiters = new Map<number, Waiter>();
 const followers = new Set<() => void>();
+const refreshingReceipts = new Map<string, Promise<void>>();
 
 function startWorker(): Worker {
   const own = new Worker(desktopWorkerPath('session-index'), { workerData: { database: resolveDatabasePath() }, name: 'session-index' });
@@ -29,6 +37,10 @@ function startWorker(): Worker {
   own.on('message', (reply: IndexReply) => {
     const waiter = waiters.get(reply.id);
     if (!waiter) return;
+    if ('prepare' in reply) {
+      void prepareIndexDisplay(own, reply.id, waiter, reply.repair);
+      return;
+    }
     waiters.delete(reply.id);
     if ('error' in reply) waiter.reject(Object.assign(new Error(reply.error), { name: reply.name }));
     else {
@@ -42,14 +54,39 @@ function startWorker(): Worker {
   return own;
 }
 
-async function run(command: IndexCommand): Promise<IndexResult> {
+async function prepareIndexDisplay(own: Worker, id: number, waiter: Waiter, repair?: DisplayRepairPosition): Promise<void> {
+  let reply: IndexPreparation;
+  try {
+    if (!waiter.display) throw new Error('Search worker requested preparation outside a record read');
+    const { prepareSessionDisplayForIndex } = await import('../session-timeline/record-timeline');
+    const ready = await prepareSessionDisplayForIndex(waiter.display, repair);
+    reply = { id, prepared: ready && { userData: ready.userData } };
+  } catch (error) {
+    reply = { id, error: error instanceof Error ? error.message : String(error), name: error instanceof Error ? error.name : 'Error' };
+  }
+  if (own !== worker || waiters.get(id) !== waiter) return;
+  try { own.postMessage(reply); }
+  catch (error) {
+    waiters.delete(id);
+    waiter.reject(error instanceof Error ? error : new Error(String(error)));
+  }
+}
+
+async function run(command: IndexCommand, display?: Waiter['display']): Promise<IndexResult> {
   const own = worker ??= startWorker();
   const id = ++nextId;
-  return new Promise((resolve, reject) => {
-    waiters.set(id, { resolve, reject });
-    try { own.postMessage({ id, command }); }
-    catch (error) { waiters.delete(id); reject(error); }
-  });
+  const waiter = Promise.withResolvers<IndexResult>();
+  waiters.set(id, { ...waiter, display });
+  try { own.postMessage({ id, command }); }
+  catch (error) { waiters.delete(id); waiter.reject(error); }
+  return waiter.promise;
+}
+
+/** Display readers finish in the worker before its request settles. */
+export async function waitForSessionIndexDisplayReaders(sessionId?: string): Promise<void> {
+  const running = [...waiters.values()].filter(one => one.display && (sessionId === undefined || one.display.sessionId === sessionId));
+  const refreshes = sessionId === undefined ? [...refreshingReceipts.values()] : [refreshingReceipts.get(sessionId)];
+  await Promise.allSettled([...running.map(one => one.promise), ...refreshes]);
 }
 
 function readIndex(): Database.Database | undefined {
@@ -89,7 +126,7 @@ export function sessionIndexDue(sessionId: string, now: number): boolean {
   const index = readIndex();
   if (!index) return !sessionIndexed(sessionId);
   const state = readIndexState(index, sessionId);
-  return !state || (state.retry_at !== null && state.retry_at <= now);
+  return !state || pendingReceipts(sessionId, 1).length > 0 || (state.retry_at !== null && state.retry_at <= now);
 }
 
 export function indexedTurnCount(sessionId: string): number {
@@ -101,8 +138,48 @@ export function lastIndexedTurn(sessionId: string): TurnRow | null {
     WHERE session_id = ? ORDER BY started_at IS NULL, started_at DESC LIMIT 1`).get(sessionId) as TurnRow | undefined ?? null;
 }
 
-export function indexSessionRecord(sessionId: string, source: IndexSource, options?: { backfill?: boolean; force?: boolean; respectRetry?: boolean }): Promise<IndexResult> {
-  return run({ kind: 'read', sessionId, source, ...options });
+export async function indexSessionRecord(sessionId: string, source: IndexSource, options?: { backfill?: boolean; force?: boolean; respectRetry?: boolean }): Promise<IndexResult> {
+  if (!source.locator && !source.journal) return 'unchanged';
+  if (sessionIndexed(sessionId)) await flushIndexReceipts(sessionId, source);
+  const result = await run({ kind: 'read', sessionId, ...options }, { sessionId, ...source });
+  if (result === 'indexed') await flushIndexReceipts(sessionId, source);
+  return result;
+}
+
+export async function refreshSessionIndexReceipts(sessionId: string): Promise<void> {
+  if (!indexReady || !sessionIndexed(sessionId)) return;
+  const { indexSource, locateRow, readSessionRow } = await import('../session-timeline/session-rows');
+  const row = readSessionRow(sessionId, { includeArchived: true });
+  if (row) await flushIndexReceipts(sessionId, indexSource(row, locateRow(row)));
+}
+
+function pendingReceipts(sessionId: string, limit: number): { key: string; value: string }[] {
+  const from = nativePromptSearchPrefix(sessionId);
+  return sqlite.prepare<[string, string, number], { key: string; value: string }>(
+    'SELECT key, value FROM kv WHERE key >= ? AND key < ? ORDER BY key LIMIT ?',
+  ).all(from, from.slice(0, -1) + ';', limit);
+}
+
+function flushIndexReceipts(sessionId: string, source: IndexSource): Promise<void> {
+  const prior = refreshingReceipts.get(sessionId);
+  if (prior) return prior;
+  if (!source.locator && !source.journal) return Promise.resolve();
+  const flush = (async () => {
+    const prefix = nativePromptSearchPrefix(sessionId);
+    const clear = sqlite.prepare<[string, string]>('DELETE FROM kv WHERE key = ? AND value = ?');
+    for (;;) {
+      const pending = pendingReceipts(sessionId, 20);
+      if (!pending.length) return;
+      const receipts = pending.map(({ key }) => key.slice(prefix.length));
+      const result = await run({ kind: 'read', sessionId, receipts }, { sessionId, ...source });
+      if (result !== 'indexed') return;
+      sqlite.transaction(() => {
+        for (const { key, value } of pending) clear.run(key, value);
+      })();
+    }
+  })().finally(() => refreshingReceipts.delete(sessionId));
+  refreshingReceipts.set(sessionId, flush);
+  return flush;
 }
 
 const FLUSH_MS = 500;
