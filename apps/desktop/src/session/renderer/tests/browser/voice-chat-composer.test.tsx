@@ -18,6 +18,8 @@ vi.mock('@/lib/voice/microphone', () => ({ captureMicrophone: async (_signal: Ab
 } }))
 vi.mock('@/lib/voice/voice-journal', () => ({ openVoiceJournal: async () => ({ save: async () => {}, remove: async () => {}, clear: async () => {} }) }))
 let root: Root | undefined, host: HTMLDivElement | undefined
+/** 0.3 s at speech level. Quiet alone is never transcribed (`realtime-transcription`), so a spoken frame is not zeros. */
+const speech = () => new Uint8Array(14400).fill(0x22)
 class FakeSocket implements VoiceSocket {
   readyState = 1
   onopen: ((event: Event) => void) | null = null
@@ -36,8 +38,8 @@ class FakeSocket implements VoiceSocket {
   close() { this.readyState = 3 }
 }
 afterEach(() => { root?.unmount(); host?.remove(); capture.audio = null; capture.failed = undefined; vi.clearAllMocks() })
-it('voice Send waits for the tail and uses the host callback from the finalized draft render', async () => {
-  const sent = vi.fn(), socket = new FakeSocket(), dispose = vi.fn()
+/** A host like the real ones: Send is enabled only by a non-empty draft. */
+function mountDraftHost(socket: FakeSocket, dispose: () => void, sent: (draft: string) => void) {
   function Host() {
     const [draft, setDraft] = useState('')
     return <VoiceChatComposer createVoiceAccess={() => ({ connect: async () => ({ socket, release: vi.fn() }), dispose })}
@@ -46,15 +48,32 @@ it('voice Send waits for the tail and uses the host callback from the finalized 
   host = document.body.appendChild(document.createElement('div')); host.style.width = '768px'
   root = createRoot(host)
   root.render(<SessionLocalizationProvider><Host /></SessionLocalizationProvider>)
+}
+it('voice Send waits for the tail and uses the host callback from the finalized draft render', async () => {
+  const sent = vi.fn(), socket = new FakeSocket(), dispose = vi.fn()
+  mountDraftHost(socket, dispose, sent)
   await until('microphone control', () => !!host!.querySelector('[data-voice-microphone]'))
-  host.querySelector<HTMLButtonElement>('[data-voice-microphone]')!.click()
+  host!.querySelector<HTMLButtonElement>('[data-voice-microphone]')!.click()
   await until('capturing', () => !!capture.audio)
-  capture.audio!(new Uint8Array(14400), .5)
-  host.querySelector<HTMLButtonElement>('[data-slot="composer-voice-row"] button:last-child')!.click()
+  capture.audio!(speech(), .5)
+  host!.querySelector<HTMLButtonElement>('[data-slot="composer-voice-row"] button:last-child')!.click()
   await until('final voice message sent', () => sent.mock.calls.length === 1)
   expect(sent).toHaveBeenCalledExactlyOnceWith('最后一句')
   expect(capture.stop).toHaveBeenCalledOnce(); expect(dispose).toHaveBeenCalledOnce()
   expect(socket.sent).toContain('input_audio_buffer.commit')
+})
+it('a recording with no speech in it sends nothing and gives the composer back', async () => {
+  const sent = vi.fn(), socket = new FakeSocket(), dispose = vi.fn()
+  mountDraftHost(socket, dispose, sent)
+  await until('microphone control', () => !!host!.querySelector('[data-voice-microphone]'))
+  host!.querySelector<HTMLButtonElement>('[data-voice-microphone]')!.click()
+  await until('capturing', () => !!capture.audio)
+  capture.audio!(new Uint8Array(14400), .5)
+  host!.querySelector<HTMLButtonElement>('[data-slot="composer-voice-row"] button:last-child')!.click()
+  await until('the recording ended', () => dispose.mock.calls.length === 1)
+  await until('the composer is back', () => !host!.querySelector('[data-slot="composer-voice-row"]') && !!host!.querySelector('[data-voice-microphone]'))
+  expect(socket.sent).not.toContain('input_audio_buffer.commit')
+  expect(sent).not.toHaveBeenCalled()
 })
 it('ignores cancelled microphone frames and failures after a new recording starts', async () => {
   const dispose = vi.fn()
@@ -74,7 +93,7 @@ it('ignores cancelled microphone frames and failures after a new recording start
   await until('cancel restored the composer', () => !!start() && !start()!.disabled)
   start()!.click()
   await until('new microphone capture', () => !!capture.failed && capture.failed !== failed)
-  audio(new Uint8Array(14400), .9)
+  audio(speech(), .9)
   failed()
   await new Promise(requestAnimationFrame)
   await new Promise(requestAnimationFrame)

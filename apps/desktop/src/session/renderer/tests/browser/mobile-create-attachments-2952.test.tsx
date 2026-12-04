@@ -173,7 +173,8 @@ it.each(voiceSurfaces)('voice entry on the $name sends the finalized recording a
   expect(microphone!.querySelector('svg')!.getBoundingClientRect().right).toBeLessThanOrEqual(sendButton.querySelector('svg')!.getBoundingClientRect().left)
   await page.elementLocator(microphone!).click()
   await until('the microphone is capturing inside the creation composer', () => fixture.capture.mock.calls.length === 1)
-  fixture.capture.mock.calls[0]![1](new Uint8Array(14400), .5)
+  // 0.3 s at speech level: quiet alone is never transcribed (`realtime-transcription`).
+  fixture.capture.mock.calls[0]![1](new Uint8Array(14400).fill(0x22), .5)
   const recording = page.elementLocator(surface.querySelector('[data-slot="composer-voice-row"]')!)
   await recording.getByRole('button', { name: '发送消息' }).click()
   await until('the first prompt was submitted and accepted', () => fixture.created.mock.calls.length === 1)
