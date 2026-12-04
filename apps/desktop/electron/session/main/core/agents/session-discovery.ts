@@ -444,11 +444,10 @@ async function loadDesktopDiscoveryDeps(): Promise<SessionDiscoveryDeps> {
      */
     getModelCatalog: async (id, options) => {
       const { getHarnessModelCatalog } = await import('./harness-model-catalog')
-      return getHarnessModelCatalog(id, {
-        leg: options.leg,
-        harnessVersion: options.harnessVersion ?? null,
-        ...(options.force ? { force: true } : {}),
-      })
+      const catalog = await getHarnessModelCatalog(id, options)
+      if (id !== 'codex') return catalog
+      const { readCodexSubscriptionCatalogs } = await import('./codex-subscription-catalog')
+      return { ...catalog, subscriptionGroups: (await readCodexSubscriptionCatalogs(options, true)).groups }
     },
     getPlatformCatalog: readPlatformCatalog,
     getCustomModels: async () => (await import('./custom-models')).listCustomModels(),

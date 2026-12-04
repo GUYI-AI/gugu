@@ -34,7 +34,7 @@ import {
 import { useSessionMessages } from '@renderer/localization/use-session-messages'
 import { useLibraryHost } from '@renderer/features/library/library-host'
 import { remoteHostsStore } from '@renderer/features/remote-hosts/remote-hosts-store'
-import { forceRefreshHarnessModelCatalog } from '@renderer/lib/stores/use-harness-model-catalog'
+import { forceRefreshHarnessModelCatalog, removeSubscriptionFromModelCatalog } from '@renderer/lib/stores/use-harness-model-catalog'
 import { harnessModelCredential } from '@renderer/lib/stores/agent-replicas'
 import { resolveSignInMethod } from '../agents-page/agent-account'
 import { openShellSettings } from '@renderer/lib/open-shell-settings'
@@ -237,11 +237,12 @@ export function SubscriptionConnections({
             ? await client.selectConnection(command)
             : await client.removeConnection(command)
         if (!result.success) throw new ConnectionActionError(result.error)
+        if (kind === 'remove' && agent.id === 'codex') removeSubscriptionFromModelCatalog(machine, agent.id, id)
       }
       // Commit the connection first. Model refresh failure must not disguise a successful switch.
       refresh()
       setOpen(false)
-      if (kind === 'select' || (connections.state === 'value' && connections.value.some((c) => c.current && c.id === id))) {
+      if (kind === 'select' || (kind === 'remove' && agent.id === 'codex') || (connections.state === 'value' && connections.value.some((c) => c.current && c.id === id))) {
         await forceRefreshHarnessModelCatalog(agent.id, 'acp', machine)
       }
     }
