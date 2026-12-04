@@ -59,9 +59,9 @@ describe('turn outputs on a mounted ChatView', () => {
       await until('cards mount', () => cards().length, (n) => n === 2);
       await untilStable('rows settle', () => {
         const canvas = host.querySelector<HTMLElement>('[data-chat-canvas]');
-        return [canvas?.childElementCount ?? -1, canvas?.offsetHeight ?? -1];
+        return [canvas?.querySelector('[data-chat-rows]')?.childElementCount ?? -1, canvas?.offsetHeight ?? -1];
       });
-      const finalReply = Array.from(host.querySelectorAll<HTMLElement>('[data-chat-canvas] > *')).find((row) =>
+      const finalReply = Array.from(host.querySelectorAll<HTMLElement>('[data-chat-canvas] [data-chat-rows] > *')).find((row) =>
         row.textContent?.includes('汇报做好了')
       );
       expect(finalReply, 'final reply row').toBeDefined();
@@ -116,7 +116,7 @@ describe('turn outputs on a mounted ChatView', () => {
     try {
       state.transcript.activeTurn.set({ ...running, items: running.items.slice(0, -1) });
       await until('running turn renders', canvasText, (text) => text.includes('先把资料整理一下'));
-      await untilStable('running rows settle', () => [host.querySelector('[data-chat-canvas]')?.childElementCount ?? -1, cards()]);
+      await untilStable('running rows settle', () => [host.querySelector('[data-chat-canvas] [data-chat-rows]')?.childElementCount ?? -1, cards()]);
       await page.screenshot({ element: host, path: '__screenshots__/turn-outputs-running.png' });
       expect(cards(), 'cards while the turn is running').toBe(0);
 
