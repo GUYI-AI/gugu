@@ -67,10 +67,12 @@ export function GroupFoldersPage({ chatId, mounts, agents, ownerId, readOnly, on
       </div>
       {mounts.state === 'unknown' && <Unknown className="mt-3 w-[12ch]" />}
       {empty && (
-        <div className="flex flex-col items-center px-3 py-9 text-center" data-testid="group-folders-empty">
-          <Folder size={28} aria-hidden className="mb-3 text-[var(--faint-fg)]" />
+        // Spaced by the column's gap and the glyph's and button's own margins: a margin on a <p> here is zeroed by the
+        // chat transcript's unlayered element reset once that loads.
+        <div className="flex flex-col items-center gap-1.5 px-3 py-9 text-center" data-testid="group-folders-empty">
+          <Folder size={28} aria-hidden className="mb-1.5 text-[var(--faint-fg)]" />
           <p className="text-[length:var(--font-body)] font-medium">{t('group.folders.empty')}</p>
-          <p className="mt-1 mb-3 text-[length:var(--font-caption)] leading-[var(--lh-caption)] text-[var(--muted-fg)]">{t('group.folders.emptyHint')}</p>
+          <p className="text-[length:var(--font-caption)] leading-[var(--lh-caption)] text-[var(--muted-fg)]">{t('group.folders.emptyHint')}</p>
           {addMenu(true)}
         </div>
       )}
@@ -141,7 +143,7 @@ function AddFolderMenu({ localId, busy, centered, onPick }: {
     <DropdownMenu.Root>
       <DropdownMenu.Trigger data-testid="group-folder-add" disabled={busy}
         render={<Button variant="ghost" size="sm" className={centered
-          ? 'bg-[var(--muted)] text-[var(--fg)]'
+          ? 'mt-3 bg-[var(--muted)] text-[var(--fg)]'
           : 'min-h-7 gap-1 px-2 text-[length:var(--font-caption)] leading-[var(--lh-caption)] text-[var(--muted-fg)] max-[719px]:min-h-7'}>
           <Plus size={14} aria-hidden />{t('group.folders.add')}
         </Button>} />

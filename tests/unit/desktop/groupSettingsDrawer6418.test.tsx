@@ -534,6 +534,10 @@ describe('Devices and folders in group settings', () => {
     const glyph = q('[data-testid="group-folders-empty"] svg')
     expect([glyph?.getAttribute('width'), glyph?.getAttribute('class')]).toEqual(['28', expect.stringContaining('text-[var(--faint-fg)]')])
     expect(q('[data-testid="group-folder-add"] svg')?.getAttribute('width')).toBe('14')
+    // Hint to button 6 + 12 = 18px, on the column's gap and the button: a <p>'s margin is reset away (see the page).
+    expect(q('[data-testid="group-folders-empty"]')?.className).toContain('gap-1.5')
+    expect(q('[data-testid="group-folder-add"]')?.className).toContain('mt-3')
+    expect([...document.querySelectorAll('[data-testid="group-folders-empty"] p')].map(p => p.className).join(' ')).not.toMatch(/\bm[tb]-/)
   })
 
   it('shares the device list, disables offline machines, and adds through the selected remote folder picker', async () => {
