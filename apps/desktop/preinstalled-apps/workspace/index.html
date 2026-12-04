@@ -94,6 +94,16 @@
       <div class="dialog-actions"><button id="move-cancel" type="button"></button></div>
     </div>
   </div>
+  <!-- 「文件夹规则」: the chat folder's rules as their text; whoever may change them saves the whole text. -->
+  <div id="rules-dialog" class="dialog" role="dialog" aria-modal="true" aria-labelledby="rules-title" hidden>
+    <div class="dialog-box rules-box card">
+      <h2 id="rules-title" class="dialog-title"></h2>
+      <p id="rules-hint" class="status rules-hint"></p>
+      <textarea id="rules-text" class="rules-text" spellcheck="false" autocapitalize="off" autocomplete="off"></textarea>
+      <p id="rules-error" class="banner rules-error" data-tone="error" role="status" hidden></p>
+      <div class="dialog-actions"><button id="rules-cancel" type="button"></button><button id="rules-save" class="primary" type="button"></button></div>
+    </div>
+  </div>
   <!-- After an upload: a name that was already in the folder — both kept, or the old one replaced. -->
   <div id="conflicts" class="dialog" role="dialog" aria-modal="true" hidden>
     <div class="dialog-box card">

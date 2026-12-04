@@ -564,6 +564,7 @@ export default {
       "signIn": "Your sign-in expired. Sign in and send again.",
       "denied": "You do not have permission to send. Check the conversation permissions before sending again.",
       "busy": "Too many sends. Wait a moment and send again.",
+      "folderRule": "This chat's folder rules do not allow sending this file: {{said}}",
       "chatUnavailable": "The conversation is unavailable. Return to the message list to check it.",
       "timeout": "The send timed out. Try sending again later.",
       "unavailable": "The send did not finish. Try sending again later."

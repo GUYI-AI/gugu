@@ -85,6 +85,10 @@ const gugu = {
       return { ...row }
     }),
     openWith: vi.fn(async () => {}),
+    // 「文件夹规则」: the chat folder's rules as the host answers them; a case sets what is read and how a save ends.
+    rules: vi.fn(async (): Promise<Record<string, unknown>> => ({ chat: 'chat-1', rules: '', revision: 0, updatedAt: null, canEdit: true })),
+    setRules: vi.fn(async (_place: unknown, rules: string, options: { revision?: number }): Promise<Record<string, unknown>> =>
+      ({ chat: 'chat-1', rules, revision: (options.revision ?? 0) + 1, updatedAt: ago(0), canEdit: true })),
     upload: vi.fn(async (): Promise<Entry[]> => []),
     download: vi.fn(async () => true),
   },
@@ -172,6 +176,7 @@ beforeEach(async () => {
   await refreshed()
   for (const banner of document.querySelectorAll<HTMLElement>('.banner')) banner.hidden = true
   $('conflicts').hidden = true
+  $('rules-dialog').hidden = true
   // Each folder read once, as a person who opened them (the first case reads them; later ones find them kept).
   await enter('contracts')
   await enter('y2026')
@@ -581,6 +586,75 @@ describe('workspace file resource drag', () => {
       context.capabilities = capabilities
       filter.value = ''
       filter.dispatchEvent(new Event('input', { bubbles: true }))
+    }
+  })
+})
+
+// 文件夹规则(gugu-supabase 20261205010000):「+」里的「文件夹规则…」打开对话框,读出来的是规则原文;能改的人整份保存(带读到的
+// revision),不能改的人只读;存不进去的规则说第几行第几列,对话框留着;被规则拒的移动,横幅说规则作者写的那句话和第几行。
+describe('文件夹规则', () => {
+  const RULES = 'match "/合同/**" {\n  deny delete : "合同归档后不能删"\n}'
+  const text = () => $('rules-text') as HTMLTextAreaElement
+  const openRules = async () => {
+    $('new-doc').click()
+    await menu.pick('文件夹规则…')
+    await until('the rules read and shown', () => !$('rules-dialog').hidden)
+  }
+
+  test('whoever may change them reads the text and saves the whole of it at the revision read', async () => {
+    gugu.files.rules.mockResolvedValueOnce({ chat: 'chat-1', rules: RULES, revision: 4, updatedAt: ago(30), canEdit: true })
+    await openRules()
+    expect(gugu.files.rules).toHaveBeenLastCalledWith({ chat: 'chat-1' })
+    expect([$('rules-title').textContent, text().value, text().readOnly, $('rules-save').hidden]).toEqual(['文件夹规则', RULES, false, false])
+    text().value = `${RULES}\nmatch "/**" { deny create if size > 1000000 }`
+    gugu.files.setRules.mockClear()
+    $('rules-save').click()
+    await until('saved and closed', () => $('rules-dialog').hidden === true)
+    expect(gugu.files.setRules.mock.calls).toEqual([[{ chat: 'chat-1' }, `${RULES}\nmatch "/**" { deny create if size > 1000000 }`, { revision: 4 }]])
+    const css = styled()
+    try { expect(said()).toEqual(['文件夹规则已保存']) } finally { css.remove() }
+  })
+
+  test('a member who may not change them reads only: no save, and who can is said', async () => {
+    gugu.files.rules.mockResolvedValueOnce({ chat: 'chat-1', rules: RULES, revision: 4, updatedAt: ago(30), canEdit: false })
+    await openRules()
+    expect([text().value, text().readOnly, $('rules-save').hidden]).toEqual([RULES, true, true])
+    expect($('rules-hint').textContent).toContain('群主和管理员可以修改。')
+    $('rules-cancel').click()
+    expect($('rules-dialog').hidden).toBe(true)
+  })
+
+  test('rules that do not parse stay in the dialog with where the mistake is; rules changed by someone else are not overwritten', async () => {
+    await openRules()
+    text().value = 'match "/a" {\n  allow create\n}'
+    gugu.files.setRules.mockRejectedValueOnce(Object.assign(new Error('Folder rules, line 2, column 3: expected a statement: deny …'),
+      { code: 'invalid', detail: { reason: 'rules-syntax', line: 2, column: 3, message: 'expected a statement: deny …' } }))
+    $('rules-save').click()
+    await until('the mistake said', () => !$('rules-error').hidden)
+    expect([$('rules-dialog').hidden, $('rules-error').textContent, text().value]).toEqual([false, '第 2 行第 3 列：expected a statement: deny …', 'match "/a" {\n  allow create\n}'])
+    gugu.files.setRules.mockRejectedValueOnce(coded('content-changed', 'The folder rules changed since revision 0 was read (now 1); read them again'))
+    $('rules-save').click()
+    await until('the conflict said', () => $('rules-error').textContent!.startsWith('别人'))
+    expect([$('rules-dialog').hidden, $('rules-error').textContent]).toEqual([false, '别人刚改过这份规则，还没保存。关掉再打开可以看到最新的。'])
+    text().dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+    expect($('rules-dialog').hidden).toBe(true)
+  })
+
+  test('a move a folder rule refuses says what the rule\'s author wrote, and which line', async () => {
+    gugu.files.move.mockRejectedValueOnce(Object.assign(new Error('A folder rule of this chat does not allow putting /合同/notes.md there: 合同文件名写成 20261204-标题.pdf. The rule (line 2, in match "/合同/**"): deny create …'),
+      { code: 'denied', detail: { reason: 'folder-rule', op: 'create', path: '/合同/notes.md', match: '/合同/**', line: 2, rule: 'deny create …', message: '合同文件名写成 20261204-标题.pdf' } }))
+    more('notes')!.click()
+    await menu.pick('更多', '移动到…')
+    await settle()
+    const css = styled()
+    try {
+      const targets = [...$('move-targets').querySelectorAll<HTMLButtonElement>('.move-target')]
+      targets.find((t) => t.textContent === '合同')!.click()
+      await until('the refusal said', () => said().length > 0)
+      expect(said()).toEqual(['文件夹规则不允许：合同文件名写成 20261204-标题.pdf（规则第 2 行）'])
+      expect(row('notes').isConnected).toBe(true)
+    } finally {
+      css.remove()
     }
   })
 })

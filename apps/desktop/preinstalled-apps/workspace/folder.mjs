@@ -1,5 +1,6 @@
 /* global gugu */ // An App program's gugu: the page's, for the page's own verbs (guide apps-programs).
-// The Files App's tools for an agent's chat files (moved into the App 2026-10-11): list, edit (rename / move), delete. A
+// The Files App's tools for an agent's chat files (moved into the App 2026-10-11): list, edit (rename / move), delete,
+// rules (a chat folder's own restrictions, read and replaced). A
 // file's bytes come and go through the host alone: download_file saves one here, file_put puts one there — new, or a
 // downloaded file's replacement — and message_send's file_path sends one.
 // Every one acts as the agent that calls it: a chat it hands (`gugu-chat`) or a file it hands (`gugu-file`) is checked as
@@ -86,6 +87,8 @@ function windowOf(rows) {
 
 /** What the folder said, in the words an agent acts on; anything else as it was said. */
 function said(error, itemId) {
+  // A folder rule refused it: the folder already said which statement; where the rules are read goes with it.
+  if (error?.detail?.reason === 'folder-rule') return new Error(`${error.message} — workspace__rules reads them.`)
   if (error?.code === 'not-found') return new Error(`no file ${itemId} in a chat you are in: list shows what is there`)
   const reason = error?.detail?.reason
   // 子文件夹: a folder is listed, never read or changed as a file.
@@ -200,6 +203,47 @@ export const edit = {
       throw taken(error, item_id)
     })
     return { renamed: { id: renamed.id, name: renamed.name, path: renamed.path }, ...await linked(renamed) }
+  },
+}
+
+export const rules = {
+  description:
+    'A chat folder\'s rules: read them, or with `rules` replace them — what may not be created, renamed, moved or deleted where in that folder. '
+    + 'A write a rule refuses says which statement refused it. Rules are text, a list of blocks:\n'
+    + 'match "/contracts/**" {\n'
+    + '  deny create, rename if kind != "folder" && !name.matches(r"^[0-9]{8}-.+\\.pdf$") : "Name contracts 20261204-title.pdf"\n'
+    + '  deny delete unless actor.role in ["owner", "admin"]\n'
+    + '}\n'
+    + 'match "<path>": "/a" is that entry itself, "/a/*" what is directly in it, "/a/**" everything below it, "/**" the whole folder; names match in any case. '
+    + 'A statement is deny <operations> [if <condition> | unless <condition>] [: "<what people are told>"]. '
+    + 'Operations, seen from the block\'s path: create (made, uploaded, copied or moved in), delete (deleted or moved out), rename, move (to another folder inside it). '
+    + 'Statements only refuse, in no order: a write goes through when none refuses it. They bind everyone, the owner too — write an exception as a condition. '
+    + 'Conditions (a CEL subset) use name, path, ext (lower case, no dot), kind (file | document | folder), size, old.name, old.path, '
+    + 'actor.kind (human | agent | system), actor.role (owner | admin | member), actor.id, actor.is_creator; && || ! == != < <= > >= and x in ["a", "b"]; '
+    + 'text has .matches(r"regex") .startsWith() .endsWith() .contains() .size(). A regex is a raw string r"...", without back-references, look-around or \\b. '
+    + 'Folders are entries too: exempt them (kind != "folder") from a rule about file names. Files sent in messages land in /附件 and are checked like any other. '
+    + 'What is already in the folder is left as it is; rules are checked when something is done. '
+    + 'A group\'s owner and admins change its rules, either side of a private chat changes that chat\'s; every member reads them. # starts a comment.',
+  inputSchema: {
+    type: 'object',
+    required: ['chat_id'],
+    properties: {
+      chat_id: CHAT,
+      rules: { type: 'string', description: 'The whole new text: it replaces the rules there are. "" ends them. Left out: the rules are only read.' },
+      revision: { type: 'integer', description: 'With rules: the revision you read them at. If someone changed them since, nothing is saved and you read again. Left out: whatever is there is replaced.' },
+    },
+  },
+  async run({ chat_id: given, rules: next, revision }) {
+    const chat = chatOf(given)
+    if (next !== undefined && typeof next !== 'string') throw new Error('rules is the whole text of the rules; "" ends them')
+    if (next === undefined && revision !== undefined) throw new Error('revision goes with rules: the text to save')
+    const now = next === undefined
+      ? await gugu.files.rules({ chat })
+      : await gugu.files.setRules({ chat }, next, revision === undefined ? {} : { revision }).catch((error) => {
+        if (error?.code === 'content-changed') throw new Error('the rules changed since that revision, and nothing was saved: read them again (leave rules out), then save your change on what is there now')
+        throw error
+      })
+    return { chat_id: now.chat, ...(next === undefined ? {} : { saved: true }), rules: now.rules, revision: now.revision, can_edit: now.canEdit, updated_at: now.updatedAt }
   },
 }
 

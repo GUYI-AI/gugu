@@ -80,6 +80,16 @@ const STRINGS = {
     workingCopy: '电脑文件',
     workingCopyShort: '电脑',
     chatFolder: '聊天文件',
+    folderRules: '文件夹规则…',
+    rulesTitle: '文件夹规则',
+    rulesHint: '规定这个文件夹里哪些事不能做。规则只拒绝、不放行，对所有人生效（包括群主和 Agent）；已有的文件不受影响。',
+    rulesReadOnly: '群主和管理员可以修改。',
+    rulesExample: '# 例：合同文件夹里只放「20261204-标题.pdf」，放进去就不能删\nmatch "/合同/**" {\n  deny create, rename if kind != "folder" && !name.matches(r"^[0-9]{8}-.+\\.pdf$") : "合同文件名写成 20261204-标题.pdf"\n  deny delete\n}',
+    rulesSave: '保存',
+    rulesSaved: '文件夹规则已保存',
+    rulesSyntax: '第 {line} 行第 {column} 列：{message}',
+    rulesChanged: '别人刚改过这份规则，还没保存。关掉再打开可以看到最新的。',
+    ruleDenied: '文件夹规则不允许：{said}（规则第 {line} 行）',
     chatFolderShort: '聊天',
     sendToChat: '发到群里',
     noWorkspace: '这里没有文件。在聊天或任务里打开「文件」，或者从聊天里的文件「用文件打开」。',
@@ -331,6 +341,16 @@ const STRINGS = {
     workingCopy: 'Computer files',
     workingCopyShort: 'Computer',
     chatFolder: 'Chat files',
+    folderRules: 'Folder rules…',
+    rulesTitle: 'Folder rules',
+    rulesHint: 'What may not be done in this folder. Rules only refuse, and they apply to everyone (the owner and agents too); files already here are left as they are.',
+    rulesReadOnly: 'The owner and admins can change them.',
+    rulesExample: '# Example: only "20261204-title.pdf" goes into contracts, and stays\nmatch "/contracts/**" {\n  deny create, rename if kind != "folder" && !name.matches(r"^[0-9]{8}-.+\\.pdf$") : "Name contracts 20261204-title.pdf"\n  deny delete\n}',
+    rulesSave: 'Save',
+    rulesSaved: 'Folder rules saved',
+    rulesSyntax: 'Line {line}, column {column}: {message}',
+    rulesChanged: 'Someone else just changed these rules; yours are not saved. Close and open again to see the latest.',
+    ruleDenied: 'A folder rule does not allow this: {said} (rule line {line})',
     chatFolderShort: 'Chat',
     sendToChat: 'Send to chat',
     noWorkspace: 'There are no files here. Open Files in a chat or task, or use it to open a file from a chat.',
@@ -551,6 +571,7 @@ const state = {
   order: [], // the files on screen, in their order: what a range runs along
   locating: null, // 「在聊天中定位」 for a selection: { ids: message ids oldest first, at }
   showAppData: false,
+  rules: null, // 「文件夹规则」 while its dialog is open: { chat, revision } as read
   pickedFolder: null, // which of a project group's folders, where it has several
   // Which root the list shows: the conversation's folder (`chat`) or the working copy (`workspace`); null with neither here.
   root: null,
@@ -810,6 +831,10 @@ function renderChrome() {
   $('new-label').textContent = t.new
   $('new-doc').hidden = !canWriteHere()
   $('move-cancel').textContent = t.cancel
+  $('rules-title').textContent = t.rulesTitle
+  $('rules-cancel').textContent = t.cancel
+  $('rules-save').textContent = t.rulesSave
+  $('rules-text').placeholder = t.rulesExample
   $('conflicts-done').textContent = $('conflicts-done').dataset.choice === 'keep-remaining' ? t.keepRemainingBoth : $('conflicts-done').dataset.choice === 'skip' ? t.skipAll : t.done
   $('empty-upload').textContent = t.upload
   $('more').setAttribute('aria-label', t.more)
@@ -1126,12 +1151,18 @@ async function folderContextMenu(x, y) {
     const items = [...make, ...(make.length && openIn.length ? [{ separator: true }] : []), ...openIn]
     return items.length ? void toggleMenu($('new-doc'), items, { point: { x, y } }) : undefined
   }
-  if (!state.ctx?.chat || inWorkspace() || state.ctx.file || !canRead()) return
-  const chat = state.ctx.chat.id
+  if (state.ctx?.chat && !inWorkspace() && !state.ctx.file && canRead()) await chatFolderMenu(x, y, state.ctx.chat.id)
+}
+
+// A chat folder's own menu, on its empty space: whether App data shows, and the folder's rules.
+async function chatFolderMenu(x, y, chat) {
   const show = !state.showAppData
   try {
-    const action = await gugu.showContextMenu({ x, y, items: [{ id: 'app-data', label: state.showAppData ? state.t.hideAppData : state.t.showAppData }] })
-    if (action !== 'app-data' || state.ctx?.chat?.id !== chat) return
+    const action = await gugu.showContextMenu({ x, y, items: [
+      { id: 'app-data', label: state.showAppData ? state.t.hideAppData : state.t.showAppData }, { id: 'rules', label: state.t.folderRules }] })
+    if (state.ctx?.chat?.id !== chat) return
+    if (action === 'rules') return void showRulesDialog()
+    if (action !== 'app-data') return
     const preference = await gugu.files.viewPreferences({ chat }, { showAppData: show })
     if (state.ctx?.chat?.id !== chat) return
     state.showAppData = preference.showAppData
@@ -1853,6 +1884,55 @@ async function showMoveDialog(entry) {
 function closeMoveDialog() {
   $('move-dialog').hidden = true
   $('move-targets').replaceChildren()
+}
+
+// 「文件夹规则」: the chat folder's rules as their text. Every member reads them; whoever may change them (the database
+// says: a group's owner and admins, either side of a private chat) saves the whole text, at the revision it was read at.
+async function showRulesDialog() {
+  const chat = state.ctx?.chat?.id
+  if (!chat) return
+  let read
+  try {
+    read = await gugu.files.rules({ chat })
+  } catch (error) {
+    return showBanner(failureText(error), 'error')
+  }
+  if (state.ctx?.chat?.id !== chat) return
+  state.rules = { chat, revision: read.revision }
+  $('rules-text').value = read.rules
+  $('rules-text').readOnly = !read.canEdit
+  $('rules-hint').textContent = [state.t.rulesHint, ...(read.canEdit ? [] : [state.t.rulesReadOnly])].join('\n')
+  $('rules-save').hidden = !read.canEdit
+  $('rules-error').hidden = true
+  $('rules-dialog').hidden = false
+  $('rules-text').focus({ preventScroll: true })
+}
+
+function closeRulesDialog() {
+  $('rules-dialog').hidden = true
+  state.rules = null
+}
+
+// Why rules were not saved: where the text does not parse, that someone else saved first, or the refusal as it is.
+function rulesRefusalText(error) {
+  if (error.detail?.reason === 'rules-syntax') return fmt(state.t.rulesSyntax, error.detail)
+  return error.code === 'content-changed' ? state.t.rulesChanged : failureText(error)
+}
+
+async function saveRules() {
+  const open = state.rules
+  if (!open || $('rules-save').disabled) return
+  $('rules-save').disabled = true
+  const saved = await gugu.files.setRules({ chat: open.chat }, $('rules-text').value, { revision: open.revision }).then(() => null, (error) => error)
+  $('rules-save').disabled = false
+  if (state.rules !== open) return
+  if (saved) {
+    $('rules-error').textContent = rulesRefusalText(saved)
+    $('rules-error').hidden = false
+    return
+  }
+  closeRulesDialog()
+  showBanner(state.t.rulesSaved, 'info')
 }
 
 function folderMark() {
@@ -4254,7 +4334,10 @@ function machineSays(error) {
 }
 
 // `unavailable` with no machine named: gugu could not take it just now (its window was not ready) — said in words, not the host's English.
-const failureText = (error) => machineSays(error) ?? (error.code === 'unavailable' ? state.t.notNow : fmt(state.t.failed, { e: error.message }))
+// A folder rule refused the write (`detail.reason: 'folder-rule'`): what its author wrote for people, or the statement itself.
+const ruleSays = (error) => error.detail?.reason === 'folder-rule'
+  ? fmt(state.t.ruleDenied, { said: error.detail.message ?? error.detail.rule, line: error.detail.line }) : null
+const failureText = (error) => machineSays(error) ?? ruleSays(error) ?? (error.code === 'unavailable' ? state.t.notNow : fmt(state.t.failed, { e: error.message }))
 
 function showBanner(message, tone, sticky = false) {
   const banner = document.body.classList.contains('show-doc') || document.body.classList.contains('no-list') ? $('banner') : $('list-banner')
@@ -4683,7 +4766,8 @@ function start() {
   $('page-back').onclick = () => navigate(-1)
   // Upload is one of what 「+」 adds here (owner 11-10: no button of its own beside it).
   $('new-doc').onclick = () => toggleMenu($('new-doc'), inWorkspace() ? makeHereItems()
-    : [[state.t.newDoc, createDoc], [state.t.newFolder, createFolder], { text: state.t.upload, disabled: state.uploading, run: () => uploadFiles() }])
+    : [[state.t.newDoc, createDoc], [state.t.newFolder, createFolder], { text: state.t.upload, disabled: state.uploading, run: () => uploadFiles() },
+      { separator: true }, { text: state.t.folderRules, run: showRulesDialog }])
   $('empty-upload').onclick = () => (inWorkspace() ? pickUpload() : uploadFiles())
   // The computer's files dropped on the list: into the folder on screen (a folder's row takes them itself, dropOnto).
   const listPane = $('file-list').parentElement
@@ -4700,6 +4784,14 @@ function start() {
     if (event.target === $('move-dialog')) closeMoveDialog()
   })
   $('conflicts-done').onclick = () => ($('conflicts').hidden = true)
+  $('rules-cancel').onclick = closeRulesDialog
+  $('rules-save').onclick = () => void saveRules()
+  $('rules-dialog').addEventListener('pointerdown', (event) => {
+    if (event.target === $('rules-dialog')) closeRulesDialog()
+  })
+  $('rules-dialog').addEventListener('keydown', (event) => {
+    if (event.key === 'Escape') closeRulesDialog()
+  })
   $('more').onclick = () => {
     const entry = state.shown
     // 对照 (side by side) is the open text's third way to show itself: a checked item here, where the pane has room.

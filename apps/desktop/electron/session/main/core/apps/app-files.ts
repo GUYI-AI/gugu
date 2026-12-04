@@ -30,6 +30,7 @@ import {
   placeKey,
   placeOf,
   type AppFileEntry,
+  type AppFolderRules,
   type AppFileOpened,
   type AppFileRef,
   type AppFileText,
@@ -681,6 +682,19 @@ export async function makeAppFolder(page: DesktopFilePage, args: { place?: unkno
   const there = await onItsMachine(page, place, 'filesMkdir', { place, path: args.path });
   if (there.there) return there.value as AppFileEntry;
   return local.mkdir(await localFolder(page, place), { path: String(args.path ?? '') });
+}
+
+/** A chat folder's rules, read and replaced as whoever the page acts for: a working copy has none. */
+function rulesChat(args: { place?: unknown }): string {
+  const place = placeOf(args.place);
+  if (!('chat' in place)) throw new AppFileError('invalid', "Folder rules are a chat's: files.rules({ chat })");
+  return place.chat;
+}
+export async function appFolderRules(page: DesktopFilePage, args: { place?: unknown }): Promise<AppFolderRules> {
+  return files.rules(rulesChat(args), { asAgent: page.asAgent ?? null });
+}
+export async function setAppFolderRules(page: DesktopFilePage, args: { place?: unknown; rules?: unknown; revision?: unknown }): Promise<AppFolderRules> {
+  return files.setRules(rulesChat(args), { rules: args.rules, revision: args.revision }, { asAgent: page.asAgent ?? null });
 }
 
 /** 子文件夹: a chat's file or folder into another folder, renamed too when `name` is given. */
