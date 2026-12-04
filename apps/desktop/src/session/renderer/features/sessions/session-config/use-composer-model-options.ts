@@ -55,7 +55,10 @@ export function useComposerModelOptions(
   // for a harness sold as a plan sign-in (ChatGPT / Claude) while it is signed in.
   const readsPlan = !!providerId && !!subscriptionPlans[providerId] && auth?.status.kind === 'authenticated';
   const plan = useReplica(subscriptionPlan, readsPlan && providerId ? [machine, providerId] : null);
-  const ownTag = ownModelTag(providerId, { credentialKind, plan: plan.state === 'value' ? plan.value : undefined });
+  // A configured Codex provider can list its own models without a ChatGPT sign-in.
+  const ownTag = providerId === 'codex' && auth?.status.kind !== 'authenticated'
+    ? undefined
+    : ownModelTag(providerId, { credentialKind, plan: plan.state === 'value' ? plan.value : undefined });
 
   return useMemo(
     () => {
@@ -103,7 +106,11 @@ export function assembleComposerModelOptions(
   const base = composerModelOptions(
     optionsWithSubscriptions,
     platformModels,
-    { ownTierLabel: composerTierLabel('own', agentName, translate), icon: modelProviderIcon, providerName: vendorName, ownTag },
+    {
+      ownTierLabel: composerTierLabel('own', agentName, translate),
+      icon: modelProviderIcon, providerName: vendorName, ownTag,
+      ...(custom?.agent?.id === 'codex' ? { nativeTag: translate('composer.ownModelSource') } : {}),
+    },
     currentPlatformModelId
   );
   const options = { ...base, ...(custom && customComposerOptions(custom.connections, custom.agent, translate, custom.repairMachine)) };

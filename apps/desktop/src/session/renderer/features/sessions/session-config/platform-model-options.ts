@@ -214,6 +214,8 @@ interface ComposerModelDecor {
    * 不给 = 不贴(咕咕的模型永远不贴)。
    */
   ownTag?: string | null;
+  /** Source label for a native catalog whose payer has not been identified. */
+  nativeTag?: string;
 }
 
 /**
@@ -266,7 +268,8 @@ export function composerModelOptions(
     ...Object.fromEntries(
       Object.entries(harness ?? {}).map(([id, option]) => [
         id,
-        decorate(option, id, decor?.ownTierLabel, decor?.icon, decor?.providerName, decor?.ownTag),
+        decorate(option, id, decor?.ownTierLabel, decor?.icon, decor?.providerName,
+          decor?.ownTag ?? (option.subscriptionAccountId ? undefined : decor?.nativeTag)),
       ])
     ),
   };

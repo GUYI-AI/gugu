@@ -6,7 +6,7 @@ import { i18n } from '@/i18n'
 import { ChatComposer } from '@gugu/session-ui/react/components'
 import { SessionLocalizationProvider } from '@renderer/localization/localization-provider'
 import { composerModelOptions } from '@renderer/features/sessions/session-config/platform-model-options'
-import { modelProviderIcon } from '@renderer/features/sessions/session-config/model-provider-icon'
+import { assembleComposerModelOptions } from '@renderer/features/sessions/session-config/use-composer-model-options'
 // ⚠️ 主题层必须和真实入口(`session/renderer/embedded.tsx`)加载同一套:
 // `--em-surface-*` 那一族是**上下文 token**,由 surfaces 级联在主题层里绑定。少引它们的话,
 // 弹层里所有「选中/hover 底色」都解析成空 → 退回透明,渲出来是一片没有选中态的灰白。
@@ -39,7 +39,7 @@ import '@renderer/index.css'
 // (值选中了,框不收),正是 owner 报的那个样子。
 
 /**
- * fixture 走**产品那条真管线**(`composerModelOptions` + `modelProviderIcon`),不是手捏一份
+ * fixture 走**产品那条真管线**(`assembleComposerModelOptions`),不是手捏一份
  * 近似的。
  *
  * ⚠️ 这一条是上一轮的教训:手捏的 fixture 只有两档推理强度、也没有厂商图标,于是取证图拍出来
@@ -51,7 +51,7 @@ import '@renderer/index.css'
  * 切成两段。合成一段就意味着「按积分计费」盖到了不花积分的那几条上。
  */
 const buildModels = () =>
-  composerModelOptions(
+  assembleComposerModelOptions(
     {
       // ⚠️ 这一条**认不出厂商**、名字带括号规格(自己接的中转模型常是这样)。原先这里是 claude 目录首项
       // 「Default (recommended)」,owner 11-25 起占位模型不进清单(见 placeholder 那条用例),样本换成它:
@@ -78,7 +78,10 @@ const buildModels = () =>
         reasoningEfforts: null
       }
     ],
-    { ownTierLabel: '你的 Codex 模型', icon: modelProviderIcon }
+    'Codex', undefined, undefined, undefined, {
+      connections: [],
+      agent: { id: 'codex', name: 'Codex', capabilities: { modelProtocols: ['openai-responses'] } }
+    }
   )
 
 /**
@@ -225,6 +228,18 @@ describe('#3249 composer 模型下拉', () => {
     [
       ...document.querySelectorAll('[data-slot="combobox-content"] [data-slot="combobox-label"]')
     ].map((el) => el.textContent?.trim() ?? '')
+
+  it('distinguishes an own model from the same platform model and preserves its route', async () => {
+    await openPanel()
+    const own = '[data-model-option-id="gpt-5.6-sol"]'
+    const ownWithoutPlatformMatch = '[data-model-option-id="gpt-5.6-codex"]'
+    const platform = '[data-model-option-id="platform:gpt-5.6-sol"]'
+    expect(document.querySelector(`${own} [data-slot="composer-model-tag"]`)?.textContent).toBe('Own model')
+    expect(document.querySelector(`${ownWithoutPlatformMatch} [data-slot="composer-model-tag"]`)?.textContent).toBe('Own model')
+    expect(document.querySelector(`${platform} [data-slot="composer-model-rate"]`)?.textContent).toBe('2.50x')
+    await userEvent.click(document.querySelector<HTMLElement>(own)!)
+    expect(onModelChange).toHaveBeenCalledExactlyOnceWith('gpt-5.6-sol')
+  })
 
   it('选一个别的模型 → 整个面板收起', async () => {
     await openPanel()
