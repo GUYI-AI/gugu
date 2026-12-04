@@ -14,7 +14,10 @@
   grid-column: 3; grid-row: 3; justify-self: end; align-self: end; margin: 0 44px 6px 0;
   width: 36px; height: 44px; z-index: 1; padding: 8px;
 }
-[data-slot='composer'][data-phone-capsule][data-voice-enabled]:not([data-voice-recording]) { --phone-composer-end-gutter: 116px; }
+/* The microphone's 44px mobile target ends 44px from the edge, 42px past the send target. Add that to every line
+   state's end gutter instead of replacing it: the text never runs under the microphone, and the one-line and
+   multiline text widths stay equal when the paperclip moves sides. */
+[data-slot='composer'][data-phone-capsule][data-voice-enabled]:not([data-voice-recording]) { --phone-composer-voice-gutter: 42px; }
 [data-slot='composer'][data-phone-capsule][data-voice-recording] [data-slot='composer-input'] {
   grid-row: 3; border-radius: 24px 24px 0 0; padding: 14px 18px 0; min-height: 48px; max-height: 208px;
 }
