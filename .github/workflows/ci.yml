@@ -454,7 +454,7 @@ jobs:
   session-db:
     name: Session database, chat UI browser and tooling
     needs: changes
-    uses: GUYI-AI/gugu/.github/workflows/ci-mac-session.yml@5aa32f9132b75f7631a863b3ebcf743f49890433
+    uses: GUYI-AI/gugu/.github/workflows/ci-mac-session.yml@6ac20e96c72add9b56d46ec7d96d0d0e10ba17aa
     with:
       tests-required: ${{ needs.changes.outputs.db }}
   projection-media:

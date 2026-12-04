@@ -38,7 +38,7 @@ function gate(tests: string, overrides: Record<string, string> = {}, full = test
 describe('documentation/mobile filtering with immutable Mac calls', () => {
   it('keeps the Mac calls unconditional with exact pins and original changes inputs', () => {
     for (const [id, key, input, sha] of [
-      ['session-db', 'db', 'tests-required', '5aa32f9132b75f7631a863b3ebcf743f49890433'],
+      ['session-db', 'db', 'tests-required', '6ac20e96c72add9b56d46ec7d96d0d0e10ba17aa'],
       ['desktop-build-mac', 'desktop-mac', 'build-required', '5aa32f9132b75f7631a863b3ebcf743f49890433'],
     ]) {
       expect(ci.jobs[id].if).toBeUndefined()
