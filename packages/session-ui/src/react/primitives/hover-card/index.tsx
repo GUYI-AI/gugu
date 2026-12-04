@@ -283,6 +283,16 @@ export function useHoverCard({
 
 // ── Component ─────────────────────────────────────────────────────────────────
 
+/**
+ * Focus goes back on close only if it was in the card (or fell to the body with it). A card the pointer or a scroll
+ * closed never had focus, and asking base-ui to return it anyway makes it scan the page's tabbable elements for
+ * visibility on every close.
+ */
+function returnFocusFromCard(document: Document): boolean {
+  const active = document.activeElement;
+  return !active || active === active.ownerDocument.body || active.closest(`[${HOVER_CARD_ATTR}]`) !== null;
+}
+
 export interface HoverCardProps {
   /** Popover anchor — the element the card is positioned relative to. */
   anchor: HTMLElement | null;
@@ -357,6 +367,7 @@ export function HoverCard({
         id={id}
         ref={controller.popupRef}
         initialFocus={initialFocus}
+        finalFocus={() => returnFocusFromCard(anchor.ownerDocument)}
         anchor={anchor}
         side={side}
         align={align}

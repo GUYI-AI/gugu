@@ -370,9 +370,32 @@ function useComposerModelMenuOpen({
   return { modelPanelOpen, setModelPanelOpen, modelTrigger, openModelPanel, focusListOnOpen };
 }
 
+/**
+ * How long the pointer rests on a row before its detail card opens. A list scrolling under a still pointer passes
+ * rows by; each card it opened and closed on the way cost a slow frame (positioning, focus return, layout).
+ */
+const MODEL_DETAIL_DWELL_MS = 300;
+
+/** True while the model list scrolls: rows passing under the pointer then do not take the highlight. */
+function useListScrolling(panel: HTMLElement | null): boolean {
+  const [scrolling, setScrolling] = useState(false);
+  useEffect(() => {
+    if (!panel) return;
+    const start = () => setScrolling(true);
+    const end = () => setScrolling(false);
+    panel.addEventListener('scroll', start, { capture: true, passive: true });
+    panel.addEventListener('scrollend', end, { capture: true });
+    return () => {
+      panel.removeEventListener('scroll', start, { capture: true });
+      panel.removeEventListener('scrollend', end, { capture: true });
+    };
+  }, [panel]);
+  return scrolling;
+}
+
 function useComposerModelRowDetail(modelPanelOpen: boolean) {
   // Anchor the detail card to the active row before an open or close.
-  const detailCard = useHoverCard({ openDelay: 100, closeDelay: 300, safeTriangle: true });
+  const detailCard = useHoverCard({ openDelay: MODEL_DETAIL_DWELL_MS, closeDelay: 300, safeTriangle: true });
   const [detailAnchor, setDetailAnchor] = useState<HTMLElement | null>(null);
   const [keyboardEntry, setKeyboardEntry] = useState(0);
   const [panelEl, setPanelEl] = useState<HTMLElement | null>(null);
@@ -461,6 +484,7 @@ export function ComposerModelMenu({
   const { detailCard, setPanelEl, panelEl, setRepairTarget, setKeyboardEntry, repairTarget,
     detailHoverProps, setDetailAnchor, detailAnchor, keyboardEntry } = useComposerModelRowDetail(modelPanelOpen);
   const detailItem = modelItems.find(item => item.id === detailCard.activeKey) ?? null;
+  const listScrolling = useListScrolling(panelEl);
 
   // During hydration the selected id is provisional, so keep the trigger label unknown.
   const selectedModelItem = selectedModel && !modelUnknown ? modelItems.find(m => m.id === selectedModel) ?? null : null;
@@ -687,6 +711,7 @@ export function ComposerModelMenu({
         }}
         open={modelPanelOpen}
         onOpenChange={handleOpenChange}
+        highlightItemOnHover={!listScrolling}
         isItemEqualToValue={(a: ComposerModelItem, b: ComposerModelItem) => a.id === b.id}
       >
         {renderComposerModelTrigger()}

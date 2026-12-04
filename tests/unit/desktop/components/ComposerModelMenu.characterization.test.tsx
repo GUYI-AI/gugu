@@ -133,4 +133,38 @@ describe('composer model menu', () => {
     await act(async () => { row.parentElement!.dispatchEvent(new Event('scrollend')); });
     await waitForCondition(() => detail()?.textContent?.includes('New model') === true, 'the same row opens its card again');
   });
+
+  it('opens a row’s card only after the pointer rests on it', async () => {
+    await renderMenu({});
+    await clickElement(trigger()!);
+    const row = document.querySelector<HTMLElement>('[data-model-option-id="new"]')!;
+    const detail = () => document.querySelector('[data-slot="composer-model-detail"]');
+    await act(async () => { row.dispatchEvent(new MouseEvent('mouseover', { bubbles: true, relatedTarget: null })); });
+    await new Promise(resolve => setTimeout(resolve, 200));
+    expect(detail()).toBeNull();
+    await waitForCondition(() => detail()?.textContent?.includes('New model') === true, 'the card opens after the dwell');
+  });
+
+  it('keeps the highlight still while the list scrolls under the pointer', async () => {
+    await renderMenu({});
+    await clickElement(trigger()!);
+    const [first, second] = [...document.querySelectorAll<HTMLElement>('[data-model-option-id]')];
+    const list = first!.parentElement!;
+    const move = async (row: HTMLElement) => {
+      await act(async () => {
+        row.dispatchEvent(new MouseEvent('mousemove', { bubbles: true }));
+        row.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, pointerType: 'mouse' }));
+      });
+    };
+    await move(first!);
+    await waitForCondition(() => first!.hasAttribute('data-highlighted'), 'the pointer highlights its row');
+
+    await act(async () => { list.dispatchEvent(new Event('scroll')); });
+    await move(second!);
+    expect(second!.hasAttribute('data-highlighted')).toBe(false);
+
+    await act(async () => { list.dispatchEvent(new Event('scrollend')); });
+    await move(second!);
+    await waitForCondition(() => second!.hasAttribute('data-highlighted'), 'the highlight follows the pointer again');
+  });
 });
