@@ -27,6 +27,20 @@ export function onRealtimeAuthPushed(listener: RealtimeAuthPushedListener): () =
   return () => authPushedListeners.delete(listener)
 }
 
+/**
+ * @@@realtime-resume — back to the foreground, visible again, or online: a socket that is down reconnects now instead of at
+ * its next backoff tick (up to 10 s after a long outage), with its backoff starting over. The step is the socket's own
+ * reconnect (teardown, then connect; it stays down while the page is hidden), and the open socket rejoins its errored
+ * channels, whose resubscribe re-reads the list lines (the list's messages come on those channels, not on the journal).
+ * No channels means nothing is subscribed (signed out): nothing to reconnect.
+ */
+export function reconnectRealtimeNow(): void {
+  const realtime = dataClient.realtime
+  if (realtime.getChannels().length === 0 || realtime.isConnected() || realtime.isConnecting()) return
+  realtime.reconnectTimer.reset()
+  realtime.reconnectTimer.callback()
+}
+
 export async function ensureRealtimeAuth(): Promise<void> {
   installAuthListener()
   await pushRealtimeAuth(getRendererSession()?.access_token ?? null)
