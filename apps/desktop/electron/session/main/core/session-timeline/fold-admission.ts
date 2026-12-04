@@ -10,10 +10,14 @@ import type { FoldPriority } from './fold';
 
 /**
  * Heap one fold is expected to need. Measured peaks do not follow the record's length (a 1.55 GB record peaked at 0.36 GB,
- * a 0.84 GB one at 0.30 GB), so every fold counts the same. Placeholder until measured on mac1.
+ * a 0.84 GB one at 0.30 GB), so every fold counts the same. Five long records folding together reached 0.40 GB on one
+ * thread and 0.81 GB on four; the estimate is about twice the single peak, for what was not measured (a line is parsed whole).
  */
 export const FOLD_HEAP_PER_FOLD_BYTES = 0.8 * 1024 * 1024 * 1024;
-/** Heap kept free for the main thread and the renderer bridges while folds run. Placeholder until measured on mac1. */
+/**
+ * Heap kept free for the main thread and the renderer bridges while folds run. Not reached in those runs: with 2 GB already
+ * held by the main thread, 1.27 GB of the heap was still free at the peak.
+ */
 export const FOLD_HEAP_MARGIN_BYTES = 512 * 1024 * 1024;
 
 export const FOLD_PRIORITY_ORDER: Record<FoldPriority, number> = { viewing: 0, opened: 1, background: 2 };
