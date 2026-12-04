@@ -37,7 +37,10 @@ export class RecordDiskIndex {
         copyFileSync(`${file}.${generation}.sqlite`, path, constants.COPYFILE_FICLONE);
       }
       this.db = new Database(path);
-      this.db.exec(`PRAGMA cache_size=-1024; PRAGMA temp_store=FILE; PRAGMA mmap_size=0;
+      // Every record line probes the 'seen' keys at random: a 1.55 GB record's index is about 17 MB, and with a 1 MB page
+      // cache most probes went to the file. 8 MB halves that time; a larger cache measured no faster. The cache is native
+      // memory, filled only as pages are read, at most 8 MB per open index.
+      this.db.exec(`PRAGMA cache_size=-8192; PRAGMA temp_store=FILE; PRAGMA mmap_size=0;
         PRAGMA journal_mode=OFF; PRAGMA locking_mode=EXCLUSIVE;`);
       if (!generation) this.db.exec(`CREATE TABLE facts(scope TEXT, key TEXT, value TEXT, revision INTEGER, PRIMARY KEY(scope,key,revision));
         CREATE TABLE forks(at TEXT PRIMARY KEY, parent TEXT, met INTEGER DEFAULT 0, opened INTEGER DEFAULT 0);
