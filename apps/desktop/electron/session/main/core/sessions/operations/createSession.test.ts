@@ -258,8 +258,13 @@ describe('createTask', () => {
       await createSession({ ...params, birthGroup: { chatId: 'chat-group-1', asTask: true } });
       expect(config()).not.toHaveProperty('birthJoinAnnounced');
       expect(birthGroupOfConfig(config())).toEqual({ chatId: 'chat-group-1', asTask: true });
+      const folder = { deviceId: 'device-1', path: '/work/selected' };
+      const group = { chatId: 'chat-group-1', asTask: true, folder };
+      await createSession({ ...params, birthGroup: group });
+      expect(birthGroupOfConfig(config())).toEqual(group);
       await createSession(params);
       expect(config()).not.toHaveProperty('birthChatId');
+      expect(config()).not.toHaveProperty('birthFolder');
     });
 
   });

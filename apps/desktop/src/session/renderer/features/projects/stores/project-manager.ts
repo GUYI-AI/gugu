@@ -186,7 +186,7 @@ export class ProjectManagerStore {
     if (machine) machineRegistry.register(machine, [projectId]);
     else machineRegistry.claimLocal([projectId]);
     const targetPath = data.path;
-    const inspection = await rpcOn(machine).projects.inspectProjectPath({ type: 'local', path: targetPath });
+    const inspection = options.inspection ?? await rpcOn(machine).projects.inspectProjectPath({ type: 'local', path: targetPath });
     if (inspection.existingProject) {
       if (machine) machineRegistry.register(machine, [inspection.existingProject.id]);
       else machineRegistry.claimLocal([inspection.existingProject.id]);

@@ -1,5 +1,4 @@
 import { VoiceChatComposer as ChatComposer } from '@/components/chat/VoiceChatComposer';
-import { AgentCardGroupHint } from '@/components/chat/AgentCardGroupHint';
 import { registerComposerModelCommand } from '@renderer/lib/commands/composer-model-command';
 import { resolveInitialEffort } from '@shared/core/agents/create-efforts';
 import { rememberPickedEffort } from './last-live-effort';
@@ -1853,7 +1852,6 @@ interface InitialSessionFieldProps {
   placeholder?: string | ((agentName: string) => string);
   /** 这一框是一件事(新任务 / 定时任务,gugu-dev#181):框换那件事的色,标签排在输入行最前面。 */
   verb?: ComposerVerbLook;
-  showAgentCardGroupHint?: boolean;
   textareaClassName?: string;
   showAutoApproveToggle?: boolean;
   /**
@@ -2289,7 +2287,6 @@ export function InitialSessionField({
   enableMentions = true,
   onPromptBlur,
   placeholder,
-  showAgentCardGroupHint,
   verb,
   textareaClassName,
   showAutoApproveToggle = true,
@@ -2393,9 +2390,6 @@ export function InitialSessionField({
   return (
     <Field>
       {state.connectionPanel}
-      {showAgentCardGroupHint && state.providerKnown && state.provider && !state.providerError
-        ? <AgentCardGroupHint engine={selectedAgentName} className="break-words px-3 pb-1 text-xs text-(--em-foreground-muted)" />
-        : null}
       <input
         ref={attachInputRef}
         type="file"

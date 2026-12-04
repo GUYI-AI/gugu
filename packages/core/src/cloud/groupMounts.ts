@@ -5,6 +5,8 @@
  * each member mounted there (chat.list_group_mounts). A change moves the account revision (`device_changed`,
  * resource `{device_id, kind:'mounts'}`).
  */
+export const LAST_AGENT_MOUNT_SETTING = 'last_agent_mount_by_group'
+
 type RpcResult = { data: unknown; error: { message: string } | null }
 
 /** An identity-schema client. */

@@ -50,6 +50,7 @@ interface UseCreateSessionCallbackParams {
   onCreated?: (result: CreatedSession) => void;
   /** 建出来的 agent 一出生就进这个群(CreateSessionParams.birthChatId)。 */
   birthChatId?: string;
+  birthFolder?: import('@shared/core/sessions/create-session').BirthGroup['folder'];
   /**
    * gugu-dev#181 派任务:这一轮由哪个对话的输入框派出。首句由宿主落成那里的一张 Agent 卡(agent-card-first-turn.ts),
    * 结果回那里。卡上的附件在建任务之前放进那个对话的文件夹,随首句走。
@@ -146,6 +147,7 @@ export function useCreateSessionCallback({
   onClose,
   onCreated,
   birthChatId,
+  birthFolder,
   agentCardChatId,
   beforeCreate,
 }: UseCreateSessionCallbackParams): {
@@ -159,6 +161,7 @@ export function useCreateSessionCallback({
   deliveryError: SessionFailure | null;
 } {
   const creatingRef = useRef(false);
+  const failedCreationRef = useRef<string | null>(null);
   const pendingMessageRef = useRef<PendingMessage | null>(null);
   const draft = initialSession.draft;
   const [localIsCreating, setLocalIsCreating] = useState(false);
@@ -220,9 +223,21 @@ export function useCreateSessionCallback({
   // 是**建不出来**:❌ 不给用户造出一具他以后打不开的空壳。主进程的闸是第二道。
   //
   // 判据是「这一轮带了内容」,❌ 不是「打了字」:**纯图片也是首轮**,所以这里读的是 hasTurnContent。
+  // Keep the refused input with the draft across page remounts. Only actual choices belong here:
+  // a fresh runtime id or suggested name on a render would rearm the very same request.
+  const creationInput = JSON.stringify([
+    selectedProjectId, birthChatId, birthFolder?.deviceId, birthFolder?.path, agentCardChatId,
+    state.workspaceConfig.resolvedConfig, state.sessionName.sessionName, state.linkedType, state.linkedIssue, state.linkedPR,
+    submittedText, draft?.attachmentRevision ?? initialSession.attachmentEditSeq,
+    initialSession.provider, initialSession.model, initialSession.platformModel, initialSession.effort,
+    initialSession.permissionMode, initialSession.sessionView, initialSession.fastMode, initialSession.contextChoice,
+    initialSession.mentionContext,
+  ]);
+  const refused = useCallback(() => (draft ? draft.failedCreationInput : failedCreationRef.current) === creationInput, [draft, creationInput]);
   const canCreate = !isCreating && (
     canRetry || (
       !!selectedProjectId
+      && !refused()
       && hasTurnContent
       && state.isValid
       // 「还没选智能体」不是错误。未选 agent 时也必须挡住建任务。
@@ -353,7 +368,7 @@ export function useCreateSessionCallback({
         workspaceConfig: resolvedWorkspaceConfig,
         // 对话里派的新任务(agentCardChatId)进群坐任务座位:不发入群提示。群里「+ → 新建 Agent」也走派任务,同样是任务座位;
         // 只给出生群、不带 agentCardChatId 的调用方现在没有,那时按普通座位进群(发入群提示)。
-        ...(birthChatId ? { birthGroup: { chatId: birthChatId, asTask: Boolean(agentCardChatId) } } : {}),
+        ...(birthChatId ? { birthGroup: { chatId: birthChatId, asTask: Boolean(agentCardChatId), ...(birthFolder && { folder: birthFolder }) } } : {}),
       };
       return { createInput, message, selectionKey };
     };
@@ -368,14 +383,22 @@ export function useCreateSessionCallback({
       log.error(pendingMessage() ? 'send message to created session failed' : 'create session failed', error);
     };
     let openedOptimistically = false;
-    void (beforeCreate ? beforeCreate() : Promise.resolve()).then(() => sessionManager.createSession(createInput, {
-      onOptimistic: () => {
-        if (agentCardChatId) return;
-        openedOptimistically = true;
-        navigate('session', { projectId: selectedProjectId, sessionId });
-        onClose();
-      },
-    })).then(async () => {
+    void (beforeCreate ? beforeCreate() : Promise.resolve()).then(async () => {
+      try {
+        await sessionManager.createSession(createInput, {
+          onOptimistic: () => {
+            if (agentCardChatId) return;
+            openedOptimistically = true;
+            navigate('session', { projectId: selectedProjectId, sessionId });
+            onClose();
+          },
+        });
+      } catch (error) {
+        if (draft) draft.setFailedCreationInput(creationInput);
+        else failedCreationRef.current = creationInput;
+        throw error;
+      }
+    }).then(async () => {
       if (submission) { submission.created = true; submission.filesUnsent = !!message?.files; }
       if (selectionKey) void sessionPlatformSelection.refresh(...selectionKey);
       input.clearSubmittedContextChoice?.();
@@ -429,24 +452,29 @@ export function useCreateSessionCallback({
     finishSubmission,
     beforeCreate,
     birthChatId,
+    birthFolder,
     agentCardChatId,
     state,
     initialSession,
     draft,
     firstTurnTransport,
     pendingAttachmentCount,
+    creationInput,
     onCreated,
     navigate,
     onClose,
   ]);
 
   const handleCreateSession = useCallback(() => {
-    if (creating() || !canCreate) return;
+    if (creating() || !canCreate || (!pendingMessage() && refused())) return;
     setIsCreating(true);
     // A retry is not recovery: retain this failure episode until the send succeeds. A retry whose files have not gone
     // in takes them again; otherwise keep the live draft for retainNewerInput on success.
     const retry = pendingMessage();
     if (retry) { createSessionNow([], retry.files && !retry.placed ? takeDraftSubmission(draft, initialSession) : undefined); return; }
+    if (draft) draft.setFailedCreationInput(null);
+    else failedCreationRef.current = null;
+    setDeliveryError(null);
     const submission = takeDraftSubmission(draft, initialSession);
     const input = submission?.input ?? initialSession;
     // A first turn that lands as a card in a chat carries its files into that chat's folder first; a file already there
@@ -460,7 +488,7 @@ export function useCreateSessionCallback({
       setIsCreating(false);
       setDeliveryError(rawSessionFailure(error));
     });
-  }, [canCreate, creating, createSessionNow, draft, initialSession, firstTurnTransport, agentCardChatId, pendingMessage, setIsCreating, setDeliveryError, finishSubmission, cardFilesIn]);
+  }, [canCreate, creating, refused, createSessionNow, draft, initialSession, firstTurnTransport, agentCardChatId, pendingMessage, setIsCreating, setDeliveryError, finishSubmission, cardFilesIn]);
 
   return { handleCreateSession, canCreate, deliveryError };
 }

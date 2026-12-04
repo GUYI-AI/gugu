@@ -8,6 +8,7 @@ import { log } from '@renderer/utils/logger';
 import { useThisDeviceId } from '@/store/thisDevice';
 import { remoteHostsStore } from '@renderer/features/remote-hosts/remote-hosts-store';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
+import { sameFolder } from './agent-folder-default';
 import { sessionComposerTrayTriggerClassName } from './session-composer-styles';
 import { basenameFromAnyPath } from '@shared/path-name';
 
@@ -100,13 +101,15 @@ export const ComposerDevicePicker = observer(function ComposerDevicePicker({ dev
   );
 });
 
-export function ComposerFolderPicker({ deviceId, folders, choice, lastUsed, lastUsedLabel, onPick, onBrowse, canBrowse, disabled }: {
+export function ComposerFolderPicker({ deviceId, folders, choice, lastUsed, lastUsedLabel, required = false, available, onPick, onBrowse, canBrowse, disabled }: {
   deviceId: string | null;
   /** The folders on the chosen computer. */
   folders: readonly ComposerFolderPlace[];
   choice: ComposerFolderPlace | null | undefined;
   /** The remembered folder's path, marked with `lastUsedLabel` (the caller puts it first). */
-  lastUsed?: string;
+  lastUsed?: ComposerFolderPlace;
+  required?: boolean;
+  available?: (folder: ComposerFolderPlace) => boolean;
   lastUsedLabel?: string;
   onPick: (folder: ComposerFolderPlace | null) => void;
   onBrowse: () => void;
@@ -130,14 +133,14 @@ export function ComposerFolderPicker({ deviceId, folders, choice, lastUsed, last
         disabled={disabled}
       >
         <Folder className="size-3 shrink-0" aria-hidden />
-        <span className="truncate">{choice ? folderName(choice.path) : translate('groupAgent.noFolder')}</span>
+        <span className="truncate">{choice ? folderName(choice.path) : translate(required ? 'groupAgent.chooseFolder' : 'groupAgent.noFolder')}</span>
         <ChevronDown className="size-3 shrink-0" aria-hidden />
       </DropdownMenu.Trigger>
-      <DropdownMenu.Content side="top" align="start" className="w-[300px] max-w-[calc(100vw-2rem)]">
+      <DropdownMenu.Content side="top" align="start" className={cn("max-w-[calc(100vw-2rem)]", required ? "w-80" : "w-[300px]")}>
         <MenuSearch
           value={search}
           onChange={setSearch}
-          placeholder={remote
+          placeholder={required ? translate('groupAgent.chooseFolder') : remote
             ? translate('groupAgent.searchDeviceFolders', { device: labelOf(deviceId) })
             : translate('groupAgent.searchLocalFolders')}
           empty={Boolean(query) && visible.length === 0}
@@ -145,22 +148,33 @@ export function ComposerFolderPicker({ deviceId, folders, choice, lastUsed, last
         />
         {visible.map((folder) => (
           <MenuItem
-            key={folder.path}
-            className={selectedMenuRow}
+            key={JSON.stringify([folder.deviceId, folder.path])}
+            className={cn(selectedMenuRow, required && 'items-start [&>svg]:h-5')}
             icon={<Folder size={14} />}
             title={folder.path}
-            checked={choice?.path === folder.path}
+            checked={sameFolder(choice, folder)}
+            disabled={required && available && !available(folder)}
             onClick={() => onPick(folder)}
           >
-            <span className="flex min-w-0 items-center gap-2">
-              <span className="min-w-0 truncate">{folderName(folder.path)}</span>
-              {lastUsed === folder.path && lastUsedLabel
-                ? <span className="ms-auto shrink-0 text-[length:var(--font-caption)] text-(--em-foreground-muted)">{lastUsedLabel}</span> : null}
-            </span>
+            {required ? (
+              <>
+                <span className="block whitespace-normal wrap-anywhere">{folderName(folder.path)}</span>
+                <span className="block whitespace-normal wrap-anywhere text-[length:var(--font-caption)] text-(--em-foreground-muted)">
+                  {labelOf(folder.deviceId)}
+                  {sameFolder(lastUsed, folder) && lastUsedLabel ? <> · {lastUsedLabel}</> : null}
+                </span>
+              </>
+            ) : (
+              <span className="flex min-w-0 items-center gap-2">
+                <span className="min-w-0 truncate">{folderName(folder.path)}</span>
+                {sameFolder(lastUsed, folder) && lastUsedLabel
+                  ? <span className="ms-auto shrink-0 text-[length:var(--font-caption)] text-(--em-foreground-muted)">{lastUsedLabel}</span> : null}
+              </span>
+            )}
           </MenuItem>
         ))}
         <MenuSeparator />
-        <MenuItem className={selectedMenuRow} icon={<X size={14} />} checked={!choice} onClick={() => onPick(null)}>{translate('groupAgent.noFolder')}</MenuItem>
+        {!required && <MenuItem className={selectedMenuRow} icon={<X size={14} />} checked={!choice} onClick={() => onPick(null)}>{translate('groupAgent.noFolder')}</MenuItem>}
         <MenuItem icon={<Plus size={14} />} onClick={onBrowse} disabled={!canBrowse}>{translate('groupAgent.otherFolder')}</MenuItem>
       </DropdownMenu.Content>
     </DropdownMenu.Root>
@@ -193,7 +207,7 @@ export function useComposerFolderBrowse(
         : await rpc.app.openSelectDirectoryDialog({ title: translate('groupAgent.otherFolder'), message: translate('groupAgent.chooseFolder') }));
       if (!path) return;
       const folder = await open(machine, path);
-      onPicked({ ...folder, deviceId: machine ?? localDeviceId });
+      onPicked({ ...folder, path, deviceId: machine ?? localDeviceId });
     } catch (error) {
       log.warn('[composer] folder selection failed', { error });
       setFailed(true);

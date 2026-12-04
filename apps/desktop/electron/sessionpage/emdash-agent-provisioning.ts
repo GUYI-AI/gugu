@@ -1119,6 +1119,10 @@ function startCloudProvision(job: CloudProvisionJob): void {
       )
       try {
         await job.afterBinding
+        if (job.birthGroup?.folder) {
+          const { clearBirthFolder } = await import('@main/core/sessions/session-birth-group')
+          clearBirthFolder(job.sessionId)
+        }
         if (job.provisionalLocalRow) {
           // 一次创建从用户视角是一个事务:公网身份没铸出来 ⇒ 这次创建没有产生 agent。
           // identityRemoved:false —— 云端那一行**从来没存在过**,这不是删除,不立碑:
