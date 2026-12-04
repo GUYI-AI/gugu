@@ -198,6 +198,8 @@ export type HarnessCatalogFailure = 'probe-failed' | 'stalled' | 'exited' | 'spa
  * 注入之后这个模块只做「起进程 + 说协议」，在任何 node 环境里都能测。
  */
 export type AcpSpawnSpec = {
+  /** The provider's depth option id when it is not filed under `thought_level` (`liveSettings.effort.configId`). */
+  effortConfigId?: string;
   reviewPermission?: { id: string; cliVersion?: string; filter?: (options: readonly import('@agentclientprotocol/sdk').SessionConfigOption[], context: { cliVersion?: string }) => import('@agentclientprotocol/sdk').SessionConfigOption[] };
   command: string;
   args: string[];
