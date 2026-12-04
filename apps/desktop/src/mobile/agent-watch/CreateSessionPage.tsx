@@ -1,7 +1,6 @@
 import type { FirstPrompt } from '../../components/session-watch/use-timeline-session'
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
-import { AgentCardGroupHint } from '@/components/chat/AgentCardGroupHint'
 import { VoiceChatComposer } from '@/components/chat/VoiceChatComposer'
 import { rendererLogger } from '@/lib/log'
 import { messageForUser } from '@/lib/userFacingError'
@@ -287,7 +286,6 @@ function CreateOnMachine({
   const modelsState: 'idle' | 'loading' | 'ready' | 'failed' = !online || !harness ? 'idle' : modelsReading.state === 'value' ? 'ready' : modelsReading.state === 'error' ? 'failed' : 'loading'
   // A submitted creation is sent as it was: its selection stays (the controls are locked meanwhile).
   const selection = submittedAttempt && !chosen ? picked : reconcileModel(picked, models, modelTouched.current, options?.lastUsed)
-  const engine = options?.harnesses.find((option) => option.id === selection.harness)?.name
   /** 正在建的那句话;建成或失败后清空。它同时也是线程里唯一那条(乐观显示的)用户消息。 */
   const [pendingText, setPendingText] = useState<string | null>(null)
   const [createError, setCreateError] = useState<string | null>(null)
@@ -578,9 +576,6 @@ function CreateOnMachine({
     {pendingCreationNotice}
     {lastUsedNotice}
     {groupRecoveryNotice}
-    {inSheet && engine && !otherGroupAttempt
-      ? <AgentCardGroupHint engine={engine} className="gg-aw-create-blocker" />
-      : null}
     {target(creating || (submittedAttempt !== null && !otherGroupAttempt), {
       options, selection, models, modelsState, skills: skillDraft.skills, onSkills: skillDraft.update,
       onOpenModels: refreshModelList,

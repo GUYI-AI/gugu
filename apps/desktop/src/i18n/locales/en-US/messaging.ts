@@ -1056,7 +1056,6 @@ export default {
       "tooLarge": "This SVG could not be drawn: it is larger than 64 KB"
     },
     "agentCard": {
-      "groupDestination": "Your message will go to the new {{engine}} Agent, which will join this group.",
       "title": "New agent",
       "schedule": "Scheduled",
       "handedTo": "Assigned to",

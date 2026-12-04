@@ -149,8 +149,8 @@ export function ComposerFolderPicker({ deviceId, folders, choice, lastUsed, last
         {visible.map((folder) => (
           <MenuItem
             key={JSON.stringify([folder.deviceId, folder.path])}
-            className={cn(selectedMenuRow, required && 'items-start [&>svg]:mt-0.5')}
-            icon={<Folder size={14} className={required ? 'mt-0.5' : undefined} />}
+            className={cn(selectedMenuRow, required && 'items-start [&>svg]:h-5')}
+            icon={<Folder size={14} />}
             title={folder.path}
             checked={sameFolder(choice, folder)}
             disabled={required && available && !available(folder)}
