@@ -343,8 +343,9 @@ it('does not show the sent copy for a folder file written over since it was sent
     expect(sentFilePreview(file, 'message', replaced.revision.sha256)).toBeUndefined()
     await harness.render(<View file={file} given={metadata} variant="thumb" enabled={false} />)
     expect(harness.container.textContent).toBe(url)
+    await harness.render(null)
     await harness.render(<View file={file} given={replaced} variant="thumb" enabled={false} />)
-    expect(harness.container.textContent).not.toBe(url)
+    expect(harness.container.textContent).toBe('loading')
   } finally {
     harness.cleanup()
     forgetSentFiles()
