@@ -374,20 +374,26 @@ function useComposerModelMenuOpen({
 const MODEL_DETAIL_DWELL_MS = 300;
 
 /** True while the model list scrolls: rows passing under the pointer then do not take the highlight. */
-function useListScrolling(panel: HTMLElement | null): boolean {
-  const [scrolling, setScrolling] = useState(false);
+// Hold the row highlight while the list scrolls under a still pointer: base-ui moves it on mousemove and clears it
+// on pointerout. Stopping those at the panel keeps scrolling out of React, so the rows never re-render for it.
+function useHoldHighlightWhileScrolling(panel: HTMLElement | null) {
   useEffect(() => {
     if (!panel) return;
-    const start = () => setScrolling(true);
-    const end = () => setScrolling(false);
+    let scrolling = false;
+    const start = () => { scrolling = true; };
+    const end = () => { scrolling = false; };
+    const hold = (event: Event) => { if (scrolling) event.stopPropagation(); };
     panel.addEventListener('scroll', start, { capture: true, passive: true });
     panel.addEventListener('scrollend', end, { capture: true });
+    panel.addEventListener('mousemove', hold, { capture: true });
+    panel.addEventListener('pointerout', hold, { capture: true });
     return () => {
       panel.removeEventListener('scroll', start, { capture: true });
       panel.removeEventListener('scrollend', end, { capture: true });
+      panel.removeEventListener('mousemove', hold, { capture: true });
+      panel.removeEventListener('pointerout', hold, { capture: true });
     };
   }, [panel]);
-  return scrolling;
 }
 
 function useComposerModelRowDetail(modelPanelOpen: boolean) {
@@ -476,7 +482,7 @@ export function ComposerModelMenu({
   const { modelPanelOpen, setModelPanelOpen, modelTrigger, openModelPanel, focusListOnOpen } = useComposerModelMenuOpen({ onOpen, panel, disabled, registerOpenCommand, openRequest });
   const { detailCard, setPanelEl, panelEl, setRepairTarget, setKeyboardEntry, repairTarget,
     detailHoverProps, keyboardEntry } = useComposerModelRowDetail(modelPanelOpen);
-  const listScrolling = useListScrolling(panelEl);
+  useHoldHighlightWhileScrolling(panelEl);
 
   // During hydration the selected id is provisional, so keep the trigger label unknown.
   const selectedModelItem = selectedModel && !modelUnknown ? modelItems.find(m => m.id === selectedModel) ?? null : null;
@@ -691,7 +697,6 @@ export function ComposerModelMenu({
         }}
         open={modelPanelOpen}
         onOpenChange={handleOpenChange}
-        highlightItemOnHover={!listScrolling}
         isItemEqualToValue={(a: ComposerModelItem, b: ComposerModelItem) => a.id === b.id}
       >
         {renderComposerModelTrigger()}
