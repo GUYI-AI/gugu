@@ -598,7 +598,6 @@ export default {
         "model-unavailable": "The selected model is not available on the device. Choose another model.",
         "option-rejected": "The agent on the device does not support one of the settings. Change it and try again.",
         "folder-unavailable": "Could not open the folder on the device. Check that it exists, or choose another folder.",
-        "attachment-missing": "Some attachments did not reach the device. Add them again and resend.",
         "machine-unreachable": "The device did not respond. Check that it is online and try again.",
         "start-failed": "Could not start the agent. Try again."
       },
