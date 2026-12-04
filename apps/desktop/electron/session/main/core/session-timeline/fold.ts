@@ -19,7 +19,12 @@ export type FoldRequest = {
   answerableQuestions?: boolean;
   /** Internal: historical preparation owns no polling driver. */
   worker?: boolean;
+  /** Who waits for this fold; orders the queue when the shared heap cannot run every fold at once (fold-admission.ts). */
+  priority?: FoldPriority;
 };
+
+/** viewing: an open conversation repairs what is on screen; opened: a person just opened it; background: index and restore. */
+export type FoldPriority = 'viewing' | 'opened' | 'background';
 
 export type FoldReply =
   | { id: number; started: { fileBytes: number | null; at: number } }

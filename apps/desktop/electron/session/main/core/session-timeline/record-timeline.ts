@@ -14,7 +14,7 @@ import { attachSessionDisplay } from './display-reader';
 import { sessionDisplayDirectory } from './display-store';
 import type { openDisplayTimeline } from './display-timeline';
 import { createFoldClient, type FoldClient } from './fold-client';
-import type { FoldJob, FoldRequest } from './fold';
+import type { FoldJob, FoldPriority, FoldRequest } from './fold';
 import { readSessionRow, remoteAnswerFor } from './session-rows';
 import { countTurnHandover } from './turn-handovers';
 
@@ -87,11 +87,11 @@ function serves(writer: Writer, request: FoldRequest): boolean {
 }
 
 /** A failed fold stays a read failure: repeating the raw read on the main thread can take down every session. */
-async function prepare(request: FoldRequest, repair?: FoldJob['repair']): Promise<DisplayHead> {
+async function prepare(request: FoldRequest, priority: FoldPriority, repair?: FoldJob['repair']): Promise<DisplayHead> {
   try {
     const client = foldClient ??= createFoldClient((message, detail) => log.warn(message, detail), undefined,
       (message, detail) => log.info(message, detail));
-    return await (repair ? client.fold(request, repair) : client.fold(request));
+    return await (repair ? client.fold({ ...request, priority }, repair) : client.fold({ ...request, priority }));
   } catch (error) {
     log.warn('sessionTimeline: fold thread failed', { sessionId: request.sessionId, error: String(error) });
     throw error;
@@ -120,7 +120,7 @@ export async function prepareSessionDisplayForIndex(input: RecordSelection,
 }
 
 function displayForIndex(request: FoldRequest, writer: Writer | undefined, repair?: FoldJob['repair']): Promise<DisplayHead | null> {
-  if (!writer) return prepare(request, repair);
+  if (!writer) return prepare(request, 'background', repair);
   return repair ? writer.open.repair(repair) : flushWriter(writer);
 }
 
@@ -232,7 +232,8 @@ const defaultTimelineFactory: SessionTimelineFactory = async input => {
       checkReset();
       if (!existingSession(sessionId)) throw missingRecord(sessionId);
     }
-    const head = await prepare(request);
+    // A settling watcher reads in the background; anything else is a person opening the conversation.
+    const head = await prepare(request, input.settling ? 'background' : 'opened');
     checkReset();
     if (!existingSession(sessionId)) throw missingRecord(sessionId);
     const { readRecordImage, TailDeliveryError } = await import('@gugu/session-core/session-record');
@@ -247,7 +248,7 @@ const defaultTimelineFactory: SessionTimelineFactory = async input => {
       readRecordImage,
       maintenance: () => foldClient?.maintain({ userData: request.userData, sessionId }),
       hostTurnEnds,
-      repair: position => prepare({ ...request, hostEnds: hostTurnEnds?.read() }, position),
+      repair: position => prepare({ ...request, hostEnds: hostTurnEnds?.read() }, 'viewing', position),
       answerableQuestions: request.answerableQuestions,
       hostPrompts: digest => nativePromptReceipt(sessionId, digest),
       promptTurns: { byReceipt: digest => promptTurnsByReceipt(sessionId, digest), byNativeId: id => promptTurnByNativeId(sessionId, id) },
