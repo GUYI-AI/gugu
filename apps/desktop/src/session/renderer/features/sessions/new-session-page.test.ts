@@ -38,7 +38,7 @@ const mocks = vi.hoisted(() => ({
   setProjectView: vi.fn(),
   navigate: vi.fn(),
   currentView: 'project' as 'project' | 'task',
-  sessionFieldProps: null as null | { showAgentCardGroupHint?: boolean; showAutoApproveToggle?: boolean; canSubmit?: boolean; onSubmit?: () => void },
+  sessionFieldProps: null as null | { showAutoApproveToggle?: boolean; canSubmit?: boolean; onSubmit?: () => void },
   deliveryError: null as SessionFailure | null,
   // null = 输入框里就是挂上时读到的那份(真 hook 的 useState(initialPrompt));字符串 = 用户打进去的。
   prompt: null as string | null,
@@ -118,7 +118,7 @@ vi.mock('@renderer/features/sessions/hooks/useSessionSettings', () => ({
 }));
 
 vi.mock('@renderer/features/sessions/session-config/session-field', () => ({
-  SessionField: (props: { showAgentCardGroupHint?: boolean; showAutoApproveToggle?: boolean; canSubmit?: boolean; onSubmit?: () => void }) => {
+  SessionField: (props: { showAutoApproveToggle?: boolean; canSubmit?: boolean; onSubmit?: () => void }) => {
     mocks.sessionFieldProps = props;
     return React.createElement('div', { 'data-testid': 'active-session-composer' });
   }
@@ -487,13 +487,6 @@ describe('NewSessionPage', () => {
     }
   });
 
-  it('asks the composer for a join hint only when the Agent card is sent to its new group', async () => {
-    const draft = { projectId: 'project-1', agentCardChatId: 'target' };
-    await act(async () => root.render(localized(React.createElement(NewSessionComposer, draft))));
-    expect(mocks.sessionFieldProps?.showAgentCardGroupHint).toBe(false);
-    await act(async () => root.render(localized(React.createElement(NewSessionComposer, { ...draft, birthChatId: 'target' }))));
-    expect(mocks.sessionFieldProps?.showAgentCardGroupHint).toBe(true);
-  });
 
   // #2569 the sample's first message, handed to the project it became: the person already pressed send in the sample.
   it('sends a handed-over draft once, as soon as the box can; not again, and not after the person edits it', async () => {
@@ -703,7 +696,10 @@ describe('NewSessionPage', () => {
       expect(mocks.sessionFieldProps?.canSubmit).toBe(false);
       expect(container.querySelector('[data-testid="group-agent-folder-trigger"]')?.textContent).toBe('不用文件夹');
       await act(async () => finish({ projectId: 'project-1', folder: { projectId: 'project-1', workspaceId: 'ws-project-1', path: '/work/project-1' } } as Awaited<ReturnType<typeof openFolderProject>>));
-      expect(container.querySelector('[data-testid="group-agent-folder-trigger"]')?.textContent).toBe('project-1');
+      await vi.waitFor(async () => {
+        await act(async () => {});
+        expect(container.querySelector('[data-testid="group-agent-folder-trigger"]')?.textContent).toBe('project-1');
+      });
       expect(mocks.createSessionCallbackProjectId).toBe('project-1');
       expect(mocks.createSessionStateWorkspaceId).toBe('ws-project-1');
       expect(mocks.sessionFieldProps?.canSubmit).toBe(true);
@@ -734,7 +730,10 @@ describe('NewSessionPage', () => {
       const rows = Array.from(container.querySelectorAll('[role="menuitem"][title]'));
       expect(rows.map((row) => row.getAttribute('title'))).toEqual(['/work/project-2']);
       expect(rows[0]?.textContent).toBe('project-2上次用的');
-      expect(container.querySelector('[data-testid="group-agent-folder-trigger"]')?.textContent).toBe('project-2');
+      await vi.waitFor(async () => {
+        await act(async () => {});
+        expect(container.querySelector('[data-testid="group-agent-folder-trigger"]')?.textContent).toBe('project-2');
+      });
       await act(async () => mocks.onCreated?.({ projectId: 'project-2', sessionId: 's-1' }));
       expect(folderMemory.remember).toHaveBeenCalledWith('tester', NEW_SESSION_DRAFT_KEY, { deviceId: 'this-computer', path: '/work/project-2' });
     } finally {

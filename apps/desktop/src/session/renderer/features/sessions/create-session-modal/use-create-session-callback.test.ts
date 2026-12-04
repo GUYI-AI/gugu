@@ -104,7 +104,9 @@ function Probe({
   birthChatId,
   agentCardChatId,
   remoteInstall = false,
+  birthFolder,
 }: {
+  birthFolder?: { deviceId: string; path: string }
   birthChatId?: string
   agentCardChatId?: string
   remoteInstall?: boolean
@@ -118,6 +120,7 @@ function Probe({
     onClose: mocks.onClose,
     onCreated: mocks.onCreated,
     birthChatId,
+    birthFolder,
     agentCardChatId,
     beforeCreate,
   });
@@ -240,6 +243,52 @@ describe('useCreateSessionCallback ordinary messaging', () => {
       await act(async () => { reject(new Error('local Codex app-server exited (code=1 signal=null)')); await Promise.resolve(); });
       expect(latest!.deliveryError).toMatchObject({ target: { machineId: 'original-machine', leg: 'acp' } });
     } finally { machine.mockRestore(); }
+  });
+
+  it('submits a refused input once until the prompt or folder changes', async () => {
+    const detail = 'This folder is in use by another project.';
+    mocks.createSession.mockRejectedValue(new SessionCreationFailedError('provision-failed', { kind: 'raw', detail }));
+    const first = latest!.handleCreateSession;
+    await act(async () => { first(); first(); });
+    expect(mocks.createSession).toHaveBeenCalledTimes(1);
+    expect(latest!.deliveryError).toMatchObject({ kind: 'raw', detail });
+    expect(latest!.canCreate).toBe(false);
+    await act(async () => root.render(React.createElement(Probe)));
+    await act(async () => { first(); latest!.handleCreateSession(); });
+    expect(mocks.createSession).toHaveBeenCalledTimes(1);
+    initialSession.prompt = 'corrected task';
+    await act(async () => root.render(React.createElement(Probe)));
+    await act(async () => latest!.handleCreateSession());
+    expect(mocks.createSession).toHaveBeenCalledTimes(2);
+    await act(async () => root.render(React.createElement(Probe, { birthFolder: { deviceId: 'mac', path: '/new-folder' } })));
+    await act(async () => latest!.handleCreateSession());
+    expect(mocks.createSession).toHaveBeenCalledTimes(3);
+  });
+
+  it('keeps the same failed attachment locked across remounts and permits a replacement', async () => {
+    const draft = new ComposerDraft();
+    const chip = { id: 'brief', name: 'brief.txt', kind: 'file' as const };
+    const file = new File(['original'], chip.name);
+    draft.setPending([{ chip, file }]);
+    initialSession.draft = draft;
+    initialSession.attachments = [chip];
+    initialSession.attachmentEditSeq = 1;
+    mocks.createSession.mockRejectedValue(new Error('Workspace is unavailable'));
+    try {
+      await act(async () => root.render(React.createElement(Probe, { key: 'first' })));
+      await act(async () => latest!.handleCreateSession());
+      initialSession.attachmentEditSeq = 0;
+      await act(async () => root.render(React.createElement(Probe, { key: 'reopened' })));
+      await act(async () => latest!.handleCreateSession());
+      expect(mocks.createSession).toHaveBeenCalledTimes(1);
+      draft.setPending([{ chip, file: new File(['replacement'], chip.name) }]);
+      await act(async () => root.render(React.createElement(Probe, { key: 'reopened' })));
+      await act(async () => latest!.handleCreateSession());
+      expect(mocks.createSession).toHaveBeenCalledTimes(2);
+    } finally {
+      initialSession.draft = undefined;
+      initialSession.attachmentEditSeq = 0;
+    }
   });
 
   it('keeps a typed missing-engine failure with its target for the shared composer notice', async () => {
@@ -662,6 +711,10 @@ describe('useCreateSessionCallback ordinary messaging', () => {
       expect(mocks.logWarn).toHaveBeenCalledWith(expect.stringContaining('no channel for its hidden context'), expect.anything());
       expect(draft.handoff?.hiddenContext).toBe('the sample context');
       expect(draft.deliveryError).toMatchObject({ kind: 'raw', detail: 'credits exhausted' });
+      await act(async () => latest?.handleCreateSession());
+      expect(mocks.createSession).toHaveBeenCalledTimes(1);
+      initialSession.prompt = 'updated hand-off';
+      await act(async () => root.render(React.createElement(Probe, { agentCardChatId: 'chat-1' })));
       await act(async () => latest?.handleCreateSession());
       expect(mocks.createSession).toHaveBeenCalledTimes(2);
       expect(draft.handoff).toBeNull();

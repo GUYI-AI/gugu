@@ -157,7 +157,7 @@ export class RemoteHostsStore {
       stopDevices: false,
       started: false,
       reconciling: false,
-      rosterRead: false,
+      rosterRead: observable,
     });
   }
 
@@ -278,6 +278,8 @@ export class RemoteHostsStore {
   }
 
   /** 人能选来开任务或挂文件夹的机器;每台只列一个版本,不列本机和个人助理宿主。路由仍保留全部版本。 */
+  get hasReadDevices(): boolean { return this.rosterRead; }
+
   pickableMachineIds(): string[] {
     return pickableMachineIdsOf(this.hosts.values());
   }

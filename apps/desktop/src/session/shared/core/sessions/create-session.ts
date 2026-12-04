@@ -29,15 +29,17 @@ export type CreateSessionParams = {
  * spawns into a chat) joins without a join notice; an agent pulled in on purpose
  * (「新建 Agent」 from a group's members, an App's agent) joins with the notice. Both sit active.
  */
-export type BirthGroup = { chatId: string; asTask: boolean };
+export type BirthGroup = { chatId: string; asTask: boolean; folder?: { deviceId: string; path: string } };
+
+type BirthConfig = { birthChatId?: string; birthJoinAnnounced?: true; birthFolder?: BirthGroup['folder'] };
 
 /** A birth group as its session row keeps it, so the first mint finds it after a restart too. */
-export function birthGroupConfig(group: BirthGroup | undefined): { birthChatId?: string; birthJoinAnnounced?: true } {
-  return group ? { birthChatId: group.chatId, ...(group.asTask ? {} : { birthJoinAnnounced: true as const }) } : {};
+export function birthGroupConfig(group: BirthGroup | undefined): BirthConfig {
+  return group ? { birthChatId: group.chatId, ...(group.folder && { birthFolder: group.folder }), ...(group.asTask ? {} : { birthJoinAnnounced: true as const }) } : {};
 }
 
-export function birthGroupOfConfig(config: { birthChatId?: string; birthJoinAnnounced?: true } | null | undefined): BirthGroup | null {
-  return config?.birthChatId ? { chatId: config.birthChatId, asTask: !config.birthJoinAnnounced } : null;
+export function birthGroupOfConfig(config: BirthConfig | null | undefined): BirthGroup | null {
+  return config?.birthChatId ? { chatId: config.birthChatId, asTask: !config.birthJoinAnnounced, ...(config.birthFolder && { folder: config.birthFolder }) } : null;
 }
 
 export type CreateSessionError =

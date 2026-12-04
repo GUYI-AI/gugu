@@ -7,12 +7,15 @@
 //     same schedule as the identity mint itself — add_group_agent replays as `already_member`, so a retry is safe;
 //   · a join that still fails is kept on the agent's roster row (so it survives a restart) and announced, and the session
 //     page shows it as a condition with a retry (`birthGroupJoin` / `retryBirthGroupJoin` on the shell port).
+import { errorSentence } from '@gugu/session-shared'
+import { LAST_AGENT_MOUNT_SETTING, mountGroupFolder, type GroupMountsRpcClient } from '@gugu/core/cloud/groupMounts'
+import { updateUserSettingsKey, type SettingsTableClient } from '@gugu/core/cloud/userSettings'
 import { createGroupAdmin } from '@gugu/core/cloud/groupAdmin'
 import { listAgents, updateAgent } from '@gugu/core'
 import type { BirthGroup } from '../../src/session/shared/core/sessions/create-session'
 import type { SessionShellBirthGroupJoin } from '../../src/session/shared/lib/ipc/shell-port'
 import { localAgentForSession } from '@main/core/sessionpage/sessionpage-session-agent'
-import { makeChatClient } from '../supabase'
+import { makeChatClient, makeIdentityClient } from '../supabase'
 import type { createLogger } from '../lib/logger'
 
 /** Roster cache key: the birth chat this agent has not joined yet, and why (absent = nothing pending). */
@@ -37,7 +40,7 @@ export function onSessionpageBirthGroupJoin(
 function pendingOf(cache: Record<string, unknown> | null | undefined): PendingJoin | null {
   const value = cache?.[BIRTH_GROUP_JOIN_CACHE_KEY] as Partial<PendingJoin> | undefined
   if (!value || typeof value.chatId !== 'string' || !value.chatId) return null
-  return { chatId: value.chatId, asTask: value.asTask === true, reason: typeof value.reason === 'string' ? value.reason : '' }
+  return { chatId: value.chatId, asTask: value.asTask === true, ...(value.folder && { folder: value.folder }), reason: typeof value.reason === 'string' ? value.reason : '' }
 }
 
 /**
@@ -67,6 +70,25 @@ async function attemptJoin(
       log.warn({ agentUserId, chatId: group.chatId, code, attempt, error: message }, 'agent born in a chat: join rolled back by a concurrent transaction — retrying')
       await new Promise((resolve) => setTimeout(resolve, delay))
     }
+  }
+}
+
+/** Publish only an explicit picker choice, after both the identity and the seat exist. Mount writes are idempotent. */
+async function admitAndMount(accessToken: string, ownerUserId: string, group: BirthGroup, agentUserId: string, log: ReturnType<typeof createLogger>) {
+  const admission = await attemptJoin(accessToken, ownerUserId, group, agentUserId, log)
+  if ('reason' in admission) return { seated: false, pending: { chatId: group.chatId, asTask: group.asTask, reason: admission.reason } }
+  if (!admission.seated || !group.folder) return { seated: admission.seated, pending: null }
+  const { deviceId, path } = group.folder
+  const identity = makeIdentityClient(accessToken)
+  try {
+    await mountGroupFolder(identity as unknown as GroupMountsRpcClient, { chatId: group.chatId, deviceId, path })
+    await updateUserSettingsKey(identity as unknown as SettingsTableClient, ownerUserId, 'user', LAST_AGENT_MOUNT_SETTING,
+      (current) => ({ ...(current && typeof current === 'object' ? current : {}), [group.chatId]: { deviceId, path } }))
+    return { seated: true, pending: null }
+  } catch (error) {
+    const reason = errorSentence(error instanceof Error ? error.message : String(error)).split(/\r?\n/, 1)[0] ?? ''
+    log.error({ chatId: group.chatId, error }, 'could not save the folder after group admission')
+    return { seated: true, pending: { ...group, reason } }
   }
 }
 
@@ -100,14 +122,18 @@ export async function joinBirthGroup(input: {
 }): Promise<string> {
   const { group } = input
   if (!group) return ''
-  const answer = await attemptJoin(input.accessToken, input.ownerUserId, group, input.agentUserId, input.log)
-  if ('seated' in answer) return answer.seated ? group.chatId : ''
+  const answer = await admitAndMount(input.accessToken, input.ownerUserId, group, input.agentUserId, input.log)
+  if (group.folder) {
+    const { clearBirthFolder } = await import('@main/core/sessions/session-birth-group')
+    clearBirthFolder(input.sessionId)
+  }
+  if (!answer.pending) return answer.seated ? group.chatId : ''
   // The identity itself landed; recording the failed join must not turn it into a failed mint.
-  await settle(input.env, input.sessionId, input.agentUserId, { ...group, reason: answer.reason }).catch((error: unknown) => {
+  await settle(input.env, input.sessionId, input.agentUserId, answer.pending).catch((error: unknown) => {
     input.log.error({ agentUserId: input.agentUserId, chatId: group.chatId, error: error instanceof Error ? error.message : String(error) },
       'agent born in a chat: could not record the failed join')
   })
-  return ''
+  return answer.seated ? group.chatId : ''
 }
 
 /** What the session page shows: the birth chat this session's agent has not joined, or null. */
@@ -126,6 +152,6 @@ export async function retrySessionpageBirthGroupJoin(
   const agent = await localAgentForSession(sessionId, env, auth.userId)
   const pending = pendingOf(agent?.cache)
   if (!agent?.gugu_user_id || !pending) return null
-  const answer = await attemptJoin(auth.accessToken, auth.userId, pending, agent.gugu_user_id, log)
-  return settle(env, sessionId, agent.gugu_user_id, 'reason' in answer ? { ...pending, reason: answer.reason } : null)
+  const answer = await admitAndMount(auth.accessToken, auth.userId, pending, agent.gugu_user_id, log)
+  return settle(env, sessionId, agent.gugu_user_id, answer.pending)
 }

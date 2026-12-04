@@ -144,6 +144,7 @@ const sessionLaunchFields = {
   birthChatId: z.string().optional(),
   /** Its join there was announced (an App's agent, an ordinary seat); absent = a task seat, joined quietly. */
   birthJoinAnnounced: z.literal(true).optional(),
+  birthFolder: z.object({ deviceId: z.string(), path: z.string() }).optional(),
   /** Typed session messages queued through sessions.sendMessage before the process is ready. */
   messageOutbox: z.array(sessionMessageSchema).optional(),
   /** Provider-neutral spawn lifecycle. Present only while a gugu_session spawn is starting. */
