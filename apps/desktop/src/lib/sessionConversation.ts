@@ -40,6 +40,12 @@ export function useAgentFolderChat(sessionId: string | null | undefined, deviceI
   return useSyncExternalStore(subscribeDeviceSessions, read)
 }
 
+/** A private chat's agent folder (`agentFolderChat` of the session that talks in it); null when no listed session does. */
+export function privateChatFolderChat(chatId: string): string | null {
+  const row = sessionRows().find((candidate) => candidate.session.chatId === chatId)
+  return row ? agentFolderChat(row.session.conversationId, row.deviceId) : null
+}
+
 export function agentFolderChat(sessionId: string | null | undefined, deviceId?: string | null): string | null {
   if (!sessionId) return null
   const rows = sessionRows()
