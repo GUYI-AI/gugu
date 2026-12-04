@@ -154,8 +154,18 @@ describe('the forms it opens', () => {
     expect(field('custom-model-key').required).toBe(true)
   })
 
-  it('adds a plan through the agent’s own sign-in, with no form and no Save', async () => {
+  it('adds a plan with no plan chosen until the person picks one: no form, no Save, Sign in waiting', async () => {
     await open({ group: 'coding-plan' })
+    expect(title()).toBe('Add plan')
+    expect(q('custom-model-provider')!.textContent).toBe('Choose a plan')
+    expect(document.getElementById('custom-model-form')).toBeNull()
+    expect(q('custom-model-save')).toBeNull()
+    expect(button('subscription-plan-sign-in').disabled).toBe(true)
+    expect(h.calls).toEqual([])
+  })
+
+  it('adds a plan through the agent’s own sign-in for the account it was opened for', async () => {
+    await open({ group: 'coding-plan', initialAccount: 'claude' })
     expect(title()).toBe('Add plan')
     expect(providerName()).toBe('Claude subscription')
     expect(document.getElementById('custom-model-form')).toBeNull()
