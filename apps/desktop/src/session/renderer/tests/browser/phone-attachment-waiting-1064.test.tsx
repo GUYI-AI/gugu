@@ -15,6 +15,8 @@ import '@gugu/session-ui/theme/theme.css'
 import '@gugu/session-ui/theme/semantic.css'
 import '@gugu/session-ui/styles/base.css'
 import { readFileLinkLines } from '@gugu/core/shared/ui/fileLinkLines'
+import type { SessionpageSessionSummary } from '@gugu/session-core/session-record/contract'
+import { retainDeviceSessions, updateDeviceSessions } from '@renderer/lib/remote-sessions/session-directory'
 import '@/styles/tokens.css'
 import '@renderer/index.css'
 
@@ -37,7 +39,7 @@ vi.mock('@/components/session-watch/sessionpage-rpc', async (importOriginal) => 
 }))
 vi.mock('@/lib/attachmentsEndpoint', async (importOriginal) => ({
   ...await importOriginal<typeof import('@/lib/attachmentsEndpoint')>(),
-  placeFolderFile: (file: File) => place(file),
+  placeFolderFile: (file: File, to: unknown) => place(file, to),
 }))
 vi.mock('@/components/session-watch/useSessionLifeView', () => ({ useSessionLifeView: () => ({ view: null, error: null }) }))
 const placed = (file: File) => ({ itemId: crypto.randomUUID(), name: file.name })
@@ -304,4 +306,18 @@ it('checks the latest host state again after uploads finish before clearing or s
   expect(document.querySelector('[data-testid="prompt-editor"]')?.textContent).toBe('Keep after upload too')
   expect(document.querySelector('[data-slot="composer-attachment"][data-state="done"]')?.textContent).toContain('keep-uploaded.bin')
   expect(status()).toBeNull()
+})
+
+it('an agent born in a group: the composer\'s files go into that group\'s folder, ❌ the agent\'s DM', async () => {
+  updateDeviceSessions('device', { cached: false, loading: false, error: null,
+    sessions: [{ conversationId: 'task', supported: true, runtime: 'acp', bornInChatId: 'group-1', chatId: 'dm' } as SessionpageSessionSummary] })
+  try {
+    await show()
+    await pick('brief.txt')
+    await until('the file is being placed', () => place.mock.calls.length === 1)
+    expect(place.mock.calls[0]![1]).toEqual({ chatId: 'group-1', owner: 'owner' })
+    expect(chatService.getOrCreateDM).not.toHaveBeenCalled()
+  } finally {
+    retainDeviceSessions([])
+  }
 })

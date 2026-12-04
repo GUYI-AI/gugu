@@ -34,6 +34,13 @@
 .gg-phone-composer-summary-value { margin-left: auto; }
 .gg-phone-composer-section-label { padding: 12px 8px 4px; font-size: var(--font-caption); color: var(--text-secondary); }
 .gg-phone-composer-sheet-status { padding: 12px 8px; font-size: var(--font-body); color: var(--text-secondary); }
+/* The New task page's composer place when the computer has no folder (CreateSessionPage folderNeededComposer): the
+   capsule's own box (phone-composer.css), secondary text, no send button to leave room for, so even gutters and one line
+   keep the composer's height. */
+[data-slot='composer'][data-phone-capsule] [data-slot='composer-input'].gg-phone-folder-needed {
+  padding-inline-end: var(--phone-composer-start-gutter); color: var(--text-secondary); user-select: none;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
 .gg-phone-composer-search { display: flex; align-items: center; min-height: 44px; gap: 10px; padding-inline: 4px; }
 .gg-phone-composer-search > svg { width: 20px; height: 20px; color: var(--text-secondary); }
 .gg-phone-composer-search > input { flex: 1; min-width: 0; border: 0; outline: none; background: transparent; color: var(--text-primary); font: inherit; font-size: var(--font-size-md); }
