@@ -1,5 +1,5 @@
 import { useGroupDetailsEntryHintCompletion } from '@/lib/messages/groupDetailsEntryHint'
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useState } from 'react'
 import { useShownAgentName } from '@/hooks/useShownAgentName'
 import { useChatStore } from '@/store/chatContext'
 import { useTranslation } from 'react-i18next'
@@ -12,18 +12,15 @@ import { Popover } from '../ui/Popover'
 import type { ActiveMemberProfile } from '../memberProfileModels'
 import { groupRoleRevision, useGroupChatSettings, type GroupChatSettingsState } from './useGroupChatSettings'
 import { GroupMembersSection } from './GroupMembersSection'
-import { useSettingsPages, type OpenablePage } from './useSettingsPages'
+import type { OpenablePage } from './useSettingsPages'
 import { MemberListPanel, type MemberListPanelProps } from './MemberListPanel'
 import { GroupAgentFloodSettings } from './GroupAgentFloodSettings'
-import { GroupFoldersPage } from './GroupFoldersPage'
-import { useGroupFolderDetails } from './useGroupFolderDetails'
 import { ChatManagementActions } from './ChatManagementActions'
-import { SettingsNavRow, SettingsPageFrame, SettingsPageHead } from './groupSettingsUi'
-import { settingsBodyStyle, settingsDangerRowStyle, settingsErrorStyle, settingsMobileBodyStyle } from './groupSettingsStyles'
+import { SettingsPageHead } from './groupSettingsUi'
+import { settingsDangerRowStyle } from './groupSettingsStyles'
 import { useCloseTopic } from './useCloseTopic'
 import { ChatDetailsQuickActions } from './ChatDetailsQuickActions'
-import { DetailsGroupTitle, DetailsList, DetailsPage, DetailsRow } from '../details/DetailsParts'
-import { Monitor } from '@/lib/icons'
+import { DetailsGroupTitle, DetailsPage } from '../details/DetailsParts'
 import { TopicDetailsMain } from './TopicDetailsMain'
 import { COLOR_MUTED } from './chatPresentation'
 import { useRoomCollab } from '../../hooks/useRoomCollab'
@@ -36,6 +33,7 @@ type ChatSettingsPanelProps = ChatRightPanelBodyProps & { mobile?: boolean; visi
 export function ChatSettingsPanel({ mobile = false, visible = true, ...body }: ChatSettingsPanelProps) {
   const { activeChat, onClose } = body
   useGroupDetailsEntryHintCompletion(visible && activeChat.kind === 'group')
+  const { t } = useTranslation('messaging')
   // A topic is a main conversation of its own: its info page is its members (from its source line's roster).
   if (activeChat.kind === 'topic' && activeChat.source_chat_id) {
     const sourceChatId = activeChat.source_chat_id
@@ -45,47 +43,17 @@ export function ChatSettingsPanel({ mobile = false, visible = true, ...body }: C
     return <TopicDetailsMain key={activeChat.id} chat={activeChat} currentUserId={body.currentUserId}
       onSetNotificationLevel={body.onSetNotificationLevel} onTogglePinned={body.onTogglePinned} membersPage={members} />
   }
-  if (activeChat.kind !== 'group') return <DirectChatSettings mobile={mobile} body={body} />
-  return (
-    <div data-testid="chat-settings-panel" className="flex min-h-0 flex-1 flex-col overflow-y-auto">
-      <ChatRightPanelBody {...body} />
-    </div>
-  )
-}
-
-/**
- * A private chat's info. 桌面上私聊的「详情」和群、话题是同一张页(DetailsPage 的边距和部件);手机照旧是带页头的整页。
- * Its devices and folders are one row (with the summary) that opens the same page as a group's: a private chat is a
- * group with the same code, mounted the same way. The phone only reads.
- */
-function DirectChatSettings({ mobile, body }: { mobile: boolean; body: ChatRightPanelBodyProps }) {
-  const { activeChat, onClose, currentUserId, memberProfiles } = body
-  const { t } = useTranslation('messaging')
-  const { page, push, pop, canPop } = useSettingsPages(activeChat.id)
-  const folders = useGroupFolderDetails({ chatId: activeChat.id, page, push, t })
-  if (page === 'folders') return (
-    <div data-testid="chat-settings-panel" className="flex min-h-0 flex-1 flex-col overflow-y-auto">
-      <SettingsPageFrame page={page}>
-        <SettingsPageHead title={t('group.folders.title')} onBack={canPop ? pop : undefined} onClose={mobile ? onClose : undefined} mobile={mobile} />
-        <div style={mobile ? settingsMobileBodyStyle : settingsBodyStyle}>
-          {folders.error ? <div role="alert" style={settingsErrorStyle}>{folders.error}</div> : null}
-          <GroupFoldersPage key={activeChat.id} chatId={activeChat.id} mounts={folders.mounts} agents={memberProfiles}
-            ownerId={currentUserId} readOnly={mobile} onError={folders.setError} />
-        </div>
-      </SettingsPageFrame>
-    </div>
-  )
-  const folderRow = { summary: folders.summary, open: folders.open }
-  if (!mobile) return (
+  // 桌面上私聊的「详情」和群、话题是同一张页(DetailsPage 的边距和部件);手机照旧是带页头的整页。
+  if (!mobile && activeChat.kind !== 'group') return (
     <DetailsPage testId="chat-settings-panel">
       <ChatDetailsQuickActions chatId={activeChat.id} isGroup={false} />
-      <ChatRightPanelBody {...body} details folderRow={folderRow} />
+      <ChatRightPanelBody {...body} details />
     </DetailsPage>
   )
   return (
     <div data-testid="chat-settings-panel" className="flex min-h-0 flex-1 flex-col overflow-y-auto">
-      <SettingsPageHead title={t('chatArea.settings.conversation')} onClose={onClose} mobile />
-      <ChatRightPanelBody {...body} folderRow={folderRow} />
+      {activeChat.kind === 'group' || !mobile ? null : <SettingsPageHead title={t('chatArea.settings.conversation')} onClose={onClose} mobile />}
+      <ChatRightPanelBody {...body} />
     </div>
   )
 }
@@ -126,14 +94,11 @@ interface ChatRightPanelBodyProps {
   onReloadGroupCollab: () => Promise<void>
   onLeaveGroup: () => Promise<void>
   onDissolveGroup: () => Promise<void>
-  /** A private chat's devices and folders row: its summary, and the page it opens (DirectChatSettings). */
-  folderRow?: { summary: ReactNode; open: () => void }
 }
 
 // @@@right-panel-body - One right-side surface for DM + group + mobile. Members section differs by chat
-// kind (group gets the rich role-switching list, DM keeps the simple peer card and its devices and folders row),
-// then ChatManagementActions.
-function ChatRightPanelBody({ activeChat, details = false, initialPage, onClose, onSetNotificationLevel, onTogglePinned, memberProfiles, currentUserId, onOpenUserChat, onWhisper, groupSettings, groupCollabSnapshot, groupCollabError, onReloadGroupCollab, onLeaveGroup, onDissolveGroup, folderRow }: ChatRightPanelBodyProps) {
+// kind (group gets the rich role-switching list, DM keeps the simple peer card), then ChatManagementActions.
+function ChatRightPanelBody({ activeChat, details = false, initialPage, onClose, onSetNotificationLevel, onTogglePinned, memberProfiles, currentUserId, onOpenUserChat, onWhisper, groupSettings, groupCollabSnapshot, groupCollabError, onReloadGroupCollab, onLeaveGroup, onDissolveGroup }: ChatRightPanelBodyProps) {
   const { t } = useTranslation('messaging')
   const [profileCard] = useState(() => Popover.createHandle<ActiveMemberProfile>())
   const isGroupChat = activeChat.kind === 'group'
@@ -210,11 +175,6 @@ function ChatRightPanelBody({ activeChat, details = false, initialPage, onClose,
           </div>
           {details ? null : <div style={{ height: '1px', background: 'var(--border-color)', flexShrink: 0, margin: '4px 0' }} />}
           <div className={details ? 'px-1' : 'px-3'}><GroupAgentFloodSettings key={activeChat.id} chatId={activeChat.id} /></div>
-          {folderRow ? (details
-            ? <DetailsList><DetailsRow icon={<Monitor />} label={t('group.folders.title')} testId="group-settings-devices-folders" chevron
-                end={folderRow.summary} onClick={folderRow.open} /></DetailsList>
-            : <div className="px-3"><SettingsNavRow title={t('group.folders.title')} testId="group-settings-devices-folders"
-                value={folderRow.summary} onClick={folderRow.open} /></div>) : null}
           {details ? <DetailsGroupTitle>{t('group.settings.sectionChat')}</DetailsGroupTitle> : null}
           <ChatManagementActions
             activeChat={activeChat}

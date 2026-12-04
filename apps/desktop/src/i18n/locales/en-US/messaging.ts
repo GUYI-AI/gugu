@@ -637,7 +637,7 @@ export default {
       "thisComputer": "This computer",
       "addOn": "Add a folder on one of these devices",
       "addDevice": "Add a new device…",
-      "pickMessage": "Choose a folder to add to this chat"
+      "pickMessage": "Choose a folder to add to this group"
     },
     "header": {
       "agents": "{{agents}} Agents, {{running}} running"

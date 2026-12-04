@@ -633,7 +633,7 @@ export default {
       "thisComputer": "这台电脑",
       "addOn": "在以下设备上添加文件夹",
       "addDevice": "添加新设备…",
-      "pickMessage": "选择要添加到这个聊天的文件夹"
+      "pickMessage": "选择要添加到这个群的文件夹"
     },
     "header": {
       "agents": "{{agents}} 个 Agent，{{running}} 个运行中"

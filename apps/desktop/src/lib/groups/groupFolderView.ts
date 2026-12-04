@@ -55,7 +55,7 @@ export function groupFolders(mounts: readonly GroupMount[], machines: Machines, 
   return [...groups.values()].sort((a, b) => Number(b.local) - Number(a.local) || Number(b.online) - Number(a.online) || a.label.localeCompare(b.label, locale))
 }
 
-export function countGroupFolderAgents(contacts: readonly ContactUser[], members: readonly Pick<GroupAgentItem, 'id'>[],
+export function countGroupFolderAgents(contacts: readonly ContactUser[], members: readonly GroupAgentItem[],
   ownerId: string | null, machines: Machines) {
   const memberIds = new Set(members.map(member => member.id))
   const counts = new Map<string, Map<string, number>>()

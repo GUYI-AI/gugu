@@ -60,9 +60,11 @@ function DeviceFolderRows({ owners, hostKey, section, children, render }: Props 
       const version = t('installedManager.folderReaders', { names: names(readers) })
       folderItems.set(id, { id, name: server.name, group: folder.path, version,
         icon: size => <span className="gg-installed-connector-icon" style={{ width: size, height: size }}><Plug size={Math.round(size * .55)} /></span>,
-        open: () => setDetail(<div className="gg-installed-connector-detail">
+        // Read only, like a folder skill: where it is, who reads it and what it runs. ❌ "Added by you": the folder's own
+        // config file brought it, and its settings beyond the target (env values) stay in that file.
+        open: () => setDetail(<div className="gg-installed-connector-detail" data-testid="folder-connector-detail">
           <Button variant="ghost" size="sm" onClick={() => setDetail(null)}><ChevronLeft size={16} />{t('installedManager.sectionsBack')}</Button>
-          <h3>{server.name}</h3><p>{folder.path}</p><p>{version}</p><p>{t('installedManager.source.mcp', { target: connectorTarget(server) })}</p>
+          <h3>{server.name}</h3><p>{folder.path}</p><p>{version}</p><code>{connectorTarget(server)}</code>
         </div>),
       })
     }
