@@ -7,6 +7,7 @@ import type { NormalizedEvent } from '../../acp/reducer/normalized-event';
 import type { RecordEntry, RecordImageRef } from '../contract';
 import { openWindowByteSource } from '../window-cache/file-source';
 import type { WindowByteSource } from '../window-cache/types';
+import { decodePictureData, elidedBytes, readElidedPicture } from './picture-elider';
 
 /** 核对用的首尾各取多少个字。 */
 const PROBE_CHARS = 32;
@@ -21,22 +22,27 @@ function detached(text: string): string {
  *
  * 图的 base64 在记录里是原样一段(codex 是 `data:<type>;base64,` 后面那段,claude 是 `source.data`):解码只是把它从
  * JSON 里切出来,所以这一行的原文里找得到同一串字。找不到(写记录的那一家转义了 `/` 之类)就记 null,那一张照旧随存档
- * 存原图 —— 只是省不下,不会错。
+ * 存原图 —— 只是省不下,不会错。Fill 保留大图的原位置，后续图的字节偏移需要加回跳过的正文。
  */
 export function locateImages(entries: RecordEntry[], line: string, lineStart: number, path: string): void {
   let from = 0;
+  const lineHadElisions = elidedBytes(line, lineStart) > 0;
   for (const entry of entries) {
     const event = entry.event;
     if (event?.kind !== 'tool_update' || !event.images?.length) continue;
     (entry as Extract<RecordEntry, { event: NormalizedEvent }>).imageOrigins = event.images.map(({ data }) => {
-      if (data.length < PROBE_CHARS * 2) return null; // 小图随存档存着就是了,不值一次读盘
+      if (!lineHadElisions && data.length < PROBE_CHARS * 2) return null; // 小图随存档存着就是了,不值一次读盘
       let at = line.indexOf(data, from);
       if (at < 0) at = line.indexOf(data);
       if (at < 0) return null;
       from = at + data.length;
+      const prefix = line.slice(0, at);
+      const start = lineStart + Buffer.byteLength(prefix, 'utf8') + (lineHadElisions ? elidedBytes(prefix, lineStart) : 0);
+      const elided = readElidedPicture(data);
+      if (elided) return elided.start === start ? { path, ...elided } : null;
       return {
         path,
-        start: lineStart + Buffer.byteLength(line.slice(0, at), 'utf8'),
+        start,
         chars: data.length,
         head: detached(data.slice(0, PROBE_CHARS)),
         tail: detached(data.slice(-PROBE_CHARS)),
@@ -78,21 +84,42 @@ async function* compressedChunks(source: WindowByteSource, limit: number) {
 /** These offsets come from the timeline's own record, never a renderer request. */
 export async function readRecordImage(ref: RecordImageRef): Promise<string | null> {
   if (ref.chars <= 0 || ref.chars > 8 * 1024 * 1024) return null;
-  const buffer = Buffer.alloc(ref.chars);
+  const bytes = ref.bytes ?? ref.chars;
+  if (!Number.isSafeInteger(bytes) || bytes < ref.chars || bytes > ref.chars * 6) return null;
+  const buffer = await readRecordBytes(ref.path, ref.start, bytes);
+  return buffer ? verifyPictureBody(ref, buffer) : null;
+}
+
+/** The largest stretch of a record read back at once: a held tool output's line. */
+const MAX_READ_BYTES = 256 * 1024 * 1024;
+/** Decoded offsets in a `.zst` archive are reached by decoding from the start: an in-view read stops here. */
+const MAX_ZST_START = 128 * 1024 * 1024;
+
+/** `readRecordBytes` reads this stretch back; what it never reads is not left in the record. */
+export function recordReadable(path: string, start: number, bytes: number): boolean {
+  return Number.isSafeInteger(start) && start >= 0 && Number.isSafeInteger(bytes) && bytes > 0 && bytes <= MAX_READ_BYTES
+    && !(path.endsWith('.zst') && start > MAX_ZST_START);
+}
+
+/**
+ * `bytes` bytes of a record from `start` (decoded offsets in a `.zst` archive), or null when the record is shorter or
+ * was replaced while it was read.
+ */
+export async function readRecordBytes(path: string, start: number, bytes: number): Promise<Buffer | null> {
+  if (!recordReadable(path, start, bytes)) return null;
+  const buffer = Buffer.alloc(bytes);
   let read = 0;
-  const source = await openWindowByteSource(ref.path);
+  const source = await openWindowByteSource(path);
   try {
     const original = await source.snapshot();
-    if (ref.path.endsWith('.zst')) {
-      // Decoded offsets are sequential in a zstd archive. Keep an in-view fetch bounded.
-      if (ref.start > 128 * 1024 * 1024) return null;
+    if (path.endsWith('.zst')) {
       const input = Readable.from(compressedChunks(source, Math.min(original.size, 32 * 1024 * 1024)));
       const stream = createZstdDecompress();
       input.on('error', error => stream.destroy(error));
       try {
         let offset = 0;
         for await (const chunk of input.pipe(stream) as AsyncIterable<Buffer>) {
-          const from = Math.max(0, ref.start - offset);
+          const from = Math.max(0, start - offset);
           if (from < chunk.length) read += chunk.copy(buffer, read, from);
           if (read === buffer.length) break;
           offset += chunk.length;
@@ -103,7 +130,7 @@ export async function readRecordImage(ref: RecordImageRef): Promise<string | nul
       }
     } else {
       while (read < buffer.length) {
-        const count = await source.read(buffer, read, buffer.length - read, ref.start + read);
+        const count = await source.read(buffer, read, buffer.length - read, start + read);
         if (!count) break;
         read += count;
       }
@@ -112,6 +139,11 @@ export async function readRecordImage(ref: RecordImageRef): Promise<string | nul
   } finally {
     await source.close();
   }
-  const data = buffer.toString('ascii');
-  return read === buffer.length && data.startsWith(ref.head) && data.endsWith(ref.tail) && /^[a-z0-9+/]+={0,2}$/i.test(data) ? data : null;
+  return read === bytes ? buffer : null;
+}
+
+function verifyPictureBody(ref: RecordImageRef, buffer: Buffer): string | null {
+  const raw = buffer.toString('latin1');
+  const data = buffer.length === ref.chars ? raw : decodePictureData(raw);
+  return data.length === ref.chars && data.startsWith(ref.head) && data.endsWith(ref.tail) && /^[a-z0-9+/]+={0,2}$/i.test(data) ? data : null;
 }

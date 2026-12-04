@@ -13,7 +13,7 @@
  * (justify-center、绝对定位的 inset-y-0、flex 的兜底挤压都只有真引擎说得清)。
  */
 import { createRoot, type Root } from 'react-dom/client';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MAX_TICKS } from '@renderer/features/sessions/view/session-timeline-geometry';
 import { SessionTimelineRail } from '@renderer/features/sessions/view/session-timeline-rail';
 import type { TimelineTurn } from '@renderer/features/sessions/view/session-timeline-turns';
@@ -23,6 +23,7 @@ import '@renderer/index.css';
 // project-selectors / open-web-link read the store through app-state-ref, which app-state binds when it loads;
 // this test loaded app-state only through them, so load it here as before.
 import '@renderer/lib/stores/app-state';
+import { until, untilStable } from '../../../../../../../tests/support/awaitCondition';
 
 /** owner 报这个 bug 时的窗口:1280×900,减掉 40px 顶栏 = 聊天栏这一列的高度。 */
 const COLUMN_HEIGHT = 860;
@@ -154,5 +155,27 @@ describe('minimap 长会话几何 (#4874)', () => {
     expect(getComputedStyle(rail).pointerEvents).toBe('none');
     const tick = column.querySelector<HTMLElement>('[data-tick-index]')!;
     expect(getComputedStyle(tick).pointerEvents).toBe('auto');
+  });
+
+  it('keeps both page controls and the jumpable ticks inside a short rail', async () => {
+    column.style.height = '72px';
+    const move = vi.fn();
+    const jump = vi.fn();
+    root.render(<SessionLocalizationProvider>
+      <SessionTimelineRail turns={turns(40)} currentTurnId="t39" onJump={jump}
+        outline={{ page: { turns: [], older: 't0', newer: 't39' }, asking: false, move }} />
+    </SessionLocalizationProvider>);
+    const nav = () => column.querySelector('nav');
+    await until('outline page controls appear', () => nav()?.querySelectorAll('button').length === 6);
+    await untilStable('the outline rail settles', () => nav()?.getBoundingClientRect().height);
+    const buttons = [...nav()!.querySelectorAll('button')];
+    const outer = column.getBoundingClientRect();
+    expect(spread(buttons).top).toBeGreaterThanOrEqual(outer.top - 0.5);
+    expect(spread(buttons).bottom).toBeLessThanOrEqual(outer.bottom + 0.5);
+    buttons[0]!.click();
+    buttons.at(-1)!.click();
+    buttons[1]!.click();
+    expect(move.mock.calls).toEqual([['older'], ['newer']]);
+    expect(jump).toHaveBeenCalledWith('u0');
   });
 });

@@ -53,6 +53,7 @@ import {
   toolPayloadLine,
   toolPayloadRequest,
   toolPayloadResult,
+  toolPayloadHeld,
   toolPayloadSection,
   toolPermissionIcon,
   toolRow,
@@ -89,6 +90,7 @@ export function ToolPayloadPanel(props: { payload: ToolPayloadGeometry; codeLine
                 classList={{
                   [toolPayloadRequest]: section.slot === 'request',
                   [toolPayloadResult]: section.slot === 'result',
+                  [toolPayloadHeld]: section.slot === 'held',
                   [toolPayloadError]: section.slot === 'error',
                 }}
                 style={{

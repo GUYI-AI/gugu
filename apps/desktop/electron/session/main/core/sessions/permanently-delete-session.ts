@@ -12,6 +12,9 @@ import type { ArchivedSessionRef, PermanentDeleteFailure, PermanentDeleteOutcome
 import { managedAgentHome } from '../agents/agent-homes';
 import { publishProjectVisibility } from '../projects/operations/project-visibility';
 import { dropTimelineArchive } from '../session-timeline/archive-store';
+import { dropSessionDisplay } from '../session-timeline/record-timeline';
+import { nativePromptSearchPrefix } from './native-prompt-receipt-keys';
+import { forgetSessionTimeline } from '../session-timeline/timeline-entries';
 import { viewStateService } from '../view-state/view-state-service';
 import { archiveOneLocked } from './archiveSession';
 import { sessionWasPermanentlyDeleted, tombstoneDeletedSession } from './fork-capture';
@@ -72,6 +75,7 @@ export async function permanentlyDeleteSessions(
       // Idempotent: a row this path already deleted is reported deleted again; one that was never here is not.
       if (sessionWasPermanentlyDeleted(target.sessionId) && !seen.has(target.sessionId)) {
         seen.add(target.sessionId);
+        await serializeSessionArchival(target.sessionId, () => dropDeletedDisplay(target.sessionId));
         outcome.deleted.push({ projectId: target.projectId, sessionId: target.sessionId });
       } else if (!seen.has(target.sessionId)) fail(target, 'not_found');
       continue;
@@ -169,6 +173,20 @@ async function logProblems(problems: Problem[], host: SessionIdentityHost | null
   }
 }
 
+/** Also used on retry if the row was removed before the files could be cleaned up. Caller holds serializeSessionArchival. */
+async function dropDeletedDisplay(sessionId: string): Promise<void> {
+  if (db.select({ id: sessions.id }).from(sessions).where(eq(sessions.id, sessionId)).get()) return;
+  const settled = await Promise.allSettled([
+    Promise.resolve().then(() => forgetSessionTimeline(sessionId)),
+    dropSessionDisplay(sessionId),
+  ]);
+  for (const result of settled) {
+    if (result.status === 'rejected') {
+      log.warn('permanentlyDeleteSessions: display cleanup failed', { sessionId, error: String(result.reason) });
+    }
+  }
+}
+
 /** Caller holds serializeSessionArchival. 'restored' = restored since the cloud step; 'gone' = a concurrent call deleted it. */
 async function deleteLocalSession(ref: ArchivedSessionRef): Promise<'deleted' | 'gone' | 'restored'> {
   const row = db.select().from(sessions).where(and(eq(sessions.id, ref.sessionId), eq(sessions.projectId, ref.projectId))).get();
@@ -178,11 +196,13 @@ async function deleteLocalSession(ref: ArchivedSessionRef): Promise<'deleted' | 
   // "external fork" — not even after a restart.
   tombstoneDeletedSession([row.id, row.providerSessionId]);
   deleteLocalSessionRows(row.id);
+  // The writer may finish an in-flight read of the journal or native record while it closes.
+  const display = dropDeletedDisplay(row.id);
   // Lifecycle listeners: the agent's own schedules pointing at it (automations), the search index.
   sessionEvents._emit('session:deleted', row.id);
   await Promise.all([
     forgetSessionPlatformModel(row.id), forgetSessionOutputs(row.id),
-    viewStateService.del(`session:${row.id}`), viewStateService.del(`session:${row.id}:tabs`),
+    viewStateService.del(`session:${row.id}`), viewStateService.del(`session:${row.id}:tabs`), display,
   ]);
   if (row.workspaceId) dropWorkspaceRowIfUnused(row.workspaceId);
   // Files are derived or engine records; the row is already gone, so a file that will not go is logged, not a failure.
@@ -204,7 +224,9 @@ function deleteLocalSessionRows(sessionId: string): void {
     tx.delete(activityEvents).where(eq(activityEvents.sessionId, sessionId)).run();
     tx.delete(sessionModelSources).where(eq(sessionModelSources.sessionId, sessionId)).run();
     tx.delete(activitySessionProjects).where(eq(activitySessionProjects.sessionId, sessionId)).run();
-    tx.delete(kv).where(or(eq(kv.key, `session-archival:${sessionId}`), sql`substr(${kv.key}, 1, ${refusalPrefix.length}) = ${refusalPrefix}`)).run();
+    const receipts = nativePromptSearchPrefix(sessionId);
+    tx.delete(kv).where(or(eq(kv.key, `session-archival:${sessionId}`), sql`substr(${kv.key}, 1, ${refusalPrefix.length}) = ${refusalPrefix}`,
+      sql`${kv.key} >= ${receipts} AND ${kv.key} < ${receipts.slice(0, -1) + ';'}`)).run();
     // Foreign keys take terminals, messages, session_pending (+ its source rows) and the search index with it.
     tx.delete(sessions).where(eq(sessions.id, sessionId)).run();
   });

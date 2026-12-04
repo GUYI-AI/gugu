@@ -50,6 +50,7 @@ import { pendingPromptLanded } from './pending-prompt';
 import type { DeliveryMessagePresentation } from './delivery-presentation';
 import type { TranscriptApi } from './transcript';
 import { createViewState } from './view-state';
+import { createHeldOutputs, type HeldOutputs } from './held-outputs';
 import type { ViewState } from './view-state';
 export type { ScrollMode } from './scroll-mode';
 export { tailMode, pinTopMode } from './scroll-mode';
@@ -181,6 +182,9 @@ export type ChatState = {
    */
   readonly viewState: ViewState;
 
+  /** Large tool outputs left in the session record, as read when their cards were opened. */
+  readonly heldOutputs: HeldOutputs;
+
   /** Reactive session-level slices resolved by row renderers. */
   readonly session: ChatSessionState;
 
@@ -243,6 +247,7 @@ export function createChatState(ctx: ChatContext, opts?: ChatStateOptions): Chat
   let transcript!: TranscriptApi;
   let parseCaches!: ParseCaches;
   let viewState!: ViewState;
+  let heldOutputs!: HeldOutputs;
   let session!: ChatSessionState;
   let getExpandedUserId!: () => string | null;
   let setExpandedUserId!: (id: string | null) => void;
@@ -253,6 +258,7 @@ export function createChatState(ctx: ChatContext, opts?: ChatStateOptions): Chat
     transcript = createTranscript(ctx.folderFileSize);
     parseCaches = createParseCaches(ctx.mentionProvider, ctx.commandProvider, opts?.uri);
     viewState = createViewState();
+    heldOutputs = createHeldOutputs();
     [getExpandedUserId, setExpandedUserId] = createSignal<string | null>(null);
     session = createSessionState(transcript);
   });
@@ -287,6 +293,7 @@ export function createChatState(ctx: ChatContext, opts?: ChatStateOptions): Chat
     parseCaches,
     uri: opts?.uri,
     viewState,
+    heldOutputs,
     session,
     expandedUserId: {
       get: getExpandedUserId,

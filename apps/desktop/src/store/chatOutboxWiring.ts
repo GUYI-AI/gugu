@@ -38,6 +38,7 @@ import { i18n } from '@/i18n'
 import { chatDisplayName } from '@gugu/core/shared/ui/chatModels'
 import { rendererLogger } from '@/lib/log'
 import { chatSendTimings, finishChatSendTiming } from '../lib/chatSendTiming'
+import { settleSendingFileItem } from '../lib/messages/sendingFileItem'
 import { messageFailureNotice } from '../lib/messageFailureNotice'
 import { messagePreviewLines } from '../lib/messagePreviews'
 import { adoptSentFile, dropSentFile, forgetSentFiles } from '../lib/sentFileCopies'
@@ -221,6 +222,11 @@ export function createOutboxWiring(io: OutboxWiringIo): OutboxWiring {
     // No status: the outbox sends it again (after its backoff), the upload made in prepare.
     throw new Error(error.reason)
   }
+  /** A file's send settled: a click on its card made while it was sending opens the folder item, or nothing (sendingFileItem.ts). */
+  const settleSentFile = (record: OutboxRecord, committed: MessageItem | null) => {
+    const kind = record.operation?.kind
+    if (kind && kind !== 'message' && kind !== 'topic') settleSendingFileItem(record.clientMessageId, committed)
+  }
   // 状态迁移 → 乐观行 local_send_state(pending/sending 统一显示「发送中」,failed 显示「未送达」)。
   function reflectState(record: OutboxRecord): void {
     if (!active) return
@@ -236,6 +242,7 @@ export function createOutboxWiring(io: OutboxWiringIo): OutboxWiring {
     // fail-loud 不许失踪(#1762 评审[9]):终态 failed 时那条乐观行若不在屏上(话题已关/切了会话),
     // 「未送达」badge 无处渲染 → 用全局 toast 外化;行仍在 outbox,回到现场即可重试/丢弃。
     if (record.state === 'failed') {
+      settleSentFile(record, null)
       if (record.operation?.kind === 'attachment') attachmentTimings.get(record.clientMessageId)?.finish('failed', 'outbox')
       finishChatSendTiming(record.clientMessageId)
       rendererLogger('chat/outbox').error({ chatId: record.chatId, messageId: record.clientMessageId, error: record.lastError }, 'message send failed')
@@ -262,6 +269,7 @@ export function createOutboxWiring(io: OutboxWiringIo): OutboxWiring {
     uploadedAgain.delete(record.clientMessageId)
     dropSentFile(record.clientMessageId)
     dropAttachmentUpload(record.clientMessageId)
+    settleSentFile(record, null)
     if (!active) return
     if (record.payload.threadRootId) {
       io.setThreadMessages((prev) => prev.filter((m) => m.id !== record.clientMessageId), record.chatId)
@@ -284,6 +292,7 @@ export function createOutboxWiring(io: OutboxWiringIo): OutboxWiring {
     uploadRetries.delete(record.clientMessageId)
     uploadedAgain.delete(record.clientMessageId)
     adoptSentFile(record.clientMessageId, persisted)
+    settleSentFile(record, persisted)
     if (!active) return
     const user = io.user()
     if (!user) return

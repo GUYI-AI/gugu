@@ -55,16 +55,17 @@ import { messageQuoteLink } from '@gugu/core/shared/ui/messageQuote';
 function useSessionTimelineProjection<T>(
   sessionId: string | undefined,
   select: (turns: TimelineTurn[]) => T,
-): T {
+) {
   const session = sessionId
     ? sessionRegistry.get(sessionId)?.sessions.get(sessionId)
     : undefined;
   void session?.status;
   const store = sessionId ? findAcpChatStore(sessionId) : undefined;
   void store?.messageCount;
-  // The turns older than the loaded ones come from their outline, so the rail covers the whole conversation.
-  const outline = useOutline(sessionId, store?.chatState.transcript.state.committedTurns[0]?.id, store?.canLoadOlderHistory === true);
-  return useTranscriptTimeline(store?.chatState.transcript, getSharedChatContext().selfIdentity, select, store?.chatState.session, outline);
+  // A page of older outline rows sits above the live transcript projection.
+  const outline = useOutline(sessionId, store?.chatState.transcript.state.committedTurns[0]?.id, store?.canLoadOlderHistory === true, store?.historyEpoch);
+  const selected = useTranscriptTimeline(store?.chatState.transcript, getSharedChatContext().selfIdentity, select, store?.chatState.session, outline.page.turns);
+  return { selected, outline };
 }
 
 const selectTurns = (turns: TimelineTurn[]) => turns;
@@ -76,7 +77,8 @@ function useSessionTimelineTurns(sessionId: string | undefined) {
 
 /** The column only needs presence; streaming text must not rerender its whole workbench. */
 export function useSessionTimelinePresence(sessionId: string | undefined) {
-  return useSessionTimelineProjection(sessionId, selectHasTurns);
+  const { selected, outline } = useSessionTimelineProjection(sessionId, selectHasTurns);
+  return selected || Boolean(outline.page.older || outline.page.newer);
 }
 
 /**
@@ -130,7 +132,7 @@ export const SessionTimeline = observer(function SessionTimeline({
   sessionId: string;
 }) {
   // Read the same live transcript as the chat column.
-  const turns = useSessionTimelineTurns(sessionId);
+  const { selected: turns, outline } = useSessionTimelineTurns(sessionId);
   const store = findAcpChatStore(sessionId);
   const navRef = useRef<HTMLElement | null>(null);
   const currentTurnId = useReadingTurn(navRef, turns);
@@ -139,6 +141,7 @@ export const SessionTimeline = observer(function SessionTimeline({
     <SessionTimelineRail
       turns={turns}
       currentTurnId={currentTurnId}
+      outline={outline}
       onJump={(anchorItemId) => {
         // A turn that is not loaded is revealed the way a search hit is: the transcript loads back to it, then shows it.
         const reference = turns.find((turn) => turn.anchorItemId === anchorItemId)?.reference;

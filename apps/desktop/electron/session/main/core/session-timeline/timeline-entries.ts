@@ -6,15 +6,12 @@ import {
 import { mapSessionRowToSession } from '@main/core/sessions/utils';
 import { type SessionRow } from '@main/db/schema';
 import { log } from '@main/lib/logger';
-import {
-  dropTimelineArchive,
-} from './archive-store';
 import { ensureJournal, journalLocator } from '../sessions/session-journal';
 import { createStandInTimeline } from './stand-in-timeline';
 import { sessionLife } from '@main/core/sessions/session-life';
 import { creationMessageId } from '@main/core/sessions/session-life-creation';
 import { attachInteractive } from './live-feed';
-import { timelineFactory } from './record-timeline';
+import { missingRecord, resetSessionDisplayWriters, timelineFactory } from './record-timeline';
 import { entries, type TimelineEntry } from './timeline-entry-cache';
 import { indexSource, journalOnly, locateRow, readSessionRow, recordReadable, remoteAnswerFor, summaryRuntime } from './session-rows';
 
@@ -66,8 +63,8 @@ function disposeEntry(entry: TimelineEntry): void {
     });
   }
   entry.pendingWatch = null;
-  entry.stopIndex?.();
-  entry.timeline.dispose();
+  try { entry.stopIndex?.(); }
+  finally { entry.timeline.dispose(); }
 }
 
 function scheduleIdleDispose(entry: TimelineEntry): void {
@@ -177,6 +174,10 @@ function registerOpenedTimeline(
     timeline.dispose();
     throw new Error('会话时间线服务在这份记录打开的过程中被重置了');
   }
+  if (!readSessionRow(conversationId, { includeArchived: true })) {
+    timeline.dispose();
+    throw missingRecord(conversationId);
+  }
   const entry: TimelineEntry = {
     conversationId,
     timeline,
@@ -238,12 +239,10 @@ function standInEntry(row: SessionRow): TimelineEntry {
 }
 
 /** `resetSessionTimelineService`, before the subscriptions go. */
-export function beginEntriesReset(): void {
-  // 存档跟着一起作废:重置意味着「这一层记的东西可能都不作数了」,
-  // 留着一份自称还对得上的存档,下次开会话就会拿它去续一段不存在的历史。
-  for (const id of entries.keys()) void dropTimelineArchive(id);
+export function beginEntriesReset(): Promise<void> {
   resetGeneration += 1;
   opening.clear();
+  return resetSessionDisplayWriters();
 }
 
 /** `resetSessionTimelineService`, after the subscriptions went. */
@@ -275,6 +274,14 @@ export function evict(entry: TimelineEntry): void {
   if (entry.refs <= 0) disposeEntry(entry);
 }
 
+/** Permanent deletion invalidates the cached view, including views still held by a subscriber. */
+export function forgetSessionTimeline(conversationId: string): void {
+  const entry = entries.get(conversationId);
+  if (!entry) return;
+  evict(entry);
+  if (!entry.disposed) disposeEntry(entry);
+}
+
 export function release(entry: TimelineEntry): void {
   entry.refs -= 1;
   if (entry.evicted) {
@@ -288,7 +295,7 @@ export function release(entry: TimelineEntry): void {
     }
     return;
   }
-  if (entry.refs > 0) return;
+  if (entry.refs > 0 || entry.disposed) return;
   entry.refs = 0;
   scheduleIdleDispose(entry);
 }

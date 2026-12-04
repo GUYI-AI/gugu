@@ -1,3 +1,4 @@
+import { DISPLAY_PAGE_TURNS } from '@gugu/session-core/session-record/display-contract'
 import type { SessionpageTimelineClient } from '@/components/session-watch/use-timeline-session'
 import * as remote from '@/components/session-watch/sessionpage-rpc'
 import { rpcOn, events } from '@/session/renderer/lib/ipc'
@@ -15,7 +16,7 @@ async function value<T>(result: Promise<{ ok: true; value: T } | { ok: false; er
 // It never asks for folded pages (`lean`): nothing crosses a link here, so there is nothing to save by leaving out.
 function localClient(trim: boolean): SessionpageTimelineClient {
   return {
-    fetchSnapshot: (_, sessionId, limit) => value(rpcOn(null).sessionTimeline.sessionSnapshot({ conversationId: sessionId, limit: limit ?? 30, trim })),
+    fetchSnapshot: (_, sessionId, limit) => value(rpcOn(null).sessionTimeline.sessionSnapshot({ conversationId: sessionId, limit: limit ?? DISPLAY_PAGE_TURNS, trim })),
     fetchAfter: (_, sessionId, cursor) => value(rpcOn(null).sessionTimeline.sessionAfter({ conversationId: sessionId, cursor, trim, terminalPatch: true })),
     fetchOlder: (_, sessionId, beforeTurnId, limit) => value(rpcOn(null).sessionTimeline.sessionOlder({ conversationId: sessionId, beforeTurnId, limit, trim })),
     subscribeSession: (_, sessionId, subscriptionId, cursor) => value(rpcOn(null).sessionTimeline.sessionSubscribe({ conversationId: sessionId, subscriptionId, cursor, trim, terminalPatch: true })),
@@ -33,7 +34,7 @@ function localClient(trim: boolean): SessionpageTimelineClient {
 const local = localClient(true)
 const localUntrimmed = localClient(false)
 
-const remoteClient: SessionpageTimelineClient = { ...remote, fetchSnapshot: (device, session, limit, lean) => remote.fetchSnapshot(device, session, limit ?? 30, lean) }
+const remoteClient: SessionpageTimelineClient = { ...remote, fetchSnapshot: (device, session, limit, lean) => remote.fetchSnapshot(device, session, limit ?? DISPLAY_PAGE_TURNS, lean) }
 
 /** `trim: false` only changes the local client; another machine always trims what it sends over the wire. */
 export function sessionTimelineClient(isLocal: boolean, options?: { trim?: boolean }): SessionpageTimelineClient {

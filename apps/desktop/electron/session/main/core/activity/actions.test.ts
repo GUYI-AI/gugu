@@ -1,7 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-const mocks = vi.hoisted(() => ({ journal: { list: vi.fn(), get: vi.fn() }, recordHistoryPage: vi.fn(), recordTurns: vi.fn() }));
+const mocks = vi.hoisted(() => ({ journal: { list: vi.fn(), get: vi.fn() }, recordHistoryPage: vi.fn(), findRecordEventTurn: vi.fn() }));
 vi.mock('./collector', () => ({ activityJournal: () => mocks.journal }));
-vi.mock('@main/core/session-timeline/service', () => ({ recordHistoryPage: mocks.recordHistoryPage, recordTurns: mocks.recordTurns }));
+vi.mock('@main/core/session-timeline/service', () => ({ recordHistoryPage: mocks.recordHistoryPage, findRecordEventTurn: mocks.findRecordEventTurn }));
+vi.mock('../projects/project-public-id', () => ({
+  machineLocalProjectsOf: async (id: string) => (id === 'chat1' ? ['p1', 'p1-joined'] : []),
+  machineOutwardProjectIds: async () => (local: string) => (local.startsWith('p1') ? 'chat1' : null),
+}));
 import { runActivityAction } from './actions';
 beforeEach(() => vi.clearAllMocks());
 
@@ -39,17 +43,17 @@ describe('activity metadata and on-demand context have separate read paths', () 
   });
   it('reads a turn event as the turn of the record that has the key the agent numbered in it', async () => {
     mocks.journal.get.mockReturnValue({ event_id: 'e3', kind: 'session.turn_recorded', session_id: 's1', object_id: 's1:turn:7', related_object_id: 'tool:call-2' });
-    mocks.recordTurns.mockResolvedValue([
-      { id: 'r1', seq: 0, items: [{ kind: 'message', id: 'r1:message:m1', role: 'user', text: 'first' }] },
-      { id: 'r2', seq: 1, items: [{ kind: 'execute-tool-call', id: 'r2:tool', toolCallId: 'call-2' }] },
-    ]);
+    mocks.findRecordEventTurn.mockResolvedValue({ hasOlder: true,
+      turn: { id: 'r2', seq: 1, items: [{ kind: 'execute-tool-call', id: 'r2:tool', toolCallId: 'call-2' }] },
+    });
     expect(await runActivityAction({ action: 'activity_context', event_id: 'e3' }))
       .toMatchObject({ scope: 'event_turn', event_anchored: true, has_older: true, next_before_seq: 1, context: [{ id: 'r2' }] });
+    expect(mocks.findRecordEventTurn).toHaveBeenCalledWith('s1', 'tool:call-2');
     expect(mocks.recordHistoryPage).not.toHaveBeenCalled();
   });
   it('reads a turn event whose turn the record no longer has (a revert) as the latest turns, unanchored', async () => {
     mocks.journal.get.mockReturnValue({ event_id: 'e4', kind: 'session.turn_recorded', session_id: 's1', related_object_id: 'tool:gone' });
-    mocks.recordTurns.mockResolvedValue([{ id: 'r1', seq: 0, items: [] }]);
+    mocks.findRecordEventTurn.mockResolvedValue(null);
     mocks.recordHistoryPage.mockResolvedValue({ ok: true, value: { hasOlder: false, turns: [{ id: 'r1', seq: 0, items: [] }] } });
     expect(await runActivityAction({ action: 'activity_context', event_id: 'e4' }))
       .toMatchObject({ event_anchored: false, scope: 'latest_four_turns', context: [{ id: 'r1' }] });

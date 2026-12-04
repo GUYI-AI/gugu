@@ -9,8 +9,9 @@ const layers = new WeakMap<BrowserWindow, { webContents: WindowLayerContent['web
  * 不换截图,所以没有「换」的那一下(Windows 上换截图会露出一两帧占位底色,见 browser-page-occlusion.ts 那条路)。
  *
  * 契约(界面那边的入口是 src/components/HostLayer.tsx 的 useHostLayer,两边只此一处):
- * - 谁开:主窗界面第一次要用时 window.open 开一层(名字见 @shared/aux-window),之后一直复用;一扇窗只一层,
- *   界面整页重载后再开会换掉旧的。层由主进程关:主窗重载、换页、渲染进程没了、窗口关了(window-layers.ts)。
+ * - 谁开:主窗界面一起来就 window.open 开一层(名字见 @shared/aux-window),之后一直复用;一扇窗只一层,
+ *   界面整页重载后再开会换掉旧的。❌ 等第一个浮层要用时才开:那一刻这扇窗可能正开着原生对话框(选文件),
+ *   这时它的 window.open 一律拿到 null(Linux 实测)。层由主进程关:主窗重载、换页、渲染进程没了、窗口关了(window-layers.ts)。
  * - 什么时候露出来:界面经 HOST_LAYER_SHOW 明说。露出来时盖满整个窗口内容区,为的是「点外面」也落在层里,
  *   由浮层自己判定为外部点击而关闭;这一下不会穿透到底下的网页或界面。❌ 拿层文档的 preferred size 当开关:
  *   收起的视图不再排版,下一次「要露出来」永远报不上来(Linux 真机实测,0×0 同样如此)。

@@ -10,11 +10,15 @@ export { resolveRolloutFile } from './sources/codex-jsonl';
 export { readNativeInputTail, type NativeInputTail } from './native-input-evidence';
 export { identityKeys } from './runtime-turn';
 export type { JournalLine } from './sources/gugu-journal';
-export { emptyRecordSource } from './journal-turns';
+export { emptyRecordSource, withJournalOutcome } from './journal-turns';
 
 export {
   createSessionTimeline,
+  eventOwnerIds,
+  projectLateToolImages,
+  projectLateToolOutputs,
   TIMELINE_ARCHIVE_VERSION,
+  type DisplayStoredEvent,
   type SessionTimelineDeps,
   type TimelineArchive,
 } from './timeline';
@@ -99,3 +103,9 @@ export function createSessionRecordSource(
 
 export { questionAnswerError } from './question-answer';
 export { readRecordImage } from './sources/record-images';
+export { readToolOutput, TOOL_OUTPUT_INLINE_BYTES, type ToolOutputDecoder, type ToolOutputText } from './sources/tool-outputs';
+export { claudeToolOutputs } from './sources/claude-jsonl';
+export { codexToolOutputs } from './sources/codex-jsonl';
+export { TailDeliveryError } from './sources/tail-reader';
+
+export { restoreNativePrompt, type HostPromptReceipts } from './host-prompts';

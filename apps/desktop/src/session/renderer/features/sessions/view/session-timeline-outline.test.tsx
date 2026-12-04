@@ -2,28 +2,24 @@
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { TranscriptTurn } from '@gugu/session-core/acp';
-import type { SessionOutline, SessionOutlineTurn } from '@shared/core/sessions/session-outline';
+import { OUTLINE_PAGE_TURNS, type SessionOutlinePage } from '@shared/core/sessions/session-outline';
 
-const mocks = vi.hoisted(() => ({ getOutline: vi.fn(), turns: [] as TranscriptTurn[] }));
-vi.mock('@renderer/lib/ipc', () => ({ rpc: { sessions: { getOutline: mocks.getOutline } } }));
-vi.mock('../../../../../../electron/session/main/core/session-timeline/service', () => ({ historyTurns: async () => mocks.turns }));
+const mocks = vi.hoisted(() => ({ getOutlinePage: vi.fn() }));
+vi.mock('@renderer/lib/ipc', () => ({ rpc: { sessions: { getOutlinePage: mocks.getOutlinePage } } }));
 const { resetOutlines, useOutline } = await import('./session-timeline-outline');
-const host = await import('../../../../../../electron/session/main/core/sessions/session-outline');
 
-const turn = (id: string): SessionOutlineTurn => ({ id, inputs: [] });
-const turns = (...ids: string[]) => ids.map(turn);
-let seen: readonly SessionOutlineTurn[] = [];
-function Probe({ oldest }: { oldest: string }) {
-  seen = useOutline('s1', oldest, true);
+const turns = (from: number, to: number) => Array.from({ length: to - from }, (_, index) => ({ id: `t${from + index}`, seq: from + index, inputs: [] }));
+let seen: ReturnType<typeof useOutline>;
+function Probe({ oldest, epoch }: { oldest: string; epoch: number }) {
+  seen = useOutline('s1', oldest, true, epoch);
   return null;
 }
 let root: Root;
-const show = (oldest: string) => act(async () => root.render(<Probe oldest={oldest} />));
+const show = (oldest: string, epoch = 0) => act(async () => root.render(<Probe oldest={oldest} epoch={epoch} />));
 
 beforeEach(() => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
-  mocks.getOutline.mockReset();
+  mocks.getOutlinePage.mockReset();
   resetOutlines();
   root = createRoot(document.createElement('div'));
 });
@@ -32,51 +28,62 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-// On a long conversation the whole outline is a megabyte; reading the newest page anew moves where the loaded history
-// starts, and asking for the whole outline again each time filled a slow link for seconds.
-describe('the outline when the loaded history moves on', () => {
-  it('asks only for the stretch after the newest outlined turn, and adds it to what is held', async () => {
-    mocks.getOutline.mockResolvedValueOnce({ turns: turns('t0', 't1', 't2') } satisfies SessionOutline);
-    await show('t3');
-    expect(mocks.getOutline).toHaveBeenLastCalledWith({ sessionId: 's1', beforeTurnId: 't3' });
-    mocks.getOutline.mockResolvedValueOnce({ turns: turns('t3', 't4'), after: 't2' } satisfies SessionOutline);
-    await show('t5');
-    expect(mocks.getOutline).toHaveBeenLastCalledWith({ sessionId: 's1', beforeTurnId: 't5', afterTurnId: 't2' });
-    expect(seen.map((one) => one.id)).toEqual(['t0', 't1', 't2', 't3', 't4']);
+describe('one resident timeline outline page', () => {
+  it('asks for one page initially and replaces it on every move in either direction', async () => {
+    const pages = [
+      { turns: turns(64, 96), older: 't64' },
+      { turns: turns(32, 64), older: 't32', newer: 't63' },
+      { turns: turns(0, 32), newer: 't31' },
+    ] satisfies SessionOutlinePage[];
+    mocks.getOutlinePage.mockResolvedValueOnce(pages[0]);
+    await show('t96');
+    expect(mocks.getOutlinePage.mock.calls).toEqual([[{ sessionId: 's1', beforeTurnId: 't96' }]]);
+    expect(seen.page).toEqual(pages[0]);
+    for (const [direction, turnId, page] of [
+      ['older', 't64', pages[1]], ['older', 't32', pages[2]], ['newer', 't31', pages[1]], ['newer', 't63', pages[0]],
+    ] as const) {
+      mocks.getOutlinePage.mockResolvedValueOnce(page);
+      await act(async () => seen.move(direction));
+      expect(mocks.getOutlinePage).toHaveBeenLastCalledWith({ sessionId: 's1', beforeTurnId: 't96', cursor: { direction, turnId } });
+      expect(seen.page).toEqual(page);
+      expect(seen.page.turns).toHaveLength(OUTLINE_PAGE_TURNS);
+    }
+    expect(mocks.getOutlinePage).toHaveBeenCalledTimes(5);
   });
 
-  it('takes a whole answer (a machine that does not know afterTurnId) in place of what is held, without doubles', async () => {
-    mocks.getOutline.mockResolvedValueOnce({ turns: turns('t0', 't1', 't2') });
-    await show('t3');
-    mocks.getOutline.mockResolvedValueOnce({ turns: turns('t0', 't1', 't2', 't3', 't4') });
-    await show('t5');
-    expect(seen.map((one) => one.id)).toEqual(['t0', 't1', 't2', 't3', 't4']);
+  it('replaces a resident page when the transcript start moves and preserves the requested older window', async () => {
+    mocks.getOutlinePage.mockResolvedValueOnce({ turns: turns(32, 64), older: 't32' });
+    await show('t64');
+    mocks.getOutlinePage.mockResolvedValueOnce({ turns: turns(0, 32), newer: 't31' });
+    await act(async () => seen.move('older'));
+    mocks.getOutlinePage.mockResolvedValueOnce({ turns: turns(0, 32), newer: 't31' });
+    await show('t65');
+    expect(mocks.getOutlinePage).toHaveBeenLastCalledWith({ sessionId: 's1', beforeTurnId: 't65', cursor: { turnId: 't32', direction: 'older' } });
+    expect(seen.page.turns).toEqual(turns(0, 32));
   });
 
-  it('asks once while a question is on its way; an older page landing meanwhile is covered by the answer', async () => {
-    let answer!: (outline: SessionOutline) => void;
-    mocks.getOutline.mockReturnValueOnce(new Promise<SessionOutline>((resolve) => { answer = resolve; }));
-    await show('t3');
-    await show('t1');
-    expect(mocks.getOutline).toHaveBeenCalledOnce();
-    await act(async () => answer({ turns: turns('t0', 't1', 't2') }));
-    expect(mocks.getOutline).toHaveBeenCalledOnce();
-    expect(seen.map((one) => one.id)).toEqual(['t0', 't1', 't2']);
+  it('serializes changes to the loaded boundary while an outline request is still pending', async () => {
+    let answer!: (outline: SessionOutlinePage) => void;
+    mocks.getOutlinePage.mockReturnValueOnce(new Promise<SessionOutlinePage>(resolve => { answer = resolve; }));
+    await show('t64');
+    await show('t33');
+    expect(mocks.getOutlinePage).toHaveBeenCalledOnce();
+    mocks.getOutlinePage.mockResolvedValueOnce({ turns: turns(1, 33), older: 't1' });
+    await act(async () => answer({ turns: turns(32, 64), older: 't32' }));
+    expect(mocks.getOutlinePage).toHaveBeenCalledTimes(2);
+    expect(mocks.getOutlinePage).toHaveBeenLastCalledWith({ sessionId: 's1', beforeTurnId: 't33' });
+    expect(seen.page.turns).toEqual(turns(1, 33));
   });
-});
 
-describe('the machine answering an outline question', () => {
-  const item = (id: string, role: 'user' | 'assistant', text: string) => ({ kind: 'message', id, seq: 0, role, text }) as TranscriptTurn['items'][number];
-  const asked = (id: string) => ({ id, seq: 0, initiator: 'user', items: [item(`${id}:u`, 'user', `ask ${id}`), item(`${id}:a`, 'assistant', 'ok')] }) as TranscriptTurn;
-
-  it('after a turn the reader holds: only the stretch after it, marked; a turn it does not have: the whole outline', async () => {
-    mocks.turns = ['r:0', 'r:1', 'r:2', 'r:3', 'r:4'].map(asked);
-    const delta = await host.getOutline({ sessionId: 'c1', beforeTurnId: 'r:4', afterTurnId: 'r:1' });
-    expect(delta.after).toBe('r:1');
-    expect(delta.turns.map((one) => one.id)).toEqual(['r:2', 'r:3']);
-    const whole = await host.getOutline({ sessionId: 'c1', beforeTurnId: 'r:4', afterTurnId: 'gone' });
-    expect(whole.after).toBeUndefined();
-    expect(whole.turns.map((one) => one.id)).toEqual(['r:0', 'r:1', 'r:2', 'r:3']);
-    expect(await host.getOutline({ sessionId: 'c1', beforeTurnId: 'r:0', afterTurnId: 'r:1' })).toEqual({ turns: [] });
+  it('evicts the old outline when a replaced record reuses the same boundary ID', async () => {
+    mocks.getOutlinePage.mockResolvedValueOnce({ turns: turns(32, 64), older: 't32' });
+    await show('t64');
+    let answer!: (outline: SessionOutlinePage) => void;
+    mocks.getOutlinePage.mockReturnValueOnce(new Promise<SessionOutlinePage>(resolve => { answer = resolve; }));
+    await show('t64', 1);
+    expect(seen.page.turns).toEqual([]);
+    expect(mocks.getOutlinePage).toHaveBeenCalledTimes(2);
+    await act(async () => answer({ turns: turns(60, 64) }));
+    expect(seen.page.turns).toEqual(turns(60, 64));
   });
 });
