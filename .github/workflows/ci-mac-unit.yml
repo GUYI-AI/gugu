@@ -281,7 +281,7 @@ jobs:
           UNIT_WORKFLOW_SHA: ${{ inputs.unit-workflow-sha }}
         run: |
           # Read exact callee objects without moving the original PR base.
-          git fetch --no-tags --no-write-fetch-head --depth=1 origin 48551fd65005cffce7d85319a353172e618b8196
+          git fetch --no-tags --no-write-fetch-head --depth=1 origin 5aa32f9132b75f7631a863b3ebcf743f49890433
           [[ "$UNIT_WORKFLOW_SHA" =~ ^[0-9a-f]{40}$ ]]
           git fetch --no-tags --no-write-fetch-head --depth=1 origin "$UNIT_WORKFLOW_SHA"
           args=()
