@@ -59,6 +59,17 @@ function QuotaState({ loading, failed, reading }: { loading: boolean; failed: bo
   return <span className="text-xs text-foreground-muted" data-testid="model-quota-unavailable">{translate(UNAVAILABLE_COPY[reason])}</span>
 }
 
+function quotaFailure(usage: ReturnType<typeof useQuotaWindows>['usage'], reading: ReturnType<typeof useQuotaWindows>['reading']) {
+  const failure = refreshFailure(usage)
+  const errorReading = reading?.kind === 'unavailable' && reading.reason === 'error'
+  return {
+    failed: failure !== null,
+    showsError: failure !== null || errorReading || reading?.kind === 'windows' && Boolean(reading.refreshError),
+    // Why it could not be read, in the person's language; a line no copy knows (the host's own words) is not shown at all.
+    reasonOfFailure: failure ? failureReason(failure) : errorReading && reading.message ? failureReason(reading.message) : null,
+  }
+}
+
 /** This observes the exact reading used by connection menus and the rail usage popup. */
 export function SubscriptionModelQuota({ machine, provider, connectionId, account, enabled, plan, children }: {
   machine: string | null; provider: SubscriptionUsageProvider | 'antigravity'; connectionId: string; account?: string; enabled: boolean; plan?: string;
@@ -73,10 +84,8 @@ export function SubscriptionModelQuota({ machine, provider, connectionId, accoun
   // The binding group supplies each compact limit; the popup keeps every vendor group and reset time.
   const compactWindows = provider === 'antigravity' ? [subscriptionWindow(windows, 10_080) ?? subscriptionWindow(windows, 300)]
     .filter((window): window is SubscriptionUsageWindow => window !== undefined) : windows
-  const failed = refreshFailure(usage)
-  const state = enabled && !windows.length && <QuotaState loading={usage.state === 'unknown'} reading={reading} failed={failed !== null} />
-  // Why it could not be read, in the person's language; a line no copy knows (the host's own words) is not shown at all.
-  const reasonOfFailure = failed ? failureReason(failed) : reading?.kind === 'unavailable' && reading.reason === 'error' && reading.message ? failureReason(reading.message) : null
+  const { failed, showsError, reasonOfFailure } = quotaFailure(usage, reading)
+  const state = enabled && !windows.length && <QuotaState loading={usage.state === 'unknown'} reading={reading} failed={failed} />
   const inline = state || windows.length > 0 && <div tabIndex={children ? undefined : 0} className="gg-model-quota gg-model-quota-colors" data-usage-provider={provider} data-testid={`model-quota-${connectionId}`} aria-label={brand}>
     {compactWindows.map(window => <Meter key={`${window.group ?? ''}:${window.windowMinutes}`} window={window} grouped={provider === 'antigravity'} compact />)}
   </div>
@@ -92,7 +101,7 @@ export function SubscriptionModelQuota({ machine, provider, connectionId, accoun
           <Meter window={window} grouped={provider === 'antigravity'} />
           {window.resetsAt !== undefined && Number.isFinite(window.resetsAt) && <div className="gg-model-quota-reset">{translate('subscriptions.resets', { time: date(window.resetsAt) })}</div>}
         </div>)}
-        {(failed || reading?.kind === 'unavailable' && reading.reason === 'error' || reading?.kind === 'windows' && reading.refreshError) && <div className="gg-model-quota-error">{translate('subscriptions.payer.unknown')}</div>}
+        {showsError && <div className="gg-model-quota-error">{translate('subscriptions.payer.unknown')}</div>}
         {reasonOfFailure && <div className="gg-model-quota-updated" data-testid="model-quota-failure-reason">{reasonOfFailure}</div>}
       </Tooltip.Popup>
     </Tooltip.Positioner></Tooltip.Portal>
