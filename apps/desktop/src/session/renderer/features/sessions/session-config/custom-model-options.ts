@@ -80,7 +80,6 @@ export function customComposerOptions(
   const labels = numberSharedLabels(connections, connection => tagOf(connection) ?? connection.name);
   return Object.fromEntries(connections.filter(({ keySaved, pendingImport }) => keySaved && !pendingImport).flatMap((connection) => {
     const preset = presetOf(connection);
-    const tag = connectionTag(preset, connection.endpoints[0]?.baseUrl);
     const providerLabel = labels.get(connection)!;
     return connection.models.filter(chatModel).map((model) => {
       const { reason } = matchCustomModel({ connection, modelId: model.id, harness: agent?.id, nativeProtocol: protocols[0], protocols, convertFrom });
@@ -89,7 +88,7 @@ export function customComposerOptions(
         name: model.label || model.id,
         groupLabel: translate('customModels.apiTitle'),
         providerLabel,
-        ...(tag ? { tag: providerLabel } : {}),
+        tag: providerLabel,
         // Presets use their logo, others use the model vendor or the generic menu icon.
         icon: modelProviderIcon(preset ? { id: preset.id, name: preset.name, iconKey: preset.icon } : resolveModelProvider(model.id, model.label)),
         ...unavailable,

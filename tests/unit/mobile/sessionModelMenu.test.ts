@@ -194,10 +194,12 @@ describe('gd#2054 Settings owns managed native API models', () => {
     const view = sessionModelView({ ...menu, conversationSelection: { modelId: platformModels[0].id },
       ownAuth: { status: { kind: 'authenticated', credentialKind: 'subscription' }, login: null },
       customModels: [{ ...connection, managedNativeHarnesses: ['claude'] }],
+      ownCatalog: { kind: 'ready', models: native.available, selected: 'extra', efforts: [], selectedEffort: null,
+        subscriptionGroups: [{ connectionId: 'personal', name: 'Personal', current: true, plan: 'ChatGPT Plus', models: native.available }] },
     }, { selected: platformModels[0].id, available: [{ id: platformModels[0].id, name: 'Gateway catalog' }] })
     const items = view.groups.flatMap(group => group.items)
-    expect(items.some(item => item.id === 'extra' && !item.hiddenFromPicker)).toBe(true)
-    expect(items.some(item => item.id === 'kept' && !item.hiddenFromPicker)).toBe(true)
+    expect(items.filter(item => item.subscriptionAccountId === 'personal').map(item => [item.name, item.tag]))
+      .toEqual([['Running native model', 'ChatGPT Plus'], ['Native duplicate', 'ChatGPT Plus']])
     expect(items.some(item => item.name === 'Gateway catalog')).toBe(false)
     expect(view.selectedId).toBe(`platform:${platformModels[0].id}`)
   })

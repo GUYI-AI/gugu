@@ -54,6 +54,7 @@ export function harnessCatalogToOptions(
       name: model.name,
       ...(model.description ? { description: model.description } : {}),
       groupLabel: group.name,
+      ...(group.plan ? { tag: group.plan } : {}),
       subscriptionAccountId: group.connectionId,
     }])
   ));

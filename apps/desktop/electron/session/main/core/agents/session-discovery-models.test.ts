@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import type { CustomModelConnection } from '@gugu/session-core/models/custom-model'
+import { subscriptionModelOptionId, type CustomModelConnection } from '@gugu/session-core/models/custom-model'
 import { getPlugin } from './plugin-registry'
 import { listModelsFrom } from './session-discovery'
 
@@ -8,13 +8,15 @@ const connection: CustomModelConnection = {
   endpoints: [{ protocol: 'openai-responses', baseUrl: 'https://relay.example.test/v1' }], models: [{ id: 'kept', label: 'Saved model' }],
   managedNativeHarnesses: ['codex'],
 }
-function catalog(connections: CustomModelConnection[], transport: 'acp' | 'pty' = 'acp') {
+function catalog(connections: CustomModelConnection[], transport: 'acp' | 'pty' = 'acp', subscription = false) {
   return listModelsFrom({
     listOffered: () => [getPlugin('codex')], get: getPlugin,
     manager: { get: () => undefined, getAll: () => new Map(), getHostDependency: () => undefined },
     ensureProbed: async () => {}, assertLaunchable: async () => {}, getCustomModels: async () => connections,
     getModelCatalog: async () => ({ kind: 'ready', models: [{ id: 'extra', name: 'Extra' }, { id: 'kept', name: 'Native duplicate' }],
-      selected: 'kept', efforts: [], selectedEffort: null }),
+      selected: 'kept', efforts: [], selectedEffort: null,
+      ...(subscription ? { subscriptionGroups: [{ connectionId: 'personal', name: 'Personal', current: true,
+        models: [{ id: 'kept', name: 'Subscription model' }] }] } : {}) }),
     getPlatformCatalog: async () => ({ catalogError: null, models: [{ id: 'kept', displayName: 'Platform model', creditMultiplier: 1,
       contextWindow: null, reasoningEfforts: null, requiresMembership: false, hidden: false }] }),
   }, 'codex', { transport })
@@ -28,15 +30,18 @@ describe('child-agent catalog uses the Settings-native model policy', () => {
     expect(result.models[0]).toMatchObject({ source: 'harness', name: 'Saved model' })
     expect(result.selected).toBe(id)
   })
-  it('unconfirmed local candidates are absent from session_list_models and retain the native defaults', async () => {
+  it('does not offer pending imports or the raw Codex catalog', async () => {
     for (const keySaved of [false, true]) {
       const result = await catalog([{ ...connection, pendingImport: true, keySaved }]);
-      expect(result.models.map(model => model.id)).toEqual(['extra', 'kept', 'platform:kept']);
-      expect(result.selected).toBe('kept');
+      expect(result.models.map(model => model.id)).toEqual(['platform:kept']);
+      expect(result.selected).toBeNull();
     }
   });
-  it('account subscriptions without a managed record retain the native list', async () => {
-    expect((await catalog([])).models.map(model => model.id)).toEqual(['extra', 'kept', 'platform:kept'])
+  it('offers signed-in account models with their own IDs even when no API is configured', async () => {
+    const id = subscriptionModelOptionId('personal', 'kept')
+    const result = await catalog([], 'acp', true)
+    expect(result.models.map(model => model.id)).toEqual([id, 'platform:kept'])
+    expect(result.selected).toBe(id)
   })
   it('does not guess which API account to select when distinct saved configurations share a model ID', async () => {
     const second = { ...connection, id: '9bd5f492-3f5b-4812-9dbd-845a6e3fae5e' }
