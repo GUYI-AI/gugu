@@ -326,6 +326,15 @@ describe('useCreateSessionCallback ordinary messaging', () => {
     expect(mocks.navigate).toHaveBeenCalled();
   });
 
+  it('an agent born in a group: its first turn\'s files go into the group\'s folder, ❌ its DM', async () => {
+    attachFirstFile();
+    mocks.ensureAddress.mockResolvedValue({ chatId: 'agent-dm' });
+    await act(async () => root.render(React.createElement(Probe, { birthChatId: 'chat-group-1' })));
+    await act(async () => latest?.handleCreateSession());
+    expect(await placedIn()).toEqual({ chatId: 'chat-group-1', owner: 'owner' });
+    expect(mocks.localSendMessage).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ text: `make one task\n\n${fileLine}` }));
+  });
+
   it('a file that does not go in: the turn is not sent; sending again places the files again into the same session', async () => {
     attachFirstFile();
     mocks.ensureAddress.mockResolvedValue({ chatId: 'agent-dm' });

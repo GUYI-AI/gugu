@@ -116,7 +116,8 @@ async function placeFolderFiles(files: readonly File[], to: FolderFileTarget, pl
 }
 
 /**
- * A first turn with files sent once its session exists: the files go into the session's agent DM (each at most once,
+ * A first turn with files sent once its session exists: the files go into the agent's folder (`agentFolderChat`: the
+ * group it is born in, known here from the request before any list names the session, else its DM; each at most once,
  * across tries), then the turn goes as any later one. Until it is sent, the draft keeps the made session
  * (`createdAwaitingFiles`), so sending the draft again finishes this turn instead of making another session.
  */
@@ -126,7 +127,7 @@ async function sendFirstTurnAfterCreation({ draftKey, deviceId, phone, owner, re
 }): Promise<{ id: string }> {
   const placed = awaiting?.placed ?? new Map<File, LinkedFolderFile>()
   if (draftKey) createdAwaitingFiles.set(draftKey, { deviceId, request, result, placed })
-  const chatId = phone ? result.chatId : await ensureAgentChatOn(deviceId, { projectId: result.projectId, sessionId: result.conversationId })
+  const chatId = request.chatId ?? (phone ? result.chatId : await ensureAgentChatOn(deviceId, { projectId: result.projectId, sessionId: result.conversationId }))
   if (!chatId) throw new Error('The agent chat of this session is not available')
   const placedFiles = await placeFolderFiles(files, { chatId, owner }, placed)
   const sent = await enqueueSessionInput({ deviceId, sessionId: result.conversationId, text: withFileLinkLines(text, placedFiles) })

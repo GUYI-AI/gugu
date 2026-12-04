@@ -76,17 +76,20 @@ async function folderFileTarget(chatId: () => Promise<string>) {
 }
 
 /**
- * The first turn sent as the session's first input, once the session exists: its files go into the agent's DM folder
- * first (the same placement as the task page's), then the turn is sent with their links after the words. A file that did not go in says so on
+ * The first turn sent as the session's first input, once the session exists: its files go into the agent's folder first
+ * (`agentFolderChat`, as the task page's composer places them: the group it is born in — known here before any list names
+ * the new session — else its private chat), then the turn is sent with their links after the words. A file that did not go in says so on
  * its chip; the turn is not sent without it. Each file that went in is recorded (`files.byFile`): a retry places only
  * the others. Once all are in they are the message's (`placed`): their chips leave the composer, and a
  * send that fails is retried with them.
  */
-async function sendOrdinaryMessage(message: PendingMessage, input: InitialSessionState, placed: (files: LinkedFolderFile[]) => void): Promise<void> {
+async function sendOrdinaryMessage(message: PendingMessage, input: InitialSessionState, placed: (files: LinkedFolderFile[]) => void, birthChatId: string | undefined): Promise<void> {
   let files = message.placed ?? [];
   if (message.files && !message.placed) {
-    const placing = await input.placeAttachments(() => folderFileTarget(async () =>
-      (await shellPort().ensureAgentAddress({ projectId: message.projectId, sessionId: message.sessionId })).chatId), message.files.byFile);
+    const placing = await input.placeAttachments(() => folderFileTarget(async () => {
+      const address = await shellPort().ensureAgentAddress({ projectId: message.projectId, sessionId: message.sessionId });
+      return birthChatId ?? address.chatId;
+    }), message.files.byFile);
     if (!placing) {
       toast({ title: translateSessionMessage('composer.attachmentUploadFailed'), tier: 'warning' });
       throw new Error('Not every attachment went into the agent\'s folder');
@@ -264,7 +267,7 @@ export function useCreateSessionCallback({
     const retry = pendingMessage();
     if (retry) {
       if (submission) { submission.created = true; submission.filesUnsent = !!retry.files && !retry.placed; }
-      void sendOrdinaryMessage(retry, input, keepPlacedFiles(retry, submission, setPendingMessage)).then(
+      void sendOrdinaryMessage(retry, input, keepPlacedFiles(retry, submission, setPendingMessage), birthChatId).then(
         () => {
           finishSubmission(submission);
           setPendingMessage(null);
@@ -411,7 +414,7 @@ export function useCreateSessionCallback({
         // Held as pending first: a failure (a file that did not go in, a send that failed) is retried as this message,
         // ❌ by creating another task.
         setPendingMessage(message);
-        await sendOrdinaryMessage(message, input, keepPlacedFiles(message, submission, setPendingMessage));
+        await sendOrdinaryMessage(message, input, keepPlacedFiles(message, submission, setPendingMessage), birthChatId);
         setPendingMessage(null);
       } else for (const { id } of input.pendingAttachmentFiles()) input.dropAttachment(id);
     }).then(() => {
