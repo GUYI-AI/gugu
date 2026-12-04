@@ -11,7 +11,6 @@ import { composeSessionDraft } from '@/lib/composeDraft'
 import { AppSendError, type AppDispatchPlatform, type DispatchAgent } from '../../session/shared/extensions/app-send-core'
 import { grantedReach, type ExtensionCapability } from '../../session/shared/extensions/manifest'
 import { phoneAppCaller } from './phoneProgramCall'
-import { accountProjectsStore } from '@/session/renderer/features/projects/stores/account-projects-store'
 
 /** Read the phone's existing directory; never open another set of machine subscriptions for an App. */
 export function phoneDispatch(app: { extensionId: string; extensionName: string }, capabilities: readonly ExtensionCapability[], context: { deviceId?: string; chatId?: string | null; agents?: readonly string[] }) {
@@ -101,7 +100,7 @@ async function locatePhoneDispatchAgent(agent: string) {
 function viewsOf(rows: ListedSession[], appId: string, capabilities: readonly ExtensionCapability[]) {
   const visible = rows.filter(({ session }) => grantedReach(capabilities, 'agents:read') === 'all-machines' || session.spawnedByExtensionId === appId)
   const ids = new Map(visible.flatMap(({ session }) => session.agent ? [[session.conversationId, `user:${session.agent.userId}`] as const] : []))
-  return visible.flatMap((row) => agentViewOf(row, ids, appId, null, accountProjectsStore.projectOfLocal(row.session.projectId, row.deviceId)?.chatId ?? null) ?? [])
+  return visible.flatMap((row) => agentViewOf(row, ids, appId, null) ?? [])
 }
 
 /** Events observe the shell's existing directory, without opening another computer subscription. */

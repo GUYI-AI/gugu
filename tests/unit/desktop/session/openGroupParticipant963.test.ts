@@ -14,6 +14,9 @@ vi.mock('@renderer/features/sessions/stores/session-selectors', async (importOri
 vi.mock('@renderer/features/sessions/stores/session-registry', () => ({
   sessionRegistry: { get: () => ({ sessions: { get: () => ({ data: { runtime: 'acp' } }) } }) },
 }));
+// session-selectors reads the window's store through app-state-ref, which app-state binds when it loads; nothing on this
+// path loads app-state any more, so load it here as the window does.
+import '@renderer/lib/stores/app-state';
 import { screenLayout } from '@renderer/app/screen-layout';
 import { groupParticipantRequests } from '@renderer/features/chats/group-participant-requests';
 import { groupParticipantPanes } from '@renderer/features/chats/group-participant-panes';

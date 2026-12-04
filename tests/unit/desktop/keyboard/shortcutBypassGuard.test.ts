@@ -32,7 +32,6 @@ const ALLOWED: Record<string, string> = {
   'apps/desktop/src/session/renderer/app/aux-layers.ts': 'input bookkeeping: which window was last used',
   'apps/desktop/src/session/renderer/app/floating-card-keys.ts': 'typing while the floating card is up goes to its composer',
   'apps/desktop/src/session/renderer/features/browser/browser-annotations.tsx': 'Escape out of an active annotation',
-  'apps/desktop/src/session/renderer/features/projects/components/main-panel/project-folder-card.tsx': 'Escape out of an open folder menu',
   'apps/desktop/src/session/renderer/features/tabs/chat-workspace-chrome.tsx': 'Escape out of a full-screen tab',
   'apps/desktop/src/session/renderer/features/tabs/tab-fullscreen.ts': 'Escape out of a full-screen tab',
   'apps/desktop/src/session/renderer/features/tabs/use-chat-workspace-divider.ts': 'Escape cancels an ongoing divider drag',

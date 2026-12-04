@@ -40,16 +40,14 @@ vi.mock('@renderer/lib/layout/layout-provider', () => ({ useWorkspaceLayoutConte
 vi.mock('@renderer/localization/use-session-messages', () => ({ useSessionMessages: () => ({ translate: (key: string) => key }) }))
 vi.mock('@renderer/lib/stores/app-state', () => ({
   appState: { projects: { projects: new Map(), ensureMounted: vi.fn() }, navigation: { currentViewId: 'home', viewParamsStore: {} } },
-  sidebarStore: { sidebarProjects: [], joinedGroups: [], setRetiredAssistantId: () => {}, setAgentNameOnHoverEnabled: () => {} },
+  sidebarStore: { joinedGroups: [], setRetiredAssistantId: () => {}, setAgentNameOnHoverEnabled: () => {} },
 }))
 // Modules app-state's construction loads read the singleton through app-state-ref: route it to the stand-in above.
 vi.mock('@renderer/lib/stores/app-state-ref', async () => {
   const actual = await import('@renderer/lib/stores/app-state')
   return { appState: actual.appState, sidebarStore: actual.sidebarStore, bindAppState: () => {} }
 })
-vi.mock('@renderer/features/projects/stores/project-groups-store', () => ({ projectGroupsStore: {} }))
 vi.mock('@renderer/features/sidebar/session-keyboard-nav', () => ({ sessionKeyboardNav: { cursor: null, syncCursorFromPointer: () => {} } }))
-vi.mock('@renderer/features/sidebar/use-sidebar-drop', () => ({ useSidebarDrop: () => ({ isDragOver: false }) }))
 vi.mock('@renderer/features/sidebar/sidebar-search-trigger', () => ({ SidebarSearchTrigger: () => <span>Search</span> }))
 vi.mock('@renderer/features/sidebar/sidebar-one-list', () => ({ SidebarOneList: () => <div data-original-list="">Original list</div> }))
 vi.mock('@renderer/features/sidebar/sidebar-one-list-empty', () => ({ SidebarOneListEmpty: () => null }))

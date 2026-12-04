@@ -6,8 +6,6 @@ import { PromptModal } from '@renderer/features/library/prompts/prompt-modal'
 import { ThemeImportModal } from '@renderer/features/library/themes/theme-import-modal'
 import { McpServerModal } from '@renderer/features/mcp/components/mcp-server-modal'
 import { RenameSessionModal } from '@renderer/features/sessions/rename-session-modal'
-import { CreateProjectNameModal } from '@renderer/features/projects/components/create-project-name-modal'
-import { LocalFolderProjectModal } from '@renderer/features/projects/components/local-folder-project-modal'
 import { AgentSignInModal } from '@renderer/features/settings/agents-page/AgentSignInModal'
 import { GithubConnectModal } from '@renderer/features/settings/components/github-connect-modal'
 import { AddRemoteModal } from '@renderer/features/sessions/add-remote-modal'
@@ -25,8 +23,6 @@ export type { ModalRegistryEntry } from '@/components/ui/modal-registry'
 export const modalRegistry = {
   commandPaletteModal: createModal(CommandPaletteModal, { size: 'lg' }),
   globalSearchModal: createModal(GlobalSearchModal, { size: 'lg' }),
-  localFolderProjectModal: createModal(LocalFolderProjectModal, { size: 'sm' }),
-  createProjectNameModal: createModal(CreateProjectNameModal, { size: 'sm' }),
   githubDeviceFlowModal: createModal(GithubDeviceFlowModal, { size: 'md' }),
   confirmActionModal: createModal(ConfirmActionDialog, { size: 'xs' }),
   openWithChooserModal: createModal(OpenWithChooser, { size: 'sm' }),

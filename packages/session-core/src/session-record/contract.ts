@@ -625,8 +625,6 @@ export interface SessionTimeline {
 export const AGENT_SESSION_ACTIONS = [
   'activity_list', 'activity_context', 'peers', 'locate', 'list_harnesses', 'list_models', 'spawn', 'children', 'message',
   'get', 'get_many', 'stop', 'archive', 'set_parent', 'schedule_list', 'schedule_cancel', 'app_install', 'app_manage', 'app_call',
-  'project_list', 'project_create', 'project_get', 'project_add_folder', 'project_remove_folder',
-  'project_remove_device', 'project_restore_device', 'project_prepare_device', 'project_bind_folder',
 ] as const;
 
 /** An explicit session_spawn chat_id that leaves the child outside any chat. */
@@ -656,8 +654,6 @@ export type RemoteSessionCaller = {
    * 可选:旧版本的发起方不带,收方按没配处理。
    */
   childHarness?: string | null;
-  /** 调用方项目的跨设备身份;旧调用方或任务工作区不带。 */
-  groupChatId?: string;
   transport: 'acp' | 'pty';
   /** 发起方跑的 harness 自家模型;没有 = null。 */
   model: string | null;

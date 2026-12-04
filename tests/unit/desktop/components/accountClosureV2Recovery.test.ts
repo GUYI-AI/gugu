@@ -5,7 +5,7 @@ const test = vi.hoisted(() => ({
     discover: vi.fn(), readPolicy: vi.fn(), capture: vi.fn(), sendCode: vi.fn(), prepare: vi.fn(),
     confirm: vi.fn(), recover: vi.fn(), cancel: vi.fn(), finalize: vi.fn(),
   }, finalizeOwner: vi.fn(), currentOwner: null as string | null, unlisten: vi.fn(),
-  relaunch: vi.fn(), logout: vi.fn(), forgetAll: vi.fn(), notify: vi.fn(),
+  relaunch: vi.fn(), logout: vi.fn(), notify: vi.fn(),
 }))
 vi.mock('../../../../apps/desktop/src/platform', () => ({ platform: {
   accountClosureV2: test.native, subscribeAppForeground: () => () => {},
@@ -22,9 +22,6 @@ vi.mock('../../../../apps/desktop/src/lib/sessionCoordinator', () => ({ sessionC
   finalizeClosedOwner: test.finalizeOwner, logout: test.logout,
   getSnapshot: () => ({ session: test.currentOwner ? { user: { id: test.currentOwner } } : null }),
 } }))
-vi.mock('../../../../apps/desktop/src/session/renderer/features/projects/stores/account-projects-cache', () => ({
-  forgetCachedAccountProjectsForOwner: vi.fn(), forgetCachedAccountProjects: test.forgetAll,
-}))
 vi.mock('../../../../apps/desktop/src/lib/authLogout', async importOriginal => {
   const actual = await importOriginal<typeof import('../../../../apps/desktop/src/lib/authLogout')>()
   return { ...actual, finishSignedOut: vi.fn(actual.finishSignedOut) }
@@ -86,7 +83,7 @@ describe('after a finalized closure (#3446)', () => {
   it('leaves through the shared sign-out tail in place, only after native finalize, never via a live sign-out', async () => {
     const dispose = (await runtime()).observeAccountClosureV2Recovery(vi.fn())
     await vi.waitFor(() => expect(test.notify).toHaveBeenCalledExactlyOnceWith(closedNotice))
-    expect(await sharedTail()).toHaveBeenCalledOnce(); expect(test.forgetAll).toHaveBeenCalledOnce()
+    expect(await sharedTail()).toHaveBeenCalledOnce()
     expect(test.order.indexOf('native-finalize')).toBeGreaterThan(-1)
     // Sign-out returns to the login page in place, so the app is never restarted for a closure.
     expect(test.relaunch).not.toHaveBeenCalled(); expect(test.logout).not.toHaveBeenCalled()

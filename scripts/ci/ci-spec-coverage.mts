@@ -1113,7 +1113,7 @@ function checkReleaseRpcSource(): Promise<void> {
   // Both hosted and macOS reach this step after source lint. Keep the reader out of
   // the parallel lint subprocesses so it can reuse the runner's memory.
   const reader = fileURLToPath(new URL('../checks/check-release-rpc-contract.mjs', import.meta.url))
-  const child = spawn(process.execPath, ['--max-old-space-size=2600', reader], { stdio: 'inherit' })
+  const child = spawn(process.execPath, ['--max-old-space-size=4096', reader], { stdio: 'inherit' })
   return new Promise((resolve, reject) => {
     child.once('error', reject)
     child.once('close', (code, signal) => {

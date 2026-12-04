@@ -41,7 +41,7 @@ export const OneListSessionRow = observer(function OneListSessionRow({ projectId
   const open = oneListSessionLit(sessionId);
   const run: Partial<Record<SessionMenuAction, () => void>> = {
     rename: () => commandRegistry.dispatch('session.rename', { projectId, sessionId }),
-    archive: () => withMountedSession(projectId, sessionId, () => requestArchiveSession({ projectId, sessionId })),
+    archive: () => withMountedSession(projectId, sessionId, () => requestArchiveSession({ sessionId })),
     'copy-id': () => void copySessionId(sessionId),
     'open-window': () => openInWindow({ kind: 'session', projectId, sessionId }),
     ...(agentId ? { 'sidebar-pin': () => setPinnedToSidebar(projectId, sessionId, false) } : {}),

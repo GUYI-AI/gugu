@@ -5,32 +5,36 @@ import { cn } from '@/lib/cn';
 import { DropdownMenu, MenuItem, MenuSearch, MenuSeparator } from '@/components/ui/Menu';
 import { rpc } from '@renderer/lib/ipc';
 import { log } from '@renderer/utils/logger';
-import { accountProjectsStore } from '@renderer/features/projects/stores/account-projects-store';
+import { useThisDeviceId } from '@/store/thisDevice';
 import { remoteHostsStore } from '@renderer/features/remote-hosts/remote-hosts-store';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 import { sessionComposerTrayTriggerClassName } from './session-composer-styles';
+import { basenameFromAnyPath } from '@shared/path-name';
 
 /**
  * The two pickers above an agent-creation composer: which computer the agent works on, then which folder on it
  * (11-30 design「选文件夹：电脑和文件夹是两个选择」). The group's Create Agent page and the New Agent page render these
  * same two; each page owns where its folder list comes from and what picking one means.
  */
-export type ComposerFolder = { deviceId: string; projectId: string; workspaceId: string; path: string };
+/** A folder on one of my computers, by its path (a group's mount, the remembered one, a browsed one). */
+export type ComposerFolderPlace = { deviceId: string; path: string };
+/** The place resolved to the engine's workspace there (`openFolderProject`): what an agent is created in. */
+export type ComposerFolder = ComposerFolderPlace & { projectId: string; workspaceId: string };
 
-const folderName = (path: string) => path.replace(/[\\/]+$/, '').split(/[\\/]/).pop() || path;
+const folderName = (path: string) => basenameFromAnyPath(path) || path;
 
 const selectedMenuRow = 'aria-checked:bg-(--em-surface-base-hover)';
 const pickerTrigger = cn(sessionComposerTrayTriggerClassName,
   'hover:bg-[color-mix(in_srgb,var(--em-foreground)_5%,transparent)] active:bg-transparent data-popup-open:bg-transparent');
 
 /** The computers this account can create an agent on: this one first, then the pickable machines. */
-export function composerDeviceIds(): (string | null)[] {
-  return [accountProjectsStore.localDeviceId, ...remoteHostsStore.pickableMachineIds()];
+export function composerDeviceIds(localDeviceId: string | null): (string | null)[] {
+  return [localDeviceId, ...remoteHostsStore.pickableMachineIds()];
 }
 
 function useComposerDeviceLabel() {
   const { translate } = useSessionMessages();
-  const localDeviceId = accountProjectsStore.localDeviceId;
+  const localDeviceId = useThisDeviceId();
   return (id: string | null) => !id || id === localDeviceId
     ? translate('session.deviceLocal')
     : remoteHostsStore.device(id)?.label ?? id;
@@ -43,8 +47,8 @@ export const ComposerDevicePicker = observer(function ComposerDevicePicker({ dev
 }) {
   const { translate } = useSessionMessages();
   const labelOf = useComposerDeviceLabel();
-  const localDeviceId = accountProjectsStore.localDeviceId;
-  const ids = composerDeviceIds();
+  const localDeviceId = useThisDeviceId();
+  const ids = composerDeviceIds(localDeviceId);
   // Every device on the account is listed; one that is not online right now reads dimmed and says so.
   const offline = (id: string | null) => Boolean(id && id !== localDeviceId && remoteHostsStore.device(id)?.isOnline === false);
   // 「添加新设备…」 from this menu: the computers listed when it was pressed. The first one that appears after that is the
@@ -99,12 +103,12 @@ export const ComposerDevicePicker = observer(function ComposerDevicePicker({ dev
 export function ComposerFolderPicker({ deviceId, folders, choice, lastUsed, lastUsedLabel, onPick, onBrowse, canBrowse, disabled }: {
   deviceId: string | null;
   /** The folders on the chosen computer. */
-  folders: readonly ComposerFolder[];
-  choice: ComposerFolder | null | undefined;
-  /** The remembered folder, marked with `lastUsedLabel` (the caller puts it first). */
-  lastUsed?: ComposerFolder;
+  folders: readonly ComposerFolderPlace[];
+  choice: ComposerFolderPlace | null | undefined;
+  /** The remembered folder's path, marked with `lastUsedLabel` (the caller puts it first). */
+  lastUsed?: string;
   lastUsedLabel?: string;
-  onPick: (folder: ComposerFolder | null) => void;
+  onPick: (folder: ComposerFolderPlace | null) => void;
   onBrowse: () => void;
   canBrowse: boolean;
   disabled?: boolean;
@@ -113,7 +117,8 @@ export function ComposerFolderPicker({ deviceId, folders, choice, lastUsed, last
   const labelOf = useComposerDeviceLabel();
   const [search, setSearch] = useState('');
   const query = search.trim().toLowerCase();
-  const remote = deviceId && deviceId !== accountProjectsStore.localDeviceId;
+  const localDeviceId = useThisDeviceId();
+  const remote = deviceId && deviceId !== localDeviceId;
   const visible = folders.filter((folder) => !query || folder.path.toLowerCase().includes(query));
   return (
     <DropdownMenu.Root onOpenChange={(open) => { if (!open) setSearch(''); }}>
@@ -140,16 +145,16 @@ export function ComposerFolderPicker({ deviceId, folders, choice, lastUsed, last
         />
         {visible.map((folder) => (
           <MenuItem
-            key={`${folder.projectId}:${folder.workspaceId}`}
+            key={folder.path}
             className={selectedMenuRow}
             icon={<Folder size={14} />}
             title={folder.path}
-            checked={choice?.workspaceId === folder.workspaceId && choice.projectId === folder.projectId}
+            checked={choice?.path === folder.path}
             onClick={() => onPick(folder)}
           >
             <span className="flex min-w-0 items-center gap-2">
               <span className="min-w-0 truncate">{folderName(folder.path)}</span>
-              {lastUsed === folder && lastUsedLabel
+              {lastUsed === folder.path && lastUsedLabel
                 ? <span className="ms-auto shrink-0 text-[length:var(--font-caption)] text-(--em-foreground-muted)">{lastUsedLabel}</span> : null}
             </span>
           </MenuItem>
@@ -164,7 +169,7 @@ export function ComposerFolderPicker({ deviceId, folders, choice, lastUsed, last
 
 /**
  * 「选其他文件夹…」: this computer's folder dialog, or the other machine's folder tree (woken first when asleep);
- * `open` makes the picked path a folder the agent can start in (the page decides what else that means).
+ * `open` makes the picked path a folder the agent can start in (its engine workspace there). Browsing mounts nothing.
  */
 export function useComposerFolderBrowse(
   open: (machine: string | null, path: string) => Promise<Omit<ComposerFolder, 'deviceId'>>,
@@ -174,7 +179,7 @@ export function useComposerFolderBrowse(
   const [browsing, setBrowsing] = useState(false);
   const [failed, setFailed] = useState(false);
   const selecting = useRef(false);
-  const localDeviceId = accountProjectsStore.localDeviceId;
+  const localDeviceId = useThisDeviceId();
   const select = async (machine: string | null, selectedPath?: string) => {
     if (selecting.current || !localDeviceId) return;
     selecting.current = true;
@@ -203,7 +208,7 @@ export function useComposerFolderBrowse(
   return {
     browsing, failed, clearFailed: () => setFailed(false), canBrowse,
     browse: (machine: string | null) => select(machine),
-    // Listed folders must pass the same opening and group-binding checks as a browsed path.
-    pick: (folder: ComposerFolder) => select(folder.deviceId === localDeviceId ? null : folder.deviceId, folder.path),
+    // A listed folder is opened the same way as a browsed path.
+    pick: (folder: ComposerFolderPlace) => select(folder.deviceId === localDeviceId ? null : folder.deviceId, folder.path),
   };
 }

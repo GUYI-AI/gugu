@@ -114,7 +114,7 @@ interface SessionReadyDeps extends Pick<LocalSessionActionDispatcherDeps,
   reportBootFailure: (error: unknown) => void
   continuation: Omit<Continuation,
     'SERVER_MODE' | 'emdash' | 'desktopAuthProvider' | 'authProvider' | 'runSessionpageReap' |
-    'localDeviceId' | 'bootOwnerWithin' | 'getSessionpageAuth'>
+    'bootOwnerWithin' | 'getSessionpageAuth'>
 }
 
 export function createSessionpageReadyStages(deps: SessionReadyDeps) {
@@ -218,7 +218,7 @@ export function createSessionpageReadyStages(deps: SessionReadyDeps) {
       bootReady: () => state.desktopClosureBootReady,
       desktopClosureHost,
     }))
-    // 项目的跨设备身份由宿主的群对照维护。
+    // 退役助理的项目登记清理(desktop-project-host)。
     installDesktopProjectHost({ emdash, getSessionpageAuth, localDeviceId })
     setSessionpageAgentCardRevoker(revokeAgentCards)
     const { sessionpagePlatformHooks, reconcile } = installSessionpagePlatformRecovery({
@@ -384,7 +384,7 @@ export function createSessionpageReadyStages(deps: SessionReadyDeps) {
     const ready = emdashBoot.then(
       createSessionpageBootContinuation({
         ...continuation,
-        SERVER_MODE, emdash, desktopAuthProvider, runSessionpageReap, localDeviceId, bootOwnerWithin, getSessionpageAuth,
+        SERVER_MODE, emdash, desktopAuthProvider, runSessionpageReap, bootOwnerWithin, getSessionpageAuth,
         authProvider: () => state.authProvider,
       }),
       (err) => {

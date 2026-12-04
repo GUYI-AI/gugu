@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { canonicalPath } from '@gugu/session-core/files';
 import { IMPLICIT_SESSION_HOME_PROJECT_ID } from '@shared/core/projects/session-home-project';
-import { sessionWorkspace } from '@shared/extensions/app-runtime-protocol';
+import { folderWorkspace, sessionWorkspace } from '@shared/extensions/app-runtime-protocol';
 import {
   EXTENSION_BRIDGE_CHANNEL,
   EXTENSION_THEME_CHANNEL,
@@ -91,8 +91,8 @@ const hooks = vi.hoisted(() => ({
   cloudWrite: vi.fn(),
   cloudWatch: vi.fn(),
   prompts: vi.fn(),
-  projectList: vi.fn(),
-  outward: vi.fn<(localId: string, deviceId: string | null) => Promise<string | null>>(),
+  birthGroup: vi.fn<(sessionId: string) => Promise<{ chatId: string; asTask: boolean } | null>>(),
+  isThisDevice: vi.fn<(deviceId: string) => Promise<boolean>>(),
   projection: { acquire: vi.fn(), answer: vi.fn(), sign: vi.fn(), release: vi.fn() },
   screens: vi.fn(),
   surfaces: { open: vi.fn(), update: vi.fn(), release: vi.fn(), post: vi.fn() },
@@ -192,8 +192,8 @@ vi.mock('@main/core/sessionpage/sessionpage-session-agent', () => ({
 }));
 vi.mock('./app-agent-context', () => ({ agentSessionContext: hooks.agentSessionContext }));
 vi.mock('./app-prompts', () => ({ promptsForApp: hooks.prompts }));
-vi.mock('@main/core/projects/project-agent-actions', () => ({ runProjectAgentAction: hooks.projectList }));
-vi.mock('@main/core/projects/project-public-id', () => ({ outwardProjectIdsOnMachines: async () => hooks.outward }));
+vi.mock('@main/core/sessions/session-birth-group', () => ({ sessionBirthGroup: hooks.birthGroup }));
+vi.mock('@main/core/sessions/session-family', () => ({ otherMachines: () => ({ isThisDevice: hooks.isThisDevice }) }));
 vi.mock('./projection-viewer-host', async (load) => ({
   ...await load<typeof import('./projection-viewer-host')>(),
   appProjectionViewers: hooks.projection,
@@ -256,7 +256,7 @@ beforeEach(() => {
   hooks.resourceChatOf.mockResolvedValue(CHAT);
   hooks.agentSessionContext.mockResolvedValue(null);
   hooks.sessionMachine.mockResolvedValue(null);
-  hooks.outward.mockResolvedValue(null);
+  hooks.birthGroup.mockResolvedValue(null);
   hooks.link.mockResolvedValue({ kind: 'opened', target: { kind: 'session', sessionId: SESSION } });
   contents.set(PAGE, makeContents(PAGE, APP, WINDOW));
   contents.set(CHECK_PAGE, makeContents(CHECK_PAGE, APP));
@@ -525,44 +525,39 @@ describe('workspace details in App context', () => {
     expect(await call(PAGE, 'getContext')).toMatchObject({ ok: true, value: { workspace: { ...facts, root: workspaceRoot } } });
   });
 
-  it('names a local task\'s project by its project group, the id agents say', async () => {
+  it('names the chat a local task was created in', async () => {
     const workspace = sessionWorkspace(SESSION);
     hooks.agentSessionContext.mockResolvedValue({
       sessionId: SESSION, projectId: 'local-row', workspaceId: 'w', workspaceRoot: canonicalPath('/workspace/w'), model: null, modelLabel: null,
     });
-    hooks.outward.mockImplementation(async (localId, deviceId) => (localId === 'local-row' && deviceId === null ? 'project-chat' : null));
+    hooks.birthGroup.mockResolvedValue({ chatId: 'group-chat', asTask: true });
     await bind(PAGE, { workspace });
-    expect(await call(PAGE, 'getContext')).toMatchObject({ ok: true, value: { workspace: { id: workspace, projectId: 'project-chat' } } });
+    expect(await call(PAGE, 'getContext')).toMatchObject({ ok: true, value: { workspace: { id: workspace, chatId: 'group-chat' } } });
+    expect(hooks.birthGroup).toHaveBeenCalledWith(SESSION);
   });
 
-  it('gives a remote task the machine roster facts, its project by its project group', async () => {
+  it('gives a remote task the machine roster facts and the chat it was created in', async () => {
     const workspace = sessionWorkspace(SESSION);
-    const remote = { agentId: 'user:remote-agent', projectId: 'remote-row', deviceId: 'remote-device', deviceLabel: 'Notebook server' };
+    const remote = { agentId: 'user:remote-agent', projectId: 'remote-row', chatId: 'group-chat', deviceId: 'remote-device', deviceLabel: 'Notebook server' };
     hooks.sessionMachine.mockResolvedValue(remote);
-    hooks.outward.mockImplementation(async (localId, deviceId) => (localId === 'remote-row' && deviceId === 'remote-device' ? 'project-chat' : null));
     await bind(PAGE, { workspace });
 
-    expect(await call(PAGE, 'getContext')).toMatchObject({
-      ok: true, value: { workspace: { id: workspace, sessionId: SESSION, ...remote, projectId: 'project-chat' } },
-    });
+    const { projectId: _local, ...told } = remote;
+    expect(await call(PAGE, 'getContext')).toMatchObject({ ok: true, value: { workspace: { id: workspace, sessionId: SESSION, ...told } } });
+    expect(await call(PAGE, 'getContext')).not.toHaveProperty('value.workspace.projectId');
     expect(hooks.agentSessionContext).not.toHaveBeenCalled();
   });
 
-  it('uses a project root for a project file once the page can read that workspace', async () => {
-    const workspace = 'project:notebook-project';
-    const workspaceRoot = canonicalPath('/workspace/project-files');
-    // The id in `project:` is the project's (its group's); the root found for it names this computer's row, which stays here.
-    hooks.localRootOf.mockResolvedValue({ workspaceRoot, projectId: 'local-row', workspaceId: null });
+  it('gives a group folder on this computer its path once the page can read files', async () => {
+    const workspace = folderWorkspace('this-device', '/workspace/project-files');
+    hooks.isThisDevice.mockResolvedValue(true);
     await bind(PAGE, { workspace, filePath: 'notes.md' });
 
-    expect(await call(PAGE, 'getContext')).toMatchObject({ ok: true, value: { workspace: { id: workspace, projectId: 'notebook-project' } } });
-    expect(hooks.localRootOf).not.toHaveBeenCalled();
+    expect(await call(PAGE, 'getContext')).toMatchObject({ ok: true, value: { workspace: { id: workspace } } });
+    expect(await call(PAGE, 'getContext')).not.toHaveProperty('value.workspace.root');
 
     hooks.capabilities.add('files:write');
-    expect(await call(PAGE, 'getContext')).toMatchObject({
-      ok: true, value: { workspace: { id: workspace, projectId: 'notebook-project', root: workspaceRoot } },
-    });
-    expect(hooks.localRootOf).toHaveBeenCalledWith({ workspace });
+    expect(await call(PAGE, 'getContext')).toMatchObject({ ok: true, value: { workspace: { id: workspace, root: '/workspace/project-files' } } });
   });
 });
 
@@ -1043,15 +1038,6 @@ describe('App host verbs with shared handlers', () => {
       { extensionId: APP, manifest: { name: 'Notebook', apiVersion: 26 } }, { deviceId }, 'sessionsIndex', { limit: 10 }, false,
     );
     expect(hooks.localMachine.sessionsIndex).not.toHaveBeenCalled();
-  });
-
-  it('lists the App the projects an agent\'s project_list does, by project group id and no path', async () => {
-    hooks.capabilities.add('files:read');
-    hooks.projectList.mockResolvedValueOnce([{ project_id: 'project-chat', name: 'Notebook project', path: '/private/path' }]);
-    expect(await answerCall(program, 'projectsList', {})).toEqual(ok({
-      projects: [{ id: 'project-chat', name: 'Notebook project', workspace: 'project:project-chat' }],
-    }));
-    expect(hooks.projectList).toHaveBeenCalledWith({}, { action: 'project_list' });
   });
 
   it('dispatches cloud reads and both write callers with the host’s App identity', async () => {

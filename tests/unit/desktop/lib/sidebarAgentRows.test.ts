@@ -4,7 +4,7 @@ import { agentTaskHomes, oneListShows, withoutAgentDm, sidebarPinnedRows } from 
 const session = (conversationId: string, agentId: string, parentConversationId?: string) =>
   ({ conversationId, projectId: 'p', agent: { userId: agentId }, parentConversationId }) as never
 const rows = (sessions: never[]) =>
-  agentTaskHomes([{ deviceId: 'd', projects: [], sessions }], { firstRead: false, accountProject: () => false })
+  agentTaskHomes([{ sessions }])
 
 describe('agent rows', () => {
   it('places a fork under its listed parent or on its own row if the parent is missing', () => {
@@ -30,7 +30,7 @@ describe('agent rows', () => {
   })
 
   it('one rule for every list (desktop sidebar, phone Messages, web): an agent of mine that lives in a group is no row', () => {
-    const homes = { inProjects: new Set<string>(), withTopLevelSession: new Set(['standalone']), onlyForks: new Set<string>(),
+    const homes = { withTopLevelSession: new Set(['standalone']), onlyForks: new Set<string>(),
       inGroups: new Set(['in-group', 'pinned']), pinned: new Set(['pinned']) }
     const mine = (id: string) => id !== 'person'
     const dm = (peer: string) => ({ kind: 'dm' as const, peer_user_id: peer })

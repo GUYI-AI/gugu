@@ -1,3 +1,4 @@
+import { enUSVoiceMessages, zhCNVoiceMessages } from './messages-voice';
 import { enUSCustomModelMessages, zhCNCustomModelMessages } from './messages-custom-models';
 import { enUSAnnotationMessages, zhCNAnnotationMessages } from './messages-annotations';
 import { enUSCapabilityMessages, zhCNCapabilityMessages } from './messages-capabilities';
@@ -39,9 +40,6 @@ const enUSCoreMessages = {
   'externalLink.openFailed': 'Could not open link',
   'terminal.fileCopyFailed': 'Could not save a copy of “{name}”, so it was not added',
   'github.authFailed': 'Could not sign in to GitHub',
-  'sidebar.addProjectFailed': 'Could not add project',
-  'sidebar.dropFolderRequired': 'Drop a folder to add a project.',
-  'sidebar.dropGitRequired': '{name} is not a Git repository.',
   'resourceMonitor.popupBlocked': 'The monitor window was blocked by the browser.',
   'common.back': 'Back',
   'common.more': 'More',
@@ -58,7 +56,6 @@ const enUSCoreMessages = {
   'common.search': 'Search',
   'common.select': 'Select',
   'common.update': 'Update',
-  'sidebar.dropToAddProject': 'Drop to add project',
   'sidebar.newTask': 'New agent',
   'sidebar.createAgent': 'Create agent',
   'sidebar.sessionHistory': 'Agent history',
@@ -69,7 +66,6 @@ const enUSCoreMessages = {
   'sidebar.expandChildSessions': 'Expand child agents',
   'sidebar.collapseChildSessions': 'Collapse child agents',
   'sidebar.sessionBranchCount': '{count} descendant agents',
-  'sidebar.addProject': 'Add project',
   // 分组标题与每一格的状态词同一个说法(common:agentStatus.running,#6448 owner 定表)。
   'sidebar.working': 'Running',
   'sidebar.chats': 'Chats',
@@ -174,7 +170,6 @@ const enUSCoreMessages = {
   'palette.searchFailed': 'Search failed. Try again.',
   'palette.suggestedActions': 'Suggested actions',
   'palette.recentTasks': 'Recent agents',
-  'palette.projects': 'Projects',
   'palette.recentChats': 'Recent chats',
   'palette.chats': 'Chats',
   'palette.topics': 'Topics',
@@ -1471,7 +1466,6 @@ const enUSCoreMessages = {
   'sessionDispatch.task': 'New agent',
   'sessionDispatch.agent': 'New agent',
   'sessionDispatch.cancel': 'Back to messages',
-  'sessionDispatch.placeholder': 'What should {agent} do?',
   'sessionDispatch.placeholderAgent': 'What should the new agent do?',
   'sessionDispatch.projectMemoryFailed': 'Could not read the project this chat used last. Try again to pick up where you left off.',
 } as const;
@@ -1485,9 +1479,6 @@ const zhCNCoreMessages: Record<CoreSessionMessageKey, string> = {
   'externalLink.openFailed': '无法打开链接',
   'terminal.fileCopyFailed': '无法保存「{name}」的副本，未添加',
   'github.authFailed': '无法登录 GitHub',
-  'sidebar.addProjectFailed': '无法添加项目',
-  'sidebar.dropFolderRequired': '请拖入文件夹来添加项目。',
-  'sidebar.dropGitRequired': '{name} 不是 Git 仓库。',
   'resourceMonitor.popupBlocked': '浏览器阻止了监视窗弹出。',
   'common.back': '返回',
   'common.more': '更多',
@@ -1504,7 +1495,6 @@ const zhCNCoreMessages: Record<CoreSessionMessageKey, string> = {
   'common.search': '搜索',
   'common.select': '选择',
   'common.update': '更新',
-  'sidebar.dropToAddProject': '拖放以添加项目',
   'sidebar.newTask': '新建 Agent',
   'sidebar.createAgent': '创建 Agent',
   'sidebar.sessionHistory': 'Agent 历史',
@@ -1515,7 +1505,6 @@ const zhCNCoreMessages: Record<CoreSessionMessageKey, string> = {
   'sidebar.expandChildSessions': '展开子 Agent',
   'sidebar.collapseChildSessions': '收起子 Agent',
   'sidebar.sessionBranchCount': '{count} 个子 Agent（不含自身）',
-  'sidebar.addProject': '添加项目',
   'sidebar.working': '运行中',
   'sidebar.chats': '对话',
   'sidebar.newGroupChat': '新建群聊',
@@ -1616,7 +1605,6 @@ const zhCNCoreMessages: Record<CoreSessionMessageKey, string> = {
   'palette.searchFailed': '搜索失败，请重试。',
   'palette.suggestedActions': '建议操作',
   'palette.recentTasks': '最近的 Agent',
-  'palette.projects': '项目',
   'palette.recentChats': '最近对话',
   'palette.chats': '对话',
   'palette.topics': '话题',
@@ -2836,13 +2824,13 @@ const zhCNCoreMessages: Record<CoreSessionMessageKey, string> = {
   'sessionDispatch.task': '新建 Agent',
   'sessionDispatch.agent': '新建 Agent',
   'sessionDispatch.cancel': '返回消息',
-  'sessionDispatch.placeholder': '{agent} 要做什么？',
   'sessionDispatch.placeholderAgent': '新 Agent 要做什么？',
   'sessionDispatch.projectMemoryFailed': '无法读取此对话上次使用的项目，请重试。',
 };
 
 export const enUSMessages = {
   ...enUSCoreMessages,
+  ...enUSVoiceMessages,
   ...enUSAnnotationMessages,
   ...enUSSessionWorkflowMessages,
   ...enUSSessionHistoryBatchMessages,
@@ -2871,6 +2859,7 @@ export type SessionMessageLookupKey<Key extends string = SessionMessageKey> =
 
 export const zhCNMessages: Record<SessionMessageKey, string> = {
   ...zhCNCoreMessages,
+  ...zhCNVoiceMessages,
   ...zhCNAnnotationMessages,
   ...zhCNSessionWorkflowMessages,
   ...zhCNSessionHistoryBatchMessages,

@@ -1,5 +1,5 @@
 import { ensureProjectHostReady } from '@renderer/features/remote-hosts/ensure-cloud-host-ready';
-import { forgetProjectOnScreen, revalidateScreenSessions } from '@renderer/app/screen-layout-actions';
+import { revalidateScreenSessions } from '@renderer/app/screen-layout-actions';
 import { err, ok } from '@gugu/session-shared';
 import { makeObservable, observable, runInAction } from 'mobx';
 import { events, rpc, rpcOn } from '@renderer/lib/ipc';
@@ -467,7 +467,7 @@ export class ProjectManagerStore {
     runInAction(() => {
       this.projects.delete(projectId);
     });
-    forgetProjectOnScreen(projectId);
+    revalidateScreenSessions(projectId, () => false);
     this.navigation().revalidate();
     try {
       await rpc.projects.deleteProject(projectId);

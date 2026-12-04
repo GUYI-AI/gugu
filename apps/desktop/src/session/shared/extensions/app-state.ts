@@ -7,7 +7,6 @@ export function appStateOf(view: ReportedAppView, windowFocused: boolean, grants
   return {
     windowFocused,
     activeSessionId: view.activeSessionId,
-    activeProjectId: view.activeProjectId,
     panes: view.panes.map((pane) => ({
       paneId: pane.paneId,
       focused: pane.focused,

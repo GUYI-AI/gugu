@@ -30,7 +30,6 @@ interface LinkNavigationState {
   openSender?: (sender: ContactUser, sourceChatId?: string, beside?: boolean) => Promise<void> | void
   openFile: (chatId: string, target: Extract<GuguLinkTarget, { kind: 'file' }>, source: Pick<LinkNavigation, 'message' | 'restore'>, opener: AppOpenWithDetail) => void | Promise<void>
   openApp: (chatId: string, appId: string, tab: string) => void
-  openProject: (projectId: string) => void
   openAppDetail?: (target: ExtensionAppDetailLink) => void | Promise<void>
   openOwnApp: (appId: string, tab: string) => void
 }
@@ -89,7 +88,6 @@ function routeLinkRequest(
     case 'agent-app-detail': return openAppDetailTarget(target, state, isCurrent)
     // The host's task list brings up sessions (openLinkWith → its sessionProject / bringUp).
     case 'session': return Promise.resolve(undefined)
-    case 'project': return openProjectTarget(target, state)
     case 'server-login': return openServerLoginTarget(target)
     case 'chat': return openChatTarget(target, state, isCurrent)
     default: return Promise.reject(new Error('This target is not available in the chat shell'))
@@ -231,18 +229,6 @@ async function openAppDetailTarget(
   } else {
     const { openAppDetailLink } = await import('../session/renderer/features/apps/app-detail-link')
     await openAppDetailLink(target, state.ownerId, isCurrent)
-  }
-  return
-}
-
-async function openProjectTarget(target: Extract<LinkTarget, { kind: 'project' }>, state: LinkNavigationState): Promise<undefined> {
-  if (!readMobileShell()) state.openProject(target.projectId)
-  else {
-    const [{ deviceSessionsOf, liveDeviceSessions }, { readCachedDevices }, { APP_SHOW_SESSION_EVENT }] = await Promise.all([
-      import('../session/renderer/lib/remote-sessions/session-directory'), import('../store/devicesCache'), import('../session/shared/extensions/app-runtime-protocol'),
-    ])
-    if (!readCachedDevices().some((device) => deviceSessionsOf(device, liveDeviceSessions()).projects.some((project) => project.id === target.projectId))) throw new Error('Project is not in your task list')
-    window.dispatchEvent(new CustomEvent(APP_SHOW_SESSION_EVENT, { detail: { projectId: target.projectId } }))
   }
   return
 }

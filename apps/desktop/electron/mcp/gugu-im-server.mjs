@@ -39,6 +39,8 @@ import { createGroupWithInvitations } from '../../../../packages/core/src/cloud/
 import { createGroupAdmin, setGroupAvatar } from '../../../../packages/core/src/cloud/groupAdmin'
 import { createGroupWebhooks, groupWebhookUrl } from '../../../../packages/core/src/cloud/groupWebhooks'
 import { registerGuguTool } from './register-gugu-tool.mjs'
+import { currentGuguToolInvocation } from '../../shared/mcp/tool-call-context.mjs'
+import { GENERATE_VIDEO_TOOL, videoGenerationArgs } from './gugu-video-generation'
 import {
   agentStatusFilterSchema,
   listWindowShape,
@@ -683,12 +685,6 @@ export async function resolveChatIdOf(context, chatId, injected = {}) {
     throw new Error(`chat_id ${chatId} names no conversation; give its UUID (message_conversations id) or its public_id number, nothing around it`)
   }
   return resolved
-}
-
-export async function ownerGroupIdsOf(context, injected = {}) {
-  const deps = createDeps(context, injected)
-  const groups = await ownerGroupsAs(deps, deps.context.agentId, 'group_folder_list')
-  return new Set(groups.map((group) => group.chat_id))
 }
 
 /**
@@ -2636,6 +2632,21 @@ async function folderItemAs(deps, itemId, as) {
   }
 }
 
+async function generateVideo({ prompt, durationSeconds, chat_id }, deps) {
+  const { agentId, generateVideo: adapter } = deps.context
+  const callId = currentGuguToolInvocation()
+  if (!adapter?.available() || !callId) throw new Error('Video generation is unavailable for this session')
+  const chatId = await requireChat({ chat_id }, deps)
+  const members = await memberRowsOfMyChat(chatId, deps)
+  if (!members.some(member => String(member.user_id) === agentId)) {
+    throw new Error('generate_video: the agent must be a member of the destination chat')
+  }
+  return adapter.run(
+    { chatId, callId, prompt, durationSeconds },
+    deps.signal ?? new AbortController().signal,
+  )
+}
+
 async function transcribeAudio({ audioRef, diarize = false }, deps) {
   const { agentId, transcribeAudio: adapter } = deps.context
   if (!adapter?.available(diarize)) throw new Error('Audio transcription is unavailable for this session and mode')
@@ -3075,6 +3086,14 @@ export const TOOL_DEFS = [
         ...(typeof item.updated_at === 'string' && args.read_only !== true ? { file: groupFileLink(String(item.id), { stamp: item.updated_at }) } : {}),
         name: item.filename, path: item.path ?? item.filename, type: item.kind === 'document' ? 'document' : 'file' })
     },
+  },
+  {
+    name: GENERATE_VIDEO_TOOL,
+    writer: true,
+    structuredOutput: true,
+    description: 'Generate a video from a text prompt and publish it in a chat folder. Use when the user asks for video generation.',
+    schema: videoGenerationArgs,
+    handler: (args, deps) => generateVideo(videoGenerationArgs.parse(args), deps),
   },
   {
     name: TRANSCRIBE_AUDIO_TOOL,

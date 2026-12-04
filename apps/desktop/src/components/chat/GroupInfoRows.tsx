@@ -8,6 +8,7 @@ import { useChatStore } from '../../store/chatContext'
 import { Avatar } from '../Avatar'
 import { useChatFolderName } from './chatFolderName'
 import { GroupAddMenu } from './GroupAddMenu'
+import { GroupFoldersSection } from './GroupFoldersSection'
 import { TopicAddButton } from './RoomCardActions'
 import { SettingsNavRow } from './groupSettingsUi'
 import { Unknown } from '../ui/Unknown'
@@ -61,9 +62,15 @@ export function GroupMembersRow({ chatId, settings, memberIds, total, onOpen }: 
   )
 }
 
-/** 文件夹那一行:页头「…」里「文件」那一项的同一个动作(开这个群的文件夹页签),名字也是同一个(useChatFolderName)。 */
-export function GroupFolderRow({ chatId }: { chatId: string }) {
-  return <SettingsNavRow title={useChatFolderName()} testId="group-settings-folder" onClick={() => openPanelItem(chatId, folderItem())} />
+/**
+ * The group's folders on its info page: the chat folder row (the same action and name as 「文件」 in the header's 「…」:
+ * opens this group's folder tab, useChatFolderName), then the folders mounted on the group (GroupFoldersSection).
+ */
+export function GroupFolderRows({ chatId }: { chatId: string }) {
+  return <>
+    <SettingsNavRow title={useChatFolderName()} testId="group-settings-folder" onClick={() => openPanelItem(chatId, folderItem())} />
+    <GroupFoldersSection chatId={chatId} />
+  </>
 }
 
 /**

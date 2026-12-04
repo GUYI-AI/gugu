@@ -53,7 +53,6 @@ import { hostedInputIds } from './local-queued-inputs'
 import { canResumePhoneInput, phoneInputQueueIntent } from './phone-input-queue'
 import { runNativeInputAction } from '@/lib/nativeInputFailureNotice'
 import { registerSessionTimelinePage } from './sessionTimelinePageRegistry'
-import { accountProjectsStore } from '@/session/renderer/features/projects/stores/account-projects-store'
 
 /**
  * owner 10-16 The App tabs a session offers on the phone: installed, switched on, opening no file — the session page's 「+」
@@ -112,13 +111,10 @@ export const SessionTimelinePage = observer(function SessionTimelinePage({
   const [sessionMenu] = useState(() => DropdownMenu.createHandle<SessionMenuTarget>())
   // owner 10-16 The App this page shows instead of the timeline, picked from the mode button; null = the timeline.
   const [appKind, setAppKind] = useState<string | null>(initialAppKind ?? null)
-  // An App is told the project's id (its project group's chat id), not the session machine's own row id.
-  const projectChatId = session.projectId ? accountProjectsStore.projectOfLocal(session.projectId, device.device_id)?.chatId ?? null : null
   useEffect(() => showPhoneAppView({
     activeSessionId: session.conversationId,
-    activeProjectId: projectChatId,
     panes: [{ paneId: 'workspace', focused: true, activeTab: { tabId: appKind ?? session.conversationId, kind: appKind ?? 'session', ...(!appKind ? { agentId: session.conversationId } : {}) } }],
-  }), [session.conversationId, projectChatId, appKind])
+  }), [session.conversationId, appKind])
   // Its back key goes back to the timeline, as its header's back does — not past it to the list (the App is a layer here).
   useBackLayer(() => setAppKind(null), appKind !== null)
   // A draft brought to this session (a cite from its Files App) is the person's next words here: its conversation comes up.
@@ -270,7 +266,7 @@ export const SessionTimelinePage = observer(function SessionTimelinePage({
   if (appKind && appKind !== PHONE_SESSION_BROWSER) {
     return (
       <AgentWatchScreen {...sessionHeader} subtitle={headerSubtitle} onBack={() => setAppKind(null)} testId="agent-watch-session-app" actions={headerActions} bodyFill>
-        <SessionAppFrame kind={appKind} device={device} session={{ id: session.conversationId, ...(session.projectId ? { projectId: session.projectId } : {}) }} />
+        <SessionAppFrame kind={appKind} device={device} session={{ id: session.conversationId, ...(session.projectId ? { projectId: session.projectId } : {}), ...(session.bornInChatId ? { chatId: session.bornInChatId } : {}) }} />
       </AgentWatchScreen>
     )
   }

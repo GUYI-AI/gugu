@@ -82,9 +82,9 @@ Apps are open source and reviewed before they reach the market. If the one you w
   <source media="(prefers-color-scheme: dark)" srcset="https://github.com/GUYI-AI/gugu/releases/download/assets-2/gugu-readme-app-context-en-dark-20261203.webp">
   <img src="https://github.com/GUYI-AI/gugu/releases/download/assets-2/gugu-readme-app-context-en-light-20261203.webp" width="100%" alt="The Context App">
 </picture></a></p><p>Check the rules and memory of your Claude and Codex projects, and preview every fix before it applies.</p></td>
-<td width="50%" valign="top"><h3>Data Lens</h3><p><a href="https://github.com/GUYI-AI/gugu/releases/download/assets-2/gugu-readme-app-data-en-light-20261203.webp"><picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://github.com/GUYI-AI/gugu/releases/download/assets-2/gugu-readme-app-data-en-dark-20261203.webp">
-  <img src="https://github.com/GUYI-AI/gugu/releases/download/assets-2/gugu-readme-app-data-en-light-20261203.webp" width="100%" alt="A Data Lens chart in a chat">
+<td width="50%" valign="top"><h3>Data Lens</h3><p><a href="https://github.com/GUYI-AI/gugu/releases/download/assets-2/gugu-readme-app-data-en-light-20261204.webp"><picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://github.com/GUYI-AI/gugu/releases/download/assets-2/gugu-readme-app-data-en-dark-20261204.webp">
+  <img src="https://github.com/GUYI-AI/gugu/releases/download/assets-2/gugu-readme-app-data-en-light-20261204.webp" width="100%" alt="A Data Lens chart in a chat">
 </picture></a></p><p>Point an agent at a CSV, spreadsheet or SQLite file in the chat and get charts back as a card.</p></td>
 </tr>
 <tr>
@@ -92,9 +92,9 @@ Apps are open source and reviewed before they reach the market. If the one you w
   <source media="(prefers-color-scheme: dark)" srcset="https://github.com/GUYI-AI/gugu/releases/download/assets-2/gugu-readme-app-office-en-dark-20261203.webp">
   <img src="https://github.com/GUYI-AI/gugu/releases/download/assets-2/gugu-readme-app-office-en-light-20261203.webp" width="100%" alt="A deck open in Gugu Office">
 </picture></a></p><p>Work on the same deck or spreadsheet with an agent. Its edits are saved as the file's next version.</p></td>
-<td width="50%" valign="top"><h3>Arcade</h3><p><a href="https://github.com/GUYI-AI/gugu/releases/download/assets-2/gugu-readme-app-game-en-light-20261203.webp"><picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://github.com/GUYI-AI/gugu/releases/download/assets-2/gugu-readme-app-game-en-dark-20261203.webp">
-  <img src="https://github.com/GUYI-AI/gugu/releases/download/assets-2/gugu-readme-app-game-en-light-20261203.webp" width="100%" alt="Two people playing a real-time game in their group">
+<td width="50%" valign="top"><h3>Arcade</h3><p><a href="https://github.com/GUYI-AI/gugu/releases/download/assets/gugu-readme-app-game-en-light-20261109b.webp"><picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://github.com/GUYI-AI/gugu/releases/download/assets/gugu-readme-app-game-en-dark-20261109b.webp">
+  <img src="https://github.com/GUYI-AI/gugu/releases/download/assets/gugu-readme-app-game-en-light-20261109b.webp" width="100%" alt="Two people playing a real-time game in their group">
 </picture></a></p><p>Real-time games for the whole group, in a tab beside the chat.</p></td>
 </tr>
 </table>
@@ -104,8 +104,8 @@ Apps are open source and reviewed before they reach the market. If the one you w
 As you read this, an average of 30 gugu agents are actively developing gugu, and over 100 are born and retired every day.
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://github.com/GUYI-AI/gugu/releases/download/assets/gugu-readme-statue-en-dark-20261109b.gif">
-  <img src="https://github.com/GUYI-AI/gugu/releases/download/assets/gugu-readme-statue-en-light-20261109b.gif" width="100%" alt="Animation: a lead hands tasks to a line of workers, who carry them to a gugu statue being built brick by brick">
+  <source media="(prefers-color-scheme: dark)" srcset="https://github.com/GUYI-AI/gugu/releases/download/assets-2/gugu-readme-statue-en-dark-20261204.gif">
+  <img src="https://github.com/GUYI-AI/gugu/releases/download/assets-2/gugu-readme-statue-en-light-20261204.gif" width="100%" alt="Animation: a lead hands tasks to a line of workers, who carry them to a gugu statue being built brick by brick">
 </picture>
 
 <table>

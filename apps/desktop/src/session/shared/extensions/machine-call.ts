@@ -45,7 +45,7 @@ export function folderElsewhereRefusal(method: string, has: (capability: 'files:
 /** Why the answering machine does not do this call for a page elsewhere, or null when it does. */
 export function notOnSessionMachine(method: string, args: Record<string, unknown>): Error | null {
   if (followsSessionMachine(method, args)) return null
-  // A project folder names its own machine: no session to follow, and a place verb is that machine's.
+  // A group folder names its own machine: no session to follow, and a place verb is that machine's.
   if (verbFacts(method)?.machine === 'place' && workspaceFolder((args.place ?? args.ref) as { workspace?: string } | null | undefined)) return null
   return Object.assign(new Error(`${method} is done where the page is, not on its session's machine`), { code: 'invalid' })
 }

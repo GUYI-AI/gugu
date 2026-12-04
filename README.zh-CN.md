@@ -82,9 +82,9 @@ App 开源，审核后进市场。想要的 App 不存在，就在聊天里描�
   <source media="(prefers-color-scheme: dark)" srcset="https://github.com/GUYI-AI/gugu/releases/download/assets-2/gugu-readme-app-context-en-dark-20261203.webp">
   <img src="https://github.com/GUYI-AI/gugu/releases/download/assets-2/gugu-readme-app-context-en-light-20261203.webp" width="100%" alt="上下文 App">
 </picture></a></p><p>检查 Claude 和 Codex 项目的规则与记忆，每处修改都先预览再应用。</p></td>
-<td width="50%" valign="top"><h3>Data Lens</h3><p><a href="https://github.com/GUYI-AI/gugu/releases/download/assets-2/gugu-readme-app-data-en-light-20261203.webp"><picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://github.com/GUYI-AI/gugu/releases/download/assets-2/gugu-readme-app-data-en-dark-20261203.webp">
-  <img src="https://github.com/GUYI-AI/gugu/releases/download/assets-2/gugu-readme-app-data-en-light-20261203.webp" width="100%" alt="聊天里的 Data Lens 图表">
+<td width="50%" valign="top"><h3>Data Lens</h3><p><a href="https://github.com/GUYI-AI/gugu/releases/download/assets-2/gugu-readme-app-data-en-light-20261204.webp"><picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://github.com/GUYI-AI/gugu/releases/download/assets-2/gugu-readme-app-data-en-dark-20261204.webp">
+  <img src="https://github.com/GUYI-AI/gugu/releases/download/assets-2/gugu-readme-app-data-en-light-20261204.webp" width="100%" alt="聊天里的 Data Lens 图表">
 </picture></a></p><p>让 agent 读聊天里的 CSV、表格或 SQLite 文件，把图表作为卡片发回来。</p></td>
 </tr>
 <tr>
@@ -92,9 +92,9 @@ App 开源，审核后进市场。想要的 App 不存在，就在聊天里描�
   <source media="(prefers-color-scheme: dark)" srcset="https://github.com/GUYI-AI/gugu/releases/download/assets-2/gugu-readme-app-office-en-dark-20261203.webp">
   <img src="https://github.com/GUYI-AI/gugu/releases/download/assets-2/gugu-readme-app-office-en-light-20261203.webp" width="100%" alt="咕咕办公里打开的演示稿">
 </picture></a></p><p>和 agent 改同一份演示稿或表格，它的修改存成文件的下一个版本。</p></td>
-<td width="50%" valign="top"><h3>联机小游戏</h3><p><a href="https://github.com/GUYI-AI/gugu/releases/download/assets-2/gugu-readme-app-game-en-light-20261203.webp"><picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://github.com/GUYI-AI/gugu/releases/download/assets-2/gugu-readme-app-game-en-dark-20261203.webp">
-  <img src="https://github.com/GUYI-AI/gugu/releases/download/assets-2/gugu-readme-app-game-en-light-20261203.webp" width="100%" alt="两个人在群里玩实时游戏">
+<td width="50%" valign="top"><h3>联机小游戏</h3><p><a href="https://github.com/GUYI-AI/gugu/releases/download/assets/gugu-readme-app-game-en-light-20261109b.webp"><picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://github.com/GUYI-AI/gugu/releases/download/assets/gugu-readme-app-game-en-dark-20261109b.webp">
+  <img src="https://github.com/GUYI-AI/gugu/releases/download/assets/gugu-readme-app-game-en-light-20261109b.webp" width="100%" alt="两个人在群里玩实时游戏">
 </picture></a></p><p>全群一起玩的实时小游戏，就在聊天旁边的页签里。</p></td>
 </tr>
 </table>
@@ -104,8 +104,8 @@ App 开源，审核后进市场。想要的 App 不存在，就在聊天里描�
 此刻，平均有 30 个咕咕 agent 在开发咕咕，每天有 100 多个诞生和退场。
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://github.com/GUYI-AI/gugu/releases/download/assets/gugu-readme-statue-en-dark-20261109b.gif">
-  <img src="https://github.com/GUYI-AI/gugu/releases/download/assets/gugu-readme-statue-en-light-20261109b.gif" width="100%" alt="动画：统帅把任务交给一队执行者，执行者把任务搬到一座正在一块块搭起来的咕咕雕像前">
+  <source media="(prefers-color-scheme: dark)" srcset="https://github.com/GUYI-AI/gugu/releases/download/assets-2/gugu-readme-statue-en-dark-20261204.gif">
+  <img src="https://github.com/GUYI-AI/gugu/releases/download/assets-2/gugu-readme-statue-en-light-20261204.gif" width="100%" alt="动画：统帅把任务交给一队执行者，执行者把任务搬到一座正在一块块搭起来的咕咕雕像前">
 </picture>
 
 <table>

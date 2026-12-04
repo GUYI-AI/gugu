@@ -21,7 +21,6 @@ vi.mock('@/store/chatContext', () => ({
 vi.mock('@/hooks/useAgentActivityMs', () => ({
   useAgentActivityMs: () => () => 0,
 }) satisfies Pick<typeof import('@/hooks/useAgentActivityMs'), 'useAgentActivityMs'>)
-vi.mock('@/lib/projectGroupChatsBridge', () => ({ useProjectGroupMembers: () => new Map<string, Set<string>>() }))
 vi.mock('@renderer/lib/chat/use-session-agent-creation-tools', () => ({
   useSessionAgentCreationTools: () => ({ byEngine: io.creationTools, renderMentionIcon: () => null }),
 }))

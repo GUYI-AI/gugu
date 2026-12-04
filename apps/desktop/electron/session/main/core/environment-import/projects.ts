@@ -173,12 +173,11 @@ export async function importCodexProjects(
   const scan = await scanCodexProjects(options);
   const byId = new Map(scan.items.map(item => [item.localSourceId, item]));
   const results: CodexProjectImportResult[] = [];
-  const [{ getLocalProjectByPath }, { getProjectOwningAttachedFolder }, { createLocalProject }, { openProject }, { ensureRegisteredProjectGroup }] = await Promise.all([
+  const [{ getLocalProjectByPath }, { getProjectOwningAttachedFolder }, { createLocalProject }, { openProject }] = await Promise.all([
     import('../projects/operations/getProjects'),
     import('../projects/operations/project-folders'),
     import('../projects/operations/create-local-project'),
     import('../projects/operations/openProject'),
-    import('../projects/operations/project-groups'),
   ]);
   for (const selected of selection) {
     checkCanceled();
@@ -229,7 +228,6 @@ export async function importCodexProjects(
       // A new registration finishes mounting before the next cancellation check.
       if (existing) checkCanceled();
       const opened = await openProject(project.id);
-      if (opened.success) await ensureRegisteredProjectGroup(project);
       results.push({ ...base, target,
         status: opened.success ? existing ? 'exists' : 'imported' : 'failed',
         ...(opened.success ? {} : { reason: 'open-failed' }),
