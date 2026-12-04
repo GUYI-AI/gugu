@@ -472,6 +472,13 @@ export class GuguMcpHost<TContext> {
       if (!response.headersSent) response.writeHead(500).end()
     }
   }
+  /** The session context of the grant at `url` (a harness with no SessionStart hook gets it when its session opens). */
+  async sessionContextAt(url: string): Promise<string> {
+    const record = [...this.grants.values()].find((grant) => this.grantUrl(grant.slot) === url && !grant.revoked)
+    if (!record) throw new Error('session context: no live Gugu MCP grant at this URL')
+    if (!this.sessionContext) throw new Error('session context: this host does not serve one')
+    return this.sessionContext(record.context)
+  }
   /**
    * The harness's SessionStart hook reads this on start, resume and compaction. The answer is already in the shape both
    * Claude Code and Codex take from a SessionStart hook's stdout. A failure answers 5xx: the hook fails and says so.

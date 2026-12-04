@@ -17,6 +17,14 @@ export const SESSION_CONTEXT_AUTH_ENV = 'GUGU_SESSION_CONTEXT_AUTH';
 /** Appended to a grant's MCP URL; the host answers it (`gugu-mcp-host.ts` SESSION_CONTEXT_SUFFIX). */
 export const SESSION_CONTEXT_PATH = '/session-context';
 
+/**
+ * Harnesses with no SessionStart hook: the host reads the same context once when it opens the session and hands it
+ * over as `SessionCapabilityBundle.sessionContext`. Antigravity's hook events are PreToolUse, PostToolUse,
+ * PreInvocation, PostInvocation and Stop only (antigravity.google/docs/hooks); its ACP server takes the text as
+ * `_meta.antigravity.systemPrompt.append` (advertised by `initialize` since 1.5.x).
+ */
+export const SESSION_CONTEXT_AT_OPEN: ReadonlySet<string> = new Set(['antigravity']);
+
 /** The env a harness process needs for the hook, from the URL and Authorization value of Gugu's own MCP grant. */
 export function sessionContextEnv(mcpUrl: string, authorization: string): Record<string, string> {
   return {
