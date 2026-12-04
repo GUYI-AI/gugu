@@ -2752,7 +2752,7 @@ const zhCNCoreMessages: Record<CoreSessionMessageKey, string> = {
   'chat.mentionDropPrivateAgent': '此智能体为其他用户私有，无法添加。',
   'chat.sideChatSuffix': '{label}（侧边）',
   'chat.sideChatFailed': '无法打开侧边聊天',
-  'chat.forkUnsupported': '{name} 不支持 Fork Agent',
+  'chat.forkUnsupported': '{name} 不支持 Fork 智能体',
   'titlebar.openIn': '在 {app} 中打开',
   'titlebar.open': '打开',
   'titlebar.openInFallback': '编辑器',
