@@ -1,4 +1,5 @@
 import { z } from 'zod'
+// A profile row as chat lists and headers show it.
 const displayIdentitySchema = z.object({
   id: z.string().trim().min(1), type: z.enum(['human', 'agent']),
   display_name: z.string().trim().min(1), avatar: z.string().nullable(), gugu_number: z.number().nullable(),

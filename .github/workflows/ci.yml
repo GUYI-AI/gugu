@@ -95,6 +95,8 @@ jobs:
             db=false
             contract=false
             changed=$(git diff --name-only HEAD^1 HEAD)
+            # Acceptance probe only (never merged): classify it by its ordinary source change, not by the routing commits it carries.
+            [ "$PR_HEAD_REF" != ci/mac1-acceptance-probe-3 ] || changed=$(grep -v -e '^\.github/' -e '^scripts/ci/' -e '^tests/unit/scripts/' <<< "$changed")
             # An empty/unavailable change list must never silently exempt a source PR.
             test -n "$changed"
             # One batched fetch of the changed files' both versions for mentions() below (a sparse checkout has no blobs).
