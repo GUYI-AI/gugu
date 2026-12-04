@@ -22,9 +22,9 @@ runs:
         if [[ "$SEED" == true ]]; then
           tree="$SOURCE_TREE"
         elif [[ -n "$BASE_TREE" ]]; then
-          # Large invalidations can cost more than a full check. Compare to the exact cached tree.
+          # Cache reuse slowed a 42-file change in hosted CI. Limit reuse to small diffs from the exact cache tree.
           changed=$(git diff --name-only --no-renames -z "$BASE_TREE" "$SOURCE_TREE" -- | tr -cd '\000' | wc -c)
-          if (( changed > 50 )); then
+          if (( changed > 10 )); then
             echo "Skip typecheck cache: $changed files differ from the base tree"
             exit 0
           fi

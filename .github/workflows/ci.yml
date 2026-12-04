@@ -13,7 +13,7 @@ jobs:
       fail-fast: false
       max-parallel: 2
       matrix:
-        scenario: [small, large, miss, subscriptions, voice]
+        scenario: [quota, publication, subscriptions]
     env:
       CI: 'true'
       SCENARIO: ${{ matrix.scenario }}
@@ -47,9 +47,13 @@ jobs:
               base=d30e7f1a1bbe7f75e9a1aab939c0ab892714d46f
               tip=fade1936e69bf112a39917284b33398892e72175
               ;;
-            voice)
-              base=2cf7bfaf9535f158219b00b12679e1b0b84e789d
-              tip=c781af8cc2ef27a625e359e0f5b072e379c8c475
+            quota)
+              base=98ca2adb188a786cee97b5f190903241de2ac1f2
+              tip=0c1383f4e7f11792034d73a7f831d7e81d5c47bc
+              ;;
+            publication)
+              base=12c61323d3e9c1d9b8c554931bdb1bfe91f3b8d9
+              tip=76860bc64bbc0ea8003b580aeaa3b01e86a21a2f
               ;;
           esac
           git fetch --no-tags --depth=1 origin "$base" "$tip"
