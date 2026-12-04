@@ -11,14 +11,15 @@ export function pageLimit(value: number | undefined, defaultValue: number, maxim
   return value;
 }
 
-/** Scratch writes stay on disk and are visible to this decoder until the directory commits or rolls back. */
+/** Writes are visible to this decoder alone until the directory commits or rolls back them. */
 export class DisplayDirectoryIndex implements DisplayIndex {
-  private readonly pending: Database.Statement<[string, string], { value: string | null }>;
   private readonly committed: Database.Statement<[number | null, string, string], { value: string }>;
-  readonly getMany: DisplayIndex['getMany'];
-  private readonly stageWrite: Database.Statement<[string, string, string | null]>;
-  /** The rows of `decoder_pending`, which only `stage` and `discard` change. */
-  private readonly staged = new Map<string, string | null>();
+  private readonly readMany: (namespace: string, keys: readonly string[]) => Array<{ key: string; value: string }>;
+  private readonly remove: Database.Statement<[number, string, string]>;
+  private readonly upsert: Database.Statement<[number, string, string, string]>;
+  // Writes since the last commit or rollback, by `namespace\0key`: the value, or null for a deletion. At most a
+  // display segment's keys are held, which a commit publishes in its own transaction.
+  private readonly pending = new Map<string, string | null>();
 
   constructor(private readonly db: Database.Database, private readonly lineage: () => number | null,
     private readonly writing: () => void) {
@@ -30,96 +31,87 @@ export class DisplayDirectoryIndex implements DisplayIndex {
         value TEXT NOT NULL,
         PRIMARY KEY (lineage, namespace, key)
       ) WITHOUT ROWID;
-      CREATE TEMP TABLE decoder_pending (
-        namespace TEXT NOT NULL,
-        key TEXT NOT NULL,
-        value TEXT,
-        PRIMARY KEY (namespace, key)
-      ) WITHOUT ROWID;
     `);
-    this.pending = db.prepare('SELECT value FROM decoder_pending WHERE namespace = ? AND key = ?');
     this.committed = db.prepare('SELECT value FROM decoder_index WHERE lineage = ? AND namespace = ? AND key = ?');
     const lookup = db.prepare<(string | number | null)[], { key: string; value: string }>(`
       WITH requested(key) AS (VALUES ${Array.from({ length: DISPLAY_INDEX_BATCH_KEYS }, () => '(?)').join(', ')})
-      SELECT requested.key, CASE WHEN staged.key IS NULL THEN saved.value ELSE staged.value END AS value
-      FROM requested
-      LEFT JOIN decoder_pending AS staged ON staged.namespace = ? AND staged.key = requested.key
-      LEFT JOIN decoder_index AS saved
-        ON staged.key IS NULL AND saved.lineage = ? AND saved.namespace = ? AND saved.key = requested.key
-      WHERE staged.value IS NOT NULL OR saved.value IS NOT NULL
+      SELECT saved.key, saved.value FROM requested
+      JOIN decoder_index AS saved ON saved.lineage = ? AND saved.namespace = ? AND saved.key = requested.key
     `);
-    this.getMany = db.transaction((namespace: string, keys: readonly string[]) => {
-      const values = new Map<string, string>();
-      if (!keys.length) return values;
+    this.readMany = db.transaction((namespace: string, keys: readonly string[]) => {
       const lineage = this.lineage();
-      const unique = [...new Set(keys)];
-      for (let at = 0; at < unique.length; at += DISPLAY_INDEX_BATCH_KEYS) {
-        const batch: (string | null)[] = unique.slice(at, at + DISPLAY_INDEX_BATCH_KEYS);
+      const rows: Array<{ key: string; value: string }> = [];
+      for (let at = 0; at < keys.length; at += DISPLAY_INDEX_BATCH_KEYS) {
+        const batch: (string | null)[] = keys.slice(at, at + DISPLAY_INDEX_BATCH_KEYS);
         while (batch.length < DISPLAY_INDEX_BATCH_KEYS) batch.push(null);
-        for (const { key, value } of lookup.all(...batch, namespace, lineage, namespace)) values.set(key, value);
+        rows.push(...lookup.all(...batch, lineage, namespace));
       }
-      return values;
+      return rows;
     });
-    this.stageWrite = db.prepare(`
-      INSERT INTO decoder_pending VALUES (?, ?, ?)
-      ON CONFLICT(namespace, key) DO UPDATE SET value = excluded.value
+    this.remove = db.prepare('DELETE FROM decoder_index WHERE lineage = ? AND namespace = ? AND key = ?');
+    this.upsert = db.prepare(`
+      INSERT INTO decoder_index VALUES (?, ?, ?, ?)
+      ON CONFLICT(lineage, namespace, key) DO UPDATE SET value = excluded.value
     `);
   }
 
   get(namespace: string, key: string): string | undefined {
-    const staged = this.pending.get(namespace, key);
-    return staged ? staged.value ?? undefined : this.committed.get(this.lineage(), namespace, key)?.value;
-  }
-
-  private stage(namespace: string, key: string, value: string | null): void {
-    this.writing();
-    // A fold re-states every owner key of its window at each block; a value already staged is left as it is.
     const slot = `${namespace}\0${key}`;
-    if (this.staged.has(slot) && this.staged.get(slot) === value) return;
-    this.stageWrite.run(namespace, key, value);
-    this.staged.set(slot, value);
+    if (this.pending.has(slot)) return this.pending.get(slot) ?? undefined;
+    return this.committed.get(this.lineage(), namespace, key)?.value;
   }
 
-  set(namespace: string, key: string, value: string): void { this.stage(namespace, key, value); }
+  getMany(namespace: string, keys: readonly string[]): ReadonlyMap<string, string> {
+    const values = new Map<string, string>();
+    const unwritten: string[] = [];
+    for (const key of new Set(keys)) {
+      const slot = `${namespace}\0${key}`;
+      if (!this.pending.has(slot)) unwritten.push(key);
+      else if (this.pending.get(slot) != null) values.set(key, this.pending.get(slot)!);
+    }
+    if (unwritten.length) for (const { key, value } of this.readMany(namespace, unwritten)) values.set(key, value);
+    return values;
+  }
 
-  delete(namespace: string, key: string): void { this.stage(namespace, key, null); }
+  set(namespace: string, key: string, value: string): void {
+    this.writing();
+    this.pending.set(`${namespace}\0${key}`, value);
+  }
+
+  delete(namespace: string, key: string): void {
+    this.writing();
+    this.pending.set(`${namespace}\0${key}`, null);
+  }
 
   scan(namespace: string, input?: { after?: string; limit?: number }): readonly (readonly [string, string])[] {
     const limit = pageLimit(input?.limit, 128, INDEX_SCAN_LIMIT);
     const after = input?.after;
-    const range = after === undefined ? '' : ' AND key > @after';
-    return this.db.prepare<{
-      namespace: string; after?: string; lineage: number | null; limit: number;
-    }, { key: string; value: string }>(`
-      SELECT key, value FROM decoder_pending
-        WHERE namespace = @namespace AND value IS NOT NULL${range}
-      UNION ALL
-      SELECT key, value FROM decoder_index AS old
-        WHERE lineage = @lineage AND namespace = @namespace${range}
-        AND NOT EXISTS (
-          SELECT 1 FROM decoder_pending WHERE namespace = old.namespace AND key = old.key
-        )
+    const prefix = `${namespace}\0`;
+    const written = [...this.pending].filter(([slot]) => slot.startsWith(prefix))
+      .map(([slot, value]) => [slot.slice(prefix.length), value] as const).filter(([key]) => after === undefined || key > after);
+    // Each written key can hide at most one committed row of the page.
+    const hidden = new Set(written.map(([key]) => key));
+    const saved = this.db.prepare<{ namespace: string; after?: string; lineage: number | null; limit: number }, { key: string; value: string }>(`
+      SELECT key, value FROM decoder_index WHERE lineage = @lineage AND namespace = @namespace${after === undefined ? '' : ' AND key > @after'}
       ORDER BY key LIMIT @limit
-    `).all({ namespace, after, lineage: this.lineage(), limit })
-      .map(({ key, value }) => [key, value]);
+    `).all({ namespace, after, lineage: this.lineage(), limit: limit + hidden.size })
+      .filter(({ key }) => !hidden.has(key)).map(({ key, value }) => [key, value] as const);
+    return [...written.filter((entry): entry is readonly [string, string] => entry[1] !== null), ...saved]
+      .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)).slice(0, limit);
   }
 
+  /** Runs inside the directory commit's transaction. */
   publish(lineage: number): void {
-    this.db.prepare(`
-      DELETE FROM decoder_index
-        WHERE lineage = ? AND (namespace, key) IN (
-          SELECT namespace, key FROM decoder_pending WHERE value IS NULL
-        )
-    `).run(lineage);
-    this.db.prepare(`
-      INSERT INTO decoder_index SELECT ?, namespace, key, value FROM decoder_pending WHERE value IS NOT NULL
-      ON CONFLICT(lineage, namespace, key) DO UPDATE SET value = excluded.value
-    `).run(lineage);
+    for (const [slot, value] of this.pending) {
+      const split = slot.indexOf('\0');
+      const namespace = slot.slice(0, split), key = slot.slice(split + 1);
+      if (value === null) this.remove.run(lineage, namespace, key);
+      else this.upsert.run(lineage, namespace, key, value);
+    }
     this.discard();
   }
 
   discard(): void {
-    this.db.exec('DELETE FROM decoder_pending');
-    this.staged.clear();
+    this.pending.clear();
   }
 }
