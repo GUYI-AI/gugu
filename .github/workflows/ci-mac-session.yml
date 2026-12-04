@@ -86,16 +86,13 @@ jobs:
       - uses: ./.github/actions/setup-community
         with:
           save-cache: 'true'
-      # Read the job's own empty home, not the runner account's real Codex and agent configuration.
-      - env:
-          HOME: ${{ env.GUGU_HOME }}
-          CODEX_HOME: ${{ env.GUGU_HOME }}
-        run: pnpm exec vitest run --project session-main-db --project session-migrations --project tooling
-      # Read the job's own empty home, not the runner account's real Codex and agent configuration.
-      - env:
-          HOME: ${{ env.GUGU_HOME }}
-          CODEX_HOME: ${{ env.GUGU_HOME }}
-        run: pnpm exec vitest run --project gugu --project session-main --project session-packages tests/unit/desktop/electron/deviceActions tests/unit/desktop/electron/loginShellProbe apps/desktop/electron/session/main/core/browser/browser-cookie-import packages/session-plugins/src/agents/impl/copilot/subscription packages/session-core/src/services/fs-watch/
+      # Tests read the job's own empty home, not the runner account's real Codex and agent configuration.
+      # Set after setup-community, which keeps using the runner's warm dependency caches.
+      - name: Give the tests the job's own home
+        shell: bash
+        run: printf '%s\n' "HOME=$GUGU_HOME" "CODEX_HOME=$GUGU_HOME" >> "$GITHUB_ENV"
+      - run: pnpm exec vitest run --project session-main-db --project session-migrations --project tooling
+      - run: pnpm exec vitest run --project gugu --project session-main --project session-packages tests/unit/desktop/electron/deviceActions tests/unit/desktop/electron/loginShellProbe apps/desktop/electron/session/main/core/browser/browser-cookie-import packages/session-plugins/src/agents/impl/copilot/subscription packages/session-core/src/services/fs-watch/
       - name: Native browser handoff and page protocol in real Electron
         if: github.event_name == 'workflow_dispatch'
         env:
