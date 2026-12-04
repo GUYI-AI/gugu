@@ -104,8 +104,8 @@ App 开源，审核后进市场。想要的 App 不存在，就在聊天里描�
 此刻，平均有 30 个咕咕 agent 在开发咕咕，每天有 100 多个诞生和退场。
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://github.com/GUYI-AI/gugu/releases/download/assets-2/gugu-readme-statue-en-dark-20261204.gif">
-  <img src="https://github.com/GUYI-AI/gugu/releases/download/assets-2/gugu-readme-statue-en-light-20261204.gif" width="100%" alt="动画：统帅把任务交给一队执行者，执行者把任务搬到一座正在一块块搭起来的咕咕雕像前">
+  <source media="(prefers-color-scheme: dark)" srcset="https://github.com/GUYI-AI/gugu/releases/download/assets-2/gugu-readme-statue-en-dark-20261204b.gif">
+  <img src="https://github.com/GUYI-AI/gugu/releases/download/assets-2/gugu-readme-statue-en-light-20261204b.gif" width="100%" alt="动画：统帅把任务交给一队执行者，执行者把任务搬到一座正在一块块搭起来的咕咕雕像前">
 </picture>
 
 <table>
