@@ -4085,6 +4085,27 @@ describe('recorded platform model on a resumed provider session (#6196)', () => 
     }
   });
 
+  // agy's API-key gateway shape (agy 1.5.24 measured): `session/new` lists the relay's catalog by the relay's own model
+  // ids and runs the first one. The connection's model is asserted by that id; one the relay does not list is still
+  // sent, so the provider's refusal is said out loud instead of the first model running unannounced.
+  it.each([
+    ['the selected relay model', 'model-beta'],
+    ['a model the relay does not offer', 'model-zeta'],
+  ])('a new gateway session asserts %s instead of running the relay\'s first model', async (_label, model) => {
+    const h = makeAcpHarness();
+    const rt = new AcpRuntime(h.deps);
+    const input = makeStartInput({ sessionId: `gateway-${model}`, model });
+    input.runContext.customModel = { model, runtimeOption: model };
+    h.agent.newSession.mockResolvedValueOnce({ sessionId: 'gateway-session', configOptions: [{
+      id: 'model', name: 'Model', category: 'model' as const, type: 'select' as const, currentValue: 'model-alpha',
+      options: [{ value: 'model-alpha', name: 'Model Alpha (Relay)' }, { value: 'model-beta', name: 'Model Beta (Relay)' }],
+    }] });
+
+    await rt.startSession(input);
+
+    expect(h.agent.setSessionConfigOption).toHaveBeenCalledWith({ sessionId: 'gateway-session', configId: 'model', value: model });
+  });
+
   it('does not re-send when the resumed session already reports the recorded model', async () => {
     const h = makeAcpHarness();
     const rt = new AcpRuntime(h.deps);

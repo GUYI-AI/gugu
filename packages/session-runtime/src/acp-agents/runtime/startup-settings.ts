@@ -252,11 +252,13 @@ function ownRecordedModelTarget(
 ): { kind: 'assert'; requested: string; wireValue: string } | { kind: 'already-running' } | null {
   if (!input.model) return null;
   // #2507 API Key connections name their model in the spawn environment. Whether the process then runs it is the
-  // provider's to report: agy acp 1.5.12 lists the gateway's whole catalog and defaults to its first entry. So the
-  // live model option decides — the option whose id or name is the connection's model is asserted by the
-  // provider's own id (agy uses placeholder ids), or is already running. No such option = the provider spells ids
-  // its own way (qwen `$runtime|openai|<name>(openai)`) and the environment is all there is: setting the bare name
-  // would only be refused and raise a false "model unavailable".
+  // provider's to report: agy acp lists the gateway's whole catalog and defaults to its first entry. A provider that
+  // knows how it addresses the connection's model names it as `runtimeOption` (agy: the gateway's own model id;
+  // opencode: `<connection>/<model>`), and that value is asserted, so a model the provider does not offer is refused
+  // out loud. Otherwise the live model option decides — the option whose id or name is the connection's model is
+  // asserted by the provider's own id, or is already running. No such option = the provider spells ids its own way
+  // (qwen `$runtime|openai|<name>(openai)`) and the environment is all there is: setting the bare name would only be
+  // refused and raise a false "model unavailable".
   const customModel = input.runContext?.customModel;
   if (customModel?.model === input.model) {
     const options = record.cell.config.modelOptions;
