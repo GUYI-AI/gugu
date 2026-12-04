@@ -413,29 +413,51 @@ class SqliteDisplayStore implements DisplayStore {
 
   private publishTurns(lineage: number, generation: number, segment: DisplaySegmentWrite, rows: readonly StoredTurn[]): void {
     const hashes = new Map(rows.map(row => [row.turnId, row.sha256]));
-    const previous = this.db.prepare<[number, string], { sha256: string }>(`
-      SELECT v.sha256 FROM turns t JOIN turn_versions v
+    const previous = new Map(this.db.prepare<[number, string], { turnId: string; seq: number; sha256: string }>(`
+      SELECT t.turnId, t.seq, v.sha256 FROM turns t JOIN turn_versions v
         ON (v.generation, v.segment, v.turnId) = (t.generation, t.segment, t.turnId)
-      WHERE t.lineage = ? AND t.turnId = ?
-    `);
+      WHERE t.lineage = ? AND t.turnId IN (SELECT value FROM json_each(?))
+    `).all(lineage, JSON.stringify(segment.turns.map(entry => entry.turn.id))).map(row => [row.turnId, row] as const));
     const relocate = this.db.prepare('UPDATE turns SET generation = ?, segment = ? WHERE lineage = ? AND turnId = ?');
     const remove = this.db.prepare('DELETE FROM turns WHERE lineage = ? AND turnId = ?');
     const insert = this.db.prepare('INSERT INTO turns VALUES (?, ?, ?, ?, ?)');
     const index = this.db.prepare('INSERT OR IGNORE INTO identities VALUES (?, ?, ?, ?, ?)');
     const outline = this.db.prepare('INSERT INTO outline VALUES (?, ?, ?, ?)');
     const match = this.db.prepare('INSERT INTO native_turn_match VALUES (?, ?, ?, ?, ?)');
+    const indexed = this.db.prepare<[number, string], { kind: string; value: string }>(
+      'SELECT kind, value FROM identities WHERE lineage = ? AND turnId = ?');
+    const unindex = this.db.prepare('DELETE FROM identities WHERE lineage = ? AND kind = ? AND value = ? AND seq = ? AND turnId = ?');
+    const rematch = this.db.prepare('UPDATE native_turn_match SET startedAt = ?, referenceId = ? WHERE lineage = ? AND turnId = ?');
+    const unoutline = this.db.prepare('DELETE FROM outline WHERE lineage = ? AND turnId = ?');
     for (const entry of segment.turns) {
       const { id, seq } = entry.turn;
+      const before = previous.get(id);
       // Moving identical bytes into a new current-segment generation does not change the outline or identities.
-      if (previous.get(lineage, id)?.sha256 === hashes.get(id)) {
+      if (before?.sha256 === hashes.get(id)) {
         relocate.run(generation, segment.number, lineage, id);
         continue;
       }
-      remove.run(lineage, id);
-      insert.run(lineage, id, seq, segment.number, generation);
-      match.run(lineage, id, seq, entry.turn.startedAt ?? null, entry.turn.referenceId ?? null);
-      for (const key of sameTurnKeys(entry.turn)) index.run(lineage, 'journal-match', JSON.stringify(key), seq, id);
-      for (const key of entry.identities ?? []) index.run(lineage, key.kind, JSON.stringify(key.value), seq, id);
+      const keys = new Map<string, [string, string]>();
+      const key = (kind: string, value: unknown) => { const json = JSON.stringify(value); keys.set(`${kind}\0${json}`, [kind, json]); };
+      for (const one of sameTurnKeys(entry.turn)) key('journal-match', one);
+      for (const one of entry.identities ?? []) key(one.kind, one.value);
+      if (before?.seq !== seq) {
+        remove.run(lineage, id);
+        insert.run(lineage, id, seq, segment.number, generation);
+        match.run(lineage, id, seq, entry.turn.startedAt ?? null, entry.turn.referenceId ?? null);
+        for (const [kind, value] of keys.values()) index.run(lineage, kind, value, seq, id);
+        if (entry.outline) outline.run(lineage, seq, id, JSON.stringify(entry.outline));
+        continue;
+      }
+      // The open turn changes at nearly every commit. Deleting it would cascade through every key it holds only to
+      // insert them again, so write the difference: the rows end the same as after that delete and insert.
+      relocate.run(generation, segment.number, lineage, id);
+      rematch.run(entry.turn.startedAt ?? null, entry.turn.referenceId ?? null, lineage, id);
+      for (const { kind, value } of indexed.all(lineage, id)) {
+        if (!keys.delete(`${kind}\0${value}`)) unindex.run(lineage, kind, value, seq, id);
+      }
+      for (const [kind, value] of keys.values()) index.run(lineage, kind, value, seq, id);
+      unoutline.run(lineage, id);
       if (entry.outline) outline.run(lineage, seq, id, JSON.stringify(entry.outline));
     }
   }

@@ -20,6 +20,7 @@ import {
   type DisplayTurn,
 } from '@gugu/session-core/session-record/display-contract';
 import { DisplaySegmentReadError, openDisplayStore, sessionDisplayDirectory } from './display-store';
+import { displayTurnLogicalBytes } from './display-segment-disk';
 import { tryWithDisplayGcLease } from './display-lease';
 import { writeLegacyDisplayFixture } from './display-legacy-test-fixture';
 import { prepareDisplayRepair } from './fold';
@@ -142,6 +143,10 @@ describe('session display directory', () => {
     expect(written.bytes).toBe(Buffer.byteLength(encoded));
     const expanded = Buffer.byteLength(JSON.stringify({ ...entry, format: 2 }) + '\n');
     expect(written.logicalBytes).toBe(expanded);
+    // Measured item by item, the way an open turn is measured at every block.
+    expect(displayTurnLogicalBytes(entry)).toBe(expanded);
+    const empty = { ...entry, turn: { ...entry.turn, items: [] } };
+    expect(displayTurnLogicalBytes(empty)).toBe(Buffer.byteLength(JSON.stringify({ ...empty, format: 2 }) + '\n'));
     expect(written.bytes).toBeLessThan(expanded);
     const [decoded] = (await store.readPage()).turns;
     expect(decoded).toEqual(entry);
