@@ -10,7 +10,7 @@ export interface FileSink {
   adopt?(path: string): Promise<void>
 }
 type NodeCrypto = { createHash(algorithm: 'sha256'): { update(data: Uint8Array): unknown; digest(): Uint8Array } }
-// @@@native-file-sha256 - every whole-file digest goes through here. Where Node's crypto is present (Electron main,
+// @@@native-file-sha256 - every whole-file digest, and the prompt receipts of native-prompt.ts, go through here. Where Node's crypto is present (Electron main,
 // the server) it hashes natively: a 24.6 MB file took ~550 ms in noble under Electron main, ~20 ms in node:crypto.
 // Browsers have no incremental native digest, so they keep noble.
 const nodeCrypto = (globalThis as { process?: { getBuiltinModule?(id: 'node:crypto'): NodeCrypto | undefined } }).process?.getBuiltinModule?.('node:crypto')

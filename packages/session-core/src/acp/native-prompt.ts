@@ -1,4 +1,4 @@
-import { sha256 } from '@noble/hashes/sha2.js';
+import { fileSha256 } from '@gugu/core/shared/fileDigest';
 import { bytesToHex, utf8ToBytes } from '@noble/hashes/utils.js';
 import type { TurnAnnotation } from './models/turn-annotations';
 import { HOST_PROMPT_HASH, SESSION_CONTEXT_SENT, UNRECORDED_PROMPT, type SessionContextSent } from './native-prompt-key.ts';
@@ -27,8 +27,15 @@ export { HOST_PROMPT_HASH, SESSION_CONTEXT_SENT, UNRECORDED_PROMPT, type Session
  * Gugu sent in front of it was taken out (`markTurn`). Its receipt is that of the whole prompt sent, context included.
  */
 export const RECORDED_PROMPT_DIGEST = 'guguRecordedPromptSha256';
-// Not node:crypto: the iOS agent bundle runs this in JavaScriptCore (scripts/build/build-ios-agent.mjs, platform browser).
-const hash = (text: string) => bytesToHex(sha256(utf8ToBytes(text)));
+// Native where the host has node:crypto, noble where it has not: the iOS agent bundle runs this in JavaScriptCore
+// (scripts/build/build-ios-agent.mjs, platform browser). @@@native-file-sha256
+const hash = (text: string) => {
+  const digest = fileSha256.create();
+  try {
+    digest.update(utf8ToBytes(text));
+    return bytesToHex(digest.digest());
+  } finally { digest.destroy(); }
+};
 /**
  * The receipt a host prompt carries for the native text its agent recorded for it. The host keeps the person's words;
  * the agent's record holds what was sent (with the host's attachment lines and context), so only the receipt ties them.
