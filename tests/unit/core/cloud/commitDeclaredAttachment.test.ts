@@ -49,22 +49,8 @@ it('waits while another permit writes the same bytes, then commits; other refusa
   await expect(commitDeclaredAttachment(refused.endpoint, args, { parts: false })).rejects.toMatchObject({ route: 'commit', status: 429, code: 'account_storage_full' })
 })
 
-it('against a server that requires the upload key in the commit, plans first and commits under the plan', async () => {
-  const routes: string[] = [], bodies: Record<string, unknown>[] = []
-  const answers: Array<[number, unknown]> = [
-    [400, { error: 'invalid', message: 'staging_key is required' }],
-    [200, PLAN],
-    [200, { message: { id: MESSAGE } }],
-  ]
-  const fetch = vi.fn<typeof globalThis.fetch>(async (url, init) => {
-    routes.push(String(url).split('/attachments/')[1]!)
-    bodies.push(JSON.parse(String(init?.body)))
-    const [status, body] = answers.shift()!
-    return Response.json(body, { status })
-  })
-  const endpoint = { supabaseUrl: 'https://db.invalid', anonKey: 'anon', token: 'token', fetch }
-  expect(await commitDeclaredAttachment(endpoint, args, { parts: true })).toEqual({ message: { id: MESSAGE }, staging_key: PLAN.staging_key, plan: PLAN })
-  expect(routes).toEqual(['commit', 'upload', 'commit'])
-  expect(bodies[1]).toMatchObject({ request_id: MESSAGE, sha256: SHA, size_bytes: 64, parts: true })
-  expect(bodies[2]).toMatchObject({ staging_key: PLAN.staging_key, sha256: SHA, message_id: MESSAGE })
+it('a refused commit is said as it came back: no plan is asked for afterwards', async () => {
+  const s = service([400, { error: 'invalid', message: 'staging_key is required' }])
+  await expect(commitDeclaredAttachment(s.endpoint, args, { parts: true })).rejects.toMatchObject({ route: 'commit', status: 400, code: 'invalid' })
+  expect(s.bodies).toHaveLength(1)
 })

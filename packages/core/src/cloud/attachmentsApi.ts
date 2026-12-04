@@ -858,27 +858,10 @@ export async function commitDeclaredAttachment(endpoint: AttachmentsEndpoint, ar
       return { message: answer.message, staging_key: answer.staging_key, plan: answer.plan }
     } catch (error) {
       if (await waitForOtherUpload(error, otherUpload, options.signal)) continue
-      if (isPermitlessCommitRefused(error)) return commitAfterPlan(endpoint, args, upload, options)
       if (!isExpiredPermit(error)) throw error
       await advanceUploadPermit(upload)
     }
   }
-}
-
-/**
- * @@@permitless-commit-skew - a server that predates permit-in-commit refuses a declared commit with no upload key
- * ("staging_key is required"). Against it the file takes the earlier path: its plan, then its commit under that plan's
- * key. Delete once every backend this build talks to issues the permit in the commit.
- */
-const isPermitlessCommitRefused = (error: unknown) =>
-  error instanceof AttachmentsError && error.route === 'commit' && error.code === 'invalid' && /staging_key is required/.test(error.reason)
-async function commitAfterPlan(endpoint: AttachmentsEndpoint, args: DeclaredCommitArgs, upload: DeclaredUploadState,
-  options: { parts: boolean; signal?: AbortSignal }): Promise<DeclaredCommit> {
-  const plan = await readManagedUploadPlan(options.parts ? { ...endpoint, signedParts: true } : endpoint,
-    { size: args.size_bytes, contentType: args.content_type ?? 'application/octet-stream', sha256: args.sha256 },
-    { chat_id: args.chat_id, as: args.sender_user_id }, upload, options.signal)
-  if (plan.status !== 'stored') requireUploadSize(args.size_bytes, plan.max_bytes)
-  return { message: await commitAttachment(endpoint, { ...args, staging_key: plan.staging_key }), staging_key: plan.staging_key, plan }
 }
 
 /**
