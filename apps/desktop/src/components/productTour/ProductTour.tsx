@@ -97,15 +97,6 @@ export function ProductTour({ userId, steps, start, onDone }: {
     persist({ step: remaining[index], status: 'active' })
   }, [ended, measured, target, last, tourSteps, index]) // eslint-disable-line react-hooks/exhaustive-deps -- Progress callbacks use this render's route; their identity must not restart a settled measurement.
 
-  // Opening the highlighted sample is an alternative to Next.
-  useEffect(() => {
-    if (!target?.action) return
-    const element = target.element
-    const advance = () => next()
-    element.addEventListener('click', advance)
-    return () => element.removeEventListener('click', advance)
-  })
-
   // 键盘(规范 2.2):Enter / → 下一步,← 上一步,Esc 跳过;Tab 只在卡片里转。
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -132,14 +123,13 @@ export function ProductTour({ userId, steps, start, onDone }: {
   })
 
   if (ended || !target || !rect) return null
-  const copy = step === 'tasks' && target.action ? 'tasksSample' : step
   return <>
     <Spotlight rect={rect} />
     <TourBubble
       anchor={target.element} side="right" align="start" alignOffset={-PAD} sideOffset={PAD + 12} collisionPadding={12} positionerClassName="product-tour-positioner"
       popupRef={card} initialFocus={focusTarget}
       testId={`product-tour-step-${step}`} buttonTestIdPrefix="product-tour"
-      current={index + 1} total={tourSteps.length} title={t(`steps.${copy}.title`)} body={t(`steps.${copy}.body`)} error={error}
+      current={index + 1} total={tourSteps.length} title={t(`steps.${step}.title`)} body={t(`steps.${step}.body`)} error={error}
       onSkip={() => exit('skipped')} onPrevious={index > 0 ? previous : undefined} onNext={next}
     />
   </>

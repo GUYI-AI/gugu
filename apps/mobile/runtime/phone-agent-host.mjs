@@ -396,7 +396,7 @@ async function retainUnavailablePhoneAgent(host, id) {
   const { inboxScans, cancelTurn, store } = host
   const agent = host.retainedAgents().find(row => row.agentUserId === id)
   if (!agent) return
-  agent.ownershipError = '此 Agent 当前不属于这个账号或这台手机，已停止执行；本机任务和历史已保留。'
+  agent.ownershipError = '此智能体当前不属于这个账号或这台手机，已停止执行；本机任务和历史已保留。'
   inboxScans.delete(id)
   if (host.activeJob?.agentUserId === id) {
     host.activeJob.cancelRequested = true
@@ -689,7 +689,7 @@ async function sendFromPhoneSession(host, agent, ids, content, said, sendId) {
 async function runPhoneJob(host, job) {
   const { store, preparationNow, abort, preparationOptions, cancelTurn } = host
   const agent = host.agents().find((row) => row.agentUserId === job.agentUserId)
-  if (!agent) { job.status = 'failed'; job.error = '这台手机已不再持有该 Agent'; await store.save(); return }
+  if (!agent) { job.status = 'failed'; job.error = '这台手机已不再持有该智能体'; await store.save(); return }
   const waitExpired = phonePreparationExpired(job, preparationNow())
   job.status = 'running'; job.phase = 'preparing'; job.startedAt ??= new Date().toISOString(); agent.status = 'working'; agent.agentStatusSeen = 1; agent.lastError = null; agent.lastActiveAt = job.startedAt
   await store.save(); host.publish()
@@ -1046,9 +1046,9 @@ async function invokePhoneTimeline(host, channel, args, requestId) {
     const agent = agentsForOwner(Object.values(store.state.agents), ownerId, { includeArchived: true }).find((row) => row.agentUserId === String(args[0]).replace(/^user:/, ''))
     return agent ? { projectId, sessionId: agent.sessionId } : null
   }
-  if (channel === 'sessionTimeline.sessionCreateOptions') return { projects: [project], harnesses: [{ id: 'pi', name: '手机 Agent', status: 'available', sessionViews: ['general'], permissionModes: [], watchable: true, chatAvailable: false }], lastUsed: null }
+  if (channel === 'sessionTimeline.sessionCreateOptions') return { projects: [project], harnesses: [{ id: 'pi', name: '手机智能体', status: 'available', sessionViews: ['general'], permissionModes: [], watchable: true, chatAvailable: false }], lastUsed: null }
   if (channel === 'sessionTimeline.sessionCreateModels') {
-    if (args[0]?.harness !== 'pi') throw new Error('这台手机只能创建手机 Agent')
+    if (args[0]?.harness !== 'pi') throw new Error('这台手机只能创建手机智能体')
     return { harness: 'pi', transport: 'acp', models: (await host.models.catalog()).map((model) => ({ id: `platform:${model.id}`, name: model.display_name, source: 'gugu', requires_membership: model.requires_membership === true })), selected: null, efforts: [], selectedEffort: null, harnessState: 'auth-required', harnessReason: null, guguReason: null, selectedCredential: 'uncredentialed' }
   }
   if (channel === 'sessionTimeline.sessionCreate') {

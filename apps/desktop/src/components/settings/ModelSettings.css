@@ -173,7 +173,16 @@
 .gg-plan-dialog .gg-model-field { gap: 6px; }
 .gg-plan-dialog .gg-model-field-label { color: var(--fg); font-size: var(--font-body); }
 .gg-plan-dialog .gg-model-select-trigger { height: 38px; border-radius: 9px; }
-/* Step two names the account being signed in to where the picker was (design: 两步登录). */
+/* Signing in, step one: a row per account (design: 登录三家直选). */
+.gg-plan-choices { display: flex; flex-direction: column; gap: 8px; padding-bottom: 12px; }
+.gg-plan-choice { justify-content: flex-start; gap: 12px; height: 56px; padding: 0 16px; width: 100%; border-radius: 12px; }
+.gg-plan-choice:hover { border-color: var(--fg); }
+/* The maker's mark (AccountMark): 20px in a Subscriptions group heading, 18px in a sign-in row. */
+.gg-account-mark { display: inline-flex; width: 20px; height: 20px; flex: none; }
+.gg-plan-choice .gg-account-mark { width: 18px; height: 18px; }
+.gg-plan-choice-product { font-weight: 600; }
+.gg-plan-choice-maker { display: flex; align-items: center; gap: 4px; margin-left: auto; color: var(--muted-fg); font-size: 12px; }
+/* Step two names the account being signed in to where the rows were. */
 .gg-plan-account { display: flex; align-items: center; height: 38px; padding: 0 12px; border-radius: 9px; background: var(--muted); font-weight: 500; }
 .gg-plan-dialog .gg-model-dialog-footer,
 .gg-plan-auth-footer {

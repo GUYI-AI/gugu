@@ -66,6 +66,8 @@ interface SessionpageIdentityHostDeps {
   resolveDeviceId: LocalDeviceIdResolver
   /** The chat a conversation's agent was born in (SessionpageProvisionDeps `birthGroupOf`). */
   birthGroupOf?: (sessionId: string) => Promise<BirthGroup | null>
+  /** The folder its private chat gets when it was born outside a chat (`sessionPrivateFolder`); null: none. */
+  privateFolderOf: (sessionId: string) => Promise<string | null>
   sessionFacts: (target: SessionShellAgentAddressInput, options?: { includeArchived?: boolean }) => Promise<SessionpageSessionFacts | null>
   /** 这台机器侧栏上的会话(名册 session_peers 拿它对标题;名字表是那份名册的投影)。 */
   listSessionFacts: () => Promise<readonly LocalSessionFacts[]>
@@ -222,6 +224,19 @@ async function publishPendingSessionNames(deps: SessionpageIdentityHostDeps, env
   for (const agent of pending) await publishSessionName(deps, env, agent.gugu_user_id)
 }
 
+/** Where an Agent born outside a chat keeps its folder: its directory on this device; null when it lives in a chat. */
+export async function privateFolderPlace(
+  privateFolderOf: (sessionId: string) => Promise<string | null>,
+  resolveDeviceId: () => Promise<string | null>,
+  sessionId: string,
+): Promise<{ deviceId: string; path: string } | null> {
+  const path = await privateFolderOf(sessionId)
+  if (!path) return null
+  const deviceId = await resolveDeviceId()
+  if (!deviceId) throw new Error(`Agent folder for ${sessionId}: this device is not registered yet`)
+  return { deviceId, path }
+}
+
 async function resolveSessionAddress(
   deps: SessionpageIdentityHostDeps,
   env: NodeJS.ProcessEnv,
@@ -246,7 +261,8 @@ async function resolveSessionAddress(
   if (!chatId) {
     const auth = await deps.getAuth()
     if (!auth) throw new Error('Session-page agent address: owner not authenticated')
-    chatId = await openOwnerDirectChatForAgent(provisioned.guguAgentUserId, auth.accessToken, env)
+    chatId = await openOwnerDirectChatForAgent(provisioned.guguAgentUserId, auth.accessToken, env,
+      await privateFolderPlace(deps.privateFolderOf, deps.resolveDeviceId, info.sessionId))
   }
   return { chatId, agentUserId: provisioned.guguAgentUserId }
 }

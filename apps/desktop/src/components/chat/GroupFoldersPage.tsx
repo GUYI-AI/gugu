@@ -20,7 +20,7 @@ import { Unknown } from '../ui/Unknown'
 export function GroupFoldersPage({ chatId, mounts, agents, ownerId, readOnly, onError }: {
   chatId: string
   mounts: Reading<GroupMount[]>
-  agents: readonly GroupAgentItem[]
+  agents: readonly Pick<GroupAgentItem, 'id'>[]
   ownerId: string | null
   readOnly: boolean
   onError: (error: string | null) => void

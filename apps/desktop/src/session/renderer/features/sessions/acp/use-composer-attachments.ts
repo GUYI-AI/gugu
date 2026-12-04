@@ -1,6 +1,7 @@
 import { useCallback, useRef, useState, type RefObject } from 'react';
 import { useAttachmentFileSelection } from '@/hooks/useAttachmentFileSelection';
 import { getRendererSession } from '@/lib/sessionPublication';
+import { agentFolderChat } from '@/lib/sessionConversation';
 import { registerPastedScreenshot } from '@/lib/pastedScreenshot';
 import { pushSessionDirectory, usesSshLink } from '@/lib/files/sshFolderDrop';
 import { readAttachmentPreviewText } from '@gugu/session-ui/react/components';
@@ -30,14 +31,15 @@ export function useComposerAttachments(store: AcpChatStore, translate: Translate
     attachmentsRef.current = next;
     setAttachmentState(next);
   }, [store]);
-  // 图片与文件同一条:贴上来就放进这个 agent 私聊的文件夹,进度在 chip 上,这一轮带着它们发出去(P3)。
+  // 图片与文件同一条:贴上来就放进这个 agent 的文件夹(agentFolderChat:出生群,否则私聊),进度在 chip 上,这一轮带着它们发出去(P3)。
+  // 私聊是 ensureAgentAddress 当场备好的那个:刚开出来的私聊,目录要到下一次列出才写上。
   const fileUploads = useComposerFileUploads({
     screenshots: true,
     to: async () => {
       const owner = getRendererSession()?.user.id;
       if (!owner) throw new Error('attachments: not signed in');
       const address = await shellPort().ensureAgentAddress({ projectId: store.projectId, sessionId: store.sessionId });
-      return { chatId: address.chatId, owner };
+      return { chatId: agentFolderChat(store.sessionId) ?? address.chatId, owner };
     },
     setAttachments,
     translate,
@@ -56,7 +58,7 @@ export function useComposerAttachActions({ store, translate, acceptsImages, edit
     fileInputRef.current?.click();
   }, []);
 
-  /** 拖 / 粘 / 选进来的文件(图片也是):各上一枚 chip,当场开始放进私聊文件夹。 */
+  /** 拖 / 粘 / 选进来的文件(图片也是):各上一枚 chip,当场开始放进 agent 的文件夹。 */
   const attachFiles = useCallback(async (files: File[], source?: 'paste' | 'drop') => {
     const accepted = acceptsImages ? files : files.filter((file) => !file.type.toLowerCase().startsWith('image/'));
     if (accepted.length < files.length) toast({ title: translate('customModels.imagesUnsupported'), variant: 'destructive' });

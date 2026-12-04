@@ -154,7 +154,7 @@ export async function setLocalAgentModelSelection(
   env: NodeJS.ProcessEnv = process.env,
 ): Promise<AgentModelSelection> {
   const agent = await findLocalAgentByUserId(agentUserId, env)
-  if (!agent) throw new Error('这个 Agent 不在当前设备上运行')
+  if (!agent) throw new Error('这个智能体不在当前设备上运行')
   const normalized = normalizeAgentModelSelection(selection)
   await updateAgent({ guguUserId: agentUserId }, {
     cache: { ...(agent.cache ?? {}), [CACHE_KEY]: normalized },

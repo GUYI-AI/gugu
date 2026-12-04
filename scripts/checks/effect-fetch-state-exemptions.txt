@@ -19,7 +19,6 @@ components/preview/HtmlPreviewFrame.tsx: effect-flow(lifecycle) - registers a pr
 components/preview/HtmlPreviewFrame.tsx: effect-flow(command) - pushes the edited buffer to the registered preview (debounced)
 components/productTour/ProductTour.tsx: effect-flow(command) - records that the tour started (a write)
 components/productTour/ProductTour.tsx: effect-flow(dom) - prunes a step whose target is not on screen (DOM measured)
-components/productTour/ProductTour.tsx: effect-flow(input) - the highlighted target's click advances the tour (user input)
 components/productTour/ProductTour.tsx: effect-flow(input) - tour keyboard: Enter, arrows, Esc, Tab (user input)
 components/session-watch/PhoneSessionBrowser.tsx: effect-flow(lifecycle) - mounts the live browser projection stream into this element and closes it on hide (a stream mount)
 components/session-watch/PhoneSessionBrowser.tsx: effect-flow(command) - tells the remote page its viewport size (a command); the error is that command's outcome

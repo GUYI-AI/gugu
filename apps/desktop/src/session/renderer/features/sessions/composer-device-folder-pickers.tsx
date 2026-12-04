@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { observer } from 'mobx-react-lite';
-import { ChevronDown, Folder, Monitor, Plus, X } from '@/lib/icons';
+import { ChevronDown, Folder, Monitor, Plus } from '@/lib/icons';
 import { cn } from '@/lib/cn';
 import { DropdownMenu, MenuItem, MenuSearch, MenuSeparator, MenuSubmenu } from '@/components/ui/Menu';
 import { rpc } from '@renderer/lib/ipc';
@@ -133,7 +133,7 @@ export function ComposerFolderPicker({ deviceId, folders, choice, lastUsed, last
   required?: boolean;
   available?: (folder: ComposerFolderPlace) => boolean;
   lastUsedLabel?: string;
-  onPick: (folder: ComposerFolderPlace | null) => void;
+  onPick: (folder: ComposerFolderPlace) => void;
   /** 「选其他文件夹…」 on that computer (null = this one). */
   onBrowse: (machine: string | null) => void;
   canBrowse: (machine: string | null) => boolean;
@@ -157,7 +157,7 @@ export function ComposerFolderPicker({ deviceId, folders, choice, lastUsed, last
         disabled={disabled}
       >
         <Folder className="size-3 shrink-0" aria-hidden />
-        <span className="truncate">{choice ? (required ? `${labelOf(choice.deviceId)} · ${folderName(choice.path)}` : folderName(choice.path)) : translate(required ? 'groupAgent.chooseFolder' : 'groupAgent.noFolder')}</span>
+        <span className="truncate">{choice ? (required ? `${labelOf(choice.deviceId)} · ${folderName(choice.path)}` : folderName(choice.path)) : translate('groupAgent.chooseFolder')}</span>
         <ChevronDown className="size-3 shrink-0" aria-hidden />
       </DropdownMenu.Trigger>
       <DropdownMenu.Content side="top" align="start" className={cn("max-w-[calc(100vw-2rem)]", required ? "w-80" : "w-[300px]")}>
@@ -198,7 +198,6 @@ export function ComposerFolderPicker({ deviceId, folders, choice, lastUsed, last
           </MenuItem>
         ))}
         <MenuSeparator />
-        {!required && <MenuItem className={selectedMenuRow} icon={<X size={14} />} checked={!choice} onClick={() => onPick(null)}>{translate('groupAgent.noFolder')}</MenuItem>}
         {required ? (
           // In a group the folder says its computer, so there is no computer picker beside it: another folder is browsed
           // on the computer picked here, and a computer is added here too (owner 12-03, one menu).

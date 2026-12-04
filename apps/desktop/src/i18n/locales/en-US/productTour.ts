@@ -24,9 +24,9 @@ export default {
       "title": "Create agent",
       "body": "Describe what you need in one line to create an agent. New agents appear in the list on the left."
     },
-    "tasksSample": {
-      "title": "Groups: one thing at a time",
-      "body": "Open the sample group on the left, or choose Next to continue."
+    "group": {
+      "title": "Groups: one per project",
+      "body": "Put people, agents, devices and folders in the same group."
     },
     "chats": {
       "title": "Chats",

@@ -1,6 +1,6 @@
 import { AppGuestBinding, type AppGuestTarget } from './app-guest-binding';
 import { sessionWorkspace, WORKSPACE_APP_ID } from '@shared/extensions/app-runtime-protocol';
-import { useSessionConversation, useSessionBirthChat } from '@/lib/sessionConversation';
+import { useSessionConversation, useAgentFolderChat } from '@/lib/sessionConversation';
 import { useCallback, useMemo, useContext, useEffect, useRef, useState, type RefObject } from 'react';
 import { SurfaceShownContext } from '@/lib/retainedSurface';
 import { rpc } from '@renderer/lib/ipc';
@@ -75,12 +75,12 @@ export function AppTabPane({
   const { translate } = useSessionMessages();
   // Where it is (`AppWhere`): a chat's tab is in that chat, a session's in the person's private chat with its agent.
   const taskConversation = useSessionConversation(chatId ? null : sessionId);
-  const taskBirthChat = useSessionBirthChat(!chatId && appId === WORKSPACE_APP_ID ? sessionId : null);
+  const taskFolderChat = useAgentFolderChat(!chatId && appId === WORKSPACE_APP_ID ? sessionId : null);
   // Read when it binds (a ref: the chat list coming in later must not re-attach the webview).
   const conversationRef = useRef<string | null>(null);
-  conversationRef.current = chatId ?? taskConversation ?? taskBirthChat;
+  conversationRef.current = chatId ?? taskConversation ?? taskFolderChat;
   const resourceChatRef = useRef(resourceChat);
-  resourceChatRef.current = resourceChat ?? taskBirthChat ?? undefined;
+  resourceChatRef.current = resourceChat ?? taskFolderChat ?? undefined;
   const workspace = appTabWorkspace(sessionId, fileWorkspace, filePath);
   const { surface, failure } = useAppActivation(appId, tabKind);
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -111,7 +111,7 @@ export function AppTabPane({
   const { aim, attachWebview } = useAppGuestCallbacks(
     appId, guestBinding, startLayoutReports, { webviewRef, layoutTeardownRef, slotRef, targetRef },
   );
-  useEffect(() => { void aim().catch((error: unknown) => log.warn('Extension surface binding failed:', error)); }, [aim, sessionId, tabId, chatId, taskConversation, resourceChat, taskBirthChat, filePath, itemId, viewState, navigation?.canBack, navigation?.canForward, navigation?.backToConversation]);
+  useEffect(() => { void aim().catch((error: unknown) => log.warn('Extension surface binding failed:', error)); }, [aim, sessionId, tabId, chatId, taskConversation, resourceChat, taskFolderChat, filePath, itemId, viewState, navigation?.canBack, navigation?.canForward, navigation?.backToConversation]);
 
   const failureText =
     failure?.kind === 'reported' ? failure.message

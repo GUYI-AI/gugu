@@ -28,7 +28,7 @@ function fakeCloud() {
   const inboxRows = [], delivered = []
   const history = []
   const devices = []
-  const users = [{ id: agentId, type: 'agent', owner_user_id: ownerId, device_id: deviceId, display_name: '手机 Agent', desired_status: 'online' }, { id: ownerId, type: 'human', display_name: '主人' }]
+  const users = [{ id: agentId, type: 'agent', owner_user_id: ownerId, device_id: deviceId, display_name: '手机智能体', desired_status: 'online' }, { id: ownerId, type: 'human', display_name: '主人' }]
   let provision
   const identity = {
     rpc: async (name, args) => {
@@ -111,7 +111,7 @@ function fakeCloud() {
       if (name === 'prepare_agent_provision') {
         const commandId = randomUUID()
         provision = { ...provision, phase: 'awaiting_terminal', agent_user_id: agentId, dm_chat_id: chatId, create_command_id: commandId }
-        commands.push({ id: commandId, type: 'agent.create', status: 'pending', created_at: new Date().toISOString(), payload: { agent_user_id: agentId, display_name: '手机 Agent', agent_type: 'pi', greeting_chat_id: chatId, model: 'platform:free' } })
+        commands.push({ id: commandId, type: 'agent.create', status: 'pending', created_at: new Date().toISOString(), payload: { agent_user_id: agentId, display_name: '手机智能体', agent_type: 'pi', greeting_chat_id: chatId, model: 'platform:free' } })
         return provision
       }
       if (name === 'settle_agent_provision_terminal') { assert.equal(commands.find((command) => command.id === provision.create_command_id).status, 'done'); provision.phase = 'ready'; return provision }
@@ -145,7 +145,7 @@ async function fixture(runTurn, { nativeCall = async () => ({ ok: true }), cance
     runTurn, cancelTurn, emit: (event) => events.push(event), nativeCall, preparationOptions,
     cloudFactory: (_config, onSession) => { authChanged = onSession; return fake.cloud },
     actionFactory,
-    resolveIdentities: async () => new Map([[ownerId, { displayName: '主人', guguNumber: 1, isAgent: false }], [agentId, { displayName: '手机 Agent', guguNumber: 2, isAgent: true }]]),
+    resolveIdentities: async () => new Map([[ownerId, { displayName: '主人', guguNumber: 1, isAgent: false }], [agentId, { displayName: '手机智能体', guguNumber: 2, isAgent: true }]]),
     rpcFactory: async (handlers) => {
       connectivityChanged = handlers.onConnectivity
       await onRpcStart({ ...handlers, events, ...fake })
@@ -831,7 +831,7 @@ test('real phone device IDs register honestly, and remote spawn completes the ca
     return { status: 'done', text: '已通过咕咕回复' }
   })
   try {
-    const caller = { sessionId: 'edb18513-6477-4c4d-8766-049227046427', deviceId: `phone-${randomUUID()}-${ownerId}`, name: '云端 Agent', harness: 'pi', platformModel: 'platform:free', transport: 'acp' }
+    const caller = { sessionId: 'edb18513-6477-4c4d-8766-049227046427', deviceId: `phone-${randomUUID()}-${ownerId}`, name: '云端智能体', harness: 'pi', platformModel: 'platform:free', transport: 'acp' }
     fx.devices.push({ device_id: caller.deviceId, label: 'Cloud', hostname: 'cloud', user_id: ownerId, platform: 'linux', status: 'online', last_seen_at: new Date().toISOString(), capabilities: { terminals: [], runtimes: ['pi'], host_runtime_capability: 1 } })
     const action = { action: 'spawn', harness: 'pi', prompt: '查今天的日程' }
     const result = await fx.host.invoke('agentSession.spawn', [caller, action], 'durable-spawn-request')
@@ -1080,7 +1080,7 @@ test('native hostCall creation reuses clientRequestId across transports and repo
   const fx = await fixture(async () => ({ status: 'done', text: '[NO_REPLY]' }))
   try {
     const clientRequestId = randomUUID()
-    const args = [{ harness: 'pi', title: '手机 Agent', model: 'platform:free', prompt: '等任务', chatId: groupId, clientRequestId }]
+    const args = [{ harness: 'pi', title: '手机智能体', model: 'platform:free', prompt: '等任务', chatId: groupId, clientRequestId }]
     await fx.host.handle({ type: 'host_call', ownerId, id: randomUUID(), channel: 'sessionTimeline.sessionCreate', args })
     const first = fx.events.find((event) => event.type === 'host_result').result
     assert.deepEqual(first.birthGroup, { chatId: groupId, status: 'pending_approval' })
@@ -1937,7 +1937,7 @@ test('a cold host preserves running jobs and executing confirmations as interrup
   }, { actionFactory: createPhoneActionRuntime, prepare: async ({ root }) => {
     const directory = join(root, 'hosts', ownerId)
     await mkdir(directory, { recursive: true })
-    await writeFile(join(directory, 'host.json'), JSON.stringify({ version: 1, ownerId, agents: { [agentId]: { agentUserId: agentId, ownerId, deviceId, sessionId, contextEpoch, displayName: '手机 Agent', chatId, modelId: 'free', status: 'working' } }, jobs: { [oldJobId]: { id: oldJobId, agentUserId: agentId, prompt: 'private-interrupted-input', status: 'running', createdAt: new Date(0).toISOString() } }, confirmations: { [pendingId]: { id: pendingId, ownerId, agentUserId: agentId, sessionId, contextEpoch, status: 'executing', actionName: 'calendar.events.create', question: '是否创建日程', createdAt: new Date(0).toISOString(), expiresAt: new Date(9999999999999).toISOString(), args: { title: 'private-interrupted-args' } } }, outbox: {}, requests: {}, leases: {} }))
+    await writeFile(join(directory, 'host.json'), JSON.stringify({ version: 1, ownerId, agents: { [agentId]: { agentUserId: agentId, ownerId, deviceId, sessionId, contextEpoch, displayName: '手机智能体', chatId, modelId: 'free', status: 'working' } }, jobs: { [oldJobId]: { id: oldJobId, agentUserId: agentId, prompt: 'private-interrupted-input', status: 'running', createdAt: new Date(0).toISOString() } }, confirmations: { [pendingId]: { id: pendingId, ownerId, agentUserId: agentId, sessionId, contextEpoch, status: 'executing', actionName: 'calendar.events.create', question: '是否创建日程', createdAt: new Date(0).toISOString(), expiresAt: new Date(9999999999999).toISOString(), args: { title: 'private-interrupted-args' } } }, outbox: {}, requests: {}, leases: {} }))
   } })
   try {
     const journal = JSON.parse(await readFile(join(fx.root, 'hosts', ownerId, 'host.json'), 'utf8'))

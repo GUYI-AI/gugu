@@ -938,13 +938,15 @@ function resourceChatFor(caller: BridgeCaller, chat: string): Promise<string> {
   return !asAgent && caller.binding?.resourceChat === chat ? Promise.resolve(chat) : resourceChatOf(chat, { asAgent });
 }
 
-/** A person's live chat context already names its resource container. Agent membership is checked as that agent. */
+/**
+ * The page's folder: the one the host renderer resolved (`agentFolderChat`), else its chat's. The person and an agent
+ * working the page read the same one; the agent's membership is checked as that agent.
+ */
 async function surfaceResourceChat(chatId: string | undefined, operator?: ExtensionOperator, resourceChat?: string): Promise<string | null> {
   if (!chatId) return null;
   const asAgent = operator?.kind === 'agent' ? operator.id.replace(/^user:/, '') : null;
-  if (!asAgent && resourceChat) return resourceChat;
-  const chat = asAgent ? undefined : chatsDrawnIn.get(chatId)?.chat;
-  return chat?.id ?? resourceChatOf(chatId, { asAgent });
+  if (asAgent) return resourceChatOf(resourceChat ?? chatId, { asAgent });
+  return resourceChat ?? chatsDrawnIn.get(chatId)?.chat?.id ?? resourceChatOf(chatId, { asAgent });
 }
 
 async function readChatMembers(chatId: string, includeMembers = true): Promise<void> {

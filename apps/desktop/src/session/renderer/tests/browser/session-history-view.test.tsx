@@ -465,7 +465,7 @@ describe('会话历史(按目录分节)核心合同', () => {
     await vi.waitFor(() => expect(rowKeys()).toEqual(BILLING_ROWS.map((row) => row.key)));
   });
 
-  it('「咕咕独立 Agent」那一节:节名是「咕咕独立 Agent」,不把内部 key 当路径露出来', async () => {
+  it('「咕咕独立智能体」那一节:节名是「咕咕独立智能体」,不把内部 key 当路径露出来', async () => {
     const home = dir({ key: SESSION_HOME_SECTION_KEY, sessionCount: 1, sessions: [local({ key: 'local:th-1', title: '独立任务里跑的', directory: '/Users/me/gugu-a-profile/task-home' })] });
     mocks.listDirectories.mockResolvedValue(
       directoryPageOf([home, DIRS[1]], { directories: [...DIRECTORIES, { directory: SESSION_HOME_SECTION_KEY, projectName: null, count: 1 }] })
@@ -473,7 +473,7 @@ describe('会话历史(按目录分节)核心合同', () => {
     render();
     await vi.waitFor(() => expect(screen.getByTestId('session-history-section').all()).toHaveLength(2));
     const name = screen.getByTestId('session-history-section-name').first();
-    await expect.element(name).toHaveTextContent('咕咕独立 Agent');
+    await expect.element(name).toHaveTextContent('咕咕独立智能体');
     expect(name.element().getAttribute('title')).toBeNull();
   });
 
@@ -482,7 +482,7 @@ describe('会话历史(按目录分节)核心合同', () => {
     await vi.waitFor(() => expect(screen.getByTestId('session-history-section').all()).toHaveLength(2));
     // 点开的节换筛选也照旧开着(第 2 稿)。
     await expandUntil(() => expect(rowKeys()).toHaveLength(4));
-    await expect.element(screen.getByTestId('session-history-filter')).toHaveTextContent('咕咕 Agent');
+    await expect.element(screen.getByTestId('session-history-filter')).toHaveTextContent('咕咕智能体');
     await pick('session-history-filter', 'session-history-filter-source-codex');
     await vi.waitFor(() => expect(directoryParams().some((p) => p.source === 'codex')).toBe(true));
     await pick('session-history-filter', 'session-history-filter-status-archived');
@@ -944,7 +944,7 @@ describe('会话历史(按目录分节)核心合同', () => {
     (sectionCheck().element() as HTMLElement).click();
     await expect.element(screen.getByTestId('session-history-bulk-count')).toHaveTextContent('已选 2 条');
     click('session-history-bulk-archive');
-    await vi.waitFor(() => expect(mocks.confirmArchive).toHaveBeenCalledWith(expect.objectContaining({ title: '归档 webapp 里的 2 个 Agent' })));
+    await vi.waitFor(() => expect(mocks.confirmArchive).toHaveBeenCalledWith(expect.objectContaining({ title: '归档 webapp 里的 2 个智能体' })));
     await vi.waitFor(() => expect(mocks.archiveSession).toHaveBeenCalledTimes(2));
     expect(mocks.archiveSession).toHaveBeenCalledWith(null, 'p1', 'live-1', expect.objectContaining({ removeSocialIdentity: true }));
   });

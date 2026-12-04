@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { RealtimeTranscription, type VoiceSocket } from '../../../../apps/desktop/src/lib/voice/realtime-transcription'
+import { transcriptionLanguage, type TranscriptionLanguage } from '../../../../apps/desktop/src/lib/voice/voice-language'
 
 class Socket implements VoiceSocket {
   readyState = 0
@@ -11,12 +12,13 @@ class Socket implements VoiceSocket {
   close() { this.readyState = 3 }
   event(type: string, extra = {}) { this.onmessage?.({ data: JSON.stringify({ type, ...extra }) }) }
 }
-function fixture() {
+function fixture(language: TranscriptionLanguage = {}) {
   const sockets: Socket[] = []
   const saved = new Map<string, Uint8Array>()
   const append = vi.fn(), partial = vi.fn(), failure = vi.fn(), changed = vi.fn()
   const client = new RealtimeTranscription({
     connect: async () => { const socket = new Socket(); sockets.push(socket); return { socket, release: vi.fn() } },
+    language,
     journal: { save: async (id, audio) => { saved.set(id, audio) }, remove: async id => { saved.delete(id) }, clear: async () => { saved.clear() } },
     append, partial, failure, changed,
   })
@@ -38,6 +40,21 @@ const phrase = (value = 0x22) => Buffer.concat([half(), speech(value), half()])
 function say(f: { client: RealtimeTranscription }, value = 0x22) { f.client.audio(speech(value)); f.client.audio(pause()) }
 const appended = (socket: Socket) => Buffer.concat(socket.sent.filter(e => e.type === 'input_audio_buffer.append').map(e => Buffer.from(e.audio as string, 'base64')))
 afterEach(() => vi.useRealTimers())
+describe('Voice input language', () => {
+  it('names the chosen language in session.update and leaves it out only for automatic detection', async () => {
+    const sent = async (language: TranscriptionLanguage) => {
+      const f = fixture(language); await f.client.start(); const s = f.sockets[0]; s.onopen?.(); await settle()
+      return ((s.sent[0].session as { audio: { input: { transcription: Record<string, unknown> } } }).audio.input.transcription)
+    }
+    expect(await sent(transcriptionLanguage('ja', 'zh-CN'))).toEqual({ model: 'gpt-4o-transcribe', language: 'ja' })
+    expect(await sent(transcriptionLanguage('zh-TW', 'en-US'))).toEqual({ model: 'gpt-4o-transcribe', language: 'zh', prompt: '以下是繁體中文。' })
+    expect(await sent(transcriptionLanguage('auto', 'zh-CN'))).toEqual({ model: 'gpt-4o-transcribe' })
+  })
+  it('follows the interface language by default', () => {
+    expect(transcriptionLanguage('follow', 'zh-CN')).toEqual({ language: 'zh', prompt: '以下是简体中文。' })
+    expect(transcriptionLanguage('follow', 'en-US')).toEqual({ language: 'en' })
+  })
+})
 describe('Realtime dictation', () => {
   it('waits for session.updated, commits PCM turns and keeps partials out of the editable draft', async () => {
     const f = fixture(); await f.client.start(); const s = f.sockets[0]; s.onopen?.()
@@ -165,7 +182,7 @@ describe('Realtime dictation', () => {
   it('does not issue concurrent tickets when online notifications arrive during connection', async () => {
     let resolve: ((connection: { socket: Socket; release(): void }) => void) | undefined
     const connect = vi.fn(() => new Promise<{ socket: Socket; release(): void }>(done => { resolve = done }))
-    const client = new RealtimeTranscription({ connect, journal: { save: async () => {}, remove: async () => {}, clear: async () => {} }, append: vi.fn(), partial: vi.fn(), changed: vi.fn(), failure: vi.fn() })
+    const client = new RealtimeTranscription({ connect, language: {}, journal: { save: async () => {}, remove: async () => {}, clear: async () => {} }, append: vi.fn(), partial: vi.fn(), changed: vi.fn(), failure: vi.fn() })
     const pending = client.start(); client.reconnectNow(); client.reconnectNow()
     expect(connect).toHaveBeenCalledOnce()
     resolve!({ socket: new Socket(), release: vi.fn() }); await pending
