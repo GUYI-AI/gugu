@@ -302,6 +302,11 @@ function connectionAddress(connection: CustomModelConnection | undefined, endpoi
   return connection && endpoints === connection.endpoints ? customModelApiUrl(connection) : endpoints[0]?.baseUrl ?? '';
 }
 
+function modelDialogLayout(group: CustomModelDialogProps['group'], connection: CustomModelConnection | undefined) {
+  const addingPlan = group === 'coding-plan' && !connection;
+  return { addingPlan, dialogClass: addingPlan ? 'gg-model-dialog gg-plan-dialog sm:max-w-[476px]' : 'gg-model-dialog sm:max-w-[640px]' };
+}
+
 export function CustomModelDialog({ machine, connection, modelId, group = providerPresets.find(preset => preset.id === connection?.preset)?.group ?? 'custom',
   initialAccount, initialRoute, manageCatalog = false, onClose, onSaved, importProgress }: CustomModelDialogProps) {
   const { translate, locale } = useSessionMessages();
@@ -326,7 +331,7 @@ export function CustomModelDialog({ machine, connection, modelId, group = provid
   const [tested, setTested] = useState<TestedModelList | null>(null);
   const [busy, setBusy] = useState(false);
   const authorizationQueue = useRef(Promise.resolve());
-  const addingPlan = group === 'coding-plan' && !connection;
+  const { addingPlan, dialogClass } = modelDialogLayout(group, connection);
   const connectionSource = useModelConnectionSource({ endpoints, translate, preset, typedKey, connection, catalog, modelName, rawAddress, machine });
   const { normalized, addressProblem, address, keySource, source, list, listFrom, confirmationRequired } = connectionSource;
   const keyProblem = connectionKeyProblem(list, connection, typedKey, preset, translate);
@@ -761,7 +766,7 @@ export function CustomModelDialog({ machine, connection, modelId, group = provid
     </form>;
   }
   return <Dialog open onOpenChange={(open) => { if (!open && !busy) onClose(); }}>
-    <DialogContent className={addingPlan ? 'gg-model-dialog gg-plan-dialog sm:max-w-[476px]' : 'gg-model-dialog sm:max-w-[640px]'} data-testid="custom-model-dialog"
+    <DialogContent className={dialogClass} data-testid="custom-model-dialog"
       initialFocus={initialFocus}>
       <DialogHeader><DialogTitle>{connection?.pendingImport ? translate('customModels.importTitle') : title}</DialogTitle></DialogHeader>
       <DialogContentArea className="gg-model-dialog-body">

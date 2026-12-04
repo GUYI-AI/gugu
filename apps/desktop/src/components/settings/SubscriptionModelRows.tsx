@@ -1,4 +1,4 @@
-import type { HarnessConnection } from '@gugu/session-core/workspace-server/agent-config';
+import type { AuthStatusModelState, HarnessConnection } from '@gugu/session-core/workspace-server/agent-config';
 import type { AgentPayload } from '@shared/core/agents/agent-payload';
 import { Trash2 } from '@/lib/icons';
 import { SettingsNote, SettingsRow } from './SettingsPrimitives';
@@ -35,7 +35,7 @@ function SubscriptionModelRow({ agent, machine, connection, busy, onSignIn, onRe
   const reading = useConnectionDetails(machine, agent.id, connection.id);
   const details = reading.state === 'value' ? reading.value : undefined;
   const { auth } = useAgentAuthStatus(agent.id, undefined, { machine, probe: false });
-  const status = connection.current && auth?.status.kind === 'unauthenticated' && auth.status.reason === 'expired' ? auth.status : details?.status;
+  const status = expiredCurrentAccount(connection.current, auth?.status) ?? details?.status;
   const signedIn = status?.kind === 'authenticated' ? status : undefined;
   const plan = details?.plan;
   const native = connection.kind === 'native';
@@ -79,4 +79,8 @@ function SubscriptionModelRow({ agent, machine, connection, busy, onSignIn, onRe
     if (plan?.plan) return plan.plan.toLowerCase().includes(brand.toLowerCase()) ? plan.plan : `${brand} ${plan.plan}`;
     return translate(provider === 'claude' ? 'customModels.claudeAccount' : 'customModels.codexAccount');
   }
+}
+
+function expiredCurrentAccount(current: boolean | undefined, status: AuthStatusModelState['status'] | undefined) {
+  return current && status?.kind === 'unauthenticated' && status.reason === 'expired' ? status : undefined;
 }

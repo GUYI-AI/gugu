@@ -122,12 +122,30 @@ export function SignInLinkBody({
   );
 }
 
+type SubscriptionAuthMode = 'code' | 'device' | 'callback';
+
+const authorizationCopy = {
+  code: { waiting: 'customModels.authorization.waitingCode', hint: 'customModels.authorization.codeHint' },
+  device: { waiting: 'customModels.authorization.waitingDevice', hint: 'customModels.authorization.deviceHint' },
+  callback: { waiting: 'customModels.authorization.waitingCallback', hint: 'customModels.authorization.callbackHint' },
+} as const;
+
+function subscriptionAuthorizationCopy(phase: SignInLinkPhase, mode: SubscriptionAuthMode, codeEntry?: SignInCodeEntry | null) {
+  const active = authorizationCopy[codeEntry?.open && codeEntry.kind === 'code' ? 'code' : mode];
+  switch (phase) {
+    case 'failed': return { status: 'agentsPage.signInNotFinished', hint: 'customModels.authorization.incomplete' } as const;
+    case 'starting': return { status: 'customModels.authorization.preparing', hint: active.hint } as const;
+    case 'verifying': return { status: 'agentsPage.signInVerifying', hint: active.hint } as const;
+    case 'waiting': return { status: active.waiting, hint: active.hint } as const;
+  }
+}
+
 export function SubscriptionAuthPanel({ phase, link, userCode, codeEntry, mode, onClose, onCancel, onRetry }: {
   phase: SignInLinkPhase;
   link?: string | null;
   userCode?: string | null;
   codeEntry?: SignInCodeEntry | null;
-  mode: 'code' | 'device' | 'callback';
+  mode: SubscriptionAuthMode;
   onClose: () => void;
   onCancel: () => void;
   onRetry: () => void;
@@ -137,21 +155,14 @@ export function SubscriptionAuthPanel({ phase, link, userCode, codeEntry, mode, 
   const [deviceCodeCopied, setDeviceCodeCopied] = useState<string>();
   const failed = phase === 'failed';
   const device = mode === 'device';
-  const asksForCode = mode === 'code' || (codeEntry?.open && codeEntry.kind === 'code');
-  const status = translate(failed ? 'agentsPage.signInNotFinished'
-    : phase === 'starting' ? 'customModels.authorization.preparing'
-      : phase === 'verifying' ? 'agentsPage.signInVerifying'
-        : asksForCode ? 'customModels.authorization.waitingCode'
-          : device ? 'customModels.authorization.waitingDevice' : 'customModels.authorization.waitingCallback');
-  const hint = translate(failed ? 'customModels.authorization.incomplete'
-    : asksForCode ? 'customModels.authorization.codeHint'
-      : device ? 'customModels.authorization.deviceHint' : 'customModels.authorization.callbackHint');
+  const { status, hint } = subscriptionAuthorizationCopy(phase, mode, codeEntry);
+  const linkCopied = copied !== undefined && copied === link;
   return <>
     <div className="gg-settings-surface gg-plan-authorization" data-testid="subscription-authorization">
       <div className="gg-plan-auth-header">
         <span><Link2 aria-hidden className="size-3.5" />{translate(device ? 'customModels.authorization.verificationLink' : 'customModels.authorization.link')}</span>
         <span className="gg-plan-auth-status" data-failed={failed || undefined} role={failed ? 'alert' : 'status'}>
-          {!failed && <LoadingIndicator size="inline" />}{status}
+          {!failed && <LoadingIndicator size="inline" />}{translate(status)}
         </span>
       </div>
       {!failed && <>
@@ -168,8 +179,8 @@ export function SubscriptionAuthPanel({ phase, link, userCode, codeEntry, mode, 
           <Button type="button" variant="outline" disabled={!link} data-testid="agent-sign-in-copy-link" onClick={async () => {
             if (link && await copyExternalLink(link)) setCopied(link);
           }}>
-            {copied && copied === link ? <Check aria-hidden /> : <Copy aria-hidden />}
-            {translate(copied && copied === link ? 'customModels.authorization.linkCopied' : 'agentsPage.signInCopyLink')}
+            {linkCopied ? <Check aria-hidden /> : <Copy aria-hidden />}
+            {translate(linkCopied ? 'customModels.authorization.linkCopied' : 'agentsPage.signInCopyLink')}
           </Button>
           <Button type="button" disabled={!link} data-testid="agent-sign-in-open-page" onClick={() => { if (link) openExternalLinkInBrowser(link); }}>
             <ExternalLink aria-hidden />{translate('customModels.authorization.openBrowser')}
@@ -177,7 +188,7 @@ export function SubscriptionAuthPanel({ phase, link, userCode, codeEntry, mode, 
         </div>
         {!device && codeEntry && <CodeEntry entry={codeEntry} verifying={phase === 'verifying'} inline />}
       </>}
-      <p className="gg-plan-auth-hint">{hint}</p>
+      <p className="gg-plan-auth-hint">{translate(hint)}</p>
     </div>
     <div className="gg-plan-auth-footer">
       <span>{translate('customModels.authorization.keepOnlyCompleted')}</span>
