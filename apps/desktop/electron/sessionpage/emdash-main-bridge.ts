@@ -103,6 +103,7 @@ export {
   setSessionNameOwner,
   hasPendingSessionNames,
   adoptLegacySessionNames,
+  backfillProjectBirthChats,
   // 打开会话那一条路上只有宿主知道的两件事(agent 的会话在哪、本机会话的平台恢复)。
   setSessionOpening,
   setAssistantProjectCleanupOwner,

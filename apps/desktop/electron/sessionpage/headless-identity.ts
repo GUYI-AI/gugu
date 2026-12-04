@@ -47,7 +47,7 @@ import {
 import { SESSIONPAGE_PLATFORM_CATALOG_CHANNEL, sessionpagePlatformGate } from './sessionpage-platform-catalog'
 import { SESSIONPAGE_PLATFORM_RETRY_CHANNEL } from '../../src/session/shared/core/agents/platform-model'
 import { clearPlatformIssueBackoff } from './sessionpage-platform-model'
-import { adoptLegacySessionNames, emdashSessionProvisionInput, emdashSessionpageSessionFacts, emdashBirthGroup, setSessionNamer, setSessionNameOwner } from '../session/main/embedded-boot'
+import { adoptLegacySessionNames, backfillProjectBirthChats, emdashSessionProvisionInput, emdashSessionpageSessionFacts, emdashBirthGroup, setSessionNamer, setSessionNameOwner } from '../session/main/embedded-boot'
 import type { HostIpc } from '../session/main/lib/host-ipc'
 import { log } from '../session/main/lib/logger'
 import { createLogger } from '../lib/logger'
@@ -187,6 +187,8 @@ export function wireHeadlessSessionpageIdentity(hostIpc: HostIpc): { dispose(): 
       if (next) await identity.adoptCloudNames()
       // Once, after the cloud names: a legacy task's old title names its default-named identity (0043).
       if (next) await adoptLegacySessionNames()
+      // Tasks created before birth chats were recorded get their project's group (project-birth-backfill).
+      if (next) await backfillProjectBirthChats(next).catch((error: unknown) => log.error('[session-host] project birth chat backfill failed', { error: String(error) }))
       log.info('[session-host] identity auth ' + (next ? `set for ${next.userId}` : 'cleared'))
     },
     agentCard: (sessionId) => identity.agentCard(sessionId),

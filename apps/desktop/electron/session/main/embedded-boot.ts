@@ -191,6 +191,7 @@ import { setOtherMachines } from '@main/core/sessions/session-family'
 import { loadAcpForkHandshakes } from '@main/core/agents/fork-legs'
 import { hasPendingSessionNames, loadSessionNames, setSessionNamer, setSessionNameOwner } from '@main/core/sessions/session-name'
 import { adoptLegacySessionNames } from '@main/core/sessions/renameSession'
+import { backfillProjectBirthChats } from '@main/core/sessions/project-birth-backfill'
 import { setAgentSessionHost } from '@main/core/sessions/agent-session-controller'
 import { answerAppCall, answerAppMessage } from '@main/core/apps/app-call-from-machine'
 export { answerAppMessage, answerAppCall, spawnAgentForApp, setAgentSessionHost }
@@ -206,6 +207,7 @@ export {
   setSessionNameOwner,
   hasPendingSessionNames,
   adoptLegacySessionNames,
+  backfillProjectBirthChats,
   runRemoteSessionAction,
   runSessionAction,
   sessionCallerFacts,
