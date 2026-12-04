@@ -113,6 +113,8 @@ const control = vi.hoisted(() => ({
   closeHold: null as Promise<void> | null,
   progressListeners: new Set<(data: { providerId: string; closed: number; total: number }) => void>(),
   usageByConnection: {} as Record<string, { windowMinutes: number; usedPercent: number; group?: string; resetsAt?: number }[]>,
+  /** A whole usage answer for one connection: a reading, a failed read, or one that never settles. */
+  usageAnswerByConnection: {} as Record<string, 'pending' | 'fail' | Record<string, unknown>>,
   connectionsError: false,
   keyed: false,
   /** 这几家各有各的连接(缺席的家共用 `connections`,与之前一样)。 */
@@ -275,6 +277,10 @@ vi.mock('@renderer/lib/agent-config/runtime-client', () => ({
     },
     readSubscriptionUsage: async ({ connectionId, force }: { connectionId?: string; force?: boolean }) => {
       if (force && connectionId) control.forcedUsage.push(connectionId);
+      const answer = connectionId ? control.usageAnswerByConnection[connectionId] : undefined;
+      if (answer === 'pending') return new Promise(() => {});
+      if (answer === 'fail') return { success: false, error: { type: 'invalid-state', message: 'Usage service offline' } };
+      if (answer) return { success: true, data: answer };
       return {
       success: true,
       data: {
@@ -331,6 +337,7 @@ beforeEach(() => {
   control.closeHold = null;
   control.progressListeners.clear();
   control.usageByConnection = {};
+  control.usageAnswerByConnection = {};
   control.connectionsError = false;
   control.signInFixture = false;
   control.nextAttempt = 0;
@@ -702,6 +709,50 @@ it('keeps Antigravity compact and shows all quota groups and windows on hover', 
   expect(popup.textContent).toContain('Gemini Models');
   expect(popup.textContent).toContain('Claude and GPT models');
   expect(thrown).toEqual([]);
+});
+
+// The quota column never goes blank: reading, could not read, and a plan that reports no usage each say so; one row has
+// bars for comparison. Light and dark captures go to design review.
+it.each(['light', 'dark'] as const)('says reading, could not read, or no usage on the plan, instead of a blank quota (%s)', async (theme) => {
+  await setLocalePreference('zh-CN');
+  await page.viewport(1280, 1000);
+  document.documentElement.dataset.theme = theme;
+  control.codex = true;
+  control.connectionsByProvider.codex = [
+    { id: 'quota-loading', kind: 'account', name: '读取中的号', current: false },
+    { id: 'quota-bars', kind: 'account', name: '有额度的号', current: true },
+  ];
+  control.connectionsByProvider.claude = [
+    { id: 'quota-failed', kind: 'account', name: '读不到的号', current: true },
+    { id: 'quota-not-reported', kind: 'account', name: '没有额度接口的号', current: false },
+  ];
+  control.usageByConnection = { 'quota-bars': [{ windowMinutes: 300, usedPercent: 30 }, { windowMinutes: 10_080, usedPercent: 72 }] };
+  control.usageAnswerByConnection = {
+    'quota-loading': 'pending',
+    'quota-failed': 'fail',
+    'quota-not-reported': { kind: 'unavailable', reason: 'not-reported', readAt: Date.now() },
+  };
+  host.style.cssText = 'width:1100px;background:var(--sidebar)';
+  try {
+    root.render(<>
+      <p>组件测试夹具，非真实订阅账号</p>
+      <div className="gg-pane gg-settings-detail"><div className="gg-settings-page gg-model-page"><ModelsFixture /></div></div>
+    </>);
+    const row = (id: string) => host.querySelector<HTMLElement>(`[data-subscription-model$=":${id}"]`);
+    await until('every row shows its quota state', () =>
+      !!row('quota-bars')?.querySelector('[role="meter"]')
+      && !!row('quota-loading')?.querySelector('[data-unknown]')
+      && !!row('quota-failed')?.querySelector('[data-testid="model-quota-failed"]')
+      && !!row('quota-not-reported')?.querySelector('[data-testid="model-quota-unavailable"]'));
+    expect(row('quota-failed')!.querySelector('[data-testid="model-quota-failed"]')!.textContent).toContain('读取失败');
+    expect(row('quota-failed')!.textContent).not.toContain('0%');
+    expect(row('quota-not-reported')!.querySelector('[data-testid="model-quota-unavailable"]')!.textContent).toBe('不支持查询余量');
+    expect(row('quota-loading')!.querySelector('[role="meter"]')).toBeNull();
+    await new Promise(resolve => setTimeout(resolve, 400)); // the skeleton fades in after 150 ms (@@@placeholder-reveal)
+    await page.screenshot({ element: host, path: `../../../../../../../test-results/quota-row-states-${theme}.png` });
+  } finally {
+    delete document.documentElement.dataset.theme;
+  }
 });
 
 // Check both the narrower and wider Coding Plan cards.
