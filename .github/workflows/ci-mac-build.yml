@@ -63,7 +63,7 @@ jobs:
             && ['dev', 'main'].includes(pr?.base?.ref)
             && process.env.CALLER_REF === mergeRef
             && process.env.CALLER_WORKFLOW_REF === canonical + '/.github/workflows/ci.yml@' + mergeRef;
-          const runner = trusted ? ['self-hosted', 'macOS', 'gugu-public-ci'] : ['macos-15'];
+          const runner = trusted ? ['self-hosted', 'macOS', 'ARM64', 'gugu-ci'] : ['macos-15'];
           fs.appendFileSync(process.env.GITHUB_OUTPUT, 'runner=' + JSON.stringify(runner) + '\n');
           NODE
   build:
