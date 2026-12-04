@@ -156,6 +156,8 @@ it('only persistent Mac checkouts preserve caches, without changing either immut
     const path = '.github/workflows/' + file
     const current = YAML.parse(readFileSync(path, 'utf8'))
     const previous = YAML.parse(execFileSync('git', ['show', sha + ':' + path], { encoding: 'utf8' }))
+    // Same-repository PRs moved from the isolated pool to the ordinary mac1 CI runners.
+    for (const step of previous.jobs.route.steps) if (step.run) step.run = step.run.replace("['self-hosted', 'macOS', 'gugu-public-ci']", "['self-hosted', 'macOS', 'ARM64', 'gugu-ci']")
     const checkout = current.jobs[id].steps.find((step: Step) => step.uses === 'actions/checkout@v4')
     expect(checkout.with.clean).toBe("${{ runner.environment != 'self-hosted' }}")
     delete checkout.with.clean

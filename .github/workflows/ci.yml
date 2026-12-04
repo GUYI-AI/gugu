@@ -303,7 +303,7 @@ jobs:
       - name: Verify e2e and integration spec execution coverage
         run: |
           # Read exact callee objects without moving the original PR base.
-          git fetch --no-tags --no-write-fetch-head --depth=1 origin 48551fd65005cffce7d85319a353172e618b8196
+          git fetch --no-tags --no-write-fetch-head --depth=1 origin c3c0241add0e9d42d18829988648935f6b2a0fac
           git fetch --no-tags --no-write-fetch-head --depth=1 origin a6ac9ee4855f8586366ef5282c817b36ef4153de
           args=()
           if [ "${{ github.event_name }}" = "pull_request" ]; then
