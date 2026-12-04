@@ -75,7 +75,11 @@ async function stageCodexCrossFile() {
 }
 
 /** Rounds where background commands and subagents finish 1 to 70 turns after they start, each answered by the agent. */
-function backgroundRounds(count: number, text: string): { body: string; agents: string[]; finished: string[] } {
+type Launch = 'none' | 'command' | 'subagent';
+const launchByRound = (round: number): Launch => (['none', 'command', 'subagent'] as const)[round % 3]!;
+
+function backgroundRounds(count: number, text: string, distances = [1, 2, 19, 20, 21, 30, 70], launch = launchByRound,
+): { body: string; agents: string[]; finished: string[] } {
   const lines: string[] = [], agents: string[] = [], finished: string[] = [];
   let parent: string | null = null;
   const push = (line: Record<string, unknown>) => {
@@ -86,35 +90,34 @@ function backgroundRounds(count: number, text: string): { body: string; agents: 
   const assistant = (content: unknown[], stop: string) =>
     push({ type: 'assistant', message: { id: `message-${lines.length}`, role: 'assistant', content, stop_reason: stop } });
   const user = (content: unknown, extra: Record<string, unknown> = {}) => push({ type: 'user', message: { role: 'user', content }, ...extra });
-  const distances = [1, 2, 19, 20, 21, 30, 70];
-  const due = new Map<number, Array<{ task: string; call: string }>>();
+  const due = new Map<number, Array<{ task: string; call: string; kind: Launch }>>();
   for (let round = 0; round < count; round++) {
-    for (const { task, call } of due.get(round) ?? []) {
-      finished.push(Number(call.slice('call-'.length)) % 3 === 1 ? `command-done:${call}` : `task-notification:${task}`);
+    for (const { task, call, kind } of due.get(round) ?? []) {
+      finished.push(kind === 'command' ? `command-done:${call}` : `task-notification:${task}`);
       user(`<task-notification><task-id>${task}</task-id><tool-use-id>${call}</tool-use-id><status>completed</status><result>done ${task}</result></task-notification>`);
       assistant([{ type: 'text', text: `noted ${task}` }], 'end_turn');
     }
     user(`prompt ${round}`);
-    const call = `call-${round}`, task = `task-${round}`;
-    if (round % 3 === 1) {
+    const call = `call-${round}`, task = `task-${round}`, kind = launch(round);
+    if (kind === 'command') {
       assistant([{ type: 'tool_use', id: call, name: 'Bash', input: { command: 'sleep 60', run_in_background: true } }], 'tool_use');
       user([{ type: 'tool_result', tool_use_id: call, content: 'started' }], { toolUseResult: { backgroundTaskId: task } });
-    } else if (round % 3 === 2) {
+    } else if (kind === 'subagent') {
       assistant([{ type: 'tool_use', id: call, name: 'Agent', input: { description: 'look', prompt: 'look', run_in_background: true } }], 'tool_use');
       user([{ type: 'tool_result', tool_use_id: call, content: 'launched' }], { toolUseResult: { agentId: task, isAsync: true, status: 'async_launched' } });
       agents.push(task);
     }
-    if (round % 3) {
+    if (kind !== 'none') {
       const at = round + distances[Math.floor(round / 3) % distances.length]!;
-      due.set(at, [...due.get(at) ?? [], { task, call }]);
+      due.set(at, [...due.get(at) ?? [], { task, call, kind }]);
     }
     assistant([{ type: 'text', text }], 'end_turn');
   }
   return { body: lines.join(''), agents, finished };
 }
 
-async function stageBackgroundRounds(count: number, text: string) {
-  const { body, agents, finished } = backgroundRounds(count, text);
+async function stageBackgroundRounds(...args: Parameters<typeof backgroundRounds>) {
+  const { body, agents, finished } = backgroundRounds(...args);
   const staged = await stage(body);
   const folder = join(staged.root, 'native', nativeId, 'subagents');
   await mkdir(folder, { recursive: true });
@@ -127,8 +130,12 @@ async function stageBackgroundRounds(count: number, text: string) {
   return { ...staged, finished };
 }
 
-/** Run a fold in a worker that stops for good after its first committed cursor short of the record's end, as a kill would. */
-async function interruptedFold(request: FoldRequest): Promise<number> {
+/**
+ * Run a fold in a worker that stops for good after its first committed cursor short of the record's end, as a kill would.
+ * `afterSeal` stops at the commit that seals the first segment instead. Blocks stay whole: the reader has moved its
+ * cursor past every line of a block before handing it over, so a commit inside a split block would skip its rest.
+ */
+async function interruptedFold(request: FoldRequest, afterSeal = false): Promise<number> {
   const binding = createRequire(import.meta.url).resolve(resolve('apps/desktop/session-tooling/node-deps/node_modules/better-sqlite3'));
   const built = await build({
     stdin: { resolveDir: resolve('.'), loader: 'js', contents: `
@@ -143,7 +150,7 @@ async function interruptedFold(request: FoldRequest): Promise<number> {
           const store = await openDisplayStore(workerData.request.userData, workerData.request.sessionId);
           const head = await store.head();
           await store.close();
-          if (head && head.resume && head.sourceBytes > 0 && head.sourceBytes < end) {
+          if (head && head.resume && head.sourceBytes > 0 && head.sourceBytes < end && (!workerData.afterSeal || head.currentSegment > 0)) {
             parentPort.postMessage(head.sourceBytes);
             await new Promise(() => {});
           }
@@ -158,7 +165,7 @@ async function interruptedFold(request: FoldRequest): Promise<number> {
   });
   expect(Object.values(built.metafile!.outputs).flatMap(output => output.imports.map(entry => entry.path)))
     .not.toContain('@parcel/watcher');
-  const worker = new Worker(built.outputFiles[0].text, { eval: true, execArgv: [], workerData: { request } });
+  const worker = new Worker(built.outputFiles[0].text, { eval: true, execArgv: [], workerData: { request, afterSeal } });
   try { return ((await once(worker, 'message')) as [number])[0]; }
   finally { await worker.terminate(); }
 }
@@ -665,6 +672,40 @@ describe('segmented session display processing', () => {
     expect(await storedTurns(resumed.root, resumed.request.sessionId)).toEqual(expected);
     expect(await storedTurns(tailed.root, tailed.request.sessionId)).toEqual(expected);
   }, 120_000);
+
+  it('resumes right after a sealed segment into a finish of a turn outside the page it starts from', async () => {
+    // Every round launches a background command and, from round 30, opens with the finish of the one 30 rounds back.
+    const text = 'x'.repeat(400_000);
+    const count = Math.ceil(DISPLAY_SEGMENT_BYTES / text.length) + 40;
+    const whole = await stageBackgroundRounds(count, text, [30], () => 'command');
+    await prepareSessionDisplay(whole.request);
+    const resumed = await stageBackgroundRounds(count, text, [30], () => 'command');
+    const committed = await interruptedFold(resumed.request, true);
+
+    // The kill leaves the commit that sealed segment 0. Before any new prompt, the resumed fold meets the finish of a
+    // command whose turn is stored but not on the 20-turn page it starts from. That page spans segments, so a seal
+    // never empties it (and a seal always leaves the last turn in the open segment).
+    const unread = (await readFile(resumed.record)).subarray(committed).toString('utf8').split('\n', 8)
+      .map(line => (JSON.parse(line) as { message: { content: unknown } }).message.content);
+    const finish = unread.findIndex(content => String(content).startsWith('<task-notification>'));
+    expect(finish).toBeGreaterThanOrEqual(0);
+    expect(unread.slice(0, finish).filter(content => String(content).startsWith('prompt '))).toEqual([]);
+    const call = /<tool-use-id>(call-\d+)<\/tool-use-id>/.exec(String(unread[finish]))?.[1];
+    const store = await openDisplayStore(resumed.root, resumed.request.sessionId);
+    try {
+      expect(await store.head()).toMatchObject({ sourceBytes: committed, currentSegment: 1 });
+      const page = await store.readPage({ limit: 20 });
+      expect(page.turns).toHaveLength(20);
+      const owner = store.index.get('owners', `tool:${call}`);
+      expect(owner).toBeDefined();
+      expect(page.turns.map(row => row.turn.id)).not.toContain(owner);
+    } finally { await store.close(); }
+
+    await prepareSessionDisplay(resumed.request);
+    const expected = await storedTurns(whole.root, whole.request.sessionId);
+    expect(finishedRows(expected).sort()).toEqual([...whole.finished].sort());
+    expect(await storedTurns(resumed.root, resumed.request.sessionId)).toEqual(expected);
+  }, 180_000);
 
   it('continues after an interrupted native read from the last committed block, without replaying its prefix', async () => {
     const { root, record, request } = await stage(rounds(0, 90, 'x'.repeat(400_000)));

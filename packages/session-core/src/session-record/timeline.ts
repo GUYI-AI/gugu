@@ -964,7 +964,9 @@ class RecordTimeline implements SessionTimeline {
     const row = stored.row();
     const before = this.parser.snapshotState();
     const { committed, active } = before.transcript;
-    // A turn is stored only after the window moved past it, and the window keeps its newest committed turns.
+    // Never empty. A row leaves the window only through `displayCut`, which keeps the newest `defaultLimit` committed
+    // turns. A resumed fold holds the last page of the whole lineage (every segment, not just the open one, which a
+    // seal never leaves empty either), so a row older than that page has 19 or more committed turns after it.
     if (!committed.length) throw new Error('A stored turn was revised with no held turn after it');
     const control = row.control as DisplayTurnControl;
     const held = new Set(before.agents.map(agent => agent.agentId));
