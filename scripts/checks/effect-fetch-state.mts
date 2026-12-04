@@ -19,37 +19,19 @@
 // and no surface hands a reading's failure a retry it wrote itself (`onRetry={() => model.refresh(…)}`,
 // `onClick={() => model.refresh(args)}`): a reading carries its own (`retryOf(reading)`, `<RefreshFailed reading={r} />`,
 // `<ReadingSlot>`).
-// `node scripts/checks/effect-fetch-state.mts` prints every finding and exits 1 if there is one. Real AST, not regex
-// (the same reason as subject-scoped-hooks.mts).
-import { readFileSync, readdirSync, statSync } from 'node:fs'
-import { join, relative } from 'node:path'
+// source-ast.mts runs these rules over the files it parses, prints every finding and exits 1 if there is one. Real AST, not
+// regex (the same reason as subject-scoped-hooks.mts).
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import ts from 'typescript'
 
 export const SOURCE_ROOT: string = 'apps/desktop/src'
 
 const isTest = (path: string) => /\.(test|spec)\.tsx?$/.test(path) || /\/(tests|__tests__)\//.test(path)
 
-function sourceFiles(dir: string): string[] {
-  const out: string[] = []
-  for (const name of readdirSync(dir)) {
-    const path = join(dir, name)
-    if (statSync(path).isDirectory()) out.push(...sourceFiles(path))
-    else if (/\.tsx?$/.test(name) && !name.endsWith('.d.ts')) out.push(path)
-  }
-  return out
-}
-
-/** `{ relative path: lines }` for every non-test source file where `linesOf` finds something, sorted by path. */
-function scanSource(linesOf: (path: string, text: string) => number[], root: string): Record<string, number[]> {
-  const out: Record<string, number[]> = {}
-  for (const path of sourceFiles(join(root, SOURCE_ROOT)).sort()) {
-    const rel = relative(root, path).split('\\').join('/')
-    if (isTest(rel)) continue
-    const lines = linesOf(rel, readFileSync(path, 'utf8'))
-    if (lines.length > 0) out[rel] = lines
-  }
-  return out
-}
+/** The files the rules read: non-test `.ts` / `.tsx` sources under SOURCE_ROOT, declaration files aside. */
+export const isRuleSource = (path: string) =>
+  path.startsWith(`${SOURCE_ROOT}/`) && /\.tsx?$/.test(path) && !path.endsWith('.d.ts') && !isTest(path)
 
 /**
  * The exemption categories, a closed list so an exemption is a reason a reviewer can check. Each: what it takes, and what it
@@ -208,8 +190,7 @@ function setsStateAfterRead(callback: ts.Node, setters: Set<string>, readers: Re
 }
 
 /** The 1-based lines of the effects of that shape in a file. */
-export function effectLines(path: string, text: string): number[] {
-  const source = ts.createSourceFile(path, text, ts.ScriptTarget.Latest, true, path.endsWith('.tsx') ? ts.ScriptKind.TSX : ts.ScriptKind.TS)
+export function effectLines(source: ts.SourceFile): number[] {
   const lines: number[] = []
   const visitFunction = (fn: ts.FunctionLikeDeclaration): void => {
     const setters = stateSetters(fn)
@@ -248,8 +229,7 @@ export function effectLines(path: string, text: string): number[] {
  *   the two-step fold — a name bound to a value check (`const xs = r.state === 'value' ? r.value : null`) or to `r.value`,
  *   then `xs ?? []` (also `xs?.length ?? 0`).
  */
-export function literalDefaultLines(path: string, text: string): number[] {
-  const source = ts.createSourceFile(path, text, ts.ScriptTarget.Latest, true, path.endsWith('.tsx') ? ts.ScriptKind.TSX : ts.ScriptKind.TS)
+export function literalDefaultLines(source: ts.SourceFile): number[] {
   const lines = new Set<number>()
   const bare = (node: ts.Expression): ts.Expression => {
     let n = node
@@ -351,12 +331,6 @@ export function literalDefaultLines(path: string, text: string): number[] {
   return [...lines].sort((a, b) => a - b)
 }
 
-/** `{ relative path: lines }` for every non-test source file with a reading collapsed to a literal default (listed or not). */
-export const scanLiteralDefaults = (root = '.') => scanSource(literalDefaultLines, root)
-
-/** `{ relative path: lines }` for every non-test source file that has the shape (listed or not). */
-export const scanEffectFetchState = (root = '.') => scanSource(effectLines, root)
-
 const REPLICA_MODULE = 'apps/desktop/src/lib/replica.ts'
 /**
  * What a module other than the replica may import from react-query: writes and their state, the provider, and the
@@ -367,9 +341,8 @@ const REACT_QUERY_ALLOWED = new Set(['useMutation', 'useMutationState', 'QueryCl
 const REACT_QUERY_MODULE = /^@tanstack\/(react-)?query(-core)?$/
 
 /** Lines in this file that reach react-query past the replica: a read / fetch-state hook, or a method of the client. */
-export function reactQueryLines(path: string, text: string): number[] {
-  if (path === REPLICA_MODULE || isTest(path)) return []
-  const source = ts.createSourceFile(path, text, ts.ScriptTarget.Latest, true, path.endsWith('.tsx') ? ts.ScriptKind.TSX : ts.ScriptKind.TS)
+export function reactQueryLines(source: ts.SourceFile): number[] {
+  if (source.fileName === REPLICA_MODULE || isTest(source.fileName)) return []
   const lines = new Set<number>()
   const line = (node: ts.Node) => source.getLineAndCharacterOfPosition(node.getStart(source)).line + 1
   const visit = (node: ts.Node): void => {
@@ -396,9 +369,6 @@ export function reactQueryLines(path: string, text: string): number[] {
   return [...lines].sort((a, b) => a - b)
 }
 
-/** `{ relative path: lines }` for every non-test source file that reaches react-query past the replica. */
-export const scanReactQuery = (root = '.') => scanSource(reactQueryLines, root)
-
 /** Props that hand a component its retry: whatever refresh they wrap, it is a retry. */
 const RETRY_PROPS = new Set(['onRetry', 'onReadAgain'])
 
@@ -422,9 +392,8 @@ const isRefresh = (node: ts.Expression) => ts.isPropertyAccessExpression(node) &
  * Not this shape: a handler that does several things (two readings, a write then a read), and a click that refreshes a
  * whole model (`model.refresh()`, no arguments: a page's refresh command over every entry it shows).
  */
-export function handRetryLines(path: string, text: string): number[] {
-  if (!path.endsWith('.tsx')) return []
-  const source = ts.createSourceFile(path, text, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX)
+export function handRetryLines(source: ts.SourceFile): number[] {
+  if (!source.fileName.endsWith('.tsx')) return []
   const lines: number[] = []
   const visit = (node: ts.Node): void => {
     if (ts.isJsxAttribute(node) && node.initializer && ts.isJsxExpression(node.initializer) && node.initializer.expression) {
@@ -440,22 +409,15 @@ export function handRetryLines(path: string, text: string): number[] {
   return lines
 }
 
-/** `{ relative path: lines }` for every non-test source file with a hand-written retry for a reading. */
-export const scanHandRetries = (root = '.') => scanSource(handRetryLines, root)
+/** Each rule: the 1-based lines it finds in one parsed file. */
+export const RULES = { 'effect-flow': effectLines, 'reading-default': literalDefaultLines, 'react-query': reactQueryLines, 'hand-retry': handRetryLines }
 
-if (process.argv[1]?.endsWith('effect-fetch-state.mts')) {
-  const report = (title: string, hits: Record<string, number[]>) => {
-    for (const [file, lines] of Object.entries(hits)) console.log(`${title}: ${file}: ${lines.join(', ')}`)
-    return Object.keys(hits).length
-  }
-  const problems = exemptionProblems({ 'effect-flow': scanEffectFetchState(), 'reading-default': scanLiteralDefaults() }, readExemptions())
-  for (const problem of problems) console.log(`exemption: ${problem}`)
-  if (problems.length > 0) console.log(categoryHelp())
-  const found = problems.length + report('react-query reached past the replica', scanReactQuery())
-    + report('a reading\'s retry is its own: `<RefreshFailed reading={r} />`, `<ReadingSlot>`, or `r.retry`', scanHandRetries())
-  if (found > 0) {
-    console.log('Read what a surface shows through a replica (lib/replica.ts); branch on unknown / value / error — docs/design/client-state-model.md')
-    process.exit(1)
-  }
-  console.log('effect-fetch-state: clean')
+/** What to print for the findings (`{ rule: { repo path: lines } }`, paths in order); nothing when there are none. */
+export function report(found: Record<keyof typeof RULES, Record<string, number[]>>): string[] {
+  const hits = (title: string, rule: keyof typeof RULES) => Object.entries(found[rule]).map(([file, lines]) => `${title}: ${file}: ${lines.join(', ')}`)
+  const exempted = { 'effect-flow': found['effect-flow'], 'reading-default': found['reading-default'] }
+  const problems = exemptionProblems(exempted, readExemptions()).map((problem) => `exemption: ${problem}`)
+  const out = [...problems, ...(problems.length > 0 ? [categoryHelp()] : []), ...hits('react-query reached past the replica', 'react-query'),
+    ...hits('a reading\'s retry is its own: `<RefreshFailed reading={r} />`, `<ReadingSlot>`, or `r.retry`', 'hand-retry')]
+  return out.length > 0 ? [...out, 'Read what a surface shows through a replica (lib/replica.ts); branch on unknown / value / error — docs/design/client-state-model.md'] : []
 }

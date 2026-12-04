@@ -233,7 +233,7 @@ export class AgentConfigRuntime {
     methodId: string,
     runContext: AgentRunContext,
     program?: string,
-    options: { headless?: boolean } = {},
+    options: { headless?: boolean; manualBrowser?: boolean } = {},
     connectionId?: string
   ): Promise<Result<void, AgentConfigAuthError>> {
     // A subscription login must never reuse the native profile or overwrite a signed-in connection.

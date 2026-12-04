@@ -55,9 +55,11 @@ export function createAgentConfigProcedures(runtime: AgentConfigRuntime) {
       connectionId?: string;
       runContext: AgentRunContext;
       headless?: boolean;
+      manualBrowser?: boolean;
     }): Promise<Result<void, AgentConfigAuthError>> {
       return runtime.startLogin(input.providerId, input.methodId, input.runContext, input.program, {
         headless: input.headless,
+        manualBrowser: input.manualBrowser,
       }, input.connectionId);
     },
     cancelLogin(input: { providerId: string; program?: string; connectionId?: string }): Promise<Result<void, AgentConfigAuthError>> {
