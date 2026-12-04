@@ -304,7 +304,7 @@ jobs:
         run: |
           # Read exact callee objects without moving the original PR base.
           git fetch --no-tags --no-write-fetch-head --depth=1 origin c3c0241add0e9d42d18829988648935f6b2a0fac
-          git fetch --no-tags --no-write-fetch-head --depth=1 origin a6ac9ee4855f8586366ef5282c817b36ef4153de
+          git fetch --no-tags --no-write-fetch-head --depth=1 origin 4580b75faaa6721e5f152349c6b5aaeba3024cd3
           args=()
           if [ "${{ github.event_name }}" = "pull_request" ]; then
             # The frozen source check already fetched the merge commit's first parent.
@@ -342,11 +342,11 @@ jobs:
   unit-mac:
     name: macOS unit tests
     needs: changes
-    uses: GUYI-AI/gugu/.github/workflows/ci-mac-unit.yml@a6ac9ee4855f8586366ef5282c817b36ef4153de
+    uses: GUYI-AI/gugu/.github/workflows/ci-mac-unit.yml@4580b75faaa6721e5f152349c6b5aaeba3024cd3
     with:
       tests-required: ${{ needs.changes.outputs.unit-mac }}
       policy-required: ${{ needs.changes.outputs.policy-mac }}
-      unit-workflow-sha: a6ac9ee4855f8586366ef5282c817b36ef4153de
+      unit-workflow-sha: 4580b75faaa6721e5f152349c6b5aaeba3024cd3
   renderer-build:
     name: Renderer build (web target)
     needs: changes
