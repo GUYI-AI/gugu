@@ -66,14 +66,14 @@ function PermissionsFold({ text, strong, muted }: { text: string; strong: string
   const t = translateSessionMessage
   const lines = text.split('\n').filter((line) => line.trim() !== '')
   if (lines.length < 2) {
-    return <div data-testid="app-bundle-card-permissions" className={`text-[var(--font-body)] ${strong}`}><ConsentLines text={text} /></div>
+    return <div data-testid="app-bundle-card-permissions" className={`text-[length:var(--font-body)] ${strong}`}><ConsentLines text={text} /></div>
   }
   // A native fold, as the install sheet's 「详情」 (ConsentBody): the open state is the element's own.
   return (
     <details
       data-testid="app-bundle-card-permissions"
       onToggle={(event) => setOpen(event.currentTarget.open)}
-      className={`flex flex-col text-[var(--font-body)] ${strong}`}
+      className={`flex flex-col text-[length:var(--font-body)] ${strong}`}
     >
       <summary
         data-testid="app-bundle-card-permissions-toggle"
@@ -84,7 +84,7 @@ function PermissionsFold({ text, strong, muted }: { text: string; strong: string
           <span className="font-semibold">{t('apps.bundleCardPermissions', { count: lines.length })}</span>
           {open ? null : `: ${lines[0]}`}
         </span>
-        <span className={`shrink-0 text-[var(--font-caption)] ${muted}`}>{t(open ? 'apps.collapse' : 'apps.expand')}</span>
+        <span className={`shrink-0 text-[length:var(--font-caption)] ${muted}`}>{t(open ? 'apps.collapse' : 'apps.expand')}</span>
         <ChevronDown size={14} aria-hidden className={`shrink-0 transition-transform ${open ? 'rotate-180' : ''} ${muted}`} />
       </summary>
       <ConsentLines text={text} className="!mt-2 px-2" />
@@ -102,13 +102,13 @@ function PackageReading({ card, muted }: { card: PackageCard; muted: string }) {
   const t = translateSessionMessage
   return (
     <>
-      <div data-testid="app-bundle-card-reading" className={`flex min-w-0 items-center gap-2 rounded-md bg-[var(--hover)] px-2 py-1 text-[var(--font-body)] ${muted}`}>
+      <div data-testid="app-bundle-card-reading" className={`flex min-w-0 items-center gap-2 rounded-md bg-[var(--hover)] px-2 py-1 text-[length:var(--font-body)] ${muted}`}>
         <Shield size={14} aria-hidden className="shrink-0" />
         <span className="min-w-0 flex-1 truncate">{t('apps.bundleCardReading')}</span>
       </div>
       <div className={`flex min-h-[var(--control-h-sm)] min-w-0 items-center gap-3 max-[719px]:min-h-[var(--control-h-touch)] ${muted}`}>
         <Progress value={read && read.total > 0 ? (read.done / read.total) * 100 : null} label={t('apps.bundleCardReading')} />
-        {read && <span className="shrink-0 text-[var(--font-caption)] tabular-nums">{`${formatAttachmentSize(read.done)} / ${formatAttachmentSize(read.total)}`}</span>}
+        {read && <span className="shrink-0 text-[length:var(--font-caption)] tabular-nums">{`${formatAttachmentSize(read.done)} / ${formatAttachmentSize(read.total)}`}</span>}
       </div>
     </>
   )
@@ -291,14 +291,14 @@ export const AppBundleCard = observer(function AppBundleCard({ meta, card, isMin
       className="mb-2 box-border flex w-[440px] max-w-full min-w-0 flex-col gap-2 rounded-xl border border-[var(--border)] p-3"
     >
       <div className="flex min-w-0 items-center gap-3">
-        <span aria-hidden className={`grid size-8 shrink-0 place-items-center rounded-[var(--radius-document)] border border-[var(--border)] font-mono text-[var(--font-body)] ${strong} ${summary ? '' : 'animate-pulse bg-[var(--hover)] motion-reduce:animate-none'}`}>
+        <span aria-hidden className={`grid size-8 shrink-0 place-items-center rounded-[var(--radius-document)] border border-[var(--border)] font-mono text-[length:var(--font-body)] ${strong} ${summary ? '' : 'animate-pulse bg-[var(--hover)] motion-reduce:animate-none'}`}>
           {name ? appMonogram(name) : summary ? '?' : null}
         </span>
         <div className="flex min-w-0 flex-col gap-1">
-          <span className={`truncate text-[var(--font-body)] font-semibold ${strong}`}>
+          <span className={`truncate text-[length:var(--font-body)] font-semibold ${strong}`}>
             {manifest ? `${name} ${manifest.version}` : meta.fileName}
           </span>
-          <span className={`truncate text-[var(--font-caption)] ${muted}`}>
+          <span className={`truncate text-[length:var(--font-caption)] ${muted}`}>
             {[manifest?.id, formatAttachmentSize(sizeBytes), manifest && senderName ? t('apps.bundleCardFrom', { name: senderName }) : null].filter(Boolean).join(metadataSeparator())}
           </span>
         </div>
@@ -306,7 +306,7 @@ export const AppBundleCard = observer(function AppBundleCard({ meta, card, isMin
       {reading.state === 'unknown' && <PackageReading card={card} muted={muted} />}
       {reading.state === 'error' && <RefreshFailed reading={reading} />}
       {summary && !summary.ok && (
-        <span data-testid="app-bundle-card-problem" className="text-[var(--font-body)] text-[var(--text-error)]">
+        <span data-testid="app-bundle-card-problem" className="text-[length:var(--font-body)] text-[var(--text-error)]">
           {summary.compat ? marketCompatText(summary.compat, t) : t('apps.bundleCardUnreadable')}
         </span>
       )}
@@ -320,7 +320,7 @@ export const AppBundleCard = observer(function AppBundleCard({ meta, card, isMin
             muted={muted}
           />
           {appsHere && !runsHere && (
-            <span data-testid="app-bundle-card-elsewhere" className={`text-[var(--font-caption)] ${muted}`}>
+            <span data-testid="app-bundle-card-elsewhere" className={`text-[length:var(--font-caption)] ${muted}`}>
               {t('apps.bundleCardElsewhere')}
             </span>
           )}
@@ -337,7 +337,7 @@ export const AppBundleCard = observer(function AppBundleCard({ meta, card, isMin
                   // E-05: what is here comes with gugu, so this card cannot update it — said, with the way to the App page
                   // where it is managed.
                   <>
-                    <span data-testid="app-bundle-card-installed-elsewhere" data-from={offer.from ?? 'unknown'} className={`text-[var(--font-caption)] ${muted}`}>
+                    <span data-testid="app-bundle-card-installed-elsewhere" data-from={offer.from ?? 'unknown'} className={`text-[length:var(--font-caption)] ${muted}`}>
                       {installedHereLine(offer.from, offer.installedVersion)}
                     </span>
                     <Button size="sm" variant="ghost" data-testid="app-bundle-card-apps-page" onClick={() => appsHere?.openAppsPage()}>
@@ -345,7 +345,7 @@ export const AppBundleCard = observer(function AppBundleCard({ meta, card, isMin
                     </Button>
                   </>
                 ) : installed && !waiting && !opens && !machine ? (
-                  <span data-testid="app-bundle-card-opens-in-sessions" className={`text-[var(--font-caption)] ${muted}`}>
+                  <span data-testid="app-bundle-card-opens-in-sessions" className={`text-[length:var(--font-caption)] ${muted}`}>
                     {t('apps.bundleCardOpensInSessions')}
                   </span>
                 ) : (
@@ -374,20 +374,20 @@ export const AppBundleCard = observer(function AppBundleCard({ meta, card, isMin
                   </Button>
                 )}
               </div>
-                {updatedTo && <span className={`text-[var(--font-caption)] ${muted}`}>{t('apps.bundleCardUpdated', { version: updatedTo })}</span>}
+                {updatedTo && <span className={`text-[length:var(--font-caption)] ${muted}`}>{t('apps.bundleCardUpdated', { version: updatedTo })}</span>}
                 {there.map((one) => (
                   <span key={one.id} data-testid="app-bundle-card-there" data-installed={one.installed ? 'true' : 'false'}
-                    className={`text-[var(--font-caption)] ${one.installed ? muted : 'text-[var(--text-error)]'}`}>
+                    className={`text-[length:var(--font-caption)] ${one.installed ? muted : 'text-[var(--text-error)]'}`}>
                     {one.refused ?? t(one.installed ? 'apps.bundleCardInstalledOn' : 'apps.bundleCardNotInstalledOn', { machine: one.machine })}
                   </span>
                 ))}
                 {refused && (
-                  <span data-testid="app-bundle-card-refused" className="text-[var(--font-caption)] text-[var(--text-error)]">
+                  <span data-testid="app-bundle-card-refused" className="text-[length:var(--font-caption)] text-[var(--text-error)]">
                     {refused}
                   </span>
                 )}
                 {install === 'failed' && (
-                  <span className="text-[var(--font-caption)] text-[var(--text-error)]">{t('apps.bundleCardInstallFailed')}</span>
+                  <span className="text-[length:var(--font-caption)] text-[var(--text-error)]">{t('apps.bundleCardInstallFailed')}</span>
                 )}
             </>
           )}
