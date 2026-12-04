@@ -101,7 +101,7 @@ describe('feature-bar coach marks (onboarding spec §2)', () => {
   it('ends with Done and no Skip, and records the tour as seen', async () => {
     const h = await mount('settings')
     try {
-      expect(h.card().textContent).toContain('6 / 7')
+      expect(h.card().textContent).toContain('7 / 7')
       expect(h.button('skip')).toBeNull()
       expect(h.button('next')!.textContent).toBe('完成')
       await clickElement(h.button('next')!)
@@ -168,7 +168,7 @@ describe('feature-bar coach marks (onboarding spec §2)', () => {
         await act(async () => { theme.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true })) })
       }
       expect(h.done).not.toHaveBeenCalled()
-      expect(h.card().textContent).toContain('6 / 7')
+      expect(h.card().textContent).toContain('7 / 7')
     } finally { h.cleanup(); settings.remove() }
   })
   it('points at 创建智能体, and Next goes on to 按项目建群', async () => {
