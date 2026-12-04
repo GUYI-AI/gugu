@@ -16,7 +16,7 @@ registerLocaleNamespace('mobileTaskFlow', {
     pendingCreation: '上次创建尚未确认。发送原任务可继续确认，不会重复创建。',
     originalSession: '查看原任务',
     machine: '机器',
-    noFolder: '不选文件夹',
+    groupNoFolder: '这个群还没有文件夹。先在电脑上把一个文件夹加到这个群，再建 Agent。',
     noMachine: '没有可用的机器',
     draftRecovery: {
       readFailed: '读取上次发送的原稿失败，未重新发送。请保留本机记录后重试。',
@@ -63,7 +63,7 @@ registerLocaleNamespace('mobileTaskFlow', {
     pendingCreation: 'The previous creation is not confirmed. Send the original task to confirm it without creating another agent.',
     originalSession: 'View the original task',
     machine: 'Machine',
-    noFolder: 'No folder',
+    groupNoFolder: 'This group has no folder yet. Add a folder to it on a computer, then create the agent.',
     noMachine: 'No machine available',
     draftRecovery: {
       readFailed: 'Could not read the previously sent text, so it was not sent again. Keep the local record and try again.',
