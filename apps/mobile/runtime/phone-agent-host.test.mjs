@@ -208,29 +208,6 @@ test('a read phone failure stays an error and the next real failed turn becomes 
   } finally { await fx.close() }
 })
 
-// GUYI-AI/gugu-dev#1992 the server tells the agent its group rules with a system whisper; the phone keeps it for the
-// agent's next job instead of starting one for it.
-test('a group-rules notice starts no job; it goes in with the next one, once', async () => {
-  const prompts = []
-  const fx = await fixture(async (command) => { prompts.push(command.prompt); return { status: 'done', text: '[NO_REPLY]' } })
-  const noticeId = randomUUID()
-  fx.inboxRows.push({ chat_id: chatId, chat_kind: 'group', chat_public_id: 7, chat_name: '有规矩的群', id: noticeId, seq: 1, sender_user_id: null, sender_type: null, sender_display_name: null, content: '只在被点名时发言。', content_type: 'system', to_user_ids: [agentId], is_whisper: true, file_item_id: null, file_blob_id: null, client_message_id: `group-rules:${noticeId}:set`, named_identities: {}, created_at: new Date().toISOString(), listen_mode: 'passive' })
-  try {
-    const created = await fx.host.invoke('sessionTimeline.sessionCreate', [{ harness: 'pi', model: 'platform:free', prompt: 'first task' }], randomUUID())
-    await until(() => fx.inboxRows.length === 0 && !fx.host.state().execution, fx.events)
-    const journal = JSON.parse(await readFile(join(fx.root, 'hosts', ownerId, 'host.json'), 'utf8'))
-    assert.equal(inboxJob(journal, noticeId), undefined)
-    assert.equal(Object.values(journal.deferred[agentId]).length, 1)
-    await fx.host.invoke('sessionTimeline.sessionSend', [{ conversationId: created.conversationId, text: 'second task', clientRequestId: randomUUID() }], randomUUID())
-    await until(() => prompts.length === 2 && !fx.host.state().execution, fx.events)
-    assert.equal(prompts[1].includes('<group_rules><![CDATA[只在被点名时发言。]]></group_rules>'), true)
-    assert.equal(prompts[1].includes('second task'), true)
-    await fx.host.invoke('sessionTimeline.sessionSend', [{ conversationId: created.conversationId, text: 'third task', clientRequestId: randomUUID() }], randomUUID())
-    await until(() => prompts.length === 3 && !fx.host.state().execution, fx.events)
-    assert.equal(prompts[2].includes('<group_rules'), false)
-  } finally { await fx.close() }
-})
-
 test('phone presence budget does not rewrite an unchanged agent on a healthy heartbeat', async () => {
   const fx = await fixture(async () => ({ status: 'done', text: '[NO_REPLY]' }))
   try {

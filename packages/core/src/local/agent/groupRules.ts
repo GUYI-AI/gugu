@@ -1,9 +1,5 @@
 /**
  * 群规(chats.group_prompt)此刻的原文,给 agent 主动去读(`message_rules`)用。
- *
- * 送达不在这里:agent 入群、群规改了时,后端往它的收件箱写一条 group-rules 系统通知
- * (gugu-supabase 20261202090000_group_rules_notice),读者把它挂到会话上随下一轮进去
- * (agentInboxReader 的 `deferToAgentSession`)。GUYI-AI/gugu-dev#1992。
  */
 
 // ── 群规现取 ────────────────────────────────────────────────────────────────────

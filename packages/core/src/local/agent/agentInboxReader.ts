@@ -41,7 +41,7 @@ import type { AppInboxFailure } from './appInbox'
 import { coreLogger } from '../../log'
 import { agentFailureReason, agentQuotaResetAt, type AgentFailureReason } from '../../shared/agentQuotaReason'
 import { isReplyFailure, replyFailureResetLine, REPLY_FAILURE_REASONS } from '../../shared/replyFailure'
-import { parseSystemNotice, turnFailureMarker, turnFailureReason } from '../../shared/ui/systemNotice'
+import { turnFailureMarker, turnFailureReason } from '../../shared/ui/systemNotice'
 import { sessionArchiveRefusesMessage, type SessionArchivalState } from '../../shared/sessionArchival'
 import { beginInboxAttempt, clearInboxReceiptRetry, clearInboxRetry, resetInboxRetries, retryInboxFailure, retryInboxReceipt } from './inboxRetry'
 import { isTransientNetworkError } from '../../shared/networkError'
@@ -196,12 +196,6 @@ export interface AgentInboxReaderDeps {
   // @@@5856 checkAgentReplied / must-reply 违约判定已随**老 active 档**一起退役。
   // 两档之后留下的 active 是「叫得醒它,回不回它自己判断」——对这样的档位判「该回没回」,
   // 判出来的全是假违约,而它喂的是 recordDeliverOutcome 那盏异常计数灯。
-  /**
-   * GUYI-AI/gugu-dev#1992 Keep a group-rules notice on the agent's session for its next turn, without starting one: the
-   * session's deferred messages (`deferToSession`), one per room key, the latest kept. false = the agent has no session
-   * here yet; the notice stays unread and rides in with the next pull that finds one.
-   */
-  deferToAgentSession?: (agentUserId: string, item: { id: string; key: string; text: string }) => boolean | Promise<boolean>
   /** #2175 异常计数灯:喂灯点从命令结果迁到读者注入结果。 */
   onOutcome?: (outcome: { agentUserId: string; ok: boolean }) => void
   /** Product-level audit: one callback per injectBatch, recording the rows seen together. */
@@ -273,8 +267,6 @@ async function fetchUnreadViaRpc(
     p_limit: input.limit ?? PULL_LIMIT,
     p_scan_after: input.scanAfter ? { chat_id: input.scanAfter.chatId, seq: input.scanAfter.seq } : null,
     p_scan_max_ingest_seq: input.scanFence ?? null,
-    // GUYI-AI/gugu-supabase#490 this host keeps a group-rules notice for the agent's next turn (`deferToAgentSession`).
-    p_group_rules_notices: true,
   }, accessToken)) as Array<Record<string, unknown>>
   return rows.map(unreadRowFromRpc)
 }
@@ -756,7 +748,7 @@ async function injectBatch(
   const env = deps.env ?? process.env
   const toolNames = deps.deliveryToolNames?.(agentUserId) ?? undefined
   const queueBacked = deps.queuesInbox?.(agentUserId) ?? false
-  const rows = await deferGroupRulesNotices(agentUserId, holdIncompleteSends(agentUserId, pulledRows, deps), deps, toolNames, env)
+  const rows = holdIncompleteSends(agentUserId, pulledRows, deps)
   if (rows.length === 0) return { injected: 0, verdict: 'accepted' }
 
   const batch: InboxBatch = {
@@ -957,37 +949,6 @@ const sendWaits = new Map<string, { seen: number; changedAt: number; timer?: Ret
  * the send and what came after it in its conversation wait; a later pull hands them over together. What waited longest
  * goes as it is: a file that never arrives does not hold the conversation.
  */
-/** GUYI-AI/gugu-dev#1992 The server's group-rules notice to this agent (@@@system-notice), read from the row itself. */
-function groupRulesNoticeOf(row: AgentInboxUnreadRow): { cleared: boolean } | null {
-  if (row.localSessionDirect || row.app) return null
-  const notice = parseSystemNotice({ id: row.id, content_type: row.contentType, sender_user_id: row.senderUserId, client_message_id: row.clientMessageId ?? null } as Parameters<typeof parseSystemNotice>[0])
-  return notice?.kind === 'group-rules' ? { cleared: notice.cleared } : null
-}
-
-/**
- * GUYI-AI/gugu-dev#1992 A group-rules notice never starts a turn: it is kept on the agent's session and goes in with the
- * next one (`deferToAgentSession`), then read. Without a session here yet it stays unread for a later pull. A notice that
- * cannot be prepared stays in the batch, where the ordinary path records and discloses it. Returns the other rows.
- */
-async function deferGroupRulesNotices(
-  agentUserId: string,
-  rows: AgentInboxUnreadRow[],
-  deps: AgentInboxReaderDeps,
-  toolNames: AgentDeliveryToolNames | undefined,
-  env: NodeJS.ProcessEnv,
-): Promise<AgentInboxUnreadRow[]> {
-  const rest: AgentInboxUnreadRow[] = []
-  for (const row of rows) {
-    if (!groupRulesNoticeOf(row) || undeliverableRowReason(row) !== null) { rest.push(row); continue }
-    if (!deps.deferToAgentSession) throw new Error('this host cannot keep a group-rules notice for the next turn')
-    const { envelope } = await prepareMessage(agentUserId, row, deps, toolNames, env, new Map())
-    if (await deps.deferToAgentSession(agentUserId, { id: row.id, key: `host:group-rules:${row.chatId}`, text: envelope })) {
-      await settleAccepted(agentUserId, [{ row }], deps)
-    }
-  }
-  return rest
-}
-
 function holdIncompleteSends(agentUserId: string, rows: AgentInboxUnreadRow[], deps: AgentInboxReaderDeps): AgentInboxUnreadRow[] {
   const sends = new Map<string, AgentInboxUnreadRow[]>()
   for (const row of rows) {
@@ -1050,10 +1011,7 @@ async function prepareMessage(
     threadContext = await thread.seed
     if (threadContext !== null) bootstrapKey = thread.key
   }
-  // A group-rules notice carries the rules as <group_rules>, not as words said in the chat.
-  const rulesNotice = groupRulesNoticeOf(row)
-  const groupRules = rulesNotice ? { text: rulesNotice.cleared ? null : row.content } : null
-  const content = rulesNotice ? '' : deliveredContent(row)
+  const content = deliveredContent(row)
   const messageContext = buildAgentMentionContext(content, row.toUserIds, identities, agentUserId)
   const chat = deliveryChat(row, deps)
   const envelope = buildAgentDeliveryEnvelope(
@@ -1079,7 +1037,7 @@ async function prepareMessage(
     formatDeliveryTimestamp(row.createdAt),
     null,
     toolNames,
-    { listenMode: resolveListenModeDefault(row.listenMode), threadContext, messageContext, groupRules },
+    { listenMode: resolveListenModeDefault(row.listenMode), threadContext, messageContext },
   )
   return { row, envelope, ...(bootstrapKey ? { bootstrapKey } : {}) }
 }
