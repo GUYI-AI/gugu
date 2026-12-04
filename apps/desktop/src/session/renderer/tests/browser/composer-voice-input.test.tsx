@@ -54,7 +54,7 @@ it.each([false, true])('uses one recording row with cancel/stop/send and no bann
   expect(voice.cancel).toHaveBeenCalledOnce(); expect(voice.stop).toHaveBeenCalledOnce(); expect(voice.send).toHaveBeenCalledOnce()
 })
 // Design 12-03 (voice input): the wave fills × to ■ from the first frame — what is not yet heard is a faint dot — and ■
-// is a bordered circle with a small solid square in it.
+// is a bordered circle with a small solid square in it, in the body text colour.
 it.each([false, true])('fills the wave between cancel and stop, and stop is a bordered circle with a solid square (phone=%s)', async mobile => {
   const voice = { recording: true, busy: false, denied: false, offline: false, levels: [0, .5, 1], start: vi.fn(), cancel: vi.fn(), stop: vi.fn(), send: vi.fn() }
   render(voice, mobile); await until('wave drawn', () => (host!.querySelectorAll('[data-slot="voice-waveform"] i').length) > 3)
@@ -71,5 +71,7 @@ it.each([false, true])('fills the wave between cancel and stop, and stop is a bo
   expect([ring.borderTopWidth, box(stop).width === box(stop).height, ring.borderTopLeftRadius]).toEqual(['1px', true, '50%'])
   expect(stop.querySelector('svg')).toBeNull()
   expect([box(glyph).width, box(glyph).height]).toEqual(mobile ? [8, 8] : [6, 6])
-  expect(getComputedStyle(glyph).backgroundColor).toBe(ring.color)
+  const text = stop.appendChild(document.createElement('span')); text.style.color = 'var(--text-primary)'
+  expect(getComputedStyle(glyph).backgroundColor).toBe(getComputedStyle(text).color)
+  text.remove()
 })
