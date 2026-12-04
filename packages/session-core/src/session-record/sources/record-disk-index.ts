@@ -17,7 +17,6 @@ type DecoderDatabase = InstanceType<typeof Database>;
 export class RecordDiskIndex {
   private readonly db!: DecoderDatabase;
   private readonly work: string;
-  private readonly path: string;
   private spool = false;
   private generation?: string;
   private dirty = false;
@@ -31,16 +30,13 @@ export class RecordDiskIndex {
     mkdirSync(workDir, { recursive: true });
     const work = this.work = mkdtempSync(join(workDir, 'record-index-'));
     try {
-      const path = this.path = join(work, 'index.sqlite');
+      const path = join(work, 'index.sqlite');
       if (generation) {
         if (!file || !/^[0-9a-f-]{36}$/.test(generation)) throw sourceIndexUnavailable();
         copyFileSync(`${file}.${generation}.sqlite`, path, constants.COPYFILE_FICLONE);
       }
       this.db = new Database(path);
-      // Every record line probes the 'seen' keys at random: a 1.55 GB record's index is about 17 MB, and with a 1 MB page
-      // cache most probes went to the file. 8 MB halves that time; a larger cache measured no faster. The cache is native
-      // memory, filled only as pages are read, at most 8 MB per open index.
-      this.db.exec(`PRAGMA cache_size=-8192; PRAGMA temp_store=FILE; PRAGMA mmap_size=0;
+      this.db.exec(`PRAGMA cache_size=-1024; PRAGMA temp_store=FILE; PRAGMA mmap_size=0;
         PRAGMA journal_mode=OFF; PRAGMA locking_mode=EXCLUSIVE;`);
       if (!generation) this.db.exec(`CREATE TABLE facts(scope TEXT, key TEXT, value TEXT, revision INTEGER, PRIMARY KEY(scope,key,revision));
         CREATE TABLE forks(at TEXT PRIMARY KEY, parent TEXT, met INTEGER DEFAULT 0, opened INTEGER DEFAULT 0);
@@ -65,9 +61,7 @@ export class RecordDiskIndex {
     this.db.prepare('DELETE FROM checkpoint').run();
     this.db.prepare('INSERT INTO checkpoint VALUES (?)').run(JSON.stringify({ generation, state }));
     this.db.exec('COMMIT');
-    // Committed with no journal, the working file is the complete database: a clone shares its blocks instead of
-    // rewriting every page at each checkpoint.
-    try { copyFileSync(this.path, temporary, constants.COPYFILE_FICLONE); renameSync(temporary, target); }
+    try { this.db.prepare('VACUUM INTO ?').run(temporary); renameSync(temporary, target); }
     finally { this.db.exec('BEGIN'); rmSync(temporary, { force: true }); }
     this.pins?.generation(this.file, generation);
     this.generation = generation; this.dirty = false;

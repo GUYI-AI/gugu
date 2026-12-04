@@ -17,8 +17,6 @@ export class DisplayDirectoryIndex implements DisplayIndex {
   private readonly committed: Database.Statement<[number | null, string, string], { value: string }>;
   readonly getMany: DisplayIndex['getMany'];
   private readonly stageWrite: Database.Statement<[string, string, string | null]>;
-  /** The rows of `decoder_pending`, which only `stage` and `discard` change. */
-  private readonly staged = new Map<string, string | null>();
 
   constructor(private readonly db: Database.Database, private readonly lineage: () => number | null,
     private readonly writing: () => void) {
@@ -73,11 +71,7 @@ export class DisplayDirectoryIndex implements DisplayIndex {
 
   private stage(namespace: string, key: string, value: string | null): void {
     this.writing();
-    // A fold re-states every owner key of its window at each block; a value already staged is left as it is.
-    const slot = `${namespace}\0${key}`;
-    if (this.staged.has(slot) && this.staged.get(slot) === value) return;
     this.stageWrite.run(namespace, key, value);
-    this.staged.set(slot, value);
   }
 
   set(namespace: string, key: string, value: string): void { this.stage(namespace, key, value); }
@@ -118,8 +112,5 @@ export class DisplayDirectoryIndex implements DisplayIndex {
     this.discard();
   }
 
-  discard(): void {
-    this.db.exec('DELETE FROM decoder_pending');
-    this.staged.clear();
-  }
+  discard(): void { this.db.exec('DELETE FROM decoder_pending'); }
 }
