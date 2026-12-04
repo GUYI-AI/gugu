@@ -55,8 +55,14 @@ export const nativePromptMeta = (blocks: unknown): Record<string, string> => ({ 
 export function recordedPromptDigest(message: { text: string; content?: readonly { type: string; text?: unknown }[]; _meta?: Record<string, unknown> }): string {
   const native = message._meta?.[RECORDED_PROMPT_DIGEST];
   if (typeof native === 'string') return native;
-  return sentPromptDigest(message.content?.filter(block => block.type === 'text') ?? [{ type: 'text', text: message.text }]);
+  // A changed message is a new object, so a fold that shows the same prompt at every block hashes it once.
+  const known = recordedDigests.get(message);
+  if (known !== undefined) return known;
+  const digest = sentPromptDigest(message.content?.filter(block => block.type === 'text') ?? [{ type: 'text', text: message.text }]);
+  recordedDigests.set(message, digest);
+  return digest;
 }
+const recordedDigests = new WeakMap<object, string>();
 
 /** What the person sent with a prompt: their own words (the files they attached are linked in them) and the comments they left. */
 export type HostPrompt = { text: string; annotations?: TurnAnnotation[] };
