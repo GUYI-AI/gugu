@@ -11,7 +11,7 @@ import { deriveMessageSendState, deriveReadReceipt, type MessageRecipientFacts }
 import { AUTOMATION_TEST_IDS } from '@/lib/automationDom'
 import { useTranslation } from 'react-i18next'
 import { TopicAttention } from './GroupTopicsRows'
-import { OPEN_AT_LATEST, useRowAboveViewport } from '@/lib/listLanding'
+import { OPEN_AT_LATEST, useRowOffscreen } from '@/lib/listLanding'
 import { useFlowList, type FlowListHandle, type ListLanding } from '@/lib/flowList'
 import { formatCalendarDay } from '@/i18n/format'
 import { useLocale } from '@/i18n/useLocale'
@@ -414,6 +414,7 @@ export function MessageList({
   onStartReached,
   style,
   unreadAbove,
+  onMentionBelow,
   footer,
   readOnly = false,
 }: {
@@ -430,6 +431,8 @@ export function MessageList({
   /** @@@6530 这次打开时的第一条未读:在视口上方时右上角出「↑ 新消息」,点了跳过去。 */
   /** The first unread (or first call) above the viewport; calls > 0 shows their count, as the list's red number. */
   unreadAbove?: { messageId: string; messageSeq: number; calls: number; onJump: () => void; onSeen?: () => void } | null
+  /** Calls below the viewport have no pill here: their count joins the tail notice, whose arrow points at them. */
+  onMentionBelow?: (below: boolean) => void
   /** 接在最后一条后面、随消息流一起滚的那一格(助理聊天里它在处理时的打字气泡);窗口没到最新处时不画。 */
   footer?: ReactNode
   /** A list only looked at (a preview): its rows take no input and report no reads; rowProps from readOnlyRowProps. */
@@ -504,13 +507,19 @@ export function MessageList({
   let unreadMessageId = unreadAbove?.messageId
   if (unreadAbove) {
     const index = rows.findIndex((row) => row.message.id === unreadAbove.messageId || !!albums.get(row.message.id)?.some(member => member.id === unreadAbove.messageId))
-    // 未读行不在窗口里:比窗口最早一条还早 = 在上方(-1);否则是尾部对账还没回来,先不判(null)。
+    // 未读行不在窗口里:比窗口最早一条还早 = 上方(-1);点名比窗口末尾晚 = 下方,普通新消息仍等尾部对账。
     if (index >= 0) {
       unreadMessageId = rows[index]!.message.id
       unreadAt = index
     } else if (rows.length > 0 && rows[0].message.seq > unreadAbove.messageSeq) unreadAt = -1
+    else if (unreadAbove.calls > 0 && rows.length > 0 && rows[rows.length - 1].message.seq < unreadAbove.messageSeq) unreadAt = rows.length
   }
-  const showUnreadAbove = useRowAboveViewport(ownScrollerRef, resetKey, unreadMessageId, unreadAt, initialTopMostItemIndex !== null, unreadAbove?.onSeen)
+  const unreadPlace = useRowOffscreen(ownScrollerRef, resetKey, unreadMessageId, unreadAt, initialTopMostItemIndex !== null, unreadAbove?.onSeen)
+  const mentionBelow = unreadPlace === 'below' && (unreadAbove?.calls ?? 0) > 0
+  useEffect(() => {
+    onMentionBelow?.(mentionBelow)
+    return () => onMentionBelow?.(false)
+  }, [onMentionBelow, mentionBelow])
   const frameStyle = useMemo<CSSProperties>(() => ({ minHeight: 0, ...(style ?? { flex: 1 }), ...LIST_FRAME_STYLE, visibility: initialTopMostItemIndex === null ? 'hidden' : undefined }), [style, initialTopMostItemIndex])
   return (
     <RowStoreContext.Provider value={rowStore}>
@@ -526,7 +535,7 @@ export function MessageList({
           <div aria-hidden data-chat-dock-reads="" className="h-[var(--chat-dock-h,0px)]" />
         </div>
       </div>
-      {unreadAbove && showUnreadAbove && <Button variant="primary" size="sm" data-unread-above="" style={UNREAD_ABOVE_STYLE} onClick={unreadAbove.onJump}>{t('chatArea.unreadAbove')}<TopicAttention calls={unreadAbove.calls} unread={false} /></Button>}
+      {unreadAbove && unreadPlace === 'above' && <Button variant="primary" size="sm" data-unread-above="" style={UNREAD_ABOVE_STYLE} onClick={unreadAbove.onJump}>{t('chatArea.unreadAbove')}<TopicAttention calls={unreadAbove.calls} unread={false} /></Button>}
     </div>
     </MessageQuoteSourceContext.Provider>
     </MessageAlbumContext.Provider>

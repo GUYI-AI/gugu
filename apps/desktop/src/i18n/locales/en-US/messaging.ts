@@ -201,9 +201,9 @@ export default {
       "unpin": "Unpin chat"
     },
     "returnToLatest": "Jump to latest",
-    "newMessages": "{{count}} new messages ↓",
-    "newMessages_one": "{{count}} new message ↓",
-    "newMessages_other": "{{count}} new messages ↓",
+    "newMessages": "{{count}} new messages",
+    "newMessages_one": "{{count}} new message",
+    "newMessages_other": "{{count}} new messages",
     "unreadAbove": "↑ New messages",
     "noMessages": "No messages yet. Send one to start chatting.",
     "mobileEmpty": { "title": "No messages yet", "hint": "Messages will appear here after they are sent" },
