@@ -191,6 +191,7 @@ jobs:
         with:
           save-cache: 'true'
           electron: 'false'
+          native-pnpm: 'true'
       # Restore the latest compatible dev snapshot; ESLint validates file content.
       - uses: actions/cache/restore@v4
         with:
