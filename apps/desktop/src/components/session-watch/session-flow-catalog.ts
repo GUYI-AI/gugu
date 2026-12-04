@@ -17,6 +17,7 @@ registerLocaleNamespace('mobileTaskFlow', {
     originalSession: '查看原任务',
     machine: '机器',
     groupNoFolder: '这个群还没有文件夹。先在电脑上把一个文件夹加到这个群，再建 Agent。',
+    homeNoFolder: '这台电脑还没有文件夹，先在电脑上选一个',
     noMachine: '没有可用的机器',
     draftRecovery: {
       readFailed: '读取上次发送的原稿失败，未重新发送。请保留本机记录后重试。',
@@ -64,6 +65,7 @@ registerLocaleNamespace('mobileTaskFlow', {
     originalSession: 'View the original task',
     machine: 'Machine',
     groupNoFolder: 'This group has no folder yet. Add a folder to it on a computer, then create the agent.',
+    homeNoFolder: 'This computer has no folder yet. Choose one on the computer first',
     noMachine: 'No machine available',
     draftRecovery: {
       readFailed: 'Could not read the previously sent text, so it was not sent again. Keep the local record and try again.',

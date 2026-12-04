@@ -34,6 +34,9 @@ const store = vi.hoisted(() => ({ devices: [] as import('@gugu/core/shared/types
 // A group task starts only in one of the group's folders: every group here has one on the computer the tests pick.
 vi.mock('../../../apps/desktop/src/lib/groups/groupMounts', async (original) => ({
   ...(await original<typeof import('../../../apps/desktop/src/lib/groups/groupMounts')>()),
+  // Outside a group too: the computer has a folder, so a new Agent starts there (owner 12-04, no 「不用文件夹」).
+  myMounts: (await import('../../../apps/desktop/src/lib/replica')).replica({ name: 'myMounts', scope: 'account', fresh: Infinity,
+    read: async () => [{ chatId: 'any-chat', deviceId: 'create-gate-phone', path: '/work/build', createdAt: '2026-12-04T10:00:00.000Z' }] }),
   useGroupMounts: (chatId: string | null) => chatId
     ? { state: 'value', value: [{ chatId, deviceId: 'create-gate-phone', path: '/work/build', createdAt: '2026-12-04T10:00:00.000Z' }] }
     : { state: 'unknown' },
@@ -128,6 +131,41 @@ describe('phone first-send host readiness', () => {
       ],
     }))
   }
+
+  // Design review 12-04 (⑤): a computer with no folder keeps the controls where they are, and in the composer's place a
+  // capsule of the same shape says why, with nothing to type in or send.
+  it('outside a group, a computer with no folder: the controls stay, the composer\'s place says so, nothing to send', async () => {
+    prepareCodex(true)
+    await harness.render(pageOn({ ...remote, device_id: 'bare-computer' }, { onCreated: vi.fn() }))
+    await until('the folder notice', () => !!document.querySelector('[data-testid="phone-task-folder-missing"]'))
+    const notice = document.querySelector<HTMLElement>('[data-testid="phone-task-folder-missing"]')!
+    expect(notice.textContent).toBe('这台电脑还没有文件夹，先在电脑上选一个')
+    expect(notice.getAttribute('data-slot')).toBe('composer')
+    expect(notice.querySelector('[data-slot="composer-input"]')?.getAttribute('aria-disabled')).toBe('true')
+    expect(notice.querySelector('[contenteditable], button, input, textarea')).toBeNull()
+    expect(document.querySelector('[data-testid="prompt-editor"]')).toBeNull()
+    expect(document.querySelector('[data-testid="agent-watch-create-folder"]')).not.toBeNull()
+    expect(document.querySelector('[data-testid="agent-watch-create-model-device"]')).not.toBeNull()
+    expect(document.body.textContent).not.toContain('没有可用的机器')
+    expect(rpc.create).not.toHaveBeenCalled()
+  })
+
+  // owner 12-04: outside a group a task is born with a folder on its computer; the full page draws the folder menu too.
+  it('outside a group, the computer\'s folder is chosen and its menu opens on the full page; the task starts there', async () => {
+    prepareCodex(true)
+    await harness.render(pageOn(remote, { onCreated: vi.fn() }))
+    await until('the folder control', () => !!document.querySelector('[data-testid="agent-watch-create-folder"]'))
+    await act(async () => { document.querySelector<HTMLButtonElement>('[data-testid="agent-watch-create-folder"]')!.click() })
+    await until('the folder menu', () => !!document.querySelector('[data-testid="phone-task-folder-card"]'))
+    const rows = [...document.querySelectorAll('[data-testid="phone-task-folder"]')].map((row) => row.textContent)
+    expect(rows).toHaveLength(1)
+    expect(rows[0]).toContain('build')
+    expect(document.querySelector('[data-testid="phone-task-folder-none"]')).toBeNull()
+    await act(async () => { document.querySelector<HTMLElement>('[data-testid="phone-task-folder"]')!.click() })
+    await write('Look at the build')
+    await act(async () => { send().click() })
+    expect(rpc.create).toHaveBeenCalledExactlyOnceWith(remote.device_id, expect.objectContaining({ cwd: '/work/build', prompt: 'Look at the build' }))
+  })
 
   it('keeps the draft editable but waits for the existing catalogue before sending an automatic default', async () => {
     prepareCodex()
