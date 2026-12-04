@@ -215,7 +215,9 @@ jobs:
           fi
           node scripts/checks/frozen-file-statements.mts "${args[@]}"
       - run: node scripts/checks/ui-state-debt-check.mjs --root apps/desktop/src
-      - run: pnpm typecheck
+      - uses: ./.github/actions/typecheck
+        with:
+          source-tree: ${{ steps.setup.outputs.source-tree }}
       # The phone agents bundle shared packages: iOS for JavaScriptCore (platform browser, no Node built-ins), Android for
       # the phone's Node. Their Xcode and Gradle builds do not run on every change, so a shared-package import that breaks
       # a phone bundle was caught by nothing (40e10ff broke the iOS bundle for a week). esbuild only, seconds.

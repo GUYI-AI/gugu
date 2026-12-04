@@ -104,6 +104,29 @@ describe('CI cache sharing from dev (#1840)', () => {
     }
   })
 
+  it('only publishes typecheck snapshots on dev pushes and shares the key with Source checks', () => {
+    const consumer = read('.github/workflows/ci.yml').jobs.policy.steps as Step[]
+    const producer = read('.github/workflows/ci-cache.yml').jobs.eslint.steps as Step[]
+    const action = './.github/actions/typecheck'
+    expect(consumer.find(step => step.uses === action)?.with).toEqual({
+      'source-tree': '${{ steps.setup.outputs.source-tree }}',
+    })
+    expect(producer.find(step => step.uses === action)?.with).toEqual(consumer.find(step => step.uses === action)?.with)
+
+    const steps = read('.github/actions/typecheck/action.yml').runs.steps as Step[]
+    const restore = steps.find(step => step.uses === 'actions/cache/restore@v4')!
+    const writers = steps.filter(step => /^actions\/cache(?:\/save)?@/.test(step.uses ?? ''))
+    expect(writers).toHaveLength(1)
+    expect(writers[0].uses).toBe('actions/cache/save@v4')
+    expect(writers[0].with).toEqual({ path: restore.with!.path, key: restore.with!.key })
+    expect(runs(writers[0], 'push', 'refs/heads/dev')).toBe(true)
+    expect(runs(writers[0], 'push', 'refs/heads/main')).toBe(false)
+    expect(runs(writers[0], 'pull_request', 'refs/pull/123/merge')).toBe(false)
+    expect(runs(writers[0], 'workflow_dispatch', 'refs/heads/dev')).toBe(false)
+    expect(JSON.stringify(steps)).toContain("hashFiles('pnpm-lock.yaml',")
+    expect(JSON.stringify(steps)).toContain("'tsconfig*.json'")
+  })
+
   it('seeds and verifies desktop tools on the shard that installs Electron', () => {
     const { eslint, unit } = read('.github/workflows/ci-cache.yml').jobs
     const desktop = (step: Step) => step.uses === './.github/actions/setup-linux-tools' && step.with?.profile === 'desktop'

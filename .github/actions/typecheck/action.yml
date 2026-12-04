@@ -1,0 +1,42 @@
+name: Typecheck with the dev snapshot
+description: Reuse TypeScript build metadata and keep the full typecheck on a cache miss.
+inputs:
+  source-tree:
+    description: Git tree of the checked-out source.
+    required: true
+runs:
+  using: composite
+  steps:
+    - id: paths
+      shell: bash
+      env:
+        CACHE_PREFIX: tsgo-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('pnpm-lock.yaml', 'pnpm-workspace.yaml', '.npmrc', '.node-version', 'tsconfig*.json') }}-
+      run: |
+        echo "prefix=$CACHE_PREFIX" >> "$GITHUB_OUTPUT"
+        echo "file=$RUNNER_TEMP/gugu-typecheck/tsconfig.tsbuildinfo" >> "$GITHUB_OUTPUT"
+    - id: snapshot
+      uses: actions/cache/restore@v4
+      with:
+        path: ${{ steps.paths.outputs.file }}
+        key: ${{ steps.paths.outputs.prefix }}${{ inputs.source-tree }}
+        restore-keys: ${{ (github.event_name != 'push' || github.ref != 'refs/heads/dev') && steps.paths.outputs.prefix || '' }}
+    - name: Run pnpm typecheck
+      shell: bash
+      env:
+        BUILD_INFO: ${{ steps.paths.outputs.file }}
+        SEED: ${{ github.event_name == 'push' && github.ref == 'refs/heads/dev' }}
+      run: |
+        args=()
+        mode=full
+        if [[ "$SEED" == true || -f "$BUILD_INFO" ]]; then
+          mode=incremental
+          mkdir -p "$(dirname "$BUILD_INFO")"
+          args=(--incremental --tsBuildInfoFile "$BUILD_INFO")
+        fi
+        echo "typecheck mode=$mode"
+        /usr/bin/time -f 'typecheck wall_seconds=%e cpu_user_seconds=%U cpu_sys_seconds=%S peak_rss_kib=%M exit=%x' pnpm typecheck "${args[@]}"
+    - if: github.event_name == 'push' && github.ref == 'refs/heads/dev' && steps.snapshot.outputs.cache-hit != 'true'
+      uses: actions/cache/save@v4
+      with:
+        path: ${{ steps.paths.outputs.file }}
+        key: ${{ steps.paths.outputs.prefix }}${{ inputs.source-tree }}
