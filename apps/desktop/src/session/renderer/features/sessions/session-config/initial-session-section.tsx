@@ -17,7 +17,7 @@ import {
 import type { ProviderPermissionModeMap } from '@gugu/session-core/acp/client';
 import type { SessionOptionGroup } from '@gugu/session-core/session-record/contract';
 import { withAutoReviewHint, type ReviewCostSource } from '../acp/auto-review-permission-hint';
-import { customModelAcceptsImages, customModelDefaultEffort, customModelEfforts, customModelRefFromOption, runtimeModelId } from '@gugu/session-core/models/custom-model';
+import { customModelAcceptsImages, customModelDefaultEffort, customModelEfforts, customModelRefFromOption, runtimeModelId, subscriptionModelOptionId, subscriptionModelRefFromOption } from '@gugu/session-core/models/custom-model';
 import { useReplica } from '@/lib/replica';
 import { customModels } from './custom-models';
 import { useAttachmentFileSelection } from '@/hooks/useAttachmentFileSelection';
@@ -601,17 +601,30 @@ function useInitialSessionHarnessCatalog(
   // 在 claude 2.1.229 里根本不被识别（原样透传、窗口回落 200K）。只换下拉不换默认值的话，
   // 界面显示「Not selected」，载荷里却仍旧带着那个死 id 发出去 —— 用户既看不见也改不掉。
   // 目录拿不到时默认就是 null：没有清单就没有模型，交给 harness 用它自己的默认。
-  const resolvedDefaultModel = resolveInitialModel(
-    providerId,
-    effectiveModelsCapability ?? undefined,
-    lastStartedConfiguration
-  );
-  // 同上：来源是 harness 真目录；只有「不说 ACP」那一态才用插件静态表。
+  const codex = providerId === 'codex';
   const modelOptions = harnessCatalogToOptions(
     harnessCatalogState,
-    staticModelsCapability?.modelOptions
+    staticModelsCapability?.modelOptions,
+    providerId,
   );
+  const resolvedDefaultModel = codex
+    ? codexModelDefault(harnessCatalogState, modelOptions, lastStartedConfiguration)
+    : resolveInitialModel(providerId, effectiveModelsCapability ?? undefined, lastStartedConfiguration);
   return { harnessCatalog, harnessCatalogState, modelOptions, staticModelsCapability, resolvedDefaultModel };
+}
+
+function codexModelDefault(
+  state: ReturnType<typeof useHarnessModelCatalog>['state'],
+  options: ReturnType<typeof harnessCatalogToOptions>,
+  lastStarted: Parameters<typeof resolveInitialModel>[2],
+): string | null {
+  const remembered = lastStarted?.provider === 'codex' ? lastStarted.model : null;
+  if (remembered && options?.[remembered]) return remembered;
+  const account = state.subscriptionGroups?.find(group => group.current);
+  if (!account?.models.length) return null;
+  const reported = state.kind === 'ready' ? state.selected : null;
+  const model = account.models.find(model => model.id === reported) ?? account.models[0];
+  return subscriptionModelOptionId(account.connectionId, model.id);
 }
 
 function useInitialSessionCustomSelection({
@@ -660,11 +673,12 @@ function useInitialSessionHarnessLogin({
   // 的恢复路误改到平台。只对活目录 ready 的家问;其余家 modelId 为 null,hook 不发请求、恒 'unknown'。
   // ⚠️ 只取读数:登完之后的作废由抽屉那一行按 provider 前缀做(#6100),❌ 别在这里再留一把
   //    没人调的 refresh —— 上一版留着它,是因为登录终端曾经就在本文件里弹。
-  const harnessDefaultCredential =
-    useHarnessModelCredential(
-      providerId,
-      harnessCatalogState.kind === 'ready' ? resolvedDefaultModel : null
-    );
+  const scopedCodexModel = providerId === 'codex' && subscriptionModelRefFromOption(resolvedDefaultModel);
+  const nativeCredential = useHarnessModelCredential(
+    providerId,
+    harnessCatalogState.kind === 'ready' && !scopedCodexModel ? resolvedDefaultModel : null,
+  );
+  const harnessDefaultCredential = scopedCodexModel ? 'credentialed' : nativeCredential;
   /**
    * 这家是不是**强制登录**（spec: harness-vendor-account）—— 两个信号缺一不可，各管一半：
    *  · `vendorAccount === 'required'` 是**关于这家的固定事实**（给足三方 key 也跑不起来），
@@ -1640,8 +1654,9 @@ export function useInitialSessionState(
   const { harnessDefaultCredential, signInTarget, legLoginGate, needsVendorLogin } = useInitialSessionHarnessLogin({
     providerId, sessionpageSurface, capabilities, agents, harnessCatalogState, resolvedDefaultModel,
   });
+  const defaultCredential = providerId === 'codex' && !resolvedDefaultModel ? 'uncredentialed' : harnessDefaultCredential;
   const platformModel = initialSessionPlatformSelection({
-    needsVendorLogin, harnessCatalogState, harnessDefaultCredential, customSelection,
+    needsVendorLogin, harnessCatalogState, harnessDefaultCredential: defaultCredential, customSelection,
     platformCatalog, providerId, platformModelOverrides, lastStartedConfiguration,
   });
   // Named once the list is read (the provider is chosen only then, `providerKnown`); a retired agent keeps its id.

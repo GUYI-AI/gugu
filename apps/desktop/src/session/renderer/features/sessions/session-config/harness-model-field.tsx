@@ -40,15 +40,17 @@ export function harnessCatalogToOptions(
    * 到」，退回静态表就是列一张用户跑不了的模型 —— 实测 `claude-opus-4-8` 在 claude 2.1.229
    * 里根本不被识别、窗口回落 200K，正是这个 PR 要消灭的东西。
    */
-  staticFallback?: Record<string, ComposerModelOption> | null
+  staticFallback?: Record<string, ComposerModelOption> | null,
+  providerId?: string | null,
 ): Record<string, ComposerModelOption> | null {
-  if (state.kind === 'unsupported' && !state.subscriptionGroups?.length) return staticFallback ?? null;
-  const native = state.kind === 'ready' && !state.subscriptionGroups?.some(group => group.current)
+  const fallback = providerId === 'codex' ? null : staticFallback;
+  if (state.kind === 'unsupported' && !state.subscriptionGroups?.length) return fallback ?? null;
+  const native = providerId !== 'codex' && state.kind === 'ready' && !state.subscriptionGroups?.some(group => group.current)
     ? Object.fromEntries(state.models.map(model => [model.id, {
         name: model.name,
         ...(model.description ? { description: model.description } : {}),
       }]))
-    : state.kind === 'unsupported' ? staticFallback : null;
+    : state.kind === 'unsupported' ? fallback : null;
   const accounts = Object.fromEntries((state.subscriptionGroups ?? []).flatMap(group =>
     group.models.map(model => [subscriptionModelOptionId(group.connectionId, model.id), {
       name: model.name,

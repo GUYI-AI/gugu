@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { subscriptionModelOptionId } from '@gugu/session-core/models/custom-model'
 import type { LiveSettingCapability } from '@gugu/session-core/agents/plugins'
 import type { SessionOptionGroup, SessionpageSessionCreateModels } from '@gugu/session-core/session-record/contract'
 import type { SessionModelMenu } from '@main/core/session-timeline/session-model-menu'
@@ -87,11 +88,12 @@ describe('#6845 手机会话胶囊的模型那一档 = 桌面会话菜单', () =
 })
 
 describe('#6845 新建面(手机新建会话、无宿主 web 新建 Agent)与桌面同一份装配', () => {
+  const subscribedTerra = subscriptionModelOptionId('personal', ownTerra.id)
   const models: SessionpageSessionCreateModels = {
     harness: 'codex',
     transport: 'acp',
     models: [
-      { ...ownTerra, source: 'harness' },
+      { ...ownTerra, id: subscribedTerra, description: 'Personal', source: 'harness' },
       { id: 'platform:gpt-5.6-terra', name: 'GPT-5.6 Terra', source: 'gugu', credit_multiplier: 0.5 },
     ],
     selected: null,
@@ -104,13 +106,13 @@ describe('#6845 新建面(手机新建会话、无宿主 web 新建 Agent)与桌
 
   it('两条同名只差一个连字符的模型:行的第二行与收起时的名字分得开', () => {
     const options = createModelOptions(models, 'Codex')
-    expect(options['gpt-5.6-terra']).toMatchObject({ name: 'GPT-5.6-Terra', groupLabel: composerTierLabel('own', 'Codex') })
+    expect(options[subscribedTerra]).toMatchObject({ name: 'GPT-5.6-Terra', groupLabel: 'Personal', tag: 'ChatGPT' })
     expect(options['platform:gpt-5.6-terra']).toMatchObject({
       name: 'GPT-5.6 Terra',
       description: rate('×0.5'),
       groupLabel: composerTierLabel('platform', 'Codex'),
     })
-    expect(createModelName(models, 'gpt-5.6-terra')).toBe('GPT-5.6-Terra')
+    expect(createModelName(models, subscribedTerra)).toBe('GPT-5.6-Terra')
     expect(createModelName(models, 'platform:gpt-5.6-terra')).toBe(gugu('GPT-5.6 Terra'))
     expect(createModelName(models, 'gone')).toBeNull()
   })
@@ -125,7 +127,7 @@ describe('#6845 新建面(手机新建会话、无宿主 web 新建 Agent)与桌
         { id: 'platform:grok-4.5', name: 'Grok 4.5', source: 'gugu', hidden: true },
       ],
     }, 'Codex')
-    expect(Object.keys(options)).toEqual(['platform:gpt-5.6-terra', 'gpt-5.6-terra'])
+    expect(Object.keys(options)).toEqual(['platform:gpt-5.6-terra', subscribedTerra])
   })
 })
 
@@ -213,12 +215,11 @@ describe('gd#2054 Settings owns managed native API models', () => {
     }
   })
 
-  it('without a channel record a running native model stays selectable and retains its name', () => {
+  it('keeps the running model name but hides native rows without an attributed connection', () => {
     const view = sessionModelView({ ...menu, customModels: [] }, native)
     const current = view.groups.flatMap(group => group.items).find(item => item.id === view.selectedId)
-    expect(current).toMatchObject({ id: 'extra', name: 'Running native model' })
-    expect(current?.hiddenFromPicker).not.toBe(true)
-    expect(view.plan('kept')).toMatchObject({ kind: 'hot', wireValue: 'kept' })
+    expect(current).toMatchObject({ id: 'extra', name: 'Running native model', hiddenFromPicker: true })
+    expect(view.groups.flatMap(group => group.items).some(item => item.id === 'kept')).toBe(false)
   })
 
   it('two saved configurations with the same model ID remain distinct choices', () => {
