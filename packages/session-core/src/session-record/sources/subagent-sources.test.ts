@@ -167,3 +167,21 @@ it('retries a missing live child and recreates the source if the recovered recor
   combined.stop();
   expect(replacement.source.stop).toHaveBeenCalledOnce();
 });
+
+it('opens a session whose record names a child with no record of its own, and marks that child disconnected', async () => {
+  // A long record launched subagents whose files are gone: the session still opens, only that child says so.
+  const root = recordSource('root', async sink => sink.onEntries([launch('gone'), launch('kept')]));
+  const gone = recordSource('gone', async () => { throw new Error('fixture record absent'); });
+  const kept = recordSource('kept', async sink => sink.onEntries([message('kept:reply')]));
+  const combined = withSubagentSources(root.source, id => id === 'gone' ? gone.source : kept.source, () => root.source);
+  const seen: RecordEntry[] = [];
+  await combined.start({ onReset: vi.fn(), onEntries: entries => seen.push(...entries) });
+
+  expect(seen).toMatchObject([
+    { key: 'launch:gone' }, { key: 'launch:kept' },
+    { key: 'native-child-error:gone', event: { kind: 'subagent_update', subagentSessionId: 'gone', status: 'disconnected', summary: 'Error: fixture record absent' } },
+    { key: 'kept:reply', event: { kind: 'subagent_stream', subagentSessionId: 'kept' } },
+  ]);
+  await expect(combined.catchUp?.()).resolves.toBeUndefined();
+  combined.stop();
+});
