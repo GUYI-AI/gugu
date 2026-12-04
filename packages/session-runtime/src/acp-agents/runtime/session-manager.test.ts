@@ -140,6 +140,37 @@ function startupSettingsHarness() {
   return h;
 }
 
+describe('a depth option filed outside thought_level', () => {
+  // agy 1.5 reports its thinking depth as its own option (`thinking_level`) apart from the model; a provider that does
+  // not file it under `thought_level` declares its id, and the live session treats that option as the effort axis.
+  function depthConfig(level: string): SessionConfigOption[] {
+    return [{
+      id: 'thinking_level', name: 'Thinking level', category: 'model_config', type: 'select', currentValue: level,
+      options: ['low', 'medium', 'high', 'xhigh'].map((value) => ({ value, name: value })),
+    } as unknown as SessionConfigOption];
+  }
+
+  it('shows the declared depth option as the effort levels and switches it through set_config_option', async () => {
+    const effort: LiveSettingsCapability['effort'] = {
+      channel: 'acp-config-option', ack: 'ack-read-back', busy: 'reject', reloadRequired: false, recovery: 'none',
+      configId: 'thinking_level',
+    };
+    const h = makeAcpHarness({ liveSettings: { effort } });
+    h.agent.newSession.mockResolvedValueOnce({ sessionId: 'depth-session', configOptions: depthConfig('medium') });
+    h.agent.setSessionConfigOption.mockImplementation(async ({ value }) => ({ configOptions: depthConfig(value) }));
+    const rt = new AcpRuntime(h.deps);
+
+    await rt.startSession(makeStartInput({ sessionId: 'depth' }));
+    // `ack-read-back`: `applied` with the effective level is only reported when the returned options are read as the effort axis.
+    await expect(rt.setModelOption('depth', 'effort', 'high')).resolves.toMatchObject({ success: true, data: { status: 'applied', effectiveValue: 'high' } });
+    await expect(rt.setModelOption('depth', 'effort', 'low')).resolves.toMatchObject({ success: true, data: { status: 'applied', effectiveValue: 'low' } });
+    expect(h.agent.setSessionConfigOption.mock.calls.map(([request]) => request)).toEqual([
+      { sessionId: 'depth-session', configId: 'thinking_level', value: 'high' },
+      { sessionId: 'depth-session', configId: 'thinking_level', value: 'low' },
+    ]);
+  });
+});
+
 describe('startup effort and Fast', () => {
   it('applies choices made during session creation before sending the first queued prompt', async () => {
     const h = startupSettingsHarness();

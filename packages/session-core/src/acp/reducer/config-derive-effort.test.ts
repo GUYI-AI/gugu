@@ -1,0 +1,26 @@
+import type { SessionConfigOption } from '@agentclientprotocol/sdk';
+import { describe, expect, it } from 'vitest';
+import { deriveConfigGroups, withDeclaredEffortCategory } from './config-derive';
+
+const depth = (category: string, id = 'thinking_level') => ({
+  id, name: 'Thinking level', category, type: 'select', currentValue: 'high',
+  options: [{ value: 'low', name: 'Low' }, { value: 'high', name: 'High' }],
+}) as unknown as SessionConfigOption;
+
+describe('the depth option, however a provider files it', () => {
+  it('is the effort axis under thought_level, thinking_level, or a declared id in another category', () => {
+    for (const option of [depth('thought_level'), depth('thinking_level')]) {
+      expect(deriveConfigGroups(withDeclaredEffortCategory([option], undefined)).efforts).toMatchObject({ configId: 'thinking_level', selected: 'high' });
+    }
+    const declared = withDeclaredEffortCategory([depth('model_config')], 'thinking_level');
+    expect(deriveConfigGroups(declared).efforts).toMatchObject({ configId: 'thinking_level', available: [{ id: 'low' }, { id: 'high' }] });
+  });
+
+  it('leaves other model_config options alone (Fast stays Fast)', () => {
+    const fast = { id: 'fast', name: 'Fast', category: 'model_config', type: 'select', currentValue: 'off',
+      options: [{ value: 'on', name: 'On' }, { value: 'off', name: 'Off' }] } as unknown as SessionConfigOption;
+    const groups = deriveConfigGroups(withDeclaredEffortCategory([fast], 'thinking_level'));
+    expect(groups.efforts).toBeNull();
+    expect(groups.fastMode).toMatchObject({ configId: 'fast' });
+  });
+});

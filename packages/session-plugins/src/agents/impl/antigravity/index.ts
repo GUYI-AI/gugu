@@ -212,6 +212,10 @@ const plugin = definePlugin(
         },
         effort: {
           channel: 'acp-config-option',
+          // The depth option's id, so the catalog and the live session find it under whatever category agy files it
+          // (inferred from agy 1.5.24's sessionconfig code: `ResolveThoughtLevelSelection`, "Thinking level %q is not
+          // offered for model %q"; not yet read from a signed-in session).
+          configId: 'thinking_level',
           ack: 'ack-read-back',
           busy: 'reject',
           reloadRequired: false,
