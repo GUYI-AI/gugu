@@ -140,6 +140,11 @@ export const widthProbeClass = style({
   pointerEvents: 'none',
 });
 
+/** The rows' own parent: no box, so each row is still placed against the canvas. */
+export const rowsLayer = style({
+  display: 'contents',
+});
+
 /** Per-unit row wrapper — translates each row to its virtualizer Y position. */
 export const unitRowWrapper = style({
   position: 'absolute',
