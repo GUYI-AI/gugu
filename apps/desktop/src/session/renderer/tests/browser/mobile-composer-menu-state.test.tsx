@@ -97,7 +97,7 @@ it.each(['light', 'dark'] as const)('%s: the shared menu reflects open state and
 it('the real room Topics and Agents entries both expose and reset their own expanded state', async () => {
   await mount(<Room />)
   await until('room menu mounted', () => !!harness?.container.querySelector('[data-testid="phone-room-topics"]'))
-  for (const [id, title] of [['phone-room-topics', '话题'], ['phone-room-agents', 'Agent']] as const) {
+  for (const [id, title] of [['phone-room-topics', '话题'], ['phone-room-agents', '智能体']] as const) {
     direction(id, false)
     await expect.element(page.getByTestId(id)).toHaveTextContent(title)
     await page.getByTestId(id).click(); direction(id, true)
