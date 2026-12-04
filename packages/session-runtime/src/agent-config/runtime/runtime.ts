@@ -203,6 +203,14 @@ export class AgentConfigRuntime {
     }
     const reading: SubscriptionUsageReading = result.success ? result.data
       : { kind: 'unavailable', reason: 'error', message: hostErrorMessage(result.error), readAt: Date.now() };
+    // One line per read, for every provider: which account, and what came back (windows, or why none).
+    this.deps.logger.info('AgentConfigRuntime: subscription usage read', {
+      providerId,
+      connectionId: runContext.connectionId ?? 'native',
+      ...(reading.kind === 'windows'
+        ? { windows: reading.windows.length }
+        : { windows: 0, reason: reading.reason, ...(reading.message ? { message: reading.message } : {}) }),
+    });
     const kept = keptAfterRefreshError(reading, this.lastUsage.get(usageKey)?.reading);
     if (kept) return ok(mark(kept));
     this.lastUsage.set(usageKey, { reading, fetchedAt: reading.kind === 'windows' ? Date.now() : undefined });
