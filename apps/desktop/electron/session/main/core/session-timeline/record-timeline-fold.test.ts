@@ -8,7 +8,7 @@ import { createStandInTimeline } from './stand-in-timeline';
 
 const state = vi.hoisted(() => ({
   fold: vi.fn(), source: vi.fn(), open: vi.fn(), drainIndex: vi.fn(async (_id: string) => {}),
-  deleted: new Set<string>(), userData: '/display',
+  deleted: new Set<string>(), archived: new Set<string>(), userData: '/display',
 }));
 vi.mock('electron', () => ({ app: { getPath: () => state.userData } }));
 vi.mock('@main/db/client', () => ({ sqlite: { name: '/host.db' } }));
@@ -19,7 +19,8 @@ vi.mock('@main/lib/logger', () => ({ log: { warn: vi.fn() } }));
 vi.mock('./display-timeline', () => ({ openDisplayTimeline: state.open }));
 vi.mock('./fold-client', () => ({ createFoldClient: () => ({ fold: state.fold }) }));
 vi.mock('./session-rows', () => ({
-  readSessionRow: (id: string) => state.deleted.has(id) ? undefined : { id, runtime: 'acp' },
+  readSessionRow: (id: string) => state.deleted.has(id) ? undefined
+    : { id, runtime: 'acp', archivedAt: state.archived.has(id) ? '2026-12-04T00:00:00.000Z' : null },
   remoteAnswerFor: () => false,
 }));
 vi.mock('../session-index/session-index', () => ({ waitForSessionIndexDisplayReaders: state.drainIndex }));
@@ -29,7 +30,8 @@ vi.mock('@gugu/session-core/session-record', async importOriginal => ({
   createSessionRecordSource: state.source, readRecordImage: vi.fn(),
 }));
 
-import { dropSessionDisplay, prepareSessionDisplayForIndex, resetSessionDisplayWriters, timelineFactory } from './record-timeline';
+import { dropArchivedSessionDisplay, dropSessionDisplay, prepareSessionDisplayForIndex, resetSessionDisplayWriters,
+  timelineFactory } from './record-timeline';
 
 const locator = { harness: 'claude' as const, providerSessionId: 'record', roots: [] };
 const head: DisplayHead = {
@@ -299,5 +301,40 @@ it('rejects a pre-reset open in the middle of preparation before leasing the new
     prepared.resolve(head);
     await Promise.allSettled([prior, next, rejected]);
     await resetSessionDisplayWriters();
+  }
+});
+
+it('drops an archived session\'s display once nobody reads it, and keeps an unarchived one', async () => {
+  const sessionId = 'archived';
+  const root = await mkdtemp(join(tmpdir(), 'gugu-archived-display-'));
+  const directory = join(root, 'session-display', sessionId);
+  const legacy = join(root, 'session-timeline-archive', `${sessionId}.json`);
+  const timeline = createStandInTimeline({ sessionId, firstMessage: null, createdAt: null, recordAvailable: () => false });
+  const close = vi.fn(async () => timeline.dispose());
+  state.userData = root;
+  state.fold.mockClear().mockResolvedValueOnce(head);
+  state.open.mockResolvedValueOnce({ timeline, store: {}, close });
+  try {
+    await mkdir(directory, { recursive: true });
+    await writeFile(join(directory, 'directory.sqlite'), 'display');
+    await mkdir(join(root, 'session-timeline-archive'), { recursive: true });
+    await writeFile(legacy, '{}');
+    await expect(dropArchivedSessionDisplay(sessionId)).resolves.toBe(false);
+    await expect(access(directory)).resolves.toBeUndefined();
+
+    const view = await timelineFactory!({ conversationId: sessionId, locator });
+    state.archived.add(sessionId);
+    await expect(dropArchivedSessionDisplay(sessionId)).resolves.toBe(false);
+    await expect(access(directory)).resolves.toBeUndefined();
+
+    view.dispose();
+    await vi.waitFor(() => expect(close).toHaveBeenCalledOnce());
+    await vi.waitFor(() => expect(access(directory)).rejects.toMatchObject({ code: 'ENOENT' }));
+    await expect(access(legacy)).rejects.toMatchObject({ code: 'ENOENT' });
+  } finally {
+    await resetSessionDisplayWriters();
+    state.archived.delete(sessionId);
+    state.userData = '/display';
+    await rm(root, { recursive: true, force: true });
   }
 });

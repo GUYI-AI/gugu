@@ -50,5 +50,8 @@ export async function recoverInterruptedSessionHostWork() {
   // An unknown dispatch outcome is terminal. Replaying it could send the message twice.
   sessionBootTasks.runSync('dispatch-sweep', '', claimInterruptedDispatches)
   sessionBootTasks.runSync('deferred-sweep', '', claimInterruptedDeferredMessages)
+  // Archived sessions keep no display; this host owns the directory, so drop what earlier archives left behind.
+  void sessionBootTasks.run('archived-display-sweep', '', async () =>
+    (await import('@main/core/session-timeline/archived-display-sweep')).sweepArchivedSessionDisplays())
   return { updateInterrupted, lastExit, presenceReconciliation }
 }
