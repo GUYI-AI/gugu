@@ -10,6 +10,8 @@ import {
   withValidation,
   type ContractClient,
 } from '@gugu/session-wire/api';
+import { agentConfigListSchema } from '@gugu/session-core/workspace-server/agent-config';
+import { ReplicaState } from '@gugu/session-wire';
 import { lazyWorker, type WorkerHandle } from '@gugu/session-wire/worker';
 import { join } from 'node:path';
 import { app } from 'electron';
@@ -152,6 +154,18 @@ export async function getAgentConfigRuntimeClient(): Promise<AgentConfigRuntimeC
   return withHostResolvedCli((await getAgentConfigRuntimeHandle()).client);
 }
 
+/** Read the worker's published status without launching an auth probe. */
+export async function readPublishedAgentConfig(providerId: string) {
+  const client = await getAgentConfigRuntimeClient();
+  const agents = new ReplicaState(client.agents.state(undefined, 'list'), { schema: agentConfigListSchema });
+  try {
+    await agents.ready;
+    return agents.current()[providerId];
+  } finally {
+    agents.dispose();
+  }
+}
+
 /** The account row's sign-in reading (the CLI and config root a session runs); `null` when the worker cannot read it. */
 export async function readAgentAuthStatus(providerId: string, connectionId?: string): Promise<AgentAuthStatus | null> {
   const result = await (await getAgentConfigRuntimeClient()).refreshAuthStatus({ providerId, connectionId });
@@ -178,6 +192,10 @@ export async function markAgentAuthExpired(providerId: string, sessionId?: strin
   const handle = await getAgentConfigRuntimeHandle();
   const result = await handle.client.markAuthExpired({ providerId, connectionId });
   if (!result.success) throw new Error(`markAuthExpired: ${JSON.stringify(result.error)}`);
+  if (providerId === 'codex' && connectionId) {
+    const { clearCodexSubscriptionModelCatalog } = await import('@main/core/agents/harness-model-catalog');
+    await clearCodexSubscriptionModelCatalog(connectionId);
+  }
 }
 
 export async function clearAgentAuthExpired(providerId: string, sessionId?: string): Promise<void> {
@@ -261,7 +279,10 @@ export function withHostResolvedCli(
         if (!cancelled.success) throw new Error('Could not stop the Codex sign-in before removing the connection');
       }
       await removeHarnessConnection(input.providerId, input.connectionId, { nativeEnv });
-      if (input.providerId !== 'codex') {
+      if (input.providerId === 'codex') {
+        const { clearCodexSubscriptionModelCatalog } = await import('@main/core/agents/harness-model-catalog');
+        await clearCodexSubscriptionModelCatalog(input.connectionId);
+      } else {
         const cancelled = await client.cancelLogin(connectionSignIn(input));
         if (!cancelled.success) throw new Error('Connection removed, but its sign-in process could not be cancelled');
       }
