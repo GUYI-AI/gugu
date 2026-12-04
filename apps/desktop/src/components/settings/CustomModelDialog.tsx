@@ -31,6 +31,7 @@ import { connectionProbeMessageKey } from '@renderer/features/settings/subscript
 import { customModelEffortCatalog, customModels } from '@renderer/features/sessions/session-config/custom-models';
 import { modelProviderIcon } from '@renderer/features/sessions/session-config/model-provider-icon';
 import { AccountMark } from './AccountMark';
+import { signInAccount } from './sign-in-accounts';
 import { useAgents } from '@renderer/lib/stores/use-agents';
 import { retryOf, useReplica, valueOf } from '@/lib/replica';
 import { SubscriptionConnections } from '@renderer/features/settings/subscriptions/SubscriptionConnections';
@@ -75,12 +76,11 @@ function advancedOf(entry: CustomModelEntry | undefined, routes: readonly Custom
 
 const CUSTOM_PROVIDER = 'custom';
 const defaultEndpoints = (): CustomModelMeta['endpoints'] => [{ protocol: 'openai-chat-completions', baseUrl: '' }];
-/** The accounts a person signs in to, in the order the sign-in dialog offers them: product and maker. */
+/** The accounts a person signs in to, in the order the sign-in dialog offers them; names and marks are `signInAccount`'s. */
 const ACCOUNT_PRESETS = [
-  { id: 'chatgpt-subscription', agent: 'codex', label: 'customModels.codexAccount', product: 'ChatGPT', maker: 'OpenAI' },
-  { id: 'claude-subscription', agent: 'claude', label: 'customModels.claudeAccount', product: 'Claude', maker: 'Anthropic' },
-  // Gemini signs in through Antigravity, Google's agent.
-  { id: 'antigravity-subscription', agent: 'antigravity', label: null, product: 'Gemini', maker: 'Google' },
+  { id: 'chatgpt-subscription', agent: 'codex', label: 'customModels.codexAccount' },
+  { id: 'claude-subscription', agent: 'claude', label: 'customModels.claudeAccount' },
+  { id: 'antigravity-subscription', agent: 'antigravity', label: null },
 ] as const;
 
 type ConnectionTest = { kind: 'idle' } | { kind: 'testing' } | { kind: 'ok' } | { kind: 'failed'; message: string };
@@ -800,8 +800,8 @@ export function CustomModelDialog({ machine, connection, modelId, group = provid
       {ACCOUNT_PRESETS.map(choice => <Button key={choice.id} type="button" variant="outline" className="gg-plan-choice" data-testid={`subscription-plan-${choice.agent}`}
         onClick={() => { chooseProvider(choice.id); setSigningIn(true); }}>
         <AccountMark agent={choice.agent} />
-        <span className="gg-plan-choice-product">{choice.product}</span>
-        <span className="gg-plan-choice-maker">{choice.maker}<ChevronRightIcon aria-hidden="true" className="size-4" /></span>
+        <span className="gg-plan-choice-product">{signInAccount(choice.agent).product}</span>
+        <span className="gg-plan-choice-maker">{signInAccount(choice.agent).maker}<ChevronRightIcon aria-hidden="true" className="size-4" /></span>
       </Button>)}
     </div>;
   }

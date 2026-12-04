@@ -1,17 +1,10 @@
 import { modelProviderIcon } from '@renderer/features/sessions/session-config/model-provider-icon';
+import { signInAccount } from './sign-in-accounts';
 
-/** The maker's mark for each account a person signs in to: the sign-in rows and the Subscriptions groups show the same one. */
-const MARKS: Record<string, { mark: string; maker: string }> = {
-  codex: { mark: 'openai', maker: 'OpenAI' },
-  claude: { mark: 'claude', maker: 'Anthropic' },
-  // Gemini signs in through Antigravity.
-  antigravity: { mark: 'gemini', maker: 'Google' },
-};
-
+/** The maker's mark for an account a person signs in to (see `signInAccount`). */
 export function AccountMark({ agent }: { agent: string }) {
-  const entry = MARKS[agent];
-  if (!entry) throw new Error(`No account mark for ${agent}`);
+  const { mark, maker } = signInAccount(agent);
   return <span className="gg-account-mark" aria-hidden="true">
-    {modelProviderIcon({ id: entry.mark, name: entry.maker, iconKey: entry.mark })}
+    {modelProviderIcon({ id: mark, name: maker, iconKey: mark })}
   </span>;
 }

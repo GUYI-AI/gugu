@@ -38,19 +38,19 @@ function gate(tests: string, overrides: Record<string, string> = {}, full = test
 describe('documentation/mobile filtering with immutable Mac calls', () => {
   it('keeps the Mac calls unconditional with exact pins and original changes inputs', () => {
     for (const [id, key, input, sha] of [
-      ['session-db', 'db', 'tests-required', 'e7f50ed97393ab4dfe1a301db41721fab724bab0'],
-      ['desktop-build-mac', 'desktop-mac', 'build-required', 'c3c0241add0e9d42d18829988648935f6b2a0fac'],
+      ['session-db', 'db', 'tests-required', 'f74aa0fde6aa81373cfe06c2ba3715551c7e589e'],
+      ['desktop-build-mac', 'desktop-mac', 'build-required', '5aa32f9132b75f7631a863b3ebcf743f49890433'],
     ]) {
       expect(ci.jobs[id].if).toBeUndefined()
       expect(ci.jobs[id].uses).toBe(`GUYI-AI/gugu/.github/workflows/${id === 'session-db' ? 'ci-mac-session' : 'ci-mac-build'}.yml@${sha}`)
       expect(ci.jobs[id].with[input]).toBe(`\${{ needs.changes.outputs.${key} }}`)
     }
     expect(ci.jobs['unit-mac'].if).toBeUndefined()
-    expect(ci.jobs['unit-mac'].uses).toBe('GUYI-AI/gugu/.github/workflows/ci-mac-unit.yml@a6ac9ee4855f8586366ef5282c817b36ef4153de')
+    expect(ci.jobs['unit-mac'].uses).toBe('GUYI-AI/gugu/.github/workflows/ci-mac-unit.yml@8dd24ba41dec532b8cbd4c0e1ffd8f53600305f2')
     expect(ci.jobs['unit-mac'].with).toEqual({
       'tests-required': '${{ needs.changes.outputs.unit-mac }}',
       'policy-required': '${{ needs.changes.outputs.policy-mac }}',
-      'unit-workflow-sha': 'a6ac9ee4855f8586366ef5282c817b36ef4153de',
+      'unit-workflow-sha': '8dd24ba41dec532b8cbd4c0e1ffd8f53600305f2',
     })
     expect(ci.jobs['desktop-build-mac'].with['native-required']).toBe('${{ needs.changes.outputs.native }}')
   })
@@ -83,7 +83,7 @@ describe('documentation/mobile filtering with immutable Mac calls', () => {
       expect.stringContaining('--project session-main-db --project session-migrations --project tooling'),
       expect.stringContaining('--project gugu --project session-main --project session-packages'),
     ])
-    expect(session.steps.slice(5).map((step: { if?: string }) => step.if))
+    expect(session.steps.slice(7).map((step: { if?: string }) => step.if))
       .toEqual(Array(6).fill("github.event_name == 'workflow_dispatch'"))
     const browserSkipped = Object.fromEntries(browserJobs.map(id => [id, 'skipped']))
     expect(gate('true', browserSkipped)).toBe(0)
@@ -98,7 +98,7 @@ describe('documentation/mobile filtering with immutable Mac calls', () => {
     expect(mac.policy.if).toBe(mac.route.if)
     expect(mac.unit.if).toBe("${{ inputs.tests-required == 'true' }}")
     expect(mac.policy.needs).toBe('route')
-    expect(mac.policy.steps[0].with).toEqual({ 'fetch-depth': 2, 'persist-credentials': false })
+    expect(mac.policy.steps[0].with).toEqual({ 'fetch-depth': 2, clean: "${{ runner.environment != 'self-hosted' }}", 'persist-credentials': false })
     expect(mac.policy.steps[1]).toEqual(mac.unit.steps[2])
     expect(ci.jobs.policy.if).toBe("needs.changes.outputs.policy-hosted == 'true'")
     const hosted = ci.jobs.policy.steps.slice(3)
