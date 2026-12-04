@@ -2,7 +2,6 @@ import { chatModel, customModelOptionId, matchCustomModel, numberSharedLabels, t
 import type { ComposerModelOption } from '@gugu/session-ui/react/components';
 import type { AgentPayload } from '@shared/core/agents/agent-payload';
 import type { useSessionMessages } from '@renderer/localization/use-session-messages';
-import { translateSessionMessage } from '@renderer/localization/locale-store';
 import { providerPresets, subscriptionPlans, type ProviderPreset } from '@gugu/session-core/models/provider-presets';
 import type { SubscriptionPlanReading } from '@gugu/session-core/agents/plugins';
 import { vendorName } from '@/i18n/vendorName';
@@ -34,9 +33,7 @@ export function ownModelTag(agentId: string | null | undefined, signIn: OwnSignI
   const plan = agentId ? subscriptionPlans[agentId] : undefined;
   if (!plan) return undefined;
   const reading = signIn.plan ?? undefined;
-  if (reading?.payer === 'custom-endpoint') {
-    return vendorTag(reading.endpoint) ?? (agentId === 'codex' ? translateSessionMessage('composer.ownModelSource') : undefined);
-  }
+  if (reading?.payer === 'custom-endpoint') return vendorTag(reading.endpoint);
   if (reading?.payer === 'api-key' || (reading?.payer !== 'subscription' && signIn.credentialKind === 'api-key')) {
     return vendorTag(providerPresets.find(({ id }) => id === plan.apiPreset)?.endpoints[0]?.baseUrl);
   }
