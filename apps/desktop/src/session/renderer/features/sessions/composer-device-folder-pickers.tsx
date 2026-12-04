@@ -217,7 +217,7 @@ export function ComposerFolderPicker({ deviceId, folders, choice, lastUsed, last
  */
 export function useComposerFolderBrowse(
   open: (machine: string | null, path: string) => Promise<Omit<ComposerFolder, 'deviceId'>>,
-  onPicked: (folder: ComposerFolder) => void,
+  onPicked: (folder: ComposerFolder) => void | Promise<void>,
 ) {
   const { translate } = useSessionMessages();
   const [browsing, setBrowsing] = useState(false);
@@ -237,7 +237,7 @@ export function useComposerFolderBrowse(
         : await rpc.app.openSelectDirectoryDialog({ title: translate('groupAgent.otherFolder'), message: translate('groupAgent.chooseFolder') }));
       if (!path) return;
       const folder = await open(machine, path);
-      onPicked({ ...folder, path, deviceId: machine ?? localDeviceId });
+      await onPicked({ ...folder, path, deviceId: machine ?? localDeviceId });
     } catch (error) {
       log.warn('[composer] folder selection failed', { error });
       setFailed(true);

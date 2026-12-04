@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useMutation } from '@tanstack/react-query';
 import { observer } from 'mobx-react-lite';
 import { queryClient, refreshFailure, useReplica, valueOf } from '@/lib/replica';
-import { myMounts, mountsOf } from '@/lib/groups/groupMounts';
+import { mountFolder, myMounts, mountsOf } from '@/lib/groups/groupMounts';
 import { useThisDeviceId } from '@/store/thisDevice';
 import { focusSessionComposer } from '@renderer/features/sidebar/session-keyboard-nav';
 import { machineLibraryHost } from '@renderer/features/library/library-host';
@@ -61,7 +61,20 @@ function useAgentFolderChoice({ memoryKey, chatId, required = false, initial }: 
   const missing = !required && !selection && Boolean(remembered && !ownedIds.includes(remembered.deviceId));
   const deviceId = selection ? selection.deviceId : required ? defaultPlace?.deviceId ?? localDeviceId : preferredDevice;
   const remote = deviceId && deviceId !== localDeviceId ? deviceId : null;
-  const browse = useComposerFolderBrowse(openFolder, (picked) => setSelection({ deviceId: picked.deviceId, folder: picked }));
+  const [mountFailed, setMountFailed] = useState(false);
+  const browse = useComposerFolderBrowse(openFolder, async (picked) => {
+    setMountFailed(false);
+    // In a group the agent works only in the group's folders (owner 12-04): another folder becomes one before it is chosen.
+    if (required && chatId && !mounts.some((mount) => sameFolder(mount, picked))) {
+      try {
+        await mountFolder({ chatId, deviceId: picked.deviceId, path: picked.path });
+      } catch (error) {
+        setMountFailed(true);
+        throw error;
+      }
+    }
+    setSelection({ deviceId: picked.deviceId, folder: picked });
+  });
   const path = !selection && !waiting && !readFailed && !missing ? defaultPlace?.path : undefined;
   const connecting = Boolean(required && path && remote && remoteHostsStore.connectionState(remote) === 'connecting');
   // Opening can create the workspace. Execute that command once for the chosen host/path.
@@ -100,11 +113,13 @@ function useAgentFolderChoice({ memoryKey, chatId, required = false, initial }: 
     else {
       setSelection({ deviceId, folder: null });
       browse.clearFailed();
+      setMountFailed(false);
     }
   };
   const pickDevice = (nextId: string | null) => {
     setSelection({ deviceId: nextId, folder: null });
     browse.clearFailed();
+    setMountFailed(false);
   };
   return {
     choice,
@@ -134,7 +149,7 @@ function useAgentFolderChoice({ memoryKey, chatId, required = false, initial }: 
       ...(required && choice && { birthFolder: { deviceId: choice.deviceId, path: choice.path } }),
       ...machineComposerProps(context, {
         projectId: target ?? (home.state === 'value' ? home.value : undefined),
-        blockReason: browse.failed || defaultFailed ? translate('groupAgent.folderFailed') : missing ? translate('groupAgent.folderMissing') : homeFailure,
+        blockReason: mountFailed ? translate('groupAgent.folderMountFailed') : browse.failed || defaultFailed ? translate('groupAgent.folderFailed') : missing ? translate('groupAgent.folderMissing') : homeFailure,
         isContextPending: pending,
       }),
     },
