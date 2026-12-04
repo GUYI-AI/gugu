@@ -17,6 +17,7 @@ type DecoderDatabase = InstanceType<typeof Database>;
 export class RecordDiskIndex {
   private readonly db!: DecoderDatabase;
   private readonly work: string;
+  private readonly path: string;
   private spool = false;
   private generation?: string;
   private dirty = false;
@@ -30,7 +31,7 @@ export class RecordDiskIndex {
     mkdirSync(workDir, { recursive: true });
     const work = this.work = mkdtempSync(join(workDir, 'record-index-'));
     try {
-      const path = join(work, 'index.sqlite');
+      const path = this.path = join(work, 'index.sqlite');
       if (generation) {
         if (!file || !/^[0-9a-f-]{36}$/.test(generation)) throw sourceIndexUnavailable();
         copyFileSync(`${file}.${generation}.sqlite`, path, constants.COPYFILE_FICLONE);
@@ -61,7 +62,9 @@ export class RecordDiskIndex {
     this.db.prepare('DELETE FROM checkpoint').run();
     this.db.prepare('INSERT INTO checkpoint VALUES (?)').run(JSON.stringify({ generation, state }));
     this.db.exec('COMMIT');
-    try { this.db.prepare('VACUUM INTO ?').run(temporary); renameSync(temporary, target); }
+    // Committed with no journal, the working file is the complete database: a clone shares its blocks instead of
+    // rewriting every page at each checkpoint.
+    try { copyFileSync(this.path, temporary, constants.COPYFILE_FICLONE); renameSync(temporary, target); }
     finally { this.db.exec('BEGIN'); rmSync(temporary, { force: true }); }
     this.pins?.generation(this.file, generation);
     this.generation = generation; this.dirty = false;
