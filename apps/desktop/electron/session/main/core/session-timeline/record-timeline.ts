@@ -9,6 +9,7 @@ import { log } from '@main/lib/logger';
 import { nativePromptReceipt, promptTurnByNativeId, promptTurnsByReceipt } from '../sessions/native-prompt-receipts';
 import { ptyTurnEnds, recordPtyEngineEnd } from '../sessions/pty-turn-ends';
 import { sessionEngine, sessionProcess } from '../sessions/session-process';
+import { dropTimelineArchive } from './archive-store';
 import { initializeDisplayLease, tryWithDisplayGcLease } from './display-lease';
 import { attachSessionDisplay } from './display-reader';
 import { sessionDisplayDirectory } from './display-store';
@@ -174,6 +175,26 @@ export async function dropSessionDisplay(sessionId: string): Promise<void> {
   while (!(await tryWithDisplayGcLease(session, remove)).acquired) await setTimeout(10);
 }
 
+/**
+ * An archived session keeps no display (owner 12-04): its record stays, and unarchiving folds a new display on the next
+ * open. A display that is open or read right now stays; closing its last reader, or the boot sweep, drops it later.
+ */
+export function dropArchivedSessionDisplay(sessionId: string): Promise<boolean> {
+  return coordinate(sessionId, async () => {
+    if (writers.has(sessionId) || !existingSession(sessionId)?.archivedAt) return false;
+    await dropTimelineArchive(sessionId);
+    const session = { userData: app.getPath('userData'), sessionId };
+    const directory = sessionDisplayDirectory(session.userData, sessionId);
+    try { await stat(directory); }
+    catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return false;
+      throw error;
+    }
+    await initializeDisplayLease(session);
+    return (await tryWithDisplayGcLease(session, () => rm(directory, { recursive: true, force: true }))).acquired;
+  });
+}
+
 function lease(writer: Writer, { onError, settling }: TimelineReader): SessionTimeline {
   const { sessionId } = writer.request;
   if (onError) writer.errors.add(onError);
@@ -187,7 +208,8 @@ function lease(writer: Writer, { onError, settling }: TimelineReader): SessionTi
       if (writer.readers.size || writers.get(sessionId) !== writer) return;
       void coordinate(sessionId, async () => {
         if (!writer.readers.size && writers.get(sessionId) === writer) await stopWriter(writer);
-      }).catch(error => log.warn('sessionTimeline: display close failed', { sessionId, error: String(error) }));
+      }).then(() => dropArchivedSessionDisplay(sessionId))
+        .catch(error => log.warn('sessionTimeline: display close failed', { sessionId, error: String(error) }));
     });
   };
   const timeline = new Proxy(writer.open.timeline, {
