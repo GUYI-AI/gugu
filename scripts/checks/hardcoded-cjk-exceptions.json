@@ -64,6 +64,7 @@
     { "file": "apps/desktop/src/session/shared/extensions/app-runtime-protocol.ts", "class": "D", "reason": "API documentation for App code; the Chinese is an example folder path." },
     { "file": "apps/desktop/src/session/app-runtime/files-entry.ts", "class": "D", "reason": "API error for App code; the Chinese is an example folder path." },
     { "file": "apps/desktop/src/session/shared/core/sessions/session-title-namer.ts", "class": "D", "reason": "Prompt for the title-naming model; lists Chinese request verbs to leave out." },
+    { "file": "apps/desktop/src/lib/voice/transcription-prompt.ts", "class": "D", "reason": "Prompt for the transcription model, sent only when the app is in zh-CN; never shown." },
 
     { "file": "apps/desktop/src/session/shared/preview/preview-link-script.ts", "class": "E", "reason": "Injected script source; the Chinese is script comments." },
     { "file": "apps/desktop/src/session/renderer/features/sample-project/content/zh-CN.ts", "class": "E", "reason": "Chinese sample project content, chosen for the zh-CN locale." },

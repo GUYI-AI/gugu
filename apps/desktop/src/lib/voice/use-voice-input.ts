@@ -8,13 +8,12 @@ import { getRendererSession, observeRendererSession } from '@/lib/sessionPublica
 import { getSessionLocaleSnapshot, translateSessionMessage as translate } from '@renderer/localization/locale-store'
 import { captureMicrophone, type MicrophoneCapture } from './microphone'
 import { openVoiceJournal } from './voice-journal'
+import { SIMPLIFIED_CHINESE_PROMPT } from './transcription-prompt'
 import { RealtimeTranscription, type VoiceFailure, type VoiceState } from './realtime-transcription'
 
 import { type VoiceAccess, createGatewayVoiceAccess } from './voice-access'
 
 type Draft = NonNullable<ReturnType<PromptEditorRef['beginDictation']>>
-/** Without a prompt the model writes Chinese in traditional or simplified characters from one turn to the next. */
-const SIMPLIFIED_CHINESE_PROMPT = '这是一段普通话口述，请用简体中文转写，英文词照原样保留。'
 interface Run { abort: AbortController; draft: Draft; access: VoiceAccess; userId?: string; client?: RealtimeTranscription; microphone?: MicrophoneCapture; finishing?: Promise<boolean>; failed: boolean }
 const IDLE: VoiceState = { recording: false, pending: false, offline: false }
 /** Levels kept for the recording row's wave: a bar is 2px wide and 2px apart, so 600 fill a 2400px row. */
