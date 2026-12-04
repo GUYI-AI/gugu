@@ -57,10 +57,6 @@ vi.mock('./use-machine-create-target', () => ({
   machineComposerProps: (_context: unknown, props: { projectId?: string }) => ({ projectId: props.projectId }),
 }));
 vi.mock('@renderer/features/library/library-host', () => ({ machineLibraryHost: () => ({}) }));
-vi.mock('./implicit-session-home-project', async () => {
-  const { replica } = await import('@/lib/replica');
-  return { implicitSessionHome: replica({ name: 'implicitSessionHome', scope: 'account', read: () => new Promise<string>(() => {}), fresh: Infinity }) };
-});
 vi.mock('@renderer/lib/components/agent-icon', () => ({ AgentIcon: () => null }));
 
 const { SessionDispatchComposer } = await import('./session-dispatch-composer');

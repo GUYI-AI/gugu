@@ -5,6 +5,7 @@ import { createLogger } from './lib/logger'
 import { makeChatClient, makeIdentityClient } from './supabase'
 import type { createAccountAuth } from './foundation/account'
 import { landAgentCardFirstTurn } from './sessionpage/agent-card-first-turn'
+import { privateFolderPlace } from './sessionpage/sessionpage-identity-host'
 import {
   openOwnerDirectChatForAgent,
   provisionSessionpageAgentForSession,
@@ -99,6 +100,8 @@ export function createDesktopSessionTuiHostContext(deps: DesktopSessionTuiContex
 export interface LandChatPageFirstTurnDeps {
   getSessionpageAuth: ReturnType<typeof createAccountAuth>['sessionpageAuth']
   localDeviceId: () => Promise<string | null>
+  /** The folder its private chat gets when it was born outside a chat (`sessionPrivateFolder`). */
+  privateFolderOf: (sessionId: string) => Promise<string | null>
   getLocalDeviceSelfSnapshot: () => Promise<{ label: string } | null>
   envelopeSenderIdentities: (senderUserId: string, accessToken: string | undefined) => Promise<Map<string, GuguIdentity>>
 }
@@ -106,7 +109,7 @@ export interface LandChatPageFirstTurnDeps {
 // Land the first prompt idempotently in chat before startup, then mark it read to prevent redelivery.
 // ACP and PTY both render this temporary envelope; the persisted prompt stays plain text.
 export function createLandChatPageFirstTurn(deps: LandChatPageFirstTurnDeps) {
-  const { getSessionpageAuth, localDeviceId, getLocalDeviceSelfSnapshot, envelopeSenderIdentities } = deps
+  const { getSessionpageAuth, localDeviceId, privateFolderOf, getLocalDeviceSelfSnapshot, envelopeSenderIdentities } = deps
   return async (input: {
     sessionId: string
     guguAgentUserId: string
@@ -139,7 +142,8 @@ export function createLandChatPageFirstTurn(deps: LandChatPageFirstTurnDeps) {
         env: process.env,
       })
     }
-    const chatId = input.knownChatId || await openOwnerDirectChatForAgent(input.guguAgentUserId, auth.accessToken, process.env)
+    const chatId = input.knownChatId || await openOwnerDirectChatForAgent(input.guguAgentUserId, auth.accessToken, process.env,
+      await privateFolderPlace(privateFolderOf, localDeviceId, input.sessionId))
     // The row's own text is rendered later (renderFirstTurn); landing fixes the chat facts it renders with.
     const render: FirstTurnRender = {
       kind: 'envelope',

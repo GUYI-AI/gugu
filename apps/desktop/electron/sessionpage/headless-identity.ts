@@ -47,7 +47,7 @@ import {
 import { SESSIONPAGE_PLATFORM_CATALOG_CHANNEL, sessionpagePlatformGate } from './sessionpage-platform-catalog'
 import { SESSIONPAGE_PLATFORM_RETRY_CHANNEL } from '../../src/session/shared/core/agents/platform-model'
 import { clearPlatformIssueBackoff } from './sessionpage-platform-model'
-import { adoptLegacySessionNames, backfillProjectBirthChats, emdashSessionProvisionInput, emdashSessionpageSessionFacts, emdashBirthGroup, setSessionNamer, setSessionNameOwner } from '../session/main/embedded-boot'
+import { adoptLegacySessionNames, backfillProjectBirthChats, emdashPrivateFolder, emdashSessionProvisionInput, emdashSessionpageSessionFacts, emdashBirthGroup, setSessionNamer, setSessionNameOwner } from '../session/main/embedded-boot'
 import type { HostIpc } from '../session/main/lib/host-ipc'
 import { log } from '../session/main/lib/logger'
 import { createLogger } from '../lib/logger'
@@ -102,6 +102,7 @@ export function wireHeadlessSessionpageIdentity(hostIpc: HostIpc): { dispose(): 
       warn: (message) => log.warn(`[session-host] session-page ${message}`),
     }),
     birthGroupOf: (sessionId) => emdashBirthGroup(sessionId),
+    privateFolderOf: (sessionId) => emdashPrivateFolder(sessionId),
     sessionFacts: (target, options) => emdashSessionProvisionInput(target, options),
     listSessionFacts: () => emdashSessionpageSessionFacts(),
   })
