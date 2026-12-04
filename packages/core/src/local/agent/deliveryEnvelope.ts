@@ -311,6 +311,8 @@ export type DeliveryReadFacts = {
   replyTo: { messageId: string; fromId: string; from: string | null; preview: string } | null
   threadContext: string | null
   messageContext: string | null
+  /** `<group_rules>`:正文为空、只带规则的那条群规则通知(GUYI-AI/gugu-dev#1992);`text: null` = 规则已撤销。 */
+  groupRules: { text: string | null } | null
 }
 
 /** 一条投递。`facts` 为 `null` 的只有 08-25 那种嵌套写法:它没有结构化事实。 */
@@ -411,8 +413,8 @@ export function recoverDeliveryEnvelopes(
 
 /**
  * A delivery as a folded exchange carries it: every fact of its opening tag and which message it answered
- * (`reply_to`, without the preview), with the body cut to `bodyChars` and without the contexts beside it (thread,
- * message, group rules) or the arrival hint. Read back, the facts are the original's except `threadContext`,
+ * (`reply_to`, without the preview) and its group rules (cut like the body), with the body cut to `bodyChars` and without
+ * the contexts beside it (thread, message) or the arrival hint. Read back, the facts are the original's except `threadContext`,
  * `messageContext` and `replyTo.preview`, and the body is the original's opening. For a reader that reads the
  * message again, whole, when the exchange is opened.
  * `null` for anything but the current envelope syntax (retired forms, text that only looks like one): those stay whole.
@@ -436,6 +438,10 @@ export function foldDeliveryEnvelope(text: string, bodyChars: number): string | 
     folded.push([
       envelope.source.slice(0, envelope.openingEnd),
       ...(reply ? [`  ${reply.children.length ? `${reply.source.slice(0, reply.openingEnd - 1)}/>` : reply.source}`] : []),
+      // A group-rules notice has no body: its rules are what it says, so they stay, cut like a body.
+      ...(segment.facts.groupRules ? [segment.facts.groupRules.text === null
+        ? '  <group_rules removed="true"/>'
+        : `  <group_rules><![CDATA[${toCdata(segment.facts.groupRules.text.slice(0, bodyChars))}]]></group_rules>`] : []),
       `<![CDATA[${toCdata(segment.body.slice(0, bodyChars))}]]>`,
       '</gugu_delivery>',
     ].join('\n'))
@@ -539,6 +545,7 @@ function readSegment(envelope: XmlElement): DeliverySegment | null {
         : null,
       threadContext: textOf(childElement(envelope, 'thread_context')) || null,
       messageContext: textOf(childElement(envelope, 'message_context')) || null,
+      groupRules: groupRulesOf(childElement(envelope, 'group_rules')),
     },
   }
 }
@@ -610,6 +617,11 @@ function isElement(node: XmlNode): node is XmlElement {
   return 'name' in node
 }
 
+function groupRulesOf(element: XmlElement | undefined): DeliveryReadFacts['groupRules'] {
+  if (!element) return null
+  return element.attrs.get('removed') === 'true' ? { text: null } : { text: textOf(element) }
+}
+
 function childElement(parent: XmlElement, name: string): XmlElement | undefined {
   return parent.children.find((node): node is XmlElement => isElement(node) && node.name === name)
 }
@@ -641,6 +653,7 @@ function retiredSessionDirectFacts(fields: { from: string | null; fromId: string
     replyTo: null,
     threadContext: null,
     messageContext: null,
+    groupRules: null,
   }
 }
 

@@ -43,3 +43,24 @@ describe('a delivery as a folded exchange carries it', () => {
     expect(foldDeliveryEnvelope('[gugu_session session-direct]\norigin={}\nbody', 120)).toBeNull()
   })
 })
+
+// GUYI-AI/gugu-dev#1992 A group-rules notice has an empty body; the rules ride in `<group_rules>` and are what it says.
+describe('a group-rules notice reads back with its rules', () => {
+  const notice = (groupRules: { text: string | null }) => renderDeliveryEnvelope(facts({
+    from: 'Gugu', fromId: 'system:gugu', fromType: undefined, content: '', threadContext: null, messageContext: null, replyTo: null, groupRules,
+  }))
+
+  it('reads the rules, or that they were removed', () => {
+    const set = readDeliveryEnvelope(notice({ text: 'mac1 runs one gate at a time.' }))!.segments[0]!
+    expect(set.body).toBe('')
+    expect(set.facts!.groupRules).toEqual({ text: 'mac1 runs one gate at a time.' })
+    expect(readDeliveryEnvelope(notice({ text: null }))!.segments[0]!.facts!.groupRules).toEqual({ text: null })
+    expect(readDeliveryEnvelope(renderDeliveryEnvelope(facts()))!.segments[0]!.facts!.groupRules).toBeNull()
+  })
+
+  it('keeps the rules when folded, cut like a body', () => {
+    const folded = foldDeliveryEnvelope(notice({ text: 'r'.repeat(300) }), 120)!
+    expect(readDeliveryEnvelope(folded)!.segments[0]!.facts!.groupRules).toEqual({ text: 'r'.repeat(120) })
+    expect(readDeliveryEnvelope(foldDeliveryEnvelope(notice({ text: null }), 120)!)!.segments[0]!.facts!.groupRules).toEqual({ text: null })
+  })
+})
