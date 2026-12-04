@@ -50,9 +50,6 @@ class DisplayWriter {
   private sourceBytes = 0;
   private head: DisplayHead | null;
   private turnCount = 0;
-  // Readers attach only after the opening read, so until then a commit waits for a full segment: a timed commit
-  // rewrites the whole current segment, and a full one alone bounds both memory and the work a crash loses.
-  private timed = false;
 
   constructor(readonly store: Awaited<ReturnType<typeof openDisplayStore>>, readonly source: SessionRecordSource,
     private readonly request: FoldRequest, head: DisplayHead | null, private readonly hostPrompts?: HostPromptReceipts) {
@@ -80,8 +77,6 @@ class DisplayWriter {
   }
 
   adoptRepairedHead(head: DisplayHead): void { this.head = head; }
-
-  startTimedCommits(): void { this.timed = true; }
 
   async reset(): Promise<void> {
     this.resetting = this.store.reset();
@@ -171,9 +166,7 @@ class DisplayWriter {
   async checkpoint(force = false, captured?: CheckpointCursor): Promise<DisplayHead> {
     await this.resetting;
     const bytes = [...this.sizes.values()].reduce((sum, size) => sum + size, 0);
-    if (!force && bytes < DISPLAY_SEGMENT_BYTES && (!this.timed || Date.now() - this.lastCommitAt < 1000) && this.head) {
-      return this.head;
-    }
+    if (!force && bytes < DISPLAY_SEGMENT_BYTES && Date.now() - this.lastCommitAt < 1000 && this.head) return this.head;
     if (!force && !this.changed.size && this.head) return this.head;
     const to = await this.checkpointCursor(captured);
     const from = this.from ??= { ...to, resume: null, sourceBytes: 0, state: { ...this.state, turnIndexBase: 0 } };
@@ -364,7 +357,6 @@ async function openTimeline(request: FoldRequest, { repair: repairInWorker, main
     const own = timeline;
     await serialize(async () => {
       opening = false;
-      writer.startTimedCommits();
       writer.capture(own);
       await checkpointDisplay(own, true);
     });
