@@ -8,11 +8,8 @@ import { GroupChatFolderRow, GroupMembersRow } from './GroupInfoRows'
 import { GroupHeader } from './GroupHeader'
 import { GroupDetailsMain } from './GroupDetailsMain'
 import { GroupFoldersPage } from './GroupFoldersPage'
-import { Unknown } from '../ui/Unknown'
-import { groupFolderMachines } from '@/lib/groups/groupFolderView'
-import { useGroupMounts } from '@/lib/groups/groupMounts'
-import { refreshFailure } from '@/lib/replica'
-import { useDevicesStore } from '@/store/devicesContext'
+import { useGroupFolderDetails } from './useGroupFolderDetails'
+import { GroupTextSettings } from './GroupTextSettings'
 import { Button } from '../ui/Button'
 import { useUnifiedMembers } from './useUnifiedMembers'
 import { chatService } from '../../lib/chat'
@@ -28,9 +25,7 @@ import {
   settingsDangerRowStyle, managementSettingsDangerRowStyle,
   settingsErrorStyle,
   settingsMobileBodyStyle,
-  settingsReadOnlyBoxStyle,
   settingsSectionLabelStyle,
-  settingsTextareaStyle,
 } from './groupSettingsStyles'
 
 // @@@6418 群聊设置 = 一个页面栈(useSettingsPages):成员、公告、群管理、规则、描述各是一页。
@@ -154,7 +149,7 @@ export function GroupMembersSection({
   } else if (isManagePage(page) && settings) { // 群管理与它下面的 Webhook 页(#3934)
     content = <GroupManagePages page={page} chatId={chatId} settings={settings} members={unifiedMembers} totalMembers={totalMembers} onUpdate={update} head={subHead} bodyStyle={bodyStyle} errorLine={errorLine} push={push} pop={pop} />
   } else if (page === 'rules' || page === 'description') {
-    content = renderGroupTextSettings({ page, settings, subHead, viewerIsManager, saveTextPage, bodyStyle, draft, setDraft, errorLine, t })
+    content = <GroupTextSettings page={page} settings={settings} subHead={subHead} viewerIsManager={viewerIsManager} saveTextPage={saveTextPage} bodyStyle={bodyStyle} draft={draft} setDraft={setDraft} errorLine={errorLine} />
   } else {
     content = renderGroupMainSettings({
       t, onClose, bodyStyle, chat, groupName, settings, snapshot, unifiedMembers, setAvatarUrl,
@@ -165,77 +160,6 @@ export function GroupMembersSection({
   }
 
   return <SettingsPageFrame page={page}>{content}</SettingsPageFrame>
-}
-
-function useGroupFolderDetails({ chatId, page, push, t }: Pick<ReturnType<typeof useSettingsPages>, 'page' | 'push'> & {
-  chatId: string
-  t: TFunction<'messaging'>
-}) {
-  const [error, setError] = useState<string | null>(null)
-  const mounts = useGroupMounts(page === 'main' || page === 'folders' ? chatId : null)
-  const { devices } = useDevicesStore()
-  const openFolders = () => {
-    setError(null)
-    push('folders')
-  }
-  const folderSummary = () => {
-    if (mounts.state === 'unknown') return <Unknown className="w-[6ch]" />
-    if (mounts.state === 'error') return t('group.folders.readFailed')
-    if (!mounts.value.length) return t('group.folders.none')
-    const machines = groupFolderMachines(devices, null)
-    const deviceCount = new Set(mounts.value.map(mount => machines.keyOf(mount.deviceId))).size
-    return t('group.folders.summary', {
-      devices: t('group.folders.deviceCount', { count: deviceCount }),
-      folders: t('group.folders.folderCount', { count: mounts.value.length }),
-    })
-  }
-  return {
-    mounts,
-    summary: page === 'main' ? folderSummary() : null,
-    open: openFolders,
-    error: page === 'folders' ? error ?? (refreshFailure(mounts) && t('group.folders.readFailed')) : null,
-    setError,
-  }
-}
-
-function renderGroupTextSettings({
-  page, settings, subHead, viewerIsManager, saveTextPage, bodyStyle, draft, setDraft, errorLine, t,
-}: {
-  page: 'rules' | 'description'
-  settings: GroupChatSettingsState['settings']
-  subHead: (title: ReactNode, action?: ReactNode) => ReactNode
-  viewerIsManager: boolean
-  saveTextPage: () => Promise<void>
-  bodyStyle: CSSProperties
-  draft: string
-  setDraft: (value: string) => void
-  errorLine: ReactNode
-  t: TFunction<'messaging'>
-}) {
-  const isRules = page === 'rules'
-  const saved = isRules ? settings?.group_prompt : settings?.description
-  return (
-    <>
-      {subHead(isRules ? t('group.settings.rules') : t('group.settings.description'),
-        viewerIsManager ? <Button variant="primary" size="sm" onClick={() => { void saveTextPage() }}>{t('common.done')}</Button> : undefined)}
-      <div style={bodyStyle}>
-        {viewerIsManager ? (
-          <textarea
-            value={draft}
-            onChange={(event) => setDraft(event.target.value)}
-            placeholder={isRules ? t('group.settings.rulesPlaceholder') : t('group.settings.descriptionPlaceholder')}
-            aria-label={isRules ? t('group.settings.rules') : t('group.settings.description')}
-            style={settingsTextareaStyle}
-          />
-        ) : (
-          <div style={settingsReadOnlyBoxStyle}>
-            {saved || (isRules ? t('group.settings.rulesUnset') : t('group.settings.descriptionUnset'))}
-          </div>
-        )}
-        {errorLine}
-      </div>
-    </>
-  )
 }
 
 interface GroupExitView {
