@@ -21,6 +21,12 @@ function useFolderRoom(chatId: string): string {
   });
 }
 
+/** One folder by its name; several by the first and how many (one key each: Chinese has no singular plural form). */
+function privateFolderNames(paths: readonly string[], t: ReturnType<typeof useTranslation<'messaging'>>['t']): string {
+  const first = basenameFromAnyPath(paths[0]!) || paths[0]!;
+  return paths.length === 1 ? first : t('group.folders.privateNames', { first, count: paths.length });
+}
+
 /**
  * The agent's 「设备与文件夹」 row: its folder chat's (`agentFolderChat`), as the group details' row says a group's. On its
  * private chat (born in no chat) the row names its folders, and with none it asks for one (owner 12-04: an Agent is born
@@ -34,7 +40,7 @@ export function AgentFoldersRow({ chatId, inPrivateChat = false, onOpen }: { cha
     : mounts.state === 'unknown' ? <Unknown className="w-[6ch]" />
       : mounts.state === 'error' ? t('group.folders.readFailed')
         : !mounts.value.length ? t('group.folders.privateNone')
-          : t('group.folders.privateNames', { first: basenameFromAnyPath(mounts.value[0]!.path) || mounts.value[0]!.path, count: mounts.value.length });
+          : privateFolderNames(mounts.value.map((mount) => mount.path), t);
   return <DetailsRow icon={<Monitor />} label={t('group.folders.title')} testId="session-details-devices-folders" chevron
     end={end} onClick={folders.open} />;
 }

@@ -84,7 +84,8 @@ it('an agent born in a group: the row and its page are the group\'s folders, ❌
 it('an agent born in no chat: its private chat\'s folders, named', async () => {
   mounts.byChat.set('dm-1', ['/srv/private/notes']);
   await mount(row({ bornInChatId: null, chatId: 'dm-1' }));
-  await expect.element(page.getByTestId('session-details-devices-folders')).toHaveTextContent('设备与文件夹notes');
+  // Exactly the name: one folder is not 「notes 等 1 个」 (Chinese has no singular plural form).
+  await expect.element(page.getByTestId('session-details-devices-folders')).toHaveTextContent(/^设备与文件夹notes$/);
   await page.getByTestId('session-details-devices-folders').click();
   await expect.element(page.getByTestId('group-folder-row')).toHaveTextContent('notes');
 });
@@ -92,7 +93,7 @@ it('an agent born in no chat: its private chat\'s folders, named', async () => {
 it('an agent born in no chat with several folders: the first, and how many', async () => {
   mounts.byChat.set('dm-1', ['/srv/private/notes', '/srv/private/drafts']);
   await mount(row({ bornInChatId: null, chatId: 'dm-1' }));
-  await expect.element(page.getByTestId('session-details-devices-folders')).toHaveTextContent('notes 等 2 个');
+  await expect.element(page.getByTestId('session-details-devices-folders')).toHaveTextContent(/^设备与文件夹notes 等 2 个$/);
 });
 
 it('an agent born in no chat before folders were required: the row asks for one, ❌ 「未添加文件夹」', async () => {
