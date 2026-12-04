@@ -34,7 +34,7 @@
     },
     {
         "file": "packages/core/src/local/agent/modelAccess.ts",
-        "text": "'这个 Agent 不在当前设备上运行'",
+        "text": "'这个智能体不在当前设备上运行'",
         "reason": "Existing local-agent selection error; localized error contract is tracked separately from enabling this guard. Refs #3447."
     },
     {

@@ -199,7 +199,7 @@ describe('feature-bar coach marks (onboarding spec §2)', () => {
     try {
       expect(ring()).toEqual({ x: 60, y: 92 })
       expect(h.card().querySelector('h2')!.textContent).toBe('对话')
-      expect(h.card().textContent).toContain('Agent、群和联系人显示在同一列表中，按最近活动排序；需要你处理的项显示红色数字。')
+      expect(h.card().textContent).toContain('智能体、群和联系人显示在同一列表中，按最近活动排序；需要你处理的项显示红色数字。')
     } finally { h.cleanup() }
   })
   it.each([false, true])('skips an unavailable 创建智能体 without trapping or revisiting the step (lost during tour=%s)', async (during) => {

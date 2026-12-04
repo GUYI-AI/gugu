@@ -193,7 +193,7 @@ final class GuguIOSNativeBackend: GuguIOSHostBackend {
         let ready = !stopped && startupComplete && remoteConnected && heartbeatHealthy && healthy && failure == nil
         let agents = try store?.snapshot()["agents"] as? [String: [String: Any]] ?? [:]
         let sessions = agents.values.map { agent -> [String: Any] in ["agentUserId": agent["agentUserId"] ?? NSNull(), "sessionId": agent["sessionId"] ?? NSNull(),
-            "displayName": agent["displayName"] ?? "手机任务 Agent", "chatId": agent["chatId"] ?? NSNull(), "modelId": agent["modelId"] ?? NSNull(),
+            "displayName": agent["displayName"] ?? "手机任务智能体", "chatId": agent["chatId"] ?? NSNull(), "modelId": agent["modelId"] ?? NSNull(),
             "status": agent["status"] ?? "idle", "lastJobStatus": agent["lastJobStatus"] ?? NSNull()] }
         return ["ownerId": expected.ownerId, "deviceId": expected.deviceId, "status": failure != nil ? "failed" : stopped ? "stopped" : ready ? "ready" : "starting", "ready": ready,
             "taskTimeline": ready, "project": try project(expected), "sessions": sessions, "lastHeartbeatAt": heartbeatAt.map { Int64($0.timeIntervalSince1970 * 1000) } as Any? ?? NSNull(),

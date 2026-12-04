@@ -102,7 +102,7 @@ it('uses a fresh zero count in the tunnel confirmation rather than the heartbeat
   await harness.render(<><NoticeHost /><SshLinkSignIn /></>)
   await clickElement(document.querySelector<HTMLElement>('[data-testid=ssh-link-update-now]')!)
   const text = document.querySelector('[data-testid=ssh-link-update-confirm]')!.textContent!
-  expect(text).toContain('0 个正在运行的 Agent')
+  expect(text).toContain('0 个正在运行的智能体')
   expect(text).not.toContain('devices.update.updateNowConfirmCount')
   expect(text).not.toContain('99')
   expect(state.calls).toEqual([['remote', 'server.versionMatch.activity', {}, { timeoutMs: 15000 }]])

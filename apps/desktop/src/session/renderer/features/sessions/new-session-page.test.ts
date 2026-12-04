@@ -566,7 +566,7 @@ describe('NewSessionPage', () => {
     await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
 
     // One session is one Agent in the UI (2026-11-29), replacing the task naming of #563.
-    expect(container.textContent).toContain('新建 Agent');
+    expect(container.textContent).toContain('新建智能体');
     expect(container.textContent).not.toContain('新建任务');
     expect(container.textContent).not.toContain('新建会话');
     expect(folderDialog.open).toHaveBeenCalledOnce();
@@ -575,7 +575,7 @@ describe('NewSessionPage', () => {
     expect(container.querySelector('[data-testid="active-session-composer"]')).not.toBeNull();
     expect(mocks.createSessionStateProjectId).toBeUndefined();
     expect(mocks.sessionFieldProps?.canSubmit).toBe(false);
-    expect(container.textContent).toContain('还没有文件夹。先选一个文件夹（也可以在那里新建），再建 Agent。');
+    expect(container.textContent).toContain('还没有文件夹。先选一个文件夹（也可以在那里新建），再建智能体。');
     expect(container.textContent).toContain('选其他文件夹…');
     // The older project picker is gone from this page (11-30 design).
     expect(container.textContent).not.toContain('未选择项目');

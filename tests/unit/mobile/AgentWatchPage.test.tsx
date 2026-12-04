@@ -367,7 +367,7 @@ describe('AgentWatchPage native back routing', () => {
     expect(harness.container.querySelector('[data-testid="projects"]')).toBeTruthy()
   })
 
-  it('#6784 an outside create request (contacts「新建 Agent」) opens the create page, each time', async () => {
+  it('#6784 an outside create request (contacts「新建智能体」) opens the create page, each time', async () => {
     const props = { active: true, onExit: vi.fn() }
     await harness.render(createNode(AgentWatchPage, { ...props, createRequest: 3 }))
     expect(harness.container.querySelector('[data-testid="projects"]'), 'mounting with a count is not a request').toBeTruthy()

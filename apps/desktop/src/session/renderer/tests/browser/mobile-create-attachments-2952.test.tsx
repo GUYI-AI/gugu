@@ -145,7 +145,7 @@ async function mount(theme: 'light' | 'dark', inGroup = false) {
   )
   await until('real empty creation input and attachment control', () => !!surface()?.querySelector('[contenteditable]') && !!surface()?.querySelector('[data-phone-attachment]'))
   const mounted = surface()!
-  expect(mounted.textContent).toContain('创建 Agent')
+  expect(mounted.textContent).toContain('创建智能体')
   expect(mounted.querySelector('[contenteditable]')?.getAttribute('aria-label')).toBe('输入任务内容')
   expect(mounted.textContent).not.toContain('agentWatch.')
   return mounted

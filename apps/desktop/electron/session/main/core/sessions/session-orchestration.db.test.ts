@@ -969,7 +969,7 @@ describe('session orchestration', () => {
       setSessionHostLocale('en-US');
       await expect(spawnSessionForApp({ chat: 'not_in_any_chat', extensionId: 'board', envelope, prompt: 'x' })).rejects.toThrow('No agent is installed on this computer yet. Install one from New task, then try again.');
       setSessionHostLocale('zh-CN');
-      await expect(spawnSessionForApp({ chat: 'not_in_any_chat', extensionId: 'board', envelope, prompt: 'x' })).rejects.toThrow('这台电脑上尚未安装 agent。请先在「新建任务」中安装，然后重试。');
+      await expect(spawnSessionForApp({ chat: 'not_in_any_chat', extensionId: 'board', envelope, prompt: 'x' })).rejects.toThrow('这台电脑上尚未安装智能体。请先在「新建任务」中安装，然后重试。');
       expect(childRows()).toEqual([]);
     });
 

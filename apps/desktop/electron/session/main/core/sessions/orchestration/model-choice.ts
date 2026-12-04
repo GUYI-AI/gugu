@@ -19,7 +19,7 @@ export async function newSessionMemory(): Promise<NewSessionMemory> {
 
 // Use the same provider selection rules and empty-state copy as the new-session box.
 const NO_AGENT_INSTALLED: Record<string, string> = {
-  'zh-CN': '这台电脑上尚未安装 agent。请先在「新建任务」中安装，然后重试。',
+  'zh-CN': '这台电脑上尚未安装智能体。请先在「新建任务」中安装，然后重试。',
   'en-US': 'No agent is installed on this computer yet. Install one from New task, then try again.',
 };
 

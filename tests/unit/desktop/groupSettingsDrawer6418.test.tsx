@@ -173,13 +173,13 @@ describe('#6418 群聊设置 —— 并发与非法输入(code review 回归)', 
     await renderDrawer('owner-1')
     await click(q('[data-testid="group-settings-manage"]'))
     await click(switchByLabel('允许普通成员邀请联系人'))
-    await click(switchByLabel('Agent 加入需要审批'))
-    await waitForCondition(() => switchByLabel('Agent 加入需要审批')?.getAttribute('aria-checked') === 'true', 'second on')
+    await click(switchByLabel('智能体加入需要审批'))
+    await waitForCondition(() => switchByLabel('智能体加入需要审批')?.getAttribute('aria-checked') === 'true', 'second on')
     expect(switchByLabel('允许普通成员邀请联系人')?.getAttribute('aria-checked')).toBe('true')
     // 第一次写最后才回来,它的返回里 agent_join_approval 是旧值 false —— 同样不许盖掉第二次写。
     await act(async () => { first.resolve(settingsRow({ allow_member_invite: true })) })
     expect(switchByLabel('允许普通成员邀请联系人')?.getAttribute('aria-checked')).toBe('true')
-    expect(switchByLabel('Agent 加入需要审批')?.getAttribute('aria-checked')).toBe('true')
+    expect(switchByLabel('智能体加入需要审批')?.getAttribute('aria-checked')).toBe('true')
   })
 
   it('设置还没读到时点协作规则不进编辑页(否则空草稿一点「完成」就清掉库里的规则)', async () => {
