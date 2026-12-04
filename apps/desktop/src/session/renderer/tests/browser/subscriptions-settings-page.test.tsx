@@ -760,10 +760,16 @@ it.each(['light', 'dark'] as const)('shows the Antigravity plan with 「不支�
     </>);
     const row = () => host.querySelector<HTMLElement>('[data-subscription-model="antigravity:google-a"]');
     await until('the Antigravity row says its quota is not reported', () => !!row()?.querySelector('[data-testid="model-quota-unavailable"]'));
-    expect(row()!.textContent).toContain('Google AI Pro');
     expect(row()!.querySelector('[data-testid="model-quota-unavailable"]')!.textContent).toBe('不支持查询余量');
     expect(row()!.querySelector('[role="meter"]')).toBeNull();
     await page.screenshot({ element: row()!, path: `../../../../../../../test-results/antigravity-plan-row-${theme}.png` });
+    // The plan is the heading of the row's detail card.
+    await userEvent.hover(row()!);
+    await until('the detail card names the plan', () => document.querySelector('.gg-model-quota-popup .gg-model-quota-heading')?.textContent?.includes('Google AI Pro') === true);
+    const popup = document.querySelector<HTMLElement>('.gg-model-quota-popup')!;
+    expect(popup.querySelector('[role="meter"]')).toBeNull();
+    await until('the detail card settles', () => popup.getAnimations().every(animation => animation.playState === 'finished'));
+    await page.screenshot({ path: `../../../../../../../test-results/antigravity-plan-card-${theme}.png` });
   } finally {
     delete document.documentElement.dataset.theme;
   }
