@@ -1,5 +1,6 @@
 import { useEffect } from 'react';
 import { notify } from '@/lib/notices';
+import { isElementVisible } from '@/lib/platform/elementVisibility';
 import { replicaAccount, startupAccountId } from '@/lib/replica';
 import { takeKeyboardUpdateNotice } from './keyboard-update-notice';
 import { screenLayout } from '@renderer/app/screen-layout';
@@ -23,7 +24,7 @@ function workspaceRoot(): ParentNode {
 function activeBlock(root: ParentNode): HTMLElement | null {
   const id = screenLayout.focusedBlockId;
   const block = id ? root.querySelector<HTMLElement>(`[data-screen-block="${CSS.escape(id)}"]`) : null;
-  return block?.checkVisibility() ? block : null;
+  return block && isElementVisible(block) ? block : null;
 }
 
 function cyclePane(step: number): boolean {
@@ -33,12 +34,12 @@ function cyclePane(step: number): boolean {
   const sidebar = root.querySelector<HTMLElement>('[data-region="left-sidebar"]');
   const block = activeBlock(root) ?? root.querySelector<HTMLElement>('[data-workspace-content-surface]');
   const firstVisible = (container: ParentNode | null, selector: string) =>
-    Array.from(container?.querySelectorAll<HTMLElement>(selector) ?? []).find(el => el.checkVisibility());
+    Array.from(container?.querySelectorAll<HTMLElement>(selector) ?? []).find(el => isElementVisible(el));
   const editorSelector = '[data-testid="prompt-editor"], [data-testid="chat-composer"]';
   const editor = firstVisible(block, editorSelector) ?? firstVisible(root, editorSelector);
   const list = firstVisible(sidebar, '[data-nav-cursor], [role="option"][aria-selected="true"], [data-region="session-nav-focus"]')
     ?? firstVisible(sidebar, '[data-chat-row], [role="option"], button');
-  const panes = [list, block, editor].filter((el): el is HTMLElement => !!el && el.checkVisibility());
+  const panes = [list, block, editor].filter((el): el is HTMLElement => !!el && isElementVisible(el));
   if (!panes.length) return false;
   const index = sidebar?.contains(focused) ? panes.indexOf(list!) : editor?.contains(focused)
     ? panes.indexOf(editor) : block?.contains(focused) ? panes.indexOf(block) : -1;
@@ -63,14 +64,7 @@ export function AppKeyboardShortcuts() {
 
   const { currentView } = useWorkspaceSlots();
   const { params: sessionParams } = useParams('session');
-  const { params: projectParams } = useParams('project');
-
-  const currentProjectId =
-    currentView === 'session'
-      ? sessionParams.projectId
-      : currentView === 'project'
-        ? projectParams.projectId
-        : undefined;
+  const currentProjectId = currentView === 'session' ? sessionParams.projectId : undefined;
   const currentSessionId = currentView === 'session' ? sessionParams.sessionId : undefined;
 
   useEffect(() => () => exitZenMode(), [currentProjectId, currentSessionId, currentView, exitZenMode]);

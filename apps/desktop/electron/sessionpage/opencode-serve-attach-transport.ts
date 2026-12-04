@@ -76,7 +76,7 @@ async function opencodeBinaryFingerprint(command: string, env: NodeJS.ProcessEnv
   }
 }
 
-export async function assertOpencodeExecutable(
+async function assertOpencodeExecutable(
   providerId: string,
   command: string,
   env: NodeJS.ProcessEnv,
@@ -112,7 +112,7 @@ async function runOpencodeVersion(
   })
 }
 
-export type OpencodeEvent = { type: string; properties?: Record<string, unknown> }
+type OpencodeEvent = { type: string; properties?: Record<string, unknown> }
 
 function eventProviderSessionId(ev: OpencodeEvent): string | null {
   const props = ev.properties
@@ -145,7 +145,7 @@ function eventErrorMessage(ev: OpencodeEvent): string {
 }
 
 /** Single GET returning the HTTP status code, or rejecting on transport error / timeout. */
-export function httpGetStatus(url: string, timeoutMs = 5_000): Promise<number> {
+function httpGetStatus(url: string, timeoutMs = 5_000): Promise<number> {
   return new Promise((resolve, reject) => {
     const req = loopbackRequest(url, { method: 'GET', timeout: timeoutMs }, (res) => {
       res.resume()
@@ -163,7 +163,7 @@ export function httpGetStatus(url: string, timeoutMs = 5_000): Promise<number> {
  * a bound-but-unanswering port (connection refused, or any non-200) never satisfies this and rejects at
  * the deadline. Never accepts process-alive / port-bound / a "listening" log line as readiness.
  */
-export async function awaitOpencodeServeReady(
+async function awaitOpencodeServeReady(
   url: string,
   opts: {
     timeoutMs: number
@@ -231,7 +231,7 @@ export const OPENCODE_TURN_COMPLETION_TIMEOUT_MS = 15 * 60_000
 export type OpencodeTurnLifecycle = TurnLifecycleEdge
 
 /** The edges that end a live turn: `stop` (done, or `outcome:'cancelled'` for a user abort) and `error`. */
-export type TurnTerminalEdge = Extract<TurnLifecycleEdge, { type: 'stop' | 'error' }>
+type TurnTerminalEdge = Extract<TurnLifecycleEdge, { type: 'stop' | 'error' }>
 
 function requiredStringProperty(ev: OpencodeEvent, key: string): string {
   const value = ev.properties?.[key]
@@ -594,7 +594,7 @@ export class OpencodeServeSession {
     serve.kill('SIGTERM')
     setTimeout(() => {
       if (serve.child.exitCode == null && serve.child.signalCode == null) serve.kill('SIGKILL')
-    }, 2_000).unref?.()
+    }, 2_000).unref()
   }
 
   /** Stable zero: resolves only once the owned tree is gone; a tree that will not stop rejects this dispose. */
@@ -884,7 +884,7 @@ export class OpencodeServeSession {
       this.busyWatchdog = null
       if (this.busy) this.settleOverBudgetTurn()
     }, this.completionTimeoutMs)
-    this.busyWatchdog.unref?.()
+    this.busyWatchdog.unref()
   }
 
   // Single place the over-budget verdict is issued — from the watchdog timer, or lazily from
@@ -955,7 +955,7 @@ export class OpencodeServeSession {
 }
 
 function delay(ms: number): Promise<void> {
-  return new Promise((resolve) => { setTimeout(resolve, ms).unref?.() })
+  return new Promise((resolve) => { setTimeout(resolve, ms).unref() })
 }
 
 function formatResponseBody(body: unknown): string {

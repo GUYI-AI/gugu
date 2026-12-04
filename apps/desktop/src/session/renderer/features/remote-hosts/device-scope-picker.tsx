@@ -20,7 +20,7 @@ import { LOCAL_DEVICE_SCOPE, deviceScopeTrayDevices, type DeviceScopeStore } fro
 import { MachinePicker } from './machine-picker';
 import { useWakeCloudOnce } from './use-wake-cloud-once';
 
-export type SelectedRemoteDevice = {
+type SelectedRemoteDevice = {
   deviceId: string;
   device: RemoteHostDevice;
 };
@@ -46,7 +46,7 @@ export const DeviceScopePicker = observer(function DeviceScopePicker({
   const { translate } = useSessionMessages();
   useEffect(() => remoteHostsStore.start(), []);
   const machines = deviceScopeTrayDevices(
-    translate('task.deviceLocal'),
+    translate('session.deviceLocal'),
     [...remoteHostsStore.hosts.values()].map(({ device }) => ({
       device,
       connection: remoteHostsStore.connectionState(device.id),
@@ -155,7 +155,7 @@ export function DeviceScopeNoticeLine({
   // last copy (「只读缓存」 there). Without a heading in reach the line stays, ❌ the fact goes unsaid.
   const inHeading = notice.inHeading && store !== null && !noHeading;
   const cached = inHeading && notice.readOnly && notice.cached;
-  useEffect(() => (cached && store ? store.holdCachedView() : undefined), [cached, store]);
+  useEffect(() => (cached ? store.holdCachedView() : undefined), [cached, store]);
   if (inHeading) return null;
   return (
     <p className="m-0 px-3 pt-6 pb-2 text-sm text-foreground-muted" data-testid="device-scope-notice" data-kind={notice.kind}>

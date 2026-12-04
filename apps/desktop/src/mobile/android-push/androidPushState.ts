@@ -3,7 +3,7 @@ import { useSyncExternalStore } from 'react'
 let confirmed = false
 const listeners = new Set<() => void>()
 export const androidPushConfirmed = (): boolean => confirmed
-export const subscribeAndroidPush = (listener: () => void): (() => void) => { listeners.add(listener); return () => listeners.delete(listener) }
+const subscribeAndroidPush = (listener: () => void): (() => void) => { listeners.add(listener); return () => listeners.delete(listener) }
 export function setAndroidPushConfirmed(next: boolean): void {
   if (confirmed === next) return
   confirmed = next; listeners.forEach(listener => listener())

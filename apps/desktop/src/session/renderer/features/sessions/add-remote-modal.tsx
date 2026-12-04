@@ -1,4 +1,4 @@
-import { ChevronsUpDownIcon } from '@/lib/icons'
+import { ComboboxPopover } from '@gugu/session-ui/react/components';
 import { observer } from 'mobx-react-lite';
 import { useState } from 'react';
 import {
@@ -8,8 +8,6 @@ import {
 import { useGitHubRepositoryOwnerSelect } from '@renderer/lib/hooks/useGithubRepositoryOwners';
 import { rpc } from '@renderer/lib/ipc';
 import { type BaseModalProps } from '@renderer/lib/modal/modal-provider';
-import { ComboboxTrigger, ComboboxValue } from '@renderer/lib/ui/combobox';
-import { ComboboxPopover } from '@renderer/lib/ui/combobox-popover';
 import { ConfirmButton } from '@renderer/lib/ui/confirm-button';
 import {
   DialogContentArea,
@@ -28,7 +26,7 @@ import { Unknown } from '@/components/ui/Unknown';
 import { ReadFailedLine } from '@renderer/lib/ui/read-failed-line';
 import { refreshFailure } from '@/lib/replica';
 
-export type AddRemoteModalArgs = {
+type AddRemoteModalArgs = {
   projectId: string;
   projectName: string;
   branchName: string;
@@ -227,19 +225,20 @@ export const AddRemoteModal = observer(function AddRemoteModal({
               <FieldLabel>{translate('remote.owner')}</FieldLabel>
               {owners.state === 'value' ? (
                 <ComboboxPopover
-                  trigger={
-                    <ComboboxTrigger
-                      render={
-                        <button className="flex h-9 w-full min-w-0 items-center justify-between rounded-md border border-border px-2.5 py-1 text-left text-sm outline-none">
-                          <ComboboxValue />
-                          <ChevronsUpDownIcon className="text-foreground-muted size-4 shrink-0" />
-                        </button>
-                      }
-                    />
-                  }
+                  appearance="input"
+                  className="w-full min-w-0"
                   items={owners.value}
-                  value={owner}
-                  onValueChange={handleOwnerChange}
+                  value={owner?.value}
+                  itemToKey={item => item.value}
+                  itemToLabel={item => item.label}
+                  renderTrigger={() => owner?.label}
+                  renderItem={item => item.label}
+                  triggerTitle={() => owner?.label ?? translate('remote.owner')}
+                  searchPlaceholder={translate('common.search')}
+                  onValueChange={key => {
+                    const selected = owners.value.find(item => item.value === key);
+                    if (selected) handleOwnerChange(selected);
+                  }}
                 />
               ) : githubAccountId !== null && owners.state === 'unknown' ? (
                 <Unknown className="h-9 w-full" />

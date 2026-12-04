@@ -63,7 +63,7 @@ describe('mobile file menu uses captured viewer actions', () => {
   it('copies the captured selection through the host after focus clears it', async () => {
     select()
     await hold()
-    expect(menuItems().map(node => node.querySelector('.gg-menu-item-label')?.textContent)).toEqual(['Copy', 'Quote Selection'])
+    expect(menuItems().map(node => node.querySelector('.gg-menu-item-label')?.textContent)).toEqual(['Copy'])
     document.getSelection()!.removeAllRanges()
     vi.useRealTimers()
     await clickElement(item('Copy'))
@@ -72,16 +72,15 @@ describe('mobile file menu uses captured viewer actions', () => {
     expect(quote).not.toHaveBeenCalled()
   })
 
-  it('quotes the captured selection through the existing binding and suppresses the release tap', async () => {
+  it('suppresses the release tap without offering a selection quote', async () => {
     select()
     await hold()
     const release = new Event('touchend', { bubbles: true, cancelable: true })
     body.dispatchEvent(release)
     expect(release.defaultPrevented).toBe(true)
     document.getSelection()!.removeAllRanges()
-    vi.useRealTimers()
-    await clickElement(item('Quote Selection'))
-    expect(quote).toHaveBeenCalledWith({ text: 'Precise file selection' })
+    expect(item('Quote Selection')).toBeUndefined()
+    expect(quote).not.toHaveBeenCalled()
   })
 
   it('ignores selections outside the file and supports an HTML header without reaching into its iframe', async () => {

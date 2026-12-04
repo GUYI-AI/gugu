@@ -47,7 +47,7 @@ export interface TeamMemberProvisionInput {
   historySource?: { filePath: string; source: string; sessionId?: string }
 }
 
-export interface TeamProvisionInput {
+interface TeamProvisionInput {
   groupChatId: string
   teamName: string
   groupPrompt: string
@@ -55,7 +55,7 @@ export interface TeamProvisionInput {
   members: TeamMemberProvisionInput[]
 }
 
-export interface TeamProvisionDeps extends ProvisionRuntimeDeps {
+interface TeamProvisionDeps extends ProvisionRuntimeDeps {
   resumeStore?: ProvisionResumeStore
   newId?: () => string
   getOwnerUserId?: () => Promise<string>
@@ -77,7 +77,7 @@ export interface TeamProvisionDeps extends ProvisionRuntimeDeps {
   onOperationStarted?: (operationId: string) => void | Promise<void>
 }
 
-export interface TeamProvisionResult {
+interface TeamProvisionResult {
   operationId: string
   operation: AgentProvisionOperation
   members: AgentProvision[]
@@ -86,7 +86,7 @@ export interface TeamProvisionResult {
   allCompleted: boolean
 }
 
-export class TeamCancellationRecoveryRequiredError extends Error {
+class TeamCancellationRecoveryRequiredError extends Error {
   readonly operationId: string
 
   constructor(operationId: string, teamName?: string) {
@@ -243,7 +243,7 @@ export interface CancelTeamProvisionResult {
   cleanupErrors: { provisionId: string; agentUserId: string; stage: 'stop' | 'remove'; error: string }[]
 }
 
-export interface CancelTeamProvisionDeps {
+interface CancelTeamProvisionDeps {
   resumeStore?: ProvisionResumeStore
   getOwnerUserId?: () => Promise<string>
   stopAgentRuntime?: (agentUserId: string) => Promise<void>
@@ -351,7 +351,7 @@ function collectOutcomesOrThrow(
   for (const s of settled) if (s.status === 'fulfilled') outcomes.push(s.value)
   const rejected = settled.filter((s): s is PromiseRejectedResult => s.status === 'rejected')
   if (rejected.length > 0) {
-    const reasons = rejected.map((r) => (r.reason instanceof Error ? r.reason.message : String(r.reason)))
+    const reasons = rejected.map((r: { reason: unknown }) => (r.reason instanceof Error ? r.reason.message : String(r.reason)))
     throw new Error(`teamProvisionSaga: ${rejected.length} member(s) threw during drive — ${reasons.join('; ')}`)
   }
 }
@@ -373,7 +373,7 @@ function startMemberRuns(
     if (active.has(row.id)) throw new Error(`teamProvisionSaga: member ${row.id} was scheduled twice in one drive`)
     active.set(row.id, runClaimedMember(row, deps, runtime.historyByMember[row.member_key]).then(
       (value): SettledMemberRun => ({ provisionId: row.id, result: { status: 'fulfilled', value } }),
-      (reason): SettledMemberRun => ({ provisionId: row.id, result: { status: 'rejected', reason } }),
+      (reason: unknown): SettledMemberRun => ({ provisionId: row.id, result: { status: 'rejected', reason } }),
     ))
   }
 }

@@ -2,6 +2,7 @@ import { type FileRowItem, fileRowsHeight } from '@gugu/session-shared/file-row'
 import { type ChatLayout, isDoubleColumnLayout } from '@session-chat/core/layout/preset';
 import { CONVERSATION_BLOCK_GAP } from '@session-chat/core/spacing';
 import type { ChatAttachment } from '@session-chat/model';
+import type { Block, HtmlBlock } from '@session-chat/core/markdown/document';
 
 export type MessageVars = {
   cardBorder: number;
@@ -101,6 +102,24 @@ export function attachStripHeight(attachments: readonly ChatAttachment[] | undef
 }
 
 /** 缺席 = 图片(历史生产者只送图,见 `ChatAttachment.kind`);评论画成一条文件行。 */
-export function attachmentRowItem(attachment: ChatAttachment): FileRowItem {
+function attachmentRowItem(attachment: ChatAttachment): FileRowItem {
   return attachment.kind === 'file' || attachment.kind === 'annotation' ? { kind: 'file' } : { kind: 'image', size: attachment.imageDimensions };
+}
+
+/** The room a bubble keeps for its reply mark (an 18px mark and its gap), at the end of its last line or as a line. */
+const REPLY_MARK_ROOM = 26;
+const withRoom = new WeakMap<HtmlBlock, HtmlBlock>();
+/**
+ * A bubble's blocks with room for its reply mark (`MeasureCtx.replyMarkInBubble`), as a chat bubble keeps room for its time
+ * (@@@tail-room): at the end of the last line when it ends in prose (`HtmlBlock.tailRoom`), else a line of its own (`extra`;
+ * a code block, the host's sent bodies, nothing yet). The row's measure and the card call this one function. A block keeps
+ * its identity across calls, so a mounted one is not rebuilt.
+ */
+export function replyMarkRoom(blocks: Block[], inBubble: boolean | undefined): { blocks: Block[]; extra: number } {
+  const last = blocks.at(-1);
+  if (!inBubble) return { blocks, extra: 0 };
+  if (last?.kind !== 'html') return { blocks, extra: REPLY_MARK_ROOM };
+  let roomy = withRoom.get(last);
+  if (!roomy) withRoom.set(last, roomy = { ...last, tailRoom: REPLY_MARK_ROOM });
+  return { blocks: [...blocks.slice(0, -1), roomy], extra: 0 };
 }

@@ -1,3 +1,5 @@
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
 import {
   CodexAppServerSession,
@@ -419,6 +421,66 @@ describe.each(['start', 'resume', 'fork'] as const)('Codex thread/%s permissions
   })
 })
 describe('Codex app-server turn lifecycle', () => {
+  it.each(['start', 'resume', 'fork'])('#2075 reports the native %s record path for a cold reader', async operation => {
+    const onThreadRecord = vi.fn()
+    const path = join(tmpdir(), 'rollout-2026-12-03T00-00-00-native-thread.jsonl')
+    const rpc = vi.fn().mockResolvedValue({ thread: { id: 'native-thread', path } })
+    await openCodexThread({ rpc }, '/workspace/task', operation === 'fork' ? 'parent' : undefined,
+      operation === 'resume' ? 'native-thread' : undefined, undefined, undefined, undefined, undefined, onThreadRecord)
+    expect(onThreadRecord).toHaveBeenCalledExactlyOnceWith({ providerSessionId: 'native-thread', path })
+  })
+
+  it.each([false, true])('#2075 records the path when attaching to a TUI-owned thread (new: %s)', async materialize => {
+    const onThreadRecord = vi.fn()
+    const path = join(tmpdir(), 'rollout-2026-12-03T00-00-00-t.jsonl')
+    const session = new CodexAppServerSession('agent-record', '/unused/codex', undefined, { onThreadRecord })
+    const internals = session as unknown as {
+      client: unknown
+      attachToAdoptedThread(id: string, options: { materialize: boolean }): Promise<void>
+    }
+    internals.client = { rpc: vi.fn(async (method: string) => ({ thread: { id: 't', path, ...(method === 'thread/read' ? { model: 'actual-model' } : {}) } })) }
+    await internals.attachToAdoptedThread('t', { materialize })
+    expect(onThreadRecord).toHaveBeenCalledExactlyOnceWith({ providerSessionId: 't', path })
+  })
+
+  it.each(['start', 'resume', 'fork'])('#2038 records the native %s model, including an omitted startup model', async operation => {
+    const onThreadModel = vi.fn()
+    const rpc = vi.fn().mockResolvedValue({ thread: { id: 't' }, model: 'actual-model', modelProvider: 'openai' })
+    await openCodexThread({ rpc }, '/workspace/task', operation === 'fork' ? 'parent' : undefined,
+      operation === 'resume' ? 'existing' : undefined, undefined, undefined, undefined, onThreadModel)
+    expect(onThreadModel).toHaveBeenCalledWith({ model: 'actual-model', modelProvider: 'openai' })
+    expect(rpc.mock.calls[0][1]).not.toHaveProperty('model')
+  })
+
+  it('#2038 observes native model changes only for the bound thread', () => {
+    const onThreadModel = vi.fn()
+    const session = new CodexAppServerSession('agent-model', '/unused/codex', undefined, { onThreadModel })
+    let notify!: (message: unknown) => void
+    const internals = session as unknown as { threadId: string; subscribeEvents(client: unknown): void }
+    internals.threadId = 'thread-model'
+    internals.subscribeEvents({ onEvent: (handler: typeof notify) => { notify = handler } })
+    const settings = { model: 'gpt-6.2-astra', modelProvider: 'openai' }
+    notify({ method: 'thread/settings/updated', params: { threadId: 'other', threadSettings: settings } })
+    notify({ method: 'thread/settings/updated', params: { threadId: 'thread-model', threadSettings: { model: null } } })
+    expect(onThreadModel).not.toHaveBeenCalled()
+    notify({ method: 'thread/settings/updated', params: { threadId: 'thread-model', threadSettings: settings } })
+    expect(onThreadModel).toHaveBeenCalledExactlyOnceWith(settings)
+  })
+
+  it.each([false, true])('#2038 records the model when attaching to a TUI-owned thread (new: %s)', async materialize => {
+    const onThreadModel = vi.fn()
+    const session = new CodexAppServerSession('agent-model', '/unused/codex', undefined, { onThreadModel })
+    const internals = session as unknown as {
+      client: unknown
+      attachToAdoptedThread(id: string, options: { materialize: boolean }): Promise<void>
+    }
+    internals.client = { rpc: vi.fn(async (method: string) => method === 'thread/resume'
+      ? { thread: { id: 't' }, model: 'actual-model', modelProvider: 'openai' }
+      : { thread: { model: 'actual-model' } }) }
+    await internals.attachToAdoptedThread('t', { materialize })
+    expect(onThreadModel).toHaveBeenCalledExactlyOnceWith({ model: 'actual-model', modelProvider: 'openai' })
+  })
+
   it('preserves the upstream failure message on the live completion path', async () => {
     const session = new CodexAppServerSession('agent-capacity', '/unused/codex')
     let notify!: (message: unknown) => void

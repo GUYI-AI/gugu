@@ -3,15 +3,33 @@ import { mergeMessagesById } from '@gugu/core/shared/ui/messageListModels'
 import type { MessageItem } from '@gugu/core/shared/types/chat'
 import type { AccountImRepository } from '../lib/imRepository'
 import { chatService } from '../lib/chat'
-import { decideColdStartFetch, deltaResultRequiresDegrade } from '../lib/coldStartFetch'
-import { INITIAL_PAGE, NEWER_PAGE, maxMainlineSeq } from './chatMessageWindow'
+import { openConversation, refreshStoredRange, type OpenedConversation } from '../lib/conversationReads'
 import { seedCacheFromDisk } from './chatDiskWindow'
-import { rendererLogger } from '../lib/log'
 import { readMessagePage } from '../lib/messageIngest'
+import { conversationOpened, heldConversationEv, reopenConversation } from '../lib/conversationChannel'
 import { messageWindow, setMessageWindow } from '../lib/messageWindows'
 
 import { ChatWindowCache } from './chatWindowCache'
 import type { ChatHistoryWindow, FetchHistoryPage } from './chatHistoryWindow'
+import { INITIAL_PAGE } from './chatMessageWindow'
+
+/** Retry the conversation's read owner, including its live cursor; a closed chat still uses a bounded page read. */
+export async function refreshConversationWindow(options: {
+  chatId: string; userId: string; revalidating: Set<string>
+  track: (chatId: string, read: Promise<[MessageItem[], Record<string, number>]>) => Promise<[MessageItem[], Record<string, number>]>
+  commit: (rows: MessageItem[], reads: Record<string, number>) => void
+}): Promise<void> {
+  const { chatId, userId, revalidating, track, commit } = options
+  if (await reopenConversation(userId, chatId)) return
+  revalidating.add(chatId)
+  try {
+    const [rows, reads] = await track(chatId, Promise.all([
+      chatService.getMessages(chatId, userId, 'initialLoad', INITIAL_PAGE),
+      chatService.getOtherMembersReadSeqs(chatId, userId),
+    ]))
+    commit(rows, reads)
+  } finally { revalidating.delete(chatId) }
+}
 
 export function useChatWindowCache(accountId?: string | null) {
   const cache = useMemo(() => new ChatWindowCache(accountId), [accountId])
@@ -22,87 +40,69 @@ export type WindowObserver = {
   current: () => boolean
   painted: (rows: MessageItem[], hasMoreOlder?: boolean) => void
   ready: (hasMoreOlder?: boolean) => void
-  readSeqs: (seqs: Record<string, number>) => void
 }
 
-/** The main window's L1/L2, delta and result-side degrade path also opens topics and blocks. */
-export async function openCachedChatWindow(options: {
-  chatId: string; userId: string; cache: Map<string, MessageItem[]>; history: ChatHistoryWindow
+/**
+ * Open a conversation's window (topics and blocks too): paint what is stored at once, then one open_chat, which
+ * answers only what changed since the stored ranges' numbers and the newest messages if the stored tail is behind.
+ * The rows reach the window through the store; `commit` shows the stored window as of that answer.
+ */
+export async function openConversationWindow(options: {
+  chatId: string; userId: string; cache: Map<string, MessageItem[]>
   getRepository: () => Promise<AccountImRepository>
-  expectedTailSeq: number | null; hasPositiveUnread: boolean
   observer: WindowObserver
-  commit: (rows: MessageItem[], replaceTail: boolean, hasMoreOlder?: boolean) => void
-  revalidate: () => Promise<void>
-}): Promise<void> {
+  commit: (rows: MessageItem[], hasMoreOlder: boolean) => void
+}): Promise<OpenedConversation> {
   const { chatId, userId, cache, observer } = options
+  const stale = () => new DOMException(`Chat ${chatId} is no longer observed`, 'AbortError')
   const repository = await options.getRepository()
-  if (!observer.current()) return
+  if (!observer.current()) throw stale()
   const disk = seedCacheFromDisk(cache, repository, chatId)
-  let painted = !!cache.get(chatId)?.some((message) => message.seq >= 0)
-  if (disk) { observer.painted(disk.rows, disk.hasMoreOlder); painted = true }
-  // Whether the stored tail is contiguous up to its own newest row; whether the server has newer rows is
-  // decideColdStartFetch's question (expected tail, unread), answered below.
-  const storedTail = maxMainlineSeq(messageWindow(userId, chatId) ?? [])
-  const sparse = !storedTail || !(await readMessagePage(userId, { chatId, beforeSeq: storedTail + 1, limit: INITIAL_PAGE })).covered
-  if (!observer.current()) return
-  const maxSeq = maxMainlineSeq(cache.get(chatId))
-  const plan = sparse ? { kind: 'initialLoad' as const } : decideColdStartFetch({
-    hasCache: painted, maxSeq,
-    expectedTailSeq: options.expectedTailSeq ?? maxSeq,
-    // A topic visible to an observer may have no list row. Only a server delta proves its tail.
-    hasPositiveUnread: options.hasPositiveUnread || options.expectedTailSeq === null,
-  })
-  const readSeqs = chatService.getOtherMembersReadSeqs(chatId, userId)
-    .then((seqs) => { if (observer.current()) observer.readSeqs(seqs) })
-    .catch((error: unknown) => rendererLogger('chat/window').error({ error, chatId }, 'member read seqs load failed'))
-  const finalize = async (rows: MessageItem[], replaceTail: boolean, hasMoreOlder?: boolean) => {
-    if (!observer.current()) return
-    options.commit(rows, replaceTail, hasMoreOlder)
-    observer.ready(hasMoreOlder)
-    await Promise.all([options.revalidate(), readSeqs])
+  if (disk) observer.painted(disk.rows, disk.hasMoreOlder)
+  const opened = await openConversation(userId, chatId)
+  if (!observer.current()) throw stale()
+  const rows = messageWindow(userId, chatId) ?? []
+  const hasMoreOlder = (rows[0]?.seq ?? 1) > 1
+  options.commit(rows, hasMoreOlder)
+  observer.ready(hasMoreOlder)
+  return opened
+}
+
+/**
+ * @@@one-page-read — one page of the main stream, either way (older: below `beforeSeq`, newer: above `afterSeq`): the
+ * stored rows when a stored range covers it and the conversation's attached channel holds it; a range behind that number
+ * first reads what changed in the span since (changed_in, @@@range-ev). Uncovered, or the conversation not open: the
+ * network. A conversation still opening (its open_chat confirms the stored ranges) is waited for.
+ */
+async function readHistoryPage(userId: string, chatId: string, page: { beforeSeq?: number; afterSeq?: number; limit: number }): Promise<MessageItem[]> {
+  await conversationOpened(userId, chatId)
+  const local = await readMessagePage(userId, { chatId, ...page })
+  const held = heldConversationEv(userId, chatId)
+  if (local.covered && held !== null) {
+    const first = local.rows[0]
+    if (!first || (local.ev ?? 0) >= held) return local.rows
+    await refreshStoredRange(userId, { chatId, threadRootId: null, fromSeq: page.afterSeq !== undefined ? page.afterSeq + 1 : first.seq,
+      toSeq: page.beforeSeq !== undefined ? page.beforeSeq - 1 : local.rows[local.rows.length - 1]!.seq, ev: local.ev ?? 0 }, held)
+    return (await readMessagePage(userId, { chatId, ...page })).rows
   }
-  if (plan.kind === 'paintRevalidateOnly') {
-    await finalize(cache.get(chatId) ?? [], false)
-    return
-  }
-  if (plan.kind === 'paintLoadNewerDelta') {
-    const rows = await chatService.getMessages(chatId, userId, 'loadNewer', NEWER_PAGE, undefined, plan.sinceSeq)
-    if (!deltaResultRequiresDegrade(rows.length, NEWER_PAGE)) {
-      await finalize(rows, false)
-      return
-    }
-  }
-  if (!painted) {
-    await options.history.load('latest', fetchChatHistoryPage(userId))
-    const window = options.history.getSnapshot()
-    await finalize(window.messages, true, window.hasOlder)
-  } else {
-    const rows = await chatService.getMessages(chatId, userId, 'initialLoad', INITIAL_PAGE)
-    await finalize(rows, true, true)
-  }
+  return page.afterSeq !== undefined ? chatService.getMessages(chatId, userId, 'loadNewer', page.limit, undefined, page.afterSeq)
+    : chatService.getMessages(chatId, userId, page.beforeSeq !== undefined ? 'loadOlder' : 'initialLoad', page.limit, page.beforeSeq)
 }
 
 /** The existing history controller owns both primary and scoped pagination. */
 export function fetchChatHistoryPage(userId: string): FetchHistoryPage {
-  return async (chatId, way, cursor, limit) => {
-    if (way === 'older') {
-      const local = await readMessagePage(userId, { chatId, beforeSeq: cursor, limit })
-      if (local.covered) return local.rows
-    }
-    return way === 'newer'
-      ? chatService.getMessages(chatId, userId, 'loadNewer', limit, undefined, cursor)
-      : way === 'older' ? chatService.getMessages(chatId, userId, 'loadOlder', limit, cursor)
-        : chatService.getMessages(chatId, userId, 'initialLoad', limit)
-  }
+  return (chatId, way, cursor, limit) => readHistoryPage(userId, chatId,
+    way === 'older' ? { beforeSeq: cursor, limit } : way === 'newer' ? { afterSeq: cursor, limit } : { limit })
 }
 
 export function restoreChatHistoryAnchor(window: ChatHistoryWindow, userId: string, messageId: string): Promise<boolean> {
   return window.restoreAnchor(async (chatId) => {
-    const anchor = await chatService.getMessageById(messageId, userId)
+    const stored = (await readMessagePage(userId, { ids: [messageId], limit: 1 })).rows[0]
+    const anchor = stored?.chat_id === chatId ? stored : await chatService.getMessageById(messageId, userId)
     if (!anchor || anchor.chat_id !== chatId || anchor.thread_root_id) throw new Error('Saved conversation message is no longer available')
     const [older, newer] = await Promise.all([
-      chatService.getMessages(chatId, userId, 'loadOlder', 20, anchor.seq + 1),
-      chatService.getMessages(chatId, userId, 'loadNewer', 20, undefined, anchor.seq),
+      readHistoryPage(userId, chatId, { beforeSeq: anchor.seq + 1, limit: 20 }),
+      readHistoryPage(userId, chatId, { afterSeq: anchor.seq, limit: 20 }),
     ])
     const messages = mergeMessagesById(older, newer, chatId)
     if (!messages.some((row) => row.id === messageId)) throw new Error('Saved conversation message is no longer visible')

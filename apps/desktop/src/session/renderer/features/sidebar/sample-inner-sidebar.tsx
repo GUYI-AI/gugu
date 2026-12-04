@@ -23,13 +23,13 @@ import { focusSessionComposer } from './session-keyboard-nav';
  * 它还不是项目,新智能体就从那一块底下的新任务框发(发了才变成项目,#2569),所以这支笔 = 回到那段对话、把光标放进那个框;移除在左边列表它那一行的菜单里;
  * 最右照样一枚收起这一列(收起是全局的,同群 / 项目那一列)。
  * 次序、分区头同群 / 项目那一列:「话题」(没有,写 0 并说一句没有)在上,「智能体」在下、标题旁 ❌ 数。
- * 「智能体」只列对话里真出现的那一个(内容里的 agent),行首是它在对话里那张脸,点它 = 点任务卡(右边看这一趟做了什么);❌ 画谁在跑。
+ * 「智能体」只列对话里真出现的那一个(内容里的 agent),行首是它在对话里那张脸,点它 = 点 Agent 卡(右边看这一趟做了什么);❌ 画谁在跑。
  * 「话题」:示例里没有,说一句没有。
  */
 export const SampleInnerSidebar = observer(function SampleInnerSidebar() {
   const { translate, locale } = useSessionMessages();
   const content = sampleProjectContent(locale);
-  const taskOpen = samplePane()?.kind === 'task';
+  const sessionOpen = samplePane()?.kind === 'task';
   return (
     <>
       <InnerHeadRowLayout
@@ -37,9 +37,9 @@ export const SampleInnerSidebar = observer(function SampleInnerSidebar() {
         name={translate('projects.sample.name')}
         tag={translate('projects.sample.tag')}
         avatar={<Avatar variant="group" name={translate('projects.sample.name')} seed="sample-project" size={40} />}
-        active={!taskOpen}
+        active={!sessionOpen}
         onOpen={() => {
-          if (taskOpen) openSamplePane(null);
+          if (sessionOpen) openSamplePane(null);
         }}
         trailingButtons={1}
         createAction={{
@@ -54,7 +54,7 @@ export const SampleInnerSidebar = observer(function SampleInnerSidebar() {
       </InnerHeadRowLayout>
       <InnerModuleStack modules={[
         { id: 'topics', node: <SampleTopicsSection /> },
-        { id: 'agents', node: <SampleAgentsSection agent={content.agent} active={taskOpen} /> },
+        { id: 'agents', node: <SampleAgentsSection agent={content.agent} active={sessionOpen} /> },
       ]} />
     </>
   );

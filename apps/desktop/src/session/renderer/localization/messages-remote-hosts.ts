@@ -55,12 +55,10 @@ export const enUSRemoteHostMessages = {
   'remoteHost.installOnCreate': '{agent} is not installed on {device}; it installs when you send.',
   'remoteHost.installing': 'Installing {agent} on {device}…',
   'remoteHost.installingDetail': 'Installing {agent} on {device}, {progress}',
-  'remoteHost.noProjects': 'No projects yet',
-  'remoteHost.loadingProjects': 'Loading projects…',
   'remoteHost.notResponding': 'Not responding · retrying',
   // ── 聊天界面:消息列表末尾那一行 ─────────────────────────────────────────
-  'remoteHost.condition.offline': '{device} is offline; last online {ago}. Resumes when it reconnects.',
-  'remoteHost.condition.offlineNever': '{device} is offline. Resumes when it reconnects',
+  'remoteHost.condition.offline': '{device} is offline; last online {ago}. If you just moved your account, sign in to Gugu on {device} with your original email to continue this conversation.',
+  'remoteHost.condition.offlineNever': '{device} is offline. If you just moved your account, sign in to Gugu on {device} with your original email to continue this conversation.',
   'remoteHost.condition.waking': 'Waking {device}…',
   'remoteHost.condition.sessionGone': '{device} no longer has this agent',
   'remoteHost.notice.diskLow': '{device} has only {free} free; saves and updates may fail',
@@ -187,7 +185,7 @@ export const enUSRemoteHostMessages = {
   'machinePicker.linkTunnel': 'Remote tunnel',
 } as const;
 
-export type RemoteHostMessageKey = keyof typeof enUSRemoteHostMessages;
+type RemoteHostMessageKey = keyof typeof enUSRemoteHostMessages;
 
 export const zhCNRemoteHostMessages: Record<RemoteHostMessageKey, string> = {
   'remoteHost.ssh.disconnected': '本机已断开连接',
@@ -242,11 +240,9 @@ export const zhCNRemoteHostMessages: Record<RemoteHostMessageKey, string> = {
   'remoteHost.installOnCreate': '{device} 上未安装 {agent}，发送时会自动安装。',
   'remoteHost.installing': '正在 {device} 上安装 {agent}…',
   'remoteHost.installingDetail': '正在 {device} 上安装 {agent}，{progress}',
-  'remoteHost.noProjects': '暂无项目',
-  'remoteHost.loadingProjects': '正在读取项目…',
   'remoteHost.notResponding': '无响应 · 正在重试',
-  'remoteHost.condition.offline': '{device} 离线，上次在线是 {ago}，上线后自动恢复。',
-  'remoteHost.condition.offlineNever': '{device} 离线，上线后自动恢复',
+  'remoteHost.condition.offline': '{device} 离线，上次在线是 {ago}。如果刚迁移过账号，请到 {device} 用原邮箱重新登录，原会话随后可继续。',
+  'remoteHost.condition.offlineNever': '{device} 离线。如果刚迁移过账号，请到 {device} 用原邮箱重新登录，原会话随后可继续。',
   'remoteHost.condition.waking': '正在唤醒 {device}…',
   'remoteHost.condition.sessionGone': '{device} 上已不存在此 Agent',
   'remoteHost.notice.diskLow': '{device} 磁盘只剩 {free}，保存和更新可能失败',

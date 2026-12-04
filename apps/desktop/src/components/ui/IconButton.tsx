@@ -13,7 +13,7 @@ import { useMobileShell } from '../../hooks/useMobileShell'
  *
  * 必须给 aria-label:图标钮没有可见文字,这是它唯一的可访问名。
  */
-export interface IconButtonProps extends Omit<ButtonPrimitive.Props, 'className' | 'children'> {
+interface IconButtonProps extends Omit<ButtonPrimitive.Props, 'className' | 'children'> {
   'aria-label': string
   children: ReactNode
   size?: 'sm' | 'md' | 'lg'

@@ -55,7 +55,7 @@ export const ProviderSessionMissingView = observer(function ProviderSessionMissi
     if (busy) return
     const session = sessionRegistry.get(sessionId)?.sessions.get(sessionId)
     if (!session) return
-    requestArchiveSession({ projectId: session.data.projectId, sessionId })
+    requestArchiveSession({ sessionId })
   }
 
   return (
@@ -84,7 +84,7 @@ export const ProviderSessionMissingView = observer(function ProviderSessionMissi
             onClick={handleArchive}
           >
             <Archive className="size-3.5" aria-hidden="true" />
-            {translate('task.archiveTaskTitle')}
+            {translate('session.archiveTaskTitle')}
           </Button>
         ) : (
           <Button size="sm" className="mt-2 gap-1" disabled={busy} onClick={handleRestart}>

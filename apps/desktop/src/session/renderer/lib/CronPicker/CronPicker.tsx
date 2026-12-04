@@ -1,4 +1,5 @@
 import { type ChangeEvent, useEffect, useMemo, useRef, useState } from 'react';
+import { formatDate } from '@/i18n/format';
 import { Input } from '@renderer/lib/ui/input';
 import {
   Select,
@@ -6,18 +7,16 @@ import {
   SelectItem,
   SelectTrigger,
   SelectValue,
-} from '@renderer/lib/ui/select';
+} from '@/components/settings/SettingsSelect';
+import { useSessionMessages } from '@renderer/localization/use-session-messages';
 import { cn } from '@renderer/utils/utils';
 import {
   changePeriod,
   DEFAULT_CRON_STATE,
-  MONTH_LABELS,
   ordinal,
   parseCron,
-  PERIOD_LABELS,
   PERIOD_ORDER,
   toCron,
-  WEEKDAY_LABELS,
 } from './cron-utils';
 import type { CronPeriod, CronState } from './types';
 
@@ -180,13 +179,14 @@ function TimePicker({
   minute: number;
   onChange: (next: { hour: number; minute: number }) => void;
 }) {
+  const { translate } = useSessionMessages();
   return (
     <div className="inline-flex h-7 items-center gap-0.5 rounded-md border border-border/60 px-1.5 text-sm leading-none font-medium text-foreground tabular-nums transition-colors focus-within:border-border-primary">
       <TimeSegment
         value={hour}
         min={0}
         max={23}
-        ariaLabel="Hour"
+        ariaLabel={translate('automations.cronPeriod.hour')}
         onChange={(nextHour) => onChange({ hour: nextHour, minute })}
       />
       <span className="text-foreground-passive">:</span>
@@ -194,19 +194,35 @@ function TimePicker({
         value={minute}
         min={0}
         max={59}
-        ariaLabel="Minute"
+        ariaLabel={translate('automations.cronPeriod.minute')}
         onChange={(nextMinute) => onChange({ hour, minute: nextMinute })}
       />
     </div>
   );
 }
 /** Thin text label between selectors. */
-function Label({ children }: { children: React.ReactNode }) {
-  return <span className="text-sm text-foreground-passive">{children}</span>;
+function Label({ children }: { children: string }) {
+  return children ? <span className="text-sm text-foreground-passive">{children}</span> : null;
 }
 
 export function CronPicker({ value, onChange, className }: CronPickerProps) {
+  const { locale, translate } = useSessionMessages();
   const { state, parseError } = useCronState(value);
+  const { monthLabels, weekdayLabels } = useMemo(() => ({
+    monthLabels: Array.from({ length: 12 }, (_, month) =>
+      formatDate(Date.UTC(2024, month, 1), { month: 'long', timeZone: 'UTC' }, locale)),
+    // Starting on a Sunday keeps the option order aligned with cron's 0–6 weekdays.
+    weekdayLabels: Array.from({ length: 7 }, (_, day) =>
+      formatDate(Date.UTC(2024, 0, 7 + day), { weekday: 'long', timeZone: 'UTC' }, locale)),
+  }), [locale]);
+
+  function periodLabel(period: CronPeriod) {
+    return translate(`automations.cronPeriod.${period}`);
+  }
+
+  function monthDayLabel(day: number) {
+    return translate('automations.cronMonthDay', { day: locale === 'en-US' ? ordinal(day) : day });
+  }
 
   function emit(next: CronState) {
     onChange(toCron(next));
@@ -249,17 +265,17 @@ export function CronPicker({ value, onChange, className }: CronPickerProps) {
   return (
     <div className={cn('flex flex-col gap-1.5 border p-2 rounded-md', className)}>
       <div className="flex flex-wrap items-center gap-1.5">
-        <Label>Every</Label>
+        <Label>{translate('automations.cronEvery')}</Label>
 
         {/* Period selector */}
         <InlineSelect
           value={period}
           onValueChange={handlePeriodChange}
-          renderValue={(v) => PERIOD_LABELS[v as CronPeriod] ?? v}
+          renderValue={() => periodLabel(period)}
         >
           {PERIOD_ORDER.map((p) => (
             <SelectItem key={p} value={p}>
-              {PERIOD_LABELS[p]}
+              {periodLabel(p)}
             </SelectItem>
           ))}
         </InlineSelect>
@@ -267,13 +283,13 @@ export function CronPicker({ value, onChange, className }: CronPickerProps) {
         {/* Year: month selector */}
         {showMonth && (
           <>
-            <Label>in</Label>
+            <Label>{translate('automations.cronInMonth')}</Label>
             <InlineSelect
               value={String(month)}
               onValueChange={handleMonthChange}
-              renderValue={(v) => MONTH_LABELS[parseInt(v, 10) - 1] ?? v}
+              renderValue={(v) => monthLabels[parseInt(v, 10) - 1] ?? v}
             >
-              {MONTH_LABELS.map((label, i) => (
+              {monthLabels.map((label, i) => (
                 <SelectItem key={i + 1} value={String(i + 1)}>
                   {label}
                 </SelectItem>
@@ -285,15 +301,15 @@ export function CronPicker({ value, onChange, className }: CronPickerProps) {
         {/* Month / Year: day-of-month selector */}
         {showMonthDay && (
           <>
-            <Label>on the</Label>
+            <Label>{translate('automations.cronOnMonthDay')}</Label>
             <InlineSelect
               value={String(monthDay)}
               onValueChange={handleMonthDayChange}
-              renderValue={(v) => ordinal(parseInt(v, 10))}
+              renderValue={(v) => monthDayLabel(parseInt(v, 10))}
             >
               {Array.from({ length: 31 }, (_, i) => i + 1).map((d) => (
                 <SelectItem key={d} value={String(d)}>
-                  {ordinal(d)}
+                  {monthDayLabel(d)}
                 </SelectItem>
               ))}
             </InlineSelect>
@@ -303,13 +319,13 @@ export function CronPicker({ value, onChange, className }: CronPickerProps) {
         {/* Week: day-of-week selector */}
         {showWeekDay && (
           <>
-            <Label>on</Label>
+            <Label>{translate('automations.cronOnWeekday')}</Label>
             <InlineSelect
               value={String(weekDay)}
               onValueChange={handleWeekDayChange}
-              renderValue={(v) => WEEKDAY_LABELS[parseInt(v, 10)] ?? v}
+              renderValue={(v) => weekdayLabels[parseInt(v, 10)] ?? v}
             >
-              {WEEKDAY_LABELS.map((label, i) => (
+              {weekdayLabels.map((label, i) => (
                 <SelectItem key={i} value={String(i)}>
                   {label}
                 </SelectItem>
@@ -321,7 +337,7 @@ export function CronPicker({ value, onChange, className }: CronPickerProps) {
         {/* Day / Week / Month / Year: time picker */}
         {showTime && (
           <>
-            <Label>at</Label>
+            <Label>{translate('automations.cronAtTime')}</Label>
             <TimePicker hour={hour} minute={minute} onChange={handleTimeChange} />
           </>
         )}
@@ -329,7 +345,7 @@ export function CronPicker({ value, onChange, className }: CronPickerProps) {
         {/* Hour: minute-of-hour input */}
         {showHourMinute && (
           <>
-            <Label>at minute</Label>
+            <Label>{translate('automations.cronAtMinute')}</Label>
             <Input
               type="number"
               min={0}
@@ -338,13 +354,14 @@ export function CronPicker({ value, onChange, className }: CronPickerProps) {
               onChange={handleMinuteChange}
               className="h-7 w-[64px] px-2 text-sm"
             />
+            <Label>{translate('automations.cronMinuteSuffix')}</Label>
           </>
         )}
       </div>
 
       {parseError && (
         <p className="text-foreground-destructive text-xs">
-          Could not parse the cron expression. Showing defaults — saving will overwrite it.
+          {translate('automations.cronParseError')}
         </p>
       )}
     </div>

@@ -1,12 +1,12 @@
 export default {
   thisPhone: '这台手机',
-  groupJoinFailed: 'Agent 已创建，暂时无法加入群聊。可在项目中继续',
+  groupJoinFailed: 'Agent 已创建，暂时无法加入群聊。可在 Agent 列表中继续',
   groupJoinDenied: 'Agent 已创建，但无法加入群聊',
   groupJoinPending: 'Agent 已创建，入群申请等待管理员审核',
   closeSheet: '关闭面板',
   directory: {
-    deviceChanged: '账号或设备连接已改变，请重新打开项目列表。',
-    hostChanged: '账号或手机宿主状态已改变，请重新打开项目列表。',
+    deviceChanged: '账号或设备连接已改变，请重新打开列表。',
+    hostChanged: '账号或手机宿主状态已改变，请重新打开列表。',
   },
   setup: {
     missingIdentity: '手机设置缺少账号或安装标识。',
@@ -30,7 +30,7 @@ export default {
       batteryOptimization: '切走后 Agent 继续运行',
       camera: '扫码加好友、进群',
       microphone: '发语音消息',
-      fileAccess: '打开你选择的项目目录',
+      fileAccess: '打开你选择的文件夹',
     },
     rows: {
       calendar: { title: '日历', purpose: '读取和管理日程' },

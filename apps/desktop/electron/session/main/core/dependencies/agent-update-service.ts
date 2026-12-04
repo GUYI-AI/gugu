@@ -41,7 +41,7 @@ function parseVersion(version: string | null): semver.SemVer | null {
  * The machine an install would land on, in npm's own `os`-`cpu` vocabulary — which is what
  * platform package names are built from (`…-darwin-arm64`, `…-linux-x64`).
  */
-export type InstallTarget = { platform: string; arch: string };
+type InstallTarget = { platform: string; arch: string };
 
 function isNewerVersion(installed: string, latest: string): boolean {
   const a = semver.coerce(installed);
@@ -66,8 +66,7 @@ type StoredEvent = {
  * Subscribes to manager.onStatusUpdated events, enriches them with update info, and
  * emits the enriched events on the desktop event channels.
  *
- * A single instance is shared across local and SSH managers (latest-version is host-agnostic;
- * updateAvailable is computed per-host from each host's reported installed version).
+ * The desktop uses one instance for its local dependency manager.
  *
  * Gating: each installation's updateAvailable is additionally gated through
  * installationCanUpdate() — unknown-source installs with a package-manager strategy
@@ -82,6 +81,9 @@ export class AgentUpdateService {
   private readonly logger?: Logger;
   /** Cache of latest versions keyed by dependency and, for npm, registry. */
   private latestVersionCache = new Map<string, string | null>();
+
+  /** Management requests waiting for the local installation inventory. */
+  private pendingNpmUpdates = new Set<DependencyId>();
 
   /** Last raw event per depId for re-emitting after async fetch. */
   private storedEvents = new Map<string, StoredEvent>();
@@ -156,23 +158,23 @@ export class AgentUpdateService {
     installOptions: InstallOption[],
     target?: InstallTarget,
   ): Promise<InstallSourceVersions> {
-    const sources = new Map<string, string>();
+    const sources = new Map<string, { packageName: string; pinned?: string }>();
     for (const option of installOptions) {
       if (option.registry && option.registryPackage) {
-        sources.set(option.registry, option.registryPackage);
+        sources.set(option.registry, { packageName: option.registryPackage, pinned: option.registryVersion });
       }
     }
 
     // Display metadata has no side effect on the next installation's source.
     const entries = await Promise.all([...sources.keys()].map(async (registry) => {
-      const packageName = sources.get(registry)!;
+      const { packageName, pinned } = sources.get(registry)!;
       const [version, platformBuild] = await Promise.all([
         this.latestVersionService.fetchLatestVersion(
-          { kind: 'npm', package: packageName },
+          { kind: 'npm', package: packageName, ...(pinned ? { version: pinned } : {}) },
           registry,
         ),
         target
-          ? this.latestVersionService.probePlatformBuild(packageName, registry, target)
+          ? this.latestVersionService.probePlatformBuild(packageName, registry, target, pinned)
           : Promise.resolve('unknown' as const),
       ]);
       return [registry, version, platformBuild] as const;
@@ -200,10 +202,10 @@ export class AgentUpdateService {
       descriptor?.updates?.kind === 'supported' ? descriptor.updates.releaseSource : undefined;
     if (releaseSource?.kind === 'npm') {
       for (const [registry, version] of entries) {
-        // Only cache a resolved version. Caching null would make handleManagerEvent — which
-        // fetches only when the entry is `undefined` — treat one unreachable registry as a
-        // final answer and never check that agent again for the life of the process.
-        if (version !== null && sources.get(registry) === releaseSource.package) {
+        const source = sources.get(registry);
+        // A failed request or a different install pin cannot supply this update source.
+        if (version !== null && source?.packageName === releaseSource.package
+          && (source.pinned ?? 'latest') === (releaseSource.version ?? 'latest')) {
           this.latestVersionCache.set(this.cacheKey(id, descriptor, registry), version);
         }
       }
@@ -233,26 +235,39 @@ export class AgentUpdateService {
     this.storedEvents.set(storageKey, { raw: event, installedVersion: event.state.version });
 
     const registry = this.registryFor(descriptor, event.hostDependency);
-    const latestCached = this.latestVersionCache.get(
-      this.cacheKey(event.id as DependencyId, descriptor, registry),
-    );
+    const latestCached = this.latestVersionCache.get(this.cacheKey(event.id, descriptor, registry));
 
-    if (latestCached !== undefined) {
-      // We have a cached latest version — enrich and emit immediately
-      this.emitEnrichedEvent(event, descriptor, latestCached);
+    this.emitEnrichedEvent(event, descriptor, latestCached ?? null);
+    // Discovery also runs when opening a chat. npm checks start only after a management request.
+    if (descriptor.updates?.kind === 'supported' && descriptor.updates.releaseSource.kind === 'npm') {
+      if (this.pendingNpmUpdates.has(event.id)) {
+        this.checkNpmManagementUpdate(event.id, descriptor, event.hostDependency);
+      }
       return;
     }
+    if (latestCached === undefined) void this.fetchLatestAndReemit(event.id, descriptor, registry);
+  }
 
-    // Emit the raw event first (no update info yet), then kick off async fetch.
-    //
-    // The fetch runs even when the event carries no hostDependency. Its re-emit is discarded in
-    // that case, but the fetch also populates latestVersionCache, which getUpdateInfo reads
-    // directly — skipping it leaves that path with no data. Cache entries are keyed per registry,
-    // so a fetch made before the selection is known lands under the default registry and does not
-    // mask a later lookup for the selected one.
-    this.emitEnrichedEvent(event, descriptor, null);
+  checkManagementUpdates(manager: HostDependencyManager, pluginId?: string): void {
+    for (const id of manager.getAll().keys()) {
+      const descriptor = getDependencyDescriptor(id);
+      if (descriptor?.updates?.kind !== 'supported' || descriptor.updates.releaseSource.kind !== 'npm') continue;
+      if (pluginId && (descriptor.ownerId ?? id) !== pluginId) continue;
+      this.checkNpmManagementUpdate(id, descriptor, manager.getHostDependency(id));
+    }
+  }
 
-    void this.fetchLatestAndReemit(event.id as DependencyId, descriptor, registry);
+  private checkNpmManagementUpdate(
+    id: DependencyId,
+    descriptor: DependencyDescriptor,
+    host: HostDependency | undefined,
+  ): void {
+    if (!host?.installations.some((installation) => installation.version !== null)) {
+      this.pendingNpmUpdates.add(id);
+      return;
+    }
+    this.pendingNpmUpdates.delete(id);
+    void this.fetchLatestAndReemit(id, descriptor, this.registryFor(descriptor, host));
   }
 
   private async fetchLatestAndReemit(
@@ -284,12 +299,12 @@ export class AgentUpdateService {
     const stored = this.storedEvents.get(storageKey);
     if (!stored) return;
 
-    // A user can switch registries while the previous request is in flight. Do not apply the
-    // older source's result to the newer event; the newer request owns that re-emission.
-    // Both sides are normalised registry ids, so this is the same test the two cache keys
-    // performed — minus two registry lookups and two string concatenations.
+    // A user can switch registries while a request is in flight. Publish a result only
+    // if its registry still matches the latest inventory.
     if (this.registryFor(descriptor, stored.raw.hostDependency) !== registry) return;
 
+    // Detail reads can populate the cache before the renderer receives the same version.
+    if (this.lastStatuses.get(id)?.latestVersion === latestVersion) return;
     this.emitEnrichedEvent(stored.raw, descriptor, latestVersion);
   }
 

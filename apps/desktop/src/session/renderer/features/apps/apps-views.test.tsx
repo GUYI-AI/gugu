@@ -10,10 +10,8 @@ const mocks = vi.hoisted(() => ({
   params: {} as { appId?: string; tab?: string; agentDetail?: AgentAppDetailLink; agentDetailFrom?: 'apps' },
   setParams: vi.fn(),
   navigate: vi.fn(),
-  configureDevice: undefined as ((id?: string) => void) | undefined,
   openAgent: undefined as ((id: string) => void) | undefined,
   closeAgent: undefined as (() => void) | undefined,
-  createWithAgent: undefined as (() => void) | undefined,
   lastSession: undefined as { projectId: string; sessionId: string } | undefined,
   main: null as { kind: string; enabled: boolean; extensionName: string; extensionId?: string } | null,
   manifest: undefined as { contributes: Record<string, unknown> } | undefined,
@@ -25,9 +23,9 @@ const mocks = vi.hoisted(() => ({
   loaded: true,
 }));
 
-vi.mock('@renderer/features/extensions/extension-surface-store', async (original) => ({
-  ...await original<typeof import('@renderer/features/extensions/extension-surface-store')>(),
-  extensionSurfaceStore: {
+vi.mock('@renderer/features/apps/app-surface-store', async (original) => ({
+  ...await original<typeof import('@renderer/features/apps/app-surface-store')>(),
+  appSurfaceStore: {
     said: (sessionId: string | null, tabId: string) => {
       mocks.saidFor.push([sessionId, tabId]);
       return mocks.said;
@@ -35,25 +33,18 @@ vi.mock('@renderer/features/extensions/extension-surface-store', async (original
   },
 }));
 
-vi.mock('@renderer/features/extensions/extension-shared-slot', () => ({
-  ExtensionSharedSlot: (props: Record<string, unknown>) => {
+vi.mock('@renderer/features/apps/app-shared-slot', () => ({
+  AppSharedSlot: (props: Record<string, unknown>) => {
     mocks.claims.push(props);
     return null;
   },
 }));
-// #1925 (44) The App's main page stands in its host layer frame: with no layer open, that is the same shared slot.
-vi.mock('./app-host-layer', () => ({
-  AppHostLayerFrame: ({ tabKind }: { tabKind: string }) => {
-    mocks.claims.push({ tabKind, tabId: 'dock' });
-    return null;
-  },
-}));
 // What is installed here, as the replica reads it (`loaded` false: not read yet).
-vi.mock('@renderer/features/extensions/installed-extensions', () => {
+vi.mock('@renderer/features/apps/installed-apps', () => {
   const apps = { mainTabOf: () => mocks.main, manifestFor: () => mocks.manifest, get allTabContributions() { return mocks.tabs; } };
   return {
     LOCAL_HOST: 'local',
-    installedExtensions: { refresh: async () => undefined },
+    installedApps: { refresh: async () => undefined },
     useInstalledApps: () => (mocks.loaded ? { state: 'value', value: apps, stale: false, error: null } : { state: 'unknown' }),
   };
 });
@@ -69,6 +60,8 @@ vi.mock('@renderer/lib/components/nav-buttons', () => ({ navigateBack: vi.fn() }
 vi.mock('@renderer/lib/stores/app-state', () => ({
   appState: { navigation: { viewParamsStore: { get session() { return mocks.lastSession; } } } },
 }));
+// Modules app-state's construction loads read the singleton through app-state-ref: route it to the stand-in above.
+vi.mock('@renderer/lib/stores/app-state-ref', async () => ({ appState: (await import('@renderer/lib/stores/app-state')).appState, bindAppState: () => {} }));
 vi.mock('@renderer/features/sessions/stores/session-selectors', () => ({
   getSessionPageStore: (projectId: string, sessionId: string) =>
     projectId === 'project-1' && sessionId === 'task-1' ? { workspaceId: 'workspace-1', viewModel: { paneLayout: {} } } : undefined,
@@ -79,18 +72,16 @@ vi.mock('@renderer/features/sessions/stores/workspace-registry', () => ({
 vi.mock('@renderer/features/sessions/view/session-pane-policy', () => ({ activeChatSessionId: () => 'conversation-1' }));
 vi.mock('@renderer/localization/use-session-messages', () => ({ useSessionMessages: () => ({ translate: (key: string) => key }) }));
 // The 「App」 page's own pieces: not what this file judges.
-vi.mock('@renderer/features/extensions/installed/InstalledManager', () => ({ InstalledManager: () => null }));
-vi.mock('@renderer/features/library/extensions-library-page', () => ({
-  ExtensionsLibraryPage: ({ onOpenAgentDetail }: { onOpenAgentDetail: (id: string) => void }) => {
+vi.mock('@renderer/features/apps/installed/InstalledManager', () => ({ InstalledManager: () => null }));
+vi.mock('@renderer/features/library/apps-library-page', () => ({
+  AppsLibraryPage: ({ onOpenAgentDetail }: { onOpenAgentDetail: (id: string) => void }) => {
     mocks.openAgent = onOpenAgentDetail;
     return <div data-testid="app-list" />;
   },
 }));
 vi.mock('./agent-app-detail-dialog', () => ({
-  AgentAppDetailDialog: ({ agentId, onClose, onCreate, onConfigureDevice }: { agentId: string; onClose(): void; onCreate(): void; onConfigureDevice(id?: string): void }) => {
+  AgentAppDetailDialog: ({ agentId, onClose }: { agentId: string; onClose(): void }) => {
     mocks.closeAgent = onClose;
-    mocks.configureDevice = onConfigureDevice;
-    mocks.createWithAgent = onCreate;
     return <div role="dialog" data-testid="agent-detail">{agentId}</div>;
   },
 }));
@@ -183,7 +174,7 @@ describe('an App opened from the far-left rail', () => {
     mocks.main = { kind: 'clock.main', enabled: false, extensionName: 'Clock' };
     // The title bar is a band over the top of the main area: the line sits in the page's own frame, which starts under
     // it — before, a bare line drew from the top edge, over the App's name and the window's buttons.
-    expect(renderToStaticMarkup(<appView.MainPanel />)).toMatch(/data-testid="app-page"[^>]*>[^]*extensions\.turnOnInSettings/);
+    expect(renderToStaticMarkup(<appView.MainPanel />)).toMatch(/data-testid="app-page"[^>]*>[^]*apps\.turnOnInSettings/);
     expect(renderToStaticMarkup(<appView.MainPanel />)).toContain(`padding-top:${WINDOW_CONTROL_BAR_HEIGHT_PX}px`);
     expect(mocks.claims).toEqual([]);
   });
@@ -194,7 +185,7 @@ describe('an App opened from the far-left rail', () => {
     mocks.loaded = false;
     const page = renderToStaticMarkup(<appView.MainPanel />);
     expect(page).toContain('data-testid="app-page-unknown"');
-    expect(page).not.toContain('extensions.turnOnInSettings');
+    expect(page).not.toContain('apps.turnOnInSettings');
     expect(mocks.claims).toEqual([]);
     expect(renderToStaticMarkup(<appView.TitlebarSlot />)).toContain('data-unknown');
   });
@@ -204,7 +195,7 @@ describe('an App opened from the far-left rail', () => {
     mocks.main = null;
     for (const appId of ['clock', 'gugu-assistant']) {
       mocks.params = { appId };
-      expect(renderToStaticMarkup(<appView.MainPanel />)).toContain('extensions.turnOnInSettings');
+      expect(renderToStaticMarkup(<appView.MainPanel />)).toContain('apps.turnOnInSettings');
     }
   });
 
@@ -224,7 +215,7 @@ describe('an App opened from the far-left rail', () => {
     expect(mocks.claims).toEqual([{ tabKind: 'today.notes', tabId: 'dock' }]);
   });
 
-  it('keeps the list mounted while an agent detail is open and creates with the same agent', () => {
+  it('keeps the list mounted while an agent detail is open', () => {
     mocks.params = {};
     expect(renderToStaticMarkup(<appsView.MainPanel />)).toContain('data-testid="app-list"');
     mocks.openAgent?.('claude');
@@ -237,30 +228,8 @@ describe('an App opened from the far-left rail', () => {
     expect(detail).not.toContain('hidden=""');
     expect(detail).toContain('role="dialog"');
     expect(detail).toContain('data-testid="agent-detail">claude');
-    mocks.createWithAgent?.();
-    expect(mocks.navigate).toHaveBeenCalledWith('new-session', { agentId: 'claude', deviceId: undefined });
     mocks.closeAgent?.();
     expect(mocks.setParams).toHaveBeenLastCalledWith({ agentDetail: undefined, agentDetailFrom: undefined });
-  });
-
-  it.each([undefined, 'studio'])('opens settings and Installed on the same selected device (%s)', deviceId => {
-    mocks.params = { agentDetail: { kind: 'agent-app-detail', agentId: 'claude' }, agentDetailFrom: 'apps' };
-    renderToStaticMarkup(<appsView.MainPanel />);
-    mocks.configureDevice!(deviceId);
-    expect(mocks.navigate).toHaveBeenLastCalledWith('apps', {
-      location: { tab: 'agents', installed: { deviceId, focusId: 'claude', layout: undefined } },
-      agentDetail: { kind: 'agent-app-detail', agentId: 'claude', deviceId },
-      agentDetailFrom: 'apps',
-    });
-  });
-
-  it('an agent detail link keeps its device when the dialog creates a session', () => {
-    mocks.params = { agentDetail: { kind: 'agent-app-detail', agentId: 'codex', deviceId: 'studio' }, agentDetailFrom: 'apps' };
-    const detail = renderToStaticMarkup(<appsView.MainPanel />);
-    expect(detail).toContain('role="dialog"');
-    mocks.createWithAgent?.();
-    expect(mocks.setParams).toHaveBeenLastCalledWith({ agentDetail: undefined, agentDetailFrom: undefined });
-    expect(mocks.navigate).toHaveBeenLastCalledWith('new-session', { agentId: 'codex', deviceId: 'studio' });
   });
 
   it('the Apps page and an App\'s page are modals over the page you were on', () => {

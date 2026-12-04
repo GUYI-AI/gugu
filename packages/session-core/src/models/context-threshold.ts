@@ -4,12 +4,31 @@ export function contextThresholdKey(harness: string, model: string): string {
 }
 
 export function supportsContextThreshold(harness: string): boolean {
-  return harness === 'codex' || harness === 'claude' || harness === 'opencode' || harness === 'pi';
+  return ['codex', 'claude', 'opencode', 'pi', 'kilocode', 'mimocode', 'hermes', 'qwen', 'codebuddy', 'antigravity'].includes(harness);
+}
+
+/** A selected window is independent of a saved threshold and belongs to this session. */
+export function supportsContextWindow(harness: string, model: string): boolean {
+  if (['codex', 'mimocode', 'hermes', 'qwen', 'codebuddy'].includes(harness)) return true;
+  return (model.startsWith('platform:') || model.startsWith('custom:'))
+    && ['claude', 'opencode', 'pi', 'kilocode', 'dsh'].includes(harness);
+}
+
+export function supportsAbsoluteContextThreshold(harness: string): boolean {
+  return ['codex', 'claude', 'hermes', 'antigravity'].includes(harness);
 }
 
 export function contextThresholdMinimum(harness: string): number {
   // CLAUDE_CODE_AUTO_COMPACT_WINDOW has a native 100K floor.
   return harness === 'claude' ? 100_000 : 8_000;
+}
+
+export function contextWindowMinimum(harness: string): number {
+  if (harness === 'codebuddy') return 32_000;
+  if (harness === 'hermes') return 64_000;
+  // DeepSeek requires a pressure budget above its 16% retained tail after 32K output and 65,536 headroom.
+  if (harness === 'dsh') return 110_020;
+  return contextThresholdMinimum(harness) + 1;
 }
 
 /** The context lengths a model menu offers below a model's maximum (owner 11-27 02:38). */
@@ -27,7 +46,7 @@ export function contextTierChoice(maximum: number): { contextLengths: number[]; 
 
 export function modelContextLengths(lengths: unknown, defaultLength: unknown, maximum?: number | null) {
   if (!Array.isArray(lengths) || !lengths.length || typeof defaultLength !== 'number' || !lengths.includes(defaultLength)) return null;
-  if (lengths.some(value => !Number.isSafeInteger(value) || value <= 0 || (maximum != null && value > maximum))) return null;
+  if (lengths.some((value: number) => !Number.isSafeInteger(value) || value <= 0 || (maximum != null && value > maximum))) return null;
   return { contextLengths: [...new Set(lengths as number[])], defaultContextLength: defaultLength };
 }
 
@@ -35,25 +54,44 @@ export const CONTEXT_THRESHOLD_ENV = 'GUGU_MODEL_CONTEXT_THRESHOLD';
 
 export interface ContextThresholdPreference {
   tokens: number;
-  maximum: number;
+  maximum?: number;
 }
+
+/**
+ * What a session hands its harness: the saved auto-compaction point if there is one, the bound it was saved under, and
+ * the context tier chosen in the composer (`window`), which is the window the model runs with.
+ */
+export type SessionContextLimit = { tokens?: number; maximum?: number; window?: number };
 
 /** A smaller window preserves an existing threshold as far as the new strict bound permits. */
 export function contextThresholdForWindow(
-  previous: ContextThresholdPreference | undefined,
+  previous: ContextThresholdPreference,
   maximum: number,
 ): ContextThresholdPreference {
-  return { tokens: Math.min(previous?.tokens ?? maximum, maximum - 1), maximum };
+  return { tokens: Math.min(previous.tokens, maximum - 1), maximum };
 }
 
 export const CONTEXT_WINDOW_ENV = 'GUGU_MODEL_CONTEXT_WINDOW';
+export const CONTEXT_WINDOW_OVERRIDE_ENV = 'GUGU_MODEL_CONTEXT_WINDOW_OVERRIDE';
+
+export function contextWindowOverride(env: Record<string, string | undefined>, currentWindow?: number | null): number | undefined {
+  const value = Number(env[CONTEXT_WINDOW_OVERRIDE_ENV]);
+  if (!Number.isSafeInteger(value) || value <= 0) return undefined;
+  return currentWindow && currentWindow > 0 ? Math.min(value, currentWindow) : value;
+}
+
+export function contextThresholdTokens(env: Record<string, string | undefined>, currentWindow?: number | null): number | undefined {
+  const tokens = Number(env[CONTEXT_THRESHOLD_ENV]);
+  if (!Number.isSafeInteger(tokens) || tokens <= 0) return undefined;
+  const configuredWindow = Number(env[CONTEXT_WINDOW_ENV]);
+  const bound = Math.min(currentWindow || Infinity, configuredWindow || Infinity);
+  return tokens < bound ? tokens : undefined;
+}
 
 export function contextCompactionSettings(env: Record<string, string | undefined>, currentWindow?: number | null) {
-  const tokens = Number(env[CONTEXT_THRESHOLD_ENV]);
   const configuredWindow = Number(env[CONTEXT_WINDOW_ENV]);
   const maximum = currentWindow || configuredWindow;
-  const selectedLimit = configuredWindow > 0 ? Math.min(maximum, configuredWindow) : maximum;
-  if (!Number.isSafeInteger(tokens) || !Number.isSafeInteger(selectedLimit) || !Number.isSafeInteger(maximum)
-    || tokens <= 0 || tokens >= selectedLimit) return undefined;
+  const tokens = contextThresholdTokens(env, currentWindow);
+  if (tokens === undefined || !Number.isSafeInteger(maximum)) return undefined;
   return { tokens, reserve: maximum - tokens };
 }

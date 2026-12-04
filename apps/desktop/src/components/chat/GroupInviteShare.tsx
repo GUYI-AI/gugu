@@ -7,7 +7,6 @@ import { Link, QrCode } from '@/lib/icons'
 import { safeFailureLine } from '@/session/renderer/features/sessions/gugu-reason'
 import { faceImageUrl, identityFace } from '../../lib/identityFace'
 import { useChatStore } from '../../store/chatContext'
-import { useAssistantPostersVersion } from '../assistantFigure/posters'
 import { QrImage } from '../QrImage'
 import { SharePosterDialog } from '../SharePosterDialog'
 import { useToast } from '../toastContext'
@@ -80,8 +79,7 @@ function useGroupInviteShare({ inviteLink, groupName, snapshot }: GroupInviteSha
   const { identitiesById } = useChatStore('identitiesById')
   const [showPoster, setShowPoster] = useState(false)
   const unifiedMembers = useUnifiedMembers(snapshot)
-  // @@@445/#2470 海报 canvas 不走 React Avatar → 按同一口径预解析成员头像;小鸟的定格画好了会重渲染,这里跟着重读。
-  useAssistantPostersVersion()
+  // @@@445/#2470 海报 canvas 不走 React Avatar → 按同一口径预解析成员头像。
   const copy = () => {
     void platform.writeClipboardText(inviteLink).then(
       () => toast(t('group.settings.inviteCopied'), 'success'),

@@ -8,7 +8,7 @@ import {
   planSystemBootstrap,
   setPtyStartupGate,
 } from './keystroke-injection';
-import { setProjectGroupHost, type ProjectGroupHost } from '@main/core/projects/project-group-host';
+import { getPlugin } from '@main/core/agents/plugin-registry';
 
 const agentRow = vi.hoisted(() => ({ cache: {} as Record<string, unknown> }));
 vi.mock('@main/core/sessionpage/sessionpage-session-agent', () => ({
@@ -86,6 +86,8 @@ describe('injectSessionMessageWhenReady', () => {
       session: session('opencode'),
       text: 'system bootstrap',
     });
+    // The roster read for the chat context resolves first; the injector then waits for a quiet TUI.
+    await vi.advanceTimersByTimeAsync(0);
     target.emitData('ready');
     await vi.advanceTimersByTimeAsync(900);
     await expect(bootstrap).resolves.toBeUndefined();
@@ -108,6 +110,8 @@ describe('injectSessionMessageWhenReady', () => {
       session: session('opencode'),
       text: 'system bootstrap',
     });
+    // The roster read for the chat context resolves first; the injector then waits for a quiet TUI.
+    await vi.advanceTimersByTimeAsync(0);
     target.emitData('ready');
     await vi.advanceTimersByTimeAsync(900);
     await expect(bootstrap).resolves.toBeUndefined();
@@ -343,7 +347,7 @@ describe('startup gate(首句走 local-session 的家:门开之前写进 pty 的
   });
 });
 
-describe('injectSystemBootstrapWhenReady project context (#2347)', () => {
+describe('injectSystemBootstrapWhenReady chat context (#2347)', () => {
   beforeEach(() => {
     vi.useFakeTimers();
   });
@@ -351,14 +355,13 @@ describe('injectSystemBootstrapWhenReady project context (#2347)', () => {
     vi.useRealTimers();
   });
 
-  async function bootstrapText(cache: Record<string, unknown>): Promise<string> {
+  async function bootstrapText(cache: Record<string, unknown>, bornInChatId?: string): Promise<string> {
     agentRow.cache = cache;
     const target = ptyDouble();
     const bootstrap = injectSystemBootstrapWhenReady({
       pty: target.pty,
-      session: session('opencode'),
+      session: { ...session('opencode'), ...(bornInChatId ? { bornInChatId } : {}) },
       text: 'system bootstrap',
-      projectPath: '/work/proj-1',
     });
     // The roster read resolves first; the injector then waits for a quiet TUI.
     await vi.advanceTimersByTimeAsync(0);
@@ -368,35 +371,147 @@ describe('injectSystemBootstrapWhenReady project context (#2347)', () => {
     return target.write.mock.calls.map(([data]) => String(data)).join('');
   }
 
-  it('claims group membership only for a landed identity that recorded the group', async () => {
-    const group = { emdash_project_id: 'proj-1', sessionpage_group_chat_id: 'group-1' };
-    const pending = await bootstrapText({ ...group, sessionpage_cloud_identity_state: 'pending' });
+  it('claims membership only for a landed identity that recorded the chat', async () => {
+    const chat = { sessionpage_group_chat_id: 'group-1' };
+    const pending = await bootstrapText({ ...chat, sessionpage_cloud_identity_state: 'pending' });
     expect(pending).toContain('group-1');
-    expect(pending).not.toContain('already a member of that group');
+    expect(pending).not.toContain('is a member of it');
     expect(pending).toContain('profile_whoami');
-    expect(await bootstrapText({ ...group, sessionpage_cloud_identity_state: 'ready' })).toContain('already a member of that group');
+    expect(await bootstrapText({ ...chat, sessionpage_cloud_identity_state: 'ready' })).toContain('is a member of it');
     // Rows written before cloud identity states existed landed long ago.
-    expect(await bootstrapText(group)).toContain('already a member of that group');
+    expect(await bootstrapText(chat)).toContain('is a member of it');
   });
 
-  it('a refused join leaves no group on the row: the block still names the mapped project group, unconfirmed', async () => {
-    const asked: string[][] = [];
-    setProjectGroupHost({
-      listBindings: async (projectIds: readonly string[]) => {
-        asked.push([...projectIds]);
-        return { success: true, data: [{ projectId: 'proj-1', chatId: 'group-1' }] };
-      },
-    } as unknown as ProjectGroupHost);
-    try {
-      const text = await bootstrapText({
-        emdash_project_id: 'proj-1', sessionpage_group_chat_id: '', sessionpage_cloud_identity_state: 'ready',
-      });
-      expect(asked).toEqual([['proj-1']]);
-      expect(text).toContain('group-1');
-      expect(text).toContain('profile_whoami');
-      expect(text).not.toContain('already a member of that group');
-    } finally {
-      setProjectGroupHost(null);
-    }
+  it('a refused join leaves no chat on the row: the block still names the chat it was created in, unconfirmed', async () => {
+    const text = await bootstrapText({ sessionpage_group_chat_id: '', sessionpage_cloud_identity_state: 'ready' }, 'group-1');
+    expect(text).toContain('group-1');
+    expect(text).toContain('profile_whoami');
+    expect(text).not.toContain('is a member of it');
+  });
+
+  it('a session created in no chat gets no chat block', async () => {
+    expect(await bootstrapText({})).not.toContain('gugu_chat_context');
+  });
+});
+
+// Both injection paths (wait-for-quiet and already-settled) resolve the same delivery plan and the same
+// keystroke submit. These pin that shared part on BOTH paths, so a single copy must behave like the two.
+describe('delivery plan and submit, on the waiting and the settled path', () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  const noEncodingMessage = () => {
+    const reason = (getPlugin('hermes').capabilities.prompt as { kind: string; reason?: string }).reason;
+    expect(reason).toBeTruthy();
+    return 'provider hermes declares no local message encoding — this terminal (session-TUI) '
+      + `session cannot receive injected messages: ${reason}`
+      + " Use this harness's ACP leg instead (turn Chat UI on when creating the agent).";
+  };
+
+  it('rejects a provider with no local message encoding before any byte, while waiting for the TUI', async () => {
+    const target = ptyDouble();
+    forgetPtyOutput(target.pty);
+    const accepted = injectSessionMessageWhenReady({
+      pty: target.pty,
+      session: session('hermes'),
+      message: { id: 'm-none-wait', text: 'hello' },
+    });
+    await expect(accepted).rejects.toThrow(noEncodingMessage());
+    expect(target.write).not.toHaveBeenCalled();
+  });
+
+  it('rejects a provider with no local message encoding before any byte, once the PTY has settled', async () => {
+    const target = ptyDouble();
+    recordPtyOutput(target.pty, Date.now() - 60_000);
+    const accepted = injectSessionMessageWhenReady({
+      pty: target.pty,
+      session: session('hermes'),
+      message: { id: 'm-none-settled', text: 'hello' },
+    });
+    await expect(accepted).rejects.toThrow(noEncodingMessage());
+    expect(target.write).not.toHaveBeenCalled();
+  });
+
+  it('writes Kimi keystrokes at once on a settled PTY and submits CR after the declared delay', async () => {
+    const target = ptyDouble();
+    recordPtyOutput(target.pty, Date.now() - 60_000);
+    const beforeAdmission = vi.fn();
+    const accepted = injectSessionMessageWhenReady({
+      pty: target.pty,
+      session: session('kimi'),
+      message: { id: 'm-kimi-settled', text: 'marker' },
+      beforeAdmission,
+    });
+    expect(target.write.mock.calls.length).toBeGreaterThan(2);
+    expect(target.write.mock.calls.every(([value]) => typeof value === 'string' && value.length <= 1)).toBe(true);
+    expect(target.write.mock.calls.at(-1)?.[0]).not.toBe('\r');
+    expect(beforeAdmission).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(49);
+    expect(target.write.mock.calls.at(-1)?.[0]).not.toBe('\r');
+    await vi.advanceTimersByTimeAsync(1);
+    expect(target.write.mock.calls.at(-1)?.[0]).toBe('\r');
+    expect(beforeAdmission).toHaveBeenCalledTimes(2);
+    await expect(accepted).resolves.toEqual({ status: 'accepted', messageId: 'm-kimi-settled' });
+  });
+
+  it('asks beforeAdmission twice around a Kimi submit while waiting, and once for a paste', async () => {
+    const kimi = ptyDouble();
+    const kimiAdmission = vi.fn();
+    const kimiAccepted = injectSessionMessageWhenReady({
+      pty: kimi.pty,
+      session: session('kimi'),
+      message: { id: 'm-kimi-wait', text: 'marker' },
+      beforeAdmission: kimiAdmission,
+    });
+    kimi.emitData('ready');
+    await vi.advanceTimersByTimeAsync(800);
+    expect(kimiAdmission).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(50);
+    expect(kimiAdmission).toHaveBeenCalledTimes(2);
+    await expect(kimiAccepted).resolves.toEqual({ status: 'accepted', messageId: 'm-kimi-wait' });
+
+    const paste = ptyDouble();
+    recordPtyOutput(paste.pty, Date.now() - 60_000);
+    const pasteAdmission = vi.fn();
+    await expect(injectSessionMessageWhenReady({
+      pty: paste.pty,
+      session: session('opencode'),
+      message: { id: 'm-paste', text: 'one line' },
+      beforeAdmission: pasteAdmission,
+    })).resolves.toEqual({ status: 'accepted', messageId: 'm-paste' });
+    expect(pasteAdmission).toHaveBeenCalledTimes(1);
+    expect(paste.write).toHaveBeenCalledExactlyOnceWith('one line\r');
+  });
+
+  it('rejects with the beforeAdmission error and writes nothing, on both paths', async () => {
+    const refusal = new Error('admission closed');
+    const refuse = () => { throw refusal; };
+
+    const settled = ptyDouble();
+    recordPtyOutput(settled.pty, Date.now() - 60_000);
+    await expect(injectSessionMessageWhenReady({
+      pty: settled.pty,
+      session: session('opencode'),
+      message: { id: 'm-refused-settled', text: 'hello' },
+      beforeAdmission: refuse,
+    })).rejects.toBe(refusal);
+    expect(settled.write).not.toHaveBeenCalled();
+
+    const waiting = ptyDouble();
+    forgetPtyOutput(waiting.pty);
+    const outcome = injectSessionMessageWhenReady({
+      pty: waiting.pty,
+      session: session('opencode'),
+      message: { id: 'm-refused-wait', text: 'hello' },
+      beforeAdmission: refuse,
+    }).then(() => 'accepted', (error: unknown) => error);
+    waiting.emitData('ready');
+    await vi.advanceTimersByTimeAsync(900);
+    await expect(outcome).resolves.toBe(refusal);
+    expect(waiting.write).not.toHaveBeenCalled();
   });
 });

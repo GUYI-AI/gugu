@@ -77,6 +77,8 @@ vi.mock('@renderer/lib/stores/use-agent-installation-statuses', () => ({
 }))
 
 const { InstallSection } = await import('@renderer/features/settings/agents-page/InstallSection')
+// app-state-ref is bound when app-state loads; this import loaded app-state only through remote-hosts-store.
+await import('@renderer/lib/stores/app-state')
 const { SessionLocalizationProvider } = await import('@renderer/localization/localization-provider')
 await import('@renderer/index.css')
 
@@ -104,26 +106,20 @@ afterEach(() => {
   setUsedCalls.length = 0
 })
 
-function mount(extra: { installDocs?: string } = {}): void {
+function mount(): void {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   root.render(
     <QueryClientProvider client={client}>
       <SessionLocalizationProvider>
-        <InstallSection agentId="claude" agentPayload={undefined} installOptions={installOptions} {...extra} />
+        <InstallSection agentId="claude" agentPayload={undefined} installOptions={[...installOptions]} />
       </SessionLocalizationProvider>
     </QueryClientProvider>
   )
 }
 
 /** 点「自定义路径」那一行的「指定… / 修改」,和用户点的是同一下。 */
-async function selectSource(label: string): Promise<void> {
-  await userEvent.click(page.getByRole('combobox', { name: 'Source', exact: true }))
-  await userEvent.click(page.getByRole('option', { name: label, exact: false }))
-}
 async function openManual(): Promise<void> {
-  const edit = page.getByTestId('manual-override-open')
-  if (edit.query()) await userEvent.click(edit)
-  else await selectSource('Custom path')
+  await userEvent.click(page.getByTestId('manual-override-open'))
 }
 
 it('手动指定过一个能跑的路径之后,再点那一项输入框带着那个路径回来', async () => {
@@ -159,39 +155,22 @@ it('阴控:没点「修改」时输入框不在 —— 那一行只显示在用�
   mount()
 
   // 先等这张卡真的渲出来(那一行在),再判输入框不在 —— 否则「还没渲」也会让「不在」成立。
-  const row = page.getByRole('combobox', { name: 'Source', exact: true })
+  const row = page.getByTestId('manual-override-open')
   await until('custom source row renders', () => row.query() != null)
   expect(page.getByTestId('manual-override-input').query(), '没点「修改」时输入框不该在').toBeNull()
-  expect((await row.element()).textContent).toContain('Custom path')
+  expect(host.textContent).toContain('Custom path')
   expect(host.textContent).toContain(reclaude)
 })
 
-it('来源下拉显示实际本机副本，保留来源说明和手动指定入口', async () => {
-  const brew: Installation = {
-    id: '/opt/homebrew/Cellar/claude/2.1.280/bin/claude',
-    realpath: '/opt/homebrew/Cellar/claude/2.1.280/bin/claude',
-    pathEntry: '/opt/homebrew/bin/claude',
-    isActive: true,
-    manageable: false,
-    provenance: { kind: 'homebrew', confidence: 'confirmed' },
-    status: 'available',
-    version: '2.1.280',
-    latestVersion: null,
-    updateAvailable: false,
-  }
-  installations.push(brew)
+it('shows the local program version and keeps manual configuration reachable in Advanced', async () => {
+  installations.push(brewCopy())
   vm.used = undefined
   mount()
-
-  const source = page.getByRole('combobox', { name: 'Source', exact: true })
-  await until('source selector renders', () => source.query() != null)
-  expect((await source.element()).textContent).toContain('Installed on this computer')
-  await userEvent.click(source)
-  const localOption = page.getByRole('option', { name: /Installed on this computer/ })
-  expect((await localOption.element()).textContent).toContain('homebrew')
-  expect((await localOption.element()).textContent).toContain('/opt/homebrew/bin/claude')
-  await userEvent.click(page.getByRole('option', { name: 'Custom path', exact: true }))
-  await until('manual input opens from a selectable custom option', () => page.getByTestId('manual-override-input').query() != null)
+  const local = page.getByRole('radio', { name: /Installed on this computer/ })
+  await expect.element(local).toBeChecked()
+  expect(local.element().parentElement?.textContent).toContain('v2.1.280')
+  await openManual()
+  await expect.element(page.getByTestId('manual-override-input')).toBeVisible()
 })
 
 function brewCopy(): Installation {
@@ -214,10 +193,8 @@ it('上次指定的自定义路径切走之后还在那一行里,点一下就切
   vm.used = { kind: 'auto' }
   mount()
 
-  const source = page.getByRole('combobox', { name: 'Source', exact: true })
-  await until('source selector renders', () => source.query() != null)
-  expect((await source.element()).textContent).toContain('Installed on this computer')
-  await selectSource('Custom path')
+  await expect.element(page.getByRole('radio', { name: /Installed on this computer/ })).toBeChecked()
+  await userEvent.click(page.getByRole('button', { name: 'Switch', exact: true }))
   expect(setUsedCalls.at(-1)).toEqual({ kind: 'cli', command: 'my-wrapper' })
 })
 
@@ -237,15 +214,15 @@ it('面板开着时把咕咕那份卸掉:「在用」落回本机找到的,不�
   installations.push(brewCopy(), managed)
   vm.used = { kind: 'method', method: 'mise' }
   mount()
-  await until('source selects the managed copy', () => page.getByRole('combobox', { name: 'Source', exact: true }).query()?.textContent?.includes('Managed by Gugu') === true)
+  await expect.element(page.getByRole('radio', { name: /Managed by Gugu/ })).toBeChecked()
 
   // 卸掉:副本少了一份,存下的选择还是「咕咕管理」(运行时据此落回自动嗅探)。
   installations.splice(installations.indexOf(managed), 1)
   // 真 app 里是数据层的变化触发重绘;这里换一个无关的 prop 逼它重绘,**保留**组件自己的状态。
-  mount({ installDocs: 'https://example.com/docs' })
+  mount()
 
   // 重绘是异步的 —— 用会重试的断言等它落定。
-  await until('source falls back to the local copy', () => page.getByRole('combobox', { name: 'Source', exact: true }).query()?.textContent?.includes('Installed on this computer') === true)
+  await expect.element(page.getByRole('radio', { name: /Installed on this computer/ })).toBeChecked()
 })
 
 it('读到过的安装情况再读没成:照旧画着,旁边说一句、带重试(❌ 上次的当成现在的)', async () => {

@@ -3,7 +3,6 @@ import type { SessionConfig } from '@shared/core/sessions/session-config';
 import { awaitPending } from '../../../../../../../tests/support/awaitFact';
 import { sessionDeliveryFailedChannel } from '@shared/core/sessions/sessionEvents';
 import { buildSessionDirectEnvelope } from '@gugu/core/local/agent/deliveryEnvelope';
-import { withSessionAttachments } from '@gugu/core/cloud/sessionAttachments';
 
 const state = vi.hoisted(() => ({
   row: {} as Record<string, unknown>,
@@ -36,6 +35,11 @@ vi.mock('@gugu/session-plugins/agents', async (importOriginal) => {
 });
 
 vi.mock('@main/core/projects/utils', () => ({
+  resolveSession: () => state.sessionAvailable
+    ? { sessions: { sendMessage: state.accept } }
+    : null,
+}));
+vi.mock('@main/core/projects/resolve-session', () => ({
   resolveSession: () => state.sessionAvailable
     ? { sessions: { sendMessage: state.accept } }
     : null,
@@ -668,7 +672,7 @@ describe('session-direct live-only delivery', () => {
     const beforeAdmission = () => { if (!current) throw new Error('original owner revoked'); };
     const inject = vi.fn(async () => true);
     const realRouter = new SessionpageLocalDeliveryRouter([{
-      liveSessionIdByAgent: () => target.sessionId,
+      boundSessionIdByAgent: () => target.sessionId,
       deliveryKeyForSession: () => target.sessionId,
       sessionProviderSurface: async () => { entered.resolve(); await release.promise; return { providerId: 'codex', surface: 'tui' as const }; },
       tryInjectSessionMessage: inject,
@@ -710,14 +714,6 @@ describe('session-direct live-only delivery', () => {
     expect(router).toHaveBeenCalledOnce();expect(state.receipts).toHaveLength(1);expect(state.receipts[0].content).toBe(before);
     await expect(sendMessage({...params,text:after.replace('file ready','different result')})).rejects.toThrow('conflicts with existing message bytes');
     await expect(sendMessage({...params,text:after.replace('session:child','session:someone-else')})).rejects.toThrow('conflicts with existing message bytes');
-  });
-  it('continues to reject changed file references in an otherwise equivalent renamed envelope',async()=>{
-    const router=vi.fn(async(_id:string,message:{id:string})=>({status:'accepted' as const,messageId:message.id}));setSessionMessageRouter(router);
-    const params={...target,clientMessageId:'work-file-change',kind:'session-direct' as const};
-    const file={attachment_id:'10000000-0000-4000-8000-000000000001',file_name:'weather.xlsx',sha256:'a'.repeat(64),size_bytes:18,content_type:'application/octet-stream'};
-    const envelope=(sha256:string)=>buildSessionDirectEnvelope({senderSessionId:'child',senderTitle:'任务',messageId:params.clientMessageId,at:'2026-10-26 15:39 北京时间',content:withSessionAttachments('ready',[{...file,sha256}])});
-    await sendMessage({...params,text:envelope(file.sha256)});
-    await expect(sendMessage({...params,text:envelope('b'.repeat(64))})).rejects.toThrow('conflicts with existing message bytes');expect(router).toHaveBeenCalledOnce();
   });
   it('joins an in-flight renamed replay while preserving the original provider input',async()=>{
     const gate=Promise.withResolvers<void>();const router=vi.fn(async(_id:string,message:{id:string})=>{await gate.promise;return {status:'accepted' as const,messageId:message.id}});setSessionMessageRouter(router);

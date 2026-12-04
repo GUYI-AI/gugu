@@ -3,6 +3,5 @@
 // depend on (BLOCK_REGISTRY, Prose/Code/Table defs).
 export {
   layoutBlockStack,
-  measureBlockCached,
-  type BlockStackOpts,
+  measureBlockCached
 } from '@session-chat/components/rows/markdown/block-stack';

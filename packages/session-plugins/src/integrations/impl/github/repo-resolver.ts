@@ -3,7 +3,7 @@ import { type RemoteRepository, resolveRemoteRepository } from '../../helpers/re
 import type { IntegrationError } from '../../types';
 import type { GitHubCredentials } from './types';
 
-export type GitHubRepository = RemoteRepository;
+type GitHubRepository = RemoteRepository;
 
 export function resolveGitHubRepository(
   credentials: GitHubCredentials,

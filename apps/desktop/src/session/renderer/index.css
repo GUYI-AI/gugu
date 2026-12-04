@@ -918,30 +918,26 @@
  * `@layer` and rely on `.emlight`/`.emdark` (0,1,0) beating chat-ui's
  * `:where(...)` (0,0,0) selectors.
  */
-.emlight {
+.emlight, .emdark {
   --chat-fg: var(--foreground);
-  --chat-color-scheme: light;
   --chat-fg-muted: var(--foreground-muted);
   --chat-fg-error: var(--danger-fg);
   --chat-fg-passive: var(--foreground-passive);
+  /* 对话画在页面那一层(--bg)上,和浅色同一结构:页头也是这一层,两者❌ 差一档(owner 11-26 GitHub 深色页头比对话区深)。
+     从前深色把它抬到 --card,对话区就比自己的页头亮一档。 */
   --chat-bg: var(--background);
   --chat-bg-1: var(--background-1);
   --chat-bg-2: var(--background-2);
   --chat-bg-3: var(--background-3);
   --chat-border: var(--border);
-  --chat-user-card-bg: var(--background-1);
   --chat-user-card-border: var(--border);
   --chat-user-card-border-hover: var(--border-1);
-  --chat-mention-chip-bg: var(--background-2);
   --chat-mention-chip-fg: var(--foreground);
-  --chat-mention-file-bg: var(--background-2);
   --chat-mention-file-fg: var(--foreground);
   --chat-mention-issue-bg: var(--chat-mention-chip-bg);
   --chat-mention-issue-fg: var(--chat-mention-chip-fg);
   --chat-mention-symbol-bg: var(--chat-mention-chip-bg);
   --chat-mention-symbol-fg: var(--chat-mention-chip-fg);
-  --chat-mention-custom-bg: var(--background-2);
-  --chat-mention-custom-fg: var(--foreground);
   --chat-diff-added: var(--foreground-diff-added);
   --chat-diff-deleted: var(--foreground-diff-deleted);
   --chat-diff-modified: var(--foreground-diff-modified);
@@ -950,9 +946,6 @@
   --chat-bubble-user-fg: var(--foreground);
   --chat-mention-bg: var(--background-info);
   --chat-mention-fg: var(--foreground-info);
-  --chat-code-bg: var(--background-1);
-  --chat-code-inline-bg: color-mix(in srgb, var(--chat-fg) 6%, transparent);
-  --chat-table-header-bg: var(--background-1);
   /* @@@font-single-source (#3334) — 与 @theme 的 --font-sans/--font-mono 同源。
      ⚠️ ChatRoot 会把宿主 ChatConfig 的字体作为**行内** custom property 写在 transcript 根上
      (chat-root 的 themeVars),行内声明压过这里的类选择器 ⇒ transcript 内部读的是那一份。
@@ -978,66 +971,24 @@
   --chat-radius-full: 9999px;
 }
 
+.emlight {
+  --chat-color-scheme: light;
+  --chat-user-card-bg: var(--background-1);
+  --chat-mention-chip-bg: var(--background-2);
+  --chat-mention-file-bg: var(--background-2);
+  --chat-code-bg: var(--background-1);
+  --chat-code-inline-bg: color-mix(in srgb, var(--chat-fg) 6%, transparent);
+  --chat-table-header-bg: var(--background-1);
+}
+
 .emdark {
-  --chat-fg: var(--foreground);
   --chat-color-scheme: dark;
-  --chat-fg-muted: var(--foreground-muted);
-  --chat-fg-error: var(--danger-fg);
-  --chat-fg-passive: var(--foreground-passive);
-  /* 对话画在页面那一层(--bg)上,和浅色同一结构:页头也是这一层,两者❌ 差一档(owner 11-26 GitHub 深色页头比对话区深)。
-     从前深色把它抬到 --card,对话区就比自己的页头亮一档。 */
-  --chat-bg: var(--background);
-  --chat-bg-1: var(--background-1);
-  --chat-bg-2: var(--background-2);
-  --chat-bg-3: var(--background-3);
-  --chat-border: var(--border);
   --chat-user-card-bg: var(--background-3);
-  --chat-user-card-border: var(--border);
-  --chat-user-card-border-hover: var(--border-1);
   --chat-mention-chip-bg: var(--neutral-5);
-  --chat-mention-chip-fg: var(--foreground);
   --chat-mention-file-bg: var(--neutral-5);
-  --chat-mention-file-fg: var(--foreground);
-  --chat-mention-issue-bg: var(--chat-mention-chip-bg);
-  --chat-mention-issue-fg: var(--chat-mention-chip-fg);
-  --chat-mention-symbol-bg: var(--chat-mention-chip-bg);
-  --chat-mention-symbol-fg: var(--chat-mention-chip-fg);
-  --chat-mention-custom-bg: var(--neutral-5);
-  --chat-mention-custom-fg: var(--foreground);
-  --chat-diff-added: var(--foreground-diff-added);
-  --chat-diff-deleted: var(--foreground-diff-deleted);
-  --chat-diff-modified: var(--foreground-diff-modified);
-  --chat-link: var(--foreground-info);
-  --chat-bubble-user: var(--background-3);
-  --chat-bubble-user-fg: var(--foreground);
-  --chat-mention-bg: var(--background-info);
-  --chat-mention-fg: var(--foreground-info);
   --chat-code-bg: var(--background-2);
   --chat-code-inline-bg: color-mix(in srgb, var(--chat-fg) 8%, transparent);
   --chat-table-header-bg: var(--background-2);
-  /* @@@font-single-source (#3334) — 与 @theme 的 --font-sans/--font-mono 同源。
-     ⚠️ ChatRoot 会把宿主 ChatConfig 的字体作为**行内** custom property 写在 transcript 根上
-     (chat-root 的 themeVars),行内声明压过这里的类选择器 ⇒ transcript 内部读的是那一份。
-     这两行管的是 transcript 根之外、但仍吃 chat-ui 样式的节点(portal 出去的浮层等)。
-     两处必须同一套字体,否则 pretext 离屏测的字形和浏览器画的不是同一张脸。 */
-  --chat-font-sans: var(--font-family-system, 'Sora', -apple-system, 'PingFang SC', 'Helvetica Neue', sans-serif);
-  --chat-font-mono: var(
-    --font-family-mono,
-    'JetBrains Mono Variable',
-    'JetBrains Mono',
-    Menlo,
-    Monaco,
-    'Cascadia Mono',
-    Consolas,
-    monospace
-  );
-  /* @@@shape-table (Refs #6104) — 逐字等值于 apps/desktop/src/styles/tokens.css 的 8 档语义表。
-     xl 从 0.875rem(14px)落到 12px(表里没有 14 这一档);用户气泡那一档改名 thread(16px)。 */
-  --chat-radius-sm: 6px;
-  --chat-radius-md: 8px;
-  --chat-radius-xl: 12px;
-  --chat-radius-thread: 24px; /* #7333 = --radius-thread(composer 与用户气泡同形,Refs #7324) */
-  --chat-radius-full: 9999px;
 }
 
 /* @@@task-fusion (#2802) — 这一段原本是会话页独立 app 时代的全局重置,靠 shadow root 的
@@ -1116,14 +1067,25 @@
   }
 
   /* 右侧栏是一张独立的浏览器卡片(第 16 版 #57–#59,稿子 .cards / .card / .strip / .tab):并排时对话、工具各是一张白卡片,
-     圆角 12、6% 细描边,中间 10px 缝(分隔条在缝正中),缝里透出窗口底(外框见 desktop-shell.css)。
+     圆角 12、6% 细描边,中间一道缝(和外框同一个 --desktop-surface-inset,分隔条在缝里),缝里透出窗口底(外框见 desktop-shell.css)。
      头这一行 56 高(对话卡片顶上的胶囊栏);工具卡片的页签条 46 高贴顶,正文往上接住它。
      页签条是浅灰底,只有选中的页签是白的。合成一条(窄窗、完整视图)时整条页签条同样是浅灰。 */
+  /* @@@block-head-band — the design's .strip, 46 high. The tools' strip and the shared strip are this tall, and the block's
+     column toggle (the inner column's collapse button in its head, its expand button in the restore lane) centres on it
+     from the card's top, unfolded or folded, beside the tools or over them: one place, ❌ a top of its own per state
+     (owner 12-02). */
+  :root {
+    --block-head-band: 46px;
+    --block-toggle-top: calc((var(--block-head-band) - 28px) / 2);
+  }
+
   [data-chat-tool-workspace][data-chat-tool-cards] {
     --chat-card-ring: color-mix(in oklab, var(--fg) 6%, transparent);
-    --chat-card-half-gap: 5px;
+    /* The two cards' gutter is the shell's own gap between surfaces (desktop-shell.css --desktop-surface-inset), ❌ a number of
+       its own: each card gives half (the divider's transparent pixel is the conversation's; gugu-dev#1956: 10px was too wide). */
+    --chat-card-half-gap: calc(var(--desktop-surface-inset) / 2);
     --chat-card-head-height: 56px;
-    --chat-tool-strip-height: 46px;
+    --chat-tool-strip-height: var(--block-head-band);
   }
 
   [data-chat-workspace-header][data-chat-tool-cards] {
@@ -1133,7 +1095,7 @@
 
   /* 对话卡片顶上是 56 高的胶囊栏(稿子 .capbar):收起右侧栏时那颗打开按钮和胶囊同一条中线、离卡片右缘 10(.capbar .rt)。 */
   /* 浮在胶囊栏上的那排按钮(chat-workspace-chrome floating)自己也认这份几何:工具离场时卡片还在、上一条不生效,❌ 等落定再跳过来。 */
-  [data-chat-workspace-header]:not([data-chat-tool-cards]),
+  [data-chat-workspace-header]:not([data-chat-tool-shared], [data-chat-tool-cards]),
   [data-chat-capsule-actions] {
     --tab-strip-height: 56px;
     --tabbar-actions-edge-gap: 10px;
@@ -1158,7 +1120,8 @@
     box-shadow: -0.5px 0 0 var(--chat-card-ring), 0.5px 0 0 var(--chat-card-ring), 0 0.5px 0 var(--chat-card-ring);
   }
 
-  [data-chat-workspace-header] [data-chat-tool-strip] {
+  [data-chat-workspace-header] [data-chat-tool-strip],
+  [data-chat-workspace-header][data-chat-tool-shared] {
     --chat-tool-tab-height: 34px;
     /* 页签条自己(TabBar 根、头这一行)的 bg-tab-strip 直接读 --tab-strip:就地换成稿子的浅灰,❌ 两层灰叠着。 */
     --tab-strip: var(--muted);
@@ -1175,26 +1138,25 @@
     --tab-strip-inset-start: calc((var(--chat-tool-strip-height) - 1px - var(--chat-tool-tab-height)) / 2);
     --tab-strip-inset-end: var(--tab-strip-inset-start);
     height: var(--chat-tool-strip-height);
-    margin-left: var(--chat-card-half-gap);
+    /* The strip sits in the tools' cell, as their card's body does: the same edges (the divider's pixel is the
+       conversation's, the last cell has one more on its right), with its half of the gutter on the left. */
+    margin-left: calc(var(--chat-card-half-gap) - 1px);
+    margin-right: 1px;
     border-radius: 12px 12px 0 0;
     box-shadow: inset 0 -1px 0 var(--border), -0.5px 0 0 var(--chat-card-ring), 0.5px 0 0 var(--chat-card-ring), 0 -0.5px 0 var(--chat-card-ring);
   }
 
-  /* 工具的完整视图:只有工具页签条这一行(稿子的 .strip:46 高、左缘 8、页签最宽 240),❌ 对话的胶囊栏摞在上面;
-     这一块的钮和「退出完整视图」在同一条灰底上。 */
-  [data-chat-workspace-header='full']:not([data-chat-tool-cards]) {
-    --tab-strip-height: 46px;
-    --tab-strip-edge: 8px;
-    --tab-slot-max-width: 240px;
-    background: var(--muted);
-    box-shadow: inset 0 -1px 0 var(--border);
+  /* 合成一条(窄窗、完整视图)也是稿子的 .strip(@@@block-head-band)。 */
+  [data-chat-workspace-header][data-chat-tool-shared] {
+    --tab-strip-height: var(--block-head-band);
   }
 
-  [data-chat-tool-strip] [data-tab-label] {
+  :is([data-chat-tool-strip], [data-chat-workspace-header][data-chat-tool-shared]) [data-tab-label] {
     border-radius: 9px;
   }
 
-  [data-chat-workspace-header] [data-chat-tool-strip] [data-tab-active] {
+  [data-chat-workspace-header] [data-chat-tool-strip] [data-tab-active],
+  [data-chat-workspace-header][data-chat-tool-shared] [data-tab-active] {
     background: var(--tab-face);
     box-shadow: 0 1px 2px color-mix(in oklab, var(--fg) 8%, transparent);
   }
@@ -1212,6 +1174,13 @@
 
   [data-chat-tool-cards] [data-chat-tool-divider] {
     background: transparent;
+  }
+
+  /* The divider is its cell's edge, and the cell holds its strip: it starts under the strips, ❌ across them. */
+  [data-chat-tool-workspace] [data-chat-tool-divider] {
+    top: var(--chat-card-head-height, 56px);
+    height: auto;
+    bottom: 0;
   }
 
   [data-chat-tool-collapse-preview][data-chat-tool-collapse-ready] {
@@ -1570,43 +1539,49 @@ html[data-gugu-dragging] :is(webview, iframe) {
 }
 
 /* 界面减法(稿子 .tab):工具卡片页签条里的页签内部 —— 图标 15、和标题隔 8,选中页签的图标跟字同色;关闭钮 18 方、圆角 5、12 的叉、浅灰。
-   页签内部是 TabChip 的工具类,工具类压得过分层规则,所以这一段不进 @layer,只在工具页签条里生效。 */
-[data-chat-tool-strip] [data-tab-label] > div {
+   页签内部是 TabChip 的工具类,工具类压得过分层规则,所以这一段不进 @layer,只在工具页签条(和合成一条)里生效。 */
+:is([data-chat-tool-strip], [data-chat-workspace-header][data-chat-tool-shared]) [data-tab-label] > div {
   gap: 8px;
 }
 
-[data-chat-tool-strip] [data-tab-label] > div > span:first-child > svg {
+:is([data-chat-tool-strip], [data-chat-workspace-header][data-chat-tool-shared]) [data-tab-label] > div > span:first-child > svg {
   width: 15px;
   height: 15px;
 }
 
-[data-chat-tool-strip] [data-tab-active] > div > span:first-child {
+:is([data-chat-tool-strip], [data-chat-workspace-header][data-chat-tool-shared]) [data-tab-active] > div > span:first-child {
   color: inherit;
 }
 
-[data-chat-tool-strip] [data-tab-label] > div > div:last-child {
+:is([data-chat-tool-strip], [data-chat-workspace-header][data-chat-tool-shared]) [data-tab-label] > div > div:last-child {
   width: 18px;
   height: 18px;
 }
 
-[data-chat-tool-strip] [data-tab-label] > div > div:last-child > button {
+:is([data-chat-tool-strip], [data-chat-workspace-header][data-chat-tool-shared]) [data-tab-label] > div > div:last-child > button {
   border-radius: 5px;
   color: var(--faint-fg);
 }
 
-[data-chat-tool-strip] [data-tab-label] > div > div:last-child > button > svg {
+:is([data-chat-tool-strip], [data-chat-workspace-header][data-chat-tool-shared]) [data-tab-label] > div > div:last-child > button > svg {
   width: 12px;
   height: 12px;
 }
 
 /* 稿子 .tabs:页签之间 4px、没有分隔竖线(选中页签是浮在灰条上的白块,不靠线分)。 */
-[data-chat-tool-strip] [data-tabstrip-scroller] {
+:is([data-chat-tool-strip], [data-chat-workspace-header][data-chat-tool-shared]) [data-tabstrip-scroller] {
   gap: 4px;
 }
 
-[data-chat-tool-strip] .session-tab-slot::before,
-[data-chat-tool-strip] .session-tab-slot::after {
+:is([data-chat-tool-strip], [data-chat-workspace-header][data-chat-tool-shared]) .session-tab-slot::before,
+:is([data-chat-tool-strip], [data-chat-workspace-header][data-chat-tool-shared]) .session-tab-slot::after {
   display: none;
+}
+
+/* 合成一条(窄窗、完整视图)也是稿子的 .strip:左缘 8。 */
+[data-chat-workspace-header][data-chat-tool-shared] {
+  --tab-strip-edge: 8px;
+  --tab-slot-max-width: 240px;
 }
 
 /* 卡片的角(yangchichi 14:09 img56/57/61):卡头和工具页签条自己是圆角,但里面那层画底色的页签条(.session-tab-bar,
@@ -1639,10 +1614,4 @@ html[data-gugu-dragging] :is(webview, iframe) {
 
 [data-chat-tool-cards] [data-chat-tool-collapse-preview][data-chat-tool-collapse-ready] {
   background: color-mix(in oklab, var(--fg) 15%, transparent);
-}
-
-/* 两张卡片时,工具卡片的正文往上接住它 46 高的页签条,伸进 56 高的头那一行(@@@card-head-width)。页面那层的 clip 只为左右
-   滑进滑出的页面(pane-tree-view @@@leaving-panes),竖直方向没有东西在动:卡片模式下只裁左右,❌ 把正文顶上那 10px 裁掉。 */
-[data-chat-tool-workspace][data-chat-tool-cards] > [data-pane-tree-pages] {
-  overflow-y: visible;
 }

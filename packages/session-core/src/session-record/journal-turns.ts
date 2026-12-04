@@ -51,9 +51,11 @@ function endedAs(turn: TranscriptTurn, by: TranscriptTurn): TranscriptTurn {
   const known = ended.get(turn);
   if (known?.by === by) return known.turn;
   const items = holdsLess(turn, by) ? [...turn.items.filter(isPrompt), ...by.items.filter(item => !isPrompt(item))] : turn.items;
-  // An error the agent recorded is its own account of how the turn ended (CodeBuddy answers an empty model stream
-  // with `cancelled`, yet records the error): the runtime's verdict fills in only where the record has none.
-  const outcome = turn.outcome?.kind === 'error' ? turn.outcome : by.outcome ?? turn.outcome;
+  // The runtime says that and how the turn ended (turn-identity C6). An error it can name only by a generic code takes
+  // the record's account of why, as the record wrote it (its detail and what it said), when the record has one.
+  const bare = by.outcome?.kind === 'error' && Object.keys(by.outcome).every(key => key === 'kind' || key === 'reason');
+  const why = turn.outcome?.kind === 'error' && (turn.outcome.detail !== undefined || turn.outcome.said !== undefined) ? turn.outcome : undefined;
+  const outcome = by.outcome ? (bare && why ? why : by.outcome) : turn.outcome;
   const next = { ...turn, items, ...(outcome ? { outcome } : {}), ...(by.endedAt === undefined ? {} : { endedAt: by.endedAt }) };
   ended.set(turn, { by, turn: next });
   return next;
@@ -75,12 +77,17 @@ function holdsLess(record: TranscriptTurn, runtime: TranscriptTurn): boolean {
 const NONE: readonly number[] = [];
 
 /**
- * For each of `recorded`, the index of the turn in `turns` that is the same turn and started nearest to it, the last
- * of equals; -1 for none. One pass over `turns`, looking up only the keys `recorded` has.
+ * For each of `recorded`, the index of the turn in `turns` that is the same turn; -1 for none. The record's copy of a
+ * turn the runtime named has its name (`@@@turn-identity`). A turn of either side without one (kept before turns were
+ * named) is matched as it was: the one sharing what the agent numbered that started nearest to it, the last of equals.
  */
 function nearestSameTurns(turns: readonly TranscriptTurn[], recorded: readonly TranscriptTurn[]): number[] {
+  // By the name itself (`referenceId`): a journal line goes by its own id (`journalLineId`), not by the turn's.
+  const byName = new Map(turns.flatMap((turn, index) => (turn.referenceId === undefined ? [] : [[turn.referenceId, index] as const])));
+  const named = recorded.map((turn) => (turn.referenceId === undefined ? undefined : byName.get(turn.referenceId)));
   const wanted = new Map<string, number[]>();
   recorded.forEach((turn, at) => {
+    if (named[at] !== undefined) return;
     for (const key of sameTurnKeys(turn)) {
       const list = wanted.get(key);
       if (list) list.push(at);
@@ -89,8 +96,10 @@ function nearestSameTurns(turns: readonly TranscriptTurn[], recorded: readonly T
   });
   const distance = (a: TranscriptTurn, b: TranscriptTurn) =>
     a.startedAt === undefined || b.startedAt === undefined ? Infinity : Math.abs(a.startedAt - b.startedAt);
-  const nearest = recorded.map(() => -1);
+  const nearest = recorded.map((_, at) => named[at] ?? -1);
   turns.forEach((turn, index) => {
+    // A turn with a name of its own is no other turn's copy.
+    if (turn.referenceId !== undefined) return;
     for (const key of sameTurnKeys(turn)) {
       for (const at of wanted.get(key) ?? NONE) {
         const best = nearest[at]!;

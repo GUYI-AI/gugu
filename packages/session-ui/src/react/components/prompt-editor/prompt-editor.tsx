@@ -27,6 +27,7 @@ import {
   useEffect,
   useId,
   useImperativeHandle,
+  useLayoutEffect,
   useRef,
   useState,
   useMemo,
@@ -43,9 +44,10 @@ import { buildMentionExtension } from './extensions/mention';
 import { buildSlashCommandExtension } from './extensions/slash-command';
 import { buildSubmitKeymap } from './extensions/submit-keymap';
 import { buildPromptHistoryKeymap } from './extensions/prompt-history-keymap';
+import { Dictation, beginDictation } from './extensions/dictation';
 import { InlineImage, INLINE_IMAGE_NODE } from './extensions/inline-image';
 import { compactMentionPath } from './mention-pill-helpers';
-import { isEmptyPromptDocument, mentionInsertContent, plainTextDoc, serializeDoc, serializeNode } from './serialize';
+import { isEmptyPromptDocument, mentionInsertContent, plainTextDoc, serializeDoc, serializeNode, type InlineImageAttrs, type MentionAttrs } from './serialize';
 import type {
   CommandItem,
   MentionItem,
@@ -55,6 +57,12 @@ import type {
 } from './types';
 import * as styles from './prompt-editor.css';
 import { FileMark } from '../../../file-mark';
+
+function mentionPopupDescription(item: MentionItem, name: string, isStackedAgent: boolean, filePath?: string): string | undefined {
+  if (filePath !== undefined) return filePath;
+  if (item.role === 'agent') return isStackedAgent ? `${name}: agent` : undefined;
+  return item.description ?? item.role ?? (item.name && item.label !== item.name ? item.label : undefined);
+}
 
 function mentionToPopupItem(item: MentionItem, renderMentionIcon?: RenderMentionIcon): ComboboxPopupItem {
   if (item.disabled) return { id: item.id, label: item.name ?? item.label, disabled: true };
@@ -73,13 +81,7 @@ function mentionToPopupItem(item: MentionItem, renderMentionIcon?: RenderMention
     // information and make same-name files look like duplicates.
     avatarLabel: icon || isFile ? undefined : firstInitial(name),
     icon,
-    description: isFile
-      ? filePath
-      : item.role === 'agent'
-      ? isStackedAgent
-        ? `${name}: agent`
-        : undefined
-      : item.description ?? item.role ?? (item.name && item.label !== item.name ? item.label : undefined),
+    description: mentionPopupDescription(item, name, isStackedAgent, filePath),
     stacked: isStackedAgent || isFile,
     descriptionMono: isStackedAgent || isFile,
   };
@@ -219,9 +221,23 @@ function makeSuggestionRender<T>(
 /** A transaction the host made (clear, setText, image sync), as opposed to the person's own editing. */
 const HOST_EDIT = 'guguHostEdit';
 
+type NodeWithAttrs<A> = Omit<ProseMirrorNode, 'attrs'> & { attrs: Partial<A> };
+
+function removeMentions(editor: Editor, id: string): void {
+  const tr = editor.state.tr;
+  const ranges: Array<{ from: number; to: number }> = [];
+  editor.state.doc.descendants((node: NodeWithAttrs<MentionAttrs>, pos) => {
+    if (node.type.name === 'mention' && node.attrs.id === id) {
+      ranges.push({ from: pos, to: pos + node.nodeSize });
+    }
+  });
+  for (const range of ranges.reverse()) tr.delete(range.from, range.to);
+  if (ranges.length > 0) editor.view.dispatch(tr);
+}
+
 function inlineImageIdsOf(doc: ProseMirrorNode): string[] {
   const ids: string[] = [];
-  doc.descendants((node) => { if (node.type.name === INLINE_IMAGE_NODE) ids.push(node.attrs.id as string); });
+  doc.descendants((node) => { if (node.type.name === INLINE_IMAGE_NODE) ids.push((node.attrs as InlineImageAttrs).id); });
   return ids;
 }
 
@@ -242,6 +258,7 @@ export const PromptEditor = forwardRef<PromptEditorRef, PromptEditorProps>(funct
     onSubmit,
     clearOnSubmit = true,
     onMentionInsert,
+    onMentionMenuOpenChange,
     mentionProvider,
     renderMentionIcon,
     queryMentions,
@@ -352,7 +369,7 @@ export const PromptEditor = forwardRef<PromptEditorRef, PromptEditorProps>(funct
       ...(mentionProvider?.allowSpaces ? { allowedPrefixes: null } : {}),
       render: makeSuggestionRender<MentionItem>(setMentionSuggestion, mentionPopupRef, openMention.current),
       command({ editor, range, props }) {
-        const item = props as unknown as MentionItem;
+        const item = props;
         if (item.insertText !== undefined) {
           editor
             .chain()
@@ -424,6 +441,7 @@ export const PromptEditor = forwardRef<PromptEditorRef, PromptEditorProps>(funct
         // live once sent, read by the one message dialect. A click here only places the caret.
         link: false,
       }),
+      Dictation,
       mentionExtension,
       slashExtension,
       submitKeymap,
@@ -519,6 +537,9 @@ export const PromptEditor = forwardRef<PromptEditorRef, PromptEditorProps>(funct
   }, [editor, editorDom]);
 
   useImperativeHandle(ref, () => ({
+    beginDictation() {
+      return editor ? beginDictation(editor) : null;
+    },
     focus(position) {
       editor?.commands.focus(position);
     },
@@ -551,31 +572,11 @@ export const PromptEditor = forwardRef<PromptEditorRef, PromptEditorProps>(funct
     },
     prependMention(item) {
       if (!editor || item.insertText !== undefined) return;
-      const tr = editor.state.tr;
-      const ranges: Array<{ from: number; to: number }> = [];
-      editor.state.doc.descendants((node, pos) => {
-        if (node.type.name !== 'mention' || node.attrs.id !== item.id) return;
-        ranges.push({ from: pos, to: pos + node.nodeSize });
-      });
-      for (const range of [...ranges].reverse()) {
-        tr.delete(range.from, range.to);
-      }
-      if (ranges.length > 0) editor.view.dispatch(tr);
+      removeMentions(editor, item.id);
       editor.commands.insertContentAt(1, mentionInsertContent(item));
     },
     removeMention(id) {
-      if (!editor) return;
-      const tr = editor.state.tr;
-      const ranges: Array<{ from: number; to: number }> = [];
-      editor.state.doc.descendants((node, pos) => {
-        if (node.type.name !== 'mention' || node.attrs.id !== id) return;
-        ranges.push({ from: pos, to: pos + node.nodeSize });
-      });
-      if (ranges.length === 0) return;
-      for (const range of [...ranges].reverse()) {
-        tr.delete(range.from, range.to);
-      }
-      editor.view.dispatch(tr);
+      if (editor) removeMentions(editor, id);
     },
     inlineImageIds() {
       return editor ? inlineImageIdsOf(editor.state.doc) : [];
@@ -598,9 +599,9 @@ export const PromptEditor = forwardRef<PromptEditorRef, PromptEditorProps>(funct
       const byId = new Map(images.map((image) => [image.id, image]));
       const tr = editor.state.tr;
       const gone: Array<{ from: number; to: number }> = [];
-      editor.state.doc.descendants((node, pos) => {
+      editor.state.doc.descendants((node: NodeWithAttrs<InlineImageAttrs>, pos) => {
         if (node.type.name !== INLINE_IMAGE_NODE) return;
-        const image = byId.get(node.attrs.id as string);
+        const image = byId.get((node.attrs as InlineImageAttrs).id);
         if (!image) { gone.push({ from: pos, to: pos + node.nodeSize }); return; }
         if (node.attrs.src !== (image.src ?? null) || node.attrs.name !== (image.name ?? null)) {
           tr.setNodeMarkup(pos, undefined, { ...node.attrs, src: image.src ?? null, name: image.name ?? null });
@@ -616,7 +617,7 @@ export const PromptEditor = forwardRef<PromptEditorRef, PromptEditorProps>(funct
       if (!editor) return;
       let changed = false;
       const tr = editor.state.tr;
-      editor.state.doc.descendants((node, pos) => {
+      editor.state.doc.descendants((node: NodeWithAttrs<MentionAttrs>, pos) => {
         if (node.type.name !== 'mention' || node.attrs.id !== id) return;
         if (node.attrs.pending === pending) return;
         tr.setNodeMarkup(pos, undefined, { ...node.attrs, pending });
@@ -632,6 +633,17 @@ export const PromptEditor = forwardRef<PromptEditorRef, PromptEditorProps>(funct
 
   const mentionActive = mentionSuggestion.items.length > 0 || Boolean(mentionProvider?.emptyLabel && mentionSuggestion.rect);
   const commandActive = commandSuggestion.items.length > 0;
+  const mentionMenuOpen = mentionActive && !menusHidden;
+  useLayoutEffect(() => {
+    if (!onMentionMenuOpenChange) return;
+    if (mentionMenuOpen) {
+      onMentionMenuOpenChange(true);
+      return;
+    }
+    // Give the event that closed the picker time to finish before another popup can handle it.
+    const frame = requestAnimationFrame(() => onMentionMenuOpenChange(false));
+    return () => cancelAnimationFrame(frame);
+  }, [mentionMenuOpen, onMentionMenuOpenChange]);
 
   /**
    * @@@aui-combobox-aria —— 菜单开着的时候,把编辑器接成一个 editable combobox。
@@ -692,7 +704,7 @@ export const PromptEditor = forwardRef<PromptEditorRef, PromptEditorProps>(funct
           </span>
         )}
       </div>
-      {mentionActive && !menusHidden &&
+      {mentionMenuOpen &&
         createPortal(
           <ComboboxPopup
             ref={mentionPopupRef}

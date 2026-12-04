@@ -50,10 +50,10 @@ export class CommandRegistry {
     }
   }
 
-  dispatch(id: CommandId, task?: { projectId: string; sessionId: string }): boolean {
+  dispatch(id: CommandId, session?: { projectId: string; sessionId: string }): boolean {
     const command = this.activeCommands.find((item) => item.id === id && item.enabled !== false);
     if (!command) return false;
-    return command.execute(task) !== false;
+    return command.execute(session) !== false;
   }
 
   get activeCommands(): AppCommand[] {

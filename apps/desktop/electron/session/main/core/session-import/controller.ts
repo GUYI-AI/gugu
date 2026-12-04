@@ -1,4 +1,4 @@
-import type { EnvironmentImportCategory, EnvironmentImportRequest } from '@shared/core/session-import/environment-import';
+import type { EnvironmentImportCategory, EnvironmentImportRequest, EnvironmentImportSource } from '@shared/core/session-import/environment-import';
 import { scanEnvironmentImport, importEnvironmentCategory, cancelEnvironmentImport } from '../environment-import/controller-service';
 import type { ImportCodexTaskParams } from '@shared/core/session-import/codex-tasks';
 import { scanCodexTaskImport, importCodexTasks, cancelCodexTaskImport, codexTaskImportProgress } from './codex-tasks';
@@ -13,7 +13,7 @@ import { importLocalSession } from './import-local-session';
 import { logTranscriptFailure } from './transcript-failure-log';
 
 export const sessionImportController = createRPCController({
-  scanEnvironmentImport: (category: Exclude<EnvironmentImportCategory, 'tasks'>) => scanEnvironmentImport(category),
+  scanEnvironmentImport: (category: Exclude<EnvironmentImportCategory, 'tasks'>, source: EnvironmentImportSource = 'codex') => scanEnvironmentImport(category, source),
   importEnvironmentCategory: (request: EnvironmentImportRequest) => importEnvironmentCategory(request),
   cancelEnvironmentImport: async (id: string) => { cancelEnvironmentImport(id); },
   scanCodexTasks: () => scanCodexTaskImport(),

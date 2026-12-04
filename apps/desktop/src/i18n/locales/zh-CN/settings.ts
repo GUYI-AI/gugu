@@ -1,8 +1,10 @@
+import { zhCNDeviceActionGroups } from '../../../../shared/locale-subtables'
+
 export default {
   "accountDeletion": {
     "phoneRetryUnavailable": "这一步的结果尚未确认，暂不能重试。",
     "entry": "注销账号",
-    "compactImpact": "Agent、项目和文件会删除",
+    "compactImpact": "Agent、群和文件会删除",
     "compactHistory": "发过的消息保留，显示为「已注销用户」",
     "compactWaive": "放弃剩余 {{amount}} 积分",
     "sendCode": "发送验证码",
@@ -98,9 +100,6 @@ export default {
     "tagline": "保持联系，随时随地",
     "updateDownloaded": "更新已下载，点击重启安装"
   },
-  "payment": {
-    "windowTitle": "咕咕支付"
-  },
   "loginMethods": {
     "title": "登录方式",
     "intro": "邮箱和 Google 可登录同一个账号，丢失一种方式时仍可找回。",
@@ -158,7 +157,6 @@ export default {
     "occupation": "身份",
     "occupationRequired": "选择「其他」时，请填写你的职业",
     "occupationReadFailed": "无法读取身份信息，请检查网络后重试",
-    "occupationUnreadable": "无法读取身份信息，请稍后重新打开设置",
     "occupationUnset": "未选择",
     "intro": "头像、名称和简介是别人在咕咕里看到的你。",
     "avatar": "头像",
@@ -168,7 +166,6 @@ export default {
     "email": "邮箱",
     "loggingOut": "退出中...",
     "logout": "退出登录",
-    "logoutFailed": "退出登录失败，请重试",
     "name": "名称",
     "nameRequired": "名称不能为空",
     "save": "保存",
@@ -578,37 +575,7 @@ export default {
         "os_permission": "系统未授权",
         "unsupported": "该设备不支持"
       },
-      "group": {
-        "sms": "短信",
-        "recordings": "录音",
-        "photos": "相册",
-        "calendar": "日历",
-        "reminders": "提醒事项",
-        "contacts": "通讯录",
-        "notes": "备忘录",
-        "mail": "邮件",
-        "messages": "信息",
-        "files_desktop": "桌面",
-        "files_documents": "文稿",
-        "files_downloads": "下载",
-        "files_other": "其他文件",
-        "files": "文件",
-        "screen": "屏幕",
-        "clipboard": "剪贴板",
-        "location": "位置",
-        "device": "设备",
-        "system": "系统",
-        "shell": "终端与自动化",
-        "notification": "通知",
-        "url": "打开链接",
-        "shortcuts": "快捷指令",
-        "notifications": "通知",
-        "alarm": "闹钟",
-        "dnd": "勿扰",
-        "timer": "计时器",
-        "health": "健康",
-        "perf": "性能读数"
-      },
+      "group": zhCNDeviceActionGroups,
       "groupDesc": {
         "calendar": "用来查看和管理这台电脑上的日历与事件。",
         "reminders": "用来查看和管理这台电脑上的提醒事项。",
@@ -633,6 +600,7 @@ export default {
       }
     },
     "cloud": {
+      "upgradeIncomplete": "云端咕咕升级未完成，请重试",
       "open": "开通你的咕咕",
       "opening": "正在开通…",
       "assistant": "你的咕咕",
@@ -899,22 +867,9 @@ export default {
     "cascadeConfirm_other": "我已了解这 {{count}} 个 Agent 会被永久删除",
     "checkingAgents": "正在检查 Agent…",
     "copied": "已复制地址",
-    "assistantPage": {
-      "title": "设备",
-      "presence": {
-        "awake": "在线"
-      },
-      "allDay": "24 小时可用",
-      "allDayHint": "全天接收消息，可随时调用",
-      "notAllDay": "非全天可用",
-      "notAllDayHint": "仅在手机上的咕咕运行时（含后台）可调用，关闭后无法调用",
-      "granted": "已授权：{{list}}",
+    "actionsPage": {
       "noneGranted": "尚未授权",
-      "readFailed": "工具清单读取失败",
-      "notCallable": "暂不可调用",
-      "reading": "正在读取…",
-      "phoneTitle": "这台手机",
-      "empty": "暂无设备。"
+      "reading": "正在读取…"
     },
     "connectors": {
       "back": "连接应用",
@@ -989,11 +944,8 @@ export default {
       "retryUpdate": "重试",
       "matchFailed": "更新失败",
       "matchRetrying": "正在更新…",
-      "sshSignIn": "需要 SSH 登录",
       "sshHostKeyChanged": "SSH 主机指纹已变更",
-      "sshSignInIncomplete": "SSH 登录未完成，请检查凭据后重试。",
       "sshOldEntry": "旧记录：{{location}}",
-      "sshSignInAction": "登录",
       "expired": "登录已失效（{{time}}起）",
       "offlineHint": "请在该设备上运行 gugu-server status 查看原因。",
       "relogin": "重新登录",
@@ -1052,7 +1004,7 @@ export default {
       "why": "它与在线的「{{name}}」主机名和种类均相同，但已离线，且出现时间早于「{{name}}」。这通常由重装咕咕或更换数据目录导致，旧记录不会自动消失。两台机器也可能同名，请确认是同一台后再移除。",
       "remove": "移除",
       "confirm": "这台可能已被「{{name}}」顶替。",
-      "cascade": "它在账号上记着的项目，和只存在它上面的文件记录，会一起移除。"
+      "cascade": "只存在它上面的文件记录会一起移除。"
     },
     "retry": "重试",
     "runsAsRoot": "以管理员身份运行",
@@ -1078,8 +1030,8 @@ export default {
       "done": "已从 {{target}} 卸载并撤销登录。已归档的 Agent 保留在原机。",
       "failed": "卸载失败：{{reason}}",
       "finishCleanup": "完成移除",
-      "keep": "Agent 历史、已保存的 Agent 数据和项目文件保留在原机。重装后用同一账号登录，即可打开已归档的 Agent。",
-      "keepAt": "Agent 历史和已保存的 Agent 数据保留在 {{path}}。项目文件仍在原位。重装后用同一账号登录，即可打开已归档的 Agent。",
+      "keep": "Agent 历史、已保存的 Agent 数据和工作文件夹里的文件保留在原机。重装后用同一账号登录，即可打开已归档的 Agent。",
+      "keepAt": "Agent 历史和已保存的 Agent 数据保留在 {{path}}。工作文件夹里的文件仍在原位。重装后用同一账号登录，即可打开已归档的 Agent。",
       "label": "卸载「{{name}}」上的咕咕 server",
       "notInstalled": "该设备上已没有咕咕 server，可直接从列表移除。",
       "otherAccount": "这套安装登录了另一个账号。请切换到该账号，归档其 Agent 后再卸载。",
@@ -1171,53 +1123,31 @@ export default {
     }
   },
   "fileStorage": {
-    "temporaryRetentionHint": "从这台设备发的文件留在设备上；有人打开时会临时传一份到云端，这份保留多久。",
     "settingsTitle": "设置",
     "kept": "标了「临时」的文件",
     "keptHint": "标了「临时」的文件在云端保存多久，到期自动删除。标了「持续保存」的不按时间删除；没人打开的大文件什么时候从云端删除，见上方「持续保存」旁的说明。只影响之后发的。",
-    "dashboard": {"title": "云端占用", "total": "你上传到云端的文件共有 {{count}} 个", "files": "{{count}} 个", "classes": {"temporary": "临时文件", "kept": "持续保存"}, "keptRuleLabel": "持续保存的规则", "keptRule": "持续保存的文件不按时间删除。{{size}} 以上、{{days}} 天没人打开的文件会从云端删除，机器上的不受影响，图片的缩略图也留着。标了「临时」的文件按下面设置的天数到期删除。", "keptRuleNoExpiry": "持续保存的文件不会从云端删除。标了「临时」的文件按下面设置的天数到期删除。", "clean": "从云端删除…", "cleanTitle": "从云端删除这些文件？", "cleanNote": "仅删除云端副本，你机器上的文件不受影响。群成员将无法打开这些文件。删除后无法恢复。", "confirmClean": "删除 {{size}}", "cancel": "取消", "soonTitle": "即将过期", "columns": {"name": "名称", "group": "群", "size": "大小", "expires": "多久后删除"}, "daysLeft": "还剩 {{count}} 天", "today": "今天", "showAll": "查看全部 {{count}} 个", "showLess": "收起", "machinesTitle": "在你的机器上", "machinesNote": "存在你的机器上，不占云端空间", "machineHint": "文件 {{count}} 个，共 {{size}}；别人打开时上传到云端的有 {{copies}}。", "machineHintNone": "文件 {{count}} 个，共 {{size}}，没有上传到云端的文件。"},
+    "dashboard": {"title": "云端占用", "total": "你上传到云端的文件共有 {{count}} 个", "files": "{{count}} 个", "classes": {"temporary": "临时文件", "kept": "持续保存"}, "keptRuleLabel": "持续保存的规则", "keptRule": "持续保存的文件不按时间删除。{{size}} 以上、{{days}} 天没人打开的文件会从云端删除，机器上的不受影响，图片的缩略图也留着。标了「临时」的文件按下面设置的天数到期删除。", "keptRuleNoExpiry": "持续保存的文件不会从云端删除。标了「临时」的文件按下面设置的天数到期删除。", "clean": "从云端删除…", "cleanTitle": "从云端删除这些文件？", "cleanNote": "仅删除云端副本，你机器上的文件不受影响。群成员将无法打开这些文件。删除后无法恢复。", "confirmClean": "删除 {{size}}", "cancel": "取消", "soonTitle": "即将过期", "columns": {"name": "名称", "group": "群", "size": "大小", "expires": "多久后删除"}, "daysLeft": "还剩 {{count}} 天", "today": "今天", "showAll": "查看全部 {{count}} 个", "showLess": "收起", "machinesTitle": "在你的机器上", "machinesNote": "存在你的机器上，不占云端空间", "machineHint": "文件 {{count}} 个，共 {{size}}。"},
     "title": "文件存储",
-    "entryHint": "你发的文件存在哪，留多久。",
     "files": "从这台设备发的文件",
     "filesFrom": "从「{{name}}」发的文件",
     "filesMachine": "留在这台设备上",
     "filesCloud": "上传到云端",
-    "filesMachineHint": "文件保存在发送它的设备上，有人打开时才临时上传一份到云端；该设备离线时无法打开。",
+    "filesMachineHint": "文件保存在发送它的设备上；连不到那台设备的人第一次打开时，由它上传到云端，之后一直留在云端。该设备离线时，这样的文件无法打开。",
     "filesCloudHint": "从这台设备发出的文件都存到云端。",
-    "temporaryRetention": "别人打开时的云端副本",
     "retry": "重试",
     "retentions": {
-      "read-once": "读完即删",
       "1d": "1 天",
       "7d": "7 天",
       "30d": "30 天"
     }
   },
   "giftCode": {
-    "alreadyRedeemed": "此礼品码已被兑换。",
-    "codeExpired": "此礼品码已于 {{date}} 过期。",
-    "description": "输入礼品码以开通对应会员。",
-    "grantRefused": "此礼品码暂时无法开通。请联系发送者。",
-    "invalidResponse": "无法识别兑换结果。",
-    "notFound": "礼品码无效。请检查后重试。",
-    "ok": "已开通 {{tier}}，有效期至 {{date}}。",
-    "placeholder": "输入礼品码",
-    "rateLimited": "尝试次数过多。请几分钟后重试。",
-    "redeem": "兑换",
-    "redeemFailed": "兑换失败：{{error}}",
-    "redeeming": "兑换中…",
-    "tierConflict": "当前 {{currentTier}} 会员有效期至 {{currentDate}}。请在到期后、{{codeDate}} 前兑换此 {{tier}} 礼品码。",
-    "tierConflictCodeExpiresFirst": "此 {{tier}} 礼品码将于 {{codeDate}} 过期，早于当前 {{currentTier}} 会员的到期日 {{currentDate}}。请更换礼品码。",
-    "title": "礼品码",
-    "unknownStatus": "兑换状态未知：{{status}}"
+    "title": "礼品码"
   },
   "lowBalance": {
     "remaining_one": "剩 {{credits}} 积分",
     "remaining_other": "剩 {{credits}} 积分",
     "topUp": "充值",
-    "description": "建议充值，以免云端 agent 对话被中断。",
-    "later": "稍后",
-    "recharge": "充值",
     "title_one": "积分不足（剩 {{credits}} 积分）",
     "title_other": "积分不足（剩 {{credits}} 积分）"
   },
@@ -1279,21 +1209,6 @@ export default {
     "upgrade": "升级解锁",
     "upgradeHint": "开通会员，解锁下面这些模型"
   },
-  "referral": {
-    "readFailed": "邀请信息加载失败",
-    "retry": "重试",
-    "amountCredits_one": "{{credits}} 积分",
-    "amountCredits_other": "{{credits}} 积分",
-    "copied": "已复制",
-    "copyInvite": "复制邀请链接",
-    "earned": "已获得 {{credits}}",
-    "invited": "已邀请 {{count}}",
-    "invited_one": "已邀请 {{count}}",
-    "invited_other": "已邀请 {{count}}",
-    "inviteDescription": "分享邀请链接，注册后你和好友各得积分奖励。",
-    "inviteLoading": "邀请链接加载中",
-    "inviteTitle": "邀请好友"
-  },
   "usage": {
     "activity": "活跃",
     "allDevices": "所有设备",
@@ -1310,15 +1225,8 @@ export default {
     "changeDown": "↓ {{percent}}% 比上一段",
     "changeUp": "↑ {{percent}}% 比上一段",
     "compareUnavailable": "无法读取对照数据",
-    "credits": "积分",
     "deviceFilter": "设备",
     "emptyHeat": "暂无数据",
-    "engineCols": {
-      "engine": "引擎",
-      "runtime": "运行时长",
-      "sessions": "Agent",
-      "tokens": "Token"
-    },
     "engines": "按引擎",
     "enginesEmpty": "此时段暂无引擎使用记录。",
     "cacheHit": {
@@ -1332,8 +1240,6 @@ export default {
       "none": "无使用",
       "tip": "{{date}}：{{value}}"
     },
-    "hourTip_one": "{{hour}} 点 · {{count}} 个 Agent",
-    "hourTip_other": "{{hour}} 点 · {{count}} 个 Agent",
     "hours": "{{value}} 小时",
     "loadError": "无法加载，请稍后重试。",
     "metric": "热力图显示的量",
@@ -1378,36 +1284,19 @@ export default {
       "rhythm": "24 小时节奏",
       "rowsPerPage": "每页行数",
       "search": "搜索",
-      "statCalls": "总数",
-      "statCredits": "总积分",
-      "statRpm": "平均 RPM",
-      "statTokens": "总 Token 数",
-      "statTpm": "平均 TPM",
       "tokenRank": "用量排行",
       "tokenShare": "用量分布",
       "tokenTrend": "用量趋势",
       "total": "总计：",
       "typeConsume": "消耗",
-      "unitCalls": "次",
-      "unitCredits": "积分",
-      "unitSessions": "个 Agent",
       "colGuguTokens": "咕咕模型",
       "colByokTokens": "自己账号",
       "source": "Token 来源",
       "sourceAll": "全部",
       "sourceGugu": "咕咕模型",
       "sourceByok": "自己账号",
-      "membership": "我的会员",
-      "membershipActive": "生效中",
       "deviceFull": "这台设备已有 5 个账号领过免费额度",
-      "membershipFree": "免费档",
-      "periodUsedPercent": "已使用 {{percent}}%",
-      "balanceOk": "正常",
-      "balanceBlocked": "已用完",
-      "periodCredits": "会员额度",
-      "walletCredits": "不过期积分",
-      "openWebBilling": "在网页充值",
-      "statTokensHint": "咕咕模型，含缓存读写"
+      "openWebBilling": "在网页充值"
     },
     "noCompare": "上一时段无可比数据",
     "parallelHint": "两个及以上 Agent 同时运行的时长",
@@ -1446,8 +1335,6 @@ export default {
       "tokens_one": "{{value}} token",
       "tokens_other": "{{value}} token"
     },
-    "usageScope": "仅统计使用咕咕模型的积分用量。自有账号（BYOK）用量见「活跃」。",
-    "notConfigured": "此安装未配置官方商业服务。",
     "unknownDevice": "已移除的设备"
   },
   "passwords": {
@@ -1506,16 +1393,15 @@ export default {
     "deleteLabel": "删除 {{name}} 的密码",
     "deleteTitle": "删除 {{name}} 的密码？",
     "deleteBody": "删除后 Agent 不能再用它登录。网站上的密码不受影响。",
-    "allProjectTasks": "项目里的所有 Agent",
     "permission": "权限",
     "revoke": "取消授权",
     "searchAgents": "搜索 Agent",
-    "searchAgentsPlaceholder": "搜索 Agent 或项目",
+    "searchAgentsPlaceholder": "搜索 Agent",
     "grantsNote": "不在名单里的 Agent，每次使用都要你在私聊里允许。",
     "removedAgent": "已移除的 Agent",
     "noGrants": "暂无授权",
     "grantAgent": "授权 Agent",
-    "chooseSubject": "选择 Agent 或项目",
+    "chooseSubject": "选择 Agent",
     "noCandidates": "暂无可选项",
     "newDevice": "新设备",
     "deviceRequestLabel": "新设备请求使用密码",

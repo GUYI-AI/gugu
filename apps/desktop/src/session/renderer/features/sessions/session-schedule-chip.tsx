@@ -36,22 +36,9 @@ export function SessionScheduleSlot({ machine, reading }: { machine: string | nu
   return reading.state === 'value' ? <><SessionScheduleChip machine={machine} schedules={reading.value} />{failed}</> : failed;
 }
 
-/**
- * 这个任务给自己排的定时(#7221 schedule_create):一颗芯片,写下一个几点回来 · 回来做什么,一行,长了截断、
- * 悬停看全文;不止一条时只写最近的那条再跟 +N。点开是浮在上面的弹层,列出全部、可改时间 / 取消 / 重试。
- * 人点进来最想知道的是「它还挂着没有」,所以放在一直在原地的那一行,❌ 放进会被后面回合推走的输出流,
- * 也 ❌ 自己再占一行(终端会被往上推,owner 10-19)。两种形态同一颗芯片,各一个位置:
- * 聊天形态在输入框上沿的托盘里(acp-chat-panel),终端形态在「添加上下文」左边(ContextBar 的 leading)。
- * 调用方只在有定时时放它(那条托盘 / 那一行跟着它出现)。
- */
-export function SessionScheduleChip({
-  machine,
-  schedules,
-}: {
-  /** 这条会话所在的机器(null = 本机);`schedules` = 那台机器上它的 useSessionSchedules。 */
-  machine: string | null;
-  schedules: readonly SessionSchedule[];
-}) {
+/** #7221 Keep the nearest schedule and the popover in the fixed composer or terminal tray.
+ * In output it would scroll away; a new row would push the terminal up (owner 10-19). */
+function SessionScheduleChip({ machine, schedules }: { machine: string | null; schedules: readonly SessionSchedule[] }) {
   const { locale, translate } = useSessionMessages();
   const [open, setOpen] = useState(false);
 
@@ -59,14 +46,10 @@ export function SessionScheduleChip({
   if (!head) return null;
 
   const anyAttention = schedules.some((schedule) => scheduleAttention(schedule) !== null);
-  const headWhen = schedulePending(head) && head.nextRunAt != null ? formatScheduleWhen(head.nextRunAt, locale, translate) : null;
+  const headWhen = pendingWhen(schedulePending(head), head.nextRunAt, locale, translate);
   const headAttention = scheduleAttention(head);
-  const headText =
-    headWhen || !headAttention
-      ? head.title
-      : translate(headAttention === 'failed' ? 'sessionSchedule.badgeFailed' : 'sessionSchedule.badgeMissed', {
-          title: head.title,
-        });
+  const headText = headWhen || !headAttention ? head.title
+    : translate(headAttention === 'failed' ? 'sessionSchedule.badgeFailed' : 'sessionSchedule.badgeMissed', { title: head.title });
   const more = schedules.length - 1;
 
   return (
@@ -125,24 +108,75 @@ function ViewAllLink({ onNavigate }: { onNavigate: () => void }) {
 
 /** 弹层里的一条:几点回来 · 标题,重复的规则,没送到的原因;动作只有真能做的那几个。 */
 function ScheduleItem({ schedule, machine }: { schedule: SessionSchedule; machine: string | null }) {
-  const { locale, translate } = useSessionMessages();
+  const messages = useSessionMessages();
+  const { locale, translate } = messages;
+  const controls = useScheduleItemActions(schedule, machine, translate);
+  const { confirming, setConfirming, editing, setEditing, busy, act } = controls;
+  const pending = schedulePending(schedule);
+  const attention = scheduleAttention(schedule);
+  const when = pendingWhen(pending, schedule.nextRunAt, locale, translate);
+
+  return (
+    <div
+      className="grid grid-cols-[14px_minmax(0,1fr)_auto] items-start gap-2 rounded-md p-2 hover:bg-row-hover"
+      data-session-schedule-item={schedule.id}
+      data-attention={attention ?? undefined}
+    >
+      {attention ? (
+        <AlertTriangle className="mt-1 size-3.5 text-[var(--warn-fg)]" />
+      ) : (
+        <Clock className="mt-1 size-3.5 text-foreground-muted" />
+      )}
+      <div className="min-w-0">
+        {renderScheduleItemDetails(schedule, when, attention, messages)}
+        {editing ? (
+          <SessionScheduleTimeEditor
+            schedule={schedule}
+            busy={busy}
+            onSave={(trigger) => void act('reschedule', trigger)}
+            onDiscard={() => setEditing(false)}
+          />
+        ) : null}
+        {confirming ? (
+          <div className="mt-2 flex items-center gap-2 text-xs text-foreground-muted" data-testid="session-schedule-cancel-confirm">
+            <span>{translate('sessionSchedule.cancelConfirm')}</span>
+            <button
+              type="button"
+              disabled={busy}
+              className="rounded-md px-2 py-1 text-foreground-destructive hover:bg-row-hover"
+              onClick={() => void act('cancel')}
+            >
+              {translate('sessionSchedule.cancel')}
+            </button>
+            <button type="button" className="rounded-md px-2 py-1 hover:bg-row-hover" onClick={() => setConfirming(false)}>
+              {translate('sessionSchedule.keep')}
+            </button>
+          </div>
+        ) : null}
+      </div>
+      {renderScheduleItemActions(pending, attention, controls, translate)}
+    </div>
+  );
+}
+
+type ScheduleTranslate = ReturnType<typeof useSessionMessages>['translate'];
+type ScheduleItemAction = ['reschedule', TriggerConfig] | ['cancel' | 'dismiss' | 'run'];
+
+function pendingWhen(pending: boolean, at: SessionSchedule['nextRunAt'], locale: string, translate: ScheduleTranslate) {
+  return pending && at != null ? formatScheduleWhen(at, locale, translate) : null;
+}
+
+function useScheduleItemActions(schedule: SessionSchedule, machine: string | null, translate: ScheduleTranslate) {
   const [confirming, setConfirming] = useState(false);
   const [editing, setEditing] = useState(false);
   const [busy, setBusy] = useState(false);
-
-  const pending = schedulePending(schedule);
-  const attention = scheduleAttention(schedule);
-  const when = pending && schedule.nextRunAt != null ? formatScheduleWhen(schedule.nextRunAt, locale, translate) : null;
-  const rule = scheduleRuleText(schedule.trigger, locale);
-  const last = schedule.lastRun;
-  const lastWhen = last?.at != null ? formatScheduleWhen(last.at, locale, translate) : null;
-
-  async function act(kind: 'cancel' | 'dismiss' | 'run' | 'reschedule', trigger?: TriggerConfig) {
+  async function act(...[kind, trigger]: ScheduleItemAction) {
     setBusy(true);
     try {
       const api = rpcOn(machine).automations;
-      if (kind === 'reschedule' && trigger) {
-        // owner 10-19 A:只改时间;主进程顺手把这件事存给 agent,它下一次干活时会看到(B)。
+      if (kind === 'reschedule') {
+        // The automation records the time change for the next agent run.
+        // Owner 10-19 A/B: this panel changes the time only; persist the notice for the agent's next run.
         await api.updateAutomationSettings(schedule.id, { triggerConfig: trigger });
         setEditing(false);
       } else if (kind === 'run') {
@@ -170,108 +204,52 @@ function ScheduleItem({ schedule, machine }: { schedule: SessionSchedule; machin
       setConfirming(false);
     }
   }
+  return { busy, editing, setEditing, confirming, setConfirming, act };
+}
 
+function renderScheduleItemDetails(schedule: SessionSchedule, when: string | null, attention: ReturnType<typeof scheduleAttention>,
+  { locale, translate }: ReturnType<typeof useSessionMessages>) {
+  const rule = scheduleRuleText(schedule.trigger, locale);
+  const last = schedule.lastRun;
+  const lastWhen = last?.at != null ? formatScheduleWhen(last.at, locale, translate) : null;
   return (
-    <div
-      className="grid grid-cols-[14px_minmax(0,1fr)_auto] items-start gap-2 rounded-md p-2 hover:bg-row-hover"
-      data-session-schedule-item={schedule.id}
-      data-attention={attention ?? undefined}
-    >
-      {attention ? (
-        <AlertTriangle className="mt-1 size-3.5 text-[var(--warn-fg)]" />
-      ) : (
-        <Clock className="mt-1 size-3.5 text-foreground-muted" />
-      )}
-      <div className="min-w-0">
-        <div className="truncate text-sm text-foreground">
-          {when ? <span className="tabular-nums">{when}  </span> : null}
-          {schedule.title}
+    <>
+      <div className="truncate text-sm text-foreground">
+        {when ? <span className="tabular-nums">{when}  </span> : null}
+        {schedule.title}
+      </div>
+      {attention && lastWhen ? (
+        <div className="text-xs text-[var(--warn-fg)]">{scheduleMissText(attention, last?.error?.code, lastWhen, translate)}</div>
+      ) : null}
+      {rule ? (
+        <div className="text-xs text-foreground-muted">
+          {rule}
+          {!attention && last?.status === 'done' && lastWhen
+            ? ` ${translate('sessionSchedule.lastDelivered', { when: lastWhen })}`
+            : null}
         </div>
-        {attention && lastWhen ? (
-          <div className="text-xs text-[var(--warn-fg)]">{scheduleMissText(attention, last?.error?.code, lastWhen, translate)}</div>
-        ) : null}
-        {rule ? (
-          <div className="text-xs text-foreground-muted">
-            {rule}
-            {!attention && last?.status === 'done' && lastWhen
-              ? ` ${translate('sessionSchedule.lastDelivered', { when: lastWhen })}`
-              : null}
-          </div>
-        ) : null}
-        {schedule.prompt ? <div className="truncate text-xs text-foreground-passive">{schedule.prompt}</div> : null}
-        {editing ? (
-          <SessionScheduleTimeEditor
-            schedule={schedule}
-            busy={busy}
-            onSave={(trigger) => void act('reschedule', trigger)}
-            onDiscard={() => setEditing(false)}
-          />
-        ) : null}
-        {confirming ? (
-          <div className="mt-2 flex items-center gap-2 text-xs text-foreground-muted" data-testid="session-schedule-cancel-confirm">
-            <span>{translate('sessionSchedule.cancelConfirm')}</span>
-            <button
-              type="button"
-              disabled={busy}
-              className="rounded-md px-2 py-1 text-foreground-destructive hover:bg-row-hover"
-              onClick={() => void act('cancel')}
-            >
-              {translate('sessionSchedule.cancel')}
-            </button>
-            <button type="button" className="rounded-md px-2 py-1 hover:bg-row-hover" onClick={() => setConfirming(false)}>
-              {translate('sessionSchedule.keep')}
-            </button>
-          </div>
-        ) : null}
-      </div>
-      <div className="flex items-center gap-1">
-        {attention ? (
-          <button
-            type="button"
-            disabled={busy}
-            className="h-6 rounded-md px-2 text-xs text-foreground-muted hover:bg-row-hover hover:text-foreground"
-            onClick={() => void act('run')}
-          >
-            {translate(attention === 'missed' ? 'sessionSchedule.catchUp' : 'sessionSchedule.retry')}
-          </button>
-        ) : null}
-        {pending ? (
-          <button
-            type="button"
-            disabled={busy || editing || confirming}
-            aria-label={translate('sessionSchedule.edit')}
-            title={translate('sessionSchedule.edit')}
-            data-testid="session-schedule-edit"
-            className="flex size-6 items-center justify-center rounded-md text-foreground-muted hover:bg-row-hover hover:text-foreground"
-            onClick={() => setEditing(true)}
-          >
-            <Pencil className="size-3.5" />
-          </button>
-        ) : null}
-        {/* 只剩没送到的一次性那条(不会再响):「不用了」就是把它删掉,不必再确认。 */}
-        {attention && !pending ? (
-          <button
-            type="button"
-            disabled={busy}
-            className="h-6 rounded-md px-2 text-xs text-foreground-muted hover:bg-row-hover hover:text-foreground"
-            onClick={() => void act('dismiss')}
-          >
-            {translate('sessionSchedule.dismiss')}
-          </button>
-        ) : (
-          <button
-            type="button"
-            disabled={busy || confirming}
-            aria-label={translate('sessionSchedule.cancel')}
-            title={translate('sessionSchedule.cancel')}
-            data-testid="session-schedule-cancel"
-            className="flex size-6 items-center justify-center rounded-md text-foreground-muted hover:bg-row-hover hover:text-foreground"
-            onClick={() => setConfirming(true)}
-          >
-            <X className="size-3.5" />
-          </button>
-        )}
-      </div>
-    </div>
+      ) : null}
+      {schedule.prompt ? <div className="truncate text-xs text-foreground-passive">{schedule.prompt}</div> : null}
+    </>
   );
+}
+
+function renderScheduleItemActions(pending: boolean, attention: ReturnType<typeof scheduleAttention>,
+  { busy, confirming, editing, setConfirming, setEditing, act }: ReturnType<typeof useScheduleItemActions>, translate: ScheduleTranslate) {
+  const buttonText = (text: string, onClick: () => void) => <button type="button" disabled={busy}
+    className="h-6 rounded-md px-2 text-xs text-foreground-muted hover:bg-row-hover hover:text-foreground" onClick={onClick}>{text}</button>;
+  const buttonIcon = (kind: 'edit' | 'cancel', disabled: boolean, Icon: typeof Pencil, onClick: () => void) => {
+    const label = translate(`sessionSchedule.${kind}`);
+    return <button type="button" disabled={disabled} aria-label={label} title={label} data-testid={`session-schedule-${kind}`}
+      className="flex size-6 items-center justify-center rounded-md text-foreground-muted hover:bg-row-hover hover:text-foreground" onClick={onClick}>
+      <Icon className="size-3.5" />
+    </button>;
+  };
+  return <div className="flex items-center gap-1">
+    {attention && buttonText(translate(attention === 'missed' ? 'sessionSchedule.catchUp' : 'sessionSchedule.retry'), () => void act('run'))}
+    {pending && buttonIcon('edit', busy || editing || confirming, Pencil, () => setEditing(true))}
+    {/* A missed one-off will not fire again, so it can be dismissed without confirmation. */}
+    {attention && !pending ? buttonText(translate('sessionSchedule.dismiss'), () => void act('dismiss'))
+      : buttonIcon('cancel', busy || confirming, X, () => setConfirming(true))}
+  </div>;
 }

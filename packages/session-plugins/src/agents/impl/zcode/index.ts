@@ -27,7 +27,7 @@ const NODE_FOR_ZCODE: NodeVersionRequirement = { major: 24, minor: 0 };
  *    AppImage 没有固定位置,由用户手动指定;
  *  · Windows:ZCode 4.0.0's NSIS installer writes InstallLocation under Software\\268ce9e6-a30b-5890-ad18-d4b3ebba5377
  *    (observed with the official installer). The default is %LOCALAPPDATA%\\Programs\\ZCode.
- * PATH 上的 `zcode`(官方 `build:zcode` 发行包或社区 zcode-app-cli 装出来的那个命令)先认。
+ * PATH 上的 `zcode`(官方 `build:zcode` 发行包或社区 zcode-app-cli 装出来的那个命令)先认 —— 只认 Node 脚本(`programKind`)。
  *
  * `skipVersionProbe`:它是一份要解释器来跑的脚本,直接执行就得靠用户 PATH 上恰好有一个够新的 node
  * (Windows 上根本执行不了)。咕咕不在探测时跑它;运行时由咕咕交给桥的 Node 来跑(见下方 `buildSpawn`)。
@@ -43,6 +43,8 @@ const zcodeDependency = recognisedDependency({
     ],
   },
   skipVersionProbe: true,
+  // The ZCode 4.0 .deb links its Electron app as `/usr/bin/zcode`; that is not the CLI, so discovery skips it.
+  programKind: 'node-script',
   installDocs: 'https://zcode.z.ai/en/docs/install',
 });
 
@@ -59,7 +61,7 @@ const zcodeMemory = {
   ],
 } satisfies AgentMemoryDescriptor;
 
-export const plugin = definePlugin(
+const plugin = definePlugin(
   {
     id: 'zcode',
     name: 'ZCode',
@@ -156,5 +158,3 @@ export const provider = registerPluginBehavior(plugin, {
     connect: (io, toClient) => connectStdioAcp(io, toClient),
   },
 });
-
-export { materializeZcodeSessionBundle, zcodeSessionBundleDescriptor } from './session-bundle';

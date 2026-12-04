@@ -1,5 +1,5 @@
 import { createContext, useContext, type ReactNode, type MutableRefObject } from 'react'
-import type { PromptEditorRef } from '@gugu/session-ui/react/components'
+import type { ChatComposer, PromptEditorRef } from '@gugu/session-ui/react/components'
 import type { DraftAttachmentReplace } from '../chat/useDraftAttachmentPreview'
 
 /**
@@ -22,9 +22,9 @@ import type { DraftAttachmentReplace } from '../chat/useDraftAttachmentPreview'
  * ⚠️ `above` 必须在 `ViewportFooter` 之内：那个容器会把自己的高度登记成视口的内容内边距，
  * 摆在外面不会报错，只会让「回到底部」少算这一块（它自己的源码就是这么算的）。
  */
-export type ComposerStop = { onStop: () => void; stopping: boolean }
+type ComposerStop = { onStop: () => void; stopping: boolean }
 
-type Slots = { editorApiRef?: MutableRefObject<PromptEditorRef | null>; inline: ReactNode; above: ReactNode; inputHeader: ReactNode; tail: ReactNode; placeholder: string | null; stop: ComposerStop | null; attachmentPlacement: 'menu' | 'input'; replaceAttachment?: DraftAttachmentReplace }
+type Slots = { editorApiRef?: MutableRefObject<PromptEditorRef | null>; inline: ReactNode; above: ReactNode; inputHeader: ReactNode; tail: ReactNode; placeholder: string | null; stop: ComposerStop | null; attachmentPlacement: 'menu' | 'input'; replaceAttachment?: DraftAttachmentReplace; composer?: typeof ChatComposer }
 
 const ComposerSlotsContext = createContext<Slots>({ inline: null, above: null, inputHeader: null, tail: null, placeholder: null, stop: null, attachmentPlacement: 'menu' })
 
@@ -39,6 +39,7 @@ export function ComposerExtrasProvider({
   editorApiRef,
   attachmentPlacement = 'menu',
   replaceAttachment,
+  composer,
 }: {
   children: ReactNode
   editorApiRef?: MutableRefObject<PromptEditorRef | null>
@@ -67,9 +68,10 @@ export function ComposerExtrasProvider({
   /** Creation stages local files in the same input action as an existing task. */
   attachmentPlacement?: 'menu' | 'input'
   replaceAttachment?: DraftAttachmentReplace
+  composer?: typeof ChatComposer
 }) {
   return (
-    <ComposerSlotsContext.Provider value={{ inline: extras, above, inputHeader, tail, placeholder, stop, attachmentPlacement, editorApiRef, replaceAttachment }}>
+    <ComposerSlotsContext.Provider value={{ inline: extras, above, inputHeader, tail, placeholder, stop, attachmentPlacement, editorApiRef, replaceAttachment, composer }}>
       {children}
     </ComposerSlotsContext.Provider>
   )
@@ -110,3 +112,4 @@ export function ThreadTailExtras() {
 
 export function useComposerEditorRef() { return useContext(ComposerSlotsContext).editorApiRef }
 export function useComposerAttachmentReplace() { return useContext(ComposerSlotsContext).replaceAttachment }
+export function useComposerComponent() { return useContext(ComposerSlotsContext).composer }

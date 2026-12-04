@@ -11,19 +11,9 @@ import { nodeReadableToWeb } from './acp-stdio';
 import { cooperativeAcpMessages } from './acp-work-slice';
 import { decodePermissionRequest, decodeV2SessionUpdate, decodeConfigOptions, type NormalizedEvent } from '@gugu/session-core/acp';
 
-/**
- * ACP v2 over stdio, behind the same `AcpAgentApi` the host drives every adapter through.
- *
- * Protocol only: nothing here knows which harness is on the other end. The extensions the host
- * uses on any adapter (`_session/steering`, `_session/async_task/stop`) are plain extension
- * requests (`extMethod`), and their updates pass through unchanged.
- *
- * Prompt responses are native message receipts. Foreground idle is delivered independently;
- * neither receipt order nor the number of requests defines a foreground cycle.
- *
- * Config options and commands still map their setup shapes. Message, plan, patch and terminal
- * entities pass through unchanged; the host owns their presentation snapshots.
- */
+type PromptAdmission = { sessionId: string; observe(event: NormalizedEvent): void; cancel(): void };
+
+/** ACP v2 stdio adapter. Native prompt receipts and foreground updates arrive independently. */
 export function connectStdioAcpV2(
   io: AcpProcessIo, toClient: AcpClientFactory,
   decode: (update: v2.SessionUpdate) => NormalizedEvent = decodeV2SessionUpdate,
@@ -32,7 +22,7 @@ export function connectStdioAcpV2(
     Writable.toWeb(io.stdin) as WritableStream<Uint8Array>,
     nodeReadableToWeb(io.stdout),
   );
-  const admissions = new Set<{ sessionId: string; observe(event: NormalizedEvent): void; cancel(): void }>();
+  const admissions = new Set<PromptAdmission>();
   const deliver = (sessionId: string, update: v2.SessionUpdate) => {
     const event = decode(update);
     for (const admission of admissions) if (admission.sessionId === sessionId) admission.observe(event);
@@ -41,13 +31,9 @@ export function connectStdioAcpV2(
 
   const app = v2
     .client({ name: 'gugu' })
-    .onNotification(v2.methods.client.session.update, ({ params }) => {
-      const { sessionId, update } = params;
-      deliver(sessionId, update);
-    })
+    .onNotification(v2.methods.client.session.update, ({ params }) => deliver(params.sessionId, params.update))
     .onRequest(v2.methods.client.session.requestPermission, async ({ params }) =>
-      client.requestPermission(decodePermissionRequest(params)),
-    );
+      client.requestPermission(decodePermissionRequest(params)));
   const connection = app.connect({ ...stream, readable: cooperativeAcpMessages(stream.readable) });
   const agent = connection.agent;
 
@@ -84,61 +70,7 @@ export function connectStdioAcpV2(
       return { sessionId: response.sessionId, ...setupResponse(response) };
     },
     listSessions: (params) => agent.request(v2.methods.agent.session.list, params),
-    async prompt(params, dispatch) {
-      const request = agent.request(v2.methods.agent.session.prompt, params as v2.PromptRequest);
-      const timeoutMs = dispatch?.admissionTimeoutMs;
-      let timer: ReturnType<typeof setTimeout> | undefined;
-      let compactionId: string | null = null;
-      let sawCompaction = false;
-      let sawUserEcho = false;
-      let fail!: (error: Error) => void;
-      const deadline = new Promise<never>((_resolve, reject) => { fail = reject; });
-      const arm = () => {
-        clearTimeout(timer);
-        timer = setTimeout(() => {
-          void agent.notify(v2.methods.agent.session.cancel, { sessionId: params.sessionId }).catch(() => undefined);
-          fail(Object.assign(new Error(`Native prompt admission timed out after ${timeoutMs}ms`), { code: 'prompt_admission_timeout' }));
-        }, timeoutMs);
-      };
-      const admission = {
-        sessionId: params.sessionId,
-        observe(event: NormalizedEvent) {
-          if (event.kind === 'message' && event.role === 'user') sawUserEcho = true;
-          if (event.kind === 'compaction') {
-            if (event.status === 'in_progress' && compactionId === null) {
-              compactionId = event.compactionId;
-              sawCompaction = true;
-              clearTimeout(timer);
-            } else if ((event.status === 'completed' || event.status === 'failed') && compactionId === event.compactionId) {
-              compactionId = null;
-              arm();
-            }
-          } else if (compactionId !== null && event.kind === 'agent_state' && event.state === 'idle') {
-            compactionId = null;
-            // The native echo and its correlated RPC receipt may precede/follow idle independently.
-            // An observed echo is not admission; it leaves that decision to the original receipt.
-            if (sawUserEcho) arm();
-            else {
-              clearTimeout(timer);
-              fail(Object.assign(new Error(event.error?.message ?? 'Native turn ended before prompt acceptance'),
-                event.error ?? { code: -32603 }));
-            }
-          }
-        },
-        cancel() {
-          if (sawCompaction) fail(new v2.RequestError(-32800, 'Request cancelled before acceptance'));
-        },
-      };
-      if (timeoutMs !== undefined) { admissions.add(admission); arm(); }
-      try {
-        // A native compaction suspends this same deadline; only its receipt accepts the input.
-        const receipt = await (timeoutMs === undefined ? request : Promise.race([request, deadline]));
-        return { status: 'accepted', requestId: dispatch?.requestId ?? crypto.randomUUID(), ...receipt };
-      } finally {
-        clearTimeout(timer);
-        admissions.delete(admission);
-      }
-    },
+    prompt: (params, dispatch) => promptWithAdmission(agent, admissions, params, dispatch),
     cancel(params) {
       for (const admission of admissions) if (admission.sessionId === params.sessionId) admission.cancel();
       return agent.notify(v2.methods.agent.session.cancel, params);
@@ -152,8 +84,8 @@ export function connectStdioAcpV2(
     },
     extMethod: (method, params) => agent.request<Record<string, unknown>>(method as v2.ExtensionMethod, params),
     async setSessionConfigOption(params) {
-      // v2 tags every value; v1 tags only the boolean one.
-      const response = await agent.request(v2.methods.agent.session.setConfigOption, {
+      // v2 tags every value. Keep the empty-list fallback at the wire boundary.
+      const response: { configOptions?: readonly unknown[] | null } = await agent.request(v2.methods.agent.session.setConfigOption, {
         type: 'id',
         ...params,
       } as v2.SetSessionConfigOptionRequest);
@@ -161,10 +93,66 @@ export function connectStdioAcpV2(
     },
     closeSession: (params) => agent.request(v2.methods.agent.session.close, params),
   };
-  // The handlers above run only once messages arrive, after this line.
   const client = toClient(api);
-
   return api;
+}
+
+/** The native prompt request raced against its admission deadline; native compaction suspends the deadline. */
+async function promptWithAdmission(
+  agent: v2.ClientContext,
+  admissions: Set<PromptAdmission>,
+  params: Parameters<AcpAgentApi['prompt']>[0],
+  dispatch?: Parameters<AcpAgentApi['prompt']>[1],
+): Promise<Awaited<ReturnType<AcpAgentApi['prompt']>>> {
+  const request = agent.request(v2.methods.agent.session.prompt, params as v2.PromptRequest);
+  const timeoutMs = dispatch?.admissionTimeoutMs;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let compactionId: string | null = null;
+  let sawCompaction = false;
+  let sawUserEcho = false;
+  const { promise: deadline, reject: fail } = Promise.withResolvers<never>();
+  const arm = () => {
+    clearTimeout(timer);
+    timer = setTimeout(() => {
+      void agent.notify(v2.methods.agent.session.cancel, { sessionId: params.sessionId }).catch(() => undefined);
+      fail(Object.assign(new Error(`Native prompt admission timed out after ${timeoutMs}ms`), { code: 'prompt_admission_timeout' }));
+    }, timeoutMs);
+  };
+  const admission = {
+    sessionId: params.sessionId,
+    observe(event: NormalizedEvent) {
+      if (event.kind === 'message' && event.role === 'user') sawUserEcho = true;
+      if (event.kind === 'compaction') {
+        if (event.status === 'in_progress' && compactionId === null) {
+          compactionId = event.compactionId;
+          sawCompaction = true;
+          clearTimeout(timer);
+        } else if ((event.status === 'completed' || event.status === 'failed') && compactionId === event.compactionId) {
+          compactionId = null;
+          arm();
+        }
+      } else if (compactionId !== null && event.kind === 'agent_state' && event.state === 'idle') {
+        compactionId = null;
+        // After an echo, still wait for the original receipt.
+        if (sawUserEcho) return arm();
+        clearTimeout(timer);
+        fail(Object.assign(new Error(event.error?.message ?? 'Native turn ended before prompt acceptance'),
+          event.error ?? { code: -32603 }));
+      }
+    },
+    cancel() {
+      if (sawCompaction) fail(new v2.RequestError(-32800, 'Request cancelled before acceptance'));
+    },
+  };
+  if (timeoutMs !== undefined) { admissions.add(admission); arm(); }
+  try {
+    // A native compaction suspends this same deadline; only its receipt accepts the input.
+    const receipt = await (timeoutMs === undefined ? request : Promise.race([request, deadline]));
+    return { status: 'accepted', requestId: dispatch?.requestId ?? crypto.randomUUID(), ...receipt };
+  } finally {
+    clearTimeout(timer);
+    admissions.delete(admission);
+  }
 }
 
 function setupResponse(response: { configOptions?: v2.SessionConfigOption[] | null; availableCommands?: v2.AvailableCommand[] | null; _meta?: Record<string, unknown> | null }) {
@@ -212,6 +200,8 @@ function initializeResponse(response: v2.InitializeResponse): InitializeResponse
       },
       sessionCapabilities: {
         ...(session?.fork ? { fork: {} } : {}),
+        // Adapter extensions of session setup (e.g. initial config values) are declared here.
+        ...(session?._meta ? { _meta: session._meta } : {}),
         // `session/list` and `session/close` are v2's baseline.
         close: {},
         list: {},

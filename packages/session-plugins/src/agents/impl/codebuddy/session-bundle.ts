@@ -1,3 +1,4 @@
+import { contextCompactionSettings, contextWindowOverride } from '@gugu/session-core/models/context-threshold';
 import { harnessPlatform } from './platform';
 import { platformModel } from './platform-model';
 import type {
@@ -11,6 +12,7 @@ import type {
   SessionMcpServer,
 } from '@gugu/session-core/agents/plugins';
 import { sessionPromptText, sessionRunHome } from '../../helpers/session-bundle';
+import { definedEnv, dropRemoteMcpAuthorizationEnv } from '../../helpers/session-bundle-env';
 import {
   assertSessionMcpStdioEnv,
   sessionMcpAuthorization,
@@ -43,6 +45,7 @@ const MCP_CONFIG_FILE = 'gugu-session-mcp.json';
 
 export const codebuddySessionBundleDescriptor = {
   injectionMode: 'runtime',
+  skills: { configRoot: ['skills'], project: [], evidence: 'Listed by the new-task skill picker as <native home>/skills since GUYI-AI/gugu#2778; the vendor location is not re-verified.' },
   nativeHome: {
     envVar: 'CODEBUDDY_CONFIG_DIR',
     userPath: '.codebuddy',
@@ -170,22 +173,12 @@ function platformSettingsEnv(bundle: SessionCapabilityBundle): Record<string, st
   return env && Object.keys(env).length > 0 ? (env as Record<string, string>) : null;
 }
 
-export function materializeCodebuddySessionBundle(
+function codebuddyRunSettings(
   ctx: SessionMaterializationContext,
-  bundle: SessionCapabilityBundle
-): SessionMaterialization {
-  if (ctx.surface !== 'acp' && ctx.surface !== 'tui') {
-    throw new Error(`CodeBuddy session adapter does not support surface '${ctx.surface}'`);
-  }
-  const env = Object.fromEntries(
-    Object.entries(bundle.env).filter((entry): entry is [string, string] => entry[1] !== undefined)
-  );
-  const argsAppend: string[] = [];
-  const artifacts: GeneratedArtifact[] = [];
-  let runHome: string | undefined;
-  const runFile = (name: string) => join((runHome ??= sessionRunHome(bundle, 'CodeBuddy', 'codebuddy-capability-runs')), name);
-
-  const settingsEnv = platformSettingsEnv(bundle);
+  bundle: SessionCapabilityBundle,
+  env: Record<string, string>,
+  settingsEnv: ReturnType<typeof platformSettingsEnv>,
+) {
   /**
    * 终端腿:这条会话的工作目录按次标成可信,只进这份会话文档(与 codex 的 `codexProjectTrustArgs` 同一个做法)。
    * 不给的话 TUI 起来先停在它自己的「Do you trust the files in this folder?」上(启动守卫 `AppStartupGuard`
@@ -203,10 +196,33 @@ export function materializeCodebuddySessionBundle(
    */
   const { CODEBUDDY_API_KEY: platformKey, ...settingsDocEnv } = settingsEnv ?? {};
   if (platformKey) env.CODEBUDDY_API_KEY = platformKey;
-  const settings = {
-    ...(settingsEnv ? { env: settingsDocEnv } : {}),
+  const window = contextWindowOverride(bundle.env, bundle.model?.contextWindow);
+  const threshold = contextCompactionSettings(bundle.env, window ?? bundle.model?.contextWindow);
+  if (window) settingsDocEnv.CODEBUDDY_CONTEXT_WINDOW = String(window);
+  if (threshold) {
+    settingsDocEnv.CODEBUDDY_AUTOCOMPACT_PCT_OVERRIDE = String((threshold.tokens + 0.5) / (threshold.tokens + threshold.reserve) * 100);
+  }
+  return {
+    ...(settingsEnv || threshold || window ? { env: settingsDocEnv } : {}),
     ...(ctx.surface === 'tui' ? { trustedDirectories: [realpathSync(ctx.cwd)] } : {}),
   };
+}
+
+export function materializeCodebuddySessionBundle(
+  ctx: SessionMaterializationContext,
+  bundle: SessionCapabilityBundle
+): SessionMaterialization {
+  if (ctx.surface !== 'acp' && ctx.surface !== 'tui') {
+    throw new Error(`CodeBuddy session adapter does not support surface '${ctx.surface}'`);
+  }
+  const env = definedEnv(bundle.env);
+  const argsAppend: string[] = [];
+  const artifacts: GeneratedArtifact[] = [];
+  let runHome: string | undefined;
+  const runFile = (name: string) => join((runHome ??= sessionRunHome(bundle, 'CodeBuddy', 'codebuddy-capability-runs')), name);
+
+  const settingsEnv = platformSettingsEnv(bundle);
+  const settings = codebuddyRunSettings(ctx, bundle, env, settingsEnv);
   if (Object.keys(settings).length > 0) {
     const path = runFile(SETTINGS_FILE);
     // 传**路径**不传内联 JSON:进程表人人可读。0600 是因为里面有用户的工作目录与咕咕网关地址。
@@ -220,9 +236,7 @@ export function materializeCodebuddySessionBundle(
   if (ctx.surface === 'acp') {
     acp = { mcpServers: sessionMcpProtocolServers(bundle, 'CodeBuddy', deferMeta) };
     // 令牌随 ACP 条目的 header 走,不再留在适配器进程环境里。
-    for (const server of bundle.mcpServers) {
-      if (server.transport !== 'stdio' && server.authorizationEnv) delete env[server.authorizationEnv];
-    }
+    dropRemoteMcpAuthorizationEnv(env, bundle.mcpServers);
     // ⚠️ `carrier` 必须显式写出来:缺席 = 静默回落系统位(`_meta.systemPrompt.append`),对厂商原生
     //    ACP server 是黑洞。
     if (prompt) acpPrompt = { ...prompt, carrier: 'session-context' };

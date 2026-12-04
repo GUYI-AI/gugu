@@ -28,12 +28,12 @@ export function deviceLiveWindowTransport(deviceId: string): LiveWindowTransport
       }, {
         onChannelSwitching: () => ({ type: PROJECTION_REMOTE_RPC.unobserveSources, payload: { watch } }),
         onChannelResubscribed: () => {
-          if (!closed) void join().then(() => { if (!closed) changed(); }, error => log.warn({ error }, 'Could not rejoin live picture source metadata'));
+          if (!closed) void join().then(() => { if (!closed) changed(); }, (error: unknown) => log.warn({ error }, 'Could not rejoin live picture source metadata'));
         },
       });
       try { await join(); }
       catch (error) { closed = true; off(); throw error; }
-      return () => { closed = true; off(); void ask(PROJECTION_REMOTE_RPC.unobserveSources, { watch }).catch(error => log.warn({ error }, 'Could not release live picture metadata watch')); };
+      return () => { closed = true; off(); void ask(PROJECTION_REMOTE_RPC.unobserveSources, { watch }).catch((error: unknown) => log.warn({ error }, 'Could not release live picture metadata watch')); };
     },
     picture(source, page) {
       let watch: string | null = null, generation = '', switching = false;
@@ -67,7 +67,7 @@ export function deviceLiveWindowTransport(deviceId: string): LiveWindowTransport
           onChannelResubscribed: rejoin => {
             if ((!rejoin && !switching) || !watch) return;
             switching = false; const current = watch;
-            void join(current, presentation).catch(error => {
+            void join(current, presentation).catch((error: unknown) => {
               log.warn({ error }, 'Could not rejoin a live picture');
               if (watch === current) handler(current, { type: 'state', generation, state: 'closed', reason: 'The live picture connection ended' });
             });

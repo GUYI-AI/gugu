@@ -81,5 +81,5 @@ describe('vite.config.mts 的主进程图也挂着 ASCII 输出', () => {
     const reading = JSON.parse(line!.slice('READING '.length)) as { main: boolean[]; host: boolean[] }
     expect(reading.main.length).toBeGreaterThanOrEqual(1)
     expect(reading).toEqual({ main: reading.main.map(() => true), host: reading.host.map(() => true) })
-  }, 120_000)
+  })
 })

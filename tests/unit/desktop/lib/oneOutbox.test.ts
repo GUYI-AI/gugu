@@ -24,10 +24,10 @@ const files = sources(SRC).map((path) => ({ path: relative(ROOT, path), text: re
 const WRITES: { what: string; pattern: RegExp; allowed: string[] }[] = [
   { what: 'a chat message send', pattern: /chatService\.sendMessage\(/, allowed: ['apps/desktop/src/store/chatOutboxWiring.ts'] },
   { what: 'an attachment commit / share / forward', pattern: /(?<![.\w])(commitAttachment|commitDeclaredAttachment|commitCloudChatAttachment|shareAttachment|forwardAttachment|commitPreparedChatAttachment)\(/,
-    allowed: ['apps/desktop/src/store/chatOutboxWiring.ts', 'apps/desktop/src/lib/attachmentsEndpoint.ts'] },
+    allowed: ['apps/desktop/src/store/chatOutboxWiring.ts', 'apps/desktop/src/lib/files/attachmentsEndpoint.ts'] },
   { what: 'a read position or read receipt', pattern: /rpc\(\s*'(mark_stream_read|mark_message_read|mark_read)'/, allowed: ['apps/desktop/src/lib/outbox/kinds/read.ts'] },
   { what: 'a reaction write', pattern: /from\(\s*'message_reactions'\s*\)\s*\.(insert|upsert|delete|update)\(/, allowed: ['apps/desktop/src/lib/outbox/kinds/reaction.ts'] },
-  { what: 'a session input handed to its host', pattern: /sessionTimeline\.sessionSend\(\{[^}]*clientMessageId/, allowed: ['apps/desktop/src/hooks/useOutboxHost.tsx', 'apps/desktop/src/components/session-watch/sessionpage-rpc.ts' /* the phone's transport the kind uses */] },
+  { what: 'a session input handed to its host', pattern: /sessionTimeline\.sessionSend\(\{[^}]*clientMessageId/, allowed: ['apps/desktop/src/hooks/useOutboxHost.tsx', 'apps/desktop/src/lib/sessionpageRpc.ts' /* the phone's transport the kind uses */] },
   { what: 'a new topic', pattern: /topicService\.createTopic\(/, allowed: ['apps/desktop/src/store/chatOutboxWiring.ts'] },
   { what: 'an outbox instance', pattern: /(?<![.\w])createOutbox\(/, allowed: ['apps/desktop/src/lib/outbox/index.ts', 'apps/desktop/src/lib/outbox/core.ts'] },
   { what: 'a durable write queue database', pattern: /open\(\s*'gugu\.[\w.-]*(outbox|queue)[\w.-]*'/i, allowed: ['apps/desktop/src/lib/outbox/storage.ts'] },

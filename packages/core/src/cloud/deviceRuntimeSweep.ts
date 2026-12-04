@@ -2,7 +2,7 @@ import type { AgentRuntimeStateWrite } from './agentRuntimeStateReporter'
 import type { AgentActivityStatus } from '../shared/types/chat'
 import { isAgentActive, type AgentStatusReading } from '../shared/agentStatus'
 
-export const RECENT_ACTIONS_PUBLISH_INTERVAL_MS = 30_000
+const RECENT_ACTIONS_PUBLISH_INTERVAL_MS = 30_000
 
 /** Compare action instants rather than cloud/local timestamp string spellings. */
 export function recentActionsKey(snapshot: { actions: string[]; lastActionAt: string | null } | null): string {
@@ -51,7 +51,7 @@ export function createAgentRuntimeStatePublisher(options: {
       modelName: state.modelName ?? previous?.modelName ?? null,
       runtimeKind: state.runtimeKind ?? null, runtimeLabel: state.runtimeLabel ?? null }
     const edge = !samePublishedStatus(previous, next)
-      || previous?.runtimeKind !== next.runtimeKind || previous?.runtimeLabel !== next.runtimeLabel
+      || previous?.runtimeKind !== next.runtimeKind || previous.runtimeLabel !== next.runtimeLabel
     const snapshot = state.recentActions == null ? null : { actions: [...state.recentActions], lastActionAt: state.lastActionAt ?? null }
     const before = recent.get(id)
     const publication = recentActionsPublication(before, snapshot, (options.nowMs ?? Date.now)(), edge)
@@ -152,7 +152,7 @@ const errMsg = (error: unknown): string => String((error as Error)?.message ?? e
 //
 // 只在与「上次已发布的值」不同时才写:tick 是 2 秒一轮,无条件写会把它变成一个每秒半次的写风暴,
 // 写失败**不记入已发布**,于是下一轮自动重试 —— 不吞错、自愈。
-export interface AgentStatusTransitionDeps {
+interface AgentStatusTransitionDeps {
   /** 候选本机 agent 的 gugu_user_id。 */
   agentUserIds: string[]
   /** 本 host 生命周期内「已发布过什么」的记忆。函数会就地更新它。 */

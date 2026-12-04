@@ -7,9 +7,9 @@ import { billingLinksAvailable } from '@/lib/appLinks';
 import { errorSentence } from '@gugu/session-shared';
 
 /** 原因上的那一个按钮(规格原因表的按钮列);`null` = 只说一句(没有动作能改变它)。 */
-export type GuguReasonAction = 'retry' | 'switch-model' | 'join-membership' | 'sign-in' | 'model-settings' | null;
+type GuguReasonAction = 'retry' | 'switch-model' | 'join-membership' | 'sign-in' | 'model-settings' | null;
 
-export type GuguReasonCopy = {
+type GuguReasonCopy = {
   copy: SessionMessageKey;
   /** 能说出是哪个咕咕模型时用的那一句(`{model}` = 「咕咕 X」,照模型按钮上的叫法)。 */
   named?: SessionMessageKey;
@@ -71,7 +71,7 @@ export function guguReasonText(kind: GuguCatalogReason, translate: Translate, mo
 }
 
 /** 各个界面手上真接得上的动作;没给的就不摆那颗按钮(控件要么真生效,要么不渲染)。 */
-export type GuguReasonHandlers = {
+type GuguReasonHandlers = {
   /** 人点的再试一次(调用方先清这条会话的取票退避,真去问一次)。 */
   retry?: () => void;
   switchModel?: () => void;
@@ -92,7 +92,7 @@ export function reasonActions(kind: GuguCatalogReason, handlers: GuguReasonHandl
   switch (GUGU_REASONS[kind].action) {
     case 'join-membership':
       if (!billingLinksAvailable()) {
-        return retry ? [{ kind: 'retry', label: translate('taskError.sessionStartRetry'), run: retry }] : [];
+        return retry ? [{ kind: 'retry', label: translate('sessionError.sessionStartRetry'), run: retry }] : [];
       }
       return [
         ...(joinMembership ? [{ kind: 'join-membership' as const, label: translate('chat.membershipJoin'), run: joinMembership }] : []),
@@ -105,7 +105,7 @@ export function reasonActions(kind: GuguCatalogReason, handlers: GuguReasonHandl
     case 'sign-in':
       return retry ? [{ kind: 'signed-in', label: translate('chat.signInDone'), run: retry }] : [];
     case 'retry':
-      return retry ? [{ kind: 'retry', label: translate('taskError.sessionStartRetry'), run: retry }] : [];
+      return retry ? [{ kind: 'retry', label: translate('sessionError.sessionStartRetry'), run: retry }] : [];
     default:
       return [];
   }
@@ -120,7 +120,7 @@ export function safeFailureLine(message: string): string {
   const said = message
     .replace(/^Error invoking remote method '[^']+':\s*(?:Error:\s*)?/, '')
     .replace(/^Error:\s*/, '');
-  if (said.startsWith('[session] host bridge unavailable:')) return translateSessionMessage('taskError.hostUnavailable');
+  if (said.startsWith('[session] host bridge unavailable:')) return translateSessionMessage('sessionError.hostUnavailable');
   // A structured payload (a ZodError's issues JSON) opens with a bare `[`: say its first issue, not the bracket.
   const firstLine = errorSentence(said)
     .split(/\r?\n/, 1)[0]!
@@ -129,7 +129,7 @@ export function safeFailureLine(message: string): string {
     // 宿主的错误多以「session <uuid>」开头(说的是哪一条):读的人就在这条会话里,id 对他是噪音。
     .replace(/^session [0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}:?(?=\s)/i, 'This session')
     .trim();
-  if (firstLine === 'Wire transport disconnected') return translateSessionMessage('taskError.connectionLost');
+  if (firstLine === 'Wire transport disconnected') return translateSessionMessage('sessionError.connectionLost');
   return firstLine.slice(0, MAX_FAILURE_LINE_LENGTH);
 }
 
@@ -147,12 +147,21 @@ export function failureText(message: string, translate: Translate, modelName?: s
   const file = assistantFileFailure(message);
   if (file) {
     const copy: Record<AssistantFileOperation, SessionMessageKey> = {
-      invalid: 'taskError.assistantFileInvalid', read: 'taskError.assistantFileRead',
-      backup: 'taskError.assistantFileBackup', write: 'taskError.assistantFileWrite',
+      invalid: 'sessionError.assistantFileInvalid', read: 'sessionError.assistantFileRead',
+      backup: 'sessionError.assistantFileBackup', write: 'sessionError.assistantFileWrite',
     };
     return translate(copy[file.operation], { path: file.path });
   }
   const reason = failureReason(message);
   if (reason) return guguReasonText(reason, translate, modelName);
   return safeFailureLine(message) || guguReasonText('service-unavailable', translate);
+}
+
+/**
+ * What a session that could not start says: a Gugu-side reason or a repairable assistant file the same as failureText;
+ * anything else is the error exactly as it was raised, paths and all (owner 12-02 msg:d7980b6d, msg:54458bdc).
+ */
+export function startFailureText(message: string, translate: Translate): string {
+  if (failureReason(message) || assistantFileFailure(message)) return failureText(message, translate);
+  return message.trim() || guguReasonText('service-unavailable', translate);
 }

@@ -53,7 +53,7 @@ export type DeviceRpcAskerLimits = {
   queueChars: number
 }
 
-export const DEVICE_RPC_ASKER_LIMITS: DeviceRpcAskerLimits = {
+const DEVICE_RPC_ASKER_LIMITS: DeviceRpcAskerLimits = {
   maxAskers: 32,
   idleMs: 5 * 60_000,
   queueFrames: 4_096,
@@ -91,7 +91,7 @@ type Asker = {
   subscription: Promise<(() => Promise<void>) | null>
 }
 
-export type DeviceRpcAskers = {
+type DeviceRpcAskers = {
   /** 共用 topic 上来的一声报到。 */
   attach(request: DeviceRpcRequestEnvelope): void
   /** 在每条订上了的线上发一条 alive。 */

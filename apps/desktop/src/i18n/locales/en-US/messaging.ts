@@ -1,3 +1,5 @@
+import { enUSWidgetUnavailable } from '../../../../shared/locale-subtables'
+
 export default {
   "humanDm": { "notFriends": "This person is not your friend yet.", "addFriend": "Add friend" },
   "fileCite": { "selectLine": "Select line {{line}}", "line": "Line {{first}}", "lines": "Lines {{first}}–{{last}}" },
@@ -59,6 +61,46 @@ export default {
       }
     },
     "turnFailure": {
+      "reply": {
+        "quota": {
+          "lead": "My model account has ",
+          "cause": "run out of quota",
+          "tail": ". "
+        },
+        "rateLimited": {
+          "lead": "My model account is ",
+          "cause": "rate limited",
+          "tail": ". "
+        },
+        "modelUnavailable": {
+          "lead": "My ",
+          "cause": "model is unavailable",
+          "tail": ". "
+        },
+        "network": {
+          "lead": "My connection to the model service was ",
+          "cause": "interrupted",
+          "tail": ". "
+        },
+        "timeout": {
+          "lead": "The model ",
+          "cause": "timed out",
+          "tail": ". "
+        },
+        "authentication": {
+          "lead": "My model account is ",
+          "cause": "not authorized",
+          "tail": ". "
+        },
+        "one": "I couldn’t reply to this message. ",
+        "many": "I couldn’t reply to the recent messages. ",
+        "changeModel": "Switch models and send it to me again.",
+        "afterRecovery": "Send it to me again after it recovers.",
+        "tryAgain": "Try sending it to me again.",
+        "quotaReset": "Quota resets at {{time}}.",
+        "openSession": "Open session",
+        "sessionUnavailable": "This Agent’s session could not be found."
+      },
       "card": {
         "appUnavailable": "App unavailable",
         "deliveryRejected": "Message not delivered",
@@ -68,7 +110,6 @@ export default {
         "network": "Cannot reach the model service",
         "timeout": "Response timed out",
         "rateLimited": "Too many requests",
-        "nextMessage": "The next message will retry automatically",
         "recovered_one": "{{name}} has recovered after {{count}} earlier failed reply.",
         "recovered_other": "{{name}} has recovered after {{count}} earlier failed replies.",
         "settings": "Open settings"
@@ -146,11 +187,8 @@ export default {
     "loadFailedRetry": "Retry",
     "loadFailedStale": "Could not load the latest messages. Showing messages loaded earlier.",
     "loadFailedTitle": "Could not load this chat",
+    "loadingMessages": "Loading messages…",
     "management": {
-      "actionFailed": "{{action}} failed: {{reason}}",
-      "clear": "Clear",
-      "clearConfirm": "Clear all chat history?",
-      "clearHistory": "Clear chat history",
       "dissolve": "Dissolve group",
       "dissolveConfirm": "Dissolving this group removes every member. Continue?",
       "exit": "Leave group",
@@ -166,9 +204,7 @@ export default {
     "newMessages": "{{count}} new messages ↓",
     "newMessages_one": "{{count}} new message ↓",
     "newMessages_other": "{{count}} new messages ↓",
-    "unreadAbove": "↑ {{count}} new messages",
-    "unreadAbove_one": "↑ {{count}} new message",
-    "unreadAbove_other": "↑ {{count}} new messages",
+    "unreadAbove": "↑ New messages",
     "noMessages": "No messages yet. Send one to start chatting.",
     "mobileEmpty": { "title": "No messages yet", "hint": "Messages will appear here after they are sent" },
     "notificationLevel": {
@@ -195,20 +231,19 @@ export default {
       "decline": "Do not install",
       "machine": "This device",
       "all": "All agents",
-      "allSub": "Including the agents in each project",
-      "chosen": "{{count}} agents, groups, or projects selected",
-      "project": "Project",
+      "allSub": "Including every agent",
+      "chosen": "{{count}} agents or groups selected",
       "cardGroup": "Card's chat",
       "agent": "Your agent",
       "members": "{{count}} people",
       "members_one": "{{count}} person",
       "members_other": "{{count}} people",
       "remove": "Remove access for {{name}}",
-      "add": "Add an agent, group or project…",
+      "add": "Add an agent or group…",
       "empty": "None selected.",
       "hint": "Selected agents, and agents in selected groups, can use its tools.",
-      "pickerTitle": "Add an agent, group or project",
-      "search": "Search agents, groups, projects or topics",
+      "pickerTitle": "Add an agent or group",
+      "search": "Search agents, groups or topics",
       "agents": "Your agents",
       "recent": "Recent groups",
       "topicHint": "Topic “{{name}}” is in this group",
@@ -267,21 +302,8 @@ export default {
     }
   },
   "chatList": {
-    "undoHideRetry": "Retry",
-    "undoHideChanged": "The conversation changed; this action can no longer be undone",
-    "clearHistory": "Clear chat history",
-    "clearHistoryTitle": "Clear the chat history of “{{name}}”?",
-    "clearHistoryConfirm": "Clear",
-    "hiddenNotice": "“{{name}}” is hidden",
-    "undoHide": "Undo",
-    "undoHideFailed": "Could not undo hiding",
     "unpinFromSidebar": "Unpin from sidebar",
-    "hiddenRefreshFailed": "Removed from list, but the list could not refresh. Please retry.",
     "agentDeleted": "Agent deleted",
-    "hideAgentDescription": "This conversation will leave your list and return when a new message arrives.",
-    "removeFromList": "Remove from list",
-    "hideFailed": "Could not remove this conversation from the list",
-    "deleteHistoryDescription": "Clear your chat history. Other members are not affected.",
     "hide": "Hide from list",
     "createAgent": "Create agent",
     "addContact": "Add contact",
@@ -290,7 +312,6 @@ export default {
     "createTask": "New agent",
     "createGroup": "New group chat",
     "createGroupMobile": "New group chat",
-    "newProject": "New project",
     "delete": "Delete",
     "disableNotifications": "Mute notifications",
     "deleteFailed": "Could not delete this conversation",
@@ -308,19 +329,18 @@ export default {
     "moreTopics_other": "More topics ({{count}})",
     "empty": "No chats yet",
     "emptyHint": "Use “Create agent” above to start your first conversation",
-    "emptyHintMobile": "Use “Create agent” in Projects to start your first conversation",
+    "emptyHintMobile": "Use “Create agent” in Agents to start your first conversation",
     "enableNotifications": "Enable notifications",
     "markRead": "Mark as read",
-    "removeProject": "Remove Project",
     "markAllRead": "Mark all as read",
     "markAllReadConfirm": "Unread indicators will be cleared in all conversations, including muted conversations.",
     "markAllReadFailed": "Could not mark chats as read. Try again.",
     "markAllReadPartial": "{{count}} chats could not be marked as read. Try again.",
     "markAllReadPartial_one": "{{count}} chat could not be marked as read. Try again.",
     "markAllReadPartial_other": "{{count}} chats could not be marked as read. Try again.",
-    "markUnreadFailed": "Could not mark this chat unread. Try again.",
     "muted": "Notifications muted",
     "newMessage": "New message",
+    "openLatestCall": "Open latest mention ({{count}} unread calls)",
     "newsNotCallingYou": "New messages, none mentioning you",
     "sendPreview": "[{{count}} attachments]",
     "noResults": "No chats found",
@@ -346,7 +366,7 @@ export default {
       "roleUpdated": "Group role updated"
     },
     "runtimeOpen": {
-      "cmuxUnavailable": "Could not connect to the run window. Turn on tmux in project settings, then retry.",
+      "cmuxUnavailable": "Could not connect to the run window. Turn on tmux in agent settings, then retry.",
       "incomplete": "The runtime window information is incomplete, so it cannot be opened.",
       "localMissing": "This Agent's runtime window is not on this device. Open it from the device where the Agent is running.",
       "opened": "Agent runtime window opened",
@@ -388,7 +408,7 @@ export default {
   "attachmentView": {
     "types": {"pdf": "PDF document", "word": "Word document", "excel": "Excel spreadsheet", "presentation": "Presentation", "text": "Text", "markdown": "Markdown document", "csv": "CSV spreadsheet", "html": "Web page", "json": "JSON document", "archive": "Archive", "image": "Image", "audio": "Audio", "video": "Video"},
     "fileGone": "File deleted",
-    "fileVersion": "Version {{n}}",
+    "readOnly": "Read-only",
     "fileExpired": "File expired",
     "originalExpired": "The original has expired; only this preview is left",
     "fileMissing": "Expired",
@@ -415,7 +435,6 @@ export default {
     "uploading": "Uploading",
     "notUploaded": "Not uploaded yet",
     "uploadFailed": "Upload failed, tap to retry", "uploadOriginalChanged": "Not sent: the file changed or was removed before its upload finished. Send it again.",
-    "newerInFolder": "Newer version in the folder",
     "retry": "Retry"
   },
   "dispatchPick": {
@@ -438,6 +457,41 @@ export default {
     "action": "Add to composer"
   },
   "composer": {
+    "notification": {
+      "noAgents": "No agents notified",
+      "noAgentsTitle": "No agents can be notified",
+      "filteredPassiveTitle": "No agents notified. Pick one to mention.",
+      "filteredEveryoneTitle": "Agents notified ({{count}})",
+
+      "listening": "Notify {{count}} agents",
+      "listening_one": "Notify {{count}} agent",
+      "listening_other": "Notify {{count}} agents",
+      "one": "Only notify {{name}}",
+      "mentions": "Only notify the {{count}} mentioned",
+      "directed": "Only notify these {{count}}",
+      "everyone": "Notify everyone",
+      "passive": "No agents notified. Mention one to notify them.",
+      "listeningTitle": "Actively listening · {{count}} notified",
+      "mentionsTitle": "Only the {{count}} you mentioned",
+      "directedTitle": "Only these {{count}} notified",
+      "everyoneTitle": "Notify everyone",
+      "passiveTitle": "No active listeners. Pick an agent to mention.",
+      "withoutMentions": "Without mentions, notify {{count}} active listeners",
+      "withoutActive": "Without mentions, no agents are notified",
+      "mentionPerson": "Click to mention",
+      "more": "{{count}} more",
+      "showAll": "Click to see everyone",
+      "introTitle": "Who will be notified",
+      "introText": "Without mentions, only actively listening agents are notified.",
+      "introMessage": "A message without mentions",
+      "introActive": "Actively listening · notified",
+      "introOthers": "Others · mention to notify",
+      "understood": "Got it",
+      "owner": "Owner",
+      "admin": "Admin",
+      "member": "Member",
+      "human": "Person"
+},
     "sessionInput": {
       "attachmentsKept": "The attachment draft is kept. You can send it when the connection is restored.",
       "composerNotReady": "The agent input is not ready yet. The draft is kept.",
@@ -498,7 +552,6 @@ export default {
     "mentionRoleHuman": "Person",
     "placeholder": "Write a message…",
     "mobilePlaceholder": "Write a message…",
-    "projectGroupPlaceholder": "Message {{name}}… @ to mention an agent",
     "removeAttachment": "Remove {{fileName}}",
     "sendFailed": "Message was not sent: {{guidance}}",
     "failedFileLabel": "{{kind}} {{name}}",
@@ -532,8 +585,6 @@ export default {
     "sendTo": "Send to:",
     "several": "Select several",
     "fileFailed": "{{name}} could not be forwarded with the task",
-    "fileGone": "{{name}} is no longer available and was not forwarded.",
-    "fileTooLarge": "{{name}} is too large. You can forward up to 512 MB at a time.",
     "batchPreview": "Forward {{count}} messages",
     "batchPreview_one": "Forward {{count}} message",
     "batchPreview_other": "Forward {{count}} messages",
@@ -561,7 +612,36 @@ export default {
     "title": "Forward"
   },
   "group": {
-    "projectGroupNoInvite": "A project group holds only you and your agents. To work with others, start a group chat in Chats.",
+    "folders": {
+      "title": "Devices and folders",
+      "mine": "Mine",
+      "add": "Add folder",
+      "remove": "Remove from this group",
+      "more": "Folder actions for {{name}}",
+      "none": "No folders added",
+      "empty": "No folders added yet",
+      "emptyHint": "Add folders to choose from when creating Agents in this group.",
+      "readFailed": "Could not load folders",
+      "summary": "{{devices}}, {{folders}}",
+      "deviceCount_one": "{{count}} device",
+      "deviceCount_other": "{{count}} devices",
+      "folderCount_one": "{{count}} folder",
+      "folderCount_other": "{{count}} folders",
+      "agentCount_one": "{{count}} Agent",
+      "agentCount_other": "{{count}} Agents",
+      "noAgents": "No Agents",
+      "online": "Online",
+      "offline": "Offline",
+      "offlineHint": "{{device}} is offline. Its folders are still here.",
+      "local": "Local",
+      "thisComputer": "This computer",
+      "addOn": "Add a folder on one of these devices",
+      "addDevice": "Add a new device…",
+      "pickMessage": "Choose a folder to add to this group"
+    },
+    "header": {
+      "agents": "{{agents}} Agents, {{running}} running"
+    },
     "addMember": "Add member",
     "agentFlood": {
       "ledgerLoadFailed": "Could not load the record of this automatic change, so undo is unavailable. Reopen this chat later and try again.",
@@ -610,7 +690,6 @@ export default {
       "revokeAdmin": "Remove admin",
       "transferOwner": "Transfer ownership",
       "transferOwnerConfirm": "Transfer group ownership to {{name}}? {{name}} becomes the owner and you become an admin; only the new owner can transfer it again.",
-      "transferOwnerProjectGroup": "A project group's owner is the project's owner, so its ownership cannot be transferred yet.",
       "transferOwnerUnavailable": "The server does not support transferring group ownership yet. Try again after it is updated.",
       "search": "Search members, owners or engines",
       "setActive": "Switch to proactive",
@@ -752,6 +831,7 @@ export default {
       "agentFloodThreshold": "Switch all agents to passive above this number",
       "agentFloodThresholdAria": "Number of agents above which all switch to passive",
       "agentFloodThresholdDefaultHint": "Leave empty to use the default. Current value: {{count}}. Above the threshold, only an @ mention wakes agents.",
+      "agentWorkingFolderError": "Wait for the folders to load, then choose an absolute working folder on the device.",
       "agentFloodThresholdError": "This must be a whole number of 1 or more",
       "agentFloodThresholdInheritHint": "Leave empty to use the source chat's setting. Current value: {{count}}. Above the threshold, only an @ mention wakes agents.",
       "agentApproval": "Require approval for Agents",
@@ -780,9 +860,6 @@ export default {
       "dissolveConfirm": "Dissolving this group removes every member. Continue?",
       "emptyMembers": "No group members",
       "groupFallback": "Group",
-      "hideHistory": "Hide chat history",
-      "hideHistoryAria": "Hide earlier chat history from new members",
-      "hideHistoryDescription": "New members cannot see messages sent before they joined",
       "imageRequired": "Choose an image file",
       "imageTooLarge": "The file must be 5 MB or smaller",
       "inviteCopied": "Invite link copied",
@@ -844,6 +921,7 @@ export default {
     "agents_one": "{{count}} agent"
   },
   "conversationCard": {
+    "groupDetailsHint": "Announcements, members",
     "rename": "Rename",
     "notifications": "Notifications",
     "details": "Details"
@@ -926,7 +1004,7 @@ export default {
       "openLinkSystem": "Open in system browser",
       "selectText": "Select text",
       "delete": "Delete",
-      "deleteConfirm": "Delete this message? It cannot be restored.",
+      "deleteConfirm": "Hide this message on this device? Your other devices and other members will still see it.",
       "deleteTitle": "Delete message",
       "forward": "Forward",
       "more": "More",
@@ -994,8 +1072,8 @@ export default {
       "noViewbox": "This SVG could not be drawn: its root needs a viewBox",
       "tooLarge": "This SVG could not be drawn: it is larger than 64 KB"
     },
-    "taskCard": {
-      "task": "New agent",
+    "agentCard": {
+      "title": "New agent",
       "schedule": "Scheduled",
       "handedTo": "Assigned to",
       "onMachine": "on {{machine}}",
@@ -1024,7 +1102,7 @@ export default {
     "whisperTo": "Whisper to {{name}}, visible only to you both.",
     "widget": "[Widget]",
     "reference": { "loading": "Loading…", "unreadable": "A message you cannot see", "widgetUnreadable": "A widget you cannot see", "widgetRetracted": "This widget was retracted", "widgetElsewhere": "This widget is in another conversation", "locate": "Go to original", "locateActive": "Go to active widget", "previewQuote": "[Quote]", "previewMessage": "[Quoted message]" },
-    "widgetUnavailable": { "missing": "App is not installed.", "disabled": "App is switched off.", "view": "This App view is unavailable.", "platform": "This App cannot run here." }
+    "widgetUnavailable": enUSWidgetUnavailable
   },
   "outbox": {
     "selectFileAgain": "Upload interrupted. Select the file again.",
@@ -1094,25 +1172,5 @@ export default {
     "helpSend": "Choose an agent",
     "helpAsk": "Add what you want to do",
     "helpConfirm": "Review before changes",
-  },
-  "projectRecovery": {
-    "unavailable": "Unavailable",
-    "folderMissing": "Folder not found on this computer",
-    "restore": "Restore",
-    "clean": "Clean up",
-    "cancel": "Cancel",
-    "cleanLabel": "Clean up unavailable projects",
-    "cleanTitle": "Clean up {{count}} unavailable projects?",
-    "cleanBody": "Their groups will be collapsed and can be restored later.",
-    "checkFailed": "Could not check the project status. Try again later.",
-    "incompleteHistory": "The recovery record is incomplete. Contact the maintainers to check it.",
-    "invalidDirectory": "Choose a usable folder.",
-    "inspectFailed": "Could not read this folder. Check its access permissions.",
-    "pathConflict": "This folder already belongs to another project. Choose a different folder.",
-    "stateChanged": "The project status has changed. Confirm again.",
-    "failed": "The operation did not complete. Check the folder access permissions and the project group permissions, then try again."
-  },
-  "filePill": {
-    "picked": "Picked on version {{version}}"
   }
 } as const;

@@ -1,3 +1,7 @@
+import { useChatSummaries } from '@/lib/chatSummariesBridge';
+import { readableTopic } from '@/lib/readableTopic';
+import { useReplica } from '@/lib/replica';
+import { chatViewOf } from '@renderer/features/sidebar/inner-sidebar-scope';
 import { openGroupApp, useGroupApps } from '@/components/chat/GroupAppsHere';
 import { Globe } from '@/lib/icons';
 import { openApp } from '@/components/appSlot/useOpenApp';
@@ -29,8 +33,8 @@ import {
 import { decideBrowserReload } from './browser-navigation-controls';
 import { fitBrowserPageToPane } from './browser-page-fit';
 import { browserSessionStore } from './browser-session-store';
-import { peekInstalledAppsTracked } from '../extensions/installed-extensions';
-import { ExtensionMark, TabKindMark } from '../extensions/extension-mark';
+import { peekInstalledAppsTracked } from '../apps/installed-apps';
+import { AppMark, TabKindMark } from '../apps/app-mark';
 import { openPanelItem } from '../chats/chat-tabs/chat-layouts';
 import { folderItem, WORKSPACE_APP_KIND } from '../chats/chat-tabs/chat-panel-item';
 import { openFileInSessionEditor } from '../sessions/stores/open-file-in-file-editor';
@@ -133,20 +137,25 @@ export const ChatBrowserPane = observer(function ChatBrowserPane({ chatId, tabId
   const conversation = isAnnotationConversation(pane.ctx.place) ? pane.ctx.place : undefined;
   const { translate } = useSessionMessages();
   const openFolder = () => openPanelItem(chatId, folderItem(), { from: tabId });
-  const groupApps = useGroupApps(chatId);
+  // A topic's Apps are its group's. The session page does not hold the chat list (chatSummariesBridge): the topic's group
+  // is read the way the inner sidebar reads it, from the summaries, else from the topic's own record.
+  const summaries = useChatSummaries();
+  useReplica(readableTopic, summaries.has(chatId) ? null : [chatId]);
+  const resourceChatId = chatViewOf(chatId, summaries, (id) => readableTopic.peekValue(id)?.source_chat_id ?? null).roomChatId ?? chatId;
+  const groupApps = useGroupApps(resourceChatId);
   const startPageActions: WorkspacePanelAction[] = [
     { id: 'files', label: translate('workspace.files'), icon: <TabKindMark kind={WORKSPACE_APP_KIND} />, shortcutSettingsKey: 'session.sidebarFiles', onClick: openFolder },
     { id: 'browser', label: translate('workspace.browser'), icon: <Globe className="size-3.5" />, shortcutSettingsKey: 'session.openBrowser', onClick() {} },
     // The group's own Apps first: those in this group (owner 11-27: opened beside the group they are in).
     // Not known yet: none until it is.
     ...(groupApps ? groupApps.map((app): WorkspacePanelAction => ({
-      id: `group:${app.extensionId}`, label: app.name, icon: <ExtensionMark iconDataUrl={app.iconDataUrl} />, section: 'extensions',
-      onClick: () => { void openGroupApp(app, chatId, (extensionId) => openApp(extensionId, chatId, tabId)); },
+      id: `group:${app.extensionId}`, label: app.name, icon: <AppMark iconDataUrl={app.iconDataUrl} />, section: 'apps',
+      onClick: () => { void openGroupApp(app, resourceChatId, (appId) => openApp(appId, chatId, tabId)); },
     })) : []),
     // What is installed here not read yet: only the host's own actions (the Apps appear when it is read).
     ...(peekInstalledAppsTracked()?.appsIn('page') ?? []).map((app): WorkspacePanelAction => ({
-      id: app.extensionId, label: app.name, icon: <ExtensionMark iconDataUrl={app.iconDataUrl} />,
-      section: 'extensions',
+      id: app.extensionId, label: app.name, icon: <AppMark iconDataUrl={app.iconDataUrl} />,
+      section: 'apps',
       onClick: () => openApp(app.extensionId, chatId, tabId),
     })),
   ];

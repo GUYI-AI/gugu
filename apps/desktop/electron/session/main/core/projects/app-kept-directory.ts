@@ -3,7 +3,7 @@ import { canonicalPath, placeUnder, type CanonicalPath } from '@gugu/session-cor
 import { resolveGuguHome } from '@gugu/core/local/state/paths';
 
 /** taskHome: 任务工作区本身靠固定 id 认(isImplicitSessionHomeProjectId),这里只在调用方给了时才看它。 */
-export type AppKeptDirectories = { home: string; guguHome: string; taskHome?: string };
+export type AppKeptDirectories = { home: string; guguHome: string; sessionHome?: string };
 
 function currentDirectories(): AppKeptDirectories {
   return { home: homedir(), guguHome: resolveGuguHome() };
@@ -20,5 +20,5 @@ const inside = (child: CanonicalPath, parent: CanonicalPath) => placeUnder(paren
 export function isAppKeptDirectory(directory: string, dirs: AppKeptDirectories = currentDirectories()): boolean {
   const key = canonicalPath(directory);
   return key === canonicalPath(dirs.home) || inside(key, canonicalPath(dirs.guguHome))
-    || (!!dirs.taskHome && inside(key, canonicalPath(dirs.taskHome)));
+    || (!!dirs.sessionHome && inside(key, canonicalPath(dirs.sessionHome)));
 }

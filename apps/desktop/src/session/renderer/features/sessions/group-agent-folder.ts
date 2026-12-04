@@ -1,30 +1,45 @@
+import { LAST_AGENT_MOUNT_SETTING } from '@gugu/core/cloud/groupMounts';
 import { useSyncExternalStore } from 'react';
 import { ownSettings, updateOwnSettingsKey, useOwnUserSetting } from '@/lib/ownSettings';
-import { onAccountChange, replicaAccount } from '@/lib/replica';
-import { rpcOn } from '@renderer/lib/ipc';
-import { projectLinkDeps } from '@renderer/features/projects/project-link-deps';
-import { remoteHostsStore } from '@renderer/features/remote-hosts/remote-hosts-store';
+import { onAccountChange, replica, replicaAccount, useReplica, useReplicaFetching } from '@/lib/replica';
 
 const SETTINGS_KEY = 'group_agent_folders';
 
-export type GroupFolderChoice = { deviceId: string; projectId: string; workspaceId: string };
-type GroupFolderPreference = GroupFolderChoice | { deviceId: string; projectId?: never; workspaceId?: never } | null;
+/**
+ * The folder last chosen when creating an agent here (key: the group's chat id, or the New Agent page's key), kept in the
+ * person's own settings: a computer and a folder path on it, or a computer with no folder (its task workspace).
+ * null = no folder and no computer remembered; undefined = nothing (or nothing readable) remembered.
+ */
+export type GroupFolderPreference = { deviceId: string; path?: string } | null;
 
 function asRecord(value: unknown): Record<string, unknown> {
   return value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {};
 }
 
-export function useGroupFolderMemory(chatId: string) {
+function folderPreference(value: unknown): GroupFolderPreference | undefined {
+  if (value === null) return null;
+  const { deviceId, path } = asRecord(value);
+  if (typeof deviceId !== 'string') return undefined;
+  if (typeof path === 'string') return { deviceId, path };
+  return path === undefined ? { deviceId } : undefined;
+}
+
+// The host records the seat. A new group composer reads that result even when the shared settings row is still fresh.
+const lastSuccessfulMount = replica({
+  name: 'lastSuccessfulGroupAgentMount', scope: 'account', keep: 0,
+  read: async (_user: string, chatId: string) => {
+    const settings = await ownSettings.reread('user');
+    return folderPreference(asRecord(settings[LAST_AGENT_MOUNT_SETTING])[chatId]) ?? null;
+  },
+});
+
+export function useGroupFolderMemory(chatId: string, mounted = false) {
   const userId = useSyncExternalStore(onAccountChange, () => replicaAccount().id);
-  const memory = useOwnUserSetting(userId, (settings): GroupFolderPreference | undefined => {
-    const value = asRecord(settings[SETTINGS_KEY])[chatId];
-    if (value === null) return null;
-    const { deviceId, projectId, workspaceId } = asRecord(value);
-    if (typeof deviceId !== 'string') return undefined;
-    if (typeof projectId === 'string' && typeof workspaceId === 'string') return { deviceId, projectId, workspaceId };
-    return projectId === undefined && workspaceId === undefined ? { deviceId } : undefined;
-  });
-  return { userId, memory };
+  const legacy = useOwnUserSetting(mounted ? null : userId, settings => folderPreference(asRecord(settings[SETTINGS_KEY])[chatId]));
+  const args: [string] | null = mounted && userId ? [chatId] : null;
+  const saved = useReplica(lastSuccessfulMount, args);
+  const reading = useReplicaFetching(lastSuccessfulMount, args);
+  return { userId, memory: !mounted ? legacy : reading ? { state: 'unknown' as const } : saved };
 }
 
 export function rememberGroupFolder(userId: string, chatId: string, choice: GroupFolderPreference) {
@@ -33,30 +48,6 @@ export function rememberGroupFolder(userId: string, chatId: string, choice: Grou
   }));
 }
 
-export function retryGroupFolderMemory() {
-  return ownSettings.refresh('user');
-}
-
-/** A directory already used elsewhere keeps its project and workspace. Only a new project may be bound to this group. */
-export async function openGroupFolder(chatId: string, machine: string | null, path: string) {
-  const host = rpcOn(machine);
-  const inspection = await host.projects.inspectProjectPath({ type: 'local', path });
-  if (inspection.error) throw new Error(inspection.error.message);
-  if (!inspection.isDirectory) throw new Error(path);
-  const opened = inspection.existingProject
-    ? { projectId: inspection.existingProject.id, created: false }
-    : await projectLinkDeps('', () => 0).createProjectOn(machine, path);
-  if (!opened) throw new Error(path);
-  const result = await host.projects.listProjectFolders(opened.projectId);
-  if (!result.success) throw new Error(result.error.message);
-  const folder = opened.created
-    ? result.data.find(({ kind }) => kind === 'root')
-    : result.data.find((item) => item.path === path);
-  if (!folder) throw new Error(path);
-  if (opened.created) {
-    const binding = await host.projects.bindProjectToGroup(opened.projectId, chatId, null);
-    if (!binding.success) throw new Error(binding.error.message);
-    if (machine) void remoteHostsStore.syncProjects(machine);
-  }
-  return folder;
+export function retryGroupFolderMemory(chatId?: string) {
+  return chatId ? lastSuccessfulMount.refresh(chatId) : ownSettings.refresh('user');
 }

@@ -15,7 +15,7 @@ import path from 'node:path';
  * 一条停在 87% 不动的假进度条，比没有进度条更糟。
  */
 
-export type InstallProgressSample = {
+type InstallProgressSample = {
   /** 落点目录到目前为止长了多少字节。 */
   bytesDone: number;
   /** 被算进 `bytesDone` 的文件有几个。字节不变、文件数变了(建空文件、删掉一个、换一个)也是活动。 */
@@ -26,7 +26,7 @@ export type InstallProgressSample = {
   etaSeconds?: number;
 };
 
-export type InstallProgressMeterOptions = {
+type InstallProgressMeterOptions = {
   /** 要盯的目录。不存在没关系 —— 安装过程中它才会被建出来。 */
   dirs: string[];
   intervalMs?: number;
@@ -57,7 +57,7 @@ const MAX_PLAUSIBLE_ETA_SECONDS = 6 * 60 * 60;
  * 共用目录（aube 的 store）里本来就有的东西不算在这次安装头上。
  * ❌ 读数**不是**单调的：mise 解完 node 会删掉下载包，读数随之下降（Windows 实测，gugu-dev#1838）。
  */
-export async function measureDirBytes(dir: string, sinceMs: number): Promise<{ bytes: number; files: number }> {
+async function measureDirBytes(dir: string, sinceMs: number): Promise<{ bytes: number; files: number }> {
   let bytes = 0;
   let files = 0;
   let entries = 0;
@@ -94,7 +94,7 @@ export async function measureDirBytes(dir: string, sinceMs: number): Promise<{ b
   return { bytes, files };
 }
 
-export type InstallProgressMeter = { stop: () => void };
+type InstallProgressMeter = { stop: () => void };
 
 /**
  * 起一个采样器，直到 `stop()`。

@@ -6,7 +6,9 @@ import { clickElement, createNode, createReactHarness, waitForCondition } from '
 vi.mock('@renderer/lib/agent-config/runtime-client', () => ({
   getAgentConfigRuntimeClient: async () => ({ scanAgentHomes: async () => ({ success: true, data: [] }) }),
 }))
-vi.mock('../../../../apps/desktop/src/platform', () => ({ platform: { kind: 'electron' } }))
+vi.mock('../../../../apps/desktop/src/platform', () => ({
+  platform: { kind: 'electron', capabilities: { phoneAgentHost: false } },
+}))
 const io = vi.hoisted(() => ({
   firstRunDoneHere: vi.fn((_userId: string) => false),
   rememberFirstRunDone: vi.fn(),
@@ -20,7 +22,6 @@ const io = vi.hoisted(() => ({
   enrollSampleProject: vi.fn(async (_userId: string) => undefined),
 }))
 vi.mock('../../../../apps/desktop/src/lib/firstRun', () => io)
-vi.mock('../../../../apps/desktop/src/lib/firstRunHints', () => ({ startFirstRunHints: vi.fn(async () => undefined), readFirstRunHints: vi.fn(async () => null), parseFirstRunHints: () => null, allFirstRunHintsDismissed: () => true, dismissFirstRunHints: vi.fn() }))
 vi.mock('../../../../apps/desktop/src/lib/sampleProject', () => ({ enrollSampleProject: io.enrollSampleProject }))
 vi.mock('../../../../apps/desktop/src/lib/auth', () => ({ authService: {} }))
 vi.mock('../../../../apps/desktop/src/components/firstRun/FirstRunTerminal', () => ({
@@ -135,6 +136,27 @@ describe('desktop product lifetime across the first-run tour', () => {
     await waitForCondition(() => io.finishFirstRun.mock.calls.length === 1, 'finished')
     expect(io.enrollSampleProject).toHaveBeenCalledWith('owner-1')
     expect(io.enrollSampleProject.mock.invocationCallOrder[0]).toBeLessThan(io.finishFirstRun.mock.invocationCallOrder[0]!)
+  })
+
+  it('resumes an unseen terminal step before connecting the product', async () => {
+    io.readFirstRunProgress.mockResolvedValueOnce({
+      stage: 'intro', occupation: { key: 'research' }, harness: ['codex'], terminalSeen: false,
+      tour: { phase: 'features', index: 3 },
+    })
+    await harness.render(createNode(FirstRunGate, {
+      user: { id: 'owner-1', email: 'owner@example.test', nickname: 'Owner' },
+    }, createNode(EmdashSessionFrame)))
+
+    await waitForCondition(() => !!harness.container.querySelector('[data-testid="terminal-continue"]'), 'terminal step shown')
+    expect(harness.container.querySelector('[data-testid="first-run-step-count"]')?.textContent).toBe('3 / 4')
+    expect(entry.importSessionEntry).not.toHaveBeenCalled()
+    expect(harness.container.querySelector('[data-testid="first-run-tour-choice"]')).toBeNull()
+
+    await clickElement(harness.container.querySelector('[data-testid="terminal-continue"]')!)
+    await waitForCondition(() => sessionMount()?.textContent === 'Task page ready', 'product connected under tour choice')
+    expect(harness.container.querySelector('[data-testid="first-run-tour-choice"]')).not.toBeNull()
+    expect(entry.mounts).toBe(1)
+    expect(io.finishFirstRun).not.toHaveBeenCalled()
   })
 
   it('keeps the task page connected when going back from the tour choice to the terminal step', async () => {

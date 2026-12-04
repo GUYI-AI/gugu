@@ -1,6 +1,7 @@
 import { metadataSeparator } from '@/i18n/format'
 import { memo, useCallback, useLayoutEffect, useRef, useState } from 'react';
-import { PreviewCard, PreviewCardContent, PreviewCardTrigger } from '@renderer/lib/ui/preview-card';
+import { HoverCard } from '@/components/ui/RowHoverCard';
+import { useProbedRef } from '@/lib/overlayOcclusion';
 import { cn } from '@renderer/utils/utils';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 import {
@@ -24,7 +25,7 @@ type Translate = ReturnType<typeof useSessionMessages>['translate'];
 
 /** `chat`: the group's name as the rail read it this render (`chatDisplayName`), null when it has none. */
 function senderLabel(sender: TimelineSender | undefined, chat: string | null, translate: Translate): string {
-  if (!sender) return translate('task.timelineYou');
+  if (!sender) return translate('session.timelineYou');
   switch (sender.kind) {
     case 'gugu':
       return translate('transcript.deliveryLegacySender');
@@ -88,7 +89,7 @@ export function SessionTimelineRail({
       ref={navRef}
       data-region="session-timeline"
       data-timeline-stride={stride}
-      aria-label={translate('task.timelineLabel')}
+      aria-label={translate('session.timelineLabel')}
       // inset-y-0 + justify-center:轨道**就是**这一列的高度,格数由它算出来,所以永远落在框内。
       // ❌ top-1/2 + -translate-y-1/2 —— 那是让一条「内容高度」的轨从中点往两头长,越长越出框。
       // 轨占满整列后自己不吃指针事件,否则那 36px 宽的空白车道会替 transcript 挡掉点击。
@@ -132,9 +133,10 @@ const TimelineTick = memo(function TimelineTick({ turn, chat, from, to, delivere
   onJump: (anchorItemId: string) => void;
 }) {
   const { translate } = useSessionMessages();
+  const previewRef = useProbedRef<HTMLDivElement>('session-preview-card');
   const spansMany = to > from;
   const label = senderLabel(turn.sender, chat, translate);
-  const range = translate('task.timelineTurnRange', { from, to });
+  const range = translate('session.timelineTurnRange', { from, to });
   // design.md:blue 只表示 live/running/connected/**currently selected**;「这一轮是不是
   // 从别处送进来的」是来源属性,不是活的状态,不该抢那个蓝 —— 2026-09-22 按它改:isCurrent
   // 一件事拿蓝(foreground-info = --live),delivered 只改墨的填充比例(深浅)分来源。
@@ -144,11 +146,12 @@ const TimelineTick = memo(function TimelineTick({ turn, chat, from, to, delivere
       ? 'bg-foreground/70 group-hover:bg-foreground group-kbd-focus:bg-foreground'
       : 'bg-foreground-muted/40 group-hover:bg-foreground-muted group-kbd-focus:bg-foreground-muted';
   const jumpLabel = delivered
-    ? translate('task.jumpToDelivery', { sender: label, prompt: [...turn.prompt].slice(0, 50).join('') })
-    : translate('task.jumpToTurn', { prompt: [...turn.prompt].slice(0, 50).join('') });
+    ? translate('session.jumpToDelivery', { sender: label, prompt: [...turn.prompt].slice(0, 50).join('') })
+    : translate('session.jumpToTurn', { prompt: [...turn.prompt].slice(0, 50).join('') });
   return (
-    <PreviewCard>
-      <PreviewCardTrigger
+    <HoverCard.Root>
+      <HoverCard.Trigger
+        data-slot="preview-card-trigger"
         delay={100}
         closeDelay={100}
         render={
@@ -179,8 +182,8 @@ const TimelineTick = memo(function TimelineTick({ turn, chat, from, to, delivere
           )}
           style={{ width, height: PILL_WIDTH }}
         />
-      </PreviewCardTrigger>
-      <PreviewCardContent side="right" sideOffset={8} className="w-72">
+      </HoverCard.Trigger>
+      <HoverCard.Content ref={previewRef} data-slot="preview-card-content" align="center" side="right" sideOffset={8} surfaceClassName="flex w-72 flex-col gap-1 p-3">
         <div
           data-slot="preview-sender"
           className={cn(
@@ -200,7 +203,7 @@ const TimelineTick = memo(function TimelineTick({ turn, chat, from, to, delivere
         </div>
         <p className="line-clamp-2 text-sm font-medium">{turn.prompt}</p>
         {turn.reply && <p className="line-clamp-4 text-xs text-foreground-muted">{turn.reply}</p>}
-      </PreviewCardContent>
-    </PreviewCard>
+      </HoverCard.Content>
+    </HoverCard.Root>
   );
 });

@@ -1,18 +1,17 @@
 import type { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { ChatItem, GroupChatSettings, NotificationLevel } from '@gugu/core/shared/types/chat'
-import { BookOpen, FileText, Info, LogOut, Shield } from '@/lib/icons'
-import { DetailsGroupTitle, DetailsHero, DetailsList, DetailsPage, DetailsRow } from '../details/DetailsParts'
+import { BookOpen, FileText, Info, LogOut, Monitor, Shield } from '@/lib/icons'
+import { DetailsGroupTitle, DetailsList, DetailsPage, DetailsRow } from '../details/DetailsParts'
 import { Button } from '../ui/Button'
 import { useReplica } from '../../lib/replica'
 import { groupAnnouncements } from '../../lib/groupAnnouncements'
 import { ChatDetailsQuickActions } from './ChatDetailsQuickActions'
 import { ChatManagementActions } from './ChatManagementActions'
-import { GroupAvatarControl } from './GroupAvatarEditor'
+import { GroupHeader } from './GroupHeader'
 import { GroupMembersBlock } from './GroupInfoRows'
-import { GroupNameRow } from './GroupNameRow'
 
-export interface GroupDetailsMainProps {
+interface GroupDetailsMainProps {
   chat: ChatItem
   name: string | null
   settings: GroupChatSettings | null
@@ -26,9 +25,10 @@ export interface GroupDetailsMainProps {
   onAvatarError: (error: string | null) => void
   onRename: (name: string) => Promise<void>
   onOpenPage: (page: 'members' | 'announcement' | 'manage') => void
+  onOpenFolders: () => void
+  folderSummary: ReactNode
   onOpenText: (page: 'rules' | 'description') => void
   onClose: () => void
-  onClearMessages: () => Promise<void>
   onSetNotificationLevel: (level: NotificationLevel) => Promise<void>
   onTogglePinned: (pinned: boolean) => Promise<void>
   /** null: this viewer can neither leave nor dissolve it. */
@@ -47,19 +47,15 @@ function firstLine(text: string | null | undefined): string | null {
  * 动作(GroupMembersSection 把它们交进来),这里只管画法。手机的群信息页照旧。
  */
 export function GroupDetailsMain(props: GroupDetailsMainProps) {
-  const { chat, name, settings, manager, memberIds, total, exit } = props
+  const { chat, name, settings, memberIds, total, exit } = props
   const { t } = useTranslation('messaging')
-  const shownName = name ?? t('group.settings.groupFallback')
   // 公告行的预览(设计稿):置顶的、否则最新的那一条的第一行(同公告页那份读数,排序是服务端给的:置顶在前、新的在前)。
   const announcements = useReplica(groupAnnouncements, [chat.id])
   const latestAnnouncement = announcements.state === 'value' ? firstLine(announcements.value[0]?.content) : null
   return (
     <DetailsPage testId="group-details">
-      <DetailsHero
-        avatar={<GroupAvatarControl chatId={chat.id} name={shownName} settings={settings} size={64}
-          setAvatarUrl={props.setAvatarUrl} onError={props.onAvatarError} />}
-        name={<GroupNameRow hero chat={chat} name={name} canEdit={manager && Boolean(settings)} onCommit={props.onRename} />}
-      />
+      <GroupHeader chat={chat} name={name} settings={settings} agents={props.agents} memberIds={memberIds}
+        setAvatarUrl={props.setAvatarUrl} onAvatarError={props.onAvatarError} onRename={props.onRename} />
       <GroupMembersBlock chatId={chat.id} settings={settings} memberIds={memberIds} total={total} people={props.people} agents={props.agents} onOpen={() => props.onOpenPage('members')} />
       <ChatDetailsQuickActions chatId={chat.id} isGroup />
       <DetailsList>
@@ -67,12 +63,14 @@ export function GroupDetailsMain(props: GroupDetailsMainProps) {
           end={latestAnnouncement ?? undefined} />
         <DetailsRow icon={<BookOpen />} label={t('group.settings.rules')} testId="group-settings-rules" chevron onClick={() => props.onOpenText('rules')}
           end={settings ? firstLine(settings.group_prompt) ?? t('group.settings.rulesUnset') : undefined} />
+        <DetailsRow icon={<Monitor />} label={t('group.folders.title')} testId="group-settings-devices-folders" chevron
+          end={props.folderSummary} onClick={props.onOpenFolders} />
         <DetailsRow icon={<Info />} label={t('group.settings.description')} testId="group-settings-description" chevron onClick={() => props.onOpenText('description')}
           end={settings ? firstLine(settings.description) ?? t('group.settings.descriptionUnset') : undefined} />
-        {manager && settings ? <DetailsRow icon={<Shield />} label={t('group.settings.manage')} testId="group-settings-manage" chevron onClick={() => props.onOpenPage('manage')} /> : null}
+        {props.manager && settings ? <DetailsRow icon={<Shield />} label={t('group.settings.manage')} testId="group-settings-manage" chevron onClick={() => props.onOpenPage('manage')} /> : null}
       </DetailsList>
       <DetailsGroupTitle>{t('group.settings.sectionChat')}</DetailsGroupTitle>
-      <ChatManagementActions activeChat={chat} appearance="details" onClose={props.onClose} onClearMessages={props.onClearMessages}
+      <ChatManagementActions activeChat={chat} appearance="details"
         onSetNotificationLevel={props.onSetNotificationLevel} onTogglePinned={props.onTogglePinned} />
       {exit ? exit.confirming ? (
         <div className="mt-2 px-1">

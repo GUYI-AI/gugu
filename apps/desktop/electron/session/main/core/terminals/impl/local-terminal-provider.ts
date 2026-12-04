@@ -218,7 +218,7 @@ export class LocalTerminalProvider implements TerminalProvider {
               port: server.port,
               urlPath: server.urlPath,
             })
-            .catch((error) => {
+            .catch((error: unknown) => {
               log.warn('LocalTerminalProvider: preview target registration failed', {
                 terminalId: terminal.id,
                 error: String(error),
@@ -270,7 +270,7 @@ export class LocalTerminalProvider implements TerminalProvider {
             shellIntent,
             metadata,
             policy
-          ).catch((e) => {
+          ).catch((e: unknown) => {
             log.error('LocalTerminalProvider: respawn failed', {
               terminalId: terminal.id,
               error: String(e),

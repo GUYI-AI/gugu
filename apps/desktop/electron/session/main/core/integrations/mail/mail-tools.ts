@@ -106,7 +106,7 @@ function recipients(value: unknown, field: string): string[] {
   if (value === undefined || value === null) return [];
   const list = typeof value === 'string' ? [value] : value;
   if (!Array.isArray(list)) throw new Error(`${field} must be a list of email addresses.`);
-  return list.map((entry) => {
+  return list.map((entry: unknown) => {
     if (typeof entry !== 'string' || !/^[^@\s]+@[^@\s]+$/.test(entry.trim().replace(/^.*<([^>]+)>$/, '$1'))) {
       throw new Error(`${field} has something that is not an email address: ${JSON.stringify(entry)}. Nothing was sent.`);
     }

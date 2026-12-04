@@ -28,6 +28,7 @@ const SEGMENTERS: Record<string, ItemSegmenter> = Object.fromEntries(
     'turn-completion',
     'tool-run',
     'session-notice',
+    'compaction',
   ].map((k) => [k, passthrough(k)])
 );
 
@@ -864,6 +865,12 @@ describe('turnProcessLabel', () => {
   it('now 比起点还早(时钟往回跳)⇒ 0s,❌ 负数', () => {
     expect(turnProcessLabel({ live: true, startedAt: 10_000 }, 9_000, t)).toBe('Worked for 0s');
   });
+  it('启动中:带上在哪一步;没有步骤或在连模型服务时只说那一句', () => {
+    expect(turnProcessLabel({ live: true, starting: 'starting:engine', startedAt: 10_000 }, 26_400, t)).toBe('Starting · starting engine');
+    expect(turnProcessLabel({ live: true, starting: 'restoring:session' }, 26_400, t)).toBe('Restoring · opening session');
+    expect(turnProcessLabel({ live: true, starting: 'restoring' }, 26_400, t)).toBe('Restoring');
+    expect(turnProcessLabel({ live: true, starting: 'connecting' }, 26_400, t)).toBe('Connecting to Gugu model service');
+  });
 });
 
 describe('tool-only completion reading (#7324)', () => {
@@ -981,6 +988,24 @@ describe('agent conversation segment process', () => {
       expect(ids(units)).not.toContain('call');
       expect(ids(units)).not.toContain('call2');
     }
+  });
+  // Option A (owner 2026-11-30, keeping #2587): a compaction is a step of its turn; a turn that only compacts is that step.
+  it('draws a turn that only compacts as its compaction step, with no process header, live and settled', () => {
+    for (const status of ['in_progress', 'completed'] as const) {
+      const record = turn('compact', [user('u'), { ...compaction('cp', 1000), status } as ChatItem], status === 'completed' ? DONE : undefined, { startedAt: 1000 });
+      const units = conversation(record, status === 'in_progress');
+      expect(kinds(units)).toEqual(['message', 'compaction']);
+      expect(process(units)).toBeUndefined();
+    }
+  });
+  it('keeps a mid-turn compaction as its own step inside the process, out of the tool sentence', () => {
+    const record = turn('auto', [user('u'), bash('b1'), compaction('cp', 2000), bash('b2'), reply('answer')], DONE, { startedAt: 1000, endedAt: 9000 });
+    expect(ids(conversation(record))).not.toContain('cp');
+    const open = conversation(record, false, true);
+    expect(ids(open)).toContain('cp');
+    const runs = open.filter(unit => unit.kind === 'tool-run').map(unit => (unit.data as { label: string }).label);
+    expect(runs.join(' ')).not.toMatch(/compact/i);
+    expect(ids(open).indexOf('cp')).toBeLessThan(ids(open).indexOf('answer'));
   });
   it('counts work on a live process-only segment, and collapses its body', () => {
     const record = turn('busy', [user('u'), tool('a'), tool('b'), tool('c')], undefined, { startedAt: 1000 });

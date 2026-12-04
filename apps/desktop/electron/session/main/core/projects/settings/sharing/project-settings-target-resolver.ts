@@ -9,7 +9,7 @@ import type {
 } from '@shared/core/project-settings/project-settings';
 import type { ProjectProvider } from '../../project-provider';
 import { resolveWorkspace } from '../../utils';
-import { taskName } from '@main/core/sessions/task-name';
+import { sessionName } from '@main/core/sessions/session-name';
 
 export type ProjectSettingsResolvedTarget = ProjectSettingsWriteTargetOption & {
   fileSystem: IFileSystem;
@@ -21,7 +21,7 @@ function stripTarget(target: ProjectSettingsWriteTargetOption): ProjectSettingsW
   return { type: 'workspace', workspaceId: target.workspaceId };
 }
 
-export function stripResolvedTarget(
+function stripResolvedTarget(
   target: ProjectSettingsResolvedTarget
 ): ProjectSettingsWriteTargetOption {
   const { configPath: _configPath, fileSystem: _fileSystem, ...option } = target;
@@ -79,7 +79,7 @@ export async function resolveAllProjectSettingsTargets(
   // 多条会话共享一个工作区时只列一次。
   const byWorkspace = new Map<string, ProjectSettingsResolvedTarget>();
   for (const session of sessionRows) {
-    const target = await resolveSessionWorkspaceTarget(project, { title: taskName(session), workspaceId: session.workspaceId });
+    const target = await resolveSessionWorkspaceTarget(project, { title: sessionName(session), workspaceId: session.workspaceId });
     if (target?.type === 'workspace' && !byWorkspace.has(target.workspaceId)) {
       byWorkspace.set(target.workspaceId, target);
     }

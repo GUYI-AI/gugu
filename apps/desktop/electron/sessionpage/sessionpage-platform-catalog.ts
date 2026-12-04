@@ -30,7 +30,7 @@ export { SESSIONPAGE_PLATFORM_CATALOG_CHANNEL }
 
 const log = createLogger('sessionpage/platform-catalog')
 
-export interface SessionpagePlatformCatalog {
+interface SessionpagePlatformCatalog {
   models: PlatformModelOption[]
   /**
    * 这个会话对应 agent 的平台预选(agent 级 model_access 退位后的唯一用途:下拉的默认值)。
@@ -53,7 +53,7 @@ export interface SessionpagePlatformCatalog {
 }
 
 /** 每次都造一份新的:返回值会被结构化克隆送出去,但同进程的调用方不该共享同一个数组。 */
-export type SessionSelectionResolver = (
+type SessionSelectionResolver = (
   sessionId: string,
 ) => Promise<{ modelId: string } | null | undefined>
 
@@ -99,7 +99,7 @@ function noSessionpageIdentity(surface: SessionpageSessionSurface): string {
  * 读目录失败 → 一个用户能照着做点什么的码。原文(服务端的英文诊断、网络栈报错)❌ 进码,只进日志:
  * 测试库没配网关时服务端回 503 `model access server is not configured`,它曾原样铺进新建任务的工具栏。
  */
-export function platformCatalogFailureReason(error: unknown): string {
+function platformCatalogFailureReason(error: unknown): string {
   return guguCatalogReasonCode(modelAccessFailureReason(error))
 }
 

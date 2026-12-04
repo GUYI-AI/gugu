@@ -15,9 +15,11 @@ describe('shared toolbar and member-panel invitation access', () => {
     expect(groupInviteAccess('group', { my_role: 'member', can_manage: false, allow_member_invite: true }).canInviteHumans).toBe(true)
   })
 
-  it('does not expose an invitation on a topic or to a nonmember', () => {
-    expect(groupInviteAccess('topic', { my_role: 'admin', can_manage: true, allow_member_invite: true }).showInvite).toBe(false)
+  // A topic's 「+」 (title card, details, members page) names source-line members in it; the group invitation stays the group's.
+  it('gives a topic seat the topic\'s 「+」 but never the group invitation, and a nonmember neither', () => {
+    expect(groupInviteAccess('topic', { my_role: 'member', can_manage: false, allow_member_invite: false }).showInvite).toBe(true)
     expect(groupInviteAccess('topic', { my_role: 'admin', can_manage: true, allow_member_invite: true }).canInviteHumans).toBe(false)
+    expect(groupInviteAccess('topic', null).showInvite).toBe(false)
     expect(groupInviteAccess('group', null).showInvite).toBe(false)
   })
 })

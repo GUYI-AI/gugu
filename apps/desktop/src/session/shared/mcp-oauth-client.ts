@@ -98,7 +98,7 @@ export class HostOAuthProvider implements OAuthClientProvider {
   }
 }
 
-export type ProtectedResourceChallenge = { resourceMetadataUrl?: URL; scope?: string };
+type ProtectedResourceChallenge = { resourceMetadataUrl?: URL; scope?: string };
 
 /**
  * Ask the MCP server once without credentials, the way an MCP client's first
@@ -162,7 +162,7 @@ export async function probeProtectedResource(
   };
 }
 
-export type BeginMcpAuthorizationOptions = {
+type BeginMcpAuthorizationOptions = {
   serverUrl: string;
   /** 回跳落在哪(授权服务器注册进去的 redirect_uri);桌面是本机监听的 127.0.0.1,手机是一个不会有人听的回环地址。 */
   redirectUrl: string;
@@ -172,7 +172,7 @@ export type BeginMcpAuthorizationOptions = {
   fetchFn?: FetchLike;
 };
 
-export type PendingMcpAuthorization = {
+type PendingMcpAuthorization = {
   /** 交给浏览器的授权页地址。 */
   authorizationUrl: string;
   /** 授权码到手后换令牌,给出要交给 `connect` 的那份记录。 */

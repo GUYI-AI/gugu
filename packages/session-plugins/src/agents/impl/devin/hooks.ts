@@ -4,7 +4,7 @@ import {
   makeStdinHookCommand,
 } from '@gugu/session-core/agents/plugins/helpers';
 
-export const DEVIN_HOOKS_PATH = '.devin/hooks.v1.json';
+const DEVIN_HOOKS_PATH = '.devin/hooks.v1.json';
 
 // `.devin/hooks.v1.json` 无咕咕归属标记 —— 只有一句「咕咕自建」的**声明**,不是证据。归属存疑时按
 // 代价不对称往安全侧倒:误当用户文件顶多是坏了不自愈(devin 新建当前不可达,今天走不到);误当咕咕文件会

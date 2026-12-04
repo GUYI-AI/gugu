@@ -1,11 +1,10 @@
 import { i18n } from '@/i18n'
-import { LOOK_ROOT } from '@/components/assistantFigure/look'
 
-export const AGENT_AVATAR_MAX_BYTES = 5 * 1024 * 1024
+const AGENT_AVATAR_MAX_BYTES = 5 * 1024 * 1024
 
 export const AGENT_AVATAR_MIME_TYPES = ['image/png', 'image/jpeg', 'image/gif', 'image/webp'] as const
 
-export type AgentAvatarFileLike = {
+type AgentAvatarFileLike = {
   type: string
   size: number
   name?: string
@@ -32,7 +31,7 @@ export function validateAgentAvatarFile(file: AgentAvatarFileLike): string | nul
   return code ? i18n.t(keys[code], { ns: 'agents' }) : null
 }
 
-export function agentAvatarExtension(mimeType: string): string {
+function agentAvatarExtension(mimeType: string): string {
   switch (mimeType) {
     case 'image/jpeg': return 'jpg'
     case 'image/gif': return 'gif'
@@ -52,8 +51,8 @@ export function managedAgentAvatarPath(publicUrl: string | null | undefined): st
   const index = publicUrl.indexOf(marker)
   if (index < 0) return null
   const path = publicUrl.slice(index + marker.length).split(/[?#]/)[0]
-  // agent-look/ 下是所有 agent 共用的形象定格图,不归任何一只 agent 管:换形象 / 换照片时 ❌ 去删它。
-  // 按路径判,不按「认不认得出这个形象」判 —— 新版本加的表情、缺了 ?rest= 的地址,这个客户端认不出,但照样是共用的。
-  if (path.startsWith(`${LOOK_ROOT}/`)) return null
+  // agent-look/ 下是(已退役的助理形象)所有 agent 共用的定格图,不归任何一只 agent 管:换照片时 ❌ 去删它。
+  // 按路径判:那里的东西整套由后端清掉(gugu-supabase),这一条随它一起删。
+  if (path.startsWith('agent-look/')) return null
   return path || null
 }

@@ -20,8 +20,7 @@ export function resolveConversationMessageReference(turns: readonly TranscriptTu
       if (messageReferenceId(turn, item.id) === reference) nativeMatches.push(item.id);
       continue;
     }
-    if (item.id === reference) return item.id;
-    if (/:sent:([^:]+)$/.exec(item.id)?.[1] === id) return item.id;
+    if (item.id === reference || /:sent:([^:]+)$/.exec(item.id)?.[1] === id) return item.id;
     if (readDeliveryEnvelope(item.text)?.segments.some(segment => segment.facts?.messageId?.replace(/^msg:/, '') === id)) return item.id;
   }
   return nativeMatches.length === 1 ? nativeMatches[0]! : null;
@@ -32,7 +31,7 @@ function groupOf(facts: DeliveryReadFacts | null | undefined): string | undefine
   return facts?.chatKind === 'group' && facts.sourceLink ? parseConversationLink(facts.sourceLink)?.chatId : undefined;
 }
 
-type Quoted = { item: ChatMessage; text: string; from?: string; fromId?: string; self?: boolean; chatId?: string };
+type Quoted = { item: ChatMessage; text: string; from?: string; fromId?: string; self?: boolean; chatId?: string; sentChat?: string };
 
 /**
  * View-only reply anchors; persisted messages and delivery envelopes stay untouched.
@@ -44,15 +43,6 @@ export function conversationMessages(turns: readonly TranscriptTurn[]): Transcri
   // 群号 / 对话 id → 对话 id,只收这段记录里见过的群投递:agent 自己发出去的那条只知道它填的 chat_id,
   // 认得出是个群才写群名;❌ 认不出就按群猜(私聊的 chat_id 也长这样)。
   const groups = new Map<string, string>();
-  for (const turn of turns) for (const item of turn.items) {
-    if (item.kind !== 'message') continue;
-    for (const segment of readDeliveryEnvelope(item.text)?.segments ?? []) {
-      const chatId = groupOf(segment.facts);
-      if (!chatId) continue;
-      groups.set(chatId, chatId);
-      if (segment.facts?.chat) groups.set(segment.facts.chat, chatId);
-    }
-  }
   const messages = new Map<string, Quoted>();
   for (const turn of turns) for (const item of turn.items) {
     if (item.kind !== 'message') continue;
@@ -60,12 +50,17 @@ export function conversationMessages(turns: readonly TranscriptTurn[]): Transcri
     const envelope = readDeliveryEnvelope(item.text);
     const first = envelope?.segments[0]?.facts;
     messages.set(item.id, { item: data, text: envelope ? envelope.segments.map(segment => safeDeliveredBody(segment.body)).join('\n\n') : data.text, from: first?.from ?? undefined, fromId: first?.fromId ?? undefined, self: data.role === 'assistant' || undefined, chatId: groupOf(first) });
-    for (const segment of envelope?.segments ?? []) {
-      const canonical = segment.facts?.messageId?.replace(/^msg:/, '');
-      if (canonical) messages.set(canonical, { item: data, text: safeDeliveredBody(segment.body), from: segment.facts?.from ?? undefined, fromId: segment.facts?.fromId ?? undefined, chatId: groupOf(segment.facts) });
+    for (const { facts, body } of envelope?.segments ?? []) {
+      const chatId = groupOf(facts);
+      if (chatId) {
+        groups.set(chatId, chatId);
+        if (facts?.chat) groups.set(facts.chat, chatId);
+      }
+      const canonical = facts?.messageId?.replace(/^msg:/, '');
+      if (canonical) messages.set(canonical, { item: data, text: safeDeliveredBody(body), from: facts?.from ?? undefined, fromId: facts?.fromId ?? undefined, chatId });
     }
     const sentId = /:sent:([^:]+)$/.exec(item.id)?.[1];
-    if (sentId) messages.set(sentId, { item: data, text: data.text, self: true, chatId: data.sentChat ? groups.get(data.sentChat) : undefined });
+    if (sentId) messages.set(sentId, { item: data, text: data.text, self: true, sentChat: data.sentChat });
   }
   return turns.map(turn => ({ ...turn, items: turn.items.map(item => {
     if (item.kind !== 'message') return item;
@@ -76,11 +71,13 @@ export function conversationMessages(turns: readonly TranscriptTurn[]): Transcri
     } };
     const reply = readDeliveryEnvelope(item.text)?.segments[0]?.facts?.replyTo;
     const quoted = reply?.messageId.replace(/^msg:/, '') ?? (item as ChatMessage).sentReplyTo;
-    const original = quoted ? messages.get(quoted) : undefined;
-    if (!original) return quoted ? { ...data, conversationReply: { itemId: quoted, text: reply?.preview ?? '', unloaded: true,
-      ...(reply?.from ? { from: reply.from } : {}), ...(reply?.fromId ? { fromId: reply.fromId } : {}) } } : data;
-    const conversationReply = { itemId: original.item.id, messageId: quoted, text: conversationQuoteText(original.text), ...(original.from ? { from: original.from } : {}),
-      ...(original.fromId ? { fromId: original.fromId } : {}), ...(original.self ? { self: true } : {}), ...(original.chatId ? { chatId: original.chatId } : {}) };
-    return { ...data, conversationReply };
+    if (!quoted) return data;
+    const original = messages.get(quoted);
+    if (!original) return { ...data, conversationReply: { itemId: quoted, text: reply?.preview ?? '', unloaded: true,
+      ...(reply?.from ? { from: reply.from } : {}), ...(reply?.fromId ? { fromId: reply.fromId } : {}) } };
+    // A delivered message later in the transcript can identify the destination of an earlier send.
+    const chatId = original.sentChat ? groups.get(original.sentChat) : original.chatId;
+    return { ...data, conversationReply: { itemId: original.item.id, messageId: quoted, text: conversationQuoteText(original.text), ...(original.from ? { from: original.from } : {}),
+      ...(original.fromId ? { fromId: original.fromId } : {}), ...(original.self ? { self: true } : {}), ...(chatId ? { chatId } : {}) } };
   }) }));
 }

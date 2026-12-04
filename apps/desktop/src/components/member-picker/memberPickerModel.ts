@@ -2,7 +2,7 @@ import type { Device } from '@gugu/core/shared/types/chat'
 import type { ContactUser } from '@gugu/core/shared/types/contacts'
 import { getAgentTypeLabel, isAgentType, isCloudAgentMarked } from '@gugu/core/shared/enums/agentTypeModels'
 import { IMPLICIT_SESSION_HOME_PROJECT_ID } from '@gugu/core/shared/sessionProject'
-import { deviceSessionsOf, type DeviceSessions } from '@/session/shared/remote-sessions/session-directory'
+import { deviceSessionsOf, type DeviceSessions } from '@/session/renderer/lib/remote-sessions/session-directory'
 import type { ContactSearchField } from '../../lib/contactSearch'
 import { groupContacts } from '../../lib/contactsListSort'
 import { activityMs, compareByRecentActivity } from '@gugu/core/shared/ui/chatModels'
@@ -13,14 +13,14 @@ import { partitionContactsByDevice, type ContactsDeviceSection } from '../contac
 // 没打过交道的按建的时刻,再按 id):不分父子、不置顶、不折叠。
 // 来源 = 最近(7 天内,人和 Agent 混排)、人(首字母序)、每台设备(那台上的 Agent);人多时靠来源与搜索,❌ 一条竖列翻到底。
 
-export const RECENT_WINDOW_MS = 7 * 24 * 60 * 60 * 1000
+const RECENT_WINDOW_MS = 7 * 24 * 60 * 60 * 1000
 
 export interface PickerEntry {
   contact: ContactUser
   /** 0 = 没打过交道。 */
   lastAt: number
   /** 任务标题与 Agent 名不同才有(名字就是任务标题的那些 Agent,❌ 重复一遍)。 */
-  task: string | null
+  session: string | null
   project: string | null
 }
 
@@ -29,7 +29,7 @@ export type PickerSource =
   | { key: 'people'; kind: 'people'; entries: PickerEntry[] }
   | { key: string; kind: 'device'; section: ContactsDeviceSection; entries: PickerEntry[] }
 
-export interface PickerModel {
+interface PickerModel {
   people: PickerEntry[]
   agents: PickerEntry[]
   sources: PickerSource[]
@@ -39,25 +39,25 @@ export interface PickerModel {
   searchFields: (contact: ContactUser) => [ContactSearchField, string | null][]
 }
 
-type AgentTask = { title: string; project: string | null; lastAt: number }
+type AgentSession = { title: string; project: string | null; lastAt: number }
 
 /**
  * 每个 Agent 在跨设备任务目录里的那条任务。桌面的目录只同步别的机器(useRemoteHostsBridge 滤掉本机),
  * 本机读它自己随心跳发布的摘要(deviceSessionsOf 没读到此刻的就是这一份)—— 同一种摘要行,最近动过的在前,有条数上限;上限外的更旧,本来就排在后面。
  */
-export function agentTasks(devices: readonly Device[], live: Readonly<Record<string, DeviceSessions>>): Map<string, AgentTask> {
-  const tasks = new Map<string, AgentTask>()
+function agentSessions(devices: readonly Device[], live: Readonly<Record<string, DeviceSessions>>): Map<string, AgentSession> {
+  const byAgent = new Map<string, AgentSession>()
   for (const device of devices) {
     const { projects, sessions } = deviceSessionsOf(device, live)
     // 没选仓库的任务住在隐藏的内部项目里(别的机器上的那份 id 带 `~<机器>`):它不是用户的项目,❌ 当项目名显示。
     const projectName = new Map(projects.filter((project) => !isSessionHome(project.id)).map((project) => [project.id, project.name]))
     for (const session of sessions) {
       const id = session.agent?.userId
-      if (!id || tasks.has(id)) continue
-      tasks.set(id, { title: session.title, project: projectName.get(session.projectId) || null, lastAt: (session.lastInteractedAt && Date.parse(session.lastInteractedAt)) || 0 })
+      if (!id || byAgent.has(id)) continue
+      byAgent.set(id, { title: session.title, project: projectName.get(session.projectId) || null, lastAt: (session.lastInteractedAt && Date.parse(session.lastInteractedAt)) || 0 })
     }
   }
-  return tasks
+  return byAgent
 }
 
 const isSessionHome = (projectId: string) => projectId === IMPLICIT_SESSION_HOME_PROJECT_ID || projectId.startsWith(`${IMPLICIT_SESSION_HOME_PROJECT_ID}~`)
@@ -76,26 +76,26 @@ export function pickerModel({ contacts, currentUserId, devices, live, recentChat
   live: Readonly<Record<string, DeviceSessions>>
   recentChats: ReadonlyMap<string, number>
   now: number
-  /** false = 这里不能拉人进来(项目群 / 没有邀请权限):人不进任何来源与搜索,「人」那一项由调用方说原因。 */
+  /** false = 这里不能拉人进来(没有邀请权限):人不进任何来源与搜索,「人」那一项由调用方说原因。 */
   withPeople?: boolean
 }): PickerModel {
-  const tasks = agentTasks(devices, live)
+  const sessions = agentSessions(devices, live)
   const people: PickerEntry[] = []
   const agents: PickerEntry[] = []
   for (const contact of contacts) {
     const chatAt = recentChats.get(contact.id) ?? 0
     if (contact.type !== 'agent') {
-      if (withPeople) people.push({ contact, lastAt: chatAt, task: null, project: null })
+      if (withPeople) people.push({ contact, lastAt: chatAt, session: null, project: null })
       continue
     }
     // @@@1761 云 agent 不进群;别人的 agent 只有公开的能邀请(通讯录本来只给自己的)。
     if (isCloudAgentMarked(contact) || !(contact.owner_user_id === currentUserId || contact.agent_public === true)) continue
-    const task = tasks.get(contact.id)
+    const session = sessions.get(contact.id)
     agents.push({
       contact,
-      lastAt: Math.max(task?.lastAt ?? 0, chatAt),
-      task: task && task.title !== contact.display_name ? task.title : null,
-      project: task?.project ?? folderName(contact.project_path),
+      lastAt: Math.max(session?.lastAt ?? 0, chatAt),
+      session: session && session.title !== contact.display_name ? session.title : null,
+      project: session?.project ?? folderName(contact.project_path),
     })
   }
   const entryOf = new Map([...people, ...agents].map((entry) => [entry.contact.id, entry]))
@@ -124,7 +124,7 @@ export function pickerModel({ contacts, currentUserId, devices, live, recentChat
       if (!entry || contact.type !== 'agent') return []
       const section = sectionOf.get(contact.id)
       return [
-        ['task', entry.task],
+        ['task', entry.session],
         ['project', entry.project],
         ['device', section?.displayLabel ?? null],
         ['type', isAgentType(contact.agent_type) ? getAgentTypeLabel(contact.agent_type) : null],

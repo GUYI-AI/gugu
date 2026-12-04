@@ -20,11 +20,10 @@ import { notifyManager } from '@tanstack/react-query'
 import type { ActiveMemberProfile } from '../../../apps/desktop/src/components/memberProfileModels'
 import type { MemberProfileCardModel } from '../../../apps/desktop/src/components/MemberProfileCard'
 import { closeInfoTab, infoTabOf, openInfoTab } from '../../../apps/desktop/src/session/renderer/features/chats/chat-tabs/chat-layouts'
-import { publishProjectGroupChats } from '../../../apps/desktop/src/session/renderer/features/projects/stores/project-group-chats-bridge'
-import { projectGroupsStore } from '../../../apps/desktop/src/session/renderer/features/projects/stores/project-groups-store'
+import { publishAgentSessions } from '../../../apps/desktop/src/session/renderer/features/sessions/stores/agent-sessions-bridge'
 import type { MemberProfileChatTarget } from '../../../apps/desktop/src/components/MemberProfileCard'
 import { DevicesContext } from '../../../apps/desktop/src/store/devicesContext'
-import { removeDeviceSessions, updateDeviceSessions } from '../../../apps/desktop/src/session/shared/remote-sessions/session-directory'
+import { removeDeviceSessions, updateDeviceSessions } from '../../../apps/desktop/src/session/renderer/lib/remote-sessions/session-directory'
 import { publishRendererSession } from '../../../apps/desktop/src/lib/sessionPublication'
 import { readViewState } from '../../../apps/desktop/src/lib/viewStateTable'
 import { viewStateCache } from '../../../apps/desktop/src/session/renderer/lib/stores/view-state-cache'
@@ -78,7 +77,7 @@ function humanItem(id: string, role: GroupMemberItem['role'] = 'member'): GroupM
 function collab(agents: GroupAgentItem[], humans: GroupMemberItem[]): GroupCollabSnapshot {
   return {
     scheduler: { chat_id: 'chat-1', paused: false, queue_count: 0, blocked_count: 0, summary: null, updated_at: '2026-09-24T00:00:00.000Z' },
-    humans, agents, tasks: [],
+    humans, agents, sessions: [],
   }
 }
 const SNAPSHOT = collab(
@@ -112,7 +111,7 @@ afterEach(() => {
   shell.mobile = false
   closeInfoTab('group-navigation')
   closeInfoTab('other-group-navigation')
-  publishProjectGroupChats([], new Map(), new Map())
+  publishAgentSessions(new Map())
   removeDeviceSessions('navigation-device')
 })
 
@@ -174,7 +173,7 @@ async function click(element: HTMLElement | null) {
 
 describe('#969 leaving the group info page', () => {
   async function renderMembers(onOpenUserChat = vi.fn()) {
-    publishProjectGroupChats([], new Map(), new Map([['claude', { projectId: 'project-1', sessionId: 'session-1' }]]))
+    publishAgentSessions(new Map([['claude', { projectId: 'project-1', sessionId: 'session-1' }]]))
     updateDeviceSessions('navigation-device', { sessions: [{
       conversationId: 'session-1', projectId: 'project-1', title: 'Task', harness: 'claude', runtime: 'acp',
       agentStatus: null, lastInteractedAt: null, supported: true, agent: { userId: 'claude' },
@@ -359,18 +358,6 @@ describe('#6418 群成员面板 —— 资料卡与管理', () => {
     await click(q('[data-member-row="member-1"]'))
     await waitForCondition(() => q('[data-profile-role-select="member-1"]') !== null, 'role select shown')
     expect(q('[data-profile-transfer-owner]')).toBeNull()
-  })
-
-  it('项目群:转让钮不可点,并写明项目群的群主就是项目主人', async () => {
-    // Mounting folders must preserve the owner transfer action.
-    const projectOf = vi.spyOn(projectGroupsStore, 'projectOfChat').mockImplementation((chatId) => (chatId === 'chat-1' ? 'project-1' : undefined))
-    try {
-      await renderPanel('owner-1')
-      await click(q('[data-member-row="member-1"]'))
-      await waitForCondition(() => q('[data-profile-transfer-owner="member-1"]') !== null, 'transfer action shown')
-      expect((q('[data-profile-transfer-owner="member-1"]') as HTMLButtonElement).disabled).toBe(false)
-      expect(q('[data-profile-transfer-owner-hint="member-1"]')).toBeNull()
-    } finally { projectOf.mockRestore() }
   })
 
   it('群主行尾 ⋯ → 移出群聊:调到 removeGroupMember 并重读名册;群主自己那行没有 ⋯', async () => {
@@ -670,7 +657,7 @@ describe('a topic open as the main conversation', () => {
     shell.mobile = mobile
     await renderWithAppProviders(harness, createNode(ChatSettingsPanel, {
       activeChat: chat({ id: 'topic-1', kind: 'topic', name: 'Current topic', source_chat_id: 'source' }), mobile,
-      messages: [], onClose: vi.fn(), onClearMessages: vi.fn(),
+      messages: [], onClose: vi.fn(),
       onSetNotificationLevel: vi.fn(), onTogglePinned: vi.fn(), memberProfiles: [], currentUserId: 'owner-1',
       groupCollabSnapshot: SNAPSHOT, groupAgentStatuses: {}, onReloadGroupCollab: vi.fn(),
       onLeaveGroup: vi.fn(), onDissolveGroup: vi.fn(),
@@ -692,7 +679,7 @@ describe('a topic open as the main conversation', () => {
     const onWhisper = vi.fn()
     await renderWithAppProviders(harness, createNode(ChatSettingsPanel, {
       activeChat: chat({ id: 'topic-1', kind: 'topic', name: 'Current topic', source_chat_id: 'source' }), mobile,
-      messages: [], onClose: vi.fn(), onClearMessages: vi.fn(),
+      messages: [], onClose: vi.fn(),
       onSetNotificationLevel: vi.fn(), onTogglePinned: vi.fn(), memberProfiles: [], currentUserId: 'owner-1', onWhisper,
       groupCollabSnapshot: SNAPSHOT, groupAgentStatuses: {}, onReloadGroupCollab: vi.fn(),
       onLeaveGroup: vi.fn(), onDissolveGroup: vi.fn(),

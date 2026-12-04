@@ -10,39 +10,6 @@ import {
 import type { DeviceFsListPayload, DeviceFsMakeDirectoryPayload } from './deviceFsProtocol'
 
 /**
- * Realtime channel contract a device-rpc consumer drives. Hoisted here (was duplicated
- * byte-identical in apps/desktop/electron/device-rpc-responder.ts and
- * apps/terminal/src/deviceRpcResponder.ts) so both transport implementations share one
- * definition. Minimal surface: what createDeviceRpcRequestHandler's publishReply + the
- * subscription wiring actually touch.
- */
-export type DeviceRpcChannel = {
-  on: (
-    kind: 'broadcast',
-    filter: { event: string },
-    callback: (payload: unknown) => void
-  ) => DeviceRpcChannel
-  subscribe: (callback: (status: string, err?: Error) => void) => DeviceRpcChannel
-  send: (message: { type: 'broadcast'; event: string; payload: unknown }) => Promise<unknown>
-}
-
-/**
- * Supabase realtime client contract a device-rpc consumer needs: auth, channel creation,
- * and channel teardown. Generic over the platform's native channel type (Electron-managed
- * vs raw). Hoisted from the two apps-side copies.
- */
-export type DeviceRpcSupabaseClient<TChannel> = {
-  realtime: {
-    setAuth: (accessToken: string) => unknown | Promise<unknown>
-  }
-  channel: (
-    topic: string,
-    options: { config: { private: boolean; broadcast: { self: boolean; ack: boolean } } }
-  ) => TChannel
-  removeChannel: (channel: TChannel) => unknown
-}
-
-/**
  * Host-side device RPC responder. The handler is pure transport-agnostic: the host owns
  * channel subscription + reply send (mirroring the SubscribeDeviceCommandWake seam) and
  * injects a publishReply callback per inbound request.
@@ -90,7 +57,7 @@ export type DeviceRpcHandlers = Record<string, DeviceRpcHandler>
  * 外面传进来的注册表撞上内建类型时**构造期就抛**，❌ 不静默让调用方顶掉 `fs.list-directory`
  * （那会让「手机的文件浏览忽然读到别的东西」变成一次悄无声息的注册顺序问题）。
  */
-function builtinHandlers(): DeviceRpcHandlers {
+function builtinHandlers(): Partial<DeviceRpcHandlers> {
   return {
     'fs.list-directory': (payload, ctx) =>
       listDeviceDirectory(payload as DeviceFsListPayload, {

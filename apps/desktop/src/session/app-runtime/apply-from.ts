@@ -1,18 +1,11 @@
 import * as Y from 'yjs';
 
 /**
- * `f.applyFrom(snapshot, next)` (摩擦单 F59): an App that edits by rewriting the whole text says what it changed
- * relative to what it last read (`f.snapshot()`), and only that lands — on the text as it is now. Whatever others
- * typed since the snapshot stays, and what neither side changed is not touched: no letter of it is deleted and
- * written back.
- *
- * - The changes are the hunks of a real diff of `snapshot.text → next` (lines first, then letters within the lines
- *   that changed), never a common prefix and suffix: a prefix/suffix diff against the live text reads everything
- *   typed elsewhere meanwhile as deleted (L7 S12: 12 of B's 15 letters went).
- * - They are placed by the snapshot's own coordinates: each letter of `snapshot.text` is found in the live text by
- *   its Yjs identity (visible in the Yjs snapshot taken with it). A deletion removes only those letters still there;
- *   an insertion goes where the replaced letters were (before the snapshot letter that followed it), after anything
- *   others put in that gap.
+ * `f.applyFrom(snapshot, next)` (摩擦单 F59) diffs the text the App read against its rewrite,
+ * by line and then by code point. The live text supplies positions by Yjs identity.
+ * A prefix/suffix diff against live text mistakes other people's edits for deletions (L7 S12: 12 of B's 15 letters vanished).
+ * Deletions remove only surviving snapshot letters. Insertions go before the following
+ * snapshot letter, after anything others added in the gap. Unchanged text keeps its identity.
  */
 
 interface Hunk {
@@ -55,6 +48,11 @@ function myers<T>(a: readonly T[], b: readonly T[], maxD: number): { aFrom: numb
     }
   }
   if (found < 0) return null;
+  return hunksOf(walkBack(trace, found, offset, n, m));
+}
+
+/** `myers`' walk back from (n, m) along `trace`: the single-token edits, in order. */
+function walkBack(trace: Int32Array[], found: number, offset: number, n: number, m: number): { a: number; b: number; kind: 'del' | 'ins' }[] {
   // Walk back: every step is one deletion (a) or insertion (b), between runs of equal tokens.
   const edits: { a: number; b: number; kind: 'del' | 'ins' }[] = [];
   let x = n;
@@ -72,17 +70,23 @@ function myers<T>(a: readonly T[], b: readonly T[], maxD: number): { aFrom: numb
     y = prevY;
   }
   edits.reverse();
+  return edits;
+}
+
+/** `myers`' single-token edits, in order, as its hunks. */
+function hunksOf(edits: readonly { a: number; b: number; kind: 'del' | 'ins' }[]): { aFrom: number; aTo: number; bFrom: number; bTo: number }[] {
   // Consecutive edits (no equal token between) make one hunk.
   const hunks: { aFrom: number; aTo: number; bFrom: number; bTo: number }[] = [];
   for (const edit of edits) {
-    const last = hunks[hunks.length - 1];
-    const aAt = edit.a;
-    const bAt = edit.b;
-    if (last && last.aTo === aAt && last.bTo === bAt) {
+    const last = hunks.at(-1);
+    if (last && last.aTo === edit.a && last.bTo === edit.b) {
       if (edit.kind === 'del') last.aTo += 1;
       else last.bTo += 1;
     } else {
-      hunks.push(edit.kind === 'del' ? { aFrom: aAt, aTo: aAt + 1, bFrom: bAt, bTo: bAt } : { aFrom: aAt, aTo: aAt, bFrom: bAt, bTo: bAt + 1 });
+      hunks.push({
+        aFrom: edit.a, aTo: edit.a + Number(edit.kind === 'del'),
+        bFrom: edit.b, bTo: edit.b + Number(edit.kind === 'ins'),
+      });
     }
   }
   return hunks;
@@ -120,8 +124,8 @@ export function diffHunks(base: string, next: string): Hunk[] {
       continue;
     }
     // Hunks over code points; the text is indexed in UTF-16 units.
-    const aUnits = unitOffsets(aText);
-    const bUnits = unitOffsets(bText);
+    const aUnits = offsetsOf(aText);
+    const bUnits = offsetsOf(bText);
     for (const h of letters) {
       hunks.push({
         from: start + aFrom + aUnits[h.aFrom]!,
@@ -188,19 +192,12 @@ function settle(hunks: Hunk[], base: string): Hunk[] {
   });
 }
 
-/** Where each line starts (and, last, where the text ends). */
-function offsetsOf(lines: readonly string[]): number[] {
-  const out = [0];
-  for (const line of lines) out.push(out[out.length - 1]! + line.length);
-  return out;
-}
-
-/** UTF-16 offset of each code point boundary. */
-function unitOffsets(text: string): number[] {
+/** UTF-16 offsets at token boundaries, including the end. A string iterates by code point. */
+function offsetsOf(tokens: Iterable<string>): number[] {
   const out = [0];
   let at = 0;
-  for (const ch of text) {
-    at += ch.length;
+  for (const token of tokens) {
+    at += token.length;
     out.push(at);
   }
   return out;
@@ -209,6 +206,31 @@ function unitOffsets(text: string): number[] {
 /** Was this (already split) item visible when `snapshot` was taken? */
 function visibleIn(item: Y.Item, snapshot: Y.Snapshot): boolean {
   return (snapshot.sv.get(item.id.client) ?? 0) > item.id.clock && !Y.isDeleted(snapshot.ds, item.id);
+}
+
+function positionsFromSnapshot(text: Y.Text, snapshot: Y.Snapshot, base: string) {
+  // For each letter of the base: where it is now (-1: someone deleted it since), and where the text now is just
+  // before it (`before[base.length]`: the end).
+  const now = new Int32Array(base.length).fill(-1);
+  const before = new Int32Array(base.length + 1);
+  let at = 0;
+  let current = 0;
+  for (let item = text._start; item !== null; item = item.right) {
+    if (!item.countable) continue;
+    const wasThere = visibleIn(item, snapshot);
+    const isThere = !item.deleted;
+    if (wasThere) {
+      for (let i = 0; i < item.length; i += 1) {
+        before[at + i] = current + (isThere ? i : 0);
+        if (isThere) now[at + i] = current + i;
+      }
+      at += item.length;
+    }
+    if (isThere) current += item.length;
+  }
+  before[base.length] = current;
+  if (at !== base.length) throw new Error(`applyFrom: the snapshot spells ${at} letters, its text ${base.length}`);
+  return { now, before };
 }
 
 /**
@@ -231,27 +253,7 @@ export function applyFromSnapshot(text: Y.Text, snapshot: Y.Snapshot, base: stri
     });
     Y.iterateDeletedStructs(transaction, snapshot.ds, () => {});
 
-    // For each letter of the base: where it is now (-1: someone deleted it since), and where the text now is just
-    // before it (`before[base.length]`: the end).
-    const now = new Int32Array(base.length).fill(-1);
-    const before = new Int32Array(base.length + 1);
-    let at = 0;
-    let current = 0;
-    for (let item = text._start; item !== null; item = item.right) {
-      if (!item.countable) continue;
-      const wasThere = visibleIn(item, snapshot);
-      const isThere = !item.deleted;
-      if (wasThere) {
-        for (let i = 0; i < item.length; i += 1) {
-          before[at + i] = current + (isThere ? i : 0);
-          if (isThere) now[at + i] = current + i;
-        }
-        at += item.length;
-      }
-      if (isThere) current += item.length;
-    }
-    before[base.length] = current;
-    if (at !== base.length) throw new Error(`applyFrom: the snapshot spells ${at} letters, its text ${base.length}`);
+    const { now, before } = positionsFromSnapshot(text, snapshot, base);
 
     // From the last hunk back: what an earlier hunk touches sits before what a later one does, so positions hold.
     const removed = new Map<Hunk, number>();
@@ -260,25 +262,17 @@ export function applyFromSnapshot(text: Y.Text, snapshot: Y.Snapshot, base: stri
       // Deleted: only the base's own letters still there, in runs, right to left.
       let runEnd = -1;
       let runStart = -1;
-      const flush = () => {
-        if (runStart >= 0) {
-          text.delete(runStart, runEnd - runStart);
-          count += runEnd - runStart;
-        }
-        runStart = -1;
-        runEnd = -1;
-      };
       for (let j = hunk.to - 1; j >= hunk.from; j -= 1) {
         const index = now[j]!;
         if (index < 0) continue;
-        if (runStart >= 0 && index === runStart - 1) runStart = index;
-        else {
-          flush();
-          runStart = index;
+        count += 1;
+        if (runStart < 0 || index !== runStart - 1) {
+          if (runStart >= 0) text.delete(runStart, runEnd - runStart);
           runEnd = index + 1;
         }
+        runStart = index;
       }
-      flush();
+      if (runStart >= 0) text.delete(runStart, runEnd - runStart);
       removed.set(hunk, count);
       if (hunk.insert) text.insert(before[hunk.from]!, hunk.insert);
     }

@@ -59,7 +59,7 @@ const IMAGE_MIME_BY_EXT: Record<string, string> = {
 };
 
 
-export type GitWorktreeOptions = {
+type GitWorktreeOptions = {
   worktree: string;
   gitDir: string;
   repository: GitRepository;

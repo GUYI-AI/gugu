@@ -43,7 +43,7 @@ import { mapAutomationRunRowToAutomationRun } from './utils';
 
 const headRun = alias(automationRuns, 'head_run');
 
-export type AutomationsServiceHooks = {
+type AutomationsServiceHooks = {
   'automation:created': (automation: Automation) => void | Promise<void>;
   'automation:updated': (automation: Automation) => void | Promise<void>;
   'automation:enabled': (automation: Automation) => void | Promise<void>;
@@ -213,7 +213,7 @@ export class AutomationsService implements Hookable<AutomationsServiceHooks> {
       .where(
         and(eq(automationRuns.automationId, automationId), ne(automationRuns.status, 'scheduled'))
       );
-    return result ?? { all: 0, done: 0, failed: 0, skipped: 0 };
+    return result;
   }
 
   async getLatestRun(automationId: string): Promise<AutomationRun | null> {

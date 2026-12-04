@@ -1,6 +1,6 @@
 import { decodePermissionRequest, decodeSessionUpdate } from '@gugu/session-core/acp';
-import type { SessionUpdate } from '@agentclientprotocol/sdk';
-import type { IAcpBehavior } from '@gugu/session-core/agents/plugins';
+import type { SessionConfigOption, SessionUpdate } from '@agentclientprotocol/sdk';
+import type { IAcpBehavior, LiveSettingsCapability } from '@gugu/session-core/agents/plugins';
 import { err, isOk } from '@gugu/session-shared';
 import { describe, expect, it, vi } from 'vitest';
 import { until } from '../../../../../tests/support/awaitCondition';
@@ -12,7 +12,40 @@ import {
   untilSessionSummary,
 } from '../acp-test-support';
 import { AcpRuntime } from './runtime';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import type { AcpStartInput } from './types';
+
+it('keeps the native record identity with session metadata for the central reader (#2075)', async () => {
+  const h = makeAcpHarness();
+  const providerSessionId = '01a23857-43de-7223-8104-0d01219f9cb4';
+  const path = join(tmpdir(), `rollout-2026-12-03T00-00-00-${providerSessionId}.jsonl`);
+  h.agent.newSession.mockResolvedValueOnce({ sessionId: providerSessionId,
+    _meta: { guguTranscript: { providerSessionId, path } } });
+  const rt = new AcpRuntime(h.deps);
+  try {
+    await expect(rt.startSession(makeStartInput({ sessionId: 'native-location' }))).resolves.toMatchObject({ success: true });
+    expect(rt.sessionsListLiveModel().states.list.snapshot().data['native-location']).toMatchObject({
+      providerSessionId, transcriptPath: path,
+    });
+  } finally { await rt.dispose(); }
+});
+
+it('ignores a mismatched record identity without failing session open (#2075)', async () => {
+  const warn = vi.fn();
+  const h = makeAcpHarness();
+  h.deps.logger = { ...h.deps.logger, warn };
+  h.agent.newSession.mockResolvedValueOnce({ sessionId: 'opened-thread',
+    _meta: { guguTranscript: { providerSessionId: 'another-thread', path: join(tmpdir(), 'rollout-another-thread.jsonl') } } });
+  const rt = new AcpRuntime(h.deps);
+  try {
+    await expect(rt.startSession(makeStartInput({ sessionId: 'mismatched-location' }))).resolves.toEqual({ success: true, data: { providerSessionId: 'opened-thread' } });
+    const summary = rt.sessionsListLiveModel().states.list.snapshot().data['mismatched-location'];
+    expect(summary).toMatchObject({ lifecycle: 'ready' });
+    expect(summary?.transcriptPath).toBeUndefined();
+    expect(warn).toHaveBeenCalledWith('SessionManager: ignored invalid native record location', expect.objectContaining({ sessionId: 'mismatched-location' }));
+  } finally { await rt.dispose(); }
+});
 
 function modeConfigOptions(selected: 'agent' | 'agent-full-access') {
   return [
@@ -30,6 +63,29 @@ function modeConfigOptions(selected: 'agent' | 'agent-full-access') {
   ];
 }
 
+it.each([undefined, 'gpt-6.2-sol'])('#2038 summaries carry the reported model and runtime route (%s)', async platformModel => {
+  const h = makeAcpHarness();
+  const options = (selected: string): SessionConfigOption[] => [{
+    id: 'model', category: 'model', name: 'Model', type: 'select', currentValue: selected,
+    options: ['gpt-6.2-sol', 'gpt-6.2-astra'].map(value => ({ value, name: value })),
+  }];
+  h.agent.newSession.mockResolvedValueOnce({ sessionId: 'session-1', configOptions: options('gpt-6.2-sol') });
+  const rt = new AcpRuntime(h.deps);
+  const id = 'reported-model-2038';
+  try {
+    await expect(rt.startSession(makeStartInput({ sessionId: id, platformModel }))).resolves.toMatchObject({ success: true });
+    const summary = () => rt.sessionsListLiveModel().states.list.snapshot().data[id];
+    expect(summary()).toMatchObject({ modelId: 'gpt-6.2-sol', modelSource: platformModel ? 'gugu' : 'harness' });
+    await h.client().sessionEvent({ sessionId: 'session-1', event: decodeSessionUpdate({
+      sessionUpdate: 'config_option_update', configOptions: options('gpt-6.2-astra'),
+    } as SessionUpdate) });
+    await until('changed model is published in the session summary', () => summary()?.modelId === 'gpt-6.2-astra');
+    expect(summary()).toMatchObject({ modelId: 'gpt-6.2-astra', modelSource: platformModel ? 'gugu' : 'harness' });
+  } finally {
+    await rt.dispose();
+  }
+});
+
 async function startHarness(
   sessionId = 'conv-1',
   options?: Parameters<typeof makeAcpHarness>[0],
@@ -40,6 +96,378 @@ async function startHarness(
   expect(isOk(result)).toBe(true);
   return { h, rt, client: h.client(), providerSessionId: 'session-1', sessionId };
 }
+
+function startupSettingsConfig(effort = 'medium', fast = 'off'): SessionConfigOption[] {
+  return [
+    {
+      id: 'reasoning_effort',
+      category: 'thought_level',
+      name: 'Effort',
+      type: 'select',
+      currentValue: effort,
+      options: [
+        { value: 'medium', name: 'Medium' },
+        { value: 'high', name: 'High' },
+      ],
+    },
+    {
+      id: 'fast',
+      category: 'model_config',
+      name: 'Fast',
+      type: 'select',
+      currentValue: fast,
+      options: [
+        { value: 'off', name: 'Off' },
+        { value: 'on', name: 'On' },
+      ],
+    },
+  ];
+}
+
+function startupSettingsHarness() {
+  const setter: LiveSettingsCapability['effort'] = {
+    channel: 'acp-config-option', ack: 'ack-read-back', busy: 'queue-next-turn',
+    reloadRequired: false, recovery: 'none',
+  };
+  const h = makeAcpHarness({ liveSettings: { permission: setter, model: setter, effort: setter, fast: setter } });
+  let effort = 'medium';
+  let fast = 'off';
+  h.agent.setSessionConfigOption.mockImplementation(async ({ configId, value }) => {
+    if (configId === 'reasoning_effort') effort = value;
+    if (configId === 'fast') fast = value;
+    return { configOptions: startupSettingsConfig(effort, fast) };
+  });
+  return h;
+}
+
+describe('startup effort and Fast', () => {
+  it('applies choices made during session creation before sending the first queued prompt', async () => {
+    const h = startupSettingsHarness();
+    const rt = new AcpRuntime(h.deps);
+    const created = Promise.withResolvers<{ sessionId: string; configOptions: SessionConfigOption[] }>();
+    h.agent.newSession.mockReturnValueOnce(created.promise);
+    const sessionId = 'startup-choices';
+    const start = rt.startSession(makeStartInput({
+      sessionId,
+      effort: 'medium',
+      fastMode: false,
+      initialQueue: [{ text: 'first turn', origin: 'manual' }],
+    }));
+
+    try {
+      await h.agent.called('newSession');
+      const effort = rt.setModelOption(sessionId, 'effort', 'high');
+      const fast = rt.setModelOption(sessionId, 'fast', 'on');
+      expect(h.agent.setSessionConfigOption).not.toHaveBeenCalled();
+      expect(h.agent.prompt).not.toHaveBeenCalled();
+
+      created.resolve({ sessionId: 'session-1', configOptions: startupSettingsConfig() });
+      await expect(start).resolves.toEqual({ success: true, data: { providerSessionId: 'session-1' } });
+      await expect(effort).resolves.toMatchObject({ success: true, data: { status: 'applied', effectiveValue: 'high' } });
+      await expect(fast).resolves.toMatchObject({ success: true, data: { status: 'applied', effectiveValue: 'on' } });
+      await h.agent.called('prompt');
+      expect(h.agent.setSessionConfigOption.mock.calls.map(([request]) => request)).toEqual([
+        { sessionId: 'session-1', configId: 'reasoning_effort', value: 'high' },
+        { sessionId: 'session-1', configId: 'fast', value: 'on' },
+      ]);
+      expect(h.agent.setSessionConfigOption.mock.invocationCallOrder[1]).toBeLessThan(h.agent.prompt.mock.invocationCallOrder[0]);
+    } finally {
+      created.resolve({ sessionId: 'session-1', configOptions: startupSettingsConfig() });
+      await start;
+      await rt.dispose();
+    }
+  });
+
+  it('waits for startup before applying a choice for an already sealed dimension', async () => {
+    const h = startupSettingsHarness();
+    const rt = new AcpRuntime(h.deps);
+    h.agent.newSession.mockResolvedValueOnce({ sessionId: 'session-1', configOptions: startupSettingsConfig() });
+    const firstEffort = Promise.withResolvers<{ configOptions: SessionConfigOption[] }>();
+    h.agent.setSessionConfigOption.mockReturnValueOnce(firstEffort.promise);
+    const sessionId = 'startup-sealed-effort';
+    const start = rt.startSession(makeStartInput({ sessionId, effort: 'high' }));
+
+    try {
+      await h.agent.called('setSessionConfigOption');
+      const next = rt.setModelOption(sessionId, 'effort', 'medium');
+      expect(h.agent.setSessionConfigOption).toHaveBeenCalledTimes(1);
+      firstEffort.resolve({ configOptions: startupSettingsConfig('high') });
+
+      await expect(start).resolves.toMatchObject({ success: true });
+      await expect(next).resolves.toMatchObject({ success: true, data: { status: 'applied', effectiveValue: 'medium' } });
+      expect(h.agent.setSessionConfigOption.mock.calls.map(([{ configId, value }]) => [configId, value])).toEqual([
+        ['reasoning_effort', 'high'],
+        ['fast', 'off'],
+        ['reasoning_effort', 'medium'],
+      ]);
+    } finally {
+      firstEffort.resolve({ configOptions: startupSettingsConfig('high') });
+      await start;
+      await rt.dispose();
+    }
+  });
+
+  it('stops startup before the first prompt when the provider refuses Fast', async () => {
+    const h = startupSettingsHarness();
+    const rt = new AcpRuntime(h.deps);
+    h.agent.newSession.mockResolvedValueOnce({ sessionId: 'session-1', configOptions: startupSettingsConfig() });
+    h.agent.setSessionConfigOption.mockRejectedValueOnce(new Error('Fast unavailable'));
+    const sessionId = 'startup-fast-refused';
+
+    try {
+      const result = await rt.startSession(makeStartInput({
+        sessionId,
+        fastMode: true,
+        initialQueue: [{ text: 'first turn', origin: 'manual' }],
+      }));
+      expect(result).toMatchObject({ success: false });
+      expect(JSON.stringify(result)).toContain("Provider did not confirm startup Fast 'on'");
+      expect(h.agent.setSessionConfigOption.mock.calls.map(([request]) => request)).toEqual([
+        { sessionId: 'session-1', configId: 'fast', value: 'on' },
+        { sessionId: 'session-1', configId: 'fast', value: 'off' },
+      ]);
+      expect(h.agent.prompt).not.toHaveBeenCalled();
+      expect(rt.sessionLiveModels(sessionId)).toBeNull();
+    } finally {
+      await rt.dispose();
+    }
+  });
+});
+
+describe('session startup boundaries', () => {
+  it('stops before spawning when the persisted prompt queue cannot be read', async () => {
+    const h = makeAcpHarness({
+      promptQueueStore: {
+        load: vi.fn(() => { throw new Error('queue snapshot unreadable'); }),
+        save: vi.fn(),
+        clear: vi.fn(),
+      },
+    });
+    const rt = new AcpRuntime(h.deps);
+
+    try {
+      await expect(rt.startSession(makeStartInput({ sessionId: 'queue-read-error' }))).resolves.toMatchObject({
+        success: false,
+        error: { type: 'initialize_failed', cause: { message: 'queue snapshot unreadable' } },
+      });
+      expect(h.children).toEqual([]);
+      expect(rt.sessionLiveModels('queue-read-error')).toBeNull();
+    } finally {
+      await rt.dispose();
+    }
+  });
+
+  it.each([
+    { missing: false, mayStartFresh: true, outcome: 'initialize_failed' },
+    { missing: true, mayStartFresh: false, outcome: 'provider_session_missing' },
+    { missing: true, mayStartFresh: true, outcome: 'fresh' },
+  ])('handles a provider program lookup failure as $outcome', async ({ missing, mayStartFresh, outcome }) => {
+    const h = makeAcpHarness();
+    const behavior = h.deps.agentHost.resolveAcp('claude')?.behavior;
+    if (!behavior) throw new Error('test provider missing');
+    const lookup = vi.fn(() => {
+      if (missing) throw { code: -32002, message: 'Resource not found' };
+      throw new Error('program config unreadable');
+    });
+    behavior.sessionProgram = lookup;
+    const rt = new AcpRuntime(h.deps);
+    const sessionId = 'missing-program';
+
+    try {
+      const result = await rt.startSession(makeStartInput({
+        sessionId,
+        providerSessionId: 'saved-session',
+        freshIfProviderSessionMissing: mayStartFresh,
+      }));
+      expect(lookup).toHaveBeenCalledWith(expect.objectContaining({ providerSessionId: 'saved-session' }));
+      expect(h.agent.loadSession).not.toHaveBeenCalled();
+      if (outcome === 'fresh') {
+        expect(result).toEqual({ success: true, data: { providerSessionId: 'session-1' } });
+        expect(h.agent.newSession).toHaveBeenCalledOnce();
+        expect(JSON.stringify(rt.getChatHistory(sessionId)))
+          .toContain('The saved provider conversation could not be found.');
+      } else {
+        expect(result).toMatchObject({ success: false, error: { type: outcome } });
+        expect(h.children).toEqual([]);
+      }
+    } finally {
+      await rt.dispose();
+    }
+  });
+
+  it('continues after preparation rejection and registers metadata observation before opening', async () => {
+    const h = makeAcpHarness();
+    const behavior = h.deps.agentHost.resolveAcp('claude')?.behavior;
+    if (!behavior) throw new Error('test provider missing');
+    const order: string[] = [];
+    behavior.prepareSession = async () => {
+      order.push('prepare');
+      throw new Error('preparation rejected');
+    };
+    const observer = vi.fn(async () => { order.push('observe'); });
+    behavior.observeSessionMetadata = async () => {
+      order.push('register');
+      return observer;
+    };
+    h.agent.newSession.mockImplementationOnce(async () => {
+      order.push('open');
+      return { sessionId: 'observed-session' };
+    });
+    const rt = new AcpRuntime(h.deps);
+
+    try {
+      await expect(rt.startSession(makeStartInput({ sessionId: 'metadata-order' })))
+        .resolves.toEqual({ success: true, data: { providerSessionId: 'observed-session' } });
+      expect(order).toEqual(['prepare', 'register', 'open', 'observe']);
+      expect(observer).toHaveBeenCalledWith({ sessionId: 'observed-session' });
+    } finally {
+      await rt.dispose();
+    }
+  });
+
+  it('declines idle reclamation while preparing and lets an explicit stop cancel before spawning', async () => {
+    const h = makeAcpHarness();
+    const behavior = h.deps.agentHost.resolveAcp('claude')?.behavior;
+    if (!behavior) throw new Error('test provider missing');
+    const entered = Promise.withResolvers<void>();
+    const prepared = Promise.withResolvers<void>();
+    behavior.prepareSession = async () => {
+      entered.resolve();
+      await prepared.promise;
+    };
+    const rt = new AcpRuntime(h.deps);
+    const sessionId = 'stop-during-preparation';
+    const start = rt.startSession(makeStartInput({ sessionId }));
+
+    try {
+      await entered.promise;
+      await expect(rt.stopSession(sessionId, true)).resolves.toMatchObject({
+        success: false,
+        error: { type: 'stop_failed', cause: { message: 'Session is no longer idle; reclamation declined' } },
+      });
+      const stop = rt.stopSession(sessionId);
+      prepared.resolve();
+      await expect(stop).resolves.toEqual({ success: true, data: undefined });
+      await expect(start).resolves.toMatchObject({ success: false });
+      expect(h.children).toEqual([]);
+      expect(rt.sessionsListLiveModel().states.list.snapshot().data[sessionId]).toBeUndefined();
+    } finally {
+      prepared.resolve();
+      await start;
+      await rt.dispose();
+    }
+  });
+
+  it('forks in storage before loading the returned conversation', async () => {
+    const h = makeAcpHarness();
+    const behavior = h.deps.agentHost.resolveAcp('claude')?.behavior;
+    if (!behavior) throw new Error('test provider missing');
+    const fork = vi.fn().mockResolvedValue({ providerSessionId: 'stored-child' });
+    behavior.forkSessionInStorage = fork;
+    const rt = new AcpRuntime(h.deps);
+
+    try {
+      await expect(rt.startSession(makeStartInput({
+        sessionId: 'storage-fork',
+        forkFromProviderSessionId: 'stored-parent',
+      }))).resolves.toEqual({ success: true, data: { providerSessionId: 'stored-child' } });
+      expect(fork).toHaveBeenCalledWith(expect.objectContaining({
+        sourceProviderSessionId: 'stored-parent', sessionProgram: null, cwd: '/tmp/workspace',
+      }));
+      expect(h.agent.loadSession).toHaveBeenCalledWith(expect.objectContaining({ sessionId: 'stored-child' }));
+      expect(fork.mock.invocationCallOrder[0]).toBeLessThan(h.agent.loadSession.mock.invocationCallOrder[0]);
+      expect(h.agent.unstable_forkSession).not.toHaveBeenCalled();
+      expect(h.agent.newSession).not.toHaveBeenCalled();
+    } finally {
+      await rt.dispose();
+    }
+  });
+
+  it('fails when the adapter cannot load a provider-resolved fork', async () => {
+    const h = makeAcpHarness();
+    const behavior = h.deps.agentHost.resolveAcp('claude')?.behavior;
+    if (!behavior) throw new Error('test provider missing');
+    behavior.forkSessionInStorage = async () => ({ providerSessionId: 'stored-child' });
+    h.agent.initialize.mockResolvedValueOnce({ protocolVersion: 1, agentCapabilities: {} });
+    const rt = new AcpRuntime(h.deps);
+
+    try {
+      await expect(rt.startSession(makeStartInput({
+        sessionId: 'storage-fork-no-load',
+        forkFromProviderSessionId: 'stored-parent',
+      }))).resolves.toMatchObject({
+        success: false,
+        error: {
+          type: 'new_session_failed',
+          cause: { message: "Provider 'claude' cannot load a resolved fork session" },
+        },
+      });
+      expect(h.agent.loadSession).not.toHaveBeenCalled();
+      expect(h.agent.newSession).not.toHaveBeenCalled();
+    } finally {
+      await rt.dispose();
+    }
+  });
+
+  it('forgets the summary of a failed startup when explicitly stopped', async () => {
+    const h = makeAcpHarness();
+    h.agent.newSession.mockRejectedValueOnce(new Error('provider rejected the session'));
+    const rt = new AcpRuntime(h.deps);
+    const sessionId = 'failed-start-summary';
+
+    try {
+      await expect(rt.startSession(makeStartInput({ sessionId }))).resolves.toMatchObject({
+        success: false,
+        error: { type: 'new_session_failed', cause: { message: 'provider rejected the session' } },
+      });
+      expect(rt.sessionsListLiveModel().states.list.snapshot().data[sessionId])
+        .toMatchObject({ lifecycle: 'lost', failure: { kind: 'start-failed' } });
+      expect(rt.sessionLiveModels(sessionId)).toBeNull();
+      await expect(rt.stopSession(sessionId)).resolves.toEqual({ success: true, data: undefined });
+      expect(rt.sessionsListLiveModel().states.list.snapshot().data[sessionId]).toBeUndefined();
+    } finally {
+      await rt.dispose();
+    }
+  });
+
+  it('publishes a draft change through the live models of the created session', async () => {
+    const { rt, sessionId } = await startHarness('startup-draft');
+    try {
+      const live = rt.sessionLiveModels(sessionId);
+      if (!live) throw new Error('session live models missing');
+      const draft = { rev: 7, input: { text: 'still editing' } };
+      expect(rt.setPromptDraft(sessionId, draft)).toMatchObject({ success: true });
+      expect(live.states.draft.snapshot().data).toMatchObject({ rev: draft.rev, text: draft.input.text });
+    } finally {
+      await rt.dispose();
+    }
+  });
+
+  it('reasserts the reported effort before draining prompts when the requested effort fails', async () => {
+    const h = startupSettingsHarness();
+    h.agent.newSession.mockResolvedValueOnce({ sessionId: 'effort-recovery', configOptions: startupSettingsConfig() });
+    h.agent.setSessionConfigOption.mockRejectedValueOnce(new Error('effort unavailable on this model'));
+    const rt = new AcpRuntime(h.deps);
+
+    try {
+      await expect(rt.startSession(makeStartInput({
+        sessionId: 'effort-recovery',
+        effort: 'high',
+        initialQueue: [{ text: 'first after effort confirmation', origin: 'manual' }],
+      }))).resolves.toEqual({ success: true, data: { providerSessionId: 'effort-recovery' } });
+      await h.agent.called('prompt');
+      expect(h.agent.setSessionConfigOption.mock.calls.slice(0, 2).map(([request]) => request)).toEqual([
+        { sessionId: 'effort-recovery', configId: 'reasoning_effort', value: 'high' },
+        { sessionId: 'effort-recovery', configId: 'reasoning_effort', value: 'medium' },
+      ]);
+      expect(h.agent.setSessionConfigOption.mock.invocationCallOrder[1])
+        .toBeLessThan(h.agent.prompt.mock.invocationCallOrder[0]);
+      expect(JSON.stringify(rt.getChatHistory('effort-recovery'))).toContain('effort-unavailable');
+    } finally {
+      await rt.dispose();
+    }
+  });
+});
 
 function platformInjection() {
   return {
@@ -1912,6 +2340,34 @@ describe('AcpRuntime session manager', () => {
     expect(rt.sessionLiveModels('conv-model-rejected')).not.toBeNull();
   });
 
+  it('fails startup when the provider also rejects the reported fallback model', async () => {
+    const h = makeAcpHarness();
+    h.agent.newSession.mockResolvedValueOnce({
+      sessionId: 'fallback-model-rejected',
+      configOptions: modelConfigOptions('gpt-5.4-mini'),
+    });
+    h.agent.setSessionConfigOption
+      .mockRejectedValueOnce(new Error('requested model rejected'))
+      .mockRejectedValueOnce(new Error('fallback model rejected'));
+    const rt = new AcpRuntime(h.deps);
+
+    try {
+      await expect(rt.startSession(makeStartInput({
+        sessionId: 'fallback-model-rejected',
+        model: 'gpt-5.5',
+        initialQueue: [{ text: 'first turn', origin: 'manual' }],
+      }))).resolves.toMatchObject({
+        success: false,
+        error: { type: 'set_config_failed', cause: { message: 'fallback model rejected' } },
+      });
+      expect(h.agent.setSessionConfigOption.mock.calls.map(([{ value }]) => value))
+        .toEqual(['gpt-5.5', 'gpt-5.4-mini']);
+      expect(h.agent.prompt).not.toHaveBeenCalled();
+    } finally {
+      await rt.dispose();
+    }
+  });
+
   it('opens the session when a harness never publishes its late model option', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
     try {
@@ -2066,6 +2522,171 @@ describe('AcpRuntime session manager', () => {
     expect(isOk(result)).toBe(true);
     expect(h.agent.setSessionConfigOption).not.toHaveBeenCalled();
     expect(rt.sessionLiveModels('side-chat:model-view')).not.toBeNull();
+  });
+
+  /**
+   * #1878 — a provider opens in a tier of its own (claude's bridge: `auto` when no `defaultMode` is set) and checked
+   * each later setter against that transient state. An adapter that takes initial config values gets the session's
+   * tier and model on the setup request itself (new, load, fork), answers in that state, and nothing is set after.
+   */
+  describe('the setup request carries the session tier and model (#1878)', () => {
+    const reviewModes = {
+      'read-only': { id: 'default' },
+      edit: { id: 'acceptEdits' },
+      'ai-review': { id: 'auto', reviewRequirements: { minimumCliVersion: '2.1.302', modelPattern: '^claude-' } },
+      'full-access': { id: 'bypassPermissions' },
+    };
+    const live = {
+      model: { channel: 'acp-config-option' as const, ack: 'ack' as const, busy: 'queue-next-turn' as const, reloadRequired: false, recovery: 'none' as const, configId: 'model' },
+      permission: { channel: 'acp-config-option' as const, ack: 'ack' as const, busy: 'queue-next-turn' as const, reloadRequired: false, recovery: 'none' as const, configId: 'mode', allowStartupDowngrade: true },
+    };
+    const options = (mode: string, model: string, offered = ['default', 'acceptEdits', 'auto', 'bypassPermissions']) => [
+      { id: 'mode', name: 'Mode', category: 'mode' as const, type: 'select' as const, currentValue: mode,
+        options: offered.map((value) => ({ value, name: value })) },
+      { id: 'model', name: 'Model', category: 'model' as const, type: 'select' as const, currentValue: model,
+        options: ['default', 'claude-opus-5-5', 'workbuddy/glm-5.3-flash'].map((value) => ({ value, name: value })) },
+    ];
+    type Entries = { configId: string; value: string }[];
+    const entriesOf = (request: { _meta?: Record<string, unknown> }) => request._meta?.['gugu/initialConfigOptions'] as Entries | undefined;
+    /** An adapter that takes initial values and answers in the state they name. */
+    function initialConfigProvider(answer: (entries: Entries) => ReturnType<typeof options> = (entries) =>
+      options(entries.find((e) => e.configId === 'mode')?.value ?? 'auto', entries.find((e) => e.configId === 'model')?.value ?? 'default')) {
+      const h = makeAcpHarness({ autoApprove: 'supported', autoApproveModes: reviewModes, liveSettings: live });
+      h.agent.initialize.mockResolvedValue({
+        protocolVersion: 1,
+        agentCapabilities: { loadSession: true, sessionCapabilities: { fork: {}, _meta: { 'gugu/initialConfigOptions': true } } },
+      });
+      const configured = (request: { _meta?: Record<string, unknown> }) => ({ configOptions: answer(entriesOf(request) ?? []) });
+      h.agent.newSession.mockImplementation(async (request: { _meta?: Record<string, unknown> }) => ({ sessionId: 'session-new', ...configured(request) }));
+      h.agent.loadSession.mockImplementation(async (request: { _meta?: Record<string, unknown> }) => configured(request));
+      h.agent.unstable_forkSession.mockImplementation(async (request: { _meta?: Record<string, unknown> }) => ({ sessionId: 'forked-session', ...configured(request) }));
+      return h;
+    }
+    const target: Entries = [{ configId: 'mode', value: 'bypassPermissions' }, { configId: 'model', value: 'workbuddy/glm-5.3-flash' }];
+    const queue = [{ text: 'first prompt', origin: 'manual' as const }];
+
+    it('new session: one session/new carries tier and model; nothing is set afterwards', async () => {
+      const h = initialConfigProvider();
+      const rt = new AcpRuntime(h.deps);
+      const started = await rt.startSession(makeStartInput({
+        sessionId: 'conv-new', permissionMode: 'full-access', model: 'workbuddy/glm-5.3-flash', initialQueue: queue,
+      }));
+      expect(isOk(started)).toBe(true);
+      expect(entriesOf(h.agent.newSession.mock.calls[0]![0])).toEqual(target);
+      await h.agent.called('prompt');
+      expect(h.agent.setSessionConfigOption).not.toHaveBeenCalled();
+      expect(h.agent.setSessionMode).not.toHaveBeenCalled();
+      await rt.dispose();
+    });
+
+    it('resumed session: session/load carries them too, over the tier its transcript ended in', async () => {
+      const h = initialConfigProvider();
+      const rt = new AcpRuntime(h.deps);
+      const resumed = await rt.resumeSession({
+        ...makeStartInput({ sessionId: 'conv-resume', permissionMode: 'full-access', model: 'workbuddy/glm-5.3-flash', initialQueue: queue }),
+        providerSessionId: 'session-existing',
+      });
+      expect(isOk(resumed)).toBe(true);
+      expect(entriesOf(h.agent.loadSession.mock.calls[0]![0])).toEqual(target);
+      await h.agent.called('prompt');
+      expect(h.agent.setSessionConfigOption).not.toHaveBeenCalled();
+      await rt.dispose();
+    });
+
+    it('forked session: session/fork carries them', async () => {
+      const h = initialConfigProvider();
+      const rt = new AcpRuntime(h.deps);
+      const forked = await rt.startSession(makeStartInput({
+        sessionId: 'side-chat:fork', sourceSessionId: 'source-conversation', forkFromProviderSessionId: 'source-session',
+        permissionMode: 'read-only', model: 'workbuddy/glm-5.3-flash',
+      }));
+      expect(isOk(forked)).toBe(true);
+      expect(entriesOf(h.agent.unstable_forkSession.mock.calls[0]![0])).toEqual([
+        { configId: 'mode', value: 'default' }, { configId: 'model', value: 'workbuddy/glm-5.3-flash' },
+      ]);
+      expect(h.agent.setSessionConfigOption).not.toHaveBeenCalled();
+      await rt.dispose();
+    });
+
+    it('Auto with a model it cannot review: the model stands, the session opens on the provider fallback, and says so', async () => {
+      // The adapter falls back the way Claude does for an Auto request its model cannot serve (Accept edits), and the
+      // model leaves Auto off its offered tiers.
+      const h = initialConfigProvider(() => options('acceptEdits', 'workbuddy/glm-5.3-flash', ['default', 'acceptEdits', 'bypassPermissions']));
+      const rt = new AcpRuntime(h.deps);
+      const started = await rt.startSession(makeStartInput({
+        sessionId: 'conv-auto-glm', permissionMode: 'ai-review', model: 'workbuddy/glm-5.3-flash', initialQueue: queue,
+      }));
+      expect(isOk(started)).toBe(true);
+      expect(entriesOf(h.agent.newSession.mock.calls[0]![0])).toEqual([
+        { configId: 'mode', value: 'auto' }, { configId: 'model', value: 'workbuddy/glm-5.3-flash' },
+      ]);
+      await h.agent.called('prompt');
+      expect(h.agent.setSessionConfigOption).not.toHaveBeenCalled();
+      expect(h.agent.setSessionMode).not.toHaveBeenCalled();
+      expect(JSON.stringify(rt.getChatHistory('conv-auto-glm'))).toContain('auto-review-unavailable');
+      await rt.dispose();
+    });
+
+    it('Auto with a model it can review starts in Auto', async () => {
+      const h = initialConfigProvider();
+      const rt = new AcpRuntime(h.deps);
+      const started = await rt.startSession(makeStartInput({
+        sessionId: 'conv-auto-claude', permissionMode: 'ai-review', model: 'claude-opus-5-5', initialQueue: queue,
+      }));
+      expect(isOk(started)).toBe(true);
+      await h.agent.called('prompt');
+      expect(h.agent.setSessionConfigOption).not.toHaveBeenCalled();
+      expect(JSON.stringify(rt.getChatHistory('conv-auto-claude'))).not.toContain('auto-review-unavailable');
+      await rt.dispose();
+    });
+
+    it('Auto with a model it cannot review, provider still in auto: the session moves to the read-only tier and says so', async () => {
+      const h = initialConfigProvider(() => options('auto', 'workbuddy/glm-5.3-flash', ['default', 'acceptEdits', 'bypassPermissions']));
+      h.agent.setSessionConfigOption.mockImplementation(async (params: { configId: string; value: string }) => ({
+        configOptions: options(params.value, 'workbuddy/glm-5.3-flash', ['default', 'acceptEdits', 'bypassPermissions']),
+      }));
+      const rt = new AcpRuntime(h.deps);
+      const started = await rt.startSession(makeStartInput({
+        sessionId: 'conv-auto-glm-stays', permissionMode: 'ai-review', model: 'workbuddy/glm-5.3-flash', initialQueue: queue,
+      }));
+      expect(isOk(started)).toBe(true);
+      expect(h.agent.setSessionConfigOption.mock.calls.map((call) => call[0])).toEqual([
+        expect.objectContaining({ configId: 'mode', value: 'default' }),
+      ]);
+      await h.agent.called('prompt');
+      expect(JSON.stringify(rt.getChatHistory('conv-auto-glm-stays'))).toContain('auto-review-unavailable');
+      await rt.dispose();
+    });
+
+    it('a provider fallback looser than Auto is not kept: the session moves to the read-only tier', async () => {
+      const h = initialConfigProvider(() => options('bypassPermissions', 'workbuddy/glm-5.3-flash', ['default', 'acceptEdits', 'bypassPermissions']));
+      h.agent.setSessionConfigOption.mockImplementation(async (params: { configId: string; value: string }) => ({
+        configOptions: options(params.value, 'workbuddy/glm-5.3-flash', ['default', 'acceptEdits', 'bypassPermissions']),
+      }));
+      const rt = new AcpRuntime(h.deps);
+      const started = await rt.startSession(makeStartInput({
+        sessionId: 'conv-auto-loose', permissionMode: 'ai-review', model: 'workbuddy/glm-5.3-flash', initialQueue: queue,
+      }));
+      expect(isOk(started)).toBe(true);
+      expect(h.agent.setSessionConfigOption.mock.calls.map((call) => (call[0] as { value: string }).value)).toEqual(['default']);
+      await rt.dispose();
+    });
+
+    it('an adapter without the capability gets no entries and is set one value at a time, as before', async () => {
+      const h = makeAcpHarness({ autoApprove: 'supported', autoApproveModes: reviewModes, liveSettings: live });
+      h.agent.newSession.mockResolvedValueOnce({ sessionId: 'session-plain', configOptions: options('default', 'default') });
+      h.agent.setSessionConfigOption.mockImplementation(async (params: { configId: string; value: string }) => ({
+        configOptions: params.configId === 'mode' ? options(params.value, 'workbuddy/glm-5.3-flash') : options('default', params.value),
+      }));
+      const rt = new AcpRuntime(h.deps);
+      const started = await rt.startSession(makeStartInput({
+        sessionId: 'conv-plain', permissionMode: 'full-access', model: 'workbuddy/glm-5.3-flash',
+      }));
+      expect(isOk(started)).toBe(true);
+      expect(h.agent.newSession.mock.calls[0]![0]._meta?.['gugu/initialConfigOptions']).toBeUndefined();
+      expect(h.agent.setSessionConfigOption.mock.calls.map((call) => (call[0] as { configId: string }).configId)).toEqual(['model', 'mode']);
+      await rt.dispose();
+    });
   });
 
   // 阳控:provider 报得出 model 维度时,所选模型在首句之前落地,会话照常起来。

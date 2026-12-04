@@ -12,7 +12,7 @@ function writeRecord(file: string, record: ProjectKindMigrationRecord): void {
   renameSync(tmp, file);
 }
 
-export type ProjectKindMigrationRecord = { version: 1; demoted: { id: string; path: string; at: string }[] };
+type ProjectKindMigrationRecord = { version: 1; demoted: { id: string; path: string; at: string }[] };
 
 function readRecord(file: string): ProjectKindMigrationRecord {
   if (!existsSync(file)) return { version: 1, demoted: [] };

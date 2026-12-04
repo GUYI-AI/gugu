@@ -1,17 +1,17 @@
 import { ensureProjectHostReady } from '@renderer/features/remote-hosts/ensure-cloud-host-ready';
-import { forgetProjectOnScreen, revalidateScreenSessions } from '@renderer/app/screen-layout-actions';
+import { revalidateScreenSessions } from '@renderer/app/screen-layout-actions';
 import { err, ok } from '@gugu/session-shared';
 import { makeObservable, observable, runInAction } from 'mobx';
 import { events, rpc, rpcOn } from '@renderer/lib/ipc';
 import { machineRegistry, type MachineListSource } from '@renderer/lib/machine-routing';
 import { machineLinkState, subscribeMachineLink } from '@renderer/lib/machine-clients';
-import { appState } from '@renderer/lib/stores/app-state';
 import { viewStateCache } from '@renderer/lib/stores/view-state-cache';
 import { log } from '@renderer/utils/logger';
 import { projectCreatedChannel, projectDeletedChannel, projectRootRestoredChannel, projectVisibilityChangedChannel } from '@shared/core/projects/projectEvents';
 import { sessionCreatedChannel } from '@shared/core/sessions/sessionEvents';
-import { type LocalProject } from '@shared/projects';
+import type { LocalProject, OpenProjectError, OpenProjectSuccess } from '@shared/projects';
 import type { ProjectViewSnapshot } from '@shared/view-state';
+import type { NavigationStore } from '@renderer/lib/stores/navigation-store';
 import {
   createUnmountedProject,
   createUnregisteredProject,
@@ -31,6 +31,7 @@ import type {
 import { ProjectPathConflictError } from './project-creation-error';
 import { reconcileSessionProjectLocations } from '@renderer/features/sessions/restore-session-projects';
 import type { SessionProjectLocation } from '@shared/core/projects/session-project-references';
+import type { ProjectSessionsStore } from '@renderer/features/sessions/stores/project-sessions-store';
 
 export class ProjectManagerStore {
   projects = observable.map<string, ProjectStore>();
@@ -39,45 +40,41 @@ export class ProjectManagerStore {
   /** ensureMounted 在等那台机器连上的项目(同一个项目只等一份)。 */
   private _awaitingLink = new Map<string, Promise<void>>();
   private _loadPromise: Promise<void> | null = null;
-  private _disposeProjectCreatedEvent: (() => void) | null = null;
-  private _disposeProjectDeletedEvent: (() => void) | null = null;
-  private _disposeProjectVisibilityEvent: (() => void) | null = null;
-  private _disposeProjectRootRestoredEvent: (() => void) | null = null;
-  private _disposeSessionCreatedEvent: (() => void) | null = null;
+  private readonly _stopEvents: Array<() => void> = [];
 
-  constructor() {
+  /** `navigation`: appState.navigation, read when an event or a call needs it (appState creates it after this store). */
+  constructor(private readonly navigation: () => NavigationStore) {
     makeObservable(this, { projects: observable, pendingCreationIds: observable });
 
     // 这条订阅只收这台电脑自己的(别的机器上建的项目由 remote-hosts-store 订那台的):是本机项目,认领不走。
-    this._disposeProjectCreatedEvent = events.on(projectCreatedChannel, ({ project }) => {
-      let added = false;
+    this._stopEvents.push(events.on(projectCreatedChannel, ({ project }) => {
       machineRegistry.claimLocal([project.id]);
-      runInAction(() => {
+      const added = runInAction(() => {
         const known = this.projects.get(project.id);
         // #609 已有的 workspace 被人亲手加成了项目:同一个 id,只换 kind。
         if (known?.data && known.data.kind !== project.kind) known.data = { ...known.data, kind: project.kind };
-        if (known) return;
+        if (known) return false;
         this.projects.set(project.id, createUnmountedProject(project, 'idle'));
-        added = true;
+        return true;
       });
       if (added) {
         void this.mountProject(project.id).catch((error: unknown) => {
           log.error('Failed to mount externally created project', { projectId: project.id, error });
         });
       }
-    });
+    }));
     // 项目在它那台机器上没了(那台自己的窗口删的、别的电脑撤销「接进来」时删的,#7341):这边跟着去掉。
     // 这个窗口自己删的早就乐观地拿掉了,这里找不到就什么都不做。
-    this._disposeProjectDeletedEvent = events.on(projectDeletedChannel, ({ projectId }) => {
+    this._stopEvents.push(events.on(projectDeletedChannel, ({ projectId }) => {
       const store = this.projects.get(projectId);
       if (!store) return;
       runInAction(() => {
         store.mountedProject?.dispose();
         this.projects.delete(projectId);
       });
-      appState.navigation.revalidate();
-    });
-    this._disposeProjectVisibilityEvent = events.on(projectVisibilityChangedChannel, ({ projectId, project }) => {
+      this.navigation().revalidate();
+    }));
+    this._stopEvents.push(events.on(projectVisibilityChangedChannel, ({ projectId, project }) => {
       if (project) {
         runInAction(() => {
           if (!this.projects.has(projectId)) this.projects.set(projectId, createUnmountedProject(project, 'idle'));
@@ -91,18 +88,18 @@ export class ProjectManagerStore {
           store?.mountedProject?.dispose();
           this.projects.delete(projectId);
         });
-        appState.navigation.revalidate();
+        this.navigation().revalidate();
       }
-    });
-    this._disposeProjectRootRestoredEvent = events.on(projectRootRestoredChannel, ({ project }) => {
+    }));
+    this._stopEvents.push(events.on(projectRootRestoredChannel, ({ project }) => {
       runInAction(() => {
         this.projects.get(project.id)?.mountedProject?.dispose();
         this.projects.set(project.id, createUnmountedProject(project, 'idle'));
       });
       void this.mountProject(project.id).catch(error => log.error('Failed to mount restored root', { projectId: project.id, error }));
-    });
+    }));
     // 会话建在一个还没挂载的项目里:先挂载项目(它读回来的列表里就有这一条),再交给项目的 sessionManager。
-    this._disposeSessionCreatedEvent = events.on(sessionCreatedChannel, ({ session }) => {
+    this._stopEvents.push(events.on(sessionCreatedChannel, ({ session }) => {
       const project = this.projects.get(session.projectId);
       if (project && isMountedProject(project)) return;
       void this.ensureProjectLoaded(session.projectId)
@@ -120,27 +117,15 @@ export class ProjectManagerStore {
             error,
           });
         });
-    });
+    }));
   }
 
   dispose(): void {
-    this._disposeProjectCreatedEvent?.();
-    this._disposeProjectCreatedEvent = null;
-    this._disposeProjectDeletedEvent?.();
-    this._disposeProjectDeletedEvent = null;
-    this._disposeProjectVisibilityEvent?.();
-    this._disposeProjectVisibilityEvent = null;
-    this._disposeProjectRootRestoredEvent?.();
-    this._disposeProjectRootRestoredEvent = null;
-    this._disposeSessionCreatedEvent?.();
-    this._disposeSessionCreatedEvent = null;
+    for (const off of this._stopEvents.splice(0)) off();
   }
 
   load(): Promise<void> {
-    if (!this._loadPromise) {
-      this._loadPromise = this._doLoad();
-    }
-    return this._loadPromise;
+    return this._loadPromise ??= this._doLoad();
   }
 
   async ensureProjectLoaded(projectId: string): Promise<void> {
@@ -201,7 +186,7 @@ export class ProjectManagerStore {
     if (machine) machineRegistry.register(machine, [projectId]);
     else machineRegistry.claimLocal([projectId]);
     const targetPath = data.path;
-    const inspection = await rpcOn(machine).projects.inspectProjectPath({ type: 'local', path: targetPath });
+    const inspection = options.inspection ?? await rpcOn(machine).projects.inspectProjectPath({ type: 'local', path: targetPath });
     if (inspection.existingProject) {
       if (machine) machineRegistry.register(machine, [inspection.existingProject.id]);
       else machineRegistry.claimLocal([inspection.existingProject.id]);
@@ -319,71 +304,19 @@ export class ProjectManagerStore {
 
     const promise = Promise.all([
       rpc.projects.openProject(projectId),
-      viewStateCache.read(`project:${projectId}`),
+      viewStateCache.read(`projectRoot:${projectId}`),
     ])
       .then(async ([openResult, savedSnapshot]) => {
         if (!openResult.success) {
-          runInAction(() => {
-            const current = this.projects.get(projectId);
-            if (current && isUnmountedProject(current)) {
-              current.phase = 'error';
-              if (openResult.error.type === 'path-not-found') {
-                current.error = openResult.error.path;
-                current.errorCode = 'path-not-found';
-              } else if (openResult.error.type === 'path-access-blocked') {
-                current.error = openResult.error.path;
-                current.errorCode = 'path-access-blocked';
-              } else {
-                current.error = openResult.error.message;
-                current.errorCode = undefined;
-              }
-            }
-          });
+          this._applyMountFailure(projectId, openResult.error);
           return;
         }
-        runInAction(() => {
-          const current = this.projects.get(projectId);
-          if (current && isUnmountedProject(current)) {
-            // Patch repositoryWorkspaceId from the main process response so the
-            // mounted project data is up-to-date (fixes stale null after creation).
-            const projectData = current.data;
-            projectData.baseRef = openResult.data.baseRef;
-            if (openResult.data.repositoryWorkspaceId && projectData) {
-              projectData.repositoryWorkspaceId = openResult.data.repositoryWorkspaceId;
-            }
-            current.transitionToMounted(
-              projectData,
-              savedSnapshot as ProjectViewSnapshot | undefined
-            );
-          }
-        });
+        this._applyMountedProject(projectId, openResult.data, savedSnapshot);
         // Load the task list before provisioning so the tasks map is populated.
         const sessionManager = this.projects.get(projectId)?.mountedProject?.sessionManager;
         if (sessionManager) {
           await sessionManager.loadSessions();
-          const nav = appState.navigation;
-          // 任务列表到位之后补跑一次路由校验。守卫判的就是这份列表,而它**第一次**跑是在冷启动
-          // 恢复快照那一刻 —— 那时项目还没挂载、sessionManager 还不存在,守卫只能一律放行,之后再也
-          // 不跑。少了这一次,恢复到一个已归档(或已消失)的任务就会原样停在那儿;更糟的是下面这段
-          // 会把它 provision 起来,等于把一项归档任务反向复活。
-          //
-          // 顺序要紧:先校验、后 provision。反过来就是先复活再问该不该去。
-          nav.revalidate();
-          // 这屏上摆着的会话块同一刻核一次(重启读回来的摆法里,可能有已经删掉 / 归档的)。
-          revalidateScreenSessions(projectId, (sessionId) => {
-            const session = sessionManager.sessions.get(sessionId);
-            return session !== undefined && !session.data.archivedAt;
-          });
-          const navParams = nav.viewParamsStore['session'] as
-            | { projectId?: string; sessionId?: string }
-            | undefined;
-          const navSessionId =
-            nav.currentViewId === 'session' && navParams?.projectId === projectId
-              ? navParams.sessionId
-              : undefined;
-          if (navSessionId) {
-            sessionManager.provisionSession(navSessionId).catch(() => {});
-          }
+          this._revalidateMountedSessions(projectId, sessionManager);
         }
       })
       .catch((err: unknown) => {
@@ -403,6 +336,66 @@ export class ProjectManagerStore {
 
     this._projectMountPromises.set(projectId, promise);
     return promise;
+  }
+
+  private _applyMountFailure(projectId: string, error: OpenProjectError): void {
+    runInAction(() => {
+      const current = this.projects.get(projectId);
+      if (!current || !isUnmountedProject(current)) return;
+      current.phase = 'error';
+      if (error.type === 'path-not-found' || error.type === 'path-access-blocked') {
+        current.error = error.path;
+        current.errorCode = error.type;
+      } else {
+        current.error = error.message;
+        current.errorCode = undefined;
+      }
+    });
+  }
+
+  private _applyMountedProject(projectId: string, opened: OpenProjectSuccess, savedSnapshot: unknown): void {
+    runInAction(() => {
+      const current = this.projects.get(projectId);
+      if (current && isUnmountedProject(current)) {
+        // Patch repositoryWorkspaceId from the main process response so the
+        // mounted project data is up-to-date (fixes stale null after creation).
+        const projectData = current.data;
+        projectData.baseRef = opened.baseRef;
+        if (opened.repositoryWorkspaceId) {
+          projectData.repositoryWorkspaceId = opened.repositoryWorkspaceId;
+        }
+        current.transitionToMounted(
+          projectData,
+          savedSnapshot as ProjectViewSnapshot | undefined
+        );
+      }
+    });
+  }
+
+  private _revalidateMountedSessions(projectId: string, sessionManager: ProjectSessionsStore): void {
+    const nav = this.navigation();
+    // 任务列表到位之后补跑一次路由校验。守卫判的就是这份列表,而它**第一次**跑是在冷启动
+    // 恢复快照那一刻 —— 那时项目还没挂载、sessionManager 还不存在,守卫只能一律放行,之后再也
+    // 不跑。少了这一次,恢复到一个已归档(或已消失)的任务就会原样停在那儿;更糟的是下面这段
+    // 会把它 provision 起来,等于把一项归档任务反向复活。
+    //
+    // 顺序要紧:先校验、后 provision。反过来就是先复活再问该不该去。
+    nav.revalidate();
+    // 这屏上摆着的会话块同一刻核一次(重启读回来的摆法里,可能有已经删掉 / 归档的)。
+    revalidateScreenSessions(projectId, (sessionId) => {
+      const session = sessionManager.sessions.get(sessionId);
+      return session !== undefined && !session.data.archivedAt;
+    });
+    const navParams = nav.viewParamsStore['session'] as
+      | { projectId?: string; sessionId?: string }
+      | undefined;
+    const navSessionId =
+      nav.currentViewId === 'session' && navParams?.projectId === projectId
+        ? navParams.sessionId
+        : undefined;
+    if (navSessionId) {
+      sessionManager.provisionSession(navSessionId).catch(() => {});
+    }
   }
 
   /**
@@ -432,7 +425,7 @@ export class ProjectManagerStore {
       }
       // 只改指到项目表里有的项目:那台机器的会话清单可以写着隐藏任务工作区(`<固定 id>~<机器>`),它的项目清单(账号上那份)却从不列它,
       // 改指过去就把本机自己的会话(同一个 id)指到一个表里没有的项目、被守卫当成「已删」送回首页(#3425)。
-      reconcileSessionProjectLocations(sessions.filter((session) => this.projects.has(session.projectId)));
+      reconcileSessionProjectLocations(sessions.filter((session) => this.projects.has(session.projectId)), this.navigation());
       for (const [id, store] of [...this.projects]) {
         if (keep.has(id) || this.pendingCreationIds.has(id)) continue;
         if (machineRegistry.machineOf(id) !== deviceId) continue;
@@ -441,7 +434,7 @@ export class ProjectManagerStore {
       }
     });
     // 那台机器的清单(连上读到的 / 账号上那份)并进来了:停在它的某个项目 / 会话上「还不知道」的那一页按此刻的重判。
-    appState.navigation.revalidate();
+    this.navigation().revalidate();
   }
 
   /** 那台机器又连上了:已挂着的项目重读任务列表(断开那段时间的推送收不到)。 */
@@ -474,8 +467,8 @@ export class ProjectManagerStore {
     runInAction(() => {
       this.projects.delete(projectId);
     });
-    forgetProjectOnScreen(projectId);
-    appState.navigation.revalidate();
+    revalidateScreenSessions(projectId, () => false);
+    this.navigation().revalidate();
     try {
       await rpc.projects.deleteProject(projectId);
     } catch (err) {

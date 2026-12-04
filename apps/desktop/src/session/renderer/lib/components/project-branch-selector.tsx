@@ -4,7 +4,7 @@ import React from 'react';
 import { getGitRepositoryStore } from '@renderer/features/projects/stores/project-selectors';
 import { BranchSelector, type BranchLabelRemoteMode } from './branch-selector';
 
-export interface ProjectBranchSelectorProps {
+interface ProjectBranchSelectorProps {
   projectId: string;
   value?: GitBranchRef;
   onValueChange: (value: GitBranchRef) => void;

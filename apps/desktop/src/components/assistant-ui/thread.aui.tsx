@@ -30,10 +30,10 @@ import {
   ToolGroupRoot,
   ToolGroupTrigger,
 } from "./tool-group.aui";
-import { ComposerAboveExtras, ComposerExtras, ComposerInputHeader, ThreadTailExtras, useComposerAttachmentPlacement, useComposerAttachmentReplace, useComposerEditorRef, useComposerPlaceholder, useComposerStop } from "./composer-extras";
+import { ComposerAboveExtras, ComposerExtras, ComposerInputHeader, ThreadTailExtras, useComposerAttachmentPlacement, useComposerAttachmentReplace, useComposerComponent, useComposerEditorRef, useComposerPlaceholder, useComposerStop } from "./composer-extras";
 import { useAuiCopy } from "./copy";
 import { TooltipIconButton } from "./tooltip-icon-button";
-import { Button } from "./ui/button";
+import { Button } from "@/components/ui/Button";
 import { live } from "./elements/surfaces";
 import { cn } from "@/lib/utils";
 import {
@@ -69,7 +69,7 @@ import {
   type PropsWithChildren,
 } from "react";
 
-export type ThreadGroupPart = MessagePrimitive.GroupedParts.GroupPart;
+type ThreadGroupPart = MessagePrimitive.GroupedParts.GroupPart;
 
 /**
  * Optional component overrides for the thread. `AssistantMessage` and
@@ -80,7 +80,7 @@ export type ThreadGroupPart = MessagePrimitive.GroupedParts.GroupPart;
  * by name (toolkit `render`, `useAssistantDataUI`) take precedence over
  * `ToolFallback`.
  */
-export type ThreadComponents = {
+type ThreadComponents = {
   AssistantMessage?: ComponentType | undefined;
   UserMessage?: ComponentType | undefined;
   Welcome?: ComponentType | undefined;
@@ -99,16 +99,16 @@ export type ThreadComponents = {
   groupBy?: ThreadGroupBy | undefined;
 };
 
-export type ThreadGroupBy = ComponentProps<typeof MessagePrimitive.GroupedParts>["groupBy"];
+type ThreadGroupBy = ComponentProps<typeof MessagePrimitive.GroupedParts>["groupBy"];
 
 /** 官方模板的分组:思考与工具调用各自成组,外面再套一层 chain-of-thought;独立展示的工具调用不进组。 */
-export const DEFAULT_GROUP_BY: ThreadGroupBy = groupPartByType({
+const DEFAULT_GROUP_BY: ThreadGroupBy = groupPartByType({
   reasoning: ["group-chainOfThought", "group-reasoning"],
   "tool-call": ["group-chainOfThought", "group-tool"],
   "standalone-tool-call": [],
 });
 
-export type ThreadProps = {
+type ThreadProps = {
   components?: ThreadComponents | undefined;
   autoFocus?: boolean | undefined;
   /** Touch keyboards keep Enter for a new line; the visible send control submits. */
@@ -277,7 +277,7 @@ const ThreadScrollToBottom: FC = () => {
     <ThreadPrimitive.ScrollToBottom asChild>
       <TooltipIconButton
         tooltip={c.scrollToBottom}
-        variant="outline"
+        variant="secondary"
         className="aui-thread-scroll-to-bottom dark:border-border dark:bg-background dark:hover:bg-accent absolute -top-12 z-10 self-center rounded-full p-4 disabled:invisible"
       >
         <ArrowDownIcon />
@@ -333,6 +333,7 @@ export function ThreadComposer({ autoFocus, submitOnEnter, sendDisabled }: { aut
   const { resolvedLocale } = useLocale();
   const { theme } = useTheme();
   const mobile = useMobileShell();
+  const Composer = useComposerComponent() ?? ChatComposer;
   const composer = useAui().composer;
   const { text, attachments, isEmpty, canSend } = useAuiState((s) => s.composer);
   const fileSelection = useAttachmentFileSelection(attachments, composer);
@@ -352,7 +353,6 @@ export function ThreadComposer({ autoFocus, submitOnEnter, sendDisabled }: { aut
   const previews = useRef(new Map<File, string>());
   const { byEngine, renderMentionIcon } = useSessionAgentCreationTools();
   const mentionProvider = useMemo(() => createLocalSessionMentionProvider({ creationToolsByEngine: byEngine }), [byEngine]);
-  const { dataDropTypes, onDataDropped } = useSessionMentionDrop({ provider: mentionProvider, editorApiRef: editor, attachFiles: capabilities.attachments ? (files) => addFiles(files) : undefined });
   useEffect(() => {
     if (editor.current?.getText() !== text) editor.current?.setText(text);
   }, [text]);
@@ -379,26 +379,26 @@ export function ThreadComposer({ autoFocus, submitOnEnter, sendDisabled }: { aut
       meta: failed ? status.message : progress !== undefined ? `${progress}%` : file ? formatAttachmentSize(file.size) : undefined,
       cancelable: true, retryable: failed && !!file && file.size <= MAX_ATTACHMENT_BYTES };
   });
-  const addFiles = (files: File[]) => {
-    for (const picked of fileSelection.choose(files)) {
-      void composer.addAttachment(picked.file).catch(error => {
-        fileSelection.release([picked]);
-        notify({ title: translateSessionMessage('composer.attachmentUploadFailed'), description: messageForUser(error), tier: 'error' });
-      });
-    }
-  };
+  const addFiles = (files: File[]) => fileSelection.choose(files).forEach(picked => {
+    void composer.addAttachment(picked.file).catch((error: unknown) => {
+      fileSelection.release([picked]);
+      notify({ title: translateSessionMessage('composer.attachmentUploadFailed'), description: messageForUser(error), tier: 'error' });
+    });
+  });
+  const dropFiles = capabilities.attachments ? addFiles : undefined;
+  const { dataDropTypes, onDataDropped } = useSessionMentionDrop({ provider: mentionProvider, editorApiRef: editor, attachFiles: dropFiles });
   return (
     <SessionUiTheme theme={theme}>
       <MessageProvider locale={resolvedLocale} translate={translateSessionMessage}>
         {capabilities.attachments && <input ref={picker} type="file" multiple hidden onChange={(event) => { addFiles(Array.from(event.target.files ?? [])); event.target.value = ''; }} />}
-        <ChatComposer editorApiRef={receiveEditor} mobile={mobile} placeholder={placeholder}
+        <Composer editorApiRef={receiveEditor} mobile={mobile} placeholder={placeholder}
           renderPhoneHeader={mobile && capabilities.attachments && attachmentPlacement === 'menu' ? () => <PhoneAttachmentMenuBar disabled={isDisabled} onOpen={() => picker.current?.click()} /> : undefined}
           editorOptions={{ enterBehavior: submitOnEnter ? 'submit' : 'newline', clearOnSubmit: false }}
           disabled={isDisabled} canSubmit={!sendDisabled && canSend && (!isRunning || capabilities.queue)}
           isWorking={!!hostStop && isEmpty} stopDisabled={hostStop?.stopping}
           onStop={hostStop?.onStop} onInputChange={(value) => composer.setText(value)} onSubmit={() => composer.send()}
           onAttach={capabilities.attachments && (!mobile || attachmentPlacement === 'input') ? () => picker.current?.click() : undefined}
-          onFilesDropped={capabilities.attachments ? addFiles : undefined} onImageFilesDropped={capabilities.attachments ? addFiles : undefined}
+          onFilesDropped={dropFiles} onImageFilesDropped={dropFiles}
           attachments={chips} onViewAttachment={mobile ? draftPreview.open : undefined}
           onAttachmentsChange={capabilities.attachments ? (next) => { for (const attachment of attachments) if (!next.some((chip) => chip.id === attachment.id)) void composer.attachment({ id: attachment.id }).remove(); } : undefined}
           onRetryAttachment={(id) => { const file = attachments.find((attachment) => attachment.id === id)?.file; if (file) void composer.attachment({ id }).remove().then(() => composer.addAttachment(file)); }}
@@ -419,7 +419,7 @@ const MessageError: FC = () => {
   );
 };
 
-export const AssistantMessage: FC = () => {
+const AssistantMessage: FC = () => {
   const c = useAuiCopy();
   const {
     ToolFallback: ToolFallbackComponent = ToolFallback,
@@ -562,7 +562,7 @@ const AssistantActionBar: FC = () => {
 
 // 咕咕没有分支、也没有重发:官方模板里的分支切换器(BranchPicker)、编辑重发、重新生成都删了。
 // 消息下面冒出「‹ 2/2 ›」只会是仓库里多了一份幽灵行(#6901);上游重新拷这个文件时 ❌ 把它们带回来。
-export const UserMessage: FC = () => {
+const UserMessage: FC = () => {
   const enters = useEntersAnimated();
   return (
     <MessagePrimitive.Root

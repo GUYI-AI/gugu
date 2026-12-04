@@ -3,9 +3,10 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest';
 
-const state = vi.hoisted(() => ({ kind: 'project-error', reach: 'Lab Mac is offline' as string | null, link: 'closed', cloud: false, deviceId: 'mac-1' as string | null, presence: 'present' }));
+const state = vi.hoisted(() => ({ kind: 'project-error', reach: 'Lab Mac is offline' as string | null, link: 'closed', cloud: false, deviceId: 'mac-1' as string | null, presence: 'present', connection: 'offline' }));
 const ensureMounted = vi.hoisted(() => vi.fn().mockResolvedValue(undefined));
 const fill = vi.hoisted(() => vi.fn());
+vi.mock('react-i18next', async importOriginal => ({ ...await importOriginal<typeof import('react-i18next')>(), useTranslation: () => ({ t: (key: string, args?: {device: string}) => key + (args?.device ? ': ' + args.device : '') }) }));
 vi.mock('./open-session-in-session', () => ({ openSessionInSessionWhenReady: fill }));
 vi.mock('@renderer/features/sessions/stores/session-selectors', () => ({
   // A listed session's store: unprovisioned until ready; a project that never mounted has none.
@@ -20,7 +21,7 @@ vi.mock('@renderer/features/sessions/session-view-context', () => ({
 vi.mock('@renderer/features/projects/stores/project-selectors', () => ({ getProjectManagerStore: () => ({ ensureMounted }) }));
 vi.mock('@renderer/features/projects/project-presence', () => ({ projectPresence: () => state.presence }));
 vi.mock('@renderer/localization/use-session-messages', () => ({ useSessionMessages: () => ({ translate: (key: string) => key }) }));
-vi.mock('@renderer/features/remote-hosts/remote-hosts-store', () => ({ remoteHostsStore: { device: () => ({ label: 'Lab Mac', lastSeenAt: null }), connectionState: () => 'offline', cloudScope: () => state.cloud ? { state: 'asleep' } : null, findListedSession: () => { throw new Error('Input eligibility must not read the directory'); } } }));
+vi.mock('@renderer/features/remote-hosts/remote-hosts-store', () => ({ remoteHostsStore: { device: () => ({ label: 'Lab Mac', lastSeenAt: null }), connectionState: () => state.connection, cloudScope: () => state.cloud ? { state: 'asleep' } : null, findListedSession: () => { throw new Error('Input eligibility must not read the directory'); } } }));
 vi.mock('@renderer/lib/machine-routing', () => ({ machineRegistry: { machineOf: () => state.deviceId } }));
 vi.mock('@renderer/lib/machine-clients', () => ({ machineLinkState: () => state.link }));
 vi.mock('./workspace-backend/workspace-surface', () => ({ workspaceReachLabel: () => state.reach }));
@@ -38,7 +39,7 @@ let root: Root;
 let container: HTMLDivElement;
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 beforeEach(() => {
-  state.kind = 'project-error'; state.reach = 'Lab Mac is offline'; state.link = 'closed'; state.cloud = false; state.deviceId = 'mac-1'; state.presence = 'present'; fill.mockClear(); ensureMounted.mockClear();
+  state.kind = 'project-error'; state.reach = 'Lab Mac is offline'; state.link = 'closed'; state.cloud = false; state.deviceId = 'mac-1'; state.presence = 'present'; state.connection = 'offline'; fill.mockClear(); ensureMounted.mockClear();
   container = document.body.appendChild(document.createElement('div'));
   root = createRoot(container);
 });
@@ -63,12 +64,21 @@ describe('a session whose machine does not answer', () => {
     expect(fill).toHaveBeenCalledOnce();
   });
 
-  it.each(['project-mounting', 'project-error'])('says only that the machine is away when its project never mounted: %s', kind => {
+  it.each(['project-mounting', 'project-error'])('names the offline computer and explains where to sign in after migration: %s', kind => {
     state.kind = kind;
     render();
-    expect(body()).toBe('');
+    expect(body()).toContain('connection.checkDeviceAfterMigration: Lab Mac');
     expect(stripState()).toBe('device_offline');
     expect(container.querySelector('button')).toBeNull();
+  });
+
+  it('uses a definite sign-in instruction only when the host reports sign-in required', () => {
+    state.connection = 'sign-in';
+    render();
+    expect(body()).toContain('connection.signInOnDevice: Lab Mac');
+    state.connection = 'connecting';
+    render();
+    expect(container.querySelector('[data-testid="device-offline-help"]')).toBeNull();
   });
 
   it('fills the conversation once the machine is back and the session ready', () => {
@@ -110,14 +120,14 @@ describe('a session whose machine does not answer', () => {
   it('keeps an ordinary failure actionable when the machine is connected', () => {
     state.reach = null; state.link = 'open';
     render();
-    expect(container.textContent).toContain('task.setUpWorkspaceFailed');
+    expect(container.textContent).toContain('session.setUpWorkspaceFailed');
     expect(container.querySelector('button')?.textContent).toBe('common.retry');
   });
 
   it('prepares with the usual progress while the machine answers', () => {
     state.kind = 'provisioning'; state.reach = null; state.link = 'open';
     render();
-    expect(container.textContent).toBe('task.settingUpWorkspace');
+    expect(container.textContent).toBe('session.settingUpWorkspace');
   });
 });
 
@@ -127,7 +137,7 @@ describe('a project of another machine that is not in the table yet', () => {
   it('says the machine is away for an unmounted project', () => {
     state.kind = 'missing'; state.presence = 'unknown';
     render();
-    expect(body()).toBe('');
+    expect(body()).toContain('connection.checkDeviceAfterMigration: Lab Mac');
     expect(stripState()).toBe('device_offline');
     expect(container.querySelector('button')).toBeNull();
   });

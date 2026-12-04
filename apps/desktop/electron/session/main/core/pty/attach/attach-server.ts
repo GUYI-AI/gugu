@@ -41,7 +41,7 @@ export type AttachDeps = {
 };
 
 /** 连上之后多久还没说明是哪种连接,就断开。 */
-export const HELLO_TIMEOUT_MS = 10_000;
+const HELLO_TIMEOUT_MS = 10_000;
 
 export function serveAttachConnection(socket: Duplex, deps: AttachDeps, helloTimeoutMs = HELLO_TIMEOUT_MS): void {
   const decoder = new FrameDecoder();

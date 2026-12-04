@@ -352,16 +352,6 @@ describe('一屏几块(spec session-page,#7052)', () => {
     expect(screen.focusedSession).toBeUndefined();
     expect(screen.recentSession?.sessionId).toBe('a');
   });
-
-  it('拿走之前记下它挨着谁、在哪边(放回来回到原处)', () => {
-    const screen = new ScreenLayoutStore();
-    screen.show(s('a'));
-    screen.showBeside(s('b'));
-    screen.placeAt({ kind: 'session', ...s('c') }, screen.blockOfSession('b')!, 'bottom');
-    expect(screen.originOf(screen.blockOfSession('b')!)).toEqual({ neighborId: screen.blockOfSession('c'), edge: 'top' });
-    expect(screen.originOf(screen.blockOfSession('c')!)).toEqual({ neighborId: screen.blockOfSession('b'), edge: 'bottom' });
-    expect(screen.originOf(screen.blockOfSession('a')!)).toEqual({ neighborId: screen.blockOfSession('b'), edge: 'left' });
-  });
 });
 
 describe('每个入口记着上次停在哪一屏(fe-continuity A16)', () => {

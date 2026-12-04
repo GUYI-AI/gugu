@@ -21,7 +21,7 @@ import { TERMINAL_FONT_SIZE_DEFAULT } from '@shared/core/terminals/terminal-sett
  * detail 不带 fontFamily/fontSize —— 字体没变,变的只是「它终于能量准了」,
  * use-pty 认这个空 detail 去扔掉 xterm 那份字宽缓存(见 flushTerminalWidthCache)。
  */
-export const TERMINAL_CJK_FONT_FAMILY = 'Sarasa Mono SC';
+const TERMINAL_CJK_FONT_FAMILY = 'Sarasa Mono SC';
 
 /** 一个中文标点 + 一个拉丁字母:要用到的那几段 unicode-range 都得被点到名才会去下载。 */
 const TERMINAL_FONT_PROBE_TEXT = '，W';

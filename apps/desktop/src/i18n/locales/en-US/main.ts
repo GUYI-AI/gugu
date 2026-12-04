@@ -1,8 +1,8 @@
 export default {
   "firstInstallImport": {
-    "remoteDescription": "Import memories, project rules, and work habits from {{machine}}",
+    "remoteDescription": "Import memories, rules, and work habits from {{machine}}",
     "title": "Import your data",
-    "description": "Import your memories, project rules, and work habits",
+    "description": "Import your memories, rules, work habits, and model configurations",
     "available": "Import the {{name}} configuration from this machine"
   },
   "usagePopover": {
@@ -112,7 +112,8 @@ export default {
     "names": {
       "agents": "agents",
       "apps": "apps",
-      "connectors": "connectors"
+      "connectors": "connectors",
+      "skills": "skills"
     },
     "searchLocal": "Search installed {{section}}",
     "searchRemote": "Search {{section}} on {{device}}",
@@ -130,7 +131,43 @@ export default {
     "offlineStatus": "Offline",
     "sectionsBack": "Back to Connectors",
     "connectorEditFailed": "Could not save the connector settings. Try again.",
-    "manageConnections": "Manage connections"
+    "manageConnections": "Manage connections",
+    "appSkills": "Skills from Apps · managed in each App",
+    "librarySkills": "Skills · every agent on this computer",
+    "appSkillsFailed": "Couldn't read the skills Apps bring",
+    "folderGroup": "Folder {{name}}",
+    "folderReaders": "Read by {{names}}",
+    "projectReaders": "Read by {{names}} · {{root}}",
+    "addSkill": "Add skill",
+    "addSkillFailed": "This folder has no usable SKILL.md (it needs a name and a description).",
+    "searchSkills": "Search skills",
+    "importedSkills": "Imported · each source decides who gets its skills",
+    "importedShared": "The shared folder {{root}}",
+    "shareOwn": "Only {{names}}",
+    "shareAll": "All agents",
+    "shareSaveFailed": "Could not save who gets these skills. Try again.",
+    "groupCount_one": "{{count}} skill",
+    "groupCount_other": "{{count}} skills",
+    "skillFrom": {
+      "library": "Skill · every agent on this computer",
+      "imported": "Imported · {{source}} · {{audience}}",
+      "app": "Comes with {{app}}",
+      "project": "{{project}} · read by {{names}} in {{root}}"
+    },
+    "skillAudienceAll": "every agent",
+    "skillAudienceOwn": "only {{names}}",
+    "manageInApp": "Manage in {{app}}",
+    "skillReadFailed": "Couldn't read this SKILL.md",
+    "skillEditFailed": "Could not save the skill setting. Try again.",
+    "source": {
+      "harness": "Linked from {{names}}'s skills folder",
+      "shared": "Linked from the shared folder {{root}} ({{names}} read it themselves)",
+      "folder": "Linked from {{path}}",
+      "imported": "Copy imported from {{from}}",
+      "app": "Connected app",
+      "mcp": "Added by you · {{target}}"
+    },
+    "importedFrom": { "chatgpt": "ChatGPT", "grok-bot": "Grok Bot", "workbuddy": "WorkBuddy", "unknown": "an outside source" }
   },
   "agentHome": {
   "sourceUnavailable": "The terminal configuration on this machine cannot be read.",
@@ -388,14 +425,14 @@ export default {
     },
   },
   "agentWatch": {
-    "title": "Machines & projects",
+    "title": "Machines & folders",
     "backgroundWatch_one": "Gugu is monitoring 1 machine",
     "backgroundWatch_other": "Gugu is monitoring {{count}} machines",
     "projects": {
-      "title": "Projects",
-      "loading": "Loading projects…",
-      "empty": "No projects yet",
-      "noMachines": "No machines under this account yet. Install Gugu on a computer and sign in with the same account. Its projects will appear here."
+      "title": "Folders",
+      "loading": "Loading folders…",
+      "empty": "No folders yet",
+      "noMachines": "No machines under this account yet. Install Gugu on a computer and sign in with the same account. Its folders will appear here."
     },
     "machines": {
       "subtitle": "View agents running on your other machines",
@@ -510,7 +547,7 @@ export default {
       "pickMachine": "Choose machine",
       "welcome": "Start a new agent on {{machine}}",
       "placeholder": "Describe the task…",
-      "project": "Project",
+      "project": "Folder",
       "harness": "Harness",
       "model": "Model",
       "permission": {
@@ -526,7 +563,6 @@ export default {
       "permissionLabel": "Permission mode",
       "lastUsedDropped": "The last used {{items}} is not available on this machine. The default is used.",
       "lastUsedJoiner": ", ",
-      "taskGroup": "The task card will be sent to \"{{name}}\" and the agent will join it",
       "modelDefault": "Default",
       "modelDefaultHint": "Not set: uses the harness default model",
       "modelLoading": "Reading the model list from the device…",
@@ -547,7 +583,7 @@ export default {
         "unwatchable": "This phone view cannot read this harness's records yet"
       },
       "blocked": {
-        "loading": "Reading the projects on this machine…",
+        "loading": "Reading the folders on this machine…",
         "no_usable_harness": "No usable harness on this machine.",
         "pick_harness": "Select a usable harness first."
       },
@@ -561,12 +597,12 @@ export default {
         "agent-not-found": "The device does not have this agent. Choose another agent.",
         "model-unavailable": "The selected model is not available on the device. Choose another model.",
         "option-rejected": "The agent on the device does not support one of the settings. Change it and try again.",
-        "folder-unavailable": "Could not open the project folder on the device. Check that it exists, or choose another project.",
+        "folder-unavailable": "Could not open the folder on the device. Check that it exists, or choose another folder.",
         "attachment-missing": "Some attachments did not reach the device. Add them again and resend.",
         "machine-unreachable": "The device did not respond. Check that it is online and try again.",
         "start-failed": "Could not start the agent. Try again."
       },
-      "optionsFailed": "Could not read the projects on this machine"
+      "optionsFailed": "Could not read the folders on this machine"
     },
     "composer": {
         "sendFailed": "Message not sent",
@@ -643,6 +679,9 @@ export default {
     "legal": "By continuing, you agree to the <terms>Terms of Service</terms> and <privacy>Privacy Policy</privacy>.",
     "login": "Sign in",
     "networkFailed": "Could not connect. Check your network and try again.",
+    "sessionExpired": "Your sign-in has expired. Please sign in again.",
+    "sessionUnverified": "Your sign-in could not be verified. Try again, or sign out and sign in again.",
+    "sessionStorageFailed": "Your local sign-in state could not be updated. Please try again.",
     "logoutFailed": "Could not sign out. Try again.",
     "notSignedIn": "You are not signed in.",
     "otpInvalid": "This code is invalid or has expired. Request a new code.",
@@ -659,10 +698,6 @@ export default {
     "retry": "Retry",
     "sendFailed": "Could not send the code. Try again.",
     "verifyFailed": "Could not verify the code. Try again."
-  },
-  "assistantRules": {
-    "stuckTitle": "Gugu cannot start",
-    "stuckBody": "Gugu requires the Gugu Assistant App, which could not be installed or is turned off. Startup continues automatically when you are online or the App is turned on again."
   },
   "brand": {
     "name": "Gugu"
@@ -743,6 +778,14 @@ export default {
     "backToMy": "Back to Me",
     "close": "Close settings",
     "general": {
+      "composerHints": "Hints",
+      "groupDetailsEntryHint": "Group details entry hints",
+      "groupDetailsEntryHintDescription": "Highlight where to find group announcements and members",
+      "composerListeningHint": "Active-listening hints",
+      "composerListeningHintDescription": "Show actively listening agents who will be notified",
+      "composerMentionHint": "Mention hints",
+      "composerMentionHintDescription": "Show addressed recipients and when no agents are listening",
+
       "dark": "Dark",
       "language": "Language",
       "languageOptions": {
@@ -756,7 +799,7 @@ export default {
       "notificationsChatAria": "Enable chat message notifications",
       "notificationsChatDescription": "New direct messages, and group messages addressed to you",
       "notificationsEmpty": { "title": "No notifications yet", "hint": "Shows up here when an agent is waiting on you or hits an error." },
-      "notificationsScope": "These settings cover Gugu messages only. Notifications for agents in projects are set on the Projects page.",
+      "notificationsScope": "These settings cover Gugu messages only. Notifications for agents are set on the Agents page.",
       "notificationsBlocked": "The system is blocking Gugu's notifications.",
       "notificationsBlockedAction": "Turn on in Device control",
       "notificationsSound": "Notification sound",
@@ -836,7 +879,7 @@ export default {
       "passwords": "Passwords",
       "permissions": "Device control",
       "prompts": "Saved prompts",
-      "sessions": "Projects",
+      "sessions": "Agents",
       "team": "Team",
       "subscriptions": "Subscriptions",
       "usage": "Usage"
@@ -862,6 +905,11 @@ export default {
       "skills": "Skills",
       "connectors": "Connectors",
       "environmentAvailable": "{{count}} items available",
+      "exportMessage": "First, have {{source}} export itself",
+      "exportMessageHint": "Send this message to each Bot in {{source}}. It saves grok-bot-export-<name>.json to your Downloads folder; then refresh the import sources.",
+      "copyExportMessage": "Copy message",
+      "exportMessageCopied": "Message copied",
+      "connectorGuideSaved": "A reconnect guide was saved in Downloads as \"{{source}} connectors to reconnect.md\". Keys and passwords were not brought over.",
       "categoryUnavailable": "Not supported",
       "selectedScopes": "{{count}} categories selected",
       "scopeCategories": "All 5 categories",
@@ -929,10 +977,10 @@ export default {
       "batteryOptimizationPurpose": "Keeps notifications timely after you switch to another app; tap to exempt Gugu from battery optimization",
       "camera": "Camera",
       "microphone": "Microphone",
-      "microphonePurpose": "Send voice messages",
+      "microphonePurpose": "Voice input and audio recording",
       "cameraPurpose": "Scans QR codes to add friends and join groups",
       "fileAccess": "Files and folders",
-      "fileAccessPurpose": "Opens project folders on your computer",
+      "fileAccessPurpose": "Opens folders on your computer",
       "on": "On",
       "off": "Off",
       "offPrompt": "Off. Tap to turn on.",
@@ -994,11 +1042,15 @@ export default {
       "createInProgress": "An Agent is already being created. Reopen the creation page to view its progress.",
       "localAgentOnly": "The chat page can only create local Agents",
       "retryDeviceChanged": "You cannot switch devices while retrying this Agent creation",
-      "taskBridgeUnavailable": "The projects page cannot be opened in this environment"
+      "taskBridgeUnavailable": "The Agents page cannot be opened in this environment"
     },
     "features": "Features",
     "feedback": "Send feedback",
     "imagePreview": {
+      "thumbnails": "Thumbnails",
+      "fit": "Fit to window",
+      "more": "More",
+      "rotate": "Rotate left",
       "close": "Close",
       "copied": "Image copied",
       "copy": "Copy image",
@@ -1032,11 +1084,11 @@ export default {
       "hostUnreachable": "Cannot reach the task host. Make sure it is running, then reload.",
       "hostDisconnectedDescription": "The task page in the browser needs the local task host. Make sure pnpm dev:web started it, or open the address printed in the host log.",
       "errorDescription": "Reloading will not affect saved agents.",
-      "errorTitle": "The projects page failed to start",
-      "loading": "Loading projects page",
+      "errorTitle": "The Agents page failed to start",
+      "loading": "Loading Agents page",
       "reload": "Reload"
     },
-    "tasks": "Projects",
+    "tasks": "Agents",
     "sessionView": "Agent",
     "apps": "Marketplace",
     "appDockFailed": "The left rail could not be changed",
@@ -1055,7 +1107,7 @@ export default {
       "unreachable": "Could not open system settings. Go to Settings → Apps → 咕咕 → Permissions and turn on Camera."
     },
     "toast": {
-      "agentCreateTimeout": "The agent was created, but did not start in time. Open it from Projects to retry.",
+      "agentCreateTimeout": "The agent was created, but did not start in time. Open it from Agents to retry.",
       "openChatFailed": "Could not open the chat. Check your connection and try again.",
       "qrUnrecognized": "This QR code is not recognized.",
       "scanCameraPermissionDenied": "Camera permission denied",
@@ -1094,33 +1146,8 @@ export default {
     },
   },
   "partners": {
-    "search": "Search",
-    "noResults": "No results",
-    "projects": "Projects ({{count}})",
     "friends": "Friends ({{count}})",
     "groupAgents": "Agents met in groups ({{count}})",
-    "rooms": "Chats ({{count}})",
-    "agents": "Agents ({{count}})",
-    "groupChat": "Group chat",
-    "assistant": "Personal assistant",
-    "groupOffline": "The computer with this project is offline",
-    "groupUnavailable": "Could not open the project group",
-    "newProject": {
-      "title": "New project",
-      "name": "Project name",
-      "create": "Create",
-      "machine": "Computer",
-      "folder": "Folder",
-      "newFolder": "New folder",
-      "existingFolder": "Existing folder",
-      "pickFolder": "Choose folder",
-      "offline": "Offline",
-      "noMachine": "Sign in on a computer and keep it online",
-      "noDefaultDirectory": "This computer has no default projects folder",
-      "invalidName": "A project name cannot contain / \\ : * ? \" < > |",
-      "pathTaken": "This folder is already used by “{{name}}”",
-      "failed": "Could not create the project"
-    }
   },
   "widget": {
     "empty": "No content"

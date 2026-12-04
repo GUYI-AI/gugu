@@ -16,7 +16,6 @@ import { notifyHostTheme, readEffectiveHostTheme, readThemePreference, writeThem
 import { THEME_PACK_CSS_KEY, THEME_PACK_SLOTS_KEY, THEME_PACK_STYLE_ID } from './theme-pack-ids';
 import { packModes, themePackStylesheet, type ThemeMode, type ThemePack } from './theme-packs';
 
-export { THEME_PACK_CSS_KEY, THEME_PACK_SLOTS_KEY, THEME_PACK_STYLE_ID };
 const IMPORTED_KEY = 'app-theme-packs-imported';
 
 /** 内置七族的上游配色:数据文件,由 scripts/theme-packs/generate-builtin-theme-packs.ts 从上游 .vsix 生成,❌ 手改。 */
@@ -43,7 +42,7 @@ function isPack(value: unknown): value is ThemePack {
     && packModes(pack).every((mode) => typeof pack.modes[mode]?.bg === 'string' && typeof pack.modes[mode]?.fg === 'string');
 }
 
-export function readImportedThemePacks(): ThemePack[] {
+function readImportedThemePacks(): ThemePack[] {
   const list = readJson<unknown>(IMPORTED_KEY, []);
   return Array.isArray(list) ? list.filter(isPack) : [];
 }
@@ -52,7 +51,7 @@ export function allThemePacks(): ThemePack[] {
   return [...BUILTIN_THEME_PACKS, ...readImportedThemePacks()];
 }
 
-export function findThemePack(id: string | undefined): ThemePack | undefined {
+function findThemePack(id: string | undefined): ThemePack | undefined {
   return id ? allThemePacks().find((pack) => pack.id === id) : undefined;
 }
 

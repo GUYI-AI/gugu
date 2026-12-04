@@ -36,7 +36,7 @@ import { useChatTranslator } from '@session-chat/localization';
 
 // ── Secondary label ─────────────────────────────────────────────────────────
 
-export function secondaryLabel(uri: string, target: ResourceTarget): string {
+function secondaryLabel(uri: string, target: ResourceTarget): string {
   if (target.kind === 'workspace-file') {
     return target.path;
   }
@@ -53,7 +53,7 @@ export function secondaryLabel(uri: string, target: ResourceTarget): string {
 
 // ── Size formatting ─────────────────────────────────────────────────────────
 
-export function formatSize(bytes: number): string {
+function formatSize(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
@@ -71,7 +71,7 @@ export function resourceLinkLayout(item: ChatResourceLink, ctx: MeasureCtx) {
   return { title, path, available, height: Math.max(32, wrappedRowHeight(parts, ctx.width, 8, 4)) };
 }
 
-export type ResourceLinkProps = {
+type ResourceLinkProps = {
   item: ChatResourceLink;
   measureCtx: () => MeasureCtx;
 };

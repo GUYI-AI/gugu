@@ -62,7 +62,7 @@ export const RenameSessionModal = observer(function RenameSessionModal({
       onSuccess();
     } catch (e) {
       // 底层错误原文是诊断数据,原样呈现;只有「连 message 都没有」时才落到本地化外壳。
-      setError(e instanceof Error ? e.message : translate('task.renameFailed'));
+      setError(e instanceof Error ? e.message : translate('session.renameFailed'));
       setIsSubmitting(false);
     }
   };
@@ -70,12 +70,12 @@ export const RenameSessionModal = observer(function RenameSessionModal({
   return (
     <>
       <DialogHeader showCloseButton={false}>
-        <DialogTitle>{labels?.title ?? translate('task.renameTitle')}</DialogTitle>
+        <DialogTitle>{labels?.title ?? translate('session.renameTitle')}</DialogTitle>
       </DialogHeader>
       <DialogContentArea className="pt-0">
         <FieldGroup>
           <Field>
-            <FieldLabel>{labels?.field ?? translate('task.renameNameLabel')}</FieldLabel>
+            <FieldLabel>{labels?.field ?? translate('session.renameNameLabel')}</FieldLabel>
             <Input
               value={title}
               onChange={(e) => {
@@ -98,7 +98,7 @@ export const RenameSessionModal = observer(function RenameSessionModal({
           {translate('common.cancel')}
         </Button>
         <ConfirmButton onClick={() => void handleSubmit()} disabled={!isValid || isSubmitting}>
-          {isSubmitting ? translate('task.renaming') : translate('task.rename')}
+          {isSubmitting ? translate('session.renaming') : translate('session.rename')}
         </ConfirmButton>
       </DialogFooter>
     </>

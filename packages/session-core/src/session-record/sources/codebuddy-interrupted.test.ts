@@ -136,6 +136,41 @@ describe('a CodeBuddy record read as what was sent', () => {
     expect(texts(turns)).toEqual([[said]]);
   });
 
+  // A real CodeBuddy 2.188.0 record (juma3, 11-30): the person's /compact is a user line it keeps but does not run, and
+  // the compaction is a user item with no parent, its summary as text and the context size after it.
+  const compactLine = (id: string, parent: string, at: number) => JSON.stringify({
+    id, parentId: parent, timestamp: at, type: 'message', role: 'user', content: [{ type: 'input_text', text: '/compact' }],
+    providerData: { skipRun: true, agent: 'cli' },
+  }) + '\n';
+  const compaction = (id: string, at: number, kind: 'manual' | 'auto', text: string) => JSON.stringify({
+    id, parentId: '', timestamp: at, type: 'message', role: 'user', content: [{ type: 'input_text', text }],
+    providerData: { skipRun: false, compactType: kind === 'manual' ? 'user-command' : 'maxtoken', compactionId: id, isCompacted: true, isCompactInternal: true,
+      isSummary: false, agent: 'cli', compactionSeq: 1, compactionKind: kind, compactionTrigger: kind, contextTokens: 6_810 },
+  }) + '\n';
+
+  it('reads the person\'s /compact as its own turn: the command, the compaction with its summary, and its end', async () => {
+    const turns = await read(user('u-a', null, T0, 'compact probe: reply ok')
+      + assistant('a-a', 'u-a', T0 + 1_000, 'ok', { usage: true })
+      + compactLine('c-u', 'a-a', T0 + 2_000)
+      + compaction('cmp_1', T0 + 9_000, 'manual', '<cb_summary>\nSummary of the conversation so far: the user asked for ok.\n</cb_summary>'));
+    expect(texts(turns)).toEqual([['compact probe: reply ok', 'ok'], ['/compact']]);
+    expect(turns[1]!.items.filter(item => item.kind === 'compaction')).toEqual([expect.objectContaining({
+      compactionId: 'cmp_1', status: 'completed', trigger: 'manual', postTokens: 6_810,
+      summary: 'Summary of the conversation so far: the user asked for ok.' })]);
+    expect(turns[1]!.outcome?.kind).toBe('done');
+  });
+
+  it('reads an automatic compaction inside the turn it happened in, and the turn goes on after it', async () => {
+    const turns = await read(user('u-a', null, T0, 'refactor the parser')
+      + assistant('a-a', 'u-a', T0 + 1_000, 'reading the files')
+      + compaction('cmp_2', T0 + 2_000, 'auto', 'The parser keeps two call sites.')
+      + assistant('a-b', 'cmp_2', T0 + 3_000, 'Continuing with the remaining two call sites', { usage: true })
+      + user('u-b', 'a-b', T0 + 4_000, 'next'));
+    expect(texts(turns)).toEqual([['refactor the parser', 'reading the files', 'Continuing with the remaining two call sites'], ['next']]);
+    expect(turns[0]!.items.filter(item => item.kind === 'compaction')).toEqual([expect.objectContaining({
+      compactionId: 'cmp_2', status: 'completed', trigger: 'automatic', summary: 'The parser keeps two call sites.' })]);
+  });
+
   it('takes the context out by its tags where no receipt was kept (an older turn)', async () => {
     const turns = await read(prompt('u-a', T0, reminder, context, 'hi'));
     expect(texts(turns)).toEqual([['hi']]);

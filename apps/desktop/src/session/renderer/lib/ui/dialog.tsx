@@ -1,14 +1,13 @@
 import { Dialog as DialogPrimitive } from '@base-ui/react/dialog';
-import { XIcon } from '@/lib/icons'
 import * as React from 'react';
-import { UiPortalContainerProvider, useUiPopupZIndex, useUiPortalContainer } from '@gugu/session-ui/react/primitives';
+import { UiPortalContainerProvider, useUiPopupZIndex } from '@gugu/session-ui/react/primitives';
+import { Dialog as CommonDialog } from '@/components/ui/Dialog';
 import { Button } from '@renderer/lib/ui/button';
 import { translateSessionMessage } from '@renderer/localization/locale-store';
 import { cn } from '@renderer/utils/utils';
 import { noteOverlayRequest } from '@/lib/localRendererDiagnostics';
-import { useOverlayOcclusionProbe } from '@/lib/overlayOcclusion';
 import { DIALOG_SCROLL_BODY } from '@renderer/lib/modal/modal-chrome';
-import { ModalSurfaceProvider } from '@renderer/lib/modal/modal-surface';
+import { ModalSurfaceProvider } from '@renderer/lib/modal/modal-surface-context';
 
 function Dialog({ onOpenChange, ...props }: DialogPrimitive.Root.Props) {
   return <DialogPrimitive.Root data-slot="dialog" {...props} onOpenChange={(next, details) => {
@@ -16,23 +15,13 @@ function Dialog({ onOpenChange, ...props }: DialogPrimitive.Root.Props) {
   }} />;
 }
 
-function DialogTrigger({ ...props }: DialogPrimitive.Trigger.Props) {
-  return <DialogPrimitive.Trigger data-slot="dialog-trigger" {...props} />;
-}
-
 function DialogPortal({ ...props }: DialogPrimitive.Portal.Props) {
-  return (
-    <DialogPrimitive.Portal data-slot="dialog-portal" container={useUiPortalContainer()} {...props} />
-  );
+  return <CommonDialog.Portal data-slot="dialog-portal" {...props} />;
 }
 
-function DialogClose({ ...props }: DialogPrimitive.Close.Props) {
-  return <DialogPrimitive.Close data-slot="dialog-close" {...props} />;
-}
-
-function DialogOverlay({ className, ...props }: DialogPrimitive.Backdrop.Props) {
+function DialogOverlay({ className, ...props }: React.ComponentProps<typeof CommonDialog.Backdrop>) {
   return (
-    <DialogPrimitive.Backdrop
+    <CommonDialog.Backdrop
       style={{ zIndex: useUiPopupZIndex() }}
       data-slot="dialog-overlay"
       className={cn(
@@ -47,21 +36,13 @@ function DialogOverlay({ className, ...props }: DialogPrimitive.Backdrop.Props) 
 function DialogContent({
   className,
   children,
-  ref,
   ...props
-}: DialogPrimitive.Popup.Props & { showCloseButton?: boolean }) {
+}: React.ComponentProps<typeof CommonDialog.Surface>) {
   const zIndex = useUiPopupZIndex();
-  const probe = useOverlayOcclusionProbe('session-dialog');
-  const popupRef = React.useCallback((el: HTMLDivElement | null) => {
-    probe(el);
-    if (typeof ref === 'function') ref(el);
-    else if (ref) ref.current = el;
-  }, [probe, ref]);
   return (
     <DialogPortal>
       <DialogOverlay />
-      <DialogPrimitive.Popup
-        ref={popupRef}
+      <CommonDialog.Surface
         finalFocus={false}
         style={{ zIndex }}
         data-slot="dialog-content"
@@ -71,7 +52,7 @@ function DialogContent({
           }
         }}
         className={cn(
-          'fixed top-1/2 left-1/2 z-[var(--z-modal)] flex max-h-[calc(100dvh-2rem)] w-full max-w-[calc(100%-2rem)] -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-xl bg-background-quaternary text-sm shadow-lift duration-[var(--dur-fast)] outline-none data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95 sm:max-w-lg',
+          'fixed top-1/2 left-1/2 z-[var(--z-modal)] max-h-[calc(100dvh-2rem)] max-w-[calc(100%-2rem)] -translate-x-1/2 -translate-y-1/2 duration-[var(--dur-fast)] data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95 sm:max-w-lg',
           DIALOG_SCROLL_BODY,
           className
         )}
@@ -82,37 +63,16 @@ function DialogContent({
         <UiPortalContainerProvider zIndex={zIndex ?? 'var(--z-modal)'}>
           <ModalSurfaceProvider>{children}</ModalSurfaceProvider>
         </UiPortalContainerProvider>
-      </DialogPrimitive.Popup>
+      </CommonDialog.Surface>
     </DialogPortal>
   );
 }
 
 function DialogHeader({
   className,
-  children,
-  showCloseButton = true,
   ...props
 }: React.ComponentProps<'div'> & { showCloseButton?: boolean }) {
-  return (
-    <div
-      data-slot="dialog-header"
-      className="flex shrink-0 items-center justify-between gap-2 p-6"
-      {...props}
-    >
-      <div className={cn('flex items-center gap-2', className)}>{children}</div>
-      {showCloseButton && (
-        <DialogPrimitive.Close
-          data-slot="dialog-close"
-          render={
-            <button className="bg-transparent p-0 text-foreground-tertiary-muted hover:bg-transparent hover:text-foreground-tertiary" />
-          }
-        >
-          <XIcon className="size-4" />
-          <span className="sr-only">{translateSessionMessage('common.close')}</span>
-        </DialogPrimitive.Close>
-      )}
-    </div>
-  );
+  return <CommonDialog.Header closeLabel={translateSessionMessage('common.close')} contentClassName={className} {...props} />;
 }
 
 function DialogFooter({
@@ -140,24 +100,24 @@ function DialogFooter({
   );
 }
 
-function DialogTitle({ className, ...props }: DialogPrimitive.Title.Props) {
+function DialogTitle({ className, ...props }: React.ComponentProps<typeof CommonDialog.Title>) {
   return (
-    <DialogPrimitive.Title
+    <CommonDialog.Title
       data-slot="dialog-title"
       // @@@type-role (Refs #6106) — 原来是 `text-xs` + tertiary-passive:比自己的 Description
       // (text-sm + muted)小一档又淡一档,层级是倒的。弹层里要有一个明显的主对象。
-      className={cn('text-sm font-sans font-medium text-foreground', className)}
+      className={cn('text-[length:var(--font-title)] font-medium', className)}
       {...props}
     />
   );
 }
 
-function DialogDescription({ className, ...props }: DialogPrimitive.Description.Props) {
+function DialogDescription({ className, ...props }: React.ComponentProps<typeof CommonDialog.Description>) {
   return (
-    <DialogPrimitive.Description
+    <CommonDialog.Description
       data-slot="dialog-description"
       className={cn(
-        'text-sm text-foreground-muted *:[a]:underline *:[a]:underline-offset-3 *:[a]:hover:text-foreground',
+        'leading-relaxed text-[var(--text-secondary)] *:[a]:underline *:[a]:underline-offset-3 *:[a]:hover:text-foreground',
         className
       )}
       {...props}
@@ -188,7 +148,6 @@ export function DialogContentArea({
 
 export {
   Dialog,
-  DialogClose,
   DialogContent,
   DialogDescription,
   DialogFooter,
@@ -196,5 +155,4 @@ export {
   DialogOverlay,
   DialogPortal,
   DialogTitle,
-  DialogTrigger,
 };

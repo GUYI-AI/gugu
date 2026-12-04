@@ -1,0 +1,63 @@
+import { toolCallName } from '@gugu/session-core/acp/client';
+import type { ChatItem, FileChangeSummaryItem, ToolStatus, TurnOutput, TurnOutputsItem } from '../model';
+import { isListedInSummary } from './file-change-summary';
+import { openedFilePath, type OpenedEntry } from './opened-outputs';
+import { transcriptionOutputs } from './transcription-output';
+import { videoOutput } from './video-output';
+
+function imageOutputStatus(status: ToolStatus, active: boolean, cancelled: boolean) {
+  if (status === 'running') {
+    if (active) return 'pending';
+    if (cancelled) return 'cancelled';
+  }
+  return status === 'error' ? 'failed' : 'unavailable';
+}
+
+export function turnOutputs(
+  items: readonly ChatItem[],
+  entries: readonly OpenedEntry[],
+  summary: FileChangeSummaryItem | null,
+  turnId: string,
+  segmentId: string,
+  active: boolean,
+  cancelled = false,
+): TurnOutputsItem | undefined {
+  const opened = new Map(entries.map(entry => [entry.item.id, entry.output]));
+  const outputs: TurnOutput[] = [];
+  function collect(item: ChatItem) {
+    if ('parentToolCallId' in item && item.parentToolCallId) return;
+    if (item.kind === 'tool-group') {
+      item.children.forEach(collect);
+      return;
+    }
+    const file = opened.get(item.id);
+    const path = file && openedFilePath(file);
+    if (file && (!path || !isListedInSummary(summary, path))) {
+      outputs.push({ id: `${item.id}:opened`, kind: 'opened', output: file });
+    }
+    if (!('toolCallId' in item)) return;
+    outputs.push(...transcriptionOutputs(item, active, cancelled));
+    const video = videoOutput(item, active, cancelled);
+    if (video) outputs.push(video);
+    const generated = toolCallName(item) === 'image_gen.imagegen';
+    const screenshot = item.kind === 'mcp-tool-call' && item.server === 'browser_use' && item.tool === 'browser_take_screenshot';
+    // Inspection images belong to the tool row. Only declared output tools get tiles.
+    if (!generated && !screenshot) return;
+    const { images, imageRefs: refs } = item;
+    const origin = generated ? { generated: true as const, startedAt: item.at, completedAt: item.completedAt } : {};
+    const slot = (index: number) => ({ id: `${item.id}:image:${index}`, ...origin });
+    if (images?.length) {
+      images.forEach((image, index) => {
+        outputs.push(/^image\/[a-z0-9.+-]+$/i.test(image.mimeType)
+          ? { ...slot(index), kind: 'image', dataUrl: `data:${image.mimeType};base64,${image.data}` }
+          : { ...slot(index), kind: 'unavailable' });
+      });
+    } else if (refs?.length) {
+      refs.forEach((_, index) => outputs.push({ ...slot(index), kind: 'image-ref', itemId: item.id, index }));
+    } else {
+      outputs.push({ ...slot(0), kind: imageOutputStatus(item.status, active, cancelled) });
+    }
+  }
+  items.forEach(collect);
+  return outputs.length ? { kind: 'turn-outputs', id: `${segmentId}:outputs`, turnId, outputs, active } : undefined;
+}

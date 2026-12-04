@@ -14,7 +14,7 @@ import { WebhookTargetChecklist, WebhookTargetsSummary } from './WebhookTargets'
 import { SettingsToggleRow } from './groupSettingsUi'
 import { settingsDangerRowStyle, settingsErrorStyle, settingsReadOnlyBoxStyle, settingsRowSubtitleStyle, settingsRowTitleStyle, settingsSectionLabelStyle } from './groupSettingsStyles'
 import { copyTextWithFeedback } from '../../lib/copyTextWithFeedback'
-import { GROUP_WEBHOOK_NAME_MAX, GROUP_WEBHOOK_TARGET_MAX, groupWebhookUrl, pickableTargets, type GroupWebhook, type WebhookMember } from '../../lib/groupWebhooks'
+import { GROUP_WEBHOOK_NAME_MAX, GROUP_WEBHOOK_TARGET_MAX, groupWebhookUrl, pickableTargets, type GroupWebhook, type WebhookMember } from '../../lib/groups/groupWebhooks'
 import type { GroupWebhooksState } from './useGroupWebhooks'
 
 // #3934 群管理 → 外部通知 → Webhook:列表一页、每个 Webhook 一页(设计 gugu-dev#1529 的界面稿)。
@@ -42,7 +42,6 @@ const offTagStyle: CSSProperties = { fontWeight: 400 }
 const rowNameTextStyle: CSSProperties = { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }
 const emptyTitleStyle: CSSProperties = { ...settingsRowTitleStyle, margin: '12px 0 6px' }
 const createTargetsLabelStyle: CSSProperties = { ...settingsRowTitleStyle, marginTop: 8 }
-const dialogPopupClass = 'pointer-events-auto flex w-full max-w-[440px] flex-col overflow-hidden rounded-[var(--radius-dialog)] border border-[var(--border)] bg-[var(--card)] text-[length:var(--font-body)] text-[var(--text-primary)] shadow-[var(--shadow-dialog)] outline-none'
 
 const when = (iso: string | null) => (iso ? formatCalendarDay(iso, { withTime: true }) : null)
 
@@ -265,6 +264,7 @@ function WebhookDialog({ testId, title, description, body, actions, onClose }: {
   actions: ReactNode
   onClose: () => void
 }) {
+  const { t } = useTranslation('messaging')
   const layerStyle = { zIndex: useUiPopupZIndex('var(--z-modal)') }
   useBackLayer(onClose, true)
   return (
@@ -272,14 +272,16 @@ function WebhookDialog({ testId, title, description, body, actions, onClose }: {
       <Dialog.Portal>
         <Dialog.Backdrop forceRender style={layerStyle} className="fixed inset-0 bg-[var(--bg-overlay-soft)]" />
         <Dialog.Viewport style={layerStyle} className="pointer-events-none fixed inset-0 flex items-center justify-center p-6">
-          <Dialog.Popup data-testid={testId} className={dialogPopupClass}>
+          <Dialog.Surface data-testid={testId} className="max-w-[440px]">
             <div className="flex flex-col gap-3 p-6">
-              <Dialog.Title className="text-[length:var(--font-title)] font-medium">{title}</Dialog.Title>
+              <Dialog.Header closeLabel={t('common.close')} className="items-start p-0">
+                <Dialog.Title className="text-[length:var(--font-title)] font-medium">{title}</Dialog.Title>
+              </Dialog.Header>
               <Dialog.Description className="leading-relaxed text-[var(--text-secondary)]">{description}</Dialog.Description>
               {body}
             </div>
             <div className="flex justify-end gap-2 px-6 pb-6">{actions}</div>
-          </Dialog.Popup>
+          </Dialog.Surface>
         </Dialog.Viewport>
       </Dialog.Portal>
     </Dialog.Root>

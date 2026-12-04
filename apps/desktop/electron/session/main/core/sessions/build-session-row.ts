@@ -26,7 +26,7 @@ export function assertNoDeliveryEnvelopeInPersistedText(value: string | undefine
   }
 }
 
-export type BuildSessionRowInput = {
+type BuildSessionRowInput = {
   id: string;
   projectId: string;
   /** 这条会话在哪个工作区里干活。 */
@@ -59,7 +59,7 @@ export type BuildSessionRowInput = {
   taskChatId?: string;
   /** #2599 the group it was created in and joins at its identity's first mint: where it lives. */
   birthGroup?: BirthGroup;
-  /** Required: the task's one name until it is bound to an identity (task-name.ts). ❌ Never derived from the first prompt. */
+  /** Required: the task's one name until it is bound to an identity (session-name.ts). ❌ Never derived from the first prompt. */
   agentDisplayName: string;
   parentSessionId?: string | null;
   /** 父会话在别的机器上(config `parentRemote`);与 parentConversationId 一起由 `storedParent` 给出。 */
@@ -104,7 +104,7 @@ function providerSessionIdAtBirth(input: BuildSessionRowInput): string | null {
  */
 export function buildSessionRow(input: BuildSessionRowInput): SessionInsert {
   const initialPrompt = input.initialPrompt?.trim();
-  const initialQueue = input.initialQueue?.filter((prompt) => prompt.text.trim() || prompt.files?.length);
+  const initialQueue = input.initialQueue?.filter((prompt) => prompt.text.trim());
   const agentDisplayName = input.agentDisplayName.trim();
   if (!agentDisplayName) throw new Error(`Session ${input.id} cannot be created without a name`);
 
@@ -129,55 +129,7 @@ export function buildSessionRow(input: BuildSessionRowInput): SessionInsert {
     );
   }
 
-  const config: SessionConfig =
-    input.runtime === 'acp'
-      ? {
-          version: '1',
-          type: 'acp',
-          permissionMode: input.permissionMode,
-          ...(input.model && { model: input.model }),
-          ...(input.effort && { effort: input.effort }),
-          ...(input.fastMode !== undefined && { fastMode: input.fastMode }),
-          ...(input.contextChoice && { contextChoice: input.contextChoice }),
-          ...(input.libraryMcp?.length && { libraryMcp: [...input.libraryMcp] }),
-          ...(initialQueue?.length && { initialQueue }),
-          ...(firstUtterance && { firstUtterance }),
-          ...(input.startupOrigin && { startupOrigin: input.startupOrigin }),
-          ...(input.initialMessageId && { initialMessageId: input.initialMessageId }),
-          ...(input.taskChatId && { taskChatId: input.taskChatId }),
-          ...birthGroupConfig(input.birthGroup),
-          agentDisplayName,
-          ...(input.spawnedByRemote && { spawnedByRemote: input.spawnedByRemote }),
-          ...(input.parentRemote && { parentRemote: input.parentRemote }),
-          // spec session-fork-share:ACP 分叉把「分叉自谁」和「要分叉哪条 provider 会话」
-          // 一起落进 config —— 后者是首启时走 `session/fork` 的输入,拿回独立新 id 才算分叉成功。
-          ...(input.origin?.kind === 'fork' && {
-            forkedFrom: input.origin.forkedFrom,
-            ...(input.forkFromProviderSessionId && {
-              forkFromProviderSessionId: input.forkFromProviderSessionId,
-            }),
-          }),
-        }
-      : {
-          version: '1',
-          type: 'pty',
-          permissionMode: input.permissionMode,
-          ...(input.model && { model: input.model }),
-          ...(input.effort && { effort: input.effort }),
-          ...(input.fastMode !== undefined && { fastMode: input.fastMode }),
-          ...(input.contextChoice && { contextChoice: input.contextChoice }),
-          ...(input.libraryMcp?.length && { libraryMcp: [...input.libraryMcp] }),
-          ...(initialPrompt && { initialPrompt }),
-          ...(firstUtterance && { firstUtterance }),
-          ...(input.startupOrigin && { startupOrigin: input.startupOrigin }),
-          ...(input.initialMessageId && { initialMessageId: input.initialMessageId }),
-          ...(input.taskChatId && { taskChatId: input.taskChatId }),
-          ...birthGroupConfig(input.birthGroup),
-          agentDisplayName,
-          ...(input.spawnedByRemote && { spawnedByRemote: input.spawnedByRemote }),
-          ...(input.parentRemote && { parentRemote: input.parentRemote }),
-          ...(input.origin?.kind === 'fork' && { forkedFrom: input.origin.forkedFrom }),
-        };
+  const config = configAtBirth(input, { initialQueue, initialPrompt, firstUtterance, agentDisplayName });
 
   return {
     id: input.id,
@@ -197,6 +149,44 @@ export function buildSessionRow(input: BuildSessionRowInput): SessionInsert {
     spawnedByExtensionId: input.spawnedByExtensionId ?? null,
     lastInteractedAt: new Date().toISOString(),
   };
+}
+
+function configAtBirth(
+  input: BuildSessionRowInput,
+  { initialPrompt, initialQueue, firstUtterance, agentDisplayName }: Pick<BuildSessionRowInput,
+    'initialPrompt' | 'initialQueue' | 'agentDisplayName'> & { firstUtterance?: string },
+): SessionConfig {
+  const opening = input.runtime === 'acp'
+    ? (initialQueue?.length ? { initialQueue } : {})
+    : (initialPrompt ? { initialPrompt } : {});
+  return {
+    version: '1',
+    type: input.runtime,
+    permissionMode: input.permissionMode,
+    ...(input.model && { model: input.model }),
+    ...(input.effort && { effort: input.effort }),
+    ...(input.fastMode !== undefined && { fastMode: input.fastMode }),
+    ...(input.contextChoice && { contextChoice: input.contextChoice }),
+    ...(input.libraryMcp?.length && { libraryMcp: [...input.libraryMcp] }),
+    ...opening,
+    ...(firstUtterance && { firstUtterance }),
+    ...(input.startupOrigin && { startupOrigin: input.startupOrigin }),
+    ...(input.initialMessageId && { initialMessageId: input.initialMessageId }),
+    ...(input.taskChatId && { taskChatId: input.taskChatId }),
+    ...birthGroupConfig(input.birthGroup),
+    agentDisplayName,
+    ...(input.spawnedByRemote && { spawnedByRemote: input.spawnedByRemote }),
+    ...(input.parentRemote && { parentRemote: input.parentRemote }),
+    ...forkConfigAtBirth(input),
+  };
+}
+
+// spec session-fork-share: ACP records both its parent and the provider session to fork. The first start uses session/fork to get an independent ID.
+function forkConfigAtBirth(input: BuildSessionRowInput) {
+  if (input.origin?.kind !== 'fork') return {};
+  // ACP needs the source provider ID at lazy startup. PTY uses it before the row reaches startup.
+  const source = input.runtime === 'acp' ? input.forkFromProviderSessionId : undefined;
+  return { forkedFrom: input.origin.forkedFrom, ...(source && { forkFromProviderSessionId: source }) };
 }
 
 /**

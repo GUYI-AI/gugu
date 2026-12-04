@@ -31,7 +31,7 @@ export type WebviewPreferences = {
   disableHtmlFullscreenWindowResize?: boolean;
 };
 
-export type BrowserPageMountValidation =
+type BrowserPageMountValidation =
   | { ok: true; partition: string; url: string }
   | { ok: false; reason: 'missing-partition' | 'unregistered-partition' | 'unsupported-url' };
 

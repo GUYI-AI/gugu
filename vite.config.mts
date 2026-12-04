@@ -75,12 +75,12 @@ const obfuscateRenderer = parseObfuscateFlag(process.env.GUGU_OBFUSCATE_RENDERER
 // Electron 那条路一律走主进程,按 process.platform 现算地址 —— 见 updateFeeds.ts。
 // 所以这里烘的是 android:web 构建就是手机端那份产物。
 // 单点仍在 apps/desktop/electron/updateFeeds.json,与 electron 侧读同一个值,改域名不会漂。
-const changelogUrl = new URL(
-  'help/release-notes/android/changelog.json',
-  JSON.parse(
-    readFileSync(fileURLToPath(new URL('./apps/desktop/electron/updateFeeds.json', import.meta.url)), 'utf-8'),
-  ).site as string,
-).toString()
+const updateFeeds = JSON.parse(
+  readFileSync(fileURLToPath(new URL('./apps/desktop/electron/updateFeeds.json', import.meta.url)), 'utf-8'),
+) as { site: string; market: string }
+const changelogUrl = new URL('help/release-notes/android/changelog.json', updateFeeds.site).toString()
+// The App market's base URL for the page (phoneApps.ts), baked from the same file so the renderer never imports it.
+const marketUrl = updateFeeds.market
 const buildTestNotes = process.env.GUGU_TEST_NOTES ?? ''
 
 // @@@env-registry (#2782) - 必须在下面读 process.env 之前跑：GUGU_DB_TARGET 选中的那套整体写进
@@ -150,6 +150,7 @@ const sessionMainVite: ElectronOptions['vite'] = {
   },
   define: {
     ...bakedSupabaseDefine,
+    __GUGU_MARKET_URL__: JSON.stringify(marketUrl),
     __GUGU_TIER__: JSON.stringify(guguTier),
     __GUGU_BUILD_DISTRIBUTION__: JSON.stringify(guguBuildDistribution),
     __GUGU_ERROR_REPORTING_ENDPOINT__: JSON.stringify(process.env.GUGU_ERROR_REPORTING_ENDPOINT ?? ''),
@@ -598,6 +599,7 @@ export default defineConfig(({ command }) => ({
   // Electron sub-builds write here while the renderer server is live. Generated output must not
   // feed back into the renderer watcher; source changes are already handled by the Electron plugin.
   server: {
+    headers: isElectronTarget ? { 'Document-Policy': 'include-js-call-stacks-in-crash-reports' } : undefined,
     watch: { ignored: ['**/dist-electron/**', '**/.ci-cache/**'] },
   },
   optimizeDeps: {
@@ -674,7 +676,7 @@ export default defineConfig(({ command }) => ({
     },
   },
   // 依赖预构建缓存**按目标分开**。默认是 node_modules/.vite,electron 与 web 两个目标会共用它 ——
-  // 而两者的 define(__GUGU_TARGET__ 等)与插件集并不相同,同时跑两个 dev server 时后启动的那个
+  // 而两者的 define(__GUGU_SESSION_HOST_DEV__ 等)与插件集并不相同,同时跑两个 dev server 时后启动的那个
   // 会把前一个的预构建产物覆盖掉。症状不是报错,是渲染层抛
   // `Invalid hook call` / `useSyncExternalStore of null` —— 一副「装了两份 React」的面孔,
   // 会让人去查依赖树,而真因在这里。
@@ -685,12 +687,11 @@ export default defineConfig(({ command }) => ({
     __GUGU_TIER__: JSON.stringify(guguTier),
     __APP_VERSION__: JSON.stringify(appVersion),
     __GUGU_CHANGELOG_URL__: JSON.stringify(changelogUrl),
+    __GUGU_MARKET_URL__: JSON.stringify(marketUrl),
     __GUGU_BUILD_TAG__: JSON.stringify(buildTag),
     __GUGU_TEST_NOTES__: JSON.stringify(buildTestNotes),
     // #7199 云电脑管家的地址:开发实例用它指到本机假服务 / 隧道;不设 = 这套库的 /functions/v1/cloud-computer。
     __GUGU_CLOUD_COMPUTER_URL__: JSON.stringify(process.env.GUGU_CLOUD_COMPUTER_URL ?? ''),
-    // @@@web-target-gate - renderer-wide target constant; lib/target.ts is the sole reader.
-    __GUGU_TARGET__: JSON.stringify(guguTarget),
     // @@@task-web-host — dev serve 下把无头宿主的地址与 token 直接交给渲染层;生产 web 构建为 null,
     // 浏览器改从地址栏 hash(宿主启动日志打印)取。
     __GUGU_SESSION_HOST_DEV__: JSON.stringify(

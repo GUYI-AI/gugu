@@ -15,7 +15,7 @@ import { cn } from '@renderer/utils/utils';
  * 之后,搜索行那个 `<div>` 量到 8、`新建任务` 那个 `<button>` 量到 0)。#3512 修好的是
  * session-chat-ui 那条**未分层**的 reset,不是这一条。❌ 别再试图把留白搬回行。
  */
-export const sidebarGroupInsetX = 'px-3';
+const sidebarGroupInsetX = 'px-3';
 
 /**
  * 内容列 —— 侧栏里所有可读内容的左缘,list body 之内再让开 8px(合计 20px)。
@@ -109,7 +109,7 @@ export const SidebarContainer = React.forwardRef<
 ));
 SidebarContainer.displayName = 'SidebarContainer';
 
-export const SidebarHeader = React.forwardRef<HTMLDivElement, React.HTMLAttributes<HTMLDivElement>>(
+const SidebarHeader = React.forwardRef<HTMLDivElement, React.HTMLAttributes<HTMLDivElement>>(
   ({ className, ...props }, ref) => (
     <div ref={ref} className={cn('flex flex-col gap-1 border-b-0', className)} {...props} />
   )
@@ -143,7 +143,7 @@ export const SidebarMenu = React.forwardRef<HTMLDivElement, React.HTMLAttributes
 );
 SidebarMenu.displayName = 'SidebarMenu';
 
-export const SidebarItemMiniButton = React.forwardRef<
+const SidebarItemMiniButton = React.forwardRef<
   HTMLButtonElement,
   React.ButtonHTMLAttributes<HTMLButtonElement>
 >(({ className, ...props }, ref) => (

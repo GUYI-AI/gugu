@@ -5,7 +5,7 @@ import { pluginRegistry } from '@gugu/session-plugins/agents'
 import { materializeModelCapability, providerDeliversModelViaConfigFile } from '../capability-bundle'
 import type { SessionpagePlatformModel } from './sessionpage-platform-model'
 
-/** A custom provider uses the harness's model writer, without a platform billing lease. */
+// A custom provider uses the harness's writer without a platform billing lease.
 export function connectionModelLaunch(input: {
   providerId: string
   surface: 'cui' | 'tui'
@@ -28,12 +28,10 @@ export function connectionModelLaunch(input: {
   const efforts = (id: string) => customModelEfforts(input.entries?.find((entry) => entry.id === id), plugin?.capabilities.effort)
   const reasoningEfforts = model ? efforts(model) : null
   const nativeCredentials = input.providerId === 'claude' || input.providerId === 'codex' || input.providerId === 'antigravity' || (input.providerId === 'dsh' && !model)
-  let modelCapability: SessionModelCapability | null = null
-  if (!nativeCredentials) {
+  function declareCapability(): SessionModelCapability {
     const writer = plugin?.behavior.sessionBundle?.platformModel
-    if (!plugin || plugin.capabilities.sessionBundle.platform.kind !== 'supported' || !writer) {
+    if (!plugin || plugin.capabilities.sessionBundle.platform.kind !== 'supported' || !writer)
       throw new Error(`${input.providerId}: custom models need this harness's model writer`)
-    }
     const declared = writer.declare({
       explicitModel: model, requestedEffort: platformArmedEffort(input.effort, reasoningEfforts, reasoningEfforts) ?? undefined, envOverride: () => undefined,
       platformProvider: { baseUrl: input.endpoint, apiKey: input.apiKey }, platformAccess: null,
@@ -41,7 +39,7 @@ export function connectionModelLaunch(input: {
       contextWindow: input.capabilities?.contextWindow, callableRoutes: {},
       protocolEnv: () => { throw new Error(`${input.providerId}: a custom model has no platform protocol environment`) },
     })
-    modelCapability = {
+    return {
       ...declared, providerName: input.name,
       ...(input.connectionId ? { customModels: { connectionId: input.connectionId, routeId: input.routeId, entries: input.entries ?? [], piProviders: input.piProviders } } : {}),
       ...(input.protocol === 'openai-responses' || input.protocol === 'openai-chat-completions' ? { wireProtocol: input.protocol } : {}),
@@ -50,15 +48,14 @@ export function connectionModelLaunch(input: {
         : {}),
     }
   }
-  // Claude/Codex native credentials and Antigravity's gateway are delivered by the run context.
-  // Claude emits its loopback address and local token in the native run context.
+  const modelCapability = nativeCredentials ? null : declareCapability()
+  // The run context supplies native credentials and the Antigravity gateway.
   const viaFile = providerDeliversModelViaConfigFile(input.providerId, input.surface === 'tui' ? 'tui' : 'acp')
   const loaded = modelCapability && !viaFile ? materializeModelCapability(modelCapability) : {}
   if (loaded.settingsOverride) throw new Error(`${input.providerId}: a custom model cannot ride a session settings document`)
-  const spawnEnv = Object.fromEntries(Object.entries(loaded.spawnEnv ?? {}).filter((entry): entry is [string, string] => entry[1] !== undefined))
   return {
     accessSessionId: null, expiresAt: null, env: {}, model: null,
-    spawnEnv, clientArgs: [], adapterArgs: input.surface === 'tui' ? [] : [...(loaded.extraArgs ?? [])],
+    spawnEnv: { ...loaded.spawnEnv }, clientArgs: [], adapterArgs: input.surface === 'tui' ? [] : [...(loaded.extraArgs ?? [])],
     settingsDocumentPath: null,
     platformProvider: modelCapability?.platformProvider ?? null,
     contextWindow: input.capabilities?.contextWindow ?? null, reasoningEfforts,

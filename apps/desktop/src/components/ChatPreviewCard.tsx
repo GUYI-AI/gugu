@@ -8,14 +8,14 @@ import { useChatStore } from '../store/chatContext'
 import { ChatLineScope } from '../store/chatLineScope'
 import { useMessageMemberProfiles } from '../hooks/useMessageMemberProfiles'
 import { topicsBySourceMessage, topicsOfChat, topicsSourceChatId } from '../hooks/useTopics'
-import { useTaskChatRows } from './assistant/useTaskChatRows'
+import { useChatRows } from './chat/chatRows'
 import { MessageList } from './chat/MessageList'
 import { MessageLoadFailure } from './chat/MessageLoadFailure'
 import { readOnlyRowProps } from './chat/readOnlyRowProps'
 import { useMessageListViewport } from './chat/useMessageListViewport'
 import { useToast } from './toastContext'
 import { RowHoverCard } from './ui/RowHoverCard'
-import type { RowHoverCardController } from './ui/rowHoverCardController'
+import type { ChatPreviewCardProps } from './preview-view-ports'
 
 const NO_STATUSES: Record<string, AgentDisplayStatus> = {}
 const none = () => undefined
@@ -25,13 +25,7 @@ const none = () => undefined
  * The line is observed passively: it shows what this device holds and reads like an opening only when it holds nothing.
  * The row or link it opens from already names the chat. The surface and its timing are the row hover card's.
  */
-export function ChatPreviewCard({ card, rowKey, anchor, chat, side }: {
-  card: RowHoverCardController
-  rowKey: string
-  anchor: () => Element | null
-  chat: ChatItem
-  side?: 'top' | 'right' | 'bottom' | 'left'
-}) {
+export function ChatPreviewCard({ card, rowKey, anchor, chat, side }: ChatPreviewCardProps) {
   const { t } = useTranslation('messaging')
   return (
     <RowHoverCard card={card} rowKey={rowKey} anchor={anchor} side={side} label={t('chatPreview.dialog', { name: chat.name })}
@@ -52,7 +46,7 @@ function ChatPreviewList({ chat }: { chat: ChatItem }) {
   const { toast } = useToast()
   const line = useChatStore('identitiesById', 'messages', 'messageWindow', 'loadingMessages', 'messagesError', 'refreshMessages', 'unreadEntry',
     'setFollowingTail', 'loadMessageAnchor', 'loadOlderMessages', 'loadNewerMessages', 'returnToLatestMessages')
-  const { rows, listedMessages, threeParty } = useTaskChatRows(line.messages, user?.id, chat.peer_user_id, true)
+  const { rows, listedMessages } = useChatRows(line.messages)
   const listRef = useRef<FlowListHandle | null>(null)
   const isAtBottomRef = useRef(true)
   const flashTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
@@ -64,8 +58,8 @@ function ChatPreviewList({ chat }: { chat: ChatItem }) {
   const source = topicsSourceChatId(chat)
   const topics = source ? topicsOfChat.peekValue(source) : undefined
   const topicAnchors = useMemo(() => topics && topicsBySourceMessage(topics), [topics])
-  const rowProps = useMemo(() => readOnlyRowProps({ rows, messages: listedMessages, isGroupChat: isRoomChat(chat.kind), threeParty, memberProfiles, topicAnchors }),
-    [chat.kind, listedMessages, memberProfiles, rows, threeParty, topicAnchors])
+  const rowProps = useMemo(() => readOnlyRowProps({ rows, messages: listedMessages, isGroupChat: isRoomChat(chat.kind), memberProfiles, topicAnchors }),
+    [chat.kind, listedMessages, memberProfiles, rows, topicAnchors])
   if (line.messagesError && rows.length === 0) return <MessageLoadFailure error={line.messagesError} inline={false} onRetry={() => line.refreshMessages(chat.id)} />
   if (rows.length === 0) return <p className="px-4 py-3 text-[length:var(--font-caption)] text-[var(--text-secondary)]">{t(line.loadingMessages ? 'chatPreview.loading' : 'chatPreview.empty')}</p>
   return <MessageList readOnly rows={rows} rowProps={rowProps} resetKey={resetKey} listRef={listRef} scrollerRef={viewport.setScrollerRef}

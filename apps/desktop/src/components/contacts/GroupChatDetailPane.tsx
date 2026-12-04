@@ -21,7 +21,6 @@ import { Unknown } from '../ui/Unknown'
 import { PaneBackButton } from './ContactDetail'
 import { ContactGroupAvatar } from './ContactSearch'
 import { GroupInviteRow } from './GroupInvite'
-import { useGroupProject } from './groupRowFacts'
 import { ct, detailCaptionClass, detailPlaceholderClass, nameClampClass, profileBodyClass, profileCardStyles as card } from './contactsPanelStyles'
 import { ProfileCardAction } from './ProfileCardAction'
 
@@ -54,14 +53,11 @@ export function GroupChatDetailPane({
 }
 
 function GroupDetail({ group, mobile, onBack, onOpenGroupChat }: { group: ContactGroupChat; mobile: boolean; onBack?: () => void; onOpenGroupChat?: (group: ContactGroupChat) => void }) {
-  const { t } = useTranslation('messaging')
-  const { devices } = useDevicesStore()
-  const bound = useGroupProject(group.id)
   // The chat's roster replica (the IM library's copy first, the same write path): ❌ a loader of its own (open-flicker CH22).
   const roster = useReplica(groupRoster, [group.id, 'group'])
   const members: RosterMember[] | null = roster.state === 'value' ? [...roster.value.humans, ...roster.value.agents] : null
   const visible = members ? members.slice(0, VISIBLE_MEMBERS) : []
-  const folderMachine = bound ? agentLocationText(resolveAgentLocation(bound.device.device_id, devices), t) : null
+
 
   return (
     <Pane paneRole="detail" mobile={mobile}>
@@ -81,18 +77,12 @@ function GroupDetail({ group, mobile, onBack, onOpenGroupChat }: { group: Contac
             <ContactGroupAvatar group={group} size={96} />
             <div className={card.name}><span className={nameClampClass} title={groupDisplayName(group)}>{groupDisplayName(group)}</span></div>
             <div className={card.statusBase}>
-              {[bound ? ct('groupDetail.projectGroup') : null, ct('groupDetail.memberCount', { count: group.member_count })].filter(Boolean).join(' · ')}
+              {ct('groupDetail.memberCount', { count: group.member_count })}
             </div>
             {chatPublicId(group) ? (
               <div className={card.guguNumber}>
                 <span className={card.guguNumberLabel}>{ct('groupDetail.number')}</span>
                 <CopyValue value={chatPublicId(group)!} message={ct('groupDetail.copiedNumber')} />
-              </div>
-            ) : null}
-            {bound ? (
-              <div className={cn(card.guguNumber, 'max-w-full')}>
-                <span className={cn(card.guguNumberLabel, 'shrink-0')}>{ct('groupDetail.folder')}</span>
-                <span className="min-w-0 truncate">{[folderMachine, bound.project.rootPath].filter(Boolean).join(' · ')}</span>
               </div>
             ) : null}
             <div className={cn(card.actions, 'flex-wrap justify-center')}>

@@ -38,8 +38,8 @@ export const SessionMachineStatus = observer(function SessionMachineStatus() {
     const reason = device.sshLink ?? (connection === 'connected' ? 'connected' : connection === 'connecting' ? 'checking'
       : connection === 'reconnecting' ? 'unreachable' : connection === 'sign-in' || device.signInExpiredAt !== undefined ? 'notSignedIn'
       : connection === 'update-failed' ? 'updateFailed' : connection === 'outdated' || connection === 'updating' ? connection : 'offline');
-    const lastSync = connection === 'connected' ? undefined : remoteHostsStore.hosts.get(deviceId)?.lastTaskListAt;
-    return <TaskDeviceRecovery key={deviceId} sessionId={sessionId} deviceId={deviceId} name={device.label} state={reason}
+    const lastSync = connection === 'connected' ? undefined : remoteHostsStore.hosts.get(deviceId)?.lastSessionListAt;
+    return <SessionDeviceRecovery key={deviceId} sessionId={sessionId} deviceId={deviceId} name={device.label} state={reason}
       lastSync={lastSync ?? undefined} version={device.version} />;
   }
   const word = connection === 'updating' ? translate('machinePicker.updating') : undefined;
@@ -48,7 +48,7 @@ export const SessionMachineStatus = observer(function SessionMachineStatus() {
 
 const STATE_WORD_KEY = { online: 'connection.online', connecting: 'connection.connecting', device_offline: 'connection.deviceOffline' } as const;
 
-function TaskDeviceRecovery({ sessionId, ...props }: Omit<DeviceRecoveryProps, 'onDone'> & { sessionId: string }) {
+function SessionDeviceRecovery({ sessionId, ...props }: Omit<DeviceRecoveryProps, 'onDone'> & { sessionId: string }) {
   const ref = useRef<HTMLSpanElement>(null);
   const [open, setOpen] = useState(false);
   const [portal, setPortal] = useState<HTMLElement | null>(null);
@@ -62,8 +62,8 @@ function TaskDeviceRecovery({ sessionId, ...props }: Omit<DeviceRecoveryProps, '
     const element = ref.current;
     if (!element) return null;
     const block = element.closest('[data-screen-block]');
-    const sameTask = `[data-session-chat-session-id="${CSS.escape(sessionId)}"] [data-testid="prompt-editor"]`;
-    return (block ?? element.ownerDocument).querySelector<HTMLElement>(sameTask)
+    const sameSession = `[data-session-chat-session-id="${CSS.escape(sessionId)}"] [data-testid="prompt-editor"]`;
+    return (block ?? element.ownerDocument).querySelector<HTMLElement>(sameSession)
       ?? block?.querySelector<HTMLElement>('[data-region="composer"] [data-testid="prompt-editor"]') ?? null;
   }
   return <span ref={ref} data-slot="session-machine-status" data-compact={compact ? '' : undefined}
@@ -78,9 +78,7 @@ function TaskDeviceRecovery({ sessionId, ...props }: Omit<DeviceRecoveryProps, '
         const selection = doc.getSelection();
         const range = selection?.rangeCount ? selection.getRangeAt(0) : null;
         caret.current = range && composer()?.contains(range.commonAncestorContainer) ? range.cloneRange() : null;
-      } else {
-        returnToDraft.current = details.reason === 'escape-key' || details.reason === 'close-press';
-      }
+      } else returnToDraft.current = details.reason === 'escape-key' || details.reason === 'close-press';
       setOpen(next);
     }}>
       <Popover.Trigger className="gg-recovery-trigger" aria-label={props.name + ' · ' + t(`devices.recovery.${props.state}.status`)}>
@@ -91,7 +89,7 @@ function TaskDeviceRecovery({ sessionId, ...props }: Omit<DeviceRecoveryProps, '
           if (!returnToDraft.current) return true;
           const editor = composer();
           const range = caret.current;
-          if (editor && range && editor.contains(range.commonAncestorContainer)) {
+          if (range && editor?.contains(range.commonAncestorContainer)) {
             const selection = editor.ownerDocument.getSelection();
             selection?.removeAllRanges();
             selection?.addRange(range);
@@ -100,7 +98,7 @@ function TaskDeviceRecovery({ sessionId, ...props }: Omit<DeviceRecoveryProps, '
         }}>
           <header><Popover.Title>{props.name}</Popover.Title><Popover.Close render={<IconButton size="sm" aria-label={t('devices.recovery.dismiss')}><X size={14} /></IconButton>} /></header>
           <Suspense fallback={<span role="status">{t('devices.recovery.busy')}</span>}>
-            <DeviceRecoveryPanel key={props.state} {...props} inTask onDone={() => {
+            <DeviceRecoveryPanel key={props.state} {...props} inSession onDone={() => {
               returnToDraft.current = true;
               setOpen(false);
             }} />

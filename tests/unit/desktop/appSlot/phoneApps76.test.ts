@@ -4,7 +4,7 @@ import JSZip from 'jszip'
 import { createHash } from 'node:crypto'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { appOrigin, gateOrigin } from '../../../../apps/desktop/src/components/appSlot/appOrigin'
-import { extensionContentSecurityPolicy } from '../../../../apps/desktop/src/session/shared/extensions/app-csp'
+import { appContentSecurityPolicy } from '../../../../apps/desktop/src/session/shared/extensions/app-csp'
 import { APP_RUNTIME_FORGET_PAGE, APP_RUNTIME_GATE_PAGE, appRuntimeScriptTag, RUNTIME_SCRIPT_TAG } from '../../../../apps/desktop/src/session/shared/extensions/app-runtime-protocol'
 import { fileIconKey } from '../../../../apps/desktop/src/session/shared/extensions/app-icon'
 import { messageForUser } from '../../../../apps/desktop/src/lib/userFacingError'
@@ -141,12 +141,12 @@ vi.mock('../../../../apps/desktop/src/lib/identityReadAdapter', () => ({
   readDisplayIdentities: async (ids: string[]) =>
     ids.map((id) => ({ id, type: 'human', owner_user_id: null, display_name: id.startsWith('1111') ? 'Alice' : 'Mallory' })),
 }))
-vi.mock('../../../../apps/desktop/src/session/renderer/features/extensions/installed-extensions', () => ({
+vi.mock('../../../../apps/desktop/src/session/renderer/features/apps/installed-apps', () => ({
   PHONE_HOST: 'phone',
-  installedExtensions: { set: (_args: [string], list: (typeof shell.lists)[number]) => shell.lists.push(list) },
+  installedApps: { set: (_args: [string], list: (typeof shell.lists)[number]) => shell.lists.push(list) },
   marketUpdates: { refresh: async (host: string) => { shell.marketAsked.push(host) } },
 }))
-vi.mock('../../../../apps/desktop/src/session/renderer/features/extensions/install-consent', () => ({
+vi.mock('../../../../apps/desktop/src/session/renderer/features/apps/install-consent', () => ({
   installConsentPrompt: (request: (typeof shell.asked)[number]) => request,
   askInShell: async (prompt: (typeof shell.asked)[number]) => {
     shell.asked.push(prompt)
@@ -180,7 +180,6 @@ async function publish(id: string, version: string, uploader = ALICE_UPLOADER, c
       id: messageId,
       content: `[附件] ${id}-${version}.guguext (application/vnd.gugu.extension+zip)\n[Size] 9\n[Kind] file`,
       file_item_id: `item-${messageId}`,
-      file_version: 1,
       file_blob_id: null,
       sender_user_id: uploader,
     },
@@ -256,7 +255,7 @@ describe('U3 the phone App store: install, update, uninstall, re-tag', () => {
     // After the doctype, before the App's own script (injectAppRuntime).
     expect(text('vote@1.0.0', 'index.html')).toBe(`<!doctype html>${appRuntimeScriptTag(EXTENSION_API_VERSION)}<title>1.0.0</title><script src="app.js"></script>`)
     expect(text('vote@1.0.0', 'app.js')).toBe("document.title = '1.0.0'")
-    expect(index().serve.vote).toEqual({ root: 'file:vote@1.0.0', csp: extensionContentSecurityPolicy(`${SHELL} ${gateOrigin('vote')}`, []) })
+    expect(index().serve.vote).toEqual({ root: 'file:vote@1.0.0', csp: appContentSecurityPolicy(`${SHELL} ${gateOrigin('vote')}`, []) })
     // The one store the card, the group's panel and 「用 X 打开」 read on both platforms.
     expect(lastList().extensions.map((app) => app.id)).toEqual(['workspace', 'vote'])
     expect(lastList().origins).toEqual({ workspace: 'preinstalled', vote: 'attachment' })
@@ -479,7 +478,7 @@ describe('the phone re-encodes file icons beside the tab icons (owner 10-17)', (
     zip.file('md.png', 'vote-md')
     const url = `https://cdn.example.test/${ALICE_UPLOADER}/vote-1.0.0.guguext`
     shell.packages.set(url, await zip.generateAsync({ type: 'uint8array' }))
-    const row = { id: 'm-icons', content: '[附件] vote-1.0.0.guguext (application/vnd.gugu.extension+zip)\n[Size] 9\n[Kind] file', file_item_id: 'item-m-icons', file_version: 1, file_blob_id: null, sender_user_id: ALICE_UPLOADER }
+    const row = { id: 'm-icons', content: '[附件] vote-1.0.0.guguext (application/vnd.gugu.extension+zip)\n[Size] 9\n[Kind] file', file_item_id: 'item-m-icons', file_blob_id: null, sender_user_id: ALICE_UPLOADER }
     cards.set('m-icons', { url, row })
     expect(await apps.installAttachment({ messageId: 'm-icons' })).toMatchObject({ success: true })
     expect((lastList() as unknown as { icons: Record<string, string> }).icons).toEqual({
@@ -502,7 +501,7 @@ describe('the phone draws a tab without an icon of its own with its App\'s (owne
     zip.file('app.png', 'vote-app')
     const url = `https://cdn.example.test/${ALICE_UPLOADER}/vote-1.0.0.guguext`
     shell.packages.set(url, await zip.generateAsync({ type: 'uint8array' }))
-    const row = { id: 'm-app-icon', content: '[附件] vote-1.0.0.guguext (application/vnd.gugu.extension+zip)\n[Size] 9\n[Kind] file', file_item_id: 'item-m-app-icon', file_version: 1, file_blob_id: null, sender_user_id: ALICE_UPLOADER }
+    const row = { id: 'm-app-icon', content: '[附件] vote-1.0.0.guguext (application/vnd.gugu.extension+zip)\n[Size] 9\n[Kind] file', file_item_id: 'item-m-app-icon', file_blob_id: null, sender_user_id: ALICE_UPLOADER }
     cards.set('m-app-icon', { url, row })
     expect(await apps.installAttachment({ messageId: 'm-app-icon' })).toMatchObject({ success: true })
     expect((lastList() as unknown as { icons: Record<string, string> }).icons).toEqual({ 'vote.main': 'png:vote-app' })
@@ -529,7 +528,7 @@ describe('the phone re-encodes each App\'s own icon for the lists that open an A
     zip.file('app.png', 'vote-app')
     const url = `https://cdn.example.test/${ALICE_UPLOADER}/vote-1.0.0.guguext`
     shell.packages.set(url, await zip.generateAsync({ type: 'uint8array' }))
-    const row = { id: 'm-own-icon', content: '[附件] vote-1.0.0.guguext (application/vnd.gugu.extension+zip)\n[Size] 9\n[Kind] file', file_item_id: 'item-m-own-icon', file_version: 1, file_blob_id: null, sender_user_id: ALICE_UPLOADER }
+    const row = { id: 'm-own-icon', content: '[附件] vote-1.0.0.guguext (application/vnd.gugu.extension+zip)\n[Size] 9\n[Kind] file', file_item_id: 'item-m-own-icon', file_blob_id: null, sender_user_id: ALICE_UPLOADER }
     cards.set('m-own-icon', { url, row })
     expect(await apps.installAttachment({ messageId: 'm-own-icon' })).toMatchObject({ success: true })
     expect(appIcons()).toEqual({ workspace: 'png:shipped-app', vote: 'png:vote-app' })

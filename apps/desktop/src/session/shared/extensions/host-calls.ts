@@ -18,6 +18,8 @@ const same = (args?: unknown) => args;
 
 export const HOST_CALLS = {
   taskMessage: { verb: 'taskMessage' },
+  // The same verb under the code's word for what it reaches (a session); taskMessage stays for published Apps.
+  sessionMessage: { verb: 'taskMessage' },
   showTaskPages: { verb: 'showTaskPages', pack: () => ({}) },
   'projectionMedia.open': { verb: 'projectionMediaOpen' },
   'projectionMedia.answer': { verb: 'projectionMediaAnswer' },
@@ -70,53 +72,15 @@ export const HOST_CALLS = {
   // #1925 (41, `chat:surface`): the conversation drawn beside this page — shown or not, the panel collapsed or not.
   'bindings.surface': { verb: 'bindingsSurface', pack: (name: string) => ({ name }) },
   'bindings.setPanel': { verb: 'bindingsSurfacePanel', pack: (name: string, options?: Record<string, unknown>) => ({ ...options, name }) },
-  // #1927 (42, `chat:resources` / `chat:resources:write`): the bound conversation's agent's resources, named by the binding, a
-  // domain and a key; `onResourcesChanged` rides on `watch` and `onBindingResources` (create-gugu.ts).
-  'bindings.resources': { verb: 'bindingsResources', pack: (name: string, domain: string) => ({ name, domain }) },
-  'bindings.resource': { verb: 'bindingsResource', pack: (name: string, domain: string, key: string) => ({ name, domain, key }) },
-  'bindings.watch': { verb: 'bindingsWatch', pack: (watchId: string, name: string, on: boolean) => ({ watchId, name, on }) },
-  'bindings.save': { verb: 'bindingsSave', pack: (name: string, change: Record<string, unknown>) => ({ ...change, name }) },
-  'bindings.remove': { verb: 'bindingsRemove', pack: (name: string, change: Record<string, unknown>) => ({ ...change, name }) },
-  // 50 (resources-management.ts): 给助理的资料 and voice notes, as the assistant's own pages manage them.
-  'bindings.upload': { verb: 'bindingsUpload', pack: (name: string, options?: { folder?: string }) => ({ ...(options ?? {}), name }) },
-  'bindings.createFolder': { verb: 'bindingsCreateFolder', pack: (name: string, key: string) => ({ name, key }) },
-  'bindings.rename': { verb: 'bindingsRename', pack: (name: string, key: string, to: string) => ({ name, key, to }) },
-  'bindings.removeFolder': { verb: 'bindingsRemoveFolder', pack: (name: string, key: string) => ({ name, key }) },
-  'bindings.transcribeVoiceNote': { verb: 'bindingsTranscribeVoiceNote', pack: (name: string, key: string) => ({ name, key }) },
-  'bindings.removeVoiceNote': { verb: 'bindingsRemoveVoiceNote', pack: (name: string, key: string) => ({ name, key }) },
-  'bindings.exportVoiceNote': { verb: 'bindingsExportVoiceNote', pack: (name: string, key: string) => ({ name, key }) },
   // #1928 (43, `chat:schedules` / `chat:schedules:control`): the bound agent's schedules, named by the binding, never by an agent.
   'bindings.schedules': { verb: 'bindingsSchedules', pack: (name: string) => ({ name }) },
   'bindings.watchSchedules': { verb: 'bindingsSchedulesWatch', pack: (name: string, on: boolean) => ({ name, on }) },
   'bindings.controlSchedule': { verb: 'bindingsScheduleControl', pack: (name: string, change?: Record<string, unknown>) => ({ ...change, name }) },
-  // #1925 (44, `assistant:status` / `assistant:open`): the bound conversation's assistant, named by the binding alone.
-  'assistant.status': { verb: 'assistantStatus', pack: (name: string) => ({ name }) },
-  'assistant.open': { verb: 'assistantOpen', pack: (name: string, screen: string) => ({ name, screen }) },
-  'assistant.advanceSetup': { verb: 'assistantAdvanceSetup', pack: (name: string, next: string) => ({ name, next }) },
-  'assistant.rename': { verb: 'assistantRename', pack: (name: string, text: string) => ({ name, text }) },
-  'assistant.figure': { verb: 'assistantFigure', pack: (name: string, figure: unknown = null) => ({ name, figure }) },
-  'assistant.connect': { verb: 'assistantConnect', pack: (name: string, id: string) => ({ name, id }) },
-  // #1925 (46, `chat:work`): the assistant's work, by the binding's name, and one row's conversation by the handle it came with.
-  'bindings.work': { verb: 'bindingsWork', pack: (name: string) => ({ name }) },
-  'bindings.openWork': { verb: 'bindingsOpenWork', pack: (name: string, handle: string) => ({ name, handle }) },
-  'bindings.closeWork': { verb: 'bindingsCloseWork', pack: (name: string) => ({ name }) },
-  // #1927 (47, `chat:voice-notes:record`): the host's voice-note recorder, named by the binding; `onChanged` rides on `watch`
-  // and `onVoiceNote` (create-gugu.ts).
-  'voiceNote.start': { verb: 'voiceNoteStart', pack: (name: string, options?: Record<string, unknown>) => ({ ...options, name }) },
-  'voiceNote.pause': { verb: 'voiceNotePause', pack: (name: string) => ({ name }) },
-  'voiceNote.resume': { verb: 'voiceNoteResume', pack: (name: string) => ({ name }) },
-  'voiceNote.stop': { verb: 'voiceNoteStop', pack: (name: string) => ({ name }) },
-  'voiceNote.retry': { verb: 'voiceNoteRetry', pack: (name: string, job: string) => ({ name, job }) },
-  'voiceNote.openMicSettings': { verb: 'voiceNoteOpenMicSettings', pack: (name: string) => ({ name }) },
-  'voiceNote.status': { verb: 'voiceNoteStatus', pack: (name: string) => ({ name }) },
-  'voiceNote.watch': { verb: 'voiceNoteWatch', pack: (watchId: string, name: string, on: boolean) => ({ watchId, name, on }) },
   'messages.history': { verb: 'messagesHistory' },
   'messages.search': { verb: 'messagesSearch' },
   // The chats whoever reads is in, and one's members (`chat:read`): `{ chat }` names it.
   'chats.list': { verb: 'chatsList', pack: () => ({}) },
   'chats.members': { verb: 'chatsMembers' },
-  // This computer's projects (`files:read`): each one's folder is a place, `{ project: id }`.
-  'projects.list': { verb: 'projectsList', pack: () => ({}) },
   // `gugu.cloud.*` (31), composed in create-gugu.ts (`on` rides on subscribe + `onCloudHeard`).
   'cloud.read': { verb: 'cloudRead', pack: (name: string, args?: Record<string, unknown>) => ({ name, args }) },
   'cloud.write': { verb: 'cloudWrite', pack: (name: string, args?: Record<string, unknown>) => ({ name, args }) },
@@ -186,16 +150,16 @@ export const HOST_CALLS = {
   'appFiles.watch': { verb: 'filesWatch' },
   'appFiles.replace': { verb: 'filesReplace' },
   'appFiles.canDelete': { verb: 'filesCanDelete' },
-  'appFiles.versions': { verb: 'filesVersions' },
-  'appFiles.readVersion': { verb: 'filesReadVersion' },
+  'appFiles.copy': { verb: 'filesCopy' },
   /** Bytes the caller has, or (no `files`) the person's picker — a page's, inside a gesture. */
   'appFiles.upload': {
     verb: 'filesUpload',
-    pack: (args: { place?: unknown; files?: unknown; sourceMessageIds?: unknown; folder?: unknown }) => ({
+    pack: (args: { place?: unknown; files?: unknown; sourceMessageIds?: unknown; folder?: unknown; readOnly?: unknown }) => ({
       place: args?.place,
       ...(Array.isArray(args?.files) ? { files: args.files } : { pick: true }),
       sourceMessageIds: args?.sourceMessageIds,
       ...(typeof args?.folder === 'string' ? { folder: args.folder } : {}),
+      ...(args?.readOnly === true ? { readOnly: true } : {}),
     }),
   },
   'appFiles.openWith': { verb: 'filesOpenWith' },
@@ -222,26 +186,15 @@ export const HOST_EVENTS = {
   onContextChanged: { event: 'context', pick: (event: Event<'context'>) => [event.context] },
   /** `gugu.bindings.onSurface(fn)` (41): what `bindings.surface` answers, each time it changes. */
   'bindings.onSurface': { event: 'bindingSurface', only: 'page', pick: (event: Event<'bindingSurface'>) => [event.surface] },
-  /** `gugu.bindings.onWorkChanged(name, fn)` rides on it (46, create-gugu.ts): what `bindings.work` answers, each time it changes. */
-  'bindings.onWork': { event: 'bindingWork', only: 'page', pick: (event: Event<'bindingWork'>) => [event.work] },
   /** `gugu.files.onChanged(place, fn)` rides on it; it says files moved, never who moved them. */
   onFilesChanged: { event: 'filesChanged', pick: (event: Event<'filesChanged'>) => [event.watchId, event.change] },
   /** `gugu.files.download(file, { onProgress })` rides on it. */
   onDownloadProgress: { event: 'downloadProgress', only: 'page', pick: (event: Event<'downloadProgress'>) => [event.transferId, event.done, event.total] },
   onAppStateChanged: { event: 'appState', pick: (event: Event<'appState'>) => [event.state] },
   onAgentsChanged: { event: 'agentsChanged', pick: (event: Event<'agentsChanged'>) => [event.agentIds] },
-  /** `gugu.assistant.onChanged(fn)` rides on it (#1925): the answer `status` gives, to a page the person works. */
-  onAssistantChanged: {
-    event: 'assistantChanged', only: 'page',
-    pick: (event: Event<'assistantChanged'>) => [event.state === 'ready'
-      ? { name: event.name, state: event.state, status: event.status, hostPage: event.hostPage }
-      : { name: event.name, state: event.state }],
-  },
   onCloudHeard: { event: 'cloudHeard', only: 'page', pick: (event: Event<'cloudHeard'>) => [event.topic, event.event, event.heard] },
-  onBindingResources: { event: 'bindingResources', only: 'page', pick: (event: Event<'bindingResources'>) => [event.watchId, event.event] },
   /** `gugu.bindings.onSchedulesChanged(name, fn)` rides on it (#1928): which binding's agent's schedules changed. */
   onSchedulesChanged: { event: 'schedulesChanged', only: 'page', pick: (event: Event<'schedulesChanged'>) => [event.binding] },
-  onVoiceNote: { event: 'voiceNote', only: 'page', pick: (event: Event<'voiceNote'>) => [event.watchId, event.event] },
   onProgramNotification: {
     event: 'programNotification',
     pick: (event: Event<'programNotification'>) => [{ server: event.server, method: event.method, ...(event.params === undefined ? {} : { params: event.params }) }],
@@ -258,7 +211,7 @@ export const HOST_EVENTS = {
 } satisfies Record<string, HostEvent>;
 
 export type HostMember = keyof typeof HOST_CALLS | keyof typeof HOST_EVENTS;
-export type HostCaller = 'page' | 'background' | 'program';
+type HostCaller = 'page' | 'background' | 'program';
 
 /**
  * #6387 Events a page may not be listening for yet when they arrive — a link, command or banner click that opened this page

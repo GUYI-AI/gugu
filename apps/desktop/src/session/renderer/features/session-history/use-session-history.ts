@@ -24,7 +24,7 @@ const ROUND_PAUSE_MS = 300;
 /** 轮数上限:正在被写入的 transcript 每轮都 miss 缓存,pending 可以永远不归零。到顶后停,下次进页再从第 0 轮起。 */
 const MAX_ROUNDS = 40;
 
-export type SessionHistoryState<TPage> = {
+type SessionHistoryState<TPage> = {
   page: TPage | null;
   /** 一条都还没拿到(首帧骨架用)。 */
   isLoading: boolean;
@@ -39,7 +39,7 @@ export type SessionHistoryState<TPage> = {
   cause: unknown;
 };
 
-export type SessionHistoryDirectoryQuery = Omit<SessionHistoryDirectoryParams, 'mode' | 'hydrateBudgetMs'>;
+type SessionHistoryDirectoryQuery = Omit<SessionHistoryDirectoryParams, 'mode' | 'hydrateBudgetMs'>;
 
 type Round = { page: SessionHistoryDirectoryPage; round: number };
 
@@ -100,7 +100,7 @@ function stateOf(reading: Reading<Round>): SessionHistoryState<SessionHistoryDir
   };
 }
 
-export type MachineHistory = Readonly<Record<string, SessionHistoryState<SessionHistoryDirectoryPage>>>;
+type MachineHistory = Readonly<Record<string, SessionHistoryState<SessionHistoryDirectoryPage>>>;
 
 /**
  * 目录视图,全部问得到的机器一起读(每台各自分轮、各自出错);键是机器 id(本机 = LOCAL_IMPORT_DEVICE)。

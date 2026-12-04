@@ -2,6 +2,7 @@
 // Mentions and queued files also retain their existing store synchronization and runtime previews.
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type SetStateAction } from 'react'
 import { useChatStore, type DraftAttachment, type DraftMention } from '../../store/chatContext'
+import { acquireFilePreview } from '../../lib/imagePreview'
 import { inferAttachmentKind, type AttachmentKind } from '@gugu/core/shared/ui/attachmentModels'
 import { isRenderableImage } from '@gugu/core/shared/imageMime.mjs'
 
@@ -12,6 +13,7 @@ export interface MentionTarget {
 
 export interface PendingAttachment extends DraftAttachment {
   previewUrl: string | null
+  preview?: ReturnType<typeof acquireFilePreview>
 }
 
 // Stable empty singletons — the sync effect skips a dimension by reference-equality, so an empty store slot
@@ -20,30 +22,23 @@ const EMPTY_MENTIONS: DraftMention[] = []
 const EMPTY_ATTACHMENTS: DraftAttachment[] = []
 const PERSIST_DEBOUNCE_MS = 300
 
-export function revokeAttachmentPreviewUrls(attachments: Pick<PendingAttachment, 'previewUrl'>[]): void {
+export function revokeAttachmentPreviewUrls(attachments: Pick<PendingAttachment, 'preview'>[]): void {
   attachments.forEach((attachment) => {
-    if (attachment.previewUrl) URL.revokeObjectURL(attachment.previewUrl)
+    attachment.preview?.release()
   })
 }
 
-// Mint a fresh image preview URL for an attachment (null for non-images). Single source of truth for the
-// "image ⇒ blob URL" rule, shared by the file-picker queue, the draft-restore path, and the send-failure
-// rollback — the caller owns revoking the URL it gets back.
-export function withPreviewUrl<T extends { file: File; kind: AttachmentKind }>(attachment: T): T & { previewUrl: string | null } {
+// Picking, restoring and rolling back a draft all acquire a holder of the selected file's preview.
+export function withPreviewUrl<T extends { file: File; kind: AttachmentKind }>(attachment: T) {
   // heic/tiff 也是图,但 Chromium 画不出来:只给画得出的图铸预览,其余显示文件图标而不是一张坏图。
   const renderable = attachment.kind === 'image' && isRenderableImage(attachment.file.name, attachment.file.type)
-  return { ...attachment, previewUrl: renderable ? URL.createObjectURL(attachment.file) : null }
+  const preview = renderable ? acquireFilePreview(attachment.file) : undefined
+  return { ...attachment, preview, previewUrl: preview?.url ?? null }
 }
 
-// Strip the transient blob previewUrl before persisting to the per-chat draft store; the preview URL is
-// regenerated on restore.
+// A stored draft owns the selected File. Only its mounted presentations hold display resources.
 function toDraftAttachments(attachments: PendingAttachment[]): DraftAttachment[] {
-  return attachments.map(({ previewUrl: _previewUrl, ...draft }) => draft)
-}
-
-// Rehydrate stored draft attachments into live composer attachments, regenerating each image's preview URL.
-function fromDraftAttachments(drafts: DraftAttachment[]): PendingAttachment[] {
-  return drafts.map(withPreviewUrl)
+  return attachments.map(({ previewUrl: _previewUrl, preview: _preview, ...draft }) => draft)
 }
 
 export function makePendingAttachment(file: File, id: string = crypto.randomUUID()): PendingAttachment {
@@ -159,7 +154,7 @@ export function useChatDraft(chatId: string | null | undefined): ChatDraft {
   // 读的是**结算那一刻**的槽位(ref):persistTo 被发送时的闭包捕获,闭包里的值早就旧了。
   const storedRef = useRef({ draftMentions, draftAttachments })
   storedRef.current = { draftMentions, draftAttachments }
-  const persistTo = useCallback((targetChatId: string, snapshot: { text: string; mentions: MentionTarget[]; attachments: PendingAttachment[] }) => {
+  const persistTo = useCallback<ChatDraft['persistTo']>((targetChatId, snapshot) => {
     edited(targetChatId)
     const stored = storedRef.current
     const existingMentions = stored.draftMentions[targetChatId] ?? []
@@ -193,7 +188,7 @@ export function useChatDraft(chatId: string | null | undefined): ChatDraft {
       // Chat switch: flush the outgoing chat's un-persisted edits (don't lose a sub-debounce draft), then load.
       if (s.chatId) { cancelFlush(); flushTo(s.chatId) }
       revokeAttachmentPreviewUrls(attachmentsRef.current)
-      const rehydrated = fromDraftAttachments(storeAtt)
+      const rehydrated = storeAtt.map(withPreviewUrl)
       textRef.current = storeText; setTextState(storeText)
       mentionsRef.current = storeMentions; setMentionsState(storeMentions)
       attachmentsRef.current = rehydrated; setAttachmentsState(rehydrated)
@@ -206,7 +201,7 @@ export function useChatDraft(chatId: string | null | undefined): ChatDraft {
     if (storeMentions !== previous.mentions && storeMentions !== s.mentions) { mentionsRef.current = storeMentions; setMentionsState(storeMentions); s.mentions = storeMentions }
     if (storeAtt !== previous.attachments && storeAtt !== s.attachments) {
       revokeAttachmentPreviewUrls(attachmentsRef.current)
-      const rehydrated = fromDraftAttachments(storeAtt)
+      const rehydrated = storeAtt.map(withPreviewUrl)
       attachmentsRef.current = rehydrated; setAttachmentsState(rehydrated); s.attachments = storeAtt
     }
   }, [key, storeText, storeMentions, storeAtt, cancelFlush, flushTo])

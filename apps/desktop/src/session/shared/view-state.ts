@@ -46,14 +46,14 @@ export type BuiltInTabDescriptor =
       status?: GitChangeStatus;
     };
 
-export type ExtensionTabDescriptor = {
+export type AppTabDescriptor = {
   kind: 'extension';
   extensionKind: string;
   tabId: string;
   state?: Record<string, unknown>;
 };
 
-export type TabDescriptor = (BuiltInTabDescriptor | ExtensionTabDescriptor) & {
+export type TabDescriptor = (BuiltInTabDescriptor | AppTabDescriptor) & {
   history?: TabHistorySnapshot;
   openerTabId?: string;
 };
@@ -182,14 +182,13 @@ export type NavigationSnapshot = {
 
 /**
  * Persisted sidebar UI state; fields may be absent in older DB blobs. Older blobs may also carry fields of the removed
- * desktop sidebar (section folds, the 项目 | 对话 layout and page, #2548) and an unread `sessionSortBy`: restore ignores them.
+ * desktop sidebar (section folds, the 项目 | 对话 layout and page, #2548), an unread `sessionSortBy` and the project rows'
+ * `expandedProjectIds` / `projectOrder`: restore ignores them.
  */
 export type SidebarSnapshot = {
-  expandedProjectIds?: string[];
   expandedSessionIds?: string[];
   idleExpandedProjectIds?: string[];
   /** What the user folded away (sidebar-folds). */
   folds?: string[];
-  projectOrder?: string[];
   sessionOrderByProject?: Record<string, string[]>;
 };

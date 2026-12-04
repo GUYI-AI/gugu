@@ -3,19 +3,19 @@ import crypto from 'node:crypto'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import type { ServerSshInstallState } from '../../../src/lib/serverSshInstall'
-import type { SshUpgradeEvent } from '../../../src/lib/sshLink'
+import type { ServerSshInstallState } from '../../../shared/server-ssh-install'
+import type { SshUpgradeEvent } from '../../../shared/ssh-link'
 import { VERSION_RESTART_RPC, VERSION_RETRY_RPC, LEGACY_VERSION_RETRY_RPC, serverSupportsConfirmedRestart } from '@gugu/core/cloud/serverMachineHealth'
 import type { DeviceCapabilities } from '@gugu/core/shared/types/chat'
 import type { DeviceRpcRequester } from '@gugu/core/cloud/deviceRpcRequester'
-import { canRestartServerUpdate } from '../../../src/lib/deviceRowModel'
+import { canRestartServerUpdate } from '../../../shared/server-update'
 import { serverDownloadBase } from '../server-download'
 import { downloadServerOnDesktop } from './desktop-download'
 import { SHARED_CONTROL_PERSIST, type SshTarget } from './logic'
 import { InstallRun, runSshInstall, type SpawnSsh } from './runner'
 
 /** 升失败后多久内不再自己试(人点「重试」不受它限制)。 */
-export const UPGRADE_RETRY_COOLDOWN_MS = 10 * 60_000
+const UPGRADE_RETRY_COOLDOWN_MS = 10 * 60_000
 
 export type SshAutoUpgrader = {
   /** 那台机器太旧:替它升级。返回 true = 此刻正在升(刚发起或早已在升);false = 冷却中 / 不归这台桌面管。 */
@@ -25,14 +25,14 @@ export type SshAutoUpgrader = {
 }
 
 /** 一次升级跑完的样子:null = 这台桌面上没有它的 SSH 映射(不归这里升)。 */
-export type RunUpgrade = (
+type RunUpgrade = (
   deviceId: string,
   onState: (state: ServerSshInstallState) => void,
   options?: { now?: boolean },
 ) => Promise<(ServerSshInstallState & { awaitingConfirmation?: true; unconfirmed?: { request: number; reportedVersion: string | null; update: DeviceCapabilities['server_update'] | null } }) | null>
 
 /** 下载那一步此刻的百分比(不知道总量 = null)。纯函数。 */
-export function upgradePercent(state: ServerSshInstallState): number | null {
+function upgradePercent(state: ServerSshInstallState): number | null {
   const progress = state.steps.find((step) => step.id === 'download')?.progress
   if (!progress || progress.total === null || progress.total <= 0) return null
   return Math.max(0, Math.min(100, Math.floor((progress.done / progress.total) * 100)))

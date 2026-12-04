@@ -11,23 +11,18 @@
   },
   {
     "rule": "console-member",
-    "file": "apps/desktop/electron/engine-downloader.ts",
+    "file": "apps/desktop/electron/foundation/engine-downloader.ts",
     "count": 2
   },
   {
     "rule": "console-member",
-    "file": "apps/desktop/electron/enginePidReap.ts",
+    "file": "apps/desktop/electron/foundation/enginePidReap.ts",
     "count": 1
   },
   {
     "rule": "console-member",
-    "file": "apps/desktop/electron/lib/logger.ts",
-    "count": 10
-  },
-  {
-    "rule": "console-member",
     "file": "apps/desktop/electron/main.ts",
-    "count": 23
+    "count": 12
   },
   {
     "rule": "console-member",
@@ -66,11 +61,6 @@
   },
   {
     "rule": "console-member",
-    "file": "apps/desktop/src/components/AgentTurnFailureBar.tsx",
-    "count": 2
-  },
-  {
-    "rule": "console-member",
     "file": "apps/desktop/src/components/AppErrorBoundary.tsx",
     "count": 1
   },
@@ -88,6 +78,11 @@
     "rule": "console-member",
     "file": "apps/desktop/src/components/SharePosterDialog.tsx",
     "count": 1
+  },
+  {
+    "rule": "console-member",
+    "file": "apps/desktop/src/components/agentStatus/AgentTurnFailureBar.tsx",
+    "count": 2
   },
   {
     "rule": "console-member",
@@ -116,8 +111,8 @@
   },
   {
     "rule": "console-member",
-    "file": "apps/desktop/src/lib/chatMessageRevalidation.ts",
-    "count": 2
+    "file": "apps/desktop/src/lib/messages/chatMessageRevalidation.ts",
+    "count": 1
   },
   {
     "rule": "console-member",
@@ -126,32 +121,32 @@
   },
   {
     "rule": "console-member",
-    "file": "apps/desktop/src/lib/identityFace.ts",
+    "file": "apps/desktop/src/lib/account/identityFace.ts",
     "count": 1
   },
   {
     "rule": "console-member",
-    "file": "apps/desktop/src/lib/errorRingBuffer.ts",
+    "file": "apps/desktop/src/lib/diagnostics/errorRingBuffer.ts",
     "count": 2
   },
   {
     "rule": "console-member",
-    "file": "apps/desktop/src/lib/feedback.ts",
+    "file": "apps/desktop/src/lib/diagnostics/feedback.ts",
     "count": 1
   },
   {
     "rule": "console-member",
-    "file": "apps/desktop/src/lib/log.ts",
+    "file": "apps/desktop/src/lib/platform/log.ts",
     "count": 5
   },
   {
     "rule": "console-member",
-    "file": "apps/desktop/src/lib/realtimeChannel.ts",
+    "file": "apps/desktop/src/lib/account/realtimeChannel.ts",
     "count": 8
   },
   {
     "rule": "console-member",
-    "file": "apps/desktop/src/lib/realtimeSessionManager.ts",
+    "file": "apps/desktop/src/lib/account/realtimeSessionManager.ts",
     "count": 1
   },
   {
@@ -187,7 +182,7 @@
   {
     "rule": "console-member",
     "file": "apps/desktop/src/store/chat.tsx",
-    "count": 8
+    "count": 6
   },
   {
     "rule": "console-member",
@@ -202,7 +197,7 @@
   {
     "rule": "console-member",
     "file": "apps/desktop/src/store/chatRealtimeMutations.ts",
-    "count": 3
+    "count": 1
   },
   {
     "rule": "console-member",
@@ -233,5 +228,40 @@
     "rule": "console-member",
     "file": "packages/core/src/shared/ui/avatarUrl.ts",
     "count": 1
+  },
+  {
+    "rule": "console-member",
+    "file": "apps/desktop/electron/device-runtime-start.ts",
+    "count": 1
+  },
+  {
+    "rule": "console-member",
+    "file": "apps/desktop/electron/emdash-bridge-loader.ts",
+    "count": 1
+  },
+  {
+    "rule": "console-member",
+    "file": "apps/desktop/electron/foundation/lib/logger.ts",
+    "count": 10
+  },
+  {
+    "rule": "console-member",
+    "file": "apps/desktop/electron/sessionpage-boot-continuation.ts",
+    "count": 1
+  },
+  {
+    "rule": "console-member",
+    "file": "apps/desktop/electron/sessionpage-mcp-injector.ts",
+    "count": 2
+  },
+  {
+    "rule": "console-member",
+    "file": "apps/desktop/electron/sessionpage-platform-recovery-host.ts",
+    "count": 2
+  },
+  {
+    "rule": "console-member",
+    "file": "apps/desktop/electron/update-host.ts",
+    "count": 4
   }
 ]

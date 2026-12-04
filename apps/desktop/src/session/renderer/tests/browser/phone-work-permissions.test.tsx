@@ -10,7 +10,7 @@ import { followRendererSession } from '@/lib/replica'
 import { LocalizationProvider, setLocalePreference } from '@/i18n'
 import '@/i18n/registerMainCatalog'
 import { SessionUiTheme } from '@/components/sessionpage/SessionUiTheme'
-import { publishDirectoryDevices, updateDeviceSessions, removeDeviceSessions } from '@/session/shared/remote-sessions/session-directory'
+import { publishDirectoryDevices, updateDeviceSessions, removeDeviceSessions } from '@/session/renderer/lib/remote-sessions/session-directory'
 import { publishChatSummaries } from '@/lib/chatSummariesBridge'
 import { installOwnedAgentEntry } from '@/lib/ownedAgentConversation'
 import type { SessionpageSessionSummary } from '@gugu/session-core/session-record/contract'
@@ -28,8 +28,8 @@ import '@/mobile/phone-shell.css'
 import '@/mobile/phone-look.css'
 
 const host = vi.hoisted(() => ({ set: vi.fn(), supported: true, selected: ':danger-full-access', fail: false, review: false }))
-vi.mock('@/components/assistant/assistantTimelineClient', async original => ({
-  ...await original<typeof import('@/components/assistant/assistantTimelineClient')>(),
+vi.mock('@/components/session-watch/sessionTimelineClient', async original => ({
+  ...await original<typeof import('@/components/session-watch/sessionTimelineClient')>(),
   conversationOptionClient: () => {
     const read = () => ({
       mode: host.supported ? { selected: host.selected, available: [{ id: ':workspace', name: '编辑', description: '工作区权限' }, { id: ':danger-full-access', name: '完全访问', description: '保留原生权限含义' }, ...(host.review ? [{ id: 'auto-review', name: '自动模式', description: '原生审查' }] : [])] } : null,

@@ -9,7 +9,7 @@ import { getAppSettingValueSnapshot, writeAppSetting } from './app-settings-clie
  * 确认框里的「不再询问」把它落成 false,设置 → 界面留一行把问题调回来。
  * 归档与「取消回合并发送」各用一个字段;❌ 每个确认框再抄一份这三个函数。
  */
-export type InterfaceConfirmField = {
+type InterfaceConfirmField = {
   [K in keyof AppSettings['interface']]: AppSettings['interface'][K] extends boolean ? K : never;
 }[keyof AppSettings['interface']];
 

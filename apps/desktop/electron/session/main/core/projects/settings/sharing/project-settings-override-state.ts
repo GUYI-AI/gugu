@@ -5,7 +5,7 @@ import {
   shareableProjectSettingsSchema,
   type ProjectSettingsOverrideState,
 } from '@shared/core/project-settings/project-settings';
-import { SHAREABLE_FIELD_ACCESSORS } from '@shared/core/project-settings/project-settings-fields';
+import { SHAREABLE_FIELD_ACCESSORS } from '@main/core/projects/settings/project-settings-fields';
 import type { ProjectSettingsResolvedTarget } from './project-settings-target-resolver';
 
 export async function computeProjectSettingsOverrideState(

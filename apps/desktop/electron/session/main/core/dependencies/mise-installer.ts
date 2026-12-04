@@ -11,14 +11,14 @@ import { DOWNLOAD_STAGE, isDownloadStageFailure } from '@gugu/session-core/deps/
 import type { InstallCommandContext, InstallCommandError, InstallCommandOutcome } from '@gugu/session-core/deps/runtime';
 import { err, ok, type Result } from '@gugu/session-shared';
 import { managedAgentBinDir, managedAgentNpmRoot, managedAgentPrefix, managedMiseBinDir } from './managed-agent-home';
-import { resolveMiseDistribution, type MiseTarget } from './mise-distribution';
-import { MISE_COMMAND_TIMEOUT_MS, miseLineActivity, miseProgress, runMiseProcess } from './mise-process';
+import { resolveMiseDistribution, type MiseDistribution, type MiseTarget } from './mise-distribution';
+import { MISE_COMMAND_TIMEOUT_MS, MiseCommandError, miseLineActivity, miseProgress, runMiseProcess } from '../../../../foundation/mise-process';
 import { startInstallProgressMeter } from './install-progress-meter';
 import { buildAgentEnv } from '@main/core/pty/pty-env';
-import { installerEnvironment } from '../../../../egress/installer';
+import { installerEnvironment } from '../../../../foundation/egress/installer';
 import { anySignal } from '@gugu/core/shared/anySignal';
 import semver from 'semver';
-import { selectInstallSources, type InstallSourceCandidate, type InstallSourceSelection } from './install-source-race';
+import { selectInstallSources, type InstallSourceCandidate } from './install-source-race';
 
 const IDLE_MS = 60_000;
 /** 装到一半时多久往日志里记一笔进度:卡住时日志里要看得出停在哪一步(#7199 那次 2.5 分钟一行都没有)。 */
@@ -64,7 +64,7 @@ export async function warmBundledMise(): Promise<void> {
     await runMiseProcess(mise, ['--version'], { cwd: path.dirname(mise), env: miseEnvironment(root, path.join(root, 'global.toml')), signal: AbortSignal.timeout(MISE_COMMAND_TIMEOUT_MS) });
     log.info('[mise-installer] bundled mise warmed', { ms: Date.now() - started });
   } catch (error) {
-    log.warn('[mise-installer] bundled mise warm-up failed', { ms: Date.now() - started, error: String(error).slice(0, 300) });
+    log.warn('[mise-installer] bundled mise warm-up failed', { ms: Date.now() - started, error: String(error) });
   }
 }
 
@@ -156,35 +156,73 @@ async function resolveNpmExecutable(directory: string, binary: string): Promise<
   throw new Error('Installed package has no "' + binary + '" executable under ' + dirs.join(' or '));
 }
 
-/** Mise owns downloads, verification, version directories and removal; Gugu owns publication and selection. */
-export async function runMiseOperation(context: InstallCommandContext, preparation?: { root: string; launcherDir: string }): Promise<Result<InstallCommandOutcome, InstallCommandError>> {
-  const request = context.mise;
-  if (!request) throw new Error('Mise operation target is required');
-  const { target, operation } = request;
-  const tool = miseToolName(target);
-  const root = preparation?.root ?? path.join(managedAgentPrefix(), 'mise');
-  const work = path.join(root, 'operations', target.binary);
-  const config = path.join(work, 'global.toml');
-  const launcher = path.join(preparation?.launcherDir ?? managedMiseBinDir(), target.binary + (process.platform === 'win32' ? '.cmd' : ''));
-  // Start with OS inputs; each actual Gugu-owned install resolves its download source below.
-  const baseEnv = miseEnvironment(root, config, buildAgentEnv());
-  let env = baseEnv;
-  const mise = bundledMisePath();
-  const started = Date.now();
-  const abort = new AbortController();
-  let attemptAbort = new AbortController();
-  const operationSignal = anySignal([context.signal, abort.signal]);
-  let signal = anySignal([operationSignal, attemptAbort.signal]);
-  let sourceSelection: InstallSourceSelection | undefined;
-  const attemptedSources: Array<string | null> = [];
-  let releaseLock: (() => Promise<void>) | undefined;
-  let meter: ReturnType<typeof startInstallProgressMeter> | undefined;
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  let idle = false;
-  let candidate: string | undefined;
-  let candidateExisted = false;
-  let published = false;
-  let previousConfig: string | undefined;
+type MisePreparation = { root: string; launcherDir: string };
+type MiseRequest = NonNullable<InstallCommandContext['mise']>;
+type MiseOperationResult = Result<InstallCommandOutcome, InstallCommandError>;
+type InventoryRow = { version: string; install_path: string; installed: boolean };
+
+function installedVersion(rows: InventoryRow[], version: string | undefined): InventoryRow | undefined {
+  return rows.find((entry) => entry.version === version && entry.installed);
+}
+
+function managedInstallDirectory(row: InventoryRow | undefined, root: string, missing: string, outside: string): string {
+  if (!row) throw new Error(missing);
+  const installs = path.join(root, 'data', 'installs') + path.sep;
+  const directory = path.resolve(row.install_path);
+  if (!directory.startsWith(installs)) throw new Error(outside);
+  return directory;
+}
+
+function environmentWithNode(env: NodeJS.ProcessEnv, nodeBin: string | undefined): NodeJS.ProcessEnv {
+  return nodeBin ? { ...env, PATH: nodeBin + path.delimiter + (env.PATH ?? '') } : env;
+}
+
+/**
+ * The first version number the installed executable prints for `--version`. A `v` prefix is part of how some print
+ * it: OpenCode 2.x prints `opencode v2.4.3`, and `\b` does not fall between `v` and `2`, so a bare `\b\d+` never
+ * matched it and every 2.x install was rejected as the wrong release.
+ */
+export function printedVersion(stdout: string): string | undefined {
+  return stdout.match(/(?:^|[^\w.])v?(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)\b/)?.[1];
+}
+
+function assertInstalledVersion(stdout: string, expected: string): void {
+  if (printedVersion(stdout) !== expected) {
+    throw new Error('Installed executable version does not match the selected release');
+  }
+}
+
+function shouldRetryDownload(result: MiseOperationResult, signal: AbortSignal): boolean {
+  return !(result.success || signal.aborted || !isDownloadStageFailure(result.error)
+    || ('artifacts' in result.error && result.error.artifacts?.length));
+}
+
+class MiseInstallOperation {
+  private readonly request: MiseRequest;
+  private readonly target: MiseTarget;
+  private readonly operation: MiseRequest['operation'];
+  private readonly tool: string;
+  private readonly root: string;
+  readonly work: string;
+  private readonly config: string;
+  private readonly launcher: string;
+  private readonly baseEnv: NodeJS.ProcessEnv;
+  private env: NodeJS.ProcessEnv;
+  private readonly mise: string;
+  private readonly started: number;
+  private readonly abort: AbortController;
+  private readonly operationSignal: AbortSignal;
+  private attemptAbort: AbortController;
+  private signal: AbortSignal;
+  private readonly attemptedSources: Array<string | null> = [];
+  releaseLock: (() => Promise<void>) | undefined;
+  private meter: ReturnType<typeof startInstallProgressMeter> | undefined;
+  private timer: ReturnType<typeof setTimeout> | undefined;
+  private idle = false;
+  private candidate: string | undefined;
+  private candidateExisted = false;
+  published = false;
+  private previousConfig: string | undefined;
   /**
    * 正在**取包**那一段(#6157)。
    *
@@ -193,161 +231,218 @@ export async function runMiseOperation(context: InstallCommandContext, preparati
    * 与「装完之后的失败,换源也一样」(判据 `isDownloadStageFailure`)。
    * ❌ 不靠在 `output` 里认字符串:那串字来自 mise / aube / node 三层,换个版本就漂。
    */
-  let downloading = false;
+  private downloading = false;
   /**
    * 最后一次进度读数(#7199):失败、取消、卡住时带回去,说清**卡在哪一步** ——
    * 取清单(resolving)/ 下载(已下多少、共多少、多快)/ 解压安装(installing)/ 校验(verifying)。
    */
-  let lastReport: InstallProgressReport | undefined;
+  private lastReport: InstallProgressReport | undefined;
   /** The meter's latest reading. Any change in it, up or down, is activity: mise deletes and moves files too. */
-  let measuredBytes = 0;
-  let measuredFiles = 0;
-  let lastLoggedAt = 0;
-  const progress = (measured: InstallProgressReport) => {
+  private measuredBytes = 0;
+  private measuredFiles = 0;
+  private lastLoggedAt = 0;
+
+  constructor(private readonly context: InstallCommandContext, private readonly preparation?: MisePreparation) {
+    const request = context.mise;
+    if (!request) throw new Error('Mise operation target is required');
+    const { target, operation } = request;
+    this.request = request;
+    this.target = target;
+    this.operation = operation;
+    this.tool = miseToolName(target);
+    this.root = preparation?.root ?? path.join(managedAgentPrefix(), 'mise');
+    this.work = path.join(this.root, 'operations', target.binary);
+    this.config = path.join(this.work, 'global.toml');
+    this.launcher = path.join(preparation?.launcherDir ?? managedMiseBinDir(), target.binary + (process.platform === 'win32' ? '.cmd' : ''));
+    // Start with OS inputs; each actual Gugu-owned install resolves its download source below.
+    this.baseEnv = miseEnvironment(this.root, this.config, buildAgentEnv());
+    this.env = this.baseEnv;
+    this.mise = bundledMisePath();
+    this.started = Date.now();
+    this.abort = new AbortController();
+    this.attemptAbort = new AbortController();
+    this.operationSignal = anySignal([context.signal, this.abort.signal]);
+    this.signal = anySignal([this.operationSignal, this.attemptAbort.signal]);
+  }
+
+  private progress(measured: InstallProgressReport): void {
     // Every reading after the first source was abandoned says so; the new attempt starts its numbers from zero.
-    const report = attemptedSources.length > 1 ? { ...measured, sourceSwitched: true } : measured;
-    const phaseChanged = report.phase !== lastReport?.phase;
-    lastReport = report;
-    if (phaseChanged || Date.now() - lastLoggedAt >= PROGRESS_LOG_EVERY_MS) {
-      lastLoggedAt = Date.now();
-      log.info('[mise-installer] 安装进度', { tool, ...report });
+    const report = this.attemptedSources.length > 1 ? { ...measured, sourceSwitched: true } : measured;
+    const phaseChanged = report.phase !== this.lastReport?.phase;
+    this.lastReport = report;
+    if (phaseChanged || Date.now() - this.lastLoggedAt >= PROGRESS_LOG_EVERY_MS) {
+      this.lastLoggedAt = Date.now();
+      log.info('[mise-installer] 安装进度', { tool: this.tool, ...report });
     }
-    context.onProgress?.(report);
-  };
+    this.context.onProgress?.(report);
+  }
+
   /**
    * 失败那一刻的进度。mise 自己报了分子分母就照用它的(同一个文件的一手计数);
    * 没报总量时才用落点目录实测的字节数 —— 那个数把下载文件、解出来的副本、node 都算在里面,
    * 和 mise 的分母不是一个口径,❌ 拼在一起(会出现「469.0/119.5 MB」)。
    */
-  const lastProgress = (): InstallProgressReport | undefined => {
-    if (!lastReport && measuredBytes === 0) return undefined;
-    const base: InstallProgressReport = lastReport ?? { phase: 'downloading', elapsedMs: 0 };
-    const bytesDone = base.bytesTotal !== undefined ? base.bytesDone ?? 0 : Math.max(base.bytesDone ?? 0, measuredBytes);
-    return { ...base, ...(bytesDone > 0 ? { bytesDone } : {}), elapsedMs: Date.now() - started };
-  };
-  const touch = () => { clearTimeout(timer); timer = setTimeout(() => { idle = true; attemptAbort.abort(); }, IDLE_MS); };
-  const run = (args: string[], cancellable = true, onOutput?: (line: string) => void) => {
+  private lastProgress(): InstallProgressReport | undefined {
+    if (!this.lastReport && this.measuredBytes === 0) return undefined;
+    const base: InstallProgressReport = this.lastReport ?? { phase: 'downloading', elapsedMs: 0 };
+    const bytesDone = base.bytesTotal !== undefined ? base.bytesDone ?? 0 : Math.max(base.bytesDone ?? 0, this.measuredBytes);
+    return { ...base, ...(bytesDone > 0 ? { bytesDone } : {}), elapsedMs: Date.now() - this.started };
+  }
+
+  private touch(): void {
+    clearTimeout(this.timer);
+    this.timer = setTimeout(() => { this.idle = true; this.attemptAbort.abort(); }, IDLE_MS);
+  }
+
+  private run(args: string[], cancellable = true, onOutput?: (line: string) => void) {
     const deadline = args[0] === 'install' ? undefined : AbortSignal.timeout(MISE_COMMAND_TIMEOUT_MS);
-    const signals = [...(cancellable ? [signal] : []), ...(deadline ? [deadline] : [])];
-    return runMiseProcess(mise, args, { cwd: work, env, ...(signals.length ? { signal: anySignal(signals) } : {}), onOutput });
-  };
-  const inventory = async (toolName: string = tool): Promise<Array<{ version: string; install_path: string; installed: boolean }>> => {
-    const output = await run(['ls', '--json', toolName]);
+    const signals = [...(cancellable ? [this.signal] : []), ...(deadline ? [deadline] : [])];
+    return runMiseProcess(this.mise, args, { cwd: this.work, env: this.env, ...(signals.length ? { signal: anySignal(signals) } : {}), onOutput });
+  }
+
+  private async inventory(toolName: string = this.tool): Promise<InventoryRow[]> {
+    const output = await this.run(['ls', '--json', toolName]);
     const entries: unknown = JSON.parse(output);
     // Filtered 'mise ls --json TOOL' is an array; the unfiltered command returns an object.
-    if (!Array.isArray(entries) || entries.some((entry) => !entry || typeof entry.version !== 'string' || typeof entry.install_path !== 'string' || typeof entry.installed !== 'boolean')) throw new Error('Invalid mise installation inventory');
+    if (!Array.isArray(entries) || entries.some((entry: { version?: unknown; install_path?: unknown; installed?: unknown } | null) => !entry || typeof entry.version !== 'string' || typeof entry.install_path !== 'string' || typeof entry.installed !== 'boolean')) throw new Error('Invalid mise installation inventory');
     return entries;
-  };
-  const failure = async (error: unknown): Promise<Result<InstallCommandOutcome, InstallCommandError>> => {
-    let output = error instanceof Error ? error.message : String(error);
+  }
+
+  private async failure(error: unknown): Promise<MiseOperationResult> {
+    const cause = error instanceof Error ? error.message : String(error);
+    let output = error instanceof MiseCommandError ? error.log : cause;
     let recoveryFailed = false;
-    if (candidate && !candidateExisted && !published) {
-      try { await run(['uninstall', tool + '@' + candidate], false); }
+    if (this.candidate && !this.candidateExisted && !this.published) {
+      try { await this.run(['uninstall', this.tool + '@' + this.candidate], false); }
       catch (cleanupError) { recoveryFailed = true; output += '\nCleanup: ' + String(cleanupError); }
     }
-    if (!published && previousConfig !== undefined) {
-      try { await writeFile(config, previousConfig); }
+    if (!this.published && this.previousConfig !== undefined) {
+      try { await writeFile(this.config, this.previousConfig); }
       catch (restoreError) { recoveryFailed = true; output += '\nRestore configuration: ' + String(restoreError); }
     }
-    const artifacts = recoveryFailed ? [{ path: work, bytes: null }] : undefined;
-    const stage = downloading ? { stage: DOWNLOAD_STAGE } : {};
-    const last = lastProgress();
+    const artifacts = recoveryFailed ? [{ path: this.work, bytes: null }] : undefined;
+    const stage = this.downloading ? { stage: DOWNLOAD_STAGE } : {};
+    const last = this.lastProgress();
     const at = last ? { lastProgress: last } : {};
-    const type = context.signal?.aborted ? 'cancelled' : idle ? 'stalled' : 'command-failed';
-    log.warn('[mise-installer] 安装没装成', { tool, type, registry: attemptedSources.at(-1) ?? null, lastProgress: last ?? null, error: String(error).slice(0, 300) });
+    const type = this.context.signal?.aborted ? 'cancelled' : this.idle ? 'stalled' : 'command-failed';
+    log.warn('[mise-installer] 安装没装成', { tool: this.tool, type, registry: this.attemptedSources.at(-1) ?? null, lastProgress: last ?? null, cause, output });
     if (type === 'cancelled') return err({ type, message: 'Installation cancelled.', output, artifacts, ...at });
     if (type === 'stalled') return err({ type, message: 'Installation stopped making progress.', output, idleMs: IDLE_MS, artifacts, ...stage, ...at });
-    return err({ type, message: 'Managed installation failed.', output, artifacts, ...stage, ...at });
-  };
-  const installAttempt = async (selected: InstallSourceCandidate, old: Awaited<ReturnType<typeof inventory>>): Promise<Result<InstallCommandOutcome, InstallCommandError>> => {
-    candidate = undefined;
-    candidateExisted = false;
-    previousConfig = undefined;
-    published = false;
-    idle = false;
-    measuredBytes = 0;
-    measuredFiles = 0;
-    lastReport = undefined;
-    env = baseEnv;
-    attemptAbort = new AbortController();
-    signal = anySignal([operationSignal, attemptAbort.signal]);
+    return err({ type, message: 'Managed installation failed.', cause, output, artifacts, ...stage, ...at });
+  }
+
+  private resetAttempt(): void {
+    this.candidate = undefined;
+    this.candidateExisted = false;
+    this.previousConfig = undefined;
+    this.published = false;
+    this.idle = false;
+    this.measuredBytes = 0;
+    this.measuredFiles = 0;
+    this.lastReport = undefined;
+    this.env = this.baseEnv;
+    this.attemptAbort = new AbortController();
+    this.signal = anySignal([this.operationSignal, this.attemptAbort.signal]);
+  }
+
+  private requireMinimumVersion(distribution: MiseDistribution): void {
+    if (this.request.minimumVersion && semver.valid(this.request.minimumVersion) && semver.lt(distribution.version, this.request.minimumVersion)) {
+      this.downloading = false;
+      throw new Error('The selected source has an older release than the installed version');
+    }
+  }
+
+  private startMeasurement(distribution: MiseDistribution): void {
+    const slug = miseToolSlug(this.tool);
+    const measured = [path.join(this.root, 'data', 'downloads', slug), path.join(this.root, 'data', 'installs', slug)];
+    // node 也是这一次安装的一部分(第一次装 npm backend 的家时要下 50MB),量它才不会
+    // 出现「进度条一动不动、其实正在下 node」。
+    // 包本身边下边解进 aube 的 store(`MISE_CACHE_DIR/npm/aube/store`),installs 目录要到最后才长;
+    // 下包那一段 mise 的进度行也只数「装完几个包」(实测 61MB 的 CodeBuddy:`97/106 pkgs · 5.9 MiB`
+    // 一动不动地挂到装完)—— 不量这里,下得慢一点的包整段都没有进展可看。
+    if (distribution.kind === 'npm') {
+      measured.push(path.join(this.root, 'data', 'downloads', 'node'), path.join(this.root, 'data', 'installs', 'node'), path.join(this.root, 'cache', 'npm'));
+    }
+    // store 是各家共用的:量表只数这次开工之后写进来的文件(ctime)。真卡死时读数一点不变。
+    // 看门狗问的是「这一分钟有没有动静」,❌ 不是「有没有创新高」:mise 解完 node 会删掉下载包,读数随之下降,
+    // 之后 aube store 的真实增长追不回旧高点,按新高判就会把正在装的误判成卡住(Windows 实测,gugu-dev#1838)。
+    this.meter = startInstallProgressMeter({
+      dirs: measured,
+      onSample: (sample) => {
+        if (sample.bytesDone === this.measuredBytes && sample.files === this.measuredFiles) return;
+        this.measuredBytes = sample.bytesDone;
+        this.measuredFiles = sample.files;
+        this.touch();
+      },
+    });
+  }
+
+  private installOutputHandler(): (line: string) => void {
+    let lastPhase: string | undefined;
+    let lastActivity: string | undefined;
+    // 进度**不许倒退**(capability.ts 的 INSTALL_PHASES 顺序即先后)。npm 后端一次装两样东西:
+    // node 先下完装好,包才开始 `checking package` —— 原样转发就会让界面从「安装中」跳回
+    // 「解析中」。这里只挡回退,❌ 不加工数字。
+    const phaseRank = (phase: string) => INSTALL_PHASES.indexOf(phase as never);
+    return (line: string) => {
+      const report = miseProgress(line, Date.now() - this.started);
+      if (!report) return;
+      // Any change in mise's own tool line is activity, whatever phase it names: aube's `fetching … 412/669 pkgs ·
+      // 94.8 MiB` comes after node's `installing` and is held back from the UI below, but its counts are progress.
+      const activity = miseLineActivity(line);
+      if (activity !== lastActivity) { lastActivity = activity; this.touch(); }
+      if (lastPhase && phaseRank(report.phase) < phaseRank(lastPhase)) return;
+      lastPhase = report.phase;
+      this.progress(report);
+    };
+  }
+
+  private launcherPublisher(executable: string, nodeBin: string | undefined, distribution: MiseDistribution) {
+    return async (assertOwned: () => void) => {
+      const temporaryLauncher = path.join(this.work, 'launcher.tmp');
+      await writeFile(temporaryLauncher, managedLauncher(executable, nodeBin, distribution.version, distribution.kind === 'npm' ? [] : distribution.args));
+      await chmod(temporaryLauncher, 0o755);
+      this.signal.throwIfAborted();
+      assertOwned();
+      await replaceManagedLauncher(temporaryLauncher, this.launcher);
+      this.published = true;
+    };
+  }
+
+  private async installAttempt(selected: InstallSourceCandidate, old: InventoryRow[]): Promise<MiseOperationResult> {
+    this.resetAttempt();
     try {
-      progress({ phase: 'resolving', elapsedMs: Date.now() - started });
-      downloading = true;
-      const distribution = selected.distribution ?? await resolveMiseDistribution(target, selected.registry, signal);
-      if (request.minimumVersion && semver.valid(request.minimumVersion) && semver.lt(distribution.version, request.minimumVersion)) {
-        downloading = false;
-        throw new Error('The selected source has an older release than the installed version');
-      }
-      candidate = distribution.installVersion;
-      candidateExisted = old.some((entry) => entry.version === candidate && entry.installed);
-      previousConfig = await readFile(config, 'utf8');
-      await writeFile(config, distribution.config);
+      this.progress({ phase: 'resolving', elapsedMs: Date.now() - this.started });
+      this.downloading = true;
+      const distribution = selected.distribution ?? await resolveMiseDistribution(this.target, selected.registry, this.signal);
+      this.requireMinimumVersion(distribution);
+      this.candidate = distribution.installVersion;
+      this.candidateExisted = Boolean(installedVersion(old, this.candidate));
+      this.previousConfig = await readFile(this.config, 'utf8');
+      await writeFile(this.config, distribution.config);
       // 下载源交给 mise 与 aube:`NPM_CONFIG_REGISTRY`(docs/dev-tools/backends/npm.md)。
-      if (distribution.kind === 'npm') env = { ...env, ...distribution.env };
-      env = await installerEnvironment(distribution.kind === 'npm' ? distribution.env.NPM_CONFIG_REGISTRY! : distribution.sampleUrl, env);
-      touch();
-      const slug = miseToolSlug(tool);
-      const measured = [path.join(root, 'data', 'downloads', slug), path.join(root, 'data', 'installs', slug)];
-      // node 也是这一次安装的一部分(第一次装 npm backend 的家时要下 50MB),量它才不会
-      // 出现「进度条一动不动、其实正在下 node」。
-      // 包本身边下边解进 aube 的 store(`MISE_CACHE_DIR/npm/aube/store`),installs 目录要到最后才长;
-      // 下包那一段 mise 的进度行也只数「装完几个包」(实测 61MB 的 CodeBuddy:`97/106 pkgs · 5.9 MiB`
-      // 一动不动地挂到装完)—— 不量这里,下得慢一点的包整段都没有进展可看。
-      if (distribution.kind === 'npm') {
-        measured.push(path.join(root, 'data', 'downloads', 'node'), path.join(root, 'data', 'installs', 'node'), path.join(root, 'cache', 'npm'));
-      }
-      // store 是各家共用的:量表只数这次开工之后写进来的文件(ctime)。真卡死时读数一点不变。
-      // 看门狗问的是「这一分钟有没有动静」,❌ 不是「有没有创新高」:mise 解完 node 会删掉下载包,读数随之下降,
-      // 之后 aube store 的真实增长追不回旧高点,按新高判就会把正在装的误判成卡住(Windows 实测,gugu-dev#1838)。
-      meter = startInstallProgressMeter({
-        dirs: measured,
-        onSample: (sample) => {
-          if (sample.bytesDone === measuredBytes && sample.files === measuredFiles) return;
-          measuredBytes = sample.bytesDone;
-          measuredFiles = sample.files;
-          touch();
-        },
-      });
-      let lastPhase: string | undefined;
-      let lastActivity: string | undefined;
-      // 进度**不许倒退**(capability.ts 的 INSTALL_PHASES 顺序即先后)。npm 后端一次装两样东西:
-      // node 先下完装好,包才开始 `checking package` —— 原样转发就会让界面从「安装中」跳回
-      // 「解析中」。这里只挡回退,❌ 不加工数字。
-      const phaseRank = (phase: string) => INSTALL_PHASES.indexOf(phase as never);
+      if (distribution.kind === 'npm') this.env = { ...this.env, ...distribution.env };
+      this.env = await installerEnvironment(distribution.kind === 'npm' ? distribution.env.NPM_CONFIG_REGISTRY! : distribution.sampleUrl, this.env);
+      this.touch();
+      this.startMeasurement(distribution);
       // npm backend:node 与包一条命令一起装。mise 把 `node` 当**安装依赖**,它没装好就直接
       // 拒绝装包(实测:「requires configured install dependency 'node@…', but its selected
       // version is not installed」)—— 所以 node 必须显式出现在这条命令里。
       const installArgs = distribution.kind === 'npm'
-        ? ['install', 'node@' + distribution.node, tool + '@' + candidate]
-        : ['install', tool + '@' + candidate];
-      await run(installArgs, true, (line) => {
-        const report = miseProgress(line, Date.now() - started);
-        if (!report) return;
-        // Any change in mise's own tool line is activity, whatever phase it names: aube's `fetching … 412/669 pkgs ·
-        // 94.8 MiB` comes after node's `installing` and is held back from the UI below, but its counts are progress.
-        const activity = miseLineActivity(line);
-        if (activity !== lastActivity) { lastActivity = activity; touch(); }
-        if (lastPhase && phaseRank(report.phase) < phaseRank(lastPhase)) return;
-        lastPhase = report.phase;
-        progress(report);
-      });
-      clearTimeout(timer);
+        ? ['install', 'node@' + distribution.node, this.tool + '@' + this.candidate]
+        : ['install', this.tool + '@' + this.candidate];
+      await this.run(installArgs, true, this.installOutputHandler());
+      clearTimeout(this.timer);
       // 取包那一段到这里为止:之后的失败(启动器写不进去、版本对不上)换源不会有任何不同。
-      downloading = false;
-      const installed = (await inventory()).find((entry) => entry.version === candidate && entry.installed);
-      if (!installed) throw new Error('Mise did not report the requested installation');
-      const installs = path.join(root, 'data', 'installs') + path.sep;
-      const directory = path.resolve(installed.install_path);
-      if (!directory.startsWith(installs)) throw new Error('Mise reported an installation outside its managed directory');
+      this.downloading = false;
+      const directory = managedInstallDirectory(installedVersion(await this.inventory(), this.candidate), this.root,
+        'Mise did not report the requested installation', 'Mise reported an installation outside its managed directory');
       let executable: string;
       let nodeBin: string | undefined;
       if (distribution.kind === 'npm') {
-        executable = await resolveNpmExecutable(directory, target.binary);
-        const node = (await inventory('node')).find((entry) => entry.version === distribution.node && entry.installed);
-        if (!node) throw new Error('Mise did not report the node runtime this package runs on');
-        const nodeRoot = path.resolve(node.install_path);
-        if (!nodeRoot.startsWith(installs)) throw new Error('Mise reported a node runtime outside its managed directory');
+        executable = await resolveNpmExecutable(directory, this.target.binary);
+        const nodeRoot = managedInstallDirectory(installedVersion(await this.inventory('node'), distribution.node), this.root,
+          'Mise did not report the node runtime this package runs on', 'Mise reported a node runtime outside its managed directory');
         // Windows 的 node 发行包把 node.exe 放在根,别的平台放 bin/ —— 两处都试,都没有就报错。
         const nodeName = process.platform === 'win32' ? 'node.exe' : 'node';
         nodeBin = undefined;
@@ -358,8 +453,8 @@ export async function runMiseOperation(context: InstallCommandContext, preparati
       } else {
         executable = path.join(directory, distribution.executable);
       }
-      progress({ phase: 'verifying', elapsedMs: Date.now() - started });
-      const probeEnv = nodeBin ? { ...env, PATH: nodeBin + path.delimiter + (env.PATH ?? '') } : env;
+      this.progress({ phase: 'verifying', elapsedMs: Date.now() - this.started });
+      const probeEnv = environmentWithNode(this.env, nodeBin);
       // Windows 上 npm 装出来的入口是 `.cmd` 壳,Node 拒绝直接 spawn 它(#5719 家族),要经一层 cmd。
       // `execInProcessGroup` 里包壳走 `planDirectSpawn`(与运行时 spawn 同一份转义),超时/取消时整树停 ——
       // execFile 自带的超时只杀得到壳,真程序留成孤儿。
@@ -375,90 +470,93 @@ export async function runMiseOperation(context: InstallCommandContext, preparati
       } else {
         const actual = await execInProcessGroup(executable, ['--version'], {
           env: probeEnv,
-          signal,
+          signal: this.signal,
           timeout: 15_000,
         });
-        if (actual.stdout.match(/\b\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?\b/)?.[0] !== distribution.version) throw new Error('Installed executable version does not match the selected release');
+        assertInstalledVersion(actual.stdout, distribution.version);
       }
-      signal.throwIfAborted();
-      await mkdir(path.dirname(launcher), { recursive: true });
-      const publish = async (assertOwned: () => void) => {
-        const temporaryLauncher = path.join(work, 'launcher.tmp');
-        await writeFile(temporaryLauncher, managedLauncher(executable, nodeBin, distribution.version, distribution.kind === 'npm' ? [] : distribution.args));
-        await chmod(temporaryLauncher, 0o755);
-        signal.throwIfAborted();
-        assertOwned();
-        await replaceManagedLauncher(temporaryLauncher, launcher);
-        published = true;
-      };
-      if (preparation) await publish(() => {});
+      this.signal.throwIfAborted();
+      await mkdir(path.dirname(this.launcher), { recursive: true });
+      const publish = this.launcherPublisher(executable, nodeBin, distribution);
+      if (this.preparation) await publish(() => {});
       else await withManagedLauncherPublication(publish);
       return ok({ ...(selected.registry ? { registry: selected.registry } : {}) });
     } catch (error) {
-      return failure(error);
+      return this.failure(error);
     } finally {
-      clearTimeout(timer);
-      meter?.stop();
+      clearTimeout(this.timer);
+      this.meter?.stop();
     }
-  };
-  const perform = async (): Promise<Result<InstallCommandOutcome, InstallCommandError>> => {
+  }
+
+  async perform(): Promise<MiseOperationResult> {
     try {
-      signal.throwIfAborted();
-      try { await access(mise); } catch { throw new Error('Bundled installation engine is missing. Reinstall Gugu.'); }
-      await mkdir(work, { recursive: true });
-      releaseLock = await lockfile.lock(work, { realpath: false, stale: 30_000, update: 10_000, retries: 0, onCompromised: (error: Error) => abort.abort(error) });
-      try { await access(config); } catch { await writeFile(config, ''); }
-      if (operation === 'uninstall') {
-        const selected = request.selectedPath;
+      this.signal.throwIfAborted();
+      try { await access(this.mise); } catch { throw new Error('Bundled installation engine is missing. Reinstall Gugu.'); }
+      await mkdir(this.work, { recursive: true });
+      this.releaseLock = await lockfile.lock(this.work, { realpath: false, stale: 30_000, update: 10_000, retries: 0, onCompromised: (error: Error) => this.abort.abort(error) });
+      try { await access(this.config); } catch { await writeFile(this.config, ''); }
+      if (this.operation === 'uninstall') {
+        const selected = this.request.selectedPath;
         const legacyBin = managedAgentBinDir();
-        const isLegacy = selected && path.dirname(selected).toLowerCase() !== path.dirname(launcher).toLowerCase();
+        const isLegacy = selected && path.dirname(selected).toLowerCase() !== path.dirname(this.launcher).toLowerCase();
         if (!isLegacy) {
           await withManagedLauncherPublication(async assertOwned => {
-            await run(['uninstall', '--all', tool]);
-            if ((await inventory()).some((entry) => entry.installed)) throw new Error('Mise still reports an installed version after removal');
+            await this.run(['uninstall', '--all', this.tool]);
+            if ((await this.inventory()).some((entry) => entry.installed)) throw new Error('Mise still reports an installed version after removal');
             assertOwned();
-            await rm(launcher, { force: true });
-            await writeFile(config, '');
+            await rm(this.launcher, { force: true });
+            await writeFile(this.config, '');
           });
         } else {
           // Legacy Gugu npm copies predate mise's inventory. Retire only their private package and launchers.
-          const packageRoot = path.join(managedAgentNpmRoot(), target.package);
+          const packageRoot = path.join(managedAgentNpmRoot(), this.target.package);
           if (!selected.startsWith(managedAgentPrefix() + path.sep)) throw new Error('Selected legacy installation is outside the managed directory');
           await rm(packageRoot, { recursive: true, force: true });
-          for (const suffix of ['', '.cmd', '.ps1']) await rm(path.join(legacyBin, target.binary + suffix), { force: true });
+          for (const suffix of ['', '.cmd', '.ps1']) await rm(path.join(legacyBin, this.target.binary + suffix), { force: true });
         }
         return ok();
       }
-      const old = await inventory();
-      progress({ phase: 'resolving', elapsedMs: 0 });
-      sourceSelection = await selectInstallSources({ target, source: request.source, env: baseEnv,
-        signal: operationSignal, minimumVersion: request.minimumVersion });
+      const old = await this.inventory();
+      this.progress({ phase: 'resolving', elapsedMs: 0 });
+      const sourceSelection = await selectInstallSources({ target: this.target, source: this.request.source, env: this.baseEnv,
+        signal: this.operationSignal, minimumVersion: this.request.minimumVersion });
       // Persist the decision before starting a potentially long download, as one structured line.
       log.info('[mise-installer] Installation source selection', {
-        ...sourceSelection.report, operation, candidates: sourceSelection.attempts.map(({ registry }) => registry ?? null),
+        ...sourceSelection.report, operation: this.operation, candidates: sourceSelection.attempts.map(({ registry }) => registry ?? null),
       });
       if (!sourceSelection.attempts.length) throw new Error('No compatible platform release is available from the installation sources');
-      let result: Result<InstallCommandOutcome, InstallCommandError> = err({ type: 'command-failed', message: 'Managed installation failed.', output: 'No installation source' });
+      let result: Result<InstallCommandOutcome, InstallCommandError> = err({ type: 'command-failed', message: 'Managed installation failed.', cause: 'No installation source', output: 'No installation source' });
       for (const selected of sourceSelection.attempts.slice(0, 2)) {
-        operationSignal.throwIfAborted();
-        attemptedSources.push(selected.registry ?? null);
-        result = await installAttempt(selected, old);
-        if (result.success || operationSignal.aborted || !isDownloadStageFailure(result.error) || ('artifacts' in result.error && result.error.artifacts?.length)) break;
+        this.operationSignal.throwIfAborted();
+        this.attemptedSources.push(selected.registry ?? null);
+        result = await this.installAttempt(selected, old);
+        if (!shouldRetryDownload(result, this.operationSignal)) break;
       }
       return result;
     } catch (error) {
-      return failure(error);
+      return this.failure(error);
     }
-  };
-  let result = await perform();
+  }
+}
+
+function lockCleanupFailure(result: MiseOperationResult, work: string, published: boolean, releaseError: unknown): MiseOperationResult {
+  const detail = 'Could not release the installation lock: ' + String(releaseError);
+  const artifacts = [{ path: work + '.lock', bytes: null }];
+  return result.success
+    ? err({ type: 'command-failed', message: published ? 'The new installation is active; lock cleanup failed.' : 'Removal completed; lock cleanup failed.', cause: detail, output: (published ? 'The new installation is active. ' : 'Removal completed. ') + detail, artifacts })
+    : err({ ...result.error, message: result.error.message + ' ' + detail,
+      ...('output' in result.error ? { output: result.error.output + '\n' + detail, artifacts: [...(result.error.artifacts ?? []), ...artifacts] } : {}) });
+}
+
+/** Mise owns downloads, verification, version directories and removal; Gugu owns publication and selection. */
+export async function runMiseOperation(context: InstallCommandContext, preparation?: MisePreparation): Promise<MiseOperationResult> {
+  const installation = new MiseInstallOperation(context, preparation);
+  const result = await installation.perform();
+  const { releaseLock } = installation;
   try { await releaseLock?.(); }
   catch (releaseError) {
-    const detail = 'Could not release the installation lock: ' + String(releaseError);
-    const artifacts = [{ path: work + '.lock', bytes: null }];
-    result = result.success
-      ? err({ type: 'command-failed', message: published ? 'The new installation is active; lock cleanup failed.' : 'Removal completed; lock cleanup failed.', output: (published ? 'The new installation is active. ' : 'Removal completed. ') + detail, artifacts })
-      : err({ ...result.error, message: result.error.message + ' ' + detail,
-        ...('output' in result.error ? { output: result.error.output + '\n' + detail, artifacts: [...(result.error.artifacts ?? []), ...artifacts] } : {}) });
+    return lockCleanupFailure(result, installation.work, installation.published, releaseError);
   }
   return result;
 }

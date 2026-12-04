@@ -120,13 +120,6 @@ export function GroupSettingsManagePage({ chatId, settings, totalMembers, onUpda
         </div>
       </div>
       {limitInvalid ? <div role="alert" style={limitErrorStyle}>{t('group.settings.memberLimitError')}</div> : null}
-      <SettingsToggleRow
-        title={t('group.settings.hideHistory')}
-        description={t('group.settings.hideHistoryDescription')}
-        ariaLabel={t('group.settings.hideHistoryAria')}
-        checked={settings.hide_history}
-        onChange={(next) => { void onUpdate({ hide_history: next }) }}
-      />
     </>
   )
 }

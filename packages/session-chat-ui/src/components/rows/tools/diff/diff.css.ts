@@ -89,7 +89,7 @@ export const diffDelsCount = style({
  * 片先长到自己的宽,剩下的才是空白。
  */
 export const diffPushRight = style({ marginLeft: 'auto' });
-export const diffStatusIcon = style({
+const diffStatusIcon = style({
   display: 'flex',
   flexShrink: 0,
 });

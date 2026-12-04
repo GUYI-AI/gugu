@@ -1,4 +1,4 @@
-import type { ConnectionMetadataSnapshot } from './connection-metadata'
+import type { ConnectionMetadataSnapshot } from '@/lib/connection-metadata'
 
 /** Join the encoded owner/scope/resource identity, including retained tombstones. */
 export function connectionApplicationStatus(snapshot: ConnectionMetadataSnapshot | undefined, provider: string,

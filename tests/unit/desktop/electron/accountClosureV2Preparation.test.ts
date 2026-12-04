@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { withAccountClosureV2Preparation } from '../../../../apps/desktop/src/platform/accountClosureV2Preparation'
-import type { AccountClosureV2Native, AccountClosureV2Snapshot } from '../../../../apps/desktop/src/platform/accountClosureV2'
+import type { AccountClosureV2Native, AccountClosureV2Snapshot } from '../../../../apps/desktop/shared/account-closure-v2'
 
 const id = '11111111-1111-4111-8111-111111111111'
 const handle = { localOperationId: id, nativeGeneration: id, localRevision: 2 }

@@ -30,7 +30,7 @@ function acceleratorFor(command: 'app.settings' | 'app.closeWindow' | 'session.t
  *
  * Windows / Linux 没有应用名那一栏:设置在头像菜单里,⌘, 由渲染层的快捷键接(shortcuts.ts 的 settings)。
  */
-export function applicationMenuTemplate(
+function applicationMenuTemplate(
   platform: NodeJS.Platform,
   { locked, settingsLabel, openSettings, keyboard }: { keyboard?: MenuKeyboard; locked: boolean; settingsLabel: string; openSettings: () => void },
 ): MenuItemConstructorOptions[] {
@@ -74,7 +74,7 @@ const hasRoutedRole = (menu: Menu): boolean => menu.items.some(item => routedRol
  * 装着它们的那几栏换成新模板项,其余 MenuItem 原样放回。❌ 改已建好的 MenuItem —— 它的 submenu 只读,赋值即抛。
  * 「关闭」(⌘W)不再直接关窗:mac 上菜单先于页面拿到 ⌘W,所以由它交给主窗的快捷键登记,有页签先关页签。
  */
-export function routeWindowCommandsTemplate(menu: Menu, onCommand: MenuCommandClick, keyboard?: MenuKeyboard): MenuTemplate {
+function routeWindowCommandsTemplate(menu: Menu, onCommand: MenuCommandClick, keyboard?: MenuKeyboard): MenuTemplate {
   return menu.items.map((item): MenuItemConstructorOptions | MenuItem => {
     const command = routedRoleOf(item.role)
     if (command) return { label: item.label, accelerator: command === 'close' ? acceleratorFor('app.closeWindow', keyboard) : COMMAND_ACCELERATORS[command], click: (_item, window, event) => onCommand(command, window, event?.triggeredByAccelerator) }

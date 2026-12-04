@@ -26,8 +26,8 @@ import { sshMachineAddresses, sshMachineIdsOf, watchSshMachineAddresses } from '
 import { sshLinkFacts, reportedSshUpdate } from '../../lib/sshLinkOnline'
 import { disconnectSshDevice } from '../../lib/sshLinkChannel'
 import { readServerVersionSwitchBusyAgents, retryServerVersionMatch, restartServerVersionNow, type VersionRestartResult } from '../../lib/serverVersionRetry'
-import type { SshLinkFailure } from '../../lib/sshLink'
-import type { SshSignInState } from '../../lib/serverSshMachines'
+import type { SshLinkFailure } from '../../../shared/ssh-link'
+import type { SshSignInState } from '../../../shared/server-ssh-machines'
 import { useDevicesStore } from '../../store/devicesContext'
 import { platform } from '../../platform'
 import { desktopIpc } from '../../platform/desktopIpc'
@@ -53,7 +53,7 @@ import { useDeviceRemoval } from './useDeviceRemoval'
 import { SettingsGroup, SettingsNote, SettingsPage } from './SettingsPrimitives'
 import { DeviceActionsPage } from './DeviceActionsPage'
 import { deviceAcceptsWork } from '@gugu/core/cloud/cloudComputer'
-import { withoutAssistantHome } from '../../lib/assistantHome'
+import { withoutCloudComputer } from '../../lib/cloudComputerDevice'
 import { deviceMachineFor, deviceMachines } from '@gugu/core/shared/deviceMachines'
 import { useDeviceMachineSections } from '../../lib/deviceMachines'
 import { DeviceMachineArchive } from '../devices/DeviceMachineArchive'
@@ -80,7 +80,7 @@ export function DevicesSection({
   const allDevices = useMemo(() => [...deviceRows, ...(phones ?? [])], [deviceRows, phones])
   // #7199 个人助理住的那台云端宿主不在这一页(owner 10-15:用户看不到它住在哪);开通、叫醒、关闭都在「助理」App 里。
   const cloudDeviceId = cloudSnapshotOf(cloudComputer)?.deviceId ?? null
-  const machines = useMemo(() => deviceMachines(withoutAssistantHome(allDevices, cloudDeviceId)), [allDevices, cloudDeviceId])
+  const machines = useMemo(() => deviceMachines(withoutCloudComputer(allDevices, cloudDeviceId)), [allDevices, cloudDeviceId])
   const [inspectedEndpoint, setInspectedEndpoint] = useState<string | null>(null)
   const devices = useMemo(() => machines.map(machine =>
     machine.configurations.find(device => device.device_id === inspectedEndpoint) ?? machine.device
@@ -106,8 +106,7 @@ export function DevicesSection({
   }, [nameWhenAppears])
   const [query, setQuery] = useState('')
   const [filter, setFilter] = useState<DeviceFilter>('all')
-  // #7199 第二步:正在看哪台设备「能做的事」(设备页里的一个内页:点设备进它的连接应用页)。
-  // #7199 助理主页点了一台设备 = 一进来就是那台的「能做的事」(deviceActionsIntent)。
+  // #7199 助理主页点设备直接进入「能做的事」，返回时恢复列表焦点。
   const [actionsFor, setActionsFor] = useState<string | null>(() => consumeDeviceActionsIntent())
   const actionsReturn = useRef<string | null>(null)
   useEffect(() => {
@@ -141,8 +140,7 @@ export function DevicesSection({
     .sort((a, b) => Number(b.is_current_device === true) - Number(a.is_current_device === true))
   const visibleArchived = visible.filter(device => archivedIds.has(device.device_id))
   useEffect(() => {
-    if (!recoveryTarget) return
-    if (loading || error) return
+    if (!recoveryTarget || loading || error) return
     const target = deviceMachineFor(machines, recoveryTarget)
     if (!target) {
       deviceRecoveryTarget.set(null)
@@ -180,21 +178,22 @@ export function DevicesSection({
   }, [toast, t])
 
   const actionsMachine = deviceMachineFor(machines, actionsFor)
-  const actionsDevice = actionsMachine?.device
-  if (actionsDevice) {
-    return <><DeviceActionsPage device={actionsDevice} configurations={actionsMachine?.configurations}
+  if (actionsMachine) {
+    const { device: actionsDevice, configurations } = actionsMachine
+    return <><DeviceActionsPage device={actionsDevice} configurations={configurations}
       configurationActions={configurationActions}
       isThisDevice={actionsDevice.is_current_device === true} onBack={() => setActionsFor(null)} />{dialogs}</>
   }
 
-  const renderRow = (device: Device) => (
-    <DeviceRow
+  const renderRow = (device: Device) => {
+    const address = addressOf(device.device_id)
+    return <DeviceRow
       key={device.device_id}
       expanded={expandedId === device.device_id}
       onExpand={open => setExpandedId(open ? device.device_id : null)}
       device={device}
       configurationCount={deviceMachineFor(machines, device.device_id)!.configurations.length}
-      model={deviceRowModel(device, addressOf(device.device_id), cloudDeviceId)}
+      model={deviceRowModel(device, address, cloudDeviceId)}
       editing={deviceRename.editingId === device.device_id}
       renameFailed={deviceRename.failedFor(device.device_id)}
       onStartRename={() => deviceRename.start(device)}
@@ -211,18 +210,35 @@ export function DevicesSection({
       upgradePercent={upgrades.get(device.device_id) ?? null}
       onRetryVersionMatch={() => retryServerVersionMatch(device.device_id)}
       onRestartVersionNow={(version) => restartServerVersionNow(device.device_id, version, serverSupportsConfirmedRestart(device.capabilities))}
-      onRelogin={canAddServer && addressOf(device.device_id)
+      onRelogin={canAddServer && address
         ? () => {
-            setRelogin({ deviceId: device.device_id, address: addressOf(device.device_id)! })
+            setRelogin({ deviceId: device.device_id, address })
             setAddingServer('ssh')
           }
         : undefined}
     />
-  )
+  }
+
+  const renderTools = () => <>
+    {(showTools || (canAddServer && !addingServer)) && (
+      <div className="gg-device-tools" data-testid="settings-devices-tools">
+        {showTools && <SearchField
+          className="min-w-0 flex-1"
+          value={query}
+          placeholder={t('devices.search')}
+          onChange={(e) => setQuery(e.currentTarget.value)}
+          clearLabel={t('devices.cancel')}
+          onClear={() => setQuery('')}
+          data-testid="settings-devices-search"
+        />}
+        {canAddServer && !addingServer && <AddServerButton defaultOpen={addMenuFromIntent} onPick={setAddingServer} />}
+      </div>
+    )}
+    {showTools && <SegmentedTabs items={filterItems} value={filter} onChange={setFilter} variant="underline" ariaLabel={t('devices.filter.label')} />}
+  </>
 
   return (
     <SettingsPage data-testid={AUTOMATION_TEST_IDS.settingsDevicesPane}>
-
       {addingServer && (
         <AddServerPanel
           key={relogin?.deviceId ?? 'add'}
@@ -251,21 +267,7 @@ export function DevicesSection({
 
       {loading && devices.length === 0 && <SettingsNote>{t('devices.loading')}</SettingsNote>}
 
-      {(showTools || (canAddServer && !addingServer)) && (
-        <div className="gg-device-tools" data-testid="settings-devices-tools">
-          {showTools && <SearchField
-            className="min-w-0 flex-1"
-            value={query}
-            placeholder={t('devices.search')}
-            onChange={(e) => setQuery(e.currentTarget.value)}
-            clearLabel={t('devices.cancel')}
-            onClear={() => setQuery('')}
-            data-testid="settings-devices-search"
-          />}
-          {canAddServer && !addingServer && <AddServerButton defaultOpen={addMenuFromIntent} onPick={setAddingServer} />}
-        </div>
-      )}
-      {showTools && <SegmentedTabs items={filterItems} value={filter} onChange={setFilter} variant="underline" ariaLabel={t('devices.filter.label')} />}
+      {renderTools()}
       {(visibleActive.length > 0 || visibleArchived.length > 0) && <SettingsGroup>
         <div className={cn(DEVICE_LIST_CLASS, visibleActive.length === 0 && 'hidden')} role="list">
           {visibleActive.map(renderRow)}
@@ -279,7 +281,6 @@ export function DevicesSection({
       )}
 
       {dialogs}
-
     </SettingsPage>
   )
 }
@@ -330,16 +331,11 @@ function AddServerButton({ onPick, defaultOpen }: {
 /** 等多久:装好到它自己上线注册,通常几秒;一分钟还没出现就不等了(名字随时能在「⋯」里改)。 */
 const NAME_WAIT_MS = 60_000
 
-/**
- * 从 ~/.ssh/config 挑别名装上的新机器,默认就叫那个别名:装好时它可能还没出现在列表里,
- * 所以记下「这台叫什么」,等它出现就改一次名。添加那一块已经收起了,这件事由设备页接着做完。
- * 改名失败只记日志 —— 行上照常是默认名,随时能改。
- */
+/** 装机面板收起后，等新机器注册再用 SSH 别名改名。失败时保留默认名。 */
 function useNameWhenAppears(devices: readonly Device[], rename: (deviceId: string, label: string) => Promise<void>) {
   const [pending, setPending] = useState<{ deviceId: string; name: string } | null>(null)
   const started = useRef<string | null>(null)
-  const target = pending ? devices.find((d) => d.device_id === pending.deviceId) ?? null : null
-  const targetLabel = target?.label ?? null
+  const targetLabel = devices.find(device => device.device_id === pending?.deviceId)?.label
 
   useEffect(() => {
     if (!pending) return
@@ -348,14 +344,14 @@ function useNameWhenAppears(devices: readonly Device[], rename: (deviceId: strin
   }, [pending])
 
   useEffect(() => {
-    if (!pending || targetLabel === null) return
+    if (!pending || targetLabel === undefined) return
     if (targetLabel === pending.name) { setPending(null); return }
     if (started.current === pending.deviceId) return
     started.current = pending.deviceId
     rename(pending.deviceId, pending.name).then(
       () => setPending(null),
       (err: unknown) => {
-        log.error({ err: String((err as Error)?.message ?? err), deviceId: pending.deviceId }, 'name new server failed')
+        log.error({ err: String((err as { message?: unknown } | null | undefined)?.message ?? err), deviceId: pending.deviceId }, 'name new server failed')
         setPending(null)
       },
     )
@@ -367,10 +363,7 @@ function useNameWhenAppears(devices: readonly Device[], rename: (deviceId: strin
   }, [])
 }
 
-/**
- * 「可能已被「B」顶替」(owner 10-28): the row that may have replaced this one, and its removal (the usual confirmation).
- * Why it says so is on hover — and a press opens it under the line, for a phone, which has no hover.
- */
+// Owner 10-28: show the likely replacement and ask before removal. Tap reveals the explanation on phones, where hover is unavailable.
 function ReplacedHint({ by, onRemove }: { by: Device; onRemove: () => void }) {
   const { t } = useTranslation('settings')
   const [open, setOpen] = useState(false)
@@ -394,27 +387,10 @@ function ReplacedHint({ by, onRemove }: { by: Device; onRemove: () => void }) {
 }
 
 function DeviceRow({
-  expanded, onExpand,
-  device,
-  model,
-  configurationCount,
-  editing,
-  renameFailed,
-  onStartRename,
-  onCommitRename,
-  onCancelRename,
-  onCopyAddress,
-  onRemove,
-  onRemoveVersions,
-  replacedBy,
-  onUninstall,
-  onOpenActions,
-  signIn,
-  sshLink,
-  upgradePercent,
-  onRetryVersionMatch,
-  onRestartVersionNow,
-  onRelogin,
+  device, model, configurationCount, expanded, onExpand,
+  editing, renameFailed, onStartRename, onCommitRename, onCancelRename,
+  onCopyAddress, onRemove, onRemoveVersions, replacedBy, onUninstall, onOpenActions,
+  signIn, sshLink, upgradePercent, onRetryVersionMatch, onRestartVersionNow, onRelogin,
 }: {
   expanded: boolean
   onExpand: (open: boolean) => void
@@ -454,16 +430,13 @@ function DeviceRow({
   const [menuOpen, setMenuOpen] = useState(false)
   // 「改名」同「添加一台机器」:选中后菜单入口随即卸掉、改名框自己接焦点,菜单关上时❌ 再归还焦点(理由见 AddServerButton)。
   const renamingRef = useRef(false)
-  const sshAddress = model.connection.via === 'ssh' ? model.connection.address : null
   const lastSeen = formatRelativeTime(device.last_seen_at, { mode: 'elapsed', dateAfterDays: 30 })
-  // 「登录已失效」「那台机器上已退出登录」替掉「上次在线」:机器是离线的,但真正的原因是这个,下一步是重新登录。
-  const link = sshLink === undefined || sshLink === 'unknown' || sshLink === 'checking' ? null : sshLinkFacts(true, reportedSshUpdate(device, sshLink), device.is_online).sshLink ?? null
+  const update = model.update
   // 点了「重试」、那台机器的心跳还没报回新状态之前:先说「正在更新」;报回来(不再是这一次失败)就让位给它。
-  const failedUpdate = device.is_online && model.update?.state === 'failed' ? model.update.version : null
+  const failedUpdate = device.is_online && update?.state === 'failed' ? update.version : null
   const [retriedFor, setRetriedFor] = useState<string | null>(null)
   const retrying = failedUpdate !== null && retriedFor === failedUpdate
-  // 「有新版本」在等空闲:人可以「现在重启更新」(先说清会中断正在跑的 agent,再点一次才发)。
-  // 这里只记这次当面提问,以及它的请求是不是还在路上;「正在重启」只读那台机器自己报的事实(下面 restarting),❌ 在页面里另记一份。
+  // 确认前查正在跑的 agent；重启进度以远端上报为准。
   const [asking, setAsking] = useState<{ busyAgents: number | null | undefined; sending?: true } | null>(null)
   const askRestart = () => {
     const question = { busyAgents: null }
@@ -472,35 +445,26 @@ function DeviceRow({
       setAsking(current => current === question ? { ...question, busyAgents } : current)
     })
   }
-  // Legacy and installation-wide hosts share the same explicit restart action.
-  const canRestart = canRestartServerUpdate(model.update, device.capabilities)
   // 起不来的那一版只有确认重启能再试(普通「重试」解不开它的冷却):失败行给「现在重启更新」,❌ 给一颗按了没用的「重试」。
-  const bootFailed = model.update?.state === 'failed' && model.update.reason === 'boot-failed'
-  // 只问够得着的机器:设备连接在重连(那台 server 正在退出 / 起来)时,请求到不了它。
-  const restartable = device.is_online && (!link || link === 'waitingIdle' || link === 'confirmationRequired' || link === 'updateFailed') && canRestart && (model.update?.state === 'ready' || bootFailed)
-  const outcome = device.capabilities.server_update_outcome ?? model.update?.lastOutcome
-  // 正在重启 = 那台机器报着一次已接下、还没有结果的确认重启,而且它跑的还不是这次要换到的那一版。
-  // 报上来的版本已经是目标版本 = 已经换过去了:新版本启动完写下结果之前,❌ 还说「正在重启」。
-  const restarting = outcome?.kind === 'waiting' && !!model.update && model.update.version !== model.version
-  if (asking && !asking.sending && !restartable) setAsking(null)
-  const signInState = signIn?.state === 'value' ? signIn.value : null
-  // 离线的 SSH 机器还没问到登录态:状态那一格画占位,❌ 先写「N 天前在线」再改成「登录已失效」。
-  // Not known yet whether it is an SSH machine here (the list is not read): the same placeholder, ❌ "seen N days ago".
-  const signInPending = !device.is_online && sshLink !== 'notSignedIn' && (signIn?.state === 'unknown' || sshLink === 'unknown')
-  const signedOutText = sshLink === 'notSignedIn'
-    ? t('devices.loginState.signedOut')
-    : device.is_online || !signInState
-    ? null
-    : signInState.state === 'expired'
-      ? t('devices.loginState.expired', { time: formatRelativeTime(signInState.at, { mode: 'elapsed', dateAfterDays: 30 }) })
-      : signInState.state === 'signedOut' || signInState.state === 'removed'
-        ? t('devices.loginState.signedOut')
-        : null
-  const version = model.kind === 'cloud'
-    ? null
-    : model.version
-      ? t(model.kind === 'server' ? 'devices.serverVersion' : 'devices.appVersion', { version: model.version })
-      : t('devices.versionUnknown')
+  const bootFailed = update?.state === 'failed' && update.reason === 'boot-failed'
+  const { link, ssh, sshAddress, signInPending, signedOutText } = describeSignIn()
+  const recovery = recoveryState()
+  const restartTarget = restartableUpdate()
+  const restarting = isRestarting()
+  if (asking && !asking.sending && !restartTarget) setAsking(null)
+
+  function restartableUpdate() {
+    // Reconnecting servers cannot receive an immediate restart request.
+    return update && (update.state === 'ready' || bootFailed) && device.is_online
+      && (!link || link === 'waitingIdle' || link === 'confirmationRequired' || link === 'updateFailed')
+      && canRestartServerUpdate(update, device.capabilities) ? update : null
+  }
+
+  function isRestarting() {
+    const outcome = device.capabilities.server_update_outcome ?? update?.lastOutcome
+    // Once the server reports the target version it is running again.
+    return outcome?.kind === 'waiting' && !!update && update.version !== model.version
+  }
   const summaryRef = useRef<HTMLButtonElement>(null)
   const focusedDetail = useRef<Element | null>(null)
   useLayoutEffect(() => {
@@ -516,127 +480,262 @@ function DeviceRow({
       if (document.activeElement === document.body) summaryRef.current?.focus()
     }
   }, [editing])
-  const ssh = !!sshAddress || (sshLink !== undefined && sshLink !== 'unknown')
-  const recovery: DeviceRecoveryProps['state'] = link ?? (signedOutText ? 'notSignedIn' : sshLink === 'checking' ? 'checking'
-    : isDeviceOnline(device.status) && model.update?.state === 'ready' ? 'waitingIdle'
-    : isDeviceOnline(device.status) && (model.update?.state === 'downloading' || model.update?.state === 'switching') ? 'updating'
-    : isDeviceOnline(device.status) && failedUpdate ? 'updateFailed' : 'connected')
+  function describeSignIn() {
+    const sshAddress = model.connection.via === 'ssh' ? model.connection.address : null
+    // 「登录已失效」「那台机器上已退出登录」替掉「上次在线」:机器是离线的,但真正的原因是这个,下一步是重新登录。
+    const hasLink = sshLink !== undefined && sshLink !== 'unknown'
+    const link = hasLink && sshLink !== 'checking' ? sshLinkFacts(true, reportedSshUpdate(device, sshLink), device.is_online).sshLink ?? null : null
+    const signInState = !device.is_online && signIn?.state === 'value' ? signIn.value : null
+    // SSH 名单或登录态尚未读到时，占位以免短暂显示「N 天前在线」。
+    const signInPending = !device.is_online && sshLink !== 'notSignedIn' && (signIn?.state === 'unknown' || sshLink === 'unknown')
+    const signedOut = sshLink === 'notSignedIn' || signInState?.state === 'signedOut' || signInState?.state === 'removed'
+    const signedOutText = signedOut ? t('devices.loginState.signedOut')
+      : signInState?.state === 'expired'
+        ? t('devices.loginState.expired', { time: formatRelativeTime(signInState.at, { mode: 'elapsed', dateAfterDays: 30 }) }) : null
+    const ssh = !!sshAddress || hasLink
+    return { link, ssh, sshAddress, signInPending, signedOutText }
+  }
+
+  function recoveryState(): DeviceRecoveryProps['state'] {
+    return link ?? (signedOutText ? 'notSignedIn' : sshLink === 'checking' ? 'checking'
+      : !isDeviceOnline(device.status) ? 'connected' : update?.state === 'ready' ? 'waitingIdle'
+      : update?.state === 'downloading' || update?.state === 'switching' ? 'updating'
+      : failedUpdate ? 'updateFailed' : 'connected')
+  }
+
   const connection = model.connection.via
   const kind = t(`devices.kind.${model.kind}`)
   const method = ssh || connection === 'sshElsewhere' ? t('devices.addServer.method.ssh')
     : model.kind === 'server' && connection === 'cloud' ? t('devices.via.tunnel') : null
-  const summaryMeta = method ? [model.system, method] : [model.kind === 'this' ? t('devices.current') : kind, model.system]
-  const reportedStatus = restarting ? t('devices.update.restarting')
-    : device.is_online && model.update?.state === 'failed' ? t(retrying ? 'devices.loginState.matchRetrying' : 'devices.loginState.matchFailed')
-    : device.is_online && model.update?.state === 'ready' ? t('devices.update.ready')
-    : device.is_online && (model.update?.state === 'downloading' || model.update?.state === 'switching') ? t('devices.recovery.updating.status') : null
   const bootFailures = device.capabilities.server_boot_failures ?? []
-  const attention = bootFailures.length > 0 || !!replacedBy
-  const rowStatus = reportedStatus ?? signedOutText ?? (attention ? t('devices.facts.attention')
-    : !device.is_online && lastSeen ? t('devices.lastSeen', { time: lastSeen })
-    : t(device.is_online ? 'devices.online' : 'devices.offline'))
   const closeDetails = () => {
     onExpand(false)
     summaryRef.current?.focus()
   }
-  const RowIcon = model.kind === 'phone' ? Smartphone : model.kind === 'server' ? Server : Monitor
   const detailsId = `device-recovery-${device.device_id}`
-  const acceptsWork = deviceAcceptsWork(device)
-  const supervisorReady = model.update?.scope === 'supervisor' && model.update.state === 'ready'
-  const hasBusyTasks = typeof model.update?.busy_agents === 'number' && model.update.busy_agents > 0
-  const readyText = supervisorReady
-    ? t('devices.update.supervisorReady', { version: model.update?.version })
-    : t(hasBusyTasks ? 'devices.update.readyCount' : 'devices.update.ready', { count: model.update?.busy_agents })
-
-  const managementMenu = (
-    <DropdownMenu.Root
-      open={menuOpen}
-      modal={false}
-      onOpenChange={(open) => { if (open) renamingRef.current = false; setMenuOpen(open) }}
-    >
-      <DropdownMenu.Trigger
-        data-testid="settings-device-menu-button"
-        aria-haspopup="menu"
-        render={<Button size="sm" variant="ghost">{t('devices.actions')}<ChevronDown size={12} /></Button>}
-      />
-      {menuOpen && (
-        <DropdownMenu.Content
-          side="bottom"
-          align="start"
-          sideOffset={4}
-          zIndex="var(--z-settings-modal)"
-          className="min-w-[200px]"
-          finalFocus={() => !renamingRef.current}
-        >
-          <MenuItem
-            data-testid={AUTOMATION_TEST_IDS.settingsDeviceRenameButton}
-            icon={<Pencil size={16} />}
-            onClick={() => { renamingRef.current = true; onStartRename() }}
-          >
-            {t('devices.menu.rename')}
-          </MenuItem>
-          {model.kind !== 'this' && model.kind !== 'cloud' && acceptsWork && !link && canOpenNewSessionOnDevice() && (
-            <MenuItem data-testid="settings-device-new-session" icon={<SquarePen size={16} />} onClick={() => openNewSessionOnDevice(device.device_id)}>
-              {t('devices.addServer.newTask')}
-            </MenuItem>
-          )}
-          {model.kind !== 'this' && model.kind !== 'cloud' && device.is_online && !link && canReconnectDevice() && (
-            <MenuItem data-testid="settings-device-reconnect" icon={<RefreshCw size={16} />} onClick={() => reconnectDevice(device.device_id)}>
-              {t('devices.menu.reconnect')}
-            </MenuItem>
-          )}
-          {sshAddress && sshLink === null && (
-            <MenuItem icon={<Unplug size={16} />} data-testid="settings-device-ssh-disconnect" onClick={() => {
-              void disconnectSshDevice(device.device_id).catch(error => toast(t('devices.link.disconnectFailed'), 'error', messageForUser(error)))
-            }}>{translate('remoteHost.ssh.disconnect')}</MenuItem>
-          )}
-          {sshAddress && (
-            <MenuItem data-testid="settings-device-copy-address" icon={<Copy size={16} />} onClick={() => onCopyAddress(sshAddress)}>
-              {t('devices.menu.copyAddress')}
-            </MenuItem>
-          )}
-          {configurationCount > 1 && (
-            <>
-              <MenuSeparator />
-              <MenuItem danger data-testid="settings-device-remove-versions" icon={<Unplug size={16} />} onClick={onRemoveVersions}>
-                {t('devices.menu.removeVersions')}
-              </MenuItem>
-            </>
-          )}
-          {model.kind !== 'this' && configurationCount === 1 && (
-            <>
-              <MenuSeparator />
-              <MenuItem
-                danger
-                data-testid={AUTOMATION_TEST_IDS.settingsDeviceRemoveButton}
-                icon={<Unplug size={16} />}
-                onClick={onRemove}
-              >
-                {t('devices.menu.remove')}
-              </MenuItem>
-              {sshAddress && model.kind === 'server' && (
-                <MenuItem danger data-testid="settings-device-uninstall-button" icon={<Trash2 size={16} />} onClick={onUninstall}>
-                  {t('devices.menu.uninstall')}
-                </MenuItem>
-              )}
-            </>
-          )}
-        </DropdownMenu.Content>
+  const renderRemovalItems = () => {
+    const multiple = configurationCount > 1
+    if (!multiple && (configurationCount !== 1 || model.kind === 'this')) return null
+    return <>
+      <MenuSeparator />
+      <MenuItem key={multiple ? "versions" : "device"} danger icon={<Unplug size={16} />}
+        data-testid={multiple ? 'settings-device-remove-versions' : AUTOMATION_TEST_IDS.settingsDeviceRemoveButton}
+        onClick={multiple ? onRemoveVersions : onRemove}>
+        {t(multiple ? 'devices.menu.removeVersions' : 'devices.menu.remove')}
+      </MenuItem>
+      {!multiple && sshAddress && model.kind === 'server' && (
+        <MenuItem danger data-testid="settings-device-uninstall-button" icon={<Trash2 size={16} />} onClick={onUninstall}>
+          {t('devices.menu.uninstall')}
+        </MenuItem>
       )}
-    </DropdownMenu.Root>
+    </>
+  }
+
+  const renderManagementMenu = () => {
+    const canManageLink = model.kind !== 'this' && model.kind !== 'cloud' && !link
+    return (
+      <DropdownMenu.Root
+        open={menuOpen}
+        modal={false}
+        onOpenChange={(open) => { if (open) renamingRef.current = false; setMenuOpen(open) }}
+      >
+        <DropdownMenu.Trigger
+          data-testid="settings-device-menu-button"
+          aria-haspopup="menu"
+          render={<Button size="sm" variant="ghost">{t('devices.actions')}<ChevronDown size={12} /></Button>}
+        />
+        {menuOpen && (
+          <DropdownMenu.Content
+            side="bottom"
+            align="start"
+            sideOffset={4}
+            zIndex="var(--z-settings-modal)"
+            className="min-w-[200px]"
+            finalFocus={() => !renamingRef.current}
+          >
+            <MenuItem
+              data-testid={AUTOMATION_TEST_IDS.settingsDeviceRenameButton}
+              icon={<Pencil size={16} />}
+              onClick={() => { renamingRef.current = true; onStartRename() }}
+            >
+              {t('devices.menu.rename')}
+            </MenuItem>
+            {canManageLink && deviceAcceptsWork(device) && canOpenNewSessionOnDevice() && (
+              <MenuItem data-testid="settings-device-new-session" icon={<SquarePen size={16} />} onClick={() => openNewSessionOnDevice(device.device_id)}>
+                {t('devices.addServer.newTask')}
+              </MenuItem>
+            )}
+            {canManageLink && device.is_online && canReconnectDevice() && (
+              <MenuItem data-testid="settings-device-reconnect" icon={<RefreshCw size={16} />} onClick={() => reconnectDevice(device.device_id)}>
+                {t('devices.menu.reconnect')}
+              </MenuItem>
+            )}
+            {sshAddress && sshLink === null && (
+              <MenuItem icon={<Unplug size={16} />} data-testid="settings-device-ssh-disconnect" onClick={() => {
+                void disconnectSshDevice(device.device_id).catch(error => toast(t('devices.link.disconnectFailed'), 'error', messageForUser(error)))
+              }}>{translate('remoteHost.ssh.disconnect')}</MenuItem>
+            )}
+            {sshAddress && (
+              <MenuItem data-testid="settings-device-copy-address" icon={<Copy size={16} />} onClick={() => onCopyAddress(sshAddress)}>
+                {t('devices.menu.copyAddress')}
+              </MenuItem>
+            )}
+            {renderRemovalItems()}
+          </DropdownMenu.Content>
+        )}
+      </DropdownMenu.Root>
+    )
+  }
+
+  const renderFacts = () => {
+    const version = model.kind === 'cloud'
+      ? null
+      : model.version
+        ? t(model.kind === 'server' ? 'devices.serverVersion' : 'devices.appVersion', { version: model.version })
+        : t('devices.versionUnknown')
+    return <>
+      {model.kind !== 'this' && <><dt>{t('devices.facts.connection')}</dt><dd>
+        {connection === 'sshElsewhere' ? t('devices.via.sshElsewhereHint') : (connection === 'cloud' && model.kind === 'server' ? t('devices.via.tunnelHint') : method) ?? (connection === 'unknown' ? <Unknown className="w-24" /> : kind)}
+        {sshAddress && <> · {sshAddress} <IconButton size="sm" aria-label={t('devices.menu.copyAddress')} onClick={() => onCopyAddress(sshAddress)}><Copy size={13} /></IconButton></>}
+      </dd></>}
+      {version && <><dt>{t('devices.recovery.version')}</dt><dd>{version}</dd></>}
+      {lastSeen && <><dt>{t('devices.facts.lastOnline')}</dt><dd>{lastSeen}</dd></>}
+      {configurationCount > 1 && <><dt>{t('devices.configurations')}</dt><dd data-testid="settings-device-version-count">{t('devices.configurationCount', { count: configurationCount })}</dd></>}
+      {device.capabilities.runs_as_root && <><dt>{t('devices.facts.runsAs')}</dt><dd title={t('devices.runsAsRootHint')} data-testid="settings-device-runs-as-root">{t('devices.runsAsRoot')}</dd></>}
+      {model.notices.length > 0 && <><dt>{t('devices.facts.notices')}</dt><dd>{model.notices.map(n => <DeviceNotice key={n.kind} notice={n} />)}</dd></>}
+    </>
+  }
+
+  const renderUpdateStatus = () => {
+    if (restarting) return <span data-testid="settings-device-restarting">{t('devices.update.restarting')}</span>
+    if (update?.state !== 'ready' && update?.state !== 'downloading') return null
+    const ready = update.state === 'ready'
+    const supervisorReady = ready && update.scope === 'supervisor'
+    const version = { version: update.version }
+    const busy = typeof update.busy_agents === 'number' && update.busy_agents > 0
+    const text = supervisorReady ? t('devices.update.supervisorReady', version)
+      : ready ? t(busy ? 'devices.update.readyCount' : 'devices.update.ready', { count: update.busy_agents })
+      : t('devices.update.downloading', version)
+    return <>
+      <span title={supervisorReady ? text : t(ready ? 'devices.update.readyHint' : 'devices.update.downloadingHint', version)}
+        data-testid="settings-device-update">{text}</span>
+      {restartTarget && onRestartVersionNow && asking === null && ready &&
+        <Button size="sm" onClick={askRestart} data-testid="settings-device-update-now">{t('devices.update.updateNow')}</Button>}
+    </>
+  }
+
+  const renderRestartConfirmation = () => restartTarget && onRestartVersionNow && asking && (
+    <div className="mt-[6px] flex flex-wrap items-center gap-2" data-testid="settings-device-update-now-confirm">
+      <span className="min-w-0 flex-1 text-[length:var(--font-caption)] text-[var(--muted-fg)]">{t(typeof asking.busyAgents === 'number' ? 'devices.update.updateNowConfirmCount' : 'devices.update.updateNowConfirm', { name: device.label, count: asking.busyAgents ?? undefined })}</span>
+      <Button size="sm" disabled={asking.sending} onClick={() => setAsking(null)} data-testid="settings-device-update-now-no">{t('devices.cancel')}</Button>
+      <Button size="sm" variant="primary" disabled={asking.busyAgents === null || asking.sending} onClick={() => {
+        const sending = { ...asking, sending: true as const }
+        setAsking(sending)
+        const done = () => setAsking(current => current === sending ? null : current)
+        const failed = (error?: unknown) => {
+          done()
+          toast(t('devices.update.restartFailed', { name: device.label }), 'error', error ? messageForUser(error) : undefined)
+        }
+        void onRestartVersionNow(restartTarget.version).then(result => result.requested ? done() : failed(), failed)
+      }} data-testid="settings-device-update-now-yes">
+        {t('devices.update.confirmRestart')}
+      </Button>
+    </div>
   )
 
-  const facts = <>
-    {model.kind !== 'this' && <><dt>{t('devices.facts.connection')}</dt><dd>
-      {connection === 'sshElsewhere' ? t('devices.via.sshElsewhereHint') : (connection === 'cloud' && model.kind === 'server' ? t('devices.via.tunnelHint') : method) ?? (connection === 'unknown' ? <Unknown className="w-24" /> : kind)}
-      {sshAddress && <> · {sshAddress} <IconButton size="sm" aria-label={t('devices.menu.copyAddress')} onClick={() => onCopyAddress(sshAddress)}><Copy size={13} /></IconButton></>}
-    </dd></>}
-    {version && <><dt>{t('devices.recovery.version')}</dt><dd>{version}</dd></>}
-    {lastSeen && <><dt>{t('devices.facts.lastOnline')}</dt><dd>{lastSeen}</dd></>}
-    {configurationCount > 1 && <><dt>{t('devices.configurations')}</dt><dd data-testid="settings-device-version-count">{t('devices.configurationCount', { count: configurationCount })}</dd></>}
-    {device.capabilities.runs_as_root && <><dt>{t('devices.facts.runsAs')}</dt><dd title={t('devices.runsAsRootHint')} data-testid="settings-device-runs-as-root">{t('devices.runsAsRoot')}</dd></>}
-    {model.notices.length > 0 && <><dt>{t('devices.facts.notices')}</dt><dd>{model.notices.map(n => <DeviceNotice key={n.kind} notice={n} />)}</dd></>}
-  </>
+  const renderUpdateFailure = () => {
+    const retryInProgress = retrying || restarting
+    return failedUpdate !== null && <span className={retryInProgress ? undefined : 'text-[var(--danger-fg)]'} data-testid="settings-device-match-failed">
+      {retryInProgress ? t('devices.loginState.matchRetrying') : t('devices.loginState.matchFailed')}
+      {!retryInProgress && bootFailed && restartTarget && onRestartVersionNow && asking === null &&
+        <>{' '}<InlineAction onClick={askRestart} testId="settings-device-match-restart-now">{t('devices.update.updateNow')}</InlineAction></>}
+      {!retrying && !bootFailed && onRetryVersionMatch && <>{' '}<InlineAction
+          onClick={() => {
+            setRetriedFor(failedUpdate)
+            // 一分钟后还报同一次失败(又没成)= 重新给「重试」;心跳 30 秒一次,够它报回「正在下载」。
+            const reset = () => setRetriedFor((current) => (current === failedUpdate ? null : current))
+            const failed = (error?: unknown) => {
+              reset()
+              toast(t('devices.loginState.matchFailed'), 'error', error ? messageForUser(error) : undefined)
+            }
+            void onRetryVersionMatch().then((ok) => (ok ? void setTimeout(reset, 60_000) : failed()), failed)
+          }}
+          testId="settings-device-match-retry"
+        >{t('devices.loginState.retryUpdate')}</InlineAction></>}
+    </span>
+  }
+
+  const describeUpdateStatus = () => {
+    if (restarting) return t('devices.update.restarting')
+    if (!device.is_online) return null
+    switch (update?.state) {
+      case 'failed': return t(retrying ? 'devices.loginState.matchRetrying' : 'devices.loginState.matchFailed')
+      case 'ready': return t('devices.update.ready')
+      case 'downloading':
+      case 'switching': return t('devices.recovery.updating.status')
+      default: return null
+    }
+  }
+  const renderSummaryStatus = () => {
+    const reportedStatus = describeUpdateStatus()
+    const attention = bootFailures.length > 0 || !!replacedBy
+    if (ssh && (!attention || recovery !== 'connected')) return <DeviceRecoveryStatus deviceId={device.device_id} state={recovery} />
+    if (signInPending && !attention && !reportedStatus) return <Unknown className="w-24" />
+    const availability = device.is_online ? 'connected' : 'offline'
+    const rowStatus = reportedStatus ?? signedOutText ?? (attention ? t('devices.facts.attention')
+      : availability === 'connected' ? t('devices.online') : lastSeen ? t('devices.lastSeen', { time: lastSeen }) : t('devices.offline'))
+    return <span role="status" className="gg-recovery-status"
+      data-state={attention || signedOutText || failedUpdate ? 'attention' : availability}>
+      <i aria-hidden="true" />{rowStatus}
+    </span>
+  }
+
+  const renderSummary = () => {
+    const summaryMeta = method ? [model.system, method] : [model.kind === 'this' ? t('devices.current') : kind, model.system]
+    const RowIcon = model.kind === 'phone' ? Smartphone : model.kind === 'server' ? Server : Monitor
+    return <Button ref={summaryRef} variant="ghost" className="gg-device-summary" aria-expanded={expanded} aria-controls={expanded ? detailsId : undefined}
+        onClick={() => onExpand(!expanded)} data-testid="settings-device-summary">
+        <RowIcon size={18} aria-hidden />
+        <span className="gg-device-identity"><strong>{device.label}</strong>
+          <small data-testid="settings-device-kind">{summaryMeta.filter(Boolean).join(' · ')}</small></span>
+        {renderSummaryStatus()}
+        <ChevronRight className="gg-device-chevron" size={14} aria-hidden />
+      </Button>
+  }
+
+  const renderDetails = () => (
+    <div id={detailsId} className="gg-device-expanded"
+      onFocusCapture={event => { focusedDetail.current = event.target }}
+      onBlurCapture={event => {
+        if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) focusedDetail.current = null
+      }}>
+      {bootFailures.map((failure) => (
+        <div key={`${failure.operation}:${failure.taskId}`} role="alert" className="mt-1 text-[length:var(--font-caption)] text-[var(--danger-fg)]" data-testid="settings-device-boot-failure">
+          {t('devices.bootTaskFailed', { session: failure.taskId, operation: failure.operation, message: failure.message })}
+        </div>
+      ))}
+
+      {replacedBy && <ReplacedHint by={replacedBy} onRemove={onRemove} />}
+      {ssh ? <DeviceRecoveryPanel key={device.device_id + recovery} deviceId={device.device_id} state={recovery} name={device.label}
+        version={model.version} address={sshAddress} progress={upgradePercent} onDone={closeDetails} listFacts={renderFacts()} /> : <>
+        {(update || signedOutText) && <div className="gg-device-update">
+          {renderUpdateStatus()}
+          {renderRestartConfirmation()}
+          {renderUpdateFailure()}
+          {signedOutText && <span data-testid="settings-device-signed-out">{signedOutText}</span>}
+          {signedOutText && onRelogin && <InlineAction onClick={onRelogin} testId="settings-device-relogin">{t('devices.loginState.relogin')}</InlineAction>}
+        </div>}
+        <dl className="gg-device-facts">{renderFacts()}</dl>
+      </>}
+      <div className="gg-device-foot">
+        <Button variant="ghost" size="sm" data-device-permissions="" data-testid={model.kind === 'this' ? 'settings-device-actions-entry' : 'settings-device-open-actions'} onClick={onOpenActions}>
+          {t(model.kind === 'this' ? 'devices.deviceActions.entryTitle' : 'devices.facts.actions')}<ChevronRight size={12} />
+        </Button>
+        {renderManagementMenu()}
+      </div>
+    </div>
+  )
+
   return (
     <div role="listitem" id={`settings-device-row-${device.device_id}`} data-testid={AUTOMATION_TEST_IDS.settingsDeviceRow}
       data-device-id={device.device_id} data-kind={model.kind} className="gg-settings-device-row"
@@ -646,130 +745,24 @@ function DeviceRow({
           closeDetails()
         }
       }}>
-      {editing ? <DeviceRenameField label={device.label} onSave={onCommitRename} onCancel={onCancelRename} /> : (
-        <Button ref={summaryRef} variant="ghost" className="gg-device-summary" aria-expanded={expanded} aria-controls={expanded ? detailsId : undefined}
-          onClick={() => onExpand(!expanded)} data-testid="settings-device-summary">
-          <RowIcon size={18} aria-hidden />
-          <span className="gg-device-identity"><strong>{device.label}</strong>
-            <small data-testid="settings-device-kind">{summaryMeta.filter(Boolean).join(' · ')}</small></span>
-          {ssh && (!attention || recovery !== 'connected') ? <DeviceRecoveryStatus deviceId={device.device_id} state={recovery} /> :
-            signInPending && !attention && !reportedStatus ? <Unknown className="w-24" /> : (
-            <span role="status" className="gg-recovery-status" data-state={attention || signedOutText || failedUpdate ? 'attention' : device.is_online ? 'connected' : 'offline'}>
-              <i aria-hidden="true" />{rowStatus}
-            </span>)}
-          <ChevronRight className="gg-device-chevron" size={14} aria-hidden />
-        </Button>
-      )}
-      {expanded && !editing && <div id={detailsId} className="gg-device-expanded"
-        onFocusCapture={event => { focusedDetail.current = event.target }}
-        onBlurCapture={event => {
-          if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) focusedDetail.current = null
-        }}>
-        {bootFailures.map((failure) => (
-          <div key={`${failure.operation}:${failure.taskId}`} role="alert" className="mt-1 text-[length:var(--font-caption)] text-[var(--danger-fg)]" data-testid="settings-device-boot-failure">
-            {t('devices.bootTaskFailed', { task: failure.taskId, operation: failure.operation, message: failure.message })}
-          </div>
-        ))}
-
-        {replacedBy && <ReplacedHint by={replacedBy} onRemove={onRemove} />}
-        {ssh ? <DeviceRecoveryPanel key={device.device_id + recovery} deviceId={device.device_id} state={recovery} name={device.label}
-          version={model.version} address={sshAddress} progress={upgradePercent} onDone={closeDetails} listFacts={facts} /> : <>
-          {(model.update || signedOutText) && <div className="gg-device-update">
-            {restarting && <span data-testid="settings-device-restarting">{t('devices.update.restarting')}</span>}
-            {!restarting && (model.update?.state === 'ready' || model.update?.state === 'downloading') && (
-              <span
-                title={supervisorReady ? readyText : t(model.update.state === 'ready' ? 'devices.update.readyHint' : 'devices.update.downloadingHint', { version: model.update.version })}
-                data-testid="settings-device-update"
-              >
-                {model.update.state === 'ready'
-                  ? readyText
-                  : t('devices.update.downloading', { version: model.update.version })}
-              </span>
-            )}
-            {restartable && model.update?.state === 'ready' && !restarting && onRestartVersionNow && asking === null && (
-              <Button size="sm" onClick={askRestart} data-testid="settings-device-update-now">{t('devices.update.updateNow')}</Button>
-            )}
-            {restartable && onRestartVersionNow && asking && (
-              <div className="mt-[6px] flex flex-wrap items-center gap-2" data-testid="settings-device-update-now-confirm">
-                <span className="min-w-0 flex-1 text-[length:var(--font-caption)] text-[var(--muted-fg)]">{t(typeof asking.busyAgents === 'number' ? 'devices.update.updateNowConfirmCount' : 'devices.update.updateNowConfirm', { name: device.label, count: asking.busyAgents ?? undefined })}</span>
-                <Button size="sm" disabled={asking.sending} onClick={() => setAsking(null)} data-testid="settings-device-update-now-no">{t('devices.cancel')}</Button>
-                <Button size="sm" variant="primary" disabled={asking.busyAgents === null || asking.sending} onClick={() => {
-                  if (!model.update) return
-                  const sending = { ...asking, sending: true as const }
-                  setAsking(sending)
-                  const done = () => setAsking(current => current === sending ? null : current)
-                  const failed = (error?: unknown) => {
-                    done()
-                    toast(t('devices.update.restartFailed', { name: device.label }), 'error', error ? messageForUser(error) : undefined)
-                  }
-                  void onRestartVersionNow(model.update.version).then(result => result.requested ? done() : failed(), failed)
-                }} data-testid="settings-device-update-now-yes">
-                  {t('devices.update.confirmRestart')}
-                </Button>
-              </div>
-            )}
-            {failedUpdate !== null && (
-              <span className={retrying || restarting ? undefined : 'text-[var(--danger-fg)]'} data-testid="settings-device-match-failed">
-                {retrying || restarting ? t('devices.loginState.matchRetrying') : t('devices.loginState.matchFailed')}
-                {!retrying && !restarting && bootFailed && restartable && onRestartVersionNow && asking === null && (
-                  <>{' '}<InlineAction onClick={askRestart} testId="settings-device-match-restart-now">{t('devices.update.updateNow')}</InlineAction></>
-                )}
-                {!retrying && !bootFailed && onRetryVersionMatch && (
-                  <>{' '}<InlineAction
-                    onClick={() => {
-                      setRetriedFor(failedUpdate)
-                      // 一分钟后还报同一次失败(又没成)= 重新给「重试」;心跳 30 秒一次,够它报回「正在下载」。
-                      const reset = () => setRetriedFor((current) => (current === failedUpdate ? null : current))
-                      const failed = (error?: unknown) => {
-                        reset()
-                        toast(t('devices.loginState.matchFailed'), 'error', error ? messageForUser(error) : undefined)
-                      }
-                      void onRetryVersionMatch().then((ok) => (ok ? void setTimeout(reset, 60_000) : failed()), failed)
-                    }}
-                    testId="settings-device-match-retry"
-                  >{t('devices.loginState.retryUpdate')}</InlineAction></>
-                )}
-              </span>
-            )}
-            {signedOutText && <span data-testid="settings-device-signed-out">{signedOutText}</span>}
-            {signedOutText && onRelogin && <InlineAction onClick={onRelogin} testId="settings-device-relogin">{t('devices.loginState.relogin')}</InlineAction>}
-          </div>}
-          <dl className="gg-device-facts">{facts}</dl>
-        </>}
-        <div className="gg-device-foot">
-          <Button variant="ghost" size="sm" data-device-permissions="" data-testid={model.kind === 'this' ? 'settings-device-actions-entry' : 'settings-device-open-actions'} onClick={onOpenActions}>
-            {t(model.kind === 'this' ? 'devices.deviceActions.entryTitle' : 'devices.facts.actions')}<ChevronRight size={12} />
-          </Button>
-          {managementMenu}
-        </div>
-      </div>}
+      {editing ? <DeviceRenameField label={device.label} onSave={onCommitRename} onCancel={onCancelRename} /> : renderSummary()}
+      {expanded && !editing && renderDetails()}
       {renameFailed && <p role="alert" className="text-[var(--danger-fg)]">{renameFailed}</p>}
     </div>
   )
 }
 
-/**
- * The notice names the condition; its title gives the consequence and recovery.
- * 版本对不上、磁盘快满会让操作失败 → warn;升级被退回已经自愈,只是告知 → default。
- */
+/** Version and disk problems warn; an automatic rollback is informational. */
 function DeviceNotice({ notice }: { notice: ServerMachineNotice }) {
   const { t } = useTranslation('settings')
-  switch (notice.kind) {
-    case 'desktop-too-old':
-      return <span className="gg-device-notice" title={t('devices.notice.desktopTooOldHint')} data-testid="settings-device-notice">{t('devices.notice.desktopTooOld')}</span>
-    case 'server-too-old':
-      return <span className="gg-device-notice" title={t('devices.notice.serverTooOldHint')} data-testid="settings-device-notice">{t('devices.notice.serverTooOld')}</span>
-    case 'disk-low':
-      return (
-        <span className="gg-device-notice" title={t('devices.notice.diskLowHint', { free: formatBytes(notice.freeBytes) })} data-testid="settings-device-notice">
-          {t('devices.notice.diskLow')}
-        </span>
-      )
-    case 'rolled-back':
-      return (
-        <span title={t('devices.notice.rolledBackHint', { version: notice.version, restored: notice.restored })} data-testid="settings-device-notice">
-          {t('devices.notice.rolledBack')}
-        </span>
-      )
+  const content = () => {
+    switch (notice.kind) {
+      case 'desktop-too-old': return [t('devices.notice.desktopTooOld'), t('devices.notice.desktopTooOldHint')]
+      case 'server-too-old': return [t('devices.notice.serverTooOld'), t('devices.notice.serverTooOldHint')]
+      case 'disk-low': return [t('devices.notice.diskLow'), t('devices.notice.diskLowHint', { free: formatBytes(notice.freeBytes) })]
+      case 'rolled-back': return [t('devices.notice.rolledBack'), t('devices.notice.rolledBackHint', { version: notice.version, restored: notice.restored })]
+    }
   }
+  const [label, title] = content()
+  return <span className={notice.kind === 'rolled-back' ? undefined : 'gg-device-notice'} title={title} data-testid="settings-device-notice">{label}</span>
 }

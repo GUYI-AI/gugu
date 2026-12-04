@@ -8,7 +8,7 @@ import UniformTypeIdentifiers
 final class GuguSharePlugin: CAPPlugin, CAPBridgedPlugin, UIDocumentPickerDelegate, UIAdaptivePresentationControllerDelegate {
     let identifier = "GuguSharePlugin"
     let jsName = "GuguShare"
-    let pluginMethods: [CAPPluginMethod] = [CAPPluginMethod(name: "stage", returnType: CAPPluginReturnPromise), CAPPluginMethod(name: "save", returnType: CAPPluginReturnPromise)]
+    let pluginMethods: [CAPPluginMethod] = [CAPPluginMethod(name: "stage", returnType: CAPPluginReturnPromise), CAPPluginMethod(name: "save", returnType: CAPPluginReturnPromise), CAPPluginMethod(name: "share", returnType: CAPPluginReturnPromise)]
     private let io = DispatchQueue(label: "app.gugu.save-file")
     private var store: GuguSaveFileStore?
     private var setupError: Error?
@@ -55,6 +55,45 @@ final class GuguSharePlugin: CAPPlugin, CAPBridgedPlugin, UIDocumentPickerDelega
                 do { try self.store?.remove(id: id) } catch { call.reject("File cleanup failed", "save_cleanup_failed"); return }
                 call.reject("File verification failed", "save_verification_failed")
             }
+        }
+    }
+    /// The system share sheet for verified staged files (and words). Resolves once the sheet is shown, as on Android; the
+    /// staged copies are removed when the sheet is done with them.
+    @objc func share(_ call: CAPPluginCall) {
+        let text = call.getString("text").flatMap { $0.isEmpty ? nil : $0 }
+        let ids = (call.getArray("files") ?? []).map { ($0 as? JSObject)?["id"] as? String ?? "" }
+        guard text != nil || !ids.isEmpty else { call.reject("Nothing to share", "share_empty"); return }
+        io.async {
+            var entries: [GuguSaveFileStore.Entry] = []
+            do {
+                guard let store = self.store else { throw GuguSaveFileStore.failure() }
+                for id in ids { entries.append(try store.take(id: id)) }
+                DispatchQueue.main.async { self.presentShare(call, text: text, entries) }
+            } catch {
+                self.release(ids: ids, entries)
+                call.reject("File verification failed", "share_verification_failed")
+            }
+        }
+    }
+    private func presentShare(_ call: CAPPluginCall, text: String?, _ entries: [GuguSaveFileStore.Entry]) {
+        guard let controller = bridge?.viewController, let view = controller.viewIfLoaded, view.window != nil,
+              controller.presentedViewController == nil, UIApplication.shared.applicationState == .active else {
+            io.async { self.release(ids: [], entries) }
+            call.reject("The share sheet could not be shown", "share_unavailable"); return
+        }
+        let sheet = UIActivityViewController(activityItems: (text.map { [$0] } ?? []) + entries.map { $0.url }, applicationActivities: nil)
+        sheet.completionWithItemsHandler = { _, _, _, _ in self.io.async { self.release(ids: [], entries) } }
+        // iPad shows the sheet as a popover, which needs an anchor.
+        sheet.popoverPresentationController?.sourceView = view
+        sheet.popoverPresentationController?.sourceRect = CGRect(x: view.bounds.midX, y: view.bounds.midY, width: 0, height: 0)
+        sheet.popoverPresentationController?.permittedArrowDirections = []
+        controller.present(sheet, animated: true) { call.resolve() }
+    }
+    /// On `io`. A copy that cannot be removed is logged; the store's root is cleared on the next launch.
+    private func release(ids: [String], _ entries: [GuguSaveFileStore.Entry]) {
+        let removals: [() throws -> Void] = ids.map { id in { try self.store?.remove(id: id) } } + entries.map { entry in { try self.store?.remove(entry) } }
+        for remove in removals {
+            do { try remove() } catch { CAPLog.print("GuguShare: staged share copy not removed: \(error.localizedDescription)") }
         }
     }
     private func presentSave(_ call: CAPPluginCall, _ entry: GuguSaveFileStore.Entry) {

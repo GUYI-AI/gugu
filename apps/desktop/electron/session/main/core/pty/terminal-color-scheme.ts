@@ -13,7 +13,7 @@ const COLORFGBG_BY_SCHEME = {
 } as const;
 
 /** The person's theme; `system` follows the system's appearance. */
-export function resolveTerminalScheme(theme: ThemePreference, shouldUseDarkColors: boolean): keyof typeof COLORFGBG_BY_SCHEME {
+function resolveTerminalScheme(theme: ThemePreference, shouldUseDarkColors: boolean): keyof typeof COLORFGBG_BY_SCHEME {
   if (theme !== 'system') return theme;
   return shouldUseDarkColors ? 'dark' : 'light';
 }

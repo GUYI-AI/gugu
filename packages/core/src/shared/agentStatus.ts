@@ -88,10 +88,6 @@ export function parseAgentStatusReading(raw: unknown): AgentStatusReading | null
  */
 export type AgentStatusView = Pick<AgentStatusReading, 'status' | 'detail'>;
 
-export function agentStatusView(reading: AgentStatusView | null): AgentStatusView | null {
-  return reading ? { status: reading.status, detail: reading.detail } : null;
-}
-
 /** 读一份过网的读数。`null` / 缺省 = 没有读数;形状不对、词认不出响亮地抛。 */
 export function parseAgentStatusView(raw: unknown): AgentStatusView | null {
   if (raw === null || raw === undefined) return null;
@@ -100,11 +96,6 @@ export function parseAgentStatusView(raw: unknown): AgentStatusView | null {
   const status = parseAgentStatus(r.status);
   if (status === null) throw new Error('agent status view has no status');
   return { status, detail: parseAgentStatusDetail(r.detail, status) };
-}
-
-/** 一个基础态的读数(只知道基础态的来源:老宿主的线上字段、老 presence 行)。 */
-export function readingOfStatus(status: AgentStatus): AgentStatusReading {
-  return { status, detail: null, running: status === 'working' || status === 'needs_user', background: null };
 }
 
 /**
@@ -170,22 +161,4 @@ export function agentStatusUrgency(
     case 'idle':
       return unseen && reading.detail === 'done' ? 2 : 1;
   }
-}
-
-/** 取最紧急的一项;平手取先出现的。 */
-export function mostUrgent<T>(
-  items: Iterable<T>,
-  read: (item: T) => { reading: Pick<AgentStatusReading, 'status' | 'detail'> | null; unseen?: boolean },
-): T | undefined {
-  let best: T | undefined;
-  let bestRank = -1;
-  for (const item of items) {
-    const { reading, unseen } = read(item);
-    const rank = agentStatusUrgency(reading, unseen);
-    if (rank > bestRank) {
-      best = item;
-      bestRank = rank;
-    }
-  }
-  return best;
 }

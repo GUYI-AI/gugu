@@ -1,4 +1,4 @@
-import { CONTEXT_THRESHOLD_ENV, CONTEXT_WINDOW_ENV, type ContextThresholdPreference } from '@gugu/session-core/models/context-threshold'
+import { CONTEXT_THRESHOLD_ENV, CONTEXT_WINDOW_ENV, CONTEXT_WINDOW_OVERRIDE_ENV, type SessionContextLimit } from '@gugu/session-core/models/context-threshold'
 import { platformModelAccessEnv, resolveGuguHome } from '@gugu/core'
 import type {
   CapabilityPackage,
@@ -32,14 +32,14 @@ import {
   type AcpEngineRuntimeContext,
   type BuildSocialBridgeDeps,
 } from './acp-engine-utils'
-import type { ExtensionAgentApp, ExtensionSessionMcp } from './extension-session-mcp'
+import type { AgentAppContribution, AppSessionMcp } from './app-session-mcp'
 import { sessionpageSessionOfGrantKey } from './stable-mcp-persistence'
 import type { McpServer as CanonicalMcpServer } from '@gugu/session-core/mcp'
 import type { GuguPermissionMode } from '@gugu/session-core/acp'
 import { GUGU_PLATFORM_BLOCK, estimatePromptTokens } from './product-platform-prompt'
 import { mcpEnvSuffix } from '../src/session/shared/mcp-library'
 import { createLogger } from './lib/logger'
-import { appLine, skillLine } from './extension-agent-lines'
+import { appLine, skillLine } from './sessionpage/app-agent-lines'
 
 export { PRODUCT_CAPABILITY_PACKAGES } from '@gugu/session-plugins/agents'
 
@@ -68,13 +68,13 @@ export interface SessionCapabilityBundle {
    * #6387 Skills installed extensions bring. Required like `mcpDisabled`: an optional key on
    * this chain drops silently at whichever hop forgets to copy it.
    */
-  extensionSkills: readonly ExtensionSkill[]
+  appSkills: readonly ExtensionSkill[]
   /** 上下文工程第二批 P3: the Apps whose tools this session reaches through the catalog (`<gugu_apps>` names them). Required, same reason. */
-  extensionApps: readonly ExtensionAgentApp[]
+  apps: readonly AgentAppContribution[]
   /** The built-in tool groups switched off in the library: `<gugu_apps>` leaves out the lines that name their tools. */
   guguToolsOff?: readonly string[]
   /** #6387 Which extension each extension program in `mcpServers` came from (for the `/mcp` panel). */
-  extensionServerOrigins: readonly { name: string; extensionId: string }[]
+  appServerOrigins: readonly { name: string; extensionId: string }[]
   /** #7199 这台机器上 Browser Use App 装着、开着、许给 agent 工具(buildSessionBundle 读一次;交给各家物化器,见 core 那一格)。 */
   browserUse?: true
   /** Disable harness-owned browser routes independently of App availability. */
@@ -92,7 +92,7 @@ function sessionMcpEnvRef(serverName: string, key: string): string {
 }
 
 /** Convert user MCP config into the transport-neutral session declaration. */
-export function canonicalMcpServersToSessionServers(
+function canonicalMcpServersToSessionServers(
   servers: readonly CanonicalMcpServer[],
 ): { servers: AcpMcpServer[]; env: Record<string, string> } {
   const env: Record<string, string> = {}
@@ -125,23 +125,15 @@ export function canonicalMcpServersToSessionServers(
     if (unsupported.length > 0) {
       throw new Error(`MCP '${server.name}' has unsupported headers: ${unsupported.join(', ')}`)
     }
+    const headers = Object.entries(server.headers ?? {})
     converted.push({
       name: server.name,
       transport: 'http',
       url,
-      headers: server.headers
-        ? Object.entries(server.headers).map(([name, value]) => ({
-            name,
-            value: name.toLowerCase() === 'authorization'
-              ? `\${${sessionMcpEnvRef(server.name, 'AUTH')}}`
-              : value,
-          }))
-        : [],
+      headers: headers.map(([name]) => ({ name, value: `\${${sessionMcpEnvRef(server.name, 'AUTH')}}` })),
       owner: 'user',
     })
-    const authorization = Object.entries(server.headers ?? {}).find(
-      ([name]) => name.toLowerCase() === 'authorization',
-    )
+    const [authorization] = headers
     if (authorization) env[sessionMcpEnvRef(server.name, 'AUTH')] = authorization[1]
   }
   return { servers: converted, env }
@@ -245,7 +237,7 @@ export interface Materialization {
   report: CapabilityLoadReport
 }
 
-export interface CapabilityLoader {
+interface CapabilityLoader {
   id: 'gugu-acp'
   supports: ReadonlySet<CapabilityUnit>
   load(
@@ -254,7 +246,7 @@ export interface CapabilityLoader {
   ): Materialization
 }
 
-export interface BuildSessionBundleDeps {
+interface BuildSessionBundleDeps {
   /**
    * 资源库 → MCP 的选择取自哪条任务;缺省就是这条。运行时分叉(侧边聊天)给来源任务:分叉是视图、自己没有行,
    * 从前这里按分叉的 view id 去找,找不到就一台都不带。
@@ -293,19 +285,19 @@ export interface BuildSessionBundleDeps {
   socialBridgeDeps: BuildSocialBridgeDeps
 }
 
-export type BuildSessionBootstrapBundleDeps = Pick<
+type BuildSessionBootstrapBundleDeps = Pick<
   BuildSessionBundleDeps,
   'runtime' | 'additionalMcpServers' | 'additionalEnv' | 'model' | 'autonomy' | 'promptBlocks' | 'sessionKey'
 >
 
-export interface SessionTuiSessionIdentityBundleDeps {
+interface SessionTuiSessionIdentityBundleDeps {
   agentUserId: string
   promptBlocks?: SessionPromptBlocks
   socialBridgeDeps: BuildSocialBridgeDeps
 }
 
 /** Build session-open capabilities that do not require a Gugu identity or social bridge. */
-export function buildSessionBootstrapBundle(
+function buildSessionBootstrapBundle(
   deps: BuildSessionBootstrapBundleDeps,
 ): SessionCapabilityBundle {
   const sessionKey = deps.sessionKey?.trim()
@@ -325,16 +317,22 @@ export function buildSessionBootstrapBundle(
     promptBlocks: { platform: GUGU_PLATFORM_BLOCK, ...deps.promptBlocks },
     packages: PRODUCT_CAPABILITY_PACKAGES,
     // 与已连接的集成同一跳:扩展随 buildSessionBundle 进来,这里只是它的前半截。
-    extensionSkills: [],
-    extensionApps: [],
-    extensionServerOrigins: [],
+    appSkills: [],
+    apps: [],
+    appServerOrigins: [],
   }
 }
 
-let readSessionContextThreshold: ((id: string) => Promise<ContextThresholdPreference | undefined>) | undefined
+let readSessionContextThreshold: ((id: string) => Promise<SessionContextLimit | undefined>) | undefined
 
 export function setSessionContextThresholdReader(reader: typeof readSessionContextThreshold): void {
   readSessionContextThreshold = reader
+}
+
+/** The window a session's model runs with: the context tier chosen in the composer, never above the model's own. */
+export async function sessionContextWindow(sessionKey: string, modelWindow: number | null | undefined): Promise<number | null | undefined> {
+  const window = (await readSessionContextThreshold?.(sessionKey))?.window
+  return window && (!modelWindow || window < modelWindow) ? window : modelWindow
 }
 
 async function withSessionContextThreshold<T extends BuildSessionBootstrapBundleDeps>(deps: T): Promise<T> {
@@ -346,8 +344,9 @@ async function withSessionContextThreshold<T extends BuildSessionBootstrapBundle
     ...deps,
     additionalEnv: {
       ...deps.additionalEnv,
-      [CONTEXT_THRESHOLD_ENV]: String(threshold.tokens),
-      [CONTEXT_WINDOW_ENV]: String(threshold.maximum),
+      ...(threshold.tokens ? { [CONTEXT_THRESHOLD_ENV]: String(threshold.tokens) } : {}),
+      ...(threshold.maximum && { [CONTEXT_WINDOW_ENV]: String(threshold.maximum) }),
+      ...(threshold.window ? { [CONTEXT_WINDOW_OVERRIDE_ENV]: String(threshold.window) } : {}),
     },
   }
 }
@@ -401,7 +400,7 @@ const SESSION_MCP_DIMENSIONS: Array<[string, (server: AcpMcpServer) => string | 
  * 资源库那几台里,和已经在包里的(咕咕自己、App、集成、浏览器)或彼此撞上的,留在外面并说出撞了谁 ——
  * ❌ 让下面那道断言把整条会话拦下(App 是后装的,加进资源库的那一刻判不全)。
  */
-export function libraryMcpWithoutCollisions(
+function libraryMcpWithoutCollisions(
   library: readonly AcpMcpServer[],
   taken: readonly AcpMcpServer[],
 ): { kept: AcpMcpServer[]; collided: { name: string; with: string }[] } {
@@ -424,7 +423,7 @@ export function libraryMcpWithoutCollisions(
   return { kept, collided }
 }
 
-export function assertSessionMcpServersAreDistinguishable(
+function assertSessionMcpServersAreDistinguishable(
   servers: readonly AcpMcpServer[],
 ): void {
   for (const [label, read] of SESSION_MCP_DIMENSIONS) {
@@ -467,13 +466,13 @@ export function setBrowserUseApp(probe: { installed: () => boolean; server: bool
 }
 
 /** The Browser Use App's id in the App market. */
-export const BROWSER_USE_APP_ID = 'browser-use'
+const BROWSER_USE_APP_ID = 'browser-use'
 
 /**
  * Whether this machine has the Browser Use App: installed, switched on and still allowed to give agents tools, whatever
  * kind of program it runs. An outdated version (a program gugu itself once hosted) does not count: it runs nothing.
  */
-export function browserUseAppInstalled(programs: { installed(): readonly { extensionId: string; outdated?: true }[]; agentToolsRefusal(extensionId: string): string | null }): boolean {
+export function browserUseAppInstalled(programs: { installed(): readonly { extensionId: string; outdated?: true }[]; agentToolsRefusal(appId: string): string | null }): boolean {
   return programs.installed().some((program) => program.extensionId === BROWSER_USE_APP_ID && !program.outdated
     && !programs.agentToolsRefusal(program.extensionId))
 }
@@ -498,11 +497,11 @@ function browserUseOf(): Pick<SessionCapabilityBundle, 'browserUse' | 'disableNa
  * #6387 What installed extensions give every session — their MCP programs (and skills).
  * Set by the host once the task side is up; absent means no extension contributes.
  */
-type SessionExtensionBridge = (session: { grantKey: string; subjectId: string; agentId?: string; extensionTools?: 'catalog' }) => Promise<ExtensionSessionMcp>
-let sessionExtensionBridge: SessionExtensionBridge | null = null
+type SessionAppBridge = (session: { grantKey: string; subjectId: string; agentId?: string; extensionTools?: 'catalog' }) => Promise<AppSessionMcp>
+let sessionAppBridge: SessionAppBridge | null = null
 
-export function setSessionExtensionBridge(bridge: SessionExtensionBridge | null): void {
-  sessionExtensionBridge = bridge
+export function setSessionAppBridge(bridge: SessionAppBridge | null): void {
+  sessionAppBridge = bridge
 }
 
 /**
@@ -533,6 +532,16 @@ export function setSessionIntegrationSkillBridge(bridge: (() => Promise<Extensio
   sessionIntegrationSkillBridge = bridge
 }
 
+/**
+ * #1800 资源库 → 技能:这条会话那一家会多拿到的用户技能(开着的、它自己还没有同名的),与 App、CLI 的技能同一条路进会话。
+ * 宿主注册;读不出来只让它们缺席、在日志里说出来,❌ 把会话拖死。`selectionFrom` 同 `libraryFrom`。
+ */
+let sessionLibrarySkillBridge: ((sessionId: string) => Promise<ExtensionSkill[]>) | null = null
+
+export function setSessionLibrarySkillBridge(bridge: ((sessionId: string) => Promise<ExtensionSkill[]>) | null): void {
+  sessionLibrarySkillBridge = bridge
+}
+
 /** Host-owned search; availability is read after the platform injector has finished. */
 let sessionWebSearchBridge: ((sessionId: string) => import('./mcp/gugu-web-search-tool').SessionWebSearch) | null = null
 
@@ -558,12 +567,18 @@ export async function buildSessionBundle(
   // 会话编号就是扩展页面在 listAgents 里看到的 agentId:程序凭它知道是谁在调用,由咕咕交代、❌ agent 自报。
   // 终端腿不带 sessionKey,会话编号从它的卡(`taskpage:<会话>`)上认。
   const agentId = deps.sessionKey?.trim() || sessionpageSessionOfGrantKey(deps.socialBridgeDeps.grantKey) || undefined
-  const extensions = sessionExtensionBridge
-    ? await sessionExtensionBridge({ grantKey: deps.socialBridgeDeps.grantKey, subjectId: deps.agentUserId, ...(agentId ? { agentId } : {}), ...(deps.extensionTools ? { extensionTools: deps.extensionTools } : {}) })
+  const apps = sessionAppBridge
+    ? await sessionAppBridge({ grantKey: deps.socialBridgeDeps.grantKey, subjectId: deps.agentUserId, ...(agentId ? { agentId } : {}), ...(deps.extensionTools ? { extensionTools: deps.extensionTools } : {}) })
     : { servers: [], skills: [], apps: [], origins: [] }
   const integrationSkills = sessionIntegrationSkillBridge ? await sessionIntegrationSkillBridge() : []
+  const librarySkills = sessionLibrarySkillBridge && agentId
+    ? await sessionLibrarySkillBridge(deps.libraryFrom ?? agentId).catch((error: unknown) => {
+      createLogger('capability-bundle').warn({ error: (error as Error).message }, 'library skills left out of the session')
+      return []
+    })
+    : []
   const bootstrap = buildSessionBootstrapBundle(await withSessionContextThreshold(deps))
-  const taken = [...bootstrap.mcpServers, ...socialBridge, ...integrations, ...extensions.servers]
+  const taken = [...bootstrap.mcpServers, ...socialBridge, ...integrations, ...apps.servers]
   // 密钥(env 值、Authorization)与用户自己的那批同一种转换:换成 GUGU_SESSION_MCP_ENV_* 引用,值随 env 走。
   const picked = sessionLibraryMcpBridge && agentId ? await sessionLibraryMcpBridge(agentId, deps.libraryFrom) : null
   const library = picked ? canonicalMcpServersToSessionServers(picked.servers) : { servers: [], env: {} }
@@ -578,10 +593,10 @@ export async function buildSessionBundle(
   return {
     ...bootstrap,
     env: { ...bootstrap.env, ...library.env },
-    extensionSkills: [...extensions.skills, ...integrationSkills],
-    extensionApps: extensions.apps,
+    appSkills: [...apps.skills, ...integrationSkills, ...librarySkills],
+    apps: apps.apps,
     guguToolsOff: await guguToolsOff(),
-    extensionServerOrigins: extensions.origins,
+    appServerOrigins: apps.origins,
     ...browserUseOf(),
     mcpServers,
     // ⚠️ 这一行就是断过的那一跳。bootstrap 服务 pty 腿、恒为 `undefined`,
@@ -594,17 +609,17 @@ export async function buildSessionBundle(
  * #6387 What installed extensions put into this session — the `/mcp` panel's record of it,
  * written when the session starts (the session keeps that version even if the extension changes).
  */
-export function sessionExtensionDelivery(bundle: SessionCapabilityBundle): {
+export function sessionAppDelivery(bundle: SessionCapabilityBundle): {
   servers: { name: string; extensionId: string }[]
   skills: { name: string; extensionId: string }[]
 } {
   return {
-    servers: bundle.extensionServerOrigins.map((origin) => ({ ...origin })),
-    skills: bundle.extensionSkills.map((skill) => ({ name: skill.name, extensionId: skill.extensionId })),
+    servers: bundle.appServerOrigins.map((origin) => ({ ...origin })),
+    skills: bundle.appSkills.map((skill) => ({ name: skill.name, extensionId: skill.extensionId })),
   }
 }
 
-export function renderSessionPromptBlocks(promptBlocks: SessionPromptBlocks): string {
+function renderSessionPromptBlocks(promptBlocks: SessionPromptBlocks): string {
   return (
     (promptBlocks.platform ?? '') +
     (promptBlocks.identity ?? '')
@@ -614,7 +629,7 @@ export function renderSessionPromptBlocks(promptBlocks: SessionPromptBlocks): st
 // 旧 pendingSessionPromptBlocks(把 session 级块前置进首条消息的机制残骸)已删:所有 surface 的
 // session 级块只走 session-open 系统通道;#4191 首轮注入取证证实消息体零前置且该函数零消费者。
 
-export function hasPromptBlocks(promptBlocks: SessionPromptBlocks): boolean {
+function hasPromptBlocks(promptBlocks: SessionPromptBlocks): boolean {
   return Boolean(promptBlocks.platform || promptBlocks.identity)
 }
 
@@ -760,7 +775,7 @@ export function materializeModelCapability(
  * 由这一家自己的物化器填它认的原生开关（CodeBuddy 的 `defer_loading`），宿主原样带过去。
  * 需要 `alwaysLoad` 的 claude 走 `_meta` 那条 SDK 通道。
  */
-export type AcpProtocolMcpServer = (
+type AcpProtocolMcpServer = (
   | {
       type: 'http'
       name: string
@@ -812,48 +827,49 @@ function mcpAuthorizationEnv(name: string): string {
   return `GUGU_SESSION_MCP_AUTH_${name.replace(/[^A-Za-z0-9_]/g, '_').toUpperCase()}`
 }
 
+function toCoreStdioServer(
+  server: Extract<AcpMcpServer, { transport: 'stdio' }>,
+): CoreSessionCapabilityBundle['mcpServers'][number] {
+  return {
+    name: server.name,
+    transport: 'stdio' as const,
+    command: server.command,
+    ...(server.args ? { args: [...server.args] } : {}),
+    ...(server.env ? { env: { ...server.env } } : {}),
+    ...(server.cwd ? { cwd: server.cwd } : {}),
+    ...(server.alwaysLoad ? { alwaysLoad: true } : {}),
+    ...(server.owner ? { owner: server.owner } : {}),
+    ...(server.library ? { library: true as const } : {}),
+  }
+}
+
+function toCoreHttpServer(
+  server: Exclude<AcpMcpServer, { transport: 'stdio' }>,
+  env: Record<string, string | undefined>,
+): CoreSessionCapabilityBundle['mcpServers'][number] {
+  const isAuthorization = (header: { name: string }) => header.name.toLowerCase() === 'authorization'
+  const unsupportedHeaders = server.headers.filter(header => !isAuthorization(header)).map(header => header.name)
+  if (unsupportedHeaders.length) throw new Error(`Session MCP '${server.name}' has unsupported headers: ${unsupportedHeaders.join(', ')}`)
+  const authorization = server.headers.find(isAuthorization)
+  const reference = authorization?.value.match(/^\$\{([A-Za-z0-9_]+)\}$/)?.[1]
+  const authorizationEnv = authorization ? reference ?? mcpAuthorizationEnv(server.name) : undefined
+  if (authorization && !reference && authorizationEnv) env[authorizationEnv] = authorization.value
+  return {
+    name: server.name,
+    transport: 'http' as const,
+    url: server.url,
+    ...(authorizationEnv ? { authorizationEnv } : {}),
+    ...(server.alwaysLoad ? { alwaysLoad: true } : {}),
+    ...(server.owner ? { owner: server.owner } : {}),
+    ...(server.library ? { library: true as const } : {}),
+  }
+}
+
 function toCoreSessionBundle(bundle: SessionCapabilityBundle): CoreSessionCapabilityBundle {
   const env: Record<string, string | undefined> = { ...bundle.env }
-  const mcpServers = bundle.mcpServers.map((server) => {
-    if (server.transport === 'stdio') {
-      return {
-        name: server.name,
-        transport: 'stdio' as const,
-        command: server.command,
-        ...(server.args ? { args: [...server.args] } : {}),
-        ...(server.env ? { env: { ...server.env } } : {}),
-        ...(server.cwd ? { cwd: server.cwd } : {}),
-        ...(server.alwaysLoad ? { alwaysLoad: true } : {}),
-        ...(server.owner ? { owner: server.owner } : {}),
-        ...(server.library ? { library: true as const } : {}),
-      }
-    }
-    const unsupportedHeaders = server.headers.filter(
-      (header) => header.name.toLowerCase() !== 'authorization',
-    )
-    if (unsupportedHeaders.length > 0) {
-      throw new Error(
-        `Session MCP '${server.name}' has unsupported headers: ${unsupportedHeaders.map((header) => header.name).join(', ')}`,
-      )
-    }
-    const authorization = server.headers.find(
-      (header) => header.name.toLowerCase() === 'authorization',
-    )
-    const reference = authorization?.value.match(/^\$\{([A-Za-z0-9_]+)\}$/)?.[1]
-    const authorizationEnv = authorization
-      ? (reference ?? mcpAuthorizationEnv(server.name))
-      : undefined
-    if (authorization && !reference && authorizationEnv) env[authorizationEnv] = authorization.value
-    return {
-      name: server.name,
-      transport: 'http' as const,
-      url: server.url,
-      ...(authorizationEnv ? { authorizationEnv } : {}),
-      ...(server.alwaysLoad ? { alwaysLoad: true } : {}),
-      ...(server.owner ? { owner: server.owner } : {}),
-      ...(server.library ? { library: true as const } : {}),
-    }
-  })
+  const mcpServers = bundle.mcpServers.map((server) => server.transport === 'stdio'
+    ? toCoreStdioServer(server)
+    : toCoreHttpServer(server, env))
   return {
     ...(bundle.sessionKey ? { sessionKey: bundle.sessionKey } : {}),
     mcpServers,
@@ -865,7 +881,7 @@ function toCoreSessionBundle(bundle: SessionCapabilityBundle): CoreSessionCapabi
     mcpDisabled: bundle.mcpDisabled,
     promptBlocks: bundle.promptBlocks,
     packages: bundle.packages,
-    extensionSkills: bundle.extensionSkills,
+    extensionSkills: bundle.appSkills,
     ...(bundle.browserUse ? { browserUse: true as const } : {}),
     ...(bundle.disableNativeBrowser ? { disableNativeBrowser: true as const } : {}),
   }
@@ -974,7 +990,7 @@ export function providerDeliversModelViaConfigFile(
  * 「它的会话通道与用户配置合并」——猜错的方向是**用户的 MCP Server 在那条会话上凭空消失**,
  * 而这是个静默症状(工具表里少几台,没有任何报错)。
  */
-export function providerRestatesUserMcpServers(providerId: string): boolean {
+function providerRestatesUserMcpServers(providerId: string): boolean {
   const mcp = pluginRegistry.get(providerId)?.capabilities.mcp
   if (mcp?.kind !== 'supported') return true
   return (mcp.sessionUserServers ?? 'restate') === 'restate'
@@ -1018,7 +1034,7 @@ function declaresProviderMaterializedDelivery(descriptor: SessionBundleDescripto
     || descriptor.extension.kind !== 'none'
 }
 
-export function providerUsesSessionTuiSessionBundle(providerId: string): boolean {
+function providerUsesSessionTuiSessionBundle(providerId: string): boolean {
   const descriptor = pluginRegistry.get(providerId)?.capabilities.sessionBundle
   if (!descriptor?.surfaces.includes('tui')) return false
   return declaresProviderMaterializedDelivery(descriptor)
@@ -1033,7 +1049,7 @@ export function providerUsesSessionTuiSessionBundle(providerId: string): boolean
  * - 声明了 `acp` 而无专用 materializer ⇒ false：走 ACP 协议通道（`session/new` 的规范
  *   `mcpServers` + 首轮 hidden context）——一个正当的交付终点，不是待清理状态。
  */
-export function providerUsesSessionAcpSessionAdapter(providerId: string): boolean {
+function providerUsesSessionAcpSessionAdapter(providerId: string): boolean {
   const descriptor = pluginRegistry.get(providerId)?.capabilities.sessionBundle
   if (!descriptor?.surfaces.includes('acp')) {
     throw new Error(
@@ -1160,7 +1176,7 @@ function withSurfaceSelfDescription(
   // 这一次物化不投平台块（resume：session-open 时已经投过），就同样不投它，否则 resume 会重复一段自述。
   if (!platform) return bundle
   const nativeSkills = mountsExtensionSkillsNatively(pluginRegistry.get(providerId)?.capabilities.sessionBundle?.extension)
-  const apps = guguAppsBlock(bundle.extensionApps, nativeSkills ? [] : bundle.extensionSkills, bundle.guguToolsOff)
+  const apps = guguAppsBlock(bundle.apps, nativeSkills ? [] : bundle.appSkills, bundle.guguToolsOff)
   return {
     ...bundle,
     promptBlocks: { ...bundle.promptBlocks, platform: `${platform}${guguSessionSurfaceBlock(surface, providerId, bundle.mcpServers.some((server) => server.owner === 'gugu'))}${apps}` },
@@ -1174,14 +1190,14 @@ function withSurfaceSelfDescription(
  */
 export const GUGU_APPS_LINES_TOKEN_BUDGET = 600
 
-const moreAppsLine = (apps: readonly ExtensionAgentApp[]) =>
+const moreAppsLine = (apps: readonly AgentAppContribution[]) =>
   `- …more Apps: ${apps.map((app) => `${app.name} (${app.extensionId})`).join(', ')}; catalog_list for details`
 
 /**
  * The App lines, in order, as many in full as the budget holds; the rest by name (owner 10-31: their names are always
  * listed, even when that line alone runs past the budget).
  */
-function appLines(apps: readonly ExtensionAgentApp[]): string[] {
+function appLines(apps: readonly AgentAppContribution[]): string[] {
   const lines = apps.map(appLine)
   for (let shown = lines.length; shown > 0; shown -= 1) {
     const kept = shown === lines.length ? lines : [...lines.slice(0, shown), moreAppsLine(apps.slice(shown))]
@@ -1219,14 +1235,14 @@ export const GUGU_APPS_SEARCH_LINE = [
  * 集体记忆对账第 13 条：写给 agent 的散文叫 App（#6874 把「扩展」改名 App，guide 和工具说明早就这么叫）；
  * 存储层的标识（gugu-ext://、.guguext、信封的 route="extension"）不在改名范围里。
  */
-export function guguAppsBlock(apps: readonly ExtensionAgentApp[], skills: readonly ExtensionSkill[], off: readonly string[] = []): string {
+export function guguAppsBlock(apps: readonly AgentAppContribution[], skills: readonly ExtensionSkill[], off: readonly string[] = []): string {
   const parts: string[] = []
   if (apps.length > 0) {
     parts.push(['Apps available in this session:', ...appLines(apps)].join('\n'))
   }
   if (skills.length > 0) {
     const lines = skills.map(skillLine)
-    parts.push(['Skills from Apps installed in Gugu. When a task matches one, read its SKILL.md first and follow it.', ...lines].join('\n'))
+    parts.push(["Skills in Gugu (from installed Apps and the person's skill library). When a task matches one, read its SKILL.md first and follow it.", ...lines].join('\n'))
   }
   if (!off.includes('apps')) parts.push(GUGU_APPS_SEARCH_LINE)
   if (parts.length === 0) return ''
@@ -1391,7 +1407,7 @@ export function loadSessionTuiCapabilities(
 }
 
 /** 会话页 GUI ACP：跨 provider 的 prompt 块走 task runtime 首轮 hidden context。 */
-export const guguAcpCapabilityLoader: CapabilityLoader = {
+const guguAcpCapabilityLoader: CapabilityLoader = {
   id: 'gugu-acp',
   supports: MCP_ENV_PROMPT_UNITS,
   load(bundle, identity) {

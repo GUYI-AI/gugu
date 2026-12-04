@@ -67,6 +67,7 @@ export default {
   "confirmations": {
     "archiveAgent": "Archive agent “{{name}}”? Its conversation history, files and configuration are kept.",
     "archiveAgentNoTask": "This agent no longer runs on any device. It will only be removed from groups and contacts.",
+    "archiveRetiredAssistant": "This assistant is retired. Archiving keeps its identity, group memberships and contact relationships.",
     "deleteAgent": "Archive agent",
     "deleteContact": "Delete contact “{{name}}”? This also removes them from your friends.",
     "dissolveGroup": "Dissolving this group removes every member. Continue?",
@@ -80,15 +81,12 @@ export default {
     "dissolveGroup": "Dissolve group chat",
     "enableNotifications": "Enable notifications",
     "leaveGroup": "Leave group chat",
-    "markUnread": "Mark unread",
     "pin": "Pin",
     "setAlias": "Set alias",
     "startChat": "Message",
     "unpin": "Unpin"
   },
   "createGroup": {
-    "noContactsHint": "A group needs at least one other person. Add someone in Contacts first.",
-    "noContactsTitle": "No contacts to add yet",
     "invitesSent": "Group created; {{count}} invitations are awaiting acceptance.",
     "invitesSent_one": "Group created; {{count}} invitation is awaiting acceptance.",
     "invitesSent_other": "Group created; {{count}} invitations are awaiting acceptance.",
@@ -107,8 +105,7 @@ export default {
     "namePlaceholder": "Group name (optional)",
     "noResults": "No members found",
     "removeMember": "Remove {{name}}",
-    "searchPlaceholder": "Search names, agents, projects or devices",
-    "selectAtLeastOne": "Select at least one member",
+    "searchPlaceholder": "Search names, agents, groups or devices",
     "title": "New group chat"
   },
   "memberPicker": {
@@ -178,7 +175,6 @@ export default {
     "agents": "Agents",
     "copiedNumber": "Group ID copied",
     "emptyMembers": "No members to show",
-    "folder": "Project folder",
     "loadingMembers": "Loading members…",
     "memberCount": "{{count}} members",
     "memberCount_one": "{{count}} member",
@@ -189,7 +185,6 @@ export default {
     "pendingSync": "{{count}} awaiting sync",
     "pendingSync_one": "{{count}} awaiting sync",
     "pendingSync_other": "{{count}} awaiting sync",
-    "projectGroup": "Project group",
     "remainingMembers": "{{count}} more",
     "remainingMembers_one": "{{count}} more",
     "remainingMembers_other": "{{count}} more",
@@ -385,7 +380,7 @@ export default {
     "ownedSource": "Created by this account",
     "privateValue": "Private",
     "profileDialog": "{{name}} profile",
-    "projectPath": "Project path",
+    "projectPath": "Working folder",
     "publicAgent": "Public Agent",
     "publicStatus": "Public status",
     "publicValue": "Public; people can request to join",

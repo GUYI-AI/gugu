@@ -27,6 +27,8 @@ vi.mock('@renderer/lib/stores/app-state', () => ({
     history: { canGoBack: false, canGoForward: false, back: vi.fn(), forward: vi.fn() },
   },
 }));
+// Modules app-state's construction loads read the singleton through app-state-ref: route it to the stand-in above.
+vi.mock('@renderer/lib/stores/app-state-ref', async () => ({ appState: (await import('@renderer/lib/stores/app-state')).appState, bindAppState: () => {} }));
 vi.mock('@renderer/lib/modal/modal-provider', () => ({ showModal: mocks.showModal }));
 vi.mock('./registry', () => ({ commandRegistry: { register: mocks.register } }));
 vi.mock('@renderer/lib/components/nav-buttons', () => ({ applyHistoryEntry: vi.fn() }));
@@ -49,7 +51,7 @@ describe('app.newTask (⌘N / command palette "New Task")', () => {
 
   // #5690: it used to open `taskModal`, the old title + linked-issue dialog that
   // behavior session-resume says must not exist. New tasks start from a first message.
-  it('goes to the project home composer instead of opening the old create dialog', () => {
+  it('goes to the new task page from a session instead of opening the old create dialog', () => {
     mocks.navigation.currentViewId = 'session';
     mocks.navigation.viewParamsStore = { session: { projectId: 'project-1', sessionId: 'task-1' } };
 
@@ -57,12 +59,12 @@ describe('app.newTask (⌘N / command palette "New Task")', () => {
     expect(newSession).toBeDefined();
     newSession!.execute();
 
-    expect(mocks.navigate).toHaveBeenCalledWith('project', { projectId: 'project-1' });
+    expect(mocks.navigate).toHaveBeenCalledWith('new-session');
     expect(mocks.showModal).not.toHaveBeenCalled();
   });
 
-  // gugu-dev#181 ⑯ 哪一页都有(⌘K 面板的建议操作在哪一页都是那几项):不在项目里 = 侧栏「新建会话」那一行,去新建会话页。
-  it('outside a project goes to the new task page', () => {
+  // gugu-dev#181 ⑯ 哪一页都有(⌘K 面板的建议操作在哪一页都是那几项):侧栏「新建会话」那一行,去新建会话页。
+  it('from home goes to the new task page', () => {
     mocks.navigation.currentViewId = 'home';
     mocks.navigation.viewParamsStore = {};
 

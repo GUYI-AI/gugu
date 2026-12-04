@@ -15,7 +15,7 @@ const ELECTRON = fileURLToPath(new URL('../../../../', import.meta.url));
 const REPO = 'session/main/core/automations/repo.ts';
 /** Writes outside the activity journal's concern, each with why. */
 const EXEMPT: Record<string, string> = {
-  'migrations/session-naming/index.ts':
+  'session/main/migrations/session-naming/index.ts':
     'one-time data migration that rewrites the stored session config snapshot format; it never changes a run status',
 };
 const RAW_WRITE = /\b(?:INSERT\s+(?:OR\s+\w+\s+)?INTO|REPLACE\s+INTO|UPDATE(?:\s+OR\s+\w+)?)\s+["`]?automation_runs\b/i;

@@ -17,19 +17,19 @@ export const devicesModel = replica({
   name: 'devices',
   scope: 'account',
   // 读的那一段在 devicesRead.ts,按需载入:这个文件是很多非 React 读者的叶子模块,❌ 把聊天服务拉进它们的依赖。
-  read: async (owner) => (await import('./devicesRead')).readDevices(owner),
+  read: async (owner) => (await import('./devicesRead')).readDevices(owner, { previous: readCachedDevices, holdsList: holdsDevices }),
   // Kept current by its push (DevicesProvider's account-revision feed, a durable cursor that also covers the time before it
   // listened): one more surface showing the machines is no reason to read them again.
   fresh: Infinity,
   // The snapshot keeps each machine's card (name, kind, online, version: what the first frame lists), not what grows with
   // the machine's use: its action list (~280 B per action, a Mac registers dozens), its session digest (up to
-  // DEVICE_SESSION_DIGEST_LIMIT rows) and its projects. Those read as "not read yet" until the read that follows at once.
+  // DEVICE_SESSION_DIGEST_LIMIT rows). Those read as "not read yet" until the read that follows at once.
   // A card is ~0.6 KB, so 8 KB holds about a dozen machines (the account block's budget leaves no more).
   persist: { maxBytes: 8192, maxEntries: 1, kept: (rows) => rows.map(deviceCard) },
 })
 
 /** A machine as the snapshot keeps it: the row without the parts whose size follows the machine's use. */
-export function deviceCard({ session_digest: _digest, projects: _projects, projects_error: _projectsError, ...card }: Device): Device {
+function deviceCard({ session_digest: _digest, ...card }: Device): Device {
   if (!card.capabilities?.actions) return card
   const { actions: _actions, ...capabilities } = card.capabilities
   return { ...card, capabilities }
@@ -39,6 +39,11 @@ export function deviceCard({ session_digest: _digest, projects: _projects, proje
 export function readCachedDevices(): Device[] {
   const reading = devicesModel.peek()
   return reading.state === 'value' ? [...reading.value] : []
+}
+
+/** Whether the replica holds a list now (a value, possibly stale; not unknown, not a failed first read). */
+function holdsDevices(): boolean {
+  return devicesModel.peek().state === 'value'
 }
 
 /** Whose machines `readCachedDevices` are: the account the replica follows (null = nobody yet). */

@@ -11,7 +11,7 @@ import { i18n } from '@/i18n'
 import { OUTBOX_TIMEOUT_MS, OutboxRejected, OutboxTimeout, failureOf, type Outbox, type OutboxFailure, type OutboxItem } from '../lib/outbox'
 import { chatSendTimings, finishChatSendTiming } from '../lib/chatSendTiming'
 
-export const CHAT_MESSAGE = 'chatMessage'
+const CHAT_MESSAGE = 'chatMessage'
 /** A native publication hashes and records the file on this device first; it gets longer than a request. */
 const NATIVE_PUBLICATION_MS = 10 * 60_000
 
@@ -93,7 +93,41 @@ export function createChatOutbox(outbox: Outbox, deps: ChatOutboxDeps): ChatOutb
     const item = outbox.get<ChatSend>(id)
     return item?.kind === CHAT_MESSAGE ? item : undefined
   }
-  const unregister = outbox.register<ChatSend, unknown>({
+  const unregister = registerChatMessageKind(outbox, deps)
+
+  async function put(record: OutboxRecord, uploading: boolean): Promise<void> {
+    const positioned = deps.position ? await deps.position(record) : record
+    await outbox.enqueue(CHAT_MESSAGE, sendOf(positioned, uploading), { id: record.clientMessageId, ...(record.dependsOn ? { dependsOn: [record.dependsOn] } : {}) })
+    const timing = chatSendTimings.get(record.clientMessageId); if (timing) timing.enqueue = performance.now()
+  }
+
+  return {
+    dispose: unregister,
+    enqueue: (record) => put(record, record.state === 'uploading'),
+    stageUpload: (record) => put(record, true),
+    has: (id) => !!chatItem(id),
+    async retry(id) {
+      const item = chatItem(id)
+      if (!item || item.state !== 'failed' || item.failure?.reason === 'dependency' || needsFile(item) || item.payload.operation?.kind === 'upload') return
+      await outbox.retry(id)
+    },
+    ...chatUploadActions(outbox, chatItem),
+    async discard(id) {
+      finishChatSendTiming(id)
+      if (chatItem(id)) await outbox.discard(id)
+    },
+    restore: () => restoreChatOutbox(outbox, chatItem),
+    pendingFor: (chatId, threadRootId) => (outbox.items() as OutboxItem<ChatSend>[])
+      .filter((item) => item.kind === CHAT_MESSAGE && item.payload.chatId === chatId && (item.payload.payload.threadRootId ?? null) === threadRootId)
+      .map(recordOf),
+    delivered: async (id) => { await outbox.settled(id) },
+  }
+}
+
+type ChatItemLookup = (id: string) => OutboxItem<ChatSend> | undefined
+
+function registerChatMessageKind(outbox: Outbox, deps: ChatOutboxDeps): () => void {
+  return outbox.register<ChatSend, unknown>({
     name: CHAT_MESSAGE,
     lane: (send) => `chat:${send.chatId}`,
     ready: (item) => !item.payload.uploading,
@@ -121,23 +155,10 @@ export function createChatOutbox(outbox: Outbox, deps: ChatOutboxDeps): ChatOutb
     },
     onDiscard: (item) => deps.onDiscarded(recordOf(item)),
   })
+}
 
-  async function put(record: OutboxRecord, uploading: boolean): Promise<void> {
-    const positioned = deps.position ? await deps.position(record) : record
-    await outbox.enqueue(CHAT_MESSAGE, sendOf(positioned, uploading), { id: record.clientMessageId, ...(record.dependsOn ? { dependsOn: [record.dependsOn] } : {}) })
-    const timing = chatSendTimings.get(record.clientMessageId); if (timing) timing.enqueue = performance.now()
-  }
-
+function chatUploadActions(outbox: Outbox, chatItem: ChatItemLookup): Pick<ChatOutbox, 'commitUpload' | 'failUpload' | 'resumeUpload'> {
   return {
-    dispose: unregister,
-    enqueue: (record) => put(record, record.state === 'uploading'),
-    stageUpload: (record) => put(record, true),
-    has: (id) => !!chatItem(id),
-    async retry(id) {
-      const item = chatItem(id)
-      if (!item || item.state !== 'failed' || item.failure?.reason === 'dependency' || needsFile(item) || item.payload.operation?.kind === 'upload') return
-      await outbox.retry(id)
-    },
     async commitUpload(record) {
       const item = chatItem(record.clientMessageId)
       if (!item?.payload.uploading || item.state === 'failed') return false
@@ -156,26 +177,19 @@ export function createChatOutbox(outbox: Outbox, deps: ChatOutboxDeps): ChatOutb
       await outbox.retry(id)
       return true
     },
-    async discard(id) {
-      finishChatSendTiming(id)
-      if (chatItem(id)) await outbox.discard(id)
-    },
-    async restore() {
-      await outbox.loaded()
-      const records: OutboxRecord[] = []
-      for (const item of outbox.items() as OutboxItem<ChatSend>[]) {
-        if (item.kind !== CHAT_MESSAGE) continue
-        // An upload's bytes lived only in the run that was sending them: whatever it failed with then, now the file must
-        // be selected again.
-        const selectAgain = i18n.t('outbox.selectFileAgain', { ns: 'messaging' })
-        if ((item.payload.uploading || needsFile(item)) && item.failure?.message !== selectAgain) await outbox.fail(item.id, { reason: 'needs-file', message: selectAgain })
-        records.push(recordOf(chatItem(item.id) ?? item))
-      }
-      return records
-    },
-    pendingFor: (chatId, threadRootId) => (outbox.items() as OutboxItem<ChatSend>[])
-      .filter((item) => item.kind === CHAT_MESSAGE && item.payload.chatId === chatId && (item.payload.payload.threadRootId ?? null) === threadRootId)
-      .map(recordOf),
-    delivered: async (id) => { await outbox.settled(id) },
   }
+}
+
+async function restoreChatOutbox(outbox: Outbox, chatItem: ChatItemLookup): Promise<OutboxRecord[]> {
+  await outbox.loaded()
+  const records: OutboxRecord[] = []
+  for (const item of outbox.items() as OutboxItem<ChatSend>[]) {
+    if (item.kind !== CHAT_MESSAGE) continue
+    // An upload's bytes lived only in the run that was sending them: whatever it failed with then, now the file must
+    // be selected again.
+    const selectAgain = i18n.t('outbox.selectFileAgain', { ns: 'messaging' })
+    if ((item.payload.uploading || needsFile(item)) && item.failure?.message !== selectAgain) await outbox.fail(item.id, { reason: 'needs-file', message: selectAgain })
+    records.push(recordOf(chatItem(item.id) ?? item))
+  }
+  return records
 }

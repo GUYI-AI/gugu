@@ -1,7 +1,8 @@
-import { Combobox as ComboboxPrimitive } from '@base-ui/react';
+import { Autocomplete as AutocompletePrimitive } from '@base-ui/react/autocomplete';
+import { Combobox as ComboboxPrimitive } from '@base-ui/react/combobox';
 import { CheckIcon, XIcon } from '@/lib/icons'
 import * as React from 'react';
-import { useUiPortalContainer, useUiPopupZIndex, OpenLayer } from '@gugu/session-ui/react/primitives';
+import { useUiPortalContainer, OpenLayer } from '@gugu/session-ui/react/primitives';
 import { Button } from '@renderer/lib/ui/button';
 import {
   InputGroup,
@@ -9,10 +10,14 @@ import {
   InputGroupButton,
   InputGroupInput,
 } from '@renderer/lib/ui/input-group';
-import { cn } from '@renderer/utils/utils';
+import { cn } from '@/lib/cn';
+import { menuOptionClassName, menuSurfaceClassName, useMenuLayerStyle } from '@/components/ui/Menu';
 import { useProbedRef } from '@/lib/overlayOcclusion';
-
 const Combobox = ComboboxPrimitive.Root;
+/** Free text with the items as suggestions: Base UI's Autocomplete root drives the same Content, List, Item and Empty parts. */
+const Autocomplete = AutocompletePrimitive.Root;
+/** The bare input part, for a field that keeps the look of a plain `Input` (pass it as `render`). */
+const ComboboxBareInput = ComboboxPrimitive.Input;
 
 function ComboboxValue({ ...props }: ComboboxPrimitive.Value.Props) {
   return <ComboboxPrimitive.Value data-slot="combobox-value" {...props} />;
@@ -35,7 +40,7 @@ function ComboboxClear({ className, ...props }: ComboboxPrimitive.Clear.Props) {
     <ComboboxPrimitive.Clear
       data-slot="combobox-clear"
       render={<InputGroupButton variant="ghost" size="icon-xs" />}
-      className={cn(className)}
+      className={className}
       {...props}
     >
       <XIcon className="pointer-events-none" />
@@ -63,7 +68,7 @@ function ComboboxInput({
   return (
     <InputGroup
       className={cn(
-        'w-auto bg-[var(--em-surface-input)] has-[[data-slot=input-group-control]:focus-visible]:ring-0 has-[[data-slot=input-group-control]:focus-visible]:border-border',
+        'w-auto bg-[var(--card)] has-[[data-slot=input-group-control]:focus-visible]:ring-0 has-[[data-slot=input-group-control]:focus-visible]:border-border',
         className
       )}
     >
@@ -117,7 +122,7 @@ function ComboboxContent({
         anchor={anchor}
         collisionAvoidance={collisionAvoidance}
         className="isolate z-[var(--z-menu)]"
-        style={{ zIndex: useUiPopupZIndex() }}
+        style={useMenuLayerStyle()}
       >
         <OpenLayer />
         <ComboboxPrimitive.Popup
@@ -126,7 +131,7 @@ function ComboboxContent({
           data-chips={!!anchor}
           finalFocus={finalFocus}
           className={cn(
-            'group/combobox-content relative max-h-(--available-height) w-(--anchor-width) max-w-(--available-width) min-w-[var(--anchor-width)] origin-(--transform-origin) overflow-hidden rounded-surface bg-background-quaternary text-foreground shadow-lift duration-[var(--dur-fast)] data-[chips=true]:min-w-(--anchor-width) data-[side=bottom]:slide-in-from-top-2 data-[side=inline-end]:slide-in-from-left-2 data-[side=inline-start]:slide-in-from-right-2 data-[side=left]:slide-in-from-right-2 data-[side=right]:slide-in-from-left-2 data-[side=top]:slide-in-from-bottom-2 *:data-[slot=input-group]:m-0 *:data-[slot=input-group]:h-9 *:data-[slot=input-group]:border-t-0 *:data-[slot=input-group]:border-x-0 *:data-[slot=input-group]:border-b *:data-[slot=input-group]:border-border *:data-[slot=input-group]:rounded-none *:data-[slot=input-group]:shadow-none *:data-[slot=input-group]:focus-within:ring-0 *:data-[slot=input-group]:focus-within:border-inherit data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95',
+            menuSurfaceClassName, 'group/combobox-content relative w-(--anchor-width) max-w-(--available-width) min-w-(--anchor-width) overflow-hidden *:data-[slot=input-group]:m-0 *:data-[slot=input-group]:h-9 *:data-[slot=input-group]:rounded-none *:data-[slot=input-group]:border-x-0 *:data-[slot=input-group]:border-t-0 *:data-[slot=input-group]:shadow-none',
             className
           )}
           {...props}
@@ -159,7 +164,7 @@ function ComboboxItem({
     <ComboboxPrimitive.Item
       data-slot="combobox-item"
       className={cn(
-        "relative flex w-full cursor-default items-center gap-2 rounded-sm py-1.5 pr-8 pl-2 text-sm outline-hidden select-none not-data-selected:data-highlighted:bg-row-hover data-selected:bg-row-selected data-highlighted:text-foreground not-data-[variant=destructive]:data-highlighted:**:text-foreground data-disabled:pointer-events-none data-disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
+        menuOptionClassName, 'data-[selected]:bg-[var(--selected)]',
         className
       )}
       {...props}
@@ -167,7 +172,7 @@ function ComboboxItem({
       {children}
       <ComboboxPrimitive.ItemIndicator
         render={
-          <span className="pointer-events-none absolute right-2 flex size-3.5 items-center justify-center" />
+          <span className="pointer-events-none ml-auto flex size-3.5 shrink-0 items-center justify-center" />
         }
       >
         {showCheck && (
@@ -186,9 +191,9 @@ function ComboboxGroup({
   ...props
 }: ComboboxPrimitive.Group.Props & { label?: React.ReactNode }) {
   return (
-    <ComboboxPrimitive.Group data-slot="combobox-group" className={cn(className)} {...props}>
+    <ComboboxPrimitive.Group data-slot="combobox-group" className={className} {...props}>
       {label ? (
-        <ComboboxPrimitive.GroupLabel data-slot="combobox-label" className="px-2 py-1.5 text-xs text-foreground-muted">
+        <ComboboxPrimitive.GroupLabel data-slot="combobox-label" className="px-2 py-1.5 text-[length:var(--font-caption)] text-[var(--menu-icon)]">
           {label}
         </ComboboxPrimitive.GroupLabel>
       ) : null}
@@ -214,16 +219,6 @@ function ComboboxEmpty({ className, ...props }: ComboboxPrimitive.Empty.Props) {
   );
 }
 
-function ComboboxSeparator({ className, ...props }: ComboboxPrimitive.Separator.Props) {
-  return (
-    <ComboboxPrimitive.Separator
-      data-slot="combobox-separator"
-      className={cn('-mx-1 my-1 h-px bg-border', className)}
-      {...props}
-    />
-  );
-}
-
 function ComboboxChips({
   className,
   ...props
@@ -232,7 +227,7 @@ function ComboboxChips({
     <ComboboxPrimitive.Chips
       data-slot="combobox-chips"
       className={cn(
-        'flex min-h-9 flex-wrap items-center gap-1.5 rounded-md border border-border bg-transparent bg-clip-padding px-2.5 py-1.5 text-sm transition-[color,box-shadow] focus-within:border-border-primary has-aria-invalid:border-border-destructive has-data-[slot=combobox-chip]:px-1.5',
+        'flex min-h-9 flex-wrap items-center gap-1.5 rounded-[var(--radius-control)] border border-[var(--border-strong)] bg-[var(--card)] bg-clip-padding px-2.5 py-1.5 text-sm transition-[color,box-shadow] focus-within:border-border-primary has-aria-invalid:border-border-destructive has-data-[slot=combobox-chip]:px-1.5',
         className
       )}
       {...props}
@@ -244,9 +239,11 @@ function ComboboxChip({
   className,
   children,
   showRemove = true,
+  removeLabel,
   ...props
 }: ComboboxPrimitive.Chip.Props & {
   showRemove?: boolean;
+  removeLabel?: string;
 }) {
   return (
     <ComboboxPrimitive.Chip
@@ -262,6 +259,7 @@ function ComboboxChip({
         <ComboboxPrimitive.ChipRemove
           render={<Button variant="ghost" size="icon-xs" />}
           className="-ml-1 opacity-50 hover:opacity-100"
+          aria-label={removeLabel}
           data-slot="combobox-chip-remove"
         >
           <XIcon className="pointer-events-none" />
@@ -286,7 +284,9 @@ function useComboboxAnchor() {
 }
 
 export {
+  Autocomplete,
   Combobox,
+  ComboboxBareInput,
   ComboboxInput,
   ComboboxContent,
   ComboboxList,
@@ -294,7 +294,6 @@ export {
   ComboboxGroup,
   ComboboxCollection,
   ComboboxEmpty,
-  ComboboxSeparator,
   ComboboxChips,
   ComboboxChip,
   ComboboxChipsInput,

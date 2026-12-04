@@ -26,7 +26,7 @@ function mount() {
   disposers.push(() => { view.dispose(); state.dispose(); context.dispose(); host.remove(); });
   const header = () => host.querySelector<HTMLButtonElement>(`[data-conversation-process="${processId}"]`)!;
   const steps = () => host.querySelector<HTMLElement>(`[data-process-id="${processId}:steps"]`);
-  const settle = () => untilStable('process layout settles', () => [host.querySelector('[data-chat-canvas]')?.childElementCount, host.querySelector<HTMLElement>('[data-chat-canvas]')?.offsetHeight]);
+  const settle = () => untilStable('process layout settles', () => [host.querySelector('[data-chat-canvas] [data-chat-rows]')?.childElementCount, host.querySelector<HTMLElement>('[data-chat-canvas]')?.offsetHeight]);
   const append = (seq: number) => state.transcript.history.append([{
     id: `later-${seq}`, seq, initiator: 'user', outcome: { kind: 'done' }, items: [
       { kind: 'message', id: `later-input-${seq}`, seq: 0, role: 'user', text: 'Another update.' },

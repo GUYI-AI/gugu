@@ -69,16 +69,21 @@ export function spawnOwnedChild(
     detached: group,
   });
   child.on('error', onError);
+  const pid = child.pid;
+  if (pid === undefined) {
+    const stopped = Promise.resolve();
+    return { child, kill() {}, stop: () => stopped };
+  }
   const exited = new Promise<void>((resolve) => child.on('exit', () => resolve()));
   const hasExited = (): boolean => child.exitCode != null || child.signalCode != null;
   /** 根已退出,且(成组时)组里也没人了 —— 此后这个 pid / pgid 可能被复用,不再对它发任何信号。 */
-  const isSettled = (): boolean => hasExited() && !(group && processAlive(-child.pid!));
+  const isSettled = (): boolean => hasExited() && !(group && processAlive(-pid));
 
   const signal = (sig: NodeJS.Signals): void => {
-    if (child.pid === undefined || isSettled()) return;
+    if (isSettled()) return;
     if (group) {
       try {
-        process.kill(-child.pid, sig);
+        process.kill(-pid, sig);
         return;
       } catch {
         // 组已经没了(或只剩组长):退回只发给它本身。
@@ -90,8 +95,7 @@ export function spawnOwnedChild(
   /** 一个 handle 只起一次 taskkill:`kill()` 与随后的 `stop()` 等的是同一次。 */
   let treeKill: Promise<void> | undefined;
   const killTree = (): Promise<void> => {
-    const pid = child.pid;
-    if (pid === undefined || hasExited()) return Promise.resolve();
+    if (hasExited()) return Promise.resolve();
     treeKill ??= taskkillTree(pid).catch((error: unknown) => {
       if (!hasExited() && processAlive(pid)) throw error;
     });
@@ -110,28 +114,23 @@ export function spawnOwnedChild(
 
   let stopping: Promise<void> | undefined;
   const stop = async ({ graceMs = 2_000, killMs = 2_000 } = {}): Promise<void> => {
-    if (child.pid === undefined) return;
     if (windows) {
       await killTree();
       if (!(await settled(graceMs + killMs))) {
-        throw new Error(`process tree ${child.pid} still running ${graceMs + killMs}ms after taskkill`);
+        throw new Error(`process tree ${pid} still running ${graceMs + killMs}ms after taskkill`);
       }
       return;
     }
     signal('SIGTERM');
     if (await settled(graceMs)) return;
     signal('SIGKILL');
-    if (await settled(killMs)) return;
-    throw new Error(`${group ? 'process group' : 'process'} ${child.pid} still running after SIGTERM and SIGKILL`);
+    if (!(await settled(killMs))) throw new Error(`${group ? 'process group' : 'process'} ${pid} still running after SIGTERM and SIGKILL`);
   };
 
   return {
     child,
     kill(sig = 'SIGTERM') {
-      if (!windows) {
-        signal(sig);
-        return;
-      }
+      if (!windows) return signal(sig);
       killTree().catch((error: unknown) => onError(error as Error));
     },
     stop(stopOptions) {

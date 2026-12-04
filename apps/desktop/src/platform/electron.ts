@@ -1,19 +1,18 @@
 import { nativeDesktopAccountClosureV2, resumeDesktopAgentsAfterAccountClosure } from './desktopAccountClosureV2'
 import { nativeDesktopAccountClosure } from './desktopAccountClosure'
 import { stageFileHandle } from '@gugu/core/shared/fileResolver'
-import type { LocalUsageRequest, LocalUsageSnapshot } from '@gugu/core/shared/usage/dailyUsage'
+import type { RpcRouter } from '@main/rpc'
+import { createRPCClient } from '@shared/lib/ipc/rpc'
 import type { Device } from '@gugu/core/shared/types/chat'
 import { normalizeDeviceRow } from '@gugu/core/cloud/devices'
 import type { HumanAuthSession } from '@gugu/core'
-import type { AppPlatform } from './types'
+import type { AppPlatform, SystemPermission } from './types'
 import type { FeedbackAttachments } from '../../shared/feedback-attachments'
 import { writeBrowserClipboardText } from './browserClipboard'
 import { desktopIpc } from './desktopIpc'
-import { DEVICE_ACTIONS_CHANNELS } from '../lib/deviceActionsIpc'
 import { unavailableCapability } from './errors'
 import { systemSettingsUrl, type HostOs } from '../../shared/system-settings-urls'
 import { detectHostOs } from '@shared/host-os'
-import type { SystemPermission } from './types'
 import { electronAuthCallbacks, watchElectronOpenedLinks } from './electronOpenedLinks'
 
 /** @@@host-os 系统探针只有 `@shared/host-os` 一条;这里只是把 'other' 翻成本地的 ''。 */
@@ -183,6 +182,13 @@ export const electronPlatform: AppPlatform = {
     return api?.getAppVersion ? api.getAppVersion() : ''
   },
   saveFile: saveThroughMainDialog,
+  // A picture in a message is fetched by main, without the page's cookies or Referer (electron/web-image-host.ts).
+  async fetchWebImage(url) {
+    const api = electronApi()
+    if (!api?.invoke) throw unavailable('Web pictures')
+    const { bytes, contentType } = await api.invoke('web-image:fetch', url) as { bytes: Uint8Array; contentType: string }
+    return new Blob([bytes as Uint8Array<ArrayBuffer>], { type: contentType })
+  },
   async openRemoteFile(file, filename) {
     const api = electronApi()
     if (!api?.invoke) throw unavailable('External file open')
@@ -196,6 +202,11 @@ export const electronPlatform: AppPlatform = {
       return
     }
     await writeBrowserClipboardText(value)
+  },
+  async writeClipboardImage(png) {
+    const api = electronApi()
+    if (!api?.writeClipboardImage) throw unavailable('Image clipboard')
+    await api.writeClipboardImage(new Uint8Array(await png.arrayBuffer()))
   },
   setBadge(count) {
     electronApi()?.setBadge(count)
@@ -220,10 +231,10 @@ export const electronPlatform: AppPlatform = {
   async openSystemPermissionSettings(permission) {
     // 「去系统里开这项权限」桌面也做得到,走的是全仓唯一那份地址表。
     // 走设备能力页「打开系统设置」那条 IPC(主进程只放行系统设置的 scheme);主窗的 window.open 只放行网页、邮件、电话。
-    if (permission !== 'notifications' && permission !== 'fileAccess') return false
+    if (permission !== 'notifications' && permission !== 'fileAccess' && permission !== 'microphone') return false
     const url = systemSettingsUrl(permission, hostOs())
     if (!url) return false
-    return await desktopIpc()?.invoke(DEVICE_ACTIONS_CHANNELS.openSystemSettings, url) === true
+    return await desktopIpc()?.rpc['device-actions:open-system-settings'](url) === true
   },
   async setBackgroundWatch() {
     // 桌面上没有这个概念:窗口最小化了进程照样在跑,连接不会被系统掐。
@@ -276,10 +287,10 @@ export const electronPlatform: AppPlatform = {
     if (!api?.rendererCmdResult) throw unavailable('Renderer command bridge')
     api.rendererCmdResult(domain, reqId, result)
   },
-  async getLocalUsageSnapshot(request: LocalUsageRequest): Promise<LocalUsageSnapshot> {
+  async getLocalUsageSnapshot(request) {
     const api = electronApi()
     if (!api?.invoke) throw unavailable('Local usage snapshot')
-    return await api.invoke('usage.localDaily', request) as LocalUsageSnapshot
+    return await createRPCClient<Pick<RpcRouter, 'usage'>>((...args) => api.invoke(...args)).usage.localDaily(request)
   },
   async getLocalDeviceSelfSnapshot(): Promise<Device | null> {
     const api = electronApi()

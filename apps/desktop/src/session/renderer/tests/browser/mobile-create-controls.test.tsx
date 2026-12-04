@@ -29,27 +29,26 @@ const machines: CreateMachine[] = ['Mac', 'Cloud'].map((name) => ({ device: { de
 machines.push({ ...machines[0]!, device: { ...machines[0]!.device, device_id: 'Phone', label: 'Phone', platform: 'ios', capabilities: { terminals: [], runtimes: ['pi'], host_kind: 'phone', host_runtime_capability: 1 } } })
 const options: SessionpageSessionCreateOptions = { projects: [], lastUsed: null, harnesses: ['codex', 'claude', 'pi'].map((id) => ({ id, name: id === 'codex' ? 'Codex' : id === 'claude' ? 'Claude Code' : 'Pi', status: 'available', watchable: true, sessionViews: ['general'], permissionModes: [] })) }
 let root: Root | null = null, host: HTMLDivElement | null = null
-function Harness({ projectTask = false }: { projectTask?: boolean }) {
-  const [machineId, setMachine] = useState('Mac'), [projectId, setProject] = useState<string | null>(null)
+function Harness({ groupFolder = false }: { groupFolder?: boolean }) {
+  const [machineId, setMachine] = useState('Mac')
   const [selection, setSelection] = useState<CreateSelection>({ harness: 'codex', model: null, effort: null, permissionMode: null })
   const [skills, setSkills] = useState<CreationSkill[]>([])
-  const projects = [{ chatId: 'project', name: '一个用于窄屏验收的长项目名称', homes: new Map<string, string>() }]
   return <><CreateTarget machines={machines} machine={machines.find((m) => m.device.device_id === machineId)} machineLabel={(d) => d.label}
-    onMachine={setMachine} projects={projects} project={projects.find((p) => p.chatId === projectId) ?? null} onProject={setProject} busy={false}
-    projectTask={projectTask ? { open: false, onFolder: () => undefined } : undefined}
+    onMachine={setMachine} busy={false}
+    groupFolder={groupFolder ? { open: false, onFolder: () => undefined } : undefined}
     configuration={{ options, selection, onChange: setSelection, models: null, modelsState: 'ready', skills, onSkills: setSkills }} />
     <div style={{ flex: '0 0 auto' }}><ChatComposer mobile editorOptions={{ inputTestId: 'chat-composer' }} onSubmit={vi.fn()} inputHeader={<SelectedCreationSkills skills={skills} onChange={setSkills} />} /></div>
   </>
 }
 afterEach(() => { root?.unmount(); host?.remove(); root = null; host = null; document.documentElement.removeAttribute('data-theme') })
-async function mount(theme: 'light' | 'dark' = 'dark', locale: 'zh-CN' | 'en-US' = 'zh-CN', projectTask = false) {
+async function mount(theme: 'light' | 'dark' = 'dark', locale: 'zh-CN' | 'en-US' = 'zh-CN', groupFolder = false) {
   followRendererSession('SIGNED_IN', 'phone-controls-browser')
   await page.viewport(390, 844)
   setLocalePreference(locale)
   document.documentElement.dataset.theme = theme
   host = document.body.appendChild(document.createElement('div')); host.dataset.phoneShell = ''; host.className = 'gg-aw-create-host'
   host.style.cssText = 'position:fixed;inset:0;display:flex;flex-direction:column;justify-content:flex-end;padding:16px'
-  root = createRoot(host); root.render(<LocalizationProvider><SessionUiTheme theme={theme}><MessageProvider locale={locale} translate={translateSessionMessage}><Harness projectTask={projectTask} /></MessageProvider></SessionUiTheme></LocalizationProvider>)
+  root = createRoot(host); root.render(<LocalizationProvider><SessionUiTheme theme={theme}><MessageProvider locale={locale} translate={translateSessionMessage}><Harness groupFolder={groupFolder} /></MessageProvider></SessionUiTheme></LocalizationProvider>)
   await until('composer', () => !!host?.querySelector('[contenteditable]'))
   ;(host!.querySelector('[contenteditable]') as HTMLElement).blur()
   await until('configuration controls visible', () => !host?.querySelector('[data-phone-composer-controls][data-editing]'))
@@ -63,18 +62,16 @@ it.each(['light', 'dark'] as const)('%s: configure first, then a text draft hide
   await page.getByTestId('agent-watch-create-model-device').click()
   await page.getByRole('radio', { name: 'Cloud' }).click()
   await page.getByRole('button', { name: '关闭', exact: true }).click()
-  await page.getByTestId('agent-watch-create-project').click()
+  await page.getByTestId('agent-watch-create-skills').click()
   const panel = document.querySelector<HTMLElement>('[data-testid="agent-watch-create-controls-sheet"]')!
-  const project = host!.querySelector<HTMLButtonElement>('[data-testid="agent-watch-create-project"]')!
+  const skillsControl = host!.querySelector<HTMLButtonElement>('[data-testid="agent-watch-create-skills"]')!
   const work = host!.querySelector<HTMLButtonElement>('[data-testid="agent-watch-create-model-device"]')!
   await Promise.all(panel.getAnimations().map(animation => animation.finished))
   expect(panel.getBoundingClientRect().width).toBe(320)
-  expect(project.getBoundingClientRect().top - panel.getBoundingClientRect().bottom).toBeCloseTo(8)
+  expect(skillsControl.getBoundingClientRect().top - panel.getBoundingClientRect().bottom).toBeCloseTo(8)
   expect(panel.querySelector('.gg-phone-composer-sheet-handle')).toBeNull()
-  expect(project.getAttribute('aria-expanded')).toBe('true')
+  expect(skillsControl.getAttribute('aria-expanded')).toBe('true')
   expect(work.getAttribute('aria-expanded')).toBe('false')
-  await page.getByRole('radio', { name: '一个用于窄屏验收的长项目名称' }).click()
-  await page.getByTestId('agent-watch-create-skills').click()
   await page.getByRole('checkbox', { name: /会议记录/ }).click()
   await until('skill tag alone does not hide the menu', () => !!host?.querySelector('[data-testid="agent-watch-create-skill-tags"]') && !host?.querySelector('[data-phone-composer-controls][data-editing]'))
   expect(host!.querySelector('[contenteditable]')).toBe(editor)
@@ -126,11 +123,11 @@ it('hides the skills entry for a phone target and restores it for a computer wit
   expect(host!.querySelector('[contenteditable]')).toBe(editor)
 })
 
-it.each([['zh-CN', 'dark'], ['zh-CN', 'light'], ['en-US', 'dark'], ['en-US', 'light']] as const)('%s %s: three complete fixed labels fit at 390px without scrolling', async (locale, theme) => {
+it.each([['zh-CN', 'dark'], ['zh-CN', 'light'], ['en-US', 'dark'], ['en-US', 'light']] as const)('%s %s: complete fixed labels fit at 390px without scrolling', async (locale, theme) => {
   await mount(theme, locale)
   const row = host!.querySelector<HTMLElement>('[data-phone-composer-controls]')!
   const buttons = [...row.querySelectorAll<HTMLButtonElement>('.gg-phone-composer-control')]
-  expect(buttons.map((button) => button.textContent)).toEqual(locale === 'zh-CN' ? ['工作', '项目', '技能'] : ['Work', 'Project', 'Skills'])
+  expect(buttons.map((button) => button.textContent)).toEqual(locale === 'zh-CN' ? ['工作', '技能'] : ['Work', 'Skills'])
   expect(row.scrollWidth).toBeLessThanOrEqual(row.clientWidth)
   for (const button of buttons) {
     const box = button.getBoundingClientRect(), label = button.querySelector<HTMLElement>('.gg-phone-composer-control-label')!
@@ -160,14 +157,13 @@ it('keeps narrow English controls on one line without unnecessary scrolling and 
   expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(320)
 })
 
-it.each([['zh-CN', 'dark'], ['zh-CN', 'light'], ['en-US', 'dark'], ['en-US', 'light']] as const)('%s %s: project tasks keep three controls and choose the agent inside Work', async (locale, theme) => {
+it.each([['zh-CN', 'dark'], ['zh-CN', 'light'], ['en-US', 'dark'], ['en-US', 'light']] as const)('%s %s: group tasks keep three controls and choose the agent inside Work', async (locale, theme) => {
   const editor = await mount(theme, locale, true)
   const blur = vi.fn(), end = vi.fn()
   editor.addEventListener('blur', blur); editor.addEventListener('compositionend', end)
-  expect(host!.querySelector('[data-testid="agent-watch-create-project"]')).toBeNull()
   const row = host!.querySelector<HTMLElement>('[data-phone-composer-controls]')!
   const buttons = [...row.querySelectorAll<HTMLButtonElement>('.gg-phone-composer-control')]
-  expect(buttons.map(button => button.textContent)).toEqual(locale === 'zh-CN' ? ['工作', '项目', '技能'] : ['Work', 'Project', 'Skills'])
+  expect(buttons.map(button => button.textContent)).toEqual(locale === 'zh-CN' ? ['工作', '文件夹', '技能'] : ['Work', 'Folder', 'Skills'])
   expect(host!.querySelector('[data-testid="agent-watch-create-agent"]')).toBeNull()
   expect(row.scrollWidth).toBeLessThanOrEqual(row.clientWidth)
   for (const button of buttons) expect(Math.abs(button.getBoundingClientRect().top - buttons[0]!.getBoundingClientRect().top)).toBeLessThan(1)
@@ -223,8 +219,8 @@ it.each([360, 390])('%ipx: four shared controls retain equal padding and fit wit
 })
 
 
-it.each([false, true])('project task=%s: controls hide on editor focus and return without moving the input', async projectTask => {
-  const editor = await mount('dark', 'zh-CN', projectTask)
+it.each([false, true])('group task=%s: controls hide on editor focus and return without moving the input', async groupFolder => {
+  const editor = await mount('dark', 'zh-CN', groupFolder)
   const row = host!.querySelector<HTMLElement>('[data-phone-composer-controls]')!
   const input = host!.querySelector<HTMLElement>('[data-slot="composer-input"]')!
   const top = input.getBoundingClientRect().top

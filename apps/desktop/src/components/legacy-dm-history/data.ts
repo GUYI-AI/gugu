@@ -1,6 +1,7 @@
+import { visibleMessageRows } from '../../lib/messageIngest';
 import { messageItemFromRow, MESSAGES_VIEW_SELECT, type RawMessageRow } from '@gugu/core/cloud/messageItem';
 import type { MessageItem } from '@gugu/core/shared/types/chat';
-import { ASSISTANT_APP_ID } from '@gugu/core/shared/assistantProvision';
+import { ASSISTANT_APP_ID } from '@gugu/core/shared/retiredAssistant';
 import { chatDb, identityDb } from '@/lib/supabase';
 import { getRendererSession } from '@/lib/sessionPublication';
 import { currentAuthSessionSignal } from '@/lib/authSessionLoss';
@@ -42,7 +43,8 @@ async function identify(rows: readonly DmRow[], scope: LegacyDmScope): Promise<L
     if (!members.includes(scope.ownerUserId) || members.length > 2) return [];
     const peerId = members.find(id => id !== scope.ownerUserId);
     const peer = identities.find(identity => identity.id === peerId) ?? null;
-    if (peer?.type === 'human' || assistants.has(peerId ?? '')) return [];
+    // Its old live-chat exclusion must not hide the retired assistant after it has been archived.
+    if (peer?.type === 'human' || assistants.has(peerId ?? '') && !peer?.session_archived_at) return [];
     if (peer && (peer.type !== 'agent' || peer.owner_user_id !== scope.ownerUserId)) return [];
     if (scope.agentUserId && (peerId !== scope.agentUserId || !peer)) return [];
     return [{ id: row.id, publicId: row.public_id, name: row.name ?? peer?.display_name ?? null,
@@ -102,7 +104,7 @@ export async function readLegacyDmMessages(scope: LegacyDmScope, chatId: string,
     if (!message) throw new Error('A legacy message could not be decoded');
     return message;
   }).reverse();
-  return { rows, beforeSeq: raw.length > PAGE_SIZE ? rows[0].seq : null };
+  return { rows: await visibleMessageRows(scope.ownerUserId, rows), beforeSeq: raw.length > PAGE_SIZE ? rows[0].seq : null };
 }
 
 export function mergeLegacyMessages(older: readonly MessageItem[], current: readonly MessageItem[]): MessageItem[] {

@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import type { AgentAuthContext } from '@gugu/session-core/agents/plugins';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { fixtureExecutable } from '../../../../../../tests/support/fixtureExecutable';
 import { readAntigravityPlan, readAntigravityUsage, windowsFromAgyUsage } from './subscription';
 import { bindAgyTierObservation, tierNameFromAcpResponse } from './acp-tier';
 import { antigravityCliAuthStatus, execAntigravityCli } from './auth';
@@ -14,12 +15,11 @@ async function fixture(tier: unknown, authRequired = false) {
   const root = await mkdtemp(join(tmpdir(), 'agy-tier-test-'));
   roots.push(root);
   const cli = join(root, process.platform === 'win32' ? 'agy.cmd' : 'agy');
-  const script = process.platform === 'win32' ? join(root, 'fake-agy.cjs') : cli;
   const transcript = join(root, 'requests.jsonl');
   const home = join(root, '.gemini');
   await mkdir(join(home, 'antigravity-cli', 'conversations'), { recursive: true });
   await writeFile(join(home, 'antigravity-cli', 'conversations', 'preserved.db'), 'existing history');
-  await writeFile(script, `#!/usr/bin/env node
+  const body = `#!/usr/bin/env node
 const fs = require('node:fs');
 const path = require('node:path');
 const rl = require('node:readline').createInterface({ input: process.stdin });
@@ -42,8 +42,14 @@ rl.on('line', line => {
     : { sessionId: 'fixture-session', _meta: { antigravity: { tier: ${JSON.stringify(tier)} } } };
   process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id: request.id, result }) + '\\n');
 });
-`, { mode: 0o755 });
-  if (process.platform === 'win32') await writeFile(cli, `@echo off\r\n"${process.execPath}" "${script}" %*\r\n`);
+`;
+  if (process.platform === 'win32') {
+    const script = join(root, 'fake-agy.cjs');
+    await writeFile(script, body, { mode: 0o755 });
+    await writeFile(cli, `@echo off\r\n"${process.execPath}" "${script}" %*\r\n`);
+  } else {
+    fixtureExecutable(cli, body);
+  }
   const ctx = {
     cli,
     env: { ...process.env, SSH_CONNECTION: '', HOME: root, GEMINI_HOME: home },
@@ -160,17 +166,25 @@ describe('Antigravity subscription comes from the signed-in CLI ACP response', (
     expect(vi.mocked(ctx.exec).mock.calls.some(([command]) => command === 'sqlite3')).toBe(false);
   });
 
-  it('checks authentication before a usage command even when the caller has a cached subscription plan', async () => {
+  it.each(['linux', 'darwin'] as const)('checks authentication before a usage command even when the caller has a cached subscription plan (%s)', async platform => {
     const { ctx } = await fixture({ name: 'Google AI Ultra' });
-    vi.mocked(ctx.exec).mockRejectedValue({ code: 1, stderr: 'Please sign in to view available models.' });
+    vi.stubGlobal('process', Object.create(process, { platform: { value: platform } }));
+    vi.mocked(ctx.exec).mockImplementation(async command => {
+      if (command === '/usr/bin/security') throw { code: 44 };
+      throw { code: 1, stderr: 'Please sign in to view available models.' };
+    });
     await expect(readAntigravityUsage(ctx, { payer: 'subscription', plan: 'Google AI Ultra' }))
       .resolves.toMatchObject({ kind: 'unavailable', reason: 'not-signed-in' });
     expect(vi.mocked(ctx.exec).mock.calls.some(([, args]) => args?.includes('/usage'))).toBe(false);
   });
 
-  it('does not start an ACP server when the CLI reports signed out', async () => {
+  it.each(['linux', 'darwin'] as const)('does not start an ACP server when the CLI reports signed out (%s)', async platform => {
     const { ctx, transcript } = await fixture({ name: 'Google AI Ultra' });
-    vi.mocked(ctx.exec).mockRejectedValue({ code: 1, stderr: 'Please sign in to view available models.' });
+    vi.stubGlobal('process', Object.create(process, { platform: { value: platform } }));
+    vi.mocked(ctx.exec).mockImplementation(async command => {
+      if (command === '/usr/bin/security') throw { code: 44 };
+      throw { code: 1, stderr: 'Please sign in to view available models.' };
+    });
     await expect(readAntigravityPlan(ctx)).resolves.toEqual({ payer: 'not-signed-in' });
     await expect(readFile(transcript)).rejects.toMatchObject({ code: 'ENOENT' });
   });

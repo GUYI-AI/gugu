@@ -2,7 +2,6 @@ import { useEffect, useRef, useState } from 'react'
 import { refreshFailure, replica, useReplica } from '../../../lib/replica'
 import { useTranslation } from 'react-i18next'
 
-import { SERVER_SSH_INSTALL_CHANNELS, type ServerSshInstallInfo } from '../../../lib/serverSshInstall'
 import { canOpenNewSessionOnDevice, openNewSessionOnDevice } from '../../../lib/sessionpageNewSessionBridge'
 import { useDevicesStore } from '../../../store/devicesContext'
 import { cn } from '../../../lib/cn'
@@ -20,7 +19,6 @@ import { desktopIpc } from '../../../platform/desktopIpc'
 // 那一行本身不带凭据、不会过期;有时效的是它打出来的短码(15 分钟)—— 过期了在那台机器上重新执行这一行就会给一个新的,
 // 所以「重新生成」说成这句话,❌ 另摆一颗重新取同一行命令的假按钮。
 
-
 const text = 'text-[length:var(--font-body)] leading-[1.5]'
 const caption = 'text-[length:var(--font-caption)] leading-[1.5]'
 const faint = 'text-[var(--faint-fg)]'
@@ -29,7 +27,7 @@ const faint = 'text-[var(--faint-fg)]'
 const sshInstallInfo = replica({
   name: 'sshInstallInfo',
   scope: 'device',
-  read: async () => (await desktopIpc()!.invoke(SERVER_SSH_INSTALL_CHANNELS.info)) as ServerSshInstallInfo,
+  read: async () => await desktopIpc()!.rpc['server-ssh-install:info'](),
   persist: { maxBytes: 512, maxEntries: 1 },
 })
 
@@ -58,9 +56,7 @@ export function OneLineInstall({
   // 这一段出现时已有的机器:之后新出现、且在线的那台就是照这一行装上的。
   const known = useRef<Set<string> | null>(null)
   if (known.current === null) known.current = new Set(devices.map((d) => d.device_id))
-
-
-  const appeared = newlyAppearedDevices(known.current, devices)[0] ?? null
+  const appeared = newlyAppearedDevices(known.current, devices).at(0)
   // #6264 那台机器在确认页点「允许」时、或领取登录结果时,库因为机器上限拒了它:这里就地停下说清楚,❌ 一直转圈等。
   const check = useReplica(recentMachineLimitRefusals, appeared ? null : [since.current])
   const refusal = check.state === 'value' ? check.value : null
@@ -115,7 +111,7 @@ export function OneLineInstall({
           )}
         </div>
         <div className="ml-auto flex gap-2">
-          {appeared ? (
+          {appeared && (
             <>
               {canOpenNewSessionOnDevice() && (
                 <Button size="sm" onClick={() => { onAdded(appeared.device_id); openNewSessionOnDevice(appeared.device_id) }}>
@@ -124,7 +120,7 @@ export function OneLineInstall({
               )}
               <Button size="sm" variant="primary" onClick={() => onAdded(appeared.device_id)}>{t('devices.addServer.close')}</Button>
             </>
-          ) : null}
+          )}
         </div>
       </div>
     </div>

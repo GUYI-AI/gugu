@@ -1,17 +1,15 @@
 import { buildSessionPermissionOptions, PERMISSION_OPTIONS_UNREADABLE } from '@shared/session-permission-options';
-import { nativeConversationHistoryFloor } from '../sessions/native-publication-host';
-import { clearedHistoryResult, historyClearEpoch } from '@gugu/session-core/session-record/conversation-history-clear';
+import { nativePublicationFailures, nativePublicationResult } from '../sessions/native-publication-host';
 import { runtimeModelId } from '@gugu/session-core/models/custom-model';
-import { turnAnnotationSchema, promptAttachmentSchema, turnFileRefSchema } from '@gugu/session-core/acp/client';
+import { turnAnnotationSchema, promptAttachmentSchema } from '@gugu/session-core/acp/client';
 import { SessionInputAdmissionError, sessionInputAdmission } from '@gugu/core/shared/sessionInputAdmission';
 import { priorInputAdmission, sameInput, type InputAdmissionPayload } from './input-admission';
-import { withdrawAll } from '../asks';
-import { resetAsks, respond as respondAsk, respondQuestion as respondAskQuestion } from '../asks/ask';
+import { resetAsks, respond as respondAsk, respondQuestion as respondAskQuestion, withdrawAll } from '../asks/ask';
 import { answeredAskOf, readAnsweredAsks, recordAnsweredAsk } from '../asks/answered-asks';
 import { askSourceSpec } from '../asks/sources';
 import { nativeConversationAliases, nativeConversationUnread, nativeOwnerNotificationUnread } from '../sessions/session-conversation-read';
 import { ownerNotificationFile } from '../sessions/owner-notifications';
-import { indexedTurnCount, indexSessionRecord, prepareSessionIndex } from '../session-index/session-index';
+import { indexSessionRecord } from '../session-index/session-index';
 import { nativeConversationListActivity } from '../sessions/session-conversation-live';
 import { and, eq, inArray, isNull, notInArray } from 'drizzle-orm';
 import { isImplicitSessionHomeProjectId } from '@shared/core/projects/session-home-project';
@@ -45,7 +43,7 @@ import { SessionOptionsError, readSessionOptions, setSessionOption } from './liv
 import { getPlugin } from '@main/core/agents/plugin-registry';
 import { sessionParentId, sessionSpawnerId, mapSessionRowToSession } from '@main/core/sessions/utils';
 import { sessionBornInChatId } from '@shared/core/sessions/sessions';
-import { taskName } from '@main/core/sessions/task-name';
+import { sessionName } from '@main/core/sessions/session-name';
 import { agentIdsBySession, sessionAgents } from '@main/core/sessionpage/sessionpage-session-agent';
 import { db } from '@main/db/client';
 import { sessions, type SessionRow } from '@main/db/schema';
@@ -93,7 +91,6 @@ import {
   type PreparedQuestionAnswer,
   type SessionWriteTarget,
 } from './write-bridge';
-import { syncPending } from './live-feed';
 import { timelineFactory } from './record-timeline';
 import { indexSource, locateRow, readLocalProjects, readSessionRow, readSessionRows, summaryRuntime } from './session-rows';
 import { unsubscribeAll } from './subscriptions';
@@ -110,28 +107,12 @@ export type { SessionTimelineFactory } from './record-timeline';
 export { locateRow, readSessionRow, setConnectionConfigRootResolver } from './session-rows';
 export type { ConnectionConfigRootResolver } from './session-rows';
 export { subscribe, subscribePreview, unsubscribe, unsubscribeAll } from './subscriptions';
+export { sessionHasRecordedTurn } from './recorded-turn';
 export type { SessionTimelineFailure, SessionTimelineResult } from './timeline-entries';
 
-
-
-
-
-
-
-
-
-
-/** Publish the already-owned host requests alongside the runtime queue. */
-export function syncAsked(conversationId: string): void {
-  const entry = entries.get(conversationId);
-  if (entry) syncPending(entry);
+function caughtMessage(error: unknown): string {
+  return (error as { message?: string } | null | undefined)?.message ?? String(error);
 }
-
-
-
-
-
-
 
 /**
  * 会话行上的读数过网:新字段 `status` 带基础态 + 附属态,老字段 `agentStatus` 写老版本手机认得的词
@@ -241,7 +222,7 @@ function summaryOf(
     ...(cwd ? { cwd } : {}),
     conversationId: session.id,
     projectId: session.projectId,
-    title: taskName(session),
+    title: sessionName(session),
     // `harness` 报的是 provider 自己的 id：三家之外也要看得见是哪一家，
     // 而不是被折叠成一个「不支持」。
     harness: session.provider ?? 'unknown',
@@ -280,7 +261,7 @@ export function snapshot(input: {
   limit?: number;
 }): Promise<SessionTimelineResult<TimelineSnapshot>> {
   return withTimeline(input.conversationId, (timeline) =>
-    timeline.getSnapshot(input.limit === undefined ? undefined : { limit: input.limit })
+    ({ ...timeline.getSnapshot(input.limit === undefined ? undefined : { limit: input.limit }), nativePublicationFailures: nativePublicationFailures(input.conversationId) })
   );
 }
 
@@ -289,12 +270,11 @@ export function after(input: {
   cursor: RecordCursor;
   terminalPatch?: boolean;
 }): Promise<SessionTimelineResult<TimelineAfterResult>> {
-  return withTimeline(input.conversationId, async (timeline, floor) => {
+  return withTimeline(input.conversationId, async (timeline) => {
     // Asked for now (a revert just landed, say): the record as written by now, wherever it now is.
     await timeline.catchUp();
-    if (floor && !input.cursor.epoch.endsWith(historyClearEpoch(floor))) return { ok: false as const, reset: 'epoch_changed' as const, snapshot: timeline.getSnapshot() };
     const options = { terminalPatch: input.terminalPatch === true };
-    return timeline.getAfter(floor ? { ...input.cursor, epoch: input.cursor.epoch.slice(0, -historyClearEpoch(floor).length) } : input.cursor, options);
+    return nativePublicationResult(input.conversationId, timeline.getAfter(input.cursor, options));
   });
 }
 
@@ -332,15 +312,13 @@ export async function sessionOptions(input: SessionpageSessionOptionsRequest): P
   const row = readSessionRow(input.conversationId);
   if (!row) return fail('session_not_found', '这台机器上没有这条会话');
   try {
-    if (await neverStarted(row)) return { ok: true, value: await withModelMenu(row, await recordedSessionOptions(row), input.includeOwnModelCatalog) };
     // #980 打开会话不叫醒 agent,手机上也一样(behavior session-page;owner 2026-10-30 取代 09-15「读选项先唤醒」):
     // 手机打开会话就来读这一份,而参数(权限档 / 推理档)住在活运行时里。没在跑就报记录里那一档模型(带模型菜单,换得了),
     // 权限档 / 推理档等它跑起来再报 —— 它们的 id 是各家运行时自己的。改一档是人点的,那一刻再起(`setSessionOptionValue`)。
     // 只读,❌ 为了问一句把它拉起来。
-    if (row.runtime === 'acp' && !(await acpSessionLive(row.id))) {
-      return { ok: true, value: await withModelMenu(row, await recordedSessionOptions(row), input.includeOwnModelCatalog) };
-    }
-    return { ok: true, value: await withModelMenu(row, await readSessionOptions(input.conversationId), input.includeOwnModelCatalog) };
+    const offline = await neverStarted(row) || (row.runtime === 'acp' && !(await acpSessionLive(row.id)));
+    const options = offline ? await recordedSessionOptions(row) : await readSessionOptions(input.conversationId);
+    return { ok: true, value: await withModelMenu(row, options, input.includeOwnModelCatalog) };
   } catch (error) {
     return optionsFailure(error);
   }
@@ -358,7 +336,7 @@ export async function setSessionOptionValue(
     if (row.runtime === 'acp' && !(await neverStarted(row))) await ensureAcpSessionLive(row.id);
   } catch (error) {
     if (error instanceof SessionWriteError) return fail(error.code, error.message);
-    return fail('session_wake_failed', (error as Error)?.message ?? String(error));
+    return fail('session_wake_failed', caughtMessage(error));
   }
   try {
     return { ok: true, value: await withModelMenu(row, await setSessionOption(input)) };
@@ -377,7 +355,7 @@ export async function reloadSessionModel(
   const row = readSessionRow(input.conversationId);
   if (!row) return fail('session_not_found', '这台机器上没有这条会话');
   try {
-    const { reloadEmdashSession } = await import('@main/embedded-boot');
+    const { reloadEmdashSession } = await import('@main/core/sessions/session-reload');
     await reloadEmdashSession({
       sessionId: row.id,
       reason: 'model-switch',
@@ -385,7 +363,7 @@ export async function reloadSessionModel(
       modelSource: input.modelSource,
     });
   } catch (error) {
-    return fail('reload_failed', (error as Error)?.message ?? String(error));
+    return fail('reload_failed', caughtMessage(error));
   }
   return sessionOptions({ conversationId: row.id });
 }
@@ -405,9 +383,16 @@ async function withModelMenu(
     const platform = await (await import('@main/core/sessions/platform-model-selection')).sessionPlatformModel(row.id);
     const read = platform === undefined ? null : await (await import('./create-session')).createModels({ harness: row.provider, sessionView: 'general',
       model: platform ? 'platform:' + platform.modelId : row.config?.model });
-    const group = (read?.ok ? read.value.permissionOptions : null) ?? buildSessionPermissionOptions({ modeMap: declared,
-      ...(read && !read.ok ? { review: { allowed: false, reason: PERMISSION_OPTIONS_UNREADABLE } } : {}) });
-    options = { ...options, mode: group ? { ...group, selected: options.mode?.selected ?? (row.config?.permissionMode ? declared[row.config.permissionMode]?.id ?? null : null) } : null };
+    const reviewPermissionOptions = () => {
+      const group = (read?.ok ? read.value.permissionOptions : null) ?? buildSessionPermissionOptions({
+        modeMap: declared,
+        ...(read && !read.ok ? { review: { allowed: false, reason: PERMISSION_OPTIONS_UNREADABLE } } : {}),
+      });
+      if (!group) return null;
+      const mode = row.config?.permissionMode;
+      return { ...group, selected: options.mode?.selected ?? (mode ? declared[mode]?.id ?? null : null) };
+    };
+    options = { ...options, mode: reviewPermissionOptions() };
   }
   const modeMap = options.mode ? declared : undefined;
   const modelMenu = options.model ? await readSessionModelMenu(row.id, row.provider, includeOwnModelCatalog) : undefined;
@@ -427,23 +412,18 @@ function declaredModeMap(provider: string) {
 
 function optionsFailure(error: unknown): SessionTimelineResult<never> {
   if (error instanceof SessionOptionsError) return fail(error.code, error.message);
-  return fail('options_failed', (error as Error)?.message ?? String(error));
+  return fail('options_failed', caughtMessage(error));
 }
 
 /** 往前翻更早的轮（懒加载）。 */
-export function older(input: {
+export function older({ conversationId, beforeTurnId, limit }: {
   conversationId: string;
   beforeTurnId?: string;
   limit?: number;
 }): Promise<SessionTimelineResult<TimelineOlderResult>> {
-  const beforeTurnId = input.beforeTurnId;
   if (!beforeTurnId) return Promise.resolve(fail('invalid_cursor', '历史分页游标无效'));
-  return withTimeline(input.conversationId, (timeline) =>
-    timeline.getOlder(
-      input.limit === undefined
-        ? { beforeTurnId }
-        : { beforeTurnId, limit: input.limit }
-    )
+  return withTimeline(conversationId, (timeline) =>
+    timeline.getOlder(limit === undefined ? { beforeTurnId } : { beforeTurnId, limit })
   );
 }
 
@@ -467,19 +447,17 @@ export async function recordHistoryPage(input: {
   try {
     if (acquired.value.standIn) return { ok: true, value: 'no-record' };
     const timeline = acquired.value.timeline;
-    const floor = await nativeConversationHistoryFloor(input.conversationId);
     // Read the moment a turn ended (radar's 「做完了」): the record as written by now, not as far as the tail got.
     await timeline.catchUp();
-    if (input.beforeSeq === undefined) {
-      const { turns, hasOlder } = timeline.getSnapshot({ limit: input.limit });
-      return { ok: true, value: clearedHistoryResult({ turns, hasOlder }, floor) };
-    }
-    const at = timeline.getSnapshot({ limit: Number.MAX_SAFE_INTEGER }).turns.find((turn) => turn.seq === input.beforeSeq);
-    if (!at) return { ok: true, value: 'no-such-turn' };
-    const { turns, hasOlder } = timeline.getOlder({ beforeTurnId: at.id, limit: input.limit });
-    return { ok: true, value: clearedHistoryResult({ turns, hasOlder }, floor) };
+    const before = input.beforeSeq === undefined ? undefined
+      : timeline.getSnapshot({ limit: Number.MAX_SAFE_INTEGER }).turns.find((turn) => turn.seq === input.beforeSeq);
+    if (input.beforeSeq !== undefined && !before) return { ok: true, value: 'no-such-turn' };
+    const { turns, hasOlder } = before
+      ? timeline.getOlder({ beforeTurnId: before.id, limit: input.limit })
+      : timeline.getSnapshot({ limit: input.limit });
+    return { ok: true, value: { turns, hasOlder } };
   } catch (error) {
-    return fail('timeline_failed', (error as Error)?.message ?? String(error));
+    return fail('timeline_failed', caughtMessage(error));
   } finally {
     release(acquired.value);
   }
@@ -504,8 +482,8 @@ export async function revertPointStartedAt(conversationId: string, anchor: strin
 }
 
 /**
- * Every turn of the session's record as written by now, the cleared part included (what the agent was sent stays
- * sent); 'no-record' when there is no record to read (a stand-in, a harness without a reader).
+ * Every turn of the session's record as written by now; 'no-record' when there is no record to read (a stand-in, a
+ * harness without a reader).
  */
 export async function recordTurns(conversationId: string): Promise<TimelineSnapshot['turns'] | 'no-record'> {
   const acquired = await acquire(conversationId);
@@ -520,39 +498,23 @@ export async function recordTurns(conversationId: string): Promise<TimelineSnaps
   }
 }
 
-/** The session's history as the person sees it now: every turn of its timeline after the cleared part. */
+/** The session's history as the person sees it now: every turn of its timeline, a stand-in's included. */
 export async function historyTurns(conversationId: string): Promise<TimelineSnapshot['turns']> {
   const acquired = await acquire(conversationId);
   if (!acquired.ok) throw new Error(acquired.error.message);
   try {
     const timeline = acquired.value.timeline;
-    const floor = await nativeConversationHistoryFloor(conversationId);
     await timeline.catchUp();
-    return clearedHistoryResult({ turns: timeline.getSnapshot({ limit: Number.MAX_SAFE_INTEGER }).turns }, floor).turns;
+    return timeline.getSnapshot({ limit: Number.MAX_SAFE_INTEGER }).turns;
   } finally {
     release(acquired.value);
   }
 }
 
-
 export async function backfillSessionIndex(conversationId: string, respectRetry = true) {
   const row = readSessionRow(conversationId);
   if (!row || entries.has(conversationId)) return 'unchanged';
   return indexSessionRecord(conversationId, indexSource(row, locateRow(row, true)), { backfill: true, respectRetry });
-}
-
-/** Runtime decisions use the authoritative open timeline before falling back to the derived facts. */
-export async function sessionHasRecordedTurn(conversationId: string): Promise<boolean> {
-  const entry = entries.get(conversationId);
-  if (entry && !entry.standIn) return entry.timeline.getSnapshot({ limit: 1 }).turns.length > 0;
-  await prepareSessionIndex();
-  if (indexedTurnCount(conversationId) > 0) return true;
-  const row = readSessionRow(conversationId, { includeArchived: true });
-  if (!row) return false;
-  const source = indexSource(row, locateRow(row));
-  if (!source.locator && !source.journal) return false;
-  await indexSessionRecord(conversationId, source);
-  return indexedTurnCount(conversationId) > 0;
 }
 
 /** The settling watch owns this reader. It cannot populate or dispose the interactive cache. */
@@ -566,7 +528,6 @@ async function openIngestionRecord(conversationId: string, includeArchived?: boo
   if (generation !== resetGeneration) { timeline.dispose(); return null; }
   return timeline;
 }
-
 
 /**
  * A terminal reports idle before its buffered record write lands (record-backfill `settling`). Ingestion follows
@@ -592,7 +553,6 @@ export async function watchRecordSettled(conversationId: string, signal: AbortSi
   }
 }
 
-
 /**
  * 手机点开一张附件卡(#7193):读这条会话打开给人看的那份文件的一段(`opened-file.ts`)。只读它真的打开过的 ——
  * 依据是宿主记下的那一份(`session-outputs.ts`),与桌面「输出」同一个源,不分 harness。
@@ -607,8 +567,14 @@ export async function readOpenedFile(
     return { ok: true, value: await readOpenedFileChunk(input.path, input.offset, input.length) };
   } catch (error) {
     if (error instanceof OpenedFileError) return fail(error.code, error.message);
-    return fail('read_failed', (error as Error)?.message ?? String(error));
+    return fail('read_failed', caughtMessage(error));
   }
+}
+
+/** Look up the requested image in this session before touching its record. */
+export async function readToolImage({ conversationId, itemId, index }: { conversationId: string; itemId: string; index: number }) {
+  // The visible tile already came from a loaded timeline. Reading it must not restart the record source.
+  return withTimeline(conversationId, timeline => timeline.readToolImage?.(itemId, index) ?? null, { cachedOnly: true });
 }
 
 /** 这条会话给人打开过的文件与网页,最近的在前(桌面「输出」、手机读的都是这一份)。 */
@@ -631,7 +597,7 @@ export async function backgroundTasks(input: {
     const state = await readAcpSessionState(row.id);
     return { ok: true, value: { runningCommandTaskIds: state ? (state.backgroundCommandTaskIds ? [...state.backgroundCommandTaskIds] : null) : [] } };
   } catch (error) {
-    return fail('read_failed', (error as Error)?.message ?? String(error));
+    return fail('read_failed', caughtMessage(error));
   }
 }
 
@@ -652,10 +618,9 @@ export async function stopBackgroundTask(input: {
     if (!result.success) return fail('stop_failed', String((result.error as { message?: string })?.message ?? result.error));
     return { ok: true, value: { stopped: true } };
   } catch (error) {
-    return fail('stop_failed', (error as Error)?.message ?? String(error));
+    return fail('stop_failed', caughtMessage(error));
   }
 }
-
 
 // ─── 整台机器的会话列表订阅 ──────────────────────────────────────────────────
 
@@ -741,14 +706,12 @@ export async function subscribeSessions(
     }
     if (stopped || timer) return;
     timer = setTimeout(push, SESSIONS_PUSH_DEBOUNCE_MS);
-    timer.unref?.();
+    timer.unref();
   };
   // 先挂上变化来源再算底:算的那一会儿里的变化不会漏(记成 dirty,底推出去后补一次)。
   const stops = [
     sessionStatusFeed(schedule),
-    tapMainEvents((channel, data) => {
-      if (changesSessionList(channel, data)) schedule();
-    }),
+    tapMainEvents((channel, data) => { if (changesSessionList(channel, data)) schedule(); }),
   ];
   const mine = {
     stop: () => {
@@ -786,11 +749,6 @@ export function unsubscribeAllSessions(): void {
   for (const id of [...sessionsSubscriptions.keys()]) unsubscribeSessions(id);
 }
 
-
-function writeTargetFrom(row: SessionRow): SessionWriteTarget {
-  return mapSessionRowToSession(row);
-}
-
 type InputAdmissionResult = SessionTimelineResult<{ accepted: 'started' | 'queued'; clientMessageId?: string; admission: 'accepted' }>;
 const admittingInputs = new Map<string, { input: InputAdmissionPayload; result: Promise<InputAdmissionResult> }>();
 
@@ -809,61 +767,77 @@ export async function send(input: InputAdmissionPayload, admissionFence?: () => 
   finally { admittingInputs.delete(key); }
 }
 
-async function sendOnce(input: InputAdmissionPayload, admissionFence?: () => void): Promise<InputAdmissionResult> {
-  const { conversationId, text, clientMessageId, files, attachments, annotations, steerIfBusy } = input;
-  const rejected = (code: string, message: string): InputAdmissionResult => {
-    try {
-      const prior = priorInputAdmission(input);
-      return prior === 'accepted'
-        ? { ok: true, value: { accepted: 'queued', admission: 'accepted', clientMessageId } }
-        : { ok: false, error: { code, message, admission: prior ?? 'rejected' } };
-    } catch (error) {
-      return { ok: false, error: { code: 'send_failed', message: (error as Error)?.message ?? String(error), admission: 'uncertain' } };
-    }
-  };
-  if (steerIfBusy !== undefined && steerIfBusy !== true) return rejected('invalid_request', '插话意图无效');
-  if (files !== undefined && !turnFileRefSchema.array().safeParse(files).success) return rejected('invalid_request', '附件引用无效');
-  if (attachments !== undefined && !promptAttachmentSchema.array().safeParse(attachments).success) return rejected('invalid_request', '附件引用无效');
-  if (annotations !== undefined && !turnAnnotationSchema.array().safeParse(annotations).success) return rejected('invalid_request', '评论无效');
-  if (clientMessageId !== undefined && (!clientMessageId.trim() || clientMessageId.length > 256)) return rejected('invalid_request', '消息标识无效');
-  if (!text.trim() && !files?.length && !attachments?.length && !annotations?.length) return rejected('empty_text', '消息是空的');
-  // Confirm custody before re-reading a provider or resolving files whose permissions may have changed.
+type InputRequestError = { code: string; message: string };
+
+function invalidSendInput({ clientMessageId, text, attachments, annotations, steerIfBusy }: InputAdmissionPayload): InputRequestError | undefined {
+  if (steerIfBusy !== undefined && steerIfBusy !== true) return { code: 'invalid_request', message: '插话意图无效' };
+  if (attachments !== undefined && !promptAttachmentSchema.array().safeParse(attachments).success) {
+    return { code: 'invalid_request', message: '附件引用无效' };
+  }
+  if (annotations !== undefined && !turnAnnotationSchema.array().safeParse(annotations).success) return { code: 'invalid_request', message: '评论无效' };
+  if (clientMessageId !== undefined && (!clientMessageId.trim() || clientMessageId.length > 256)) {
+    return { code: 'invalid_request', message: '消息标识无效' };
+  }
+  if (!text.trim() && !attachments?.length && !annotations?.length) {
+    return { code: 'empty_text', message: '消息是空的' };
+  }
+}
+
+function checkSendAdmission(input: InputAdmissionPayload, rejection: InputRequestError): InputAdmissionResult;
+function checkSendAdmission(input: InputAdmissionPayload): InputAdmissionResult | undefined;
+function checkSendAdmission(input: InputAdmissionPayload, rejection?: InputRequestError): InputAdmissionResult | undefined {
   try {
     const prior = priorInputAdmission(input);
-    if (prior === 'accepted') return { ok: true, value: { accepted: 'queued', admission: 'accepted', clientMessageId } };
+    if (prior === 'accepted') return { ok: true, value: { accepted: 'queued', admission: 'accepted', clientMessageId: input.clientMessageId } };
+    if (rejection) return { ok: false, error: { ...rejection, admission: prior ?? 'rejected' } };
     if (prior === 'uncertain') return { ok: false, error: { code: 'input_conflict', message: '原消息的接管记录尚无法确认', admission: 'uncertain' } };
   } catch (error) {
-    return { ok: false, error: { code: 'send_failed', message: (error as Error)?.message ?? String(error), admission: 'uncertain' } };
+    return { ok: false, error: { code: 'send_failed', message: caughtMessage(error), admission: 'uncertain' } };
   }
+}
+
+function sendToRuntimeFork(
+  { conversationId, text, clientMessageId, attachments, annotations, steerIfBusy }: InputAdmissionPayload,
+  admissionFence?: () => void,
+): InputAdmissionResult {
+  try {
+    admissionFence?.();
+    sessionLife().enqueue({ sessionId: conversationId, messageId: clientMessageId ?? crypto.randomUUID(), text: text.trim(), kind: 'ordinary',
+      delivery: { queue: true, origin: 'manual', ...(steerIfBusy ? { steerIfBusy } : {}), ...(attachments?.length ? { attachments } : {}),
+        ...(annotations?.length ? { annotations } : {}) } });
+    return { ok: true, value: { accepted: 'queued', admission: 'accepted', ...(clientMessageId ? { clientMessageId } : {}) } };
+  } catch (error) {
+    return { ok: false, error: { code: error instanceof SessionInputAdmissionError ? error.code ?? 'send_failed' : 'send_failed',
+      message: caughtMessage(error), admission: sessionInputAdmission(error) } };
+  }
+}
+
+function sendDeliveryErrorCode(error: unknown): string {
+  return error instanceof SessionWriteError || error instanceof SessionInputAdmissionError ? error.code ?? 'send_failed' : 'send_failed';
+}
+
+async function sendOnce(input: InputAdmissionPayload, admissionFence?: () => void): Promise<InputAdmissionResult> {
+  const { conversationId, clientMessageId } = input;
+  const invalid = invalidSendInput(input);
+  if (invalid) return checkSendAdmission(input, invalid);
+  // Confirm custody before re-reading a provider or resolving files whose permissions may have changed.
+  const prior = checkSendAdmission(input);
+  if (prior) return prior;
   // A side chat has no session row: its custody send lands in its fork entry's queue.
-  if (runtimeFork(conversationId)) {
-    try {
-      admissionFence?.();
-      sessionLife().enqueue({ sessionId: conversationId, messageId: clientMessageId ?? crypto.randomUUID(), text: text.trim(), kind: 'ordinary',
-        delivery: { queue: true, origin: 'manual', ...(steerIfBusy ? { steerIfBusy } : {}), ...(files?.length ? { files } : {}), ...(attachments?.length ? { attachments } : {}),
-          ...(annotations?.length ? { annotations } : {}) } });
-      return { ok: true, value: { accepted: 'queued', admission: 'accepted', ...(clientMessageId ? { clientMessageId } : {}) } };
-    } catch (error) {
-      return { ok: false, error: { code: error instanceof SessionInputAdmissionError ? error.code ?? 'send_failed' : 'send_failed',
-        message: (error as Error)?.message ?? String(error), admission: sessionInputAdmission(error) } };
-    }
-  }
+  if (runtimeFork(conversationId)) return sendToRuntimeFork(input, admissionFence);
   const row = readSessionRow(conversationId);
-  if (!row) return rejected('session_not_found', '这台机器上已没有这条任务');
-  // provider 为空 = 这一行没记下是哪家引擎；再往下走只会在插件表里抛一句认不出来的话。
-  if (!row.provider?.trim()) {
-    return rejected('provider_unknown', '任务没有记下 provider，投不出去');
-  }
+  if (!row) return checkSendAdmission(input, { code: 'session_not_found', message: '这台机器上已没有这条任务' });
+  if (!row.provider?.trim()) return checkSendAdmission(input, { code: 'provider_unknown', message: '任务没有记下 provider，投不出去' });
   // 还没开起来的会话(建的时候 agent 没起来,#6264):先按「再试一次」同一条路把它起来 —— 第一句话随之投递 ——
   // 再发这一句。❌ 直接唤醒:唤醒不带第一句,agent 会只看到后来这一句。
   // A never-started session is ACP only (neverStarted), and its delivery itself starts it (session-life row 1).
   try {
-    const accepted = await deliverSessionText(writeTargetFrom(row), input, admissionFence);
+    const accepted = await deliverSessionText(mapSessionRowToSession(row), input, admissionFence);
     return { ok: true, value: { ...accepted, admission: 'accepted', ...(clientMessageId ? { clientMessageId } : {}) } };
   } catch (error) {
-    if (sessionInputAdmission(error) === 'rejected') return rejected(error instanceof SessionWriteError || error instanceof SessionInputAdmissionError ? error.code ?? 'send_failed' : 'send_failed', (error as Error)?.message ?? String(error));
-    return { ok: false, error: { code: error instanceof SessionWriteError || error instanceof SessionInputAdmissionError ? error.code ?? 'send_failed' : 'send_failed',
-      message: (error as Error)?.message ?? String(error), admission: sessionInputAdmission(error) } };
+    const admission = sessionInputAdmission(error);
+    const detail = { code: sendDeliveryErrorCode(error), message: caughtMessage(error) };
+    return admission === 'rejected' ? checkSendAdmission(input, detail) : { ok: false, error: { ...detail, admission } };
   }
 }
 
@@ -875,10 +849,10 @@ export async function cancel(
   if (!row) return fail('session_not_found', `这台机器上没有会话 ${conversationId}`);
   withdrawAll(conversationId, 'agent-question');
   try {
-    return { ok: true, value: await deliverSessionCancel(writeTargetFrom(row)) };
+    return { ok: true, value: await deliverSessionCancel(mapSessionRowToSession(row)) };
   } catch (error) {
     if (error instanceof SessionWriteError) return fail(error.code, error.message);
-    return fail('cancel_failed', (error as Error)?.message ?? String(error));
+    return fail('cancel_failed', caughtMessage(error));
   }
 }
 
@@ -898,7 +872,7 @@ export async function updateSession(
       await renameSession(row.id, input.title);
     }
     if (typeof input.pinned === 'boolean') {
-      const { setSessionPinned } = await import('@main/core/sessions/setSessionPinned');
+      const { setSessionPinned } = await import('@main/core/sessions/session-pin-write');
       await setSessionPinned(row.id, input.pinned);
     }
     if (input.archived === true) {
@@ -909,13 +883,13 @@ export async function updateSession(
     return {
       ok: true,
       value: {
-        title: taskName(after ?? row),
+        title: sessionName(after ?? row),
         isPinned: (after?.isPinned ?? row.isPinned) === 1,
         archived: !!after?.archivedAt,
       },
     };
   } catch (error) {
-    return fail('update_failed', (error as Error)?.message ?? String(error));
+    return fail('update_failed', caughtMessage(error));
   }
 }
 
@@ -947,11 +921,29 @@ export async function respond(
   return result;
 }
 
+function respondHostOption(
+  timeline: SessionTimeline,
+  input: Extract<SessionpageSessionRespondRequest, { optionId: string }>,
+): SessionTimelineResult<SessionpageSessionRespondResult> | undefined {
+  // The host's own ask is settled here, on either kind of session.
+  const current = settlementOf(timeline, input.itemId);
+  if (!current?.origin) return;
+  const { source: origin } = current.origin;
+  if (origin === 'agent-question') return fail('answer_invalid', '请提交这道题的完整回答');
+  const source = askSourceSpec(origin);
+  if (source?.raisedBy === 'host') return respondAsk(timeline, input, current);
+  if (source) return;
+  timeline.cancelSettlement(current.itemId);
+  const cancelled = settlementOf(timeline, current.itemId);
+  if (!cancelled) throw new Error('Cancelled request is missing from the timeline');
+  return { ok: true, value: { accepted: false, settlement: cancelled } };
+}
+
 async function respondOn(
   row: SessionRow,
   input: SessionpageSessionRespondRequest
 ): Promise<SessionTimelineResult<SessionpageSessionRespondResult>> {
-  const target = writeTargetFrom(row);
+  const target = mapSessionRowToSession(row);
 
   const acquired = await acquire(input.conversationId);
   if (!acquired.ok) return acquired;
@@ -966,19 +958,8 @@ async function respondOn(
       if (question?.origin?.source === 'agent-question') return respondAskQuestion(timeline, input, question);
       return await respondQuestion(target, timeline, input);
     }
-    // D-31 The host's own ask: settled here, on either kind of session — no runtime to hand it to.
-    const current = settlementOf(timeline, input.itemId);
-    if (current?.origin?.source === 'agent-question') return fail('answer_invalid', '请提交这道题的完整回答');
-    if (current?.origin) {
-      const source = askSourceSpec(current.origin.source);
-      if (!source) {
-        timeline.cancelSettlement(current.itemId);
-        const cancelled = settlementOf(timeline, current.itemId);
-        if (!cancelled) throw new Error('Cancelled request is missing from the timeline');
-        return { ok: true, value: { accepted: false, settlement: cancelled } };
-      }
-      if (source.raisedBy === 'host') return respondAsk(timeline, input, current);
-    }
+    const hostReply = respondHostOption(timeline, input);
+    if (hostReply) return hostReply;
     // 这条腿上根本没有结算口 ⇒ 抢之前就拒,❌ 抢成 resolved 推出去再放回(#6739)。
     const unavailable = permissionChannelError(target, input.kind);
     if (unavailable) return fail(unavailable.code, unavailable.message);
@@ -995,7 +976,7 @@ async function respondOn(
     } catch (error) {
       timeline.releaseSettlement(input.itemId);
       if (error instanceof SessionWriteError) return fail(error.code, error.message);
-      return fail('respond_failed', (error as Error)?.message ?? String(error));
+      return fail('respond_failed', caughtMessage(error));
     }
     return { ok: true, value: { accepted: true, settlement: settled.settlement } };
   } finally {

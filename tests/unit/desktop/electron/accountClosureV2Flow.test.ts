@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import { createAccountClosureV2Flow } from '../../../../apps/desktop/src/platform/accountClosureV2Flow'
-import type { AccountClosureV2Native, AccountClosureV2Policy, AccountClosureV2Snapshot } from '../../../../apps/desktop/src/platform/accountClosureV2'
+import type { AccountClosureV2Native, AccountClosureV2Policy, AccountClosureV2Snapshot } from '../../../../apps/desktop/shared/account-closure-v2'
 const policy: AccountClosureV2Policy = { protocol_version: 2, available: true, deletion: 'immediate', credit_treatment: 'forfeit_remaining', consent_version: 'immediate-forfeit-v1', device_preparation_required: true }
 function fixture(phase: AccountClosureV2Snapshot['phase'] = 'registered') {
   let value: AccountClosureV2Snapshot | null = { handle: { localOperationId: 'original', nativeGeneration: 'native-original', localRevision: 4 }, ownerId: 'A', phase,

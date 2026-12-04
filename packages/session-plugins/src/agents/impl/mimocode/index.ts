@@ -28,9 +28,6 @@ import { buildMimocodeTrustBehavior } from './trust';
 import { mimocodeFailureFromStderrLine } from './turn-failure';
 import { mimocodeMcpAdapter } from './mcp';
 
-export { MIMOCODE_EFFORT_OPTIONS } from './efforts';
-export { MIMOCODE_GUGU_EVENT_MODULE_PATH } from './session-bundle';
-
 // MiMoCode session ids match `^ses.*` (inherited from its OpenCode base). The
 // guard prevents resuming with the session-page conversation UUID that
 // `conversation.sessionId` is seeded with before the first native id is captured.
@@ -38,7 +35,7 @@ const validateProviderSessionId = (id: string) => id.startsWith('ses');
 
 const sessionBundle = mimocodeSessionBundleDescriptor;
 
-export const plugin = definePlugin(
+const plugin = definePlugin(
   {
     id: 'mimocode',
     name: 'MiMo Code',
@@ -159,23 +156,23 @@ export const plugin = definePlugin(
       scope: 'workspace',
       supportedEvents: ['notification', 'stop', 'session'],
     },
-    // 托管安装:`@mimo-ai/cli` 的 bin 是启动器,程序体在 `@mimo-ai/mimocode-<platform>-<arch>`
-    // 里(六格齐全,归档内 `bin/mimo`;包名从 `cli` 换成了 `mimocode`,`win32` 叫 `windows`)。
+    // Managed install: since 0.1.16 (2026-10-26) `@mimo-ai/cli` is only a downloader and its npm platform
+    // packages stop at 0.1.15, so the binary comes from the vendor's GitHub release (the same bytes its
+    // launcher fetches from FDS; each asset carries GitHub's sha256 digest). Archive root holds `mimo` /
+    // `mimo.exe`. AVX2-less x64 hosts would need the `-baseline` assets, which no install source picked before either.
     // ❌ 厂商的 curl / powershell 脚本不再作为产品内装法(#6098)。
     hostDependency: { ...miseDependency({
       id: 'mimo',
-      package: '@mimo-ai/cli',
+      backend: 'github-release',
+      repo: 'XiaomiMiMo/MiMo-Code',
       installDocs: 'https://github.com/XiaomiMiMo/MiMo-Code#quick-start',
-      platformPackages: {
-        'darwin-x64': '@mimo-ai/mimocode-darwin-x64', 'darwin-arm64': '@mimo-ai/mimocode-darwin-arm64',
-        'linux-x64': '@mimo-ai/mimocode-linux-x64', 'linux-arm64': '@mimo-ai/mimocode-linux-arm64',
-        'win32-x64': '@mimo-ai/mimocode-windows-x64', 'win32-arm64': '@mimo-ai/mimocode-windows-arm64',
+      assets: {
+        'darwin-x64': 'mimocode-darwin-x64.zip', 'darwin-arm64': 'mimocode-darwin-arm64.zip',
+        'linux-x64': 'mimocode-linux-x64.tar.gz', 'linux-arm64': 'mimocode-linux-arm64.tar.gz',
+        'linux-x64-musl': 'mimocode-linux-x64-musl.tar.gz', 'linux-arm64-musl': 'mimocode-linux-arm64-musl.tar.gz',
+        'win32-x64': 'mimocode-windows-x64.zip', 'win32-arm64': 'mimocode-windows-arm64.zip',
       },
-      executables: {
-        'darwin-x64': 'bin/mimo', 'darwin-arm64': 'bin/mimo',
-        'linux-x64': 'bin/mimo', 'linux-arm64': 'bin/mimo',
-        'win32-x64': 'bin/mimo.exe', 'win32-arm64': 'bin/mimo.exe',
-      },
+      archiveExecutable: 'mimo',
     }), versionLine: BARE_VERSION_LINE },
     mcp: {
       kind: 'supported',

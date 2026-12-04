@@ -27,23 +27,23 @@ export interface AgentScheduledTaskRow {
 // ── 纯逻辑 ──────────────────────────────────────────────────────────────────────
 
 /** 下次触发 = 基准时刻 + interval。返回 ISO 串。 */
-export function computeNextRunAt(intervalSeconds: number, fromMs: number): string {
+function computeNextRunAt(intervalSeconds: number, fromMs: number): string {
   return new Date(fromMs + intervalSeconds * 1000).toISOString()
 }
 
 /** 到期 = 已启用 + 有 next_run_at + next_run_at <= now。无 next_run_at（未排期）视为不到期。 */
-export function isTaskDue(
-  task: Pick<AgentScheduledTaskRow, 'enabled' | 'next_run_at'>,
+function isTaskDue(
+  session: Pick<AgentScheduledTaskRow, 'enabled' | 'next_run_at'>,
   nowMs: number,
 ): boolean {
-  if (!task.enabled) return false
-  if (!task.next_run_at) return false
-  const t = Date.parse(task.next_run_at)
+  if (!session.enabled) return false
+  if (!session.next_run_at) return false
+  const t = Date.parse(session.next_run_at)
   return Number.isFinite(t) && t <= nowMs
 }
 
-export function selectDueTasks(tasks: readonly AgentScheduledTaskRow[], nowMs: number): AgentScheduledTaskRow[] {
-  return tasks.filter((task) => isTaskDue(task, nowMs))
+function selectDueTasks(sessions: readonly AgentScheduledTaskRow[], nowMs: number): AgentScheduledTaskRow[] {
+  return sessions.filter((session) => isTaskDue(session, nowMs))
 }
 
 // ── 运行 ────────────────────────────────────────────────────────────────────────
@@ -70,7 +70,7 @@ export interface AgentScheduledTaskGateway {
   ): Promise<boolean>
 }
 
-export interface RunDueScheduledTasksOptions {
+interface RunDueScheduledTasksOptions {
   ownerUserId: string
   nowMs: number
   /** 合成 message_id（任务无真实触发消息）；handleAgentDeliverDeviceCommand 仅用它做 read-mark/seq 解析，
@@ -78,7 +78,7 @@ export interface RunDueScheduledTasksOptions {
   newMessageId: () => string
 }
 
-export interface RunDueScheduledTasksResult {
+interface RunDueScheduledTasksResult {
   fired: string[]
   skipped: { taskId: string; reason: 'mark_failed' | 'agent_offline' | 'enqueue_failed' | 'claimed_elsewhere' }[]
   /**
@@ -98,38 +98,38 @@ export async function runDueScheduledTasks(
   gateway: AgentScheduledTaskGateway,
   { ownerUserId, nowMs, newMessageId }: RunDueScheduledTasksOptions,
 ): Promise<RunDueScheduledTasksResult> {
-  const tasks = await gateway.listEnabledTasks(ownerUserId)
-  const due = selectDueTasks(tasks, nowMs)
+  const sessions = await gateway.listEnabledTasks(ownerUserId)
+  const due = selectDueTasks(sessions, nowMs)
   const result: RunDueScheduledTasksResult = { fired: [], skipped: [], nextDueAtMs: null }
   // 本轮推进过排期的任务：到期时刻以推进后的为准（一次性任务推进成 null）。
   const advanced = new Map<string, string | null>()
   const lastRunAt = new Date(nowMs).toISOString()
 
-  for (const task of due) {
+  for (const session of due) {
     // agent 离线则**不推进** next_run_at → 任务保持到期，agent 上线后由调用方的周期重排补触发一次（不丢任务运行）。
-    const deviceId = await gateway.resolveAgentDeviceId(task.agent_user_id)
+    const deviceId = await gateway.resolveAgentDeviceId(session.agent_user_id)
     if (!deviceId) {
-      result.skipped.push({ taskId: task.id, reason: 'agent_offline' })
+      result.skipped.push({ taskId: session.id, reason: 'agent_offline' })
       continue
     }
 
     // 推进 next_run_at 后再入队：推进是 CAS（见 markTaskFired），同一到期时刻只有一方抢得到，抢到的才入队。
-    const nextRunAt = task.interval_seconds != null ? computeNextRunAt(task.interval_seconds, nowMs) : null
+    const nextRunAt = session.interval_seconds != null ? computeNextRunAt(session.interval_seconds, nowMs) : null
     try {
       const won = await gateway.markTaskFired(
-        task.id,
+        session.id,
         { next_run_at: nextRunAt, last_run_at: lastRunAt },
-        task.next_run_at,
+        session.next_run_at,
       )
       // 排期已经被别的设备推进了 —— 这一轮归它,到期时刻同样以推进后的为准(我们不知道具体值,按自己算的那个挂表,
       // 真值由下一次重排读回来)。
-      advanced.set(task.id, nextRunAt)
+      advanced.set(session.id, nextRunAt)
       if (!won) {
-        result.skipped.push({ taskId: task.id, reason: 'claimed_elsewhere' })
+        result.skipped.push({ taskId: session.id, reason: 'claimed_elsewhere' })
         continue
       }
     } catch {
-      result.skipped.push({ taskId: task.id, reason: 'mark_failed' })
+      result.skipped.push({ taskId: session.id, reason: 'mark_failed' })
       continue
     }
 
@@ -137,34 +137,34 @@ export async function runDueScheduledTasks(
       await gateway.enqueueAgentDeliver({
         userId: ownerUserId,
         deviceId,
-        agentUserId: task.agent_user_id,
-        chatId: task.chat_id,
+        agentUserId: session.agent_user_id,
+        chatId: session.chat_id,
         messageId: newMessageId(),
         senderUserId: ownerUserId,
-        content: task.prompt,
+        content: session.prompt,
         // 定时任务 = owner 显式意图：结构化点名自己 → 定向穿透 passive 门，
         // 且不篡改 listen_mode（hint 注入走真实档位，不会把 active 纪律毒进该 chat）。
-        toUserIds: [task.agent_user_id],
+        toUserIds: [session.agent_user_id],
       })
-      result.fired.push(task.id)
+      result.fired.push(session.id)
     } catch {
-      result.skipped.push({ taskId: task.id, reason: 'enqueue_failed' })
+      result.skipped.push({ taskId: session.id, reason: 'enqueue_failed' })
     }
   }
 
-  result.nextDueAtMs = earliestUpcomingRunAt(tasks, advanced, nowMs)
+  result.nextDueAtMs = earliestUpcomingRunAt(sessions, advanced, nowMs)
   return result
 }
 
 function earliestUpcomingRunAt(
-  tasks: readonly AgentScheduledTaskRow[],
+  sessions: readonly AgentScheduledTaskRow[],
   advanced: ReadonlyMap<string, string | null>,
   nowMs: number,
 ): number | null {
   let earliest: number | null = null
-  for (const task of tasks) {
-    if (!task.enabled) continue
-    const nextRunAt = advanced.has(task.id) ? advanced.get(task.id) : task.next_run_at
+  for (const session of sessions) {
+    if (!session.enabled) continue
+    const nextRunAt = advanced.has(session.id) ? advanced.get(session.id) : session.next_run_at
     if (!nextRunAt) continue
     const at = Date.parse(nextRunAt)
     if (!Number.isFinite(at) || at <= nowMs) continue

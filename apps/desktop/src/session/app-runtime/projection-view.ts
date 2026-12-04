@@ -4,7 +4,7 @@ import { projectionClient } from './projection-client';
 import type { ProjectionHost } from './projection-source';
 import { installLocalTouchViewing } from './projection-local-touch';
 import { installProjectionPresentation } from './projection-presentation-view';
-export type PendingProjectionText = { id: number; text: string; state: 'not-sent' | 'unconfirmed'; reason?: string };
+type PendingProjectionText = { id: number; text: string; state: 'not-sent' | 'unconfirmed'; reason?: string };
 export type ProjectionViewState = 'connecting' | 'live' | 'input-paused' | 'closed';
 
 /** The shared picture/input surface. Its App owns surrounding chrome, target selection, and driver code. */
@@ -69,7 +69,7 @@ export async function mountProjection(host: ProjectionHost, root: HTMLElement, i
       if (text && pendingText.has(text.id)) pendingText.set(text.id, { ...text, state: result.status === 'rejected' ? 'not-sent' : 'unconfirmed', reason: result.reason });
       if (result.status === 'unknown') pause(new Error(result.reason));
       else options.error?.(new Error(result.reason));
-    }, error => {
+    }, (error: unknown) => {
       if (text && pendingText.has(text.id)) pendingText.set(text.id, { ...text, state: error instanceof ProjectionInputNotSent ? 'not-sent' : 'unconfirmed', reason: error instanceof ProjectionInputNotSent ? PROJECTION_NOT_SENT : PROJECTION_UNCONFIRMED });
       if (error instanceof ProjectionInputNotSent) options.error?.(error);
       else pause(error);
@@ -185,7 +185,7 @@ export async function mountProjection(host: ProjectionHost, root: HTMLElement, i
     frozen = true; interactive = false; ready = false; input.disabled = true; surface.style.pointerEvents = 'none';
     lifetime.abort();
     // Closing the watch releases held input. Keep its last decoded picture until the presentation is closed.
-    freezing = Promise.resolve(client?.close());
+    freezing = Promise.resolve(client.close());
     return freezing;
   };
   return Object.freeze({

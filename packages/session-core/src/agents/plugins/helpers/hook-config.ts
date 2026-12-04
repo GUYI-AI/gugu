@@ -64,7 +64,7 @@ type JsonConfigOutcome =
 // 截断带 error 7、垃圾带 error 1,故都不落 empty;null/[]/标量 errors 空但根非对象 → corrupt)。
 function classifyJsonConfig(content: string): JsonConfigOutcome {
   const errors: ParseError[] = [];
-  const parsed = parseJsonc(content, errors, { allowTrailingComma: true });
+  const parsed: unknown = parseJsonc(content, errors, { allowTrailingComma: true });
   if (parsed === undefined && errors.every((e) => e.error === ParseErrorCode.ValueExpected)) {
     return { kind: 'empty' };
   }
@@ -119,7 +119,7 @@ export async function writeJsonConfig(
       // 非空白却没有键 = 纯注释:用户写了内容、只是还没有配置键。以原文为 seed 做定点编辑 —— 注释保住。
       // ❌ 别把它当"没有内容"从 {} 种子重建:那是「没有键 ≠ 没有内容」,与 #4604 的 catch→{} 同一个删除形状。
       text = content;
-    } else if (outcome.kind === 'corrupt' && ownership === 'user') {
+    } else if (ownership === 'user') {
       throw new JsonConfigParseError(path, outcome.detail);
     }
     // corrupt + gugu-managed → 自愈(保持 {} 种子,整份重建)。
@@ -164,12 +164,12 @@ export async function stripManagedJsonHooks(
   configPath: string,
   ownership: JsonConfigOwnership
 ): Promise<void> {
-  const config = await readJsonConfig(fs, configPath, ownership);
+  const config: Record<string, unknown> & { hooks?: Record<string, unknown> } = await readJsonConfig(fs, configPath, ownership);
   const hooks = config.hooks;
   if (typeof hooks !== 'object' || hooks === null || Array.isArray(hooks)) return;
 
   const stripped: Record<string, unknown> = {};
-  for (const [key, entries] of Object.entries(hooks)) {
+  for (const [key, entries] of Object.entries<unknown>(hooks)) {
     stripped[key] = Array.isArray(entries)
       ? filterUserHooks(entries as Record<string, unknown>[])
       : entries;
@@ -334,17 +334,6 @@ export async function removeLegacyGuguFiles(fs: PluginFs, paths: readonly string
  * 扁平 / 极简格式没有这两个字段,带了就拒绝,不悄悄丢掉过滤条件。
  */
 export type HookSpec = { hookKey: string; command: string; sinceVersion?: string; matcher?: string; async?: true };
-
-/** 扁平 / 极简格式的写入器只认命令本身;带嵌套专有选项的 spec 在这里就拒绝。 */
-function assertNoNestedOnlyOptions(configPath: string, specs: readonly HookSpec[]): void {
-  const offending = specs.filter((spec) => spec.matcher !== undefined || spec.async !== undefined);
-  if (offending.length > 0) {
-    throw new Error(
-      `hooks in ${configPath} set matcher/async on ${offending.map((spec) => spec.hookKey).join(', ')}, `
-        + 'which only the nested hook format carries',
-    );
-  }
-}
 
 export class HookRuntimeVersionRequiredError extends Error {
   constructor(configPath: string, hookKeys: string[]) {
@@ -511,106 +500,6 @@ export function buildNestedJsonHookConfig(
       const config = await readJsonConfig(fs, configPath, ownership);
       const hooks = (config.hooks ?? {}) as Record<string, unknown[]>;
       return hasAllManagedNestedEntries(hooks);
-    },
-  };
-}
-
-/**
- * Build an `IHooksBehavior` for agents that store hooks in a JSON file using
- * the flat format: `{ hooks: { <Event>: [{ type: 'command', command }] } }`
- *
- * Optionally pass `extraFields` to merge at the config root (e.g. copilot `version`).
- */
-export function buildFlatJsonHookConfig(
-  configPath: string,
-  hookSpecs: HookSpec[],
-  ownership: JsonConfigOwnership,
-  extraRoot?: Record<string, unknown>
-) {
-  assertNoNestedOnlyOptions(configPath, hookSpecs);
-  return {
-    async readHooks(fs: PluginFs): Promise<HookRegistration[]> {
-      const config = await readJsonConfig(fs, configPath, ownership);
-      const hooks = (config.hooks ?? {}) as Record<string, unknown[]>;
-      const installed = baselineSpecs(hookSpecs).some(({ hookKey }) => {
-        const entries = Array.isArray(hooks[hookKey]) ? hooks[hookKey] : [];
-        return entries.some((e) => JSON.stringify(e).includes(GUGU_HOOK_MARKER));
-      });
-      return installed ? [{ event: 'gugu', command: GUGU_HOOK_MARKER }] : [];
-    },
-    async writeHooks(fs: PluginFs, _hooks: HookRegistration[], runtime: HookRuntimeFacts): Promise<string[]> {
-      const { active, unsupportedKeys } = partitionHookSpecs(configPath, hookSpecs, runtime);
-      const config = await readJsonConfig(fs, configPath, ownership);
-      const hooks = (config.hooks ?? {}) as Record<string, unknown[]>;
-      dropUnsupportedKeys(hooks, unsupportedKeys);
-      for (const { hookKey, command } of active) {
-        const existing = Array.isArray(hooks[hookKey]) ? hooks[hookKey] : [];
-        hooks[hookKey] = mergeFlatEntries(existing, command);
-      }
-      await writeJsonConfig(fs, configPath, { ...config, ...extraRoot, hooks }, ownership);
-      return [configPath];
-    },
-    async deleteHooks(fs: PluginFs): Promise<void> {
-      await stripManagedJsonHooks(fs, configPath, ownership);
-    },
-    async getHooksInstalled(fs: PluginFs): Promise<boolean> {
-      const config = await readJsonConfig(fs, configPath, ownership);
-      const hooks = (config.hooks ?? {}) as Record<string, unknown[]>;
-      return baselineSpecs(hookSpecs).some(({ hookKey }) => {
-        const entries = Array.isArray(hooks[hookKey]) ? hooks[hookKey] : [];
-        return entries.some((e) => JSON.stringify(e).includes(GUGU_HOOK_MARKER));
-      });
-    },
-  };
-}
-
-/**
- * Build an `IHooksBehavior` for agents that store hooks as a minimal
- * `{ command }` object array under `config.hooks.<hookKey>`.
- */
-export function buildMinimalJsonHookConfig(
-  configPath: string,
-  hookSpecs: HookSpec[],
-  ownership: JsonConfigOwnership,
-  extraRoot?: Record<string, unknown>,
-  /** 这个文件改名前的路径,见 `removeLegacyGuguFiles`。 */
-  legacyConfigPaths: readonly string[] = []
-) {
-  assertNoNestedOnlyOptions(configPath, hookSpecs);
-  return {
-    async readHooks(fs: PluginFs): Promise<HookRegistration[]> {
-      const config = await readJsonConfig(fs, configPath, ownership);
-      const hooks = (config.hooks ?? {}) as Record<string, unknown[]>;
-      const installed = baselineSpecs(hookSpecs).some(({ hookKey }) => {
-        const entries = Array.isArray(hooks[hookKey]) ? hooks[hookKey] : [];
-        return entries.some((e) => JSON.stringify(e).includes(GUGU_HOOK_MARKER));
-      });
-      return installed ? [{ event: 'gugu', command: GUGU_HOOK_MARKER }] : [];
-    },
-    async writeHooks(fs: PluginFs, _hooks: HookRegistration[], runtime: HookRuntimeFacts): Promise<string[]> {
-      const { active, unsupportedKeys } = partitionHookSpecs(configPath, hookSpecs, runtime);
-      const config = await readJsonConfig(fs, configPath, ownership);
-      const hooks = (config.hooks ?? {}) as Record<string, unknown[]>;
-      dropUnsupportedKeys(hooks, unsupportedKeys);
-      for (const { hookKey, command } of active) {
-        const existing = Array.isArray(hooks[hookKey]) ? hooks[hookKey] : [];
-        hooks[hookKey] = mergeMinimalEntries(existing, command);
-      }
-      await writeJsonConfig(fs, configPath, { ...config, ...extraRoot, hooks }, ownership);
-      await removeLegacyGuguFiles(fs, legacyConfigPaths);
-      return [configPath];
-    },
-    async deleteHooks(fs: PluginFs): Promise<void> {
-      await stripManagedJsonHooks(fs, configPath, ownership);
-      await removeLegacyGuguFiles(fs, legacyConfigPaths);
-    },
-    async getHooksInstalled(fs: PluginFs): Promise<boolean> {
-      const config = await readJsonConfig(fs, configPath, ownership);
-      const hooks = (config.hooks ?? {}) as Record<string, unknown[]>;
-      return baselineSpecs(hookSpecs).some(({ hookKey }) => {
-        const entries = Array.isArray(hooks[hookKey]) ? hooks[hookKey] : [];
-        return entries.some((e) => JSON.stringify(e).includes(GUGU_HOOK_MARKER));
-      });
     },
   };
 }

@@ -1,13 +1,15 @@
 import { createHash } from 'node:crypto';
-import { constants, promises as fs } from 'node:fs';
+import { constants, promises as fs, type Stats } from 'node:fs';
 import { createRequire } from 'node:module';
-import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { parse } from 'yaml';
 import type { ResolvedAgentHome } from '@gugu/session-core/agents/plugins';
+import { pluginRegistry } from '@gugu/session-plugins/agents';
 import {
-  AgentHomeSensitiveLinkError, checkAgentHomeImportSpace, initializeManagedAgentHome, resolveAgentHomeImportLink,
+  AgentHomeSensitiveLinkError, checkAgentHomeImportSpace, resolveAgentHomeImportLink,
   snapshotAgentHomeDirectory, streamImportFile, type AgentHomeDirectorySnapshot,
 } from '@gugu/session-core/agents/plugins/helpers';
+import { publishImportedSkill } from '../skill-library/publish';
 
 const disk: typeof fs = process.versions.electron
   ? createRequire(import.meta.url)('original-fs').promises : fs;
@@ -33,14 +35,15 @@ export type CodexSkillItem = {
   /** Importing resources does not install dependencies, authenticate tools or run a skill. */
   resources: { files: number; hasScripts: boolean; externalLinks: number };
 };
-export type CodexSkillSelection = { localSourceId: string; fingerprint: string };
-export type CodexSkillScan = {
+type CodexSkillSelection = { localSourceId: string; fingerprint: string };
+type CodexSkillScan = {
   count: number;
   items: CodexSkillItem[];
   counts: { codex: number; duplicates: number; custom: number };
   excludedRoots: { path: string; reason: 'built-in' | 'plugin-cache' | 'shared' }[];
 };
-type Options = { home: ResolvedAgentHome; signal?: AbortSignal };
+/** `targetRoot`: where copies land — the skill library's imported folder (#1800), not Codex's managed home. */
+type Options = { home: ResolvedAgentHome; targetRoot: string; signal?: AbortSignal };
 type Candidate = { item: CodexSkillItem; source: string };
 
 function inside(root: string, path: string): boolean {
@@ -115,29 +118,92 @@ async function metadata(root: string, snapshot: AgentHomeDirectorySnapshot, sign
   } finally { await handle.close(); }
 }
 
-async function inspect({ home, signal }: Options) {
-  signal?.throwIfAborted();
-  const root = sourceRoot(home);
-  const targetRoot = join(home.configRoot, 'skills');
-  const excludedRoots: CodexSkillScan['excludedRoots'] = [
-    { path: join(root, '.system'), reason: 'built-in' },
+function excludedSkillRoots(home: ResolvedAgentHome): CodexSkillScan['excludedRoots'] {
+  // Codex's own skill declaration is the one rule for what is not the person's: its built-ins, and the shared folders it
+  // reads itself (a Codex skill folder linking into one is already read from there).
+  const declared = pluginRegistry.get('codex')?.capabilities.sessionBundle.skills;
+  return [
+    ...(declared?.builtIn ?? []).map((path) => ({ path: join(home.userConfigRoot, path), reason: 'built-in' as const })),
     { path: join(home.userConfigRoot, 'plugins', 'cache'), reason: 'plugin-cache' },
-    // A Codex skill folder that links into the shared folder is already read from there.
-    { path: join(home.osHomeDir, '.agents', 'skills'), reason: 'shared' },
+    ...(declared?.home ?? []).map((path) => ({ path: join(home.osHomeDir, path), reason: 'shared' as const })),
   ];
-  const excluded = await Promise.all(excludedRoots.map(async ({ path }) => disk.realpath(path).catch((error: unknown) => {
+}
+
+async function resolveExcludedRoot({ path }: CodexSkillScan['excludedRoots'][number]): Promise<string> {
+  return disk.realpath(path).catch((error: unknown) => {
     if (missing(error)) return resolve(path);
     throw error;
-  })));
+  });
+}
+
+function nullIfSkillMissing(error: unknown): null {
+  if (missing(error)) return null;
+  throw error;
+}
+
+function isSkillFolder(stat: Stats | null): stat is Stats {
+  return Boolean(stat && (stat.isDirectory() || stat.isSymbolicLink()));
+}
+
+function isExcludedSkill(roots: CodexSkillScan['excludedRoots'], excluded: string[], source: string,
+  link: Awaited<ReturnType<typeof resolveAgentHomeImportLink>> | null): boolean {
+  return [...excluded, ...roots.map(({ path }) => resolve(path))]
+    .some((root) => inside(root, source) || (link && inside(root, link.target)));
+}
+
+function recordSkillMetadata(item: CodexSkillItem, fields: Awaited<ReturnType<typeof metadata>>,
+  issue: CodexSkillReason | undefined, snapshot: AgentHomeDirectorySnapshot,
+  candidates: Map<string, Candidate>, canonical: string): void {
+  if (!fields) { item.status = 'skipped'; item.reason = issue ?? 'invalid-skill'; }
+  else {
+    Object.assign(item, fields);
+    item.fingerprint = fingerprint(snapshot);
+    item.resources = {
+      files: snapshot.files.filter(({ linkTarget }) => linkTarget === undefined).length,
+      hasScripts: [...snapshot.directories, ...snapshot.files].some(({ path }) => path === 'scripts' || path.startsWith('scripts/')),
+      externalLinks: snapshot.files.filter(({ linkTarget }) => linkTarget !== undefined && isAbsolute(linkTarget)).length,
+    };
+    candidates.set(item.localSourceId, { item, source: canonical });
+  }
+}
+
+function recordSkillReadFailure(item: CodexSkillItem, error: unknown): void {
+  item.status = 'skipped';
+  const code = (error as NodeJS.ErrnoException).code;
+  item.reason = code === 'ELOOP' ? 'cyclic-link' : code === 'ESTALE' ? 'source-changed'
+    : error instanceof AgentHomeSensitiveLinkError ? 'sensitive-link' : 'unreadable';
+}
+
+function rememberManagedSkillName(targetNames: Map<string, string[]>, path: string, fields: Awaited<ReturnType<typeof metadata>>): void {
+  if (fields) targetNames.set(fields.name, [...(targetNames.get(fields.name) ?? []), path]);
+}
+
+function hasSkillNameConflict(candidates: Map<string, Candidate>, candidate: Candidate, targetNames: Map<string, string[]>): boolean {
+  const { item } = candidate;
+  return [...candidates.values()].some((other) => other !== candidate
+    && (other.item.name === item.name || other.item.target === item.target))
+    || (targetNames.get(item.name)?.some((path) => path !== item.target) ?? false);
+}
+
+function targetSkillStatus(target: AgentHomeDirectorySnapshot, item: CodexSkillItem): 'exists' | 'conflict' {
+  return !target.issues.length && fingerprint(target) === item.fingerprint ? 'exists' : 'conflict';
+}
+
+async function inspect({ home, targetRoot, signal }: Options) {
+  const checkCanceled = () => signal?.throwIfAborted();
+  checkCanceled();
+  const root = sourceRoot(home);
+  const excludedRoots = excludedSkillRoots(home);
+  const excluded = await Promise.all(excludedRoots.map(resolveExcludedRoot));
   const candidates = new Map<string, Candidate>();
   const bySource = new Map<string, CodexSkillItem>();
   const counts = { codex: 0, duplicates: 0, custom: 0 };
   for (const folder of await names(root)) {
-    signal?.throwIfAborted();
+    checkCanceled();
     if (folder.startsWith('.')) continue;
     const path = join(root, folder);
-    const stat = await disk.lstat(path).catch((error: unknown) => { if (missing(error)) return null; throw error; });
-    if (!stat || (!stat.isDirectory() && !stat.isSymbolicLink())) continue;
+    const stat = await disk.lstat(path).catch(nullIfSkillMissing);
+    if (!isSkillFolder(stat)) continue;
     counts.codex++;
     let canonical = path;
     const item: CodexSkillItem = {
@@ -151,31 +217,17 @@ async function inspect({ home, signal }: Options) {
       item.localSourceId = 'codex-skill:' + hash(canonical);
       const duplicate = bySource.get(item.localSourceId);
       if (duplicate) { duplicate.aliases.push(path); counts.duplicates++; continue; }
-      if ([...excluded, ...excludedRoots.map(({ path }) => resolve(path))]
-        .some((excludedRoot) => inside(excludedRoot, canonical) || (link && inside(excludedRoot, link.target)))) {
+      if (isExcludedSkill(excludedRoots, excluded, canonical, link)) {
         item.status = 'skipped'; item.reason = 'excluded';
       } else {
         const snapshot = await snapshotAgentHomeDirectory(home, canonical, { signal });
         const issue = issueReason(snapshot);
         const fields = issue ? null : await metadata(canonical, snapshot, signal);
-        if (!fields) { item.status = 'skipped'; item.reason = issue ?? 'invalid-skill'; }
-        else {
-          Object.assign(item, fields);
-          item.fingerprint = fingerprint(snapshot);
-          item.resources = {
-            files: snapshot.files.filter(({ linkTarget }) => linkTarget === undefined).length,
-            hasScripts: [...snapshot.directories, ...snapshot.files].some(({ path }) => path === 'scripts' || path.startsWith('scripts/')),
-            externalLinks: snapshot.files.filter(({ linkTarget }) => linkTarget !== undefined && isAbsolute(linkTarget)).length,
-          };
-          candidates.set(item.localSourceId, { item, source: canonical });
-        }
+        recordSkillMetadata(item, fields, issue, snapshot, candidates, canonical);
       }
     } catch (error) {
-      signal?.throwIfAborted();
-      item.status = 'skipped';
-      const code = (error as NodeJS.ErrnoException).code;
-      item.reason = code === 'ELOOP' ? 'cyclic-link' : code === 'ESTALE' ? 'source-changed'
-        : error instanceof AgentHomeSensitiveLinkError ? 'sensitive-link' : 'unreadable';
+      checkCanceled();
+      recordSkillReadFailure(item, error);
     }
     item.localSourceId ||= 'codex-skill:' + hash(canonical);
     bySource.set(item.localSourceId, item);
@@ -183,29 +235,27 @@ async function inspect({ home, signal }: Options) {
   // Also check native names in existing managed folders; a different folder cannot hide a name collision.
   const targetNames = new Map<string, string[]>();
   for (const folder of await names(targetRoot)) {
-    signal?.throwIfAborted();
+    checkCanceled();
     if (folder.startsWith('.')) continue;
     const path = join(targetRoot, folder);
     try {
       const root = await disk.realpath(path);
       const fields = await metadata(root, await snapshotAgentHomeDirectory(home, root, { signal }), signal);
-      if (fields) targetNames.set(fields.name, [...(targetNames.get(fields.name) ?? []), path]);
-    } catch { signal?.throwIfAborted(); }
+      rememberManagedSkillName(targetNames, path, fields);
+    } catch { checkCanceled(); }
   }
   for (const candidate of candidates.values()) {
-    signal?.throwIfAborted();
+    checkCanceled();
     const { item } = candidate;
-    if ([...candidates.values()].some((other) => other !== candidate
-      && (other.item.name === item.name || other.item.target === item.target))
-      || targetNames.get(item.name)?.some((path) => path !== item.target)) {
+    if (hasSkillNameConflict(candidates, candidate, targetNames)) {
       item.status = 'conflict'; item.reason = 'same-name'; continue;
     }
-    const present = await disk.lstat(item.target).catch((error: unknown) => { if (missing(error)) return null; throw error; });
+    const present = await disk.lstat(item.target).catch(nullIfSkillMissing);
     if (present) {
       try {
         const target = await snapshotAgentHomeDirectory(home, await disk.realpath(item.target), { signal });
-        item.status = !target.issues.length && fingerprint(target) === item.fingerprint ? 'exists' : 'conflict';
-      } catch { signal?.throwIfAborted(); item.status = 'conflict'; }
+        item.status = targetSkillStatus(target, item);
+      } catch { checkCanceled(); item.status = 'conflict'; }
       if (item.status === 'conflict') item.reason = 'target-differs';
     }
   }
@@ -217,41 +267,17 @@ export async function scanCodexSkills(options: Options): Promise<CodexSkillScan>
   return (await inspect(options)).scan;
 }
 
-async function removeStaging(path: string): Promise<void> {
-  const stat = await disk.lstat(path);
-  if (stat.isDirectory()) {
-    await disk.chmod(path, 0o700);
-    for (const child of await disk.readdir(path)) {
-      const next = join(path, child);
-      if ((await disk.lstat(next)).isDirectory()) await removeStaging(next);
-    }
-  }
-  await disk.rm(path, { recursive: true, force: true });
-}
-
 async function publish(home: ResolvedAgentHome, candidate: Candidate, signal?: AbortSignal): Promise<void> {
   const { item, source } = candidate;
-  await initializeManagedAgentHome(home);
-  const root = dirname(item.target);
-  try { await disk.mkdir(root, { mode: 0o700 }); }
-  catch (error) { if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error; }
-  if (!(await disk.lstat(root)).isDirectory()) throw new Error('Managed skill root is not a directory');
-  // A hidden complete tree plus an exclusive visible link gives atomic publication without overwriting
-  // an existing target. This is the native skills directory, with no parallel registry or source marker.
-  const temporary = await disk.mkdtemp(join(root, '.gugu-skill-'));
-  let published = false;
-  try {
-    const copied = await snapshotAgentHomeDirectory(home, source, { destination: temporary, signal });
+  await publishImportedSkill(item.target, async (temporary) => {
+    // The copier writes only below a Gugu-owned private root without links: here that root is the library's folder.
+    const copied = await snapshotAgentHomeDirectory({ ...home, shadowHome: dirname(item.target) }, source, { destination: temporary, signal });
     const verified = await snapshotAgentHomeDirectory(home, temporary, { signal });
     const current = await snapshotAgentHomeDirectory(home, source, { signal });
     if (issueReason(copied) || issueReason(verified) || issueReason(current)
       || [copied, verified, current].some((snapshot) => fingerprint(snapshot) !== item.fingerprint)) throw stale();
     signal?.throwIfAborted();
-    await disk.symlink(basename(temporary), item.target, 'dir');
-    published = true;
-  } finally {
-    if (!published) await removeStaging(temporary);
-  }
+  });
 }
 
 /** Caller owns RPC registration and the shared journal. Selection never accepts renderer-provided paths. */
@@ -289,7 +315,10 @@ export async function importCodexSkills(
   }], signal);
   for (const candidate of selected) {
     signal?.throwIfAborted();
-    try { await publish(home, candidate, signal); candidate.item.status = 'imported'; }
+    try {
+      await publish(home, candidate, signal);
+      candidate.item.status = 'imported';
+    }
     catch (error) {
       signal?.throwIfAborted();
       const code = (error as NodeJS.ErrnoException).code;

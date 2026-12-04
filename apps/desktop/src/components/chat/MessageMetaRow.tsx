@@ -1,9 +1,8 @@
-import { ActivitySourceBadge } from './ActivitySourceBadge'
 import type { MessageItem } from '@gugu/core/shared/types/chat'
 import { AgentSentBadge } from './AgentSentBadge'
 import { AUTOMATION_TEST_IDS } from '../../lib/automationDom'
 import { useTranslation } from 'react-i18next'
-import { useInstalledApps } from '@/session/renderer/features/extensions/installed-extensions'
+import { useInstalledApps } from '@/session/renderer/features/apps/installed-apps'
 import { HERE_HOST } from '../appSlot/hereHost'
 import { Unknown } from '../ui/Unknown'
 import { useReplica } from '../../lib/replica'
@@ -27,10 +26,9 @@ import { chatDisplayName } from '@gugu/core/shared/ui/chatModels'
 //     ❌ 不渲染成「未知来源」,那和「你无权看见」在用户那里不是一回事。
 // 从 MessageBubble(god file, #1897 冻结)抽出:该组件返回 Fragment,两 span 仍是父 flex 的直接子项。
 
-export interface MessageMetaRowProps {
+interface MessageMetaRowProps {
   /** 兜底徽标标签(路由有、正文缺 @token 的对象;displayName / 「全员」)。一致态为空 → 不挂。 */
   targetingLabels: readonly string[]
-  activitySource?: { chatId: string; messageId: string }
   sentByAgent?: boolean
   agentSender?: MessageItem['agent_sender']
   /** 非空 = 这条是转发来的;它同时是「引自哪条线」的查询键。 */
@@ -41,14 +39,13 @@ export interface MessageMetaRowProps {
   viaAppSender: string | null
 }
 
-export function MessageMetaRow({ targetingLabels, forwardedFromMessageId, viaApp, viaAppSender, sentByAgent, agentSender, activitySource }: MessageMetaRowProps) {
+export function MessageMetaRow({ targetingLabels, forwardedFromMessageId, viaApp, viaAppSender, sentByAgent, agentSender }: MessageMetaRowProps) {
   const { t } = useTranslation('messaging')
   const targetText = targetingLabels.join(t('message.targetingSeparator'))
-  if (!targetText && !forwardedFromMessageId && !viaApp && !sentByAgent && !activitySource) return null
+  if (!targetText && !forwardedFromMessageId && !viaApp && !sentByAgent) return null
 
   return (
     <>
-      {activitySource && <ActivitySourceBadge {...activitySource} />}
       {sentByAgent && <AgentSentBadge source={agentSender ?? null} />}
       {viaApp && <ViaAppBadge appId={viaApp} sender={viaAppSender} />}
       {targetText && (

@@ -79,6 +79,30 @@ it('filters hooks from linked settings during upgrade and preserves links for wh
   expect(JSON.parse(await readFile(managed, 'utf8'))).toEqual(JSON.parse(original));
 });
 
+// Windows without the symlink privilege, or a junction into a network path: that one link is skipped and reported.
+it('imports everything else when the OS refuses to make one link', async () => {
+  const { home, source } = await fixture();
+  await source('settings.json', '{"theme":"dark"}');
+  await source('skills/local/SKILL.md', 'local skill');
+  await symlink(join(home.userConfigRoot, 'skills/local'), join(home.userConfigRoot, 'skills/linked'), 'dir');
+  const makeLink = fs.symlink.bind(fs);
+  vi.spyOn(fs, 'symlink').mockImplementation(async (target, path, type) => {
+    if (String(path).includes(join(home.configRoot, 'skills'))) {
+      throw Object.assign(new Error(`EPERM: operation not permitted, symlink '${String(target)}' -> '${String(path)}'`), { code: 'EPERM', syscall: 'symlink' });
+    }
+    await makeLink(target, path, type);
+  });
+
+  const result = await importAgentHome(home, { groups: new Set(['settings', 'skills']) });
+
+  expect(result.issues).toContainEqual({ path: 'skills/linked', reason: 'symlink' });
+  expect(JSON.parse(await readFile(join(home.configRoot, 'settings.json'), 'utf8'))).toEqual({ theme: 'dark' });
+  expect(await readFile(join(home.configRoot, 'skills/local/SKILL.md'), 'utf8')).toBe('local skill');
+  await expect(fs.lstat(join(home.configRoot, 'skills/linked'))).rejects.toMatchObject({ code: 'ENOENT' });
+  expect(Object.keys(result.marker.files).some((id) => id.includes('skills/linked'))).toBe(false);
+  expect(await readAgentHomeMarker(home)).not.toBeNull();
+});
+
 it('keeps the old target and writes no sign-in when the staged marker cannot be committed', async () => {
   const { home, source } = await fixture();
   await source('config.toml', 'model = "fixture"');

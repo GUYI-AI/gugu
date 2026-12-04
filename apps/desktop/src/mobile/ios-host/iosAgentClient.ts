@@ -1,5 +1,6 @@
 import { mobileWorkspaceText } from '@/i18n/registerMobileWorkspaceCatalog'
 import { Capacitor, registerPlugin } from '@capacitor/core'
+import { redactSecrets } from '@gugu/session-shared/logger'
 import type { IOSOwnerBinding } from '../ios-runtime/iosOwnerClient'
 
 export type IOSHostStatus = 'starting' | 'ready' | 'failed' | 'stopped' | 'interrupted'
@@ -29,7 +30,7 @@ export type IOSHostChannel =
   | `sessionTimeline.${'sessionsList' | 'sessionOfAgent' | 'sessionCreateOptions' | 'sessionCreateModels'
     | 'sessionSnapshot' | 'sessionAfter' | 'sessionOlder' | 'sessionOptions'
     | 'sessionCreate' | 'sessionSend' | 'sessionRespond' | 'sessionQueue' | 'sessionCancel'
-    | 'sessionSetOption' | 'sessionReloadModel' | 'prefetchFiles'}`
+    | 'sessionSetOption' | 'sessionReloadModel'}`
   | 'sessions.markSessionSeen'
 export type IOSHostReply<T> = { result: T } | { error: { code: string; message: string; admission: 'rejected' | 'uncertain' } }
 export interface IOSAgentClient {
@@ -43,8 +44,15 @@ export interface IOSAgentClient {
 export class IOSAgentError extends Error {
   constructor(public readonly code: string, message: string) { super(message); this.name = 'IOSAgentError' }
 }
-export const iosHostFailure = (cause: unknown): IOSAgentError => cause instanceof IOSAgentError ? cause
-  : new IOSAgentError(typeof (cause as { code?: unknown } | null)?.code === 'string' ? (cause as { code: string }).code : 'host_failed', mobileWorkspaceText('ios.hostFailed'))
+export function iosHostFailure(cause: unknown): IOSAgentError {
+  if (cause instanceof IOSAgentError) return cause
+  const native = cause as { code?: unknown; message?: unknown } | null
+  // Coded native failures have already passed the host's safe error boundary.
+  // Uncoded exceptions may contain arbitrary bridge input and stay generic.
+  return typeof native?.code === 'string' && /^[a-z][a-z0-9_]{0,79}$/.test(native.code)
+    ? new IOSAgentError(native.code, typeof native.message === 'string' && native.message.trim() ? redactSecrets(native.message) : mobileWorkspaceText('ios.hostFailed'))
+    : new IOSAgentError('host_failed', mobileWorkspaceText('ios.hostFailed'))
+}
 const invalid = () => new IOSAgentError('invalid_native_reply', mobileWorkspaceText('ios.hostReplyInvalid'))
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 export function sameIOSBinding(a: IOSOwnerBinding | null, b: IOSOwnerBinding | null): boolean {
@@ -70,14 +78,14 @@ function stateReply(value: unknown, binding: IOSOwnerBinding): IOSHostState {
   if (reply.ownerId !== binding.ownerId || reply.deviceId !== binding.deviceId || !statuses.includes(reply.status)
     || typeof reply.ready !== 'boolean' || typeof reply.taskTimeline !== 'boolean' || reply.ready && reply.status !== 'ready'
     || reply.taskTimeline && !reply.ready || !Array.isArray(reply.sessions)
-    || reply.sessions.some(item => !item || typeof item !== 'object' || Array.isArray(item))
+    || reply.sessions.some((item: unknown) => !item || typeof item !== 'object' || Array.isArray(item))
     || reply.error !== null && typeof reply.error !== 'string' || reply.errorCode !== null && typeof reply.errorCode !== 'string') throw invalid()
   const project = reply.project == null ? null : object(reply.project)
   if (project && ['id', 'name', 'path'].some(key => typeof project[key] !== 'string')) throw invalid()
   const heartbeat = reply.lastHeartbeatAt ?? null
   if (heartbeat !== null && (typeof heartbeat !== 'number' || !Number.isFinite(heartbeat))) throw invalid()
   return { ownerId: binding.ownerId, deviceId: binding.deviceId, status: reply.status as IOSHostStatus,
-    ready: reply.ready, taskTimeline: reply.taskTimeline, sessions: reply.sessions.map(row => sessionReply(row, binding)),
+    ready: reply.ready, taskTimeline: reply.taskTimeline, sessions: reply.sessions.map((row: unknown) => sessionReply(row, binding)),
     project: project as IOSHostState['project'], lastHeartbeatAt: heartbeat as number | null,
     error: reply.error as string | null, errorCode: reply.errorCode as string | null }
 }

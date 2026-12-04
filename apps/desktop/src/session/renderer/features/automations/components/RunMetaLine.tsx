@@ -8,7 +8,7 @@ import type {
 import { formatRunTriggerKindLabel } from '../automation-run-format';
 import { RunStatusBadge } from './RunStatusBadge';
 
-export interface RunMetaLineProps {
+interface RunMetaLineProps {
   displayTime: number | null;
   triggerKind: AutomationRunTriggerKind | null;
   runStatus: AutomationRunStatus | null;

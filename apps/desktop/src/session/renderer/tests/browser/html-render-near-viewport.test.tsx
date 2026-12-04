@@ -11,6 +11,9 @@ import { until } from '../../../../../../../tests/support/awaitCondition';
 import '@/styles/tokens.css';
 import '@renderer/index.css';
 import '@gugu/session-shared/markdown.css';
+// project-selectors / open-web-link read the store through app-state-ref, which app-state binds when it loads;
+// this test loaded app-state only through them, so load it here as before.
+import '@renderer/lib/stores/app-state';
 
 // 300 px of content plus the base sheet's 8 px padding above and below.
 const PAGE = '<div style="height:300px;background:var(--c1)">chart</div>';

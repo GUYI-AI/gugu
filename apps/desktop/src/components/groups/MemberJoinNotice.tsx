@@ -29,7 +29,7 @@ const NOTICE_BODY_STYLE: CSSProperties = {
 
 export type MentionTarget = { id: string; name: string }
 
-export type MemberJoinNoticeProps = {
+type MemberJoinNoticeProps = {
   userIds: string[]
   /** 服务端写的原文;资料不全时整行按读者语言说它(systemNoticeText) */
   content: string

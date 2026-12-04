@@ -1,3 +1,5 @@
+import { zhCNWidgetUnavailable } from '../../../../shared/locale-subtables'
+
 export default {
   "humanDm": { "notFriends": "对方尚未成为你的好友", "addFriend": "添加好友" },
   "fileCite": { "selectLine": "选择第 {{line}} 行", "line": "第 {{first}} 行", "lines": "第 {{first}}–{{last}} 行" },
@@ -59,6 +61,46 @@ export default {
       }
     },
     "turnFailure": {
+      "reply": {
+        "quota": {
+          "lead": "我的模型账号",
+          "cause": "额度用完",
+          "tail": "了，"
+        },
+        "rateLimited": {
+          "lead": "我的模型账号被",
+          "cause": "限流",
+          "tail": "了，"
+        },
+        "modelUnavailable": {
+          "lead": "我用的",
+          "cause": "模型不可用",
+          "tail": "，"
+        },
+        "network": {
+          "lead": "我和模型服务的",
+          "cause": "连接断开",
+          "tail": "了，"
+        },
+        "timeout": {
+          "lead": "模型",
+          "cause": "响应超时",
+          "tail": "，"
+        },
+        "authentication": {
+          "lead": "我的模型账号",
+          "cause": "没有授权",
+          "tail": "，"
+        },
+        "one": "这条没回上，",
+        "quotaReset": "额度重置时间 {{time}}。",
+        "many": "刚才的消息没回上，",
+        "changeModel": "换个模型再发我一次。",
+        "afterRecovery": "恢复后再发我一次。",
+        "tryAgain": "再发我一次试试。",
+        "openSession": "打开会话",
+        "sessionUnavailable": "找不到这个 Agent 的会话。"
+      },
       "card": {
         "appUnavailable": "应用不可用",
         "deliveryRejected": "消息未送达",
@@ -68,7 +110,6 @@ export default {
         "network": "无法连接模型服务",
         "timeout": "响应超时",
         "rateLimited": "请求过于频繁",
-        "nextMessage": "发送下一条消息时将自动重试",
         "recovered": "{{name}} 之前 {{count}} 次未完成，现已恢复。",
         "settings": "打开设置"
       },
@@ -145,11 +186,8 @@ export default {
     "loadFailedRetry": "重试",
     "loadFailedStale": "无法加载最新的聊天记录，以下为之前加载的内容。",
     "loadFailedTitle": "无法加载聊天记录",
+    "loadingMessages": "正在读取消息…",
     "management": {
-      "actionFailed": "{{action}}失败：{{reason}}",
-      "clear": "清空",
-      "clearConfirm": "确认清空所有聊天记录？",
-      "clearHistory": "清空聊天记录",
       "dissolve": "解散群聊",
       "dissolveConfirm": "解散后所有成员将退出，确认解散群聊？",
       "exit": "退出群聊",
@@ -165,9 +203,7 @@ export default {
     "newMessages": "{{count}} 条新消息 ↓",
     "newMessages_one": "{{count}} 条新消息 ↓",
     "newMessages_other": "{{count}} 条新消息 ↓",
-    "unreadAbove": "↑ {{count}} 条新消息",
-    "unreadAbove_one": "↑ {{count}} 条新消息",
-    "unreadAbove_other": "↑ {{count}} 条新消息",
+    "unreadAbove": "↑ 新消息",
     "noMessages": "暂无消息，发送一条消息开始聊天",
     "mobileEmpty": { "title": "暂无消息", "hint": "发出的消息会显示在这里" },
     "notificationLevel": {
@@ -194,20 +230,19 @@ export default {
       "decline": "不安装",
       "machine": "本机",
       "all": "所有 agent",
-      "allSub": "包括各个项目里的 agent",
-      "chosen": "已选 {{count}} 个 Agent、群或项目",
-      "project": "项目",
+      "allSub": "包括所有 agent",
+      "chosen": "已选 {{count}} 个 Agent 或群",
       "cardGroup": "卡片所在",
       "agent": "你的 agent",
       "members": "{{count}} 人",
       "members_one": "{{count}} 人",
       "members_other": "{{count}} 人",
       "remove": "不再对{{name}}开放",
-      "add": "添加 agent、群或项目…",
+      "add": "添加 agent 或群…",
       "empty": "尚未选择。",
       "hint": "所选 agent 及所选群中的 agent 可使用此应用的工具。",
-      "pickerTitle": "添加 agent、群或项目",
-      "search": "搜索 agent、群、项目或话题",
+      "pickerTitle": "添加 agent 或群",
+      "search": "搜索 agent、群或话题",
       "agents": "你的 agent",
       "recent": "最近的群聊",
       "topicHint": "话题「{{name}}」在这个群里",
@@ -266,21 +301,8 @@ export default {
     }
   },
   "chatList": {
-    "undoHideRetry": "重试",
-    "undoHideChanged": "会话状态已更新，无法撤销这次操作",
-    "clearHistory": "清空聊天记录",
-    "clearHistoryTitle": "清空「{{name}}」的聊天记录？",
-    "clearHistoryConfirm": "清空",
-    "hiddenNotice": "「{{name}}」已从列表隐藏",
-    "undoHide": "撤销",
-    "undoHideFailed": "无法撤销隐藏",
     "unpinFromSidebar": "取消固定到左侧栏",
-    "hiddenRefreshFailed": "已从列表删除，但列表刷新失败，请重试",
     "agentDeleted": "Agent 已删除",
-    "hideAgentDescription": "这条对话会从你的列表移除，有新消息时会重新出现。",
-    "removeFromList": "从列表删除",
-    "hideFailed": "无法隐藏这条对话",
-    "deleteHistoryDescription": "仅清空你的聊天记录，其他成员不受影响。",
     "hide": "从列表隐藏",
     "createAgent": "创建 Agent",
     "addContact": "添加联系人",
@@ -289,7 +311,6 @@ export default {
     "createTask": "新建 Agent",
     "createGroup": "新建群聊",
     "createGroupMobile": "发起群聊",
-    "newProject": "新项目",
     "delete": "删除",
     "disableNotifications": "关闭通知",
     "deleteFailed": "无法删除这条对话",
@@ -307,19 +328,18 @@ export default {
     "moreTopics_other": "更多话题（{{count}}）",
     "empty": "暂无对话",
     "emptyHint": "点击上方“创建 Agent”开始对话",
-    "emptyHintMobile": "请在「项目」页右上角创建 Agent 以开始对话",
+    "emptyHintMobile": "请在「Agent」页右上角创建 Agent 以开始对话",
     "enableNotifications": "开启通知",
     "markRead": "标为已读",
-    "removeProject": "移除项目",
     "markAllRead": "全部标为已读",
     "markAllReadConfirm": "将清除所有会话的未读标记，包括已静音的会话。",
     "markAllReadFailed": "未能全部标为已读，请重试",
     "markAllReadPartial": "有 {{count}} 个会话未能标为已读，请重试",
     "markAllReadPartial_one": "有 {{count}} 个会话未能标为已读，请重试",
     "markAllReadPartial_other": "有 {{count}} 个会话未能标为已读，请重试",
-    "markUnreadFailed": "标记未读失败，请重试",
     "muted": "消息免打扰",
     "newMessage": "收到一条新消息",
+    "openLatestCall": "打开最近一次点名（{{count}} 条未读提醒）",
     "newsNotCallingYou": "有新消息，未提及你",
     "sendPreview": "[{{count}} 个附件]",
     "noResults": "未找到对话",
@@ -345,7 +365,7 @@ export default {
       "roleUpdated": "群角色已更新"
     },
     "runtimeOpen": {
-      "cmuxUnavailable": "运行窗口连接失败，可在项目设置里启用 tmux 后重试。",
+      "cmuxUnavailable": "运行窗口连接失败，可在 Agent 设置里启用 tmux 后重试。",
       "incomplete": "运行窗口信息不完整，无法打开。",
       "localMissing": "此 Agent 的运行窗口不在本机。请在 Agent 所在设备上打开。",
       "opened": "已打开 Agent 运行窗口",
@@ -387,7 +407,7 @@ export default {
   "attachmentView": {
     "types": {"pdf": "PDF 文档", "word": "Word 文档", "excel": "Excel 表格", "presentation": "演示文稿", "text": "文本", "markdown": "Markdown 文档", "csv": "CSV 表格", "html": "网页", "json": "JSON 文档", "archive": "压缩文件", "image": "图片", "audio": "音频", "video": "视频"},
     "fileGone": "文件已删除",
-    "fileVersion": "第 {{n}} 版",
+    "readOnly": "只读",
     "fileExpired": "文件已过期",
     "originalExpired": "原图已过期，只剩这张缩略图",
     "fileMissing": "已失效",
@@ -414,7 +434,6 @@ export default {
     "uploading": "正在上传",
     "notUploaded": "尚未上传完成",
     "uploadFailed": "上传失败，点按重试", "uploadOriginalChanged": "没发出去：文件在上传完成前被改动或删除了，请重新发送",
-    "newerInFolder": "文件夹里有新版",
     "retry": "重试"
   },
   "dispatchPick": {
@@ -437,6 +456,39 @@ export default {
     "action": "放入输入框"
   },
   "composer": {
+    "notification": {
+      "noAgents": "不通知 agent",
+      "noAgentsTitle": "没有可通知的 agent",
+      "filteredPassiveTitle": "这条不通知 agent，点一个 @ 它",
+      "filteredEveryoneTitle": "会通知的 agent（{{count}}）",
+
+      "listening": "通知 {{count}} 个 agent",
+      "one": "只通知 {{name}}",
+      "mentions": "只通知 @ 的 {{count}} 个",
+      "directed": "只通知这 {{count}} 个",
+      "everyone": "通知所有人",
+      "passive": "不通知 agent，@ 谁通知谁",
+      "listeningTitle": "主动收听，会通知（{{count}}）",
+      "mentionsTitle": "只通知你 @ 的 {{count}} 个",
+      "directedTitle": "只通知这 {{count}} 个",
+      "everyoneTitle": "通知所有人",
+      "passiveTitle": "没有主动收听的 agent，点一个 @ 它",
+      "withoutMentions": "不 @ 时通知主动收听的 {{count}} 个",
+      "withoutActive": "不 @ 时不通知 agent",
+      "mentionPerson": "点一下 @ 它",
+      "more": "另外 {{count}} 个",
+      "showAll": "点一下看全部",
+      "introTitle": "谁会被通知",
+      "introText": "没 @ 人时，只通知主动收听的 agent。",
+      "introMessage": "没 @ 人的消息",
+      "introActive": "主动收听，通知",
+      "introOthers": "其它，@ 了才通知",
+      "understood": "知道了",
+      "owner": "群主",
+      "admin": "管理员",
+      "member": "成员",
+      "human": "人"
+},
     "sessionInput": {
       "attachmentsKept": "附件草稿已保留，连接恢复后可继续发送",
       "composerNotReady": "Agent 输入框尚未就绪，草稿已保留",
@@ -497,7 +549,6 @@ export default {
     "mentionRoleHuman": "人",
     "placeholder": "发送消息…",
     "mobilePlaceholder": "输入消息",
-    "projectGroupPlaceholder": "发消息给 {{name}}… @ 提及 Agent",
     "removeAttachment": "移除 {{fileName}}",
     "sendFailed": "消息发送失败：{{guidance}}",
     "failedFileLabel": "{{kind}} {{name}}",
@@ -530,8 +581,6 @@ export default {
     "sendTo": "发送给：",
     "several": "多选",
     "fileFailed": "{{name}} 转发失败",
-    "fileGone": "{{name}} 已不可用，未转发。",
-    "fileTooLarge": "{{name}} 过大，单次最多转发 512 MB。",
     "batchPreview": "转发 {{count}} 条消息",
     "batchPreview_one": "转发 {{count}} 条消息",
     "batchPreview_other": "转发 {{count}} 条消息",
@@ -559,7 +608,36 @@ export default {
     "title": "转发"
   },
   "group": {
-    "projectGroupNoInvite": "项目群只有你和你的 agent。要与其他人协作，请在对话中新建群聊。",
+    "folders": {
+      "title": "设备与文件夹",
+      "mine": "我的",
+      "add": "添加文件夹",
+      "remove": "从这个群移除",
+      "more": "{{name}}的文件夹操作",
+      "none": "未添加文件夹",
+      "empty": "还没有添加文件夹",
+      "emptyHint": "添加后，在群里新建 Agent 时可以选择这些文件夹。",
+      "readFailed": "无法读取文件夹",
+      "summary": "{{devices}}，{{folders}}",
+      "deviceCount_one": "{{count}} 台设备",
+      "deviceCount_other": "{{count}} 台设备",
+      "folderCount_one": "{{count}} 个文件夹",
+      "folderCount_other": "{{count}} 个文件夹",
+      "agentCount_one": "{{count}} 个 Agent",
+      "agentCount_other": "{{count}} 个 Agent",
+      "noAgents": "暂无 Agent",
+      "online": "在线",
+      "offline": "离线",
+      "offlineHint": "「{{device}}」离线，文件夹仍保留在这里",
+      "local": "本机",
+      "thisComputer": "这台电脑",
+      "addOn": "在以下设备上添加文件夹",
+      "addDevice": "添加新设备…",
+      "pickMessage": "选择要添加到这个群的文件夹"
+    },
+    "header": {
+      "agents": "{{agents}} 个 Agent，{{running}} 个运行中"
+    },
     "addMember": "添加成员",
     "agentFlood": {
       "ledgerLoadFailed": "无法读取此次自动调整的记录，暂时无法撤回。请稍后重新打开此对话后重试。",
@@ -608,7 +686,6 @@ export default {
       "revokeAdmin": "取消管理员",
       "transferOwner": "转让群主",
       "transferOwnerConfirm": "把群主转让给 {{name}}？转让后 {{name}} 成为群主，你将成为管理员；之后只有新群主能再转让。",
-      "transferOwnerProjectGroup": "项目群的群主就是项目主人，暂不支持转让。",
       "transferOwnerUnavailable": "服务端尚不支持转让群主，请等服务端更新后再试。",
       "search": "搜索成员、主人或引擎",
       "setActive": "改为主动",
@@ -750,6 +827,7 @@ export default {
       "agentFloodThreshold": "Agent 数量超过此值时全部转为被动",
       "agentFloodThresholdAria": "Agent 数量超过多少时转为被动",
       "agentFloodThresholdDefaultHint": "留空则使用默认值。当前生效值：{{count}} 个。超过阈值后，仅 @ 提及可唤醒 agent。",
+      "agentWorkingFolderError": "工作目录必须是设备上的绝对路径，请等待目录加载完成后再选择。",
       "agentFloodThresholdError": "该值必须是 ≥1 的整数",
       "agentFloodThresholdInheritHint": "留空则沿用来源对话的设置。当前生效值：{{count}} 个。超过阈值后，仅 @ 提及可唤醒 agent。",
       "agentApproval": "Agent 加入需审批",
@@ -778,9 +856,6 @@ export default {
       "dissolveConfirm": "解散后所有成员将退出，确认解散群聊？",
       "emptyMembers": "暂无群成员",
       "groupFallback": "群",
-      "hideHistory": "隐藏聊天记录",
-      "hideHistoryAria": "对新成员隐藏历史聊天记录",
-      "hideHistoryDescription": "新成员看不到加入前的消息",
       "imageRequired": "请选择图片文件",
       "imageTooLarge": "文件大小不能超过 5MB",
       "inviteCopied": "邀请链接已复制",
@@ -842,6 +917,7 @@ export default {
     "agents_one": "{{count}} 个 Agent"
   },
   "conversationCard": {
+    "groupDetailsHint": "群公告、群成员",
     "rename": "改名",
     "notifications": "消息通知",
     "details": "详情"
@@ -923,7 +999,7 @@ export default {
       "openLinkSystem": "在系统浏览器中打开",
       "selectText": "选择文本",
       "delete": "删除",
-      "deleteConfirm": "删除这条消息？删除后无法恢复。",
+      "deleteConfirm": "在这台设备上隐藏这条消息？你的其他设备和其他成员仍然可以看到它。",
       "deleteTitle": "删除消息",
       "forward": "转发",
       "more": "更多",
@@ -991,8 +1067,8 @@ export default {
       "noViewbox": "这段 SVG 无法显示：根元素缺少 viewBox",
       "tooLarge": "这段 SVG 无法显示：超过 64 KB"
     },
-    "taskCard": {
-      "task": "新建 Agent",
+    "agentCard": {
+      "title": "新建 Agent",
       "schedule": "已安排",
       "handedTo": "交给",
       "onMachine": "在 {{machine}} 上",
@@ -1021,7 +1097,7 @@ export default {
     "whisperTo": "给 {{name}} 的悄悄话，仅你与对方可见。",
     "widget": "[Widget]",
     "reference": { "loading": "正在读取…", "unreadable": "一条你看不到的消息", "widgetUnreadable": "一个你看不到的 widget", "widgetRetracted": "这个 widget 已撤回", "widgetElsewhere": "这个 widget 在别的会话中", "locate": "定位原消息", "locateActive": "定位当前 widget", "previewQuote": "[引用]", "previewMessage": "[引用消息]" },
-    "widgetUnavailable": { "missing": "尚未安装应用。", "disabled": "应用已关闭。", "view": "此应用视图不可用。", "platform": "此设备无法运行此应用。" }
+    "widgetUnavailable": zhCNWidgetUnavailable
   },
   "outbox": {
     "selectFileAgain": "上传已中断，请重新选择文件。",
@@ -1091,25 +1167,5 @@ export default {
     "helpSend": "选择 agent",
     "helpAsk": "补充要做的事",
     "helpConfirm": "改动前先确认",
-  },
-  "projectRecovery": {
-    "unavailable": "失效",
-    "folderMissing": "本机找不到文件夹",
-    "restore": "恢复",
-    "clean": "清理",
-    "cancel": "取消",
-    "cleanLabel": "清理失效项目",
-    "cleanTitle": "清理 {{count}} 个失效项目？",
-    "cleanBody": "这些项目的群将被收起，之后仍可恢复。",
-    "checkFailed": "无法核对项目状态，请稍后重试。",
-    "incompleteHistory": "恢复记录不完整，请联系维护者核对。",
-    "invalidDirectory": "请选择一个可用的文件夹。",
-    "inspectFailed": "无法读取此文件夹，请检查访问权限。",
-    "pathConflict": "此文件夹已属于其他项目，请选择其他文件夹。",
-    "stateChanged": "项目状态已变化，请重新确认。",
-    "failed": "操作未完成，请检查文件夹访问权限和项目群权限后重试。"
-  },
-  "filePill": {
-    "picked": "选自第 {{version}} 版"
   }
 } as const;

@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { formatDate } from '@/i18n/format';
 import { ChevronDown, Clock } from '@/lib/icons';
 import { Button } from '@renderer/lib/ui/button';
-import { Popover, PopoverContent, PopoverTrigger } from '@renderer/lib/ui/popover';
+import { PopoverRoot as Popover, PopoverContent, PopoverTrigger } from '@/components/ui/Popover';
 import type { SessionMessageLookupKey } from '@renderer/localization/messages';
 import type { SessionMessageValues } from '@renderer/localization/locale-store';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';

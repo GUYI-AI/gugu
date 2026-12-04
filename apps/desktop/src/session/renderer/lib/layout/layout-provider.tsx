@@ -35,7 +35,7 @@ export const INNER_SIDEBAR_DEFAULT_WIDTH_PX = 220;
 /** 内层栏最多占这张卡片(内层栏 + 正文)宽的这个比例 —— 与列表占会话页的比例同一个口径,正文至少留六成。 */
 export const INNER_SIDEBAR_MAX_SHARE = 0.4;
 export const INNER_SIDEBAR_WIDTH_STORAGE_KEY = 'gugu.taskpage.innerSidebarWidth';
-/** 一块里内层栏旁边的正文少于这个宽时,那一块的这一列自己收起(home-column)。 */
+/** 整屏内层栏旁边的消息区少于这个宽时,这一列暂时收起(home-column)。 */
 export const INNER_SIDEBAR_BODY_MIN_PX = 480;
 export const INNER_SIDEBAR_PANE = definePaneWidth({ id: INNER_SIDEBAR_WIDTH_STORAGE_KEY, initial: INNER_SIDEBAR_DEFAULT_WIDTH_PX, min: INNER_SIDEBAR_MIN_WIDTH_PX, max: INNER_SIDEBAR_MAX_WIDTH_PX });
 
@@ -117,14 +117,14 @@ export interface WorkspaceLayoutContextValue {
   leftWidth: MotionValue<number>;
   /** 开合进度 0→1(0 = 一列头像),由列表画出来的边推出。 */
   leftProgress: MotionValue<number>;
-  /** 列表此刻画出来的宽(它的边):把手骑在上面,列表里的字跟着它淡。布局 ❌ 读它 —— 布局归 PanelTrack。 */
-  leftAnimatedWidth: MotionValue<number>;
   /** #2548 the rows are laid out as the rail: the list's content is the rail's width (it lands there at the end of a collapse, leaves it at the start of an expand). */
   leftRailLayout: MotionValue<boolean>;
   /** The session page's row: the list, the page (panel-track.ts). WorkspaceLayout draws it. */
   track: PanelTrack;
   /** 会话页根元素。 */
   workspaceRootRef: RefObject<HTMLDivElement | null>;
+  /** The row's width as WorkspaceLayout measures it: the track gives the page the rest, and tells it where it will rest. */
+  setWorkspaceWidth: (width: number) => void;
   /** A place without the list (App, Library): the list takes no room, ❌ motion either way. */
   setLeftWidth: (width: number, options?: { persist?: boolean }) => void;
   setCollapsed: (side: 'left', collapsed: boolean) => void;
@@ -167,23 +167,42 @@ export function useWorkspaceLayoutService(): WorkspaceLayoutContextValue {
   const targets = () => ({ list: listTarget() });
 
   const [track] = useState(() => new PanelTrack([{ id: 'list', at: listTarget() }]));
-  const move = useCallback(() => track.to(targets()), [track]);
-  const jump = useCallback(() => track.jump(targets()), [track]);
-
-  const leftAnimatedWidth = useMotionValue(track.drawn('list'));
   const leftProgress = useMotionValue(listProgress(track.drawn('list'), leftWidth.get()));
   const leftRailLayout = useMotionValue(sidebarRailLayout(track.content('list')));
-  useLayoutEffect(
-    () =>
-      // The edge first: a follower of the progress reads it (useSidebarProgressFollow) in the same frame.
-      track.subscribe((drawn) => {
-        const list = drawn.get('list')!;
-        leftRailLayout.set(sidebarRailLayout(track.content('list')));
-        leftAnimatedWidth.set(list);
-        leftProgress.set(listProgress(list, leftWidth.get()));
-      }),
-    [track, leftRailLayout, leftAnimatedWidth, leftProgress, leftWidth]
-  );
+  // @@@rail-follow - the one per-frame relay left: the sidebar's rail fade (useSidebarProgressFollow) writes each
+  // element's own opacity, padding and mask from the list's progress, as the slots resize and when the track lands.
+  // It can later ride the list's move instead: each curve as keyframes on the move's clock, as innerFoldFrames does
+  // for the inner column.
+  const [read] = useState(() => () => {
+    // first: a follower of the progress reads it in the same frame
+    leftRailLayout.set(sidebarRailLayout(track.content('list')));
+    leftProgress.set(listProgress(track.drawn('list'), leftWidth.get()));
+  });
+  useLayoutEffect(() => {
+    const places = [...(workspaceRootRef.current?.querySelectorAll<HTMLElement>(':scope > [data-panel-slot]') ?? [])];
+    const resized = places.length ? new ResizeObserver(read) : undefined;
+    for (const place of places) resized!.observe(place);
+    const offLanded = track.onLanded(read);
+    return () => { resized?.disconnect(); offLanded(); };
+  }, [track, read]);
+
+  const move = useCallback(() => {
+    track.to(targets());
+    // ❌ read() here: it lays the page out in the click's own task. Opening from the rail the rows are rows from the
+    // first frame; folding, until it lands
+    leftRailLayout.set(leftRailLayout.get() && sidebarRailLayout(listTarget().content!));
+  }, [track, leftRailLayout]);
+  const jump = useCallback(() => {
+    track.jump(targets());
+    read();
+  }, [track, read]);
+  const rootWidth = useRef(0);
+  const setWorkspaceWidth = useCallback((width: number) => {
+    if (rootWidth.current === width) return;
+    rootWidth.current = width;
+    track.measure(width);
+    jump();
+  }, [track, jump]);
 
   /** An edge drag under way (rail only): the width it started from. */
   const edgeDragRef = useRef<{ startWidth: number } | null>(null);
@@ -233,8 +252,9 @@ export function useWorkspaceLayoutService(): WorkspaceLayoutContextValue {
       leftWidth.set(next.width);
       // Below the minimum the list keeps the minimum's layout and is drawn as wide as the pointer says.
       track.jump({ list: { size: sidebarOccupiedWidth(next.progress, next.width, SIDEBAR_RAIL_PX), content: next.width } });
+      read();
     },
-    [leftWidth, track]
+    [leftWidth, track, read]
   );
 
   const releaseLeftEdge = useCallback(() => {
@@ -272,10 +292,10 @@ export function useWorkspaceLayoutService(): WorkspaceLayoutContextValue {
     isLeftOpen,
     leftWidth,
     leftProgress,
-    leftAnimatedWidth,
     leftRailLayout,
     track,
     workspaceRootRef,
+    setWorkspaceWidth,
     setLeftWidth,
     setCollapsed,
     toggleLeft,
@@ -287,14 +307,13 @@ export function useWorkspaceLayoutService(): WorkspaceLayoutContextValue {
 }
 
 /**
- * A block's inner column (home-column.tsx @@@block-home): one slot on a track of its own, going to or from nothing held in
+ * The screen's shared inner column (home-column.tsx @@@screen-home): one slot on a track of its own, going to or from nothing held in
  * place (`exit: 'clip'`, the column narrows from its right edge). `edge` = its drawn width, for the handle on that edge.
  */
-export function useInnerColumnTrack(): { track: PanelTrack; edge: MotionValue<number> } {
+/** One track for the screen's shared column; the split message area is its fill. */
+export function useInnerColumnTrack(): PanelTrack {
   const [track] = useState(() => new PanelTrack([{ id: 'inner', at: { size: 0 }, exit: 'clip' }]));
-  const edge = useMotionValue(track.drawn('inner'));
-  useLayoutEffect(() => track.subscribe((drawn) => edge.set(drawn.get('inner')!)), [track, edge]);
-  return { track, edge };
+  return track;
 }
 
 /** #2548 whether the rows are laid out as the rail right now (leftRailLayout). Re-renders only when it flips. */

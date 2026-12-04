@@ -14,7 +14,6 @@ export default {
   "pause": "暂停",
   "replay": "重播",
   "retry": "重试",
-  "filmFailed": "动画暂时无法播放，请重试。",
   "close": "关闭",
   "steps": {
     "assistant": {
@@ -26,12 +25,12 @@ export default {
       "body": "输入一句需求以创建 Agent，新 Agent 显示在左侧列表中。"
     },
     "tasksSample": {
-      "title": "项目：集中推进一件事",
-      "body": "点击左侧的示例项目查看，或点击「下一步」继续。"
+      "title": "群：集中推进一件事",
+      "body": "点击左侧的示例群查看，或点击「下一步」继续。"
     },
     "chats": {
       "title": "对话",
-      "body": "Agent、群、项目和联系人显示在同一列表中，按最近活动排序；需要你处理的项显示红色数字。"
+      "body": "Agent、群和联系人显示在同一列表中，按最近活动排序；需要你处理的项显示红色数字。"
     },
     "contacts": {
       "title": "联系人：找到协作者",
@@ -49,8 +48,7 @@ export default {
   "help": {
     "label": "帮助与导览",
     "resume": "继续导览 {{current}} / {{total}}",
-    "restart": "从头开始导览",
-    "films": "看功能短片"
+    "restart": "从头开始导览"
   },
   "feature": {
     "split": {

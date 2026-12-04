@@ -23,7 +23,7 @@ import { buildAgentEnv } from '../../../../apps/desktop/electron/session/main/co
 import { getSessionEnvVars } from '../../../../apps/desktop/electron/session/main/core/workspaces/workspace-env'
 import { createRemotePaneRoute } from '../../../../apps/desktop/electron/session/main/core/session-timeline/remote-pane'
 import type { SessionpagePaneOpenEvent } from '@gugu/session-core/session-record/contract'
-import { quoteShellArg as shQuote } from '../../../../apps/desktop/electron/session/main/utils/shellEscape'
+import { quoteShellArg as shQuote } from '../../../../apps/desktop/electron/foundation/shell-escape'
 import { answerOpenExternal, type OpenExternalDeps } from '../../../../apps/desktop/electron/session/main/core/session-timeline/remote-open-external'
 import { parseOpenUrlArgs, runOpenUrl } from '../../../../apps/desktop/electron/server/open-url-cli'
 import type { ServerAccount } from '../../../../apps/desktop/electron/server/server-layout'

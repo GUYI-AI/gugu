@@ -7,7 +7,7 @@ import { Button } from '../ui/Button'
 import { Sheet } from '../ui/Sheet'
 
 /** The group card and details expose the same face, permissions, image drop and editor. */
-export function GroupAvatarControl({ chatId, name, settings, fallbackUrl, size, setAvatarUrl, onError, square, still, testId = 'group-avatar' }: {
+export function GroupAvatarControl({ chatId, name, settings, fallbackUrl, size, setAvatarUrl, onError, square, testId = 'group-avatar' }: {
   chatId: string
   name: string
   settings: GroupChatSettings | null
@@ -16,7 +16,6 @@ export function GroupAvatarControl({ chatId, name, settings, fallbackUrl, size, 
   setAvatarUrl: (url: string | null) => void
   onError: (error: string | null) => void
   square?: boolean
-  still?: boolean
   testId?: string
 }) {
   const { t } = useTranslation('messaging')
@@ -27,7 +26,7 @@ export function GroupAvatarControl({ chatId, name, settings, fallbackUrl, size, 
   const { avatarUploading, handleAvatarFile, handleAvatarReset } = useGroupAvatarUpload({
     chatId, viewerIsManager: canEdit, setAvatarUrl, setActionError: onError,
   })
-  const face = <Avatar variant="group" seed={chatId} name={name} avatarUrl={url} size={size} still={still} />
+  const face = <Avatar variant="group" seed={chatId} name={name} avatarUrl={url} size={size} />
   if (!canEdit) return <span data-testid={testId}>{face}</span>
   return <>
     <Button variant="ghost" data-testid={testId} aria-label={t('group.settings.changeAvatar')} title={t('group.settings.changeAvatar')}
@@ -45,7 +44,7 @@ export function GroupAvatarControl({ chatId, name, settings, fallbackUrl, size, 
 }
 
 /** 「修改头像」: a picture of one's own, or back to the default face. The default face itself is not editable. */
-export function GroupAvatarEditor({ chatId, groupName, avatarUrl, busy, onFile, onReset, onClose }: {
+function GroupAvatarEditor({ chatId, groupName, avatarUrl, busy, onFile, onReset, onClose }: {
   chatId: string
   groupName: string
   avatarUrl: string | null

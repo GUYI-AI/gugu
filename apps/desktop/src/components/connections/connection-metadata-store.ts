@@ -1,5 +1,5 @@
-import { AssistantPanelError, type AssistantPanelCommit } from '@gugu/core/cloud/assistantPanel'
-import type { ConnectionMetadataItem, ConnectionMetadataSnapshot, ConnectionMetadataStore } from './connection-metadata'
+import { ConnectionError } from '@gugu/core/cloud/connections'
+import type { ConnectionMetadataChange, ConnectionMetadataItem, ConnectionMetadataSnapshot, ConnectionMetadataStore } from '@/lib/connection-metadata'
 
 export type ConnectionMetadataCache = {
   peek(): ConnectionMetadataSnapshot | undefined
@@ -13,7 +13,7 @@ export function createConnectionMetadataStore(input: {
   accountId(): string | null
   assertCurrent(): void | Promise<void>
   read(): Promise<ConnectionMetadataSnapshot>
-  commit(change: AssistantPanelCommit): ReturnType<ConnectionMetadataStore['save']>
+  commit(change: ConnectionMetadataChange): ReturnType<ConnectionMetadataStore['save']>
   cache: ConnectionMetadataCache
   readBody?(item: ConnectionMetadataItem): Promise<Uint8Array>
   /**
@@ -31,7 +31,7 @@ export function createConnectionMetadataStore(input: {
     if (!reading) {
       const current: Promise<ConnectionMetadataSnapshot> = input.read().then(async value => {
         await input.assertCurrent()
-        if (value.items.some(row => row.owner_user_id !== input.ownerId)) throw new AssistantPanelError('account-changed', 'CONNECTION_ACCOUNT_CHANGED')
+        if (value.items.some(row => row.owner_user_id !== input.ownerId)) throw new ConnectionError('account-changed', 'CONNECTION_ACCOUNT_CHANGED')
         const previous = peekSnapshot()
         if (previous && BigInt(previous.revision) > BigInt(value.revision)) return previous
         input.cache.save(value)
@@ -50,10 +50,10 @@ export function createConnectionMetadataStore(input: {
     return current?.data.publicMetadata && typeof current.data.publicMetadata === 'object'
       ? new TextEncoder().encode(JSON.stringify(current.data.publicMetadata)) : undefined
   }
-  async function mutate(item: ConnectionMetadataItem, operation: AssistantPanelCommit['operation'], data: Record<string, unknown>) {
+  async function mutate(item: ConnectionMetadataItem, operation: ConnectionMetadataChange['operation'], data: Record<string, unknown>) {
     await input.assertCurrent()
     if (item.owner_user_id !== input.ownerId || item.domain !== 'integrations' || item.resource_key.startsWith('catalog:'))
-      throw new AssistantPanelError('42501', 'CONNECTION_RESOURCE_NOT_OWNED')
+      throw new ConnectionError('42501', 'CONNECTION_RESOURCE_NOT_OWNED')
     const change = { operationId: crypto.randomUUID(), domain: 'integrations' as const, key: item.resource_key,
       expectedRevision: item.revision, operation, data, deviceId: item.device_id }
     try {
@@ -78,13 +78,13 @@ export function createConnectionMetadataStore(input: {
     peekBody: publicBody,
     async body(item) {
       await input.assertCurrent()
-      if (item.owner_user_id !== input.ownerId || item.deleted_at || !live(item)) throw new AssistantPanelError('deleted', 'CONNECTION_RESOURCE_REMOVED')
+      if (item.owner_user_id !== input.ownerId || item.deleted_at || !live(item)) throw new ConnectionError('deleted', 'CONNECTION_RESOURCE_REMOVED')
       const bytes = publicBody(item)
       if (bytes) return bytes
-      if (!input.readBody) throw new AssistantPanelError('body-unavailable', 'CONNECTION_PUBLIC_METADATA_UNAVAILABLE')
+      if (!input.readBody) throw new ConnectionError('body-unavailable', 'CONNECTION_PUBLIC_METADATA_UNAVAILABLE')
       const downloaded = await input.readBody(item)
       await input.assertCurrent()
-      if (!live(item)) throw new AssistantPanelError('deleted', 'CONNECTION_RESOURCE_REMOVED')
+      if (!live(item)) throw new ConnectionError('deleted', 'CONNECTION_RESOURCE_REMOVED')
       return downloaded
     },
     change: (item, operation) => mutate(item, operation, {}),

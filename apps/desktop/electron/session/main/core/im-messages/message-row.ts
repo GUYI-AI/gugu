@@ -38,17 +38,11 @@ export function encodeRest(message: MessageItem): string {
 }
 
 export function restore(row: StoredMessage): MessageItem {
-  const { _absent = [], ...rest } = JSON.parse(row.rest)
+  const { _absent = [], ...rest }: { _absent?: string[]; [key: string]: unknown } = JSON.parse(row.rest)
   const value: Record<string, unknown> = { ...rest }
   for (const key of columns) value[key] = row[key]
   value.is_whisper = row.is_whisper === 1
   value.to_user_ids = JSON.parse(row.to_user_ids)
   for (const key of _absent) delete value[key]
   return value as unknown as MessageItem
-}
-
-/** Rows and their search index entries leave together. */
-export function dropMessages(connection: MessageSqlDatabase, where: string, ...args: unknown[]): void {
-  connection.prepare(`DELETE FROM im_messages_text WHERE rowid IN (SELECT rowid FROM im_messages WHERE ${where})`).run(...args)
-  connection.prepare(`DELETE FROM im_messages WHERE ${where}`).run(...args)
 }

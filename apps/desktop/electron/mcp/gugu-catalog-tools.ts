@@ -17,7 +17,6 @@ import type { ExtensionSkill } from '@gugu/session-core/agents/plugins'
 import { advertisedTool } from './gugu-im-server.mjs'
 import { bestKeywordMatches } from '../../src/session/shared/extensions/query-score'
 import { firstSentence } from './first-sentence'
-import { isProjectMountAlias } from './gugu-project-tool'
 import { listWindowShape, windowList } from './list-window.mjs'
 import { assertMcpToolDescriptionWithinBudget } from './mcp-tool-description-budget.mjs'
 
@@ -26,7 +25,7 @@ import { assertMcpToolDescriptionWithinBudget } from './mcp-tool-description-bud
  * 多数会话都会用到的(#6614 的读数)。不在这里的已注册工具只进目录,按原名 tools/call 仍然能调。
  */
 export const GUGU_LISTED_TOOLS: ReadonlySet<string> = new Set([
-  'message_send', 'message_download_file', 'file_put', 'message_history', 'message_search', 'message_members',
+  'message_send', 'download_file', 'file_put', 'message_history', 'message_search', 'message_members',
   'message_conversations', 'message_rules', 'profile_whoami',
   // Acting for the owner (message_send_as_owner, owner_friends_list, contact_friend, message_invite) and topics are in the
   // catalog (MCP surface review 11-16: 0–10 calls in 454 sessions); the catalog_list description and the platform prompt point there.
@@ -47,26 +46,31 @@ export const GUGU_LISTED_TOOLS: ReadonlySet<string> = new Set([
  * Tool names that are gone, and what does their job now. Not registered anywhere: a call by an old name (an agent's memory,
  * an old skill) is refused with the new way, never served by a second path.
  */
-export const RETIRED_TOOLS: Readonly<Record<string, string>> = {
+const RETIRED_TOOLS: Readonly<Record<string, string>> = {
   message_send_file: 'message_send with file or file_path (its text is the caption)',
   message_send_file_as_owner: 'message_send_as_owner with file_path',
   guide_topics: 'guide_read without a topic',
   catalog_describe: 'catalog_list with the exact tool name as name',
   project_create: 'group_folder_add with the existing group and an owned device',
+  project_list: 'group_folder_list with the group',
+  project_get: 'group_folder_list with the group',
+  group_folder_get: 'group_folder_list with the group',
+  project_add_folder: 'group_folder_add',
+  project_add_device: 'group_folder_add with device',
+  group_device_add: 'group_folder_add with device',
+  project_remove_folder: 'group_folder_remove',
+  project_remove_device: 'group_folder_remove with device',
+  group_device_remove: 'group_folder_remove with device',
+  project_restore_device: 'group_folder_add with device',
+  group_device_restore: 'group_folder_add with device',
   workspace__create: 'file_put with file_path (a file you wrote on this computer; its name is its format)',
 }
 
 /** The refusal for a retired name, or null. */
-export function retiredToolRefusal(name: string): string | null {
+function retiredToolRefusal(name: string): string | null {
   const now = RETIRED_TOOLS[name]
   return now ? `${name} was retired: use ${now}` : null
 }
-
-/** The coordinator's core tools replace occasional contact/group creation within the same budget. */
-export const GUGU_ASSISTANT_LISTED_TOOLS: ReadonlySet<string> = new Set([
-  ...[...GUGU_LISTED_TOOLS].filter(name => name !== 'device_call'),
-  'activity_list', 'activity_context', 'session_stop',
-])
 
 type Extra = RequestHandlerExtra<ServerRequest, ServerNotification>
 
@@ -86,17 +90,17 @@ export interface CatalogTool {
  * skips what cannot hold it, so a lookup never waits on a program that does not give the name (10-19: every catalog call
  * waited on one App's program that never started).
  */
-export type CatalogSource = (name?: string) => CatalogTool[] | Promise<CatalogTool[]>
+type CatalogSource = (name?: string) => CatalogTool[] | Promise<CatalogTool[]>
 /** The Agent Skills of the Apps whose tools the catalog holds (#6387): listed with them, so an App installed after the session opened brings its skill the way it brings its tools. */
-export type CatalogSkills = () => ExtensionSkill[] | Promise<ExtensionSkill[]>
+type CatalogSkills = () => ExtensionSkill[] | Promise<ExtensionSkill[]>
 /** #6634 问题 16 What the catalog leaves out right now and why, one line each; read after the source, when a name is missing. */
-export type CatalogLeftOut = () => string[] | Promise<string[]>
+type CatalogLeftOut = () => string[] | Promise<string[]>
 
 /**
  * 这台 server 上注册了、但没列出来的工具。执行走它注册时的那个回调、先过它注册时的 schema ——
  * 与 SDK 处理原生 tools/call 是同一段代码,grant、toolScope、分叉拒绝也就是同一套。
  */
-export function unlistedTools(server: McpServer, listedTools = GUGU_LISTED_TOOLS): CatalogTool[] {
+function unlistedTools(server: McpServer, listedTools = GUGU_LISTED_TOOLS): CatalogTool[] {
   const registered = (server as unknown as { _registeredTools: Record<string, RegisteredTool> })._registeredTools
   return Object.entries(registered)
     .filter(([name, tool]) => !listedTools.has(name) && tool.enabled)
@@ -158,7 +162,7 @@ const toolArgsSchema = z.preprocess(
 
 const CATALOG_DESCRIPTIONS = {
   // Both halves of what the catalog holds (D-04 咕咕's less-used tools, D-02 / D-10 the installed Apps'): see product-platform-prompt.ts.
-  catalog_list: 'Tools not in your tool list — acting for your owner (as_owner sends, their friends, invitations), topics, groups, projects, schedules, installed Apps\' — one line each: call signature (? = optional) and what it does; an exact tool name as name gives its full definition. A skill line names a SKILL.md to read when your task matches.',
+  catalog_list: 'Tools not in your tool list — acting for your owner (as_owner sends, their friends, invitations), topics, groups, schedules, installed Apps\' — one line each: call signature (? = optional) and what it does; an exact tool name as name gives its full definition. A skill line names a SKILL.md to read when your task matches.',
   catalog_call: 'Run a catalog_list tool by name, with the same checks and results as a listed one; wrong arguments come back with its definition.',
 } as const
 
@@ -194,8 +198,10 @@ const callOf = (name: string, schema: Tool['inputSchema']): string => {
 
 export function registerGuguCatalogTools(server: McpServer, source: CatalogSource, leftOut?: CatalogLeftOut, skills?: CatalogSkills, listedTools = GUGU_LISTED_TOOLS): void {
   for (const [name, description] of Object.entries(CATALOG_DESCRIPTIONS)) assertMcpToolDescriptionWithinBudget(name, description)
+  const lookup = async (name: string) =>
+    unlistedTools(server, listedTools).find((tool) => tool.name === name) ?? (await source(name)).find((tool) => tool.name === name)
   const find = async (name: string): Promise<CatalogTool> => {
-    const entry = unlistedTools(server, listedTools).find((tool) => tool.name === name) ?? (await source(name)).find((tool) => tool.name === name)
+    const entry = await lookup(name)
     // #6634 问题 14 W-21: Claude, having installed through catalog_call, sent catalog_list and catalog_call through it too.
     const own = (server as unknown as { _registeredTools: Record<string, RegisteredTool> })._registeredTools[name]
     if (!entry && listedTools.has(name) && own?.enabled !== false) throw new Error(`${name} is one of your own tools, not a catalog entry: call it directly`)
@@ -217,32 +223,30 @@ export function registerGuguCatalogTools(server: McpServer, source: CatalogSourc
       // An exact catalog tool name gives that tool's full definition: what to pass, without another round trip. Asked
       // before any listing, and of the one source holding the name, so an App that never answers holds nothing else up.
       const wanted = args.name?.trim()
-      if (wanted && !isProjectMountAlias(wanted) && /^[\w-]+$/.test(wanted)) {
-        const exact = unlistedTools(server, listedTools).find((tool) => tool.name === wanted)
-          ?? (await source(wanted)).find((tool) => tool.name === wanted)
+      if (wanted && /^[\w-]+$/.test(wanted)) {
+        const exact = await lookup(wanted)
         if (exact) return text({ name: exact.name, description: exact.description, inputSchema: exact.inputSchema, ...(exact.annotations ? { annotations: exact.annotations } : {}) })
         const retired = retiredToolRefusal(wanted)
         if (retired) throw new Error(retired)
       }
       // A row is `{ call, about }`: `call` already starts with the name (上下文工程第一批 P6 dropped the `name` copy, −11% per listing).
       // A name search also finds the tools already in the session's own list: an agent that looked an App up by name, got nothing and hand-wrote its files (小修汇总 3).
-      const searched = Boolean(args.name?.trim())
+      const searched = Boolean(wanted)
       // An App's skill comes before the tools: what to read before calling them (an App given after the session opened).
       const skillEntries = (skills ? await skills() : []).map((skill) => ({
         row: { skill: skill.name, app: skill.extensionId, about: firstSentence(skill.description), read: join(skill.dir, 'SKILL.md') },
         text: `${skill.name} ${skill.extensionId} ${skill.description}`,
       }))
-      const toolEntries = [...unlistedTools(server, listedTools), ...await source()].filter((tool) => !isProjectMountAlias(tool.name) && (searched || tool.listed !== false)).map((tool) => ({
+      const visible = [...unlistedTools(server, listedTools), ...await source()]
+        .filter(tool => searched || tool.listed !== false)
+      // …and so do 咕咕's own listed tools (#7317).
+      const own = searched ? ownListedTools(server, listedTools).map(tool => ({ ...tool, listed: false })) : []
+      const toolEntries = [...visible, ...own].map((tool) => ({
         row: { call: callOf(tool.name, tool.inputSchema), about: firstSentence(tool.description), ...(tool.listed === false ? { native: true } : {}) },
         text: `${tool.name} ${tool.description}`,
       }))
-      // …and so do 咕咕's own listed tools (#7317).
-      const ownEntries = (searched ? ownListedTools(server, listedTools) : []).map((tool) => ({
-        row: { call: callOf(tool.name, tool.inputSchema), about: firstSentence(tool.description), native: true as const },
-        text: `${tool.name} ${tool.description}`,
-      }))
       type Row = (typeof skillEntries)[number]['row'] | (typeof toolEntries)[number]['row']
-      const rows = bestKeywordMatches<Row>([...skillEntries, ...toolEntries, ...ownEntries], args.name)
+      const rows = bestKeywordMatches<Row>([...skillEntries, ...toolEntries], args.name)
       return text(windowList(rows, { ...args, name: undefined }, { namesOf: () => [], catalog: true }))
     },
   )

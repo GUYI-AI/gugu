@@ -87,7 +87,7 @@ export interface PhoneCatalogContext {
 
 // ── 时间 ─────────────────────────────────────────────────────────────────────
 
-export { localIso, utcOffsetOf } from './phoneTime'
+export { localIso } from './phoneTime'
 
 /** 全天日程在系统日历里存的是 UTC 零点:日期按 UTC 读。 */
 const utcDate = (ms: number) => {
@@ -660,12 +660,12 @@ export function phoneActionByName(name: string): PhoneActionDefinition | undefin
   return PHONE_ACTIONS.find((action) => action.name === name)
 }
 
-export function actionsOfGroup(group: PhoneActionGroup): PhoneActionDefinition[] {
+function actionsOfGroup(group: PhoneActionGroup): PhoneActionDefinition[] {
   return PHONE_ACTIONS.filter((action) => action.group === group)
 }
 
 /** 每组要这台手机给的那几样(设置页一行一样,「去授权」)。 */
-export function requirementsOfGroup(group: PhoneActionGroup): PhoneRequirement[] {
+function requirementsOfGroup(group: PhoneActionGroup): PhoneRequirement[] {
   return [...new Set(actionsOfGroup(group).map((action) => action.requires))]
 }
 
@@ -749,7 +749,7 @@ export function requirementMet(
 
 export type PhoneGroupGrants = Record<PhoneActionGroup, boolean>
 
-export function catalogContext(now: Date = new Date()): PhoneCatalogContext {
+function catalogContext(now: Date = new Date()): PhoneCatalogContext {
   return { timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'unknown', utcOffset: utcOffsetOf(now) }
 }
 

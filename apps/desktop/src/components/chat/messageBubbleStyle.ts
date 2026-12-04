@@ -21,7 +21,8 @@ export function buildBubbleStyle(
   return {
     position: 'relative', // 右下角的时间(BubbleTime inline)钉在气泡自己身上
     width: 'fit-content',
-    maxWidth: '100cqw',
+    // 桌面上同一行里给按钮条留着一格(MessageActionBar.tsx @@@message-actions),气泡最宽让出它,窄窗口里也不被压扁。
+    maxWidth: 'calc(100cqw - var(--gg-msg-actions-w, 0px))',
     minWidth: '44px',
     // 手机 8×16(v7.12「间距只用 4/8/16/24」,owner 10-26);桌面不动。
     padding: `8px ${compactMobile ? layout.bubblePadX.phone : layout.bubblePadX.desktop}px`,

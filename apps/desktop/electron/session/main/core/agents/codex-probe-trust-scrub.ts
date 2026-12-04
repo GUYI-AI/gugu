@@ -22,7 +22,7 @@ import { requireNativeHome } from '@gugu/session-plugins/agents';
 
 const PROBE_DIR_NAME = /^gugu-model-probe-codex-[A-Za-z0-9]{6}$/;
 const TABLE_HEADER = /^[ \t]*\[/;
-const PROJECT_HEADER = /^[ \t]*\[projects\.(?:"((?:[^"\\]|\\.)*)"|'([^']*)')\][ \t]*(?:#.*)?\r?\n?$/;
+const PROJECT_HEADER = /^[ \t]*\[projects\.("(?:[^"\\]|\\.)*"|'[^']*')\][ \t]*(?:#.*)?\r?\n?$/;
 const TRUSTED_LINE = /^[ \t]*trust_level[ \t]*=[ \t]*(?:"trusted"|'trusted')[ \t]*(?:#.*)?\r?\n?$/;
 const BLANK = /^[ \t]*\r?\n?$/;
 
@@ -32,7 +32,7 @@ function isGuguProbePath(path: string): boolean {
 }
 
 /** 纯函数:返回摘完之后的文本与摘掉的条数。没有可摘的 ⇒ 原文原样返回。 */
-export function stripGuguProbeTrustEntries(text: string): { text: string; removed: number } {
+function stripGuguProbeTrustEntries(text: string): { text: string; removed: number } {
   const lines = text.match(/[^\n]*\n|[^\n]+$/g) ?? [];
   const out: string[] = [];
   let removed = 0;
@@ -40,8 +40,7 @@ export function stripGuguProbeTrustEntries(text: string): { text: string; remove
   while (index < lines.length) {
     const line = lines[index]!;
     const header = PROJECT_HEADER.exec(line);
-    const path = header ? (header[1] ?? header[2] ?? '') : '';
-    if (!header || !isGuguProbePath(path)) {
+    if (!header || !isGuguProbePath(header[1].slice(1, -1))) {
       out.push(line);
       index += 1;
       continue;

@@ -22,7 +22,7 @@ const DSH_VERSION_LINE = /^v?\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?\s*$/;
  * DeepSeek Harness —— DeepSeek 官方的开源 agent(MIT,github.com/deepseek-ai/deepseek-harness)。
  * 咕咕只接它的标准 ACP v1 profile(`dsh --profile acp`),不接 Web UI / TUI。调研与实测在 2026-11-05(gpu)。
  */
-export const plugin = definePlugin(
+const plugin = definePlugin(
   {
     id: 'dsh',
     name: 'DeepSeek Harness',
@@ -135,7 +135,7 @@ export const provider = registerPluginBehavior(plugin, {
  * each model-catalog probe as an untitled session. The probe's `--patch` moves both stores into the probe's scratch
  * directory. Measured on 0.2.1-rc.5 and 0.2.2-rc.3 (2026-11-16): `$DSH_HOME` gets no session, `session/new` still answers.
  */
-export function dshCatalogProbeOverlay(scratchDir: string) {
+function dshCatalogProbeOverlay(scratchDir: string) {
   const path = join(scratchDir, 'gugu-probe-patch.json');
   const rows = [
     { id: 'session-persistence-jsonl', config: { root: join(scratchDir, 'sessions') } },

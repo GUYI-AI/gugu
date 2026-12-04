@@ -21,27 +21,35 @@ function delay(ms, signal) {
     signal?.addEventListener('abort', abort, { once: true })
   })
 }
-/** Time updates progress; only a native exit waiting on the backfill lease starts another process. */
-export async function retryCodexPreparation(start, { stop = async () => {}, onProgress = () => {}, signal, wait = delay, retryDelayMs = 5_000 } = {}) {
+/** Account discovery retries its read in place; only a backfill exit restarts the native process. */
+export async function retryCodexPreparation(start, { stop = async () => {}, onProgress = () => {}, signal, wait = delay, retryDelayMs = 5_000, retryAccountRouting = false, random = Math.random } = {}) {
   const startedAt = Date.now()
   let phase = 'preparing'
-  for (let attempt = 1; ; attempt++) {
-    signal?.throwIfAborted()
-    const publish = () => onProgress({ phase, startedAt, attempt })
-    publish()
-    const progress = setTimeout(publish, CODEX_INITIALIZE_PROGRESS_MS)
-    progress.unref?.()
-    try {
-      const result = await start()
-      onProgress(null)
-      return result
-    } catch (error) {
-      clearTimeout(progress)
-      if (signal?.aborted || !codexBackfillWaiting(error)) throw error
-      await stop()
-      phase = 'history'
+  let routingDelayMs = 1_000
+  try {
+    for (let attempt = 1; ; attempt++) {
+      signal?.throwIfAborted()
+      const publish = () => onProgress({ phase, startedAt, attempt })
       publish()
-      await wait(retryDelayMs, signal)
-    } finally { clearTimeout(progress) }
-  }
+      const progress = setTimeout(publish, CODEX_INITIALIZE_PROGRESS_MS)
+      progress.unref?.()
+      try {
+        const result = await start()
+        signal?.throwIfAborted()
+        return result
+      } catch (error) {
+        clearTimeout(progress)
+        if (signal?.aborted) throw signal.reason ?? error
+        const routing = retryAccountRouting && error?.code === -32603 && error?.message === 'workspace routing discovery timed out'
+        const backfill = !retryAccountRouting && codexBackfillWaiting(error)
+        if (!routing && !backfill) throw error
+        if (backfill) await stop()
+        phase = routing ? 'preparing' : 'history'
+        publish()
+        const waitMs = routing ? Math.min(10_000, routingDelayMs * (1 + random() * 0.25)) : retryDelayMs
+        if (routing) routingDelayMs = Math.min(10_000, routingDelayMs * 2)
+        await wait(waitMs, signal)
+      } finally { clearTimeout(progress) }
+    }
+  } finally { onProgress(null) }
 }

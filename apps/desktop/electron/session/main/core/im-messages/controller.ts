@@ -1,5 +1,5 @@
 import { createRPCController } from '@shared/lib/ipc/rpc'
-import type { ImMessageBatch, ImMessagePage } from '@shared/core/im-messages'
+import type { ImMessageBatch, ImMessagePage, MessageKey } from '@shared/core/im-messages'
 import { sqlite } from '@main/db/client'
 import { createImMessageStore } from './store'
 
@@ -8,12 +8,12 @@ const localStore = () => store ??= createImMessageStore(sqlite)
 
 export const imMessagesController = createRPCController({
   ingest: (accountId: string, batch: ImMessageBatch) => localStore().ingest(accountId, batch),
+  hiddenIds: (accountId: string, messages: readonly MessageKey[]) => localStore().hiddenIds(accountId, messages),
   windows: (accountId: string, chatIds: string[], limit: number) => localStore().windows(accountId, chatIds, limit),
   page: (accountId: string, options: ImMessagePage) => localStore().page(accountId, options),
   throughRevision: (accountId: string) => localStore().throughRevision(accountId),
+  coverage: (accountId: string, chatId: string) => localStore().coverage(accountId, chatId),
   clearAccount: (accountId: string) => localStore().clearAccount(accountId),
-  search: (accountId: string, chatId: string, query: string, limit: number, fromUserId?: string) =>
-    localStore().search(accountId, chatId, query, limit, fromUserId),
 })
 
 /** Imported only by the native trusted-deleted receiver. The RPC namespace

@@ -10,6 +10,7 @@ import type {
   SessionMaterializationContext,
 } from '@gugu/session-core/agents/plugins';
 import { sessionPromptText, sessionRunHome } from '../../helpers/session-bundle';
+import { definedEnv, dropRemoteMcpAuthorizationEnv } from '../../helpers/session-bundle-env';
 import { sessionMcpProtocolServers } from '../../helpers/session-mcp';
 import { resolveDeclaredPermissionMode } from '@gugu/session-core/acp';
 import { join } from 'node:path';
@@ -57,6 +58,7 @@ const DISABLED_ROWS = ['session-log-deepseek', 'plugin-package-inventory-deepsee
 
 export const dshSessionBundleDescriptor = {
   injectionMode: 'runtime',
+  skills: { configRoot: ['skills'], project: [], evidence: 'Listed by the new-task skill picker as <native home>/skills since GUYI-AI/gugu#2778; the vendor location is not re-verified.' },
   nativeHome: {
     envVar: 'DSH_HOME',
     userPath: '.dsh',
@@ -140,7 +142,8 @@ function platformRows(bundle: SessionCapabilityBundle): Record<string, unknown>[
         // 没有这一格:2026-11-05 中转实测 GLM 5.3 Flash 拒收(「限制数值范围[1,131072]」),DeepSeek 两档收。
         // 取 Claude Code 在同一个中转上默认发的 32000,所有可切模型都收。
         maxTokens: PLATFORM_MAX_TOKENS,
-        models: choices.map(dshCatalogRow),
+        models: choices.map(entry => dshCatalogRow(entry.id === selected && model.contextWindow
+          ? { ...entry, contextWindow: model.contextWindow } : entry)),
       },
     },
     { id: 'acp', config: { provider: DSH_PROVIDER, model: selected } },
@@ -154,9 +157,7 @@ export function materializeDshSessionBundle(
   if (ctx.surface !== 'acp') {
     throw new Error(`DeepSeek Harness session adapter does not support surface '${ctx.surface}'`);
   }
-  const env = Object.fromEntries(
-    Object.entries(bundle.env).filter((entry): entry is [string, string] => entry[1] !== undefined)
-  );
+  const env = definedEnv(bundle.env);
   // 所选之档这一家没有(plan)⇒ 落到不比它更松的最近一档,一档都落不到就抛 —— 与注册表收档同一个判据。
   const wanted = bundle.autonomy?.permissionMode;
   const tier = wanted ? resolveDeclaredPermissionMode(wanted, DSH_PERMISSION_MODES) : undefined;
@@ -181,9 +182,7 @@ export function materializeDshSessionBundle(
 
   const prompt = sessionPromptText(bundle.promptBlocks);
   // 令牌随 ACP 条目的 header 走,不再留在适配器进程环境里。
-  for (const server of bundle.mcpServers) {
-    if (server.transport !== 'stdio' && server.authorizationEnv) delete env[server.authorizationEnv];
-  }
+  dropRemoteMcpAuthorizationEnv(env, bundle.mcpServers);
   const loaded = { status: 'loaded' as const };
   return {
     // 传**路径**不传内联:进程表人人可读。JSON 是 YAML 的子集,dsh 的 patch 加载器照收。

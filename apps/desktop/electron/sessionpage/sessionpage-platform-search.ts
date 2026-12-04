@@ -4,7 +4,7 @@ import { platformModelIdFromNativeOption } from '@gugu/session-core/acp/platform
 import type { SessionWebSearch } from '../mcp/gugu-web-search-tool'
 import { getSessions } from '../session/main/core/sessions/getSessions'
 import { claudePlatformSearchSession, credentialForRuntimeRequest } from './sessionpage-platform-model'
-import { withinCredentialDeadline } from './platform-credential-proxy'
+import { withinCredentialDeadline } from '../foundation/platform-credential/platform-credential-proxy'
 import { anySignal } from '@gugu/core/shared/anySignal'
 
 /** No retries: a search request is metered separately from inference. */

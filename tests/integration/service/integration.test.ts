@@ -19,7 +19,7 @@ import { contactsService } from '../../../apps/desktop/src/lib/contacts'
 import type { ChatKind } from '@gugu/core/shared/types/chat'
 import { activateDbEnv } from '../../../scripts/build/build-env-preflight.mts'
 
-const CHAT_KINDS: ChatKind[] = ['dm', 'group', 'ai']
+const CHAT_KINDS: ChatKind[] = ['dm', 'group']
 
 // @@@1170-P3a 产品登录改 OTP-only(authService.login 已删),但测试账号(admin:create-account 建)仍带
 // 密码,test setup 直接走 supabase.auth.signInWithPassword API(测试基建,非产品面)登入 ALICE/BOB。
@@ -64,7 +64,7 @@ beforeAll(async () => {
     )
   }
   aliceId = login.userId
-}, 30_000)
+})
 
 afterAll(async () => {
   try {
@@ -73,7 +73,7 @@ afterAll(async () => {
     await supabase.auth.signOut()
     publishRendererSession('SIGNED_OUT', null)
   }
-}, 15_000)
+})
 
 // ── Auth Service ───────────────────────────────────────────────────────────
 
@@ -133,7 +133,7 @@ describe('Chat Service', () => {
       expect(chat.id, 'chat.id is missing').toBeTruthy()
       expect(chat.kind, 'chat.kind is missing').toBeTruthy()
       expect(CHAT_KINDS, `unexpected chat.kind: ${chat.kind}`).toContain(chat.kind)
-      expect(typeof chat.unread_count, 'chat.unread_count should be a number').toBe('number')
+      expect(typeof chat.calls, 'chat.calls should be a number').toBe('number')
     }
   })
 
@@ -183,7 +183,7 @@ describe('Chat Service', () => {
     expect(snapshot.agents.some((item) => item.id === agent.id), 'agent should be removed from group').toBe(false)
 
     await chatService.archiveChat(chatId)
-  }, 30_000)
+  })
 
   it('creates a group with one invited agent member through the service path', async () => {
     const agentName = `E2E Single Member Agent ${TS}`
@@ -201,7 +201,7 @@ describe('Chat Service', () => {
     expect(snapshot.agents.some((item) => item.id === agent.id), 'agent should join one-invited-member group').toBe(true)
 
     await chatService.archiveChat(chatId)
-  }, 30_000)
+  })
 })
 
 // ── Contacts Service ───────────────────────────────────────────────────────

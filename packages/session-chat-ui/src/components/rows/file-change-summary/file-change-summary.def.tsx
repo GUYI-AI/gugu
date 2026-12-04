@@ -9,14 +9,14 @@ import { basename } from '@session-chat/lib/path'
 import type { FileChangeSummaryItem } from '@session-chat/model'
 import { fileChangePatches } from '@session-chat/state/file-change-summary'
 import { openedOutputLook } from '@session-chat/state/opened-outputs'
-import { OPENED_OUTPUT_ROW_H, outputControlWidth, OutputRowEnd } from '../opened-output/opened-output.def'
-import { chevron, detail, nameRow, text, tile } from '../opened-output/opened-output.css'
+import { FILE_CHANGE_ROW_HEIGHT, outputControlWidth, OutputRowEnd } from './file-change-controls'
+import { chevron, detail, nameRow, text, tile } from './file-change-summary.css'
 import { readableLabel, rowTranslator } from '../readable-label'
 import { conversationColumnWidth } from '../message/metrics'
 import * as css from './file-change-summary.css'
 
 /**
- * 一轮改完之后的「已编辑」卡(owner 11-06 选的方案 A):每个文件就是一行附件卡(opened-output)的样子 ——
+ * 一轮改完之后的「已编辑」卡(owner 11-06 选的方案 A):每个文件是一行 ——
  * 类型色图标格、文件名、「已编辑 · +3 −0 · …/所在两层」、行尾打开方式。桌面点整行在对话旁看该轮改动。
  * 完整路径在悬停提示里;卡上只给最后两层文件夹。
  *
@@ -33,7 +33,7 @@ const isSingle = (item: FileChangeSummaryItem) => item.files.length === 1
 type File = FileChangeSummaryItem['files'][number]
 
 /** The folder a file sits in, as its last two levels: 「…/task-home/notes」; the whole path is the row's tooltip. */
-export function lastTwoFolders(path: string): string {
+function lastTwoFolders(path: string): string {
   const parts = path.split(/[\\/]/).filter(Boolean).slice(0, -1)
   return parts.length > 2 ? `…/${parts.slice(-2).join('/')}` : parts.join('/')
 }
@@ -53,7 +53,7 @@ function fileLayout(file: File, ctx: MeasureCtx) {
   const name = readableLabel(basename(file.path), ctx, textWidth(file, ctx), 14, 20, 500)
   const detailText = [rowTranslator(ctx)('transcript.edited'), statsText(file), lastTwoFolders(file.path)].filter(Boolean).join(rowTranslator(ctx)('metadata.separator'))
   const description = readableLabel(detailText, ctx, textWidth(file, ctx), 12, 18)
-  return { name, description, rowHeight: Math.max(OPENED_OUTPUT_ROW_H, name.height + description.height + 24) }
+  return { name, description, rowHeight: Math.max(FILE_CHANGE_ROW_HEIGHT, name.height + description.height + 24) }
 }
 function height(item: FileChangeSummaryItem, ctx: MeasureCtx): number {
   const rows = isSingle(item) || ctx.expanded(item.id) ? item.files.reduce((sum, file) => sum + fileLayout(file, ctx).rowHeight, 0) : 0

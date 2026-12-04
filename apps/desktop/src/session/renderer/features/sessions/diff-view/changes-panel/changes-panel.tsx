@@ -21,7 +21,7 @@ const SECTION_MIN_PX = 150;
 const SECTIONS = ['unstaged', 'staged', 'pullRequests'] as const;
 
 /** A folded section takes its header, the open ones share the rest evenly; with all folded the rest is the spacer's. */
-export function sectionShares(expanded: ExpandedSections, span: number): number[] {
+function sectionShares(expanded: ExpandedSections, span: number): number[] {
   const header = span > 0 ? (SECTION_HEADER_PX / span) * 100 : 0;
   const open = SECTIONS.filter((key) => expanded[key]).length;
   const rest = 100 - header * (SECTIONS.length - open);
@@ -104,7 +104,7 @@ const ChangesPanelState = observer(function ChangesPanelState() {
   }
   return (
     <div className="flex h-full items-center justify-center">
-      <LoadingIndicator ariaLabel={translate('task.loading')} label={translate('task.loading')} />
+      <LoadingIndicator ariaLabel={translate('session.loading')} label={translate('session.loading')} />
     </div>
   );
 });

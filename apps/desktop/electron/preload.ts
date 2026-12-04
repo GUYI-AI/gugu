@@ -11,9 +11,9 @@ import {
   rendererCommandReadyChannel,
   rendererCommandResultChannel,
   type RendererCommandDomain,
-} from '../src/lib/rendererCommandProtocol'
-import { UI_EVENTS } from '../src/lib/uiEvents'
-import { MAIN_UI_EVENTS } from '../src/lib/mainUiEvents'
+} from '../shared/renderer-command-protocol'
+import { UI_EVENTS } from '../shared/ui-events'
+import { MAIN_UI_EVENTS } from '../shared/main-ui-events'
 import { HOST_SYSTEM_LANGUAGES_CHANNEL } from '../shared/host-localization'
 import { FIRST_FRAME_CHANNEL, FIRST_FRAME_GLOBAL, type FirstFrameAnswer, type FirstFrameGlobal, type FirstFrameRequest } from '../shared/first-frame'
 import { documentStorage, removeStoredPreferences, storedPreferenceStrings } from '../shared/device-preferences'
@@ -116,6 +116,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
   collectFeedback: (context: unknown): Promise<unknown> => ipcRenderer.invoke('feedback:collect', context),
   getAgentCreationTools: (): Promise<unknown> => ipcRenderer.invoke('agent-creation-tools:list'),
   writeClipboardText: (value: string): Promise<boolean> => ipcRenderer.invoke('clipboard:write-text', value),
+  writeClipboardImage: (png: Uint8Array): Promise<boolean> => ipcRenderer.invoke('clipboard:write-image', png),
   showNotification: (payload: { title: string; body?: string; chatId?: string | null; silent?: boolean }): Promise<unknown> => {
     return ipcRenderer.invoke('notifications:show', payload)
   },

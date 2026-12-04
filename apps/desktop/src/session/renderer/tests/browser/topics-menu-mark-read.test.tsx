@@ -13,7 +13,7 @@ const markRead = vi.hoisted(() => vi.fn())
 vi.mock('@/hooks/useMarkChatsRead', () => ({ useMarkChatsRead: () => markRead }))
 const topics = vi.hoisted(() => ['new', 'old'].map((id) => ({
   id, kind: 'topic', source_chat_id: 'g', status: 'active', name: `Topic ${id}`, created_at: '2026-11-01T00:00:00Z',
-  last_message_at: '2026-11-01T00:00:00Z', last_message_preview: null, unread_count: 3, pinned_message_id: null, last_read_seq: 0, next_message_seq: 4,
+  last_message_at: '2026-11-01T00:00:00Z', last_message_preview: null, first_unread: { message_id: 'unread-1', seq: 1 }, calls: 3, first_call: null, pinned_message_id: null, last_read_seq: 0, next_message_seq: 4,
 })) as unknown as ChatItem[])
 vi.mock('@/components/chat/useGroupTopics', () => ({
   useGroupTopics: () => topics,

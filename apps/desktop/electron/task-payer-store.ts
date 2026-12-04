@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { atomicWriteText } from '@gugu/core'
 import { assertSameTeamFunding, TeamFundingError, type TeamTaskIdentity } from './team-model-funding'
 
-export interface TaskPayer {
+interface TaskPayer {
   version: 1
   taskId: string
   actorUserId: string

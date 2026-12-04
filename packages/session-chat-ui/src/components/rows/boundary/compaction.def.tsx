@@ -8,23 +8,18 @@
  * 「它读过我上面说的话」与「它只读过一段摘要」长得一模一样，用户没有任何依据判断
  * 该不该把上面的话再说一遍。合同原话：截断与失败都要留下**可诊断**的痕迹。
  *
- * # 为什么是独立的一行
+ * # 两种画法
  *
- * 与日界行（`day-separator`）同一套理由，那份文件里写全了：独立 row 的高度是自己的常量，
- * 邻居的 `measure()` 一个字都不用改；`scrollToItem` 的口径也不被偷偷改掉。
+ * 对话布局（`agentConversation`）里，压缩是这一轮过程里的**一步**（#2587，owner 2026-11-13：
+ * 「接续之前气泡段落」），`compactionStepUnitDef`：「已压缩上下文 · 64k → 6.5k」，展开是 agent
+ * 留下的那份摘要；在跑时「正在压缩上下文… 4s」。只有压缩的一轮就只有这一步，没有空的轮头
+ * （owner 2026-11-30 选 A）。失败的那次单独成一道界，带原因和「重试」（再发一次 `/compact`）。
+ * 经典布局照旧一道界（`compactionUnitDef`）。
  *
- * # 为什么不把摘要正文画出来
+ * # 数字
  *
- * 摘要是 agent 写给自己的工作笔记，动辄上千字，摊在正文里会把对话淹掉；而这一行要传达的
- * 只有一件事 —— **这里是一道界**。摘要本身没有丢：它落在这条回合的持久化记录里
- * （`TranscriptCompaction.summary`），要用时取得到。
- * 顺带一个结构上的好处：不画正文，`measure()` 就是常量，不必进 lane A。
- *
- * # 数字为什么挂在 title 上而不是画进标签
- *
- * `preTokens → postTokens` 是用户判断"丢了多少原文"的唯一依据，但把它铺进标签会让这条界线
- * 变成一行读物。折中：标签只说"这里是一道界"，把 trigger / token / 耗时 / 失败原因塞进
- * `title`，鼠标停一下就有。行高因此仍是常量 —— `measure()` 不必进 lane A。
+ * `preTokens → postTokens` 是用户判断"丢了多少原文"的唯一依据，拿到就写进那一步的标签；
+ * 拿不到（RFD 那条通道不给）就只写「已压缩上下文」。
  *
  * # 来源：认 `_meta`，不认文案
  *
@@ -33,13 +28,20 @@
  * `session-compaction` RFD 的 `compaction_update`（今天 claude 适配器与 codex 桥走这条）。
  * ❌ 别改成去匹配 `"Compact conversation"` 这类标题文案 —— 那是供应商的措辞，改一次就静默失灵。
  */
+import { Show, createEffect, createMemo, createSignal, onCleanup } from 'solid-js';
 import type { MeasureCtx } from '@session-chat/core/define';
 import { readableLabel, rowTranslator } from '../readable-label';
 import { defineUnit } from '@session-chat/core/units';
-import { useChatTranslator } from '@session-chat/localization';
+import { useChatTranslator, type ChatTranslator } from '@session-chat/localization';
 import type { TranscriptCompaction } from '@gugu/session-core/acp';
 import { formatTokenCount } from '@gugu/session-shared/format';
-import { boundaryLabel, boundaryRow, boundaryRule } from './boundary.css';
+import { formatElapsed } from '@session-chat/lib/format-elapsed';
+import { useCommands } from '@session-chat/components/contexts/CommandsContext';
+import { useViewShown } from '@session-chat/view-visibility';
+import { CollapseHeader } from '@session-chat/components/primitives/CollapseHeader';
+import { ConversationTextBody, conversationNarrationHeight, conversationTextKey } from '../message/ConversationNarration';
+import { boundaryAction, boundaryLabel, boundaryRow, boundaryRule } from './boundary.css';
+import * as stepStyles from '../conversation-step/conversation-step.css';
 
 /**
  * 行高（px）。与日界行同一个解剖：发丝线居中，标签 16px 行高上下各留 4px。
@@ -47,28 +49,39 @@ import { boundaryLabel, boundaryRow, boundaryRule } from './boundary.css';
  * ⚠️ 改这个值必须同时改 `boundary.css.ts` 里标签的 `line-height`，
  * 否则标签会被行根静静裁掉而高度契约仍然吻合。
  */
-export const COMPACTION_ROW_H = 24;
+const COMPACTION_ROW_H = 24;
 
 /** 75888 → `76k`。压缩前后动辄几万,原样铺出来读不出量级差;千/兆的进位判据与消息区其它地方同一份。 */
-export function formatTokens(n: number): string {
+function formatTokens(n: number): string {
   return formatTokenCount(n);
 }
 
-function compactionLabel(data: TranscriptCompaction, translate: import('@session-chat/localization').ChatTranslator): string {
-      switch (data.status) {
-        case 'in_progress':
-          return translate('transcript.compacting');
-        case 'failed':
-          return translate('transcript.compactionFailed');
-        default:
-          // #3005 Claude Code's own wording for the same event, so the row reads the same as in its terminal.
-          return translate(data.trigger === 'idle' ? 'transcript.compactedWhileIdle' : 'transcript.compacted');
-      }
-    }
+/** The step's words. `elapsed` only while it runs. */
+function compactionStepLabel(data: TranscriptCompaction, translate: ChatTranslator, elapsed?: string | null): string {
+  if (data.status === 'in_progress') return elapsed ? `${translate('transcript.compacting')} ${elapsed}` : translate('transcript.compacting');
+  const label = translate(data.trigger === 'idle' ? 'transcript.compactedWhileIdleStep' : 'transcript.compactedStep');
+  return data.preTokens !== undefined && data.postTokens !== undefined
+    ? translate('transcript.compactionTokens', { label, before: formatTokens(data.preTokens), after: formatTokens(data.postTokens) })
+    : label;
+}
+
+function compactionLabel(data: TranscriptCompaction, translate: ChatTranslator): string {
+  switch (data.status) {
+    case 'in_progress':
+      return translate('transcript.compacting');
+    case 'failed':
+      // The harness's reason stays in the title (`detail`): user copy never splices a raw failure (user-copy-leak check).
+      return translate('transcript.compactionFailed');
+    default:
+      // #3005 Claude Code's own wording for the same event, so the row reads the same as in its terminal.
+      return translate(data.trigger === 'idle' ? 'transcript.compactedWhileIdle' : 'transcript.compacted');
+  }
+}
 
 function boundaryLayout(data: TranscriptCompaction, ctx: MeasureCtx) {
-  const actions = 0;
-  return readableLabel(compactionLabel(data, rowTranslator(ctx)), ctx, ctx.width - 20 - actions, 12, 18);
+  const translate = rowTranslator(ctx);
+  const actions = data.status === 'failed' ? readableLabel(translate('transcript.compactionRetry'), ctx).width + 10 : 0;
+  return readableLabel(compactionLabel(data, translate), ctx, ctx.width - 20 - actions, 12, 18);
 }
 
 export const compactionUnitDef = defineUnit<TranscriptCompaction, { rowH: number }>({
@@ -81,6 +94,7 @@ export const compactionUnitDef = defineUnit<TranscriptCompaction, { rowH: number
 
   Render(props) {
     const translate = useChatTranslator();
+    const commands = useCommands();
     const layout = () => boundaryLayout(props.data, props.ctx.measureCtx!());
     const label = () => compactionLabel(props.data, translate);
 
@@ -113,8 +127,44 @@ export const compactionUnitDef = defineUnit<TranscriptCompaction, { rowH: number
         <span data-slot="compaction-label" class={boundaryLabel} style={{ 'flex-shrink': 0, width: `${Math.min(layout().width, props.ctx.measureCtx!().width - 20)}px` }}>
           {layout().text}
         </span>
+        <Show when={props.data.status === 'failed'}>
+          <button type="button" data-slot="compaction-retry" class={boundaryAction} onClick={() => commands().onRetryCompaction?.()}>
+            {translate('transcript.compactionRetry')}
+          </button>
+        </Show>
         <span data-slot="compaction-rule" aria-hidden="true" class={boundaryRule} />
       </div>
     );
+  },
+});
+
+const summaryOf = (data: TranscriptCompaction) => ({ kind: 'message' as const, id: data.id, role: 'assistant' as const, text: data.summary });
+const hasSummary = (data: TranscriptCompaction) => data.status === 'completed' && !!data.summary.trim();
+
+/** A compaction as a step of the turn's process (conversation layout): its label, and the summary it leaves behind. */
+export const compactionStepUnitDef = defineUnit<TranscriptCompaction, Record<string, never>>({
+  kind: 'compaction-step', margin: { top: 0, bottom: 0 }, vars: {},
+  measure: (data, ctx) => conversationNarrationHeight(summaryOf(data), ctx, hasSummary(data)),
+  Render(props) {
+    const translate = useChatTranslator();
+    const commands = useCommands();
+    const clock = () => commands().conversationClock?.() ?? Date.now();
+    const [now, setNow] = createSignal(clock());
+    // Off screen the clock stops; shown again it reads the time once and goes on (the hidden-surface contract).
+    const shown = useViewShown();
+    const ticking = createMemo(() => props.data.status === 'in_progress' && shown());
+    createEffect(() => {
+      if (!ticking()) return;
+      setNow(clock());
+      const timer = setInterval(() => setNow(clock()), 1000);
+      onCleanup(() => clearInterval(timer));
+    });
+    const label = () => compactionStepLabel(props.data, translate, formatElapsed(now() - props.data.startedAt));
+    const expanded = () => props.ctx.viewState.isCollapsed(conversationTextKey(props.data.id));
+    return <div class={stepStyles.row} data-slot="compaction-step" data-status={props.data.status}>
+      <CollapseHeader id={conversationTextKey(props.data.id)} anchorId={props.data.id} height={32} wrap labelSize={12} labelLineHeight={18}
+        collapsible={hasSummary(props.data)} expanded={expanded()} active={props.data.status === 'in_progress'}>{label()}</CollapseHeader>
+      <ConversationTextBody data={summaryOf(props.data)} ctx={props.ctx} canExpand={hasSummary(props.data)} />
+    </div>;
   },
 });

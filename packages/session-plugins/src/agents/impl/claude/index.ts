@@ -150,12 +150,15 @@ export const plugin = definePlugin(
     acp: {
       kind: 'supported',
       liveSettings: {
+        // The bridge's ids (session-model.ts MODEL_CONFIG_ID, session-mode.ts MODE_CONFIG_ID): a setup request
+        // carries the initial values under them, before the session has reported its options.
         model: {
           channel: 'acp-config-option',
           ack: 'ack-read-back',
           busy: 'queue-next-turn',
           reloadRequired: false,
           recovery: 'none',
+          configId: 'model',
         },
         permission: {
           channel: 'acp-config-option',
@@ -164,6 +167,7 @@ export const plugin = definePlugin(
           reloadRequired: false,
           recovery: 'none',
           allowStartupDowngrade: true,
+          configId: 'mode',
         },
         effort: {
           channel: 'acp-config-option',
@@ -494,8 +498,4 @@ export const provider = registerPluginBehavior(plugin, {
   trust: buildClaudeTrustBehavior(),
 });
 
-export {
-  CLAUDE_GUGU_CAPABILITY_PACKAGE,
-  claudeSessionBundleDescriptor,
-  materializeClaudeSessionBundle,
-};
+export { CLAUDE_GUGU_CAPABILITY_PACKAGE };

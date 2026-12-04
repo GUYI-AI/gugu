@@ -1,5 +1,5 @@
-import { isAccountClosureV2ErrorCode } from './accountClosureV2'
-import type { AccountClosureV2ErrorCode, AccountClosureV2Confirmation, AccountClosureV2Native, AccountClosureV2Policy, AccountClosureV2Snapshot } from './accountClosureV2'
+import { isAccountClosureV2ErrorCode } from '../../shared/account-closure-v2'
+import type { AccountClosureV2ErrorCode, AccountClosureV2Confirmation, AccountClosureV2Native, AccountClosureV2Policy, AccountClosureV2Snapshot } from '../../shared/account-closure-v2'
 
 export type AccountClosureV2PolicyRead = { status: 'unread' } | { status: 'known'; value: AccountClosureV2Policy } | { status: 'failed'; code: string }
 export interface AccountClosureV2FlowState {
@@ -8,7 +8,7 @@ export interface AccountClosureV2FlowState {
   busy: boolean
   error: string | null
 }
-export interface AccountClosureV2FlowPorts {
+interface AccountClosureV2FlowPorts {
   native: AccountClosureV2Native
   /** Clear only this captured account's renderer auth/caches/subscriptions.
    * The integration must reject a current different account, never sign B out.
@@ -78,8 +78,7 @@ export function createAccountClosureV2Flow(ports: AccountClosureV2FlowPorts) {
     recover: () => run(async () => { accept(await ports.native.recover(operation().handle)) }),
     cancel: () => run(async () => {
       const current = operation()
-      // Maintainer-approved recovery: an unknown confirmation may be fenced
-      // by one explicit idempotent cancellation per click. Never retry it here.
+      // Recovery permits one explicit idempotent cancellation per click while confirmation is unresolved.
       if (['processing', 'deleted', 'local-complete', 'finalized'].includes(current.phase)
         || current.pendingEffect === 'confirm' && current.confirmCancellationBlocked) return fail('closure_recovery_required')
       accept(await ports.native.cancel(current.handle))

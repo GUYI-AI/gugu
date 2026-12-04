@@ -6,10 +6,8 @@ import { createRPCController } from '@shared/lib/ipc/rpc';
 import type { OpenInAppId } from '@shared/openInApps';
 import { resolveWorkspace } from '../projects/utils';
 import { appService } from './service';
-import { callAssistantApp } from './assistant-app';
 
 export const appController = createRPCController({
-  assistantAppCall: callAssistantApp,
   openExternal: async (url: string) => {
     try {
       await appService.openExternal(url);

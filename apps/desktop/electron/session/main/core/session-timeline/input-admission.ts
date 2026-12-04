@@ -1,46 +1,64 @@
 import { isDeepStrictEqual } from 'node:util';
-import type { SessionpageSessionSendRequest } from '@gugu/session-core/session-record/contract';
+import { upgradeStoredTurnFiles } from '@gugu/core/shared/ui/fileLinkLines';
 import type { TurnAnnotation, PromptAttachment } from '@gugu/session-core/acp/client';
+import type { SessionMessageDelivery } from '@shared/core/sessions/sessions';
 import { readAcceptedMessage } from '../sessions/sendMessage';
 import { runtimeForkInput } from '../sessions/session-life-forks';
-import { inspectCreationInputCustody, type CreationCustodyEvidence } from './creation-attachment-recovery';
+
+/**
+ * @@@legacy-shim - a client released before a turn's files were linked in its words sends them beside the words
+ * (`files`): they become the same file link lines a current client writes (`upgradeStoredTurnFiles`, as stored turns
+ * are read), so the turn shows its files and its agent reads them like any other. Remove with the other 0.3.15-era
+ * shims, once clients from before this change are under 5% of 14-day heartbeats.
+ */
+export function withLegacyTurnFiles(text: string, files: unknown): string {
+  return upgradeStoredTurnFiles({ text, files }).text;
+}
 
 export type InputAdmissionPayload = {
   conversationId: string;
   text: string;
   clientMessageId?: string;
-  files?: SessionpageSessionSendRequest['files'];
+  legacyFiles?: readonly unknown[];
   attachments?: PromptAttachment[];
   annotations?: TurnAnnotation[];
   steerIfBusy?: true;
 };
 
+/** Keep the original attachment identities for old receipts while passing the agent its full prompt. */
+export function sessionSendInput({ conversationId, text, clientMessageId, attachments, annotations, steerIfBusy, files }: InputAdmissionPayload & { files?: unknown }): InputAdmissionPayload {
+  return { conversationId, clientMessageId, attachments, annotations, steerIfBusy, text: withLegacyTurnFiles(text, files),
+    ...(Array.isArray(files) && files.length ? { legacyFiles: files } : {}) };
+}
+
 export function sameInput(a: InputAdmissionPayload, b: InputAdmissionPayload): boolean {
   return a.text.trim() === b.text.trim()
+    && isDeepStrictEqual(a.legacyFiles ?? [], b.legacyFiles ?? [])
     && a.steerIfBusy === b.steerIfBusy
-    && isDeepStrictEqual(a.files ?? [], b.files ?? [])
     && isDeepStrictEqual(a.attachments ?? [], b.attachments ?? [])
     && isDeepStrictEqual(a.annotations ?? [], b.annotations ?? []);
+}
+
+type ReceiptMetadata = { kind: string; delivery?: SessionMessageDelivery;
+  sourceInput?: Pick<InputAdmissionPayload, 'text' | 'attachments' | 'annotations'> };
+
+function matchReceipt(input: InputAdmissionPayload, text: string, delivery?: SessionMessageDelivery, source?: ReceiptMetadata['sourceInput']) {
+  const original = source ?? { text, attachments: delivery?.attachments, annotations: delivery?.annotations };
+  const storedFiles = 'files' in original ? original.files : delivery && 'files' in delivery ? delivery.files : undefined;
+  return sameInput(input, { ...input, ...original, text: withLegacyTurnFiles(original.text, storedFiles),
+    legacyFiles: Array.isArray(storedFiles) ? storedFiles : input.legacyFiles, steerIfBusy: delivery?.steerIfBusy }) ? 'accepted' : 'uncertain';
 }
 
 /** A lost ACK cannot undo custody. Check the original receipt before refusing a replay. */
 export function priorInputAdmission(input: InputAdmissionPayload): 'accepted' | 'uncertain' | null {
   if (!input.clientMessageId) return null;
   const fork = runtimeForkInput(input.conversationId, input.clientMessageId);
-  if (fork) return sameInput(input, { ...input, text: fork.message.text,
-    files: fork.message.delivery?.files, attachments: fork.message.delivery?.attachments, annotations: fork.message.delivery?.annotations, steerIfBusy: fork.message.delivery?.steerIfBusy }) ? 'accepted' : 'uncertain';
+  if (fork) return matchReceipt(input, fork.message.text, fork.message.delivery);
   const receipt = readAcceptedMessage(input.clientMessageId);
   if (!receipt) return null;
   if (receipt.sessionId !== input.conversationId || receipt.sender !== 'user') return 'uncertain';
-  const metadata = receipt.metadata ? JSON.parse(receipt.metadata) : null;
+  const metadata: ReceiptMetadata | null = receipt.metadata ? JSON.parse(receipt.metadata) : null;
   if (metadata?.kind !== 'ordinary-message' && metadata?.kind !== 'session-direct') return 'uncertain';
-  const original = metadata.sourceInput ?? { text: receipt.content, files: metadata.delivery?.files, attachments: metadata.delivery?.attachments, annotations: metadata.delivery?.annotations };
-  return sameInput(input, { ...input, ...original, steerIfBusy: metadata.delivery?.steerIfBusy }) ? 'accepted' : 'uncertain';
+  return matchReceipt(input, receipt.content, metadata.delivery, metadata.sourceInput);
 }
 
-/** Creation recovery must read durable ownership, not an in-memory fork or a caller reply. */
-export function readCreationInputCustody(input: InputAdmissionPayload): CreationCustodyEvidence {
-  if (!input.clientMessageId) return 'conflict';
-  try { return inspectCreationInputCustody(input, readAcceptedMessage(input.clientMessageId)); }
-  catch { return 'unavailable'; }
-}

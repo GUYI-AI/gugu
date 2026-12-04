@@ -8,8 +8,8 @@ import { promisify } from 'node:util'
 import { build } from 'esbuild'
 import JSZip from 'jszip'
 import { createHash } from 'node:crypto'
-import { prepareBundledNpm } from '../../../../apps/desktop/electron/bundled-npm/cache'
-import { parseBundleManifest } from '../../../../apps/desktop/electron/bundled-npm/format.cjs'
+import { prepareBundledNpm } from '../../../../apps/desktop/electron/foundation/bundled-npm/cache'
+import { parseBundleManifest } from '../../../../apps/desktop/electron/foundation/bundled-npm/format.cjs'
 
 const require = createRequire(import.meta.url)
 const { archivePackedNpm } = require('../../../../scripts/build/archive-packed-npm.cjs') as {
@@ -146,7 +146,7 @@ describe('offline npm archive', () => {
   test('concurrent independent processes publish and verify the same complete cache', async () => {
     const f = fixture()
     await archivePackedNpm({ appDir: f.app })
-    const source = path.resolve(__dirname, '../../../../apps/desktop/electron/bundled-npm/cache.ts')
+    const source = path.resolve(__dirname, '../../../../apps/desktop/electron/foundation/bundled-npm/cache.ts')
     const bundled = await build({
       stdin: {
         contents: `import {prepareBundledNpm} from ${JSON.stringify(source)}; prepareBundledNpm(process.argv[2], {GUGU_HOME:process.argv[3]}).then(p=>process.stdout.write(p)).catch(e=>{console.error(e);process.exitCode=1})`,
@@ -179,6 +179,7 @@ describe('offline npm archive', () => {
     fs.cpSync(source, f.npm, {
       recursive: true,
       dereference: true,
+      mode: fs.constants.COPYFILE_FICLONE,
       filter: (file) => !file.endsWith('.map')
     })
     await archivePackedNpm({ appDir: f.app })
@@ -192,17 +193,7 @@ describe('offline npm archive', () => {
       npm_config_registry: 'http://127.0.0.1:1',
       npm_config_cache: path.join(f.root, 'npm-cache')
     }
-    expect(
-      execFileSync(process.execPath, [cli, '--version'], { env, encoding: 'utf8' }).trim()
-    ).toBe(JSON.parse(fs.readFileSync(path.join(source, 'package.json'), 'utf8')).version)
     const npm = path.join(cli, '..', '..')
-    expect(
-      execFileSync(
-        process.execPath,
-        [path.join(npm, 'node_modules', 'node-gyp', 'bin', 'node-gyp.js'), '--version'],
-        { env, encoding: 'utf8' }
-      )
-    ).toMatch(/^v\d/)
     expect(fs.existsSync(path.join(npm, 'node_modules', 'node-gyp', 'gyp', 'gyp_main.py'))).toBe(
       true
     )
@@ -213,9 +204,11 @@ describe('offline npm archive', () => {
       '{"name":"offline-npm-fixture","version":"1.0.0"}'
     )
     const dest = path.join(f.root, 'installed')
-    execFileSync(
-      process.execPath,
-      [
+    const run = promisify(execFile)
+    const [{ stdout: npmVersion }, { stdout: gypVersion }] = await Promise.all([
+      run(process.execPath, [cli, '--version'], { env, encoding: 'utf8' }),
+      run(process.execPath, [path.join(npm, 'node_modules', 'node-gyp', 'bin', 'node-gyp.js'), '--version'], { env, encoding: 'utf8' }),
+      run(process.execPath, [
         cli,
         'install',
         '--offline',
@@ -226,9 +219,10 @@ describe('offline npm archive', () => {
         '--prefix',
         dest,
         pkg
-      ],
-      { env, encoding: 'utf8' }
-    )
+      ], { env, encoding: 'utf8' })
+    ])
+    expect(npmVersion.trim()).toBe(JSON.parse(fs.readFileSync(path.join(source, 'package.json'), 'utf8')).version)
+    expect(gypVersion).toMatch(/^v\d/)
     expect(
       JSON.parse(
         fs.readFileSync(
@@ -241,12 +235,12 @@ describe('offline npm archive', () => {
       parseBundleManifest(JSON.parse(fs.readFileSync(path.join(f.bundle, 'npm.json'), 'utf8')))
         .bundledDependencies.length
     ).toBeGreaterThan(0)
-  }, 60_000)
+  })
 
   test('accepts a complete cache published after its initial absence check', async () => {
     const f = fixture()
     await archivePackedNpm({ appDir: f.app })
-    const source = path.resolve(__dirname, '../../../../apps/desktop/electron/bundled-npm/cache.ts')
+    const source = path.resolve(__dirname, '../../../../apps/desktop/electron/foundation/bundled-npm/cache.ts')
     const bundled = await build({
       stdin: { contents: `export {prepareBundledNpm} from ${JSON.stringify(source)}`, resolveDir: process.cwd(), loader: 'ts' },
       bundle: true, platform: 'node', format: 'cjs', write: false

@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest';
-import { harnessVersionSupported, resolveSessionRuntimeCompatible, SessionRuntimeCompatibilityError } from './session-runtime-compatibility';
+import { describe, expect, it, vi } from 'vitest';
+import { harnessVersionRefusedSurfaces, harnessVersionSupported, resolveSessionRuntimeCompatible, SessionRuntimeCompatibilityError } from './session-runtime-compatibility';
 import type { IExecutionContext } from '../../exec';
 import type { SessionBundleDescriptor } from './capabilities/session-bundle';
 
@@ -342,14 +342,22 @@ describe('resolveSessionRuntimeCompatible — 版本号读法', () => {
     expect(thrown!.supportedFloor).toBe('0.21.5');
   });
 
-  it('第一行也不止一个版本号:不猜,unparseable', async () => {
+  it('第一行也不止一个版本号:不猜 —— 读不懂不拦,照常启动、版本记为未知、留一条 warn', async () => {
     const { context } = recordingContext('tool 1.2.3 (bundled 4.5.6)\nother 7.8.9');
-    const thrown = await resolveSessionRuntimeCompatible({
-      providerId: 'hermes', surface: 'acp', descriptor: hermesDescriptor, executable: '/x',
-      executionContext: context,
-    }).then(() => null, (error: unknown) => error as SessionRuntimeCompatibilityError);
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      const resolved = await resolveSessionRuntimeCompatible({
+        providerId: 'hermes', surface: 'acp', descriptor: hermesDescriptor, executable: '/x',
+        executionContext: context,
+      });
 
-    expect(thrown!.code).toBe('runtime-version-unparseable');
+      expect(resolved).toEqual({ executable: '/x', harnessVersion: null });
+      expect(warn).toHaveBeenCalledTimes(1);
+      expect(String(warn.mock.calls[0][0])).toContain('version not recognized, starting anyway');
+      expect(String(warn.mock.calls[0][0])).toContain('tool 1.2.3 (bundled 4.5.6) other 7.8.9');
+    } finally {
+      warn.mockRestore();
+    }
   });
 });
 
@@ -459,5 +467,21 @@ describe('harnessVersionSupported', () => {
     expect(harnessVersionSupported(undefined, '1.0.0')).toBe(true);
     expect(harnessVersionSupported(declared, null)).toBeNull();
     expect(harnessVersionSupported(declared, 'nightly')).toBeNull();
+  });
+});
+
+describe('harnessVersionRefusedSurfaces', () => {
+  // OpenCode's shape: the chat leg takes 2.x, the terminal leg does not yet.
+  const declared: Pick<SessionBundleDescriptor, 'runtimeCompatibility'> = { runtimeCompatibility: {
+    'acp': { kind: 'semver-supported-floor', supportedFloor: '1.18.0', versionArgs: ['--version'] },
+    'tui': { kind: 'semver-supported-floor', supportedFloor: '1.18.23', unsupportedFrom: '2.0.0', versionArgs: ['--version'] },
+  } };
+  it('names each surface that does not take the version yet, with where its support stops', () => {
+    expect(harnessVersionRefusedSurfaces(declared, '2.4.3')).toEqual({ tui: '2.0.0' });
+    expect(harnessVersionRefusedSurfaces(declared, '1.19.6')).toEqual({});
+  });
+  it('is empty without a readable version, or with nothing declared', () => {
+    expect(harnessVersionRefusedSurfaces(declared, null)).toEqual({});
+    expect(harnessVersionRefusedSurfaces(undefined, '2.4.3')).toEqual({});
   });
 });

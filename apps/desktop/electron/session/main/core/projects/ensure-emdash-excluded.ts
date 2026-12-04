@@ -64,7 +64,7 @@ export function ensureEmdashGitExcludedSafe(
   repoPath: string,
   projectId: string
 ): void {
-  void ensureEmdashGitExcluded(fs, repoPath).catch((error) => {
+  void ensureEmdashGitExcluded(fs, repoPath).catch((error: unknown) => {
     log.warn('ensureEmdashGitExcluded failed', {
       projectId,
       error: error instanceof Error ? error.message : String(error),

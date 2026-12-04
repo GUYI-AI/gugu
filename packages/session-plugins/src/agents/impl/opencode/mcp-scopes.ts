@@ -1,4 +1,5 @@
-import type { IMcpBehavior, McpScopedServers } from '@gugu/session-core/agents/plugins';
+import type { IMcpBehavior } from '@gugu/session-core/agents/plugins';
+import { projectLayeredMcpAdapter } from '../../helpers/project-layered-mcp';
 import { opencodeMcpAdapter } from './mcp';
 
 /**
@@ -12,20 +13,7 @@ import { opencodeMcpAdapter } from './mcp';
  * 往上那几层没有读(未核)。远端 / `OPENCODE_CONFIG` / `OPENCODE_CONFIG_CONTENT` / 托管配置也没有读(未核)。
  */
 export function opencodeScopedMcpAdapter(): IMcpBehavior {
-  const global = opencodeMcpAdapter();
   // 同一份方言(type:'local'/'remote'、command 数组、environment),只是以项目目录为根。
-  const project = opencodeMcpAdapter('opencode.json', [], ['opencode.jsonc']);
-  return {
-    ...global,
-    async readScopedServers(fs, dirs) {
-      const byName = new Map((await global.readServers(fs)).map((reg) => [reg.name, reg]));
-      const scoped: McpScopedServers[] = [];
-      for (const { dir, fs: dirFs } of dirs) {
-        // 合并到字段:项目里只写 `{ "enabled": false }` 也是把全局那台关掉(文档的 Remote 一节正是这个例子)。
-        const servers = (await project.readServers(dirFs)).map((reg) => ({ ...byName.get(reg.name), ...reg }));
-        if (servers.length > 0) scoped.push({ kind: 'project', dir, servers });
-      }
-      return scoped;
-    },
-  };
+  // 合并到字段:项目里只写 `{ "enabled": false }` 也是把全局那台关掉(文档的 Remote 一节正是这个例子)。
+  return projectLayeredMcpAdapter(opencodeMcpAdapter(), opencodeMcpAdapter('opencode.json', [], ['opencode.jsonc']));
 }

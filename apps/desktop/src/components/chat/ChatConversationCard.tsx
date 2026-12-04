@@ -17,6 +17,7 @@ import { Avatar } from '../Avatar'
 import { ConversationCard } from './ConversationCard'
 import { TopicMark } from './TopicMark'
 import { useGroupChatSettings } from './useGroupChatSettings'
+import { useGroupDetailsEntryHint } from '@/lib/messages/groupDetailsEntryHint'
 
 /**
  * The card of a chat (a person, a group, a topic). Mounted only while open: the group's settings are read then.
@@ -31,6 +32,7 @@ export function ChatConversationCard({ chat, name, avatar, isAgent, onClose, onI
   onInvite: () => void
 }) {
   const { t } = useTranslation('messaging')
+  const showDetailsHint = useGroupDetailsEntryHint() && chat.kind === 'group'
   const { setChatNotificationLevel } = useChatStore('setChatNotificationLevel')
   const room = isRoomChat(chat.kind)
   const { toast } = useToast()
@@ -38,9 +40,8 @@ export function ChatConversationCard({ chat, name, avatar, isAgent, onClose, onI
   const findHotkey = getEffectiveHotkey('app.find', getAppSettingValueSnapshot('keyboard'))
   const { identitiesById } = useChatStore('identitiesById')
   const members = chat.member_user_ids
-  const canAdd = chat.status === 'active' && (chat.kind === 'topic'
-    ? Boolean(chat.source_chat_id && settings?.my_role)
-    : chat.kind === 'group' && groupInviteAccess('group', settings).showInvite)
+  const addKind = chat.kind === 'topic' && chat.source_chat_id ? 'topic' : chat.kind === 'group' ? 'group' : null
+  const canAdd = chat.status === 'active' && addKind !== null && groupInviteAccess(addKind, settings).showInvite
   // 设计稿名片第二行(群 / 话题):三个叠着的头像 + 「N 名成员」。私聊没有这一行。
   const subtitle = room && (members || canAdd) ? <>
     <span className="flex ps-1.5">{members?.slice(0, 3).map((id) => <span key={id} className="-ms-1.5 flex rounded-full ring-[1.5px] ring-[var(--popover)]">
@@ -53,8 +54,8 @@ export function ChatConversationCard({ chat, name, avatar, isAgent, onClose, onI
   return <ConversationCard
     avatar={chat.kind === 'topic' ? <TopicMark size={44} /> : chat.kind === 'group'
       ? <GroupAvatarControl chatId={chat.id} name={name} settings={chat.status === 'active' ? settings : null} fallbackUrl={avatar}
-          size={44} still testId="conversation-card-avatar" setAvatarUrl={setAvatarUrl} onError={(error) => { if (error) toast(error, 'error') }} />
-      : <Avatar name={name} avatarUrl={avatar} seed={chat.peer_user_id ?? undefined} isAgent={isAgent} size={44} still />}
+          size={44} testId="conversation-card-avatar" setAvatarUrl={setAvatarUrl} onError={(error) => { if (error) toast(error, 'error') }} />
+      : <Avatar name={name} avatarUrl={avatar} seed={chat.peer_user_id ?? undefined} isAgent={isAgent} size={44} />}
     name={name}
     subtitle={subtitle}
     onRename={room && settings?.can_manage ? async (next) => { if (!(await update({ name: next }))) throw new Error('group rename failed') } : null}
@@ -62,5 +63,6 @@ export function ChatConversationCard({ chat, name, avatar, isAgent, onClose, onI
     action={{ icon: <Search size={16} />, label: t(room ? 'header.searchHistory' : 'header.searchChat'), testId: 'conversation-card-search',
       end: findHotkey ? formatHotkeyText(findHotkey) : undefined, run: () => { onClose(); searchInChat(chat.id) } }}
     onDetails={() => { onClose(); openInfoTab(chat.id, 'main') }}
+    detailsHint={showDetailsHint ? t('conversationCard.groupDetailsHint') : undefined}
   />
 }

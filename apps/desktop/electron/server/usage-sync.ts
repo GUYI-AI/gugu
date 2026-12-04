@@ -4,7 +4,7 @@ import { replaceUsageDeviceRows, type UsageRowsClient } from '@gugu/core/cloud/u
 import { createUsageSync, USAGE_FIRST_DELAY_MS, USAGE_SYNC_INTERVAL_MS, type UsageSyncDependencies, type UsageSyncState } from '@gugu/core/shared/usage/sync'
 
 /** Account data lives in its own userData directory, never in the server supervisor. */
-export function usageSyncStateStore(userData: string): Pick<UsageSyncDependencies, 'readState' | 'writeState'> {
+function usageSyncStateStore(userData: string): Pick<UsageSyncDependencies, 'readState' | 'writeState'> {
   const file = join(userData, 'usage-sync.json')
   return {
     readState(key) {
@@ -53,7 +53,7 @@ export function startServerUsageSync(options: {
   }
   const first = setTimeout(run, USAGE_FIRST_DELAY_MS)
   const timer = setInterval(run, USAGE_SYNC_INTERVAL_MS)
-  first.unref?.()
-  timer.unref?.()
+  first.unref()
+  timer.unref()
   return () => { stopped = true; clearTimeout(first); clearInterval(timer) }
 }

@@ -14,7 +14,7 @@ export function createLocalSessionPreviewClient(spawn = () => new Worker(desktop
   const stopping = new Set<Promise<void>>();
   let cleanupFailure: unknown;
   function terminate(own: Worker): Promise<void> {
-    const stopped = own.terminate().then(() => {}, error => { cleanupFailure = error; }).finally(() => stopping.delete(stopped));
+    const stopped = own.terminate().then(() => {}, (error: unknown) => { cleanupFailure = error; }).finally(() => stopping.delete(stopped));
     stopping.add(stopped); return stopped;
   }
   const fail = (error: Error) => {
@@ -30,7 +30,7 @@ export function createLocalSessionPreviewClient(spawn = () => new Worker(desktop
       if ('error' in reply) request.reject(Object.assign(new Error(reply.error.message), { name: reply.error.name }));
       else request.resolve(reply.value);
     });
-    own.on('error', error => {
+    own.on('error', (error: Error) => {
       if (worker !== own) return;
       worker = null; fail(error); void terminate(own);
     });

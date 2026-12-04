@@ -16,7 +16,7 @@ import { platformCredentials } from './platform-credentials-instance';
  * 托管 MCP 那几家转发给对方(`remote`);凭据由平台保管的(高德,#921)转发给平台的转发口(也是 `remote`),
  * 只有没有这项平台服务的安装上才由这台电脑带着本机存的 key 直连对方;邮箱由咕咕自己答(`local`,#7240)。
  */
-export type SessionIntegration = {
+type SessionIntegration = {
   integrationId: string;
   upstream: IntegrationUpstream;
 };

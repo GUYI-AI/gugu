@@ -5,8 +5,7 @@
 import os from 'node:os'
 import path from 'node:path'
 import type { IpcMain } from 'electron'
-import enSettings from '@/i18n/locales/en-US/settings'
-import zhSettings from '@/i18n/locales/zh-CN/settings'
+import { enUSDeviceActionGroups, zhCNDeviceActionGroups } from '../../shared/locale-subtables'
 import {
   DEVICE_ACTION_RESULT_ACK_RPC_TYPE,
   DEVICE_ACTION_RPC_TYPE,
@@ -20,7 +19,7 @@ import {
   DEVICE_ACTIONS_CHANNELS,
   type DeviceActionsConnectResult,
   type DeviceActionsState,
-} from '../../src/lib/deviceActionsIpc'
+} from '../../shared/device-actions-ipc'
 import type { ActionFamily, FamilyDeps, Outcome } from './catalog'
 import { createAllFamilies } from './families'
 import { createDeviceActionGrantsStore, defaultDeviceActionGrantsFile } from './grants-store'
@@ -31,7 +30,7 @@ import { createDeviceActionsProvider } from './provider'
 type Log = { info(fields: Record<string, unknown>, msg: string): void; warn(fields: Record<string, unknown>, msg: string): void }
 
 /** 主进程注入的、只有 Electron 才有的能力。 */
-export type ElectronDeviceDeps = Pick<FamilyDeps, 'clipboardRead' | 'clipboardWrite' | 'clipboardReadImage' | 'notify' | 'openExternal' | 'trashItem' | 'captureScreen' | 'shrinkImage' | 'perf'>
+type ElectronDeviceDeps = Pick<FamilyDeps, 'clipboardRead' | 'clipboardWrite' | 'clipboardReadImage' | 'notify' | 'openExternal' | 'trashItem' | 'captureScreen' | 'shrinkImage' | 'perf'>
 
 export interface DeviceActionsRuntime {
   capability(): DeviceActionsCapability | null
@@ -64,8 +63,8 @@ export interface DeviceActionsRuntime {
  */
 function groupTitles(id: string): Record<'zh-CN' | 'en-US', string> {
   const key = id.replace('.', '_')
-  const zh = (zhSettings.devices.deviceActions.group as Record<string, string>)[key]
-  const en = (enSettings.devices.deviceActions.group as Record<string, string>)[key]
+  const zh = (zhCNDeviceActionGroups as Record<string, string>)[key]
+  const en = (enUSDeviceActionGroups as Record<string, string>)[key]
   return { 'zh-CN': zh ?? id, 'en-US': en ?? id }
 }
 function groupTitle(id: string): string {
@@ -246,7 +245,8 @@ export function createDeviceActionsRuntime(input: {
     },
     registerIpc(ipcMain, getWindows) {
       ipcMain.handle(DEVICE_ACTIONS_CHANNELS.state, () => state())
-      ipcMain.handle(DEVICE_ACTIONS_CHANNELS.connect, async (_event, group: unknown): Promise<DeviceActionsConnectResult> =>
+      // 先碰一下系统能力，第一次连接会弹系统授权框。
+      ipcMain.handle('device-actions:connect', async (_event, group: unknown): Promise<DeviceActionsConnectResult> =>
         typeof group === 'string' ? connect(group) : { ok: false, code: 'unknown_group', message: 'group must be a string' })
       ipcMain.handle(DEVICE_ACTIONS_CHANNELS.disconnect, (_event, group: unknown) => {
         if (typeof group !== 'string') return false
@@ -271,7 +271,8 @@ export function createDeviceActionsRuntime(input: {
         store.resetActionOverrides()
         return true
       })
-      ipcMain.handle(DEVICE_ACTIONS_CHANNELS.openSystemSettings, async (_event, url: unknown) => {
+      // 打开 x-apple.systempreferences: 或 ms-settings: 对应的系统设置面板。
+      ipcMain.handle('device-actions:open-system-settings', async (_event, url: unknown) => {
         if (typeof url !== 'string' || !/^(x-apple\.systempreferences:|ms-settings:)/.test(url)) return false
         await input.openSystemSettings(url)
         return true

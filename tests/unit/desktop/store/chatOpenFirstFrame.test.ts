@@ -12,13 +12,15 @@ const chatA = chat({ id: 'chatA', kind: 'dm', name: 'Agent A' })
 const chatB = chat({ id: 'chatB', kind: 'dm', name: 'Agent B' })
 let network = deferred<void>()
 let messagesByChat: Record<string, MessageItem[]> = { chatA: [msgA1], chatB: [msgB1] }
-const { openImRepositoryMock, revisionListeners, revisionCoordinatorMock, coordinatorFactory, shell } = vi.hoisted(() => ({
+const { openImRepositoryMock, revisionListeners, revisionCoordinatorMock, coordinatorFactory, shell, channelListeners } = vi.hoisted(() => ({
+  /** The realtime topics' listeners, `topic|event` → each subscription's listener. */
+  channelListeners: new Map<string, Set<(payload: unknown) => void>>(),
   coordinatorFactory: vi.fn(),
-  shell: { native: false, visibleChat: null as string | null, foreground: null as null | (() => void) },
+  shell: { native: false, channelReady: true, visibleChat: null as string | null, foreground: new EventTarget() },
   openImRepositoryMock: vi.fn(),
   revisionListeners: new Map<string, Set<(operations: readonly unknown[]) => void | Promise<void>>>(),
   revisionCoordinatorMock: {
-    start: vi.fn(), stop: vi.fn(), wake: vi.fn(), retryPending: vi.fn(), whenIdle: vi.fn().mockResolvedValue(undefined),
+    start: vi.fn(), stop: vi.fn(), wake: vi.fn(), resume: vi.fn(), retryPending: vi.fn(), whenIdle: vi.fn().mockResolvedValue(undefined),
     subscribe: vi.fn((events: string | readonly string[], listener: (operations: readonly unknown[]) => void | Promise<void>) => {
       const claimed = typeof events === 'string' ? [events] : [...events]
       for (const event of claimed) {
@@ -38,7 +40,10 @@ vi.mock('../../../../apps/desktop/src/platform', async (original) => {
   const actual = await original<typeof import('../../../../apps/desktop/src/platform')>()
   return { ...actual, platform: { ...actual.platform,
     get kind() { return shell.native ? 'capacitor' : 'web' },
-    subscribeAppForeground: (listener: () => void) => { shell.foreground = listener; return () => { shell.foreground = null } },
+    subscribeAppForeground: (listener: () => void) => {
+      shell.foreground.addEventListener('foreground', listener)
+      return () => shell.foreground.removeEventListener('foreground', listener)
+    },
   } }
 })
 import { createChatProjectionStub, chatProjectionModuleStub } from '../../../support/chatProjectionStub'
@@ -50,13 +55,11 @@ vi.mock('../../../../apps/desktop/src/lib/chat', () => ({
     getMessages: vi.fn(async (chatId: string) => { await network.promise; return messagesByChat[chatId] ?? [] }),
     getThreadMessages: vi.fn(async () => []),
     markRead: vi.fn(async () => {}),
-    revalidateWindow: vi.fn(),
     sendMessage: vi.fn(async () => {}),
     getMessageById: vi.fn(async () => null),
     fetchMessageOverlays: vi.fn(async () => new Map()),
     getOtherMembersReadSeqs: vi.fn(async () => ({})),
     archiveChat: vi.fn(async () => {}),
-    clearMessagesForMe: vi.fn(async () => {}),
     deleteMessage: vi.fn(async () => {}),
     toggleReaction: vi.fn(async () => {}),
     setChatNotificationLevel: vi.fn(async () => {}),
@@ -66,8 +69,37 @@ vi.mock('../../../../apps/desktop/src/lib/chat', () => ({
   },
 }))
 vi.mock('../../../../apps/desktop/src/lib/topics', () => ({ topicService: { archiveTopic: vi.fn(async () => {}) } }))
+// open_chat stands on the same network gate and the same rows as the page reads: it answers the conversation's rows
+// (the stored tail through the latest one) and lands them in the store as the real reader does.
+vi.mock('../../../../apps/desktop/src/lib/conversationReads', async () => {
+  const { chatService } = await import('../../../../apps/desktop/src/lib/chat')
+  const { ingestMessages } = await import('../../../../apps/desktop/src/lib/messageIngest')
+  return {
+    conversationEventsSince: vi.fn(async () => ({ events: [], truncated: false })),
+    refreshStoredRange: vi.fn(async () => {}),
+    openConversation: vi.fn(async (viewerId: string, chatId: string) => {
+      const rows = await chatService.getMessages(chatId, viewerId, 'initialLoad', 30)
+      const latest = Math.max(0, ...rows.map(row => row.seq))
+      await ingestMessages(viewerId, { writes: rows.map(message => ({ type: 'put' as const, message })), revisions: [],
+        // As the real answer: a full page reaches back to its oldest row, a short one to the start.
+        ranges: latest ? [{ chatId, threadRootId: null, fromSeq: rows.length < 30 ? 1 : Math.min(...rows.map(row => row.seq)), toSeq: latest, ev: latest }] : [] })
+      return { ev: latest, latestSeq: latest, room: { roster: 0, settings: 0, sessions: 0, announcements: 0 },
+        reads: await chatService.getOtherMembersReadSeqs(chatId, viewerId) }
+    }),
+  }
+})
 vi.mock('../../../../apps/desktop/src/lib/realtimeChannel', () => ({
   subscribePrivateUserEventBus: vi.fn(() => ({ userId: 'test-user', eventName: 'message_created', listenerId: 1 })),
+  unsubscribePrivateUserEventBus: vi.fn(),
+  // The server answers every join at once.
+  subscribePrivateTopic: vi.fn((topic: string, eventName: string, onEvent: (payload: unknown) => void, options?: { onSubscribed?: () => void }) => {
+    const key = `${topic}|${eventName}`
+    if (!channelListeners.has(key)) channelListeners.set(key, new Set())
+    channelListeners.get(key)!.add(onEvent)
+    if (shell.channelReady && options?.onSubscribed) queueMicrotask(options.onSubscribed)
+    return { topic, eventName, listenerId: 1, key, onEvent }
+  }),
+  unsubscribePrivateTopic: vi.fn((handle: { key: string; onEvent: (payload: unknown) => void }) => { channelListeners.get(handle.key)?.delete(handle.onEvent) }),
   unsubscribeAuthenticatedRealtimeChannel: vi.fn(),
 }))
 vi.mock('../../../../apps/desktop/src/lib/imRepository', async (importOriginal) => {
@@ -93,17 +125,25 @@ vi.mock('../../../../apps/desktop/src/lib/readWriter', async (original) => ({
 }))
 const uploads = vi.hoisted(() => ({ declare: vi.fn(), commit: vi.fn() }))
 vi.mock('../../../../apps/desktop/src/lib/attachmentsEndpoint', async original => ({ ...await original<typeof import('../../../../apps/desktop/src/lib/attachmentsEndpoint')>(), attachmentsEndpoint: async () => ({}) }))
+vi.mock('../../../../apps/desktop/src/lib/attachmentServer', () => ({ attachmentsEndpoint: async () => ({}) }))
 vi.mock('@gugu/core/cloud/attachmentsApi', async original => ({ ...await original<typeof import('@gugu/core/cloud/attachmentsApi')>(), prepareDeclaredAttachment: uploads.declare, commitDeclaredAttachment: uploads.commit }))
 const { ChatProvider } = await import('../../../../apps/desktop/src/store/chat')
 const { useChatStore } = await import('../../../../apps/desktop/src/store/chatContext')
 const { useChatConversation } = await import('../../../../apps/desktop/src/store/useChatConversation')
+const { conversationOpened } = await import('../../../../apps/desktop/src/lib/conversationChannel')
 const { chatService } = await import('../../../../apps/desktop/src/lib/chat')
+const { openConversation, conversationEventsSince } = await import('../../../../apps/desktop/src/lib/conversationReads')
 const { topicService } = await import('../../../../apps/desktop/src/lib/topics')
 const { createMemoryLocalSyncDb } = await import('../../../../apps/desktop/src/lib/localSyncDb')
 const { ingestMessages, readMessagePage } = await import('../../../../apps/desktop/src/lib/messageIngest')
 // Seeds go through the message store's own entry: a page (no revision) or an account arrival (a revision).
 const seed = (rows: MessageItem[]) => ingestMessages('user1', { writes: rows.map(message => ({ type: 'put' as const, message })), revisions: [] })
-const arrive = (item: MessageItem, revision: string) => ingestMessages('user1', { writes: [], revisions: [{ revision, writes: [{ type: 'put', message: item }] }] })
+/** A new message on its conversation's channel, numbered by its seq (the mocked open answers ev = the latest seq). */
+const arrive = async (item: MessageItem) => {
+  const row = { reactions: [], deliveries: [], delivery_blocks: [], deleted_at: null, ...item, ev: item.seq }
+  for (const listener of channelListeners.get(`chat:${item.chat_id}|message`) ?? []) listener({ ev: item.seq, row })
+  await new Promise(resolve => setTimeout(resolve, 0))
+}
 const { clearMessageWindows, initializeMessageWindows } = await import('../../../../apps/desktop/src/lib/messageWindows')
 const storedSeqs = async (chatId: string) => (await readMessagePage('user1', { chatId, limit: 500 })).rows.map(row => row.seq)
 
@@ -154,8 +194,10 @@ describe('打开会话的第一帧', () => {
     clearMessageWindows('user1')
     initializeMessageWindows('user1')
     shell.native = false
+    shell.channelReady = true
+    vi.mocked(openConversation).mockClear()
     shell.visibleChat = null
-    shell.foreground = null
+    shell.foreground = new EventTarget()
     coordinatorFactory.mockClear()
     vi.mocked(topicService.archiveTopic).mockReset().mockResolvedValue(undefined)
     vi.mocked(chatService.archiveChat).mockClear()
@@ -164,7 +206,6 @@ describe('打开会话的第一帧', () => {
     vi.mocked(chatService.getMessageById).mockResolvedValue(null)
     scopedFrames.length = 0
     scopedLines.clear()
-    vi.mocked(chatService.revalidateWindow).mockImplementation(async (ids) => ({ overlays: new Map(), mutations: new Map(), presentIds: new Set(ids) }))
     messagesByChat = { chatA: [msgA1], chatB: [msgB1] }
     revisionListeners.clear()
     projectionStub.reset()
@@ -175,44 +216,98 @@ describe('打开会话的第一帧', () => {
     openImRepositoryMock.mockResolvedValue(repository)
   })
 
-  it.each(['foreground', 'online'] as const)('recovers a missed native message after a failed %s read without duplicating the window', async (signal) => {
+  it('retrying a failed first read also resumes live messages without leaving the chat', async () => {
+    network.resolve()
+    vi.mocked(chatService.getMessages).mockRejectedValueOnce(new Error('REST request timed out'))
+    const harness = await mount(createElement(ScopedProbe, { chatId: 'chatA' }))
+    try {
+      await vi.waitFor(() => expect(scopedLines.get('chatA')!.messagesError?.message).toBe('REST request timed out'), WAIT)
+      await act(async () => { await scopedLines.get('chatA')!.refreshMessages() })
+      await vi.waitFor(() => expect(scopedLines.get('chatA')!.messages.map(row => row.id)).toEqual(['msgA1']), WAIT)
+      for (const seq of [2, 3, 4]) {
+        const next = message({ id: `after-retry-${seq}`, chat_id: 'chatA', seq, sender_user_id: 'a1', content: `after retry ${seq}` })
+        await act(async () => { await arrive(next) })
+        await vi.waitFor(() => expect(scopedLines.get('chatA')!.messages.some(row => row.id === next.id)).toBe(true), WAIT)
+      }
+      expect(scopedLines.get('chatA')!.messagesError).toBeNull()
+    } finally { await harness.cleanup() }
+  })
+
+  it('refreshes a cached topic with a bounded page while its realtime subscription is pending', async () => {
+    shell.channelReady = false
+    network.resolve()
+    await seed([msgA1])
+    const harness = await mount(createElement(ScopedProbe, { chatId: 'chatA' }))
+    try {
+      expect(vi.mocked(openConversation)).not.toHaveBeenCalled()
+      const next = message({ id: 'topic-page-2', chat_id: 'chatA', seq: 2 })
+      messagesByChat.chatA = [msgA1, next]
+      await act(async () => { await scopedLines.get('chatA')!.refreshMessages() })
+      expect(chatService.getMessages).toHaveBeenCalledWith('chatA', 'user1', 'initialLoad', 30)
+      expect(scopedLines.get('chatA')!.messages.map(row => row.id)).toEqual(['msgA1', 'topic-page-2'])
+      expect(openConversation).not.toHaveBeenCalled()
+    } finally { await harness.cleanup() }
+  })
+
+  it('refreshes with a bounded page when the first open has painted rows but still owes its cursor', async () => {
+    const firstReads = deferred<Record<string, number>>()
+    vi.mocked(chatService.getOtherMembersReadSeqs).mockReturnValueOnce(firstReads.promise)
+    network.resolve()
+    const harness = await mount(createElement(ScopedProbe, { chatId: 'chatA' }))
+    try {
+      await vi.waitFor(() => expect(scopedLines.get('chatA')!.messages.map(row => row.id)).toEqual(['msgA1']), WAIT)
+      expect(openConversation).toHaveBeenCalledTimes(1)
+      vi.mocked(chatService.getMessages).mockClear()
+      await act(async () => {
+        const refresh = scopedLines.get('chatA')!.refreshMessages()
+        firstReads.resolve({})
+        await refresh
+      })
+      expect(chatService.getMessages).toHaveBeenCalledWith('chatA', 'user1', 'initialLoad', 30)
+      expect(openConversation).toHaveBeenCalledTimes(1)
+    } finally {
+      firstReads.resolve({})
+      await harness.cleanup()
+    }
+  })
+
+  it.each(['foreground', 'online'] as const)('a native %s resumes the account journal and catches up the open channel', async (signal) => {
     shell.native = true
     network.resolve()
     const harness = await mount()
-    const scheduling = coordinatorFactory.mock.calls[0]?.[4] as import('../../../../apps/desktop/src/lib/accountRevisionRuntime').AccountRevisionScheduling
+    const scheduling = coordinatorFactory.mock.calls[0]?.[3] as import('../../../../apps/desktop/src/lib/accountRevisionRuntime').AccountRevisionScheduling
     const settled = () => scheduling.beforeRequest(new AbortController().signal)
-    const resume = () => {
-      if (signal === 'foreground') shell.foreground?.()
-      else window.dispatchEvent(new Event('online'))
-    }
     try {
       await act(async () => { select('chatA') })
       shell.visibleChat = 'chatA'
       act(() => followCurrent(true))
       await vi.waitFor(() => expect(framesOf('chatA').at(-1)?.messages.map(row => row.id)).toEqual(['msgA1']), WAIT)
       await settled()
-
-      vi.mocked(chatService.getMessages).mockClear().mockRejectedValueOnce(new TypeError('Network request failed'))
-      await act(async () => { resume() })
-      await settled()
-      expect(chatService.getMessages).toHaveBeenCalledTimes(1)
-      expect(framesOf('chatA').at(-1)?.messages.map(row => row.id)).toEqual(['msgA1'])
-
-      // No revision broadcast arrives: the next lifecycle/network signal must
-      // retry the authoritative read, even though the previous read failed.
-      const missed = message({ id: 'missed-while-offline', chat_id: 'chatA', seq: 2, sender_user_id: 'a1', content: 'sent during the outage' })
-      messagesByChat.chatA = [msgA1, missed]
-      network = deferred<void>()
       vi.mocked(chatService.getMessages).mockClear()
-      await act(async () => { resume(); shell.foreground?.(); window.dispatchEvent(new Event('online')) })
-      expect(chatService.getMessages).toHaveBeenCalledTimes(1)
-      await act(async () => { network.resolve(); await settled() })
-      await vi.waitFor(() => expect(framesOf('chatA').at(-1)?.messages.map(row => row.id)).toEqual(['msgA1', missed.id]), WAIT)
-
-      await act(async () => { resume(); await settled() })
-      expect(framesOf('chatA').at(-1)?.messages.map(row => row.id)).toEqual(['msgA1', missed.id])
-      expect(sharedAccess.read('chatA').messageWindow.messages.filter(row => row.id === missed.id)).toHaveLength(1)
-    } finally { network.resolve(); harness.cleanup() }
+      const recover = () => signal === 'foreground'
+        ? shell.foreground.dispatchEvent(new Event('foreground'))
+        : window.dispatchEvent(new Event('online'))
+      vi.mocked(conversationEventsSince).mockClear()
+      revisionCoordinatorMock.resume.mockClear()
+      revisionCoordinatorMock.wake.mockClear()
+      await act(async () => { window.dispatchEvent(new Event('gugu:ios-push-reconcile')) })
+      expect(revisionCoordinatorMock.wake).toHaveBeenCalledTimes(1)
+      expect(revisionCoordinatorMock.resume).not.toHaveBeenCalled()
+      expect(conversationEventsSince).not.toHaveBeenCalled()
+      await act(async () => { recover() })
+      expect(revisionCoordinatorMock.resume).toHaveBeenCalledTimes(1)
+      expect(conversationEventsSince).toHaveBeenCalledTimes(1)
+      await settled()
+      // The conversation catches up from its event number and keeps the current message window.
+      expect(chatService.getMessages).not.toHaveBeenCalled()
+      expect(framesOf('chatA').at(-1)?.messages.map(row => row.id)).toEqual(['msgA1'])
+    } finally { await harness.cleanup() }
+    window.dispatchEvent(new Event('gugu:ios-push-reconcile'))
+    window.dispatchEvent(new Event('online'))
+    shell.foreground.dispatchEvent(new Event('foreground'))
+    expect(revisionCoordinatorMock.wake).toHaveBeenCalledTimes(1)
+    expect(revisionCoordinatorMock.resume).toHaveBeenCalledTimes(1)
+    expect(conversationEventsSince).toHaveBeenCalledTimes(1)
   })
 
   it('preserves an older reading window on native resume instead of replacing it with the tail', async () => {
@@ -225,11 +320,9 @@ describe('打开会话的第一帧', () => {
       act(() => followCurrent(false))
       await act(async () => { await Promise.resolve() })
       vi.mocked(chatService.getMessages).mockClear()
-      vi.mocked(chatService.revalidateWindow).mockClear()
       const before = framesOf('chatA').at(-1)?.messages
-      await act(async () => { shell.foreground?.() })
+      await act(async () => { shell.foreground.dispatchEvent(new Event('foreground')) })
       expect(chatService.getMessages).not.toHaveBeenCalled()
-      expect(chatService.revalidateWindow).toHaveBeenCalledTimes(1)
       expect(framesOf('chatA').at(-1)?.messages).toEqual(before)
     } finally { harness.cleanup() }
   })
@@ -242,7 +335,7 @@ describe('打开会话的第一帧', () => {
       await act(async () => { select('chatA') })
       shell.visibleChat = null
       vi.mocked(chatService.getMessages).mockClear()
-      await act(async () => { shell.foreground?.() })
+      await act(async () => { shell.foreground.dispatchEvent(new Event('foreground')) })
       expect(chatService.getMessages).not.toHaveBeenCalled()
     } finally { harness.cleanup() }
   })
@@ -252,7 +345,7 @@ describe('打开会话的第一帧', () => {
     projectionStub.hydrateImpl = async () => { throw new Error('list unavailable') }
     const harness = await mount()
     try {
-      const scheduling = coordinatorFactory.mock.calls[0]?.[4] as import('../../../../apps/desktop/src/lib/accountRevisionRuntime').AccountRevisionScheduling
+      const scheduling = coordinatorFactory.mock.calls[0]?.[3] as import('../../../../apps/desktop/src/lib/accountRevisionRuntime').AccountRevisionScheduling
       await scheduling.beforeRequest(new AbortController().signal)
       expect(scheduling).toBeDefined()
     } finally { harness.cleanup() }
@@ -260,7 +353,7 @@ describe('打开会话的第一帧', () => {
 
   it('does not add account scheduling on desktop', async () => {
     const desktop = await mount()
-    try { expect(coordinatorFactory.mock.calls[0]?.[4]).toBeUndefined() } finally { desktop.cleanup() }
+    try { expect(coordinatorFactory.mock.calls[0]?.[3]).toBeUndefined() } finally { desktop.cleanup() }
   })
 
   it('keeps a denied topic visible and removes it only after authoritative archival succeeds', async () => {
@@ -318,8 +411,7 @@ describe('打开会话的第一帧', () => {
   })
 
   it('finishes an invalidated first read so unread navigation reaches presentation confirmation', async () => {
-    projectionStub.rows = [{ ...chatA, unread_count: 1, unread_locator: { stream_id: 'main:chatA', stream_kind: 'main',
-      thread_root_id: null, message_id: 'msgA1', message_seq: 1, unread_count: 1, cursor_seq: 0, version: 0, is_marked_unread: false } }, chatB]
+    projectionStub.rows = [{ ...chatA, first_unread: { message_id: 'msgA1', seq: 1 }, calls: 1, first_call: null }, chatB]
     const harness = await mount(createElement(ScopedProbe, { chatId: 'chatA' }))
     const { UI_EVENTS } = await import('../../../../apps/desktop/src/lib/uiEvents')
     const confirm = vi.fn((event: Event) => {
@@ -342,8 +434,7 @@ describe('打开会话的第一帧', () => {
 
   it('selects a badged chat even if a hidden explicit scope already owns its reader', async () => {
     network.resolve()
-    projectionStub.rows = [{ ...chatA, unread_count: 1, unread_locator: { stream_id: 'main:chatA', stream_kind: 'main',
-      thread_root_id: null, message_id: 'msgA1', message_seq: 1, unread_count: 1, cursor_seq: 0, version: 0, is_marked_unread: false } }, chatB]
+    projectionStub.rows = [{ ...chatA, first_unread: { message_id: 'msgA1', seq: 1 }, calls: 1, first_call: null }, chatB]
     const harness = await mount(createElement(ScopedProbe, { chatId: 'chatA' }))
     try {
       await vi.waitFor(() => expect(sharedAccess.read('chatA').loading).toBe(false), WAIT)
@@ -365,11 +456,7 @@ describe('打开会话的第一帧', () => {
         // This suite replaces the account coordinator. Its line consumers now
         // receive arrivals only after the real account repository commit.
         for (let seq = 2; seq <= 121; seq++) {
-          await arrive(message({ id: `send-${seq}`, chat_id: 'chatA', seq, sender_user_id: 'a1', content: 'incoming' }), String(seq))
-          for (const listener of revisionListeners.get('message_created')!) await listener([{ event: 'message_created', revision: String(seq), payload: {
-          chat_id: 'chatA', entity_id: `send-${seq}`, message: { id: `send-${seq}`, chat_id: 'chatA', seq,
-            sender_user_id: 'a1', content: 'incoming', content_type: 'text', created_at: new Date().toISOString() },
-          } }])
+          await arrive(message({ id: `send-${seq}`, chat_id: 'chatA', seq, sender_user_id: 'a1', content: 'incoming' }))
         }
         scopedLines.get('chatA')!.setFollowingTail(false)
       })
@@ -457,8 +544,8 @@ describe('打开会话的第一帧', () => {
     await act(async () => { select('chatA') })
     await vi.waitFor(() => expect(chatService.getMessages).toHaveBeenCalledWith('chatA', 'user1', 'initialLoad', expect.any(Number)), WAIT)
     expect(vi.mocked(chatService.getMessages).mock.calls.filter(([id]) => id === 'chatA')).toHaveLength(1)
-    // One account-list projection and one conversation consumer, independent of pane count.
-    expect(revisionListeners.get('message_created')?.size).toBe(2)
+    // One conversation consumer, independent of pane count: one listener on the conversation's channel.
+    expect(channelListeners.get('chat:chatA|message')?.size).toBe(1)
     await act(async () => { network.resolve() })
     await vi.waitFor(() => expect(frames.at(-1)?.messages.map((row) => row.id)).toContain('msgA1'), WAIT)
     expect(frames.at(-1)?.messageWindow).not.toBe(scopedLines.get('chatA')!.messageWindow)
@@ -506,7 +593,11 @@ describe('打开会话的第一帧', () => {
       await act(async () => { select('chatB') })
       await vi.waitFor(() => expect(framesOf('chatB').at(-1)?.messages.map((row) => row.id)).toEqual(['msgB1']), WAIT)
       expect(framesOf('chatB').at(-1)?.memberReadSeqs).toEqual({})
-      await act(async () => { watermarks.resolve({ b1: 1 }) })
+      // The network gate releases the reads, but the chat line still has to publish them.
+      await act(async () => {
+        watermarks.resolve({ b1: 1 })
+        await conversationOpened('user1', 'chatB')
+      })
       expect(framesOf('chatB').at(-1)?.memberReadSeqs).toEqual({ b1: 1 })
     } finally {
       watermarks.resolve({ b1: 1 })
@@ -516,23 +607,14 @@ describe('打开会话的第一帧', () => {
 
   it('retains a peer arrival while a secondary cold page is pending', async () => {
     const harness = await mount(createElement(ScopedProbe, { chatId: 'chatA' }))
-    let dispatch: Promise<unknown> = Promise.resolve()
     try {
-      await vi.waitFor(() => expect(revisionListeners.has('message_created')).toBe(true), WAIT)
-      await act(async () => {
-        await arrive(message({ id: 'live-2', chat_id: 'chatA', seq: 2, sender_user_id: 'peer', content: 'arrival' }), '1')
-        // The UI already observes the account commit while the line's gap
-        // repair is pending; coordinator dispatch does not block that paint.
-        dispatch = Promise.all([...revisionListeners.get('message_created')!].map(listener => listener([{ event: 'message_created', revision: '1', payload: {
-          chat_id: 'chatA', entity_id: 'live-2', message: {
-            id: 'live-2', chat_id: 'chatA', seq: 2, sender_user_id: 'peer', content: 'arrival', content_type: 'text', created_at: '2026-10-23T00:00:02Z',
-          },
-        } }])))
-      })
-      expect(sharedAccess.read('chatA').messageWindow.messages.map((row) => row.id)).toEqual(['live-2'])
+      await vi.waitFor(() => expect(channelListeners.get('chat:chatA|message')?.size).toBe(1), WAIT)
+      expect(scopedLines.get('chatA')?.messageWindowReady).toBe(false)
+      // An event that comes while the open is still on the network waits for its answer, then lands after it.
+      await act(async () => { await arrive(message({ id: 'live-2', chat_id: 'chatA', seq: 2, sender_user_id: 'peer', content: 'arrival' })) })
       await act(async () => { network.resolve() })
-      await dispatch
       await vi.waitFor(() => expect(sharedAccess.read('chatA').messageWindow.messages.map((row) => row.id)).toEqual(['msgA1', 'live-2']), WAIT)
+      await vi.waitFor(() => expect(scopedLines.get('chatA')?.messageWindowReady).toBe(true), WAIT)
     } finally { network.resolve(); harness.cleanup() }
   })
 
@@ -542,17 +624,14 @@ describe('打开会话的第一帧', () => {
     try {
       await vi.waitFor(() => expect(scopedFrames.some((frame) => frame.ids.includes('msgA1'))).toBe(true), WAIT)
       const emit = async (seq: number) => {
-        await arrive(message({ id: `stream-${seq}`, chat_id: 'chatA', seq, sender_user_id: 'a1', content: 'stream' }), String(seq))
-        for (const listener of revisionListeners.get('message_created')!) await listener([{ event: 'message_created', revision: String(seq), payload: {
-          chat_id: 'chatA', entity_id: `stream-${seq}`, message: { id: `stream-${seq}`, chat_id: 'chatA', seq,
-            sender_user_id: 'a1', content: 'stream', content_type: 'text', created_at: new Date().toISOString() },
-        } }])
+        await arrive(message({ id: `stream-${seq}`, chat_id: 'chatA', seq, sender_user_id: 'a1', content: 'stream' }))
       }
       await act(async () => { for (let seq = 2; seq <= 201; seq++) await emit(seq) })
       // The window stays at the tail size; the store keeps the newest 120 of the stream (the phone's retention).
       const expected = Array.from({ length: 40 }, (_, index) => index + 162)
       const stored = Array.from({ length: 120 }, (_, index) => index + 82)
-      expect(sharedAccess.read('chatA').messageWindow.messages.map((row) => row.seq)).toEqual(expected)
+      // Each arrival lands through the store's write queue, so the last ones show a moment after they arrive.
+      await vi.waitFor(() => expect(sharedAccess.read('chatA').messageWindow.messages.map((row) => row.seq)).toEqual(expected), WAIT)
       await vi.waitFor(async () => expect(await storedSeqs('chatA')).toEqual(stored), WAIT)
       messagesByChat.chatA = Array.from({ length: 40 }, (_, index) => message({ id: `stream-${index + 162}`, chat_id: 'chatA', seq: index + 162 }))
       await act(async () => { await sharedAccess.actions('chatA').refreshMessages() })

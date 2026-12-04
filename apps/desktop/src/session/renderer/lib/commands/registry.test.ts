@@ -35,9 +35,9 @@ describe('live command dispatch', () => {
     registry.register({ scopeId: 'app', getCommands: () => [{ id: 'session.rename', execute: rename }] });
     const unavailable = vi.fn();
     const dispose = registry.register({ scopeId: 'session-sub', getCommands: () => [{ id: 'session.rename', enabled: false, execute: unavailable }] });
-    const task = { projectId: 'project-2', sessionId: 'task-9' };
-    registry.dispatch('session.rename', task);
-    expect(rename).toHaveBeenCalledWith(task);
+    const session = { projectId: 'project-2', sessionId: 'task-9' };
+    registry.dispatch('session.rename', session);
+    expect(rename).toHaveBeenCalledWith(session);
     expect(unavailable).not.toHaveBeenCalled();
     dispose();
     registry.dispatch('session.rename');

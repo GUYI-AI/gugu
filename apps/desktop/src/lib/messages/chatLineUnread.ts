@@ -1,0 +1,54 @@
+import type { ChatItem } from '@gugu/core/shared/types/chat'
+import { chatAttention, chatHasUnread } from '@gugu/core/shared/ui/chatModels'
+
+/**
+ * 一段对话一行:话题的数并进它的来源行(手机消息列表、桌面一个列表同一个并法,❌ 各写一份)。
+ * 每条会话记几由调用方从 chatAttention 里挑;没有来源的话题不记(列表里没有那一行)。并的时候不看搜索与沉降。
+ */
+function chatLineCounts(chats: readonly ChatItem[], count: (chat: ChatItem) => number): ReadonlyMap<string, number> {
+  const counts = new Map<string, number>()
+  for (const chat of chats) {
+    const source = chat.kind === 'topic' ? chat.source_chat_id : chat.id
+    if (source) counts.set(source, (counts.get(source) ?? 0) + count(chat))
+  }
+  return counts
+}
+
+/**
+ * 会话行头像右上角的红数字(AvatarUnread)= 叫到你的(chatAttention.callsYou):点名你、@所有人、回复你说的,
+ * 群这一行是主聊天里的加上它的话题里的;私聊每一条都算。桌面、手机、通讯录同一个口径(owner 11-24)。
+ */
+export function chatLineCalls(chats: readonly ChatItem[]): ReadonlyMap<string, number> {
+  return chatLineCounts(chats, (chat) => chatAttention(chat).callsYou)
+}
+
+/**
+ * 红数字之外的新消息只挂一个小灰点:这一行自己(主聊天,含回复串)有未读、却没有叫到你。
+ * 话题里没叫到你的不点亮来源行(owner 10-28,同手机行与项目行);它们在内层栏话题那一行上挂灰点。
+ */
+export function chatLineNews(chat: Pick<ChatItem, 'first_unread' | 'calls'>, calls: number): boolean {
+  return calls === 0 && chatHasUnread(chat)
+}
+
+/**
+ * Parent rows roll up their topic calls. Sequence numbers are local to a stream,
+ * so compare the server creation time across streams and use the ID to break ties.
+ */
+export function latestLineCalls(chats: readonly ChatItem[]) {
+  const latest = new Map<string, NonNullable<ChatItem['latest_call']>>()
+  for (const chat of chats) {
+    const id = chat.kind === 'topic' ? chat.source_chat_id : chat.id
+    const call = chat.latest_call
+    if (!id || !call || chat.calls === 0 || call.seq <= chat.last_read_seq) continue
+    const prior = latest.get(id)
+    if (!prior || (prior.chat_id === call.chat_id ? call.seq > prior.seq
+      : Date.parse(call.created_at) > Date.parse(prior.created_at) ||
+        (Date.parse(call.created_at) === Date.parse(prior.created_at) && call.message_id > prior.message_id))) latest.set(id, call)
+  }
+  return latest
+}
+
+/** Keyboard navigation's unread rows. Muting only silences notifications. */
+export function chatLineIsUnread(chat: Pick<ChatItem, 'first_unread' | 'calls'>, calls: number): boolean {
+  return calls > 0 || chatLineNews(chat, calls)
+}

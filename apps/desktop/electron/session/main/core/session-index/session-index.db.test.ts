@@ -3,7 +3,7 @@ import { openFixture } from '@tooling/utils/db';
 import { afterEach, beforeEach, expect, it } from 'vitest';
 import type { TranscriptTurn } from '@gugu/session-core/acp';
 import { createSessionIndexStore, openSessionIndex, readIndexState, sessionIndexPath } from './store';
-import { matchTaskTurns } from '../search/task-turn-matches';
+import { matchSessionTurns } from '../search/session-turn-matches';
 
 let fixture: Awaited<ReturnType<typeof openFixture>>;
 let index: ReturnType<typeof openSessionIndex> | undefined;
@@ -35,7 +35,7 @@ it('migrates an existing archived index without reopening its record or changing
   index = openSessionIndex(fixture.sqlite.name);
   fixture.sqlite.prepare('ATTACH DATABASE ? AS history_search').run(index.name);
   expect(readIndexState(index, 's')).toMatchObject({ retry_at: null });
-  expect(matchTaskTurns(fixture.sqlite, 'searchable', undefined, undefined, 'history_search')).toMatchObject([{ archived: true, sessionId: 's' }]);
+  expect(matchSessionTurns(fixture.sqlite, 'searchable', undefined, undefined, 'history_search')).toMatchObject([{ archived: true, sessionId: 's' }]);
   expect(fixture.sqlite.prepare('SELECT count(*) AS n FROM turn_text_rows').get()).toEqual({ n: 1 });
   index.close();
   index = openSessionIndex(fixture.sqlite.name);

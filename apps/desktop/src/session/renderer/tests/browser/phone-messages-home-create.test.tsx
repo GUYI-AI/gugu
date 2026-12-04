@@ -14,11 +14,14 @@ import '@/mobile/phone-look.css'
 import '@/i18n/registerMessagingCatalog'
 import '@/i18n/registerMainCatalog'
 import '@/i18n/registerContactsCatalog'
+// Modules here read the store through app-state-ref, which app-state binds when it loads; this test loaded app-state
+// only through remote-hosts-store, so load it here as before.
+import '@renderer/lib/stores/app-state'
 
 vi.mock('@/platform', () => import('../../../../../../../tests/support/capacitorPlatformTestDouble'))
 vi.mock('@/lib/chat', () => import('../../../../../../../tests/support/contactsChatServiceTestDouble'))
 vi.mock('@/hooks/useAgentDisplayStatus', () => import('../../../../../../../tests/support/agentDisplayStatusTestDouble'))
-vi.mock('@/components/needsYou/useNeedsYouTasks', async original => ({ ...await original<object>(), useNeedsYouTasks: () => ({ tasks: [], count: 0, attention: null, error: null }) }))
+vi.mock('@/components/needsYou/useNeedsYouSessions', async original => ({ ...await original<object>(), useNeedsYouSessions: () => ({ rows: [], count: 0, attention: null, error: null }) }))
 
 let harness: ReturnType<typeof createReactHarness> | undefined
 const capabilities = platform.capabilities as typeof platform.capabilities & { barcodeScan?: boolean }

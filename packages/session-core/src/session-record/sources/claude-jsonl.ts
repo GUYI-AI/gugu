@@ -5,7 +5,7 @@ import { readAllLines } from '@gugu/core/local/jsonl.mjs';
 
 import { claudeFilePatch } from '../../acp/transport/claude-file-patch';
 import type { NormalizedEvent } from '../../acp/reducer/normalized-event';
-import { readClaudeRecord, type ClaudeRecordItem } from '@gugu/core/local/agent/transcriptSources/claudeCode';
+import { claudeCompactAnchor, claudeCompactCommand, claudeCompactSummary, readClaudeRecord, type ClaudeRecordItem } from '@gugu/core/local/agent/transcriptSources/claudeCode';
 
 import {
   type RecordEntry,
@@ -42,8 +42,8 @@ import { hasEvent, initialTree, keepNode, markTurn, type RecordFork, type Record
 import { withSubagentSources } from './subagent-sources';
 
 
-/** 续读点里那份 claude 自己的数据。形状或读法变了就升版本号,老存档一律作废重读。 */
-const CLAUDE_RESUME_VERSION = 7;
+/** 续读点里那份 claude 自己的数据。形状或读法变了就升版本号,老存档一律作废重读。8: 读出压缩和 `/compact` 那一轮。9: 压缩的摘要和被拒的 `/compact`（`withCompaction`）。 */
+const CLAUDE_RESUME_VERSION = 9;
 type Launch = { name: string; input: unknown };
 type ClaudeResumeData = {
   version: number;
@@ -58,6 +58,10 @@ type ClaudeResumeData = {
   consumedFiles?: Array<[string, number]>;
   /** The conversation tree's forks and newest line (`record-tree.ts`). */
   forks?: RecordFork[];
+  /** A compaction the person asked for, held for their `/compact` line, or that line held for its output (`withCompaction`). */
+  compaction?: RecordEntry | null;
+  /** An automatic compaction's summary line → that compaction (`withCompaction`). */
+  summaries?: Record<string, string>;
   leaf?: string | null;
 };
 
@@ -86,24 +90,22 @@ export function createClaudeJsonlSource(
 }
 
 /** The decoder state a fill read notes before each line (`RecordEntry.state`) and a fill from there restores. */
-type ClaudeFillState = Pick<ClaudeResumeData, 'lastUuid' | 'launches' | 'childRoots'>;
-
-/** Entries per delivery while releasing the initial read, so one delivery stays short. */
+type ClaudeFillState = Pick<ClaudeResumeData, 'lastUuid' | 'launches' | 'childRoots' | 'compaction' | 'summaries'>;
 
 class ClaudeJsonlSource implements SessionRecordSource {
   private readonly warn: RecordSourceWarn;
   private launches: Record<string, Launch> = {};
+  /** See `withCompaction`. */
+  private compaction: RecordEntry | null = null;
+  /** See `withCompaction`. Replaced, never changed in place: a fill read's per-line state shares it. */
+  private summaries: Record<string, string> = {};
   /** 这份记录里起过的后台命令的任务 id:它们的 `<task-notification>` 才写成「跑完了」。 */
   private backgroundTasks = new Set<string>();
   childRoots: Record<string, string[]> = {};
   private events: SessionRecordSourceEvents | null = null;
   private reader: TailReader | null = null;
   private seenUuids = new Set<string>();
-  /**
-   * The conversation tree (`record-tree.ts`): a line on a branch a rewind abandoned makes no entries. A read of existing
-   * lines (whole, or from a resume point) holds its entries until it ends; one that finds a fork it did not know reads the
-   * whole record again knowing it, and so does a live tail that sees a rewind happen.
-   */
+  /** Hold entries until the live tree is known; rewinds can make a fresh read discard old branches. */
   private tree: TreeState = initialTree();
   private knownForks: RecordFork[] = [];
   private marks = new Set<string>();
@@ -113,10 +115,8 @@ class ClaudeJsonlSource implements SessionRecordSource {
   private primaryPath: string | null = null;
   /** 链条当前的末端记录。分叉串联只认它，所以要显式跟着走，❌ 别指望从 Set 里"最后一个"捞。 */
   private lastUuid: string | null = null;
-  /**
-   * 已读链条的「锚」：第一条消息的 uuid + 每个压缩点（`compact_boundary`）的 uuid。续写把祖先
-   * 从开头、或压缩后从最近的压缩点起原样抄过去（claude 2.1.266 实测），所以它的首条消息必落在锚里。
-   */
+  // Verified on Claude 2.1.266: a continuation starts at the first turn or the latest compact boundary.
+  /** Continuations copy from the first message or a compact boundary, whose UUID anchors the new file. */
   private anchors = new Set<string>();
   private stopped = false;
   private lineage: RecordLineageNode[] = [];
@@ -148,9 +148,7 @@ class ClaudeJsonlSource implements SessionRecordSource {
     this.held = [];
     const resumed = this.options?.readMode !== 'snapshot' && resume ? await this.resumeRead(path, resume) : false;
     if (!resumed || this.tree.fresh) {
-      // 要过存档、却没能续上(或续读里冒出一个够到续读点之前的分叉)⇒ **必须**显式告诉上层「你手里装回去的那份作废」。
-      // 不说的话:上层带着存档里的去重表,把整份重读的内容一条不剩地当成重复丢掉,
-      // 屏幕上就留下一份**过期且永远不会再更新**的历史 —— 不报错、看不出来。
+      // Invalidate a saved timeline before rereading so its dedupe cannot drop the replacement history.
       if (resume) events.onReset('source_replaced');
       await this.readWhole(path, events);
     }
@@ -168,6 +166,9 @@ class ClaudeJsonlSource implements SessionRecordSource {
       this.openReader(path, events);
       this.resetTree();
       this.held = [];
+      // A whole read starts with nothing held (fullRead itself is frozen legacy-read debt).
+      this.compaction = null;
+      this.summaries = {};
       await this.fullRead(path);
       if (!this.tree.fresh || this.stopped) return;
     }
@@ -197,6 +198,8 @@ class ClaudeJsonlSource implements SessionRecordSource {
           // 先清去重表再转发：TailReader 在 onRestart 之后紧接着把整份文件当"新行"送进来，
           // 不清的话每一条都会撞上 seenUuids 被丢掉 —— 订阅者拿到一条空时间线。
           this.launches = {};
+          this.compaction = null;
+          this.summaries = {};
           this.childRoots = {};
           this.seenUuids = new Set();
           this.lastUuid = null;
@@ -213,13 +216,8 @@ class ClaudeJsonlSource implements SessionRecordSource {
     );
   }
 
-  /**
-   * 接着上次读。任何一处对不上就返回 false，由调用方整份重读。
-   *
-   * ⚠️ 续读点里记着当时尾读盯的是**分叉链末端**那份文件；只有链末还是同一份、
-   * inode/大小/mtime 都对得上，才能接着读。链变了就整份重来 —— 分叉意味着历史被改写过，
-   * 拿旧偏移量往下读会拼出一份缺了中间的记录，而它不报错。
-   */
+  /** Resume only if the saved chain tail still matches its file identity, size and mtime. */
+  // A changed fork tail means history may have been rewritten. Continuing at the old offset can silently omit the middle of the record.
   private async resumeRead(path: string, resume?: SessionRecordResume): Promise<boolean> {
     const data = resume?.data as ClaudeResumeData | undefined;
     if (!data || data.version !== CLAUDE_RESUME_VERSION) return false;
@@ -237,6 +235,8 @@ class ClaudeJsonlSource implements SessionRecordSource {
     if (tailPath === null || tailPath !== data.tailPath) return false;
     if (tailPath !== path) this.reader!.retarget(tailPath);
     this.launches = data.launches;
+    this.compaction = data.compaction ?? null;
+    this.summaries = data.summaries ?? {};
     this.childRoots = data.childRoots;
     this.seenUuids = new Set(data.seenUuids);
     this.lastUuid = data.lastUuid;
@@ -244,8 +244,7 @@ class ClaudeJsonlSource implements SessionRecordSource {
     this.tree = { ...initialTree(this.knownForks), leaf: data.leaf ?? null };
     const ok = await this.reader!.resumeFrom(data.tail, (lines, offsets) => this.emitLines(lines, offsets));
     if (!ok) {
-      // 尾读器判定续不上（inode 换了 / 文件变短 / 读不到）。把刚装回去的去重表清掉，
-      // 交给调用方统一走「作废 + 整份重读」那条路。
+      // Reset dedupe before the caller rereads a changed tail.
       this.seenUuids = new Set();
       this.lastUuid = null;
       return false;
@@ -273,6 +272,8 @@ class ClaudeJsonlSource implements SessionRecordSource {
       seenUuids: [...this.seenUuids],
       lastUuid: this.lastUuid,
       launches: this.launches,
+      compaction: this.compaction,
+      summaries: this.summaries,
       childRoots: this.childRoots,
       consumedFiles: [...this.consumedFiles],
       forks: this.tree.forks,
@@ -371,7 +372,7 @@ class ClaudeJsonlSource implements SessionRecordSource {
     const path = this.reader?.currentPath;
     emitJsonLines(lines, 'claude', this.warn, (entries) => this.held ? this.held.push(entries) : events.onEntries(entries), this.options?.fill ? (record) => {
       // A fill read: every entry carries the state its line was decoded from, so a later read can start at that line.
-      const before: ClaudeFillState = { lastUuid: this.lastUuid, launches: this.launches, childRoots: this.childRoots };
+      const before: ClaudeFillState = { lastUuid: this.lastUuid, launches: this.launches, childRoots: this.childRoots, compaction: this.compaction, summaries: this.summaries };
       const entries = this.decodeLine(record);
       for (const entry of entries) entry.state = before;
       return entries;
@@ -403,106 +404,152 @@ class ClaudeJsonlSource implements SessionRecordSource {
     for (const batch of held) await deliverInSlices(batch, (slice) => events.onEntries(slice), () => this.stopped, pause);
   }
 
+  /**
+   * Hold a manual compaction for its command line, so both appear in one turn. The command without
+   * a boundary waits for failure output. Summary chunks update the held compaction or its named
+   * automatic boundary without releasing it early.
+   */
+  private withCompaction(record: Record<string, unknown>, uuid: string, entries: RecordEntry[]): RecordEntry[] {
+    const compaction = entries.find((entry) => entry.event?.kind === 'compaction');
+    const anchor = claudeCompactAnchor(record);
+    if (anchor && compaction?.event?.kind === 'compaction') this.summaries = { ...this.summaries, [anchor]: compaction.event.compactionId };
+    const summary = this.decodeCompactionSummary(record, uuid);
+    if (summary) return summary;
+    if (compaction?.event?.kind === 'compaction' && compaction.event.trigger === 'manual') {
+      this.compaction = compaction;
+      return entries.filter((entry) => entry !== compaction);
+    }
+    const held = this.compaction;
+    if (claudeCompactCommand(record) !== null) return this.releaseManualCompaction(record, uuid, entries, held);
+    if (held?.event?.kind === 'message') {
+      this.compaction = null;
+      return failedCompactionEntries(record, uuid, entries, held, held.event.messageId);
+    }
+    if (!held || entries.length === 0) return entries;
+    this.compaction = null;
+    return [held, ...entries];
+  }
+
+  private decodeCompactionSummary(record: Record<string, unknown>, uuid: string): RecordEntry[] | null {
+    const summary = claudeCompactSummary(record);
+    if (summary === null) return null;
+    const named = this.summaries[uuid];
+    const at = parseTimestamp(record.timestamp);
+    if (named) return [{ key: `claude:${uuid}`, ...(at !== undefined ? { at } : {}), event: { kind: 'compaction_summary_chunk', compactionId: named, text: summary } }];
+    const holding = this.compaction;
+    if (holding?.event?.kind !== 'compaction') return null;
+    const event: NormalizedEvent = { ...holding.event, summary };
+    this.compaction = { key: holding.key, ...(holding.at !== undefined ? { at: holding.at } : {}), ...(holding.position !== undefined ? { position: holding.position } : {}), event };
+    return [];
+  }
+
+  private releaseManualCompaction(record: Record<string, unknown>, uuid: string, entries: RecordEntry[], held: RecordEntry | null): RecordEntry[] {
+    if (held?.event?.kind !== 'compaction') {
+      this.compaction = entries.find((entry) => entry.event?.kind === 'message') ?? null;
+      return [];
+    }
+    this.compaction = null;
+    const at = parseTimestamp(record.timestamp);
+    // The person sent it when the compaction began: its end, less how long it took (`compactMetadata.durationMs`).
+    const took = held.event.durationMs;
+    const sent = held.at !== undefined && took !== undefined ? held.at - took : undefined;
+    return [...entries.map((entry) => (sent !== undefined && entry.event?.kind === 'message' ? { ...entry, at: sent } : entry)), { ...held, key: `claude:${uuid}#compaction` },
+      boundaryEntry(`claude:${uuid}`, at, { kind: 'turn_end', stopReason: 'end_turn', messageId: uuid })];
+  }
+
   private decodeRecord(record: Record<string, unknown>): RecordEntry[] {
     const uuid = typeof record.uuid === 'string' ? record.uuid : null;
-    if (!uuid) return [];
-    // 同 uuid 只算一次：分叉出来的新文件把祖先记录**原样连 uuid 一起**抄了一份，
-    // 串联时不去重就会把整段历史再演一遍。
-    if (this.seenUuids.has(uuid)) return [];
+    // A continuation copies ancestor UUIDs unchanged.
+    if (!uuid || this.seenUuids.has(uuid)) return [];
     if (this.seenUuids.size === 0 || record.subtype === 'compact_boundary') this.anchors.add(uuid);
     this.seenUuids.add(uuid);
     this.lastUuid = uuid;
     if (!this.nativeChild && record.isSidechain === true) return [];
-    if (this.options?.readMode === 'snapshot' && !this.nativeChild && this.reader?.currentPath === this.primaryPath) {
-      const parentUuid = record.parentUuid;
-      const valid = parentUuid === null || typeof parentUuid === 'string';
-      if (valid) this.lineage.push({ uuid, parentUuid });
-      else this.lineageValid = false;
-      const parent = this.options?.parentLineage;
-      if (this.options?.readMode === 'snapshot' && parent) {
-        if (!valid) throw new SessionRecordForkDivergedError();
-        if (!this.ownIncrement) {
-          const node = parent[this.inherited];
-          if (node?.uuid === uuid && node.parentUuid === parentUuid) { this.inherited++; return []; }
-          if (this.inherited === 0 || parentUuid !== parent[this.inherited - 1].uuid) throw new SessionRecordForkDivergedError();
-          this.ownIncrement = true;
-        }
-      }
+    if (!this.recordSnapshotLineage(record, uuid)) return [];
+    const content = asRecord(record.message)?.content;
+    const blocks = Array.isArray(content) ? content.map(asRecord) : [];
+    this.rememberToolLaunches(blocks);
+    // Pair each launch with the result that supplies its native identity.
+    const decoded = this.withCompaction(record, uuid, decodeClaudeRecord(this.nativeChild ? { ...record, isSidechain: false } : record, uuid));
+    return [...decoded.flatMap((entry) => this.decodeToolLaunch(entry, record)), ...this.backgroundTaskEntries(record, content, blocks, uuid)];
+  }
+
+  private recordSnapshotLineage(record: Record<string, unknown>, uuid: string): boolean {
+    if (this.options?.readMode !== 'snapshot' || this.nativeChild || this.reader?.currentPath !== this.primaryPath) return true;
+    const parentUuid = record.parentUuid;
+    const valid = parentUuid === null || typeof parentUuid === 'string';
+    if (valid) this.lineage.push({ uuid, parentUuid });
+    else this.lineageValid = false;
+    const parent = this.options.parentLineage;
+    if (!parent) return true;
+    if (!valid) throw new SessionRecordForkDivergedError();
+    if (this.ownIncrement) return true;
+    const node = parent[this.inherited];
+    if (node?.uuid === uuid && node.parentUuid === parentUuid) {
+      this.inherited++;
+      return false;
     }
-    const message = asRecord(record.message);
-    const blocks = Array.isArray(message?.content) ? message.content.map(asRecord) : [];
+    if (this.inherited === 0 || parentUuid !== parent[this.inherited - 1].uuid) throw new SessionRecordForkDivergedError();
+    this.ownIncrement = true;
+    return true;
+  }
+
+  private rememberToolLaunches(blocks: Array<Record<string, unknown> | null>): void {
     for (const block of blocks) {
       if (block?.type === 'tool_use' && typeof block.id === 'string' && (block.name === 'Agent' || block.name === 'Task')) {
         // Replaced, never changed in place: a fill read's per-line state shares it.
         this.launches = { ...this.launches, [block.id]: { name: block.name, input: block.input } };
       }
     }
-    // The launch result supplies the native identity; keep its call paired until then,
-    // as the Codex source does for collaboration calls and activity records.
-    const decoded = decodeClaudeRecord(this.nativeChild ? { ...record, isSidechain: false } : record, uuid);
-    return [...decoded.flatMap((entry): RecordEntry[] => {
-      const event = entry.event;
-      if (!event || (event.kind !== 'tool_call' && event.kind !== 'tool_update')) return [entry];
-      const launch = this.launches[event.toolCallId];
-      if (!launch) return [entry];
-      if (event.kind === 'tool_call') return [];
-      const result = asRecord(record.toolUseResult);
-      const id = result?.agentId;
-      if (typeof id !== 'string' || !id) return [
-        { ...entry, key: `${entry.key}#launch`, event: toolCallStart(event.toolCallId, launch.name, 'other', launch.input) },
-        entry,
-      ];
-      const input = asRecord(launch.input);
-      this.childRoots = { ...this.childRoots, [id]: this.nativeChild ? this.locator.roots : [join(dirname(this.primaryPath!),
-        typeof record.sessionId === 'string' ? record.sessionId : this.locator.providerSessionId, 'subagents')] };
-      const title = [input?.name, input?.description, launch.name].find((value): value is string => typeof value === 'string' && value !== '');
-      const task = [input?.description, input?.prompt].find((value): value is string => typeof value === 'string' && value !== '');
-      return [
-        { ...entry, key: `${entry.key}#spawn`, event: {
-          kind: 'subagent', toolCallId: id, subagentSessionId: id,
-          ...(title ? { title } : {}),
-          ...(task ? { inputSummary: task } : {}),
-          status: result.isAsync === true ? 'completed' : 'in_progress',
-          parentToolCallId: null, canCancel: false,
-          ...(result.isAsync === true ? { background: true } : {}),
-          ...(typeof result.resolvedModel === 'string' && result.resolvedModel ? { model: result.resolvedModel } : {}),
-          agentToolUseId: event.toolCallId,
-          ...(typeof input?.prompt === 'string' && input.prompt ? { rawInput: input.prompt } : {}),
-        } },
-        { ...entry, event: { kind: 'tool_update', toolCallId: id, status: event.status } },
-        // A foreground agent's result is its finish: the row saying it finished is this line, with its reply.
-        ...(result.isAsync !== true && result.status === 'completed' ? [{ ...entry, key: `${entry.key}#done`, event: {
-          kind: 'subagent_done', parentRecord: true, toolCallId: id, agentId: id, status: 'completed', ...replyOf(result.content) } } satisfies RecordEntry] : []),
-      ];
-    }), ...this.backgroundTaskEntries(record, message, uuid)];
   }
 
-  /**
-   * 后台命令(`run_in_background` 的 Bash,#5117)在记录里的两头,写成运行时同一个领域任务生命周期
-   * (`async_task` / `async_task_state`),reducer 照常把任务 id 记到那次调用上、跑完时撤下:
-   *  · 起:tool_result 那条记录的 `toolUseResult.backgroundTaskId`;
-   *  · 完:之后一条 user 字符串消息 `<task-notification>`,带 task-id / tool-use-id / status。
-   * 手机看会话读的是这份记录,不是运行时的流 —— 没有这一路,它那一句「后台 · 1 条命令」永远不出来。
-   * 子智能体的通知不走这里(它们有自己那一路):只认这份记录里起过的后台命令。
-   */
-  private backgroundTaskEntries(record: Record<string, unknown>, message: Record<string, unknown> | null, uuid: string): RecordEntry[] {
+  private decodeToolLaunch(entry: RecordEntry, record: Record<string, unknown>): RecordEntry[] {
+    const event = entry.event;
+    if (!event || (event.kind !== 'tool_call' && event.kind !== 'tool_update')) return [entry];
+    const launch = this.launches[event.toolCallId];
+    if (!launch) return [entry];
+    if (event.kind === 'tool_call') return [];
+    const result = asRecord(record.toolUseResult);
+    const id = result?.agentId;
+    if (typeof id !== 'string' || !id) return [
+      { ...entry, key: `${entry.key}#launch`, event: toolCallStart(event.toolCallId, launch.name, 'other', launch.input) },
+      entry,
+    ];
+    const input = asRecord(launch.input);
+    this.childRoots = { ...this.childRoots, [id]: this.nativeChild ? this.locator.roots : [join(dirname(this.primaryPath!),
+      typeof record.sessionId === 'string' ? record.sessionId : this.locator.providerSessionId, 'subagents')] };
+    return [
+      { ...entry, key: `${entry.key}#spawn`, event: subagentSpawn(id, event.toolCallId, launch.name, input, result) },
+      { ...entry, event: { kind: 'tool_update', toolCallId: id, status: event.status } },
+      // A foreground agent's result is its finish: the row saying it finished is this line, with its reply.
+      ...(result.isAsync !== true && result.status === 'completed' ? [{ ...entry, key: `${entry.key}#done`, event: {
+        kind: 'subagent_done', parentRecord: true, toolCallId: id, agentId: id, status: 'completed', ...replyOf(result.content) } } satisfies RecordEntry] : []),
+    ];
+  }
+
+  /** A recorded Bash launch and its notification share a task ID; subagents use their own identity. */
+  // #5117 Phone readers have only the saved record, so decode both Bash task launch and completion to show and clear the background-command count.
+  private backgroundTaskEntries(record: Record<string, unknown>, content: unknown, blocks: Array<Record<string, unknown> | null>, uuid: string): RecordEntry[] {
     const at = parseTimestamp(record.timestamp);
     const stamp = at !== undefined ? { at } : {};
     const taskId = asRecord(record.toolUseResult)?.backgroundTaskId;
-    if (typeof taskId === 'string' && taskId) {
-      const blocks = Array.isArray(message?.content) ? message.content.map(asRecord) : [];
-      const toolCallId = blocks.find((block) => block?.type === 'tool_result' && typeof block.tool_use_id === 'string')?.tool_use_id;
-      if (typeof toolCallId !== 'string') return [];
-      this.backgroundTasks.add(taskId);
-      return [{ key: `claude:${uuid}#bg-spawn`, ...stamp, event: {
-        kind: 'async_task', asyncTaskId: taskId, name: '', taskType: '', description: '', showInTranscript: false, canStop: false, toolCallId,
-      } }];
-    }
-    const text = typeof message?.content === 'string' ? message.content : null;
-    if (!text?.includes('<task-notification>')) return [];
-    const tag = (name: string) => new RegExp(`<${name}>([^<]*)</${name}>`).exec(text)?.[1]?.trim();
-    const id = tag('task-id');
-    const status = tag('status');
+    if (typeof taskId === 'string' && taskId) return this.backgroundTaskStart(blocks, uuid, stamp, taskId);
+    return typeof content === 'string' ? this.backgroundTaskNotification(content, uuid, stamp) : [];
+  }
+
+  private backgroundTaskStart(blocks: Array<Record<string, unknown> | null>, uuid: string, stamp: { at?: number }, taskId: string): RecordEntry[] {
+    const toolCallId = blocks.find((block) => block?.type === 'tool_result' && typeof block.tool_use_id === 'string')?.tool_use_id;
+    if (typeof toolCallId !== 'string') return [];
+    this.backgroundTasks.add(taskId);
+    return [{ key: `claude:${uuid}#bg-spawn`, ...stamp, event: {
+      kind: 'async_task', asyncTaskId: taskId, name: '', taskType: '', description: '', showInTranscript: false, canStop: false, toolCallId,
+    } }];
+  }
+
+  private backgroundTaskNotification(text: string, uuid: string, stamp: { at?: number }): RecordEntry[] {
+    if (!text.includes('<task-notification>')) return [];
+    const id = taskNotificationTag(text, 'task-id');
+    const status = taskNotificationTag(text, 'status');
     const state = status === 'failed' ? 'failed' : status === 'killed' || status === 'stopped' ? 'stopped' : 'completed';
     // A background agent's notification is the row saying it finished, with its reply (`<result>`).
     if (id && this.childRoots[id]) {
@@ -511,18 +558,12 @@ class ClaudeJsonlSource implements SessionRecordSource {
         kind: 'subagent_done', parentRecord: true, toolCallId: id, agentId: id, status: state, ...(result !== undefined ? { outputText: result.trim() } : {}) } }];
     }
     if (!id || !this.backgroundTasks.has(id)) return [];
-    const toolCallId = tag('tool-use-id');
+    const toolCallId = taskNotificationTag(text, 'tool-use-id');
     return [{ key: `claude:${uuid}#bg-done`, ...stamp,
       event: { kind: 'async_task_state', asyncTaskId: id, state, ...(toolCallId ? { toolCallId } : {}) } }];
   }
 
-  /**
-   * 沿 leaf 往后串分叉文件。
-   *
-   * `--fork-session` 产生的是**另一个 sessionId 的新文件**，里面把祖先那条路径连 uuid 一起抄了过来。
-   * 所以判据是「这份候选里含不含我这份的 leaf uuid」：含 ⇒ 它是我的续写；不含 ⇒ 它是从更早的点
-   * 岔出去的兄弟分叉，串上来就是把两条互不相干的对话缝成一条。
-   */
+  /** Follow forks that copy the current leaf. A sibling can share anchors without sharing that leaf. */
   private async chainForks(basePath: string): Promise<string> {
     if (this.nativeChild) return basePath;
     let currentPath = basePath;
@@ -550,27 +591,33 @@ class ClaudeJsonlSource implements SessionRecordSource {
     leaf: string,
     visited: Set<string>
   ): Promise<{ path: string; lines: string[]; bytes: number } | null> {
+    const candidates = await this.continuationCandidates(fromPath, visited);
+    for (const candidate of candidates) {
+      // Read only the first message before opening a candidate's whole file.
+      // Without this head check, opening one small session read 17 unrelated files (~125 MB) in a real transcript directory.
+      const head = await readFirstMessageUuid(candidate.path);
+      if (!head || !this.anchors.has(head)) continue;
+      const continuation = await readContinuation(candidate.path, leaf);
+      if (continuation) return continuation;
+    }
+    return null;
+  }
+
+  private async continuationCandidates(fromPath: string, visited: Set<string>): Promise<Array<{ path: string; mtimeMs: number }>> {
     const dir = dirname(fromPath);
     const fromInfo = await stat(fromPath).catch(() => null);
-    if (!fromInfo) return null;
+    if (!fromInfo) return [];
 
-    let names: string[];
-    try {
-      names = await readdir(dir);
-    } catch {
-      return null;
-    }
-
-    // 纯 stat 的粗筛：续写文件一定**更新**（后写的）。❌ 不按「更大」筛 —— 压缩过的会话续写只从压缩点
-    // 抄起，通常比源小；挡无关记录靠下面的首条消息预判（只读开头），不靠大小。
+    // A continuation is newer. After compaction it may be smaller than its source.
+    const names = await readdir(dir).catch(() => []);
+    // ❌ Do not filter this candidate list by size. A continuation after compaction often starts from the compaction point and is smaller than the old file.
     const candidates: Array<{ path: string; mtimeMs: number }> = [];
     for (const name of names) {
       if (!name.endsWith('.jsonl')) continue;
       const path = join(dir, name);
       if (visited.has(path)) continue;
       const info = await stat(path).catch(() => null);
-      if (!info || !info.isFile()) continue;
-      if (info.mtimeMs < fromInfo.mtimeMs) continue;
+      if (!info?.isFile() || info.mtimeMs < fromInfo.mtimeMs) continue;
       candidates.push({ path, mtimeMs: info.mtimeMs });
     }
     candidates.sort((a, b) => a.mtimeMs - b.mtimeMs);
@@ -582,26 +629,52 @@ class ClaudeJsonlSource implements SessionRecordSource {
       candidates.length = FORK_CANDIDATE_LIMIT;
     }
 
-    for (const candidate of candidates) {
-      // 先只读开头：首条消息不在锚里的，不可能是这条链的续写 —— 不整份读它。否则同目录里每一份
-      // 「更新、更大」的无关记录都要整份读一遍（真实目录实测：打开一条小会话读 17 份、约 125MB）。
-      const head = await readFirstMessageUuid(candidate.path);
-      if (!head || !this.anchors.has(head)) continue;
-      // 逐行读：续写文件可以超过 V8 单个字符串的上限（约 512 MiB）。读失败照常抛出，不当成「不是续写」跳过。
-      const read = { bytes: 0 };
-      const lines: string[] = [];
-      let continues = false;
-      for await (const line of readAllLines(candidate.path, undefined, read)) {
-        if (line.trim().length === 0) continue;
-        lines.push(line);
-        // 先做一次子串预判：leaf 不在这一行里，就不用解析它。
-        if (!continues && line.includes(leaf) && parseJson(line)?.uuid === leaf) continues = true;
-      }
-      if (!continues) continue;
-      return { path: candidate.path, lines, bytes: read.bytes };
-    }
-    return null;
+    return candidates;
   }
+}
+
+function failedCompactionEntries(record: Record<string, unknown>, uuid: string, entries: RecordEntry[], held: RecordEntry, messageId: string | null | undefined): RecordEntry[] {
+  const output = localCommandOutput(record);
+  if (output === null) return entries;
+  const at = parseTimestamp(record.timestamp);
+  // The error is Claude's own words: the row keeps them out of its copy (user-copy-leak).
+  const failed: RecordEntry = { key: `claude:${uuid}#compaction`, ...(at !== undefined ? { at } : {}), event: { kind: 'compaction',
+    compactionId: messageId ?? uuid, status: 'failed', trigger: 'manual', ...(output ? { error: output } : {}) } };
+  return [held, failed, boundaryEntry(`claude:${uuid}`, parseTimestamp(record.timestamp), { kind: 'turn_end', stopReason: 'end_turn', ...(messageId ? { messageId } : {}) })];
+}
+
+function subagentSpawn(id: string, toolUseId: string, launchName: string, input: Record<string, unknown> | null, result: Record<string, unknown>): NormalizedEvent {
+  const title = [input?.name, input?.description, launchName].find((value): value is string => typeof value === 'string' && value !== '');
+  const session = [input?.description, input?.prompt].find((value): value is string => typeof value === 'string' && value !== '');
+  return {
+    kind: 'subagent', toolCallId: id, subagentSessionId: id,
+    ...(title ? { title } : {}),
+    ...(session ? { inputSummary: session } : {}),
+    status: result.isAsync === true ? 'completed' : 'in_progress',
+    parentToolCallId: null, canCancel: false,
+    ...(result.isAsync === true ? { background: true } : {}),
+    ...(typeof result.resolvedModel === 'string' && result.resolvedModel ? { model: result.resolvedModel } : {}),
+    agentToolUseId: toolUseId,
+    ...(typeof input?.prompt === 'string' && input.prompt ? { rawInput: input.prompt } : {}),
+  };
+}
+
+function taskNotificationTag(text: string, name: string) {
+  return new RegExp(`<${name}>([^<]*)</${name}>`).exec(text)?.[1]?.trim();
+}
+
+async function readContinuation(path: string, leaf: string): Promise<{ path: string; lines: string[]; bytes: number } | null> {
+  // 逐行读：续写文件可以超过 V8 单个字符串的上限（约 512 MiB）。读失败照常抛出，不当成「不是续写」跳过。
+  const read = { bytes: 0 };
+  const lines: string[] = [];
+  let continues = false;
+  for await (const line of readAllLines(path, undefined, read)) {
+    if (line.trim().length === 0) continue;
+    lines.push(line);
+    // 先做一次子串预判：leaf 不在这一行里，就不用解析它。
+    if (!continues && line.includes(leaf) && parseJson(line)?.uuid === leaf) continues = true;
+  }
+  return continues ? { path, lines, bytes: read.bytes } : null;
 }
 
 async function readFirstMessageUuid(path: string): Promise<string | null> {
@@ -637,7 +710,7 @@ export async function resolveSessionFile(locator: SessionRecordLocator, nativeCh
 // ─── 映射 ────────────────────────────────────────────────────────────────────
 // 一行记录是什么意思由 core 的 `readClaudeRecord` 读（导入清单读的是同一份）；这里只解码成领域事件。
 
-export function decodeClaudeRecord(
+function decodeClaudeRecord(
   line: Record<string, unknown>,
   uuid: string
 ): RecordEntry[] {
@@ -678,27 +751,34 @@ function toEvent(item: ClaudeRecordItem, messageId: string | null, steering = fa
       return item.text ? { kind: 'message', role: item.role, messageId, text: item.text, ...(steering && item.role === 'user' ? { steering: true } : {}) } : { kind: 'ignored' };
     case 'thinking':
       return item.text ? { kind: 'thinking', messageId, text: item.text } : { kind: 'ignored' };
+    case 'compaction':
+      return { kind: 'compaction', compactionId: item.id, status: 'completed', trigger: item.trigger,
+        ...(item.preTokens !== undefined ? { preTokens: item.preTokens } : {}), ...(item.postTokens !== undefined ? { postTokens: item.postTokens } : {}),
+        ...(item.durationMs !== undefined ? { durationMs: item.durationMs } : {}) };
     case 'tool_use':
       return toolCallStart(item.id, item.name, claudeToolKind(item.name), item.input);
-    case 'tool_result': {
-      const status = item.isError ? 'failed' : 'completed';
-      const text = toolResultText(item.content);
-      // The result's pictures go as ACP image blocks, as the live ACP stream has them (148 10-14): the card draws them.
-      const images = Array.isArray(item.content) ? item.content.flatMap(toolResultImage) : [];
-      // A text projection must not hide the other result blocks from disclosure: any block that is neither text nor a
-      // picture keeps the whole result disclosed (#6020).
-      const hasOther = Array.isArray(item.content)
-        ? item.content.some((block) => !['text', 'image'].includes(String(asRecord(block)?.type)))
-        : typeof item.content !== 'string' && item.content !== undefined;
-      const displayed = hasOther ? JSON.stringify(item.content, null, 2) : text;
-      return toolCallResult(item.toolUseId, status, {
-        ...(item.fileChange ? { contentBlocks: [claudeFilePatch(item.fileChange)] } : {}),
-        ...(displayed != null ? { text: displayed } : {}),
-        images,
-        ...(hasOther ? { rawOutput: item.content } : {}),
-      });
-    }
+    case 'tool_result':
+      return claudeToolResult(item);
   }
+}
+
+function claudeToolResult(item: Extract<ClaudeRecordItem, { kind: 'tool_result' }>): NormalizedEvent {
+  const status = item.isError ? 'failed' : 'completed';
+  const text = toolResultText(item.content);
+  // The result's pictures go as ACP image blocks, as the live ACP stream has them (148 10-14): the card draws them.
+  const images = Array.isArray(item.content) ? item.content.flatMap(toolResultImage) : [];
+  // A text projection must not hide the other result blocks from disclosure: any block that is neither text nor a
+  // picture keeps the whole result disclosed (#6020).
+  const hasOther = Array.isArray(item.content)
+    ? item.content.some((block: unknown) => !['text', 'image'].includes(String(asRecord(block)?.type)))
+    : typeof item.content !== 'string' && item.content !== undefined;
+  const displayed = hasOther ? JSON.stringify(item.content, null, 2) : text;
+  return toolCallResult(item.toolUseId, status, {
+    ...(item.fileChange ? { contentBlocks: [claudeFilePatch(item.fileChange)] } : {}),
+    ...(displayed != null ? { text: displayed } : {}),
+    images,
+    ...(hasOther ? { rawOutput: item.content } : {}),
+  });
 }
 
 /** A picture in a tool result, as Claude records it (`{ type: 'image', source: { type: 'base64', media_type, data } }`). */
@@ -733,7 +813,7 @@ const claudeToolKind = toolKindTable({ read: ['Read', 'NotebookRead'], edit: ['E
 /** The text a foreground agent's result hands back (`toolUseResult.content`). */
 function replyOf(content: unknown): { outputText?: string } {
   if (!Array.isArray(content)) return {};
-  const text = content.map((part) => asRecord(part)?.text).filter((part): part is string => typeof part === 'string').join('\n');
+  const text = content.map((part: unknown) => asRecord(part)?.text).filter((part): part is string => typeof part === 'string').join('\n');
   return text ? { outputText: text } : {};
 }
 
@@ -746,4 +826,16 @@ function withRevertPoint(entries: RecordEntry[], node: RecordNode): RecordEntry[
   if (node.kind !== 'prompt' || node.parent === null) return entries;
   return entries.map((entry) => hasEvent(entry) && entry.event.kind === 'message' && entry.event.role === 'user'
     ? { ...entry, event: { ...entry.event, revertAnchor: node.id, revertFiles: true as const } } : entry);
+}
+
+/**
+ * A local command's output line: Claude's `system` `local_command` line, or a person line holding
+ * `<local-command-stdout>`. Its text without the tags, or null for any other line.
+ */
+function localCommandOutput(record: Record<string, unknown>): string | null {
+  const message = record.message as { content?: unknown } | undefined;
+  const raw = record.type === 'system' ? record.content : message?.content;
+  const content = typeof raw === 'string' ? raw : Array.isArray(raw) ? (raw as Array<{ text?: unknown }>).map((part) => (typeof part.text === 'string' ? part.text : '')).join('') : '';
+  if (record.type === 'system' ? record.subtype !== 'local_command' : record.type !== 'user' || !content.trimStart().startsWith('<local-command-stdout>')) return null;
+  return content.replace(/<\/?local-command-std(?:out|err)>/g, '').trim();
 }

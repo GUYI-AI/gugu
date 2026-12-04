@@ -50,7 +50,7 @@ const REUSE_MS = 10_000;
 
 function sameToken(ctx: AgentAuthContext, name: string): boolean {
   // `gh` 跑在本进程的环境里(宿主的 exec 不带 ctx.env);只有两边这把令牌一致时，gh 看到的才是 Copilot 用的那把。
-  return (ctx.env?.[name]?.trim() ?? '') === (process.env[name]?.trim() ?? '');
+  return (ctx.env[name]?.trim() ?? '') === (process.env[name]?.trim() ?? '');
 }
 
 /** Copilot 自己 `/login` 存的那一项在不在。判不出(`security` 跑挂了)就说判不出，❌ 当成不在。 */
@@ -65,13 +65,13 @@ export async function copilotOwnLogin(ctx: AgentAuthContext): Promise<'present' 
 }
 
 async function fetchUncached(ctx: AgentAuthContext): Promise<Fetched> {
-  if (ctx.env?.COPILOT_GITHUB_TOKEN?.trim()) {
+  if (ctx.env.COPILOT_GITHUB_TOKEN?.trim()) {
     return { kind: 'other-login', message: 'Copilot 用的是 COPILOT_GITHUB_TOKEN 那把令牌，gh 问到的不一定是同一个账号。' };
   }
   if (!sameToken(ctx, 'GH_TOKEN') || !sameToken(ctx, 'GITHUB_TOKEN')) {
     return { kind: 'other-login', message: 'Copilot 与 gh 用的 GitHub 令牌不是同一把。' };
   }
-  const tokenFromEnv = Boolean(ctx.env?.GH_TOKEN?.trim() || ctx.env?.GITHUB_TOKEN?.trim());
+  const tokenFromEnv = Boolean(ctx.env.GH_TOKEN?.trim() || ctx.env.GITHUB_TOKEN?.trim());
   if (!tokenFromEnv) {
     const own = await copilotOwnLogin(ctx);
     if (own === 'present') {
@@ -111,7 +111,7 @@ export function copilotPlanName(user: CopilotUser): { plan: string; tierUnknown?
   return { plan: 'Copilot', tierUnknown: true };
 }
 
-export function copilotUsageWindows(user: CopilotUser): SubscriptionUsageWindow[] {
+function copilotUsageWindows(user: CopilotUser): SubscriptionUsageWindow[] {
   const snapshots = isRecord(user.quota_snapshots) ? user.quota_snapshots : {};
   const resetRaw = user.quota_reset_date_utc ?? user.quota_reset_date;
   const resetsAt = typeof resetRaw === 'string' ? Date.parse(resetRaw) : NaN;

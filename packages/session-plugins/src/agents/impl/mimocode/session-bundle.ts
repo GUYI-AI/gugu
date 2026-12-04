@@ -1,4 +1,5 @@
 import { harnessPlatform } from './platform';
+import { contextCompactionSettings, contextWindowOverride } from '@gugu/session-core/models/context-threshold';
 import { join } from 'node:path';
 import { MIMOCODE_PLUGIN_CONTENT } from './plugin-file';
 import { MIMOCODE_REASONING_VARIANTS } from './efforts';
@@ -18,6 +19,7 @@ import {
   parseOpenCodeFamilyConfig,
   type OpenCodeFamilyConfigSpec,
 } from '../../helpers/opencode-family-session-config';
+import { renderPromptBlocks } from '../../helpers/session-prompt-blocks';
 import type {
   HarnessSessionSurface,
   SessionBundleDescriptor,
@@ -32,7 +34,7 @@ const MIMOCODE_CONFIG_ENV = 'MIMOCODE_CONFIG_CONTENT';
 export const MIMOCODE_GUGU_EVENT_MODULE_PATH = '.mimocode/plugins/gugu-notifications.js';
 
 /** 与 opencode 同一套约定：模型按 `<providerId>/<model>` 寻址，所以 provider 要一起声明。 */
-export const MIMOCODE_FAMILY_MODEL_SPEC: OpenCodeFamilyModelSpec = {
+const MIMOCODE_FAMILY_MODEL_SPEC: OpenCodeFamilyModelSpec = {
   displayName: 'MiMo-Code',
   dialect: 'mimocode-config-content',
   platformProviderId: 'gugu-platform',
@@ -252,10 +254,27 @@ export const mimocodeSessionBundleDescriptor = {
 } satisfies SessionBundleDescriptor;
 
 /** MiMo-Code shares the OpenCode family config and recovery capability. */
-export function mimocodeCredentialLifecycle(surface: HarnessSessionSurface) {
+function mimocodeCredentialLifecycle(surface: HarnessSessionSurface) {
   const lifecycle = resolveCredentialLifecycle(mimocodeSessionBundleDescriptor, surface);
   if (!lifecycle) throw new Error(`MiMo-Code credential lifecycle is undeclared for surface '${surface}'`);
   return lifecycle;
+}
+
+function configureMimocodeCompaction(
+  bundle: SessionCapabilityBundle,
+  config: Record<string, unknown>,
+  env: Record<string, string>,
+): boolean {
+  const modelWindow = bundle.model?.contextWindow;
+  const window = contextWindowOverride(bundle.env, modelWindow);
+  const threshold = contextCompactionSettings(bundle.env, window ?? modelWindow);
+  if (threshold) {
+    // MiMo floors working window times the trigger ratio, including one-token boundaries.
+    env.MIMOCODE_COMPACTION_TRIGGER_RATIO = String((threshold.tokens + 0.5) / (threshold.tokens + threshold.reserve));
+  }
+  if (!window) return false;
+  config.compaction = { ...config.compaction as Record<string, unknown> | undefined, max_context: window };
+  return true;
 }
 
 /**
@@ -266,7 +285,7 @@ export function mimocodeCredentialLifecycle(surface: HarnessSessionSurface) {
  * 少 `todowrite`。❌ 别把两份合成一份 —— 合了之后写给对方一个它不认识的键，
  * 厂商会照单全收编译成永不匹配的死规则，一声不吭（fail-open）。
  */
-export const MIMOCODE_FAMILY_PERMISSION_SPEC: OpenCodeFamilyPermissionSpec = {
+const MIMOCODE_FAMILY_PERMISSION_SPEC: OpenCodeFamilyPermissionSpec = {
   displayName: 'MiMo-Code',
   toolKeys: [
     'read', 'edit', 'glob', 'grep', 'list', 'bash', 'bash_delete', 'task',
@@ -293,11 +312,6 @@ const MIMOCODE_FAMILY_CONFIG_SPEC: OpenCodeFamilyConfigSpec = {
   configEnvKey: MIMOCODE_CONFIG_ENV,
   runHomeSlug: 'mimocode-capability-runs',
 };
-
-/** 与 opencode 同一套：平台自述在前，身份在后。 */
-function renderPromptBlocks(blocks: SessionCapabilityBundle['promptBlocks']): string {
-  return (blocks.platform ?? '') + (blocks.identity ?? '');
-}
 
 /**
  * MiMo-Code 的物化。
@@ -352,11 +366,11 @@ export function materializeMimocodeSessionBundle(
   );
 
   const env = definedEnv(bundle.env);
-  // 四样（模型 / 权限 / MCP / 指令）全空 ⇒ 这次会话咕咕没有任何东西要投递，
-  // ❌ 那就别改调用方已经放在环境里的那份配置。
+  const changedWindow = configureMimocodeCompaction(bundle, config, env);
+  // 没有会话能力要交付时，保留调用方环境中的原配置文档。
   const ownsConfig =
     Boolean(bundle.model) || Boolean(bundle.autonomy)
-    || bundle.mcpServers.length > 0 || Boolean(instructionsPath);
+    || bundle.mcpServers.length > 0 || Boolean(instructionsPath) || changedWindow;
   if (ownsConfig) env[MIMOCODE_CONFIG_ENV] = JSON.stringify(config);
   if (instructionsPath) {
     // ⚠️ 少了这一行，上面那份 `instructions` 一个字都不会进系统提示，而且不报错。

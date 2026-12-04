@@ -8,13 +8,11 @@ import { deviceRecoveryTarget, openDeviceRecovery } from '@/lib/deviceActionsInt
 import { UI_EVENTS } from '@/lib/uiEvents'
 import { DevicesSection } from '@/components/settings/DevicesSection'
 import { signInSshMachine } from '@/lib/sshLinkChannel'
-import type { SshLinkOpenResult } from '@/lib/sshLink'
+import type { SshLinkOpenResult } from '../../../../apps/desktop/shared/ssh-link'
 import { Sheet } from '@/components/ui/Sheet'
-import { SessionLocalizationProvider } from '@/session/renderer/localization/localization-provider'
-import { ProjectFolderCard } from '@/session/renderer/features/projects/components/main-panel/project-folder-card'
 import { DevicesContext, type DevicesContextValue } from '@/store/devicesContext'
 import type { Device } from '@gugu/core/shared/types/chat'
-import type { ServerUninstallState } from '@/lib/serverSshMachines'
+import { SERVER_SSH_MACHINES_CHANNELS, type ServerUninstallStartResponse, type ServerUninstallState } from '../../../../apps/desktop/shared/server-ssh-machines'
 const retryMatch = vi.hoisted(() => vi.fn(async (_deviceId: string) => true))
 const restartNow = vi.hoisted(() => vi.fn(async (_deviceId: string, _version: string, _confirmedRpc: boolean) => ({ requested: true })))
 vi.mock('@/lib/serverVersionRetry', () => ({ retryServerVersionMatch: retryMatch, restartServerVersionNow: restartNow, readServerVersionSwitchBusyAgents: async () => undefined }))
@@ -214,40 +212,6 @@ describe('DevicesSection interaction', () => {
       : { ...capabilities, server_update_outcome: { kind: 'switched', request: 42 } } })
     expect(container.querySelector('[data-testid="settings-device-restarting"]')).toBeNull()
     expect(restartNow).not.toHaveBeenCalled()
-  })
-
-  it('uses the same device name in Attach and the version dialog, with the tier in the description', async () => {
-    const versions = [device({ device_id: 'old', label: 'Previous install', machine_id: 'same-mac', tier: 'production', is_online: false }),
-      device({ device_id: 'active', label: 'Current install', machine_id: 'same-mac', tier: 'beta' })]
-    const value = store({ devices: versions })
-    const onAttach = vi.fn()
-    const local = { id: null, label: 'This computer', online: true, kind: 'computer' as const }
-    await act(async () => { root.render(createElement(DevicesContext.Provider, { value }, createElement('div', null,
-      createElement(DevicesSection),
-      createElement(SessionLocalizationProvider, { children: createElement(ProjectFolderCard, {
-        projectId: 'p1', projectName: 'Project',
-        folders: { folders: [], loadError: false, unanswered: [], chosen: null, fresh: undefined,
-          choose: vi.fn(), reload: vi.fn(), attach: vi.fn(), detach: vi.fn() },
-        machines: [null], machineOf: () => local,
-        attachMachines: [local, { id: versions[1]!.device_id, label: versions[1]!.label, online: true, kind: 'server' }],
-        onAttach, onDropFolder: vi.fn(),
-      }) })))) })
-    await act(async () => { container.querySelector<HTMLElement>('[data-testid="project-folder-attach"]')!.click() })
-    await flush()
-    const attachRow = document.body.querySelectorAll<HTMLElement>('[data-testid="project-folder-attach-machine"]')[1]!
-    const attachName = attachRow.textContent?.trim()
-    expect(attachName).toBe(versions[1]!.label)
-    await act(async () => { attachRow.click() })
-    expect(onAttach).toHaveBeenCalledWith(versions[1]!.device_id)
-    await openMenuItem('settings-device-remove-versions')
-    const dialog = document.body.querySelector('[data-testid="settings-device-versions-dialog"]')!
-    expect(dialog.querySelector('[data-testid="device-configuration-active"] .gg-settings-row-title')?.textContent).toBe(attachName)
-    for (const version of versions) {
-      const row = dialog.querySelector(`[data-testid="device-configuration-${version.device_id}"]`)!
-      expect(row.querySelector('.gg-settings-row-title')?.textContent).toBe(version.label)
-      expect(row.querySelector('.gg-settings-row-description')?.textContent).toContain(version.tier === 'beta' ? '咕咕 Beta' : '咕咕')
-    }
-    expect(value.remove).not.toHaveBeenCalled()
   })
 
   it('closes the versions list with its visible Cancel without removing a version', async () => {
@@ -659,6 +623,61 @@ describe('DevicesSection interaction', () => {
     expect(ids).toEqual(['gpu'])
   })
 
+  it('keeps an early uninstall inspection and blocks confirmation while another account is signed in', async () => {
+    const channels = SERVER_SSH_MACHINES_CHANNELS
+    const inspecting: ServerUninstallState = {
+      runId: 'uninstall-early', deviceId: 'srv', target: 'owner@fixture', phase: 'inspecting',
+      inspection: null, prompt: null, failure: null,
+    }
+    const start = Promise.withResolvers<ServerUninstallStartResponse>()
+    let pushState: ((state: ServerUninstallState) => void) | undefined
+    const invoke = vi.fn(async (channel: string, _arg?: unknown) => {
+      if (channel === channels.describe) return [{ deviceId: 'srv', display: inspecting.target }]
+      if (channel === channels.uninstallStart) return start.promise
+      return null
+    })
+    const windowWithIpc = window as unknown as { electronAPI?: unknown }
+    windowWithIpc.electronAPI = {
+      invoke,
+      eventOn: (channel: string, listener: (state: ServerUninstallState) => void) => {
+        if (channel === channels.uninstallState) pushState = listener
+        return () => undefined
+      },
+    }
+    try {
+      const value = store({
+        devices: [device({ device_id: 'srv', capabilities: { terminals: [], runtimes: [], host_kind: 'server' } })],
+      })
+      await act(async () => {
+        root.render(createElement(DevicesContext.Provider, { value }, createElement(DevicesSection)))
+      })
+      await flush()
+      await openMenuItem('settings-device-uninstall-button')
+      const inspection = {
+        installed: true, supported: true, archiveReady: false, home: null, version: null,
+        accounts: [{ email: 'owner@example.test', signedIn: true, you: true }],
+      }
+      await act(async () => {
+        pushState!({
+          ...inspecting, phase: 'confirm',
+          inspection: { ...inspection, accounts: [...inspection.accounts, { email: 'other@example.test', signedIn: true, you: false }] },
+        })
+        start.resolve({ runId: inspecting.runId, state: inspecting })
+      })
+      const dialog = document.body.querySelector<HTMLElement>('[data-testid="settings-device-uninstall-dialog"]')!
+      const confirm = buttonByText(dialog, '卸载')
+      expect(confirm.disabled).toBe(true)
+      await act(async () => { confirm.click() })
+      expect(invoke).not.toHaveBeenCalledWith(channels.uninstallConfirm, inspecting.runId)
+      await act(async () => { pushState!({ ...inspecting, phase: 'confirm', inspection }) })
+      expect(buttonByText(dialog, '卸载').disabled).toBe(false)
+      await act(async () => { buttonByText(dialog, '取消').click() })
+      expect(invoke).toHaveBeenCalledWith(channels.uninstallCancel, inspecting.runId)
+    } finally {
+      delete windowWithIpc.electronAPI
+    }
+  })
+
   it('archives agents and remaining tasks with bounded concurrency before confirming uninstall', async () => {
     const confirming: ServerUninstallState = {
       runId: 'uninstall-1', deviceId: 'srv', target: 'alice@box', phase: 'confirm',
@@ -701,11 +720,11 @@ describe('DevicesSection interaction', () => {
         activeAgents -= 1
       }
     })
-    const tasks = Array.from({ length: 8 }, (_, index) => ({ id: `task-${index}`, projectId: 'project-1' }))
-    const finishTasks = Promise.withResolvers<void>()
-    hostSessions.getSessions.mockReset().mockResolvedValue(tasks)
+    const sessions = Array.from({ length: 8 }, (_, index) => ({ id: `task-${index}`, projectId: 'project-1' }))
+    const finishSessions = Promise.withResolvers<void>()
+    hostSessions.getSessions.mockReset().mockResolvedValue(sessions)
     hostSessions.archiveSession.mockReset().mockImplementation(async () => {
-      await finishTasks.promise
+      await finishSessions.promise
       return { archived: [], unreached: [] }
     })
     try {
@@ -737,7 +756,7 @@ describe('DevicesSection interaction', () => {
       expect(archiveAgent).toHaveBeenLastCalledWith('agent-1', { removeSocialIdentity: true })
       expect(hostSessions.archiveSession).toHaveBeenCalledTimes(6)
       expect(confirms()).toHaveLength(0)
-      await act(async () => { finishTasks.resolve() })
+      await act(async () => { finishSessions.resolve() })
       expect(hostSessions.archiveSession).toHaveBeenCalledTimes(8)
       expect(hostSessions.archiveSession).toHaveBeenCalledWith('project-1', 'task-0', { removeSocialIdentity: true })
       expect(confirms()).toEqual([['server-ssh-machines:uninstall-confirm', confirming.runId]])

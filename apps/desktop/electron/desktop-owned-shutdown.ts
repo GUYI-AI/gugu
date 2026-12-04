@@ -1,0 +1,115 @@
+// Desktop-owned shutdown, split out of main.ts: the host legs (projection device, gugu MCP host, the native legs,
+// mise, device actions, remote tunnel), then the local session index, the session page and remote open files, then
+// platform access. main.ts keeps stopDesktopOwnedResources as a plain function declaration that builds the deps and
+// returns this function's promise as is, so the steps, their awaits and their log lines run in the same order.
+import type { DesktopGuguMcpHost } from './acp-engine-utils'
+import type { DeviceActionsRuntime } from './device-actions/runtime'
+import type { createProjectionDeviceRuntime } from './projection-device-runtime'
+import type { TunnelEndpoint } from './server/tunnel-endpoint'
+import type { HostLocalSessionSource } from './sessionpage/local-session-source'
+import { killAllMiseProcessesSync } from './foundation/mise-process'
+import { createLogger } from './lib/logger'
+import { cleanupRemoteFileDirectory } from './remoteFileOpen'
+import { droidDaemonSessionDelivery } from './sessionpage/droid-daemon-session-delivery'
+import { opencodeServeAttachSessionDelivery } from './sessionpage/opencode-serve-attach-delivery'
+import { disposeAllCodexAppServerSessions } from './sessionpage/codex-app-server-delivery'
+import { releasePlatformModelsAtExit } from './sessionpage/sessionpage-platform-model'
+import { liveTmuxSessionIds } from './sessionpage/detached-runtime'
+import { runShutdownPhase, type ShutdownPhaseEvent } from './runtime-quit'
+
+type EmdashBridgeModule = typeof import('./sessionpage/emdash-main-bridge')
+
+/** Shutdown reads live state before and after the asynchronous host and session stops. */
+export interface DesktopOwnedShutdownDeps {
+  /** main.ts `const projectionDeviceRuntime`. */
+  projectionDeviceRuntime: ReturnType<typeof createProjectionDeviceRuntime>
+  /** main.ts `const reportShutdownPhase`. */
+  reportShutdownPhase: (event: ShutdownPhaseEvent) => void
+  /** main.ts `const remoteFileOpenDirectories`: the same Set, cleared here. */
+  remoteFileOpenDirectories: Set<string>
+  /** main.ts `let localSessionActionDispatcher`: cleared when the gugu MCP host phase starts. */
+  setLocalSessionActionDispatcher: (value: null) => void
+  state: { primaryGuguMcpHost: DesktopGuguMcpHost | null; sessionpageLocalSessionSource: HostLocalSessionSource | null; readonly emdashBridge: EmdashBridgeModule | null; readonly closeTunnelMachines: (() => void) | null }
+  /** Reads the existing instance without creating one. */
+  deviceActionsRuntimeInstance: () => DeviceActionsRuntime | null
+  /** main.ts `let tunnelEndpoint`. */
+  tunnelEndpoint: () => TunnelEndpoint | null
+}
+
+export async function runDesktopOwnedShutdown(deps: DesktopOwnedShutdownDeps): Promise<void> {
+  const { projectionDeviceRuntime, reportShutdownPhase, remoteFileOpenDirectories, state } = deps
+  const phase = (name: string, action: () => Promise<void> | void) => runShutdownPhase(name, action, reportShutdownPhase)
+  const hostResults = await Promise.allSettled([
+    phase('projection-device', () => projectionDeviceRuntime.dispose()),
+    phase('gugu-mcp-host', async () => {
+      deps.setLocalSessionActionDispatcher(null)
+      const host = state.primaryGuguMcpHost
+      await host?.dispose()
+      if (state.primaryGuguMcpHost === host) state.primaryGuguMcpHost = null
+    }),
+    phase('codex-app-servers', disposeAllCodexAppServerSessions),
+    // @@@5163 这一段是「Desktop 拥有的原生腿」的关停位,而它此前只列了 codex ——
+    // 那是它写下时的实情。opencode serve/attach(#4607)与 droid daemon 之后各自又拉起一个
+    // sidecar,却没被列进来;而优雅关停末尾是 `process.reallyExit()`,**绕过 will-quit 与
+    // process 'exit' 钩子** ⇒ 那两条腿唯一的兜底也不会跑 ⇒ 进程留在用户机器上(实测:
+    // 停掉 app 后 `opencode serve` ppid 变成 1,日积月累 45 个)。
+    // ⇒ 每加一条原生腿就在这里加一段,❌ 不要指望进程级钩子替它收尾。
+    phase('opencode-serve-attach', () => opencodeServeAttachSessionDelivery.dispose()),
+    phase('droid-daemon', () => droidDaemonSessionDelivery.dispose()),
+    // 首启 / 设置里装 agent 的 `mise install`(自成一组、没有时限):不收就在实例停掉后接着跑,还占着继承来的调试端口。
+    phase('mise', killAllMiseProcessesSync),
+    // #7199 Mac 小助手:同一条规矩,漏了它每重启一次就留一个孤儿。
+    phase('device-actions', () => deps.deviceActionsRuntimeInstance()?.dispose()),
+    // 远程隧道的 frpc(两头各一条):server 模式经 SIGTERM 走上面的 killEnginesOnCrash,桌面走这里。
+    phase('remote-tunnel', async () => {
+      const { closeTunnelMachines } = state
+      closeTunnelMachines?.()
+      deps.tunnelEndpoint()?.stop()
+    }),
+  ])
+  const results = await Promise.allSettled([
+    phase('local-session-index', async () => {
+      const source = state.sessionpageLocalSessionSource
+      state.sessionpageLocalSessionSource = null
+      state.emdashBridge?.setEmdashLocalSessionSource(null)
+      await source?.dispose()
+    }),
+    phase('session-main', () => state.emdashBridge?.disposeEmdashModule() ?? Promise.resolve()),
+    phase('remote-open-files', async () => {
+      const directories = [...remoteFileOpenDirectories]
+      remoteFileOpenDirectories.clear()
+      await Promise.all(directories.map(cleanupRemoteFileDirectory))
+    }),
+  ])
+  // @@@4467 宿主是平台令牌唯一的续期者,宿主走了令牌也得结清 —— 只留 tmux 里仍在跑、凭据不经宿主供给的会话的票
+  // (账本标 detached,下次启动接回或结清)。排在 session-main 拆除之后:tmux 快照要反映拆除之后的真相
+  // (被 terminate 的会话已经不在),否则会把正被杀掉的会话的票留下。没撤完的账本还在,下次启动结清。
+  const platformAccess = await Promise.allSettled([
+    phase('platform-access', async () => {
+      const live = await liveTmuxSessionIds().catch((error: unknown) => {
+        createLogger('sessionpage/platform-model').error({ err: error }, '退出时读不出 tmux 会话;候选票全部保留交给下次启动判定')
+        return null
+      })
+      await releasePlatformModelsAtExit(live)
+    }),
+  ])
+  const failures = [...hostResults, ...results, ...platformAccess]
+    .flatMap((result) => result.status === 'rejected' ? [result.reason] : [])
+  if (failures.length === 1) throw failures[0]
+  if (failures.length > 1) throw new AggregateError(failures, 'desktop cleanup failed')
+}
+
+/**
+ * #3884 退出意图一立(按下安装更新、退出),会话就不再起新引擎:停机随后就关咕咕 MCP 端口和运行时,这时起的引擎握手撞上
+ * 关掉的端口,重启后那条会话显示「无法启动」(11-26 升级时两条定时任务的会话就是这样)。正在起的转成等下一个宿主登录再起,
+ * 排着的输入原样留给它。
+ */
+export function holdSessionStartsForDesktopQuit(
+  readSessionBridge: () => Pick<EmdashBridgeModule, 'beginSessionLifeHostQuit'> | null,
+): void {
+  try {
+    readSessionBridge()?.beginSessionLifeHostQuit()
+  } catch (error) {
+    createLogger('shutdown').warn({ err: error }, 'session starts could not be held for the quit')
+  }
+}

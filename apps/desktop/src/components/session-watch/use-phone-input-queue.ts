@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import type { TranscriptTurn } from '@gugu/session-core/acp/client'
 import type { SessionpageQueueAction } from '@gugu/session-core/session-record/contract'
 import { useConversationQueue, type ConversationQueueTarget } from '@/components/chat/useConversationQueue'
-import { assistantTimelineClient, changeConversationQueue } from '@/components/assistant/assistantTimelineClient'
+import { sessionTimelineClient, changeConversationQueue } from '@/components/session-watch/sessionTimelineClient'
 import { deleteQueuedSessionInput, editQueuedSessionInput, releaseQueuedSessionInput, reorderQueuedSessionInputs } from '@/lib/outbox/kinds/sessionInput'
 import type { SessionInput } from '@/lib/sessionInput'
 import { messageForUser } from '@/lib/userFacingError'
@@ -42,28 +42,27 @@ export function usePhoneInputQueue(target: ConversationQueueTarget, inputs: read
       await deleteQueuedSessionInput(action.id)
     } else {
       if (target.phoneHost || (!action.steers && remote.length)) return sendPhoneQueuedInputNow(target, turns, action.id, action.steers)
-      if (working && !action.steers) {
-        const client = assistantTimelineClient(target.local)
-        await client.cancelSessionTurn(target.deviceId, target.sessionId)
-      }
+      if (working && !action.steers) await sessionTimelineClient(target.local).cancelSessionTurn(target.deviceId, target.sessionId)
       await releaseQueuedSessionInput(target.sessionId, turns, action.id, action.steers)
     }
   }
   const queue = useConversationQueue(target, [...remote, ...local], working, steers, write)
   useEffect(() => {
     if (!local.length || hostedCount || releasing.current.has(key) || !canReleasePhoneInput(ready, working, stopping, turns)) return
+    const sameQueue = () => current.current === key
     releasing.current.add(key)
     void releaseQueuedSessionInput(target.sessionId, turns, undefined, false, () => {
       const latest = releaseState.current
-      return mounted.current && current.current === key && latest.authorizeRelease() && !latest.hostedCount && latest.turns === turns && canReleasePhoneInput(latest.ready, latest.working, latest.stopping, latest.turns)
-    }).then(() => {
-      if (current.current === key) setError(null)
-    }, cause => {
-      if (current.current === key) setError({ key, text: messageForUser(cause) })
-    }).finally(() => {
+      return mounted.current && sameQueue() && latest.authorizeRelease() && !latest.hostedCount && latest.turns === turns
+        && canReleasePhoneInput(latest.ready, latest.working, latest.stopping, latest.turns)
+    }).then(
+      () => { if (sameQueue()) setError(null) },
+      cause => { if (sameQueue()) setError({ key, text: messageForUser(cause) }) },
+    ).finally(() => {
       releasing.current.delete(key)
       const latest = releaseState.current
-      if (mounted.current && current.current === key && (latest.inputs !== inputs || latest.turns !== turns || latest.ready !== ready || latest.working !== working || latest.stopping !== stopping || latest.hostedCount !== hostedCount)) setRetry(value => value + 1)
+      if (mounted.current && sameQueue() && (latest.inputs !== inputs || latest.turns !== turns
+        || latest.ready !== ready || latest.working !== working || latest.stopping !== stopping || latest.hostedCount !== hostedCount)) setRetry(value => value + 1)
     })
   }, [inputs, turns, ready, working, stopping, target.sessionId, key, local.length, hostedCount, retry])
   return { ...queue, error: queue.error ?? (error?.key === key ? error.text : null) }

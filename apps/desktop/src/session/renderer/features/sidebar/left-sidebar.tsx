@@ -1,10 +1,9 @@
-import { FolderInput } from '@/lib/icons'
 import { observer } from 'mobx-react-lite';
 import React from 'react';
 import { sessionAgentBindings } from '@renderer/features/sessions/stores/session-agent-bindings';
 import { remoteHostsStore } from '@renderer/features/remote-hosts/remote-hosts-store';
-import { useAssistantShell } from '@renderer/features/assistant/assistant-shell';
-import { isAssistantAgent } from '@renderer/features/assistant/assistant-lineage';
+import { useShellIdentity } from '@/lib/shellIdentity';
+import { isRetiredAssistantAgent } from '@gugu/core/shared/retiredAssistant';
 import { useAppSettingsKey } from '@renderer/features/settings/use-app-settings-key';
 import { sidebarRailTextOpacity, useLeftRailLayout, useSidebarProgressFollow, useWorkspaceLayoutContext } from '@renderer/lib/layout/layout-provider';
 import { useNavigate, useWorkspaceSlots } from '@renderer/lib/layout/navigation-provider';
@@ -14,8 +13,6 @@ import { SidebarContainer, SidebarContent } from './sidebar-primitives';
 import { sessionKeyboardNav } from './session-keyboard-nav';
 import { publishSidebarChatView } from '@/lib/sidebarChatsBridge';
 import { SidebarOneListEmpty } from './sidebar-one-list-empty';
-import { useSidebarDrop } from './use-sidebar-drop';
-import { useSessionMessages } from '@renderer/localization/use-session-messages';
 import { useNativeConversationChat } from '@/hooks/useNativeConversationChat';
 import { screenLayout } from '@renderer/app/screen-layout';
 import { SidebarOneList } from './sidebar-one-list';
@@ -77,7 +74,6 @@ export const LeftSidebar: React.FC = observer(function LeftSidebar() {
   // The page laid out, ❌ a modal over it (@@@page-modal): the market opened over a group keeps the group's row lit.
   const { pageView: currentView } = useWorkspaceSlots();
   const { isLeftOpen } = useWorkspaceLayoutContext();
-  const { translate } = useSessionMessages();
 
   // #5818 侧栏每一行 hover 要说「这一行是哪个 agent」:本机花名册整份读一次,之后靠 provisioned /
   // renamed 两条既有事件增量更新。要这张表的就是侧栏,所以由它点火;start() 幂等,收起再展开不重读。
@@ -96,14 +92,13 @@ export const LeftSidebar: React.FC = observer(function LeftSidebar() {
 
   // #5818 「悬浮时这一行变成它是谁」的开关,设置镜像进 store —— 读在设置里,用在每一行上。
   // #7199 个人助理不住在任务区:它是谁(壳按库里的标记认出来,经助理那座桥发过来),交给 store 去藏它自己的会话。
-  const assistantShell = useAssistantShell();
-  const assistantAgentId = assistantShell?.assistant?.id ?? null;
+  const assistantAgentId = useShellIdentity()?.retiredAssistant?.id ?? null;
   const activeSessionId = currentView === 'session' ? appState.navigation.viewParamsStore.session?.sessionId : undefined;
   const activeAgentId = activeSessionId ? sessionAgentBindings.bindingFor(activeSessionId)?.agentUserId : undefined;
   React.useEffect(() => {
-    sidebarStore.setAssistantAgentId(assistantAgentId);
+    sidebarStore.setRetiredAssistantId(assistantAgentId);
     // Identity may arrive after restoring an old task URL. Re-run the same route guard when it does.
-    if (isAssistantAgent(activeAgentId, assistantAgentId)) appState.navigation.revalidate();
+    if (isRetiredAssistantAgent(activeAgentId, assistantAgentId)) appState.navigation.revalidate();
   }, [assistantAgentId, activeAgentId]);
   const agentNameOnHoverEnabled = interfaceSettings?.showLeftSidebarAgentNameOnHover ?? true;
   React.useEffect(() => {
@@ -118,17 +113,14 @@ export const LeftSidebar: React.FC = observer(function LeftSidebar() {
   const belowRailRowRef = useSidebarProgressFollow<HTMLDivElement>(followBelowRailRow);
   const listOffsetRef = useSidebarProgressFollow<HTMLDivElement>(followListOffset);
 
-  // 创建智能体 (what 新建任务 did) always lands on the dedicated compose view. Routing to 'project' instead made the
-  // button a no-op whenever the user was already sitting on that project's home — which is the default landing view.
+  // 创建智能体 (what 新建任务 did) always lands on the dedicated compose view.
   const handleNewSession = () => {
     // behavior session-page「键盘导航」: it is the first station on the chain, so clicking it parks the cursor there.
     sessionKeyboardNav.syncCursorFromPointer({ kind: 'new-session' });
     navigate('new-session');
   };
 
-  const { isDragOver, onDragOver, onDragEnter, onDragLeave, onDrop } = useSidebarDrop();
-
-  // 壳画的对话列表要知道:正看着哪条对话(那一行高亮)。#2548 内层侧栏开着时是它那个群 / 项目:点进它里面的一个智能体,
+  // 壳画的对话列表要知道:正看着哪条对话(那一行高亮)。#2548 内层侧栏开着时是它那个群:点进它里面的一个智能体,
   // 正文换成那条会话,那一行仍亮着(innerSidebarChat 是 mobx 的 box,这个 observer 读它就跟着变)。
   const viewedChatId =
     useNativeConversationChat(currentView === 'session'
@@ -139,7 +131,7 @@ export const LeftSidebar: React.FC = observer(function LeftSidebar() {
   // 正看着的是一条对话自己(它在列表里有自己那一行,比如群旁边的一条私聊):亮它那一行。
   const innerChatId = innerSidebarChat.get()?.chatId ?? null;
   const focusedChatId = currentView === 'chat' ? viewedChatId : innerChatId ?? viewedChatId;
-  // 拼在一屏的几组:壳画的「对话」也把同一组的几行并在一处(同「项目」这边)。
+  // 拼在一屏的几组:壳画的「对话」也把同一组的几行并在一处。
   const joinedGroups = sidebarStore.joinedGroups;
   // 并排着的几块:壳画的行(内层侧栏的话题)给「取消并排」认这一份(同会话页自己的行)。
   const splitKey = screenLayout.splitKeys.join('\n');
@@ -158,7 +150,6 @@ export const LeftSidebar: React.FC = observer(function LeftSidebar() {
         // 界面减法 #10: the zero rail keeps the shell's warm translucent ground (no fill of its own); a line on its right
         // edge parts it from the content (#52).
         'relative flex h-full flex-col border-r border-border text-foreground-tertiary-muted transition-colors',
-        isDragOver && 'bg-background-2 ring-2 ring-inset ring-border-2',
         // 界面减法 #53 #69: a row is a 52px square block on the rail (padding 6 around its 40px avatar), 52 tall open, 6 apart; its
         // unread mark sits on the avatar's top-right corner (AvatarUnread) and the row has no end (no time, no muted bell). Its
         // text (name, preview) follows the open/close progress through the scroll box's mask (followNamesMask).
@@ -173,20 +164,8 @@ export const LeftSidebar: React.FC = observer(function LeftSidebar() {
         // Variables, ❌ padding classes on the box: the content layer spans the same gutters (@@@sidebar-blank-drags-window).
         'data-[sidebar-rail]:[&_[data-region=sidebar-scroll]]:[--sidebar-gutter:8px] data-[sidebar-rail]:[&_[data-region=sidebar-scroll]]:[--sidebar-gutter-end:4px] data-[sidebar-rail]:[&_[data-region=sidebar-scroll]]:[scrollbar-gutter:stable]'
       )}
-      onDragOver={onDragOver}
-      onDragEnter={onDragEnter}
-      onDragLeave={onDragLeave}
-      onDrop={onDrop}
     >
-      {isDragOver && (
-        <div className="pointer-events-none absolute inset-0 z-50 flex flex-col items-center justify-center gap-2 bg-background-tertiary/80 backdrop-blur-sm">
-          <FolderInput className="size-8 text-foreground" />
-          <span className="text-xs font-medium text-foreground">
-            {translate('sidebar.dropToAddProject')}
-          </span>
-        </div>
-      )}
-      {/* The one-time bubble (C9) on the head comes up when the inner sidebar appears: a group, a project or the sample. */}
+      {/* The one-time bubble (C9) on the head comes up when the inner sidebar appears: a group or the sample. */}
       <RailHint list={listRef} />
       <SidebarOneListHead innerShownFor={innerSidebarShownFor.get()} />
       <SidebarContainer ref={belowRailRowRef} className="min-h-0 w-full flex-1 border-r-0">

@@ -60,13 +60,12 @@ private final class Fixture {
         // The reply source is a message in the turn's thread: the reply lands there because the source is there.
         let replySource = UUID().uuidString.lowercased(); f.visible = [["id": replySource, "seq": 7, "thread_root_id": f.thread]]
         let args: [String: Any] = ["chat_id": f.chat, "text": "Synthetic original reply", "to_user_ids": ["user:\(f.recipient)"], "reply_to_message_id": "msg:\(replySource)"]
-        let beforeRules = try f.invoke(bridge, "message_send", args)
-        try require(beforeRules["code"] as? String == "not_granted" && f.writes == 0, "Unread group rules did not block write")
-        var cases = ["current_group_rules_required_before_outbox_admission"]
+        // GUYI-AI/gugu-dev#1992 group rules reach the agent as an inbox notice; sending is not gated on reading them.
+        var cases: [String] = []
         let golden = try GuguIOSStableID.values(["phone-message", "11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-222222222222", "33333333-3333-4333-8333-333333333333", "中文 / quote \" and newline\n🙂", ["44444444-4444-4444-8444-444444444444"], "msg:55555555-5555-4555-8555-555555555555", false])
         try require(golden == "de434964-9179-5448-a44d-f9ad8f8d8198", "Native message identity differs from Android JSON.stringify/SHA256 vector")
         cases.append("Unicode_recipient_reply_and_boolean_stable_ID_matches_Android_golden_vector")
-        let rules = try f.invoke(bridge, "message_rules", ["chat_id": f.chat]); try require(rules["ok"] as? Bool == true, "Rules read failed")
+        let rules = try f.invoke(bridge, "message_rules", ["chat_id": f.chat]); try require(rules["ok"] as? Bool == true && f.writes == 0, "Rules read failed or wrote")
         let unknown = try f.invoke(bridge, "message_send", args)
         try require(unknown["code"] as? String == "cloud_transport_uncertain" && f.writes == 1, "Lost send ACK did not retain uncertain single effect")
         let firstID = f.sendIDs.first!, record = try f.store.record("outbox", id: firstID)
@@ -78,14 +77,10 @@ private final class Fixture {
         let cached = try f.invoke(reopened, "message_send", args)
         try require(cached["ok"] as? Bool == true && f.sendIDs.count == 2, "Completed outbox replay wrote again")
         cases.append("lost_ACK_preserves_thread_and_Android_stable_ID_without_automatic_replay")
-        f.rules = "Changed privacy rule"
-        let changed = try f.invoke(reopened, "message_send", args)
-        try require(changed["code"] as? String == "not_granted" && f.sendIDs.count == 2, "Changed group rule was bypassed by cached receipt")
-        _ = try f.invoke(reopened, "message_rules", ["chat_id": f.chat])
         f.sourceMember = false
         let revoked = try f.invoke(reopened, "message_send", args)
         try require(revoked["code"] as? String == "not_granted" && f.sendIDs.count == 2, "Revoked source membership leaked saved result")
-        cases.append("changed_rules_and_revoked_source_membership_block_cached_reply_delivery")
+        cases.append("revoked_source_membership_blocks_cached_reply_delivery")
         f.sourceMember = true
         let history = try f.invoke(reopened, "message_history", ["chat_id": f.chat])
         let data = history["data"] as? [[String: Any]]

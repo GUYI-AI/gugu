@@ -1,4 +1,5 @@
 import type {
+  RecordArchiveBudget,
   RecordEntry,
   SessionRecordLocator,
   SessionRecordResume,
@@ -18,7 +19,7 @@ import type { CodexRecordEvents } from './codex-record-events';
  * 各家只给:找文件、一条记录怎么解，以及(可选)随读随记、跟着续读点一起存的一份状态
  * (codex 的序号:它的条目 key 由「从头数到这里」派生)。
  */
-export type JsonlTailFormat<S> = {
+type JsonlTailFormat<S> = {
   /** 写进告警和 fingerprint 里的那一家。 */
   name: string;
   /** 续读点里这份数据的版本。形状或读法变了就升，老存档一律作废重读。 */
@@ -63,81 +64,32 @@ export function createJsonlTailSource<S>(
   options: SessionRecordSourceOptions | undefined,
   adapter: JsonlTailFormat<S>
 ): SessionRecordSource {
-  const warn = warnOf(options);
+  return new JsonlTailSource(options, adapter).source(locator);
+}
+
+type TrackedFormat<S> = ReturnType<typeof tracked<S>>;
+
+function createJsonlReadState<S>(
+  format: TrackedFormat<S>,
+  options: SessionRecordSourceOptions | undefined,
+  warn: ReturnType<typeof warnOf>,
+  emit: (lines: string[], offsets: number[], file?: string | null, seekable?: boolean) => void,
+  streamPrefixes: (path: string) => Promise<void>,
+) {
   let reader: TailReader | null = null;
   let path: string | null = null;
-  /** What a read again starts from: `format.initial()` gives it while that read runs. */
-  let seed: Tracked<S> | null = null;
-  const format = tracked(adapter, () => seed);
   let state = format.initial();
   let sink: SessionRecordSourceEvents | null = null;
   let stopped = false;
   let prefixBytes = 0;
-  /** A read from `start` is running: a fork it finds is read again once it ends (`readAgain`). */
-  let reading = false;
-  /** A read again that a tailed fork started; `catchUp` waits for it. */
-  let again: Promise<void> | null = null;
-  let recordEvents: CodexRecordEvents | null = null;
-  let failure: unknown;
-  /** The record is not written yet (`awaitsRecord`): catching up looks for it. */
-  let awaiting = false;
-  const failed = (error: unknown) => {
-    failure = error;
-    recordEvents?.stop();
-    reader?.stop();
-    sink?.onError?.(error);
-  };
-
-  const emit = (lines: string[], offsets: number[], file = path, seekable = true) => {
-    if (stopped || !sink) return;
-    const events = sink;
-    emitJsonLines(lines, format.name, warn, (entries) => events.onEntries(entries), options?.fill ? decodeNoting : (record) => format.decode(record, state),
-      file ? (entries, index) => locateImages(entries, lines[index], offsets[index], file) : undefined, seekable ? offsets : undefined);
-    if (!reading && format.again(state)) {
-      again = whole(() => readAgain(events)).catch((error: unknown) => {
-        if (adapter.watch) failed(error);
-        else warn('重读失败', { path, error: (error as Error).message });
-      });
-    }
-  };
-
-  const whole = async (read: () => Promise<void>) => {
-    reading = true;
-    try { await read(); } finally { reading = false; }
-  };
-
-  /** While a read found a fork it did not know: drop what was read, and read the record again through `start`. */
-  const readAgain = async (events: SessionRecordSourceEvents) => {
-    for (let next = format.again(state); next && !stopped; next = format.again(state)) {
-      reader?.stop();
-      events.onReset('source_replaced');
-      seed = next;
-      try { await start(events); } finally { seed = null; }
-    }
-  };
-
-  const streamPrefixes = async (found: string) => {
-    prefixBytes = 0;
-    for (const prefix of await format.prefixes?.(found) ?? []) {
-      if (stopped) return;
-      // Filled pictures in another file stay inline: a fill's picture locator belongs to the current record only.
-      const prefixReader = new TailReader(prefix.path, pollInterval(options), { onLines: () => {}, onRestart: () => {} }, warn);
-      try { await prefixReader.readPrefix(prefix.endByteOffset, (lines, offsets) => emit(lines, offsets, prefix.path, false)); }
-      finally { prefixReader.stop(); }
-      prefixBytes += prefix.endByteOffset;
-    }
-  };
-
-  // A fill read: every entry carries the state its line was decoded from, so a later read can start at that line.
-  const decodeNoting = (record: Record<string, unknown>) => {
-    const before = format.snapshot ? format.snapshot(state) : structuredClone(state);
-    const entries = format.decode(record, state);
-    for (const entry of entries ?? []) entry.state = before;
-    return entries;
-  };
-
-  const source: SessionRecordSource = {
-    locator,
+  const record: Pick<SessionRecordSource, 'start'> & {
+    reader: TailReader | null;
+    path: string | null;
+    state: Tracked<S>;
+    sink: SessionRecordSourceEvents | null;
+    stopped: boolean;
+    prefixBytes: number;
+  } = {
     async start(events, resume) {
       sink = events;
       const found = await format.resolve();
@@ -180,96 +132,217 @@ export function createJsonlTailSource<S>(
       }
       reader.start();
     },
-    catchUp: async () => {
-      if (options?.readMode === 'snapshot') return;
-      if (adapter.continuesElsewhere && sink && (path || awaiting) && !reading) {
-        const events = sink;
+    get reader() { return reader; },
+    set reader(value: TailReader | null) { reader = value; },
+    get path() { return path; },
+    set path(value: string | null) { path = value; },
+    get state() { return state; },
+    set state(value: Tracked<S>) { state = value; },
+    get sink() { return sink; },
+    set sink(value: SessionRecordSourceEvents | null) { sink = value; },
+    get stopped() { return stopped; },
+    set stopped(value: boolean) { stopped = value; },
+    get prefixBytes() { return prefixBytes; },
+    set prefixBytes(value: number) { prefixBytes = value; },
+  };
+  return record;
+}
+
+class JsonlTailSource<S> {
+  private readonly warn: ReturnType<typeof warnOf>;
+  private readonly format: TrackedFormat<S>;
+  private readonly record: ReturnType<typeof createJsonlReadState<S>>;
+  /** What a read again starts from: `format.initial()` gives it while that read runs. */
+  private seed: Tracked<S> | null = null;
+  /** A read from `start` is running: a fork it finds is read again once it ends (`readAgain`). */
+  private reading = false;
+  /** The whole read, including a replacement that another catch-up started. */
+  private readingDone: Promise<void> | null = null;
+  /** A read again that a tailed fork started; `catchUp` waits for it. */
+  private again: Promise<void> | null = null;
+  private recordEvents: CodexRecordEvents | null = null;
+  private failure: unknown;
+  /** The record is not written yet (`awaitsRecord`): catching up looks for it. */
+  private awaiting = false;
+
+  constructor(private readonly options: SessionRecordSourceOptions | undefined, private readonly adapter: JsonlTailFormat<S>) {
+    this.warn = warnOf(options);
+    this.format = tracked(adapter, () => this.seed);
+    this.record = createJsonlReadState(this.format, options, this.warn, this.emit, (found) => this.streamPrefixes(found));
+  }
+
+  source(locator: SessionRecordLocator): SessionRecordSource {
+    const { adapter, format } = this;
+    const source: SessionRecordSource = {
+      locator,
+      start: (events, resume) => this.whole(() => this.startWithRecordEvents(source, events, resume)),
+      catchUp: () => this.catchUp(source),
+      startingAt: (position, at) => this.startingAt(position, at),
+      ...(adapter.awaitsRecord ? { awaiting: () => this.awaiting } : {}),
+      recordPath: () => format.resolve().catch(() => null),
+      checkAt: async (position) => { const found = await format.resolve().catch(() => null); return found ? jsonlCheckAt(found, position) : null; },
+      ...(format.childIds ? { childIdsAt: (at: unknown) => format.childIds!(at as Tracked<S>) } : {}),
+      async stamp() {
         const found = await format.resolve().catch(() => null);
-        // `reading`, asked again: another catch-up may have started that read while this one looked.
-        if (found && found !== path && !stopped && !reading) {
-          reader?.stop();
-          // A record awaited until now gave no entries: there is nothing to replace.
-          if (path) events.onReset('source_replaced');
-          await source.start(events);
-          return;
-        }
-      }
-      await reader?.catchUp();
-      await again;
-    },
-    // resume-tail: a plain JSONL record starts at a line start, with the decoder state a read had there (a fill read's
-    // `RecordEntry.state`). A `.zst` archive (only found by a snapshot read) starts at its beginning.
-    async startingAt(position, at) {
-      const found = position > 0 ? await format.resolve().catch(() => null) : null;
-      if (!found || found.endsWith('.zst')) return null;
-      const info = await stat(found);
-      const tail: TailResume = { ino: info.ino, size: info.size, mtimeMs: info.mtimeMs, lineOffset: position };
-      const data: ResumeData<S> = { version: format.resumeVersion, path: found, tail, state: at === undefined ? format.initial() : at as Tracked<S> };
-      return { data, fingerprint: `${format.name}:${found}:${tail.ino}:${tail.size}:${tail.mtimeMs}` } satisfies SessionRecordResume;
-    },
-    ...(adapter.awaitsRecord ? { awaiting: () => awaiting } : {}),
-    recordPath: () => format.resolve().catch(() => null),
-    checkAt: async (position) => { const found = await format.resolve().catch(() => null); return found ? jsonlCheckAt(found, position) : null; },
-    ...(format.childIds ? { childIdsAt: (at: unknown) => format.childIds!(at as Tracked<S>) } : {}),
-    async stamp() {
-      const found = await format.resolve().catch(() => null);
-      if (!found) return null;
-      const info = await stat(found);
-      return `${found}:${info.ino}:${info.size}:${info.mtimeMs}`;
-    },
-    async resumePoint(budget) {
-      if (!reader || !path || options?.readMode === 'snapshot') return null;
-      // Debit before yielding/cloning; native children share this counter.
-      const consumedBytes = reader.consumedBytes + prefixBytes;
-      if (budget && (budget.remainingBytes -= consumedBytes) < 0) return null;
-      const tail = await reader.resumePoint();
-      if (!tail) return null;
-      if (budget && (budget.remainingBytes -= Math.max(0, tail.lineOffset + prefixBytes - consumedBytes)) < 0) return null;
-      const data: ResumeData<S> = { version: format.resumeVersion, path, tail, state: structuredClone(state), ...(prefixBytes ? { prefixBytes } : {}) };
-      return { data, fingerprint: `${format.name}:${path}:${tail.ino}:${tail.size}:${tail.mtimeMs}` } satisfies SessionRecordResume;
-    },
-    stop() {
-      stopped = true;
-      recordEvents?.stop();
-      reader?.stop();
-      reader = null;
-      sink = null;
+        if (!found) return null;
+        const info = await stat(found);
+        return `${found}:${info.ino}:${info.size}:${info.mtimeMs}`;
+      },
+      resumePoint: (budget) => this.resumePoint(budget),
+      stop: () => this.stop(),
+    };
+    return source;
+  }
+
+  private readonly failed = (error: unknown) => {
+    this.failure = error;
+    this.recordEvents?.stop();
+    this.record.reader?.stop();
+    this.record.sink?.onError?.(error);
+  };
+
+  private readonly emit = (lines: string[], offsets: number[], file = this.record.path, seekable = true) => {
+    if (this.record.stopped || !this.record.sink) return;
+    const { format, warn } = this;
+    const events = this.record.sink;
+    emitJsonLines(lines, format.name, warn, (entries) => events.onEntries(entries), this.options?.fill ? this.decodeNoting : (record) => format.decode(record, this.record.state),
+      file ? (entries, index) => locateImages(entries, lines[index], offsets[index], file) : undefined, seekable ? offsets : undefined);
+    if (!this.reading && format.again(this.record.state)) {
+      this.again = this.whole(() => this.readAgain(events)).catch((error: unknown) => {
+        if (this.adapter.watch) this.failed(error);
+        else warn('重读失败', { path: this.record.path, error: (error as Error).message });
+      });
     }
   };
+
+  private async whole(read: () => Promise<void>) {
+    this.reading = true;
+    try { await (this.readingDone = read()); }
+    finally { this.reading = false; this.readingDone = null; }
+  }
+
+  /** While a read found a fork it did not know: drop what was read, and read the record again through `record.start`. */
+  private async readAgain(events: SessionRecordSourceEvents) {
+    for (let next = this.format.again(this.record.state); next && !this.record.stopped; next = this.format.again(this.record.state)) {
+      this.record.reader?.stop();
+      events.onReset('source_replaced');
+      this.seed = next;
+      try { await this.record.start(events); } finally { this.seed = null; }
+    }
+  }
+
+  private async streamPrefixes(found: string) {
+    this.record.prefixBytes = 0;
+    for (const prefix of await this.format.prefixes?.(found) ?? []) {
+      if (this.record.stopped) return;
+      // Filled pictures in another file stay inline: a fill's picture locator belongs to the current record only.
+      const prefixReader = new TailReader(prefix.path, pollInterval(this.options), { onLines: () => {}, onRestart: () => {} }, this.warn);
+      try { await prefixReader.readPrefix(prefix.endByteOffset, (lines, offsets) => this.emit(lines, offsets, prefix.path, false)); }
+      finally { prefixReader.stop(); }
+      this.record.prefixBytes += prefix.endByteOffset;
+    }
+  }
+
+  // A fill read: every entry carries the state its line was decoded from, so a later read can start at that line.
+  private readonly decodeNoting = (record: Record<string, unknown>) => {
+    const { format, record: { state } } = this;
+    const before = format.snapshot ? format.snapshot(state) : structuredClone(state);
+    const entries = format.decode(record, state);
+    for (const entry of entries ?? []) entry.state = before;
+    return entries;
+  };
+
   // A whole read (initial, snapshot or resume) ends first; only then is the record read again, at most once more.
-  const start = source.start.bind(source);
   // Keep the legacy decoding/read unit unchanged: only the live Codex source owns this event barrier/driver.
-  source.start = (events, resume) => whole(async () => {
-    recordEvents?.stop();
-    recordEvents = options?.readMode === 'snapshot' ? null : adapter.watch?.(failed) ?? null;
+  private async startWithRecordEvents(source: SessionRecordSource, events: SessionRecordSourceEvents, resume?: SessionRecordResume) {
+    const { adapter, options } = this;
+    this.recordEvents?.stop();
+    this.recordEvents = options?.readMode === 'snapshot' ? null : adapter.watch?.(this.failed) ?? null;
     try {
-      await recordEvents?.ready();
+      await this.recordEvents?.ready();
       try {
-        await start(events, resume);
-        awaiting = false;
+        await this.record.start(events, resume);
+        this.awaiting = false;
       } catch (error) {
-        // A resume says the record was read before: one that is gone now is a failure, as it always was.
-        if (!adapter.awaitsRecord || !recordEvents || resume || !(error instanceof SessionRecordNotWrittenError)) throw error;
-        // Found with its first line still being written: nothing was read from it, so it is looked for again whole.
-        reader?.stop();
-        reader = null;
-        path = null;
-        awaiting = true;
+        this.waitForRecordAfterError(error, resume);
       }
-      if (recordEvents && path) {
-        await recordEvents.includeFile(path);
+      if (this.recordEvents && this.record.path) {
+        await this.recordEvents.includeFile(this.record.path);
         // A legacy file may be outside the UUID/date hints. Close that subscription gap once, after ready.
-        await reader?.catchUp();
+        await this.record.reader?.catchUp();
       }
-      await readAgain(events);
-      if (failure !== undefined) throw failure;
-      recordEvents?.activate(async (locateAgain) => {
-        if (locateAgain) await source.catchUp?.();
-        else { await reader?.catchUp(); await again; }
-      });
-    } catch (error) { recordEvents?.stop(); reader?.stop(); throw error; }
-  });
-  return source;
+      await this.readAgain(events);
+      if (this.failure !== undefined) throw this.failure;
+      this.recordEvents?.activate((locateAgain) => this.consumeRecordEvent(source, locateAgain));
+    } catch (error) { this.recordEvents?.stop(); this.record.reader?.stop(); throw error; }
+  }
+
+  private waitForRecordAfterError(error: unknown, resume: SessionRecordResume | undefined) {
+    // A resume says the record was read before: one that is gone now is a failure, as it always was.
+    if (!this.adapter.awaitsRecord || !this.recordEvents || resume || !(error instanceof SessionRecordNotWrittenError)) throw error;
+    // Found with its first line still being written: nothing was read from it, so it is looked for again whole.
+    this.record.reader?.stop();
+    this.record.reader = null;
+    this.record.path = null;
+    this.awaiting = true;
+  }
+
+  private async consumeRecordEvent(source: SessionRecordSource, locateAgain: boolean) {
+    if (locateAgain) await source.catchUp?.();
+    else { await this.record.reader?.catchUp(); await this.again; }
+  }
+
+  private async catchUp(source: SessionRecordSource): Promise<void> {
+    while (this.reading) await this.readingDone;
+    if (this.options?.readMode === 'snapshot') return;
+    if (this.adapter.continuesElsewhere && this.record.sink && (this.record.path || this.awaiting)) {
+      const events = this.record.sink;
+      const found = await this.format.resolve().catch(() => null);
+      // Another catch-up may have started a whole read while this one looked: wait, then locate again.
+      if (this.reading) return this.catchUp(source);
+      if (found && found !== this.record.path && !this.record.stopped) {
+        this.record.reader?.stop();
+        // A record awaited until now gave no entries: there is nothing to replace.
+        if (this.record.path) events.onReset('source_replaced');
+        await source.start(events);
+        return;
+      }
+    }
+    await this.record.reader?.catchUp();
+    await this.again;
+  }
+
+  // resume-tail: a plain JSONL record starts at a line start, with the decoder state a read had there (a fill read's
+  // `RecordEntry.state`). A `.zst` archive (only found by a snapshot read) starts at its beginning.
+  private async startingAt(position: number, at?: unknown) {
+    const { format } = this;
+    const found = position > 0 ? await format.resolve().catch(() => null) : null;
+    if (!found || found.endsWith('.zst')) return null;
+    const info = await stat(found);
+    const tail: TailResume = { ino: info.ino, size: info.size, mtimeMs: info.mtimeMs, lineOffset: position };
+    const data: ResumeData<S> = { version: format.resumeVersion, path: found, tail, state: at === undefined ? format.initial() : at as Tracked<S> };
+    return { data, fingerprint: `${format.name}:${found}:${tail.ino}:${tail.size}:${tail.mtimeMs}` } satisfies SessionRecordResume;
+  }
+
+  private async resumePoint(budget?: RecordArchiveBudget) {
+    if (!this.record.reader || !this.record.path || this.options?.readMode === 'snapshot') return null;
+    // Debit before yielding/cloning; native children share this counter.
+    const consumedBytes = this.record.reader.consumedBytes + this.record.prefixBytes;
+    if (budget && (budget.remainingBytes -= consumedBytes) < 0) return null;
+    const tail = await this.record.reader.resumePoint();
+    if (!tail) return null;
+    if (budget && (budget.remainingBytes -= Math.max(0, tail.lineOffset + this.record.prefixBytes - consumedBytes)) < 0) return null;
+    const data: ResumeData<S> = { version: this.format.resumeVersion, path: this.record.path, tail, state: structuredClone(this.record.state), ...(this.record.prefixBytes ? { prefixBytes: this.record.prefixBytes } : {}) };
+    return { data, fingerprint: `${this.format.name}:${this.record.path}:${tail.ino}:${tail.size}:${tail.mtimeMs}` } satisfies SessionRecordResume;
+  }
+
+  private stop() {
+    this.record.stopped = true;
+    this.recordEvents?.stop();
+    this.record.reader?.stop();
+    this.record.reader = null;
+    this.record.sink = null;
+  }
 }
 
 /** The adapter with the tree in front of it: a line on an abandoned branch makes no entries. */

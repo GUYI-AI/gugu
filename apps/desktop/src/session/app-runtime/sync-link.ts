@@ -352,5 +352,3 @@ export async function pageSocket(): Promise<HocuspocusProviderWebsocket> {
 export function restPageSocket(): void {
   providerSocket?.disconnect();
 }
-
-export type { SyncLink, PortSocket };

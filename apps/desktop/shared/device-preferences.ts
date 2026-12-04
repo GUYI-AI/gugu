@@ -23,6 +23,12 @@ export type DevicePreferences = {
   chatSound: boolean
   meetingReminder: boolean
   confirmBeforeCancelAndSend: boolean
+  composerListeningHint: boolean
+  composerMentionHint: boolean
+  /** null = not initialized yet; existing installations start on, fresh installations off. */
+  groupDetailsEntryHint: boolean | null
+  /** Legacy: read only to carry an earlier device's "Got it" onto the account (lib/composerNotificationIntro); never written. */
+  composerListeningIntroSeen: boolean
 }
 
 /** @@@1424 the factory theme is light; language follows the system; the tint is off; badge, notifications and reminder on. */
@@ -35,6 +41,10 @@ export const DEVICE_PREFERENCES_FACTORY: DevicePreferences = {
   chatSound: true,
   meetingReminder: true,
   confirmBeforeCancelAndSend: true,
+  composerListeningHint: true,
+  composerMentionHint: true,
+  groupDetailsEntryHint: null,
+  composerListeningIntroSeen: false,
 }
 
 type StoredRule = {
@@ -93,6 +103,26 @@ export const STORED_PREFERENCES = {
     read: (raw) => ({ meetingReminder: raw !== 'off' }),
     write: (p) => (p.meetingReminder ? 'on' : 'off'),
   },
+  composerListeningHint: {
+    key: 'gugu.composer.listening-hint',
+    read: (raw) => ({ composerListeningHint: raw !== 'false' }),
+    write: (p) => String(p.composerListeningHint),
+  },
+  composerMentionHint: {
+    key: 'gugu.composer.mention-hint',
+    read: (raw) => ({ composerMentionHint: raw !== 'false' }),
+    write: (p) => String(p.composerMentionHint),
+  },
+  groupDetailsEntryHint: {
+    key: 'gugu.group-details.entry-hint',
+    read: (raw) => raw === 'true' || raw === 'false' ? { groupDetailsEntryHint: raw === 'true' } : undefined,
+    write: (p) => String(p.groupDetailsEntryHint),
+  },
+  composerListeningIntroSeen: {
+    key: 'gugu.composer.listening-intro-seen',
+    read: (raw) => ({ composerListeningIntroSeen: raw === 'true' }),
+    write: (p) => String(p.composerListeningIntroSeen),
+  },
   confirmBeforeCancelAndSend: {
     key: 'gugu.confirm-before-cancel-and-send',
     read: (raw) => ({ confirmBeforeCancelAndSend: raw !== 'false' }),
@@ -138,7 +168,7 @@ export function removeStoredPreferences(storage: Pick<Storage, 'removeItem'>, na
   for (const name of names) storage.removeItem(STORED_PREFERENCES[name].key)
 }
 
-export type Adoption = {
+type Adoption = {
   /** The fields to write into main's setting. */
   patch: Partial<DevicePreferences>
   /** The keys preload may delete: adopted, main's own value won, or unreadable (said by main). */

@@ -9,7 +9,9 @@ import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { app } from 'electron';
 import { resolveGuguHome } from '@gugu/core/local/state/paths';
-import { execWithStallWatch, resolveBundledNpmInvocation } from '../../../../../engine-downloader';
+import { execWithStallWatch, resolveBundledNpmInvocation } from '../../../../../foundation/engine-downloader';
+import { DOWNLOAD_RETRY, withNpmRegistryFallback } from '../../../../../foundation/registry-download';
+import { installerEnvironment } from '../../../../../foundation/egress/installer';
 import { CLAUDE_BRIDGE_KEY, type ClaudeBridgeDeps } from './claude-bridge';
 import { getPlugin } from '../plugin-registry';
 import { parseCliVersion, parseCompat, type CompatCheck, type VersionedCompat } from './pairing';
@@ -88,24 +90,37 @@ export const realClaudeBridgeDeps: ClaudeBridgeDeps = {
   async installBridge(spec, destDir, env) {
     const parent = join(destDir, '..');
     mkdirSync(parent, { recursive: true });
-    const staging = join(parent, `.staging-${CLAUDE_BRIDGE_KEY}-${randomUUID()}`);
-    mkdirSync(staging, { recursive: true });
-    const npmCache = join(staging, '.npm-cache');
+    const sourceEnv = { ...process.env, ...env };
+    const npm = await resolveBundledNpmInvocation(sourceEnv, app.getAppPath());
+    const root = join(parent, `.staging-${CLAUDE_BRIDGE_KEY}-${randomUUID()}`);
+    mkdirSync(root);
     try {
-      const npm = await resolveBundledNpmInvocation({ ...process.env, ...env }, app.getAppPath());
-      // --omit=optional:不要 SDK 自带的那份原生 claude(~200MB)—— 桥接跑的是用户自己那份。
-      await execWithStallWatch(
-        npm.command,
-        [...npm.args, 'install', '--prefix', staging, '--no-save', '--no-package-lock', '--omit=optional', '--omit=dev',
-          '--no-audit', '--no-fund', '--cache', npmCache, spec],
-        { env: npm.env },
-        staging,
-      );
-      rmSync(npmCache, { recursive: true, force: true });
+      // Ask npm which settings were supplied (including user/global npmrc and scope overrides).
+      // The short listing omits built-in defaults. Keep its contents out of logs.
+      const config = await execText(npm.command, [...npm.args, 'config', 'list', '--no-long', '--no-json', '--no-color', '--prefix', root],
+        npm.env as Record<string, string>, 30_000);
+      const install = async (registry?: string) => {
+        const staging = join(root, randomUUID());
+        mkdirSync(staging);
+        const npmCache = join(staging, '.npm-cache');
+        const args = registry ? [
+          '--registry', registry, `--fetch-retries=${DOWNLOAD_RETRY.retries}`, `--fetch-retry-factor=${DOWNLOAD_RETRY.factor}`,
+          `--fetch-retry-mintimeout=${DOWNLOAD_RETRY.minTimeout}`, `--fetch-retry-maxtimeout=${DOWNLOAD_RETRY.maxTimeout}`,
+        ] : [];
+        const installEnv = registry ? { ...await installerEnvironment(registry, sourceEnv), ELECTRON_RUN_AS_NODE: '1' } : npm.env;
+        // The paired bridge runs the user's Claude; omit the SDK's optional native binary.
+        await execWithStallWatch(npm.command,
+          [...npm.args, 'install', '--prefix', staging, '--no-save', '--no-package-lock', '--omit=optional', '--omit=dev',
+            '--no-audit', '--no-fund', '--cache', npmCache, ...args, spec], { env: installEnv }, staging);
+        rmSync(npmCache, { recursive: true, force: true });
+        return staging;
+      };
+      const staging = /^(?:@[^: ]+:)?registry\s*=/m.test(config) ? await install()
+        : await withNpmRegistryFallback(spec, install);
       if (existsSync(destDir)) rmSync(destDir, { recursive: true, force: true });
       renameSync(staging, destDir);
     } finally {
-      rmSync(staging, { recursive: true, force: true });
+      rmSync(root, { recursive: true, force: true });
     }
   },
   exists: (p) => existsSync(p),

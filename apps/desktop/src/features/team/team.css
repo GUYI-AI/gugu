@@ -43,6 +43,12 @@
 .gg-team-dialog-body { display: flex; flex-direction: column; gap: 16px; padding-block: 24px; }
 .gg-team-dialog-body p { margin: 0; }
 .gg-team-dialog-actions { display: flex; justify-content: flex-end; gap: 8px; }
+.gg-team-migration-blockers { display: flex; flex-direction: column; gap: 16px; padding-block: 16px; border-block: 1px solid var(--border-color); }
+.gg-team-migration-agents { display: flex; flex-direction: column; gap: 12px; margin: 0; padding: 0; list-style: none; }
+.gg-team-migration-agents li { display: flex; flex-direction: column; gap: 4px; }
+.gg-team-migration-agents strong { font-weight: var(--font-weight-medium); }
+.gg-team-migration-agents span { color: var(--text-secondary); }
+.gg-team-migration-blocker-actions { display: flex; flex-wrap: wrap; gap: 8px; padding-top: 8px; }
 .gg-team-command-list { display: flex; flex-direction: column; gap: 8px; }
 .gg-team-error { color: var(--danger-fg); }
 .gg-team-pause { display: flex; flex-direction: column; align-items: flex-start; gap: 16px; max-width: 560px; padding-top: 24px; }

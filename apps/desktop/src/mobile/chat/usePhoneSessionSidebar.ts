@@ -5,37 +5,31 @@ import { oneListAgentRows, oneListShows, useAgentHomes } from '@/lib/sidebarOneL
 import { isOwnedAgentPeer, useOwnedAgentEntries } from '@/lib/ownedAgentConversation'
 import { useChatStore } from '@/store/chatContext'
 import { useTopicsOfChat } from '@/hooks/useTopics'
-import { directoryRows, useDirectoryDevices, useLiveDeviceSessions } from '@/session/shared/remote-sessions/session-directory'
-import { accountProjectsStore } from '@renderer/features/projects/stores/account-projects-store'
+import { directoryRows, useDirectoryDevices, useLiveDeviceSessions } from '@/session/renderer/lib/remote-sessions/session-directory'
 import { agentFamilies, type ChatAgentScope } from '@renderer/features/sidebar/chat-agents'
 import { followInnerSidebar, viewAnchor, type InnerSidebarRoomAnchor } from '@renderer/features/sidebar/inner-sidebar-anchor'
 import { columnAgents, standaloneAgentAnchor } from '@renderer/features/sidebar/inner-sidebar-column'
 import { chatViewOf } from '@renderer/features/sidebar/inner-sidebar-scope'
 
 export function usePhoneSessionSidebar({ sessionId, entry }: { sessionId: string; entry: string | null }) {
-  const { chats, identitiesById, drafts, subscribeAccountRevision } = useChatStore('chats', 'identitiesById', 'drafts', 'subscribeAccountRevision')
+  const { chats, identitiesById, drafts } = useChatStore('chats', 'identitiesById', 'drafts')
   const summaries = useChatSummaries()
   const devices = useDirectoryDevices()
   const live = useLiveDeviceSessions()
   const directory = directoryRows(devices, live)
   useOwnedAgentEntries()
   const pins = useSidebarPinnedAgents()
-  const homes = useAgentHomes(true, chats, pins)
-  const shown = chats.filter(chat => homes && oneListShows(chat, isChatListed(chat, { hasDraft: !!drafts[chat.id]?.trim() }), homes, isOwnedAgentPeer))
+  const homes = useAgentHomes(chats, pins)
+  const shown = chats.filter(chat => oneListShows(chat, isChatListed(chat, { hasDraft: !!drafts[chat.id]?.trim() }), homes, isOwnedAgentPeer))
   const rows = oneListAgentRows(shown, new Map(pins.map(pin => [chats.find(chat => chat.peer_user_id === pin.agentUserId)?.id ?? pin.sessionId, pin])), isOwnedAgentPeer, identitiesById)
   const projectKey = (device: string, project: string) => `${device}\u0000${project}`
   const families = agentFamilies(directory.map(({ deviceId, session }) => ({ id: session.conversationId,
     projectId: projectKey(deviceId, session.projectId), parentSessionId: session.parentConversationId,
     time: Date.parse(session.lastInteractedAt ?? '') || 0, agentUserId: session.agent?.userId,
     bornInChatId: session.bornInChatId })))
-  const projects = accountProjectsStore.projects.filter(project => !project.archived)
-  const scope = (room: InnerSidebarRoomAnchor): ChatAgentScope => ({ kind: room.kind,
-    projectIds: room.kind === 'project' ? projects.filter(project => project.chatId === room.chatId).flatMap(project => project.bindings.map(binding => projectKey(binding.deviceId, binding.localProjectId))) : [],
-    bornHere: id => id === room.chatId || summaries.get(id)?.sourceChatId === room.chatId,
-    isRoom: id => {
-      const kind = summaries.get(id)?.kind
-      return kind === 'group' || kind === 'topic'
-    } })
+  // A room's agents are the ones born in it (or one of its topics).
+  const scope = (room: InnerSidebarRoomAnchor): ChatAgentScope => ({
+    bornHere: id => id === room.chatId || summaries.get(id)?.sourceChatId === room.chatId })
   const agentAnchor = (id: string) => standaloneAgentAnchor(id, families, rows)
   const entryId = entry?.startsWith('chat:') ? entry.slice(5) : null
   const entryAnchor = entryId ? viewAnchor(chatViewOf(entryId, summaries))
@@ -44,7 +38,7 @@ export function usePhoneSessionSidebar({ sessionId, entry }: { sessionId: string
     (room, id) => columnAgents(room, families, summaries, rows, scope).some(agent => agent.id === id), agentAnchor, () => false)
   const listed = anchor ? columnAgents(anchor, families, summaries, rows, scope) : []
   const source = anchor && anchor.kind !== 'agent' ? anchor.chatId : null
-  const topics = useTopicsOfChat(source, subscribeAccountRevision)
+  const topics = useTopicsOfChat(source)
   return { anchor, listed, directory, devices, identitiesById, families, source, topics, sessionId }
 }
 

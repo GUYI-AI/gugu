@@ -10,7 +10,7 @@
 const MINIMUM_COLS = 2;
 const MINIMUM_ROWS = 1;
 
-export interface TerminalDimensions {
+interface TerminalDimensions {
   cols: number;
   rows: number;
 }
@@ -20,7 +20,7 @@ export interface TerminalDimensions {
  * Each field defaults to 0. When all four sides share the same value use the
  * `paddingPx` shorthand on `computeGridDimensions` instead.
  */
-export interface GridPadding {
+interface GridPadding {
   top?: number;
   right?: number;
   bottom?: number;

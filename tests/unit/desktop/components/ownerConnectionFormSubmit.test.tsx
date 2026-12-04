@@ -15,12 +15,12 @@ const fixture = vi.hoisted(() => ({ bridge: {} as Record<string,unknown>,notify:
   platform: { saveCredential: vi.fn(),list: vi.fn(),beginOAuth: vi.fn(),oauthStatus: vi.fn(),cancelOAuth: vi.fn() } }))
 vi.mock('@/lib/notices',() => ({ notify: fixture.notify }))
 vi.mock('@/lib/connectionBridge',() => ({ connectionBridge: () => fixture.bridge }))
-vi.mock('@/lib/platformIntegrations',() => ({ rendererPlatformIntegrationsClient: () => fixture.platform }))
-vi.mock('@/lib/openAuthorizationLink',() => ({ openAuthorizationLink: vi.fn() }))
+vi.mock('@/lib/devices/platformIntegrations',() => ({ rendererPlatformIntegrationsClient: () => fixture.platform }))
+vi.mock('@/lib/account/openAuthorizationLink',() => ({ openAuthorizationLink: vi.fn() }))
 
 import type { LibraryHost } from '@/session/renderer/features/library/library-host'
 import { LOCAL_LIBRARY_HOST,LibraryHostProvider } from '@/session/renderer/features/library/library-host'
-import type { ConnectionMetadataItem,ConnectionMetadataStore } from '@/components/connections/connection-metadata'
+import type { ConnectionMetadataItem,ConnectionMetadataStore } from '@/lib/connection-metadata'
 import { connectionLibraryHost } from '@/components/connections/connection-library-host'
 import { ownerConnectionActions } from '@/components/connections/owner-connection-actions'
 import { IntegrationSetupModal } from '@/session/renderer/features/integrations/integration-setup-modal'

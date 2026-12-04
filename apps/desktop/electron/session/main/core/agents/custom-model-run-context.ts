@@ -2,14 +2,14 @@ import type { ClaudeReviewResolution } from '@gugu/session-core/models/auto-revi
 import type { AgentRunContext } from '@gugu/session-core/agents/agent-run-context';
 import { antigravityCustomModelLaunch, claudeAcpPlatformSessionMeta, codexPlatformModelFacts, GUGU_PLATFORM_MODELS_ENV, OPENCODE_FAMILY_CONNECTION_PROVIDER_ID, pluginRegistry } from '@gugu/session-plugins/agents';
 import { chatModel, customModelEfforts } from '@gugu/session-core/models/custom-model';
-import { writeSessionSettingsFile } from '../../../../sessionpage/session-settings-file';
+import { writeSessionSettingsFile } from './session-settings-file';
 import { resolveAgentHomeEnv } from './agent-home';
 import { armReviewer, claudeReviewRunContext, resolveHostClaudeReviewer } from './claude-reviewer';
 import { resolveCustomModel, type ResolvedCustomModel } from './custom-models';
 import { CLAUDE_CONNECTION_UNSET_ENV, CODEX_CONNECTION_UNSET_ENV, claudeApiKeyEnv, codexApiKeyConnectionArgs } from './harness-connection-launch';
 
 /** Where the session's Claude reads its settings: its env (the config root) and its folder (project and local files). */
-export type ClaudeSettingsScope = { env?: NodeJS.ProcessEnv; cwd?: string };
+type ClaudeSettingsScope = { env?: NodeJS.ProcessEnv; cwd?: string };
 
 /** Who reviews this connection session: the user's pick on any connection that can be reached, else its own default. */
 async function reviewResolution(custom: ResolvedCustomModel, scope: ClaudeSettingsScope): Promise<ClaudeReviewResolution> {

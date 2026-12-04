@@ -1,6 +1,8 @@
+import { readFolderPictureSize } from './delivered-message-presentation';
+import { rendererLogger } from '@/lib/log';
 import { createChatContext, DEFAULT_CONFIG, type ChatConfig, type ChatContext } from '@gugu/session-chat-ui';
 import { subscribeLocale } from '@/i18n';
-import { installedExtensions, LOCAL_HOST, peekInstalledApps } from '@renderer/features/extensions/installed-extensions';
+import { installedApps, LOCAL_HOST, peekInstalledApps } from '@renderer/features/apps/installed-apps';
 import { readSelfIdentityBridge } from '@/lib/selfIdentityBridge';
 import { integrationsCatalog } from '@/components/connections/connection-replicas';
 import { LOCAL_HOST_KEY } from '@renderer/features/library/library-host';
@@ -59,6 +61,8 @@ export function initSharedChatContext(): ChatContext {
 export function createSessionChatContext(): ChatContext {
   return createChatContext({
     actor: chatActor,
+    folderFileSize: itemId => readFolderPictureSize(itemId, async id => (await import('@/lib/fileAccess')).fileMetadata(id),
+      error => rendererLogger('chat/folder-file-size').warn({ itemId, error }, 'Could not read linked picture dimensions')),
     subscribeActors: subscribeSenderAvatars,
     locale: () => getSessionLocaleSnapshot().resolvedLocale,
     config: sessionChatConfig(),
@@ -83,7 +87,7 @@ export function createSessionChatContext(): ChatContext {
       return installed ? installed.appName(appId) : undefined;
     },
     subscribeAppNames: (listener) => {
-      const stopList = installedExtensions.subscribe([LOCAL_HOST], () => listener());
+      const stopList = installedApps.subscribe([LOCAL_HOST], () => listener());
       const stopLocale = subscribeLocale(listener);
       return () => { stopList(); stopLocale(); };
     },

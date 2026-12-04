@@ -8,7 +8,6 @@ components/SharePosterDialog.tsx: effect-flow(render) - composites the poster ca
 components/appSlot/GroupTabContent.tsx: effect-flow(command) - asks main to update the App on screen from a newer package shared here; its outcome is whether to show the update bar
 components/appSlot/useChatOpener.tsx: effect-flow(command) - takes the open-ask queued for this chat and opens what it names; a list of several files is that ask's chooser
 components/assistant-ui/session-transcript-view.aui.tsx: effect-flow(code) - loads the chat UI module and builds this view's local transcript state; no server data (the next effect writes the transcript in)
-components/assistant/useTaskChatRows.tsx: reading-default(paired) - a work whose read failed adds no exchanges; its failure is said by the collaboration-unavailable notice (`unavailable`)
 components/chat/DocumentPreviewContent.tsx: effect-flow(render) - renders the docx bytes in hand into its DOM target
 components/chat/DocumentPreviewContent.tsx: effect-flow(render) - renders the pptx bytes in hand into its DOM target
 components/chat/DocumentPreviewContent.tsx: effect-flow(render) - renders the xlsx bytes in hand into its viewer
@@ -22,8 +21,8 @@ components/productTour/ProductTour.tsx: effect-flow(command) - records that the 
 components/productTour/ProductTour.tsx: effect-flow(dom) - prunes a step whose target is not on screen (DOM measured)
 components/productTour/ProductTour.tsx: effect-flow(input) - the highlighted target's click advances the tour (user input)
 components/productTour/ProductTour.tsx: effect-flow(input) - tour keyboard: Enter, arrows, Esc, Tab (user input)
-components/session-watch/PhoneTaskBrowser.tsx: effect-flow(lifecycle) - mounts the live browser projection stream into this element and closes it on hide (a stream mount)
-components/session-watch/PhoneTaskBrowser.tsx: effect-flow(command) - tells the remote page its viewport size (a command); the error is that command's outcome
+components/session-watch/PhoneSessionBrowser.tsx: effect-flow(lifecycle) - mounts the live browser projection stream into this element and closes it on hide (a stream mount)
+components/session-watch/PhoneSessionBrowser.tsx: effect-flow(command) - tells the remote page its viewport size (a command); the error is that command's outcome
 components/session-watch/use-phone-input-queue.ts: effect-flow(outbox) - releases a queued phone input to its session (an outbox send); the state is the send's error
 components/session-watch/useSessionRestart.ts: effect-flow(command) - one check when the session is found missing: whether its machine can start it fresh
 components/session-watch/useSessionRestart.ts: effect-flow(command) - waits for the restart command to settle: its lifecycle passes the clicked version
@@ -37,27 +36,26 @@ features/team/TeamAuthPane.tsx: effect-flow(command) - Anonymous invitation veri
 features/team/TeamInviteDialog.tsx: effect-flow(command) - a resend chosen from the Invited menu starts its one send when its dialog opens; state holds only that send's receipt, and an unknown outcome is repeated only by the user.
 features/team/TeamTopupDialog.tsx: effect-flow(command) - settling this checkout consumes its original intent and refreshes the parent balance. Order data stays in the query; the asynchronous continuation only reports this interaction's refresh failure.
 hooks/useWakeCloudComputer.ts: effect-flow(command) - opening a page on a sleeping cloud computer wakes it once (a command); its state is read from the cloudComputer replica
-lib/sshLinkChannel.ts: reading-default(route) - routing decision of this moment (not drawn): a list not read yet routes through the cloud, as before it is read; `sshMachinesReady` is awaited first where it matters
+lib/devices/sshLinkChannel.ts: reading-default(route) - routing decision of this moment (not drawn): a list not read yet routes through the cloud, as before it is read; `sshMachinesReady` is awaited first where it matters
+lib/voice/use-voice-input.ts: effect-flow(lifecycle) - stops this surface's active microphone when hidden; state holds only the recording/connection handle, not a fetched reading
 mobile/AndroidChatBackgroundWatch.tsx: effect-flow(event) - follows whether the app is in the foreground (a local flag) and hears the permission request event; the permission itself is the replica `systemPermission`
 mobile/agent-watch/CreateSessionPage.tsx: effect-flow(lifecycle) - acquire this editor's account-bound draft and settle its hydration/cleanup barrier.
 mobile/market/phoneMarketTargets.ts: reading-default(paired) - a device not read yet is not among the ones it is installed on; its row says so by `status` ('checking')
-session/renderer/app/aux-window-host.tsx: effect-flow(lifecycle) - activates the App surface in this window (a command: starts it; the handle lives as long as this window holds it)
 session/renderer/features/browser/browser-annotations.tsx: effect-flow(input) - a held Space arms native focus before exposing the page; the state is that interaction's flag, no stored data.
 session/renderer/features/browser/browser-pane.tsx: effect-flow(lifecycle) - registers this pane's browser session with main for its lifetime (a command, not a read)
-session/renderer/features/browser/task-page-tab-view.tsx: effect-flow(lifecycle) - opens a live projection watch of the remote task page while the tab is visible (its state is the watch's connection)
-session/renderer/features/extensions/extension-tab-pane.tsx: effect-flow(lifecycle) - activates the App's page in main (starts its guest) and binds the webview to the surface it returns
-session/renderer/features/extensions/extension-view-layer.tsx: effect-flow(lifecycle) - activates the App's page in main (starts its guest) and binds the webview to the surface it returns
-session/renderer/features/extensions/panel/agent-market-content.tsx: reading-default(paired) - no agent rows until the list is read; the skeleton and the empty sentence wait on `isPending` / `isError`
-session/renderer/features/extensions/panel/installed-agent-rows.tsx: reading-default(paired) - no rows until the agents are read; every reader shows its placeholder on `inventory.reading.state`
-session/renderer/features/extensions/peek-folder-file.tsx: effect-flow(command) - picks which App opens this file, asking the person in the chooser when several can
-session/renderer/features/extensions/peek-folder-file.tsx: effect-flow(lifecycle) - holds the project's workspace (acquire/release lease) while the file is shown
+session/renderer/features/browser/session-app-page-tab-view.tsx: effect-flow(lifecycle) - opens a live projection watch of the remote task page while the tab is visible (its state is the watch's connection)
+session/renderer/features/apps/app-tab-pane.tsx: effect-flow(lifecycle) - activates the App's page in main (starts its guest) and binds the webview to the surface it returns
+session/renderer/features/apps/app-view-layer.tsx: effect-flow(lifecycle) - activates the App's page in main (starts its guest) and binds the webview to the surface it returns
+session/renderer/features/apps/panel/agent-market-content.tsx: reading-default(paired) - no agent rows until the list is read; the skeleton and the empty sentence wait on `isPending` / `isError`
+session/renderer/features/apps/panel/installed-agent-rows.tsx: reading-default(paired) - no rows until the agents are read; every reader shows its placeholder on `inventory.reading.state`
+session/renderer/features/apps/peek-folder-file.tsx: effect-flow(command) - picks which App opens this file, asking the person in the chooser when several can
+session/renderer/features/apps/peek-folder-file.tsx: effect-flow(lifecycle) - holds the project's workspace (acquire/release lease) while the file is shown
 session/renderer/features/mcp/components/use-mcp-library.ts: reading-default(paired) - while the agent list is not known `isLoading` is true and the view draws no groups (nor offers "add", where `harnessNames` reads it)
 session/renderer/features/sessions/view/session-timeline.tsx: effect-flow(dom) - measures which turn is at the reading line (DOM observation)
 session/renderer/features/settings/agents-page/AcpAuthenticateSignIn.tsx: effect-flow(command) - starts this panel's own login run and follows that run's status (pushed, ❌ polled); ends it on close
 session/renderer/features/settings/agents-page/AgentSignInModal.tsx: effect-flow(command) - starts this window's own login run and follows that run's status (pushed, ❌ polled)
 session/renderer/features/settings/components/IntegrationsCard.tsx: reading-default(moment) - a click on the button drawn for a connected GitHub, whose accounts are read by then
 session/renderer/features/settings/subscriptions/ConnectionModelPicker.tsx: effect-flow(command) - probing the key being typed (debounced); the key is never put in a cache.
-session/renderer/features/settings/subscriptions/SubscriptionConnections.tsx: effect-flow(command) - carries out a sign-in press once the readings it acts on have landed; state holds only whether the sheet opens
 session/renderer/lib/codemirror/diff-editor.tsx: effect-flow(render) - mounts the diff editor (lazy language load) for content already in hand
 session/renderer/lib/components/github-device-flow-modal.tsx: effect-flow(command) - GitHub device-code sign-in (a flow: the code, its expiry and the poll for approval)
 session/renderer/lib/components/github-device-flow-modal.tsx: effect-flow(input) - keyboard shortcuts of the device-code dialog (copy the code, open the page); nothing is read

@@ -9,13 +9,17 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { TranscriptTurn } from '@gugu/session-core/acp';
 import type { HistoryCursor } from '@gugu/session-core/acp/client';
 import { collectBackgroundCommandRoster } from '@gugu/session-chat-ui';
+import { WireError } from '@gugu/session-wire';
+import { runInAction } from 'mobx';
+import type { AcpLiveSession } from '@renderer/lib/acp/acp-live-session';
+import { translateSessionMessage } from '@renderer/localization/locale-store';
 import { host, installAcpChatStoreHost, replica } from './acp-chat-store.test-host';
 
 
 vi.mock('@renderer/lib/acp/acp-session-attachment', () => ({
-  attachAcpSessionWhenReady: async (id: string, signal: AbortSignal) => {
+  attachAcpSessionWhenReady: async (id: string, signal: AbortSignal, options: { transcript: boolean }) => {
     signal.throwIfAborted();
-    return (await import('@renderer/lib/acp/acp-live-session')).AcpLiveSession.create(id);
+    return (await import('@renderer/lib/acp/acp-live-session')).AcpLiveSession.create(id, options);
   },
 }));
 
@@ -30,6 +34,8 @@ vi.mock('@renderer/lib/acp/acp-live-session', async (original) => ({
 
 installAcpChatStoreHost();
 const { AcpChatStore } = await import('./acp-chat-store');
+// app-state-ref is bound when app-state loads; this import loaded app-state only through modules that read the ref.
+await import('@renderer/lib/stores/app-state');
 
 // `startedAt`: a side chat draws the turns opened in it, not the context replayed into the fork (`sideChatOwnTurns`).
 const turn = (id: string, seq: number): TranscriptTurn =>
@@ -89,7 +95,7 @@ type Internals = {
   _olderCursor: number | null | undefined;
   _historyGeneration: number;
   _openHistory: (generation: number) => Promise<void>;
-  _refreshHistory: () => Promise<void>;
+  _refreshHistory: (options?: { preserveLiveTurn?: boolean }) => Promise<void>;
   _runBootstrap: (options: { attachOnly: boolean }) => Promise<void>;
   _resetHistoryState: () => void;
   loadOlderHistory: () => Promise<TranscriptTurn[]>;
@@ -114,12 +120,80 @@ beforeEach(() => {
 });
 afterEach(() => vi.restoreAllMocks());
 
+describe('changing the model on a live session', () => {
+  function setupModelChange() {
+    const { store, internals } = makeStore();
+    const setModelOption = vi.fn<AcpLiveSession['setModelOption']>();
+    internals.session = { setModelOption } satisfies Pick<AcpLiveSession, 'setModelOption'>;
+    const toastError = vi.spyOn(store, '_toastError');
+    runInAction(() => {
+      store.modelSettingError = 'previous model failure';
+      store._modelSettingRecovery = true;
+    });
+    return { store, setModelOption, toastError };
+  }
+
+  it.each(['returned', 'thrown'])('exposes a %s model rejection with only the first detail line', async (mode) => {
+    const { store, setModelOption, toastError } = setupModelChange();
+    const error = {
+      data: { kind: 'model-unavailable', requestedValue: 'requested-model' },
+      message: 'Model disabled\nFurther diagnostic details',
+    };
+    if (mode === 'returned') setModelOption.mockResolvedValueOnce({ success: false, error });
+    else setModelOption.mockRejectedValueOnce(error);
+
+    await expect(store.setModel('requested-model')).resolves.toEqual({
+      kind: 'model-unavailable',
+      requestedValue: 'requested-model',
+    });
+    expect(setModelOption).toHaveBeenCalledExactlyOnceWith('model', 'requested-model');
+    expect(store.modelSettingError).toBe(translateSessionMessage('sessionError.settingFailedRetry'));
+    expect(store._modelSettingRecovery).toBe(false);
+    expect(toastError).toHaveBeenCalledExactlyOnceWith('acpFailure.changeModel', error, 'Model disabled');
+  });
+
+  it('preserves the previous picker error if a turn starts before the model change', async () => {
+    const { store, setModelOption, toastError } = setupModelChange();
+    setModelOption.mockResolvedValueOnce({ success: false, error: { cause: { name: 'LiveSettingBusy' } } });
+
+    await expect(store.setModel('requested-model')).resolves.toBeNull();
+    expect(store.modelSettingError).toBe('previous model failure');
+    expect(toastError).not.toHaveBeenCalled();
+  });
+
+  it('clears the previous picker error and forwards the effective model when applied', async () => {
+    const { store, setModelOption, toastError } = setupModelChange();
+    setModelOption.mockResolvedValueOnce({
+      success: true,
+      data: { status: 'applied', effectiveValue: 'effective-model', channel: 'acp-config-option' },
+    });
+
+    await expect(store.setModel('requested-model')).resolves.toEqual({
+      kind: 'applied',
+      effectiveValue: 'effective-model',
+    });
+    expect(store.modelSettingError).toBeNull();
+    expect(toastError).not.toHaveBeenCalled();
+  });
+
+  it('routes an ordinary failure through the shared setting error path', async () => {
+    const { store, setModelOption, toastError } = setupModelChange();
+    const error = new Error('provider failure');
+    setModelOption.mockResolvedValueOnce({ success: false, error });
+
+    await expect(store.setModel('requested-model')).resolves.toBeNull();
+    expect(store.modelSettingError).toBe(translateSessionMessage('sessionError.settingFailedRetry'));
+    expect(toastError).toHaveBeenCalledExactlyOnceWith('acpFailure.changeModel', error);
+  });
+});
+
 describe('#7304 原地回退后的历史对账', () => {
-  async function setup(canRevert = true) {
+  async function setup(canRevert = true, storedFiles?: { itemId: string; name: string }[]) {
     const { store, internals } = makeStore();
     const turns: TranscriptTurn[] = [0, 1, 2].map((seq) => ({ ...turn(`s${seq}`, seq), items: [
       { kind: 'message' as const, id: `m${seq}`, seq: 0, role: 'user' as const, text: `text-${seq}`, revertAnchor: `native-${seq}` },
     ] }));
+    if (storedFiles) Object.assign(turns[1]!.items[0]!, { files: storedFiles });
     host.show(turns);
     await internals._openHistory(internals._historyGeneration);
     const session = {
@@ -183,10 +257,21 @@ describe('#7304 原地回退后的历史对账', () => {
     expect(custody).not.toHaveBeenCalled();
   });
 
+  it('opens an older message for editing with its original file link and resends the edited caption', async () => {
+    const itemId = '392ddb27-53d9-44bb-9731-f45d7c14f668';
+    const { store } = await setup(true, [{ itemId, name: 'notes.txt' }]);
+    store.beginMessageEdit('m1');
+    const link = '[notes.txt](gugu-file://' + itemId + ')';
+    expect(store.messageEdit?.text).toBe('text-1\n\n' + link);
+    store.changeMessageEdit('m1', store.messageEdit!.text.replace('text-1', 'Revised notes'));
+    await store.sendMessageEdit('m1');
+    expect(custody.mock.calls[0]?.[1]).toBe('Revised notes\n\n' + link);
+  });
+
   it('发送编辑先原地回退再发送修改内容,保留原附件、评论和主输入框草稿', async () => {
     const { store, session, turns } = await setup();
     const annotations = [{ number: 1, target: 'docs/index.html', comment: 'Make it red', promptText: '# All comments\n\n## User Comment 1\nComment:\nMake it red' }];
-    Object.assign(turns[1]!.items[0]!, { attachments: [{ id: 'image-1', name: 'photo.png', mimeType: 'image/png' }], files: [{ itemId: 'pdf', version: 1, name: 'brief.pdf', mimeType: 'application/pdf', sizeBytes: 3 }], annotations });
+    Object.assign(turns[1]!.items[0]!, { attachments: [{ id: 'image-1', name: 'photo.png', mimeType: 'image/png' }], annotations });
     store.setDraftText('main composer draft');
     store.beginMessageEdit('m1');
     store.changeMessageEdit('m1', 'edited B');
@@ -196,7 +281,7 @@ describe('#7304 原地回退后的历史对账', () => {
     expect(custody.mock.calls[0]![0]).toBe(store);
     expect(custody.mock.calls[0]!.slice(1)).toEqual(['edited B',
       [{ ref: { type: 'attachment', id: 'image-1', name: 'photo.png', mimeType: 'image/png' } }],
-      [{ itemId: 'pdf', version: 1, name: 'brief.pdf', mimeType: 'application/pdf', sizeBytes: 3 }], annotations]);
+      annotations]);
     expect(session.revertSession.mock.invocationCallOrder[0]).toBeLessThan(custody.mock.invocationCallOrder[0]!);
     expect(committedIds(store)).toEqual(['s0']);
     expect(store.messageEdit).toBeNull();
@@ -213,7 +298,7 @@ describe('#7304 原地回退后的历史对账', () => {
     expect(custody).not.toHaveBeenCalled();
     await store.sendMessageEdit('m1');
     expect(custody).toHaveBeenCalledTimes(1);
-    expect(custody.mock.calls[0]!.slice(1)).toEqual(['edited B', [], [], []]);
+    expect(custody.mock.calls[0]!.slice(1)).toEqual(['edited B', [], []]);
   });
 
   it('发送时重新检查忙态与空文本,双击发送只回退一次', async () => {
@@ -231,6 +316,36 @@ describe('#7304 原地回退后的历史对账', () => {
     await first;
     expect(session.revertSession).toHaveBeenCalledTimes(1);
     expect(custody).toHaveBeenCalledTimes(1);
+  });
+
+  it('offers restoring files only on a message the provider marks, and an edit sends that choice with its revert', async () => {
+    const { store, session, turns } = await setup();
+    Object.assign(turns[1]!.items[0]!, { revertFiles: true });
+    expect(store.canRestoreFiles('m1')).toBe(true);
+    expect(store.canRestoreFiles('m0')).toBe(false);
+    expect(store.canRestoreFiles('missing')).toBe(false);
+    store.beginMessageEdit('m1');
+    store.changeMessageEditRestoreFiles('m0', true);
+    expect(store.messageEdit).toEqual({ itemId: 'm1', text: 'text-1' });
+    store.changeMessageEditRestoreFiles('m1', true);
+    expect(store.messageEdit).toEqual({ itemId: 'm1', text: 'text-1', restoreFiles: true });
+    store.changeMessageEdit('m1', 'edited B');
+    await store.sendMessageEdit('m1');
+    expect(session.revertSession).toHaveBeenCalledExactlyOnceWith('native-1', true);
+  });
+
+  it('asks for file restore only when the edited message allows it', async () => {
+    const { store, session } = await setup();
+    store.beginMessageEdit('m1');
+    store.changeMessageEditRestoreFiles('m1', true);
+    store.changeMessageEdit('m1', 'edited B');
+    await store.sendMessageEdit('m1');
+    expect(session.revertSession).toHaveBeenCalledExactlyOnceWith('native-1', false);
+  });
+
+  it('a committed message with no refusal and no settled host row cannot be let go', async () => {
+    const { store } = await setup();
+    expect(store.canDiscardSend('m1')).toBe(false);
   });
 });
 
@@ -550,4 +665,40 @@ describe('#5381 评审 #4:重挂会话时清掉上一次的历史状态', () => 
     expect(internals._olderHistoryTurns).toEqual([]);
     expect(internals._olderCursor).toBeUndefined();
   });
+});
+
+it('resumes reconciliation after a lost link and preserves the live turn', async () => {
+  const { store, internals } = sideChat();
+  const runtime = fakeRuntime(1);
+  runtime.append(turn('finished', 1));
+  const live = turn('still-running', 2);
+  const connected = Promise.withResolvers<number>();
+  const whenConnected = vi.fn((_signal: AbortSignal) => connected.promise);
+  const getHistory = vi.fn(runtime.session.getHistory).mockRejectedValueOnce(
+    new WireError('DISCONNECTED', 'Wire transport disconnected'),
+  );
+  internals.session = {
+    ...runtime.session,
+    activeTurn: { current: () => live },
+    getHistory,
+    whenConnected,
+  };
+  store.chatState.transcript.activeTurn.set(live);
+
+  try {
+    await internals._refreshHistory({ preserveLiveTurn: true });
+    expect(store.reconcileAwaitingLink).toBe(true);
+    expect(whenConnected).toHaveBeenCalledTimes(1);
+    expect(getHistory).toHaveBeenCalledTimes(1);
+    expect(store.chatState.transcript.state.activeTurnSnapshot?.id).toBe(live.id);
+
+    connected.resolve(1);
+    await vi.waitFor(() => expect(committedIds(store)).toEqual(['r0', 'finished']));
+    expect(store.reconcileAwaitingLink).toBe(false);
+    expect(getHistory).toHaveBeenCalledTimes(2);
+    expect(store.chatState.transcript.state.activeTurnSnapshot?.id).toBe(live.id);
+  } finally {
+    connected.resolve(1);
+    store.dispose();
+  }
 });

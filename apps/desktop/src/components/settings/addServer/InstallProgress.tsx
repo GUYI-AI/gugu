@@ -6,7 +6,7 @@ import { messageForUser } from '@/lib/userFacingError';
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Check, ChevronDown, ChevronRight, Circle, X } from '@/lib/icons'
-import type { ServerSshInstallFailureReason, ServerSshInstallState, ServerSshInstallStep } from '../../../lib/serverSshInstall'
+import type { ServerSshInstallFailureReason, ServerSshInstallState, ServerSshInstallStep } from '../../../../shared/server-ssh-install'
 import { cn } from '../../../lib/cn'
 import { platform } from '../../../platform'
 import { useAuth } from '../../../store/auth'
@@ -58,9 +58,6 @@ const TUNNEL_FALLBACK_REASONS: ReadonlySet<ServerSshInstallFailureReason> = new 
   'connectTimeout',
 ])
 
-/** #1682 Retrying cannot change these: the fix is elsewhere (that machine, or another address). */
-const NO_RETRY_REASONS: ReadonlySet<ServerSshInstallFailureReason> = new Set(['accountMismatch'])
-
 export function InstallProgress({
   state,
   landing = null,
@@ -102,6 +99,31 @@ export function InstallProgress({
       ? `${t('devices.addServer.steps.connect')} ${state.target}`
       : t(`devices.addServer.steps.${step.id}`)
 
+  const describeDownload = (step: ServerSshInstallStep): string | null => {
+    const parts: string[] = []
+    if (step.status === 'skipped') {
+      parts.push(t('devices.addServer.skipped.alreadyInstalled'))
+      if (step.version) parts.push(t('devices.addServer.stepDetail.version', { version: step.version }))
+      return parts.join(metadataSeparator())
+    }
+    if (step.upgradeFrom) {
+      // 装着的太旧、连不上:说「升级到 x」,❌ 只写版本号 —— 人要知道这一步不是「已经装过」。
+      parts.push(
+        step.version
+          ? t('devices.addServer.stepDetail.upgradeTo', { version: step.version })
+          : t('devices.addServer.stepDetail.upgradeFrom', { version: step.upgradeFrom }),
+      )
+    } else if (step.version) parts.push(t('devices.addServer.stepDetail.version', { version: step.version }))
+    // 传完之后还有校验、解包:这时换成那台机器上安装脚本此刻打的那一行,❌ 停在「100%」不动。
+    if (step.status === 'running') {
+      const { progress, live } = step
+      if (live && (!progress || (progress.total !== null && progress.done >= progress.total))) parts.push(live)
+      else if (progress) parts.push(`${progress.phase === 'upload' ? t('devices.addServer.stepDetail.uploading') : t('devices.addServer.stepDetail.downloading')} ${progressText(progress)}`)
+    }
+    return parts.join(metadataSeparator()) || null
+  }
+
+  // #1682 Retrying an account mismatch cannot change the remote login. The failure UI sends the person back to choose another address.
   const stepDetail = (step: ServerSshInstallStep): string | null => {
     // 「登录」那一步还没轮到时也先说清会发生什么(加一个账号、不顶掉别人),其余步骤轮到了才写。
     if (step.status === 'pending' && step.id !== 'login') return null
@@ -111,34 +133,8 @@ export function InstallProgress({
       case 'detect':
         if (machine) return machineSummary(machine)
         return step.status === 'running' ? t('devices.addServer.stepDetail.detecting') : null
-      case 'download': {
-        const parts: string[] = []
-        if (step.status === 'skipped') {
-          parts.push(t('devices.addServer.skipped.alreadyInstalled'))
-          if (step.version) parts.push(t('devices.addServer.stepDetail.version', { version: step.version }))
-          return parts.join(metadataSeparator())
-        }
-        if (step.upgradeFrom) {
-          // 装着的太旧、连不上:说「升级到 x」,❌ 只写版本号 —— 人要知道这一步不是「已经装过」。
-          parts.push(
-            step.version
-              ? t('devices.addServer.stepDetail.upgradeTo', { version: step.version })
-              : t('devices.addServer.stepDetail.upgradeFrom', { version: step.upgradeFrom }),
-          )
-        } else if (step.version) parts.push(t('devices.addServer.stepDetail.version', { version: step.version }))
-        const transferred = step.progress && step.progress.total !== null && step.progress.done >= step.progress.total
-        // 传完之后还有校验、解包:这时换成那台机器上安装脚本此刻打的那一行,❌ 停在「100%」不动。
-        if (step.status === 'running' && transferred && step.live) {
-          parts.push(step.live)
-        } else if (step.status === 'running' && step.progress) {
-          parts.push(
-            `${step.progress.phase === 'upload' ? t('devices.addServer.stepDetail.uploading') : t('devices.addServer.stepDetail.downloading')} ${progressText(step.progress)}`,
-          )
-        } else if (step.status === 'running' && step.live) {
-          parts.push(step.live)
-        }
-        return parts.join(metadataSeparator()) || null
-      }
+      case 'download':
+        return describeDownload(step)
       case 'service':
         if (step.status === 'skipped') return t('devices.addServer.skipped.alreadyRunning')
         return step.replaces && step.status !== 'failed' ? t('devices.addServer.stepDetail.replaces', { version: step.replaces }) : null
@@ -150,6 +146,71 @@ export function InstallProgress({
         return null
     }
   }
+
+  const renderFailure = () => failure && (
+    <div className={calloutClassName('danger')} role="alert" data-testid="add-server-failure">
+      <div className={cn(text, 'font-semibold text-[var(--danger-fg)]')}>
+        {failure.reason === 'cancelled'
+          ? t('devices.addServer.reasons.cancelled')
+          : t('devices.addServer.failedAt', { step: t(`devices.addServer.steps.${failure.step}`) })}
+      </div>
+      {failure.reason !== 'cancelled' && (
+        <div className={cn(text, 'text-[var(--fg)]')}>
+          {failure.reason === 'machineLimit' ? (
+            <MachineLimitNotice refusal={failure.machineLimit ?? null} onUpgrade={onUpgrade} onRemoveMachine={onRemoveMachine} />
+          ) : failure.reason === 'accountMismatch' && failure.accountMismatch ? (
+            user?.email
+              ? t('devices.addServer.reasons.accountMismatch', { server: failure.accountMismatch.server, current: user.email })
+              : t('devices.addServer.reasons.accountMismatchUnknownCurrent', { server: failure.accountMismatch.server })
+          ) : (
+            t(`devices.addServer.reasons.${failure.reason}`)
+          )}
+          {onSwitchToTunnel && TUNNEL_FALLBACK_REASONS.has(failure.reason) && (
+            <>
+              {' '}
+              <InlineAction onClick={onSwitchToTunnel} testId="add-server-switch-to-tunnel">
+                {t('devices.addServer.switchToTunnel')}
+              </InlineAction>
+            </>
+          )}
+        </div>
+      )}
+      {failure.reason === 'hostKeyChanged' && failure.hostKey && <SshHostKeyChanged hostKey={failure.hostKey} />}
+      {failure.leftover && <div className={cn(caption, muted)}>{t(`devices.addServer.leftover.${failure.leftover}`)}</div>}
+    </div>
+  )
+
+  const renderSuccess = () => result && (
+    <div className={cn(calloutClassName('ok'), 'gap-1')} data-testid="add-server-success">
+      <div className={cn(text, 'font-semibold text-[var(--fg)]')}>
+        {t('devices.addServer.doneTitle')}
+      </div>
+      <div className={cn(text, 'text-[var(--fg)]')}>
+        {result.alreadySignedIn
+          ? t('devices.addServer.doneAgain', { email: result.email ?? '', hostname: result.hostname })
+          : t('devices.addServer.done', { email: result.email ?? '', hostname: result.hostname })}
+      </div>
+      {result.others.length > 0 && <div className={cn(text, muted)}>{t('devices.addServer.others', { names: result.others.join('、') })}</div>}
+      {landing && (
+        <div className={cn(text, 'flex items-start gap-2', landing === 'online' ? 'text-[var(--fg)]' : muted)} aria-live="polite" data-testid="add-server-landing" data-landing={landing}>
+          {landing === 'waiting' && <LoadingIndicator size="inline" className="mt-[3px] text-live" />}
+          <span>{t(`devices.addServer.landing.${landing}`)}</span>
+        </div>
+      )}
+      {/* #6264「下次免密」:答密码时勾了「以后不用再输密码」—— 正在装 / 装好了写在这里;没做成另起一块黄条。 */}
+      {state.keyInstall?.status === 'working' && (
+        <div className={cn(text, 'flex items-start gap-2', muted)} aria-live="polite" data-testid="add-server-key-install" data-status="working">
+          <LoadingIndicator size="inline" className="mt-[3px]" />
+          <span>{t('devices.addServer.keyInstall.working')}</span>
+        </div>
+      )}
+      {state.keyInstall?.status === 'installed' && (
+        <div className={cn(text, 'text-[var(--fg)]')} aria-live="polite" data-testid="add-server-key-install" data-status="installed">
+          {t('devices.addServer.keyInstall.installed')}
+        </div>
+      )}
+    </div>
+  )
 
   return (
     <div className="flex flex-col gap-3" data-testid="add-server-progress">
@@ -203,71 +264,8 @@ export function InstallProgress({
         </div>
       ))}
 
-      {failure && (
-        <div className={calloutClassName('danger')} role="alert" data-testid="add-server-failure">
-          <div className={cn(text, 'font-semibold text-[var(--danger-fg)]')}>
-            {failure.reason === 'cancelled'
-              ? t('devices.addServer.reasons.cancelled')
-              : t('devices.addServer.failedAt', { step: t(`devices.addServer.steps.${failure.step}`) })}
-          </div>
-          {failure.reason !== 'cancelled' && (
-            <div className={cn(text, 'text-[var(--fg)]')}>
-              {failure.reason === 'machineLimit' ? (
-                <MachineLimitNotice refusal={failure.machineLimit ?? null} onUpgrade={onUpgrade} onRemoveMachine={onRemoveMachine} />
-              ) : failure.reason === 'accountMismatch' && failure.accountMismatch ? (
-                user?.email
-                  ? t('devices.addServer.reasons.accountMismatch', { server: failure.accountMismatch.server, current: user.email })
-                  : t('devices.addServer.reasons.accountMismatchUnknownCurrent', { server: failure.accountMismatch.server })
-              ) : (
-                t(`devices.addServer.reasons.${failure.reason}`)
-              )}
-              {onSwitchToTunnel && TUNNEL_FALLBACK_REASONS.has(failure.reason) && (
-                <>
-                  {' '}
-                  <InlineAction onClick={onSwitchToTunnel} testId="add-server-switch-to-tunnel">
-                    {t('devices.addServer.switchToTunnel')}
-                  </InlineAction>
-                </>
-              )}
-            </div>
-          )}
-          {failure.reason === 'hostKeyChanged' && failure.hostKey && <SshHostKeyChanged hostKey={failure.hostKey} />}
-          {failure.leftover && <div className={cn(caption, muted)}>{t(`devices.addServer.leftover.${failure.leftover}`)}</div>}
-        </div>
-      )}
-
-      {result && (
-        <div className={cn(calloutClassName('ok'), 'gap-1')} data-testid="add-server-success">
-          <div className={cn(text, 'font-semibold text-[var(--fg)]')}>
-            {t('devices.addServer.doneTitle')}
-          </div>
-          <div className={cn(text, 'text-[var(--fg)]')}>
-            {result.alreadySignedIn
-              ? t('devices.addServer.doneAgain', { email: result.email ?? '', hostname: result.hostname })
-              : t('devices.addServer.done', { email: result.email ?? '', hostname: result.hostname })}
-          </div>
-          {result.others.length > 0 && <div className={cn(text, muted)}>{t('devices.addServer.others', { names: result.others.join('、') })}</div>}
-          {landing && (
-            <div className={cn(text, 'flex items-start gap-2', landing === 'online' ? 'text-[var(--fg)]' : muted)} aria-live="polite" data-testid="add-server-landing" data-landing={landing}>
-              {landing === 'waiting' && <LoadingIndicator size="inline" className="mt-[3px] text-live" />}
-              <span>{t(`devices.addServer.landing.${landing}`)}</span>
-            </div>
-          )}
-          {/* #6264「下次免密」:答密码时勾了「以后不用再输密码」—— 正在装 / 装好了写在这里;没做成另起一块黄条。 */}
-          {state.keyInstall?.status === 'working' && (
-            <div className={cn(text, 'flex items-start gap-2', muted)} aria-live="polite" data-testid="add-server-key-install" data-status="working">
-              <LoadingIndicator size="inline" className="mt-[3px]" />
-              <span>{t('devices.addServer.keyInstall.working')}</span>
-            </div>
-          )}
-          {state.keyInstall?.status === 'installed' && (
-            <div className={cn(text, 'text-[var(--fg)]')} aria-live="polite" data-testid="add-server-key-install" data-status="installed">
-              {t('devices.addServer.keyInstall.installed')}
-            </div>
-          )}
-        </div>
-      )}
-
+      {renderFailure()}
+      {renderSuccess()}
       {state.keyInstall?.status === 'failed' && (
         <div className={calloutClassName('warn')} role="status" data-testid="add-server-key-install" data-status="failed">
           <div className={cn(text, 'text-[var(--fg)]')}>
@@ -281,7 +279,7 @@ export function InstallProgress({
       <div className="flex justify-end gap-2">
         {!finished && <Button size="sm" onClick={onCancel}>{t('devices.cancel')}</Button>}
         {finished && failure && <Button size="sm" onClick={onBack}>{t('devices.addServer.back')}</Button>}
-        {finished && failure && !NO_RETRY_REASONS.has(failure.reason) && (
+        {finished && failure && failure.reason !== 'accountMismatch' && (
           <Button size="sm" variant="primary" onClick={onRetry}>{t('devices.retry')}</Button>
         )}
         {finished && !failure && (
@@ -314,7 +312,7 @@ function LogDisclosure({ lines, open, onToggle }: { lines: string[]; open: boole
           {open ? t('devices.addServer.hideDetails') : t('devices.addServer.details')}
         </Button>
         {open && lines.length > 0 && (
-          <Button size="sm" variant="ghost" onClick={() => void platform.writeClipboardText(lines.join('\n')).catch((error) => { rendererLogger('actions/InstallProgress').error({ error: error }, 'action failed'); toast({ title: translateSessionMessage('task.copyFailed'), description: messageForUser(error), tier: 'error' }); })}>
+          <Button size="sm" variant="ghost" onClick={() => void platform.writeClipboardText(lines.join('\n')).catch((error) => { rendererLogger('actions/InstallProgress').error({ error: error }, 'action failed'); toast({ title: translateSessionMessage('session.copyFailed'), description: messageForUser(error), tier: 'error' }); })}>
             {t('devices.addServer.copyLog')}
           </Button>
         )}

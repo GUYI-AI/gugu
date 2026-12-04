@@ -1,6 +1,6 @@
-import { isScreenView, showBesideOnScreen, showOnScreen } from '@renderer/app/screen-layout-actions';
-import { appState } from '@renderer/lib/stores/app-state';
-import { screenLayout, type ScreenBlockContent } from '@renderer/app/screen-layout';
+import { isScreenView, navigateToGroupRoot, showBesideOnScreen, showOnScreen } from '@renderer/app/screen-layout-actions';
+import { appState } from '@renderer/lib/stores/app-state-ref';
+import { contentKey, screenLayout, type ScreenBlockContent } from '@renderer/app/screen-layout';
 import { openOwnedAgentEntry } from '@/lib/ownedAgentConversation';
 import { requestComposerEntryFocus } from '@/lib/composerEntryFocus';
 
@@ -11,8 +11,18 @@ import { requestComposerEntryFocus } from '@/lib/composerEntryFocus';
 export function openChatOnScreen(chatId: string, beside: boolean, purpose?: 'resource', within = false): void {
   // `within`: opened from inside the screen (a profile card's 「发消息」): it stays that screen's entry's (screen-layout `entry`).
   if (within) return screenLayout.withinEntry(() => openChatOnScreen(chatId, beside, purpose));
-  if (openOwnedAgentEntry(chatId, undefined, undefined, undefined, purpose, beside)) return;
+  if (openOwnedAgentEntry(chatId, undefined, undefined, undefined, purpose, beside ? 'beside' : undefined)) return;
   const content: ScreenBlockContent = { kind: 'chat', chatId };
   (beside && isScreenView(appState.navigation.currentViewId) ? showBesideOnScreen : showOnScreen)(content);
   requestComposerEntryFocus(purpose ? null : 'chat:' + chatId);
+}
+
+/**
+ * The row of the conversation already open, clicked again. The screen's own conversation is back to itself, its timeline,
+ * as with the group head (screen-layout `show`: the row of the screen you are in). A topic's screen belongs to its
+ * group, so a topic just opens as usual.
+ */
+export function returnToChatOnScreen(chatId: string): void {
+  if (contentKey({ kind: 'chat', chatId }) === screenLayout.currentEntry) return navigateToGroupRoot(chatId);
+  openChatOnScreen(chatId, false);
 }

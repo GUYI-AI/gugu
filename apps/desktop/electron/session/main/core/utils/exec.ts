@@ -3,6 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { execFileSync, windowsSystemProgram } from '@gugu/core/local/childProcess';
 import { parseRegExportValue } from '@gugu/core/local/windowsRegistry';
+import { MAC_DEVELOPER_TOOL_STUBS } from '@gugu/session-core/deps/runtime';
 
 function windowsExecutableExtensions(env: NodeJS.ProcessEnv): string[] {
   const pathExt = env.PATHEXT || '.COM;.EXE;.BAT;.CMD';
@@ -60,9 +61,20 @@ function readGitForWindowsInstallPath(env: NodeJS.ProcessEnv): string | null {
   return null;
 }
 
+/** `xcode-select -p`: the macOS developer directory the `/usr/bin` stubs forward to; null when none is selected. */
+function readMacDeveloperDir(env: NodeJS.ProcessEnv): string | null {
+  try {
+    return execFileSync('xcode-select', ['-p'], { env, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim() || null;
+  } catch {
+    return null;
+  }
+}
+
 export function resolveGitBin(
   env: NodeJS.ProcessEnv = process.env,
-  gitForWindowsInstallPath = readGitForWindowsInstallPath
+  gitForWindowsInstallPath = readGitForWindowsInstallPath,
+  macDeveloperDir = readMacDeveloperDir,
+  platform: NodeJS.Platform = process.platform
 ): string {
   const pathGit = findExecutableOnPath('git', env);
   const registeredGit =
@@ -82,16 +94,25 @@ export function resolveGitBin(
     '/usr/local/bin/git',
     '/usr/bin/git',
   ].filter(Boolean) as string[];
+  // @@@mac-git-stub - without the developer tools, macOS's /usr/bin/git fails and opens the system install prompt
+  // (MAC_DEVELOPER_TOOL_STUBS). It is never run here: it stands for the developer directory's git, and when that is
+  // missing the result is that missing path, so a spawn fails as "Git is not installed" (ENOENT), ❌ falls back to
+  // `git`, which PATH resolves to the stub again.
+  let missingStubTarget: string | null = null;
   for (const p of candidates) {
     try {
-      if (fs.existsSync(p)) return p;
+      if (!fs.existsSync(p)) continue;
+      if (platform !== 'darwin' || !MAC_DEVELOPER_TOOL_STUBS.has(p)) return p;
+      const target = path.posix.join(macDeveloperDir(env) ?? '/Library/Developer/CommandLineTools', p);
+      if (fs.existsSync(target)) return p;
+      missingStubTarget ??= target;
     } catch {}
   }
-  return 'git';
+  return missingStubTarget ?? 'git';
 }
 
 /** Initial fallback path for Git before the host dependency probe completes. */
-export const GIT_EXECUTABLE = resolveGitBin();
+const GIT_EXECUTABLE = resolveGitBin();
 
 let localGitExecutableOverride: string | null = null;
 const remoteGitExecutableOverrides = new Map<string, string>();

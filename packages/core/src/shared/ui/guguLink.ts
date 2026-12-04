@@ -1,4 +1,4 @@
-import { uuidPrefixRange } from '../idPrefix'
+import { uuidPrefixRange } from '../idPrefix.ts'
 export { guguLinkScheme, tierSuffix } from './linkScheme.mjs'
 
 export type LinkPlace = { chat: string } | { session: string }
@@ -10,14 +10,17 @@ export type LinkPlace = { chat: string } | { session: string }
  */
 export type FilePlace = Record<string, string>
 
-/** A file of a group's workspace, and where in it: `version` is the version the place was picked on. */
+/**
+ * A file of a group's workspace, and where in it. `stamp`: the moment its content last changed as the reader read it
+ * (`updated_at`), what a writer hands back to replace it (gugu-dev#1865); an opaque string, never a Date.
+ */
 export interface GroupFileLink {
   itemId: string
-  version?: number
+  stamp?: string
   at?: FilePlace
 }
 
-export type FileLinkClassification =
+type FileLinkClassification =
   | { kind: 'workspace-file'; path: string; at?: FilePlace }
   | ({ kind: 'group-file' } & GroupFileLink)
   | { kind: 'external' }
@@ -34,21 +37,22 @@ const GROUP_FILE_LINK = new RegExp(`^gugu-file://(${UUID})/?(?:\\?([^#]*))?(?:#(
 export const FILE_LINK_IN_TEXT = /gugu-file:\/\/[^\s()[\]<>"'`]+/gi
 
 /**
- * `gugu-file://<itemId>[?v=<version>][#<place>]` — a file of a group's (or a topic's) workspace, as the MCP tools and
+ * `gugu-file://<itemId>[?stamp=<updated_at>][#<place>]` — a file of a group's (or a topic's) workspace, as the MCP tools and
  * `gugu.dispatch` write it (摩擦单 F10). Its id is unique, and which chat it is in is read from it when it opens (F112 — a chat
- * id in the link was one more thing an agent had to copy, and got wrong). `?v=` and `#` are what an App reference adds:
- * the version it was picked on, and the place in the file (`k=v&k=v`). A query parameter it does not know is let be, as
- * a `v` that is not a whole number is. The one reading of it: a chat link, `session_open_in_tab`, a pill, anywhere else.
+ * id in the link was one more thing an agent had to copy, and got wrong). `#` is what an App reference adds: the place in
+ * the file (`k=v&k=v`). A query parameter it does not know (an old link's `v=`) is let be: the link names the file as it
+ * is now. The one reading of it: a chat link, `session_open_in_tab`, a pill, anywhere else.
  */
 export function parseGroupFileLink(href: string): GroupFileLink | null {
   const match = GROUP_FILE_LINK.exec(href.trim())
   if (!match) return null
-  const versionText = /(?:^|&)v=(\d+)(?:&|$)/.exec(match[2] ?? '')?.[1]
-  const version = versionText === undefined ? undefined : Number(versionText)
+  const stampText = /(?:^|&)stamp=([^&]+)(?:&|$)/.exec(match[2] ?? '')?.[1]
+  let stamp: string | undefined
+  try { stamp = stampText === undefined ? undefined : decodeURIComponent(stampText) } catch { stamp = undefined }
   const at = match[3] === undefined ? null : placeOf(match[3])
   return {
     itemId: match[1]!.toLowerCase(),
-    ...(Number.isSafeInteger(version) && version! > 0 ? { version } : {}),
+    ...(stamp ? { stamp } : {}),
     ...(at && Object.keys(at).length > 0 ? { at } : {}),
   }
 }
@@ -95,11 +99,10 @@ const part = (text: string) => text.replace(NOT_BARE, escaped).replace(/'/g, '%2
  */
 export function groupFileLink(
   itemId: string,
-  place: { version?: number | null; at?: Readonly<Record<string, string | number>> | null } = {},
+  place: { stamp?: string | null; at?: Readonly<Record<string, string | number>> | null } = {},
 ): string {
-  const version = place.version == null ? '' : `?v=${place.version}`
   const pairs = Object.entries(place.at ?? {}).map(([key, value]) => `${part(key)}=${part(String(value))}`)
-  return `gugu-file://${itemId}${version}${pairs.length ? `#${pairs.join('&')}` : ''}`
+  return `gugu-file://${itemId}${place.stamp ? `?stamp=${encodeURIComponent(place.stamp)}` : ''}${pairs.length ? `#${pairs.join('&')}` : ''}`
 }
 
 const EXPLICIT_URL_SCHEME = /^[a-z][a-z\d+.-]*:/i
@@ -162,7 +165,7 @@ export function classifyFileLink(href: string): FileLinkClassification {
 }
 
 /** A conversation, optionally one message in it. The reader still checks access when opening it. */
-export type ConversationLink = { chatId: string; messageId?: string }
+type ConversationLink = { chatId: string; messageId?: string }
 
 const MESSAGE_UUID = new RegExp(`^${UUID}$`, 'i')
 const LINK = new RegExp(`^gugu-chat://(${UUID})(?:/(${UUID}))?/?$`, 'i')
@@ -195,7 +198,7 @@ export function parseConversationLink(href: string): ConversationLink | null {
  * reader resolves it as it can see them (idPrefix.ts): a message in the chat the text is a message of, a session among
  * the reader's own.
  */
-export type ShortRef = { kind: 'msg' | 'session'; id: string }
+type ShortRef = { kind: 'msg' | 'session'; id: string }
 
 const SHORT_REF = /^(msg|session):([0-9a-f]{8}[0-9a-f-]{0,28})$/i
 /** Where one stands in prose: not inside a word, a path or a link. */
@@ -209,11 +212,11 @@ export function parseShortRef(text: string): ShortRef | null {
   return { kind: match[1]!.toLowerCase() as ShortRef['kind'], id }
 }
 
-export type WidgetLink = { widgetId: string }
+type WidgetLink = { widgetId: string }
 const WIDGET_LINK = /^gugu-widget:\/\/([^/?#\s<>]+)\/?$/i
 
 /** Widget ids are database text ids, including historical message ids that are not UUIDs. */
-export function parseWidgetLink(href: string): WidgetLink | null {
+function parseWidgetLink(href: string): WidgetLink | null {
   const match = WIDGET_LINK.exec(href.trim())
   if (!match) return null
   try {
@@ -230,9 +233,9 @@ export function widgetLink(widgetId: string): string {
 }
 
 /** Beyond this a link stops being a link and starts being a payload. */
-const MAX_EXTENSION_LINK_LENGTH = 2048;
+const MAX_APP_LINK_LENGTH = 2048;
 
-export interface ParsedExtensionLink {
+interface ParsedAppLink {
   extensionId: string;
   tab: string;
   path: string;
@@ -243,7 +246,7 @@ export interface ParsedExtensionLink {
 
 const PLACE_KEYS = { chat: 'gugu.chat', session: 'gugu.session' } as const;
 
-function buildAppLink(input: ParsedExtensionLink, scheme: string): string {
+function buildAppLink(input: ParsedAppLink, scheme: string): string {
   const tab = input.tab;
   const segments = input.path.split('/').filter((segment) => segment !== '');
   if (segments.some((segment) => segment === '.' || segment === '..')) {
@@ -263,8 +266,8 @@ function buildAppLink(input: ParsedExtensionLink, scheme: string): string {
   const tail = segments.map(segment => encodeURIComponent(segment).replace(/[()]/g, escaped)).join('/');
   const query = search.toString();
   const link = `${scheme}://ext/${input.extensionId}/${tab}${tail ? `/${tail}` : ''}${query ? `?${query}` : ''}`;
-  if (link.length > MAX_EXTENSION_LINK_LENGTH) {
-    throw new Error(`link is longer than ${MAX_EXTENSION_LINK_LENGTH} characters — keep data in the App, put an id in the link`);
+  if (link.length > MAX_APP_LINK_LENGTH) {
+    throw new Error(`link is longer than ${MAX_APP_LINK_LENGTH} characters — keep data in the App, put an id in the link`);
   }
   return link;
 }
@@ -293,18 +296,17 @@ export type GuguLinkTarget =
   | ({ kind: 'chat'; beside?: true } & ConversationLink)
   | ({ kind: 'widget' } & WidgetLink)
   | ({ kind: 'file' } & GroupFileLink)
-  | ({ kind: 'app' } & ParsedExtensionLink)
+  | ({ kind: 'app' } & ParsedAppLink)
   | AppDetailLink
   /**
    * A session. Optional hints, never in the URL: `projectId` / `deviceId` where the opener already knows them (a remote
    * session the task list does not draw is opened through its machine); `beside` keeps the screen view's layout.
    */
   | { kind: 'session'; sessionId: string; projectId?: string; deviceId?: string; beside?: true }
-  | { kind: 'project'; projectId: string }
   | { kind: 'server-login'; code: string }
 
 /** An agent's session, found by the one opening a link (its machine's mapping, else its machine's session list). Not a URL. */
-export type AgentSessionTarget = { kind: 'session'; agentId: string; deviceId?: string }
+type AgentSessionTarget = { kind: 'session'; agentId: string; deviceId?: string }
 /** What a click may open: any link target, or an agent's session named by the agent. */
 export type OpenTarget = GuguLinkTarget | AgentSessionTarget
 
@@ -331,6 +333,65 @@ export function readGuguUrl(raw: string): { url: URL; host: string; port: string
   } catch { return null }
 }
 
+
+function serverLoginLink(url: URL, options: { supabaseUrl?: string }): GuguLinkTarget | null {
+  if (options.supabaseUrl) {
+    try {
+      const base = new URL(options.supabaseUrl)
+      if (url.origin === base.origin && url.pathname.replace(/\/+$/, '') === `${base.pathname.replace(/\/+$/, '')}/functions/v1/server-login`) {
+        return { kind: 'server-login', code: url.searchParams.get('code')?.trim() ?? '' }
+      }
+    } catch { /* An invalid database URL cannot name a login approval. */ }
+  }
+  return null
+}
+
+function readAppDetail(url: URL, port: string): GuguLinkTarget | null {
+  if (url.username || url.password || port || url.hash || !/^\/[^/]+$/.test(url.pathname)
+    || [...url.searchParams.keys()].some((key) => !['device', 'variant'].includes(key) || url.searchParams.getAll(key).length !== 1)) return null
+  const target: ExtensionAppDetailLink = { kind: 'app-detail', extensionId: url.pathname.slice(1),
+    ...(url.searchParams.has('device') ? { deviceId: url.searchParams.get('device')! } : {}),
+    ...(url.searchParams.has('variant') ? { variant: url.searchParams.get('variant')! } : {}) }
+  return validAppDetail(target) ? target : null
+}
+
+function readAgentAppDetail(url: URL, port: string): GuguLinkTarget | null {
+  if (url.username || url.password || port || url.hash || !/^\/[^/]+$/.test(url.pathname)
+    || [...url.searchParams.keys()].some((key) => key !== 'device' || url.searchParams.getAll(key).length !== 1)) return null
+  const target: AgentAppDetailLink = { kind: 'agent-app-detail', agentId: url.pathname.slice(1),
+    ...(url.searchParams.has('device') ? { deviceId: url.searchParams.get('device')! } : {}) }
+  return validAgentAppDetail(target) ? target : null
+}
+
+function readAppTabLink(raw: string, url: URL): GuguLinkTarget | null {
+  if (raw.length > MAX_APP_LINK_LENGTH) return null
+  const [appId, tab, ...rest] = url.pathname.split('/').filter(Boolean)
+  if (!appId || !tab) return null
+  let path: string
+  try { path = rest.map(decodeURIComponent).join('/') } catch { return null }
+  const chat = url.searchParams.get(PLACE_KEYS.chat)
+  const session = url.searchParams.get(PLACE_KEYS.session)
+  const query: Record<string, string> = Object.create(null) as Record<string, string>
+  for (const [key, value] of url.searchParams) if (!key.startsWith('gugu.')) query[key] = value
+  return { kind: 'app', extensionId: appId, tab, path, query, place: session ? { session } : chat ? { chat } : null }
+}
+
+function readResourceLink(url: URL, host: string): GuguLinkTarget | null {
+  const id = url.pathname.slice(1)
+  if (!id || id.includes('/') || url.search || url.hash) return null
+  try {
+    if (host === 'session') return { kind: 'session', sessionId: decodeURIComponent(id) }
+    // A project's outward id is its group's chat id: an old project link opens that group.
+    if (host === 'project') return { kind: 'chat', chatId: decodeURIComponent(id) }
+  } catch { return null }
+  return null
+}
+
+function readExternalChatLink(url: URL): GuguLinkTarget | null {
+  const match = new RegExp(`^/(${UUID})(?:/message/(${UUID}))?/?$`, 'i').exec(url.pathname)
+  return match ? { kind: 'chat', chatId: match[1]!.toLowerCase(), ...(match[2] ? { messageId: match[2].toLowerCase() } : {}) } : null
+}
+
 /** One reader for stored references and OS links. Only external invocation binds a link to a build's scheme. */
 export function parseGuguLink(raw: string, options: { supabaseUrl?: string } = {}): GuguLinkTarget | null {
   const chat = parseConversationLink(raw)
@@ -341,60 +402,39 @@ export function parseGuguLink(raw: string, options: { supabaseUrl?: string } = {
   if (file) return { kind: 'file', ...file }
   let url: URL
   try { url = new URL(raw) } catch { return null }
-  if (options.supabaseUrl) {
-    try {
-      const base = new URL(options.supabaseUrl)
-      if (url.origin === base.origin && url.pathname.replace(/\/+$/, '') === `${base.pathname.replace(/\/+$/, '')}/functions/v1/server-login`) {
-        return { kind: 'server-login', code: url.searchParams.get('code')?.trim() ?? '' }
-      }
-    } catch { /* An invalid database URL cannot name a login approval. */ }
-  }
+  const login = serverLoginLink(url, options)
+  if (login) return login
+  const scheme = url.protocol
   const read = readGuguUrl(raw)
   if (!read) return null
   const { host, port } = read
   url = read.url
   if (host === 'app') {
-    if (url.username || url.password || port || url.hash || !/^\/[^/]+$/.test(url.pathname)
-      || [...url.searchParams.keys()].some((key) => !['device', 'variant'].includes(key) || url.searchParams.getAll(key).length !== 1)) return null
-    const target: ExtensionAppDetailLink = { kind: 'app-detail', extensionId: url.pathname.slice(1),
-      ...(url.searchParams.has('device') ? { deviceId: url.searchParams.get('device')! } : {}),
-      ...(url.searchParams.has('variant') ? { variant: url.searchParams.get('variant')! } : {}) }
-    return validAppDetail(target) ? target : null
+    // One segment names the App detail. A tab link belongs to a build, never to a bundle or renderer origin.
+    if (/^gugu(?:-dev|-beta)?:$/.test(scheme) && !url.username && !url.password && !port && !url.hash
+      && /^\/[a-z0-9][a-z0-9-]{1,63}\/[a-z0-9][a-z0-9-]{0,31}(?:\/|$)/.test(url.pathname)) return readAppTabLink(raw, url)
+    return readAppDetail(url, port)
   }
-  if (host === 'agent-app') {
-    if (url.username || url.password || port || url.hash || !/^\/[^/]+$/.test(url.pathname)
-      || [...url.searchParams.keys()].some((key) => key !== 'device' || url.searchParams.getAll(key).length !== 1)) return null
-    const target: AgentAppDetailLink = { kind: 'agent-app-detail', agentId: url.pathname.slice(1),
-      ...(url.searchParams.has('device') ? { deviceId: url.searchParams.get('device')! } : {}) }
-    return validAgentAppDetail(target) ? target : null
-  }
-  if (host === 'ext') {
-    if (raw.length > MAX_EXTENSION_LINK_LENGTH) return null
-    const [extensionId, tab, ...rest] = url.pathname.split('/').filter(Boolean)
-    if (!extensionId || !tab) return null
-    let path: string
-    try { path = rest.map(decodeURIComponent).join('/') } catch { return null }
-    const chat = url.searchParams.get(PLACE_KEYS.chat)
-    const session = url.searchParams.get(PLACE_KEYS.session)
-    const query: Record<string, string> = Object.create(null) as Record<string, string>
-    for (const [key, value] of url.searchParams) if (!key.startsWith('gugu.')) query[key] = value
-    return { kind: 'app', extensionId, tab, path, query, place: session ? { session } : chat ? { chat } : null }
-  }
-  if (host === 'chat') {
-    const match = new RegExp(`^/(${UUID})(?:/message/(${UUID}))?/?$`, 'i').exec(url.pathname)
-    return match ? { kind: 'chat', chatId: match[1]!.toLowerCase(), ...(match[2] ? { messageId: match[2].toLowerCase() } : {}) } : null
-  }
+  if (host === 'agent-app') return readAgentAppDetail(url, port)
+  if (host === 'ext') return readAppTabLink(raw, url)
+  if (host === 'chat') return readExternalChatLink(url)
   if (host === 'file') {
     const target = parseGroupFileLink(`gugu-file://${url.pathname.slice(1)}${url.search}${url.hash}`)
     return target ? { kind: 'file', ...target } : null
   }
-  const id = url.pathname.slice(1)
-  if (!id || id.includes('/') || url.search || url.hash) return null
-  try {
-    if (host === 'session') return { kind: 'session', sessionId: decodeURIComponent(id) }
-    if (host === 'project') return { kind: 'project', projectId: decodeURIComponent(id) }
-  } catch { return null }
-  return null
+  return readResourceLink(url, host)
+}
+
+function serializeAppDetail(target: ExtensionAppDetailLink, scheme?: string): string {
+  if (!scheme || !validAppDetail(target)) throw new Error('An App detail link needs an App id, the build scheme, and a device for its variant')
+  const query = new URLSearchParams({ ...(target.deviceId ? { device: target.deviceId } : {}), ...(target.variant ? { variant: target.variant } : {}) })
+  return `${scheme}://app/${target.extensionId}${query.size ? `?${query}` : ''}`
+}
+
+function serializeAgentAppDetail(target: AgentAppDetailLink, scheme?: string): string {
+  if (!scheme || !validAgentAppDetail(target)) throw new Error('An agent detail link needs an agent id and the build scheme')
+  const query = new URLSearchParams(target.deviceId ? { device: target.deviceId } : {})
+  return `${scheme}://agent-app/${target.agentId}${query.size ? `?${query}` : ''}`
 }
 
 /** A stored reference by default; `scheme` asks for a link that invokes that installed build from outside. */
@@ -412,62 +452,62 @@ export function guguLink(target: Exclude<GuguLinkTarget, { kind: 'server-login' 
     case 'app':
       if (!scheme) throw new Error('An App link needs the build scheme')
       return buildAppLink(target, scheme)
-    case 'app-detail': {
-      if (!scheme || !validAppDetail(target)) throw new Error('An App detail link needs an App id, the build scheme, and a device for its variant')
-      const query = new URLSearchParams({ ...(target.deviceId ? { device: target.deviceId } : {}), ...(target.variant ? { variant: target.variant } : {}) })
-      return `${scheme}://app/${target.extensionId}${query.size ? `?${query}` : ''}`
-    }
-    case 'agent-app-detail': {
-      if (!scheme || !validAgentAppDetail(target)) throw new Error('An agent detail link needs an agent id and the build scheme')
-      const query = new URLSearchParams(target.deviceId ? { device: target.deviceId } : {})
-      return `${scheme}://agent-app/${target.agentId}${query.size ? `?${query}` : ''}`
-    }
+    case 'app-detail': return serializeAppDetail(target, scheme)
+    case 'agent-app-detail': return serializeAgentAppDetail(target, scheme)
     case 'session':
-    case 'project':
       if (!scheme) throw new Error('An external resource link needs the build scheme')
-      return `${scheme}://${target.kind}/${encodeURIComponent(target.kind === 'session' ? target.sessionId : target.projectId).replace(/[()]/g, escaped)}`
+      return `${scheme}://session/${encodeURIComponent(target.sessionId).replace(/[()]/g, escaped)}`
+  }
+}
+
+type LinkTargetOwner = { id: string; contributes: { tabs: readonly { name: string }[] } }
+type LinkTarget = Exclude<GuguLinkTarget, { kind: 'server-login' }>
+
+function linkArgumentText(value: unknown, field: string): string {
+  if (typeof value !== 'string' || !value) throw new Error(`${field} must name its target`)
+  return value
+}
+
+function appDetailLinkTarget(args: Record<string, unknown>, own: LinkTargetOwner): ExtensionAppDetailLink {
+  const target: ExtensionAppDetailLink = { kind: 'app-detail', extensionId: args.app === undefined ? own.id : linkArgumentText(args.app, 'app'),
+    ...(args.device === undefined ? {} : { deviceId: linkArgumentText(args.device, 'device') }),
+    ...(args.variant === undefined ? {} : { variant: linkArgumentText(args.variant, 'variant') }) }
+  if (!validAppDetail(target)) throw new Error('Invalid App detail reference: a variant needs a device and an ASCII slug')
+  return target
+}
+
+function fileLinkTarget(args: Record<string, unknown>): LinkTarget {
+  const file = typeof args.file === 'object' && args.file ? (args.file as { id?: unknown }).id : args.file
+  if (typeof file === 'string' && !MESSAGE_UUID.test(file)) throw new Error("file is a chat file's entry or id: a working copy's file has no link, it goes by its path")
+  const at = args.at == null ? undefined : Object.fromEntries(Object.entries(args.at as object).map(([key, value]: [string, unknown]) => {
+    if (typeof value !== 'string' && typeof value !== 'number') throw new Error('A file place has string or number values')
+    return [key, String(value)]
+  }))
+  return { kind: 'file', itemId: linkArgumentText(file, 'file'), ...(at ? { at } : {}) }
+}
+
+function appTabLinkTarget(args: Record<string, unknown>, own: LinkTargetOwner): LinkTarget {
+  const appId = args.app === undefined ? own.id : linkArgumentText(args.app, 'app')
+  const tab = args.tab ?? (appId === own.id ? own.contributes.tabs[0]?.name : undefined)
+  if (appId === own.id && !own.contributes.tabs.some((entry) => entry.name === tab)) throw new Error(`this App has no tab named: ${String(tab)}`)
+  if (args.chat != null && args.session != null) throw new Error('An App link opens in one place')
+  return {
+    kind: 'app', extensionId: appId, tab: linkArgumentText(tab, 'tab'), path: typeof args.path === 'string' ? args.path : '',
+    query: (args.query ?? {}) as Record<string, string>,
+    place: args.chat != null ? { chat: linkArgumentText(args.chat, 'chat') } : args.session != null ? { session: linkArgumentText(args.session, 'session') } : null,
   }
 }
 
 /** App linkTo arguments; the only default is the caller's own first declared tab. No lookup or permission to open. */
-export function linkTargetOf(args: Record<string, unknown>, own: { id: string; contributes: { tabs: readonly { name: string }[] } }): Exclude<GuguLinkTarget, { kind: 'server-login' }> {
-  const text = (value: unknown, field: string): string => {
-    if (typeof value !== 'string' || !value) throw new Error(`${field} must name its target`)
-    return value
-  }
+export function linkTargetOf(args: Record<string, unknown>, own: LinkTargetOwner): LinkTarget {
   switch (args.kind ?? 'app') {
-    case 'app-detail': {
-      const target: ExtensionAppDetailLink = { kind: 'app-detail', extensionId: args.app === undefined ? own.id : text(args.app, 'app'),
-        ...(args.device === undefined ? {} : { deviceId: text(args.device, 'device') }),
-        ...(args.variant === undefined ? {} : { variant: text(args.variant, 'variant') }) }
-      if (!validAppDetail(target)) throw new Error('Invalid App detail reference: a variant needs a device and an ASCII slug')
-      return target
-    }
-    case 'chat': return { kind: 'chat', chatId: text(args.chat, 'chat'), ...(args.message ? { messageId: text(args.message, 'message') } : {}) }
-    case 'file': {
-      const file = typeof args.file === 'object' && args.file ? (args.file as { id?: unknown }).id : args.file
-      if (typeof file === 'string' && !MESSAGE_UUID.test(file)) throw new Error("file is a chat file's entry or id: a working copy's file has no link, it goes by its path")
-      if (args.version !== undefined && (!Number.isSafeInteger(args.version) || Number(args.version) < 1)) throw new Error('version must be a positive whole number')
-      const at = args.at == null ? undefined : Object.fromEntries(Object.entries(args.at as object).map(([key, value]) => {
-        if (typeof value !== 'string' && typeof value !== 'number') throw new Error('A file place has string or number values')
-        return [key, String(value)]
-      }))
-      return { kind: 'file', itemId: text(file, 'file'), ...(args.version === undefined ? {} : { version: Number(args.version) }), ...(at ? { at } : {}) }
-    }
-    case 'session': return { kind: 'session', sessionId: text(args.session, 'session') }
-    case 'project': return { kind: 'project', projectId: text(args.project, 'project') }
-    case 'app': {
-      const extensionId = args.app === undefined ? own.id : text(args.app, 'app')
-      const tab = args.tab ?? (extensionId === own.id ? own.contributes.tabs[0]?.name : undefined)
-      if (extensionId === own.id && !own.contributes.tabs.some((entry) => entry.name === tab)) throw new Error(`this App has no tab named: ${String(tab)}`)
-      if (args.chat != null && args.session != null) throw new Error('An App link opens in one place')
-      return {
-        kind: 'app', extensionId, tab: text(tab, 'tab'), path: typeof args.path === 'string' ? args.path : '',
-        query: (args.query ?? {}) as Record<string, string>,
-        place: args.chat != null ? { chat: text(args.chat, 'chat') } : args.session != null ? { session: text(args.session, 'session') } : null,
-      }
-    }
+    case 'app-detail': return appDetailLinkTarget(args, own)
+    case 'chat': return { kind: 'chat', chatId: linkArgumentText(args.chat, 'chat'), ...(args.message ? { messageId: linkArgumentText(args.message, 'message') } : {}) }
+    case 'file': return fileLinkTarget(args)
+    case 'session': return { kind: 'session', sessionId: linkArgumentText(args.session, 'session') }
+    // A project is its group: `{ kind: 'project', project }` names the group's chat id.
+    case 'project': return { kind: 'chat', chatId: linkArgumentText(args.project, 'project') }
+    case 'app': return appTabLinkTarget(args, own)
     default: throw new Error(`Unknown link target: ${String(args.kind)}`)
   }
 }
-

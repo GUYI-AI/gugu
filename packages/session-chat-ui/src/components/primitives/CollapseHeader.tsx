@@ -35,7 +35,7 @@ import {
 import { runningText } from '@session-chat/styles/effects.css';
 import { useChatTranslator } from '@session-chat/localization';
 
-export type CollapseHeaderProps = {
+type CollapseHeaderProps = {
   /** The item id wired to data-collapse-id for ChatRoot delegation. */
   id: string;
   anchorId?: string;

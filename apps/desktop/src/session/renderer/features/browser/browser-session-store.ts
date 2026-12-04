@@ -16,7 +16,7 @@ import {
   type BrowserSessionSnapshot,
 } from '@shared/browser';
 
-export type BrowserSessionCreateInput = {
+type BrowserSessionCreateInput = {
   projectId: string;
   workspaceId: string;
   sessionId: string;
@@ -25,7 +25,7 @@ export type BrowserSessionCreateInput = {
   initialUrl?: string;
 };
 
-export type BrowserSessionUpdate = Partial<
+type BrowserSessionUpdate = Partial<
   Pick<
     BrowserSessionSnapshot,
     'canGoBack' | 'canGoForward' | 'isLoading' | 'title' | 'zoomFactor' | 'zoomSource'
@@ -42,9 +42,9 @@ export type BrowserSessionUpdate = Partial<
  * #6264 页签实际加载的地址 → 地址栏该显示的地址。别的机器上的网页由 `gugu-preview://<id>/…` 供给,
  * 而人要开的是那台机器上的 `file:///…`:地址栏显示后者(remote-page-url.ts)。返回 null = 原样显示。
  */
-export type BrowserUrlPresenter = (loadedUrl: string) => string | null;
+type BrowserUrlPresenter = (loadedUrl: string) => string | null;
 
-export class BrowserSessionStore {
+class BrowserSessionStore {
   readonly sessions = observable.map<string, BrowserSessionSnapshot>();
   /** 不进快照、不参与观察:它只决定写进来的地址怎么记,本身不是页签状态。 */
   private readonly presenters = new Map<string, BrowserUrlPresenter>();

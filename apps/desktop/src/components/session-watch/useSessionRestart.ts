@@ -1,9 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
 import type { PendingPrompt } from '@gugu/session-chat-ui'
-import { lifeIsStarting, type LifeView } from '@/session/shared/core/sessions/session-life'
-import { canStartFreshSession } from '@/session/shared/core/sessions/session-recovery'
+import { lifeIsStarting, startPhase, type LifeView } from '@/session/shared/core/sessions/session-life'
+import { canStartFreshSession } from '@renderer/lib/core/sessions/session-recovery'
 import { sessionInputBubbles } from '@/lib/sessionInput'
 import { messageForUser } from '@/lib/userFacingError'
+import { sessionStartFailureLine } from '@/session/renderer/features/sessions/session-input-failure-copy'
+import { translateSessionMessage } from '@/session/renderer/localization/locale-store'
 import { machineRpc } from './sessionpage-rpc'
 import { recoverTimelineRead } from './timeline-read-recovery'
 
@@ -104,18 +106,20 @@ export function useSessionRestart({ deviceId, projectId, sessionId, missing, onl
     }
   }
   const life = view?.key === key ? view.value : null
-  const starting = life !== null && lifeIsStarting(life)
-  const head = starting ? sessionInputBubbles([], life.pending.items, life.hold)[0] : null
+  const starting = startPhase(life)
+  const head = life && starting ? sessionInputBubbles([], life.pending.items, life.hold)[0] : null
   const row = head && life?.pending.items.find(item => item.messageId === head.id)
   const pendingPrompt: PendingPrompt | null = head?.state === 'sending'
-    ? { id: head.id, text: head.text, starting: 'starting', held: true, ...(row?.sentAt !== undefined ? { sentAt: row.sentAt } : {}) }
+    ? { id: head.id, text: head.text, starting, held: true, ...(row?.sentAt !== undefined ? { sentAt: row.sentAt } : {}) }
     : null
   return {
     canStartFresh: missing && eligible === key && life?.kind !== 'failed' && life?.kind !== 'ready',
     busy: busy === key || (attempt?.key === key && life?.kind !== 'failed'),
     refreshing: attempt?.key === key && life?.kind === 'ready',
     pendingPrompt,
-    error: error?.key === key ? error.message : life?.failure?.message ?? null,
+    // A failed start says the same line as the desktop chat panel: the step in words and its error as is.
+    error: error?.key === key ? error.message
+      : life?.failure ? sessionStartFailureLine(life.failure, life.failure.at ? { at: life.failure.at, step: life.failure.step } : null, translateSessionMessage) : null,
     startFresh: () => start(true),
     retry: life?.kind === 'failed' ? () => start(false) : null,
   }

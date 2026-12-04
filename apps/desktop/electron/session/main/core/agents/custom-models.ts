@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { eq } from 'drizzle-orm';
 import { pluginRegistry } from '@gugu/session-plugins/agents';
 import {
-  FAST_PROTOCOLS, customModelApiUrl, customModelMetaSchema, customModelEfforts, customModelRefFromOption, detectModelProtocol, matchCustomModel, normalizeModelBaseUrl,
+  FAST_PROTOCOLS, customModelApiUrl, customModelHarnessCapabilities, customModelMetaSchema, customModelEfforts, customModelRefFromOption, detectModelProtocol, matchCustomModel, normalizeModelBaseUrl,
   type CustomModelConnection, type CustomModelEffortResult, type CustomModelEntry, type CustomModelMeta, type CustomModelRef, type ModelProtocol, type PiCustomModelProvider,
 } from '@gugu/session-core/models/custom-model';
 import { providerPresets } from '@gugu/session-core/models/provider-presets';
@@ -151,30 +151,10 @@ async function unstoredCandidates(rows: StoredRow[], secretOf: (id: string) => P
   return candidates.filter(candidate => !taken.has(candidate.identity) && !candidate.endpoints.some(({ baseUrl }) => unreadableAt.has(baseUrl)));
 }
 
-const discoveredProbes = new Map<string, Promise<CustomModelMeta['endpoints']>>();
-const PROBE_WAIT_MS = 2_000;
-
-/**
- * A config file names one protocol for an address that often answers several, so a discovered custom address is probed
- * the same way a typed one is: once per run, waited for briefly; a slower answer is used from the next read on.
- */
-async function withProbedEndpoints(candidate: DiscoveredConnection): Promise<CustomModelMeta['endpoints']> {
-  const key = discoveredSecret(candidate);
-  const baseUrl = candidate.endpoints[0]?.baseUrl;
-  if (candidate.preset || !key || !baseUrl) return candidate.endpoints;
-  let probe = discoveredProbes.get(candidate.identity);
-  if (!probe) {
-    probe = detectCustomModelProtocols({ baseUrl, apiKey: key, modelId: candidate.models[0]?.id }).then(({ endpoints }) => endpoints, () => []);
-    discoveredProbes.set(candidate.identity, probe);
-  }
-  const endpoints = await Promise.race([probe, new Promise<[]>((resolve) => setTimeout(() => resolve([]), PROBE_WAIT_MS))]);
-  return endpoints.length ? endpoints : candidate.endpoints;
-}
-
 function candidateView(candidate: DiscoveredConnection): CustomModelConnection {
   return {
-    id: candidate.id, name: candidate.name, credentialRef: '', keySaved: true, preset: candidate.preset,
-    endpoints: candidate.endpoints, models: candidate.models, discovered: { source: candidate.source, keyLast4: candidate.keyLast4 },
+    id: candidate.id, name: candidate.name, credentialRef: '', keySaved: false, pendingImport: true, preset: candidate.preset,
+    endpoints: candidate.endpoints, models: candidate.models, discovered: { source: candidate.source, keyLast4: candidate.keyLast4, keyAvailable: Boolean(discoveredSecret(candidate)) },
   };
 }
 
@@ -213,78 +193,15 @@ async function readConnectionSecret(id: string): Promise<string | null> {
   return null;
 }
 
-function combineModels(existing: CustomModelMeta['models'], added: CustomModelMeta['models']): CustomModelMeta['models'] {
-  const models = new Map(existing.map(model => [model.id, model]));
-  for (const model of added) if (!models.has(model.id)) models.set(model.id, model);
-  return [...models.values()];
-}
-
-/**
- * First use of a discovered connection: store it under the id it was listed with. Nothing happens for an id that is
- * already stored (including a removed one), and an id whose source changed since it was listed is left unstored, so
- * it can never be pointed at another key. Concurrent first uses share one write.
- */
-async function ensureStored(id: string, options: { keepKey: boolean } = { keepKey: true }): Promise<void> {
-  if (await registry.getAccount(namespace, id)) return;
-  const rows = await registry.listAccounts(namespace);
-  const pending = await unstoredCandidates(rows, secretReader());
-  const candidate = pending.find(entry => entry.id === id);
-  if (!candidate) return;
-  await storeDiscovered(candidate, options.keepKey);
-}
-
-async function storeDiscovered(candidate: DiscoveredConnection, keepKey: boolean): Promise<void> {
-  const apiUrl = customModelApiUrl(candidate);
-  const endpoints = await withProbedEndpoints(candidate);
-  const key = discoveredSecret(candidate);
-  if (!key) throw new Error('The discovered API key is unavailable');
-  await registry.upsertAccount({
-    providerId: namespace, accountId: candidate.id, ...(keepKey ? { secret: key } : { electDefault: false }),
-    meta: { displayName: candidate.name, customModel: {
-      apiUrl, preset: candidate.preset, endpoints, models: candidate.models,
-      discovery: { source: candidate.source, identity: candidate.identity, keyLast4: candidate.keyLast4, ...(candidate.aliases.length ? { aliases: candidate.aliases } : {}) },
-    } },
-  });
-}
-
-async function importHarnessConnections(candidates: DiscoveredConnection[]): Promise<void> {
-  const rows = await registry.listAccounts(namespace);
-  const secretOf = secretReader();
-  const pending = await unstoredCandidates(rows, secretOf, candidates);
-  const active = rows.filter(isActive);
-  for (const candidate of candidates) {
-    const url = customModelApiUrl(candidate);
-    const atUrl = active.filter(row => customModelApiUrl(row.meta!.customModel!) === url);
-    const row = atUrl.find(entry => entry.accountId === candidate.id) ??
-      (await Promise.all(atUrl.map(async entry => (await secretOf(entry.accountId)) === discoveredSecret(candidate) ? entry : null))).find(Boolean);
-    if (row && (await secretOf(row.accountId)) === discoveredSecret(candidate)) {
-      const meta = row.meta!.customModel!;
-      // A previously learned model is recorded even when the user later removes it from the enabled list.
-      const learned = meta.discovery?.identity === candidate.identity;
-      if (learned) continue;
-      const disabled = new Set(meta.disabledModels?.map(model => model.id));
-      const models = combineModels(meta.models, candidate.models.filter(model => !disabled.has(model.id)));
-      const endpoints = [...meta.endpoints, ...candidate.endpoints.filter(endpoint => !meta.endpoints.some(current => current.protocol === endpoint.protocol))];
-      await registry.upsertAccount({ providerId: namespace, accountId: row.accountId, meta: { ...row.meta,
-        customModel: { ...meta, preset: meta.preset ?? candidate.preset, apiUrl: url, endpoints, models, discovery: {
-          identity: candidate.identity, source: candidate.source, keyLast4: candidate.keyLast4, aliases: candidate.aliases,
-        } },
-      } });
-    } else if (pending.includes(candidate)) {
-      await storeDiscovered(candidate, true);
-    }
-  }
+/** Re-read an unconfirmed source only when a person saves, tests or ignores it. Never materialize it on a launch path. */
+async function pendingCandidate(id: string): Promise<DiscoveredConnection | undefined> {
+  return (await unstoredCandidates(await registry.listAccounts(namespace), secretReader())).find(candidate => candidate.id === id);
 }
 
 export async function listCustomModels(): Promise<CustomModelConnection[]> {
   migrateCustomModelConnections();
   return serializeCustomModelWrite(async () => {
     const candidates = await scanLocal();
-    // Storing what this machine already has configured is a side effect of listing: when it cannot write (a refused
-    // keychain), the list still shows what is stored, and the next listing tries again.
-    await importHarnessConnections(candidates).catch((error: unknown) => {
-      log.warn('[custom-models] the existing connections on this machine could not be saved', { error: error instanceof Error ? error.name : 'unknown' });
-    });
     const rows = await registry.listAccounts(namespace);
     const secretOf = secretReader();
     const nativeHarnesses = await Promise.all((['claude', 'codex'] as const).map(async harness => {
@@ -295,7 +212,7 @@ export async function listCustomModels(): Promise<CustomModelConnection[]> {
     const pending = (await unstoredCandidates(rows, secretOf, candidates)).map(candidateView);
     return Promise.all([...stored, ...pending].map(async connection => {
       const url = customModelApiUrl(connection);
-      const managedNativeHarnesses = nativeHarnesses.filter((harness): harness is "claude" | "codex" => harness !== null && candidates.some(candidate =>
+      const managedNativeHarnesses = connection.pendingImport ? [] : nativeHarnesses.filter((harness): harness is "claude" | "codex" => harness !== null && candidates.some(candidate =>
         candidate.nativeHarnesses?.includes(harness) && customModelApiUrl(candidate) === url));
       return { ...connection, models: await enrichModelEntries(connection.models), ...(managedNativeHarnesses.length ? { managedNativeHarnesses } : {}) };
     }));
@@ -310,33 +227,56 @@ export function saveCustomModel(input: SaveCustomModel): Promise<CustomModelConn
   return serializeCustomModelWrite(async () => {
     migrateCustomModelConnections();
     const apiUrl = customModelApiUrl(input);
-    let existing: StoredRow | null = null;
-    if (input.id) {
-      await ensureStored(input.id);
-      existing = await registry.getAccount(namespace, input.id);
-      if (!existing || !isActive(existing)) throw new Error('The custom model no longer exists');
-      // Rows merged by builds before 11-27 still point here and resolve their sessions through this address.
-      if (apiUrl !== customModelApiUrl(existing.meta!.customModel!) &&
-        (await registry.listAccounts(namespace)).some(row => row.meta?.customModel?.mergedInto === existing!.accountId)) {
-        throw new Error('Add a new connection to change this API address. Existing sessions still use this address.');
-      }
-    }
-    const id = existing?.accountId ?? randomUUID();
+    const saved = input.id ? await registry.getAccount(namespace, input.id) : null;
+    const existing = saved ? await readCustomModelForSave(saved.accountId, apiUrl) : null;
+    const candidate = input.id && !existing ? await pendingCandidate(input.id) : undefined;
+    if (input.id && !existing && !candidate) throw new Error('The custom model no longer exists');
+    const id = existing?.accountId ?? candidate?.id ?? randomUUID();
     const prior = existing?.meta?.customModel;
-    if (!input.apiKey && !(existing && await registry.resolveSecret(namespace, id))) throw new Error('An API key is required on this device');
-    const meta = customModelMetaSchema.parse({ apiUrl, preset: input.preset, endpoints: input.endpoints, models: input.models,
-      routes: input.routes ?? prior?.routes, harnessProtocols: input.harnessProtocols ?? prior?.harnessProtocols,
-      // A save that does not say (switching a model on or off, keeping a key) keeps what the last check found.
-      unverified: (input.unverified ?? prior?.unverified) || undefined,
-      // The reason travels with the mark: a save that says it is unverified says why, one the address answered clears both.
-      unverifiedReason: (input.unverified ?? prior?.unverified) ? (input.unverified ? input.unverifiedReason : prior?.unverifiedReason) : undefined,
-      disabledModels: (input.disabledModels ?? prior?.disabledModels)?.filter(entry => !input.models.some(model => model.id === entry.id)) });
-    const discovery = prior?.discovery;
-    await registry.upsertAccount({ providerId: namespace, accountId: id, ...(input.apiKey ? { secret: input.apiKey } : {}), meta: {
+    const apiKey = input.apiKey || (candidate ? discoveredSecret(candidate) : undefined);
+    if (!apiKey && !(existing && await registry.resolveSecret(namespace, id))) throw new Error('An API key is required on this device');
+    const meta = customModelMetadataForSave(input, apiUrl, prior);
+    await registry.upsertAccount({ providerId: namespace, accountId: id, ...(apiKey ? { secret: apiKey } : {}), meta: {
       displayName: input.name,
-      customModel: { ...prior, ...meta, ...(discovery && input.apiKey ? { discovery: { ...discovery, keyLast4: keyLast4(input.apiKey) } } : {}) },
+      customModel: { ...prior, ...meta, ...confirmedImportMetadata(prior, candidate, apiKey) },
     } });
     return view(id);
+  });
+}
+
+/** Confirmation keeps old discovery identity and records a typed key's identity without storing source candidates. */
+function confirmedImportMetadata(prior: NonNullable<StoredRow['meta']>['customModel'], candidate: DiscoveredConnection | undefined, apiKey: string | undefined) {
+  const discovery = prior?.discovery ?? (candidate ? { source: candidate.source, identity: candidate.identity,
+    keyLast4: candidate.keyLast4, ...(candidate.aliases.length ? { aliases: candidate.aliases } : {}) } : undefined);
+  return { confirmedAt: prior?.confirmedAt ?? Date.now(),
+    ...(candidate && !discoveredSecret(candidate) && apiKey ? { suppresses: [discoveryIdentity(customModelApiUrl(candidate), apiKey)] } : {}),
+    ...(discovery ? { discovery: { ...discovery, ...(apiKey ? { keyLast4: keyLast4(apiKey) } : {}) } } : {}) };
+}
+
+async function readCustomModelForSave(id: string, apiUrl: string): Promise<StoredRow> {
+  const existing = await registry.getAccount(namespace, id);
+  if (!existing || !isActive(existing)) throw new Error('The custom model no longer exists');
+  // Rows merged by builds before 11-27 still point here and resolve their sessions through this address.
+  if (apiUrl !== customModelApiUrl(existing.meta!.customModel!) &&
+    (await registry.listAccounts(namespace)).some(row => row.meta?.customModel?.mergedInto === existing.accountId)) {
+    throw new Error('Add a new connection to change this API address. Existing sessions still use this address.');
+  }
+  return existing;
+}
+
+function customModelMetadataForSave(input: SaveCustomModel, apiUrl: string, prior: CustomModelMeta | undefined): CustomModelMeta {
+  const unverified = input.unverified ?? prior?.unverified;
+  return customModelMetaSchema.parse({
+    apiUrl, preset: input.preset, endpoints: input.endpoints, models: input.models,
+    routes: input.routes ?? prior?.routes, harnessProtocols: input.harnessProtocols ?? prior?.harnessProtocols,
+    // A save that does not say (switching a model on or off, keeping a key) keeps what the last check found.
+    unverified: unverified || undefined,
+    // The reason travels with the mark: a save that says it is unverified says why, one the address answered clears both.
+    unverifiedReason: unverified ? (input.unverified ? input.unverifiedReason : prior?.unverifiedReason) : undefined,
+    disabledModels: (input.disabledModels ?? prior?.disabledModels)?.filter(entry => !input.models.some(model => model.id === entry.id)),
+    catalogModels: prior && !input.apiKey && customModelApiUrl(prior) === apiUrl
+      ? prior.catalogModels ?? input.catalogModels
+      : input.catalogModels,
   });
 }
 
@@ -346,8 +286,17 @@ export function removeCustomModel(connectionId: string): Promise<void> {
 }
 
 async function removeSavedCustomModel(connectionId: string): Promise<void> {
-  // A connection nobody has used is removed without ever keeping its key; only the removal is recorded.
-  await ensureStored(connectionId, { keepKey: false });
+  // Ignoring a preview records only its identity; its key is never copied into encrypted storage.
+  if (!await registry.getAccount(namespace, connectionId)) {
+    const candidate = await pendingCandidate(connectionId);
+    if (!candidate) throw new Error('The custom model no longer exists');
+    await registry.upsertAccount({ providerId: namespace, accountId: candidate.id, electDefault: false, meta: {
+      displayName: candidate.name, customModel: { apiUrl: customModelApiUrl(candidate), preset: candidate.preset,
+        endpoints: candidate.endpoints, models: candidate.models, removed: true,
+        discovery: { source: candidate.source, identity: candidate.identity, keyLast4: candidate.keyLast4 } },
+    } });
+    return;
+  }
   const row = await registry.getAccount(namespace, connectionId);
   if (!row?.meta?.customModel || !isActive(row)) throw new Error('The custom model no longer exists');
   const meta = row.meta.customModel;
@@ -410,6 +359,10 @@ export async function testCustomModel(input: TestCustomModel): Promise<Connectio
   if (!endpoint) throw new Error('An API address is required');
   const target = { endpoint: endpoint.baseUrl, apiKey: key, protocol: endpoint.protocol, env: connectionProbeEnv() };
   const result = await listEndpointModels(target);
+  if (result.kind === 'listed' && input.connectionId && !input.apiKey) {
+    await rememberModelCatalog(input.connectionId, key, result.models, meta =>
+      meta.endpoints.some(({ protocol, baseUrl }) => protocol === target.protocol && baseUrl === target.endpoint));
+  }
   return input.modelId && result.kind === 'unlisted' && result.reason === 'no-list'
     ? verifyEndpointModel(target, input.modelId)
     : result;
@@ -419,11 +372,27 @@ export async function testCustomModel(input: TestCustomModel): Promise<Connectio
 export async function detectCustomModelProtocols(input: DetectCustomModelProtocols): Promise<CustomModelProtocolProbe> {
   const apiKey = input.apiKey ?? (input.connectionId ? (await heldConnection(input.connectionId)).key : undefined);
   if (!apiKey) throw new Error('The model’s API key is unavailable on this device');
+  const baseUrl = normalizeModelBaseUrl(input.baseUrl);
   const probe = await probeEndpointProtocols({
-    baseUrl: normalizeModelBaseUrl(input.baseUrl), apiKey, modelId: input.modelId, hint: detectModelProtocol(input.baseUrl), env: connectionProbeEnv(),
+    baseUrl, apiKey, modelId: input.modelId, listOnly: input.listOnly, hint: detectModelProtocol(input.baseUrl), env: connectionProbeEnv(),
   });
+  if (probe.models.length && input.connectionId && !input.apiKey) {
+    await rememberModelCatalog(input.connectionId, apiKey, probe.models, meta => customModelApiUrl(meta) === baseUrl);
+  }
   const normalized = (endpoints: CustomModelMeta['endpoints']) => endpoints.map((endpoint) => ({ ...endpoint, baseUrl: normalizeModelBaseUrl(endpoint.baseUrl) }));
   return { ...probe, endpoints: normalized(probe.endpoints), ...(probe.refused ? { refused: normalized(probe.refused) } : {}) };
+}
+
+async function rememberModelCatalog(connectionId: string, key: string, models: string[], sameAddress: (meta: CustomModelMeta) => boolean) {
+  // A request that finished after removal or a credential/address change cannot update the saved catalog.
+  await serializeCustomModelWrite(async () => {
+    const row = await registry.getAccount(namespace, connectionId);
+    const meta = row?.meta?.customModel;
+    if (!row || !meta || !isActive(row) || !sameAddress(meta)) return;
+    if (meta.catalogModels?.length === models.length && models.every((model, index) => model === meta.catalogModels?.[index])) return;
+    if (await registry.resolveSecret(namespace, connectionId) !== key) return;
+    await registry.upsertAccount({ providerId: namespace, accountId: connectionId, meta: { ...row.meta, customModel: { ...meta, catalogModels: models } } });
+  }).catch(() => log.warn('[custom-models] could not remember the model list', { connectionId }));
 }
 
 export type ResolvedCustomModel = {
@@ -483,13 +452,13 @@ function sessionAsksFast(sessionId: string, connectionId: string, meta: CustomMo
 
 function matchForHarness(providerId: string, connection: CustomModelMeta & { keySaved: boolean }, modelId?: string) {
   const descriptor = pluginRegistry.get(providerId)?.capabilities.sessionBundle;
-  const platform = descriptor?.platform;
-  const nativeProtocol = providerId === 'antigravity' ? 'gemini-generate-content' : platform?.kind === 'supported' ? platform.wireProtocol : undefined;
+  const capabilities = descriptor ? customModelHarnessCapabilities(providerId, descriptor) : undefined;
+  const nativeProtocol = capabilities?.modelProtocols[0];
   return {
     nativeProtocol,
     matched: matchCustomModel({
-      harness: providerId, nativeProtocol, protocols: platform?.kind === 'supported' ? platform.protocols : undefined,
-      convertFrom: descriptor?.customModel?.convertFrom,
+      harness: providerId, nativeProtocol, protocols: capabilities?.modelProtocols,
+      convertFrom: capabilities?.customModel?.convertFrom,
       connection, modelId, hasModel: Boolean(modelId), allowDefaultModel: descriptor?.customModel?.modelOptional,
     }),
   };
@@ -508,6 +477,19 @@ export function claudeReviewSessionFacts(record: CustomModelConnection, modelId:
 /** Pi reads one models.json per surface. Its providers describe shared records, independent of the starting session. */
 async function listPiCustomModelProviders(): Promise<PiCustomModelProvider[]> {
   const { endpoint: root } = await customModelForwarder(resolveCustomRoute);
+  const boundModels = boundPiModels();
+  const providers: PiCustomModelProvider[] = [];
+  const records = await registry.listAccounts(namespace);
+  for (const row of [...records].sort((a, b) => a.accountId.localeCompare(b.accountId))) {
+    const meta = row.meta?.customModel;
+    const bound = boundModels.get(row.accountId);
+    if (!meta || ((meta.removed || meta.mergedInto) && !bound) || !await readConnectionSecret(row.accountId)) continue;
+    providers.push(...piProvidersForRecord(root, row.accountId, row.meta?.displayName || row.accountId, meta, bound));
+  }
+  return providers;
+}
+
+function boundPiModels(): Map<string, Set<string>> {
   const boundModels = new Map<string, Set<string>>();
   for (const { config } of db.select({ config: sessions.config }).from(sessions).where(eq(sessions.provider, 'pi')).all()) {
     const ref = customModelRefFromOption(config?.model);
@@ -516,48 +498,55 @@ async function listPiCustomModelProviders(): Promise<PiCustomModelProvider[]> {
     ids.add(ref.modelId);
     boundModels.set(ref.connectionId, ids);
   }
-  const providers: PiCustomModelProvider[] = [];
-  const records = await registry.listAccounts(namespace);
-  for (const row of [...records].sort((a, b) => a.accountId.localeCompare(b.accountId))) {
-    const meta = row.meta?.customModel;
-    const bound = boundModels.get(row.accountId);
-    if (!meta || ((meta.removed || meta.mergedInto) && !bound) || !await readConnectionSecret(row.accountId)) continue;
-    const models = new Map(meta.models.map((model) => [model.id, model]));
-    for (const id of bound ?? []) {
-      if (!models.has(id)) models.set(id, { id });
-    }
-    const byRoute = new Map<string, PiCustomModelProvider & { models: CustomModelEntry[] }>();
-    for (const model of models.values()) {
-      const { matched } = matchForHarness('pi', { ...meta, keySaved: true }, model.id);
-      const protocol = matched.endpoint?.protocol;
-      if (protocol !== 'openai-responses' && protocol !== 'openai-chat-completions') continue;
-      const key = matched.routeId ?? protocol;
-      let provider = byRoute.get(key);
-      if (!provider) {
-        provider = {
-          connectionId: row.accountId, routeId: matched.routeId, name: row.meta?.displayName || row.accountId,
-          baseUrl: customModelRoute(root, row.accountId, protocol, matched.routeId),
-          protocol, models: [],
-        };
-        byRoute.set(key, provider);
-      }
-      provider.models.push(model);
-    }
-    providers.push(...byRoute.values());
+  return boundModels;
+}
+
+function piProvidersForRecord(
+  root: string,
+  connectionId: string,
+  name: string,
+  meta: CustomModelMeta,
+  bound: Set<string> | undefined,
+): IterableIterator<PiCustomModelProvider> {
+  const models = new Map(meta.models.map((model) => [model.id, model]));
+  for (const id of bound ?? []) {
+    if (!models.has(id)) models.set(id, { id });
   }
-  return providers;
+  const byRoute = new Map<string, PiCustomModelProvider & { models: CustomModelEntry[] }>();
+  for (const model of models.values()) {
+    const { matched } = matchForHarness('pi', { ...meta, keySaved: true }, model.id);
+    const protocol = matched.endpoint?.protocol;
+    if (protocol !== 'openai-responses' && protocol !== 'openai-chat-completions') continue;
+    const key = matched.routeId ?? protocol;
+    let provider = byRoute.get(key);
+    if (!provider) {
+      provider = {
+        connectionId, routeId: matched.routeId, name,
+        baseUrl: customModelRoute(root, connectionId, protocol, matched.routeId),
+        protocol, models: [],
+      };
+      byRoute.set(key, provider);
+    }
+    provider.models.push(model);
+  }
+  return byRoute.values();
+}
+
+function selectedModelEntry(meta: CustomModelMeta, modelId: string | undefined, selection: 'new' | 'bound') {
+  const enabledModel = meta.models.find(({ id }) => id === modelId);
+  const model = enabledModel ?? (selection === 'bound' ? meta.disabledModels?.find(({ id }) => id === modelId) : undefined);
+  if (selection === 'new' && (modelId ? !enabledModel : meta.models.length > 0 || Boolean(meta.disabledModels?.length))) {
+    throw new Error('Select a model currently listed by this provider');
+  }
+  return model;
 }
 
 async function readSelectedCustomModel(providerId: string, ref: CustomModelRef, selection: 'new' | 'bound') {
-  await serializeCustomModelWrite(() => ensureStored(ref.connectionId));
   const row = await registry.getAccount(namespace, ref.connectionId);
   const meta = row?.meta?.customModel;
-  if (!meta || (selection === 'new' && (meta.removed || meta.mergedInto))) throw new Error('The custom model no longer exists');
-  const enabledModel = meta.models.find(({ id }) => id === ref.modelId);
-  const model = enabledModel ?? (selection === 'bound' ? meta.disabledModels?.find(({ id }) => id === ref.modelId) : undefined);
-  if (selection === 'new' && (ref.modelId ? !enabledModel : meta.models.length > 0 || Boolean(meta.disabledModels?.length))) {
-    throw new Error('Select a model currently listed by this provider');
-  }
+  if (!meta) throw new Error('Confirm this model configuration in Settings before using it');
+  if (selection === 'new' && (meta.removed || meta.mergedInto)) throw new Error('The custom model no longer exists');
+  const model = selectedModelEntry(meta, ref.modelId, selection);
   const apiKey = await readConnectionSecret(ref.connectionId);
   const { matched, nativeProtocol } = matchForHarness(providerId, { ...meta, keySaved: Boolean(apiKey) }, ref.modelId);
   if (matched.reason) throw new Error(`Custom model unavailable: ${matched.reason}`);
@@ -594,24 +583,40 @@ export async function customModelFastAllowed(providerId: string, ref: CustomMode
   return selected.model?.fast === true && !selected.harnessProtocol && FAST_PROTOCOLS.includes(selected.endpoint.protocol);
 }
 
+function routedCustomModelEntries(
+  providerId: string,
+  modelId: string | undefined,
+  selected: Awaited<ReturnType<typeof readSelectedCustomModel>>,
+): Promise<CustomModelEntry[]> {
+  const { meta, model, endpoint, routeId } = selected;
+  const routedEntries = meta.models.filter(({ id }) => {
+    const { matched } = matchForHarness(providerId, { ...meta, keySaved: true }, id);
+    return matched.endpoint?.protocol === endpoint.protocol && matched.routeId === routeId;
+  });
+  return enrichModelEntries(model || !modelId || routedEntries.some(({ id }) => id === modelId)
+    ? routedEntries : [{ id: modelId }, ...routedEntries]);
+}
+
+function routeSupportsToolSearch(meta: CustomModelMeta, upstream: CustomModelMeta['endpoints'][number]): boolean {
+  // Preset identity alone does not describe a route with an overridden address.
+  const preset = providerPresets.find(({ id }) => id === meta.preset);
+  return preset?.endpoints.some((endpoint) => endpoint.supportsToolSearch
+    && endpoint.protocol === upstream.protocol && normalizeModelBaseUrl(endpoint.baseUrl) === upstream.baseUrl) ?? false;
+}
+
 export async function resolveCustomModel(providerId: string, sessionId: string, sourceSessionId?: string): Promise<ResolvedCustomModel | null> {
   migrateCustomModelConnections();
   const config = db.select({ config: sessions.config }).from(sessions).where(eq(sessions.id, sourceSessionId ?? sessionId)).get()?.config;
   const ref = customModelRefFromOption(config?.model);
   if (!ref) return null;
   const selected = await readSelectedCustomModel(providerId, ref, 'bound');
-  const { meta, name, model, endpoint: upstream, routeId } = selected;
+  const { meta, name, endpoint: upstream, routeId } = selected;
   const { protocol } = upstream;
-  // Preset identity alone does not describe a route with an overridden address.
-  const preset = providerPresets.find(({ id }) => id === meta.preset);
-  const supportsToolSearch = preset?.endpoints.some((endpoint) => endpoint.supportsToolSearch
-    && endpoint.protocol === protocol && normalizeModelBaseUrl(endpoint.baseUrl) === upstream.baseUrl) ?? false;
-  const routedEntries = meta.models.filter(({ id }) => {
-    const { matched } = matchForHarness(providerId, { ...meta, keySaved: true }, id);
-    return matched.endpoint?.protocol === protocol && matched.routeId === routeId;
-  });
-  const entries = await enrichModelEntries(model || !ref.modelId || routedEntries.some(({ id }) => id === ref.modelId)
-    ? routedEntries : [{ id: ref.modelId }, ...routedEntries]);
+  const supportsToolSearch = routeSupportsToolSearch(meta, upstream);
+  const window = config?.contextChoice?.model === config?.model ? config?.contextChoice?.window : undefined;
+  // The context tier chosen in the composer is the window this model runs with, everywhere its window is read.
+  const entries = (await routedCustomModelEntries(providerId, ref.modelId, selected)).map((entry) =>
+    entry.id === ref.modelId && window && (!entry.contextWindow || window < entry.contextWindow) ? { ...entry, contextWindow: window } : entry);
   const selectedEntry = entries.find(({ id }) => id === ref.modelId);
   const models = ref.modelId ? [ref.modelId, ...entries.map(({ id }) => id).filter((id) => id !== ref.modelId)] : [];
   const local = await customModelForwarder(resolveCustomRoute);

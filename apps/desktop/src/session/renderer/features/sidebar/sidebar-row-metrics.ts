@@ -31,14 +31,11 @@
  * `section` 是 0:置顶 / 任务这两个平铺分区没有父行可对,车道贴着 list body 左缘起步,
  * 内容列因此比改前右移 12px —— 从此这些行读作分区标题(20px)**底下**的一级,而不是与标题齐平。
  */
-export const SIDEBAR_ROW_BASE_INSET_PX = { project: 0, tree: 20, section: 0 } as const;
+const SIDEBAR_ROW_BASE_INSET_PX = { project: 0, tree: 20, section: 0 } as const;
 
-export const SIDEBAR_ROW_DEPTH_STEP_PX = 16;
+const SIDEBAR_ROW_DEPTH_STEP_PX = 16;
 
-/** 16px 的箭头按钮 + 行自己的 `gap-1`(4px)。 */
-export const SIDEBAR_TWISTY_LANE_PX = 20;
-
-export type SidebarRowVariant = keyof typeof SIDEBAR_ROW_BASE_INSET_PX;
+type SidebarRowVariant = keyof typeof SIDEBAR_ROW_BASE_INSET_PX;
 
 /** 行自己的左内距 —— 折叠箭头的车道从这里开始。 */
 export function sidebarRowInsetPx(variant: SidebarRowVariant, depth = 0): number {

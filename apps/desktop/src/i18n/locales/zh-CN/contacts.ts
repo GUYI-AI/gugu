@@ -67,6 +67,7 @@ export default {
   "confirmations": {
     "archiveAgent": "归档 Agent「{{name}}」？保留对话历史、文件和配置。",
     "archiveAgentNoTask": "该 Agent 已不在任何设备上运行，此操作仅将其移出群聊和联系人。",
+    "archiveRetiredAssistant": "该助理已退役。归档将保留身份、群席位和联系人关系。",
     "deleteAgent": "归档 Agent",
     "deleteContact": "删除联系人「{{name}}」？删除后将解除好友关系。",
     "dissolveGroup": "解散后所有成员将退出，确认解散群聊？",
@@ -80,15 +81,12 @@ export default {
     "dissolveGroup": "解散群聊",
     "enableNotifications": "开启通知",
     "leaveGroup": "退出群聊",
-    "markUnread": "标记未读",
     "pin": "置顶",
     "setAlias": "设置备注",
     "startChat": "发消息",
     "unpin": "取消置顶"
   },
   "createGroup": {
-    "noContactsHint": "群里至少要有另一个人。先去联系人里加一个人。",
-    "noContactsTitle": "还没有可以拉进群的人",
     "invitesSent": "群已创建，{{count}} 个邀请等待对方接受。",
     "invitesSent_one": "群已创建，{{count}} 个邀请等待对方接受。",
     "invitesSent_other": "群已创建，{{count}} 个邀请等待对方接受。",
@@ -107,8 +105,7 @@ export default {
     "namePlaceholder": "群名称（可选）",
     "noResults": "未找到成员",
     "removeMember": "移除 {{name}}",
-    "searchPlaceholder": "搜索名字、Agent、项目或设备",
-    "selectAtLeastOne": "请至少选择一个成员",
+    "searchPlaceholder": "搜索名字、Agent、群或设备",
     "title": "新建群聊"
   },
   "memberPicker": {
@@ -178,7 +175,6 @@ export default {
     "agents": "Agent",
     "copiedNumber": "已复制群号",
     "emptyMembers": "暂无可展示成员",
-    "folder": "项目文件夹",
     "loadingMembers": "正在加载成员...",
     "memberCount": "{{count}} 位成员",
     "memberCount_one": "{{count}} 位成员",
@@ -189,7 +185,6 @@ export default {
     "pendingSync": "{{count}} 位待同步",
     "pendingSync_one": "{{count}} 位待同步",
     "pendingSync_other": "{{count}} 位待同步",
-    "projectGroup": "项目群",
     "remainingMembers": "还有 {{count}} 位",
     "remainingMembers_one": "还有 {{count}} 位",
     "remainingMembers_other": "还有 {{count}} 位",
@@ -385,7 +380,7 @@ export default {
     "ownedSource": "本账号创建",
     "privateValue": "非公开",
     "profileDialog": "{{name}} 的资料",
-    "projectPath": "项目目录",
+    "projectPath": "工作目录",
     "publicAgent": "公开 Agent",
     "publicStatus": "公开状态",
     "publicValue": "公开，可被申请加入群",

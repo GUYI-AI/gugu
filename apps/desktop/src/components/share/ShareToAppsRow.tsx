@@ -16,10 +16,10 @@ const log = rendererLogger('mobile/share-with-apps')
 /**
  * 转发页最上面一行「分享到其他应用」(product spec)。发给咕咕里的会话、还是发到咕咕外的应用,
  * 是转发这一件事里选的对象不同 —— 所以它住在转发页里,❌ 在消息菜单里和「转发」并列(owner 2026-09-27)。
- * 只有安卓 App 有系统分享;选中的消息里有一条分享不了(语音、卡片),这一行就不出现。
+ * 只有手机 App(安卓、iOS)有系统分享;选中的消息里有一条分享不了(语音、卡片),这一行就不出现。
  */
 export function ShareToAppsRow({ messages, onClose }: {
-  messages: ReadonlyArray<Pick<MessageItem, 'id' | 'content' | 'content_type' | 'file_item_id' | 'file_version' | 'file_blob_id'>>
+  messages: ReadonlyArray<Pick<MessageItem, 'id' | 'content' | 'content_type' | 'file_item_id' | 'file_blob_id'>>
   onClose: () => void
 }) {
   const { t } = useTranslation('messaging')

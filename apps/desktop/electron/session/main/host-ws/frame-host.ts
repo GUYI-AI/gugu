@@ -44,7 +44,7 @@ export type FrameInvokePolicy = (channel: string, args?: readonly unknown[]) => 
  * The policy refused this caller. Distinct from `No handler registered`, which only means this build lacks the
  * channel (callers read that one as "the other side is older"); a refusal is never a version signal.
  */
-export const REMOTE_CALL_REFUSED = 'forbidden';
+const REMOTE_CALL_REFUSED = 'forbidden';
 const refusedMessage = (channel: string) => `'${channel}' is not allowed for this caller on this machine`;
 
 const FIRST_SENDER_ID = 1_000_000;
@@ -54,8 +54,6 @@ const FIRST_SENDER_ID = 1_000_000;
  */
 let nextSenderId = FIRST_SENDER_ID;
 
-/** Whether a sender is one of these lines (a device connection, a web socket) rather than a window of this app. */
-export const isFrameSender = (senderId: number): boolean => senderId >= FIRST_SENDER_ID;
 
 /** port1(宿主侧,PortLike):postMessage 走线,收到的 pm 帧以 {data} 事件派发给 portTransport。 */
 class HostPort implements MessagePortMainLike {
@@ -372,30 +370,18 @@ export class FrameSessionHost implements HostIpc {
   ): Promise<void> {
     switch (message.t) {
       case 'invoke': {
+        const fail = (error: Extract<HostWsServerMessage, { t: 'result'; ok: false }>['error']) =>
+          connection.send({ t: 'result', id: message.id, ok: false, error });
         if (policy && !policy(message.channel, message.args)) {
-          connection.send({
-            t: 'result',
-            id: message.id,
-            ok: false,
-            error: { name: 'Error', message: refusedMessage(message.channel), code: REMOTE_CALL_REFUSED },
-          });
-          return;
+          return fail({ name: 'Error', message: refusedMessage(message.channel), code: REMOTE_CALL_REFUSED });
         }
         const handler = this.handlers.get(message.channel) ?? this.fallback?.(message.channel);
-        if (!handler) {
-          connection.send({
-            t: 'result',
-            id: message.id,
-            ok: false,
-            error: { name: 'Error', message: `No handler registered for '${message.channel}'` },
-          });
-          return;
-        }
+        if (!handler) return fail({ name: 'Error', message: `No handler registered for '${message.channel}'` });
         try {
           const value = await handler(connection.event(), ...message.args);
           connection.send({ t: 'result', id: message.id, ok: true, value: value ?? null });
         } catch (error) {
-          connection.send({ t: 'result', id: message.id, ok: false, error: serializeHostWsError(error) });
+          fail(serializeHostWsError(error));
         }
         return;
       }

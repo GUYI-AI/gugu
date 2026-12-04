@@ -91,6 +91,7 @@ async function fitLargeSheets(data: ArrayBuffer, errorMessage: string): Promise<
 function openHtmlLink(href: string) {
   const externalUrl = toExternalUrl(href)
   if (externalUrl) window.open(externalUrl)
+  return !!externalUrl
 }
 
 export function DocumentPreviewContent({ kind, content, title, onOpenExternally, registerHtml = registerHtmlPreview, at, htmlAnnotation }: DocumentPreviewContentProps) {
@@ -152,7 +153,7 @@ function DocxPreview({ data, onOpenExternally }: { data: ArrayBuffer; onOpenExte
         renderAltChunks: false,
         useBase64URL: true,
       }))
-      .catch((cause) => {
+      .catch((cause: unknown) => {
         if (active) setError(cause instanceof Error ? cause.message : t('chatArea.filePreview.renderFailed'))
       })
 
@@ -206,7 +207,7 @@ function PptxPreview({ data, onOpenExternally }: { data: ArrayBuffer; onOpenExte
         viewer = loaded
         setRendering(false)
       })
-      .catch((cause) => {
+      .catch((cause: unknown) => {
         if (!controller.signal.aborted) {
           setRendering(false)
           setError(cause instanceof Error ? cause.message : t('chatArea.filePreview.renderFailed'))

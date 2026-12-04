@@ -51,26 +51,8 @@
 .msg-time[data-mine] { color: var(--text-on-bubble-muted); }
 .msg-time[data-inline] { position: absolute; right: 12px; bottom: 5px; }
 .msg-time:not([data-inline]) { display: flex; align-self: flex-end; margin-top: 2px; }
-[data-message-reply-footer] { --msg-reply-room: calc(var(--lh-caption) + 4px); }
-
-/* 给内嵌时间留位:正文最后一行末尾放一段看不见的、和时间一样宽的文字。末行放得下 ⇒ 时间和它同一行;放不下 ⇒ 这段自己折到
-   下一行,时间落在那一行。内容由气泡写进 --msg-time-room(时间文本本身,所以宽度永远对得上)。 */
-.msg-time-room-inline::after,
-.msg-time-room .gg-md > :is(p, h1, h2, h3, h4, h5, h6):last-child::after,
-.msg-time-room .gg-md > :is(ul, ol):last-child > li:last-child::after,
-.msg-time-room .gg-md > :is(ul, ol):last-child > li:last-child > p:last-child::after,
-.msg-time-room .gg-md > blockquote:last-child > p:last-child::after {
-  content: var(--msg-time-room);
-  display: inline-block;
-  visibility: hidden;
-  padding-left: calc(10px + var(--msg-reply-room, 0px));
-  font-size: var(--font-caption);
-  line-height: 1;
-  white-space: nowrap;
-}
-.msg-time-room .gg-md > :is(ul, ol):last-child > li:last-child:has(> p:last-child)::after { content: none; }
-/* 正文以代码块、表格、图之类收尾:末行没有文字可挂,时间另起一行。 */
-.msg-time-room:has(.gg-md > :last-child:not(p, h1, h2, h3, h4, h5, h6, ul, ol, blockquote)) { padding-bottom: var(--lh-caption); }
+/* 时间(和回复标记)在正文末行的位子:共用的 @@@tail-room(session-shared markdown.css);这里只定它的宽。 */
+[data-message-reply-footer] { --gg-md-tail-room: calc(10px + var(--lh-caption) + 4px); }
 
 /* 组尾那条(或单独一条)的小尾巴,长在头像那一侧的下角(照 Telegram)。底色跟气泡走(inherit 到气泡的内联 background)。
    尾巴只画气泡外面那 8px 弯角,贴着气泡边、不与气泡重叠;那一角改成直角接上它。
@@ -90,3 +72,45 @@
   pointer-events: none;
 }
 [data-bubble-tail='mine']::before { left: auto; right: -8px; transform: scaleX(-1); }
+
+/* @@@message-actions 按钮条那一格(MessageActionBar.tsx):别人的在气泡右边,我的在左边、和气泡之间让出已读圈。
+   格子一直占着,宽度写成 --gg-msg-actions-w:消息列(MessageBubble 的 data-message-bubble-column)宽出这一格,气泡(和气泡里的图)最宽让出它,
+   所以气泡最宽还是原来的 70%,按钮条占的是列外那 30% 空白。按钮平时透明,指上去 / 键盘聚焦 / 菜单开着才显出来,气泡不跳。
+   竖向:格子撑满气泡行的高,按钮条 margin-block:auto 居中;sticky 让长气泡滚出一半时它停在列表可视区边上,但不离开气泡那一段。
+   聊天区窄于 480(MessageList 滚动区是容器 gg-chat-list):只留 ⋯,它的菜单带表情和回复。 */
+[data-message-bubble-column][data-actions] {
+  --gg-msg-actions-bar: calc(3 * var(--control-h-sm) + 2 * 2px);
+  --gg-msg-actions-gap: 6px;
+  --gg-msg-actions-w: calc(var(--gg-msg-actions-bar) + var(--gg-msg-actions-gap));
+}
+/* 我方挂着已读圈时:按钮条、已读圈(15 + 左右各 4/6)、气泡。没有圈(Agent 卡、发送中)就不给圈留位,窄聊天区里这一格最省。 */
+[data-message-bubble-column][data-actions]:has([data-testid="message-read-receipt"]) { --gg-msg-actions-gap: 25px; }
+[data-message-actions-row] { display: flex; width: fit-content; max-width: 100%; min-width: 0; }
+[data-message-actions-row][data-mine] { flex-direction: row-reverse; margin-left: auto; }
+.gg-msg-actions-slot {
+  flex: none;
+  box-sizing: border-box;
+  width: var(--gg-msg-actions-w);
+  padding-left: var(--gg-msg-actions-gap);
+  display: flex;
+  flex-direction: column;
+}
+[data-mine] > .gg-msg-actions-slot { padding-left: 0; padding-right: var(--gg-msg-actions-gap); }
+.gg-msg-actions {
+  position: sticky;
+  top: 8px;
+  bottom: calc(var(--gg-chat-dock-h, 0px) + 8px);
+  margin-block: auto;
+  display: flex;
+  gap: 2px;
+  opacity: 0;
+}
+[data-message-actions-row]:is(:hover, [data-open]) > .gg-msg-actions-slot > .gg-msg-actions,
+.gg-msg-actions:has(:focus-visible:not([data-pointer-focus])) { opacity: 1; }
+/* --chat-dock-h 不继承(tokens.css),在写它的那一层转成能继承的一份,行里的按钮条才读得到底部那一摞的高。 */
+[data-chat-dock-reads] { --gg-chat-dock-h: var(--chat-dock-h); }
+@container gg-chat-list (width < 480px) {
+  [data-message-bubble-column][data-actions] { --gg-msg-actions-bar: var(--control-h-sm); }
+  /* 按 data-action 认,不按位置:菜单打开时 Base UI 会在触发钮后面插元素,:last-child 就不再是 ⋯。 */
+  .gg-msg-actions > [data-action]:not([data-action="more"]) { display: none; }
+}

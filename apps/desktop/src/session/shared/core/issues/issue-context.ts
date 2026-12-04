@@ -9,7 +9,7 @@ export type IssueMentionTarget = {
   identifier: string;
 };
 
-export type LoadIssueContext = (target: IssueMentionTarget) => Promise<LinkedIssue | null>;
+type LoadIssueContext = (target: IssueMentionTarget) => Promise<LinkedIssue | null>;
 
 export function issueMentionToken(provider: IssueProviderType, identifier: string): string {
   return `issue:${provider}:${identifier}`;
@@ -42,7 +42,7 @@ export function extractIssueMentionTargets(text: string): IssueMentionTarget[] {
   return targets;
 }
 
-export function formatIssueProviderId(id: string): string {
+function formatIssueProviderId(id: string): string {
   return id
     .split(/[-_]/)
     .filter(Boolean)

@@ -1,5 +1,5 @@
 import { registerPlugin } from '@capacitor/core'
-import type { AccountClosureNative, AccountClosureResult, AccountClosureScope } from './accountClosure'
+import type { AccountClosureNative, AccountClosureResult, AccountClosureScope } from '../../shared/account-closure'
 
 interface NativeClosure {
   put(input: AccountClosureScope & { receipt: string }): Promise<void>
@@ -9,7 +9,7 @@ interface NativeClosure {
 }
 
 /** No receipt interpolation, logging, URL transport or plaintext fallback. */
-export function iosAccountClosure(native: NativeClosure): AccountClosureNative {
+function iosAccountClosure(native: NativeClosure): AccountClosureNative {
   return {
     receipt: {
       put: (scope, receipt) => native.put({ ...scope, receipt }),

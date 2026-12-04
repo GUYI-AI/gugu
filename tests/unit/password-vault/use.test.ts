@@ -8,7 +8,7 @@ import { VaultDisk } from '../../../apps/desktop/electron/password-vault/disk'
 import { seal, unseal } from '../../../apps/desktop/electron/password-vault/crypto'
 import { VaultError, type VaultDependencies, type VaultUseBinding, type VaultUseCapability, type VaultUseControl, type VaultSinkControl } from '../../../apps/desktop/electron/password-vault/contracts'
 import { totpCode } from '../../../apps/desktop/electron/password-vault/totp'
-import type { CredentialUseSettlement } from '../../../apps/desktop/electron/session/main/core/browser/credential-settlement-contract'
+import type { CredentialUseSettlement } from '../../../apps/desktop/electron/password-vault/credential/credential-settlement-contract'
 const LOGIN = { values: [{ kind: 'account' }, { kind: 'password' }], elsewhere: false } as const
 
 
@@ -164,38 +164,41 @@ describe('trusted internal browser sink with synthetic authority', () => {
   })
   it('cannot revive a use when a pre-submit audit receipt completes after lock', async () => {
     const { vault, binding, issue, fill } = await scenario(), original = VaultDisk.prototype.write
-    let writes = 0, releaseWrite!: () => void, submissions = 0
+    const writing = Promise.withResolvers<void>(), writeGate = Promise.withResolvers<void>()
+    let writes = 0, submissions = 0
     vi.spyOn(VaultDisk.prototype, 'write').mockImplementation(async function (this: VaultDisk, path, bytes) {
-      if (path.includes('/audit/') && ++writes === 2) await new Promise<void>(resolve => { releaseWrite = resolve })
+      if (path.includes('/audit/') && ++writes === 2) { writing.resolve(); await writeGate.promise }
       return original.call(this, path, bytes)
     })
     fill.mockImplementationOnce(async (_bound, _secrets, control) => { await control.prepareSubmission(); control.claimSubmission(); submissions += 1; return 'submitted_unconfirmed' })
     const using = vault.useCredential(issue(), binding, LOGIN)
-    await vi.waitFor(() => expect(typeof releaseWrite).toBe('function'))
-    const locking = vault.lock('os-lock'); releaseWrite()
+    await writing.promise
+    const locking = vault.lock('os-lock'); writeGate.resolve()
     expect((await using).status).toBe('uncertain'); await locking
     expect(submissions).toBe(0)
   })
   it('zeroes live buffers synchronously on lock and rejects a later submission', async () => {
     const { vault, binding, issue, fill } = await scenario()
-    let password!: Buffer, submit!: () => void, release!: () => void
-    fill.mockImplementationOnce(async (_bound, secrets, control) => { password = secrets.values[1]!; submit = control.claimSubmission; await new Promise<void>(resolve => { release = resolve }); control.claimSubmission(); return 'submitted_unconfirmed' })
+    const filling = Promise.withResolvers<() => void>(), fillGate = Promise.withResolvers<void>()
+    let password!: Buffer
+    fill.mockImplementationOnce(async (_bound, secrets, control) => { password = secrets.values[1]!; filling.resolve(control.claimSubmission); await fillGate.promise; control.claimSubmission(); return 'submitted_unconfirmed' })
     const using = vault.useCredential(issue(), binding, LOGIN)
-    await vi.waitFor(() => expect(typeof release).toBe('function'))
+    const submit = await filling.promise
     const locking = vault.lock(); expect(password.every(byte => byte === 0)).toBe(true); expect(() => submit()).toThrow(VaultError)
-    release(); expect((await using).status).toBe('uncertain'); await locking
+    fillGate.resolve(); expect((await using).status).toBe('uncertain'); await locking
   })
   it('invalidates an edit immediately and waits for in-flight cleanup before reporting saved', async () => {
     const { vault, binding, issue, fill, cleanup, dependencies, saved, person } = await scenario()
-    let password!: Buffer, release!: () => void, confirmCleanup!: () => void
+    const filling = Promise.withResolvers<Buffer>(), fillGate = Promise.withResolvers<void>()
+    let confirmCleanup!: () => void
     const cleaned = new Promise<void>(resolve => { confirmCleanup = resolve })
     vi.mocked(dependencies.invalidate).mockImplementationOnce(async () => cleaned)
     cleanup.mockImplementationOnce(async () => { confirmCleanup(); return { status: 'cleaned' } })
-    fill.mockImplementationOnce(async (_bound, secrets, control) => { password = secrets.values[1]!; await new Promise<void>(resolve => { release = resolve }); control.claimSubmission(); return 'submitted_unconfirmed' })
-    const using = vault.useCredential(issue(), binding, LOGIN); await vi.waitFor(() => expect(typeof release).toBe('function'))
+    fill.mockImplementationOnce(async (_bound, secrets, control) => { filling.resolve(secrets.values[1]!); await fillGate.promise; control.claimSubmission(); return 'submitted_unconfirmed' })
+    const using = vault.useCredential(issue(), binding, LOGIN), password = await filling.promise
     const editing = vault.save(person, randomUUID(), { origin: binding.origin, account: randomUUID(), password: randomUUID() }, saved.reference)
     expect(password.every(byte => byte === 0)).toBe(true)
-    release(); expect((await using).status).toBe('uncertain'); expect((await editing).reference.version).toBe(2)
+    fillGate.resolve(); expect((await using).status).toBe('uncertain'); expect((await editing).reference.version).toBe(2)
   })
   it('does not interpret cleaned as authority to hand back the isolated surface, and keeps unresolved cleanup isolated', async () => {
     const { vault, binding, issue, cleanup } = await scenario()
@@ -277,14 +280,15 @@ describe('trusted internal browser sink with synthetic authority', () => {
   })
   it('does not issue a late post-use proof when its durable write completes after lock', async () => {
     const { vault, binding, issue, settle } = await scenario(), original = VaultDisk.prototype.write
-    let writes = 0, releaseWrite!: () => void
+    const writing = Promise.withResolvers<void>(), writeGate = Promise.withResolvers<void>()
+    let writes = 0
     vi.spyOn(VaultDisk.prototype, 'write').mockImplementation(async function (this: VaultDisk, path, bytes) {
-      if (path.includes('/audit/') && ++writes === 3) await new Promise<void>(resolve => { releaseWrite = resolve })
+      if (path.includes('/audit/') && ++writes === 3) { writing.resolve(); await writeGate.promise }
       return original.call(this, path, bytes)
     })
     const using = vault.useCredential(issue(), binding, LOGIN)
-    await vi.waitFor(() => expect(typeof releaseWrite).toBe('function'))
-    const locking = vault.lock('os-lock'); releaseWrite()
+    await writing.promise
+    const locking = vault.lock('os-lock'); writeGate.resolve()
     expect(await using).toEqual({ status: 'uncertain', retry: false, retainIsolatedLogin: true }); await locking
     expect(settle).toHaveBeenCalledOnce(); expect(settle.mock.calls[0][0].postUseAudit.status).not.toBe('recorded')
   })

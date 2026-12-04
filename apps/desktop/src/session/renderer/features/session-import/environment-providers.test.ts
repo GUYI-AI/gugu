@@ -1,16 +1,16 @@
 import { beforeEach, expect, it, vi } from 'vitest';
 import type { ImportProvider } from '@/components/settings/data-import/import-providers';
-import { codexEnvironmentProviders, withCodexTaskImport } from '@/components/settings/data-import/environment-import-providers';
+import { codexEnvironmentProviders, outsideEnvironmentProviders, withCodexTaskImport } from '@/components/settings/data-import/environment-import-providers';
 import { categoryHistoryReading, currentCategoryResults, groupImportProviders, syncCategoryEnabled } from '@/components/settings/data-import/environment-import-view';
 
-const calls = vi.hoisted(() => ({ scan: vi.fn(), run: vi.fn(), cancel: vi.fn(), scanTasks: vi.fn(), tasks: vi.fn(), cancelTasks: vi.fn(), preparation: vi.fn() }));
+const calls = vi.hoisted(() => ({ scan: vi.fn(), run: vi.fn(), cancel: vi.fn(), scanSessions: vi.fn(), sessions: vi.fn(), cancelSessions: vi.fn(), preparation: vi.fn() }));
 vi.mock('@renderer/lib/ipc', () => ({ rpcOn: () => ({ sessionImport: {
   scanEnvironmentImport: calls.scan, importEnvironmentCategory: calls.run, cancelEnvironmentImport: calls.cancel,
-  scanCodexTasks: calls.scanTasks, importCodexTasks: calls.tasks, cancelCodexTaskImport: calls.cancelTasks, codexTaskImportProgress: calls.preparation,
+  scanCodexTasks: calls.scanSessions, importCodexTasks: calls.sessions, cancelCodexTaskImport: calls.cancelSessions, codexTaskImportProgress: calls.preparation,
 } }) }));
 beforeEach(() => {
   vi.clearAllMocks();
-  calls.cancel.mockResolvedValue(undefined); calls.cancelTasks.mockResolvedValue(undefined);
+  calls.cancel.mockResolvedValue(undefined); calls.cancelSessions.mockResolvedValue(undefined);
 });
 const item = (id: string, status = 'ready') => ({ localSourceId: id, fingerprint: 'revision-' + id, name: id, status });
 const progress = () => vi.fn();
@@ -75,18 +75,18 @@ function transcript(): ImportProvider {
 }
 it('uses the existing native task importer locally and preserves remote transcript imports', async () => {
   const previous = transcript(); const provider = withCodexTaskImport(previous);
-  calls.scanTasks.mockResolvedValue({ status: 'ready', rows: [{ id: 'native', revision: 'r1', title: 'Resume me' }], blocked: [] });
-  calls.tasks.mockResolvedValue({ items: [{ id: 'native', status: 'imported', projectId: 'p', sessionId: 's' }] });
+  calls.scanSessions.mockResolvedValue({ status: 'ready', rows: [{ id: 'native', revision: 'r1', title: 'Resume me' }], blocked: [] });
+  calls.sessions.mockResolvedValue({ items: [{ id: 'native', status: 'imported', projectId: 'p', sessionId: 's' }] });
   expect(await provider.scan(null)).toEqual({ count: 1, pending: false });
   const result = await provider.capture!().importAll(null, progress(), new AbortController().signal);
-  expect(calls.tasks).toHaveBeenCalledWith([{ id: 'native', revision: 'r1' }]);
+  expect(calls.sessions).toHaveBeenCalledWith([{ id: 'native', revision: 'r1' }]);
   expect(result.imported).toEqual([{ title: 'Resume me', projectId: 'p', sessionId: 's' }]);
   await provider.scan('remote'); await provider.importAll('remote', progress(), new AbortController().signal);
   expect(previous.scan).toHaveBeenCalledWith('remote'); expect(previous.importAll).toHaveBeenCalledOnce();
 });
 
 it('an unsupported or unexplained native failure remains a read failure', async () => {
-  calls.scanTasks.mockResolvedValue({ status: 'unavailable', rows: [], blocked: [] });
+  calls.scanSessions.mockResolvedValue({ status: 'unavailable', rows: [], blocked: [] });
   await expect(withCodexTaskImport(transcript()).scan(null)).rejects.toThrow();
 });
 
@@ -109,10 +109,10 @@ it('forwards actual history preparation and stops its poll after completion', as
   vi.useFakeTimers();
   try {
     const provider = withCodexTaskImport(transcript());
-    calls.scanTasks.mockResolvedValue({ status: 'ready', rows: [{ id: 'native', revision: 'r1', title: 'Task' }], blocked: [] });
+    calls.scanSessions.mockResolvedValue({ status: 'ready', rows: [{ id: 'native', revision: 'r1', title: 'Task' }], blocked: [] });
     calls.preparation.mockResolvedValue({ phase: 'history', startedAt: 123 });
     let finish!: (value: { items: unknown[] }) => void;
-    calls.tasks.mockImplementation(() => new Promise(resolve => { finish = resolve; }));
+    calls.sessions.mockImplementation(() => new Promise(resolve => { finish = resolve; }));
     await provider.scan(null);
     const report = progress(); const running = provider.capture!().importAll(null, report, new AbortController().signal);
     await vi.advanceTimersByTimeAsync(1000);
@@ -167,11 +167,30 @@ it('keeps no result for an import that found everything already here, and drops 
 })
 
 it('counts a genuinely absent Codex index as zero without starting an import', async () => {
-  calls.scanTasks.mockResolvedValue({ status: 'unavailable', reason: 'missing-index', rows: [], blocked: [] });
+  calls.scanSessions.mockResolvedValue({ status: 'unavailable', reason: 'missing-index', rows: [], blocked: [] });
   const provider = withCodexTaskImport(transcript());
   expect(await provider.scan(null)).toEqual({ count: 0, pending: false });
-  expect(calls.tasks).not.toHaveBeenCalled();
-  calls.scanTasks.mockResolvedValue({ status: 'unavailable', reason: 'unsupported-index', rows: [], blocked: [] });
+  expect(calls.sessions).not.toHaveBeenCalled();
+  calls.scanSessions.mockResolvedValue({ status: 'unavailable', reason: 'unsupported-index', rows: [], blocked: [] });
   await expect(provider.scan(null)).rejects.toThrow(/^codex-import-index-unreadable:$/);
-  expect(calls.tasks).not.toHaveBeenCalled();
+  expect(calls.sessions).not.toHaveBeenCalled();
+});
+
+it('Grok Bot and WorkBuddy offer only skills and connectors, read from their own source, and say a refused file', async () => {
+  expect(outsideEnvironmentProviders.map(p => p.id)).toEqual(['grok-bot:skills', 'grok-bot:connectors', 'workbuddy:skills', 'workbuddy:connectors']);
+  expect(groupImportProviders(outsideEnvironmentProviders).map(group => group.label)).toEqual(['Grok Bot', 'WorkBuddy']);
+  const grok = outsideEnvironmentProviders.find(p => p.id === 'grok-bot:skills')!;
+  expect(grok.exportMessage).toContain('grok-bot-export');
+  expect(grok.supportsAutomaticSync).toBe(false);
+
+  calls.scan.mockResolvedValueOnce({ count: 0, items: [], absent: true });
+  expect(await grok.scan(null)).toBeNull();
+  expect(calls.scan).toHaveBeenLastCalledWith('skills', 'grok-bot');
+
+  calls.scan.mockResolvedValueOnce({ count: 1, items: [item('one'), { ...item('bad', 'skipped'), reason: 'grok-export-credentials:grok-bot-export-x.json' }] });
+  expect(await grok.scan(null)).toEqual({ count: 1, pending: false, warning: 'grok-export-credentials:grok-bot-export-x.json' });
+  calls.run.mockResolvedValue({ items: [item('one', 'imported')] });
+  await grok.capture!().importAll(null, progress(), new AbortController().signal);
+  expect(calls.run.mock.calls[0]![0]).toMatchObject({ source: 'grok-bot', category: 'skills' });
+  expect(outsideEnvironmentProviders.find(p => p.id === 'workbuddy:connectors')!.doneNoteKey).toBe('settings.dataImport.connectorGuideSaved');
 });

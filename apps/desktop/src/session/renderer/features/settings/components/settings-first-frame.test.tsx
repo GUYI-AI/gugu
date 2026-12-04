@@ -40,6 +40,8 @@ describe('Settings → Sessions, first frame', () => {
     localStorage.clear();
     vi.resetModules();
     const { AutoGenerateSessionNamesRow, AutoApproveByDefaultRow } = await import('./SessionSettingsRows');
+    // app-state-ref is bound when app-state loads; this import loaded app-state only through remote-hosts-store.
+    await import('@renderer/lib/stores/app-state');
     await harness.render(createNode('div', null, createNode(AutoGenerateSessionNamesRow), createNode(AutoApproveByDefaultRow)));
     expect(switches().filter((element) => element.getAttribute('aria-checked') === 'false')).toHaveLength(0);
     expect(harness.container.querySelectorAll('[data-unknown]').length).toBeGreaterThanOrEqual(2);
@@ -50,6 +52,8 @@ describe('Settings → Sessions, first frame', () => {
     vi.resetModules();
     io.meta = Promise.resolve(meta);
     const { SessionTitleModelRow } = await import('./SessionSettingsRows');
+    // app-state-ref is bound when app-state loads; this import loaded app-state only through remote-hosts-store.
+    await import('@renderer/lib/stores/app-state');
     await harness.render(createNode(SessionTitleModelRow));
     await vi.waitFor(() => expect(harness.container.querySelector('[data-unknown]')).not.toBeNull());
     expect(harness.container.textContent).not.toContain('glm-5.3-flash');
@@ -60,6 +64,8 @@ describe('Settings → Sessions, first frame', () => {
     vi.resetModules();
     io.meta = Promise.resolve(meta);
     const first = await import('./SessionSettingsRows');
+    // app-state-ref is bound when app-state loads; this import loaded app-state only through remote-hosts-store.
+    await import('@renderer/lib/stores/app-state');
     await harness.render(createNode(first.AutoGenerateSessionNamesRow));
     await vi.waitFor(() => expect(switches()[0]?.getAttribute('aria-checked')).toBe('true'));
     harness.cleanup();
@@ -69,6 +75,8 @@ describe('Settings → Sessions, first frame', () => {
     io.meta = new Promise(() => {});
     harness = createReactHarness();
     const next = await import('./SessionSettingsRows');
+    // app-state-ref is bound when app-state loads; this import loaded app-state only through remote-hosts-store.
+    await import('@renderer/lib/stores/app-state');
     await harness.render(createNode(next.AutoGenerateSessionNamesRow));
     expect(switches()[0]?.getAttribute('aria-checked')).toBe('true');
   });

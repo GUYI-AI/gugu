@@ -5,7 +5,7 @@ import { createVariableThemeContract } from '@session-chat/styles/variable-theme
 
 // ── Runtime geometry contract ─────────────────────────────────────────────────
 
-export type ResourceLinkStyleVars = { rowH: number };
+type ResourceLinkStyleVars = { rowH: number };
 
 export const resourceLinkVars = createVariableThemeContract<ResourceLinkStyleVars>({ rowH: null });
 

@@ -70,7 +70,7 @@ const tabBadge = cn(
  *   - 'underline' 次级标签（好友动态 / 找群），比 pill 轻一档
  */
 
-export interface SegmentedTabItem<T extends string> {
+interface SegmentedTabItem<T extends string> {
   value: T
   label: string
   /** 关联 pane 的 DOM id，供 aria-controls 指向 */
@@ -107,19 +107,11 @@ export function SegmentedTabs<T extends string>({
   const autoId = useId()
   const focusIndex = Math.max(0, items.findIndex((item) => item.value === value))
 
-  // 焦点跟着选中走：切换后把焦点放到新的 tab 上，否则键盘用户按完方向键
-  // 焦点还留在旧节点上，下一次方向键的起点就错了。
-  const focusTab = useCallback((index: number) => {
-    const nodes = listRef.current?.querySelectorAll<HTMLButtonElement>('[role="tab"]')
-    nodes?.[index]?.focus()
-  }, [])
-
   const onKeyDown = useCallback((event: React.KeyboardEvent<HTMLDivElement>) => {
-    const current = focusIndex
-    let next = current
+    let next: number
     switch (event.key) {
-      case 'ArrowRight': next = (current + 1) % items.length; break
-      case 'ArrowLeft': next = (current - 1 + items.length) % items.length; break
+      case 'ArrowRight': next = (focusIndex + 1) % items.length; break
+      case 'ArrowLeft': next = (focusIndex - 1 + items.length) % items.length; break
       case 'Home': next = 0; break
       case 'End': next = items.length - 1; break
       default: return
@@ -128,8 +120,9 @@ export function SegmentedTabs<T extends string>({
     const target = items[next]
     if (!target) return
     onChange(target.value)
-    focusTab(next)
-  }, [items, focusIndex, onChange, focusTab])
+    // Move focus with selection, or the next arrow key starts from the previous tab.
+    listRef.current?.querySelectorAll<HTMLButtonElement>('[role="tab"]')[next]?.focus()
+  }, [items, focusIndex, onChange])
 
   return (
     <div
@@ -142,6 +135,7 @@ export function SegmentedTabs<T extends string>({
     >
       {items.map((item, index) => {
         const selected = item.value === value
+        const badge = item.badge ?? 0
         return (
           <button
             key={item.value}
@@ -156,13 +150,13 @@ export function SegmentedTabs<T extends string>({
             data-testid={item.testId}
             className={cn('gg-segtab', tabVariants({ variant }))}
             onClick={() => { onChange(item.value) }}
-            aria-label={item.call ? `${item.label} ${item.call.label}` : item.badge ? t('tabs.pending', { label: item.label, count: item.badge }) : undefined}
+            aria-label={item.call ? `${item.label} ${item.call.label}` : badge ? t('tabs.pending', { label: item.label, count: badge }) : undefined}
           >
             {item.icon}
             {item.label}
             {item.call && <span className={cn(tabBadge, 'bg-[var(--danger-solid)] text-[var(--danger-solid-fg)]')} data-tab-call="" aria-hidden="true">@{item.call.count > 99 ? '99+' : item.call.count}</span>}
-            {!item.call && (item.marker ?? (item.badge != null && item.badge > 0 && (
-              <span className={tabBadge} aria-hidden="true">{item.badge}</span>
+            {!item.call && (item.marker ?? (badge > 0 && (
+              <span className={tabBadge} aria-hidden="true">{badge}</span>
             )))}
           </button>
         )

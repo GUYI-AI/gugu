@@ -12,7 +12,6 @@ const mocks = vi.hoisted(() => ({
   createLocalProject: vi.fn(),
   ensureRepositoryWorkspace: vi.fn(() => 'workspace-repo-1'),
   openProject: vi.fn(),
-  ensureRegisteredProjectGroup: vi.fn(),
   preview: vi.fn(),
   warn: vi.fn(),
 }));
@@ -34,9 +33,6 @@ vi.mock('@main/core/projects/operations/ensure-repository-workspace', () => ({
 }));
 vi.mock('@main/core/projects/operations/openProject', () => ({
   openProject: mocks.openProject,
-}));
-vi.mock('@main/core/projects/operations/project-groups', () => ({
-  ensureRegisteredProjectGroup: mocks.ensureRegisteredProjectGroup,
 }));
 vi.mock('@main/lib/logger', () => ({ log: { warn: mocks.warn } }));
 vi.mock('./host-source', () => ({
@@ -271,8 +267,6 @@ describe('importLocalSession', () => {
       });
 
       expect(mocks.openProject).toHaveBeenCalledWith('project-new');
-      // The sidebar knows a project by its group: without one the session stood outside every project.
-      expect(mocks.ensureRegisteredProjectGroup).toHaveBeenCalledWith(expect.objectContaining({ id: 'project-new' }));
     });
 
     it('复用已存在的项目时同样要挂载（否则重试永远失败）', async () => {
@@ -290,7 +284,6 @@ describe('importLocalSession', () => {
       });
 
       expect(mocks.openProject).toHaveBeenCalledWith('project-existing');
-      expect(mocks.ensureRegisteredProjectGroup).toHaveBeenCalledWith(expect.objectContaining({ id: 'project-existing' }));
       expect(mocks.createLocalProject).not.toHaveBeenCalled();
     });
 
@@ -307,8 +300,8 @@ describe('importLocalSession', () => {
       }).catch((error: Error) => error);
 
       expect((failure as Error).message).toBe('project-not-git:webapp');
-      expect(uiSays(failure as Error, 'en')).toBe('The folder webapp could not be opened as a project: it is not a Git repository');
-      expect(uiSays(failure as Error, 'zh')).toBe('无法把文件夹 webapp 作为项目打开：它不是 Git 仓库');
+      expect(uiSays(failure as Error, 'en')).toBe('The folder webapp could not be opened: it is not a Git repository');
+      expect(uiSays(failure as Error, 'zh')).toBe('无法打开文件夹 webapp：它不是 Git 仓库');
       // 原始报错(git 的输出)与完整目录只进日志。
       expect(mocks.warn).toHaveBeenCalledWith(
         '[session-import] import failed: project-not-git',
@@ -506,8 +499,8 @@ describe('importLocalSession', () => {
       title: '标题',
       cwd: '/work/webapp',
     };
-    const PREFIX_EN = 'The folder webapp could not be opened as a project';
-    const PREFIX_ZH = '无法把文件夹 webapp 作为项目打开';
+    const PREFIX_EN = 'The folder webapp could not be opened';
+    const PREFIX_ZH = '无法打开文件夹 webapp';
     // [场景, 谁失败, 失败内容, 码, 英文原因, 中文原因]
     const cases = [
       ['建项目:不是目录/不存在', 'create', { type: 'invalid-directory', path: '/work/webapp', message: 'Invalid directory' }, 'project-not-found', 'it no longer exists, was moved, or is not a folder', '它已不存在、被移走了，或不是文件夹'],

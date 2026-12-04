@@ -10,23 +10,25 @@ type Step = { name?: string; id?: string; run?: string; uses?: string; if?: stri
 const roots: string[] = []
 afterEach(() => { roots.splice(0).forEach(root => rmSync(root, { recursive: true, force: true })) })
 const steps = (action: string): Step[] => YAML.parse(readFileSync('.github/actions/' + action + '/action.yml', 'utf8')).runs.steps
-function due(step: Step, local: boolean) {
+function due(step: Step, local: boolean, sourceKey = '') {
   return Function('return (' + (step.if ?? 'true')
     .replace(/steps\.[\w-]+\.outputs\.local-cache/g, JSON.stringify(String(local)))
     .replace(/steps\.[\w-]+\.outputs\.cache-hit/g, "'false'")
-    .replaceAll('inputs.container-image', "''").replaceAll('inputs.save-cache', "'true'")
+    .replaceAll('steps.source-node-key.outputs.key', JSON.stringify(sourceKey))
+    .replaceAll('inputs.container-image', "''").replaceAll('inputs.save-cache', "'true'").replaceAll('inputs.electron', "'true'")
     .replaceAll('github.event_name', "'push'").replaceAll('github.ref', "'refs/heads/dev'") + ')')() as boolean
 }
 
 it.each([
-  ['self-hosted', 'macOS', true], ['github-hosted', 'macOS', false],
-  ['self-hosted', 'Linux', false], ['github-hosted', 'Linux', false],
-] as const)('uses the correct cache and actual frozen install for %s / %s', (environment, os, local) => {
+  ['self-hosted', 'macOS', true, false], ['github-hosted', 'macOS', false, false],
+  ['self-hosted', 'Linux', false, false], ['github-hosted', 'Linux', false, false],
+  ['github-hosted', 'Linux', false, true],
+] as const)('uses the right cache and frozen install for %s / %s (local=%s, native=%s)', (environment, os, local, native) => {
   const root = mkdtempSync(join(tmpdir(), 'ci-local-')); roots.push(root)
   const pnpm = join(root, 'pnpm'), output = join(root, 'output'), envFile = join(root, 'env'), argsFile = join(root, 'args')
   writeFileSync(pnpm, '#!/bin/sh\nif [ "$3" = --version ]; then echo "Version 1.59.1"; else printf "%s\\n" "$@" > "$PNPM_ARGS_FILE"; fi\n')
   chmodSync(pnpm, 0o755)
-  const env = { ...process.env, PATH: root + ':' + process.env.PATH, RUNNER_ENVIRONMENT: environment, RUNNER_OS: os, GITHUB_WORKSPACE: root, GITHUB_OUTPUT: output, GITHUB_ENV: envFile, PNPM_ARGS_FILE: argsFile }
+  const env = { ...process.env, PATH: root + ':' + process.env.PATH, RUNNER_ENVIRONMENT: environment, RUNNER_OS: os, GITHUB_WORKSPACE: root, GITHUB_OUTPUT: output, GITHUB_ENV: envFile, PNPM_ARGS_FILE: argsFile, NATIVE_PNPM: String(native) }
   for (const action of ['setup-community', 'setup-playwright']) {
     writeFileSync(output, ''); writeFileSync(envFile, '')
     const all = steps(action), prepare = all.find(step => step.id === (action === 'setup-community' ? 'cache-paths' : 'playwright'))!
@@ -34,13 +36,22 @@ it.each([
     expect(readFileSync(output, 'utf8')).toContain('local-cache=' + String(local))
     expect(readFileSync(envFile, 'utf8').includes('.ci-cache/')).toBe(!local)
     const caches = all.filter(step => step.uses?.startsWith('actions/cache'))
-    expect(caches.every(step => due(step, local) === !local)).toBe(true)
+    for (const cache of caches) {
+      const usesInstalledTree = cache.if?.includes('steps.source-node-key.outputs.key')
+      expect(due(cache, local, native ? 'source-key' : '')).toBe(usesInstalledTree ? native : !local)
+    }
     if (action === 'setup-community') {
+      const outputs = new Map(readFileSync(output, 'utf8').trim().split('\n').map(line => line.split('=', 2) as [string, string]))
+      expect(outputs.get('pnpm-key-prefix')).toBe(native ? 'community-pnpm-native-v1' : 'community-pnpm-v2')
+      expect(outputs.get('pnpm-cpu')).toBe(native ? process.arch : undefined)
       const install = all.filter(step => step.run?.startsWith('pnpm install') && due(step, local))
       expect(install).toHaveLength(1)
-      execFileSync('/bin/bash', ['--noprofile', '--norc', '-e', '-c', install[0].run!], { env })
+      execFileSync('/bin/bash', ['--noprofile', '--norc', '-e', '-c', install[0].run!], {
+        env: { ...env, PNPM_CPU: outputs.get('pnpm-cpu') ?? '' },
+      })
       expect(readFileSync(argsFile, 'utf8').trim().split('\n')).toEqual([
-        'install', '--frozen-lockfile', '--prefer-offline', ...(!local ? ['--store-dir', join(root, '.ci-cache/pnpm')] : []),
+        'install', '--frozen-lockfile', '--prefer-offline', ...(native ? [`--cpu=${process.arch}`] : []),
+        ...(!local ? ['--store-dir', join(root, '.ci-cache/pnpm')] : []),
       ])
       const bootstrap = all.find(step => step.run?.includes('seed-community-caches.mjs'))!
       expect(due(bootstrap, local)).toBe(!local)
@@ -114,8 +125,8 @@ it('fits the full PR plus existing dev background work in the 20-hosted-job budg
   const ci = YAML.parse(readFileSync('.github/workflows/ci.yml', 'utf8'))
   const warm = YAML.parse(readFileSync('.github/workflows/ci-cache.yml', 'utf8'))
   const units = ci.jobs.unit.strategy.matrix.shard
-  expect(units).toEqual([1, 2, 3, 4, 5, 6])
-  expect(ci.jobs.unit.steps.find((step: Step) => step.run?.includes('vitest run')).run).toContain('--shard=${{ matrix.shard }}/6')
+  expect(units).toEqual([1, 2, 3])
+  expect(ci.jobs.unit.steps.find((step: Step) => step.run?.includes('vitest run')).run).toContain('--shard=${{ matrix.shard }}/3')
   expect(warm.jobs.unit.strategy.matrix.shard).toEqual(units)
   // Every cache stage runs even after an earlier failure, but never overlaps it.
   expect(warm.jobs.unit.needs).toBe('eslint')
@@ -124,8 +135,8 @@ it('fits the full PR plus existing dev background work in the 20-hosted-job budg
   // Each reusable Mac call uses one hosted route, then at most one hosted fork child.
   const jobs = Object.entries(ci.jobs) as [string, { uses?: string; strategy?: { matrix?: { shard?: number[] } } }][]
   const peak = jobs.filter(([id]) => !['changes', 'gate'].includes(id)).reduce((sum, [, job]) => sum + (job.strategy?.matrix?.shard?.length ?? 1), 0)
-  // 19 = the PR's hosted jobs with four browser groups; one more and a dev push's seeder would queue a PR job.
-  expect(peak).toBe(19)
+  // 16 = the PR's hosted jobs with four browser groups and three unit shards; the dev seeder fits beside them.
+  expect(peak).toBe(16)
   expect(peak + 1 /* serial cache producer */).toBeLessThanOrEqual(20)
 })
 
@@ -145,11 +156,23 @@ it('only persistent Mac checkouts preserve caches, without changing either immut
     const checkout = current.jobs[id].steps.find((step: Step) => step.uses === 'actions/checkout@v4')
     expect(checkout.with.clean).toBe("${{ runner.environment != 'self-hosted' }}")
     delete checkout.with.clean
+    // The route starts only when the child it routes is due (the same caller input as the child's own condition).
+    expect(current.jobs.route.if).toBe(current.jobs[id].if)
+    delete current.jobs.route.if
     if (id === 'build') {
       // The Mac build keeps only its macOS-specific payload: darwin tool bundles and the native rebuild.
       const build = previous.jobs.build
       delete build.env
       build.steps[build.steps.findIndex((step: Step) => step.run === 'pnpm build:app:ci')] = { run: 'pnpm build:vendor' }
+      // Last, and only when native code changed (or on a manual run), it compiles the Swift mac helper once.
+      previous.on.workflow_call.inputs['native-required'] = {
+        description: 'Original changes decision for native code; never grants runner access.', required: true, type: 'string',
+      }
+      build.steps.push({
+        name: 'Compile the Swift mac helper', if: "${{ inputs.native-required == 'true' }}", run: 'node scripts/build/build-mac-native.mjs',
+      })
+    } else {
+      for (const step of previous.jobs.session.steps.slice(5)) step.if = "github.event_name == 'workflow_dispatch'"
     }
     expect(current).toEqual(previous)
   }

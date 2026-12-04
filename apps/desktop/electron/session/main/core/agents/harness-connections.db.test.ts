@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { afterAll, afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { openRegistryFixture, type RegistryFixture } from '@tooling/utils/provider-accounts';
 import { CODEX_NATIVE_AUTH_ROOT, requestNativeCodexAccess } from '@gugu/core/local/codex-native-auth.mjs';
+import { subscriptionModelOptionId } from '@gugu/session-core/models/custom-model';
 import { releaseNativeCodexAuthSources } from './codex-native-auth-source';
 
 const state = vi.hoisted(() => ({ fixture: null as RegistryFixture | null, home: '', codexRoot: '', claudeRoot: '' }));
@@ -19,7 +20,6 @@ vi.mock('@main/core/provider-accounts/provider-account-registry-instance', () =>
 }));
 vi.mock('electron', () => ({ app: { getPath: () => state.home } }));
 vi.mock('@main/lib/logger', () => ({ log: { info: vi.fn(), warn: vi.fn() } }));
-vi.mock('../sessions/subscription-switch', () => ({ prepareSubscriptionMigration: async () => undefined }));
 // Claude 凭据一律走文件:❌ 让测试读写跑测试那台机器的登录钥匙串。
 vi.mock('./claude-credential-store', async (importOriginal) => {
   const actual = await importOriginal<typeof import('./claude-credential-store')>();
@@ -27,6 +27,10 @@ vi.mock('./claude-credential-store', async (importOriginal) => {
 });
 const {
   assertHarnessConnectionSelectable,
+  beginCodexAccountLogin,
+  cancelCodexAccountLogin,
+  completeCodexAccountLogin,
+  listSignedInCodexAccounts,
   connectionConfigRoot,
   createHarnessConnection,
   listHarnessConnections,
@@ -35,11 +39,13 @@ const {
   selectHarnessConnection,
   removeHarnessConnection,
   sessionHarnessConnectionId,
+  setSubscriptionMigrationPreparation,
 } = await import('./harness-connections');
 const { migrateCustomModelConnections } = await import('./custom-models');
 const { log } = await import('@main/lib/logger');
 
 beforeEach(async () => {
+  setSubscriptionMigrationPreparation(async () => undefined);
   state.home = await mkdtemp(join(tmpdir(), 'gugu-connections-'));
   // 「用户自己的配置根」一律指到临时目录:❌ 让测试读写跑测试那台机器上真实的 ~/.codex / ~/.claude。
   vi.stubEnv('GUGU_HOME', join(state.home, 'gugu'));
@@ -80,6 +86,65 @@ async function sessionAuth(sessionId = 'old') {
   const access = await requestNativeCodexAccess(context.credentialEnv ?? {});
   return { connectionId: context.connectionId, root: context.credentialEnv?.[CODEX_NATIVE_AUTH_ROOT], token: access?.accessToken };
 }
+
+it('removes an unfinished Codex sign-in without registering an account', async () => {
+  const attempt = await beginCodexAccountLogin({ providerId: 'codex', kind: 'account' });
+  const login = await resolveHarnessConnection('codex', { connectionId: attempt.id, forLogin: true });
+  expect(login.configRootEnv?.CODEX_HOME).toBe(vault(attempt.id));
+  expect(await listHarnessConnections('codex')).not.toEqual(expect.arrayContaining([expect.objectContaining({ id: attempt.id })]));
+
+  expect(await cancelCodexAccountLogin(attempt.id)).toBeNull();
+  await expect(stat(vault(attempt.id))).rejects.toMatchObject({ code: 'ENOENT' });
+  expect(await state.fixture!.registry.getAccount('harness:codex', attempt.id)).toBeNull();
+});
+
+it('keeps the existing Codex credentials when reauthentication returns a different account', async () => {
+  const account = await createHarnessConnection({ providerId: 'codex', kind: 'account' });
+  await writeAuthAt(vault(account.id), chatgptAuth('work'));
+  const attempt = await beginCodexAccountLogin({ providerId: 'codex', kind: 'account', reauthenticateConnectionId: account.id });
+  await resolveHarnessConnection('codex', { connectionId: attempt.id, forLogin: true });
+  await writeAuthAt(vault(attempt.id), chatgptAuth('another'));
+
+  await expect(completeCodexAccountLogin(attempt.id)).rejects.toThrow('account originally used');
+  expect(await cancelCodexAccountLogin(attempt.id)).toBeNull();
+  await expect(stat(vault(attempt.id))).rejects.toMatchObject({ code: 'ENOENT' });
+  expect(await readFile(join(vault(account.id), 'auth.json'), 'utf8')).toBe(chatgptAuth('work'));
+});
+
+it('keeps one row after three sign-ins and isolates two accounts that advertise the same model', async () => {
+  vi.stubEnv('HOME', state.home);
+  const signIn = async (name: string, subject: string, token: string) => {
+    const attempt = await beginCodexAccountLogin({ providerId: 'codex', kind: 'account', name });
+    await resolveHarnessConnection('codex', { connectionId: attempt.id, forLogin: true });
+    await writeAuthAt(vault(attempt.id), chatgptAuth(subject, token));
+    return { draft: attempt.id, canonical: await completeCodexAccountLogin(attempt.id) };
+  };
+  const { canonical: a } = await signIn('Personal', 'alice', 'r1');
+  expect(a).toBeTruthy();
+  await selectHarnessConnection('codex', a!);
+  for (const token of ['r2', 'r3']) {
+    const duplicate = await signIn('Personal again', 'alice', token);
+    expect(duplicate.canonical).toBe(a);
+    await expect(stat(vault(duplicate.draft))).rejects.toMatchObject({ code: 'ENOENT' });
+    expect(await listSignedInCodexAccounts()).toEqual([expect.objectContaining({ id: a, current: true })]);
+    expect((await state.fixture!.registry.listAccounts('harness:codex')).filter(row => row.accountId !== 'native')).toHaveLength(1);
+  }
+  const { canonical: b } = await signIn('Work', 'bob', 'r1');
+  expect(await listSignedInCodexAccounts()).toEqual([
+    expect.objectContaining({ id: a, current: true }),
+    expect.objectContaining({ id: b, current: false }),
+  ]);
+
+  const model = subscriptionModelOptionId(b!, 'same-model');
+  state.fixture!.sqlite.prepare('UPDATE sessions SET config = ? WHERE id = ?').run(
+    JSON.stringify({ version: '1', type: 'pty', model }), 'old',
+  );
+  expect(await sessionAuth()).toMatchObject({ connectionId: b, token: 'access-bob-r1' });
+  expect(await sessionHarnessConnectionId('old')).toBe(b);
+  expect(await resolveHarnessConnection('codex')).toMatchObject({ connectionId: a });
+  const fork = await resolveHarnessConnection('codex', { sessionId: 'ephemeral-fork', sourceSessionId: 'old' });
+  expect(fork.connectionId).toBe(b);
+});
 
 it('uses only the committed default even when SQLite rejects a switch', async () => {
   const first = await createHarnessConnection({ providerId: 'codex', kind: 'account', name: 'A' });
@@ -134,6 +199,28 @@ it('isolates Antigravity sign-ins while preserving managed history and native cr
   await selectHarnessConnection('antigravity', first.id);
   await removeHarnessConnection('antigravity', first.id);
   expect(await listHarnessConnections('antigravity')).toEqual([]);
+});
+
+it('can select signed-out Antigravity native again while a removed named account remains unavailable', async () => {
+  const account = await createHarnessConnection({ providerId: 'antigravity', kind: 'account', name: 'Google A' });
+  await removeHarnessConnection('antigravity', account.id);
+  await removeHarnessConnection('antigravity', 'native');
+  await expect(assertHarnessConnectionSelectable('antigravity', account.id)).rejects.toThrow('Connection no longer exists');
+  await expect(assertHarnessConnectionSelectable('antigravity', 'native')).resolves.toBeUndefined();
+  await expect(resolveHarnessConnection('antigravity')).resolves.toMatchObject({ connectionId: 'native' });
+  await expect(resolveHarnessConnection('antigravity', { connectionId: 'native', forLogin: true }))
+    .rejects.toThrow('The Antigravity account is unavailable');
+});
+
+it('distinguishes a missing vendor account from a stored account whose key is unavailable', async () => {
+  await expect(resolveHarnessConnection('pi')).resolves.toEqual({});
+  await expect(resolveHarnessConnection('kilocode')).resolves.toEqual({});
+  await expect(resolveHarnessConnection('kilocode', { connectionId: 'missing' }))
+    .rejects.toThrow('The vendor account is unavailable');
+  const stored = await createHarnessConnection({ providerId: 'kilocode', kind: 'account', apiKey: 'fixture-key' });
+  state.fixture!.secretStore.secrets.clear();
+  await expect(resolveHarnessConnection('kilocode', { connectionId: stored.id }))
+    .rejects.toThrow('The vendor account’s key is unavailable');
 });
 
 it('references the terminal account and keeps the former native vault as an independent account without writing the terminal', async () => {
@@ -197,6 +284,16 @@ it('asks for Codex sign-in when the existing account uses a keyring, without rea
   await expect(stat(join(state.codexRoot, 'auth.json'))).rejects.toMatchObject({ code: 'ENOENT' });
 });
 
+it('returns the credential storage error from a manual Codex migration', async () => {
+  const terminal = process.env.CODEX_HOME!;
+  const auth = chatgptAuth('terminal');
+  await writeAuthAt(terminal, auth);
+  await writeFile(join(terminal, 'config.toml'), 'cli_auth_credentials_store = "keyring"');
+  await expect(migrateOwnedHarnessAccounts('codex', process.env)).rejects.toThrow('keyring');
+  expect(await readFile(join(terminal, 'auth.json'), 'utf8')).toBe(auth);
+  await expect(stat(join(state.codexRoot, 'auth.json'))).rejects.toMatchObject({ code: 'ENOENT' });
+});
+
 it('carries the active file-backed Codex API key into the managed slot during upgrade', async () => {
   const terminal = process.env.CODEX_HOME!;
   const former = '{"auth_mode":"apikey","OPENAI_API_KEY":"fixture-local-key"}\n';
@@ -207,8 +304,8 @@ it('carries the active file-backed Codex API key into the managed slot during up
   expect(await readFile(join(terminal, 'auth.json'), 'utf8')).toBe(former);
 });
 
-// #2507 删掉正在用的账号会切回原生；两份凭据仍在各自的目录。
-it('removing the current Codex account falls back to the existing CLI sign-in and leaves the removed one in its vault', async () => {
+it('removes the current Codex account credentials and restores the same row on sign-in', async () => {
+  vi.stubEnv('HOME', state.home);
   await writeAuthAt(state.codexRoot, chatgptAuth('original'));
   const work = await createHarnessConnection({ providerId: 'codex', kind: 'account', name: 'Work' });
   await writeAuthAt(vault(work.id), chatgptAuth('work'));
@@ -220,10 +317,40 @@ it('removing the current Codex account falls back to the existing CLI sign-in an
     { id: 'native', kind: 'native', name: '', current: true, endpoint: undefined },
   ]);
   expect(await readFile(join(state.codexRoot, 'auth.json'), 'utf8')).toBe(chatgptAuth('original'));
-  expect(await readFile(join(vault(work.id), 'auth.json'), 'utf8')).toBe(chatgptAuth('work'));
+  await expect(stat(join(vault(work.id), 'auth.json'))).rejects.toMatchObject({ code: 'ENOENT' });
+  expect((await state.fixture!.registry.getAccount('harness:codex', work.id))?.meta?.harnessConnection?.removed).toBe(true);
   expect(await sessionHarnessConnectionId('old')).toBe('native');
   // 原生那一份删不掉:它是 CLI 自己的配置。
   await expect(removeHarnessConnection('codex', 'native')).rejects.toThrow('cannot be removed');
+  const attempt = await beginCodexAccountLogin({ providerId: 'codex', kind: 'account' });
+  await resolveHarnessConnection('codex', { connectionId: attempt.id, forLogin: true });
+  await writeAuthAt(vault(attempt.id), chatgptAuth('work', 'new'));
+  expect(await completeCodexAccountLogin(attempt.id)).toBe(work.id);
+  expect((await state.fixture!.registry.getAccount('harness:codex', work.id))?.meta?.harnessConnection?.removed).toBe(false);
+  expect(await readFile(join(vault(work.id), 'auth.json'), 'utf8')).toBe(chatgptAuth('work', 'new'));
+  expect((await state.fixture!.registry.listAccounts('harness:codex')).filter(row => row.accountId !== 'native')).toHaveLength(1);
+});
+
+it('leaves a legacy removed account hidden until its owner signs in again', async () => {
+  vi.stubEnv('HOME', state.home);
+  const scope = 'harness:codex';
+  const account = await createHarnessConnection({ providerId: 'codex', kind: 'account' });
+  await writeAuthAt(vault(account.id), chatgptAuth('work'));
+  await state.fixture!.registry.retireAccount(scope, account.id, { harnessConnection: { kind: 'account', removed: true } });
+  expect(await listSignedInCodexAccounts()).toEqual([]);
+  const cancelled = await beginCodexAccountLogin({ providerId: 'codex', kind: 'account' });
+  await resolveHarnessConnection('codex', { connectionId: cancelled.id, forLogin: true });
+  expect(await cancelCodexAccountLogin(cancelled.id)).toBeNull();
+  const attempt = await beginCodexAccountLogin({ providerId: 'codex', kind: 'account' });
+  await resolveHarnessConnection('codex', { connectionId: attempt.id, forLogin: true });
+  await writeAuthAt(vault(attempt.id), chatgptAuth('work', 'new'));
+  // The window closes just after the CLI writes the new login.
+  expect(await cancelCodexAccountLogin(attempt.id)).toBe(account.id);
+  const rows = (await state.fixture!.registry.listAccounts(scope)).filter(row => row.accountId !== 'native');
+  expect(rows).toHaveLength(1);
+  expect(rows[0]).toMatchObject({ accountId: account.id });
+  expect(rows[0].meta?.harnessConnection?.removed).toBe(false);
+  expect(await listSignedInCodexAccounts()).toEqual([expect.objectContaining({ id: account.id })]);
 });
 
 it('leaves a rotated legacy credential in its original root and switches by reference', async () => {
@@ -248,6 +375,25 @@ it('leaves a rotated legacy credential in its original root and switches by refe
   expect(await readFile(join(state.codexRoot, 'auth.json'), 'utf8')).toBe(chatgptAuth('a', 'rotated'));
   expect(await readFile(join(vault(first.id), 'auth.json'), 'utf8')).toBe(chatgptAuth('a', 'old'));
   expect(await readFile(liveState, 'utf8')).toBe(receipt);
+});
+
+it('clears the legacy login binding when a removed Codex account is added again', async () => {
+  vi.stubEnv('HOME', state.home);
+  const account = await createHarnessConnection({ providerId: 'codex', kind: 'account' });
+  await writeAuthAt(vault(account.id), chatgptAuth('work', 'old'));
+  await writeAuthAt(state.codexRoot, chatgptAuth('work', 'rotated'));
+  const login = await resolveHarnessConnection('codex', { connectionId: account.id, forLogin: true });
+  expect(login.configRootEnv?.CODEX_HOME).toBe(state.codexRoot);
+
+  await removeHarnessConnection('codex', account.id);
+  await expect(stat(join(state.codexRoot, 'auth.json'))).rejects.toMatchObject({ code: 'ENOENT' });
+  await expect(stat(join(vault(account.id), 'auth.json'))).rejects.toMatchObject({ code: 'ENOENT' });
+
+  const attempt = await beginCodexAccountLogin({ providerId: 'codex', kind: 'account' });
+  await resolveHarnessConnection('codex', { connectionId: attempt.id, forLogin: true });
+  await writeAuthAt(vault(attempt.id), chatgptAuth('work', 'new'));
+  expect(await completeCodexAccountLogin(attempt.id)).toBe(account.id);
+  expect(await listSignedInCodexAccounts()).toEqual([expect.objectContaining({ id: account.id })]);
 });
 
 it('keeps a legacy connection on the same credential source when explicit re-login changes its identity', async () => {

@@ -1,12 +1,10 @@
 import { observer } from 'mobx-react-lite'
-import { lazy, Suspense, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
-import { peekStore } from '../../session/renderer/features/extensions/peek-store'
+import { Suspense, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { peekStore } from '../../session/renderer/features/apps/peek-store'
+import { previewViews } from '../preview-view-ports'
 import { useBackLayer } from '../ui/sheetStack'
 import { PeekCovered } from './peekCovered'
 import { TrackCut } from '../../session/renderer/features/tabs/pane-track-cut'
-
-// What is drawn in it, loaded when something is opened (it reaches the host's previews, frames and platform).
-const AppPeek = lazy(() => import('./AppPeek').then((m) => ({ default: m.AppPeek })))
 
 /** Wide enough for the page and what is opened beside it, side by side; narrower, it opens over the page. */
 const BESIDE_MIN_WIDTH = 960
@@ -24,6 +22,7 @@ export const AppPeekSlot = observer(function AppPeekSlot({ sessionId, tabId, cha
   narrow?: boolean;
   children: ReactNode;
 }) {
+  const PeekView = previewViews.appPeek
   const target = peekStore.of(sessionId, tabId)
   const boxRef = useRef<HTMLDivElement | null>(null)
   const [width, setWidth] = useState(0)
@@ -48,7 +47,7 @@ export const AppPeekSlot = observer(function AppPeekSlot({ sessionId, tabId, cha
   const peek = (over: boolean) => drawn && (
     <div className={over ? 'absolute inset-0 flex flex-col bg-[var(--bg-primary)]' : 'flex min-h-0 flex-1 flex-col'} data-testid="app-peek" data-peek-kind={drawn.kind} inert={closing || undefined}>
       <Suspense fallback={null}>
-        <AppPeek target={drawn} slotKey={`${sessionId ?? ''}:${tabId}`} {...(chatId ? { chatId } : {})} beside={beside} onClose={close} />
+        {PeekView && <PeekView target={drawn} slotKey={`${sessionId ?? ''}:${tabId}`} {...(chatId ? { chatId } : {})} beside={beside} onClose={close} />}
       </Suspense>
     </div>
   )

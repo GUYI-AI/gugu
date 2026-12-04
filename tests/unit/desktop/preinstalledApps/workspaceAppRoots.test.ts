@@ -9,12 +9,12 @@ import { until } from '../../../support/awaitCondition'
 import { fakeSharedMenu } from './sharedMenu'
 
 const at = '2026-10-31T12:00:00Z'
-type Entry = { id: string; name: string; displayName: string; type: string; contentType: string; parentId: string | null; path: string; workspace?: string; chat?: string; systemRole: null; version: number | null; createdBy: null; createdAt: string; updatedAt: string; sourceMessageIds: string[]; canDelete: boolean; size: number | null }
+type Entry = { id: string; name: string; displayName: string; type: string; contentType: string; parentId: string | null; path: string; workspace?: string; chat?: string; systemRole: null; readOnly: boolean; createdBy: null; createdAt: string; updatedAt: string; sourceMessageIds: string[]; canDelete: boolean; size: number | null }
 const WS = 'session:task-1'
 const wc = (path: string, type: 'folder' | 'text'): Entry => {
   const parent = path.includes('/') ? path.slice(0, path.lastIndexOf('/')) : null
   const name = path.split('/').pop()!
-  return { id: path, name, displayName: name, type, contentType: type === 'folder' ? 'inode/directory' : 'text/markdown', parentId: parent, path, workspace: WS, systemRole: null, version: null, createdBy: null, createdAt: at, updatedAt: at, sourceMessageIds: [], canDelete: true, size: type === 'folder' ? null : 3 }
+  return { id: path, name, displayName: name, type, contentType: type === 'folder' ? 'inode/directory' : 'text/markdown', parentId: parent, path, workspace: WS, systemRole: null, readOnly: false, createdBy: null, createdAt: at, updatedAt: at, sourceMessageIds: [], canDelete: true, size: type === 'folder' ? null : 3 }
 }
 const TREE: Record<string, Entry[]> = {
   '': [wc('.git', 'folder'), wc('src', 'folder'), wc('README.md', 'text')],
@@ -210,7 +210,7 @@ describe('a session\'s tab: one folder, two roots', () => {
       contextChanged!({ ...context, chat: { ...context.chat, id: 'home' }, workspace: { id: 'session:home', sessionId: 'home', taskHome: true, root: '/data/task-home' } })
       switchRoot('workspace')
       await until('its top read', () => crumbs()?.[0] === '/data/task-home' && !$('files-empty').hidden)
-      expect($('files-empty-detail').textContent).toContain('没选项目的任务都在这个文件夹工作')
+      expect($('files-empty-detail').textContent).toContain('没选文件夹的 Agent 都在这个文件夹工作')
     } finally {
       TREE[''] = top
     }

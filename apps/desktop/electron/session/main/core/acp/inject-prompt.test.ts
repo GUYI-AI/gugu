@@ -55,6 +55,46 @@ describe('shared ACP prompt admission', () => {
     await result.completion;
     expect(promptDetached).toHaveBeenCalledExactlyOnceWith({ sessionId: 'conv-1', prompt: { text: 'caption', origin: 'manual', attachments } });
   });
+  it('forwards replaceable prompt options and retains a zero timestamp', async () => {
+    const promptDetached = vi.fn(async () => ({ requestId: 'replacement', queued: false }));
+    const waitPromptDetached = vi.fn(async () => ({}));
+    state.client = { promptDetached, waitPromptDetached };
+    const result = await injectEmdashPromptDetached('conv-1', 'new state', {
+      clientMessageId: 'client-state', sentAt: 0, steerIfBusy: true, coalesceKey: 'state',
+      origin: 'typed', hiddenContext: 'details', attachments: [], annotations: [],
+    });
+    expect(promptDetached).toHaveBeenCalledExactlyOnceWith({
+      sessionId: 'conv-1',
+      prompt: { text: 'new state', clientMessageId: 'client-state', sentAt: 0, origin: 'typed', hiddenContext: 'details', coalesceKey: 'state' },
+      steerIfBusy: true,
+    });
+    expect(waitPromptDetached).toHaveBeenCalledExactlyOnceWith({ requestId: 'replacement' });
+    expect(result).toMatchObject({ outcome: 'started', turnId: 'replacement' });
+    expect(await result.completion).toMatchObject({ success: true });
+  });
+
+  it.each([
+    { missing: false, reason: 'queue closed', outcome: 'declined' },
+    { missing: true, reason: '', outcome: 'missing' },
+  ])('returns $outcome without waiting for completion', async ({ missing, reason, outcome }) => {
+    const waitPromptDetached = vi.fn();
+    state.client = { promptDetached: async () => ({ declined: true, missing, reason }), waitPromptDetached };
+    const { completion, ...admission } = await injectEmdashPromptDetached('conv-1', 'message');
+    expect(admission).toEqual(reason ? { outcome, reason } : { outcome });
+    expect(await completion).toMatchObject({ success: true });
+    expect(waitPromptDetached).not.toHaveBeenCalled();
+  });
+
+  it('returns the serialized provider error from detached completion', async () => {
+    state.client = {
+      promptDetached: async () => ({ requestId: 'provider-error', queued: true }),
+      waitPromptDetached: async () => { throw new Error('provider stopped'); },
+    };
+    const result = await injectEmdashPromptDetached('conv-1', 'message');
+    expect(result).toMatchObject({ outcome: 'queued', turnId: 'provider-error' });
+    expect(await result.completion).toMatchObject({ success: false, error: { message: 'provider stopped' } });
+  });
+
   it('keeps several idle-only replies as separate user messages with exact provider-visible text', async () => {
     const { harness, runtime, finish } = await busySession();
     const texts = ['Check the first result.\nKeep this line.', 'Check the second result.', 'Check the third result.'];
@@ -77,7 +117,7 @@ describe('shared ACP prompt admission', () => {
   it('keeps human DMs in the same editable manual queue as project prompts', async () => {
     const { harness, runtime, finish } = await busySession();
     const envelopes = ['first request', 'second request'].map((content, index) => renderDeliveryEnvelope({
-      route: 'chat', chat: 'dm-1', chatKind: 'ai', from: 'Owner', fromId: 'user:owner', fromType: 'human',
+      route: 'chat', chat: 'dm-1', chatKind: 'dm', from: 'Owner', fromId: 'user:owner', fromType: 'human',
       messageId: `msg:human-${index}`, at: '2026-10-24 20:00 UTC', content,
     }));
     const deliveries = [];

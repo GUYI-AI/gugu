@@ -19,9 +19,21 @@ import Testing
         .init(ticket: .init(binding: binding, generation: UUID()),
               preferences: .init(chatEnabled: true, taskEnabled: false, chatSoundEnabled: false, taskSoundEnabled: false), deviceToken: data)
     }
+    @Test func betaUsesItsOwnTopicAndUnknownAppsCannotRegister() async throws {
+        let transport = Transport()
+        let provider = GuguPushRPCProvider(transport: transport, environment: .production, topic: "app.gugu.chat.beta")
+        _ = try await provider.register(request())
+        #expect(transport.parameters["p_topic"] as? String == "app.gugu.chat.beta")
+        for topic in ["other.app", "app.gugu.chat.beta.extra", ""] {
+            let rejected = Transport()
+            let invalid = GuguPushRPCProvider(transport: rejected, environment: .production, topic: topic)
+            do { _ = try await invalid.register(request()); Issue.record("Expected unknown app rejection") }
+            catch { #expect(rejected.parameters.isEmpty) }
+        }
+    }
     @Test func exactWireMappingUsesSignedEnvironmentAndServerGeneration() async throws {
         let transport = Transport(), request = request()
-        let provider = GuguPushRPCProvider(transport: transport, environment: .production)
+        let provider = GuguPushRPCProvider(transport: transport, environment: .production, topic: "app.gugu.chat")
         let ack = try await provider.register(request)
         #expect(transport.function == "mobile_push_register")
         #expect(Set(transport.parameters.keys) == ["p_installation_id", "p_device_id", "p_token", "p_environment", "p_topic", "p_chat_enabled", "p_task_enabled", "p_chat_sound_enabled", "p_task_sound_enabled"])
@@ -32,7 +44,7 @@ import Testing
         #expect(ack.serverGeneration.uuidString.lowercased() == "66666666-6666-4666-8666-666666666666")
     }
     @Test(arguments: [false, true]) func independentSoundsAreSentWithoutMerging(chatSound: Bool) async throws {
-        let t = Transport(), provider = GuguPushRPCProvider(transport: t, environment: .production)
+        let t = Transport(), provider = GuguPushRPCProvider(transport: t, environment: .production, topic: "app.gugu.chat")
         let request = GuguPushRegistrationRequest(ticket: .init(binding: binding, generation: UUID()),
             preferences: .init(chatEnabled: true, taskEnabled: true, chatSoundEnabled: chatSound, taskSoundEnabled: !chatSound),
             deviceToken: Data([0, 1]))
@@ -43,17 +55,17 @@ import Testing
         #expect(receipt.preferences == request.preferences)
     }
     @Test func tokenLimitCountsHexCharactersAndPreservesAllBytes() async throws {
-        let t = Transport(), p = GuguPushRPCProvider(transport: Transport(), environment: .sandbox)
-        let provider = GuguPushRPCProvider(transport: t, environment: .sandbox)
+        let t = Transport(), p = GuguPushRPCProvider(transport: Transport(), environment: .sandbox, topic: "app.gugu.chat")
+        let provider = GuguPushRPCProvider(transport: t, environment: .sandbox, topic: "app.gugu.chat")
         _ = try await provider.register(request(Data(repeating: 255, count: 2048)))
         #expect((t.parameters["p_token"] as? String)?.count == 4096)
         do { _ = try await p.register(request(Data(repeating: 255, count: 2049))); Issue.record("Expected token rejection") }
         catch let e as GuguPushFailure { #expect(e.code == "invalid_args") }
     }
     @Test func revokeUsesExactServerReceiptAndFalseIsPreserved() async throws {
-        let t = Transport(), p = GuguPushRPCProvider(transport: Transport(), environment: .sandbox)
+        let t = Transport(), p = GuguPushRPCProvider(transport: Transport(), environment: .sandbox, topic: "app.gugu.chat")
         let ack = try await p.register(request())
-        let provider = GuguPushRPCProvider(transport: t, environment: .sandbox)
+        let provider = GuguPushRPCProvider(transport: t, environment: .sandbox, topic: "app.gugu.chat")
         t.result = false
         #expect(try await !provider.revoke(.init(receipt: ack)))
         #expect(t.function == "mobile_push_revoke")
@@ -61,7 +73,7 @@ import Testing
         #expect(t.parameters["p_generation"] as? String == ack.serverGeneration.uuidString.lowercased())
     }
     @Test(arguments: ["string", "number", "null"]) func revokeRejectsTruthyNonBoolean(kind: String) async throws {
-        let t = Transport(), provider = GuguPushRPCProvider(transport: t, environment: .sandbox)
+        let t = Transport(), provider = GuguPushRPCProvider(transport: t, environment: .sandbox, topic: "app.gugu.chat")
         let ack = try await provider.register(request())
         switch kind { case "string": t.result = "true"; case "number": t.result = 1; default: t.result = NSNull() }
         do { _ = try await provider.revoke(.init(receipt: ack)); Issue.record("Expected strict boolean rejection") }
@@ -78,7 +90,7 @@ import Testing
     }
     @Test(arguments: ["installation_fenced", "session_absent"])
     func closeUsesOriginalScopeAndAcceptsOnlyTypedEvidence(kind: String) async throws {
-        let t = Transport(), provider = GuguPushRPCProvider(transport: t, environment: .production)
+        let t = Transport(), provider = GuguPushRPCProvider(transport: t, environment: .production, topic: "app.gugu.chat")
         t.result = closeReply(kind)
         let proof = try await provider.closeInstallation(scope: scope)
         #expect(t.function == "mobile_push_close_installation" && t.binding == binding)
@@ -109,7 +121,7 @@ import Testing
     }
     @Test(arguments: ["boolVersion", "stringVersion", "falseClosed", "numericClosed", "null", "missingFence", "emptyFence", "badFence", "nullFence", "absentWithFence", "owner", "session", "installation", "device", "kind"])
     func invalidCloseEvidenceNeverReleasesBarrier(field: String) async {
-        let t = Transport(), provider = GuguPushRPCProvider(transport: t, environment: .sandbox)
+        let t = Transport(), provider = GuguPushRPCProvider(transport: t, environment: .sandbox, topic: "app.gugu.chat")
         var reply = closeReply()
         switch field {
         case "boolVersion": reply["v"] = true
@@ -134,7 +146,7 @@ import Testing
         catch { Issue.record("Expected sanitized close failure") }
     }
     @Test func malformedNativeSessionRejectsBeforeTransport() async {
-        let t = Transport(), provider = GuguPushRPCProvider(transport: t, environment: .sandbox)
+        let t = Transport(), provider = GuguPushRPCProvider(transport: t, environment: .sandbox, topic: "app.gugu.chat")
         do {
             _ = try await provider.closeInstallation(scope: .init(binding: binding, originalSessionId: "not-a-session"))
             Issue.record("Expected native scope rejection")

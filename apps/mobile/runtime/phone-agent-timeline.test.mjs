@@ -97,6 +97,37 @@ test('actual Pi JSONL uses the shared transcript, cursor increment, pagination a
   } finally { await f.close() }
 })
 
+test('concurrent readers share a single timeline epoch and stop when the runtime closes', async () => {
+  const f = await fixture()
+  const at = 1_700_000_000_000
+  try {
+    await f.write([row('u1', null, at, { role: 'user', content: 'Concurrent fixture' }), row('a1', 'u1', at + 1, assistant('Only one transcript'))])
+    const [first, second, third] = await Promise.all([
+      f.api.snapshot(f.agent, { limit: 1 }),
+      f.api.snapshot(f.agent, { limit: 1 }),
+      f.api.snapshot(f.agent, { limit: 1 }),
+    ])
+    assert.deepEqual(second.cursor, first.cursor)
+    assert.deepEqual(third.cursor, first.cursor)
+    assert.match(JSON.stringify(third.turns), /Only one transcript/)
+    const after = await f.api.after(f.agent, { cursor: first.cursor })
+    assert.equal(after.ok, true)
+    assert.deepEqual(after.batch.turns, [])
+    await f.api.close()
+    await assert.rejects(f.api.snapshot(f.agent, {}), { code: 'host_not_ready' })
+  } finally { await f.close() }
+})
+
+test('invalid snapshot and page requests fail before the authorization adapter is read', async () => {
+  const f = await fixture()
+  try {
+    f.failAuthorization(new Error('authorization must not be read'))
+    await assert.rejects(f.api.snapshot(f.agent, { limit: 0 }), { code: 'invalid_args' })
+    await assert.rejects(f.api.older(f.agent, { beforeTurnId: null }), { code: 'invalid_args' })
+    await assert.rejects(f.api.after(f.agent, { cursor: { epoch: 'fixture', seq: -1 } }), { code: 'invalid_args' })
+  } finally { await f.close() }
+})
+
 test('recorded credit refusal survives the phone host failure boundary without exposing raw errors', async () => {
   const f = await fixture()
   const at = 1_700_000_000_000
@@ -341,17 +372,17 @@ test('client identity survives real Pi snapshot, incremental, older and reopened
   } finally { await f.close() }
 })
 
-test('file input projection survives a host restart and job cleanup, without changing unmatched native records', async () => {
+test('a commented input\'s projection survives a host restart and job cleanup, without changing unmatched native records', async () => {
   const f = await fixture(), at = 1_700_000_000_000;
-  const files = [{ itemId: 'brief', version: 1, name: 'brief.txt', mimeType: 'text/plain', sizeBytes: 3 }];
+  const annotations = [{ number: 1, target: 'docs/index.html', comment: 'Make it red', promptText: 'Comment:\nMake it red at /private/docs/index.html' }];
   try {
-    f.agent.fileInputs = { u1: { text: 'original caption', files } };
-    await f.write([row('u1', null, at, { role: 'user', content: 'original caption\n\n[File saved at local path: /private/brief.txt]' }), row('a1', 'u1', at + 1, assistant('read it'))]);
+    f.agent.fileInputs = { u1: { text: 'original caption', annotations } };
+    await f.write([row('u1', null, at, { role: 'user', content: `${annotations[0].promptText}\n\noriginal caption` }), row('a1', 'u1', at + 1, assistant('read it'))]);
     const check = async () => {
       const first = await f.api.snapshot(f.agent, {}), item = first.turns[0].items.find(item => item.kind === 'message' && item.role === 'user');
       assert.equal(item.text, 'original caption');
-      assert.deepEqual(item.files, files);
-      assert.doesNotMatch(JSON.stringify(first), /private|File saved/);
+      assert.deepEqual(item.annotations, annotations);
+      assert.equal(item.files, undefined);
     };
     await check();
     f.store.state.jobs = {};

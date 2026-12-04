@@ -15,7 +15,7 @@ import { cn } from '@renderer/utils/utils';
 // Terminal tabs sit on the page background instead of the agent-terminal one.
 const TERMINAL_TAB_THEME = { background: '--background' } as const;
 
-export interface TerminalPtyContentProps {
+interface TerminalPtyContentProps {
   activeSession: PtySession | null;
   allPtySessionIds: string[];
   autoFocus?: boolean;

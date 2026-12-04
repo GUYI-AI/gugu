@@ -55,23 +55,6 @@ describe('findItemById', () => {
 });
 
 describe('history', () => {
-  it('clears the visible history immediately and rejects late old pages while a live reply can continue', () => {
-    const tx = createTranscript();
-    const at = Date.parse('2026-11-14T00:00:00Z');
-    const old = { ...turn('old', 0, { ...msg('before'), at: at - 1 }), startedAt: at - 1 };
-    tx.history.seed([old]);
-    tx.activeTurn.set({ ...turn('live', 1, { ...msg('prompt'), at: at - 1 }), startedAt: at - 1 }, 'generating');
-    tx.setHistoryFloor!('2026-11-14T00:00:00.000500Z');
-    expect(tx.state.committedTurns).toEqual([]);
-    expect(tx.state.activeTurnSnapshot).toBeNull();
-    expect(tx.findItemById('before')).toBeUndefined();
-    tx.history.prepend([{ ...old, id: 'late-old' }]);
-    expect(tx.state.committedTurns).toEqual([]);
-    tx.activeTurn.set({ ...turn('live', 1, { ...msg('reply'), role: 'assistant', at: at + 1 }), startedAt: at - 1 }, 'generating');
-    expect(tx.state.activeTurnSnapshot?.items.map(item => item.id)).toEqual(['reply']);
-    expect(tx.state.turnStatus).toBe('generating');
-    expect(tx.history.get()).toHaveLength(2);
-  });
   it('seed replaces committed turns and clears active turn', () => {
     const tx = createTranscript();
     drive(tx, { type: 'message_chunk', id: 'x', role: 'assistant', text: 'live' });
@@ -155,5 +138,26 @@ describe('reset', () => {
     expect(tx.state.activeTurnSnapshot).toBeNull();
     expect(tx.state.turnStatus).toBe('done');
     expect(tx.findItemById('a')).toBeUndefined();
+  });
+});
+
+// A stored turn of the older record format (`files` beside the words) comes in as a turn written today.
+describe('stored turns with files beside the words', () => {
+  const file = { itemId: '83f78a54-dd2e-464e-a3f2-63830653f64c', name: 'brief.txt', mimeType: 'text/plain', sizeBytes: 3 };
+  const linked = `read it\n\n[brief.txt](gugu-file://${file.itemId})`;
+
+  it('reads with the files linked after the words, the same turn on every read; turns of today keep their identity', () => {
+    const tx = createTranscript();
+    const stored = turn('t1', 0, { ...msg('m1', 0, 'read it'), files: [file] } as ChatMessage);
+    const today = turn('t2', 1, msg('m2', 0, linked));
+    tx.history.seed([stored, today]);
+    const [upgraded, kept] = tx.history.get();
+    expect(upgraded!.items[0]).toEqual(msg('m1', 0, linked));
+    expect(kept).toBe(today);
+    tx.history.seed([stored, today]);
+    expect(tx.history.get()[0]).toBe(upgraded);
+    const plain = [today];
+    tx.history.seed(plain);
+    expect(tx.history.get()).toBe(plain);
   });
 });

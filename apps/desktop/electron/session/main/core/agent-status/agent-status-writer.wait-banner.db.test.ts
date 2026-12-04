@@ -1,3 +1,4 @@
+import { EventEmitter } from 'node:events';
 import { openFixture } from '@tooling/utils/db';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { statusWritesSettled } from './_support/status-writes-settled';
@@ -10,6 +11,10 @@ import type { AgentEvent, NotificationType } from '@shared/core/agents/agentEven
  * sourceId 的那条,ACP 任务等批准时手机响了、桌面一声不响。判据打在真 SQLite 和真的 maybeShowNotification 上,只把系统横幅换成计数。
  */
 const mocks = vi.hoisted(() => ({ db: undefined as AppDb | undefined, settings: { enabled: true, sound: true }, banners: [] as Array<{ title: string; body: string; silent: boolean }> }));
+const notifications = vi.hoisted(() => ({
+  instances: [] as EventEmitter[],
+  window: { isDestroyed: () => false, isMinimized: () => false, show: vi.fn(), focus: vi.fn() },
+}));
 
 vi.mock('@main/db/client', () => ({
   get db() {
@@ -20,15 +25,16 @@ vi.mock('@main/db/client', () => ({
 vi.mock('electron', () => ({
   app: { focus: vi.fn() },
   BrowserWindow: class {},
-  Notification: class {
+  Notification: class extends EventEmitter {
     constructor(options: { title: string; body: string; silent: boolean }) {
+      super();
       mocks.banners.push(options);
+      notifications.instances.push(this);
     }
-    on() {}
     show() {}
   },
 }));
-vi.mock('@main/app/window', () => ({ getMainWindow: () => null }));
+vi.mock('@main/app/window', () => ({ getMainWindow: () => notifications.window }));
 vi.mock('@main/core/settings/settings-service', () => ({
   appSettingsService: { get: async () => mocks.settings },
 }));
@@ -60,6 +66,7 @@ const { agentStatusWriter } = await import('./agent-status-writer');
 const { setSessionHostCopy } = await import('../host-copy');
 const { hostCatalog } = await import('../../../../../shared/host-localization');
 const { setSystemNotificationsUsable } = await import('../agent-hooks/system-notifications');
+const { setAgentNotificationOpener } = await import('../agent-hooks/notification');
 
 let clock = 1_000;
 let cid = 'c0';
@@ -79,7 +86,7 @@ describe('desktop agent banners follow the status reading, whatever path it came
 
   beforeAll(async () => {
     await agentHookService.initialize();
-    agentStatusWriter.initialize();
+    agentStatusWriter.initialize(agentHookService);
     setSessionHostCopy(hostCatalog('en-US').sessionHost);
     setSystemNotificationsUsable(async () => true);
   });
@@ -91,6 +98,7 @@ describe('desktop agent banners follow the status reading, whatever path it came
     fixture = await openFixture('empty');
     mocks.db = fixture.db;
     mocks.banners.length = 0;
+    notifications.instances.length = 0;
     mocks.settings.enabled = true; mocks.settings.sound = true;
     cid = `c${clock}`;
     fixture.sqlite.prepare(`INSERT INTO projects (id, name, path) VALUES ('p1', 'P', '/repo')`).run();
@@ -99,6 +107,8 @@ describe('desktop agent banners follow the status reading, whatever path it came
       .run(cid);
   });
   afterEach(() => {
+    for (const notification of notifications.instances) notification.emit('close');
+    setAgentNotificationOpener(undefined);
     fixture.close();
     mocks.db = undefined;
   });
@@ -116,6 +126,19 @@ describe('desktop agent banners follow the status reading, whatever path it came
     await deliver(event('start'));
     await deliver(event('wait', { waitKind: 'approval', waitId: 'w1' }));
     expect(mocks.banners).toEqual([{ title: 'Codex — Fix it', body: 'Your agent needs your approval', silent: true }]);
+  });
+
+  it('focuses the app before handing the clicked banner to the session opener', async () => {
+    notifications.window.focus.mockClear();
+    const open = vi.fn(async () => {
+      expect(notifications.window.focus).toHaveBeenCalledOnce();
+    });
+    setAgentNotificationOpener(open);
+    await deliver(event('start'));
+    await deliver(event('wait', { waitKind: 'approval', waitId: 'w1' }));
+    notifications.instances[0].emit('click');
+    expect(open).toHaveBeenCalledExactlyOnceWith({ kind: 'session', projectId: 'p1', sessionId: cid });
+    await open.mock.results[0].value;
   });
 
   it('a disabled notification setting suppresses the wait and its sound', async () => {

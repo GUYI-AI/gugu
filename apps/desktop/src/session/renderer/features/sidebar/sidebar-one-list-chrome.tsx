@@ -34,10 +34,10 @@ import { SidebarSpace } from './sidebar-space';
  */
 
 /** The 「+」 menu, in order. Each runs the action of the same name that exists today. */
-export const ONE_LIST_CREATE_MENU = ['create-group', 'add-contact'] as const;
-export type OneListCreateAction = (typeof ONE_LIST_CREATE_MENU)[number];
+const ONE_LIST_CREATE_MENU = ['create-group', 'add-contact'] as const;
+type OneListCreateAction = (typeof ONE_LIST_CREATE_MENU)[number];
 
-export function runOneListCreateAction(action: OneListCreateAction): void {
+function runOneListCreateAction(action: OneListCreateAction): void {
   requestShellChatAction(action);
 }
 

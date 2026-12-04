@@ -5,9 +5,9 @@ import { getFileKind, isOfficeKind } from '@renderer/lib/editor/fileKind';
 import type { ActiveFile } from '@shared/view-state';
 import type { DiffTabManager } from './diff-tab-manager';
 
-export type DiffViewMode = 'diff' | 'preview';
-export type DiffPreviewKind = 'markdown' | 'html';
-export type DiffRendererData =
+type DiffViewMode = 'diff' | 'preview';
+type DiffPreviewKind = 'markdown' | 'html';
+type DiffRendererData =
   | { kind: 'text'; previewKind?: DiffPreviewKind }
   | { kind: 'image' }
   | { kind: 'binary' };

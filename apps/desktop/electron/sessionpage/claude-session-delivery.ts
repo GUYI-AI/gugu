@@ -40,7 +40,7 @@ type ReadinessEntry = {
   waiters: Array<{ resolve: () => void; reject: (error: Error) => void }>
 }
 
-export interface ClaudeSessionRegistration {
+interface ClaudeSessionRegistration {
   guguAgentUserId: string
   /** 会话页会话 id(= claude 的 session id;teardown 用它认领要清理的登记)。 */
   sessionId: string
@@ -56,7 +56,7 @@ export interface ClaudeSessionRegistration {
  * Windows 上这条通道的前缀。写成 `String.raw` 是有原因的:它的四个反斜杠一个都不能少,
  * 写成转义序列就要数层数 —— 数错一层得到的是一条连不上、却长得很像对的路径(#6110 第一次手写就错了一层)。
  */
-export const CLAUDE_WIN_RENDEZVOUS_PIPE_PREFIX = String.raw`\\.\pipe\gugu-rv-`
+const CLAUDE_WIN_RENDEZVOUS_PIPE_PREFIX = String.raw`\\.\pipe\gugu-rv-`
 
 /**
  * 这个会话的 rendezvous 通道路径 —— 启动时由 `CLAUDE_BG_RENDEZVOUS_SOCK` 告诉 claude,投递时连它。
@@ -85,7 +85,7 @@ export function claudeRendezvousSock(
  * 有没有人在听这条 rendezvous 通道(连一下:通 = 活着;ECONNREFUSED / ENOENT = 没人)。连着没回话 = 可能只是忙,当活着。
  * 「这个文件能不能删」只问这一句 —— 启动扫描与起会话前的清理同一个判据。
  */
-export function rendezvousListening(path: string): Promise<boolean> {
+function rendezvousListening(path: string): Promise<boolean> {
   return new Promise((resolve) => {
     const socket = createConnection({ path })
     const done = (alive: boolean) => {
@@ -121,7 +121,7 @@ export async function clearStaleRendezvousSock(
 const STALE_RENDEZVOUS_MIN_AGE_MS = 60_000
 const RENDEZVOUS_FILE = /^gugu-rv-[0-9a-f]{1,20}\.sock$/
 
-export type RendezvousSweepDeps = {
+type RendezvousSweepDeps = {
   dir: string
   list: (dir: string) => Promise<string[]>
   stat: (path: string) => Promise<{ isSocket: () => boolean; uid: number; mtimeMs: number }>
@@ -137,7 +137,7 @@ export type RendezvousSweepDeps = {
  * 就攒下一片)。只动**自己**的(同 uid)、是 socket、超过一分钟、连上去被拒的 —— 另一个咕咕实例正在用的连得通,
  * 不碰。一次 readdir + 每个候选一次连接,只在启动时跑,❌ 不常驻扫。返回清掉了几个。
  */
-export async function sweepStaleRendezvousSocks(deps: RendezvousSweepDeps): Promise<number> {
+async function sweepStaleRendezvousSocks(deps: RendezvousSweepDeps): Promise<number> {
   let names: string[]
   try {
     names = await deps.list(deps.dir)
@@ -187,7 +187,7 @@ export function claudeRendezvousEnv(
   }
 }
 
-export type DeliveryOutcome =
+type DeliveryOutcome =
   | {
       ok: true
       /** 只有 repaint-done 才能证明 reply 已被 daemon 解析。 */
@@ -209,10 +209,10 @@ export type DeliveryOutcome =
     }
 
 /** 单测替身:替掉真 socket 往返。 */
-export type RendezvousSend = (sockPath: string, text: string, wallMs: number, beforeAdmission?: () => void) => Promise<DeliveryOutcome>
+type RendezvousSend = (sockPath: string, text: string, wallMs: number, beforeAdmission?: () => void) => Promise<DeliveryOutcome>
 
-export const CLAUDE_DELIVERY_MAX_ATTEMPTS = 3
-export const CLAUDE_RETRY_BACKOFF_MS = [250, 500] as const
+const CLAUDE_DELIVERY_MAX_ATTEMPTS = 3
+const CLAUDE_RETRY_BACKOFF_MS = [250, 500] as const
 
 const wait = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms))
 
@@ -222,7 +222,7 @@ class ClaudeSessionUnavailableError extends Error {}
  * `deliveryRejectedBeforeAdmission` 是给 outbox drain 看的结构标记:provider 一个字节都没收到,行该落 failed
  * 而不是停在 dispatching(❌ instanceof:会话页 bundle 与宿主 bundle 各自求值同一份源)。
  */
-export class ClaudeSessionNotReadyError extends Error {
+class ClaudeSessionNotReadyError extends Error {
   readonly deliveryRejectedBeforeAdmission = true
 }
 
@@ -230,9 +230,9 @@ export class ClaudeSessionNotReadyError extends Error {
  * gugu MCP 就绪预算:#5033 实测 claude 起来后约 2s 才连 gugu MCP,取其 30 倍只为让「一直没就绪」显形
  * (❌ 不是 sleep、❌ 不重试)。到点转 overdue,在等的消息响亮失败;迟到的 tools/list 仍算就绪。
  */
-export const CLAUDE_MCP_READY_BUDGET_MS = 60_000
+const CLAUDE_MCP_READY_BUDGET_MS = 60_000
 /** 就绪信号的来源:装上 markReady,返回取消订阅。claude TUI 的来源 = GuguMcpHost.onToolsListed(该会话的 grant)。 */
-export type ClaudeReadySource = (markReady: () => void) => () => void
+type ClaudeReadySource = (markReady: () => void) => () => void
 /**
  * claude TUI 的就绪来源 = 这条会话的卡送出了 `tools/list`(`GuguMcpHost`)。
  * 接回 = 引擎没换:它可能在卡发出之后、这里登记之前就已经 list 过(钩子在中间等平台票),那一刻没人在听 ⇒
@@ -250,8 +250,8 @@ export function toolsListedReadySource(
     return release
   }
 }
-export type ClaudeSessionReadiness = 'awaiting' | 'ready' | 'overdue'
-export interface ClaudeSessionLiveHooks {
+type ClaudeSessionReadiness = 'awaiting' | 'ready' | 'overdue'
+interface ClaudeSessionLiveHooks {
   /** 会话转为可投递就绪(spec delivery-routing「session-live 的产地」):宿主在这里踢读者 + 排 outbox。 */
   onLive: (registration: ClaudeSessionRegistration) => void
   /** 预算到点仍未就绪:宿主在这里让两份账本上在等的消息响亮失败。 */
@@ -270,7 +270,7 @@ const RENDEZVOUS_KICKED_CODES = new Set(['ECONNRESET', 'EPIPE'])
 const RENDEZVOUS_PEER_ABSENT_CODES = new Set(['ENOENT', 'ECONNREFUSED'])
 
 /** 连接错误的三分类。`transport` 是那条「连不上 ≠ 不在线」的判决,判据直接读它。 */
-export type RendezvousErrorClass = {
+type RendezvousErrorClass = {
   /** 已证实整块没被解析(被并发连接踢掉)→ 可重发。 */
   kicked: boolean
   /** 对面没在听 → 会话不可投递,债务由上层保留。 */
@@ -279,7 +279,7 @@ export type RendezvousErrorClass = {
   transport: boolean
 }
 
-export function classifyRendezvousError(code: string): RendezvousErrorClass {
+function classifyRendezvousError(code: string): RendezvousErrorClass {
   const kicked = RENDEZVOUS_KICKED_CODES.has(code)
   const unavailable = RENDEZVOUS_PEER_ABSENT_CODES.has(code)
   return { kicked, unavailable, transport: !kicked && !unavailable }
@@ -345,7 +345,7 @@ const realSend: RendezvousSend = (sockPath, text, wallMs, beforeAdmission) =>
           beforeAdmission?.()
           const payload = `${JSON.stringify({ type: 'reply', text })}\n${JSON.stringify({ type: 'repaint' })}\n`
           bytesWritten = Buffer.byteLength(payload, 'utf8')
-          conn?.write(payload)
+          conn.write(payload)
         } catch (error) {
           done({ ok: false, error: 'host admission revoked before rendezvous write' }, error)
         }
@@ -549,7 +549,7 @@ class ClaudeSessionDeliveryRegistry {
   }
 
   /** 非 null = 这个 agent 是我(claude TUI 会话)的,投递归我。 */
-  liveSessionIdByAgent(guguAgentUserId: string): string | null {
+  boundSessionIdByAgent(guguAgentUserId: string): string | null {
     return this.byAgent.get(guguAgentUserId)?.sessionId ?? null
   }
 
@@ -613,9 +613,8 @@ class ClaudeSessionDeliveryRegistry {
       if (backoffMs === undefined) break
       await wait(backoffMs)
     }
-    const error = last.ok ? '未知原因' : last.error
-    const message = `[sessionpage] claude 投递失败:session=${sessionId}:attempts=${attempted}:${error}`
-    if (!last.ok && last.unavailable) throw new ClaudeSessionUnavailableError(message)
+    const message = `[sessionpage] claude 投递失败:session=${sessionId}:attempts=${attempted}:${last.error}`
+    if (last.unavailable) throw new ClaudeSessionUnavailableError(message)
     throw new Error(message)
   }
 

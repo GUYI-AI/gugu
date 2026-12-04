@@ -141,12 +141,14 @@ describe('SessionStartFailedView — the model needs a membership', () => {
     expect(onRetry).toHaveBeenCalledTimes(1);
   });
 
-  // #4657 咕咕以外(harness 起不来)不带原因码:递它的原话一行,去掉路径,+ 重试。
-  it("passes on the harness's own words in one line, without local paths", async () => {
+  // #4657 咕咕以外(harness 起不来)不带原因码:递它的原话 + 重试。owner 12-02 msg:d7980b6d、msg:54458bdc:原话照原样,
+  // 路径、会话 id 都不替换。
+  it("passes on the harness's own words as they were raised, paths included", async () => {
     const onRetry = vi.fn();
+    const message = 'spawn codex ENOENT at /Users/someone/.local/bin/codex\n    at ChildProcess._handle';
     await render(
       <SessionStartFailedView
-        failure={{ ...failure, message: 'spawn codex ENOENT at /Users/someone/.local/bin/codex\n    at ChildProcess._handle' }}
+        failure={{ ...failure, message }}
         onRetry={onRetry}
         providerId="codex"
         onSwitchModel={() => {}}
@@ -154,25 +156,24 @@ describe('SessionStartFailedView — the model needs a membership', () => {
     );
     expect(container!.querySelector('[data-reason="harness"]')).not.toBeNull();
     const detail = container!.querySelector('[data-testid="session-start-failure-detail"]')?.textContent ?? '';
-    expect(detail).toBe('spawn codex ENOENT at [path]');
-    expect(container!.textContent).not.toContain('/Users/someone');
-    expect(container!.textContent).not.toContain('ChildProcess');
+    expect(detail).toBe(message);
     expect(container!.querySelector('[data-testid="session-start-switch-model"]')).toBeNull();
     act(() => button('session-start-retry').click());
     expect(onRetry).toHaveBeenCalledTimes(1);
   });
 
-  it("names the session it is looking at without its id", async () => {
+  it("keeps the session id the error names", async () => {
+    const message = 'session 0b8830f3-d2a0-478d-8b51-0c8e96f2a98c workspace is not ready';
     await render(
       <SessionStartFailedView
-        failure={{ ...failure, message: 'session 0b8830f3-d2a0-478d-8b51-0c8e96f2a98c workspace is not ready' }}
+        failure={{ ...failure, message }}
         onRetry={() => {}}
         providerId="codex"
         onSwitchModel={() => {}}
       />
     );
     const detail = container!.querySelector('[data-testid="session-start-failure-detail"]')?.textContent ?? '';
-    expect(detail).toBe('This session workspace is not ready');
+    expect(detail).toBe(message);
   });
 });
 
@@ -216,5 +217,38 @@ describe('SessionStartFailedView — the model is no longer sold (#7103)', () =>
     expect(container!.querySelector('[data-testid="session-start-membership-retry"]')).toBeNull();
     act(() => button('session-start-switch-model').click());
     expect(onSwitchModel).toHaveBeenCalledTimes(1);
+  });
+});
+
+// OpenCode v2:版本读得出、但太新(这一版不支持 2.0.0 及以上)。说「暂不支持」、正文是该装什么,❌ 不给「安装或更新」。
+describe('SessionStartFailedView — the harness version is newer than this Gugu supports', () => {
+  const hint = 'OpenCode 2.x (npm @opencode/cli) is not supported yet. Switch back to OpenCode 1.x.';
+  const tooNew: SessionStartupFailure = {
+    sessionId: 'session-1',
+    message: 'opencode tui does not support harness runtime 2.0.0 or newer; found 2.4.3.',
+    retrying: false,
+    runtimeUpgrade: {
+      providerId: 'opencode', installedVersion: '2.4.3', supportedFloor: '1.18.23', executable: '/u/bin/opencode',
+      unsupportedFrom: '2.0.0', unsupportedHint: hint,
+    },
+  };
+
+  it('says it is not supported, shows what to install, and offers no update', async () => {
+    const onRetry = vi.fn();
+    await render(<SessionStartFailedView failure={tooNew} onRetry={onRetry} providerId="opencode" />);
+    const detail = container!.querySelector('[data-testid="session-start-failure-detail"]')?.textContent ?? '';
+    expect(detail).toBe('opencode 2.0.0 and newer are not supported yet. The copy in use is 2.4.3.');
+    expect(container!.querySelector('[data-testid="session-runtime-unsupported-hint"]')?.textContent).toBe(hint);
+    expect(container!.querySelector('[data-testid="session-runtime-upgrade-open-installer"]')).toBeNull();
+    expect(container!.textContent).not.toContain('1.18.23');
+    act(() => button('session-start-retry').click());
+    expect(onRetry).toHaveBeenCalledTimes(1);
+  });
+
+  it('a version below the floor still asks for an upgrade', async () => {
+    const { unsupportedFrom: _from, unsupportedHint: _hint, ...below } = tooNew.runtimeUpgrade!;
+    await render(<SessionStartFailedView failure={{ ...tooNew, runtimeUpgrade: { ...below, installedVersion: '1.17.0' } }} onRetry={() => {}} providerId="opencode" />);
+    expect(container!.querySelector('[data-testid="session-runtime-upgrade-open-installer"]')).not.toBeNull();
+    expect(container!.querySelector('[data-testid="session-start-failure-detail"]')?.textContent).toContain('1.18.23');
   });
 });

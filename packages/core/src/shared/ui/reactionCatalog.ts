@@ -4,7 +4,7 @@
  * 库里 `chat.message_reactions.emoji` 只存表情字符本身(没有 CHECK、没有白名单),给 agent 的通知也只写表情;
  * 名字不进库。❌ 在库里或 i18n 词表里再写一份名字表 —— 两份表迟早会漂,漂了人看到的和 agent 读到的就不是一个意思。
  */
-export interface ReactionEntry {
+interface ReactionEntry {
   emoji: string
   zh: string
   en: string

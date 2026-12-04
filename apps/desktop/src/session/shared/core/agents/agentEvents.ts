@@ -15,10 +15,8 @@ export type AgentEventType =
 // spec agent-status-vocabulary —— 状态词表只在 core 定义一次,这里只是转出。
 import type { AgentWaitKind } from '@gugu/core/shared/agentStatus';
 export type {
-  AgentBackgroundWork,
   AgentStatus,
   AgentStatusDetail,
-  AgentStatusReading,
   AgentWaitKind,
 } from '@gugu/core/shared/agentStatus';
 

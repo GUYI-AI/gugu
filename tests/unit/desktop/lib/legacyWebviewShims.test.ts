@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { installLegacyWebViewShims, structuredCloneFallback } from '../../../../apps/desktop/src/lib/legacy-webview-shims'
+import { installLegacyWebViewShims, structuredCloneFallback } from '../../../../apps/desktop/src/lib/platform/legacy-webview-shims'
 
 describe('legacy WebView shims (Android System WebView 91 has no structuredClone)', () => {
   // A Chrome 91 global: only what that WebView already had.

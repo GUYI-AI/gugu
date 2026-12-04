@@ -502,6 +502,33 @@ describe('AgentConfigRuntime', () => {
       await t.runtime.dispose();
     });
 
+    it('starts explicit Codex browser sign-in with the selected connection environment and cancels it by connection', async () => {
+      const ptySpawner = new FakePtySpawner();
+      const { runtime, agentHost } = makeRuntime({ providerId: 'codex', ptySpawner });
+      const env = { ...HOST_ENV, CODEX_HOME: '/connections/codex-work', GUGU_CODEX_BIN: '/opt/managed/codex' };
+      const buildLogin = vi.spyOn(agentHost, 'buildLoginCommand')
+        .mockResolvedValue(ok({ command: '/host/wrapper', args: ['login'], env }) as Awaited<ReturnType<typeof agentHost.buildLoginCommand>>);
+      const tryLogin = vi.fn<NonNullable<typeof runtime.auth.runAcpAuthenticate>>(options =>
+        new Promise(resolve => options.signal.addEventListener('abort', () => resolve({ kind: 'cancelled' }), { once: true }))
+      );
+      runtime.auth.runAcpAuthenticate = tryLogin;
+      const context = { ...SELECTED_CLI, connectionId: 'work' };
+      try {
+        await expect(runtime.startLogin('codex', 'login', context, undefined, { manualBrowser: true }, 'work')).resolves.toEqual(ok(undefined));
+        expect(buildLogin).toHaveBeenCalledWith('codex', 'login', context, undefined);
+        expect(tryLogin).toHaveBeenCalledWith(expect.objectContaining({
+          codexBrowser: true, spawn: { command: '/opt/managed/codex', args: ['app-server'], env, cwd: '/home/ada' },
+        }));
+        expect(ptySpawner.processes).toHaveLength(0);
+        tryLogin.mock.calls[0]![0].onUrl?.('https://auth.openai.com/oauth/authorize?fixture=review');
+        expect(runtime.install.getAuth('codex', undefined, 'work').login?.pendingUrl?.url).toBe('https://auth.openai.com/oauth/authorize?fixture=review');
+        await expect(runtime.cancelLogin('codex', undefined, 'work')).resolves.toEqual(ok(undefined));
+        expect(tryLogin.mock.calls[0]![0].signal.aborted).toBe(true);
+      } finally {
+        await runtime.dispose();
+      }
+    });
+
     it('厂商打出来的登录链接进 pendingUrl(备用链接);成功后重读登录态并清掉这一趟', async () => {
       const t = acpRuntime();
       await t.runtime.startLogin('claude', 'google', SELECTED_CLI);
@@ -734,6 +761,46 @@ describe('AgentConfigRuntime', () => {
     await runtime.dispose();
   });
 
+  it('asks once when one caller names the current connection and another leaves it out (gugu-dev#1874)', async () => {
+    const authCheckStatus = vi.fn(async (_ctx: AgentAuthContext): Promise<AgentAuthStatus> => ({ kind: 'unauthenticated' }));
+    const { runtime } = makeRuntime({ authCheckStatus });
+    const native: AgentRunContext = { ...SELECTED_CLI, connectionId: 'native' };
+    // The composer asks for "the current one"; the library detail names it. Same CLI, same credentials.
+    await Promise.all([
+      runtime.refreshAuthStatus('claude', native),
+      runtime.refreshAuthStatus('claude', native, undefined, 'native'),
+    ]);
+    await runtime.refreshAuthStatus('claude', native, undefined, 'native');
+    expect(authCheckStatus).toHaveBeenCalledTimes(1);
+    // Both slots got the reading.
+    expect(runtime.install.getAuth('claude').status).toEqual({ kind: 'unauthenticated' });
+    expect(runtime.install.getAuth('claude', undefined, 'native').status).toEqual({ kind: 'unauthenticated' });
+    await runtime.dispose();
+  });
+
+  it('a check still running when the sign-in ends is not handed to the check after it', async () => {
+    const ptySpawner = new FakePtySpawner();
+    let releaseOld!: () => void;
+    const authCheckStatus = vi.fn()
+      // Started during the sign-in, answers after it: the old credentials.
+      .mockImplementationOnce(() => new Promise<AgentAuthStatus>((resolve) => { releaseOld = () => resolve({ kind: 'unauthenticated' }); }))
+      .mockResolvedValue({ kind: 'authenticated', account: 'ada@example.com' });
+    const { runtime } = makeRuntime({ ptySpawner, authCheckStatus });
+    await runtime.startLogin('claude', 'login', SELECTED_CLI);
+    const during = runtime.refreshAuthStatus('claude', SELECTED_CLI);
+    await vi.waitFor(() => expect(authCheckStatus).toHaveBeenCalledTimes(1));
+    ptySpawner.processes[0]!.emitExit({ exitCode: 0, signal: null });
+    // Let the check that follows the sign-in get asked for while the old one is still out.
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    releaseOld();
+    expect(await during).toEqual(ok({ kind: 'unauthenticated' }));
+    await vi.waitFor(() => expect(authCheckStatus).toHaveBeenCalledTimes(2));
+    await vi.waitFor(() => expect(runtime.install.getAuth('claude').status).toEqual({ kind: 'authenticated', account: 'ada@example.com' }));
+    expect(await runtime.refreshAuthStatus('claude', SELECTED_CLI)).toEqual(ok({ kind: 'authenticated', account: 'ada@example.com' }));
+    expect(authCheckStatus).toHaveBeenCalledTimes(2);
+    await runtime.dispose();
+  });
+
   it('does not reuse "unknown": it is not a reading', async () => {
     const authCheckStatus = vi.fn(async (_ctx: AgentAuthContext): Promise<AgentAuthStatus> => ({ kind: 'unknown' }));
     const { runtime } = makeRuntime({ authCheckStatus });
@@ -942,6 +1009,7 @@ describe('MCP preparation failure containment', () => {
 
 function makeRuntime(
   options: {
+    providerId?: 'codex';
     hostDependencyLedger?: ReplicaHostDependencyLedger;
     authCheckStatus?: (ctx: AgentAuthContext) => Promise<AgentAuthStatus>;
     logger?: Logger;
@@ -968,8 +1036,8 @@ function makeRuntime(
   const registry = createPluginRegistry<CLIAgentPluginProvider>();
   registry.register({
     metadata: {
-      id: 'claude',
-      name: 'Claude Code',
+      id: options.providerId ?? 'claude',
+      name: 'Test agent',
       description: 'Test provider',
       websiteUrl: 'https://example.com',
     },

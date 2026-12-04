@@ -53,14 +53,12 @@ export function useGroupMemberPanelControls({ chatId, chatKind, settings, snapsh
 
   const shownAgent = useShownAgentStatus() // #7199 资料卡画的那一格:宿主闲时收回着 ≠ 不在线
   const profileOf = useCallback((memberId: string): MemberProfileCardModel | null => {
-    if (!snapshot) return null
+    if (!snapshot || !Object.hasOwn(identities, memberId)) return null
     const identity = identities[memberId]
-    if (!identity) return null
     const human = snapshot.humans.find((member) => member.id === memberId)
     if (human) return toHumanProfile(human, identity)
     const agent = snapshot.agents.find((member) => member.id === memberId)
-    if (agent) return toAgentProfile(agent, identity, shownAgent.status(agent.id, groupAgentDisplayStatus(agent, agentStatuses)), agentOwnerDisplayName(identity, identities))
-    return null
+    return agent ? toAgentProfile(agent, identity, shownAgent.status(agent.id, groupAgentDisplayStatus(agent, agentStatuses)), agentOwnerDisplayName(identity, identities)) : null
   }, [agentStatuses, identities, shownAgent, snapshot])
 
   const runMutation = useCallback(async (action: () => Promise<void>): Promise<boolean> => {
@@ -71,7 +69,7 @@ export function useGroupMemberPanelControls({ chatId, chatKind, settings, snapsh
       await onReload()
       return true
     } catch (err) {
-      setError(String((err as Error)?.message ?? err))
+      setError(String((err as { message?: unknown } | null | undefined)?.message ?? err))
       // @@@2247 失败后按权威名册重读:删不掉的幽灵行靠 allow-shrink 自愈,没权限的成员留着、错误显示出来。
       void onReload()
       return false
@@ -93,6 +91,7 @@ export function useGroupMemberPanelControls({ chatId, chatKind, settings, snapsh
   const isSelfLeaving = useCallback((profile: MemberProfileCardModel) => (
     chatKind === 'topic' && profile.id === currentUserId
   ), [chatKind, currentUserId])
+  const canRemove = useCallback((profile: MemberProfileCardModel) => canManage(profile) || ownsAgent(profile) || isSelfLeaving(profile), [canManage, ownsAgent, isSelfLeaving])
   const topicRemovalLabel = useCallback((profile: MemberProfileCardModel) => isSelfLeaving(profile)
     ? t('topic.leave') : t('createGroup.removeMember', { ns: 'contacts', name: profile.displayName }), [isSelfLeaving, t])
   // Leaving a topic only stops its notifications; the source conversation can still read it. Say so where the action is.
@@ -104,7 +103,7 @@ export function useGroupMemberPanelControls({ chatId, chatKind, settings, snapsh
   const setListenMode = useCallback((profile: MemberProfileCardModel, mode: ListenMode) => (
     runMutation(() => chatService.setAgentListenMode(chatId, profile.id, mode))
   ), [chatId, runMutation])
-  // Only the owner sees it, only for another human (the database also requires both). Project groups say why it is closed.
+  // Only the owner sees it, only for another human (the database also requires both).
   const canTransferOwner = useCallback((profile: MemberProfileCardModel) => (
     isGroup && settings?.my_role === 'owner' && profile.type === 'human' && profile.id !== currentUserId
   ), [currentUserId, isGroup, settings?.my_role])
@@ -129,25 +128,25 @@ export function useGroupMemberPanelControls({ chatId, chatKind, settings, snapsh
   }, [ask, chatId, isGroup, ownsAgent, runMutation, t, topicRemovalHint, topicRemovalLabel])
 
   const editControlsFor = useCallback((profile: MemberProfileCardModel): MemberProfileEditControls | undefined => {
-    const manageable = canManage(profile)
-    const owned = ownsAgent(profile)
-    const self = isSelfLeaving(profile)
-    if (!manageable && !owned && !self && !canEditListenMode(profile)) return undefined
+    const removable = canRemove(profile)
+    const canChangeListenMode = canEditListenMode(profile)
+    if (!removable && !canChangeListenMode) return undefined
+    const canChangeRole = isGroup && canManage(profile)
     return {
-      canChangeRole: isGroup && manageable,
-      onChangeRole: isGroup && manageable ? (role) => { void setRole(profile, role) } : undefined,
-      onChangeListenMode: canEditListenMode(profile) ? (mode) => { void setListenMode(profile, mode) } : undefined,
+      canChangeRole,
+      onChangeRole: canChangeRole ? (role) => { void setRole(profile, role) } : undefined,
+      onChangeListenMode: canChangeListenMode ? (mode) => { void setListenMode(profile, mode) } : undefined,
       transferOwner: canTransferOwner(profile)
         ? { onTransfer: () => { void transferOwner(profile) } }
         : undefined,
-      canRemove: manageable || owned || self,
+      canRemove: removable,
       removeLabel: !isGroup ? topicRemovalLabel(profile) : undefined,
       removeHint: !isGroup ? topicRemovalHint(profile) : undefined,
       onRemove: () => remove(profile),
       busy,
       editError: error,
     }
-  }, [busy, canEditListenMode, canManage, canTransferOwner, error, isGroup, isSelfLeaving, ownsAgent, remove, setListenMode, setRole, topicRemovalHint, topicRemovalLabel, transferOwner])
+  }, [busy, canEditListenMode, canManage, canRemove, canTransferOwner, error, isGroup, remove, setListenMode, setRole, topicRemovalHint, topicRemovalLabel, transferOwner])
 
   const profileTrigger = useCallback((memberId: string): { handle: MemberProfileHandle; payload: ActiveMemberProfile } | null => {
     const profile = profileOf(memberId)
@@ -155,14 +154,14 @@ export function useGroupMemberPanelControls({ chatId, chatKind, settings, snapsh
   }, [profileCard, profileOf])
 
 
-  // 项目群不拉人类进来:「添加成员」还在(加自己的 agent),人类那一页换成原因(GroupAddMembersSheet)。
+  // 没有邀请权限时「添加成员」还在(加自己的 agent),人类那一页换成原因(GroupAddMembersSheet)。
   const { showInvite } = groupInviteAccess(chatKind, settings)
   const mobile = useMobileShell()
 
 
   const rowActions = useCallback((memberId: string): ReactNode => {
     const profile = profileOf(memberId)
-    if (!profile || (!canManage(profile) && !ownsAgent(profile) && !isSelfLeaving(profile) && !canEditListenMode(profile))) return null
+    if (!profile || (!canRemove(profile) && !canEditListenMode(profile))) return null
     return (
       // 有 hover 的设备:行悬停/聚焦时才显形,隐藏时连点击一起关掉(看不见的钮不许点得到)。
       // 没有 hover 的触屏:一直显示 —— 否则管理者在手机上永远找不到它。
@@ -173,11 +172,7 @@ export function useGroupMemberPanelControls({ chatId, chatKind, settings, snapsh
           render={<IconButton size="sm" aria-label={t('group.memberList.manage', { name: profile.displayName })}><MoreHorizontal /></IconButton>} />
       </span>
     )
-  }, [canEditListenMode, canManage, isSelfLeaving, manageMenu, ownsAgent, profileOf, t])
-
-  const errorLine: ReactNode = error && !profileOpen
-    ? <div role="alert" style={errorStyle}>{error}</div>
-    : null
+  }, [canEditListenMode, canRemove, manageMenu, profileOf, t])
 
   const overlays: ReactNode = (
     <>
@@ -199,7 +194,7 @@ export function useGroupMemberPanelControls({ chatId, chatKind, settings, snapsh
                   {menuProfile.role === 'admin' ? t('group.memberList.revokeAdmin') : t('group.memberList.makeAdmin')}
                 </MenuItem>
               ) : null}
-              {canManage(menuProfile) || ownsAgent(menuProfile) || isSelfLeaving(menuProfile) ? (
+              {canRemove(menuProfile) ? (
                 <MenuItem danger onClick={() => { void remove(menuProfile) }}>
                   {!isGroup ? <span className="flex flex-col gap-1">{topicRemovalLabel(menuProfile)}<small className="text-[length:var(--font-caption)] text-[var(--faint-fg)]">{topicRemovalHint(menuProfile)}</small></span>
                     : ownsAgent(menuProfile) ? t('group.memberList.agentLeave') : t('group.settings.removeMemberTitle')}
@@ -236,5 +231,7 @@ export function useGroupMemberPanelControls({ chatId, chatKind, settings, snapsh
     </>
   )
 
-  return { showInvite, rowActions, profileTrigger, overlays, errorLine }
+  return { showInvite, rowActions, profileTrigger, overlays,
+    errorLine: error && !profileOpen ? <div role="alert" style={errorStyle}>{error}</div> : null,
+  }
 }

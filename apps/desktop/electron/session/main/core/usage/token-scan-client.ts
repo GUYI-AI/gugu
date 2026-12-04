@@ -23,7 +23,7 @@ export type TokenCachePager = {
   save(row: CachedLogFileSave): void;
 };
 
-export type TokenScanRequest = {
+type TokenScanRequest = {
   providerSessions: Array<{ provider: string; providerSessionId: string }>;
   rootsByProvider: Record<string, string[]>;
   /** sessionId → 来源时间段(咕咕模型 / 自己账号)。 */
@@ -34,7 +34,7 @@ export type TokenScanResult = { rows: TokenDayRow[]; stats: TokenScanStats };
 
 const HYDRATE_PAGE_ROWS = 40;
 /** 空闲这么久就收掉线程(连同它内存里已解析的条目);下次打开用量页从库缓存分页灌回去。 */
-export const TOKEN_SCAN_IDLE_MS = 5 * 60_000;
+const TOKEN_SCAN_IDLE_MS = 5 * 60_000;
 
 const yieldToEventLoop = () => new Promise<void>((resolve) => setImmediate(resolve));
 

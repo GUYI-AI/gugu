@@ -9,14 +9,14 @@ import { useDevicesStore } from '@/store/devicesContext'
 import { formatRelativeTime } from '@/i18n/format'
 import { AgentWatchNote, AgentWatchScreen } from './AgentWatchChrome'
 import { LiveGlyph } from './StatusGlyph'
-import { sessionListFromDigest } from '@/session/shared/remote-sessions/session-list-sync'
+import { sessionListFromDigest } from '@renderer/lib/remote-sessions/session-list-sync'
 import { useMachineLabel } from './useMachineLabel'
 import { visibleMachines, workspaceDevices } from './machine-list'
 import { DeviceDirectoryRetry } from './DeviceDirectoryRetry'
 import { PhoneHostSetupEntry } from './PhoneHostSetupEntry'
 import { platform } from '@/platform'
 import { Unknown } from '@/components/ui/Unknown'
-import './task-flow-catalog'
+import './session-flow-catalog'
 
 /**
  * 选机器页:群里派任务选「在哪台电脑上」(DispatchMachine)。新建任务不再先选机器(DESIGN 点击路径 4a,机器是新建页上的一行)。
@@ -70,7 +70,7 @@ export function MachinesPage({
 
       {devices.length === 0 && !loading && !error ? (
         <div className="gg-aw-placeholder">
-          <div>{platform.capabilities?.phoneAgentHost ? tFlow('noHost') : t('agentWatch.machines.empty')}</div>
+          <div>{platform.capabilities.phoneAgentHost ? tFlow('noHost') : t('agentWatch.machines.empty')}</div>
           <PhoneHostSetupEntry />
         </div>
       ) : null}

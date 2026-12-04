@@ -12,7 +12,7 @@ import { useShownAgentStatus } from './chat/useAgentsOnCloudComputer'
 
 export type AgentContactTone = AgentDisplayStatus
 
-export type AgentContactPresentation = {
+type AgentContactPresentation = {
   tone: AgentContactTone
   labelKey: `agentStatus.${string}`
   allowsLiveActions: boolean

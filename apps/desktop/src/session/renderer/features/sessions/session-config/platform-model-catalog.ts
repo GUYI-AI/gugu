@@ -37,7 +37,7 @@ export type PlatformModelCatalog = {
   catalogError: string | null;
 };
 
-export type PlatformModelCatalogState = PlatformModelCatalog & {
+type PlatformModelCatalogState = PlatformModelCatalog & {
   /** The catalog and what it rests on are read; while false `models` means nothing (❌ the harness route drawn, then replaced). */
   known: boolean;
   /** Read in this run (not the last run's snapshot) without a failure: an empty list here proves no retirement. */
@@ -54,7 +54,7 @@ export type PlatformModelCatalogState = PlatformModelCatalog & {
  * 「不该取」的那份目录:宿主送来的回包形状不对(解析时)。「咕咕提供的模型」分组是**加法**:取不到只让这一组
  * 缺席,harness 自家模型照常可选。❌ 拿它当「还没读到」—— 那是 `known: false`。
  */
-export const NO_PLATFORM_CATALOG: PlatformModelCatalog = {
+const NO_PLATFORM_CATALOG: PlatformModelCatalog = {
   models: [],
   agentDefault: null,
   sessionSelection: undefined,
@@ -67,9 +67,9 @@ export const NO_PLATFORM_CATALOG: PlatformModelCatalog = {
  */
 const CATALOG_TIMEOUT_MS = 8_000;
 /** A session's catalog entry (its preselection) is dropped this long after its last reader leaves. */
-export const SESSION_CATALOG_GC_MS = 5 * 60_000;
+const SESSION_CATALOG_GC_MS = 5 * 60_000;
 /** 这一侧问宿主没问到(IPC 失败 / 超时)。 */
-export const PLATFORM_CATALOG_RETRY_ERROR = guguCatalogReasonCode('host-not-ready');
+const PLATFORM_CATALOG_RETRY_ERROR = guguCatalogReasonCode('host-not-ready');
 
 /**
  * `catalogError` → 界面上那一句(按界面语言)+ 旁边给不给「重试」。
@@ -114,6 +114,7 @@ function parseModel(value: unknown): PlatformModelOption | null {
   if (typeof protocol !== 'string' || !PROTOCOLS.includes(protocol as PlatformModelProtocol)) {
     return null;
   }
+  const reasoningEfforts = parsePlatformReasoningEfforts(raw.reasoningEfforts);
   return {
     id,
     displayName: typeof raw.displayName === 'string' && raw.displayName ? raw.displayName : id,
@@ -130,8 +131,8 @@ function parseModel(value: unknown): PlatformModelOption | null {
         ? raw.contextWindow
         : null,
     // 同一条纪律,但「坏值」与「空」要分开:`[]` 是目录的答案(没有这根轴),坏值是「不知道」⇒ null。
-    reasoningEfforts: parsePlatformReasoningEfforts(raw.reasoningEfforts),
-    ...platformDefaultReasoningEffort(raw.defaultReasoningEffort, parsePlatformReasoningEfforts(raw.reasoningEfforts)),
+    reasoningEfforts,
+    ...platformDefaultReasoningEffort(raw.defaultReasoningEffort, reasoningEfforts),
     ...modelContextLengths(raw.contextLengths, raw.defaultContextLength,
       typeof raw.contextWindow === "number" ? raw.contextWindow : null),
     // 只认 true:缺省(旧主进程)与坏值都按「不用会员」—— 门槛在网关,这一格判错只会标错、不会放行(#7056)。
@@ -141,38 +142,28 @@ function parseModel(value: unknown): PlatformModelOption | null {
   };
 }
 
+function returnedModelId(value: unknown): string | undefined {
+  const id = typeof value === 'object' && value !== null && 'modelId' in value ? value.modelId : undefined;
+  return typeof id === 'string' ? id : undefined;
+}
+
 /** 跨进程边界的响应按不可信处理:形状不对的条目丢掉,而不是让 composer 崩在一个空字段上。 */
-export function parsePlatformModelCatalog(response: unknown): PlatformModelCatalog {
+function parsePlatformModelCatalog(response: unknown): PlatformModelCatalog {
   if (typeof response !== 'object' || response === null) return NO_PLATFORM_CATALOG;
   const raw = response as Record<string, unknown>;
   const models = Array.isArray(raw.models)
     ? raw.models.map(parseModel).filter((model): model is PlatformModelOption => model !== null)
     : [];
-  const agentDefault = raw.agentDefault;
-  const defaultModelId =
-    typeof agentDefault === 'object' &&
-    agentDefault !== null &&
-    typeof (agentDefault as Record<string, unknown>).modelId === 'string'
-      ? ((agentDefault as Record<string, unknown>).modelId as string)
-      : null;
+  const defaultModelId = returnedModelId(raw.agentDefault);
+  const selection = Object.hasOwn(raw, 'sessionSelection') ? raw.sessionSelection : undefined;
+  const selectedId = returnedModelId(selection);
   const knownModelIds = models.map((model) => model.id);
   const canonicalize = (modelId: string) =>
     platformModelIdFromRuntimeOption(modelId, knownModelIds) ?? modelId.trim();
   return {
     models,
     agentDefault: defaultModelId ? { modelId: canonicalize(defaultModelId) } : null,
-    sessionSelection:
-      Object.prototype.hasOwnProperty.call(raw, 'sessionSelection')
-        ? (() => {
-            const value = raw.sessionSelection;
-            if (value === null) return null;
-            if (typeof value !== 'object' || value === null) return undefined;
-            const modelId = (value as Record<string, unknown>).modelId;
-            return typeof modelId === 'string' && modelId.trim()
-              ? { modelId: canonicalize(modelId) }
-              : undefined;
-          })()
-        : undefined,
+    sessionSelection: selection === null ? null : selectedId?.trim() ? { modelId: canonicalize(selectedId) } : undefined,
     catalogError:
       typeof raw.catalogError === 'string' && raw.catalogError.trim() ? raw.catalogError : null,
   };
@@ -235,6 +226,19 @@ function platformModelsFor(providerId: string, catalog: readonly PlatformCatalog
     }));
 }
 
+function usePlatformCatalogReadings(providerId: string | null, surface: SessionpageSessionSurface, sessionId?: string | null) {
+  // #6264 会话 / 新建框在别的机器上:给不给咕咕那一组由那台机器自己的门说。
+  const host = useLibraryHost().remote;
+  const hostMachine = host?.deviceId ?? null;
+  const machine = sessionId ? machineRegistry.machineOf(sessionId) : hostMachine;
+  const online = machine === null || machine !== hostMachine || host?.online !== false;
+  const catalog = useReplica(platformModels, providerId !== null ? [] : null);
+  const harness = useReplica(harnessModelCatalog, providerId ? [machine, providerId, surface] : null, { read: online });
+  const selection = useReplica(sessionPlatformSelection, providerId && sessionId ? [sessionId, providerId, surface, machine] : null, { read: online });
+
+  return { machine, online, catalog, harness, selection };
+}
+
 /**
  * 当前 provider 的平台模型目录。providerId 为 null(未选 agent,或调用方关掉了平台分组)时什么都不读。
  * Derived, not read per surface: the account's catalog (`platformModels`) filtered to the engine's protocol, offered or not
@@ -246,18 +250,11 @@ export function usePlatformModelCatalog(
   surface: SessionpageSessionSurface,
   sessionId?: string | null
 ): PlatformModelCatalogState {
-  // #6264 会话 / 新建框在别的机器上:给不给咕咕那一组由那台机器自己的门说。
-  const host = useLibraryHost().remote;
-  const hostMachine = host?.deviceId ?? null;
-  const machine = sessionId ? machineRegistry.machineOf(sessionId) : hostMachine;
-  const online = machine === null || machine !== hostMachine || host?.online !== false;
-  const catalog = useReplica(platformModels, providerId !== null ? [] : null);
-  const harness = useReplica(harnessModelCatalog, providerId ? [machine, providerId, surface] : null, { read: online });
-  const selection = useReplica(sessionPlatformSelection, providerId && sessionId ? [sessionId, providerId, surface, machine] : null, { read: online });
+  const { machine, online, catalog, harness, selection } = usePlatformCatalogReadings(providerId, surface, sessionId);
 
-  // Offered or not is the machine's own gate (sessionpagePlatformGate), answered with its harness catalog. Not answered
-  // (the read failed, or a machine older than that answer): the group is absent, said as "not ready" with a retry.
-  const offer = harness.state === 'value' ? (harness.value.gugu as GuguModelsOffer | undefined) : undefined;
+  // Older hosts can answer the harness catalog without its offer; keep the group absent with a retry.
+  const answer: { gugu?: GuguModelsOffer } | null = harness.state === 'value' ? harness.value : null;
+  const offer = answer?.gugu;
   const gate = harness.state === 'unknown' || offer?.offered ? null : offer ? offer.reason : PLATFORM_CATALOG_RETRY_ERROR;
   const models = useMemo(
     () => (providerId && catalog.state === 'value' && !gate ? platformModelsFor(providerId, catalog.value) : []),
@@ -268,18 +265,16 @@ export function usePlatformModelCatalog(
     if (providerId) void harnessModelCatalog.refresh(machine, providerId, surface);
     if (providerId && sessionId) void sessionPlatformSelection.refresh(sessionId, providerId, surface, machine);
   };
-  // The catalog or the session's preselection could not be read: said with a retry (the group stays absent meanwhile).
-  const failed = refreshFailure(catalog) !== null || refreshFailure(selection) !== null || refreshFailure(harness) !== null;
-  const known = !providerId || (catalog.state !== 'unknown' && harness.state !== 'unknown' && (!sessionId || selection.state !== 'unknown'));
-  const catalogError = gate ?? (failed ? PLATFORM_CATALOG_RETRY_ERROR : null);
-  const agentDefault = selection.state === 'value' && selection.value.agentDefault
-    && models.some((model) => model.id === selection.value.agentDefault!.modelId && offeredInModelPicker(model))
-    ? selection.value.agentDefault : null;
+  const failed = [catalog, selection, harness].some(reading => refreshFailure(reading) !== null);
+  const ready = (sessionId ? [catalog, harness, selection] : [catalog, harness]).every(reading => reading.state !== 'unknown');
+  const known = !providerId || ready;
+  const selected = selection.state === 'value' ? selection.value : null;
+  const agentDefault = selected?.agentDefault;
   return {
     models: known ? models : [],
-    agentDefault,
-    sessionSelection: selection.state === 'value' ? selection.value.sessionSelection : undefined,
-    catalogError,
+    agentDefault: agentDefault && models.some(model => model.id === agentDefault.modelId && offeredInModelPicker(model)) ? agentDefault : null,
+    sessionSelection: selected?.sessionSelection,
+    catalogError: gate ?? (failed ? PLATFORM_CATALOG_RETRY_ERROR : null),
     known,
     // ❌ `stale`: a refresh on its way (a focus, a models-changed signal) keeps what is settled (owner 11-10: a notice rising and withdrawn).
     settled: known && online && catalog.state === 'value' && !failed,

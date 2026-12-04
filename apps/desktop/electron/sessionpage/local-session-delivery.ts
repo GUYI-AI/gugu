@@ -27,7 +27,7 @@ export type OfflineLocalSessionBinding = {
   providerId: string
 }
 
-export type LocalSessionInjectionAudit = {
+type LocalSessionInjectionAudit = {
   sessionId: string
   providerId: string
   messageId: string
@@ -46,7 +46,7 @@ export interface LocalSessionDeliveryBridge {
   replaceLiveWithOfflineForSession(sessionId: string): boolean
   unregisterSession(sessionId: string): void
   unregisterAgent(agentUserId: string, sessionId?: string): void
-  liveSessionIdByAgent(agentUserId: string): string | null
+  boundSessionIdByAgent(agentUserId: string): string | null
   deliveryKeyForSession(sessionId: string): string | null
   waitUntilReady?(sessionId: string): Promise<void>
   isSessionTurnInFlight?(sessionId: string): boolean
@@ -232,7 +232,7 @@ async function internalTryInjectSessionMessage(
   }
 }
 
-export function recordLocalSessionDeliveryFailureForTest(entry: {
+function recordLocalSessionDeliveryFailureForTest(entry: {
   sessionId: string
   providerId: string
   messageId: string
@@ -321,7 +321,7 @@ function recordLocalSessionInjectionAuditForTest(entry: LocalSessionInjectionAud
 }
 
 /** Snapshot of local-session ownership for host routing and built-run audits. */
-export function listLocalSessionDeliveryOwners(): Array<{
+function listLocalSessionDeliveryOwners(): Array<{
   agentUserId: string
   sessionId: string
   providerId: string
@@ -336,7 +336,7 @@ export const localSessionDeliveryTarget: SessionpageDeliveryTarget = {
   isSessionTurnInFlight: isLocalSessionTurnInFlight,
   // Local-session is a legacy PTY-backed target; its transport capability remains unclassified so the
   // common inbox reader does not infer a busy-turn tier from the owner registry alone.
-  liveSessionIdByAgent,
+  boundSessionIdByAgent,
   deliveryKeyForSession,
   sessionProviderSurface(sessionId) {
     const owner = listLocalSessionDeliveryOwners().find(
@@ -378,7 +378,7 @@ export function createLocalSessionDeliveryBridge(): LocalSessionDeliveryBridge {
     replaceLiveWithOfflineForSession: internalReplaceLiveWithOffline,
     unregisterSession: internalUnregisterSession,
     unregisterAgent: internalUnregisterAgent,
-    liveSessionIdByAgent,
+    boundSessionIdByAgent,
     deliveryKeyForSession,
     tryInjectSessionMessage: internalTryInjectSessionMessage,
     recordDeliveryFailure: recordLocalSessionDeliveryFailureForTest,
@@ -388,7 +388,7 @@ export function createLocalSessionDeliveryBridge(): LocalSessionDeliveryBridge {
   }
 }
 
-function liveSessionIdByAgent(agentUserId: string): string | null {
+function boundSessionIdByAgent(agentUserId: string): string | null {
   return bindingsByAgent.get(agentUserId)?.sessionId ?? offlineBindingsByAgent.get(agentUserId)?.sessionId ?? null
 }
 

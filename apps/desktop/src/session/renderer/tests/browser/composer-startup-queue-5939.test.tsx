@@ -20,6 +20,8 @@ Object.defineProperty(window, 'electronAPI', {
   value: { invoke: async () => [], eventOn: () => () => {}, eventSend: () => {}, getPathForFile: () => '' },
 });
 const { AcpChatStore } = await import('@renderer/features/sessions/acp/acp-chat-store');
+// app-state-ref is bound when app-state loads; this import loaded app-state only through modules that read the ref.
+await import('@renderer/lib/stores/app-state');
 let root: Root | null = null;
 let host: HTMLElement | null = null;
 let store: InstanceType<typeof AcpChatStore> | null = null;

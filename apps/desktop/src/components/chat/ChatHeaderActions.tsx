@@ -3,21 +3,17 @@ import { observer } from 'mobx-react-lite'
 import { useTranslation } from 'react-i18next'
 import type { GroupChatSettings, GroupCollabSnapshot } from '@gugu/core/shared/types/chat'
 import { useChatStore } from '../../store/chatContext'
-import { LayoutGrid, MessageSquare, SquarePen, Users } from '@/lib/icons'
+import { LayoutGrid, SquarePen, Users } from '@/lib/icons'
 import { AUTOMATION_TEST_IDS } from '../../lib/automationDom'
 import { Button } from '../ui/Button'
 import { IconButton } from '../ui/IconButton'
 import { Popover } from '../ui/Popover'
-import { DropdownMenu, MenuItem, MenuSeparator, MenuSubmenu } from '../ui/Menu'
+import { MenuItem, MenuSeparator } from '../ui/Menu'
 import { ChatHeaderMenu } from './ChatHeaderMenu'
 import { AppsButton, ChatAppsPicker } from './ChatAppsPicker'
 import { openApp } from '../appSlot/useOpenApp'
-import { GroupTopicsRows, TopicCallChip, TopicUnreadChip } from './GroupTopicsRows'
-import { useGroupTopics } from './useGroupTopics'
-import { topicCallTotal, topicUnreadTotal } from './groupTopicsModel'
 import { useChatWorkspaceHeaderDensity } from '@renderer/features/tabs/use-chat-workspace-header-density'
 import { useStripNarrow } from '../../session/renderer/features/tabs/tab-strip-narrow'
-import { useInnerSidebarPresent } from '../../lib/innerSidebarBridge'
 import { Unknown } from '../ui/Unknown'
 
 interface ChatHeaderActionsProps {
@@ -53,8 +49,6 @@ export const ChatHeaderActions = observer(function ChatHeaderActions({
   const activeChatId = chatId ?? currentChatId
   const narrow = useHeaderNarrow(moreButtonRef, Boolean(mobile))
   const density = useChatWorkspaceHeaderDensity(moreButtonRef)
-  const groupId = isGroupChat ? activeChatId : null
-  const topics = useGroupTopics(mobile ? null : groupId)
   const appsButton = useRef<HTMLButtonElement>(null)
   const [popup, setPopup] = useState<{ chatId: string | null; kind: 'apps' | null }>({ chatId: activeChatId, kind: null })
   if (popup.chatId !== activeChatId) setPopup({ chatId: activeChatId, kind: null })
@@ -66,13 +60,9 @@ export const ChatHeaderActions = observer(function ChatHeaderActions({
   const folded = density === 'menu'
   const labeled = density === 'labeled' || (density === undefined && !narrow)
   const showApps = !!activeChatId && !folded && (density !== undefined || !narrow)
-  // #2548 有内层侧栏的窗口里，群的话题都在那一列：按下哪一块，焦点和那一列就一起挪过去，所以每一块都不画话题按钮。
-  const innerColumn = useInnerSidebarPresent()
-  const showTopics = !mobile && !innerColumn && !!groupId
   const membersInMore = hasMembers && (folded || membersInMenu)
-  const topicsInMore = folded && showTopics
   const appsInMore = folded && !!activeChatId
-  const hasFoldedItems = folded && (membersInMore || topicsInMore || appsInMore)
+  const hasFoldedItems = folded && (membersInMore || appsInMore)
   const actionSize = density ? 'sm' : 'md'
   return <Popover.Root open={popup.kind === 'apps' && !mobile} modal={false} onOpenChange={(open) => open ? openPopup('apps') : closePopup()}>
     {onCreateAgent ? (
@@ -87,15 +77,6 @@ export const ChatHeaderActions = observer(function ChatHeaderActions({
       </Button>
       {isGroupChat && labeled && <span aria-hidden className="mx-1 h-4 border-s border-[var(--border)]" />}
     </> : null}
-    {groupId && <>
-      {showTopics && !folded && <DropdownMenu.Root key={groupId} modal={false} onOpenChange={(open) => { if (open) { onCloseHeaderMenu(); closePopup() } }}>
-        <DropdownMenu.Trigger data-testid={AUTOMATION_TEST_IDS.groupMenuTopics} aria-label={t('history.tabs.topics')}
-          render={<Button variant="ghost" size={actionSize} title={t('history.tabs.topics')}><MessageSquare />{labeled && t('history.tabs.topics')}{topicCallTotal(topics) > 0 ? <TopicCallChip count={topicCallTotal(topics)} at /> : <TopicUnreadChip count={topicUnreadTotal(topics)} />}</Button>} />
-        <DropdownMenu.Content data-testid={AUTOMATION_TEST_IDS.groupTopicsPopup} style={{ width: 320, maxWidth: 'min(320px, var(--available-width))' }} align="end">
-          <GroupTopicsRows chatId={groupId} />
-        </DropdownMenu.Content>
-      </DropdownMenu.Root>}
-    </>}
     {showApps && <>
       <Popover.Trigger ref={appsButton} onClick={onCloseHeaderMenu} render={<AppsButton size={actionSize} labeled={labeled} />} />
       {labeled && <span aria-hidden className="mx-1 h-4 border-s border-[var(--border)]" />}
@@ -109,9 +90,6 @@ export const ChatHeaderActions = observer(function ChatHeaderActions({
       {membersInMore ? <MenuItem data-pane-opener="" icon={<Users size={16} />} onClick={toggleMembers}>
         {t('header.memberList')}{memberCount == null ? '' : ` (${memberCount})`}
       </MenuItem> : null}
-      {topicsInMore && groupId && <MenuSubmenu icon={<MessageSquare size={16} />} label={t('history.tabs.topics')}>
-        <GroupTopicsRows chatId={groupId} />
-      </MenuSubmenu>}
       {appsInMore && <MenuItem icon={<LayoutGrid size={16} />} onClick={() => openPopup('apps')}>{t('header.apps')}</MenuItem>}
       {hasFoldedItems && <MenuSeparator />}
     </ChatHeaderMenu>

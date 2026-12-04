@@ -17,7 +17,7 @@ import {
   CLAUDE_CACHE_IDLE_COMPACT_TOKENS,
 } from './idle-compaction';
 
-export type ClaudeIdleCompactionConfig =
+type ClaudeIdleCompactionConfig =
   | { enabled: true; minTokens: number }
   | { enabled: false; reason: string };
 
@@ -84,7 +84,7 @@ export async function resolveClaudeIdleCompaction(opts: {
 const TRANSCRIPT_CHUNK_BYTES = 2 * 1024 * 1024;
 const TRANSCRIPT_SCAN_LIMIT_BYTES = 64 * 1024 * 1024;
 
-export interface PromptCacheReading {
+interface PromptCacheReading {
   /** TTL of the most recent cache write. */
   ttl: '1h' | '5m';
   /** Epoch ms of the most recent real model request that touched the cache (read or write); null if unstamped. */

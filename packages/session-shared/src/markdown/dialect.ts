@@ -1,21 +1,12 @@
-import { conversationLink, guguLinkScheme, parseGuguLink, parseShortRef, SHORT_REF_IN_TEXT } from '@gugu/core/shared/ui/guguLink';
+import { conversationLink, guguLinkScheme, parseGroupFileLink, parseGuguLink, parseShortRef, SHORT_REF_IN_TEXT } from '@gugu/core/shared/ui/guguLink';
 import { uuidPrefixRange } from '@gugu/core/shared/idPrefix';
+import { publicWebUrl } from '@gugu/core/shared/publicWebHost';
 /**
- * The one markdown dialect of Gugu.
- *
- * Every surface parses with these remark plugins, sanitizes with this schema and
- * normalizes source text with `normalizeMarkdownSource` — the React `<Markdown>`
- * component (chat, previews, documents) and the transcript's DOM blocks alike. A
- * message therefore cannot mean one thing in a chat bubble and another in the
- * transcript; a surface only chooses a trust level, never its own grammar.
- *
- * Trust levels:
- *  - `chat`: other people's words. Raw HTML and images stay literal text — no
- *    markup passthrough and no remote request on render (#1536/#1734).
- *  - `document`: the user's own files, PR comments, extension notes. Raw HTML is
- *    parsed and then sanitized; images are rendered.
+ * #1536/#1734 Surfaces share this parser and sanitizer; per-surface rendering rules belong here.
+ * Shared Markdown grammar and sanitizer. In chat, render raw HTML literally and hide comments.
+ * Group-file images use the reader's access. Public web images use the cookie-free host fetch.
+ * Other chat images stay literal. Document Markdown sanitizes parsed HTML and renders images.
  */
-
 import type { Link, Nodes, Parent, Root, RootContent, Text } from 'mdast';
 import { normalizeLatexMathDelimitersWithLines } from '@gugu/core/shared/markdownMath.mjs';
 import rehypeKatex from 'rehype-katex';
@@ -30,6 +21,7 @@ import remarkParse from 'remark-parse';
 import { unified, type Pluggable, type PluggableList } from 'unified';
 import { normalizeWindowsMarkdownFileLinks } from './mention-grammar';
 import { remarkPandocDollarMath } from './pandoc-dollar-math';
+import { remarkHtmlRenderFenceSources } from './html-render-fence';
 
 export { hookLinkIconFallback, rehypeLinkIcons } from './link-icons';
 
@@ -118,40 +110,34 @@ function linkProse(tree: Root, split: (node: Text) => Array<Text | Link>) {
   visit(tree);
 }
 
-/**
- * `msg:<id>` / `session:<id>` in a message's prose (guguLink.ts `parseShortRef`) is a link to that message or session,
- * as written: the pill resolves it as the reader sees it — a message in the message's own chat (a topic or DM is its
- * own chat, never its source), a session among the reader's own. A whole message id is that message's link.
- */
+/** Resolve short references in the message's own chat and in the reader's sessions. */
 function remarkShortRefLinks(chatId: string) {
-  return (tree: Root) => linkProse(tree, (node) => {
-    const out: Array<Text | Link> = [];
-    let at = 0;
-    for (const match of node.value.matchAll(SHORT_REF_IN_TEXT)) {
-      const ref = parseShortRef(match[0]);
-      if (!ref) continue;
-      if (match.index > at) out.push({ type: 'text', value: node.value.slice(at, match.index) });
-      const url = ref.kind === 'msg' && !uuidPrefixRange(ref.id) ? conversationLink(chatId, ref.id) : `${ref.kind}:${ref.id}`;
-      out.push({ type: 'link', url, children: [{ type: 'text', value: match[0] }] });
-      at = match.index + match[0].length;
-    }
-    if (out.length === 0) return [node];
-    if (at < node.value.length) out.push({ type: 'text', value: node.value.slice(at) });
-    return out;
-  });
+  return (tree: Root) => linkProse(tree, (node) => splitProseLinks(node, SHORT_REF_IN_TEXT, (label) => {
+    const ref = parseShortRef(label);
+    if (!ref) return null;
+    const url = ref.kind === 'msg' && !uuidPrefixRange(ref.id) ? conversationLink(chatId, ref.id) : `${ref.kind}:${ref.id}`;
+    return { url, label };
+  }));
 }
 
 function bareGuguLinks(node: Text): Array<Text | Link> {
+  return splitProseLinks(node, GUGU_LINK_IN_TEXT, (text) => {
+    const chars = [...text];
+    const stop = chars.findIndex((ch) => CJK_URL_STOPS.has(ch));
+    const url = (stop < 0 ? text : chars.slice(0, stop).join('')).replace(/[.,:;!?]+$/, '');
+    return parseGuguLink(url) ? { url, label: url } : null;
+  });
+}
+
+function splitProseLinks(node: Text, pattern: RegExp, project: (text: string) => { url: string; label: string } | null): Array<Text | Link> {
   const out: Array<Text | Link> = [];
   let at = 0;
-  for (const match of node.value.matchAll(GUGU_LINK_IN_TEXT)) {
-    const chars = [...match[0]];
-    const stop = chars.findIndex((ch) => CJK_URL_STOPS.has(ch));
-    const url = (stop < 0 ? match[0] : chars.slice(0, stop).join('')).replace(/[.,:;!?]+$/, '');
-    if (!parseGuguLink(url)) continue;
+  for (const match of node.value.matchAll(pattern)) {
+    const link = project(match[0]);
+    if (!link) continue;
     if (match.index > at) out.push({ type: 'text', value: node.value.slice(at, match.index) });
-    out.push({ type: 'link', url, children: [{ type: 'text', value: url }] });
-    at = match.index + url.length;
+    out.push({ type: 'link', url: link.url, children: [{ type: 'text', value: link.label }] });
+    at = match.index + link.label.length;
   }
   if (out.length === 0) return [node];
   if (at < node.value.length) out.push({ type: 'text', value: node.value.slice(at) });
@@ -160,7 +146,7 @@ function bareGuguLinks(node: Text): Array<Text | Link> {
 
 function isBareUrl(link: Link): boolean {
   const only = link.children[0];
-  return link.children.length === 1 && only?.type === 'text' && only.value === link.url && BARE_URL.test(link.url);
+  return link.children.length === 1 && only.type === 'text' && only.value === link.url && BARE_URL.test(link.url);
 }
 
 /**
@@ -206,19 +192,25 @@ export function messageReferenceBlocks(source: string): { content: string; block
     const start = node.position?.start.offset;
     const end = node.position?.end.offset;
     if (start == null || end == null) continue;
-    const raw = content.slice(start, end).trim();
-    const only = node.children[0];
-    const href = only?.type === 'text' && only.value === raw ? raw
-      : only?.type === 'link' && (raw === `<${only.url}>` || raw === only.url) ? only.url : null;
-    if (!href || (!href.toLowerCase().startsWith('gugu-chat://') && !href.toLowerCase().startsWith('gugu-widget://'))) continue;
-    const parsed = parseGuguLink(href);
-    const target: MessageReferenceTarget | null = parsed?.kind === 'widget' ? parsed
-      : parsed?.kind === 'chat' && parsed.messageId ? { kind: 'message', chatId: parsed.chatId, messageId: parsed.messageId } : null;
+    const href = referenceHref(node.children[0], content.slice(start, end).trim());
+    if (!href || !/^gugu-(chat|widget):\/\//i.test(href)) continue;
+    const target = referenceTarget(href);
     if (!target) continue;
     blocks.push({ start, end, href, target });
     if (blocks.length === 4) break;
   }
   return { content, blocks };
+}
+
+function referenceHref(only: Extract<RootContent, { type: 'paragraph' }>['children'][number], raw: string): string | null {
+  return only.type === 'text' && only.value === raw ? raw
+    : only.type === 'link' && (raw === `<${only.url}>` || raw === only.url) ? only.url : null;
+}
+
+function referenceTarget(href: string): MessageReferenceTarget | null {
+  const parsed = parseGuguLink(href);
+  return parsed?.kind === 'widget' ? parsed
+    : parsed?.kind === 'chat' && parsed.messageId ? { kind: 'message', chatId: parsed.chatId, messageId: parsed.messageId } : null;
 }
 
 /** Preview only the same parsed blocks. Labels never include a quoted message's body; `words` are the reader's language. */
@@ -250,7 +242,7 @@ export function markdownMentionReferences(text: string): Array<{ start: number; 
     const children = parent.children;
     children.forEach((node, index) => {
       if (node.type === 'link') {
-        const previous = children[index - 1];
+        const previous = index === 0 ? undefined : children[index - 1];
         const start = node.position?.start.offset;
         const end = node.position?.end.offset;
         if (previous?.type !== 'text' || !previous.value.endsWith('@') || start == null || end == null) return;
@@ -276,18 +268,24 @@ function imageLiteral(node: Nodes): string {
   return `![${node.alt ?? ''}][${node.label ?? node.identifier}]`;
 }
 
-/** `chat` trust: raw HTML and images become their literal source text. */
+const HTML_COMMENT = /<!--[\s\S]*?-->/g;
+
+/**
+ * `chat` trust: raw HTML and images become their literal source text. HTML that is only comments is dropped, as a
+ * document drops it (the sanitizer); an image of a group's file or a public web address stays an image (Markdown draws it).
+ */
 function remarkLiteralizeUntrusted(options: { keepImages?: boolean } = {}) {
   return (tree: Root) => {
     const visit = (parent: Parent) => {
-      parent.children = parent.children.map((child) => {
+      parent.children = parent.children.flatMap((child) => {
         const node = child as Nodes;
-        if (node.type === 'html') return { type: 'text', value: node.value } as Text as RootContent;
+        if (node.type === 'html') return node.value.replace(HTML_COMMENT, '').trim() ? [{ type: 'text', value: node.value } as Text as RootContent] : [];
+        if (node.type === 'image' && (parseGroupFileLink(node.url) || publicWebUrl(node.url))) return [child];
         if ((node.type === 'image' || node.type === 'imageReference') && !options.keepImages) {
-          return { type: 'text', value: imageLiteral(node) } as Text as RootContent;
+          return [{ type: 'text', value: imageLiteral(node) } as Text as RootContent];
         }
         if ('children' in node) visit(node as Parent);
-        return child;
+        return [child];
       });
     };
     visit(tree);
@@ -344,7 +342,7 @@ function hardBreakPositions(node: Text, source: string): Text['position'][] | un
 /** Frontmatter is shown as a yaml code block — never as a setext heading (#5375). */
 function remarkFrontmatterAsCode() {
   return (tree: Root) => {
-    const first = tree.children[0];
+    const first = tree.children.at(0);
     if (first?.type !== 'yaml') return;
     tree.children[0] = { type: 'code', lang: 'yaml', value: first.value, position: first.position };
   };
@@ -360,6 +358,7 @@ export function markdownRemarkPlugins(options: MarkdownDialectOptions): Pluggabl
   return [
     ...(options.frontmatter ? [remarkFrontmatter, remarkFrontmatterAsCode] : []),
     ...GRAMMAR,
+    remarkHtmlRenderFenceSources,
     ...(options.trust === 'chat' ? [literalize] : []),
     ...(options.hardBreaks ? [remarkHardBreaks] : []),
     ...(options.messageChat ? [[remarkShortRefLinks, options.messageChat] as Pluggable] : []),
@@ -434,16 +433,8 @@ function rehypeHeadingIds() {
 const classesOf = (node: HastNode): unknown[] => (Array.isArray(node.properties?.className) ? (node.properties.className as unknown[]) : []);
 
 /**
- * @@@no-mathml — a formula keeps its meaning for a reader without a single MathML element reaching the page.
- *
- * KaTeX adds a visually hidden `<math>` copy of every formula. Chromium loads its MathML stylesheet for the whole
- * renderer process the first time one MathML element is styled, wherever it sits, and a rule in it
- * (`mmultiscripts > mprescripts ~ :nth-child(…)`) then makes every element insertion or removal anywhere re-style the
- * full subtree of each following sibling: one formula on screen and from then on a new message re-styles the whole
- * chat (measured: the same insertion re-styles 1 element before the first `<math>` exists, 5005 after).
- *
- * What that copy was for stays, as plain HTML: the formula is `role="math"` named by its TeX source (assistive
- * technology reads the source), and the hidden span holds the source as text, so a copied selection still carries it.
+ * @@@no-mathml. Chromium's MathML stylesheet makes unrelated DOM insertions restyle later siblings.
+ * Keep the TeX annotation as the accessible math name and as selectable text in the hidden span.
  */
 function rehypeMathWithoutMathml() {
   return (tree: HastNode) => {

@@ -32,7 +32,7 @@ export function buildContextActionText(action: ContextAction): string {
 
 // ─── Builders ────────────────────────────────────────────────────────────────
 
-export function buildLinkedIssueContextAction(issue?: LinkedIssue): IssueContextAction | null {
+function buildLinkedIssueContextAction(issue?: LinkedIssue): IssueContextAction | null {
   if (!issue) return null;
   return {
     id: `linked-issue:${issue.provider}:${issue.identifier}`,
@@ -42,7 +42,7 @@ export function buildLinkedIssueContextAction(issue?: LinkedIssue): IssueContext
   };
 }
 
-export function buildPromptLibraryContextActions(
+function buildPromptLibraryContextActions(
   prompts: PromptLibraryPrompt[]
 ): PromptContextAction[] {
   return prompts

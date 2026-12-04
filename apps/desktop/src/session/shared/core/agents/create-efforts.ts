@@ -30,7 +30,7 @@ import {
  *
  * 新建页(`resolveCreateEfforts`)与会话内(acp-chat-panel)都经这里,❌ 两处各算一遍、❌ 按 harness 特判。
  */
-export const DEFAULT_INITIAL_EFFORT = 'medium';
+const DEFAULT_INITIAL_EFFORT = 'medium';
 
 export function resolveInitialEffort(
   efforts: ResolvedModelEfforts | null,
@@ -72,7 +72,7 @@ export function resolveEffortCatalog(
  * 平台模型、但这一家在这条腿上选的档到不了网关(插件能力事实 `effort.platformUndeliveredOn`,#6218):
  * 那一格没有推理档可选,❌ 不画一个按得动却不生效的控件。
  */
-export type EffortSource = 'harness' | 'platform' | 'platform-undelivered';
+type EffortSource = 'harness' | 'platform' | 'platform-undelivered';
 
 export function effortSourceFor(
   platformModel: boolean,

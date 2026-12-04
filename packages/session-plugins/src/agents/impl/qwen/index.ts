@@ -26,7 +26,7 @@ import { qwenRevert } from './revert';
 const sessionBundle = qwenSessionBundleDescriptor satisfies SessionBundleDescriptor;
 const qwenMcp = qwenScopedMcpAdapter();
 
-export const plugin = definePlugin(
+const plugin = definePlugin(
   {
     id: 'qwen',
     name: 'Qwen Code',

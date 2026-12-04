@@ -14,7 +14,7 @@ describe.skipIf(!electron)('shared local projection with real Electron', () => {
   beforeAll(async () => {
     temporary = fs.mkdtempSync(path.join(os.tmpdir(), 'gugu-projection-'));
     const repo = process.cwd();
-    const support = path.join(repo, 'apps/desktop/electron/session/main/core/extensions/test-support');
+    const support = path.join(repo, 'apps/desktop/electron/session/main/core/apps/test-support');
     const shared = { name: 'projection-shared', setup(builder: import('esbuild').PluginBuild) {
       builder.onResolve({ filter: /^@shared\// }, ({ path: imported }) => ({ path: path.join(repo, 'apps/desktop/src/session/shared', `${imported.slice(8)}.ts`) }));
     } };
@@ -24,8 +24,9 @@ describe.skipIf(!electron)('shared local projection with real Electron', () => {
       '@main/lib/logger': 'export const log={warn(){}}',
       '../sessions/session-events': 'export const sessionEvents={on(){}}',
       '../projects/project-events': 'export const projectEvents={on(){}}',
-      './projection-task': 'export async function projectionTaskProject(){return "fixture-project"}',
+      './projection-session': 'export async function projectionSessionProject(){return "fixture-project"}',
       './app-programs-elsewhere': 'export function knownSessionMachine(){return undefined}',
+      '../session-extension-services': 'export const log={warn(){}}; export const sessionEvents={on(){}}; export const projectEvents={on(){}}',
     };
     await build({ entryPoints: [path.join(support, 'projection-electron.ts')], outfile: path.join(temporary, 'main.cjs'),
       bundle: true, platform: 'node', format: 'cjs', external: ['electron'], plugins: [shared, {

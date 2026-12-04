@@ -31,7 +31,7 @@ export const TRANSPORT_TEXT_LIMIT = 8_192;
 const TRIMMED_FIELDS = ['outputText', 'rawOutput', 'rawInput', 'content'] as const;
 
 /**
- * 工具交回来的图**不随记录走**:每张只留 `{ mimeType, chars }`(`imageRefs`)。No view draws or fetches them.
+ * 工具交回来的图**不随记录走**:每张只留 `{ mimeType, chars }`(`imageRefs`)。The output tile reads them on demand from the owning session.
  *
  * 为什么(owner 10-15「手机上看的话每张图传过去岂不是很 costly」,155 定):随记录下发时,app_check 的四张约
  * 120K 字跟着冷开那一份一起下来,可轮次默认是折叠的,人还没看见(2026-10-15 实抓手机流量)。
@@ -87,15 +87,17 @@ function plainCall(node: ToolNode, unwrap: boolean): boolean {
  */
 export const HELD_TITLE_CHARS = 80;
 
+function allowsStepLine(node: ToolNode): boolean {
+  return node.kind !== 'background-command-done-tool-call' && !('backgroundTaskId' in node && node.backgroundTaskId);
+}
+
 /**
  * Whether a call is only ever its step line to the conversation view. Not a sub-agent's own call (the roster lists
  * each with its title and whole detail), a call that left a background task (the task list names the task by its
  * title), nor the notice that such a task ended (its line is its title).
  */
 function stepLineOnly(node: ToolNode): boolean {
-  if (node.kind === 'background-command-done-tool-call') return false;
-  if ('parentToolCallId' in node && node.parentToolCallId) return false;
-  return !('backgroundTaskId' in node && node.backgroundTaskId);
+  return allowsStepLine(node) && !('parentToolCallId' in node && node.parentToolCallId);
 }
 
 /**
@@ -152,9 +154,9 @@ function pageFacts(turns: readonly TranscriptTurn[]): PageFacts {
 }
 
 /** A call with nothing but what orders, counts and times it. `row`: it is drawn when its fold opens, so it is marked. */
-function stubOf(node: ToolNode, limit: number, row: boolean, facts?: PageFacts): ToolNode {
+function stubOf(node: Readonly<ToolNode>, limit: number, row: boolean, facts?: PageFacts): ToolNode {
   const stub: Record<string, unknown> = { title: '' };
-  for (const [field, value] of Object.entries(node)) {
+  for (const [field, value] of Object.entries<unknown>(node)) {
     if (STUB_STRINGS.has(field) || typeof value === 'number' || typeof value === 'boolean') stub[field] = value;
   }
   if (row) stub.held = true;
@@ -165,16 +167,16 @@ function stubOf(node: ToolNode, limit: number, row: boolean, facts?: PageFacts):
   return stub as unknown as ToolNode;
 }
 
-/** A confirmed send to agents only, with its text cut to the opening; null when it is not one or has nothing to cut. */
-function foldedSend(node: ToolNode, facts: PageFacts): ToolNode | null {
-  if (node.kind !== 'mcp-tool-call' || node.status !== 'done' || node.parentToolCallId || !isGuguServer(node.server) || !PLAIN_SEND.test(node.tool)) return null;
+/** Cut a confirmed send to agents to its opening, or return the original call. */
+function foldedSend(node: ToolNode, facts: PageFacts): ToolNode {
+  if (node.kind !== 'mcp-tool-call' || node.status !== 'done' || node.parentToolCallId || !isGuguServer(node.server) || !PLAIN_SEND.test(node.tool)) return node;
   const to = sendAddressesOf(node, facts.turn);
-  if (!to?.confirmed || !to.recipients?.length || !to.recipients.every(address => facts.agents.has(address))) return null;
+  if (!to?.confirmed || !to.recipients?.length || !to.recipients.every(address => facts.agents.has(address))) return node;
   try {
     const args = JSON.parse(node.rawInput ?? '') as Record<string, unknown> | null;
-    if (!args || typeof args.text !== 'string' || args.text.length <= HELD_BODY_CHARS) return null;
+    if (!args || typeof args.text !== 'string' || args.text.length <= HELD_BODY_CHARS) return node;
     return { ...node, rawInput: JSON.stringify({ ...args, text: args.text.slice(0, HELD_BODY_CHARS) }), held: true };
-  } catch { return null; }
+  } catch { return node; }
 }
 
 /** A message or a thought as a folded page carries it; the item itself when it holds nothing a fold hides. */
@@ -195,107 +197,105 @@ function foldedItem(item: TranscriptItem, facts: PageFacts): TranscriptItem {
   return folded !== null && folded.length < item.text.length ? { ...item, text: folded, held: true } : item;
 }
 
-/** Whether the view derives this call's step detail from its raw input: the last resort of `toolStepDetail`. */
-function detailFromRawInput(node: ToolNode, source: Record<string, unknown>): boolean {
-  if (node.kind === 'read-tool-call' || node.kind === 'search-tool-call' || node.kind === 'web-fetch-tool-call') return false;
-  return source.inputSummary == null && (node.kind !== 'execute-tool-call' || source.command == null);
-}
-
 function isToolNode(item: TranscriptItem): item is ToolNode {
   return item.kind !== 'message' && item.kind !== 'thinking';
 }
 
-/** @returns 裁过的那一份，或者原对象（一个字都没超时）。 */
+// A successful root send contains the conversation's message, just like a message item (a widget's data included).
+// Cutting its JSON makes the reply disappear on phones and remote desktops.
+function keepsSendInput(node: ToolNode): boolean {
+  return node.kind === 'mcp-tool-call' && node.status === 'done'
+    && !node.parentToolCallId && isGuguServer(node.server)
+    && (node.tool === 'message_send' || node.tool === 'session_message' || node.tool === 'widget_send'
+      || catalogCall(node.tool, node.rawInput)?.tool === 'widget_send');
+}
+
+/** Return the trimmed tool, or the original object when its fields fit. */
 function trimToolNode(given: ToolNode, limit: number, lean: LeanPage = false, facts?: PageFacts): ToolNode {
   const folded = lean === 'folded';
-  const node = folded && facts ? foldedSend(given, facts) ?? given : given;
+  const node = folded && facts ? foldedSend(given, facts) : given;
   const source = node as unknown as Record<string, unknown>;
-  let dropped = 0;
-  let patch: Record<string, unknown> | null = node === given ? null : {};
   const held = lean !== false && outputUnshown(node, folded);
   const line = held && stepLineOnly(node);
-  // A sub-agent's own call: never a row, read by the roster of running sub-agents.
-  const rostered = held && !line && node.kind !== 'background-command-done-tool-call'
-    && !('backgroundTaskId' in node && node.backgroundTaskId);
-  // A call that failed is a step line too. Its segment stays out of any exchange (the view reads `status`, which a
-  // stub keeps), and its reason is read when the line is drawn.
-  const failed = folded && node.status === 'error' && plainCall(node, true) && stepLineOnly(node);
-  if (folded && (line || failed || (rostered && facts?.ended.has((node as { parentToolCallId?: string }).parentToolCallId ?? '')))) return stubOf(node, limit, line || failed, facts);
+  // A sub-agent's own call is read by the roster, not drawn as a row.
+  const rostered = held && !line && allowsStepLine(node);
+  const row = line || (folded && node.status === 'error' && plainCall(node, true) && stepLineOnly(node));
+  if (folded && (row || (rostered && facts?.ended.has((node as { parentToolCallId?: string }).parentToolCallId ?? '')))) return stubOf(node, limit, row, facts);
+
+  let patch: Record<string, unknown> | null = node === given ? null : {};
+  let dropped = 0;
   const withheld: string[] = [];
-  if (folded && rostered) {
-    for (const field of ROSTER_UNREAD_FIELDS) if (source[field] !== undefined) withheld.push(field);
-    const summary = typeof source.rawInput === 'string' && detailFromRawInput(node, source) ? deriveToolInputSummary(source.rawInput) : undefined;
-    if (summary !== undefined) patch = { inputSummary: summary };
-    else if (withheld.length) patch = {};
-  } else if (folded && node.kind === 'patch-tool-call' && node.status === 'done' && typeof source.rawInput === 'string' && source.rawInput.length > 0) {
-    // Its diff blocks carry the change; the raw input is the same text again.
-    withheld.push('rawInput');
-    const summary = detailFromRawInput(node, source) ? deriveToolInputSummary(source.rawInput) : undefined;
-    patch = summary === undefined ? {} : { inputSummary: summary };
-  } else if (line) {
-    if (typeof source.rawInput === 'string' && source.rawInput.length > 0) {
-      withheld.push('rawInput');
-      dropped += source.rawInput.length;
-      const summary = detailFromRawInput(node, source) ? deriveToolInputSummary(source.rawInput) : undefined;
-      patch = summary === undefined ? {} : { inputSummary: summary };
+  const setField = (field: string, value: unknown) => { (patch ??= {})[field] = value; };
+  const withhold = (field: string) => { withheld.push(field); patch ??= {}; };
+  // The view derives this step detail from raw input when no dedicated detail is present.
+  const inputSummary = (rawInput: string) => {
+    if (node.kind === 'read-tool-call' || node.kind === 'search-tool-call' || node.kind === 'web-fetch-tool-call') return;
+    if (source.inputSummary == null && (node.kind !== 'execute-tool-call' || source.command == null)) return deriveToolInputSummary(rawInput);
+  };
+  const withholdInput = (rawInput: string) => {
+    withhold('rawInput');
+    const summary = inputSummary(rawInput);
+    if (summary !== undefined) setField('inputSummary', summary);
+  };
+  const withholdFields = () => {
+    const rawInput = typeof source.rawInput === 'string' ? source.rawInput : undefined;
+    if (folded && rostered) {
+      for (const field of ROSTER_UNREAD_FIELDS) if (source[field] !== undefined) withhold(field);
+      const summary = rawInput === undefined ? undefined : inputSummary(rawInput);
+      if (summary !== undefined) setField('inputSummary', summary);
+    } else if (folded && node.kind === 'patch-tool-call' && node.status === 'done' && rawInput) {
+      // Its diff blocks carry the change; the raw input is the same text again.
+      withholdInput(rawInput);
+    } else if (line) {
+      if (rawInput) {
+        withholdInput(rawInput);
+        dropped += rawInput.length;
+      }
+      if (Array.isArray(source.locations) && source.locations.length > 0) withhold('locations');
+      if (typeof source.title === 'string' && source.title.length > HELD_TITLE_CHARS) {
+        setField('title', source.title.slice(0, HELD_TITLE_CHARS));
+        dropped += source.title.length - HELD_TITLE_CHARS;
+      }
     }
-    if (Array.isArray(source.locations) && source.locations.length > 0) { withheld.push('locations'); patch ??= {}; }
-    if (typeof source.title === 'string' && source.title.length > HELD_TITLE_CHARS) {
-      patch = { ...patch, title: source.title.slice(0, HELD_TITLE_CHARS) };
-      dropped += source.title.length - HELD_TITLE_CHARS;
+  };
+  const trimText = () => {
+    for (const field of TRIMMED_FIELDS) {
+      if (field === 'rawInput' && keepsSendInput(node)) continue;
+      if (withheld.includes(field)) continue;
+      const value = source[field];
+      const fits = held && HELD_FIELDS.has(field) ? Math.min(limit, HELD_PREVIEW_CHARS) : limit;
+      if (typeof value !== 'string' || value.length <= fits) continue;
+      setField(field, value.slice(0, fits));
+      dropped += value.length - fits;
     }
-  }
-
-  for (const field of TRIMMED_FIELDS) {
-    // A successful root send contains the conversation's message, just like a message item (a widget's data included).
-    // Cutting its JSON makes the reply disappear on phones and remote desktops.
-    if (field === 'rawInput' && node.kind === 'mcp-tool-call' && node.status === 'done'
-      && !node.parentToolCallId && isGuguServer(node.server)
-      && (node.tool === 'message_send' || node.tool === 'session_message' || node.tool === 'widget_send'
-        || catalogCall(node.tool, node.rawInput)?.tool === 'widget_send')) continue;
-    if (withheld.includes(field)) continue;
-    const value = source[field];
-    const fits = held && HELD_FIELDS.has(field) ? Math.min(limit, HELD_PREVIEW_CHARS) : limit;
-    if (typeof value !== 'string' || value.length <= fits) continue;
-    patch ??= {};
-    patch[field] = value.slice(0, fits);
-    dropped += value.length - fits;
-  }
-
-  const images = node.kind === 'tool-group' ? undefined : node.images;
-  if (images) {
-    patch ??= {};
-    patch.imageRefs = imageRefsOf(images);
-  }
-
-  // Text and picture blocks are already projected into the trimmed `outputText` / `imageRefs` above;
-  // only the blocks a view reads from the entity itself (patches, terminal references) travel.
-  const blocks = node.kind === 'tool-group' ? undefined : node.contentBlocks;
-  if (blocks?.some((block) => !TRANSPORTED_BLOCKS.has(block.type))) {
-    patch ??= {};
-    patch.contentBlocks = blocks.filter((block) => TRANSPORTED_BLOCKS.has(block.type));
-  }
-
-  // 工具组与嵌套调用都往下走：大输出常常挂在子调用上（一个 Bash 组里的某一条）。
-  const children = node.children;
-  const trimmedChildren = children ? trimToolNodes(children, limit, lean, facts) : children;
-  if (trimmedChildren !== children) {
-    patch ??= {};
-    patch.children = trimmedChildren;
-  }
-
-  // A lean MCP line still carries only its summary/preview. Once that row is actually visible, the reader can
-  // use the existing held-turn read to get this call's request/result; never put the raw input back in the page.
-  if (held && node.kind === 'mcp-tool-call'
-    && (withheld.includes('rawInput') || [...HELD_FIELDS].some(field => patch?.[field] !== undefined))) {
-    patch = { ...patch, held: true };
-  }
-  if (!patch) return node;
-  // 累加：这条调用**总共**少了多少字。它自己被裁过，`dropped` 就落在自己这一格上。
-  const next: Record<string, unknown> = { ...node, ...patch, ...(dropped > 0 ? { trimmedChars: dropped } : {}) };
-  for (const field of withheld) delete next[field];
-  delete next.images;
-  return next as unknown as ToolNode;
+  };
+  const trimContent = () => {
+    if (node.kind !== 'tool-group') {
+      const { images, contentBlocks: blocks } = node;
+      if (images) setField('imageRefs', imageRefsOf(images));
+      // The view reads text and pictures from the projected fields and keeps patches and terminal references here.
+      if (blocks?.some(block => !TRANSPORTED_BLOCKS.has(block.type)))
+        setField('contentBlocks', blocks.filter(block => TRANSPORTED_BLOCKS.has(block.type)));
+    }
+    // Large outputs often sit on a child call, for example one command in a Bash group.
+    const children = node.children;
+    const trimmed = children ? trimToolNodes(children, limit, lean, facts) : children;
+    if (trimmed !== children) setField('children', trimmed);
+  };
+  const finish = () => {
+    // Lean MCP lines keep a summary/preview. The visible row can request its original input through a held-turn read.
+    if (held && node.kind === 'mcp-tool-call'
+      && (withheld.includes('rawInput') || [...HELD_FIELDS].some(field => patch?.[field] !== undefined))) setField('held', true);
+    if (!patch) return node;
+    const next: Record<string, unknown> = { ...node, ...patch, ...(dropped > 0 ? { trimmedChars: dropped } : {}) };
+    for (const field of withheld) delete next[field];
+    delete next.images;
+    return next as unknown as ToolNode;
+  };
+  withholdFields();
+  trimText();
+  trimContent();
+  return finish();
 }
 
 function trimToolNodes(nodes: readonly ToolNode[], limit: number, lean: LeanPage = false, facts?: PageFacts): ToolNode[] {

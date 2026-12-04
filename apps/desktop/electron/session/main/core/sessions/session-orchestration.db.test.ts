@@ -1,9 +1,13 @@
-import { installAssistantWorkLedgerHost } from '../../../../sessionpage/assistant-work-ledger';
+import { readFileSync } from 'node:fs';
+import { runInNewContext } from 'node:vm';
+import ts from 'typescript';
 import { formatDeliveryTimestamp } from '@gugu/core/local/agent/deliveryEnvelope';
 import { openFixture } from '@tooling/utils/db';
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
+import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
+import { registerGuguSessionTools } from '../../../../../shared/mcp/gugu-session-tool';
 import { HarnessNotInstalledError } from './impl/resolve-agent-executable';
-import { err, ok } from '@gugu/session-shared';
-import { setProjectGroupHost } from '../projects/project-group-host';
 import { IMPLICIT_SESSION_HOME_PROJECT_ID } from '@shared/core/projects/session-home-project';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { SessionPaneTab } from '@gugu/session-core/session-record/contract';
@@ -13,6 +17,7 @@ import { resumeHostUpdate } from '../agent-status/resume-host-update';
 import { sessionBootTasks } from '../boot-tasks';
 import { setSessionMessageRouter } from './session-message-router';
 import { setSessionHostLocale } from '../host-locale';
+import { appsService } from '../apps/apps-root';
 
 const mocks = vi.hoisted(() => ({
   db: undefined as AppDb | undefined,
@@ -53,10 +58,6 @@ const mocks = vi.hoisted(() => ({
   installedExtensions: [] as Array<{
     manifest: { id: string; contributes: { tabs: Array<{ name: string; title?: string; opensFiles?: { session?: string[]; chat?: string[] }; perSession?: boolean }> } };
   }>,
-  sessionpageProjectGroup: { kind: 'none', reason: 'no-project' } as
-    | { kind: 'group'; projectId: string; groupChatId: string }
-    | { kind: 'none'; reason: string },
-  sessionpageProjectGroupForSession: vi.fn(),
   localAgentForSession: vi.fn(),
   listLocalModels: vi.fn(),
   listLocalPlatformModels: vi.fn(),
@@ -118,6 +119,9 @@ vi.mock('@main/core/projects/utils', () => ({
   resolveWorkspace: (_projectId: string, workspaceId: string) => mocks.workspaces.get(workspaceId),
   resolveSession: (_projectId: string, sessionId: string) => mocks.mounted.get(sessionId) ?? null,
 }));
+vi.mock('@main/core/projects/resolve-session', () => ({
+  resolveSession: (_projectId: string, sessionId: string) => mocks.mounted.get(sessionId) ?? null,
+}));
 vi.mock('@main/core/projects/project-manager', () => ({
   projectManager: { getProject: (projectId: string) => (mocks.openProjects.has(projectId) ? { settings: {} } : null) },
 }));
@@ -157,16 +161,19 @@ vi.mock('./sendMessage', () => ({
   SessionDirectDeliveryError: mocks.SessionDirectDeliveryError,
 }));
 vi.mock('@main/core/sessionpage/sessionpage-session-agent', () => ({
-  sessionpageProjectGroupForSession: mocks.sessionpageProjectGroupForSession,
   localAgentForSession: mocks.localAgentForSession,
 }));
 // 点名项目 → 项目根工作区那一步(登记 / 打开项目)由 create-session 自己的测试判;这里只看编排把谁交给它、落在哪。
 vi.mock('../session-timeline/create-session', () => ({ resolveProjectWorkspace: mocks.resolveProjectWorkspace, resolveCreateEffort: mocks.resolveCreateEffort, createModels: mocks.createModels }));
 vi.mock('@main/core/session-timeline/preview-rpc', () => ({ readSessionPreview: mocks.readSessionPreview }));
-vi.mock('../extensions/extensions-root', () => ({
-  extensionsService: () => ({
+vi.mock('../apps/apps-root', () => ({
+  appsService: () => ({
     list: () => ({ extensions: mocks.installedExtensions, invalid: [] }),
   }),
+}));
+vi.mock('../agents/session-platform-model-catalog', async (original) => ({
+  ...await original<typeof import('../agents/session-platform-model-catalog')>(),
+  listLocalPlatformModels: (...args: unknown[]) => mocks.listLocalPlatformModels(...args),
 }));
 vi.mock('../agents/session-discovery', async () => {
   const actual = await vi.importActual<typeof import('../agents/session-discovery')>('../agents/session-discovery');
@@ -174,7 +181,6 @@ vi.mock('../agents/session-discovery', async () => {
   ...actual,
   listLocalHarnesses: () => mocks.listLocalHarnesses(),
   listLocalModels: (...args: unknown[]) => mocks.listLocalModels(...args),
-  listLocalPlatformModels: (...args: unknown[]) => mocks.listLocalPlatformModels(...args),
   // 启动那道闸要起真的版本探针、解析真的可执行文件;这里只判编排在闸之后做什么。
   assertLocalHarnessLaunchable: (pluginId: string, transport: string) => mocks.assertLocalHarnessLaunchable(pluginId, transport),
   };
@@ -183,7 +189,7 @@ vi.mock('../agents/session-discovery', async () => {
 import {
   agentInstallationStatusUpdatedChannel,
   sessionOpenBrowserInPaneChannel,
-  sessionOpenExtensionInPaneChannel,
+  sessionOpenAppInPaneChannel,
   sessionOpenFileInPaneChannel,
 } from '@shared/events/appEvents';
 import {
@@ -194,6 +200,7 @@ import { restoreSession } from './archiveSession';
 import { enqueuePending } from './session-pending';
 import { getSessions } from './getSessions';
 import { sessionBirthGroup } from './session-birth-group';
+import { recordReportedSessionModel, forgetReportedSessionModel } from './session-reported-model';
 import { recordChildHarnessDefault } from './child-harness-default';
 import type { NewSessionMemory } from '@shared/core/app-settings';
 import { getPlugin } from '../agents/plugin-registry';
@@ -201,19 +208,17 @@ import { appSettingsService } from '@main/core/settings/settings-service';
 import {
   messageSessionFrom,
   messageSessionDeliveryFrom,
-  assertOutboundProjectIds,
   runRemoteSessionAction,
   runSessionAction,
-  sessionCallerFacts,
   spawnSessionForApp,
   setRemotePaneOpener,
-  setRemoteTaskViewers,
-  openTaskPagesOfApp,
-  stopExactSessionpageSession,
+  setRemoteSessionViewers,
+  setTabAppManifestReader,
+  openSessionAppPagesOfApp,
   type SessionCallerContext,
-  stopSessionByPerson,
   receivedMessageIds,
 } from './session-orchestration';
+import { stopExactSessionpageSession, stopSessionByPerson } from './session-transport-stop';
 import type { RemoteSessionCaller, SessionpageSessionSummary } from '@gugu/session-core/session-record/contract';
 import { sessionChangedChannel } from '@shared/core/sessions/sessionEvents';
 import { setOtherMachines, type OtherMachines } from './session-family';
@@ -226,11 +231,19 @@ import {
   describeOutsideWorkspace,
   describePageOutsideWorkspace,
 } from '../session-timeline/remote-pane';
-import { setTaskNamer } from './task-name';
+import { setSessionNamer } from './session-name';
 
-// Sessions are named at creation by the host's namer (task-name.ts); number defaults per provider.
-beforeEach(() => setTaskNamer({ defaultName: async (provider, taken) => `${provider} ${taken.length + 1}`, renameBound: async () => { throw new Error("no identities in this test") } }));
-afterEach(() => setTaskNamer(null));
+// Run the boot registration against the test's installed App catalog and the real Session tab reader.
+const bootSource = readFileSync(new URL('../../embedded-boot.ts', import.meta.url), 'utf8');
+const bootModule = ts.createSourceFile('embedded-boot.ts', bootSource, ts.ScriptTarget.Latest, true);
+const manifestReaderRegistration = bootModule.statements.filter(ts.isExpressionStatement)
+  .find(statement => ts.isCallExpression(statement.expression)
+    && statement.expression.expression.getText(bootModule) === 'setTabAppManifestReader');
+runInNewContext(manifestReaderRegistration?.getText(bootModule) ?? '', { appsService, setTabAppManifestReader });
+
+// Sessions are named at creation by the host's namer (session-name.ts); number defaults per provider.
+beforeEach(() => setSessionNamer({ defaultName: async (provider, taken) => `${provider} ${taken.length + 1}`, renameBound: async () => { throw new Error("no identities in this test") } }));
+afterEach(() => setSessionNamer(null));
 
 function deferred<T>() {
   let resolve!: (value: T | PromiseLike<T>) => void;
@@ -254,11 +267,6 @@ describe('session orchestration', () => {
     fixture = await openFixture('empty');
     // These sessions have no social identity: the host reports none to remove.
     setSessionIdentityHost({ archive: async () => null, release: async () => {}, restore: async () => {} });
-    // Projects answer outward with their project group id (project-public-id.ts): project-N is in group-N here.
-    setProjectGroupHost({
-      listBindings: async (ids) => ok(ids.flatMap((projectId) => /^project-\d$/.test(projectId) ? [{ projectId, chatId: projectId.replace('project', 'group') }] : [])),
-      ensureGroup: vi.fn(), bindToGroup: vi.fn(), unbind: vi.fn(),
-    });
     mocks.db = fixture.db;
     mocks.startSession.mockReset();
     mocks.stopSession.mockReset();
@@ -322,9 +330,6 @@ describe('session orchestration', () => {
     mocks.sendMessage.mockResolvedValue({ id: 'delegation', status: 'accepted' });
     mocks.ptyStartSession.mockResolvedValue(undefined);
     mocks.ptyStopSession.mockResolvedValue(undefined);
-    mocks.sessionpageProjectGroup = { kind: 'none', reason: 'no-project' };
-    mocks.sessionpageProjectGroupForSession.mockReset();
-    mocks.sessionpageProjectGroupForSession.mockImplementation(async () => mocks.sessionpageProjectGroup);
     mocks.mounted.clear();
     mocks.resolveProjectWorkspace.mockReset();
     mocks.resolveCreateEffort.mockReset();
@@ -357,7 +362,6 @@ describe('session orchestration', () => {
   });
 
   afterEach(() => {
-    setProjectGroupHost(null);
     setOtherMachines(null);
     setSessionIdentityHost(null);
     fixture.close();
@@ -430,7 +434,7 @@ describe('session orchestration', () => {
     });
   }
 
-  /** project-2 的根工作区:点名项目时 resolveProjectWorkspace 交回的那一个。 */
+  /** /other 的根工作区(project-2):点名 cwd 时 resolveProjectWorkspace 交回的那一个。 */
   function project2Root(): void {
     fixture.sqlite.exec(`INSERT INTO workspaces (id, type, path) VALUES ('workspace-p2', 'local', '/other')`);
     mocks.workspaces.set('workspace-p2', { path: '/other', fileSystem: { stat: mocks.stat } });
@@ -534,7 +538,9 @@ describe('session orchestration', () => {
       const actual = await vi.importActual<typeof import('./sendMessage')>('./sendMessage');
       const { noopLogger } = await import('@gugu/session-shared/logger');
       const { AutomationScheduler } = await import('../automations/automation-scheduler');
+      const { setAgentScheduleDelivery } = await import('../automations/actions/deliverToAgent');
       const { createAgentSchedule, getAutomation } = await import('../automations/repo');
+      setAgentScheduleDelivery(messageSessionDeliveryFrom);
       type Adapter = import('./session-life-adapter').LegAdapter;
       type Stage = import('@gugu/core/local/session-life/types').StageName;
       type Out = import('@gugu/core/local/session-life/types').StageOut;
@@ -803,11 +809,55 @@ describe('session orchestration', () => {
       } finally { setOtherMachines(null); }
     });
 
+    it('stays local when the named device is this computer and passes a named folder through to placement', async () => {
+      project2Root();
+      const isThisDevice = vi.fn(async (_deviceId: string) => true);
+      const appSpawn = vi.fn<OtherMachines['appSpawn']>();
+      setOtherMachines({
+        devices: async () => [], isThisDevice, appSpawn,
+        sessions: async () => ({ sessions: [], unreached: [] }), archive: vi.fn(),
+        appMessage: vi.fn(), appCall: vi.fn(), sessionHome: vi.fn(),
+      });
+
+      const result = await spawnSessionForApp({
+        extensionId: 'board', envelope, prompt: 'inspect', device: 'device:local', project: ' /other ', harness: 'codex',
+      });
+      expect(isThisDevice).toHaveBeenCalledOnce();
+      expect(isThisDevice).toHaveBeenCalledWith('local');
+      expect(appSpawn).not.toHaveBeenCalled();
+      expect(mocks.resolveProjectWorkspace).toHaveBeenCalledWith({ projectPath: '/other' });
+      expect(result).toMatchObject({ projectId: 'project-2', workspaceId: 'workspace-p2' });
+    });
+
+    it('refuses a named remote device without an installed App name before attempting an RPC', async () => {
+      const appSpawn = vi.fn<OtherMachines['appSpawn']>();
+      setOtherMachines({
+        devices: async () => [], isThisDevice: async () => false, appSpawn,
+        sessions: async () => ({ sessions: [], unreached: [] }), archive: vi.fn(),
+        appMessage: vi.fn(), appCall: vi.fn(), sessionHome: vi.fn(),
+      });
+
+      await expect(spawnSessionForApp({
+        extensionId: 'board', envelope, prompt: 'inspect', device: 'device:remote',
+      })).rejects.toThrow('App spawn needs the installed App name');
+      expect(appSpawn).not.toHaveBeenCalled();
+      expect(mocks.resolveProjectWorkspace).not.toHaveBeenCalled();
+      expect(childRows()).toEqual([]);
+    });
+
+    it('rejects a blank local App prompt before resolving its project', async () => {
+      await expect(spawnSessionForApp({
+        extensionId: 'board', envelope, prompt: '   ', project: '/other',
+      })).rejects.toThrow('prompt is required');
+      expect(mocks.resolveProjectWorkspace).not.toHaveBeenCalled();
+      expect(childRows()).toEqual([]);
+    });
+
     it('naming nothing: the engine and shape the new-session memory holds — in the home project; started before it answers', async () => {
       project2Root();
       memory = { lastPicked: null, lastStarted: { provider: 'codex', providerChosenByUser: true }, sessionView: 'general' };
       const row = await spawnSessionForApp({ extensionId: 'board', envelope, prompt: ' keep it warm ' });
-      expect(mocks.resolveProjectWorkspace).toHaveBeenCalledWith({ projectId: undefined, projectPath: '' });
+      expect(mocks.resolveProjectWorkspace).toHaveBeenCalledWith({ projectPath: '' });
       expect(appRow(row.id)).toEqual({
         provider: 'codex',
         runtime: 'acp',
@@ -822,10 +872,10 @@ describe('session orchestration', () => {
       expect(lastAcpDelegationEnvelope()).toMatch(/^<app-envelope msg="[^"]+">keep it warm<\/app-envelope>$/);
     });
 
-    it('naming harness, transport and project: that, there; born in the chat it names', async () => {
+    it('naming harness, transport and folder: that, there; born in the chat it names', async () => {
       project2Root();
-      const row = await spawnSessionForApp({ extensionId: 'board', envelope, prompt: 'x', harness: 'codex', transport: 'pty', project: 'project-2', chat: 'chat-7' });
-      expect(mocks.resolveProjectWorkspace).toHaveBeenCalledWith({ projectId: 'project-2', projectPath: '' });
+      const row = await spawnSessionForApp({ extensionId: 'board', envelope, prompt: 'x', harness: 'codex', transport: 'pty', project: '/other', chat: 'chat-7' });
+      expect(mocks.resolveProjectWorkspace).toHaveBeenCalledWith({ projectPath: '/other' });
       expect(appRow(row.id)).toMatchObject({ provider: 'codex', runtime: 'pty', project_id: 'project-2' });
       // An App's agent is pulled into its chat on purpose: an ordinary seat, not a task seat.
       // #2599 the row keeps it: the left sidebar places the agent there, and its first mint joins it, after a restart too.
@@ -836,12 +886,12 @@ describe('session orchestration', () => {
 
     // owner 10-14: started from a page an agent works — spawned by that agent, by session_spawn's rule (its child, whatever
     // project it lands in: owner 2026-10-30), and still the App's own agent.
-    it('for the agent that works the page: spawned by it, its child even in a named project; still the App\'s', async () => {
+    it('for the agent that works the page: spawned by it, its child even in a named folder; still the App\'s', async () => {
       project2Root();
       const relationsOf = (id: string) => fixture.sqlite.prepare('SELECT spawned_by_session_id, parent_session_id, spawned_by_extension_id FROM sessions WHERE id = ?').get(id);
       const child = await spawnSessionForApp({ extensionId: 'board', bySession: 'caller', envelope, prompt: 'x' });
       expect(relationsOf(child.id)).toEqual({ spawned_by_session_id: 'caller', parent_session_id: 'caller', spawned_by_extension_id: 'board' });
-      const placed = await spawnSessionForApp({ extensionId: 'board', bySession: 'caller', envelope, prompt: 'x', project: 'project-2' });
+      const placed = await spawnSessionForApp({ extensionId: 'board', bySession: 'caller', envelope, prompt: 'x', project: '/other' });
       expect(relationsOf(placed.id)).toEqual({ spawned_by_session_id: 'caller', parent_session_id: 'caller', spawned_by_extension_id: 'board' });
     });
 
@@ -942,104 +992,59 @@ describe('session orchestration', () => {
       platformModel: null,
     };
 
-    function bindings(projectId?: string): void {
-      setProjectGroupHost({
-        listBindings: async () => ok(projectId ? [{ projectId, chatId: 'shared-project-group' }] : []),
-        ensureGroup: vi.fn(), bindToGroup: vi.fn(), unbind: vi.fn(),
-      });
-    }
-
-    function taskWorkspace(): void {
+    function sessionWorkspace(): void {
       fixture.sqlite.prepare(`INSERT INTO projects (id, name, path, kind) VALUES (?, 'Task workspace', '/tasks', 'workspace')`).run(IMPLICIT_SESSION_HOME_PROJECT_ID);
       fixture.sqlite.exec(`INSERT INTO workspaces (id, type, path) VALUES ('workspace-home', 'local', '/tasks')`);
       mocks.workspaces.set('workspace-home', { path: '/tasks', fileSystem: { stat: mocks.stat } });
       mocks.resolveProjectWorkspace.mockResolvedValue({ ok: true, value: { projectId: IMPLICIT_SESSION_HOME_PROJECT_ID, repositoryWorkspaceId: 'workspace-home' } });
     }
 
-    it('carries the caller’s project group from the existing roster facts', async () => {
-      mocks.sessionpageProjectGroup = { kind: 'group', projectId: context.projectId, groupChatId: 'shared-project-group' };
-      expect(await sessionCallerFacts(context)).toMatchObject({ sessionId: 'caller', groupChatId: 'shared-project-group' });
-      expect(mocks.sessionpageProjectGroupForSession).toHaveBeenCalledWith('caller', process.env);
-      mocks.sessionpageProjectGroup = { kind: 'none', reason: 'no-project' };
-      expect(await sessionCallerFacts(context)).not.toHaveProperty('groupChatId');
+    it.each([
+      { action: { action: 'ask_user', questions: [] }, reason: 'cannot target another machine' },
+      { action: { action: 'list_tabs' }, reason: 'only operate on the calling session’s own task' },
+      { action: { action: 'close_tab', tab_id: 'tab-1' }, reason: 'only operate on the calling session’s own task' },
+      { action: { action: 'open_in_tab', url: 'https://example.test/', intent: 'preview' }, reason: 'has no meaning on another machine' },
+    ] satisfies Array<{ action: Parameters<typeof runRemoteSessionAction>[1]; reason: string }>)(
+      'keeps $action.action on the machine that owns the calling session',
+      async ({ action, reason }) => {
+        await expect(runRemoteSessionAction(remoteCaller, action)).rejects.toThrow(reason);
+        expect(mocks.emit).not.toHaveBeenCalled();
+        expectNothingStarted();
+      },
+    );
+
+    it('uses the caller transport for a named remote model list and refuses an absent harness', async () => {
+      await expect(runRemoteSessionAction({ ...remoteCaller, harness: null }, { action: 'list_models' }))
+        .rejects.toThrow('the calling session has no harness');
+      expect(mocks.listLocalModels).not.toHaveBeenCalled();
+
+      await expect(runRemoteSessionAction({ ...remoteCaller, transport: 'pty' }, {
+        action: 'list_models', harness: '  claude  ', force: true,
+      })).resolves.toEqual({ models: [] });
+      expect(mocks.listLocalModels).toHaveBeenCalledExactlyOnceWith('claude', { force: true, transport: 'pty' });
     });
 
-    it('defaults to this device’s copy of the caller project, at its root workspace', async () => {
-      project2Root();
-      bindings('project-2');
-      const result = await runRemoteSessionAction({ ...remoteCaller, groupChatId: 'shared-project-group' }, { action: 'spawn', prompt: 'inspect' }) as { session_id: string; project_id: string; project_note: string };
-      expect(mocks.resolveProjectWorkspace).toHaveBeenCalledWith({ projectId: 'project-2', projectPath: '' });
-      expect(result).toMatchObject({ project_id: 'shared-project-group', project_note: expect.stringContaining('Project 2') });
-      expect(result.project_note).toContain('matched');
-      expect(workspaceOf(result.session_id)).toBe('workspace-p2');
-    });
-
-    it('makes a missing association explicit when falling back to the task workspace', async () => {
-      taskWorkspace();
-      bindings();
-      const result = await runRemoteSessionAction({ ...remoteCaller, groupChatId: 'shared-project-group' }, { action: 'spawn', prompt: 'inspect' }) as { session_id: string; project_note: string };
-      expect(result).toMatchObject({ project_id: null });
-      expect(result.project_note).toContain('Task workspace');
-      expect(result.project_note).toContain('no local project associated');
-      expect(result.project_note).toContain('project_add_device');
-      expect(workspaceOf(result.session_id)).toBe('workspace-home');
-      expect(mocks.resolveProjectWorkspace).toHaveBeenCalledWith({ projectId: undefined, projectPath: '' });
-    });
-
-    it('keeps task-workspace placement for older callers or callers outside projects', async () => {
-      taskWorkspace();
-      const result = await runRemoteSessionAction(remoteCaller, { action: 'spawn', prompt: 'inspect' }) as { session_id: string };
-      expect(result).toMatchObject({ project_id: null, project_note: expect.stringContaining('no caller project group supplied') });
+    it('without cwd lands in this machine\'s task workspace, born in no chat, reached point-to-point', async () => {
+      sessionWorkspace();
+      const result = await runRemoteSessionAction(remoteCaller, { action: 'spawn', prompt: 'inspect' }) as { session_id: string; message_route: unknown };
+      expect(mocks.resolveProjectWorkspace).toHaveBeenCalledWith({ projectPath: '' });
+      expect(result).toMatchObject({ chat_id: null });
+      expect(result.message_route).toEqual({ tool: 'session_message', to: [`session:${result.session_id}`] });
       expect(workspaceOf(result.session_id)).toBe('workspace-home');
     });
 
-    // A project id is its project group on every device: it crosses machines as it is; a local id is refused at the exit, naming the right one.
-    it('lets a project id leave this machine as it is, and refuses this machine’s local project id naming the project id', async () => {
-      bindings('project-2');
-      await expect(assertOutboundProjectIds({ project_id: 'shared-project-group' })).resolves.toBeUndefined();
-      // A project with no folder here is still a project: the other device resolves it.
-      await expect(assertOutboundProjectIds({ project_id: 'their-group' })).resolves.toBeUndefined();
-      for (const action of [{ project_id: 'project-2' }, { source_project_id: 'project-2' }]) {
-        await expect(assertOutboundProjectIds(action)).rejects.toThrow('use project:shared-project-group');
-      }
-      bindings();
-      await expect(assertOutboundProjectIds({ project_id: 'project-2' })).rejects.toThrow('which is in no project');
-    });
-
-    it('refuses this machine’s local project id from a remote caller and in a local spawn, naming the project id', async () => {
+    it('places a remote child in the cwd it names, at that folder\'s root workspace', async () => {
       project2Root();
-      await expect(runRemoteSessionAction(remoteCaller, { action: 'spawn', prompt: 'x', project_id: 'project-2' })).rejects.toThrow('use project:group-2');
-      await expect(runSessionAction(context, { action: 'spawn', prompt: 'x', project_id: 'project-2' })).rejects.toThrow('use project:group-2');
-      expect(childRows()).toHaveLength(0);
-    });
-
-    it('refuses a named project group this device has no folder for, instead of the task workspace', async () => {
-      taskWorkspace();
-      bindings('project-2');
-      await expect(runRemoteSessionAction({ ...remoteCaller, groupChatId: 'shared-project-group' }, { action: 'spawn', prompt: 'inspect', project_id: 'unknown-group' }))
-        .rejects.toThrow('project_add_device');
-    });
-
-    it.each([{ project_id: 'group-2' }, { project_path: '/other' }])('keeps explicit project placement ahead of the caller group: %j', async (named) => {
-      project2Root();
-      // Named explicitly: the caller's group is never consulted.
-      const result = await runRemoteSessionAction({ ...remoteCaller, groupChatId: 'shared-project-group' }, { action: 'spawn', prompt: 'inspect', ...named }) as { session_id: string };
-      expect(mocks.resolveProjectWorkspace).toHaveBeenCalledWith({ projectId: named.project_id && 'project-2', projectPath: named.project_path ?? '' });
-      expect(result).toMatchObject({ project_id: 'group-2' });
-      expect(result).not.toHaveProperty('project_note');
+      const result = await runRemoteSessionAction(remoteCaller, { action: 'spawn', prompt: 'inspect', cwd: '/other' }) as { session_id: string };
+      expect(mocks.resolveProjectWorkspace).toHaveBeenCalledWith({ projectPath: '/other' });
       expect(workspaceOf(result.session_id)).toBe('workspace-p2');
     });
 
-    it('does not silently fall back when reading project associations fails', async () => {
-      taskWorkspace();
-      setProjectGroupHost({
-        listBindings: async () => err({ type: 'not-signed-in', message: 'Sign in first' }),
-        ensureGroup: vi.fn(), bindToGroup: vi.fn(), unbind: vi.fn(),
-      });
-      await expect(runRemoteSessionAction({ ...remoteCaller, groupChatId: 'shared-project-group' }, { action: 'spawn', prompt: 'inspect' })).rejects.toThrow('Sign in first');
-      expect(mocks.resolveProjectWorkspace).not.toHaveBeenCalled();
-      expect(childRows()).toEqual([]);
-      expectNothingStarted();
+    it('routes a remote child born in a chat to that chat, naming the child', async () => {
+      project2Root();
+      const result = await runRemoteSessionAction(remoteCaller, { action: 'spawn', prompt: 'inspect', chat_id: 'chat-7' }) as { session_id: string; message_route: unknown };
+      expect(result).toMatchObject({ chat_id: 'chat-7' });
+      expect(result.message_route).toEqual({ tool: 'message_send', chat_id: 'chat-7', to_user_ids: [`session:${result.session_id}`] });
     });
 
     function configOf(sessionId: string): Record<string, unknown> {
@@ -1051,37 +1056,20 @@ describe('session orchestration', () => {
       project2Root();
       mocks.resolveCreateEffort.mockResolvedValueOnce({ ok: true, value: 'native-level' });
       const result = await runRemoteSessionAction({ ...remoteCaller, model: 'native-model' }, {
-        action: 'spawn', prompt: 'inspect', project_id: 'group-2', thinking: 'native-level',
+        action: 'spawn', prompt: 'inspect', cwd: '/other', thinking: 'native-level',
       }) as { session_id: string };
       expect(mocks.resolveCreateEffort).toHaveBeenCalledWith({ harness: 'codex', sessionView: 'general', model: 'native-model', effort: 'native-level' });
       expect(configOf(result.session_id)).toMatchObject({ effort: 'native-level' });
       expect(admittedTurns(result.session_id)).toHaveLength(1);
     });
 
-    it('prepares one stable dormant account-work seat without delivering or starting its first turn', async () => {
-      project2Root();
-      const stop=installAssistantWorkLedgerHost({context:async()=>({ownerId:'owner',runtimeInstanceId:'runtime',deviceId:'device-b',client:{rpc:async()=>({data:null,error:null})}}),kick:()=>{}});
-      const intent={version:1 as const,assistant_id:'10000000-0000-4000-8000-000000000001',work_id:'10000000-0000-4000-8000-000000000002',operation_id:'10000000-0000-4000-8000-000000000003',message_id:'10000000-0000-4000-8000-000000000004',child_session_id:'10000000-0000-4000-8000-000000000005',coordinator:{session_id:'remote-caller',device_id:'device-a'},title:'Task',continuation:false};
-      try {
-        const action={action:'spawn' as const,prompt:'Run after account acceptance',project_id:'group-2',assistant_work:intent};
-        const first=await runRemoteSessionAction(remoteCaller,action) as {session_id:string;assistant_work_target:unknown};
-        expect(first.session_id).toBe(intent.child_session_id);
-        expect(first.assistant_work_target).toMatchObject({session_id:intent.child_session_id,device_id:'device-b'});
-        await runRemoteSessionAction(remoteCaller,action);
-        expect(childRows()).toHaveLength(1);
-        expectNothingStarted();
-        expect(mocks.ptyStartSession).not.toHaveBeenCalled();
-        expect(mocks.sendMessage).not.toHaveBeenCalled();
-        expect(mocks.recordDeliveredSessionDirectMessage).not.toHaveBeenCalled();
-      } finally {stop();}
-    });
 
     it('spawns a child nested under the caller on the other machine, recorded in config, and answers to its session id', async () => {
       project2Root();
       const result = (await runRemoteSessionAction(remoteCaller, {
         action: 'spawn',
         prompt: 'Train the model on this box.',
-        project_id: 'group-2',
+        cwd: '/other',
       })) as {
         session_id: string;
         parent_session_id: string | null;
@@ -1105,9 +1093,9 @@ describe('session orchestration', () => {
       });
       // 挂在谁下面单记一格(与 session_set_parent 同一种存法);spawnedByRemote 只记来历。
       expect(configOf(result.session_id).parentRemote).toEqual({ deviceId: 'device-a', sessionId: 'remote-caller' });
-      // 工作目录是点名的那个项目的根工作区。
+      // 工作目录是点名的那个目录的根工作区。
       expect(childRows()[0]!.workspace_id).toBe('workspace-p2');
-      // 往来只有点对点:两边不在同一个项目群里。
+      // 没点名群(chat_id):往来只有点对点。
       expect(result.message_route).toEqual({ tool: 'session_message', to: [`session:${result.session_id}`] });
       // 首句信封:发信人带机器名,地址是发起方的 session:(跨机器回得来)。
       const envelope = lastAcpDelegationEnvelope();
@@ -1134,7 +1122,7 @@ describe('session orchestration', () => {
     it('lets a remote spawner choose a parent on the receiving machine without changing provenance', async () => {
       project2Root();
       const child = await runRemoteSessionAction(remoteCaller, {
-        action: 'spawn', prompt: 'x', project_id: 'group-2', parent_session_id: 'caller',
+        action: 'spawn', prompt: 'x', cwd: '/other', parent_session_id: 'caller',
       }) as { session_id: string; parent_session_id: string | null; spawned_by_session_id: string };
       expect(child).toMatchObject({ parent_session_id: 'caller', spawned_by_session_id: 'remote-caller' });
       expect(fixture.sqlite.prepare('SELECT parent_session_id, spawned_by_session_id, project_id FROM sessions WHERE id = ?').get(child.session_id))
@@ -1145,49 +1133,89 @@ describe('session orchestration', () => {
       expect(await runSessionAction(context, { action: 'children' })).toEqual([expect.objectContaining({ session_id: child.session_id })]);
     });
 
-    it('refuses a reserved child self-parent before creating a dormant remote work seat', async () => {
-      project2Root();
-      const childId = '10000000-0000-4000-8000-000000000005';
-      const intent = { version: 1 as const, assistant_id: '10000000-0000-4000-8000-000000000001', work_id: '10000000-0000-4000-8000-000000000002', operation_id: '10000000-0000-4000-8000-000000000003', message_id: '10000000-0000-4000-8000-000000000004', child_session_id: childId, coordinator: { session_id: 'remote-caller', device_id: 'device-a' }, title: 'Task', continuation: false };
-      await expect(runRemoteSessionAction(remoteCaller, { action: 'spawn', prompt: 'x', parent_session_id: childId, assistant_work: intent }))
-        .rejects.toThrow('a session cannot be its own parent');
-      expect(childRows()).toEqual([]);
-      expectNothingStarted();
-      expect(mocks.sendMessage).not.toHaveBeenCalled();
-    });
 
-    // owner 2026-10-30: project and parent are orthogonal — naming a project does not unhook the child from its spawner.
-    it('spawns into a named project on this machine at its root — still under the caller unless the parent is null', async () => {
+    // owner 2026-10-30: folder and parent are orthogonal — naming a folder does not unhook the child from its spawner.
+    it('spawns into a named folder on this machine at its root — still under the caller unless the parent is null', async () => {
       project2Root();
-      const result = (await runRemoteSessionAction(remoteCaller, { action: 'spawn', prompt: 'x', project_id: 'group-2' })) as {
+      const result = (await runRemoteSessionAction(remoteCaller, { action: 'spawn', prompt: 'x', cwd: '/other' })) as {
         session_id: string;
         parent_session_id: string | null;
       };
-      expect(mocks.resolveProjectWorkspace).toHaveBeenCalledWith({ projectId: 'project-2', projectPath: '' });
+      expect(mocks.resolveProjectWorkspace).toHaveBeenCalledWith({ projectPath: '/other' });
       expect(result.parent_session_id).toBe('remote-caller');
       expect(configOf(result.session_id).parentRemote).toEqual({ deviceId: 'device-a', sessionId: 'remote-caller' });
       expect(childRows()[0]!.workspace_id).toBe('workspace-p2');
-      const flat = (await runRemoteSessionAction(remoteCaller, { action: 'spawn', prompt: 'x', project_id: 'group-2', parent_session_id: null })) as { session_id: string; parent_session_id: string | null };
+      const flat = (await runRemoteSessionAction(remoteCaller, { action: 'spawn', prompt: 'x', cwd: '/other', parent_session_id: null })) as { session_id: string; parent_session_id: string | null };
       expect(flat.parent_session_id).toBeNull();
       expect(configOf(flat.session_id)).not.toHaveProperty('parentRemote');
       expect(configOf(flat.session_id).spawnedByRemote).toEqual(configOf(result.session_id).spawnedByRemote);
       expect(fixture.sqlite.prepare('SELECT project_id, workspace_id FROM sessions WHERE id = ?').get(flat.session_id))
         .toEqual({ project_id: 'project-2', workspace_id: 'workspace-p2' });
       expect(await runRemoteSessionAction(remoteCaller, { action: 'children' })).toEqual([
-        expect.objectContaining({ session_id: result.session_id, parent_session_id: 'remote-caller', project_id: 'group-2' }),
+        expect.objectContaining({ session_id: result.session_id, parent_session_id: 'remote-caller', chat_id: null }),
       ]);
     });
 
-    it('with no project lands in this machine\'s home project through the same step', async () => {
-      project2Root();
-      await runRemoteSessionAction(remoteCaller, { action: 'spawn', prompt: 'x' });
-      expect(mocks.resolveProjectWorkspace).toHaveBeenCalledWith({ projectId: undefined, projectPath: '' });
+    it('says which folder this machine cannot open, before creating anything', async () => {
+      await expect(runRemoteSessionAction(remoteCaller, { action: 'spawn', prompt: 'x', cwd: '~/nope' }))
+        .rejects.toThrow('cwd ~/nope on this machine is not available');
+      expect(childRows()).toEqual([]);
     });
 
-    it('says which project this machine cannot open, before creating anything', async () => {
-      await expect(runRemoteSessionAction(remoteCaller, { action: 'spawn', prompt: 'x', project_path: '~/nope' }))
-        .rejects.toThrow('project ~/nope on this machine is not available');
+    it('rejects a blank remote prompt before resolving its folder', async () => {
+      await expect(runRemoteSessionAction(remoteCaller, {
+        action: 'spawn', prompt: '   ', cwd: '/other',
+      })).rejects.toThrow('prompt is required');
+      expect(mocks.resolveProjectWorkspace).not.toHaveBeenCalled();
       expect(childRows()).toEqual([]);
+    });
+
+    it('asks for a harness when the remote caller has neither a harness nor a configured default', async () => {
+      project2Root();
+      await expect(runRemoteSessionAction({ ...remoteCaller, harness: null }, {
+        action: 'spawn', prompt: 'inspect', cwd: '/other',
+      })).rejects.toThrow('the calling session has no harness to inherit; pass harness from session_list_harnesses with device');
+      expect(childRows()).toEqual([]);
+      expectNothingStarted();
+    });
+
+    it('uses the explicit remote harness and native model ahead of the configured harness and inherited model', async () => {
+      project2Root();
+      const result = await runRemoteSessionAction({
+        ...remoteCaller, childHarness: 'no-such-harness', platformModel: 'platform:missing-model',
+      }, {
+        action: 'spawn', prompt: 'inspect', harness: ' claude ', model: 'native-model', cwd: '/other',
+      }) as { session_id: string };
+      expect(fixture.sqlite.prepare('SELECT provider FROM sessions WHERE id = ?').get(result.session_id))
+        .toEqual({ provider: 'claude' });
+      expect(configOf(result.session_id)).toMatchObject({ model: 'native-model' });
+      await expect(sessionPlatformModel(result.session_id)).resolves.toBeNull();
+    });
+
+    it('names an explicitly requested unsupported harness without attributing it to the caller defaults', async () => {
+      project2Root();
+      await expect(runRemoteSessionAction({ ...remoteCaller, childHarness: 'claude' }, {
+        action: 'spawn', prompt: 'inspect', harness: 'no-such-harness', cwd: '/other',
+      })).rejects.toThrow("harness 'no-such-harness' is not offered on this machine");
+      expect(childRows()).toEqual([]);
+    });
+
+    it('stops a remote spawn cancelled during destination placement before probing the harness', async () => {
+      project2Root();
+      const controller = new AbortController();
+      const reason = new Error('remote placement cancelled');
+      mocks.assertLocalHarnessLaunchable.mockClear();
+      mocks.resolveProjectWorkspace.mockImplementationOnce(async () => {
+        controller.abort(reason);
+        return { ok: true, value: { projectId: 'project-2', repositoryWorkspaceId: 'workspace-p2' } };
+      });
+
+      await expect(runRemoteSessionAction(remoteCaller, {
+        action: 'spawn', prompt: 'inspect', cwd: '/other',
+      }, controller.signal)).rejects.toBe(reason);
+      expect(mocks.assertLocalHarnessLaunchable).not.toHaveBeenCalled();
+      expect(childRows()).toEqual([]);
+      expectNothingStarted();
     });
 
     it('checks an inherited harness against what this machine offers', async () => {
@@ -1271,6 +1299,77 @@ describe('session orchestration', () => {
       const result = (await runRemoteSessionAction(remoteCaller, { action: 'message', session_ids: ['caller'], text: 'the run finished' })) as
         { recipients: Array<{ to: string; status: string; message_id?: string; error?: unknown }> };
       expect(result.recipients).toEqual([{ to: 'session:caller', status: 'queued', message_id: expect.any(String) }]);
+    });
+
+    it('rejects missing text and targets before sending a message', async () => {
+      await expect(runRemoteSessionAction(remoteCaller, {
+        action: 'message', session_ids: ['caller'], text: '   ',
+      })).rejects.toThrow('message text is required');
+      await expect(runRemoteSessionAction(remoteCaller, {
+        action: 'message', session_ids: [], text: 'inspect',
+      })).rejects.toThrow('message requires at least one session target');
+      expect(mocks.sendMessage).not.toHaveBeenCalled();
+    });
+
+    it('preserves a completed delivery when the next recipient is archived during the first send', async () => {
+      insertPtyChild('later');
+      mocks.sendMessage.mockImplementationOnce(async () => {
+        fixture.sqlite.prepare("UPDATE sessions SET archived_at = '2026-10-28T09:00:00Z' WHERE id = 'later'").run();
+        return { id: 'm1', status: 'delivered' };
+      });
+      await expect(runRemoteSessionAction(remoteCaller, {
+        action: 'message', session_ids: ['caller', 'later'], text: 'inspect',
+      })).resolves.toEqual({ recipients: [
+        { to: 'session:caller', status: 'delivered', message_id: 'm1' },
+        { to: 'session:later', status: 'failed', error: { code: 'SESSION_ARCHIVED', message: expect.any(String) } },
+      ] });
+      expect(mocks.sendMessage).toHaveBeenCalledOnce();
+    });
+
+    it('keeps a queued receipt when a later recipient fails outside the delivery protocol', async () => {
+      insertPtyChild('later');
+      const failure = new Error('delivery service unavailable');
+      mocks.sendMessage
+        .mockResolvedValueOnce({ id: 'm1', status: 'queued' })
+        .mockRejectedValueOnce(failure);
+      await expect(runRemoteSessionAction(remoteCaller, {
+        action: 'message', session_ids: ['caller', 'later'], text: 'inspect',
+      })).resolves.toEqual({ recipients: [
+        { to: 'session:caller', status: 'queued', message_id: 'm1' },
+        { to: 'session:later', status: 'failed', error: { code: 'SESSION_DIRECT_HOST_ERROR', message: failure.message } },
+      ] });
+
+      mocks.sendMessage.mockRejectedValueOnce(failure);
+      await expect(runRemoteSessionAction(remoteCaller, {
+        action: 'message', session_ids: ['caller'], text: 'inspect',
+      })).rejects.toBe(failure);
+    });
+
+    it('propagates cancellation from the delivery even if the first recipient has a receipt', async () => {
+      insertPtyChild('later');
+      const controller = new AbortController();
+      const reason = new Error('delivery cancelled');
+      mocks.sendMessage
+        .mockResolvedValueOnce({ id: 'm1', status: 'delivered' })
+        .mockImplementationOnce(async () => {
+          controller.abort(reason);
+          throw reason;
+        });
+
+      await expect(runRemoteSessionAction(remoteCaller, {
+        action: 'message', session_ids: ['caller', 'later'], text: 'inspect',
+      }, controller.signal)).rejects.toBe(reason);
+      expect(mocks.sendMessage.mock.calls.map(([request]) => request.signal)).toEqual([controller.signal, controller.signal]);
+    });
+
+    it('records an explicit source on the recipient and includes it in the delivered envelope', async () => {
+      const source = 'gugu-chat://00000000-0000-4000-8000-000000000001/00000000-0000-4000-8000-000000000002';
+      mocks.sendMessage.mockResolvedValueOnce({ id: 'm1', status: 'delivered' });
+      await runRemoteSessionAction(remoteCaller, {
+        action: 'message', session_ids: ['caller'], text: 'inspect', source_link: source,
+      });
+      expect(configOf('caller')).toMatchObject({ activitySourceLinks: [source] });
+      expect(mocks.sendMessage.mock.calls[0]?.[0].text).toContain(source);
     });
 
     it('reports a confirmed startup failure only in the sender’s queued receipt', async () => {
@@ -1497,8 +1596,7 @@ describe('session orchestration', () => {
     // #4117: the spawner needs zero discovery steps — the result names the route back to the child.
     // #4191: atomic tool face — the route names the tool itself; no action field survives.
     // #4562: the unified union schema takes to:[typed address], so the route hands back exactly that.
-    // #4566 阴性对照:本 case 的 caller 没有项目群(mocks.sessionpageProjectGroup = kind:'none'),点对点仍是
-    // 唯一去处 —— 这半边必须不动,否则「无项目也硬指一个群」就是编造归属。
+    // #4566 阴性对照:没点名 chat_id 的 child 不在任何群里,点对点仍是唯一去处 —— 否则就是编造归属。
     expect((result as { message_route?: unknown }).message_route).toEqual({
       tool: 'session_message',
       to: [`session:${result.session_id}`],
@@ -1555,18 +1653,35 @@ describe('session orchestration', () => {
     expect(mocks.sendMessage).not.toHaveBeenCalled();
   });
 
-  // #4566 —— owner 真机 0/4:四个 child 全部私发 parent,项目群里一条没有。回执里这一格正好落在
-  // 「怎么跟新 child 说话」的决定点上,而且是机器可读的,提示词里那句「默认去项目群」跟它对着说时
-  // 字段赢。所以判据读的是这一格:caller 有项目群 ⇒ 回执必须指向那个群。
-  it('routes the spawn receipt to the project group when the caller has one', async () => {
-    mocks.sessionpageProjectGroup = { kind: 'group', projectId: 'project-1', groupChatId: 'group-chat-1' };
+  it('rejects a blank local prompt before creating a child', async () => {
+    await expect(runSessionAction(context, { action: 'spawn', prompt: '   ' })).rejects.toThrow('prompt is required');
+    expect(childRows()).toEqual([]);
+  });
 
+  it('rejects a stale caller workspace before creating a child', async () => {
+    await expect(runSessionAction({ ...context, workspaceId: 'workspace-2' }, {
+      action: 'spawn', prompt: 'inspect',
+    })).rejects.toThrow('current session workspace is not ready');
+    expect(childRows()).toEqual([]);
+  });
+
+  it('records a local child born in a named chat as a task seat', async () => {
+    const child = await runSessionAction(context, { action: 'spawn', prompt: 'inspect', chat_id: 'chat-7' }) as { session_id: string };
+    await expect(sessionBirthGroup(child.session_id)).resolves.toEqual({ chatId: 'chat-7', asTask: true });
+    expect(admittedTurns(child.session_id)).toHaveLength(1);
+  });
+
+  // #4566 —— owner 真机 0/4:四个 child 全部私发 parent,群里一条没有。回执里这一格正好落在「怎么跟新 child 说话」的
+  // 决定点上,而且是机器可读的。所以判据读的是这一格:child 生在哪个群(chat_id)⇒ 回执指向那个群。
+  it('routes the spawn receipt to the chat the child is born in', async () => {
     const result = (await runSessionAction(context, {
       action: 'spawn',
       prompt: 'Implement the parser.',
-    })) as { session_id: string };
+      chat_id: 'group-chat-1',
+    })) as { session_id: string; chat_id: string | null; message_route?: unknown };
 
-    expect((result as { message_route?: unknown }).message_route).toEqual({
+    expect(result.chat_id).toBe('group-chat-1');
+    expect(result.message_route).toEqual({
       tool: 'message_send',
       chat_id: 'group-chat-1',
       // 收件人必须在场。群里无寻址的发言唤不醒任何人(`agentInboxReader` 的广播分支要求发信人不是
@@ -1574,30 +1689,25 @@ describe('session orchestration', () => {
       // 用 child 的 typed session 地址:它的 user id 要到自己 session start 才铸出来,而 spawn 不等那一步。
       to_user_ids: [`session:${result.session_id}`],
     });
-    // 群必须是**caller 自己**那条会话的群。问错会话在这里长得一模一样——刚建出来的 child 还没有
-    // 花名册记录,查它恒为「无群」,于是回执静悄悄退回点对点,正是本 bug 的形状。所以判据必须
-    // 读到实参,❌ 不能只读返回值(不读实参时,把 context.conversationId 换成任何字面量都仍然全绿)。
-    expect(mocks.sessionpageProjectGroupForSession).toHaveBeenCalledWith('caller', expect.anything());
   });
 
-  it('spawns into a named project at its root — the task page new-task pick — still under the caller, point-to-point', async () => {
+  it('spawns into a named cwd at its root — the task page new-task pick — still under the caller, point-to-point', async () => {
     project2Root();
-    mocks.sessionpageProjectGroup = { kind: 'group', projectId: 'project-1', groupChatId: 'group-chat-1' };
 
     const result = (await runSessionAction(context, {
       action: 'spawn',
       prompt: 'Look at the other repo.',
-      project_path: '/other',
+      cwd: '/other',
     })) as { session_id: string; parent_session_id: string | null; message_route?: unknown };
 
-    expect(mocks.resolveProjectWorkspace).toHaveBeenCalledWith({ projectId: undefined, projectPath: '/other' });
+    expect(mocks.resolveProjectWorkspace).toHaveBeenCalledWith({ projectPath: '/other' });
     const [child] = childRows();
     expect(child).toEqual(expect.objectContaining({ id: result.session_id, parent_session_id: 'caller', spawned_by_session_id: 'caller' }));
     expect(child!.workspace_id).toBe('workspace-p2');
     expect(fixture.sqlite.prepare('SELECT project_id FROM sessions WHERE id = ?').get(result.session_id))
       .toEqual({ project_id: 'project-2' });
     expect(result.parent_session_id).toBe('caller');
-    // child 入的是 project-2 的群,caller 不在里面:回执只给点对点。
+    // 没点名 chat_id:回执只给点对点。
     expect(result.message_route).toEqual({ tool: 'session_message', to: [`session:${result.session_id}`] });
   });
 
@@ -1631,6 +1741,116 @@ describe('session orchestration', () => {
     // 首轮不烤进 argv ⇒ config 不持久化 initialPrompt;首句由 origin.firstUtterance 说出来。
     expect(config.initialPrompt).toBeUndefined();
     expect(config).toMatchObject({ firstUtterance: 'Run the OpenCode first turn.' });
+  });
+
+  it('keeps the spawn source in both the ACP first turn and the child configuration', async () => {
+    const source = 'gugu-chat://00000000-0000-4000-8000-000000000001/00000000-0000-4000-8000-000000000002';
+    await runSessionAction(context, {
+      action: 'spawn',
+      prompt: 'Inspect the request.',
+      source_link: source,
+    });
+
+    expect(childRows()).toHaveLength(1);
+    const sessionId = childRows()[0]!.id;
+    const row = fixture.sqlite.prepare('SELECT config FROM sessions WHERE id = ?').get(sessionId) as { config: string };
+    expect(JSON.parse(row.config)).toMatchObject({
+      activitySourceLinks: [source],
+      firstUtterance: `Source: [original request](${source})\n\nInspect the request.`,
+    });
+    expect(admittedTurns(sessionId)).toEqual([
+      expect.objectContaining({ text: expect.stringContaining(`[original request](${source})`) }),
+    ]);
+    expect(mocks.sendMessage).not.toHaveBeenCalled();
+  });
+
+  it('inherits an active ACP source for spawn but never replaces an explicit source', async () => {
+    const activity = await import('./session-activity-source');
+    const inherited = 'gugu-chat://00000000-0000-4000-8000-000000000001/00000000-0000-4000-8000-000000000002';
+    const explicit = 'gugu-chat://00000000-0000-4000-8000-000000000001/00000000-0000-4000-8000-000000000003';
+    const read = vi.spyOn(activity, 'readCurrentActivitySource').mockResolvedValue(inherited);
+    try {
+      await runSessionAction(context, { action: 'spawn', prompt: 'See the inherited request.' });
+      expect(lastAcpDelegationEnvelope()).toContain(inherited);
+      await runSessionAction(context, { action: 'spawn', prompt: 'See the explicit request.', source_link: explicit });
+      expect(lastAcpDelegationEnvelope()).toContain(explicit);
+      expect(lastAcpDelegationEnvelope()).not.toContain(inherited);
+      expect(read).toHaveBeenCalledExactlyOnceWith('caller');
+    } finally {
+      read.mockRestore();
+    }
+  });
+
+  it('checks cancellation again after reading an inherited source and before dispatching spawn', async () => {
+    const activity = await import('./session-activity-source');
+    const controller = new AbortController();
+    const failure = new Error('cancelled while reading the active source');
+    const read = vi.spyOn(activity, 'readCurrentActivitySource').mockImplementationOnce(async () => {
+      controller.abort(failure);
+      return undefined;
+    });
+    try {
+      await expect(runSessionAction(context, { action: 'spawn', prompt: 'Do not start.' }, controller.signal)).rejects.toBe(failure);
+      expect(read).toHaveBeenCalledExactlyOnceWith('caller');
+      expect(childRows()).toEqual([]);
+      expectNothingStarted();
+    } finally {
+      read.mockRestore();
+    }
+  });
+
+  it('validates an explicit question source before asking the person', async () => {
+    await expect(runSessionAction(context, {
+      action: 'ask_user', questions: [], source_link: 'gugu-chat://00000000-0000-4000-8000-000000000001',
+    })).rejects.toThrow('Invalid question source');
+    expect(mocks.emit).not.toHaveBeenCalled();
+  });
+
+  it('rejects a spawn source without a message before writing a child', async () => {
+    await expect(runSessionAction(context, {
+      action: 'spawn',
+      prompt: 'Inspect the request.',
+      source_link: 'gugu-chat://00000000-0000-4000-8000-000000000001',
+    })).rejects.toThrow('source_link requires a message reference');
+
+    expect(childRows()).toEqual([]);
+    expect(mocks.ensureSessionMounted).not.toHaveBeenCalled();
+    expectNothingStarted();
+  });
+
+  it('keeps a child archived when mounting the newly written row fails', async () => {
+    const failure = new Error('could not mount the child workspace');
+    mocks.ensureSessionMounted.mockRejectedValueOnce(failure);
+
+    await expect(runSessionAction(context, { action: 'spawn', prompt: 'Try to mount.' })).rejects.toBe(failure);
+
+    expect(childRows()).toHaveLength(1);
+    const sessionId = childRows()[0]!.id;
+    expect(fixture.sqlite.prepare('SELECT archived_at FROM sessions WHERE id = ?').get(sessionId))
+      .toEqual({ archived_at: expect.any(String) });
+    expect(mocks.ensureSessionMounted).toHaveBeenCalledExactlyOnceWith(sessionId);
+    expect(mocks.sendMessage).not.toHaveBeenCalled();
+    expectNothingStarted();
+  });
+
+  it('archives a PTY child when its durable first turn is refused, before starting the engine', async () => {
+    const failure = new Error('could not queue the first turn');
+    mocks.sendMessage.mockRejectedValueOnce(failure);
+
+    await expect(runSessionAction(context, {
+      action: 'spawn', harness: 'opencode', transport: 'pty', prompt: 'Queue the first turn.',
+    })).rejects.toBe(failure);
+
+    expect(childRows()).toHaveLength(1);
+    const sessionId = childRows()[0]!.id;
+    expect(mocks.sendMessage).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      sessionId, kind: 'session-direct', queuedStartupDelegation: true, text: expect.stringContaining('Queue the first turn.'),
+    }));
+    expect(fixture.sqlite.prepare('SELECT archived_at FROM sessions WHERE id = ?').get(sessionId))
+      .toEqual({ archived_at: expect.any(String) });
+    expect(mocks.ptyStartSession).not.toHaveBeenCalled();
+    expect(mocks.recordDeliveredSessionDirectMessage).not.toHaveBeenCalled();
+    expectNothingStarted();
   });
 
   it('uses an explicit harness and native model, clearing the caller platform decision', async () => {
@@ -1916,7 +2136,7 @@ describe('session orchestration', () => {
     });
   });
 
-  // spec session-graph:`title` 是这个 child 的名字(task-name.ts 的那一个名字)—— 显式给了就落在会话上,
+  // spec session-graph:`title` 是这个 child 的名字(session-name.ts 的那一个名字)—— 显式给了就落在会话上,
   // 由 agent-provisioning 在 session start 当成它在通讯录里的显示名。
   it('records an explicit spawn title as the child agent name, and the engine default when none is given', async () => {
     const named = (await runSessionAction(context, {
@@ -1930,7 +2150,7 @@ describe('session orchestration', () => {
     })) as { session_id: string };
 
     expect(namedRow(named.session_id)).toEqual({ agentDisplayName: '小弟' });
-    // 没显式给名字 ⇒ 创建时就拿引擎默认名(task-name.ts),❌ 绝不拿首轮那一整行提示词当人名。
+    // 没显式给名字 ⇒ 创建时就拿引擎默认名(session-name.ts),❌ 绝不拿首轮那一整行提示词当人名。
     const unnamed = namedRow(derived.session_id);
     expect(unnamed.agentDisplayName).toMatch(/ \d+$/);
     expect(unnamed.agentDisplayName).not.toContain('Implement the parser');
@@ -2068,6 +2288,7 @@ describe('session orchestration', () => {
 
   it('opens an installed extension tab, which installing alone never puts on screen', async () => {
     mocks.installedExtensions = [
+      { manifest: { id: 'other-app', contributes: { tabs: [{ name: 'other-tab' }] } } },
       { manifest: { id: 'notes', contributes: { tabs: [{ name: 'board' }, { name: 'inbox' }] } } },
     ];
 
@@ -2081,7 +2302,7 @@ describe('session orchestration', () => {
       intent: 'pinned',
     });
 
-    expect(mocks.emit).toHaveBeenCalledWith(sessionOpenExtensionInPaneChannel, {
+    expect(mocks.emit).toHaveBeenCalledWith(sessionOpenAppInPaneChannel, {
       requestId: expect.any(String),
       projectId: 'project-1',
       sessionId: 'caller',
@@ -2137,7 +2358,7 @@ describe('session orchestration', () => {
       app_tab: 'store.todo',
       intent: 'pinned',
     })).rejects.toThrow('a file of this session: session_open_in_tab path=<the file>');
-    expect(mocks.emit).not.toHaveBeenCalledWith(sessionOpenExtensionInPaneChannel, expect.anything());
+    expect(mocks.emit).not.toHaveBeenCalledWith(sessionOpenAppInPaneChannel, expect.anything());
   });
 
   // 摩擦单 F122 (L10, F82): the agent asked to open TODO.md with its App — {path, app_tab} — and was refused
@@ -2226,14 +2447,14 @@ describe('session orchestration', () => {
     expect(childRows()).toHaveLength(2);
   });
 
-  // owner 2026-10-30: project and parent are orthogonal — naming another project still nests by default; only parent_session_id:null
-  // leaves the child at its project's root.
-  it('nests under the caller by default even in another project; parent_session_id:null leaves it a root session there', async () => {
+  // owner 2026-10-30: folder and parent are orthogonal — naming another folder still nests by default; only parent_session_id:null
+  // leaves the child at the root.
+  it('nests under the caller by default even in another folder; parent_session_id:null leaves it a root session there', async () => {
     project2Root();
     const otherProject = (await runSessionAction(context, {
       action: 'spawn',
       prompt: 'Work in the other repo for me.',
-      project_path: '/other',
+      cwd: '/other',
     })) as { session_id: string; parent_session_id: string | null };
     expect(otherProject.parent_session_id).toBe('caller');
     expect(fixture.sqlite.prepare('SELECT project_id, parent_session_id, spawned_by_session_id FROM sessions WHERE id = ?').get(otherProject.session_id))
@@ -2241,14 +2462,14 @@ describe('session orchestration', () => {
     const flat = (await runSessionAction(context, {
       action: 'spawn',
       prompt: 'A session of your own in the other repo.',
-      project_path: '/other',
+      cwd: '/other',
       parent_session_id: null,
     })) as { session_id: string; parent_session_id: string | null };
     expect(flat.parent_session_id).toBeNull();
     expect(fixture.sqlite.prepare('SELECT project_id, parent_session_id, spawned_by_session_id FROM sessions WHERE id = ?').get(flat.session_id))
       .toEqual({ project_id: 'project-2', parent_session_id: null, spawned_by_session_id: 'caller' });
     expect(await runSessionAction(context, { action: 'children' })).toEqual([
-      expect.objectContaining({ session_id: otherProject.session_id, parent_session_id: 'caller', project_id: 'group-2' }),
+      expect.objectContaining({ session_id: otherProject.session_id, parent_session_id: 'caller', chat_id: null }),
     ]);
   });
 
@@ -2256,11 +2477,11 @@ describe('session orchestration', () => {
     fixture.sqlite.prepare('UPDATE sessions SET runtime = ? WHERE id = ?').run('pty', 'caller');
   }
 
-  it('chooses a local parent independently of the spawner and project before starting', async () => {
+  it('chooses a local parent independently of the spawner and folder before starting', async () => {
     project2Root();
     fixture.sqlite.prepare("INSERT INTO sessions (id, project_id, runtime, config) VALUES ('chosen-parent', 'project-1', 'acp', json_object('version', '1', 'type', 'acp', 'agentDisplayName', 'Parent'))").run();
     const child = await runSessionAction(context, {
-      action: 'spawn', prompt: 'Work elsewhere.', project_id: 'group-2', parent_session_id: 'chosen-parent',
+      action: 'spawn', prompt: 'Work elsewhere.', cwd: '/other', parent_session_id: 'chosen-parent',
     }) as { session_id: string; parent_session_id: string | null };
     expect(child.parent_session_id).toBe('chosen-parent');
     expect(fixture.sqlite.prepare('SELECT project_id, parent_session_id, spawned_by_session_id FROM sessions WHERE id = ?').get(child.session_id))
@@ -2288,7 +2509,7 @@ describe('session orchestration', () => {
       }),
       archive: vi.fn(), appMessage: vi.fn(), appCall: vi.fn(), sessionHome: vi.fn(),
     });
-    const action = { action: 'spawn' as const, prompt: 'x', project_id: 'group-2', parent_session_id: 'chosen-remote' };
+    const action = { action: 'spawn' as const, prompt: 'x', cwd: '/other', parent_session_id: 'chosen-remote' };
     const child = await (remoteCaller
       ? runRemoteSessionAction({ deviceId: 'device-a', deviceLabel: null, sessionId: 'remote-spawner', agentUserId: null, name: null, harness: 'codex', transport: 'acp', model: null, platformModel: null }, action)
       : runSessionAction(context, action)) as { session_id: string; parent_session_id: string; not_reached: string[]; spawned_by_session_id: string };
@@ -2336,6 +2557,22 @@ describe('session orchestration', () => {
     expect(transportOfRow(terminalChild.session_id)).toBe('pty');
     await vi.waitFor(() => expect(mocks.ptyStartSession).toHaveBeenCalledTimes(1));
     expect(admittedTurns(terminalChild.session_id)).toEqual([]);
+  });
+
+  it('reads the calling session and its preview when local get omits the target', async () => {
+    await expect(runSessionAction(context, { action: 'get' })).resolves.toMatchObject({ session_id: 'caller' });
+    expect(mocks.readSessionPreview).toHaveBeenCalledWith('caller');
+  });
+
+  it('reports a target removed while its terminal stop was in flight', async () => {
+    insertPtyChild('removed');
+    mocks.ptyStopSession.mockImplementationOnce(async () => {
+      fixture.sqlite.prepare("DELETE FROM sessions WHERE id = 'removed'").run();
+    });
+    await expect(runSessionAction(context, {
+      action: 'stop', session_id: 'removed',
+    })).rejects.toThrow('session disappeared after stop');
+    expect(mocks.ptyStopSession).toHaveBeenCalledOnce();
   });
 
   it('reads a pty child status from its agent-hook row and stops it through its mount', async () => {
@@ -2409,6 +2646,46 @@ describe('session orchestration', () => {
     await expect(
       runSessionAction(context, { action: 'get', session_id: 'pty-child' })
     ).resolves.toEqual(expect.objectContaining({ status: 'working' }));
+  });
+
+  it('#2038 get and paged children report the actual Codex model before and after a live switch', async () => {
+    const id = 'codex-reported-2038';
+    insertPtyChild(id, 'idle', 'caller');
+    fixture.sqlite.prepare('UPDATE sessions SET provider = ?, runtime = ? WHERE id = ?').run('codex', 'acp', id);
+    await recordSessionPlatformModel(id, null);
+    const server = new McpServer({ name: 'session-model-regression', version: '1' });
+    registerGuguSessionTools(server,
+      (action, signal) => runSessionAction(context, action as Parameters<typeof runSessionAction>[1], signal),
+      work => work);
+    const client = new Client({ name: 'session-model-reader', version: '1' });
+    const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+    await server.connect(serverTransport);
+    await client.connect(clientTransport);
+    const call = async (name: string, args: Record<string, unknown>) => {
+      const response = await client.callTool({ name, arguments: args });
+      expect(response.isError, JSON.stringify(response.content)).not.toBe(true);
+      const content = response.content as Array<{ type: string; text?: string }>;
+      return JSON.parse(content.filter(block => block.type === 'text').map(block => block.text).join('\n'));
+    };
+    try {
+      const before = await call('session_get', { session_id: `session:${id}` });
+      expect(before.model).toEqual({ source: 'harness', id: null });
+      await recordReportedSessionModel(id, 'gpt-6.2-sol', 'harness');
+      const after = await call('session_get', { session_id: `session:${id}` });
+      expect(after.model).toEqual({ source: 'harness', id: 'gpt-6.2-sol', spawn_model_id: 'gpt-6.2-sol' });
+      const { emdashSessionpageSessionFacts } = await import('./session-bridge-facts');
+      expect((await emdashSessionpageSessionFacts()).find(row => row.sessionId === id)?.model).toEqual(after.model);
+      await recordReportedSessionModel(id, 'gpt-6.2-astra', 'harness');
+      const switched = await call('session_get', { session_id: `session:${id}` });
+      expect(switched.model).toEqual({ source: 'harness', id: 'gpt-6.2-astra', spawn_model_id: 'gpt-6.2-astra' });
+      const children = await call('session_children', {});
+      expect(children.items.find((row: { session_id: string }) => row.session_id === `session:${id}`)?.model)
+        .toEqual(switched.model);
+    } finally {
+      await client.close();
+      await server.close();
+      await forgetReportedSessionModel(id);
+    }
   });
 
   it('#2007 pages child metadata before reading model decisions/runtime/previews and batch-enriches only selected ids', async () => {
@@ -2621,12 +2898,12 @@ describe('session orchestration', () => {
     expect(fixture.sqlite.prepare('SELECT archived_at FROM sessions WHERE id = ?').get((spawning as { session_id: string }).session_id)).toEqual({ archived_at: null });
   });
 
-  it('reaches a child in another project and a session it did not spawn alike, but never stops itself', async () => {
+  it('reaches a child in another folder and a session it did not spawn alike, but never stops itself', async () => {
     project2Root();
     const child = (await runSessionAction(context, {
       action: 'spawn',
       prompt: 'Work in the other repo.',
-      project_id: 'group-2',
+      cwd: '/other',
     })) as { session_id: string };
     fixture.sqlite
       .prepare(
@@ -2638,7 +2915,7 @@ describe('session orchestration', () => {
     await expect(
       runSessionAction(context, { action: 'get', session_id: child.session_id })
     ).resolves.toEqual(
-      expect.objectContaining({ session_id: child.session_id, project_id: 'group-2' })
+      expect.objectContaining({ session_id: child.session_id, chat_id: null })
     );
     await expect(
       runSessionAction(context, { action: 'stop', session_id: child.session_id })
@@ -2986,21 +3263,21 @@ describe('session_archive', () => {
     beforeEach(() => {
       viewers.open.mockReset(); viewers.watching.mockReset();
       mocks.installedExtensions = [{ manifest: { id: 'computer-use', contributes: { tabs: [{ name: 'settings' }, { name: 'preview', perSession: true }] } } }];
-      setRemoteTaskViewers(viewers);
+      setRemoteSessionViewers(viewers);
     });
-    afterEach(() => setRemoteTaskViewers(null));
+    afterEach(() => setRemoteSessionViewers(null));
 
     it('opens the page in this window and on the computer watching the task', async () => {
       viewers.watching.mockReturnValue(true);
       viewers.open.mockResolvedValue({ opened: true });
-      await expect(openTaskPagesOfApp(target, 'computer-use')).resolves.toEqual(['computer-use.preview']);
+      await expect(openSessionAppPagesOfApp(target, 'computer-use')).resolves.toEqual(['computer-use.preview']);
       expect(viewers.open).toHaveBeenCalledWith('caller', { kind: 'app-tab', tabKind: 'computer-use.preview', ifAbsent: true }, 'pinned');
-      expect(mocks.emit).toHaveBeenCalledWith(sessionOpenExtensionInPaneChannel, expect.objectContaining({ sessionId: 'caller', tabKind: 'computer-use.preview', ifAbsent: true }));
+      expect(mocks.emit).toHaveBeenCalledWith(sessionOpenAppInPaneChannel, expect.objectContaining({ sessionId: 'caller', tabKind: 'computer-use.preview', ifAbsent: true }));
     });
 
     it('asks no other computer when nobody elsewhere is watching (nothing queued for later)', async () => {
       viewers.watching.mockReturnValue(false);
-      await expect(openTaskPagesOfApp(target, 'computer-use')).resolves.toEqual(['computer-use.preview']);
+      await expect(openSessionAppPagesOfApp(target, 'computer-use')).resolves.toEqual(['computer-use.preview']);
       expect(viewers.open).not.toHaveBeenCalled();
     });
 
@@ -3008,9 +3285,9 @@ describe('session_archive', () => {
       viewers.watching.mockReturnValue(true);
       mocks.nextOpenFileResult = { success: false, error: 'this window could not' };
       viewers.open.mockResolvedValue({ opened: true });
-      await expect(openTaskPagesOfApp(target, 'computer-use')).resolves.toEqual(['computer-use.preview']);
+      await expect(openSessionAppPagesOfApp(target, 'computer-use')).resolves.toEqual(['computer-use.preview']);
       viewers.open.mockRejectedValue(new Error('the watching window could not'));
-      await expect(openTaskPagesOfApp(target, 'computer-use')).rejects.toThrow('this window could not');
+      await expect(openSessionAppPagesOfApp(target, 'computer-use')).rejects.toThrow('this window could not');
     });
   });
 

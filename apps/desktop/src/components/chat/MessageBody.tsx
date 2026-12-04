@@ -1,10 +1,9 @@
 import type { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { MessageItem } from '@gugu/core/shared/types/chat'
-import type { ParsedAttachment } from '@gugu/core/shared/ui/attachmentModels'
-import { parseAttachmentContent } from '@gugu/core/shared/ui/attachmentModels'
+import { parseAttachmentContent, type ParsedAttachment } from '@gugu/core/shared/ui/attachmentModels'
 import { classifyFileLink } from '@gugu/core/shared/ui/guguLink'
-import { parseComposerCard } from '@gugu/core/shared/ui/taskCardModels'
+import { parseComposerCard } from '@gugu/core/shared/ui/agentCardModels'
 import { parseWidgetMessage } from '@gugu/core/shared/ui/widgetModels'
 import { formatVoiceDuration, parseVoiceAttachmentContent } from '@gugu/core/shared/ui/voiceAttachmentModels'
 import { openSenderFile } from '@/lib/openMessageSender'
@@ -47,8 +46,8 @@ type MessageBodyProps = {
 /** A message's body; the comments it was sent with (on a send of several files, its captioned file's) are drawn above it. */
 export function MessageBody(props: MessageBodyProps) {
   const album = useMessageAlbum(props.message.id)
-  const annotations = (album ? album.find((member) => member.annotations?.length)?.annotations : props.message.annotations) ?? null
-  const body = <MessageBodyContent {...props} />
+  const annotations = album ? album.find((member) => member.annotations?.length)?.annotations : props.message.annotations
+  const body = <MessageBodyContent {...props} album={album} />
   if (!annotations?.length) return body
   // Comments sent without words are the whole message: no empty text under them.
   const words = props.message.content_type !== 'text' || !!props.message.content?.trim()
@@ -61,10 +60,9 @@ export function MessageBody(props: MessageBodyProps) {
 }
 
 function MessageBodyContent({
-  message: msg, compact, isGroup, senderName, time, mention, memberProfiles, onOpenTopic, onOpenFile, onOpenWorkspaceFile, readOnly = false,
-}: MessageBodyProps) {
+  message: msg, compact, isGroup, senderName, time, mention, memberProfiles, album, onOpenTopic, onOpenFile, onOpenWorkspaceFile, readOnly = false,
+}: MessageBodyProps & { album: ReturnType<typeof useMessageAlbum> }) {
   const { t } = useTranslation('messaging')
-  const album = useMessageAlbum(msg.id)
   const card = msg.content_type === 'card' ? parseComposerCard(msg.content) : null
   if (card?.type === 'question') return <QuestionCardView card={card} chatId={msg.chat_id} messageId={msg.id} agentUserId={msg.sender_user_id ?? ''} time={time} mobile={compact} readOnly={readOnly} />
   if (card) return <ComposerCardView card={card} isMine={msg.is_mine} isGroup={isGroup} chatId={msg.chat_id} senderName={senderName} time={time} memberProfiles={memberProfiles} onOpenTopic={compact && onOpenTopic && card.type === 'task' ? () => onOpenTopic(msg.id) : undefined} onOpenFile={onOpenFile} />
@@ -74,23 +72,18 @@ function MessageBodyContent({
     const voice = parseVoiceAttachmentContent(msg.content)
     if (voice) return <VoiceAttachmentBubble fileName={voice.fileName} durationMs={voice.durationMs} transcript={voice.transcript} isMine={msg.is_mine} />
     const media = parseAttachmentContent(msg.content, msg)
-    if (media) return <MediaAttachmentBubble meta={media} messageId={msg.id} isMine={msg.is_mine} onOpenFile={onOpenFile ? (file) => onOpenFile(file, msg) : undefined} senderName={senderName} chatId={msg.chat_id} />
+    if (media) return <MediaAttachmentBubble meta={media} message={msg} isMine={msg.is_mine} onOpenFile={onOpenFile ? (file) => onOpenFile(file, msg) : undefined} senderName={senderName} chatId={msg.chat_id} />
     return <span style={{ color: 'var(--text-link)' }}>{t('message.attachment')}</span>
   }
   return <div style={compact ? { alignSelf: 'stretch', minWidth: 0, maxWidth: '100%' } : { display: 'contents' }}>{(() => {
     const partial = partialQuotedContent(msg)
     const raw = partial?.replyText ?? msg.content ?? ''
     const quoted = partial ? null : parseQuotedContent(raw)
+    // Size the quote and reply separately so a long quote cannot stretch the reply's bubble.
     if (quoted && quoted.replyText) {
       return (
-        // flex column + alignItems:flex-start → each child shrinks to its own content width
-        // quote block won't stretch the bubble beyond reply text width
         <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: '4px' }}>
-          {quoted.replyText && (
-            <div style={{ whiteSpace: 'pre-wrap', wordBreak: 'break-word' }}>
-              {quoted.replyText}
-            </div>
-          )}
+          <div style={{ whiteSpace: 'pre-wrap', wordBreak: 'break-word' }}>{quoted.replyText}</div>
           {/* overflow:hidden + maxWidth together cap max-content contribution to parent fit-content */}
           <div style={{
             display: 'inline-block',
@@ -114,7 +107,14 @@ function MessageBodyContent({
     // #1515 段内软换行渲成 <br>:人手打的和 agent 发的一样(agent 群消息是给人在手机上看的,换行都是有意分行;与会话 transcript 一致)。
     // @@@2017 群内定向消息:渲染注入 nonce marker 后的正文(mention.content),并把本次 marker 传下 →
     // 只有被 to_user_ids 背书的 @Name 才渲成 mention;非群/whisper → content=undefined 用原始 raw、marker 空。
-    return <MessageReferenceContent content={partial ? raw : mention?.content ?? raw} chatId={msg.chat_id} slotMessageId={msg.id} renderText={content => <Markdown trust="chat" content={content} message={msg} onAccent={msg.is_mine} hardBreaks messageChat={msg.chat_id} mentionMarker={mention?.mentionMarker} onOpenLink={(href) => { const link = classifyFileLink(href); if (link.kind === 'workspace-file' && onOpenWorkspaceFile) { onOpenWorkspaceFile(link); return true } if (link.kind !== 'workspace-file' || !msg.sender_user_id) return false; openSenderFile(msg.sender_user_id, isGroup ? msg.chat_id : undefined, link); return true }} />} />
+    return <MessageReferenceContent content={partial ? raw : mention?.content ?? raw} chatId={msg.chat_id} slotMessageId={msg.id} renderText={content => <Markdown trust="chat" content={content} message={msg} onAccent={msg.is_mine} hardBreaks messageChat={msg.chat_id} mentionMarker={mention?.mentionMarker} onOpenLink={href => {
+      const link = classifyFileLink(href)
+      if (link.kind !== 'workspace-file') return false
+      if (onOpenWorkspaceFile) onOpenWorkspaceFile(link)
+      else if (msg.sender_user_id) openSenderFile(msg.sender_user_id, isGroup ? msg.chat_id : undefined, link)
+      else return false
+      return true
+    }} />} />
   })()}</div>
 }
 

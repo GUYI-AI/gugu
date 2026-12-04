@@ -10,7 +10,7 @@ import type { AcpSendPromptError } from '@gugu/session-core/acp';
 import type { Result } from '@gugu/session-shared';
 import type { Logger } from '@gugu/session-shared/logger';
 
-export interface ResolvedPromptAttachment {
+interface ResolvedPromptAttachment {
   data: string;
   mimeType: string;
   /** The immutable copy retained by the runtime, also used by transcript clients. */
@@ -104,6 +104,8 @@ export interface SessionCellDeps {
     fromAgentMessage?: (text: string) => string | null;
     /** 还会从 stderr 报(晚到的那一行要等一下)。 */
     watchesStderr: boolean;
+    /** 宿主没发过取消的 `cancelled` 是失败(插件 `acp.turnFailure.cancelledWithoutCancel`)。 */
+    cancelledWithoutCancel?: boolean;
   };
   /**
    * 把回合期间攒下的**多条投递信封**合成一条 provider 输入。

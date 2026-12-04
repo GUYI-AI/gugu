@@ -14,7 +14,6 @@ const actions = {
   onSelect() {},
   onToggleSelection() {},
   onPin() {},
-  onMarkUnread() {},
   onToggleNotif() {},
   onRemove() {},
 }

@@ -25,8 +25,8 @@ import type {
 } from '@gugu/session-core/agents/plugins';
 import { OPENCODE_PLUGIN_CONTENT } from './plugin-file';
 
-export const OPENCODE_GUGU_PACKAGE_ID = 'gugu-product-opencode';
-export const OPENCODE_GUGU_PACKAGE_VERSION = '1.0.0';
+const OPENCODE_GUGU_PACKAGE_ID = 'gugu-product-opencode';
+const OPENCODE_GUGU_PACKAGE_VERSION = '1.0.0';
 export const OPENCODE_GUGU_EVENT_MODULE_PATH = '.opencode/plugins/gugu-notifications.js';
 const OPENCODE_PLATFORM_PROVIDER_ID = 'gugu-platform';
 const OPENCODE_PLATFORM_PROVIDER_NAME = 'Gugu 平台额度';
@@ -46,6 +46,19 @@ export const OPENCODE_GUGU_CAPABILITY_PACKAGE: CapabilityPackage = {
     },
   ],
 };
+
+/**
+ * OpenCode 2.x (npm `@opencode/cli`, 2.0.0 onward) runs on the chat (ACP) leg: its `acp` answers as 1.x does, the
+ * catalog probe leaves out `--pure` it no longer has, and the transcript reader reads its `session_v2` tables.
+ * The terminal leg is not there yet: 2.x has no `attach` and its `serve` is a new API (gpu2 2026-12-01, 2.0.0 and
+ * 2.4.3), so that leg refuses it at the version gate and says to use General mode. Gugu's own install is 2.x, so
+ * the hint does not send anyone back to 1.x; the composer already locks 2.x to General mode
+ * (`versionRefusedLegs`), and this text is for a terminal session started some other way (resuming an old one).
+ */
+const OPENCODE_V2_TERMINAL_UNSUPPORTED = {
+  unsupportedFrom: '2.0.0',
+  unsupportedHint: 'OpenCode 2.x does not support Terminal mode yet. Start the conversation in General mode.',
+} as const;
 
 export const opencodeSessionBundleDescriptor = {
   injectionMode: 'runtime',
@@ -138,7 +151,7 @@ export const opencodeSessionBundleDescriptor = {
     // changelog entry is only the TUI slash-command. 1.18.23 is still the first
     // serve/attach runtime measured by Gugu; its floor is higher than the fork endpoint's
     // floor, so installs below 1.18.23 remain disabled for the complete sessionpage contract.
-    'tui': { kind: 'semver-supported-floor', supportedFloor: '1.18.23', versionArgs: ['--version'] },
+    'tui': { kind: 'semver-supported-floor', supportedFloor: '1.18.23', ...OPENCODE_V2_TERMINAL_UNSUPPORTED, versionArgs: ['--version'] },
   },
   /**
    * spec `mcp-session-toggle` —— 这家怎么在会话级关掉一台 MCP server。
@@ -270,7 +283,7 @@ export function opencodeCredentialLifecycle(surface: HarnessSessionSurface) {
  * 这一家在 opencode 系共用件里的身份。报错串与目录名与重构前**逐字相同** ——
  * 那些串是用户会看见的、也是测试钉住的。
  */
-export const OPENCODE_FAMILY_CONFIG_SPEC: OpenCodeFamilyConfigSpec = {
+const OPENCODE_FAMILY_CONFIG_SPEC: OpenCodeFamilyConfigSpec = {
   displayName: 'OpenCode',
   configEnvKey: 'OPENCODE_CONFIG_CONTENT',
   runHomeSlug: 'opencode-capability-runs',
@@ -299,7 +312,7 @@ function modelConfig(model: SessionModelCapability | null): Record<string, unkno
  * `toolKeys` 从 opencode `packages/core/src/v1/config/permission.ts` 逐字转录
  * （2026-08-25 核对 opencode-ai@1.18.23）。MiMo 的那份**不一样**，别互相抄。
  */
-export const OPENCODE_FAMILY_PERMISSION_SPEC: OpenCodeFamilyPermissionSpec = {
+const OPENCODE_FAMILY_PERMISSION_SPEC: OpenCodeFamilyPermissionSpec = {
   displayName: 'OpenCode',
   toolKeys: [
     'read', 'edit', 'glob', 'grep', 'list', 'bash', 'task',

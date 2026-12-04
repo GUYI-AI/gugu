@@ -1,6 +1,6 @@
 import type { DependencyDescriptor } from './runtime/types';
 
-export const GIT_DEPENDENCY_DESCRIPTOR: DependencyDescriptor = {
+const GIT_DEPENDENCY_DESCRIPTOR: DependencyDescriptor = {
   id: 'git',
   name: 'Git',
   category: 'core',

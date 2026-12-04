@@ -1,5 +1,4 @@
 import { recordPhoneOwnerNotice } from './phone-conversation-publications.mjs'
-import { effectiveGroupRules, groupRulesVersion, groupRulesLedgerFor } from '../../../packages/core/src/local/agent/groupRulesDelivery.ts'
 import { stableId, uuid } from './phone-agent-store.mjs'
 import { createPhoneChatAccess } from './phone-agent-chat.mjs'
 
@@ -9,43 +8,18 @@ const bare = (value, prefix) => value.startsWith(`${prefix}:`) ? value.slice(pre
 const rowOf = (data) => Array.isArray(data) ? data[0] : data
 
 /** The Pi tools are real Gugu writes with the agent's own sender identity. */
-export function phoneCommunicationTools({ agent, job, cloud, store, env, deviceId, sendSession, emit, publicationQueued = () => {}, authorize }) {
-  const chatAccess = createPhoneChatAccess({ agent, cloud, store, env })
-  const chatId = async (value) => {
-    const target = text(value, 'chat_id')
-    if (/^\d+$/.test(target)) {
-      const { data, error } = await cloud.chat.from('chats').select('id').eq('public_id', Number(target)).single()
-      if (error) throw new Error(error.message)
-      return uuid(data.id, 'chat_id')
-    }
-    return uuid(target, 'chat_id')
-  }
+export function phoneCommunicationTools({ agent, job, cloud, store, deviceId, sendSession, emit, publicationQueued = () => {}, authorize }) {
+  const chatAccess = createPhoneChatAccess({ agent, cloud, store })
+  const chatId = async (value) => chatAccess.chatId(text(value, 'chat_id'))
   const userId = async (value) => {
     if (value.startsWith('user:')) return uuid(bare(value, 'user'), 'recipient')
-    if (value.startsWith('session:')) {
-      const target = Object.values(store.state.agents).find((item) => item.sessionId === bare(value, 'session'))
-      if (!target) throw new Error('That session is not on this phone; contact it with session_message')
-      return target.agentUserId
-    }
-    if (/^gugu:\d+$/.test(value)) {
-      const { data, error } = await cloud.identity.from('active_users').select('id').eq('gugu_number', Number(bare(value, 'gugu'))).single()
-      if (error) throw new Error(error.message)
-      return uuid(data.id, 'recipient')
-    }
+    if (value.startsWith('session:') || /^gugu:\d+$/.test(value)) return chatAccess.userId(value)
     throw new Error('Recipients must use a user:, gugu: or session: address')
   }
-  const facts = async (id) => rowOf(await cloud.rpc('chat', 'chat_facts', { p_chat_id: id, p_as_user_id: agent.agentUserId }))
-  const ledger = groupRulesLedgerFor(env)
-  const rules = async (id) => effectiveGroupRules(id, facts)
   const messageSend = async (callId, args) => {
     await authorize(job.usedGroups ?? [])
     const id = await chatId(args.chat_id)
     const body = text(args.text, 'text')
-    const currentRules = await rules(id)
-    if (currentRules.trim()) {
-      const seen = await ledger.read(agent.agentUserId, id)
-      if (seen?.version !== groupRulesVersion(currentRules)) throw new Error("Call message_rules to read this chat's current group rules before sending")
-    }
     const recipients = Array.isArray(args.to_user_ids) ? await Promise.all(args.to_user_ids.map(userId)) : null
     await chatAccess.beforeWrite(id, recipients)
     if (args.whisper && recipients?.length !== 1) throw new Error('A whisper must name exactly one recipient')
@@ -72,26 +46,21 @@ export function phoneCommunicationTools({ agent, job, cloud, store, env, deviceI
       execute: messageSend,
     },
     {
-      name: 'message_rules', label: 'Read current group rules', description: 'Reads the current group rules of this chat and its source group as your Agent identity; do this group-rules check before sending.',
+      name: 'message_rules', label: 'Read current group rules', description: 'Reads the current group rules of this chat and its source group as your Agent identity.',
       parameters: { type: 'object', required: ['chat_id'], properties: { chat_id: { type: 'string' } } },
       execute: async (_callId, args) => {
         const id = await chatId(args.chat_id)
-        const current = await rules(id)
-        await ledger.write(agent.agentUserId, id, { version: groupRulesVersion(current), contextKey: agent.sessionId })
-        return toolResult({ chat_id: id, rules: current })
+        return toolResult({ chat_id: id, rules: await chatAccess.rules(id) })
       },
     },
     {
       name: 'session_message', label: 'Message another task Agent', description: 'Sends a message to a task session. Address recipients as session:<id>. When this turn came from session-direct, you must reply to the source session with this tool. The message travels over Gugu device RPC to the recipient\'s host.',
-      parameters: { type: 'object', required: ['to', 'text'], properties: { to: { type: 'array', minItems: 1, items: { type: 'string' } }, text: { type: 'string' }, reply_to_message_id: { type: 'string' }, then: { type: 'string', enum: ['continue', 'wait', 'stop'] }, work_result: { type: 'object', required: ['work_id', 'status'], additionalProperties: false, properties: { work_id: { type: 'string', format: 'uuid' }, status: { type: 'string', enum: ['progress', 'question', 'completed', 'cancelled'] } } } } },
+      parameters: { type: 'object', required: ['to', 'text'], properties: { to: { type: 'array', minItems: 1, items: { type: 'string' } }, text: { type: 'string' }, reply_to_message_id: { type: 'string' }, then: { type: 'string', enum: ['continue', 'wait', 'stop'] } } },
       execute: async (callId, args) => {
         await authorize(job.usedGroups ?? [])
         if (!Array.isArray(args.to) || !args.to.length) throw new Error('to is required')
         const ids = [...new Set(args.to.map((id) => uuid(bare(id, 'session'), 'session recipient')))]
-        const work = args.work_result
-        if (work && (Object.keys(work).some(key => !['work_id', 'status'].includes(key)) || !['progress', 'question', 'completed', 'cancelled'].includes(work.status))) throw new Error('Invalid work_result')
-        if (work) uuid(work.work_id, 'work_id')
-        const result = await sendSession(agent, ids, text(args.text, 'text'), { reply_to_message_id: args.reply_to_message_id, then: args.then, ...(work ? { work_result: work } : {}) }, stableId(job.id, callId))
+        const result = await sendSession(agent, ids, text(args.text, 'text'), { reply_to_message_id: args.reply_to_message_id, then: args.then }, stableId(job.id, callId))
         job.sent = [...new Set([...(job.sent ?? []), callId])]
         await store.save()
         return toolResult(result)

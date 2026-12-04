@@ -4,9 +4,9 @@ import { agentShellEnvPassThrough } from '@gugu/session-plugins/agents';
 import type { ResolvedShellProfile } from '@main/core/terminal-shell/types';
 import { buildUserShellBaseEnv } from '@main/utils/childProcessEnv';
 import { detectSshAuthSock } from '@main/utils/shellEnv';
-import { systemProxyFill } from '../../../../egress/harness-proxy';
+import { systemProxyFill } from '../../../../foundation/egress/harness-proxy';
 import { loginShellEnv } from '@main/utils/userEnv';
-import { getWindowsEnvValue } from '@main/utils/windows-env';
+import { getWindowsEnvValue } from '../../../../foundation/windows-env';
 import { guguNodeEnv } from './gugu-node';
 import { cliIntegrationPathEnv } from '../integrations/cli/cli-paths';
 
@@ -63,7 +63,7 @@ function getWindowsEssentialEnv(resolvedPath: string): Record<string, string> {
   };
 }
 
-export interface AgentEnvOptions {
+interface AgentEnvOptions {
   /**
    * Pass through the agent shell-env allowlist (`agentShellEnvPassThrough`) from process.env.
    * Defaults to true — set false only for tests or sandboxed environments.

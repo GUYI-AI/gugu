@@ -17,7 +17,7 @@ let ensurePromise: Promise<string> | null = null;
  * 文案在 render boundary（新建会话页）按当前 locale 映射。`detail` 是底层原始诊断，
  * 原样带出、不改写，也不进 catalog。
  */
-export type ImplicitSessionHomeProjectFailure =
+type ImplicitSessionHomeProjectFailure =
   /** 解析成功但没有可用的工作区 id —— 只能请用户自己选一个项目。 */
   | 'unavailable'
   | 'pending'
@@ -42,7 +42,7 @@ export class ImplicitSessionHomeProjectError extends Error {
 /**
  * 只管本机;别的机器上的任务工作区见 remoteHostsStore.ensureTaskWorkspace(#609)。
  */
-export async function ensureImplicitSessionHomeProjectId(): Promise<string> {
+async function ensureImplicitSessionHomeProjectId(): Promise<string> {
   if (ensurePromise) return ensurePromise;
   const homeId = IMPLICIT_SESSION_HOME_PROJECT_ID;
 
@@ -133,5 +133,3 @@ export const implicitSessionHome = replica({
   read: () => ensureImplicitSessionHomeProjectId(),
   fresh: Infinity,
 });
-
-export { IMPLICIT_SESSION_HOME_PROJECT_NAME } from './session-home-project-constants';
