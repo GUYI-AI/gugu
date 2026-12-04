@@ -1,4 +1,5 @@
 import { isDeepStrictEqual } from 'node:util';
+import { upgradeStoredTurnFiles } from '@gugu/core/shared/ui/fileLinkLines';
 import type { TurnAnnotation, PromptAttachment } from '@gugu/session-core/acp/client';
 import type { SessionMessageDelivery } from '@shared/core/sessions/sessions';
 import { readAcceptedMessage } from '../sessions/sendMessage';
@@ -6,14 +7,12 @@ import { runtimeForkInput } from '../sessions/session-life-forks';
 
 /**
  * @@@legacy-shim - a client released before a turn's files were linked in its words sends them beside the words
- * (`files`), each with the lines its agent reads (`promptText`): those lines go after the words, as such a host sent
- * them, so its turn arrives whole. Remove with the other 0.3.15-era shims, once clients from before this change are
- * under 5% of 14-day heartbeats.
+ * (`files`): they become the same file link lines a current client writes (`upgradeStoredTurnFiles`, as stored turns
+ * are read), so the turn shows its files and its agent reads them like any other. Remove with the other 0.3.15-era
+ * shims, once clients from before this change are under 5% of 14-day heartbeats.
  */
 export function withLegacyTurnFiles(text: string, files: unknown): string {
-  const lines = Array.isArray(files) ? files.flatMap((file: { promptText?: unknown } | null) =>
-    typeof file?.promptText === 'string' && file.promptText.trim() ? [file.promptText] : []) : [];
-  return lines.length ? [text.trim(), ...lines].filter(Boolean).join('\n\n') : text;
+  return upgradeStoredTurnFiles({ text, files }).text;
 }
 
 export type InputAdmissionPayload = {

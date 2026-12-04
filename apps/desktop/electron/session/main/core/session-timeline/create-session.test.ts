@@ -632,10 +632,10 @@ describe('a first turn with files', () => {
     expect(initial()).toMatchObject({ taskChatId: 'source-group', origin: { kind: 'create', firstUtterance: 'look' },
       initialQueue: [{ text: `look\n\n${photoLine}`, origin: 'manual' }] });
   });
-  it('a client from before the links sends files beside the words: their lines go after them (legacy shim)', async () => {
+  it('a client from before the links sends files beside the words: they become its file lines (legacy shim)', async () => {
     const legacy = { itemId: 'item-photo', name: 'photo.png', mimeType: 'image/png', sizeBytes: 3, promptText: '[附件] photo.png (image/png)' };
     expect((await createSession({ projectId: 'proj-1', harness: 'codex', prompt: 'look', taskChatId: 'source-group', files: [legacy] } as never)).ok).toBe(true);
-    expect(initial()).toMatchObject({ initialQueue: [{ text: 'look\n\n[附件] photo.png (image/png)', origin: 'manual' }] });
+    expect(initial()).toMatchObject({ initialQueue: [{ text: 'look\n\n[photo.png](gugu-file://item-photo)', origin: 'manual' }] });
   });
   it.each([
     { fileNames: [''] },
