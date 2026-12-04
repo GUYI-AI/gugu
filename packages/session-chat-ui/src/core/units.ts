@@ -95,6 +95,8 @@ export type RenderUnit<D = unknown> = {
   folds?: readonly FoldGate[];
   /** Flat children keep the original renderers/virtualization behind one activity header. */
   activityFold?: string;
+  /** A row of the exchange that stays on screen while it is folded (a reply's outputs to the viewer): not behind its gate. */
+  activityPinned?: true;
   activityEvent?: AgentActivityEvent;
   activityGroup?: AgentActivityGroup;
 };

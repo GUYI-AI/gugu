@@ -1,6 +1,6 @@
 /** @jsxImportSource solid-js */
 import { appendActivityUnits, preserveActivityIds, trailingActivity } from './state/agent-activity';
-import { activityLanes, joinedActivityLanes } from './state/activity-lanes';
+import { activityLanes, joinedActivityLanes, type ActivityLane } from './state/activity-lanes';
 import { latestViewerInput, resetActivityOnInput } from './state/activity-boundary';
 /**
  * ChatRoot — the Solid component that implements the chat transcript renderer.
@@ -865,6 +865,12 @@ export function ChatRoot(props: ChatRootProps) {
 
   const committedActivityLanes = createMemo(() => { return activityLanes(committedUnits()); });
   const activityLaneRanges = createMemo(() => joinedActivityLanes(committedActivityLanes(), activeUnits(), committedUnits().length));
+  /** What folding an exchange takes away: its rows, ❌ the ones pinned on screen (a reply's outputs). */
+  const foldedHeight = (lane: ActivityLane) => {
+    let height = 0;
+    for (let index = lane.index + 1; index < lane.end; index++) if (!units().at(index)?.activityPinned) height += virt.size(index);
+    return height;
+  };
 
   const [hoveredUtterance, setHoveredUtterance] = createSignal<string>();
   const utteranceAt = (target: EventTarget | null) => target instanceof Element && outerEl?.contains(target)
@@ -1238,7 +1244,7 @@ export function ChatRoot(props: ChatRootProps) {
           // The reader's row holds still through the content-height tween, including offscreen children.
           const collapse = frame.activityCollapse, lane = activityLaneRanges().find(lane => lane.id === collapse.id);
           if (!(collapse.model === state() && collapse.itemId === m.itemId && m.edge === 'top' && lane)
-            || virt.top(lane.end) - virt.top(lane.index + 1) < 0.5) frame.activityCollapse = null;
+            || foldedHeight(lane) < 0.5) frame.activityCollapse = null;
         }
         const target =
           m.edge === 'top' ? rowTop + offset : rowTop + virt.size(i) - viewHeight() + padBottom() + offset;
@@ -2008,7 +2014,7 @@ export function ChatRoot(props: ChatRootProps) {
         if (activity && viewState().isCollapsed(id)) {
           const next = units().at(activity.end);
           if (scrollEl) {
-            const height = virt.top(activity.end) - virt.top(activity.index + 1);
+            const height = foldedHeight(activity);
             const following = next ? scrollEl.scrollTop - virt.top(activity.end) - padTop() : null;
             // Keep a visible conclusion in place. When it is off screen, pin the header the reader clicked.
             const headerOffset = scrollEl.scrollTop - virt.top(activity.index) - padTop();
