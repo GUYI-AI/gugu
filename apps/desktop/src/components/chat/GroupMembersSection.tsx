@@ -4,9 +4,15 @@ import type { TFunction } from 'i18next'
 import type { CSSProperties, ReactNode } from 'react'
 import { useMobileShell } from '../../hooks/useMobileShell'
 import type { ChatItem, GroupCollabSnapshot, NotificationLevel } from '@gugu/core/shared/types/chat'
-import { GroupFolderRows, GroupMembersRow } from './GroupInfoRows'
+import { GroupChatFolderRow, GroupMembersRow } from './GroupInfoRows'
 import { GroupHeader } from './GroupHeader'
 import { GroupDetailsMain } from './GroupDetailsMain'
+import { GroupFoldersPage } from './GroupFoldersPage'
+import { Unknown } from '../ui/Unknown'
+import { groupFolderMachines } from '@/lib/groups/groupFolderView'
+import { useGroupMounts } from '@/lib/groups/groupMounts'
+import { refreshFailure } from '@/lib/replica'
+import { useDevicesStore } from '@/store/devicesContext'
 import { Button } from '../ui/Button'
 import { useUnifiedMembers } from './useUnifiedMembers'
 import { chatService } from '../../lib/chat'
@@ -126,14 +132,25 @@ export function GroupMembersSection({
 
   const { draft, setDraft, openTextPage, saveTextPage } = useGroupTextDraft({ page, settings, setSettingsError, push, pop, update })
 
+  const folders = useGroupFolderDetails({ chatId, page, push, t })
   const { errorLine, bodyStyle, canExit, groupName, subHead } = groupSettingsPresentation({
-    actionError, settingsError, mobileShell, settings, viewerRole, onDissolveGroup, chat, canPop, pop, onClose,
+    actionError: folders.error ?? actionError,
+    settingsError, mobileShell, settings, viewerRole, onDissolveGroup, chat, canPop, pop, onClose,
   })
   let content: ReactNode
   if (page === 'members') {
     content = <MemberListPanel settingsState={settingsState ?? ownSettings} chatId={chatId} chatKind="group" chatName={chat.alias?.trim() || groupName} snapshot={snapshot} error={snapshotError} onReload={onReload} onOpenUserChat={onOpenUserChat} onWhisper={onWhisper} head={subHead} />
   } else if (page === 'announcement') {
     content = <AnnouncementDrawer chatId={chatId} isAdmin={viewerIsManager} head={subHead} />
+  } else if (page === 'folders') {
+    content = <>
+      {subHead(t('group.folders.title'))}
+      <div style={bodyStyle}>
+        {errorLine}
+        <GroupFoldersPage key={chatId} chatId={chatId} mounts={folders.mounts} agents={snapshot?.agents ?? []}
+          ownerId={currentUserId} readOnly={mobileShell} onError={folders.setError} />
+      </div>
+    </>
   } else if (isManagePage(page) && settings) { // 群管理与它下面的 Webhook 页(#3934)
     content = <GroupManagePages page={page} chatId={chatId} settings={settings} members={unifiedMembers} totalMembers={totalMembers} onUpdate={update} head={subHead} bodyStyle={bodyStyle} errorLine={errorLine} push={push} pop={pop} />
   } else if (page === 'rules' || page === 'description') {
@@ -143,11 +160,42 @@ export function GroupMembersSection({
       t, onClose, bodyStyle, chat, groupName, settings, snapshot, unifiedMembers, setAvatarUrl,
       setActionError, handleRename, chatId, totalMembers, push, openTextPage, viewerIsManager,
       onSetNotificationLevel, onTogglePinned, canExit, confirmExit,
-      viewerRole, busy, handleExit, setConfirmExit, mobileShell, errorLine,
+      viewerRole, busy, handleExit, setConfirmExit, mobileShell, errorLine, folderSummary: folders.summary, openFolders: folders.open,
     })
   }
 
   return <SettingsPageFrame page={page}>{content}</SettingsPageFrame>
+}
+
+function useGroupFolderDetails({ chatId, page, push, t }: Pick<ReturnType<typeof useSettingsPages>, 'page' | 'push'> & {
+  chatId: string
+  t: TFunction<'messaging'>
+}) {
+  const [error, setError] = useState<string | null>(null)
+  const mounts = useGroupMounts(page === 'main' || page === 'folders' ? chatId : null)
+  const { devices } = useDevicesStore()
+  const openFolders = () => {
+    setError(null)
+    push('folders')
+  }
+  const folderSummary = () => {
+    if (mounts.state === 'unknown') return <Unknown className="w-[6ch]" />
+    if (mounts.state === 'error') return t('group.folders.readFailed')
+    if (!mounts.value.length) return t('group.folders.none')
+    const machines = groupFolderMachines(devices, null)
+    const deviceCount = new Set(mounts.value.map(mount => machines.keyOf(mount.deviceId))).size
+    return t('group.folders.summary', {
+      devices: t('group.folders.deviceCount', { count: deviceCount }),
+      folders: t('group.folders.folderCount', { count: mounts.value.length }),
+    })
+  }
+  return {
+    mounts,
+    summary: page === 'main' ? folderSummary() : null,
+    open: openFolders,
+    error: page === 'folders' ? error ?? (refreshFailure(mounts) && t('group.folders.readFailed')) : null,
+    setError,
+  }
 }
 
 function renderGroupTextSettings({
@@ -205,7 +253,7 @@ function renderGroupMainSettings({
   t, onClose, bodyStyle, chat, groupName, settings, snapshot, unifiedMembers, setAvatarUrl,
   setActionError, handleRename, chatId, totalMembers, push, openTextPage, viewerIsManager,
   onSetNotificationLevel, onTogglePinned, canExit, confirmExit,
-  viewerRole, busy, handleExit, setConfirmExit, mobileShell, errorLine,
+  viewerRole, busy, handleExit, setConfirmExit, mobileShell, errorLine, folderSummary, openFolders,
 }: Pick<GroupMembersSectionProps, 'chat' | 'snapshot' | 'onClose' | 'onSetNotificationLevel' | 'onTogglePinned'> & GroupExitView & {
   bodyStyle: CSSProperties
   groupName: string | null
@@ -218,11 +266,13 @@ function renderGroupMainSettings({
   totalMembers: number | null
   push: ReturnType<typeof useSettingsPages>['push']
   openTextPage: (next: 'rules' | 'description') => void
+  folderSummary: ReactNode
+  openFolders: () => void
   viewerIsManager: boolean
   errorLine: ReactNode
 }) {
   if (!mobileShell) { // Desktop uses the Details tab. The mobile settings page closes from its own header.
-    return <GroupDetailsMain chat={chat} name={groupName} settings={settings} manager={viewerIsManager} memberIds={unifiedMembers.map((member) => member.id)} total={totalMembers} people={snapshot ? snapshot.humans.length : null} agents={snapshot ? snapshot.agents.length : null} setAvatarUrl={setAvatarUrl} onAvatarError={setActionError} onRename={handleRename} onOpenPage={push} onOpenText={openTextPage} onClose={onClose} onSetNotificationLevel={onSetNotificationLevel} onTogglePinned={onTogglePinned} exit={canExit ? { owner: viewerRole === 'owner', busy, confirming: confirmExit, setConfirming: setConfirmExit, run: () => { void handleExit() } } : null} errorLine={errorLine} />
+    return <GroupDetailsMain chat={chat} name={groupName} settings={settings} manager={viewerIsManager} memberIds={unifiedMembers.map((member) => member.id)} total={totalMembers} people={snapshot ? snapshot.humans.length : null} agents={snapshot ? snapshot.agents.length : null} setAvatarUrl={setAvatarUrl} onAvatarError={setActionError} onRename={handleRename} onOpenPage={push} onOpenText={openTextPage} onOpenFolders={openFolders} folderSummary={folderSummary} onClose={onClose} onSetNotificationLevel={onSetNotificationLevel} onTogglePinned={onTogglePinned} exit={canExit ? { owner: viewerRole === 'owner', busy, confirming: confirmExit, setConfirming: setConfirmExit, run: () => { void handleExit() } } : null} errorLine={errorLine} />
   }
   return (
     <>
@@ -233,9 +283,10 @@ function renderGroupMainSettings({
           onAvatarError={setActionError} onRename={handleRename} />
 
         <GroupMembersRow chatId={chatId} settings={settings} memberIds={unifiedMembers.map((member) => member.id)} total={totalMembers} onOpen={() => push('members')} />
-        <GroupFolderRows chatId={chatId} />
+        <GroupChatFolderRow chatId={chatId} />
         <SettingsNavRow title={t('header.announcement')} testId="group-settings-announcement" onClick={() => push('announcement')} />
         <SettingsNavRow title={t('group.settings.rules')} testId="group-settings-rules" value={settings ? firstLine(settings.group_prompt) ?? t('group.settings.rulesUnset') : undefined} onClick={() => openTextPage('rules')} />
+        <SettingsNavRow title={t('group.folders.title')} testId="group-settings-devices-folders" value={folderSummary} onClick={openFolders} />
         <SettingsNavRow title={t('group.settings.description')} testId="group-settings-description" value={settings ? firstLine(settings.description) ?? t('group.settings.descriptionUnset') : undefined} onClick={() => openTextPage('description')} />
         {viewerIsManager && settings ? (
           <SettingsNavRow title={t('group.settings.manage')} testId="group-settings-manage" onClick={() => push('manage')} />

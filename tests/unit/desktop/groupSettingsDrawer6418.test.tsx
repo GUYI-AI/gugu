@@ -29,6 +29,31 @@ vi.mock('../../../apps/desktop/src/lib/chat', () => ({
   },
   GroupCollabEmptyError: class GroupCollabEmptyError extends Error {},
 }))
+const folders = vi.hoisted(() => ({
+  path: null as string | null,
+  unmount: vi.fn(async () => {}),
+}))
+vi.mock('@/lib/groups/groupMounts', async original => {
+  const { useSyncExternalStore } = await import('react')
+  const listeners = new Set<() => void>()
+  folders.unmount.mockImplementation(async () => {
+    folders.path = null
+    listeners.forEach(listener => listener())
+  })
+  function subscribe(listener: () => void) {
+    listeners.add(listener)
+    return () => { listeners.delete(listener) }
+  }
+  return {
+    ...await original<Record<string, unknown>>(),
+    useGroupMounts: () => {
+      const path = useSyncExternalStore(subscribe, () => folders.path)
+      return { state: 'value', value: path ? [{ chatId: 'chat-1', deviceId: 'box', path }] : [], error: null }
+    },
+    unmountFolder: folders.unmount,
+  }
+})
+
 const shell = vi.hoisted(() => ({ mobile: false }))
 vi.mock('../../../apps/desktop/src/hooks/useMobileShell', () => ({ useMobileShell: () => shell.mobile, readMobileShell: () => shell.mobile }))
 vi.mock('../../../apps/desktop/src/lib/topics', () => ({
@@ -71,7 +96,7 @@ beforeEach(() => {
   harness = createReactHarness()
   getSettings.mockResolvedValue(settingsRow())
 })
-afterEach(() => { harness.cleanup(); vi.clearAllMocks(); shell.mobile = false })
+afterEach(() => { harness.cleanup(); vi.clearAllMocks(); shell.mobile = false; folders.path = null })
 
 async function renderDrawer(viewerId: string, callbacks: Record<string, unknown> = {}, waitForSettings = true, memberSettings: Partial<GroupChatSettings> = {}) {
   if (viewerId !== 'owner-1') getSettings.mockResolvedValue(settingsRow({ my_role: 'member', can_manage: false, can_dissolve: false, ...memberSettings }))
@@ -467,4 +492,39 @@ it('shows a saved description to a mobile group member without a write action', 
   expect(q('textarea')).toBeNull()
   expect(buttonByText('完成')).toBeUndefined()
   expect(updateSettings).not.toHaveBeenCalled()
+})
+
+
+describe('Devices and folders in group settings', () => {
+  it('puts a summary below rules and opens the grouped desktop page, including removal of its last folder', async () => {
+    folders.path = '/srv/work/repo'
+    await renderDrawer('owner-1')
+    const nav = q('[data-testid="group-settings-devices-folders"]')
+    expect(nav?.previousElementSibling?.getAttribute('data-testid')).toBe('group-settings-rules')
+    expect(nav?.textContent).toContain('1 台设备，1 个文件夹')
+    expect(q('[data-testid="group-folder-row"]')).toBeNull()
+
+    await click(nav)
+    expect(page()).toBe('folders')
+    expect(q('[data-testid="group-folder-row"]')?.textContent).toContain('repo')
+    expect(q('[title="/srv/work/repo"]')?.textContent).toBe('/srv/work/repo')
+    await click(q('[data-testid="group-folder-more"]'))
+    await click(q('[role="menuitem"]'))
+    expect(folders.unmount).toHaveBeenCalledExactlyOnceWith({ chatId: 'chat-1', deviceId: 'box', path: '/srv/work/repo' })
+    expect(q('[data-testid="group-folders-empty"]')?.textContent).toContain('还没有添加文件夹')
+    expect(q('[data-testid="group-folder-add"]')).toBeTruthy()
+    expect(confirmDangerMock).not.toHaveBeenCalled()
+  })
+
+  it('opens the same grouped page read-only on mobile and keeps the separate chat files entry', async () => {
+    shell.mobile = true
+    folders.path = '/srv/work/repo'
+    await renderDrawer('owner-1')
+    expect(q('[data-testid="group-settings-folder"]')).toBeTruthy()
+    await click(q('[data-testid="group-settings-devices-folders"]'))
+    expect(page()).toBe('folders')
+    expect(q('[data-testid="group-folder-row"]')?.textContent).toContain('repo')
+    expect(q('[data-testid="group-folder-add"]')).toBeNull()
+    expect(q('[data-testid="group-folder-more"]')).toBeNull()
+  })
 })
