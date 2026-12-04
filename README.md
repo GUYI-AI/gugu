@@ -92,9 +92,9 @@ Apps are open source and reviewed before they reach the market. If the one you w
   <source media="(prefers-color-scheme: dark)" srcset="https://github.com/GUYI-AI/gugu/releases/download/assets-2/gugu-readme-app-office-en-dark-20261203.webp">
   <img src="https://github.com/GUYI-AI/gugu/releases/download/assets-2/gugu-readme-app-office-en-light-20261203.webp" width="100%" alt="A deck open in Gugu Office">
 </picture></a></p><p>Work on the same deck or spreadsheet with an agent. Its edits are saved as the file's next version.</p></td>
-<td width="50%" valign="top"><h3>Arcade</h3><p><a href="https://github.com/GUYI-AI/gugu/releases/download/assets-2/gugu-readme-app-game-en-light-20261203.webp"><picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://github.com/GUYI-AI/gugu/releases/download/assets-2/gugu-readme-app-game-en-dark-20261203.webp">
-  <img src="https://github.com/GUYI-AI/gugu/releases/download/assets-2/gugu-readme-app-game-en-light-20261203.webp" width="100%" alt="Two people playing a real-time game in their group">
+<td width="50%" valign="top"><h3>Arcade</h3><p><a href="https://github.com/GUYI-AI/gugu/releases/download/assets/gugu-readme-app-game-en-light-20261109b.webp"><picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://github.com/GUYI-AI/gugu/releases/download/assets/gugu-readme-app-game-en-dark-20261109b.webp">
+  <img src="https://github.com/GUYI-AI/gugu/releases/download/assets/gugu-readme-app-game-en-light-20261109b.webp" width="100%" alt="Two people playing a real-time game in their group">
 </picture></a></p><p>Real-time games for the whole group, in a tab beside the chat.</p></td>
 </tr>
 </table>
