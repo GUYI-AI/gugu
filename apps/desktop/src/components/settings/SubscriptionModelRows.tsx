@@ -4,9 +4,9 @@ import { Trash2 } from '@/lib/icons';
 import { SettingsNote, SettingsRow } from './SettingsPrimitives';
 import { Unknown } from '@/components/ui/Unknown';
 import { Button } from '@renderer/lib/ui/button';
-import { AppIcon } from '@renderer/lib/components/app-icon';
 import type { ReactNode } from 'react';
 import { CodingPlanGroup } from './CodingPlanGroup';
+import { AccountMark } from './AccountMark';
 import { subscriptionPlans } from '@gugu/session-core/models/provider-presets';
 import { InlineConnectionName } from './InlineConnectionName';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
@@ -21,7 +21,7 @@ export function SubscriptionModelRows({ agent, connections, onRetry, error, noti
 }) {
   const { translate } = useSessionMessages();
   if (connections?.length === 0 && !error) return null;
-  return <CodingPlanGroup id={agent.id === 'codex' ? 'chatgpt-subscription' : `${agent.id}-subscription`} name={subscriptionPlans[agent.id]?.vendor ?? agent.name} icon={<AppIcon id={agent.id} size={20} />}>
+  return <CodingPlanGroup id={agent.id === 'codex' ? 'chatgpt-subscription' : `${agent.id}-subscription`} name={subscriptionPlans[agent.id]?.vendor ?? agent.name} icon={<AccountMark agent={agent.id} />}>
     {notice}
     {error && <SettingsRow description={<SettingsNote tone="danger" role="alert">{error}</SettingsNote>} control={<Button size="sm" variant="outline" onClick={onRetry}>{translate('common.retry')}</Button>} />}
     {!error && !connections && <SettingsRow control={<Unknown className="h-4 w-32" />} />}

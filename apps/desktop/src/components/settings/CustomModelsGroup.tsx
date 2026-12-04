@@ -32,12 +32,13 @@ import type { AgentPayload } from '@shared/core/agents/agent-payload';
 import { SubscriptionConnections } from '@renderer/features/settings/subscriptions/SubscriptionConnections';
 
 const MODEL_GROUPS = [
-  { id: 'coding-plan', testId: 'settings-coding-plans', addId: 'coding-plan-add', title: 'customModels.coding', add: 'customModels.addPlan' },
+  { id: 'coding-plan', testId: 'settings-coding-plans', addId: 'coding-plan-add', title: 'customModels.coding', add: 'customModels.signInAccount' },
   { id: 'custom', testId: 'settings-custom-models', addId: 'custom-model-add', title: 'customModels.title', add: 'customModels.add' },
 ] as const;
 type ModelGroup = (typeof MODEL_GROUPS)[number]['id'];
-type NewModel = { group: 'coding-plan' | 'api'; account?: 'claude' | 'codex' | 'antigravity' };
-const groupOf = (connection: CustomModelConnection): ModelGroup => !connection.pendingImport && providerPresets.some(preset => preset.id === connection.preset && preset.group === 'coding-plan') ? 'coding-plan' : 'custom';
+type NewModel = { group: 'coding-plan' | 'api' };
+/** A Coding Plan is an API key on a preset address: it is listed with the person's own models, not with the account sign-ins. */
+const isCodingPlan = (connection: CustomModelConnection) => !connection.pendingImport && providerPresets.some(preset => preset.id === connection.preset && preset.group === 'coding-plan');
 
 type AddRequest = { addRequested?: boolean; onAddClose?: () => void; providedModels?: ReactNode };
 
@@ -102,13 +103,13 @@ const CustomModels = observer(function CustomModels({ machine, addRequested, onA
       const text = result.data.kind === 'listed' ? translate('customModels.connected', { count: result.data.models.length })
         : result.data.kind === 'connected' ? translate('customModels.connectedNoList')
         : translate(connectionProbeMessageKey(result.data.reason, providerPresets.some(preset => preset.id === connection.preset)));
-      setFeedback({ group: groupOf(connection), text });
-    } catch (error) { setFeedback({ group: groupOf(connection), text: errorText(error) }); }
+      setFeedback({ group: 'custom', text });
+    } catch (error) { setFeedback({ group: 'custom', text: errorText(error) }); }
     finally { setBusy(null); }
   };
   const removeConnection = async (connection: CustomModelConnection) => {
     const connectionId = connection.id;
-    const report = (text: string) => setFeedback({ group: groupOf(connection), text });
+    const report = (text: string) => setFeedback({ group: 'custom', text });
     setBusy(connectionId); setFeedback(null);
     try {
       const client = await getAgentConfigRuntimeClient(machine);
@@ -149,14 +150,15 @@ const CustomModels = observer(function CustomModels({ machine, addRequested, onA
       {reading.state === 'error' ? (group === 'custom' ? <SettingsRow description={errorText(reading.error)} control={<Button onClick={refresh}>{translate('common.retry')}</Button>} /> : null)
         : reading.state === 'unknown' ? <SettingsRow control={<Unknown className="w-32" />} /> : <>
           {group === 'custom' && <RefreshFailed reading={reading} />}
-          {group === 'coding-plan' ? providerPresets.filter(preset => preset.group === group).map(preset => {
-            const connections = reading.value.filter(connection => !connection.pendingImport && connection.preset === preset.id);
+          {group === 'custom' && providerPresets.filter(preset => preset.group === 'coding-plan').map(preset => {
+            const connections = reading.value.filter(connection => isCodingPlan(connection) && connection.preset === preset.id);
             if (!connections.length) return null;
             const icon = modelProviderIcon({ id: preset.id, name: preset.name, iconKey: preset.icon });
             return <CodingPlanGroup key={preset.id} id={preset.id} name={vendorName(preset.name)} icon={icon}>
               {connections.map(renderPlan)}
             </CodingPlanGroup>;
-          }) : reading.value.filter(connection => groupOf(connection) === group).sort((a, b) => Number(Boolean(a.pendingImport)) - Number(Boolean(b.pendingImport))).map(connection => {
+          })}
+          {group === 'custom' && reading.value.filter(connection => !isCodingPlan(connection)).sort((a, b) => Number(Boolean(a.pendingImport)) - Number(Boolean(b.pendingImport))).map(connection => {
             if (connection.pendingImport) return <SettingsRow key={connection.id} data-custom-connection={connection.id} title={connection.name}
               leading={connectionIcon(connection)}
               description={translate('customModels.pendingImport', { source: modelImportSource(connection) === 'claude' ? 'Claude Code' : 'Codex' })}
@@ -175,13 +177,12 @@ const CustomModels = observer(function CustomModels({ machine, addRequested, onA
     </SettingsGroup>;
     })}
     {editing && <CustomModelDialog
-      key={'group' in editing ? editing.account ?? editing.group : editing.id}
+      key={'group' in editing ? editing.group : editing.id}
       machine={machine}
       group={'group' in editing ? editing.group : (providerPresets.find(preset => preset.id === editing.preset)?.group ?? 'custom')}
-      initialAccount={'group' in editing ? editing.account : undefined}
       connection={'group' in editing ? undefined : withLatestCatalog(editing, connections)}
       modelId={'group' in editing ? undefined : editingModel}
-      manageCatalog={!('group' in editing) && groupOf(editing) !== 'coding-plan' && (editing.keySaved || editing.pendingImport) && editingModel === undefined}
+      manageCatalog={!('group' in editing) && !isCodingPlan(editing) && (editing.keySaved || editing.pendingImport) && editingModel === undefined}
       onClose={() => { setEditing(null); onAddClose?.(); }}
     />}
   </>;
