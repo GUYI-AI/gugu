@@ -910,6 +910,45 @@ async function memberRowsOfMyChat(chatId, deps) {
  * its version did not), `differs`: a second card of the same version would not reach anyone who has the first.
  * Ids come back bare: the tool layer types them once (sessionpage-tool-registrar encodes `message_id`).
  */
+/**
+ * What a session of this agent is told when it starts, resumes or is compacted (GUGU_SESSION_CONTEXT_URL, read by
+ * the harness's SessionStart hook): who it is, who its owner is, and the rules of every group and topic it is in.
+ * Read now, never remembered: a name or a room's rules may have changed since the last start.
+ */
+export async function sessionContextOf(context, injected = {}) {
+  if (context.kind !== 'social' || context.forkOf !== undefined) return ''
+  const deps = createDeps(context, injected)
+  const agentId = context.agentId
+  const [rows, chats] = await Promise.all([
+    deps.restGet(`users?id=eq.${enc(agentId)}&select=display_name,gugu_number,bio,owner_user_id`, 'identity'),
+    myChats(deps),
+  ])
+  const self = rows[0]
+  if (!self) throw new Error(`session context: agent user:${agentId} is not readable`)
+  const owners = self.owner_user_id
+    ? await deps.restGet(`users?id=eq.${enc(self.owner_user_id)}&select=id,display_name,gugu_number`, 'identity')
+    : []
+  const owner = owners[0]
+  const rooms = chats.filter((chat) => (chat.kind === 'group' || chat.kind === 'topic') && chat.status === 'active')
+  const rules = await Promise.all(rooms.map(async (chat) => ({ chat, rules: await currentGroupRules(deps, chat.chat_id) })))
+  const lines = [
+    `You are the Gugu participant user:${agentId}, now named ${JSON.stringify(self.display_name ?? '')}`
+      + (self.gugu_number ? ` (gugu:${self.gugu_number})` : '') + '.',
+    ...(typeof self.bio === 'string' && self.bio.trim() ? [`Your profile says: ${self.bio.trim()}`] : []),
+    owner
+      ? `Your owner is ${JSON.stringify(owner.display_name ?? '')}, user:${owner.id}` + (owner.gugu_number ? ` (gugu:${owner.gugu_number})` : '') + '.'
+      : 'You have no owner.',
+  ]
+  const blocks = rules
+    .filter(({ rules: text }) => typeof text === 'string' && text.trim())
+    .map(({ chat, rules: text }) => `<group_rules chat_id="${chat.chat_id}" name=${JSON.stringify(chat.name ?? '')}>\n${text.trim()}\n</group_rules>`)
+  return [
+    '<agent_profile>', ...lines, '</agent_profile>',
+    ...blocks,
+    ...(rooms.length > blocks.length ? ['Your other groups have no rules.'] : []),
+  ].join('\n')
+}
+
 export async function sendAppCardOf(context, { chatId, filePath, fileName, sha256 }, injected = {}) {
   const deps = createDeps(context, injected)
   const chat = await requireChat({ chat_id: String(chatId) }, deps)

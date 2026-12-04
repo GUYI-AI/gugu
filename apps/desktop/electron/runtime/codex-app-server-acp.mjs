@@ -18,6 +18,8 @@ import { createJsonlReader, jsonlParseError } from './jsonl-reader.mjs'
 import { CODEX_PREPARATION_PREFIX, retryCodexPreparation, codexBackfillWaiting } from '../../../../packages/core/src/local/codex-initialize.mjs'
 import { fileURLToPath } from 'node:url'
 import { GUGU_MCP_CONFIG_KEY } from '../mcp/gugu-mcp-name.mjs'
+import { sessionContextEnv, sessionContextHookCommand } from '../../../../packages/session-core/src/agents/plugins/helpers/session-context-hook.ts'
+import { createHash } from 'node:crypto'
 import { joinPromptText, promptInputItems } from './codex-app-server-prompt.mjs'
 import { historyUnknownError, replayHistoryWithinBudget, resumeReplayRequest } from './codex-app-server-history.mjs'
 import { codexForkHandoffItems } from './codex-fork-handoff.mjs'
@@ -351,9 +353,43 @@ function mcpServerOptions(servers) {
       }
       env[envName] = value
       config[`mcp_servers.${key}.bearer_token_env_var`] = envName
+      // Gugu's own grant also answers the SessionStart hook (`sessionContextHooks`).
+      if (key === GUGU_MCP_CONFIG_KEY) Object.assign(env, sessionContextEnv(url, value))
     }
   }
+  if (env.GUGU_SESSION_CONTEXT_URL) config.hooks = sessionContextHooks()
   return { config, env }
+}
+
+/**
+ * The SessionStart hook, as this thread's own (session-flag) config, trusted for exactly this command.
+ *
+ * Codex runs an unmanaged hook only once its `hooks.state.<key>.trusted_hash` matches the hook's hash, so the hash is
+ * stated with it. Both follow codex-rs/hooks discovery (rust-v0.145.0 … rust-v0.174.0): the key is
+ * `<layer path>:session_start:<group>:<handler>` with the session-flag layer at `/<session-flags>/config.toml`, and the
+ * hash is `sha256:` over the key-sorted JSON of `{event_name, hooks: [normalized handler]}`, the handler normalized to
+ * its effective command and timeout (600 s default). A hash Codex computes differently leaves the hook untrusted and
+ * it does not run: the agent then cannot say its group's rules, which the acceptance run asks.
+ */
+function sessionContextHooks(platform = process.platform) {
+  const command = sessionContextHookCommand(platform)
+  const handler = { type: 'command', command, timeout: 600, async: false }
+  const identity = canonicalJson({ event_name: 'session_start', hooks: [handler] })
+  const trustedHash = `sha256:${createHash('sha256').update(JSON.stringify(identity)).digest('hex')}`
+  const layer = platform === 'win32' ? 'C:\\<session-flags>\\config.toml' : '/<session-flags>/config.toml'
+  return {
+    SessionStart: [{ hooks: [{ type: 'command', command, timeout: 600 }] }],
+    state: { [`${layer}:session_start:0:0`]: { trusted_hash: trustedHash } },
+  }
+}
+
+/** @param {unknown} value @returns {unknown} */
+function canonicalJson(value) {
+  if (Array.isArray(value)) return value.map(canonicalJson)
+  if (value && typeof value === 'object') {
+    return Object.fromEntries(Object.keys(value).sort().map((key) => [key, canonicalJson(/** @type {Record<string, unknown>} */ (value)[key])]))
+  }
+  return value
 }
 
 /** @param {NativeThreadConfig} config */
