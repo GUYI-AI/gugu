@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { observer } from 'mobx-react-lite';
 import { ChevronDown, Folder, Monitor, Plus, X } from '@/lib/icons';
 import { cn } from '@/lib/cn';
-import { DropdownMenu, MenuItem, MenuSearch, MenuSeparator } from '@/components/ui/Menu';
+import { DropdownMenu, MenuItem, MenuSearch, MenuSeparator, MenuSubmenu } from '@/components/ui/Menu';
 import { rpc } from '@renderer/lib/ipc';
 import { log } from '@renderer/utils/logger';
 import { useThisDeviceId } from '@/store/thisDevice';
@@ -13,9 +13,10 @@ import { sessionComposerTrayTriggerClassName } from './session-composer-styles';
 import { basenameFromAnyPath } from '@shared/path-name';
 
 /**
- * The two pickers above an agent-creation composer: which computer the agent works on, then which folder on it
- * (11-30 design「选文件夹：电脑和文件夹是两个选择」). The group's Create Agent page and the New Agent page render these
- * same two; each page owns where its folder list comes from and what picking one means.
+ * The pickers above an agent-creation composer: which computer the agent works on, then which folder on it
+ * (11-30 design「选文件夹：电脑和文件夹是两个选择」). The New Agent page renders both; in a group the folder menu alone
+ * says both, each folder with its computer under it (owner 12-03). Each page owns where its folder list comes from and
+ * what picking one means.
  */
 /** A folder on one of my computers, by its path (a group's mount, the remembered one, a browsed one). */
 export type ComposerFolderPlace = { deviceId: string; path: string };
@@ -48,10 +49,7 @@ export const ComposerDevicePicker = observer(function ComposerDevicePicker({ dev
 }) {
   const { translate } = useSessionMessages();
   const labelOf = useComposerDeviceLabel();
-  const localDeviceId = useThisDeviceId();
-  const ids = composerDeviceIds(localDeviceId);
-  // Every device on the account is listed; one that is not online right now reads dimmed and says so.
-  const offline = (id: string | null) => Boolean(id && id !== localDeviceId && remoteHostsStore.device(id)?.isOnline === false);
+  const ids = composerDeviceIds(useThisDeviceId());
   // 「添加新设备…」 from this menu: the computers listed when it was pressed. The first one that appears after that is the
   // one just added, and it is picked. A computer added anywhere else leaves the person's choice alone.
   const addingFrom = useRef<ReadonlySet<string | null> | null>(null);
@@ -77,27 +75,51 @@ export const ComposerDevicePicker = observer(function ComposerDevicePicker({ dev
       </DropdownMenu.Trigger>
       <DropdownMenu.Content side="top" align="start" className="w-60 max-w-[calc(100vw-2rem)]">
         <div className="px-3 pb-1 pt-2 text-[length:var(--font-caption)] text-(--em-foreground-muted)">{translate('groupAgent.chooseDevice')}</div>
-        {ids.map((id) => (
-          <MenuItem
-            key={id ?? 'local'}
-            className={`${selectedMenuRow}${offline(id) ? ' text-(--em-foreground-muted)' : ''}`}
-            icon={<Monitor size={14} />}
-            shortcut={id === localDeviceId ? translate('groupAgent.thisComputer') : offline(id) ? translate('session.deviceOffline') : undefined}
-            checked={id === deviceId}
-            onClick={() => { if (id !== deviceId) onPick(id); }}
-          >
-            {labelOf(id)}
-          </MenuItem>
-        ))}
-        {/* 「添加新设备…」: Settings → Devices, straight to the add step. Hidden where this build cannot add one. */}
-        {remoteHostsStore.canAddMachine ? (
-          <>
-            <MenuSeparator />
-            <MenuItem icon={<Plus size={14} />} data-testid="machine-picker-add" onClick={() => { addingFrom.current = new Set(ids); remoteHostsStore.openAddMachine(); }}>{translate('session.deviceAdd')}</MenuItem>
-          </>
-        ) : null}
+        <ComposerMachineRows ids={ids} picked={deviceId} onPick={(id) => { if (id !== deviceId) onPick(id); }} onAdd={() => { addingFrom.current = new Set(ids); }} />
       </DropdownMenu.Content>
     </DropdownMenu.Root>
+  );
+});
+
+/**
+ * My computers as menu rows, this one first: every device on the account is listed, and one that is not online right now
+ * reads dimmed and says so. Then 「添加新设备…」 (Settings → Devices, straight to the add step), hidden where this build
+ * cannot add one.
+ */
+const ComposerMachineRows = observer(function ComposerMachineRows({ ids, picked, unavailable, onPick, onAdd }: {
+  ids: readonly (string | null)[];
+  /** The computer chosen, checked; none = the rows are actions, not a choice. */
+  picked?: string | null;
+  unavailable?: (id: string | null) => boolean;
+  onPick: (id: string | null) => void;
+  onAdd?: () => void;
+}) {
+  const { translate } = useSessionMessages();
+  const labelOf = useComposerDeviceLabel();
+  const localDeviceId = useThisDeviceId();
+  const offline = (id: string | null) => Boolean(id && id !== localDeviceId && remoteHostsStore.device(id)?.isOnline === false);
+  return (
+    <>
+      {ids.map((id) => (
+        <MenuItem
+          key={id ?? 'local'}
+          className={`${selectedMenuRow}${offline(id) ? ' text-(--em-foreground-muted)' : ''}`}
+          icon={<Monitor size={14} />}
+          shortcut={id === localDeviceId ? translate('groupAgent.thisComputer') : offline(id) ? translate('session.deviceOffline') : undefined}
+          checked={picked === undefined ? undefined : id === picked}
+          disabled={unavailable?.(id)}
+          onClick={() => onPick(id)}
+        >
+          {labelOf(id)}
+        </MenuItem>
+      ))}
+      {remoteHostsStore.canAddMachine ? (
+        <>
+          <MenuSeparator />
+          <MenuItem icon={<Plus size={14} />} data-testid="machine-picker-add" onClick={() => { onAdd?.(); remoteHostsStore.openAddMachine(); }}>{translate('session.deviceAdd')}</MenuItem>
+        </>
+      ) : null}
+    </>
   );
 });
 
@@ -112,8 +134,9 @@ export function ComposerFolderPicker({ deviceId, folders, choice, lastUsed, last
   available?: (folder: ComposerFolderPlace) => boolean;
   lastUsedLabel?: string;
   onPick: (folder: ComposerFolderPlace | null) => void;
-  onBrowse: () => void;
-  canBrowse: boolean;
+  /** 「选其他文件夹…」 on that computer (null = this one). */
+  onBrowse: (machine: string | null) => void;
+  canBrowse: (machine: string | null) => boolean;
   disabled?: boolean;
 }) {
   const { translate } = useSessionMessages();
@@ -121,7 +144,8 @@ export function ComposerFolderPicker({ deviceId, folders, choice, lastUsed, last
   const [search, setSearch] = useState('');
   const query = search.trim().toLowerCase();
   const localDeviceId = useThisDeviceId();
-  const remote = deviceId && deviceId !== localDeviceId;
+  const machineOf = (id: string | null) => (id && id !== localDeviceId ? id : null);
+  const remote = machineOf(deviceId);
   const visible = folders.filter((folder) => !query || folder.path.toLowerCase().includes(query));
   return (
     <DropdownMenu.Root onOpenChange={(open) => { if (!open) setSearch(''); }}>
@@ -133,7 +157,7 @@ export function ComposerFolderPicker({ deviceId, folders, choice, lastUsed, last
         disabled={disabled}
       >
         <Folder className="size-3 shrink-0" aria-hidden />
-        <span className="truncate">{choice ? folderName(choice.path) : translate(required ? 'groupAgent.chooseFolder' : 'groupAgent.noFolder')}</span>
+        <span className="truncate">{choice ? (required ? `${labelOf(choice.deviceId)} · ${folderName(choice.path)}` : folderName(choice.path)) : translate(required ? 'groupAgent.chooseFolder' : 'groupAgent.noFolder')}</span>
         <ChevronDown className="size-3 shrink-0" aria-hidden />
       </DropdownMenu.Trigger>
       <DropdownMenu.Content side="top" align="start" className={cn("max-w-[calc(100vw-2rem)]", required ? "w-80" : "w-[300px]")}>
@@ -175,7 +199,13 @@ export function ComposerFolderPicker({ deviceId, folders, choice, lastUsed, last
         ))}
         <MenuSeparator />
         {!required && <MenuItem className={selectedMenuRow} icon={<X size={14} />} checked={!choice} onClick={() => onPick(null)}>{translate('groupAgent.noFolder')}</MenuItem>}
-        <MenuItem icon={<Plus size={14} />} onClick={onBrowse} disabled={!canBrowse}>{translate('groupAgent.otherFolder')}</MenuItem>
+        {required ? (
+          // In a group the folder says its computer, so there is no computer picker beside it: another folder is browsed
+          // on the computer picked here, and a computer is added here too (owner 12-03, one menu).
+          <MenuSubmenu icon={<Plus size={14} />} label={translate('groupAgent.otherFolder')} data-testid="group-agent-other-folder">
+            <ComposerMachineRows ids={composerDeviceIds(localDeviceId)} unavailable={(id) => !canBrowse(machineOf(id))} onPick={(id) => onBrowse(machineOf(id))} />
+          </MenuSubmenu>
+        ) : <MenuItem icon={<Plus size={14} />} onClick={() => onBrowse(remote)} disabled={!canBrowse(remote)}>{translate('groupAgent.otherFolder')}</MenuItem>}
       </DropdownMenu.Content>
     </DropdownMenu.Root>
   );

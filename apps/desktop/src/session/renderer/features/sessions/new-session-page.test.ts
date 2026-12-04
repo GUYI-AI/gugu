@@ -10,6 +10,7 @@ import { homeView } from '@renderer/app/home-view';
 import { SessionLocalizationProvider } from '@renderer/localization/localization-provider';
 import { NewSessionPage } from './new-session-page';
 import { NewSessionComposer } from './new-session-composer';
+import { AgentCreationBlock } from './agent-creation-block';
 import { openFolderProject } from './open-folder-project';
 import { remoteInstallNote } from './remote-install-before-create';
 import { MachinePicker } from '@renderer/features/remote-hosts/machine-picker';
@@ -207,15 +208,17 @@ vi.mock('@/components/ui/Menu', async (importOriginal) => {
     }, children as React.ReactNode, shortcut as React.ReactNode),
     MenuSearch: ({ placeholder }: Props) => React.createElement('input', { placeholder }),
     MenuSeparator: () => null,
+    MenuSubmenu: ({ label, children, 'data-testid': testId }: Props) => React.createElement('div', { role: 'group', 'aria-label': label as string, 'data-testid': testId }, children),
   };
 });
 
 // The creation block remembers the last computer and folder in the account's own settings (no backend here).
 const folderMemory = vi.hoisted(() => ({ remember: vi.fn(async () => ({})), value: undefined as undefined | { deviceId: string; path?: string } }));
 vi.mock('./open-folder-project', () => ({ openFolderProject: vi.fn() }));
-// The creation block reads my mounts in the group (groupMounts.ts); this account has none, and no cloud is here.
+// The creation block reads my mounts in the group (groupMounts.ts): none unless a case mounts some; no cloud is here.
+const myMountRows = vi.hoisted(() => ({ rows: [] as Record<string, string>[] }));
 vi.mock('@/lib/supabase', () => ({
-  identityDb: { rpc: async () => ({ data: [], error: null }) },
+  identityDb: { rpc: async (fn: string) => ({ data: fn === 'list_my_mounts' ? myMountRows.rows : [], error: null }) },
   chatDb: { rpc: async () => ({ data: [], error: null }) },
 }));
 vi.mock('./group-agent-folder', () => ({
@@ -359,6 +362,7 @@ describe('NewSessionPage', () => {
 
   afterEach(() => {
     act(() => root.unmount());
+    myMountRows.rows = [];
     queryClient.clear();
     vi.unstubAllGlobals();
     dom.window.close();
@@ -668,6 +672,54 @@ describe('NewSessionPage', () => {
       expect(container.querySelector('[data-testid="group-agent-device-trigger"]')?.textContent).toBe('device-9');
     } finally {
       pickable.mockRestore();
+      store.attach(null);
+    }
+  });
+
+  // owner 12-03 (one menu): in a group the folder menu alone says where — each folder, its computer under it; another
+  // folder is browsed on a computer picked inside it, and a computer is added there too. No computer picker beside it.
+  it('in a group: one folder menu names the computer; another folder and a new device are inside it, no computer picker', async () => {
+    myMountRows.rows = [{ chat_id: 'group-1', device_id: 'this-computer', path: '/work/gugu', created_at: '2026-12-03T10:00:00Z' }];
+    const openAddMachine = vi.fn();
+    const store = remoteHostsStore as unknown as { attach(bridge: RemoteHostsBridge | null): void };
+    store.attach({
+      openSessionHost: () => () => new Promise(() => {}),
+      listDevices: () => [],
+      subscribeDevices: () => () => {},
+      openAddMachine,
+    } as unknown as RemoteHostsBridge);
+    const spies = [
+      vi.spyOn(remoteHostsStore, 'pickableMachineIds').mockReturnValue(['mac-b']),
+      vi.spyOn(remoteHostsStore, 'device').mockImplementation((id) => (id === 'mac-b' ? { id, label: 'mac1 B', isOnline: true } as never : null)),
+      vi.spyOn(remoteHostsStore, 'connectionState').mockReturnValue('connected'),
+    ];
+    const pickFolder = vi.spyOn(remoteHostsStore, 'pickFolder').mockResolvedValue('/srv/data');
+    try {
+      await act(async () => {
+        root.render(localized(React.createElement(AgentCreationBlock, {
+          memoryKey: 'group-1', chatId: 'group-1', draftKey: 'group-1-draft', title: 'New Agent', hint: '', lastUsedLabel: '上次在这个群用的', testId: 'group-agent',
+        })));
+      });
+      const trigger = () => container.querySelector('[data-testid="group-agent-folder-trigger"]')?.textContent;
+      await act(async () => { await vi.waitFor(() => expect(trigger()).toBe('本机 · gugu')); });
+      expect(container.querySelector('[data-testid="group-agent-device-trigger"]')).toBeNull();
+      // The group's folder: its name, then its computer under it.
+      const folder = container.querySelector<HTMLButtonElement>('[role="menuitem"][title="/work/gugu"]')!;
+      expect(Array.from(folder.children, (line) => line.textContent)).toEqual(['gugu', '本机']);
+      const other = container.querySelector<HTMLElement>('[data-testid="group-agent-other-folder"]')!;
+      expect(other.getAttribute('aria-label')).toBe('选其他文件夹…');
+      const rows = Array.from(other.querySelectorAll<HTMLButtonElement>('[role="menuitem"]'));
+      expect(rows.map((row) => row.textContent)).toEqual(['本机这台电脑', 'mac1 B', '添加新设备…']);
+      // Another folder, on the computer picked: browsed there, opened, and the menu names both.
+      await act(async () => rows[1]!.click());
+      await act(async () => { await vi.waitFor(() => expect(trigger()).toBe('mac1 B · data')); });
+      expect(pickFolder).toHaveBeenCalledWith('mac-b', '~');
+      expect(vi.mocked(openFolderProject)).toHaveBeenLastCalledWith('mac-b', '/srv/data');
+      await act(async () => rows[2]!.click());
+      expect(openAddMachine).toHaveBeenCalledOnce();
+    } finally {
+      spies.forEach((spy) => spy.mockRestore());
+      pickFolder.mockRestore();
       store.attach(null);
     }
   });
