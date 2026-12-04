@@ -37,7 +37,7 @@ import { openCommentLine } from '@renderer/features/sessions/annotations/selecti
 import { DirectMessageQuote, MessageQuote } from './MessageQuote'
 import { parseComposerCard } from '@gugu/core/shared/ui/agentCardModels'
 import { parseWidgetMessage } from '@gugu/core/shared/ui/widgetModels'
-import { HoverActionBar, MessageHoverRegion, MessageHoverTrigger } from './HoverActionBar'
+import { MessageActionRow } from './MessageActionBar'
 import { DeferredEmojiQuickPicker } from './messageActionModules'
 import { MsgMoreMenu } from './MsgMoreMenu'
 import { PhoneTextSelection } from './PhoneTextSelection'
@@ -229,7 +229,7 @@ export const MessageBubble = memo(function MessageBubble({
 
   // gugu-dev#181 Agent 卡 自己就是一个面,❌ 再套一层气泡。
   const card = msg.content_type === 'card' ? parseComposerCard(msg.content) : null
-  const bubbleStyle = card ? { maxWidth: '100cqw' } : buildBubbleStyle(msg.is_mine, !!msg.is_whisper, compactMobile, groupedWithPrev)
+  const bubbleStyle = card ? { maxWidth: 'calc(100cqw - var(--gg-msg-actions-w, 0px))' } : buildBubbleStyle(msg.is_mine, !!msg.is_whisper, compactMobile, groupedWithPrev)
 
   const avatarIsAgent = memberProfile?.type === 'agent' || (!msg.is_mine && isAgent)
   const senderIdentity = useAvatarIdentity(avatarIsAgent ? msg.sender_user_id ?? '' : '')
@@ -248,16 +248,7 @@ export const MessageBubble = memo(function MessageBubble({
   const timeRoom = `"${fmtMsgTime(msg.created_at)}"`
   const replyQuote = msg.reply_to_message_id && showReplyQuote ? (isGroup ? <MessageQuote disclosure={{ showMarker: true, mobile: compactMobile }} msg={msg} quoterIsAgent={avatarIsAgent} memberProfiles={memberProfiles} onShowMessage={onShowMessage} /> : <DirectMessageQuote disclosure={{ showMarker: true, mobile: compactMobile }} msg={msg} quoterIsAgent={avatarIsAgent} memberProfiles={memberProfiles} onShowMessage={onShowMessage} />) : null
   return (
-    <ReplyFailureRecovery message={msg} name={avatarName}><MessageHoverRegion enabled={!streaming && !compactMobile} forceOpen={showMoreMenu || showEmojiPicker}
-      actions={<HoverActionBar
-        isMine={msg.is_mine} anchorRef={bubbleRef}
-        isRetracted={isRetracted}
-        react={{ open: showEmojiPicker, onOpenChange: setEmojiPickerOpen, content: showEmojiPicker && (
-          <DeferredEmojiQuickPicker popover onPick={(emoji) => { onReaction(msg.id, emoji); setShowEmojiPicker(false) }} onClose={() => setShowEmojiPicker(false)} />
-        ) }}
-        more={{ open: showMoreMenu, onOpenChange: setMoreMenuOpen, content: showMoreMenu && <MsgMoreMenu {...messageActions(() => setShowMoreMenu(false))} /> }}
-        onReply={() => { onQuote(msg) }}
-      />}
+    <ReplyFailureRecovery message={msg} name={avatarName}><div
       style={{
         display: 'flex',
         flexDirection: msg.is_mine ? 'row-reverse' : 'row',
@@ -322,12 +313,18 @@ export const MessageBubble = memo(function MessageBubble({
           targetingLabels={failure ? [] : mentionRender.fallbackLabels}
           sentByAgent={msg.sent_by_agent} agentSender={msg.is_mine ? msg.agent_sender : null} forwardedFromMessageId={msg.forwarded_from_message_id ?? null} viaApp={msg.via_app ?? null} viaAppSender={msg.is_mine ? null : avatarName}
         />
-        {/* 气泡 + 表情回应这一块。工具条不再锚在这里:这一层是整列宽(70%/78%),锚在它的边上,
-            短气泡的工具条会离气泡半屏远(owner 2a)。 */}
+        {/* 气泡 + 表情回应这一块(整列宽)。按钮条不长在这一层的边上:短气泡的按钮条会离气泡半屏远(owner 2a)。 */}
         <div style={{ width: '100%', minWidth: 0 }}>
-        {/* 气泡行收成 fit-content(我方 marginLeft:auto 靠右),工具条锚在**这一行**的边上 = 贴着气泡。
-            Design: .msg-actions{position:absolute}  agent → right:0 / own → left:0  */}
-        <MessageHoverTrigger data-message-bubble-row="true" style={{ position: 'relative', display: 'flex', flexDirection: 'row', alignItems: 'flex-end', justifyContent: msg.is_mine ? 'flex-end' : 'flex-start', gap: '4px', width: 'fit-content', maxWidth: '100%', minWidth: 0, ...(msg.is_mine ? { marginLeft: 'auto' } : {}) }}>
+        {/* 气泡行 + 它旁边那一格按钮条(MessageActionBar.tsx @@@message-actions)。行收成 fit-content,我方靠右。 */}
+        <MessageActionRow mine={msg.is_mine} actions={compactMobile ? null : {
+          live: !streaming && !isRetracted,
+          react: { open: showEmojiPicker, onOpenChange: setEmojiPickerOpen, content: showEmojiPicker && (
+            <DeferredEmojiQuickPicker popover onPick={(emoji) => { onReaction(msg.id, emoji); setShowEmojiPicker(false) }} onClose={() => setShowEmojiPicker(false)} />
+          ) },
+          more: { open: showMoreMenu, onOpenChange: setMoreMenuOpen, content: (narrow) => showMoreMenu && <MsgMoreMenu {...messageActions(() => setShowMoreMenu(false))} hasHoverBar={!narrow} /> },
+          onReply: () => { onQuote(msg) },
+        }}>
+        <div data-message-bubble-row="true" style={{ position: 'relative', display: 'flex', flexDirection: 'row', alignItems: 'flex-end', gap: '4px', minWidth: 0 }}>
           {msg.is_mine && !msg.retracted_at && sendState && (
             <MessageSendStatus state={sendState} messageId={msg.id} reason={msg.local_send_error} retryable={msg.local_send_retryable} blocks={msg.delivery_blocks} undeliveredTo={undeliveredTo ? undeliveredTo.split(',') : undefined} />
           )}
@@ -381,7 +378,8 @@ export const MessageBubble = memo(function MessageBubble({
             )}
             {!card && (showTime || (!showSender && replyQuote)) && <BubbleTime iso={msg.created_at} isMine={msg.is_mine} inline={timeInline} replyMark={!showSender ? replyQuote : undefined} hideTime={!showTime} />}
           </div>
-        </MessageHoverTrigger>
+        </div>
+        </MessageActionRow>
 
         {/* 表情回应与气泡同侧(#6428):这一层是整列宽,我方气泡行靠 marginLeft:auto 贴右,回应条不跟着贴右就留在整列最左。 */}
         {msg.reactions?.length ? (
@@ -394,14 +392,12 @@ export const MessageBubble = memo(function MessageBubble({
         </div>{/* closes bubble + reactions block */}
       </div>
 
-      {/* ── More menu (hover-bar "More" button) — design #msgmenu, portalled ── */}
-
       {/* ── 右键:指针处的同一份菜单。手机长按:同一份动作,气泡浮起、菜单贴在它上下(owner 11-05 方案 A;返回键先关它) ── */}
       {compactMobile
         ? phone.mounted && !phone.selecting && <MsgMoreMenu lift={{ open: showMenu, bubble: bubbleRef, touchY: menuPos.y, mine: msg.is_mine }} {...messageActions(() => setShowMenu(false))} />
         : showMenu && <MsgMoreMenu x={menuPos.x} y={menuPos.y} {...messageActions(() => setShowMenu(false))} />}
       {phone.selecting && phone.source && <PhoneTextSelection source={phone.source} onDone={() => phone.setSelecting(false)} onComment={hasWords ? (words) => commentOn(bubbleRef.current!.getBoundingClientRect(), words) : undefined} />}
 
-    </MessageHoverRegion></ReplyFailureRecovery>
+    </div></ReplyFailureRecovery>
   )
 })

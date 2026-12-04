@@ -72,3 +72,40 @@
   pointer-events: none;
 }
 [data-bubble-tail='mine']::before { left: auto; right: -8px; transform: scaleX(-1); }
+
+/* @@@message-actions 按钮条那一格(MessageActionBar.tsx):别人的在气泡右边,我的在左边、和气泡之间让出已读圈。
+   格子一直占着,宽度写成 --gg-msg-actions-w,气泡(和气泡里的图)最宽让出它;按钮平时透明,指上去 / 键盘聚焦 / 菜单开着才显出来。
+   竖向:格子撑满气泡行的高,按钮条 margin-block:auto 居中;sticky 让长气泡滚出一半时它停在列表可视区边上,但不离开气泡那一段。
+   聊天区窄于 480(MessageList 的容器 gg-chat-list):只留 ⋯,它的菜单带表情和回复。 */
+[data-message-actions-row][data-actions] {
+  --gg-msg-actions-bar: calc(3 * var(--control-h-sm) + 2 * 2px);
+  --gg-msg-actions-gap: 6px;
+  --gg-msg-actions-w: calc(var(--gg-msg-actions-bar) + var(--gg-msg-actions-gap));
+}
+/* 我方:按钮条、已读圈(15 + 左右各 4/6)、气泡。 */
+[data-message-actions-row][data-actions][data-mine] { --gg-msg-actions-gap: 25px; }
+.gg-msg-actions-slot {
+  flex: none;
+  box-sizing: border-box;
+  width: var(--gg-msg-actions-w);
+  padding-left: var(--gg-msg-actions-gap);
+  display: flex;
+  flex-direction: column;
+}
+[data-mine] > .gg-msg-actions-slot { padding-left: 0; padding-right: var(--gg-msg-actions-gap); }
+.gg-msg-actions {
+  position: sticky;
+  top: 8px;
+  bottom: calc(var(--gg-chat-dock-h, 0px) + 8px);
+  margin-block: auto;
+  display: flex;
+  gap: 2px;
+  opacity: 0;
+}
+[data-message-actions-row]:is(:hover, :has(:focus-visible), [data-open]) > .gg-msg-actions-slot > .gg-msg-actions { opacity: 1; }
+/* --chat-dock-h 不继承(tokens.css),在写它的那一层转成能继承的一份,行里的按钮条才读得到底部那一摞的高。 */
+[data-chat-dock-reads] { --gg-chat-dock-h: var(--chat-dock-h); }
+@container gg-chat-list (width < 480px) {
+  [data-message-actions-row][data-actions] { --gg-msg-actions-bar: var(--control-h-sm); }
+  .gg-msg-actions > :not(:last-child) { display: none; }
+}
