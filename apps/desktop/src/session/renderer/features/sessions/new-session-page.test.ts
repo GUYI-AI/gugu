@@ -215,10 +215,19 @@ vi.mock('@/components/ui/Menu', async (importOriginal) => {
 // The creation block remembers the last computer and folder in the account's own settings (no backend here).
 const folderMemory = vi.hoisted(() => ({ remember: vi.fn(async () => ({})), value: undefined as undefined | { deviceId: string; path?: string } }));
 vi.mock('./open-folder-project', () => ({ openFolderProject: vi.fn() }));
-// The creation block reads my mounts in the group (groupMounts.ts): none unless a case mounts some; no cloud is here.
+// The creation block reads my mounts in the group (groupMounts.ts): none unless a case mounts some, or the block mounts
+// one (identity.mount_group_folder, recorded here); no cloud is here.
 const myMountRows = vi.hoisted(() => ({ rows: [] as Record<string, string>[] }));
 vi.mock('@/lib/supabase', () => ({
-  identityDb: { rpc: async (fn: string) => ({ data: fn === 'list_my_mounts' ? myMountRows.rows : [], error: null }) },
+  identityDb: {
+    rpc: async (fn: string, args?: { p_device_id: string; p_chat_id: string; p_path: string }) => {
+      if (fn === 'mount_group_folder' && args) {
+        myMountRows.rows.push({ chat_id: args.p_chat_id, device_id: args.p_device_id, path: args.p_path, created_at: '2026-12-04T10:00:00Z' });
+        return { data: true, error: null };
+      }
+      return { data: fn === 'list_my_mounts' ? myMountRows.rows : [], error: null };
+    },
+  },
   chatDb: { rpc: async () => ({ data: [], error: null }) },
 }));
 vi.mock('./group-agent-folder', () => ({
@@ -710,9 +719,11 @@ describe('NewSessionPage', () => {
       expect(other.getAttribute('aria-label')).toBe('选其他文件夹…');
       const rows = Array.from(other.querySelectorAll<HTMLButtonElement>('[role="menuitem"]'));
       expect(rows.map((row) => row.textContent)).toEqual(['本机这台电脑', 'mac1 B', '添加新设备…']);
-      // Another folder, on the computer picked: browsed there, opened, and the menu names both.
+      // Another folder, on the computer picked: browsed there, mounted on the group before it is chosen, opened, and the
+      // menu names both.
       await act(async () => rows[1]!.click());
       await act(async () => { await vi.waitFor(() => expect(trigger()).toBe('mac1 B · data')); });
+      expect(myMountRows.rows).toContainEqual(expect.objectContaining({ chat_id: 'group-1', device_id: 'mac-b', path: '/srv/data' }));
       expect(pickFolder).toHaveBeenCalledWith('mac-b', '~');
       expect(vi.mocked(openFolderProject)).toHaveBeenLastCalledWith('mac-b', '/srv/data');
       await act(async () => rows[2]!.click());

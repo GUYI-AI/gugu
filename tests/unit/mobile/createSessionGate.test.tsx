@@ -31,6 +31,13 @@ vi.mock('../../../apps/desktop/src/components/session-watch/useMachineLabel', ()
 }))
 // 新建页从设备目录里挑机器(DESIGN 4a):每一格把要测的那台放进目录。
 const store = vi.hoisted(() => ({ devices: [] as import('@gugu/core/shared/types/chat').Device[] }))
+// A group task starts only in one of the group's folders: every group here has one on the computer the tests pick.
+vi.mock('../../../apps/desktop/src/lib/groups/groupMounts', async (original) => ({
+  ...(await original<typeof import('../../../apps/desktop/src/lib/groups/groupMounts')>()),
+  useGroupMounts: (chatId: string | null) => chatId
+    ? { state: 'value', value: [{ chatId, deviceId: 'create-gate-phone', path: '/work/build', createdAt: '2026-12-04T10:00:00.000Z' }] }
+    : { state: 'unknown' },
+}))
 vi.mock('../../../apps/desktop/src/store/devicesContext', () => ({ useDevicesStore: () => ({ devices: store.devices, phones: [] }) }))
 vi.mock('../../../apps/desktop/src/hooks/useWakeCloudComputer', () => ({
   useCloudComputerWake: () => ({ issue: null, dropped: false, retry: vi.fn() }),
@@ -173,7 +180,7 @@ describe('phone first-send host readiness', () => {
     expect(form().textContent).not.toContain('它会加入这个群')
     await act(async () => { send().click() })
     expect(rpc.create).toHaveBeenCalledExactlyOnceWith(remote.device_id, expect.objectContaining({
-      harness: 'codex', chatId: 'group-1', taskChatId: 'group-1', prompt: 'Look at the build',
+      harness: 'codex', chatId: 'group-1', taskChatId: 'group-1', prompt: 'Look at the build', cwd: '/work/build',
     }))
   })
 

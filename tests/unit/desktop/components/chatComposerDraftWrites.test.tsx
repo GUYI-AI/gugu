@@ -17,6 +17,12 @@ import { DevicesContext, useDevicesStore } from '../../../../apps/desktop/src/st
 import { PhoneGroupAgentCreation } from '../../../../apps/desktop/src/mobile/chat/PhoneNewSession'
 import * as sessionRpc from '../../../../apps/desktop/src/components/session-watch/sessionpage-rpc'
 
+// The group has one of my folders mounted on 'machine': a group task starts only in one of the group's folders.
+vi.mock('@/lib/groups/groupMounts', async original => ({ ...await original<object>(),
+  useGroupMounts: (chatId: string | null) => chatId === 'chat'
+    ? { state: 'value', value: [{ chatId, deviceId: 'machine', path: '/fixture', createdAt: '2026-12-04T00:00:00.000Z' }], stale: false, error: null }
+    : { state: 'unknown' },
+}))
 vi.mock('@renderer/features/settings/subscriptions/ensure-agent-home', () => ({
   ensureAgentHomeImported: async () => undefined,
 }))
