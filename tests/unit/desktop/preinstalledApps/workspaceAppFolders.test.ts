@@ -605,10 +605,10 @@ describe('文件夹规则', () => {
     gugu.files.rules.mockResolvedValueOnce({ chat: 'chat-1', rules: RULES, revision: 4, updatedAt: ago(30), canEdit: true })
     await openRules()
     expect(gugu.files.rules).toHaveBeenLastCalledWith({ chat: 'chat-1' })
-    expect([$('rules-title').textContent, text().value, text().readOnly, $('rules-save').hidden]).toEqual(['文件夹规则', RULES, false, false])
+    expect([$('rules-title').textContent, text().value, text().readOnly, $('rules-save').hidden, $('rules-cancel').textContent]).toEqual(['文件夹规则', RULES, false, false, '取消'])
     // What the dialog says about rules is drawn on the list page too (with the App's own stylesheet applied).
     const sheet = styled()
-    try { expect([drawn($('rules-hint')), $('rules-hint').textContent]).toEqual([true, '规定这个文件夹里哪些事不能做。规则只拒绝、不放行，对所有人生效（包括群主和 Agent）；已有的文件不受影响。']) } finally { sheet.remove() }
+    try { expect([drawn($('rules-hint')), $('rules-hint').textContent]).toEqual([true, '规定这个文件夹里哪些事不能做。规则只拒绝、不放行，对所有人生效（包括群主和智能体）；已有的文件不受影响。']) } finally { sheet.remove() }
     text().value = `${RULES}\nmatch "/**" { deny create if size > 1000000 }`
     gugu.files.setRules.mockClear()
     $('rules-save').click()
@@ -618,10 +618,10 @@ describe('文件夹规则', () => {
     try { expect(said()).toEqual(['文件夹规则已保存']) } finally { css.remove() }
   })
 
-  test('a member who may not change them reads only: no save, and who can is said', async () => {
+  test('a member who may not change them reads only: no save, the one button closes, and who can is said', async () => {
     gugu.files.rules.mockResolvedValueOnce({ chat: 'chat-1', rules: RULES, revision: 4, updatedAt: ago(30), canEdit: false })
     await openRules()
-    expect([text().value, text().readOnly, $('rules-save').hidden]).toEqual([RULES, true, true])
+    expect([text().value, text().readOnly, $('rules-save').hidden, $('rules-cancel').textContent]).toEqual([RULES, true, true, '关闭'])
     expect($('rules-hint').textContent).toContain('群主和管理员可以修改。')
     $('rules-cancel').click()
     expect($('rules-dialog').hidden).toBe(true)
@@ -629,12 +629,26 @@ describe('文件夹规则', () => {
 
   test('rules that do not parse stay in the dialog with where the mistake is; rules changed by someone else are not overwritten', async () => {
     await openRules()
+    const refused = (line: number, column: number, message: string) => gugu.files.setRules.mockRejectedValueOnce(Object.assign(
+      new Error(`Folder rules, line ${line}, column ${column}: ${message}`), { code: 'invalid', detail: { reason: 'rules-syntax', line, column, message } }))
+    // In Chinese, the database's sentence in plain words, and the caret where the mistake is.
     text().value = 'match "/a" {\n  allow create\n}'
-    gugu.files.setRules.mockRejectedValueOnce(Object.assign(new Error('Folder rules, line 2, column 3: expected a statement: deny …'),
-      { code: 'invalid', detail: { reason: 'rules-syntax', line: 2, column: 3, message: 'expected a statement: deny …' } }))
+    refused(2, 3, 'expected a statement: deny <operations> [if <condition> | unless <condition>] [: "message"]')
     $('rules-save').click()
     await until('the mistake said', () => !$('rules-error').hidden)
-    expect([$('rules-dialog').hidden, $('rules-error').textContent, text().value]).toEqual([false, '第 2 行第 3 列：expected a statement: deny …', 'match "/a" {\n  allow create\n}'])
+    expect([$('rules-dialog').hidden, $('rules-error').textContent, text().value]).toEqual([false, '第 2 行第 3 列：这里应该是 deny 开头的一行。上面的 match 是不是少了 }？', 'match "/a" {\n  allow create\n}'])
+    expect([document.activeElement, text().selectionStart, text().selectionEnd]).toEqual([text(), 15, 15])
+    // A column is counted in characters: past one outside the BMP the caret is two units on.
+    text().value = 'match "/😀" { deny create if kind == 7 }'
+    refused(1, 31, '== compares two values of one kind, not a string and a int')
+    $('rules-save').click()
+    await until('the next mistake said', () => $('rules-error').textContent!.includes('=='))
+    expect([$('rules-error').textContent, text().selectionStart]).toEqual(['第 1 行第 31 列：== 两边得是同一类的值，这里是文字和数字。', 31])
+    // A sentence this App does not know is shown as the database said it.
+    refused(1, 1, 'a sentence of a later database')
+    $('rules-save').click()
+    await until('said as it is', () => $('rules-error').textContent!.includes('later'))
+    expect($('rules-error').textContent).toBe('第 1 行第 1 列：a sentence of a later database')
     gugu.files.setRules.mockRejectedValueOnce(coded('content-changed', 'The folder rules changed since revision 0 was read (now 1); read them again'))
     $('rules-save').click()
     await until('the conflict said', () => $('rules-error').textContent!.startsWith('别人'))

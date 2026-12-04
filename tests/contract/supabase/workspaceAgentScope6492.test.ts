@@ -557,4 +557,25 @@ describe('folder rules through the real App SDK and database', () => {
     const left = await db.query<{ path: string }>('SELECT chat.workspace_path_of(id) AS path FROM chat.workspace_items WHERE chat_id = $1 ORDER BY 1', [w.group])
     expect(left.rows.map((row) => row.path)).toEqual(['contracts', 'notes.md'])
   })
+
+  // The Files App says in Chinese why rules do not parse, by the database's own sentence (rules-messages.js): every
+  // sentence the database's parser can say is read from its functions here, so one it gains or rewords turns this red.
+  it('every sentence the database says about rules that do not parse is one the Files App has in Chinese', async () => {
+    const { RULES_MESSAGES_ZH, rulesMessageZh } = await import('../../../apps/desktop/preinstalled-apps/workspace/rules-messages.js')
+    const sources = await db.query<{ prosrc: string }>(
+      "SELECT prosrc FROM pg_proc WHERE pronamespace = 'chat'::regnamespace AND proname LIKE 'folder\\_rules\\_%' AND proname <> 'folder_rules_fail'")
+    const sentences = new Set<string>()
+    for (const { prosrc } of sources.rows) {
+      for (const call of prosrc.matchAll(/folder_rules_fail\(([\s\S]*?)\);\n/g)) {
+        // Its literals with a space in them are sentences; the others are what a CASE compares with.
+        for (const literal of call[1]!.matchAll(/'((?:[^']|'')*)'/g)) if (literal[1]!.includes(' ')) sentences.add(literal[1]!.replaceAll("''", "'"))
+      }
+    }
+    expect(sentences.size).toBeGreaterThan(40)
+    expect([...sentences].filter((sentence) => !(sentence in RULES_MESSAGES_ZH))).toEqual([])
+    expect(Object.keys(RULES_MESSAGES_ZH).filter((sentence) => !sentences.has(sentence))).toEqual([])
+    // And as the database fills one in, through the real refusal.
+    const refused = await files.setRules(w.group, { rules: 'match "/a" { deny create if size == "big" }' }).then(() => null, (error: { detail?: { message?: string } }) => error)
+    expect(rulesMessageZh(refused?.detail?.message ?? '')).toBe('== 两边得是同一类的值，这里是数字和文字。')
+  })
 })

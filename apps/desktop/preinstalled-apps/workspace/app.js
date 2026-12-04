@@ -17,6 +17,7 @@ import { findIn, placeOf, plainWords, relocate, spanOf } from './lines.js'
 import { INSERT_BLOCKS, isFrontmatter, listInsertion, moveBlock, previewBlock, sourceBlocks, turnBlockChanges } from './blocks.js'
 import { HARD_MAX_BYTES, bufferAnchors, firstBytes, sourceFile } from './source-file.js'
 import { mountOutline } from './outline.js'
+import { rulesMessageZh } from './rules-messages.js'
 import { KINDS, SORTS, compareNames, fitTools, comparer, defaultView, fileUnavailable, keepable, keptAs, kindOf, matches, rangeOf, sectionOf, sizeOf, timeLeft, unavailableState, wantsThumb } from './list.js'
 
 const $ = (id) => document.getElementById(id)
@@ -82,7 +83,7 @@ const STRINGS = {
     chatFolder: '聊天文件',
     folderRules: '文件夹规则…',
     rulesTitle: '文件夹规则',
-    rulesHint: '规定这个文件夹里哪些事不能做。规则只拒绝、不放行，对所有人生效（包括群主和 Agent）；已有的文件不受影响。',
+    rulesHint: '规定这个文件夹里哪些事不能做。规则只拒绝、不放行，对所有人生效（包括群主和智能体）；已有的文件不受影响。',
     rulesReadOnly: '群主和管理员可以修改。',
     rulesExample: '# 例：合同文件夹里只放「20261204-标题.pdf」，放进去就不能删\nmatch "/合同/**" {\n  deny create, rename if kind != "folder" && !name.matches(r"^[0-9]{8}-.+\\.pdf$") : "合同文件名写成 20261204-标题.pdf"\n  deny delete\n}',
     rulesSave: '保存',
@@ -832,7 +833,6 @@ function renderChrome() {
   $('new-doc').hidden = !canWriteHere()
   $('move-cancel').textContent = t.cancel
   $('rules-title').textContent = t.rulesTitle
-  $('rules-cancel').textContent = t.cancel
   $('rules-save').textContent = t.rulesSave
   $('rules-text').placeholder = t.rulesExample
   $('conflicts-done').textContent = $('conflicts-done').dataset.choice === 'keep-remaining' ? t.keepRemainingBoth : $('conflicts-done').dataset.choice === 'skip' ? t.skipAll : t.done
@@ -1903,6 +1903,7 @@ async function showRulesDialog() {
   $('rules-text').readOnly = !read.canEdit
   $('rules-hint').textContent = [state.t.rulesHint, ...(read.canEdit ? [] : [state.t.rulesReadOnly])].join('\n')
   $('rules-save').hidden = !read.canEdit
+  $('rules-cancel').textContent = read.canEdit ? state.t.cancel : state.t.close
   $('rules-error').hidden = true
   $('rules-dialog').hidden = false
   $('rules-text').focus({ preventScroll: true })
@@ -1913,10 +1914,24 @@ function closeRulesDialog() {
   state.rules = null
 }
 
-// Why rules were not saved: where the text does not parse, that someone else saved first, or the refusal as it is.
+// Why rules were not saved: where the text does not parse (in Chinese, the database's sentence as rules-messages.js
+// puts it), that someone else saved first, or the refusal as it is.
 function rulesRefusalText(error) {
-  if (error.detail?.reason === 'rules-syntax') return fmt(state.t.rulesSyntax, error.detail)
-  return error.code === 'content-changed' ? state.t.rulesChanged : failureText(error)
+  if (error.detail?.reason !== 'rules-syntax') return error.code === 'content-changed' ? state.t.rulesChanged : failureText(error)
+  const message = (isZh(state.ctx?.locale) && rulesMessageZh(error.detail.message)) || error.detail.message
+  return fmt(state.t.rulesSyntax, { ...error.detail, message })
+}
+
+// The caret goes where the text does not parse. The database counts a column in characters, the textarea in UTF-16 units.
+function showRulesMistake({ line, column }) {
+  const text = $('rules-text')
+  const lines = text.value.split('\n')
+  if (!(line >= 1 && line <= lines.length)) return
+  const at = lines.slice(0, line - 1).reduce((sum, each) => sum + each.length + 1, 0) + Array.from(lines[line - 1]).slice(0, Math.max(0, column - 1)).join('').length
+  // Focused anew after the caret is put, the textarea scrolls it into view.
+  text.blur()
+  text.setSelectionRange(at, at)
+  text.focus()
 }
 
 async function saveRules() {
@@ -1929,6 +1944,7 @@ async function saveRules() {
   if (saved) {
     $('rules-error').textContent = rulesRefusalText(saved)
     $('rules-error').hidden = false
+    if (saved.detail?.reason === 'rules-syntax') showRulesMistake(saved.detail)
     return
   }
   closeRulesDialog()

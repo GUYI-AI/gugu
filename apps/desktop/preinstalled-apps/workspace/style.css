@@ -244,12 +244,12 @@ img.details-picture { object-fit: contain; }
 .conflict { display: flex; flex-direction: column; gap: var(--em-spacing-sm); padding-block: var(--em-spacing-sm); border-bottom: 1px solid var(--em-border); }
 .conflict:last-child { border-bottom: 0; }
 .conflict-actions { display: flex; flex-wrap: wrap; gap: var(--em-spacing-sm); }
-/* 「文件夹规则」: the rules as text, in the code face; the hint and a refusal wrap. */
+/* 「文件夹规则」: the rules as text, in the code face; a long line wraps, as the hint and a refusal do. */
 .rules-box { width: min(640px, calc(100vw - 32px)); }
 /* Not `.status`: that class is the open file's line, which the list page does not draw. */
 .rules-hint { margin: 0; font-size: var(--em-font-caption); line-height: var(--em-lh-caption); color: var(--em-foreground-muted); }
 .rules-hint, .rules-error { white-space: pre-wrap; overflow-wrap: anywhere; }
-.rules-text { min-height: 220px; resize: vertical; padding: var(--em-spacing-sm); border: 1px solid var(--em-border); border-radius: var(--em-radius-control); background: var(--em-background); color: var(--em-foreground); font: var(--em-font-caption)/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; tab-size: 2; white-space: pre; overflow: auto; }
+.rules-text { min-height: 220px; resize: vertical; padding: var(--em-spacing-sm); border: 1px solid var(--em-border); border-radius: var(--em-radius-control); background: var(--em-background); color: var(--em-foreground); font: var(--em-font-caption)/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; tab-size: 2; white-space: pre-wrap; overflow-wrap: anywhere; overflow: auto; }
 .rules-text[readonly] { color: var(--em-foreground-muted); }
 
 /* The host names a handed file; a standalone page keeps its own heading. */
