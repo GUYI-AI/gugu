@@ -52,7 +52,7 @@ import { GUGU_MCP_SERVER_NAME } from './gugu-mcp-name.mjs'
 import { readTranscriptionAudio, TRANSCRIBE_AUDIO_TOOL, TRANSCRIPT_CONTENT_TYPE, transcriptionArgs, transcriptionFilename } from './gugu-audio-transcription'
 import { chatActivityTool } from './chat-activity.mjs'
 import { createLogger } from '../lib/logger'
-import { effectiveGroupRules } from '../../../../packages/core/src/local/agent/groupRules'
+import { effectiveGroupRules, recordSessionContextRules } from '../../../../packages/core/src/local/agent/groupRules'
 import { anySignal } from '@gugu/core/shared/anySignal'
 
 const log = createLogger('gugu-mcp-host')
@@ -931,6 +931,8 @@ export async function sessionContextOf(context, injected = {}) {
   const owner = owners[0]
   const rooms = chats.filter((chat) => (chat.kind === 'group' || chat.kind === 'topic') && chat.status === 'active')
   const rules = await Promise.all(rooms.map(async (chat) => ({ chat, rules: await currentGroupRules(deps, chat.chat_id) })))
+  // What this session now knows: a later delivery adds <group_rules> only for a room whose rules differ from this.
+  recordSessionContextRules(agentId, rules.map(({ chat, rules: text }) => [chat.chat_id, typeof text === 'string' ? text : '']))
   const lines = [
     `You are the Gugu participant user:${agentId}, now named ${JSON.stringify(self.display_name ?? '')}`
       + (self.gugu_number ? ` (gugu:${self.gugu_number})` : '') + '.',

@@ -39,6 +39,7 @@ import { buildThreadBootstrapBody, type ThreadMessageRow } from './threadBootstr
 import { encodeTypedId } from '../../shared/typedId.mjs'
 import type { AppInboxFailure } from './appInbox'
 import { coreLogger } from '../../log'
+import { effectiveGroupRules, groupRulesToTell, recordGroupRulesTold, resetSessionContextRulesForTests, sessionRulesKnown, type ChatFactsRow } from './groupRules'
 import { agentFailureReason, agentQuotaResetAt, type AgentFailureReason } from '../../shared/agentQuotaReason'
 import { isReplyFailure, replyFailureResetLine, REPLY_FAILURE_REASONS } from '../../shared/replyFailure'
 import { turnFailureMarker, turnFailureReason } from '../../shared/ui/systemNotice'
@@ -196,6 +197,8 @@ export interface AgentInboxReaderDeps {
   // @@@5856 checkAgentReplied / must-reply 违约判定已随**老 active 档**一起退役。
   // 两档之后留下的 active 是「叫得醒它,回不回它自己判断」——对这样的档位判「该回没回」,
   // 判出来的全是假违约,而它喂的是 recordDeliverOutcome 那盏异常计数灯。
+  /** A room's facts as the agent sees them (chat.chat_facts), for its rules; default: the RPC with this reader's token. */
+  readChatFacts?: (chatId: string, agentUserId: string) => Promise<ChatFactsRow | null>
   /** #2175 异常计数灯:喂灯点从命令结果迁到读者注入结果。 */
   onOutcome?: (outcome: { agentUserId: string; ok: boolean }) => void
   /** Product-level audit: one callback per injectBatch, recording the rows seen together. */
@@ -222,6 +225,7 @@ const batchAudit: Array<{ agentUserId: string; rows: number; units: number }> = 
 
 export function resetAgentInboxReaderStateForTests(): void {
   resetInboxRetries()
+  resetSessionContextRulesForTests()
   inFlightByAgent.clear()
   threadBootstrapped.clear()
   for (const wait of sendWaits.values()) if (wait.timer) clearTimeout(wait.timer)
@@ -240,15 +244,15 @@ export function readAgentInboxBatchAuditForTest(): Array<{ agentUserId: string; 
 const PULL_LIMIT = 80
 
 // ── 缺省云端实现 ────────────────────────────────────────────────────────────────
-async function identityRpc(name: string, body: Record<string, unknown>, accessToken: string): Promise<unknown> {
+async function identityRpc(name: string, body: Record<string, unknown>, accessToken: string, schema = 'identity'): Promise<unknown> {
   const response = await egress.fetch(`${getSupabaseUrl().replace(/\/+$/, '')}/rest/v1/rpc/${name}`, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
       apikey: getSupabaseAnonKey(),
       Authorization: `Bearer ${accessToken}`,
-      'Accept-Profile': 'identity',
-      'Content-Profile': 'identity',
+      'Accept-Profile': schema,
+      'Content-Profile': schema,
     },
     body: JSON.stringify(body),
   })
@@ -689,6 +693,8 @@ type PreparedMessage = {
   envelope: string
   preparationError?: unknown
   bootstrapKey?: string
+  /** The room's rules this envelope tells the session (`<group_rules>`); recorded once it is admitted. */
+  groupRules?: { text: string | null }
 }
 
 type PreparedUnit = {
@@ -728,6 +734,8 @@ type InboxBatch = {
   queueBacked: boolean
   threadSeeds: Map<string, Promise<string | null>>
   threadSeedCache: Map<string, Promise<string | null>>
+  /** Rooms whose rules an earlier envelope of this batch already tells: room → trimmed text. */
+  rulesTold: Map<string, string>
 }
 
 type InboxAdmission = {
@@ -753,7 +761,7 @@ async function injectBatch(
 
   const batch: InboxBatch = {
     agentUserId, deps, env, toolNames, cloudRevision, queueBacked,
-    threadSeeds: new Map(), threadSeedCache: new Map(),
+    threadSeeds: new Map(), threadSeedCache: new Map(), rulesTold: new Map(),
   }
   const units = await prepareInboxBatchUnits(batch, rows)
   deps.onBatch?.({ agentUserId, rows: rows.length, units: units.length })
@@ -766,11 +774,11 @@ async function injectBatch(
 
 // Preparation precedes admission: remember this batch's attempts without committing a thread as bootstrapped.
 async function prepareInboxBatchMessage(batch: InboxBatch, row: AgentInboxUnreadRow): Promise<PreparedMessage> {
-  const { agentUserId, deps, toolNames, env, threadSeeds, threadSeedCache } = batch
+  const { agentUserId, deps, toolNames, env, threadSeeds, threadSeedCache, rulesTold } = batch
   try {
     const reason = undeliverableRowReason(row)
     if (reason !== null) throw new Error(reason)
-    return await prepareMessage(agentUserId, row, deps, toolNames, env, threadSeeds, threadSeedCache)
+    return await prepareMessage(agentUserId, row, deps, toolNames, env, threadSeeds, threadSeedCache, rulesTold)
   } catch (error) {
     return { row, envelope: row.content, preparationError: error }
   }
@@ -867,6 +875,8 @@ async function injectInboxUnit(batch: InboxBatch, admission: InboxAdmission, uni
       completion = observeAdmittedInboxTurn(batch, unit, result.completion)
     }
   } catch (error) {
+    // Its rules were not told after all: a later sibling from the same room tells them.
+    for (const { row, groupRules } of unit.members) if (groupRules) batch.rulesTold.delete(row.chatId)
     await rejectInboxUnit(batch, admission, unit, error)
     return null
   }
@@ -876,6 +886,7 @@ async function injectInboxUnit(batch: InboxBatch, admission: InboxAdmission, uni
   }
   admission.injected += unit.members.length
   if (completion) admission.completions.push(completion)
+  for (const { row, groupRules } of unit.members) if (groupRules) recordGroupRulesTold(agentUserId, row.chatId, groupRules.text)
   // Enqueued: the host's queue owns these rows now; acceptance settles them (markInboxRowsRead).
   if (verdict === 'enqueued') admission.enqueued = true
   else await settleAccepted(agentUserId, unit.members, deps)
@@ -996,6 +1007,7 @@ async function prepareMessage(
   env: NodeJS.ProcessEnv,
   threadSeeds: Map<string, Promise<string | null>>,
   threadSeedCache: Map<string, Promise<string | null>> = threadSeeds,
+  rulesTold: Map<string, string> = new Map(),
 ): Promise<PreparedMessage> {
   if (row.localSessionDirect) {
     return { row, envelope: row.localSessionDirect.envelope }
@@ -1011,6 +1023,7 @@ async function prepareMessage(
     threadContext = await thread.seed
     if (threadContext !== null) bootstrapKey = thread.key
   }
+  const groupRules = await groupRulesChangeFor(agentUserId, row, deps, rulesTold)
   const content = deliveredContent(row)
   const messageContext = buildAgentMentionContext(content, row.toUserIds, identities, agentUserId)
   const chat = deliveryChat(row, deps)
@@ -1037,9 +1050,32 @@ async function prepareMessage(
     formatDeliveryTimestamp(row.createdAt),
     null,
     toolNames,
-    { listenMode: resolveListenModeDefault(row.listenMode), threadContext, messageContext },
+    { listenMode: resolveListenModeDefault(row.listenMode), threadContext, messageContext, groupRules },
   )
-  return { row, envelope, ...(bootstrapKey ? { bootstrapKey } : {}) }
+  return { row, envelope, ...(bootstrapKey ? { bootstrapKey } : {}), ...(groupRules ? { groupRules } : {}) }
+}
+
+/**
+ * The room's rules, when the agent's session does not know them as they are now: they changed, or the room is new to
+ * it since its session context was read (`groupRules.ts` toldRules). Read fresh each time, as `message_rules` reads
+ * them: the group's owner can change them at any moment.
+ */
+async function groupRulesChangeFor(
+  agentUserId: string,
+  row: AgentInboxUnreadRow,
+  deps: AgentInboxReaderDeps,
+  rulesTold: Map<string, string>,
+): Promise<{ text: string | null } | null> {
+  if ((row.chatKind !== 'group' && row.chatKind !== 'topic') || !sessionRulesKnown(agentUserId)) return null
+  const read = deps.readChatFacts ?? (async (chatId: string) => {
+    const rows = await identityRpc('chat_facts', { p_chat_id: chatId, p_as_user_id: agentUserId }, deps.accessToken, 'chat')
+    return ((Array.isArray(rows) ? rows[0] : rows) ?? null) as ChatFactsRow | null
+  })
+  const current = (await effectiveGroupRules(row.chatId, (chatId) => read(chatId, agentUserId))).trim()
+  if (rulesTold.get(row.chatId) === current) return null
+  const change = groupRulesToTell(agentUserId, row.chatId, current)
+  if (change) rulesTold.set(row.chatId, current)
+  return change
 }
 
 /** Who the envelope can name: the sender, then everyone else it names (recipients, the quoted author) that the row identifies. */
