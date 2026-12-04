@@ -1,105 +1,149 @@
 import { Worker } from 'node:worker_threads';
-import type { TimelineArchive } from '@gugu/session-core/session-record';
-import type { TranscriptTurn } from '@gugu/session-core/acp/client';
+import type { DisplayHead } from '@gugu/session-core/session-record/display-contract';
 import { desktopWorkerPath } from '../../worker-manifest';
-import type { FoldAck, FoldReply, FoldRequest } from './fold';
+import type { DisplayLeaseSession } from './display-lease';
+import type { FoldJob, FoldRequest, FoldWorkerMessage, FoldWorkerReply } from './fold';
 
 type Pending = {
-  resolve(archive: TimelineArchive | null): void;
-  reject(error: Error): void;
-  head?: TimelineArchive;
-  expected?: number;
-  turns: TranscriptTurn[];
   sessionId: string;
+  resolve(head: DisplayHead): void;
+  reject(error: Error): void;
   startedAt: number | null;
   fileBytes: number | null;
+  checkpointFailed?: boolean;
 };
 
 export type FoldClient = {
-  /** The record folded off the main thread (`fold.ts`), ready for `createSessionTimeline({ archive })`; null when it has no resume point. */
-  fold(request: FoldRequest): Promise<TimelineArchive | null>;
+  /** The worker returns only the committed display head. */
+  fold(request: FoldRequest, repair?: FoldJob['repair']): Promise<DisplayHead>;
+  maintain(session: DisplayLeaseSession): void;
   dispose(): Promise<void>;
 };
 
-/** One fold thread, started on first use; opens running at once share it, their reads interleaving in slices. */
+/** One lazy worker. Requests for different sessions share it and interleave their reads. */
 export function createFoldClient(warn: (message: string, detail: Record<string, unknown>) => void,
-  info?: (message: string, detail: Record<string, unknown>) => void): FoldClient {
+  spawn = () => new Worker(desktopWorkerPath('session-timeline-fold'), { name: 'session-timeline-fold' }),
+  info?: (message: string, detail: Record<string, unknown>) => void,
+  spawnMaintenance = () => new Worker(desktopWorkerPath('session-timeline-fold'), {
+    name: 'session-display-maintenance', workerData: { displayMaintenance: true },
+  })): FoldClient {
   let worker: Worker | null = null;
+  let maintenance: Worker | null = null;
   let nextId = 0;
+  let disposed = false;
   const pending = new Map<number, Pending>();
-  const fail = (error: Error) => {
-    for (const request of pending.values()) request.reject(error);
+  const stopping = new Set<Promise<unknown>>();
+
+  function terminate(own: Worker): void {
+    const done = own.terminate().catch((error: unknown) => {
+      warn('sessionTimeline: fold thread cleanup failed', { error: String(error) });
+    }).finally(() => stopping.delete(done));
+    stopping.add(done);
+  }
+
+  function fail(error: Error): void {
+    for (const entry of pending.values()) entry.reject(error);
     pending.clear();
-  };
-  const finish = (id: number, request: Pending) => {
+  }
+
+  function lost(own: Worker, error: Error, terminateWorker: boolean): void {
+    if (worker !== own) return;
+    worker = null;
+    fail(error);
+    if (terminateWorker) terminate(own);
+  }
+
+  function end(own: Worker, id: number): void {
     pending.delete(id);
-    const head = request.head!;
-    request.resolve({ ...head, parser: { ...head.parser, transcript: { ...head.parser.transcript, committed: request.turns } } });
-  };
+    if (pending.size === 0) own.unref();
+  }
+
   function start(): Worker {
-    const own = new Worker(desktopWorkerPath('session-timeline-fold'), { name: 'session-timeline-fold' });
-    own.on('message', (reply: FoldReply) => {
-      if ('warning' in reply) { warn('sessionTimeline: fold thread', { warning: reply.warning }); return; }
-      const request = pending.get(reply.id);
-      if (!request) return;
-      if ('started' in reply) {
-        request.fileBytes = reply.started.fileBytes;
-        request.startedAt = reply.started.at;
-        info?.('sessionTimeline: fold started', { sessionId: request.sessionId, fileBytes: request.fileBytes,
-          workerStartedAt: request.startedAt });
-      } else if ('error' in reply) {
-        pending.delete(reply.id);
-        request.reject(Object.assign(new Error(reply.error.message), { name: reply.error.name }));
-      } else if ('archive' in reply) {
-        pending.delete(reply.id);
-        request.resolve(null);
+    const own = spawn();
+    own.on('message', (reply: FoldWorkerReply) => {
+      if (worker !== own) return;
+      if ('maintenance' in reply) {
+        maintain(reply.maintenance);
+        return;
+      }
+      const entry = pending.get(reply.id);
+      if (!entry) return;
+      const detail = { requestId: reply.id, sessionId: entry.sessionId };
+      if ('warning' in reply) {
+        entry.checkpointFailed = true;
+        warn('sessionTimeline: fold thread', { ...detail, warning: reply.warning });
+      } else if ('started' in reply) {
+        entry.fileBytes = reply.started.fileBytes;
+        entry.startedAt = reply.started.at;
+        info?.('sessionTimeline: fold started', { ...detail, fileBytes: entry.fileBytes, workerStartedAt: entry.startedAt });
       } else {
-        if ('head' in reply) {
-          request.head = reply.head;
-          request.expected = reply.turns;
-        } else {
-          for (const turn of reply.turns) request.turns.push(turn);
-        }
-        if (request.turns.length === request.expected) { finish(reply.id, request); return; }
-        // After this turn of the event loop, so whatever waits on the main thread runs between two slices.
-        setImmediate(() => own.postMessage({ id: reply.id, ack: true } satisfies FoldAck));
+        end(own, reply.id);
+        if ('error' in reply) entry.reject(Object.assign(new Error(reply.error.message), { name: reply.error.name }));
+        else entry.resolve(reply.head);
       }
     });
-    own.on('error', (error) => {
-      if (worker !== own) return;
-      worker = null;
-      fail(error);
-      void own.terminate();
-    });
-    own.on('exit', (code) => {
-      if (worker !== own) return;
-      worker = null;
-      fail(new Error(`Session timeline fold thread exited (${code})`));
-    });
+    own.on('error', error => lost(own, error, true));
+    own.on('exit', code => lost(own, new Error(`Session timeline fold thread exited (${code})`), false));
     own.unref();
     return own;
   }
+
+  function startMaintenance(): Worker {
+    const own = spawnMaintenance();
+    own.on('message', (reply: FoldWorkerReply) => {
+      if (maintenance === own && 'maintenance' in reply && reply.error) {
+        warn('sessionTimeline: display maintenance failed', { sessionId: reply.maintenance.sessionId, error: reply.error });
+      }
+    });
+    own.on('error', error => {
+      if (maintenance !== own) return;
+      maintenance = null;
+      warn('sessionTimeline: display maintenance worker failed', { error: String(error) });
+      terminate(own);
+    });
+    own.on('exit', () => { if (maintenance === own) maintenance = null; });
+    own.unref();
+    return own;
+  }
+
+  function maintain(session: DisplayLeaseSession): void {
+    if (disposed) return;
+    try { (maintenance ??= startMaintenance()).postMessage({ maintenance: session } satisfies FoldWorkerMessage); }
+    catch (error) { warn('sessionTimeline: display maintenance request failed', { sessionId: session.sessionId, error: String(error) }); }
+  }
+
   return {
-    fold(request) {
-      const own = worker ??= start();
+    async fold(request, repair) {
+      if (disposed) throw new Error('Session timeline fold is shutting down');
       const id = ++nextId;
       return new Promise((resolve, reject) => {
         const finished = (success: boolean, error?: Error) => info?.('sessionTimeline: fold finished', {
-          sessionId: request.sessionId, fileBytes: entry.fileBytes, success,
-          durationMs: entry.startedAt === null ? 0 : Date.now() - entry.startedAt,
+          requestId: id, sessionId: request.sessionId, fileBytes: entry.fileBytes, success: success && !entry.checkpointFailed,
+          checkpointFailed: entry.checkpointFailed, durationMs: entry.startedAt === null ? 0 : Date.now() - entry.startedAt,
           started: entry.startedAt !== null, errorCode: (error as NodeJS.ErrnoException | undefined)?.code ?? error?.name,
         });
-        const entry: Pending = { sessionId: request.sessionId, turns: [], startedAt: null, fileBytes: null,
-          resolve: archive => { finished(true); resolve(archive); }, reject: error => { finished(false, error); reject(error); } };
+        const entry: Pending = { sessionId: request.sessionId, startedAt: null, fileBytes: null,
+          resolve: head => { finished(true); resolve(head); }, reject: error => { finished(false, error); reject(error); } };
+        let own: Worker;
+        try { own = worker ??= start(); }
+        catch (error) { entry.reject(error as Error); return; }
         pending.set(id, entry);
-        try { own.postMessage({ id, request }); } catch (error) { pending.delete(id); reject(error as Error); }
+        own.ref();
+        try { own.postMessage({ id, request, ...(repair ? { repair } : {}) } satisfies FoldJob); }
+        catch (error) { end(own, id); entry.reject(error as Error); }
       });
     },
+    maintain,
     async dispose() {
+      disposed = true;
       const own = worker;
       worker = null;
       fail(new Error('Session timeline fold is shutting down'));
-      if (own) await own.terminate();
+      if (own) terminate(own);
+      const collector = maintenance;
+      maintenance = null;
+      if (collector) terminate(collector);
+      await Promise.all(stopping);
     },
   };
 }

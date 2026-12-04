@@ -21,7 +21,7 @@ const CLAUDE_REVERT_MARK = '(The conversation was stepped back to this point. Th
  * The record's tree node (null: not on the main chain) and whether it is a revert's own line, which makes no entries.
  * `marks` collects the uuids of revert marks and the lines hung under them.
  */
-export function claudeLine(record: Record<string, unknown>, marks: Set<string>): { node: RecordNode | null; own: boolean } {
+export function claudeLine(record: Record<string, unknown>, marks: { has(key: string): boolean; add(key: string): unknown }): { node: RecordNode | null; own: boolean } {
   const uuid = record.uuid;
   if (typeof uuid !== 'string' || record.isSidechain === true) return { node: null, own: false };
   const mark = isRevertMark(record);

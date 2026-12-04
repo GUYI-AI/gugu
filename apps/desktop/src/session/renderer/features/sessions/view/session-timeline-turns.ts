@@ -39,7 +39,7 @@ export interface TimelineTurn {
   reference?: string;
 }
 
-/** What the machine that keeps the conversation says about one turn this window has not loaded (`getOutline`). */
+/** What the machine that keeps the conversation says about one turn this window has not loaded (`getOutlinePage`). */
 export type TimelineOutlineTurn = SessionOutlineTurn;
 
 function senderOf(facts: DeliveryReadFacts, self: SelfIdentity | null): TimelineSender {

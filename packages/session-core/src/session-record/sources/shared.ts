@@ -3,9 +3,11 @@ import type { EntityContent } from '../../acp/models/entity-content';
 import type { ToolImage } from '../../acp/models/turns/tool-calls';
 import { hasRecordedAnswers, serializePayload, toolOutputText } from '../../acp/models/tool-payload';
 
+export const SOURCE_INDEX_UNAVAILABLE = 'ERR_SESSION_RECORD_INDEX_UNAVAILABLE';
+
 export type RecordContentBlock = { type: 'text'; text: string } | { type: 'image'; data: string; mimeType: string };
 
-import { RECORD_KEY_BOUNDARY_SUFFIX, type RecordBoundary, type RecordEntry, type RecordLineageNode } from '../contract';
+import { RECORD_KEY_BOUNDARY_SUFFIX, type RecordBoundary, type RecordEntry, type RecordLineageNode, type SessionRecordResume } from '../contract';
 
 /**
  * 各家记录源共用的小件：可见性出口、轮询节拍、JSON 收敛、逐行解析与分批、边界条、工具调用。
@@ -21,9 +23,24 @@ import { RECORD_KEY_BOUNDARY_SUFFIX, type RecordBoundary, type RecordEntry, type
  */
 export type RecordSourceWarn = (message: string, detail?: Record<string, unknown>) => void;
 
+export type RecordDecoderPins = {
+  generation(indexFile: string, generation: string): void;
+  childCursor(indexFile: string, id: string, cursor: SessionRecordResume): void;
+  clearChildren(indexFile: string): void;
+  protect<T>(work: () => Promise<T>): Promise<T>;
+};
+
 export type SessionRecordSourceOptions = {
   /** The record source owns an event driver; TailReader must not start a watcher or polling timer. */
   tailDriver?: 'external';
+  /** Serializes decoding, delivery and checkpointing across sources sharing one display. */
+  applyBlock?: (apply: () => Promise<void>) => Promise<void>;
+  /** Trusted checkpoint-derived decoder cache; only the fold worker may rebuild a missing generation. */
+  indexFile?: string;
+  decoderPins?: RecordDecoderPins;
+  /** Worker-owned scratch root, reclaimed by its parent even after OOM. */
+  indexWorkDir?: string;
+  repairIndex?: boolean;
   /** A bounded historical read; compressed archives are never followed as live files. */
   readMode?: 'snapshot';
   /**
@@ -73,10 +90,10 @@ const SLICE_ENTRIES = 64;
  * while this waits (live lines queued behind the history): its length is read on every slice. Several runs that share
  * one read pass the same `pause`.
  */
-export async function deliverInSlices(entries: readonly RecordEntry[], deliver: (slice: RecordEntry[]) => void,
+export async function deliverInSlices(entries: readonly RecordEntry[], deliver: (slice: RecordEntry[]) => unknown,
   stopped: () => boolean, pause: () => Promise<void> = readSlices()): Promise<void> {
   for (let from = 0; from < entries.length && !stopped(); from += SLICE_ENTRIES) {
-    deliver(entries.slice(from, from + SLICE_ENTRIES));
+    await deliver(entries.slice(from, from + SLICE_ENTRIES));
     await pause();
   }
 }

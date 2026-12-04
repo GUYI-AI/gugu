@@ -164,10 +164,14 @@ export type RecordBoundary = { messageId?: string } & (
  * 两种形态二选一：带 `event` 的是**内容**（喂 reducer），带 `boundary` 的是**边界**
  * （不进时间线，只关掉当前这一轮）。❌ 不许一条同时是两者 —— 那样"这条要不要去重"没有答案。
  */
-export type RecordEntry =
+export type RecordEntry = (
   | { key: string; at?: number; position?: number; state?: unknown; turn?: string; committed?: never; recorded?: never; event: NormalizedEvent; boundary?: never; imageOrigins?: readonly (RecordImageRef | null)[] }
   | { key: string; at?: number; position?: number; state?: unknown; turn?: never; committed?: never; recorded?: never; boundary: RecordBoundary; event?: never; imageOrigins?: never }
-  | { key: string; at?: number; position?: never; state?: never; turn?: never; committed: TranscriptTurn; recorded?: true; event?: never; boundary?: never; imageOrigins?: never };
+  | { key: string; at?: number; position?: never; state?: never; turn?: never; committed: TranscriptTurn; recorded?: true; event?: never; boundary?: never; imageOrigins?: never }
+) & {
+  /** A display replay can start in an inherited native file; startingAt still addresses only the primary file. */
+  filePosition?: { file: string; offset: number };
+};
 // `committed`: a whole turn the record holds already folded (gugu's journal); it goes beside the folded turns, not
 // through the reducer. `recorded`: the agent's record has that turn too; only its outcome counts (`withJournalTurns`).
 // `turn`: this entry is the person's message that starts a turn; the record line's tree id (`record-tree.ts`), which
@@ -179,7 +183,7 @@ export type RecordEntry =
  * Where a turn starts in the record, the source's decoder state there (`RecordEntry.position` / `.state`), and the
  * timeline's own state from before it that later turns can refer to (subagents, plan, config; no turns).
  */
-export type TurnStart = { position: number; state?: unknown; timeline?: unknown };
+export type TurnStart = { position: number; file?: string; state?: unknown; timeline?: unknown };
 
 /**
  * 一张工具图在记录文件里的原文位置:那段 base64 正文从哪个字节起、多少个字。`imageOrigins` 与这条 `tool_update`
@@ -193,16 +197,20 @@ export type RecordImageRef = {
   readonly path: string;
   /** base64 正文第一个字节在文件里的位置。 */
   readonly start: number;
-  /** base64 字数;全是 ASCII,也就是字节数。 */
+  /** JSON 解码后的 base64 字数。 */
   readonly chars: number;
+  /** 有转义时，原记录中这段 base64 占的字节数。旧引用中与 chars 相同。 */
+  readonly bytes?: number;
   /** 正文开头与结尾各一小段,读回来核对用。 */
   readonly head: string;
   readonly tail: string;
 };
 
 export interface SessionRecordSourceEvents {
+  /** All decoded entries through this source cursor have been applied; persistence may advance now. */
+  onCheckpoint?(): void | Promise<void>;
   /** 新解码出的记录，按记录里的先后顺序。 */
-  onEntries(entries: RecordEntry[]): void;
+  onEntries(entries: RecordEntry[]): unknown;
   /** 记录整份换掉了（分叉、被删重建、库被重置）。收到后 timeline 必须换 epoch 并整份重读。 */
   onReset(reason: Extract<RecordResetReason, 'source_replaced' | 'source_unreadable'>): void;
   /** A live source can no longer follow its record. Keep existing history and expose the failure. */
@@ -222,6 +230,12 @@ export type SessionRecordResume = {
   readonly data: unknown;
   /** 这份记录此刻的身份指纹（路径 + inode + 大小 + mtime 之类，由源自己定义）。 */
   readonly fingerprint: string;
+};
+
+export type SessionRecordReplay = {
+  from: TurnStart;
+  through: SessionRecordResume;
+  maxBytes: number;
 };
 
 /** Shared across native descendants; checked before copying opaque source state. */
@@ -257,6 +271,8 @@ export interface SessionRecordSource {
    * a `.zst` archive).
    */
   startingAt?(position: number, state?: unknown): Promise<SessionRecordResume | null>;
+  /** Replay one bounded native range. An invalid recipe fails without starting a full read or a watcher. */
+  replayRange?(range: SessionRecordReplay, events: SessionRecordSourceEvents): Promise<void>;
   /** The native children a decoder `state` (`RecordEntry.state`) already knows: a read starting there reads them too. */
   childIdsAt?(state: unknown): string[];
   /** The record file as it is now (a snapshot source also finds a `.zst` archive); a filled-in picture is read back from it. */
@@ -543,11 +559,16 @@ export type AnsweredAsk = Pick<Settlement, 'itemId' | 'kind' | 'optionId' | 'res
 export type SettleResult = { ok: true; settlement: Settlement } | { ok: false; existing: Settlement };
 
 export interface SessionTimeline {
+  /** Bounded producer snapshot; completed bodies are handed to the display writer then released. */
+  displaySlice?(): { turns: import('./display-contract').DisplayTurn[]; state: import('./display-contract').DisplayTailState };
+  publishDisplayRevision?(row: import('./display-contract').DisplayTurn): void;
+  publishDisplayJournal?(rows: readonly import('./display-contract').DisplayTurn[] | null, reset: boolean): void;
+  ownsDisplayEvent?(event: import('../acp/reducer/normalized-event').NormalizedEvent): boolean;
   readonly epoch: string;
   getCursor(): RecordCursor;
   getRecordLineage?(): readonly RecordLineageNode[] | null;
   readToolImage?(itemId: string, index: number): Promise<import('../acp/models/turns/tool-calls').ToolImage | null>;
-  getSnapshot(options?: { limit?: number; committedOnly?: boolean }): TimelineSnapshot;
+  getSnapshot(options?: { limit?: number; committedOnly?: boolean; recordOnly?: boolean }): TimelineSnapshot;
   /** 从 cursor 之后取；epoch 不对或 cursor 超前 → reset + 快照。`terminalPatch`: see `TimelineBatch.terminalIds`. */
   getAfter(cursor: RecordCursor, options?: { terminalPatch?: boolean }): TimelineAfterResult;
   /** 取 `beforeTurnId` 之前的若干轮。那一轮不在手里这份里（已被分叉掉）时按「没有更早的」回。 */

@@ -6,6 +6,12 @@
   "author": "Gugu",
   "type": "module",
   "sideEffects": false,
+  "imports": {
+    "#record-disk-sqlite": {
+      "gugu-mobile-node": "./src/session-record/sources/record-disk-sqlite-node.ts",
+      "default": "./src/session-record/sources/record-disk-sqlite-desktop.ts"
+    }
+  },
   "exports": {
     "./models/*": "./src/models/*.ts",
     "./workspace-server/agent-config": "./src/workspace-server/agent-config/index.ts",
@@ -26,6 +32,8 @@
     "./acp/native-prompt": "./src/acp/native-prompt.ts",
     "./acp/inline-file-images": "./src/acp/inline-file-images.ts",
     "./session-record/contract": "./src/session-record/contract.ts",
+    "./session-record/display-state": "./src/session-record/display-state.ts",
+    "./session-record/display-contract": "./src/session-record/display-contract.ts",
     "./session-record/team-credits": "./src/session-record/team-credits.ts",
     "./session-record/window-cache/*": "./src/session-record/window-cache/*.ts",
     "./session-record/personal-conversation": "./src/session-record/personal-conversation.ts",
