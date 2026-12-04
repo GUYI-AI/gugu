@@ -42,7 +42,6 @@ const OneListSampleRow = observer(function OneListSampleRow({ ownerName }: { own
       selected={sampleProjectInView()}
       onOpen={openSampleProject}
       aria-label={translate('sidebar.openProject', { project: name })}
-      data-tour="sample-project"
       data-sample-project-row=""
     />
   );
