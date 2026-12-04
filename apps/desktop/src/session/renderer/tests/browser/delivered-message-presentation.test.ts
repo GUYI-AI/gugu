@@ -2,8 +2,8 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { createChatContext, createChatState, createChatView, type TranscriptTurn } from '@gugu/session-chat-ui';
 import type { MessageItem } from '@gugu/core/shared/types/chat';
 import { renderDeliveryEnvelope } from '@gugu/core/local/agent/deliveryEnvelope';
-import { connectDeliveredMessagePresentation, readFolderPictureSize, resolveDeliveredAttachment } from '@renderer/lib/chat/delivered-message-presentation';
-import { adoptSentFile, forgetSentFiles, holdSentFile } from '@/lib/sentFileCopies';
+import { connectDeliveredMessagePresentation, readFolderPictureSize } from '@renderer/lib/chat/delivered-message-presentation';
+import { adoptSentFile, forgetSentFiles, holdSentFile, sentFileCopy } from '@/lib/sentFileCopies';
 import { nativeChatAppearance } from '@renderer/lib/chat/native-chat-appearance.css';
 
 const id = '11111111-2222-4333-8444-555555555555';
@@ -97,19 +97,17 @@ it('reads a queued attachment delivery at once and never draws its stored file l
   expect(host.textContent).not.toContain('[Size]');
 });
 
-it("draws a picture this device sent from its own bytes, and reads it once", async () => {
+it("does not take a folder file for the bytes this device sent, by its item alone", () => {
   const itemId = '33333333-4444-4555-8666-777777777777';
-  // Sent from here and delivered: the committed row's folder file reads this device's copy (`adoptSentFile`).
+  // Sent from here and delivered: the copy stands for the file only at the revision it was sent as. A transcript link
+  // names the folder file as it is now (it may have been written over since), so it is read as the chat reads it.
   holdSentFile('sent-picture', new File(['png'], 'shot.png', { type: 'image/png' }), 'blob:sending-preview');
   adoptSentFile('sent-picture', { id: 'sent-picture', content_type: 'attachment', retracted_at: null,
-    content: '[附件] shot.png (image/png)\n[Size] 3\n[Kind] image', file_item_id: itemId } as MessageItem);
+    content: '[附件] shot.png (image/png)\n[Size] 3\n[Kind] image', file_item_id: itemId } as MessageItem, 'a'.repeat(64));
   try {
-    const read = resolveDeliveredAttachment(`gugu-file://${itemId}`);
-    // This device's own bytes, settled at once: a row drawn again has the picture in its first frame.
-    const url = await read;
-    expect(url).toMatch(/^blob:/);
-    expect(await (await fetch(url!)).text()).toBe('png');
-    expect(resolveDeliveredAttachment(`gugu-file://${itemId}`), 'drawn again (its turn committing): the same read').toBe(read);
+    expect(sentFileCopy({ kind: 'item', itemId }, 'a'.repeat(64))).not.toBeNull();
+    expect(sentFileCopy({ kind: 'item', itemId })).toBeNull();
+    expect(sentFileCopy({ kind: 'item', itemId }, 'b'.repeat(64))).toBeNull();
   } finally { forgetSentFiles(); }
 });
 
