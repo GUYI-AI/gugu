@@ -615,7 +615,6 @@ export default {
       "remove": "从这个群移除",
       "more": "{{name}}的文件夹操作",
       "none": "未添加文件夹",
-      "privateNone": "还没有文件夹，选一个给它干活",
       "privateNames": "{{first}} 等 {{count}} 个",
       "empty": "还没有添加文件夹",
       "emptyHint": "添加后，在群里新建 Agent 时可以选择这些文件夹。",

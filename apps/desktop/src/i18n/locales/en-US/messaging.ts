@@ -619,7 +619,6 @@ export default {
       "remove": "Remove from this group",
       "more": "Folder actions for {{name}}",
       "none": "No folders added",
-      "privateNone": "No folder yet. Choose one for it to work in",
       "privateNames": "{{first}} and {{count}} in all",
       "empty": "No folders added yet",
       "emptyHint": "Add folders to choose from when creating Agents in this group.",

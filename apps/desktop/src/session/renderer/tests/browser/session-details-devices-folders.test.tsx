@@ -96,10 +96,9 @@ it('an agent born in no chat with several folders: the first, and how many', asy
   await expect.element(page.getByTestId('session-details-devices-folders')).toHaveTextContent(/^设备与文件夹notes 等 2 个$/);
 });
 
-it('an agent born in no chat before folders were required: the row asks for one, ❌ 「未添加文件夹」', async () => {
+it('an agent born in no chat before folders were required: 「未添加文件夹」, as a group\'s row says it (design 12-03)', async () => {
   await mount(row({ bornInChatId: null, chatId: 'dm-1' }));
-  await expect.element(page.getByTestId('session-details-devices-folders')).toHaveTextContent('还没有文件夹，选一个给它干活');
-  expect(page.getByTestId('session-details-devices-folders').element().textContent).not.toContain('未添加');
+  await expect.element(page.getByTestId('session-details-devices-folders')).toHaveTextContent(/^设备与文件夹未添加文件夹$/);
 });
 
 it('a side session: its parent\'s birth group', async () => {

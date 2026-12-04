@@ -29,8 +29,8 @@ function privateFolderNames(paths: readonly string[], t: ReturnType<typeof useTr
 
 /**
  * The agent's 「设备与文件夹」 row: its folder chat's (`agentFolderChat`), as the group details' row says a group's. On its
- * private chat (born in no chat) the row names its folders, and with none it asks for one (owner 12-04: an Agent is born
- * with a folder; one born before that is asked, never given one).
+ * private chat (born in no chat) the row names its folders; with none it reads as a group's does, 「未添加文件夹」 (design
+ * 12-03). An agent born before every agent had a folder is never given one.
  */
 export function AgentFoldersRow({ chatId, inPrivateChat = false, onOpen }: { chatId: string; inPrivateChat?: boolean; onOpen: () => void }) {
   const { t } = useTranslation('messaging');
@@ -39,7 +39,7 @@ export function AgentFoldersRow({ chatId, inPrivateChat = false, onOpen }: { cha
   const end = !inPrivateChat ? folders.summary
     : mounts.state === 'unknown' ? <Unknown className="w-[6ch]" />
       : mounts.state === 'error' ? t('group.folders.readFailed')
-        : !mounts.value.length ? t('group.folders.privateNone')
+        : !mounts.value.length ? t('group.folders.none')
           : privateFolderNames(mounts.value.map((mount) => mount.path), t);
   return <DetailsRow icon={<Monitor />} label={t('group.folders.title')} testId="session-details-devices-folders" chevron
     end={end} onClick={folders.open} />;
