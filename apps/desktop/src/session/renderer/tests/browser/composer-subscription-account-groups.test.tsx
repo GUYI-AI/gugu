@@ -31,19 +31,21 @@ const API: CustomModelConnection = {
 };
 const MODEL_MENU = '[data-slot="combobox-content"]';
 
-it.each(['light', 'dark'] as const)('keeps two subscription accounts and one API model separate in %s', async theme => {
+it.each(['light', 'dark'] as const)('lists Gugu, subscription and API models in one flat list in %s', async theme => {
   const current = subscriptionModelOptionId(FIRST, MODEL);
-  const other = subscriptionModelOptionId(SECOND, MODEL);
+  const other = subscriptionModelOptionId(FIRST, 'gpt-6-sol');
   const apiId = customModelOptionId({ connectionId: API.id, modelId: MODEL });
   const harness = harnessCatalogToOptions({
     kind: 'ready', models: [{ id: 'default-codex', name: 'Bundled Codex' }], selected: null, efforts: [], selectedEffort: null,
+    // The host offers only the subscription in effect (one at a time).
     subscriptionGroups: [
-      { connectionId: FIRST, name: 'ChatGPT Personal', current: true, plan: 'ChatGPT Plus', models: [{ id: MODEL, name: 'GPT-6 Luna' }, { id: 'gpt-6-sol', name: 'GPT-6 Sol' }] },
-      { connectionId: SECOND, name: 'ChatGPT Work', current: false, plan: 'ChatGPT Business', models: [{ id: MODEL, name: 'GPT-6 Luna' }] },
+      { connectionId: FIRST, name: 'Codex 1', current: true, plan: 'ChatGPT Plus', models: [{ id: MODEL, name: 'GPT-6 Luna' }, { id: 'gpt-6-sol', name: 'GPT-6 Sol' }] },
     ],
   });
-  const platformModels = [{ id: MODEL, displayName: 'Luna', creditMultiplier: 2,
-    contextWindow: null, requiresMembership: false, hidden: false }];
+  const platformModels = [
+    { id: MODEL, displayName: 'Luna', creditMultiplier: 2, contextWindow: null, requiresMembership: false, hidden: false },
+    { id: 'gpt-6-sol', displayName: 'Sol', creditMultiplier: 0.5, contextWindow: null, requiresMembership: false, hidden: false },
+  ];
   const options = assembleComposerModelOptions(harness, platformModels, 'Codex', undefined, undefined, undefined, {
     connections: [API], agent: { id: 'codex', name: 'Codex', capabilities: { modelProtocols: ['openai-responses'] } },
   });
@@ -62,24 +64,23 @@ it.each(['light', 'dark'] as const)('keeps two subscription accounts and one API
       <SessionLocalizationProvider>
         <ThemeProvider theme={theme}>
           <ChatComposer modelOptions={options} selectedModel={current} onModelChange={selectModel}
-            onSubmit={() => {}} onStop={() => {}} />
+            onManageModels={() => {}} onSubmit={() => {}} onStop={() => {}} />
         </ThemeProvider>
       </SessionLocalizationProvider>,
     ));
     await page.getByTestId('composer-model-trigger').click();
     const panel = document.querySelector<HTMLElement>(MODEL_MENU)!;
-    const picker = page.elementLocator(panel);
     const row = (id: string) => panel.querySelector<HTMLElement>(`[data-model-option-id="${id}"]`)!;
-    await expect.element(picker.getByRole('group', { name: 'ChatGPT Personal' }).getByText('GPT-6 Sol')).toBeVisible();
-    await expect.element(picker.getByRole('group', { name: 'ChatGPT Work' }).getByText('GPT-6 Luna')).toBeVisible();
-    const apiGroup = picker.getByRole('group', { name: 'API' });
-    await expect.element(apiGroup.getByText('GPT-6 Luna')).toBeVisible();
-    expect(apiGroup.element().contains(row(apiId))).toBe(true);
-    const tag = (id: string) => row(id).querySelector('[data-slot="composer-model-tag"]')?.textContent;
-    expect(tag(apiId)).toBe('Sub2API');
-    expect(tag(current)).toBe('ChatGPT Plus');
-    expect(tag(other)).toBe('ChatGPT Business');
-    expect(tag(`platform:${MODEL}`)).toBe('Gugu');
+    await expect.element(page.elementLocator(row(apiId))).toBeVisible();
+    // owner 11-25 (confirmed): one flat list, no headings; Gugu models first and untagged, then the person's own.
+    expect(panel.querySelectorAll('[role="group"]')).toHaveLength(0);
+    const rows = [...panel.querySelectorAll<HTMLElement>('[data-model-option-id]')];
+    const tag = (element: HTMLElement) => element.querySelector('[data-slot="composer-model-tag"]')?.textContent ?? null;
+    expect(rows.map(element => [element.dataset.modelOptionId, tag(element)])).toEqual([
+      [`platform:${MODEL}`, null], ['platform:gpt-6-sol', null],
+      [current, 'ChatGPT Plus'], [other, 'ChatGPT Plus'],
+      [apiId, 'Sub2API'],
+    ]);
     // The selected row is bold; its tag keeps the regular weight of the other rows' tags.
     const tagWeight = (id: string) => getComputedStyle(row(id).querySelector('[data-slot="composer-model-tag"]')!).fontWeight;
     expect(getComputedStyle(row(current)).fontWeight).toBe('600');

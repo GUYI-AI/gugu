@@ -298,7 +298,7 @@ export async function listModelsFrom(
   const harness = harnessGroup(provider, catalog)
   const subscriptionGroups = catalog.subscriptionGroups ?? []
   const subscriptionModels = subscriptionGroups.flatMap(group => group.models.map(model => ({
-    ...model, id: subscriptionModelOptionId(group.connectionId, model.id), description: group.name,
+    ...model, id: subscriptionModelOptionId(group.connectionId, model.id), description: group.plan ?? group.name,
   })))
   const native = nativeModelMenuOptions(harnessId, connections,
     subscriptionGroups.some(group => group.current) ? [] : harness.models) ?? []

@@ -15,7 +15,7 @@ function catalog(connections: CustomModelConnection[], transport: 'acp' | 'pty' 
     ensureProbed: async () => {}, assertLaunchable: async () => {}, getCustomModels: async () => connections,
     getModelCatalog: async () => ({ kind: 'ready', models: [{ id: 'extra', name: 'Extra' }, { id: 'kept', name: 'Native duplicate' }],
       selected: 'kept', efforts: [], selectedEffort: null,
-      ...(subscription ? { subscriptionGroups: [{ connectionId: 'personal', name: 'Personal', current: true,
+      ...(subscription ? { subscriptionGroups: [{ connectionId: 'personal', name: 'Personal', current: true, plan: 'ChatGPT Plus',
         models: [{ id: 'kept', name: 'Subscription model' }] }] } : {}) }),
     getPlatformCatalog: async () => ({ catalogError: null, models: [{ id: 'kept', displayName: 'Platform model', creditMultiplier: 1,
       contextWindow: null, reasoningEfforts: null, requiresMembership: false, hidden: false }] }),
@@ -41,6 +41,7 @@ describe('child-agent catalog uses the Settings-native model policy', () => {
     const id = subscriptionModelOptionId('personal', 'kept')
     const result = await catalog([], 'acp', true)
     expect(result.models.map(model => model.id)).toEqual([id, 'platform:kept'])
+    expect(result.models[0]).toMatchObject({ description: 'ChatGPT Plus' })
     expect(result.selected).toBe(id)
   })
   it('does not guess which API account to select when distinct saved configurations share a model ID', async () => {

@@ -26,16 +26,16 @@ describe('Codex subscription model groups', () => {
     probed.length = 0
   })
 
-  it('labels each signed-in account with its plan', async () => {
+  it('offers only the subscription in effect, labelled with its plan, without reading the other account', async () => {
     const { groups } = await readCodexSubscriptionCatalogs({ leg: 'acp' }, true)
-    expect(groups.map(({ connectionId, plan, models }) => [connectionId, plan, models.length]))
-      .toEqual([['personal', 'ChatGPT Plus', 1], ['work', 'ChatGPT Business', 1]])
+    expect(groups.map(({ connectionId, plan, models }) => [connectionId, plan, models.length])).toEqual([['personal', 'ChatGPT Plus', 1]])
+    expect(probed).toEqual(['personal'])
   })
 
-  it('leaves out an account whose sign-in the worker reports as signed out, without reading its old directory', async () => {
+  it('offers nothing once the subscription in effect is reported signed out, without reading its old directory', async () => {
     live.connectionAuth = { personal: { status: { kind: 'unauthenticated' } } }
     const { groups } = await readCodexSubscriptionCatalogs({ leg: 'acp' }, true)
-    expect(groups.map((group) => group.connectionId)).toEqual(['work'])
-    expect(probed).toEqual(['work'])
+    expect(groups).toEqual([])
+    expect(probed).toEqual([])
   })
 })

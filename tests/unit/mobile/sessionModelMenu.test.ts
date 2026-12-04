@@ -93,7 +93,7 @@ describe('#6845 新建面(手机新建会话、无宿主 web 新建 Agent)与桌
     harness: 'codex',
     transport: 'acp',
     models: [
-      { ...ownTerra, id: subscribedTerra, description: 'Personal', source: 'harness' },
+      { ...ownTerra, id: subscribedTerra, description: 'ChatGPT Plus', source: 'harness' },
       { id: 'platform:gpt-5.6-terra', name: 'GPT-5.6 Terra', source: 'gugu', credit_multiplier: 0.5 },
     ],
     selected: null,
@@ -106,7 +106,8 @@ describe('#6845 新建面(手机新建会话、无宿主 web 新建 Agent)与桌
 
   it('两条同名只差一个连字符的模型:行的第二行与收起时的名字分得开', () => {
     const options = createModelOptions(models, 'Codex')
-    expect(options[subscribedTerra]).toMatchObject({ name: 'GPT-5.6-Terra', groupLabel: 'Personal', tag: 'ChatGPT' })
+    // The host names the subscription in effect by its plan; the phone row carries it as the source tag.
+    expect(options[subscribedTerra]).toMatchObject({ name: 'GPT-5.6-Terra', tag: 'ChatGPT Plus' })
     expect(options['platform:gpt-5.6-terra']).toMatchObject({
       name: 'GPT-5.6 Terra',
       description: rate('×0.5'),
