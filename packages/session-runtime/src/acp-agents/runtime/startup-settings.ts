@@ -117,6 +117,9 @@ export async function applyStartupSettings(
  * The provider's own reason travels in the error so the surface can show it verbatim and offer
  * the platform-model exit.
  */
+/** `pinned`: the connection itself named this value (`customModel.runtimeOption`); nothing else may run in its place. */
+type ModelTarget = { kind: 'assert'; requested: string; wireValue: string; pinned?: true } | { kind: 'already-running' };
+
 async function applyInitialModel(
   deps: StartupSettingsDeps,
   record: SessionRecord,
@@ -185,6 +188,16 @@ async function applyInitialModel(
   if (result.error.type !== 'set_config_failed') {
     if (result.error.type === 'invalid_state') return result as Result<never, InvalidStateError>;
   }
+  // The connection's own model was refused (a relay that does not offer it): no other model may run in its place and
+  // bill the user. The session opens; the refused setting keeps blocking prompts with the provider's own sentence, so
+  // the next message fails through the ordinary error path until another model is chosen.
+  if (target.kind === 'assert' && target.pinned) {
+    deps.logger.warn('SessionManager: the connection model was refused; prompts stay blocked until another model is chosen', {
+      sessionId: input.sessionId, providerId: input.providerId, model: target.wireValue, origin, error: result.error,
+    });
+    const cause = result.error.cause?.message ?? result.error.message ?? result.error.type;
+    return ok({ code: 'model-unavailable' as const, detail: `${requested}: ${cause}` });
+  }
   return confirmStartupFallbackModel(deps, record, input, origin, requested, target.wireValue, result.error, providerConfigOptions);
 }
 
@@ -249,7 +262,7 @@ async function confirmStartupFallbackModel(
 function ownRecordedModelTarget(
   record: SessionRecord,
   input: AcpStartInput,
-): { kind: 'assert'; requested: string; wireValue: string } | { kind: 'already-running' } | null {
+): ModelTarget | null {
   if (!input.model) return null;
   // #2507 API Key connections name their model in the spawn environment. Whether the process then runs it is the
   // provider's to report: agy acp lists the gateway's whole catalog and defaults to its first entry. A provider that
@@ -267,7 +280,7 @@ function ownRecordedModelTarget(
       ?? options?.available.find((option) => option.id === input.model || option.name === input.model)?.id;
     if (!wireValue) return null;
     if (options?.selected === wireValue) return { kind: 'already-running' };
-    return { kind: 'assert', requested: input.model, wireValue };
+    return { kind: 'assert', requested: input.model, wireValue, ...(customModel.runtimeOption ? { pinned: true as const } : {}) };
   }
   // The setup request may already have carried it (`initialConfigMeta`): nothing to send then.
   if (record.cell.config.modelOptions?.selected === input.model) return { kind: 'already-running' };
@@ -284,7 +297,7 @@ function recordedModelTarget(
   record: SessionRecord,
   input: AcpStartInput,
   origin: 'new-session' | 'existing-provider-session',
-): { kind: 'assert'; requested: string; wireValue: string } | { kind: 'already-running' } | null {
+): ModelTarget | null {
   const platformModel = input.platformModel;
   if (platformModel && input.model) {
     // 两半同时在场 = 会话记录自相矛盾(宿主按记录只给一半,见 host 的 `SessionInjectionFacts.model`)。

@@ -4086,12 +4086,10 @@ describe('recorded platform model on a resumed provider session (#6196)', () => 
   });
 
   // agy's API-key gateway shape (agy 1.5.24 measured): `session/new` lists the relay's catalog by the relay's own model
-  // ids and runs the first one. The connection's model is asserted by that id; one the relay does not list is still
-  // sent, so the provider's refusal is said out loud instead of the first model running unannounced.
-  it.each([
-    ['the selected relay model', 'model-beta'],
-    ['a model the relay does not offer', 'model-zeta'],
-  ])('a new gateway session asserts %s instead of running the relay\'s first model', async (_label, model) => {
+  // ids and runs the first one. The connection's model is asserted by that id. One the relay refuses never gives way
+  // to the relay's first model: the session opens, and prompts fail with the provider's own sentence until another
+  // model is chosen — running and billing a model the user did not pick is the defect itself.
+  function gatewaySession(model: string) {
     const h = makeAcpHarness();
     const rt = new AcpRuntime(h.deps);
     const input = makeStartInput({ sessionId: `gateway-${model}`, model });
@@ -4100,10 +4098,30 @@ describe('recorded platform model on a resumed provider session (#6196)', () => 
       id: 'model', name: 'Model', category: 'model' as const, type: 'select' as const, currentValue: 'model-alpha',
       options: [{ value: 'model-alpha', name: 'Model Alpha (Relay)' }, { value: 'model-beta', name: 'Model Beta (Relay)' }],
     }] });
+    return { h, rt, input };
+  }
+
+  it('a new gateway session asserts the selected relay model instead of running the relay\'s first one', async () => {
+    const { h, rt, input } = gatewaySession('model-beta');
 
     await rt.startSession(input);
 
-    expect(h.agent.setSessionConfigOption).toHaveBeenCalledWith({ sessionId: 'gateway-session', configId: 'model', value: model });
+    expect(h.agent.setSessionConfigOption).toHaveBeenCalledExactlyOnceWith({ sessionId: 'gateway-session', configId: 'model', value: 'model-beta' });
+  });
+
+  it('a model the relay refuses opens the session but sends nothing, and never falls back to the relay\'s first model', async () => {
+    const { h, rt, input } = gatewaySession('model-zeta');
+    h.agent.setSessionConfigOption.mockRejectedValueOnce(new Error('Model "model-zeta" is not offered by the gateway'));
+
+    const started = await rt.startSession(input);
+
+    expect(isOk(started)).toBe(true);
+    expect(h.agent.setSessionConfigOption).toHaveBeenCalledExactlyOnceWith({ sessionId: 'gateway-session', configId: 'model', value: 'model-zeta' });
+    await expect(rt.sendPrompt(input.sessionId, { text: 'must not reach the relay' })).resolves.toMatchObject({
+      success: false,
+      error: { type: 'invalid_state', message: expect.stringContaining('model-zeta') },
+    });
+    expect(h.agent.prompt).not.toHaveBeenCalled();
   });
 
   it('does not re-send when the resumed session already reports the recorded model', async () => {
