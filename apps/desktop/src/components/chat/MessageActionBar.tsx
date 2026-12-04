@@ -23,8 +23,8 @@ export interface MessageActions {
 
 /**
  * @@@message-actions - The emoji / reply / more buttons live in the message row: right of the bubble for others, left of
- * mine (my read ring sits between the bubble and them). The slot is always reserved (--gg-msg-actions-w, which the bubble's
- * max width gives up), so showing the buttons never moves the bubble. Hover, keyboard focus or an open menu shows them.
+ * mine (my read ring sits between the bubble and them). The slot is always reserved (--gg-msg-actions-w, which the message
+ * column adds to its width and the bubble's max width leaves out), so showing the buttons never moves the bubble. Hover, keyboard focus or an open menu shows them.
  * They are centred on the bubble and stick to the visible edge of the list when a long bubble is half scrolled out
  * (messageBubbleChrome.css). No layer, no coordinates: a pop-out window draws them in its own row.
  * `actions` null = no bar in this row (phones use the long-press menu).
@@ -36,8 +36,7 @@ export function MessageActionRow({ mine, actions, children }: { mine: boolean; a
   return (
     <div data-message-actions-row="" data-mine={mine || undefined} data-actions={actions ? '' : undefined}
       data-open={actions && (actions.react.open || actions.more.open) || undefined}
-      onPointerEnter={actions ? arm : undefined} onFocus={actions ? arm : undefined}
-      style={{ display: 'flex', flexDirection: mine ? 'row-reverse' : 'row', width: 'fit-content', maxWidth: '100%', minWidth: 0, ...(mine ? { marginLeft: 'auto' } : {}) }}>
+      onPointerEnter={actions ? arm : undefined} onFocus={actions ? arm : undefined}>
       {children}
       {actions && <div className="gg-msg-actions-slot">{armed && actions.live && <MessageActionBar {...actions} />}</div>}
     </div>
