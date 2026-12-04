@@ -73,12 +73,36 @@ export function encodeDisplayTurn(entry: DisplayTurn, format: number = DISPLAY_S
   return JSON.stringify(format === 1 ? entry : { ...entry, format }) + '\n';
 }
 
-// Splitting follows the original expanded byte budget even when a message stores one text copy.
-export function displayTurnLogicalBytes(entry: DisplayTurn): number {
-  return Buffer.byteLength(encodeDisplayTurn(entry, 2));
+const sha256 = (bytes: Buffer) => createHash('sha256').update(bytes).digest('hex');
+
+type EncodedTurn = { row: Buffer; logicalBytes: number; sha256?: string };
+// A kept row is never changed in place, and every commit rewrites the open segment: encode each row object once.
+const encodedTurns = new WeakMap<DisplayTurn, EncodedTurn>();
+const itemBytes = new WeakMap<Item, number>();
+
+function encodedTurn(entry: DisplayTurn): EncodedTurn {
+  let encoded = encodedTurns.get(entry);
+  if (!encoded) {
+    const { json, omittedBytes } = compactRow(entry);
+    const row = Buffer.from(json);
+    encoded = { row, logicalBytes: row.length + omittedBytes };
+    encodedTurns.set(entry, encoded);
+  }
+  return encoded;
 }
 
-const sha256 = (bytes: Buffer) => createHash('sha256').update(bytes).digest('hex');
+// Splitting follows the original expanded byte budget even when a message stores one text copy. An open turn is
+// measured at every block; its unchanged items keep their objects, so only new or changed items are serialized.
+export function displayTurnLogicalBytes(entry: DisplayTurn): number {
+  const { items } = entry.turn;
+  let bytes = Buffer.byteLength(encodeDisplayTurn({ ...entry, turn: { ...entry.turn, items: [] } }, 2)) + Math.max(0, items.length - 1);
+  for (const item of items) {
+    let size = itemBytes.get(item);
+    if (size === undefined) itemBytes.set(item, size = Buffer.byteLength(JSON.stringify(item)));
+    bytes += size;
+  }
+  return bytes;
+}
 const WRITE_BATCH_BYTES = 1024 * 1024;
 
 export async function writeDisplaySegment(
@@ -108,9 +132,8 @@ export async function writeDisplaySegment(
   try {
     try {
       for (const entry of turns) {
-        const { json, omittedBytes } = compactRow(entry);
-        const row = Buffer.from(json);
-        const expanded = row.length + omittedBytes;
+        const encoded = encodedTurn(entry);
+        const { row, logicalBytes: expanded } = encoded;
         // The bound is on a segment's target, never a reason to split a single large turn.
         if (expanded > DISPLAY_SEGMENT_BYTES && turns.length !== 1) {
           throw new Error('An oversized display turn must have its own segment');
@@ -122,7 +145,7 @@ export async function writeDisplaySegment(
         originalDigest?.update(encodeDisplayTurn(entry, originalFormat));
         logicalBytes += expanded;
         rows.push({ generation, segment: input.number, turnId: entry.turn.id, seq: entry.turn.seq,
-          offset: bytes, bytes: row.length, sha256: sha256(row), file });
+          offset: bytes, bytes: row.length, sha256: encoded.sha256 ??= sha256(row), file });
         bytes += row.length;
       }
       await flush();
