@@ -135,6 +135,7 @@ export default {
     "appSkills": "Skills from Apps · managed in each App",
     "librarySkills": "Skills · every agent on this computer",
     "appSkillsFailed": "Couldn't read the skills Apps bring",
+    "folderGroup": "Folder {{name}}",
     "folderReaders": "Read by {{names}}",
     "projectReaders": "Read by {{names}} · {{root}}",
     "addSkill": "Add skill",

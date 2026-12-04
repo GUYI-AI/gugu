@@ -324,7 +324,10 @@ describe('Agent card resource access', () => {
     const card = harness.container.querySelector<HTMLElement>('[data-testid="composer-card"]')!
     expect(card.tagName).toBe('DIV') // a card holding links is not a <button> around them
     const file = card.querySelector<HTMLElement>('[data-testid="agent-card-file"]')!
+    // One line: the file card's type mark, then the name (cut at the end on screen), whole on hover.
     expect(file.textContent).toBe('brief.csv')
+    expect(file.title).toBe('brief.csv')
+    expect(file.querySelector('svg[data-file-icon]')?.getAttribute('width')).toBe('14')
     await act(async () => { file.click() })
     expect(onOpenFile).toHaveBeenCalledWith({ kind: 'file', fileName: 'brief.csv', mimeType: 'text/csv', sizeBytes: 0, source: { kind: 'item', itemId: BRIEF } })
     expect(onOpenTopic).not.toHaveBeenCalled()

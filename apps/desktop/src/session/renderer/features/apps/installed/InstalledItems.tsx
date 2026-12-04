@@ -82,6 +82,14 @@ function ItemTile({ item, layout, selected, managing, onSelect }: {
  * a caption once above it (the first of a run of such groups). ❌ A box per group (owner msg:7a8551fa).
  */
 export type InstalledGroupHead = { title: string; lead?: string; aside?: ReactNode }
+/** A plain heading's words when they are not its group key: a folder's group is keyed by its path, headed by its name. */
+export type InstalledGroupLabel = { text: string; title: string }
+export type InstalledItemsState = {
+  loading?: boolean; error?: boolean
+  /** Groups drawn as foldable headings, by `group`; any other group keeps its plain heading. */
+  groupHeads?: ReadonlyMap<string, InstalledGroupHead>
+  groupLabels?: ReadonlyMap<string, InstalledGroupLabel>
+}
 
 /** Rows under their `group` headings, in first-seen order; rows without one form a single headless run. */
 function groupsOf(items: readonly InstalledItem[]): [string | undefined, InstalledItem[]][] {
@@ -90,12 +98,8 @@ function groupsOf(items: readonly InstalledItem[]): [string | undefined, Install
   return [...groups]
 }
 
-export function InstalledItems({ items, groupHeads, loading, error, offline, section, layout, setLayout, remoteLabel, itemsRef, scroll, focusId, query, setQuery, searchLabel: searchLabelOverride }: {
+export function InstalledItems({ items, groupHeads, groupLabels, loading, error, offline, section, layout, setLayout, remoteLabel, itemsRef, scroll, focusId, query, setQuery, searchLabel: searchLabelOverride }: InstalledItemsState & {
   items: readonly InstalledItem[]
-  /** Groups drawn as foldable headings, by `group`; any other group keeps its plain heading. */
-  groupHeads?: ReadonlyMap<string, InstalledGroupHead>
-  loading?: boolean
-  error?: boolean
   offline?: boolean
   section: InstalledSection
   layout: InventoryView
@@ -215,7 +219,7 @@ export function InstalledItems({ items, groupHeads, loading, error, offline, sec
                   </button>
                   {head.aside}
                 </div>
-              </>) : group && <h4 className="gg-installed-group">{group}</h4>}
+              </>) : group && <h4 className="gg-installed-group" title={groupLabels?.get(group)?.title}>{groupLabels?.get(group)?.text ?? group}</h4>}
               {open && <div className={layout === 'grid' ? 'gg-installed-grid' : 'gg-installed-list'}>
                 {rows.map((item) => <ItemTile key={item.id} item={item} layout={layout} managing={managing}
                   selected={selected.has(item.id)} onSelect={() => toggle(item.id)} />)}

@@ -131,6 +131,7 @@ export default {
     "appSkills": "App 带的技能 · 在各自的 App 里管理",
     "librarySkills": "技能 · 这台电脑上所有 agent 都能用",
     "appSkillsFailed": "App 带的技能读取失败",
+    "folderGroup": "文件夹 {{name}}",
     "folderReaders": "由{{names}}读取",
     "projectReaders": "{{names}} 读取 · {{root}}",
     "addSkill": "添加技能",

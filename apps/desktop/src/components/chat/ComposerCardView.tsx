@@ -7,6 +7,7 @@ import type { ParsedAttachment } from '@gugu/core/shared/ui/attachmentModels'
 import { resolveFileMimeType } from '@gugu/core/shared/ui/attachmentModels'
 import { attachmentKind } from '@gugu/core/shared/ui/attachmentType'
 import { readFileLinkLines, type LinkedFolderFile } from '@gugu/core/shared/ui/fileLinkLines'
+import { FileMark } from '@gugu/session-ui/file-mark'
 import { composerCardCopy } from '../../lib/composerCardCopy'
 import type { AgentDisplayStatus } from '@gugu/core/shared/types/chat'
 import { Check, Clock, Sparkles } from '@/lib/icons'
@@ -131,16 +132,19 @@ function agentCardOpenAction(session: AgentCard | null, owned: boolean, local: b
   return openable ? () => (onOpenTopic ? onOpenTopic() : openAgentCardSession(session, local === true)) : undefined
 }
 
+// One line a file: its type mark (a file card's), then its name cut at the end, whole on hover. A name cut short still
+// says what kind of file it is, and the lines read apart from the words above.
 function agentCardFiles(files: readonly LinkedFolderFile[], onOpenFile?: (file: ParsedAttachment) => void) {
   return files.length ? (
-    <span className="flex flex-col break-words text-[var(--font-caption)] text-[var(--muted-fg)]">
+    <span className="flex flex-col text-[var(--font-caption)] text-[var(--muted-fg)]">
       {files.map(file => {
         const mimeType = resolveFileMimeType({ name: file.name })
         const open = onOpenFile && (() => onOpenFile({ kind: attachmentKind({ fileName: file.name, mimeType }), fileName: file.name, mimeType, sizeBytes: 0, source: { kind: 'item', itemId: file.itemId } }))
+        const line = <><FileMark name={file.name} mime={mimeType} size={14} className="shrink-0" /><span className="min-w-0 truncate">{file.name}</span></>
         return open
-          ? <span key={file.itemId} role="link" tabIndex={0} data-testid="agent-card-file" className="cursor-pointer hover:underline"
-            onClick={event => { event.stopPropagation(); open() }} onKeyDown={event => { if (event.key === 'Enter') { event.stopPropagation(); open() } }}>{file.name}</span>
-          : <span key={file.itemId}>{file.name}</span>
+          ? <span key={file.itemId} role="link" tabIndex={0} data-testid="agent-card-file" title={file.name} className="flex min-w-0 cursor-pointer items-center gap-1 hover:underline"
+            onClick={event => { event.stopPropagation(); open() }} onKeyDown={event => { if (event.key === 'Enter') { event.stopPropagation(); open() } }}>{line}</span>
+          : <span key={file.itemId} title={file.name} className="flex min-w-0 items-center gap-1">{line}</span>
       })}
     </span>
   ) : null

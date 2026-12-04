@@ -12,7 +12,7 @@ import { InstalledAgents } from './InstalledAgents'
 import { InstalledConnectors } from './InstalledConnectors'
 import { FolderInstallations } from './FolderInstallations'
 import { InstalledSkills } from './InstalledSkills'
-import { InstalledItems, pageScroller, type InstalledGroupHead, type InventoryView } from './InstalledItems'
+import { InstalledItems, pageScroller, type InstalledItemsState, type InventoryView } from './InstalledItems'
 import type { InstalledItem, InstalledSection } from './installed-item'
 import type { AppsLocation } from '@renderer/features/apps/apps-location'
 import './installed-manager.css'
@@ -51,7 +51,7 @@ export const InstalledManager = observer(function InstalledManager({
     hostKind: device?.hostKind,
   } : null)
   const visibleChoices = selectedChoice ? choices : [...choices, machine]
-  const renderItems = (items: readonly InstalledItem[], state?: { loading?: boolean; error?: boolean; groupHeads?: ReadonlyMap<string, InstalledGroupHead> }) => (
+  const renderItems = (items: readonly InstalledItem[], state?: InstalledItemsState) => (
     <InstalledItems key={`${machine.id}:${section}`} items={items} {...state} offline={host.remote?.online === false}
       section={section} layout={layout} setLayout={setLayout}
       remoteLabel={deviceId ? machine.label : undefined} itemsRef={itemsRef} scroll={place.scroll} focusId={place.focusId}

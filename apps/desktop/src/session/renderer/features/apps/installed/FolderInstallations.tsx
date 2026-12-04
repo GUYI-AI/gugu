@@ -5,13 +5,12 @@ import { ChevronLeft, Plug } from '@/lib/icons'
 import { useReplica, useReplicas } from '@/lib/replica'
 import { keepLibraryHost, useLibraryHost } from '@renderer/features/library/library-host'
 import { SkillFileView, skillIcon, useAgentNames } from './InstalledSkills'
-import type { InstalledGroupHead } from './InstalledItems'
+import { basenameFromAnyPath } from '@shared/path-name'
+import type { InstalledGroupLabel, InstalledItemsState } from './InstalledItems'
 import { connectorTarget, type InstalledItem } from './installed-item'
 import { libraryProjects, projectMcp, projectSkills } from './use-skill-library'
 
-type Render = (items: readonly InstalledItem[], state?: {
-  loading?: boolean; error?: boolean; groupHeads?: ReadonlyMap<string, InstalledGroupHead>
-}) => ReactNode
+type Render = (items: readonly InstalledItem[], state?: InstalledItemsState) => ReactNode
 
 /** Each folder is read by its own device. Its files can be inspected alongside managed installs. */
 type Props = {
@@ -41,11 +40,16 @@ function DeviceFolderRows({ owners, hostKey, section, children, render }: Props 
   if (detail) return detail
 
   const folderItems = new Map<string, InstalledItem>()
+  // A folder's rows sit under its name (「Folder First」): a long path cut short would hide that very name. The path is
+  // its hover text, and the group's key, so two folders of one name stay apart.
+  const labels = new Map<string, InstalledGroupLabel>()
+  const label = (path: string) => labels.set(path, { text: t('installedManager.folderGroup', { name: basenameFromAnyPath(path) || path }), title: path })
   for (const [index, reading] of skills.entries()) {
     if (reading.state !== 'value') continue
     const owner = owners[index]!
     for (const { folder, items } of reading.value) for (const skill of items) {
       if (folderItems.has(skill.dir)) continue
+      label(folder.path)
       const meta = t('installedManager.skillFrom.project', { project: owner.name, names: names(skill.readers), root: skill.root })
       folderItems.set(skill.dir, { id: skill.dir, name: skill.name, group: folder.path, icon: skillIcon,
         version: t('installedManager.projectReaders', { names: names(skill.readers), root: skill.root }),
@@ -57,6 +61,7 @@ function DeviceFolderRows({ owners, hostKey, section, children, render }: Props 
     if (reading.state !== 'value') continue
     for (const { folder, items } of reading.value) for (const { server, readers } of items) {
       const id = JSON.stringify([folder.path, readers, server.name])
+      label(folder.path)
       const version = t('installedManager.folderReaders', { names: names(readers) })
       folderItems.set(id, { id, name: server.name, group: folder.path, version,
         icon: size => <span className="gg-installed-connector-icon" style={{ width: size, height: size }}><Plug size={Math.round(size * .55)} /></span>,
@@ -72,6 +77,7 @@ function DeviceFolderRows({ owners, hostKey, section, children, render }: Props 
   const readings = [...skills, ...connectors]
   return children((managed, state) => render([...managed, ...folderItems.values()], {
     ...state,
+    groupLabels: labels,
     loading: state?.loading || readings.some(reading => reading.state === 'unknown'),
     error: state?.error || readings.some(reading => reading.state === 'error'),
   }))
