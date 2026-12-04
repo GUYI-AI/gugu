@@ -7,7 +7,7 @@ import { Worker } from 'node:worker_threads';
 import { build } from 'esbuild';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createSessionRecordSource, createSessionTimeline, type SessionTimeline } from '@gugu/session-core/session-record';
-import { DISPLAY_HEAD_MAX_BYTES, DISPLAY_SEGMENT_BYTES, DISPLAY_SEGMENT_FORMAT } from '@gugu/session-core/session-record/display-contract';
+import { DISPLAY_HEAD_MAX_BYTES, DISPLAY_SEGMENT_BYTES, DISPLAY_SEGMENT_FORMAT, type DisplayTurn } from '@gugu/session-core/session-record/display-contract';
 import { TailReader } from '../../../../../../../packages/session-core/src/session-record/sources/tail-reader';
 import { openDisplayTimeline } from './display-timeline';
 import { prepareDisplayRepair, prepareSessionDisplay, type FoldRequest } from './fold';
@@ -72,6 +72,109 @@ async function stageCodexCrossFile() {
   const parent = staged.record.replace(nativeId, parentId);
   await writeFile(parent, prefix + codexRounds(3, 1, 'outside the fork'));
   return { ...staged, parent, cutoff };
+}
+
+/** Rounds where background commands and subagents finish 1 to 70 turns after they start, each answered by the agent. */
+function backgroundRounds(count: number, text: string): { body: string; agents: string[]; finished: string[] } {
+  const lines: string[] = [], agents: string[] = [], finished: string[] = [];
+  let parent: string | null = null;
+  const push = (line: Record<string, unknown>) => {
+    const uuid = `line-${lines.length}`;
+    lines.push(JSON.stringify({ ...line, uuid, parentUuid: parent, sessionId: nativeId, timestamp: new Date(lines.length * 1000).toISOString() }) + '\n');
+    parent = uuid;
+  };
+  const assistant = (content: unknown[], stop: string) =>
+    push({ type: 'assistant', message: { id: `message-${lines.length}`, role: 'assistant', content, stop_reason: stop } });
+  const user = (content: unknown, extra: Record<string, unknown> = {}) => push({ type: 'user', message: { role: 'user', content }, ...extra });
+  const distances = [1, 2, 19, 20, 21, 30, 70];
+  const due = new Map<number, Array<{ task: string; call: string }>>();
+  for (let round = 0; round < count; round++) {
+    for (const { task, call } of due.get(round) ?? []) {
+      finished.push(Number(call.slice('call-'.length)) % 3 === 1 ? `command-done:${call}` : `task-notification:${task}`);
+      user(`<task-notification><task-id>${task}</task-id><tool-use-id>${call}</tool-use-id><status>completed</status><result>done ${task}</result></task-notification>`);
+      assistant([{ type: 'text', text: `noted ${task}` }], 'end_turn');
+    }
+    user(`prompt ${round}`);
+    const call = `call-${round}`, task = `task-${round}`;
+    if (round % 3 === 1) {
+      assistant([{ type: 'tool_use', id: call, name: 'Bash', input: { command: 'sleep 60', run_in_background: true } }], 'tool_use');
+      user([{ type: 'tool_result', tool_use_id: call, content: 'started' }], { toolUseResult: { backgroundTaskId: task } });
+    } else if (round % 3 === 2) {
+      assistant([{ type: 'tool_use', id: call, name: 'Agent', input: { description: 'look', prompt: 'look', run_in_background: true } }], 'tool_use');
+      user([{ type: 'tool_result', tool_use_id: call, content: 'launched' }], { toolUseResult: { agentId: task, isAsync: true, status: 'async_launched' } });
+      agents.push(task);
+    }
+    if (round % 3) {
+      const at = round + distances[Math.floor(round / 3) % distances.length]!;
+      due.set(at, [...due.get(at) ?? [], { task, call }]);
+    }
+    assistant([{ type: 'text', text }], 'end_turn');
+  }
+  return { body: lines.join(''), agents, finished };
+}
+
+async function stageBackgroundRounds(count: number, text: string) {
+  const { body, agents, finished } = backgroundRounds(count, text);
+  const staged = await stage(body);
+  const folder = join(staged.root, 'native', nativeId, 'subagents');
+  await mkdir(folder, { recursive: true });
+  for (const agent of agents) {
+    const line = (uuid: string, parentUuid: string | null, message: object) => JSON.stringify({ type: uuid.endsWith('a') ? 'assistant' : 'user',
+      uuid, parentUuid, isSidechain: true, agentId: agent, sessionId: nativeId, timestamp: new Date(0).toISOString(), message }) + '\n';
+    await writeFile(join(folder, `agent-${agent}.jsonl`), line(`${agent}-u`, null, { role: 'user', content: 'look' })
+      + line(`${agent}-a`, `${agent}-u`, { id: `${agent}-m`, role: 'assistant', content: [{ type: 'text', text: 'looked' }], stop_reason: 'end_turn' }));
+  }
+  return { ...staged, finished };
+}
+
+/** Run a fold in a worker that stops for good after its first committed cursor short of the record's end, as a kill would. */
+async function interruptedFold(request: FoldRequest): Promise<number> {
+  const binding = createRequire(import.meta.url).resolve(resolve('apps/desktop/session-tooling/node-deps/node_modules/better-sqlite3'));
+  const built = await build({
+    stdin: { resolveDir: resolve('.'), loader: 'js', contents: `
+      const { parentPort, workerData } = require('node:worker_threads');
+      const { TailReader } = require('./packages/session-core/src/session-record/sources/tail-reader.ts');
+      const { openDisplayStore } = require('./apps/desktop/electron/session/main/core/session-timeline/display-store.ts');
+      const { prepareSessionDisplay } = require('./apps/desktop/electron/session/main/core/session-timeline/fold.ts');
+      const prefix = TailReader.prototype.readPrefix;
+      TailReader.prototype.readPrefix = function(end, sink, options) {
+        return prefix.call(this, end, async (...args) => {
+          await sink(...args);
+          const store = await openDisplayStore(workerData.request.userData, workerData.request.sessionId);
+          const head = await store.head();
+          await store.close();
+          if (head && head.resume && head.sourceBytes > 0 && head.sourceBytes < end) {
+            parentPort.postMessage(head.sourceBytes);
+            await new Promise(() => {});
+          }
+        }, options);
+      };
+      prepareSessionDisplay(workerData.request).catch(error => { setImmediate(() => { throw error; }); });
+    ` }, bundle: true, platform: 'node', format: 'cjs', write: false, metafile: true,
+    external: ['@parcel/watcher'],
+    plugins: [{ name: 'native-sqlite-test-binding', setup(builder) {
+      builder.onResolve({ filter: /^better-sqlite3$/ }, () => ({ path: binding, external: true }));
+    } }],
+  });
+  expect(Object.values(built.metafile!.outputs).flatMap(output => output.imports.map(entry => entry.path)))
+    .not.toContain('@parcel/watcher');
+  const worker = new Worker(built.outputFiles[0].text, { eval: true, execArgv: [], workerData: { request } });
+  try { return ((await once(worker, 'message')) as [number])[0]; }
+  finally { await worker.terminate(); }
+}
+
+async function storedTurns(root: string, sessionId: string) {
+  const store = await openDisplayStore(root, sessionId);
+  try {
+    const turns: Array<{ turn: DisplayTurn['turn']; agents: unknown }> = [];
+    for await (const rows of store.scan()) turns.push(...rows.map(row => ({ turn: row.turn, agents: (row.control as { agents: unknown }).agents })));
+    return turns;
+  } finally { await store.close(); }
+}
+
+/** Each finished row a fold shows: `command-done:<call>` for a background command, `task-notification:<agent>` for a subagent. */
+function finishedRows(turns: Awaited<ReturnType<typeof storedTurns>>): string[] {
+  return turns.flatMap(({ turn }) => turn.items.flatMap(item => /:tool:((?:command-done|task-notification):.+)$/.exec(item.id)?.[1] ?? []));
 }
 
 async function stageClaudeContinuation() {
@@ -530,6 +633,38 @@ describe('segmented session display processing', () => {
     expect(range.mock.calls.map(([end]) => end)).toEqual([Buffer.byteLength(old), Buffer.byteLength(fork)]);
     expect(range.mock.calls[0][2]?.startByteOffset).toBeGreaterThan(0);
   });
+
+  it('folds the same turns whether read whole, resumed after a kill, or one line at a time', async () => {
+    // Whole: 1 MB read blocks from the start.
+    const whole = await stageBackgroundRounds(240, 'x'.repeat(16_000));
+    await prepareSessionDisplay(whole.request);
+    // Resumed: stopped for good at its first committed cursor, then continued from there.
+    const resumed = await stageBackgroundRounds(240, 'x'.repeat(16_000));
+    const committed = await interruptedFold(resumed.request);
+    expect(committed).toBeGreaterThan(0);
+    expect(committed).toBeLessThan((await stat(resumed.record)).size);
+    const resume = vi.spyOn(TailReader.prototype, 'resumeFrom');
+    await prepareSessionDisplay(resumed.request);
+    expect(resume.mock.calls.some(([cursor]) => cursor.lineOffset === committed)).toBe(true);
+    // Line by line: every record line its own block, as a live tail reads it.
+    const tailed = await stageBackgroundRounds(240, 'x'.repeat(16_000));
+    const prefix = TailReader.prototype.readPrefix;
+    vi.spyOn(TailReader.prototype, 'readPrefix').mockImplementation(function (this: TailReader, end, sink, options) {
+      return prefix.call(this, end, async (lines, offsets) => {
+        for (let at = 0; at < lines.length; at++) await sink([lines[at]!], offsets && [offsets[at]!]);
+      }, options);
+    });
+    await prepareSessionDisplay(tailed.request);
+
+    const expected = await storedTurns(whole.root, whole.request.sessionId);
+    expect(expected.length).toBeGreaterThan(240);
+    // Every finish shows its row in each fold, whichever block its card was read in. Before, a finish whose card was in
+    // an earlier block lost its row: the resumed fold dropped rows the whole read kept (a background command's
+    // `turn:<seq>`, a subagent's `#agent-done` turn), and the whole read dropped rows the resumed fold kept.
+    expect(finishedRows(expected).sort()).toEqual([...whole.finished].sort());
+    expect(await storedTurns(resumed.root, resumed.request.sessionId)).toEqual(expected);
+    expect(await storedTurns(tailed.root, tailed.request.sessionId)).toEqual(expected);
+  }, 120_000);
 
   it('continues after an interrupted native read from the last committed block, without replaying its prefix', async () => {
     const { root, record, request } = await stage(rounds(0, 90, 'x'.repeat(400_000)));

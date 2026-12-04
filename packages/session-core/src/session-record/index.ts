@@ -17,6 +17,7 @@ export {
   eventOwnerIds,
   projectLateToolImages,
   TIMELINE_ARCHIVE_VERSION,
+  type DisplayStoredEvent,
   type SessionTimelineDeps,
   type TimelineArchive,
 } from './timeline';

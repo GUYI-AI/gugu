@@ -564,6 +564,8 @@ export interface SessionTimeline {
   publishDisplayRevision?(row: import('./display-contract').DisplayTurn): void;
   publishDisplayJournal?(rows: readonly import('./display-contract').DisplayTurn[] | null, reset: boolean): void;
   ownsDisplayEvent?(event: import('../acp/reducer/normalized-event').NormalizedEvent): boolean;
+  /** Whether the parser still holds the turn a display row of this id came from. */
+  holdsDisplayTurn?(id: string): boolean;
   readonly epoch: string;
   getCursor(): RecordCursor;
   getRecordLineage?(): readonly RecordLineageNode[] | null;

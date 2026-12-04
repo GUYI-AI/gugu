@@ -4,10 +4,10 @@ import { join } from 'node:path';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import {
   createSessionRecordSource, createSessionTimeline, eventOwnerIds, projectLateToolImages,
-  type HostPromptReceipts, type RecordEntry, type SessionRecordResume, type SessionRecordSource, type SessionTimeline, type SessionTimelineDeps,
+  type DisplayStoredEvent, type HostPromptReceipts, type RecordEntry, type SessionRecordResume, type SessionRecordSource, type SessionTimeline, type SessionTimelineDeps,
 } from '@gugu/session-core/session-record';
-import { AcpTranscriptParser } from '@gugu/session-core/acp/transcript-parser';
 import type { DisplayTurnControl } from '@gugu/session-core/session-record/display-state';
+import type { TranscriptTurn } from '@gugu/session-core/acp/client';
 import {
   DISPLAY_INDEX_BATCH_KEYS, DISPLAY_SEGMENT_BYTES, type DisplayHead, type DisplayRestartPoint, type DisplaySegmentWrite,
   type DisplaySourceIdentity, type DisplayStore, type DisplayTailState, type DisplayTurn,
@@ -113,9 +113,10 @@ class DisplayWriter {
 
   hasJoinedNativeTurns(): boolean { return this.state?.joinedNativeTurns === true; }
 
-  async beforeEntries(timeline: SessionTimeline, entries: RecordEntry[]): Promise<RecordEntry[]> {
+  /** Entries in record order; an event of a turn the parser no longer holds carries that stored turn (`DisplayStoredEvent`). */
+  async beforeEntries(timeline: SessionTimeline, entries: RecordEntry[]): Promise<Array<RecordEntry | DisplayStoredEvent>> {
     await this.resetting;
-    const ready: RecordEntry[] = [];
+    const ready: Array<RecordEntry | DisplayStoredEvent> = [];
     const index = this.store.index;
     for (let at = 0; at < entries.length;) {
       const batch = entries.slice(at, at + DISPLAY_INDEX_BATCH_KEYS).map(entry => {
@@ -129,7 +130,7 @@ class DisplayWriter {
         if (!event) { ready.push(entry); continue; }
         if (seen.has(entry.key)) continue;
         const id = ownerKeys.map(key => owners.get(key)).find(Boolean);
-        if (!id) { ready.push(entry); continue; }
+        if (!id || timeline.holdsDisplayTurn?.(id)) { ready.push(entry); continue; }
         let row = this.current.get(id);
         const generation = this.head?.generation;
         if (!row) {
@@ -144,7 +145,9 @@ class DisplayWriter {
           }
         }
         if (!row) throw new Error('A historical event owner is missing from its display segment');
-        this.reviseHistoricalTurn(timeline, entry, event, row);
+        const stored = row;
+        ready.push({ entry, row: () => this.current.get(id) ?? stored,
+          revised: (turn, control) => this.reviseStoredTurn(timeline, entry, this.current.get(id) ?? stored, turn, control) });
         seen.add(entry.key);
         // An inline repair can republish during the await. Requery only the unprocessed entries.
         if (this.head?.generation !== generation) break;
@@ -153,19 +156,8 @@ class DisplayWriter {
     return ready;
   }
 
-  private reviseHistoricalTurn(timeline: SessionTimeline, entry: RecordEntry, event: NonNullable<RecordEntry['event']>, row: DisplayTurn): void {
-    const id = row.turn.id;
-    const parser = new AcpTranscriptParser({ sessionId: this.request.sessionId, turnIndexBase: row.turn.seq });
-    const control = row.control as DisplayTurnControl;
-    const data = this.state.data as { parser: Parameters<AcpTranscriptParser['restoreState']>[0] };
-    parser.restoreState({ ...data.parser, ...control, transcript: { committed: [row.turn], active: null } });
-    parser.pushRecordEvent(event, entry.at ?? Date.now(), null, { key: entry.turn ?? entry.key, opens: false });
-    const state = parser.snapshotState();
-    const updated = state.transcript.committed.find(turn => turn.id === id) ?? state.transcript.active;
-    if (!updated || updated.id !== id) throw new Error('A historical event changed its owning turn');
-    const revised = projectLateToolImages({
-      ...row, turn: updated, control: { agents: state.agents, plan: state.plan, active: false },
-    }, entry);
+  private reviseStoredTurn(timeline: SessionTimeline, entry: RecordEntry, row: DisplayTurn, turn: TranscriptTurn, control: DisplayTurnControl): void {
+    const revised = projectLateToolImages({ ...row, turn, control }, entry);
     this.keep(revised);
     this.store.index.set('seenEntries', entry.key, '1');
     timeline.publishDisplayRevision?.(this.hostPrompts ? displayTurnWithReceipts(revised, this.hostPrompts) : revised);
