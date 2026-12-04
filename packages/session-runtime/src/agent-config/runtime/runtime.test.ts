@@ -1189,6 +1189,21 @@ describe('subscription connection isolation', () => {
     await runtime.dispose();
   });
 
+  it('logs every usage read: which account, how many windows, or why none', async () => {
+    const info = vi.fn();
+    const readUsage = vi.fn<() => Promise<SubscriptionUsageReading>>()
+      .mockResolvedValueOnce({ kind: 'windows', readAt: 1, windows: [{ usedPercent: 42, windowMinutes: 300 }, { usedPercent: 10, windowMinutes: 10_080 }] })
+      .mockResolvedValueOnce({ kind: 'unavailable', reason: 'error', message: 'agy gave no usage windows', readAt: 2 });
+    const { runtime } = makeRuntime({ subscriptionUsage: readUsage, logger: { ...noopLogger, info } });
+    try {
+      await runtime.readSubscriptionUsage('claude', personal, true);
+      await runtime.readSubscriptionUsage('claude', work, true);
+      expect(info).toHaveBeenCalledWith('AgentConfigRuntime: subscription usage read', { providerId: 'claude', connectionId: 'personal', windows: 2 });
+      expect(info).toHaveBeenCalledWith('AgentConfigRuntime: subscription usage read',
+        { providerId: 'claude', connectionId: 'work', windows: 0, reason: 'error', message: 'agy gave no usage windows' });
+    } finally { await runtime.dispose(); }
+  });
+
   it('never reuses another account’s on-demand quota and never polls on a normal read', async () => {
     const readUsage = vi.fn(async (): Promise<SubscriptionUsageReading> => ({ kind: 'windows', readAt: 1, windows: [{ usedPercent: 42, windowMinutes: 300 }] }));
     const { runtime } = makeRuntime({ subscriptionUsage: readUsage });
