@@ -141,6 +141,12 @@ export type ChatCommands = {
   resolveAttachment?: (attachment: { id: string; name: string }) => Promise<string | null>;
 
   /**
+   * Where a published video (its file link) is read in ranges, for its first frame as the cover of its output tile.
+   * The tile releases it when it is no longer drawn. Null: no such address (the tile shows no cover).
+   */
+  resolveVideo?: (href: string) => Promise<{ url: string; release: () => void } | null>;
+
+  /**
    * Called when the user clicks the stop button on the current user message
    * while the agent is generating.
    *

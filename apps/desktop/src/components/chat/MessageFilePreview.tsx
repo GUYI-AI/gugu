@@ -11,7 +11,7 @@ import { isMpegTsVideo, type ParsedAttachment } from '@gugu/core/shared/ui/attac
 import { useTranslation } from 'react-i18next'
 import type { TFunction } from 'i18next'
 import { downloadBlob } from '../../lib/download'
-import { attachmentBytes, attachmentPreview, downloadAttachment, localAttachmentUrl, openAttachmentInSystemApp, sourceKeyOf } from '../../lib/attachmentBytes'
+import { attachmentBytes, downloadAttachment, openAttachmentInSystemApp, sourceKeyOf, videoAddress } from '../../lib/attachmentBytes'
 import { sentFileCopy } from '../../lib/sentFileCopies'
 import { FileReadRevokedError, MissingFileObjectError, isFileIntegrityError, isFileReadRefusal, type FileMetadata, type FileProgress } from '@gugu/core/shared/fileResolver'
 import { rendererLogger } from '../../lib/log'
@@ -125,22 +125,8 @@ async function readPreview(file: PreviewFile | HostedPreviewFile, kind: Document
   // A video whose bytes are on this machine (held, sent from here, or kept from an earlier open) plays from their address;
   // one only in the object store, from its signed link. One kept on another machine is read whole, with its progress.
   if (kind === 'video' && file.source.kind !== 'hosted' && !file.document && !sentFileCopy(file.source)) {
-    const preview = await attachmentPreview(file.source)
-    if (preview.status !== 'ready') throw new Error(preview.status)
-    const here = await localAttachmentUrl(preview.revision.sha256, preview.revision.content_type).catch(async (error: unknown) => { await preview.dispose(); throw error })
-    if (here) {
-      await preview.dispose()
-      return { content: null, videoUrl: here.url, expiresAt: Infinity, release: here.release }
-    }
-    if (preview.revision.source === 'managed-object') {
-      const renew = async () => {
-        const content = await preview.content()
-        if (content instanceof Blob) throw new Error('Expected a video link')
-        return { videoUrl: content.url, expiresAt: content.expiresAt }
-      }
-      try { return { content: null, ...await renew(), renew, release: preview.dispose } } catch (error) { await preview.dispose(); throw error }
-    }
-    await preview.dispose()
+    const address = await videoAddress(file.source)
+    if (address) return { content: null, ...address }
   }
   const { blob, acknowledged, updatedAt } = await previewBytes(file, { shown: true, progress })
   if (kind === 'image' || kind === 'video') {
