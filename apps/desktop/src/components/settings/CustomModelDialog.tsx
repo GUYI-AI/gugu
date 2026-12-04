@@ -302,6 +302,11 @@ function connectionAddress(connection: CustomModelConnection | undefined, endpoi
   return connection && endpoints === connection.endpoints ? customModelApiUrl(connection) : endpoints[0]?.baseUrl ?? '';
 }
 
+function modelDialogLayout(group: CustomModelDialogProps['group'], connection: CustomModelConnection | undefined) {
+  const addingPlan = group === 'coding-plan' && !connection;
+  return { addingPlan, dialogClass: addingPlan ? 'gg-model-dialog gg-plan-dialog sm:max-w-[476px]' : 'gg-model-dialog sm:max-w-[640px]' };
+}
+
 export function CustomModelDialog({ machine, connection, modelId, group = providerPresets.find(preset => preset.id === connection?.preset)?.group ?? 'custom',
   initialAccount, initialRoute, manageCatalog = false, onClose, onSaved, importProgress }: CustomModelDialogProps) {
   const { translate, locale } = useSessionMessages();
@@ -325,7 +330,8 @@ export function CustomModelDialog({ machine, connection, modelId, group = provid
   const [test, setTest] = useState<ConnectionTest>({ kind: 'idle' });
   const [tested, setTested] = useState<TestedModelList | null>(null);
   const [busy, setBusy] = useState(false);
-  const [accountCreating, setAccountCreating] = useState(false);
+  const authorizationQueue = useRef(Promise.resolve());
+  const { addingPlan, dialogClass } = modelDialogLayout(group, connection);
   const connectionSource = useModelConnectionSource({ endpoints, translate, preset, typedKey, connection, catalog, modelName, rawAddress, machine });
   const { normalized, addressProblem, address, keySource, source, list, listFrom, confirmationRequired } = connectionSource;
   const keyProblem = connectionKeyProblem(list, connection, typedKey, preset, translate);
@@ -624,8 +630,8 @@ export function CustomModelDialog({ machine, connection, modelId, group = provid
     const label = translate(group === 'coding-plan' ? 'customModels.plan' : 'customModels.provider');
     const docs = account?.docs ?? preset?.docsUrl;
     return <div className="gg-model-field">
-      <span className="gg-model-field-label flex items-center justify-between">{label}{docs !== undefined && <Button type="button" size="sm" variant="link" className="gg-model-provider-link" onClick={() => openExternalLinkInBrowser(docs)}>{translate(account ? 'customModels.purchasePlan' : 'customModels.docs')} ↗</Button>}</span>
-      <Combobox value={presetId} disabled={accountCreating || busy} items={[{ label: null, items: providerIds }]}
+      <span className="gg-model-field-label flex items-center justify-between">{label}{docs !== undefined && <Button type="button" size="sm" variant="link" className="gg-model-provider-link" onClick={() => openExternalLinkInBrowser(docs)}>{translate(addingPlan ? 'customModels.purchasePlan' : 'customModels.docs')} ↗</Button>}</span>
+      <Combobox value={presetId} disabled={busy} items={[{ label: null, items: providerIds }]}
         itemToStringLabel={labelOf} onValueChange={id => { if (id && id !== presetId) chooseProvider(id); }}>
         <ComboboxTrigger data-testid="custom-model-provider" aria-label={label}
           className="gg-model-select-trigger flex w-full items-center justify-between rounded-md border border-border-1 bg-transparent text-left text-sm hover:border-border-2">
@@ -645,7 +651,7 @@ export function CustomModelDialog({ machine, connection, modelId, group = provid
     </div>;
   }
   function renderModelAccount(agentId: (typeof ACCOUNT_PRESETS)[number]['agent']) {
-    return accountAgent ? <SubscriptionConnections key={agentId} agent={accountAgent} machine={machine} modelAccount={{ onClose, onBusyChange: setAccountCreating }} /> : agentsReading.state === 'error' && agentsReading.error ? <SettingsNote tone="danger" role="alert">{errorText(agentsReading.error)} <Button size="sm" variant="outline" onClick={retryOf(agentsReading)}>{translate('common.retry')}</Button></SettingsNote> : agentsReading.state === 'value' && agentsReading.value ? <SettingsNote tone="danger">{translate('customModels.accountUnavailable')}</SettingsNote> : <Unknown className="h-9 w-full" />;
+    return accountAgent ? <SubscriptionConnections key={agentId} agent={accountAgent} machine={machine} modelAccount={{ onClose, queue: authorizationQueue }} /> : agentsReading.state === 'error' && agentsReading.error ? <SettingsNote tone="danger" role="alert">{errorText(agentsReading.error)} <Button size="sm" variant="outline" onClick={retryOf(agentsReading)}>{translate('common.retry')}</Button></SettingsNote> : agentsReading.state === 'value' && agentsReading.value ? <SettingsNote tone="danger">{translate('customModels.accountUnavailable')}</SettingsNote> : <Unknown className="h-9 w-full" />;
   }
   function renderModelKey() {
     return <div className="gg-model-field">
@@ -759,8 +765,8 @@ export function CustomModelDialog({ machine, connection, modelId, group = provid
       </div>}
     </form>;
   }
-  return <Dialog open onOpenChange={(open) => { if (!open && !busy && !accountCreating) onClose(); }}>
-    <DialogContent className="gg-model-dialog sm:max-w-[640px]" data-testid="custom-model-dialog"
+  return <Dialog open onOpenChange={(open) => { if (!open && !busy) onClose(); }}>
+    <DialogContent className={dialogClass} data-testid="custom-model-dialog"
       initialFocus={initialFocus}>
       <DialogHeader><DialogTitle>{connection?.pendingImport ? translate('customModels.importTitle') : title}</DialogTitle></DialogHeader>
       <DialogContentArea className="gg-model-dialog-body">

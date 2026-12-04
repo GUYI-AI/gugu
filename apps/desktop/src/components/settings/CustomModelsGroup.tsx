@@ -120,13 +120,14 @@ const CustomModels = observer(function CustomModels({ machine, addRequested, onA
         </div>}
       />;
       return <SettingsGroup key={group} data-testid={testId} title={<span className="gg-model-card-heading">
-      {translate(title)}
+      <span>{translate(title)}{group === 'coding-plan' && <span className="gg-plan-group-description">{translate('customModels.subscriptionDescription')}</span>}</span>
       <span className="flex items-center gap-2">
         {group === 'coding-plan' && <Button size="icon" variant="ghost" className="gg-model-icon-button" aria-label={translate('subscriptions.refresh')} title={translate('subscriptions.refresh')}
           data-testid="coding-plan-refresh" disabled={refreshing} onClick={() => void refreshPlans()}>{refreshing ? <LoadingIndicator size="inline" /> : <RefreshCw className="size-4" />}</Button>}
-        <Button size="icon" variant="ghost" className="gg-model-icon-button" aria-label={translate(add)} title={translate(add)}
+        <Button size={group === 'coding-plan' ? 'sm' : 'icon'} variant={group === 'coding-plan' ? 'outline' : 'ghost'}
+          className={group === 'coding-plan' ? undefined : 'gg-model-icon-button'} aria-label={translate(add)} title={translate(add)}
           onClick={() => setEditing({ group: group === 'coding-plan' ? group : 'api' })} data-testid={addId}>
-          <Plus aria-hidden="true" className="size-4" />
+          {group === 'coding-plan' ? translate(add) : <Plus aria-hidden="true" className="size-4" />}
         </Button>
       </span>
     </span>} footer={feedback?.group === group ? <SettingsNote role="status">{feedback.text}</SettingsNote> : undefined}>

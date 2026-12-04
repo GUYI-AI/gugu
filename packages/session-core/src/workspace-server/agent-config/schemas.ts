@@ -280,6 +280,7 @@ export const startLoginCommandSchema = z.object({
   methodId: z.string(),
   /** #6264 从别的电脑发起(浏览器不在这台机器上):跑这家声明的 `headlessArgs`。 */
   headless: z.boolean().optional(),
+  manualBrowser: z.boolean().optional(),
   ...authProgramField,
 });
 
