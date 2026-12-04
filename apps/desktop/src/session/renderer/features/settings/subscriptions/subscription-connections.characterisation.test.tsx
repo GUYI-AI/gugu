@@ -144,13 +144,20 @@ it('opens a requested sign-in with the selected connection exactly once', async 
 
 it('keeps an expired saved account unselectable and available for re-login', async () => {
   host.addAccount = true;
+  const attempt = { id: 'sign-in-attempt', kind: 'account', name: 'Saved', current: false } satisfies HarnessConnection;
+  host.createConnection.mockResolvedValue({ success: true, data: attempt });
   await render({ open: true });
   const option = node.querySelector('[data-testid="connection-expired"]')!;
   expect(option.querySelector<HTMLButtonElement>('[data-testid="connection-use-expired"]')?.disabled).toBe(true);
   expect(option.textContent).toContain('subscriptions.connections.expired');
   const signIn = [...option.querySelectorAll('button')].find(button => button.textContent === 'subscriptions.connections.signInAgain')!;
-  await act(async () => signIn.click());
-  expect(host.signIn).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ connectionId: 'expired' }));
+  await act(async () => {
+    signIn.click();
+    await vi.waitFor(() => expect(host.signIn).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ connectionId: attempt.id })));
+  });
+  expect(host.createConnection).toHaveBeenCalledExactlyOnceWith({
+    providerId: agent.id, kind: 'account', reauthenticateConnectionId: expired.id,
+  });
 });
 
 it('opens the form directly from a request for an empty provider with a supported connection method', async () => {

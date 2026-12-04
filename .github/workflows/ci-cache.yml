@@ -26,6 +26,8 @@ jobs:
         uses: ./.github/actions/setup-community
         with:
           save-cache: 'true'
+          electron: 'false'
+          native-pnpm: 'true'
       - if: github.event_name == 'push' && github.ref == 'refs/heads/dev'
         uses: actions/cache@v4
         with:
@@ -58,6 +60,9 @@ jobs:
       - uses: actions/checkout@v4
       - id: setup
         uses: ./.github/actions/setup-community
+        with:
+          # Keep the full dependency and Electron archives warm for unit and packaging jobs.
+          save-cache: ${{ matrix.shard == 1 && 'true' || 'false' }}
       - name: Set up real ripgrep for native file-boundary regressions
         uses: ./.github/actions/setup-linux-tools
         with:

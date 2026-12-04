@@ -95,4 +95,4 @@ it('a frozen refresh call stays the one refresh in flight and its session is ado
   expect(refreshPosts).toBeLessThanOrEqual(2)
   // The session adopted is the last one the server issued, right when the call lands; no later retry is needed.
   expect(coordinator.getSnapshot()).toMatchObject({ status: 'authenticated', session: { refresh_token: `refresh-${refreshPosts + 1}` } })
-}, 30_000)
+})

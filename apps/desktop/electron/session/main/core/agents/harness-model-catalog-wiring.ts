@@ -110,11 +110,12 @@ export function wireHarnessModelCatalog(): void {
  */
 async function resolveHarnessSpawnIdentity(
   pluginId: string,
-  leg: SessionpageLeg
+  leg: SessionpageLeg,
+  connectionId?: string
 ): Promise<string | null> {
   try {
     const { resolveLocalAcpSpawnContext } = await import('../acp/transport/local-acp-process-host');
-    const { cli, agentEnv, runContext } = await resolveLocalAcpSpawnContext(pluginId);
+    const { cli, agentEnv, runContext } = await resolveLocalAcpSpawnContext(pluginId, connectionId);
     // 键序不是语义:随手一个顺序变化不该被算成「换了一份东西」。
     const env = Object.entries({ ...agentEnv, ...legConfigRootEnv(pluginId, leg) })
       .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
@@ -150,7 +151,8 @@ export async function resolveHarnessModelCatalogSpawn(
   leg: SessionpageLeg,
   cwd: string,
   /** 第二遍探测的占位平台载荷(codex 那族的信封);第一遍没有。 */
-  probePlatform?: AcpPlatformInjection
+  probePlatform?: AcpPlatformInjection,
+  connectionId?: string
 ): Promise<AcpSpawnSpec | 'not-found' | null> {
   let plugin: ReturnType<typeof getPlugin>;
   try {
@@ -162,8 +164,11 @@ export async function resolveHarnessModelCatalogSpawn(
   if (plugin.capabilities.acp.kind !== 'supported' || !acp) return null;
 
   const { resolveLocalAcpSpawnContext } = await import('../acp/transport/local-acp-process-host');
-  const { cli, agentEnv, runContext, harnessVersion } = await resolveLocalAcpSpawnContext(pluginId);
-  if (pluginId === 'codex') await scrubCodexProbeTrustOnce(agentEnv);
+  const { cli, agentEnv, runContext, harnessVersion } = await resolveLocalAcpSpawnContext(pluginId, connectionId);
+  if (pluginId === 'codex') {
+    log.info({ connectionId: runContext.connectionId }, 'Codex model catalog account');
+    if (!connectionId) await scrubCodexProbeTrustOnce(agentEnv);
+  }
   const spawn = acp.buildSpawn({
     cwd,
     programs: runContext.programs,
@@ -194,11 +199,11 @@ export async function resolveHarnessModelCatalogSpawn(
       providerEnv: spawn.env,
       hostInjections: [legConfigRootEnv(pluginId, leg)],
     }),
-    ...catalogModelSignals(acp, pluginId),
+    ...catalogModelSignals(acp, pluginId, connectionId),
   };
 }
 
-function catalogModelSignals(acp: IAcpBehavior, pluginId: string): Pick<
+function catalogModelSignals(acp: IAcpBehavior, pluginId: string, connectionId?: string): Pick<
   AcpSpawnSpec,
   'sessionMeta' | 'modelsInConfigUpdate' | 'modelSource' | 'authenticateWhenAdvertised' | 'readSignIn'
 > {
@@ -207,13 +212,13 @@ function catalogModelSignals(acp: IAcpBehavior, pluginId: string): Pick<
     ...(acp.catalogModelsInConfigUpdate ? { modelsInConfigUpdate: true } : {}),
     ...(acp.catalogModelSource ? { modelSource: acp.catalogModelSource } : {}),
     ...(acp.authenticateWhenAdvertised ? { authenticateWhenAdvertised: acp.authenticateWhenAdvertised } : {}),
-    ...(acp.catalogNeedsSignIn ? { readSignIn: () => readSignIn(pluginId) } : {}),
+    ...(acp.catalogNeedsSignIn ? { readSignIn: () => readSignIn(pluginId, connectionId) } : {}),
   };
 }
 
-async function readSignIn(pluginId: string) {
+async function readSignIn(pluginId: string, connectionId?: string) {
   const { readAgentAuthStatus } = await import('@main/core/agent-config/runtime-process/host');
-  return readAgentAuthStatus(pluginId).catch((error: unknown) => {
+  return readAgentAuthStatus(pluginId, connectionId).catch((error: unknown) => {
     log.warn({ pluginId, error: String(error) }, 'model catalog: sign-in reading failed');
     return null;
   });

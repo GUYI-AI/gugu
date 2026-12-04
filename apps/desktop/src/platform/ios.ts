@@ -46,7 +46,7 @@ export const iosPlatform: AppPlatform = {
     return result.visibleAlertsAllowed ? 'granted' : 'blocked'
   },
   async openSystemPermissionSettings(permission) {
-    if (permission !== 'notifications') return false
+    if (permission !== 'notifications' && permission !== 'microphone') return false
     return (await NativeSettings.openIOS({ option: IOSSettings.App })).status
   },
   async showNotification(payload) {

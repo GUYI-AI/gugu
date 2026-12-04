@@ -1,7 +1,7 @@
 import { connectDeliveredMessagePresentation, openTranscriptImage, resolveDeliveredAttachment } from './delivered-message-presentation';
 import { rendererLogger } from '@/lib/log';
 import { nativeChatAppearance } from './native-chat-appearance.css';
-import { ChatComposer } from '@gugu/session-ui/react/components';
+import { VoiceChatComposer as ChatComposer } from '@/components/chat/VoiceChatComposer';
 import { useEffect, useMemo, useRef, useState, type ComponentProps, type ReactNode, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import { ChatTranscript, type ChatTranscriptProps } from './chat-transcript';

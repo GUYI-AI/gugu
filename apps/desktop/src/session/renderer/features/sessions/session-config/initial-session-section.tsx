@@ -1,3 +1,4 @@
+import { VoiceChatComposer as ChatComposer } from '@/components/chat/VoiceChatComposer';
 import { AgentCardGroupHint } from '@/components/chat/AgentCardGroupHint';
 import { registerComposerModelCommand } from '@renderer/lib/commands/composer-model-command';
 import { resolveInitialEffort } from '@shared/core/agents/create-efforts';
@@ -30,7 +31,6 @@ import type { AgentProviderId } from '@gugu/session-plugins/agents';
 import { nativeComposerAppearance } from '@renderer/lib/chat/native-chat-appearance.css';
 import {
   AttachmentViewerDialog,
-  ChatComposer,
   readAttachmentPreviewText,
 } from '@gugu/session-ui/react/components';
 import type {

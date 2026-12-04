@@ -328,11 +328,34 @@ export function SubscriptionConnections({
         }
       }
     )
+  const reauthenticateCodex = useMutation({
+    mutationFn: async (connectionId: string) => {
+      const client = await getAgentConfigRuntimeClient(machine)
+      const result = await client.createConnection({ providerId: agent.id, kind: 'account', reauthenticateConnectionId: connectionId })
+      if (!result.success) throw new ConnectionActionError(result.error)
+      return result.data.id
+    },
+  })
   const signIn = (connectionId: string, fresh = false, adoptWhenSignedIn = false) => {
     if (!method || !canSignIn) return
+    if (agent.id === 'codex' && !fresh && connectionId !== 'native') {
+      reauthenticateCodex.mutate(connectionId, {
+        onSuccess: (attempt) => signIn(attempt, true),
+        onError: (error) => onError?.({ tone: 'error', text: errorText(error) }),
+      })
+      return
+    }
     setOpen(false)
-    const finished = () =>
-      adoptWhenSignedIn ? adopt(connectionId) : action.mutate({ kind: 'refresh', id: connectionId })
+    const codexDraft = agent.id === 'codex' && fresh
+    const finished = () => {
+      if (adoptWhenSignedIn && !codexDraft) adopt(connectionId)
+      else action.mutate({ kind: 'refresh', id: connectionId }, {
+        onSuccess: () => {
+          if (codexDraft && adoptWhenSignedIn) adopt(connectionId)
+          else if (agent.id === 'codex') void forceRefreshHarnessModelCatalog(agent.id, 'acp', machine)
+        },
+      })
+    }
     showSignIn({
       providerId: agent.id,
       providerName: agent.name,
@@ -349,7 +372,14 @@ export function SubscriptionConnections({
           }
         : {}),
       onSuccess: finished,
-      onClose: fresh ? () => void dropIfUnsigned(connectionId) : () => action.mutate({ kind: 'refresh', id: connectionId })
+      onClose: codexDraft ? () => {
+        void getAgentConfigRuntimeClient(machine).then(async client => {
+          const result = await client.cancelLogin({ providerId: agent.id, connectionId, ...(signInProgram ? { program: signInProgram } : {}) })
+          const status = result.success && await client.refreshAuthStatus({ providerId: agent.id, connectionId })
+          if (!status || !status.success || status.data.kind !== 'authenticated') setModelAccountId(current => current === connectionId ? undefined : current)
+          refresh()
+        }).catch(error => rendererLogger('settings/subscriptions').warn({ error, providerId: agent.id }, 'Codex sign-in cleanup failed'))
+      } : fresh ? () => void dropIfUnsigned(connectionId) : () => action.mutate({ kind: 'refresh', id: connectionId })
     })
   }
   /** 「添加连接 → 账号」在只能登 CLI 自己那一份的家:就是从前那颗「登录」做的事,同一个登录窗口。 */

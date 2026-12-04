@@ -31,4 +31,4 @@ it('preserves phone runtime identity, delivery, permissions, confirmation and re
     expect(stdout).toMatch(/(?:# fail 0|ℹ fail 0)/)
     expect(stdout).toMatch(/(?:# tests [1-9]\d*|ℹ tests [1-9]\d*)/)
   } finally { await rm(out, { recursive: true, force: true }) }
-}, 120_000)
+})

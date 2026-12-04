@@ -89,7 +89,7 @@ describe('ESLint syntax ratchets', () => {
     expect(readFileSync(parses, 'utf8')).toBe('..')
     expect(lint()).toEqual({ status: 0, output: '' })
     expect(readFileSync(parses, 'utf8')).toBe('..')
-  }, 20_000)
+  })
 
   test('warns when a count decreases and lets prune record the reduction', () => {
     write(testFile, 'type First = any; type Second = any')
@@ -107,7 +107,7 @@ describe('ESLint syntax ratchets', () => {
       { rule: 'explicit-any', file: testFile, count: 1 },
     ])
     expect(lint()).toEqual({ status: 0, output: '' })
-  }, 20_000)
+  })
 
   test('accepts an unchanged count silently', () => {
     write(testFile, 'type First = any')
@@ -129,7 +129,7 @@ describe('ESLint syntax ratchets', () => {
       expect(added.status).toBe(1)
       expect(added.output).toContain(`${testFile}: explicit-any 1 -> 2`)
     }
-  }, 20_000)
+  })
 
   test('carries debt across a Git rename and prunes it to the new path', () => {
     commitBaseline()
@@ -140,7 +140,7 @@ describe('ESLint syntax ratchets', () => {
       { rule: 'explicit-any', file: movedFile, count: 1 },
     ])
     expect(lint('check', 'HEAD')).toEqual({ status: 0, output: '' })
-  }, 20_000)
+  })
 
   test('rejects debt in a copied file when the original remains', () => {
     commitBaseline()
@@ -149,7 +149,7 @@ describe('ESLint syntax ratchets', () => {
     const result = lint('check', 'HEAD')
     expect(result.status).toBe(1)
     expect(result.output).toContain(`${movedFile}: explicit-any 0 -> 1`)
-  }, 20_000)
+  })
 
   test('rejects a new rule hit in a renamed file', () => {
     commitBaseline()
@@ -158,7 +158,7 @@ describe('ESLint syntax ratchets', () => {
     const result = lint('check', 'HEAD')
     expect(result.status).toBe(1)
     expect(result.output).toContain(`${movedFile}: cast-any 0 -> 1`)
-  }, 20_000)
+  })
 
   test('rejects increased debt after a rename even if the candidate baseline is edited', () => {
     commitBaseline()
@@ -173,7 +173,7 @@ describe('ESLint syntax ratchets', () => {
     expect(raised.status).toBe(2)
     expect(raised.output).toContain('The baseline can only shrink')
     expect(raised.output).toContain(`${movedFile}: explicit-any 1 -> 2`)
-  }, 20_000)
+  })
 
   test('blocks renderer value imports and feed config directly', () => {
     write(rendererFile, 'export {}')

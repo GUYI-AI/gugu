@@ -962,7 +962,7 @@ export default {
       "batteryOptimizationPurpose": "用于在切换到其他应用后继续及时通知；点击将咕咕移出系统电池优化名单",
       "camera": "相机",
       "microphone": "麦克风",
-      "microphonePurpose": "发语音消息",
+      "microphonePurpose": "语音输入和录制语音",
       "cameraPurpose": "用于扫码添加好友、加入群聊",
       "fileAccess": "文件与文件夹访问",
       "fileAccessPurpose": "用于打开电脑上的项目目录",

@@ -1,0 +1,89 @@
+import { createRoot } from 'react-dom/client';
+import { flushSync } from 'react-dom';
+import { expect, it, vi } from 'vitest';
+import { page } from 'vitest/browser';
+import { ChatComposer } from '@gugu/session-ui/react/components';
+import { ThemeProvider } from '@gugu/session-ui/react/primitives';
+import { customModelOptionId, subscriptionModelOptionId, type CustomModelConnection } from '@gugu/session-core/models/custom-model';
+import { harnessCatalogToOptions } from '@renderer/features/sessions/session-config/harness-model-field';
+import { assembleComposerModelOptions } from '@renderer/features/sessions/session-config/use-composer-model-options';
+import { SessionLocalizationProvider } from '@renderer/localization/localization-provider';
+import '@gugu/session-ui/styles/global';
+import '@gugu/session-ui/theme/theme.css';
+import '@gugu/session-ui/theme/semantic.css';
+import '@gugu/session-ui/styles/base.css';
+import '@/styles/tokens.css';
+import '@renderer/index.css';
+
+const FIRST = 'personal';
+const SECOND = 'work';
+const MODEL = 'gpt-6-luna';
+const API: CustomModelConnection = {
+  id: '389b8709-e2a3-4c0a-a57d-880d35a53126',
+  name: 'Gateway',
+  keySaved: true,
+  preset: null,
+  credentialRef: 'fixture',
+  managedNativeHarnesses: ['codex'],
+  endpoints: [{ protocol: 'openai-responses', baseUrl: 'https://api-gateway.test/v1' }],
+  models: [{ id: MODEL, label: 'GPT-6 Luna' }],
+};
+const MODEL_MENU = '[data-slot="combobox-content"]';
+
+it.each(['light', 'dark'] as const)('keeps two subscription accounts and one API model separate in %s', async theme => {
+  const current = subscriptionModelOptionId(FIRST, MODEL);
+  const other = subscriptionModelOptionId(SECOND, MODEL);
+  const apiId = customModelOptionId({ connectionId: API.id, modelId: MODEL });
+  const harness = harnessCatalogToOptions({
+    kind: 'ready', models: [], selected: null, efforts: [], selectedEffort: null,
+    subscriptionGroups: [
+      { connectionId: FIRST, name: 'ChatGPT Personal', current: true, models: [{ id: MODEL, name: 'GPT-6 Luna' }, { id: 'gpt-6-sol', name: 'GPT-6 Sol' }] },
+      { connectionId: SECOND, name: 'ChatGPT Work', current: false, models: [{ id: MODEL, name: 'GPT-6 Luna' }] },
+    ],
+  });
+  const options = assembleComposerModelOptions(harness, [], 'Codex', undefined, undefined, undefined, {
+    connections: [API], agent: { id: 'codex', name: 'Codex', capabilities: { modelProtocols: ['openai-responses'] } },
+  });
+  const skin = theme === 'light' ? 'emlight' : 'emdark';
+  const html = document.documentElement;
+  const previousTheme = html.getAttribute('data-theme');
+  html.dataset.theme = theme;
+  document.body.classList.add(skin, 'gugu-skin');
+  const container = document.body.appendChild(document.createElement('div'));
+  container.style.cssText = 'width: 42rem; max-width: 94vw; margin: 28rem auto 0';
+  const root = createRoot(container);
+  const selectModel = vi.fn();
+  try {
+    await page.viewport(1050, 680);
+    flushSync(() => root.render(
+      <SessionLocalizationProvider>
+        <ThemeProvider theme={theme}>
+          <ChatComposer modelOptions={options} selectedModel={current} onModelChange={selectModel}
+            onSubmit={() => {}} onStop={() => {}} />
+        </ThemeProvider>
+      </SessionLocalizationProvider>,
+    ));
+    await page.getByTestId('composer-model-trigger').click();
+    const panel = document.querySelector<HTMLElement>(MODEL_MENU)!;
+    const picker = page.elementLocator(panel);
+    const row = (id: string) => panel.querySelector<HTMLElement>(`[data-model-option-id="${id}"]`)!;
+    await expect.element(picker.getByRole('group', { name: 'ChatGPT Personal' }).getByText('GPT-6 Sol')).toBeVisible();
+    await expect.element(picker.getByRole('group', { name: 'ChatGPT Work' }).getByText('GPT-6 Luna')).toBeVisible();
+    const apiGroup = picker.getByRole('group', { name: 'API' });
+    await expect.element(apiGroup.getByText('GPT-6 Luna')).toBeVisible();
+    expect(apiGroup.element().contains(row(apiId))).toBe(true);
+    expect(row(current).querySelector('[data-slot="composer-model-check"] svg')).not.toBeNull();
+    expect(row(other).querySelector('[data-slot="composer-model-check"] svg')).toBeNull();
+    if (import.meta.env.VITE_CAPTURE_SUBSCRIPTION_MODEL_MENU === '1') {
+      await page.screenshot({ element: panel, path: `__screenshots__/codex-subscription-model-menu-${theme}.png` });
+    }
+    await page.elementLocator(row(other)).click();
+    expect(selectModel.mock.calls[0]?.[0]).toBe(other);
+  } finally {
+    root.unmount();
+    container.remove();
+    document.body.classList.remove(skin, 'gugu-skin');
+    if (previousTheme === null) html.removeAttribute('data-theme');
+    else html.setAttribute('data-theme', previousTheme);
+  }
+});

@@ -58,6 +58,7 @@ function loadFileWiring() {
     ipcMain,
     sessionpageSurfaceKey: (id: string) => `taskpage:${id}`,
     platformAudioTranscriptionForSession: (sessionId: string) => ({ sessionId }),
+    platformVideoGenerationForSession: (sessionId: string) => ({ sessionId }),
   }
   const source = readFileSync(new URL('../../../../apps/desktop/electron/sessionpage/desktop-file-host.ts', import.meta.url), 'utf8')
   const { outputText } = ts.transpileModule(source, {
@@ -105,14 +106,17 @@ describe('desktop file host wiring', () => {
     expect(f.sessionSocialBridge({}, 'record', action, 'session')).toMatchObject({
       attachments: f.attachmentUploads, grantKey: 'taskpage:record', ownerReads: 'session', runHostAction: action,
       transcribeAudio: { sessionId: 'record' },
+      generateVideo: { sessionId: 'record' },
     })
     expect(f.sessionSocialBridge({}, 'terminal', action, 'terminal')).toMatchObject({
       attachments: f.attachmentUploads, grantKey: 'taskpage:terminal', ownerReads: 'terminal', runSessionAction: action,
       transcribeAudio: { sessionId: 'terminal' },
+      generateVideo: { sessionId: 'terminal' },
     })
     const side = f.sessionSocialBridge({}, 'side', action)
     expect(side).not.toHaveProperty('ownerReads')
     expect(side).toHaveProperty('transcribeAudio', { sessionId: 'side' })
+    expect(side).toHaveProperty('generateVideo', { sessionId: 'side' })
   })
 
   it('every way a file goes into a chat asks the one publisher, which reads this device\'s setting as the account', async () => {

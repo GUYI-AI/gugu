@@ -480,6 +480,7 @@
   --z-pane-fullscreen-resident: 40;
   /* 全局段（fixed/portal 层）：*/
   --z-chrome: 1000;        /* 窗口 chrome：WindowControls（win/linux 自绘钮） */
+  --z-non-modal-sheet-backdrop: 1400; /* 非模态 Sheet 的遮罩压住页面，通知卡仍能操作，面板留在模态层 */
   --z-notice: 1500;        /* 常驻通知那一叠卡(NoticeHost):浮在内容和窗口 chrome 之上、在所有弹窗之下 —— 弹窗一开就盖住它(#3501) */
   --z-modal: 2000;         /* 模态层：Sheet 及 backdrop+卡片式对话框 */
   --z-menu: 2100;          /* 右键/下拉菜单——可开在 modal 之上 */

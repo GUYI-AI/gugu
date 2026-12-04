@@ -236,12 +236,12 @@ function useUserMessageDimensions(
 function useUserMessageCard(props: UserMessageCardProps) {
   const translate = useChatTranslator();
   const commands = useCommands();
-  const refs = useUserMessageTextMount(props, commands, () => hasBubble());
   const turn = useUserMessageTurn(props, commands);
   const geometry = useUserMessageGeometry(props);
+  const content = useUserMessageContent(props, geometry);
   /** Whether the bubble is drawn, including while the row waits for its first measurement. */
   const hasBubble = () => Boolean(!geometry.mCtx() || content.stack() || content.sent() || props.data.streaming);
-  const content = useUserMessageContent(props, geometry);
+  const refs = useUserMessageTextMount(props, commands, hasBubble);
   const editor = useUserMessageEditor(props, commands, geometry);
   const dimensions = useUserMessageDimensions(props, geometry, content, editor);
   return { ...refs, ...turn, ...geometry, ...content, ...editor, ...dimensions, commands, translate, hasBubble };

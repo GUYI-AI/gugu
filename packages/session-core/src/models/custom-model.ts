@@ -268,6 +268,20 @@ export function nativeModelMenuOptions<T>(harnessId: string | null | undefined, 
   return connections.some(connection => !connection.pendingImport && connection.managedNativeHarnesses?.some(id => id === harnessId)) ? null : options;
 }
 
+/** Give accounts and API configurations distinct labels when their saved labels match. */
+export function numberSharedLabels<T>(items: readonly T[], labelOf: (item: T) => string): Map<T, string> {
+  const counts = new Map<string, number>();
+  for (const item of items) counts.set(labelOf(item), (counts.get(labelOf(item)) ?? 0) + 1);
+  const seen = new Map<string, number>();
+  return new Map(items.map((item) => {
+    const label = labelOf(item);
+    if (counts.get(label)! < 2) return [item, label];
+    const index = (seen.get(label) ?? 0) + 1;
+    seen.set(label, index);
+    return [item, `${label} ${index}`];
+  }));
+}
+
 /** Electron IPC from this computer's own window: the key a connection reads with, to show it. Never on the device wire. */
 export const CUSTOM_MODEL_KEY_CHANNEL = 'custom-models:key';
 
@@ -281,10 +295,20 @@ export function customModelRefFromOption(value: string | undefined | null): Cust
   return parts ? { kind: 'custom', connectionId: parts[1]!, ...(parts[2] ? { modelId: parts[2] } : {}) } : null;
 }
 
+/** A model choice in a signed-in subscription vault. */
+export function subscriptionModelOptionId(connectionId: string, modelId: string): string {
+  return `subscription:${connectionId}:${modelId}`;
+}
+
+export function subscriptionModelRefFromOption(value: string | undefined | null) {
+  const match = /^subscription:([A-Za-z0-9_-]+):(.+)$/.exec(value ?? '');
+  return match ? { connectionId: match[1]!, modelId: match[2]! } : null;
+}
+
 /** Every process/display boundary reads a stored model through the same decoder. */
 export function runtimeModelId(value: string | undefined | null): string | undefined {
   const custom = customModelRefFromOption(value);
-  return custom ? custom.modelId : value ?? undefined;
+  return custom ? custom.modelId : subscriptionModelRefFromOption(value)?.modelId ?? value ?? undefined;
 }
 
 export type CustomModelUnavailableReason = 'protocol' | 'missing-key' | 'unsupported' | 'no-model';

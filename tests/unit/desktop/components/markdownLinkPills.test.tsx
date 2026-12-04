@@ -54,7 +54,7 @@ vi.mock('../../../../apps/desktop/src/lib/readableTopic', async () => {
 ;(globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
 // Markdown loads the pill on first use; load it once here so a busy run does not spend a case's wait on compiling it.
-beforeAll(async () => { await import('../../../../apps/desktop/src/components/markdown/LinkPill') }, 120000)
+beforeAll(async () => { await import('../../../../apps/desktop/src/components/markdown/LinkPill') })
 // The renderer entry registers this in the app (main.tsx); the mock above stands in for the host.
 setPhoneHostLoader(() => import('../../../../apps/desktop/src/components/appSlot/phoneAppHost'))
 
