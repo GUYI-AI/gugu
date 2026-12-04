@@ -136,7 +136,7 @@ export function ComposerFolderPicker({ deviceId, folders, choice, lastUsed, last
         <span className="truncate">{choice ? folderName(choice.path) : translate(required ? 'groupAgent.chooseFolder' : 'groupAgent.noFolder')}</span>
         <ChevronDown className="size-3 shrink-0" aria-hidden />
       </DropdownMenu.Trigger>
-      <DropdownMenu.Content side="top" align="start" className="w-[300px] max-w-[calc(100vw-2rem)]">
+      <DropdownMenu.Content side="top" align="start" className={cn("max-w-[calc(100vw-2rem)]", required ? "w-80" : "w-[300px]")}>
         <MenuSearch
           value={search}
           onChange={setSearch}
@@ -149,19 +149,20 @@ export function ComposerFolderPicker({ deviceId, folders, choice, lastUsed, last
         {visible.map((folder) => (
           <MenuItem
             key={JSON.stringify([folder.deviceId, folder.path])}
-            className={selectedMenuRow}
-            icon={<Folder size={14} />}
+            className={cn(selectedMenuRow, required && 'items-start [&>svg]:mt-0.5')}
+            icon={<Folder size={14} className={required ? 'mt-0.5' : undefined} />}
             title={folder.path}
             checked={sameFolder(choice, folder)}
             disabled={required && available && !available(folder)}
             onClick={() => onPick(folder)}
           >
-            <span className="flex min-w-0 items-center gap-2">
-              <span className="min-w-0 truncate">{folderName(folder.path)}</span>
-              {required && <span className="truncate text-(--em-foreground-muted)">{labelOf(folder.deviceId)}</span>}
-              {sameFolder(lastUsed, folder) && lastUsedLabel
-                ? <span className="ms-auto shrink-0 text-[length:var(--font-caption)] text-(--em-foreground-muted)">{lastUsedLabel}</span> : null}
-            </span>
+            <span className={required ? 'block whitespace-normal wrap-anywhere' : 'block truncate'}>{folderName(folder.path)}</span>
+            {required && (
+              <span className="block whitespace-normal wrap-anywhere text-[length:var(--font-caption)] text-(--em-foreground-muted)">
+                {labelOf(folder.deviceId)}
+                {sameFolder(lastUsed, folder) && lastUsedLabel ? <> · {lastUsedLabel}</> : null}
+              </span>
+            )}
           </MenuItem>
         ))}
         <MenuSeparator />
