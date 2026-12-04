@@ -11,6 +11,7 @@ import type {
 import type { CodexRecordEvents } from './codex-record-events';
 import { RecordDiskIndex, sourceIndexUnavailable } from './record-disk-index';
 import { jsonlCheckAt, locateImages } from './record-images';
+import { locateToolOutputs } from './tool-outputs';
 import { markTurn, type RecordNode } from './record-tree';
 import { boundedReplaySpans, type NativeReplayFile } from './replay-range';
 import { emitJsonLines, pollInterval, SessionRecordNotWrittenError, warnOf, type SessionRecordSourceOptions } from './shared';
@@ -27,6 +28,8 @@ type JsonlTailFormat<S> = {
   /** Codex owns its native watcher and can find a new continuation file. */
   watch?(failed: (error: unknown) => void): CodexRecordEvents;
   continuesElsewhere?: true;
+  /** Large tool outputs of the followed file are read back from it (`ToolOutputRecord`): only a session's own record, never a subagent's. */
+  locatesOutputs?: true;
   awaitsRecord?: true;
   /** Immutable ancestors, each cut at its file-local byte boundary; only the resolved file is followed. */
   prefixes?(path: string): Promise<readonly Prefix[]>;
@@ -302,6 +305,7 @@ class JsonlTailSource<S> {
       this.options?.fill ? this.decodeNoting : record => this.decode(record),
       file ? (entries, index) => {
         locateImages(entries, lines[index], offsets[index], file);
+        if (seekable && this.adapter.locatesOutputs) locateToolOutputs(entries, lines[index], offsets[index], file);
         if (!seekable && this.options?.fill) for (const entry of entries) entry.filePosition = { file, offset: offsets[index] };
       } : undefined,
       seekable ? offsets : undefined);

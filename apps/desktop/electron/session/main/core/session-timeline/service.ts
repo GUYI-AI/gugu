@@ -93,7 +93,8 @@ import {
   type SessionWriteTarget,
 } from './write-bridge';
 import {
-  displayOlder, displaySnapshot, displayToolImage, displayTurnIdForSeq, displayTurnPages, findDisplayTurn, withDisplayPrefix,
+  displayOlder, displaySnapshot, displayToolImage, displayToolOutput, displayTurnIdForSeq, displayTurnPages, findDisplayTurn, withDisplayPrefix,
+  type ToolOutputDetail,
 } from './display-reader';
 import { timelineFactory } from './record-timeline';
 import { indexSource, locateRow, readLocalProjects, readSessionRow, readSessionRows, summaryRuntime } from './session-rows';
@@ -586,6 +587,14 @@ export async function readOpenedFile(
 export async function readToolImage({ conversationId, itemId, index }: { conversationId: string; itemId: string; index: number }) {
   // The visible tile already came from a loaded timeline. Reading it must not restart the record source.
   return withTimeline(conversationId, timeline => displayToolImage(timeline, itemId, index), { cachedOnly: true });
+}
+
+/** A tool's whole output, read back from the session record when the display file left it there (`ToolOutputRecord`). */
+export async function readToolDetail({ conversationId, itemId }: { conversationId: string; itemId: string }): Promise<SessionTimelineResult<ToolOutputDetail>> {
+  const read = await withTimeline(conversationId, timeline => displayToolOutput(timeline, itemId), { cachedOnly: true });
+  if (!read.ok) return read;
+  if (read.value === 'record-gone') return fail('record-gone', 'This output is no longer in the session record');
+  return read.value ? { ok: true, value: read.value } : fail('not_found', `No tool ${itemId} in this session`);
 }
 
 /** 这条会话给人打开过的文件与网页,最近的在前(桌面「输出」、手机读的都是这一份)。 */

@@ -21,6 +21,7 @@ import {
 } from '../contract';
 import { findUnder, isFile } from './find-file';
 import { jsonlCheckAt, locateImages } from './record-images';
+import { locateToolOutputs } from './tool-outputs';
 import {
   SessionRecordNotFoundError,
   SessionRecordForkDivergedError,
@@ -471,6 +472,8 @@ class ClaudeJsonlSource implements SessionRecordSource {
     } : (record) => this.decodeLine(record),
       offsets && path ? (entries, index) => {
         locateImages(entries, lines[index], offsets[index], path);
+        // A subagent's own file is not the record the display file is bound to: its outputs stay inline.
+        if (path === this.primaryPath && !this.nativeChild) locateToolOutputs(entries, lines[index], offsets[index], path);
         if (this.options?.fill && path !== this.primaryPath) {
           for (const entry of entries) entry.filePosition = { file: path, offset: offsets[index] };
         }
@@ -827,6 +830,11 @@ export async function resolveSessionFile(locator: SessionRecordLocator, nativeCh
 
 // ─── 映射 ────────────────────────────────────────────────────────────────────
 // 一行记录是什么意思由 core 的 `readClaudeRecord` 读（导入清单读的是同一份）；这里只解码成领域事件。
+
+/** The tool results one Claude record line holds, decoded as the source decodes them (`readToolOutput`). */
+export function claudeToolOutputs(line: Record<string, unknown>): NormalizedEvent[] {
+  return decodeClaudeRecord(line, typeof line.uuid === 'string' ? line.uuid : '').flatMap(entry => entry.event?.kind === 'tool_update' ? [entry.event] : []);
+}
 
 function decodeClaudeRecord(
   line: Record<string, unknown>,

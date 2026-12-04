@@ -134,6 +134,9 @@ export type ChatCommands = {
   /** Fetch a tool result image from its own conversation record without loading the other media. */
   readToolImage?: (itemId: string, index: number) => Promise<{ mimeType: string; data: string } | null>;
 
+  /** A tool's whole output when the transcript left it in the session record (`outputRecord`), read as its card opens. */
+  readToolOutput?: (itemId: string) => Promise<{ outputText?: string; rawOutput?: string } | 'record-gone'>;
+
   /**
    * Resolve an attachment id to a displayable data URL. Used for committed
    * messages whose transcript stores attachment metadata but not bytes.

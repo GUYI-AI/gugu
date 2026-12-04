@@ -123,7 +123,7 @@ export function createCodexJsonlSource(locator: SessionRecordLocator, options?: 
     watch: (failed) => new CodexRecordEvents({ ...locator, roots: threadRoots(locator) }, failed),
     continuesElsewhere: true,
     // A child's record is named by a line already written in its parent's: one that is missing is a failure.
-    ...(nativeChild ? {} : { awaitsRecord: true as const }),
+    ...(nativeChild ? {} : { awaitsRecord: true as const, locatesOutputs: true as const }),
     prefixes: (path) => rolloutPrefixes(locator, path),
     initial: () => initialOrdinals(),
     snapshot: (ordinals) => ({ ...ordinals }),
@@ -327,6 +327,12 @@ function finalAnswer(record: Record<string, unknown>, index: RecordDiskIndex): {
   const text = payload.content.map((part: unknown) => asRecord(part)?.text).filter((part): part is string => typeof part === 'string').join('');
   const reply = /^Message Type: FINAL_ANSWER\n[\s\S]*?\nPayload:\n([\s\S]*)$/.exec(text)?.[1];
   return reply === undefined ? null : { child, text: reply };
+}
+
+/** The tool result one Codex rollout line holds, decoded as the source decodes it (`readToolOutput`). */
+export function codexToolOutputs(line: Record<string, unknown>, locator: SessionRecordLocator): NormalizedEvent[] {
+  const event = decode(readCodexRecord(line), '', locator)?.event;
+  return event?.kind === 'tool_update' ? [event] : [];
 }
 
 function decode(record: CodexRecord, key: string, locator: SessionRecordLocator): RecordEntry | null {

@@ -16,6 +16,7 @@ export {
   createSessionTimeline,
   eventOwnerIds,
   projectLateToolImages,
+  projectLateToolOutputs,
   TIMELINE_ARCHIVE_VERSION,
   type DisplayStoredEvent,
   type SessionTimelineDeps,
@@ -102,6 +103,9 @@ export function createSessionRecordSource(
 
 export { questionAnswerError } from './question-answer';
 export { readRecordImage } from './sources/record-images';
+export { readToolOutput, TOOL_OUTPUT_INLINE_BYTES, type ToolOutputDecoder, type ToolOutputText } from './sources/tool-outputs';
+export { claudeToolOutputs } from './sources/claude-jsonl';
+export { codexToolOutputs } from './sources/codex-jsonl';
 export { TailDeliveryError } from './sources/tail-reader';
 
 export { restoreNativePrompt, type HostPromptReceipts } from './host-prompts';

@@ -1,3 +1,4 @@
+import { stat } from 'node:fs/promises';
 import { OUTLINE_PAGE_TURNS, outlineEntryOfTurn, outlineInputWithReceipt, type SessionOutlinePage, type SessionOutlineRequest } from '@shared/core/sessions/session-outline';
 import type { TranscriptItem, TranscriptTurn } from '@gugu/session-core/acp/client';
 import { readElidedPicture } from '@gugu/session-core/session-record/picture-elider';
@@ -391,6 +392,47 @@ export async function displayToolImage(timeline: SessionTimeline, itemId: string
     reader.checkEpoch();
     return result;
   });
+}
+
+export type ToolOutputDetail = { outputText?: string; rawOutput?: string };
+
+/**
+ * A tool's whole output (`sessionToolDetail`): inline, or read back from the session record its large output stayed in.
+ * That record must still be the file the display directory was folded from (path and inode in its head), and the line
+ * must still give the same text; otherwise `record-gone`, never a read of the file that replaced it. Null: no such tool.
+ */
+export async function displayToolOutput(timeline: SessionTimeline, itemId: string): Promise<ToolOutputDetail | 'record-gone' | null> {
+  if (typeof itemId !== 'string') return null;
+  const reader = await display(timeline);
+  let item = timeline.getSnapshot().turns.map(turn => itemWithId(turn.items, itemId)).find(Boolean);
+  if (!item && reader) {
+    item = await reader.withReadLease(async () => {
+      const location = await reader.locate({ kind: 'item', value: itemId });
+      const stored = location && await reader.readTurn(location);
+      reader.checkEpoch();
+      return stored ? itemWithId(stored.turn.items, itemId) : undefined;
+    });
+  }
+  if (!item || !('toolCallId' in item)) return null;
+  const inline: ToolOutputDetail = { ...(item.outputText !== undefined ? { outputText: item.outputText } : {}),
+    ...(item.rawOutput !== undefined ? { rawOutput: item.rawOutput } : {}) };
+  const held = item.outputRecord;
+  if (!held) return inline;
+  if (!reader) return null;
+  const { toolCallId } = item;
+  const read = await reader.track(async () => {
+    const head = await reader.store.head();
+    if (!head) return null;
+    const { path, inode, harness, providerSessionId } = head.source;
+    if ((await stat(path).catch(() => null))?.ino !== inode) return null;
+    const records = await import('@gugu/session-core/session-record');
+    const decode = harness === 'claude' ? records.claudeToolOutputs
+      : harness === 'codex' ? (line: Record<string, unknown>) => records.codexToolOutputs(line, { harness, providerSessionId, recordPath: path, roots: [] })
+        : null;
+    return decode && records.readToolOutput(path, held, toolCallId, decode);
+  });
+  reader.checkEpoch();
+  return read ? { ...inline, ...read } : 'record-gone';
 }
 
 async function readStoredToolImage(stored: DisplayTurn, itemId: string, index: number) {
