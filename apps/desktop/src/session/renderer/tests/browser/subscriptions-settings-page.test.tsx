@@ -762,6 +762,11 @@ it.each(['light', 'dark'] as const)('shows the Antigravity plan with 「不支�
     await until('the Antigravity row says its quota is not reported', () => !!row()?.querySelector('[data-testid="model-quota-unavailable"]'));
     expect(row()!.querySelector('[data-testid="model-quota-unavailable"]')!.textContent).toBe('不支持查询余量');
     expect(row()!.querySelector('[role="meter"]')).toBeNull();
+    // The group is titled with the product the sign-in row names (Gemini), not the agent behind it; the account keeps its own name.
+    const group = host.querySelector<HTMLElement>('[data-coding-provider="antigravity-subscription"]')!;
+    expect(group.textContent).toContain('Gemini');
+    expect(group.textContent!.replace('Antigravity 1', '')).not.toContain('Antigravity');
+    await page.screenshot({ element: group, path: `../../../../../../../test-results/gemini-group-${theme}.png` });
     await page.screenshot({ element: row()!, path: `../../../../../../../test-results/antigravity-plan-row-${theme}.png` });
     // The plan is the heading of the row's detail card.
     await userEvent.hover(row()!);
