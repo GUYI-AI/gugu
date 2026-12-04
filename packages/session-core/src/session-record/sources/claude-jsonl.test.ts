@@ -460,7 +460,9 @@ describe('claude jsonl 记录源', () => {
     const budget = { remainingBytes: consumed };
     const resume = await cold.resumePoint!(budget);
     expect(budget.remainingBytes).toBe(0);
-    expect(Buffer.byteLength(JSON.stringify(resume))).toBeLessThan(1024);
+    // The bound is on what the head keeps per consumed file, not on where the test's temporary directory happens to be:
+    // that path appears in the head and its length differs between machines.
+    expect(Buffer.byteLength(JSON.stringify(resume).replaceAll(root, ''))).toBeLessThan(1024);
     expect(JSON.stringify(resume)).not.toContain('consumedFiles');
     cold.stop();
 
