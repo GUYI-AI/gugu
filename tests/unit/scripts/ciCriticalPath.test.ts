@@ -178,12 +178,11 @@ it('only persistent Mac checkouts preserve caches, without changing either immut
       })
     } else {
       for (const step of previous.jobs.session.steps.slice(5)) step.if = "github.event_name == 'workflow_dispatch'"
-      // The tests read the job's own empty home instead of the runner account's.
-      const steps = current.jobs.session.steps
-      const home = steps.findIndex((step: Step) => step.name === "Give the tests the job's own home")
-      expect(steps[home - 1].uses).toBe('./.github/actions/setup-community')
-      expect(steps[home].run).toBe('printf \'%s\\n\' "HOME=$GUGU_HOME" "CODEX_HOME=$GUGU_HOME" >> "$GITHUB_ENV"')
-      steps.splice(home, 1)
+      // The pull request test commands read the job's own empty home instead of the runner account's.
+      const home = 'HOME="$GUGU_HOME" CODEX_HOME="$GUGU_HOME" '
+      const homed = current.jobs.session.steps.filter((step: Step) => step.run?.startsWith(home))
+      expect(homed).toHaveLength(2)
+      for (const step of homed) step.run = step.run!.slice(home.length)
     }
     expect(current).toEqual(previous)
   }
