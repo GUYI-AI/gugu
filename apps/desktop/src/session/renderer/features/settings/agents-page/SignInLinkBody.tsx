@@ -180,7 +180,7 @@ export function SubscriptionAuthPanel({ phase, link, userCode, codeEntry, mode, 
       <p className="gg-plan-auth-hint">{hint}</p>
     </div>
     <div className="gg-plan-auth-footer">
-      <span>{translate('customModels.authorization.renameHint')}</span>
+      <span>{translate('customModels.authorization.keepOnlyCompleted')}</span>
       <Button type="button" variant="outline" onClick={failed ? onClose : onCancel}>
         {translate(failed ? 'common.close' : 'agentsPage.signInCancel')}
       </Button>
@@ -196,7 +196,7 @@ function CodeEntry({ entry, verifying, inline }: { entry: SignInCodeEntry; verif
     if (!entry.canReveal) return null;
     return (
       <Button variant="link" size="xs" className="h-auto justify-self-start p-0 text-xs" onClick={entry.onReveal}>
-        {translate('agentsPage.signInCodeReveal')}
+        {translate(inline ? 'customModels.authorization.revealCode' : 'agentsPage.signInCodeReveal')}
       </Button>
     );
   }

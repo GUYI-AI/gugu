@@ -150,7 +150,6 @@ vi.mock('@renderer/lib/acp/auth-login-binding', () => ({
       control.starts.push(input);
       const device = input.providerId === 'codex' && input.headless === true;
       const code = input.providerId === 'claude';
-      const asksForCode = code || input.providerId === 'antigravity';
       const url = device ? 'https://auth.openai.com/codex/device'
         : code ? 'https://claude.ai/oauth/authorize?fixture=review'
           : input.providerId === 'antigravity' ? 'https://accounts.google.com/o/oauth2/v2/auth?fixture=review'
@@ -161,7 +160,7 @@ vi.mock('@renderer/lib/acp/auth-login-binding', () => ({
           listener({ status: { kind: 'unauthenticated' }, login: {
             methodId: input.methodId, startedAt: 1, exit: null,
             transport: code || device || input.providerId === 'antigravity' ? 'terminal' : 'acp-authenticate',
-            pendingUrl: { id: input.connectionId, url }, userCode: device ? 'TEST-1234' : null, awaitingInput: asksForCode,
+            pendingUrl: { id: input.connectionId, url }, userCode: device ? 'TEST-1234' : null, awaitingInput: code,
           } });
           return () => control.authListeners.delete(input.connectionId);
         } },
@@ -412,7 +411,7 @@ it('explains reserved credits when the available total differs from the two bala
 
 
 
-it.each(['claude', 'codex'].flatMap(provider => [{ provider, expired: true }, { provider, expired: false }]))('the model page keeps $provider sign-in reachable with expired=$expired', async ({ provider, expired }) => {
+it.each(['claude', 'codex'].flatMap(provider => [{ provider, expired: true }, { provider, expired: false }]))('the model page shows $provider re-login only when the saved account is expired=$expired', async ({ provider, expired }) => {
   const capture = expired && provider === 'claude' && import.meta.env.VITE_DESIGN5_CAPTURE === '1';
   if (capture) setLocalePreference('zh-CN');
   control.codex = true;
@@ -433,11 +432,20 @@ it.each(['claude', 'codex'].flatMap(provider => [{ provider, expired: true }, { 
   </>);
   await until('the expired account is on the model list', () => !!host.querySelector(`[data-subscription-model="${provider}:expired-model-account"]`));
   const row = host.querySelector(`[data-subscription-model="${provider}:expired-model-account"]`)!;
-  if (expired) expect(row.textContent).toContain(capture ? '登录已失效' : 'Sign-in expired');
-  else expect(row.textContent).not.toContain('Sign-in expired');
-  expect(row.querySelector('[data-testid="model-sign-in-expired-model-account"]')?.textContent).toContain(capture ? '重新登录' : 'Sign in again');
+  const reLogin = page.getByTestId('model-sign-in-expired-model-account');
+  if (!expired) {
+    await expect.element(page.getByTestId('model-remove-expired-model-account')).toBeVisible();
+    await until('the signed-in quota is read', () => !!row.querySelector('[role="meter"]'));
+    await expect.element(reLogin).not.toBeInTheDocument();
+    return;
+  }
+  expect(row.textContent).toContain(capture ? '登录已失效' : 'Sign-in expired');
+  const reLoginBox = reLogin.element().getBoundingClientRect();
+  const removeBox = page.getByTestId('model-remove-expired-model-account').element().getBoundingClientRect();
+  expect(reLoginBox.right).toBeLessThanOrEqual(removeBox.left);
+  expect(Math.abs(reLoginBox.y + reLoginBox.height / 2 - removeBox.y - removeBox.height / 2)).toBeLessThan(1);
   if (capture) await page.screenshot({ element: host, path: '__screenshots__/design5-models/expired-subscription-fixture.png' });
-  await userEvent.click(page.getByTestId('model-sign-in-expired-model-account'));
+  await userEvent.click(reLogin);
   await until('the sign-in prompt opens', () => modalStore.activeModalId === 'agentSignInModal');
   expect(modalStore.activeModalId).toBe('agentSignInModal');
   if (provider === 'codex') {
@@ -495,6 +503,7 @@ it('adds Claude in the same dialog, verifies the code and renames the saved acco
   await userEvent.fill(page.getByRole('textbox', { name: '重命名' }), 'Claude 工作');
   await userEvent.keyboard('{Enter}');
   await expect.element(page.getByRole('button', { name: '重命名 Claude 工作' })).toBeVisible();
+  await expect.element(page.getByTestId('model-sign-in-attempt-1')).not.toBeInTheDocument();
   expect(control.renamed).toEqual([{ providerId: 'claude', connectionId: 'attempt-1', name: 'Claude 工作' }]);
 });
 
@@ -506,6 +515,7 @@ it('switches Codex from device to local browser and cancels each previous attemp
   await userEvent.click(page.getByTestId('custom-model-provider'));
   await userEvent.click(page.getByRole('option', { name: 'ChatGPT subscription' }));
   await expect.element(page.getByTestId('agent-sign-in-user-code')).toHaveTextContent('TEST-1234');
+  await expect.element(page.getByText('Waiting for device sign-in')).toBeVisible();
   expect(control.endedAttempts).toEqual(['attempt-1']);
   expect(control.removed).toEqual(['attempt-1']);
   await userEvent.click(page.getByTestId('subscription-copy-device-code'));
@@ -518,6 +528,9 @@ it('switches Codex from device to local browser and cancels each previous attemp
   expect(control.starts.at(-1)?.headless).toBeUndefined();
   expect(control.externalOpens).toEqual([]);
   expect(page.getByTestId('agent-sign-in-user-code').query()).toBeNull();
+  await expect.element(page.getByText('Waiting for browser callback')).toBeVisible();
+  await expect.element(page.getByTestId('agent-sign-in-code-input')).not.toBeInTheDocument();
+  await expect.element(page.getByRole('button', { name: 'Did the page show a code? Enter it here.' })).not.toBeInTheDocument();
   finishFixtureAuthorization();
   await expect.element(page.getByRole('dialog', { name: 'Add plan' })).not.toBeInTheDocument();
   await expect.element(page.getByRole('button', { name: 'Rename Codex 2' })).toBeVisible();
@@ -548,10 +561,12 @@ it('cancels and retries in place without listing an unfinished Antigravity conne
   await userEvent.click(page.getByRole('option', { name: 'Antigravity' }));
   await expect.element(page.getByTestId('subscription-authorization-url')).toHaveTextContent('https://accounts.google.com/o/oauth2/v2/auth?fixture=review');
   expect(control.starts.at(-1)?.program).toBe('antigravity-cli');
+  await userEvent.click(page.getByRole('button', { name: 'Did the page show a code? Enter it here.' }));
   await expect.element(page.getByTestId('agent-sign-in-code-input')).toBeVisible();
   const dialog = page.getByRole('dialog', { name: 'Add plan' });
   await userEvent.click(dialog.getByRole('button', { name: 'Cancel sign-in' }));
   await expect.element(dialog.getByRole('alert')).toBeVisible();
+  await expect.element(dialog.getByText('Unfinished sign-ins are not saved.')).toBeVisible();
   await until('the unfinished connection was removed', () => control.removed.includes('attempt-2'));
   expect(control.connectionsByProvider.antigravity).toEqual([]);
   await userEvent.click(dialog.getByRole('button', { name: 'Try again' }));
@@ -582,6 +597,8 @@ it('shows both saved Codex subscriptions while the native CLI plan is still load
 
 it('manages Antigravity accounts with their own sign-in program, switching and removal', async () => {
   control.antigravity = true;
+  control.signedOut = true;
+  control.expired = true;
   control.connectionsByProvider.antigravity = [
     { id: 'google-a', kind: 'account', name: 'Google A', current: true },
     { id: 'google-b', kind: 'account', name: 'Google B', current: false },
@@ -642,8 +659,7 @@ it('keeps Antigravity compact and shows all quota groups and windows on hover', 
   expect(thrown).toEqual([]);
 });
 
-// 640: the settings card at any common window size (600px rows: sign-in wraps above current/switch and delete).
-// 1100: a card wide enough for one line.
+// Check both the narrower and wider Coding Plan cards.
 it.each([[1100, 'zh-CN'], [640, 'zh-CN'], [640, 'en-US']] as const)('keeps Coding Plan accounts aligned, uncovered and unscrolled in a %ipx card (%s)', async (width, locale) => {
   await setLocalePreference(locale);
   await page.viewport(1280, 1000);
@@ -689,10 +705,9 @@ it.each([[1100, 'zh-CN'], [640, 'zh-CN'], [640, 'en-US']] as const)('keeps Codin
       const name = row.querySelector<HTMLElement>('.gg-model-name')!;
       expect(name.getAttribute('title')).toBe(name.textContent);
       expect(getComputedStyle(name.querySelector('span')!).textOverflow).toBe('ellipsis');
-      // The quota, the sign-in button and current/switch never cover one another: side by side, or sign-in above when narrow.
-      const signIn = row.querySelector<HTMLElement>('[data-testid^="model-sign-in-"]')!.getBoundingClientRect();
+      // The quota and current/switch do not overlap.
       const stateBox = state.getBoundingClientRect();
-      for (const window of windows) expect(window.getBoundingClientRect().right).toBeLessThanOrEqual(Math.min(signIn.left, stateBox.left));
+      for (const window of windows) expect(window.getBoundingClientRect().right).toBeLessThanOrEqual(stateBox.left);
       // Each window's label, bar and value sit side by side in any language, and the 5-hour window ends before the weekly one.
       for (const window of windows) {
         const [label, track, value] = [...window.children].map(part => part.getBoundingClientRect());
@@ -700,8 +715,13 @@ it.each([[1100, 'zh-CN'], [640, 'zh-CN'], [640, 'en-US']] as const)('keeps Codin
         expect(track.right).toBeLessThanOrEqual(value.left);
       }
       if (windows.length === 2) expect(windows[0].getBoundingClientRect().right).toBeLessThanOrEqual(windows[1].getBoundingClientRect().left);
-      if (width === 1100) expect(signIn.right).toBeLessThanOrEqual(stateBox.left);
-      else expect(signIn.bottom).toBeLessThanOrEqual(stateBox.top);
+      const signIn = row.querySelector<HTMLElement>('[data-testid^="model-sign-in-"]');
+      if (row.dataset.subscriptionModel?.endsWith(':native')) {
+        expect(signIn!.getBoundingClientRect().right).toBeLessThanOrEqual(stateBox.left);
+        expect(Math.abs(centre(signIn!) - centre(state))).toBeLessThan(1);
+      } else {
+        expect(signIn).toBeNull();
+      }
       return { state: state.getBoundingClientRect().x, remove: remove.getBoundingClientRect().x,
         weekly: row.querySelector('[data-window-minutes="10080"]')!.getBoundingClientRect().x };
     });

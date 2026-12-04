@@ -45,7 +45,7 @@ function SubscriptionModelRow({ agent, machine, connection, busy, onSignIn, onRe
     : native && signedIn ? 'signedIn' : undefined;
   const state = statusLabel && <span className={expired ? 'gg-model-expired' : 'text-xs text-foreground-muted'}>
     {translate(`subscriptions.connections.${statusLabel}`)}</span>;
-  const signIn = signedIn?.credentialKind !== 'api-key' &&
+  const signIn = (status?.kind === 'unauthenticated' || (native && signedIn && signedIn.credentialKind !== 'api-key')) &&
     <Button size="sm" variant="outline" disabled={busy} data-testid={`model-sign-in-${connection.id}`} onClick={() => onSignIn(connection.id)}>
       {translate('subscriptions.connections.signInAgain')}</Button>;
   return <SubscriptionModelQuota machine={machine} provider={provider} connectionId={connection.id}
@@ -57,10 +57,10 @@ function SubscriptionModelRow({ agent, machine, connection, busy, onSignIn, onRe
         : quota ? state : undefined}
       control={<div className="gg-model-subscription-controls">
         <div className="gg-model-subscription-usage">
-          {quota || <div className="gg-model-subscription-usage-state">{state}{signIn}</div>}
+          {quota || <div className="gg-model-subscription-usage-state">{state}</div>}
         </div>
         <div className="gg-model-subscription-actions">
-          {quota && signIn}
+          {signIn}
           <div className="gg-model-subscription-state">
             <div className="gg-model-subscription-status">
               {(multiple || native || provider === 'antigravity') && (connection.current
