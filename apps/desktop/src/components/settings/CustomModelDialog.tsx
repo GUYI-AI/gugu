@@ -30,6 +30,7 @@ import type { SessionMessageLookupKey } from '@renderer/localization/messages';
 import { connectionProbeMessageKey } from '@renderer/features/settings/subscriptions/connection-probe-messages';
 import { customModelEffortCatalog, customModels } from '@renderer/features/sessions/session-config/custom-models';
 import { modelProviderIcon } from '@renderer/features/sessions/session-config/model-provider-icon';
+import { AccountMark } from './AccountMark';
 import { useAgents } from '@renderer/lib/stores/use-agents';
 import { retryOf, useReplica, valueOf } from '@/lib/replica';
 import { SubscriptionConnections } from '@renderer/features/settings/subscriptions/SubscriptionConnections';
@@ -74,12 +75,12 @@ function advancedOf(entry: CustomModelEntry | undefined, routes: readonly Custom
 
 const CUSTOM_PROVIDER = 'custom';
 const defaultEndpoints = (): CustomModelMeta['endpoints'] => [{ protocol: 'openai-chat-completions', baseUrl: '' }];
-/** The accounts a person signs in to, in the order the sign-in dialog offers them: product, maker, and the maker's mark. */
+/** The accounts a person signs in to, in the order the sign-in dialog offers them: product and maker. */
 const ACCOUNT_PRESETS = [
-  { id: 'chatgpt-subscription', agent: 'codex', label: 'customModels.codexAccount', product: 'ChatGPT', maker: 'OpenAI', mark: 'openai' },
-  { id: 'claude-subscription', agent: 'claude', label: 'customModels.claudeAccount', product: 'Claude', maker: 'Anthropic', mark: 'claude' },
+  { id: 'chatgpt-subscription', agent: 'codex', label: 'customModels.codexAccount', product: 'ChatGPT', maker: 'OpenAI' },
+  { id: 'claude-subscription', agent: 'claude', label: 'customModels.claudeAccount', product: 'Claude', maker: 'Anthropic' },
   // Gemini signs in through Antigravity, Google's agent.
-  { id: 'antigravity-subscription', agent: 'antigravity', label: null, product: 'Gemini', maker: 'Google', mark: 'gemini' },
+  { id: 'antigravity-subscription', agent: 'antigravity', label: null, product: 'Gemini', maker: 'Google' },
 ] as const;
 
 type ConnectionTest = { kind: 'idle' } | { kind: 'testing' } | { kind: 'ok' } | { kind: 'failed'; message: string };
@@ -796,12 +797,12 @@ export function CustomModelDialog({ machine, connection, modelId, group = provid
   // Signing in, step one: a row per account; picking one is the sign-in (step two is the sign-in's own).
   function renderAccountChoices() {
     return <div className="gg-plan-choices">
-      {ACCOUNT_PRESETS.map(choice => <button key={choice.id} type="button" className="gg-plan-choice" data-testid={`subscription-plan-${choice.agent}`}
+      {ACCOUNT_PRESETS.map(choice => <Button key={choice.id} type="button" variant="outline" className="gg-plan-choice" data-testid={`subscription-plan-${choice.agent}`}
         onClick={() => { chooseProvider(choice.id); setSigningIn(true); }}>
-        <span className="gg-plan-choice-mark" aria-hidden="true">{modelProviderIcon({ id: choice.mark, name: choice.maker, iconKey: choice.mark })}</span>
+        <AccountMark agent={choice.agent} />
         <span className="gg-plan-choice-product">{choice.product}</span>
         <span className="gg-plan-choice-maker">{choice.maker}<ChevronRightIcon aria-hidden="true" className="size-4" /></span>
-      </button>)}
+      </Button>)}
     </div>;
   }
   // Step two names the account being signed in to where the rows were.

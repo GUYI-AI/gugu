@@ -526,6 +526,10 @@ it.each(['light', 'dark'] as const)('signs in by account rows and adds Coding Pl
     await until('the account section renders', () => !!section());
     expect(page.getByTestId('coding-plan-add').element().textContent).toBe('登录账号');
     expect(section()!.textContent).toContain('登录你的 ChatGPT、Claude 或 Gemini 账号。');
+    // The ChatGPT group heading carries OpenAI's mark, the same one as the sign-in row.
+    const heading = section()!.querySelector<HTMLElement>('[data-coding-provider="chatgpt-subscription"] .gg-coding-provider-title')!;
+    expect(heading.querySelector('.gg-account-mark [data-provider-id="openai"]')).not.toBeNull();
+    await page.screenshot({ element: heading, path: `../../../../../../../test-results/login-three-chatgpt-heading-${theme}.png` });
     await userEvent.click(page.getByTestId('coding-plan-add'));
     await expect.element(page.getByRole('dialog', { name: '登录', exact: true })).toBeVisible();
     await expect.element(page.getByTestId('subscription-plan-antigravity')).toBeVisible();
@@ -539,6 +543,9 @@ it.each(['light', 'dark'] as const)('signs in by account rows and adds Coding Pl
     for (const id of ['zhipu-coding', 'kimi-coding', 'ark-coding', 'zai-coding']) {
       await until(`${id} is offered`, () => !!document.querySelector(`[role="option"] [data-provider-id="${id}"]`));
     }
+    // Google Gemini carries Gemini's mark like every other provider row.
+    const gemini = document.querySelector<HTMLElement>('[role="option"] [data-provider-id="gemini"]')?.closest<HTMLElement>('[role="option"]');
+    expect(gemini?.textContent).toContain('Google Gemini');
     document.querySelector('[role="option"] [data-provider-id="zhipu-coding"]')!.scrollIntoView({ block: 'center' });
     await new Promise(resolve => setTimeout(resolve, 400));
     await page.screenshot({ path: `../../../../../../../test-results/login-three-coding-plans-${theme}.png` });
