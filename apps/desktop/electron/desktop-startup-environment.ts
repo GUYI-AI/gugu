@@ -70,6 +70,9 @@ export function configureDesktopRuntimeEnvironment(
 }
 
 export function configureDesktopLaunchSwitches(devtoolsLockLogger: Pick<ReturnType<typeof createLogger>, 'warn'>): void {
+  // Electron 45's official unresponsive-frame stack collector requires this Blink feature.
+  const features = app.commandLine.getSwitchValue('enable-features').split(',').filter(Boolean)
+  app.commandLine.appendSwitch('enable-features', [...new Set([...features, 'DocumentPolicyIncludeJSCallStacksInCrashReports'])].join(','))
   // @@@yatu-cdp The UI test browser can opt in via GUGU_DEBUG_PORT. CDP stays off by default.
   // @@@devtools-lock Locked builds refuse an explicit debug port. Install launch switches before app readiness.
   if (process.env.GUGU_DEBUG_PORT) {

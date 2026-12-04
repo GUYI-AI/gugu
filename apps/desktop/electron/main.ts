@@ -570,6 +570,12 @@ const handleMainRendererGone = createMainRendererGoneHandler({
 })
 const mainRendererResponsiveness = createMainRendererResponsivenessLog({
   now: () => Date.now(),
+  isQuitting: () => state.isQuitting,
+  stackFrame: () => {
+    const contents = state.mainWindow?.webContents
+    if (!contents || contents.isDestroyed()) return
+    return contents.mainFrame ?? undefined
+  },
   rendererPid: () => state.mainWindow?.webContents.getOSProcessId() ?? -1,
   gpuProcess: () => {
     const gpu = app.getAppMetrics().find((metric) => metric.type === 'GPU')
@@ -577,6 +583,7 @@ const mainRendererResponsiveness = createMainRendererResponsivenessLog({
   },
   log: processGoneLogger,
 })
+app.on('before-quit', mainRendererResponsiveness.stop)
 
 const createWindow = createMainWindowHost(() => ({
   mainWindow: () => state.mainWindow,
