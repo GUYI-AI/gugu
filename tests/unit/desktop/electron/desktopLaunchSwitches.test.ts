@@ -3,8 +3,8 @@ import { runInNewContext } from 'node:vm'
 import ts from 'typescript'
 import { describe, expect, it, vi } from 'vitest'
 
-function setup(locked: boolean, packaged: boolean, env: NodeJS.ProcessEnv) {
-  const commandLine = { appendSwitch: vi.fn() }
+function setup(locked: boolean, packaged: boolean, env: NodeJS.ProcessEnv, features = '') {
+  const commandLine = { appendSwitch: vi.fn(), getSwitchValue: vi.fn(() => features) }
   const globals = {
     app: { commandLine, isPackaged: packaged },
     isDevtoolsLocked: () => locked,
@@ -36,7 +36,9 @@ describe('desktop launch switches', () => {
   it('keeps debugging and fake media disabled in a locked package', () => {
     const f = setup(true, true, env)
     expect(f.devtoolsLockLogger.warn).toHaveBeenCalledExactlyOnceWith({ port: '9137' }, expect.stringContaining('GUGU_DEBUG_PORT'))
-    expect(f.commandLine.appendSwitch.mock.calls).toEqual([['disable-renderer-accessibility']])
+    expect(f.commandLine.appendSwitch.mock.calls).toEqual([
+      ['enable-features', 'DocumentPolicyIncludeJSCallStacksInCrashReports'], ['disable-renderer-accessibility'],
+    ])
     expect(f.pinDesktopPointerMedia).toHaveBeenCalledExactlyOnceWith(f.commandLine)
   })
 
@@ -44,11 +46,17 @@ describe('desktop launch switches', () => {
     const f = setup(false, false, env)
     expect(f.devtoolsLockLogger.warn).not.toHaveBeenCalled()
     expect(f.commandLine.appendSwitch.mock.calls).toEqual([
+      ['enable-features', 'DocumentPolicyIncludeJSCallStacksInCrashReports'],
       ['remote-debugging-port', '9137'], ['use-fake-device-for-media-stream'],
       ['use-file-for-fake-audio-capture', '/recording.wav'], ['disable-features', 'AudioServiceSandbox'],
       ['disable-renderer-accessibility'],
     ])
-    expect(f.commandLine.appendSwitch.mock.invocationCallOrder[3]).toBeLessThan(f.pinDesktopPointerMedia.mock.invocationCallOrder[0])
-    expect(f.pinDesktopPointerMedia.mock.invocationCallOrder[0]).toBeLessThan(f.commandLine.appendSwitch.mock.invocationCallOrder[4])
+    expect(f.commandLine.appendSwitch.mock.invocationCallOrder[4]).toBeLessThan(f.pinDesktopPointerMedia.mock.invocationCallOrder[0])
+    expect(f.pinDesktopPointerMedia.mock.invocationCallOrder[0]).toBeLessThan(f.commandLine.appendSwitch.mock.invocationCallOrder[5])
+  })
+
+  it('preserves other enabled features and does not duplicate the stack-collection feature', () => {
+    const f = setup(true, true, {}, 'ExistingFeature,DocumentPolicyIncludeJSCallStacksInCrashReports')
+    expect(f.commandLine.appendSwitch).toHaveBeenCalledWith('enable-features', 'ExistingFeature,DocumentPolicyIncludeJSCallStacksInCrashReports')
   })
 })

@@ -14,6 +14,12 @@ export function installBuiltRendererProtocol(
     const { host, pathname } = new URL(request.url)
     const filePath = join(rendererRoot, decodeURIComponent(pathname))
     if (host !== 'app' || !filePath.startsWith(rendererRoot + sep)) return new Response('forbidden', { status: 403 })
-    return localFileResponse(filePath)
+    const file = localFileResponse(filePath)
+    if (pathname !== '/index.html') return file
+    return file.then(response => {
+      const headers = new Headers(response.headers)
+      headers.set('Document-Policy', 'include-js-call-stacks-in-crash-reports')
+      return new Response(response.body, { status: response.status, statusText: response.statusText, headers })
+    })
   })
 }

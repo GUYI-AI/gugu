@@ -135,14 +135,19 @@ function createMainWindow(loadContents: boolean, deps: MainWindowDeps): void {
   // A new document, a crashed renderer or a destroyed page has not claimed ⌘W.
   contents.on('did-start-navigation', (details: { isMainFrame?: boolean; isSameDocument?: boolean }) => {
     if (details.isMainFrame === false || details.isSameDocument === true) return
+    mainRendererResponsiveness.stop()
     setMainRendererDocument(mainRendererDocument() + 1)
     menuCloseRouting.release(id)
   })
   contents.on('render-process-gone', (_event, details) => {
+    mainRendererResponsiveness.onProcessGone()
     menuCloseRouting.release(id)
     void handleMainRendererGone(details.reason, details.exitCode)
   })
-  contents.once('destroyed', () => menuCloseRouting.release(id))
+  contents.once('destroyed', () => {
+    mainRendererResponsiveness.stop()
+    menuCloseRouting.release(id)
+  })
   contents.on('unresponsive', mainRendererResponsiveness.onUnresponsive)
   contents.on('responsive', mainRendererResponsiveness.onResponsive)
 
