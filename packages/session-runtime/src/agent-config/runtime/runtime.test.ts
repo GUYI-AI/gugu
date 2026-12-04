@@ -303,6 +303,27 @@ describe('AgentConfigRuntime', () => {
     await runtime.dispose();
   });
 
+  it('a sign-in that does not finish is logged with the harness\'s own words', async () => {
+    const warn = vi.fn();
+    const ptySpawner = new FakePtySpawner();
+    const { runtime } = makeRuntime({ ptySpawner, logger: { ...noopLogger, warn },
+      authCheckStatus: async () => ({ kind: 'unauthenticated' }) });
+    try {
+      await runtime.startLogin('claude', 'login', SELECTED_CLI);
+      ptySpawner.processes[0]!.emitData('couldn\'t log in: token exchange failed: oauth2: "invalid_grant"\r\n');
+      ptySpawner.processes[0]!.emitExit({ exitCode: 1, signal: null });
+      await vi.waitFor(() => expect(warn).toHaveBeenCalledWith('AgentAuthManager: sign-in command did not finish',
+        expect.objectContaining({ providerId: 'claude', exitCode: 1, tail: expect.stringContaining('invalid_grant') })));
+
+      // A clean exit whose credential landed somewhere this account does not read (agy 1.5.16+ and the macOS keychain).
+      await runtime.startLogin('claude', 'login', SELECTED_CLI);
+      ptySpawner.processes[1]!.emitData('Logged in.\r\n');
+      ptySpawner.processes[1]!.emitExit({ exitCode: 0, signal: null });
+      await vi.waitFor(() => expect(warn).toHaveBeenCalledWith('AgentAuthManager: sign-in command finished but the account is not signed in',
+        expect.objectContaining({ providerId: 'claude', status: 'unauthenticated', tail: expect.stringContaining('Logged in.') })));
+    } finally { await runtime.dispose(); }
+  });
+
   it('#6264 a colored sign-in link is handed out without its terminal escape codes', async () => {
     const ptySpawner = new FakePtySpawner();
     const { runtime } = makeRuntime({ ptySpawner, headlessArgs: ['login', '--device-auth'] });
