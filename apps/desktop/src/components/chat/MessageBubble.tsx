@@ -286,9 +286,9 @@ export const MessageBubble = memo(function MessageBubble({
           //   ② containerType:inline-size → 本列成为行内尺寸查询容器,气泡即可用 100cqw 拿到确定长度的 max-width
           //      真正封顶(见 bubbleStyle.maxWidth);封顶后气泡内的 .katex-display/pre 的 overflow-x-auto 才在气泡
           //      内横滚。直接给 flex 列上 container-type 会把 auto flex-basis 的内容尺寸算成 0 → 列塌成 0,故必须显式 flexBasis。
-          //   ③ 桌面上这一列再宽出按钮条那一格(--gg-msg-actions-w,messageBubbleChrome.css @@@message-actions),气泡最宽仍是 70%。
-          flexBasis: `calc(${100 * (compactMobile ? layout.column.phone : layout.column.desktop)}% + var(--gg-msg-actions-w, 0px))`,
-          maxWidth: `calc(${100 * (compactMobile ? layout.column.phone : layout.column.desktop)}% + var(--gg-msg-actions-w, 0px))`,
+          //   ③ 桌面上(手机没有按钮条)这一列再宽出按钮条那一格(--gg-msg-actions-w,messageBubbleChrome.css @@@message-actions),气泡最宽仍是 70%。
+          flexBasis: compactMobile ? `${100 * layout.column.phone}%` : `calc(${100 * layout.column.desktop}% + var(--gg-msg-actions-w, 0px))`,
+          maxWidth: compactMobile ? `${100 * layout.column.phone}%` : `calc(${100 * layout.column.desktop}% + var(--gg-msg-actions-w, 0px))`,
           minWidth: 0,
           containerType: 'inline-size',
           gap: '3px',
