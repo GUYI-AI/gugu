@@ -27,7 +27,7 @@ export type SampleStep =
 export type SampleMessage = { id: string; time: string; /** 这一条上面另起一行时刻(群聊同一条规矩,按真时间算好的)。 */ divider?: true } & (
   | { kind: 'task'; text: string }
   | { kind: 'text'; from: 'owner' | 'agent'; text: string; replyTo?: string; mentionsOwner?: true }
-  /** 文件卡。项目群的文件是从主人电脑上发出来的,所以 agent 放进群里的文件卡也是主人那一侧的 —— 照真的样子。 */
+  /** 文件卡。示例里 agent 放进群里的文件卡画在主人那一侧。 */
   | { kind: 'file'; from: 'owner' | 'agent'; file: string }
 );
 

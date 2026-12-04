@@ -551,7 +551,7 @@ const state = {
   order: [], // the files on screen, in their order: what a range runs along
   locating: null, // 「在聊天中定位」 for a selection: { ids: message ids oldest first, at }
   showAppData: false,
-  pickedFolder: null, // which of a project group's folders, where it has several
+  pickedFolder: null, // which of a group's mounted folders, where it has several
   // Which root the list shows: the conversation's folder (`chat`) or the working copy (`workspace`); null with neither here.
   root: null,
   backWanted: false, // a folder is open: the host's Back should be a folder up (holdBack)
@@ -625,7 +625,7 @@ const canWriteHere = (entry) => canWrite() && (!(entry ? inCopy(entry) : inWorks
 // A file or folder of a working copy: named by its path there, read one folder at a time.
 const inCopy = (entry) => 'workspace' in entry
 // The roots this page has: its conversation's folder, and — in a session's tab — that session's working copy.
-// A project group's folders (the host's `ctx.chat.folders`). One: it is the group's computer files. Several: one is picked first.
+// A group's mounted folders (the host's `ctx.chat.folders`). One: it is the group's computer files. Several: one is picked first.
 const chatFolders = (ctx = state.ctx) => ctx?.chat?.folders ?? []
 // The computer's folder this page is on: a session's working copy, or the project folder of its group; none while one is to be picked.
 function copyOf(ctx = state.ctx) {

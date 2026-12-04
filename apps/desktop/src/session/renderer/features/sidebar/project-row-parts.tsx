@@ -41,12 +41,11 @@ export function OneListRow({ leading, name, tag, preview, subtitle, selected, on
 }
 
 /**
- * A project in the one list wears the face a group does: its project group's (the picture that group set included)
- * when it has one, else one drawn from its own id and name. For the projects that have no project
- * group chat yet and for the sample project. Not a new row: those pieces fed without a chat.
+ * A row with no chat behind it (the sample group) wears the face a group does: the picture of the chat `faceId` names
+ * when there is one, else one drawn from that id and the name. Not a new row: those pieces fed without a chat.
  */
 export function OneListProjectRow({ faceId, ...row }: OneListRowProps & {
-  /** Whose face: the project group's chat id, or the project's own id while it has no group. */
+  /** Whose face: a chat id, or the row's own key while it has no chat. */
   faceId: string;
 }) {
   const picture = useChatSummariesSelect((summaries) => summaries.get(faceId)?.avatar ?? null);
