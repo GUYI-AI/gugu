@@ -224,9 +224,9 @@ interface ItemRow {
 }
 
 /**
- * API 57 `among` for a file being opened (`groupFileOpener`, main's and the phone's): the chat's listing read while the
+ * API 57 `among` for a file being opened (`groupFileOpener`, main's and the phone's): the named items read while the
  * file itself is, when the asker named the chat — read again for the file's own chat when that is another (a topic's
- * folder is its source's). Only an image nothing claims pages; a listing that fails opens it alone, said in the log.
+ * folder is its source's). Only an image nothing claims pages; a read that fails opens it alone, said in the log.
  */
 export function viewedAmongOf(
   viewedAmong: (chatId: string, itemId: string, ids: readonly string[]) => Promise<ViewedImage[]>,
@@ -616,10 +616,6 @@ async function listedRows(token: string, args: Record<string, unknown>): Promise
   return [...new Map(rows.map((row) => [row.id, row])).values()];
 }
 
-/** Every row of a chat, newest first, as `actor` (the person, or the agent a program works for) sees them. */
-function rowsOfChat(token: string, chatId: string, actor: string): Promise<ItemRow[]> {
-  return listedRows(token, { p_chat_id: chatId, p_as_user_id: actor });
-}
 
 /** The folder's codes (子文件夹, gugu-supabase 20261016012659): its refusals carry one in `hint`, its message is for people. */
 const FOLDER_CODES: Readonly<Record<string, AppFileError['code']>> = {
@@ -1358,17 +1354,19 @@ function forgetUnlistedAppFile(platform: FilesPlatform, itemId: string): Promise
 
 /**
  * API 57 `among`: of the files a page showed with the one it opened, those the image viewer pages to — images of that
- * file's chat with a cloud copy to read, in the page's order — from one listing of the chat. None when the opened one
+ * file's chat with a cloud copy to read, in the page's order — from one read of those items. None when the opened one
  * is not such an image itself: it opens alone.
  */
 async function appFileImagesAmong(runtime: AppFileRuntime, chatId: string, itemId: string, ids: readonly string[]): Promise<ViewedImage[]> {
   const { platform } = runtime;
   if (!ids.includes(itemId)) return [];
   const { token, userId } = await platform.account();
-  const rows = new Map((await rowsOfChat(token, chatId, userId)).map((row) => [row.id, row]));
+  // Only the items named, in one read (`workspace_items_as`): listing the whole chat for them took eleven pages of a
+  // ten-thousand-item chat on every click of a picture.
+  const rows = new Map((await agentRows(token, 'workspace_items_as', { p_chat_id: chatId, p_item_ids: ids, p_as_user_id: userId })).map((row) => [row.id, row]));
   const viewed = ids.flatMap((id) => {
     const row = rows.get(id);
-    const readable = row && row.kind === 'file' && !row.host_device_id && (row.availability ? row.availability === 'available' : !row.copy_expired_at)
+    const readable = row && row.kind === 'file' && !row.host_device_id && row.availability === 'available'
       && isRenderableImage(row.filename, row.content_type);
     return readable ? [{ itemId: row.id, name: row.filename, contentType: row.content_type }] : [];
   });
