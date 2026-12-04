@@ -182,7 +182,7 @@ function imageOf(file: unknown, src: string): { ref: object } | null {
 }
 
 /** `url` once read; `failed` the host's reason; neither once settled: not a picture (a text file), the chip it was. */
-type Picture = { settled: boolean; url?: string; failed?: string; chat?: string; id?: string; updatedAt?: string | null };
+type Picture = { settled: boolean; url?: string; failed?: string; chat?: string; id?: string; name?: string; updatedAt?: string | null };
 const MAX_PICTURES = 100;
 /** Per file named: read once for the page however often its documents render, so a re-render paints it at once. */
 const pictures = new Map<string, Picture>();
@@ -195,13 +195,13 @@ function forget(key: string): void {
 }
 
 async function readPicture(gugu: LinkVerbs, { ref }: { ref: object }): Promise<Omit<Picture, 'settled'>> {
-  const opened = (await gugu.files.open(ref)) as { type?: string; entry?: { id?: string; chat?: string; updatedAt?: string | null; contentType?: string }; blob?(): Promise<Blob>; close?(): void };
+  const opened = (await gugu.files.open(ref)) as { type?: string; entry?: { id?: string; chat?: string; name?: string; updatedAt?: string | null; contentType?: string }; blob?(): Promise<Blob>; close?(): void };
   if (opened.type !== 'binary' || !opened.entry?.contentType?.startsWith('image/') || !opened.blob) {
     opened.close?.();
     return {};
   }
-  const { id, chat, updatedAt } = opened.entry;
-  return { url: URL.createObjectURL(await opened.blob()), id, chat, updatedAt };
+  const { id, chat, name, updatedAt } = opened.entry;
+  return { url: URL.createObjectURL(await opened.blob()), id, chat, name, updatedAt };
 }
 
 /** A picture's file changed (its `updatedAt`), or gone: read it again where it is shown (`files.onChanged`, its chat). */
@@ -322,7 +322,18 @@ function handleRenderedClick(root: HTMLElement, gugu: LinkVerbs, made: Rendered,
   const link = (event.target as Element | null)?.closest?.('a[href]');
   if (!link || !root.contains(link)) return;
   event.preventDefault();
-  followLink(root, gugu, made.options.file, link.getAttribute('href') ?? '', event);
+  const href = link.getAttribute('href') ?? '';
+  // A picture drawn here opens as the image it was read as, named: the host opens it in the viewer at once. As a bare
+  // link (`gugu-file://<id>`) the host would not know it is an image until it looked it up, and would swap this page's
+  // tab for a waiting page meanwhile.
+  const image = link.getAttribute('data-gg-image') === 'shown' ? imageOf(made.options.file, href) : null;
+  const picture = image && pictures.get(JSON.stringify(image));
+  if (image && picture?.url) {
+    void gugu.files.openWith?.({ ...(picture.name ? { name: picture.name } : {}), ...image.ref })
+      ?.catch((error: unknown) => gugu.reportError(error instanceof Error ? error.message : String(error)));
+    return;
+  }
+  followLink(root, gugu, made.options.file, href, event);
 }
 
 /** `render(element, text, options)`: exported for the runtime's own tests; a page reaches it only through `gugu.markdown()`. */
