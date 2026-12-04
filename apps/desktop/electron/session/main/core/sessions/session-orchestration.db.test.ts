@@ -200,7 +200,7 @@ import {
 import { restoreSession } from './archiveSession';
 import { enqueuePending } from './session-pending';
 import { getSessions } from './getSessions';
-import { sessionBirthGroup } from './session-birth-group';
+import { sessionBirthGroup, sessionPrivateFolder } from './session-birth-group';
 import { recordReportedSessionModel, forgetReportedSessionModel } from './session-reported-model';
 import { recordChildHarnessDefault } from './child-harness-default';
 import type { NewSessionMemory } from '@shared/core/app-settings';
@@ -1735,6 +1735,22 @@ describe('session orchestration', () => {
       expect(mocks.groupFolders).not.toHaveBeenCalled();
       expect(workspaceOf(child.session_id)).toBe('workspace-p2');
     });
+  });
+
+  // owner 12-04: an Agent born outside a chat has its folder on its private chat — the directory it works in.
+  it('a session born in no chat gives its private chat its folder; one living in a chat (or under one) gives none', async () => {
+    await expect(sessionPrivateFolder('caller')).resolves.toBe('/repo/ws-1');
+    // The host strips "not_in_any_chat" before this layer: a spawn into no group names no chat_id here.
+    const loose = await runSessionAction(context, { action: 'spawn', prompt: 'inspect' }) as { session_id: string };
+    await expect(sessionPrivateFolder(loose.session_id)).resolves.toBe('/repo/ws-1');
+    groupMounts();
+    const born = await runSessionAction(context, { action: 'spawn', prompt: 'inspect', chat_id: 'chat-7' }) as { session_id: string };
+    await expect(sessionPrivateFolder(born.session_id)).resolves.toBeNull();
+    // A child of the one born in the chat lives there too (agentFolderChat): no folder of its own.
+    const under = await runSessionAction(context, { action: 'spawn', prompt: 'inspect', parent_session_id: born.session_id }) as { session_id: string };
+    expect(fixture.sqlite.prepare('SELECT parent_session_id FROM sessions WHERE id = ?').get(under.session_id)).toEqual({ parent_session_id: born.session_id });
+    await expect(sessionPrivateFolder(under.session_id)).resolves.toBeNull();
+    await expect(sessionPrivateFolder('no-such-session')).resolves.toBeNull();
   });
 
   it('records a local child born in a named chat as a task seat', async () => {
