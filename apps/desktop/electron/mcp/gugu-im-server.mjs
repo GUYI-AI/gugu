@@ -2632,7 +2632,7 @@ async function folderItemAs(deps, itemId, as) {
   }
 }
 
-async function generateVideo({ prompt, durationSeconds, chat_id }, deps) {
+async function generateVideo({ prompt, durationSeconds, chat_id, model }, deps) {
   const { agentId, generateVideo: adapter } = deps.context
   const callId = currentGuguToolInvocation()
   if (!adapter?.available() || !callId) throw new Error('Video generation is unavailable for this session')
@@ -2642,7 +2642,7 @@ async function generateVideo({ prompt, durationSeconds, chat_id }, deps) {
     throw new Error('generate_video: the agent must be a member of the destination chat')
   }
   return adapter.run(
-    { chatId, callId, prompt, durationSeconds },
+    { chatId, callId, prompt, durationSeconds, model },
     deps.signal ?? new AbortController().signal,
   )
 }

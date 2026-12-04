@@ -18,11 +18,11 @@ export function platformVideoGenerationForSession(sessionId: string): SessionVid
   }
   return {
     available,
-    async run({ chatId, callId, prompt, durationSeconds }, authenticate, signal) {
+    async run({ chatId, callId, prompt, durationSeconds, model }, authenticate, signal) {
       // A transport retry within this invocation reuses its paid job. Each new invocation generates a new video.
       const call_id = createHash('sha256').update(sessionId).update('\0').update(callId).digest('hex')
       let result = await invokeVideoModelAccess(await authenticate(signal), {
-        action: GENERATE_VIDEO_TOOL, session_id: accessSessionId(), chat_id: chatId, call_id, prompt, durationSeconds,
+        action: GENERATE_VIDEO_TOOL, session_id: accessSessionId(), chat_id: chatId, call_id, prompt, durationSeconds, model,
       }, signal)
       const { jobId } = result
       if (typeof jobId !== 'string') throw new Error('The video service did not return a job ID')
