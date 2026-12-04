@@ -50,7 +50,7 @@ it.each(['light','dark'] as const)('%s: topic and Agent sheets dismiss keyboard 
  const blur=vi.fn(),end=vi.fn();editor.addEventListener('blur',blur);editor.addEventListener('compositionend',end)
  editor.dispatchEvent(new CompositionEvent('compositionstart',{bubbles:true,data:'ni'}))
  await page.getByTestId('phone-room-topics').click();await page.getByRole('heading',{name:'话题 2',exact:true}).click();await page.getByRole('button',{name:'关闭',exact:true}).click()
- await page.getByTestId('phone-room-agents').click();await page.getByRole('heading',{name:'Agent 1',exact:true}).click();await page.getByRole('button',{name:'关闭',exact:true}).click()
+ await page.getByTestId('phone-room-agents').click();await page.getByRole('heading',{name:'智能体 1',exact:true}).click();await page.getByRole('button',{name:'关闭',exact:true}).click()
  expect(harness!.container.querySelector('[contenteditable]')).toBe(editor);expect(document.activeElement).not.toBe(editor)
  expect(selection.anchorNode).toBe(before.node);expect(selection.anchorOffset).toBe(before.offset);expect(editor.textContent).toBe(before.text)
  expect(blur).toHaveBeenCalledTimes(1);expect(end).not.toHaveBeenCalled()
