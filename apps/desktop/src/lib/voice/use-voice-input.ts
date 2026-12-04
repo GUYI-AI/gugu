@@ -5,7 +5,7 @@ import { notify } from '@/lib/notices'
 import { platform } from '@/platform'
 import { SurfaceShownContext } from '@/lib/retainedSurface'
 import { getRendererSession, observeRendererSession } from '@/lib/sessionPublication'
-import { translateSessionMessage as translate } from '@renderer/localization/locale-store'
+import { getSessionLocaleSnapshot, translateSessionMessage as translate } from '@renderer/localization/locale-store'
 import { captureMicrophone, type MicrophoneCapture } from './microphone'
 import { openVoiceJournal } from './voice-journal'
 import { RealtimeTranscription, type VoiceFailure, type VoiceState } from './realtime-transcription'
@@ -13,6 +13,8 @@ import { RealtimeTranscription, type VoiceFailure, type VoiceState } from './rea
 import { type VoiceAccess, createGatewayVoiceAccess } from './voice-access'
 
 type Draft = NonNullable<ReturnType<PromptEditorRef['beginDictation']>>
+/** Without a prompt the model writes Chinese in traditional or simplified characters from one turn to the next. */
+const SIMPLIFIED_CHINESE_PROMPT = '这是一段普通话口述，请用简体中文转写，英文词照原样保留。'
 interface Run { abort: AbortController; draft: Draft; access: VoiceAccess; userId?: string; client?: RealtimeTranscription; microphone?: MicrophoneCapture; finishing?: Promise<boolean>; failed: boolean }
 const IDLE: VoiceState = { recording: false, pending: false, offline: false }
 /** Levels kept for the recording row's wave: a bar is 2px wide and 2px apart, so 600 fill a 2400px row. */
@@ -59,6 +61,7 @@ export function useVoiceInput(editor: RefObject<PromptEditorRef | null>, createA
       const journal = await openVoiceJournal(crypto.randomUUID())
       if (current.current !== run) { await journal.clear(); return }
       const client = new RealtimeTranscription({ connect: () => run.access.connect(), journal, stopCapture: () => run.microphone?.stop() ?? Promise.resolve(), append: text => flushSync(() => draft.append(text)), partial: draft.partial, failure: runFailed,
+        prompt: getSessionLocaleSnapshot().resolvedLocale === 'zh-CN' ? SIMPLIFIED_CHINESE_PROMPT : undefined,
         changed: next => { if (current.current === run) setState(next) },
         completed: () => {
           if (current.current !== run || run.finishing) return

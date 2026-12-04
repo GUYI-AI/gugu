@@ -114,4 +114,15 @@ describe('Realtime dictation', () => {
     expect(f.append).toHaveBeenCalledExactlyOnceWith('没有丢的话')
     f.client.dispose()
   })
+  it('sends the prompt it is given with the transcription model, and no prompt otherwise', async () => {
+    const opened = async (prompt?: string) => {
+      const socket = new Socket()
+      const client = new RealtimeTranscription({ connect: async () => ({ socket, release: vi.fn() }), journal: { save: async () => {}, remove: async () => {}, clear: async () => {} },
+        append: vi.fn(), partial: vi.fn(), changed: vi.fn(), failure: vi.fn(), prompt })
+      await client.start(); socket.onopen?.(); client.dispose()
+      return (socket.sent[0] as { session: { audio: { input: { transcription: unknown } } } }).session.audio.input.transcription
+    }
+    expect(await opened('用简体中文转写')).toEqual({ model: 'gpt-4o-transcribe', prompt: '用简体中文转写' })
+    expect(await opened()).toEqual({ model: 'gpt-4o-transcribe' })
+  })
 })
