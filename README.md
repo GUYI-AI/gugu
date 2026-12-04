@@ -106,8 +106,8 @@ Apps are open source and reviewed before they reach the market. If the one you w
 As you read this, an average of 30 gugu agents are actively developing gugu, and over 100 are born and retired every day.
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://github.com/GUYI-AI/gugu/releases/download/assets-2/gugu-readme-statue-en-dark-20261204b.gif">
-  <img src="https://github.com/GUYI-AI/gugu/releases/download/assets-2/gugu-readme-statue-en-light-20261204b.gif" width="100%" alt="Animation: a lead hands tasks to a line of workers, who carry them to a gugu statue being built brick by brick">
+  <source media="(prefers-color-scheme: dark)" srcset="https://github.com/GUYI-AI/gugu/releases/download/assets-2/gugu-readme-statue-en-dark-20261204c.gif">
+  <img src="https://github.com/GUYI-AI/gugu/releases/download/assets-2/gugu-readme-statue-en-light-20261204c.gif" width="100%" alt="Animation: a lead hands tasks to a line of workers, who carry them to a gugu statue being built brick by brick">
 </picture>
 
 <table>
