@@ -1,6 +1,6 @@
 import type { AgentProviderId } from '@gugu/session-plugins/agents';
 import { observer } from 'mobx-react-lite';
-import { useEffect, useMemo } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { asMounted, getGitRepositoryStore, getProjectStore } from '@renderer/features/projects/stores/project-selectors';
 import { useCreateSessionCallback } from '@renderer/features/sessions/create-session-modal/use-create-session-callback';
 import { useCreateSessionState } from '@renderer/features/sessions/create-session-modal/use-create-session-state';
@@ -58,6 +58,7 @@ const NewSessionComposerReady = observer(function NewSessionComposerReady({
   workspaceId,
   preferredProvider,
   sendWithoutProject,
+  askFolder,
 }: {
   projectId: string | undefined;
   // gugu #2525: 非空 = 当前创建上下文不可提交（所选设备离线 / 非本机 / 默认值读写失败）。
@@ -102,6 +103,11 @@ const NewSessionComposerReady = observer(function NewSessionComposerReady({
    * 任务在那边按同一条路建。能按 = 有内容、选中了智能体;`blocked` / `blockReason` 照旧挡。
    */
   sendWithoutProject?: (input: InitialSessionState) => void;
+  /**
+   * No folder chosen yet (every Agent is born with one): send stays pressable, and pressing it asks for the folder here;
+   * true = one was chosen, and the turn goes as soon as this box can send. A cancel sends nothing and says nothing.
+   */
+  askFolder?: () => Promise<boolean>;
   sessionSettings: NewSessionSettings;
 }) {
   const { translate } = useSessionMessages();
@@ -154,14 +160,23 @@ const NewSessionComposerReady = observer(function NewSessionComposerReady({
   // 「这一轮带了内容」把附件一并算上:只有附件、没有文字也是一条真首轮(#4325)。
   const hasTurnContent =
     initialSession.prompt.trim().length > 0 || initialSession.attachments.length > 0;
-  const canSend =
-    (sendWithoutProject ? Boolean(initialSession.provider) : canCreate) &&
+  const unblocked =
     !blocked &&
     !blockReason &&
     !isContextPending &&
     !initialSession.providerError &&
     hasTurnContent &&
     !initialSession.issueContextEditorOpen;
+  const canSend = (sendWithoutProject ? Boolean(initialSession.provider) : canCreate) && unblocked && !askFolder;
+  // With no folder there is no project to create in yet (canCreate needs one): words and an agent are enough to ask.
+  const canAsk = Boolean(askFolder) && Boolean(initialSession.provider) && unblocked;
+  // A send that asked for the folder goes once the folder is in: the press already happened.
+  const [sendWhenFolderChosen, setSendWhenFolderChosen] = useState(false);
+  useEffect(() => {
+    if (!sendWhenFolderChosen || !canSend) return;
+    setSendWhenFolderChosen(false);
+    handleCreateSession();
+  }, [sendWhenFolderChosen, canSend, handleCreateSession]);
   // #2569 交过来的那一句(示例里发的第一句)人已经按过发送了:这一框一能发就替他发一次。只一次 —— 没成就和任何首句一样,
   // 原因写在框下、话留在框里,等他再按。还没有项目的框(示例自己那一框)❌ 替他发:交出去之后它可能还挂着一拍,
   // 这一格已经挪给项目的框了,在这里发只会没项目可建、把「一能发就发」用掉。
@@ -171,7 +186,9 @@ const NewSessionComposerReady = observer(function NewSessionComposerReady({
     draft.setHandoff({ ...handoff, sendWhenReady: false });
     handleCreateSession();
   }, [sendWithoutProject, draft, handoff, canSend, handleCreateSession]);
-  const submit = sendWithoutProject ? () => { if (canSend) sendWithoutProject(initialSession); } : handleCreateSession;
+  const submit = sendWithoutProject ? () => { if (canSend) sendWithoutProject(initialSession); }
+    : askFolder ? () => { if (canAsk) void askFolder().then(setSendWhenFolderChosen); }
+    : handleCreateSession;
 
   // 外层 wrapper 不画描边/圆角/底色(见 session-composer-styles.ts 的 sessionComposerFrameClassName):
   //    卡的形状归 session-ui 的 composerShell 一处管,这里再画一层就会在四角露出第二条线。
@@ -192,7 +209,7 @@ const NewSessionComposerReady = observer(function NewSessionComposerReady({
             // hide the user's pre-dispatch permission choice.
             showAutoApproveToggle
             onSubmit={submit}
-            canSubmit={canSend}
+            canSubmit={canSend || canAsk}
           />
       </SessionStateProvider>
       {/* gugu #2525: 颜色走 --em-* arbitrary value,不用 text-foreground-destructive 这类 color key ——

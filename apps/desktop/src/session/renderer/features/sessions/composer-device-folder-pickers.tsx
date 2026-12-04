@@ -123,7 +123,7 @@ const ComposerMachineRows = observer(function ComposerMachineRows({ ids, picked,
   );
 });
 
-export function ComposerFolderPicker({ deviceId, folders, choice, lastUsed, lastUsedLabel, required = false, available, onPick, onBrowse, canBrowse, disabled }: {
+export function ComposerFolderPicker({ deviceId, folders, choice, lastUsed, lastUsedLabel, required = false, available, onPick, onBrowse, canBrowse, disabled, open, onOpenChange }: {
   deviceId: string | null;
   /** The folders on the chosen computer. */
   folders: readonly ComposerFolderPlace[];
@@ -138,6 +138,9 @@ export function ComposerFolderPicker({ deviceId, folders, choice, lastUsed, last
   onBrowse: (machine: string | null) => void;
   canBrowse: (machine: string | null) => boolean;
   disabled?: boolean;
+  /** Opened by the caller too (a send with no folder asks here); omitted, the menu keeps its own open state. */
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
 }) {
   const { translate } = useSessionMessages();
   const labelOf = useComposerDeviceLabel();
@@ -148,7 +151,7 @@ export function ComposerFolderPicker({ deviceId, folders, choice, lastUsed, last
   const remote = machineOf(deviceId);
   const visible = folders.filter((folder) => !query || folder.path.toLowerCase().includes(query));
   return (
-    <DropdownMenu.Root onOpenChange={(open) => { if (!open) setSearch(''); }}>
+    <DropdownMenu.Root open={open} onOpenChange={(next) => { if (!next) setSearch(''); onOpenChange?.(next); }}>
       <DropdownMenu.Trigger
         className={`${pickerTrigger}${choice ? ' text-(--em-foreground)' : ''}`}
         data-testid="group-agent-folder-trigger"
@@ -223,8 +226,9 @@ export function useComposerFolderBrowse(
   const [failed, setFailed] = useState(false);
   const selecting = useRef(false);
   const localDeviceId = useThisDeviceId();
-  const select = async (machine: string | null, selectedPath?: string) => {
-    if (selecting.current || !localDeviceId) return;
+  /** True when a folder was chosen and opened; false when the person cancelled or it failed. */
+  const select = async (machine: string | null, selectedPath?: string): Promise<boolean> => {
+    if (selecting.current || !localDeviceId) return false;
     selecting.current = true;
     setBrowsing(true);
     setFailed(false);
@@ -234,12 +238,14 @@ export function useComposerFolderBrowse(
       const path = selectedPath ?? (machine
         ? await remoteHostsStore.pickFolder(machine, '~')
         : await rpc.app.openSelectDirectoryDialog({ title: translate('groupAgent.otherFolder'), message: translate('groupAgent.chooseFolder') }));
-      if (!path) return;
+      if (!path) return false;
       const folder = await open(machine, path);
       await onPicked({ ...folder, path, deviceId: machine ?? localDeviceId });
+      return true;
     } catch (error) {
       log.warn('[composer] folder selection failed', { error });
       setFailed(true);
+      return false;
     } finally {
       selecting.current = false;
       setBrowsing(false);
