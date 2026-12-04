@@ -155,3 +155,5 @@ export const sessionStartStageChannel = defineEvent<{
 
 /** session-life: the single lifecycle projection of an ACP session, published after every transition. */
 export const sessionLifeViewChannel = defineEvent<import('./session-life').LifeView>('session:life-view');
+/** The shared heap has room for a fold again (fold-client.ts): a history refused with `memory_short` opens again. */
+export const sessionFoldHeapFreedChannel = defineEvent<Record<string, never>>('session:fold-heap-freed');
