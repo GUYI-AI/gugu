@@ -104,8 +104,6 @@ jobs:
           clean: ${{ runner.environment != 'self-hosted' }}
           persist-credentials: false
       - uses: ./.github/actions/setup-community
-        with:
-          electron: 'false'
       - name: Check permanent removal call sites
         # Runners come with different CPU models; print it so a slow run can be matched to its machine.
         # lscpu answers on Linux and sysctl on macOS; the step is shared verbatim with ci-mac-unit.yml.
