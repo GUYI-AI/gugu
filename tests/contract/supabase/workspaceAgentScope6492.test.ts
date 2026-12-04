@@ -575,6 +575,9 @@ describe('folder rules through the real App SDK and database', () => {
     expect([...sentences].filter((sentence) => !(sentence in RULES_MESSAGES_ZH))).toEqual([])
     expect(Object.keys(RULES_MESSAGES_ZH).filter((sentence) => !sentences.has(sentence))).toEqual([])
     // And as the database fills one in, through the real refusal.
+    const w = await world()
+    await join(w)
+    const { files } = agentFiles(w)
     const refused = await files.setRules(w.group, { rules: 'match "/a" { deny create if size == "big" }' }).then(() => null, (error: { detail?: { message?: string } }) => error)
     expect(rulesMessageZh(refused?.detail?.message ?? '')).toBe('== 两边得是同一类的值，这里是数字和文字。')
   })
