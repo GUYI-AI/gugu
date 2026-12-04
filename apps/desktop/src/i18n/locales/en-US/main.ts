@@ -374,7 +374,7 @@ export default {
     "tourChoiceSkip": "Skip tour",
     "themeTitle": "Choose a theme",
     "themeSub": "GitHub is the default. You can change it anytime in Settings → Interface.",
-    "themeSkip": "Skip",
+    "skip": "Skip",
     "themeDone": "Done",
     "back": "Back",
     "stepCount": "{{current}} / {{total}}",
