@@ -46,11 +46,11 @@ describe('documentation/mobile filtering with immutable Mac calls', () => {
       expect(ci.jobs[id].with[input]).toBe(`\${{ needs.changes.outputs.${key} }}`)
     }
     expect(ci.jobs['unit-mac'].if).toBeUndefined()
-    expect(ci.jobs['unit-mac'].uses).toBe('GUYI-AI/gugu/.github/workflows/ci-mac-unit.yml@505df4fb07c722f05e32a8e1f0383f40678cbc23')
+    expect(ci.jobs['unit-mac'].uses).toBe('GUYI-AI/gugu/.github/workflows/ci-mac-unit.yml@8dd24ba41dec532b8cbd4c0e1ffd8f53600305f2')
     expect(ci.jobs['unit-mac'].with).toEqual({
       'tests-required': '${{ needs.changes.outputs.unit-mac }}',
       'policy-required': '${{ needs.changes.outputs.policy-mac }}',
-      'unit-workflow-sha': '505df4fb07c722f05e32a8e1f0383f40678cbc23',
+      'unit-workflow-sha': '8dd24ba41dec532b8cbd4c0e1ffd8f53600305f2',
     })
     expect(ci.jobs['desktop-build-mac'].with['native-required']).toBe('${{ needs.changes.outputs.native }}')
   })
