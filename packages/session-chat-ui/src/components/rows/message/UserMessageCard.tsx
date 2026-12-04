@@ -492,10 +492,12 @@ function AttachmentChip(props: AttachmentChipProps) {
         when={isImage() && dataUrl()}
         fallback={<>
           {/* 图片读不回来时给「图裂了」那个字形,❌ 不要跟文件用同一个 —— 那会把
-              「这张图没读到」说成「这是个文件」。 */}
-          <span class="gg-file-row-icon">
-            <FileMark name={props.attachment.name} off={isImage()} />
-          </span>
+              「这张图没读到」说成「这是个文件」。还在读的图只是空框:读着 ≠ 读不回来。 */}
+          <Show when={!(isImage() && resolvedDataUrl.loading)}>
+            <span class="gg-file-row-icon">
+              <FileMark name={props.attachment.name} off={isImage()} />
+            </span>
+          </Show>
           <Show when={!isImage()}>
             <span class="gg-file-row-text">
               <span class="gg-file-row-name">{props.attachment.name}</span>
