@@ -5,7 +5,7 @@ import { GrowingList, type GrowingListWindow } from '@gugu/session-ui/react/grow
 import { useTranslation } from 'react-i18next'
 import type { ContactUser } from '@gugu/core/shared/types/contacts'
 import { cn } from '@/lib/cn'
-import { X } from '@/lib/icons'
+import { ChevronLeft, X } from '@/lib/icons'
 import { useDisplayDevices } from '@/hooks/useCloudComputerName'
 import { useLiveDeviceSessions,usePhoneSessionDirectory } from '@/session/renderer/lib/remote-sessions/session-directory'
 import { useAgentDisplayStatus } from '../../hooks/useAgentDisplayStatus'
@@ -67,12 +67,14 @@ type MemberPickerProps = PickerSelection & {
   actions?: ReactNode
   /** 一个可选的人都没有时(通讯录已读到、没在搜、没选人)画的主体;给了它,选人区和确认按钮就收起。 */
   empty?: ReactNode
-  /** 一个都不选也能确认(建群:先建只有自己的群,之后再加成员)。 */
-  allowNone?: boolean
+  /** 标题前的「‹」:回到上一步,带走当前已选(建群:回去改群名,再进来已选还在)。 */
+  onBack?: (selectedIds: string[]) => void
+  /** 紧挨在确认按钮左边的次要按钮(建群的「跳过」)。 */
+  besideConfirm?: ReactNode
   underlineMobileSources?: boolean
 }
 
-export function MemberPicker({ title, confirmLabel, onConfirm, onPick, onClose, initialSelectedIds = [], lockedIds, peopleDenied, agentNote, busy = false, busyLabel, footer, actions, empty, allowNone = false, underlineMobileSources = false }: MemberPickerProps) {
+export function MemberPicker({ title, confirmLabel, onConfirm, onPick, onClose, initialSelectedIds = [], lockedIds, peopleDenied, agentNote, busy = false, busyLabel, footer, actions, empty, onBack, besideConfirm, underlineMobileSources = false }: MemberPickerProps) {
   usePhoneSessionDirectory()
   const { t } = useTranslation('contacts')
   const mobile = useMobileShell()
@@ -125,7 +127,7 @@ export function MemberPicker({ title, confirmLabel, onConfirm, onPick, onClose, 
 
   const entryOf = useMemo(() => new Map([...model.people, ...model.agents].map((entry) => [entry.contact.id, entry])), [model])
   const selectionUnavailable = selected.some(id => !entryOf.has(id))
-  const canSubmit = () => !busy && !loadingContacts && contactsStatus === 'ready' && (allowNone || selected.length > 0) && !selectionUnavailable
+  const canSubmit = () => !busy && !loadingContacts && contactsStatus === 'ready' && selected.length > 0 && !selectionUnavailable
   const readRows = () => {
     const source = sources.find(source => source.key === chosenSource)
       ?? sources.find(source => source.entries.length && !(source.kind === 'people' && peopleDenied))
@@ -202,7 +204,7 @@ export function MemberPicker({ title, confirmLabel, onConfirm, onPick, onClose, 
         count: result ? scopeCounts.get(source.key) ?? 0 : source.entries.length,
         picked: selected.filter(id => model.sourcesOf(id).includes(source.key)).length })),
     ]} />
-  const confirmButton = () => <Button variant="primary" size={mobile ? 'lg' : 'md'} disabled={!canSubmit()} onClick={() => void confirm()}>
+  const confirmButton = () => <Button variant="primary" size={mobile ? 'lg' : 'md'} disabled={!canSubmit()} onClick={() => void confirm()} className={mobile ? 'flex-1' : undefined}>
     {busy && busyLabel ? busyLabel : confirmLabel(selected.length)}
   </Button>
 
@@ -244,6 +246,7 @@ export function MemberPicker({ title, confirmLabel, onConfirm, onPick, onClose, 
     />
   )
   const closeButton = <IconButton aria-label={t('common.close')} onClick={onClose}><X size={18} /></IconButton>
+  const backButton = onBack ? <IconButton aria-label={t('common.back')} onClick={() => onBack(selected)} data-testid="member-picker-back"><ChevronLeft size={18} /></IconButton> : null
   const showEmpty = (() => empty != null && !loadingContacts && contactsStatus === 'ready' && !query && selected.length === 0
     && sources.every(s => s.entries.length === 0))()
 
@@ -299,14 +302,14 @@ export function MemberPicker({ title, confirmLabel, onConfirm, onPick, onClose, 
   return (
     <div className="flex min-h-0 flex-1 flex-col" data-testid="member-picker" data-picker-empty={showEmpty ? '' : undefined}>
       <div className={cn('flex items-center gap-2', mobile ? '!px-3 !pt-3 !pb-2' : '!px-5 !pt-4 !pb-3')}>
-        {mobile ? closeButton : null}
+        {backButton ?? (mobile ? closeButton : null)}
         <h3 className={cn('m-0 min-w-0 flex-1 truncate text-[length:var(--font-heading)] font-semibold text-[var(--text-primary)]', mobile && 'text-center')}>{title}</h3>
-        {mobile ? <span aria-hidden className="w-[var(--control-h-touch)]" /> : closeButton}
+        {mobile && !backButton ? <span aria-hidden className="w-[var(--control-h-touch)]" /> : closeButton}
       </div>
       {pickerBody()}
       {footer}
-      {showEmpty ? null : mobile ? <div className="flex shrink-0 flex-col border-t border-[var(--border-subtle)] !px-3 !py-2">{confirmButton()}</div>
-        : <div className="flex shrink-0 items-center justify-end gap-2 border-t border-[var(--border-subtle)] !px-5 !py-3">{actions ? <div className="me-auto min-w-0">{actions}</div> : null}{confirmButton()}</div>}
+      {showEmpty ? null : mobile ? <div className="flex shrink-0 gap-2 border-t border-[var(--border-subtle)] !px-3 !py-2">{besideConfirm}{confirmButton()}</div>
+        : <div className="flex shrink-0 items-center justify-end gap-2 border-t border-[var(--border-subtle)] !px-5 !py-3">{actions ? <div className="me-auto min-w-0">{actions}</div> : null}{besideConfirm}{confirmButton()}</div>}
     </div>
   )
 }
