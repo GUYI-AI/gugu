@@ -245,7 +245,11 @@ jobs:
           persist-credentials: false
       - *prepare-dependencies
       - name: Check permanent removal call sites
-        run: node scripts/checks/check-permanent-removal.mts
+        # Runners come with different CPU models; print it so a slow run can be matched to its machine.
+        # lscpu answers on Linux and sysctl on macOS; the step is shared verbatim with ci-mac-unit.yml.
+        run: |
+          echo "CPU: $(lscpu 2>/dev/null | sed -n 's/^Model name: *//p')$(sysctl -n machdep.cpu.brand_string 2>/dev/null) x $(getconf _NPROCESSORS_ONLN)"
+          node scripts/checks/check-permanent-removal.mts
       - name: Check frozen source file growth
         # Counted in statements and JSX elements against scripts/checks/frozen-file-statements-baseline.json,
         # so squeezing lines cannot hide growth and splitting a line for readability is not growth. On a pull
@@ -282,7 +286,7 @@ jobs:
           git fetch --no-tags --no-write-fetch-head --depth=1 origin "$UNIT_WORKFLOW_SHA"
           args=()
           if [ "${{ github.event_name }}" = "pull_request" ]; then
-            git fetch --no-tags --depth=1 origin "${{ github.base_ref }}"
-            args+=(--base FETCH_HEAD --head HEAD --base-ref "${{ github.base_ref }}" --event-action "${{ github.event.action }}")
+            # The frozen source check already fetched the merge commit's first parent.
+            args+=(--base HEAD^1 --head HEAD --base-ref "${{ github.base_ref }}" --event-action "${{ github.event.action }}")
           fi
           node scripts/ci/ci-spec-coverage.mts "${args[@]}"

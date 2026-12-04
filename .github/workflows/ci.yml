@@ -269,9 +269,10 @@ jobs:
           key: eslint-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.setup.outputs.node-version }}-${{ hashFiles('pnpm-lock.yaml', '.eslintrc*', 'scripts/checks/eslint-cached.mts', 'scripts/checks/eslint-ast-rules.mjs', 'scripts/checks/eslint-ratchet.mjs', 'scripts/checks/button-style-debt-baseline.json') }}-${{ steps.setup.outputs.source-tree }}
           restore-keys: eslint-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.setup.outputs.node-version }}-${{ hashFiles('pnpm-lock.yaml', '.eslintrc*', 'scripts/checks/eslint-cached.mts', 'scripts/checks/eslint-ast-rules.mjs', 'scripts/checks/eslint-ratchet.mjs', 'scripts/checks/button-style-debt-baseline.json') }}-
       - name: Check permanent removal call sites
-        # Hosted runners come with different CPU models; print it so a slow run can be matched to its machine.
+        # Runners come with different CPU models; print it so a slow run can be matched to its machine.
+        # lscpu answers on Linux and sysctl on macOS; the step is shared verbatim with ci-mac-unit.yml.
         run: |
-          echo "CPU: $(lscpu | sed -n 's/^Model name: *//p') x $(nproc)"
+          echo "CPU: $(lscpu 2>/dev/null | sed -n 's/^Model name: *//p')$(sysctl -n machdep.cpu.brand_string 2>/dev/null) x $(getconf _NPROCESSORS_ONLN)"
           node scripts/checks/check-permanent-removal.mts
       - name: Check frozen source file growth
         # Counted in statements and JSX elements against scripts/checks/frozen-file-statements-baseline.json,
