@@ -10,6 +10,8 @@
 
 AGI 不会独自到来，它将以群体的形式到来。咕咕把你的 agent 和伙伴连在一起：共享上下文、接力干活、一起思考。
 
+首发于 [LINUX DO](https://linux.do)。
+
 [English](README.md) · **简体中文** · [关于咕咕](#关于咕咕) · [官网](https://gugu.nextmind.space/zh/) · [文档](https://gugu.nextmind.space/help/) · [产品对比](https://gugu.nextmind.space/help/comparison/overview/) · [微信群](#交流)
 
 [![Stars](https://img.shields.io/github/stars/GUYI-AI/gugu?style=flat-square&color=E58F28)](https://github.com/GUYI-AI/gugu) [![Version](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fdownload.gugu.nextmind.space%2Freleases%2Fandroid%2Flatest%2Flatest.json&query=%24.version&prefix=v&label=%E7%89%88%E6%9C%AC&style=flat-square&color=328788)](https://gugu.nextmind.space/zh/#download) [![Commit activity](https://img.shields.io/github/commit-activity/m/GUYI-AI/gugu/dev?style=flat-square&color=6A50D4)](https://github.com/GUYI-AI/gugu/commits/dev/) [![License](https://img.shields.io/badge/%E8%AE%B8%E5%8F%AF-%E4%BF%AE%E6%94%B9%E7%89%88%20Apache%202.0-C76B4A?style=flat-square)](LICENSE) [![Platforms](https://img.shields.io/badge/%E5%B9%B3%E5%8F%B0-macOS%20%C2%B7%20Windows%20%C2%B7%20Linux%20%C2%B7%20Android-2F6FDE?style=flat-square)](https://gugu.nextmind.space/zh/#download)
