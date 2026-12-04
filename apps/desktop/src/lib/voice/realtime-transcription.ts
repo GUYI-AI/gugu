@@ -26,15 +26,51 @@ interface Dependencies {
   stopCapture?(): Promise<void>
   completed?(): void
 }
-interface Turn { id: string; audio: Uint8Array; sealed: boolean }
-const TURN_BYTES = 24000 * 2 * 2
-const MIN_TURN_BYTES = 24000 * 2 / 10
+interface Turn { id: string; audio: Uint8Array; sealed: boolean; quiet: number; voiced: number }
+// Each turn is transcribed on its own, so it must end where the speaker paused: a fixed-length cut splits words, and a
+// scrap of a second or so comes back in another language. 300 ms of quiet ends a turn of 3 s or more; a shorter one
+// waits for the next phrase unless the speaker stops for a second. Quiet alone is never sent.
+const BYTES_PER_SECOND = 24000 * 2
+const PAUSE_BYTES = BYTES_PER_SECOND * 3 / 10
+const PHRASE_BYTES = BYTES_PER_SECOND * 3
+const LONG_PAUSE_BYTES = BYTES_PER_SECOND
+/** A turn with less speech than this between its pauses is a click or a breath, not a word; the model invents one for it. */
+const MIN_SPEECH_BYTES = BYTES_PER_SECOND / 5
+const TURN_BYTES = BYTES_PER_SECOND * 15
+const MIN_TURN_BYTES = BYTES_PER_SECOND / 10
+/** Pauses are measured in 10 ms steps, not in the worklet's 100 ms chunks. */
+const STEP_BYTES = BYTES_PER_SECOND / 100
+const CUT_WINDOW_BYTES = STEP_BYTES * 5
+/** Mean square of PCM16 audio; it is speech above RMS 0.01 (the worklet's level 0.05). */
+const SPEECH_ENERGY = 0.01 ** 2
+function energyOf(chunk: Uint8Array) {
+  const view = new DataView(chunk.buffer, chunk.byteOffset, chunk.byteLength)
+  let sum = 0
+  for (let i = 0; i + 1 < chunk.length; i += 2) { const value = view.getInt16(i, true) / 32768; sum += value * value }
+  return sum / Math.max(1, chunk.length >> 1)
+}
+/** Quiet bytes at each end of a chunk; a chunk without a speech step is all quiet. */
+function quietEdges(chunk: Uint8Array) {
+  const quiet: boolean[] = []
+  for (let at = 0; at < chunk.length; at += STEP_BYTES) quiet.push(energyOf(chunk.subarray(at, at + STEP_BYTES)) <= SPEECH_ENERGY)
+  const first = quiet.indexOf(false)
+  if (first < 0) return { speech: false, lead: chunk.length, trail: chunk.length, voiced: 0 }
+  return { speech: true, lead: first * STEP_BYTES, trail: Math.max(0, chunk.length - (quiet.lastIndexOf(false) + 1) * STEP_BYTES),
+    voiced: quiet.filter(step => !step).length * STEP_BYTES }
+}
+function ends(turn: Turn, quiet: number) {
+  return quiet >= LONG_PAUSE_BYTES || (quiet >= PAUSE_BYTES && turn.audio.length - turn.quiet >= PHRASE_BYTES)
+}
+function joined(head: Uint8Array, tail: Uint8Array) {
+  const next = new Uint8Array(head.length + tail.length); next.set(head); next.set(tail, head.length); return next
+}
 export const OFFLINE_LIMIT_MS = 120000
 const isTranscriptText = (event: Record<string, unknown>) => event.content_index === 0 && typeof event.item_id === 'string'
   && (event.type === 'conversation.item.input_audio_transcription.delta' || event.type === 'conversation.item.input_audio_transcription.completed')
 
 export class RealtimeTranscription {
   private turns: Turn[] = []
+  private leadIn = new Uint8Array()
   private connection?: VoiceConnection
   private ready = false
   private connecting = false
@@ -61,37 +97,67 @@ export class RealtimeTranscription {
   }
   audio(chunk: Uint8Array) {
     if (!this.active || !this.recording || !chunk.length) return
-    let offset = 0
-    while (offset < chunk.length) {
-      let turn = this.turns.at(-1)
-      if (!turn || turn.sealed) {
-        turn = { id: String(++this.serial), audio: new Uint8Array(), sealed: false }
-        this.turns.push(turn)
-      }
-      const length = Math.min(TURN_BYTES - turn.audio.length, chunk.length - offset)
-      const next = new Uint8Array(turn.audio.length + length)
-      next.set(turn.audio); next.set(chunk.subarray(offset, offset + length), turn.audio.length)
-      turn.audio = next
-      turn.sealed = next.length === TURN_BYTES
-      offset += length
-      const saved = turn
-      this.write(() => this.deps.journal.save(saved.id, next))
+    const { speech, lead, trail, voiced } = quietEdges(chunk)
+    let turn = this.turns.at(-1)
+    // A pause that ends inside this chunk closes the phrase before it.
+    if (turn && !turn.sealed && speech && ends(turn, turn.quiet + lead)) this.close(turn)
+    if (!turn || turn.sealed) {
+      // Up to one pause of quiet before speech is kept as its lead-in.
+      if (!speech) { const quiet = joined(this.leadIn, chunk); this.leadIn = quiet.slice(Math.max(0, quiet.length - PAUSE_BYTES)); return }
+      turn = { id: String(++this.serial), audio: this.leadIn, sealed: false, quiet: 0, voiced: 0 }
+      this.leadIn = new Uint8Array(); this.turns.push(turn)
     }
+    turn.audio = joined(turn.audio, chunk)
+    turn.voiced += voiced
+    turn.quiet = speech ? trail : turn.quiet + chunk.length
+    if (ends(turn, turn.quiet)) this.close(turn)
+    else if (turn.audio.length >= TURN_BYTES) this.cut(turn)
+    else this.save(turn)
     this.pump()
+  }
+  /** Ends a phrase in the middle of its pause: the soft onset of the next word below the speech level stays with that word. */
+  private close(turn: Turn) {
+    const at = turn.audio.length - (turn.quiet >> 2 << 1)
+    this.leadIn = turn.audio.slice(at)
+    turn.audio = turn.audio.slice(0, at); turn.sealed = true
+    if (turn.voiced < MIN_SPEECH_BYTES) this.drop(turn)
+    else this.save(turn)
+  }
+  private drop(turn: Turn) {
+    this.turns.splice(this.turns.indexOf(turn), 1)
+    this.write(() => this.deps.journal.remove(turn.id))
+  }
+  /** A phrase without a pause is cut in the quietest 50 ms of its last second, between syllables rather than through one. */
+  private cut(turn: Turn) {
+    let at = 0; let least = Infinity
+    for (let start = turn.audio.length - BYTES_PER_SECOND; start + CUT_WINDOW_BYTES <= turn.audio.length; start += STEP_BYTES) {
+      const energy = energyOf(turn.audio.subarray(start, start + CUT_WINDOW_BYTES))
+      if (energy < least) { least = energy; at = start + CUT_WINDOW_BYTES / 2 }
+    }
+    const rest: Turn = { id: String(++this.serial), audio: turn.audio.slice(at), sealed: false, quiet: 0, voiced: 0 }
+    rest.voiced = quietEdges(rest.audio).voiced
+    turn.audio = turn.audio.slice(0, at); turn.sealed = true
+    this.save(turn); this.turns.push(rest); this.save(rest)
+  }
+  private save(turn: Turn) {
+    const audio = turn.audio
+    this.write(() => this.deps.journal.save(turn.id, audio))
   }
   finish(): Promise<void> {
     if (!this.active) return Promise.resolve()
     if (this.finishPromise) return this.finishPromise
     this.recording = false
     const tail = this.turns.at(-1)
-    if (tail && !tail.sealed) {
+    if (tail && !tail.sealed && tail.voiced < MIN_SPEECH_BYTES) this.drop(tail)
+    else if (tail && !tail.sealed) {
       // The API rejects commits shorter than 100 ms. Pad only the final short tail with silence.
       if (tail.audio.length < MIN_TURN_BYTES) {
         const padded = new Uint8Array(MIN_TURN_BYTES); padded.set(tail.audio); tail.audio = padded
       }
       tail.sealed = true
-      this.write(() => this.deps.journal.save(tail.id, tail.audio))
+      this.save(tail)
     }
+    this.leadIn = new Uint8Array()
     this.finishPromise = new Promise<void>(resolve => { this.drained = resolve })
     this.publish(); this.pump(); this.completeIfDrained()
     return this.finishPromise
