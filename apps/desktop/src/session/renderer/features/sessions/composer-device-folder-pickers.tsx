@@ -156,11 +156,19 @@ export function ComposerFolderPicker({ deviceId, folders, choice, lastUsed, last
             disabled={required && available && !available(folder)}
             onClick={() => onPick(folder)}
           >
-            <span className={required ? 'block whitespace-normal wrap-anywhere' : 'block truncate'}>{folderName(folder.path)}</span>
-            {required && (
-              <span className="block whitespace-normal wrap-anywhere text-[length:var(--font-caption)] text-(--em-foreground-muted)">
-                {labelOf(folder.deviceId)}
-                {sameFolder(lastUsed, folder) && lastUsedLabel ? <> · {lastUsedLabel}</> : null}
+            {required ? (
+              <>
+                <span className="block whitespace-normal wrap-anywhere">{folderName(folder.path)}</span>
+                <span className="block whitespace-normal wrap-anywhere text-[length:var(--font-caption)] text-(--em-foreground-muted)">
+                  {labelOf(folder.deviceId)}
+                  {sameFolder(lastUsed, folder) && lastUsedLabel ? <> · {lastUsedLabel}</> : null}
+                </span>
+              </>
+            ) : (
+              <span className="flex min-w-0 items-center gap-2">
+                <span className="min-w-0 truncate">{folderName(folder.path)}</span>
+                {sameFolder(lastUsed, folder) && lastUsedLabel
+                  ? <span className="ms-auto shrink-0 text-[length:var(--font-caption)] text-(--em-foreground-muted)">{lastUsedLabel}</span> : null}
               </span>
             )}
           </MenuItem>
