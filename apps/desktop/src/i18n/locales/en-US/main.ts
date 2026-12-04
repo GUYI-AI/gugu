@@ -793,6 +793,16 @@ export default {
         "system": "System default",
         "zh-CN": "简体中文"
       },
+      "voiceInputLanguage": "Voice input language",
+      "voiceInputLanguageDescription": "The language speech is transcribed in, so short phrases aren't mistaken for another language. Follows the interface language by default.",
+      "voiceInputLanguageOptions": {
+        "follow": "Same as interface",
+        "zh-CN": "简体中文",
+        "zh-TW": "繁體中文",
+        "en": "English",
+        "ja": "日本語",
+        "auto": "Detect automatically"
+      },
       "light": "Light",
       "notifications": "Notifications",
       "notificationsChat": "Chat message notifications",

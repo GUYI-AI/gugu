@@ -775,6 +775,16 @@ export default {
         "system": "跟随系统",
         "zh-CN": "简体中文"
       },
+      "voiceInputLanguage": "语音输入语言",
+      "voiceInputLanguageDescription": "指定语音转文字的识别语种，避免短句被误判成其他语种；默认跟随当前界面语言。",
+      "voiceInputLanguageOptions": {
+        "follow": "跟随界面语言",
+        "zh-CN": "简体中文",
+        "zh-TW": "繁体中文",
+        "en": "English",
+        "ja": "日本語",
+        "auto": "自动识别"
+      },
       "light": "浅色",
       "notifications": "通知",
       "notificationsChat": "聊天消息通知",
