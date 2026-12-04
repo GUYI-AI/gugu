@@ -43,7 +43,6 @@ export function segmentCtxFor(context: ChatContext, state: ChatState, caches: Ch
     permissionFor: (toolCallId: string) =>
       state.session.state.permissions.find((request) => request.toolCall?.toolCallId === toolCallId),
     terminalSnapshot: (terminalId: string) => state.session.state.terminalSnapshot(terminalId),
-    heldOutput: (itemId: string) => state.heldOutputs.get(itemId),
     // 这条会话此刻的状态 —— 只有 active 档会读它(flatten 在那一档的末尾发出这一行)。
     condition: () => state.session.state.condition,
     pendingStarting: () => state.session.state.pendingPrompt?.starting,

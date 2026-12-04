@@ -15,7 +15,6 @@ import { archiveTimestamp, type RemovedSessionIdentity } from '@gugu/core/shared
 import { archiveOnOtherMachine, familyOf } from './session-family';
 import { mapSessionRowToSession } from './utils';
 import { publishProjectVisibility } from '../projects/operations/project-visibility';
-import { dropArchivedSessionDisplay } from '../session-timeline/record-timeline';
 import type {
   ArchivedSessionRef,
   ArchiveOutcome,
@@ -110,9 +109,6 @@ export async function archiveOneLocked(projectId: string, sessionId: string, ski
   });
   sessionEvents._emit('session:archived', sessionId);
   await stopSessionRuntime(projectId, sessionId, row.runtime, skipTransportStop);
-  // Not awaited: the drop waits behind any fold of this session, which must not hold the archival lock.
-  void dropArchivedSessionDisplay(sessionId).catch(error =>
-    log.warn('archiveSession: display cleanup failed', { sessionId, error: String(error) }));
   await publishProjectVisibility(projectId);
   if (removedIdentity) await sessionIdentityHost().release(removedIdentity);
   return row.archivedAt && previous.removedIdentity ? [] : [{ projectId, sessionId }];

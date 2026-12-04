@@ -755,15 +755,6 @@ export const AcpChatPanel = observer(function AcpChatPanel({
         if (!result.ok) throw new Error(result.error.message);
         return result.value;
       },
-      readToolOutput: async (itemId: string) => {
-        if (!store) throw new Error('No session');
-        const result = await rpc.sessionTimeline.sessionToolDetail({ conversationId: store.sessionId, itemId });
-        if (!result.ok) {
-          if (result.error.code === 'record-gone') return 'record-gone' as const;
-          throw new Error(result.error.message);
-        }
-        return result.value;
-      },
       onOpenOutput: ({ output }) => {
         if (!store) return;
         reopenSessionOutput(store.projectId, store.sessionId, output);

@@ -15,7 +15,6 @@ import { and, eq, inArray, isNull, notInArray } from 'drizzle-orm';
 import { isImplicitSessionHomeProjectId } from '@shared/core/projects/session-home-project';
 import type { OpenedOutput } from '@gugu/session-core/acp/client';
 import {
-  identityKeys,
   type RecordCursor,
   type SessionTimeline,
   type Settlement,
@@ -92,13 +91,8 @@ import {
   type PreparedQuestionAnswer,
   type SessionWriteTarget,
 } from './write-bridge';
-import {
-  displayOlder, displaySnapshot, displayToolImage, displayToolOutput, displayTurnIdForSeq, displayTurnPages, findDisplayTurn, withDisplayPrefix,
-  type ToolOutputDetail,
-} from './display-reader';
 import { timelineFactory } from './record-timeline';
 import { indexSource, locateRow, readLocalProjects, readSessionRow, readSessionRows, summaryRuntime } from './session-rows';
-import { ensureJournal, journalLocator } from '../sessions/session-journal';
 import { unsubscribeAll } from './subscriptions';
 import { acquire, beginEntriesReset, disposeAllEntries, entries, fail, release, resetGeneration, withTimeline, type SessionTimelineResult } from './timeline-entries';
 
@@ -266,8 +260,8 @@ export function snapshot(input: {
   conversationId: string;
   limit?: number;
 }): Promise<SessionTimelineResult<TimelineSnapshot>> {
-  return withTimeline(input.conversationId, async (timeline) =>
-    ({ ...await displaySnapshot(timeline, input.limit), nativePublicationFailures: nativePublicationFailures(input.conversationId) })
+  return withTimeline(input.conversationId, (timeline) =>
+    ({ ...timeline.getSnapshot(input.limit === undefined ? undefined : { limit: input.limit }), nativePublicationFailures: nativePublicationFailures(input.conversationId) })
   );
 }
 
@@ -280,7 +274,7 @@ export function after(input: {
     // Asked for now (a revert just landed, say): the record as written by now, wherever it now is.
     await timeline.catchUp();
     const options = { terminalPatch: input.terminalPatch === true };
-    return nativePublicationResult(input.conversationId, withDisplayPrefix(timeline, timeline.getAfter(input.cursor, options)));
+    return nativePublicationResult(input.conversationId, timeline.getAfter(input.cursor, options));
   });
 }
 
@@ -429,7 +423,7 @@ export function older({ conversationId, beforeTurnId, limit }: {
 }): Promise<SessionTimelineResult<TimelineOlderResult>> {
   if (!beforeTurnId) return Promise.resolve(fail('invalid_cursor', '历史分页游标无效'));
   return withTimeline(conversationId, (timeline) =>
-    displayOlder(timeline, limit === undefined ? { beforeTurnId } : { beforeTurnId, limit })
+    timeline.getOlder(limit === undefined ? { beforeTurnId } : { beforeTurnId, limit })
   );
 }
 
@@ -455,11 +449,12 @@ export async function recordHistoryPage(input: {
     const timeline = acquired.value.timeline;
     // Read the moment a turn ended (radar's 「做完了」): the record as written by now, not as far as the tail got.
     await timeline.catchUp();
-    const before = input.beforeSeq === undefined ? undefined : await displayTurnIdForSeq(timeline, input.beforeSeq);
+    const before = input.beforeSeq === undefined ? undefined
+      : timeline.getSnapshot({ limit: Number.MAX_SAFE_INTEGER }).turns.find((turn) => turn.seq === input.beforeSeq);
     if (input.beforeSeq !== undefined && !before) return { ok: true, value: 'no-such-turn' };
     const { turns, hasOlder } = before
-      ? await displayOlder(timeline, { beforeTurnId: before, limit: input.limit })
-      : await displaySnapshot(timeline, input.limit);
+      ? timeline.getOlder({ beforeTurnId: before.id, limit: input.limit })
+      : timeline.getSnapshot({ limit: input.limit });
     return { ok: true, value: { turns, hasOlder } };
   } catch (error) {
     return fail('timeline_failed', caughtMessage(error));
@@ -478,43 +473,39 @@ export async function revertPointStartedAt(conversationId: string, anchor: strin
   try {
     const timeline = acquired.value.timeline;
     await timeline.catchUp();
-    const found = await findDisplayTurn(timeline, { kind: 'nativeMessage', value: anchor }, (turn) =>
-      turn.items.some(item => item.kind === 'message' && item.role === 'user' && item.revertAnchor === anchor));
-    return found?.turn.startedAt ?? null;
+    const turn = timeline.getSnapshot({ limit: Number.MAX_SAFE_INTEGER }).turns
+      .find((one) => one.items.some((item) => item.kind === 'message' && item.role === 'user' && item.revertAnchor === anchor));
+    return turn?.startedAt ?? null;
   } finally {
     release(acquired.value);
   }
 }
 
-/** A recorded event's turn, found by the agent's identity key (not by materializing the conversation). */
-export async function findRecordEventTurn(conversationId: string, key: string) {
+/**
+ * Every turn of the session's record as written by now; 'no-record' when there is no record to read (a stand-in, a
+ * harness without a reader).
+ */
+export async function recordTurns(conversationId: string): Promise<TimelineSnapshot['turns'] | 'no-record'> {
   const acquired = await acquire(conversationId);
   if (!acquired.ok) throw new Error(acquired.error.message);
   try {
-    if (acquired.value.standIn) return null;
+    if (acquired.value.standIn) return 'no-record';
     const timeline = acquired.value.timeline;
     await timeline.catchUp();
-    return await findDisplayTurn(timeline, { kind: 'item', value: key }, turn => identityKeys(turn).has(key));
+    return timeline.getSnapshot({ limit: Number.MAX_SAFE_INTEGER }).turns;
   } finally {
     release(acquired.value);
   }
 }
 
-/** Visit the record in order, stopping on an unreadable turn or when there is no record. */
-export async function visitRecordTurns(
-  conversationId: string,
-  visit: (turn: TimelineSnapshot['turns'][number]) => boolean,
-): Promise<boolean> {
+/** The session's history as the person sees it now: every turn of its timeline, a stand-in's included. */
+export async function historyTurns(conversationId: string): Promise<TimelineSnapshot['turns']> {
   const acquired = await acquire(conversationId);
   if (!acquired.ok) throw new Error(acquired.error.message);
   try {
-    if (acquired.value.standIn) return false;
     const timeline = acquired.value.timeline;
     await timeline.catchUp();
-    for await (const page of displayTurnPages(timeline)) {
-      for (const turn of page) if (!visit(turn)) return false;
-    }
-    return true;
+    return timeline.getSnapshot({ limit: Number.MAX_SAFE_INTEGER }).turns;
   } finally {
     release(acquired.value);
   }
@@ -526,17 +517,14 @@ export async function backfillSessionIndex(conversationId: string, respectRetry 
   return indexSessionRecord(conversationId, indexSource(row, locateRow(row, true)), { backfill: true, respectRetry });
 }
 
-/** The settling watch takes a read lease independently of the interactive cache. */
+/** The settling watch owns this reader. It cannot populate or dispose the interactive cache. */
 async function openIngestionRecord(conversationId: string, includeArchived?: boolean): Promise<SessionTimeline | null> {
   const row = readSessionRow(conversationId, { includeArchived });
   if (!row || !timelineFactory) return null;
   const location = locateRow(row);
   if (!location.supported) return null;
   const generation = resetGeneration;
-  const factory = timelineFactory;
-  const journal = summaryRuntime(row.runtime) === 'acp' ? journalLocator(conversationId) : null;
-  if (journal) await ensureJournal(conversationId);
-  const timeline = await factory({ locator: location.locator, journal, conversationId, settling: true });
+  const timeline = await timelineFactory({ locator: location.locator, conversationId });
   if (generation !== resetGeneration) { timeline.dispose(); return null; }
   return timeline;
 }
@@ -552,7 +540,7 @@ export async function watchRecordSettled(conversationId: string, signal: AbortSi
   let unsubscribe = () => {};
   try {
     return await new Promise<boolean>((resolve) => {
-      const check = () => { if (timeline.getSnapshot({ limit: 1, recordOnly: true }).turns.at(-1)?.outcome) resolve(true); };
+      const check = () => { if (timeline.getSnapshot({ limit: 1 }).turns.at(-1)?.outcome) resolve(true); };
       signal.addEventListener('abort', () => resolve(false), { once: true });
       if (signal.aborted) resolve(false);
       unsubscribe = timeline.subscribe(timeline.getSnapshot({ limit: 1 }).cursor, check);
@@ -586,15 +574,7 @@ export async function readOpenedFile(
 /** Look up the requested image in this session before touching its record. */
 export async function readToolImage({ conversationId, itemId, index }: { conversationId: string; itemId: string; index: number }) {
   // The visible tile already came from a loaded timeline. Reading it must not restart the record source.
-  return withTimeline(conversationId, timeline => displayToolImage(timeline, itemId, index), { cachedOnly: true });
-}
-
-/** A tool's whole output, read back from the session record when the display file left it there (`ToolOutputRecord`). */
-export async function readToolDetail({ conversationId, itemId }: { conversationId: string; itemId: string }): Promise<SessionTimelineResult<ToolOutputDetail>> {
-  const read = await withTimeline(conversationId, timeline => displayToolOutput(timeline, itemId), { cachedOnly: true });
-  if (!read.ok) return read;
-  if (read.value === 'record-gone') return fail('record-gone', 'This output is no longer in the session record');
-  return read.value ? { ok: true, value: read.value } : fail('not_found', `No tool ${itemId} in this session`);
+  return withTimeline(conversationId, timeline => timeline.readToolImage?.(itemId, index) ?? null, { cachedOnly: true });
 }
 
 /** 这条会话给人打开过的文件与网页,最近的在前(桌面「输出」、手机读的都是这一份)。 */
@@ -1055,13 +1035,11 @@ function settlementOf(timeline: SessionTimeline, itemId: string): Settlement | n
 }
 
 /** 测试与收尾用：拆掉所有订阅与缓存实例。 */
-export async function resetSessionTimelineService(): Promise<void> {
+export function resetSessionTimelineService(): void {
   resetAsks();
-  const writers = beginEntriesReset();
+  beginEntriesReset();
   unsubscribeAll();
   disposeAllEntries();
-  const { waitForSessionIndexDisplayReaders } = await import('../session-index/session-index');
-  await Promise.all([writers, waitForSessionIndexDisplayReaders()]);
 }
 
 export async function changeQueue(input: { conversationId: string; action: import('@gugu/session-core/session-record/contract').SessionpageQueueAction }): Promise<SessionTimelineResult<null>> {

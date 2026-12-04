@@ -587,14 +587,6 @@ function useSessionTranscriptCommands(
       if (!result.ok) throw new Error(result.error.message)
       return result.value
     },
-    readToolOutput: async itemId => {
-      const result = await machineRpc(deviceId, local).sessionTimeline.sessionToolDetail({ conversationId: sessionId, itemId })
-      if (!result.ok) {
-        if (result.error.code === 'record-gone') return 'record-gone' as const
-        throw new Error(result.error.message)
-      }
-      return result.value
-    },
     conversationClock: () => hostNow(local ? null : deviceId),
     conversationAgentSession: () => sessionId, conversationAgentUserId: () => agentUserId ?? null, readConversationFile: input => readConversationFile(local, deviceId, input),
     ...quotes.commands,

@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import type { TranscriptTurn } from '@gugu/session-core/acp';
+import { identityKeys } from '@gugu/session-core/session-record';
 import type { ActivityEvent, ActivityQuery } from '../../../../foundation/activity-contract';
 import { activityJournal } from './collector';
 
@@ -44,14 +45,16 @@ const UNANCHORED_NOTE = 'Source records are read now and may have changed; a tur
  * that differently) = undefined, and the latest turns are read unanchored instead.
  */
 async function eventTurnContext(event: ActivityEvent, sessionId: string, key: string) {
-  const { findRecordEventTurn } = await import('@main/core/session-timeline/service');
+  const { recordTurns } = await import('@main/core/session-timeline/service');
   // Unreadable is reported by the unanchored read that follows.
-  const found = await findRecordEventTurn(sessionId, key).catch(() => null);
-  if (!found) return undefined;
-  const { turn, hasOlder } = found;
+  const turns = await recordTurns(sessionId).catch(() => 'no-record' as const);
+  if (turns === 'no-record') return undefined;
+  const at = turns.findIndex(turn => identityKeys(turn).has(key));
+  if (at < 0) return undefined;
+  const turn = turns[at]!;
   return { event, context_available: true, source: 'provider_record', scope: 'event_turn', event_anchored: true,
     note: 'The turn this event recorded, as the record holds it now. Claims of completion require verification.',
-    has_older: hasOlder, next_before_seq: hasOlder ? turn.seq : null, context: [contextTurn(turn)] };
+    has_older: at > 0, next_before_seq: at > 0 ? turn.seq : null, context: [contextTurn(turn)] };
 }
 
 function contextTurn(turn: TranscriptTurn) {

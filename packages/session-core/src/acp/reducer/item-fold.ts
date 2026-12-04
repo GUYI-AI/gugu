@@ -622,20 +622,8 @@ function foldToolEntity(
   const toolId = makeToolId(turnId, event.toolCallId);
   const owned = items.filter((item): item is ToolCallItem => isToolCallItem(item) && item.toolCallId === event.toolCallId);
   const previous = owned.find(item => item.id === toolId) ?? owned[0];
-  const { next, patch } = nextToolEntity(previous, event, toolId, previous ? previous.seq : nextSeq(items), at);
-  return patch ? upsertToolCallItem(items, next) : placeToolEntity(items, event, next);
-}
-
-/** The entity a tool event leaves: `previous` (without children) patched, or a new one at `seq`; `patch` when it now holds a diff. */
-function nextToolEntity(
-  previous: ToolCallItem | undefined,
-  event: Extract<NormalizedEvent, { kind: 'tool_call' | 'tool_update' }>,
-  toolId: string,
-  seq: number,
-  at: number,
-): { next: ToolCallItem; patch: boolean } {
   const initial = previous ?? createToolCallItem({
-    id: toolId, seq, toolCallId: event.toolCallId,
+    id: toolId, seq: nextSeq(items), toolCallId: event.toolCallId,
     title: '', toolKind: null, status: null, parentToolCallId: undefined, locations: [], startedAt: at,
   });
   const merged = patchToolEntity(initial, event);
@@ -647,9 +635,11 @@ function nextToolEntity(
   });
   const next = { ...(fresh.kind === merged.kind ? merged : {}), ...fresh, status: merged.status } as ToolCallItem;
   if (merged.contentBlocks !== undefined) next.contentBlocks = merged.contentBlocks;
-  if (projectToolContent(next.contentBlocks ?? []).diffs.length) return { next: { ...next, kind: 'patch-tool-call' }, patch: true };
+  if (projectToolContent(next.contentBlocks ?? []).diffs.length) {
+    return upsertToolCallItem(items, { ...next, kind: 'patch-tool-call' });
+  }
   if (merged._meta !== undefined) next._meta = merged._meta;
-  return { next, patch: false };
+  return placeToolEntity(items, event, next);
 }
 
 function placeToolEntity(
@@ -663,21 +653,8 @@ function placeToolEntity(
 }
 
 export function foldItem(items: TranscriptItem[], event: FoldEvent, turnId: string, at: number, stampAt?: number): TranscriptItem[] {
-  const stamp = toolStampAt(event, stampAt);
-  // 流式片段(消息 / 思维)只改写**一个顶层条目**的内容,改不动任何工具结构:那棵树是从 id / kind / seq
-  // 派生的,而这三样一个片段都动不了。所以这条路上不必先把整份条目摊平、排序、再重建树 —— 那是
-  // O(全部条目) 的活,而它恰好是全应用最热的一条路(一个回合里每来一个片段就走一次)。
-  // 实测(Windows,2000 条目的回合,3000 个片段):重建树每个片段 0.90ms、合计 2.71s;只改那一条之后
-  // 0.05ms、合计 0.16s(#1181)。新条目与工具事件见 `foldInPlace`。
-  return updateStreamedItem(items, event, turnId, at) ?? foldInPlace(items, event, turnId, at, stampAt, stamp)
-    ?? rebuildFoldItem(items, event, turnId, at, stampAt);
-}
-
-/** `foldItem` by rebuilding the whole tree for every event; `foldItem` must always leave what this leaves. */
-export function rebuildFoldItem(items: TranscriptItem[], event: FoldEvent, turnId: string, at: number, stampAt?: number): TranscriptItem[] {
-  const stamp = toolStampAt(event, stampAt);
-  const result = updateStreamedItem(items, event, turnId, at) ?? foldIntoTree(items, event, turnId, at, stampAt);
-  if (stamp === undefined) return result;
+  const result = foldItemContent(items, event, turnId, at, stampAt);
+  if (stampAt === undefined || !['tool_call', 'tool_update', 'subagent_done', 'background_command_done'].includes(event.kind)) return result;
   const before = new Map(flattenItems(items).map(item => [item.id, item]));
   const clock = (item: TranscriptItem): TranscriptItem => {
     if (item.kind === 'tool-group') {
@@ -685,151 +662,36 @@ export function rebuildFoldItem(items: TranscriptItem[], event: FoldEvent, turnI
       return children.some((child, i) => child !== item.children[i]) ? { ...item, children } : item;
     }
     if (!isToolCallItem(item)) return item;
-    return stampTool(item, before.get(item.id), stamp);
+    const previous = before.get(item.id);
+    const arrival = item.at === undefined && !previous;
+    const completion = item.completedAt === undefined && item.status !== 'running'
+      && (!previous || ('status' in previous && previous.status === 'running'));
+    return arrival || completion ? { ...item, ...(arrival ? { at: stampAt } : {}), ...(completion ? { completedAt: stampAt } : {}) } : item;
   };
   return result.map(clock);
 }
 
-/** The wall clock a tool event stamps on the tools it leaves: only these kinds, and never during replay. */
-function toolStampAt(event: FoldEvent, stampAt: number | undefined): number | undefined {
-  return ['tool_call', 'tool_update', 'subagent_done', 'background_command_done'].includes(event.kind) ? stampAt : undefined;
-}
-
-/** A tool's arrival and completion times, stamped the first time it is seen and the first time it stops running. */
-function stampTool(item: ToolCallItem, previous: TranscriptItem | undefined, stampAt: number): ToolCallItem {
-  const arrival = item.at === undefined && !previous;
-  const completion = item.completedAt === undefined && item.status !== 'running'
-    && (!previous || ('status' in previous && previous.status === 'running'));
-  return arrival || completion ? { ...item, ...(arrival ? { at: stampAt } : {}), ...(completion ? { completedAt: stampAt } : {}) } : item;
-}
-
-/**
- * @@@in-place-fold - most events of a long turn change one node of its tree: a new message or thinking row, a new
- * top-level tool call, or an update to a tool already there. Rebuilding the whole tree for each (flatten, sort,
- * `buildTree`) made a long turn quadratic: a turn of 4,000 tool calls spent about 30 s here. These shapes are applied to
- * the tree directly and leave the same tree, key for key, that the rebuild leaves. Anything that can move a node — a
- * new parent, a child arriving before its parent, a read joining a run, a kind change, two entities sharing a call
- * id — returns null and is rebuilt. `items` is always a tree this fold produced, so it is already normalized.
- */
-function foldInPlace(
+function foldItemContent(
   items: TranscriptItem[],
   event: FoldEvent,
   turnId: string,
   at: number,
-  stampAt: number | undefined,
-  toolStamp: number | undefined,
-): TranscriptItem[] | null {
-  if (event.kind === 'message' || event.kind === 'thinking') return appendRowInPlace(items, event, turnId, at, stampAt);
-  if (event.kind === 'tool_call' || event.kind === 'tool_update') return foldToolInPlace(items, event, turnId, at, toolStamp);
-  return null;
-}
+  /**
+   * 真实的墙上时钟,**回放时缺席**(见 `transcriptMessageSchema.at`)。与 `at` 分开传是
+   * 因为 `at` 在回放时仍要用来算工具行的时长等相对量,而写进条目的绝对时刻不能是回放的钟。
+   */
+  stampAt?: number
+): TranscriptItem[] {
+  // 流式片段(消息 / 思维)只改写**一个顶层条目**的内容,改不动任何工具结构:那棵树是从 id / kind / seq
+  // 派生的,而这三样一个片段都动不了。所以这条路上不必先把整份条目摊平、排序、再重建树 —— 那是
+  // O(全部条目) 的活,而它恰好是全应用最热的一条路(一个回合里每来一个片段就走一次,见 `foldItem`)。
+  // 实测(Windows,2000 条目的回合,3000 个片段):重建树每个片段 0.90ms、合计 2.71s;只改那一条之后
+  // 0.05ms、合计 0.16s(#1181)。
+  // ❌ 这一趟只接「条目已经在场」的更新:新条目要现算 seq、可能插在别处,那条路照旧走下面。
+  const streamed = updateStreamedItem(items, event, turnId, at);
+  if (streamed) return streamed;
 
-/** An existing row was a streamed fragment (`updateStreamedItem`); a new one always lands last, at the top level. */
-function appendRowInPlace(
-  items: TranscriptItem[],
-  event: Extract<FoldEvent, { kind: 'message' | 'thinking' }>,
-  turnId: string,
-  at: number,
-  stampAt: number | undefined,
-): TranscriptItem[] | null {
-  const scan = treeScan(items, null);
-  if (scan.rebuild) return null;
-  const row = event.kind === 'message'
-    ? newMessage(event, turnId, scan.maxSeq + 1, stampAt)
-    : newThinking(event, turnId, scan.maxSeq + 1, at);
-  return [...finalizeOpenThinking(items, at), row];
-}
-
-function foldToolInPlace(
-  items: TranscriptItem[],
-  event: Extract<NormalizedEvent, { kind: 'tool_call' | 'tool_update' }>,
-  turnId: string,
-  at: number,
-  toolStamp: number | undefined,
-): TranscriptItem[] | null {
-  const scan = treeScan(items, event.toolCallId);
-  const toolId = makeToolId(turnId, event.toolCallId);
-  if (scan.rebuild || scan.hits.length > 1 || (scan.hits.length === 1 && scan.hits[0].node.id !== toolId)) return null;
-  const hit = scan.hits[0];
-  const previous = hit ? stripChildren(hit.node) : undefined;
-  const { next } = nextToolEntity(previous, event, toolId, previous ? previous.seq : scan.maxSeq + 1, at);
-  const top = finalizeOpenThinking(items, at);
-  if (!hit) {
-    if (scan.orphan || next.parentToolCallId !== undefined || next.kind === 'read-tool-call') return null;
-    return [...top, toolStamp === undefined ? next : stampTool(next, undefined, toolStamp)];
-  }
-  return updateToolInPlace(items, top, hit, next, toolStamp);
-}
-
-/** The tool at `hit` replaced by `next`, when it keeps its kind and parent, so nothing around it moves. */
-function updateToolInPlace(
-  items: TranscriptItem[],
-  top: TranscriptItem[],
-  hit: TreeScan['hits'][number],
-  next: ToolCallItem,
-  toolStamp: number | undefined,
-): TranscriptItem[] | null {
-  if (next.kind !== hit.node.kind || next.parentToolCallId !== hit.node.parentToolCallId) return null;
-  const attached = hit.node.children?.length ? { ...next, children: hit.node.children } as ToolCallItem : next;
-  // The clock reaches the top level and read groups there, never a tool's own children (`rebuildFoldItem`).
-  const clocked = hit.path.length === 1 || (hit.path.length === 2 && isToolGroup(items[hit.path[0]]));
-  const node = toolStamp === undefined || !clocked ? attached : stampTool(attached, stripChildren(hit.node), toolStamp);
-  return replaceAt(top === items ? [...items] : top, hit.path, node);
-}
-
-type TreeScan = { maxSeq: number; hits: Array<{ node: ToolCallItem; path: number[] }>; orphan: boolean; rebuild: boolean };
-
-/**
- * One walk of the tree: the highest seq, the tool nodes of `toolCallId`, whether any node names it as its parent, and
- * whether a rebuild would rewrite a node it does not touch. The rebuild writes every parent as `{ ...tool, children }`
- * and recomputes every read group's status; a tool stamped after its children were attached carries its stamp after
- * them, and a committed turn patched in place (`patchToolCallInTurns`) can hold a group whose status lags its children.
- * The display bytes follow both, so such a tree is rebuilt.
- */
-function treeScan(items: readonly (TranscriptItem | ToolNode)[], toolCallId: string | null): TreeScan {
-  const scan: TreeScan = { maxSeq: -1, hits: [], orphan: false, rebuild: false };
-  const path: number[] = [];
-  const visit = (nodes: readonly (TranscriptItem | ToolNode)[]): void => {
-    for (let i = 0; i < nodes.length; i++) {
-      const node = nodes[i];
-      path.push(i);
-      if (isToolGroup(node as TranscriptItem)) {
-        const group = node as ToolGroup;
-        if (group.status !== readGroupStatus(group.children)) scan.rebuild = true;
-        visit(group.children);
-      } else {
-        if (node.seq > scan.maxSeq) scan.maxSeq = node.seq;
-        if (isToolCallItem(node as TranscriptItem)) {
-          const tool = node as ToolCallItem;
-          if (tool.toolCallId === toolCallId) scan.hits.push({ node: tool, path: [...path] });
-          if (toolCallId !== null && tool.parentToolCallId === toolCallId) scan.orphan = true;
-          if (tool.children?.length) {
-            if (Object.keys(tool).at(-1) !== 'children') scan.rebuild = true;
-            visit(tool.children);
-          }
-        }
-      }
-      path.pop();
-    }
-  };
-  visit(items);
-  return scan;
-}
-
-/** `top` with the node at `path` replaced; the groups and tools above it are copied, a read group's status recomputed. */
-function replaceAt(top: TranscriptItem[], path: readonly number[], node: ToolCallItem): TranscriptItem[] {
-  const place = (nodes: (TranscriptItem | ToolNode)[], depth: number): void => {
-    const at = path[depth];
-    if (depth === path.length - 1) { nodes[at] = node; return; }
-    const parent = nodes[at] as ToolGroup | ToolCallItem;
-    const children = [...parent.children!] as ToolNode[];
-    place(children, depth + 1);
-    nodes[at] = isToolGroup(parent as TranscriptItem)
-      ? { ...(parent as ToolGroup), status: readGroupStatus(children), children }
-      : { ...(parent as ToolCallItem), children } as ToolCallItem;
-  };
-  place(top, 0);
-  return top;
+  return foldIntoTree(items, event, turnId, at, stampAt);
 }
 
 function foldIntoTree(
@@ -845,8 +707,18 @@ function foldIntoTree(
       return foldNewMessage(flatItems, event, turnId, at, stampAt);
 
     case 'thinking': {
+      const id = makeThinkingId(turnId, event.messageId);
       // 同上:已经在场的思维行由 `updateStreamedItem` 接走,这里只剩新建。
-      return normalizeToolStructure([...finalizeOpenThinking(flatItems, at), newThinking(event, turnId, nextSeq(flatItems), at)], turnId);
+      const newThinking: TranscriptThinking = foldMessageContent({
+        kind: 'thinking',
+        id,
+        seq: nextSeq(flatItems),
+        segmentId: event.messageId,
+        text: '',
+        status: 'thinking',
+        startedAt: at,
+      }, event);
+      return normalizeToolStructure([...finalizeOpenThinking(flatItems, at), newThinking], turnId);
     }
 
     /**
@@ -918,21 +790,14 @@ function foldNewMessage(
   at: number,
   stampAt: number | undefined
 ): TranscriptItem[] {
+  const id = messageEntityId(turnId, event);
   // 已经在这个回合里的消息由 `updateStreamedItem` 接走了(那条路不重建树),走到这里的一律是新消息。
+  // New message.
   const base = finalizeOpenThinking(flatItems, at);
-  return normalizeToolStructure([...base, newMessage(event, turnId, nextSeq(base), stampAt)], turnId);
-}
-
-function newMessage(
-  event: Extract<FoldEvent, { kind: 'message' }>,
-  turnId: string,
-  seq: number,
-  stampAt: number | undefined
-): TranscriptMessage {
-  return foldMessageContent({
+  const newMsg: TranscriptMessage = foldMessageContent({
     kind: 'message',
-    id: messageEntityId(turnId, event),
-    seq,
+    id,
+    seq: nextSeq(base),
     role: event.role,
     text: '',
     ...(event.attachments?.length ? { attachments: event.attachments } : {}),
@@ -942,18 +807,7 @@ function newMessage(
     // 只在**新建**这条消息时写:它说的是这条消息什么时候开始到的,后面的分片不该把它往后推。
     ...(stampAt !== undefined ? { at: stampAt } : {}),
   }, event);
-}
-
-function newThinking(event: Extract<FoldEvent, { kind: 'thinking' }>, turnId: string, seq: number, at: number): TranscriptThinking {
-  return foldMessageContent({
-    kind: 'thinking',
-    id: makeThinkingId(turnId, event.messageId),
-    seq,
-    segmentId: event.messageId,
-    text: '',
-    status: 'thinking',
-    startedAt: at,
-  }, event);
+  return normalizeToolStructure([...base, newMsg], turnId);
 }
 
 function foldCompaction(

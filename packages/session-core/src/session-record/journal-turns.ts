@@ -22,7 +22,7 @@ export function withJournalTurns(turns: readonly TranscriptTurn[], journal: read
     recorded.forEach((turn, at) => {
       const index = nearest[at]!;
       if (index < 0) unmatched.push(turn);
-      else patched[index] = withJournalOutcome(patched[index]!, turn);
+      else patched[index] = endedAs(patched[index]!, turn);
     });
     turns = patched;
     journal = unmatched.length === 0 ? journal : [...journal, ...unmatched].sort((a, b) => (a.startedAt ?? 0) - (b.startedAt ?? 0));
@@ -47,7 +47,7 @@ const ended = new WeakMap<TranscriptTurn, { by: TranscriptTurn; turn: Transcript
  * the record holds less of the agent's side than the runtime saw, the agent's side is the runtime's; the person's
  * message stays the record's.
  */
-export function withJournalOutcome(turn: TranscriptTurn, by: TranscriptTurn): TranscriptTurn {
+function endedAs(turn: TranscriptTurn, by: TranscriptTurn): TranscriptTurn {
   const known = ended.get(turn);
   if (known?.by === by) return known.turn;
   const items = holdsLess(turn, by) ? [...turn.items.filter(isPrompt), ...by.items.filter(item => !isPrompt(item))] : turn.items;

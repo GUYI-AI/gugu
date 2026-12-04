@@ -1,4 +1,4 @@
-import { fileSha256 } from '../../../core/src/shared/fileDigest.ts';
+import { sha256 } from '@noble/hashes/sha2.js';
 import { bytesToHex, utf8ToBytes } from '@noble/hashes/utils.js';
 import type { TurnAnnotation } from './models/turn-annotations';
 import { HOST_PROMPT_HASH, SESSION_CONTEXT_SENT, UNRECORDED_PROMPT, type SessionContextSent } from './native-prompt-key.ts';
@@ -27,15 +27,8 @@ export { HOST_PROMPT_HASH, SESSION_CONTEXT_SENT, UNRECORDED_PROMPT, type Session
  * Gugu sent in front of it was taken out (`markTurn`). Its receipt is that of the whole prompt sent, context included.
  */
 export const RECORDED_PROMPT_DIGEST = 'guguRecordedPromptSha256';
-// Native where the host has node:crypto, noble where it has not: the iOS agent bundle runs this in JavaScriptCore
-// (scripts/build/build-ios-agent.mjs, platform browser). @@@native-file-sha256
-const hash = (text: string) => {
-  const digest = fileSha256.create();
-  try {
-    digest.update(utf8ToBytes(text));
-    return bytesToHex(digest.digest());
-  } finally { digest.destroy(); }
-};
+// Not node:crypto: the iOS agent bundle runs this in JavaScriptCore (scripts/build/build-ios-agent.mjs, platform browser).
+const hash = (text: string) => bytesToHex(sha256(utf8ToBytes(text)));
 /**
  * The receipt a host prompt carries for the native text its agent recorded for it. The host keeps the person's words;
  * the agent's record holds what was sent (with the host's attachment lines and context), so only the receipt ties them.
@@ -55,14 +48,8 @@ export const nativePromptMeta = (blocks: unknown): Record<string, string> => ({ 
 export function recordedPromptDigest(message: { text: string; content?: readonly { type: string; text?: unknown }[]; _meta?: Record<string, unknown> }): string {
   const native = message._meta?.[RECORDED_PROMPT_DIGEST];
   if (typeof native === 'string') return native;
-  // A changed message is a new object, so a fold that shows the same prompt at every block hashes it once.
-  const known = recordedDigests.get(message);
-  if (known !== undefined) return known;
-  const digest = sentPromptDigest(message.content?.filter(block => block.type === 'text') ?? [{ type: 'text', text: message.text }]);
-  recordedDigests.set(message, digest);
-  return digest;
+  return sentPromptDigest(message.content?.filter(block => block.type === 'text') ?? [{ type: 'text', text: message.text }]);
 }
-const recordedDigests = new WeakMap<object, string>();
 
 /** What the person sent with a prompt: their own words (the files they attached are linked in them) and the comments they left. */
 export type HostPrompt = { text: string; annotations?: TurnAnnotation[] };
