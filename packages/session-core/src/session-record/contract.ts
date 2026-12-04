@@ -700,9 +700,12 @@ export type RemoteCaller = RemoteSessionCaller | RemoteAppCaller;
 /** App 发消息的送法(`messageAgent` 的 queue / defer / key):本机这台和别的机器上同一份。 */
 export type AppMessageOptions = { delivery?: 'queue' | 'defer'; key?: string };
 export type AppMessageReceipt = { id: string; deferred?: true };
-/** An App starts an agent on another computer through the same App spawn core. */
+/**
+ * An App starts an agent (here or on another computer) through the same App spawn core. `chat`: the group it joins, or
+ * NOT_IN_ANY_CHAT; the spawn core refuses one without it. `cwd`: one of that group's folders on the computer it runs on.
+ */
 export type AppSpawnAction = { action: 'spawn'; prompt: string; spawn: {
-  title?: string; harness?: string; model?: string; transport?: 'acp' | 'pty'; project?: string; chat?: string; device?: string;
+  title?: string; harness?: string; model?: string; transport?: 'acp' | 'pty'; cwd?: string; chat?: string; device?: string;
 } };
 /** App 调用方给一条会话发消息(会话 id 由发起方从那台机器的会话列表里取)。 */
 export type AppMessageAction = { action: 'message'; session_ids: [string]; text: string } & AppMessageOptions;

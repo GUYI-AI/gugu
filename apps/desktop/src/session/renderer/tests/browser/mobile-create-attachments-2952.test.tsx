@@ -50,6 +50,12 @@ vi.mock('@/components/session-watch/sessionpage-rpc', () => ({
   createSession: fixture.create, ensureAgentChatOn: fixture.chat,
   fetchPhoneCreateOptions: vi.fn(), fetchPhoneCreateModels: vi.fn(), createPhoneSession: fixture.create,
 }))
+// A group task starts only in one of the group's folders: the group has one on the fixture device.
+vi.mock('@/lib/groups/groupMounts', async original => ({ ...await original<object>(),
+  useGroupMounts: (chatId: string | null) => chatId
+    ? { state: 'value', value: [{ chatId, deviceId: 'attachment-device', path: '/fixture', createdAt: '2026-12-04T00:00:00.000Z' }], stale: false, error: null }
+    : { state: 'unknown' },
+}))
 vi.mock('@/lib/attachmentsEndpoint', () => ({ placeFolderFile: (file: File, to: unknown) => fixture.place(file, to) }))
 vi.mock('@/lib/outbox/kinds/sessionInput', async original => ({ ...(await original<object>()), enqueueSessionInput: fixture.enqueue }))
 vi.mock('@/lib/voice/microphone', () => ({ captureMicrophone: fixture.capture }))

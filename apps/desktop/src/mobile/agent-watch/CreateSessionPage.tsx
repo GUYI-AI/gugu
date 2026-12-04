@@ -161,6 +161,7 @@ export function CreateSessionSheet({ group, onClose, onCreated }: GroupSheet & P
 
 function CreateSessionForm({ agentCardGroup = null, onBack, onCreated }: CreateSessionPageProps & { agentCardGroup?: AgentCardGroup | null }) {
   const { t } = useTranslation('main')
+  const { t: tFlow } = useTranslation('mobileTaskFlow')
   const ownerId = useAuth().user?.id ?? null
   const { devices: hosts, phones } = useDevicesStore()
   const { isHome, label: machineLabel } = useMachineLabel()
@@ -170,22 +171,25 @@ function CreateSessionForm({ agentCardGroup = null, onBack, onCreated }: CreateS
   const [pickedId, pick] = useState<string | null>(null)
   const draftKey = ownerId ? mobileCreationDraftKey(ownerId, agentCardGroup?.chatId) : null
   const submittedDeviceId = awaitingDeviceId(draftKey)
-  // In a group: one of my folders mounted there may be where the task starts (and so its device).
+  // In a group the task starts in one of my folders mounted there, and so on its device; never outside them (owner 12-04).
   const folder = usePhoneGroupTaskFolder(agentCardGroup?.chatId ?? null)
-  const machine = folder?.machine ?? rows.find(row => row.device.device_id === (submittedDeviceId ?? pickedId ?? defaultCreateMachine(rows)))
+  const choices = folder ? (folder.machine ? [folder.machine] : []) : rows
+  const machine = folder ? folder.machine : rows.find(row => row.device.device_id === (submittedDeviceId ?? pickedId ?? defaultCreateMachine(rows)))
   const previous = useRef<{ ownerId: typeof ownerId; machine?: typeof machine }>({ ownerId })
   if (previous.current.ownerId !== ownerId) previous.current = { ownerId }
   if (machine) previous.current.machine = machine
   const editingMachine = machine ?? (submittedDeviceId && previous.current.machine?.device.device_id !== submittedDeviceId ? undefined : previous.current.machine)
   const target = (busy: boolean, configuration?: CreationConfiguration) => (
-    <CreateTarget machines={rows} machine={machine} onMachine={pick} machineLabel={machineLabel}
+    <CreateTarget machines={choices} machine={machine} onMachine={pick} machineLabel={machineLabel}
       conversationKey={`create:${ownerId ?? 'signed-out'}:${agentCardGroup?.chatId ?? ''}`}
       busy={busy} configuration={configuration} groupFolder={folder?.control} scopeChatId={agentCardGroup?.chatId ?? null} />
   )
 
   if (!editingMachine) {
     if (agentCardGroup) return <div className="gg-aw gg-phone-group-agent-form">
-      {target(false)}{folder?.overlay}<PhoneHostSetupEntry />
+      {target(false)}{folder?.overlay}
+      {folder?.missing && <p className="gg-phone-composer-sheet-status" data-testid="phone-task-folder-missing">{tFlow('groupNoFolder')}</p>}
+      <PhoneHostSetupEntry />
     </div>
     return (
       <AgentWatchScreen title={t('agentWatch.create.title')} onBack={onBack} testId="agent-watch-create-page">
@@ -197,7 +201,7 @@ function CreateSessionForm({ agentCardGroup = null, onBack, onCreated }: CreateS
     <CreateOnMachine
       key={ownerId ?? 'signed-out'}
       device={editingMachine.device}
-      targetAvailable={!!machine && (!folder?.machine || machine.available)}
+      targetAvailable={!!machine && (!folder || machine.available)}
       cwd={folder?.machine?.path ?? undefined}
       draftKey={draftKey}
       overlay={folder?.overlay}
