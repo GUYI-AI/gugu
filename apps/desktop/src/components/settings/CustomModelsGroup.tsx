@@ -17,11 +17,10 @@ import { useSessionMessages } from '@renderer/localization/use-session-messages'
 import { useAgents } from '@renderer/lib/stores/use-agents';
 import { refreshModelSubscriptions, subscriptionPlan, useSubscriptionPlan, errorText } from '@renderer/features/settings/subscriptions/subscription-queries';
 import { customModels } from '@renderer/features/sessions/session-config/custom-models';
-import { customModelApiUrl, type CustomModelConnection } from '@gugu/session-core/models/custom-model';
+import { customModelApiUrl, numberSharedLabels, type CustomModelConnection } from '@gugu/session-core/models/custom-model';
 import { providerPresets } from '@gugu/session-core/models/provider-presets';
 import { vendorName } from '@/i18n/vendorName';
 import { modelProviderIcon } from '@renderer/features/sessions/session-config/model-provider-icon';
-import { numberSharedLabels } from '@renderer/features/sessions/session-config/custom-model-options';
 import { useSelectedRemoteDevice } from '@renderer/features/remote-hosts/device-scope-picker';
 import { settingsDeviceStore } from '@renderer/features/remote-hosts/device-scope-store';
 import { SettingsGroup, SettingsNote, SettingsRow } from './SettingsPrimitives';

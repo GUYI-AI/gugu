@@ -536,7 +536,7 @@ module.exports = {
       NSContactsUsageDescription: '你的助理要查找、管理你的联系人(只在你于 咕咕 → 设置 → 设备 里连上「通讯录」之后)。',
       NSLocationUsageDescription: '你的助理要用这台电脑的位置回答「附近」「我在哪」这类问题(只在你于 咕咕 → 设置 → 设备 里连上「位置」之后)。',
       NSLocationWhenInUseUsageDescription: '你的助理要用这台电脑的位置回答「附近」「我在哪」这类问题(只在你于 咕咕 → 设置 → 设备 里连上「位置」之后)。',
-      NSMicrophoneUsageDescription: '录语音笔记要用麦克风(只在你于助理的聊天框「+」里开始录音之后)。',
+      NSMicrophoneUsageDescription: '用于语音输入，把你说的话转成文字；也用于你主动录制的语音笔记。',
       NSAppleEventsUsageDescription: 'Allow your agents and installed Apps to communicate with desktop applications when you ask them to.'
     },
     ...macSigning

@@ -11,6 +11,7 @@ import { until } from '../../support/awaitCondition'
 import { readComposer, writeComposer } from '../../support/composerEditor'
 import { freshReplicaAccount } from '../../support/replicaAccount'
 import { setLocalePreference } from '../../../apps/desktop/src/i18n'
+import { translateSessionMessage } from '../../../apps/desktop/src/session/renderer/localization/locale-store'
 
 const rpc = vi.hoisted(() => ({ options: vi.fn(), models: vi.fn(), create: vi.fn(), place: vi.fn() }))
 vi.mock('../../../apps/desktop/src/lib/attachmentsEndpoint', async (original) => ({
@@ -88,7 +89,7 @@ function folderFile(file: File) {
 }
 const form = () => document.querySelector('[data-testid="phone-group-agent-sheet"]') ?? harness.container
 const input = () => form().querySelector<HTMLElement>('[data-testid="prompt-editor"]')!
-const send = () => form().querySelector<HTMLButtonElement>('[data-slot="composer-actions-end"] > button')!
+const send = () => form().querySelector<HTMLButtonElement>(`button[aria-label="${translateSessionMessage('composer.sendMessage')}"]`)!
 async function write(text: string) {
   await act(async () => { writeComposer(input(), text) })
 }

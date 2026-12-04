@@ -17,6 +17,8 @@ const state = vi.hoisted(() => ({
   navigate: vi.fn(),
   openWhenReady: vi.fn(),
   showBeside: vi.fn(),
+  showInWindow: vi.fn(),
+  raiseWindow: vi.fn(),
 }));
 vi.mock('@renderer/features/sessions/stores/session-agent-bindings', () => ({
   sessionAgentBindings: { bindingFor: () => (state.agentUserId ? { agentUserId: state.agentUserId } : undefined) },
@@ -88,6 +90,8 @@ vi.mock('@renderer/app/screen-layout-actions', () => ({
   closeScreenBlock: () => {},
   isScreenView: (view: string) => view === 'screen',
   showSessionBeside: state.showBeside,
+  showInWindow: state.showInWindow,
+  raiseWindowOf: state.raiseWindow,
 }));
 vi.mock('@renderer/lib/commands/registry', () => ({ commandRegistry: { dispatch: () => {} } }));
 vi.mock('@/platform', () => ({ platform: { writeClipboardText: () => Promise.resolve() } }));
@@ -167,4 +171,13 @@ it('opens alongside the current screen only after the selected conversation beco
   expect(state.showBeside).not.toHaveBeenCalled();
   state.openWhenReady.mock.calls[0]![0].onReady();
   expect(state.showBeside).toHaveBeenCalledExactlyOnceWith(target);
+});
+
+it('opens from a standalone column only in that window after preparation', () => {
+  const target = { projectId: 'project-2', sessionId: 'conv-2' };
+  openSidebarSession(target.projectId, target.sessionId, false, 'w1');
+  expect(state.navigate).not.toHaveBeenCalled();
+  expect(state.cursorFromPointer).not.toHaveBeenCalled();
+  state.openWhenReady.mock.calls[0]![0].onReady();
+  expect(state.showInWindow).toHaveBeenCalledExactlyOnceWith('w1', { kind: 'session', ...target });
 });

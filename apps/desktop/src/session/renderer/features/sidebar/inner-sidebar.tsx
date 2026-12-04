@@ -52,6 +52,8 @@ import { sessionDropTarget } from './session-drop-target';
 import { moveSessionUnder } from '@renderer/features/sessions/set-session-parent-flow';
 import { SampleInnerSidebar } from './sample-inner-sidebar';
 import { SidebarSessionItem } from './sidebar-session-item';
+import { useScreenBlock } from '@renderer/app/screen-block-context';
+import { auxWindows } from '@renderer/app/aux-windows';
 
 // #2548 内层侧栏:桌面上打开一个用户群或一个项目时,左边列表与对话之间多出来的一列(手机永不出现)。分区顺序:群里「话题」在上、「我的智能体」在下;项目与群同序。
 // 私聊(连派过子会话的智能体)没有这一列(推翻 #2574):子会话从它的详情页进。
@@ -191,16 +193,17 @@ const InnerHeadRow = observer(function InnerHeadRow({
 }) {
   const { translate } = useSessionMessages();
   const { chatId } = anchor;
+  const { windowId } = useScreenBlock();
   const name = summary?.name ?? '';
   const creating = useComposerVerb(chatId) === 'task';
   const newAgent = () => {
-    setComposerVerb(chatId, 'task', '', { name, joinable: true });
-    showGroupOnScreen(chatId);
+    setComposerVerb(chatId, 'task', '', { name, joinable: true, inGroup: true });
+    showGroupOnScreen(chatId, false, windowId);
   };
   // #2600 项目群和别的群一样戴群自己的头像(没设 = 成员拼图),❌ 文件夹封面。
   const avatar: ReactNode = <GroupHeadAvatar chatId={chatId} summary={summary} />;
   return (
-    <InnerHeadRowLayout headKey={chatId} name={name} avatar={avatar} active={active} onOpen={(beside) => { setInnerSidebarTopicsAll(null); navigateToGroupRoot(chatId, beside); }} trailingButtons={1}
+    <InnerHeadRowLayout headKey={chatId} name={name} avatar={avatar} active={active} onOpen={(beside) => { setInnerSidebarTopicsAll(null); navigateToGroupRoot(chatId, beside, windowId); }} trailingButtons={1}
       createAction={{ label: translate('sidebar.createAgent'), onClick: newAgent, active: creating }}>
       <InnerSidebarFoldButton />
     </InnerHeadRowLayout>
@@ -264,12 +267,14 @@ const InnerTopicsSection = observer(function InnerTopicsSection({ chatId, place,
  */
 const InnerAgentsSection = observer(function InnerAgentsSection({ anchor, agents }: { anchor: InnerSidebarRoomAnchor; agents: readonly ChatAgentEntry[] }) {
   const { translate } = useSessionMessages();
+  const { windowId } = useScreenBlock();
+  const windowContent = windowId ? auxWindows.windows.get(windowId)?.content : undefined;
   const collapsed = sidebarFolds.has('inner:agents');
   // 「展开显示」点开了没有,记在侧栏同一张表里,键与项目 / 任务分区分开。
   const foldKey = `chat:${anchor.chatId}`;
   const showAll = sidebarStore.idleExpandedProjectIds.has(foldKey);
   // 主区打开着的会话(#2630):它的家族 ❌ 收进「展开显示」;是子会话就把它上面几层展开一次(之后照样能手动收起)。
-  const open = openSessionId();
+  const open = windowId ? windowContent?.kind === 'session' ? windowContent.sessionId : null : openSessionId();
   const ancestorsKey = openSessionAncestors(agents, open).join(',');
   useEffect(() => {
     if (ancestorsKey) sidebarStore.expandSessions(ancestorsKey.split(','));

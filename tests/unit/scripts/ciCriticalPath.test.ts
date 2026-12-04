@@ -19,14 +19,15 @@ function due(step: Step, local: boolean) {
 }
 
 it.each([
-  ['self-hosted', 'macOS', true], ['github-hosted', 'macOS', false],
-  ['self-hosted', 'Linux', false], ['github-hosted', 'Linux', false],
-] as const)('uses the correct cache and actual frozen install for %s / %s', (environment, os, local) => {
+  ['self-hosted', 'macOS', true, false], ['github-hosted', 'macOS', false, false],
+  ['self-hosted', 'Linux', false, false], ['github-hosted', 'Linux', false, false],
+  ['github-hosted', 'Linux', false, true],
+] as const)('uses the right cache and frozen install for %s / %s (local=%s, native=%s)', (environment, os, local, native) => {
   const root = mkdtempSync(join(tmpdir(), 'ci-local-')); roots.push(root)
   const pnpm = join(root, 'pnpm'), output = join(root, 'output'), envFile = join(root, 'env'), argsFile = join(root, 'args')
   writeFileSync(pnpm, '#!/bin/sh\nif [ "$3" = --version ]; then echo "Version 1.59.1"; else printf "%s\\n" "$@" > "$PNPM_ARGS_FILE"; fi\n')
   chmodSync(pnpm, 0o755)
-  const env = { ...process.env, PATH: root + ':' + process.env.PATH, RUNNER_ENVIRONMENT: environment, RUNNER_OS: os, GITHUB_WORKSPACE: root, GITHUB_OUTPUT: output, GITHUB_ENV: envFile, PNPM_ARGS_FILE: argsFile }
+  const env = { ...process.env, PATH: root + ':' + process.env.PATH, RUNNER_ENVIRONMENT: environment, RUNNER_OS: os, GITHUB_WORKSPACE: root, GITHUB_OUTPUT: output, GITHUB_ENV: envFile, PNPM_ARGS_FILE: argsFile, NATIVE_PNPM: String(native) }
   for (const action of ['setup-community', 'setup-playwright']) {
     writeFileSync(output, ''); writeFileSync(envFile, '')
     const all = steps(action), prepare = all.find(step => step.id === (action === 'setup-community' ? 'cache-paths' : 'playwright'))!
@@ -36,11 +37,17 @@ it.each([
     const caches = all.filter(step => step.uses?.startsWith('actions/cache'))
     expect(caches.every(step => due(step, local) === !local)).toBe(true)
     if (action === 'setup-community') {
+      const outputs = new Map(readFileSync(output, 'utf8').trim().split('\n').map(line => line.split('=', 2) as [string, string]))
+      expect(outputs.get('pnpm-key-prefix')).toBe(native ? 'community-pnpm-native-v1' : 'community-pnpm-v2')
+      expect(outputs.get('pnpm-cpu')).toBe(native ? process.arch : undefined)
       const install = all.filter(step => step.run?.startsWith('pnpm install') && due(step, local))
       expect(install).toHaveLength(1)
-      execFileSync('/bin/bash', ['--noprofile', '--norc', '-e', '-c', install[0].run!], { env })
+      execFileSync('/bin/bash', ['--noprofile', '--norc', '-e', '-c', install[0].run!], {
+        env: { ...env, PNPM_CPU: outputs.get('pnpm-cpu') ?? '' },
+      })
       expect(readFileSync(argsFile, 'utf8').trim().split('\n')).toEqual([
-        'install', '--frozen-lockfile', '--prefer-offline', ...(!local ? ['--store-dir', join(root, '.ci-cache/pnpm')] : []),
+        'install', '--frozen-lockfile', '--prefer-offline', ...(native ? [`--cpu=${process.arch}`] : []),
+        ...(!local ? ['--store-dir', join(root, '.ci-cache/pnpm')] : []),
       ])
       const bootstrap = all.find(step => step.run?.includes('seed-community-caches.mjs'))!
       expect(due(bootstrap, local)).toBe(!local)
@@ -123,12 +130,9 @@ it('fits the full PR plus existing dev background work in the 20-hosted-job budg
   expect(warm.jobs.unit.strategy['max-parallel']).toBe(1)
   // Each reusable Mac call uses one hosted route, then at most one hosted fork child.
   const jobs = Object.entries(ci.jobs) as [string, { uses?: string; strategy?: { matrix?: { shard?: number[] } } }][]
-  const common = jobs.filter(([id]) => !['changes', 'gate', 'unit', 'unit-mac'].includes(id))
-    .reduce((sum, [, job]) => sum + (job.strategy?.matrix?.shard?.length ?? 1), 0)
-  // Fork PRs use three hosted shards. Internal PRs use one hosted route and run the shards on mac1.
-  expect(common + units.length).toBe(16)
-  expect(common + 1).toBe(14)
-  const peak = Math.max(common + units.length, common + 1)
+  const peak = jobs.filter(([id]) => !['changes', 'gate'].includes(id)).reduce((sum, [, job]) => sum + (job.strategy?.matrix?.shard?.length ?? 1), 0)
+  // 16 = the PR's hosted jobs with four browser groups and three unit shards; the dev seeder fits beside them.
+  expect(peak).toBe(16)
   expect(peak + 1 /* serial cache producer */).toBeLessThanOrEqual(20)
 })
 

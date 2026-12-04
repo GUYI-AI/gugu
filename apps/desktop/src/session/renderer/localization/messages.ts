@@ -1,3 +1,4 @@
+import { enUSVoiceMessages, zhCNVoiceMessages } from './messages-voice';
 import { enUSCustomModelMessages, zhCNCustomModelMessages } from './messages-custom-models';
 import { enUSAnnotationMessages, zhCNAnnotationMessages } from './messages-annotations';
 import { enUSCapabilityMessages, zhCNCapabilityMessages } from './messages-capabilities';
@@ -853,6 +854,9 @@ const enUSCoreMessages = {
   'composer.contextUsageClose': 'Close context usage',
   'composer.autoCompact': 'Auto-compact',
   'composer.autoCompactCustom': 'Enter a custom threshold',
+  'composer.contextWindowCustom': 'Enter a context window',
+  'composer.contextThresholdMinimum': 'Enter at least {minimum} tokens.',
+  'composer.setContextWindowFirst': 'Set the context window first to choose a threshold.',
   'composer.clearAutoCompactThreshold': 'Clear custom threshold',
   'composer.contextWindowThreshold': 'Context window',
   'composer.contextMaxOption': 'Max ({value})',
@@ -985,6 +989,12 @@ const enUSCoreMessages = {
   'transcript.outputDocument': 'Document',
   'transcript.outputImage': 'Image',
   'transcript.outputWorking': 'Working…',
+  'transcript.outputGeneratingImage': 'Generating image…',
+  'transcript.outputGeneratingVideo': 'Generating…',
+  'transcript.outputVideoQueued': 'Queued',
+  'transcript.outputVideoUnavailable': 'Video unavailable',
+  'transcript.transcribing': 'Transcribing…',
+  'transcript.transcriptionUnavailable': 'Transcript unavailable',
   'transcript.outputReading': 'Loading image…',
   'transcript.outputUnavailableImage': 'Image unavailable',
   'transcript.outputPage': 'Web page',
@@ -2213,6 +2223,9 @@ const zhCNCoreMessages: Record<CoreSessionMessageKey, string> = {
   'composer.contextUsageClose': '关闭上下文用量',
   'composer.autoCompact': '自动压缩',
   'composer.autoCompactCustom': '输入自定义阈值',
+  'composer.contextWindowCustom': '输入自定义上下文窗口',
+  'composer.contextThresholdMinimum': '请输入至少 {minimum} 个令牌。',
+  'composer.setContextWindowFirst': '请先设置上下文窗口，再选择压缩阈值。',
   'composer.clearAutoCompactThreshold': '清除自定义阈值',
   'composer.contextWindowThreshold': '上下文窗口',
   'composer.contextMaxOption': '最大（{value}）',
@@ -2339,6 +2352,12 @@ const zhCNCoreMessages: Record<CoreSessionMessageKey, string> = {
   'transcript.outputDocument': '文档',
   'transcript.outputImage': '图片',
   'transcript.outputWorking': '处理中…',
+  'transcript.outputGeneratingImage': '正在生成图片…',
+  'transcript.outputGeneratingVideo': '生成中',
+  'transcript.outputVideoQueued': '排队中',
+  'transcript.outputVideoUnavailable': '视频不可用',
+  'transcript.transcribing': '转写中',
+  'transcript.transcriptionUnavailable': '文字稿不可用',
   'transcript.outputReading': '正在载入图片…',
   'transcript.outputUnavailableImage': '图片不可预览',
   'transcript.outputPage': '网页',
@@ -2793,6 +2812,7 @@ const zhCNCoreMessages: Record<CoreSessionMessageKey, string> = {
 
 export const enUSMessages = {
   ...enUSCoreMessages,
+  ...enUSVoiceMessages,
   ...enUSAnnotationMessages,
   ...enUSSessionWorkflowMessages,
   ...enUSSessionHistoryBatchMessages,
@@ -2821,6 +2841,7 @@ export type SessionMessageLookupKey<Key extends string = SessionMessageKey> =
 
 export const zhCNMessages: Record<SessionMessageKey, string> = {
   ...zhCNCoreMessages,
+  ...zhCNVoiceMessages,
   ...zhCNAnnotationMessages,
   ...zhCNSessionWorkflowMessages,
   ...zhCNSessionHistoryBatchMessages,

@@ -55,10 +55,13 @@ const TEST_CONTEXT = {
   getAccessToken: async () => process.env.GUGU_ACCESS_TOKEN || '',
 }
 function splitTestDeps(deps: Record<string, unknown> = {}) {
-  const { callSessionHost, ...injected } = deps
-  const context = typeof callSessionHost === 'function'
-    ? { ...TEST_CONTEXT, runHostAction: (action: object) => callSessionHost(action) }
-    : TEST_CONTEXT
+  const { callSessionHost, transcribeAudio, generateVideo, ...injected } = deps
+  const context = {
+    ...TEST_CONTEXT,
+    ...(typeof callSessionHost === 'function' ? { runHostAction: (action: object) => callSessionHost(action) } : {}),
+    ...(transcribeAudio ? { transcribeAudio } : {}),
+    ...(generateVideo ? { generateVideo } : {}),
+  }
   return { context, injected }
 }
 function callTool(name: string, args: Record<string, unknown>, deps: Record<string, unknown> = {}) {
@@ -311,6 +314,129 @@ function text(r: unknown): string {
   const c = (r as { content?: Array<{ text?: string }> }).content
   return c?.[0]?.text ?? ''
 }
+
+describe('generate_video', () => {
+  const chatId = '00000000-0000-4000-8000-000000000001'
+  const args = { chat_id: chatId, prompt: 'A paper boat drifting across a pond', durationSeconds: 5 }
+  const artifact = {
+    type: 'artifact.ready', kind: 'video', index: 0, fileRef: { item_id: W_NEW },
+    filename: 'boat.mp4', mimeType: 'video/mp4', durationSeconds: 5,
+  }
+
+  test('forwards transport call identity and returns the video receipt to the conversation', async () => {
+    const h = harness(['agent-1'])
+    const run = vi.fn(async () => artifact)
+    const client = await connect({ ...h.deps, generateVideo: { available: () => true, run } })
+    try {
+      const result = await client.callTool({
+        name: 'generate_video', arguments: args, _meta: { 'claudecode/toolUseId': 'toolu_video_1' },
+      })
+      expect(result.isError).toBeFalsy()
+      expect(result.structuredContent).toEqual(artifact)
+      expect(JSON.parse(text(result))).toEqual({ ...artifact, link: `gugu-file://${W_NEW}` })
+      expect(run).toHaveBeenCalledWith({
+        chatId, callId: JSON.stringify(['claude', 'toolu_video_1']), prompt: args.prompt, durationSeconds: 5,
+      }, expect.any(AbortSignal))
+    } finally {
+      await client.close()
+    }
+  })
+
+  test.each([false, true])('does not submit without the session grant or chat membership (%s)', async (available) => {
+    const h = harness(['owner-1'])
+    const run = vi.fn()
+    const client = await connect({ ...h.deps, generateVideo: { available: () => available, run } })
+    try {
+      const result = await client.callTool({ name: 'generate_video', arguments: args })
+      expect(result.isError).toBe(true)
+      expect(run).not.toHaveBeenCalled()
+    } finally {
+      await client.close()
+    }
+  })
+})
+
+describe('transcribe_audio', () => {
+  const chatId = '00000000-0000-4000-8000-000000000001'
+  const input = { audioRef: { item_id: W_FILE } }
+  const audio = new Uint8Array([0x52, 0x49, 0x46, 0x46])
+  const markdown = new TextEncoder().encode('# Transcript\n\nHello there.\n')
+
+  test('publishes verified audio transcription in its source folder and returns the structured receipt', async () => {
+    const h = harness(['agent-1'])
+    const source = await verifiedFileHandle(audio, { item_id: W_FILE, chat_id: chatId, file_name: 'interview.wav', content_type: 'audio/wav' })
+    const run = vi.fn(async (file: File) => {
+      expect(file.name).toBe('interview.wav')
+      expect(new Uint8Array(await file.arrayBuffer())).toEqual(audio)
+      return markdown
+    })
+    const client = await connect({ ...h.deps, transcribeAudio: { available: () => true, run }, resolveFile: async () => source })
+    try {
+      const result = await client.callTool({ name: 'transcribe_audio', arguments: input })
+      expect(result.isError).toBeFalsy()
+      expect(result.structuredContent).toEqual({
+        type: 'artifact.ready', index: 0, kind: 'document', fileRef: { item_id: W_NEW },
+        filename: 'interview transcript.md', mimeType: 'text/markdown', sizeBytes: markdown.length,
+      })
+      expect(JSON.parse(text(result))).toEqual({ ...result.structuredContent as object, link: `gugu-file://${W_NEW}` })
+      expect(h.calls.rpcs).toContainEqual(['workspace_get_as', { p_item_id: W_FILE, p_as_user_id: 'agent-1' }])
+      expect(h.placeBodies).toEqual([expect.objectContaining({
+        chat_id: chatId, as_user_id: 'agent-1', file_name: 'interview transcript.md', content_type: 'text/markdown',
+      })])
+      expect(h.calls.uploads[0]?.[3]).toEqual(Buffer.from(markdown))
+    } finally {
+      await client.close()
+    }
+  })
+
+  test.each([undefined, W_OTHER])('does not publish from a private attachment or a folder mismatch (%s)', async (itemId) => {
+    const h = harness(['agent-1'])
+    const run = vi.fn()
+    const read = vi.fn(async () => verifiedFileHandle(audio, { item_id: itemId, chat_id: chatId, file_name: 'private.wav', content_type: 'audio/wav' }))
+    const client = await connect({ ...h.deps, transcribeAudio: { available: () => true, run }, resolveFile: read })
+    try {
+      const result = await client.callTool({ name: 'transcribe_audio', arguments: { audioRef: { attachment_id: W_FILE } } })
+      expect(result.isError).toBe(true)
+      expect(text(result)).toContain('readable chat folder')
+      expect(run).not.toHaveBeenCalled()
+      expect(h.placeBodies).toEqual([])
+    } finally {
+      await client.close()
+    }
+  })
+
+  test('does not start an audio read when the session has no gateway grant', async () => {
+    const h = harness(['agent-1'])
+    const run = vi.fn()
+    const read = vi.fn()
+    const client = await connect({ ...h.deps, transcribeAudio: { available: () => false, run }, resolveFile: read })
+    try {
+      const result = await client.callTool({ name: 'transcribe_audio', arguments: input })
+      expect(result.isError).toBe(true)
+      expect(text(result)).toContain('unavailable for this session')
+      expect(read).not.toHaveBeenCalled()
+      expect(run).not.toHaveBeenCalled()
+    } finally {
+      await client.close()
+    }
+  })
+
+  test('does not claim success after the folder rejects publication', async () => {
+    const h = harness(['agent-1'])
+    h.failPlace({ status: 403, error: 'denied', message: 'Folder write refused' })
+    const run = vi.fn(async () => markdown)
+    const read = async () => verifiedFileHandle(audio, { item_id: W_FILE, chat_id: chatId, file_name: 'interview.wav', content_type: 'audio/wav' })
+    const client = await connect({ ...h.deps, transcribeAudio: { available: () => true, run }, resolveFile: read })
+    try {
+      const result = await client.callTool({ name: 'transcribe_audio', arguments: input })
+      expect(result.isError).toBe(true)
+      expect(result.structuredContent).toBeUndefined()
+      expect(run).toHaveBeenCalledOnce()
+    } finally {
+      await client.close()
+    }
+  })
+})
 // @@@5856 chat_facts / list_member_ids / list_my_chats_as 是**读**,不是写:kind、成员名单与「我所在的会话」统一走
 // SECURITY DEFINER RPC(带 p_as_user_id,见 chatFactsOf 的注释),所以「没有写 RPC」这类断言要把这些读排除掉。
 function writeRpcs(rpcs: ReadonlyArray<readonly unknown[]>): unknown[][] {
@@ -640,10 +766,10 @@ describe('gugu 原子工具 MCP server（#1060 SDK 迁移 → #4191 原子化）
     const client = await connect(harness().deps)
     const { tools } = await client.listTools()
     expect(tools.map((t) => t.name).sort()).toEqual([
-      'activity_chat_list', 'contact_friend', 'download_file', 'file_put', 'group_add_agent', 'group_announcement_delete', 'group_announcement_post', 'group_announcement_update', 'group_avatar_set', 'group_create', 'group_info', 'group_join_decide', 'group_join_requests', 'group_leave', 'group_list', 'group_remove_member', 'group_set_role', 'group_update', 'group_webhook', 'message_conversations', 'message_history', 'message_invitations', 'message_invite', 'message_members',
+      'activity_chat_list', 'contact_friend', 'download_file', 'file_put', 'generate_video', 'group_add_agent', 'group_announcement_delete', 'group_announcement_post', 'group_announcement_update', 'group_avatar_set', 'group_create', 'group_info', 'group_join_decide', 'group_join_requests', 'group_leave', 'group_list', 'group_remove_member', 'group_set_role', 'group_update', 'group_webhook', 'message_conversations', 'message_history', 'message_invitations', 'message_invite', 'message_members',
       'message_rules', 'message_search', 'message_send', 'message_send_as_owner',
       'owner_friends_list', 'profile_lookup', 'profile_update', 'profile_whoami', 'session_peers',
-      'topic_delete', 'topic_invite', 'topic_list', 'topic_members', 'topic_open',
+      'topic_delete', 'topic_invite', 'topic_list', 'topic_members', 'topic_open', 'transcribe_audio',
     ])
     for (const tool of tools) {
       expect(tool.inputSchema.type, tool.name).toBe('object')
@@ -3767,7 +3893,7 @@ describe('write tools refuse unknown keys (#6840)', () => {
     // One writer for text and files (message_send, message_send_as_owner; MCP surface review 11-16), and file_put for a chat
     // folder's file by path (owner 11-26); renaming and moving live in the folder App.
     // One registered writer covers the webhook lifecycle.
-    expect(writers).toHaveLength(21)
+    expect(writers).toHaveLength(23)
     for (const name of writers) {
       expect(tools.find((tool) => tool.name === name)?.inputSchema, name).toMatchObject({ additionalProperties: false })
     }
@@ -3795,4 +3921,4 @@ describe('write tools refuse unknown keys (#6840)', () => {
     // The array around a recipient states the address forms; the element no longer repeats them.
     expect(said).not.toContain('"gugu:<number>\\", \\"user:<uuid>\\" or \\"session:<id>\\".')
   })
-}, 15_000)
+})

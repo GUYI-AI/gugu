@@ -75,7 +75,7 @@ describe('CI cache sharing from dev (#1840)', () => {
     expect(stores[0].with!.key).toContain("hashFiles('pnpm-lock.yaml')")
   })
 
-  it('restores and saves no Electron download only for Source checks, which never loads electron', () => {
+  it('uses a native-only pnpm archive without Electron for Source checks and its seeder', () => {
     const steps: Step[] = read('.github/actions/setup-community/action.yml').runs.steps
     const electron = steps.filter(step => step.with?.path === '${{ steps.cache-paths.outputs.electron }}')
     expect(electron).toHaveLength(2)
@@ -93,14 +93,14 @@ describe('CI cache sharing from dev (#1840)', () => {
     const ci = read('.github/workflows/ci.yml')
     const warm = read('.github/workflows/ci-cache.yml')
     const setupOf = (job: { steps: Step[] }) => job.steps.find(step => step.uses === './.github/actions/setup-community')!
-    expect(setupOf(ci.jobs.policy).with?.electron).toBe('false')
-    // Unit test files import electron, whose index.js downloads the binary in each process when it is missing.
-    for (const job of [ci.jobs.unit, warm.jobs.unit, read('.github/workflows/ci-dev-linux.yml').jobs['linux-checks']]) {
+    for (const job of [ci.jobs.policy, warm.jobs.eslint]) {
+      expect(setupOf(job).with).toMatchObject({ electron: 'false', 'native-pnpm': 'true' })
+    }
+    expect(setupOf(warm.jobs.unit).with?.['save-cache']).toBe("${{ matrix.shard == 1 && 'true' || 'false' }}")
+    const full = ['unit', 'renderer-build', 'desktop-build-linux', 'android-build', 'session-browser', 'web-smoke', 'supabase-contract']
+    for (const job of [...full.map(id => ci.jobs[id]), warm.jobs.unit, read('.github/workflows/ci-dev-linux.yml').jobs['linux-checks']]) {
       expect(setupOf(job).with?.electron).toBeUndefined()
+      expect(setupOf(job).with?.['native-pnpm']).toBeUndefined()
     }
-    for (const id of ['renderer-build', 'desktop-build-linux', 'android-build', 'session-browser', 'web-smoke', 'supabase-contract']) {
-      expect(setupOf(ci.jobs[id]).with?.electron).toBeUndefined()
-    }
-    expect(setupOf(warm.jobs.eslint).with?.electron).toBeUndefined()
   })
 })

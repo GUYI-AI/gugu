@@ -197,6 +197,14 @@ export async function bindLegacyCodexRootForLogin(paths: CodexAuthSlotPaths, con
   await recordLiveState(paths.liveStateFile, { connectionId, identity: live.identity, boundForLogin: true });
 }
 
+export function clearCodexLegacyAccountBinding(paths: CodexAuthSlotPaths, connectionId: string): Promise<void> {
+  return activationLock.runExclusive(paths.liveStateFile, async () => {
+    if ((await readLiveState(paths.liveStateFile))?.connectionId === connectionId) {
+      await rm(paths.liveStateFile, { force: true });
+    }
+  });
+}
+
 type SlotAuth = Awaited<ReturnType<typeof readAuth>>;
 
 function assertActivationOwner(isMigration: boolean, owner: string | null, expected: string | null): void {

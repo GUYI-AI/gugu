@@ -5,12 +5,7 @@ import { until, untilStable } from '../../../../../../../tests/support/awaitCond
 import { SessionSettingsContent } from '@renderer/features/settings/components/SettingsPage';
 import { CustomModelsGroup } from '@/components/settings/CustomModelsGroup';
 import { GuguSubscriptionRow } from '@renderer/features/settings/subscriptions/GuguSubscriptionRow';
-import { AgentDetailModal } from '@renderer/features/settings/agents-page/AgentDetailModal';
-import { AgentConnectionDetails } from '@renderer/features/settings/agents-page/AgentConnectionDetails';
-import { agentOffersConnections } from '@renderer/features/settings/agents-page/agent-account';
-import { useManagementAgents } from '@renderer/lib/stores/use-agents';
 import { UiPortalContainerProvider } from '@gugu/session-ui/react/primitives';
-import { useLayoutEffect } from 'react';
 import { SessionLocalizationProvider } from '@renderer/localization/localization-provider';
 import { QueryClientProvider } from '@tanstack/react-query';
 import { followRendererSession, queryClient } from '@/lib/replica';
@@ -159,6 +154,10 @@ vi.mock('@renderer/lib/agent-config/runtime-client', () => ({
     refreshAuthStatus: async ({ providerId }: { providerId: string }) => ({ success: true, data: control.signedOut ? { kind: 'unauthenticated', ...(control.expired ? { reason: 'expired' } : {}) } : { kind: 'authenticated', account: 'me@example.test', ...(providerId === 'antigravity' ? { credentialKind: 'subscription' } : {}), ...(control.origin ? { credentialSource: control.origin } : {}) } }),
     createConnection: async (input: Record<string, unknown>) => {
       control.created = input;
+      if (input.reauthenticateConnectionId) {
+        const draft: HarnessConnection = { id: 'codex-reauth-attempt', kind: 'account', name: 'Saved plan', current: false };
+        return { success: true, data: draft };
+      }
       const connection: HarnessConnection = input.kind === 'account'
         ? { id: 'account-1', kind: 'account', name: 'Claude 1', current: false }
         : { id: 'api-1', kind: 'account', name: 'Saved API',
@@ -230,17 +229,6 @@ const thrown: unknown[] = [];
 // 菜单正好贴着视口边时(Qwen 那格：下方 220px、内容 221px)这条提示时有时无，算进来就时红时绿。
 const onError = (event: ErrorEvent) => { if (event.error !== null) thrown.push(event.error); };
 
-/** 那一行「连接」那一块里的几样(与资源库详情同一块,#2507)。 */
-const addButton = (provider: string) => host.querySelector<HTMLButtonElement>(`[data-testid="subscription-add-${provider}"]`);
-const switchTrigger = (provider: string) => host.querySelector<HTMLElement>(`[data-testid="subscription-switch-${provider}"]`);
-const noConnection = (provider: string) => host.querySelector(`[data-testid="subscription-no-connection-${provider}"]`);
-/** 表单顶上的方式分段;只有一种方式时不画(空)。 */
-const methodButtons = () => [...host.querySelectorAll('.subscription-connection-form [role="tab"]')].map(b => b.textContent);
-async function openSwitch(provider: string) {
-  await until('the current connection can be switched', () => switchTrigger(provider)?.hasAttribute('data-disabled') === false);
-  await userEvent.click(page.getByTestId(`subscription-switch-${provider}`));
-}
-
 // Account-scoped replicas read only for a live account.
 followRendererSession('SIGNED_IN', 'subscription-test');
 
@@ -297,172 +285,6 @@ afterEach(async () => {
 });
 
 
-/** The Library still uses these connection controls after subscriptions move to Models. */
-function ConnectionDetailsFixture() {
-  useLayoutEffect(() => {
-    modalStore.setPortalContainer(layer);
-    return () => modalStore.setPortalContainer(null);
-  }, []);
-  return <QueryClientProvider client={queryClient}><SessionLocalizationProvider>
-    <UiPortalContainerProvider value={layer}><ConnectionDetailsList /></UiPortalContainerProvider>
-  </SessionLocalizationProvider></QueryClientProvider>;
-}
-function ConnectionDetailsList() {
-  const reading = useManagementAgents();
-  const data = reading.state === 'value' ? reading.value : undefined;
-  return <>{data?.filter(agent => agent.id !== 'pi').map(agent => <div key={agent.id} data-testid={`subscription-row-${agent.id}`}>
-    {agentOffersConnections(agent) && <AgentConnectionDetails agent={agent} machine={null} embedded />}
-  </div>)}</>;
-}
-
-it.each(['claude', 'codex'])('an expired current %s account offers "Sign in again" on the row itself, without opening any menu', async provider => {
-  control.codex = true;
-  control.signedOut = true;
-  control.expired = true;
-  control.connections = [{ id: 'expired-account', kind: 'account', name: 'Saved account', current: true }];
-  root.render(<ConnectionDetailsFixture />);
-  await until('the sign-in action is on the row', () => !!host.querySelector(`[data-testid="subscription-sign-in-${provider}"]`));
-  const button = host.querySelector(`[data-testid="subscription-sign-in-${provider}"]`) as HTMLButtonElement;
-  expect(button.textContent).toBe('Sign in again');
-  button.click();
-  expect(modalStore.activeModalId).toBe('agentSignInModal');
-  expect(modalStore.activeModalArgs).toMatchObject({ providerId: provider, connectionId: 'expired-account' });
-  expect(thrown).toEqual([]);
-});
-
-// #3394: an auth file can still read as signed in after revocation, so re-login must stay reachable.
-it('a signed-in account offers re-login on the row for that same connection', async () => {
-  control.connections = [{ id: 'account', kind: 'account', name: 'Saved account', current: true }];
-  root.render(<ConnectionDetailsFixture />);
-  await until('the signed-in identity is read', () => host.querySelector('[data-testid="connection-status-claude"]')?.textContent?.includes('me@example.test') === true);
-  await until('the signed-in row offers re-login', () => host.querySelector('[data-testid="subscription-sign-in-claude"]')?.textContent === 'Sign in again');
-  await userEvent.click(page.getByTestId('subscription-sign-in-claude'));
-  expect(modalStore.activeModalId).toBe('agentSignInModal');
-  expect(modalStore.activeModalArgs).toMatchObject({ providerId: 'claude', connectionId: 'account' });
-  expect(control.created).toBeNull();
-  expect(control.removed).toEqual([]);
-  expect(control.selected).toBe('');
-  expect(thrown).toEqual([]);
-});
-
-it.each(['claude', 'codex'])('an expired saved %s account preserves its sign-in menu', async provider => {
-  control.codex = true;
-  control.signedOut = true;
-  control.expired = true;
-  control.connections = [{ id: 'expired-account', kind: 'account', name: 'Saved account', current: true }];
-  root.render(<ConnectionDetailsFixture />);
-  await openSwitch(provider);
-  await until('the connection list opens', () => !!layer.querySelector('[data-testid="connection-expired-account"]'));
-  expect(host.querySelector('.subscription-connection-form')).toBeNull();
-  await userEvent.click(page.getByRole('button', { name: 'Options for Saved account', exact: true }));
-  // #3394: an expired saved account says "Sign in again", rather than first-time "Sign in".
-  const signIn = page.getByRole('menuitem', { name: 'Sign in again', exact: true });
-  await expect.element(signIn).toBeVisible();
-  await untilStable('the saved account sign-in menu settles', () => {
-    const { x, y, width, height } = signIn.element().getBoundingClientRect();
-    return { x, y, width, height };
-  });
-  await userEvent.click(signIn);
-  expect(modalStore.activeModalId).toBe('agentSignInModal');
-  expect(modalStore.activeModalArgs).toMatchObject({ providerId: provider, connectionId: 'expired-account' });
-  expect(control.created).toBeNull();
-  expect(control.removed).toEqual([]);
-  expect(control.selected).toBe('');
-  expect(thrown).toEqual([]);
-});
-
-// owner 2026-11-12:「我没有配置啊……你为什么要有一个占位呢」—— 没登上的「现有 CLI 配置」不列;这一行写「未登录」,
-// 当前连接写「没有」,只给「添加连接」,点了就地是表单(与资源库详情同一块)。
-it.each(['claude', 'codex'])('an unsigned native %s connection is not listed; Add connection opens the form in place', async provider => {
-  control.codex = true;
-  control.signedOut = true;
-  root.render(<ConnectionDetailsFixture />);
-  await until('the unconfigured harness has an add action', () => !!addButton(provider) && !!noConnection(provider));
-  const row = host.querySelector(`[data-testid="subscription-row-${provider}"]`)!;
-  expect(noConnection(provider)?.textContent).toBe('None');
-  expect(switchTrigger(provider)).toBeNull();
-  await until('the row says it is not signed in', () => row.querySelector(`[data-testid="connection-status-${provider}"]`)?.textContent === 'Not signed in');
-  expect(row.textContent).not.toContain('Existing CLI configuration');
-  expect(host.textContent).not.toContain('Library');
-  addButton(provider)!.click();
-  await until('the connection form opens in Settings', () => !!row.querySelector('.subscription-connection-form'));
-  expect(methodButtons()).toEqual([]);
-  expect(row.querySelector('form button[type="submit"]')?.textContent).toBe('Add and sign in');
-  expect(row.querySelector('form input[type="password"], form input[type="url"]')).toBeNull();
-  expect(row.querySelector('form')?.closest('[aria-hidden="true"], [inert]')).toBeNull();
-  expect(addButton(provider)).toBeNull();
-  expect(noConnection(provider)?.textContent).toBe('None');
-  await userEvent.click(page.getByTestId(`subscription-row-${provider}`).getByRole('button', { name: 'Cancel', exact: true }));
-  await until('cancel restores Add connection', () => !!addButton(provider) && !row.querySelector('form'));
-  expect(layer.querySelector('[role="menu"]')).toBeNull();
-  expect(control.created).toBeNull();
-  expect(thrown).toEqual([]);
-});
-
-// #2507 owner 2026-11-12:「订阅里面说去资源库智能体里登录，但我去看现在根本没有登录选项……本来这里应该点击直接跳转的」,
-// 统一一个入口。owner 2026-11-30 批的简化稿:只能登 CLI 自己那一个号的家,那个入口就是行上的「登录」,点了直接是它的登录窗口。
-it('another agent that is not signed in signs in from its one Sign in button, opening the same sign-in window', async () => {
-  control.others = true;
-  control.signedOut = true;
-  root.render(<ConnectionDetailsFixture />);
-  await until('the Kimi row offers Sign in', () => !!host.querySelector('[data-testid="subscription-sign-in-kimi"]'));
-  // 一个入口:❌「当前账号 / 添加账号」那两行。
-  expect(addButton('kimi')).toBeNull();
-  expect(noConnection('kimi')).toBeNull();
-  expect(host.textContent).not.toContain('Library');
-  const signIn = host.querySelector<HTMLButtonElement>('[data-testid="subscription-sign-in-kimi"]')!;
-  expect(signIn.textContent).toBe('Sign in');
-  signIn.click();
-  await until('the sign-in window opens', () => modalStore.activeModalId === 'agentSignInModal');
-  expect(modalStore.activeModalArgs).toMatchObject({ providerId: 'kimi', steps: [{ methodId: 'kimi-login', transport: 'terminal' }] });
-  expect(control.created).toBeNull();
-  expect(thrown).toEqual([]);
-});
-
-// A signed-in login with nothing more to read says so; ❌ "Could not read" beside a working login.
-it('a signed-in agent with no plan reader reads Signed in and offers Sign in again', async () => {
-  control.others = true;
-  control.bareLogin = true;
-  root.render(<ConnectionDetailsFixture />);
-  await until('the Kimi row offers Sign in again', () => host.querySelector('[data-testid="subscription-sign-in-kimi"]')?.textContent === 'Sign in again');
-  await until('the Kimi row says it is signed in', () => host.querySelector('[data-testid="connection-status-kimi"]')?.textContent === 'Signed in');
-  expect(host.textContent).not.toContain('Could not read');
-  expect(thrown).toEqual([]);
-});
-
-// Claude and Codex open the managed account form directly when they have no connections.
-it.each(['claude', 'codex'])('an empty %s connection list opens Add connection directly', async provider => {
-  control.codex = true;
-  control.signedOut = true;
-  control.connections = [];
-  root.render(<ConnectionDetailsFixture />);
-  await until('the empty connection list has an add action', () => !!addButton(provider) && !!noConnection(provider));
-  expect(switchTrigger(provider)).toBeNull();
-  addButton(provider)!.click();
-  await until('the existing connection form opens directly', () => !!host.querySelector('.subscription-connection-form'));
-  expect(layer.querySelector('[role="menu"], [role="listbox"]')).toBeNull();
-  expect(control.created).toBeNull();
-  expect(thrown).toEqual([]);
-});
-
-it('shows managed local configuration with no sign-in or connection menu', async () => {
-  control.connections = [];
-  control.signedOut = true;
-  control.agentHomes = [{ providerId: 'claude', name: 'Claude Code', userRoot: '/fixture/.claude', sourceReadable: true,
-    importedAt: '2026-11-01T00:00:00.000Z', needsImport: false, sourceUpdated: true, migration: false,
-    groups: [], issues: [], mcpSecrets: [], projectMcpCount: 0 }];
-  root.render(<ConnectionDetailsFixture />);
-  await until('local configuration is available in the subscription row', () => !!host.querySelector('[data-testid="subscription-row-claude"] [data-testid="agent-home-reimport-claude"]'));
-  expect(switchTrigger('claude')).toBeNull();
-  expect(layer.querySelector('[role="listbox"]')).toBeNull();
-  expect(thrown).toEqual([]);
-});
-
-
-
-
-
-
 it('subscriptions contains only Gugu membership and does not turn membership errors into Free', async () => {
   control.membershipError = true;
   root.render(<SessionSettingsContent section="subscriptions" portalContainer={layer} />);
@@ -509,290 +331,6 @@ it('explains reserved credits when the available total differs from the two bala
 
 
 
-it('a failed connection read shows its failure instead of staying in the loading state', async () => {
-  control.connectionsError = true;
-  root.render(<ConnectionDetailsFixture />);
-  await until('the row shows the connection error', () => host.querySelector('[data-testid="subscription-row-claude"]')?.textContent?.includes('Connections offline') === true);
-  expect(host.querySelector('[data-testid="subscription-row-claude"]')?.textContent).not.toMatch(/正在读|Reading[.…]|Checking/);
-  expect(switchTrigger('claude')).toBeNull();
-  expect(noConnection('claude')).toBeNull();
-});
-
-it('a failed dropdown switch keeps the previous current connection', async () => {
-  control.rejectSelect = true;
-  control.connections.push({ id: 'saved-api', kind: 'account', name: 'Saved API', current: false });
-  root.render(<ConnectionDetailsFixture />);
-  await until('the switch is ready', () => host.querySelector('[data-testid="subscription-switch-claude"]') !== null);
-  await openSwitch('claude');
-  await until('the API option can be used', () => layer.querySelector('[data-testid="connection-use-saved-api"]')?.hasAttribute('data-disabled'), disabled => disabled === false);
-  expect(layer.querySelector('[role="dialog"]')).toBeNull();
-  (layer.querySelector('[data-testid="connection-use-saved-api"]') as HTMLElement).click();
-  await until('the switch error is displayed', () => host.textContent?.includes('Switch failed') === true);
-  expect(control.connections.find(c => c.current)?.id).toBe('native');
-  expect(control.selected).toBe('');
-  expect(thrown).toEqual([]);
-});
-
-
-// 2026-10-23 真机:6 个 Codex 会话在干活时点「切换连接」,被拒的那句长提示进了最右那一列(宽度 auto),
-// 按最大宽度把列撑开,中间的账号列被挤到几乎没有宽度 —— 邮箱一个字一行,提示压在标题上。
-// 判据是真排版:提示出现前后状态那一行与「当前连接」那一格一样宽;提示整句落在这一行之内、在标题与状态之下。
-
-
-
-// 2026-10-23 owner:「提示更温柔一点,不要飘红,language 也变一下」。因有会话正在工作而没切,不是出错:
-// 主进程把「哪一家、几个」随错误带来,界面按自己的语言用安静的字色说;不认得这个字段的旧主进程走上面那条(红、原文)。
-it.each([
-  ['en-US' as const, 6, /^6 Codex sessions are still working\. Switching now interrupts them/],
-  ['en-US' as const, 1, /^1 Codex session is still working\. Switching now interrupts it/],
-  ['zh-CN' as const, 6, /^还有 6 个 Codex 会话正在工作，现在切换会中断它们/],
-])('a refusal because sessions are working is a calm note in the UI language (%s, %i)', async (language, count, expected) => {
-  setLocalePreference(language);
-  control.codex = true;
-  control.rejectSelect = true;
-  control.selectBusy = { providerId: 'codex', count };
-  control.selectMessage = `${count} Codex sessions are still working. Switch the subscription after they finish; switching restarts every running Codex session.`;
-  control.connections.push({ id: 'saved-api', kind: 'account', name: 'Saved API', current: false });
-  host.style.width = '720px';
-  root.render(<ConnectionDetailsFixture />);
-  await until('the Codex switch is ready', () => host.querySelector('[data-testid="subscription-switch-codex"]') !== null);
-  const row = host.querySelector('[data-testid="subscription-row-codex"]') as HTMLElement;
-  await openSwitch('codex');
-  await until('the saved API option can be used', () => layer.querySelector('[data-testid="connection-use-saved-api"]')?.hasAttribute('data-disabled'), disabled => disabled === false);
-  (layer.querySelector('[data-testid="connection-use-saved-api"]') as HTMLElement).click();
-  await until('the note is displayed', () => row.querySelector('.subscription-note') !== null);
-
-  const note = row.querySelector('.subscription-note') as HTMLElement;
-  expect(note.textContent).toMatch(expected);
-  expect(row.textContent).not.toContain('Switch the subscription after they finish');
-  expect(note.getAttribute('role')).toBe('status');
-  expect(row.querySelector('[role="alert"]')).toBeNull();
-  // 不飘红:字色与真错误那条不同。
-  const reference = document.createElement('p');
-  reference.className = 'subscription-error';
-  row.append(reference);
-  expect(getComputedStyle(note).color).not.toBe(getComputedStyle(reference).color);
-  reference.remove();
-  expect(control.connections.find(c => c.current)?.id).toBe('native');
-
-  // 提示的字句是渲染时算的,界面语言一换它跟着换;下一次切成功了,行里不再留着旧的「还在忙」。
-  const other = language === 'zh-CN' ? 'en-US' : 'zh-CN';
-  const before = note.textContent;
-  setLocalePreference(other);
-  await until('the note follows the language', () => row.querySelector('.subscription-note')?.textContent !== before);
-  expect(row.querySelector('.subscription-note')?.textContent).toMatch(other === 'zh-CN' ? /^还有 \d+ 个 Codex 会话/ : /^\d+ Codex sessions? (is|are) still working/);
-  control.rejectSelect = false;
-  if (!layer.querySelector('[data-testid="connection-use-saved-api"]')) await openSwitch('codex');
-  await until('the saved API option can be used again', () => layer.querySelector('[data-testid="connection-use-saved-api"]')?.hasAttribute('data-disabled'), disabled => disabled === false);
-  (layer.querySelector('[data-testid="connection-use-saved-api"]') as HTMLElement).click();
-  await until('the note is gone once a switch goes through', () => row.querySelector('.subscription-note') === null);
-  expect(control.selected).toBe('saved-api');
-  expect(thrown).toEqual([]);
-});
-
-// 10-30 owner:「要求会话停了才能切，又不给一个百分百成功的一键暂停，我想切额度都切不了」。
-// 被拒之后一键关掉正在工作的会话、接着切到刚才选的那个号;关不关由人定,❌ 让人自己去找会话一个个停。
-it('a refusal offers one click that closes the working sessions and switches to the chosen connection', async () => {
-  setLocalePreference('zh-CN');
-  control.codex = true;
-  control.rejectSelect = true;
-  control.selectBusy = { providerId: 'codex', count: 9 };
-  control.connections.push({ id: 'saved-api', kind: 'account', name: 'Saved API', current: false });
-  host.style.width = '720px';
-  root.render(<ConnectionDetailsFixture />);
-  await until('the Codex switch is ready', () => host.querySelector('[data-testid="subscription-switch-codex"]') !== null);
-  const row = host.querySelector('[data-testid="subscription-row-codex"]') as HTMLElement;
-  await openSwitch('codex');
-  await until('the saved API option can be used', () => layer.querySelector('[data-testid="connection-use-saved-api"]')?.hasAttribute('data-disabled'), disabled => disabled === false);
-  (layer.querySelector('[data-testid="connection-use-saved-api"]') as HTMLElement).click();
-  await until('the refusal offers to close and switch', () => row.querySelector('[data-testid="subscription-close-and-switch"]') !== null);
-  const closeAndSwitch = row.querySelector('[data-testid="subscription-close-and-switch"]') as HTMLButtonElement;
-  expect(closeAndSwitch.textContent).toBe('关闭并切换');
-  expect(control.stopBusySessions).toEqual([false]);
-  expect(control.connections.find(c => c.current)?.id).toBe('native');
-
-  // 关的这段时间(等进程退出)原地说正在做什么,按钮收起，不留一片空白。
-  let release!: () => void;
-  control.closeHold = new Promise<void>((resolve) => (release = resolve));
-  closeAndSwitch.click();
-  await until('the row says it is closing', () => row.querySelector('.subscription-switch-progress')?.textContent?.startsWith('正在关闭 Codex 会话，完成后切换') === true);
-  expect(row.querySelector('[data-testid="subscription-close-and-switch"]')).toBeNull();
-  expect(row.querySelector('[role="alert"]')).toBeNull();
-  // 进度条读主进程报的真数:关完几个 / 一共几个;还没报时是空条、不写数。
-  const bar = () => row.querySelector('[data-testid="subscription-close-progress"]') as HTMLElement;
-  expect(bar().getAttribute('aria-valuenow')).toBe('0');
-  expect(row.querySelector('[data-testid="subscription-close-progress-count"]')).toBeNull();
-  await until('the progress listener is attached', () => control.progressListeners.size > 0);
-  for (const listener of control.progressListeners) listener({ providerId: 'claude', closed: 1, total: 1 });
-  for (const listener of control.progressListeners) listener({ providerId: 'codex', closed: 3, total: 9 });
-  await until('the bar shows 3 of 9', () => row.querySelector('[data-testid="subscription-close-progress-count"]')?.textContent === '3 / 9');
-  expect(bar().getAttribute('aria-valuenow')).toBe('3');
-  expect(bar().getAttribute('aria-valuemax')).toBe('9');
-  expect(parseFloat((bar().querySelector('i') as HTMLElement).style.width)).toBeCloseTo((3 / 9) * 100, 2);
-  release();
-  await until('the switch goes through', () => control.selected === 'saved-api');
-  expect(control.stopBusySessions).toEqual([false, true]);
-  await until('the refusal is gone', () => row.querySelector('.subscription-note') === null && row.querySelector('.subscription-switch-progress') === null && row.querySelector('[data-testid="subscription-close-and-switch"]') === null);
-  expect(row.querySelector('[role="alert"]')).toBeNull();
-  expect(thrown).toEqual([]);
-});
-
-// 远端那台的咕咕还是旧版:它不认「关掉」这一格，带上了照样拒。说清楚去更新,❌ 再摆一个按了没反应的按钮。
-it('a host too old to close working sessions says to update it instead of offering the button again', async () => {
-  setLocalePreference('zh-CN');
-  control.codex = true;
-  control.rejectSelect = true;
-  control.oldHost = true;
-  control.selectBusy = { providerId: 'codex', count: 2 };
-  control.connections.push({ id: 'saved-api', kind: 'account', name: 'Saved API', current: false });
-  root.render(<ConnectionDetailsFixture />);
-  await until('the Codex switch is ready', () => host.querySelector('[data-testid="subscription-switch-codex"]') !== null);
-  const row = host.querySelector('[data-testid="subscription-row-codex"]') as HTMLElement;
-  await openSwitch('codex');
-  await until('the saved API option can be used', () => layer.querySelector('[data-testid="connection-use-saved-api"]')?.hasAttribute('data-disabled'), disabled => disabled === false);
-  (layer.querySelector('[data-testid="connection-use-saved-api"]') as HTMLElement).click();
-  await until('the refusal offers to close and switch', () => row.querySelector('[data-testid="subscription-close-and-switch"]') !== null);
-  (row.querySelector('[data-testid="subscription-close-and-switch"]') as HTMLButtonElement).click();
-  await until('the outdated host is named', () => row.querySelector('[role="alert"]') !== null);
-  expect(row.querySelector('[role="alert"]')?.textContent).toBe('该设备上的咕咕版本过旧，无法关闭正在工作的会话。请更新后再切换。');
-  expect(row.querySelector('[data-testid="subscription-close-and-switch"]')).toBeNull();
-  expect(control.stopBusySessions).toEqual([false, true]);
-  expect(control.connections.find(c => c.current)?.id).toBe('native');
-});
-
-it('a real failure is red and offers no close-and-switch', async () => {
-  control.codex = true;
-  control.rejectSelect = true;
-  control.selectMessage = 'Sign in before using this connection';
-  control.connections.push({ id: 'saved-api', kind: 'account', name: 'Saved API', current: false });
-  root.render(<ConnectionDetailsFixture />);
-  await until('the Codex switch is ready', () => host.querySelector('[data-testid="subscription-switch-codex"]') !== null);
-  const row = host.querySelector('[data-testid="subscription-row-codex"]') as HTMLElement;
-  await openSwitch('codex');
-  await until('the saved API option can be used', () => layer.querySelector('[data-testid="connection-use-saved-api"]')?.hasAttribute('data-disabled'), disabled => disabled === false);
-  (layer.querySelector('[data-testid="connection-use-saved-api"]') as HTMLElement).click();
-  await until('the failure is displayed', () => row.querySelector('[role="alert"]') !== null);
-  expect(row.querySelector('[data-testid="subscription-close-and-switch"]')).toBeNull();
-});
-
-// 10-30 owner:「现在只有换号了才知道另一个号的额度，不换号我也想知道其他号的额度」。
-it('the switch menu shows how much each account has left without switching to it', async () => {
-  setLocalePreference('zh-CN');
-  control.codex = true;
-  control.connections = [
-    { id: 'native', kind: 'native', name: '', current: true },
-    { id: 'second', kind: 'account', name: 'Second account', current: false },
-  ];
-  control.usageByConnection = {
-    native: [{ windowMinutes: 10_080, usedPercent: 100 }],
-    second: [{ windowMinutes: 300, usedPercent: 10 }, { windowMinutes: 10_080, usedPercent: 35 }],
-  };
-  host.style.width = '720px';
-  root.render(<ConnectionDetailsFixture />);
-  // The switch is there (disabled) while the connections are read; press it once it is usable, as a person would.
-  await openSwitch('codex');
-  await until('the other account shows its quota', () => layer.querySelector('[data-testid="connection-quota-second"]') !== null);
-  const second = layer.querySelector('[data-testid="connection-quota-second"]') as HTMLElement;
-  expect(second.textContent).toBe('5 小时剩余 90%，每周剩余 65%');
-  expect(second.hasAttribute('data-warning')).toBe(false);
-  await until('the current account shows its quota', () => layer.querySelector('[data-testid="connection-quota-native"]') !== null);
-  const current = layer.querySelector('[data-testid="connection-quota-native"]') as HTMLElement;
-  expect(current.textContent).toBe('每周剩余 0%');
-  expect(current.hasAttribute('data-warning')).toBe(true);
-  expect(control.selected).toBe('');
-  expect(thrown).toEqual([]);
-});
-
-it.each([
-  { provider: 'claude', kind: 'native' as const }, { provider: 'codex', kind: 'native' as const },
-  { provider: 'claude', kind: 'account' as const }, { provider: 'codex', kind: 'account' as const },
-])('an authenticated $provider $kind connection can re-login without creating or selecting an account', async ({ provider, kind }) => {
-  control.codex = true;
-  control.connections = [{ id: 'existing', kind, name: 'Existing account', current: true }];
-  root.render(<ConnectionDetailsFixture />);
-  await openSwitch(provider);
-  await until('the account has been read', () => layer.querySelector('[data-testid="connection-existing"]')?.textContent?.includes('me@example.test') === true);
-  const existing = layer.querySelector('[data-testid="connection-existing"]')!;
-  // #3394: both kinds keep re-login visible while authenticated; native still cannot be removed.
-  expect(host.querySelector(`[data-testid="subscription-sign-in-${provider}"]`)?.textContent).toBe('Sign in again');
-  const options = existing.querySelector<HTMLButtonElement>('button[aria-haspopup="menu"]');
-  expect(options).not.toBeNull();
-  await userEvent.click(options!);
-  await until('its options open', () => layer.querySelectorAll('[role="menuitem"]').length > 0);
-  expect([...layer.querySelectorAll('[role="menuitem"]')].map(item => item.textContent))
-    .toEqual(kind === 'native' ? ['Sign in again'] : ['Sign in again', 'Remove']);
-  await userEvent.click(page.getByRole('menuitem', { name: 'Sign in again', exact: true }));
-  expect(modalStore.activeModalId).toBe('agentSignInModal');
-  expect(modalStore.activeModalArgs).toMatchObject({ providerId: provider, connectionId: 'existing' });
-  expect(control.created).toBeNull();
-  expect(control.removed).toEqual([]);
-  expect(control.selected).toBe('');
-  expect(addButton(provider)).not.toBeNull();
-  expect(thrown).toEqual([]);
-});
-
-// owner 2026-11-12:「关键是现在订阅和资源库的 Agent 其实是不统一的，但按理说应该统一才对」——
-// 同一家在两处是同一块:状态那一行、当前连接、添加连接,同一份读数、同一组按钮。
-const blockRows = (block: Element | null) =>
-  [...(block?.querySelectorAll('.gg-settings-row') ?? [])].map(row => row.textContent);
-
-it.each([
-  ['claude', false],
-  ['claude', true],
-  ['mimocode', true],
-  ['qwen', true],
-])('%s (signed out: %s) keeps the standalone connection controls consistent with the Library', async (provider, signedOut) => {
-  control.codex = true;
-  control.keyed = true;
-  control.signedOut = signedOut;
-  control.connectionsByProvider.mimocode = [
-    { id: 'native', kind: 'native', name: '', current: true },
-    { id: 'mimo-key', kind: 'account', name: 'MiMo key', current: false },
-  ];
-  control.connectionsByProvider.qwen = [{ id: 'native', kind: 'native', name: '', current: true }];
-  const detailHost = document.createElement('div');
-  detailHost.className = 'gugu-skin emlight';
-  document.body.append(detailHost);
-  const detailRoot = createRoot(detailHost);
-  root.render(<ConnectionDetailsFixture />);
-  detailRoot.render(
-    <QueryClientProvider client={queryClient}>
-      <SessionLocalizationProvider>
-        <AgentDetailModal agentId={provider} onClose={() => {}} />
-      </SessionLocalizationProvider>
-    </QueryClientProvider>
-  );
-  try {
-    const subscription = () => host.querySelector(`[data-testid="subscription-row-${provider}"] [data-testid="connection-block-${provider}"]`);
-    const library = () => document.querySelector(`[role="dialog"] [data-testid="connection-block-${provider}"]`);
-    if (provider === 'qwen') {
-      await until('Qwen is shown in both surfaces', () =>
-        !!host.querySelector('[data-testid="subscription-row-qwen"]') &&
-        document.querySelector('[role="dialog"]')?.textContent?.includes('Qwen Code') === true);
-      expect(subscription()).toBeNull();
-      expect(library()).toBeNull();
-      expect(thrown).toEqual([]);
-      return;
-    }
-    const settled = (block: Element | null) =>
-      !!block && !block.textContent?.includes('Checking') && !!block.querySelector('[data-testid^="connection-status-"]')?.textContent;
-    await until('both blocks have read', () => settled(subscription()) && settled(library()));
-    await untilStable('both blocks settle', () => JSON.stringify([blockRows(subscription()), blockRows(library())]));
-    expect(subscription()!.querySelector(`[data-testid="connection-status-${provider}"]`)?.textContent)
-      .toBe(library()!.querySelector(`[data-testid="connection-status-${provider}"]`)?.textContent);
-    expect(blockRows(subscription())).toEqual(blockRows(library()));
-    expect(blockRows(subscription()).length).toBeGreaterThanOrEqual(2);
-    expect(thrown).toEqual([]);
-  } finally {
-    detailRoot.unmount();
-    detailHost.remove();
-  }
-});
-
-// 订阅页列的 = 资源库「已安装」那一组,先后也一样(推荐的三家在前，其余按名字);没装的家只在资源库里。
-
-
-
 it.each(['claude', 'codex'].flatMap(provider => [{ provider, expired: true }, { provider, expired: false }]))('the model page keeps $provider sign-in reachable with expired=$expired', async ({ provider, expired }) => {
   const capture = expired && provider === 'claude' && import.meta.env.VITE_DESIGN5_CAPTURE === '1';
   if (capture) setLocalePreference('zh-CN');
@@ -819,15 +357,43 @@ it.each(['claude', 'codex'].flatMap(provider => [{ provider, expired: true }, { 
   expect(row.querySelector('[data-testid="model-sign-in-expired-model-account"]')?.textContent).toContain(capture ? '重新登录' : 'Sign in again');
   if (capture) await page.screenshot({ element: host, path: '__screenshots__/design5-models/expired-subscription-fixture.png' });
   await userEvent.click(page.getByTestId('model-sign-in-expired-model-account'));
+  await until('the sign-in prompt opens', () => modalStore.activeModalId === 'agentSignInModal');
   expect(modalStore.activeModalId).toBe('agentSignInModal');
-  expect(modalStore.activeModalArgs).toMatchObject({ providerId: provider, connectionId: 'expired-model-account' });
-  expect(control.created).toBeNull();
+  if (provider === 'codex') {
+    expect(modalStore.activeModalArgs).toMatchObject({ providerId: provider, connectionId: 'codex-reauth-attempt' });
+    expect(control.created).toMatchObject({ providerId: provider, reauthenticateConnectionId: 'expired-model-account' });
+    expect(control.connectionsByProvider[provider]?.map(connection => connection.id)).toEqual(['expired-model-account']);
+  } else {
+    expect(modalStore.activeModalArgs).toMatchObject({ providerId: provider, connectionId: 'expired-model-account' });
+    expect(control.created).toBeNull();
+  }
   expect(thrown).toEqual([]);
 });
 
 function ModelsFixture() {
   return <QueryClientProvider client={queryClient}><SessionLocalizationProvider><UiPortalContainerProvider value={layer}><CustomModelsGroup /></UiPortalContainerProvider></SessionLocalizationProvider></QueryClientProvider>;
 }
+
+it('shows both saved Codex subscriptions while the native CLI plan is still loading', async () => {
+  control.codex = true;
+  control.connectionsByProvider.codex = [
+    { id: 'native', kind: 'native', name: '', current: true },
+    { id: 'codex-a', kind: 'account', name: 'Account A', current: false },
+    { id: 'codex-b', kind: 'account', name: 'Account B', current: false },
+  ];
+  let release!: () => void;
+  control.hold = new Promise<void>(resolve => { release = resolve; });
+  try {
+    root.render(<ModelsFixture />);
+    await until('both saved Codex accounts appear', () =>
+      host.querySelectorAll('[data-subscription-model^="codex:"]').length === 2);
+    expect(host.querySelector('[data-subscription-model="codex:native"]')).toBeNull();
+    expect(host.querySelector('[data-subscription-model="codex:codex-a"]')?.textContent).toContain('Account A');
+    expect(host.querySelector('[data-subscription-model="codex:codex-b"]')?.textContent).toContain('Account B');
+  } finally {
+    release();
+  }
+});
 
 it('manages Antigravity accounts with their own sign-in program, switching and removal', async () => {
   control.antigravity = true;

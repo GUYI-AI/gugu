@@ -1,4 +1,4 @@
-import { customModelRefFromOption, customModelRuntimeOption, runtimeModelId } from '@gugu/session-core/models/custom-model'
+import { subscriptionModelRefFromOption, customModelRefFromOption, customModelRuntimeOption, runtimeModelId } from '@gugu/session-core/models/custom-model'
 import { peekAcpRuntimeClient } from '@main/core/acp/controller'
 import { readSessionOptions, SessionOptionsError } from '@main/core/session-timeline/live-options'
 import { db } from '@main/db/client'
@@ -45,7 +45,10 @@ export async function applyEmdashSessionModelSelection(input: {
   const row = (await db.select({ config: sessions.config }).from(sessions).where(eq(sessions.id, sessionId))).at(0)
   const runningCustom = customModelRefFromOption(row?.config?.model)
   const requestedCustom = customModelRefFromOption(selection.modelId)
+  const runningSubscription = subscriptionModelRefFromOption(row?.config?.model)
+  const requestedSubscription = subscriptionModelRefFromOption(selection.modelId)
   const sameConnection = runningCustom?.connectionId === requestedCustom?.connectionId
+    && runningSubscription?.connectionId === requestedSubscription?.connectionId
   if (target === input.runningOn && sameConnection) {
     const client = await peekAcpRuntimeClient()
     const hot = client

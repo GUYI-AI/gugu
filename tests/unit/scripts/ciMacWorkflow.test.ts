@@ -33,7 +33,6 @@ function classifyOutputs(files: string[], env: Record<string, string> = {}, cont
         GITHUB_REPOSITORY: 'GUYI-AI/gugu',
         PR_HEAD_REPOSITORY: 'GUYI-AI/gugu',
         PR_HEAD_REF: 'fix/example',
-        PR_BASE_REF: 'dev',
         ...env,
       },
     })
@@ -45,10 +44,6 @@ function classifyOutputs(files: string[], env: Record<string, string> = {}, cont
 
 function classify(files: string[], env?: Record<string, string>, contents?: Record<string, string>) {
   const outputs = classifyOutputs(files, env, contents)
-  delete outputs['unit-hosted']
-  delete outputs['unit-mac']
-  delete outputs['policy-hosted']
-  delete outputs['policy-mac']
   delete outputs.browser
   return outputs
 }
@@ -57,22 +52,6 @@ const noBuilds = { build: 'false', 'desktop-mac': 'false', 'desktop-linux': 'fal
 const allBuilds = { build: 'true', 'desktop-mac': 'true', 'desktop-linux': 'true', android: 'true' }
 
 describe('PR macOS path classification', () => {
-  it('keeps source checks and due unit tests on hosted runners', () => {
-    const source = ['apps/desktop/src/App.tsx']
-    for (const [files, env, hosted] of [
-      [source, {}, 'true'],
-      [source, { PR_BASE_REF: 'main' }, 'true'],
-      [['pnpm-lock.yaml'], {}, 'true'],
-      [source, { PR_HEAD_REPOSITORY: 'fork/gugu' }, 'true'],
-      [source, { PR_BASE_REF: 'fixture' }, 'true'],
-      [[], { EVENT_NAME: 'workflow_dispatch' }, 'true'],
-      [['README.md'], {}, 'false'],
-    ] as const) {
-      expect(classifyOutputs([...files], env)).toMatchObject({ 'unit-hosted': hosted, 'unit-mac': 'false',
-        'policy-mac': 'false', 'policy-hosted': 'true' })
-    }
-  })
-
   it.each([
     '.github/workflows/ci.yml', '.github/actions/setup-community/action.yml',
     '.node-version', '.npmrc', 'package.json', 'packages/core/package.json',

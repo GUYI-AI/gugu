@@ -88,6 +88,12 @@ export function ownMessageId(item: { kind?: string; id?: string; role?: string; 
   return own && !own.startsWith('auto:') ? own : undefined;
 }
 
+/** The same publication alias on a runtime message and the agent's recorded copy. Never use message text. */
+export function nativePublicationRecordKey(item: Parameters<typeof ownMessageId>[0]): string | undefined {
+  const nativeId = ownMessageId(item);
+  return nativeId === undefined ? undefined : `native-publication:${item.role}:${nativeId}`;
+}
+
 /**
  * What names a runtime turn (`@@@turn-identity`): the receipt of each prompt it holds (the digest of the native text),
  * and every message id the agent itself numbered in it, the person's (`guguNativeMessageId`) or its own, which its

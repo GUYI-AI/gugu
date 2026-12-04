@@ -138,17 +138,6 @@ export const DOCS_CLASSIFIER_RUN = [
   "    contract=true",
   "  fi",
   "fi",
-  "# Route source checks and any due unit tests; the pinned Mac callee verifies admission.",
-  "policy_hosted=true",
-  "policy_mac=false",
-  "unit_hosted=$tests",
-  "unit_mac=false",
-  "if [ \"$EVENT_NAME\" = pull_request ] &&",
-  "   [ \"$GITHUB_REPOSITORY\" = GUYI-AI/gugu ] && [ \"$PR_HEAD_REPOSITORY\" = \"$GITHUB_REPOSITORY\" ]; then",
-  "  case \"$PR_BASE_REF\" in",
-  "    # Keep the hosted defaults until PR routing is re-enabled.",
-  "  esac",
-  "fi",
   "{",
   "  echo \"build=$build\"",
   "  echo \"desktop-mac=$desktop_mac\"",
@@ -158,14 +147,10 @@ export const DOCS_CLASSIFIER_RUN = [
   "  echo \"full=$full\"",
   "  echo \"browser=$browser\"",
   "  echo \"native=$native\"",
-  "  echo \"unit-hosted=$unit_hosted\"",
-  "  echo \"unit-mac=$unit_mac\"",
-  "  echo \"policy-hosted=$policy_hosted\"",
-  "  echo \"policy-mac=$policy_mac\"",
   "  echo \"db=$db\"",
   "  echo \"contract=$contract\"",
   "} >> \"$GITHUB_OUTPUT\"",
-  "echo \"::notice title=ci-job-outputs::build=$build desktop-mac=$desktop_mac desktop-linux=$desktop_linux android=$android tests=$tests full=$full browser=$browser native=$native unit-hosted=$unit_hosted unit-mac=$unit_mac policy-hosted=$policy_hosted policy-mac=$policy_mac db=$db contract=$contract\"",
+  "echo \"::notice title=ci-job-outputs::build=$build desktop-mac=$desktop_mac desktop-linux=$desktop_linux android=$android tests=$tests full=$full browser=$browser native=$native db=$db contract=$contract\"",
 ].join("\n") + "\n"
 
 const WORKFLOW_ENV = {
@@ -182,8 +167,7 @@ const CLASSIFY_STEP = {
   "env": {
     "EVENT_NAME": "${{ github.event_name }}",
     "PR_HEAD_REPOSITORY": "${{ github.event.pull_request.head.repo.full_name }}",
-    "PR_HEAD_REF": "${{ github.event.pull_request.head.ref }}",
-    "PR_BASE_REF": "${{ github.event.pull_request.base.ref }}"
+    "PR_HEAD_REF": "${{ github.event.pull_request.head.ref }}"
   },
   "run": DOCS_CLASSIFIER_RUN
 }
@@ -201,10 +185,6 @@ const CHANGES_JOB = {
     "full": "${{ steps.classify.outputs.full }}",
     "browser": "${{ steps.classify.outputs.browser }}",
     "native": "${{ steps.classify.outputs.native }}",
-    "unit-hosted": "${{ steps.classify.outputs.unit-hosted }}",
-    "unit-mac": "${{ steps.classify.outputs.unit-mac }}",
-    "policy-hosted": "${{ steps.classify.outputs.policy-hosted }}",
-    "policy-mac": "${{ steps.classify.outputs.policy-mac }}",
     "db": "${{ steps.classify.outputs.db }}",
     "contract": "${{ steps.classify.outputs.contract }}"
   },

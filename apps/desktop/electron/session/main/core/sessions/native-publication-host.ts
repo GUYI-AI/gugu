@@ -1,4 +1,4 @@
-import { onNativePublicationQueued, pendingNativePublications, saveNativePublication, type NativePublication, type NativePublicationContext, nativePublicationInputId } from './native-publication-journal';
+import { onNativePublicationQueued, pendingNativePublications, readNativePublication, rememberNativePublicationRefusal, saveNativePublication, type NativePublication, type NativePublicationContext, nativePublicationInputId } from './native-publication-journal';
 import { events } from '@main/lib/events';
 import { nativePersonalPublicationChannel } from '@shared/core/sessions/sessionEvents';
 import type { TimelineAfterResult } from '@gugu/session-core/session-record/contract';
@@ -11,7 +11,10 @@ export function onNativePublicationState(listener: (state: NativePublicationStat
   return () => { stateListeners.delete(listener); };
 }
 
-let currentHost: { failures(sessionId: string): string[]; context(sessionId: string): Promise<NativePublicationContext | null> } | null = null;
+let currentHost: { failures(sessionId: string): string[]; context(sessionId: string): Promise<NativePublicationContext | null>; refreshFailure(id: string): void } | null = null;
+export function nativePublicationAliasesChanged(id: string): void {
+  currentHost?.refreshFailure(id);
+}
 export const nativePublicationFailures = (sessionId: string): string[] => currentHost?.failures(sessionId) ?? [];
 export function nativePublicationResult(sessionId: string, result: TimelineAfterResult): TimelineAfterResult {
   const failures = nativePublicationFailures(sessionId);
@@ -48,13 +51,22 @@ export function startNativeConversationPublicationHost(deps: {
   let identityGeneration = 0;
   const failures = (sessionId: string) => [...denied.values()].filter(entry => entry.sessionId === sessionId)
     .flatMap(entry => entry.ids);
-  const host = { ...deps, failures };
-  currentHost = host;
   const changed = (sessionId: string) => {
     const state = { sessionId, failures: failures(sessionId) };
     for (const listener of stateListeners) listener(state);
   };
+  const rememberFailure = (entry: NativePublication) => {
+    if (entry.ack) return;
+    const ids = [...new Set([entry.id, ...nativePublicationInputId(entry.id), ...(entry.messageAliases ?? [])])];
+    denied.set(entry.id, { sessionId: entry.sessionId, ids });
+    changed(entry.sessionId);
+  };
+  const host = { ...deps, failures, refreshFailure(id: string) {
+    if (denied.has(id)) rememberFailure(readNativePublication(id));
+  } };
+  currentHost = host;
   let stopped = false, requested = false;
+  let restoreFailures = true;
   let running: Promise<void> | null = null;
   let retry: ReturnType<typeof setTimeout> | undefined;
   const reported = new Set<string>();
@@ -82,7 +94,13 @@ export function startNativeConversationPublicationHost(deps: {
     running = (async () => {
       do {
         requested = false;
-        for (const original of pendingNativePublications()) {
+        const entries = pendingNativePublications();
+        if (restoreFailures) {
+          restoreFailures = false;
+          // Restore all refusals before a restart attempt can wait on a receipt.
+          for (const entry of entries) if (entry.refused) rememberFailure(entry);
+        }
+        for (const original of entries) {
           if (stopped) break;
           if (blocked.has(original.id)) continue;
           const generation = identityGeneration;
@@ -92,8 +110,7 @@ export function startNativeConversationPublicationHost(deps: {
             const refusal = (error as { cause?: { code?: string; message?: string } } | null)?.cause;
             if (refusal?.code === '42501' && refusal.message === 'native_conversation_publication_denied') {
               if (generation === identityGeneration) blocked.add(original.id);
-              denied.set(original.id, { sessionId: original.sessionId, ids: [original.id, ...nativePublicationInputId(original.id)] });
-              changed(original.sessionId);
+              rememberFailure(rememberNativePublicationRefusal(original.id));
             }
             if (!reported.has(original.id)) { reported.add(original.id); deps.failed(error); }
           }

@@ -305,6 +305,8 @@ export function createDesktopFileAccess(deps: DesktopFileAccessDependencies) {
     const reader = { accountId, actorId: actor ?? accountId }
     return resolve(fileRef, reader, { ...(options?.localOnly ? { localOnly: true } : {}), ...(options?.signal ? { signal: options.signal } : {}) })
   }
+  /** A file kept on a device, to be copied (FilesPlatform `uploadKept`): its device uploads it, as for this account's reader. */
+  const uploadKept = async (itemId: string, actorId: string) => resolve.uploadKept({ item_id: itemId }, { accountId: (await identity()).accountId, actorId })
   /** A file this account sent (`sent`): it opens offline from the bytes this machine sent it from. */
   const recordSent = async (revision: FileRevision, actor: FileActor) => { requireFileRevision(revision); await record(revision, actor) }
   /**
@@ -325,7 +327,7 @@ export function createDesktopFileAccess(deps: DesktopFileAccessDependencies) {
       return deviceUploads(config, deviceId, readServerConnectVia((deps.env ?? process.env).GUGU_TASK_HOST_USER_DATA)?.via)
     },
   })
-  return { providers, resolve, resolveAccount, knownFile, recordSent, forgetFile, forgetAccount, read, stream, uploadHeld, publish, held, here, cloud: windowReads, download,
+  return { providers, resolve, resolveAccount, uploadKept, knownFile, recordSent, forgetFile, forgetAccount, read, stream, uploadHeld, publish, held, here, cloud: windowReads, download,
     handlers: (transport: 'ssh' | 'realtime'): DeviceRpcHandlers => transport === 'ssh' ? sshHandlers : {},
   }
 }

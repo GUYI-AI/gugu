@@ -348,7 +348,7 @@ describe('内嵌 SSH 服务端(只认登记过的咕咕钥匙、只转发本机�
     expect(run.stdout.trim()).toBe('hi-2')
     expect(run.stderr).toContain('oops')
     expect(run.code).toBe(3)
-  }, 30_000)
+  })
 
   it('没登记的钥匙进不去(阴性对照:同一条命令、同一个服务端)', async () => {
     const t = await setup()
@@ -356,7 +356,7 @@ describe('内嵌 SSH 服务端(只认登记过的咕咕钥匙、只转发本机�
     expect(run.code).toBe(255)
     expect(run.stdout).toBe('')
     expect(run.stderr).toMatch(/Permission denied/)
-  }, 30_000)
+  })
 
   it('主机公钥对不上就不连(❌ 被中转里冒出来的别的服务端骗过去)', async () => {
     const t = await setup()
@@ -365,7 +365,7 @@ describe('内嵌 SSH 服务端(只认登记过的咕咕钥匙、只转发本机�
     const run = await runSsh(sshBatchArgs(t.target, 'echo hi', null))
     expect(run.code).toBe(255)
     expect(run.stderr).toMatch(/Host key verification failed|REMOTE HOST IDENTIFICATION HAS CHANGED/)
-  }, 30_000)
+  })
 
   it('端口转发到那台机器的 localhost 能用;转发到别的主机被拒', async () => {
     const t = await setup()
@@ -394,7 +394,7 @@ describe('内嵌 SSH 服务端(只认登记过的咕咕钥匙、只转发本机�
     const elsewhere = await runSsh(['-W', '192.0.2.1:80', ...t.target.options!, '-p', String(t.target.port), '--', t.target.destination])
     expect(elsewhere.code).not.toBe(0)
     expect(elsewhere.stderr).toMatch(/open failed|administratively prohibited|channel/i)
-  }, 40_000)
+  })
 
 
   it('执行命令的环境:去掉咕咕账号进程自己的变量,留 GUGU_SERVER_HOME,~/.local/bin 在 PATH 里', () => {

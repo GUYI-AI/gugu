@@ -2,6 +2,7 @@ import type { FirstPrompt } from '../../components/session-watch/use-timeline-se
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { AgentCardGroupHint } from '@/components/chat/AgentCardGroupHint'
+import { VoiceChatComposer } from '@/components/chat/VoiceChatComposer'
 import { rendererLogger } from '@/lib/log'
 import { messageForUser } from '@/lib/userFacingError'
 import {
@@ -151,7 +152,7 @@ export function CreateSessionSheet({ group, onClose, onCreated }: GroupSheet & P
   const { t } = useTranslation('messaging')
   const { t: tFlow } = useTranslation('mobileTaskFlow')
   return <PhoneComposerSheet open onClose={onClose} title={t('chatList.createAgent')}
-    testId="phone-group-agent-sheet" className="gg-phone-group-agent-sheet">
+    testId="phone-group-agent-sheet" className="gg-phone-group-agent-sheet" shadeClassName="gg-phone-group-agent-shade">
     <div className="gg-phone-group-agent-destination" data-testid="phone-group-agent-destination">
       <span>{tFlow('sendToGroup')}</span><span>{group.name}</span>
     </div>
@@ -593,7 +594,7 @@ function CreateOnMachine({
   const form = <AssistantRuntimeProvider runtime={runtime}>
     <div className={inSheet ? 'gg-aw gg-phone-group-agent-form gg-aw-create-host' : 'gg-aw-thread-host gg-aw-create-host'} data-testid="agent-watch-create-thread">
       {inSheet && <>{subtitle && !optionsNotice && <div className="gg-phone-group-agent-status">{subtitle}{actions}</div>}{controls}{overlay}</>}
-      <ComposerExtrasProvider attachmentPlacement="input" editorApiRef={skillEditor} replaceAttachment={replaceAttachment}
+      <ComposerExtrasProvider attachmentPlacement="input" editorApiRef={skillEditor} replaceAttachment={replaceAttachment} composer={VoiceChatComposer}
         placeholder={t('agentWatch.create.placeholder')} extras={null} above={inSheet ? undefined : controls}>
         {inSheet
           ? <ThreadComposer autoFocus={false} submitOnEnter={false} sendDisabled={!canSubmit} />

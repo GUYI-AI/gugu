@@ -14,7 +14,7 @@ import type { SessionpageLeg } from '@shared/core/sessions/sessions';
  * 拿不到（没装 / 运行时不兼容 / 这家不说 ACP）返回 `null`：身份未知就退回 TTL，
  * ❌ 不因为身份算不出来就把目录判成坏的。
  */
-type SpawnIdentityResolver = (pluginId: string, leg: SessionpageLeg) => Promise<string | null>;
+type SpawnIdentityResolver = (pluginId: string, leg: SessionpageLeg, connectionId?: string) => Promise<string | null>;
 
 let resolveSpawnIdentity: SpawnIdentityResolver = async () => null;
 
@@ -31,9 +31,10 @@ export function setSpawnIdentityResolver(resolver: SpawnIdentityResolver): void 
 export async function resolveInputsHash(
   pluginId: string,
   leg: SessionpageLeg,
-  harnessVersion: string | null
+  harnessVersion: string | null,
+  connectionId?: string
 ): Promise<string | null> {
-  const identity = await resolveSpawnIdentity(pluginId, leg).catch(() => null);
+  const identity = await resolveSpawnIdentity(pluginId, leg, connectionId).catch(() => null);
   // 两样都不知道 ⇒ 没有任何可比的身份，只能靠 TTL。
   if (identity === null && harnessVersion === null) return null;
   // 摘要而不是原文：身份材料里带着 env（含 API key），而指纹只需要回答「变没变」。

@@ -6,8 +6,6 @@ import { attachInCurrentConnection } from './session-attachment';
 import type { LifeView } from '@shared/core/sessions/session-life';
 import { getAcpRuntimeClient, resetAcpRuntimeClient } from './runtime-client';
 
-vi.setConfig({ testTimeout: 5_000 });
-
 const bridge = vi.hoisted(() => ({ request: vi.fn() }));
 vi.mock('../electron-api', () => ({ electronApi: () => ({ requestWirePort: bridge.request }) }));
 vi.mock('../machine-routing', () => ({ machineRegistry: { machineOf: () => null } }));

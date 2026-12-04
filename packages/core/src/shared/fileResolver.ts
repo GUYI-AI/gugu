@@ -176,11 +176,16 @@ function readyRevision(row: FileMetadataRow, ref?: FileRef): FileRevision {
 
 const sameRevision = (a: FileRevision, b: FileRevision) => a.item_id === b.item_id && a.sha256 === b.sha256 && a.size_bytes === b.size_bytes
 
-/** The server no longer names the file as the reader resolved it: it is gone, expired, missing, or other content now. */
-function refusedNow(now: FileMetadata, revision: FileRevision): Error | null {
+/** Why the server names no file to read now: it is missing, gone, expired, or otherwise not ready. */
+function unreadableNow(now: Exclude<FileMetadata, { status: 'ready' }>): Error {
   if (now.status === 'missing') return new MissingFileObjectError()
   if (now.status === 'gone' || now.status === 'expired') return new FileReadRevokedError(now.status)
-  if (now.status !== 'ready') return new Error('File is no longer available')
+  return new Error('File is no longer available')
+}
+
+/** The server no longer names the file as the reader resolved it: it is gone, expired, missing, or other content now. */
+function refusedNow(now: FileMetadata, revision: FileRevision): Error | null {
+  if (now.status !== 'ready') return unreadableNow(now)
   return now.revision.sha256 !== revision.sha256 || now.revision.size_bytes !== revision.size_bytes ? new FileReadRevokedError('revision') : null
 }
 
@@ -401,7 +406,18 @@ export function createFileResolver(providers: FileProviders) {
       if (refused) throw refused
     }
   }
-  return resolveFile
+  /**
+   * A file kept on a device, sent or copied elsewhere: the copy is made from its cloud copy, so while it has none that
+   * can be read (the server answers `upload_needed`) its device uploads it, as it does for a reader who cannot reach it
+   * (`uploadedRevision`). Resolves once the server names the file as a stored object; a stored file resolves at once.
+   */
+  async function uploadKept(ref: FileRef, actor: FileActor, signal?: AbortSignal): Promise<void> {
+    const context: FileContext = { ref: Object.freeze({ ...ref }), actor: Object.freeze({ ...actor }), signal }
+    const now = await providers.metadata(context)
+    if (now.status !== 'ready') throw unreadableNow(now)
+    if (now.revision.source === 'local') await uploadedRevision(providers, now.revision, context)
+  }
+  return Object.assign(resolveFile, { uploadKept })
 }
 
 const handleBlob = (file: FileHandle) => {

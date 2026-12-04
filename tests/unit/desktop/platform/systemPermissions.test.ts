@@ -20,6 +20,7 @@ const mocks = vi.hoisted(() => ({
   microphoneCheck: vi.fn(),
   microphoneRequest: vi.fn(),
   openSettings: vi.fn(),
+  openIOSSettings: vi.fn(),
   batteryCheck: vi.fn(),
   batteryRequest: vi.fn(),
   bgEnable: vi.fn(),
@@ -72,7 +73,7 @@ vi.mock('capacitor-native-settings', () => ({
     BatteryOptimization: 'battery_optimization',
   },
   IOSSettings: { App: 'App' },
-  NativeSettings: { open: mocks.openSettings },
+  NativeSettings: { open: mocks.openSettings, openIOS: mocks.openIOSSettings },
 }))
 vi.mock('@capacitor/app', () => ({ App: { addListener: vi.fn(), getState: mocks.appState } }))
 
@@ -205,6 +206,14 @@ describe('capacitor openSystemPermissionSettings', () => {
     mocks.openSettings.mockResolvedValue({ status: false })
     await expect(capacitorPlatform.openSystemPermissionSettings('camera')).resolves.toBe(false)
   })
+})
+
+it('opens the iOS app settings from the microphone denial action', async () => {
+  const { iosPlatform } = await import('../../../../apps/desktop/src/platform/ios')
+  mocks.openIOSSettings.mockResolvedValue({ status: true })
+  await expect(iosPlatform.openSystemPermissionSettings('microphone')).resolves.toBe(true)
+  await expect(iosPlatform.openSystemPermissionSettings('camera')).resolves.toBe(false)
+  expect(mocks.openIOSSettings).toHaveBeenCalledExactlyOnceWith({ option: 'App' })
 })
 
 /**

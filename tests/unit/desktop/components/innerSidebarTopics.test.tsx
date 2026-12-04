@@ -124,6 +124,46 @@ describe('the inner sidebar topics slot', () => {
     slot.remove()
   })
 
+  it('opens the topic in its own window on double-click without changing single-click navigation', async () => {
+    const openChatInWindow = vi.fn()
+    installSessionViewRequestBridge(window, { openChat, returnToChat: vi.fn(), openChatInWindow })
+    await renderWithAppProviders(harness, createNode(ChatListSlotHost, {}), { chat: { chats: [source, ...topics] }, contacts: {} })
+    const slot = document.body.appendChild(document.createElement('div'))
+    await act(async () => readShellSlots()!.setSlot(innerSidebarTopicsSlotKey('group', 'b'), slot))
+    try {
+      const row = slot.querySelector('[data-topic-row="t1"]')!.closest('[role="listitem"]') as HTMLElement
+      await clickElement(slot.querySelector('[data-topic-row="t1"]') as HTMLElement)
+      expect(openChat).toHaveBeenCalledWith('t1', false)
+      expect(openChatInWindow).not.toHaveBeenCalled()
+      await act(async () => { row.dispatchEvent(new MouseEvent('dblclick', { bubbles: true, cancelable: true })) })
+      expect(openChatInWindow).toHaveBeenCalledExactlyOnceWith('t1')
+    } finally { slot.remove() }
+  })
+
+  it('routes a standalone column to its own window and passes that origin when detaching a topic', async () => {
+    const openChatWithinWindow = vi.fn()
+    const openChatInWindow = vi.fn()
+    installSessionViewRequestBridge(window, {
+      openChat, returnToChat: vi.fn(), openChatInWindow, openChatWithinWindow,
+      windowChatId: () => 't1', subscribeWindowContent: () => () => {},
+    })
+    await renderWithAppProviders(harness, createNode(ChatListSlotHost, {}), { chat: { chats: [source, ...topics] }, contacts: {} })
+    const slot = document.body.appendChild(document.createElement('div'))
+    const key = innerSidebarTopicsSlotKey('group', 'window:w1')
+    try {
+      await act(async () => readShellSlots()!.setSlot(key, slot))
+      const row = slot.querySelector('[data-topic-row="t1"]')!.closest('[role="listitem"]') as HTMLElement
+      await clickElement(slot.querySelector('[data-topic-row="t1"]') as HTMLElement)
+      expect(openChatWithinWindow).toHaveBeenCalledExactlyOnceWith('w1', 't1')
+      expect(openChat).not.toHaveBeenCalled()
+      await act(async () => { row.dispatchEvent(new MouseEvent('dblclick', { bubbles: true, cancelable: true })) })
+      expect(openChatInWindow).toHaveBeenCalledExactlyOnceWith('t1', 'w1')
+    } finally {
+      await act(async () => readShellSlots()!.setSlot(key, null))
+      slot.remove()
+    }
+  })
+
   it('pins a topic independently of whether the viewer can close it', async () => {
     const pinChat = vi.fn(async () => {})
     await renderWithAppProviders(harness, createNode(ChatListSlotHost, {}), { chat: { chats: [source, ...topics], pinChat } })

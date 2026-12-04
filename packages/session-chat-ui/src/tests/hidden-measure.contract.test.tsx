@@ -61,7 +61,7 @@ for (const hidden of [false, true]) for (const streaming of [false, true]) {
     } finally {
       vi.restoreAllMocks(); view.dispose(); state.dispose(); ctx.dispose(); outer.remove();
     }
-  }, 20000);
+  });
 }
 
 it('retains the scroll anchor and latest model when a mounted view hides and resumes', async () => {
@@ -97,4 +97,4 @@ it('retains the scroll anchor and latest model when a mounted view hides and res
     state.transcript.activeTurn.set(null); await frame();
     expect(spies.reduce((sum, spy) => sum + spy.mock.calls.length, 0)).toBe(0);
   } finally { vi.restoreAllMocks(); view.dispose(); state.dispose(); ctx.dispose(); host.remove(); }
-}, 20000);
+});

@@ -15,4 +15,5 @@
 .gg-aw.gg-phone-group-agent-form { background: transparent; }
 .gg-phone-group-agent-form .gg-aw-thread-extras { gap: 0; }
 .gg-phone-group-agent-status { display: flex; align-items: center; gap: var(--spacing-sm); padding: var(--spacing-sm); }
+.gg-phone-composer-shade.gg-phone-group-agent-shade { z-index: var(--z-non-modal-sheet-backdrop); }
 .gg-phone-folder-picker { position: fixed; inset: 0; z-index: calc(var(--z-modal) + 1); display: flex; background: var(--ta-panel-bg); }

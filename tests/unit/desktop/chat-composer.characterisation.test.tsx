@@ -16,6 +16,7 @@ vi.mock('../../../packages/session-ui/src/react/components/prompt-editor/prompt-
       props.onChange?.(text);
     };
     useImperativeHandle(ref, () => ({
+      beginDictation: () => null,
       getText,
       setText,
       focus: () => node.current?.focus(),

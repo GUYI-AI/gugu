@@ -9,7 +9,10 @@ let fileResolver: AccountFileResolver | undefined;
 let publishFile: NonNullable<FilesPlatform['publishFile']> | undefined;
 type ForgetFile = NonNullable<FilesPlatform['forgetFile']>;
 let forgetFile: ForgetFile | undefined;
-export const setAccountFileResolver = (resolve: AccountFileResolver, publish?: NonNullable<FilesPlatform['publishFile']>, forget?: ForgetFile) => { fileResolver = resolve; publishFile = publish; forgetFile = forget; };
+type UploadKept = NonNullable<FilesPlatform['uploadKept']>;
+let uploadKept: UploadKept | undefined;
+export const setAccountFileResolver = (resolve: AccountFileResolver, publish?: NonNullable<FilesPlatform['publishFile']>, forget?: ForgetFile, upload?: UploadKept) => { fileResolver = resolve; publishFile = publish; forgetFile = forget; uploadKept = upload; };
+export const uploadAccountKeptFile: UploadKept = (itemId, actorId) => { if (!uploadKept) throw new Error('Account file resolver is not installed'); return uploadKept(itemId, actorId); };
 export const forgetAccountFile: ForgetFile = async (itemId) => forgetFile?.(itemId);
 export const publishAccountFile: NonNullable<FilesPlatform['publishFile']> = (...args) => { if (!publishFile) throw new Error('Account file publisher is not installed'); return publishFile(...args); };
 export const resolveAccountFile: AccountFileResolver = (ref, actor, options) => {

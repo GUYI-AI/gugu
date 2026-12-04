@@ -118,23 +118,6 @@ export function bindOutboxActions(
   }
 }
 
-/** Every forward comes through here: a file kept on a machine has no cloud object to refer to, so what it holds goes instead. */
-export function forwardingDeviceFiles<Actions extends Pick<ChatContextValue, 'forwardMessage'>>(
-  actions: Actions, sendAttachments: (chatId: string, files: File[], opts?: { caption?: string }) => Promise<unknown>,
-): Actions {
-  return {
-    ...actions,
-    forwardMessage: async (source, targetChatId, opts) => {
-      const { deviceFileCopy } = await import('../lib/forwardDeviceFile')
-      const copy = await deviceFileCopy(source)
-      if (!copy) return actions.forwardMessage(source, targetChatId, opts)
-      // A message holds one file; its caption goes with the copy, as it does with a forward by reference.
-      const caption = 'itemId' in source ? undefined : parseAttachmentContent(source.content)?.caption
-      await sendAttachments(targetChatId, [copy], caption ? { caption } : undefined)
-    },
-  }
-}
-
 // 乐观行从 outbox 记录重建(恢复路径)/首建(发送路径)共用一个构造,字段口径一处定。
 function outboxRecordToMessage(
   record: OutboxRecord,
@@ -229,6 +212,16 @@ export function createOutboxWiring(io: OutboxWiringIo): OutboxWiring {
     || (record.operation?.kind !== 'upload' && (record.operation?.kind !== 'nativeAttachment' || nativeFiles.has(record.clientMessageId))))
   // clientMessageId → 本次会话里发送方交来的投递前置。送达/丢弃即删;失败保留,手动重试会再跑一次。
   const beforeDeliverHooks = new Map<string, () => Promise<void>>()
+  // clientMessageId → a file kept on a device that this send copies elsewhere, which the server said has no cloud copy to
+  // copy yet (upload_needed): before the next attempt its device uploads it, as for a reader (gugu-dev#2137).
+  const keptUploads = new Map<string, string>()
+  /** A share or forward the server answers upload_needed: the file is noted, and the send is tried again once it is uploaded. */
+  const copyingKept = (record: OutboxRecord) => (error: unknown): never => {
+    if (!(error instanceof AttachmentsError) || error.code !== 'upload_needed' || !error.details) throw error
+    keptUploads.set(record.clientMessageId, error.details)
+    // No status: the outbox sends it again (after its backoff), the upload made in prepare.
+    throw new Error(error.reason)
+  }
   // 状态迁移 → 乐观行 local_send_state(pending/sending 统一显示「发送中」,failed 显示「未送达」)。
   function reflectState(record: OutboxRecord): void {
     if (!active) return
@@ -263,6 +256,7 @@ export function createOutboxWiring(io: OutboxWiringIo): OutboxWiring {
   function removeRow(record: OutboxRecord): void {
     settleFailure(record)
     beforeDeliverHooks.delete(record.clientMessageId)
+    keptUploads.delete(record.clientMessageId)
     nativeFiles.delete(record.clientMessageId)
     attachmentTimings.delete(record.clientMessageId)
     uploadRetries.delete(record.clientMessageId)
@@ -284,6 +278,7 @@ export function createOutboxWiring(io: OutboxWiringIo): OutboxWiring {
   async function handleSent(record: OutboxRecord, persisted: MessageItem): Promise<void> {
     settleFailure(record)
     beforeDeliverHooks.delete(record.clientMessageId)
+    keptUploads.delete(record.clientMessageId)
     nativeFiles.delete(record.clientMessageId)
     if (record.operation?.kind !== 'nativeAttachment') attachmentTimings.get(record.clientMessageId)?.finish('success', 'outbox')
     attachmentTimings.delete(record.clientMessageId)
@@ -343,6 +338,12 @@ export function createOutboxWiring(io: OutboxWiringIo): OutboxWiring {
     },
     prepare: async (record) => {
       await beforeDeliverHooks.get(record.clientMessageId)?.()
+      const kept = keptUploads.get(record.clientMessageId)
+      if (kept) {
+        const { resolveFile, fileReader } = await import('../lib/fileAccess')
+        await resolveFile.uploadKept({ item_id: kept }, fileReader(record.senderUserId))
+        keptUploads.delete(record.clientMessageId)
+      }
       return resolveOutboxRecipients(record, (chatId, userId) => chatService.getDmPeerUserId(chatId, userId))
     },
     deliver: async (record, signal) => {
@@ -369,14 +370,14 @@ export function createOutboxWiring(io: OutboxWiringIo): OutboxWiring {
         raw = await shareAttachment(attachmentAttemptEndpoint(await attachmentsEndpoint(), signal), {
           item_id: operation.source.id, message_id: record.clientMessageId,
           chat_id: record.chatId, sender_user_id: record.senderUserId,
-        })
+        }).catch(copyingKept(record))
       }
       if (operation?.kind === 'forward' && operation.source.kind === 'message' && record.payload.contentType === 'attachment') {
         raw = await forwardAttachment(attachmentAttemptEndpoint(await attachmentsEndpoint(), signal), {
           source_message_id: operation.source.id, message_id: record.clientMessageId,
           chat_id: record.chatId, sender_user_id: record.senderUserId, to_user_ids: record.payload.toUserIds ?? [],
           ...(record.preview?.send_group_id && record.preview.send_group_size ? { send_group_id: record.preview.send_group_id, send_group_size: record.preview.send_group_size } : {}),
-        })
+        }).catch(copyingKept(record))
       }
       if (raw) return authoritativeAttachment(record, messageItemFromRow(raw, record.senderUserId))
       return chatService.sendMessage(record.chatId, record.senderUserId, record.payload.content,
@@ -563,6 +564,7 @@ export function createOutboxWiring(io: OutboxWiringIo): OutboxWiring {
       for (const failure of failures.values()) failure.discard()
       failures.clear()
       beforeDeliverHooks.clear()
+      keptUploads.clear()
       nativeFiles.clear()
       attachmentTimings.clear()
       topicResults.clear()

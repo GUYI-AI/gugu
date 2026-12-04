@@ -16,4 +16,4 @@ test('the Codex adapter bundle loads its CommonJS dependencies', async () => {
   await build({ entryPoints: [path.resolve('apps/desktop/electron/runtime/codex-app-server-acp.mjs')], outfile, logLevel: 'silent', ...NODE_ESM_BUNDLE })
   const run = spawnSync(process.execPath, [outfile], { stdio: ['ignore', 'pipe', 'pipe'], encoding: 'utf8', timeout: 20_000, env: { PATH: process.env.PATH ?? '' } })
   expect(run.stderr).not.toMatch(/Dynamic require of|require is not defined/)
-}, 60_000)
+})
