@@ -1,6 +1,7 @@
 import { useState, useSyncExternalStore, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { GroupAgentItem } from '@gugu/core/shared/types/chat'
+import { cn } from '@/lib/cn'
 import { Folder, Monitor, MoreHorizontal, Plus } from '@/lib/icons'
 import { countGroupFolderAgents, folderName, folderPath, groupFolderMachines, groupFolders } from '@/lib/groups/groupFolderView'
 import { mountFolder, unmountFolder, type GroupMount } from '@/lib/groups/groupMounts'
@@ -67,7 +68,7 @@ export function GroupFoldersPage({ chatId, mounts, agents, ownerId, readOnly, on
       {mounts.state === 'unknown' && <Unknown className="mt-3 w-[12ch]" />}
       {empty && (
         <div className="flex flex-col items-center px-3 py-9 text-center" data-testid="group-folders-empty">
-          <span className="mb-3 flex size-10 items-center justify-center rounded-[var(--radius-xl)] bg-[var(--muted)] text-[var(--muted-fg)]"><Folder size={20} aria-hidden /></span>
+          <Folder size={20} aria-hidden className="mb-3 text-[var(--muted-fg)]" />
           <p className="text-[length:var(--font-body)] font-medium">{t('group.folders.empty')}</p>
           <p className="mt-1 mb-3 text-[length:var(--font-caption)] leading-[var(--lh-caption)] text-[var(--muted-fg)]">{t('group.folders.emptyHint')}</p>
           {addMenu(true)}
@@ -111,8 +112,9 @@ function FolderRow({ mount, path, agentCount, offline, action }: {
   action: ReactNode
 }) {
   return (
-    <div data-testid="group-folder-row" className="group/folder -me-2 flex min-h-11 items-center gap-2 rounded-[var(--radius-control)] ps-6 pe-2 hover:bg-[var(--hover)]">
-      <div className={`flex min-w-0 flex-1 items-center gap-2 ${offline ? 'opacity-60' : ''}`}>
+    <div data-testid="group-folder-row" className="group/folder relative -me-2 flex min-h-11 items-center rounded-[var(--radius-control)] ps-6 pe-2 hover:bg-[var(--hover)]">
+      <div className={cn('flex min-w-0 flex-1 items-center gap-2', offline && 'opacity-60',
+        action && 'group-hover/folder:pe-9 group-focus-within/folder:pe-9')}>
         <Folder size={16} aria-hidden className="shrink-0 text-[var(--muted-fg)]" />
         <div className="flex min-w-0 flex-1 flex-col">
           <span className="truncate text-[length:var(--font-body)] leading-5" title={folderName(mount.path)}>{folderName(mount.path)}</span>
@@ -138,8 +140,10 @@ function AddFolderMenu({ localId, busy, centered, onPick }: {
   return (
     <DropdownMenu.Root>
       <DropdownMenu.Trigger data-testid="group-folder-add" disabled={busy}
-        render={<Button variant={centered ? 'secondary' : 'ghost'} size="sm">
-          <Plus size={14} aria-hidden />{t('group.folders.add')}
+        render={<Button variant="ghost" size="sm" className={centered
+          ? 'bg-[var(--muted)] text-[var(--fg)]'
+          : 'min-h-7 gap-1 px-2 text-[length:var(--font-caption)] leading-[var(--lh-caption)] text-[var(--muted-fg)] max-[719px]:min-h-7'}>
+          <Plus size={centered ? 14 : 12} aria-hidden />{t('group.folders.add')}
         </Button>} />
       <DropdownMenu.Content align={centered ? 'center' : 'end'} className="w-64 max-w-[calc(100vw-2rem)]">
         <div className="px-3 pt-2 pb-1 text-[length:var(--font-caption)] text-[var(--muted-fg)]">{t('group.folders.addOn')}</div>
@@ -169,7 +173,7 @@ function RemoveFolderMenu({ name, busy, onRemove }: { name: string; busy: boolea
     <DropdownMenu.Root>
       <DropdownMenu.Trigger data-testid="group-folder-more"
         render={<IconButton size="sm" aria-label={t('group.folders.more', { name })} disabled={busy}
-          className="pointer-events-none shrink-0 opacity-0 group-hover/folder:pointer-events-auto group-hover/folder:opacity-100 group-focus-within/folder:opacity-100 data-popup-open:opacity-100"><MoreHorizontal /></IconButton>} />
+          className="pointer-events-none absolute end-1 top-1/2 -translate-y-1/2 opacity-0 group-hover/folder:pointer-events-auto group-hover/folder:opacity-100 group-focus-within/folder:opacity-100 data-popup-open:opacity-100"><MoreHorizontal /></IconButton>} />
       <DropdownMenu.Content align="end">
         <MenuItem danger icon={<Folder size={14} />} onClick={onRemove}>{t('group.folders.remove')}</MenuItem>
       </DropdownMenu.Content>
