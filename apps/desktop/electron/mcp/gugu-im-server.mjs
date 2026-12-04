@@ -2438,7 +2438,7 @@ async function handleProfile(args, deps) {
     return humanFriends
   }
   if (args.action === 'whoami') {
-    // 自己此刻的状态都在这里现读:名字会变,所以不写进 agent 的上下文;主人是谁;在哪些群里、各是什么角色与监听档。
+    // 自己此刻的状态都在这里现读:名字会变(会话开始时 sessionContextOf 给的是那一刻的名字);主人是谁;在哪些群里、各是什么角色与监听档。
     const rows = await deps.restGet(`users?id=eq.${enc(deps.context.agentId)}&select=gugu_number,display_name,avatar,bio,owner_user_id`, 'identity')
     const { owner_user_id: ownerId = null, ...profile } = rows[0] ?? {}
     const [owners, chats] = await Promise.all([

@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto';
+
 /**
  * The one SessionStart hook Gugu gives a harness (Claude Code, Codex): it prints what the session is told when it
  * starts, resumes or is compacted — who the agent is, who its owner is, the rules of its groups.
@@ -43,4 +45,38 @@ export const SESSION_CONTEXT_HOOK_COMMAND_WINDOWS =
 
 export function sessionContextHookCommand(platform: NodeJS.Platform = process.platform): string {
   return platform === 'win32' ? SESSION_CONTEXT_HOOK_COMMAND_WINDOWS : SESSION_CONTEXT_HOOK_COMMAND;
+}
+
+/**
+ * The hook as a Codex thread's own (session-flag) config, trusted for exactly this command.
+ *
+ * Codex runs an unmanaged hook only once its `hooks.state.<key>.trusted_hash` matches the hook's hash, so the hash is
+ * stated with it. Both follow codex-rs/hooks discovery (rust-v0.145.0 … rust-v0.174.0; measured on 0.174.0, where
+ * `hooks/list` reports this hash as `currentHash` with `trustStatus: trusted`): the key is
+ * `<layer path>:session_start:<group>:<handler>`, the session-flag layer's path is `/<session-flags>/config.toml`, and
+ * the hash is `sha256:` over the key-sorted JSON of `{event_name, hooks: [handler]}`, the handler normalized to its
+ * effective command and timeout (600 s default). Should Codex hash differently, the hook stays untrusted and does not
+ * run: the agent then cannot say its group's rules.
+ */
+export function codexSessionContextHooks(platform: NodeJS.Platform = process.platform) {
+  const command = sessionContextHookCommand(platform);
+  const layer = platform === 'win32' ? 'C:\\<session-flags>\\config.toml' : '/<session-flags>/config.toml';
+  return {
+    SessionStart: [{ hooks: [{ type: 'command', command, timeout: 600 }] }],
+    state: { [`${layer}:session_start:0:0`]: { trusted_hash: codexSessionStartHookHash(command) } },
+  };
+}
+
+/** Codex's trust hash of a SessionStart command hook with no matcher and the default timeout. */
+export function codexSessionStartHookHash(command: string): string {
+  const identity = canonicalJson({ event_name: 'session_start', hooks: [{ type: 'command', command, timeout: 600, async: false }] });
+  return `sha256:${createHash('sha256').update(JSON.stringify(identity)).digest('hex')}`;
+}
+
+function canonicalJson(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(canonicalJson);
+  if (value && typeof value === 'object') {
+    return Object.fromEntries(Object.keys(value).sort().map((key) => [key, canonicalJson((value as Record<string, unknown>)[key])]));
+  }
+  return value;
 }
