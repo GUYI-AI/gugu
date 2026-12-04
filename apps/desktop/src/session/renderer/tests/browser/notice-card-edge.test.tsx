@@ -75,11 +75,12 @@ it('persistent notices float as one deck at the top-right under the window-contr
   expect(cards()).toHaveLength(1)
   expect(cards()[0]!.textContent).toContain('2/2')
   expect(document.querySelector('[data-sonner-toast]')).toBeNull()
-  // Floating at the top-right, under the 40px window-controls lane: the page header and its close button stay clear.
+  // Under the 40px window-controls lane, its right edge on the conversation's composer: the page header and its close
+  // button stay clear.
   const deck = document.querySelector<HTMLElement>('[data-testid="notice-deck"]')!.getBoundingClientRect()
   const lane = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--titlebar-actions-lane'))
   expect(deck.top).toBeCloseTo(lane + 8, 0)
-  expect(innerWidth - deck.right).toBeCloseTo(16, 0)
+  await until('the deck keeps to the composer', () => Math.abs(document.querySelector<HTMLElement>('[data-testid="notice-deck"]')!.getBoundingClientRect().right - document.querySelector<HTMLElement>('[data-slot="composer"]')!.getBoundingClientRect().right) < 1)
   const close = document.querySelector<HTMLButtonElement>('[aria-label="Close page"]')!.getBoundingClientRect()
   expect(document.elementFromPoint(close.left + close.width / 2, close.top + close.height / 2)?.getAttribute('aria-label')).toBe('Close page')
   // Paging shows the other one in the same place.
@@ -97,6 +98,45 @@ it('persistent notices float as one deck at the top-right under the window-contr
   expect(document.elementFromPoint(settingsClose.left + settingsClose.width / 2, settingsClose.top + settingsClose.height / 2)?.getAttribute('aria-label')).toBe('Close settings')
   await clickElement(document.querySelector<HTMLButtonElement>('[aria-label="Close settings"]')!)
   expect(dialogClosed).toHaveBeenCalledOnce()
+})
+
+it('keeps to the conversation beside an open panel, follows it closing and opening, and narrows with a narrow column', async () => {
+  await page.viewport(1000, 700)
+  harness = createReactHarness()
+  // A conversation column (its composer) and a details panel beside it, the agent's name at the panel's top.
+  const Layout = ({ panel, panelWidth }: { panel: boolean; panelWidth: number }) => (
+    <div style={{ position: 'fixed', inset: 0, display: 'flex' }}>
+      <div style={{ flex: 1, position: 'relative', minWidth: 0 }}>
+        <div data-slot="composer" style={{ position: 'absolute', left: 24, right: 24, bottom: 8, height: 110 }} />
+      </div>
+      {panel && <aside style={{ width: panelWidth, flex: 'none', paddingTop: 56 }}><button type="button" aria-label="Agent name" style={{ width: '100%', height: 40 }} /></aside>}
+    </div>
+  )
+  const deck = () => document.querySelector<HTMLElement>('[data-testid="notice-deck"]')!.getBoundingClientRect()
+  const composer = () => document.querySelector<HTMLElement>('[data-slot="composer"]')!.getBoundingClientRect()
+  const nameClear = () => {
+    const name = document.querySelector<HTMLButtonElement>('[aria-label="Agent name"]')!.getBoundingClientRect()
+    return [name.left + 8, name.left + name.width / 2, name.right - 8].every(x => document.elementFromPoint(x, name.top + name.height / 2)?.getAttribute('aria-label') === 'Agent name')
+  }
+  const keptToComposer = () => Math.abs(deck().right - composer().right) < 1 && deck().width <= composer().width + 0.5
+  await harness.render(<><NoticeHost /><Layout panel panelWidth={360} /></>)
+  await act(async () => { notify({ key: 'first-install-card', title: '导入已有数据', ongoing: true, action: { label: '导入', onClick() {} } }) })
+  // Panel open: the card sits over the conversation, the agent's name in the panel is not under it.
+  await until('the card keeps to the conversation beside the panel', keptToComposer)
+  expect(nameClear()).toBe(true)
+  // Panel closed: the column widens and the card goes with its composer to the window's right.
+  await harness.render(<><NoticeHost /><Layout panel={false} panelWidth={360} /></>)
+  await until('the card follows the column widening', () => keptToComposer() && innerWidth - deck().right < 30)
+  // Opened again: back over the conversation.
+  await harness.render(<><NoticeHost /><Layout panel panelWidth={360} /></>)
+  await until('the card follows the column narrowing', keptToComposer)
+  expect(nameClear()).toBe(true)
+  // A column narrower than the card (a wide panel in a 1000px window): the card is no wider than the composer, never
+  // over the panel.
+  await harness.render(<><NoticeHost /><Layout panel panelWidth={760} /></>)
+  await until('the card narrows to the composer', () => keptToComposer() && deck().width < 360)
+  expect(deck().left).toBeGreaterThanOrEqual(composer().left - 0.5)
+  expect(nameClear()).toBe(true)
 })
 
 it('「以后再说」 takes a card off the deck into the bell; the next one shows; the deck goes when none is left', async () => {

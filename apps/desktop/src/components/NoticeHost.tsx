@@ -99,7 +99,7 @@ export function NoticeHost({ closeLabel, embedded = false }: { closeLabel?: stri
         <StripHover toasterId={toasterId}>
           <Toaster id={toasterId} className="gugu-notices" position="bottom-center" visibleToasts={1} closeButton theme={theme} toastOptions={toastOptions} />
         </StripHover>, layer, toasterId))}
-      <NoticeDeck />
+      <NoticeDeck anchor={anchor} />
     </>
   )
 }
@@ -107,8 +107,12 @@ export function NoticeHost({ closeLabel, embedded = false }: { closeLabel?: stri
 const ALERT_TIERS: readonly PersistentNotice['tier'][] = ['error', 'warning']
 const TIER_ICON = { error: AlertTriangle, warning: AlertTriangle, success: CheckCircle2, info: Info } as const
 
-/** 右上角那一叠:还在卡片上的常驻通知(没收进铃铛的),露最新的一张,「‹ 1/N ›」翻其余,后面的卡从底下露出边来。 */
-function NoticeDeck() {
+/**
+ * 右上角那一叠:还在卡片上的常驻通知(没收进铃铛的),露最新的一张,「‹ 1/N ›」翻其余,后面的卡从底下露出边来。
+ * 横向跟着对话那一栏走(底部提示条同一份读数,notice-host-position):右边缘对齐看得见的那个输入框的右边缘,最宽不超过
+ * 输入框 —— 旁边开着的面板(私聊详情、群详情、工具块)不被压住;栏比卡窄时卡跟着变窄。没有输入框:窗口右上角。
+ */
+function NoticeDeck({ anchor }: { anchor: ReturnType<typeof useNoticeComposerAnchor> }) {
   const { t } = useTranslation('common')
   const all = useSyncExternalStore(persistentNotices.subscribe, persistentNotices.read, persistentNotices.read)
   const list = all.filter((notice) => !isInboxNotice(notice))
@@ -125,7 +129,8 @@ function NoticeDeck() {
     </div>
   )
   return (
-    <div className="gugu-notice-deck" data-testid="notice-deck" data-count={list.length}>
+    <div className="gugu-notice-deck" data-testid="notice-deck" data-count={list.length}
+      style={anchor && ({ '--gugu-notice-deck-right': `${anchor.right}px`, '--gugu-notice-deck-room': `${anchor.width}px` } as React.CSSProperties)}>
       {list.length > 1 && <div className="gugu-notice-deck-peek" data-depth={list.length > 2 ? 2 : 1} aria-hidden />}
       <NoticeCard notice={list[index]} pager={pager} onLater={() => persistentNotices.defer(list[index].key)} />
     </div>

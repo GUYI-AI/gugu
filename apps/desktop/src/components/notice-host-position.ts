@@ -7,14 +7,22 @@ const ANCHORS = '[data-slot="composer"], [data-phone-shell] [data-phone-tabbar]'
 const COMPOSER_GAP = 8
 // One notice of the strip (Sonner's own mark).
 const NOTICE = '[data-sonner-toast]'
+// The persistent card (NoticeDeck), and how long a composer's width stays put before the card follows it.
+const DECK = '[data-testid="notice-deck"]'
+const WIDTH_SETTLE_MS = 120
 
-/** Where the strip sits: `bottom` = its gap from the viewport bottom, `center` = the x it is centred on. */
-type NoticeAnchor = { bottom: number; center: number }
+/**
+ * Where notices sit, from the composer they belong with: `bottom` = the strip's gap from the viewport bottom, `center` = the
+ * x it is centred on; `right` = the composer's gap from the viewport's right edge and `width` = its width — the persistent
+ * card's right edge and its widest (NoticeDeck): it stays over the conversation, ❌ over a panel beside it.
+ */
+type NoticeAnchor = { bottom: number; center: number; right: number; width: number }
 
 /** One rule (desktop and phone): the strip is centred on the composer (or phone bar) it sits 8px above. */
 function readNoticeComposerAnchor(anchors: Iterable<Element> = document.querySelectorAll(ANCHORS)): NoticeAnchor | undefined {
   let top = window.innerHeight
   let center: number | undefined
+  let box: DOMRect | undefined
   for (const composer of anchors) {
     // Retained task/chat surfaces keep their layout while content-visibility hides them.
     if (!isElementVisible(composer, { opacity: true })) continue
@@ -23,8 +31,12 @@ function readNoticeComposerAnchor(anchors: Iterable<Element> = document.querySel
     if (center !== undefined && rect.top >= top) continue
     top = rect.top
     center = Math.round(rect.left + rect.width / 2)
+    box = rect
   }
-  return center === undefined ? undefined : { bottom: window.innerHeight - top + COMPOSER_GAP, center }
+  return center === undefined || !box ? undefined : {
+    bottom: window.innerHeight - top + COMPOSER_GAP, center,
+    right: Math.round(window.innerWidth - box.right), width: Math.round(box.width),
+  }
 }
 
 // Inline style only matters here when it hides or shows a box in place (a retained surface: content-visibility,
@@ -46,19 +58,31 @@ export function useNoticeComposerAnchor(active: boolean): NoticeAnchor | undefin
     // fold resizes the page every frame, and that query grew with every mounted message row (~116k nodes at 120 rows).
     const read = () => {
       const value = readNoticeComposerAnchor(anchors)
-      setAnchor((previous) => previous?.bottom === value?.bottom && previous?.center === value?.center ? previous : value)
+      setAnchor((previous) => previous?.bottom === value?.bottom && previous?.center === value?.center
+        && previous?.right === value?.right && previous?.width === value?.width ? previous : value)
     }
     // Only a height can move the composer's top: a pane narrowing or widening (every frame of a panel's move) is no reason
     // to read, ❌ a forced layout per frame. A box that rewraps changes its own height, and is observed too. The centre does
     // move with a pane's width: it is read again when a notice appears (below), so a strip is never drawn on a stale centre.
+    // A composer's own width does move the persistent card (it keeps to the conversation's column, NoticeDeck): read once the
+    // width has settled (a panel opening or closing, a window resize), and only while a card is up — ❌ a read per frame.
     const heights = new WeakMap<Element, number>()
+    const widths = new WeakMap<Element, number>()
+    let settle = 0
     const resize = new ResizeObserver((entries) => {
       let moved = false
+      let widened = false
       for (const { target, contentRect } of entries) {
         if (heights.get(target) !== contentRect.height) moved = true
         heights.set(target, contentRect.height)
+        if (anchors.includes(target) && widths.has(target) && widths.get(target) !== contentRect.width) widened = true
+        widths.set(target, contentRect.width)
       }
       if (moved) read()
+      else if (widened && document.querySelector(DECK)) {
+        window.clearTimeout(settle)
+        settle = window.setTimeout(read, WIDTH_SETTLE_MS)
+      }
     })
     const scan = () => {
       anchors = [...document.querySelectorAll(ANCHORS)]
@@ -80,8 +104,8 @@ export function useNoticeComposerAnchor(active: boolean): NoticeAnchor | undefin
       if (records.some((record) => record.type === 'attributes'
         ? (record.attributeName !== 'style' || showsOrHides(record)) && contains(record.target, ANCHORS)
         : [...record.addedNodes, ...record.removedNodes].some(node => contains(node, ANCHORS)))) schedule(true)
-      // A notice appearing reads where it sits now: the composer may have moved sideways since the last read.
-      else if (records.some((record) => [...record.addedNodes].some(node => contains(node, NOTICE)))) read()
+      // A notice or the card appearing reads where it sits now: the composer may have moved sideways since the last read.
+      else if (records.some((record) => [...record.addedNodes].some(node => contains(node, NOTICE) || contains(node, DECK)))) read()
     })
     mutations.observe(document.body, { childList: true, subtree: true, attributes: true, attributeOldValue: true, attributeFilter: ['class', 'style', 'hidden', 'data-state'] })
     window.addEventListener('resize', reread)
@@ -89,6 +113,7 @@ export function useNoticeComposerAnchor(active: boolean): NoticeAnchor | undefin
     scan()
     return () => {
       if (frame) cancelAnimationFrame(frame)
+      window.clearTimeout(settle)
       resize.disconnect()
       mutations.disconnect()
       window.removeEventListener('resize', reread)

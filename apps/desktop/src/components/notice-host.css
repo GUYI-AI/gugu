@@ -49,14 +49,16 @@
   }
 }
 
-/* 常驻的那一叠卡(NoticeDeck):右上角、窗口按钮那条车道下面(--titlebar-actions-lane,window-chrome.ts 的浮层规则;
-   Windows 的标题栏行已经算在里面),浮在内容上、在所有弹窗之下(--z-notice),一次露一张。手机上贴在安全区下面。 */
+/* 常驻的那一叠卡(NoticeDeck):窗口按钮那条车道下面(--titlebar-actions-lane,window-chrome.ts 的浮层规则;
+   Windows 的标题栏行已经算在里面),浮在对话上、在所有弹窗之下(--z-notice),一次露一张。手机上贴在安全区下面。
+   横向:右边缘对齐对话那一栏的输入框、最宽到它的宽(两个变量由 NoticeHost 按 notice-host-position 的读数给),
+   所以旁边的面板不被压住,栏窄了卡跟着窄;没有输入框时退回窗口右上角。 */
 .gugu-notice-deck {
   position: fixed;
   top: calc(var(--titlebar-actions-lane) + 8px);
-  right: 16px;
+  right: var(--gugu-notice-deck-right, 16px);
   z-index: var(--z-notice);
-  width: min(360px, calc(100vw - 32px));
+  width: min(360px, var(--gugu-notice-deck-room, calc(100vw - 32px)));
 }
 @media (max-width: 600px) {
   .gugu-notice-deck {
