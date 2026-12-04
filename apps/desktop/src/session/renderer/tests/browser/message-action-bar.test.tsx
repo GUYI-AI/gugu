@@ -88,6 +88,10 @@ it('collapses to a single ⋯ in a narrow chat, whose menu carries the emoji row
   await until('the menu opens', () => !!document.querySelector('[data-testid="message-action-menu"]'));
   await until('its emoji row loads', () => !!document.querySelector('[data-testid="message-action-menu"] [role="group"]'));
   expect(getComputedStyle(more).display, 'an open menu keeps ⋯ on screen').not.toBe('none');
+  expect(more.hasAttribute('data-popup-open'), '⋯ shows its pressed background while the menu is open').toBe(true);
+  const sep = document.querySelector('[data-testid="message-action-menu"] [role="separator"]');
+  expect(sep, 'a divider between the emoji row and Reply').not.toBeNull();
+  expect(sep!.previousElementSibling?.querySelector('[role="group"]') ?? sep!.previousElementSibling?.matches('[role="group"]'), 'the divider follows the emoji row').toBeTruthy();
   const menu = document.querySelector('[data-testid="message-action-menu"]')!.getBoundingClientRect();
   expect(Math.min(Math.abs(menu.top - anchor.bottom), Math.abs(menu.bottom - anchor.top)), 'the menu opens at ⋯').toBeLessThan(16);
   expect(document.querySelector('[data-testid="message-action-reply"]')).not.toBeNull();
