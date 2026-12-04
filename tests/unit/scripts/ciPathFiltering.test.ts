@@ -38,8 +38,8 @@ function gate(tests: string, overrides: Record<string, string> = {}, full = test
 describe('documentation/mobile filtering with immutable Mac calls', () => {
   it('keeps the Mac calls unconditional with exact pins and original changes inputs', () => {
     for (const [id, key, input, sha] of [
-      ['session-db', 'db', 'tests-required', 'e7f50ed97393ab4dfe1a301db41721fab724bab0'],
-      ['desktop-build-mac', 'desktop-mac', 'build-required', 'c3c0241add0e9d42d18829988648935f6b2a0fac'],
+      ['session-db', 'db', 'tests-required', '48551fd65005cffce7d85319a353172e618b8196'],
+      ['desktop-build-mac', 'desktop-mac', 'build-required', '48551fd65005cffce7d85319a353172e618b8196'],
     ]) {
       expect(ci.jobs[id].if).toBeUndefined()
       expect(ci.jobs[id].uses).toBe(`GUYI-AI/gugu/.github/workflows/${id === 'session-db' ? 'ci-mac-session' : 'ci-mac-build'}.yml@${sha}`)
