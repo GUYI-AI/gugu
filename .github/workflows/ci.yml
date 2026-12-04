@@ -79,7 +79,7 @@ jobs:
           const dir=process.env.RUNNER_TEMP+'/rpc-heap'
           const read=p=>JSON.parse(readFileSync(dir+'/'+p,'utf8'))
           const old=read('2600.contract.json'),next=read('4096.contract.json')
-          if(old.length!==147||next.length!==147)throw Error(`Expected147 RPCs, got ${old.length}/${next.length}`)
+          if(old.length!==149||next.length!==149)throw Error(`Expected149 RPCs, got ${old.length}/${next.length}`)
           deepStrictEqual(old,next)
           const result={round:process.env.ROUND,rpc:old.length,equal:true,old:read('2600.time.json'),next:read('4096.time.json'),oldRpc:read('2600.usage.json'),newRpc:read('4096.usage.json')}
           writeFileSync(dir+'/result.json',JSON.stringify(result,null,2));console.log(JSON.stringify(result))
