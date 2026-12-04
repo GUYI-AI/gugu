@@ -59,6 +59,16 @@ function QuotaState({ loading, failed, reading }: { loading: boolean; failed: bo
   return <span className="text-xs text-foreground-muted" data-testid="model-quota-unavailable">{translate(UNAVAILABLE_COPY[reason])}</span>
 }
 
+function brandOf(provider: SubscriptionUsageProvider | 'antigravity') {
+  return provider === 'antigravity' ? 'Antigravity' : provider === 'claude' ? 'Claude' : 'ChatGPT'
+}
+
+// The binding group supplies each compact limit; the popup keeps every vendor group and reset time.
+function compactWindowsOf(provider: SubscriptionUsageProvider | 'antigravity', windows: SubscriptionUsageWindow[]) {
+  return provider === 'antigravity' ? [subscriptionWindow(windows, 10_080) ?? subscriptionWindow(windows, 300)]
+    .filter((window): window is SubscriptionUsageWindow => window !== undefined) : windows
+}
+
 function quotaFailure(usage: ReturnType<typeof useQuotaWindows>['usage'], reading: ReturnType<typeof useQuotaWindows>['reading']) {
   const failure = refreshFailure(usage)
   const errorReading = reading?.kind === 'unavailable' && reading.reason === 'error'
@@ -80,10 +90,8 @@ export function SubscriptionModelQuota({ machine, provider, connectionId, accoun
   if (!windows.length && !children) return null
   const date = (at: number) => new Intl.DateTimeFormat(locale, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }).format(at)
   const updated = reading ? translate('subscriptions.usageAsOf', { time: new Intl.DateTimeFormat(locale, { hour: '2-digit', minute: '2-digit' }).format(reading.readAt) }) : null
-  const brand = provider === 'antigravity' ? 'Antigravity' : provider === 'claude' ? 'Claude' : 'ChatGPT'
-  // The binding group supplies each compact limit; the popup keeps every vendor group and reset time.
-  const compactWindows = provider === 'antigravity' ? [subscriptionWindow(windows, 10_080) ?? subscriptionWindow(windows, 300)]
-    .filter((window): window is SubscriptionUsageWindow => window !== undefined) : windows
+  const brand = brandOf(provider)
+  const compactWindows = compactWindowsOf(provider, windows)
   const { failed, showsError, reasonOfFailure } = quotaFailure(usage, reading)
   const state = enabled && !windows.length && <QuotaState loading={usage.state === 'unknown'} reading={reading} failed={failed} />
   const inline = state || windows.length > 0 && <div tabIndex={children ? undefined : 0} className="gg-model-quota gg-model-quota-colors" data-usage-provider={provider} data-testid={`model-quota-${connectionId}`} aria-label={brand}>
