@@ -17,8 +17,10 @@ export type TimelineEntry = {
   /**
    * 没有记录可读时的替身(见 stand-in-timeline.ts)。它**不进缓存**:真记录一出现,下一次 acquire
    * 就该开真时间线,而缓存里的替身会把它挡住。用完即拆。
+   * `firstMessage` = the first message this stand-in carries (null = none): it is read once, when the stand-in is made,
+   * so a viewer follows the session (`standInOutdated`) when what a stand-in made now would carry differs.
    */
-  standIn?: boolean;
+  standIn?: { firstMessage: string | null };
   /** Stops keeping the session index current from this timeline (`followSessionIndex`). */
   stopIndex?: () => void;
   /** The agent session whose record this timeline reads; null = journal only. */
