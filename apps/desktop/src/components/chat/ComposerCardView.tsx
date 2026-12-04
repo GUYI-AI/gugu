@@ -136,7 +136,7 @@ function agentCardOpenAction(session: AgentCard | null, owned: boolean, local: b
 // says what kind of file it is, and the lines read apart from the words above.
 function agentCardFiles(files: readonly LinkedFolderFile[], onOpenFile?: (file: ParsedAttachment) => void) {
   return files.length ? (
-    <span className="flex flex-col text-[var(--font-caption)] text-[var(--muted-fg)]">
+    <span className="flex flex-col text-[length:var(--font-caption)] text-[var(--muted-fg)]">
       {files.map(file => {
         const mimeType = resolveFileMimeType({ name: file.name })
         const open = onOpenFile && (() => onOpenFile({ kind: attachmentKind({ fileName: file.name, mimeType }), fileName: file.name, mimeType, sizeBytes: 0, source: { kind: 'item', itemId: file.itemId } }))
@@ -155,7 +155,7 @@ function agentCardRecipient(
   agentName: string, join: ReturnType<typeof useMyAgentJoin>, status: AgentDisplayStatus | undefined, t: TFunction<'messaging'>,
 ) {
   return session && !owned ? (
-    <span className="break-words text-[var(--font-caption)] text-[var(--muted-fg)]">{label}</span>
+    <span className="break-words text-[length:var(--font-caption)] text-[var(--muted-fg)]">{label}</span>
   ) : session && (
     <AgentCardHandedTo
       agentName={agentName}
@@ -206,10 +206,10 @@ export function ComposerCardFrame({ cardType, mark, title, time, text, onOpen, t
         <span aria-hidden className="grid size-6 shrink-0 place-items-center rounded-[var(--radius-document)] border border-[var(--border)]">
           {mark}
         </span>
-        <span className="min-w-0 truncate text-[var(--font-body)] font-semibold">{title}</span>
-        <span className="ml-auto inline-flex shrink-0 items-center gap-1 text-[var(--font-caption)] text-[var(--muted-fg)]">{time}</span>
+        <span className="min-w-0 truncate text-[length:var(--font-body)] font-semibold">{title}</span>
+        <span className="ml-auto inline-flex shrink-0 items-center gap-1 text-[length:var(--font-caption)] text-[var(--muted-fg)]">{time}</span>
       </span>
-      <span className="line-clamp-4 whitespace-pre-wrap break-words text-[var(--font-prose)] leading-[var(--lh-prose)]">{text}</span>
+      <span className="line-clamp-4 whitespace-pre-wrap break-words text-[length:var(--font-prose)] leading-[var(--lh-prose)]">{text}</span>
       {children}
     </Root>
   )
@@ -225,7 +225,7 @@ export function AgentCardHandedTo({ agentName, agentAvatar, agentUserId, note, m
 }) {
   const { t } = useTranslation('messaging')
   return (
-    <span className="flex h-5 min-w-0 items-center gap-2 text-[var(--font-caption)] text-[var(--muted-fg)]">
+    <span className="flex h-5 min-w-0 items-center gap-2 text-[length:var(--font-caption)] text-[var(--muted-fg)]">
       <span className="shrink-0">{t('message.agentCard.handedTo')}</span>
       <span className="flex min-w-0 items-center gap-1">
         <Avatar name={agentName} avatarUrl={agentAvatar} seed={agentUserId} isAgent size={16} />

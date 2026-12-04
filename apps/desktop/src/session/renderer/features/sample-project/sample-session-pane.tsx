@@ -28,7 +28,7 @@ export function SampleSessionPane({ content, onOpenFile, onClose }: { content: S
         <IconButton size="md" aria-label={close} title={close} onClick={onClose}><X size={18} /></IconButton>
       </header>
       <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-auto px-[18px] py-4">
-        {session ? <p className="m-0 whitespace-pre-wrap break-words text-[var(--font-prose)] leading-[var(--lh-prose)]">{session.text}</p> : null}
+        {session ? <p className="m-0 whitespace-pre-wrap break-words text-[length:var(--font-prose)] leading-[var(--lh-prose)]">{session.text}</p> : null}
         <AgentCardHandedTo
           agentName={content.agent.name}
           agentAvatar={null}
@@ -41,7 +41,7 @@ export function SampleSessionPane({ content, onOpenFile, onClose }: { content: S
             <h3 className="m-0 text-xs font-medium text-[var(--text-tertiary)]">{translate('projects.sample.taskSteps')}</h3>
             <ol className="m-0 flex list-none flex-col gap-2 p-0">
               {content.task.steps.map((step, index) => (
-                <li key={index} className="text-[var(--font-body)] leading-[var(--lh-body)] text-[var(--text-secondary)]">
+                <li key={index} className="text-[length:var(--font-body)] leading-[var(--lh-body)] text-[var(--text-secondary)]">
                   <SampleStepLine step={step} list={list} />
                 </li>
               ))}
