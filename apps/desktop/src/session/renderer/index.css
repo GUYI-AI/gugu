@@ -517,10 +517,18 @@
 
    ⚠️ 本规则**不分层**,而 @layer base 里那份同选择器的副本必然被它盖住 —— 所以那份已删,
    免得后来人去调一个**根本不生效**的 35% 透明度(它在收窄之前就已经被 :264 这条盖着了)。
-   ❌ 别把它改回全局:会话页的全局样式一旦越过 `.gugu-skin`,这类 bug 就会换个形态回来。
+   ❌ 别让它在 `.gugu-skin` 外生效:会话页的全局样式一旦越过 `.gugu-skin`,这类 bug 就会换个形态回来。
    只给底、不给字色:用户气泡是反色的(底 = 前景色),强制成 --selection-foreground 会让气泡里选中的字与气泡同色。 */
-.gugu-skin ::selection {
-  background: var(--selection);
+/* @@@selection-universal — 范围靠变量收,不靠选择器:`--skin-selection` 只在 `.gugu-skin` 上声明、随继承落到后代;
+   外面没有它,`revert-layer` 退回 UA 默认高亮(照常画,#4259 不回来)。
+   ❌ 写回 `.gugu-skin ::selection` 这类带祖先的选择器:Chromium 的高亮继承下,依赖祖先的 ::selection 规则让任一元素
+   重算样式时连带重算它的整棵子树 —— 一个弹层挂进或移出 `.gugu-skin` 就是整页约 3000 个元素的重算(打开模型详情卡
+   一次约 23 ms,4 倍节流约 100 ms)。通配的 `::selection` 只重算变了的元素。 */
+.gugu-skin {
+  --skin-selection: var(--selection);
+}
+::selection {
+  background: var(--skin-selection, revert-layer);
 }
 
 /* Hide xterm viewport scrollbars in embedded terminals */
