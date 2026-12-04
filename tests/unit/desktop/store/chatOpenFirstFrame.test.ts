@@ -138,7 +138,11 @@ const { createMemoryLocalSyncDb } = await import('../../../../apps/desktop/src/l
 const { ingestMessages, readMessagePage } = await import('../../../../apps/desktop/src/lib/messageIngest')
 // Seeds go through the message store's own entry: a page (no revision) or an account arrival (a revision).
 const seed = (rows: MessageItem[]) => ingestMessages('user1', { writes: rows.map(message => ({ type: 'put' as const, message })), revisions: [] })
-/** A new message on its conversation's channel, numbered by its seq (the mocked open answers ev = the latest seq). */
+/**
+ * A new message on its conversation's channel, numbered by its seq (the mocked open answers ev = the latest seq).
+ * It is delivered, not landed: the row reaches the store through its write queue, whose IndexedDB steps run on
+ * setImmediate, so a test that reads the landed state waits for it.
+ */
 const arrive = async (item: MessageItem) => {
   const row = { reactions: [], deliveries: [], delivery_blocks: [], deleted_at: null, ...item, ev: item.seq }
   for (const listener of channelListeners.get(`chat:${item.chat_id}|message`) ?? []) listener({ ev: item.seq, row })
@@ -458,8 +462,11 @@ describe('打开会话的第一帧', () => {
         for (let seq = 2; seq <= 121; seq++) {
           await arrive(message({ id: `send-${seq}`, chat_id: 'chatA', seq, sender_user_id: 'a1', content: 'incoming' }))
         }
-        scopedLines.get('chatA')!.setFollowingTail(false)
       })
+      // The last arrivals land a moment after they are delivered: leave the tail only once the window holds it.
+      await vi.waitFor(() => expect(scopedLines.get('chatA')!.messageWindow.messages.map((row) => row.seq))
+        .toEqual(Array.from({ length: 40 }, (_, index) => index + 82)), WAIT)
+      await act(async () => { scopedLines.get('chatA')!.setFollowingTail(false) })
       const before = scopedLines.get('chatA')!.messageWindow
       // A window that followed the tail stays at the reset size; it is full at 40.
       expect(before.messages).toHaveLength(40)

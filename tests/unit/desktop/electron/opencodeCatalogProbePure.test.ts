@@ -8,7 +8,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
  * and prints nothing, so on a slow network the model-catalog probe judged it stalled. The probe spawn is the production
  * one (the real plugins, the real wiring); only where the binary lives is stubbed. The stand-in behaves like opencode
  * 1.19.6 / mimocode 0.1.15 with an uncached plugin configured (measured 2026-11-30): without `--pure` it stays silent
- * and never answers `initialize`; with `--pure` it answers at once.
+ * and never answers `initialize`; with `--pure` it answers at once. The stand-in turns that silence into an exit with a
+ * reason, so a probe that drops `--pure` fails at once and no case races the clock: the passing case gets the
+ * production inactivity limit, however long the stand-in takes to start on a busy machine.
  */
 const spawnContext = vi.hoisted(() => ({ cli: '', version: '1.19.6' as string | null }))
 vi.mock('@main/db/client', () => ({ db: {} }))
@@ -22,7 +24,6 @@ vi.mock('../../../../apps/desktop/electron/session/main/core/acp/transport/local
 const {
   __drainProbesForTest,
   __resetHarnessModelCatalogCache,
-  __setInactivityLimitForTest,
   probeHarnessModelCatalog,
   setAcpSpawnResolver,
 } = await import('../../../../apps/desktop/electron/session/main/core/agents/harness-model-catalog')
@@ -34,8 +35,8 @@ const { resolveHarnessModelCatalogSpawn } = await import(
 /** OpenCode 2.x (2.4.3, gpu2 2026-12-01): `acp --pure` exits 1 with `Unrecognized flag: --pure`; without it, answers. */
 const V2_PRELUDE = `if (process.argv.includes('--pure')) { process.stderr.write('Unrecognized flag: --pure\\n'); process.exit(1); }
 const ready = true;`
-const V1_PRELUDE = `if (!process.argv.includes('--pure')) setInterval(() => {}, 1000); // installing plugins: silent, no answer
-const ready = process.argv.includes('--pure');`
+const V1_PRELUDE = `if (!process.argv.includes('--pure')) { process.stderr.write('installing plugins: would not answer initialize\\n'); process.exit(3); }
+const ready = true;`
 const fakeOpencode = (prelude: string) => `#!${process.execPath}
 ${prelude}
 let buf = '';
@@ -66,14 +67,11 @@ beforeEach(async () => {
   await writeFile(spawnContext.cli, FAKE_OPENCODE)
   await chmod(spawnContext.cli, 0o755)
   __resetHarnessModelCatalogCache()
-  // The stand-in without `--pure` never answers: a short limit makes a regression fail fast instead of hanging.
-  __setInactivityLimitForTest(2_000)
   setAcpSpawnResolver(resolveHarnessModelCatalogSpawn)
 })
 
 afterEach(async () => {
   await __drainProbesForTest()
-  __setInactivityLimitForTest(null)
   setAcpSpawnResolver(async () => null)
   await rm(dir, { recursive: true, force: true })
 })
