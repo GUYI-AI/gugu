@@ -504,13 +504,14 @@ export function MessageList({
   let unreadMessageId = unreadAbove?.messageId
   if (unreadAbove) {
     const index = rows.findIndex((row) => row.message.id === unreadAbove.messageId || !!albums.get(row.message.id)?.some(member => member.id === unreadAbove.messageId))
-    // 未读行不在窗口里:比窗口最早一条还早 = 在上方(-1);否则是尾部对账还没回来,先不判(null)。
+    // 未读行不在窗口里:比窗口最早一条还早 = 上方(-1);点名比窗口末尾晚 = 下方,普通新消息仍等尾部对账。
     if (index >= 0) {
       unreadMessageId = rows[index]!.message.id
       unreadAt = index
     } else if (rows.length > 0 && rows[0].message.seq > unreadAbove.messageSeq) unreadAt = -1
+    else if (unreadAbove.calls > 0 && rows.length > 0 && rows[rows.length - 1].message.seq < unreadAbove.messageSeq) unreadAt = rows.length
   }
-  const showUnreadAbove = useRowAboveViewport(ownScrollerRef, resetKey, unreadMessageId, unreadAt, initialTopMostItemIndex !== null, unreadAbove?.onSeen)
+  const showUnreadAbove = useRowAboveViewport(ownScrollerRef, resetKey, unreadMessageId, unreadAt, initialTopMostItemIndex !== null, unreadAbove?.onSeen, (unreadAbove?.calls ?? 0) > 0)
   const frameStyle = useMemo<CSSProperties>(() => ({ minHeight: 0, ...(style ?? { flex: 1 }), ...LIST_FRAME_STYLE, visibility: initialTopMostItemIndex === null ? 'hidden' : undefined }), [style, initialTopMostItemIndex])
   return (
     <RowStoreContext.Provider value={rowStore}>

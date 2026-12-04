@@ -25,7 +25,7 @@ const entryOf = (consume: () => void): CapturedUnreadEntry => ({ chatId: 'group'
 const pill = () => harness!.container.querySelector('[data-unread-above]')
 const scroller = () => harness!.container.querySelector<HTMLElement>('[data-unread-stream-surface="main"]')!
 
-async function present(entry: CapturedUnreadEntry, viewVersion: number) {
+async function present(entry: CapturedUnreadEntry | null, viewVersion: number) {
   await renderWithAppProviders(harness!, <div style={{ height: 600, display: 'flex', flexDirection: 'column' }}><ChatAreaPanel /></div>, { chat: {
     chats: [group], activeChat: group, activeChatId: 'group', messages, unreadEntry: entry, jumpToUnreadEntry: vi.fn(async () => {}),
     messageWindow: { viewVersion, hasNewer: false, hasOlder: false, loading: null, change: 'latest' } as never } })
@@ -52,4 +52,25 @@ it.each([390, 1100])('ends the pill when the first unread is scrolled into a rem
   })
   expect(scroller() !== first).toBe(true)
   await until('seeing the first unread ends the pill', () => !pill() && consume.mock.calls.length > 0)
+})
+
+
+it('shows arriving mentions below the reading viewport and clears them when seen', async () => {
+  await page.viewport(1100, 700)
+  harness = createReactHarness()
+  await present(null, 1)
+  await until('the message list has laid out', () => !!scroller() && scroller().scrollHeight > scroller().clientHeight)
+  scroller().scrollTop = 0
+  await until('the reader is above the last message', () => {
+    const row = scroller().querySelector<HTMLElement>('[data-msg-id="m40"]')?.getBoundingClientRect()
+    return !row || row.top >= scroller().getBoundingClientRect().bottom
+  })
+  const consume = vi.fn()
+  await present({ chatId: 'group', calls: 3, consume, locator: {
+    message_id: 'm40', message_seq: 40, first_call: { message_id: 'm40', seq: 40 } } }, 1)
+  await until('mentions outside the viewport have the existing pill', () => !!pill())
+  expect(pill()?.textContent).toContain('3')
+  expect(consume).not.toHaveBeenCalled()
+  scroller().scrollTop = scroller().scrollHeight
+  await until('seeing the mention consumes the pill', () => !pill() && consume.mock.calls.length > 0)
 })

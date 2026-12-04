@@ -147,6 +147,21 @@ export function useChatUnreadStreamNavigation(deps: Deps) {
       setUnreadEntries((previous) => ({ ...previous, [chatId]: entry }))
     } else dropUnreadEntry(chatId) // an opening with nothing new has no first unread: an earlier opening's pill goes
   }, [deps.chatsRef, getMessageSnapshotEpoch, consumeUnreadEntry, dropUnreadEntry])
+  const chats = deps.chatsRef.current
+  const previousChats = useRef(chats)
+  useEffect(() => {
+    const previous = new Map(previousChats.current.map((chat) => [chat.id, chat]))
+    previousChats.current = chats
+    for (const chat of chats) {
+      const before = previous.get(chat.id)
+      // An observed conversation does not open again when a new mention arrives. Refresh only changed mention facts:
+      // an unrelated list update must not revive an entry already consumed by seeing or jumping to its message.
+      if (chat.first_call && latestDeps.current.isChatOpen(chat.id)
+        && (chat.first_call.message_id !== before?.first_call?.message_id || chat.calls !== before?.calls)) {
+        captureUnreadEntry(chat.id)
+      }
+    }
+  }, [chats, captureUnreadEntry])
   const openUnreadChat = useCallback(async (chatId: string, alreadyOpen = latestDeps.current.activeChatIdRef.current === chatId): Promise<void> => {
     const deps = latestDeps.current
     const locator = unreadLocatorOf(deps.chatsRef.current.find((chat) => chat.id === chatId))

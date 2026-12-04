@@ -56,6 +56,7 @@ async function mount(locator: UnreadLocator = main) {
       return navigation
     },
     bumpEpoch: () => { epoch += 1 },
+    render: () => harness!.render(<Host />),
   }
 }
 
@@ -139,4 +140,44 @@ describe('unread stream navigation', () => {
     expect(commitRead).not.toHaveBeenCalled()
     expect(deps.loadChats).toHaveBeenCalledExactlyOnceWith({ acceptEmpty: true })
   })
+  it('captures and updates mentions arriving while the conversation is already observed', async () => {
+    const { getNavigation, deps, render } = await mount()
+    await act(async () => { getNavigation().beginChatOpen('chat-1'); getNavigation().finishChatOpen('chat-1') })
+    await act(async () => { getNavigation().entryFor('chat-1')!.consume() })
+    const first_call = { message_id: 'new-mention', seq: 43 }
+    deps.chatsRef.current = [chat({ first_unread: first_call, first_call, calls: 3 })]
+    await render()
+    const three = getNavigation().entryFor('chat-1')
+    expect(three).toMatchObject({ calls: 3, locator: { message_id: 'new-mention', message_seq: 43, first_call } })
+    deps.chatsRef.current = [chat({ first_unread: first_call, first_call, calls: 4 })]
+    await render()
+    await act(async () => { three!.consume() })
+    expect(getNavigation().entryFor('chat-1')?.calls).toBe(4)
+  })
+
+  it('recaptures unseen mentions on reentry while the account observer survives', async () => {
+    const first_call = { message_id: 'mention', seq: 20 }
+    const { getNavigation } = await mount({ ...main, first_call })
+    await act(() => getNavigation().openUnreadChat('chat-1', false))
+    const leaving = getNavigation().entryFor('chat-1')!
+    await act(async () => { leaving.consume() })
+    expect(getNavigation().entryFor('chat-1')).toBeNull()
+    await act(() => getNavigation().openUnreadChat('chat-1', false))
+    await act(async () => { leaving.consume() })
+    expect(getNavigation().entryFor('chat-1')).toMatchObject({ calls: 1, locator: { first_call } })
+  })
+
+  it('does not revive a seen mention on unrelated list updates or capture new ordinary unread', async () => {
+    const first_call = { message_id: 'mention', seq: 20 }
+    const { getNavigation, deps, render } = await mount({ ...main, first_call })
+    await act(() => getNavigation().openUnreadChat('chat-1', false))
+    await act(async () => { getNavigation().entryFor('chat-1')!.consume() })
+    deps.chatsRef.current = deps.chatsRef.current.map(row => ({ ...row, name: 'Renamed group' }))
+    await render()
+    expect(getNavigation().entryFor('chat-1')).toBeNull()
+    deps.chatsRef.current = [chat({ first_unread: { message_id: 'ordinary', seq: 21 }, first_call: null, calls: 0 })]
+    await render()
+    expect(getNavigation().entryFor('chat-1')).toBeNull()
+  })
+
 })
