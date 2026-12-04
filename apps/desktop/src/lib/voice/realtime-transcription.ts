@@ -25,6 +25,8 @@ interface Dependencies {
   failure(kind: VoiceFailure, reason?: string): void
   stopCapture?(): Promise<void>
   completed?(): void
+  /** Guides the transcription model's wording, such as which script it writes Chinese in. */
+  prompt?: string
 }
 interface Turn { id: string; audio: Uint8Array; sealed: boolean; quiet: number; voiced: number }
 // Each turn is transcribed on its own, so it must end where the speaker paused: a fixed-length cut splits words, and a
@@ -192,7 +194,7 @@ export class RealtimeTranscription {
       socket.onopen = () => {
         if (generation !== this.generation) return
         try { socket.send(JSON.stringify({ type: 'session.update', session: { type: 'transcription', audio: { input: {
-          format: { type: 'audio/pcm', rate: 24000 }, transcription: { model: 'gpt-4o-transcribe' }, turn_detection: null,
+          format: { type: 'audio/pcm', rate: 24000 }, transcription: { model: 'gpt-4o-transcribe', ...this.deps.prompt ? { prompt: this.deps.prompt } : {} }, turn_detection: null,
         } } } })) } catch { this.disconnected() }
       }
       socket.onmessage = event => {

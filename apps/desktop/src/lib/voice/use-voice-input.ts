@@ -5,9 +5,10 @@ import { notify } from '@/lib/notices'
 import { platform } from '@/platform'
 import { SurfaceShownContext } from '@/lib/retainedSurface'
 import { getRendererSession, observeRendererSession } from '@/lib/sessionPublication'
-import { translateSessionMessage as translate } from '@renderer/localization/locale-store'
+import { getSessionLocaleSnapshot, translateSessionMessage as translate } from '@renderer/localization/locale-store'
 import { captureMicrophone, type MicrophoneCapture } from './microphone'
 import { openVoiceJournal } from './voice-journal'
+import { SIMPLIFIED_CHINESE_PROMPT } from './transcription-prompt'
 import { RealtimeTranscription, type VoiceFailure, type VoiceState } from './realtime-transcription'
 
 import { type VoiceAccess, createGatewayVoiceAccess } from './voice-access'
@@ -61,6 +62,7 @@ export function useVoiceInput(editor: RefObject<PromptEditorRef | null>, createA
       const journal = await openVoiceJournal(crypto.randomUUID())
       if (current.current !== run) { await journal.clear(); return }
       const client = new RealtimeTranscription({ connect: () => run.access.connect(), journal, stopCapture: () => run.microphone?.stop() ?? Promise.resolve(), append: text => flushSync(() => draft.append(text)), partial: draft.partial, failure: runFailed,
+        prompt: getSessionLocaleSnapshot().resolvedLocale === 'zh-CN' ? SIMPLIFIED_CHINESE_PROMPT : undefined,
         changed: next => { if (current.current === run) setState(next) },
         completed: () => {
           if (current.current !== run || run.finishing) return
