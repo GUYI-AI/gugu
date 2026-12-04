@@ -606,6 +606,9 @@ describe('文件夹规则', () => {
     await openRules()
     expect(gugu.files.rules).toHaveBeenLastCalledWith({ chat: 'chat-1' })
     expect([$('rules-title').textContent, text().value, text().readOnly, $('rules-save').hidden]).toEqual(['文件夹规则', RULES, false, false])
+    // What the dialog says about rules is drawn on the list page too (with the App's own stylesheet applied).
+    const sheet = styled()
+    try { expect([drawn($('rules-hint')), $('rules-hint').textContent]).toEqual([true, '规定这个文件夹里哪些事不能做。规则只拒绝、不放行，对所有人生效（包括群主和 Agent）；已有的文件不受影响。']) } finally { sheet.remove() }
     text().value = `${RULES}\nmatch "/**" { deny create if size > 1000000 }`
     gugu.files.setRules.mockClear()
     $('rules-save').click()
