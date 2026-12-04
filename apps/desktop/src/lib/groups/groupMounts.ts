@@ -1,18 +1,15 @@
 import {
-  listGroupMountCounts,
   listMyMounts,
   mountGroupFolder,
   unmountGroupFolder,
   type GroupMount,
-  type GroupMountCount,
-  type GroupMountCountsRpcClient,
   type GroupMountPlace,
   type GroupMountsRpcClient,
 } from '@gugu/core/cloud/groupMounts'
 import { replica, useReplica, valueOf, type Reading } from '../replica'
-import { chatDb, identityDb } from '../supabase'
+import { identityDb } from '../supabase'
 
-export type { GroupMount, GroupMountCount, GroupMountPlace }
+export type { GroupMount, GroupMountPlace }
 
 /**
  * My mounts in the groups I am in, on every device of my account (identity.list_my_mounts). The one read of "which
@@ -27,15 +24,6 @@ export const myMounts = replica({
   fresh: Infinity,
   refreshOnFocus: true,
   persist: { maxBytes: 16384, maxEntries: 1 },
-})
-
-/** How many folders each member mounted on a group (chat.list_group_mounts; never their paths). */
-export const groupMountCounts = replica({
-  name: 'groupMountCounts',
-  scope: 'account',
-  // @@@supabase-boundary narrow - chat.list_group_mounts (members of the group only).
-  read: (_owner, chatId: string) => listGroupMountCounts(chatDb as unknown as GroupMountCountsRpcClient, chatId),
-  fresh: 0,
 })
 
 /** My mounts on this group, in the order they were made. */
