@@ -249,6 +249,27 @@ describe('approved A2A activity', () => {
     await until('the original reply opens inside the activity', () => !!t.host.textContent?.includes('I answered your question.'));
     expect(t.state.transcript.state.committedTurns[1].items).toHaveLength(1);
   });
+  it('keeps the running process in sight after a group reply to the viewer, and folds it once the turn ends', async () => {
+    const reply: ChatMessage = { ...ordinary('reply:sent:receipt'), text: 'I answered your card.',
+      sentAddresses: { target: { kind: 'chat', conversationId: 'group', whisper: false, threadRootId: null },
+        recipients: [`user:${me}`], confirmed: true, chatKind: 'group', replyTo: null } };
+    const card = ordinary('The owner hands over a card.', 'user');
+    const t = await mount(800, [turn('in', [delivery('incoming')])]);
+    const running: TranscriptTurn = { id: 'card', seq: 1, initiator: 'user',
+      items: [card, ordinary('Listing the folder'), ordinary('Waiting for sleep'), reply] as TranscriptTurn['items'] };
+    t.state.transcript.activeTurn.set(running, 'generating');
+    // The send closed its segment: the process line and the agent's last words stay on screen, the send is the A2G row.
+    await until('the running process is drawn', () => !!t.host.textContent?.includes('Waiting for sleep'));
+    expect(t.host.textContent).toContain('Replied to you in gugu');
+    expect(t.host.innerHTML).not.toContain('I answered your card.');
+    batch(() => {
+      t.state.transcript.history.seed([turn('in', [delivery('incoming')]), { ...running, outcome: { kind: 'done' } }]);
+      t.state.transcript.activeTurn.set(null);
+    });
+    await until('the ended turn folds into its group reply', () => !t.host.textContent?.includes('Waiting for sleep'));
+    expect(t.host.textContent).toContain('Replied to you in gugu');
+    expect(t.host.innerHTML).not.toContain('I answered your card.');
+  });
   it('joins a group reply to the viewer with adjacent agent activity in one row', async () => {
     const base: ChatMessage = { ...ordinary('reply:sent:receipt'), text: 'I answered your question.',
       sentAddresses: { target: { kind: 'chat', conversationId: 'group', whisper: false, threadRootId: null },
