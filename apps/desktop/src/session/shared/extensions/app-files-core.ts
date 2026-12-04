@@ -637,6 +637,7 @@ const FOLDER_CODES: Readonly<Record<string, AppFileError['code']>> = {
   // How long a cloud copy is kept (gugu-supabase #68 `file_storage_mark_as`): someone else's upload; no cloud copy.
   file_transfer_denied: 'denied',
   file_transfer_invalid: 'invalid',
+  file_storage_no_cloud_copy: 'invalid',
   // A file kept on a device with no readable cloud copy, to be copied: its device uploads it first (gugu-dev#2137).
   file_upload_needed: 'unavailable',
 };

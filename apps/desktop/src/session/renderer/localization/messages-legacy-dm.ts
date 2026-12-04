@@ -33,6 +33,7 @@ export const enUSLegacyDmMessages = {
   'conversationDelete.managerRequired': 'This action requires the group owner or an administrator.',
   'conversationDelete.notVisible': 'You no longer have access to this conversation.',
   'assistant.retired': 'The personal assistant has been retired.',
+  'fileStorage.noCloudCopy': 'This file has no cloud copy, so how long it is kept cannot be set.',
 };
 export const zhCNLegacyDmMessages: Record<keyof typeof enUSLegacyDmMessages, string> = {
   'groupSettings.hideHistoryRetired': '隐藏历史功能已下线，设置未更改',
@@ -69,4 +70,5 @@ export const zhCNLegacyDmMessages: Record<keyof typeof enUSLegacyDmMessages, str
   'conversationDelete.managerRequired': '此操作需要群主或管理员权限。',
   'conversationDelete.notVisible': '你已无权访问这段对话。',
   'assistant.retired': '个人助理已下线。',
+  'fileStorage.noCloudCopy': '这个文件没有云端副本，不能设置保留时间。',
 };

@@ -50,6 +50,7 @@ type FileStorageRef = { message_id: string } | { item_id: string } | { class: Fi
 /** The uploader marks copies temporary, kept (permanent) or clears them now (release); the server refuses anyone else's. */
 export async function markFileStorage(refs: FileStorageRef[], action: 'temporary' | 'permanent' | 'release'): Promise<number> {
   const { data, error }: PostgrestSingleResponse<number> = await chatDb.rpc('file_storage_mark_as', { p_refs: refs, p_action: action })
-  if (error) throw new Error(error.message)
+  // The hint is the refusal's stable code (file_storage_no_cloud_copy …): messageForUser reads it.
+  if (error) throw Object.assign(new Error(error.message), { hint: error.hint, code: error.code })
   return data as number
 }
