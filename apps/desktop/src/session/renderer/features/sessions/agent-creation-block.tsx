@@ -104,7 +104,6 @@ function useAgentFolderChoice({ memoryKey, chatId, required = false, initial }: 
   };
   const pickDevice = (nextId: string | null) => {
     setSelection({ deviceId: nextId, folder: null });
-    if (required && browse.canBrowse(nextId === localDeviceId ? null : nextId)) void browse.browse(nextId === localDeviceId ? null : nextId);
     browse.clearFailed();
   };
   return {
@@ -113,7 +112,8 @@ function useAgentFolderChoice({ memoryKey, chatId, required = false, initial }: 
     host: context?.host ?? machineLibraryHost(null),
     readFailed,
     retryReads: () => { void retryGroupFolderMemory(required ? memoryKey : undefined); void myMounts.refresh(); },
-    devicePicker: <ComposerDevicePicker deviceId={deviceId} onPick={pickDevice} disabled={browse.browsing} />,
+    // In a group the folder menu says the computer too: no computer picker beside it (owner 12-03).
+    devicePicker: required ? null : <ComposerDevicePicker deviceId={deviceId} onPick={pickDevice} disabled={browse.browsing} />,
     folderPicker: (lastUsedLabel?: string) => (
       <ComposerFolderPicker
         deviceId={deviceId}
@@ -124,8 +124,8 @@ function useAgentFolderChoice({ memoryKey, chatId, required = false, initial }: 
         available={available}
         lastUsedLabel={lastUsedLabel}
         onPick={pickFolder}
-        onBrowse={() => void browse.browse(remote)}
-        canBrowse={browse.canBrowse(remote)}
+        onBrowse={(machine) => void browse.browse(machine)}
+        canBrowse={browse.canBrowse}
         disabled={browse.browsing}
       />
     ),
