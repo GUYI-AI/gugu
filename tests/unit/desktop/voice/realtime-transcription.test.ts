@@ -29,8 +29,8 @@ async function ready(f: ReturnType<typeof fixture>) {
   await f.client.start(); const socket = f.sockets.at(-1)!
   socket.onopen?.(); socket.event('session.updated'); return socket
 }
-// A byte fill of 0x22 is PCM16 8738, speech; zeros are quiet. 300 ms of quiet ends a phrase, split between its two sides.
-const speech = (value = 0x22, bytes = 96000) => new Uint8Array(bytes).fill(value)
+// A byte fill of 0x22 is PCM16 8738, speech; zeros are quiet. 300 ms of quiet ends a 3 s phrase, split between its two sides.
+const speech = (value = 0x22, bytes = 144000) => new Uint8Array(bytes).fill(value)
 const pause = () => new Uint8Array(14400)
 const half = () => new Uint8Array(7200)
 /** A phrase that follows another one: half of each pause on either side. */
@@ -44,7 +44,7 @@ describe('Realtime dictation', () => {
     say(f); await settle()
     expect(s.sent.map(e => e.type)).toEqual(['session.update'])
     s.event('session.updated'); await settle()
-    expect(s.sent.filter(e => e.type === 'input_audio_buffer.append')).toHaveLength(22)
+    expect(s.sent.filter(e => e.type === 'input_audio_buffer.append')).toHaveLength(32)
     expect(s.sent.at(-1)?.type).toBe('input_audio_buffer.commit')
     s.event('input_audio_buffer.committed', { item_id: 'one' })
     s.event('conversation.item.input_audio_transcription.delta', { item_id: 'one', content_index: 0, delta: '你' })
@@ -103,27 +103,50 @@ describe('Realtime dictation', () => {
   it('ends turns at pauses: a short dip stays inside the phrase, quiet alone is never sent', async () => {
     const f = fixture(); const s = await ready(f)
     f.client.audio(pause()); f.client.audio(pause())
-    f.client.audio(speech(0x22, 24000)); f.client.audio(new Uint8Array(9600)); f.client.audio(speech(0x33, 24000)); f.client.audio(pause()); await drain()
+    f.client.audio(speech(0x22, 72000)); f.client.audio(new Uint8Array(9600)); f.client.audio(speech(0x33, 72000)); f.client.audio(pause()); await drain()
     expect(s.sent.filter(e => e.type === 'input_audio_buffer.commit')).toHaveLength(1)
     // One pause of the quiet before speech is its lead-in; the 200 ms dip does not split the phrase.
-    expect(appended(s)).toEqual(Buffer.concat([pause(), speech(0x22, 24000), new Uint8Array(9600), speech(0x33, 24000), half()]))
+    expect(appended(s)).toEqual(Buffer.concat([pause(), speech(0x22, 72000), new Uint8Array(9600), speech(0x33, 72000), half()]))
     s.event('input_audio_buffer.committed', { item_id: 'one' })
     s.event('conversation.item.input_audio_transcription.completed', { item_id: 'one', content_index: 0, transcript: '一句。' }); await drain()
     f.client.audio(pause()); f.client.audio(pause())
     let done = false; void f.client.finish().then(() => { done = true }); await drain()
     expect(done).toBe(true); expect(s.sent.filter(e => e.type === 'input_audio_buffer.commit')).toHaveLength(1); expect(f.saved.size).toBe(0)
   })
+  it('keeps a short phrase open across a pause until the turn is long enough, unless the speaker stops for a second', async () => {
+    const f = fixture(); const s = await ready(f)
+    // A second of speech is too little context: a 300 ms pause does not end it, the next phrase joins it.
+    f.client.audio(speech(0x22, 48000)); f.client.audio(pause()); f.client.audio(speech(0x33, 48000)); f.client.audio(pause()); await drain()
+    expect(s.sent.filter(e => e.type === 'input_audio_buffer.commit')).toHaveLength(0)
+    f.client.audio(speech(0x44, 48000)); f.client.audio(pause()); await drain()
+    expect(appended(s)).toEqual(Buffer.concat([speech(0x22, 48000), pause(), speech(0x33, 48000), pause(), speech(0x44, 48000), half()]))
+    s.event('input_audio_buffer.committed', { item_id: 'one' })
+    s.event('conversation.item.input_audio_transcription.completed', { item_id: 'one', content_index: 0, transcript: '三句。' }); await drain()
+    // A second of quiet ends even a short phrase.
+    f.client.audio(speech(0x55, 48000)); f.client.audio(new Uint8Array(48000)); await drain()
+    expect(s.sent.filter(e => e.type === 'input_audio_buffer.commit')).toHaveLength(2)
+    expect(appended(s).subarray(-(7200 + 48000 + 24000))).toEqual(Buffer.concat([half(), speech(0x55, 48000), new Uint8Array(24000)]))
+    f.client.dispose()
+  })
+  it('does not send a click between pauses or at the end: too little speech to be a word', async () => {
+    const f = fixture(); const s = await ready(f)
+    f.client.audio(speech(0x22, 4800)); f.client.audio(new Uint8Array(48000)); await drain()
+    expect(s.sent.filter(e => e.type === 'input_audio_buffer.commit')).toHaveLength(0); expect(f.saved.size).toBe(0)
+    f.client.audio(speech(0x22, 4800))
+    let done = false; void f.client.finish().then(() => { done = true }); await drain()
+    expect(done).toBe(true); expect(s.sent.filter(e => e.type === 'input_audio_buffer.commit')).toHaveLength(0); expect(f.saved.size).toBe(0)
+  })
   it('measures a pause to 10 ms, so one that straddles 100 ms chunks still ends the phrase', async () => {
     const f = fixture(); const s = await ready(f)
     // A 310 ms gap starting 50 ms into a chunk fills only two whole chunks; its edges make up the rest.
     // Each phrase ends in the middle of its pause.
-    const stream = Buffer.concat([speech(0x22, 50400), new Uint8Array(14880), speech(0x33, 48000), new Uint8Array(19200)])
+    const stream = Buffer.concat([speech(0x22, 146400), new Uint8Array(14880), speech(0x33, 144000), new Uint8Array(19200)])
     for (let at = 0; at < stream.length; at += 4800) f.client.audio(stream.subarray(at, at + 4800))
     await drain()
-    expect(appended(s)).toEqual(stream.subarray(0, 56400))
+    expect(appended(s)).toEqual(stream.subarray(0, 152400))
     s.event('input_audio_buffer.committed', { item_id: 'one' })
     s.event('conversation.item.input_audio_transcription.completed', { item_id: 'one', content_index: 0, transcript: '一句，' }); await drain()
-    expect(appended(s)).toEqual(stream.subarray(0, 121440))
+    expect(appended(s)).toEqual(stream.subarray(0, 313440))
     f.client.dispose()
   })
   it('cuts a phrase without pauses in the quietest 50 ms of its last second', async () => {
@@ -135,8 +158,8 @@ describe('Realtime dictation', () => {
     expect(appended(s)).toEqual(stream.subarray(0, 698640))
     s.event('input_audio_buffer.committed', { item_id: 'one' })
     s.event('conversation.item.input_audio_transcription.completed', { item_id: 'one', content_index: 0, transcript: '前半' }); await drain()
-    f.client.audio(pause()); await drain()
-    expect(appended(s)).toEqual(Buffer.concat([stream, half()]))
+    f.client.audio(new Uint8Array(48000)); await drain()
+    expect(appended(s)).toEqual(Buffer.concat([stream, new Uint8Array(24000)]))
     f.client.dispose()
   })
   it('does not issue concurrent tickets when online notifications arrive during connection', async () => {
