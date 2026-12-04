@@ -15,7 +15,7 @@ inputs:
     required: false
     default: 'true'
   native-pnpm:
-    description: Install optional dependencies for the host CPU and use a separate pnpm archive.
+    description: Use the host CPU dependency set for Source checks, including its installed modules archive on hosted Linux.
     required: false
     default: 'false'
 outputs:
@@ -66,9 +66,34 @@ runs:
           echo 'local-cache=false' >> "$GITHUB_OUTPUT"
           echo "electron_config_cache=$GITHUB_WORKSPACE/.ci-cache/electron" >> "$GITHUB_ENV"
         fi
+    - id: source-node-key
+      if: inputs.native-pnpm == 'true' && inputs.electron == 'false' && runner.os == 'Linux' && runner.environment == 'github-hosted'
+      shell: bash
+      run: bash "$GITHUB_ACTION_PATH/source-node-key.sh"
+    - id: source-node-modules
+      if: steps.source-node-key.outputs.key != ''
+      uses: actions/cache/restore@v4
+      with:
+        path: |
+          node_modules
+          apps/*/node_modules
+          packages/*/node_modules
+          apps/desktop/session-tooling/node-deps/node_modules
+        key: ${{ steps.source-node-key.outputs.key }}
+    - name: Verify the frozen install fingerprint
+      if: steps.source-node-modules.outputs.cache-hit == 'true'
+      shell: bash
+      env:
+        SOURCE_NODE_KEY: ${{ steps.source-node-key.outputs.key }}
+      run: |
+        if ! printf '%s\n' "$SOURCE_NODE_KEY" | cmp -s - node_modules/.gugu-source-dependencies-key; then
+          echo '::error::Source dependency archive is missing proof of a frozen install for these inputs'
+          exit 1
+        fi
+        echo 'Source dependency archive matches the verified frozen install; skipping pnpm install'
     # Keyed on the lockfile; on a lockfile change the newest older store is restored and pnpm only
     # downloads the difference.
-    - if: steps.cache-paths.outputs.local-cache != 'true'
+    - if: steps.cache-paths.outputs.local-cache != 'true' && steps.source-node-modules.outputs.cache-hit != 'true'
       id: pnpm-cache
       uses: actions/cache/restore@v4
       with:
@@ -82,7 +107,7 @@ runs:
         path: ${{ steps.cache-paths.outputs.electron }}
         key: community-electron-v2-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('pnpm-lock.yaml') }}
         restore-keys: community-electron-v2-${{ runner.os }}-${{ runner.arch }}-
-    - if: steps.cache-paths.outputs.local-cache != 'true'
+    - if: steps.cache-paths.outputs.local-cache != 'true' && steps.source-node-modules.outputs.cache-hit != 'true'
       shell: bash
       env:
         PNPM_CACHE_HIT: ${{ steps.pnpm-cache.outputs.cache-hit }}
@@ -96,18 +121,34 @@ runs:
         GUGU_SKIP_ELECTRON_BINARY: ${{ inputs.electron == 'false' && '1' || '' }}
         PNPM_CPU: ${{ steps.cache-paths.outputs.pnpm-cpu }}
       run: pnpm install --frozen-lockfile --prefer-offline ${PNPM_CPU:+--cpu="$PNPM_CPU"}
-    - if: steps.cache-paths.outputs.local-cache != 'true'
+    - if: steps.cache-paths.outputs.local-cache != 'true' && steps.source-node-modules.outputs.cache-hit != 'true'
       shell: bash
       env:
         GUGU_SKIP_ELECTRON_BINARY: ${{ inputs.electron == 'false' && '1' || '' }}
         PNPM_CPU: ${{ steps.cache-paths.outputs.pnpm-cpu }}
       run: pnpm install --frozen-lockfile --prefer-offline ${PNPM_CPU:+--cpu="$PNPM_CPU"} --store-dir "$GITHUB_WORKSPACE/.ci-cache/pnpm"
+    # Only a trusted, successful frozen install produces the proof shipped with the exact key.
+    - name: Record the frozen install fingerprint
+      if: steps.source-node-key.outputs.key != '' && steps.source-node-modules.outputs.cache-hit != 'true' && inputs.save-cache == 'true' && github.event_name == 'push' && github.ref == 'refs/heads/dev'
+      shell: bash
+      env:
+        SOURCE_NODE_KEY: ${{ steps.source-node-key.outputs.key }}
+      run: printf '%s\n' "$SOURCE_NODE_KEY" > node_modules/.gugu-source-dependencies-key
+    - if: steps.source-node-key.outputs.key != '' && steps.source-node-modules.outputs.cache-hit != 'true' && inputs.save-cache == 'true' && github.event_name == 'push' && github.ref == 'refs/heads/dev'
+      uses: actions/cache/save@v4
+      with:
+        path: |
+          node_modules
+          apps/*/node_modules
+          packages/*/node_modules
+          apps/desktop/session-tooling/node-deps/node_modules
+        key: ${{ steps.source-node-key.outputs.key }}
     # A new key starts from the previous lockfile's store (restore-keys) and would carry every package that lockfile
     # dropped into the next snapshot: keep only what this install references, so every job downloads less.
-    - if: steps.cache-paths.outputs.local-cache != 'true' && inputs.save-cache == 'true' && github.event_name == 'push' && github.ref == 'refs/heads/dev' && steps.pnpm-cache.outputs.cache-hit != 'true'
+    - if: steps.cache-paths.outputs.local-cache != 'true' && steps.source-node-modules.outputs.cache-hit != 'true' && inputs.save-cache == 'true' && github.event_name == 'push' && github.ref == 'refs/heads/dev' && steps.pnpm-cache.outputs.cache-hit != 'true'
       shell: bash
       run: pnpm store prune --store-dir "$GITHUB_WORKSPACE/.ci-cache/pnpm"
-    - if: steps.cache-paths.outputs.local-cache != 'true' && inputs.save-cache == 'true' && github.event_name == 'push' && github.ref == 'refs/heads/dev' && steps.pnpm-cache.outputs.cache-hit != 'true'
+    - if: steps.cache-paths.outputs.local-cache != 'true' && steps.source-node-modules.outputs.cache-hit != 'true' && inputs.save-cache == 'true' && github.event_name == 'push' && github.ref == 'refs/heads/dev' && steps.pnpm-cache.outputs.cache-hit != 'true'
       uses: actions/cache/save@v4
       with:
         path: ${{ steps.cache-paths.outputs.pnpm-store }}
