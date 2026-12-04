@@ -1,3 +1,4 @@
+import { isDom } from '@shared/dom-realm'
 /**
  * Whether an element is drawn: it has a box all the way up (no display:none, no content-visibility:hidden ancestor), its
  * visibility is not hidden, and with `opacity` its opacity is not 0 either.
@@ -44,7 +45,7 @@ export function clippedElementBox(
   let opacity = 1
   let node: Node | null = element.parentNode
   while (node && clip.width > 0 && clip.height > 0) {
-    if (node instanceof Element) {
+    if (isDom(node, 'Element')) {
       const style = getComputedStyle(node)
       opacity *= Number(style.opacity)
       // Each axis clips on its own: overflow-x clip with overflow-y visible (the chat workspace's pages, two cards) cuts
@@ -62,7 +63,7 @@ export function clippedElementBox(
       if (composer) clip = intersect(clip, { left: clip.left, top: clip.top, width: clip.width, height: Math.max(0, composer.getBoundingClientRect().top - clip.top) })
       if (node.hasAttribute('data-tab-fullscreen')) break
     }
-    node = node instanceof ShadowRoot ? node.host : node.parentNode
+    node = isDom(node, 'ShadowRoot') ? node.host : node.parentNode
   }
   return { full, clip, opacity }
 }

@@ -30,6 +30,7 @@ import { usePinchZoom } from '@/hooks/usePinchZoom'
 import { pinchZoom, DOCUMENT_MIN_ZOOM, DOCUMENT_MAX_ZOOM } from '@/session/shared/preview/pinch-zoom'
 import type { HtmlPreviewRegistration } from '../preview/HtmlPreviewFrame'
 import type { FilePlace } from '@gugu/core/shared/ui/guguLink'
+import { isDom } from '@shared/dom-realm'
 
 // pdf.js, docx-preview and the sheet parser load with the first document opened, not with the chat.
 const DocumentPreviewContent = lazy(() => import('./DocumentPreviewContent').then((m) => ({ default: m.DocumentPreviewContent })))
@@ -198,7 +199,7 @@ function useFilePreviewCommentSelection(selectionRoot: RefObject<HTMLDivElement 
       if (kind === 'html' && request.htmlSelectionPoint && request.selection.text.trim()) {
         const { x, y } = request.htmlSelectionPoint, { text } = request.selection
         const frame = body.ownerDocument.elementFromPoint(x, y)
-        const rect = frame instanceof HTMLIFrameElement && body.contains(frame) ? htmlSelectionRect(frame, text) : null
+        const rect = isDom(frame, 'HTMLIFrameElement') && body.contains(frame) ? htmlSelectionRect(frame, text) : null
         open(rect ?? new DOMRect(x, y, 0, 0), text)
       } else if (isTextKind(kind) && typeof content === 'string') {
         const selected = body.ownerDocument.getSelection()

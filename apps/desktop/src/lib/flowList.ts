@@ -2,6 +2,7 @@ import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useRef, u
 import { flushSync } from 'react-dom'
 import { PREPARE_SELECT_ALL_EVENT } from '../../shared/window-menu-commands'
 import { afterPaint } from './afterPaint'
+import { isDom } from '@shared/dom-realm'
 
 /**
  * 消息列表的滚动机制(#6595):挂上的那段消息按文档流排(store 已把窗口限在 MAX_WINDOW 行内),位置交给浏览器。
@@ -242,7 +243,7 @@ export function useFlowList({ scrollerRef, contentRef, resetKey, rowIds, landing
         const key = event as KeyboardEvent
         if (!(key.metaKey || key.ctrlKey) || key.altKey || key.shiftKey || key.key.toLowerCase() !== 'a') return
       }
-      if (event.target instanceof Element && event.target.closest('input,textarea,[contenteditable]:not([contenteditable="false"]),[role="textbox"]')) return
+      if (isDom(event.target, 'Element') && event.target.closest('input,textarea,[contenteditable]:not([contenteditable="false"]),[role="textbox"]')) return
       const range = rangeRef.current
       if (range.start === 0 && range.end === range.rowIds.length) return
       flushSync(() => setSlice(s => ({ ...s, fromId: range.rowIds[0], toId: undefined })))

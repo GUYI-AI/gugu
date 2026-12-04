@@ -21,6 +21,7 @@ import { openCommentLine } from '../annotations/selection-line';
 import { selectLinkForMenu } from '@/lib/selectLinkForMenu';
 import { isWebLink } from '@shared/link-menu';
 import { openWebLink } from '@renderer/lib/open-web-link';
+import { isDom } from '@shared/dom-realm';
 
 type Target = Parameters<NonNullable<ChatCommands['onMessageTextMount']>>[0];
 const log = rendererLogger('session/message-actions');
@@ -92,7 +93,7 @@ export function useSessionMessageQuotes(store: (Pick<AcpChatStore, 'sessionId' |
     const open = (event: MouseEvent) => {
       const { store: current, actions: acts, translate: translateCurrent } = latest.current;
       if (!current) return;
-      const clicked = event.target instanceof Element ? event.target : null;
+      const clicked = isDom(event.target, 'Element') ? event.target : null;
       const anchor = clicked?.closest<HTMLAnchorElement>('a[href]') ?? null;
       // A link right-clicked with nothing selected before the press is selected first (@@@link-menu).
       const before = !acts.phone && pressed?.selection === undefined && selectLinkForMenu(anchor) ? null : pressed;

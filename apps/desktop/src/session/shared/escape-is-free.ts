@@ -1,10 +1,11 @@
+import { isDom } from './dom-realm'
 /**
  * Esc 这一下是不是没人在用:焦点在输入框 / 终端 / 编辑器里,或者开着弹窗、菜单,都留给它们。
  * 主窗和 App 的客体页各判各自的文档(extension-bridge-preload),所以放在 shared。
  */
 export function escapeIsFree(target: EventTarget | null): boolean {
   if (typeof document === 'undefined') return true;
-  const el = target instanceof Element ? target : null;
+  const el = isDom(target, 'Element') ? target : null;
   if (el?.closest('input, textarea, select, [contenteditable=""], [contenteditable="true"], .xterm, .cm-editor, [role="dialog"], [role="menu"]')) return false;
   const expanded = [...document.querySelectorAll('[aria-expanded="true"][aria-controls]')];
   return ![...document.querySelectorAll('[role="dialog"], [role="menu"], [role="listbox"]')].some((popup) => {
