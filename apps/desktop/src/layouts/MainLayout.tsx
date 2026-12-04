@@ -238,8 +238,10 @@ function openAppInChat(
   if (!token) { toast(t('groupFile.notInGroup'), 'error'); return }
   void resourceChatIdOf(token, named, ownerId())
     .then(async (chatId) => {
-      const folders = await folderOf([named, chatId])
-      return bringUp(chatShowingFile(named, chatId, folders), (id) => askChat(id, { app: detail.extensionId, ...(detail.from && id === named ? { from: detail.from } : {}) }), true)
+      // The host has already resolved `named`'s folder (`chatId`): when `named` cannot be shown here (a topic not in the
+      // list), its folder's chat opens the App — the same folder, not another group's.
+      const shown = await folderOf([named, chatId]).then((folders) => chatShowingFile(named, chatId, folders), () => chatId)
+      return bringUp(shown, (id) => askChat(id, { app: detail.extensionId, ...(detail.from && id === named ? { from: detail.from } : {}) }), true)
     })
     .catch((error: unknown) => toast(error instanceof Error ? error.message : String(error), 'error'))
 }

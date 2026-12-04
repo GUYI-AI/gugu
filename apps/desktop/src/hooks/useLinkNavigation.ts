@@ -132,11 +132,12 @@ async function openFileTarget(
     const found = await appsHere.groupFileOpener(linkFileLookupArgs(request, target, request.chatId))
     if (!isCurrent()) throw new OpenSuperseded()
     if (!found.success || !found.data) throw Object.assign(new Error(found.error || 'File reference is unavailable'), 'code' in found && found.code ? { code: found.code } : {})
-    const resourceChat = found.data.chatId
     // Access is resolved against the file's own chat; it shows where it was asked when that conversation shows the same
     // folder (`folderChatOf`) — a conversation not listed here yet is read first, never taken for another group's.
-    const folderOf = await folderLookup([here, resourceChat], state)
+    const { folderOf, holderOf } = await folderLookup([here, found.data.chatId], state)
     if (!isCurrent()) throw new OpenSuperseded()
+    // The chat that holds the file: a topic's file is its source's (asked nowhere, the source comes up, ❌ the topic).
+    const resourceChat = holderOf(found.data.chatId)
     const chatId = chatShowingFile(here, resourceChat, folderOf)
     // Something else was asked of that chat while the host answered (a file from an App's list, another link): it is
     // the one the chat opens.
@@ -166,14 +167,22 @@ function linkFileContext(request: LinkNavigation) {
  * The folder each of these conversations shows (`folderChatOf`). One not in the list yet (a topic just opened, a chat
  * just joined) is read now; one that cannot be read fails the open, said — ❌ taken for another group's and jumped to.
  */
-async function folderLookup(chatIds: ReadonlyArray<string | null | undefined>, state: LinkNavigationState): Promise<(chatId: string) => string | null> {
+async function folderLookup(chatIds: ReadonlyArray<string | null | undefined>, state: LinkNavigationState): Promise<{
+  folderOf: (chatId: string) => string | null
+  holderOf: (chatId: string) => string
+}> {
   const rows = new Map<string, ChatItem>()
   for (const chatId of new Set(chatIds.filter((id): id is string => !!id))) {
     const row = state.chats().find((chat) => chat.id === chatId) ?? await readUnlistedChat(chatId, state)
     if (!row) throw new Error('This conversation could not be read here, so where the file shows is not known')
     rows.set(chatId, row)
   }
-  return (chatId) => folderChatOf(rows.get(chatId), privateChatFolderChat)
+  return {
+    folderOf: (chatId) => folderChatOf(rows.get(chatId), privateChatFolderChat),
+    // The chat a file of this chat is kept in: a topic's, its source; any other chat, itself (no agent's folder: a file
+    // already in a private chat stays there).
+    holderOf: (chatId) => folderChatOf(rows.get(chatId), () => null) ?? chatId,
+  }
 }
 
 type LinkFileContext = ReturnType<typeof linkFileContext>
