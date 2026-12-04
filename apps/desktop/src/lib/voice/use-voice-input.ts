@@ -15,6 +15,8 @@ import { type VoiceAccess, createGatewayVoiceAccess } from './voice-access'
 type Draft = NonNullable<ReturnType<PromptEditorRef['beginDictation']>>
 interface Run { abort: AbortController; draft: Draft; access: VoiceAccess; userId?: string; client?: RealtimeTranscription; microphone?: MicrophoneCapture; finishing?: Promise<boolean>; failed: boolean }
 const IDLE: VoiceState = { recording: false, pending: false, offline: false }
+/** Levels kept for the recording row's wave: a bar is 2px wide and 2px apart, so 600 fill a 2400px row. */
+const LEVELS = 600
 
 export function useVoiceInput(editor: RefObject<PromptEditorRef | null>, createAccess: () => VoiceAccess = createGatewayVoiceAccess, enabled = true) {
   const [state, setState] = useState(IDLE)
@@ -69,7 +71,7 @@ export function useVoiceInput(editor: RefObject<PromptEditorRef | null>, createA
       run.microphone = await captureMicrophone(run.abort.signal, (pcm, level) => {
         if (current.current !== run) return
         client.audio(pcm)
-        setLevels(previous => [...previous.slice(-149), level])
+        setLevels(previous => [...previous.slice(1 - LEVELS), level])
       }, () => runFailed('transcription'))
       if (current.current !== run) { await run.microphone.stop(); return }
       setDenied(false); setBusy(false)

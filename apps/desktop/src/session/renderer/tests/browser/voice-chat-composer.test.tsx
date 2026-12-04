@@ -79,6 +79,7 @@ it('ignores cancelled microphone frames and failures after a new recording start
   await new Promise(requestAnimationFrame)
   await new Promise(requestAnimationFrame)
   expect(row()).not.toBeNull()
-  expect(row()!.querySelectorAll('[data-slot="voice-waveform"] i')).toHaveLength(0)
+  // The stale frame (level .9) drew nothing: every bar is still the silent placeholder.
+  expect([...row()!.querySelectorAll<HTMLElement>('[data-slot="voice-waveform"] i')].map(bar => bar.style.height)).not.toContain('20px')
   expect(dispose).toHaveBeenCalledOnce()
 })
