@@ -342,29 +342,7 @@ export function createOutboxWiring(io: OutboxWiringIo): OutboxWiring {
       if (operation?.kind === 'topic') return topicService.createTopic(operation.input)
       if (operation?.kind === 'upload') throw new UploadAgainError()
       let raw: Record<string, unknown> | undefined
-      if (operation?.kind === 'attachment') {
-        const timing = attachmentTimings.get(record.clientMessageId) ?? attachmentSendTiming(record.clientMessageId, record.chatId)
-        // A retry may follow a commit that landed and lost its answer: its message is read back, never committed again
-        // (a commit under a later permit would not name its upload), and its bytes resume from the upload the server holds.
-        const sent = record.attempts > 0 ? await readBack(record, timing) : null
-        if (sent) {
-          void beginAttachmentUpload(record.clientMessageId, null, null)
-            .catch(error => rendererLogger('chat/attachment-uploads').warn({ error: String(error) }, 'Attachment upload did not resume'))
-          return sent
-        }
-        const commit = operation.commit
-        raw = await timing.stage('commit', record.attempts + 1, async () => {
-          const endpoint = attachmentAttemptEndpoint(await attachmentsEndpoint(), signal)
-          // A row an older build queued holds the upload key it was planned under; a row now asks for its permit in its commit.
-          return 'staging_key' in commit ? commitAttachment(endpoint, commit) : commitCloudChatAttachment(endpoint, commit)
-        }, signal).catch((error: unknown) => {
-          if (!(error instanceof AttachmentsError) || error.route !== 'commit' || error.code !== 'expired') throw error
-          // Only an older build's row finds its permit lapsed (a commit asking for its own moves to the next permit). Its
-          // bytes stayed with that run, so the row asks for the file again.
-          rendererLogger('chat/outbox').warn({ messageId: record.clientMessageId }, 'attachment commit found its upload permit lapsed')
-          throw new UploadAgainError()
-        })
-      }
+      if (operation?.kind === 'attachment') return deliverCloudAttachment(record, operation.commit, signal)
       if (operation?.kind === 'nativeAttachment') return publishNativeAttachment(record, operation.commit)
       if (operation?.kind === 'forward' && operation.source.kind === 'file') {
         raw = await shareAttachment(attachmentAttemptEndpoint(await attachmentsEndpoint(), signal), {
@@ -403,6 +381,31 @@ export function createOutboxWiring(io: OutboxWiringIo): OutboxWiring {
     },
     onDiscarded: removeRow,
   })
+
+  /** A cloud file's row: its message, committed with its upload plan, or read back when an earlier attempt made it. */
+  async function deliverCloudAttachment(record: OutboxRecord, commit: Extract<OutboxOperation, { kind: 'attachment' }>['commit'], signal: AbortSignal): Promise<MessageItem> {
+    const timing = attachmentTimings.get(record.clientMessageId) ?? attachmentSendTiming(record.clientMessageId, record.chatId)
+    // A retry may follow a commit that landed and lost its answer: its message is read back, never committed again
+    // (a commit under a later permit would not name its upload), and its bytes resume from the upload the server holds.
+    const sent = record.attempts > 0 ? await readBack(record, timing) : null
+    if (sent) {
+      void beginAttachmentUpload(record.clientMessageId, null, null)
+        .catch(error => rendererLogger('chat/attachment-uploads').warn({ error: String(error) }, 'Attachment upload did not resume'))
+      return sent
+    }
+    const raw = await timing.stage('commit', record.attempts + 1, async () => {
+      const endpoint = attachmentAttemptEndpoint(await attachmentsEndpoint(), signal)
+      // A row an older build queued holds the upload key it was planned under; a row now asks for its permit in its commit.
+      return 'staging_key' in commit ? commitAttachment(endpoint, commit) : commitCloudChatAttachment(endpoint, commit)
+    }, signal).catch((error: unknown) => {
+      if (!(error instanceof AttachmentsError) || error.route !== 'commit' || error.code !== 'expired') throw error
+      // Only an older build's row finds its permit lapsed (a commit asking for its own moves to the next permit). Its
+      // bytes stayed with that run, so the row asks for the file again.
+      rendererLogger('chat/outbox').warn({ messageId: record.clientMessageId }, 'attachment commit found its upload permit lapsed')
+      throw new UploadAgainError()
+    })
+    return authoritativeAttachment(record, messageItemFromRow(raw, record.senderUserId))
+  }
 
   /** The row's message as the server has it, when an earlier attempt made it. */
   async function readBack(record: OutboxRecord, timing: AttachmentSendTiming): Promise<MessageItem | null> {
