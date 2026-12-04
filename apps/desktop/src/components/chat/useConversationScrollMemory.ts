@@ -234,7 +234,9 @@ export function useConversationScrollMemory({
   }, [activationKey, chatId, positionKey])
 
   const setScrollerRef = useCallback((value: HTMLElement | Window | null) => {
-    const element = value instanceof HTMLElement ? value : null
+    // Not `instanceof HTMLElement`: a standalone chat window's list is portalled into that window's document, whose
+    // elements belong to its own realm.
+    const element = value && 'nodeType' in value ? value : null
     if (element && chatId) showConversation(chatId)
     // A keyed window replacement must keep its requested landing, not capture the departing tail.
     if (!element && scrollerOwnerRef.current && !isPreservingPosition()) captureReadingPosition(scrollerOwnerRef.current)
