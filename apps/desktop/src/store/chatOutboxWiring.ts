@@ -6,7 +6,6 @@ import { AttachmentsError, commitAttachment, forwardAttachment, shareAttachment,
 import { messageItemFromRow } from '@gugu/core/cloud/messageItem'
 import { attachmentsEndpoint, commitPreparedChatAttachment, prepareChatAttachment, type PreparedChatAttachment } from '../lib/attachmentsEndpoint'
 import { parseComposerCard } from '@gugu/core/shared/ui/agentCardModels'
-import { parseAttachmentContent } from '@gugu/core/shared/ui/attachmentModels'
 import { readFileLinkLines } from '@gugu/core/shared/ui/fileLinkLines'
 import { topicService, type CreateTopicInput, type CreatedTopic } from '../lib/topics'
 // @@@send-outbox (#1762 洞③/#1941) — outbox 与 chat store 的接线层(卫星,参照 chatRealtimeMutations
