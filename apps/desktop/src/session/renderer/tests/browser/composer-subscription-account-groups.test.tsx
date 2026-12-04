@@ -80,6 +80,10 @@ it.each(['light', 'dark'] as const)('keeps two subscription accounts and one API
     expect(tag(current)).toBe('ChatGPT Plus');
     expect(tag(other)).toBe('ChatGPT Business');
     expect(tag(`platform:${MODEL}`)).toBe('Gugu');
+    // The selected row is bold; its tag keeps the regular weight of the other rows' tags.
+    const tagWeight = (id: string) => getComputedStyle(row(id).querySelector('[data-slot="composer-model-tag"]')!).fontWeight;
+    expect(getComputedStyle(row(current)).fontWeight).toBe('600');
+    expect([tagWeight(current), tagWeight(other)]).toEqual(['400', '400']);
     expect(row(current).querySelector('[data-slot="composer-model-check"] svg')).not.toBeNull();
     expect(row(other).querySelector('[data-slot="composer-model-check"] svg')).toBeNull();
     if (import.meta.env.VITE_CAPTURE_SUBSCRIPTION_MODEL_MENU === '1') {
