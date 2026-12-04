@@ -11,6 +11,7 @@ import { claimInterruptedDeferredMessages } from '@main/core/sessions/session-de
 import { commitLeftRunningTurns } from '@main/core/sessions/session-journal'
 import { listTmuxSessionNames } from '@main/core/pty/tmux-session-name'
 import { LocalExecutionContext } from '@main/core/execution-context/local-execution-context'
+import { sweepArchivedSessionDisplays } from '@main/core/session-timeline/archived-display-sweep'
 
 export async function recoverInterruptedSessionHostWork() {
   // @@@5080 A live host may still own work in this directory; only sweep an unoccupied directory.
@@ -51,7 +52,6 @@ export async function recoverInterruptedSessionHostWork() {
   sessionBootTasks.runSync('dispatch-sweep', '', claimInterruptedDispatches)
   sessionBootTasks.runSync('deferred-sweep', '', claimInterruptedDeferredMessages)
   // Archived sessions keep no display; this host owns the directory, so drop what earlier archives left behind.
-  void sessionBootTasks.run('archived-display-sweep', '', async () =>
-    (await import('@main/core/session-timeline/archived-display-sweep')).sweepArchivedSessionDisplays())
+  void sessionBootTasks.run('archived-display-sweep', '', sweepArchivedSessionDisplays)
   return { updateInterrupted, lastExit, presenceReconciliation }
 }
