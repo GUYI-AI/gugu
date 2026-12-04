@@ -71,6 +71,11 @@ it('shows arriving mentions below the reading viewport and clears them when seen
   await until('mentions outside the viewport have the existing pill', () => !!pill())
   expect(pill()?.textContent).toContain('3')
   expect(consume).not.toHaveBeenCalled()
-  scroller().scrollTop = scroller().scrollHeight
+  await until('scrolling down brings the mention on screen', () => {
+    const row = scroller().querySelector<HTMLElement>('[data-msg-id="m40"]')?.getBoundingClientRect(), view = scroller().getBoundingClientRect()
+    if (row && row.bottom > view.top && row.top < view.bottom) return true
+    scroller().scrollTop += 150
+    return false
+  })
   await until('seeing the mention consumes the pill', () => !pill() && consume.mock.calls.length > 0)
 })
