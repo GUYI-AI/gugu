@@ -213,7 +213,7 @@ describe('the sample project\'s composer (#2569)', () => {
     const request = zhCNSampleProject.messages.find((message) => message.kind === 'task');
     expect(moved.handoff?.hiddenContext).toContain(request && 'text' in request ? request.text : 'missing request');
     for (const file of zhCNSampleProject.files) expect(moved.handoff?.hiddenContext).toContain(file.name);
-    expect(io.setComposerVerb).toHaveBeenCalledWith('group-1', 'task', undefined, { name: '周末去杭州', joinable: true, inGroup: true });
+    expect(io.setComposerVerb).toHaveBeenCalledWith('group-1', 'task', undefined, { name: '周末去杭州', joinable: true });
     expect(io.openChat).toHaveBeenCalledWith('group-1', false);
     expect(io.forget).toHaveBeenCalledOnce();
     expect(sampleConversion).toMatchObject({ owner: 'u', status: 'handed-off', chatId: 'group-1' });
@@ -250,7 +250,7 @@ describe('the sample project\'s composer (#2569)', () => {
     await send();
     expect(io.createProject).not.toHaveBeenCalled();
     expect(io.createGroup).not.toHaveBeenCalled();
-    expect(io.setComposerVerb).toHaveBeenCalledWith('chat-of-the-laptop-project', 'task', undefined, { name: '周末去杭州', joinable: true, inGroup: true });
+    expect(io.setComposerVerb).toHaveBeenCalledWith('chat-of-the-laptop-project', 'task', undefined, { name: '周末去杭州', joinable: true });
     expect(composerDrafts.get('dispatch:chat-of-the-laptop-project')).toBe(typed);
     expect(io.openChat).toHaveBeenCalledWith('chat-of-the-laptop-project', false);
     expect(io.forget).toHaveBeenCalledOnce();

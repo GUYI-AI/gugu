@@ -459,7 +459,7 @@ async function peerNamesOf(token: string, dms: readonly string[], viewerId: stri
 /** A chat its reader is in, as `gugu.chats.list()` gives it: `getContext().chat`'s id, name and kind, and when it last spoke. */
 export type AppChat = Pick<ExtensionChat, 'id' | 'name' | 'kind'> & { lastMessageAt: string | null };
 
-/** The folders the reader mounted on a group (identity.list_my_mounts), on any of their machines. */
+/** The folders the reader mounted on a group or private chat (identity.list_my_mounts), on any of their machines. */
 async function mountedFoldersOfChat(token: string, chatId: string): Promise<ExtensionChatFolder[]> {
   const identity = createGuguSupabaseClient({ schema: 'identity', headers: { Authorization: `Bearer ${token}` } });
   const mounts = (await listMyMounts(identity as unknown as GroupMountsRpcClient)).filter((mount) => mount.chatId === chatId);
@@ -500,22 +500,21 @@ export async function appChatOf(
   if (!row) throw new AppFileError('not-found', 'This chat could not be read');
   if (row.kind === 'topic') row = row.source_chat_id ? await read(row.source_chat_id) : null;
   if (!row) throw new AppFileError('not-found', 'This chat could not be read');
-  if (row.kind === 'group') {
-    // A chat whose folders cannot be read now is still that chat: its own files must not go with them.
-    const folders = await mountedFoldersOfChat(token, row.id).catch((error: unknown) => {
-      coreLogger('app-files').warn({ chatId: row.id, error: error instanceof Error ? error.message : String(error) }, 'The folders of a group could not be read');
-      return [];
-    });
-    return { id: row.id, name: row.name ?? '', kind: 'group', groupId: row.id, ...(folders.length ? { folders } : {}) };
-  }
-  if (row.kind === 'dm') {
-    const { data, error, status } = await chatClient(token).from('active_members').select('user_id').eq('chat_id', row.id);
-    if (error) throw dbFailure({ error, status });
-    const other = ((data as { user_id: string }[] | null) ?? []).map((member) => member.user_id).find((id) => id !== viewerId);
-    const [peer] = other ? await platform.identities(token, [other]) : [];
-    return { id: row.id, name: peer?.name ?? '', kind: 'dm', groupId: null };
-  }
-  return null;
+  if (row.kind !== 'group' && row.kind !== 'dm') return null;
+  // A private chat is a group with the same code: it mounts folders the same way.
+  const chat = row;
+  // A chat whose folders cannot be read now is still that chat: its own files must not go with them.
+  const folders = await mountedFoldersOfChat(token, chat.id).catch((error: unknown) => {
+    coreLogger('app-files').warn({ chatId: chat.id, error: error instanceof Error ? error.message : String(error) }, 'The folders of a chat could not be read');
+    return [];
+  });
+  const mounted = folders.length ? { folders } : {};
+  if (chat.kind === 'group') return { id: chat.id, name: chat.name ?? '', kind: 'group', groupId: chat.id, ...mounted };
+  const { data, error, status } = await chatClient(token).from('active_members').select('user_id').eq('chat_id', chat.id);
+  if (error) throw dbFailure({ error, status });
+  const other = ((data as { user_id: string }[] | null) ?? []).map((member) => member.user_id).find((id) => id !== viewerId);
+  const [peer] = other ? await platform.identities(token, [other]) : [];
+  return { id: chat.id, name: peer?.name ?? '', kind: 'dm', groupId: null, ...mounted };
 }
 
 /**

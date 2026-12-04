@@ -2798,7 +2798,9 @@ function attachmentNameOf(message) {
 
 /**
  * 历史 / 搜索的一行:附件指着的群文件夹文件写成它的 link(download_file 取它,也是给人看的),替掉裸 id。
- * `file_version` is a column the backend keeps for old clients (always 1): a file is one object, so agents never see it.
+ * @@@legacy-shim - `file_version` is a column the backend keeps for 0.3.15 and older (always 1): a file is one object, so
+ * agents never see it. Drop it here when the backend drops the column, once 0.3.15 and older are under 5% of 14 days'
+ * heartbeats.
  */
 function withFolderFile(row) {
   const { file_item_id: itemId, file_version: _legacy, ...rest } = row
@@ -3443,15 +3445,13 @@ export const TOOL_DEFS = [
       ...listWindowShape,
       // device 的写法在 session_spawn 上写一次(P5)。
       device: z.string().min(1).optional(),
-      project: z.string().optional().describe('Project name contains this.'),
       status: agentStatusFilterSchema,
       pinned: pinnedFilterSchema,
     }),
     list: {
       namesOf: (row) => [row?.title, row?.name],
       statusFilter: true,
-      keep: (row, args) => (!args.project || String(row?.project ?? '').toLocaleLowerCase().includes(args.project.trim().toLocaleLowerCase()))
-        && matchesAgentStatus(row, args.status)
+      keep: (row, args) => matchesAgentStatus(row, args.status)
         && (args.pinned === undefined || Boolean(row?.pinned) === args.pinned),
     },
     handler: async (args, deps) => {

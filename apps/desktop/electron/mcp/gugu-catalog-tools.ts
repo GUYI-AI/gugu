@@ -162,7 +162,7 @@ const toolArgsSchema = z.preprocess(
 
 const CATALOG_DESCRIPTIONS = {
   // Both halves of what the catalog holds (D-04 咕咕's less-used tools, D-02 / D-10 the installed Apps'): see product-platform-prompt.ts.
-  catalog_list: 'Tools not in your tool list — acting for your owner (as_owner sends, their friends, invitations), topics, groups, projects, schedules, installed Apps\' — one line each: call signature (? = optional) and what it does; an exact tool name as name gives its full definition. A skill line names a SKILL.md to read when your task matches.',
+  catalog_list: 'Tools not in your tool list — acting for your owner (as_owner sends, their friends, invitations), topics, groups, schedules, installed Apps\' — one line each: call signature (? = optional) and what it does; an exact tool name as name gives its full definition. A skill line names a SKILL.md to read when your task matches.',
   catalog_call: 'Run a catalog_list tool by name, with the same checks and results as a listed one; wrong arguments come back with its definition.',
 } as const
 

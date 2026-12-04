@@ -13,8 +13,6 @@ export type PendingPrompt = {
   id: string;
   text: string;
   attachments?: ChatAttachment[];
-  /** Folder files sent with it, drawn as its turn will draw them. */
-  files?: readonly import('@gugu/session-core/acp/client').TranscriptFileRef[];
   /** The comments sent with it, drawn as its turn will draw them. */
   annotations?: readonly import('@gugu/session-core/acp/client').TurnAnnotation[];
   /**
@@ -276,7 +274,6 @@ export function pendingPromptTurn(prompt: PendingPrompt): TranscriptTurn {
       text: prompt.text,
       _meta: { guguClientMessageId: prompt.id },
       attachments: prompt.attachments,
-      ...(prompt.files?.length ? { files: [...prompt.files] } : {}),
       ...(prompt.annotations?.length ? { annotations: [...prompt.annotations] } : {}),
       ...(prompt.delivery ? { sendStatus: prompt.delivery } : {}),
     } as TranscriptTurn['items'][number]],

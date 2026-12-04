@@ -5,8 +5,8 @@
 // (GUYI-AI/gugu-dev#1992),首轮不另读群规。
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { parseComposerCard } from '../../../../packages/core/src/shared/ui/agentCardModels'
+import { readFileLinkLines, withFileLinkLines } from '../../../../packages/core/src/shared/ui/fileLinkLines'
 import { renderFirstTurn } from '../../../../packages/core/src/local/agent/firstTurnRender'
-import type { TurnFile } from '@gugu/session-core/session-record/contract'
 
 const roster = [{ name: 'Claude 7', gugu_user_id: 'agent-7', agent_type: 'claude-code', path: '', prompt: '', created_at: 0 }]
 const LOOK = 'https://storage.test/avatars/agent-look/v1/agent-7.json'
@@ -76,7 +76,7 @@ vi.mock('../../../../apps/desktop/electron/supabase', () => ({
 const { landAgentCardFirstTurn, AGENT_CARD_DISPATCH, AGENT_CARD_NOT_MEMBER_HINT } = await import('../../../../apps/desktop/electron/sessionpage/agent-card-first-turn')
 const CARD = 'msg:00000000-0000-4000-8000-000000000004'
 
-function land(chatId: string, text = '  登录页闪一下，看看为什么  ', files?: TurnFile[]) {
+function land(chatId: string, text = '  登录页闪一下，看看为什么  ') {
   return landAgentCardFirstTurn({
     auth: { accessToken: 'token', userId: 'owner-1' },
     sessionId: 'session-1',
@@ -85,7 +85,6 @@ function land(chatId: string, text = '  登录页闪一下，看看为什么  ',
     chatId,
     messageId: '00000000-0000-4000-8000-000000000004',
     text,
-    files,
     deviceId: 'device-1',
     machineLabel: 'Mac Studio',
     senderIdentities: new Map([['owner-1', { guguNumber: 1001, displayName: '主人' }]]),
@@ -179,20 +178,12 @@ describe('Agent card first turn (gugu-dev#181)', () => {
     expect(writes).toHaveLength(0)
   })
 
-  it('publishes attached file metadata in order and leaves what the agent reads out of the card', async () => {
+  it('publishes the words with their linked files as the card shows them', async () => {
     const chatId = '00000000-0000-4000-8000-000000000003'
     chats.set(chatId, { kind: 'dm', public_id: null, name: null, members: ['owner-1', 'friend-1'] })
-    const image = {
-      itemId: 'image-1', name: 'preview.png', mimeType: 'image/png', sizeBytes: 16,
-      imageDimensions: { width: 4, height: 4 },
-    }
-    const notes = { itemId: 'notes-1', name: 'notes.txt', mimeType: 'text/plain', sizeBytes: 9 }
-    await land(chatId, 'Read the attached files', [
-      { ...image, promptText: '[附件] preview.png (image/png)' },
-      { ...notes, promptText: '[附件] notes.txt (text/plain)' },
-    ])
-    expect(parseComposerCard(writes[0]?.p_content as string)).toMatchObject({ files: [image, notes] })
-    expect(writes[0]?.p_content).not.toContain('promptText')
+    const files = [{ itemId: '83f78a54-dd2e-464e-a3f2-63830653f64c', name: 'preview.png' }, { itemId: 'b1f6e0c2-5a3e-4a1d-9c0e-2f4b7c9d8e11', name: 'notes.txt' }]
+    await land(chatId, withFileLinkLines('Read the attached files', files))
+    expect(readFileLinkLines(parseComposerCard(writes[0]?.p_content as string)!.text)).toEqual({ text: 'Read the attached files', files })
   })
 
   it('surfaces a rejected card write', async () => {

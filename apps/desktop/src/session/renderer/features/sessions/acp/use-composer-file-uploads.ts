@@ -1,15 +1,15 @@
 /**
  * 任务输入框里那一排附件 chip(图片与文件同一条,P3):每一件放进这个 agent 私聊的文件夹(不发消息,和「文件」
- * 上传同一个放法 `placeTurnFile`),这一轮带着它们(`TurnFile`:卡片 + agent 读的那几行)发出去。
+ * 上传同一个放法 `placeFolderFile`),这一轮的话里带着它们的链接发出去(`composerTurnText`)。
  * product spec:**贴上来就开始放**,进度写在 chip 上;× 掉 = 取消(已经放进文件夹的那份留着也无妨);
  * 失败在 chip 上说、能重试;发送时还没放完就等(`waitForUploads`),有一件没成就不发。
  */
 import { metadataSeparator } from '@/i18n/format'
 import type { ComposerAttachment } from '@gugu/session-ui/react/components';
-import type { TurnFile } from '@gugu/session-core/session-record/contract';
+import type { LinkedFolderFile } from '@gugu/core/shared/ui/fileLinkLines';
 import { AttachmentsError } from '@gugu/core/cloud/attachmentsApi';
 import { useMemo, useRef, type Dispatch, type SetStateAction } from 'react';
-import { placeTurnFile, type TurnFileTarget } from '@/lib/attachmentsEndpoint';
+import { placeFolderFile, type FolderFileTarget } from '@/lib/attachmentsEndpoint';
 import { selectedScreenshot, screenshotQuality, toggleScreenshotQuality, retryScreenshot, screenshotPreview } from '@/lib/pastedScreenshot';
 import { formatBytes } from '@renderer/utils/formatBytes';
 import { log } from '@renderer/utils/logger';
@@ -17,7 +17,7 @@ import type { SessionMessageLookupKey } from '@renderer/localization/messages';
 
 type Translate = (key: SessionMessageLookupKey, values?: Record<string, string | number>) => string;
 
-type Upload = { file: File; controller: AbortController; settled: Promise<boolean>; placed: TurnFile | null; status: 'running' | 'done' | 'failed' };
+type Upload = { file: File; controller: AbortController; settled: Promise<boolean>; placed: LinkedFolderFile | null; status: 'running' | 'done' | 'failed' };
 
 function progressMeta(sent: number, total: number): string {
   const percent = total > 0 ? Math.min(100, Math.floor((sent / total) * 100)) : 100;
@@ -26,7 +26,7 @@ function progressMeta(sent: number, total: number): string {
 
 type ComposerFileUploadArgs = {
   /** 这个 agent 的私聊:第一次放附件时才问,只问一次(问失败了下一次再问)。 */
-  to: () => Promise<TurnFileTarget>;
+  to: () => Promise<FolderFileTarget>;
   setAttachments: Dispatch<SetStateAction<ComposerAttachment[]>>;
   translate: Translate;
   /** A pasted screenshot offers its original or a compressed copy (an existing session's composer). */
@@ -45,7 +45,7 @@ function readFileAsDataUrl(file: File): Promise<string | undefined> {
 export function createComposerFileUploads(readArgs: () => ComposerFileUploadArgs) {
   // 回调要稳定(输入框的 props 靠它们),参数每次渲染都新:取用时读最新的那份。
   const uploads = new Map<string, Upload>();
-  const target: { current: Promise<TurnFileTarget> | null } = { current: null };
+  const target: { current: Promise<FolderFileTarget> | null } = { current: null };
 
   const patch = (
     (chipId: string, next: Partial<ComposerAttachment>) =>
@@ -68,7 +68,7 @@ export function createComposerFileUploads(readArgs: () => ComposerFileUploadArgs
       const previewUrl = quality ? await screenshotPreview(source) : undefined;
       controller.signal.throwIfAborted();
       if (active()) patch(chipId, { name: source.name, mimeType: source.type, progress: 0, meta: progressMeta(0, source.size), ...(previewUrl ? { previewUrl } : {}) });
-      return placeTurnFile(source, destination, { signal: controller.signal, onProgress: (sent, total) => {
+      return placeFolderFile(source, destination, { signal: controller.signal, onProgress: (sent, total) => {
         if (active()) patch(chipId, { progress: total > 0 ? Math.min(100, (sent / total) * 100) : 100, meta: progressMeta(sent, total) });
       } });
     }).then((placed) => {
@@ -145,9 +145,9 @@ export function createComposerFileUploads(readArgs: () => ComposerFileUploadArgs
   /** 有没有还没放成的(放着的、失败的)—— 没有就不必等,直接发。 */
   const unsettled = (() => [...uploads.values()].some((upload) => upload.status !== 'done'));
 
-  /** 这几枚 chip 放好的文件,按给的顺序(这一轮带走的就是它们)。 */
+  /** 这几枚 chip 放好的文件,按给的顺序(这一轮的话里链着的就是它们)。 */
   const files = (
-    (chipIds: readonly string[]): TurnFile[] => chipIds.flatMap((id) => {
+    (chipIds: readonly string[]): LinkedFolderFile[] => chipIds.flatMap((id) => {
       const placed = uploads.get(id)?.placed;
       return placed ? [placed] : [];
     })
@@ -165,7 +165,7 @@ export function createComposerFileUploads(readArgs: () => ComposerFileUploadArgs
    * or not, may be another chat's); each that goes in is recorded in `placed`. All in → their files in the chips'
    * order; else null.
    */
-  const placeEach = (async (entries: readonly { chip: ComposerAttachment; file: File }[], placed: Map<File, TurnFile>): Promise<TurnFile[] | null> => {
+  const placeEach = (async (entries: readonly { chip: ComposerAttachment; file: File }[], placed: Map<File, LinkedFolderFile>): Promise<LinkedFolderFile[] | null> => {
     target.current = null;
     const placing = entries.filter(({ file }) => !placed.has(file));
     for (const { chip, file } of placing) {
@@ -174,8 +174,8 @@ export function createComposerFileUploads(readArgs: () => ComposerFileUploadArgs
     }
     await waitForUploads();
     for (const { chip, file } of placing) {
-      const turnFile = uploads.get(chip.id)?.placed;
-      if (turnFile) placed.set(file, turnFile);
+      const folderFile = uploads.get(chip.id)?.placed;
+      if (folderFile) placed.set(file, folderFile);
     }
     return entries.every(({ file }) => placed.has(file)) ? entries.map(({ file }) => placed.get(file)!) : null;
   });
@@ -190,7 +190,7 @@ export function createComposerFileUploads(readArgs: () => ComposerFileUploadArgs
   /** 这枚 chip 是不是这里在管(放着、放好、失败)。 */
   const has = ((chipId: string) => uploads.has(chipId));
 
-  /** 发出去了:账清空(文件留在私聊文件夹里,这一轮带着它们);私聊下次再问。 */
+  /** 发出去了:账清空(文件留在私聊文件夹里,这一轮的话里链着它们);私聊下次再问。 */
   const clear = (() => {
     for (const upload of uploads.values()) upload.controller.abort();
     uploads.clear();

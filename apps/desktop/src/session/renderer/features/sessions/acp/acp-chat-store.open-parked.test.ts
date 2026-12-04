@@ -638,7 +638,7 @@ describe('#980 打开一条没在跑的会话', () => {
 
     runInAction(() => store.submitPrompt('接着上次的来'));
 
-    expect(custody).toHaveBeenCalledWith(store, '接着上次的来', [], [], []);
+    expect(custody).toHaveBeenCalledWith(store, '接着上次的来', [], []);
     expect(life.start).not.toHaveBeenCalled();
     expect(create).not.toHaveBeenCalled();
     expect(host.storedReads).toBe(readsBefore);
@@ -1119,10 +1119,10 @@ describe('composer send through submitPrompt', () => {
   it('retires a successful retry only for its submission, while another task remains failed', async () => {
     const first = storeFor().store, second = storeFor().store;
     custody.mockRejectedValueOnce(new Error('first refused')).mockRejectedValueOnce(new Error('second refused'));
-    await expect(first.submitPrompt('same words', [], [], 'first-submission')).rejects.toThrow('first refused');
-    await expect(second.submitPrompt('same words', [], [], 'second-submission')).rejects.toThrow('second refused');
+    await expect(first.submitPrompt('same words', [], 'first-submission')).rejects.toThrow('first refused');
+    await expect(second.submitPrompt('same words', [], 'second-submission')).rejects.toThrow('second refused');
     expect(sendNotices.size).toBe(2);
-    await first.submitPrompt('same words', [], [], 'first-submission');
+    await first.submitPrompt('same words', [], 'first-submission');
     expect([...sendNotices.values()]).toHaveLength(1);
     second.dispose(); first.dispose();
   });
@@ -1130,16 +1130,16 @@ describe('composer send through submitPrompt', () => {
   it('a failed retry updates its notice; late earlier success cannot hide it', async () => {
     const { store } = storeFor();
     custody.mockRejectedValueOnce(new Error('first refused'));
-    await expect(store.submitPrompt('words', [], [], 'retry-submission')).rejects.toThrow('first refused');
+    await expect(store.submitPrompt('words', [], 'retry-submission')).rejects.toThrow('first refused');
     let finish!: () => void;
     custody.mockImplementationOnce(() => new Promise<void>(resolve => { finish = resolve; }));
-    const old = store.submitPrompt('words', [], [], 'retry-submission');
+    const old = store.submitPrompt('words', [], 'retry-submission');
     custody.mockRejectedValueOnce(new Error('retry refused'));
-    await expect(store.submitPrompt('words', [], [], 'retry-submission')).rejects.toThrow('retry refused');
+    await expect(store.submitPrompt('words', [], 'retry-submission')).rejects.toThrow('retry refused');
     expect(sendNotices.size).toBe(1);
     finish(); await old;
     expect(sendNotices.size).toBe(1);
-    await store.submitPrompt('words', [], [], 'retry-submission');
+    await store.submitPrompt('words', [], 'retry-submission');
     expect(sendNotices.size).toBe(0);
     store.dispose();
   });
@@ -1157,10 +1157,10 @@ describe('composer send through submitPrompt', () => {
     const { store } = storeFor();
     store.setDraftText('first'); const first = store.draftSubmissionId;
     custody.mockRejectedValueOnce(new Error('first refused'));
-    await expect(store.submitPrompt('first', [], [], first)).rejects.toThrow('first refused');
+    await expect(store.submitPrompt('first', [], first)).rejects.toThrow('first refused');
     store.setDraftText('second');
     expect(store.draftSubmissionId).not.toBe(first);
-    await store.submitPrompt('second', [], [], store.draftSubmissionId);
+    await store.submitPrompt('second', [], store.draftSubmissionId);
     expect(sendNotices.size).toBe(1);
     store.dispose();
   });

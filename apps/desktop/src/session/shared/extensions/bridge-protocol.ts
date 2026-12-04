@@ -242,7 +242,7 @@ export interface ExtensionChat {
   kind: 'group' | 'topic' | 'dm';
   /** The group: this chat for a group, the one a topic grew out of; null for a private chat and a topic of one. */
   groupId: string | null;
-  /** A group's folders the reader mounted on it, on any of their machines. Absent: none, or not a group. */
+  /** The folders the reader mounted on this group or private chat, on any of their machines. Absent: none (a topic: none). */
   folders?: ExtensionChatFolder[];
 }
 

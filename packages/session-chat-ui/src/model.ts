@@ -94,8 +94,6 @@ export type ChatMessage = {
   ownerNotification?: import('@gugu/session-core/acp/client').TranscriptMessage['ownerNotification'];
   /** Image attachments rendered as a thumbnail strip above the text (user messages). */
   attachments?: ChatAttachment[];
-  /** The folder files sent with a user message, as its turn shows them (what its agent read of them is not drawn). */
-  files?: import('@gugu/session-core/acp/client').TranscriptFileRef[];
   /** The comments sent with a user message; drawn as rows on its attachment strip. */
   annotations?: import('@gugu/session-core/acp/client').TurnAnnotation[];
   /**

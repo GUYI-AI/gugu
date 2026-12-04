@@ -16,7 +16,7 @@ import { translateSessionMessage } from '../../../apps/desktop/src/session/rende
 const rpc = vi.hoisted(() => ({ options: vi.fn(), models: vi.fn(), create: vi.fn(), place: vi.fn() }))
 vi.mock('../../../apps/desktop/src/lib/attachmentsEndpoint', async (original) => ({
   ...(await original<object>()),
-  placeTurnFile: (file: File, to: { chatId: string }) => rpc.place(file, to),
+  placeFolderFile: (file: File, to: { chatId: string }) => rpc.place(file, to),
 }))
 vi.mock('@renderer/features/settings/subscriptions/ensure-agent-home', () => ({
   ensureAgentHomeImported: async () => undefined,
@@ -78,14 +78,14 @@ beforeEach(async () => {
   rpc.options.mockReset()
   rpc.models.mockReset().mockResolvedValue({ harness: 'pi', models: [], efforts: [], selected: null, selectedEffort: null })
   rpc.create.mockReset().mockResolvedValue({ conversationId: 'made', projectId: 'phone-project', title: 'Task', session: { conversationId: 'made', supported: true } })
-  rpc.place.mockReset().mockImplementation(async (file: File) => turnFile(file))
+  rpc.place.mockReset().mockImplementation(async (file: File) => folderFile(file))
 })
 afterEach(() => {
   harness.cleanup()
   Element.prototype.scrollTo = scrollTo
 })
-function turnFile(file: File) {
-  return { itemId: file.name, name: file.name, mimeType: file.type, sizeBytes: file.size, promptText: `[附件] ${file.name}` }
+function folderFile(file: File) {
+  return { itemId: file.name, name: file.name }
 }
 const form = () => document.querySelector('[data-testid="phone-group-agent-sheet"]') ?? harness.container
 const input = () => form().querySelector<HTMLElement>('[data-testid="prompt-editor"]')!
@@ -198,7 +198,7 @@ describe('phone first-send host readiness', () => {
       let fail = true
       rpc.place.mockImplementation(async (file: File) => {
         if (file === second && fail) { fail = false; throw new Error('Upload disconnected') }
-        return turnFile(file)
+        return folderFile(file)
       })
     }
     const placedInto = () => rpc.place.mock.calls.map(([file, to]) => [(file as File).name, (to as { chatId: string }).chatId])
@@ -219,7 +219,7 @@ describe('phone first-send host readiness', () => {
       await until('the card is made', () => rpc.create.mock.calls.length === 1)
       expect(placedInto()).toEqual([['first.txt', 'group-1'], ['second.txt', 'group-1'], ['second.txt', 'group-1']])
       expect(rpc.create).toHaveBeenCalledExactlyOnceWith(remote.device_id, expect.objectContaining({
-        taskChatId: 'group-1', files: [turnFile(first), turnFile(second)],
+        taskChatId: 'group-1', prompt: 'Look at these files\n\n[first.txt](gugu-file://first.txt)\n[second.txt](gugu-file://second.txt)',
       }))
     })
 
@@ -237,7 +237,7 @@ describe('phone first-send host readiness', () => {
         ['first.txt', 'group-1'], ['second.txt', 'group-1'], ['first.txt', 'group-2'], ['second.txt', 'group-2'],
       ])
       expect(rpc.create).toHaveBeenCalledExactlyOnceWith(remote.device_id, expect.objectContaining({
-        taskChatId: 'group-2', files: [turnFile(first), turnFile(second)],
+        taskChatId: 'group-2', prompt: 'Look at these files\n\n[first.txt](gugu-file://first.txt)\n[second.txt](gugu-file://second.txt)',
       }))
     })
   })

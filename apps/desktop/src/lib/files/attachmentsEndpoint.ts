@@ -1,12 +1,13 @@
+import { rememberPictureSize } from './pictureSizes'
+import { filePictureKey } from '../../components/markdown/pictureBox'
 // 渲染层调 attachments 函数(core 的那一份客户端,packages/core/src/cloud/attachmentsApi.ts):这个构建的服务器,登录的人现在的令牌。
 import { commitAttachment, declareAttachment, drawImagePreviews, placeAttachment, withUploadedAttachment, type AttachmentsEndpoint, type CommitArgs, type DeclaredAttachment } from '@gugu/core/cloud/attachmentsApi'
 import { attachmentsEndpoint } from '../attachmentServer'
 import { beginAttachmentUpload } from '../attachmentUploads'
 import { imagePreview, imageSize } from '../imagePreview'
 import { resolveFileMimeType, sniffFileMimeType } from '@gugu/core/shared/ui/attachmentModels'
-import { attachmentPromptText } from '@gugu/core/shared/attachmentFolderLine'
 import { WORKSPACE_TEXT_MAX_BYTES, workspaceUploadKind } from '@gugu/core/shared/workspaceUpload.mjs'
-import type { TurnFile } from '@gugu/session-core/session-record/contract'
+import type { LinkedFolderFile } from '@gugu/core/shared/ui/fileLinkLines'
 import { rendererLogger } from '../log'
 import { i18n } from '../../i18n'
 import { pathOfFile } from '../fileOnDisk'
@@ -71,15 +72,15 @@ export async function commitPreparedChatAttachment(endpoint: AttachmentsEndpoint
 }
 
 /** The chat whose folder a session turn's files go in (the agent's DM), and who puts them there. */
-export type TurnFileTarget = { chatId: string; owner: string }
+export type FolderFileTarget = { chatId: string; owner: string }
 
 /**
  * Puts a file a person sends with a session turn into a chat's folder, with no message, as a Files upload does
  * (app-files-core `uploadAppFiles`): a stored file from a device that keeps what it sends stays on that device (the one
  * publisher, its own file storage setting); anything else, a text file included (a live document), goes up and the
- * server places it. Answers the file as the turn carries it: what it shows, and the lines its agent reads.
+ * server places it. Answers the folder file, whose link the turn's words carry (`fileLinkLines`).
  */
-export async function placeTurnFile(file: File, to: TurnFileTarget, options: { signal?: AbortSignal; onProgress?: (sent: number, total: number) => void } = {}): Promise<TurnFile> {
+export async function placeFolderFile(file: File, to: FolderFileTarget, options: { signal?: AbortSignal; onProgress?: (sent: number, total: number) => void } = {}): Promise<LinkedFolderFile> {
   const { signal, onProgress } = options
   const name = file.name || 'file', mimeType = await sniffFileMimeType(file)
   signal?.throwIfAborted()
@@ -102,6 +103,6 @@ export async function placeTurnFile(file: File, to: TurnFileTarget, options: { s
     }, { signal, onProgress: onProgress && (progress => onProgress(progress.loaded, progress.total ?? file.size)) }) as { id: string; filename?: unknown }
   }
   const size = mimeType.startsWith('image/') ? await imageSize(file) : undefined
-  const placed = { itemId: item.id, name: typeof item.filename === 'string' ? item.filename : name, mimeType, sizeBytes: file.size, ...(size ? { imageDimensions: size } : {}) }
-  return { ...placed, promptText: attachmentPromptText(placed) }
+  if (size) rememberPictureSize(filePictureKey({ itemId: item.id }), size)
+  return { itemId: item.id, name: typeof item.filename === 'string' ? item.filename : name }
 }

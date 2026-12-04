@@ -23,7 +23,7 @@ import { guguToolsOff, liveGuguServers, registeredTools, switchGuguTools } from 
 import { registerGuguWidgetTool } from './mcp/gugu-widget-tool'
 import { GUGU_MCP_SERVER_NAME } from './mcp/gugu-mcp-name.mjs'
 import { registerGuguScheduleTools } from './mcp/gugu-schedule-tool'
-import { registerGuguProjectTools } from './mcp/gugu-project-tool'
+import { registerGuguGroupFolderTools } from './mcp/gugu-group-folder-tool'
 import { registerGuguSessionTools, type SessionDispatcher } from './mcp/gugu-session-tool'
 import { withResolvedChatId } from './mcp/sessionpage-tool-registrar'
 import { registerGuguAppTools } from './mcp/gugu-app-tool'
@@ -259,7 +259,7 @@ function buildGuguMcpServer(off: ReadonlySet<string>, ...[getContext, grantSigna
         }, resolveChatId)
       : undefined
     registerGuguSessionTools(server, sessionDispatcher, trackRequest)
-    registerGuguProjectTools(server, sessionDispatcher, trackRequest, resolveChatId.ownerGroup)
+    registerGuguGroupFolderTools(server, sessionDispatcher, trackRequest, resolveChatId.chat)
     registerGuguActivityTools(server, sessionDispatcher, trackRequest)
     // #7221 schedule_* 与 session_* 同一个分派器:给自己排的已安排只作用于这条会话。
     registerGuguScheduleTools(server, sessionDispatcher, trackRequest)

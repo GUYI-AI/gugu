@@ -76,7 +76,7 @@ it('publishes attachment-only personal replies and owner notifications, excludin
     { kind: 'message', id: 'background', seq: 0, role: 'assistant', text: 'group work' },
     { kind: 'message', id: 'owner', seq: 1, role: 'user', text: 'my input', _meta: { guguOwnerInput: true } },
     { kind: 'message', id: 'empty', seq: 2, role: 'assistant', text: '[NO_REPLY]' },
-    { kind: 'message', id: 'file', seq: 3, role: 'assistant', text: '', files: [{ itemId: 'f', name: 'file.txt', mimeType: 'text/plain', sizeBytes: 1 }] },
+    { kind: 'message', id: 'file', seq: 3, role: 'assistant', text: '', attachments: [{ id: 'f', name: 'file.png', mimeType: 'image/png' }] },
     { kind: 'message', id: 'delivery', seq: 4, role: 'user', text: 'another delivery', _meta: { guguOwnerInput: false } },
     { kind: 'message', id: 'background-again', seq: 5, role: 'assistant', text: 'group work again' },
     { kind: 'message', id: 'notification', seq: 6, role: 'assistant', text: 'owner action required', ownerNotification: { requestId: 'notification', requestHash: 'fixture' } },

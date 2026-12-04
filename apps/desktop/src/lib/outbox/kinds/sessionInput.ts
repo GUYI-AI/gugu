@@ -12,6 +12,7 @@ import { useMemo, useSyncExternalStore } from 'react'
 import type { TranscriptTurn } from '@gugu/session-core/acp/client'
 import { nativeMessageKey } from '@gugu/session-core/session-record/native-read'
 import { sessionInputAdmission } from '@gugu/core/shared/sessionInputAdmission'
+import { upgradeStoredTurnFiles } from '@gugu/core/shared/ui/fileLinkLines'
 import { liveDeviceSessions } from '@/session/renderer/lib/remote-sessions/session-directory'
 import { translateSessionMessage } from '@renderer/localization/locale-store'
 import { sessionInputBaseline } from '../../pendingSessionInput'
@@ -34,6 +35,17 @@ const sendOf = (input: SessionInput): SessionSend => {
   return send
 }
 
+/** A queue transition changes scheduling only. Releasing or moving an older row must preserve its wire body. */
+function storedPayload(id: string): SessionSend {
+  const row = outbox().items().find(item => item.id === id && item.kind === SESSION_INPUT)
+  if (!row) throw new Error('Session input is no longer in the outbox')
+  return row.payload as SessionSend
+}
+
+function editedPayload(input: SessionInput, text: string): SessionSend {
+  return text === input.text ? storedPayload(input.id) : { ...sendOf(input), text }
+}
+
 function inputOf(item: OutboxItem<SessionSend>): SessionInput {
   const { sendQueue, ...send } = item.payload
   const held = item.state === 'held'
@@ -47,8 +59,6 @@ function inputOf(item: OutboxItem<SessionSend>): SessionInput {
 }
 
 export function sessionInputKind(deps: {
-  /** Before each attempt: the input as this host can take it (files it cannot receive become a note in the text). */
-  prepare(input: SessionInput): Promise<SessionInput>
   /** Hands the input to its host; throws SessionInputFailureError / an admission error when it is not taken. */
   send(input: SessionInput): Promise<void>
   onState?(input: SessionInput, state: OutboxItem['state']): void
@@ -62,9 +72,6 @@ export function sessionInputKind(deps: {
     name: SESSION_INPUT,
     lane: (send) => `session:${send.deviceId ?? 'local'}/${send.sessionId}`,
     timeoutMs: HOST_ANSWER_MS,
-    async prepare(item) {
-      return { ...item, payload: sendOf(await deps.prepare(inputOf(item))) }
-    },
     async send(item) {
       // A host that took the input and failed afterwards (a notification) still took it.
       try { await deps.send(inputOf(item)) } catch (error) { if (sessionInputAdmission(error) !== 'accepted') throw error }
@@ -102,7 +109,7 @@ export const sessionInputOutboxAvailable = (): boolean => state().valid()
 /** The account's session inputs as rows, in lane order (held ones by their place in the queue). */
 export function publishRows(): void {
   const own = state()
-  const rows = own.valid() ? (outbox().items() as OutboxItem<SessionSend>[]).filter(item => item.kind === SESSION_INPUT && item.accountId === own.accountId).map(inputOf) : EMPTY
+  const rows = own.valid() ? (outbox().items() as OutboxItem<SessionSend>[]).filter(item => item.kind === SESSION_INPUT && item.accountId === own.accountId).map(item => upgradeStoredTurnFiles(inputOf(item))) : EMPTY
   own.rows = rows.length ? rows : EMPTY
   changed()
 }
@@ -120,14 +127,14 @@ function write<T>(operation: () => Promise<T>): Promise<T> {
 }
 const sessionRows = (sessionId: string) => state().rows.filter(row => row.sessionId === sessionId)
 
-/** Checked before an input is taken (a host too old for its files refuses here, before it is queued). */
-let beforeEnqueue: (input: Pick<SessionInput, 'deviceId' | 'sessionId' | 'text' | 'files' | 'attachments' | 'annotations'>) => void = () => {}
+/** Checked before an input is taken (a host too old for its comments refuses here, before it is queued). */
+let beforeEnqueue: (input: Pick<SessionInput, 'deviceId' | 'sessionId' | 'text' | 'attachments' | 'annotations'>) => void = () => {}
 export function setSessionInputEnqueueCheck(check: typeof beforeEnqueue): () => void {
   beforeEnqueue = check
   return () => { if (beforeEnqueue === check) beforeEnqueue = () => {} }
 }
 
-export function enqueueSessionInput(target: Pick<SessionInput, 'deviceId' | 'sessionId' | 'text' | 'files' | 'attachments' | 'annotations' | 'queued' | 'baseline' | 'afterTurnId' | 'sendQueue'> & { composer?: true }): Promise<SessionInput> {
+export function enqueueSessionInput(target: Pick<SessionInput, 'deviceId' | 'sessionId' | 'text' | 'attachments' | 'annotations' | 'queued' | 'baseline' | 'afterTurnId' | 'sendQueue'> & { composer?: true }): Promise<SessionInput> {
   return write(async () => {
     beforeEnqueue(target)
     const { composer, ...body } = target
@@ -158,13 +165,13 @@ export function changeRejectedSessionInput(id: string, action: { kind: 'retry' }
     if (action.kind === 'retry') return outbox().retry(id)
     if (action.kind === 'edit') {
       if (!action.text.trim()) throw new Error('Session input is empty')
-      await outbox().edit(id, { ...sendOf(input), text: action.text })
+      await outbox().edit(id, editedPayload(input, action.text))
       return
     }
     // Inputs queued after it wait for the one before it instead.
     for (const row of sessionRows(input.sessionId).filter(row => row.sendQueue?.afterInputId === id)) {
       const { afterInputId: _after, ...sendQueue } = row.sendQueue!
-      await outbox().edit(row.id, { ...sendOf(row), sendQueue })
+      await outbox().edit(row.id, { ...storedPayload(row.id), sendQueue })
     }
     await outbox().discard(id)
   })
@@ -174,7 +181,7 @@ export function editQueuedSessionInput(id: string, text: string, edit?: { draftT
   return write(async () => {
     const input = state().rows.find(row => row.id === id && row.sendQueue)
     if (!input) return false
-    return !!await outbox().edit(id, { ...sendOf(input), text, sendQueue: { ...input.sendQueue!, ...(edit === undefined ? {} : { edit: edit ?? undefined }) } })
+    return !!await outbox().edit(id, { ...editedPayload(input, text), sendQueue: { ...input.sendQueue!, ...(edit === undefined ? {} : { edit: edit ?? undefined }) } })
   })
 }
 
@@ -215,8 +222,8 @@ export async function releaseQueuedSessionInput(sessionId: string, turns: readon
     const predecessor = input.sendQueue.afterInputId
     if (!nowId && predecessor && !completed.has(predecessor) && !rows.some(row => row.id === predecessor && row.admission === 'rejected')) return null
     // Remaining entries wait for this exact input to finish, including across a restart.
-    for (const row of queued.filter(row => row.id !== input.id)) await outbox().edit(row.id, { ...sendOf(row), sendQueue: { ...row.sendQueue!, afterInputId: input.id } })
-    const { sendQueue: _queue, ...released } = sendOf(input)
+    for (const row of queued.filter(row => row.id !== input.id)) await outbox().edit(row.id, { ...storedPayload(row.id), sendQueue: { ...row.sendQueue!, afterInputId: input.id } })
+    const { sendQueue: _queue, ...released } = storedPayload(input.id)
     const sent = await outbox().release<SessionSend>(input.id, { ...released, ...sessionInputBaseline(turns), queued: false, releasedFromQueue: true, ...(steers ? { steerIfBusy: true } : {}) })
     publishRows()
     return sent ? inputOf(sent) : null

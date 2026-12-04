@@ -613,7 +613,7 @@ describe('mobile creation Fast reaches the shared initial document', () => {
 
 describe('a first turn with files', () => {
   const messageId = 'cd19884e-fbc1-48b4-a9e8-50ef2774fe35';
-  const photo = { itemId: 'item-photo', name: 'photo.png', mimeType: 'image/png', sizeBytes: 3, promptText: '[附件] photo.png (image/png)' };
+  const photoLine = '[photo.png](gugu-file://83f78a54-dd2e-464e-a3f2-63830653f64c)';
   beforeEach(() => {
     state.agentStatus = 'available'; state.calls = []; state.createParams = []; state.commitCount = 0; state.finalizeCount = 0;
     state.lifeEnqueued = []; state.lifeEnqueueError = null; state.acpStart = { success: true };
@@ -626,14 +626,18 @@ describe('a first turn with files', () => {
     expect(initial()).not.toHaveProperty('initialQueue'); expect(initial()).not.toHaveProperty('initialPrompt');
     expect(state.lifeEnqueued).toEqual([]);
   });
-  it('files already in the card\'s chat: queued with the first turn', async () => {
-    const result = await createSession({ projectId: 'proj-1', harness: 'codex', prompt: 'look', taskChatId: 'source-group', files: [photo] });
+  it('files already in the card\'s chat: linked after the first turn\'s words; the words title it', async () => {
+    const result = await createSession({ projectId: 'proj-1', harness: 'codex', prompt: `look\n\n${photoLine}`, taskChatId: 'source-group' });
     expect(result).toMatchObject({ ok: true, value: { taskMessageId: expect.any(String) } });
-    expect(initial()).toMatchObject({ taskChatId: 'source-group', initialQueue: [{ text: 'look', origin: 'manual', files: [photo] }] });
+    expect(initial()).toMatchObject({ taskChatId: 'source-group', origin: { kind: 'create', firstUtterance: 'look' },
+      initialQueue: [{ text: `look\n\n${photoLine}`, origin: 'manual' }] });
+  });
+  it('a client from before the links sends files beside the words: they become its file lines (legacy shim)', async () => {
+    const legacy = { itemId: 'item-photo', name: 'photo.png', mimeType: 'image/png', sizeBytes: 3, promptText: '[附件] photo.png (image/png)' };
+    expect((await createSession({ projectId: 'proj-1', harness: 'codex', prompt: 'look', taskChatId: 'source-group', files: [legacy] } as never)).ok).toBe(true);
+    expect(initial()).toMatchObject({ initialQueue: [{ text: 'look\n\n[photo.png](gugu-file://item-photo)', origin: 'manual' }] });
   });
   it.each([
-    { files: [photo] },
-    { taskChatId: 'source-group', files: [{ ...photo, promptText: '' }] },
     { fileNames: [''] },
   ])('refuses first-turn files it cannot carry: %o', async (fields) => {
     expect(await createSession({ projectId: 'proj-1', harness: 'codex', prompt: 'look', ...fields })).toMatchObject({ ok: false, error: { code: 'invalid_request' } });

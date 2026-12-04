@@ -26,10 +26,9 @@ import { AgentFailureSlot } from '@/components/AgentFailureSlot';
 import { sessionAgentBindings } from '@renderer/features/sessions/stores/session-agent-bindings';
 import { useSessionPromptEditor } from './use-session-prompt-editor';
 import { consumeSessionQuote, getSessionQuote, quotedSessionPrompt } from './session-quote-draft';
-import { inlineImageOrder, inlineImageTurnText } from './inline-image-turn';
+import { composerTurnText } from './inline-image-turn';
 import { continueSessionTurn } from './continue-session-turn';
 import { reloadWorkingModel } from './reload-working-model';
-import type { TurnFile } from '@gugu/session-core/session-record/contract';
 import type {
   ComposerAgentOption,
   ComposerAttachment,
@@ -211,7 +210,7 @@ export const ComposerForStore = observer(function ComposerForStore({
    * 那一件的 chip 上写着为什么、能重试。正文在等的时候留在输入框里,❌ 先清掉再说。
    */
   const sendWhenReady = useCallback(
-    async (value: string, deliver: (text: string, files: TurnFile[], annotations?: TurnAnnotation[]) => void | Promise<void>) => {
+    async (value: string, deliver: (text: string, annotations?: TurnAnnotation[]) => void | Promise<void>) => {
       if (sendingRef.current) return;
       sendingRef.current = true;
       const annotated = annotationDraft.items;
@@ -224,9 +223,10 @@ export const ComposerForStore = observer(function ComposerForStore({
           started: onScrollToBottom, unsettled: () => fileUploads.unsettled(),
           waitForUploads: async () => { await fileUploads.waitForUploads(); },
           hasFailedAttachments: () => attachmentsRef.current.some(att => att.state === 'error'),
-          files: () => fileUploads.files(inlineImageOrder(value, attachmentsRef.current.map(att => att.id))),
+          placedFiles: () => fileUploads.files(attachmentsRef.current.map(att => att.id)).length,
           status: setSendHold,
-          deliver: (text, files, annotations) => deliver(inlineImageTurnText(text, id => fileUploads.files([id])[0], translate('composer.inlineImage')), files, annotations),
+          deliver: (text, annotations) => deliver(composerTurnText(text, attachmentsRef.current.map(att => att.id), id => fileUploads.files([id])[0],
+            translate('composer.inlineImage')), annotations),
           committed: () => flushSync(() => {
             annotationDraft.submitted(annotated);
             setAttachments([]);
@@ -247,8 +247,8 @@ export const ComposerForStore = observer(function ComposerForStore({
     // The quote card's quote leads the prompt as its source block (messageQuoteText); the card clears once that send is handed over.
     (value: string) => {
       const id = store.draftSubmissionId, quote = getSessionQuote(store);
-      return sendWhenReady(value, (text, files, annotations) => {
-        const sent = store.submitPrompt(quotedSessionPrompt(text, quote), [], files, id, annotations);
+      return sendWhenReady(value, (text, annotations) => {
+        const sent = store.submitPrompt(quotedSessionPrompt(text, quote), [], id, annotations);
         consumeSessionQuote(store, quote);
         return sent;
       });

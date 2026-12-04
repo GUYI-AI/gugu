@@ -7,7 +7,7 @@ import type { ContactGroupChat, ContactUser } from '@gugu/core/shared/types/cont
 //
 // 归属只看云端事实:identity.users.device_id 是 agent 出生时一次性绑死的(不可变),渲染层随 DisplayIdentity
 // 一起拿到;「我的设备」列表由设备 store 给(RLS 只回自己的设备),命中 is_current_device 的就是本机。
-// 群没有设备列 —— 群的设备 = 群里我自己 agent 的设备:项目群里的成员就是这个项目的会话 agent。
+// 群没有设备列 —— 这里按群里我自己第一个 agent 的设备给群归类。
 //
 // ❌ 未知设备回落成「本机」:那正是 #1759 消掉的误导。设备表还没加载/网页版没有本机 → 归「unknown」,
 //    以通用「Agent」段呈现,等设备表到了自然分开。
@@ -83,14 +83,14 @@ export function partitionContactsByDevice(
   for (const agent of agents) {
     const belongsToAnotherUser = Boolean(currentUserId && agent.owner_user_id && agent.owner_user_id !== currentUserId)
     ensure(belongsToAnotherUser ? `${CLOUD_DEVICE_PREFIX}shared` : agent.device_id).agents.push(agent)
-    // Only my agents give a project group device ownership. Somebody else's Agent remains a
+    // Only my agents place a group under a device. Somebody else's Agent remains a
     // cloud contact and must not make their shared group look like it belongs to their machine.
     if (!belongsToAnotherUser) agentDevice.set(agent.id, agent.device_id ?? null)
   }
 
   const cloudGroups: ContactGroupChat[] = []
   for (const group of groups) {
-    // 群的设备 = 群里我第一个 agent 成员的设备(项目群的 agent 同属一个项目、同一台机器)。
+    // 群的设备 = 群里我第一个 agent 成员的设备。
     const member = (group.member_user_ids ?? []).find((id) => agentDevice.has(id))
     if (member === undefined) {
       cloudGroups.push(group)

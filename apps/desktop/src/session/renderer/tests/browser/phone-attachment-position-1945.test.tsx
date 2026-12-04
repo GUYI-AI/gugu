@@ -42,7 +42,7 @@ vi.mock('@/components/session-watch/sessionpage-rpc', async original => ({ ...aw
     selectedCredential: 'credentialed', models: [{ id: 'model', name: '测试模型', source: 'harness' }] })),
 }))
 vi.mock('@/lib/attachmentsEndpoint', async original => ({ ...await original<object>(),
-  placeTurnFile: async (file: File) => ({ itemId: file.name, name: file.name, mimeType: file.type, sizeBytes: file.size, promptText: `[附件] ${file.name}` }),
+  placeFolderFile: async (file: File) => ({ itemId: file.name, name: file.name }),
 }))
 // The group has one of my folders mounted: 'machine' /fixture, offered by the new-task folder control.
 vi.mock('@/lib/groups/groupMounts', async original => ({ ...await original<object>(),

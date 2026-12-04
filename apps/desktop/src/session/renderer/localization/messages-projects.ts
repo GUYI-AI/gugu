@@ -98,23 +98,23 @@ export const enUSProjectMessages = {
   'projects.sample.convert.working': 'Turning the sample into your group…',
   'projects.sample.convert.noAgent': 'No agent is installed yet. Select one below the input box to install it. You can send once installation finishes.',
   'projects.sample.convert.installing': 'Installing {agents}. You can send once it is ready.',
-  'projects.sample.convert.noDirectory': 'No default projects directory is set. Set one in Settings, then send again.',
+  'projects.sample.convert.noDirectory': 'No default folder location is set. Set one in Settings, then send again.',
   'projects.sample.convert.noFreeFolder':
-    'The default projects directory already has “{name}” and every numbered copy of it. Move or rename one of them, then send again.',
-  'projects.sample.convert.create': 'The project was not created. Make sure the default projects directory exists and can be written to, then send again.',
-  'projects.sample.convert.files': "The sample's files were not written into the project folder. Make sure that folder can be written to, then send again.",
+    'The default folder location already has “{name}” and every numbered copy of it. Move or rename one of them, then send again.',
+  'projects.sample.convert.create': 'The group was not created. Make sure the default folder location exists and can be written to, then send again.',
+  'projects.sample.convert.files': "The sample's files were not written into the folder. Make sure that folder can be written to, then send again.",
   'projects.sample.convert.group': 'The group was not created. Check your connection, then send again.',
   'projects.sample.convert.row': 'The group was created but has not appeared in your chats yet. Send again later.',
   'projects.sample.convert.record': "Your account's record of the sample could not be read or saved. Check your connection, then send again.",
   'projects.sample.convert.open':
     'The group was created but could not be opened. Send again; if that does not work, open the group from the sidebar and send your message there.',
-  'projects.sample.dismissFailed': 'The sample project was not removed from your account',
-  'projects.sample.dismissFailedHint': 'If it shows up in the sidebar again, right-click it and choose Remove sample project.',
+  'projects.sample.dismissFailed': 'The sample group was not removed from your account',
+  'projects.sample.dismissFailedHint': 'If it shows up in the sidebar again, right-click it and choose Remove sample group.',
   'projects.sample.handoffContext':
-    'This project started as the sample project “{name}”. Its original request was:\n\n{request}\n\n{files}, written for that request, are already in the project folder.',
-  'projects.sample.remove': 'Remove sample project',
-  'projects.sample.removeFailed': 'Could not remove sample project',
-  'projects.sample.removeConfirm': 'Remove the sample project from your list? It cannot be brought back.',
+    'This group started as the sample group “{name}”. Its original request was:\n\n{request}\n\n{files}, written for that request, are already in the group\'s folder.',
+  'projects.sample.remove': 'Remove sample group',
+  'projects.sample.removeFailed': 'Could not remove sample group',
+  'projects.sample.removeConfirm': 'Remove the sample group from your list? It cannot be brought back.',
   'projects.sample.taskDetail': 'Task',
   'projects.sample.taskDone': 'Done',
   'projects.sample.taskSteps': 'Steps',
@@ -128,8 +128,8 @@ export const enUSProjectMessages = {
 
 
   // ── projects: mount failure panels ─────────────────────────────────────
-  'projects.error.openFailed': 'Failed to open project',
-  'projects.error.notFoundAtPath': 'No project found at {path}',
+  'projects.error.openFailed': 'Failed to open folder',
+  'projects.error.notFoundAtPath': 'No folder found at {path}',
   'projects.error.configuredPath': 'the configured path',
 
   // ── projects: pending creation ─────────────────────────────────────────
@@ -148,10 +148,6 @@ export const enUSProjectMessages = {
   'projects.github.default': 'Default',
 
   // ── projects: creation entry points ────────────────────────────────────
-  'projects.create.providerLocal': 'local',
-  'projects.create.providerSsh': 'SSH',
-  'projects.create.pathConflict':
-    'The selected path is already used by the {provider} project "{name}" ({id}). Remove or move that project before creating another one.',
 
   // ── projects: delete confirmation ──────────────────────────────────────
 
@@ -179,7 +175,7 @@ export const zhCNProjectMessages: Record<ProjectMessageKey, string> = {
   'browser.workspaceDefaultTerminal': '默认终端',
   'browser.workspaceTerminalOptions': '终端选项',
   'browser.workspaceRecent': '最近',
-  'browser.workspaceRecentEmpty': '暂无最近打开的项目',
+  'browser.workspaceRecentEmpty': '暂无最近打开的文件夹',
   'browser.workspaceRemoveRecent': '从最近打开中移除 {label}',
   'browser.copyScreenshot': '复制网页截图',
   'browser.actions': '浏览器操作',
@@ -252,21 +248,21 @@ export const zhCNProjectMessages: Record<ProjectMessageKey, string> = {
   'projects.sample.convert.working': '正在将示例变成你的群…',
   'projects.sample.convert.noAgent': '尚未安装智能体。请在输入框下方选择一个进行安装，安装完成后可发送。',
   'projects.sample.convert.installing': '正在安装 {agents}，安装完成后可发送。',
-  'projects.sample.convert.noDirectory': '尚未设置默认项目目录。请在设置中设置后重新发送。',
-  'projects.sample.convert.noFreeFolder': '默认项目目录中「{name}」及其所有编号副本均已存在。请移动或重命名其中一个，然后重新发送。',
-  'projects.sample.convert.create': '项目创建失败。请确认默认项目目录存在且可写入，然后重新发送。',
-  'projects.sample.convert.files': '无法将示例文件写入项目文件夹。请确认该文件夹可写入，然后重新发送。',
+  'projects.sample.convert.noDirectory': '尚未设置默认文件夹位置。请在设置中设置后重新发送。',
+  'projects.sample.convert.noFreeFolder': '默认文件夹位置中「{name}」及其所有编号副本均已存在。请移动或重命名其中一个，然后重新发送。',
+  'projects.sample.convert.create': '群创建失败。请确认默认文件夹位置存在且可写入，然后重新发送。',
+  'projects.sample.convert.files': '无法将示例文件写入文件夹。请确认该文件夹可写入，然后重新发送。',
   'projects.sample.convert.group': '群创建失败。请检查网络后重新发送。',
   'projects.sample.convert.row': '群已创建，但尚未出现在对话列表中。请稍后重新发送。',
   'projects.sample.convert.record': '无法读取或保存账号中的示例记录。请检查网络后重新发送。',
   'projects.sample.convert.open': '群已创建，但无法打开。请重新发送；如仍失败，请从侧栏打开该群并在其中发送消息。',
-  'projects.sample.dismissFailed': '无法从你的账号中移除示例项目',
-  'projects.sample.dismissFailedHint': '如果它再次出现在侧栏中，请右键点击并选择「移除示例项目」。',
+  'projects.sample.dismissFailed': '无法从你的账号中移除示例群',
+  'projects.sample.dismissFailedHint': '如果它再次出现在侧栏中，请右键点击并选择「移除示例群」。',
   'projects.sample.handoffContext':
-    '这个项目是从示例项目「{name}」变来的。示例里最初的请求是：\n\n{request}\n\n按这个请求写好的 {files} 已经在项目文件夹里了。',
-  'projects.sample.remove': '移除示例项目',
-  'projects.sample.removeFailed': '无法移除示例项目',
-  'projects.sample.removeConfirm': '从列表里移除示例项目？移除后无法找回。',
+    '这个群是从示例群「{name}」变来的。示例里最初的请求是：\n\n{request}\n\n按这个请求写好的 {files} 已经在群的文件夹里了。',
+  'projects.sample.remove': '移除示例群',
+  'projects.sample.removeFailed': '无法移除示例群',
+  'projects.sample.removeConfirm': '从列表里移除示例群？移除后无法找回。',
   'projects.sample.taskDetail': '任务',
   'projects.sample.taskDone': '已完成',
   'projects.sample.taskSteps': '执行步骤',
@@ -279,8 +275,8 @@ export const zhCNProjectMessages: Record<ProjectMessageKey, string> = {
 
 
   // ── projects: mount failure panels ─────────────────────────────────────
-  'projects.error.openFailed': '无法打开项目',
-  'projects.error.notFoundAtPath': '在 {path} 找不到项目',
+  'projects.error.openFailed': '无法打开文件夹',
+  'projects.error.notFoundAtPath': '在 {path} 找不到文件夹',
   'projects.error.configuredPath': '配置的路径',
 
   // ── projects: pending creation ─────────────────────────────────────────
@@ -297,10 +293,6 @@ export const zhCNProjectMessages: Record<ProjectMessageKey, string> = {
   'projects.github.default': '默认',
 
   // ── projects: creation entry points ────────────────────────────────────
-  'projects.create.providerLocal': '本地',
-  'projects.create.providerSsh': 'SSH',
-  'projects.create.pathConflict':
-    '所选路径已被{provider}项目“{name}”（{id}）占用。请先删除或移动该项目，再创建新项目。',
 
   // ── projects: delete confirmation ──────────────────────────────────────
 

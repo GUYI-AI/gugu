@@ -93,7 +93,7 @@ export const zhCNCommandMessages: Record<CommandCopyKey, string> = {
 
   'commandHelp.app.settings': '打开应用设置',
   'commandHelp.app.library': '打开市场',
-  'commandHelp.app.newSession': '在这个项目里新建 Agent',
+  'commandHelp.app.newSession': '在这个群里新建 Agent',
   'commandHelp.app.sessionHistory': '在一个列表里查看咕咕 Agent 和本机 Claude Code、Codex 会话：打开、恢复已归档的，或导入还没导入的',
   'commandHelp.app.newGroupChat': '新建一个群聊',
   'commandHelp.app.addContact': '添加一位联系人',
@@ -127,7 +127,7 @@ export const zhCNCommandMessages: Record<CommandCopyKey, string> = {
   'commandHelp.session.timelineNext': '跳到时间线的下一条',
   'commandHelp.session.timelinePrev': '跳到时间线的上一条',
   'commandHelp.app.commandPalette': '打开命令面板，运行可用的命令',
-  'commandHelp.app.quickSwitcher': '在 Agent、群、项目和联系人之间切换',
+  'commandHelp.app.quickSwitcher': '在 Agent、群和联系人之间切换',
   'commandHelp.app.globalSearch': '搜索所有对话和 Agent 里说过的话',
   'commandHelp.app.toggleLeftSidebar': '显示或隐藏左侧栏',
   'commandHelp.app.zenMode': '隐藏两侧的侧栏',

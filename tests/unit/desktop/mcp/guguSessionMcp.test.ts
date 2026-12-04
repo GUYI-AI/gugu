@@ -10,7 +10,7 @@ import {
   type GuguMcpContext,
 } from '../../../../apps/desktop/electron/acp-engine-utils'
 import { ACTIVITY_TOOL_DEFS } from '../../../../apps/desktop/electron/mcp/gugu-activity-tool'
-import { GROUP_FOLDER_TOOLS } from '../../../../apps/desktop/electron/mcp/gugu-project-tool'
+import { GROUP_FOLDER_TOOLS } from '../../../../apps/desktop/electron/mcp/gugu-group-folder-tool'
 import { NOT_IN_ANY_CHAT } from '@gugu/session-core/session-record/contract'
 import { SESSION_TOOL_DEFS } from '../../../../apps/desktop/electron/mcp/gugu-session-tool'
 import { APP_TOOL_DEFS, setAppCheckAvailable } from '../../../../apps/desktop/electron/mcp/gugu-app-tool'

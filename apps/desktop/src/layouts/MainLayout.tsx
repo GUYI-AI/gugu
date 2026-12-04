@@ -348,7 +348,7 @@ function useShellNotificationsAndGroupCreation({
       const { chatId } = (event as CustomEvent<{ chatId?: unknown }>).detail ?? {}
       if (typeof chatId !== 'string' || chatId.length === 0) return
       const name = readChats().chats.find((chat) => chat.id === chatId)?.name || t('group.settings.groupFallback', { ns: 'messaging' })
-      setComposerVerb(chatId, 'task', undefined, { name, joinable: true, inGroup: true })
+      setComposerVerb(chatId, 'task', undefined, { name, joinable: true })
       openChatBlock(chatId)
     }
     window.addEventListener(UI_EVENTS.createAgentInGroup, onCreateInGroup)

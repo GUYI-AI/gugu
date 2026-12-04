@@ -1076,11 +1076,6 @@
   },
   {
     "rule": "complexity",
-    "file": "apps/desktop/src/session/renderer/features/apps/installed/InstalledManager.tsx",
-    "count": 1
-  },
-  {
-    "rule": "complexity",
     "file": "apps/desktop/src/session/renderer/features/apps/installed/InstalledSkills.tsx",
     "count": 1
   },
@@ -1137,11 +1132,6 @@
   {
     "rule": "complexity",
     "file": "apps/desktop/src/session/renderer/features/live-window/transport.ts",
-    "count": 1
-  },
-  {
-    "rule": "complexity",
-    "file": "apps/desktop/src/session/renderer/features/projects/components/main-panel/project-folder-card.tsx",
     "count": 1
   },
   {
@@ -1217,11 +1207,6 @@
   {
     "rule": "complexity",
     "file": "apps/desktop/src/session/renderer/features/sessions/session-config/model-switch-plan.ts",
-    "count": 1
-  },
-  {
-    "rule": "complexity",
-    "file": "apps/desktop/src/session/renderer/features/sessions/session-dispatch-composer.tsx",
     "count": 1
   },
   {
@@ -1927,7 +1912,7 @@
   {
     "rule": "test-tmp-path",
     "file": "apps/desktop/electron/session/main/core/sessions/impl/session-provider-respawn.test.ts",
-    "count": 6
+    "count": 5
   },
   {
     "rule": "test-tmp-path",

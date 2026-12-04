@@ -101,10 +101,10 @@ it('uses the same bounded Markdown preview in the standalone shared transcript',
 });
 
 it('draws the reader\'s own delivered message with a file and words once each, at its measured height (#2629)', async () => {
-  // The stored shape of a task started from a chat message: the words in a delivery envelope, the pasted text as a file.
+  // The stored shape of a task started from a chat message: the words in a delivery envelope, the pasted text a folder
+  // file linked after them.
   const view = await mount({ kind: 'message', id: 'own-delivery', role: 'user',
-    text: '<gugu_delivery route="chat" msg="msg:own" from="Owner" from_id="user:owner" from_type="human" chat="1" chat_kind="group"><![CDATA[Are the results out?]]></gugu_delivery>',
-    files: [{ itemId: 'pasted', name: 'pasted-text.txt', mimeType: 'text/plain', sizeBytes: 18407 }] });
+    text: '<gugu_delivery route="chat" msg="msg:own" from="Owner" from_id="user:owner" from_type="human" chat="1" chat_kind="group"><![CDATA[Are the results out?\n\n[pasted-text.txt](gugu-file://83f78a54-dd2e-464e-a3f2-63830653f64c)]]></gugu_delivery>' });
   try {
     const row = view.host.querySelector<HTMLElement>('[data-agent-conversation-message]')!;
     expect(row.offsetHeight).toBe(messageUnitDef.measure(view.item, view.ctx, messageUnitDef.vars!));

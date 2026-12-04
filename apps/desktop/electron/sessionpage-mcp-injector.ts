@@ -68,7 +68,6 @@ export interface SessionpageMcpInjectorDeps {
     knownChatId: string | null | undefined
     messageId: string
     text: string
-    files?: import('@gugu/session-core/session-record/contract').TurnFile[]
     taskChatId?: string
     projectId: string
   }) => Promise<{ chatId: string; render: FirstTurnRender }>
@@ -339,7 +338,6 @@ export function createSessionpageMcpInjector(deps: SessionpageMcpInjectorDeps): 
         messageId: info.initialMessageId,
         text: chatPageFirstTurnText,
         taskChatId: info.taskChatId,
-        files: info.initialMessageFiles,
         projectId: info.projectId,
       })
       provisionedChatId = delivered.chatId

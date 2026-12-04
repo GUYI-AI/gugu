@@ -20,7 +20,7 @@ export interface AvatarProps {
   size?: 'xs' | 'sm' | 'md' | 'lg' | number
   isAgent?: boolean
   agentStatus?: AgentDisplayStatus
-  // A group or a project: `seed` is its id (the project group's chat id; a project with no group yet, its own). With no
+  // A group: `seed` is its chat id. With no
   // picture of its own it shows the default face: that id's colour around the first characters of `name`.
   variant?: 'default' | 'group'
   imageMatteColor?: string

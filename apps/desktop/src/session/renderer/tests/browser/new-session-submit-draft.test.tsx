@@ -24,7 +24,7 @@ vi.mock('@/lib/sessionPublication', async original => ({ ...(await original<obje
 vi.mock('@renderer/utils/logger', () => ({ log: { warn: mocks.warn, error: mocks.error } }));
 vi.mock('@renderer/lib/hooks/use-toast', () => ({ toast: vi.fn() }));
 
-const ref = { itemId: 'brief', name: 'brief.txt', mimeType: 'text/plain', sizeBytes: 3, promptText: '[附件] brief.txt (text/plain)' };
+const ref = { itemId: '5b0f4a8e-2c1d-4e6f-9a3b-7c8d9e0f1a2b', name: 'brief.txt' };
 const creation = { isValid: true, linkedType: null, linkedIssue: null, sessionName: { effectiveSessionName: 'task' }, workspaceConfig: { resolvedConfig: { version: '2' } } } as unknown as CreateSessionState;
 
 function Harness() {
@@ -88,7 +88,7 @@ it.each(['Enter', 'button'])('a file that does not go in after %s: the words and
   await userEvent.keyboard('{Enter}');
   await until('the first turn is sent with its file', () => mocks.send.mock.calls.length === 1);
   expect(mocks.create).toHaveBeenCalledOnce();
-  expect(mocks.send.mock.calls[0]?.[0]).toMatchObject({ text: 'keep this draft', delivery: { queue: true, files: [ref] } });
+  expect(mocks.send.mock.calls[0]?.[0]).toMatchObject({ text: `keep this draft\n\n[brief.txt](gugu-file://${ref.itemId})` });
 });
 
 it('navigates immediately and retains the pending draft while a slow creation finishes', async () => {

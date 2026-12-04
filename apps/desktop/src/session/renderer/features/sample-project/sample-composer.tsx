@@ -201,7 +201,7 @@ function sampleConversionHost(userId: string, name: string, turn: ComposerHandof
         draft.setHandoff(null);
         throw new Error(`group ${chatId} already has an unsent first message`);
       }
-      setComposerVerb(chatId, 'task', undefined, { name, joinable: true, inGroup: true });
+      setComposerVerb(chatId, 'task', undefined, { name, joinable: true });
       openChatOnScreen(chatId, false);
       forgetSampleProjectOnScreen();
     },

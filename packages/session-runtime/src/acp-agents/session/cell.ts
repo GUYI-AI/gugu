@@ -548,7 +548,7 @@ export class SessionCell {
       if (text === prompt.text) continue;
       const result = text === null ? this.removeQueuedPrompt(prompt.id) : this.editQueuedPrompt(prompt.id, {
         text, origin: prompt.origin, hiddenContext: prompt.hiddenContext,
-        attachments: prompt.attachments, files: prompt.files, annotations: prompt.annotations, coalesceKey: prompt.coalesceKey,
+        attachments: prompt.attachments, annotations: prompt.annotations, coalesceKey: prompt.coalesceKey,
       });
       if (!result.success) throw new Error(`Cannot reconcile recovered delivery: ${result.error.type}`);
     }
@@ -2296,7 +2296,7 @@ export class SessionCell {
   private markPromptStarted(prompt: QueuedPrompt, opts: SendPromptOptions | undefined): void {
     this.workStartedByOwner = isOwnerOrigin(prompt.origin);
     this.queuedTurnFence = opts?.fromQueue === true
-      && (prompt.queueTiming !== 'next-tool-call' || prompt.origin !== 'communication' || !!prompt.attachments?.length || !!prompt.files?.length);
+      && (prompt.queueTiming !== 'next-tool-call' || prompt.origin !== 'communication' || !!prompt.attachments?.length);
     this.promptSequence += 1;
   }
 
@@ -2377,8 +2377,6 @@ export class SessionCell {
         // Steering does not change who opened the turn; retain this input's own origin for conversation readers.
         ...(steered ? { guguOwnerInput: isOwnerOrigin(prompt.origin) } : {}),
       },
-      ...(prompt.files?.length ? { files: prompt.files.map(({ itemId, name, mimeType, sizeBytes, imageDimensions }) =>
-        ({ itemId, name, mimeType, sizeBytes, ...(imageDimensions ? { imageDimensions } : {}) })) } : {}),
       ...(prompt.annotations?.length ? { annotations: prompt.annotations } : {}),
       content: [{ type: 'text', text: prompt.text }],
       contentMode: 'replace',
@@ -2497,7 +2495,6 @@ export class SessionCell {
     // Typed turns carry someone's words verbatim, without host context beside them.
     return [
       ...(prompt.origin !== 'typed' && prompt.hiddenContext ? [{ type: 'text' as const, text: prompt.hiddenContext }] : []),
-      ...(prompt.files ?? []).flatMap(file => file.promptText ? [{ type: 'text' as const, text: file.promptText }] : []),
     ];
   }
 
@@ -2734,7 +2731,7 @@ export class SessionCell {
   private nextSteerableQueueHead(): QueuedPrompt | undefined {
     const [head] = this.machine.queuedPrompts;
     if (!head || head === this.blockedQueuedSteer || head.queueTiming !== 'next-tool-call'
-      || head.origin !== 'communication' || head.attachments?.length || head.files?.length || head.queueEdit || head.queueDispatching) return undefined;
+      || head.origin !== 'communication' || head.attachments?.length || head.queueEdit || head.queueDispatching) return undefined;
     return head;
   }
 

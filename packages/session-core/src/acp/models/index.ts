@@ -6,7 +6,6 @@ export * from './review-mode';
 export * from './permissions';
 export * from './plan';
 export * from './prompt';
-export * from './turn-files';
 export * from './turn-annotations';
 export * from './session';
 export * from './terminals';
@@ -15,3 +14,5 @@ export * from './platform-model-address';
 export * from './entity-content';
 
 export { changedFilePath, changedFilePaths } from './file-patch';
+// The record-format upgrade of a stored turn's `files` (`@@@record-format-upgrade`), for readers that take no `@gugu/core`.
+export { upgradeStoredTurnFiles } from '@gugu/core/shared/ui/fileLinkLines';

@@ -50,7 +50,7 @@ vi.mock('@/components/session-watch/sessionpage-rpc', () => ({
   createSession: fixture.create, ensureAgentChatOn: fixture.chat,
   fetchPhoneCreateOptions: vi.fn(), fetchPhoneCreateModels: vi.fn(), createPhoneSession: fixture.create,
 }))
-vi.mock('@/lib/attachmentsEndpoint', () => ({ placeTurnFile: (file: File, to: unknown) => fixture.place(file, to) }))
+vi.mock('@/lib/attachmentsEndpoint', () => ({ placeFolderFile: (file: File, to: unknown) => fixture.place(file, to) }))
 vi.mock('@/lib/outbox/kinds/sessionInput', async original => ({ ...(await original<object>()), enqueueSessionInput: fixture.enqueue }))
 vi.mock('@/lib/voice/microphone', () => ({ captureMicrophone: fixture.capture }))
 vi.mock('@/lib/voice/voice-access', async original => ({
@@ -86,7 +86,9 @@ class CreationVoiceSocket implements VoiceSocket {
 
 let root: Root | null = null, host: HTMLDivElement | null = null, sequence = 0
 const created = { conversationId: 'created-task', projectId: 'actual-project', title: 'Attachment task' }
-const turnFile = (file: File) => ({ itemId: file.name, name: file.name, mimeType: file.type, sizeBytes: file.size, promptText: `[附件] ${file.name}` })
+const folderFile = (file: File) => ({ itemId: file.name, name: file.name })
+/** The turn's words with its files linked after them (`fileLinkLines`): here no words, only the links. */
+const links = (...files: File[]) => files.map(file => `[${file.name}](gugu-file://${file.name})`).join('\n')
 // #4561: Codex offers its directory only through the subscription in effect (rows carry its plan), never as bare native rows.
 const nativeModel = subscriptionModelOptionId('personal', 'native-model')
 const newModel = subscriptionModelOptionId('personal', 'new-model')
@@ -101,7 +103,7 @@ beforeEach(() => {
   fixture.skills.mockResolvedValue({ ok: false, error: { code: 'unknown_method', message: "No handler registered for 'sessionTimeline.sessionCreateSkills'" } })
   fixture.create.mockResolvedValue(created)
   fixture.chat.mockResolvedValue('actual-dm')
-  fixture.place.mockImplementation(async (file: File) => turnFile(file))
+  fixture.place.mockImplementation(async (file: File) => folderFile(file))
   fixture.enqueue.mockImplementation(async (input: object) => ({ ...input, id: 'first-input' }))
 })
 afterEach(() => {
@@ -260,7 +262,7 @@ it('replaces only the chosen draft image and places the edited File on first sen
     await send()
     await until('first turn sent', () => fixture.created.mock.calls.length === 1)
     expect(fixture.place.mock.calls).toEqual([[edited, { chatId: 'actual-dm', owner: fixture.owner }], [second, { chatId: 'actual-dm', owner: fixture.owner }]])
-    expect(fixture.enqueue).toHaveBeenCalledExactlyOnceWith({ deviceId: fixture.device.device_id, sessionId: created.conversationId, text: '', files: [turnFile(edited), turnFile(second)] })
+    expect(fixture.enqueue).toHaveBeenCalledExactlyOnceWith({ deviceId: fixture.device.device_id, sessionId: created.conversationId, text: links(edited, second) })
   } finally {
     unregister()
   }
@@ -280,7 +282,7 @@ it('a first turn with files: the session is made with none, its files go into it
   await send()
   await until('the same session gets its first turn', () => fixture.created.mock.calls.length === 1)
   expect(fixture.create).toHaveBeenCalledTimes(1)
-  expect(fixture.enqueue).toHaveBeenCalledExactlyOnceWith({ deviceId: fixture.device.device_id, sessionId: created.conversationId, text: '', files: [turnFile(file)] })
+  expect(fixture.enqueue).toHaveBeenCalledExactlyOnceWith({ deviceId: fixture.device.device_id, sessionId: created.conversationId, text: links(file) })
   // onCreated(device, session, firstPrompt, result): the first turn is the one the outbox took.
   expect(fixture.created.mock.calls[0]![2]).toMatchObject({ id: 'first-input', text: '' })
 })
@@ -296,7 +298,7 @@ it('two files, the second did not go into the DM: the retry places only that one
   let failSecond = true
   fixture.place.mockImplementation(async (file: File) => {
     if (file === second && failSecond) { failSecond = false; throw new Error('Upload disconnected') }
-    return turnFile(file)
+    return folderFile(file)
   })
   await chooseBoth(first, second); await send()
   await until('failure and both files restored', () => !!host?.querySelector('[role="alert"]')
@@ -307,7 +309,7 @@ it('two files, the second did not go into the DM: the retry places only that one
   await until('the same session gets its first turn', () => fixture.created.mock.calls.length === 1)
   expect(fixture.create).toHaveBeenCalledTimes(1)
   expect(fixture.place.mock.calls.map(([file]) => file)).toEqual([first, second, second])
-  expect(fixture.enqueue).toHaveBeenCalledExactlyOnceWith({ deviceId: fixture.device.device_id, sessionId: created.conversationId, text: '', files: [turnFile(first), turnFile(second)] })
+  expect(fixture.enqueue).toHaveBeenCalledExactlyOnceWith({ deviceId: fixture.device.device_id, sessionId: created.conversationId, text: links(first, second) })
 })
 it('two files that both went into the DM are not placed again when the turn is resent', async () => {
   await mount('dark')
@@ -321,7 +323,7 @@ it('two files that both went into the DM are not placed again when the turn is r
   await until('the same session gets its first turn', () => fixture.created.mock.calls.length === 1)
   expect(fixture.create).toHaveBeenCalledTimes(1)
   expect(fixture.place.mock.calls.map(([file]) => file)).toEqual([first, second])
-  const turn = { deviceId: fixture.device.device_id, sessionId: created.conversationId, text: '', files: [turnFile(first), turnFile(second)] }
+  const turn = { deviceId: fixture.device.device_id, sessionId: created.conversationId, text: links(first, second) }
   expect(fixture.enqueue.mock.calls).toEqual([[turn], [turn]])
 })
 
@@ -397,7 +399,7 @@ it('keeps a late A failure out of logs and B draft, then retries only the origin
     await send()
     await until('only original A session gets its first turn', () => fixture.created.mock.calls.length === 1)
     expect(fixture.create).toHaveBeenCalledTimes(1)
-    expect(fixture.enqueue).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ sessionId: created.conversationId, files: [turnFile(fileA)] }))
+    expect(fixture.enqueue).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ sessionId: created.conversationId, text: links(fileA) }))
     expect(fixture.place).toHaveBeenCalledTimes(2)
     for (const [placed] of fixture.place.mock.calls) expect(placed).toBe(fileA)
     expect(composerDrafts.forKey(mobileCreationDraftKey(ownerB)).pending[0]!.file).toBe(fileB)

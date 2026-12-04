@@ -1,8 +1,8 @@
 export default {
   "firstInstallImport": {
-    "remoteDescription": "从 {{machine}} 导入记忆、项目规则和工作习惯",
+    "remoteDescription": "从 {{machine}} 导入记忆、规则和工作习惯",
     "title": "导入已有数据",
-    "description": "导入你的记忆、项目规则、工作习惯和模型配置",
+    "description": "导入你的记忆、规则、工作习惯和模型配置",
     "available": "导入这台机器的 {{name}} 配置"
   },
   "usagePopover": {
@@ -128,17 +128,12 @@ export default {
     "sectionsBack": "返回连接器",
     "connectorEditFailed": "无法保存连接器设置，请重试。",
     "manageConnections": "管理连接",
-    "projects": "项目",
-    "readOnly": "只读",
-    "projectNote": "{{project}} 里的{{section}}由各家 Agent 在这个项目里自己读取，不进「{{device}}」的共享列表。",
     "appSkills": "App 带的技能 · 在各自的 App 里管理",
     "librarySkills": "技能 · 这台电脑上所有 agent 都能用",
     "appSkillsFailed": "App 带的技能读取失败",
-    "projectRootFolder": "根目录 · {{path}}",
-    "projectAttachedFolder": "挂上的文件夹 · {{path}}",
-    "searchProject": "搜索 {{project}} 里的{{section}}",
+    "folderGroup": "文件夹 {{name}}",
+    "folderReaders": "由{{names}}读取",
     "projectReaders": "{{names}} 读取 · {{root}}",
-    "projectMcpReaders": "{{names}} 读取 · {{target}}",
     "addSkill": "添加技能",
     "addSkillFailed": "这个文件夹里没有可用的 SKILL.md（需要 name 和 description）。",
     "searchSkills": "搜索技能",
@@ -417,13 +412,13 @@ export default {
     },
   },
   "agentWatch": {
-    "title": "机器与项目",
+    "title": "机器与文件夹",
     "backgroundWatch": "咕咕正在监控 {{count}} 台机器",
     "projects": {
-      "title": "项目",
-      "loading": "正在读取项目…",
-      "empty": "暂无项目",
-      "noMachines": "此账号下暂无机器。在电脑上安装咕咕并登录同一账号后，其中的项目将显示在此处。"
+      "title": "文件夹",
+      "loading": "正在读取文件夹…",
+      "empty": "暂无文件夹",
+      "noMachines": "此账号下暂无机器。在电脑上安装咕咕并登录同一账号后，其中的文件夹将显示在此处。"
     },
     "machines": {
       "subtitle": "查看在其他机器上运行的 agent",
@@ -534,7 +529,7 @@ export default {
       "pickMachine": "选择机器",
       "welcome": "在 {{machine}} 上新建 Agent",
       "placeholder": "输入任务内容",
-      "project": "项目",
+      "project": "文件夹",
       "harness": "Harness",
       "model": "模型",
       "permission": {
@@ -570,7 +565,7 @@ export default {
         "unwatchable": "手机端暂不支持读取此 harness 的记录"
       },
       "blocked": {
-        "loading": "正在读取此机器上的项目…",
+        "loading": "正在读取此机器上的文件夹…",
         "no_usable_harness": "此机器上没有可用的 harness。",
         "pick_harness": "请先选择可用的 harness。"
       },
@@ -584,12 +579,12 @@ export default {
         "agent-not-found": "该设备上没有此 agent，请选择其他 agent。",
         "model-unavailable": "所选模型在该设备上不可用，请选择其他模型。",
         "option-rejected": "该设备上的 agent 不支持某项设置，请修改后重试。",
-        "folder-unavailable": "无法在该设备上打开项目文件夹。请确认文件夹存在，或选择其他项目。",
+        "folder-unavailable": "无法在该设备上打开文件夹。请确认文件夹存在，或选择其他文件夹。",
         "attachment-missing": "部分附件未传送到该设备，请重新添加后发送。",
         "machine-unreachable": "该设备无响应，请确认设备在线后重试。",
         "start-failed": "Agent 启动失败，请重试。"
       },
-      "optionsFailed": "无法读取此机器上的项目"
+      "optionsFailed": "无法读取此机器上的文件夹"
     },
     "composer": {
         "sendFailed": "消息发送失败",
@@ -786,7 +781,7 @@ export default {
       "notificationsChatAria": "开启聊天消息通知",
       "notificationsChatDescription": "私聊的新消息，和群里叫到你的消息",
       "notificationsEmpty": { "title": "暂无通知", "hint": "Agent 等你确认或出错时会显示在这里。" },
-      "notificationsScope": "此处仅设置咕咕消息的通知。项目中 Agent 的通知请在「项目」页设置。",
+      "notificationsScope": "此处仅设置咕咕消息的通知。Agent 的通知请在「Agent」页设置。",
       "notificationsBlocked": "系统已阻止咕咕的通知。",
       "notificationsBlockedAction": "在「本机控制」中开启",
       "notificationsSound": "提示音",
@@ -866,7 +861,7 @@ export default {
       "passwords": "密码",
       "permissions": "本机控制",
       "prompts": "提示词",
-      "sessions": "项目",
+      "sessions": "Agent",
       "team": "团队",
       "subscriptions": "订阅",
       "usage": "用量"
@@ -965,7 +960,7 @@ export default {
       "microphonePurpose": "语音输入和录制语音",
       "cameraPurpose": "用于扫码添加好友、加入群聊",
       "fileAccess": "文件与文件夹访问",
-      "fileAccessPurpose": "用于打开电脑上的项目目录",
+      "fileAccessPurpose": "用于打开电脑上的文件夹",
       "on": "已开启",
       "off": "未开启",
       "offPrompt": "未开启，点击开启",
@@ -1027,7 +1022,7 @@ export default {
       "createInProgress": "Agent 正在创建。请重新打开创建页查看进度。",
       "localAgentOnly": "聊天页只能创建本机 Agent",
       "retryDeviceChanged": "重试 Agent 创建时无法更换设备。",
-      "taskBridgeUnavailable": "当前环境无法打开项目页"
+      "taskBridgeUnavailable": "当前环境无法打开 Agent 页"
     },
     "features": "功能",
     "feedback": "问题反馈",
@@ -1067,13 +1062,13 @@ export default {
       "hostNotConnected": "会话页宿主未连接",
       "hostConnectionLost": "会话页宿主连接已断开，正在重连。",
       "hostUnreachable": "无法连接会话页宿主。请确认宿主已启动，然后重新加载。",
-      "hostDisconnectedDescription": "浏览器中的项目页需要本机的会话页宿主。请确认已通过 pnpm dev:web 启动宿主，或打开宿主启动日志中的地址。",
+      "hostDisconnectedDescription": "浏览器中的 Agent 页需要本机的会话页宿主。请确认已通过 pnpm dev:web 启动宿主，或打开宿主启动日志中的地址。",
       "errorDescription": "重新加载不会影响已保存的 Agent。",
-      "errorTitle": "项目页启动失败",
-      "loading": "项目页加载中",
+      "errorTitle": "Agent 页启动失败",
+      "loading": "Agent 页加载中",
       "reload": "重新加载"
     },
-    "tasks": "项目",
+    "tasks": "Agent",
     "sessionView": "Agent",
     "apps": "市场",
     "appDockFailed": "无法修改左栏",
@@ -1092,7 +1087,7 @@ export default {
       "unreachable": "无法打开系统设置。请在系统「设置 → 应用 → 咕咕 → 权限」中开启相机。"
     },
     "toast": {
-      "agentCreateTimeout": "Agent 已创建，但未能及时启动。请从项目区打开后重试。",
+      "agentCreateTimeout": "Agent 已创建，但未能及时启动。请从 Agent 页打开后重试。",
       "openChatFailed": "无法打开会话，请检查网络后重试",
       "qrUnrecognized": "无法识别的二维码",
       "scanCameraPermissionDenied": "相机权限被拒绝",

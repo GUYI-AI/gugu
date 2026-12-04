@@ -1,4 +1,4 @@
-import { uuidPrefixRange } from '../idPrefix'
+import { uuidPrefixRange } from '../idPrefix.ts'
 export { guguLinkScheme, tierSuffix } from './linkScheme.mjs'
 
 export type LinkPlace = { chat: string } | { session: string }

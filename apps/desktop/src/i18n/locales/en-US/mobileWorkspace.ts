@@ -1,12 +1,12 @@
 export default {
   thisPhone: 'This phone',
-  groupJoinFailed: 'Agent created, but cannot join the group right now. Continue in Projects',
+  groupJoinFailed: 'Agent created, but cannot join the group right now. Continue in the Agents list',
   groupJoinDenied: 'Agent created, but it could not join the group',
   groupJoinPending: 'Agent created. Waiting for an administrator to approve the group request',
   closeSheet: 'Close panel',
   directory: {
-    deviceChanged: 'The account or device connection has changed. Reopen the project list.',
-    hostChanged: 'The account or phone agent host has changed. Reopen the project list.',
+    deviceChanged: 'The account or device connection has changed. Reopen the list.',
+    hostChanged: 'The account or phone agent host has changed. Reopen the list.',
   },
   setup: {
     missingIdentity: 'Phone setup is missing the account or installation ID.',
@@ -30,7 +30,7 @@ export default {
       batteryOptimization: 'Keep agents running after you switch away',
       camera: 'Scan codes to add contacts and join groups',
       microphone: 'Send voice messages',
-      fileAccess: 'Open the project folders you choose',
+      fileAccess: 'Open the folders you choose',
     },
     rows: {
       calendar: { title: 'Calendar', purpose: 'Read and manage events' },

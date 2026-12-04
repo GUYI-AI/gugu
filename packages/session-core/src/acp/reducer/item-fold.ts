@@ -801,7 +801,6 @@ function foldNewMessage(
     role: event.role,
     text: '',
     ...(event.attachments?.length ? { attachments: event.attachments } : {}),
-    ...(event.files?.length ? { files: event.files } : {}),
     ...(event.annotations?.length ? { annotations: event.annotations } : {}),
     ...(event.revertAnchor ? { revertAnchor: event.revertAnchor } : {}),
     ...(event.revertFiles ? { revertFiles: true as const } : {}),
@@ -1054,7 +1053,6 @@ function updateStreamedMessage(
         ...message,
         ...(event.revertAnchor ? { revertAnchor: event.revertAnchor } : {}),
         ...(event.revertFiles ? { revertFiles: true as const } : {}),
-        ...(event.files ? { files: event.files } : {}),
         ...(event.annotations ? { annotations: event.annotations } : {}),
         ...(event.attachments && (event.attachments.length || event.attachmentsMode === 'replace')
           ? { attachments: event.attachmentsMode === 'replace' ? event.attachments : [...(message.attachments ?? []), ...event.attachments] }

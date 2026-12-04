@@ -2110,10 +2110,11 @@ test('the conversation queue reserves edits across entry points and resumes the 
   } finally { releaseFirst(); await fx.close() }
 })
 
-test('sends each file\'s lines after the words, without blocking later text, and persists the public input projection beyond jobs', async () => {
+test('a file sent with a turn is a link line in its words; a legacy client\'s file lines still follow the words', async () => {
   const prompts = [];
-  const ref = { itemId: randomUUID(), name: 'brief.txt', mimeType: 'text/plain', sizeBytes: 3 };
-  const promptText = `[附件] brief.txt (text/plain)\n[Not on this computer. To read or change it: download_file {file: "gugu-file://${ref.itemId}"}]`;
+  const itemId = randomUUID();
+  const linked = `original caption\n\n[brief.txt](gugu-file://${itemId})`;
+  const legacyLines = `[附件] brief.txt (text/plain)\n[Not on this computer. To read or change it: download_file {file: "gugu-file://${itemId}"}]`;
   const fx = await fixture(async (command, hooks) => {
     prompts.push(command.prompt);
     await recordTurn(command, hooks, 'read it');
@@ -2122,26 +2123,14 @@ test('sends each file\'s lines after the words, without blocking later text, and
   try {
     const created = await fx.host.invoke('sessionTimeline.sessionCreate', [{ harness: 'pi', prompt: 'initial plain input' }], randomUUID());
     await until(() => prompts.length === 1 && fx.host.state().sessions[0]?.lastJobStatus === 'done', fx.events);
-    let journal = JSON.parse(await readFile(join(fx.root, 'hosts', ownerId, 'host.json'), 'utf8'));
-    assert.equal(Object.values(journal.agents)[0].fileInputs, undefined);
-    await fx.host.invoke('sessionTimeline.sessionSend', [{ conversationId: created.conversationId, text: 'original caption', files: [{ ...ref, promptText }], clientRequestId: randomUUID() }], randomUUID());
+    await fx.host.invoke('sessionTimeline.sessionSend', [{ conversationId: created.conversationId, text: linked, clientRequestId: randomUUID() }], randomUUID());
     await until(() => prompts.length === 2 && fx.host.state().sessions[0]?.lastJobStatus === 'done', fx.events);
-    assert.equal(prompts[1], `original caption\n\n${promptText}`);
-    await fx.host.invoke('sessionTimeline.sessionSend', [{ conversationId: created.conversationId, text: 'following text', clientRequestId: randomUUID() }], randomUUID());
+    assert.equal(prompts[1], linked);
+    await fx.host.invoke('sessionTimeline.sessionSend', [{ conversationId: created.conversationId, text: 'old caption', files: [{ itemId, name: 'brief.txt', promptText: legacyLines }], clientRequestId: randomUUID() }], randomUUID());
     await until(() => prompts.length === 3 && fx.host.state().sessions[0]?.lastJobStatus === 'done', fx.events);
-    assert.equal(prompts[2], 'following text');
-    await fx.host.close();
-    const reopened = await openPhoneAgentStore(fx.root, ownerId), agent = Object.values(reopened.state.agents)[0];
-    assert.equal(Object.keys(agent.fileInputs).length, 1);
-    reopened.state.jobs = {}; await reopened.save();
-    const timeline = createPhoneTimelineRuntime({ root: fx.root, store: reopened, authorize: async () => {} });
-    try {
-      const snapshot = await timeline.snapshot(agent, {});
-      const item = snapshot.turns.flatMap(turn => turn.items).find(item => item.kind === 'message' && item.role === 'user' && item.files?.length);
-      assert.equal(item.text, 'original caption');
-      assert.deepEqual(item.files, [ref]);
-      assert.doesNotMatch(JSON.stringify(item), /not saved|promptText/);
-    } finally { await timeline.close(); }
+    assert.equal(prompts[2], `old caption\n\n${legacyLines}`);
+    const journal = JSON.parse(await readFile(join(fx.root, 'hosts', ownerId, 'host.json'), 'utf8'));
+    assert.equal(Object.values(journal.agents)[0].fileInputs, undefined);
   } finally { await fx.close(); }
 });
 

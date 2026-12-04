@@ -27,8 +27,6 @@ export function sessionInputWaitingReason(failure: SessionInputFailure): string 
 
 function senderFields(input: SessionInput) {
   return { id: input.id, text: input.text, sentAt: input.createdAt, baselineMessageIds: input.baseline, afterTurnId: input.afterTurnId,
-    // The row draws folder files as the echo will, with the same id and box.
-    ...(input.files?.length ? { files: input.files } : {}),
     ...(input.annotations?.length ? { annotations: input.annotations } : {}) }
 }
 
