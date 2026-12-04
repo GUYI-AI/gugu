@@ -203,6 +203,11 @@ export const electronPlatform: AppPlatform = {
     }
     await writeBrowserClipboardText(value)
   },
+  async writeClipboardImage(png) {
+    const api = electronApi()
+    if (!api?.writeClipboardImage) throw unavailable('Image clipboard')
+    await api.writeClipboardImage(new Uint8Array(await png.arrayBuffer()))
+  },
   setBadge(count) {
     electronApi()?.setBadge(count)
   },
