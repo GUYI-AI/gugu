@@ -1,4 +1,4 @@
-import { useState, useSyncExternalStore, type ReactNode } from 'react'
+import { useState, useSyncExternalStore } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { GroupAgentItem } from '@gugu/core/shared/types/chat'
 import { cn } from '@/lib/cn'
@@ -69,8 +69,8 @@ export function GroupFoldersPage({ chatId, mounts, agents, ownerId, readOnly, on
       {empty && (
         // Spaced by the column's gap and the glyph's and button's own margins: a margin on a <p> here is zeroed by the
         // chat transcript's unlayered element reset once that loads.
-        <div className="flex flex-col items-center gap-1.5 px-3 py-9 text-center" data-testid="group-folders-empty">
-          <Folder size={28} aria-hidden className="mb-1.5 text-[var(--faint-fg)]" />
+        <div className="flex flex-col items-center gap-1 px-3 py-9 text-center" data-testid="group-folders-empty">
+          <Folder size={28} aria-hidden className="mb-2 text-[var(--faint-fg)]" />
           <p className="text-[length:var(--font-body)] font-medium">{t('group.folders.empty')}</p>
           <p className="text-[length:var(--font-caption)] leading-[var(--lh-caption)] text-[var(--muted-fg)]">{t('group.folders.emptyHint')}</p>
           {addMenu(true)}
@@ -93,10 +93,10 @@ export function GroupFoldersPage({ chatId, mounts, agents, ownerId, readOnly, on
               <FolderRow key={JSON.stringify([mount.deviceId, mount.path])} mount={mount}
                 path={group.local ? folderPath(mount.path, home) : mount.path}
                 agentCount={count ? t('group.folders.agentCount', { count }) : t('group.folders.noAgents')}
-                offline={!group.online}
-                action={readOnly ? null : <RemoveFolderMenu name={folderName(mount.path)} busy={busy} onRemove={() => void updateMount(
+                offline={!group.online} busy={busy}
+                onRemove={readOnly ? undefined : () => void updateMount(
                   () => unmountFolder({ deviceId: mount.deviceId, chatId, path: mount.path }),
-                )} />}
+                )}
               />
             )
           })}
@@ -106,17 +106,21 @@ export function GroupFoldersPage({ chatId, mounts, agents, ownerId, readOnly, on
   )
 }
 
-function FolderRow({ mount, path, agentCount, offline, action }: {
+function FolderRow({ mount, path, agentCount, offline, busy, onRemove }: {
   mount: GroupMount
   path: string
   agentCount: string
   offline: boolean
-  action: ReactNode
+  busy: boolean
+  onRemove?: () => void
 }) {
+  // The text makes room for ⋯ while the row is hovered or focused, and while its menu is open (the pointer is then in
+  // the menu, off the row). The open state is the row's own: a `:has()` off the styled element widens invalidation.
+  const [menuOpen, setMenuOpen] = useState(false)
   return (
-    <div data-testid="group-folder-row" className="group/folder relative -me-2 flex min-h-11 items-center rounded-[var(--radius-control)] ps-6 pe-2 hover:bg-[var(--hover)]">
+    <div data-testid="group-folder-row" data-menu-open={menuOpen || undefined} className="group/folder relative -me-2 flex min-h-11 items-center rounded-[var(--radius-control)] ps-6 pe-2 hover:bg-[var(--hover)]">
       <div className={cn('flex min-w-0 flex-1 items-center gap-2', offline && 'opacity-60',
-        action && 'group-hover/folder:pe-9 group-focus-within/folder:pe-9 group-has-[[data-popup-open]]/folder:pe-9')}>
+        onRemove && 'group-hover/folder:pe-9 group-focus-within/folder:pe-9 group-data-[menu-open]/folder:pe-9')}>
         <Folder size={16} aria-hidden className="shrink-0 text-[var(--muted-fg)]" />
         <div className="flex min-w-0 flex-1 flex-col">
           <span className="truncate text-[length:var(--font-body)] leading-5" title={folderName(mount.path)}>{folderName(mount.path)}</span>
@@ -124,7 +128,7 @@ function FolderRow({ mount, path, agentCount, offline, action }: {
         </div>
         <span className="shrink-0 text-[length:var(--font-caption)] text-[var(--muted-fg)]">{agentCount}</span>
       </div>
-      {action}
+      {onRemove && <RemoveFolderMenu name={folderName(mount.path)} busy={busy} onRemove={onRemove} onOpenChange={setMenuOpen} />}
     </div>
   )
 }
@@ -169,10 +173,10 @@ function AddFolderMenu({ localId, busy, centered, onPick }: {
   )
 }
 
-function RemoveFolderMenu({ name, busy, onRemove }: { name: string; busy: boolean; onRemove: () => void }) {
+function RemoveFolderMenu({ name, busy, onRemove, onOpenChange }: { name: string; busy: boolean; onRemove: () => void; onOpenChange: (open: boolean) => void }) {
   const { t } = useTranslation('messaging')
   return (
-    <DropdownMenu.Root>
+    <DropdownMenu.Root onOpenChange={open => onOpenChange(open)}>
       <DropdownMenu.Trigger data-testid="group-folder-more"
         render={<IconButton size="sm" aria-label={t('group.folders.more', { name })} disabled={busy}
           className="pointer-events-none absolute end-1 top-1/2 -translate-y-1/2 opacity-0 group-hover/folder:pointer-events-auto group-hover/folder:opacity-100 group-focus-within/folder:opacity-100 data-popup-open:opacity-100"><MoreHorizontal /></IconButton>} />

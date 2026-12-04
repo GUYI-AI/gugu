@@ -529,13 +529,14 @@ describe('Devices and folders in group settings', () => {
     const more = q('[data-testid="group-folder-more"]')
     await click(more)
     expect(more?.hasAttribute('data-popup-open')).toBe(true)
-    expect(q('[data-testid="group-folder-row"]')?.firstElementChild?.className).toContain('group-has-[[data-popup-open]]/folder:pe-9')
+    const row = q('[data-testid="group-folder-row"]')
+    expect([row?.hasAttribute('data-menu-open'), row?.firstElementChild?.className]).toEqual([true, expect.stringContaining('group-data-[menu-open]/folder:pe-9')])
     await click(q('[role="menuitem"]'))
     const glyph = q('[data-testid="group-folders-empty"] svg')
     expect([glyph?.getAttribute('width'), glyph?.getAttribute('class')]).toEqual(['28', expect.stringContaining('text-[var(--faint-fg)]')])
     expect(q('[data-testid="group-folder-add"] svg')?.getAttribute('width')).toBe('14')
-    // Hint to button 6 + 12 = 18px, on the column's gap and the button: a <p>'s margin is reset away (see the page).
-    expect(q('[data-testid="group-folders-empty"]')?.className).toContain('gap-1.5')
+    // Hint to button 4 + 12 = 16px, on the column's gap and the button: a <p>'s margin is reset away (see the page).
+    expect(q('[data-testid="group-folders-empty"]')?.className.split(' ')).toContain('gap-1')
     expect(q('[data-testid="group-folder-add"]')?.className).toContain('mt-3')
     expect([...document.querySelectorAll('[data-testid="group-folders-empty"] p')].map(p => p.className).join(' ')).not.toMatch(/\bm[tb]-/)
   })
