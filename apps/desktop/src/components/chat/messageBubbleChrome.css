@@ -111,5 +111,6 @@
 [data-chat-dock-reads] { --gg-chat-dock-h: var(--chat-dock-h); }
 @container gg-chat-list (width < 480px) {
   [data-message-bubble-column][data-actions] { --gg-msg-actions-bar: var(--control-h-sm); }
-  .gg-msg-actions > :not(:last-child) { display: none; }
+  /* 按 data-action 认,不按位置:菜单打开时 Base UI 会在触发钮后面插元素,:last-child 就不再是 ⋯。 */
+  .gg-msg-actions > [data-action]:not([data-action="more"]) { display: none; }
 }

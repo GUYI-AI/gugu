@@ -48,23 +48,24 @@ function MessageActionBar({ react, more, onReply }: MessageActions) {
   const bar = useRef<HTMLDivElement>(null)
   // A narrow chat (messageBubbleChrome.css) hides 🙂 and ↩; what is on screen decides what ⋯ opens.
   const [narrow, setNarrow] = useState(false)
-  const button = (title: string, Icon: typeof Smile, onClick?: () => void) => (
-    <IconButton size="sm" aria-label={title} title={title} onClick={(event) => { event.stopPropagation(); onClick?.() }}>
+  const button = (action: 'react' | 'reply' | 'more', title: string, Icon: typeof Smile, onClick?: () => void) => (
+    <IconButton size="sm" data-action={action} aria-label={title} title={title} onClick={(event) => { event.stopPropagation(); onClick?.() }}>
       <span className="pointer-events-none flex size-5 items-center justify-center"><Icon size={16} /></span>
     </IconButton>
   )
   return (
     <div ref={bar} className="gg-msg-actions" data-testid="message-hover-actions">
       <Popover.Root open={react.open} onOpenChange={react.onOpenChange} modal={false}>
-        <Popover.Trigger render={button(t('message.actions.react'), Smile)} />
+        <Popover.Trigger render={button('react', t('message.actions.react'), Smile)} />
         {react.content}
       </Popover.Root>
-      {button(t('message.actions.reply'), Reply, onReply)}
+      {button('reply', t('message.actions.reply'), Reply, onReply)}
       <DropdownMenu.Root open={more.open} modal={false} onOpenChange={(open) => {
-        if (open && bar.current?.firstElementChild) setNarrow(getComputedStyle(bar.current.firstElementChild).display === 'none')
+        const react = bar.current?.querySelector('[data-action="react"]')
+        if (open && react) setNarrow(getComputedStyle(react).display === 'none')
         more.onOpenChange(open)
       }}>
-        <DropdownMenu.Trigger render={button(t('message.actions.more'), Ellipsis)} />
+        <DropdownMenu.Trigger render={button('more', t('message.actions.more'), Ellipsis)} />
         {more.content(narrow)}
       </DropdownMenu.Root>
     </div>

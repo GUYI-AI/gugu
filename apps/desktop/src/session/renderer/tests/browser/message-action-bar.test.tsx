@@ -82,9 +82,14 @@ it('collapses to a single ⋯ in a narrow chat, whose menu carries the emoji row
   const buttons = visibleButtons(bar);
   expect(buttons).toHaveLength(1);
   expect(bar.getBoundingClientRect().left).toBeGreaterThanOrEqual(bubble.getBoundingClientRect().right);
-  await userEvent.click(buttons[0]);
+  const more = buttons[0]!;
+  const anchor = more.getBoundingClientRect();
+  await userEvent.click(more);
   await until('the menu opens', () => !!document.querySelector('[data-testid="message-action-menu"]'));
   await until('its emoji row loads', () => !!document.querySelector('[data-testid="message-action-menu"] [role="group"]'));
+  expect(getComputedStyle(more).display, 'an open menu keeps ⋯ on screen').not.toBe('none');
+  const menu = document.querySelector('[data-testid="message-action-menu"]')!.getBoundingClientRect();
+  expect(Math.min(Math.abs(menu.top - anchor.bottom), Math.abs(menu.bottom - anchor.top)), 'the menu opens at ⋯').toBeLessThan(16);
   expect(document.querySelector('[data-testid="message-action-reply"]')).not.toBeNull();
 });
 
