@@ -15,44 +15,53 @@ function random(seed: number): () => number {
 const KINDS = ['execute', 'read', 'read', 'search', 'delete', 'agent', null] as const;
 const STATUSES = ['pending', 'in_progress', 'completed', 'failed', null] as const;
 
+type Pick = <T>(values: readonly T[]) => T;
+
+function rowEvent(next: () => number, pick: Pick, messages: string[], i: number): FoldEvent {
+  if (next() < 0.67) {
+    const id = messages.length && next() < 0.4 ? pick(messages) : `m${i}`;
+    if (!messages.includes(id)) messages.push(id);
+    return { kind: 'message', role: next() < 0.9 ? 'assistant' : 'user', messageId: id, text: `text ${i}` };
+  }
+  return { kind: 'thinking', messageId: next() < 0.5 ? `t${i}` : `t${i - 1}`, text: `thought ${i}` };
+}
+
+function toolCall(next: () => number, pick: Pick, tools: string[], i: number): FoldEvent {
+  // Parents name an earlier tool, a tool that has not arrived yet, or nothing.
+  const later = next() < 0.6 && tools.length ? pick(tools) : `c${i + 3}`;
+  const parent = next() < 0.25 ? later : null;
+  const id = next() < 0.1 && tools.length ? pick(tools) : `c${i}`;
+  if (!tools.includes(id)) tools.push(id);
+  const toolKind = pick(KINDS);
+  const located = toolKind === 'read' || toolKind === 'delete';
+  // A declared deletion with a path is a patch: a kind the rebuild may reclassify.
+  return {
+    kind: 'tool_call', toolCallId: id, title: toolKind === 'read' ? `Read f${i}` : `tool ${i}`, toolKind,
+    status: pick(STATUSES), parentToolCallId: parent, locations: located ? [{ path: `f${i}` }] : [],
+  } as FoldEvent;
+}
+
+function toolUpdate(next: () => number, pick: Pick, tools: string[], i: number): FoldEvent {
+  const roll = next();
+  return {
+    kind: 'tool_update', toolCallId: pick(tools), status: pick(STATUSES),
+    ...(roll < 0.5 ? { outputText: `out ${i}` } : {}),
+    ...(roll > 0.9 ? { toolKind: pick(KINDS) } : {}),
+    ...(roll > 0.95 ? { parentToolCallId: pick(tools) } : {}),
+  } as FoldEvent;
+}
+
 function events(seed: number, count: number): FoldEvent[] {
   const next = random(seed);
-  const pick = <T,>(values: readonly T[]): T => values[Math.floor(next() * values.length)]!;
+  const pick: Pick = values => values[Math.floor(next() * values.length)]!;
   const tools: string[] = [];
   const messages: string[] = [];
-  const out: FoldEvent[] = [];
-  for (let i = 0; i < count; i++) {
+  return Array.from({ length: count }, (_, i) => {
     const roll = next();
-    if (roll < 0.2) {
-      const id = messages.length && next() < 0.4 ? pick(messages) : `m${i}`;
-      if (!messages.includes(id)) messages.push(id);
-      out.push({ kind: 'message', role: next() < 0.9 ? 'assistant' : 'user', messageId: id, text: `text ${i}` });
-    } else if (roll < 0.3) {
-      out.push({ kind: 'thinking', messageId: next() < 0.5 ? `t${i}` : `t${i - 1}`, text: `thought ${i}` });
-    } else if (roll < 0.6 || !tools.length) {
-      // Parents name an earlier tool, a tool that has not arrived yet, or nothing.
-      const parent = next() < 0.25 ? (next() < 0.6 && tools.length ? pick(tools) : `c${i + 3}`) : null;
-      const id = next() < 0.1 && tools.length ? pick(tools) : `c${i}`;
-      if (!tools.includes(id)) tools.push(id);
-      const toolKind = pick(KINDS);
-      out.push({
-        kind: 'tool_call', toolCallId: id, title: toolKind === 'read' ? `Read f${i}` : `tool ${i}`, toolKind,
-        // A declared deletion with a path is a patch: a kind the rebuild may reclassify.
-        status: pick(STATUSES), parentToolCallId: parent,
-        locations: toolKind === 'read' || toolKind === 'delete' ? [{ path: `f${i}` }] : [],
-      } as FoldEvent);
-    } else {
-      const id = pick(tools);
-      const roll2 = next();
-      out.push({
-        kind: 'tool_update', toolCallId: id, status: pick(STATUSES),
-        ...(roll2 < 0.5 ? { outputText: `out ${i}` } : {}),
-        ...(roll2 > 0.9 ? { toolKind: pick(KINDS) } : {}),
-        ...(roll2 > 0.95 ? { parentToolCallId: tools.length ? pick(tools) : null } : {}),
-      } as FoldEvent);
-    }
-  }
-  return out;
+    if (roll < 0.3) return rowEvent(next, pick, messages, i);
+    if (roll < 0.6 || !tools.length) return toolCall(next, pick, tools, i);
+    return toolUpdate(next, pick, tools, i);
+  });
 }
 
 describe('foldItem in place', () => {

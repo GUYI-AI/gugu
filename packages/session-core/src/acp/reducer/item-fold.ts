@@ -719,33 +719,61 @@ function foldInPlace(
   stampAt: number | undefined,
   toolStamp: number | undefined,
 ): TranscriptItem[] | null {
-  if (event.kind === 'message' || event.kind === 'thinking') {
-    // An existing row was a streamed fragment (`updateStreamedItem`); a new one always lands last, at the top level.
-    const scan = treeScan(items, null);
-    if (scan.rebuild) return null;
-    const row = event.kind === 'message'
-      ? newMessage(event, turnId, scan.maxSeq + 1, stampAt)
-      : newThinking(event, turnId, scan.maxSeq + 1, at);
-    return [...finalizeOpenThinking(items, at), row];
-  }
-  if (event.kind !== 'tool_call' && event.kind !== 'tool_update') return null;
-  const scan = treeScan(items, event.toolCallId);
+  if (event.kind === 'message' || event.kind === 'thinking') return appendRowInPlace(items, event, turnId, at, stampAt);
+  if (event.kind === 'tool_call' || event.kind === 'tool_update') return foldToolInPlace(items, event, turnId, at, toolStamp);
+  return null;
+}
+
+/** An existing row was a streamed fragment (`updateStreamedItem`); a new one always lands last, at the top level. */
+function appendRowInPlace(
+  items: TranscriptItem[],
+  event: Extract<FoldEvent, { kind: 'message' | 'thinking' }>,
+  turnId: string,
+  at: number,
+  stampAt: number | undefined,
+): TranscriptItem[] | null {
+  const scan = treeScan(items, null);
   if (scan.rebuild) return null;
+  const row = event.kind === 'message'
+    ? newMessage(event, turnId, scan.maxSeq + 1, stampAt)
+    : newThinking(event, turnId, scan.maxSeq + 1, at);
+  return [...finalizeOpenThinking(items, at), row];
+}
+
+function foldToolInPlace(
+  items: TranscriptItem[],
+  event: Extract<NormalizedEvent, { kind: 'tool_call' | 'tool_update' }>,
+  turnId: string,
+  at: number,
+  toolStamp: number | undefined,
+): TranscriptItem[] | null {
+  const scan = treeScan(items, event.toolCallId);
   const toolId = makeToolId(turnId, event.toolCallId);
-  if (scan.hits.length > 1 || (scan.hits.length === 1 && scan.hits[0].node.id !== toolId)) return null;
+  if (scan.rebuild || scan.hits.length > 1 || (scan.hits.length === 1 && scan.hits[0].node.id !== toolId)) return null;
   const hit = scan.hits[0];
   const previous = hit ? stripChildren(hit.node) : undefined;
   const { next } = nextToolEntity(previous, event, toolId, previous ? previous.seq : scan.maxSeq + 1, at);
   const top = finalizeOpenThinking(items, at);
   if (!hit) {
     if (scan.orphan || next.parentToolCallId !== undefined || next.kind === 'read-tool-call') return null;
-    return [...(top === items ? [...items] : top), toolStamp === undefined ? next : stampTool(next, undefined, toolStamp)];
+    return [...top, toolStamp === undefined ? next : stampTool(next, undefined, toolStamp)];
   }
+  return updateToolInPlace(items, top, hit, next, toolStamp);
+}
+
+/** The tool at `hit` replaced by `next`, when it keeps its kind and parent, so nothing around it moves. */
+function updateToolInPlace(
+  items: TranscriptItem[],
+  top: TranscriptItem[],
+  hit: TreeScan['hits'][number],
+  next: ToolCallItem,
+  toolStamp: number | undefined,
+): TranscriptItem[] | null {
   if (next.kind !== hit.node.kind || next.parentToolCallId !== hit.node.parentToolCallId) return null;
   const attached = hit.node.children?.length ? { ...next, children: hit.node.children } as ToolCallItem : next;
   // The clock reaches the top level and read groups there, never a tool's own children (`rebuildFoldItem`).
   const clocked = hit.path.length === 1 || (hit.path.length === 2 && isToolGroup(items[hit.path[0]]));
-  const node = toolStamp === undefined || !clocked ? attached : stampTool(attached, previous, toolStamp);
+  const node = toolStamp === undefined || !clocked ? attached : stampTool(attached, stripChildren(hit.node), toolStamp);
   return replaceAt(top === items ? [...items] : top, hit.path, node);
 }
 
