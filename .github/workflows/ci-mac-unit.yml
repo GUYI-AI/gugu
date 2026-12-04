@@ -89,6 +89,10 @@ jobs:
       - uses: ./.github/actions/setup-community
       - name: Run all unit tests
         shell: bash
+        # Read the job's own empty home, not the runner account's real Codex and agent configuration.
+        env:
+          HOME: ${{ env.GUGU_HOME }}
+          CODEX_HOME: ${{ env.GUGU_HOME }}
         run: pnpm exec vitest run --project gugu --project session-packages --project session-main --project session-chat-ui
   policy:
     if: ${{ inputs.policy-required == 'true' }}
