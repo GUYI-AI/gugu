@@ -5,7 +5,6 @@ import { page, userEvent } from 'vitest/browser';
 import { until, untilStable } from '../../../../../../../tests/support/awaitCondition';
 import { SessionSettingsContent } from '@renderer/features/settings/components/SettingsPage';
 import { CustomModelsGroup } from '@/components/settings/CustomModelsGroup';
-import { CustomModelDialog } from '@/components/settings/CustomModelDialog';
 
 import { GuguSubscriptionRow } from '@renderer/features/settings/subscriptions/GuguSubscriptionRow';
 import { UiPortalContainerProvider } from '@gugu/session-ui/react/primitives';
@@ -485,46 +484,67 @@ function enableAuthorizationFixture() {
   control.connectionsByProvider.codex = [{ id: 'existing-codex', kind: 'account', name: 'Codex 1', current: true }];
 }
 
-/** The person picks the plan in the dialog and presses Sign in: only that asks the host for a link. */
-async function choosePlanAndSignIn(plan: string) {
-  await userEvent.click(page.getByTestId('custom-model-provider'));
-  await userEvent.click(page.getByRole('option', { name: plan }));
-  await userEvent.click(page.getByTestId('subscription-plan-sign-in'));
-  await expect.element(page.getByTestId('subscription-plan-sign-in')).not.toBeInTheDocument();
+/** The person picks an account's row: that is the sign-in, and only it asks the host for a link. */
+async function signInWith(account: 'codex' | 'claude' | 'antigravity') {
+  await userEvent.click(page.getByTestId(`subscription-plan-${account}`));
+  await expect.element(page.getByTestId(`subscription-plan-${account}`)).not.toBeInTheDocument();
 }
 
-it.each([undefined, 'claude'] as const)('asks for no authorization until Sign in is pressed (initialAccount=%s)', async initialAccount => {
+it('asks for no authorization until a row is picked, and Back returns to the rows', async () => {
   enableAuthorizationFixture();
-  root.render(initialAccount
-    ? <QueryClientProvider client={queryClient}><SessionLocalizationProvider><UiPortalContainerProvider value={layer}>
-      <CustomModelDialog machine={null} group="coding-plan" initialAccount={initialAccount} onClose={() => {}} />
-    </UiPortalContainerProvider></SessionLocalizationProvider></QueryClientProvider>
-    : <ModelsFixture />);
-  if (!initialAccount) {
-    await userEvent.click(page.getByTestId('coding-plan-add'));
-    await expect.element(page.getByTestId('custom-model-provider')).toHaveTextContent('Choose a plan');
-    await expect.element(page.getByTestId('subscription-plan-sign-in')).toBeDisabled();
-    await userEvent.click(page.getByTestId('custom-model-provider'));
-    await userEvent.click(page.getByRole('option', { name: 'Claude subscription' }));
-  }
-  await expect.element(page.getByTestId('custom-model-provider')).toHaveTextContent('Claude subscription');
-  const signIn = page.getByTestId('subscription-plan-sign-in');
-  await expect.element(signIn).toBeVisible();
+  root.render(<ModelsFixture />);
+  await userEvent.click(page.getByTestId('coding-plan-add'));
+  await expect.element(page.getByRole('dialog', { name: 'Sign in', exact: true })).toBeVisible();
   await untilStable('the dialog settles without signing in', () => JSON.stringify([control.created, control.starts.length]));
   expect(control.created).toBeNull();
   expect(control.starts).toEqual([]);
   expect(page.getByTestId('subscription-authorization-url').query()).toBeNull();
-  await userEvent.click(signIn);
+  await signInWith('claude');
   await expect.element(page.getByTestId('subscription-authorization-url')).toHaveTextContent('https://claude.ai/oauth/authorize?fixture=review');
   expect(control.created).toMatchObject({ providerId: 'claude', kind: 'account' });
   expect(control.starts).toHaveLength(1);
-  // Step two names the account where the picker was; Back ends this attempt and returns to choosing, asking for nothing.
+  // Step two names the account where the rows were; Back ends this attempt and returns to the rows, asking for nothing.
   await expect.element(page.getByTestId('subscription-plan-account')).toHaveTextContent('Claude subscription');
   await userEvent.click(page.getByTestId('subscription-plan-back'));
-  await expect.element(page.getByTestId('custom-model-provider')).toHaveTextContent('Claude subscription');
+  await expect.element(page.getByTestId('subscription-plan-claude')).toBeVisible();
   await until('the attempt ended', () => control.endedAttempts.includes('attempt-1'));
   expect(page.getByTestId('subscription-authorization-url').query()).toBeNull();
   expect(control.starts).toHaveLength(1);
+});
+
+// Design review (登录三家直选): the sign-in dialog's three rows over the Models page, and the 「+」 dialog offering the
+// four Coding Plans beside the API providers. Light and dark captures go to design review.
+it.each(['light', 'dark'] as const)('signs in by account rows and adds Coding Plans from 「+」 (%s)', async theme => {
+  enableAuthorizationFixture();
+  await setLocalePreference('zh-CN');
+  await page.viewport(1280, 900);
+  document.documentElement.dataset.theme = theme;
+  host.style.cssText = 'width:1100px;min-height:100vh;padding:32px 24px;background:var(--sidebar)';
+  try {
+    root.render(<div className="gg-pane gg-settings-detail"><div className="gg-settings-page gg-model-page"><ModelsFixture /></div></div>);
+    const section = () => host.querySelector('[data-testid="settings-coding-plans"]');
+    await until('the account section renders', () => !!section());
+    expect(page.getByTestId('coding-plan-add').element().textContent).toBe('登录账号');
+    expect(section()!.textContent).toContain('登录你的 ChatGPT、Claude 或 Gemini 账号。');
+    await userEvent.click(page.getByTestId('coding-plan-add'));
+    await expect.element(page.getByRole('dialog', { name: '登录', exact: true })).toBeVisible();
+    await expect.element(page.getByTestId('subscription-plan-antigravity')).toBeVisible();
+    await new Promise(resolve => setTimeout(resolve, 400)); // the dialog's entry animation
+    await page.screenshot({ path: `../../../../../../../test-results/login-three-rows-${theme}.png` });
+    await userEvent.click(page.getByRole('button', { name: '取消', exact: true }));
+    await expect.element(page.getByTestId('custom-model-dialog')).not.toBeInTheDocument();
+
+    await userEvent.click(page.getByTestId('custom-model-add'));
+    await userEvent.click(page.getByTestId('custom-model-provider'));
+    for (const id of ['zhipu-coding', 'kimi-coding', 'ark-coding', 'zai-coding']) {
+      await until(`${id} is offered`, () => !!document.querySelector(`[role="option"] [data-provider-id="${id}"]`));
+    }
+    document.querySelector('[role="option"] [data-provider-id="zhipu-coding"]')!.scrollIntoView({ block: 'center' });
+    await new Promise(resolve => setTimeout(resolve, 400));
+    await page.screenshot({ path: `../../../../../../../test-results/login-three-coding-plans-${theme}.png` });
+  } finally {
+    delete document.documentElement.dataset.theme;
+  }
 });
 
 function finishFixtureAuthorization() {
@@ -538,10 +558,10 @@ it('adds Claude in the same dialog, verifies the code and renames the saved acco
   await setLocalePreference('zh-CN');
   root.render(<StrictMode><ModelsFixture /></StrictMode>);
   await userEvent.click(page.getByTestId('coding-plan-add'));
-  await choosePlanAndSignIn('Claude 订阅');
+  await signInWith('claude');
   const link = page.getByTestId('subscription-authorization-url');
   await expect.element(link).toHaveTextContent('https://claude.ai/oauth/authorize?fixture=review');
-  // Sign-in stays in the same dialog (the plan picker's popup has closed by now).
+  // Sign-in stays in the same dialog.
   await until('one dialog is open', () => document.querySelectorAll('[role="dialog"]').length === 1);
   expect(control.starts).toHaveLength(1);
   expect(control.externalOpens).toEqual([]);
@@ -571,7 +591,7 @@ it('switches Codex from device to local browser and cancels each previous attemp
   enableAuthorizationFixture();
   root.render(<ModelsFixture />);
   await userEvent.click(page.getByTestId('coding-plan-add'));
-  await choosePlanAndSignIn('ChatGPT subscription');
+  await signInWith('codex');
   await expect.element(page.getByTestId('agent-sign-in-user-code')).toHaveTextContent('TEST-1234');
   await expect.element(page.getByText('Waiting for device sign-in')).toBeVisible();
   expect(control.endedAttempts).toEqual([]);
@@ -600,7 +620,7 @@ it('cancels a draft after closing while the host is still creating it', async ()
   control.createHold = creation.promise;
   root.render(<ModelsFixture />);
   await userEvent.click(page.getByTestId('coding-plan-add'));
-  await choosePlanAndSignIn('Claude subscription');
+  await signInWith('claude');
   await until('the create request reaches the host', () => !!control.created);
   await userEvent.keyboard('{Escape}');
   await expect.element(page.getByTestId('custom-model-dialog')).not.toBeInTheDocument();
@@ -614,7 +634,7 @@ it('cancels and retries in place without listing an unfinished Antigravity conne
   enableAuthorizationFixture();
   root.render(<ModelsFixture />);
   await userEvent.click(page.getByTestId('coding-plan-add'));
-  await choosePlanAndSignIn('Antigravity');
+  await signInWith('antigravity');
   await expect.element(page.getByTestId('subscription-authorization-url')).toHaveTextContent('https://accounts.google.com/o/oauth2/v2/auth?fixture=review');
   expect(control.starts.at(-1)?.program).toBe('antigravity-cli');
   await userEvent.click(page.getByRole('button', { name: 'Did the page show a code? Enter it here.' }));

@@ -35,7 +35,7 @@ import { retryOf, useReplica, valueOf } from '@/lib/replica';
 import { SubscriptionConnections } from '@renderer/features/settings/subscriptions/SubscriptionConnections';
 import { Unknown } from '@/components/ui/Unknown';
 import { AppIcon } from '@renderer/lib/components/app-icon';
-import { Check, ChevronDownIcon, Eye, EyeOff, Sparkles, X } from '@/lib/icons';
+import { Check, ChevronDownIcon, ChevronRightIcon, Eye, EyeOff, Sparkles, X } from '@/lib/icons';
 import { IconButton } from '@/components/ui/IconButton';
 import { SettingsNote } from './SettingsPrimitives';
 import './ModelSettings.css';
@@ -74,10 +74,12 @@ function advancedOf(entry: CustomModelEntry | undefined, routes: readonly Custom
 
 const CUSTOM_PROVIDER = 'custom';
 const defaultEndpoints = (): CustomModelMeta['endpoints'] => [{ protocol: 'openai-chat-completions', baseUrl: '' }];
+/** The accounts a person signs in to, in the order the sign-in dialog offers them: product, maker, and the maker's mark. */
 const ACCOUNT_PRESETS = [
-  { id: 'claude-subscription', agent: 'claude', label: 'customModels.claudeAccount', docs: 'https://claude.ai/upgrade' },
-  { id: 'chatgpt-subscription', agent: 'codex', label: 'customModels.codexAccount', docs: 'https://chatgpt.com/pricing' },
-  { id: 'antigravity-subscription', agent: 'antigravity', label: null, docs: 'https://antigravity.google/docs/plans' },
+  { id: 'chatgpt-subscription', agent: 'codex', label: 'customModels.codexAccount', product: 'ChatGPT', maker: 'OpenAI', mark: 'openai' },
+  { id: 'claude-subscription', agent: 'claude', label: 'customModels.claudeAccount', product: 'Claude', maker: 'Anthropic', mark: 'claude' },
+  // Gemini signs in through Antigravity, Google's agent.
+  { id: 'antigravity-subscription', agent: 'antigravity', label: null, product: 'Gemini', maker: 'Google', mark: 'gemini' },
 ] as const;
 
 type ConnectionTest = { kind: 'idle' } | { kind: 'testing' } | { kind: 'ok' } | { kind: 'failed'; message: string };
@@ -138,7 +140,7 @@ type CustomModelDialogProps = {
   modelId?: string;
   /** Edits the whole saved connection instead of one model: which of its models are on, and their settings together. */
   manageCatalog?: boolean;
-  initialAccount?: 'claude' | 'codex' | 'antigravity'; initialRoute?: Omit<CustomModelRoute, 'id'>; onClose: () => void; onSaved?: () => void;
+  initialRoute?: Omit<CustomModelRoute, 'id'>; onClose: () => void; onSaved?: () => void;
   importProgress?: { index: number; total: number; onSkip: () => void };
 };
 
@@ -250,25 +252,23 @@ function saveRefusal(text: string, translate: SessionTranslate) {
   return known ?? translate('customModels.saveFailed');
 }
 
-const dialogTitles = { 'coding-plan': 'customModels.addPlan', api: 'customModels.addApi', custom: 'customModels.add' } as const;
+const dialogTitles = { 'coding-plan': 'subscriptions.connections.signIn', api: 'customModels.addApi', custom: 'customModels.add' } as const;
 
 function firstModelList(...lists: (string[] | undefined)[]): string[] {
   return lists.find(models => models?.length) ?? [];
 }
 
-function useProviders(group: NonNullable<CustomModelDialogProps['group']>, connection: CustomModelConnection | undefined,
-  initialAccount: CustomModelDialogProps['initialAccount'], translate: SessionTranslate) {
-  const initialPreset = group === 'custom' ? undefined : providerPresets.find(preset => preset.group === group);
-  // A plan is the person's choice: none until they pick one, unless they came for a given account (signing in again).
-  const chosenAccount = ACCOUNT_PRESETS.find(({ agent }) => agent === initialAccount)?.id ?? '';
-  const [presetId, setPresetId] = useState(connection ? connection.preset ?? CUSTOM_PROVIDER : group === 'coding-plan' ? chosenAccount : initialPreset?.id ?? CUSTOM_PROVIDER);
+function useProviders(group: NonNullable<CustomModelDialogProps['group']>, connection: CustomModelConnection | undefined, translate: SessionTranslate) {
+  const initialPreset = group === 'api' ? providerPresets.find(preset => preset.group === group) : undefined;
+  // Signing in: no account until the person picks one of the rows.
+  const [presetId, setPresetId] = useState(connection ? connection.preset ?? CUSTOM_PROVIDER : group === 'coding-plan' ? '' : initialPreset?.id ?? CUSTOM_PROVIDER);
   const preset = providerPresets.find(({ id }) => id === presetId);
   const account = ACCOUNT_PRESETS.find(({ id }) => id === presetId);
   const agentsReading = useAgents();
   const accountAgent = valueOf(agentsReading)?.find(agent => agent.id === account?.agent);
-  const providerIds = group === 'coding-plan'
-    ? [...ACCOUNT_PRESETS.map(({ id }) => id), ...providerPresets.filter(item => item.group === group).map(item => item.id)]
-    : [...providerPresets.filter(item => item.group === 'api').map(item => item.id), CUSTOM_PROVIDER];
+  // Coding Plans are API keys on a preset address, so they are offered with the API providers.
+  const providerIds = [...providerPresets.filter(item => item.group === 'api'), ...providerPresets.filter(item => item.group === 'coding-plan')]
+    .map(item => item.id).concat(CUSTOM_PROVIDER);
   const labelOf = (id: string) => {
     const account = ACCOUNT_PRESETS.find(item => item.id === id);
     if (account) return account.label ? translate(account.label) : 'Antigravity';
@@ -341,11 +341,11 @@ function modelDialogLayout(group: CustomModelDialogProps['group'], connection: C
 }
 
 export function CustomModelDialog({ machine, connection, modelId, group = providerPresets.find(preset => preset.id === connection?.preset)?.group ?? 'custom',
-  initialAccount, initialRoute, manageCatalog = false, onClose, onSaved, importProgress }: CustomModelDialogProps) {
+  initialRoute, manageCatalog = false, onClose, onSaved, importProgress }: CustomModelDialogProps) {
   const { translate, locale } = useSessionMessages();
   const catalog = manageCatalog || !connection;
   const { title, initialPreset, presetId, setPresetId, preset, account, accountAgent, agentsReading,
-    providerIds, labelOf, providerLabel } = useProviders(group, connection, initialAccount, translate);
+    providerIds, labelOf, providerLabel } = useProviders(group, connection, translate);
   const editedModel = modelId === undefined ? connection?.models[0] : connection?.models.find(({ id }) => id === modelId);
   const [endpoints, setEndpoints] = useState<CustomModelMeta['endpoints']>(connection?.endpoints ?? initialPreset?.endpoints ?? defaultEndpoints());
   const [editedAddress, setEditedAddress] = useState<string | null>(null);
@@ -679,15 +679,15 @@ export function CustomModelDialog({ machine, connection, modelId, group = provid
     </fieldset>;
   }
   function renderProviderPicker() {
-    const label = translate(group === 'coding-plan' ? 'customModels.plan' : 'customModels.provider');
-    const docs = account?.docs ?? preset?.docsUrl;
+    const label = translate('customModels.provider');
+    const docs = preset?.docsUrl;
     return <div className="gg-model-field">
-      <span className="gg-model-field-label flex items-center justify-between">{label}{docs !== undefined && <Button type="button" size="sm" variant="link" className="gg-model-provider-link" onClick={() => openExternalLinkInBrowser(docs)}>{translate(addingPlan ? 'customModels.purchasePlan' : 'customModels.docs')} ↗</Button>}</span>
+      <span className="gg-model-field-label flex items-center justify-between">{label}{docs !== undefined && <Button type="button" size="sm" variant="link" className="gg-model-provider-link" onClick={() => openExternalLinkInBrowser(docs)}>{translate('customModels.docs')} ↗</Button>}</span>
       <Combobox value={presetId || null} disabled={busy} items={[{ label: null, items: providerIds }]}
         itemToStringLabel={labelOf} onValueChange={id => { if (id && id !== presetId) chooseProvider(id); }}>
         <ComboboxTrigger data-testid="custom-model-provider" aria-label={label}
           className="gg-model-select-trigger flex w-full items-center justify-between rounded-md border border-border-1 bg-transparent text-left text-sm hover:border-border-2">
-          {presetId ? providerLabel(presetId) : <span className="text-foreground-muted">{translate('customModels.choosePlan')}</span>}
+          {providerLabel(presetId)}
           <ChevronDownIcon aria-hidden="true" className="pointer-events-none size-4 text-foreground-muted" />
         </ComboboxTrigger>
         <ComboboxContent className="min-w-(--anchor-width)">
@@ -793,19 +793,30 @@ export function CustomModelDialog({ machine, connection, modelId, group = provid
     if (connection?.pendingImport) return translate('customModels.importTitle');
     return signingIn && account ? translate('agentsPage.signInToProvider', { provider: labelOf(presetId) }) : title;
   }
-  // Step two names the account being signed in to where the picker was.
+  // Signing in, step one: a row per account; picking one is the sign-in (step two is the sign-in's own).
+  function renderAccountChoices() {
+    return <div className="gg-plan-choices">
+      {ACCOUNT_PRESETS.map(choice => <button key={choice.id} type="button" className="gg-plan-choice" data-testid={`subscription-plan-${choice.agent}`}
+        onClick={() => { chooseProvider(choice.id); setSigningIn(true); }}>
+        <span className="gg-plan-choice-mark" aria-hidden="true">{modelProviderIcon({ id: choice.mark, name: choice.maker, iconKey: choice.mark })}</span>
+        <span className="gg-plan-choice-product">{choice.product}</span>
+        <span className="gg-plan-choice-maker">{choice.maker}<ChevronRightIcon aria-hidden="true" className="size-4" /></span>
+      </button>)}
+    </div>;
+  }
+  // Step two names the account being signed in to where the rows were.
   function renderPlanOrPicker() {
-    return signingIn && account ? <div className="gg-plan-account" data-testid="subscription-plan-account">{providerLabel(presetId)}</div> : renderProviderPicker();
+    if (!addingPlan) return renderProviderPicker();
+    return signingIn && account ? <div className="gg-plan-account" data-testid="subscription-plan-account">{providerLabel(presetId)}</div> : renderAccountChoices();
   }
   function renderDialogBody() {
+    if (addingPlan && !signingIn) return null;
     if (account) return renderModelAccount(account.agent);
     return presetId ? renderForm() : null;
   }
   function renderDialogFooter() {
-    // Adding a plan, step one: the account is chosen here, and only Sign in asks for a link (step two is the sign-in's own).
-    if (addingPlan && (account || !presetId)) return !signingIn && <div className="gg-model-dialog-footer">
+    if (addingPlan) return !signingIn && <div className="gg-model-dialog-footer">
       <Button type="button" variant="outline" onClick={onClose}>{translate('common.cancel')}</Button>
-      <Button type="button" data-testid="subscription-plan-sign-in" disabled={!account || !accountAgent} onClick={() => setSigningIn(true)}>{translate('subscriptions.connections.signIn')}</Button>
     </div>;
     return !account && <div className="gg-model-dialog-footer">
       {/* Beside the button that was pressed: a long form (thinking levels, context lengths) puts its bottom out of view. */}
