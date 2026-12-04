@@ -322,7 +322,8 @@ export interface HoverCardProps {
   anchor?: HTMLElement | null;
   /** The parent list's own popup element, used to exclude it from
    * `isEventInsideInteractiveLayer` checks so the card doesn't eat the list's
-   * own dismissal events. */
+   * own dismissal events. A card that has one stays mounted, hidden, while that popup is up: inserting and removing
+   * it beside the popup flips the popup's `:last-child`, and the browser restyles the whole list for it. */
   ownPopup?: HTMLElement | null;
   controller: HoverCardController;
   /** A function reads the card's state here, so a row change re-renders only the card. Nothing to show: no card. */
@@ -401,6 +402,7 @@ export function HoverCard({
         side={side}
         align={align}
         collisionAvoidance={collisionAvoidance}
+        keepMounted={ownPopup != null}
         sideOffset={sideOffset}
         className={className ?? hoverCardDefault}
         onMouseEnter={popupHoverProps.onMouseEnter}

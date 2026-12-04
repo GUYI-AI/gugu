@@ -83,7 +83,7 @@ describe('composer model menu', () => {
     await act(async () => {
       selected!.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
     });
-    expect(document.querySelector('[data-slot="composer-model-detail"]')?.textContent).toContain('Old model');
+    expect(document.querySelector('[data-hover-card][data-open] [data-slot="composer-model-detail"]')?.textContent).toContain('Old model');
     const pressed = document.querySelector('button[aria-pressed="true"]');
     expect(pressed?.textContent).toBe('High');
 
@@ -101,7 +101,7 @@ describe('composer model menu', () => {
     await act(async () => {
       row.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
     });
-    const detail = () => document.querySelector('[data-slot="composer-model-detail"]');
+    const detail = () => document.querySelector('[data-hover-card][data-open] [data-slot="composer-model-detail"]');
     expect(detail()).not.toBeNull();
 
     await act(async () => { detail()!.dispatchEvent(new Event('scroll')); });
@@ -124,12 +124,14 @@ describe('composer model menu', () => {
     await renderMenu({});
     await clickElement(trigger()!);
     const row = document.querySelector<HTMLElement>('[data-model-option-id="new"]')!;
-    const detail = () => document.querySelector('[data-slot="composer-model-detail"]');
+    const detail = () => document.querySelector('[data-hover-card][data-open] [data-slot="composer-model-detail"]');
     await act(async () => { row.dispatchEvent(new MouseEvent('mouseover', { bubbles: true, relatedTarget: null })); });
     await waitForCondition(() => detail()?.textContent?.includes('New model') === true, 'hovered row opens its card');
 
     await act(async () => { row.parentElement!.dispatchEvent(new Event('scroll')); });
     await waitForCondition(() => detail() === null, 'detail card closes after the list scrolls');
+    // The closed card stays mounted beside the list: removing it would flip the list popup's :last-child.
+    expect(document.querySelector('[data-hover-card] [data-slot="composer-model-detail"]')).not.toBeNull();
     await act(async () => { row.parentElement!.dispatchEvent(new Event('scrollend')); });
     await waitForCondition(() => detail()?.textContent?.includes('New model') === true, 'the same row opens its card again');
   });
@@ -138,7 +140,7 @@ describe('composer model menu', () => {
     await renderMenu({});
     await clickElement(trigger()!);
     const row = document.querySelector<HTMLElement>('[data-model-option-id="new"]')!;
-    const detail = () => document.querySelector('[data-slot="composer-model-detail"]');
+    const detail = () => document.querySelector('[data-hover-card][data-open] [data-slot="composer-model-detail"]');
     await act(async () => { row.dispatchEvent(new MouseEvent('mouseover', { bubbles: true, relatedTarget: null })); });
     await new Promise(resolve => setTimeout(resolve, 200));
     expect(detail()).toBeNull();
@@ -173,7 +175,7 @@ describe('composer model menu', () => {
     const idle = { id: 'idle', get name() { idleRowRenders += 1; return 'Idle model'; } };
     await renderMenu({ modelItems: [...modelItems, idle] });
     await clickElement(trigger()!);
-    const detail = () => document.querySelector('[data-slot="composer-model-detail"]');
+    const detail = () => document.querySelector('[data-hover-card][data-open] [data-slot="composer-model-detail"]');
     const hover = async (from: HTMLElement | null, to: HTMLElement) => {
       await act(async () => {
         from?.dispatchEvent(new MouseEvent('mouseout', { bubbles: true, relatedTarget: to }));
