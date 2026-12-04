@@ -21,7 +21,7 @@ import { groupParticipantPanes } from '@renderer/features/chats/group-participan
 import { chatViewOf, homeRoomOfContent, roomListsSession, roomOfEntry } from '@renderer/features/sidebar/inner-sidebar-scope';
 import { tabFullscreen } from '@renderer/features/tabs/tab-fullscreen';
 import { dropShapeOf, hideDropHighlight, showDropHighlight, type DropShape } from '@renderer/lib/drop-highlight';
-import { focusConversationWindow } from './focus-conversation-window';
+import { raiseWindow } from './raise-aux-window';
 
 export { isScreenView };
 
@@ -225,7 +225,7 @@ function showNavigationBlock(content: ScreenBlockContent | undefined): void {
 export function raiseWindowOf(content: ScreenBlockContent): boolean {
   const windowed = auxWindows.windowOf(content);
   if (!windowed) return false;
-  if (windowed.handle) focusConversationWindow(windowed.handle);
+  if (windowed.handle) raiseWindow(windowed.handle);
   return true;
 }
 
@@ -235,13 +235,13 @@ export function showInWindow(windowId: string, content: Extract<WindowableConten
   if (!target) return; // The originating window may have closed while a session was being prepared.
   const existing = auxWindows.windowOf(content);
   if (existing) {
-    if (existing.handle) focusConversationWindow(existing.handle);
+    if (existing.handle) raiseWindow(existing.handle);
     return;
   }
   const onMain = blockOf(content);
   if (onMain) {
     focusScreenBlock(onMain);
-    focusConversationWindow(window);
+    raiseWindow(window);
     return;
   }
   screenLayout.release(content);
@@ -606,7 +606,7 @@ export function openImageWindow(spec: { title: string; bounds: AuxWindowBounds; 
   const id = existing ? existing.id : auxWindows.add(content, undefined, spec.bounds);
   if (existing) {
     auxWindows.update(id, content, spec.bounds);
-    existing.handle?.focus();
+    if (existing.handle) raiseWindow(existing.handle);
   }
   return when(() => !auxWindows.windows.has(id) || auxWindows.windows.get(id)?.handle != null).then(() => {
     const handle = auxWindows.windows.get(id)?.handle;
@@ -702,7 +702,8 @@ export function openChatTabInWindow(
 
 /** 要打开的那枚在某扇窗里:把那扇窗提到前面。 */
 export function revealTabWindow(paneId: string): void {
-  auxWindows.windowOfTabPane(paneId)?.handle?.focus();
+  const handle = auxWindows.windowOfTabPane(paneId)?.handle;
+  if (handle) raiseWindow(handle);
 }
 
 const blockOf = (content: ScreenBlockContent) => screenLayout.blockOf(content);

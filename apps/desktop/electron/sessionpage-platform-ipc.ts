@@ -3,6 +3,7 @@ import type { RuntimeAuth, RuntimeAuthProvider } from '@gugu/core'
 import { SESSIONPAGE_PLATFORM_RETRY_CHANNEL } from '../src/session/shared/core/agents/platform-model'
 import { SESSION_TITLE_MODELS_CHANNEL } from '../src/session/shared/core/sessions/session-title-namer'
 import { setAccountAccessTokenSource } from './account-access-token'
+import { dialogWindowFor } from './foundation/main-window'
 import type { createDesktopFileAccess } from './desktopFileAccess'
 import { requiredIpcString, requiredSessionpageLeg } from './ipc-args'
 import { listPlatformModels } from './model-access'
@@ -91,13 +92,13 @@ interface DialogIpcDeps {
   mainWindow: () => BrowserWindow | null
 }
 
-/** The open-file and open-folder pickers, parented to the main window when there is one. */
+/** The open-file and open-folder pickers, on the window the person asked from (dialogWindowFor) when there is one. */
 export function registerDialogIpcHandlers(deps: DialogIpcDeps): void {
   ipcMain.handle('dialog:select-file', async () => {
     const options: OpenDialogOptions = { properties: ['openFile'] }
-    const mainWindow = deps.mainWindow()
-    const result = mainWindow
-      ? await dialog.showOpenDialog(mainWindow, options)
+    const parent = dialogWindowFor(deps.mainWindow())
+    const result = parent
+      ? await dialog.showOpenDialog(parent, options)
       : await dialog.showOpenDialog(options)
     if (result.canceled) return null
     return result.filePaths[0] ?? null
@@ -106,9 +107,9 @@ export function registerDialogIpcHandlers(deps: DialogIpcDeps): void {
     const options: OpenDialogOptions = {
       properties: ['openDirectory', 'createDirectory']
     }
-    const mainWindow = deps.mainWindow()
-    const result = mainWindow
-      ? await dialog.showOpenDialog(mainWindow, options)
+    const parent = dialogWindowFor(deps.mainWindow())
+    const result = parent
+      ? await dialog.showOpenDialog(parent, options)
       : await dialog.showOpenDialog(options)
     if (result.canceled) return null
     return result.filePaths[0] ?? null

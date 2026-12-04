@@ -58,6 +58,7 @@ vi.mock('../context-menu/content-context-menu', () => ({ showContentContextMenu:
 
 vi.mock('@main/app/window', () => ({
   getMainWindow: vi.fn(),
+  dialogWindowFor: (asker: unknown) => asker,
 }));
 
 vi.mock('@main/db/client', () => ({
