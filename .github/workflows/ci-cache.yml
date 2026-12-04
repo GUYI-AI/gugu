@@ -146,6 +146,8 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+          sparse-checkout: scripts/ci/expired-vitest-caches.mjs
+          sparse-checkout-cone-mode: false
       - name: Keep three snapshots per compatible Vitest shard
         shell: bash
         env:
