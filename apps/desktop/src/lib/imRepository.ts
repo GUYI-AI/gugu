@@ -1,6 +1,6 @@
 import { replaceEqualDeep } from '@tanstack/react-query'
 import { memoizeByReference } from './memoizeByReference'
-import type { CommitArgs } from '@gugu/core/cloud/attachmentsApi'
+import type { CommitArgs, DeclaredCommitArgs } from '@gugu/core/cloud/attachmentsApi'
 import type { CreateTopicInput } from './topics'
 import type {
   ChatItem,
@@ -50,7 +50,8 @@ export type OutboxOperation =
   | { kind: 'upload' }
   | { kind: 'nativeAttachment'; commit: Omit<CommitArgs, 'staging_key'> }
   | { kind: 'forward'; source: { kind: 'message'; id: string } | { kind: 'file'; id: string } }
-  | { kind: 'attachment'; commit: CommitArgs }
+  /** A cloud file's commit, which asks for its permit; an older build's row holds the upload key it was planned under. */
+  | { kind: 'attachment'; commit: DeclaredCommitArgs | CommitArgs }
   | { kind: 'topic'; input: CreateTopicInput & { topicId: string } }
 
 export interface OutboxRecord {

@@ -528,15 +528,21 @@ export async function attachmentSha256(bytes: Uint8Array | Blob): Promise<string
 export type DeclaredAttachment = { staging_key: string; sha256: string; size_bytes: number; plan?: AttachmentUploadPlan }
 export async function declareAttachment(endpoint: AttachmentsEndpoint, file: { bytes: Uint8Array | Blob; contentType: string; sha256?: string },
   scope: { chat_id: string | null; as: string; request_id?: string }, signal?: AbortSignal): Promise<DeclaredAttachment> {
-  previewDrawerFor(file.contentType)
-  const size = file.bytes instanceof Uint8Array ? file.bytes.byteLength : file.bytes.size
   const upload = { requestId: scope.request_id ?? crypto.randomUUID(), mayRollOver: !!scope.request_id }
+  const { sha256, size_bytes } = await prepareDeclaredAttachment(endpoint, file, scope.as)
+  const plan = await readManagedUploadPlan(endpoint, { size: size_bytes, contentType: file.contentType, sha256 }, scope, upload, signal)
+  if (plan.status !== 'stored') requireUploadSize(size_bytes, plan.max_bytes)
+  return { staging_key: plan.staging_key, sha256, size_bytes, plan }
+}
+
+/** A file's index for its declared commit (sha256, size), and its image preview offered. Nothing else is asked of the server. */
+export async function prepareDeclaredAttachment(endpoint: AttachmentsEndpoint, file: { bytes: Uint8Array | Blob; contentType: string; sha256?: string },
+  as: string): Promise<{ sha256: string; size_bytes: number }> {
+  previewDrawerFor(file.contentType)
   // A host that already hashed these bytes (to keep them locally under their sha) passes it: one hash per send.
   const sha256 = file.sha256 ?? await attachmentSha256(file.bytes)
-  const plan = await readManagedUploadPlan(endpoint, { size, contentType: file.contentType, sha256 }, scope, upload, signal)
-  if (plan.status !== 'stored') requireUploadSize(size, plan.max_bytes)
-  offerImagePreviewOf(endpoint, file.bytes, file.contentType, sha256, scope.as)
-  return { staging_key: plan.staging_key, sha256, size_bytes: size, plan }
+  offerImagePreviewOf(endpoint, file.bytes, file.contentType, sha256, as)
+  return { sha256, size_bytes: file.bytes instanceof Uint8Array ? file.bytes.byteLength : file.bytes.size }
 }
 
 export type DeclaredUploadState = { requestId: string; plan?: AttachmentUploadPlan; mayRollOver: boolean }
@@ -826,6 +832,36 @@ export async function commitAttachment(endpoint: AttachmentsEndpoint, args: Comm
   const answer = await call(endpoint, 'commit', { ...args }) as { message: Record<string, unknown> | null }
   if (!answer.message) throw new AttachmentsError('commit', 500, 'failed', `no message came back for ${args.message_id}`)
   return answer.message
+}
+
+/** A declared commit with no upload key yet: the server issues the permit for these bytes and answers it with the message. */
+export type DeclaredCommitArgs = Omit<CommitArgs, 'staging_key' | 'sha256' | 'size_bytes'> & { sha256: string; size_bytes: number }
+export type DeclaredCommit = {
+  message: Record<string, unknown>
+  /** The declaration's upload key, which its bytes finish under. */
+  staging_key: string
+  /** As `upload` answers it. */
+  plan: AttachmentUploadPlan
+}
+/**
+ * Sends the message of a file not yet uploaded, and gets its upload plan with it: one request. The first request id is
+ * the message id. An expired permit (a send retried long after its first try) moves to the next request id; another
+ * permit writing the same bytes is waited for (waitForOtherUpload). `parts`: the host that uploads sends signed part PUTs.
+ */
+export async function commitDeclaredAttachment(endpoint: AttachmentsEndpoint, args: DeclaredCommitArgs, options: { parts: boolean; signal?: AbortSignal }): Promise<DeclaredCommit> {
+  const upload: DeclaredUploadState = { requestId: args.message_id, mayRollOver: true }
+  const otherUpload = { ms: 1_000 }
+  for (;;) {
+    try {
+      const answer = await call(endpoint, 'commit', { ...args, request_id: upload.requestId, ...(options.parts ? { parts: true } : {}) }, options.signal) as Partial<DeclaredCommit>
+      if (!answer.message || !answer.staging_key || !answer.plan) throw new AttachmentsError('commit', 500, 'failed', `no message or upload plan came back for ${args.message_id}`)
+      return { message: answer.message, staging_key: answer.staging_key, plan: answer.plan }
+    } catch (error) {
+      if (await waitForOtherUpload(error, otherUpload, options.signal)) continue
+      if (!isExpiredPermit(error)) throw error
+      await advanceUploadPermit(upload)
+    }
+  }
 }
 
 /**

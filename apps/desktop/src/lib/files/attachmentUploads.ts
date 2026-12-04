@@ -46,12 +46,26 @@ native?.eventOn('attachments:progress', value => {
   progress(event.messageId, event.done ? undefined : event)
 })
 const retry = (messageId: string): Promise<unknown> => native ? invoke('attachments:retry', messageId) : local!.retry(messageId)
-export function beginAttachmentUpload(session: AttachmentUploadTask, file: Blob, plan: AttachmentUploadPlan | null): Promise<void> {
-  if (!local) throw new Error('Desktop attachment uploads begin in the native host')
-  return local.begin(session, file, plan)
+// Where the renderer hosts the queue: prepared files whose message has not committed yet (desktop main holds its own).
+const held = new Map<string, { task: Omit<AttachmentUploadTask, 'pendingKey'>; file: Blob }>()
+export function holdAttachmentUpload(task: Omit<AttachmentUploadTask, 'pendingKey'>, file: Blob): void {
+  if (!local) throw new Error('Desktop attachment uploads are held by the native host')
+  held.set(task.messageId, { task, file })
+}
+/**
+ * The message committed with its upload key and plan: its bytes go up behind it. Bytes this run no longer holds (a
+ * restart), or a message read back with no key (a send whose answer was lost), resume as any pending upload does.
+ */
+export async function beginAttachmentUpload(messageId: string, stagingKey: string | null, plan: AttachmentUploadPlan | null): Promise<void> {
+  if (native) return void await native.invoke('attachments:begin', { messageId, stagingKey, plan })
+  const prepared = held.get(messageId)
+  held.delete(messageId)
+  if (!prepared || !stagingKey) return local!.retry(messageId)
+  void local!.begin({ ...prepared.task, pendingKey: stagingKey }, prepared.file, plan)
 }
 export function dropAttachmentUpload(messageId: string): void {
   timings.delete(messageId)
+  held.delete(messageId)
   if (native) void invoke('attachments:drop', messageId).catch(warn)
   else local!.drop(messageId)
   progress(messageId)

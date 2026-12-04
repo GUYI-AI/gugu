@@ -1,9 +1,9 @@
 import { rememberPictureSize } from './pictureSizes'
 import { filePictureKey } from '../../components/markdown/pictureBox'
 // 渲染层调 attachments 函数(core 的那一份客户端,packages/core/src/cloud/attachmentsApi.ts):这个构建的服务器,登录的人现在的令牌。
-import { commitAttachment, declareAttachment, drawImagePreviews, placeAttachment, withUploadedAttachment, type AttachmentsEndpoint, type CommitArgs, type DeclaredAttachment } from '@gugu/core/cloud/attachmentsApi'
+import { commitDeclaredAttachment, drawImagePreviews, placeAttachment, prepareDeclaredAttachment, withUploadedAttachment, type AttachmentsEndpoint, type CommitArgs, type DeclaredCommitArgs } from '@gugu/core/cloud/attachmentsApi'
 import { attachmentsEndpoint } from '../attachmentServer'
-import { beginAttachmentUpload } from '../attachmentUploads'
+import { beginAttachmentUpload, holdAttachmentUpload } from '../attachmentUploads'
 import { imagePreview, imageSize } from '../imagePreview'
 import { resolveFileMimeType, sniffFileMimeType } from '@gugu/core/shared/ui/attachmentModels'
 import { WORKSPACE_TEXT_MAX_BYTES, workspaceUploadKind } from '@gugu/core/shared/workspaceUpload.mjs'
@@ -18,12 +18,12 @@ drawImagePreviews({ draw: imagePreview, warn: error => rendererLogger('chat/atta
 export { attachmentsEndpoint }
 
 /**
- * Preparing does not publish a file. A cloud file is declared, not uploaded: its sha256 and size go into the message's
- * commit and its bytes go up behind it (attachmentUploads). On a desktop that keeps what it sends (its own file storage
+ * Preparing does not publish a file. A cloud file is only hashed: its sha256 and size go into the message's commit, which
+ * answers its upload plan, and its bytes go up behind the message (attachmentUploads). On a desktop that keeps what it sends (its own file storage
  * setting) the file is `local`: published by the ordered commit with the same publisher as Apps and agents; its bytes
  * stay on this device. A whisper always carries its bytes.
  */
-export type PreparedChatAttachment = { staging_key: string; sha256: string; size_bytes: number } | { local: File }
+export type PreparedChatAttachment = { sha256: string; size_bytes: number } | { local: File }
 async function publishNative(args: Record<string, unknown>) {
   try { return await window.electronAPI!.invoke('files:publish', args) }
   catch { throw new Error(i18n.t('attachmentView.fileUnavailable', { ns: 'messaging' })) }
@@ -35,22 +35,33 @@ async function cloudChatAttachment(endpoint: AttachmentsEndpoint, file: File, sc
   signal?.throwIfAborted()
   const drop = () => { void native?.invoke('attachments:drop', { messageId: scope.message_id }).catch(error => rendererLogger('chat/attachment-uploads').warn({ error: String(error) }, 'Attachment upload cancellation failed')) }
   signal?.addEventListener('abort', drop, { once: true })
-  let declared: DeclaredAttachment
+  let prepared: { sha256: string; size_bytes: number }
   try {
-    declared = native
-      ? await native.invoke('attachments:declare', { file: { name, path, size: file.size, contentType, ...(!path ? { data: await file.arrayBuffer() } : {}) },
-        chatId: scope.chat_id, as: scope.as, messageId: scope.message_id }) as DeclaredAttachment
-      : await declareAttachment(endpoint, { bytes: file, contentType }, { chat_id: scope.chat_id, as: scope.as, request_id: scope.message_id }, signal)
+    // On desktop main hashes and holds the bytes until the commit; elsewhere they are hashed here (off this thread).
+    prepared = native
+      ? await native.invoke('attachments:prepare', { file: { name, path, size: file.size, contentType, ...(!path ? { data: await file.arrayBuffer() } : {}) },
+        chatId: scope.chat_id, as: scope.as, messageId: scope.message_id }) as { sha256: string; size_bytes: number }
+      : await prepareDeclaredAttachment(endpoint, { bytes: file, contentType }, scope.as)
     signal?.throwIfAborted()
   } finally { signal?.removeEventListener('abort', drop) }
   // On desktop the native host knows where these bytes are (localAttachmentCopy asks it); elsewhere the renderer keeps them.
   if (!native) {
-    try { await (await import('../attachmentLocalCopies')).keepSentAttachment(file, declared.sha256) }
+    try { await (await import('../attachmentLocalCopies')).keepSentAttachment(file, prepared.sha256) }
     catch (error) { drop(); throw error }
   }
   if (signal?.aborted) { drop(); signal.throwIfAborted() }
-  if (!native) void beginAttachmentUpload({ sha256: declared.sha256, messageId: scope.message_id, chatId: scope.chat_id, as: scope.as, pendingKey: declared.staging_key, name, contentType, size: file.size }, file, declared.plan ?? null)
-  return { staging_key: declared.staging_key, sha256: declared.sha256, size_bytes: declared.size_bytes }
+  if (!native) holdAttachmentUpload({ sha256: prepared.sha256, messageId: scope.message_id, chatId: scope.chat_id, as: scope.as, name, contentType, size: file.size }, file)
+  return { sha256: prepared.sha256, size_bytes: prepared.size_bytes }
+}
+/**
+ * A cloud file's ordered commit: the message and its upload plan in one request, then its bytes go up behind it. The
+ * uploader on desktop is main, which sends signed part PUTs; a page cannot.
+ */
+export async function commitCloudChatAttachment(endpoint: AttachmentsEndpoint, commit: DeclaredCommitArgs): Promise<Record<string, unknown>> {
+  const { message, staging_key, plan } = await commitDeclaredAttachment(endpoint, commit, { parts: !!window.electronAPI })
+  void beginAttachmentUpload(commit.message_id, staging_key, plan)
+    .catch(error => rendererLogger('chat/attachment-uploads').warn({ error: String(error) }, 'Attachment upload did not begin'))
+  return message
 }
 export async function prepareChatAttachment(endpoint: AttachmentsEndpoint, file: File, scope: { chat_id: string; as: string; is_whisper?: boolean; message_id: string }, signal?: AbortSignal): Promise<PreparedChatAttachment> {
   const native = globalThis.window?.electronAPI
@@ -58,7 +69,7 @@ export async function prepareChatAttachment(endpoint: AttachmentsEndpoint, file:
   return cloudChatAttachment(endpoint, file, scope, signal)
 }
 export async function commitPreparedChatAttachment(endpoint: AttachmentsEndpoint, prepared: PreparedChatAttachment, args: Omit<CommitArgs, 'staging_key'>): Promise<Record<string, unknown>> {
-  if ('staging_key' in prepared) return commitAttachment(endpoint, { ...args, staging_key: prepared.staging_key, sha256: prepared.sha256, size_bytes: prepared.size_bytes })
+  if ('sha256' in prepared) return commitCloudChatAttachment(endpoint, { ...args, sha256: prepared.sha256, size_bytes: prepared.size_bytes })
   if (args.is_whisper || !window.electronAPI) throw new Error('Project file audience changed')
   const file = prepared.local
   // A pasted file is memory-backed and has no disk path: hand main its bytes instead.

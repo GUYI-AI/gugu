@@ -4,7 +4,7 @@ import { createHash, randomUUID } from 'node:crypto'
 import { join } from 'node:path'
 import type { IpcMain, IpcMainInvokeEvent } from 'electron'
 import { createFileSink } from './fileSnapshot'
-import type { AttachmentDeclareRequest, createAttachmentUploadHost } from './attachmentUploadHost'
+import type { AttachmentBeginRequest, AttachmentDeclareRequest, createAttachmentUploadHost } from './attachmentUploadHost'
 import type { SelectedProjectFile, ProjectFileMessage } from './projectFilePublication'
 import { sanitizeRemoteFileName } from './remoteFileOpen'
 import { FileIntegrityError, fileReadFailure, fileRefKey, requireFileRange, requireFileRevision, type FileBytes, type FileContext, type FilePreview, type FileProviders, type FileRevision, type FileStageCommand } from '@gugu/core/shared/fileResolver'
@@ -135,12 +135,13 @@ class NativeFileCapabilities {
     return entry
   }
 
-  async attachment(scope: number, request: ({ op: 'declare' } & AttachmentDeclareRequest) | { op: 'drop' | 'retry'; messageId: string }) {
+  async attachment(scope: number, request: ({ op: 'prepare' } & AttachmentDeclareRequest) | ({ op: 'begin' } & AttachmentBeginRequest) | { op: 'drop' | 'retry'; messageId: string }) {
     const { deps } = this
     const epoch = this.epochOf(scope), owner = await deps.owner()
     if (!owner || !deps.attachments) throw new Error('Attachment uploader is unavailable')
     await this.check(scope, owner, epoch)
-    const result = request.op === 'declare' ? (await deps.attachments.declare(request)).declared
+    const result = request.op === 'prepare' ? await deps.attachments.prepare(request)
+      : request.op === 'begin' ? await deps.attachments.begin(request)
       : await deps.attachments[request.op](request.messageId)
     await this.check(scope, owner, epoch)
     return result
@@ -438,7 +439,8 @@ export function registerNativeFileIpc(ipc: IpcMain, host: ReturnType<typeof crea
   ipc.handle('files:publish', async (event, row: Parameters<typeof host.publish>[1]) => {
     try { return await host.publish(scope(event), row) } catch (error) { warn(error); throw error }
   })
-  ipc.handle('attachments:declare', (event, row: AttachmentDeclareRequest) => host.attachment(scope(event), { ...row, op: 'declare' }))
+  ipc.handle('attachments:prepare', (event, row: AttachmentDeclareRequest) => host.attachment(scope(event), { ...row, op: 'prepare' }))
+  ipc.handle('attachments:begin', (event, row: AttachmentBeginRequest) => host.attachment(scope(event), { ...row, op: 'begin' }))
   ipc.handle('attachments:drop', (event, row: { messageId: string }) => host.attachment(scope(event), { ...row, op: 'drop' }))
   ipc.handle('attachments:retry', (event, row: { messageId: string }) => host.attachment(scope(event), { ...row, op: 'retry' }))
   ipc.handle('files:read', (event, row: FileContext & Parameters<typeof host.read>[2]) => host.read(scope(event), { actor: row.actor, ref: row.ref, ...(row.reader && { reader: row.reader }) }, row,

@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import * as attachmentEndpoint from '../../../../apps/desktop/src/lib/attachmentsEndpoint'
+import * as attachmentUploads from '../../../../apps/desktop/src/lib/attachmentUploads'
 import * as attachmentsApi from '@gugu/core/cloud/attachmentsApi'
 import * as fileAccess from '../../../../apps/desktop/src/lib/fileAccess'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -477,6 +478,25 @@ it('confirms a native send whose file is gone (a restart) by reading its message
   f.wiring.dispose()
 })
 
+it('a retried cloud file whose commit landed is read back, never committed again, and its bytes resume from the server', async () => {
+  vi.useFakeTimers()
+  const f = wiringHarness('cloud-landed')
+  const file = { ...optimisticMessage('cloud-landed'), content_type: 'attachment' as const }
+  vi.spyOn(attachmentEndpoint, 'attachmentsEndpoint').mockResolvedValue(endpoint)
+  // The commit lands and its answer is lost.
+  const commit = vi.spyOn(attachmentEndpoint, 'commitCloudChatAttachment').mockRejectedValue(new TypeError('Network request failed'))
+  const read = vi.spyOn(chatService, 'getMessageById').mockResolvedValue({ ...persistedMessage(file.id), content_type: 'attachment' })
+  const begin = vi.spyOn(attachmentUploads, 'beginAttachmentUpload').mockResolvedValue()
+  await f.wiring.stageAttachment(file)
+  await f.wiring.commitAttachment(file, { sha256: 'ab'.repeat(32), size_bytes: 5 }, nativeCommit(file.id, 'photo.png'))
+  await vi.advanceTimersByTimeAsync(10_000)
+  await vi.waitFor(() => expect(f.messages().find(m => m.id === file.id)?.seq).toBe(42))
+  expect(commit).toHaveBeenCalledOnce()
+  expect(read).toHaveBeenCalledWith(file.id, 'owner-1')
+  expect(begin).toHaveBeenCalledWith(file.id, null, null)
+  f.wiring.dispose()
+})
+
 it('a file sent into a topic is recorded, once its message is confirmed, in the folder of the chat it came from; an unlisted chat records nothing', async () => {
   const recorded = vi.spyOn(fileAccess, 'recordSentFile').mockResolvedValue()
   vi.spyOn(attachmentEndpoint, 'attachmentsEndpoint').mockResolvedValue(endpoint)
@@ -620,6 +640,23 @@ it('text sent with a file is delivered after that file, never before it', async 
   expect(send.mock.calls[0][3]).toBe('caption-text')
   f.wiring.dispose()
 })
+it('a cloud file commits with its sha256 and size, no upload key; the text clicked after it waits only for that commit', async () => {
+  const f = wiringHarness('cloud-1')
+  const answer = deferred<Record<string, unknown>>()
+  const commit = vi.spyOn(attachmentEndpoint, 'commitCloudChatAttachment').mockReturnValue(answer.promise)
+  vi.spyOn(attachmentEndpoint, 'attachmentsEndpoint').mockResolvedValue(endpoint)
+  const send = vi.spyOn(chatService, 'sendMessage').mockImplementation(async (_chat, _sender, _content, id) => persistedMessage(id!))
+  const file = { ...optimisticMessage('cloud-1'), content_type: 'attachment' as const, image_dimensions: { width: 4, height: 3 } }
+  await f.wiring.stageAttachment(file)
+  await f.wiring.enqueue(enqueueInput('after-file'))
+  await f.wiring.commitAttachment(file, { sha256: 'ab'.repeat(32), size_bytes: 5 }, nativeCommit(file.id, 'photo.png'))
+  await vi.waitFor(() => expect(commit).toHaveBeenCalledOnce())
+  expect(commit.mock.calls[0]![1]).toEqual({ ...nativeCommit(file.id, 'photo.png'), sha256: 'ab'.repeat(32), size_bytes: 5, width: 4, height: 3 })
+  expect(send, 'the text keeps its place behind the file').not.toHaveBeenCalled()
+  answer.resolve({ ...persistedMessage(file.id), content_type: 'attachment' })
+  await vi.waitFor(() => expect(send).toHaveBeenCalledOnce())
+  f.wiring.dispose()
+})
 it('a native publication that keeps failing is shown failed and resent from its row while this run holds the file', async () => {
   vi.useFakeTimers()
   const f = wiringHarness('native-refused')
@@ -658,18 +695,18 @@ it('keeps a refused nonfriend DM failed and puts its cause in the existing offsc
 it('a file sent read-only keeps read_only in its durable commit and sends it with the commit', async () => {
   vi.spyOn(attachmentEndpoint, 'attachmentsEndpoint').mockResolvedValue(endpoint)
   let answer!: () => void
-  const committed = vi.spyOn(attachmentsApi, 'commitAttachment').mockImplementation(async (_endpoint, args) => {
+  const committed = vi.spyOn(attachmentEndpoint, 'commitCloudChatAttachment').mockImplementation(async (_endpoint, args) => {
     await new Promise<void>((resolve) => { answer = resolve })
     return { ...persistedMessage(args.message_id), content_type: 'attachment', file_item_id: 'item-read-only' }
   })
   const f = wiringHarness('read-only-1')
   const row = { ...optimisticMessage('read-only-1'), content_type: 'attachment' as const }
   await f.wiring.stageAttachment(row)
-  await f.wiring.commitAttachment(row, { staging_key: 'staged', sha256: 'ab'.repeat(32), size_bytes: 5 }, nativeCommit('read-only-1', 'deck.pdf', { read_only: true }))
+  await f.wiring.commitAttachment(row, { sha256: 'ab'.repeat(32), size_bytes: 5 }, nativeCommit('read-only-1', 'deck.pdf', { read_only: true }))
   await vi.waitFor(() => expect(committed).toHaveBeenCalledOnce())
-  expect(committed.mock.calls[0]![1]).toMatchObject({ message_id: 'read-only-1', staging_key: 'staged', read_only: true })
+  expect(committed.mock.calls[0]![1]).toMatchObject({ message_id: 'read-only-1', sha256: 'ab'.repeat(32), read_only: true })
   expect(outboxRows()).toEqual([expect.objectContaining({ clientMessageId: 'read-only-1',
-    operation: { kind: 'attachment', commit: expect.objectContaining({ staging_key: 'staged', read_only: true }) } })])
+    operation: { kind: 'attachment', commit: expect.objectContaining({ sha256: 'ab'.repeat(32), read_only: true }) } })])
   answer()
   await vi.waitFor(() => expect(f.appendMessage).toHaveBeenCalledWith(expect.objectContaining({ id: 'read-only-1', seq: 42 })))
   f.wiring.dispose()

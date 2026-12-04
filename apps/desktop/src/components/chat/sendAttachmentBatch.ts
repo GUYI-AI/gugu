@@ -12,7 +12,7 @@ import { holdSentFile, dropSentFile } from '../../lib/sentFileCopies'
 import { chatSendFailureReason } from './chatSendFailureNotice'
 import { i18n } from '@/i18n'
 
-// A file is declared (its sha256, a plan) before its row commits; its bytes go up behind the message (attachmentUploads).
+// A file is hashed before its row commits; the commit answers its upload plan and its bytes go up behind the message (attachmentUploads).
 // The composer lets go as soon as the rows are on screen: sending belongs to the rows, never to the composer.
 function prepareAll(files: File[], endpoint: Promise<AttachmentsEndpoint>, scope: { chat_id: string; as: string; is_whisper?: boolean }, timings: AttachmentSendTiming[]): Promise<PreparedChatAttachment>[] {
   return files.map((file, index) => {
@@ -100,7 +100,7 @@ function sendGroupsOf(count: number): (SendGroup | undefined)[] {
 /**
  * Puts one row per file on screen, owned by the outbox, and returns the last row's id once they are there. Several files
  * are one send (#2581), up to SEND_GROUP_MAX_FILES of them, then the next send: their rows share a group and the text rides on the
- * last file, so the conversation shows one message per send. Each is declared and committed, then its bytes go up behind the message; a send that does not commit fails on its own row.
+ * last file, so the conversation shows one message per send. Each is hashed and committed, then its bytes go up behind the message; a send that does not commit fails on its own row.
  * Throws only when no row was kept: the files then still belong to whoever passed them.
  */
 export async function sendAttachmentBatch(args: BatchArgs): Promise<string | undefined> {
@@ -142,8 +142,7 @@ export async function sendAttachmentBatch(args: BatchArgs): Promise<string | und
 }
 
 async function commitWhenPrepared(args: BatchArgs, file: File, row: StagedRow, preparing: Promise<PreparedChatAttachment>, timing: AttachmentSendTiming, words: Words | undefined, sendGroup: SendGroup | undefined): Promise<void> {
-  // Declares the same file again under the same row, signed in afresh (it may be much later): a resend after it failed,
-  // or after the commit found the upload's permit lapsed.
+  // Prepares the same file again under the same row, signed in afresh (it may be much later): a resend after it failed.
   const uploadAgain = () => {
     const again = attachmentSendTiming(row.message.id, args.chatId)
     const [retried] = prepareAll([file], attachmentsEndpoint(), { chat_id: args.chatId, as: args.senderId, is_whisper: args.isWhisper }, [again])
@@ -161,7 +160,7 @@ async function commitWhenPrepared(args: BatchArgs, file: File, row: StagedRow, p
       ...(words?.annotations?.length ? { annotations: words.annotations } : {}),
       ...(sendGroup ? { send_group_id: sendGroup.id, send_group_size: sendGroup.size } : {}),
       ...(args.readOnly?.has(file) ? { read_only: true } : {}),
-    }, timing, undefined, uploadAgain)
+    }, timing)
   } catch (error) {
     rendererLogger('chat/send').error({ chatId: args.chatId, messageId: row.message.id, error: String(error) }, 'attachment send failed')
     await args.outbox.failAttachmentUpload(row.message.id, error, chatSendFailureReason(error, i18n.getFixedT(null, 'messaging')), uploadAgain)
