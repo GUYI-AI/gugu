@@ -95,7 +95,10 @@ jobs:
       - name: Give the tests the job's own home and temporary folder
         shell: bash
         run: |
-          tmp="$(mktemp -d /private/tmp/gugu-unit-XXXXXX)"
+          # One folder per runner, emptied here: a runner runs one job at a time, and the tests stay the last step.
+          tmp="/private/tmp/gugu-unit-$RUNNER_NAME"
+          rm -rf -- "$tmp"
+          mkdir -m 700 "$tmp"
           printf '%s\n' "HOME=$GUGU_HOME" "TMPDIR=$tmp/" >> "$GITHUB_ENV"
       - name: Run all unit tests
         shell: bash
