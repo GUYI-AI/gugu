@@ -47,6 +47,7 @@ export function elidedBytes(text: string, lineStart?: number): number {
 
 /** JSON spellings of base64 characters. Other escapes remain invalid base64. */
 export function decodePictureData(text: string): string {
+  if (!text.includes('\\')) return text;
   return text.replace(/\\(?:\/|u([0-9a-fA-F]{4}))/g, (_, hex: string | undefined) =>
     hex === undefined ? '/' : String.fromCharCode(Number.parseInt(hex, 16)));
 }
@@ -106,12 +107,17 @@ export class PictureElider {
     this.carry = '';
     let out = '';
     let i = 0;
+    // Each prefix's next place at or after `i` (-1: none left in this text) and the bytes of `data` before `counted`:
+    // both only move forward, so a read with many pictures is still scanned and measured once.
+    const next = PREFIXES.map(() => -2);
+    let counted = 0, countedBytes = 0;
     while (i < data.length) {
       if (this.mode === 'scan') {
         let found = -1, length = 0;
-        for (const prefix of PREFIXES) {
-          const hit = data.indexOf(prefix, i);
-          if (hit >= 0 && (found < 0 || hit < found)) { found = hit; length = prefix.length; }
+        for (let p = 0; p < PREFIXES.length; p++) {
+          if (next[p] !== -1 && next[p] < i) next[p] = data.indexOf(PREFIXES[p], i);
+          const hit = next[p];
+          if (hit >= 0 && (found < 0 || hit < found)) { found = hit; length = PREFIXES[p].length; }
         }
         if (found < 0) {
           // Hold back only a tail that begins a prefix: a read ending in a whole line must be passed on whole.
@@ -121,7 +127,9 @@ export class PictureElider {
         }
         out += data.slice(i, found + length);
         i = found + length;
-        this.begin(base + Buffer.byteLength(data.slice(0, i), 'utf8'));
+        countedBytes += Buffer.byteLength(data.slice(counted, i), 'utf8');
+        counted = i;
+        this.begin(base + countedBytes);
         continue;
       }
       const part = picturePart(data, i);
@@ -142,8 +150,10 @@ export class PictureElider {
   private consume(raw: string, closed: boolean): string {
     const decoded = decodePictureData(raw);
     if (this.mode === 'probe') {
-      const invalid = decoded.search(NOT_BASE64);
-      const validChars = invalid === -1 ? decoded.length : invalid;
+      // Whether the run reaches the threshold is decided by its first characters: past them it is skipped unread.
+      const probe = decoded.length > MIN_PICTURE_CHARS - this.runChars ? decoded.slice(0, MIN_PICTURE_CHARS - this.runChars) : decoded;
+      const invalid = probe.search(NOT_BASE64);
+      const validChars = invalid === -1 ? probe.length : invalid;
       if (this.runChars + validChars < MIN_PICTURE_CHARS) {
         this.held += raw;
         if (!closed && invalid === -1) { this.measure(raw, decoded); return ''; }
