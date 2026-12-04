@@ -1,4 +1,5 @@
-import { execFileSync } from 'node:child_process'
+import { spawn } from 'node:child_process'
+import { once } from 'node:events'
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import YAML from 'yaml'
@@ -68,7 +69,7 @@ describe('CI cache sharing from dev (#1840)', () => {
     expect(Object.values(warm.jobs).map(job => (job as { 'runs-on': string })['runs-on'])).not.toContain('macos-15')
   })
 
-  it('prunes only older dev Vitest snapshots after all cache seeds finish', () => {
+  it('prunes only older dev Vitest snapshots after all cache seeds finish', async () => {
     const { jobs } = read('.github/workflows/ci-cache.yml')
     const prune = jobs['prune-vitest']
     expect(jobs.gradle.needs).toBe('unit')
@@ -91,9 +92,13 @@ describe('CI cache sharing from dev (#1840)', () => {
       { ...row(8), version: 'd'.repeat(64) }, { ...row(9), ref: 'refs/pull/123/merge' },
       { ...row(10), key: 'community-pnpm-v2-Linux-X64-24.14.0' }, row(5),
     ] }]
-    const output = execFileSync(process.execPath, ['scripts/ci/expired-vitest-caches.mjs'], {
-      input: JSON.stringify(pages), encoding: 'utf8',
+    const child = spawn(process.execPath, ['scripts/ci/expired-vitest-caches.mjs'], {
+      stdio: ['pipe', 'pipe', 'inherit'],
     })
+    let output = ''
+    child.stdout.setEncoding('utf8').on('data', (chunk: string) => { output += chunk })
+    child.stdin.end(JSON.stringify(pages))
+    expect(await once(child, 'close')).toEqual([0, null])
     expect(output.trim().split('\n')).toEqual(['2', '1'])
   })
 
