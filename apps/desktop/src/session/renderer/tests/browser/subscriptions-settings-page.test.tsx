@@ -743,6 +743,32 @@ it('keeps Antigravity compact and shows all quota groups and windows on hover', 
   expect(thrown).toEqual([]);
 });
 
+// Antigravity reports its plan (from the agy ACP handshake) and no usage: agy's only usage read, print mode, refuses
+// accounts Google rules ineligible by region. Light and dark captures go to design review.
+it.each(['light', 'dark'] as const)('shows the Antigravity plan with 「不支持查询余量」 in the quota column (%s)', async (theme) => {
+  await setLocalePreference('zh-CN');
+  await page.viewport(1280, 600);
+  document.documentElement.dataset.theme = theme;
+  control.antigravity = true;
+  control.connectionsByProvider.antigravity = [{ id: 'google-a', kind: 'account', name: 'Antigravity 1', current: true }];
+  control.usageAnswerByConnection = { 'google-a': { kind: 'unavailable', reason: 'not-reported', readAt: Date.now() } };
+  host.style.cssText = 'width:1100px;background:var(--sidebar)';
+  try {
+    root.render(<>
+      <p>组件测试夹具，非真实订阅账号</p>
+      <div className="gg-pane gg-settings-detail"><div className="gg-settings-page gg-model-page"><ModelsFixture /></div></div>
+    </>);
+    const row = () => host.querySelector<HTMLElement>('[data-subscription-model="antigravity:google-a"]');
+    await until('the Antigravity row says its quota is not reported', () => !!row()?.querySelector('[data-testid="model-quota-unavailable"]'));
+    expect(row()!.textContent).toContain('Google AI Pro');
+    expect(row()!.querySelector('[data-testid="model-quota-unavailable"]')!.textContent).toBe('不支持查询余量');
+    expect(row()!.querySelector('[role="meter"]')).toBeNull();
+    await page.screenshot({ element: row()!, path: `../../../../../../../test-results/antigravity-plan-row-${theme}.png` });
+  } finally {
+    delete document.documentElement.dataset.theme;
+  }
+});
+
 // The quota column never goes blank: reading, could not read, and a plan that reports no usage each say so; one row has
 // bars for comparison. Light and dark captures go to design review.
 it.each(['light', 'dark'] as const)('says reading, could not read, or no usage on the plan, instead of a blank quota (%s)', async (theme) => {

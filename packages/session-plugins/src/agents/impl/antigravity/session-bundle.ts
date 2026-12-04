@@ -195,7 +195,7 @@ export const ANTIGRAVITY_LAUNCH_SCRIPT = [
 ].join('\n');
 
 /**
- * 只读探测(`agy models` 查登录、`agy -p /usage` 查用量)用的启动器:同一个启动器,但配置根换成一份**没有 MCP 服务**的探测根。
+ * 只读探测(`agy models` 查登录)用的启动器:同一个启动器,但配置根换成一份**没有 MCP 服务**的探测根。
  *
  * ## 为什么
  *
