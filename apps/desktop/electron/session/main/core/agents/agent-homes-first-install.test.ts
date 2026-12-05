@@ -32,6 +32,8 @@ vi.mock('@gugu/session-core/agents/plugins/helpers', () => ({
   importAgentHome: state.importHome, diffAgentHome: state.diff, reimportAgentHome: state.reimport,
   planAgentHomeHistory: state.planHistory,
   checkAgentHomeImportSpace: async () => {},
+  signInStoredInPointerFile: async () => false,
+  linkAgentHomeCredentials: async () => {},
 }));
 vi.mock('@main/app/app-scope', () => ({ appScope: { add: vi.fn() } }));
 vi.mock('@main/db/client', () => ({ db: { select: () => ({ from: () => ({ where: () => ({ limit: () => ({ all: () => state.oldSessions ? [{ id: 'old' }] : [] }) }) }) }) } }));
