@@ -11,6 +11,11 @@ export type TimelineEntry = {
    * `disposed` 是给那场赛跑用的：接上来之前这份 entry 可能已经被拆了。
    */
   pendingWatch: SessionStateWatch | null;
+  /**
+   * Settles once the live runtime's first reading of this session (running turn, reply, runtime state) is in the timeline
+   * (`watchSessionState`'s `onRead`). Absent: nothing live is read into it (a stand-in, a terminal session).
+   */
+  liveRead?: Promise<void>;
   /** What the live runtime last reported waiting (an ACP session's own approvals); the host's asks are added to it (D-31). */
   runtimeRequests: readonly PendingRequest[];
   disposed: boolean;
