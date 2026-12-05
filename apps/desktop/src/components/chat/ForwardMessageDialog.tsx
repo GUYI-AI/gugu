@@ -20,6 +20,7 @@ import { ForwardNoteEditor } from './ForwardNoteEditor'
 import { InRequestWindow } from '../InRequestWindow'
 import type { ForwardNote } from './forwardToChats'
 import { useResolveTargets } from './useResolveTargets'
+import { useRetiredAssistantId } from '../../lib/retiredAssistant'
 
 interface ForwardMessageDialogProps {
   // @@@multi-select (#988) - one or many messages to forward. Single-forward passes [msg];
@@ -81,16 +82,17 @@ export function ForwardMessageDialog({ messages = [], preview: subject, topRow, 
     (chat: ChatItem) => chatDisplayName(chat, identitiesById[chat.peer_user_id ?? '']?.display_name),
     [identitiesById],
   )
+  const retiredAssistantId = useRetiredAssistantId()
   const sendable = useMemo(
-    () => sendableConversations(chats, { ownerId, sourceChatId, query, displayName: forwardTargetName, identitiesById }),
-    [chats, ownerId, sourceChatId, query, forwardTargetName, identitiesById],
+    () => sendableConversations(chats, { ownerId, sourceChatId, query, displayName: forwardTargetName, identitiesById, retiredAssistantId }),
+    [chats, ownerId, sourceChatId, query, forwardTargetName, identitiesById, retiredAssistantId],
   )
   const rows = useMemo(() => sendablePickRows(sendable, forwardTargetName, identitiesById, { expanded, searching: query.trim() !== '' }),
     [sendable, forwardTargetName, identitiesById, expanded, query])
   // Someone with no conversation yet: drawn as the private chat that sending opens (useResolveTargets).
-  const people = useMemo(() => sendablePeople(contacts, sendable.chats, { ownerId, query, source: chats.find((chat) => chat.id === sourceChatId) })
+  const people = useMemo(() => sendablePeople(contacts, sendable.chats, { ownerId, query, retiredAssistantId, source: chats.find((chat) => chat.id === sourceChatId) })
     .map((contact) => ({ row: personPickRow(contact), chat: { ...createOptimisticDmChat(`${PERSON_ROW}${contact.id}`, contact.id), peer_alias: contact.alias || contact.display_name } })),
-  [contacts, sendable, ownerId, query, chats, sourceChatId])
+  [contacts, sendable, ownerId, query, retiredAssistantId, chats, sourceChatId])
 
   const content = (() => {
     const labels = { attachment: t('forward.preview.attachment'), card: t('forward.preview.card'), empty: t('forward.preview.empty') }

@@ -72,6 +72,12 @@ export function useRetiredAssistant(): Reading<RetiredAssistant> {
   return useReplica(retiredAssistant, ownerUserId ? [] : null)
 }
 
+/** Its id once read; null while unknown and for an account that had none. Who to leave out of «send to» and «add to a group». */
+export function useRetiredAssistantId(): string | null {
+  const reading = useRetiredAssistant()
+  return reading.state === 'value' ? reading.value.agentId : null
+}
+
 /** The contact it is (avatar, name), recognised by the binding. */
 export function useRetiredAssistantContact(contacts: readonly ContactUser[]) {
   const reading = useRetiredAssistant()

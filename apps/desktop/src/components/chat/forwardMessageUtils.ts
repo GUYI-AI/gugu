@@ -51,6 +51,8 @@ interface SendableQuery {
   /** The chat list's own exceptions to «an empty private chat is not listed»: the one open, one with a draft. */
   activeChatId?: string | null
   drafts?: Readonly<Record<string, string>>
+  /** The retired personal assistant: its chat is an archive to read, no place to send to (gugu-dev#2318). */
+  retiredAssistantId?: string | null
 }
 
 interface Sendable {
@@ -71,6 +73,7 @@ export function sendableConversations(chats: readonly ChatItem[], q: SendableQue
   const needle = q.query.trim().toLocaleLowerCase()
   const matches = (chat: ChatItem) => !needle || q.displayName(chat).toLocaleLowerCase().includes(needle)
   const listed = (chat: ChatItem) => chat.id !== q.sourceChatId && (q.topics !== false || !isTopicRow(chat))
+    && !(chat.kind === 'dm' && !!q.retiredAssistantId && chat.peer_user_id === q.retiredAssistantId)
     && (needle ? true : isChatListed(chat, { activeChatId: q.activeChatId, hasDraft: Boolean(q.drafts?.[chat.id]?.trim()) }))
   const byId = new Map(chats.map((chat) => [chat.id, chat]))
   const offered = (chat: ChatItem) => listed(chat) && matches(chat)
@@ -84,11 +87,11 @@ export function sendableConversations(chats: readonly ChatItem[], q: SendableQue
  * The people this account can write to who have no conversation above: friends, and its own agents (the contact list carries no archived one). A
  * pick of one is `person:<id>`; the private chat is found, or opened, when the forward is sent (useResolveTargets).
  */
-export function sendablePeople(contacts: readonly ContactUser[], shown: readonly ChatItem[], q: Pick<SendableQuery, 'ownerId' | 'query'> & { source?: ChatItem }): ContactUser[] {
+export function sendablePeople(contacts: readonly ContactUser[], shown: readonly ChatItem[], q: Pick<SendableQuery, 'ownerId' | 'query' | 'retiredAssistantId'> & { source?: ChatItem }): ContactUser[] {
   const needle = q.query.trim().toLocaleLowerCase()
   // The source's peer is no one to forward to: their private chat is where the words come from.
   const inList = new Set([...shown, ...(q.source ? [q.source] : [])].flatMap((chat) => chat.kind === 'dm' && chat.peer_user_id ? [chat.peer_user_id] : []))
-  return contacts.filter((contact) => contact.id !== q.ownerId && !contact.removed_at && !inList.has(contact.id)
+  return contacts.filter((contact) => contact.id !== q.ownerId && contact.id !== q.retiredAssistantId && !contact.removed_at && !inList.has(contact.id)
     && (contact.type !== 'agent' || (!!q.ownerId && contact.owner_user_id === q.ownerId))
     && (!needle || `${contact.alias ?? ''} ${contact.display_name}`.toLocaleLowerCase().includes(needle)))
 }

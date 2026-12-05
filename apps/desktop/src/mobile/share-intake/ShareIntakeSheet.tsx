@@ -14,6 +14,7 @@ import { useAuth } from '../../store/auth'
 import { sendableConversations } from '../../components/chat/forwardMessageUtils'
 import { mergeShareIntoDraft } from './shareTargets'
 import './share-intake.css'
+import { useRetiredAssistantId } from '../../lib/retiredAssistant'
 
 /** 缩略图的 blob 地址在同一个 effect 里建、在它的清理里撤 —— StrictMode 重挂一次也拿到新的,❌ 在 render 里建。 */
 function Thumbnail({ file }: { file: File }) {
@@ -64,9 +65,10 @@ export function ShareIntakeContent({ share, onDone }: { share: IncomingShare; on
     [identitiesById],
   )
   // The forward page's list without topics: a share lands in a conversation's draft.
+  const retiredAssistantId = useRetiredAssistantId()
   const targets = useMemo(
-    () => sendableConversations(chats, { ownerId: user?.id, query, displayName, identitiesById, topics: false, activeChatId, drafts }).chats,
-    [chats, user?.id, query, displayName, identitiesById, activeChatId, drafts],
+    () => sendableConversations(chats, { ownerId: user?.id, query, displayName, identitiesById, topics: false, activeChatId, drafts, retiredAssistantId }).chats,
+    [chats, user?.id, query, displayName, identitiesById, activeChatId, drafts, retiredAssistantId],
   )
   const hasContent = Boolean(share.text) || share.files.length > 0
   const reasonText = {
