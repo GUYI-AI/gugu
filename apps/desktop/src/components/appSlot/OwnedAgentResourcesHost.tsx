@@ -14,7 +14,7 @@ import { portalToPaneSlot } from './paneSlotPortal'
 import { RightPanel } from '../chat/RightPanel'
 import { useChatOpener } from './useChatOpener'
 import { useAgentFolderChat } from '@/lib/sessionConversation'
-import { PaneContext } from '@renderer/features/tabs/pane-context'
+import { PaneContext, PaneValueProvider } from '@renderer/features/tabs/pane-context'
 import { getSessionView } from '@/session/renderer/features/sessions/stores/session-selectors'
 
 installOwnedAgentResourceTabs({ read: panelTabOf, open: openPanelItem, close: closeChatTab })
@@ -67,6 +67,6 @@ const ResourcePortals = observer(function ResourcePortals({ chatId, projectId, s
     const element = entries.get(ownedAgentResourceSlotKey(chatId, tab.tabId))
     const layout = getSessionView(projectId, sessionId)?.paneLayout
     const owner = [...(layout?.groups ?? []), ...(layout?.windowPanes.values() ?? [])].find(({ pane }) => [...pane.entries.values()].some(entry => entry.kind === 'chat-resource' && (entry.state as { chatId?: string; sourceTabId?: string }).chatId === chatId && (entry.state as { sourceTabId?: string }).sourceTabId === tab.tabId))
-    return element ? portalToPaneSlot(<PaneContext.Provider value={owner ? { pane: owner.pane, paneId: owner.paneId, isFocusedPane: layout?.activePaneId === owner.paneId } : null}>{panel(tab)}</PaneContext.Provider>, element, tab.tabId) : null
+    return element ? portalToPaneSlot(owner ? <PaneValueProvider pane={owner.pane} paneId={owner.paneId} isFocusedPane={layout?.activePaneId === owner.paneId}>{panel(tab)}</PaneValueProvider> : <PaneContext.Provider value={null}>{panel(tab)}</PaneContext.Provider>, element, tab.tabId) : null
   })}</>
 })
