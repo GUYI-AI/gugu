@@ -84,14 +84,17 @@ function watchTowards(conversationId: string, wait: Wait, file: string): void {
     return end(conversationId, wait, { kind: 'failed', error: new Error(`record watch limit reached (${MAX_WATCHES} open)`) });
   }
   const next = relative(dir, file).split(sep)[0]!;
+  // Something changed in the watched folder: the file is written (arrived), or its next folder is there (the watch moves
+  // one level down), or neither and this watch stays. ❌ judged by the event's name: macOS names some events after the
+  // watched folder itself and none after the folder made in it (12-05, mac1: 9 of 60 trials).
+  const look = () => {
+    if (waits.get(conversationId) !== wait || wait.watches.get(file) !== watcher) return;
+    if (written(file)) return end(conversationId, wait, { kind: 'arrived', path: file });
+    if (dirname(file) !== dir && existsSync(join(dir, next))) watchTowards(conversationId, wait, file);
+  };
   let watcher: FSWatcher;
   try {
-    // The next segment changed (some platforms leave the name out: look either way): the file is written, or its folder
-    // is there and the watch moves one level down, or it is not there yet and the watch is taken again here.
-    watcher = watch(dir, { persistent: false }, (_event, name) => {
-      if (name !== null && name !== undefined && String(name) !== next) return;
-      watchTowards(conversationId, wait, file);
-    });
+    watcher = watch(dir, { persistent: false }, look);
   } catch (error) {
     return end(conversationId, wait, { kind: 'failed', error: error as Error });
   }
@@ -100,7 +103,7 @@ function watchTowards(conversationId: string, wait: Wait, file: string): void {
   openWatches += 1;
   log.info('sessionTimeline: watching for a record', { conversationId, dir, next, file: basename(file), openWatches });
   // Written between the first look and the watch taking hold: nothing would report it.
-  if (written(file) || (dirname(file) !== dir && existsSync(join(dir, next)))) watchTowards(conversationId, wait, file);
+  look();
 }
 
 /**

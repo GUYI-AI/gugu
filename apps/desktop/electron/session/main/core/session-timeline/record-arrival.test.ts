@@ -3,6 +3,7 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { awaitFact } from '../../../../../../../tests/support/awaitFact';
+import { log } from '@main/lib/logger';
 import { MAX_WATCHES, openRecordWatches, stopAllRecordWaits, stopRecordWait, waitForRecord, type RecordArrivalEnd } from './record-arrival';
 
 vi.mock('@main/lib/logger', () => ({ log: { info: vi.fn(), warn: vi.fn(), error: vi.fn() } }));
@@ -45,7 +46,9 @@ describe('waiting for an agent record to be written', () => {
     waitForRecord('conv-1', file, onEnd);
     expect(openRecordWatches(), 'one watch, on the folder that exists').toBe(1);
     await mkdir(join(projects, '-Users-me-new-work'));
-    await awaitFact('the watch moved into the new folder', () => openRecordWatches() === 1 && seen.length === 0 || undefined);
+    await awaitFact('the watch moved into the new folder', () => vi.mocked(log.info).mock.calls
+      .some(([message, fields]) => message === 'sessionTimeline: watching for a record' && (fields as { dir?: string }).dir === join(projects, '-Users-me-new-work')) || undefined);
+    expect(openRecordWatches(), 'the one watch moved, not a second one').toBe(1);
     await writeFile(file, '{"type":"queue-operation"}\n');
     await awaitFact('the record arrived', () => seen.length > 0 || undefined);
     expect(seen).toEqual([{ kind: 'arrived', path: file }]);
