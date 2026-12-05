@@ -24,6 +24,14 @@ const unverifiedExtension: Degradation = {
 const HERMES_USER_PATH = process.platform === 'win32' ? 'AppData/Local/hermes' : '.hermes';
 const HERMES_SOURCE = 'NousResearch/hermes-agent@2e446270 (2026-12-05)';
 
+/**
+ * The SOUL.md Hermes seeds on its first start (`hermes_cli/default_soul.py` DEFAULT_SOUL_MD, the same text in
+ * v2026.9.24 and on main 2e446270). Gugu may start Hermes in its own HERMES_HOME before the person imports, so the
+ * import replaces this default with their own SOUL.md; any other content stays a conflict.
+ */
+const HERMES_DEFAULT_SOUL = "You are Hermes Agent, built by Nous Research. Be direct: match the length of your reply to the weight of the ask — a one-line question gets a one-line answer, and finished work gets a short report of what changed, what's verified, and what's left, never a replay of the process. No filler (\"Great question,\" \"I'd be happy to\"), no restating the request back, no re-summarizing what you already said, no narrating tool calls the user can see. Plain claims over adjectives; when unsure, say so plainly. Agree because it's right, not because the user said it. Depth is earned — give it when the user asks for detail, teaches, or the stakes demand it, not by default.";
+const isHermesDefaultSoul = (existing: string) => existing.replace(/\r\n?/g, '\n').replace(/^\uFEFF/, '').trim() === HERMES_DEFAULT_SOUL;
+
 export const hermesSessionBundleDescriptor = {
   /**
    * Gugu runs `hermes serve` in its own `HERMES_HOME`, so Gugu's sessions (`state.db`, `sessions/`) never show in the
@@ -38,7 +46,7 @@ export const hermesSessionBundleDescriptor = {
       // One YAML file holds providers, model, agent settings and `mcp_servers`; the import splits only JSON and TOML
       // files by key, so it travels whole with the settings.
       { id: 'settings', paths: ['config.yaml'], evidence: `${HERMES_SOURCE} cli-config.yaml.example: providers, model, agent settings and mcp_servers.` },
-      { id: 'rules', paths: ['SOUL.md', 'memories/'], evidence: `${HERMES_SOURCE}: SOUL.md is loaded only from HERMES_HOME; memories/ holds MEMORY.md and USER.md.` },
+      { id: 'rules', paths: [{ path: 'SOUL.md', isLegacyGeneratedTarget: isHermesDefaultSoul }, 'memories/'], evidence: `${HERMES_SOURCE}: SOUL.md is loaded only from HERMES_HOME; memories/ holds MEMORY.md and USER.md.` },
       { id: 'skills', paths: ['skills/'], evidence: `${HERMES_SOURCE}: skills/ under HERMES_HOME.` },
     ],
     // hermes_cli/home_data_layout.py lists the home's credential stores (HOME_ENV_FILES, SECRET_CACHE_FILES,

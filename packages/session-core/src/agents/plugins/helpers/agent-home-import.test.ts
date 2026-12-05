@@ -567,3 +567,24 @@ it('carries only the account pointer of a keychain sign-in, and nothing of a sig
   await applySignInPointer(stored);
   await expect(readFile(join(plain.configRoot, 'config.json'))).rejects.toMatchObject({ code: 'ENOENT' });
 });
+
+it('replaces a default the harness seeded before the first import, and nothing else', async () => {
+  const seeded = async (content: string) => {
+    const { root, source } = await fixture();
+    const spec: AgentConfigRoot = {
+      envVar: 'TEST_HOME', userPath: '.test', evidence: 'Fixture.', carryExclusions: [], credentialPaths: [],
+      importGroups: [{ id: 'rules', paths: [{ path: 'SOUL.md', isLegacyGeneratedTarget: (existing) => existing.trim() === 'HARNESS DEFAULT' }], evidence: 'Fixture rules.' }],
+    };
+    const home = resolveAgentHome({ providerId: 'fixture', injectionMode: 'managed-config-root', configRoot: spec,
+      guguHome: join(root, 'gugu'), osHomeDir: join(root, 'user'), sourceEnv: {} })!;
+    await source('SOUL.md', 'the person\'s own soul');
+    await mkdir(home.configRoot, { recursive: true });
+    await writeFile(join(home.configRoot, 'SOUL.md'), content);
+    return home;
+  };
+  const replaced = await seeded('HARNESS DEFAULT\n');
+  await importAgentHome(replaced, { groups: new Set(['rules']) });
+  expect(await readFile(join(replaced.configRoot, 'SOUL.md'), 'utf8')).toBe('the person\'s own soul');
+  const edited = await seeded('written in Gugu');
+  await expect(importAgentHome(edited, { groups: new Set(['rules']) })).rejects.toThrow(/already differs at SOUL\.md/);
+});

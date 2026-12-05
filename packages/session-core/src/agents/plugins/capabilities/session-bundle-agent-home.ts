@@ -14,7 +14,11 @@ export type AgentHomeImportPath = string | {
   keys?: readonly string[];
   omitKeys?: readonly string[];
   target?: string;
-  /** Recognize a former Gugu-generated destination that can be replaced during upgrade. */
+  /**
+   * Recognize a destination that Gugu or the harness itself wrote (a former Gugu default, or the default a harness
+   * seeds on its first start in the managed root, which can now happen before the first import): an import or upgrade
+   * replaces it. Anything it does not recognize stays a conflict.
+   */
   isLegacyGeneratedTarget?: (existing: string) => boolean;
 };
 

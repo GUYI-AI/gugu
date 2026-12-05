@@ -504,6 +504,13 @@ function linkType(source: string, target: string) {
   return disk.stat(source).then(stat => stat.isDirectory() ? directoryLinkType(target) : 'file' as const, () => 'file' as const);
 }
 
+/** The managed copy is one Gugu or the harness wrote by itself (`isLegacyGeneratedTarget`): an import may replace it. */
+async function generatedTarget(home: ResolvedAgentHome, item: SnapshotItem, mode: 'import' | 'upgrade' | 'repair' | 'reimport'): Promise<boolean> {
+  if (mode === 'repair' || !item.spec.isLegacyGeneratedTarget) return false;
+  const existing = await disk.readFile(join(home.configRoot, item.target), 'utf8').catch(() => null);
+  return existing !== null && item.spec.isLegacyGeneratedTarget(existing);
+}
+
 async function writeItem(
   home: ResolvedAgentHome, items: SnapshotItem[], mode: 'import' | 'upgrade' | 'repair' | 'reimport',
   guard?: (current: Buffer | null, currentHash?: string) => void,
@@ -517,7 +524,7 @@ async function writeItem(
     const before = await currentItemHash(home, first.target, first.spec);
     guard?.(null, before);
     if (before === first.hash) return;
-    if (before && mode !== 'reimport')
+    if (before && mode !== 'reimport' && !(await generatedTarget(home, first, mode)))
       throw new Error('Managed configuration already differs at ' + first.target);
     const temporary = target + '.' + randomUUID();
     try {
@@ -539,7 +546,7 @@ async function writeItem(
     const conflict = items.find((item) => {
       const managed = project(existing, item.spec, item.group);
       if (hash(managed) === item.hash) return false;
-      if (mode === 'upgrade' && item.spec.isLegacyGeneratedTarget?.(existing.toString('utf8'))) return false;
+      if (mode !== 'repair' && item.spec.isLegacyGeneratedTarget?.(existing.toString('utf8'))) return false;
       if (mode === 'repair' || !projected) return true;
       const incoming = parseDocument(item.bytes, item.spec.path);
       const current = parseDocument(managed, item.spec.path);
