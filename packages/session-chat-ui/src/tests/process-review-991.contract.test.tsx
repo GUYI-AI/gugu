@@ -69,6 +69,33 @@ describe('process review boundaries', () => {
     }
   });
 
+  it('hangs a wrapped failure line under its text, not back at the marker', async () => {
+    const reason = `cat: ${'no-such-directory/ '.repeat(30)}no-such-file.txt: No such file or directory`;
+    const v = mount([{ ...bash('cat no-such-file.txt'), status: 'error' as const, outputText: `Exit code 1\n${reason}` }, reply()]);
+    v.state.viewState.setCollapsed('review:process', true);
+    await until('the summary appears', () => v.host.querySelector('[data-slot="tool-run"]') !== null);
+    v.host.querySelector<HTMLButtonElement>('[data-slot="tool-run"] [data-collapse-id]')!.click();
+    await until('the failed command is a tool row', () => v.host.querySelector('[data-slot="tool-call-trigger"]') !== null);
+    v.host.querySelector<HTMLElement>('[data-slot="tool-call-trigger"]')!.click();
+    await until('the reason opens', () => (v.host.querySelector('[data-slot="tool-call-error"]')?.children.length ?? 0) === 2);
+    await v.settle();
+    const [first, wrapped] = [...v.host.querySelector('[data-slot="tool-call-error"]')!.children] as HTMLElement[];
+    const lefts = (line: HTMLElement) => { const range = document.createRange(); range.selectNodeContents(line);
+      // One left edge per visual line: a line's leading text fragment, ❌ its trailing spaces or end-of-line caret.
+      const byLine = new Map<number, number>();
+      for (const rect of range.getClientRects()) if (rect.width > 0) byLine.set(Math.round(rect.top), Math.min(byLine.get(Math.round(rect.top)) ?? Infinity, Math.round(rect.left)));
+      return [...byLine.entries()].sort(([a], [b]) => a - b).map(([, left]) => left); };
+    const marker = lefts(first)[0];
+    const column = parseFloat(getComputedStyle(first).paddingLeft) / 2;
+    const visual = lefts(wrapped);
+    // The reason's own line opens at the marker's column with two spaces; every part it wraps onto starts under the text.
+    expect(visual.length).toBeGreaterThan(1);
+    expect(Math.abs(visual[0] - marker)).toBeLessThanOrEqual(1);
+    expect(column).toBeGreaterThan(3);
+    for (const left of visual.slice(1)) expect(Math.abs(left - (marker + 2 * column))).toBeLessThanOrEqual(1);
+    expect(wrapped.scrollWidth).toBeLessThanOrEqual(wrapped.clientWidth + 1);
+  });
+
   it('does not create a trailing segment for a Stop with no continuation', async () => {
     const v = mount([reply('Important reply. '.repeat(100)), hook]);
     await until('the reply appears', () => v.host.querySelector('[data-user-card="answer"]') !== null);
