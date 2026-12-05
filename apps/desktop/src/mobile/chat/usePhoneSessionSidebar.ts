@@ -2,7 +2,7 @@ import { isChatListed } from '@gugu/core/shared/ui/chatModels'
 import { useChatSummaries } from '@/lib/chatSummariesBridge'
 import { useSidebarPinnedAgents } from '@/lib/sidebarChatsBridge'
 import { oneListAgentRows, oneListShows, useAgentHomes } from '@/lib/sidebarOneList'
-import { isOwnedAgentPeer, useOwnedAgentEntries } from '@/lib/ownedAgentConversation'
+import { isConversationOf, useOwnedAgentEntries } from '@/lib/ownedAgentConversation'
 import { useChatStore } from '@/store/chatContext'
 import { useTopicsOfChat } from '@/hooks/useTopics'
 import { directoryRows, useDirectoryDevices, useLiveDeviceSessions } from '@/session/renderer/lib/remote-sessions/session-directory'
@@ -20,8 +20,8 @@ export function usePhoneSessionSidebar({ sessionId, entry }: { sessionId: string
   useOwnedAgentEntries()
   const pins = useSidebarPinnedAgents()
   const homes = useAgentHomes(chats, pins)
-  const shown = chats.filter(chat => oneListShows(chat, isChatListed(chat, { hasDraft: !!drafts[chat.id]?.trim() }), homes, isOwnedAgentPeer))
-  const rows = oneListAgentRows(shown, new Map(pins.map(pin => [chats.find(chat => chat.peer_user_id === pin.agentUserId)?.id ?? pin.sessionId, pin])), isOwnedAgentPeer, identitiesById)
+  const shown = chats.filter(chat => oneListShows(chat, isChatListed(chat, { hasDraft: !!drafts[chat.id]?.trim() }), homes))
+  const rows = oneListAgentRows(shown, new Map(pins.map(pin => [chats.find(chat => isConversationOf(chat, pin.agentUserId))?.id ?? pin.sessionId, pin])), identitiesById)
   const projectKey = (device: string, project: string) => `${device}\u0000${project}`
   const families = agentFamilies(directory.map(({ deviceId, session }) => ({ id: session.conversationId,
     projectId: projectKey(deviceId, session.projectId), parentSessionId: session.parentConversationId,

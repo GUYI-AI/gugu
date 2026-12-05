@@ -9,7 +9,7 @@ import type { ContactUser } from '@gugu/core/shared/types/contacts'
 import { directoryDevices, directoryRows, liveDeviceSessions } from '@/session/renderer/lib/remote-sessions/session-directory'
 import { APP_SHOW_SESSION_EVENT } from '@/session/shared/extensions/app-runtime-protocol'
 import { desktopIpc } from '@/platform/desktopIpc'
-import { installOwnedAgentEntry, isOwnedAgent, ownedAgentConversation, type OwnedAgentOpenReceipt, type OwnedAgentPlace } from '@/lib/ownedAgentConversation'
+import { agentConversationOf, installOwnedAgentEntry, isOwnedAgent, isOwnedAgentPeer, ownedAgentConversation, type OwnedAgentOpenReceipt, type OwnedAgentPlace } from '@/lib/ownedAgentConversation'
 import { parseSessionpageAgentContext } from '@/lib/sessionpageAgentProjection'
 import { openTarget, type SenderFile } from '@/lib/guguLinks'
 import { notify } from '@/lib/notices'
@@ -57,10 +57,11 @@ export function useOwnedAgentConversationEntry(input: {
     const isCurrent = () => isLatest() && current.current.ownerId === state.ownerId
     cancelGroupRequest.current?.()
     const store = state.readChats()
-    const peer = state.chats().find(chat => chat.id === chatId && chat.kind === 'dm')?.peer_user_id ?? peerId
-    const contact = state.contacts().find(one => one.id === peer) ?? (peer ? store.identitiesById[peer] : undefined)
-    // A retired assistant's DM is an archive read as a chat (its conversation and files stay), not a 1:1 with an agent.
-    if (!contact || !isOwnedAgent(contact, state.ownerId) || contact.id === state.assistantId) return false
+    // The one rule (agentConversationOf). A peer named without its chat (a group participant, a sender's file) is asked as
+    // that agent of mine, the same `owns`.
+    const dm = state.chats().find(chat => chat.id === chatId && chat.kind === 'dm')
+    const agentId = dm ? agentConversationOf(dm) : peerId && isOwnedAgentPeer(peerId) ? peerId : null
+    if (!agentId) return false
     if (purpose && chatId) suspendOwnedAgentResources(state.ownerId, chatId)
     const incoming: NativeComposerDraft | undefined = typeof draft === 'string' ? { text: draft } : draft
     const existing = chatId ? store.drafts?.[chatId] ?? '' : ''
@@ -68,10 +69,10 @@ export function useOwnedAgentConversationEntry(input: {
     const carried = [...(chatId ? store.draftAttachments?.[chatId] ?? [] : []), ...(incoming?.files ?? []).map(file => ({ id: crypto.randomUUID(), file, kind: file.type.startsWith('image/') ? 'image' as const : 'file' as const }))]
     if (incoming && chatId) { store.writeDraft(chatId, text); store.setDraftAttachments(chatId, carried) }
     const api = desktopIpc()
-    void ownedAgentConversation(contact.id, {
+    void ownedAgentConversation(agentId, {
       // Read the directory on demand so device heartbeats do not re-render the shell.
       rows: directoryRows(directoryDevices(), liveDeviceSessions()),
-      localContext: async () => api ? parseSessionpageAgentContext(await api.invoke('sessionpage:agent-context', contact.id)) : null,
+      localContext: async () => api ? parseSessionpageAgentContext(await api.invoke('sessionpage:agent-context', agentId)) : null,
     }).then(async target => {
       const superseded = () => receipt?.reject(new Error('The conversation opening was superseded'))
       if (!isCurrent()) return superseded()
@@ -138,6 +139,7 @@ export function useOwnedAgentConversationEntry(input: {
     })
     return true
   }, [])
+  // A retired assistant's DM is an archive read as a chat (its conversation and files stay), not a 1:1 with an agent.
   useEffect(() => installOwnedAgentEntry({ open, owns: id => id !== current.current.assistantId && isOwnedAgent(current.current.contacts().find(contact => contact.id === id) ?? current.current.readChats().identitiesById[id], current.current.ownerId) }), [open, input.ownerId])
   return open
 }

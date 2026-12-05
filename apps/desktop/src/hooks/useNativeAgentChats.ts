@@ -3,7 +3,7 @@ import { replaceEqualDeep } from '@tanstack/react-query'
 import { shareRows } from '@/lib/chatProjectionAlgebra'
 import { memoizeByReference } from '@/lib/memoizeByReference'
 import type { ChatItem } from '@gugu/core/shared/types/chat'
-import { isOwnedAgentPeer, useOwnedAgentEntries } from '@/lib/ownedAgentConversation'
+import { agentConversationOf, useOwnedAgentEntries } from '@/lib/ownedAgentConversation'
 import { directoryRows, useDirectoryDevices, useLiveDeviceSessions } from '@/session/renderer/lib/remote-sessions/session-directory'
 import type { SessionpageSessionSummary } from '@gugu/session-core/session-record/contract'
 import { useActivityPreviewText } from './useActivityPreviewText'
@@ -42,8 +42,9 @@ export function useNativeAgentChats(chats: readonly ChatItem[]): ChatItem[] {
       : withNotifications
   }), [activityText])
   const shared = useRef<ChatItem[]>([])
-  shared.current = shareRows(shared.current, chats.map(chat => project(chat,
-    chat.kind === 'dm' && isOwnedAgentPeer(chat.peer_user_id)
-      ? sessionsByAgent[chat.peer_user_id ?? ''] : undefined)))
+  shared.current = shareRows(shared.current, chats.map(chat => {
+    const agent = agentConversationOf(chat)
+    return project(chat, agent ? sessionsByAgent[agent] : undefined)
+  }))
   return shared.current
 }

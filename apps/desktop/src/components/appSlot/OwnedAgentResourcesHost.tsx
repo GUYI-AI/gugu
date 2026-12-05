@@ -3,7 +3,7 @@ import { useCallback, useEffect, useSyncExternalStore, type ReactNode } from 're
 import { observer } from 'mobx-react-lite'
 import { readShellSlots } from '@/lib/shellSlots'
 import { readChatSummary } from '@/lib/chatSummariesBridge'
-import { isOwnedAgentPeer } from '@/lib/ownedAgentConversation'
+import { agentConversationOf } from '@/lib/ownedAgentConversation'
 import { ownedAgentResourceSlotKey, ownedAgentResourceHost, canTakeOwnedAgentResource, hostOwnedAgentResources, OWNED_AGENT_RESOURCE_HOST_REQUEST, clearOwnedAgentResources, useOwnedAgentResourceHosts, type OwnedAgentResourceHost } from '@/lib/ownedAgentResources'
 import { panelTabsOf, panelTabOf, openPanelItem, closeChatTab, type ChatPanelTab } from '@/session/renderer/features/chats/chat-tabs/chat-layouts'
 import { installOwnedAgentResourceTabs } from '@/lib/ownedAgentResources'
@@ -24,7 +24,7 @@ export function OwnedAgentResourcesHost({ ownerId, mobile = false }: { ownerId: 
   useEffect(() => {
     const restore = (event: Event) => {
       const target = (event as CustomEvent<OwnedAgentResourceHost>).detail
-      if (target && !ownedAgentResourceHost(ownerId, target.chatId) && isOwnedAgentPeer(readChatSummary(target.chatId)?.peerUserId)) hostOwnedAgentResources(ownerId, target.chatId, target)
+      if (target && !ownedAgentResourceHost(ownerId, target.chatId) && agentConversationOf(readChatSummary(target.chatId))) hostOwnedAgentResources(ownerId, target.chatId, target)
     }
     window.addEventListener(OWNED_AGENT_RESOURCE_HOST_REQUEST, restore)
     return () => { window.removeEventListener(OWNED_AGENT_RESOURCE_HOST_REQUEST, restore); clearOwnedAgentResources(ownerId) }
