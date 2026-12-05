@@ -174,6 +174,12 @@ export function classifyTurnFailure(fact: TurnFailureFact): ClassifiedTurnFailur
   }
 }
 
+/** Why the sign-in failed, when the person needs to know more than "sign in again". */
+function signInReason(fact: Extract<TurnFailureFact, { at: 'prompt' }>): { signInReason?: 'referenced' | 'revoked' } {
+  if (fact.credentialReference) return { signInReason: 'referenced' };
+  return isCodexRefreshTokenRevoked(fact.cause) ? { signInReason: 'revoked' } : {};
+}
+
 function classifyPromptFailure(fact: Extract<TurnFailureFact, { at: 'prompt' }>): ClassifiedTurnFailure {
   const provisional = !providerAuthored(fact.cause);
   // JSON-RPC 取消与主动关闭的无上游回复回合均落 cancelled，上游已回复时保留其原话。
@@ -205,8 +211,7 @@ function classifyPromptFailure(fact: Extract<TurnFailureFact, { at: 'prompt' }>)
       reason: 'prompt_failed',
       ...(detail ? { detail } : {}),
       ...(signInRequired ? { signInRequired: true } : {}),
-      ...(signInRequired && fact.credentialReference ? { signInReason: 'referenced' as const }
-        : signInRequired && isCodexRefreshTokenRevoked(fact.cause) ? { signInReason: 'revoked' as const } : {}),
+      ...(signInRequired ? signInReason(fact) : {}),
       ...(said ? { said } : {}),
     },
     provisional,
