@@ -180,7 +180,7 @@ it('a compressed photo keeps its quality choice under the tile, and the tile its
     expect(chip.contains(quality())).toBe(false)
     await expect.element(page.elementLocator(quality()!)).toBeVisible()
     await act(async () => quality()!.click())
-    await vi.waitFor(() => expect(quality()!.textContent).toBe('使用压缩图'))
+    await vi.waitFor(() => expect(quality()!.textContent).toBe('压缩发送'))
     expect(view).not.toHaveBeenCalled()
     await act(async () => chip.click())
     expect(view).toHaveBeenCalledOnce()
