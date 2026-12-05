@@ -199,7 +199,7 @@ export interface AppInstallConsentRequest {
   /** A package from a chat: who sent it, and what installed here it replaces (`AttachmentSheetSource`). */
   attachment?: AttachmentSheetSource;
   /** From the market (installExtensionFromMarket): where this version's code is, as the market recorded it, and what it changed. */
-  market?: { source: MarketCodeSource; releaseNotes?: string };
+  market?: { source: MarketCodeSource; releaseNotes?: string; releaseNotesLocalized?: Record<string, string> };
   /** Who gets its tools on the computer it installs on (architecture §4: an install writes this computer's half only). */
   given?: InstallGrant;
   /** D-31 The one ask, wherever it is drawn: its approval in the agent's session and this window's sheet share it. */

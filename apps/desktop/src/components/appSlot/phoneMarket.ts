@@ -20,6 +20,7 @@ interface MarketPackage {
   sha256: string
   source: MarketCodeSource
   releaseNotes: string
+  releaseNotesLocalized?: Record<string, string>
   /** #1931 Its signed release, verified before the package was fetched: only for an App the trust table names. */
   release?: { release: SignedRelease; proof: MarketReleaseProof }
 }
@@ -137,5 +138,5 @@ async function downloadPhoneMarketPackage(read: MarketRead, host: () => MarketHo
   // Consent binds a manifest, not code: anyone able to swap the file on the download site could put other code under
   // a list of permissions already agreed to. This is what stops that.
   if (sha256 !== row.sha256) throw new Error(`${appId}@${row.version}: the file does not match what was published`)
-  return { bytes, version: row.version, sha256, source: row.source, releaseNotes: row.releaseNotes, ...(signed ? { release: signed } : {}) }
+  return { bytes, version: row.version, sha256, source: row.source, releaseNotes: row.releaseNotes, releaseNotesLocalized: row.releaseNotesLocalized, ...(signed ? { release: signed } : {}) }
 }
