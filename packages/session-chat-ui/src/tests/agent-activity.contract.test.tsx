@@ -285,6 +285,25 @@ describe('approved A2A activity', () => {
       await until(`its process line is live after a ${id} send`, () => liveLine(t));
     }
   });
+  it('keeps the run live while its group send is still in flight', async () => {
+    const liveLine = (t: Awaited<ReturnType<typeof mount>>) => !!t.host.querySelector('[data-slot="turn-process"][data-live="true"], [data-conversation-process][data-live="true"]');
+    for (const [id, toUserIds] of [['group', undefined], ['peer', [peer]]] as const) {
+      const t = await mount(800, [turn('in', [delivery('incoming')])]);
+      const firstReply: ChatMessage = { ...ordinary(`first-${id}:sent:receipt`), text: 'Got it.',
+        sentAddresses: { target: { kind: 'chat', conversationId: 'group', whisper: false, threadRootId: null },
+          recipients: [`user:${me}`], confirmed: true, chatKind: 'group', replyTo: null } };
+      const sleep = { kind: 'execute-tool-call' as const, id: `sleep-${id}`, seq: 0, toolCallId: `sleep-${id}`, title: 'Waiting for sleep',
+        command: 'sleep 6', status: 'done' as const };
+      const call = { kind: 'mcp-tool-call' as const, id: `send-${id}`, toolCallId: `send-${id}`, seq: 0, title: 'Send',
+        server: 'plugin_gugu-product_gugu', tool: 'message_send', status: 'running' as const,
+        rawInput: JSON.stringify({ chat_id: 'group', ...(toUserIds ? { to_user_ids: toUserIds } : {}), text: 'Halfway there' }) };
+      const running: TranscriptTurn = { id: `card-${id}`, seq: 1, initiator: 'user',
+        items: [ordinary('The owner hands over a card.', 'user'), ordinary('Replying first'), firstReply, sleep, call] as TranscriptTurn['items'] };
+      // Codex: the send call runs until the server confirms it, and the work before it is what the viewer watches.
+      t.state.transcript.activeTurn.set(running, 'generating');
+      await until(`its process line is live while a ${id} send is in flight`, () => liveLine(t));
+    }
+  });
   it('joins a group reply to the viewer with adjacent agent activity in one row', async () => {
     const base: ChatMessage = { ...ordinary('reply:sent:receipt'), text: 'I answered your question.',
       sentAddresses: { target: { kind: 'chat', conversationId: 'group', whisper: false, threadRootId: null },
