@@ -134,7 +134,7 @@ describe('模型面板:单行清单 · 悬浮详情卡 · 底部去路', () => {
     expect(rows.slice(0, -1).every(row => row.getAttribute('role') === 'option')).toBe(true)
     expect(manage.getBoundingClientRect().width).toBeCloseTo(rowByName('Opus 5.5').getBoundingClientRect().width, 0)
     const footer = panel()!.querySelector('[data-slot="composer-model-footer"]')!
-    expect(getComputedStyle(footer).borderTopWidth).toBe('1px')
+    expect(footer.querySelector('[role="separator"]')).not.toBeNull()
   })
 
   it('opens an explicit thinking submenu from the selected model detail', async () => {

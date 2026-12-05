@@ -15,69 +15,28 @@ import { ContextMenu as ContextMenuPrimitive } from '@base-ui/react/context-menu
 import { Children, useMemo, useRef, useState, type ComponentProps, type CSSProperties, type ReactNode, type RefObject } from 'react'
 import { cn } from '@/lib/cn'
 import { Check, ChevronRight, Search } from '@/lib/icons'
-import { popupMotion } from './variants'
+import * as menu from '@gugu/session-ui/styles/recipes/menu'
 import { useBackLayer } from './sheetStack'
 import { useMobileShell } from '../../hooks/useMobileShell'
 import { useUiPortalContainer, useUiPopupZIndex, OpenLayer } from '@gugu/session-ui/react/primitives'
 import { useProbedRef } from '@/lib/overlayOcclusion'
 
-// @@@menu-variants - 菜单样式的唯一真相。`gg-menu*` 类名保留但不再承载样式:
-// Sidebar.css 的 `.gg-sidebar-profile-actions .gg-menu-item-icon > svg` 按这些名字定位,
-// 它们是稳定的语义锚点。
-const menuPositioner = 'outline-none'
-
-const menuPopup = cn(
-  // @@@menu-height - 菜单最多撑到窗口里放得下的高度(Base UI 在 positioner 上给的 --available-height),多出来的在弹层里滚;
-  // ❌ 一长列拖出窗口底边(owner 11-10:群文件「上传者」几十个成员)。
-  'gg-menu box-border max-h-[var(--available-height)] overflow-x-hidden overflow-y-auto outline-none',
-  // @@@float-one-edge (Refs #6104) — 浮层只画**一层抬起**,❌ 不再叠一圈描边。
-  // design.md:「Do not stack a border, a ring, and a shadow on one edge.」
-  // 原配方是 `border border-[var(--menu-border)]` + `shadow-[var(--shadow-lift)]`,两者共边。
-  'rounded-[var(--radius-surface)]',
-  'bg-[var(--menu-bg)] text-[var(--menu-fg)] shadow-[var(--shadow-lift)]',
-  popupMotion,
-)
-
-// @@@menu-spacing - 菜单是可重复操作的控件组，弹层与每行都必须留出稳定的内容安全区。
-// Inline padding keeps the spacing alive under the renderer's global reset without exempting the
-// entire menu-item subtree from the reset.
-// (这里刻意不写那个标签的字面量:scripts/checks/check-ui-visual-spec.mts 连注释一起数 rawButtons。)
-// ⚠️ `w-full` 与 `text-left` 不能省:行可以经 `render` 换成原生按钮元素(头栏 ⋯ 菜单的「群公告 / 设置」),
-// 而按钮 ① 即使 display:flex,宽度 auto 也按内容收缩(HTML 规范给 button 的 fit-content),不像 div 那样撑满 ⇒
-// 可点范围与高亮只剩「图标 + 两个字」那一截,行右边大半截点了没反应(owner 2026-09-27 真机);
-// ② 默认 text-align:center —— 撑满之后 flex-1 的文字格就把字摆到正中。
-const menuItem = cn(
-  // 手机(<720,与 ui/Button 同一条断点)行高到触控档,和手机上别的菜单一样高。
-  'gg-menu-item box-border flex w-full min-h-9 max-[719px]:min-h-[var(--control-h-touch)] items-center gap-2 text-left outline-none',
-  'rounded-[var(--radius-control)] text-[length:var(--font-body)] leading-[var(--line-height-base)]',
-  'cursor-pointer select-none text-[var(--menu-fg)]',
-  'transition-colors duration-[var(--dur-fast)] ease-out motion-reduce:transition-none',
-  'data-[highlighted]:bg-[var(--menu-item-hover)]',
-  '[&[data-pressed]:not([data-disabled])]:scale-[0.99]',
-  'data-[variant=danger]:text-[var(--menu-danger)]',
-  'data-[disabled]:cursor-default data-[disabled]:text-[var(--menu-icon)]',
-)
-
-const menuItemIcon = cn(
-  'gg-menu-item-icon flex h-5 w-5 flex-[0_0_20px] items-center justify-center',
-  'text-[var(--menu-icon)] [&>svg]:h-5 [&>svg]:w-5',
-  'group-data-[variant=danger]/menu-item:text-[var(--menu-danger)]',
-)
-
-const menuItemLabel = 'gg-menu-item-label min-w-0 flex-1'
+// @@@menu-variants - The look of a menu is one recipe, shared with the composer's menus in session-ui (@@@one-menu-look):
+// surface, row, icon slot, trailing check, separator, search field. The `gg-menu*` class names stay as stable anchors
+// (Sidebar.css targets `.gg-sidebar-profile-actions .gg-menu-item-icon > svg`); they carry no style.
+const menuPopup = cn('gg-menu', menu.menuSurface)
+const menuItem = cn('gg-menu-item', menu.menuRow)
+const menuItemIcon = cn('gg-menu-item-icon', menu.menuRowIcon)
+const menuItemLabel = cn('gg-menu-item-label', menu.menuRowLabel)
 
 /**
  * 给自己画列表框的地方(输入框下面的下拉建议,role=listbox)复用菜单的外观:同一张浮层、同一种行,
  * 行的高亮同样挂 `data-highlighted`。❌ 另起一套下拉样式。
  * 浮层要 portal 出去(同菜单),❌ 画在面板里 —— 面板里后画的兄弟会盖在它上面、滚动容器会裁它。
- * 列表自己画的那一层(`<ul>` 与行)用 `p-1` / `px-[10px] py-[6px]`,与下面 Menu / MenuItem 的内联间距逐值相同。
  */
 export const menuSurfaceClassName = menuPopup
 export const menuRowClassName = menuItem
 export const menuRowLabelClassName = menuItemLabel
-const menuSurfacePadding = 'var(--gg-menu-padding, 4px)'
-const menuRowPadding = 'var(--gg-menu-item-padding, 6px 10px)'
-export const menuOptionClassName = cn(menuItem, '[padding:var(--gg-menu-item-padding,6px_10px)]')
 const menuInset = 'data-[inset=true]:[padding-inline-start:2rem]'
 
 export function useMenuLayerStyle(override?: number | string) {
@@ -87,7 +46,7 @@ export function useMenuLayerStyle(override?: number | string) {
 
 /** A row the size of a menu item that is not one: a placeholder while the items are not known, or why they are not. */
 export function MenuRow({ children }: { children: ReactNode }) {
-  return <div className="flex w-full min-h-9 items-center [padding:var(--gg-menu-item-padding,6px_10px)]">{children}</div>
+  return <div className={cn(menuItem, 'cursor-default')}>{children}</div>
 }
 
 /** A pointer coordinate (context menu) or the element the menu was opened from. */
@@ -161,7 +120,7 @@ export function Menu({
       <MenuPrimitive.Portal container={portalContainer}>
         {backdropClassName && <MenuPrimitive.Backdrop className={backdropClassName} />}
         <MenuPrimitive.Positioner
-          className={cn('gg-menu-positioner', menuPositioner)}
+          className="gg-menu-positioner outline-none"
           anchor={elementAnchor ?? pointAnchor}
           positionMethod="fixed"
           side="bottom"
@@ -181,7 +140,7 @@ export function Menu({
             className={popupClassName ?? menuPopup}
             data-occludes-browser-page
             aria-label={ariaLabel}
-            style={popupClassName ? style : { minWidth: Math.max(minWidth, 0), padding: menuSurfacePadding, ...style }}
+            style={popupClassName ? style : { minWidth: Math.max(minWidth, 0), ...style }}
           >
             {children}
           </MenuPrimitive.Popup>
@@ -227,7 +186,7 @@ export function MenuItem({ icon, danger, disabled, title, className, style, 'dat
     <MenuPrimitive.Item
       {...(checked === undefined ? {} : { role: 'menuitemradio', 'aria-checked': checked })}
       className={cn('group/menu-item', menuItem, className)}
-      style={{ padding: menuRowPadding, ...style }}
+      style={style}
       data-variant={danger ? 'danger' : 'default'}
       data-testid={testId}
       disabled={disabled}
@@ -240,22 +199,18 @@ export function MenuItem({ icon, danger, disabled, title, className, style, 'dat
       {icon != null && <span className={menuItemIcon}>{icon}</span>}
       <span className={menuItemLabel}>{children}</span>
       {shortcut != null && (
-        <span
-          className="gg-menu-item-shortcut ms-6 shrink-0 text-[length:var(--font-caption)] text-[var(--menu-icon)]"
-          aria-hidden="true"
-        >
+        <span className={cn('gg-menu-item-shortcut ms-6', menu.menuRowTrailing)} aria-hidden="true">
           {shortcut}
         </span>
       )}
-      {checked && <Check size={16} aria-hidden className="shrink-0 text-[var(--menu-fg)]" />}
-      {submenu && <ChevronRight size={14} aria-hidden className="shrink-0 text-[var(--menu-icon)]" />}
+      {checked && <Check size={16} aria-hidden className={menu.menuRowCheck} />}
+      {submenu && <ChevronRight size={14} aria-hidden className={menu.menuRowChevron} />}
     </MenuPrimitive.Item>
   )
 }
 
-const submenuRowStyle: CSSProperties = { padding: menuRowPadding }
 // 子菜单与父菜单同一个高度上限(@@@menu-height):群页头 ⋯ →「话题」话题一多就一直往下撑出窗口(owner 10-28)。
-const submenuPopupStyle: CSSProperties = { minWidth: 160, maxWidth: 320, padding: menuSurfacePadding }
+const submenuPopupStyle: CSSProperties = { minWidth: 160, maxWidth: 320 }
 // A searchable list stops at about ten rows even in a tall window: the field finds the rest.
 const searchableSubmenuPopupStyle: CSSProperties = { width: 260, maxHeight: 'min(var(--available-height), 420px)' }
 
@@ -268,22 +223,22 @@ const MENU_KEYS = new Set(['Escape', 'Tab', 'ArrowDown', 'ArrowUp', 'Enter'])
 
 export function MenuSearch({ value, onChange, placeholder, noResults, empty, className }: Partial<Pick<MenuSearchState, 'noResults' | 'empty'>>
   & Pick<MenuSearchState, 'value' | 'onChange' | 'placeholder'> & {
-  /** Default: across the full width of a menu's 4px-padded surface. A surface without padding passes its own margins. */
+  /** Adjusts the field's place (the recipe puts it across the full width of a menu's padded surface, at its top). */
   className?: string
 }) {
   return (<>
-    <div className={cn('gg-menu-search sticky z-[1] flex items-center gap-2 border-b border-[var(--border)] bg-inherit px-3 py-2', className ?? 'top-[-4px] -mx-1 -mt-1 mb-1')}>
-      <Search size={14} aria-hidden className="shrink-0 text-[var(--menu-icon)]" />
+    <div className={cn('gg-menu-search', menu.menuSearch, className)}>
+      <Search size={14} aria-hidden className="shrink-0" />
       <input
         value={value}
         onChange={event => onChange(event.target.value)}
         onKeyDown={event => { if (!MENU_KEYS.has(event.key)) event.stopPropagation() }}
         placeholder={placeholder}
         aria-label={placeholder}
-        className="min-w-0 flex-1 bg-transparent text-[length:var(--font-body)] text-inherit outline-none placeholder:text-[var(--menu-icon)]"
+        className={menu.menuSearchInput}
       />
     </div>
-    {empty && <div className="text-[length:var(--font-body)] text-[var(--menu-icon)]" style={submenuRowStyle}>{noResults}</div>}
+    {empty && <div className={menu.menuNote}>{noResults}</div>}
   </>)
 }
 
@@ -320,10 +275,10 @@ export function MenuSubmenu({ icon, label, 'data-testid': testId, popupStyle, po
   const submenuPositionerStyle = useMenuLayerStyle()
   return (
     <MenuPrimitive.SubmenuRoot>
-      <MenuPrimitive.SubmenuTrigger className={cn('group/menu-item', menuItem)} style={submenuRowStyle} data-testid={testId}>
+      <MenuPrimitive.SubmenuTrigger className={cn('group/menu-item', menuItem, menu.menuSubmenuRow)} data-testid={testId}>
         {icon != null && <span className={menuItemIcon}>{icon}</span>}
         <span className={menuItemLabel}>{label}</span>
-        <ChevronRight size={14} aria-hidden className="shrink-0 text-[var(--menu-icon)]" />
+        <ChevronRight size={14} aria-hidden className={menu.menuRowChevron} />
       </MenuPrimitive.SubmenuTrigger>
       <MenuPrimitive.Portal container={portalContainer}>
         <MenuPrimitive.Positioner className="gg-menu-positioner" positionMethod="fixed" collisionPadding={8} style={submenuPositionerStyle}>
@@ -363,7 +318,7 @@ export function MenuSeparator({ className, ...props }: MenuPrimitive.Separator.P
   return (
     <MenuPrimitive.Separator
       data-slot="menu-separator"
-      className={cn('gg-menu-separator -mx-1 my-1 h-px bg-[var(--border)]', className)}
+      className={cn('gg-menu-separator', menu.menuSeparator, className)}
       {...props}
     />
   )
@@ -432,7 +387,7 @@ export function DropdownMenuContent({
           className={cn(menuPopup, className)}
           data-slot="dropdown-menu-content"
           data-occludes-browser-page
-          style={{ padding: menuSurfacePadding, ...style }}
+          style={style}
           {...props}
         />
       </MenuPrimitive.Positioner>
@@ -444,7 +399,7 @@ export function DropdownMenuContent({
 export function DropdownMenuGroup({ label, labelClassName, children, ...props }:
   MenuPrimitive.Group.Props & { label?: ReactNode; labelClassName?: string }) {
   return <MenuPrimitive.Group data-slot="dropdown-menu-group" {...props}>
-    {label && <MenuPrimitive.GroupLabel data-slot="dropdown-menu-label" className={cn('px-2 py-1 text-[length:var(--font-caption)] text-[var(--menu-icon)]', labelClassName)}>{label}</MenuPrimitive.GroupLabel>}
+    {label && <MenuPrimitive.GroupLabel data-slot="dropdown-menu-label" className={cn(menu.menuGroupLabel, labelClassName)}>{label}</MenuPrimitive.GroupLabel>}
     {children}
   </MenuPrimitive.Group>
 }
@@ -454,7 +409,7 @@ const dropdownRow = 'group/dropdown-menu-item data-[variant=destructive]:text-[v
 export function DropdownMenuItem({ className, inset, variant = 'default', style, ...props }:
   MenuPrimitive.Item.Props & { inset?: boolean; variant?: 'default' | 'destructive' }) {
   return <MenuPrimitive.Item data-slot="dropdown-menu-item" data-inset={inset} data-variant={variant}
-    className={cn(menuOptionClassName, menuInset, dropdownRow, className)} style={style} {...props} />
+    className={cn(menuItem, menuInset, dropdownRow, className)} style={style} {...props} />
 }
 
 export function DropdownMenuSub(props: MenuPrimitive.SubmenuRoot.Props) {
@@ -463,8 +418,8 @@ export function DropdownMenuSub(props: MenuPrimitive.SubmenuRoot.Props) {
 
 export function DropdownMenuSubTrigger({ className, inset, children, style, ...props }: MenuPrimitive.SubmenuTrigger.Props & { inset?: boolean }) {
   return <MenuPrimitive.SubmenuTrigger data-slot="dropdown-menu-sub-trigger" data-inset={inset}
-    className={cn(menuOptionClassName, menuInset, 'data-popup-open:bg-[var(--menu-item-hover)]', className)} style={style} {...props}>
-    {children}<ChevronRight size={14} aria-hidden className="ml-auto shrink-0 text-[var(--menu-icon)]" />
+    className={cn(menuItem, menuInset, menu.menuSubmenuRow, className)} style={style} {...props}>
+    {children}<ChevronRight size={14} aria-hidden className={cn('ml-auto', menu.menuRowChevron)} />
   </MenuPrimitive.SubmenuTrigger>
 }
 
@@ -472,8 +427,8 @@ export function DropdownMenuSubContent({ alignOffset = -3, side = 'right', sideO
   return <DropdownMenuContent data-slot="dropdown-menu-sub-content" alignOffset={alignOffset} side={side} sideOffset={sideOffset} className={cn('w-auto min-w-24', className)} {...props} />
 }
 
-const menuChoiceRow = cn(menuOptionClassName, menuInset, 'data-checked:bg-[var(--selected)]')
-const menuChoiceTick = <Check size={16} aria-hidden className="ml-auto shrink-0 text-[var(--menu-fg)]" />
+const menuChoiceRow = cn(menuItem, menuInset, 'data-checked:bg-[var(--selected)]')
+const menuChoiceTick = <Check size={16} aria-hidden className={cn('ml-auto', menu.menuRowCheck)} />
 
 export function DropdownMenuCheckboxItem({ className, children, inset, style, ...props }: MenuPrimitive.CheckboxItem.Props & { inset?: boolean }) {
   return <MenuPrimitive.CheckboxItem data-slot="dropdown-menu-checkbox-item" data-inset={inset}
@@ -498,7 +453,7 @@ export function DropdownMenuSeparator(props: MenuPrimitive.Separator.Props) {
 }
 
 export function DropdownMenuShortcut({ className, ...props }: ComponentProps<'span'>) {
-  return <span data-slot="dropdown-menu-shortcut" className={cn('ml-auto shrink-0 text-[length:var(--font-caption)] text-[var(--menu-icon)]', className)} {...props} />
+  return <span data-slot="dropdown-menu-shortcut" className={cn(menu.menuRowTrailing, className)} {...props} />
 }
 
 /**
