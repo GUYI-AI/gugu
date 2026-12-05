@@ -19,6 +19,7 @@
     "jszip": "3.10.1",
     "katex": "^0.16.47",
     "lottie-web": "5.13.0",
+    "opencc-js": "1.4.2",
     "pdfjs-dist": "5.6.205",
     "streamdown": "^2.7.0"
   }
