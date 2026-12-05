@@ -53,19 +53,17 @@
 .ia-header-end { margin-inline-start: auto; }
 @media (max-width: 900px) { .ia-editor:not([data-mobile]) .ia-header { --ia-gap: 4px; } }
 /* Narrower than 825 (the viewer window goes down to 480): two fixed rows instead of wrapping — the tools with Done on the
-   first (41), the colours, widths and undo/redo on the second (40), both from the traffic-light inset on one 36 grid,
-   a divider taking a control's column. */
+   first, the colours, widths and undo/redo on the second, both from the traffic-light inset on one 36 grid (a divider
+   takes 16), with 4/8/4 around the rows so the first sits where the single row does. */
 @media (max-width: 824px) {
-  .ia-editor:not([data-mobile]) .ia-header { display: grid; grid-template-columns: 1fr auto; grid-template-rows: 38px 40px; align-items: center; row-gap: 0; padding-block: 2px 0; }
+  .ia-editor:not([data-mobile]) .ia-header { display: grid; grid-template-columns: 1fr auto; grid-template-rows: var(--control-h-md) var(--control-h-md); align-items: center; row-gap: 8px; padding-block: 4px; }
   .ia-editor:not([data-mobile]) .ia-header .ia-toolbar { display: contents; }
   .ia-editor:not([data-mobile]) .ia-header .ia-tools { grid-area: 1 / 1; }
   .ia-editor:not([data-mobile]) .ia-header .ia-header-end { grid-area: 1 / 2; }
   .ia-editor:not([data-mobile]) .ia-header .ia-style-tools { grid-area: 2 / 1 / 3 / 3; }
   .ia-editor:not([data-mobile]) .ia-toolbar > .ia-divider { display: none; }
-  .ia-editor:not([data-mobile]) .ia-style-tools > .ia-divider { width: var(--control-h-md); background: linear-gradient(var(--border), var(--border)) center / 1px 18px no-repeat; }
+  .ia-editor:not([data-mobile]) .ia-style-tools > .ia-divider { width: 16px; background: linear-gradient(var(--border), var(--border)) center / 1px 18px no-repeat; }
 }
-/* Twelve columns of 36 need 504 after the inset; below that the two dividers narrow to 16 so the row still fits. */
-@media (max-width: 519px) { .ia-editor:not([data-mobile]) .ia-style-tools > .ia-divider { width: 16px; } }
 .ia-editor[data-mobile] .ia-header { padding: calc(env(safe-area-inset-top) + 8px) 12px 8px; }
 .ia-editor[data-mobile] .ia-toolbar { flex-direction: column; flex: 0 0 auto; gap: 4px; box-shadow: none; border-radius: 0; background: var(--bg); margin: 0; padding: 4px 8px 8px; }
 .ia-editor[data-mobile] .ia-tools { gap: 0; }
