@@ -178,16 +178,16 @@ export async function runScenario(scenario: Scenario, shotDir: string): Promise<
   return { scenario: scenario.id, sources: scenario.sources, frames: frame, findings, firstByRule };
 }
 
-/** A folded record (fold.test.ts) as host steps: each prefix snapshot seeds the finished turns and sets the open one. */
-export function recordScenario(folded: { name: string; steps: { lines: number; turns: TranscriptTurn[] }[] }): Scenario {
+/**
+ * A folded record (fold.test.ts) as host steps: each prefix snapshot seeds the finished turns and sets the open one.
+ * What must show is what the person typed, counted from the raw lines (`expected`), never from the folded turns.
+ */
+export function recordScenario(folded: { name: string; steps: { lines: number; turns: TranscriptTurn[]; expected: { line: number; text: string }[] }[] }): Scenario {
   let before = new Set<string>();
   const steps: Step[] = folded.steps.map((snap) => {
     const done = snap.turns.filter((turn) => turn.endedAt !== undefined);
     const live = snap.turns.find((turn) => turn.endedAt === undefined) ?? null;
-    const promise = snap.turns.flatMap((turn) => turn.items
-      .filter((item): item is Extract<typeof item, { kind: 'message' }> => item.kind === 'message' && item.role === 'user')
-      .filter((item) => !/^\s*<gugu_/.test(item.text ?? ''))
-      .map((item) => ({ id: item.id, text: item.text ?? '' })));
+    const promise = snap.expected.map((typed) => ({ id: `line:${typed.line}`, text: typed.text }));
     // A rewind or rollback takes messages out of the record: the host withdraws them.
     const now = new Set(promise.map((p) => p.id));
     const withdraw = [...before].filter((id) => !now.has(id));
@@ -212,4 +212,14 @@ export function recordScenario(folded: { name: string; steps: { lines: number; t
     };
   });
   return { id: folded.name, sources: [folded.name], tail: 2, steps };
+}
+
+/**
+ * The same record opened later in one go: the page mounts on the whole record, as a reader reopening the session sees
+ * it. Replayed prefix by prefix, a bubble that was once the newest stays expanded; opened cold it is folded.
+ */
+export function recordOpenScenario(folded: Parameters<typeof recordScenario>[0]): Scenario {
+  const last = folded.steps.at(-1)!;
+  const replay = recordScenario({ ...folded, steps: [last] });
+  return { ...replay, id: `${folded.name}@open` };
 }

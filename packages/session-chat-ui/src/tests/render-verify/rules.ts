@@ -6,6 +6,7 @@
  * R2 order     — user messages appear in the order they were sent.
  * R3 no-raw    — no protocol text on screen (<gugu_…> envelopes, CDATA).
  * R4 not-blank — once a handed-over message has been on screen, the page never goes without a row with content.
+ * "On screen" means the words lie inside the card's visible box, not only in its DOM (a folded bubble hides its end).
  * R5 kept      — a user message once on screen (and not withdrawn by the host) stays on screen in every frame.
  * R6 fold      — after the page settles: a live turn's process is open while it is the newest process on the page
  *                (a steered turn's earlier segments are finished ones), a finished one closed, a reader's own
@@ -36,17 +37,54 @@ export type Violation = { rule: RuleId; detail: string; evidence: string };
 
 const RAW = /<\/?gugu_[a-z_]+|<!\[CDATA\[/;
 
+/** Text without whitespace: inline chips (a link's icon) change spacing, not words. */
+const squash = (text: string) => text.replace(/\s+/g, '');
+
 /** First 48 chars, whitespace collapsed: enough to find a message's words inside a card that adds UI text. */
 export const key = (text: string) => text.replace(/\s+/g, ' ').trim().slice(0, 48);
 
-type Card = { id: string; text: string; height: number };
+type Card = { id: string; text: string; height: number; el: HTMLElement };
 
 function cards(host: HTMLElement): Card[] {
   return [...host.querySelectorAll<HTMLElement>('[data-user-card]')].map((el) => ({
     id: el.getAttribute('data-user-card') ?? '',
-    text: (el.innerText || el.textContent || '').replace(/\s+/g, ' ').trim(),
+    text: (el.textContent || '').replace(/\s+/g, ' ').trim(),
     height: el.getBoundingClientRect().height,
+    el,
   }));
+}
+
+/**
+ * Whether the words a key starts with are where a reader can see them: inside every clipping box up to the card
+ * (a folded bubble keeps its text in the DOM but cuts it off at "Show all"). The words are looked up by their first
+ * 12 characters in one text node, else their first word; not finding them counts as not visible, so a miss is loud.
+ */
+function wordsVisible(card: HTMLElement, k: string): boolean {
+  // The words' start: their first 12 characters if one text node holds them, else their first word.
+  const pattern = (probe: string) => new RegExp(probe.trim().split(/\s+/).map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('\\s+'));
+  const probes = [pattern(k.slice(0, 12)), pattern(k.split(' ')[0]!)];
+  for (const probe of probes) {
+    const walker = document.createTreeWalker(card, NodeFilter.SHOW_TEXT);
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      const raw = node.textContent ?? '';
+      const found = probe.exec(raw);
+      if (!found) continue;
+      const range = document.createRange();
+      range.setStart(node, found.index);
+      range.setEnd(node, found.index + 1);
+      const r = range.getBoundingClientRect();
+      if (r.height === 0) return false;
+      for (let el: HTMLElement | null = node.parentElement; el; el = el.parentElement) {
+        if (getComputedStyle(el).overflow !== 'visible') {
+          const box = el.getBoundingClientRect();
+          if (r.top < box.top - 1 || r.bottom > box.bottom + 1) return false;
+        }
+        if (el === card) break;
+      }
+      return true;
+    }
+  }
+  return false;
 }
 
 /** The promised text a card draws: the longest one it contains ("hello" must not claim "hello again"). */
@@ -54,13 +92,13 @@ function drawnText(card: Card, promised: readonly Promised[]): string | undefine
   let best: string | undefined;
   for (const p of promised) {
     const k = key(p.text);
-    if (k && card.text.includes(k) && (!best || k.length > best.length)) best = k;
+    if (k && squash(card.text).includes(squash(k)) && (!best || k.length > best.length)) best = k;
   }
   return best;
 }
 
 function shown(card: Card, text: string, promised: readonly Promised[]): boolean {
-  return card.height > 0 && drawnText(card, promised) === key(text);
+  return card.height > 0 && drawnText(card, promised) === key(text) && wordsVisible(card.el, key(text));
 }
 
 /** Which promised ids are on screen in this frame (the driver keeps `shownOnce` / `owedFrames` from it). */

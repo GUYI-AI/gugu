@@ -5,6 +5,10 @@
  *
  * Inputs: every Claude / Codex fixture under session-core's __fixtures__ (blind run) and the hand-cut records in
  * src/tests/render-verify/records/ (one per reported defect). Output: src/tests/render-verify/.folded/<name>.json.
+ *
+ * Each prefix also carries `expected`: what the person typed, counted from the raw lines without the product's
+ * reader (rawTyped below). An expectation taken from the folded turns would share any mistake the reader makes —
+ * words it drops or glues to something else would vanish from the expectation too.
  */
 import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -47,6 +51,62 @@ async function stageAndFold(harness: Harness, lines: string[]): Promise<unknown[
   }
 }
 
+/** Protocol blocks a harness or Gugu wraps around input (`<gugu_delivery>…</gugu_delivery>`, `<environment_context>`…). */
+const WRAPPED = /<([a-z_][a-z0-9_-]*)\b[^>]*>[\s\S]*?<\/\1>/gi;
+const NOT_TYPED = /^(?:<command-|<local-command|\(The conversation was stepped back)/;
+
+/** The words of one input once protocol blocks are cut out; empty when nothing a person typed is left. */
+function typedWords(text: string): string {
+  const words = text.replace(WRAPPED, ' ').replace(/\s+/g, ' ').trim();
+  // A block cut off before its closing tag (a truncated record) is still a protocol block, not typed words.
+  return NOT_TYPED.test(text.trim()) || /^<[a-z_][a-z0-9_-]*[\s>]/i.test(words) ? '' : words;
+}
+
+type Typed = { line: number; text: string };
+
+/**
+ * What the person typed in a record prefix, read off the raw JSON lines. Claude: `user` lines (not meta, not tool
+ * results) and steering attachments (`queued_command`), on the branch the last line continues (a rewind re-parents).
+ * Codex: user `message` items, minus the turns a `thread_rolled_back` takes back.
+ */
+function rawTyped(harness: Harness, lines: string[]): Typed[] {
+  const rows = lines.map((line) => { try { return JSON.parse(line) as Record<string, any>; } catch { return {}; } });
+  const typed: Typed[] = [];
+  if (harness === 'claude') {
+    const byUuid = new Map<string, number>();
+    rows.forEach((row, i) => { if (typeof row.uuid === 'string') byUuid.set(row.uuid, i); });
+    const branch = new Set<number>();
+    let at = rows.findLastIndex((row) => typeof row.uuid === 'string');
+    while (at >= 0 && !branch.has(at)) {
+      branch.add(at);
+      at = byUuid.get(rows[at]!.parentUuid) ?? -1;
+    }
+    rows.forEach((row, i) => {
+      if (!branch.has(i)) return;
+      let parts: unknown = null;
+      if (row.type === 'user' && !row.isMeta) parts = row.message?.content;
+      else if (row.type === 'attachment' && row.attachment?.type === 'queued_command') parts = row.attachment.prompt;
+      const text = typeof parts === 'string' ? parts : Array.isArray(parts)
+        ? parts.filter((b: any) => b?.type === 'text').map((b: any) => b.text).join('\n') : '';
+      const words = typedWords(text);
+      if (words) typed.push({ line: i + 1, text: words });
+    });
+    return typed;
+  }
+  rows.forEach((row, i) => {
+    const p = row.payload ?? {};
+    if (row.type === 'event_msg' && p.type === 'thread_rolled_back') {
+      typed.splice(Math.max(0, typed.length - (p.num_turns ?? 0)));
+      return;
+    }
+    if (row.type !== 'response_item' || p.type !== 'message' || p.role !== 'user') return;
+    const text = (p.content ?? []).filter((b: any) => b?.type === 'input_text').map((b: any) => b.text).join('\n');
+    const words = typedWords(text);
+    if (words) typed.push({ line: i + 1, text: words });
+  });
+  return typed;
+}
+
 function prefixes(count: number): number[] {
   if (count <= MAX_STEPS) return Array.from({ length: count }, (_, i) => i + 1);
   const picked = new Set<number>();
@@ -72,11 +132,12 @@ it('folds every record into per-prefix timeline snapshots', { timeout: 600_000 }
   await mkdir(OUT, { recursive: true });
   for (const input of await inputs()) {
     const lines = (await readFile(input.file, 'utf8')).split('\n').filter((line) => line.trim());
-    const steps: { lines: number; turns: unknown[] }[] = [];
+    const steps: { lines: number; turns: unknown[]; expected: Typed[] }[] = [];
     let error: string | null = null;
     for (const count of prefixes(lines.length)) {
       try {
-        steps.push({ lines: count, turns: await stageAndFold(input.harness, lines.slice(0, count)) });
+        const prefix = lines.slice(0, count);
+        steps.push({ lines: count, turns: await stageAndFold(input.harness, prefix), expected: rawTyped(input.harness, prefix) });
       } catch (caught) {
         error = `prefix ${count}: ${caught instanceof Error ? caught.message : String(caught)}`;
         break;
