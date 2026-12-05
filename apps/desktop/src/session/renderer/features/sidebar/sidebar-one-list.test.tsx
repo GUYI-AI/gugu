@@ -41,7 +41,7 @@ vi.mock('./one-list-session-row', () => ({
 }));
 
 const { SidebarOneList } = await import('./sidebar-one-list');
-const { readOneListEnds } = await import('@/lib/sidebarChatsBridge');
+const { readOneListEnds, readSidebarFreshAgents } = await import('@/lib/sidebarChatsBridge');
 const { publishChatSummaries } = await import('@/lib/chatSummariesBridge');
 /** The chat list's rows, as the shell publishes them (only what the one list reads). */
 const publishChats = (chats: { id: string; kind: string; peer?: string; at: string }[]) => publishChatSummaries(chats.map((chat) =>
@@ -51,6 +51,8 @@ let host: HTMLDivElement;
 let root: Root;
 beforeEach(() => {
   state.sessions = [];
+  walked.opened = [];
+  walked.lit = null;
   state.sampleShown = true;
   host = document.createElement('div');
   document.body.append(host);
@@ -85,41 +87,51 @@ describe('rows that are not a conversation yet', () => {
     expect(walked.opened).toEqual(['task:pty-new', 'task:pty-old', 'sample']);
   });
 
-  // A just-created agent's task, before its conversation reaches the chat list: drawn where that conversation will land
-  // (first, after the pinned agents), from its first frame, not after every conversation to jump up later.
-  it('a task newer than every conversation row is drawn before the chat list; an older one keeps the tail', async () => {
+  // #2304 A just-created agent's task is not drawn here: it belongs among the conversations, where its agent's
+  // conversation will land, and the chat list draws that place (it is handed over instead). An older one keeps the tail.
+  it('a task newer than every conversation row is handed to the chat list; an older one keeps the tail', async () => {
     publishChats([{ id: 'group', kind: 'group', at: '2026-12-05T10:00:00.000Z' }]);
     state.sessions = [
       { projectId: 'workspace', sessionId: 'just-created', time: Date.parse('2026-12-05T10:00:05.000Z'), agentUserId: 'agent-new' },
       { projectId: 'workspace', sessionId: 'older', time: Date.parse('2026-12-05T09:00:00.000Z') },
     ];
     await render();
-    expect(order()).toEqual(['task:just-created', 'conversations', 'task:older', 'sample']);
+    expect(order()).toEqual(['conversations', 'task:older', 'sample']);
+    expect(readSidebarFreshAgents().map((agent) => agent.sessionId)).toEqual(['just-created']);
     const ends = readOneListEnds();
-    expect(ends.head.map((row) => row.id)).toEqual(['task:just-created']);
+    // Walked by the chat list where it draws it, so it is neither end of the list.
+    expect(ends.head.map((row) => row.id)).toEqual([]);
     expect(ends.tail.map((row) => row.id)).toEqual(['task:older', 'sample']);
   });
 
-  it('once its conversation is in the chat list, the task is that row only: drawn once', async () => {
+  it('the handed-over task carries when it was created, and the open its row needs', async () => {
+    const created = Date.parse('2026-12-05T10:00:05.000Z');
+    state.sessions = [{ projectId: 'workspace', sessionId: 'just-created', time: created, agentUserId: null }];
+    await render();
+    // No identity yet: the row draws a placeholder in its face's place until the host mints one (AgentFace).
+    expect(readSidebarFreshAgents()).toMatchObject([{ sessionId: 'just-created', agentUserId: null, time: created, lit: false }]);
+    readSidebarFreshAgents()[0]!.open();
+    expect(walked.opened).toEqual(['task:just-created']);
+  });
+
+  it('once the host mints its agent, the row has a face to draw; its page open lights it', async () => {
+    walked.lit = 'task:just-created';
+    state.sessions = [{ projectId: 'workspace', sessionId: 'just-created', time: Date.parse('2026-12-05T10:00:05.000Z'), agentUserId: 'agent-new' }];
+    await render();
+    expect(readSidebarFreshAgents()).toMatchObject([{ agentUserId: 'agent-new', lit: true }]);
+  });
+
+  it('once its conversation is in the chat list, the task is that row only: handed over no more', async () => {
     const created = Date.parse('2026-12-05T10:00:05.000Z');
     state.sessions = [{ projectId: 'workspace', sessionId: 'just-created', time: created, agentUserId: 'agent-new' }];
     publishChats([{ id: 'group', kind: 'group', at: '2026-12-05T10:00:00.000Z' }]);
     await render();
-    expect(order()).toEqual(['task:just-created', 'conversations', 'sample']);
+    expect(readSidebarFreshAgents().map((agent) => agent.sessionId)).toEqual(['just-created']);
     publishChats([{ id: 'group', kind: 'group', at: '2026-12-05T10:00:00.000Z' }, { id: 'dm', kind: 'dm', peer: 'agent-new', at: '2026-12-05T10:00:06.000Z' }]);
     await render();
     expect(order()).toEqual(['conversations', 'sample']);
+    expect(readSidebarFreshAgents()).toEqual([]);
     expect(readOneListEnds().head).toEqual([]);
-  });
-
-  // Known, not handled here (GUYI-AI/gugu-dev#2305): the chat list puts pinned conversations first and is drawn by the
-  // shell, so with a pinned conversation the fresh task is still drawn above it, and its conversation lands below it.
-  it('with a pinned conversation the fresh task is still drawn before the whole chat list (it moves once, below the pin)', async () => {
-    publishChatSummaries([{ id: 'pinned', kind: 'group', peer_user_id: null, first_unread: null, calls: 0, is_pinned: true,
-      last_message_at: '2026-12-05T08:00:00.000Z', created_at: '2026-12-05T08:00:00.000Z' }]);
-    state.sessions = [{ projectId: 'workspace', sessionId: 'just-created', time: Date.parse('2026-12-05T10:00:05.000Z'), agentUserId: 'agent-new' }];
-    await render();
-    expect(order()).toEqual(['task:just-created', 'conversations', 'sample']);
   });
 
   it('no sample when it is not shown', async () => {
