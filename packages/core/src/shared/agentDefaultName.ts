@@ -59,7 +59,8 @@ export function agentNamingUntil(name: string, agentType: string | null | undefi
   if (created === null) return null
   const until = created + AGENT_NAMING_WINDOW_MS
   if (!Number.isFinite(until) || now >= until) return null
-  const isDefault = agentType
+  // No name yet: the agent was just made here and its host has not given it its numbered name — it is being named too.
+  const isDefault = name === '' ? true : agentType
     ? isAgentDefaultName(name, agentType)
     : VALID_AGENT_TYPES.some(type => isAgentDefaultName(name, type))
   return isDefault ? until : null

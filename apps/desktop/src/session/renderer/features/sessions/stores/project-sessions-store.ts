@@ -371,6 +371,8 @@ export class ProjectSessionsStore {
       ...(params.automationRunId && { automationRunId: params.automationRunId }),
       providerId: ic.provider as AgentProviderId,
       title: ic.title ?? '',
+      // Born now: until the host's row lands, its name shows as being made (useShownAgentName), ❌ an empty name for a frame.
+      createdAt: new Date().toISOString(),
       lastInteractedAt: new Date().toISOString(),
       ...(ic.permissionMode !== undefined && { permissionMode: ic.permissionMode }),
       model: subscriptionModelRefFromOption(ic.model) ? ic.model : runtimeModelId(ic.model),

@@ -63,6 +63,15 @@ describe('agent naming placeholder', () => {
     expect(shown).toBe('Codex 2')
   })
 
+  // A session made here is drawn from the send, before its host gives it its numbered name: its row says it is being named
+  // in the same frame as its icon (Design B, 12-06), ❌ an empty name for a frame.
+  it('an agent with no name yet shows the placeholder too, and nothing once naming could no longer land', async () => {
+    await harness.render(createNode(Probe, { name: '' }))
+    expect(shown).toBe('agentName.naming')
+    await elapse(AGENT_NAMING_WINDOW_MS)
+    expect(shown).toBe('')
+  })
+
   it('a name that is not a default name never shows the placeholder', async () => {
     await harness.render(createNode(Probe, { name: '社区咖啡店起名' }))
     expect(shown).toBe('社区咖啡店起名')
