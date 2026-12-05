@@ -51,6 +51,7 @@ export type Report = { scenario: string; sources: string[]; frames: number; find
 const nextFrame = () => new Promise<number>((resolve) => requestAnimationFrame(resolve));
 
 export async function runScenario(scenario: Scenario, shotDir: string): Promise<Report> {
+  await page.viewport(scenario.width ?? 640, 850);
   const context = createChatContext({ locale: () => 'zh-CN' });
   context.setLayout({ preset: 'double', userGutter: 72, agentConversation: true });
   const state = createChatState(context);
@@ -159,6 +160,7 @@ export async function runScenario(scenario: Scenario, shotDir: string): Promise<
 
 /** A folded record (fold.test.ts) as host steps: each prefix snapshot seeds the finished turns and sets the open one. */
 export function recordScenario(folded: { name: string; steps: { lines: number; turns: TranscriptTurn[] }[] }): Scenario {
+  let before = new Set<string>();
   const steps: Step[] = folded.steps.map((snap) => {
     const done = snap.turns.filter((turn) => turn.endedAt !== undefined);
     const live = snap.turns.find((turn) => turn.endedAt === undefined) ?? null;
@@ -166,11 +168,16 @@ export function recordScenario(folded: { name: string; steps: { lines: number; t
       .filter((item): item is Extract<typeof item, { kind: 'message' }> => item.kind === 'message' && item.role === 'user')
       .filter((item) => !/^\s*<gugu_/.test(item.text ?? ''))
       .map((item) => ({ id: item.id, text: item.text ?? '' })));
+    // A rewind or rollback takes messages out of the record: the host withdraws them.
+    const now = new Set(promise.map((p) => p.id));
+    const withdraw = [...before].filter((id) => !now.has(id));
+    before = now;
     const processes: Record<string, 'live' | 'done'> = {};
     for (const turn of snap.turns) processes[`${turn.id}:process`] = turn.endedAt === undefined ? 'live' : 'done';
     return {
       note: `record lines 1-${snap.lines}`,
       promise,
+      withdraw,
       processes,
       settle: true,
       apply: ({ state }) => {
