@@ -107,6 +107,46 @@ describe('ordinary sending stays in the transcript', () => {
     expect(state.session.state.pendingPrompt).toBeNull()
   })
 
+  it('keeps a first input the host handed over on screen until its own turn is drawn, through an empty history re-seed', async () => {
+    // The product's order (mac1, Claude Code): the host row leaves (the store keeps it, no longer held), history is
+    // re-seeded with no turn because the agent has not written one yet, and only later does the turn land.
+    const { state, host } = mount('double', { agentConversation: true })
+    const clientId = 'session:creation:0'
+    const sentAt = Date.now()
+    state.session.setPendingPrompt({ id: clientId, text: FIRST, sentAt, held: true })
+    await until('the first input is drawn', () => host.querySelectorAll('[data-user-card]').length === 1)
+    const frames: number[] = []
+    let sampling = true
+    const sample = () => {
+      frames.push(host.querySelectorAll('[data-user-card]').length)
+      if (sampling) requestAnimationFrame(sample)
+    }
+    requestAnimationFrame(sample)
+    const frame = () => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())))
+    state.session.setPendingPrompt({ id: clientId, text: FIRST, sentAt, held: false })
+    state.transcript.history.seed([])
+    await frame()
+    await frame()
+    expect(state.session.state.pendingPrompt?.id, 'an empty re-seed is not its turn').toBe(clientId)
+    const turn: TranscriptTurn = { id: 'session:source:1', seq: 0, initiator: 'user', startedAt: sentAt,
+      items: [{ kind: 'message', role: 'user', id: clientId, seq: 0, text: FIRST }] }
+    state.transcript.history.seed([turn])
+    await frame()
+    await frame()
+    sampling = false
+    expect(state.session.state.pendingPrompt, 'its own turn takes it over').toBeNull()
+    expect(frames.length).toBeGreaterThanOrEqual(4)
+    expect(frames).toEqual(frames.map(() => 1))
+  })
+
+  it('a first input withdrawn before it ran leaves the screen at once', async () => {
+    const { state, host } = mount('double', { agentConversation: true })
+    state.session.setPendingPrompt({ id: 'session:creation:0', text: FIRST, sentAt: Date.now(), held: true })
+    await until('the first input is drawn', () => host.querySelectorAll('[data-user-card]').length === 1)
+    state.session.setPendingPrompt(null)
+    await until('the withdrawn input is gone', () => host.querySelectorAll('[data-user-card]').length === 0)
+  })
+
   it('keeps the last bubble stationary when a long conversation enters host startup', async () => {
     const { state, host, view } = mount('double', { agentConversation: true })
     state.transcript.history.seed(Array.from({ length: 12 }, (_, seq) => ({
