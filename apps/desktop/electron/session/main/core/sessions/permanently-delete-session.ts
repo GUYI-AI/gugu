@@ -182,7 +182,9 @@ async function deleteLocalSession(ref: ArchivedSessionRef): Promise<'deleted' | 
   if (!row.archivedAt) return 'restored';
   // The schedules it set itself go first, through the 已安排 list's own deletion: it refuses while a run is in flight,
   // and then this row stays (failed) for a retry rather than leaving schedules pointing at nothing.
-  for (const schedule of await listAgentSchedules(row.id)) await automationsService.deleteAutomation(schedule.id);
+  for (const schedule of await listAgentSchedules(row.id)) {
+    await automationsService.deleteAutomation(schedule.id);
+  }
   // Before the row goes: a leftover record (the user's own CLI file, a file rm could not remove) must not come back as an
   // "external fork" — not even after a restart.
   tombstoneDeletedSession([row.id, row.providerSessionId]);
