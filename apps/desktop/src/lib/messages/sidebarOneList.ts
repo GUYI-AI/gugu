@@ -208,9 +208,9 @@ type OneListTailRow =
 
 /**
  * A standalone task whose conversation has not reached the chat list yet, newer than every row in it (a just-created
- * agent), is drawn where that conversation will land: above the chat list, after the pinned agents. The rest keep the
- * tail. ⚠️ The chat list puts its pinned chats first: with pinned chats, the landing row sits below them, so a fresh
- * task drawn here still moves once (the chat list is the shell's, nothing can be drawn inside it from this side).
+ * agent), is drawn where that conversation will land. The rest keep the tail. The landing place is inside the chat
+ * list, which the shell draws, so these are handed to it (`publishSidebarFreshAgents`) and it places them among its own
+ * rows (`sidebarFreshLines`); ❌ drawn from this side, above the list, where a pinned conversation would be above them.
  */
 export function freshBeforeChatList<T extends { readonly time: number }>(
   sessionsWithoutChat: readonly T[],
@@ -223,6 +223,26 @@ export function freshBeforeChatList<T extends { readonly time: number }>(
   }
   const fresh = sessionsWithoutChat.filter((session) => session.time > newest)
   return { fresh, rest: sessionsWithoutChat.filter((session) => !fresh.includes(session)) }
+}
+
+/**
+ * gugu-dev#2304 where a just-created agent's row goes among the chat list's own rows: by time, as the agent's
+ * conversation will be placed once it exists (`chatActivityAt`, the list's own sort key). Drawn there from the send,
+ * the row stays put when that conversation takes its place — ❌ drawn at one end of the list and moving once.
+ *
+ * The rows that are not pinned only: the list keeps its pinned conversations first, and a task is not pinned until
+ * someone pins it (then its own pinned row stands for it, `sidebarPinnedRows`).
+ */
+export function sidebarFreshLines<F extends { readonly time: number }, C>(
+  fresh: readonly F[],
+  chats: readonly C[],
+  activityOf: (chat: C) => number,
+): ({ readonly time: number } & ({ readonly fresh: F; readonly chat?: undefined } | { readonly fresh?: undefined; readonly chat: C }))[] {
+  // The chats come in their own order; the sort is stable, so rows of the same time keep it.
+  return [
+    ...chats.map((chat) => ({ chat, time: activityOf(chat) })),
+    ...fresh.map((row) => ({ fresh: row, time: row.time })),
+  ].sort((left, right) => right.time - left.time)
 }
 
 export function oneListTail(
