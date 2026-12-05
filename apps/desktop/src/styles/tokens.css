@@ -2071,13 +2071,6 @@ body.barcode-scanner-active #root {
   transition-duration: var(--mobile-motion-duration);
   transition-timing-function: var(--mobile-motion-ease);
 }
-/* The keyboard resizes the whole WebView in one step (AndroidManifest adjustResize); the phone sheet follows the visual viewport
-   (Sheet.tsx), so its box jumped to the new place in one frame, and mid-entrance its translateY(100%) re-based on the new height.
-   Its geometry moves over the same phone motion instead: the sheet glides up with the keyboard, also while sliding in (owner 12-05). */
-.gg-sheet-viewport[data-sheet-mobile='true'] {
-  transition: top var(--mobile-motion-duration) var(--mobile-motion-ease), height var(--mobile-motion-duration) var(--mobile-motion-ease);
-}
-.gg-sheet-content[data-sheet-mobile='true'] { transition-property: opacity, transform, translate, scale, rotate, height, max-height; }
 @media (max-width: 719px) {
   [data-slot='popover-popup'], .gg-menu {
     transition-duration: var(--mobile-motion-duration);
