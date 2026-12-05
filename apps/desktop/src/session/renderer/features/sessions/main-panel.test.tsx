@@ -10,7 +10,8 @@ vi.mock('react-i18next', async importOriginal => ({ ...await importOriginal<type
 vi.mock('./open-session-in-session', () => ({ openSessionInSessionWhenReady: fill }));
 vi.mock('@renderer/features/sessions/stores/session-selectors', () => ({
   // A listed session's store: unprovisioned until ready; a project that never mounted has none.
-  getSessionPageStore: () => ['idle', 'provisioning', 'provision-error'].includes(state.kind) ? { state: 'unprovisioned', data: { projectId: 'p' } }
+  getSessionPageStore: () => ['idle', 'provisioning', 'provision-error'].includes(state.kind)
+    ? { state: 'unprovisioned', phase: ({ idle: 'idle', provisioning: 'provision', 'provision-error': 'provision-error' } as Record<string, string>)[state.kind], data: { projectId: 'p' } }
     : state.kind === 'ready' ? { state: 'provisioned', data: { projectId: 'p' } } : undefined,
   sessionViewKind: () => state.kind,
   getSessionManagerStore: () => ({}), sessionErrorMessage: () => 'Connection lost',
@@ -124,8 +125,15 @@ describe('a session whose machine does not answer', () => {
     expect(container.querySelector('button')?.textContent).toBe('common.retry');
   });
 
-  it('prepares with the usual progress while the machine answers', () => {
+  // A just-created agent's workspace is being prepared: its usual page from the first frame, ❌ a spinner page between.
+  it('draws its usual page while its workspace is being prepared and the machine answers', () => {
     state.kind = 'provisioning'; state.reach = null; state.link = 'open';
+    render();
+    expect(container.textContent).toBe('Task workspace');
+  });
+
+  it('still says it is preparing a session that is not being prepared yet (idle)', () => {
+    state.kind = 'idle'; state.reach = null; state.link = 'open';
     render();
     expect(container.textContent).toBe('session.settingUpWorkspace');
   });

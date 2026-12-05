@@ -544,6 +544,57 @@ describe('ProjectSessionsStore session lifecycle', () => {
     manager.dispose();
   });
 
+  // The host's row exists from session:created on (every create failure returns before it is written): creating is over
+  // then, ❌ held until the whole create-and-prepare call returns. Its page draws the session from that moment.
+  it('leaves creating when the host says the session is created, before the creation call returns', async () => {
+    const manager = makeSessionManager();
+    let finish!: (value: unknown) => void;
+    mocks.createAndProvisionSession.mockReturnValueOnce(new Promise(resolve => { finish = resolve; }));
+    const creating = manager.createSession({ projectId: 'project-1',
+      sessionConfig: { version: '1', name: 'New task', initialSession: { id: 'new-task', provider: 'claude', initialPrompt: 'Start this task' } },
+      workspaceConfig: { workspace: { kind: 'worktree', workspaceId: 'workspace-1' } },
+    } as never);
+    await vi.waitFor(() => expect(manager.sessions.get('new-task')?.phase).toBe('creating'));
+    const held = manager.sessions.get('new-task');
+    manager.acceptCreatedSession(makeSession({ id: 'new-task', projectId: 'project-1', title: 'Claude 1' }));
+    expect(manager.sessions.get('new-task')).toBe(held);
+    expect(held?.state).toBe('unprovisioned');
+    expect(held?.phase).toBe('provision');
+    expect(held?.viewModel).not.toBeNull();
+    finish({ stage: 'provision', result: { success: true, data: { path: '/tmp/workspace-1', workspaceId: 'workspace-1' } } });
+    await creating;
+    expect(held?.state).toBe('provisioned');
+    manager.dispose();
+  });
+
+  it('a creation call that throws after the host made the row fails as preparation, retryable, the row kept', async () => {
+    const manager = makeSessionManager();
+    let fail!: (error: Error) => void;
+    mocks.createAndProvisionSession.mockReturnValueOnce(new Promise((_resolve, reject) => { fail = reject; }));
+    const creating = manager.createSession({ projectId: 'project-1',
+      sessionConfig: { version: '1', name: 'New task', initialSession: { id: 'new-task', provider: 'claude', initialPrompt: 'Start' } },
+      workspaceConfig: { workspace: { kind: 'worktree' } },
+    } as never);
+    await vi.waitFor(() => expect(manager.sessions.get('new-task')?.phase).toBe('creating'));
+    manager.acceptCreatedSession(makeSession({ id: 'new-task', projectId: 'project-1' }));
+    fail(new Error('link lost'));
+    await expect(creating).rejects.toThrow('link lost');
+    expect(manager.sessions.get('new-task')?.phase).toBe('provision-error');
+    expect(manager.sessions.get('new-task')?.failure).toEqual({ kind: 'raw', detail: 'link lost' });
+    manager.dispose();
+  });
+
+  it('a creation call that throws before the host made the row is still a create failure', async () => {
+    const manager = makeSessionManager();
+    mocks.createAndProvisionSession.mockRejectedValueOnce(new Error('host gone'));
+    await expect(manager.createSession({ projectId: 'project-1',
+      sessionConfig: { version: '1', name: 'New task', initialSession: { id: 'new-task', provider: 'claude', initialPrompt: 'Start' } },
+      workspaceConfig: { workspace: { kind: 'worktree' } },
+    } as never)).rejects.toThrow('host gone');
+    expect(manager.sessions.get('new-task')?.phase).toBe('create-error');
+    manager.dispose();
+  });
+
   it('keeps a created row retryable when the combined operation reports preparation failure', async () => {
     const manager = makeSessionManager();
     mocks.createAndProvisionSession.mockResolvedValueOnce({ stage: 'provision-error', message: 'Workspace setup failed' });

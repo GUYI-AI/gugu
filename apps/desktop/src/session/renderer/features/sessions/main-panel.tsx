@@ -149,7 +149,7 @@ export const SessionContentGate = observer(function SessionContentGate({ childre
   const deviceId = machineRegistry.machineOf(projectId);
   const device = deviceId ? remoteHostsStore.device(deviceId) : null;
   const needsWorkspace = kind === 'project-mounting' || kind === 'provisioning' || kind === 'idle' || kind === 'provision-error' || kind === 'project-error';
-  // The machine does not answer and the session is listed here: its usual page, without a workspace.
+  // Its machine does not answer, or its workspace is being prepared: its usual page, without a workspace.
   const withoutWorkspace = drawnWithoutWorkspace(sessionPageStore);
   const recovery = useRef({ projectId, sessionId, pending: false });
   useEffect(() => {
