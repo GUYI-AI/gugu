@@ -350,12 +350,13 @@ function makeTimeline(onCatchUp: () => void = () => undefined) {
       ok: true,
       batch: { from: cursor.seq, cursor, turns: [], removedTurnIds: [], settlements: [] },
     }),
-    getOlder: ({ beforeTurnId }: { beforeTurnId: string; limit?: number }) => ({
+    getOlder: async ({ beforeTurnId }: { beforeTurnId: string; limit?: number }) => ({
       epoch: 'e1',
       turns: [],
       // 把入参回显出来,用例才判得出「服务层把 beforeTurnId 原样递下去了」。
       hasOlder: beforeTurnId === 'has-more',
     }),
+    async *pages() { yield []; },
     subscribe: (_cursor, listener) => {
       listeners.add(listener);
       return () => listeners.delete(listener);

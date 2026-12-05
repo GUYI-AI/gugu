@@ -18,7 +18,7 @@ async function stage() {
   const record = join(root, '-work-repo', `${SESSION_ID}.jsonl`);
   await writeFile(record, await readFile(FIXTURE, 'utf8'));
   const locator: SessionRecordLocator = { harness: 'claude', providerSessionId: SESSION_ID, roots: [root] };
-  return { record, locator, checkpoint: join(root, 'archive', 'session.json') };
+  return { record, locator, checkpoint: join(root, 'archive', 'session.json'), turns: join(root, 'archive', 'session.turns') };
 }
 
 const open = async (locator: SessionRecordLocator, archive: Awaited<ReturnType<typeof foldRecord>>['archive'] = null) => {
@@ -37,24 +37,24 @@ const userLine = (parentUuid: string) => JSON.stringify({
 
 describe('fold off the main thread', () => {
   it('the archive it hands over restores the timeline a fold on the main thread gives', async () => {
-    const { record, locator, checkpoint } = await stage();
+    const { record, locator, checkpoint, turns } = await stage();
     const sizes: Array<number | null> = [];
-    const { archive } = await foldRecord({ locator, sessionId: 'session', checkpoint }, bytes => sizes.push(bytes));
+    const { archive } = await foldRecord({ locator, sessionId: 'session', checkpoint, turns }, bytes => sizes.push(bytes));
     expect(sizes).toEqual([(await stat(record)).size]);
     expect(archive?.parser.transcript.committed.length).toBeGreaterThan(0);
     expect(shown(await open(locator, archive))).toEqual(shown(await open(locator)));
   });
 
   it('writes the archive as the checkpoint, rewrites it only after the record grew, and goes on from it', async () => {
-    const { record, locator, checkpoint } = await stage();
-    await (await foldRecord({ locator, sessionId: 'session', checkpoint })).write();
+    const { record, locator, checkpoint, turns } = await stage();
+    await (await foldRecord({ locator, sessionId: 'session', checkpoint, turns })).write();
     const written = await stat(checkpoint);
-    await (await foldRecord({ locator, sessionId: 'session', checkpoint })).write();
+    await (await foldRecord({ locator, sessionId: 'session', checkpoint, turns })).write();
     expect((await stat(checkpoint)).mtimeMs).toBe(written.mtimeMs);
 
     const lines = (await readFile(record, 'utf8')).trim().split('\n');
     await appendFile(record, userLine(JSON.parse(lines.at(-1)!).uuid) + '\n');
-    const grown = await foldRecord({ locator, sessionId: 'session', checkpoint });
+    const grown = await foldRecord({ locator, sessionId: 'session', checkpoint, turns });
     await grown.write();
     expect(JSON.parse(await readFile(checkpoint, 'utf8')).sourceBytes).toBe((await stat(record)).size);
     const restored = shown(await open(locator, grown.archive));
@@ -63,10 +63,10 @@ describe('fold off the main thread', () => {
   });
 
   it('removes a checkpoint that does not parse and reads the record whole', async () => {
-    const { locator, checkpoint } = await stage();
+    const { locator, checkpoint, turns } = await stage();
     await mkdir(join(checkpoint, '..'), { recursive: true });
     await writeFile(checkpoint, '{"epoch":');
-    const { archive } = await foldRecord({ locator, sessionId: 'session', checkpoint });
+    const { archive } = await foldRecord({ locator, sessionId: 'session', checkpoint, turns });
     await expect(stat(checkpoint)).rejects.toMatchObject({ code: 'ENOENT' });
     expect(shown(await open(locator, archive))).toEqual(shown(await open(locator)));
   });

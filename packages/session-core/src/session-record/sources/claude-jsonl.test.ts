@@ -119,7 +119,7 @@ describe('claude jsonl 记录源', () => {
       uuid: '0ce6c2a3-b2f9-4262-819f-8b926470e60f', parentUuid: parentLineage[19].uuid,
     });
     expect(parentLineage[20].uuid).not.toBe(childSource.getLineage!()![20].uuid);
-    const messages = collectItems(child.getSnapshot({ committedOnly: true }).turns).filter(item => item.kind === 'message').map(item => item.text);
+    const messages = collectItems(child.getSnapshot({ limit: Number.MAX_SAFE_INTEGER }).turns).filter(item => item.kind === 'message').map(item => item.text);
     expect(messages).toEqual(['Reply with exactly: fork child', 'fork child']);
   });
 
@@ -143,7 +143,7 @@ describe('claude jsonl 记录源', () => {
     const child = await createSessionTimeline(createClaudeJsonlSource({ harness: 'claude', providerSessionId: childId, roots: [root] },
       { readMode: 'snapshot', parentLineage: parent.getLineage!()! }), { sessionId: 'child' });
     disposers.push(() => child.dispose());
-    const items = collectItems(child.getSnapshot({ committedOnly: true }).turns);
+    const items = collectItems(child.getSnapshot({ limit: Number.MAX_SAFE_INTEGER }).turns);
     expect(items.filter(item => item.kind === 'message').map(item => item.text)).toEqual(['child question', 'child answer']);
   });
 

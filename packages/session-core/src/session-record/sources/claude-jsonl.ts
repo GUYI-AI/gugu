@@ -18,18 +18,16 @@ import {
   type SessionRecordSourceEvents
 } from '../contract';
 import { findUnder, isFile } from './find-file';
-import { jsonlCheckAt, locateImages } from './record-images';
+import { locateImages } from './record-images';
 import {
   SessionRecordNotFoundError,
   SessionRecordForkDivergedError,
   asRecord,
   boundaryEntry,
-  deliverInSlices,
   emitJsonLines,
   parseJson,
   parseTimestamp,
   pollInterval,
-  readSlices,
   warnOf,
   type RecordSourceWarn,
   type SessionRecordSourceOptions,
@@ -83,22 +81,18 @@ export function createClaudeJsonlSource(
   const root = new ClaudeJsonlSource(locator, options, nativeChild);
   return withSubagentSources(
     root,
-    // A child's pictures are in its own file: a place kept for them would point into the root record.
-    (id) => createClaudeJsonlSource({ ...locator, providerSessionId: id, roots: root.childRoots[id] }, options && { ...options, fill: undefined }, true),
+    (id) => createClaudeJsonlSource({ ...locator, providerSessionId: id, roots: root.childRoots[id] }, options, true),
     () => createClaudeJsonlSource(locator, options, nativeChild),
     options,
   );
 }
-
-/** The decoder state a fill read notes before each line (`RecordEntry.state`) and a fill from there restores. */
-type ClaudeFillState = Pick<ClaudeResumeData, 'lastUuid' | 'launches' | 'childRoots' | 'compaction' | 'summaries'>;
 
 class ClaudeJsonlSource implements SessionRecordSource {
   private readonly warn: RecordSourceWarn;
   private launches: Record<string, Launch> = {};
   /** See `withCompaction`. */
   private compaction: RecordEntry | null = null;
-  /** See `withCompaction`. Replaced, never changed in place: a fill read's per-line state shares it. */
+  /** See `withCompaction`. */
   private summaries: Record<string, string> = {};
   /** 这份记录里起过的后台命令的任务 id:它们的 `<task-notification>` 才写成「跑完了」。 */
   private backgroundTasks = new Set<string>();
@@ -111,7 +105,8 @@ class ClaudeJsonlSource implements SessionRecordSource {
   private knownForks: RecordFork[] = [];
   private marks = new Set<string>();
   private again: Promise<void> | null = null;
-  private held: RecordEntry[][] | null = null;
+  /** A read of existing lines (whole, or from a resume point) is under way: a fork it meets is read again by `readWhole`. */
+  private reading = false;
   /** 定位出来的那份主文件（分叉链的头）。续读点靠它判「还是不是同一条会话」。 */
   private primaryPath: string | null = null;
   /** 链条当前的末端记录。分叉串联只认它，所以要显式跟着走，❌ 别指望从 Set 里"最后一个"捞。 */
@@ -146,28 +141,35 @@ class ClaudeJsonlSource implements SessionRecordSource {
     this.primaryPath = path;
     this.openReader(path, events);
     this.resetTree();
-    this.held = [];
-    const resumed = this.options?.readMode !== 'snapshot' && resume ? await this.resumeRead(path, resume) : false;
-    if (!resumed || this.tree.fresh) {
-      // Invalidate a saved timeline before rereading so its dedupe cannot drop the replacement history.
-      if (resume) events.onReset('source_replaced');
-      await this.readWhole(path, events);
+    this.reading = true;
+    try {
+      const resumed = this.options?.readMode !== 'snapshot' && resume ? await this.resumeRead(path, resume) : false;
+      if (!resumed || this.tree.fresh) {
+        // Invalidate a saved timeline before rereading so its dedupe cannot drop the replacement history.
+        if (resume) events.onReset('source_replaced');
+        await this.readWhole(path, events);
+      }
+    } finally {
+      this.reading = false;
     }
-    await this.releaseHeld(events);
     if (this.stopped) return;
     if (this.options?.readMode === 'snapshot') {
       if (!this.nativeChild && this.options.parentLineage && this.inherited === 0) throw new SessionRecordForkDivergedError();
     } else this.reader!.start();
   }
 
-  /** The whole record, held; again if the read found a fork it did not know (its earlier lines were held as kept). */
+  /**
+   * The whole record, handed on as it is read; again if the read found a fork it did not know: what it handed on had
+   * the abandoned branch, so the reader is reset first.
+   */
   private async readWhole(path: string, events: SessionRecordSourceEvents): Promise<void> {
-    for (;;) {
-      if (this.tree.fresh) this.knownForks = this.tree.forks;
+    for (let pass = 0; ; pass += 1) {
+      if (this.tree.fresh) {
+        this.knownForks = this.tree.forks;
+        if (pass > 0) events.onReset('source_replaced');
+      }
       this.openReader(path, events);
       this.resetTree();
-      this.held = [];
-      // A whole read starts with nothing held (fullRead itself is frozen legacy-read debt).
       this.compaction = null;
       this.summaries = {};
       await this.fullRead(path);
@@ -212,8 +214,7 @@ class ClaudeJsonlSource implements SessionRecordSource {
           events.onReset(reason);
         }
       },
-      this.warn,
-      this.options?.fill
+      this.warn
     );
   }
 
@@ -292,29 +293,6 @@ class ClaudeJsonlSource implements SessionRecordSource {
     await this.again;
   }
 
-  /**
-   * resume-tail: `position` is a place in the primary record (`RecordEntry.position`), `at` the decoder state there
-   * (`ClaudeFillState`). A uuid is written once in a primary record, so a read from there needs no earlier uuids.
-   */
-  async startingAt(position: number, at?: unknown): Promise<SessionRecordResume | null> {
-    const path = position > 0 ? await resolveSessionFile(this.locator, this.nativeChild).catch(() => null) : null;
-    if (!path) return null;
-    const info = await stat(path);
-    const tail: TailResume = { ino: info.ino, size: info.size, mtimeMs: info.mtimeMs, lineOffset: position };
-    const data: ClaudeResumeData = { version: CLAUDE_RESUME_VERSION, primaryPath: path, tailPath: path, tail,
-      seenUuids: [], lastUuid: null, launches: {}, childRoots: {}, ...(at as ClaudeFillState | undefined), consumedFiles: [[path, position]] };
-    return { data, fingerprint: `claude:${path}:${tail.ino}:${tail.size}:${tail.mtimeMs}` };
-  }
-
-  childIdsAt(at: unknown): string[] {
-    return Object.keys((at as ClaudeFillState | undefined)?.childRoots ?? {});
-  }
-
-  async checkAt(position: number): Promise<string | null> {
-    const path = await resolveSessionFile(this.locator, this.nativeChild).catch(() => null);
-    return path ? jsonlCheckAt(path, position) : null;
-  }
-
   recordPath(): Promise<string | null> {
     return resolveSessionFile(this.locator, this.nativeChild).catch(() => null);
   }
@@ -323,7 +301,7 @@ class ClaudeJsonlSource implements SessionRecordSource {
     const path = await resolveSessionFile(this.locator, this.nativeChild).catch(() => null);
     if (!path) return null;
     const info = await stat(path);
-    // Subagents write their own files (one per subagent): a change there must also reach the fill.
+    // Subagents write their own files (one per subagent): a change there changes the stamp too.
     const folder = join(dirname(path), basename(path, '.jsonl'), 'subagents');
     let children = '';
     for (const name of (await readdir(folder).catch(() => [] as string[])).sort()) {
@@ -371,17 +349,9 @@ class ClaudeJsonlSource implements SessionRecordSource {
       Math.max(this.consumedFiles.get(this.reader.currentPath) ?? 0, this.reader.consumedBytes));
     const events = this.events;
     const path = this.reader?.currentPath;
-    emitJsonLines(lines, 'claude', this.warn, (entries) => this.held ? this.held.push(entries) : events.onEntries(entries), this.options?.fill ? (record) => {
-      // A fill read: every entry carries the state its line was decoded from, so a later read can start at that line.
-      const before: ClaudeFillState = { lastUuid: this.lastUuid, launches: this.launches, childRoots: this.childRoots, compaction: this.compaction, summaries: this.summaries };
-      const entries = this.decodeLine(record);
-      for (const entry of entries) entry.state = before;
-      return entries;
-    } : (record) => this.decodeLine(record),
-      offsets && path ? (entries, index) => locateImages(entries, lines[index], offsets[index], path) : undefined,
-      // Positions are places in the primary record (`startingAt`); a continuation file's lines have none.
-      path === this.primaryPath ? offsets : undefined);
-    if (!this.held && this.tree.fresh && !this.again) {
+    emitJsonLines(lines, 'claude', this.warn, (entries) => events.onEntries(entries), (record) => this.decodeLine(record),
+      offsets && path ? (entries, index) => locateImages(entries, lines[index], offsets[index], path) : undefined);
+    if (!this.reading && this.tree.fresh && !this.again) {
       this.again = this.readAgain(events).catch((error: unknown) => this.warn('重读失败', { path, error: (error as Error).message }))
         .finally(() => { this.again = null; });
     }
@@ -395,14 +365,6 @@ class ClaudeJsonlSource implements SessionRecordSource {
     const entries = this.decodeRecord(record);
     if (!kept || line?.own) return [];
     return line?.node ? markTurn(withRevertPoint(entries, line.node), line.node) : entries;
-  }
-
-  /** The whole record is held until its branches are known; it reaches the timeline in slices (see `readSlices`). */
-  private async releaseHeld(events: SessionRecordSourceEvents): Promise<void> {
-    const held = this.held ?? [];
-    this.held = null;
-    const pause = readSlices();
-    for (const batch of held) await deliverInSlices(batch, (slice) => events.onEntries(slice), () => this.stopped, pause);
   }
 
   /**
@@ -440,7 +402,7 @@ class ClaudeJsonlSource implements SessionRecordSource {
     const holding = this.compaction;
     if (holding?.event?.kind !== 'compaction') return null;
     const event: NormalizedEvent = { ...holding.event, summary };
-    this.compaction = { key: holding.key, ...(holding.at !== undefined ? { at: holding.at } : {}), ...(holding.position !== undefined ? { position: holding.position } : {}), event };
+    this.compaction = { key: holding.key, ...(holding.at !== undefined ? { at: holding.at } : {}), event };
     return [];
   }
 
@@ -498,7 +460,6 @@ class ClaudeJsonlSource implements SessionRecordSource {
   private rememberToolLaunches(blocks: Array<Record<string, unknown> | null>): void {
     for (const block of blocks) {
       if (block?.type === 'tool_use' && typeof block.id === 'string' && (block.name === 'Agent' || block.name === 'Task')) {
-        // Replaced, never changed in place: a fill read's per-line state shares it.
         this.launches = { ...this.launches, [block.id]: { name: block.name, input: block.input } };
       }
     }

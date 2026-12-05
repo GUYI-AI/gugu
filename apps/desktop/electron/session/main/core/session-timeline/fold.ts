@@ -7,7 +7,7 @@ import {
   type SessionRecordLocator,
   type TimelineArchive,
 } from '@gugu/session-core/session-record';
-import type { TranscriptTurn } from '@gugu/session-core/acp/client';
+import { createTurnStore, keepTurnGeneration } from './turn-store';
 
 export type FoldRequest = {
   locator: SessionRecordLocator;
@@ -16,35 +16,24 @@ export type FoldRequest = {
   answerableQuestions?: boolean;
   /** The checkpoint file: read before the fold, written after it. */
   checkpoint: string;
+  /** The session's turn store (`turn-store.ts`): the turns the checkpoint does not hold. */
+  turns: string;
 };
 
-/** Committed turns per message from the fold thread: at a long record's turn sizes about 12 ms to deserialize. */
-export const TURNS_PER_MESSAGE = 64;
-
-/**
- * The fold thread's replies: an archive goes over as its `head` (no committed turns), then its turns in slices, each
- * after the main thread took the one before (`FoldAck`). A port hands every message already queued over in one go, so
- * slices sent ahead would be deserialized as one long block.
- */
+/** The fold thread's replies. An archive holds the resident turns only (@@@resident-turns), the rest are in the store. */
 export type FoldReply =
   | { id: number; started: { fileBytes: number | null; at: number } }
-  | { id: number; archive: null }
-  | { id: number; head: TimelineArchive; turns: number }
-  | { id: number; turns: TranscriptTurn[] }
+  | { id: number; archive: TimelineArchive | null }
   | { id: number; error: { name: string; message: string } }
-  | { id: number; warning: string }
-  /** Last for every fold, after the checkpoint write: the thread holds no more of this fold's heap. */
-  | { id: number; done: true };
-/** The main thread took a slice and let its event loop run: the next one may come. */
-export type FoldAck = { id: number; ack: true };
+  | { id: number; warning: string };
 
 /**
  * @@@fold-off-main - folding a long record is seconds of reducer work (a 277 MB Claude record: 5 s), and on the
  * main thread every viewer, tunnel and inbox waits behind it. So the fold runs on a worker thread: it starts from the
  * last checkpoint, reads only what the record grew since, and hands back the archive, which the main thread restores
- * in tens of milliseconds (`createSessionTimeline` with `archive`; 45 ms for that record). One fold of a checkpoint
- * runs at a time (fold-client.ts), so it is the file's only writer. `write` stores the archive as the next checkpoint;
- * it is separate so the caller can hand the archive over first.
+ * in tens of milliseconds (`createSessionTimeline` with `archive`; 45 ms for that record). This thread is the only
+ * writer of the checkpoint. `write` stores the archive as the next checkpoint; it is separate so the caller can hand
+ * the archive over first.
  */
 export async function foldRecord(request: FoldRequest, started?: (fileBytes: number | null) => void): Promise<{ archive: TimelineArchive | null; write(): Promise<void> }> {
   const source = createSessionRecordSource(request.locator, { parentLineage: request.parentLineage });
@@ -56,6 +45,7 @@ export async function foldRecord(request: FoldRequest, started?: (fileBytes: num
   const timeline = await createSessionTimeline(source, {
     sessionId: request.sessionId,
     archive: checkpoint,
+    turnStore: createTurnStore(request.turns),
     ...(request.answerableQuestions ? { answerableQuestions: true } : {}),
   });
   let archive: TimelineArchive | null;
@@ -72,6 +62,7 @@ export async function foldRecord(request: FoldRequest, started?: (fileBytes: num
     const tmp = `${request.checkpoint}.${process.pid}.fold.tmp`;
     await writeFile(tmp, JSON.stringify(archive), 'utf8');
     await rename(tmp, request.checkpoint);
+    await keepTurnGeneration(request.turns, archive.stored.generation);
   };
   return { archive, write };
 }

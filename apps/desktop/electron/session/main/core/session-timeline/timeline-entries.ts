@@ -273,8 +273,8 @@ export function disposeAllEntries(): void {
 function openFailure<T>(error: unknown): SessionTimelineResult<T> {
   // 「记录不在这台机器上」与「记录在但读不动」是两件事：前者用户能自己判断（会话是在别处跑的），
   // 后者是本机故障。合成一个 code 就把这条判断从用户手里拿走了。
-  const name = (error as Error)?.name;
-  const code = name === 'SessionRecordNotFoundError' ? 'record_not_found' : name === 'FoldHeapShortError' ? 'memory_short' : 'record_unreadable';
+  const code =
+    (error as Error)?.name === 'SessionRecordNotFoundError' ? 'record_not_found' : 'record_unreadable';
   return fail(code, (error as Error)?.message ?? String(error));
 }
 
