@@ -24,7 +24,7 @@ export function DesktopDataImportSection({ onClose }: { onClose: () => void }) {
   } : undefined
   return (
     <>
-      <DataImportSection modelImports={modelImports} onClose={onClose} extraProviders={providers} localDetails={<><TerminalConfigImports machine={null} /><AgentHomeMigrationResults /></>} machineDetails={(machine) => <TerminalConfigImports key={machine} machine={machine} />} />
+      <DataImportSection modelImports={modelImports} onClose={onClose} extraProviders={providers} localDetails={<AgentHomeMigrationResults />} machineDetails={(machine) => <TerminalConfigImports key={machine} machine={machine} />} />
       {historyDialog}
       {importing?.length ? <ModelImportDialog connections={importing} onClose={() => setImporting(null)} /> : null}
     </>

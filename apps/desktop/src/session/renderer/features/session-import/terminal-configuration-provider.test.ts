@@ -1,12 +1,13 @@
 import { beforeEach, expect, it, vi } from 'vitest'
-import { terminalConfigurationProvider } from '@/components/settings/data-import/terminal-configuration-provider'
+import { pickGroups, terminalConfigurationProvider } from '@/components/settings/data-import/terminal-configuration-provider'
 
-const calls = vi.hoisted(() => ({ home: vi.fn(), diff: vi.fn(), reimport: vi.fn() }))
+const calls = vi.hoisted(() => ({ home: vi.fn(), diff: vi.fn(), reimport: vi.fn(), import: vi.fn() }))
 vi.mock('@renderer/features/settings/subscriptions/ensure-agent-home', () => ({
   agentHome: { refresh: vi.fn().mockResolvedValue(undefined), peek: () => calls.home() },
   readAgentHomeDiff: calls.diff,
 }))
-vi.mock('@renderer/lib/agent-config/runtime-client', () => ({ getAgentConfigRuntimeClient: async () => ({ reimportAgentHome: calls.reimport }) }))
+vi.mock('@renderer/lib/agent-config/runtime-client', () => ({ getAgentConfigRuntimeClient: async () => ({ reimportAgentHome: calls.reimport, importAgentHome: calls.import }) }))
+vi.mock('@/i18n', () => ({ i18n: { t: (key: string) => key } }))
 vi.mock('@renderer/features/settings/subscriptions/subscription-queries', () => ({ errorText: (error: { message: string }) => error.message }))
 
 const source = { id: 'claude-code', label: 'Claude Code', iconId: 'claude' }
@@ -36,7 +37,25 @@ it('follows only what changed in the terminal alone, in the groups the person to
   expect(result.failed).toBe(1)
 })
 
-it('leaves the first import, another machine and an unreadable source to the terminal configuration group', async () => {
+it('offers the first import with the ticked groups, for the person to start and automatic sync to leave', async () => {
+  const provider = terminalConfigurationProvider('first-cli', source)
+  calls.home.mockReturnValue({ state: 'value', value: { sourceReadable: true, needsImport: true,
+    groups: [{ id: 'settings', count: 1 }, { id: 'hooks', count: 2 }, { id: 'mcp', count: 3 }, { id: 'rules', count: 0 }] } })
+  // Hooks start unticked; a group with nothing in it is not offered.
+  expect(await provider.scan(null)).toEqual({ count: 4, pending: false, manualOnly: true })
+  pickGroups('first-cli', ['hooks', 'mcp'])
+  expect(await provider.scan(null)).toEqual({ count: 5, pending: false, manualOnly: true })
+  calls.import.mockResolvedValue({ success: true, data: { issues: [] } })
+  const result = await provider.capture!().importAll(null, vi.fn(), new AbortController().signal)
+  expect(calls.import).toHaveBeenCalledWith({ providerId: 'first-cli', groups: ['hooks', 'mcp'] })
+  expect(result.entities).toEqual([
+    { id: 'first-cli:hooks', title: 'agentHome.groups.hooks', category: 'configuration' },
+    { id: 'first-cli:mcp', title: 'agentHome.groups.mcp', category: 'configuration' },
+  ])
+  expect(calls.diff).not.toHaveBeenCalled()
+})
+
+it('has no row for another machine, an unreadable source or a terminal with nothing to take in', async () => {
   const provider = terminalConfigurationProvider('codex', source)
   calls.home.mockReturnValue({ state: 'value', value: { sourceReadable: true, needsImport: true, groups: [] } })
   expect(await provider.scan(null)).toBeNull()

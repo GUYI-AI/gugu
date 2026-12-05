@@ -1,7 +1,8 @@
+import { i18n } from '@/i18n'
 import { getAgentConfigRuntimeClient } from '@renderer/lib/agent-config/runtime-client'
 import { agentHome, readAgentHomeDiff } from '@renderer/features/settings/subscriptions/ensure-agent-home'
 import { errorText } from '@renderer/features/settings/subscriptions/subscription-queries'
-import type { AgentHomeDiff } from '@gugu/session-core/workspace-server/agent-config'
+import type { AgentHomeDiff, AgentHomeScan } from '@gugu/session-core/workspace-server/agent-config'
 import type { ImportProvider, ImportResult } from './import-providers'
 
 /**
@@ -12,15 +13,29 @@ const FOLLOWS = new Set(['userAdded', 'userChanged'])
 const followed = (diff: AgentHomeDiff, groups: ReadonlySet<string>) =>
   diff.entries.filter((entry) => FOLLOWS.has(entry.state) && groups.has(entry.group))
 
+/** The groups ticked for a CLI's first import, by CLI; until the person changes them, every group but hooks. */
+type GroupId = AgentHomeScan['groups'][number]['id']
+const picks = new Map<string, ReadonlySet<GroupId>>()
+export function pickedGroups(cli: string, available: readonly GroupId[]): GroupId[] {
+  const picked = picks.get(cli)
+  return available.filter((id) => picked ? picked.has(id) : id !== 'hooks')
+}
+export function pickGroups(cli: string, groups: Iterable<GroupId>) {
+  picks.set(cli, new Set(groups))
+}
+
+type Preview = { first: GroupId[] } | { diff: AgentHomeDiff; groups: ReadonlySet<string> }
+
 /**
- * A CLI's terminal configuration after its first import: the import record holds each file's baseline, so what changed
- * only in the terminal comes along by itself (on Refresh and with automatic sync), and lands in the same results list as
- * every other category. The first import, and anything that needs a decision, stay with the Terminal configuration group.
+ * A CLI's terminal configuration, as one category of its app. Before the first import it offers the groups the person
+ * ticked; the person starts that import, automatic sync never does. After it, the import record holds each file's
+ * baseline, so what changed only in the terminal comes along (on Refresh and with automatic sync) and lands in the same
+ * results list as every other category; anything that needs a decision waits for the review.
  */
 export function terminalConfigurationProvider(cli: string, source: Pick<ImportProvider, 'id' | 'label' | 'iconId' | 'sourceId' | 'sourceLabel'>): ImportProvider {
-  let preview: { diff: AgentHomeDiff; groups: ReadonlySet<string> } | undefined
+  let preview: Preview | undefined
   const provider: ImportProvider = {
-    id: `${cli}:configuration`, label: source.label, iconId: source.iconId, category: 'configuration',
+    id: `${cli}:configuration`, label: source.label, iconId: source.iconId, category: 'configuration', agentHome: cli,
     sourceId: source.sourceId ?? source.id, sourceLabel: source.sourceLabel ?? source.label,
     supportsAutomaticSync: true, localOnly: true,
     async scan(deviceId) {
@@ -30,22 +45,45 @@ export function terminalConfigurationProvider(cli: string, source: Pick<ImportPr
       const reading = agentHome.peek(null, cli)
       if (reading.state === 'error') throw reading.error
       const home = reading.state === 'value' ? reading.value : null
-      if (!home?.sourceReadable || home.needsImport) return null
+      if (!home?.sourceReadable) return null
+      if (home.needsImport) {
+        const available = home.groups.filter(({ count }) => count > 0)
+        if (!available.length) return null
+        const first = pickedGroups(cli, available.map(({ id }) => id))
+        preview = { first }
+        return { count: available.filter(({ id }) => first.includes(id)).reduce((sum, { count }) => sum + count, 0), pending: false, manualOnly: true }
+      }
       const groups = new Set(home.groups.filter((group) => group.imported).map(({ id }) => id))
-      preview = { diff: await readAgentHomeDiff(cli, null), groups }
-      return { count: followed(preview.diff, groups).length, pending: false }
+      const diff = await readAgentHomeDiff(cli, null)
+      preview = { diff, groups }
+      return { count: followed(diff, groups).length, pending: false }
     },
     capture: () => ({ ...provider, importAll: (deviceId, progress, signal) => run(preview, deviceId, progress, signal) }),
     importAll: (deviceId, progress, signal) => run(preview, deviceId, progress, signal),
   }
-  async function run(snapshot: typeof preview, deviceId: string | null,
+  async function run(snapshot: Preview | undefined, deviceId: string | null,
     onProgress: (done: number, total: number) => void, signal: AbortSignal): Promise<ImportResult> {
     const result: ImportResult = { imported: [], entities: [], details: [], existing: 0, failed: 0 }
-    const entries = snapshot && !deviceId ? followed(snapshot.diff, snapshot.groups) : []
-    onProgress(0, entries.length)
-    if (!entries.length) return result
+    if (!snapshot || deviceId) { onProgress(0, 0); return result }
     signal.throwIfAborted()
     const client = await getAgentConfigRuntimeClient(null)
+    if ('first' in snapshot) {
+      onProgress(0, snapshot.first.length)
+      if (!snapshot.first.length) return result
+      const read = await client.importAgentHome({ providerId: cli, groups: snapshot.first })
+      if (!read.success) throw new Error(errorText(read.error))
+      for (const group of snapshot.first) {
+        const entity = { id: `${cli}:${group}`, title: i18n.t(`agentHome.groups.${group}`, { ns: 'main' }), category: 'configuration' as const }
+        result.details!.push({ ...entity, status: 'imported' })
+        result.entities!.push(entity)
+      }
+      onProgress(snapshot.first.length, snapshot.first.length)
+      void agentHome.refresh(null, cli)
+      return result
+    }
+    const entries = followed(snapshot.diff, snapshot.groups)
+    onProgress(0, entries.length)
+    if (!entries.length) return result
     // The host rechecks each revision, so a file that changed again since the scan is refused, not overwritten.
     const read = await client.reimportAgentHome({ providerId: cli, decisions: entries.map(({ id, revision }) => ({ id, revision })) })
     if (!read.success) throw new Error(errorText(read.error))

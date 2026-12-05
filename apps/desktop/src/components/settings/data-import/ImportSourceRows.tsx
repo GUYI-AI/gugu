@@ -19,6 +19,7 @@ import type { MachineChoice } from '@renderer/features/remote-hosts/machine-choi
 import type { ImportProvider } from './import-providers'
 import { cancelImport, enqueueImport, isActiveImport, type ImportJob } from './import-queue'
 import { importFailureDescription } from './import-failure-copy'
+import { TerminalConfigurationDetail, TerminalConfigurationReview } from './AgentConfigImport'
 import { copyTextWithFeedback } from '@/lib/copyTextWithFeedback'
 import { useCopyConfirmation } from '@/hooks/useCopyConfirmation'
 
@@ -207,18 +208,21 @@ export function LocalImportSources({ providers, ownerId, jobs, modelImports }: R
             {first.exportMessage && <ExportMessageRow source={group.label} message={first.exportMessage} />}
             {groupCategories(group.providers).map(category => {
               const source = rows.find(({ provider }) => (provider.category ?? 'tasks') === category)
-              // A category with nothing behind it here (terminal configuration before its first import) has no row.
+              // A category with nothing behind it here (a terminal with no configuration to read) has no row.
               if (source?.reading?.state === 'value' && source.reading.value === null) return null
               const job = source ? findJob(jobs, source.provider.id, null) : undefined
               const count = sourceCount(source?.reading)
+              const cli = source?.provider.agentHome
               return (
                 <ImportRow key={category} title={<>{t(first.historyOnly ? 'settings.dataImport.sessions' : categoryLabelKey(category))}<span className="gg-settings-row-value">{count === undefined ? '' : count}</span></>} job={job}
+                  description={cli && <TerminalConfigurationDetail cli={cli} providerId={source.provider.id} />}
                   control={source ? source.reading?.state === 'error' ? (
                     <Button variant="secondary" size="sm" title={importFailureDescription(source.reading.error) ?? t('settings.dataImport.readFailed')} onClick={retryOf(source.reading)}>
                       {t('settings.dataImport.refresh')}
                     </Button>
-                  ) : <SourceAction provider={source.provider} reading={source.reading} ownerId={ownerId} deviceId={null}
-                    deviceName={t('settings.dataImport.thisComputer')} job={job} />
+                  ) : <>{cli && <TerminalConfigurationReview cli={cli} providerId={source.provider.id} />}
+                    <SourceAction provider={source.provider} reading={source.reading} ownerId={ownerId} deviceId={null}
+                      deviceName={t('settings.dataImport.thisComputer')} job={job} /></>
                     : <span className="gg-import-meta">{t('settings.dataImport.categoryUnavailable')}</span>} />
               )
             })}

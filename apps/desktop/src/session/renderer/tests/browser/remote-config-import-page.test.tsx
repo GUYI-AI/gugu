@@ -62,7 +62,7 @@ beforeEach(async () => {
   await i18n.changeLanguage('zh-CN'); await page.viewport(1280, 900); document.documentElement.dataset.theme = 'light'
   harness = createReactHarness()
   await renderWithAppProviders(harness, <SettingsPanel initialSection="data-import" onClose={vi.fn()} />, { auth: { id: 'remote-import-3515', nickname: '测试账号', avatarUrl: '' }, contacts: {} })
-  await expect.element(page.getByTestId('codex-config-import')).toBeVisible()
+  await expect.element(page.getByRole('tab', { name: '设备', exact: true })).toBeVisible()
 })
 afterEach(() => { harness?.cleanup(); settingsDeviceStore.select('local') })
 async function click(locator: ReturnType<typeof page.getByTestId>) { await act(async () => { await userEvent.click(locator) }) }
@@ -71,7 +71,8 @@ async function capture(name: string) {
   await document.fonts.ready
   await page.screenshot({ path: `../../../../../../../test-results/remote-config-import-3515/${name}.png` })
 }
-it('lists every terminal under one Terminal configuration heading', async () => {
+it('lists every terminal of a machine under one Terminal configuration heading', async () => {
+  await click(page.getByRole('tab', { name: '设备', exact: true }))
   await expect.element(page.getByTestId('claude-config-import')).toBeVisible()
   expect(page.getByText('终端配置', { exact: true }).elements().filter(element => element.closest('.gg-settings-group'))).toHaveLength(1)
 })

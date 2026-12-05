@@ -30,8 +30,13 @@ export type ImportProvider = {
   exportMessage?: string
   /** Said when an import from this provider finishes without failures. */
   doneNoteKey?: 'settings.dataImport.connectorGuideSaved'
-  /** `warning`: an import error message (`<code>:<file>`) for something the scan could not read. */
-  scan(deviceId: string | null): Promise<{ count: number; pending: boolean; warning?: string } | null>
+  /** The CLI whose terminal configuration this provider imports: its row offers the groups and the review. */
+  agentHome?: string
+  /**
+   * `warning`: an import error message (`<code>:<file>`) for something the scan could not read. `manualOnly`: only the
+   * person starts this import (a first import whose choices are theirs); automatic sync leaves it.
+   */
+  scan(deviceId: string | null): Promise<{ count: number; pending: boolean; warning?: string; manualOnly?: boolean } | null>
   openImportedSession?(session: ImportedSession, deviceId: string | null): Promise<void>
   listHistory?(deviceId: string | null): Promise<Array<ImportedSession & { importedAt: number }>>
   importAll(
