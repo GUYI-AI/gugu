@@ -560,6 +560,7 @@ export default {
       "signIn": "登录已失效，请重新登录后发送",
       "denied": "没有发送权限，请确认对话权限后重新发送",
       "busy": "发送过于频繁，请稍后重新发送",
+      "folderRule": "这个对话的文件夹规则不允许发这个文件：{{said}}",
       "chatUnavailable": "对话已不可用，请返回消息列表确认",
       "timeout": "发送超时，请稍后重新发送",
       "unavailable": "发送未完成，请稍后重新发送"
@@ -631,7 +632,6 @@ export default {
       "offline": "离线",
       "offlineHint": "「{{device}}」离线，文件夹仍保留在这里",
       "local": "本机",
-      "thisComputer": "这台电脑",
       "addOn": "在以下设备上添加文件夹",
       "addDevice": "添加新设备…",
       "pickMessage": "选择要添加到这个群的文件夹"
@@ -989,11 +989,6 @@ export default {
     "agentOwnerTag": "{{owner}} 的智能体",
     "agentOwnerSuffix": "（{{owner}} 的智能体）",
     "actions": {
-      "keepTemporary": "设为临时",
-      "keepPermanent": "持续保存",
-      "keptTemporary": "已设为临时：到期后将删除云端副本",
-      "keptPermanent": "已设为持续保存",
-      "keepFailed": "更改失败",
       "copy": "复制",
       "copyLink": "复制链接",
       "openLink": "在咕咕浏览器中打开",

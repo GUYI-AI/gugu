@@ -583,30 +583,28 @@ export function ChatListPanel({
               >
                 <Plus />
               </DropdownMenu.Trigger>
-              {showPlusMenu ? (
-                <DropdownMenu.Content
-                  aria-label={t('chatList.create')}
-                  side="bottom"
-                  align="end"
-                  sideOffset={4}
-                  style={PLUS_MENU_CONTENT_STYLE}
-                  onClick={() => { plusPicked.current = true }}
-                  finalFocus={() => !plusPicked.current}
-                >
-                  <PlusMenuItems
-                    onSessionCreate={onOpenSessionCreate
-                      ? () => {
-                          setShowPlusMenu(false)
-                          onOpenSessionCreate()
-                        }
-                      : undefined}
-                    onGroupChat={() => setShowGroupModal(true)}
-                    onAddFriend={() => setShowAddFriendModal(true)}
-                    onScan={onScan}
-                    mobile={mobile}
-                  />
-                </DropdownMenu.Content>
-              ) : null}
+              <DropdownMenu.Content
+                aria-label={t('chatList.create')}
+                side="bottom"
+                align="end"
+                sideOffset={4}
+                style={PLUS_MENU_CONTENT_STYLE}
+                onClick={() => { plusPicked.current = true }}
+                finalFocus={() => !plusPicked.current}
+              >
+                <PlusMenuItems
+                  onSessionCreate={onOpenSessionCreate
+                    ? () => {
+                        setShowPlusMenu(false)
+                        onOpenSessionCreate()
+                      }
+                    : undefined}
+                  onGroupChat={() => setShowGroupModal(true)}
+                  onAddFriend={() => setShowAddFriendModal(true)}
+                  onScan={onScan}
+                  mobile={mobile}
+                />
+              </DropdownMenu.Content>
             </DropdownMenu.Root>
           </>
         }

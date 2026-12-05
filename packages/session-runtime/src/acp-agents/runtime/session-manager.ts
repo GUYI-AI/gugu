@@ -1141,17 +1141,7 @@ export class SessionManager implements InboundRouter {
         `Session '${input.sessionId}' lost its ACP adapter: ${record.loss.message}; reconnect before sending`
       );
     }
-    const detached = record.cell.promptDetached(input.prompt, input.steerIfBusy ? { steerIfBusy: true } : undefined);
-    return ok({
-      admission: detached.admission,
-      completion: detached.completion.then(async result => {
-        if (!result.success && 'cause' in result.error && result.error.cause?.code === 'prompt_admission_timeout') {
-          // The abandoned native RPC still owns this transport. Retire it on every runtime entry.
-          await this.stop(input.sessionId);
-        }
-        return result;
-      }),
-    });
+    return ok(record.cell.promptDetached(input.prompt, input.steerIfBusy ? { steerIfBusy: true } : undefined));
   }
 
   async queuePrompt(input: SendPromptInput): Promise<Result<{ queued: boolean }, AcpQueuePromptError>> {

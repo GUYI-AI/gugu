@@ -285,7 +285,7 @@ export function createEmdashPtySessionpageTeardown(
 ): EmdashPtySessionpageTeardown {
   return async (sessionId) => {
     // Do not revoke sender debt here: stopSession can reopen the same durable conversation/identity.
-    // Revocation is permanent and belongs to the archive/delete reaper that removes that identity.
+    // Revocation is permanent and belongs to the identity removal (archive, permanent delete) that releases its roster row.
     await runSessionpagePtyTeardownSteps({
       stopTransport: () => teardownSessionpageSessionRuntimes(sessionId),
       // The PTY exit callback can run outside the AsyncLocalStorage scope that marks a

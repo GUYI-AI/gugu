@@ -11,6 +11,7 @@ function install() {
   const deps = { accessToken: 'current' }
   const markInboxRowsRead = vi.fn(async () => {})
   const discloseInboxRowsFailed = vi.fn(async () => ({ reported: true }))
+  const settleInboxRowsOnCursor = vi.fn(async () => {})
   const settleSessionLifeSources = vi.fn(async (
     rows: Row[], settle: (agent: string, sources: Row['sources'], context: typeof deps) => Promise<void>,
   ) => {
@@ -28,7 +29,7 @@ function install() {
     constructor(readonly cause: object, readonly disclosure: object) { super('disclosed failure') }
   }
   const globals = {
-    emdash, emdashAgentRegistry, markInboxRowsRead, discloseInboxRowsFailed, settleSessionLifeSources, DisclosedFailure,
+    emdash, emdashAgentRegistry, markInboxRowsRead, discloseInboxRowsFailed, settleInboxRowsOnCursor, settleSessionLifeSources, DisclosedFailure,
   }
   const source = readFileSync(new URL('../../../../apps/desktop/electron/sessionpage-ready-stages.ts', import.meta.url), 'utf8')
   const start = source.indexOf('    installSessionLifeSourceHost(emdash,')
@@ -82,6 +83,15 @@ describe('session-life source wiring', () => {
       expect(failure).toBeInstanceOf(f.DisclosedFailure)
       expect(failure).toMatchObject({ cause, disclosure: { reported: true } })
     }
+  })
+
+  it('settles a let-go row on the cursor without telling its chats again', async () => {
+    const f = install()
+    const failed = row('failed', 'a')
+    await f.host.letGo(failed)
+    expect(f.settleInboxRowsOnCursor).toHaveBeenCalledExactlyOnceWith('a', failed.sources, f.deps)
+    expect(f.discloseInboxRowsFailed).not.toHaveBeenCalled()
+    expect(f.emdashAgentRegistry.settleInbox).not.toHaveBeenCalled()
   })
 
   it('discloses turn failure without reopening accepted delivery', async () => {

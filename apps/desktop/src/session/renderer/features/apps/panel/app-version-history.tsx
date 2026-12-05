@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { MarkdownRenderer } from '@renderer/lib/ui/markdown-renderer';
 import { cn } from '@renderer/utils/utils';
+import { localizedReleaseNotes } from '@shared/extensions/catalog';
 import { compareExtensionVersions } from '@shared/extensions/manifest';
 import { pinsAutoUpdate } from '@shared/extensions/market-entries';
 import { marketCompatText, type MarketVersionHistoryEntry } from '@shared/extensions/market';
@@ -121,7 +122,8 @@ function VersionHistoryRow({
     : entry.compat
     ? marketCompatText(entry.compat, translate)
     : null;
-  const firstLine = (entry.releaseNotes.split(/\r?\n/).find((line) => line.trim() !== '') ?? '')
+  const releaseNotes = localizedReleaseNotes(entry, locale);
+  const firstLine = (releaseNotes.split(/\r?\n/).find((line) => line.trim() !== '') ?? '')
     .trim()
     .replace(/^(?:[-*+]|\d+[.)]|#{1,6})\s+/, '');
   const actionLabel = !installedVersion
@@ -166,7 +168,7 @@ function VersionHistoryRow({
       </div>
       {expanded && !yankedReason ? (
         <div className="xp-history-body">
-          <MarkdownRenderer content={entry.releaseNotes} onOpenLink={(url) => { onOpenExternal(url); return true; }} />
+          <MarkdownRenderer content={releaseNotes} onOpenLink={(url) => { onOpenExternal(url); return true; }} />
         </div>
       ) : null}
     </li>

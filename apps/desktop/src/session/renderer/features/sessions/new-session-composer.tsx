@@ -18,9 +18,6 @@ import { useRemoteInstallBeforeCreate } from './remote-install-before-create';
 import { sessionComposerFrameClassName } from './session-composer-styles';
 import { CreateDeliveryError } from './create-session-modal/create-delivery-error';
 import { composerDrafts } from './composer-drafts';
-import { Illustration } from '@/components/ui/Illustration';
-import { Button } from '@/components/ui/Button';
-import { cn } from '@/lib/cn';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 
 // 新建页与群页、会话页共用底部 composer。Project context is optional in the UI.
@@ -137,7 +134,7 @@ const NewSessionComposerReady = observer(function NewSessionComposerReady({
       // Selecting or clearing an optional project must not erase text the user has already written.
       resetPromptOnProjectChange: false,
       ...(preferredProvider ? { preferredProvider } : {}),
-      // 还没有项目的这一句也是要派进项目群的任务(示例变成的那个项目):照派进群的规矩判。
+      // 示例的第一句也是要派进群的任务(示例变成的那个群):照派进群的规矩判。
       dispatchesToChat: Boolean(agentCardChatId || sendWithoutProject),
       draft,
     }
@@ -231,47 +228,6 @@ const NewSessionComposerReady = observer(function NewSessionComposerReady({
       ) : null}
       {blocked || blockReason ? null : remoteInstall.note}
       <CreateDeliveryError failure={deliveryError} noticeKey={`session-create:${draftKey ?? projectId ?? 'new'}`} />
-    </div>
-  );
-});
-
-/**
- * The empty state above a create composer: one ink illustration, a page title, one line of hint, and starters that
- * put a sentence into the composer below (never send it). Shared by the new-agent page and agent creation in a group.
- * Starters hide once the composer has text, so they do not compete with what the person wrote.
- */
-export const ComposerEmptyHero = observer(function ComposerEmptyHero({
-  title,
-  hint,
-  starters,
-  draftKey,
-  onStarter,
-  testId,
-  starterTestId,
-}: {
-  title: string;
-  hint: string;
-  starters: readonly { label: string; prompt: string }[];
-  draftKey: string;
-  onStarter?: () => void;
-  testId?: string;
-  starterTestId?: string;
-}) {
-  const typed = composerDrafts.get(draftKey).trim().length > 0;
-  return (
-    <div className="flex flex-col items-center gap-2 text-center" data-testid={testId}>
-      <Illustration name="new-task" className="w-[112px]" />
-      {/* `.gg-type-page-title` 是 20/28/600 的页面标题,别再写一遍字号。 */}
-      <h1 className="gg-type-page-title mt-3 text-balance">{title}</h1>
-      <p className="m-0 text-balance text-[length:var(--font-body)] text-[var(--text-secondary)]">{hint}</p>
-      <div className={cn('mt-3 flex flex-wrap justify-center gap-2', typed && 'invisible')} aria-hidden={typed || undefined}>
-        {starters.map(({ label, prompt }) => (
-          <Button key={label} variant="secondary" size="sm" className="rounded-[var(--radius-capsule)]" data-testid={starterTestId}
-            onClick={() => { composerDrafts.set(draftKey, prompt); onStarter?.(); }}>
-            {label}
-          </Button>
-        ))}
-      </div>
     </div>
   );
 });

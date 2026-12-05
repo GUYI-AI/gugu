@@ -30,6 +30,7 @@ export function installSessionHostLifecycle(publishSessionLifeView: (view: LifeV
     ownedBy: (sessionId, userId) => sessionOwnedBy(sessionId, process.env, userId),
     markRead: row => sessionLifeSources.markRead(row),
     reportFailure: (rows, cause) => sessionLifeSources.reportFailure(rows, cause),
+    letGo: row => sessionLifeSources.letGo(row),
     nativeInputs: nativePendingInputLookup,
     publish: view => {
       events.emit(sessionLifeViewChannel, view)

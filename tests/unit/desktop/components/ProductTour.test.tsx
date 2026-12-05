@@ -15,9 +15,9 @@ vi.mock('../../../../apps/desktop/src/components/ui/Popover', () => ({
     Popup: ({ children, ...props }: { children: unknown; 'data-testid'?: string; role?: string; ref?: import('react').Ref<HTMLElement> }) => createNode('section', { ref: props.ref, tabIndex: -1, 'data-testid': props['data-testid'], role: props.role }, children as never) },
 }))
 const { ProductTour } = await import('../../../../apps/desktop/src/components/productTour/ProductTour')
-const { availableTourSteps } = await import('../../../../apps/desktop/src/components/productTour/tourTargets')
+const { availableTourSteps, PAD } = await import('../../../../apps/desktop/src/components/productTour/tourTargets')
 const { publishPanelToggle } = await import('../../../../apps/desktop/src/lib/panelToggles')
-const { useProductTourOnScreen } = await import('../../../../apps/desktop/src/lib/sidebarChatsBridge')
+const { useTourOnScreen } = await import('../../../../apps/desktop/src/lib/sidebarChatsBridge')
 const { i18n } = await import('../../../../apps/desktop/src/i18n/runtime')
 
 const box = (x: number, y: number, width: number, height: number) => () => ({ width, height, x, y, top: y, left: x, right: x + width, bottom: y + height, toJSON() {} }) as DOMRect
@@ -49,7 +49,7 @@ afterEach(() => { sidebar.remove(); vi.clearAllMocks(); vi.unstubAllGlobals() })
 /** Where the spotlight's ring is: the target's box, PAD + 1 outside it. */
 const ring = () => {
   const rect = document.querySelector('.product-tour-ring rect')!
-  return { x: Number(rect.getAttribute('x')) + 9, y: Number(rect.getAttribute('y')) + 9 }
+  return { x: Number(rect.getAttribute('x')) + PAD + 1, y: Number(rect.getAttribute('y')) + PAD + 1 }
 }
 
 const STEPS = ['assistant', 'tasks', 'group', 'chats', 'contacts', 'apps', 'settings'] as const
@@ -88,6 +88,10 @@ describe('feature-bar coach marks (onboarding spec §2)', () => {
       expect(h.card().getAttribute('role')).toBe('dialog')
       expect(h.card().querySelector('[data-testid="tour-arrow"]')).not.toBeNull()
       expect(document.querySelector('[data-testid="product-tour-spotlight"]')).not.toBeNull()
+      // Every shade piece is bounded vertically: a piece with no height or bottom is 0 tall and leaves its strip unshaded.
+      const pieces = [...document.querySelectorAll<HTMLElement>('.product-tour-shade')]
+      expect(pieces).toHaveLength(4)
+      for (const piece of pieces) expect(piece.style.height || piece.style.bottom).not.toBe('')
       expect(h.card().textContent).toContain('1 / 7')
       expect(h.card().textContent).toContain('咕咕：你的个人助理')
       expect(h.button('previous')).toBeNull()
@@ -111,7 +115,7 @@ describe('feature-bar coach marks (onboarding spec §2)', () => {
   })
   it('tells the task page it is on screen while it shows (#2548: the sidebar intro steps aside), and not after', async () => {
     const seen = { onScreen: false }
-    function Probe() { seen.onScreen = useProductTourOnScreen(); return null }
+    function Probe() { seen.onScreen = useTourOnScreen(); return null }
     const probe = createReactHarness()
     await probe.render(createNode(Probe, {}))
     try {

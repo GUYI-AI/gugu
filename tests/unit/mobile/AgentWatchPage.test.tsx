@@ -32,7 +32,6 @@ vi.mock('../../../apps/desktop/src/store/devicesContext', () => ({
   useDevicesStore: vi.fn(() => ({ devices: deviceStore.devices })),
 }))
 vi.mock('../../../apps/desktop/src/mobile/agent-watch/useAgentWatchAlerts', () => ({
-  requestAlertPermissionOnce: vi.fn(),
   useAgentWatchAlerts: vi.fn(),
   useAgentWatchFocus: vi.fn(),
 }))

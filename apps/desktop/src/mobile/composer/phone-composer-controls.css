@@ -57,5 +57,3 @@
 @keyframes gg-phone-composer-sheet-out { from { opacity: 1; translate: 0 0; } to { opacity: 0; translate: 0 16px; } }
 @media (prefers-reduced-motion: reduce) { .gg-phone-composer-sheet { animation: none; } }
 
-/* Keep the full labels inside the horizontally scrollable row. */
-.gg-phone-create-controls .gg-phone-composer-control-label { max-width: none; overflow: visible; text-overflow: clip; }

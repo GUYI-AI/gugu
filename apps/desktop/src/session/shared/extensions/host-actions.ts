@@ -40,6 +40,18 @@ export interface AppHostActionOrigin {
   chatId: string | null;
 }
 
+/**
+ * Where a link was clicked. `via: 'message-body'`: a file chip or link in a message's body — a picture opened this way
+ * shows in the chat's panel as a file tab, ❌ the pop-out image viewer (owner 2026-12-05). Attachments and App pages
+ * never set it: they keep the viewer.
+ */
+export type LinkClickSource = { message?: MessageItem; via?: 'message-body'; from?: SessionClickPlace };
+/**
+ * A click on an agent's session page: what it opens shows beside that page, ❌ in place of it (owner 2026-12-05). The
+ * page itself is the place — whether a private chat with the agent exists has no say in it.
+ */
+export type SessionClickPlace = { kind: 'session'; projectId: string; sessionId: string };
+
 export type AppHostAction =
   | { kind: 'taskMessage'; text: string }
   | { kind: 'navigateTab'; delta: -1 | 1 }
@@ -72,7 +84,7 @@ export type AppHostAction =
   /** A link's or a banner's click (no page asked): the App in a chat's panel, or — naming no chat — on its own page. */
   | { kind: 'openApp'; extensionId: string; tab?: string; chatId?: string }
   /** `sender`: that person's or agent's private chat, as a click on their name opens it (`showSession`'s `orChatWith`). */
-  | { kind: 'openLinkTarget'; target: GuguLinkTarget | { kind: 'sender'; userId: string }; source?: { message?: MessageItem } }
+  | { kind: 'openLinkTarget'; target: GuguLinkTarget | { kind: 'sender'; userId: string }; source?: LinkClickSource }
   /** An install could not give the chat it was asked for (main's own, no page asks it): the window says so, with the App's page. */
   | { kind: 'notGivenAt'; extensionId: string; chat: { id: string; name: string } }
   /** A banner's click naming a chat's file: opened in its chat, as a link to it is. */
@@ -192,7 +204,7 @@ export interface AppInstallConsentRequest {
   /** A package from a chat: who sent it, and what installed here it replaces (`AttachmentSheetSource`). */
   attachment?: AttachmentSheetSource;
   /** From the market (installExtensionFromMarket): where this version's code is, as the market recorded it, and what it changed. */
-  market?: { source: MarketCodeSource; releaseNotes?: string };
+  market?: { source: MarketCodeSource; releaseNotes?: string; releaseNotesLocalized?: Record<string, string> };
   /** Who gets its tools on the computer it installs on (architecture §4: an install writes this computer's half only). */
   given?: InstallGrant;
   /** D-31 The one ask, wherever it is drawn: its approval in the agent's session and this window's sheet share it. */

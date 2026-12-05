@@ -50,11 +50,13 @@ function QuotaLoading() {
   </div>
 }
 
-/** What the row says instead of bars: still reading, could not read (its reason is the hover's), or why there is none — all in the muted line. */
+/** What the row says instead of bars: still reading, could not read (its reason is the hover's), or why there is none — all in
+ * the muted line. A provider that simply does not report usage gets nothing: there is nothing the person can do about it. */
 function QuotaState({ loading, failed, reading }: { loading: boolean; failed: boolean; reading: SubscriptionUsageReading | undefined }) {
   const { translate } = useSessionMessages()
   if (loading) return <QuotaLoading />
   const reason = reading?.kind === 'unavailable' ? reading.reason : null
+  if (!failed && reason === 'not-reported') return null
   if (failed || !reason || reason === 'error') return <span className="text-xs text-foreground-muted" data-testid="model-quota-failed">{translate('subscriptions.payer.unknown')}</span>
   return <span className="text-xs text-foreground-muted" data-testid="model-quota-unavailable">{translate(UNAVAILABLE_COPY[reason])}</span>
 }
@@ -97,11 +99,7 @@ export function SubscriptionModelQuota({ machine, provider, connectionId, accoun
   const inline = state || windows.length > 0 && <div tabIndex={children ? undefined : 0} className="gg-model-quota gg-model-quota-colors" data-usage-provider={provider} data-testid={`model-quota-${connectionId}`} aria-label={brand}>
     {compactWindows.map(window => <Meter key={`${window.group ?? ''}:${window.windowMinutes}`} window={window} grouped={provider === 'antigravity'} compact />)}
   </div>
-  return <Tooltip.Root>
-    <Tooltip.Trigger render={<div className={children ? 'gg-model-subscription-row' : undefined} tabIndex={children ? 0 : undefined} />}>
-      {typeof children === 'function' ? children(inline, brand) : children ?? inline}
-    </Tooltip.Trigger>
-    <Tooltip.Portal><Tooltip.Positioner side="bottom" align="end" sideOffset={10} className="z-[var(--z-settings-modal)]">
+  const details = <Tooltip.Portal><Tooltip.Positioner side="bottom" align="end" sideOffset={10} className="z-[var(--z-settings-modal)]">
       <Tooltip.Popup className="gg-model-quota-popup gg-model-quota-colors" data-usage-provider={provider}>
         <div className="gg-model-quota-heading"><strong>{plan || brand}</strong><span>{account}</span></div>
         {updated && <div className="gg-model-quota-updated">{updated}</div>}
@@ -113,5 +111,10 @@ export function SubscriptionModelQuota({ machine, provider, connectionId, accoun
         {reasonOfFailure && <div className="gg-model-quota-updated" data-testid="model-quota-failure-reason">{reasonOfFailure}</div>}
       </Tooltip.Popup>
     </Tooltip.Positioner></Tooltip.Portal>
+  // A function child is a whole settings row: only its usage opens the details, so the row stays a sibling of the others.
+  const tip = (node: ReactNode, wide = false) => <Tooltip.Root>
+    <Tooltip.Trigger render={<div className={wide ? 'gg-model-subscription-row' : 'gg-model-quota-trigger'} tabIndex={children !== undefined ? 0 : undefined} />}>{node}</Tooltip.Trigger>
+    {details}
   </Tooltip.Root>
+  return typeof children === 'function' ? children(inline && windows.length > 0 ? tip(inline) : inline, brand) : tip(children ?? inline, children !== undefined)
 }

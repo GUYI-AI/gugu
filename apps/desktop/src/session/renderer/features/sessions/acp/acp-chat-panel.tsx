@@ -507,9 +507,6 @@ export const AcpChatPanel = observer(function AcpChatPanel({
             detail: error.message,
             actions: [retry],
           };
-        case 'memory_short':
-          // Opens again by itself when the heap has room (acp-chat-store `_awaitFoldHeap`): nothing to press.
-          return { code: 'memory-short', detail: error.message };
         case 'history_unavailable':
           return {
             code: 'history-unavailable',
@@ -640,7 +637,8 @@ export const AcpChatPanel = observer(function AcpChatPanel({
       readConversationFile: (request) => { const machine = store ? machineRegistry.machineOf(store.runtimeSessionId) : null; return readConversationFile(!machine, machine ?? '', request); },
       onOpenSender: openMessageSender,
       classifyLink: classifyFileLink,
-      onOpenLink: followConversationLink,
+      // A link on the agent's page is asked on this page: a folder file opens beside it, whatever chats exist.
+      onOpenLink: (href) => followConversationLink(href, store ? { kind: 'session', projectId: store.projectId, sessionId: store.sessionId } : null),
       onOpenWebLink: openWebLink,
       // transcript 自己那颗停止按钮（用户消息卡右下角）一直**没有**接过宿主 ——
       // `commands().onStop?.()` 在 `?.` 上整条短路，按下去一个字节都不发（#3498 查出来的，

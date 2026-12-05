@@ -78,7 +78,7 @@ interface TabChipProps extends Omit<ComponentPropsWithoutRef<'div'>, 'title'> {
   markSlot?: ReactNode;
   /** 压在关闭钮底下的状态(脏点、git 状态图标)。 */
   statusSlot?: ReactNode;
-  /** 关不掉的页签(项目块的项目群那一枚)不给这两样:没有关闭钮,状态照画。 */
+  /** 关不掉的页签(一块的第一枚)不给这两样:没有关闭钮,状态照画。 */
   closeLabel?: string;
   onClose?: () => void;
   /** 关闭钮前面的一颗钮(并排那一页的「占满 / 还原」):只在页签够宽(full)时画,窄了走双击和右键。 */

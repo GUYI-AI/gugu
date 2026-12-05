@@ -139,6 +139,8 @@ export type LineValue = {
 export type PresenceValue = { id: string; online: boolean }
 /** viewer-scoped 最后一条可见消息:gated 成员看到的活动可能与 chat 行不同。 */
 export type PreviewValue = { chat_id: string; created_at: string | null; preview: string | null; notice: SystemNotice | null
+  /** Files sent at once: drawn as their count in the viewer's language (chatPreviewText), not stored as words. */
+  send_group_size?: number | null
   /** The message it shows (null: a row read before previews named it). */
   seq?: number | null }
 export type OverrideValue = { alias: string | null }
@@ -576,6 +578,7 @@ function readChatListActivity(preview: PreviewValue | null, own: MembershipValue
     last_message_at: nativeNewer ? nativeAt : messageAt,
     last_message_preview: nativeNewer || !messageAt ? null : preview!.preview,
     last_message_notice: messageAt && !nativeNewer ? preview?.notice ?? null : null,
+    last_message_send_group_size: messageAt && !nativeNewer ? preview?.send_group_size ?? null : null,
     native_personal_activity_at: nativeAt ?? null,
   }
 }

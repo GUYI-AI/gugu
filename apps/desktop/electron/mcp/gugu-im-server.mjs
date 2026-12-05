@@ -1062,12 +1062,13 @@ async function messagesAs(deps, id, { chatId = null, as = deps.context.agentId }
 const messageAs = async (deps, id, options) => (await messagesAs(deps, id, options))[0] ?? null
 
 /**
- * #6646 app_install { source_message_id }: the host reads the message, and only for a chat this agent is in — the agent
- * names a message, never a URL. Who published it the install reads itself (app-identity.ts).
+ * #6646 app_install { file }: the .guguext by its file link, read as this agent, and only in a chat it is in. A folder
+ * file (gugu-file://) is installed from the message that sent it (the latest, when it was sent more than once); a whisper's
+ * attachment (gugu-chat://) is that message. Who published it the install reads itself from that message (app-identity.ts).
  */
-export async function appAttachmentOf(context, messageId, injected = {}) {
+export async function appAttachmentOf(context, file, injected = {}) {
   const deps = createDeps(context, injected)
-  messageId = await fullMessageId(deps, messageId)
+  const messageId = await appPackageMessageOf(deps, String(file ?? '').trim())
   const message = await messageAs(deps, messageId)
   if (!message) throw new Error(`app_install: there is no message ${messageId} you can read`)
   const attachment = parseAttachmentContent(message.content, message)
@@ -1078,6 +1079,24 @@ export async function appAttachmentOf(context, messageId, injected = {}) {
   // The message itself (#7290), old cards and new: the install reads it again as this agent — its publisher is its sender
   // (owner 10-17), its bytes from the resolver — never from here, never a URL.
   return { message_id: String(message.id), reader: context.agentId }
+}
+
+/** The message an App package link was sent in: a whisper link names it; a folder file names the messages that sent it. */
+async function appPackageMessageOf(deps, file) {
+  const conversation = parseConversationLink(file)
+  if (conversation?.messageId) return conversation.messageId
+  const link = parseGroupFileLink(file)
+  if (!link) throw new Error(`app_install: file is the .guguext's gugu-file://<item_id> link (or a whisper's gugu-chat://<chat_id>/<message_id>) — not ${JSON.stringify(file)}`)
+  const item = await folderItemAs(deps, link.itemId, deps.context.agentId)
+  if (!item) throw new Error(`app_install: there is no file ${groupFileLink(link.itemId)} you can read`)
+  const sent = []
+  for (const id of item.source_message_ids ?? []) {
+    const message = await messageAs(deps, String(id))
+    if (message) sent.push(message)
+  }
+  if (!sent.length) throw new Error(`app_install: ${groupFileLink(link.itemId)} was never sent in a message, so it has no publisher — app_pack with chat_id posts it as an App card`)
+  sent.sort((a, b) => String(a.created_at).localeCompare(String(b.created_at)))
+  return String(sent[sent.length - 1].id)
 }
 
 /** Registry identity is authoritative; its message is read as the agent. */
@@ -3683,6 +3702,18 @@ export async function sendWidgetOf(context, args, content, injected = {}, state 
   return JSON.stringify({ status: 'sent', message_id: row.message_id, widget_id: row.widget_id, source_link: conversationLink(chatId, row.message_id) })
 }
 
+/**
+ * A write a chat's folder rule refused (file_put, a file in message_send, a folder made on the way): the server's refusal
+ * already names the statement; where an agent reads that chat's rules goes with it. Any other error as it is.
+ */
+export function withFolderRulesPointer(error) {
+  const code = 'workspace_rule_denied'
+  if (error instanceof AttachmentsError ? error.code === code : error instanceof RpcHttpError && error.detail?.endsWith(code)) {
+    error.message += ' — workspace__rules (in the catalog) reads them.'
+  }
+  return error
+}
+
 // ── MCP server（官方 SDK） ─────────────────────────────────────────
 // 不连 transport——便于单测用 InMemoryTransport 接客户端；deps 可注入免 live REST。
 export function createGuguImServer(getContext, deps = {}) {
@@ -3705,7 +3736,7 @@ export function createGuguImServer(getContext, deps = {}) {
         ...deps,
         signal,
         fetch: (input, init) => fetchImpl(input, { ...init, signal }),
-      }, state)
+      }, state).catch((error) => { throw withFolderRulesPointer(error) })
       if (def.structuredOutput) {
         const text = JSON.stringify({ ...out, link: groupFileLink(out.fileRef.item_id) })
         return { content: [{ type: 'text', text }], structuredContent: out }

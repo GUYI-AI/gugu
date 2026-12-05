@@ -247,40 +247,6 @@ describe('archiveSession', () => {
     if (boundary === 'task archival') expect(archivedAt('original-task')).not.toBeNull();
   });
 
-  it('project removal retains real tasks through the actual reaper; only a genuine missing task is marked', async () => {
-    const home = await mkdtemp(join(tmpdir(), 'gugu-archive-roster-'));
-    const env = { GUGU_HOME: home };
-    const { createAgent, updateAgent, listAgents } = await import('@gugu/core');
-    const { reconcileSessionpageAgents } = await import('../../../../sessionpage/sessionpage-agent-reaper');
-    const bind = async (id: string, sessionId: string) => {
-      await createAgent({ name: id, gugu_user_id: id, agent_type: 'codex' }, env);
-      await updateAgent({ guguUserId: id }, { cache: { emdash_session_id: sessionId, sessionpage_owner_user_id: 'owner' } }, env);
-    };
-    const deps = {
-      env, getAuth: async () => ({ userId: 'owner', accessToken: 'unused', refreshToken: 'unused' }),
-      resolveDeviceId: async () => 'device',
-      getInventory: async () => ({
-        sessionIds: (fixture.sqlite.prepare('SELECT id FROM sessions').all() as { id: string }[]).map(row => row.id), projectIds: ['p1'],
-      }),
-    };
-    try {
-      insertSession('incident');
-      await bind('kept-identity', 'incident');
-      fixture.sqlite.exec("INSERT INTO workspaces (id,type,kind,location,path,key) VALUES ('incident-root','local','project-root','local','/repo','incident-root'); UPDATE projects SET repository_workspace_id='incident-root' WHERE id='p1';");
-      await (await import('../projects/operations/deleteProject')).deleteProject('p1');
-      expect(await reconcileSessionpageAgents(deps)).toEqual({ reapedAgents: 0, archivedGroups: 0 });
-      expect(archivedAt('incident')).not.toBeNull();
-      await bind('orphan-identity', 'legacy-missing');
-      expect(await reconcileSessionpageAgents(deps)).toEqual({ reapedAgents: 1, archivedGroups: 0 });
-      const roster = await listAgents(env);
-      expect(roster.find(row => row.gugu_user_id === 'orphan-identity')?.status).toBe('archived');
-      expect(roster.find(row => row.gugu_user_id === 'kept-identity')?.status).not.toBe('archived');
-      await restoreSession('p1', 'incident');
-      expect(archivedAt('incident')).toBeNull();
-      expect(fixture.sqlite.prepare("SELECT id FROM sessions WHERE id='incident'").get()).toEqual({ id: 'incident' });
-    } finally { await rm(home, { recursive: true }); }
-  });
-
   it('restores every original project folder, including an unused one, without reattaching or changing identities', async () => {
     const root = join(mocks.userData, 'project');
     const used = join(mocks.userData, 'used');
@@ -645,7 +611,7 @@ describe('restoreSession(内部接口,UI 上没有入口)', () => {
     const owner = new SessionLife({
       sessions: () => ['restore-real'], store: () => store, adapter,
       forks: () => [], allForks: () => [], parentOf: () => null,
-      ownedBy: async () => true, markRead: async () => {}, reportFailure: async () => {},
+      ownedBy: async () => true, markRead: async () => {}, letGo: async () => {}, reportFailure: async () => {},
       publish, removed: () => {}, failed: (_id, error) => { throw error; },
       logger: { info: () => {} }, now: Date.now,
     });

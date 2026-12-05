@@ -83,6 +83,7 @@ export default {
     "refreshLabel": "Refresh Calendar access"
   },
   "about": {
+    "githubStar": "Star on GitHub",
     "brand": "Gugu",
     "checking": "Checking...",
     "checkUpdates": "Check for updates",
@@ -1199,6 +1200,7 @@ export default {
     "membersOnly": "Available with a membership",
     "noMatch": "No matching models",
     "providerName": "Gugu",
+    "providedDescription": "Included with your Gugu account",
     "provided": "Models provided by Gugu",
     "retry": "Retry",
     "saveFailed": "Could not save. Try again.",

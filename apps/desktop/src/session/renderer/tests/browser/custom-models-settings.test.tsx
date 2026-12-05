@@ -512,7 +512,8 @@ it.each(failures)('the saved connection’s Test connection action preserves %s'
   state.rows = [{ ...record(), keySaved: true, models: [{ id: 'model' }] }];
   state.testResult = { kind: 'unlisted', reason };
   render(<Sheet ariaLabel="Settings" zIndex="var(--z-settings)" onClose={() => {}}><CustomModelsGroup /></Sheet>);
-  await userEvent.click(page.getByRole('button', { name: 'Test connection', exact: true }));
+  await userEvent.click(page.getByRole('button', { name: 'More', exact: true }));
+  await userEvent.click(page.getByRole('menuitem', { name: 'Test connection', exact: true }));
   await expect.element(page.getByRole('status')).toHaveTextContent(text);
 });
 const found = (): CustomModelConnection => ({ ...record(), id: 'found', name: 'OpenAI', preset: 'openai', keySaved: true, endpoints: [{ protocol: 'openai-responses', baseUrl: 'https://api.openai.com/v1' }], discovered: { source: 'shell-env', keyLast4: 'abcd' } });
@@ -530,7 +531,8 @@ it('the saved preset connection’s Test connection action says the unread list 
   state.rows = [{ ...record(), id: 'preset', name: 'OpenAI', preset: 'openai', keySaved: true, models: [{ id: 'model' }] }];
   state.testResult = { kind: 'unlisted', reason: 'dns' };
   render(<Sheet ariaLabel="Settings" zIndex="var(--z-settings)" onClose={() => {}}><CustomModelsGroup /></Sheet>);
-  await userEvent.click(page.getByRole('button', { name: 'Test connection', exact: true }));
+  await userEvent.click(page.getByRole('button', { name: 'More', exact: true }));
+  await userEvent.click(page.getByRole('menuitem', { name: 'Test connection', exact: true }));
   await expect.element(page.getByRole('status')).toHaveTextContent('Could not read the model list.');
 });
 const keyField = () => document.querySelector<HTMLInputElement>('[data-testid=custom-model-key]')!;
@@ -1310,7 +1312,7 @@ it('keeps review and the existing model connection actions on one row', async ()
   state.rows = [{ ...record(), name: 'Legacy relay', keySaved: true, confirmedAt: undefined, models: [{ id: 'relay-model' }] }];
   render(<div className="gg-model-page"><CustomModelsGroup /></div>);
   await expect.element(page.getByRole('button', { name: 'Review', exact: true })).toBeVisible();
-  const actions = document.querySelector('[data-custom-connection] .gg-model-connection-actions')!;
+  const actions = document.querySelector('[data-custom-connection] .gg-model-row-actions')!;
   const centers = [...actions.children].map(child => { const box = child.getBoundingClientRect(); return box.top + box.height / 2; });
   expect(Math.max(...centers) - Math.min(...centers)).toBeLessThan(1);
 });
@@ -1320,10 +1322,10 @@ it('aligns a pending channel icon with saved rows and leaves 14px after the impo
     models: [{ id: 'relay-model' }], discovered: { source: 'codex-provider', keyLast4: '1234', keyAvailable: true } };
   state.rows = [candidate];
   render(<div className="gg-model-page"><CustomModelsGroup /></div>);
-  await expect.element(page.getByRole('button', { name: 'Confirm', exact: true })).toBeVisible();
+  await expect.element(page.getByRole('button', { name: 'Use it', exact: true })).toBeVisible();
   const row = document.querySelector('[data-custom-connection]')!;
   expect(row.querySelector('.gg-settings-row-leading svg')).not.toBeNull();
-  await userEvent.click(page.getByRole('button', { name: 'Confirm', exact: true }));
+  await userEvent.click(page.getByRole('button', { name: 'Use it', exact: true }));
   await until('the confirmation form finishes moving', settled);
   const note = document.querySelector('.gg-model-import-description')!;
   const provider = page.getByTestId('custom-model-provider').element().closest('.gg-model-field')!;

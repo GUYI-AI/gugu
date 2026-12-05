@@ -6,9 +6,14 @@ const resolveCommandPathMock = vi.hoisted(() =>
   vi.fn<(command: string, ctx?: unknown) => Promise<string | null>>().mockResolvedValue(null)
 );
 
+const isDesktopAppExecutableMock = vi.hoisted(() =>
+  vi.fn<(candidate: string, ctx?: unknown) => Promise<boolean>>().mockResolvedValue(false)
+);
+
 vi.mock('@gugu/session-core/deps/runtime', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@gugu/session-core/deps/runtime')>()),
   resolveCommandPath: resolveCommandPathMock,
+  isDesktopAppExecutable: isDesktopAppExecutableMock,
 }));
 
 const existsSyncMock = vi.hoisted(() => vi.fn<(target: string) => boolean>().mockReturnValue(false));
@@ -56,6 +61,7 @@ function resolveExecutable(
 beforeEach(() => {
   vi.clearAllMocks();
   resolveCommandPathMock.mockResolvedValue(null);
+  isDesktopAppExecutableMock.mockResolvedValue(false);
   clearResolvedPathCache('claude');
   clearResolvedPathCache('codex');
   clearResolvedPathCache('unknown');
@@ -163,6 +169,18 @@ describe('resolveAgentExecutable', () => {
         + '  - PATH lookup: claude\n'
         + 'Fix: install the claude CLI, add it to the Desktop App PATH, or choose a valid executable path in agent settings, then retry.'
       );
+    });
+
+    it('refuses a desktop app that answers the CLI name on PATH instead of spawning it', async () => {
+      const desktop = String.raw`C:\Users\tester\AppData\Local\Programs\ai.opencode.desktop\opencode.exe`;
+      resolveCommandPathMock.mockImplementation(async (command) => (command === 'opencode' ? desktop : null));
+      isDesktopAppExecutableMock.mockImplementation(async (candidate) => candidate === desktop);
+
+      const failure = resolveExecutable({ providerId: 'opencode', binaryName: 'opencode' });
+
+      await expect(failure).rejects.toBeInstanceOf(HarnessNotInstalledError);
+      await expect(failure).rejects.toThrow(`"opencode" on PATH is a desktop app, not the opencode CLI: ${desktop}`);
+      clearResolvedPathCache('opencode');
     });
 
   });

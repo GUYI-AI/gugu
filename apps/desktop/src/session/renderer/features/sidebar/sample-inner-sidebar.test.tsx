@@ -91,7 +91,7 @@ state.live = observable(
   { deep: true }
 );
 const { publishChatSummaries } = await import('@/lib/chatSummariesBridge');
-const { innerSidebarChat, innerSidebarShownFor } = await import('./inner-sidebar');
+const { innerSidebarChat } = await import('./inner-sidebar');
 const { ScreenHomeColumn, screenColumnRestoreLane } = await import('./home-column');
 const { sidebarFolds } = await import('./sidebar-folds');
 const { SampleProjectBlock } = await import('@renderer/features/sample-project/sample-project-block');
@@ -243,7 +243,6 @@ describe('the inner column for the sample project', () => {
     expect([...fold.parentElement!.children].at(-1)).toBe(fold);
     await act(async () => fold.click());
     expect(screenColumnRestoreLane('sample-block')).toBe(true);
-    expect(innerSidebarShownFor.get()).toBeNull();
     const expand = host.querySelector<HTMLElement>('[data-shell-restore-lane] button[aria-label="sidebar.expandInner"]')!;
     await act(async () => expand.click());
     expect(screenColumnRestoreLane('sample-block')).toBe(false);

@@ -50,6 +50,8 @@ export interface ChatItem {
   last_message_preview: string | null
   /** The last message is a system row with a marker: the list says it in the viewer's language, not as stored. */
   last_message_notice?: SystemNotice | null
+  /** The last message is several files sent at once (#2581): the list says how many, in the viewer's language. */
+  last_message_send_group_size?: number | null
   /** The first unread message after my read position (delivery contract §2); null = nothing unread. */
   first_unread: ChatMessagePosition | null
   /**

@@ -145,6 +145,10 @@ export default {
     "importedShared": "The shared folder {{root}}",
     "shareOwn": "Only {{names}}",
     "shareAll": "All agents",
+    "shareAllConfirmTitle": "Give to all agents instead?",
+    "shareAllConfirmBody_one": "Every agent on this computer will see and be able to use this {{count}} skill from {{source}}. You can switch back any time.",
+    "shareAllConfirmBody_other": "Every agent on this computer will see and be able to use these {{count}} skills from {{source}}. You can switch back any time.",
+    "shareAllConfirm": "Give to all agents",
     "shareSaveFailed": "Could not save who gets these skills. Try again.",
     "groupCount_one": "{{count}} skill",
     "groupCount_other": "{{count}} skills",
@@ -319,7 +323,6 @@ export default {
     "notSignedIn": "Sign in to put the image in a chat",
     "originalUnavailable": "The original message is no longer available to reply to.",
     "canvas": "Annotation canvas",
-    "keyboardHint": "R rectangle;A arrow;N number;P pen;T text;M mosaic;C crop;Space + drag to pan;⌘ +/− zoom",
     "touchHint": "Draw with one finger, pan or zoom with two, and hold a mark to select it."
   },
   "firstRun": {
@@ -372,10 +375,7 @@ export default {
     "tourChoiceSub": "A one-minute introduction to the left sidebar.",
     "tourChoiceStart": "Start tour (1 min)",
     "tourChoiceSkip": "Skip tour",
-    "themeTitle": "Choose a theme",
-    "themeSub": "GitHub is the default. You can change it anytime in Settings → Interface.",
     "skip": "Skip",
-    "themeDone": "Done",
     "back": "Back",
     "stepCount": "{{current}} / {{total}}",
     "terminalLater": "Change it later in Settings → General",
@@ -543,7 +543,6 @@ export default {
       "byMobile": "the phone"
     },
     "create": {
-      "title": "Create agent",
       "pickMachine": "Choose machine",
       "welcome": "Start a new agent on {{machine}}",
       "placeholder": "Describe the task…",
@@ -598,7 +597,6 @@ export default {
         "model-unavailable": "The selected model is not available on the device. Choose another model.",
         "option-rejected": "The agent on the device does not support one of the settings. Change it and try again.",
         "folder-unavailable": "Could not open the folder on the device. Check that it exists, or choose another folder.",
-        "attachment-missing": "Some attachments did not reach the device. Add them again and resend.",
         "machine-unreachable": "The device did not respond. Check that it is online and try again.",
         "start-failed": "Could not start the agent. Try again."
       },
@@ -811,7 +809,8 @@ export default {
       "notificationsEmpty": { "title": "No notifications yet", "hint": "Shows up here when an agent is waiting on you or hits an error." },
       "notificationsScope": "These settings cover Gugu messages only. Notifications for agents are set on the Agents page.",
       "notificationsBlocked": "The system is blocking Gugu's notifications.",
-      "notificationsBlockedAction": "Turn on in Device control",
+      "notificationsOff": "Gugu notifications are not on yet.",
+      "notificationsTurnOn": "Turn on notifications",
       "notificationsSound": "Notification sound",
       "notificationsSoundAria": "Enable notification sound",
       "notificationsAndroidReceiving": "Gugu is receiving new messages",

@@ -147,20 +147,33 @@ describe('local session history', () => {
     expect(failed).not.toHaveBeenCalled();
     feed.close();
   });
-  it('retains the existing bounded record_not_found wait for non-Codex providers', async () => {
-    host.snapshot.mockResolvedValueOnce({ ok: false, error: { code: 'record_not_found', message: 'not written' } })
-      .mockResolvedValueOnce({ ok: false, error: { code: 'record_not_found', message: 'not written' } })
-      .mockResolvedValueOnce({ ok: true, value: snapshot });
+  it('a record not written yet: reads the stand-in, then takes the record the host pushes on the subscription, with no clock', async () => {
+    // The host answers with the stand-in (@@@record-arrival) and pushes the record, reset and whole, the moment it is written.
+    const standIn = { cursor: { epoch: 'stand-in:S', seq: 0 }, turns: [], settlements: [], hasOlder: false };
+    host.snapshot.mockResolvedValueOnce({ ok: true, value: standIn });
     const feed = new AcpTimelineFeed('S', vi.fn(), vi.fn());
-    const opening = feed.open();
-    await vi.advanceTimersByTimeAsync(2_000);
-    expect(host.subscribe).not.toHaveBeenCalled();
-    await vi.advanceTimersByTimeAsync(2_000);
-    await opening;
-    expect(feed.opened).toBe(true);
-    expect(host.snapshot).toHaveBeenCalledTimes(3);
-    expect(host.subscribe.mock.calls[0][0].recordEvents).toBeUndefined();
+    await feed.open();
+    expect(feed.state.cursor).toEqual(standIn.cursor);
+    expect(vi.getTimerCount(), 'no clock waits for the record').toBe(0);
+    push({ subscriptionId: host.subscribe.mock.calls[0][0].subscriptionId, result: { ok: false, reset: 'epoch_changed', snapshot } });
+    expect(feed.state.cursor).toEqual(snapshot.cursor);
+    expect(host.snapshot).toHaveBeenCalledOnce();
     feed.close();
+  });
+  it('a record that never came (or whose watch failed) is the page error the host reports, and a read never retries it', async () => {
+    host.snapshot.mockResolvedValueOnce({ ok: true, value: { cursor: { epoch: 'stand-in:S', seq: 0 }, turns: [], settlements: [], hasOlder: false } });
+    const failed = vi.fn();
+    const feed = new AcpTimelineFeed('S', vi.fn(), failed);
+    await feed.open();
+    push({ subscriptionId: host.subscribe.mock.calls[0][0].subscriptionId, error: { code: 'record_watch_failed', message: 'watch failed' } });
+    expect(failed).toHaveBeenCalledWith(expect.objectContaining({ code: 'record_watch_failed' }));
+    feed.close();
+
+    host.snapshot.mockResolvedValueOnce({ ok: false, error: { code: 'record_not_found', message: 'gone' } });
+    const again = new AcpTimelineFeed('S', vi.fn(), vi.fn());
+    await expect(again.open()).rejects.toMatchObject({ code: 'record_not_found' });
+    expect(vi.getTimerCount()).toBe(0);
+    again.close();
   });
   it('keeps the ordinary snapshot path for other providers', async () => {
     host.snapshot.mockResolvedValue({ ok: true, value: snapshot });

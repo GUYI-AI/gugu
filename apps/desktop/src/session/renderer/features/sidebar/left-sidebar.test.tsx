@@ -39,7 +39,7 @@ vi.mock('@/lib/shellIdentity', () => ({ useShellIdentity: () => ({ retiredAssist
 vi.mock('@/lib/sidebarChatsBridge', () => ({ publishSidebarChatView: ports.publishView }));
 vi.mock('@/hooks/useNativeConversationChat', () => ({ useNativeConversationChat: (id?: string) => id === 'session-1' ? 'session-chat-1' : null }));
 vi.mock('./inner-sidebar', () => ({
-  innerSidebarChat: { get: () => ({ chatId: 'group-1' }) }, innerSidebarShownFor: { get: () => null },
+  innerSidebarChat: { get: () => ({ chatId: 'group-1' }) },
 }));
 vi.mock('./sidebar-primitives', () => ({
   SidebarContainer: ({ children }: { children: ReactNode }) => <div>{children}</div>,
@@ -49,7 +49,6 @@ vi.mock('./session-keyboard-nav', () => ({ sessionKeyboardNav: { syncCursorFromP
 vi.mock('./use-sidebar-drop', () => ({ useSidebarDrop: () => ({ isDragOver: false }) }));
 vi.mock('./sidebar-one-list', () => ({ SidebarOneList: () => null }));
 vi.mock('./sidebar-one-list-empty', () => ({ SidebarOneListEmpty: () => null }));
-vi.mock('./unfinished-agent-creates', () => ({ UnfinishedAgentCreates: () => null }));
 vi.mock('./rail-row-hint', () => ({ RailRowHint: () => null }));
 vi.mock('./sidebar-one-list-chrome', () => ({
   SidebarOneListTop: ({ onCreateAgent }: { onCreateAgent: () => void }) => <button type="button" onClick={onCreateAgent}>Create agent</button>,

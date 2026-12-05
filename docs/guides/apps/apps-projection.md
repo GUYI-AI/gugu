@@ -20,7 +20,7 @@ API 22 — scoped local previews and human input (desktop, `agents:tools`):
   A thrown error after dispatch is uncertain. No input is automatically replayed.
   `driver.disconnect(viewer)` releases that viewer's held keys/buttons before another viewer's input; `driver.close()` stops capture
   and input, and resolves after cleanup. Only one viewer drives at a time; others can still watch. App revocation,
-  task archive/deletion, project deletion or withdrawn App access closes resources. An active task keeps its resources even without viewers.
+  task archive/deletion or withdrawn App access closes resources. An active task keeps its resources even without viewers.
 - In the same App's task page, `gugu.projection.mount(element, id, { state?, error?, painted? })` returns `{ close, pendingText, discardPendingText }`.
   It draws the picture and accepts input there, with no extra text form. State is `connecting`, `live`, `input-paused`, or `closed`;
   The `painted` callback gives the actually painted `{sequence,width,height}`, or null when invalidated; match App decorations by sequence.
@@ -71,7 +71,7 @@ API 36 shared task resources (desktop, `agents:tools`):
   `onContextChanged`. Its buttons call `gugu.surfaces.post(message)` to its owning program.
   App: content, targets and Stop/Continue. Host: non-activation, capture protection and teardown. Decorations: `apps-surface-decoration`.
   An owned display can update outside a tool call. Normal tool completion does not cancel loading; actual interruption does.
-  Revocation, program exit, task archive or project deletion closes it. Late native results are released.
+  Revocation, program exit or task archive closes it. Late native results are released.
 
 Use `resource.close()` to release the source and `view.close()` to remove the mounted viewer.
 

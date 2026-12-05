@@ -83,6 +83,7 @@ export default {
     "refreshLabel": "重新读取日历权限"
   },
   "about": {
+    "githubStar": "在 GitHub 上点 Star",
     "brand": "咕咕",
     "checking": "检查中...",
     "checkUpdates": "检查更新",
@@ -1199,6 +1200,7 @@ export default {
     "membersOnly": "开通会员后可用",
     "noMatch": "没有匹配的模型",
     "providerName": "咕咕",
+    "providedDescription": "咕咕账号自带",
     "provided": "咕咕提供的模型",
     "retry": "重试",
     "saveFailed": "保存失败，请重试",

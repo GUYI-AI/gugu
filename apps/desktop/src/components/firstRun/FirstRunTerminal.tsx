@@ -12,6 +12,7 @@ import { Unknown } from '../ui/Unknown'
 import { Hint } from '../ui/Tooltip'
 import film from '../../assets/first-run/session-terminal.webm'
 import poster from '../../assets/first-run/session-terminal.webp'
+import { FirstRunFrame } from './FirstRunFrame'
 import './first-run-terminal.css'
 
 /**
@@ -41,9 +42,11 @@ export function FirstRunTerminal({ userId, onBack, onDone }: { userId: string; o
     }
   }
   return (
-    <>
-      <h1 className="ta-onb-title">{t('firstRun.terminalTitle')}</h1>
-      <p className="ta-onb-sub">{t('firstRun.terminalSub')}</p>
+    <FirstRunFrame step="terminal" title={t('firstRun.terminalTitle')} sub={t('firstRun.terminalSub')}
+      footerStart={<Button variant="ghost" size="lg" className="rounded-full" onClick={onBack} disabled={busy} data-testid="first-run-terminal-back">{t('firstRun.back')}</Button>}
+      footerEnd={<Button variant="primary" size="lg" className="rounded-full" onClick={() => void proceed()} disabled={busy} data-testid="first-run-terminal-continue">
+        {t('firstRun.continue')}
+      </Button>}>
       <TerminalFilm />
       <div className="first-run-terminal-choice">
         <label className="first-run-terminal-switch">
@@ -55,13 +58,7 @@ export function FirstRunTerminal({ userId, onBack, onDone }: { userId: string; o
         <span className="first-run-terminal-later">{t('firstRun.terminalLater')}</span>
       </div>
       {error ? <p className="ta-onb-error" role="alert">{error}</p> : null}
-      <div className="ta-onb-actions first-run-step-actions">
-        <Button variant="ghost" size="lg" className="rounded-full" onClick={onBack} disabled={busy} data-testid="first-run-terminal-back">{t('firstRun.back')}</Button>
-        <Button variant="primary" size="lg" className="rounded-full" onClick={() => void proceed()} disabled={busy} data-testid="first-run-terminal-continue">
-          {t('firstRun.continue')}
-        </Button>
-      </div>
-    </>
+    </FirstRunFrame>
   )
 }
 
