@@ -285,6 +285,8 @@ export const SidebarOneListHead = observer(function SidebarOneListHead() {
   const { translate, locale } = useSessionMessages();
   const { pageView: currentView } = useWorkspaceSlots();
   const { isLeftOpen } = useWorkspaceLayoutContext();
+  // The fold button is a new element once the rail takes over (SidebarRailRow, keyed): the tip is drawn again to follow it.
+  const railLayout = useLeftRailLayout();
   const keyboard = useShortcutOverrides();
   const hotkey = getEffectiveHotkey('app.toggleLeftSidebar', keyboard);
   const shortcut = hotkey ? formatHotkeyText(hotkey) : null;
@@ -311,7 +313,7 @@ export const SidebarOneListHead = observer(function SidebarOneListHead() {
           rail, so beside it. */}
       {tip && card && (
         <TourBubble
-          key={tip}
+          key={`${tip}:${railLayout}`}
           anchor={() => document.querySelector(`[data-region="left-sidebar"] [data-testid="${SIDEBAR_TIP_ANCHOR[tip]}"]`)}
           side={tip === 'history' ? 'top' : 'right'}
           align="start"
