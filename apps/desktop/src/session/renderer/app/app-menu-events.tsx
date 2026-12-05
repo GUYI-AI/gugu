@@ -14,6 +14,7 @@ import { appState } from '@renderer/lib/stores/app-state';
 import { answerMachinePreviewReads } from '@renderer/features/sessions/workspace-backend/machine-preview-reads';
 import { answerAppFileWatches } from '@renderer/features/apps/app-file-watches-elsewhere';
 import { notify } from '@/lib/notices';
+import { notifyEditLost } from '@/lib/files/editLost';
 import { translateSessionMessage } from '@renderer/localization/locale-store';
 import { machineOfProject } from '@renderer/features/remote-hosts/workspace/machine-workspace-backend';
 import { onMachineReconnected } from '@renderer/lib/machine-clients';
@@ -44,6 +45,7 @@ import {
   appFileHeardElsewhereChannel,
   appFileWatchElsewhereChannel,
   appFileMachineOutdatedChannel,
+  appFileEditLostChannel,
   remotePreviewReadChannel,
   remotePreviewReadResultChannel,
   sessionManageTabsChannel,
@@ -156,6 +158,9 @@ export function AppMenuEvents() {
       }),
     []
   );
+
+  // An edit a closed page left was not saved: no page is left to say so, the window does.
+  useEffect(() => events.on(appFileEditLostChannel, () => notifyEditLost()), []);
 
   // A page hearing one file on another machine: that machine's changes reach this window, not main.
   useEffect(

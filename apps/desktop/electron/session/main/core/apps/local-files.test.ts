@@ -246,6 +246,7 @@ beforeEach(async () => {
     token: async () => remote.token,
     hasCapability: () => true,
     warn: (message) => warnings.push(message),
+    editLost: (docName) => warnings.push(`edit lost: ${docName}`),
   });
   await localService();
 });

@@ -11,7 +11,8 @@ import {
 } from '@shared/extensions/file-sync-core';
 import { SYNC_PORT_CHANNEL, type SyncRevokeReason } from '@shared/extensions/app-runtime-protocol';
 import { appsService } from '@main/core/apps/apps-root';
-import { currentAccountAccessToken, fileRuntime, log, tapMainEvents } from '../session-extension-services';
+import { currentAccountAccessToken, events, fileRuntime, log, tapMainEvents } from '../session-extension-services';
+import { appFileEditLostChannel } from '@shared/events/appEvents';
 import { fileChangesChannel, type FileChangesEvent } from '@shared/core/fs/fsEvents';
 import { createLocalFileService } from '@main/core/apps/local-files';
 
@@ -63,6 +64,7 @@ const platform: FileSyncPlatform = {
   token: () => currentAccountAccessToken(),
   hasCapability: (appId, capability) => appsService().hasCapability(appId, capability),
   warn: (message, data) => log.warn(message, data),
+  editLost: (docName) => events.emit(appFileEditLostChannel, { docName }),
   note: (message, data) => log.info(message, data),
 };
 

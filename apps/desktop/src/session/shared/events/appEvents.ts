@@ -125,6 +125,8 @@ export const sessionManageTabsResultChannel = defineEvent<SessionPaneTabsResult 
 export const appFileWatchElsewhereChannel = defineEvent<{ key: string; sessionId: string; on: boolean } & ({ file: string } | { folder: string })>('session:app-file-watch-elsewhere');
 /** A file call its machine is too old for: the window says so, with the way to update that machine. */
 export const appFileMachineOutdatedChannel = defineEvent<{ deviceId: string; label: string }>('session:app-file-machine-outdated');
+/** An edit a closed page left to be saved was refused or never confirmed: the window tells the person (`FileSyncPlatform.editLost`). */
+export const appFileEditLostChannel = defineEvent<{ docName: string }>('session:app-file-edit-lost');
 export const appFileHeardElsewhereChannel = defineEvent<{ key: string; change: ExtensionFileChangeBatch }>('session:app-file-heard-elsewhere');
 
 /**
