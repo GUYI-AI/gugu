@@ -29,7 +29,7 @@ directory has the same shape as this one: a `cases.json` and a `fixtures/` folde
 
 ## Cases (`cases.json`)
 
-A case can also set `empty` (no text at all), `noHan` (no Chinese characters), `include` and `exclude`.
+A case can also set `empty` (no text at all), `noHan` (no Chinese characters), `noLatin` (no Latin letters), `include` and `exclude`.
 
 Every case fails if the text contains a `forbidden` string, or any `prompt` the client sent in `session.update`. The
 service can return the prompt itself for audio without speech.

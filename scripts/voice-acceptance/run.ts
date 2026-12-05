@@ -14,7 +14,7 @@ import { createGatewayVoiceAccess } from '../../apps/desktop/src/lib/voice/voice
 import { RealtimeTranscription, type VoiceJournal } from '../../apps/desktop/src/lib/voice/realtime-transcription'
 import * as voiceLanguage from '../../apps/desktop/src/lib/voice/voice-language'
 
-interface Case { name: string; file: string; language: string; locale: string; empty?: boolean; noHan?: boolean; include?: string[]; exclude?: string[]; dir: string }
+interface Case { name: string; file: string; language: string; locale: string; empty?: boolean; noHan?: boolean; noLatin?: boolean; include?: string[]; exclude?: string[]; dir: string }
 const here = __dirname
 const { values: args } = parseArgs({ options: { session: { type: 'string' }, only: { type: 'string' }, private: { type: 'string' } } })
 /** A clip directory holds `cases.json` and the WAV files it names; `--private` adds one kept outside this repository. */
@@ -92,6 +92,7 @@ function judge(item: Case, draft: string, prompts: string[]) {
   for (const text of new Set([...forbidden, ...prompts])) if (draft.includes(text)) problems.push(`contains 「${text}」`)
   if (item.empty && draft.trim()) problems.push('expected no text')
   if (item.noHan && /\p{Script=Han}/u.test(draft)) problems.push('contains Chinese characters')
+  if (item.noLatin && /\p{Script=Latin}/u.test(draft)) problems.push('contains Latin letters')
   for (const text of item.include ?? []) if (!draft.toLowerCase().includes(text.toLowerCase())) problems.push(`missing 「${text}」`)
   for (const text of item.exclude ?? []) if (draft.includes(text)) problems.push(`contains 「${text}」`)
   return problems
