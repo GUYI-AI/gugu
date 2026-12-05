@@ -508,9 +508,6 @@ export const AcpChatPanel = observer(function AcpChatPanel({
             detail: error.message,
             actions: [retry],
           };
-        case 'memory_short':
-          // Opens again by itself when the heap has room (acp-chat-store `_awaitFoldHeap`): nothing to press.
-          return { code: 'memory-short', detail: error.message };
         case 'history_unavailable':
           return {
             code: 'history-unavailable',

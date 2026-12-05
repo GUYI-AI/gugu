@@ -165,21 +165,27 @@ export type RecordBoundary = { messageId?: string } & (
  * （不进时间线，只关掉当前这一轮）。❌ 不许一条同时是两者 —— 那样"这条要不要去重"没有答案。
  */
 export type RecordEntry =
-  | { key: string; at?: number; position?: number; state?: unknown; turn?: string; committed?: never; recorded?: never; event: NormalizedEvent; boundary?: never; imageOrigins?: readonly (RecordImageRef | null)[] }
-  | { key: string; at?: number; position?: number; state?: unknown; turn?: never; committed?: never; recorded?: never; boundary: RecordBoundary; event?: never; imageOrigins?: never }
-  | { key: string; at?: number; position?: never; state?: never; turn?: never; committed: TranscriptTurn; recorded?: true; event?: never; boundary?: never; imageOrigins?: never };
+  | { key: string; at?: number; turn?: string; committed?: never; recorded?: never; event: NormalizedEvent; boundary?: never; imageOrigins?: readonly (RecordImageRef | null)[] }
+  | { key: string; at?: number; turn?: never; committed?: never; recorded?: never; boundary: RecordBoundary; event?: never; imageOrigins?: never }
+  | { key: string; at?: number; turn?: never; committed: TranscriptTurn; recorded?: true; event?: never; boundary?: never; imageOrigins?: never };
 // `committed`: a whole turn the record holds already folded (gugu's journal); it goes beside the folded turns, not
 // through the reducer. `recorded`: the agent's record has that turn too; only its outcome counts (`withJournalTurns`).
 // `turn`: this entry is the person's message that starts a turn; the record line's tree id (`record-tree.ts`), which
 // is also the turn's id. A turn a record opens otherwise takes the key of the entry that opened it.
-// `position`: where the record line (or row) that produced the entry starts, as `SessionRecordSource.startingAt` takes it.
-// `state` (a fill read only): the source's decoder state before that line, so a read started there decodes as this one.
 
 /**
- * Where a turn starts in the record, the source's decoder state there (`RecordEntry.position` / `.state`), and the
- * timeline's own state from before it that later turns can refer to (subagents, plan, config; no turns).
+ * Where a timeline keeps the turns that left memory (`SessionTimelineDeps.turnStore`): segments of
+ * `TIMELINE_SEGMENT_TURNS` record turns, numbered by their place among the record's turns (segment `k` holds turns
+ * `64k`…`64k+63`), as the reducer folded them; what only the host knows of a turn is added when it is read. A generation
+ * is one read of the record from its start: a reset starts another, and an older generation's segments are never read.
  */
-export type TurnStart = { position: number; state?: unknown; timeline?: unknown };
+export interface TimelineTurnStore {
+  write(generation: string, segment: number, data: TimelineSegment): Promise<void>;
+  read(generation: string, segment: number): Promise<TimelineSegment>;
+}
+/** A segment's turns, their tool pictures left in the record: each item's pictures' places there (`TimelineArchive.images`). */
+export type TimelineSegment = { turns: TranscriptTurn[]; images: [string, RecordImageRef[]][] };
+export const TIMELINE_SEGMENT_TURNS = 64;
 
 /**
  * 一张工具图在记录文件里的原文位置:那段 base64 正文从哪个字节起、多少个字。`imageOrigins` 与这条 `tool_update`
@@ -251,21 +257,8 @@ export interface SessionRecordSource {
   awaiting?(): boolean;
   getLineage?(): readonly RecordLineageNode[] | null;
   stop(): void;
-  /**
-   * A resume point that reads from `position` (a `RecordEntry.position`, where a turn started) with the decoder `state`
-   * that held there (`RecordEntry.state`); null = read from the start (also for a record that cannot start elsewhere,
-   * a `.zst` archive).
-   */
-  startingAt?(position: number, state?: unknown): Promise<SessionRecordResume | null>;
-  /** The native children a decoder `state` (`RecordEntry.state`) already knows: a read starting there reads them too. */
-  childIdsAt?(state: unknown): string[];
   /** The record file as it is now (a snapshot source also finds a `.zst` archive); a filled-in picture is read back from it. */
   recordPath?(): Promise<string | null>;
-  /**
-   * What the record holds just before `position`, to tell later whether a read from there would still continue the same
-   * record (not rewound, rewritten or replaced up to there); null = cannot tell (a `.zst` archive, a shorter record).
-   */
-  checkAt?(position: number): Promise<string | null>;
   /** Changes whenever the record can have grown or been replaced; null = cannot tell (always read). */
   stamp?(): Promise<string | null>;
 }
@@ -547,11 +540,13 @@ export interface SessionTimeline {
   getCursor(): RecordCursor;
   getRecordLineage?(): readonly RecordLineageNode[] | null;
   readToolImage?(itemId: string, index: number): Promise<import('../acp/models/turns/tool-calls').ToolImage | null>;
-  getSnapshot(options?: { limit?: number; committedOnly?: boolean }): TimelineSnapshot;
+  getSnapshot(options?: { limit?: number }): TimelineSnapshot;
   /** 从 cursor 之后取；epoch 不对或 cursor 超前 → reset + 快照。`terminalPatch`: see `TimelineBatch.terminalIds`. */
   getAfter(cursor: RecordCursor, options?: { terminalPatch?: boolean }): TimelineAfterResult;
   /** 取 `beforeTurnId` 之前的若干轮。那一轮不在手里这份里（已被分叉掉）时按「没有更早的」回。 */
-  getOlder(input: { beforeTurnId: string; limit?: number }): TimelineOlderResult;
+  getOlder(input: { beforeTurnId: string; limit?: number }): Promise<TimelineOlderResult>;
+  /** Every turn, oldest first, a page at a time: only the page being read is held besides the resident turns. */
+  pages(): AsyncIterable<TranscriptTurn[]>;
   /** 从 cursor 之后持续推；订阅那一刻先补一次缺口。 */
   subscribe(cursor: RecordCursor | null, listener: (result: TimelineAfterResult) => void, options?: { terminalPatch?: boolean }): () => void;
   /** compare-and-set：pending → resolved 只成功一次。终端提问的认领没有 optionId(答案写进终端,不记在这里)。 */
@@ -607,10 +602,6 @@ export interface SessionTimeline {
    * Only the fold thread takes one (the session's checkpoint), so it has no size budget.
    */
   archive?(): Promise<TimelineArchive | null>;
-  /** A fill only: hand out settled turns as the record streams, so a long record never sits on one heap. */
-  drainSettled?(): { turns: TranscriptTurn[]; starts: Array<TurnStart | null>; prunedDrops: number; resets: number };
-  /** A fill only: where each turn still held (committed, then the active one) starts in the record, if the source says. */
-  heldStarts?(): ReadonlyArray<TurnStart | null>;
 }
 
 // ─── agent 的跨机器动作(机器 ↔ 机器)──────────────────────────────────────────────────────────────────

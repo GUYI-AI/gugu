@@ -13,9 +13,9 @@ import { ensureJournal, journalLocator } from '../sessions/session-journal';
 import { createStandInTimeline } from './stand-in-timeline';
 import { sessionLife } from '@main/core/sessions/session-life';
 import { attachInteractive } from './live-feed';
-import { timelineFactory } from './record-timeline';
+import { foldedIndexSources, timelineFactory } from './record-timeline';
 import { entries, type TimelineEntry } from './timeline-entry-cache';
-import { indexSource, journalOnly, locateRow, readSessionRow, remoteAnswerFor, summaryRuntime } from './session-rows';
+import { journalOnly, locateRow, readSessionRow, remoteAnswerFor, summaryRuntime } from './session-rows';
 
 /**
  * 宿主侧会话时间线服务。
@@ -87,6 +87,14 @@ function scheduleIdleDispose(entry: TimelineEntry): void {
   entry.idleTimer.unref?.();
 }
 
+/** The record file the session row names (`config.nativeRecord`), for the agent session it is on now. */
+function knownRecordPath(row: SessionRow): string | undefined {
+  const providerSessionId = row.providerSessionId?.trim();
+  return row.config?.nativeRecord?.providerSessionId === providerSessionId ? row.config?.nativeRecord?.path : undefined;
+}
+
+// Compared with what the row named when the entry opened, not with where the locator looked: a Codex locator names no
+// file when the row's file is not one it reads.
 function recordMoved(cached: TimelineEntry, providerSessionId: string | undefined, recordPath: string | undefined): boolean {
   return cached.recordPath !== recordPath || Boolean(cached.providerSessionId && providerSessionId && cached.providerSessionId !== providerSessionId);
 }
@@ -98,8 +106,7 @@ export async function acquire(conversationId: string, { cachedOnly = false } = {
   // @@@record-moved - a model switch across billing routes forks the agent session onto a new record
   // (reloadEmdashSession); the cached timeline still reads the old one and would never show the next turn.
   const providerSessionId = row.providerSessionId?.trim();
-  const recordPath = row.config?.nativeRecord?.providerSessionId === providerSessionId ? row.config?.nativeRecord?.path : undefined;
-  if (cached && recordMoved(cached, providerSessionId, recordPath)) {
+  if (cached && recordMoved(cached, providerSessionId, knownRecordPath(row))) {
     evict(cached);
     cached = undefined;
   }
@@ -185,12 +192,12 @@ function registerOpenedTimeline(
     runtimeRequests: [],
     disposed: false,
     providerSessionId: location.supported ? location.locator.providerSessionId : null,
-    ...(location.supported && location.locator.recordPath ? { recordPath: location.locator.recordPath } : {}),
+    ...(knownRecordPath(row) ? { recordPath: knownRecordPath(row) } : {}),
   };
   entries.set(conversationId, entry);
   try {
     attachInteractive(entry, row);
-    if (!row.archivedAt) entry.stopIndex = followSessionIndex(conversationId, timeline, () => indexSource(row, location));
+    if (!row.archivedAt) entry.stopIndex = followSessionIndex(conversationId, timeline, foldedIndexSources(row, location));
   }
   catch (error) { entries.delete(conversationId); timeline.dispose(); throw error; }
   return entry;
@@ -272,8 +279,8 @@ export function disposeAllEntries(): void {
 function openFailure<T>(error: unknown): SessionTimelineResult<T> {
   // 「记录不在这台机器上」与「记录在但读不动」是两件事：前者用户能自己判断（会话是在别处跑的），
   // 后者是本机故障。合成一个 code 就把这条判断从用户手里拿走了。
-  const name = (error as Error)?.name;
-  const code = name === 'SessionRecordNotFoundError' ? 'record_not_found' : name === 'FoldHeapShortError' ? 'memory_short' : 'record_unreadable';
+  const code =
+    (error as Error)?.name === 'SessionRecordNotFoundError' ? 'record_not_found' : 'record_unreadable';
   return fail(code, (error as Error)?.message ?? String(error));
 }
 

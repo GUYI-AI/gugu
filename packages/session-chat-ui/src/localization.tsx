@@ -341,8 +341,6 @@ const fallbackMessages = {
   'transcript.condition.adapterLost': 'Lost the connection to the engine',
   'transcript.condition.startFailed': 'The engine could not start',
   'transcript.condition.historyFailed': 'Could not load the conversation history',
-  'transcript.condition.memoryShort':
-    'Not enough memory to open this conversation now. It will open by itself once other conversations finish loading or are closed.',
   'transcript.condition.machineUnreachable': 'Cannot reach the machine this agent runs on',
   'transcript.condition.machineAttention': 'The machine this agent runs on needs attention',
   'transcript.condition.membershipRequired': 'This Gugu model needs a membership',

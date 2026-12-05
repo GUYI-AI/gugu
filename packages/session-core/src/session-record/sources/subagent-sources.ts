@@ -1,20 +1,19 @@
 import type { NormalizedEvent } from '../../acp/reducer/normalized-event';
 import type { RecordEntry, SessionRecordResume, SessionRecordSource, SessionRecordSourceEvents } from '../contract';
-import { deliverInSlices, readSlices, type SessionRecordSourceOptions } from './shared';
+import type { SessionRecordSourceOptions } from './shared';
 
 type NativeChildResume = { nativeChildren?: number; root?: SessionRecordResume;
-  children?: Record<string, SessionRecordResume>; known?: string[] };
-type ChildBuffer = { entries: RecordEntry[]; delivered: number };
+  children?: Record<string, SessionRecordResume> };
 
 function projectChildEntry(id: string, entry: RecordEntry): RecordEntry | [] {
   const { key, at, boundary, event } = entry;
   if (boundary) return { key, at, event: childState(id,
     boundary.kind === 'turn_failed' ? 'failed' : boundary.kind === 'turn_aborted' ? 'stopped' : 'completed') };
-  // Nested children settle from their own streams. Their positions do not belong to the root.
+  // Nested children settle from their own streams.
   if (!event || event.kind === 'subagent_done') return [];
-  if (event.kind === 'subagent_update' || event.kind === 'subagent_stream') return { ...entry, position: undefined };
+  if (event.kind === 'subagent_update' || event.kind === 'subagent_stream') return entry;
   if (event.kind === 'message' && event.role === 'user') return { key, at, event: childState(id, 'in_progress') };
-  return { ...entry, position: undefined, event: { kind: 'subagent_stream', subagentSessionId: id, event } };
+  return { ...entry, event: { kind: 'subagent_stream', subagentSessionId: id, event } };
 }
 
 export function withSubagentSources(
@@ -31,7 +30,6 @@ export function withSubagentSources(
   let sink: SessionRecordSourceEvents | null = null;
   let replacement: SessionRecordSource | null = null;
   let childResumes: Partial<Record<string, SessionRecordResume>> = {};
-  let held: Map<string, ChildBuffer> | null = null;
 
   function stopChildren(): void {
     for (const source of children.values()) source.stop();
@@ -62,9 +60,7 @@ export function withSubagentSources(
       onEntries(entries) {
         const mapped = entries.flatMap(entry => projectChildEntry(id, entry));
         if (stopped || children.get(id) !== source) return;
-        const waiting = held?.get(id);
-        if (waiting) waiting.entries.push(...mapped);
-        else sink?.onEntries(mapped);
+        sink?.onEntries(mapped);
       },
       onReset: (reason) => {
         void restartChildSources(reason).catch((error: unknown) => options?.warn?.('Native child record restart failed', { error: String(error) }));
@@ -78,23 +74,6 @@ export function withSubagentSources(
     return read;
   }
 
-  async function flushInitialChildren(waiting: Map<string, ChildBuffer>): Promise<void> {
-    // Flush in root launch order, holding each child's live entries behind its history.
-    const pause = readSlices();
-    for (const buffer of waiting.values()) {
-      await deliverInSlices(buffer.entries, (slice) => {
-        buffer.delivered += slice.length;
-        sink?.onEntries(slice);
-      }, () => stopped, pause);
-    }
-    // A child can receive new entries after its slice finished. Flush those buffers before live delivery resumes.
-    held = null;
-    for (const { entries, delivered } of waiting.values()) {
-      const rest = entries.slice(delivered);
-      if (rest.length && !stopped) sink?.onEntries(rest);
-    }
-  }
-
   return {
     locator: root.locator,
     async start(events, resume) {
@@ -102,7 +81,7 @@ export function withSubagentSources(
       const saved = resume?.data as NativeChildResume | undefined;
       const stored = saved?.nativeChildren === 2 ? saved : undefined;
       childResumes = stored?.children ?? {};
-      for (const id of [...Object.keys(childResumes), ...(stored?.known ?? [])]) childIds.add(id);
+      for (const id of Object.keys(childResumes)) childIds.add(id);
       await root.start({ ...events,
         onReset(reason) {
           stopChildren();
@@ -120,13 +99,10 @@ export function withSubagentSources(
         },
       }, stored ? stored.root : resume);
       initializing = false;
-      held = new Map(Array.from(childIds, id => [id, { entries: [], delivered: 0 }]));
-      try {
-        await Promise.all(Array.from(held.keys(), ensureChild));
-        await Promise.all(starting.values());
-      } finally {
-        await flushInitialChildren(held);
-      }
+      // One child at a time, in root launch order: each reaches the timeline as it is read, so a session's children are
+      // never all decoded in memory at once.
+      for (const id of [...childIds]) await ensureChild(id);
+      await Promise.all(starting.values());
     },
     async catchUp() {
       if (replacement) return replacement.catchUp?.();
@@ -138,14 +114,8 @@ export function withSubagentSources(
     },
     ...(root.awaiting ? { awaiting: () => !replacement && root.awaiting!() } : {}),
     ...(root.getLineage ? { getLineage: () => root.getLineage!() } : {}),
-    // Resume the root at its cursor and read each known child from the beginning.
-    startingAt: root.startingAt ? async (position, at) => {
-      const from = await root.startingAt!(position, at);
-      return from && { data: { nativeChildren: 2, root: from, children: {}, known: at === undefined ? [] : root.childIdsAt?.(at) ?? [] }, fingerprint: from.fingerprint };
-    } : undefined,
     stamp: root.stamp ? () => root.stamp!() : undefined,
     recordPath: root.recordPath ? () => root.recordPath!() : undefined,
-    checkAt: root.checkAt ? (position) => root.checkAt!(position) : undefined,
     async resumePoint(budget) {
       if (replacement) return replacement.resumePoint!(budget);
       // Start every cursor read before yielding because the host immediately stops the sources.
