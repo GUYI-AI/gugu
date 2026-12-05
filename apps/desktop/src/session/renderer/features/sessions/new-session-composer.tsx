@@ -137,7 +137,7 @@ const NewSessionComposerReady = observer(function NewSessionComposerReady({
       // Selecting or clearing an optional project must not erase text the user has already written.
       resetPromptOnProjectChange: false,
       ...(preferredProvider ? { preferredProvider } : {}),
-      // 还没有项目的这一句也是要派进项目群的任务(示例变成的那个项目):照派进群的规矩判。
+      // 示例的第一句也是要派进群的任务(示例变成的那个群):照派进群的规矩判。
       dispatchesToChat: Boolean(agentCardChatId || sendWithoutProject),
       draft,
     }

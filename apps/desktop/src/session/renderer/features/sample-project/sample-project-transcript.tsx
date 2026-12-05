@@ -27,7 +27,7 @@ export function sampleFileBytes(file: SampleFile): number {
 const senderOf = (message: SampleMessage) => (message.kind === 'task' ? 'owner' : message.from);
 
 /**
- * 示例项目群里那段已经发生过的对话(#709):一次真跑固化下来的。长相照群聊(MessageBubble 那一套量值、气泡、分组、时刻、
+ * 示例群里那段已经发生过的对话(#709):一次真跑固化下来的。长相照群聊(MessageBubble 那一套量值、气泡、分组、时刻、
  * Agent 卡、文件卡、引用、@),但这是读的 ❌ 悬停菜单、回应、已读 —— 那些在这里什么都做不了,就不画。
  */
 export function SampleProjectTranscript({ content, owner, onOpenFile, onOpenSession }: {
