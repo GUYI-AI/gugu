@@ -426,12 +426,39 @@ export async function readAgentHomeMarker(home: ResolvedAgentHome, filename = AG
     if (!object(value) || typeof value.importedAt !== 'string' || !object(value.files) || !Array.isArray(value.groups)) {
       throw new Error('Managed configuration import record is invalid');
     }
-    return value as AgentHomeMarker;
+    const marker = value as AgentHomeMarker;
+    if (filename === AGENT_HOME_MARKER && await splitWholeFileBaselines(home, marker)) await writeMarker(home, marker);
+    return marker;
   } catch (error) { if (missing(error)) return null; throw error; }
 }
 export function readAgentHomePending(home: ResolvedAgentHome): Promise<AgentHomeMarker | null> {
   return readAgentHomeMarker(home, AGENT_HOME_PENDING);
 }
+/**
+ * @@@whole-file-split - a file once imported whole (Codex `config.toml`) can later be declared as key projections (settings
+ * without `mcp_servers`, and `mcp_servers` on its own). The whole-file baseline still vouches for every projection while the
+ * source is byte-identical to it; otherwise the projections start without a baseline, so a difference is asked, never guessed.
+ * Every group the file fed counts as imported, because the whole file was.
+ */
+async function splitWholeFileBaselines(home: ResolvedAgentHome, marker: AgentHomeMarker): Promise<boolean> {
+  const declared = importDeclarations(home);
+  const whole = new Set(declared.filter(({ spec }) => !spec.keys && !spec.omitKeys).map(({ path }) => path));
+  const parts = declared.filter(({ path, spec }) => (spec.keys || spec.omitKeys) && !whole.has(path)
+    && marker.files[path] !== undefined && marker.files[itemId(path, spec)] === undefined);
+  if (!parts.length) return false;
+  for (const path of new Set(parts.map((part) => part.path))) {
+    let raw: Buffer | null = null;
+    try { raw = await snapshot(home.userConfigRoot, resolve(home.userConfigRoot, path)); } catch { raw = null; }
+    const unchanged = raw !== null && hash(raw) === marker.files[path];
+    for (const { group, spec } of parts.filter((part) => part.path === path)) {
+      if (unchanged) marker.files[itemId(path, spec)] = hash(project(raw!, spec, group));
+      if (!marker.groups.includes(group)) marker.groups.push(group);
+    }
+    delete marker.files[path];
+  }
+  return true;
+}
+
 async function writeMarker(home: ResolvedAgentHome, marker: unknown, filename = AGENT_HOME_MARKER): Promise<void> {
   const destination = join(home.shadowHome, filename), temporary = `${destination}.${randomUUID()}`;
   await disk.writeFile(temporary, `${JSON.stringify(marker, null, 2)}\n`, { mode: 0o600, flag: 'wx' });
