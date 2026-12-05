@@ -155,7 +155,7 @@ function revealWhenDrawn(win: Window, name: string, id: string): () => void {
   void drawn.then(() => {
     clearTimeout(bound);
     // Two frames in that window: the content is committed and painted in the page. Painted while hidden is not yet on
-    // screen (Windows): the main process shows the window transparent until it has drawn there (aux-window.ts reveal).
+    // screen (Windows): the main process shows the window transparent until its frames are on screen (aux-window.ts reveal).
     win.requestAnimationFrame(() => win.requestAnimationFrame(show));
   }, () => {});
   return () => {

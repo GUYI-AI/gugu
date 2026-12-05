@@ -99,21 +99,22 @@ export function registerAuxWindowShow(ipc: IpcMain): void {
 
 /** Longest a pop-out stays transparent waiting for its first frames on screen; past it, it shows as it is, with a warning. */
 const REVEAL_FRAME_BOUND_MS = 500
-const TWO_FRAMES = 'new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => done(true))))'
+const THREE_FRAMES = 'new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(() => done(true)))))'
 
 /**
  * @@@reveal-presented — a pop-out comes on screen with a frame drawn while it is visible, never with what it held hidden.
  * What the page draws while its window is hidden does not reach the window's surface (Windows, measured: the viewer's
  * picture and bar were final ~40 ms before show, and the window still came up white for 1-3 frames, then without its bar).
- * So the window shows transparent, draws two frames, then turns opaque. Linux has no window opacity (setOpacity does
- * nothing there): it just shows.
+ * So the window shows transparent and turns opaque once three frames have begun in it: the first is the first frame of the
+ * visible window, and it is on screen by the time the third begins (two frames left a white frame in 1 of 18 opens on a
+ * Windows VM, three in 0 of 27). Linux has no window opacity (setOpacity does nothing there): it just shows.
  */
 async function reveal(child: BrowserWindow): Promise<void> {
   child.setOpacity(0)
   child.show()
   let bound: ReturnType<typeof setTimeout> | undefined
   const drawn = await Promise.race([
-    child.webContents.executeJavaScript(TWO_FRAMES).then(() => true, () => false),
+    child.webContents.executeJavaScript(THREE_FRAMES).then(() => true, () => false),
     new Promise<false>((resolve) => { bound = setTimeout(() => resolve(false), REVEAL_FRAME_BOUND_MS) }),
   ])
   clearTimeout(bound)
