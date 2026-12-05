@@ -81,8 +81,8 @@ export function SessionTimelineRail({
   if (turns.length === 0) return null;
 
   const stride = turnsPerTick(turns.length, railCapacity(railHeight));
-  const ticks = ticksFromTurns(turns, stride);
   const currentIndex = currentTurnId ? turns.findIndex((turn) => turn.id === currentTurnId) : -1;
+  const ticks = ticksFromTurns(turns, stride, currentIndex);
 
   return (
     <nav
@@ -97,7 +97,7 @@ export function SessionTimelineRail({
     >
       {ticks.map((tick, index) => (
         <TimelineTick
-          key={tick.turn.id}
+          key={tick.from}
           turn={tick.turn}
           from={tick.from}
           to={tick.to}
