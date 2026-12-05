@@ -4,6 +4,7 @@ export {
   ComposerAgentSelector,
   ComposerAttachmentChip,
   ComposerModelMenu,
+  modelMatchesSearch,
   resolveComposerModelPanel,
   PASTED_TEXT_AS_FILE_MIN_CHARS,
   attachmentPreviewKind,

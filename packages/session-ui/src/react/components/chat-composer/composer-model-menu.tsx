@@ -1,6 +1,6 @@
 /** Composer model list and its anchored model details. */
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Check, ChevronDown, ChevronRight, Pencil, Sparkles } from '../../../icons';
+import { Check, ChevronDown, ChevronRight, Pencil, Search, Sparkles } from '../../../icons';
 import { Combobox } from '@session-ui/react/primitives/combobox/combobox';
 // 「思考」那一段是**一条有序标尺**,所以是 Slider 而不是一组单选药丸 ——
 // 见 chat-composer.css.ts 的 modelEffortRow 抬头(owner 2026-09-17 指定)。
@@ -63,6 +63,12 @@ export function composerModelTriggerLabel(label: string, siblings: readonly stri
     if (sharing >= 2) return label;
   }
   return stripped;
+}
+
+/** The one model-search rule: phone and desktop model lists both match id, name and description with it. */
+export function modelMatchesSearch(search: string, model: { id: string; name: string; description?: string }): boolean {
+  const query = search.trim().toLocaleLowerCase();
+  return !query || [model.id, model.name, model.description ?? ''].some(value => value.toLocaleLowerCase().includes(query));
 }
 
 // ── Model panel shape ─────────────────────────────────────────────────────────
@@ -688,7 +694,7 @@ export function ComposerModelMenu({
       <Combobox.Root
         items={visibleModels}
         value={selectedModelEntry}
-        filter={null}
+        filter={(item: ComposerModelItem, query: string) => modelMatchesSearch(query, item)}
         itemToStringLabel={item => item.name}
         onValueChange={(item: ComposerModelItem | null) => {
           if (!item) return;
@@ -714,6 +720,10 @@ export function ComposerModelMenu({
                 onClick={() => { catalogRetry.run(); setModelPanelOpen(false); }}>{catalogRetry.label}</button>
             </div>
           )}
+          {panel.modelRow === 'list' && <Combobox.Input showTrigger={false} leftAddon={<Search />}
+            aria-label={translate('composer.searchModels')} placeholder={translate('composer.searchModels')}
+            data-testid="composer-model-search" />}
+          {panel.modelRow === 'list' && <Combobox.Empty>{translate('composer.noMatchingModels')}</Combobox.Empty>}
           {/* owner 12-04：不引导用户登录自己的账号，只配置模型。 */}
           {panel.modelRow === 'list' && <Combobox.List className={styles.modelPanelList} after={modelPanelEnd}>
             {renderComposerModelRow}
