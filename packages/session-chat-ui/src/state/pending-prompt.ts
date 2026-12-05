@@ -122,6 +122,11 @@ function findPendingPromptEcho(prompt: PendingPrompt, turns: readonly Transcript
   }
 }
 
+/** The host settled this input as failed or unknown: it did not reach the agent, so no run of the agent contains it. */
+export function endedDelivery(input: PendingPrompt): boolean {
+  return input.delivery?.state === 'failed' || input.delivery?.state === 'unknown';
+}
+
 export function pendingPromptLanded(prompt: PendingPrompt, turns: readonly TranscriptTurn[]): boolean {
   return findPendingPromptEcho(prompt, turns) !== undefined;
 }
@@ -232,7 +237,7 @@ export function projectPendingMessages(committed: readonly TranscriptTurn[], act
   // when it moves into the committed tier, rather than returning all its tools to the old head.
   const inserted = new Map<TranscriptTurn, PendingPrompt[]>();
   const remaining = waiting.filter(input => {
-    const matches = input.position?.withinTurn ? committed.filter(turn => positionInTurn(input.position, turn)) : [];
+    const matches = input.position?.withinTurn && !endedDelivery(input) ? committed.filter(turn => positionInTurn(input.position, turn)) : [];
     const target = matches.find(turn => turn.id === input.position?.turnId) ?? (matches.length === 1 ? matches[0] : undefined);
     if (target) inserted.set(target, [...(inserted.get(target) ?? []), input]);
     return !target;

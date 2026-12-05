@@ -79,6 +79,18 @@ describe('incoming delivery custody', () => {
     expect(closed[0]).toMatchObject({ endedAt: 4000, live: false })
   })
 
+  it('never puts a delivery the host settled as failed into a turn, running or committed', () => {
+    // Opened days later while a turn runs: the old failed row is seen first at that turn's tail.
+    const running: TranscriptTurn = { ...turn('running', 'question'), startedAt: 900_000, items: [work('before', 901_000)] }
+    const failed = { ...row('failed', 1, 'failed'), kind: 'inbox-batch' as const, failure: 'refused', sentAt: 1000 }
+    const inputs = projectSessionPendingDeliveries([], view([failed]), [running])
+    expect(inputs[0]).toMatchObject({ delivery: { state: 'failed' }, position: { turnId: 'running', withinTurn: true } })
+    const committed = { ...running, items: [...running.items, work('after', 902_000)], endedAt: 903_000, outcome: { kind: 'done' as const } }
+    const settled = projectPendingMessages([committed], null, inputs)
+    expect(settled.committed[0]!.items.map(item => item.id)).toEqual(['before', 'after'])
+    expect(settled.waiting.map(input => input.id)).toEqual(['failed'])
+  })
+
   it('keeps simultaneous deliveries in queue order at the same captured boundary', () => {
     const initial: TranscriptTurn = { ...turn('running', 'question'), startedAt: 1000, items: [work('before', 2000)] }
     const a = { ...row('a', 1), sentAt: 4000 }, b = { ...row('b', 2), sentAt: 4500 }

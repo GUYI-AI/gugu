@@ -8,7 +8,7 @@ import { openFixture } from '@tooling/utils/db';
 import type { AppDb } from '@main/db/client';
 import type { Gen, StageName, StageOut } from '@gugu/core/local/session-life/types';
 import type { NativeInputEvidence, NativeInputLookup } from '@gugu/core/local/agent/deliveryIdentity';
-import type { LegAdapter } from './session-life-adapter';
+import type { LegAdapter, PendingRow } from './session-life-adapter';
 import { SessionLife } from './session-life';
 import { readNativeInputTail } from '@gugu/session-core/session-record';
 import { renderDeliveryEnvelope } from '@gugu/core/local/agent/deliveryEnvelope';
@@ -41,6 +41,7 @@ function rig(ownedBy = async () => true, nativeInputs?: NativeInputLookup, fork 
   const teardown = vi.fn<LegAdapter['teardown']>(async () => {});
   const failed = vi.fn();
   const store = { ...lifeStore, commit: vi.fn(lifeStore.commit) };
+  const letGo = vi.fn(async (_row: PendingRow) => {});
   const owner = new SessionLife({ logger: noopLogger, sessions: () => fork ? [] : ['s'], store: () => store,
     adapter: () => ({ leg: 'acp', timing: 'next-tool-call',
       async run<K extends StageName>(at: K, _have: unknown, ctx: { gen: Gen }): Promise<StageOut[K]> {
@@ -50,8 +51,8 @@ function rig(ownedBy = async () => true, nativeInputs?: NativeInputLookup, fork 
       onExit: (_have, cb) => { exit = cb; return () => {}; } }),
     forks: () => [], allForks: () => fork ? ['s'] : [], parentOf: () => fork ? 'parent' : null, ownedBy,
     ...(nativeInputs ? { nativeInputs: () => nativeInputs } : {}),
-    markRead: async () => {}, reportFailure: async () => {}, publish: () => {}, removed: () => {}, failed, now: Date.now });
-  return { owner, store, failed, run, dispatch, teardown, exit: () => exit!({ cause: { name: 'Exit', message: 'gone' }, code: 1, signal: null }),
+    markRead: async () => {}, letGo, reportFailure: async () => {}, publish: () => {}, removed: () => {}, failed, now: Date.now });
+  return { owner, store, failed, run, dispatch, teardown, letGo, exit: () => exit!({ cause: { name: 'Exit', message: 'gone' }, code: 1, signal: null }),
     send: (id: string) => owner.enqueue({ sessionId: 's', messageId: id, text: id, kind: 'ordinary' }) };
 }
 
@@ -256,7 +257,7 @@ it('sign-out during the ownership check cannot create a late recovery entry', as
 
 function refused(id = 'refused', kind: 'session-direct' | 'inbox-batch' = 'session-direct') {
   const seq = kind === 'inbox-batch'
-    ? lifeStore.enqueue({ sessionId: 's', text: 'batch', kind, sources: [] }).seq
+    ? lifeStore.enqueue({ sessionId: 's', text: 'batch', kind, sources: [{ agentUserId: 'agent', row: { id: 'cloud-source', content: 'batch' } as never }] }).seq
     : lifeStore.enqueue({ sessionId: 's', messageId: id, text: 'typed words', kind }).seq;
   lifeStore.commit('s', [{ e: 'write-receipt', seq, receipt: { state: 'failed', cause: { name: 'AdmissionDeclined', message: 'declined' } } }]);
   return seq;
@@ -286,13 +287,21 @@ it('discarding a failed or unknown row removes it and its message for good', asy
   expect(again.dispatch).not.toHaveBeenCalled();
 });
 
-it('a failed inbox batch is neither resent nor discarded by hand: its sources were told', async () => {
+it('a failed inbox batch is not resent (its sources were told) but can be let go', async () => {
   refused('batch', 'inbox-batch'); const r = rig(); await r.owner.signIn('A');
   const row = r.owner.read('s').pending.items[0]!;
-  expect(row).toMatchObject({ state: 'failed', resendable: false, discardable: false });
+  expect(row).toMatchObject({ state: 'failed', resendable: false, discardable: true });
   await r.owner.retryUnknownRow('s', row.messageId, async () => ({ state: 'absent' as const, reason: 'native_input_absent' as const }));
-  expect(() => r.owner.discardRow('s', row.messageId)).toThrow('cannot be discarded');
   expect(r.dispatch).not.toHaveBeenCalled();
+  // Letting it go settles its sources before the row (and the membership that held them back) is deleted.
+  await r.owner.discardRow('s', row.messageId);
+  expect(r.letGo).toHaveBeenCalledTimes(1);
+  expect(r.letGo.mock.calls[0]![0].sources.map(source => source.row.id)).toEqual(['cloud-source']);
+  expect(r.owner.read('s').pending.items).toEqual([]);
+  await r.owner.signOut();
+  const again = rig(); await again.owner.signIn('A');
+  expect(again.owner.read('s').pending.items).toEqual([]);
+  expect(again.dispatch).not.toHaveBeenCalled();
 });
 
 
