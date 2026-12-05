@@ -223,6 +223,16 @@ function sharedImportFields(marker: Awaited<ReturnType<typeof scanAgentHome>>['m
   };
 }
 
+/** What the import says about the sign-in: offered as a reference, shared with the person's install, or stored in a file. */
+async function signInFields(home: AgentHome, providerId: string, marker: Awaited<ReturnType<typeof scanAgentHome>>['marker']) {
+  // A token stored in the harness's own file cannot be referenced: no Sign-in choice, and the import says why.
+  if (await signInStoredInPointerFile(home)) return { signInInFile: true as const };
+  return {
+    ...(offersSignInReference(home, providerId) ? { signInReference: marker?.upgradeSignIn === 'reference' } : {}),
+    ...(home.sharedSignIn ? { sharedSignIn: true as const } : {}),
+  };
+}
+
 async function scanImportedAgentHome(home: AgentHome, providerId: string, name: string, upgradedOnly: boolean): Promise<AgentHomeScan | undefined> {
   const nativeHistory = providerId === 'codex' ? await nativeCodexHistoryCounts(home) : undefined;
   const nativePreparation = providerId === 'codex' ? nativeCodexHistoryPreparation(home) : undefined;
@@ -242,9 +252,7 @@ async function scanImportedAgentHome(home: AgentHome, providerId: string, name: 
   return {
     providerId, name, userRoot: home.userConfigRoot, sourceReadable,
     importedAt: scan.marker?.importedAt ?? null, needsImport: !scan.marker,
-    ...(offersSignInReference(home, providerId) ? { signInReference: scan.marker?.upgradeSignIn === 'reference' } : {}),
-    ...(home.sharedSignIn ? { sharedSignIn: true as const } : {}),
-    ...(await signInStoredInPointerFile(home) ? { signInInFile: true as const } : {}),
+    ...await signInFields(home, providerId, scan.marker),
     sourceUpdated: scan.sourceUpdated,
     migration,
     ...(nativeHistory ? { nativeHistory } : {}),

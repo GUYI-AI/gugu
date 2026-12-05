@@ -15,6 +15,14 @@ export function AgentConfigImport({ providerId, machine = null }: { providerId: 
   return <AgentConfigImportForm key={`${machine ?? 'local'}:${providerId}`} providerId={providerId} machine={machine} />
 }
 
+/** How this harness's sign-in relates to the person's own: shared with their installation, or stored where Gugu cannot reference it. */
+function SignInNote({ home }: { home: AgentHomeScan }) {
+  const { t } = useTranslation('main')
+  if (home.sharedSignIn) return <span className="gg-import-meta">{t('agentHome.sharedSignIn', { name: home.name })}</span>
+  if (home.signInInFile) return <span className="gg-import-meta">{t('agentHome.signInInFile', { name: home.name })}</span>
+  return null
+}
+
 function AgentConfigImportForm({ providerId, machine }: { providerId: string; machine: string | null }) {
   const { t } = useTranslation('main')
   const titleId = useId()
@@ -33,7 +41,7 @@ function AgentConfigImportForm({ providerId, machine }: { providerId: string; ma
   if (home.needsImport && groups.length === 0 && home.signInReference === undefined) return null
   const groupIds = groups.filter(({ id }) => picked ? picked.has(id) : id !== 'hooks').map(({ id }) => id)
   // Offered only where the sign-in can be referenced in the person's own root; it is never copied.
-  const offersSignIn = home.signInReference !== undefined && !home.signInInFile
+  const offersSignIn = home.signInReference !== undefined
   const bringsSignIn = offersSignIn && signIn
 
   async function apply(event: FormEvent<HTMLFormElement>) {
@@ -82,8 +90,7 @@ function AgentConfigImportForm({ providerId, machine }: { providerId: string; ma
               {t('agentHome.signIn')}
             </label>}
           </fieldset>}
-          {home.sharedSignIn && <span className="gg-import-meta">{t('agentHome.sharedSignIn', { name: home.name })}</span>}
-          {home.signInInFile && <span className="gg-import-meta">{t('agentHome.signInInFile', { name: home.name })}</span>}
+          <SignInNote home={home} />
           {failed && <span role="alert" className="text-[var(--danger-fg)]">{t('agentHome.configurationImportFailed')}</span>}
           <AgentHomeSkippedFiles issues={issues} />
         </>}

@@ -291,7 +291,7 @@
   },
   {
     "rule": "complexity",
-    "file": "apps/desktop/electron/session/main/core/agents/codex-native-auth-lease.ts",
+    "file": "apps/desktop/electron/session/main/core/agents/native-credential-lease.ts",
     "count": 1
   },
   {
