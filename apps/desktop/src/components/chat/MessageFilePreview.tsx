@@ -13,7 +13,7 @@ import type { TFunction } from 'i18next'
 import { downloadBlob } from '../../lib/download'
 import { attachmentBytes, downloadAttachment, openAttachmentInSystemApp, sourceKeyOf, videoAddress } from '../../lib/attachmentBytes'
 import { sentFileCopy } from '../../lib/sentFileCopies'
-import { FileReadRevokedError, MissingFileObjectError, isFileIntegrityError, isFileReadRefusal, type FileMetadata, type FileProgress } from '@gugu/core/shared/fileResolver'
+import { FileReadRevokedError, MissingFileObjectError, isFileIntegrityError, isFileReadRefusal, revisionSha, type FileMetadata, type FileProgress } from '@gugu/core/shared/fileResolver'
 import { rendererLogger } from '../../lib/log'
 import { holderText, unreadableHolder, useHolderBack } from '../../lib/fileHost'
 import { messageForUser } from '../../lib/userFacingError'
@@ -76,7 +76,7 @@ export type HostedPreviewFile = Omit<PreviewFile, 'source' | 'document'> & { sou
 async function previewBytes(file: PreviewFile | HostedPreviewFile, options: { shown?: true; progress?: FileProgress } = {}): Promise<{ blob: Blob; acknowledged?: Promise<void>; updatedAt?: string }> {
   if (file.source.kind === 'hosted') return { blob: await file.source.read() }
   // A file this device sent this run is read from here: while it uploads, and after, without downloading it back.
-  const sent = file.document ? null : sentFileCopy(file.source)
+  const sent = file.document ? null : sentFileCopy(file.source, revisionSha(file.fileMetadata))
   if (sent) return { blob: sent }
   if (file.document && file.source.kind === 'item') {
     const { readChatFolderText } = await import('../../lib/chatFolder')
@@ -124,7 +124,7 @@ function metadataRefusal(metadata: FileMetadata | undefined, error: Error | null
 async function readPreview(file: PreviewFile | HostedPreviewFile, kind: DocumentPreviewKind, progress?: FileProgress): Promise<PreviewRead> {
   // A video whose bytes are on this machine (held, sent from here, or kept from an earlier open) plays from their address;
   // one only in the object store, from its signed link. One kept on another machine is read whole, with its progress.
-  if (kind === 'video' && file.source.kind !== 'hosted' && !file.document && !sentFileCopy(file.source)) {
+  if (kind === 'video' && file.source.kind !== 'hosted' && !file.document && !sentFileCopy(file.source, revisionSha(file.fileMetadata))) {
     const address = await videoAddress(file.source)
     if (address) return { content: null, ...address }
   }
@@ -329,7 +329,7 @@ export function MessageFilePreview({ file: openedFile, mobile = false, fill = fa
     if (file.source.kind === 'hosted' && file.source.download) { file.source.download(); return }
     // A chat's file is saved the one way a message's Download saves it (main, from this machine's copy, on the desktop);
     // what is only here (a copy this device is sending, a folder document's text) is saved from the page.
-    void (file.source.kind === 'hosted' || file.document || sentFileCopy(file.source) ? previewBytes(file).then(({ blob }) => downloadBlob(blob, savedName)) : downloadAttachment(file.source, savedName)).catch((error: unknown) => {
+    void (file.source.kind === 'hosted' || file.document || sentFileCopy(file.source, revisionSha(file.fileMetadata)) ? previewBytes(file).then(({ blob }) => downloadBlob(blob, savedName)) : downloadAttachment(file.source, savedName)).catch((error: unknown) => {
       if (rememberMissing(error)) return
       fileOpenLog.error({ error }, 'preview file download failed'); toast(t('chatArea.downloadFailed'), 'error', messageForUser(error))
     })

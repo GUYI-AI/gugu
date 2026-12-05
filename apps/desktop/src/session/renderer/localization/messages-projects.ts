@@ -183,7 +183,7 @@ export const zhCNProjectMessages: Record<ProjectMessageKey, string> = {
   'browser.forceReload': '强制重新加载',
   'browser.openDevTools': '打开开发者工具',
   'browser.profile': '浏览器配置',
-  'browser.isolatedPerTask': '每个 Agent 独立',
+  'browser.isolatedPerTask': '每个智能体独立',
   'browser.manageProfiles': '管理配置…',
   'browser.zoom': '缩放',
   'browser.zoomOut': '缩小',

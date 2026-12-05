@@ -21,6 +21,7 @@ import { appsService } from '../apps/apps-root';
 
 const mocks = vi.hoisted(() => ({
   db: undefined as AppDb | undefined,
+  groupFolders: vi.fn(async (_chatId: string): Promise<string[]> => []),
   startSession: vi.fn(),
   stopSession: vi.fn(),
   /** session-life (owner of ACP sessions): stops and archives are interrupts carrying a reason; restore hands it back. */
@@ -199,7 +200,7 @@ import {
 import { restoreSession } from './archiveSession';
 import { enqueuePending } from './session-pending';
 import { getSessions } from './getSessions';
-import { sessionBirthGroup } from './session-birth-group';
+import { sessionBirthGroup, sessionPrivateFolder } from './session-birth-group';
 import { recordReportedSessionModel, forgetReportedSessionModel } from './session-reported-model';
 import { recordChildHarnessDefault } from './child-harness-default';
 import type { NewSessionMemory } from '@shared/core/app-settings';
@@ -435,6 +436,13 @@ describe('session orchestration', () => {
   }
 
   /** /other 的根工作区(project-2):点名 cwd 时 resolveProjectWorkspace 交回的那一个。 */
+  /** The group a spawn is born in mounts these folders on this machine (by default the caller's own). */
+  function groupMounts(...folders: string[]): void {
+    mocks.groupFolders.mockReset();
+    mocks.groupFolders.mockResolvedValue(folders.length ? folders : ['/repo/ws-1']);
+    setOtherMachines({ groupFolders: mocks.groupFolders } as unknown as OtherMachines);
+  }
+
   function project2Root(): void {
     fixture.sqlite.exec(`INSERT INTO workspaces (id, type, path) VALUES ('workspace-p2', 'local', '/other')`);
     mocks.workspaces.set('workspace-p2', { path: '/other', fileSystem: { stat: mocks.stat } });
@@ -796,14 +804,14 @@ describe('session orchestration', () => {
     it('starts on the explicitly named computer through the existing App RPC, without a local task', async () => {
       const appSpawn = vi.fn<OtherMachines['appSpawn']>(async () => ({ agentId: 'user:remote-agent' }));
       setOtherMachines({
-        devices: async () => [], isThisDevice: async () => false, appSpawn,
+        devices: async () => [], isThisDevice: async () => false, groupFolders: async () => [], appSpawn,
         sessions: async () => ({ sessions: [], unreached: [] }), archive: vi.fn(),
         appMessage: vi.fn(), appCall: vi.fn(), sessionHome: vi.fn(),
       });
       try {
-        expect(await spawnSessionForApp({ extensionId: 'context', extensionName: 'Context', envelope, prompt: 'inspect', device: 'device:remote', project: '/remote/project', harness: 'codex' })).toEqual({ agentId: 'user:remote-agent' });
+        expect(await spawnSessionForApp({ chat: 'not_in_any_chat', extensionId: 'context', extensionName: 'Context', envelope, prompt: 'inspect', device: 'device:remote', cwd: '/remote/project', harness: 'codex' })).toEqual({ agentId: 'user:remote-agent' });
         expect(appSpawn).toHaveBeenCalledWith({ extensionId: 'context', extensionName: 'Context' }, 'remote', {
-          action: 'spawn', prompt: 'inspect', spawn: expect.objectContaining({ project: '/remote/project', harness: 'codex' }),
+          action: 'spawn', prompt: 'inspect', spawn: expect.objectContaining({ cwd: '/remote/project', harness: 'codex' }),
         });
         expect(appSpawn.mock.calls[0]?.[2]?.spawn).not.toHaveProperty('device');
       } finally { setOtherMachines(null); }
@@ -814,13 +822,13 @@ describe('session orchestration', () => {
       const isThisDevice = vi.fn(async (_deviceId: string) => true);
       const appSpawn = vi.fn<OtherMachines['appSpawn']>();
       setOtherMachines({
-        devices: async () => [], isThisDevice, appSpawn,
+        devices: async () => [], isThisDevice, groupFolders: async () => [], appSpawn,
         sessions: async () => ({ sessions: [], unreached: [] }), archive: vi.fn(),
         appMessage: vi.fn(), appCall: vi.fn(), sessionHome: vi.fn(),
       });
 
-      const result = await spawnSessionForApp({
-        extensionId: 'board', envelope, prompt: 'inspect', device: 'device:local', project: ' /other ', harness: 'codex',
+      const result = await spawnSessionForApp({ chat: 'not_in_any_chat',
+        extensionId: 'board', envelope, prompt: 'inspect', device: 'device:local', cwd: ' /other ', harness: 'codex',
       });
       expect(isThisDevice).toHaveBeenCalledOnce();
       expect(isThisDevice).toHaveBeenCalledWith('local');
@@ -832,12 +840,12 @@ describe('session orchestration', () => {
     it('refuses a named remote device without an installed App name before attempting an RPC', async () => {
       const appSpawn = vi.fn<OtherMachines['appSpawn']>();
       setOtherMachines({
-        devices: async () => [], isThisDevice: async () => false, appSpawn,
+        devices: async () => [], isThisDevice: async () => false, groupFolders: async () => [], appSpawn,
         sessions: async () => ({ sessions: [], unreached: [] }), archive: vi.fn(),
         appMessage: vi.fn(), appCall: vi.fn(), sessionHome: vi.fn(),
       });
 
-      await expect(spawnSessionForApp({
+      await expect(spawnSessionForApp({ chat: 'not_in_any_chat',
         extensionId: 'board', envelope, prompt: 'inspect', device: 'device:remote',
       })).rejects.toThrow('App spawn needs the installed App name');
       expect(appSpawn).not.toHaveBeenCalled();
@@ -845,9 +853,23 @@ describe('session orchestration', () => {
       expect(childRows()).toEqual([]);
     });
 
+    it('refuses an App spawn that names no chat, before any placement', async () => {
+      await expect(spawnSessionForApp({ extensionId: 'board', envelope, prompt: 'inspect', cwd: '/other' }))
+        .rejects.toThrow('spawn.chat is required: the group the agent joins (getContext().chat.id), or "not_in_any_chat"');
+      expect(mocks.resolveProjectWorkspace).not.toHaveBeenCalled();
+      expect(childRows()).toEqual([]);
+    });
+
+    it('refuses an App spawn into a group outside its folders, naming them', async () => {
+      groupMounts('/repo/ws-1');
+      await expect(spawnSessionForApp({ extensionId: 'board', envelope, prompt: 'inspect', cwd: '/other', chat: 'chat-7' }))
+        .rejects.toThrow(/cwd \/other is not one of group chat-7's folders on this machine/);
+      expect(childRows()).toEqual([]);
+    });
+
     it('rejects a blank local App prompt before resolving its project', async () => {
-      await expect(spawnSessionForApp({
-        extensionId: 'board', envelope, prompt: '   ', project: '/other',
+      await expect(spawnSessionForApp({ chat: 'not_in_any_chat',
+        extensionId: 'board', envelope, prompt: '   ', cwd: '/other',
       })).rejects.toThrow('prompt is required');
       expect(mocks.resolveProjectWorkspace).not.toHaveBeenCalled();
       expect(childRows()).toEqual([]);
@@ -856,7 +878,7 @@ describe('session orchestration', () => {
     it('naming nothing: the engine and shape the new-session memory holds — in the home project; started before it answers', async () => {
       project2Root();
       memory = { lastPicked: null, lastStarted: { provider: 'codex', providerChosenByUser: true }, sessionView: 'general' };
-      const row = await spawnSessionForApp({ extensionId: 'board', envelope, prompt: ' keep it warm ' });
+      const row = await spawnSessionForApp({ chat: 'not_in_any_chat', extensionId: 'board', envelope, prompt: ' keep it warm ' });
       expect(mocks.resolveProjectWorkspace).toHaveBeenCalledWith({ projectPath: '' });
       expect(appRow(row.id)).toEqual({
         provider: 'codex',
@@ -874,7 +896,8 @@ describe('session orchestration', () => {
 
     it('naming harness, transport and folder: that, there; born in the chat it names', async () => {
       project2Root();
-      const row = await spawnSessionForApp({ extensionId: 'board', envelope, prompt: 'x', harness: 'codex', transport: 'pty', project: '/other', chat: 'chat-7' });
+      groupMounts('/other');
+      const row = await spawnSessionForApp({ extensionId: 'board', envelope, prompt: 'x', harness: 'codex', transport: 'pty', cwd: '/other', chat: 'chat-7' });
       expect(mocks.resolveProjectWorkspace).toHaveBeenCalledWith({ projectPath: '/other' });
       expect(appRow(row.id)).toMatchObject({ provider: 'codex', runtime: 'pty', project_id: 'project-2' });
       // An App's agent is pulled into its chat on purpose: an ordinary seat, not a task seat.
@@ -889,9 +912,9 @@ describe('session orchestration', () => {
     it('for the agent that works the page: spawned by it, its child even in a named folder; still the App\'s', async () => {
       project2Root();
       const relationsOf = (id: string) => fixture.sqlite.prepare('SELECT spawned_by_session_id, parent_session_id, spawned_by_extension_id FROM sessions WHERE id = ?').get(id);
-      const child = await spawnSessionForApp({ extensionId: 'board', bySession: 'caller', envelope, prompt: 'x' });
+      const child = await spawnSessionForApp({ chat: 'not_in_any_chat', extensionId: 'board', bySession: 'caller', envelope, prompt: 'x' });
       expect(relationsOf(child.id)).toEqual({ spawned_by_session_id: 'caller', parent_session_id: 'caller', spawned_by_extension_id: 'board' });
-      const placed = await spawnSessionForApp({ extensionId: 'board', bySession: 'caller', envelope, prompt: 'x', project: '/other' });
+      const placed = await spawnSessionForApp({ chat: 'not_in_any_chat', extensionId: 'board', bySession: 'caller', envelope, prompt: 'x', cwd: '/other' });
       expect(relationsOf(placed.id)).toEqual({ spawned_by_session_id: 'caller', parent_session_id: 'caller', spawned_by_extension_id: 'board' });
     });
 
@@ -902,10 +925,10 @@ describe('session orchestration', () => {
       project2Root();
       defaultAgent = 'claude';
       memory = { lastPicked: null, lastStarted: { provider: 'codex', providerChosenByUser: true }, sessionView: 'code' };
-      const remembered = await spawnSessionForApp({ extensionId: 'board', envelope, prompt: 'x' });
+      const remembered = await spawnSessionForApp({ chat: 'not_in_any_chat', extensionId: 'board', envelope, prompt: 'x' });
       expect(appRow(remembered.id)).toMatchObject({ provider: 'codex' });
       memory = { lastPicked: null, lastStarted: null, sessionView: 'code' };
-      const byDefault = await spawnSessionForApp({ extensionId: 'board', envelope, prompt: 'x' });
+      const byDefault = await spawnSessionForApp({ chat: 'not_in_any_chat', extensionId: 'board', envelope, prompt: 'x' });
       expect(appRow(byDefault.id)).toMatchObject({ provider: 'claude' });
     });
 
@@ -916,11 +939,11 @@ describe('session orchestration', () => {
       project2Root();
       defaultAgent = 'codex';
       memory = { lastPicked: null, lastStarted: { provider: 'claude', providerChosenByUser: false }, sessionView: 'code' };
-      const row = await spawnSessionForApp({ extensionId: 'board', envelope, prompt: 'x' });
+      const row = await spawnSessionForApp({ chat: 'not_in_any_chat', extensionId: 'board', envelope, prompt: 'x' });
       expect(appRow(row.id)).toMatchObject({ provider: 'codex' });
       // Picked by hand earlier, started as a guess since: the hand pick is the memory.
       memory = { ...memory, lastPicked: 'claude' };
-      const picked = await spawnSessionForApp({ extensionId: 'board', envelope, prompt: 'x' });
+      const picked = await spawnSessionForApp({ chat: 'not_in_any_chat', extensionId: 'board', envelope, prompt: 'x' });
       expect(appRow(picked.id)).toMatchObject({ provider: 'claude' });
     });
 
@@ -928,25 +951,25 @@ describe('session orchestration', () => {
       project2Root();
       mocks.listLocalPlatformModels.mockResolvedValue({ models: [{ id: 'platform:gpt-5.6-luna' }], meta: { available: true, reason: null } });
       memory = { lastPicked: null, lastStarted: { provider: 'codex', platformModel: 'gpt-5.6-luna', providerChosenByUser: true }, sessionView: 'code' };
-      const row = await spawnSessionForApp({ extensionId: 'board', envelope, prompt: 'x' });
+      const row = await spawnSessionForApp({ chat: 'not_in_any_chat', extensionId: 'board', envelope, prompt: 'x' });
       expect(await sessionPlatformModel(row.id)).toMatchObject({ modelId: 'gpt-5.6-luna' });
       // One no longer offered: the engine's own default, as the box drops it.
       memory = { ...memory, lastStarted: { provider: 'codex', platformModel: 'gone-model', providerChosenByUser: true } };
-      const fallback = await spawnSessionForApp({ extensionId: 'board', envelope, prompt: 'x' });
+      const fallback = await spawnSessionForApp({ chat: 'not_in_any_chat', extensionId: 'board', envelope, prompt: 'x' });
       expect(await sessionPlatformModel(fallback.id)).toBeNull();
     });
 
     it('nothing remembered, no default: the box\'s pick of what is installed (Codex first); nothing usable: said, and nothing made', async () => {
       project2Root();
       installed('claude', 'codex');
-      const picked = await spawnSessionForApp({ extensionId: 'board', envelope, prompt: 'x' });
+      const picked = await spawnSessionForApp({ chat: 'not_in_any_chat', extensionId: 'board', envelope, prompt: 'x' });
       expect(appRow(picked.id)).toMatchObject({ provider: 'codex' });
       fixture.sqlite.exec(`DELETE FROM sessions WHERE id = '${picked.id}'`);
       installed();
       setSessionHostLocale('en-US');
-      await expect(spawnSessionForApp({ extensionId: 'board', envelope, prompt: 'x' })).rejects.toThrow('No agent is installed on this computer yet. Install one from New task, then try again.');
+      await expect(spawnSessionForApp({ chat: 'not_in_any_chat', extensionId: 'board', envelope, prompt: 'x' })).rejects.toThrow('No agent is installed on this computer yet. Install one from New task, then try again.');
       setSessionHostLocale('zh-CN');
-      await expect(spawnSessionForApp({ extensionId: 'board', envelope, prompt: 'x' })).rejects.toThrow('这台电脑上尚未安装 agent。请先在「新建任务」中安装，然后重试。');
+      await expect(spawnSessionForApp({ chat: 'not_in_any_chat', extensionId: 'board', envelope, prompt: 'x' })).rejects.toThrow('这台电脑上尚未安装智能体。请先在「新建任务」中安装，然后重试。');
       expect(childRows()).toEqual([]);
     });
 
@@ -960,7 +983,7 @@ describe('session orchestration', () => {
         harness: 'claude', transport: 'acp', selected: null, harnessState: 'ready', selectedCredential: 'uncredentialed', harnessAuth: 'signed-out',
         models: [{ id: 'sonnet', name: 'Sonnet', source: 'harness' }, { id: 'platform:deepseek-v4.1-flash', name: 'DeepSeek V4.1 Flash', source: 'gugu' }],
       } });
-      const row = await spawnSessionForApp({ extensionId: 'board', envelope, prompt: 'x' });
+      const row = await spawnSessionForApp({ chat: 'not_in_any_chat', extensionId: 'board', envelope, prompt: 'x' });
       expect(mocks.createModels).toHaveBeenCalledWith({ harness: 'claude', sessionView: 'general' });
       expect(await sessionPlatformModel(row.id)).toMatchObject({ modelId: 'deepseek-v4.1-flash' });
     });
@@ -971,7 +994,7 @@ describe('session orchestration', () => {
       project2Root();
       const asked: Array<string | undefined> = [];
       setEmdashIdentityProvisioner(async (request) => { asked.push(request.displayName); return { guguAgentUserId: 'app-agent', chatId: 'dm' }; });
-      const row = await spawnSessionForApp({ extensionId: 'board', envelope, prompt: 'x', harness: 'codex' });
+      const row = await spawnSessionForApp({ chat: 'not_in_any_chat', extensionId: 'board', envelope, prompt: 'x', harness: 'codex' });
       expect(asked).toEqual([expect.stringMatching(/^codex \d+$/)]);
       expect(fixture.sqlite.prepare('SELECT json_extract(config, \'$.agentDisplayName\') AS name FROM sessions WHERE id = ?').get(row.id)).toEqual({ name: asked[0] });
     });
@@ -1042,6 +1065,7 @@ describe('session orchestration', () => {
 
     it('routes a remote child born in a chat to that chat, naming the child', async () => {
       project2Root();
+      groupMounts('/other');
       const result = await runRemoteSessionAction(remoteCaller, { action: 'spawn', prompt: 'inspect', chat_id: 'chat-7' }) as { session_id: string; message_route: unknown };
       expect(result).toMatchObject({ chat_id: 'chat-7' });
       expect(result.message_route).toEqual({ tool: 'message_send', chat_id: 'chat-7', to_user_ids: [`session:${result.session_id}`] });
@@ -1665,7 +1689,72 @@ describe('session orchestration', () => {
     expect(childRows()).toEqual([]);
   });
 
+  describe('a child born in a group works in one of its folders', () => {
+    beforeEach(() => groupMounts());
+
+    it('takes the caller\'s folder when the group has it, among others', async () => {
+      mocks.groupFolders.mockResolvedValue(['/other', '/repo/ws-1/']);
+      const child = await runSessionAction(context, { action: 'spawn', prompt: 'inspect', chat_id: 'chat-7' }) as { session_id: string };
+      expect(mocks.groupFolders).toHaveBeenCalledWith('chat-7');
+      expect(workspaceOf(child.session_id)).toBe('workspace-1');
+    });
+
+    it('takes the group\'s only folder when the caller works elsewhere', async () => {
+      project2Root();
+      mocks.groupFolders.mockResolvedValue(['/other']);
+      const child = await runSessionAction(context, { action: 'spawn', prompt: 'inspect', chat_id: 'chat-7' }) as { session_id: string };
+      expect(mocks.resolveProjectWorkspace).toHaveBeenCalledWith({ projectPath: '/other' });
+      expect(workspaceOf(child.session_id)).toBe('workspace-p2');
+    });
+
+    it('refuses a cwd outside the group\'s folders, naming them, before any child exists', async () => {
+      mocks.groupFolders.mockResolvedValue(['/repo/ws-1']);
+      await expect(runSessionAction(context, { action: 'spawn', prompt: 'inspect', chat_id: 'chat-7', cwd: '/elsewhere' }))
+        .rejects.toThrow(/cwd \/elsewhere is not one of group chat-7's folders on this machine \("\/repo\/ws-1"\).*group_folder_add/);
+      expect(childRows()).toEqual([]);
+    });
+
+    it('refuses a group with no folder here instead of the task workspace', async () => {
+      mocks.groupFolders.mockResolvedValue([]);
+      await expect(runSessionAction(context, { action: 'spawn', prompt: 'inspect', chat_id: 'chat-7' }))
+        .rejects.toThrow(/group chat-7 has no folder on this machine.*group_folder_add.*not_in_any_chat/);
+      expect(childRows()).toEqual([]);
+    });
+
+    it('asks for a cwd when the group has several folders and the caller works in none', async () => {
+      mocks.groupFolders.mockResolvedValue(['/a', '/b']);
+      await expect(runSessionAction(context, { action: 'spawn', prompt: 'inspect', chat_id: 'chat-7' }))
+        .rejects.toThrow('group chat-7 has 2 folders on this machine; pass cwd as one of "/a", "/b"');
+      expect(childRows()).toEqual([]);
+    });
+
+    it('leaves a child born in no group free to work anywhere', async () => {
+      mocks.groupFolders.mockResolvedValue([]);
+      project2Root();
+      const child = await runSessionAction(context, { action: 'spawn', prompt: 'inspect', cwd: '/other' }) as { session_id: string };
+      expect(mocks.groupFolders).not.toHaveBeenCalled();
+      expect(workspaceOf(child.session_id)).toBe('workspace-p2');
+    });
+  });
+
+  // owner 12-04: an Agent born outside a chat has its folder on its private chat — the directory it works in.
+  it('a session born in no chat gives its private chat its folder; one living in a chat (or under one) gives none', async () => {
+    await expect(sessionPrivateFolder('caller')).resolves.toBe('/repo/ws-1');
+    // The host strips "not_in_any_chat" before this layer: a spawn into no group names no chat_id here.
+    const loose = await runSessionAction(context, { action: 'spawn', prompt: 'inspect' }) as { session_id: string };
+    await expect(sessionPrivateFolder(loose.session_id)).resolves.toBe('/repo/ws-1');
+    groupMounts();
+    const born = await runSessionAction(context, { action: 'spawn', prompt: 'inspect', chat_id: 'chat-7' }) as { session_id: string };
+    await expect(sessionPrivateFolder(born.session_id)).resolves.toBeNull();
+    // A child of the one born in the chat lives there too (agentFolderChat): no folder of its own.
+    const under = await runSessionAction(context, { action: 'spawn', prompt: 'inspect', parent_session_id: born.session_id }) as { session_id: string };
+    expect(fixture.sqlite.prepare('SELECT parent_session_id FROM sessions WHERE id = ?').get(under.session_id)).toEqual({ parent_session_id: born.session_id });
+    await expect(sessionPrivateFolder(under.session_id)).resolves.toBeNull();
+    await expect(sessionPrivateFolder('no-such-session')).resolves.toBeNull();
+  });
+
   it('records a local child born in a named chat as a task seat', async () => {
+    groupMounts();
     const child = await runSessionAction(context, { action: 'spawn', prompt: 'inspect', chat_id: 'chat-7' }) as { session_id: string };
     await expect(sessionBirthGroup(child.session_id)).resolves.toEqual({ chatId: 'chat-7', asTask: true });
     expect(admittedTurns(child.session_id)).toHaveLength(1);
@@ -1674,6 +1763,7 @@ describe('session orchestration', () => {
   // #4566 —— owner 真机 0/4:四个 child 全部私发 parent,群里一条没有。回执里这一格正好落在「怎么跟新 child 说话」的
   // 决定点上,而且是机器可读的。所以判据读的是这一格:child 生在哪个群(chat_id)⇒ 回执指向那个群。
   it('routes the spawn receipt to the chat the child is born in', async () => {
+    groupMounts();
     const result = (await runSessionAction(context, {
       action: 'spawn',
       prompt: 'Implement the parser.',
@@ -2502,7 +2592,7 @@ describe('session orchestration', () => {
   it.each([false, true])('stores a chosen parent on a third machine and preserves the spawner (remote caller: %s)', async (remoteCaller) => {
     project2Root();
     setOtherMachines({
-      devices: async () => [], isThisDevice: async () => false, appSpawn: vi.fn(),
+      devices: async () => [], isThisDevice: async () => false, groupFolders: async () => [], appSpawn: vi.fn(),
       sessions: async () => ({
         sessions: [{ deviceId: 'device-c', label: 'Third computer', session: { conversationId: 'chosen-remote', projectId: 'remote-project', parentConversationId: 'unreachable-ancestor' } as SessionpageSessionSummary, listsAgents: true }],
         unreached: [{ deviceId: 'device-d', label: 'Offline computer', detail: 'no answer' }],
@@ -3083,7 +3173,7 @@ describe('session_set_parent', () => {
 
   it('records a parent on another machine in config, and drops the older nested mark so it is read only once', async () => {
     seed('visitor', null, null, { version: '1', type: 'acp', spawnedByRemote: { deviceId: 'dev-old', sessionId: 'old-parent', nested: true } });
-    setOtherMachines({ devices: async () => [], isThisDevice: async () => false, appSpawn: vi.fn(), sessionHome: vi.fn(),
+    setOtherMachines({ devices: async () => [], isThisDevice: async () => false, groupFolders: async () => [], appSpawn: vi.fn(), sessionHome: vi.fn(),
       sessions: async () => ({
         sessions: [{ deviceId: 'dev-far', label: 'far box', session: { conversationId: 'far', projectId: 'p-far', parentConversationId: null } as SessionpageSessionSummary, listsAgents: true }],
         unreached: [],

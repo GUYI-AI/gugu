@@ -22,6 +22,8 @@ export type CreateSessionParams = {
   automationRunId?: string;
   /** The group it is born in (「在群里新建 Agent」): its identity joins it when first minted, as `session_spawn`'s `chat_id`. */
   birthGroup?: BirthGroup;
+  /** The expert its agent is born carrying (the new-agent page's expert picker): put on when its identity is first minted. */
+  birthExpert?: BirthExpert;
 };
 
 /**
@@ -40,6 +42,19 @@ export function birthGroupConfig(group: BirthGroup | undefined): BirthConfig {
 
 export function birthGroupOfConfig(config: BirthConfig | null | undefined): BirthGroup | null {
   return config?.birthChatId ? { chatId: config.birthChatId, asTask: !config.birthJoinAnnounced, ...(config.birthFolder && { folder: config.birthFolder }) } : null;
+}
+
+/** An expert (identity.experts) an agent is born carrying; with `teamId`, as that team's lead or one of its members. */
+export type BirthExpert = { expertId: string; teamId?: string };
+
+type BirthExpertConfig = { birthExpert?: BirthExpert };
+
+export function birthExpertConfig(expert: BirthExpert | undefined): BirthExpertConfig {
+  return expert ? { birthExpert: { expertId: expert.expertId, ...(expert.teamId && { teamId: expert.teamId }) } } : {};
+}
+
+export function birthExpertOfConfig(config: BirthExpertConfig | null | undefined): BirthExpert | null {
+  return config?.birthExpert?.expertId ? config.birthExpert : null;
 }
 
 export type CreateSessionError =

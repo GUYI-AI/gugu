@@ -2,6 +2,7 @@ import { useEffect, type MutableRefObject } from 'react'
 import type { ChatItem } from '@gugu/core/shared/types/chat'
 import type { AccountRevisionCoordinator, AccountRevisionEvent, AccountRevisionListener, AccountRevisionResync } from '../lib/accountRevisionCoordinator'
 import { watchRendererRevisionReconcile } from '../lib/accountRevisionReconcile'
+import { reconnectRealtimeNow } from '../lib/realtimeSessionManager'
 import { bindBackendProbe } from '@gugu/core/cloud/backendReachability'
 import type { AccountImRepository } from '../lib/imRepository'
 import { rendererLogger } from '../lib/log'
@@ -24,6 +25,7 @@ export type RevisionRegistration = {
  * @@@account-start-beat - one owner for the account's reconcile beat (visible / online / foreground).
  * Until the repository and coordinator have started, each beat advances that start again (a transient snapshot
  * failure is one failed step, not a dead account); afterwards recovery restarts the drain backoff and an ordinary hint respects it.
+ * Recovery also reconnects a realtime socket that is down (@@@realtime-resume).
  */
 export function useAccountStartBeat(userId: string | null | undefined, ports: {
   getImRepository: () => Promise<AccountImRepository>
@@ -63,7 +65,8 @@ export function useAccountStartBeat(userId: string | null | undefined, ports: {
       if (coordinator) coordinator[kind]()
       else if (registrationsRef.current.size > 0) void getRevisionCoordinator().catch((error: unknown) => revisionLog.error({ error }, 'coordinator failed'))
     }
-    const stopBeat = watchRendererRevisionReconcile(() => beat('resume'))
+    // Recovery also brings the live channels back at once (@@@realtime-resume): the list's lines come on them.
+    const stopBeat = watchRendererRevisionReconcile(() => { reconnectRealtimeNow(); beat('resume') })
     const wake = () => beat()
     window.addEventListener('gugu:ios-push-reconcile', wake)
     const onPublication = (data: unknown) => {

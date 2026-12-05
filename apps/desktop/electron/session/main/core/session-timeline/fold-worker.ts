@@ -3,17 +3,16 @@ import { foldRecord, TURNS_PER_MESSAGE, type FoldAck, type FoldReply, type FoldR
 
 const port = parentPort;
 if (!port) throw new Error('The session timeline fold requires a worker thread');
-/** One checkpoint file is written by one fold at a time. */
-const writing = new Map<string, Promise<void>>();
-/** Per fold, the slice waiting for the main thread to take the one before. */
-const acks = new Map<number, () => void>();
+/** The slice of the running fold waiting for the main thread to take the one before. */
+let ack: (() => void) | null = null;
 
+// One fold at a time (fold-client.ts): the thread's heap belongs to that fold until `done`.
 port.on('message', (message: { id: number; request: FoldRequest } | FoldAck) => {
-  if ('ack' in message) { acks.get(message.id)?.(); return; }
-  void fold(message.id, message.request);
+  if ('ack' in message) { const taken = ack; ack = null; taken?.(); return; }
+  void fold(message.id, message.request).finally(() => port.postMessage({ id: message.id, done: true } satisfies FoldReply));
 });
 
-const taken = (id: number) => new Promise<void>((resolve) => acks.set(id, () => { acks.delete(id); resolve(); }));
+const taken = () => new Promise<void>((resolve) => { ack = resolve; });
 
 async function fold(id: number, request: FoldRequest): Promise<void> {
   const send = (reply: FoldReply) => port!.postMessage(reply);
@@ -27,23 +26,20 @@ async function fold(id: number, request: FoldRequest): Promise<void> {
     } else {
       // The turns go over in slices: one message is deserialized on the main thread in one go.
       const { committed } = archive.parser.transcript;
-      let next = taken(id);
+      let next = taken();
       send({ id, head: { ...archive, parser: { ...archive.parser, transcript: { ...archive.parser.transcript, committed: [] } } }, turns: committed.length });
       for (let from = 0; from < committed.length; from += TURNS_PER_MESSAGE) {
         await next;
-        next = taken(id);
+        next = taken();
         send({ id, turns: committed.slice(from, from + TURNS_PER_MESSAGE) });
       }
-      acks.delete(id);
+      ack = null;
     }
   } catch (error) {
     send({ id, error: { name: error instanceof Error ? error.name : 'Error', message: error instanceof Error ? error.message : String(error) } });
     return;
   }
-  const file = request.checkpoint;
-  const done = (writing.get(file) ?? Promise.resolve()).then(write).catch((error: unknown) =>
+  // The client runs one fold per checkpoint file at a time, so this thread is its only writer now.
+  await write().catch((error: unknown) =>
     send({ id, warning: `checkpoint not written: ${error instanceof Error ? error.message : String(error)}` }));
-  writing.set(file, done);
-  await done;
-  if (writing.get(file) === done) writing.delete(file);
 }

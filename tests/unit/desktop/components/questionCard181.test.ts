@@ -91,7 +91,7 @@ describe('question card in a group (gugu-dev#181 ⑨)', () => {
   it('several parts: no choices on the card, it is answered in the task', async () => {
     settlement = { itemId: 'agent-question:q1', state: 'pending', optionId: null }
     await render({ ...CARD, options: [] })
-    expect(harness.container.textContent).toContain('到 Agent 里回答')
+    expect(harness.container.textContent).toContain('到智能体里回答')
     expect(harness.container.querySelector('[data-testid="composer-card"]')!.tagName).toBe('BUTTON')
   })
 

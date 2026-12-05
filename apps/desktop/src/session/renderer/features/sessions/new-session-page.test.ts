@@ -93,7 +93,8 @@ vi.mock('@renderer/features/sessions/create-session-modal/use-create-session-cal
   }) => {
     mocks.createSessionCallbackProjectId = selectedProjectId;
     mocks.onCreated = onCreated;
-    return { handleCreateSession: mocks.handleCreateSession, canCreate: true, deliveryError: mocks.deliveryError };
+    // As the real hook: no project (no folder chosen yet) means nothing to create in.
+    return { handleCreateSession: mocks.handleCreateSession, canCreate: Boolean(mocks.createSessionCallbackProjectId), deliveryError: mocks.deliveryError };
   }
 }));
 
@@ -124,13 +125,6 @@ vi.mock('@renderer/features/sessions/session-config/session-field', () => ({
     return React.createElement('div', { 'data-testid': 'active-session-composer' });
   }
 }));
-
-vi.mock('./implicit-session-home-project', async () => {
-  const { replica } = await import('@/lib/replica');
-  return {
-    implicitSessionHome: replica({ name: 'implicitSessionHome', scope: 'account', read: async () => 'implicit-task-home', fresh: Infinity }),
-  };
-});
 
 vi.mock('@renderer/features/sessions/session-config/initial-session-section', () => ({
   useInitialSessionState: (...args: unknown[]) => {
@@ -215,10 +209,27 @@ vi.mock('@/components/ui/Menu', async (importOriginal) => {
 // The creation block remembers the last computer and folder in the account's own settings (no backend here).
 const folderMemory = vi.hoisted(() => ({ remember: vi.fn(async () => ({})), value: undefined as undefined | { deviceId: string; path?: string } }));
 vi.mock('./open-folder-project', () => ({ openFolderProject: vi.fn() }));
-// The creation block reads my mounts in the group (groupMounts.ts): none unless a case mounts some; no cloud is here.
+// The folder dialog: the person cancels it unless a case answers otherwise.
+const folderDialog = vi.hoisted(() => ({ open: vi.fn(async (): Promise<string | null> => null) }));
+vi.mock('@renderer/lib/ipc', async (original) => {
+  const real = await original<typeof import('@renderer/lib/ipc')>();
+  return { ...real, rpc: new Proxy(real.rpc, { get: (target, key) => key === 'app'
+    ? new Proxy((target as unknown as { app: object }).app, { get: (app, name) => name === 'openSelectDirectoryDialog' ? folderDialog.open : Reflect.get(app, name) })
+    : Reflect.get(target, key) }) };
+});
+// The creation block reads my mounts in the group (groupMounts.ts): none unless a case mounts some, or the block mounts
+// one (identity.mount_group_folder, recorded here); no cloud is here.
 const myMountRows = vi.hoisted(() => ({ rows: [] as Record<string, string>[] }));
 vi.mock('@/lib/supabase', () => ({
-  identityDb: { rpc: async (fn: string) => ({ data: fn === 'list_my_mounts' ? myMountRows.rows : [], error: null }) },
+  identityDb: {
+    rpc: async (fn: string, args?: { p_device_id: string; p_chat_id: string; p_path: string }) => {
+      if (fn === 'mount_group_folder' && args) {
+        myMountRows.rows.push({ chat_id: args.p_chat_id, device_id: args.p_device_id, path: args.p_path, created_at: '2026-12-04T10:00:00Z' });
+        return { data: true, error: null };
+      }
+      return { data: fn === 'list_my_mounts' ? myMountRows.rows : [], error: null };
+    },
+  },
   chatDb: { rpc: async () => ({ data: [], error: null }) },
 }));
 vi.mock('./group-agent-folder', () => ({
@@ -550,17 +561,24 @@ describe('NewSessionPage', () => {
     } finally { composerDrafts.discard('sample-test'); }
   });
 
-  it('keeps an editable composer with no folder when no project exists', async () => {
+  // gugu-dev#2243: the New Agent page is the home view. With no folder it asks nothing until the person creates: no
+  // dialog on launch, no red line; the folder button says what is needed and sending waits for a folder.
+  it('with no folder anywhere: no dialog and no warning on the home page; creation waits for a folder', async () => {
+    folderDialog.open.mockClear();
     await renderPage();
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
 
     // One session is one Agent in the UI (2026-11-29), replacing the task naming of #563.
-    expect(container.textContent).toContain('新建 Agent');
+    expect(container.textContent).toContain('新建智能体');
     expect(container.textContent).not.toContain('新建任务');
     expect(container.textContent).not.toContain('新建会话');
-    expect(container.querySelector('[data-testid="group-agent-folder-trigger"]')?.textContent).toBe('不用文件夹');
+    expect(folderDialog.open).not.toHaveBeenCalled();
+    expect(container.querySelector('[data-testid="group-agent-folder-trigger"]')?.textContent).toBe('选择文件夹');
+    expect(container.textContent).not.toContain('不用文件夹');
+    expect(container.textContent).not.toContain('还没有文件夹');
     expect(container.querySelector('[data-testid="active-session-composer"]')).not.toBeNull();
-    expect(mocks.createSessionStateProjectId).toBe('implicit-task-home');
-    expect(mocks.createSessionCallbackProjectId).toBe('implicit-task-home');
+    expect(mocks.createSessionStateProjectId).toBeUndefined();
+    expect(mocks.sessionFieldProps?.canSubmit).toBe(false);
     expect(container.textContent).toContain('选其他文件夹…');
     // The older project picker is gone from this page (11-30 design).
     expect(container.textContent).not.toContain('未选择项目');
@@ -678,6 +696,58 @@ describe('NewSessionPage', () => {
 
   // owner 12-03 (one menu): in a group the folder menu alone says where — each folder, its computer under it; another
   // folder is browsed on a computer picked inside it, and a computer is added there too. No computer picker beside it.
+  // gugu-dev#2243 rework (design review 12-05): with no folder, words make send pressable; pressing it asks for the folder
+  // (the dialog when this computer offers none), the chosen folder sends the turn, and a cancel sends nothing.
+  it('no folder, words written: send is pressable; pressing it opens the folder dialog; a cancel sends nothing, says nothing', async () => {
+    mocks.prompt = '帮我整理一下这周的会议记录';
+    folderDialog.open.mockClear();
+    await renderPage();
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+    expect(folderDialog.open).not.toHaveBeenCalled();
+    expect(mocks.sessionFieldProps?.canSubmit).toBe(true);
+    await act(async () => { mocks.sessionFieldProps?.onSubmit?.(); });
+    await act(async () => { await vi.waitFor(() => expect(folderDialog.open).toHaveBeenCalledOnce()); });
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+    expect(mocks.handleCreateSession).not.toHaveBeenCalled();
+    expect(container.textContent).not.toContain('还没有文件夹');
+    expect(container.textContent).not.toContain('无法打开');
+    expect(mocks.sessionFieldProps?.canSubmit).toBe(true);
+  });
+
+  it('no folder, words written: the folder chosen in the dialog sends the turn, once', async () => {
+    mocks.prompt = '帮我整理一下这周的会议记录';
+    folderDialog.open.mockClear();
+    folderDialog.open.mockResolvedValueOnce('/work/notes');
+    vi.mocked(openFolderProject).mockResolvedValueOnce({ projectId: 'notes', folder: { projectId: 'notes', workspaceId: 'ws-notes', path: '/work/notes' } } as Awaited<ReturnType<typeof openFolderProject>>);
+    await renderPage();
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+    await act(async () => { mocks.sessionFieldProps?.onSubmit?.(); });
+    await act(async () => { await vi.waitFor(() => expect(mocks.handleCreateSession).toHaveBeenCalledOnce()); });
+    expect(openFolderProject).toHaveBeenLastCalledWith(null, '/work/notes');
+    expect(mocks.createSessionStateWorkspaceId).toBe('ws-notes');
+    expect(container.querySelector('[data-testid="group-agent-folder-trigger"]')?.textContent).toBe('notes');
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+    expect(mocks.handleCreateSession).toHaveBeenCalledOnce();
+  });
+
+  // Design review 12-05: one rule for the New Agent page and a group's Create Agent page — nothing is asked on entry; a send
+  // with no folder asks (here: the group has no folder, so the folder dialog).
+  it('in a group with no folder: the Create Agent page asks nothing on entry; a send with words opens the folder dialog', async () => {
+    mocks.prompt = '帮我整理一下这周的会议记录';
+    folderDialog.open.mockClear();
+    await act(async () => {
+      root.render(localized(React.createElement(AgentCreationBlock, {
+        memoryKey: 'group-1', chatId: 'group-1', draftKey: 'group-1-draft', title: 'New Agent', hint: '', lastUsedLabel: '上次在这个群用的', testId: 'group-agent',
+      })));
+    });
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+    expect(folderDialog.open).not.toHaveBeenCalled();
+    expect(mocks.sessionFieldProps?.canSubmit).toBe(true);
+    await act(async () => { mocks.sessionFieldProps?.onSubmit?.(); });
+    await act(async () => { await vi.waitFor(() => expect(folderDialog.open).toHaveBeenCalledOnce()); });
+    expect(mocks.handleCreateSession).not.toHaveBeenCalled();
+  });
+
   it('in a group: one folder menu names the computer; another folder and a new device are inside it, no computer picker', async () => {
     myMountRows.rows = [{ chat_id: 'group-1', device_id: 'this-computer', path: '/work/gugu', created_at: '2026-12-03T10:00:00Z' }];
     const openAddMachine = vi.fn();
@@ -710,9 +780,11 @@ describe('NewSessionPage', () => {
       expect(other.getAttribute('aria-label')).toBe('选其他文件夹…');
       const rows = Array.from(other.querySelectorAll<HTMLButtonElement>('[role="menuitem"]'));
       expect(rows.map((row) => row.textContent)).toEqual(['本机这台电脑', 'mac1 B', '添加新设备…']);
-      // Another folder, on the computer picked: browsed there, opened, and the menu names both.
+      // Another folder, on the computer picked: browsed there, mounted on the group before it is chosen, opened, and the
+      // menu names both.
       await act(async () => rows[1]!.click());
       await act(async () => { await vi.waitFor(() => expect(trigger()).toBe('mac1 B · data')); });
+      expect(myMountRows.rows).toContainEqual(expect.objectContaining({ chat_id: 'group-1', device_id: 'mac-b', path: '/srv/data' }));
       expect(pickFolder).toHaveBeenCalledWith('mac-b', '~');
       expect(vi.mocked(openFolderProject)).toHaveBeenLastCalledWith('mac-b', '/srv/data');
       await act(async () => rows[2]!.click());
@@ -737,6 +809,25 @@ describe('NewSessionPage', () => {
   });
 
 
+  it('with nothing remembered, the computer\'s first mounted folder (any chat\'s) is the default', async () => {
+    myMountRows.rows = [
+      { chat_id: 'group-2', device_id: 'this-computer', path: '/work/second', created_at: '2026-12-04T09:00:00Z' },
+      { chat_id: 'group-1', device_id: 'this-computer', path: '/work/first', created_at: '2026-12-03T09:00:00Z' },
+      { chat_id: 'group-1', device_id: 'mac-b', path: '/srv/elsewhere', created_at: '2026-12-01T09:00:00Z' },
+    ];
+    mocks.prompt = 'Explain the folder';
+    vi.mocked(openFolderProject).mockResolvedValueOnce({ projectId: 'first', folder: { projectId: 'first', workspaceId: 'ws-first', path: '/work/first' } } as Awaited<ReturnType<typeof openFolderProject>>);
+    await renderPage();
+    await vi.waitFor(async () => {
+      await act(async () => {});
+      expect(container.querySelector('[data-testid="group-agent-folder-trigger"]')?.textContent).toBe('first');
+    });
+    expect(openFolderProject).toHaveBeenLastCalledWith(null, '/work/first');
+    const rows = Array.from(container.querySelectorAll('[role="menuitem"][title]')).map((row) => row.getAttribute('title'));
+    expect(rows).toEqual(['/work/first', '/work/second']);
+    expect(mocks.sessionFieldProps?.canSubmit).toBe(true);
+  });
+
   it('the remembered folder is opened before it is selected; sending waits until it succeeds', async () => {
     folderMemory.value = { deviceId: 'this-computer', path: '/work/project-1' };
     mocks.prompt = 'Explain the folder';
@@ -746,7 +837,7 @@ describe('NewSessionPage', () => {
       await renderPage();
       expect(openFolderProject).toHaveBeenCalledExactlyOnceWith(null, '/work/project-1');
       expect(mocks.sessionFieldProps?.canSubmit).toBe(false);
-      expect(container.querySelector('[data-testid="group-agent-folder-trigger"]')?.textContent).toBe('不用文件夹');
+      expect(container.querySelector('[data-testid="group-agent-folder-trigger"]')?.textContent).toBe('选择文件夹');
       await act(async () => finish({ projectId: 'project-1', folder: { projectId: 'project-1', workspaceId: 'ws-project-1', path: '/work/project-1' } } as Awaited<ReturnType<typeof openFolderProject>>));
       await vi.waitFor(async () => {
         await act(async () => {});
@@ -767,7 +858,7 @@ describe('NewSessionPage', () => {
     try {
       await renderPage();
       await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
-      expect(container.querySelector('[data-testid="group-agent-folder-trigger"]')?.textContent).toBe('不用文件夹');
+      expect(container.querySelector('[data-testid="group-agent-folder-trigger"]')?.textContent).toBe('选择文件夹');
       expect(mocks.sessionFieldProps?.canSubmit).toBe(false);
     } finally {
       folderMemory.value = undefined;

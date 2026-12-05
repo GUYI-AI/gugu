@@ -11,6 +11,9 @@ import { openVoiceJournal } from './voice-journal'
 import { RealtimeTranscription, type VoiceFailure, type VoiceState } from './realtime-transcription'
 
 import { type VoiceAccess, createGatewayVoiceAccess } from './voice-access'
+import { transcriptConverter, transcriptionLanguage, transcriptScript } from './voice-language'
+import { readDevicePreferences } from '@/lib/devicePreferences'
+import { getLocaleSnapshot } from '@/i18n'
 
 type Draft = NonNullable<ReturnType<PromptEditorRef['beginDictation']>>
 interface Run { abort: AbortController; draft: Draft; access: VoiceAccess; userId?: string; client?: RealtimeTranscription; microphone?: MicrophoneCapture; finishing?: Promise<boolean>; failed: boolean }
@@ -58,9 +61,12 @@ export function useVoiceInput(editor: RefObject<PromptEditorRef | null>, createA
     current.current = run; setBusy(true)
     const runFailed = (kind: VoiceFailure, reason?: string) => { if (current.current === run) failed(kind, reason) }
     try {
+      const choice = readDevicePreferences().voiceInputLanguage
+      const converter = transcriptConverter(transcriptScript(choice, getLocaleSnapshot().resolvedLocale))
       const journal = await openVoiceJournal(crypto.randomUUID())
+      const convert = await converter
       if (current.current !== run) { await journal.clear(); return }
-      const client = new RealtimeTranscription({ connect: () => run.access.connect(), journal, stopCapture: () => run.microphone?.stop() ?? Promise.resolve(), append: text => flushSync(() => draft.append(text)), partial: draft.partial, failure: runFailed,
+      const client = new RealtimeTranscription({ connect: () => run.access.connect(), language: transcriptionLanguage(choice), journal, stopCapture: () => run.microphone?.stop() ?? Promise.resolve(), append: text => flushSync(() => draft.append(convert(text))), partial: text => draft.partial(convert(text)), failure: runFailed,
         changed: next => { if (current.current === run) setState(next) },
         completed: () => {
           if (current.current !== run || run.finishing) return

@@ -1,5 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { RealtimeTranscription, type VoiceSocket } from '../../../../apps/desktop/src/lib/voice/realtime-transcription'
+import { transcriptConverter, transcriptionLanguage, transcriptScript, type TranscriptionLanguage } from '../../../../apps/desktop/src/lib/voice/voice-language'
+import { VOICE_INPUT_LANGUAGES, type VoiceInputLanguage } from '../../../../apps/desktop/shared/device-preferences'
 
 class Socket implements VoiceSocket {
   readyState = 0
@@ -11,12 +13,13 @@ class Socket implements VoiceSocket {
   close() { this.readyState = 3 }
   event(type: string, extra = {}) { this.onmessage?.({ data: JSON.stringify({ type, ...extra }) }) }
 }
-function fixture() {
+function fixture(language: TranscriptionLanguage = {}) {
   const sockets: Socket[] = []
   const saved = new Map<string, Uint8Array>()
   const append = vi.fn(), partial = vi.fn(), failure = vi.fn(), changed = vi.fn()
   const client = new RealtimeTranscription({
     connect: async () => { const socket = new Socket(); sockets.push(socket); return { socket, release: vi.fn() } },
+    language,
     journal: { save: async (id, audio) => { saved.set(id, audio) }, remove: async id => { saved.delete(id) }, clear: async () => { saved.clear() } },
     append, partial, failure, changed,
   })
@@ -38,6 +41,31 @@ const phrase = (value = 0x22) => Buffer.concat([half(), speech(value), half()])
 function say(f: { client: RealtimeTranscription }, value = 0x22) { f.client.audio(speech(value)); f.client.audio(pause()) }
 const appended = (socket: Socket) => Buffer.concat(socket.sent.filter(e => e.type === 'input_audio_buffer.append').map(e => Buffer.from(e.audio as string, 'base64')))
 afterEach(() => vi.useRealTimers())
+describe('Voice input language', () => {
+  it('sends a language only when the user picked one, and never a prompt', async () => {
+    const sent = async (choice: VoiceInputLanguage) => {
+      const f = fixture(transcriptionLanguage(choice)); await f.client.start(); const s = f.sockets[0]; s.onopen?.(); await settle()
+      return ((s.sent[0].session as { audio: { input: { transcription: Record<string, unknown> } } }).audio.input.transcription)
+    }
+    const expected: Record<VoiceInputLanguage, Record<string, unknown>> = {
+      follow: { model: 'gpt-4o-transcribe' },
+      auto: { model: 'gpt-4o-transcribe' },
+      'zh-CN': { model: 'gpt-4o-transcribe', language: 'zh' },
+      'zh-TW': { model: 'gpt-4o-transcribe', language: 'zh' },
+      en: { model: 'gpt-4o-transcribe', language: 'en' },
+      ja: { model: 'gpt-4o-transcribe', language: 'ja' },
+    }
+    for (const choice of VOICE_INPUT_LANGUAGES) expect(await sent(choice), choice).toEqual(expected[choice])
+  })
+  it('converts transcripts to the picked script, or the interface script by default', async () => {
+    const convert = async (choice: VoiceInputLanguage, locale: 'zh-CN' | 'en-US') => (await transcriptConverter(transcriptScript(choice, locale)))('這是測試，这是测试')
+    expect(await convert('follow', 'zh-CN')).toBe('这是测试，这是测试')
+    expect(await convert('zh-CN', 'en-US')).toBe('这是测试，这是测试')
+    expect(await convert('zh-TW', 'zh-CN')).toBe('這是測試，這是測試')
+    expect(await convert('follow', 'en-US')).toBe('這是測試，这是测试')
+    expect(await convert('auto', 'zh-CN')).toBe('這是測試，这是测试')
+  })
+})
 describe('Realtime dictation', () => {
   it('waits for session.updated, commits PCM turns and keeps partials out of the editable draft', async () => {
     const f = fixture(); await f.client.start(); const s = f.sockets[0]; s.onopen?.()
@@ -165,7 +193,7 @@ describe('Realtime dictation', () => {
   it('does not issue concurrent tickets when online notifications arrive during connection', async () => {
     let resolve: ((connection: { socket: Socket; release(): void }) => void) | undefined
     const connect = vi.fn(() => new Promise<{ socket: Socket; release(): void }>(done => { resolve = done }))
-    const client = new RealtimeTranscription({ connect, journal: { save: async () => {}, remove: async () => {}, clear: async () => {} }, append: vi.fn(), partial: vi.fn(), changed: vi.fn(), failure: vi.fn() })
+    const client = new RealtimeTranscription({ connect, language: {}, journal: { save: async () => {}, remove: async () => {}, clear: async () => {} }, append: vi.fn(), partial: vi.fn(), changed: vi.fn(), failure: vi.fn() })
     const pending = client.start(); client.reconnectNow(); client.reconnectNow()
     expect(connect).toHaveBeenCalledOnce()
     resolve!({ socket: new Socket(), release: vi.fn() }); await pending

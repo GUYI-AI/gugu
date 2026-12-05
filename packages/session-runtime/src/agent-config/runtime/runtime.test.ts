@@ -303,6 +303,27 @@ describe('AgentConfigRuntime', () => {
     await runtime.dispose();
   });
 
+  it('a sign-in that does not finish is logged with the harness\'s own words', async () => {
+    const warn = vi.fn();
+    const ptySpawner = new FakePtySpawner();
+    const { runtime } = makeRuntime({ ptySpawner, logger: { ...noopLogger, warn },
+      authCheckStatus: async () => ({ kind: 'unauthenticated' }) });
+    try {
+      await runtime.startLogin('claude', 'login', SELECTED_CLI);
+      ptySpawner.processes[0]!.emitData('couldn\'t log in: token exchange failed: oauth2: "invalid_grant"\r\n');
+      ptySpawner.processes[0]!.emitExit({ exitCode: 1, signal: null });
+      await vi.waitFor(() => expect(warn).toHaveBeenCalledWith('AgentAuthManager: sign-in command did not finish',
+        expect.objectContaining({ providerId: 'claude', exitCode: 1, tail: expect.stringContaining('invalid_grant') })));
+
+      // A clean exit whose credential landed somewhere this account does not read (agy 1.5.16+ and the macOS keychain).
+      await runtime.startLogin('claude', 'login', SELECTED_CLI);
+      ptySpawner.processes[1]!.emitData('Logged in.\r\n');
+      ptySpawner.processes[1]!.emitExit({ exitCode: 0, signal: null });
+      await vi.waitFor(() => expect(warn).toHaveBeenCalledWith('AgentAuthManager: sign-in command finished but the account is not signed in',
+        expect.objectContaining({ providerId: 'claude', status: 'unauthenticated', tail: expect.stringContaining('Logged in.') })));
+    } finally { await runtime.dispose(); }
+  });
+
   it('#6264 a colored sign-in link is handed out without its terminal escape codes', async () => {
     const ptySpawner = new FakePtySpawner();
     const { runtime } = makeRuntime({ ptySpawner, headlessArgs: ['login', '--device-auth'] });
@@ -1166,6 +1187,21 @@ describe('subscription connection isolation', () => {
     expect(ptySpawner.processes[0].killed).toBe(true);
     expect(ptySpawner.processes[1].killed).toBe(false);
     await runtime.dispose();
+  });
+
+  it('logs every usage read: which account, how many windows, or why none', async () => {
+    const info = vi.fn();
+    const readUsage = vi.fn<() => Promise<SubscriptionUsageReading>>()
+      .mockResolvedValueOnce({ kind: 'windows', readAt: 1, windows: [{ usedPercent: 42, windowMinutes: 300 }, { usedPercent: 10, windowMinutes: 10_080 }] })
+      .mockResolvedValueOnce({ kind: 'unavailable', reason: 'error', message: 'agy gave no usage windows', readAt: 2 });
+    const { runtime } = makeRuntime({ subscriptionUsage: readUsage, logger: { ...noopLogger, info } });
+    try {
+      await runtime.readSubscriptionUsage('claude', personal, true);
+      await runtime.readSubscriptionUsage('claude', work, true);
+      expect(info).toHaveBeenCalledWith('AgentConfigRuntime: subscription usage read', { providerId: 'claude', connectionId: 'personal', windows: 2 });
+      expect(info).toHaveBeenCalledWith('AgentConfigRuntime: subscription usage read',
+        { providerId: 'claude', connectionId: 'work', windows: 0, reason: 'error', message: 'agy gave no usage windows' });
+    } finally { await runtime.dispose(); }
   });
 
   it('never reuses another account’s on-demand quota and never polls on a normal read', async () => {

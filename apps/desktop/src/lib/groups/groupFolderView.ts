@@ -1,4 +1,4 @@
-import { deviceMachines, type DeviceMachine } from '@gugu/core/shared/deviceMachines'
+import { deviceMachines, orderMachineList, type DeviceMachine } from '@gugu/core/shared/deviceMachines'
 import type { Device, GroupAgentItem } from '@gugu/core/shared/types/chat'
 import type { ContactUser } from '@gugu/core/shared/types/contacts'
 import { basenameFromAnyPath } from '@shared/path-name'
@@ -52,10 +52,10 @@ export function groupFolders(mounts: readonly GroupMount[], machines: Machines, 
   for (const group of groups.values()) {
     group.folders.sort((a, b) => folderName(a.path).localeCompare(folderName(b.path), locale) || a.path.localeCompare(b.path, locale))
   }
-  return [...groups.values()].sort((a, b) => Number(b.local) - Number(a.local) || Number(b.online) - Number(a.online) || a.label.localeCompare(b.label, locale))
+  return orderMachineList([...groups.values()], group => ({ local: group.local, label: group.label, id: group.key }), locale)
 }
 
-export function countGroupFolderAgents(contacts: readonly ContactUser[], members: readonly GroupAgentItem[],
+export function countGroupFolderAgents(contacts: readonly ContactUser[], members: readonly Pick<GroupAgentItem, 'id'>[],
   ownerId: string | null, machines: Machines) {
   const memberIds = new Set(members.map(member => member.id))
   const counts = new Map<string, Map<string, number>>()

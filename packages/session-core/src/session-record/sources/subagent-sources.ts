@@ -47,6 +47,10 @@ export function withSubagentSources(
     await replacement.start(sink);
   }
 
+  /**
+   * Reads one child's record and follows it. A child record that cannot be read is that child's state, never the
+   * session's: its card says disconnected and the rest of the session opens. A later root line or catch-up reads it again.
+   */
   function ensureChild(id: string): Promise<void> {
     if (stopped || children.has(id)) return Promise.resolve();
     const pending = starting.get(id);
@@ -68,7 +72,7 @@ export function withSubagentSources(
     }, childResumes[id]).catch((error: unknown) => {
       if (children.get(id) === source) children.delete(id);
       options?.warn?.('Native child record read failed', { childId: id, error: String(error) });
-      throw error;
+      if (!stopped) sink?.onEntries([{ key: `native-child-error:${id}`, event: childState(id, 'disconnected', String(error)) }]);
     }).finally(() => starting.delete(id));
     starting.set(id, read);
     return read;
@@ -112,9 +116,7 @@ export function withSubagentSources(
           for (const entry of entries) {
             if (entry.event?.kind === 'subagent' && entry.event.subagentSessionId) childIds.add(entry.event.subagentSessionId);
           }
-          if (!initializing) for (const id of childIds) {
-            void ensureChild(id).catch((error: unknown) => events.onEntries([{ key: `native-child-error:${id}`, event: childState(id, 'disconnected', String(error)) }]));
-          }
+          if (!initializing) for (const id of childIds) void ensureChild(id);
         },
       }, stored ? stored.root : resume);
       initializing = false;
@@ -130,7 +132,7 @@ export function withSubagentSources(
       if (replacement) return replacement.catchUp?.();
       await root.catchUp?.();
       // A child's file can appear later without another root entry.
-      if (!initializing) await Promise.all([...childIds].map((id) => ensureChild(id).catch(() => undefined)));
+      if (!initializing) await Promise.all([...childIds].map(ensureChild));
       await Promise.all(starting.values());
       await Promise.all([...children.values()].map((child) => child.catchUp?.()));
     },

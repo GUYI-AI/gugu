@@ -47,6 +47,7 @@ vi.mock('@renderer/localization/use-session-messages', () => ({
   useSessionMessages: () => ({ translate: (key: string, params?: Record<string, unknown>) => `${key} ${Object.values(params ?? {}).join(' ')}`.trim() }),
 }));
 vi.mock('@renderer/lib/shell-port', () => ({ shellPort: () => ({ ensureAgentAddress: mocks.ensureAddress }) }));
+vi.mock('../expert-agent-face', () => ({ giveExpertFaceAtBirth: () => {} }));
 vi.mock('@/lib/sessionPublication', async original => ({ ...(await original<object>()), getRendererSession: () => ({ user: { id: 'owner' } }) }));
 vi.mock('@renderer/utils/logger', () => ({ log: { error: mocks.logError, warn: mocks.logWarn } }));
 vi.mock('@renderer/lib/hooks/use-toast', () => ({ toast: mocks.toast }));
@@ -324,6 +325,15 @@ describe('useCreateSessionCallback ordinary messaging', () => {
     expect(initialSession.dropAttachment).toHaveBeenCalledWith('file');
     expect(latest?.deliveryError).toBeNull();
     expect(mocks.navigate).toHaveBeenCalled();
+  });
+
+  it('an agent born in a group: its first turn\'s files go into the group\'s folder, ❌ its DM', async () => {
+    attachFirstFile();
+    mocks.ensureAddress.mockResolvedValue({ chatId: 'agent-dm' });
+    await act(async () => root.render(React.createElement(Probe, { birthChatId: 'chat-group-1' })));
+    await act(async () => latest?.handleCreateSession());
+    expect(await placedIn()).toEqual({ chatId: 'chat-group-1', owner: 'owner' });
+    expect(mocks.localSendMessage).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ text: `make one task\n\n${fileLine}` }));
   });
 
   it('a file that does not go in: the turn is not sent; sending again places the files again into the same session', async () => {

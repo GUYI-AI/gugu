@@ -7,7 +7,7 @@ const other = '10000000-0000-4000-8000-000000000002'
 const chat = '10000000-0000-4000-8000-000000000003'
 
 function memberTool(presence) {
-  const users = [{ id: self, display_name: '手机 Agent', type: 'agent' }, { id: other, display_name: '远端 Agent', type: 'agent' }]
+  const users = [{ id: self, display_name: '手机智能体', type: 'agent' }, { id: other, display_name: '远端 Agent', type: 'agent' }]
   const cloud = {
     identity: { from: () => ({ select: () => ({ in: async (_column, ids) => ({ data: users.filter((user) => ids.includes(user.id)) }) }) }) },
     rpc: async (schema, method, args) => {

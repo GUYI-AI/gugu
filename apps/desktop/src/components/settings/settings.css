@@ -125,6 +125,7 @@ div.gg-settings-row {
   line-height: var(--lh-caption);
   color: var(--muted-fg);
   overflow-wrap: anywhere;
+  text-wrap: pretty;
 }
 .gg-settings-row-control {
   grid-area: control;

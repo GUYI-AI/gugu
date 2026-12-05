@@ -452,7 +452,7 @@ async function probeOnce(
         const state = await Promise.race([
           rpc.readCatalog(cwd, sessionMeta, model, spec.modelsInConfigUpdate, spec.authenticateWhenAdvertised,
             // Own route only: a placeholder or connection pass runs on credentials that are not this account.
-            probeCredentials ? undefined : spec.readSignIn, spec.modelSource, spec.reviewPermission),
+            probeCredentials ? undefined : spec.readSignIn, spec.modelSource, spec.reviewPermission, spec.effortConfigId),
           processFailed,
           watchdog.stalled,
         ]);

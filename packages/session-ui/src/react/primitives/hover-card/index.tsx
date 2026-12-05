@@ -17,7 +17,7 @@
 
 import type { PopoverRootChangeEventDetails } from '@base-ui/react/popover';
 import { Popover } from '@session-ui/react/primitives/popover';
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { hoverCardDefault } from './hover-card.css';
 
 // ── Constants ─────────────────────────────────────────────────────────────────
@@ -60,9 +60,20 @@ export interface HoverCardRowProps {
   onMouseMove?: (event: React.MouseEvent<HTMLElement>) => void;
 }
 
-export interface HoverCardController {
+/** What the card shows: whether it is open, for which row, and the element it sits beside. */
+export interface HoverCardState {
   open: boolean;
   activeKey: string | null;
+  anchor: HTMLElement | null;
+}
+
+/**
+ * The controller's functions never change and it holds no React state: hovering from row to row re-renders only what
+ * reads the card's state through `useHoverCardState` (the card itself), not the list that owns the controller.
+ */
+export interface HoverCardController {
+  subscribe: (listener: () => void) => () => void;
+  getState: () => HoverCardState;
   getRowHoverProps: (key: string, onActivate?: (element: HTMLElement) => void) => HoverCardRowProps;
   popupRef: React.RefCallback<HTMLElement>;
   popupHoverProps: HoverCardRowProps;
@@ -70,7 +81,11 @@ export interface HoverCardController {
   close: () => void;
   /** Closes the card because `list` is scrolling its row; the row under the pointer opens it again once the scroll ends. */
   closeForScroll: (list: EventTarget) => void;
-  show: (key: string) => void;
+  show: (key: string, anchor?: HTMLElement) => void;
+}
+
+export function useHoverCardState(controller: HoverCardController): HoverCardState {
+  return useSyncExternalStore(controller.subscribe, controller.getState);
 }
 
 /** Returns true while the user is actively engaged inside the hover card. */
@@ -99,9 +114,19 @@ function isHoverCardEngaged(card: HTMLElement | null): boolean {
 export function useHoverCard({
   openDelay = OPEN_DELAY_MS, closeDelay = CLOSE_DELAY_MS, safeTriangle = false, delaySwitch = false,
 }: { openDelay?: number; closeDelay?: number; safeTriangle?: boolean; delaySwitch?: boolean } = {}): HoverCardController {
-  const [open, setOpen] = useState(false);
-  const [activeKey, setActiveKey] = useState<string | null>(null);
-  const openRef = useRef(false);
+  const [store] = useState(() => {
+    const listeners = new Set<() => void>();
+    let state: HoverCardState = { open: false, activeKey: null, anchor: null };
+    return {
+      subscribe: (listener: () => void) => { listeners.add(listener); return () => { listeners.delete(listener); }; },
+      getState: () => state,
+      set: (next: Partial<HoverCardState>) => {
+        if (Object.entries(next).every(([key, value]) => state[key as keyof HoverCardState] === value)) return;
+        state = { ...state, ...next };
+        listeners.forEach(listener => listener());
+      },
+    };
+  });
   const openTimer = useRef<number | null>(null);
   const closeTimer = useRef<number | null>(null);
   const popup = useRef<HTMLElement | null>(null);
@@ -117,10 +142,7 @@ export function useHoverCard({
     deferred.current = null;
   }, []);
 
-  const setOpenState = useCallback((next: boolean) => {
-    openRef.current = next;
-    setOpen(next);
-  }, []);
+  const setOpenState = useCallback((next: boolean) => store.set({ open: next }), [store]);
 
   const clearOpenTimer = useCallback(() => {
     if (openTimer.current !== null) {
@@ -157,7 +179,7 @@ export function useHoverCard({
   const handleRowEnter = useCallback(
     (key: string, activate: () => void) => {
       clearCloseTimer();
-      if (openRef.current && (!delaySwitch || key === activeKey)) {
+      if (store.getState().open && (!delaySwitch || key === store.getState().activeKey)) {
         activate();
         return;
       }
@@ -169,7 +191,7 @@ export function useHoverCard({
         }, openDelay);
       }
     },
-    [activeKey, clearCloseTimer, delaySwitch, openDelay, setOpenState]
+    [store, clearCloseTimer, delaySwitch, openDelay, setOpenState]
   );
 
   const getRowHoverProps = useCallback(
@@ -178,7 +200,7 @@ export function useHoverCard({
         const element = event.currentTarget;
         const { clientX: x, clientY: y } = event;
         const activate = () => {
-          setActiveKey(key);
+          store.set({ activeKey: key, anchor: element });
           onActivate?.(element);
         };
         const enterRow = () => {
@@ -215,7 +237,8 @@ export function useHoverCard({
           clearOpenTimer();
           if (deferred.current !== null) { window.clearTimeout(deferred.current); deferred.current = null; }
           const point = rowPointer.current;
-          if (safeTriangle && openRef.current && activeKey === key && point?.key === key && popup.current) {
+          const { open, activeKey } = store.getState();
+          if (safeTriangle && open && activeKey === key && point?.key === key && popup.current) {
             const box = popup.current.getBoundingClientRect();
             const side = popup.current.dataset.side;
             const horizontal = side !== 'bottom' && side !== 'top';
@@ -232,13 +255,13 @@ export function useHoverCard({
         },
       };
     },
-    [activeKey, clearAim, clearCloseTimer, clearOpenTimer, closeDelay, handleRowEnter, safeTriangle, scheduleClose],
+    [store, clearAim, clearCloseTimer, clearOpenTimer, closeDelay, handleRowEnter, safeTriangle, scheduleClose],
   );
 
-  const popupHoverProps: HoverCardRowProps = {
+  const popupHoverProps: HoverCardRowProps = useMemo(() => ({
     onMouseEnter: () => { clearAim(); clearCloseTimer(); },
     onMouseLeave: scheduleClose,
-  };
+  }), [clearAim, clearCloseTimer, scheduleClose]);
 
   const handleOpenChange = useCallback(
     (next: boolean) => {
@@ -271,27 +294,40 @@ export function useHoverCard({
     }, { once: true });
   }, [close]);
 
-  const show = useCallback((key: string) => {
+  const show = useCallback((key: string, anchor?: HTMLElement) => {
     clearAim();
     clearOpenTimer();
     clearCloseTimer();
-    setActiveKey(key);
-    setOpenState(true);
-  }, [clearAim, clearCloseTimer, clearOpenTimer, setOpenState]);
-  return { open, activeKey, getRowHoverProps, popupHoverProps, popupRef, handleOpenChange, close, closeForScroll, show };
+    store.set({ activeKey: key, anchor: anchor ?? store.getState().anchor, open: true });
+  }, [store, clearAim, clearCloseTimer, clearOpenTimer]);
+  return useMemo(() => ({ subscribe: store.subscribe, getState: store.getState, getRowHoverProps, popupHoverProps, popupRef,
+    handleOpenChange, close, closeForScroll, show }),
+  [store, getRowHoverProps, popupHoverProps, popupRef, handleOpenChange, close, closeForScroll, show]);
 }
 
 // ── Component ─────────────────────────────────────────────────────────────────
 
+/**
+ * Focus goes back on close only if it was in the card (or fell to the body with it). A card the pointer or a scroll
+ * closed never had focus, and asking base-ui to return it anyway makes it scan the page's tabbable elements for
+ * visibility on every close.
+ */
+function returnFocusFromCard(document: Document): boolean {
+  const active = document.activeElement;
+  return !active || active === active.ownerDocument.body || active.closest(`[${HOVER_CARD_ATTR}]`) !== null;
+}
+
 export interface HoverCardProps {
-  /** Popover anchor — the element the card is positioned relative to. */
-  anchor: HTMLElement | null;
+  /** Popover anchor — the element the card is positioned relative to. Default: the row the card is shown for. */
+  anchor?: HTMLElement | null;
   /** The parent list's own popup element, used to exclude it from
    * `isEventInsideInteractiveLayer` checks so the card doesn't eat the list's
-   * own dismissal events. */
+   * own dismissal events. A card that has one stays mounted, hidden, while that popup is up: inserting and removing
+   * it beside the popup flips the popup's `:last-child`, and the browser restyles the whole list for it. */
   ownPopup?: HTMLElement | null;
   controller: HoverCardController;
-  children: React.ReactNode;
+  /** A function reads the card's state here, so a row change re-renders only the card. Nothing to show: no card. */
+  children: React.ReactNode | ((state: HoverCardState) => React.ReactNode);
   side?: 'top' | 'bottom' | 'left' | 'right';
   align?: 'start' | 'center' | 'end';
   collisionAvoidance?: React.ComponentProps<typeof Popover.Content>['collisionAvoidance'];
@@ -311,7 +347,7 @@ export interface HoverCardProps {
  * timing while the pointer is on the card.
  */
 export function HoverCard({
-  anchor,
+  anchor: anchorProp,
   ownPopup,
   controller,
   children,
@@ -323,7 +359,10 @@ export function HoverCard({
   id,
   initialFocus = false,
 }: HoverCardProps) {
-  const { open, popupHoverProps, handleOpenChange, closeForScroll } = controller;
+  const { popupHoverProps, handleOpenChange, closeForScroll } = controller;
+  const state = useHoverCardState(controller);
+  const { open } = state;
+  const anchor = anchorProp === undefined ? state.anchor : anchorProp;
 
   // A scroll that moves the anchor row would drag the card along with it, even past the list's edge.
   // Close instead; the row under the pointer opens its own card once the scroll ends.
@@ -348,7 +387,8 @@ export function HoverCard({
     [ownPopup, handleOpenChange]
   );
 
-  if (!anchor) return null;
+  const content = typeof children === 'function' ? children(state) : children;
+  if (!anchor || content == null || content === false) return null;
 
   return (
     <Popover.Root open={open} onOpenChange={onOpenChange}>
@@ -357,16 +397,18 @@ export function HoverCard({
         id={id}
         ref={controller.popupRef}
         initialFocus={initialFocus}
+        finalFocus={() => returnFocusFromCard(anchor.ownerDocument)}
         anchor={anchor}
         side={side}
         align={align}
         collisionAvoidance={collisionAvoidance}
+        keepMounted={ownPopup != null}
         sideOffset={sideOffset}
         className={className ?? hoverCardDefault}
         onMouseEnter={popupHoverProps.onMouseEnter}
         onMouseLeave={popupHoverProps.onMouseLeave}
       >
-        {children}
+        {content}
       </Popover.Content>
     </Popover.Root>
   );

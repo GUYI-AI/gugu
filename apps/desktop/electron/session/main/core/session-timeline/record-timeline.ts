@@ -6,8 +6,11 @@ import {
   type SessionRecordLocator,
   type SessionTimeline,
 } from '@gugu/session-core/session-record';
+import { events } from '@main/lib/events';
 import { log } from '@main/lib/logger';
+import { sessionFoldHeapFreedChannel } from '@shared/core/sessions/sessionEvents';
 import { timelineArchiveFile } from './archive-store';
+import { FoldHeapShortError } from './fold-admission';
 import { createFoldClient, type FoldClient } from './fold-client';
 import { readSessionRow } from './session-rows';
 import { countTurnHandover } from './turn-handovers';
@@ -86,13 +89,16 @@ const defaultTimelineFactory: SessionTimelineFactory = async ({ locator, journal
 
 let foldClient: FoldClient | null = null;
 
-/** The record folded on the fold thread (`fold.ts`); if that thread fails, the timeline folds the record here. */
+/**
+ * The record folded on the fold thread (`fold.ts`); if that thread fails, the timeline folds the record here. A fold
+ * refused for heap (fold-admission.ts) fails the open instead: folding here needs the same heap and aborts the app.
+ */
 async function foldedArchive(input: { locator: SessionRecordLocator; sessionId: string; parentLineage?: readonly RecordLineageNode[]; answerableQuestions?: boolean }) {
   const checkpoint = timelineArchiveFile(input.sessionId);
   if (!checkpoint) return null;
   try {
     return await (foldClient ??= createFoldClient((message, detail) => log.warn(message, detail),
-      (message, detail) => log.info(message, detail))).fold({
+      (message, detail) => log.info(message, detail), () => events.emit(sessionFoldHeapFreedChannel, {}))).fold({
       locator: input.locator,
       sessionId: input.sessionId,
       checkpoint,
@@ -100,6 +106,7 @@ async function foldedArchive(input: { locator: SessionRecordLocator; sessionId: 
       ...(input.answerableQuestions ? { answerableQuestions: true } : {}),
     });
   } catch (error) {
+    if (error instanceof FoldHeapShortError) throw error;
     log.warn('sessionTimeline: fold thread failed; folding on the main thread', { sessionId: input.sessionId, error: String(error) });
     return null;
   }

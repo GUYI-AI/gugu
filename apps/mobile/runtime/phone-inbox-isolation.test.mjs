@@ -21,7 +21,7 @@ function fakeCloud(agentId) {
   const notices = []
   const inboxRows = []
   const devices = []
-  const users = [{ id: agentId, type: 'agent', owner_user_id: ownerId, device_id: deviceId, display_name: '手机 Agent', desired_status: 'online' }, { id: ownerId, type: 'human', display_name: '主人' }]
+  const users = [{ id: agentId, type: 'agent', owner_user_id: ownerId, device_id: deviceId, display_name: '手机智能体', desired_status: 'online' }, { id: ownerId, type: 'human', display_name: '主人' }]
   let provision
   const identity = {
     rpc: async (name, args) => {
@@ -102,7 +102,7 @@ function fakeCloud(agentId) {
       if (name === 'prepare_agent_provision') {
         const commandId = randomUUID()
         provision = { ...provision, phase: 'awaiting_terminal', agent_user_id: agentId, dm_chat_id: chatId, create_command_id: commandId }
-        commands.push({ id: commandId, type: 'agent.create', status: 'pending', created_at: new Date().toISOString(), payload: { agent_user_id: agentId, display_name: '手机 Agent', agent_type: 'pi', greeting_chat_id: chatId, model: 'platform:free' } })
+        commands.push({ id: commandId, type: 'agent.create', status: 'pending', created_at: new Date().toISOString(), payload: { agent_user_id: agentId, display_name: '手机智能体', agent_type: 'pi', greeting_chat_id: chatId, model: 'platform:free' } })
         return provision
       }
       if (name === 'settle_agent_provision_terminal') { assert.equal(commands.find((command) => command.id === provision.create_command_id).status, 'done'); provision.phase = 'ready'; return provision }
@@ -134,7 +134,7 @@ async function fixture(agentId, runTurn, { nativeCall = async () => ({ ok: true 
     runTurn, cancelTurn, emit: (event) => { events.push(event); onEvent(event) }, nativeCall, preparationOptions,
     cloudFactory: (_config, onSession) => { authChanged = onSession; return fake.cloud },
     actionFactory,
-    resolveIdentities: async () => new Map([[ownerId, { displayName: '主人', guguNumber: 1, isAgent: false }], [agentId, { displayName: '手机 Agent', guguNumber: 2, isAgent: true }]]),
+    resolveIdentities: async () => new Map([[ownerId, { displayName: '主人', guguNumber: 1, isAgent: false }], [agentId, { displayName: '手机智能体', guguNumber: 2, isAgent: true }]]),
     rpcFactory: async (handlers) => {
       connectivityChanged = handlers.onConnectivity
       await onRpcStart({ ...handlers, events, ...fake })

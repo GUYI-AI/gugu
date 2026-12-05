@@ -102,6 +102,8 @@ type InlineSignIn = {
   mode: 'code' | 'device' | 'callback';
   queue: RefObject<Promise<void>>;
   prepare: () => Promise<PreparedSignIn>;
+  /** Back to choosing the account: this attempt ends as the sign-in unmounts. */
+  onBack: () => void;
   onCancel: () => void;
   onRetry: () => void;
 };
@@ -444,7 +446,7 @@ export function LinkSignIn({
   );
   if (inline) {
     return <SubscriptionAuthPanel phase={signInPhase()} link={link} userCode={login?.userCode}
-      codeEntry={signInCode()} mode={inline.mode} onClose={onClose} onCancel={inline.onCancel} onRetry={inline.onRetry} />;
+      codeEntry={signInCode()} mode={inline.mode} onClose={onClose} onBack={inline.onBack} onCancel={inline.onCancel} onRetry={inline.onRetry} />;
   }
   return (
     <>

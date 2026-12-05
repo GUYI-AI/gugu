@@ -6,7 +6,7 @@ import { sessionStreamKey, sessionStreams, type SessionStreamState } from '@/com
 import { followSessionStream, type TimelineStreamClient } from '@/components/session-watch/use-timeline-session';
 import { sessionpageSessionTimelineChannel } from '@shared/core/session-timeline/sessionTimelineEvents';
 import { onMachineEvent, rpcOn } from '@renderer/lib/ipc';
-import { machineLinkState, subscribeMachineLink } from '@renderer/lib/machine-clients';
+import { machineLinkState, onMachineReconnected, subscribeMachineLink } from '@renderer/lib/machine-clients';
 import { value, type TimelineFeed } from './acp-timeline-feed';
 
 const OLDER_PAGE = 100;
@@ -28,12 +28,24 @@ function machineTimeline(machine: string) {
     subscribeSessionEvents: (_device, id, receive) => onMachineEvent<SessionpageSessionEvent>(machine,
       { name: `${sessionpageSessionTimelineChannel.name}.${id}` }, (event) => receive(event.result)),
     // Open again = that machine dropped this window's subscriptions with the old line: the stream subscribes again.
+    // A handoff (the tunnel coming up after the cloud) replaces the window too, though the line never reads as down:
+    // the new window is a reconnect (`onMachineReconnected`), ❌ only a change of `machineLinkState`.
     onLinkChange: (_device, changed) => {
       let open = machineLinkState(machine) === 'open';
-      return subscribeMachineLink(machine, () => {
+      const stopLost = subscribeMachineLink(machine, () => {
         const now = machineLinkState(machine) === 'open';
-        if (now !== open) changed((open = now));
+        if (now === open) return;
+        open = now;
+        if (!now) changed(false);
       });
+      const stopBack = onMachineReconnected(machine, () => {
+        open = true;
+        changed(true);
+      });
+      return () => {
+        stopLost();
+        stopBack();
+      };
     },
   };
   return {

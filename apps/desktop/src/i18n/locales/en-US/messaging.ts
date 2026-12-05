@@ -619,6 +619,7 @@ export default {
       "remove": "Remove from this group",
       "more": "Folder actions for {{name}}",
       "none": "No folders added",
+      "privateNames": "{{first}} and {{count}} in all",
       "empty": "No folders added yet",
       "emptyHint": "Add folders to choose from when creating Agents in this group.",
       "readFailed": "Could not load folders",
@@ -744,7 +745,7 @@ export default {
     "renameHintTopic": "Rename topic",
     "renamePlaceholderTopic": "Topic name",
     "webhooks": {
-      "dmIntro": "External systems can send messages to your private chat with {{name}}. Share each address only with the system that needs it.",
+      "dmIntro": "A system with the address can post to this private chat. Treat the address like a password: give it only to the systems that need it.",
       "dmEmpty": "Add a webhook to receive notifications from CI, deployments or monitoring.",
       "destination": "Destination",
       "dmDestination": "Messages go to your private chat with {{name}} and wake this agent.",

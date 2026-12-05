@@ -82,7 +82,7 @@ public class GuguAgentHostService extends Service {
             JSObject config = GuguAgentHostStore.read(this, owner);
             if (config == null) throw new IllegalStateException("手机宿主尚未配置");
             HostRun running = current;
-            if (running == null || !running.owner.equals(owner) || !running.alive()) foreground("手机 Agent 正在连接", "点此查看这台手机上的 Agent");
+            if (running == null || !running.owner.equals(owner) || !running.alive()) foreground("手机智能体正在连接", "点此查看这台手机上的智能体");
             HostRun previous = null;
             HostRun configured;
             boolean launch;
@@ -135,7 +135,7 @@ public class GuguAgentHostService extends Service {
                     saved = file.exists() ? new JSObject(new String(Files.readAllBytes(file.toPath()), StandardCharsets.UTF_8))
                         : new JSObject().put("ownerId", owner).put("status", "stopped").put("sessions", new JSONArray());
                 } catch (JSONException error) {
-                    throw new IllegalStateException("手机宿主状态文件损坏，请在「这台手机」中重新启动手机 Agent", error);
+                    throw new IllegalStateException("手机宿主状态文件损坏，请在「这台手机」中重新启动手机智能体", error);
                 }
             }
             JSObject out = new JSObject(saved.toString());
@@ -683,12 +683,12 @@ public class GuguAgentHostService extends Service {
         String signature = title + "\n" + text + "\n" + identity + ":" + (cancel != null);
         if (signature.equals(notificationSignature)) return;
         NotificationManager manager = getSystemService(NotificationManager.class);
-        manager.createNotificationChannel(new NotificationChannel("phone-agent-host", "手机 Agent 宿主", NotificationManager.IMPORTANCE_LOW));
+        manager.createNotificationChannel(new NotificationChannel("phone-agent-host", "手机智能体宿主", NotificationManager.IMPORTANCE_LOW));
         PendingIntent open = PendingIntent.getActivity(this, 7562, new Intent(this, MainActivity.class), PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
         Notification.Builder builder = new Notification.Builder(this, "phone-agent-host").setSmallIcon(android.R.drawable.ic_dialog_info)
             .setContentTitle(title).setContentText(text).setContentIntent(open).setOngoing(true).setOnlyAlertOnce(true)
             .setVisibility(Notification.VISIBILITY_PRIVATE).setShowWhen(false);
-        if (cancel != null) builder.addAction(new Notification.Action.Builder(android.R.drawable.ic_media_pause, "停止当前 Agent", cancel).build());
+        if (cancel != null) builder.addAction(new Notification.Action.Builder(android.R.drawable.ic_media_pause, "停止当前智能体", cancel).build());
         startForeground(7562, builder.build());
         notificationSignature = signature;
     }

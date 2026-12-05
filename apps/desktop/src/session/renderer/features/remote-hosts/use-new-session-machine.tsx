@@ -20,7 +20,7 @@ export function useNewSessionMachine(initialDeviceId?: string | null): {
   machineContext: MachineCreateContext | null;
   devicePicker: ReactElement;
 } {
-  const { translate } = useSessionMessages();
+  const { translate, locale } = useSessionMessages();
   useEffect(() => remoteHostsStore.start(), []);
   const [remote, setRemote] = useState<NewSessionMachineTarget | null>(() => {
     const pending = remoteHostsStore.takeNewSessionTarget();
@@ -35,10 +35,10 @@ export function useNewSessionMachine(initialDeviceId?: string | null): {
     const target = remoteHostsStore.takeNewSessionTarget();
     if (target) setRemote(target);
   }, [pendingTarget]);
-  // 顺序(本机 → 在线 → 离线)由选择器自己排(orderMachines),各入口同一份。
+  // 顺序(本机 → 其余按名字)由选择器自己排(orderMachines),各入口同一份。
   const devices: MachineChoice[] = [
     localMachineChoice(LOCAL_DEVICE, translate('session.deviceLocal')),
-    ...remoteHostsStore.pickableMachineIds().map(id => remoteChoice(id, translate)),
+    ...remoteHostsStore.pickableMachineIds(locale).map(id => remoteChoice(id, translate)),
   ];
   const devicePicker = (
     <MachinePicker

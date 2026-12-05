@@ -145,7 +145,7 @@ describe('Agent card in a chat (gugu-dev#181)', () => {
       id: 'card-1', is_mine: true, content_type: 'card', content: serializeComposerCard(CARD), created_at: '2026-10-22T15:26:00.000Z',
     })))
     const card = harness.container.querySelector('[data-testid="composer-card"]')!
-    expect(card.textContent).toContain('新建 Agent')
+    expect(card.textContent).toContain('新建智能体')
     expect(card.textContent).toMatch(/\d{1,2}:\d{2}/)
     expect(card.textContent).toContain('Codex 1')
     expect(card.querySelector('[data-agent-harness]'), 'the card head is the agent engine mark').not.toBeNull()
@@ -197,9 +197,9 @@ describe('Agent card in a chat (gugu-dev#181)', () => {
     }), true))
     await act(async () => { harness.container.querySelector<HTMLButtonElement>('.gg-chat-reply-jump')!.click() })
     const quote = document.querySelector('.gg-chat-reply-preview > [title="跳到被引用的消息"]')!
-    expect(quote.textContent).toContain('新建 Agent')
+    expect(quote.textContent).toContain('新建智能体')
     expect(quote.textContent).toContain('用一句话介绍你自己')
-    expect(quote.textContent).not.toContain('新建 Agent：')
+    expect(quote.textContent).not.toContain('新建智能体：')
   })
 })
 
@@ -277,7 +277,7 @@ describe('Agent card resource access', () => {
     ]) })
     const card = harness.container.querySelector<HTMLElement>('[data-testid="composer-card"]')!
     expect(card.tagName).toBe('DIV')
-    expect(card.textContent).toContain('无法查看 Colleague 的 Agent')
+    expect(card.textContent).toContain('无法查看 Colleague 的智能体')
     expect(card.textContent).toContain('brief.pdf')
     expect(card.textContent).toContain('notes.txt')
     expect(card.querySelector('a')).toBeNull()
@@ -296,7 +296,7 @@ describe('Agent card resource access', () => {
     }))
     const card = harness.container.querySelector<HTMLElement>('[data-testid="composer-card"]')!
     expect(card.tagName).toBe(openable ? 'BUTTON' : 'DIV')
-    if (!openable) expect(card.textContent).toContain('无法查看 Original owner 的 Agent')
+    if (!openable) expect(card.textContent).toContain('无法查看 Original owner 的智能体')
   })
 
   // #446:手机上任务那枚页签 = 开在卡上的话题,点卡就切过去;谁的卡都一样,❌ 去开会话页。

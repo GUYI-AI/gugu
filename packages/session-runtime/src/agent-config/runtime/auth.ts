@@ -557,6 +557,9 @@ export class AgentAuthManager {
     const { providerId, program, generation, connectionId } = context;
     const key = authKey(providerId, program, connectionId);
     if (!this.isCurrentLogin(key, generation)) return;
+    if (outcome.kind === 'failed') {
+      this.deps.logger.warn('AgentAuthManager: ACP sign-in failed', { providerId, program, connectionId, message: outcome.message });
+    }
     this.publish(
       providerId,
       program,
@@ -581,6 +584,12 @@ export class AgentAuthManager {
     const { providerId, program, generation, connectionId } = context;
     const key = authKey(providerId, program, connectionId);
     if (!this.isCurrentLogin(key, generation)) return;
+    // The harness's own words are the only record of why a sign-in did not finish.
+    if (info.exitCode !== 0 || info.signal) {
+      this.deps.logger.warn('AgentAuthManager: sign-in command did not finish', {
+        providerId, program, connectionId, exitCode: info.exitCode, signal: info.signal, tail: info.tail,
+      });
+    }
     this.publishLoginExit(context, info);
     await this.releaseLogin(key, generation);
     if (this.scope.disposed) return;
@@ -595,7 +604,15 @@ export class AgentAuthManager {
     ) {
       this.deps.logger.info('AgentAuthManager: signed in again, expiry cleared', { providerId });
     }
-    await this.probeStatus({ providerId, program, connectionId, runContext: context.runContext }).catch(
+    await this.probeStatus({ providerId, program, connectionId, runContext: context.runContext }).then(
+      (status) => {
+        // A clean exit that left no sign-in where this account reads it: the credential went somewhere else.
+        if (info.exitCode === 0 && status.kind !== 'authenticated') {
+          this.deps.logger.warn('AgentAuthManager: sign-in command finished but the account is not signed in', {
+            providerId, program, connectionId, status: status.kind, tail: info.tail,
+          });
+        }
+      },
       (error: unknown) => {
         this.deps.logger.warn('AgentAuthManager: failed to refresh auth after login exit', {
           providerId,

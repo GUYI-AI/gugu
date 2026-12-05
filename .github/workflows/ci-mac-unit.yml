@@ -1,0 +1,162 @@
+# Reusable only. The macOS runner group admits this workflow by its exact reviewed revision.
+name: Reusable macOS unit tests
+on:
+  workflow_call:
+    inputs:
+      policy-required:
+        description: Whether the caller selected macOS source checks.
+        required: true
+        type: string
+      unit-workflow-sha:
+        description: Exact reusable workflow revision for the spec inventory.
+        required: true
+        type: string
+      tests-required:
+        description: Original changes decision; never grants runner access.
+        required: true
+        type: string
+permissions:
+  contents: read
+env:
+  CI: true
+  GUGU_SUPABASE_URL: http://127.0.0.1:54321
+  VITE_SUPABASE_URL: http://127.0.0.1:54321
+  GUGU_SUPABASE_ANON_KEY: community-build-placeholder
+  VITE_SUPABASE_ANON_KEY: community-build-placeholder
+  LANG: en_US.UTF-8
+  LC_ALL: en_US.UTF-8
+  TZ: UTC
+jobs:
+  route:
+    if: ${{ inputs.policy-required == 'true' }}
+    name: Route
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Verify the original event
+        shell: bash
+        env:
+          CALLER_EVENT_NAME: ${{ github.event_name }}
+          CALLER_REPOSITORY: ${{ github.repository }}
+          CALLER_REPOSITORY_ID: ${{ github.repository_id }}
+          CALLER_REF: ${{ github.ref }}
+          CALLER_WORKFLOW_REF: ${{ github.workflow_ref }}
+        run: |-
+          node <<'NODE'
+          const fs = require('node:fs');
+          const event = JSON.parse(fs.readFileSync(process.env.GITHUB_EVENT_PATH, 'utf8'));
+          const canonical = 'GUYI-AI/gugu';
+          const canonicalId = 1428236928;
+          const pr = event.pull_request;
+          const number = pr?.number;
+          const mergeRef = 'refs/pull/' + number + '/merge';
+          const sameRepository = repo => repo?.full_name === canonical && repo?.id === canonicalId && repo?.fork === false;
+          const trusted = process.env.CALLER_EVENT_NAME === 'pull_request'
+            && process.env.CALLER_REPOSITORY === canonical
+            && process.env.CALLER_REPOSITORY_ID === String(canonicalId)
+            && ['opened', 'reopened', 'synchronize', 'ready_for_review'].includes(event.action)
+            && Number.isSafeInteger(number) && number > 0 && event.number === number
+            && sameRepository(event.repository)
+            && sameRepository(pr?.head?.repo) && sameRepository(pr?.base?.repo)
+            && typeof pr?.head?.ref === 'string' && pr.head.ref.length > 0
+            && ['dev', 'main'].includes(pr?.base?.ref)
+            && process.env.CALLER_REF === mergeRef
+            && process.env.CALLER_WORKFLOW_REF === canonical + '/.github/workflows/ci.yml@' + mergeRef;
+          if (!trusted) throw new Error('macOS unit checks require a canonical same-repository pull request');
+          NODE
+  unit:
+    if: ${{ inputs.tests-required == 'true' }}
+    name: Unit tests
+    needs: route
+    runs-on: [self-hosted, macOS, ARM64, gugu-ci]
+    timeout-minutes: 25
+    env:
+      GUGU_VITEST_MODULE_CACHE: '1'
+      GUGU_CI_WORKER_BUDGET: '16'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # setup-community clears stale source while keeping local dependency caches.
+          clean: ${{ runner.environment != 'self-hosted' }}
+          persist-credentials: false
+      - name: Bind isolated application paths
+        shell: bash
+        run: |
+          profile="$RUNNER_TEMP/gugu-unit-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          mkdir -p "$profile/home" "$profile/user-data"
+          chmod 700 "$profile" "$profile/home" "$profile/user-data"
+          printf '%s\n' "GUGU_HOME=$profile/home" "GUGU_USER_DATA_DIR=$profile/user-data" >> "$GITHUB_ENV"
+      - uses: ./.github/actions/setup-community
+      # The tests read the job's own empty home, not the runner account's real Codex and agent configuration.
+      # Set after setup-community, which keeps the runner's warm caches; the tests are the job's last step.
+      # The temporary folder is a short real path: macOS's default /var/folders is a link to /private/var/folders,
+      # the tests compare the paths they create with the paths they read back, and the Unix sockets they open
+      # there must fit macOS's 104-byte limit, which the runner's own temporary folder leaves no room for.
+      - name: Give the tests the job's own home and temporary folder
+        shell: bash
+        run: |
+          tmp="$(mktemp -d /private/tmp/gugu-unit-XXXXXX)"
+          printf '%s\n' "HOME=$GUGU_HOME" "TMPDIR=$tmp/" >> "$GITHUB_ENV"
+      - name: Run all unit tests
+        shell: bash
+        run: pnpm exec vitest run --project gugu --project session-packages --project session-main --project session-chat-ui
+  policy:
+    if: ${{ inputs.policy-required == 'true' }}
+    name: Source checks
+    needs: route
+    runs-on: [self-hosted, macOS, ARM64, gugu-ci]
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+          # setup-community clears stale source while keeping local dependency caches.
+          clean: ${{ runner.environment != 'self-hosted' }}
+          persist-credentials: false
+      - uses: ./.github/actions/setup-community
+      - name: Check permanent removal call sites
+        # Runners come with different CPU models; print it so a slow run can be matched to its machine.
+        # lscpu answers on Linux and sysctl on macOS; the step is shared verbatim with ci-mac-unit.yml.
+        run: |
+          echo "CPU: $(lscpu 2>/dev/null | sed -n 's/^Model name: *//p')$(sysctl -n machdep.cpu.brand_string 2>/dev/null) x $(getconf _NPROCESSORS_ONLN)"
+          node scripts/checks/check-permanent-removal.mts
+      - name: Check frozen source file growth
+        # Counted in statements and JSX elements against scripts/checks/frozen-file-statements-baseline.json,
+        # so squeezing lines cannot hide growth and splitting a line for readability is not growth. On a pull
+        # request the baseline is also compared with the one on the base this merge commit was built on (its
+        # first parent), so a PR cannot raise its own limit.
+        run: |
+          args=()
+          if [ "${{ github.event_name }}" = pull_request ]; then
+            git fetch --no-tags --depth=2 origin "$GITHUB_SHA"
+            if git show "HEAD^1:scripts/checks/frozen-file-statements-baseline.json" > "$RUNNER_TEMP/frozen-base.json" 2>/dev/null; then
+              args=(--base-baseline "$RUNNER_TEMP/frozen-base.json")
+            fi
+          fi
+          node scripts/checks/frozen-file-statements.mts "${args[@]}"
+      - run: node scripts/checks/ui-state-debt-check.mjs --root apps/desktop/src
+      - run: pnpm typecheck
+      # The phone agents bundle shared packages: iOS for JavaScriptCore (platform browser, no Node built-ins), Android for
+      # the phone's Node. Their Xcode and Gradle builds do not run on every change, so a shared-package import that breaks
+      # a phone bundle was caught by nothing (40e10ff broke the iOS bundle for a week). esbuild only, seconds.
+      - name: Bundle the phone agent runtimes
+        run: |
+          node scripts/build/build-ios-agent.mjs
+          node scripts/build/build-mobile-agent.mjs
+      - run: pnpm lint:source
+        env:
+          GUGU_ESLINT_BASE_REF: ${{ github.event_name == 'pull_request' && 'HEAD^1' || '' }}
+      - name: Verify e2e and integration spec execution coverage
+        env:
+          UNIT_WORKFLOW_SHA: ${{ inputs.unit-workflow-sha }}
+        run: |
+          # Read exact callee objects without moving the original PR base.
+          git fetch --no-tags --no-write-fetch-head --depth=1 origin 5aa32f9132b75f7631a863b3ebcf743f49890433
+          [[ "$UNIT_WORKFLOW_SHA" =~ ^[0-9a-f]{40}$ ]]
+          git fetch --no-tags --no-write-fetch-head --depth=1 origin "$UNIT_WORKFLOW_SHA"
+          args=()
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            # The frozen source check already fetched the merge commit's first parent.
+            args+=(--base HEAD^1 --head HEAD --base-ref "${{ github.base_ref }}" --event-action "${{ github.event.action }}")
+          fi
+          node scripts/ci/ci-spec-coverage.mts "${args[@]}"
