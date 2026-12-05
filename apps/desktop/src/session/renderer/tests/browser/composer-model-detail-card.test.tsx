@@ -123,10 +123,13 @@ describe('模型面板:单行清单 · 悬浮详情卡 · 底部去路', () => {
   })
 
   it('ends the flat list with a divider and the custom-model action', () => {
-    expect(panel()!.querySelector('[data-testid="composer-model-search"]')).toBeNull()
     expect(panel()!.querySelector('[data-testid^="composer-model-provider-"]')).toBeNull()
     expect(panel()!.querySelector('[data-testid="composer-model-upgrade"]')).toBeNull()
     const scroller = scrollArea()
+    // The search sits above the list and stays put while the list scrolls (gugu-dev#2311).
+    const search = panel()!.querySelector('[data-testid="composer-model-search"]')
+    expect(search).not.toBeNull()
+    expect(scroller.contains(search)).toBe(false)
     const manage = panel()!.querySelector<HTMLElement>('[data-testid="composer-model-manage"]')!
     expect(scroller.contains(manage)).toBe(true)
     const rows = [...scroller.querySelectorAll<HTMLElement>('[role="option"], button')]
