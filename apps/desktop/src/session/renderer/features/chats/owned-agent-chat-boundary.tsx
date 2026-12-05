@@ -3,7 +3,7 @@ import { readableTopic } from '@/lib/readableTopic';
 import { useReplica, valueOf } from '@/lib/replica';
 import { useChatSummaries } from '@/lib/chatSummariesBridge';
 import { useAvatarIdentity } from '@/lib/avatarIdentity';
-import { isOwnedAgentPeer, openOwnedAgentEntry, useOwnedAgentEntries } from '@/lib/ownedAgentConversation';
+import { agentConversationOf, openOwnedAgentEntry, useOwnedAgentEntries } from '@/lib/ownedAgentConversation';
 import { screenLayout } from '@renderer/app/screen-layout';
 
 /**
@@ -17,7 +17,7 @@ export function OwnedAgentChatBoundary({ chatId, children }: { chatId: string; c
   const topic = useReplica(readableTopic, chat ? null : [chatId]);
   const privateChat = chat?.kind === 'dm';
   useAvatarIdentity(privateChat ? chat.peerUserId ?? '' : '');
-  const owned = privateChat && isOwnedAgentPeer(chat.peerUserId);
+  const owned = agentConversationOf(chat) !== null;
   useEffect(() => { if (owned && openOwnedAgentEntry(chatId)) screenLayout.forgetContent({ kind: 'chat', chatId }); }, [chatId, owned]);
   if ((!chat && !valueOf(topic)) || (privateChat && !ready) || owned) return null;
   return children;

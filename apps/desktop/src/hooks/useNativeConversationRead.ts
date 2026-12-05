@@ -1,4 +1,4 @@
-import { useChatSummariesSelect } from '@/lib/chatSummariesBridge'
+import { agentChatIn, useChatSummariesSelect } from '@/lib/chatSummariesBridge'
 import type { TranscriptTurn } from '@gugu/session-core/acp/client'
 import { dmMessageIdsByItem } from '@/components/chat/agent-dm-read'
 import { publishNativeConversationVisibility } from '@/lib/nativeConversationVisibility'
@@ -24,8 +24,8 @@ export function useNativeConversationRead(deviceId: string | null, sessionId: st
   const peerUserId = summary?.agent?.userId
   const imFirst = useChatSummariesSelect((chats) => {
     if (!peerUserId) return undefined
-    for (const chat of chats.values()) if (chat.peerUserId === peerUserId) return chat.firstUnread?.message_id ?? null
-    return undefined
+    const chat = agentChatIn(chats, peerUserId)
+    return chat ? chat.summary.firstUnread?.message_id ?? null : undefined
   })
   const initial = { shown, sessionId, deviceId, view: null as ChatView | null, visible: new Set<NativeItemId>(), entering: true, atTail: false }
   const current = useRef(initial)

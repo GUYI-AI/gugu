@@ -29,6 +29,26 @@ export function openOwnedAgentResource(chatId: string): Promise<boolean> {
 /** False: not an agent of this person's. */
 export function openOwnedAgentFile(agentId: string, sourceChatId: string | undefined, file: SenderFile): boolean { return entry()?.open(undefined, agentId, undefined, sourceChatId, undefined, undefined, file) ?? false }
 export function isOwnedAgentPeer(peerId: string | null | undefined): boolean { return Boolean(peerId && entry()?.owns(peerId)) }
+/** A conversation as either side holds it: the shell's chat row, or the session page's summary of it. */
+type ChatRef = { readonly kind: string | null; readonly peer_user_id?: string | null } | { readonly kind: string | null; readonly peerUserId?: string | null }
+/**
+ * The one rule: a DM whose peer is an agent of mine is that agent's conversation (its task), not an IM chat. Returns the
+ * agent, or null for an IM conversation. The sidebar, every open, a block restored after a restart, unread and "my agent's
+ * chat" all ask here. Nothing stores the answer: it changes while the chat row does not (the entry installs, the peer's
+ * identity or contact arrives, the retired assistant is read).
+ */
+export function agentConversationOf(chat: ChatRef | null | undefined): string | null {
+  const peer = chat?.kind === 'dm' ? peerOf(chat) : null
+  return peer && isOwnedAgentPeer(peer) ? peer : null
+}
+/**
+ * The same rule read the other way: whether this chat is the conversation of `agentId`. `agentId` comes from what is
+ * already mine (a pin, my session's agent), so ownership is not asked again: the answer does not wait for the entry.
+ */
+export function isConversationOf(chat: ChatRef | null | undefined, agentId: string): boolean {
+  return chat?.kind === 'dm' && peerOf(chat) === agentId
+}
+function peerOf(chat: ChatRef): string | null | undefined { return 'peerUserId' in chat ? chat.peerUserId : chat.peer_user_id }
 export function useOwnedAgentEntries(): boolean {
   return Boolean(useSyncExternalStore(listener => { window.addEventListener(CHANGED, listener); return () => window.removeEventListener(CHANGED, listener) }, entry, () => undefined))
 }
