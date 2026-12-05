@@ -15,14 +15,15 @@ import { until } from '../../../../../../../tests/support/awaitCondition';
 import '@renderer/index.css';
 
 const mocks = vi.hoisted(() => ({ create: vi.fn(), place: vi.fn(), send: vi.fn(), navigate: vi.fn(), warn: vi.fn(), error: vi.fn() }));
-vi.mock('@renderer/features/sessions/stores/session-selectors', () => ({
+vi.mock('@renderer/features/sessions/stores/session-selectors', async original => ({
+  ...(await original<object>()),
   getSessionManagerStore: () => ({ createSession: mocks.create }), getSessionPageStore: () => ({ workspaceId: 'workspace' }), asProvisioned: (value: unknown) => value, sessionViewKind: () => 'ready',
 }));
 vi.mock('@renderer/lib/ipc', async original => ({ ...(await original<object>()), rpc: { sessions: { sendMessage: mocks.send } }, rpcOn: () => ({}) }));
 vi.mock('@renderer/lib/shell-port', async original => ({ ...(await original<object>()), shellPort: () => ({ ensureAgentAddress: async () => ({ chatId: 'agent-dm' }) }) }));
 vi.mock('@/lib/sessionPublication', async original => ({ ...(await original<object>()), getRendererSession: () => ({ user: { id: 'owner' } }) }));
-vi.mock('@renderer/utils/logger', () => ({ log: { warn: mocks.warn, error: mocks.error } }));
-vi.mock('@renderer/lib/hooks/use-toast', () => ({ toast: vi.fn() }));
+vi.mock('@renderer/utils/logger', async original => ({ ...(await original<object>()), log: { warn: mocks.warn, error: mocks.error, info: () => {}, debug: () => {} } }));
+vi.mock('@renderer/lib/hooks/use-toast', async original => ({ ...(await original<object>()), toast: vi.fn() }));
 
 const ref = { itemId: '5b0f4a8e-2c1d-4e6f-9a3b-7c8d9e0f1a2b', name: 'brief.txt' };
 const creation = { isValid: true, linkedType: null, linkedIssue: null, sessionName: { effectiveSessionName: 'task' }, workspaceConfig: { resolvedConfig: { version: '2' } } } as unknown as CreateSessionState;
