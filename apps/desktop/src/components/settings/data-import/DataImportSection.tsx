@@ -17,7 +17,7 @@ import { importDeviceChoices } from '@renderer/features/session-import/import-de
 import { FoldingRow, ImportSourceIcon, LocalImportSources, RemoteImportSources, type ModelImports } from './ImportSourceRows'
 import { importedSourceHistory, importSourceCounts } from './import-replicas'
 import { importJobs, type ImportedEntry } from './import-queue'
-import { importProviders, registerExtraImportProviders, type ImportProvider } from './import-providers'
+import { importProviders, locateImportProvider, registerExtraImportProviders, type ImportProvider } from './import-providers'
 import { ImportSyncSettings } from './ImportSyncSettings'
 import { SettingsGroup, SettingsPage, SettingsRow } from '../SettingsPrimitives'
 import type { EnvironmentImportCategory } from '@shared/core/session-import/environment-import'
@@ -145,7 +145,7 @@ export const DataImportSection = observer(function DataImportSection({
         ))}
         {local && user && (categoryHistory.state !== 'value' || categoryHistory.items.length > 0) && <SettingsGroup title={t('settings.dataImport.categoryResults')}>
           {categoryHistory.state !== 'value' && <SettingsRow title={t('settings.dataImport.reading')} control={<LoadingIndicator size="inline" />} />}
-          {categoryHistory.items.map(group => <CategoryResult key={`${group.providerId}:${group.finishedAt}`} items={group.items} />)}
+          {categoryHistory.items.map(group => <CategoryResult key={`${group.providerId}:${group.finishedAt}`} source={locateImportProvider(group.providerId)} items={group.items} />)}
         </SettingsGroup>}
         {history.length > 0 && (
           <SettingsGroup title={t('settings.dataImport.history')}>
@@ -159,10 +159,13 @@ export const DataImportSection = observer(function DataImportSection({
 
 type CategoryItems = readonly { id: string; title: string; category: EnvironmentImportCategory; status?: string; reason?: string }[]
 
-function CategoryResult({ items }: { items: CategoryItems }) {
+/** One category's latest result, named by its app too: two apps can each have the same category. */
+function CategoryResult({ items, source }: { items: CategoryItems; source: ImportProvider | undefined }) {
   const { t } = useTranslation('main')
   const [open, setOpen] = useState(false)
-  const label = items[0] ? t(categoryLabelKey(items[0].category)) : ''
+  const category = items[0] ? t(categoryLabelKey(items[0].category)) : ''
+  const app = source?.sourceLabel ?? source?.label
+  const label = app ? `${app} · ${category}` : category
   const failed = items.filter(item => item.status && !['imported', 'existing'].includes(item.status)).length
   return (
     <FoldingRow label={label} open={open} onToggle={() => setOpen(!open)} title={label}
