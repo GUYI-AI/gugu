@@ -238,7 +238,8 @@ describe('documentation/mobile filtering with immutable Mac calls', () => {
     expect(share.if).toBe("runner.environment == 'self-hosted'")
     // The share is the running jobs on the machine at start, counted from their worker processes, never a fixed number.
     expect(share.run).toContain("pgrep -f 'Runner.Worker'")
-    expect(share.run).toContain('GUGU_CI_SLOT_COUNT=$busy')
+    expect(share.run).toContain('slots=$(( (2 * busy + 2) / 3 ))')
+    expect(share.run).toContain('GUGU_CI_SLOT_COUNT=$slots')
     for (const [file, job] of [['ci-mac-unit.yml', 'unit'], ['ci-mac-session.yml', 'session']] as const) {
       const steps: Array<{ uses?: string; run?: string }> = YAML.parse(readFileSync(`.github/workflows/${file}`, 'utf8')).jobs[job].steps
       const shared = steps.findIndex(step => step.uses === './.github/actions/share-mac1-ci-cores')
