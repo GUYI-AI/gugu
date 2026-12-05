@@ -7,7 +7,7 @@ import { retryOf, useReplica, valueOf } from '@/lib/replica';
 import { EXPERT_CATEGORIES, expertCatalog, expertMatches, isInstalled, type Expert, type ExpertCatalog, type ExpertCategory } from '@/lib/experts';
 import { Button } from '@renderer/lib/ui/button';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
-import { ExpertFace, teamPeople } from '@renderer/features/sessions/composer-expert-picker';
+import { ExpertFace, teamPeople, useLocalizedCatalog } from '@renderer/features/sessions/composer-expert-picker';
 import { ShelfSkeleton } from './app-skeletons';
 
 type Kind = Expert['kind'];
@@ -29,7 +29,7 @@ export function ExpertMarket({ query, installedOnly, kind, onKindChange, onUse }
 }) {
   const { translate } = useSessionMessages();
   const reading = useReplica(expertCatalog, []);
-  const catalog = valueOf(reading);
+  const catalog = useLocalizedCatalog(valueOf(reading));
   const [category, setCategory] = useState<ExpertCategory | 'all'>('all');
   const [openId, setOpenId] = useState<string | null>(null);
   const categoryLabel = (id: ExpertCategory) => translate(`expert.category.${id}` as 'expert.category.engineering');

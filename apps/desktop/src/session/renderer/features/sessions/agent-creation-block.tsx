@@ -193,7 +193,9 @@ function useAgentExpert(draftKey: string, chatId: string | null, folder: { devic
   const { translate } = useSessionMessages();
   const { navigate } = useNavigate();
   const catalog = useExpertCatalog();
-  const expert = expertChoices.get(draftKey);
+  // The pick as the catalog has it now: in the UI language of this moment, not the one it was picked in.
+  const picked = expertChoices.get(draftKey);
+  const expert = picked ? catalog?.byId[picked.id] ?? picked : null;
   const [handing, setHanding] = useState(false);
   const lead = expert?.teamLeadId ? catalog?.byId[expert.teamLeadId] ?? null : null;
   const creation: ExpertCreation | null = expert && catalog ? {

@@ -6,7 +6,7 @@ import { DropdownMenu, MenuItem } from '@/components/ui/Menu';
 import { useUiPopupZIndex, useUiPortalContainer } from '@gugu/session-ui/react/primitives';
 import { ExpertAvatar } from '@/components/ExpertAvatar';
 import { useReplica, valueOf } from '@/lib/replica';
-import { expertCatalog, expertMatches, usedFirst, type Expert, type ExpertCatalog } from '@/lib/experts';
+import { expertCatalog, expertMatches, localizedCatalog, usedFirst, type Expert, type ExpertCatalog } from '@/lib/experts';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 import { sessionComposerTrayTriggerClassName } from './session-composer-styles';
 
@@ -15,7 +15,13 @@ import { sessionComposerTrayTriggerClassName } from './session-composer-styles';
 const row = 'group';
 
 export function useExpertCatalog(): ExpertCatalog | undefined {
-  return valueOf(useReplica(expertCatalog, []));
+  return useLocalizedCatalog(valueOf(useReplica(expertCatalog, [])));
+}
+
+/** The catalog in the reader's UI language (`localizedCatalog`). */
+export function useLocalizedCatalog(catalog: ExpertCatalog | undefined): ExpertCatalog | undefined {
+  const { locale } = useSessionMessages();
+  return useMemo(() => catalog && localizedCatalog(catalog, locale), [catalog, locale]);
 }
 
 /** A team's lead and members, in that order, as the catalog has them. */
@@ -81,7 +87,8 @@ export function ComposerExpertPicker({ choice, onPick, teams = true, onOpenMarke
     expert: catalog?.experts.filter((expert) => expert.kind === 'expert').length ?? 0,
     team: catalog?.experts.filter((expert) => expert.kind === 'team').length ?? 0,
   }), [catalog]);
-  const chosen = choice;
+  // The choice as the catalog has it now, in the UI language of this moment.
+  const chosen = choice && (catalog?.byId[choice.id] ?? choice);
   // The row under the pointer or the keyboard highlight: its card beside the menu, its top edge on the row's.
   const previewOf = (target: HTMLElement) => {
     const row = target.closest<HTMLElement>('[role^="menuitem"]');
