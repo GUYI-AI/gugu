@@ -68,8 +68,8 @@ describe('desktop model menu search', () => {
     // The magnifier and the typed text start where a row's icon and name start; the row sits on the panel's surface.
     const left = (selector: string) => document.querySelector(selector)!.getBoundingClientRect().left
     const field = document.querySelector<HTMLInputElement>('[data-testid="composer-model-search"]')!
-    expect(Math.abs(left('[data-slot="combobox-content"] [data-slot="input-group"] svg')
-      - left('[data-slot="composer-model-icon"] svg'))).toBeLessThanOrEqual(0.5)
+    expect(Math.abs(left('[data-slot="combobox-content"] [data-slot="input-group"] [data-align="inline-start"] > span')
+      - left('[data-slot="composer-model-icon"]'))).toBeLessThanOrEqual(0.5)
     expect(Math.abs(field.getBoundingClientRect().left + parseFloat(getComputedStyle(field).paddingLeft)
       - left('[data-slot="composer-model-name"]'))).toBeLessThanOrEqual(0.5)
     expect(getComputedStyle(field.closest('[data-slot="input-group"]')!).backgroundColor).toBe('rgba(0, 0, 0, 0)')
