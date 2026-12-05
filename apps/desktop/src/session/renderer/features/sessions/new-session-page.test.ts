@@ -606,8 +606,9 @@ describe('NewSessionPage', () => {
     const folder = container.querySelector('[data-testid="group-agent-folder-trigger"]');
     expect(device?.textContent).toBe('本机');
     expect(device!.compareDocumentPosition(folder!) & 4).toBe(4);
-    // 「在哪台电脑上干活」: this computer is checked and says so.
-    const local = Array.from(container.querySelectorAll('[role="menuitem"]')).find((item) => item.textContent === '本机这台电脑');
+    // 「在哪台电脑上干活」: this computer is checked; its name already says it is this one (gugu-dev#2276: no second
+    // 「这台电脑」 beside it, which wrapped the row onto two lines).
+    const local = Array.from(container.querySelectorAll('[role="menuitem"]')).find((item) => item.textContent === '本机');
     expect(local?.getAttribute('aria-checked')).toBe('true');
   });
 
@@ -779,7 +780,7 @@ describe('NewSessionPage', () => {
       const other = container.querySelector<HTMLElement>('[data-testid="group-agent-other-folder"]')!;
       expect(other.getAttribute('aria-label')).toBe('选其他文件夹…');
       const rows = Array.from(other.querySelectorAll<HTMLButtonElement>('[role="menuitem"]'));
-      expect(rows.map((row) => row.textContent)).toEqual(['本机这台电脑', 'mac1 B', '添加新设备…']);
+      expect(rows.map((row) => row.textContent)).toEqual(['本机', 'mac1 B', '添加新设备…']);
       // Another folder, on the computer picked: browsed there, mounted on the group before it is chosen, opened, and the
       // menu names both.
       await act(async () => rows[1]!.click());
