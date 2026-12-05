@@ -110,19 +110,41 @@ it('stops an avatar corner glyph scrolled out of view and starts it again on the
   await until('they are back on the shared beat', () => host.getAnimations({ subtree: true }).every(onBeat));
 });
 
-// @@@skipped-subtree-hold — a retained surface hides with content-visibility:hidden, whose subtree is never re-styled:
-// data-animation-off cannot reach a glyph there, and a loop with nothing painted is ticked on the main thread every
-// frame (a private chat's running turn behind the group being read: ~90 style passes a second on an idle window).
-it('stops a glyph whose retained surface hides it, and starts it again on the shared beat when the surface returns', async () => {
+// @@@hidden-surface-hold — a retained surface hides with content-visibility:hidden, whose subtree is never re-styled:
+// no CSS reaches motion there, and a loop with nothing painted is ticked on the main thread every frame (a private
+// chat's running turn behind the group being read: ~90 style passes a second on an idle window).
+it('turns nothing inside a retained surface while it is hidden, and turns it all again when the surface returns', async () => {
+  const { host } = await mount();
+  // A loop nothing watches (a spinner) beside the watched glyphs.
+  const style = document.createElement('style');
+  style.textContent = '@keyframes surface-spin { to { transform: rotate(360deg); } }';
+  const spinner = document.createElement('span');
+  spinner.textContent = 'Loading';
+  spinner.style.cssText = 'display:inline-block;animation:surface-spin 1s linear infinite';
+  document.head.append(style);
+  host.append(spinner);
+  cleanup.push(() => style.remove());
+  await until('the spinner turns', () => spinner.getAnimations()[0]?.playState === 'running');
+  const turning = () => host.getAnimations({ subtree: true }).filter((animation) => animation.playState === 'running' && !held(animation));
+  Object.assign(host.style, RETAINED_SURFACE_HIDDEN_STYLE);
+  await until('nothing in the hidden surface turns', () => turning().length === 0);
+  await new Promise((resolve) => setTimeout(resolve, 300));
+  expect(turning(), 'still nothing after a while').toHaveLength(0);
+  host.style.cssText = '';
+  await until('the glyphs and the spinner turn again', () => turning().length === 3 && host.getAnimations({ subtree: true }).every((animation) => animation.playbackRate === 1));
+  await until('back on the shared beat', () => host.getAnimations({ subtree: true }).every(onBeat));
+});
+
+// @@@skipped-subtree-hold — content-visibility:auto skips a row scrolled away the same way (a contacts row's agent avatar):
+// data-animation-off never reaches its glyph, so the glyph is held by its playback rate as it goes off.
+it('stops a glyph in a content-visibility:auto row scrolled out of view, and starts it again when it returns', async () => {
   const { host } = await mount();
   const corner = () => host.querySelector('.av-status--working')!.getAnimations({ subtree: true });
-  // The surface's own hidden style, as a retained page gets it (the glyphs' host is the surface).
-  Object.assign(host.style, RETAINED_SURFACE_HIDDEN_STYLE);
-  expect(getComputedStyle(host).contentVisibility).toBe('hidden');
-  await until('the glyphs are marked off screen', () => [...host.querySelectorAll('.gg-running-glyph')].every((glyph) => glyph.hasAttribute('data-animation-off')));
-  await until('nothing in the hidden surface keeps turning', () => host.getAnimations({ subtree: true }).every((animation) => animation.playState !== 'running' || held(animation)));
+  host.style.cssText = 'content-visibility:auto;position:fixed;left:0;top:-2000px';
+  await until('the glyph is marked off screen', () => host.querySelector('.av-status--working .gg-running-glyph')!.hasAttribute('data-animation-off'));
+  await until('nothing in the skipped row turns', () => host.getAnimations({ subtree: true }).every((animation) => animation.playState !== 'running' || held(animation)));
   host.style.cssText = '';
-  await until('the glyph turns again when the surface returns', () => corner().length === 1 && corner()[0]!.playState === 'running' && corner()[0]!.playbackRate === 1);
+  await until('the glyph turns again on screen', () => corner().length === 1 && corner()[0]!.playState === 'running' && corner()[0]!.playbackRate === 1);
   await until('back on the shared beat', () => corner().every(onBeat));
 });
 
