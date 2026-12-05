@@ -1962,6 +1962,8 @@ async function dispatchFileOperation(
     | 'filesRename'
     | 'filesKeep'
     | 'filesMkdir'
+    | 'filesRules'
+    | 'filesSetRules'
     | 'filesMove'
     | 'filesWriteChunk'
     | 'filesReveal'
@@ -2000,6 +2002,8 @@ async function dispatchFileOperation(
     filesRename: 'renameAppFile',
     filesKeep: 'keepAppFile',
     filesMkdir: 'makeAppFolder',
+    filesRules: 'appFolderRules',
+    filesSetRules: 'setAppFolderRules',
     filesMove: 'moveAppFile',
     filesWriteChunk: 'writeAppFileChunk',
     filesReveal: 'revealAppFile',
@@ -2207,6 +2211,8 @@ const fileDispatchHandlers = {
   filesRename(caller, args) { return dispatchFileOperation(caller, 'filesRename', args); },
   filesKeep(caller, args) { return dispatchFileOperation(caller, 'filesKeep', args); },
   filesMkdir(caller, args) { return dispatchFileOperation(caller, 'filesMkdir', args); },
+  filesRules(caller, args) { return dispatchFileOperation(caller, 'filesRules', args); },
+  filesSetRules(caller, args) { return dispatchFileOperation(caller, 'filesSetRules', args); },
   filesMove(caller, args) { return dispatchFileOperation(caller, 'filesMove', args); },
   filesWriteChunk(caller, args) { return dispatchFileOperation(caller, 'filesWriteChunk', args); },
   filesReveal(caller, args) { return dispatchFileOperation(caller, 'filesReveal', args); },

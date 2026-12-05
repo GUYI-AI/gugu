@@ -1,5 +1,5 @@
 // 群文件夹 App 给 agent 的文件夹工具(群文件夹工具搬进 App,2026-10-11):
-// list / edit(改名、移动)/ delete,经 catalog 叫 workspace__<tool>。每个工具只用 gugu.files 和 Node 自带的模块;
+// list / edit(改名、移动)/ delete / rules(文件夹规则:读、换),经 catalog 叫 workspace__<tool>。每个工具只用 gugu.files 和 Node 自带的模块;
 // 交来的群、交来的文件在网关按调用的 agent 本人核过,所以每个 chat_id / item_id 都必须标 format、标在顶层(方案 R5,
 // PR-1 评审第 3 条)。程序的 gugu 换成假的,跑的是真的 tools.js / folder.mjs。父提交上没有 folder.mjs,这些格全红。
 import { readFileSync } from 'node:fs'
@@ -82,7 +82,7 @@ describe('the folder\'s tools as tools.js gives them', () => {
   // R5 / PR-1 评审第 3 条:没标 format 的 chat_id / item_id 让程序退回人的身份(#6492 的泄漏形状)。标在顶层才算数。
   test('every chat_id is a handed chat and every item_id a handed file, on the tool\'s own parameters — never nested', async () => {
     const all = await tools()
-    expect(Object.keys(all).sort()).toEqual(['delete', 'edit', 'list'])
+    expect(Object.keys(all).sort()).toEqual(['delete', 'edit', 'list', 'rules'])
     const nested = (schema: unknown): string[] => {
       if (!schema || typeof schema !== 'object') return []
       const props = (schema as { properties?: Record<string, unknown>; items?: unknown }).properties ?? {}
@@ -284,5 +284,65 @@ describe('several files at once: item_ids, and list save', () => {
     expect(saved.map((row) => row.id)).toEqual(ids(45))
     expect(saved[0]).toMatchObject({ by, updated_at: '2026-10-11T00:00:00Z' })
     await expect(list.run({ chat_id: CHAT, save: true })).rejects.toThrow(/^list: only an agent saves/)
+  })
+})
+
+describe('rules: a chat folder\'s rules, read and replaced', () => {
+  const RULES = 'match "/contracts/**" { deny delete }'
+  let saved: { chat: string; rules: string; revision: number; updatedAt: string | null; canEdit: boolean }
+  beforeEach(() => {
+    saved = { chat: CHAT, rules: RULES, revision: 3, updatedAt: '2026-12-05T00:00:00Z', canEdit: true }
+    const files = (globalThis as unknown as { gugu: { files: Record<string, unknown> } }).gugu.files
+    files.rules = async (place: unknown) => (calls.push(['rules', place]), saved)
+    files.setRules = async (place: unknown, text: string, options: { revision?: number }) => {
+      calls.push(['setRules', place, text, options])
+      if (text.includes('allow')) throw Object.assign(new Error('Folder rules, line 1, column 14: expected a statement: deny <operations> …'), { code: 'invalid', detail: { reason: 'rules-syntax', line: 1, column: 14 } })
+      if (options.revision !== undefined && options.revision !== saved.revision) throw coded('content-changed', 'The folder rules changed since revision 2 was read (now 3); read them again')
+      saved = { ...saved, rules: text, revision: saved.revision + 1 }
+      return saved
+    }
+  })
+
+  test('left without rules it reads: the text, its revision, whether this agent may change it', async () => {
+    const { rules } = await tools()
+    expect(await rules!.run({ chat_id: CHAT })).toEqual({ chat_id: CHAT, rules: RULES, revision: 3, can_edit: true, updated_at: '2026-12-05T00:00:00Z' })
+    expect(calls).toEqual([['rules', { chat: CHAT }]])
+    await expect(rules!.run({ chat_id: CHAT, revision: 3 })).rejects.toThrow('revision goes with rules: the text to save')
+    await expect(rules!.run({ chat_id: 211178 })).rejects.toThrow(/^chat_id is a chat's id or the number people see/)
+  })
+
+  test('with rules it replaces the whole text, at the revision read; "" ends them', async () => {
+    const { rules } = await tools()
+    const next = 'match "/**" { deny create if size > 1000000 }'
+    expect(await rules!.run({ chat_id: CHAT, rules: next, revision: 3 })).toEqual({ chat_id: CHAT, saved: true, rules: next, revision: 4, can_edit: true, updated_at: '2026-12-05T00:00:00Z' })
+    expect(calls).toEqual([['setRules', { chat: CHAT }, next, { revision: 3 }]])
+    expect(await rules!.run({ chat_id: CHAT, rules: '' })).toMatchObject({ saved: true, rules: '', revision: 5 })
+    expect(calls[1]).toEqual(['setRules', { chat: CHAT }, '', {}])
+    await expect(rules!.run({ chat_id: CHAT, rules: ['deny delete'] })).rejects.toThrow('rules is the whole text of the rules; "" ends them')
+  })
+
+  test('rules changed by someone else since they were read are not overwritten; text that does not parse says where', async () => {
+    const { rules } = await tools()
+    await expect(rules!.run({ chat_id: CHAT, rules: RULES, revision: 2 })).rejects.toThrow(/^the rules changed since that revision, and nothing was saved: read them again/)
+    await expect(rules!.run({ chat_id: CHAT, rules: 'match "/a" { allow create }' })).rejects.toThrow(/^Folder rules, line 1, column 14: expected a statement/)
+    expect(saved).toMatchObject({ rules: RULES, revision: 3 })
+  })
+
+  test('the description teaches the language within what a tool description may hold', async () => {
+    const { rules } = await tools()
+    expect(rules!.description.length).toBeLessThanOrEqual(2048)
+    for (const word of ['match "/contracts/**"', 'deny create, rename if', 'unless', 'create (', 'delete (', 'actor.role', 'r"regex"', '/附件']) expect(rules!.description, word).toContain(word)
+  })
+
+  test('a rename, a move or a delete a rule refuses says which statement, and where the rules are read', async () => {
+    const { edit, delete: remove } = await tools()
+    const refusal = () => Object.assign(new Error('A folder rule of this chat does not allow taking /contracts/a.pdf away. The rule (line 1, in match "/contracts/**"): deny delete. Read the chat\'s folder rules to see what is allowed here.'),
+      { code: 'denied', detail: { reason: 'folder-rule', op: 'delete', path: '/contracts/a.pdf', match: '/contracts/**', line: 1, rule: 'deny delete' } })
+    const files = (globalThis as unknown as { gugu: { files: Record<string, unknown> } }).gugu.files
+    files.remove = async () => { throw refusal() }
+    files.move = async () => { throw refusal() }
+    const said = /The rule \(line 1, in match "\/contracts\/\*\*"\): deny delete\. .* — workspace__rules reads them\.$/
+    await expect(remove!.run({ item_id: PDF })).rejects.toThrow(said)
+    await expect(edit!.run({ item_id: PDF, name: 'archive/' })).rejects.toThrow(said)
   })
 })
