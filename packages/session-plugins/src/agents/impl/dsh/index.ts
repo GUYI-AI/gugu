@@ -9,7 +9,7 @@ import { MANAGED_NODE_VERSION, miseDependency } from '@gugu/session-core/agents/
 import { createNativeAcpBehavior } from '../../helpers/acp-stdio';
 import { icon } from './icon';
 import { DSH_PERMISSION_MODES } from './permission-modes';
-import { dshSessionBundleDescriptor, materializeDshSessionBundle } from './session-bundle';
+import { dshSessionBundleDescriptor, dshStoreRows, materializeDshSessionBundle } from './session-bundle';
 import { dshMcpBehavior } from './mcp';
 import { join } from 'node:path';
 
@@ -110,7 +110,8 @@ const plugin = definePlugin(
       kind: 'none',
       reason: 'Gugu offers DeepSeek Harness only as a Work (ACP) session; its Web UI and TUI are not offered.',
     },
-    // 会话由 dsh 自己存(`$DSH_HOME/sessions`),`initialize` 报 `sessionCapabilities` list / resume / close,
+    // 会话由 dsh 自己存;咕咕的会话经 `--patch` 落在 `<GUGU_HOME>/agent-homes/dsh`(`dshStoreRows`),用户的 dsh 桌面版看不见。
+    // `initialize` 报 `sessionCapabilities` list / resume / close,
     // 没有 loadSession:接回走 `session/resume`(不重放,历史在咕咕自己的库里)。
     sessions: { kind: 'resumable' },
   },
@@ -129,17 +130,8 @@ export const provider = registerPluginBehavior(plugin, {
   },
 });
 
-/**
- * dsh persists every `session/new` at once (`$DSH_HOME/sessions` plus a row in `$DSH_HOME/storages`), keeps it after
- * `session/close`, and offers no delete over ACP (`dsh-acp` README); with no prompt it has no title, so its app lists
- * each model-catalog probe as an untitled session. The probe's `--patch` moves both stores into the probe's scratch
- * directory. Measured on 0.2.1-rc.5 and 0.2.2-rc.3 (2026-11-16): `$DSH_HOME` gets no session, `session/new` still answers.
- */
+/** The model-catalog probe keeps its throwaway session out of Gugu's dsh stores too: it goes to the probe's scratch directory. */
 function dshCatalogProbeOverlay(scratchDir: string) {
   const path = join(scratchDir, 'gugu-probe-patch.json');
-  const rows = [
-    { id: 'session-persistence-jsonl', config: { root: join(scratchDir, 'sessions') } },
-    { id: 'storage-json', config: { root: join(scratchDir, 'storages') } },
-  ];
-  return { args: ['--patch', path], files: [{ path, content: `${JSON.stringify(rows)}\n` }] };
+  return { args: ['--patch', path], files: [{ path, content: `${JSON.stringify(dshStoreRows(scratchDir))}\n` }] };
 }

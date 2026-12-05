@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { HarnessSessionSurface, SessionCapabilityBundle } from '@gugu/session-core/agents/plugins';
@@ -159,4 +159,38 @@ it('uses a launch-local settings file for CodeBuddy budget and compaction', () =
   const settings = JSON.parse(artifacts[0]!.content);
   expect(settings.env.CODEBUDDY_CONTEXT_WINDOW).toBe('300000');
   expect(Number(settings.env.CODEBUDDY_AUTOCOMPACT_PCT_OVERRIDE)).toBeCloseTo(50, 3);
+});
+
+it("keeps every DeepSeek Harness session out of the person's own dsh stores", () => {
+  const input = bundle();
+  const { artifacts } = pluginRegistry.get('dsh')!.behavior.sessionBundle!
+    .materialize({ surface: 'acp', lifecycle: 'fresh', cwd: CWD }, input);
+  const rows = JSON.parse(artifacts!.find((artifact) => artifact.path.endsWith('gugu-session-patch.yml'))!.content);
+  const managed = join(CWD, 'gugu-home', 'agent-homes', 'dsh');
+  expect(rows).toEqual(expect.arrayContaining([
+    { id: 'session-persistence-jsonl', config: { root: join(managed, 'sessions') } },
+    { id: 'storage-json', config: { root: join(managed, 'storages') } },
+  ]));
+});
+
+it('resumes a DeepSeek Harness session started before its stores moved by copying it into Gugu\'s stores once', () => {
+  const input = bundle();
+  const person = join(CWD, 'home', '.dsh');
+  const project = join(person, 'sessions', '--work--', 'earlier-1');
+  mkdirSync(project, { recursive: true });
+  writeFileSync(join(project, 'session.v4.jsonl.zstd'), 'transcript');
+  writeFileSync(join(project, 'session.lock'), '');
+  mkdirSync(join(person, 'storages', 'session_projcache', 'sessions'), { recursive: true });
+  writeFileSync(join(person, 'storages', 'session_projcache', 'sessions', 'earlier-1.json'), '{"row":1}');
+  const adapter = pluginRegistry.get('dsh')!.behavior.sessionBundle!;
+  adapter.materialize({ surface: 'acp', lifecycle: 'resume', cwd: CWD, providerSessionId: 'earlier-1' }, input);
+  const gugu = join(CWD, 'gugu-home', 'agent-homes', 'dsh');
+  expect(readFileSync(join(gugu, 'sessions', '--work--', 'earlier-1', 'session.v4.jsonl.zstd'), 'utf8')).toBe('transcript');
+  expect(existsSync(join(gugu, 'sessions', '--work--', 'earlier-1', 'session.lock'))).toBe(false);
+  expect(readFileSync(join(gugu, 'storages', 'session_projcache', 'sessions', 'earlier-1.json'), 'utf8')).toBe('{"row":1}');
+  expect(existsSync(join(project, 'session.v4.jsonl.zstd'))).toBe(true); // the person's copy stays
+  // Gugu's copy is the live one from now on: a second resume does not overwrite it.
+  writeFileSync(join(gugu, 'sessions', '--work--', 'earlier-1', 'session.v4.jsonl.zstd'), 'continued');
+  adapter.materialize({ surface: 'acp', lifecycle: 'resume', cwd: CWD, providerSessionId: 'earlier-1' }, input);
+  expect(readFileSync(join(gugu, 'sessions', '--work--', 'earlier-1', 'session.v4.jsonl.zstd'), 'utf8')).toBe('continued');
 });

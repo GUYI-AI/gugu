@@ -13,7 +13,10 @@ import { sessionPromptText, sessionRunHome } from '../../helpers/session-bundle'
 import { definedEnv, dropRemoteMcpAuthorizationEnv } from '../../helpers/session-bundle-env';
 import { sessionMcpProtocolServers } from '../../helpers/session-mcp';
 import { resolveDeclaredPermissionMode } from '@gugu/session-core/acp';
+import { cpSync, existsSync, readdirSync } from 'node:fs';
+import { homedir } from 'node:os';
 import { join } from 'node:path';
+import { agentHomeSegments } from '@gugu/session-core/agents/plugins';
 import { pathToFileURL } from 'node:url';
 import { DSH_PERMISSION_PLUGIN_FILE, DSH_PERMISSION_PLUGIN_SOURCE } from './permission-plugin';
 
@@ -40,6 +43,41 @@ const noNativePackage: Degradation = {
 };
 
 const PATCH_FILE = 'gugu-session-patch.yml';
+
+/**
+ * dsh keeps every session in two stores under `$DSH_HOME` (`sessions`, plus a row in `storages`), and its desktop app
+ * lists both. These rows move them; the rest of `$DSH_HOME` (profiles, `AGENTS.md`, `.credentials.yaml`) stays the
+ * person's. Gugu's sessions live in `<GUGU_HOME>/agent-homes/dsh`, the model-catalog probe's in its scratch directory.
+ * Measured on 0.2.1-rc.5 and 0.2.2-rc.3 (2026-11-16): `$DSH_HOME` gets no session, `session/new` still answers.
+ */
+const STORE_ROW = ['storages', 'session_projcache', 'sessions'] as const;
+
+/**
+ * A session Gugu started before its stores moved lives in the person's `$DSH_HOME`, and dsh refuses to resume it from
+ * Gugu's stores ("session is not resumable"). On its first resume its two entries are copied over (the session
+ * directory without its `session.lock`, and its storage row); the person's copies stay where they are. Measured on
+ * 0.2.2-rc.5 (2026-12-05): refused before the copy, resumed after it.
+ */
+function adoptEarlierSession(personRoot: string, guguRoot: string, sessionId: string): void {
+  const row = `${sessionId}.json`;
+  if (existsSync(join(guguRoot, ...STORE_ROW, row)) || !existsSync(join(personRoot, ...STORE_ROW, row))) return;
+  const sessions = join(personRoot, 'sessions');
+  for (const project of existsSync(sessions) ? readdirSync(sessions) : []) {
+    const source = join(sessions, project, sessionId);
+    if (!existsSync(source)) continue;
+    cpSync(source, join(guguRoot, 'sessions', project, sessionId), {
+      recursive: true, filter: (path) => !path.endsWith('session.lock'),
+    });
+  }
+  cpSync(join(personRoot, ...STORE_ROW, row), join(guguRoot, ...STORE_ROW, row));
+}
+
+export function dshStoreRows(root: string): Record<string, unknown>[] {
+  return [
+    { id: 'session-persistence-jsonl', config: { root: join(root, 'sessions') } },
+    { id: 'storage-json', config: { root: join(root, 'storages') } },
+  ];
+}
 
 /** 平台会话每个请求的输出上限(理由见 `platformRows`)。 */
 const PLATFORM_MAX_TOKENS = 32000;
@@ -178,7 +216,17 @@ export function materializeDshSessionBundle(
   const permissionRows = permission
     ? [{ insert: [{ id: 'gugu-permission', name: pathToFileURL(pluginPath).href, config: { preset: permission } }] }]
     : [];
-  const rows = [...DISABLED_ROWS.map((id) => ({ id, disabled: true })), ...(platform ?? []), ...permissionRows];
+  const guguRoot = join(bundle.env.GUGU_HOME!.trim(), ...agentHomeSegments('dsh', '')); // `sessionRunHome` checked it.
+  if (ctx.providerSessionId && ctx.lifecycle === 'resume') {
+    const personRoot = bundle.env.DSH_HOME?.trim() || join(bundle.env.HOME?.trim() || homedir(), '.dsh');
+    adoptEarlierSession(personRoot, guguRoot, ctx.providerSessionId);
+  }
+  const rows = [
+    ...DISABLED_ROWS.map((id) => ({ id, disabled: true })),
+    ...dshStoreRows(guguRoot),
+    ...(platform ?? []),
+    ...permissionRows,
+  ];
 
   const prompt = sessionPromptText(bundle.promptBlocks);
   // 令牌随 ACP 条目的 header 走,不再留在适配器进程环境里。
