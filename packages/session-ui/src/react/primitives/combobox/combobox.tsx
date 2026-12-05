@@ -171,6 +171,11 @@ function ComboboxSeparator({
   );
 }
 
+/** What the list says when nothing matches the search: a menu note, shown only while the popup is empty. */
+function ComboboxEmpty({ className, ...props }: FixedDataSlotProps<ComboboxPrimitive.Empty.Props>) {
+  return <ComboboxPrimitive.Empty data-slot="combobox-empty" className={cx(menu.menuNote, styles.comboboxEmpty, typeof className === 'string' ? className : undefined)} {...props} />;
+}
+
 export function useComboboxAnchor() {
   return React.useRef<HTMLDivElement | null>(null);
 }
@@ -185,4 +190,5 @@ export const Combobox = {
   Group: ComboboxGroup,
   Collection: ComboboxCollection,
   Separator: ComboboxSeparator,
+  Empty: ComboboxEmpty,
 };

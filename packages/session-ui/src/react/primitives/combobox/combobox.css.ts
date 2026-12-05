@@ -55,3 +55,9 @@ export const comboboxList = style({
 
 /** The search field sits in the flex column above the scrolling list, not over it. */
 export const comboboxSearch = style({ position: 'static', flexShrink: 0 });
+
+/** The "nothing matches" note: only while the popup is empty (Base UI marks it `data-empty`). */
+export const comboboxEmpty = style({
+  display: 'none',
+  selectors: { '[data-slot="combobox-content"][data-empty] &': { display: 'block' } },
+});

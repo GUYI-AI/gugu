@@ -73,6 +73,7 @@ export {
 export type { AttachmentPreviewKind, AttachmentPreviewText } from './composer-attachment-preview';
 export {
   ComposerModelMenu,
+  modelMatchesSearch,
   resolveComposerModelPanel,
 } from './composer-model-menu';
 export { ComposerAgentSelector } from './composer-agent-selector';

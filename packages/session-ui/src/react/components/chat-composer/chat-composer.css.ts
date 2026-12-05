@@ -1548,7 +1548,13 @@ export const composerRowName = style({
 // 厂商 logo 在行首的图标位:没有组头,这枚 logo 是行内认厂商的唯一线索,❌ 不能省。
 // ❌ 别再回到两段式行:那一版一屏只放得下五六条,说明行又被 288px 的面板截成省略号,两头都没讲清。
 
-/** A model row: the list moves its own focus (the keyboard), so a focused row is a highlighted one. */
+/**
+ * The search row above the model list (@@@model-search-field): the menu's search row, not stuck to the top (the list
+ * scrolls in its own area below it). It reserves the same scrollbar gutter as the list, so the magnifier and the typed
+ * text start where a row's icon and name start whatever the platform's scrollbar takes.
+ */
+export const modelSearchField = style({ position: 'static', flexShrink: 0, overflow: 'hidden', scrollbarGutter: 'stable both-edges' });
+
 /** A model row; the one whose detail card is open stays highlighted (`menuSubmenuRow`). */
 export const modelRow = style([menu.menuSubmenuRow, {
   selectors: {
