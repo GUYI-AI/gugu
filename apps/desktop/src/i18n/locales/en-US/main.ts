@@ -543,7 +543,6 @@ export default {
       "byMobile": "the phone"
     },
     "create": {
-      "title": "Create agent",
       "pickMachine": "Choose machine",
       "welcome": "Start a new agent on {{machine}}",
       "placeholder": "Describe the task…",

@@ -55,6 +55,7 @@ import { creationThinking } from '../../components/session-watch/creation-thinki
 import { creationFailureDiagnostic } from './create-failure-diagnostic'
 import { PhoneComposerSheet } from '../composer/PhoneComposerControls'
 import { useNewTaskPlace } from '../chat/usePhoneGroupTaskFolder'
+import { ComposerEmptyHero, FOLDER_STARTERS, GENERAL_STARTERS } from '@renderer/features/sessions/composer-empty-hero'
 import '../../components/session-watch/session-flow-catalog'
 import '../../components/session-watch/agent-watch.css'
 import {
@@ -192,7 +193,7 @@ function CreateSessionForm({ agentCardGroup = null, onBack, onCreated }: CreateS
       <PhoneHostSetupEntry />
     </div>
     return (
-      <AgentWatchScreen title={t('agentWatch.create.title')} onBack={onBack} testId="agent-watch-create-page">
+      <AgentWatchScreen title={translateSessionMessage('session.newTask')} onBack={onBack} testId="agent-watch-create-page">
         <div className="gg-aw">{target(false)}<PhoneHostSetupEntry /></div>
       </AgentWatchScreen>
     )
@@ -494,8 +495,17 @@ function CreateOnMachine({
     if (!otherGroupAttempt && phoneAttempt && pendingText === null && !runtime.thread.composer.getState().text) runtime.thread.composer.setText(phoneAttempt.prompt)
   }, [otherGroupAttempt, phoneAttempt, pendingText, runtime.thread.composer])
 
-  // The empty thread stays empty: the rows above the composer already say where it runs (no helper sentence).
-  const Welcome = useMemo(() => function CreateWelcome() { return <div className="aui-thread-welcome-root gg-aw-create-intro" /> }, [])
+  // The empty thread is the desktop New agent page's empty state (owner 12-05): its ink drawing, its hint and its
+  // starters, which put their sentence into the composer below (never send it).
+  const composer = runtime.thread.composer
+  const starterKeys = cwd ? FOLDER_STARTERS : GENERAL_STARTERS
+  const Welcome = useMemo(() => function CreateWelcome() {
+    return <div className="aui-thread-welcome-root gg-aw-create-intro">
+      <ComposerEmptyHero hint={translateSessionMessage('session.newTaskHint')} draftKey={draftKey ?? ''} testId="agent-watch-create-hero"
+        starterTestId="agent-watch-create-starter" onStarter={(prompt) => composer.setText(prompt)}
+        starters={draftKey ? starterKeys.map((key) => ({ label: translateSessionMessage(key), prompt: translateSessionMessage(key) })) : []} />
+    </div>
+  }, [composer, draftKey, starterKeys])
 
   const errorNotice = createError ? (
     <div
@@ -630,7 +640,7 @@ function CreateOnMachine({
   </AssistantRuntimeProvider>
 
   return inSheet ? form : (
-    <AgentWatchScreen title={t('agentWatch.create.title')} subtitle={subtitle} actions={actions}
+    <AgentWatchScreen title={translateSessionMessage('session.newTask')} subtitle={subtitle} actions={actions}
       onBack={onBack} testId="agent-watch-create-page" bodyFill>
       {form}
     </AgentWatchScreen>
