@@ -270,6 +270,8 @@ describe('permanentlyDeleteSessions', () => {
     // Its identity was removed at an earlier archive; the roster row is released again here, before the row goes.
     expect(identityHost.release).toHaveBeenCalledWith(REMOVED('agent-gone'));
     expect(identityHost.release.mock.invocationCallOrder[0]).toBeLessThan(identityHost.purgeHistory.mock.invocationCallOrder[0]);
+    // Only the release: the already-archived session is not archived (announced, stopped) a second time.
+    expect(sessionEvents._emit).not.toHaveBeenCalledWith('session:archived', 'agent');
     expect(await getAutomation(own)).toBeNull();
     expect(runsOf(own)).toEqual([]);
     expect(await getAutomation(neighbours)).not.toBeNull();
