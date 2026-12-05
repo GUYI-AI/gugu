@@ -129,6 +129,8 @@ it('lists notifications in Device control above the calendar on iOS, where the h
   const calendar = page.getByTestId('ios-calendar-permissions')
   await expect.element(calendar).toBeVisible()
   expect(notifications.element().compareDocumentPosition(calendar.element()) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  // The calendar row has no leading icon; the notification row on the same page matches it.
+  expect(notifications.element().querySelector('.size-7')).toBeNull()
   await notifications.click()
   expect(native.request).toHaveBeenCalledExactlyOnceWith('notifications')
 })

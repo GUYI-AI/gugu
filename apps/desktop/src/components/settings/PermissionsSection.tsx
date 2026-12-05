@@ -48,7 +48,7 @@ export function PermissionsSection() {
 function IOSPermissionsSection() {
   const { user } = useAuth()
   return <SettingsPage data-testid="settings-permissions">
-    <SystemPermissionsGroup />
+    <SystemPermissionsGroup icons={false} />
     <IOSCalendarPermissionsPage ownerId={user?.id ?? null} />
   </SettingsPage>
 }
@@ -60,13 +60,14 @@ function PhonePermissionsSection() {
 
 function SystemPermissionsSection() {
   const { t } = useTranslation('main')
-  const systemPermissions = systemPermissionRows().length > 0 && <SystemPermissionsGroup />
+  const systemPermissions = systemPermissionRows().length > 0 && <SystemPermissionsGroup icons />
   return platform.kind === 'electron'
     ? <div data-testid="settings-permissions"><ThisDeviceActions bare managePermissions backLabel={t('settings.nav.permissions')}>{systemPermissions}</ThisDeviceActions></div>
     : <SettingsPage data-testid="settings-permissions">{systemPermissions}</SettingsPage>
 }
 
-function SystemPermissionsGroup() {
+/** `icons` follows the page's other rows: desktop task grants carry icons, the iOS calendar row does not. */
+function SystemPermissionsGroup({ icons }: { icons: boolean }) {
   const { t } = useTranslation('main')
   const rows = systemPermissionRows()
   const { states, refresh, failed } = useSystemPermissionStates(rows.map((row) => row.permission))
@@ -111,7 +112,7 @@ function SystemPermissionsGroup() {
             aria-disabled={state === undefined || pending !== null}
             data-testid={`settings-permission-${row.permission}`}
             data-permission-state={state}
-            leading={(() => { const Icon = { notifications: Bell, camera: Image, microphone: Mic, fileAccess: File, batteryOptimization: Gauge }[row.permission]; return <span className="grid size-7 shrink-0 place-items-center rounded-[var(--radius-control)] bg-foreground/[0.06]"><Icon size={16} /></span> })()}
+            leading={icons ? (() => { const Icon = { notifications: Bell, camera: Image, microphone: Mic, fileAccess: File, batteryOptimization: Gauge }[row.permission]; return <span className="grid size-7 shrink-0 place-items-center rounded-[var(--radius-control)] bg-foreground/[0.06]"><Icon size={16} /></span> })() : undefined}
             title={t(row.labelKey)}
             description={t(row.purposeKey)}
             // 与「我的」入口列表同一种行尾:状态 + ›,整行可点。
