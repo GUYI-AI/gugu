@@ -2,7 +2,9 @@ import { createContext, createElement, useContext, useLayoutEffect, useRef, type
 
 // #6158 「常驻但隐藏」的面(切到别的 tab、别的会话、别的预览时用):布局原样保留,只是不画、不可点、不可聚焦、find 找不到。
 // content-visibility:hidden 一项全给:被跳过的子树不绘制、不进 tab 序与无障碍树、不接点击、不被 find 命中,
-//   IntersectionObserver 判它不相交(「看见即已读」、动效的视口暂停自动跟着停),checkVisibility() 为 false;
+//   IntersectionObserver 判它不相交(「看见即已读」跟着停),checkVisibility() 为 false;
+//   里面的动效靠 CSS 停不了(被跳过的子树不重算样式),藏起的那一刻按播放速率停住(@gugu/session-shared/animation-visibility
+//   的 @@@hidden-surface-hold,看行内 style 的 content-visibility),露出来再接回共用节拍。
 //   后代也改不回来。它不继承 ⇒ 切换时不重算子树样式。
 // ❌ visibility:hidden / inert 这类可继承的开关:每切一次整面每个元素重算样式(联系人页 7482 个元素一次 12.7–16.3 ms,
 //   会话页 1000 行会话 158–168 ms);visibility 还能被后代写 visible 改回,在藏起来的面里照画。
