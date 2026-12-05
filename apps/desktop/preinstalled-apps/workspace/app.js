@@ -92,6 +92,7 @@ const STRINGS = {
     rulesChanged: '别人刚改过这份规则，还没保存。关掉再打开可以看到最新的。',
     ruleDenied: '文件夹规则不允许：{said}（规则第 {line} 行）',
     rulesSee: '查看规则',
+    rulesMoved: '规则在这之后改过，下面是现在的规则。',
     chatFolderShort: '聊天',
     sendToChat: '发到群里',
     noWorkspace: '这里没有文件。在聊天或任务里打开「文件」，或者从聊天里的文件「用文件打开」。',
@@ -356,6 +357,7 @@ const STRINGS = {
     rulesChanged: 'Someone else just changed these rules; yours are not saved. Close and open again to see the latest.',
     ruleDenied: 'A folder rule does not allow this: {said} (rule line {line})',
     rulesSee: 'See the rules',
+    rulesMoved: 'The rules were changed since; these are the rules now.',
     chatFolderShort: 'Chat',
     sendToChat: 'Send to chat',
     noWorkspace: 'There are no files here. Open Files in a chat or task, or use it to open a file from a chat.',
@@ -579,6 +581,7 @@ const state = {
   locating: null, // 「在聊天中定位」 for a selection: { ids: message ids oldest first, at }
   showAppData: false,
   rules: null, // 「文件夹规则」 while its dialog is open: { chat, revision } as read
+  rulesView: null, // its editor, made when the dialog first opens
   pickedFolder: null, // which of a group's mounted folders, where it has several
   // Which root the list shows: the conversation's folder (`chat`) or the working copy (`workspace`); null with neither here.
   root: null,
@@ -840,7 +843,6 @@ function renderChrome() {
   $('move-cancel').textContent = t.cancel
   $('rules-title').textContent = t.rulesTitle
   $('rules-save').textContent = t.rulesSave
-  $('rules-text').placeholder = t.rulesExample
   $('conflicts-done').textContent = $('conflicts-done').dataset.choice === 'keep-remaining' ? t.keepRemainingBoth : $('conflicts-done').dataset.choice === 'skip' ? t.skipAll : t.done
   $('empty-upload').textContent = t.upload
   $('more').setAttribute('aria-label', t.more)
@@ -1895,25 +1897,57 @@ function closeMoveDialog() {
 
 // 「文件夹规则」: the chat folder's rules as their text. Every member reads them; whoever may change them (the database
 // says: a group's owner and admins, either side of a private chat) saves the whole text, at the revision it was read at.
-async function showRulesDialog() {
+async function showRulesDialog(refused = null) {
   const chat = state.ctx?.chat?.id
   if (!chat) return
-  let read
+  let read, cm
   try {
-    read = await gugu.files.rules({ chat })
+    [read, cm] = await Promise.all([gugu.files.rules({ chat }), editorKit()])
   } catch (error) {
-    return showBanner(failureText(error), 'error', false, error)
+    return showBanner(failureText(error), 'error')
   }
   if (state.ctx?.chat?.id !== chat) return
   state.rules = { chat, revision: read.revision }
-  $('rules-text').value = read.rules
-  $('rules-text').readOnly = !read.canEdit
-  $('rules-hint').textContent = [state.t.rulesHint, ...(read.canEdit ? [] : [state.t.rulesReadOnly])].join('\n')
+  // The statement that refused, where it still is: rules someone changed since are shown as they are now, unmarked.
+  const lines = read.rules.split('\n')
+  const said = refused && String(refused.rule ?? '').split('\n')[0].trim()
+  const at = said && lines[refused.line - 1]?.includes(said) ? refused.line : 0
+  rulesEditor(cm, read.rules, read.canEdit, at)
+  $('rules-hint').textContent = [state.t.rulesHint, ...(read.canEdit ? [] : [state.t.rulesReadOnly]), ...(refused && !at ? [state.t.rulesMoved] : [])].join('\n')
   $('rules-save').hidden = !read.canEdit
   $('rules-cancel').textContent = read.canEdit ? state.t.cancel : state.t.close
   $('rules-error').hidden = true
   $('rules-dialog').hidden = false
-  $('rules-text').focus({ preventScroll: true })
+  state.rulesView.focus()
+  if (at) state.rulesView.dispatch({ effects: cm.EditorView.scrollIntoView(state.rulesView.state.doc.line(at).from, { y: 'center' }) })
+}
+
+// The rules as an editor of the App's own kind, for its line numbers: a refusal names its statement by line, and a
+// long statement wraps. Each opening is a new text (its own undo); `marked` is the line of the statement that refused
+// what was just tried, shown until the text changes (after which a line number no longer says which statement).
+function rulesEditor(cm, text, editable, marked) {
+  const mark = new cm.state.Compartment()
+  const refusedLine = (doc) => cm.EditorView.decorations.of(cm.view.Decoration.set([cm.view.Decoration.line({ class: 'cm-rule-refused' }).range(doc.line(marked).from)]))
+  const start = cm.EditorState.create({
+    doc: text,
+    extensions: [
+      cm.minimalSetup,
+      cm.view.lineNumbers(),
+      cm.EditorView.lineWrapping,
+      editorTheme(cm, false),
+      cm.view.placeholder(state.t.rulesExample),
+      cm.EditorState.readOnly.of(!editable),
+      cm.EditorView.contentAttributes.of({ spellcheck: 'false', autocapitalize: 'off', autocorrect: 'off' }),
+      mark.of([]),
+      cm.EditorView.updateListener.of((update) => {
+        if (update.docChanged && mark.get(update.state)?.length !== 0) update.view.dispatch({ effects: mark.reconfigure([]) })
+      }),
+    ],
+  })
+  state.rulesView ??= new cm.EditorView({ parent: $('rules-text') })
+  state.rulesView.setState(start)
+  $('rules-text').toggleAttribute('data-read-only', !editable)
+  if (marked) state.rulesView.dispatch({ effects: mark.reconfigure(refusedLine(start.doc)) })
 }
 
 function closeRulesDialog() {
@@ -1929,23 +1963,21 @@ function rulesRefusalText(error) {
   return fmt(state.t.rulesSyntax, { ...error.detail, message })
 }
 
-// The caret goes where the text does not parse. The database counts a column in characters, the textarea in UTF-16 units.
+// The caret goes where the text does not parse. The database counts a column in characters, the editor in UTF-16 units.
 function showRulesMistake({ line, column }) {
-  const text = $('rules-text')
-  const lines = text.value.split('\n')
-  if (!(line >= 1 && line <= lines.length)) return
-  const at = lines.slice(0, line - 1).reduce((sum, each) => sum + each.length + 1, 0) + Array.from(lines[line - 1]).slice(0, Math.max(0, column - 1)).join('').length
-  // Focused anew after the caret is put, the textarea scrolls it into view.
-  text.blur()
-  text.setSelectionRange(at, at)
-  text.focus()
+  const view = state.rulesView
+  if (!(line >= 1 && line <= view.state.doc.lines)) return
+  const row = view.state.doc.line(line)
+  const at = row.from + Array.from(row.text).slice(0, Math.max(0, column - 1)).join('').length
+  view.dispatch({ selection: { anchor: at }, effects: state.cm.EditorView.scrollIntoView(at, { y: 'center' }) })
+  view.focus()
 }
 
 async function saveRules() {
   const open = state.rules
   if (!open || $('rules-save').disabled) return
   $('rules-save').disabled = true
-  const saved = await gugu.files.setRules({ chat: open.chat }, $('rules-text').value, { revision: open.revision }).then(() => null, (error) => error)
+  const saved = await gugu.files.setRules({ chat: open.chat }, state.rulesView.state.doc.toString(), { revision: open.revision }).then(() => null, (error) => error)
   $('rules-save').disabled = false
   if (state.rules !== open) return
   if (saved) {
@@ -4407,7 +4439,7 @@ function showBanner(message, tone, sticky = false, error = null) {
     rules.type = 'button'
     rules.className = 'banner-action'
     rules.textContent = state.t.rulesSee
-    rules.onclick = () => void showRulesDialog()
+    rules.onclick = () => void showRulesDialog(error.detail)
     banner.append(' ', rules)
   }
   const close = document.createElement('button')
@@ -4860,7 +4892,7 @@ function start() {
   // Upload is one of what 「+」 adds here (owner 11-10: no button of its own beside it).
   $('new-doc').onclick = () => toggleMenu($('new-doc'), inWorkspace() ? makeHereItems()
     : [[state.t.newDoc, createDoc], [state.t.newFolder, createFolder], { text: state.t.upload, disabled: state.uploading, run: () => uploadFiles() },
-      { separator: true }, { text: state.t.folderRules, run: showRulesDialog }])
+      { separator: true }, { text: state.t.folderRules, run: () => showRulesDialog() }])
   $('empty-upload').onclick = () => (inWorkspace() ? pickUpload() : uploadFiles())
   // The computer's files dropped on the list: into the folder on screen (a folder's row takes them itself, dropOnto).
   const listPane = $('file-list').parentElement

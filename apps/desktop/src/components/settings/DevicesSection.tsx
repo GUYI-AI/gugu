@@ -310,20 +310,18 @@ function AddServerButton({ onPick, defaultOpen }: {
   return (
     <DropdownMenu.Root open={open} modal={false} onOpenChange={(next) => { if (next) pickedRef.current = false; setOpen(next) }}>
       <DropdownMenu.Trigger aria-haspopup="menu" render={trigger} />
-      {open && (
-        <DropdownMenu.Content
-          side="bottom"
-          align="end"
-          sideOffset={4}
-          zIndex="var(--z-settings-modal)"
-          aria-label={t('devices.addServer.method.label')}
-          className="w-[320px]"
-          finalFocus={() => !pickedRef.current}
-        >
-          {item('ssh')}
-          {item('tunnel')}
-        </DropdownMenu.Content>
-      )}
+      <DropdownMenu.Content
+        side="bottom"
+        align="end"
+        sideOffset={4}
+        zIndex="var(--z-settings-modal)"
+        aria-label={t('devices.addServer.method.label')}
+        className="w-[320px]"
+        finalFocus={() => !pickedRef.current}
+      >
+        {item('ssh')}
+        {item('tunnel')}
+      </DropdownMenu.Content>
     </DropdownMenu.Root>
   )
 }
@@ -544,45 +542,43 @@ function DeviceRow({
           aria-haspopup="menu"
           render={<Button size="sm" variant="ghost">{t('devices.actions')}<ChevronDown size={12} /></Button>}
         />
-        {menuOpen && (
-          <DropdownMenu.Content
-            side="bottom"
-            align="start"
-            sideOffset={4}
-            zIndex="var(--z-settings-modal)"
-            className="min-w-[200px]"
-            finalFocus={() => !renamingRef.current}
+        <DropdownMenu.Content
+          side="bottom"
+          align="start"
+          sideOffset={4}
+          zIndex="var(--z-settings-modal)"
+          className="min-w-[200px]"
+          finalFocus={() => !renamingRef.current}
+        >
+          <MenuItem
+            data-testid={AUTOMATION_TEST_IDS.settingsDeviceRenameButton}
+            icon={<Pencil size={16} />}
+            onClick={() => { renamingRef.current = true; onStartRename() }}
           >
-            <MenuItem
-              data-testid={AUTOMATION_TEST_IDS.settingsDeviceRenameButton}
-              icon={<Pencil size={16} />}
-              onClick={() => { renamingRef.current = true; onStartRename() }}
-            >
-              {t('devices.menu.rename')}
+            {t('devices.menu.rename')}
+          </MenuItem>
+          {canManageLink && deviceAcceptsWork(device) && canOpenNewSessionOnDevice() && (
+            <MenuItem data-testid="settings-device-new-session" icon={<SquarePen size={16} />} onClick={() => openNewSessionOnDevice(device.device_id)}>
+              {t('devices.addServer.newTask')}
             </MenuItem>
-            {canManageLink && deviceAcceptsWork(device) && canOpenNewSessionOnDevice() && (
-              <MenuItem data-testid="settings-device-new-session" icon={<SquarePen size={16} />} onClick={() => openNewSessionOnDevice(device.device_id)}>
-                {t('devices.addServer.newTask')}
-              </MenuItem>
-            )}
-            {canManageLink && device.is_online && canReconnectDevice() && (
-              <MenuItem data-testid="settings-device-reconnect" icon={<RefreshCw size={16} />} onClick={() => reconnectDevice(device.device_id)}>
-                {t('devices.menu.reconnect')}
-              </MenuItem>
-            )}
-            {sshAddress && sshLink === null && (
-              <MenuItem icon={<Unplug size={16} />} data-testid="settings-device-ssh-disconnect" onClick={() => {
-                void disconnectSshDevice(device.device_id).catch(error => toast(t('devices.link.disconnectFailed'), 'error', messageForUser(error)))
-              }}>{translate('remoteHost.ssh.disconnect')}</MenuItem>
-            )}
-            {sshAddress && (
-              <MenuItem data-testid="settings-device-copy-address" icon={<Copy size={16} />} onClick={() => onCopyAddress(sshAddress)}>
-                {t('devices.menu.copyAddress')}
-              </MenuItem>
-            )}
-            {renderRemovalItems()}
-          </DropdownMenu.Content>
-        )}
+          )}
+          {canManageLink && device.is_online && canReconnectDevice() && (
+            <MenuItem data-testid="settings-device-reconnect" icon={<RefreshCw size={16} />} onClick={() => reconnectDevice(device.device_id)}>
+              {t('devices.menu.reconnect')}
+            </MenuItem>
+          )}
+          {sshAddress && sshLink === null && (
+            <MenuItem icon={<Unplug size={16} />} data-testid="settings-device-ssh-disconnect" onClick={() => {
+              void disconnectSshDevice(device.device_id).catch(error => toast(t('devices.link.disconnectFailed'), 'error', messageForUser(error)))
+            }}>{translate('remoteHost.ssh.disconnect')}</MenuItem>
+          )}
+          {sshAddress && (
+            <MenuItem data-testid="settings-device-copy-address" icon={<Copy size={16} />} onClick={() => onCopyAddress(sshAddress)}>
+              {t('devices.menu.copyAddress')}
+            </MenuItem>
+          )}
+          {renderRemovalItems()}
+        </DropdownMenu.Content>
       </DropdownMenu.Root>
     )
   }

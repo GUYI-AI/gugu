@@ -12,8 +12,6 @@ import { ChatProvider } from './store/chat'
 import { setPresenceBusContext } from './lib/agentPresenceStore'
 import { ToastProvider } from './components/Toast'
 import { Tooltip } from './components/ui/Tooltip'
-import { UnfinishedAgentCreateSweeper } from './components/UnfinishedAgentCreateSweeper'
-import { StarterContinuationHost } from './components/StarterContinuationHost'
 import { ShareIntakeHost } from './mobile/share-intake/ShareIntakeHost'
 import { AgentPresencePrewarm } from './components/AgentPresencePrewarm'
 import { AgentStatusFeedBridge } from './components/AgentStatusFeedBridge'
@@ -45,6 +43,7 @@ import { startIOSOwnerPublication } from './mobile/ios-runtime/startIOSOwnerPubl
 import { IOSHostRoot } from './mobile/ios-host/IOSHostRoot'
 import { observeAccountClosureV2Recovery } from './components/settings/accountDeletion/accountClosureV2Runtime'
 import { rendererLogger } from './lib/log'
+import { takeLegacyLocalStorage } from './lib/viewStateTable'
 import { isAccountClosureV2ErrorCode } from '../shared/account-closure-v2'
 
 import { platform } from './platform'
@@ -52,6 +51,10 @@ import { type RendererRpcHandlers, useRendererRpcHandlers } from './rpc-renderer
 import { KeyboardDispatcher } from '@renderer/lib/commands/keyboard-dispatcher'
 
 if (typeof window !== 'undefined') installConnectionHost()
+// The renderer's own create-agent flow kept per-owner records here (`gugu:agent-provision:pending:<owner>` to resume a
+// create, `gugu:agent-provision:starter:<owner>` for a preset team's opening message). The server owns creation now and
+// nothing writes these keys: whatever an older version left is removed once, on load.
+takeLegacyLocalStorage((key) => key.startsWith('gugu:agent-provision:'), () => {})
 
 function AuthenticatedProduct({ user }: { user: AuthUser }) {
   const [effectsActive, setEffectsActive] = useState(false)
@@ -88,10 +91,7 @@ function AuthenticatedProduct({ user }: { user: AuthUser }) {
         <KeyboardDispatcher />
         <AgentPresencePrewarm />
         <AgentStatusFeedBridge />
-        {/* 续建记录由壳持有；未完成创建的继续/删除入口在任务侧栏。 */}
-        <StarterContinuationHost active={effectsActive} />
         <ShareIntakeHost active={effectsActive} />
-        <UnfinishedAgentCreateSweeper active={effectsActive} />
         <AndroidChatBackgroundWatch active={effectsActive} />
         <ReleaseNotesOpener />
         <AppModalHost />

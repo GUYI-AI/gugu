@@ -89,10 +89,10 @@
   line-height: var(--lh-caption);
 }
 /* 触屏上点完一格,安卓 WebView 把 :hover 留在那一格(粘住的悬停),ghost 按钮的悬停底就一直铺在目标格上:
-   选中那格比平时亮一档(#3310 真界面对照时量到 4% 白底)。选中只由胶囊表达,
-   触屏上不留悬停底;有鼠标的照旧。 */
+   选中那格比平时亮一档(#3310 真界面对照时量到 4% 白底);按下的 --press 又在刚挪过去的胶囊上叠 ~150ms,
+   读成「按钮颜色闪了一下」(owner 12-05)。选中只由胶囊表达,触屏上悬停、按下都不叠色;有鼠标的照旧。 */
 @media (hover: none) {
-  [data-phone-shell] .gg-phone-nav-item:hover:not([data-disabled]) { background-color: transparent; }
+  [data-phone-shell] .gg-phone-nav-item { --hover: transparent; --press: transparent; }
 }
 [data-phone-shell] .gg-phone-nav-icon { position: relative; display: flex; }
 /* 字的行盒收紧到字号本身:12px 字配 18px 行高时,行盒上下的空白不对称(中文字体在安卓上尤其偏下),

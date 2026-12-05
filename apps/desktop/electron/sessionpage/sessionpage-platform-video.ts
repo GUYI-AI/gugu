@@ -3,6 +3,7 @@ import { setTimeout as delay } from 'node:timers/promises'
 import { invokeVideoModelAccess } from '../model-access'
 import { GENERATE_VIDEO_TOOL, videoArtifact, type SessionVideoGeneration } from '../mcp/gugu-video-generation'
 import { heldPlatformModelForSession, platformCredentialGenerationForSession } from './sessionpage-platform-model'
+import { videoJobFailure } from './platform-tool-failure'
 
 const VIDEO_ROUTE = '/v1/videos'
 
@@ -34,8 +35,7 @@ export function platformVideoGenerationForSession(sessionId: string): SessionVid
       }
       if (result.status !== 'completed') {
         const failure = result.error as { code?: unknown } | undefined
-        const reason = typeof failure?.code === 'string' ? ` (${failure.code})` : ''
-        throw new Error(`Video job ${jobId} ended with status ${String(result.status)}${reason}`)
+        throw videoJobFailure(jobId, String(result.status), typeof failure?.code === 'string' ? failure.code : undefined)
       }
       const artifact = videoArtifact.safeParse(result.artifact)
       if (!artifact.success) throw new Error(`Video job ${jobId} has no valid published file`)

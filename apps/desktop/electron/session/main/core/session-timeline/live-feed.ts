@@ -22,6 +22,8 @@ import { syncPending } from './asked-sync';
  * 一起拖死。接不上就 warn 一句，时间线照常可读，只是没有审批卡（与接这条之前的行为一致）。
  */
 function attachPendingRequests(entry: TimelineEntry): void {
+  const read = Promise.withResolvers<void>();
+  entry.liveRead = read.promise;
   void watchSessionState(entry.conversationId, (requests, queuedPrompts, liveReply, terminals, activeTurn, runtime) => {
     if (entry.disposed) return;
     entry.runtimeRequests = requests;
@@ -31,7 +33,7 @@ function attachPendingRequests(entry: TimelineEntry): void {
     entry.timeline.syncTerminals(terminals);
     entry.timeline.syncActiveTurn(activeTurn ?? null);
     entry.timeline.syncRuntime(runtime ?? null);
-  })
+  }, read.resolve)
     .then((watch) => {
       if (!watch) return;
       // 接上来之前这份 entry 可能已经被拆了 —— 那就当场把订阅也拆掉，❌ 别留一条没人拆的。
@@ -42,6 +44,7 @@ function attachPendingRequests(entry: TimelineEntry): void {
       entry.pendingWatch = watch;
     })
     .catch((error: unknown) => {
+      read.resolve();
       log.warn('sessionTimeline: failed to watch pending permissions', {
         conversationId: entry.conversationId,
         error: String(error),

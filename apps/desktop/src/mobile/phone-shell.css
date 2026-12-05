@@ -21,13 +21,17 @@
   background: transparent;
 }
 
-/* Centered conversation headers reserve two complete line boxes, even with larger body text. */
+/* Centered conversation headers reserve two complete line boxes (24 + 18), even with larger body text. A solid head
+   ended by one half-pixel hairline, as phone apps do: the line is the message stream's top edge, so the stream no longer
+   fades out under it (owner 12-05 picked B3: a transparent head over a 16px fade read as a floating band). */
 [data-phone-shell] .gg-pane-header[data-mobile][data-centered] {
   --font-title: 16px;
   --lh-title: 24px;
-  height: 52px;
+  height: 44px;
   min-height: 0;
+  border-bottom: 0.5px solid var(--border-strong);
 }
+[data-phone-shell] .gg-scroll-top-fade { mask-image: none; animation: none; }
 [data-phone-shell] .gg-pane-header[data-mobile][data-centered] .gg-phone-conversation-heading {
   display: flex;
   border-width: 0;

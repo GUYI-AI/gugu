@@ -181,6 +181,9 @@ function configAtBirth(
     ...(input.spawnedByRemote && { spawnedByRemote: input.spawnedByRemote }),
     ...(input.parentRemote && { parentRemote: input.parentRemote }),
     ...forkConfigAtBirth(input),
+    // An imported session's record stays where it was imported from: its place is known from birth.
+    ...(input.origin?.kind === 'import' && input.origin.recordPath
+      && { nativeRecord: { providerSessionId: input.origin.providerSessionId, path: input.origin.recordPath } }),
   };
 }
 

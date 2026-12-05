@@ -138,9 +138,7 @@ export const DOCS_CLASSIFIER_RUN = [
   "    contract=true",
   "  fi",
   "fi",
-  "# Route source checks and any due unit tests; the pinned Mac callee verifies admission.",
-  "policy_hosted=true",
-  "policy_mac=false",
+  "# Route any due unit tests; the pinned Mac callee verifies admission. Source checks always run hosted.",
   "unit_hosted=$tests",
   "unit_mac=false",
   "runner=GitHub-hosted",
@@ -183,7 +181,7 @@ export const DOCS_CLASSIFIER_RUN = [
   "    else",
   "      runner=mac1",
   "      reason='mac1 has capacity'",
-  "      policy_hosted=false; policy_mac=true; unit_hosted=false; unit_mac=$tests",
+  "      unit_hosted=false; unit_mac=$tests",
   "    fi",
   "  else",
   "    reason='Could not read mac1 pool load from the GitHub API'",
@@ -204,12 +202,10 @@ export const DOCS_CLASSIFIER_RUN = [
   "  echo \"native=$native\"",
   "  echo \"unit-hosted=$unit_hosted\"",
   "  echo \"unit-mac=$unit_mac\"",
-  "  echo \"policy-hosted=$policy_hosted\"",
-  "  echo \"policy-mac=$policy_mac\"",
   "  echo \"db=$db\"",
   "  echo \"contract=$contract\"",
   "} >> \"$GITHUB_OUTPUT\"",
-  "echo \"::notice title=ci-job-outputs::build=$build desktop-mac=$desktop_mac desktop-linux=$desktop_linux android=$android tests=$tests full=$full browser=$browser native=$native unit-hosted=$unit_hosted unit-mac=$unit_mac policy-hosted=$policy_hosted policy-mac=$policy_mac db=$db contract=$contract\"",
+  "echo \"::notice title=ci-job-outputs::build=$build desktop-mac=$desktop_mac desktop-linux=$desktop_linux android=$android tests=$tests full=$full browser=$browser native=$native unit-hosted=$unit_hosted unit-mac=$unit_mac db=$db contract=$contract\"",
 ].join("\n") + "\n"
 
 const WORKFLOW_ENV = {
@@ -249,8 +245,6 @@ const CHANGES_JOB = {
     "native": "${{ steps.classify.outputs.native }}",
     "unit-hosted": "${{ steps.classify.outputs.unit-hosted }}",
     "unit-mac": "${{ steps.classify.outputs.unit-mac }}",
-    "policy-hosted": "${{ steps.classify.outputs.policy-hosted }}",
-    "policy-mac": "${{ steps.classify.outputs.policy-mac }}",
     "db": "${{ steps.classify.outputs.db }}",
     "contract": "${{ steps.classify.outputs.contract }}"
   },

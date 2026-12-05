@@ -363,10 +363,7 @@ export default {
     "tourChoiceSub": "用 1 分钟了解左侧栏。",
     "tourChoiceStart": "开始导览（1 分钟）",
     "tourChoiceSkip": "跳过导览",
-    "themeTitle": "选一个主题",
-    "themeSub": "默认是 GitHub，以后可以在设置 → 界面里随时更换。",
     "skip": "跳过",
-    "themeDone": "完成",
     "back": "上一步",
     "stepCount": "{{current}} / {{total}}",
     "terminalLater": "之后可在设置 → 通用中更改",
@@ -528,7 +525,6 @@ export default {
       "byMobile": "手机端"
     },
     "create": {
-      "title": "创建智能体",
       "pickMachine": "选择机器",
       "welcome": "在 {{machine}} 上新建智能体",
       "placeholder": "输入任务内容",

@@ -1701,11 +1701,6 @@
   },
   {
     "rule": "complexity",
-    "file": "tests/unit/desktop/lib/teamProvisionSaga.test.ts",
-    "count": 1
-  },
-  {
-    "rule": "complexity",
     "file": "tests/unit/desktop/mcp/guguGuide6614.test.ts",
     "count": 1
   },

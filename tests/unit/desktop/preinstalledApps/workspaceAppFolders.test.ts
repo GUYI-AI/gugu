@@ -7,6 +7,8 @@
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { beforeAll, beforeEach, describe, expect, test, vi } from 'vitest'
+import { EditorView } from '@codemirror/view'
+import { undo } from '@codemirror/commands'
 import { listedIn } from './folderList'
 import { until } from '../../../support/awaitCondition'
 import { fakeSharedMenu } from './sharedMenu'
@@ -43,6 +45,8 @@ const coded = (code: string, message: string) => Object.assign(new Error(message
 const back = { handler: null as (() => void) | null, releases: 0 }
 const menu = fakeSharedMenu()
 const gugu = {
+  // The host's own editor kit: the folder rules dialog is an editor of it.
+  codemirror: vi.fn(async () => (await import('../../../../apps/desktop/src/session/app-runtime/codemirror-entry')).codemirror),
   showContextMenu: menu.showContextMenu,
   navigation: {
     go: vi.fn(async () => false),
@@ -597,7 +601,19 @@ describe('workspace file resource drag', () => {
 // revision),不能改的人只读;存不进去的规则说第几行第几列,对话框留着;被规则拒的移动,横幅说规则作者写的那句话和第几行。
 describe('文件夹规则', () => {
   const RULES = 'match "/合同/**" {\n  deny delete : "合同归档后不能删"\n}'
-  const text = () => $('rules-text') as HTMLTextAreaElement
+  // The dialog's editor, read and written as the text field it is to a person: its whole text, whether it can be
+  // changed, where the caret is.
+  const view = () => EditorView.findFromDOM($('rules-text').querySelector<HTMLElement>('.cm-editor')!)!
+  const text = () => ({
+    get value() { return view().state.doc.toString() },
+    set value(to: string) { view().dispatch({ changes: { from: 0, to: view().state.doc.length, insert: to } }) },
+    get readOnly() { return view().state.readOnly },
+    get selectionStart() { return view().state.selection.main.from },
+    get selectionEnd() { return view().state.selection.main.to },
+    dispatchEvent: (event: Event) => view().contentDOM.dispatchEvent(event),
+  })
+  const typed = (words: string, userEvent = 'input.type') => view().dispatch({ ...view().state.replaceSelection(words), userEvent })
+  const marked = () => [...$('rules-text').querySelectorAll('.cm-line')].map((line, at) => (line.classList.contains('cm-rule-refused') ? at + 1 : 0)).filter(Boolean)
   const openRules = async () => {
     $('new-doc').click()
     await menu.pick('文件夹规则…')
@@ -721,7 +737,7 @@ describe('文件夹规则', () => {
     $('rules-save').click()
     await until('the mistake said', () => !$('rules-error').hidden)
     expect([$('rules-dialog').hidden, $('rules-error').textContent, text().value]).toEqual([false, '第 2 行第 3 列：这里应该是 deny 开头的一行。上面的 match 是不是少了 }？', 'match "/a" {\n  allow create\n}'])
-    expect([document.activeElement, text().selectionStart, text().selectionEnd]).toEqual([text(), 15, 15])
+    expect([document.activeElement === view().contentDOM, text().selectionStart, text().selectionEnd]).toEqual([true, 15, 15])
     // A column is counted in characters: past one outside the BMP the caret is two units on.
     text().value = 'match "/😀" { deny create if kind == 7 }'
     refused(1, 31, '== compares two values of one kind, not a string and a int')
@@ -741,9 +757,113 @@ describe('文件夹规则', () => {
     expect($('rules-dialog').hidden).toBe(true)
   })
 
+  // gugu-dev#2285: a refusal names its statement by line, so the rules opened from it show line numbers and mark that
+  // line; opened from the menu nothing is marked; and when the rules were changed since, so that the line is no longer
+  // that statement, nothing is marked and the dialog says the rules changed.
+  describe('the statement that refused', () => {
+    const refusal = (line: number, rule: string) => Object.assign(new Error('A folder rule of this chat does not allow …'),
+      { code: 'denied', detail: { reason: 'folder-rule', op: 'create', path: '/合同/notes.md', match: '/合同/**', line, rule, message: '合同归档后不能删' } })
+    const refusedThenRules = async (line: number, rule: string, now: string, canEdit = true) => {
+      document.querySelector<HTMLButtonElement>('.banner .banner-close')?.click()
+      gugu.files.move.mockRejectedValueOnce(refusal(line, rule))
+      more('notes')!.click()
+      await menu.pick('更多', '移动到…')
+      await settle()
+      ;[...$('move-targets').querySelectorAll<HTMLButtonElement>('.move-target')].find((t) => t.textContent === '合同')!.click()
+      await until('the refusal said', () => !!document.querySelector('.banner .banner-action'))
+      gugu.files.rules.mockResolvedValueOnce({ chat: 'chat-1', rules: now, revision: 4, updatedAt: ago(30), canEdit })
+      document.querySelector<HTMLButtonElement>('.banner .banner-action')!.click()
+      await until('the rules opened from the refusal', () => !$('rules-dialog').hidden)
+    }
+
+    test('is marked, with line numbers, when the rules are opened from the refusal; not when they are opened from the menu', async () => {
+      await refusedThenRules(2, 'deny delete : "合同归档后不能删"', RULES)
+      expect(marked()).toEqual([2])
+      // (The gutter's first element is its own hidden measure of the widest number, not a line's.)
+      expect([...$('rules-text').querySelectorAll<HTMLElement>('.cm-lineNumbers .cm-gutterElement')].filter((n) => n.style.visibility !== 'hidden').map((n) => n.textContent)).toEqual(['1', '2', '3'])
+      expect($('rules-hint').textContent).not.toContain('改过')
+      // The mark says which statement by its line: once the text changes it no longer can, and goes.
+      typed('# 新的一行\n')
+      expect(marked()).toEqual([])
+      $('rules-cancel').click()
+      gugu.files.rules.mockResolvedValueOnce({ chat: 'chat-1', rules: RULES, revision: 4, updatedAt: ago(30), canEdit: true })
+      await openRules()
+      expect([text().value, marked()]).toEqual([RULES, []])
+    })
+
+    test('is not marked when the rules were changed since: the dialog says they were', async () => {
+      await refusedThenRules(2, 'deny delete : "合同归档后不能删"', `# 改过了\n${RULES}`)
+      expect(marked()).toEqual([])
+      expect($('rules-hint').textContent).toContain('规则在这之后改过，下面是现在的规则。')
+      $('rules-cancel').click()
+      // A line the rules no longer have is no line to mark either.
+      await refusedThenRules(9, 'deny delete', RULES)
+      expect(marked()).toEqual([])
+      expect($('rules-hint').textContent).toContain('规则在这之后改过')
+    })
+  })
+
+  // The editor is to a person the text field it replaced: what is typed, composed with an input method or pasted is
+  // in the text that is saved, and what was typed is taken back by undo, back to what was read and no further.
+  describe('the rules editor as a text field', () => {
+    const paste = (words: string) => view().contentDOM.dispatchEvent(Object.assign(new Event('paste', { bubbles: true, cancelable: true }),
+      { clipboardData: { getData: (type: string) => (type === 'text/plain' ? words : ''), types: ['text/plain'] } }))
+    const opened = async (canEdit = true) => {
+      gugu.files.rules.mockResolvedValueOnce({ chat: 'chat-1', rules: RULES, revision: 4, updatedAt: ago(30), canEdit })
+      await openRules()
+      view().dispatch({ selection: { anchor: view().state.doc.length } })
+    }
+    const saved = async () => {
+      gugu.files.setRules.mockClear()
+      $('rules-save').click()
+      await until('saved and closed', () => $('rules-dialog').hidden === true)
+      return gugu.files.setRules.mock.calls[0]![1]
+    }
+
+    test('what is typed is saved', async () => {
+      await opened()
+      typed('\nmatch "/**" { deny delete }')
+      expect(await saved()).toBe(`${RULES}\nmatch "/**" { deny delete }`)
+    })
+
+    test('undo takes back what was typed, back to the rules as read and no further; rules opened again start a new history', async () => {
+      await opened()
+      typed('\n# one')
+      typed('\n# two')
+      expect(text().value).toBe(`${RULES}\n# one\n# two`)
+      while (undo(view())) { /* until there is nothing to take back */ }
+      expect(text().value).toBe(RULES)
+      typed('\n# kept')
+      $('rules-cancel').click()
+      await opened()
+      expect([text().value, undo(view())]).toEqual([RULES, false])
+    })
+
+    test('words composed with an input method are in the text and saved', async () => {
+      await opened()
+      // What the editor makes of a composition: one change marked as composed. (The keystrokes of a real input method
+      // are the browser's; this is the editor's side of it.)
+      typed('\n# 合同', 'input.type.compose')
+      typed('归档', 'input.type.compose')
+      expect(text().value).toBe(`${RULES}\n# 合同归档`)
+      expect(await saved()).toBe(`${RULES}\n# 合同归档`)
+    })
+
+    test('pasted text goes in where the caret is, its lines kept, and is saved; a member who only reads pastes nothing', async () => {
+      await opened()
+      paste('\nmatch "/报价/**" {\n  deny delete\n}')
+      expect(text().value).toBe(`${RULES}\nmatch "/报价/**" {\n  deny delete\n}`)
+      expect(await saved()).toBe(`${RULES}\nmatch "/报价/**" {\n  deny delete\n}`)
+      await opened(false)
+      paste('\n# not mine to change')
+      expect([text().value, text().readOnly]).toEqual([RULES, true])
+      $('rules-cancel').click()
+    })
+  })
+
   test('a move a folder rule refuses says what the rule\'s author wrote, and which line', async () => {
     gugu.files.move.mockRejectedValueOnce(Object.assign(new Error('A folder rule of this chat does not allow putting /合同/notes.md there: 合同文件名写成 20261204-标题.pdf. The rule (line 2, in match "/合同/**"): deny create …'),
-      { code: 'denied', detail: { reason: 'folder-rule', op: 'create', path: '/合同/notes.md', match: '/合同/**', line: 2, rule: 'deny create …', message: '合同文件名写成 20261204-标题.pdf' } }))
+      { code: 'denied', detail: { reason: 'folder-rule', op: 'create', path: '/合同/notes.md', match: '/合同/**', line: 2, rule: 'deny delete : "合同归档后不能删"', message: '合同文件名写成 20261204-标题.pdf' } }))
     more('notes')!.click()
     await menu.pick('更多', '移动到…')
     await settle()
@@ -759,6 +879,8 @@ describe('文件夹规则', () => {
       document.querySelector<HTMLButtonElement>('.banner .banner-action')!.click()
       await until('the rules opened from the refusal', () => !$('rules-dialog').hidden)
       expect([text().value, text().readOnly]).toEqual([RULES, true])
+      // …with the statement that refused marked: line 2, as the refusal said.
+      expect(marked()).toEqual([2])
       $('rules-cancel').click()
       gugu.files.move.mockRejectedValueOnce(coded('unavailable', 'offline'))
       more('notes')!.click()
