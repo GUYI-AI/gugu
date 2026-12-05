@@ -28,7 +28,7 @@ export function videoJobFailure(jobId: string, status: string, code: string | un
       return platformToolFailure(
         'The video was not generated: the video provider refused or failed it, most often for content moderation or copyright.',
         'not-charged',
-        `Rephrase the prompt — avoid real people, brands and copyrighted characters — and try again. ${job}`)
+        `Tell the person and ask how they want to change the prompt before trying again: a rewritten prompt is no longer what they asked for, and each attempt is a new paid video. ${job}`)
     case 'submission_rejected':
       return platformToolFailure(
         'The video service refused the request before generating anything.',

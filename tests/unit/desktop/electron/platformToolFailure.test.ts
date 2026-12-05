@@ -3,11 +3,11 @@ import { describe, expect, test } from 'vitest'
 import { platformToolFailure, videoJobFailure } from '../../../../apps/desktop/electron/sessionpage/platform-tool-failure'
 
 describe('platform tool failures read as sentences, with the charge stated', () => {
-  test('a provider-failed video was refunded and says how to retry', () => {
+  test('a provider-failed video was refunded and asks the person before any retry', () => {
     const { message } = videoJobFailure('job-1', 'failed', 'generation_failed')
     expect(message).toContain('refused or failed it, most often for content moderation or copyright.')
     expect(message).toContain('This was not charged.')
-    expect(message).toContain('avoid real people, brands and copyrighted characters')
+    expect(message).toContain('ask how they want to change the prompt before trying again')
     expect(message).toMatch(/\(video job job-1\)$/)
     expect(message).not.toContain('generation_failed')
   })
