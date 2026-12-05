@@ -255,10 +255,12 @@ export async function isMissingMacDeveloperTool(
 }
 
 /**
- * Whether `candidate` is the main executable of an Electron desktop app: `resources/app.asar` sits beside it. A desktop
+ * Whether `candidate` is the main executable of an Electron desktop app: `resources\app.asar` sits beside it. A desktop
  * app is never the CLI of the same name, and running it (`--version`, `acp`) opens or raises its window instead of
- * answering: the OpenCode desktop app is `OpenCode.exe` in `%LOCALAPPDATA%\Programs\ai.opencode.desktop`, which `opencode`
- * finds once that directory is on PATH. Decided from the file layout on the target host, without running it.
+ * answering. Windows only, because only there does the app answer the CLI's name: the OpenCode desktop app installs
+ * `OpenCode.exe` into `%LOCALAPPDATA%\Programs\ai.opencode.desktop`, and a case-insensitive `opencode` lookup finds it
+ * once that directory is on PATH (its Linux executable is `ai.opencode`; on macOS it stays inside the app bundle).
+ * Decided from the file layout, without running it.
  */
 export async function isDesktopAppExecutable(
   candidate: string,
@@ -266,19 +268,10 @@ export async function isDesktopAppExecutable(
   platform?: Platform,
   env?: Record<string, string>,
 ): Promise<boolean> {
-  const plat = targetPlatform(platform);
-  if (plat === 'macos') return false; // An app bundle keeps its executable in Contents/MacOS, which is not put on PATH.
-  const real = await resolveRealpath(candidate, ctx, plat);
-  const separator = Math.max(real.lastIndexOf('\\'), real.lastIndexOf('/'));
+  if (targetPlatform(platform) !== 'windows') return false;
+  const separator = Math.max(candidate.lastIndexOf('\\'), candidate.lastIndexOf('/'));
   if (separator < 0) return false;
-  const directory = real.slice(0, separator);
-  if (plat === 'windows') return (await resolveCommandPath(`${directory}\\resources\\app.asar`, ctx, plat, env)) !== null;
-  try {
-    await ctx.exec('test', ['-f', `${directory}/resources/app.asar`], { timeout: WHICH_TIMEOUT_MS, env });
-    return true;
-  } catch {
-    return false;
-  }
+  return (await resolveCommandPath(`${candidate.slice(0, separator)}\\resources\\app.asar`, ctx, 'windows', env)) !== null;
 }
 
 const NODE_SCRIPT_NAME = /\.[cm]?js$/i;

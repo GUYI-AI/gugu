@@ -1490,8 +1490,8 @@ export class HostDependencyManager<Ctx extends IExecutionContext = IExecutionCon
    * The one discovery order: PATH hits of each command name (stopping at the first name that has an
    * accepted hit), then the vendor's known paths. A hit that is not the descriptor's program is skipped,
    * not returned: the zcode .deb puts its Electron app on PATH as `zcode`, and taking it would hide the
-   * CLI at the known path (`programKind`). An Electron desktop app of the same name is skipped for every descriptor: the
-   * OpenCode desktop app on PATH answers `opencode` (`isDesktopAppExecutable`). macOS's `/usr/bin/git` stub without the
+   * CLI at the known path (`programKind`). On Windows a same-named Electron desktop app is skipped for every descriptor:
+   * the OpenCode desktop app on PATH answers `opencode` (`isDesktopAppExecutable`). macOS's `/usr/bin/git` stub without the
    * developer tools is skipped the same way, without running it (`isMissingMacDeveloperTool`).
    */
   private async discoverPaths(descriptor: DependencyDescriptor): Promise<string[]> {
