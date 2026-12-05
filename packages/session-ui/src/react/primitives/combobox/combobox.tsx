@@ -95,8 +95,9 @@ function ComboboxList({
   after?: React.ReactNode;
 }) {
   return (
+    // Ten 36px rows and the list's 4px padding top and bottom before it scrolls; the search row above it is the 2.25rem.
     <ScrollContainer
-      maxHeight="min(18rem, calc(var(--available-height) - 2.25rem))"
+      maxHeight="min(calc(10 * 2.25rem + 0.5rem), calc(var(--available-height) - 2.25rem))"
       className={styles.comboboxListScroller}
       viewportClassName={styles.comboboxListViewport}
     >

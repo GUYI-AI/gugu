@@ -871,7 +871,7 @@ export const usageBarFillWarn = style({
 });
 
 /**
- * 模型清单本身不自己滚:滚动区是 `Combobox.List` 外面那层(primitive 的 ScrollContainer,18rem 封顶),
+ * 模型清单本身不自己滚:滚动区是 `Combobox.List` 外面那层(primitive 的 ScrollContainer,装满 10 行才滚),
  * 末尾两条去路(`after`)也在里面,跟着清单一起滚(owner 11-25:「配置模型」是列表最后一行)。
  * ❌ 别在这里再挂 maxHeight/overflow:清单自己一滚,去路就又被挤到它外面、像钉死在底下。
  */
@@ -1083,7 +1083,7 @@ export const modelEffortRow = style({
   paddingBottom: '0.5rem',
   borderTop: `1px solid ${vars.border}`,
   // #5627 —— 这一行是清单的**兄弟节点**、排在清单之后,位置本来就对;但它没有底,
-  // 于是可滚的清单(maxHeight 18rem + overflowY auto)从它**底下**滚过去,
+  // 于是可滚的清单(ScrollContainer 封顶 + overflowY auto)从它**底下**滚过去,
   // 档位标签画在模型行上(owner 实测 8 对叠字)。用面板自己的背景 token,
   // ❌ 不新拍颜色、❌ 不用半透明、❌ 不动位置。
   backgroundColor: vars.surfaceBase,
@@ -1549,13 +1549,14 @@ export const composerRowName = style({
 // ❌ 别再回到两段式行:那一版一屏只放得下五六条,说明行又被 288px 的面板截成省略号,两头都没讲清。
 
 /** A model row: the list moves its own focus (the keyboard), so a focused row is a highlighted one. */
-export const modelRow = style({
+/** A model row; the one whose detail card is open stays highlighted (`menuSubmenuRow`). */
+export const modelRow = style([menu.menuSubmenuRow, {
   selectors: {
     '&[data-disabled][role="option"]': { pointerEvents: 'auto' },
     '&:focus-visible:not([data-pointer-focus])': { backgroundColor: 'var(--menu-item-hover)' },
     '&[data-route-repair-target]': { backgroundColor: 'var(--menu-item-hover)' },
   },
-});
+}]);
 
 /** 认不出厂商的行那枚通用兜底图标:淡色,一眼看得出不是某家的 logo。 */
 export const modelPanelItemIconFallback = style({ color: 'var(--menu-icon)' });

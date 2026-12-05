@@ -645,7 +645,7 @@ export function ComposerModelMenu({
       {...detailHoverProps(m.id)}
     >
       <span
-        className={m.icon ? menu.menuRowIcon : `${menu.menuRowIcon} ${styles.modelPanelItemIconFallback}`}
+        className={m.icon ? `${menu.menuRowIcon} ${menu.menuRowLogo}` : `${menu.menuRowIcon} ${styles.modelPanelItemIconFallback}`}
         data-slot="composer-model-icon"
         data-fallback={m.icon ? undefined : ''}
         aria-hidden="true"
