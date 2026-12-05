@@ -1,5 +1,6 @@
 // One walk over the repo and one TypeScript parse per script, shared by the checks that read source as an AST: file URL
-// paths (here, every script) and effect-fetch-state.mts (the renderer's sources). Exits 1 on any finding.
+// paths (here, every script), effect-fetch-state.mts (the renderer's sources) and loop-motion.mts (JS-driven animation
+// loops in renderer and package sources). Exits 1 on any finding.
 //
 // File URL paths: a file URL string or `new URL(import.meta.url).pathname` used as a filesystem path keeps its percent
 // encoding, so a non-ASCII path (this repo is full of them) never matches. Use fileURLToPath(...).
@@ -7,6 +8,7 @@ import { readFileSync, readdirSync } from 'node:fs'
 import { extname } from 'node:path'
 import ts from 'typescript'
 import { RULES, isRuleSource, report } from './effect-fetch-state.mts'
+import { isLoopMotionSource, loopMotionLines } from './loop-motion.mts'
 
 const SCRIPT_EXTENSIONS = new Set(['.cjs', '.cts', '.js', '.jsx', '.mjs', '.mts', '.ts', '.tsx'])
 const SKIPPED_DIRECTORIES = new Set(['.git', '.next', '.vite', 'build', 'coverage', 'dist', 'node_modules', 'out', 'playwright-report', 'test-results'])
@@ -56,7 +58,7 @@ function isImportMetaUrlPathname(node: ts.Node): boolean {
     }))
 }
 
-const urlProblems: string[] = []
+const urlProblems: string[] = [], loopMotion: string[] = []
 const found = Object.fromEntries(Object.keys(RULES).map((rule) => [rule, {}])) as Record<keyof typeof RULES, Record<string, number[]>>
 const files = scripts()
 for (const path of files) {
@@ -78,6 +80,10 @@ for (const path of files) {
     const lines = linesOf(source)
     if (lines.length > 0) found[rule as keyof typeof RULES][path] = lines
   }
+  if (isLoopMotionSource(path)) {
+    const lines = loopMotionLines(source)
+    if (lines.length > 0) loopMotion.push(`loop-motion: ${path}: ${lines.join(', ')}`)
+  }
 }
 
 for (const problem of urlProblems) console.error(problem)
@@ -85,4 +91,6 @@ if (urlProblems.length > 0) console.error(`file URL path guard failed: ${urlProb
 else console.log(`file URL path guard passed: ${files.length} files scanned, 0 violations`)
 const effect = report(found)
 console.log(effect.length > 0 ? effect.join('\n') : 'effect-fetch-state: clean')
-if (urlProblems.length + effect.length > 0) process.exitCode = 1
+if (loopMotion.length > 0) console.log([...loopMotion, 'A looping animation is CSS keyframes that stop when unseen (data-animation-off), not a JS frame loop: scripts/checks/loop-motion.mts'].join('\n'))
+else console.log('loop-motion: clean')
+if (urlProblems.length + effect.length + loopMotion.length > 0) process.exitCode = 1
