@@ -119,15 +119,28 @@ export function createSessionIndexStore(sqlite: Database.Database) {
     return true;
   }
 
-  const replace = sqlite.transaction((sessionId: string, turns: readonly TranscriptTurn[], stamp: string | null) => {
-    const gone = new Set(storedIds.all(sessionId) as string[]);
-    for (const turn of turns) {
-      gone.delete(turn.id);
-      putTurn(sessionId, turn);
-    }
-    for (const id of gone) dropTurn(sessionId, id);
+  const putPage = sqlite.transaction((sessionId: string, turns: readonly TranscriptTurn[]) => {
+    for (const turn of turns) putTurn(sessionId, turn);
+  });
+
+  const finish = sqlite.transaction((sessionId: string, kept: ReadonlySet<string>, stamp: string | null) => {
+    for (const id of storedIds.all(sessionId) as string[]) if (!kept.has(id)) dropTurn(sessionId, id);
     markIndexed.run(sessionId, stamp);
   });
+
+  /**
+   * A session's turns, page by page as the timeline reads them: one page is held and written at a time. Its stamp is
+   * cleared first and set by `finish`, so a read cut off midway is read again.
+   */
+  async function replace(sessionId: string, pages: AsyncIterable<readonly TranscriptTurn[]>): Promise<ReadonlySet<string>> {
+    clearStamp.run(sessionId);
+    const kept = new Set<string>();
+    for await (const page of pages) {
+      putPage(sessionId, page);
+      for (const turn of page) kept.add(turn.id);
+    }
+    return kept;
+  }
 
   const update = sqlite.transaction((sessionId: string, turns: readonly TranscriptTurn[], removed: readonly string[]) => {
     let changed = removed.length > 0;
@@ -144,7 +157,7 @@ export function createSessionIndexStore(sqlite: Database.Database) {
   const missing = sqlite.prepare(`INSERT INTO session_index_state (session_id, retry_at) VALUES (?, ?)
     ON CONFLICT(session_id) DO UPDATE SET retry_at = excluded.retry_at WHERE retry_at IS NOT NULL`);
 
-  return { replace, update, drop,
+  return { replace, finish, update, drop,
     failed(sessionId: string, retryAt: number) { missing.run(sessionId, retryAt); },
   };
 }

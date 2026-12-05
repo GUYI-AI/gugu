@@ -78,7 +78,8 @@ export function createStandInTimeline(input: StandInTimelineInput): SessionTimel
       from.epoch === epoch
         ? { ok: true, batch: { from: from.seq, cursor, turns: [], removedTurnIds: [], settlements: [] } }
         : { ok: false, reset: 'epoch_changed', snapshot: snapshot() },
-    getOlder: () => ({ epoch, turns: [], hasOlder: false }),
+    getOlder: async () => ({ epoch, turns: [], hasOlder: false }),
+    async *pages() { yield snapshot().turns; },
     subscribe: (from, listener: (result: TimelineAfterResult) => void) => {
       let done = false;
       // A reader that holds nothing of this timeline gets it whole at once, as from a record's timeline.

@@ -1,5 +1,5 @@
 import { homedir } from 'node:os';
-import { isAbsolute, join } from 'node:path';
+import { basename, dirname, isAbsolute, join } from 'node:path';
 import { resolveGuguHome } from '@gugu/core/local/state/paths';
 import type { SessionRecordHarness, SessionRecordLocator } from '@gugu/session-core/session-record';
 import { piAgentDir } from '@gugu/session-plugins/agents/pi-agent-dir';
@@ -110,10 +110,8 @@ type LocateSessionRecordInput = {
   /** OS home。缺省读 `os.homedir()`。 */
   homeDir?: string;
   /**
-   * 咕咕替这一家托管的配置根（`resolveAgentHome().configRoot`）。
-   * **今天表里各家都是 `injectionMode: 'runtime'`**，所以实际恒为 null；留着这一维是因为
-   * 「某家改判成托管」是一次 descriptor 改动，那时记录会整份搬到托管 home 下，
-   * 而这一层如果不认它，手机上会看到「会话在、时间线空」。
+   * 咕咕替这一家托管的配置根（`resolveAgentHome().configRoot`，例如 Claude 的 `<GUGU_HOME>/agent-homes/claude/.claude`）。
+   * 托管的会话记录写在这里；导入的会话记录留在用户自己的配置根里，只有不带 `managedOnly` 时才找得到。
    */
   managedConfigRoot?: string | null;
   managedOnly?: boolean;
@@ -171,7 +169,10 @@ export function locateSessionRecord(input: LocateSessionRecordInput): SessionRec
   const dirs = input.managedOnly ? candidates([managed]) : candidates([...homesOf(row, where, managed), ...(input.fallbackConfigRoots ?? [])]);
   if (row.format === 'codex') return codexLocation(providerSessionId, input.recordPath, dirs.map(dir => join(dir, row.sub)));
   if (!row.opencode) {
-    return { supported: true, locator: { harness: row.format, providerSessionId, roots: dirs.map((dir) => join(dir, row.sub)) } };
+    // A Claude record whose file is known (an imported one, `config.nativeRecord`) is also read where it is, even by a
+    // read kept to the managed root: that is reading a known file, not searching the person's config roots.
+    const roots = candidates([...dirs.map((dir) => join(dir, row.sub)), knownRecordRoot(row.format, providerSessionId, input.recordPath)]);
+    return { supported: true, locator: { harness: row.format, providerSessionId, roots } };
   }
 
   // opencode 族：库文件名可以被 `<家>_DB` 整个指定(绝对路径排最前;相对路径换掉库名)。
@@ -190,6 +191,12 @@ export function locateSessionRecord(input: LocateSessionRecordInput): SessionRec
       ...(dbEnv || flagOn(env[channelOffEnv]) ? {} : { channelDbs: { app, dirs } }),
     },
   };
+}
+
+/** A Claude record file `<root>/<project>/<session id>.jsonl` → `<root>`; null for another harness, or a file not this session's. */
+function knownRecordRoot(format: string, providerSessionId: string, path: string | undefined): string | null {
+  if (format !== 'claude' || !path || !isAbsolute(path) || basename(path) !== `${providerSessionId}.jsonl`) return null;
+  return dirname(dirname(path));
 }
 
 /** 一家的候选根：托管根 → 环境变量指的根(按序)→ 默认根，保序去重。 */
