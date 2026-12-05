@@ -54,7 +54,7 @@ export function ExpertMarket({ query, installedOnly, kind, onKindChange, onUse }
   }
 
   const cards = shown.of(kind, category);
-  const open = openId ? catalog.byId.get(openId) ?? null : null;
+  const open = openId ? catalog.byId[openId] ?? null : null;
   const grouped = category === 'all' && kind === 'expert' && !query.trim() && !installedOnly;
   const otherKind: Kind = kind === 'expert' ? 'team' : 'expert';
   const otherCount = query.trim() ? shown.of(otherKind).length : 0;

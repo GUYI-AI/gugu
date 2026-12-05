@@ -185,10 +185,10 @@ function useAgentExpert(draftKey: string, chatId: string | null, folder: { devic
   const catalog = useExpertCatalog();
   const expert = expertChoices.get(draftKey);
   const [handing, setHanding] = useState(false);
-  const leadName = expert?.teamLeadId ? catalog?.byId.get(expert.teamLeadId)?.name : undefined;
+  const leadName = expert?.teamLeadId ? catalog?.byId[expert.teamLeadId]?.name : undefined;
   const creation: ExpertCreation | null = expert && catalog ? {
     expert,
-    members: expert.teamMemberIds.flatMap((id) => catalog.byId.get(id) ?? []),
+    members: expert.teamMemberIds.flatMap((id) => catalog.byId[id] ?? []),
     memberFirstTurn: (member: Expert) => translate('expert.memberFirstTurn', { team: expert.name, lead: leadName ?? member.name }),
   } : null;
   const handTeam = expert?.kind === 'team' && !chatId ? (input: Parameters<typeof handTeamToNewGroup>[0]['input']) => {

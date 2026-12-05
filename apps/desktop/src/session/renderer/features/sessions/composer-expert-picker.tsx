@@ -21,7 +21,7 @@ export function useExpertCatalog(): ExpertCatalog | undefined {
 /** A team's lead and members, in that order, as the catalog has them. */
 export function teamPeople(catalog: ExpertCatalog, team: Expert): Expert[] {
   return [team.teamLeadId, ...team.teamMemberIds].flatMap((id) => {
-    const person = id ? catalog.byId.get(id) : undefined;
+    const person = id ? catalog.byId[id] : undefined;
     return person ? [person] : [];
   });
 }
@@ -73,7 +73,7 @@ export function ComposerExpertPicker({ choice, onPick, teams = true, onOpenMarke
   const previewOf = (target: HTMLElement) => {
     const row = target.closest<HTMLElement>('[role^="menuitem"]');
     const id = row?.querySelector<HTMLElement>('[data-expert-id]')?.dataset.expertId;
-    const expert = id ? catalog?.byId.get(id) : undefined;
+    const expert = id ? catalog?.byId[id] : undefined;
     const popup = popupRef.current?.getBoundingClientRect();
     if (!row || !expert || !popup) { if (row) setPreview(null); return; }
     if (preview?.expert.id === expert.id) return;

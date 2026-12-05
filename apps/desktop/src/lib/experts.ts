@@ -33,9 +33,10 @@ export type Expert = {
 
 export type ExpertCatalog = {
   experts: Expert[]
-  byId: ReadonlyMap<string, Expert>
+  // Plain records, not Maps: the catalog is kept across restarts as JSON.
+  byId: Readonly<Record<string, Expert>>
   /** When the account last used each expert or team (picked it for a new agent). */
-  usedAt: ReadonlyMap<string, string>
+  usedAt: Readonly<Record<string, string>>
 }
 
 type ExpertRow = {
@@ -64,8 +65,8 @@ export const expertCatalog = replica({
     }))
     return {
       experts: list,
-      byId: new Map(list.map((expert) => [expert.id, expert])),
-      usedAt: new Map((uses.data as { expert_id: string; used_at: string }[]).map((use) => [use.expert_id, use.used_at])),
+      byId: Object.fromEntries(list.map((expert) => [expert.id, expert])),
+      usedAt: Object.fromEntries((uses.data as { expert_id: string; used_at: string }[]).map((use) => [use.expert_id, use.used_at])),
     }
   },
   fresh: 5 * 60_000,
@@ -74,7 +75,7 @@ export const expertCatalog = replica({
 
 /** Installed, as the market says it: used, or the account's own. */
 export function isInstalled(catalog: ExpertCatalog, expert: Expert): boolean {
-  return expert.mine || catalog.usedAt.has(expert.id)
+  return expert.mine || Object.hasOwn(catalog.usedAt, expert.id)
 }
 
 /** What the search box matches: name, profession, category, description, tags, and a team's members by name and profession. */
@@ -83,7 +84,7 @@ export function expertMatches(catalog: ExpertCatalog, expert: Expert, query: str
   if (!words.length) return true
   const members = expert.kind === 'team'
     ? [expert.teamLeadId, ...expert.teamMemberIds].flatMap((id) => {
-      const member = id ? catalog.byId.get(id) : undefined
+      const member = id ? catalog.byId[id] : undefined
       return member ? [member.name, member.profession] : []
     })
     : []
@@ -96,7 +97,7 @@ export function expertMatches(catalog: ExpertCatalog, expert: Expert, query: str
 export function usedFirst(catalog: ExpertCatalog, experts: readonly Expert[]): Expert[] {
   const order = new Map(experts.map((expert, index) => [expert.id, index]))
   return [...experts].sort((a, b) => {
-    const ua = catalog.usedAt.get(a.id), ub = catalog.usedAt.get(b.id)
+    const ua = catalog.usedAt[a.id], ub = catalog.usedAt[b.id]
     if (ua && ub) return ub.localeCompare(ua)
     if (ua || ub) return ua ? -1 : 1
     return order.get(a.id)! - order.get(b.id)!
