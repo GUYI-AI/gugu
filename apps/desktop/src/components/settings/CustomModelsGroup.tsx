@@ -134,9 +134,9 @@ const CustomModels = observer(function CustomModels({ machine, addRequested, onA
         note={group === 'coding-plan' ? translate('customModels.subscriptionDescription') : undefined} actions={<span className="flex items-center gap-2">
         {group === 'coding-plan' && <Button size="icon" variant="ghost" className="gg-model-icon-button" aria-label={translate('subscriptions.refresh')} title={translate('subscriptions.refresh')}
           data-testid="coding-plan-refresh" disabled={refreshing} onClick={() => void refreshPlans()}>{refreshing ? <LoadingIndicator size="inline" /> : <RefreshCw className="size-4" />}</Button>}
-        <Button size="sm" variant={group === 'coding-plan' ? 'outline' : 'ghost'}
+        <Button size="sm" variant="ghost"
           onClick={() => setEditing({ group: group === 'coding-plan' ? group : 'api' })} data-testid={addId}>
-          {group === 'custom' && <Plus aria-hidden="true" className="size-4" />}{translate(add)}
+          <Plus aria-hidden="true" className="size-4" />{translate(add)}
         </Button>
       </span>} footer={feedback?.group === group ? <SettingsNote role="status">{feedback.text}</SettingsNote> : undefined}>
       {group === 'coding-plan' && accountAgents.sort((a, b) => Number(a.id === 'claude') - Number(b.id === 'claude')).map(agent => (
