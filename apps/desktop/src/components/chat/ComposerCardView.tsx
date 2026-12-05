@@ -1,4 +1,4 @@
-import { useEffect, type ReactNode } from 'react'
+import { useEffect, type CSSProperties, type ReactNode } from 'react'
 import type { TFunction } from 'i18next'
 import { useTranslation } from 'react-i18next'
 import { presentAgentStatus } from '@gugu/core/shared/agentStatusPresentation'
@@ -25,6 +25,7 @@ import { useAuth } from '../../store/auth'
 import type { MemberProfileCardModel } from '../MemberProfileCard'
 import { openAgentCardSession } from './openAgentCardSession'
 import { AgentStatusGlyph } from '../../session/renderer/lib/components/agent-status-indicator'
+import { agentCardBirth } from '../../lib/messages/pendingAgentCardBridge'
 
 /**
  * 卡的记号:Agent 卡 画接手那个 agent 的引擎字形(和侧栏会话行同一枚),已安排卡画一枚钟。
@@ -50,8 +51,10 @@ export function ComposerCardHead({ type, agentUserId }: { type: ComposerCard['ty
  * gugu-dev#181 Agent 卡 / 已安排卡:是什么(右上时刻)、原话、文件名(有附件时)、交给谁(行尾状态与侧栏同一套读数)。
  * 量值照聊天里的兄弟卡(App 安装包卡:12px 圆角、1px 边、12px 内边距、行距 8px);❌ 上下两截、❌ 另起状态条。
  */
-export function ComposerCardView({ card, isMine, isGroup, chatId, senderName, time, memberProfiles, onOpenTopic, onOpenFile }: {
+export function ComposerCardView({ card, messageId, isMine, isGroup, chatId, senderName, time, memberProfiles, onOpenTopic, onOpenFile }: {
   card: Exclude<ComposerCard, QuestionCard>
+  /** The card's message: a card this device just sent plays its arrival (`CardArrival`). */
+  messageId?: string
   isMine: boolean
   isGroup: boolean
   chatId: string
@@ -87,6 +90,7 @@ export function ComposerCardView({ card, isMine, isGroup, chatId, senderName, ti
       text={words.text}
       onOpen={agentCardOpenAction(session, owned, place.local, onOpenTopic)}
       links={!!onOpenFile}
+      arrivalId={messageId}
     >
       {agentCardFiles(session ? words.files : [], onOpenFile)}
       {agentCardRecipient(session, owned, place.label, identity, agentName, join, status, t)}
@@ -171,7 +175,7 @@ function agentCardRecipient(
  * Agent 卡 / 已安排卡的那一面:卡头(记号、是什么、时刻)、原话,底下一行由调用方给。只管长相,❌ 读任何数据 ——
  * 群里的卡(ComposerCardView)和示例项目(#709)里那张预先写好的卡画的是同一面。
  */
-export function ComposerCardFrame({ cardType, mark, title, time, text, onOpen, tour, links = false, children }: {
+export function ComposerCardFrame({ cardType, mark, title, time, text, onOpen, tour, links = false, arrivalId, children }: {
   cardType: ComposerCard['type']
   mark: ReactNode
   title: string
@@ -183,6 +187,8 @@ export function ComposerCardFrame({ cardType, mark, title, time, text, onOpen, t
   tour?: string
   /** The card holds its own links (a task's files): so it is not a button element around them. */
   links?: boolean
+  /** The card's message id: drawn just after this device sent it, the card plays its arrival on itself. */
+  arrivalId?: string
   children?: ReactNode
 }) {
   const { t } = useTranslation('messaging')
@@ -200,7 +206,7 @@ export function ComposerCardFrame({ cardType, mark, title, time, text, onOpen, t
       data-tour={tour}
       title={onOpen ? t('message.agentCard.open') : undefined}
       onClick={onOpen}
-      className="box-border flex w-[300px] max-w-full flex-col gap-2 rounded-xl border border-[var(--border)] bg-[var(--bg-primary)] p-3 text-left data-[openable]:cursor-pointer data-[openable]:hover:border-[var(--border-strong)]"
+      className="relative box-border flex w-[300px] max-w-full flex-col gap-2 rounded-xl border border-[var(--border)] bg-[var(--bg-primary)] p-3 text-left data-[openable]:cursor-pointer data-[openable]:hover:border-[var(--border-strong)]"
     >
       <span className="flex h-6 items-center gap-2">
         <span aria-hidden className="grid size-6 shrink-0 place-items-center rounded-[var(--radius-document)] border border-[var(--border)]">
@@ -211,6 +217,7 @@ export function ComposerCardFrame({ cardType, mark, title, time, text, onOpen, t
       </span>
       <span className="line-clamp-4 whitespace-pre-wrap break-words text-[length:var(--font-prose)] leading-[var(--lh-prose)]">{text}</span>
       {children}
+      <CardArrival id={arrivalId} />
     </Root>
   )
 }
@@ -288,4 +295,42 @@ function useMyAgentJoin(chatId: string | null, agentUserId: string | null): 'pen
   if (reading.state !== 'value') return reading.state === 'unknown' ? 'unknown' : null
   const status = reading.value.get(agentUserId)
   return status === 'pending' || status === 'rejected' ? status : null
+}
+
+/** The arrival's length: the ink trace (2 × --dur-slow) and its settling (--dur-slow), tokens.css @@@card-arrival. */
+const ARRIVAL_MS = 900
+
+/**
+ * @@@card-arrival - a card this device just sent draws itself in place (owner 12-05: it appears where it is, at once, like
+ * any message; the motion is only on the card): an ink line traces its edge from the top-left, a light crosses its words,
+ * then the line settles back into the grey edge and a faint halo fades. Played from the card's birth (agentCardBirth), so a
+ * remount — the host's row taking the pending one over, the list recycling the row — goes on where it was, ❌ starts again;
+ * after it, or on a card from elsewhere, nothing is drawn. Reduced motion draws none of it (tokens.css).
+ */
+function CardArrival({ id }: { id?: string }) {
+  const born = agentCardBirth(id)
+  const elapsed = born === null ? null : Date.now() - born
+  if (elapsed === null || elapsed >= ARRIVAL_MS) return null
+  return (
+    <span aria-hidden className="gg-card-arrival" style={{ '--gg-arrival-elapsed': `${elapsed}ms` } as CSSProperties}>
+      <span className="gg-card-arrival-halo" />
+      <span className="gg-card-arrival-sheen"><i /></span>
+      <svg className="gg-card-arrival-trace"><rect pathLength={1} /></svg>
+    </span>
+  )
+}
+
+/**
+ * A new-agent card from its send, before the host has written it (@@@pending-agent-card): the same frame, words and line as
+ * the card the host will write; the agent is not named yet.
+ */
+export function PendingAgentCardView({ messageId, text, time, agentType }: { messageId: string; text: string; time: ReactNode; agentType?: string }) {
+  const { t } = useTranslation('messaging')
+  const { t: common } = useTranslation('common')
+  const naming = common('agentName.naming')
+  return (
+    <ComposerCardFrame cardType="task" mark={agentType ? <EngineIcon engine={agentType} size={13} /> : <Sparkles size={13} />} title={t('message.agentCard.title')} time={time} text={readFileLinkLines(text).text} arrivalId={messageId}>
+      <AgentCardHandedTo agentName={naming} agentAvatar={null} agentUserId={messageId} note="" mark={null} />
+    </ComposerCardFrame>
+  )
 }
