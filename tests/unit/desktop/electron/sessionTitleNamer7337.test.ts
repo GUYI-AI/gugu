@@ -62,7 +62,7 @@ beforeEach(() => {
   awaitAgentIdentity.mockReset().mockResolvedValue(undefined)
   issuePlatformModelAccess.mockReset().mockResolvedValue(ticket())
   revokePlatformModelAccess.mockClear()
-  fetchMock.mockReset().mockImplementation(async () => reply(200, { choices: [{ message: { content: '{"title": "verifyLoginOtp 登录后跳回首页"}' } }] }))
+  fetchMock.mockReset().mockImplementation(async () => reply(200, { choices: [{ message: { content: '{"title": "verifyLoginOtp 跳回首页"}' } }] }))
 })
 afterEach(() => {
   vi.useRealTimers()
@@ -104,7 +104,7 @@ describe('起名', () => {
     const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit]
     expect(url).toBe('https://relay.test/v1/chat/completions')
     expect(JSON.parse(String(init.body)).thinking).toEqual({ type: 'disabled' })
-    expect(applyTitle).toHaveBeenCalledWith('s1', 'verifyLoginOtp 登录后跳回首页')
+    expect(applyTitle).toHaveBeenCalledWith('s1', 'verifyLoginOtp 跳回首页')
     expect(revokePlatformModelAccess).toHaveBeenCalledWith(expect.anything(), 'access-1')
   })
 
@@ -249,6 +249,14 @@ describe('起名', () => {
 
   it('模型回的不是一个能用的名:不落', async () => {
     fetchMock.mockResolvedValueOnce(reply(200, { choices: [{ message: { content: '' } }] }))
+    const n = namer()
+    n.sessionCreated({ id: 's1' })
+    await expect(n.agentProvisioned('s1', 'agent-1')).resolves.toBe('unusable')
+    expect(applyTitle).not.toHaveBeenCalled()
+  })
+
+  it('起出来的名超过 20 字:不收,❌ 截成半句', async () => {
+    fetchMock.mockResolvedValueOnce(reply(200, { choices: [{ message: { content: '{"title": "verifyLoginOtp 登录后跳回首页"}' } }] }))
     const n = namer()
     n.sessionCreated({ id: 's1' })
     await expect(n.agentProvisioned('s1', 'agent-1')).resolves.toBe('unusable')

@@ -35,7 +35,7 @@ export function parseSessionTitleModelOptions(raw: unknown): SessionTitleModelOp
 const SHORT_FIRST_UTTERANCE = 16;
 
 /** 起出来的名长过这个就不收(说明模型在写句子,不是在起名);❌ 截断成半句话。 */
-const MAX_GENERATED_TITLE_LENGTH = 60;
+const MAX_GENERATED_TITLE_LENGTH = 20;
 
 /** 首轮太长时留头留尾,中间写明省了多少(Claude Code 同样的处理):开头说要做什么,结尾常是真正的问题。 */
 const INPUT_HEAD = 1_500;
@@ -47,7 +47,7 @@ export const SESSION_TITLE_INSTRUCTIONS_MAX = 200;
 /** 风格:名字长什么样。用户追加的要求排在这一段后面,可以改写这里的偏好。 */
 const STYLE_RULES = [
   'You are naming an AI agent task so the user can pick it out of a long list of tasks.',
-  'The name says what the task is about; it is not a sentence describing the task: a short noun phrase — in Chinese 4 to 12 characters, in other languages 2 to 5 words.',
+  `The name says what the task is about; it is not a sentence describing the task: a short noun phrase — in Chinese 4 to 12 characters, in other languages 2 to 5 words, never more than ${MAX_GENERATED_TITLE_LENGTH} characters in all.`,
   'Lead with the most specific thing the user named — the component, feature, file, function, error, concept, or issue number — and keep that identifier verbatim, in the short form a person would say aloud: a file by its name rather than its full path, an issue by its number.',
   'Leave out request verbs (fix, add, check, investigate, implement, research, help, 修复, 添加, 看看, 排查, 实现, 调研, 帮我, 优化 and the like): every task in the list is something being built or fixed, so the verb carries no information.',
   'No explanation after a dash or a colon or in parentheses. No quotes, emoji, or trailing punctuation. If the task is a question or a discussion, the name is the topic being asked about.',

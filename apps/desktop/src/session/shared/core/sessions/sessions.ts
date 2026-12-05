@@ -7,7 +7,8 @@ import type { AgentStatus, AgentStatusDetail } from '@shared/core/agents/agentEv
 import type { LinkedIssue } from '@shared/core/linked-issue';
 import type { SessionContextChoice, SessionContextUsage, SessionLibraryMcpFact } from '@shared/core/sessions/session-config';
 
-export const MAX_SESSION_TITLE_LENGTH = 100;
+/** The longest name given from now on (typed, or a harness title); a generated name must also fit MAX_GENERATED_TITLE_LENGTH. */
+export const MAX_SESSION_TITLE_LENGTH = 40;
 
 /**
  * **这条会话跑成什么** —— 起哪种进程、走哪条通道的运行时事实。
