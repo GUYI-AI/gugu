@@ -1,3 +1,4 @@
+import { mkdir } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import {
   applyAgentFirstRunState,
@@ -8,6 +9,7 @@ import {
   readAgentHomeMarker,
   resolveAgentHome,
 } from '@gugu/session-core/agents/plugins/helpers';
+import type { ResolvedAgentHome } from '@gugu/session-core/agents/plugins';
 import { getPlugin } from '@main/core/agents/plugin-registry';
 
 /**
@@ -103,6 +105,18 @@ function resolveOnce(providerId: string): Promise<Resolved> {
   return task;
 }
 
+/**
+ * A version probe of a harness that finds its root only through `HOME` (`homeSwap`) runs the program directly, not
+ * through the launcher, so it gets the shadow home as `HOME` here: a CLI that writes on start (Command Code writes
+ * `~/.commandcode/telemetry-install-id` on `--version`) writes into Gugu's home for it, never the person's. A probe
+ * starts no shells, so nothing needs the real `HOME` back. Not on Windows, where the swap is off.
+ */
+async function probeHome(home: ResolvedAgentHome, purpose: 'version-probe' | undefined): Promise<Record<string, string>> {
+  if (!purpose || !home.homeSwap || process.platform === 'win32') return {};
+  await mkdir(home.shadowHome, { recursive: true, mode: 0o700 });
+  return { HOME: home.shadowHome };
+}
+
 async function compute(providerId: string, purpose?: 'version-probe'): Promise<Resolved> {
   const osHomeDir = homedir();
   let bundle;
@@ -132,7 +146,7 @@ async function compute(providerId: string, purpose?: 'version-probe'): Promise<R
   const spec = configRoot;
   const fixed = (home.extraEnv ?? []).filter((entry) => !entry.whenSignIn).map(({ name, path }) => [name, path] as const);
   return {
-    env: spec?.injectEnv === false ? {} : { [home.envVar]: home.envValue ?? home.configRoot, ...Object.fromEntries(fixed) },
+    env: spec?.injectEnv === false ? {} : { [home.envVar]: home.envValue ?? home.configRoot, ...Object.fromEntries(fixed), ...await probeHome(home, purpose) },
     root: home.shadowHome,
     home,
   };
