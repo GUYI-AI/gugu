@@ -166,6 +166,38 @@ describe('forwardController', () => {
     }
   });
 
+  it('answers its own entries itself and forwards the rest, never reading the far side for them', async () => {
+    const ownContract = defineContract({
+      events: eventStream({ key: z.object({ id: z.string() }), event: z.object({ message: z.string() }) }),
+      model: contract.model,
+    });
+    const upstreamSubscribed = deferred();
+    const events = createEventStreamHost(ownContract.events, { onActive: () => upstreamSubscribed.resolve() });
+    const upstream = createTestWire(defineContract({ events: ownContract.events }), { events });
+    const own = createLiveModelHost(contract.model);
+    own.create({ id: 'known' }, { state: { count: 7 } });
+    const forwarded = createTestWire(
+      ownContract,
+      forwardController(ownContract, upstream.client, { model: own })
+    );
+    try {
+      await expect(forwarded.client.model.state({ id: 'known' }, 'state').snapshot()).resolves.toMatchObject({
+        data: { count: 7 },
+      });
+      const arrived = deferred();
+      const unsubscribe = await forwarded.client.events.subscribe({ id: 'known' }, { onEvent: () => arrived.resolve() });
+      await upstreamSubscribed.promise;
+      events.emit({ id: 'known' }, { message: 'through' });
+      await arrived.promise;
+      unsubscribe();
+    } finally {
+      forwarded.dispose();
+      upstream.dispose();
+      events.dispose();
+      own.dispose();
+    }
+  });
+
   it('forwards upstream event-stream gap and terminal error lifecycle', async () => {
     const lifecycleContract = defineContract({
       events: eventStream({

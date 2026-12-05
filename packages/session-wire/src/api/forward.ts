@@ -19,20 +19,28 @@ import {
   type UploadFileResult,
 } from './define';
 
-export function forwardController<Defs extends ContractDefinitions>(
+/**
+ * Answer a contract by forwarding it to `client`. `ownEntries` are answered here instead (their client entries
+ * are not read): the forwarding side owns them, the far side does not have them.
+ */
+export function forwardController<Defs extends ContractDefinitions, Own extends keyof Defs & string = never>(
   contract: Contract<Defs>,
-  client: ContractClient<Defs>
+  client: Omit<ContractClient<Defs>, Own>,
+  ownEntries?: Pick<ContractImpl<Defs>, Own>
 ): Controller {
-  return createController(contract, buildForwardImpl(contract, client) as ContractImpl<Defs>);
+  const forwarded = buildForwardImpl(contract, client as Record<string, unknown>, new Set(Object.keys(ownEntries ?? {})));
+  return createController(contract, { ...forwarded, ...ownEntries } as ContractImpl<Defs>);
 }
 
 function buildForwardImpl(
   definitions: ContractDefinitions,
-  client: Record<string, unknown>
+  client: Record<string, unknown>,
+  own: ReadonlySet<string> = new Set()
 ): Record<string, unknown> {
   const impl: Record<string, unknown> = {};
 
   for (const [name, def] of Object.entries(definitions)) {
+    if (own.has(name)) continue;
     const clientEntry = client[name];
     if (!isEndpointDef(def)) {
       impl[name] = buildForwardImpl(def, requireRecord(clientEntry, name));
