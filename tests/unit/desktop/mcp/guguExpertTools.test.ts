@@ -1,0 +1,64 @@
+// Experts: the agent's tools (expert_save / list / get / use) and the <expert> block its session is told at start.
+import { describe, expect, it } from 'vitest'
+// @ts-expect-error — the injected MCP server is an untyped .mjs; the runtime import works.
+import { callTool, expertBlock, sessionContextOf } from '../../../../apps/desktop/electron/mcp/gugu-im-server.mjs'
+
+const CONTEXT = { kind: 'social', supabaseUrl: 'https://db.example.test', anonKey: '', agentId: 'agent-1', getAccessToken: async () => '' }
+const LEAD = { id: 'lead', name: '技术负责人', profession: '统筹分工', body: '# 技术负责人\n拆任务。' }
+const MEMBER = { id: 'qa', name: '测试工程师', profession: '质量保障', body: '# 测试工程师\n补测试。' }
+const TEAM = { id: 'team', name: '上线护航团', team_lead_id: 'lead', body: '# 上线护航团\n团里有谁。' }
+
+describe('expertBlock', () => {
+  it('carries the expert\'s body; a lead adds the team\'s body, a member is told the team it is in', () => {
+    expect(expertBlock(MEMBER, null)).toBe('<expert name="测试工程师" profession="质量保障">\n# 测试工程师\n补测试。\n</expert>')
+    expect(expertBlock(LEAD, TEAM)).toContain('# 技术负责人\n拆任务。\n# 上线护航团\n团里有谁。\n</expert>')
+    expect(expertBlock(MEMBER, TEAM)).toContain('You are a member of the expert team "上线护航团"')
+  })
+})
+
+describe('expert tools', () => {
+  it('expert_save sends every field to save_expert and returns the id', async () => {
+    const calls: unknown[] = []
+    const restRpc = async (name: string, body: unknown) => { calls.push([name, body]); return 'e-1' }
+    const out = await callTool(CONTEXT, 'expert_save', {
+      name: 'X', profession: 'Y', category: 'data_ai', description: 'd', tags: ['a', 'b', 'c'], quick_prompts: ['1', '2', '3'], body: 'b',
+    }, { restRpc })
+    expect(JSON.parse(String(out))).toEqual({ expert_id: 'e-1' })
+    expect(calls).toEqual([['save_expert', {
+      p_expert_id: null, p_name: 'X', p_profession: 'Y', p_category: 'data_ai', p_description: 'd',
+      p_tags: ['a', 'b', 'c'], p_quick_prompts: ['1', '2', '3'], p_body: 'b',
+    }]])
+  })
+
+  it('expert_save refuses two tags before any call', async () => {
+    const restRpc = async () => { throw new Error('called') }
+    await expect(callTool(CONTEXT, 'expert_save', {
+      name: 'X', profession: 'Y', category: 'data_ai', description: 'd', tags: ['a', 'b'], quick_prompts: ['1', '2', '3'], body: 'b',
+    }, { restRpc })).rejects.toThrow(/tags/)
+  })
+
+  it('expert_use puts the expert on this agent and answers with its block', async () => {
+    const calls: unknown[] = []
+    const restRpc = async (name: string, body: unknown) => { calls.push([name, body]); return null }
+    const restGet = async () => [MEMBER]
+    const out = String(await callTool(CONTEXT, 'expert_use', { expert_id: 'qa' }, { restRpc, restGet }))
+    expect(calls).toEqual([['use_expert', { p_agent_user_id: 'agent-1', p_expert_id: 'qa', p_team_id: null }]])
+    expect(out).toContain('<expert name="测试工程师"')
+  })
+})
+
+describe('session context', () => {
+  it('names the expert the agent carries, after its profile', async () => {
+    const fetch = async (url: string) => {
+      const path = new URL(url).pathname + new URL(url).search
+      const body = path.includes('/rpc/list_my_chats_as') ? []
+        : path.includes('/users?') ? [{ display_name: 'A', gugu_number: null, bio: null, owner_user_id: null }]
+          : path.includes('/agent_experts?') ? [{ expert_id: 'lead', team_id: 'team' }]
+            : path.includes('/experts?') ? [LEAD, TEAM]
+              : (() => { throw new Error(`unexpected ${path}`) })()
+      return new Response(JSON.stringify(body), { status: 200 })
+    }
+    const text = await sessionContextOf(CONTEXT, { fetch })
+    expect(text).toMatch(/<\/agent_profile>\n<expert name="技术负责人" profession="统筹分工">\n# 技术负责人\n拆任务。\n# 上线护航团/)
+  })
+})
