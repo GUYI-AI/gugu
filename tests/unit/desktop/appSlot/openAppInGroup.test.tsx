@@ -163,22 +163,16 @@ describe('the chat on screen answers 「在本群打开」 (useChatOpener)', () 
     expect(chatPaneOf('source-panel', folder)?.navigationOf(folder)?.index).toBe(1)
   })
 
-  it('a picture clicked in a message body opens in the panel as its file tab; one asked any other way keeps the image viewer', async () => {
-    const picture = (chatId: string, itemId: string, via?: 'message-body') => ({
+  it('a picture opens in the image viewer whoever asked, a link in a message body too — never as a panel tab', async () => {
+    const picture = (chatId: string, itemId: string) => ({
       chatId, itemId, name: `${itemId}.png`, typedName: `${itemId}.png`, file: { contentType: 'image/png' }, choice: { kind: 'none' },
-      ...(via ? { via } : {}),
     }) as never
     await harness.render(createElement(Chat, { id: 'body-1' }))
     viewer.opened.mockClear()
-    askNow('body-1', { itemId: 'P1', opener: picture('body-1', 'P1', 'message-body') })
-    await act(async () => { await Promise.resolve() })
-    expect(shownPanelTab('body-1')?.item).toMatchObject({ itemId: 'P1' })
-    expect(viewer.opened).not.toHaveBeenCalled()
-    // An attachment's or an App page's picture: the pop-out viewer, no tab (#4341).
-    askNow('body-1', { itemId: 'P2', opener: picture('body-1', 'P2') })
+    askNow('body-1', { itemId: 'P1', opener: picture('body-1', 'P1') })
     await act(async () => { await Promise.resolve() })
     expect(viewer.opened).toHaveBeenCalledOnce()
-    expect(panelTabsOf('body-1').map((tab) => tab.item.itemId)).not.toContain('P2')
+    expect(panelTabsOf('body-1').map((tab) => tab.item.itemId)).not.toContain('P1')
   })
 
   it('another chat than the one on screen is not answered here', async () => {
