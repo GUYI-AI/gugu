@@ -28,14 +28,15 @@ export function teamPeople(catalog: ExpertCatalog, team: Expert): Expert[] {
 
 /**
  * An expert's face; a team's is its lead's, large, then `members` of its members small beside it (the market page's
- * team head drawn small). `ring` is the surface it sits on: each small face is cut from the one before by it.
+ * team head drawn small; `memberSize` overrides that, as in the chip, where a small face would vanish). `ring` is the
+ * surface it sits on: each member's face is cut from the one before by it.
  */
-export function ExpertFace({ catalog, expert, size, members = 2, ring = 'var(--menu-bg)' }: {
-  catalog: ExpertCatalog; expert: Expert; size: number; members?: number; ring?: string;
+export function ExpertFace({ catalog, expert, size, members = 2, memberSize, ring = 'var(--menu-bg)' }: {
+  catalog: ExpertCatalog; expert: Expert; size: number; members?: number; memberSize?: number; ring?: string;
 }) {
   if (expert.kind === 'expert') return <ExpertAvatar expert={expert} size={size} />;
   const [lead, ...rest] = teamPeople(catalog, expert);
-  const small = Math.round(size * 0.56);
+  const small = memberSize ?? Math.round(size * 0.56);
   return (
     <span className="inline-flex shrink-0 items-end">
       {lead ? <ExpertAvatar expert={lead} size={size} /> : null}
@@ -94,7 +95,7 @@ export function ComposerExpertPicker({ choice, onPick, teams = true, onOpenMarke
   return (
     <DropdownMenu.Root onOpenChange={(open) => { if (!open) { setPreview(null); setQuery(''); } }}>
       <DropdownMenu.Trigger className={`${sessionComposerTrayTriggerClassName} max-w-[45%]`} data-testid="composer-expert-trigger" aria-label={translate('expert.choose')} disabled={disabled}>
-        {chosen && catalog ? <ExpertFace catalog={catalog} expert={chosen} size={14} members={0} /> : <UserRound className="size-3 shrink-0" aria-hidden />}
+        {chosen && catalog ? <ExpertFace catalog={catalog} expert={chosen} size={14} members={1} memberSize={14} /> : <UserRound className="size-3 shrink-0" aria-hidden />}
         <span className="truncate">{chosen ? chosen.name : translate('expert.none')}</span>
         <ChevronDown className="size-3 shrink-0" aria-hidden />
       </DropdownMenu.Trigger>
