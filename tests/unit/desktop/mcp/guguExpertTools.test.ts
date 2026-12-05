@@ -1,7 +1,7 @@
 // Experts: the agent's tools (expert_save / list / get / use) and the <expert> block its session is told at start.
 import { describe, expect, it } from 'vitest'
 // @ts-expect-error — the injected MCP server is an untyped .mjs; the runtime import works.
-import { callTool, expertBlock, sessionContextOf } from '../../../../apps/desktop/electron/mcp/gugu-im-server.mjs'
+import { callTool, expertBlock, sessionContextOf, TOOL_DEFS } from '../../../../apps/desktop/electron/mcp/gugu-im-server.mjs'
 
 const CONTEXT = { kind: 'social', supabaseUrl: 'https://db.example.test', anonKey: '', agentId: 'agent-1', getAccessToken: async () => '' }
 const LEAD = { id: 'lead', name: '技术负责人', profession: '统筹分工', body: '# 技术负责人\n拆任务。' }
@@ -30,11 +30,15 @@ describe('expert tools', () => {
     }]])
   })
 
-  it('expert_save refuses two tags before any call', async () => {
-    const restRpc = async () => { throw new Error('called') }
-    await expect(callTool(CONTEXT, 'expert_save', {
+  // The MCP server checks a call against the tool's schema before its handler runs: two tags never reach the database.
+  it('expert_save\'s schema refuses two tags', () => {
+    const save = (TOOL_DEFS as Array<{ name: string; schema: { safeParse: (value: unknown) => { success: boolean; error?: { issues: { path: unknown[] }[] } } } }>)
+      .find((tool) => tool.name === 'expert_save')!
+    const parsed = save.schema.safeParse({
       name: 'X', profession: 'Y', category: 'data_ai', description: 'd', tags: ['a', 'b'], quick_prompts: ['1', '2', '3'], body: 'b',
-    }, { restRpc })).rejects.toThrow(/tags/)
+    })
+    expect(parsed.success).toBe(false)
+    expect(parsed.error?.issues.map((issue) => issue.path[0])).toEqual(['tags'])
   })
 
   it('expert_use puts the expert on this agent and answers with its block', async () => {
