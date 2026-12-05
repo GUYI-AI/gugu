@@ -196,17 +196,15 @@ export function DevicesProvider({ children, active = true }: { children: React.R
       }
     }
   }, [userId, reading, linkProblems])
-  // #7199 云电脑那一行补上「休眠中 / 正在唤醒 / 运行中」,再排一次(休眠中的排在在线那一组)。
+  // #7199 云电脑那一行补上「休眠中 / 正在唤醒 / 运行中」;状态不参与排序,顺序沿用上面那一次。
   const listedHere = useMemo(
     () =>
-      sortDevices(
-        withCloudComputerPresence(
-          // SSH list not read yet (first run only: it is kept across restarts): each row shows its own cloud heartbeat (its value, not a default).
-          sshMachineIds ? withSshLinkOnline(devices, sshMachineIds, linkProblems) : devices,
-          cloudSnapshot,
-          serverNow(),
-          refused?.deviceId ?? null,
-        ),
+      withCloudComputerPresence(
+        // SSH list not read yet (first run only: it is kept across restarts): each row shows its own cloud heartbeat (its value, not a default).
+        sshMachineIds ? withSshLinkOnline(devices, sshMachineIds, linkProblems) : devices,
+        cloudSnapshot,
+        serverNow(),
+        refused?.deviceId ?? null,
       ),
     [devices, sshMachineIds, linkProblems, cloudSnapshot, refused?.deviceId],
   )

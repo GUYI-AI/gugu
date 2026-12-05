@@ -4,6 +4,7 @@ import { detectPlatform } from '@tanstack/react-hotkeys';
 import { formatRelativeTime } from '@/i18n/format';
 import { isSshAttention, type SshAttentionState, type HostConnectionState, type Translate } from '@renderer/features/remote-hosts/connection-status';
 import type { RemoteHostDevice } from '@/session/shared/remote-hosts';
+import { orderMachineList } from '@gugu/core/shared/deviceMachines';
 
 export interface MachineChoice {
   id: string;
@@ -22,7 +23,7 @@ export interface MachineChoice {
   outdated?: 'updating' | 'failed' | 'idle';
   /** 那台机器报的系统(`linux` / `darwin` / `win32`…);缺席 = 不标。 */
   platform?: string | null;
-  /** 最后一次心跳(ISO);离线的那几台据此写「离线 · X 前」、按新近排。 */
+  /** 最后一次心跳(ISO);离线的那几台据此写「离线 · X 前」。 */
   lastSeenAt?: string | null;
   /** 电脑(本机、另一台咕咕桌面)、服务器(咕咕 server)还是云电脑(#7199,平台托管的咕咕 server)。缺席 = 电脑。 */
   kind?: 'computer' | 'server' | 'cloudComputer';
@@ -102,20 +103,9 @@ export function machineChoiceFromHost(
   };
 }
 
-/**
- * 机器列表的顺序:本机第一,然后在线的(按名字),最后离线的
- * (最近在线的在前)。离线的照样列着 —— ❌ 不从列表里消失,用户要知道它还在名下。
- */
+/** 机器列表的顺序与设置里的设备列表同一份:本机第一,其余按名字;在线与否只标在行上 —— ❌ 状态一变就挪位置。 */
 export function orderMachines(machines: readonly MachineChoice[]): MachineChoice[] {
-  // 休眠中的云电脑排在在线那一组(休眠中 ≠ 离线)。
-  const rank = (m: MachineChoice) => (m.isLocal ? 0 : m.isOnline || m.cloudComputer ? 1 : 2);
-  const seen = (m: MachineChoice) => {
-    const ms = m.lastSeenAt ? Date.parse(m.lastSeenAt) : Number.NaN;
-    return Number.isFinite(ms) ? ms : 0;
-  };
-  return [...machines].sort(
-    (a, b) => rank(a) - rank(b) || (rank(a) === 2 ? seen(b) - seen(a) : 0) || a.label.localeCompare(b.label)
-  );
+  return orderMachineList(machines, (m) => ({ local: m.isLocal, label: m.label, id: m.id }));
 }
 
 /** 系统名是产品名(macOS / Linux / Windows),不随语言翻译;认不出的不标。 */

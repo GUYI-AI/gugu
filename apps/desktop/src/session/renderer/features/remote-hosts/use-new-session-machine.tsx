@@ -35,7 +35,7 @@ export function useNewSessionMachine(initialDeviceId?: string | null): {
     const target = remoteHostsStore.takeNewSessionTarget();
     if (target) setRemote(target);
   }, [pendingTarget]);
-  // 顺序(本机 → 在线 → 离线)由选择器自己排(orderMachines),各入口同一份。
+  // 顺序(本机 → 其余按名字)由选择器自己排(orderMachines),各入口同一份。
   const devices: MachineChoice[] = [
     localMachineChoice(LOCAL_DEVICE, translate('session.deviceLocal')),
     ...remoteHostsStore.pickableMachineIds().map(id => remoteChoice(id, translate)),
