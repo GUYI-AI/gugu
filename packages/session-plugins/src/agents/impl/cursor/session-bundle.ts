@@ -32,10 +32,45 @@ const unverifiedTui = (unit: string): Degradation => ({
   reason: `Cursor Agent ${CURSOR_ACP_VERSION} session-TUI ${unit} has no direct session adapter; this leg remains unavailable.`,
 });
 
+const CURSOR_SOURCE = 'Cursor CLI 2026.12.04-3564be9 (cursor-agent), measured on Linux 2026-12-06';
+
 export const cursorSessionBundleDescriptor = {
-  injectionMode: 'runtime',
+  /**
+   * Gugu runs Cursor Agent with its own `CURSOR_CONFIG_DIR` (chats: `chats/<md5(cwd)>/<id>/store.db`), `CURSOR_DATA_DIR`
+   * (projects, trust markers) and `XDG_CONFIG_HOME` (its sign-in file `cursor/auth.json`), so Gugu's chats never show
+   * in the person's Cursor and an import without Sign-in starts signed out.
+   *
+   * With Sign-in, the person's `~/.config/cursor` directory is linked. Cursor writes `auth.json` by temp file + rename,
+   * which replaces a file link (measured). With a desktop keyring, the token is a keyring item that does not depend
+   * on the home; `auth.json` is then only the marker `{"storedIn":"os-secret-store"}` that makes Cursor read it.
+   * Through the link, Cursor also tightens that directory to 0700 if group or others could read it (its private-file
+   * helper).
+   */
+  injectionMode: 'managed-config-root',
   platform: PLATFORM_NOT_WIRED,
-  shellEnv: { passThrough: ['CURSOR_API_KEY'] },
+  shellEnv: { passThrough: ['CURSOR_API_KEY', 'CURSOR_CONFIG_DIR', 'CURSOR_DATA_DIR', 'XDG_CONFIG_HOME'] },
+  configRoot: {
+    envVar: 'CURSOR_CONFIG_DIR',
+    userPath: '.cursor',
+    evidence: `${CURSOR_SOURCE}: cursor-config paths.js configDir = CURSOR_CONFIG_DIR || $XDG_CONFIG_HOME/cursor || ~/.cursor; chats are <configDir>/chats.`,
+    extraEnv: [
+      { name: 'CURSOR_DATA_DIR', value: { managed: '.cursor' }, evidence: `${CURSOR_SOURCE}: projects and trust markers go to \${CURSOR_DATA_DIR:-~/.cursor}/projects.` },
+      { name: 'XDG_CONFIG_HOME', value: { managed: '.config' }, evidence: `${CURSOR_SOURCE}: the sign-in file is \${XDG_CONFIG_HOME:-~/.config}/cursor/auth.json (measured).` },
+    ],
+    credentialLinks: [{
+      path: '.config/cursor', directory: true, fromHome: true,
+      evidence: `${CURSOR_SOURCE}: a store write (bedrock configure) through a linked directory updated the person's auth.json and kept the link; a linked file was replaced.`,
+    }],
+    importGroups: [
+      { id: 'settings', paths: ['cli-config.json'], evidence: `${CURSOR_SOURCE}: CLI settings in <configDir>/cli-config.json.` },
+      { id: 'mcp', paths: ['mcp.json'], evidence: 'https://cursor.com/docs/context/mcp: global servers in ~/.cursor/mcp.json.' },
+      { id: 'rules', paths: ['rules/'], evidence: 'https://cursor.com/docs/context/rules: user rules under ~/.cursor/rules.' },
+    ],
+    credentialPaths: [],
+    carryExclusions: ['chats', 'projects', 'worktrees', 'statsig-cache.json'].map((path) => ({
+      path, evidence: `${CURSOR_SOURCE}: chats, per-project state, worktrees and a feature-flag cache.`,
+    })),
+  },
   surfaces: ['acp', 'tui'],
   sessionpage: {
     'acp': {

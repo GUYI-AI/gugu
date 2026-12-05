@@ -15,8 +15,44 @@ import { createNativeAcpBehavior } from '../../helpers/acp-stdio';
 import { buildDevinHookConfig } from './hooks';
 import { icon } from './icon';
 
+const DEVIN_SOURCE = 'Devin CLI 3000.16.16 (Cognition), measured on Linux 2026-12-06';
+
 const sessionBundle = {
-  injectionMode: 'runtime' as const,
+  /**
+   * Gugu runs Devin with its own XDG roots: configuration (`$XDG_CONFIG_HOME/devin`), sessions
+   * (`$XDG_DATA_HOME/devin/cli/sessions.db`), its sign-in file and caches land in Gugu's home, and an import without
+   * Sign-in starts signed out. Its background daemon is found through `<data>/devin/cli/daemon/daemon.sock`, so Gugu's
+   * Devin runs its own daemon, never the person's.
+   *
+   * With Sign-in, only `credentials.toml` is linked, never its directory: that directory also holds `cli/daemon`, and a
+   * linked one would attach Gugu's Devin to the person's running daemon, with the person's own environment. Devin
+   * writes its sibling config.json by temp file + rename, so a sign-in made inside Gugu most likely replaces the link
+   * with Gugu's own file (the login itself needs a browser; not measured). A sign-out inside Gugu removes only the link
+   * (measured).
+   */
+  injectionMode: 'managed-config-root' as const,
+  shellEnv: { passThrough: ['XDG_CONFIG_HOME', 'XDG_DATA_HOME', 'XDG_CACHE_HOME', 'WINDSURF_API_KEY'] },
+  configRoot: {
+    envVar: 'XDG_CONFIG_HOME',
+    envAppends: 'devin',
+    userPath: '.config/devin',
+    evidence: `${DEVIN_SOURCE}: XDG_CONFIG_HOME, XDG_DATA_HOME and XDG_CACHE_HOME moved every file (config.json, credentials.toml, cli/sessions.db, caches).`,
+    extraEnv: [
+      { name: 'XDG_DATA_HOME', value: { managed: '.local/share' }, evidence: `${DEVIN_SOURCE}: credentials.toml and cli/ (sessions.db, daemon) are $XDG_DATA_HOME/devin.` },
+      { name: 'XDG_CACHE_HOME', value: { managed: '.cache' }, evidence: `${DEVIN_SOURCE}: tools, flags and telemetry state are $XDG_CACHE_HOME/devin.` },
+    ],
+    credentialLinks: [{
+      path: '.local/share/devin/credentials.toml', fromHome: true,
+      evidence: `${DEVIN_SOURCE}: devin auth status names <data>/devin/credentials.toml; no keyring.`,
+    }],
+    signOutKeepsPersonSignedIn: { evidence: `${DEVIN_SOURCE}: logout unlinked a linked credentials.toml and left the person's file.` },
+    importGroups: [
+      { id: 'settings', paths: ['config.json'], evidence: `${DEVIN_SOURCE}: settings in $XDG_CONFIG_HOME/devin/config.json.` },
+      { id: 'rules', paths: ['AGENTS.md'], evidence: 'Devin reads ~/.config/devin/AGENTS.md as personal guidance (plugin memory declaration).' },
+    ],
+    credentialPaths: [],
+    carryExclusions: [],
+  },
   platform: PLATFORM_NOT_WIRED,
   surfaces: ['acp', 'tui'],
   sessionpage: {

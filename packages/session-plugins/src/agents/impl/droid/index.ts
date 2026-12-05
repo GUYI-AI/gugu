@@ -20,10 +20,44 @@ import { droidMcpAdapter } from './mcp';
 const DROID_SESSION_ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const validateProviderSessionId = (id: string) => DROID_SESSION_ID_PATTERN.test(id);
 
+const DROID_SOURCE = 'Factory droid 1.28.0, measured on Linux 2026-12-06';
+
 const sessionBundle = {
-  injectionMode: 'runtime' as const,
+  /**
+   * Gugu runs droid with its own `FACTORY_HOME_OVERRIDE`, which replaces the home directory droid resolves `~/.factory`
+   * from: sessions, state, history and logs land in Gugu's home, and an import without Sign-in starts signed out.
+   *
+   * With Sign-in, droid's credential files are linked to the person's. droid writes them by resolving the link first
+   * and renaming a temp file onto the real path, so a link survives (measured on mcp.json, which takes the same
+   * path). With a desktop keyring, the file holds only ciphertext and the key is a keyring item that does not depend
+   * on the home. Its write lock is made in Gugu's `.factory`, not shared with the person's droid. Signing out inside
+   * Gugu removes only the links (measured).
+   */
+  injectionMode: 'managed-config-root' as const,
   platform: PLATFORM_NOT_WIRED,
-  shellEnv: { passThrough: ['FACTORY_API_KEY'] },
+  shellEnv: { passThrough: ['FACTORY_API_KEY', 'FACTORY_HOME_OVERRIDE'] },
+  configRoot: {
+    envVar: 'FACTORY_HOME_OVERRIDE',
+    envAppends: '.factory',
+    userPath: '.factory',
+    evidence: `${DROID_SOURCE}: FACTORY_HOME_OVERRIDE replaces homedir(); with it, every .factory file landed under the override and none under HOME.`,
+    credentialLinks: ['auth.v2.file', 'auth.v2.key', 'auth.v2.keyring'].map((path) => ({
+      path, evidence: `${DROID_SOURCE}: encrypted sign-in (ciphertext and its key, or ciphertext with the key in the keyring), written by realpath + temp file + rename.`,
+    })),
+    signOutKeepsPersonSignedIn: { evidence: `${DROID_SOURCE}: ACP logout unlinked the linked auth.v2.file and left the person's files.` },
+    importGroups: [
+      { id: 'settings', paths: [{ path: 'settings.json', omitKeys: ['hooks'] }, 'config.json'], evidence: 'https://docs.factory.ai/cli/configuration/settings: ~/.factory/settings.json (legacy config.json).' },
+      { id: 'mcp', paths: ['mcp.json'], evidence: 'https://docs.factory.ai/cli/configuration/mcp: ~/.factory/mcp.json.' },
+      { id: 'rules', paths: ['AGENTS.md'], evidence: 'https://docs.factory.ai/cli/configuration/agents-md: ~/.factory/AGENTS.md.' },
+      { id: 'agents', paths: ['droids/', 'commands/'], evidence: 'https://docs.factory.ai/cli/configuration/custom-droids and custom slash commands under ~/.factory.' },
+    ],
+    credentialPaths: ['auth.v2.file', 'auth.v2.key', 'auth.v2.keyring', 'auth.v2.pending', 'auth.encrypted', 'api-key-identity', 'mcp-oauth.v2.file', 'mcp-oauth.v2.key'].map((path) => ({
+      path, evidence: `${DROID_SOURCE}: sign-in and MCP OAuth stores; never copied.`,
+    })),
+    carryExclusions: ['sessions', 'state', 'history.json', 'logs', 'cache', 'certs', 'telemetry', 'host.json'].map((path) => ({
+      path, evidence: `${DROID_SOURCE}: session records, runtime state, logs and caches.`,
+    })),
+  },
   surfaces: ['acp', 'tui'],
   sessionpage: {
     // 加一家 = 本声明行(spec session-injection 加家判据;A/B 见该节点 droid-task-acp-onboarding

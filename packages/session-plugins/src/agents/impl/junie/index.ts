@@ -14,8 +14,39 @@ import { buildStandardCommand, recognisedDependency } from '@gugu/session-core/a
 import { createNativeAcpBehavior } from '../../helpers/acp-stdio';
 import { icon } from './icon';
 
+const JUNIE_SOURCE = 'Junie CLI 4231.3 (JetBrains), measured on Linux 2026-12-06';
+
 const sessionBundle = {
-  injectionMode: 'runtime' as const,
+  /**
+   * Gugu runs Junie in its own `JUNIE_HOME`: sessions, history and settings land in Gugu's home. `$HOME` would not do
+   * it: Junie's JVM takes its home from the account record, not from `HOME` (measured), so the variable is the only
+   * mover. Junie's program stays the person's install, found through `JUNIE_DATA` (its shim looks there; a fresh home
+   * without it cannot start Junie).
+   *
+   * No Sign-in is offered. Junie keeps its sign-in in the OS keyring under a name derived from the `JUNIE_HOME` path
+   * text, unresolved: reading the person's would mean running in the person's own `JUNIE_HOME`, where Gugu's sessions
+   * would land too. A file link would not do either: Junie refuses to write through one (logout fails). Sign in inside
+   * Gugu, or give `JUNIE_API_KEY`.
+   */
+  injectionMode: 'managed-config-root' as const,
+  shellEnv: { passThrough: ['JUNIE_HOME', 'JUNIE_DATA', 'JUNIE_API_KEY'] },
+  configRoot: {
+    envVar: 'JUNIE_HOME',
+    userPath: '.junie',
+    evidence: `${JUNIE_SOURCE}: JuniePathsKt.resolveJunieHomePath = JUNIE_HOME, else user.home/.junie; with JUNIE_HOME set, ACP session/new wrote sessions/, history.jsonl, settings.json there.`,
+    extraEnv: [{
+      name: 'JUNIE_DATA', value: { personHome: '.local/share/junie' },
+      evidence: `${JUNIE_SOURCE}: the ~/.local/bin/junie shim runs \${JUNIE_DATA:-$HOME/.local/share/junie}/current; with JUNIE_DATA set, a fresh home started Junie.`,
+    }],
+    importGroups: [
+      { id: 'settings', paths: ['settings.json'], evidence: `${JUNIE_SOURCE}: JUNIE_HOME/settings.json.` },
+      { id: 'rules', paths: ['AGENTS.md'], evidence: 'Junie reads ~/.junie/AGENTS.md as personal guidance (plugin memory declaration).' },
+    ],
+    credentialPaths: [{ path: 'secure_credentials.json', evidence: `${JUNIE_SOURCE}: the plain-text fallback of its keyring store; never copied.` }],
+    carryExclusions: ['sessions', 'history.jsonl', 'processes', 'misc', 'logs', 'versions', 'acp-prompt-attachments', '.secure_storage_available'].map((path) => ({
+      path, evidence: `${JUNIE_SOURCE}: session records, process latches and per-install state.`,
+    })),
+  },
   platform: PLATFORM_NOT_WIRED,
   surfaces: ['acp', 'tui'],
   sessionpage: {
