@@ -1,4 +1,5 @@
 import React from 'react';
+import { SettingsInfoTitle } from '@/components/settings/SettingsInfoTitle';
 import { Unknown } from '@/components/ui/Unknown';
 import { replica, useReplica } from '@/lib/replica';
 import { useAppSettingsKey } from '@renderer/features/settings/use-app-settings-key';
@@ -68,8 +69,8 @@ export const SessionTitleModelRow: React.FC<{ auxiliary?: boolean }> = ({ auxili
 
   return (
     <SettingsRow
-      title={auxiliary ? translate('customModels.sessionNaming') : translate('sessionDefaults.titleModel')}
-      description={translate(auxiliary ? 'customModels.auxiliaryFallback' : 'sessionDefaults.titleModelDescription')}
+      title={auxiliary ? <SettingsInfoTitle label={translate('customModels.sessionNaming')} hint={translate('customModels.auxiliaryFallback')} /> : translate('sessionDefaults.titleModel')}
+      description={auxiliary ? undefined : translate('sessionDefaults.titleModelDescription')}
       control={
         <SettingValue reading={sessions.settings} placeholder="h-8 w-[252px]">
           {({ value }) => {

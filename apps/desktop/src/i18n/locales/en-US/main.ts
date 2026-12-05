@@ -375,10 +375,7 @@ export default {
     "tourChoiceSub": "A one-minute introduction to the left sidebar.",
     "tourChoiceStart": "Start tour (1 min)",
     "tourChoiceSkip": "Skip tour",
-    "themeTitle": "Choose a theme",
-    "themeSub": "GitHub is the default. You can change it anytime in Settings → Interface.",
     "skip": "Skip",
-    "themeDone": "Done",
     "back": "Back",
     "stepCount": "{{current}} / {{total}}",
     "terminalLater": "Change it later in Settings → General",
@@ -546,7 +543,6 @@ export default {
       "byMobile": "the phone"
     },
     "create": {
-      "title": "Create agent",
       "pickMachine": "Choose machine",
       "welcome": "Start a new agent on {{machine}}",
       "placeholder": "Describe the task…",

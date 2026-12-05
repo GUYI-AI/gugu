@@ -71,7 +71,7 @@ describe('platform video generation', () => {
       .mockResolvedValueOnce({ jobId: 'video-job', status: 'running' })
       .mockResolvedValueOnce({ jobId: 'video-job', status: 'failed', error: { code: 'generation_timeout' } })
     await expect(platformVideoGenerationForSession('conversation').run(input, auth, new AbortController().signal))
-      .rejects.toThrow('video-job ended with status failed (generation_timeout)')
+      .rejects.toThrow('The video took longer than 10 minutes and was abandoned; if the provider finishes it later, it will not be posted to the chat. This may still be charged. Try again later, or with a shorter duration. (video job video-job)')
     expect(ports.invoke.mock.calls.map(([, body]) => body.action)).toEqual(['generate_video', 'video_status'])
   })
 
@@ -79,7 +79,7 @@ describe('platform video generation', () => {
     grantVideo()
     ports.invoke.mockResolvedValue({ jobId: 'video-job', status: 'submission_unknown' })
     await expect(platformVideoGenerationForSession('conversation').run(input, auth, new AbortController().signal))
-      .rejects.toThrow('submission_unknown')
+      .rejects.toThrow('It is not certain whether the video request reached the provider')
     expect(ports.invoke).toHaveBeenCalledOnce()
   })
 

@@ -3,6 +3,7 @@ import { parseGuguLink, type FilePlace, type GuguLinkTarget, type LinkPlace, typ
 import type { ChatItem, MessageItem } from '@gugu/core/shared/types/chat'
 import type { TabOpenIntent } from '@shared/view-state'
 import type { ViewBox } from '@shared/extensions/app-runtime-protocol'
+import type { SessionClickPlace } from '@shared/extensions/host-actions'
 import { platform } from '../../platform'
 import { notify } from '../notices'
 import { loadPhoneHost } from '../phoneHost'
@@ -24,7 +25,7 @@ export type LinkNavigation = {
    * Where it was asked: the chat an App page is drawn in, and its tab when it is a chat's panel page (the file's tab
    * then waits beside it, as the page's next page). What it opens shows there (`chatShowingFile`).
    */
-  from?: { chatId: string; tabId?: string }
+  from?: { chatId: string; tabId?: string } | SessionClickPlace
   intent?: TabOpenIntent
   /** Where the click was (`LinkClickSource`): a message's body opens a picture in the panel, ❌ the image viewer. */
   via?: 'message-body'

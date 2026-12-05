@@ -16,7 +16,7 @@ import { localAgentForSession } from '@main/core/sessionpage/sessionpage-session
 import { db } from '@main/db/client';
 import { nativePublicationContext } from '@main/core/sessions/native-publication-host';
 import { queueNativeInput } from '@main/core/sessions/native-publication-journal';
-import { creationMessageId } from '@main/core/sessions/session-life-creation';
+import { creationMessageId } from '@shared/core/sessions/session-life';
 import {
   applySessionRuntimeCommand,
   assertSessionSurfaceDeclared,
@@ -1470,8 +1470,8 @@ export class LocalSessionProvider implements SessionProvider {
     const cancelledStartInFlight = this.supervisor.cancelStart(ptySessionId);
     log.info('LocalAgentProvider: stopSession', { ptySessionId, cancelledStartInFlight });
     const pty = this.supervisor.stop(ptySessionId) ?? this.ptysBySession.get(ptySessionId);
-    // stopSession tears down transport only. The persisted session-page identity remains addressable until the
-    // reaper has deleted it, so keep an offline blocker across both the PTY-present and no-PTY races.
+    // stopSession tears down transport only. The persisted session-page identity remains addressable until
+    // identity removal releases it, so keep an offline blocker across both the PTY-present and no-PTY races.
     preserveLocalSessionDeliveryForSession(ptySessionId);
     this.unregisterAndKillPty(ptySessionId, pty);
     if (sessionTmux) {
@@ -1521,7 +1521,7 @@ export class LocalSessionProvider implements SessionProvider {
       this.supervisor.forget(ptySessionId);
     }
     // destroyAll tears down transport but does not delete the persisted session-page identities. Keep every
-    // local-session blocker until sessionpage-agent-reaper removes the corresponding identity and roster row.
+    // local-session blocker until identity removal (archive, permanent delete) releases the roster row.
     await Promise.all(sessionIds.map(async (id) => {
       await notifyGuguPtySessionpageEnded(id);
       await closeRuntimeForkOwnershipForRuntimeSession(id);

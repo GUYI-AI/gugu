@@ -3,6 +3,7 @@ import { OpenSuperseded } from '@/lib/guguLinks';
 import { action, reaction, runInAction } from 'mobx';
 import type { MessageItem } from '@gugu/core/shared/types/chat';
 import type { AppOpenWithDetail } from '@shared/extensions/app-runtime-protocol';
+import type { SessionClickPlace } from '@shared/extensions/host-actions';
 import { displayNameOf, fileOpenersFor } from '@shared/extensions/file-openers';
 import type { ExtensionManifest } from '@shared/extensions/manifest';
 import { typedFileName } from '@shared/extensions/app-runtime-protocol';
@@ -304,9 +305,9 @@ export const updateFileNames = action(function updateFileNames(
  * already said who opens it, or among which the person picks; `fromPage`: a page beside the chat asked).
  */
 export type ChatFileOpenReceipt = { resolve(): void; reject(error: unknown): void };
-type ChatOpenAsk =
+export type ChatOpenAsk =
   | { app: string; tab?: string; from?: string }
-  | { itemId: string; at?: Record<string, string>; opener: AppOpenWithDetail; message?: MessageItem; restore?: () => void; from?: string; receipt?: ChatFileOpenReceipt }
+  | { itemId: string; at?: Record<string, string>; opener: AppOpenWithDetail; message?: MessageItem; restore?: () => void; from?: string; receipt?: ChatFileOpenReceipt; asked?: SessionClickPlace }
   | { waiting: FileWait & { waitId: string } };
 type FileWait = { itemId: string; fileName?: string; message?: MessageItem; from?: string; intent?: TabOpenIntent };
 
@@ -356,6 +357,14 @@ export const endWait = action(function endWait(chatId: string, waitId: string): 
 });
 
 /** What was asked of this chat, once: taken by the chat that answers it. */
+/** What a chat was asked, left in place: its openers decide whose it is before one takes it (`useChatOpener`). */
+export function peekChatAsk(chatId: string | null | undefined): ChatOpenAsk | null {
+  return chatId ? asks.get(chatId) ?? null : null;
+}
+/** A file asked on a session page (`SessionClickPlace`): only that page's host of the chat opens it. */
+export function askedOnSessionPage(ask: ChatOpenAsk): SessionClickPlace | undefined {
+  return 'itemId' in ask ? ask.asked : undefined;
+}
 export function takeChatAsk(chatId: string | null | undefined): ChatOpenAsk | null {
   if (!chatId) return null;
   const what = asks.get(chatId) ?? null;

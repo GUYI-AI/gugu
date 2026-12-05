@@ -1,7 +1,7 @@
 import { useShownAgentName } from '@/hooks/useShownAgentName'
 import { useAvatarIdentity } from '@/lib/avatarIdentity'
 import { commandRegistry } from '@renderer/lib/commands/registry';
-import { isScreenView, leaveSplit, openInWindow, raiseWindowOf, showInWindow, showSessionBeside } from '@renderer/app/screen-layout-actions';
+import { isScreenView, leaveSplit, openInWindow, raiseWindowOf, showInWindow, showSessionBeside, stayInEntry } from '@renderer/app/screen-layout-actions';
 import { screenLayout } from '@renderer/app/screen-layout';
 import { blockKey } from '@/lib/sidebarJoinedGroups';
 import { AlertTriangle, LayoutGrid, PanelLeft, Sparkles } from '@/lib/icons'
@@ -88,6 +88,10 @@ type SidebarSessionItemProps = {
    * 行尾的状态标不动。
    */
   agentAvatar?: boolean;
+  /**
+   * 「其他群加入」那一行:点开时停在这屏的群(stayInEntry),❌ 跳回建它的那个群。只有这一行这样开,别的入口照旧(owner 12-05)。
+   */
+  staysInGroup?: boolean;
 };
 
 /** Open a session of the sidebar the way clicking its row does. */
@@ -124,6 +128,7 @@ export const SidebarSessionItem = observer(function SidebarSessionItem({
   join,
   sidebarPinMark = false,
   agentAvatar = false,
+  staysInGroup = false,
 }: SidebarSessionItemProps) {
   const { windowId } = useScreenBlock();
   const { navigate } = useNavigate();
@@ -208,6 +213,7 @@ export const SidebarSessionItem = observer(function SidebarSessionItem({
   // A row of the inner column (a group's agents) opens inside that group: the screen stays the group's (screen-layout `entry`).
   const openSession = ({ beside = false }: { beside?: boolean } = {}) =>
     windowId ? openSidebarSession(projectId, sessionId, beside, windowId)
+      : staysInGroup ? stayInEntry(() => openSidebarSession(projectId, sessionId, beside))
       : rowVariant === 'section' ? screenLayout.withinEntry(() => openSidebarSession(projectId, sessionId, beside)) : openSidebarSession(projectId, sessionId, beside);
 
   const cursor = sessionKeyboardNav.cursor;

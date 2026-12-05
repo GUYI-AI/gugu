@@ -1,7 +1,5 @@
 import { Readable } from 'node:stream';
 import { createZstdDecompress } from 'node:zlib';
-import { createHash } from 'node:crypto';
-import { open, type FileHandle } from 'node:fs/promises';
 
 import type { NormalizedEvent } from '../../acp/reducer/normalized-event';
 import type { RecordEntry, RecordImageRef } from '../contract';
@@ -44,26 +42,6 @@ export function locateImages(entries: RecordEntry[], line: string, lineStart: nu
     });
   }
 }
-
-/** `SessionRecordSource.checkAt` for a plain JSONL record: its inode and the hash of the 4 KiB before `position`. */
-export async function jsonlCheckAt(path: string, position: number): Promise<string | null> {
-  if (path.endsWith('.zst') || !Number.isSafeInteger(position) || position < 0) return null;
-  let handle: FileHandle | null = null;
-  try {
-    handle = await open(path, 'r');
-    const info = await handle.stat();
-    if (info.size < position) return null;
-    const from = Math.max(0, position - CHECK_BYTES);
-    const buffer = Buffer.alloc(position - from);
-    const { bytesRead } = await handle.read(buffer, 0, buffer.length, from);
-    return `${info.ino}:${createHash('sha256').update(buffer.subarray(0, bytesRead)).digest('hex')}`;
-  } catch {
-    return null;
-  } finally {
-    await handle?.close().catch(() => {});
-  }
-}
-const CHECK_BYTES = 4096;
 
 async function* compressedChunks(source: WindowByteSource, limit: number) {
   for (let offset = 0; offset < limit;) {

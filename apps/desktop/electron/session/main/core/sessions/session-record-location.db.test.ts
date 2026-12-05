@@ -52,3 +52,21 @@ it('logs an invalid native observation without aborting either startup surface',
   expect(fixture.db.select().from(sessions).get()?.config?.nativeRecord).toBeUndefined();
   expect(state.emit).not.toHaveBeenCalled();
 });
+
+it("stores the transcript path Claude Code's bridge reports, checked against the session id; other harnesses report none", () => {
+  const claudeId = '750ff029-a00c-4aba-9a3a-1c407b16e927';
+  // The shape the bridge reported on a real build (mac1): `<config root>/projects/<folder>/<session id>.jsonl`.
+  const transcript = join(tmpdir(), '.claude', 'projects', '-Users-me-work', `${claudeId}.jsonl`);
+  fixture.sqlite.exec(`INSERT INTO sessions (id, project_id, provider, runtime, config)
+    VALUES ('claude-one', 'p', 'claude', 'acp', '{"version":"1","type":"acp"}'),
+           ('gemini-one', 'p', 'gemini', 'acp', '{"version":"1","type":"acp"}');`);
+  for (const invalid of [transcript.replace(claudeId, 'another-session'), `${claudeId}.jsonl`]) {
+    expect(() => recordSessionRecordLocation('claude-one', 'claude', claudeId, invalid)).toThrow('does not match');
+  }
+  recordSessionRecordLocation('claude-one', 'claude', claudeId, transcript);
+  const config = (id: string) => fixture.db.select().from(sessions).all().find((row) => row.id === id)?.config;
+  expect(config('claude-one')?.nativeRecord).toEqual({ providerSessionId: claudeId, path: transcript });
+  expect(state.emit).toHaveBeenCalledExactlyOnceWith(expect.anything(), { sessionId: 'claude-one', projectId: 'p', changes: { nativeRecordPath: true } });
+  recordSessionRecordLocation('gemini-one', 'gemini', 'g-1', join(tmpdir(), 'g-1.jsonl'));
+  expect(config('gemini-one')?.nativeRecord).toBeUndefined();
+});

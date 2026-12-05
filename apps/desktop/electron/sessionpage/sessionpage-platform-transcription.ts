@@ -5,6 +5,7 @@ import {
   TRANSCRIPTION_ROUTE, transcriptionMarkdown, type SessionAudioTranscription,
 } from '../mcp/gugu-audio-transcription'
 import { credentialForRuntimeRequest, platformToolRelayForSession } from './sessionpage-platform-model'
+import { platformToolFailure } from './platform-tool-failure'
 
 const MODEL = 'gpt-transcribe'
 const DIARIZATION_MODEL = 'gpt-4o-transcribe-diarize'
@@ -33,15 +34,20 @@ export function platformAudioTranscriptionForSession(sessionId: string): Session
           method: 'POST', headers: { Authorization: `Bearer ${token}` }, body, signal, redirect: 'error',
         })
       } catch {
-        throw new Error(signal.aborted ? 'Transcription was cancelled or timed out' : 'Transcription could not reach the platform gateway')
+        throw signal.aborted
+          ? platformToolFailure('The transcription was cancelled or timed out.', 'may-be-charged', 'Try again, or with a shorter recording.')
+          : platformToolFailure('The transcription service could not be reached.', 'not-charged', 'Try again in a moment.')
       }
       if (!response.ok) {
         void response.body?.cancel().catch(() => {})
-        throw new Error(`Transcription failed (HTTP ${response.status})`)
+        throw platformToolFailure(`The transcription service refused the request (HTTP ${response.status}).`, 'not-charged',
+          'Try again in a moment; if it keeps failing, the recording may be unsupported or too long.')
       }
       let result: unknown
       try { result = await response.json() } catch {
-        throw new Error(signal.aborted ? 'Transcription was cancelled or timed out' : 'The transcription gateway returned invalid JSON')
+        throw signal.aborted
+          ? platformToolFailure('The transcription was cancelled or timed out.', 'may-be-charged', 'Try again, or with a shorter recording.')
+          : platformToolFailure('The transcription service answered with an unreadable result.', 'may-be-charged', 'Try again.')
       }
       return transcriptionMarkdown(result, diarize)
     },

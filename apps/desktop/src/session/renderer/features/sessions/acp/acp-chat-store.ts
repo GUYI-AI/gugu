@@ -42,7 +42,8 @@ import { isDeepEqual } from '@gugu/session-shared';
 import { action, computed, makeObservable, observable, reaction, runInAction, when } from 'mobx';
 import { flushSync } from 'react-dom';
 import { discardSessionLifeRow, endSessionLife, forkSessionLife, readSessionLife, retryUnknownSessionInput, sessionLifeView, startSessionLife, stopSessionLife } from '../stores/session-life-views';
-import { lifeHoldIsFailure, lifeIsStarting, startPhase, type LifeView } from '@shared/core/sessions/session-life';
+import { creationMessageId, lifeHoldIsFailure, lifeIsStarting, startPhase, type LifeView } from '@shared/core/sessions/session-life';
+import type { Session } from '@shared/core/sessions/sessions';
 import { sendThroughCustody } from './queue-native-input';
 import { sessionInputBubbles } from '@/lib/sessionInput';
 import { changeRejectedSessionInput, queuedSessionInputs, retrySessionInput, subscribeSessionInputs } from '@/lib/outbox/kinds/sessionInput';
@@ -72,11 +73,13 @@ import { translateSessionMessage } from '@renderer/localization/locale-store';
 import type { SessionMessageKey } from '@renderer/localization/messages';
 import { failureReason, failureText } from '../gugu-reason';
 import type { ModelSettingRejection } from '../session-config/model-setting-rejection';
-import { onMachineEvent, rpc } from '@renderer/lib/ipc';
-import { sessionFoldHeapFreedChannel } from '@shared/core/sessions/sessionEvents';
+import { rpc } from '@renderer/lib/ipc';
 import { log } from '@renderer/utils/logger';
 import { sessionHasPriorContext } from '@renderer/lib/core/sessions/prior-context';
 import { sessionRegistry } from '../stores/session-registry';
+import { getSessionPageStore } from '../stores/session-selectors';
+import type { SessionPageStore } from '../stores/session-store';
+import { isUnregistered } from '../stores/session-page-guards';
 import { type AcpLoadError, isConnectionLostError, resultError, toLoadError } from './acp-load-error';
 import { bindSessionTerminalOutputs } from './acp-terminal-output-binding';
 import { recordedContextUsage } from './recorded-context-usage';
@@ -133,6 +136,11 @@ function ordinaryLifeInputIds(
     && sender.some(input => !input.sendQueue && input.queued === false && input.id !== prior.id);
   return new Set([...sender.filter(input => !input.sendQueue && input.queued === false).map(input => input.id),
     ...(prior?.delivery && !replacingTerminal ? [prior.id] : [])]);
+}
+
+/** A session this page created, still being created or prepared by the host (@@@creation-before-the-host). */
+function preparingBornHere(page: SessionPageStore): boolean {
+  return page.bornHere && ((isUnregistered(page) && page.phase === 'creating') || (page.state === 'unprovisioned' && page.phase === 'provision'));
 }
 
 function startingLifePrompt(
@@ -251,6 +259,8 @@ export class AcpChatStore {
 
   private _view: ChatView | null = null;
   private _bootstrapped = false;
+  /** Waiting for the host to prepare a session this page created (@@@creation-before-the-host); its stop. */
+  private _awaitingRegistration: (() => void) | null = null;
   private _incomingHistoryResolved = new Set<string>();
   private _incomingHistoryReading = false;
   private _incomingHistoryRequest = 0;
@@ -281,8 +291,6 @@ export class AcpChatStore {
    */
   private _linkOpenings = 0;
   private _unwatchMachineLink: (() => void) | null = null;
-  /** Set while the history waits for heap (`memory_short`): the next `sessionFoldHeapFreedChannel` opens it again. */
-  private _unwatchFoldHeap: (() => void) | null = null;
   /** 在宽限里等线回来的那几次开场(`_awaitMachineLink`):线变通、会话页关掉时各叫一遍。 */
   private readonly _linkWaiters = new Set<() => void>();
   private _visualEvidenceOverride = false;
@@ -1139,7 +1147,28 @@ export class AcpChatStore {
       this._reloadReleasedTranscript();
       return;
     }
-    if (this._bootstrapped) return;
+    if (this._bootstrapped || this._awaitingRegistration) return;
+    // @@@creation-before-the-host - a session this page created, before the host has prepared it (it is drawn as its
+    // usual page from the send, ❌ a spinner page): draw its first message as the host's first pending row will be (same
+    // id, creationMessageId; starting) from the optimistic data alone, and open nothing — no timeline, no life read, no
+    // start. The host mounts the session while preparing its workspace (DefaultSessionSeeder); talking to it before that
+    // finds it not mounted. Prepared, it bootstraps as any session: the host's row takes the drawn one over by its id.
+    const page = this.runtimeView ? undefined : getSessionPageStore(this.projectId, this.sessionId);
+    if (page && preparingBornHere(page)) {
+      this._drawCreationTurn(page.data);
+      this._awaitingRegistration = when(
+        // A creation or preparation that fails says so on the page and opens nothing; its retry still ends here.
+        () => {
+          const state = getSessionPageStore(this.projectId, this.sessionId)?.state;
+          return state === undefined || state === 'provisioned';
+        },
+        () => {
+          this._awaitingRegistration = null;
+          if (!this._disposed && getSessionPageStore(this.projectId, this.sessionId)) this.bootstrap();
+        },
+      );
+      return;
+    }
     this._bootstrapped = true;
     if (this._disposed) return;
     // One observer for the store's lifetime: reads the view at open and ends loading once it says failed.
@@ -1153,6 +1182,19 @@ export class AcpChatStore {
       ([view]) => this._drawLifeHead(view), { fireImmediately: true });
     this._unwatchSenderInputs = subscribeSessionInputs(() => this._drawLifeHead(sessionLifeView(this.runtimeSessionId)));
     void this._open();
+  }
+
+  /** The first message of a session the host has not prepared yet, drawn as `_showLifeHead` draws its pending row. */
+  private _drawCreationTurn(data: Session): void {
+    const text = data.firstUtterance;
+    if (!text) return;
+    const id = creationMessageId(data, 0);
+    const sentAt = data.createdAt ? Date.parse(data.createdAt) : undefined;
+    runInAction(() => {
+      this.transcriptPendingId = id;
+      this.chatState.session.setPendingPrompt({ id, text, ...(sentAt !== undefined && Number.isFinite(sentAt) ? { sentAt } : {}), starting: 'starting', held: true });
+      this._syncMessageCount();
+    });
   }
 
   retryPendingInput(itemId: string): void {
@@ -1463,10 +1505,10 @@ export class AcpChatStore {
     this._queueEditTimer = null;
     if (this._disposed) return;
     this._disposed = true;
+    this._awaitingRegistration?.();
+    this._awaitingRegistration = null;
     this._attachmentAbort?.abort();
     this._history?.close();
-    this._unwatchFoldHeap?.();
-    this._unwatchFoldHeap = null;
     unregisterSessionCommands(this.runtimeSessionId);
     if (this._draftTimer !== null) {
       window.clearTimeout(this._draftTimer);
@@ -1575,16 +1617,6 @@ export class AcpChatStore {
     });
   }
 
-  /** Opens the history again once, when the host reports room in its heap; no polling and no button. */
-  private _awaitFoldHeap(): void {
-    if (this._unwatchFoldHeap) return;
-    this._unwatchFoldHeap = onMachineEvent(machineRegistry.machineOf(this.runtimeSessionId), sessionFoldHeapFreedChannel, () => {
-      this._unwatchFoldHeap?.();
-      this._unwatchFoldHeap = null;
-      if (!this._disposed && this.loadError?.kind === 'memory_short') this._retry('open');
-    });
-  }
-
   /** 开场 / 打开途中的失败归哪一种(acp-load-error)。 */
   private _loadErrorOf(error: unknown, openingAtStart: number): AcpLoadError {
     const loadError = toLoadError(error, machineRegistry.machineOf(this.runtimeSessionId));
@@ -1674,7 +1706,6 @@ export class AcpChatStore {
       }
     }
     log.warn('ACP chat could not open its history or watch the running session', { sessionId: this.sessionId, error });
-    if (loadError.kind === 'memory_short') this._awaitFoldHeap();
     runInAction(() => {
       this.historyLoading = false;
       this.loadError = loadError;

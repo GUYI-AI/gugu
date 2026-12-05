@@ -67,6 +67,7 @@ const devicePreferencesSchema = z.object({
   theme: z.enum(['light', 'dark', 'system']),
   locale: z.enum(['system', 'zh-CN', 'en-US']),
   voiceInputLanguage: z.enum(VOICE_INPUT_LANGUAGES).default('follow'),
+  voiceInputModel: z.string().min(1).nullable().default(null),
   sidebarTint: z.boolean(),
   trayBadge: z.boolean(),
   chatMessages: z.boolean(),

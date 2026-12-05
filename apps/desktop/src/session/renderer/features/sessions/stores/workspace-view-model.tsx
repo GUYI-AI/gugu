@@ -46,6 +46,7 @@ import { resolveWorkspacePath } from './workspace-path';
 import { workspaceRegistry } from './workspace-registry';
 import { makeFileLinkHandlers } from './open-file-in-file-editor';
 import { workspaceReachLabel, type WorkspaceSurface, type WorkspaceSurfaceWorkspace } from '../workspace-backend/workspace-surface';
+import { leaveSessionView } from '@renderer/features/sessions/leave-session-view';
 
 export class WorkspaceViewModel implements ILifecycle, WorkspaceSurface {
   sidebarTab: SidebarTab;
@@ -122,6 +123,8 @@ export class WorkspaceViewModel implements ILifecycle, WorkspaceSurface {
     });
     // agent 打开的、从对话里点开的开在这条会话自己的对话右边(spec session-page「并排」)。
     this._seeder = new DefaultSessionSeeder(this.sessionId, this.paneLayout);
+    // A session this page created is drawn from the send: its conversation tab opens at its birth, not once prepared.
+    if (_sessionPageStore.bornHere && _sessionPageStore.state === 'unregistered') this._seeder.start();
 
     makeAutoObservable(this, {
       paneLayout: false,
@@ -136,7 +139,7 @@ export class WorkspaceViewModel implements ILifecycle, WorkspaceSurface {
     // 「在屏上」不只是路由那一条(#7052 一屏几块):摆在某一块里(会话页正显示着)、开在单独的窗里,都看得见。
     // 只认路由时,重启后没被选中的那块一直是空的,点它一下对话才出来(owner 2026-10-09 实机截图)。
     // 「在屏上」只在 app/sessions-on-screen.ts 一处定义,这里问的是「它的页在不在屏上」。
-    // 那台机器不应答时没有工作区也画这一页(drawnWithoutWorkspace):对话读它的记录,输入走 outbox 等那台回来。
+    // 那台机器不应答、或工作区正在准备时,没有工作区也画这一页(drawnWithoutWorkspace):对话读它的记录,工作区的页签等它来。
     const routed = () =>
       appState.navigation.currentViewId === 'session' &&
       (appState.navigation.viewParamsStore['session'] as { sessionId?: string } | undefined)?.sessionId === this.sessionId;
@@ -164,12 +167,16 @@ export class WorkspaceViewModel implements ILifecycle, WorkspaceSurface {
     // source, or the app state would keep describing panes that are gone.
     this._disposers.push(() => clearInstalledAppStateSource(this.sessionId));
 
-    // Archiving removes the task from the active list; retire its tabs through the same local cleanup.
+    // Archiving removes the task from the active list; retire its tabs through the same local cleanup, and take the
+    // person off this view in the same turn. The list drops the row on this event, while the archive call can still be
+    // finishing (removing the agent from groups and contacts): leaving only when that call returns showed the view's
+    // empty block for that long.
     this._disposers.push(
       onMachineEvent(machineRegistry.machineOf(projectId), sessionChangedChannel, ({ sessionId, projectId: eventProjectId, changes }) => {
         if (eventProjectId !== projectId || sessionId !== this.sessionId) return;
         if (!changes.archivedAt) return;
         this._retireSessionTabs(sessionId);
+        leaveSessionView(sessionId);
       })
     );
   }
@@ -389,9 +396,9 @@ export class WorkspaceViewModel implements ILifecycle, WorkspaceSurface {
     this._snapshotDisposer = snapshotRegistry.register(`session:${this.sessionId}`, () => this.snapshot);
     this.paneLayout.startPersistence();
 
-    // Open the default conversation tab only after provision has registered the task
-    // provider in the main process. If tab state was restored, even an empty tab list
-    // represents the user's persisted choice.
+    // Open the default conversation tab once provision has mounted the task in the main
+    // process (a session this page created opened it at birth, see the constructor). If tab
+    // state was restored, even an empty tab list represents the user's persisted choice.
     this._seeder.start();
 
     // 只留下摆在这条会话里的 App(behavior tab-extensions「一个 App 只有一份」)—— 接在 hydrate/seed 之后,

@@ -78,7 +78,8 @@ function endedRuntimeOf(summary: SessionSummary): RuntimeState {
  */
 async function watchRunningSessionState(
   sessionId: string,
-  onChange: LiveStateListener
+  onChange: LiveStateListener,
+  onRead: () => void = () => undefined
 ): Promise<SessionStateWatch | null> {
   const client = await peekAcpRuntimeClient();
   if (!client) return null;
@@ -99,6 +100,8 @@ async function watchRunningSessionState(
   const emit = (next: SessionState) => { state = next; emitLatest(); };
 
   let session: ReplicaState<SessionState> | null = null;
+  // Settles once the session's state and its running turn have each been read (or failed to be) and told to `onChange`.
+  let firstRead: Promise<unknown> = Promise.resolve();
   const attachSession = () => {
     const replica = new ReplicaState<SessionState>(client.session.state({ sessionId }, 'state'), {
       schema: sessionStateSchema,
@@ -152,6 +155,7 @@ async function watchRunningSessionState(
         }
       }
     );
+    firstRead = Promise.allSettled([replica.ready, active.ready]);
   };
   // The list changes with every session on this runtime: an ended session is told so once, not on each of them.
   let toldEnded: string | null = null;
@@ -190,6 +194,8 @@ async function watchRunningSessionState(
   );
   await sessions.ready;
   follow(sessions.current());
+  // Registered after the `ready` handlers above, so it runs once they have told `onChange`.
+  void firstRead.then(onRead);
   return {
     dispose: () => {
       void sessions.dispose();
@@ -206,14 +212,21 @@ async function watchRunningSessionState(
   };
 }
 
-/** A timeline may open before its runtime, or survive a model switch that replaces that runtime. */
+/**
+ * A timeline may open before its runtime, or survive a model switch that replaces that runtime.
+ * `onRead` is called once, when the first reading has been told to `onChange`: the session's state and running turn
+ * read (or failed to be), the session not live, or no runtime on this machine.
+ */
 export async function watchSessionState(
   sessionId: string,
-  onChange: LiveStateListener
+  onChange: LiveStateListener,
+  onRead: () => void = () => undefined
 ): Promise<SessionStateWatch> {
   let disposed = false;
   let generation = 0;
   let current: SessionStateWatch | null = null;
+  let read = false;
+  const readOnce = () => { if (!read) { read = true; onRead(); } };
   const attach = async () => {
     const own = ++generation;
     current?.dispose();
@@ -222,13 +235,17 @@ export async function watchSessionState(
     try {
       const next = await watchRunningSessionState(sessionId, (requests, queue, reply, terminals, activeTurn, runtime) => {
         if (!disposed && generation === own) onChange(requests, queue, reply, terminals, activeTurn, runtime);
-      });
+      }, () => { if (!disposed && generation === own) readOnce(); });
       if (disposed || generation !== own) next?.dispose();
-      else current = next;
+      else {
+        current = next;
+        if (!next) readOnce();
+      }
     } catch (error) {
       if (!disposed && generation === own) {
         onChange([], [], null, []);
         log.warn('sessionTimeline: live runtime watch unavailable', { sessionId, error: String(error) });
+        readOnce();
       }
     }
   };

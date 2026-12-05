@@ -632,7 +632,6 @@ export default {
       "offline": "离线",
       "offlineHint": "「{{device}}」离线，文件夹仍保留在这里",
       "local": "本机",
-      "thisComputer": "这台电脑",
       "addOn": "在以下设备上添加文件夹",
       "addDevice": "添加新设备…",
       "pickMessage": "选择要添加到这个群的文件夹"
