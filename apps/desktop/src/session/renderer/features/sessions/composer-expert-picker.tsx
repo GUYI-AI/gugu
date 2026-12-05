@@ -120,7 +120,9 @@ export function ComposerExpertPicker({ choice, onPick, teams = true, onOpenMarke
             className="min-w-0 flex-1 bg-transparent text-[length:var(--font-body)] text-inherit outline-none placeholder:text-[var(--menu-icon)]"
             data-testid="composer-expert-search" />
         </label>
-        <div className="min-h-0 flex-1 overflow-y-auto p-1"
+        {/* Not a Tab stop: Chromium makes a scroller whose rows take no Tab focus a stop of its own, ringing the whole
+            list. The keys move along the rows (↑ ↓). */}
+        <div className="min-h-0 flex-1 overflow-y-auto p-1" tabIndex={-1}
           onScroll={() => { if (expertPreviewCard.activeKey) expertPreviewCard.close(expertPreviewCard.activeKey); }}>
           {!query.trim() ? (
             <MenuItem className={row} checked={chosen === null} onClick={() => onPick(null)} data-testid="composer-expert-none">
