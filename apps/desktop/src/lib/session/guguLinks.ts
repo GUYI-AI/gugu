@@ -3,7 +3,7 @@ import { parseGuguLink, type FilePlace, type GuguLinkTarget, type LinkPlace, typ
 import type { ChatItem, MessageItem } from '@gugu/core/shared/types/chat'
 import type { TabOpenIntent } from '@shared/view-state'
 import type { ViewBox } from '@shared/extensions/app-runtime-protocol'
-import type { SessionClickPlace } from '@shared/extensions/host-actions'
+import type { LinkClickSource, SessionClickPlace } from '@shared/extensions/host-actions'
 import { platform } from '../../platform'
 import { notify } from '../notices'
 import { loadPhoneHost } from '../phoneHost'
@@ -79,13 +79,13 @@ export function openLinkTarget(target: GuguLinkTarget | SenderChatTarget, source
 }
 
 /** A click is parsed once here; main receives the target, not a URL to parse a second time. */
-export function openLink(raw: string | OpenTarget, groupParticipantRequestId?: string, source?: Pick<LinkSource, 'message' | 'via'>): Promise<boolean> | null {
+export function openLink(raw: string | OpenTarget, groupParticipantRequestId?: string, source?: LinkClickSource): Promise<boolean> | null {
   const target = typeof raw === 'string' ? parseGuguLink(raw, { supabaseUrl: readMobileShell() ? getSupabaseUrl() : undefined }) : raw
   if (!target) return null
   return groupParticipantRequestId || source ? openTarget(target, groupParticipantRequestId, source) : openTarget(target)
 }
 
-export async function openTarget(target: OpenTarget, groupParticipantRequestId?: string, source?: Pick<LinkSource, 'message' | 'via'>): Promise<boolean> {
+export async function openTarget(target: OpenTarget, groupParticipantRequestId?: string, source?: LinkClickSource): Promise<boolean> {
   if (target.kind === 'widget') {
     const [{ readMessageReference }, { getCurrentAuthUserId }] = await Promise.all([import('../widgetRegistry'), import('../supabase')])
     const account = await getCurrentAuthUserId()
@@ -140,7 +140,7 @@ let followed = 0
  * DOM callers claim synchronously; the one promise reports a failure through the existing notice host. A link followed
  * since took its place (a second tap supersedes the first): only the latest one speaks.
  */
-export function followLink(raw: string | OpenTarget, source?: Pick<LinkSource, 'message' | 'via'>): boolean {
+export function followLink(raw: string | OpenTarget, source?: LinkClickSource): boolean {
   const opened = source ? openLink(raw, undefined, source) : openLink(raw)
   if (!opened) return false
   const asked = ++followed

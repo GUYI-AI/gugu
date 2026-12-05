@@ -10,10 +10,11 @@ import { drawnSvgImage } from '@gugu/session-chat-ui/svg'
 
 /**
  * A file the person opens (a click, a link, an App page's `files.openWith`) that no App claims opens here when it is an
- * image this viewer draws — unless a tab was asked for (「在新标签页打开」, 「在旁边打开」). What an agent opens is not this.
+ * image this viewer draws — unless a tab was asked for (「在新标签页打开」, 「在旁边打开」), or it was clicked in a message's
+ * body (`via`), which shows it in the chat's panel (owner 2026-12-05). What an agent opens is not this.
  */
-export function opensInImageViewer(name: string, contentType: string | null | undefined, intent: TabOpenIntent | undefined): boolean {
-  return (intent === undefined || intent === 'navigate') && isRenderableImage(name, contentType ?? undefined)
+export function opensInImageViewer(name: string, contentType: string | null | undefined, intent: TabOpenIntent | undefined, via?: 'message-body'): boolean {
+  return via !== 'message-body' && (intent === undefined || intent === 'navigate') && isRenderableImage(name, contentType ?? undefined)
 }
 
 export interface ImageViewerItem {

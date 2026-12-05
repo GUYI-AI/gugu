@@ -43,9 +43,9 @@ export interface AppHostActionOrigin {
 /**
  * Where a link was clicked. `via: 'message-body'`: a file chip or link in a message's body — a picture opened this way
  * shows in the chat's panel as a file tab, ❌ the pop-out image viewer (owner 2026-12-05). Attachments and App pages
- * never set it: they keep the viewer.
+ * never set it: they keep the viewer. `fileName`: the name a file chip showed, its waiting tab's title from the click.
  */
-export type LinkClickSource = { message?: MessageItem; via?: 'message-body'; from?: SessionClickPlace };
+export type LinkClickSource = { message?: MessageItem; via?: 'message-body'; from?: SessionClickPlace; fileName?: string };
 /**
  * A click on an agent's session page: what it opens shows beside that page, ❌ in place of it (owner 2026-12-05). The
  * page itself is the place — whether a private chat with the agent exists has no say in it.

@@ -31,6 +31,7 @@ import { pinchZoom, DOCUMENT_MIN_ZOOM, DOCUMENT_MAX_ZOOM } from '@/session/share
 import type { HtmlPreviewRegistration } from '../preview/HtmlPreviewFrame'
 import type { FilePlace } from '@gugu/core/shared/ui/guguLink'
 import { isDom } from '@shared/dom-realm'
+import { PageLoading } from '../../lib/loading/PageLoading'
 
 // pdf.js, docx-preview and the sheet parser load with the first document opened, not with the chat.
 const DocumentPreviewContent = lazy(() => import('./DocumentPreviewContent').then((m) => ({ default: m.DocumentPreviewContent })))
@@ -44,6 +45,8 @@ interface MessageFilePreviewPanelProps {
   kind: DocumentPreviewKind
   content: string | ArrayBuffer | null
   loading: boolean
+  /** When the wait for it began (its tab's waiting page): a picture's spinner counts its 200 ms from there (PageLoading). */
+  loadingSince?: number
   loadingQuiet?: boolean
   error?: string
   onReadAgain?: () => void
@@ -71,7 +74,7 @@ const READING_ZOOM: Partial<Record<DocumentPreviewKind, FileZoomKind>> = { image
 
 export function MessageFilePreviewPanel(props: MessageFilePreviewPanelProps) {
   const { viewerRef, file, kind, content, error, mobile = false, fill = false, selectable, annotation, folders, connection,
-    onEdit, actions = [], onOpenExternal, tabbed = false, onBack, onClose, loading, loadingQuiet, loadingLabel, loadingFraction,
+    onEdit, actions = [], onOpenExternal, tabbed = false, onBack, onClose, loading, loadingSince, loadingQuiet, loadingLabel, loadingFraction,
     onReadAgain, unreadableAction, videoUrl, onVideoError, registerHtml, at } = props
   const { t } = useTranslation('messaging')
   const { translate } = useSessionMessages()
@@ -82,6 +85,7 @@ export function MessageFilePreviewPanel(props: MessageFilePreviewPanelProps) {
   const htmlAnnotation = kind === 'html' && !mobile ? annotation : undefined
   const annotationAction = htmlAnnotation ? <span ref={setAnnotationToolbar} className="inline-flex" /> : null
   const [undrawable, setUndrawable] = useState<string | null>(null)
+  const [openedAt] = useState(Date.now)
   const failure = error ?? (undrawable !== null && undrawable === content ? t('chatArea.filePreview.renderFailed') : undefined)
   const fullWidth = mobile || fill
   const textRef = useRef<HTMLDivElement>(null), selectionRoot = useRef<HTMLDivElement>(null)
@@ -139,6 +143,9 @@ export function MessageFilePreviewPanel(props: MessageFilePreviewPanelProps) {
     {(!loading && !error || file.sizeBytes !== 0) && <div style={{ padding: '0 18px 10px', color: 'var(--text-tertiary)', fontSize: 'var(--font-caption)', flexShrink: 0 }}>{formatAttachmentSize(file.sizeBytes)}{file.mimeType ? ` (${file.mimeType})` : ''}</div>}</>
   }
   function renderContent() {
+    // A picture on its way: the waiting page's spinner, in the middle of the content area, until the picture replaces it —
+    // no words, no progress bar (designer 2026-12-05). Only a stuck read says so.
+    if (loading && kind === 'image' && loadingLabel === undefined) return <div className="relative h-full"><PageLoading since={loadingSince ?? openedAt} /></div>
     // Short local reads can finish before a loading label is useful. Keep the content area quiet until the reader exposes progress.
     if (loading) return loadingQuiet ? quietPreview : <div style={statusStyle} data-testid="message-file-preview-loading">
       {loadingLabel ?? t('chatArea.filePreview.loading')}{loadingFraction !== undefined ? <progress className="gg-progress" value={loadingFraction} max={1} /> : null}

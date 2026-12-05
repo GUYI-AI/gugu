@@ -52,7 +52,7 @@ const SESSION_MARK = <ListChecks size={12} />
 
 type DrawProps = {
   href: string
-  onClick: (event: MouseEvent) => void
+  onClick: (event: MouseEvent, fileName?: string) => void
   children: ReactNode
   rest?: Omit<ComponentPropsWithoutRef<'a'>, 'href' | 'title' | 'onClick' | 'children' | 'className'>
 }

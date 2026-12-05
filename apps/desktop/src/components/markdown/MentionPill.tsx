@@ -18,14 +18,15 @@ export function MentionPill({ href, title, file, icon, mention, unavailable, onC
   icon?: ReactNode
   mention?: boolean
   unavailable?: boolean
-  onClick: (event: MouseEvent) => void
+  /** `fileName`: the file's name the chip shows, for what it opens to be titled with from the click. */
+  onClick: (event: MouseEvent, fileName?: string) => void
   children: ReactNode
   rest?: Omit<ComponentPropsWithoutRef<'a'>, 'href' | 'title' | 'onClick' | 'children' | 'className'>
 }) {
   const { name, place } = file !== undefined && typeof children === 'string' ? fileLabelParts(children) : { name: children, place: '' }
   return (
     <a {...rest} data-pane-opener="" className={`gg-md-mention ${FILE_PILL_CLASS}`} data-mention-kind={mention ? 'file' : 'link'} data-unavailable={unavailable ? 'true' : undefined}
-      href={href} title={title} onClick={onClick}>
+      href={href} title={title} onClick={(event) => onClick(event, file ? fileLabelParts(file).name : undefined)}>
       {file !== undefined ? <span className="gg-md-mention-icon" aria-hidden="true"><FileMark name={fileLabelParts(file).name} size={12} ink /></span>
         : icon ? <span className="gg-md-mention-icon" aria-hidden="true">{icon}</span> : null}
       <span className="gg-md-mention-label">{name}</span>

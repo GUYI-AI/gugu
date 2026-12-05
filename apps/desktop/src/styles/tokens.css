@@ -1279,6 +1279,10 @@ input {
   to { transform: rotate(360deg); }
 }
 
+/* PageLoading's `since`: hidden until its animation-delay is over, then shown (no fade). */
+@keyframes gg-delayed-in { from { opacity: 0; } }
+.gg-delayed-in { animation: gg-delayed-in 0s both; }
+
 /* @@@5649 Rotate the static dashed ring as one composited SVG instead of repainting its stroke every frame. */
 @keyframes gg-ring-march {
   to { transform: rotate(360deg); }

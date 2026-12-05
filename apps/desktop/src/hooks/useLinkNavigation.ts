@@ -193,7 +193,7 @@ function waitForLinkFile(
   request: LinkNavigation, target: LinkFileTarget, { here, from, intent }: Pick<LinkFileContext, 'here' | 'from' | 'intent'>,
 ): ReturnType<typeof beginWait> | null {
   // An image viewer opens over the chat. Other files get a waiting page in the chat where they were requested.
-  if (!here || (request.fileName && opensInImageViewer(request.fileName, null, intent))) return null
+  if (!here || (request.fileName && opensInImageViewer(request.fileName, null, intent, request.via))) return null
   return beginWait(here, {
     itemId: target.itemId,
     ...(request.fileName ? { fileName: request.fileName } : {}),

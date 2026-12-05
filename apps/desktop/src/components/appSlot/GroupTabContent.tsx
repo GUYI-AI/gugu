@@ -299,6 +299,10 @@ export const GroupTabContent = observer(function GroupTabContent({ chatId, tabId
   const badge = shown.badge
   const hasBadge = badge !== null && badge !== ''
   const fileHost = useFileHost(item.itemId && !isFolderItem(item) ? item.itemId : null)
+  // A file's waiting page and its read are one wait: the spinner counts its delay from when the page began (PageLoading).
+  const [waited, setWaited] = useState<{ itemId: string; since: number } | null>(null)
+  if (isWaitingItem(item) && item.itemId && waited?.itemId !== item.itemId) setWaited(() => ({ itemId: item.itemId!, since: Date.now() }))
+  const loadingSince = waited && waited.itemId === item.itemId ? waited.since : undefined
   const appError = shown.error
   const backButton = backIsPanel ? (
     <IconButton size={mobile ? 'lg' : 'sm'} data-testid="group-app-slot-back" onClick={back} aria-label={t('chatArea.openWith.back')}>
@@ -411,8 +415,8 @@ export const GroupTabContent = observer(function GroupTabContent({ chatId, tabId
       {/* What the page on screen opens beside it (G1): over it here, the page kept for the way back. */}
       <AppPeekSlot sessionId={null} tabId={slot} chatId={chatId} narrow={mobile}>
         {/* A file asked for, its host not answered yet: the page waits. */}
-        {isWaitingItem(item) ? <div className="relative min-h-0 flex-1" data-testid="group-app-slot-opening"><PageLoading /></div> : null}
-        {item.file && (!mobile || visible !== false) ? <MessageFilePreview fill chatId={chatId} tabbed={tabbed} mobile={mobile} message={item.message} onForward={onForward} file={{ kind: 'file', document: item.file.document, fileName: item.fileName ?? item.title, mimeType: item.file.contentType, sizeBytes: item.file.size, source: { kind: 'item', itemId: item.itemId! } }} onBack={mobile || backIsPanel ? back : undefined} onClose={close} /> : null}
+        {isWaitingItem(item) ? <div className="relative min-h-0 flex-1" data-testid="group-app-slot-opening"><PageLoading since={loadingSince} /></div> : null}
+        {item.file && (!mobile || visible !== false) ? <MessageFilePreview fill loadingSince={loadingSince} chatId={chatId} tabbed={tabbed} mobile={mobile} message={item.message} onForward={onForward} file={{ kind: 'file', document: item.file.document, fileName: item.fileName ?? item.title, mimeType: item.file.contentType, sizeBytes: item.file.size, source: { kind: 'item', itemId: item.itemId! } }} onBack={mobile || backIsPanel ? back : undefined} onClose={close} /> : null}
         {desktop ? item.file || !kind ? null : (
           offerUnknown || offerFolds ? (
             <div className="min-h-0 flex-1" data-testid="group-app-slot-raw-folded" />
