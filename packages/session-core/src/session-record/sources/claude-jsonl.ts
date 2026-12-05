@@ -2,6 +2,7 @@ import { readdir, stat } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 import { readFirstLines } from '@gugu/core/local/agent/transcriptInventory';
 import { readAllLines } from '@gugu/core/local/jsonl.mjs';
+import { isDeliveryEnvelope } from '@gugu/core/local/agent/deliveryEnvelope';
 
 import { claudeFilePatch } from '../../acp/transport/claude-file-patch';
 import type { NormalizedEvent } from '../../acp/reducer/normalized-event';
@@ -720,8 +721,11 @@ function decodeClaudeRecord(
   const stamp = at !== undefined ? { at } : {};
   // An API error line's text is Claude Code's notice, not the agent's words: it is the turn's outcome (`detail`), so it
   // never takes the reply's place after what the agent did say.
-  const events = (record.end === 'error' ? record.items.filter((item) => item.kind !== 'text') : record.items)
-    .map((item) => toEvent(item, record.messageId, record.steering));
+  const items = record.end === 'error' ? record.items.filter((item) => item.kind !== 'text') : record.items;
+  const inputs = inputRuns(items, record.messageId);
+  const events = items.map((item, index) => inputs[index]
+    ? toEvent(item, inputs[index].messageId, record.steering || inputs[index].run > 0)
+    : toEvent(item, record.messageId, record.steering));
   const entries: RecordEntry[] = events.map((event, index) => ({
     // 一条记录出多条 event 时按块序号加后缀：块数由记录本身定死，重读同一份记录得到同一批 key。
     key: events.length === 1 ? `claude:${uuid}` : `claude:${uuid}#${index}`,
@@ -743,6 +747,27 @@ function decodeClaudeRecord(
     );
   }
   return entries;
+}
+
+/**
+ * @@@merged-inputs - Claude takes the inputs that queued while it worked in together, as one user line with a text
+ * block each (`mergedSendUuids`): a delivery and the words the person typed after it land in one line. Under one
+ * message id they would fold into one text, the envelope first, and read as the person's words. Each run of blocks
+ * from one source is a message of its own: deliveries side by side stay one batch, as the delivery reader reads them;
+ * a later run goes into the same turn (`steering`). `null` at an index = not a user text block.
+ */
+function inputRuns(items: readonly ClaudeRecordItem[], messageId: string | null): Array<{ messageId: string | null; run: number } | null> {
+  let run = -1;
+  let delivered: boolean | null = null;
+  return items.map((item) => {
+    if (item.kind !== 'text' || item.role !== 'user') return null;
+    const delivery = isDeliveryEnvelope(item.text);
+    if (delivery !== delivered) {
+      run += 1;
+      delivered = delivery;
+    }
+    return { messageId: run === 0 || messageId === null ? messageId : `${messageId}#${run}`, run };
+  });
 }
 
 function toEvent(item: ClaudeRecordItem, messageId: string | null, steering = false): NormalizedEvent {
