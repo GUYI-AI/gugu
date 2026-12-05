@@ -158,8 +158,8 @@ export function InstalledSkills({ render, onOpenApp }: { render: Render; onOpenA
             shared: skill.enabled,
             confirmed: confirmedReading.state === 'value' && confirmedReading.value,
             ask: (go) => confirm({
-              title: t('installedManager.shareAllConfirmTitle', { source: title }),
-              description: t('installedManager.shareAllConfirmBody', { source: title, own, count: rows.length }),
+              title: t('installedManager.shareAllConfirmTitle'),
+              description: t('installedManager.shareAllConfirmBody', { source: title, count: rows.length }),
               confirmLabel: t('installedManager.shareAllConfirm'), variant: 'default', onSuccess: go,
             }),
             remember: () => (userId ? rememberShareAllConfirmed(userId) : Promise.resolve()).then(() => undefined, (error: unknown) => {
