@@ -35,13 +35,10 @@ export type FoldReply =
  * writer of the checkpoint. `write` stores the archive as the next checkpoint; it is separate so the caller can hand
  * the archive over first.
  */
-export async function foldRecord(request: FoldRequest, started?: (fileBytes: number | null) => void,
+export async function foldRecord(request: FoldRequest, started?: (fileBytes: number | null, at: number) => void,
   warn?: (message: string) => void): Promise<{ archive: TimelineArchive | null; write(): Promise<void> }> {
   const source = createSessionRecordSource(request.locator, { parentLineage: request.parentLineage });
-  if (started) {
-    const path = await source.recordPath?.().catch(() => null);
-    started(path ? await stat(path).then(info => info.size, () => null) : null);
-  }
+  const startedAt = Date.now();
   const checkpoint = await readCheckpoint(request.checkpoint);
   let failure: unknown = null;
   const timeline = await createSessionTimeline(source, {
@@ -51,6 +48,11 @@ export async function foldRecord(request: FoldRequest, started?: (fileBytes: num
     turnStore: createTurnStore(request.turns),
     ...(request.answerableQuestions ? { answerableQuestions: true } : {}),
   });
+  if (started) {
+    // Asked once the source has found its record: before that, naming the file means searching the roots for it.
+    const path = await source.recordPath?.().catch(() => null);
+    started(path ? await stat(path).then(info => info.size, () => null) : null, startedAt);
+  }
   let archive: TimelineArchive | null;
   try {
     archive = await timeline.archive?.() ?? null;

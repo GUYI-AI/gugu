@@ -22,7 +22,7 @@ async function fold(id: number, request: FoldRequest): Promise<void> {
   const send = (reply: FoldReply) => port!.postMessage(reply);
   let write: () => Promise<void>;
   try {
-    const folded = await foldRecord(request, fileBytes => send({ id, started: { fileBytes, at: Date.now() } }),
+    const folded = await foldRecord(request, (fileBytes, at) => send({ id, started: { fileBytes, at } }),
       warning => send({ id, warning: `${request.sessionId}: ${warning}` }));
     write = folded.write;
     send({ id, archive: folded.archive });
