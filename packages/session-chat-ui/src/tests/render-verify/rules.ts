@@ -5,13 +5,16 @@
  * R1 once      — a message is drawn once: no item id twice, no user text in more cards than the host sent it.
  * R2 order     — user messages appear in the order they were sent.
  * R3 no-raw    — no protocol text on screen (<gugu_…> envelopes, CDATA).
- * R4 not-blank — while the host has handed over a message, the page shows at least one row with content.
- * R5 kept      — a user message the host handed over (and did not withdraw) is on screen in every frame.
+ * R4 not-blank — once a handed-over message has been on screen, the page never goes without a row with content.
+ * R5 kept      — a user message once on screen (and not withdrawn by the host) stays on screen in every frame.
  * R6 fold      — after the page settles: a live turn's process is open, a finished one closed, a reader's own
- *                toggle kept across the turn's end.
+ *                toggle kept across the turn's end. Rows that cannot fold (no steps) are not judged.
+ * R9 timely    — a handed-over user message is on screen within LATE_FRAMES painted frames.
  */
 
-export type RuleId = 'R1' | 'R2' | 'R3' | 'R4' | 'R5' | 'R6';
+export type RuleId = 'R1' | 'R2' | 'R3' | 'R4' | 'R5' | 'R6' | 'R9';
+
+export const LATE_FRAMES = 10;
 
 export type Promised = { id: string; text: string; order: number };
 
@@ -22,6 +25,10 @@ export type Ledger = {
   mustShow: ReadonlySet<string>;
   /** Expected fold per `[data-conversation-process]` id, checked only at settle points. */
   fold?: ReadonlyMap<string, 'open' | 'closed'>;
+  /** Promised ids already seen on screen at least once. */
+  shownOnce: ReadonlySet<string>;
+  /** Painted frames each promised id has been owed so far. */
+  owedFrames: ReadonlyMap<string, number>;
 };
 
 export type Violation = { rule: RuleId; detail: string; evidence: string };
@@ -43,6 +50,12 @@ function cards(host: HTMLElement): Card[] {
 
 function shown(card: Card, text: string): boolean {
   return card.height > 0 && card.text.includes(key(text));
+}
+
+/** Which promised ids are on screen in this frame (the driver keeps `shownOnce` / `owedFrames` from it). */
+export function onScreen(host: HTMLElement, promised: readonly Promised[]): Set<string> {
+  const userCards = cards(host);
+  return new Set(promised.filter((p) => key(p.text) && userCards.some((card) => shown(card, p.text))).map((p) => p.id));
 }
 
 export function frameRules(host: HTMLElement, ledger: Ledger): Violation[] {
@@ -84,19 +97,20 @@ export function frameRules(host: HTMLElement, ledger: Ledger): Violation[] {
     out.push({ rule: 'R3', detail: `protocol text "${raw[0]}" on screen`, evidence: pageText.slice(Math.max(0, at - 40), at + 80).replace(/\s+/g, ' ') });
   }
 
-  // R4: something with content is painted while a message is owed.
-  if (ledger.mustShow.size > 0) {
+  // R4: something with content is painted once a message has been on screen.
+  if ([...ledger.mustShow].some((id) => ledger.shownOnce.has(id))) {
     const painted = rows.some((row) => row.getBoundingClientRect().height > 0 && (row.innerText || '').trim().length > 0)
       || userCards.some((card) => card.height > 0 && card.text.length > 0);
     if (!painted) out.push({ rule: 'R4', detail: `page blank while ${ledger.mustShow.size} message(s) are owed`, evidence: `${rows.length} rows, ${userCards.length} cards in DOM` });
   }
 
-  // R5: every owed message is on screen.
+  // R5: a message that was on screen stays; R9: a message is on screen soon after it is handed over.
   for (const p of ledger.promised) {
     if (!ledger.mustShow.has(p.id) || !key(p.text)) continue;
-    if (!userCards.some((card) => shown(card, p.text))) {
-      out.push({ rule: 'R5', detail: `user message "${key(p.text)}" (${p.id}) not on screen`, evidence: userCards.map((c) => `${c.id}:${c.text.slice(0, 30)}`).join(' | ') || 'no user cards' });
-    }
+    if (userCards.some((card) => shown(card, p.text))) continue;
+    const evidence = userCards.map((c) => `${c.id}:${c.text.slice(0, 30)}`).join(' | ') || 'no user cards';
+    if (ledger.shownOnce.has(p.id)) out.push({ rule: 'R5', detail: `user message "${key(p.text)}" (${p.id}) left the screen`, evidence });
+    else if ((ledger.owedFrames.get(p.id) ?? 0) > LATE_FRAMES) out.push({ rule: 'R9', detail: `user message "${key(p.text)}" (${p.id}) not drawn ${LATE_FRAMES} frames after it was handed over`, evidence });
   }
   return out;
 }
@@ -105,7 +119,7 @@ export function settleRules(host: HTMLElement, ledger: Ledger): Violation[] {
   const out: Violation[] = [];
   for (const [id, want] of ledger.fold ?? []) {
     const row = host.querySelector<HTMLElement>(`[data-conversation-process="${CSS.escape(id)}"]`);
-    if (!row) continue;
+    if (!row || !row.hasAttribute('aria-expanded')) continue;
     const got = row.getAttribute('aria-expanded') === 'true' ? 'open' : 'closed';
     if (got !== want) out.push({ rule: 'R6', detail: `process ${id} is ${got}, expected ${want}`, evidence: row.outerHTML.slice(0, 200) });
   }

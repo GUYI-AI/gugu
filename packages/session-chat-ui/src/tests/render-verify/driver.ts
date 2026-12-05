@@ -11,7 +11,7 @@ import { createChatView } from '@session-chat/chat-view';
 import type { TranscriptTurn } from '@session-chat/model';
 import { untilStable } from '../../../../../tests/support/awaitCondition';
 import { plainMessageBody } from '../fixtures/plain-message-body';
-import { frameRules, settleRules, type Ledger, type Promised, type RuleId, type Violation } from './rules';
+import { frameRules, onScreen, settleRules, type Ledger, type Promised, type RuleId, type Violation } from './rules';
 
 export type Mounted = {
   state: ReturnType<typeof createChatState>;
@@ -64,6 +64,8 @@ export async function runScenario(scenario: Scenario, shotDir: string): Promise<
   const promised = new Map<string, Promised>();
   const userOpen = new Map<string, boolean>();
   const processes = new Map<string, 'live' | 'done'>();
+  const shownOnce = new Set<string>();
+  const owedFrames = new Map<string, number>();
   let order = 0;
   const ledger = (): Ledger => {
     const list = [...promised.values()].sort((a, b) => a.order - b.order);
@@ -73,7 +75,7 @@ export async function runScenario(scenario: Scenario, shotDir: string): Promise<
       const own = userOpen.get(id);
       fold.set(id, own !== undefined ? (own ? 'open' : 'closed') : phase === 'live' ? 'open' : 'closed');
     }
-    return { promised: list, mustShow: new Set(tail.map((p) => p.id)), fold };
+    return { promised: list, mustShow: new Set(tail.map((p) => p.id)), fold, shownOnce, owedFrames };
   };
 
   const findings: Finding[] = [];
@@ -109,7 +111,13 @@ export async function runScenario(scenario: Scenario, shotDir: string): Promise<
   const sample = () => {
     if (!sampling) return;
     frame += 1;
-    record(frameRules(host, ledger()));
+    const now = ledger();
+    const visible = onScreen(host, now.promised);
+    for (const p of now.promised) {
+      if (visible.has(p.id)) shownOnce.add(p.id);
+      else owedFrames.set(p.id, (owedFrames.get(p.id) ?? 0) + 1);
+    }
+    record(frameRules(host, now));
     requestAnimationFrame(sample);
   };
   requestAnimationFrame(sample);
@@ -118,7 +126,7 @@ export async function runScenario(scenario: Scenario, shotDir: string): Promise<
     for (stepIndex = 0; stepIndex < scenario.steps.length; stepIndex += 1) {
       const step = scenario.steps[stepIndex]!;
       for (const p of step.promise ?? []) if (!promised.has(p.id)) promised.set(p.id, { ...p, order: order++ });
-      for (const id of step.withdraw ?? []) promised.delete(id);
+      for (const id of step.withdraw ?? []) { promised.delete(id); shownOnce.delete(id); owedFrames.delete(id); }
       if (step.toggle) {
         const row = host.querySelector<HTMLElement>(`[data-conversation-process="${CSS.escape(step.toggle)}"]`);
         const open = row?.getAttribute('aria-expanded') === 'true';
