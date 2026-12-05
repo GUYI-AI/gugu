@@ -37,8 +37,7 @@ export const GroupAgentChatBody = observer(function GroupAgentChatBody({ chatId,
     if (!copy || (launched && !sent)) return;
     still.current = null;
     if (!sent || reducedMotion()) { copy.remove(); return; }
-    const card = cards.map((c) => box.current?.querySelector<HTMLElement>(`[data-msg-id="${CSS.escape(c.id)}"] [data-testid="composer-card"]`)).find(Boolean);
-    if (card) clearAround(copy, card);
+    if (box.current) clearAroundCard(copy, box.current, cards.map((c) => c.id));
   }, [sent, launched, cards]);
   return (
     <div ref={box} className="relative flex min-h-0 min-w-0 flex-1 flex-col">
@@ -115,12 +114,26 @@ function leaveAsIs(layer: HTMLElement): HTMLElement {
   return still;
 }
 
-/** Cut the card's place (with room for its halo) out of the fading copy. */
+/**
+ * Cut the card's place (with room for its halo) out of the fading copy — the moment the list has drawn the card, which can
+ * be a commit after this one (a mutation callback runs before that frame is painted).
+ */
 const CARD_HALO_ROOM = 10;
-function clearAround(copy: HTMLElement, card: HTMLElement) {
-  const outer = copy.getBoundingClientRect();
-  const hole = card.getBoundingClientRect();
-  const x = hole.left - outer.left - CARD_HALO_ROOM, y = hole.top - outer.top - CARD_HALO_ROOM;
-  const w = hole.width + 2 * CARD_HALO_ROOM, h = hole.height + 2 * CARD_HALO_ROOM;
-  copy.style.clipPath = `path(evenodd, "M0 0H${outer.width}V${outer.height}H0Z M${x} ${y}h${w}v${h}h${-w}Z")`;
+function clearAroundCard(copy: HTMLElement, chat: HTMLElement, ids: string[]) {
+  const find = () => ids.map((id) => chat.querySelector<HTMLElement>(`[data-msg-id="${CSS.escape(id)}"] [data-testid="composer-card"]`)).find(Boolean);
+  const cut = (card: HTMLElement) => {
+    const outer = copy.getBoundingClientRect();
+    const hole = card.getBoundingClientRect();
+    const x = hole.left - outer.left - CARD_HALO_ROOM, y = hole.top - outer.top - CARD_HALO_ROOM;
+    const w = hole.width + 2 * CARD_HALO_ROOM, h = hole.height + 2 * CARD_HALO_ROOM;
+    copy.style.clipPath = `path(evenodd, "M0 0H${outer.width}V${outer.height}H0Z M${x} ${y}h${w}v${h}h${-w}Z")`;
+  };
+  const card = find();
+  if (card) { cut(card); return; }
+  const watch = new MutationObserver(() => {
+    if (!copy.isConnected) { watch.disconnect(); return; }
+    const drawn = find();
+    if (drawn) { watch.disconnect(); cut(drawn); }
+  });
+  watch.observe(chat, { childList: true, subtree: true });
 }
