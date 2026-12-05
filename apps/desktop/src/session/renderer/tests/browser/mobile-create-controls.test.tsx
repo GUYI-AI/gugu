@@ -123,11 +123,11 @@ it('hides the skills entry for a phone target and restores it for a computer wit
   expect(host!.querySelector('[contenteditable]')).toBe(editor)
 })
 
-it.each([['zh-CN', 'dark'], ['zh-CN', 'light'], ['en-US', 'dark'], ['en-US', 'light']] as const)('%s %s: complete fixed labels fit at 390px without scrolling', async (locale, theme) => {
+it.each([['zh-CN', 'dark'], ['zh-CN', 'light'], ['en-US', 'dark'], ['en-US', 'light']] as const)('%s %s: the machine control names the machine and the labels fit at 390px without scrolling', async (locale, theme) => {
   await mount(theme, locale)
   const row = host!.querySelector<HTMLElement>('[data-phone-composer-controls]')!
   const buttons = [...row.querySelectorAll<HTMLButtonElement>('.gg-phone-composer-control')]
-  expect(buttons.map((button) => button.textContent)).toEqual(locale === 'zh-CN' ? ['工作', '技能'] : ['Work', 'Skills'])
+  expect(buttons.map((button) => button.textContent)).toEqual(locale === 'zh-CN' ? ['Mac', '技能'] : ['Mac', 'Skills'])
   expect(row.scrollWidth).toBeLessThanOrEqual(row.clientWidth)
   for (const button of buttons) {
     const box = button.getBoundingClientRect(), label = button.querySelector<HTMLElement>('.gg-phone-composer-control-label')!
@@ -135,6 +135,21 @@ it.each([['zh-CN', 'dark'], ['zh-CN', 'light'], ['en-US', 'dark'], ['en-US', 'li
     expect(Math.abs(box.top - buttons[0]!.getBoundingClientRect().top)).toBeLessThan(1)
     expect(label.scrollWidth).toBeLessThanOrEqual(label.clientWidth)
   }
+})
+
+it('a long machine name is cut short inside the row and the menu says where it runs', async () => {
+  machines[0]!.device.label = 'MacBook Pro of the design team (studio)'
+  try {
+    await mount('dark', 'en-US')
+    const row = host!.querySelector<HTMLElement>('[data-phone-composer-controls]')!
+    const label = host!.querySelector<HTMLElement>('[data-testid="agent-watch-create-model-device"] .gg-phone-composer-control-label')!
+    expect(label.textContent).toBe('MacBook Pro of the design team (studio)')
+    expect(label.scrollWidth).toBeGreaterThan(label.clientWidth)
+    expect(getComputedStyle(label).textOverflow).toBe('ellipsis')
+    expect(row.scrollWidth).toBeLessThanOrEqual(row.clientWidth)
+    await page.getByTestId('agent-watch-create-model-device').click()
+    await expect.element(page.getByRole('heading', { name: 'Where to run it', exact: true })).toBeVisible()
+  } finally { machines[0]!.device.label = 'Mac' }
 })
 
 it('keeps narrow English controls on one line without unnecessary scrolling and opens the final control', async () => {
@@ -157,13 +172,13 @@ it('keeps narrow English controls on one line without unnecessary scrolling and 
   expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(320)
 })
 
-it.each([['zh-CN', 'dark'], ['zh-CN', 'light'], ['en-US', 'dark'], ['en-US', 'light']] as const)('%s %s: group tasks keep three controls and choose the agent inside Work', async (locale, theme) => {
+it.each([['zh-CN', 'dark'], ['zh-CN', 'light'], ['en-US', 'dark'], ['en-US', 'light']] as const)('%s %s: group tasks keep three controls and choose the agent inside the machine control', async (locale, theme) => {
   const editor = await mount(theme, locale, true)
   const blur = vi.fn(), end = vi.fn()
   editor.addEventListener('blur', blur); editor.addEventListener('compositionend', end)
   const row = host!.querySelector<HTMLElement>('[data-phone-composer-controls]')!
   const buttons = [...row.querySelectorAll<HTMLButtonElement>('.gg-phone-composer-control')]
-  expect(buttons.map(button => button.textContent)).toEqual(locale === 'zh-CN' ? ['工作', '文件夹', '技能'] : ['Work', 'Folder', 'Skills'])
+  expect(buttons.map(button => button.textContent)).toEqual(locale === 'zh-CN' ? ['Mac', '文件夹', '技能'] : ['Mac', 'Folder', 'Skills'])
   expect(host!.querySelector('[data-testid="agent-watch-create-agent"]')).toBeNull()
   expect(row.scrollWidth).toBeLessThanOrEqual(row.clientWidth)
   for (const button of buttons) expect(Math.abs(button.getBoundingClientRect().top - buttons[0]!.getBoundingClientRect().top)).toBeLessThan(1)
