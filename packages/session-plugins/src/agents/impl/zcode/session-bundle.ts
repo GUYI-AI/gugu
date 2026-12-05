@@ -31,8 +31,43 @@ import { definedEnv, dropRemoteMcpAuthorizationEnv } from '../../helpers/session
  *  · **autonomy**:不占物化格。档位由 `session/new` 自报(configOption `mode`),运行期经
  *    `session/set_config_option` 下发 —— 声明在 `capabilities.autoApprove.modes`。
  */
+const ZCODE_SOURCE = 'ZCode 4.1.2 Linux deb, CLI 0.18.3 (resources/glm/zcode.cjs), measured on Linux 2026-12-06';
+
 export const zcodeSessionBundleDescriptor = {
-  injectionMode: 'runtime',
+  /**
+   * Gugu runs ZCode's CLI with its own `ZCODE_STORAGE_DIR` (sessions `cli/db`, config, plugins) and
+   * `ZCODE_DATA_BASE_DIR` (its `.zcode/v2`: sign-in and provider runtime), so Gugu's sessions never show in the
+   * person's ZCode and an import without Sign-in starts signed out.
+   *
+   * With Sign-in, `ZCODE_CREDENTIALS_FILE` points at the person's `credentials.json`. ZCode writes it by temp file +
+   * rename under a lock directory, both beside that file (measured), so no link is needed. The file is encrypted with a
+   * secret from the OS keyring (or `ZCODE_CREDENTIAL_SECRET`).
+   */
+  injectionMode: 'managed-config-root',
+  shellEnv: { passThrough: ['ZCODE_STORAGE_DIR', 'ZCODE_DATA_BASE_DIR', 'ZCODE_CREDENTIALS_FILE'] },
+  configRoot: {
+    envVar: 'ZCODE_STORAGE_DIR',
+    userPath: '.zcode',
+    evidence: `${ZCODE_SOURCE}: storage dir = ZCODE_STORAGE_DIR || ~/.zcode (cli/db sessions, cli/config.json, cli/plugins); with it set, cli/ landed there.`,
+    extraEnv: [
+      {
+        name: 'ZCODE_DATA_BASE_DIR', value: { managed: '.' },
+        evidence: `${ZCODE_SOURCE}: the base of .zcode/v2 (credentials.json, runtime/provider) = ZCODE_DATA_BASE_DIR || homedir(); with it set, .zcode/v2 landed under it.`,
+      },
+      {
+        name: 'ZCODE_CREDENTIALS_FILE', value: { personRoot: 'v2/credentials.json', whenSignIn: true },
+        evidence: `${ZCODE_SOURCE}: readAssignedCredentialsFile = ZCODE_CREDENTIALS_FILE (absolute); logout rewrote credentials.json by a temp file + rename under credentials.json.lock in its own directory.`,
+      },
+    ],
+    importGroups: [
+      { id: 'settings', paths: ['cli/config.json'], evidence: `${ZCODE_SOURCE}: CLI settings and user MCP servers in <storage>/cli/config.json.` },
+      { id: 'rules', paths: ['AGENTS.md'], evidence: `${ZCODE_SOURCE}: the user default ~/.zcode/AGENTS.md (init command text).` },
+    ],
+    credentialPaths: [{ path: 'v2/credentials.json', evidence: `${ZCODE_SOURCE}: encrypted sign-in; referenced through ZCODE_CREDENTIALS_FILE, never copied.` }],
+    carryExclusions: ['cli/db', 'cli/exec', 'cli/plugins', 'v2/runtime', 'cli/browser-state.json'].map((path) => ({
+      path, evidence: `${ZCODE_SOURCE}: sessions, command logs, plugin caches and provider runtime state.`,
+    })),
+  },
   platform: harnessPlatform,
   // 平台令牌在桥进程环境里那份 provider 表中(桥启动时落成它自己的 0600 文件),spawn 后换不了值 ⇒ 到期按原形态重开。
   // 跨计费路(平台 ↔ 用户自己的 provider)起一条新的:同一条会话换计费路没量过,❌ 不凭推断声明 `preserve`。
