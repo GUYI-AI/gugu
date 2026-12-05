@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { existsSync } from 'node:fs';
 import { appendFile, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -11,6 +12,7 @@ import { EXTENSION_API_VERSION_MIN_SUPPORTED } from '@shared/extensions/manifest
 import type { AppInstallAsk } from '@shared/extensions/host-actions';
 import type { QueuedPrompt } from '@gugu/session-core/acp/client';
 import { SessionInputAdmissionError } from '@gugu/core/shared/sessionInputAdmission';
+import { SessionRecordNotFoundError } from '@gugu/session-core/session-record';
 import type {
   PendingRequest,
   RecordCursor,
@@ -75,6 +77,7 @@ const state = vi.hoisted(() => ({
   }),
   /** The session life's pending rows, by message id (`sessionLife().read`); none unless a case queues some. */
   lifePending: [] as string[],
+  lifeKind: 'ready' as string,
 }));
 
 const persistedQuestions = vi.hoisted(() => new Map<string, Settlement[]>());
@@ -135,7 +138,7 @@ vi.mock('@main/db/client', () => ({
 }));
 
 vi.mock('@main/core/sessions/session-life', () => ({ sessionLife: () => ({
-  read: () => ({ pending: { items: state.lifePending.map((messageId) => ({ messageId })) } }),
+  read: () => ({ kind: state.lifeKind, pending: { items: state.lifePending.map((messageId) => ({ messageId })) } }),
   enqueue: state.forkEnqueue,
 }) }));
 vi.mock('@main/lib/logger', () => ({ log: { warn: vi.fn(), info: vi.fn(), error: vi.fn() } }));
@@ -472,6 +475,7 @@ describe('session timeline service', () => {
     state.nativeUnread = [];
     state.rows = [row()];
     state.lifePending = [];
+    state.lifeKind = 'ready';
     state.projects = [];
     state.deliverText = vi.fn(async () => ({ accepted: 'started' as const }));
     state.forkEnqueue.mockReset().mockImplementation(forkStore.enqueue);
@@ -1389,6 +1393,66 @@ describe('session timeline service', () => {
     expect(events.at(-1)?.result).toMatchObject({ ok: true });
     service.unsubscribe('sub-1');
     expect(opened.get('thread-1')!.timeline.listenerCount()).toBe(0);
+  });
+
+  describe('a record its agent has not written yet (@@@record-arrival)', () => {
+    // The factory finds no record (as Claude Code's, written after the first prompt) until the file is there; the wait
+    // watches the very file the harness reported (`nativeRecord`), on the real file system.
+    const notWrittenYet = async ({ reported = true } = {}) => {
+      const dir = await mkdtemp(join(tmpdir(), 'gugu-record-arrival-service-'));
+      const file = join(dir, 'sess-1.jsonl');
+      const opened: string[] = [];
+      service.setSessionTimelineFactory(async ({ locator }) => {
+        if (!existsSync(file)) throw new SessionRecordNotFoundError(`no record for ${locator!.providerSessionId} yet`, [file]);
+        opened.push(locator!.providerSessionId);
+        return makeTimeline().timeline;
+      });
+      state.rows = [row({ providerSessionId: 'sess-1', config: { type: 'acp', firstUtterance: 'hi',
+        ...(reported ? { nativeRecord: { providerSessionId: 'sess-1', path: file } } : {}) } })];
+      const events: Array<{ result: TimelineAfterResult }> = [];
+      const statuses: Array<{ error?: { code: string } }> = [];
+      expect(await service.subscribe({ conversationId: 'conv-1', subscriptionId: 'sub-1', cursor: null, recordEvents: true },
+        (event) => events.push(event as never), (status) => statuses.push(status as never))).toMatchObject({ ok: true });
+      return { dir, file, opened, events, statuses };
+    };
+    const userTexts = (result: TimelineAfterResult) => (result.ok ? result.batch.turns : result.snapshot.turns)
+      .flatMap((turn) => turn.items.filter((item) => item.kind === 'message' && item.role === 'user').map((item) => (item as { text: string }).text));
+
+    it('a reader gets the stand-in, and the subscription follows the record the moment it is written, with no clock', async () => {
+      const { dir, file, opened, events, statuses } = await notWrittenYet();
+      expect(userTexts(events.at(-1)!.result), 'the stand-in says the first message').toEqual(['hi']);
+      expect(await service.snapshot({ conversationId: 'conv-1' }), 'a read is the stand-in too, not record_not_found')
+        .toMatchObject({ ok: true, value: { cursor: { epoch: 'stand-in:conv-1' } } });
+      await writeFile(file, '{"type":"queue-operation"}\n');
+      await awaitFact('the subscription followed the record', () => opened.length > 0 || undefined);
+      expect(opened).toEqual(['sess-1']);
+      expect(statuses).toEqual([]);
+      service.unsubscribe('sub-1');
+      await rm(dir, { recursive: true, force: true });
+    });
+
+    it('a harness that reported no record path opens no watch: the session row changing is what the viewer follows', async () => {
+      const { dir, file, opened, statuses } = await notWrittenYet({ reported: false });
+      const { openRecordWatches } = await import('./record-arrival');
+      expect(openRecordWatches()).toBe(0);
+      await writeFile(file, '{"type":"queue-operation"}\n');
+      const { sessionChangedChannel } = await import('@shared/core/sessions/sessionEvents');
+      broadcast(sessionChangedChannel.name, { sessionId: 'conv-1', changes: { nativeLastMessage: true } });
+      await awaitFact('the subscription followed the record', () => opened.length > 0 || undefined);
+      expect(statuses).toEqual([]);
+      service.unsubscribe('sub-1');
+      await rm(dir, { recursive: true, force: true });
+    });
+
+    it('its session stopping before the record is written ends the wait and tells the viewer the record is not there', async () => {
+      const { dir, statuses } = await notWrittenYet();
+      const { sessionLifeViewChannel } = await import('@shared/core/sessions/sessionEvents');
+      state.lifeKind = 'dormant';
+      broadcast(sessionLifeViewChannel.name, { sessionId: 'conv-1' });
+      await awaitFact('the viewer heard it', () => statuses.length > 0 || undefined);
+      expect(statuses[0]).toMatchObject({ error: { code: 'record_not_found' } });
+      await rm(dir, { recursive: true, force: true });
+    });
   });
 
   it('send 把写侧的失败 code 原样带出来', async () => {
