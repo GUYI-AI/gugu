@@ -9,6 +9,7 @@ import { awaitPending } from '../../../../../tests/support/awaitFact';
 import type { RecordEntry, SessionRecordSource, SessionTimeline, TimelineAfterResult } from '../contract';
 import { createSessionTimeline } from '../timeline';
 import { createClaudeJsonlSource } from './claude-jsonl';
+import { isDeliveryEnvelope, readDeliveryEnvelope } from '@gugu/core/local/agent/deliveryEnvelope';
 import { readQuestion } from './question-tools';
 import { SessionRecordForkDivergedError, SessionRecordNotFoundError } from './shared';
 
@@ -286,6 +287,32 @@ describe('claude jsonl 记录源', () => {
       createClaudeJsonlSource({ harness: 'claude', providerSessionId: SESSION_ID, roots: [root] }),
     );
     expect(entries.map((entry) => (entry.event as { text?: string }).text)).toContain(delivery);
+  });
+
+  // The real line shape (claude record, 12-05): a delivery queued while the agent worked and the person's words typed
+  // after it, taken in together as one line with a block each (`mergedSendUuids`).
+  it('reads a delivery and the person\'s words Claude took in together as two messages of one turn', async () => {
+    const delivery = '<gugu_delivery route="session-direct" from="Lane" from_id="session:lane" msg="msg:e457" at="2026-12-05 03:04 UTC+0" then="wait">\n'
+      + '<![CDATA[Red/green is still running.]]>\n  <arrival>Reply with session_message.</arrival>\n</gugu_delivery>';
+    const second = '<gugu_delivery route="session-direct" from="Lane" from_id="session:lane" msg="msg:e458" at="2026-12-05 03:04 UTC+0">\n'
+      + '<![CDATA[One more thing.]]>\n</gugu_delivery>';
+    const words = 'is that also part of the cpu issue?';
+    const { root } = await stage([
+      JSON.stringify({ type: 'user', uuid: 'merged-input', timestamp: '2026-12-05T03:04:42.083Z', sessionId: SESSION_ID,
+        origin: { kind: 'human' }, mergedSendUuids: ['send-1', 'send-2'],
+        message: { role: 'user', content: [{ type: 'text', text: delivery }, { type: 'text', text: second }, { type: 'text', text: words }] } }),
+      JSON.stringify({ type: 'assistant', uuid: 'reply', timestamp: '2026-12-05T03:04:50.000Z', sessionId: SESSION_ID,
+        message: { id: 'm1', role: 'assistant', stop_reason: 'end_turn', content: [{ type: 'text', text: 'No, separate.' }] } }),
+    ]);
+    const entries = await startAll(createClaudeJsonlSource({ harness: 'claude', providerSessionId: SESSION_ID, roots: [root] }));
+    const turns = recordProjection(entries).turns.map((turn) => JSON.parse(turn) as { items: Array<Record<string, unknown>> });
+    expect(turns).toHaveLength(1);
+    const inputs = turns[0]!.items.filter((item) => item.kind === 'message' && item.role === 'user').map((item) => item.text as string);
+    // The deliveries stay one batch, read as deliveries; the person's words are a message of their own, nothing else in it.
+    expect(inputs).toEqual([delivery + second, words]);
+    expect(readDeliveryEnvelope(inputs[0]!)?.segments.map((segment) => segment.facts?.messageId)).toEqual(['msg:e457', 'msg:e458']);
+    expect(isDeliveryEnvelope(inputs[1]!)).toBe(false);
+    expect(turns[0]!.items.at(-1)).toMatchObject({ kind: 'message', role: 'assistant', text: 'No, separate.' });
   });
 
   it('AskUserQuestion 能被上层认成提问', async () => {
