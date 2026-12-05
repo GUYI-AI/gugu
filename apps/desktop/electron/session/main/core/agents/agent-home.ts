@@ -4,6 +4,7 @@ import {
   applySignInPointer,
   createLocalPluginFs,
   ensureAgentHome,
+  linkPersonHomeIntoManagedHome,
   readAgentHomeMarker,
   resolveAgentHome,
 } from '@gugu/session-core/agents/plugins/helpers';
@@ -127,6 +128,7 @@ async function compute(providerId: string, purpose?: 'version-probe'): Promise<R
   if (!purpose) await prepareUpgrade?.(providerId);
   // Gugu always runs a managed harness in its own root; importing only decides what is copied in first.
   if (!purpose) await ensureAgentHome(home);
+  else await linkPersonHomeIntoManagedHome(home);
   const spec = configRoot;
   const fixed = (home.extraEnv ?? []).filter((entry) => !entry.whenSignIn).map(({ name, path }) => [name, path] as const);
   return {

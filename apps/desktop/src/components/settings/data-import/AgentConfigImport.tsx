@@ -57,7 +57,7 @@ function AgentConfigImportForm({ providerId, machine }: { providerId: string; ma
         return
       }
       const client = await getAgentConfigRuntimeClient(machine)
-      const result = await client.importAgentHome({ providerId: home.providerId, groups: groupIds, signIn: bringsSignIn })
+      const result = await client.importAgentHome({ providerId: home.providerId, groups: groupIds, ...(offersSignIn ? { signIn: bringsSignIn } : {}) })
       if (!result.success) throw new Error('Could not import terminal configuration')
       setIssues(result.data.issues)
       await agentHome.refresh(machine, providerId)

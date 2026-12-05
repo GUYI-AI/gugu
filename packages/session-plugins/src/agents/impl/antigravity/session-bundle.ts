@@ -17,6 +17,7 @@ import type {
   SessionPromptBlocks,
 } from '@gugu/session-core/agents/plugins';
 import { agentHomeSegments } from '@gugu/session-core/agents/plugins';
+import { homeRestoreArtifacts, homeSwapLaunchScript, shadowHomeOf } from '../../helpers/home-swap';
 import {
   sessionMcpAuthorization,
   sessionMcpProtocolServers,
@@ -94,7 +95,7 @@ export const ANTIGRAVITY_CLI_VERSION = '1.2.9';
  * 两条腿共用咕咕托管的**一份** `.gemini`(owner 原则:一个 harness 一个配置根)。聊天面板腿有
  * `GEMINI_HOME` 可以挪;`agy` 没有 —— 它的配置根只跟着**家目录**走(官方 CLI 文档 28 页无任何配置目录
  * 参数或环境变量;MBP 实测 `GEMINI_HOME` 对它无效,换 `HOME` 才生效)。POSIX 上咕咕只在 `agy` 这一个
- * 进程上换 `HOME`、再让它起的 shell 把真 HOME 换回来(`ANTIGRAVITY_HOME_RESTORE_*`,zsh / bash 两条实测)。
+ * 进程上换 `HOME`、再让它起的 shell 把真 HOME 换回来(`helpers/home-swap.ts`,zsh / bash 两条实测)。
  * Windows 上家目录认的是 `USERPROFILE`,而 agent 跑命令用的 cmd / PowerShell 没有 `.zshenv` / `BASH_ENV`
  * 那样「每个 shell 起来先跑一段」的钩子可以把它换回来 —— 换了就是用户在终端里跑的每条命令都拿到一个假家
  * 目录(git 全局配置、`~` 下的文件全错位),不换就是 `agy` 读写用户真的 `%USERPROFILE%\.gemini`,
@@ -107,92 +108,12 @@ export const ANTIGRAVITY_CLI_VERSION = '1.2.9';
 export const ANTIGRAVITY_SESSION_TUI_ENABLED = process.platform !== 'win32';
 
 /**
- * 影子 home 里给 agent 的 shell 换回真 HOME 的两份文件(相对影子 home)。
- *
- * ## 为什么要换回来
- *
- * `agy` 起命令(`run_command`)用用户的 `$SHELL`,子进程继承它的环境 ⇒ 命令里 `HOME` 是影子 home,
- * git 读不到全局配置、`~` 下新建的文件落进咕咕的目录。换回来的办法是 shell **自己**在启动时跑的那段:
- *  · zsh:`$ZDOTDIR/.zshenv`(任何 zsh 都读,含 `zsh -c`)。启动器把 `ZDOTDIR` 指到影子 home,
- *    `.zshenv` 里先把 `HOME` / `ZDOTDIR` 还原,再 source 用户真正的 `.zshenv`;之后 zsh 按还原后的
- *    `ZDOTDIR` 去读 `.zprofile` / `.zshrc`,与用户平时一样。MBP 实测(zsh 5.9):命令里 `$HOME` 回到
- *    真实家目录、`git config --global` 读得到、`~` 下新建的文件落在真实家目录。
- *  · bash:非交互 bash 启动时 source `$BASH_ENV`(bash 手册 INVOCATION 一节)。同一个原理,
- *    还原后再 source 用户原来的 `BASH_ENV`(若有)。
- *  · 其余 shell(fish / nu …)**没覆盖**:它们的命令会拿到影子 HOME。如实记在这里,❌ 不声称全覆盖。
- *
- * ⚠️ 还原只在 `GUGU_AGY_REAL_HOME` 在场时做 —— 它只由咕咕的启动器(`ANTIGRAVITY_LAUNCH_SCRIPT`)设,
- *    用户自己在别处碰巧 source 到这份文件也什么都不发生。
+ * 终端腿的启动器 —— 由 `buildCommand` 包在 `agy` 外面(`/bin/sh -c <本段> <agy> <参数…>`)。`agy` 只认 HOME
+ * 找 `~/.gemini`(见上),所以它这一个进程跑在影子 home 里(`configRoot.homeSwap`),它起的 shell 拿回真 HOME。
+ * 通用实现与理由在 `helpers/home-swap.ts`;影子 home 从宿主算好的 `GEMINI_HOME`(= `<影子 home>/.gemini`)去掉末尾
+ * 一段得到。钥匙串、`.ssh`、git 配置的链接由宿主准备托管 home 时做(`linkPersonHomeIntoManagedHome`)。
  */
-const ANTIGRAVITY_HOME_RESTORE_ZSHENV = '.zshenv';
-const ANTIGRAVITY_HOME_RESTORE_BASH_ENV = '.gugu-restore-home.sh';
-
-const RESTORE_HOME_BODY = [
-  'if [ -n "${GUGU_AGY_REAL_HOME:-}" ]; then',
-  '  export HOME="$GUGU_AGY_REAL_HOME"',
-  '  if [ -n "${GUGU_AGY_REAL_ZDOTDIR+x}" ]; then export ZDOTDIR="$GUGU_AGY_REAL_ZDOTDIR"; else unset ZDOTDIR; fi',
-  '  if [ -n "${GUGU_AGY_REAL_BASH_ENV+x}" ]; then export BASH_ENV="$GUGU_AGY_REAL_BASH_ENV"; else unset BASH_ENV; fi',
-];
-
-const ZSHENV_CONTENT = [
-  '# 咕咕写的(Antigravity 终端腿):agy 只认 HOME 找 ~/.gemini,它起的 zsh 在这里把真 HOME 换回来,',
-  '# 再读用户自己的 .zshenv。咕咕每次起会话都会重写这份文件;用户的 .zshenv 一个字节没动。',
-  ...RESTORE_HOME_BODY,
-  '  [ -r "${ZDOTDIR:-$HOME}/.zshenv" ] && . "${ZDOTDIR:-$HOME}/.zshenv"',
-  'fi',
-  '',
-].join('\n');
-
-const BASH_ENV_CONTENT = [
-  '# 咕咕写的(Antigravity 终端腿):agy 起的非交互 bash 在这里把真 HOME 换回来,再读用户原来的 BASH_ENV。',
-  ...RESTORE_HOME_BODY,
-  '  if [ -n "${BASH_ENV:-}" ] && [ -r "$BASH_ENV" ]; then . "$BASH_ENV"; fi',
-  'fi',
-  '',
-].join('\n');
-
-/**
- * 终端腿的启动器 —— 由 `buildCommand` 包在 `agy` 外面(`/bin/sh -c <本段> <agy> <参数…>`)。
- *
- * ## 为什么换 HOME 要包在命令里,❌ 不放进 spawn 的环境变量
- *
- * 咕咕在 POSIX 上是经用户的 shell 起终端腿的(`$SHELL -c '<命令行>'`,tmux 打开时还要再过一层
- * tmux 里的 shell)。把 `HOME` 放进 spawn 环境,这些**外层** shell 也会拿到影子 HOME:它们会去读影子
- * home 的 `.zshenv` —— 那份文件正好会把 HOME 换回真的 ⇒ 到 `agy` 手里又是真 HOME,读写的是用户自己的
- * `~/.gemini`。换 HOME 必须只落在 `agy` 这**一个**进程上,也就是在命令行的最里层做。
- *
- * ## 影子 home 从哪来
- *
- * 不写死路径:两条腿都拿得到宿主算好的 `GEMINI_HOME`(`configRootEnv`,= `<影子 home>/.gemini`),
- * 去掉末尾的 `/.gemini` 就是影子 home —— 与 `resolveAgentHome` 的布局同一个事实,`buildCommand`
- * 保持纯函数。拿不到或形状不对就响亮失败,❌ 不回落用户真 HOME(那就是写用户的真配置)。
- *
- * ## macOS 钥匙串:影子 home 里要有一条 `Library/Keychains` → 真 home 的软链
- *
- * `agy` 的登录凭据在钥匙串里,它是经 `/usr/bin/security` 读写的(二进制里有
- * `find-generic-password` 与 `add-generic-password -U -s %s -a %s -w %s` 两串),而 `security` 找钥匙串
- * **跟着 HOME 走**(2026-09-24 MBP 实测):
- *  · `HOME=<空目录> security list-keychains` 只剩 `/Library/Keychains/System.keychain`,
- *    `default-keychain` 报「A default keychain could not be found」,已登录的那一项查不到(退出码 44);
- *  · 影子 home 里放 `Library/Keychains` → `$真HOME/Library/Keychains` 的软链后,默认钥匙串回到
- *    `~/Library/Keychains/login.keychain-db`,那一项查得到(0);在这个 HOME 下 `add-generic-password`
- *    写的一项,换回真 HOME 查得到(写进的就是用户的登录钥匙串)。
- * 没有这条软链,终端腿的 `agy` 看不见用户已有的登录、登完也存不下 —— 每次起来都要重新登录。
- * 只链这一个目录,真 home 一个字节不改;真 home 下没有这个目录(非 macOS)时什么都不做。
- * 已经是个**实体**目录(不是软链)时不动它 —— ❌ 不替别人删目录。
- */
-export const ANTIGRAVITY_LAUNCH_SCRIPT = [
-  'case "${GEMINI_HOME:-}" in */.gemini) ;; *) echo "gugu: GEMINI_HOME must point at the Gugu-managed .gemini (got \'${GEMINI_HOME:-}\')" >&2; exit 64;; esac',
-  'shadow="${GEMINI_HOME%/.gemini}"',
-  'if [ -d "$HOME/Library/Keychains" ] && { [ ! -d "$shadow/Library/Keychains" ] || [ -L "$shadow/Library/Keychains" ]; }; then',
-  '  mkdir -p "$shadow/Library" && ln -sfn "$HOME/Library/Keychains" "$shadow/Library/Keychains"',
-  'fi',
-  'export GUGU_AGY_REAL_HOME="$HOME"',
-  'if [ -n "${ZDOTDIR+x}" ]; then export GUGU_AGY_REAL_ZDOTDIR="$ZDOTDIR"; fi',
-  'if [ -n "${BASH_ENV+x}" ]; then export GUGU_AGY_REAL_BASH_ENV="$BASH_ENV"; fi',
-  `export HOME="$shadow" ZDOTDIR="$shadow" BASH_ENV="$shadow/${ANTIGRAVITY_HOME_RESTORE_BASH_ENV}"`,
-  'exec "$0" "$@"',
-].join('\n');
+export const ANTIGRAVITY_LAUNCH_SCRIPT = homeSwapLaunchScript('GEMINI_HOME', '.gemini');
 
 /**
  * 只读探测(`agy models` 查登录)用的启动器:同一个启动器,但配置根换成一份**没有 MCP 服务**的探测根。
@@ -299,6 +220,7 @@ export const antigravitySessionBundleDescriptor = {
     credentialPaths: [{ path: 'antigravity-cli/antigravity-oauth-token', evidence: 'CLI OAuth credentials.' }, { path: 'antigravity-acp/acp_token.json', evidence: 'ACP credentials.' }],
     envVar: 'GEMINI_HOME',
     userPath: '.gemini',
+    homeSwap: { evidence: 'agy reads its root only from the home directory (CLI docs name no directory variable; GEMINI_HOME had no effect on it, MBP 2026-09-24); its ACP leg takes --gemini-dir.' },
     evidence:
       'agy_acp_server 1.2.1 stderr「Gemini home resolved to <dir> (from $GEMINI_HOME)」,缺省 ~/.gemini'
       + '(2026-09-23/24 MBP 隔离 $GEMINI_HOME 实测:auth 读 <root>/antigravity-acp/settings.json,skill 读 '
@@ -542,14 +464,6 @@ function managedRootPath(bundle: SessionCapabilityBundle, ...segments: readonly 
   );
 }
 
-/** 影子 home(= 托管 `.gemini` 的父目录)下的一个文件 —— 给 shell 还原 HOME 的那两份用。 */
-function shadowHomePath(bundle: SessionCapabilityBundle, basename: string): string {
-  const guguHome = bundle.env.GUGU_HOME?.trim();
-  if (!guguHome) throw new Error('Antigravity session adapter requires bundle.env.GUGU_HOME');
-  // 与 `resolveAgentHome` 同一个切法:布局里除掉 userPath 那几段就是影子 home。
-  const segments = agentHomeSegments('antigravity', antigravitySessionBundleDescriptor.configRoot.userPath);
-  return join(guguHome, ...segments.slice(0, 2), basename);
-}
 
 /**
  * 咕咕 MCP 的 stdio ⇄ HTTP 中继(`apps/desktop/electron/runtime/gugu-mcp-stdio-relay.mjs`)的入口 ——
@@ -716,12 +630,9 @@ function tuiInvocationContext(
   };
 }
 
-/** 影子 home 里给 agent 的 shell 还原真 HOME 的两份文件(理由见 `ANTIGRAVITY_HOME_RESTORE_*`)。 */
-function homeRestoreArtifacts(bundle: SessionCapabilityBundle): GeneratedArtifact[] {
-  return [
-    { path: shadowHomePath(bundle, ANTIGRAVITY_HOME_RESTORE_ZSHENV), content: ZSHENV_CONTENT, mode: 0o644 },
-    { path: shadowHomePath(bundle, ANTIGRAVITY_HOME_RESTORE_BASH_ENV), content: BASH_ENV_CONTENT, mode: 0o644 },
-  ];
+/** 影子 home 里给 agent 的 shell 还原真 HOME 的两份文件(`helpers/home-swap.ts`)。 */
+function antigravityHomeRestoreArtifacts(bundle: SessionCapabilityBundle): GeneratedArtifact[] {
+  return homeRestoreArtifacts(shadowHomeOf(bundle, 'antigravity', antigravitySessionBundleDescriptor.configRoot.userPath));
 }
 
 export function materializeAntigravitySessionBundle(
@@ -811,7 +722,7 @@ function materializeSessionTui(
     argsAppend: [],
     env: { ...env, ...(mcp?.env ?? {}), ...(context?.env ?? {}) },
     configMerges: [],
-    artifacts: [...homeRestoreArtifacts(bundle), ...(context ? [context.artifact] : [])],
+    artifacts: [...antigravityHomeRestoreArtifacts(bundle), ...(context ? [context.artifact] : [])],
     jsonOverlays: [...(mcp ? [mcp.overlay] : []), tuiOnboardingOverlay(bundle)],
     report: {
       adapterId: 'antigravity',

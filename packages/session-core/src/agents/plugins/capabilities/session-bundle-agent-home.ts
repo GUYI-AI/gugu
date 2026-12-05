@@ -66,6 +66,13 @@ export interface AgentConfigRoot {
    */
   signOutKeepsPersonSignedIn?: { evidence: string };
   /**
+   * The harness finds its root only through `HOME`: its launcher runs it with `HOME` = Gugu's home for it (the shadow
+   * home), innermost, and the shells it starts get the real `HOME` back (zsh, bash; not fish or nu). The shadow home
+   * gets links to the person's macOS keychains, `.ssh`, `.gitconfig` and `.config/git`, so signing, ssh and git run by
+   * the agent behave as the person's own. `evidence`: why no variable moves the root.
+   */
+  homeSwap?: { evidence: string };
+  /**
    * Sign-in by reference for a harness that keeps its token in a shared store (a keychain item) but records which
    * account is signed in inside its root: when the person brings their sign-in, these top-level keys of `path` are
    * copied from their root before every start, and nothing else of that file. When their file holds `storedWith`

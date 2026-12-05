@@ -46,6 +46,8 @@ export type ResolvedAgentHome = {
   sharedSignIn?: boolean;
   /** See `AgentConfigRoot.signOutKeepsPersonSignedIn`. */
   signOutKeepsPersonSignedIn?: boolean;
+  /** See `AgentConfigRoot.homeSwap`. */
+  homeSwap?: boolean;
   /** See `AgentConfigRoot.signInPointer`. */
   signInPointer?: { path: string; keys: readonly string[]; storedWith: string };
   providerId: string;
