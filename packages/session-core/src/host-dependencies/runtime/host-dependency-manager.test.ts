@@ -306,6 +306,38 @@ describe('programKind node-script: a same-named native program on PATH is not th
   });
 });
 
+// The OpenCode desktop app installs `OpenCode.exe` into `%LOCALAPPDATA%\Programs\ai.opencode.desktop`; when that directory
+// is on PATH, `opencode` finds the Electron app. Run with `--version` or `acp` it raises its window instead of answering.
+describe('an Electron desktop app of the same name on PATH is not the CLI', () => {
+  const desktop = 'C:\\Users\\test\\AppData\\Local\\Programs\\ai.opencode.desktop\\opencode.exe';
+  const desktopAsar = 'C:\\Users\\test\\AppData\\Local\\Programs\\ai.opencode.desktop\\resources\\app.asar';
+  const cli = 'C:\\Users\\test\\.local\\bin\\opencode.exe';
+  const dependency: DependencyDescriptor = {
+    id: 'opencode', name: 'OpenCode', category: 'agent', commands: ['opencode'], versionArgs: ['--version'],
+  };
+
+  it.each([
+    { path: [desktop], expected: null },
+    { path: [desktop, cli], expected: cli },
+    { path: [cli, desktop], expected: cli },
+  ])('PATH $path → $expected, and the desktop app is never run', async ({ path, expected }) => {
+    const ctx = makeCtx(async (command: string, args: string[]) => {
+      if (command === desktop) throw new Error('the desktop app must not be run');
+      if (command === cli && args[0] === '--version') return { stdout: 'opencode v2.4.3\n', stderr: '' };
+      throw new Error('unexpected ' + command + ' ' + args.join(' '));
+    });
+    ctx.findWindowsCommandPaths = vi.fn(async (command: string) =>
+      command === 'opencode' ? path : command === desktopAsar ? [desktopAsar] : []);
+    const manager = new HostDependencyManager(ctx, { platform: 'windows', dependencies: [dependency], installMethodDetector: unknownDetector });
+
+    const state = await manager.probe('opencode', { waitForInstallations: true });
+
+    expect(state).toMatchObject({ path: expected, status: expected ? 'available' : 'missing' });
+    expect(manager.getHostDependency('opencode')?.installations.map((installation) => installation.realpath))
+      .toEqual(expected ? [expected] : []);
+  });
+});
+
 // gugu-dev#1963: without the developer tools macOS's /usr/bin/git is an xcrun stub; running it fails and opens the system
 // install prompt. Discovery decides that from `xcode-select -p` and the directory it names, never by running the stub.
 describe('macOS /usr/bin/git stub without the developer tools is no git', () => {
