@@ -1,6 +1,9 @@
 import { observer } from 'mobx-react-lite'
 import { useState } from 'react'
-import { Archive, RefreshCw } from '@/lib/icons'
+import { Archive, Plus, RefreshCw } from '@/lib/icons'
+import { useNavigate } from '@renderer/lib/layout/navigation-actions'
+import { useAgents } from '@renderer/lib/stores/use-agents'
+import { valueOf } from '@/lib/replica'
 import { requestArchiveSession } from '@renderer/features/sessions/archive-session-flow'
 import { sessionRegistry } from '@renderer/features/sessions/stores/session-registry'
 import { Button } from '@renderer/lib/ui/button'
@@ -29,6 +32,8 @@ export const ProviderSessionMissingView = observer(function ProviderSessionMissi
   onRestarted?: () => void
 }) {
   const { translate } = useSessionMessages()
+  const { navigate } = useNavigate()
+  const agents = valueOf(useAgents())
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   // 有没有可重来的首轮,**进这个界面之前就知道** —— ❌ 不摆一个点下去才发现不行的按钮。
@@ -56,6 +61,28 @@ export const ProviderSessionMissingView = observer(function ProviderSessionMissi
     const session = sessionRegistry.get(sessionId)?.sessions.get(sessionId)
     if (!session) return
     requestArchiveSession({ sessionId })
+  }
+
+  const data = sessionRegistry.get(sessionId)?.sessions.get(sessionId)?.data
+  // Opened in the person's own harness before the upgrade gave it Gugu's own directory: nothing to restore or replay.
+  if (data?.providerSessionState === 'moved') {
+    const agent = agents?.find((candidate) => candidate.id === data.providerId)?.name ?? data.providerId
+    return (
+      <div
+        className="flex h-full min-h-0 flex-1 items-center justify-center bg-[var(--chat-bg)] px-6"
+        data-provider-session-state="moved"
+      >
+        <div className="flex max-w-md flex-col items-center gap-2 text-center">
+          <p className="text-xs leading-5 text-foreground-muted">
+            {translate('transcript.condition.providerSessionMoved', { agent })}
+          </p>
+          <Button size="sm" className="mt-2 gap-1" onClick={() => navigate('new-session')}>
+            <Plus className="size-3.5" aria-hidden="true" />
+            {translate('transcript.condition.newChat')}
+          </Button>
+        </div>
+      </div>
+    )
   }
 
   return (

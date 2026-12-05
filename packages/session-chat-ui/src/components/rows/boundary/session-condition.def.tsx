@@ -40,6 +40,7 @@ const LABEL_KEY: Record<SessionConditionItem['code'], string> = {
   'harness-updating': 'transcript.condition.harnessUpdating',
   'auth-required': 'transcript.condition.authRequired',
   'provider-session-missing': 'transcript.condition.providerSessionMissing',
+  'provider-session-moved': 'transcript.condition.providerSessionMoved',
   'adapter-lost': 'transcript.condition.adapterLost',
   'start-failed': 'transcript.condition.startFailed',
   'history-unavailable': 'transcript.condition.historyFailed',

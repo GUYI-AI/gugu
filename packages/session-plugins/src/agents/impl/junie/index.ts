@@ -31,6 +31,7 @@ const sessionBundle = {
   injectionMode: 'managed-config-root' as const,
   shellEnv: { passThrough: ['JUNIE_HOME', 'JUNIE_DATA', 'JUNIE_API_KEY'] },
   configRoot: {
+    upgradeLeavesSessions: { evidence: `${JUNIE_SOURCE}: sessions in <JUNIE_HOME>/sessions/<id>/ (measured).` },
     envVar: 'JUNIE_HOME',
     userPath: '.junie',
     evidence: `${JUNIE_SOURCE}: JuniePathsKt.resolveJunieHomePath = JUNIE_HOME, else user.home/.junie; with JUNIE_HOME set, ACP session/new wrote sessions/, history.jsonl, settings.json there.`,

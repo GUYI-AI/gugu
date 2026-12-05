@@ -37,6 +37,7 @@ const sessionBundle = {
   platform: PLATFORM_NOT_WIRED,
   shellEnv: { passThrough: ['FACTORY_API_KEY', 'FACTORY_HOME_OVERRIDE'] },
   configRoot: {
+    upgradeLeavesSessions: { evidence: `${DROID_SOURCE}: sessions in <FACTORY_HOME_OVERRIDE>/.factory/sessions/ (measured).` },
     envVar: 'FACTORY_HOME_OVERRIDE',
     envAppends: '.factory',
     userPath: '.factory',

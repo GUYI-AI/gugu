@@ -299,6 +299,7 @@ const agentConfigRootSchema = z
     }).strict()).optional(),
     sharedSignIn: z.object({ evidence: z.string().min(1) }).strict().optional(),
     signOutKeepsPersonSignedIn: z.object({ evidence: z.string().min(1) }).strict().optional(),
+    upgradeLeavesSessions: z.object({ evidence: z.string().min(1) }).strict().optional(),
     homeSwap: z.object({ evidence: z.string().min(1) }).strict().optional(),
     signInPointer: z.object({
       path: z.string().min(1), keys: z.array(z.string().min(1)).min(1), storedWith: z.string().min(1), evidence: z.string().min(1),

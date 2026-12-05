@@ -66,6 +66,12 @@ export interface AgentConfigRoot {
    */
   signOutKeepsPersonSignedIn?: { evidence: string };
   /**
+   * The harness keeps its sessions inside the root Gugu moves and the upgrade does not copy them: a Gugu chat opened
+   * in the person's own installation cannot resume afterwards. The upgrade marks those chats so opening one says so
+   * and offers a new chat. `evidence` is where the harness keeps its sessions.
+   */
+  upgradeLeavesSessions?: { evidence: string };
+  /**
    * The harness finds its root only through `HOME`: its launcher runs it with `HOME` = Gugu's home for it (the shadow
    * home), innermost, and the shells it starts get the real `HOME` back (zsh, bash; not fish or nu). The shadow home
    * gets links to the person's macOS keychains, `.ssh`, `.gitconfig` and `.config/git`, so signing, ssh and git run by

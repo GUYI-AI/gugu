@@ -11,6 +11,7 @@ import {
 } from '@gugu/session-core/agents/plugins/helpers';
 import type { AgentHomeScan } from '@gugu/session-core/workspace-server/agent-config';
 import { db } from '@main/db/client';
+import { markProviderSessionsMoved, providerSessionsOpenedOutside } from '@main/core/sessions/mark-provider-session-missing';
 import { KV } from '@main/db/kv';
 import { sessions } from '@main/db/schema';
 import { ensureAgentDependenciesProbed, localDependencyManager } from '@main/core/dependencies/dependency-managers';
@@ -398,6 +399,8 @@ async function importHarnessHomeOnce(home: AgentHome, providerId: string, groups
   const cleanupIssues = migration && !pending && !(await readAgentHomeMarker(home))
     ? await cleanLegacyAgentHome(home, groups, historyPaths)
     : [];
+  // A harness whose sessions stay behind in the person's root: its earlier Gugu chats say they cannot continue.
+  const openedOutside = migration && home.upgradeLeavesSessions ? await providerSessionsOpenedOutside(providerId) : undefined;
   const result = await importAgentHome(home, {
     skip, groups: new Set(groups), ...(migration ? { migratedFrom: 'shared' as const, historyPaths, historyIssues } : {}),
     ...(migration && providerId === 'codex' && groups.length ? { prepareAfterPublish: () => prepareManagedCodexHistory(home) } : {}),
@@ -410,6 +413,10 @@ async function importHarnessHomeOnce(home: AgentHome, providerId: string, groups
     providerId, sourceRoot: home.userConfigRoot, configRoot: home.configRoot, groups: result.marker.groups,
     files: Object.keys(result.marker.files).length, skipped: result.issues.length,
   });
+  if (openedOutside?.length && result.marker.migratedFrom === 'shared') {
+    const moved = await markProviderSessionsMoved(openedOutside);
+    log.info('Marked chats opened in the person\'s own harness before the move', { providerId, moved });
+  }
   if (providerId === 'codex') startNativeCodexHistoryRelocation(home, migrationAbort.signal);
   const issues = combineImportIssues(result.issues, cleanupIssues);
   return { issues, ...notice, oldSessionsSkipped: oldSessionsSkipped(result.issues), historyImport: result.marker.historyImport };

@@ -135,6 +135,7 @@ export function resolveAgentHome(input: {
     ...(spec.credentialLinks?.some((entry) => entry.sharesMcpAuthorization) ? { signInSharesMcpAuthorization: true } : {}),
     ...(spec.sharedSignIn ? { sharedSignIn: true } : {}),
     ...(spec.signOutKeepsPersonSignedIn ? { signOutKeepsPersonSignedIn: true } : {}),
+    ...(spec.upgradeLeavesSessions ? { upgradeLeavesSessions: true } : {}),
     ...(spec.homeSwap ? { homeSwap: true } : {}),
     ...(spec.signInPointer ? { signInPointer: { path: spec.signInPointer.path, keys: spec.signInPointer.keys, storedWith: spec.signInPointer.storedWith } } : {}),
     historySession: spec.historySession,

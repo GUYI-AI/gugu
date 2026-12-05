@@ -50,6 +50,7 @@ export const cursorSessionBundleDescriptor = {
   platform: PLATFORM_NOT_WIRED,
   shellEnv: { passThrough: ['CURSOR_API_KEY', 'CURSOR_CONFIG_DIR', 'CURSOR_DATA_DIR', 'XDG_CONFIG_HOME'] },
   configRoot: {
+    upgradeLeavesSessions: { evidence: `${CURSOR_SOURCE}: chats in <CURSOR_CONFIG_DIR>/chats/<md5(cwd)>/<id>/store.db (code).` },
     envVar: 'CURSOR_CONFIG_DIR',
     userPath: '.cursor',
     evidence: `${CURSOR_SOURCE}: cursor-config paths.js configDir = CURSOR_CONFIG_DIR || $XDG_CONFIG_HOME/cursor || ~/.cursor; chats are <configDir>/chats.`,

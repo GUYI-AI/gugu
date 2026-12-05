@@ -186,7 +186,7 @@ export const SessionsPanel = observer(function SessionsPanel() {
               判据与聊天那条腿一致：**有东西可看就不许盖**。所以只有当这条会话确实没有
               终端可画时，恢复界面才成为这一块的内容；有终端就照常画终端，恢复入口挪到
               下面 ContextBar 那一行旁边。 */}
-          {activeSession?.data.providerSessionState === 'missing'
+          {(activeSession?.data.providerSessionState === 'missing' || activeSession?.data.providerSessionState === 'moved')
           && !(activePtySession?.status === 'ready' && activePtySession.pty && activePtySession.hasOutput) ? (
             <ProviderSessionMissingView
               sessionId={activeSession.data.id}

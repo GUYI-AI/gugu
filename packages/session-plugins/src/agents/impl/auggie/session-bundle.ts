@@ -41,6 +41,7 @@ export const auggieSessionBundleDescriptor = {
   platform: PLATFORM_NOT_WIRED,
   shellEnv: { passThrough: ['AUGMENT_SESSION_AUTH', 'AUGMENT_CACHE_DIR'] },
   configRoot: {
+    upgradeLeavesSessions: { evidence: `${AUGGIE_SOURCE}: sessions in <AUGMENT_CACHE_DIR>/sessions-v2/<cwd>/ (measured).` },
     envVar: 'AUGMENT_CACHE_DIR',
     userPath: '.augment',
     evidence: `${AUGGIE_SOURCE}: AUGMENT_CACHE_DIR=<dir> moved auth.json and sessions-v2 to <dir>; HOME got no file.`,

@@ -33,6 +33,7 @@ const sessionBundle = {
   injectionMode: 'managed-config-root' as const,
   shellEnv: { passThrough: ['XDG_CONFIG_HOME', 'XDG_DATA_HOME', 'XDG_CACHE_HOME', 'WINDSURF_API_KEY'] },
   configRoot: {
+    upgradeLeavesSessions: { evidence: `${DEVIN_SOURCE}: sessions in <XDG_DATA_HOME>/devin/cli/sessions.db (measured).` },
     envVar: 'XDG_CONFIG_HOME',
     envAppends: 'devin',
     userPath: '.config/devin',

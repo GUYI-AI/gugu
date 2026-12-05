@@ -47,8 +47,8 @@ export function createHostSessionControls({
       if (session.runtime === 'acp') {
         throw new Error(`ACP session ${sessionId} is started by session-life (deliver or start), not by a wake`)
       }
-      if (session.providerSessionState === 'missing') {
-        throw new Error(`session ${sessionId} provider session is missing; cannot resume`)
+      if (session.providerSessionState === 'missing' || session.providerSessionState === 'moved') {
+        throw new Error(`session ${sessionId} provider session is ${session.providerSessionState}; cannot resume`)
       }
       await sessionService.ensureSessionMounted(sessionId)
       ledger.mark('session-mounted')

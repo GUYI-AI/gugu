@@ -672,6 +672,8 @@ export type SessionConditionCode =
   | 'harness-updating'
   | 'auth-required'
   | 'provider-session-missing'
+  /** Opened in the person's own harness before Gugu moved it to its own directory; it cannot continue here. */
+  | 'provider-session-moved'
   | 'adapter-lost'
   | 'start-failed'
   | 'history-unavailable'
