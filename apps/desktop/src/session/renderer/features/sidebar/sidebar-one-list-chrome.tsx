@@ -14,7 +14,7 @@ import { requestShellChatAction, useTourOnScreen, useSidebarNotificationsOpen } 
 import { useAppSettingsKey } from '@renderer/features/settings/use-app-settings-key';
 import { navigateBack } from '@renderer/lib/components/nav-buttons';
 import { getEffectiveHotkey, useShortcutOverrides } from '@renderer/lib/hooks/useKeyboardShortcuts';
-import { sidebarRailTextOpacity, useLeftRailLayout, useSidebarProgressFollow, useWorkspaceLayoutContext } from '@renderer/lib/layout/layout-provider';
+import { SIDEBAR_RAIL_PX, sidebarRailTextOpacity, useLeftRailLayout, useSidebarProgressFollow, useWorkspaceLayoutContext } from '@renderer/lib/layout/layout-provider';
 import { isCurrentView, useNavigate, useWorkspaceSlots } from '@renderer/lib/layout/navigation-provider';
 import { appState } from '@renderer/lib/stores/app-state';
 import { formatHotkeyText } from '@renderer/lib/ui/shortcut-format';
@@ -45,30 +45,42 @@ const CREATE_MENU_ICON = { 'create-group': Users, 'add-contact': UserRound } as 
 const CREATE_MENU_LABEL = { 'create-group': 'sidebar.newGroupChat', 'add-contact': 'sidebar.addContact' } as const;
 
 /**
- * The top row (mock v19: 「创建智能体」收窄淡出,+ 从右边滑到这条竖线上). Its layout is the expanded one (side padding 12, gap 4)
+ * @@@onto-rail - the fold button, the 「+」 and the bell are in both layouts, and each rides the fold from its first frame
+ * to its last: one element, laid out where the rows' layout puts it (@@@panel-track flips that where a fold lands or an
+ * unfold starts), moved by (1 − progress) × the way from its expanded place to its rail place while the rows are laid out
+ * expanded. Riding the list's edge so, it stays inside the clip at that edge (@@@list-clip) the whole way. What it slides
+ * over (the search field, 创建智能体, 已安排 and 会话历史) is cut at its leading edge, so the two never overlap while that
+ * fades with the names. ❌ fade a control with the names and draw it again where the layout flips: the rail then had no
+ * fold button from mid-fold until the spring landed, and the 「+」 and the bell appeared late.
+ *
+ * The way is read once per fold, from the row's width and the two layouts' sizes (constants), ❌ from where the control is
+ * drawn: an unfold's first write comes before its rows are laid out expanded, and a read in every frame, after the track
+ * has written the slots' widths, laid the whole page out again in the middle of each frame.
+ */
+const railWays = new WeakMap<HTMLElement, { x: number; y: number }>();
+function rideOntoRail(control: HTMLElement | null, passed: HTMLElement | null, progress: number, railLayout: boolean, way: (control: HTMLElement) => { x: number; y: number }) {
+  if (!control) return;
+  const rest = railLayout ? 0 : 1 - progress;
+  if (rest <= 0) railWays.delete(control);
+  else if (!railWays.has(control)) railWays.set(control, way(control));
+  const { x, y } = railWays.get(control) ?? { x: 0, y: 0 };
+  control.style.transform = rest > 0 ? `translate(${x * rest}px, ${y * rest}px)` : '';
+  if (passed) passed.style.clipPath = rest > 0 && x < 0 ? `inset(0 ${-x * rest}px 0 0)` : '';
+}
+
+/**
+ * The top row (mock v19: 「创建智能体」收窄淡出,+ 到这条竖线上). Its layout is the expanded one (side padding 12, gap 4)
  * or the rail's (18, 0, 创建智能体 at 0), taken where the rows take the rail's layout (@@@panel-track: one layout at each end
- * of the fold). In between the 「+」 (32) slides from the row's right end onto the avatars' axis (18 + 16 = 34 of the 68 rail)
- * by a transform, in the half of the fold where 创建智能体 has faded (followNames), so the two never cross.
+ * of the fold). In between the 「+」 rides from the row's right end to the rail row's (18 from it, on the avatars' axis)
+ * (@@@onto-rail), cutting 创建智能体 as it fades.
  */
 export function followTopRow(row: HTMLElement, progress: number, railLayout: boolean) {
   row.style.paddingInline = railLayout ? '18px' : '12px';
   row.style.gap = railLayout ? '0px' : '4px';
   row.style.paddingBottom = `${railLayout ? TOP_ROW_GAP_RAIL_PX : TOP_ROW_GAP_OPEN_PX}px`;
   const plus = row.lastElementChild as HTMLElement | null;
-  if (!plus) return;
-  // From its expanded place (12 from the right end) to the rail's (18 from the left). It moves in the half of the fold where
-  // the text is gone (the mirror of sidebarRailTextOpacity), ❌ across 创建智能体 still fading.
-  const share = railLayout ? 0 : sidebarRailTextOpacity(1 - progress);
-  if (share <= 0) topRowSpan.delete(row);
-  else if (!topRowSpan.has(row)) topRowSpan.set(row, row.clientWidth - 12 - plus.offsetWidth - 18);
-  const travel = share * (topRowSpan.get(row) ?? 0);
-  plus.style.transform = travel > 0 ? `translateX(${-travel}px)` : '';
+  rideOntoRail(plus, plus?.previousElementSibling as HTMLElement | null, progress, railLayout, () => ({ x: SIDEBAR_RAIL_PX - 18 - (row.clientWidth - 12), y: 0 }));
 }
-/**
- * How far the 「+」 travels, read once per fold: the list keeps its width through the fold (@@@list-clip), and a read in every
- * frame, after the track has written the slots' widths, laid the whole page out again in the middle of each frame.
- */
-const topRowSpan = new WeakMap<HTMLElement, number>();
 
 /** What the rail hides along with the names: it takes their opacity (sidebarRailTextOpacity), on its own element. */
 function followNames(element: HTMLElement, progress: number) {
@@ -159,9 +171,19 @@ const TOP_ROW_GAP_RAIL_PX = 8;
 const LIST_GUTTER_OPEN_PX = 14;
 const LIST_GUTTER_RAIL_PX = 8;
 
-/** The fold row's height, written in the same frame as what is under it (followBelowRailRow), ❌ a render later. */
-function followRailRowHeight(row: HTMLElement, _progress: number, railLayout: boolean) {
+/**
+ * The fold row: its height, written in the same frame as what is under it (followBelowRailRow), ❌ a render later; and the
+ * fold button riding from the search field's end to the top of the rail on the avatars' axis (@@@onto-rail), cutting the
+ * field as it fades.
+ */
+function followRailRow(row: HTMLElement, progress: number, railLayout: boolean) {
   row.style.height = `${railLayout ? RAIL_ROW_RAIL_PX : RAIL_ROW_OPEN_PX}px`;
+  const fold = row.lastElementChild as HTMLElement | null;
+  const field = fold?.previousElementSibling as HTMLElement | null;
+  rideOntoRail(fold, field, progress, railLayout, (control) => ({
+    x: (SIDEBAR_RAIL_PX - control.offsetWidth) / 2 - (row.clientWidth - 12 - control.offsetWidth),
+    y: -(RAIL_ROW_OPEN_PX - control.offsetHeight) / 2,
+  }));
 }
 
 /** What sits under the fold row, moved up as far as the row would have shrunk at this progress (0 at either end). */
@@ -195,7 +217,7 @@ export function followListOffset(element: HTMLElement, progress: number, railLay
 function SidebarRailRow({ visibilityRef }: { visibilityRef: RefObject<HTMLDivElement | null> }) {
   const railLayout = useLeftRailLayout();
   const fieldRef = useSidebarProgressFollow<HTMLDivElement>(followNames);
-  const rowRef = useSidebarProgressFollow<HTMLDivElement>(followRailRowHeight);
+  const rowRef = useSidebarProgressFollow<HTMLDivElement>(followRailRow);
   return (
     // Design v16: on the rail the fold button is centred on the avatars' axis (34 of 68), right under the head band (on macOS
     // just under the traffic lights). Open, the search field keeps its side inset (12) above and below it too (yangchichi
@@ -208,14 +230,10 @@ function SidebarRailRow({ visibilityRef }: { visibilityRef: RefObject<HTMLDivEle
       className={cn('flex shrink-0', railLayout ? 'items-start justify-center' : 'items-center gap-1 p-3')}
       data-sidebar-rail-row=""
     >
-      {/* Keyed: the two are different elements. Unkeyed, React kept the field's div for the rail's, and with it the inline
-          opacity the fold had faded the field to (followNames writes it): the rail's fold button was there but invisible. */}
-      {railLayout ? <div key="rail" className="flex"><SidebarFoldButton /></div> : (
-        <div key="field" ref={fieldRef} className="flex min-w-0 flex-1 items-center gap-1">
-          <div className="min-w-0 flex-1"><SidebarSearchTrigger /></div>
-          <SidebarFoldButton />
-        </div>
-      )}
+      {/* The field fades (followNames); the fold button is one element in both layouts and moves (@@@onto-rail). Keyed: a
+          rail without the field must not reuse the field's div, which holds the opacity the fold faded it to. */}
+      {railLayout ? null : <div key="field" ref={fieldRef} className="min-w-0 flex-1"><SidebarSearchTrigger /></div>}
+      <div key="fold" className="flex shrink-0"><SidebarFoldButton /></div>
     </div>
   );
 }
@@ -340,6 +358,26 @@ export const SidebarOneListHead = observer(function SidebarOneListHead() {
   );
 });
 
+/** My avatar's button at the foot (MeMenu.css .gg-me-trigger): its 34 face + 6 around it expanded, its 36 + 4 on the rail. */
+const ME_TRIGGER_OPEN_PX = 46;
+const ME_TRIGGER_RAIL_PX = 44;
+/** The foot's bottom padding (pb-3) and its gap on the rail (gap-2). */
+const FOOT_BOTTOM_PX = 12;
+const FOOT_RAIL_GAP_PX = 8;
+
+/**
+ * The bell rides from the foot row's right end to its place on the rail, above my avatar on the avatars' axis
+ * (@@@onto-rail), cutting 已安排 and 会话历史 as they fade.
+ */
+function followFoot(foot: HTMLElement, progress: number, railLayout: boolean) {
+  const bell = foot.lastElementChild as HTMLElement | null;
+  const controls = bell?.previousElementSibling as HTMLElement | null;
+  rideOntoRail(bell, controls?.hasAttribute('data-me-slot') ? null : controls, progress, railLayout, (control) => ({
+    x: (SIDEBAR_RAIL_PX - control.offsetWidth) / 2 - (foot.clientWidth - 12 - control.offsetWidth),
+    y: -(FOOT_BOTTOM_PX + ME_TRIGGER_RAIL_PX + FOOT_RAIL_GAP_PX - (FOOT_BOTTOM_PX + (ME_TRIGGER_OPEN_PX - control.offsetHeight) / 2)),
+  }));
+}
+
 /**
  * The foot (界面减法 #46 #51): expanded, one row — my own avatar and name (the shell draws it, with its menu, into
  * MeSlot), then 已安排, 会话历史 and the bell; on the rail the bell above my avatar, on the avatars' axis. 已安排 and
@@ -351,12 +389,14 @@ export const SidebarOneListFoot = observer(function SidebarOneListFoot() {
   const { pageView: currentView } = useWorkspaceSlots();
   const railLayout = useLeftRailLayout();
   const controlsRef = useSidebarProgressFollow<HTMLDivElement>(followNames);
+  const footRef = useSidebarProgressFollow<HTMLDivElement>(followFoot);
   const scheduledLabel = translate('sidebar.scheduled');
   const scheduledShown = isCurrentView(currentView, 'automations');
   const historyLabel = translate('sidebar.sessionHistory');
   const historyShown = isCurrentView(currentView, 'session-history');
   return (
     <div
+      ref={footRef}
       className={cn('flex shrink-0 px-3 pb-3 pt-2', railLayout ? 'flex-col-reverse items-center gap-2' : 'items-center gap-1')}
       data-sidebar-foot=""
     >
