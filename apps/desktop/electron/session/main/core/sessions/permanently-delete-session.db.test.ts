@@ -43,6 +43,8 @@ vi.mock('@main/core/sessions/session-workspace-manager', () => ({
 vi.mock('@main/lib/events', () => ({ events: { emit: vi.fn() } }));
 vi.mock('@main/lib/logger', () => ({ log: { warn: vi.fn(), error: vi.fn(), info: vi.fn(), debug: vi.fn() } }));
 vi.mock('./session-events', () => ({ sessionEvents: { _emit: vi.fn() } }));
+// An Agent's schedule never opens a session; the session-create action (and the DB it reads at import) stays out.
+vi.mock('../automations/actions/sessionCreate', () => ({ executeSessionCreate: vi.fn() }));
 // The managed root under GUGU_HOME and the user's own root, with Claude's real record classifier.
 vi.mock('../agents/agent-homes', async () => {
   const { claudeSessionBundleDescriptor } = await import('../../../../../../../packages/session-plugins/src/agents/impl/claude/session-bundle');
