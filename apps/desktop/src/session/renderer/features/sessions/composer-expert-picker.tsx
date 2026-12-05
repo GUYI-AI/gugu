@@ -137,11 +137,11 @@ export function ComposerExpertPicker({ choice, onPick, teams = true, onOpenMarke
           ) : null}
         </div>
         <div className="flex items-center gap-2 border-t border-[var(--border)] px-3 py-2 text-[length:var(--font-caption)] text-(--em-foreground-muted)">
-          <MenuItem className="!h-auto !min-h-0 !px-1 !py-0.5" icon={<LayoutGrid size={12} aria-hidden />} onClick={onOpenMarket} data-testid="composer-expert-market">
+          <MenuItem className="!h-auto !min-h-0 !px-1 !py-0.5 text-[length:var(--font-caption)] text-(--em-foreground-muted)" icon={<LayoutGrid size={12} aria-hidden />} onClick={onOpenMarket} data-testid="composer-expert-market">
             {translate('expert.toMarket')}
           </MenuItem>
-          <span className="ms-auto flex items-center gap-1"><Key><ArrowUp size={10} /></Key><Key><ArrowDown size={10} /></Key>{translate('expert.keysSelect')}</span>
-          <span className="flex items-center gap-1"><Key>↵</Key>{translate('expert.keysConfirm')}</span>
+          <span className="ms-auto flex shrink-0 items-center gap-1 whitespace-nowrap"><Key><ArrowUp size={10} /></Key><Key><ArrowDown size={10} /></Key>{translate('expert.keysSelect')}</span>
+          <span className="flex shrink-0 items-center gap-1 whitespace-nowrap"><Key>↵</Key>{translate('expert.keysConfirm')}</span>
         </div>
         {preview && catalog && portal ? createPortal(
           <ExpertPreviewCard catalog={catalog} expert={preview.expert} style={{ position: 'fixed', top: preview.top, left: preview.left }} />,

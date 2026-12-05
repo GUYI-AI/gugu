@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { CircleAlert, Reply, Search, X } from '@/lib/icons';
+import { Check, CircleAlert, Search, X } from '@/lib/icons';
 import { cn } from '@/lib/cn';
 import { ExpertAvatar } from '@/components/ExpertAvatar';
 import { RefreshFailed } from '@/components/ui/RefreshFailed';
@@ -8,7 +8,6 @@ import { EXPERT_CATEGORIES, expertCatalog, expertMatches, isInstalled, type Expe
 import { Button } from '@renderer/lib/ui/button';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 import { ExpertFace, teamPeople } from '@renderer/features/sessions/composer-expert-picker';
-import { MarketCard } from './desktop-market-cards';
 import { ShelfSkeleton } from './app-skeletons';
 
 type Kind = Expert['kind'];
@@ -61,22 +60,14 @@ export function ExpertMarket({ query, installedOnly, kind, onKindChange, onUse }
   const otherCount = query.trim() ? shown.of(otherKind).length : 0;
   const pickKind = (next: Kind) => { onKindChange(next); setOpenId(null); };
   const card = (expert: Expert) => (
-    <MarketCard
-      key={expert.id}
-      testId={`expert-market-card-${expert.slug ?? expert.id}`}
-      name={expert.name}
-      icon={<ExpertFace catalog={catalog} expert={expert} size={40} />}
-      publisher={expert.kind === 'team' ? translate('expert.leadAndMembers', { count: expert.teamMemberIds.length }) : expert.profession}
-      category={expert.tags.join(' · ')}
-      description={expert.description}
-      installed={isInstalled(catalog, expert) || undefined}
-      selected={expert.id === openId}
-      onOpen={() => setOpenId(expert.id === openId ? null : expert.id)}
-    />
+    <li key={expert.id} className="min-w-0">
+      <ExpertCard catalog={catalog} expert={expert} selected={expert.id === openId}
+        installed={isInstalled(catalog, expert)} onOpen={() => setOpenId(expert.id === openId ? null : expert.id)} />
+    </li>
   );
 
   return (
-    <div className="relative flex min-h-[480px] gap-6 pb-14" data-testid="expert-market-panel">
+    <div className="flex min-h-[480px] items-start gap-6 pb-14" data-testid="expert-market-panel">
       <nav className="flex w-[152px] flex-none flex-col gap-0.5" aria-label={translate('apps.infoCategory')}>
         <div className="mb-2 flex rounded-lg bg-[var(--mk-field)] p-0.5" role="tablist">
           {(['expert', 'team'] as const).map((value) => (
@@ -99,7 +90,7 @@ export function ExpertMarket({ query, installedOnly, kind, onKindChange, onUse }
           );
         })}
       </nav>
-      <div className="min-w-0 flex-1" style={open ? { paddingRight: 392 } : undefined}>
+      <div className="min-w-0 flex-1">
         <RefreshFailed reading={reading} />
         {cards.length === 0 ? (
           <div className="mk-empty" data-testid="expert-market-empty">
@@ -131,6 +122,45 @@ export function ExpertMarket({ query, installedOnly, kind, onKindChange, onUse }
   );
 }
 
+/** A market card as the design draws it: face, name over profession, the one line, then tags and 已安装. */
+function ExpertCard({ catalog, expert, selected, installed, onOpen }: {
+  catalog: ExpertCatalog;
+  expert: Expert;
+  selected: boolean;
+  installed: boolean;
+  onOpen: () => void;
+}) {
+  const { translate } = useSessionMessages();
+  return (
+    <button type="button" data-testid={`expert-market-card-${expert.slug ?? expert.id}`} aria-current={selected || undefined} onClick={onOpen}
+      className="flex h-[124px] w-full min-w-0 flex-col rounded-xl border border-[var(--border)] bg-[var(--background)] p-5 text-left transition-colors hover:border-[var(--foreground-passive)] aria-[current]:border-[var(--accent)] aria-[current]:shadow-[0_0_0_1px_var(--accent)]">
+      <span className="flex min-w-0 items-center gap-3">
+        <ExpertFace catalog={catalog} expert={expert} size={40} />
+        <span className="flex min-w-0 flex-col">
+          <b className="truncate text-[15px] leading-[22px]">{expert.name}</b>
+          <span className="truncate text-[13px] leading-[18px] text-[var(--foreground-muted)]">
+            {expert.kind === 'team' ? translate('expert.leadAndMembers', { count: expert.teamMemberIds.length }) : expert.profession}
+          </span>
+        </span>
+      </span>
+      <span className="mt-2.5 truncate text-sm leading-5 text-[var(--foreground-muted)]" title={expert.description}>{expert.description}</span>
+      <span className="mt-auto flex gap-2 overflow-hidden whitespace-nowrap text-xs leading-[18px] text-[var(--foreground-muted)]">
+        {installed && <span className="inline-flex items-center gap-0.5"><Check className="size-3" aria-hidden />{translate('expert.installed')}</span>}
+        {expert.tags.map((tag) => <span key={tag}>{tag}</span>)}
+      </span>
+    </button>
+  );
+}
+
+// 「可以这样问」's mark, as the design draws it (a return arrow: the question goes into the composer).
+function ReturnArrow() {
+  return (
+    <svg viewBox="0 0 24 24" className="size-3.5 flex-none text-[var(--foreground-passive)]" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+      <path d="M9 10 4 15l5 5" /><path d="M20 4v7a4 4 0 0 1-4 4H4" />
+    </svg>
+  );
+}
+
 function ExpertPage({ catalog, expert, categoryLabel, onClose, onUse }: {
   catalog: ExpertCatalog;
   expert: Expert;
@@ -143,7 +173,8 @@ function ExpertPage({ catalog, expert, categoryLabel, onClose, onUse }: {
   const people = team ? teamPeople(catalog, expert) : [];
   const heading = 'mb-2 mt-6 text-xs font-medium text-[var(--foreground-passive)]';
   return (
-    <aside className="absolute bottom-4 right-0 top-0 z-[2] flex w-[376px] flex-col rounded-xl border border-[var(--border)] bg-[var(--background)] shadow-lg" data-testid="expert-market-page">
+    // The page stays in view while the list beside it scrolls, its button at its foot.
+    <aside className="sticky top-4 flex h-[min(720px,calc(100vh-200px))] w-[376px] flex-none flex-col rounded-xl border border-[var(--border)] bg-[var(--background)] shadow-lg" data-testid="expert-market-page">
       <button type="button" className="absolute right-3 top-3 rounded p-1 text-[var(--foreground-muted)] hover:bg-[var(--mk-field)]" aria-label={translate('common.close')} onClick={onClose}>
         <X className="size-4" aria-hidden />
       </button>
@@ -184,7 +215,7 @@ function ExpertPage({ catalog, expert, categoryLabel, onClose, onUse }: {
         {expert.quickPrompts.map((prompt) => (
           <button key={prompt} type="button" className="flex min-h-9 w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-sm hover:bg-[var(--mk-field)]"
             onClick={() => onUse(expert, prompt)}>
-            <Reply className="size-3.5 flex-none text-[var(--foreground-passive)]" aria-hidden />
+            <ReturnArrow />
             {prompt}
           </button>
         ))}
