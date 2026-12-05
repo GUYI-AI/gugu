@@ -13,7 +13,7 @@ type CloudSubscription = { label: string; shouldSubscribe: () => boolean; onSubs
 const cloud = vi.hoisted(() => ({
   channels: [] as string[],
   sent: [] as unknown[],
-  /** 同一批,带上发在哪条 topic 上(上一条用例留下的问超时后会重新报到、重发,按机器认才不混进来)。 */
+  /** 同一批,带上发在哪条 topic 上。 */
   sentOn: [] as { topic: string; message: { payload: { type: string; request_id: string } } }[],
   subscriptions: [] as CloudSubscription[],
   unsubscribed: 0,
@@ -148,10 +148,7 @@ const sentOf = (type: string) =>
 const sentTo = (device: string, type: string) =>
   cloud.sentOn.filter((s) => (s.topic === `gugu:${device}:rpc` || s.topic.startsWith(`gugu:${device}:rpc:`)) && s.message.payload.type === type).map((s) => s.message)
 const ASKER_TOPIC = (device: string) => expect.stringMatching(new RegExp(`^gugu:${device}:rpc:[A-Za-z0-9_-]{8,64}$`))
-/**
- * 这台机器的共用频道 / 这个发问端自己那条的订阅,按名字认:上一条用例留下的问(超时后重新报到、重发一次)可能晚一步才在这里
- * 开频道,❌ 按下标认。
- */
+/** 这台机器的共用频道 / 这个发问端自己那条的订阅,按名字认。 */
 const sharedSub = (device: string) => cloud.subscriptions.find((sub) => sub.label === `device-rpc:${device}:rpc`)!
 const askerSub = (device: string) => cloud.subscriptions.find((sub) => sub.label.startsWith(`device-rpc:${device}:rpc:`))!
 
@@ -159,12 +156,20 @@ function whenRecorded(step: string, ok: () => boolean): Promise<void> {
   return ok() ? Promise.resolve() : awaitPending(step, new Promise<void>((done) => { records.waiters.add({ ok, done }) }))
 }
 
+/**
+ * The module the case on screen loaded. A case leaves calls nobody answers (a cloud ask with a 2 s deadline re-attaches,
+ * asks again and closes its channel on real timers): unless it is closed when the case ends, that happens during a later
+ * case, into the same recorders (`cloud.channels`, `cloud.unsubscribed`), as soon as the file runs longer than the deadline.
+ */
+let loaded: typeof import('@/lib/deviceRpc') | null = null
+
 async function load(main: ReturnType<typeof fakeMainProcess>) {
   vi.resetModules()
   ;(globalThis as Record<string, unknown>).window = { electronAPI: main.api }
   // The SSH machine list is the signed-in account's (main filters by it; the renderer reads it as that account's replica).
   ;(await import('@/lib/replica')).followRendererSession('SIGNED_IN', 'user-1')
-  return import('@/lib/deviceRpc')
+  loaded = await import('@/lib/deviceRpc')
+  return loaded
 }
 
 function answerSsh(main: ReturnType<typeof fakeMainProcess>, index: number, response: { result?: unknown; error?: { code: string; message: string } } = { result: { ok: true } }): void {
@@ -185,6 +190,8 @@ describe('设备 RPC 按机器挑通道', () => {
     cloud.slowLeave = null
   })
   afterEach(() => {
+    loaded?._resetDeviceRpcForTesting()
+    loaded = null
     delete (globalThis as Record<string, unknown>).window
   })
 
