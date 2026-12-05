@@ -26,6 +26,12 @@ vi.mock('@capacitor/local-notifications', () => ({ LocalNotifications: {
   checkPermissions: native.check,
 } }))
 vi.mock('capacitor-native-settings', () => ({ IOSSettings: { App: 'app' }, NativeSettings: { openIOS: native.open } }))
+// The calendar part of Device control reads the native owner; it is not under test here.
+vi.mock('@/mobile/ios-runtime/startIOSOwnerPublication', () => ({
+  getIOSOwnerPublicationSnapshot: () => ({ status: 'waiting', binding: null, error: null }),
+  subscribeIOSOwnerPublication: () => () => {},
+  retryIOSOwnerPublication: async () => {},
+}))
 vi.mock('@capacitor/app', () => ({ App: {
   getState: async () => ({ isActive: true }),
   addListener: async (event: string, listener: () => void) => {
