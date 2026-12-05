@@ -100,7 +100,7 @@ const ignoreCompromise = () => undefined;
 
 function lockBusy(error: unknown): Error {
   return (error as { code?: unknown })?.code === 'ELOCKED'
-    ? new Error('Claude is updating its sign-in right now; try switching again in a moment')
+    ? Object.assign(new Error('Claude is updating its sign-in right now; try switching again in a moment'), { code: 'ELOCKED' })
     : error as Error;
 }
 
@@ -120,7 +120,7 @@ async function lockLikeClaude(lockfilePath: string, retries: number, timing: { s
  * CLI 刷新 token 时拿的两把锁:`<根>/.oauth_refresh.lock`,以及老版本用的 `<根的真实路径>.lock`;
  * 时长与 CLI 一致(stale 60s、update 5s),同一把锁两边的 stale 不一致会互相判成过期。
  */
-async function lockRefresh(root: string, retries: number): Promise<() => Promise<void>> {
+export async function lockClaudeRefresh(root: string, retries: number): Promise<() => Promise<void>> {
   await mkdir(root, { recursive: true, mode: 0o700 });
   const timing = { stale: 60_000, update: 5_000 };
   const releaseCurrent = await lockLikeClaude(join(root, '.oauth_refresh.lock'), retries, timing);
@@ -144,7 +144,7 @@ async function lockStorage(root: string, retries: number): Promise<() => Promise
 
 /** 一个根上 CLI 会拿的全部凭据锁,按 CLI 自己的先后(先刷新、后写凭据)拿。 */
 async function lockCredentials(root: string, retries: number): Promise<() => Promise<void>> {
-  const releaseRefresh = await lockRefresh(root, retries);
+  const releaseRefresh = await lockClaudeRefresh(root, retries);
   try {
     const releaseStorage = await lockStorage(root, retries);
     return async () => {

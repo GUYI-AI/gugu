@@ -24,7 +24,7 @@ import {
   type ClaudeAuthSlotPaths,
 } from './claude-auth-slot';
 import { createClaudeCredentialStore, type ClaudeCredentialStore } from './claude-credential-store';
-import { resolveAgentHome } from '@gugu/session-core/agents/plugins/helpers';
+import { readAgentHomeMarker, resolveAgentHome } from '@gugu/session-core/agents/plugins/helpers';
 import {
   copyCodexUpgradeSignIn,
   assertCodexFileCredentialStore,
@@ -49,6 +49,7 @@ import { reconcileCodexNativeReference } from './codex-native-auth-migration';
 import { planFromAuthJson } from '@gugu/session-plugins/agents/codex-auth';
 import { CODEX_NATIVE_AUTH_ROOT, codexOAuthIdentity } from '@gugu/core/local/codex-native-auth.mjs';
 import { ANTIGRAVITY_ACCOUNT_ENV, antigravitySignInSaved, ensureAntigravityVault } from './antigravity-auth-slot';
+import { CLAUDE_NATIVE_TOKEN_ENV, claudeSessionTokenIssued, nativeClaudeAccess } from './claude-native-auth-source';
 
 /** Subscription selection and credential routing for installed harnesses. */
 
@@ -443,10 +444,20 @@ export function connectionConfigRoot(providerId: string, connectionId: string): 
   return vaultRoot('claude', connectionId);
 }
 
-export function managedConfigRoot(providerId: Provider): string {
+/** Gugu's own root for a managed harness. */
+function managedAgentHome(providerId: string) {
   const bundle = pluginRegistry.get(providerId)!.capabilities.sessionBundle!;
   return resolveAgentHome({ providerId, injectionMode: bundle.injectionMode, configRoot: bundle.configRoot,
-    guguHome: process.env.GUGU_HOME ?? '', osHomeDir: homedir(), sourceEnv: process.env })!.configRoot;
+    guguHome: process.env.GUGU_HOME ?? '', osHomeDir: homedir(), sourceEnv: process.env })!;
+}
+
+export function managedConfigRoot(providerId: Provider): string {
+  return managedAgentHome(providerId).configRoot;
+}
+
+/** The person chose to bring their own sign-in: Gugu references it in their root instead of signing in anew. */
+async function signInReferenced(providerId: string): Promise<boolean> {
+  return (await readAgentHomeMarker(managedAgentHome(providerId)))?.upgradeSignIn === 'reference';
 }
 
 function codexSlotPaths(_env?: Record<string, string | undefined>): CodexAuthSlotPaths {
@@ -594,13 +605,23 @@ async function resolveClaudeConnection(
 ): Promise<Partial<AgentRunContext>> {
   const unset = details?.kind === 'account' ? { unsetEnv: [...CLAUDE_CONNECTION_UNSET_ENV] } : {};
   if (input.sessionId || !input.connectionId || (await claudeConnectionCredentialRoot(id, input.nativeEnv)) === 'native') {
-    return { connectionId: id, ...unset };
+    return { connectionId: id, ...unset, ...(await referencedClaudeSignIn(id, input)) };
   }
   await ensureClaudeVault(vaultRoot('claude', id));
   return {
     connectionId: id, credentialHome: connectionHome('claude', id),
     configRootEnv: { [requireNativeHome('claude').envVar]: vaultRoot('claude', id) }, ...unset,
   };
+}
+
+/** Native Claude with the person's sign-in referenced: the token current in their root, renewed there when a turn needs it. */
+async function referencedClaudeSignIn(id: string, input: HarnessConnectionInput): Promise<Partial<AgentRunContext>> {
+  if (id !== 'native' || input.forLogin || !(await signInReferenced('claude'))) return {};
+  const env = input.nativeEnv ?? { ...process.env, ...loginShellEnv() };
+  const access = await nativeClaudeAccess(env);
+  if (!access) throw new Error('Your Claude sign-in was not found; run claude to sign in, or sign in to Claude in Gugu');
+  if (input.sessionId) claudeSessionTokenIssued(input.sessionId, access.expiresAt);
+  return { credentialEnv: { [CLAUDE_NATIVE_TOKEN_ENV]: access.accessToken } };
 }
 
 async function resolveCodexConnection(
@@ -668,9 +689,7 @@ function antigravityVaultRoot(id: string): string {
 }
 
 function antigravityManagedRoot(): string {
-  const bundle = pluginRegistry.get('antigravity')!.capabilities.sessionBundle!;
-  return resolveAgentHome({ providerId: 'antigravity', injectionMode: bundle.injectionMode, configRoot: bundle.configRoot,
-    guguHome: process.env.GUGU_HOME ?? '', osHomeDir: homedir(), sourceEnv: process.env })!.configRoot;
+  return managedAgentHome('antigravity').configRoot;
 }
 
 type RestoredTerminal = {

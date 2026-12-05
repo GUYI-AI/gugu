@@ -4,7 +4,8 @@ export function createNativeCredentialAuthority<Source, View extends NativeCrede
   read: () => Promise<Source | null>;
   project: (source: Source) => View;
   needsRefresh: (source: Source, now: number) => boolean;
-  refresh: (before: { accessToken: string }) => Promise<void>;
+  /** 'skipped': another holder of the harness's own refresh lock is renewing it; the current token stays in use. */
+  refresh: (before: { accessToken: string }) => Promise<void | 'skipped'>;
   serialize: <T>(work: () => Promise<T>) => Promise<T>;
   now?: () => number;
   isRevoked?: (error: Error) => boolean;

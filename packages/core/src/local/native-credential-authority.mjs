@@ -27,9 +27,12 @@ export function createNativeCredentialAuthority({
       const view = project(current)
       if (!needs(current, view)) return view
       let failure
-      try { await refresh({ accessToken: view.accessToken }) } catch (error) { failure = error }
+      let skipped = false
+      try { skipped = await refresh({ accessToken: view.accessToken }) === 'skipped' } catch (error) { failure = error }
       const updated = project(await read())
       if (updated.accessToken !== view.accessToken && (updated.expiresAt === undefined || updated.expiresAt > now())) return updated
+      // The harness's own CLI holds the refresh: never contend. A token that is still valid is used as is.
+      if (skipped && (updated.expiresAt === undefined || updated.expiresAt > now())) return updated
       if (failure instanceof Error && isRevoked(failure)) revoked = { token: view.accessToken, error: failure }
       // RPC success/account presence is not evidence that refresh/persistence succeeded.
       throw failure ?? unusable()

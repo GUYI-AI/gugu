@@ -2,6 +2,7 @@ import { session as electronSession } from 'electron'
 import { resolveSystemProxy } from '../../foundation/egress/harness-proxy'
 import { initializeAgentHomeUpgrade } from './core/agents/agent-homes'
 import { installSessionLife } from '@main/core/sessions/session-life'
+import { installClaudeNativeTokenRotation } from '@main/core/sessions/claude-native-token-rotation'
 import { lifeSessions, lifeStore } from '@main/core/sessions/session-pending'
 import { sessionLifeSources } from '@main/core/sessions/session-life-host'
 import { nativePendingInputLookup } from '@main/core/sessions/session-pending-history'
@@ -40,6 +41,7 @@ export function installSessionHostLifecycle(publishSessionLifeView: (view: LifeV
     logger: log,
     now: Date.now,
   })
+  installClaudeNativeTokenRotation()
   if (migrateAgentHomes) initializeAgentHomeUpgrade(priorProfile)
 }
 
