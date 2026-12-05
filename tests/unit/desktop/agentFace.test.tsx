@@ -42,7 +42,9 @@ const draw = (agentUserId: string | null) => act(() => root.render(<AgentFace ag
 const placeholder = () => host.querySelector('[data-unknown]')
 /** The face has finished fading in: the browser announces the end of `.gg-face-in` (jsdom runs no animations). */
 const fadeIn = () => host.querySelector('.gg-face-in')?.dispatchEvent(new Event('animationend', { bubbles: true }))
-const face = () => host.querySelector('[data-face], [data-avatar-empty], img')
+/** The real face: a picture. Avatar's empty circle is always drawn, in flow, to hold the box open. */
+const picture = () => host.querySelector('img')
+const emptyCircle = () => host.querySelector('[data-avatar-empty]')
 
 describe('an agent\'s face before its identity exists', () => {
   it('holds the place with the read model\'s placeholder, round and the size of the face', async () => {
@@ -51,13 +53,14 @@ describe('an agent\'s face before its identity exists', () => {
     expect(standing).not.toBeNull()
     expect(standing!.style.height).toBe('40px')
     expect(standing!.className).toContain('rounded-full')
-    expect(face()).toBeNull()
+    expect(picture(), 'no face to draw yet').toBeNull()
+    expect(emptyCircle(), 'the box is held open under the placeholder').not.toBeNull()
   })
 
   it('a face with no picture of its own paints with its element, so it arrives at once', async () => {
     identities.set('agent-1', { avatar: null, display_name: 'Release notes' })
     await draw('agent-1')
-    expect(face()).not.toBeNull()
+    expect(emptyCircle()).not.toBeNull()
     // Drawn over the placeholder; the placeholder goes when the face has finished fading in.
     expect(placeholder()).not.toBeNull()
     await act(async () => { fadeIn() })
@@ -69,15 +72,15 @@ describe('an agent\'s face before its identity exists', () => {
     identities.set('agent-1', { avatar: 'https://example.test/face.png', display_name: 'Release notes' })
     await draw('agent-1')
     expect(placeholder(), 'the picture has not decoded yet').not.toBeNull()
-    expect(host.querySelector('img')).toBeNull()
+    expect(picture()).toBeNull()
 
     await act(async () => { decoded.forEach((resolve) => resolve()) })
-    expect(host.querySelector('img'), 'the face is drawn once its picture can be painted').not.toBeNull()
+    expect(picture(), 'the face is drawn once its picture can be painted').not.toBeNull()
     expect(placeholder(), 'and over the placeholder, which is still there').not.toBeNull()
 
     await act(async () => { fadeIn() })
     expect(placeholder()).toBeNull()
-    expect(host.querySelector('img')).not.toBeNull()
+    expect(picture()).not.toBeNull()
   })
 
   it('a picture that never loads still gives the place a face, ❌ a placeholder for good', async () => {
@@ -85,6 +88,8 @@ describe('an agent\'s face before its identity exists', () => {
     decodes = () => Promise.reject(new Error('404'))
     await draw('agent-1')
     await act(async () => { await Promise.resolve() })
-    expect(face()).not.toBeNull()
+    await act(async () => { fadeIn() })
+    expect(placeholder(), 'a picture that never loads still gives up the placeholder').toBeNull()
+    expect(emptyCircle()).not.toBeNull()
   })
 })

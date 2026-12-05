@@ -1,4 +1,3 @@
-import type { CSSProperties } from 'react'
 import { cn } from '../../lib/utils'
 
 /**
@@ -8,6 +7,6 @@ import { cn } from '../../lib/utils'
  * only after 150 ms, fading in slowly (`.gg-unknown`, @@@placeholder-reveal in tokens.css): a read that answers sooner leaves nothing drawn in between. Size it at
  * the call site so the value lands without moving anything.
  */
-export function Unknown({ className, style }: { className?: string; style?: CSSProperties }) {
-  return <span aria-busy="true" data-unknown="" style={style} className={cn('gg-unknown inline-block h-[1lh] w-16 rounded-[var(--radius-control)] bg-muted align-top', className)} />
+export function Unknown({ className }: { className?: string }) {
+  return <span aria-busy="true" data-unknown="" className={cn('gg-unknown inline-block h-[1lh] w-16 rounded-[var(--radius-control)] bg-muted align-top', className)} />
 }
