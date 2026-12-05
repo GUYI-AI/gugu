@@ -309,7 +309,7 @@ export function MemberPicker({ title, confirmLabel, onConfirm, onPick, onClose, 
       {pickerBody()}
       {footer}
       {showEmpty ? null : mobile ? <div className="flex shrink-0 gap-2 border-t border-[var(--border-subtle)] !px-3 !py-2">{besideConfirm}{confirmButton()}</div>
-        : <div className="flex shrink-0 items-center justify-end gap-2 border-t border-[var(--border-subtle)] !px-5 !py-3">{actions ? <div className="me-auto min-w-0">{actions}</div> : null}{besideConfirm}{confirmButton()}</div>}
+        : <div className="flex shrink-0 items-center justify-end gap-2 border-t border-[var(--border-subtle)] !px-5 !py-3">{actions ? <div className="me-auto min-w-0">{actions}</div> : null}<div className="flex items-center gap-2" data-picker-confirm-actions="">{besideConfirm}{confirmButton()}</div></div>}
     </div>
   )
 }
