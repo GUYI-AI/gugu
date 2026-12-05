@@ -70,3 +70,29 @@ it("reads a picture with the panel's one loading look: a spinner in the middle, 
     expect(spinner()?.style.animationDelay).toBe('0ms')
   } finally { vi.useRealTimers() }
 })
+
+it('swaps the spinner for the whole picture: it stays until the picture is decoded, ❌ a picture drawn a band at a time', async () => {
+  const picture = { fileName: 'plan.png', sizeBytes: 2_431_703, mimeType: 'image/png' }
+  const decoded = Promise.withResolvers<void>()
+  // jsdom has no decode(): a stand-in for the case, removed after it.
+  const had = 'decode' in HTMLImageElement.prototype
+  if (!had) Object.defineProperty(HTMLImageElement.prototype, 'decode', { value: () => Promise.resolve(), configurable: true, writable: true })
+  const decode = vi.spyOn(HTMLImageElement.prototype, 'decode').mockImplementation(() => decoded.promise)
+  try {
+    await render({ file: picture, kind: 'image', loading: false, content: 'blob:picture', loadingSince: Date.now() })
+    const img = () => content().querySelector('img')!
+    const spinner = () => content().querySelector('[data-testid="page-loading"]')
+    // The bytes are here, the picture is not drawn yet: the spinner's place, the picture unseen.
+    expect(spinner()).not.toBeNull()
+    expect(img().style.visibility).toBe('hidden')
+    await act(async () => { img().dispatchEvent(new Event('load')) })
+    expect(decode).toHaveBeenCalledOnce()
+    expect(spinner()).not.toBeNull()
+    await act(async () => { decoded.resolve(); await decoded.promise })
+    expect(spinner()).toBeNull()
+    expect(img().style.visibility).not.toBe('hidden')
+  } finally {
+    decode.mockRestore()
+    if (!had) delete (HTMLImageElement.prototype as { decode?: unknown }).decode
+  }
+})
