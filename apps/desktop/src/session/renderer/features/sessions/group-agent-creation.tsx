@@ -15,27 +15,34 @@ export const GroupAgentChatBody = observer(function GroupAgentChatBody({ chatId,
   // @@@pending-agent-card - sent: the chat is back at once with the card in place, and the creation page fades out over it.
   // It stays mounted (its draft, its error) until creating is over: done clears the verb; failed takes the card back, and
   // the page is there again with the words and the reason.
-  const sent = usePendingAgentCards(creating ? chatId : null).length > 0;
+  const cards = usePendingAgentCards(creating ? chatId : null);
+  const sent = cards.length > 0;
   const box = useRef<HTMLDivElement>(null);
   const [launched, setLaunched] = useState(false);
-  // Sent: the page leaves as it was the instant send was pressed — a still copy of it fades out — ❌ showing its emptied
-  // box and its suggestions again while the card is on its way. The page itself stays, hidden, until creating is over.
-  const held = useRef<(() => void) | null>(null);
+  // Sent: the page leaves as it was the instant send was pressed — a still copy of it goes — ❌ showing its emptied box and
+  // its suggestions again while the card is on its way. The page itself stays, hidden, until creating is over.
+  const still = useRef<HTMLElement | null>(null);
   useEffect(() => onAgentCardLaunch(chatId, () => {
     const layer = box.current?.querySelector<HTMLElement>(':scope > [data-agent-creation-layer]');
-    if (layer) held.current = leaveAsIs(layer);
+    if (layer) still.current = leaveAsIs(layer);
     setLaunched(true);
   }), [chatId]);
   // Creating failed (the card was taken back, the page is still here): the page is there again, with its words and reason.
   const failed = launched && creating && !sent && !composerDrafts.creating(sessionDispatchDraftKey(chatId));
   useEffect(() => { if (!creating || failed) setLaunched(false); }, [creating, failed]);
-  // A copy held without a fade (reduced motion) goes before the frame the card is in place is drawn, or the page is back.
-  useLayoutEffect(() => { if (sent || !launched) { held.current?.(); held.current = null; } }, [sent, launched]);
-  // The chat stays laid out under the page (invisible, ❌ display:none): its list keeps its place and its tail, so the card
-  // shows where it belongs the frame it is sent, ❌ the list catching up a frame later.
+  // The card is in place (this commit draws it): it is never under the copy — opaque from its first frame, as every message
+  // is. Under reduced motion the copy goes now, with nothing in between; otherwise its fade goes on around the card.
+  useLayoutEffect(() => {
+    const copy = still.current;
+    if (!copy || (launched && !sent)) return;
+    still.current = null;
+    if (!sent || reducedMotion()) { copy.remove(); return; }
+    const card = cards.map((c) => box.current?.querySelector<HTMLElement>(`[data-msg-id="${CSS.escape(c.id)}"] [data-testid="composer-card"]`)).find(Boolean);
+    if (card) clearAround(copy, card);
+  }, [sent, launched, cards]);
   return (
     <div ref={box} className="relative flex min-h-0 min-w-0 flex-1 flex-col">
-      <div className={`${creating && !sent ? 'invisible' : ''} flex min-h-0 min-w-0 flex-1 flex-col`}>
+      <div inert={creating && !sent} aria-hidden={creating && !sent ? true : undefined} className="isolate flex min-h-0 min-w-0 flex-1 flex-col">
         {children}
       </div>
       {creating
@@ -81,12 +88,14 @@ function milliseconds(value: string): number {
   return time.endsWith('ms') ? parseFloat(time) : parseFloat(time) * 1000;
 }
 
+const reducedMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
 /**
- * A still copy of the page as it is now, over it, fading out over --dur-slow on --ease; gone when its fade is over. Under
- * reduced motion it does not fade: it stays as it is until the card is in place, then goes (the returned release), ❌ gone
- * at once — that left a blank frame or two between the page and the chat with its card.
+ * A still copy of the page as it is now, over it. It fades out over --dur-slow on --ease and is gone when its fade is over;
+ * under reduced motion it does not fade and the caller takes it away once the card is in place (❌ at once, which left a
+ * frame or two with neither the page nor the card).
  */
-function leaveAsIs(layer: HTMLElement): (() => void) | null {
+function leaveAsIs(layer: HTMLElement): HTMLElement {
   const still = layer.cloneNode(true) as HTMLElement;
   still.removeAttribute('data-agent-creation-layer');
   for (const node of [still, ...still.querySelectorAll<HTMLElement>('[data-testid],[id]')]) { node.removeAttribute('data-testid'); node.removeAttribute('id'); }
@@ -94,7 +103,7 @@ function leaveAsIs(layer: HTMLElement): (() => void) | null {
   still.inert = true;
   still.classList.add('gg-agent-creation-leaving');
   layer.after(still);
-  if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return () => still.remove();
+  if (reducedMotion()) return still;
   // The chat's own box lies where the copy's box is: its placeholder waits for the copy to go, ❌ two lines of words in one place.
   const box = layer.parentElement;
   box?.setAttribute('data-agent-launching', '');
@@ -103,5 +112,15 @@ function leaveAsIs(layer: HTMLElement): (() => void) | null {
     duration: milliseconds(style.getPropertyValue('--dur-slow')), easing: style.getPropertyValue('--ease').trim(), fill: 'forwards',
   });
   void fade.finished.finally(() => { still.remove(); box?.removeAttribute('data-agent-launching'); });
-  return null;
+  return still;
+}
+
+/** Cut the card's place (with room for its halo) out of the fading copy. */
+const CARD_HALO_ROOM = 10;
+function clearAround(copy: HTMLElement, card: HTMLElement) {
+  const outer = copy.getBoundingClientRect();
+  const hole = card.getBoundingClientRect();
+  const x = hole.left - outer.left - CARD_HALO_ROOM, y = hole.top - outer.top - CARD_HALO_ROOM;
+  const w = hole.width + 2 * CARD_HALO_ROOM, h = hole.height + 2 * CARD_HALO_ROOM;
+  copy.style.clipPath = `path(evenodd, "M0 0H${outer.width}V${outer.height}H0Z M${x} ${y}h${w}v${h}h${-w}Z")`;
 }
