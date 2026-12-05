@@ -25,6 +25,7 @@ import { HelpImproveSettingGroup } from '../HelpImprove'
 import { AndroidChatBatteryGuidance } from './AndroidChatBatteryGuidance'
 import { translateSessionMessage } from '@renderer/localization/locale-store'
 import { useGroupDetailsEntryHint } from '../../lib/messages/groupDetailsEntryHint'
+import { VOICE_INPUT_LANGUAGES } from '../../../shared/device-preferences'
 
 const LANGUAGE_OPTIONS: readonly LocalePreference[] = ['system', ...SUPPORTED_LOCALES]
 const THEME_OPTIONS = ['light', 'dark', 'system'] as const
@@ -96,6 +97,13 @@ export function GeneralSection({ onOpenPermissions }: { onOpenPermissions: () =>
           control={<SettingsChoice id="settings-language" label={t('settings.general.language')} mobile={mobile}
             value={preference} onChange={setPreference}
             options={LANGUAGE_OPTIONS.map(value => ({ value, label: t(`settings.general.languageOptions.${value}`) }))} />}
+        />
+        <SettingsRow
+          title={<label htmlFor="settings-voice-input-language">{t('settings.general.voiceInputLanguage')}</label>}
+          description={t('settings.general.voiceInputLanguageDescription')}
+          control={<SettingsChoice id="settings-voice-input-language" label={t('settings.general.voiceInputLanguage')} mobile={mobile}
+            value={devicePreferences.voiceInputLanguage} onChange={voiceInputLanguage => writeDevicePreferences({ voiceInputLanguage })}
+            options={VOICE_INPUT_LANGUAGES.map(value => ({ value, label: t(`settings.general.voiceInputLanguageOptions.${value}`) }))} />}
         />
         {/* 选中态跟随主题偏好。系统偏好解析为浅色时仍选中「跟随系统」。 */}
         <SettingsRow

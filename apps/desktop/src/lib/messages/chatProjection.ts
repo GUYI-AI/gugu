@@ -71,7 +71,6 @@ import { ingestMessages } from '../messageIngest'
 import { messageAccessWrites } from '../messageRevisionWrites'
 import { forgetArchivedGroups, noteGroupArchived } from '../archivedGroupsRead'
 import { messagePreviewLines } from '../messagePreviews'
-import { sendGroupPreview } from '../sendGroupPreview'
 import { applyAttention } from '../listRowAttention'
 import { attachListChannels, type LineEvent, type TopicPort } from '../listChannels'
 import { announceMessageArrivals } from '../messageArrivals'
@@ -1043,7 +1042,8 @@ export async function previewValues(
       chat_id: String(row.chat_id),
       created_at: String(row.created_at),
       // Only a row that quotes has its source: the quote is replaced by its summary first, then cut.
-      preview: sendGroupPreview(row.send_group_size as number | null | undefined) ?? (line == null ? null : composerCardLine(line)),
+      preview: line == null ? null : composerCardLine(line),
+      send_group_size: typeof row.send_group_size === 'number' ? row.send_group_size : null,
       // A system row as the last message: the list says it in the viewer's language (systemNotice.ts).
       notice: parseSystemNotice(row as Parameters<typeof parseSystemNotice>[0]),
       seq: typeof row.seq === 'number' ? row.seq : null,

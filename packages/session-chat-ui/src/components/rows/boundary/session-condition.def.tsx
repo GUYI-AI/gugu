@@ -43,6 +43,7 @@ const LABEL_KEY: Record<SessionConditionItem['code'], string> = {
   'adapter-lost': 'transcript.condition.adapterLost',
   'start-failed': 'transcript.condition.startFailed',
   'history-unavailable': 'transcript.condition.historyFailed',
+  'memory-short': 'transcript.condition.memoryShort',
   'machine-unreachable': 'transcript.condition.machineUnreachable',
   'machine-attention': 'transcript.condition.machineAttention',
   'membership-required': 'transcript.condition.membershipRequired',

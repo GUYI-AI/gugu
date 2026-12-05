@@ -12,7 +12,7 @@ const devices = [
 ]
 const machines = groupFolderMachines(devices, 'local')
 
-it('groups endpoints by physical machine, sorts local then online then offline, and keeps original mount addresses', () => {
+it('groups endpoints by physical machine, sorts local then by name (state never moves a group), and keeps original mount addresses', () => {
   const mounts = [
     { deviceId: 'offline', path: 'D:\\work\\Beta' },
     { deviceId: 'old-local', path: '/Users/owner/Zulu' },
@@ -20,7 +20,7 @@ it('groups endpoints by physical machine, sorts local then online then offline, 
     { deviceId: 'local', path: '/Users/owner/Alpha' },
   ].map(place => ({ ...place, chatId: 'group', createdAt: '2026-12-04T00:00:00.000Z' }))
   const groups = groupFolders(mounts, machines, 'en', 'Local')
-  expect(groups.map(({ label, online }) => [label, online])).toEqual([['Local', true], ['Office', true], ['Laptop', false]])
+  expect(groups.map(({ label, online }) => [label, online])).toEqual([['Local', true], ['Laptop', false], ['Office', true]])
   expect(groups[0].folders.map(({ deviceId, path }) => [deviceId, path])).toEqual([
     ['local', '/Users/owner/Alpha'], ['old-local', '/Users/owner/Zulu'],
   ])

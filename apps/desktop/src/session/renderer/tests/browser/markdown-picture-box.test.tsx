@@ -25,7 +25,8 @@ vi.mock('@/lib/files/webImage', async () => {
 });
 
 const { Markdown } = await import('@/components/markdown/Markdown');
-const { resetPictureSizesForTest } = await import('@/lib/files/pictureSizes');
+const { knownPictureSize, resetPictureSizesForTest } = await import('@/lib/files/pictureSizes');
+const { webPictureKey } = await import('@/components/markdown/pictureBox');
 
 const WIDE = new Blob(['<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="500"><rect width="1000" height="500" fill="#888"/></svg>'], { type: 'image/svg+xml' });
 
@@ -54,7 +55,9 @@ describe('a picture in a message keeps its box', () => {
     const before = shown.rect();
     expect(before.box).toBe(150);
     fetched.pending.get(url)!.resolve(WIDE);
-    await until('the picture is drawn', () => shown.picture().dataset.picture === 'ready' && (shown.picture().querySelector('img')?.naturalWidth ?? 0) > 0);
+    // Drawn and its size remembered (the picture's onLoad): the next test's mount reads that size. naturalWidth is known
+    // before onLoad runs, so waiting for it alone lets the next test start before the size is stored.
+    await until('the picture is drawn and its size remembered', () => shown.picture().dataset.picture === 'ready' && knownPictureSize(webPictureKey(url)) !== undefined);
     expect(shown.rect()).toEqual(before);
   });
 

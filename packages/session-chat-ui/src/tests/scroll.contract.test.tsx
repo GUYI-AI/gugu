@@ -814,6 +814,24 @@ describe('the first projection onto a (re)attached conversation uses the geometr
     expect(distanceToBottom(m.scrollEl)).toBeLessThanOrEqual(1);
   });
 
+  it('ends a smooth return where the browser stopped short of its target, and keeps following', async () => {
+    const m = await mountTranscript(0, { turns: shortTurns('smooth-short', 80), height: 600 });
+    m.scrollEl.scrollTop = 0;
+    await settled(m.scrollEl);
+    // At a fractional device scale the end the browser can reach rounds below the end computed from row heights.
+    const scrollTo = m.scrollEl.scrollTo.bind(m.scrollEl);
+    m.scrollEl.scrollTo = ((options: ScrollToOptions) => scrollTo({ ...options, top: (options.top ?? 0) - 2 })) as typeof m.scrollEl.scrollTo;
+    const ended = new Promise(resolve => m.scrollEl.addEventListener('scrollend', resolve, { once: true }));
+    m.view.scrollToBottom({ behavior: 'smooth' });
+    await ended;
+    m.scrollEl.scrollTo = scrollTo;
+    await settled(m.scrollEl);
+    m.appendCycle();
+    await settled(m.scrollEl);
+    expect(m.state.scroll.get().kind).toBe('tail');
+    expect(distanceToBottom(m.scrollEl)).toBeLessThanOrEqual(1);
+  });
+
   it('lets an upward reader gesture interrupt a smooth return to latest', async () => {
     const m = await mountTranscript(0, { turns: shortTurns('smooth-reader', 80), height: 600 });
     m.scrollEl.scrollTop = 0;

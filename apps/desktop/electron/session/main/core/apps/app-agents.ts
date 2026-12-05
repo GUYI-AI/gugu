@@ -298,7 +298,7 @@ export async function spawnAgentForApp(options: {
   harness?: string;
   model?: string;
   transport?: 'acp' | 'pty';
-  project?: string;
+  cwd?: string;
   chat?: string;
   device?: string;
 }): Promise<{ agentId: string }> {

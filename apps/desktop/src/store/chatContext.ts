@@ -157,7 +157,8 @@ export interface ChatContextValue {
   // pinned to the tail so the realtime path knows when it may trim the window back down (忘记位置).
   loadOlderMessages: () => Promise<void>
   setFollowingTail: (following: boolean | undefined) => void
-  createGroupChat: (name: string, memberIds: string[], groupPrompt?: string | null) => Promise<string>
+  /** chatId: the id to give the group (its face is drawn from it before it exists); omitted → a new one. */
+  createGroupChat: (name: string, memberIds: string[], groupPrompt?: string | null, chatId?: string) => Promise<string>
   removeMessage: (messageId: string) => void
   deleteMessage: (messageId: string) => Promise<void>
   appendMessage: (msg: MessageItem) => void

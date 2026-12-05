@@ -1,4 +1,4 @@
-import { defineConfig } from 'vitest/config'
+import { defineConfig, type TestProjectInlineConfiguration } from 'vitest/config'
 import { availableParallelism, loadavg } from 'node:os'
 import { fileURLToPath } from 'node:url'
 import { createRequire } from 'node:module'
@@ -181,6 +181,15 @@ const browserOptions = (name: string) => ({
   commands: { parkPointer: async ({ page }: { page: { mouse: { move: (x: number, y: number) => Promise<void> } } }) => { await page.mouse.move(-1, -1) } },
 })
 
+// @@@collect-rest — the `rest` project excludes what every other project includes, so it collects exactly the test
+// files nothing else does. Computed rather than listed, so a new project or include cannot reopen the gap.
+function collectRest(rest: string, projects: TestProjectInlineConfiguration[]): TestProjectInlineConfiguration[] {
+  const elsewhere = projects.filter((p) => p.test?.name !== rest).flatMap((p) => p.test?.include ?? [])
+  return projects.map((p) => p.test?.name === rest
+    ? { ...p, test: { ...p.test, exclude: [...(p.test.exclude ?? []), ...elsewhere] } }
+    : p)
+}
+
 export default defineConfig({
   resolve: { alias },
   // Build-time constants vite.config.mts bakes from a file (not from the environment), so tests see the same value.
@@ -228,7 +237,7 @@ export default defineConfig({
     hookTimeout: 0,
     // Every project extends this root: byte arrays compare as bytes, not element by element (see the file).
     setupFiles: [resolve(__dirname, 'tests/support/byte-equality.ts')],
-    projects: [
+    projects: collectRest('gugu', [
       {
         // 咕咕自身的单测。
         // 环境默认 node,不是 jsdom:实测这 463 个文件里只有 28% 碰 DOM,而 jsdom 每个文件要多付
@@ -245,10 +254,15 @@ export default defineConfig({
           // `createElement(C, props, children)` 的三参重载绕过 props 类型 ——
           // vitest 跑得过、tsgo 报 children is missing(#3201 实际踩到)。写成
           // JSX 的话这个错误根本表达不出来。当前无 .test.tsx,放宽是纯增量。
-          include: ['tests/**/*.test.{ts,tsx}'],
-          // tests/unit/scripts 归 `tooling`(见下),不进产品单测分片。
-          // tests/contract 要一份 gugu-supabase 检出(与迁移完的库),归 `supabase-contract`(见下)。
-          exclude: ['tests/integration/**/*.test.ts', 'tests/unit/scripts/**', 'tests/contract/**'],
+          // @@@collect-rest (GUYI-AI/gugu-dev#2264) — this project collects every test file wherever it lives, minus what
+          // another project includes (collectRest below adds their includes to this exclude). A test placed outside
+          // every other project's directories therefore still runs here, instead of being collected by nothing.
+          // tests/unit/scripts thus goes to `tooling`, tests/contract to `supabase-contract`, tests/integration to
+          // `gugu-integration`. A file another project includes but excludes by name stays uncollected: that is the
+          // named exclusion (session-main's local-pty.integration.test.ts).
+          include: ['**/*.test.{ts,tsx}'],
+          // Dependencies and hidden directories (nested worktrees, caches) are not this repository's tests.
+          exclude: ['**/node_modules/**', '**/.*/**'],
           env: guguTestEnv,
         },
       },
@@ -334,6 +348,7 @@ export default defineConfig({
             // ACP 适配器(dist-electron/runtime 里跑的那几个 .mjs)从前没有任何 project 收它们,
             // 于是那一层一条判据都放不下 —— 图片附件被适配器丢掉这件事因此没有闸拦住(#5269)。
             'apps/desktop/electron/runtime/**/*.test.ts',
+            'apps/desktop/electron/foundation/**/*.test.ts',
             // .tsx 同收:渲染层的 node 用例也有写 JSX 的(agent-icon.test.tsx 从前因为后缀没被任何 project 收)。
             'apps/desktop/src/session/**/*.test.{ts,tsx}',
           ],
@@ -520,6 +535,6 @@ export default defineConfig({
           },
         },
       },
-    ],
+    ]),
   },
 })

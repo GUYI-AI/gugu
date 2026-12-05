@@ -68,20 +68,20 @@ describe('machine picker projection', () => {
       pickFolder: async () => null,
     } as never);
     try {
-      expect(store.pickableMachineIds()).toEqual(['active', 'other']);
+      expect(store.pickableMachineIds('en')).toEqual(['active', 'other']);
       expect([...store.hosts.keys()]).toEqual(listed.map(device => device.id));
       expect(store.device('old')?.label).toBe('Previous install');
 
       listed = listed.filter(device => device.id !== 'old');
       listeners.forEach(listener => listener());
-      expect(store.pickableMachineIds()).toEqual(['active', 'other']);
+      expect(store.pickableMachineIds('en')).toEqual(['active', 'other']);
       expect(store.device('old')).toBeNull();
 
       listed = listed.filter(device => device.id !== 'active');
       listeners.forEach(listener => listener());
-      expect(store.pickableMachineIds()).toEqual(['other']);
+      expect(store.pickableMachineIds('en')).toEqual(['other']);
       listeners.forEach(listener => listener());
-      expect(store.pickableMachineIds()).toEqual(['other']);
+      expect(store.pickableMachineIds('en')).toEqual(['other']);
       expect(store.device('active')).toBeNull();
     } finally {
       off();

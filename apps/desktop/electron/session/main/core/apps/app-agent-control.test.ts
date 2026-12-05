@@ -680,7 +680,7 @@ describe('问题 13:扩展起的 agent 是一条独立会话(#5665),在这个扩
   });
 });
 
-describe(':all-machines:别的机器上的 agent 来自那台机器的会话列表(界面同一份)', () => {
+describe(':all-machines:别的机器上的智能体来自那台机器的会话列表(界面同一份)', () => {
   const app = { scope: 'all-machines' as const, extensionId: 'agent-notes' };
   function remote(id: string, extra: Record<string, unknown> = {}) {
     return {

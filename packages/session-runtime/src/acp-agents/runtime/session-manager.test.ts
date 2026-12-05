@@ -140,6 +140,37 @@ function startupSettingsHarness() {
   return h;
 }
 
+describe('a depth option filed outside thought_level', () => {
+  // agy 1.5 reports its thinking depth as its own option (`thinking_level`) apart from the model; a provider that does
+  // not file it under `thought_level` declares its id, and the live session treats that option as the effort axis.
+  function depthConfig(level: string): SessionConfigOption[] {
+    return [{
+      id: 'thinking_level', name: 'Thinking level', category: 'model_config', type: 'select', currentValue: level,
+      options: ['low', 'medium', 'high', 'xhigh'].map((value) => ({ value, name: value })),
+    } as unknown as SessionConfigOption];
+  }
+
+  it('shows the declared depth option as the effort levels and switches it through set_config_option', async () => {
+    const effort: LiveSettingsCapability['effort'] = {
+      channel: 'acp-config-option', ack: 'ack-read-back', busy: 'reject', reloadRequired: false, recovery: 'none',
+      configId: 'thinking_level',
+    };
+    const h = makeAcpHarness({ liveSettings: { effort } });
+    h.agent.newSession.mockResolvedValueOnce({ sessionId: 'depth-session', configOptions: depthConfig('medium') });
+    h.agent.setSessionConfigOption.mockImplementation(async ({ value }) => ({ configOptions: depthConfig(value) }));
+    const rt = new AcpRuntime(h.deps);
+
+    await rt.startSession(makeStartInput({ sessionId: 'depth' }));
+    // `ack-read-back`: `applied` with the effective level is only reported when the returned options are read as the effort axis.
+    await expect(rt.setModelOption('depth', 'effort', 'high')).resolves.toMatchObject({ success: true, data: { status: 'applied', effectiveValue: 'high' } });
+    await expect(rt.setModelOption('depth', 'effort', 'low')).resolves.toMatchObject({ success: true, data: { status: 'applied', effectiveValue: 'low' } });
+    expect(h.agent.setSessionConfigOption.mock.calls.map(([request]) => request)).toEqual([
+      { sessionId: 'depth-session', configId: 'thinking_level', value: 'high' },
+      { sessionId: 'depth-session', configId: 'thinking_level', value: 'low' },
+    ]);
+  });
+});
+
 describe('startup effort and Fast', () => {
   it('applies choices made during session creation before sending the first queued prompt', async () => {
     const h = startupSettingsHarness();
@@ -4083,6 +4114,47 @@ describe('recorded platform model on a resumed provider session (#6196)', () => 
         value: 'api-key-connection/relay-model',
       });
     }
+  });
+
+  // agy's API-key gateway shape (agy 1.5.24 measured): `session/new` lists the relay's catalog by the relay's own model
+  // ids and runs the first one. The connection's model is asserted by that id. One the relay refuses never gives way
+  // to the relay's first model: the session opens, and prompts fail with the provider's own sentence until another
+  // model is chosen — running and billing a model the user did not pick is the defect itself.
+  function gatewaySession(model: string) {
+    const h = makeAcpHarness();
+    const rt = new AcpRuntime(h.deps);
+    const input = makeStartInput({ sessionId: `gateway-${model}`, model });
+    input.runContext.customModel = { model, runtimeOption: model };
+    h.agent.newSession.mockResolvedValueOnce({ sessionId: 'gateway-session', configOptions: [{
+      id: 'model', name: 'Model', category: 'model' as const, type: 'select' as const, currentValue: 'model-alpha',
+      options: [{ value: 'model-alpha', name: 'Model Alpha (Relay)' }, { value: 'model-beta', name: 'Model Beta (Relay)' }],
+    }] });
+    return { h, rt, input };
+  }
+
+  it('a new gateway session asserts the selected relay model instead of running the relay\'s first one', async () => {
+    const { h, rt, input } = gatewaySession('model-beta');
+
+    await rt.startSession(input);
+
+    expect(h.agent.setSessionConfigOption).toHaveBeenCalledExactlyOnceWith({ sessionId: 'gateway-session', configId: 'model', value: 'model-beta' });
+  });
+
+  it('a model the relay refuses opens the session but sends nothing, and never falls back to the relay\'s first model', async () => {
+    const { h, rt, input } = gatewaySession('model-zeta');
+    h.agent.setSessionConfigOption.mockRejectedValueOnce(new Error('Model "model-zeta" is not offered by the gateway'));
+
+    const started = await rt.startSession(input);
+
+    expect(isOk(started)).toBe(true);
+    // No "switched to the engine's default" notice: nothing was switched.
+    expect(JSON.stringify(rt.getChatHistory(input.sessionId))).not.toContain('model-unavailable');
+    expect(h.agent.setSessionConfigOption).toHaveBeenCalledExactlyOnceWith({ sessionId: 'gateway-session', configId: 'model', value: 'model-zeta' });
+    await expect(rt.sendPrompt(input.sessionId, { text: 'must not reach the relay' })).resolves.toMatchObject({
+      success: false,
+      error: { type: 'invalid_state', message: expect.stringContaining('model-zeta') },
+    });
+    expect(h.agent.prompt).not.toHaveBeenCalled();
   });
 
   it('does not re-send when the resumed session already reports the recorded model', async () => {

@@ -20,7 +20,7 @@ import javax.crypto.spec.GCMParameterSpec;
 /** Owner credentials never enter an Intent, public runtime state, logs, or Android backup. */
 final class GuguAgentHostStore {
     private static final String KEY = "gugu-phone-agent-host-v1";
-    private static final String UNREADABLE = "手机宿主凭据文件损坏，请在「这台手机」中重新启动手机 Agent";
+    private static final String UNREADABLE = "手机宿主凭据文件损坏，请在「这台手机」中重新启动手机智能体";
 
     static synchronized JSObject configure(Context context, JSObject incoming) throws Exception {
         String owner = GuguAgentHostPolicy.owner(incoming.optString("ownerId"));

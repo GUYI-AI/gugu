@@ -60,11 +60,14 @@ export function createVoiceAccess(invoke: VoiceAccessInvoke, socketFactory: (url
         renew(current)
       } catch (error) {
         if (held === current) {
-          if (error instanceof VoiceAccessError && error.retryable && Date.parse(current.ticket.expires_at) > Date.now()) {
+          // An ended ticket stays ended (revoked, logged out, or past its price terms): renewing it again only repeats the error.
+          if (error instanceof VoiceAccessError && error.retryable && error.reason !== 'session_ended'
+            && Date.parse(current.ticket.expires_at) > Date.now()) {
             renew(current, Math.min(5000, Date.parse(current.ticket.expires_at) - Date.now()))
             return
           }
           // Closing causes the transcription client to reconnect with a newly issued ticket; unfinished audio remains local.
+          // If that issue fails because the account signed out, the recording ends there.
           current.socket.close(); release()
         }
       }

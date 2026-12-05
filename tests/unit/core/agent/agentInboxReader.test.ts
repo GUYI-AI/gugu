@@ -30,6 +30,7 @@ import {
   postDeliveryDisclosureRow,
   deliveryDisclosureMessage,
 } from '@gugu/core/local/agent/agentInboxReader'
+import { recordSessionContextRules } from '@gugu/core/local/agent/groupRules'
 import { resolveListenModeDefault } from '@gugu/core/cloud/listenMode'
 import { buildAgentDeliveryEnvelope, readDeliveryEnvelope } from '@gugu/core/local/agent/deliveryEnvelope'
 import { parseSystemNotice } from '@gugu/core/shared/ui/systemNotice'
@@ -1055,7 +1056,7 @@ describe('P-E4 离线追赶:未读行逐条受理,由队列 drain 合批', () =>
     cloud.join(chat, HUMAN)
     cloud.post({ chatId: chat, id: '10000000-0000-4000-8000-00000000000f', seq: 1, senderUserId: HUMAN, senderType: 'human', content: 'before' })
     // An id that is already typed cannot be encoded into an envelope: every host refuses it, on every pull.
-    cloud.post({ chatId: chat, id: 'msg:20000000-0000-4000-8000-000000000001', seq: 2, senderUserId: OTHER_AGENT, senderType: 'agent', content: 'Agent 本次回复出错，未能完成' })
+    cloud.post({ chatId: chat, id: 'msg:20000000-0000-4000-8000-000000000001', seq: 2, senderUserId: OTHER_AGENT, senderType: 'agent', content: '智能体本次回复出错，未能完成' })
     cloud.post({ chatId: chat, id: '10000000-0000-4000-8000-000000000010', seq: 3, senderUserId: HUMAN, senderType: 'human', content: 'after' })
     const disclosed: unknown[] = []
     const { deps, injections, outcomes } = makeTerminalDeps(cloud, { postDisclosure: async (row) => { disclosed.push(row) } })
@@ -2227,66 +2228,69 @@ describe('partial batch admission', () => {
   })
 })
 
-// GUYI-AI/gugu-dev#1992 the server tells an agent its group rules with a system whisper; the reader keeps it on the
-// agent's session for its next turn (`deferToAgentSession`) instead of starting one.
-describe('a group-rules notice is kept for the next turn, never a turn of its own', () => {
-  const CHAT = '00000000-0000-4000-8000-0000000000b1'
-  const SET = '10000000-0000-4000-8000-0000000000b2'
-  const CLEARED = '10000000-0000-4000-8000-0000000000b3'
-  const LATER = '10000000-0000-4000-8000-0000000000b4'
-  const notice = (id: string, seq: number, kind: 'set' | 'cleared', content: string): CloudRow => ({
-    chatId: CHAT, id, seq, senderUserId: null, senderType: 'human', content, contentType: 'system',
-    toUserIds: [AGENT], isWhisper: true, clientMessageId: `group-rules:${id}:${kind}`,
-  })
-  function seed(...rows: CloudRow[]): FakeCloud {
+describe('group rules on the next delivery (the session context said what the session knows)', () => {
+  const room = '70000000-0000-4000-8000-000000000001'
+  const msg = (seq: number) => `71000000-0000-4000-8000-${String(seq).padStart(12, '0')}`
+
+  function rig(rules: { text: string }, overrides: Partial<AgentInboxReaderDeps> = {}) {
     const cloud = new FakeCloud()
-    cloud.addChat(CHAT, 'group')
-    cloud.join(CHAT, AGENT)
-    for (const row of rows) cloud.post(row)
-    return cloud
+    cloud.addChat(room, 'group')
+    cloud.join(room, AGENT)
+    const post = (seq: number) => cloud.post({ chatId: room, id: msg(seq), seq, senderUserId: HUMAN, senderType: 'human', content: `m${seq}` })
+    const readChatFacts = vi.fn(async () => ({ kind: 'group', source_chat_id: null, group_prompt: rules.text }))
+    const d = makeDeps(cloud, { readChatFacts, postDisclosure: async () => {}, ...overrides })
+    const told = () => d.injections.map((entry) => {
+      const match = /<group_rules( removed="true")?\/?>(?:<!\[CDATA\[([\s\S]*?)\]\]><\/group_rules>)?/.exec(entry.text)
+      return match ? (match[1] ? 'removed' : match[2]) : null
+    })
+    return { ...d, post, readChatFacts, told }
   }
 
-  it('keeps the rules under the room key, reads the notice, and neither injects nor wakes', async () => {
-    const cloud = seed(notice(SET, 1, 'set', 'Only answer when named.'))
-    const kept: Array<{ id: string; key: string; text: string }> = []
-    const { deps, injections, wakes } = makeDeps(cloud, {
-      inject: async () => 'not-live' as AgentInboxInjectionVerdict,
-      deferToAgentSession: async (_agent, item) => { kept.push(item); return true },
-    })
-    await pullAgentInbox(AGENT, deps)
-    expect(kept.map(({ id, key }) => ({ id, key }))).toEqual([{ id: SET, key: `host:group-rules:${CHAT}` }])
-    expect(kept[0]!.text).toContain('<group_rules><![CDATA[Only answer when named.]]></group_rules>')
-    expect(kept[0]!.text).not.toContain('rules=')
-    expect(injections).toEqual([])
-    expect(wakes).toEqual([])
-    expect(cloud.markReadCalls.map((call) => call.messageId)).toEqual([SET])
+  it('a session with no context read on this host is told nothing here, and the rules are not even read', async () => {
+    const d = rig({ text: 'Rule A' })
+    d.post(1)
+    await pullAgentInbox(AGENT, d.deps)
+    expect({ told: d.told(), reads: d.readChatFacts.mock.calls.length }).toEqual({ told: [null], reads: 0 })
   })
 
-  it('says so when the rules are cleared', async () => {
-    const cloud = seed(notice(CLEARED, 1, 'cleared', '这里现在没有群规。'))
-    const kept: string[] = []
-    const { deps } = makeDeps(cloud, { deferToAgentSession: async (_agent, item) => { kept.push(item.text); return true } })
-    await pullAgentInbox(AGENT, deps)
-    expect(kept).toHaveLength(1)
-    expect(kept[0]).toContain('<group_rules removed="true"/>')
-    expect(kept[0]).not.toContain('这里现在没有群规')
+  it('tells changed rules once, then nothing while they stay; a cleared rule is said as removed', async () => {
+    const rules = { text: 'Rule A' }
+    const d = rig(rules)
+    recordSessionContextRules(AGENT, [[room, 'Rule A']])
+    d.post(1)
+    await pullAgentInbox(AGENT, d.deps)
+    rules.text = 'Rule B'
+    d.post(2)
+    await pullAgentInbox(AGENT, d.deps)
+    d.post(3)
+    await pullAgentInbox(AGENT, d.deps)
+    rules.text = ''
+    d.post(4)
+    await pullAgentInbox(AGENT, d.deps)
+    expect(d.told()).toEqual([null, 'Rule B', null, 'removed'])
   })
 
-  it('without a session here the notice stays unread and wakes nobody; a message after it is delivered as usual', async () => {
-    const cloud = seed(notice(SET, 1, 'set', 'Rules.'))
-    cloud.post({ chatId: CHAT, id: LATER, seq: 2, senderUserId: HUMAN, senderType: 'human', content: 'hello', toUserIds: [AGENT] })
-    const { deps, injections, wakes } = makeDeps(cloud, { deferToAgentSession: async () => false })
-    await pullAgentInbox(AGENT, deps)
-    expect(injections.map((injection) => injection.messageId)).toEqual([LATER])
-    expect(wakes).toEqual([])
-    expect(cloud.markReadCalls.map((call) => call.messageId)).toEqual([LATER])
+  it('a room new to the session since its context was read is told with its first delivery, once per batch', async () => {
+    const d = rig({ text: 'Rule A' })
+    recordSessionContextRules(AGENT, [])
+    d.post(1)
+    d.post(2)
+    await pullAgentInbox(AGENT, d.deps)
+    expect(d.told()).toEqual(['Rule A', null])
   })
 
-  it('a host that cannot keep it fails loudly instead of delivering it as a turn', async () => {
-    const cloud = seed(notice(SET, 1, 'set', 'Rules.'))
-    const { deps, injections } = makeDeps(cloud)
-    await expect(pullAgentInbox(AGENT, deps)).rejects.toThrow('cannot keep a group-rules notice')
-    expect(injections).toEqual([])
-    expect(cloud.markReadCalls).toEqual([])
+  it('a delivery the session did not take leaves the rules untold for the next one', async () => {
+    let live = false
+    const d = rig({ text: 'Rule A' }, { inject: async (input) => {
+      if (!live) return 'not-live'
+      d.injections.push({ messageId: input.sourceMessageId, text: input.text })
+      return 'accepted'
+    } })
+    recordSessionContextRules(AGENT, [])
+    d.post(1)
+    await pullAgentInbox(AGENT, d.deps)
+    live = true
+    await pullAgentInbox(AGENT, d.deps)
+    expect(d.told()).toEqual(['Rule A'])
   })
 })

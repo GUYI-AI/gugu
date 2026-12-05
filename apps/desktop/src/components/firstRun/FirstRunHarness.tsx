@@ -78,6 +78,7 @@ export function FirstRunHarness({ userId, initial, onBack, onDone }: {
       {error ? <p className="ta-onb-error" role="alert">{error}</p> : null}
       <div className="ta-onb-actions first-run-harness-actions first-run-step-actions">
         {onBack ? <Button variant="ghost" size="lg" className="rounded-full" onClick={onBack} disabled={saving} data-testid="first-run-harness-back">{t('firstRun.back')}</Button> : null}
+        <Button variant="ghost" size="lg" className="rounded-full" onClick={() => onDone([])} disabled={saving} data-testid="first-run-harness-skip">{t('firstRun.skip')}</Button>
         <Button variant="primary" size="lg" className="rounded-full" disabled={!canContinue} onClick={() => void proceed()} data-testid="first-run-harness-continue">
           {saving ? t('firstRun.saving') : t('firstRun.continue')}
         </Button>

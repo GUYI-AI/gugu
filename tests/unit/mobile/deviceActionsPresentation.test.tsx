@@ -53,7 +53,7 @@ it('renames another machine (desktop or server alike) from its page header throu
 it('does not expose another phone as an assistant action list even when it reports grants', async () => {
   await h.render(<DeviceActionsPage device={device(true, true)} isThisDevice={false} />)
   expect(h.container.querySelector('[data-testid="settings-device-action-other-calendar"]')).toBeNull()
-  expect(h.container.textContent).toContain('这台手机上的 Agent')
+  expect(h.container.textContent).toContain('这台手机上的智能体')
   expect(h.container.textContent).not.toContain('可用')
 })
 
@@ -196,7 +196,7 @@ it('separates missing grants from unavailable or system-blocked capabilities in 
  expect(group('available').textContent).not.toContain('暂不可用')
  expect(group('unsupported').textContent).toContain('日历')
  expect(group('system-blocked').textContent).toContain('通讯录')
- expect(h.container.textContent).not.toContain('任务 Agent')
+ expect(h.container.textContent).not.toContain('任务智能体')
 })
 
 it('keeps an online machine online when the selected version is offline', async () => {

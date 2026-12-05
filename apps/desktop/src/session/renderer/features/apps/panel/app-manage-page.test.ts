@@ -119,7 +119,7 @@ describe('App 设置页', () => {
     });
   });
 
-  it('the tools heading waits for the tools: never 「给 agent 的工具」 first and then 「工具（N）」', async () => {
+  it('the tools heading waits for the tools: never 「给智能体的工具」 first and then 「工具（N）」', async () => {
     let answer!: (reply: unknown) => void;
     const agentTools = vi.fn(() => new Promise((resolve) => { answer = resolve; }));
     await render({ api: { ...api, agentTools } }, async (document) => {

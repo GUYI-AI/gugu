@@ -112,6 +112,10 @@ const control = vi.hoisted(() => ({
   closeHold: null as Promise<void> | null,
   progressListeners: new Set<(data: { providerId: string; closed: number; total: number }) => void>(),
   usageByConnection: {} as Record<string, { windowMinutes: number; usedPercent: number; group?: string; resetsAt?: number }[]>,
+  /** A whole usage answer for one connection: a reading, a failed read, or one that never settles. */
+  usageAnswerByConnection: {} as Record<string, 'pending' | 'fail' | 'fail-once' | 'error-once' | Record<string, unknown>>,
+  /** How many times each connection's usage was read. */
+  usageReads: {} as Record<string, number>,
   connectionsError: false,
   keyed: false,
   /** 这几家各有各的连接(缺席的家共用 `connections`,与之前一样)。 */
@@ -274,6 +278,12 @@ vi.mock('@renderer/lib/agent-config/runtime-client', () => ({
     },
     readSubscriptionUsage: async ({ connectionId, force }: { connectionId?: string; force?: boolean }) => {
       if (force && connectionId) control.forcedUsage.push(connectionId);
+      const answer = connectionId ? control.usageAnswerByConnection[connectionId] : undefined;
+      const reads = connectionId ? control.usageReads[connectionId] = (control.usageReads[connectionId] ?? 0) + 1 : 0;
+      if (answer === 'pending') return new Promise(() => {});
+      if (answer === 'fail' || answer === 'fail-once' && reads === 1) return { success: false, error: { type: 'invalid-state', message: 'Usage service offline' } };
+      if (answer === 'error-once' && reads === 1) return { success: true, data: { kind: 'unavailable', reason: 'error', message: 'No quota windows', readAt: Date.now() } };
+      if (answer && typeof answer === 'object') return { success: true, data: answer };
       return {
       success: true,
       data: {
@@ -330,6 +340,8 @@ beforeEach(() => {
   control.closeHold = null;
   control.progressListeners.clear();
   control.usageByConnection = {};
+  control.usageAnswerByConnection = {};
+  control.usageReads = {};
   control.connectionsError = false;
   control.signInFixture = false;
   control.nextAttempt = 0;
@@ -472,6 +484,76 @@ function enableAuthorizationFixture() {
   control.connectionsByProvider.codex = [{ id: 'existing-codex', kind: 'account', name: 'Codex 1', current: true }];
 }
 
+/** The person picks an account's row: that is the sign-in, and only it asks the host for a link. */
+async function signInWith(account: 'codex' | 'claude' | 'antigravity') {
+  await userEvent.click(page.getByTestId(`subscription-plan-${account}`));
+  await expect.element(page.getByTestId(`subscription-plan-${account}`)).not.toBeInTheDocument();
+}
+
+it('asks for no authorization until a row is picked, and Back returns to the rows', async () => {
+  enableAuthorizationFixture();
+  root.render(<ModelsFixture />);
+  await userEvent.click(page.getByTestId('coding-plan-add'));
+  await expect.element(page.getByRole('dialog', { name: 'Sign in', exact: true })).toBeVisible();
+  await untilStable('the dialog settles without signing in', () => JSON.stringify([control.created, control.starts.length]));
+  expect(control.created).toBeNull();
+  expect(control.starts).toEqual([]);
+  expect(page.getByTestId('subscription-authorization-url').query()).toBeNull();
+  await signInWith('claude');
+  await expect.element(page.getByTestId('subscription-authorization-url')).toHaveTextContent('https://claude.ai/oauth/authorize?fixture=review');
+  expect(control.created).toMatchObject({ providerId: 'claude', kind: 'account' });
+  expect(control.starts).toHaveLength(1);
+  // Step two names the account where the rows were; Back ends this attempt and returns to the rows, asking for nothing.
+  await expect.element(page.getByTestId('subscription-plan-account')).toHaveTextContent('Claude subscription');
+  await userEvent.click(page.getByTestId('subscription-plan-back'));
+  await expect.element(page.getByTestId('subscription-plan-claude')).toBeVisible();
+  await until('the attempt ended', () => control.endedAttempts.includes('attempt-1'));
+  expect(page.getByTestId('subscription-authorization-url').query()).toBeNull();
+  expect(control.starts).toHaveLength(1);
+});
+
+// Design review (登录三家直选): the sign-in dialog's three rows over the Models page, and the 「+」 dialog offering the
+// four Coding Plans beside the API providers. Light and dark captures go to design review.
+it.each(['light', 'dark'] as const)('signs in by account rows and adds Coding Plans from 「+」 (%s)', async theme => {
+  enableAuthorizationFixture();
+  await setLocalePreference('zh-CN');
+  await page.viewport(1280, 900);
+  document.documentElement.dataset.theme = theme;
+  host.style.cssText = 'width:1100px;min-height:100vh;padding:32px 24px;background:var(--sidebar)';
+  try {
+    root.render(<div className="gg-pane gg-settings-detail"><div className="gg-settings-page gg-model-page"><ModelsFixture /></div></div>);
+    const section = () => host.querySelector('[data-testid="settings-coding-plans"]');
+    await until('the account section renders', () => !!section());
+    expect(page.getByTestId('coding-plan-add').element().textContent).toBe('登录账号');
+    expect(section()!.textContent).toContain('登录你的 ChatGPT、Claude 或 Gemini 账号。');
+    // The ChatGPT group heading carries OpenAI's mark, the same one as the sign-in row.
+    const heading = section()!.querySelector<HTMLElement>('[data-coding-provider="chatgpt-subscription"] .gg-coding-provider-title')!;
+    expect(heading.querySelector('.gg-account-mark [data-provider-id="openai"]')).not.toBeNull();
+    await page.screenshot({ element: heading, path: `../../../../../../../test-results/login-three-chatgpt-heading-${theme}.png` });
+    await userEvent.click(page.getByTestId('coding-plan-add'));
+    await expect.element(page.getByRole('dialog', { name: '登录', exact: true })).toBeVisible();
+    await expect.element(page.getByTestId('subscription-plan-antigravity')).toBeVisible();
+    await new Promise(resolve => setTimeout(resolve, 400)); // the dialog's entry animation
+    await page.screenshot({ path: `../../../../../../../test-results/login-three-rows-${theme}.png` });
+    await userEvent.click(page.getByRole('button', { name: '取消', exact: true }));
+    await expect.element(page.getByTestId('custom-model-dialog')).not.toBeInTheDocument();
+
+    await userEvent.click(page.getByTestId('custom-model-add'));
+    await userEvent.click(page.getByTestId('custom-model-provider'));
+    for (const id of ['zhipu-coding', 'kimi-coding', 'ark-coding', 'zai-coding']) {
+      await until(`${id} is offered`, () => !!document.querySelector(`[role="option"] [data-provider-id="${id}"]`));
+    }
+    // Google Gemini carries Gemini's mark like every other provider row.
+    const gemini = document.querySelector<HTMLElement>('[role="option"] [data-provider-id="gemini"]')?.closest<HTMLElement>('[role="option"]');
+    expect(gemini?.textContent).toContain('Google Gemini');
+    document.querySelector('[role="option"] [data-provider-id="zhipu-coding"]')!.scrollIntoView({ block: 'center' });
+    await new Promise(resolve => setTimeout(resolve, 400));
+    await page.screenshot({ path: `../../../../../../../test-results/login-three-coding-plans-${theme}.png` });
+  } finally {
+    delete document.documentElement.dataset.theme;
+  }
+});
+
 function finishFixtureAuthorization() {
   const last = control.starts.at(-1)!;
   control.drafts.get(last.connectionId)!.authenticated = true;
@@ -483,9 +565,11 @@ it('adds Claude in the same dialog, verifies the code and renames the saved acco
   await setLocalePreference('zh-CN');
   root.render(<StrictMode><ModelsFixture /></StrictMode>);
   await userEvent.click(page.getByTestId('coding-plan-add'));
+  await signInWith('claude');
   const link = page.getByTestId('subscription-authorization-url');
   await expect.element(link).toHaveTextContent('https://claude.ai/oauth/authorize?fixture=review');
-  expect(document.querySelectorAll('[role="dialog"]')).toHaveLength(1);
+  // Sign-in stays in the same dialog.
+  await until('one dialog is open', () => document.querySelectorAll('[role="dialog"]').length === 1);
   expect(control.starts).toHaveLength(1);
   expect(control.externalOpens).toEqual([]);
   expect(host.querySelector('[data-subscription-model^="claude:"]')).toBeNull();
@@ -495,10 +579,13 @@ it('adds Claude in the same dialog, verifies the code and renames the saved acco
   expect(control.externalOpens).toEqual(control.clipboard);
   const input = page.getByTestId('agent-sign-in-code-input');
   await userEvent.fill(input, 'fixture-code');
+  // A code entered waits on the person's Continue: a still check, not a spinner.
+  await expect.element(page.getByTestId('subscription-code-filled')).toBeVisible();
+  await expect.element(page.getByTestId('subscription-plan-continue')).toBeEnabled();
   await userEvent.keyboard('{Enter}');
   expect(control.inputs).toEqual(['fixture-code\r']);
   finishFixtureAuthorization();
-  await expect.element(page.getByRole('dialog', { name: '添加套餐' })).not.toBeInTheDocument();
+  await expect.element(page.getByTestId('custom-model-dialog')).not.toBeInTheDocument();
   await userEvent.click(page.getByRole('button', { name: '重命名 Claude 2' }));
   await userEvent.fill(page.getByRole('textbox', { name: '重命名' }), 'Claude 工作');
   await userEvent.keyboard('{Enter}');
@@ -511,20 +598,17 @@ it('switches Codex from device to local browser and cancels each previous attemp
   enableAuthorizationFixture();
   root.render(<ModelsFixture />);
   await userEvent.click(page.getByTestId('coding-plan-add'));
-  await expect.element(page.getByTestId('subscription-authorization-url')).toBeVisible();
-  await userEvent.click(page.getByTestId('custom-model-provider'));
-  await userEvent.click(page.getByRole('option', { name: 'ChatGPT subscription' }));
+  await signInWith('codex');
   await expect.element(page.getByTestId('agent-sign-in-user-code')).toHaveTextContent('TEST-1234');
   await expect.element(page.getByText('Waiting for device sign-in')).toBeVisible();
-  expect(control.endedAttempts).toEqual(['attempt-1']);
-  expect(control.removed).toEqual(['attempt-1']);
+  expect(control.endedAttempts).toEqual([]);
   await userEvent.click(page.getByTestId('subscription-copy-device-code'));
   expect(control.clipboard).toEqual(['TEST-1234']);
-  expect(control.starts.at(-1)).toMatchObject({ providerId: 'codex', methodId: 'codex-login', connectionId: 'attempt-2', headless: true, manualBrowser: true });
+  expect(control.starts.at(-1)).toMatchObject({ providerId: 'codex', methodId: 'codex-login', connectionId: 'attempt-1', headless: true, manualBrowser: true });
   await userEvent.click(page.getByRole('radio', { name: 'Browser (local callback)' }));
   await expect.element(page.getByTestId('subscription-authorization-url')).toHaveTextContent('https://auth.openai.com/oauth/authorize?fixture=review');
-  expect(control.endedAttempts).toEqual(['attempt-1', 'attempt-2']);
-  expect(control.starts.at(-1)).toMatchObject({ providerId: 'codex', connectionId: 'attempt-3', manualBrowser: true });
+  expect(control.endedAttempts).toEqual(['attempt-1']);
+  expect(control.starts.at(-1)).toMatchObject({ providerId: 'codex', connectionId: 'attempt-2', manualBrowser: true });
   expect(control.starts.at(-1)?.headless).toBeUndefined();
   expect(control.externalOpens).toEqual([]);
   expect(page.getByTestId('agent-sign-in-user-code').query()).toBeNull();
@@ -532,9 +616,9 @@ it('switches Codex from device to local browser and cancels each previous attemp
   await expect.element(page.getByTestId('agent-sign-in-code-input')).not.toBeInTheDocument();
   await expect.element(page.getByRole('button', { name: 'Did the page show a code? Enter it here.' })).not.toBeInTheDocument();
   finishFixtureAuthorization();
-  await expect.element(page.getByRole('dialog', { name: 'Add plan' })).not.toBeInTheDocument();
+  await expect.element(page.getByTestId('custom-model-dialog')).not.toBeInTheDocument();
   await expect.element(page.getByRole('button', { name: 'Rename Codex 2' })).toBeVisible();
-  expect(control.connectionsByProvider.codex.map(({ id }) => id)).toEqual(['existing-codex', 'attempt-3']);
+  expect(control.connectionsByProvider.codex.map(({ id }) => id)).toEqual(['existing-codex', 'attempt-2']);
 });
 
 it('cancels a draft after closing while the host is still creating it', async () => {
@@ -543,9 +627,10 @@ it('cancels a draft after closing while the host is still creating it', async ()
   control.createHold = creation.promise;
   root.render(<ModelsFixture />);
   await userEvent.click(page.getByTestId('coding-plan-add'));
+  await signInWith('claude');
   await until('the create request reaches the host', () => !!control.created);
   await userEvent.keyboard('{Escape}');
-  await expect.element(page.getByRole('dialog', { name: 'Add plan' })).not.toBeInTheDocument();
+  await expect.element(page.getByTestId('custom-model-dialog')).not.toBeInTheDocument();
   creation.resolve();
   await until('the late draft was removed', () => control.removed.includes('attempt-1'));
   expect(control.starts).toEqual([]);
@@ -556,22 +641,21 @@ it('cancels and retries in place without listing an unfinished Antigravity conne
   enableAuthorizationFixture();
   root.render(<ModelsFixture />);
   await userEvent.click(page.getByTestId('coding-plan-add'));
-  await expect.element(page.getByTestId('subscription-authorization-url')).toBeVisible();
-  await userEvent.click(page.getByTestId('custom-model-provider'));
-  await userEvent.click(page.getByRole('option', { name: 'Antigravity' }));
+  await signInWith('antigravity');
   await expect.element(page.getByTestId('subscription-authorization-url')).toHaveTextContent('https://accounts.google.com/o/oauth2/v2/auth?fixture=review');
   expect(control.starts.at(-1)?.program).toBe('antigravity-cli');
   await userEvent.click(page.getByRole('button', { name: 'Did the page show a code? Enter it here.' }));
   await expect.element(page.getByTestId('agent-sign-in-code-input')).toBeVisible();
-  const dialog = page.getByRole('dialog', { name: 'Add plan' });
-  await userEvent.click(dialog.getByRole('button', { name: 'Cancel sign-in' }));
+  // Step two is titled for the account being signed in to.
+  const dialog = page.getByRole('dialog', { name: 'Sign in to Antigravity' });
+  await userEvent.click(dialog.getByRole('button', { name: 'Cancel', exact: true }));
   await expect.element(dialog.getByRole('alert')).toBeVisible();
   await expect.element(dialog.getByText('Unfinished sign-ins are not saved.')).toBeVisible();
-  await until('the unfinished connection was removed', () => control.removed.includes('attempt-2'));
+  await until('the unfinished connection was removed', () => control.removed.includes('attempt-1'));
   expect(control.connectionsByProvider.antigravity).toEqual([]);
   await userEvent.click(dialog.getByRole('button', { name: 'Try again' }));
   await expect.element(page.getByTestId('subscription-authorization-url')).toBeVisible();
-  expect(control.starts.at(-1)?.connectionId).toBe('attempt-3');
+  expect(control.starts.at(-1)?.connectionId).toBe('attempt-2');
 });
 
 it('shows both saved Codex subscriptions while the native CLI plan is still loading', async () => {
@@ -657,6 +741,122 @@ it('keeps Antigravity compact and shows all quota groups and windows on hover', 
   expect(popup.textContent).toContain('Gemini Models');
   expect(popup.textContent).toContain('Claude and GPT models');
   expect(thrown).toEqual([]);
+});
+
+// Antigravity reports its plan (from the agy ACP handshake) and no usage: agy's only usage read, print mode, refuses
+// accounts Google rules ineligible by region. Light and dark captures go to design review.
+it.each(['light', 'dark'] as const)('shows the Antigravity plan with 「不支持查询余量」 in the quota column (%s)', async (theme) => {
+  await setLocalePreference('zh-CN');
+  await page.viewport(1280, 600);
+  document.documentElement.dataset.theme = theme;
+  control.antigravity = true;
+  control.connectionsByProvider.antigravity = [{ id: 'google-a', kind: 'account', name: 'Antigravity 1', current: true }];
+  control.usageAnswerByConnection = { 'google-a': { kind: 'unavailable', reason: 'not-reported', readAt: Date.now() } };
+  host.style.cssText = 'width:1100px;background:var(--sidebar)';
+  try {
+    root.render(<>
+      <p>组件测试夹具，非真实订阅账号</p>
+      <div className="gg-pane gg-settings-detail"><div className="gg-settings-page gg-model-page"><ModelsFixture /></div></div>
+    </>);
+    const row = () => host.querySelector<HTMLElement>('[data-subscription-model="antigravity:google-a"]');
+    await until('the Antigravity row says its quota is not reported', () => !!row()?.querySelector('[data-testid="model-quota-unavailable"]'));
+    expect(row()!.querySelector('[data-testid="model-quota-unavailable"]')!.textContent).toBe('不支持查询余量');
+    expect(row()!.querySelector('[role="meter"]')).toBeNull();
+    // The group is titled with the product the sign-in row names (Gemini), not the agent behind it; the account keeps its own name.
+    const group = host.querySelector<HTMLElement>('[data-coding-provider="antigravity-subscription"]')!;
+    expect(group.textContent).toContain('Gemini');
+    expect(group.textContent!.replace('Antigravity 1', '')).not.toContain('Antigravity');
+    await page.screenshot({ element: group, path: `../../../../../../../test-results/gemini-group-${theme}.png` });
+    await page.screenshot({ element: row()!, path: `../../../../../../../test-results/antigravity-plan-row-${theme}.png` });
+    // The plan is the heading of the row's detail card.
+    await userEvent.hover(row()!);
+    await until('the detail card names the plan', () => document.querySelector('.gg-model-quota-popup .gg-model-quota-heading')?.textContent?.includes('Google AI Pro') === true);
+    const popup = document.querySelector<HTMLElement>('.gg-model-quota-popup')!;
+    expect(popup.querySelector('[role="meter"]')).toBeNull();
+    await until('the detail card settles', () => popup.getAnimations().every(animation => animation.playState === 'finished'));
+    await page.screenshot({ path: `../../../../../../../test-results/antigravity-plan-card-${theme}.png` });
+  } finally {
+    delete document.documentElement.dataset.theme;
+  }
+});
+
+// The quota column never goes blank: reading, could not read, and a plan that reports no usage each say so; one row has
+// bars for comparison. Light and dark captures go to design review.
+it.each(['light', 'dark'] as const)('says reading, could not read, or no usage on the plan, instead of a blank quota (%s)', async (theme) => {
+  await setLocalePreference('zh-CN');
+  await page.viewport(1280, 1000);
+  document.documentElement.dataset.theme = theme;
+  control.codex = true;
+  control.connectionsByProvider.codex = [
+    { id: 'quota-loading', kind: 'account', name: '读取中的号', current: false },
+    { id: 'quota-bars', kind: 'account', name: '有额度的号', current: true },
+  ];
+  control.connectionsByProvider.claude = [
+    { id: 'quota-failed', kind: 'account', name: '读不到的号', current: true },
+    { id: 'quota-not-reported', kind: 'account', name: '没有额度接口的号', current: false },
+  ];
+  control.usageByConnection = { 'quota-bars': [{ windowMinutes: 300, usedPercent: 30 }, { windowMinutes: 10_080, usedPercent: 72 }] };
+  control.usageAnswerByConnection = {
+    'quota-loading': 'pending',
+    'quota-failed': 'fail',
+    'quota-not-reported': { kind: 'unavailable', reason: 'not-reported', readAt: Date.now() },
+  };
+  host.style.cssText = 'width:1100px;background:var(--sidebar)';
+  try {
+    root.render(<>
+      <p>组件测试夹具，非真实订阅账号</p>
+      <div className="gg-pane gg-settings-detail"><div className="gg-settings-page gg-model-page"><ModelsFixture /></div></div>
+    </>);
+    const row = (id: string) => host.querySelector<HTMLElement>(`[data-subscription-model$=":${id}"]`);
+    await until('every row shows its quota state', () =>
+      !!row('quota-bars')?.querySelector('[role="meter"]')
+      && !!row('quota-loading')?.querySelector('[data-testid="model-quota-loading"]')
+      && !!row('quota-failed')?.querySelector('[data-testid="model-quota-failed"]')
+      && !!row('quota-not-reported')?.querySelector('[data-testid="model-quota-unavailable"]'));
+    // Reading: the usage page's skeleton, one per window, each where the bar that replaces it starts and ends.
+    const bones = [...row('quota-loading')!.querySelectorAll<HTMLElement>('.gg-usage-skeleton')];
+    const bars = [...row('quota-bars')!.querySelectorAll<HTMLElement>('.gg-model-quota-window')];
+    expect(bones).toHaveLength(2);
+    expect(bones.map(bone => Math.round(bone.getBoundingClientRect().left - row('quota-loading')!.getBoundingClientRect().left)))
+      .toEqual(bars.map(bar => Math.round(bar.getBoundingClientRect().left - row('quota-bars')!.getBoundingClientRect().left)));
+    expect(bones.map(bone => Math.round(bone.getBoundingClientRect().width))).toEqual(bars.map(bar => Math.round(bar.getBoundingClientRect().width)));
+    expect(row('quota-loading')!.querySelector('[role="meter"]')).toBeNull();
+    // Could not read: said only after one more read, in the same muted line as 「不支持查询余量」, never the host's own words.
+    const failed = row('quota-failed')!.querySelector<HTMLElement>('[data-testid="model-quota-failed"]')!;
+    expect(control.usageReads['quota-failed']).toBe(2);
+    expect(failed.textContent).toBe('读取失败');
+    expect(failed.className).toBe(row('quota-not-reported')!.querySelector('[data-testid="model-quota-unavailable"]')!.className);
+    expect(failed.getAttribute('role')).toBeNull();
+    expect(row('quota-failed')!.textContent).not.toContain('Usage service offline');
+    expect(row('quota-failed')!.textContent).not.toContain('0%');
+    expect(row('quota-not-reported')!.querySelector('[data-testid="model-quota-unavailable"]')!.textContent).toBe('不支持查询余量');
+    await new Promise(resolve => setTimeout(resolve, 400)); // the skeleton fades in after 150 ms (@@@placeholder-reveal)
+    await page.screenshot({ element: host, path: `../../../../../../../test-results/quota-row-states-${theme}.png` });
+  } finally {
+    delete document.documentElement.dataset.theme;
+  }
+});
+
+// A read that fails once and then answers is retried silently: the row goes from the skeleton to bars, never through 「读取失败」.
+// The host answering "could not read" (no windows, reason `error`) is that same failed read.
+it.each(['fail-once', 'error-once'] as const)('retries a failed usage read once before saying it, and a read that then answers shows its bars (%s)', async (first) => {
+  await setLocalePreference('zh-CN');
+  control.codex = true;
+  control.connectionsByProvider.codex = [{ id: 'quota-blink', kind: 'account', name: '闪断的号', current: true }];
+  control.usageByConnection = { 'quota-blink': [{ windowMinutes: 300, usedPercent: 30 }, { windowMinutes: 10_080, usedPercent: 72 }] };
+  control.usageAnswerByConnection = { 'quota-blink': first };
+  const seen = new Set<string>();
+  const observer = new MutationObserver(() => { if (host.querySelector('[data-testid="model-quota-failed"]')) seen.add('failed'); });
+  observer.observe(host, { subtree: true, childList: true, characterData: true });
+  try {
+    root.render(<div className="gg-pane gg-settings-detail"><div className="gg-settings-page gg-model-page"><ModelsFixture /></div></div>);
+    const row = () => host.querySelector<HTMLElement>('[data-subscription-model$=":quota-blink"]');
+    await until('the bars after the second read', () => row()?.querySelectorAll('[role="meter"]').length === 2);
+    expect(control.usageReads['quota-blink']).toBe(2);
+    expect(seen.has('failed')).toBe(false);
+  } finally {
+    observer.disconnect();
+  }
 });
 
 // Check both the narrower and wider Coding Plan cards.

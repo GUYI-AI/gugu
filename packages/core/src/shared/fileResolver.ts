@@ -25,6 +25,10 @@ export function fileRefKey(ref: FileRef): string {
 export type FileMetadata = { status: 'ready'; revision: FileRevision } | { status: 'gone' | 'missing' | 'failed'; sha256: string | null }
   | { status: 'expired'; sha256: string | null; preview?: FilePreview }
   | { status: 'pending'; sha256: null; width?: number; height?: number }
+
+/** The revision a file's metadata names, when it is ready. */
+export const revisionSha = (metadata: FileMetadata | null | undefined): string | null => metadata?.status === 'ready' ? metadata.revision.sha256 : null
+
 /** The authenticated server explicitly identified a physically missing object. */
 export class MissingFileObjectError extends Error {
   constructor() { super('missing') }

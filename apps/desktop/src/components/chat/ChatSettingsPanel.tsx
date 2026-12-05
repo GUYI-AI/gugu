@@ -20,6 +20,9 @@ import { SettingsPageHead } from './groupSettingsUi'
 import { settingsDangerRowStyle } from './groupSettingsStyles'
 import { useCloseTopic } from './useCloseTopic'
 import { ChatDetailsQuickActions } from './ChatDetailsQuickActions'
+import { AgentDmWebhookPages } from './AgentDmWebhookPages'
+import { DmWebhookEntry } from './DmWebhookEntry'
+import { ownAgentPeer } from './dmWebhookPeer'
 import { DetailsGroupTitle, DetailsPage } from '../details/DetailsParts'
 import { TopicDetailsMain } from './TopicDetailsMain'
 import { COLOR_MUTED } from './chatPresentation'
@@ -34,6 +37,15 @@ export function ChatSettingsPanel({ mobile = false, visible = true, ...body }: C
   const { activeChat, onClose } = body
   useGroupDetailsEntryHintCompletion(visible && activeChat.kind === 'group')
   const { t } = useTranslation('messaging')
+  // A private chat with one's own agent takes webhooks as a group does; its list opens in place of these details.
+  const [webhooksFor, setWebhooksFor] = useState<string | null>(null)
+  const ownAgent = ownAgentPeer(activeChat, body.memberProfiles, body.currentUserId)
+  if (ownAgent && webhooksFor === activeChat.id) return (
+    <DetailsPage testId="chat-settings-panel">
+      <AgentDmWebhookPages key={activeChat.id} chatId={activeChat.id} agentName={ownAgent.displayName} onBack={() => setWebhooksFor(null)} />
+    </DetailsPage>
+  )
+  const webhookEntry = ownAgent && <DmWebhookEntry chatId={activeChat.id} onOpen={() => setWebhooksFor(activeChat.id)} />
   // A topic is a main conversation of its own: its info page is its members (from its source line's roster).
   if (activeChat.kind === 'topic' && activeChat.source_chat_id) {
     const sourceChatId = activeChat.source_chat_id
@@ -48,12 +60,14 @@ export function ChatSettingsPanel({ mobile = false, visible = true, ...body }: C
     <DetailsPage testId="chat-settings-panel">
       <ChatDetailsQuickActions chatId={activeChat.id} isGroup={false} />
       <ChatRightPanelBody {...body} details />
+      {webhookEntry}
     </DetailsPage>
   )
   return (
     <div data-testid="chat-settings-panel" className="flex min-h-0 flex-1 flex-col overflow-y-auto">
       {activeChat.kind === 'group' || !mobile ? null : <SettingsPageHead title={t('chatArea.settings.conversation')} onClose={onClose} mobile />}
       <ChatRightPanelBody {...body} />
+      {webhookEntry}
     </div>
   )
 }

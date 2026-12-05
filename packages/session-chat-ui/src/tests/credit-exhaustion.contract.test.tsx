@@ -51,7 +51,7 @@ it.each([true, false])('renders the shared Pi reader outcome without exposing ra
 it('does not invent a recharge button when the host did not connect that action', async () => {
   await renderAndMeasureUnit(turnOutcomeUnitDef, item, makeContractCtx({ width: 360 }), host => {
     expect(host.querySelector('a, button')).toBeNull();
-    expect(host.textContent).toBe('You have run out of credits. Top up to continue.');
+    expect(host.textContent?.replace(/\s+/g, ' ').trim()).toBe('You have run out of credits. Top up to continue.');
     return {};
   });
 });

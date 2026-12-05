@@ -9,7 +9,7 @@ import type { LocalDeviceIdResolver } from '@gugu/core/cloud/deviceRuntime'
 //
 // ⚠️ 这不是把桌面版 main.ts 那 10 处触发点全搬来 —— 那些还带着 MCP 注入、投递登记、平台令牌,属于
 // 「会话能收 IM 消息」那一层。本模块只管「会话有身份」:开账号、绑会话、进它出生的群、开私聊。
-import type { BirthGroup } from '../../src/session/shared/core/sessions/create-session'
+import type { BirthExpert, BirthGroup } from '../../src/session/shared/core/sessions/create-session'
 import type {
   SessionShellAgentAddress,
   SessionShellAgentAddressInput,
@@ -66,6 +66,10 @@ interface SessionpageIdentityHostDeps {
   resolveDeviceId: LocalDeviceIdResolver
   /** The chat a conversation's agent was born in (SessionpageProvisionDeps `birthGroupOf`). */
   birthGroupOf?: (sessionId: string) => Promise<BirthGroup | null>
+  /** The expert a conversation's agent was created carrying (SessionpageProvisionDeps `birthExpertOf`). */
+  birthExpertOf?: (sessionId: string) => Promise<BirthExpert | null>
+  /** The folder its private chat gets when it was born outside a chat (`sessionPrivateFolder`); null: none. */
+  privateFolderOf: (sessionId: string) => Promise<string | null>
   sessionFacts: (target: SessionShellAgentAddressInput, options?: { includeArchived?: boolean }) => Promise<SessionpageSessionFacts | null>
   /** 这台机器侧栏上的会话(名册 session_peers 拿它对标题;名字表是那份名册的投影)。 */
   listSessionFacts: () => Promise<readonly LocalSessionFacts[]>
@@ -222,6 +226,19 @@ async function publishPendingSessionNames(deps: SessionpageIdentityHostDeps, env
   for (const agent of pending) await publishSessionName(deps, env, agent.gugu_user_id)
 }
 
+/** Where an Agent born outside a chat keeps its folder: its directory on this device; null when it lives in a chat. */
+export async function privateFolderPlace(
+  privateFolderOf: (sessionId: string) => Promise<string | null>,
+  resolveDeviceId: () => Promise<string | null>,
+  sessionId: string,
+): Promise<{ deviceId: string; path: string } | null> {
+  const path = await privateFolderOf(sessionId)
+  if (!path) return null
+  const deviceId = await resolveDeviceId()
+  if (!deviceId) throw new Error(`Agent folder for ${sessionId}: this device is not registered yet`)
+  return { deviceId, path }
+}
+
 async function resolveSessionAddress(
   deps: SessionpageIdentityHostDeps,
   env: NodeJS.ProcessEnv,
@@ -246,7 +263,8 @@ async function resolveSessionAddress(
   if (!chatId) {
     const auth = await deps.getAuth()
     if (!auth) throw new Error('Session-page agent address: owner not authenticated')
-    chatId = await openOwnerDirectChatForAgent(provisioned.guguAgentUserId, auth.accessToken, env)
+    chatId = await openOwnerDirectChatForAgent(provisioned.guguAgentUserId, auth.accessToken, env,
+      await privateFolderPlace(deps.privateFolderOf, deps.resolveDeviceId, info.sessionId))
   }
   return { chatId, agentUserId: provisioned.guguAgentUserId }
 }
@@ -264,6 +282,7 @@ export function createSessionpageIdentityHost(deps: SessionpageIdentityHostDeps)
     getAuth: deps.getAuth,
     resolveDeviceId: deps.resolveDeviceId,
     ...(deps.birthGroupOf ? { birthGroupOf: deps.birthGroupOf } : {}),
+    ...(deps.birthExpertOf ? { birthExpertOf: deps.birthExpertOf } : {}),
     // #5331 铸身份 + 名字去重 + 进群一次往返。
     provisionOneTrip: (input) => provisionSessionpageAgentOneTrip({ ...input, fetchImpl: egress.fetch }),
     // #4277 老名册行没记 owner 时问云端一次:identity.users 的 owner_user_id 是既有事实,RLS 下 owner

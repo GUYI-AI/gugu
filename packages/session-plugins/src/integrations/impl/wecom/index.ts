@@ -47,7 +47,7 @@ const plugin = defineIntegrationPlugin(
           prerequisite: {
             text: {
               en: 'Scan with the WeCom app. WeCom creates a smart bot for you, and agents act as that bot.',
-              'zh-CN': '用企业微信扫码。企业微信会为你创建一个智能机器人，agent 以它的身份操作。',
+              'zh-CN': '用企业微信扫码。企业微信会为你创建一个智能机器人，智能体以它的身份操作。',
             },
           },
         },

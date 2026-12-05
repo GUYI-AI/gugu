@@ -11,7 +11,7 @@ vi.mock('./app-view-store', () => ({ appViewStore: store }));
 vi.mock('./app-tab-toolbar', () => ({ AppTabToolbar: () => null }));
 vi.mock('@/lib/sessionConversation', () => ({
   useSessionConversation: (id: string | null) => id ? 'private-chat' : null,
-  useSessionBirthChat: (id: string | null) => id ? 'birth-group' : null,
+  useAgentFolderChat: (id: string | null) => id ? 'birth-group' : null,
 }));
 
 const { AppSharedSlot } = await import('./app-shared-slot');

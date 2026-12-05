@@ -119,8 +119,9 @@ describe('扩展指南与源码对得上 (#6614)', () => {
     process.stdout.write(`[guide-topic-bytes] ${JSON.stringify(sizes)}\n`)
     expect(oversized(APP_GUIDE_TOPICS)).toEqual([])
     expect(GUIDE_TOPICS.map(({ topic }) => topic)).toEqual(expect.arrayContaining(APP_GUIDE_TOPICS.map(({ topic }) => topic)))
-    // The six served guides and nothing else (MCP surface review 11-16): visuals and widgets went into the prompt and widget_send.
-    expect(GUIDE_TOPICS.map(({ topic }) => topic)).toEqual(['apps', 'apps-files', 'apps-page', 'apps-ui', 'apps-programs', 'apps-fork'])
+    // The six App guides and the expert manager's, nothing else (MCP surface review 11-16): visuals and widgets went into
+    // the prompt and widget_send.
+    expect(GUIDE_TOPICS.map(({ topic }) => topic)).toEqual(['apps', 'apps-files', 'apps-page', 'apps-ui', 'apps-programs', 'apps-fork', 'expert-manager'])
     expect(oversized(GUIDE_TOPICS)).toEqual([])
     // 阳控:一篇超上限的必须被点名。
     expect(oversized([{ topic: 'fat', text: 'x'.repeat(GUIDE_TOPIC_BYTE_BUDGET + 1) }]))
