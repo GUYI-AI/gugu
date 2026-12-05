@@ -27,7 +27,6 @@
 .ia-completion-sheet { display: flex; flex-direction: column; gap: 12px; }
 .ia-error { flex: 0 0 auto; margin: 0; padding: 8px 12px; color: var(--danger-fg); white-space: pre-wrap; overflow-wrap: anywhere; }
 .ia-hint { flex: 0 0 auto; color: var(--muted-fg); font-size: var(--font-caption); text-align: center; margin: 0; padding: 0 12px 8px; }
-.ia-shortcut { display: inline-block; margin-inline: 4px; }
 .ia-text-editor { position: absolute; left: var(--ia-text-x); top: var(--ia-text-y); width: var(--ia-text-width); font-size: var(--ia-text-size); z-index: var(--z-raised); }
 .ia-text-editor [data-slot="field-control"] { font-size: inherit; line-height: 1.3; resize: none; background: var(--card); }
 .ia-loading { align-items: center; justify-content: center; gap: 16px; animation: ia-loading-due 0s 300ms backwards; }
@@ -35,6 +34,20 @@
 @keyframes ia-loading-due { from { visibility: hidden; } }
 .ia-sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .ia-editor[aria-busy="true"] .ia-workspace,.ia-editor[aria-busy="true"] .ia-toolbar { pointer-events: none; }
+/* @@@one-row - desktop: one row the height of the viewer's bar it replaces, so the picture stays where the viewer drew it and
+   nothing covers it; in a window of its own it clears the Mac's traffic lights and drags the window (imagePreview.css).
+   Controls are 32 squares 40 apart (36 in a narrow window); icons, colour and bar surface are the viewer bar's. */
+.ia-divider { display: none; }
+.ia-editor:not([data-mobile]) .ia-header { --ia-gap: 8px; box-sizing: border-box; min-height: var(--gg-image-viewer-bar-height, 41px); flex-wrap: wrap; gap: var(--ia-gap); padding: 2px 6px; background: var(--page); }
+.ia-editor:not([data-mobile]) .ia-toolbar,.ia-editor:not([data-mobile]) :is(.ia-tools,.ia-style-tools,.ia-colors,.ia-widths) { gap: var(--ia-gap); }
+.ia-editor:not([data-mobile]) .ia-toolbar { min-width: 0; margin: 0; padding: 0; background: none; box-shadow: none; border-radius: 0; }
+.ia-editor:not([data-mobile]) .ia-header :is(.gg-ghost, .ia-widths > button):not(:disabled) { color: var(--fg); }
+[data-theme='dark'] .ia-editor:not([data-mobile]) .ia-header .gg-ghost:disabled { opacity: .5; }
+.ia-editor:not([data-mobile]) .ia-header .gg-icon-btn > svg { width: var(--icon-lg); height: var(--icon-lg); }
+.ia-editor:not([data-mobile]) .ia-widths > button { width: var(--control-h-md); min-width: 0; height: var(--control-h-md); padding: 0; }
+.ia-editor:not([data-mobile]) .ia-divider { display: block; width: 1px; height: 18px; background: var(--border); }
+.ia-header-end { margin-inline-start: auto; }
+@media (max-width: 900px) { .ia-editor:not([data-mobile]) .ia-header { --ia-gap: 4px; } }
 .ia-editor[data-mobile] .ia-header { padding: calc(env(safe-area-inset-top) + 8px) 12px 8px; }
 .ia-editor[data-mobile] .ia-toolbar { flex-direction: column; flex: 0 0 auto; gap: 4px; box-shadow: none; border-radius: 0; background: var(--bg); margin: 0; padding: 4px 8px 8px; }
 .ia-editor[data-mobile] .ia-tools { gap: 0; }
