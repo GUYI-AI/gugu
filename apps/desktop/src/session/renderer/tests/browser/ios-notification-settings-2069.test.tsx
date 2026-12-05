@@ -10,7 +10,6 @@ import '@/i18n/registerMainCatalog'
 import '@/i18n/registerSettingsCatalog'
 import '@/styles/tokens.css'
 import { ThemeProvider } from '@/store/theme'
-import type { AppPlatform } from '@/platform/types'
 
 const native = vi.hoisted(() => ({
   check: vi.fn(), open: vi.fn(), request: vi.fn(), calendarSettings: false,
