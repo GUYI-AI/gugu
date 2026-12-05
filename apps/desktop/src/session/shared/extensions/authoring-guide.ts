@@ -180,10 +180,7 @@ Handing something to someone (\`apiVersion\` 15):
   \`{ agent }\` (sent as if typed into its box), \`{ new: true }\`
   (\`spawn\`: \`session_spawn\`'s words; answers \`{ to: { agent } }\`). \`draft: true\`: only into \`{ chat }\`'s / \`{ agent }\`'s
   composer (or \`refs\`' chat; \`images: [blob]\` a chat's) — they send it, or not.
-- \`delivery\` / \`key\`: leave them out. Almost no App needs them, and a guess at what they mean
-  goes wrong. \`delivery: 'queue'\` holds the message until the agent's turn ends (a terminal agent refuses it);
-  \`'defer'\` keeps it, without waking the agent, until it next works; \`key\` (only with a \`delivery\`) replaces your own
-  message with that key still held. Not a de-duplication: keep what you already sent in your own data.
+- \`delivery\` / \`key\`: leave them out unless you need exactly what they do; almost no App does. \`key\` is no de-duplication.
 - No \`to\` (a click or key): gugu's sheet shows the text (theirs to edit), the pills and whom — the chat's agents and people,
   their own agents, a new agent (\`offer\`: \`chat\` \`agent-in-chat\` \`person-in-chat\` \`my-agent\` \`new-agent\`); their press is the
   consent, no capability. Never a picker of your own.
