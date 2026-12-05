@@ -109,6 +109,9 @@ div.gg-settings-row {
   gap: 2px;
   min-width: 0;
 }
+/* A row with no control (a full-width button, a note): the body also takes the control's column and the gap before it,
+   so it lines up with the rows around it instead of stopping a gap short. */
+.gg-settings-row:not(:has(> .gg-settings-row-control)) > .gg-settings-row-body { grid-column-end: -1; }
 .gg-settings-row-title {
   display: flex;
   align-items: center;
