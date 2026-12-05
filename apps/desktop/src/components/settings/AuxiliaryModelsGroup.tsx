@@ -17,7 +17,7 @@ import { useSessionMessages } from '@renderer/localization/use-session-messages'
 import { SettingsGroup, SettingsNote, SettingsRow } from './SettingsPrimitives';
 import { SettingsChoice } from './SettingsChoice';
 import { useMobileShell } from '@/hooks/useMobileShell';
-import { InfoTooltip } from '@renderer/lib/ui/info-tooltip';
+import { SettingsInfoTitle } from './SettingsInfoTitle';
 import { useDevicePreferences, writeDevicePreferences } from '@/lib/devicePreferences';
 import { chooseVoiceModel, voiceModels } from '@/lib/voice/voice-models';
 
@@ -43,7 +43,7 @@ function VoiceInputModelRow() {
   if (list.state === 'value' && list.value.models.length === 0) return null;
   const label = translate('customModels.voiceInput');
   return <SettingsRow data-testid="settings-voice-input-model"
-    title={<span className="inline-flex items-center gap-1">{label}<InfoTooltip label={label} content={translate('customModels.voiceInputHint')} /></span>}
+    title={<SettingsInfoTitle label={label} hint={translate('customModels.voiceInputHint')} />}
     control={<SettingValue reading={list} placeholder="h-8 w-[200px]">
       {(value) => {
         const { models } = value;
@@ -106,7 +106,7 @@ function AvailableAuxiliaryModelsGroup() {
   return <SettingsGroup className="gg-auxiliary-models" data-testid="settings-auxiliary-models"
     title={translate('customModels.auxiliaryTitle')} note={translate('customModels.auxiliaryDescription')}>
     <SessionTitleModelRow auxiliary />
-    <SettingsRow data-settings-anchor="review-model" title={translate('customModels.reviewerModel')} description={translate('customModels.reviewerHint')}
+    <SettingsRow data-settings-anchor="review-model" title={<SettingsInfoTitle label={translate('customModels.reviewerModel')} hint={translate('customModels.reviewerHint')} />}
       control={<SettingValue reading={reviewer.settings} placeholder="h-8 w-[200px]">
       {() => {
         if (options === null) return <Unknown className="h-8 w-[200px]" />;
