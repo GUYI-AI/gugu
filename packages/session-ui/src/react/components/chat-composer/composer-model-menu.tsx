@@ -456,8 +456,14 @@ function ModelSearchField({ value, onChange, label }: { value: string; onChange:
   return (
     <InputGroup.Root variant="embedded">
       <InputGroup.Addon align="inline-start"><Search /></InputGroup.Addon>
-      <InputGroup.Input type="search" value={value} aria-label={label} placeholder={label}
-        data-testid="composer-model-search" onChange={event => onChange(event.currentTarget.value)}
+      <InputGroup.Input value={value} aria-label={label} placeholder={label} data-testid="composer-model-search"
+        onChange={event => {
+          // The panel opens upward from the trigger: keep its opened height so the field does not slide down as
+          // rows filter out.
+          const panel = event.currentTarget.closest<HTMLElement>('[data-slot="combobox-content"]');
+          if (panel && !panel.style.minHeight) panel.style.minHeight = `${panel.offsetHeight}px`;
+          onChange(event.currentTarget.value);
+        }}
         onKeyDown={event => {
           const first = modelOptions(event.currentTarget.closest<HTMLElement>('[data-slot="combobox-content"]'))[0];
           if (event.key !== 'ArrowDown' || event.nativeEvent.isComposing || !first) return;
