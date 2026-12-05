@@ -428,6 +428,45 @@ export async function linkAgentHomeCredentials(home: ResolvedAgentHome): Promise
   }
 }
 
+/** The person's file that names their signed-in account (`AgentConfigRoot.signInPointer`); null when they have none. */
+async function readSignInPointerSource(home: ResolvedAgentHome): Promise<Record<string, unknown> | null> {
+  const pointer = home.signInPointer;
+  if (!pointer) return null;
+  const bytes = await disk.readFile(join(home.userConfigRoot, localPath(pointer.path))).catch((error: unknown) => {
+    if (missing(error)) return null;
+    throw error;
+  });
+  return bytes ? parseDocument(bytes, pointer.path) : null;
+}
+
+/** True when the person's file holds the token itself, so their sign-in cannot be referenced without copying it. */
+export async function signInStoredInPointerFile(home: ResolvedAgentHome): Promise<boolean> {
+  const source = await readSignInPointerSource(home);
+  return !!source && !!home.signInPointer && Object.hasOwn(source, home.signInPointer.storedWith);
+}
+
+/**
+ * Before a start: copy the account pointer keys from the person's file into Gugu's, and nothing else of it. Their
+ * token stays in its shared store. A file that holds the token itself is never read further (see the import's notice).
+ */
+export async function applySignInPointer(home: ResolvedAgentHome): Promise<void> {
+  const pointer = home.signInPointer;
+  const source = await readSignInPointerSource(home);
+  if (!pointer || !source || Object.hasOwn(source, pointer.storedWith)) return;
+  const target = join(home.configRoot, localPath(pointer.path));
+  const existing = await disk.readFile(target).then((bytes) => parseDocument(bytes, pointer.path), (error: unknown) => {
+    if (missing(error)) return {};
+    throw error;
+  });
+  const next: Record<string, unknown> = { ...existing };
+  for (const key of pointer.keys) {
+    if (Object.hasOwn(source, key)) next[key] = source[key];
+    else delete next[key];
+  }
+  await disk.mkdir(dirname(target), { recursive: true, mode: 0o700 });
+  await disk.writeFile(target, `${JSON.stringify(next, null, 2)}\n`, { mode: 0o600 });
+}
+
 export async function readAgentHomeMarker(home: ResolvedAgentHome, filename = AGENT_HOME_MARKER): Promise<AgentHomeMarker | null> {
   try {
     const markerPath = join(home.shadowHome, filename);

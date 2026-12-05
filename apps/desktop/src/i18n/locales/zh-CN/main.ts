@@ -199,6 +199,8 @@ export default {
     "models": "模型"
   },
   "signIn": "登录（留在你的终端里，咕咕直接用那一份）",
+  "signInInFile": "你的 {{name}} 登录以明文存在它自己的配置文件里（这台电脑上没有可用的钥匙串）。咕咕不复制它：请在咕咕里登录 {{name}}。",
+  "sharedSignIn": "登录与你本机的 {{name}} 共用：在任何一边登录或退出，两边都会跟着变。",
   "issue": {
     "historyLimit": "超出最近 4 GiB 会话范围，原件仍在原处",
     "groupHistoryLimitSummary_other": "{{count}} 条较早会话未迁移，原件仍在原处",

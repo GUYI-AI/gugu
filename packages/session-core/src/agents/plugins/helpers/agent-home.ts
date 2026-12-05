@@ -124,6 +124,8 @@ export function resolveAgentHome(input: {
     }) })),
     credentialPaths: spec.credentialPaths.map((entry) => entry.path),
     credentialLinks: (spec.credentialLinks ?? []).map((entry) => entry.path),
+    ...(spec.sharedSignIn ? { sharedSignIn: true } : {}),
+    ...(spec.signInPointer ? { signInPointer: { path: spec.signInPointer.path, keys: spec.signInPointer.keys, storedWith: spec.signInPointer.storedWith } } : {}),
     historySession: spec.historySession,
     upgradeHistory: spec.carryExclusions.filter((entry) => entry.upgradeHistory).map((entry) => entry.path),
     legacyCleanup: spec.legacyCleanup,

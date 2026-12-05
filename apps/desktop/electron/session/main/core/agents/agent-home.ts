@@ -1,8 +1,10 @@
 import { homedir } from 'node:os';
 import {
   applyAgentFirstRunState,
+  applySignInPointer,
   createLocalPluginFs,
   ensureAgentHome,
+  readAgentHomeMarker,
   resolveAgentHome,
 } from '@gugu/session-core/agents/plugins/helpers';
 import { getPlugin } from '@main/core/agents/plugin-registry';
@@ -72,6 +74,8 @@ export async function prepareAgentFirstRunState(
   if (home.firstRunState && home.firstRunState.length > 0) {
     await applyAgentFirstRunState(home, createLocalPluginFs(home.configRoot), workspacePath);
   }
+  // The person may have switched accounts in their own terminal since the last start.
+  if (home.signInPointer && (await readAgentHomeMarker(home))?.upgradeSignIn === 'reference') await applySignInPointer(home);
   return home.configRoot;
 }
 

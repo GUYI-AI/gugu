@@ -4,7 +4,7 @@ import { dirname, join } from 'node:path';
 import { afterEach, expect, it, vi } from 'vitest';
 import { promises as fs } from 'node:fs';
 import { ensureAgentHome, resolveAgentHome } from './agent-home';
-import { AGENT_HOME_MARKER, copyAgentHomeHistory, diffAgentHome, importAgentHome, linkAgentHomeCredentials, readAgentHomeMarker, reimportAgentHome, scanAgentHome } from './agent-home-import';
+import { AGENT_HOME_MARKER, copyAgentHomeHistory, diffAgentHome, applySignInPointer, importAgentHome, linkAgentHomeCredentials, readAgentHomeMarker, signInStoredInPointerFile, reimportAgentHome, scanAgentHome } from './agent-home-import';
 import type { AgentConfigRoot } from '../capabilities/session-bundle';
 
 const roots: string[] = [];
@@ -546,4 +546,24 @@ it('references a declared sign-in by linking it, and never replaces a sign-in ma
   await writeFile(join(other.configRoot, 'auth.json'), '{"signed in":"inside Gugu"}');
   await expect(linkAgentHomeCredentials({ ...other, credentialLinks: ['auth.json'] })).rejects.toThrow(/own auth\.json/);
   expect(await readFile(join(other.configRoot, 'auth.json'), 'utf8')).toBe('{"signed in":"inside Gugu"}');
+});
+
+it('carries only the account pointer of a keychain sign-in, and nothing of a sign-in stored in the file', async () => {
+  const { home, source } = await fixture();
+  const pointed = { ...home, signInPointer: { path: 'config.json', keys: ['loggedInUsers', 'lastLoggedInUser'], storedWith: 'authTokens' } };
+  await source('config.json', '// managed automatically\n{"loggedInUsers":[{"login":"me"}],"lastLoggedInUser":{"login":"me"},"trustedFolders":["/mine"]}');
+  await mkdir(home.configRoot, { recursive: true });
+  await writeFile(join(home.configRoot, 'config.json'), '{"trustedFolders":["/gugu"],"loggedInUsers":[{"login":"old"}]}');
+  expect(await signInStoredInPointerFile(pointed)).toBe(false);
+  await applySignInPointer(pointed);
+  expect(JSON.parse(await readFile(join(home.configRoot, 'config.json'), 'utf8'))).toEqual({
+    trustedFolders: ['/gugu'], loggedInUsers: [{ login: 'me' }], lastLoggedInUser: { login: 'me' },
+  });
+
+  const { home: plain, source: plainSource } = await fixture();
+  const stored = { ...plain, signInPointer: pointed.signInPointer };
+  await plainSource('config.json', '{"authTokens":{"https://github.com:me":{"token":"never-read-further"}},"loggedInUsers":[{"login":"me"}]}');
+  expect(await signInStoredInPointerFile(stored)).toBe(true);
+  await applySignInPointer(stored);
+  await expect(readFile(join(plain.configRoot, 'config.json'))).rejects.toMatchObject({ code: 'ENOENT' });
 });

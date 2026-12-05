@@ -37,6 +37,19 @@ export interface AgentConfigRoot {
    */
   credentialLinks?: readonly { path: string; evidence: string }[];
   /**
+   * The harness keeps its sign-in outside this root, in a store its own installation also uses (a keychain item, a
+   * data directory). Moving the root cannot separate them: the import says the sign-in is shared and offers no
+   * Sign-in choice. `evidence` names the store.
+   */
+  sharedSignIn?: { evidence: string };
+  /**
+   * Sign-in by reference for a harness that keeps its token in a shared store (a keychain item) but records which
+   * account is signed in inside its root: when the person brings their sign-in, these top-level keys of `path` are
+   * copied from their root before every start, and nothing else of that file. When their file holds `storedWith`
+   * (the token itself, where no keychain was available) there is nothing to reference: the import says so.
+   */
+  signInPointer?: { path: string; keys: readonly string[]; storedWith: string; evidence: string };
+  /**
    * 把这家的配置根挪走的环境变量名(如 `KIMI_CODE_HOME` / `CODEX_HOME` / `CLAUDE_CONFIG_DIR`)。
    *
    * ⚠️ 它必须同时在透传白名单里(这一家的 `shellEnv.passThrough`),否则咕咕算出来的路径**递不到**子进程 ——

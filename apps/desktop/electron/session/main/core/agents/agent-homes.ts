@@ -6,7 +6,7 @@ import { eq } from 'drizzle-orm';
 import { pluginRegistry } from '@gugu/session-plugins/agents';
 import type { AgentHomeGroupId } from '@gugu/session-core/agents/plugins';
 import {
-  AGENT_HISTORY_LIMIT, AgentHomeMigrationFailure, AgentHomeSpaceError, planAgentHomeHistory, readAgentHomePending, checkAgentHomeImportSpace, diffAgentHome, importAgentHome, linkAgentHomeCredentials, readAgentHomeMarker, reimportAgentHome, resolveAgentHome,
+  AGENT_HISTORY_LIMIT, AgentHomeMigrationFailure, AgentHomeSpaceError, planAgentHomeHistory, readAgentHomePending, checkAgentHomeImportSpace, diffAgentHome, importAgentHome, linkAgentHomeCredentials, signInStoredInPointerFile, readAgentHomeMarker, reimportAgentHome, resolveAgentHome,
   scanAgentHome, updateAgentHomeSource, type AgentHomeImportIssue,
 } from '@gugu/session-core/agents/plugins/helpers';
 import type { AgentHomeScan } from '@gugu/session-core/workspace-server/agent-config';
@@ -194,7 +194,7 @@ async function hasFirstInstallSource(home: AgentHome): Promise<boolean> {
  */
 const HOST_SIGN_IN_REFERENCE: ReadonlySet<string> = new Set(['codex', 'claude']);
 const offersSignInReference = (home: AgentHome, providerId: string) =>
-  HOST_SIGN_IN_REFERENCE.has(providerId) || !!home.credentialLinks?.length;
+  HOST_SIGN_IN_REFERENCE.has(providerId) || !!home.credentialLinks?.length || !!home.signInPointer;
 
 async function scanResolvedAgentHome(home: AgentHome, providerId: string, name: string, upgradedOnly: boolean): Promise<AgentHomeScan | undefined> {
   // Reads observe migration state without starting or waiting for the copy/index job.
@@ -243,6 +243,8 @@ async function scanImportedAgentHome(home: AgentHome, providerId: string, name: 
     providerId, name, userRoot: home.userConfigRoot, sourceReadable,
     importedAt: scan.marker?.importedAt ?? null, needsImport: !scan.marker,
     ...(offersSignInReference(home, providerId) ? { signInReference: scan.marker?.upgradeSignIn === 'reference' } : {}),
+    ...(home.sharedSignIn ? { sharedSignIn: true as const } : {}),
+    ...(await signInStoredInPointerFile(home) ? { signInInFile: true as const } : {}),
     sourceUpdated: scan.sourceUpdated,
     migration,
     ...(nativeHistory ? { nativeHistory } : {}),
