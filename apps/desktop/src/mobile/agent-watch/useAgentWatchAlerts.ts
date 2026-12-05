@@ -4,6 +4,7 @@ import { useEffect, useRef, type RefObject } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { Device } from '@gugu/core/shared/types/chat'
 import { platform } from '@/platform'
+import { changeSystemPermission } from '@/lib/systemPermissions'
 import { useAuth } from '@/store/auth'
 import { claimBackgroundWatch } from '../backgroundWatchClaims'
 import { agentStatusText } from '@/lib/agentStatusText'
@@ -176,8 +177,9 @@ export function requestAlertPermissionOnce(): void {
     // 系统已经不肯弹的（blocked）就不问了，去「我的 → 权限」开（product spec）。
     if (nativeAlertPermissionAsked) return
     nativeAlertPermissionAsked = true
+    // 失败原因由 changeSystemPermission 记进日志(iOS 上原生 owner 没就绪时请求会被拒)。
     void platform.checkSystemPermission('notifications')
-      .then((state) => (state === 'prompt' ? platform.requestSystemPermission('notifications') : state))
+      .then((state) => (state === 'prompt' ? changeSystemPermission('notifications', state) : undefined))
       .catch(() => undefined)
     return
   }

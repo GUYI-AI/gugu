@@ -64,11 +64,18 @@ export function systemPermissionAction(state: SystemPermissionState): 'request' 
 
 /** One action for the permissions page and the phone installation guide; false means no settings destination. */
 export async function changeSystemPermission(permission: SystemPermission, state: SystemPermissionState): Promise<boolean> {
-  if (systemPermissionAction(state) === 'request') {
-    await platform.requestSystemPermission(permission)
-    return true
+  const action = systemPermissionAction(state)
+  try {
+    if (action === 'request') {
+      await platform.requestSystemPermission(permission)
+      return true
+    }
+    return await platform.openSystemPermissionSettings(permission)
+  } catch (error) {
+    // 调用方只给用户指路;原因只进日志。
+    permissionLog.error({ permission, action, error: String(error) }, 'system permission action failed')
+    throw error
   }
-  return platform.openSystemPermissionSettings(permission)
 }
 
 type SystemPermissionStates = Partial<Record<SystemPermission, SystemPermissionState>>
