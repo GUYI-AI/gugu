@@ -8,13 +8,12 @@ import { nativePromptOriginal } from './native-prompt-receipts';
  * the host's original, by its receipt. null = no record to read, or some prompt cannot be told.
  */
 export async function recordedDeliveryIds(sessionId: string): Promise<string[] | null> {
-  const { recordTurns } = await import('@main/core/session-timeline/service');
-  const turns = await recordTurns(sessionId);
-  if (turns === 'no-record') return null;
+  const { readTurnPages } = await import('@main/core/session-timeline/service');
   const ids = new Set<string>();
   const original = (text: string) => nativePromptOriginal(sessionId, text);
-  for (const turn of turns) if (!noteDeliveries(turn, ids, original)) return null;
-  return [...ids];
+  let told = true;
+  const read = await readTurnPages(sessionId, (turns) => (told = turns.every((turn) => noteDeliveries(turn, ids, original))), { record: true });
+  return read === 'no-record' || !told ? null : [...ids];
 }
 
 /** Add a turn's delivery ids to `into`; false = some prompt of it cannot be told. */

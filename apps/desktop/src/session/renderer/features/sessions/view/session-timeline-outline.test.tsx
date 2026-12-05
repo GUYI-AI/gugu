@@ -7,7 +7,9 @@ import type { SessionOutline, SessionOutlineTurn } from '@shared/core/sessions/s
 
 const mocks = vi.hoisted(() => ({ getOutline: vi.fn(), turns: [] as TranscriptTurn[] }));
 vi.mock('@renderer/lib/ipc', () => ({ rpc: { sessions: { getOutline: mocks.getOutline } } }));
-vi.mock('../../../../../../electron/session/main/core/session-timeline/service', () => ({ historyTurns: async () => mocks.turns }));
+vi.mock('../../../../../../electron/session/main/core/session-timeline/service', () => ({
+  readTurnPages: async (_id: string, visit: (turns: unknown[]) => boolean | void) => { visit(mocks.turns); },
+}));
 const { resetOutlines, useOutline } = await import('./session-timeline-outline');
 const host = await import('../../../../../../electron/session/main/core/sessions/session-outline');
 

@@ -218,7 +218,7 @@ describe('documentation/mobile filtering with immutable Mac calls', () => {
     const share = action.runs.steps[0]
     expect(share.if).toBe("runner.environment == 'self-hosted'")
     // The share is the running jobs on the machine at start, counted from their worker processes, never a fixed number.
-    expect(share.run).toContain("pgrep -f 'Runner.Worker'")
+    expect(share.run).toContain("pgrep -af 'Runner.Worker'")
     expect(share.run).toContain('slots=$(( (2 * busy + 2) / 3 ))')
     expect(share.run).toContain('GUGU_CI_SLOT_COUNT=$slots')
     for (const [file, job] of [['ci-mac-unit.yml', 'unit'], ['ci-mac-session.yml', 'session']] as const) {

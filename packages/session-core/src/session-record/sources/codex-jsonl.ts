@@ -82,16 +82,12 @@ export function createCodexJsonlSource(locator: SessionRecordLocator, options?: 
     ...(nativeChild ? {} : { awaitsRecord: true as const }),
     prefixes: (path) => rolloutPrefixes(locator, path),
     initial: () => initialOrdinals(),
-    // `calls`, `children`, `turns`, `completed` and `held` are replaced, never changed in place: a snapshot need not copy them.
-    snapshot: (ordinals) => ({ ...ordinals }),
-    childIds: (ordinals) => Object.keys(ordinals.children),
     node: codexRecordNode,
     decode: (record, ordinals) => decodeCodexLine(record, ordinals, locator, nativeChild, lineage),
   });
   return withSubagentSources(
     root,
-    // A child's pictures are in its own file: a place kept for them would point into the root record.
-    (id) => createCodexJsonlSource({ ...locator, recordPath: undefined, providerSessionId: id }, options && { ...options, fill: undefined }, true, lineage),
+    (id) => createCodexJsonlSource({ ...locator, recordPath: undefined, providerSessionId: id }, options, true, lineage),
     () => createCodexJsonlSource(locator, options, nativeChild, ancestors),
     options,
   );
