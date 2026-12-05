@@ -4,6 +4,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { act, createElement, useLayoutEffect } from 'react'
 import { chat, deferred, message, createReactHarness, renderWithAppProviders, WAIT } from '../../../support/testHarness'
+import { awaitFact } from '../../../support/awaitFact'
 import type { MessageItem } from '@gugu/core/shared/types/chat'
 import type { ChatContextValue } from '../../../../apps/desktop/src/store/chatContext'
 const msgA1: MessageItem = message({ id: 'msgA1', chat_id: 'chatA', sender_user_id: 'a1', content: 'hello from A' })
@@ -463,9 +464,13 @@ describe('打开会话的第一帧', () => {
           await arrive(message({ id: `send-${seq}`, chat_id: 'chatA', seq, sender_user_id: 'a1', content: 'incoming' }))
         }
       })
-      // The last arrivals land a moment after they are delivered: leave the tail only once the window holds it.
-      await vi.waitFor(() => expect(scopedLines.get('chatA')!.messageWindow.messages.map((row) => row.seq))
-        .toEqual(Array.from({ length: 40 }, (_, index) => index + 82)), WAIT)
+      // The last arrivals land a moment after they are delivered: leave the tail only once the window holds it. A fact,
+      // not a clock (vitest.config.ts @@@no-case-budget): how long the write queue takes is the machine's load.
+      const tail = Array.from({ length: 40 }, (_, index) => index + 82)
+      await awaitFact('the window holds the tail', () => {
+        const seqs = scopedLines.get('chatA')!.messageWindow.messages.map((row) => row.seq)
+        return seqs.join() === tail.join() || undefined
+      })
       await act(async () => { scopedLines.get('chatA')!.setFollowingTail(false) })
       const before = scopedLines.get('chatA')!.messageWindow
       // A window that followed the tail stays at the reset size; it is full at 40.
