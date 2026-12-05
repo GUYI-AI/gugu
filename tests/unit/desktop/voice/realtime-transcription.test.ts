@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { RealtimeTranscription, type VoiceSocket } from '../../../../apps/desktop/src/lib/voice/realtime-transcription'
-import { transcriptionLanguage, type TranscriptionLanguage } from '../../../../apps/desktop/src/lib/voice/voice-language'
+import { transcriptConverter, transcriptionLanguage, transcriptScript, type TranscriptionLanguage } from '../../../../apps/desktop/src/lib/voice/voice-language'
+import { VOICE_INPUT_LANGUAGES, type VoiceInputLanguage } from '../../../../apps/desktop/shared/device-preferences'
 
 class Socket implements VoiceSocket {
   readyState = 0
@@ -41,18 +42,28 @@ function say(f: { client: RealtimeTranscription }, value = 0x22) { f.client.audi
 const appended = (socket: Socket) => Buffer.concat(socket.sent.filter(e => e.type === 'input_audio_buffer.append').map(e => Buffer.from(e.audio as string, 'base64')))
 afterEach(() => vi.useRealTimers())
 describe('Voice input language', () => {
-  it('names the chosen language in session.update and leaves it out only for automatic detection', async () => {
-    const sent = async (language: TranscriptionLanguage) => {
-      const f = fixture(language); await f.client.start(); const s = f.sockets[0]; s.onopen?.(); await settle()
+  it('sends a language only when the user picked one, and never a prompt', async () => {
+    const sent = async (choice: VoiceInputLanguage) => {
+      const f = fixture(transcriptionLanguage(choice)); await f.client.start(); const s = f.sockets[0]; s.onopen?.(); await settle()
       return ((s.sent[0].session as { audio: { input: { transcription: Record<string, unknown> } } }).audio.input.transcription)
     }
-    expect(await sent(transcriptionLanguage('ja', 'zh-CN'))).toEqual({ model: 'gpt-4o-transcribe', language: 'ja' })
-    expect(await sent(transcriptionLanguage('zh-TW', 'en-US'))).toEqual({ model: 'gpt-4o-transcribe', language: 'zh', prompt: '以下是繁體中文。' })
-    expect(await sent(transcriptionLanguage('auto', 'zh-CN'))).toEqual({ model: 'gpt-4o-transcribe' })
+    const expected: Record<VoiceInputLanguage, Record<string, unknown>> = {
+      follow: { model: 'gpt-4o-transcribe' },
+      auto: { model: 'gpt-4o-transcribe' },
+      'zh-CN': { model: 'gpt-4o-transcribe', language: 'zh' },
+      'zh-TW': { model: 'gpt-4o-transcribe', language: 'zh' },
+      en: { model: 'gpt-4o-transcribe', language: 'en' },
+      ja: { model: 'gpt-4o-transcribe', language: 'ja' },
+    }
+    for (const choice of VOICE_INPUT_LANGUAGES) expect(await sent(choice), choice).toEqual(expected[choice])
   })
-  it('follows the interface language by default', () => {
-    expect(transcriptionLanguage('follow', 'zh-CN')).toEqual({ language: 'zh', prompt: '以下是简体中文。' })
-    expect(transcriptionLanguage('follow', 'en-US')).toEqual({ language: 'en' })
+  it('converts transcripts to the picked script, or the interface script by default', async () => {
+    const convert = async (choice: VoiceInputLanguage, locale: 'zh-CN' | 'en-US') => (await transcriptConverter(transcriptScript(choice, locale)))('這是測試，这是测试')
+    expect(await convert('follow', 'zh-CN')).toBe('这是测试，这是测试')
+    expect(await convert('zh-CN', 'en-US')).toBe('这是测试，这是测试')
+    expect(await convert('zh-TW', 'zh-CN')).toBe('這是測試，這是測試')
+    expect(await convert('follow', 'en-US')).toBe('這是測試，这是测试')
+    expect(await convert('auto', 'zh-CN')).toBe('這是測試，这是测试')
   })
 })
 describe('Realtime dictation', () => {

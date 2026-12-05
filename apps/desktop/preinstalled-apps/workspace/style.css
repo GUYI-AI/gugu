@@ -244,6 +244,13 @@ img.details-picture { object-fit: contain; }
 .conflict { display: flex; flex-direction: column; gap: var(--em-spacing-sm); padding-block: var(--em-spacing-sm); border-bottom: 1px solid var(--em-border); }
 .conflict:last-child { border-bottom: 0; }
 .conflict-actions { display: flex; flex-wrap: wrap; gap: var(--em-spacing-sm); }
+/* 「文件夹规则」: the rules as text, in the code face; a long line wraps, as the hint and a refusal do. */
+.rules-box { width: min(640px, calc(100vw - 32px)); }
+/* Not `.status`: that class is the open file's line, which the list page does not draw. */
+.rules-hint { margin: 0; font-size: var(--em-font-caption); line-height: var(--em-lh-caption); color: var(--em-foreground-muted); }
+.rules-hint, .rules-error { white-space: pre-wrap; overflow-wrap: anywhere; }
+.rules-text { min-height: 220px; resize: vertical; padding: var(--em-spacing-sm); border: 1px solid var(--em-border); border-radius: var(--em-radius-control); background: var(--em-background); color: var(--em-foreground); font: var(--em-font-caption)/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; tab-size: 2; white-space: pre-wrap; overflow-wrap: anywhere; overflow: auto; }
+.rules-text[readonly] { color: var(--em-foreground-muted); }
 
 /* The host names a handed file; a standalone page keeps its own heading. */
 .doc { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
@@ -276,6 +283,8 @@ body.picks-in-preview .sel-bar, body[data-kind='json'] .sel-bar { display: none;
 .banner { flex: none; margin: 0; border-radius: 0; }
 .banner[data-tone='error'] { color: var(--em-foreground-destructive); }
 .banner[data-tone='info'] { color: var(--em-foreground-muted); }
+/* What a banner offers to do about what it says (a refusal's rules): a link in the banner's own line. */
+.banner-action { min-height: 0; padding: 0; border: 0; background: none; color: var(--em-foreground); font: inherit; text-decoration: underline; cursor: pointer; }
 .doc-info { flex: none; min-width: 0; display: flex; flex-wrap: nowrap; align-items: center; gap: var(--em-spacing-xs) var(--em-spacing-md); padding: var(--em-spacing-xs) var(--em-spacing-md); font-size: var(--em-font-caption); line-height: var(--em-lh-caption); color: var(--em-foreground-muted); }
 .doc-info > .file-activity { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sources { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 2px; }

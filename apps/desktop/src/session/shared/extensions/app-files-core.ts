@@ -27,6 +27,7 @@ import {
   type ChatListOptions,
   type AppFileChunk,
   type AppFileEntry,
+  type AppFolderRules,
   type AppFileRef,
   type AppFileSearch,
   type AppFileOpened,
@@ -634,6 +635,12 @@ const FOLDER_CODES: Readonly<Record<string, AppFileError['code']>> = {
   workspace_not_member: 'denied',
   workspace_item_not_found: 'not-found',
   workspace_version_conflict: 'content-changed',
+  // Folder rules (gugu-supabase 20261205010000): a write a rule refuses, and the refusals of saving rules.
+  workspace_rule_denied: 'denied',
+  workspace_rule_folder_too_large: 'invalid',
+  workspace_rules_syntax: 'invalid',
+  workspace_rules_not_yours: 'denied',
+  workspace_rules_conflict: 'content-changed',
   // How long a cloud copy is kept (gugu-supabase #68 `file_storage_mark_as`): someone else's upload; no cloud copy.
   file_transfer_denied: 'denied',
   file_transfer_invalid: 'invalid',
@@ -647,6 +654,21 @@ const FOLDER_CODES: Readonly<Record<string, AppFileError['code']>> = {
  */
 function codeOf(error: { message: string; hint?: string | null }): AppFileError['code'] {
   return (error.hint ? FOLDER_CODES[error.hint] : undefined) ?? 'failed';
+}
+
+/**
+ * What a folder-rules refusal says besides its code, for an App to show or act on: which statement refused a write
+ * (`folder-rule`: its line, the block's `match`, the operation, the path, the statement and its message), or where saved
+ * rules do not parse (`rules-syntax`: line, column, message). The database says it as JSON in `details`.
+ */
+export function folderRuleDetail(code: string | null | undefined, details: string | null | undefined): ErrorDetail | undefined {
+  const reason = code === 'workspace_rule_denied' ? 'folder-rule' : code === 'workspace_rules_syntax' ? 'rules-syntax' : null;
+  if (!reason) return undefined;
+  let said: unknown = null;
+  try { said = JSON.parse(details ?? ''); } catch { /* an older backend said no details: the reason alone */ }
+  const kept = Object.entries(said && typeof said === 'object' ? said : {})
+    .filter((entry): entry is [string, string | number] => typeof entry[1] === 'string' || typeof entry[1] === 'number');
+  return { ...Object.fromEntries(kept), reason };
 }
 
 /**
@@ -666,6 +688,12 @@ function refusalCode(error: unknown): AppFileError['code'] {
   if (error instanceof AppFileError) return error.code;
   if (error instanceof AttachmentsError) return FOLDER_CODES[error.code] ?? ATTACHMENTS_CODES[error.code] ?? 'failed';
   return 'failed';
+}
+
+/** What a refusal carries besides its code: its own detail, or a folder rule's as attachments/* passed it on. */
+function refusalDetail(error: unknown): ErrorDetail | undefined {
+  if (error instanceof AppFileError) return error.detail;
+  return error instanceof AttachmentsError ? folderRuleDetail(error.code, error.details) : undefined;
 }
 
 /** A folder is listed and entered, never opened or saved: said, with where to look instead. */
@@ -831,7 +859,8 @@ async function agentRows(token: string, name: string, args: Record<string, unkno
   const { data, error }: PostgrestSingleResponse<unknown> = await chatClient(token).rpc(name, args);
   // Its doors say not-a-member and not-found in one sentence each, on purpose (a chat it is not in is not there); the
   // folder's (子文件夹, gugu-supabase 20261016012659) say their code in hint — deleting what someone else made among them.
-  if (error) throw new AppFileError(codeOf(error), error.message, error.hint === 'file_upload_needed' ? { reason: 'upload-needed' } : undefined);
+  if (error) throw new AppFileError(codeOf(error), error.message,
+    error.hint === 'file_upload_needed' ? { reason: 'upload-needed' } : folderRuleDetail(error.hint, error.details));
   return (Array.isArray(data) ? data : data ? [data] : []) as ItemRow[];
 }
 
@@ -876,6 +905,8 @@ export function createAppFiles(platform: FilesPlatform) {
     },
     create: createAppFile.bind(null, runtime),
     mkdir: makeAppFileFolder.bind(null, runtime),
+    rules: appFolderRules.bind(null, runtime),
+    setRules: setAppFolderRules.bind(null, runtime),
     move: moveAppFile.bind(null, runtime),
     keep: setAppFileRetention.bind(null, runtime),
     rename: renameAppFile.bind(null, runtime),
@@ -1429,6 +1460,42 @@ async function makeAppFileFolder(runtime: AppFileRuntime, chatId: string, args: 
   return appFileEntry(runtime, token, await agentRow(token, 'workspace_mkdir_as', { p_chat_id: chatId, p_as_user_id: actor, p_path: path }), actor);
 }
 
+/** A chat folder's rules as the database answers them (`workspace_rules_get_as` / `_set_as`), in the API's names. */
+type FolderRulesRow = { chat_id: string; rules: string; revision: number; updated_at: string | null; can_edit: boolean };
+const folderRulesOf = (row: FolderRulesRow): AppFolderRules =>
+  ({ chat: row.chat_id, rules: row.rules, revision: row.revision, updatedAt: row.updated_at, canEdit: row.can_edit });
+
+async function folderRulesCall(token: string, name: string, args: Record<string, unknown>): Promise<AppFolderRules> {
+  const { data, error }: PostgrestSingleResponse<unknown> = await chatClient(token).rpc(name, args);
+  if (error) throw new AppFileError(codeOf(error), error.message, folderRuleDetail(error.hint, error.details));
+  return folderRulesOf((Array.isArray(data) ? data[0] : data) as FolderRulesRow);
+}
+
+/**
+ * `files.rules({ chat })`: the rules of a chat's folder (gugu-supabase 20261205010000), as their text — every member
+ * reads them. `revision` is what `files.setRules` names; `canEdit`: whether whoever asks may change them.
+ */
+async function appFolderRules(runtime: AppFileRuntime, chatId: string, as: { asAgent?: string | null } = {}): Promise<AppFolderRules> {
+  const { token, userId } = await runtime.platform.account();
+  return folderRulesCall(token, 'workspace_rules_get_as', { p_chat_id: chatId, p_as_user_id: as.asAgent ?? userId });
+}
+
+/**
+ * `files.setRules({ chat }, text, { revision })`: the whole text replaces the rules ('' ends them). Text that does not
+ * parse is `invalid` with where (`detail.reason: 'rules-syntax'`, line, column); rules someone else changed since
+ * `revision` was read are `content-changed`, nothing saved; someone who may not change them is `denied`.
+ */
+async function setAppFolderRules(runtime: AppFileRuntime, chatId: string, args: { rules?: unknown; revision?: unknown },
+  as: { asAgent?: string | null } = {}): Promise<AppFolderRules> {
+  if (typeof args.rules !== 'string') throw new AppFileError('invalid', "files.setRules({ chat }, text) takes the rules as text; '' ends them");
+  if (args.revision !== undefined && args.revision !== null && !Number.isInteger(args.revision)) {
+    throw new AppFileError('invalid', 'revision is the number files.rules answered');
+  }
+  const { token, userId } = await runtime.platform.account();
+  return folderRulesCall(token, 'workspace_rules_set_as', { p_chat_id: chatId, p_as_user_id: as.asAgent ?? userId, p_rules: args.rules,
+    p_expected_revision: args.revision ?? null });
+}
+
 /**
  * 「设为临时 / 一直保留」 (gugu-supabase #68): the cloud copy of a chat file cleared after the uploader's
  * temporary period, counted from now — or kept until someone deletes it. Only its uploader changes it (`denied`); a file
@@ -1549,7 +1616,7 @@ async function replaceAppFile(runtime: AppFileRuntime, surface: FileSurface, arg
       { next: { itemId: row.id, expectedAt } }) ?? null;
   } catch (error) {
     if (/File revision conflict/.test(error instanceof Error ? error.message : String(error))) throw replacedSinceError(row.filename);
-    throw new AppFileError(refusalCode(error), `${row.filename} was not replaced: ${error instanceof Error ? error.message : String(error)}`);
+    throw new AppFileError(refusalCode(error), `${row.filename} was not replaced: ${error instanceof Error ? error.message : String(error)}`, refusalDetail(error));
   }
   if (published) return appFileEntry(runtime, token, { ...published, metadata: row.metadata }, actor);
   return replaceCloudAppFile(runtime, surface, token, userId, row, file, expectedAt, contentType);
@@ -1571,7 +1638,7 @@ async function replaceCloudAppFile(
   } catch (error) {
     if (error instanceof AttachmentsError && error.code === 'version_conflict') throw replacedSinceError(row.filename, error.currentUpdatedAt, error.reason);
     if (error instanceof AttachmentsError && error.code === 'read_only') throw readOnlyError(row.filename);
-    throw new AppFileError(refusalCode(error), `${row.filename} was not replaced: ${error instanceof Error ? error.message : String(error)}`);
+    throw new AppFileError(refusalCode(error), `${row.filename} was not replaced: ${error instanceof Error ? error.message : String(error)}`, refusalDetail(error));
   }
   // Read-only is fixed when a file is made and a replace never changes it (file_replace_as answers no read_only).
   return appFileEntry(runtime, token, { ...replaced, metadata: row.metadata, read_only: row.read_only }, surface.asAgent ?? userId);
@@ -1628,7 +1695,7 @@ async function uploadAppFiles(runtime: AppFileRuntime, chatId: string, files: re
         .join(', ');
       const why = error instanceof Error ? error.message : String(error);
       // The door's own refusal keeps its code (and detail) — the App branches on it; anything else failed.
-      throw new AppFileError(refusalCode(error), `Upload stopped at ${name} (${why}); not uploaded: ${notIn}`, error instanceof AppFileError ? error.detail : undefined);
+      throw new AppFileError(refusalCode(error), `Upload stopped at ${name} (${why}); not uploaded: ${notIn}`, refusalDetail(error));
     }
   }
   // A row per file, in order: each says which file of its folder already had the name it was picked with — the

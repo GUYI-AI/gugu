@@ -1371,7 +1371,7 @@ function InnerLayout({
   const settingsLinkedRef = useRef(false)
   const [watchCreateRequest, setWatchCreateRequest] = useState(0)
   const [watchCreateFromCurrentRoute, setWatchCreateFromCurrentRoute] = useState(false)
-  // 手机上非项目群输入框的「新任务」:与 watchCreateRequest 一起递进去,null = 不进群。
+  // 手机上群输入框的「新任务」:与 watchCreateRequest 一起递进去,null = 不进群。
   const [openedPhoneApp, setOpenedPhoneApp] = useState<PhoneApp | null>(null)
   const [watchParentTab, setWatchParentTab] = useState<SidebarTab | null>(null)
   const watchOpenRequest = useAppShowSession(() => showAppSession(mobile, shellTab, setWatchParentTab, setOpenedPhoneApp, setActiveTab))
@@ -1408,8 +1408,8 @@ function InnerLayout({
   const { showSessionCreate, showCreateSurface } = useSessionCreateSurface(
     sessionHostAvailable, mobile, activeTab, setActiveTab, setSettingsModalOpen, sessionCreateOpen, setSessionCreateOpen,
   )
-  // gugu-dev#181 桌面上没有单独的聊天页:对话是会话页这屏的一块,打开一条对话 = 请会话页把它那块摆出来(项目群摆项目块,
-  // 那边判)。返回真实呈现槽标识;没有块宿主时返回 null,照旧落在聊天页。
+  // gugu-dev#181 桌面上没有单独的聊天页:对话是会话页这屏的一块,打开一条对话 = 请会话页把它那块摆出来
+  // (那边判)。返回真实呈现槽标识;没有块宿主时返回 null,照旧落在聊天页。
   const chatsAreBlocks = !mobile && sessionHostAvailable
   const focusComposerForUserEntry = useComposerFocusForUserEntry(mobile)
   const openOwnedAgent = useOwnedAgentConversationEntry({ ownerId: user.id, chats: () => readChats().chats, contacts: () => readContacts().contacts, mobile, onOpen: () => { if (!mobile) setActiveTab('tasks') } })

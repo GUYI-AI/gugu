@@ -580,7 +580,6 @@ export default {
         "model-unavailable": "所选模型在该设备上不可用，请选择其他模型。",
         "option-rejected": "该设备上的智能体不支持某项设置，请修改后重试。",
         "folder-unavailable": "无法在该设备上打开文件夹。请确认文件夹存在，或选择其他文件夹。",
-        "attachment-missing": "部分附件未传送到该设备，请重新添加后发送。",
         "machine-unreachable": "该设备无响应，请确认设备在线后重试。",
         "start-failed": "智能体启动失败，请重试。"
       },
@@ -776,7 +775,7 @@ export default {
         "zh-CN": "简体中文"
       },
       "voiceInputLanguage": "语音输入语言",
-      "voiceInputLanguageDescription": "指定语音转文字的识别语种，避免短句被误判成其他语种；默认跟随当前界面语言。",
+      "voiceInputLanguageDescription": "指定语音转文字的识别语种。默认自动识别语种，中文字形跟随界面语言。",
       "voiceInputLanguageOptions": {
         "follow": "跟随界面语言",
         "zh-CN": "简体中文",

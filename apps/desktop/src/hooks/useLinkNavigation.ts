@@ -220,6 +220,7 @@ function linkFilePlacement(
     ...(intent ? { intent } : {}),
     ...(from?.tabId && from.chatId === chatId ? { from: from.tabId } : {}),
     ...(request.origin ? { origin: request.origin } : {}),
+    ...(request.via ? { via: request.via } : {}),
   }
 }
 

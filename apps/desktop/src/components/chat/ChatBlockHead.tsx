@@ -11,7 +11,7 @@ import { useGroupDetailsEntryHint } from '@/lib/messages/groupDetailsEntryHint'
 import './group-details-entry-hint.css'
 
 /**
- * gugu-dev#181 聊天画在会话页一块里(项目块的项目群、对话块,见 ChatSlotHost)时的头:对话的头像和名字画进第一枚页签
+ * gugu-dev#181 聊天画在会话页一块里(对话块,见 ChatSlotHost)时的头:对话的头像和名字画进第一枚页签
  * (`title`)。格子还没挂上 = 不画。
  * 第 16 版:顶上只留对话的名字这一颗(#8),点它出名片(#37),名片里「详情 ›」进右边的详情页签;原来页签条右端那排
  * (成员、话题、应用、⋯)都搬进了详情页(ChatSettingsPanel 的 ChatDetailsQuickActions),这里不再画。

@@ -26,6 +26,8 @@ export type LinkNavigation = {
    */
   from?: { chatId: string; tabId?: string }
   intent?: TabOpenIntent
+  /** Where the click was (`LinkClickSource`): a message's body opens a picture in the panel, ❌ the image viewer. */
+  via?: 'message-body'
   /** The chat the asker named the file in: it must be there. */
   chatId?: string
   /** API 57 (`openingViewOf`): the files an App page showed with it, and the clicked picture's box on the window. */
@@ -67,7 +69,7 @@ export function openWithPlace(detail: { askedIn?: string; chatId: string; from?:
 /** The person asked for something else before this open arrived: nothing failed, and no notice is owed for it. */
 export class OpenSuperseded extends Error { constructor() { super('The file opening was superseded') } }
 
-export type LinkSource = Pick<LinkNavigation, 'message' | 'restore' | 'fileName' | 'from' | 'intent' | 'chatId' | 'among' | 'origin'>
+export type LinkSource = Pick<LinkNavigation, 'message' | 'via' | 'restore' | 'fileName' | 'from' | 'intent' | 'chatId' | 'among' | 'origin'>
 export function openLinkTarget(target: GuguLinkTarget | SenderChatTarget, source: LinkSource = {}): Promise<LinkPlace | 'own' | void> {
   return new Promise((resolve, reject) => {
     const detail: LinkNavigation = { target, ...source, resolve, reject }
@@ -76,13 +78,13 @@ export function openLinkTarget(target: GuguLinkTarget | SenderChatTarget, source
 }
 
 /** A click is parsed once here; main receives the target, not a URL to parse a second time. */
-export function openLink(raw: string | OpenTarget, groupParticipantRequestId?: string, source?: Pick<LinkSource, 'message'>): Promise<boolean> | null {
+export function openLink(raw: string | OpenTarget, groupParticipantRequestId?: string, source?: Pick<LinkSource, 'message' | 'via'>): Promise<boolean> | null {
   const target = typeof raw === 'string' ? parseGuguLink(raw, { supabaseUrl: readMobileShell() ? getSupabaseUrl() : undefined }) : raw
   if (!target) return null
   return groupParticipantRequestId || source ? openTarget(target, groupParticipantRequestId, source) : openTarget(target)
 }
 
-export async function openTarget(target: OpenTarget, groupParticipantRequestId?: string, source?: Pick<LinkSource, 'message'>): Promise<boolean> {
+export async function openTarget(target: OpenTarget, groupParticipantRequestId?: string, source?: Pick<LinkSource, 'message' | 'via'>): Promise<boolean> {
   if (target.kind === 'widget') {
     const [{ readMessageReference }, { getCurrentAuthUserId }] = await Promise.all([import('../widgetRegistry'), import('../supabase')])
     const account = await getCurrentAuthUserId()
@@ -95,7 +97,8 @@ export async function openTarget(target: OpenTarget, groupParticipantRequestId?:
   try {
     const outcome = platform.kind === 'electron'
       ? await (await import('../../session/renderer/lib/ipc')).rpc.extensions.openLink({ target, ...(groupParticipantRequestId ? { groupParticipantRequestId } : {}), ...(source ? { source } : {}) })
-      : await (await loadPhoneHost()).openPhoneLink(target, source)
+      // The phone's image viewer is the page itself, not a pop-out beside a panel: a picture from a message keeps it there.
+      : await (await loadPhoneHost()).openPhoneLink(target, source?.message ? { message: source.message } : undefined)
     if (outcome.kind === 'not-gugu-link') return false
     if (outcome.kind === 'failed') {
       if (target.kind === 'session' && outcome.reason === 'no-session') {
@@ -136,7 +139,7 @@ let followed = 0
  * DOM callers claim synchronously; the one promise reports a failure through the existing notice host. A link followed
  * since took its place (a second tap supersedes the first): only the latest one speaks.
  */
-export function followLink(raw: string | OpenTarget, source?: Pick<LinkSource, 'message'>): boolean {
+export function followLink(raw: string | OpenTarget, source?: Pick<LinkSource, 'message' | 'via'>): boolean {
   const opened = source ? openLink(raw, undefined, source) : openLink(raw)
   if (!opened) return false
   const asked = ++followed

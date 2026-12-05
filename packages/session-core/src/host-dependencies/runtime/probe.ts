@@ -254,6 +254,27 @@ export async function isMissingMacDeveloperTool(
   }
 }
 
+/**
+ * Whether `candidate` is the main executable of an Electron desktop app: `LICENSE.electron.txt`, which electron-builder
+ * writes beside the executable, is there. A desktop app is never the CLI of the same name, and running it (`--version`,
+ * `acp`) starts or raises its window instead of answering. Windows only, because only there does the app answer the
+ * CLI's name: the OpenCode desktop app installs `OpenCode.exe` into `%LOCALAPPDATA%\Programs\ai.opencode.desktop`, and a
+ * case-insensitive `opencode` lookup finds it once that directory is on PATH (its Linux executable is `ai.opencode`; on
+ * macOS it stays inside the app bundle). Decided from the file layout, without running it.
+ * ❌ `resources\app.asar` as the marker: inside Electron, which runs this, `fs` reads an `.asar` as a directory, never a file.
+ */
+export async function isDesktopAppExecutable(
+  candidate: string,
+  ctx: IExecutionContext,
+  platform?: Platform,
+  env?: Record<string, string>,
+): Promise<boolean> {
+  if (targetPlatform(platform) !== 'windows') return false;
+  const separator = Math.max(candidate.lastIndexOf('\\'), candidate.lastIndexOf('/'));
+  if (separator < 0) return false;
+  return (await resolveCommandPath(`${candidate.slice(0, separator)}\\LICENSE.electron.txt`, ctx, 'windows', env)) !== null;
+}
+
 const NODE_SCRIPT_NAME = /\.[cm]?js$/i;
 
 /**

@@ -107,7 +107,7 @@ describe('pickableMachineIdsOf', () => {
       device({ id: 'assistant', machineId: 'home', cloudComputerHost: true }),
       device({ id: 'other', machineId: 'different-hardware' }),
     ].map((host) => ({ device: host }));
-    expect(pickableMachineIdsOf(hosts)).toEqual(['active', 'other']);
+    expect(pickableMachineIdsOf(hosts, 'en')).toEqual(['active', 'other']);
   });
 
   it('keeps devices without a machine id apart, and among offline ones picks the most recently seen', () => {
@@ -117,12 +117,24 @@ describe('pickableMachineIdsOf', () => {
       device({ id: 'seen-earlier', machineId: 'm', isOnline: false, lastSeenAt: '2026-01-01T00:00:00.000Z' }),
       device({ id: 'seen-later', machineId: 'm', isOnline: false, lastSeenAt: '2026-02-01T00:00:00.000Z' }),
     ].map((host) => ({ device: host }));
-    expect(pickableMachineIdsOf(hosts)).toEqual(['a', 'b', 'seen-later']);
+    expect(pickableMachineIdsOf(hosts, 'en')).toEqual(['a', 'b', 'seen-later']);
+  });
+
+  it('lists machines by name, whatever their state, so a machine going offline or updating never moves', () => {
+    const hosts = (studio: Partial<RemoteHostDevice>) => [
+      device({ id: 't', machineId: 't', label: 'Tower' }),
+      device({ id: 's', machineId: 's', label: 'Studio', ...studio }),
+      device({ id: 'l', machineId: 'l', label: 'Laptop', isOnline: false }),
+      device({ id: 'a', machineId: 'a', label: 'Atlas' }),
+    ].map((host) => ({ device: host }));
+    for (const studio of [{}, { isOnline: false }, { sshLink: 'updating' as const }]) {
+      expect(pickableMachineIdsOf(hosts(studio), 'en')).toEqual(['a', 'l', 's', 't']);
+    }
   });
 
   it('reads any iterable, and none gives none', () => {
-    expect(pickableMachineIdsOf(new Map([['x', { device: device({ id: 'x' }) }]]).values())).toEqual(['x']);
-    expect(pickableMachineIdsOf([])).toEqual([]);
+    expect(pickableMachineIdsOf(new Map([['x', { device: device({ id: 'x' }) }]]).values(), 'en')).toEqual(['x']);
+    expect(pickableMachineIdsOf([], 'en')).toEqual([]);
   });
 });
 

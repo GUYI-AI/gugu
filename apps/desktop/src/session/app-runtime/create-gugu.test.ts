@@ -236,7 +236,7 @@ describe('the gugu object', () => {
       'markdown',
     ]);
     expect(Object.keys(gugu.files)).toEqual([
-      'showSelection', 'open', 'list', 'search', 'recent', 'create', 'remove', 'rename', 'keep', 'mkdir', 'move', 'onChanged',
+      'showSelection', 'open', 'list', 'search', 'recent', 'create', 'remove', 'rename', 'keep', 'mkdir', 'rules', 'setRules', 'move', 'onChanged',
       'viewPreferences', 'replace', 'copy', 'readText', 'exists', 'draft', 'writeText', 'canDelete', 'upload',
       'download', 'openWith', 'forward', 'reveal', 'openInApps', 'openIn',
     ]);
@@ -248,7 +248,7 @@ describe('the gugu object', () => {
     const { gugu } = build({ host: { program: true } });
     expect(Object.keys(gugu)).toEqual(['apiVersion', 'reportError', 'files', 'compose', 'send', 'messageAgent', 'spawnAgent', 'text']);
     expect(Object.keys(gugu.files)).toEqual([
-      'open', 'list', 'search', 'recent', 'create', 'remove', 'rename', 'keep', 'mkdir', 'move', 'onChanged', 'viewPreferences',
+      'open', 'list', 'search', 'recent', 'create', 'remove', 'rename', 'keep', 'mkdir', 'rules', 'setRules', 'move', 'onChanged', 'viewPreferences',
       'replace', 'copy', 'readText', 'exists', 'draft', 'writeText', 'canDelete', 'upload',
     ]);
   });

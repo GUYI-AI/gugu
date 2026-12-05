@@ -1062,12 +1062,13 @@ async function messagesAs(deps, id, { chatId = null, as = deps.context.agentId }
 const messageAs = async (deps, id, options) => (await messagesAs(deps, id, options))[0] ?? null
 
 /**
- * #6646 app_install { source_message_id }: the host reads the message, and only for a chat this agent is in — the agent
- * names a message, never a URL. Who published it the install reads itself (app-identity.ts).
+ * #6646 app_install { file }: the .guguext by its file link, read as this agent, and only in a chat it is in. A folder
+ * file (gugu-file://) is installed from the message that sent it (the latest, when it was sent more than once); a whisper's
+ * attachment (gugu-chat://) is that message. Who published it the install reads itself from that message (app-identity.ts).
  */
-export async function appAttachmentOf(context, messageId, injected = {}) {
+export async function appAttachmentOf(context, file, injected = {}) {
   const deps = createDeps(context, injected)
-  messageId = await fullMessageId(deps, messageId)
+  const messageId = await appPackageMessageOf(deps, String(file ?? '').trim())
   const message = await messageAs(deps, messageId)
   if (!message) throw new Error(`app_install: there is no message ${messageId} you can read`)
   const attachment = parseAttachmentContent(message.content, message)
@@ -1078,6 +1079,24 @@ export async function appAttachmentOf(context, messageId, injected = {}) {
   // The message itself (#7290), old cards and new: the install reads it again as this agent — its publisher is its sender
   // (owner 10-17), its bytes from the resolver — never from here, never a URL.
   return { message_id: String(message.id), reader: context.agentId }
+}
+
+/** The message an App package link was sent in: a whisper link names it; a folder file names the messages that sent it. */
+async function appPackageMessageOf(deps, file) {
+  const conversation = parseConversationLink(file)
+  if (conversation?.messageId) return conversation.messageId
+  const link = parseGroupFileLink(file)
+  if (!link) throw new Error(`app_install: file is the .guguext's gugu-file://<item_id> link (or a whisper's gugu-chat://<chat_id>/<message_id>) — not ${JSON.stringify(file)}`)
+  const item = await folderItemAs(deps, link.itemId, deps.context.agentId)
+  if (!item) throw new Error(`app_install: there is no file ${groupFileLink(link.itemId)} you can read`)
+  const sent = []
+  for (const id of item.source_message_ids ?? []) {
+    const message = await messageAs(deps, String(id))
+    if (message) sent.push(message)
+  }
+  if (!sent.length) throw new Error(`app_install: ${groupFileLink(link.itemId)} was never sent in a message, so it has no publisher — app_pack with chat_id posts it as an App card`)
+  sent.sort((a, b) => String(a.created_at).localeCompare(String(b.created_at)))
+  return String(sent[sent.length - 1].id)
 }
 
 /** Registry identity is authoritative; its message is read as the agent. */
@@ -2424,10 +2443,12 @@ const EXPERT_FIELDS = {
   quick_prompts: z.array(z.string().min(1).max(100)).length(3).describe('Three things a person would ask it first.'),
   body: z.string().min(1).max(20000).describe('The system prompt: 核心能力 / 工作流程 / 输出规范 / 注意事项.'),
 }
-const EXPERT_LIST_COLUMNS = 'id,slug,kind,name,profession,category,description,tags,quick_prompts,owner_user_id,team_lead_id,team_member_ids'
+// What expert_list shows of each expert; expert_get adds the team's people and the body.
+const EXPERT_LIST_FIELDS = ['id', 'kind', 'name', 'profession', 'category', 'description', 'tags', 'quick_prompts']
 
-async function expertRows(deps, filter) {
-  return deps.restGet(`experts?${filter}&select=${EXPERT_LIST_COLUMNS},body&order=sort_order,created_at`, 'identity')
+// The experts `agentId` reads (its owner's account's and the platform's), judged by the agent: all, or `ids`, of `kind`.
+async function expertRows(deps, agentId, { ids = null, kind = null } = {}) {
+  return deps.restRpc('experts_as', { p_as_user_id: agentId, p_ids: ids, p_kind: kind }, 'identity')
 }
 
 /** The block an agent carrying an expert is told at session start and when it puts one on: its expert, and its team. */
@@ -2443,10 +2464,9 @@ export function expertBlock(expert, team) {
 }
 
 async function carriedExpertBlock(deps, agentId) {
-  const [carried] = await deps.restGet(`agent_experts?agent_user_id=eq.${enc(agentId)}&select=expert_id,team_id`, 'identity')
+  const [carried] = await deps.restRpc('agent_expert_as', { p_as_user_id: agentId }, 'identity')
   if (!carried) return null
-  const ids = [carried.expert_id, carried.team_id].filter(Boolean)
-  const rows = await expertRows(deps, `id=in.(${ids.map(enc).join(',')})`)
+  const rows = await expertRows(deps, agentId, { ids: [carried.expert_id, carried.team_id].filter(Boolean) })
   const expert = rows.find((row) => row.id === carried.expert_id)
   if (!expert) throw new Error(`session context: expert ${carried.expert_id} is not readable`)
   return expertBlock(expert, carried.team_id ? rows.find((row) => row.id === carried.team_id) ?? null : null)
@@ -2461,19 +2481,19 @@ async function handleExpert(args, deps) {
     return JSON.stringify({ expert_id: id })
   }
   if (args.action === 'list') {
-    const rows = await deps.restGet(`experts?select=${EXPERT_LIST_COLUMNS}&order=sort_order,created_at${args.kind ? `&kind=eq.${args.kind}` : ''}`, 'identity')
-    return rows.map(({ owner_user_id: owner, slug: _slug, team_lead_id: _lead, team_member_ids: _members, ...row }) => ({ ...row, mine: owner !== null }))
+    const rows = await expertRows(deps, deps.context.agentId, { kind: args.kind ?? null })
+    return rows.map((row) => ({ ...Object.fromEntries(EXPERT_LIST_FIELDS.map((field) => [field, row[field]])), mine: row.owner_user_id !== null }))
   }
   if (args.action === 'get') {
-    const [row] = await expertRows(deps, `id=eq.${enc(args.expert_id)}`)
+    const [row] = await expertRows(deps, deps.context.agentId, { ids: [args.expert_id] })
     if (!row) throw new Error(`expert_get: no expert ${args.expert_id} you can read`)
-    const { owner_user_id: owner, slug: _slug, ...expert } = row
-    return JSON.stringify({ ...expert, mine: owner !== null })
+    const expert = Object.fromEntries([...EXPERT_LIST_FIELDS, 'team_lead_id', 'team_member_ids', 'body'].map((field) => [field, row[field]]))
+    return JSON.stringify({ ...expert, mine: row.owner_user_id !== null })
   }
   if (args.action === 'use') {
     await deps.restRpc('use_expert', { p_agent_user_id: deps.context.agentId, p_expert_id: args.expert_id, p_team_id: null }, 'identity')
     if (args.expert_id === null) return 'Expert taken off: from now on you follow no expert.'
-    const [expert] = await expertRows(deps, `id=eq.${enc(args.expert_id)}`)
+    const [expert] = await expertRows(deps, deps.context.agentId, { ids: [args.expert_id] })
     return `Expert put on. From now on, follow it:\n${expertBlock(expert, null)}`
   }
   throw new Error(`expert: unknown action ${args.action}`)
@@ -3682,6 +3702,18 @@ export async function sendWidgetOf(context, args, content, injected = {}, state 
   return JSON.stringify({ status: 'sent', message_id: row.message_id, widget_id: row.widget_id, source_link: conversationLink(chatId, row.message_id) })
 }
 
+/**
+ * A write a chat's folder rule refused (file_put, a file in message_send, a folder made on the way): the server's refusal
+ * already names the statement; where an agent reads that chat's rules goes with it. Any other error as it is.
+ */
+export function withFolderRulesPointer(error) {
+  const code = 'workspace_rule_denied'
+  if (error instanceof AttachmentsError ? error.code === code : error instanceof RpcHttpError && error.detail?.endsWith(code)) {
+    error.message += ' — workspace__rules (in the catalog) reads them.'
+  }
+  return error
+}
+
 // ── MCP server（官方 SDK） ─────────────────────────────────────────
 // 不连 transport——便于单测用 InMemoryTransport 接客户端；deps 可注入免 live REST。
 export function createGuguImServer(getContext, deps = {}) {
@@ -3704,7 +3736,7 @@ export function createGuguImServer(getContext, deps = {}) {
         ...deps,
         signal,
         fetch: (input, init) => fetchImpl(input, { ...init, signal }),
-      }, state)
+      }, state).catch((error) => { throw withFolderRulesPointer(error) })
       if (def.structuredOutput) {
         const text = JSON.stringify({ ...out, link: groupFileLink(out.fileRef.item_id) })
         return { content: [{ type: 'text', text }], structuredContent: out }
