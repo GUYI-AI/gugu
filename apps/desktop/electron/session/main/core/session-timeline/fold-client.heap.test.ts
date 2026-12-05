@@ -11,7 +11,7 @@ const { parentPort } = require('node:worker_threads');
 parentPort.on('message', ({ id, request }) => {
   const { mb, ms } = JSON.parse(request.sessionId.split('|')[1]);
   const held = Array.from({ length: mb }, () => new Array(128 * 1024).fill(id));
-  parentPort.postMessage({ id, started: { fileBytes: mb, at: Date.now() } });
+  parentPort.postMessage({ id, started: { at: Date.now() } });
   setTimeout(() => {
     parentPort.postMessage({ id, head: { held: held.length, parser: { transcript: { committed: [] } } }, turns: 0 });
     parentPort.postMessage({ id, done: true });
@@ -32,7 +32,7 @@ function client(estimateBytes: number, heap: () => Pick<FoldHeapReading, 'limit'
   const workers: Worker[] = [];
   const created = createFoldClient(() => {},
     (event, detail) => events.push({ event, name: String(detail.sessionId).split('|')[0]!, detail }),
-    heapFreed, { threads: 2, estimateBytes, marginBytes: 0, mainHeap: heap },
+    heapFreed, { threads: 2, estimate: () => estimateBytes, marginBytes: 0, mainHeap: heap },
     () => { const worker = new Worker(SYNTHETIC_FOLD, { eval: true }); workers.push(worker); return worker; });
   clients.push(created);
   const at = (event: string, name: string) => events.findIndex(entry => entry.event === `sessionTimeline: fold ${event}` && entry.name === name);

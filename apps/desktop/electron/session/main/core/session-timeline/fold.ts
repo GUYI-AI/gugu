@@ -1,4 +1,4 @@
-import { mkdir, open, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdir, open, rename, rm, writeFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
 import {
   createSessionRecordSource,
@@ -27,7 +27,7 @@ export const TURNS_PER_MESSAGE = 64;
  * slices sent ahead would be deserialized as one long block.
  */
 export type FoldReply =
-  | { id: number; started: { fileBytes: number | null; at: number } }
+  | { id: number; started: { at: number } }
   | { id: number; archive: null }
   | { id: number; head: TimelineArchive; turns: number }
   | { id: number; turns: TranscriptTurn[] }
@@ -46,12 +46,8 @@ export type FoldAck = { id: number; ack: true };
  * runs at a time (fold-client.ts), so it is the file's only writer. `write` stores the archive as the next checkpoint;
  * it is separate so the caller can hand the archive over first.
  */
-export async function foldRecord(request: FoldRequest, started?: (fileBytes: number | null) => void): Promise<{ archive: TimelineArchive | null; write(): Promise<void> }> {
+export async function foldRecord(request: FoldRequest): Promise<{ archive: TimelineArchive | null; write(): Promise<void> }> {
   const source = createSessionRecordSource(request.locator, { parentLineage: request.parentLineage });
-  if (started) {
-    const path = await source.recordPath?.().catch(() => null);
-    started(path ? await stat(path).then(info => info.size, () => null) : null);
-  }
   const checkpoint = await readCheckpoint(request.checkpoint);
   const timeline = await createSessionTimeline(source, {
     sessionId: request.sessionId,

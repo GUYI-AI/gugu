@@ -18,6 +18,7 @@ export {
   type SessionTimelineDeps,
   type TimelineArchive,
 } from './timeline';
+export { TIMELINE_COST_BASE_BYTES, timelineCost } from './timeline-cost';
 
 export {
   LOCAL_PAYLOAD_BUDGET,

@@ -3,7 +3,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it } from 'vitest';
-import { createSessionRecordSource, createSessionTimeline, type SessionRecordLocator, type SessionTimeline } from '@gugu/session-core/session-record';
+import {
+  createSessionRecordSource, createSessionTimeline, TIMELINE_COST_BASE_BYTES, timelineCost, type SessionRecordLocator, type SessionTimeline,
+} from '@gugu/session-core/session-record';
 import { foldRecord } from './fold';
 
 const FIXTURE = fileURLToPath(new URL('../../../../../../../packages/session-core/src/session-record/__fixtures__/claude-session.jsonl', import.meta.url));
@@ -37,12 +39,22 @@ const userLine = (parentUuid: string) => JSON.stringify({
 
 describe('fold off the main thread', () => {
   it('the archive it hands over restores the timeline a fold on the main thread gives', async () => {
-    const { record, locator, checkpoint } = await stage();
-    const sizes: Array<number | null> = [];
-    const { archive } = await foldRecord({ locator, sessionId: 'session', checkpoint }, bytes => sizes.push(bytes));
-    expect(sizes).toEqual([(await stat(record)).size]);
+    const { locator, checkpoint } = await stage();
+    const { archive } = await foldRecord({ locator, sessionId: 'session', checkpoint });
     expect(archive?.parser.transcript.committed.length).toBeGreaterThan(0);
     expect(shown(await open(locator, archive))).toEqual(shown(await open(locator)));
+  });
+
+  it('costs a fold by what it reads: the whole record, then the checkpoint it wrote and what the record grew since', async () => {
+    const { record, locator, checkpoint } = await stage();
+    const source = createSessionRecordSource(locator);
+    expect(await timelineCost(source, checkpoint)).toBe(TIMELINE_COST_BASE_BYTES + (await stat(record)).size);
+    await (await foldRecord({ locator, sessionId: 'session', checkpoint })).write();
+    const lines = (await readFile(record, 'utf8')).trim().split('\n');
+    await appendFile(record, userLine(JSON.parse(lines.at(-1)!).uuid) + '\n');
+    const grownBy = (await stat(record)).size - JSON.parse(await readFile(checkpoint, 'utf8')).sourceBytes;
+    expect(grownBy).toBeGreaterThan(0);
+    expect(await timelineCost(source, checkpoint)).toBe(TIMELINE_COST_BASE_BYTES + 3 * (await stat(checkpoint)).size + grownBy);
   });
 
   it('writes the archive as the checkpoint, rewrites it only after the record grew, and goes on from it', async () => {

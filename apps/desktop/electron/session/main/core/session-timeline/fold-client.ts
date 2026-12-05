@@ -4,7 +4,7 @@ import type { TranscriptTurn } from '@gugu/session-core/acp/client';
 import { desktopWorkerPath } from '../../worker-manifest';
 import type { FoldAck, FoldReply, FoldRequest } from './fold';
 import {
-  FOLD_HEAP_MARGIN_BYTES, FOLD_HEAP_PER_FOLD_BYTES, FOLD_HEAP_RECHECK_FOR_MS, FOLD_HEAP_RECHECK_MS, FoldHeapShortError, foldHeapQuota, mainHeap, type FoldHeapReading,
+  FOLD_HEAP_MARGIN_BYTES, FOLD_HEAP_RECHECK_FOR_MS, FOLD_HEAP_RECHECK_MS, FoldHeapShortError, estimateFoldHeap, foldHeapQuota, mainHeap, type FoldHeapReading,
 } from './fold-admission';
 
 type Job = {
@@ -16,7 +16,8 @@ type Job = {
   expected?: number;
   turns: TranscriptTurn[];
   startedAt: number | null;
-  fileBytes: number | null;
+  /** Heap this fold is expected to need, read from its record before admission. */
+  estimate?: number;
   waitLogged?: boolean;
 };
 
@@ -31,14 +32,14 @@ export type FoldClient = {
 
 export type FoldAdmission = {
   threads: number;
-  /** Heap one fold is expected to need (fold-admission.ts). */
-  estimateBytes: number;
+  /** Heap a fold is expected to need (fold-admission.ts). */
+  estimate(request: FoldRequest): number | Promise<number>;
   /** Heap kept free beside the folds (fold-admission.ts). */
   marginBytes: number;
   mainHeap(): Pick<FoldHeapReading, 'limit' | 'mainUsed'>;
 };
 
-const defaultAdmission = (): FoldAdmission => ({ threads: 1, estimateBytes: FOLD_HEAP_PER_FOLD_BYTES, marginBytes: FOLD_HEAP_MARGIN_BYTES, mainHeap });
+const defaultAdmission = (): FoldAdmission => ({ threads: 1, estimate: estimateFoldHeap, marginBytes: FOLD_HEAP_MARGIN_BYTES, mainHeap });
 
 /**
  * Fold threads admitted by the shared heap quota (fold-admission.ts @@@fold-heap-quota); the app runs one. Each thread runs
@@ -57,14 +58,15 @@ export function createFoldClient(warn: (message: string, detail: Record<string, 
   let disposed = false;
   let pumping = false;
   let pumpAgain = false;
-  let recheck: { timer: ReturnType<typeof setInterval>; since: number } | null = null;
+  let recheck: { timer: ReturnType<typeof setInterval>; since: number; estimate: number } | null = null;
 
-  /** After a refusal: tell `heapFreed` once the quota has room for a fold again, or give up after the bound. */
-  function awaitRoom(): void {
-    if (recheck || !heapFreed) return;
+  /** After a refusal: tell `heapFreed` once the quota has room for the smallest refused fold, or give up after the bound. */
+  function awaitRoom(estimate: number): void {
+    if (recheck) { recheck.estimate = Math.min(recheck.estimate, estimate); return; }
+    if (!heapFreed) return;
     const timer = setInterval(() => void headroom().then(({ available }) => {
       if (recheck?.timer !== timer) return;
-      const room = available >= admission.estimateBytes;
+      const room = available >= recheck.estimate;
       if (!room && Date.now() - recheck.since < FOLD_HEAP_RECHECK_FOR_MS) return;
       clearInterval(timer);
       recheck = null;
@@ -72,7 +74,7 @@ export function createFoldClient(warn: (message: string, detail: Record<string, 
       else warn('sessionTimeline: fold heap still short; refused sessions open again when reopened', { availableBytes: available });
     }, (error: unknown) => warn('sessionTimeline: fold heap recheck failed', { error: String(error) })), FOLD_HEAP_RECHECK_MS);
     timer.unref?.();
-    recheck = { timer, since: Date.now() };
+    recheck = { timer, since: Date.now(), estimate };
   }
 
   /** Only the fold this thread was running fails; the other threads keep going. */
@@ -101,9 +103,8 @@ export function createFoldClient(warn: (message: string, detail: Record<string, 
       } else if ('warning' in reply) {
         warn('sessionTimeline: fold thread', { ...detail, warning: reply.warning });
       } else if ('started' in reply) {
-        job.fileBytes = reply.started.fileBytes;
         job.startedAt = reply.started.at;
-        info?.('sessionTimeline: fold started', { ...detail, fileBytes: job.fileBytes, workerStartedAt: job.startedAt });
+        info?.('sessionTimeline: fold started', { ...detail, estimateBytes: job.estimate, workerStartedAt: job.startedAt });
       } else if ('error' in reply) {
         job.reject(Object.assign(new Error(reply.error.message), { name: reply.error.name }));
       } else if ('archive' in reply) {
@@ -139,7 +140,7 @@ export function createFoldClient(warn: (message: string, detail: Record<string, 
     const live = slots.filter(slot => slot.worker);
     const used = await Promise.all(live.map(slot => slot.worker!.getHeapStatistics().then(heap => heap.used_heap_size, () => 0)));
     const quota = foldHeapQuota({ ...admission.mainHeap(), workerUsed: used }, admission.marginBytes);
-    const claimed = live.reduce((sum, slot, index) => slot.job ? sum + Math.max(0, admission.estimateBytes - used[index]!) : sum, 0);
+    const claimed = live.reduce((sum, slot, index) => slot.job ? sum + Math.max(0, slot.job.estimate! - used[index]!) : sum, 0);
     return { quota, available: quota - claimed };
   }
 
@@ -173,27 +174,29 @@ export function createFoldClient(warn: (message: string, detail: Record<string, 
       const job = queue[0]!;
       // One writer per checkpoint file: a second fold of the same record waits for the first to finish its write.
       if (slots.some(candidate => candidate.job?.request.checkpoint === job.request.checkpoint)) return;
+      job.estimate ??= await admission.estimate(job.request);
+      const estimate = job.estimate;
       const running = slots.filter(candidate => candidate.job).length;
       const { quota, available } = await headroom();
       if (disposed || queue[0] !== job || slot.job) continue;
-      if (admission.estimateBytes > available && running === 0) {
+      if (estimate > available && running === 0) {
         // Nothing else would free heap: waiting here would keep the session loading for good, folding it aborts the app.
         queue.shift();
         info?.('sessionTimeline: fold refused for heap', { requestId: job.id, sessionId: job.request.sessionId,
-          estimateBytes: admission.estimateBytes, quotaBytes: quota, availableBytes: available });
+          estimateBytes: estimate, quotaBytes: quota, availableBytes: available });
         job.reject(new FoldHeapShortError(`Not enough heap to fold this session now (${Math.round(available / 2 ** 20)} MB free)`));
-        awaitRoom();
+        awaitRoom(estimate);
         continue;
       }
-      if (admission.estimateBytes > available) {
+      if (estimate > available) {
         if (!job.waitLogged) {
           job.waitLogged = true;
           info?.('sessionTimeline: fold waiting for heap', { requestId: job.id, sessionId: job.request.sessionId,
-            estimateBytes: admission.estimateBytes, quotaBytes: quota, availableBytes: available, running });
+            estimateBytes: estimate, quotaBytes: quota, availableBytes: available, running });
         }
         return;
       }
-      dispatch(slot, job, { running, quotaBytes: quota, availableBytes: available });
+      dispatch(slot, job, { running, estimateBytes: estimate, quotaBytes: quota, availableBytes: available });
     }
   }
 
@@ -206,12 +209,12 @@ export function createFoldClient(warn: (message: string, detail: Record<string, 
         const finished = (success: boolean, error?: Error) => {
           settled = true;
           info?.('sessionTimeline: fold finished', {
-            requestId: id, sessionId: request.sessionId, fileBytes: job.fileBytes, success,
+            requestId: id, sessionId: request.sessionId, estimateBytes: job.estimate, success,
             durationMs: job.startedAt === null ? 0 : Date.now() - job.startedAt,
             started: job.startedAt !== null, errorCode: (error as NodeJS.ErrnoException | undefined)?.code ?? error?.name,
           });
         };
-        const job: Job = { id, request, turns: [], startedAt: null, fileBytes: null,
+        const job: Job = { id, request, turns: [], startedAt: null,
           resolve: archive => { if (settled) return; finished(true); resolve(archive); },
           reject: error => { if (settled) return; finished(false, error); reject(error); } };
         queue.push(job);
