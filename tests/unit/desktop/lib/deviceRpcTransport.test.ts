@@ -278,13 +278,28 @@ describe('设备 RPC 按机器挑通道', () => {
   // 等的是这一问自己的结局(第二次回了 = 成;没重发 = 到期超时),❌ 等一件可能永远不来的事。
   it('咕咕云:一问没回 ⇒ 重新报到、原样重发一次(同一个 request_id),第二次回了就算数(#7233)', async () => {
     cloud.answerSecondOf = 'taskpage.session.send'
-    const main = fakeMainProcess({ sshMachines: [] })
-    const { callDeviceRpc } = await load(main)
-    const reply = await callDeviceRpc('quiet-box', 'taskpage.session.send', { text: 'hi' }, { timeoutMs: 200 })
-    expect(reply).toEqual({ result: { asked: 2 }, error: undefined })
-    expect(sentTo('quiet-box', 'taskhost.attach')).toHaveLength(2)
-    const ids = sentTo('quiet-box', 'taskpage.session.send').map((m) => m.payload.request_id)
-    expect(ids).toEqual([ids[0], ids[0]])
+    // The window is the case's clock, not the machine's: on a busy machine a real 200 ms ran out on the second ask too.
+    // Only the timers are the case's: module loading and I/O still run, each turn lets them (setImmediate). A turn is
+    // 1 ms of the case's clock: Node runs a setTimeout(0) after 1 ms, and so does the fake clock.
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    const turn = async () => { await vi.advanceTimersByTimeAsync(1); await new Promise((next) => setImmediate(next)) }
+    try {
+      const main = fakeMainProcess({ sshMachines: [] })
+      const { callDeviceRpc } = await load(main)
+      let settled = false
+      const reply = callDeviceRpc('quiet-box', 'taskpage.session.send', { text: 'hi' }, { timeoutMs: 200 }).finally(() => { settled = true })
+      // Its channels subscribe and attach on the next turns, a few ms into its 200 ms window: the first ask goes out.
+      while (sentTo('quiet-box', 'taskpage.session.send').length === 0) await turn()
+      // Its one window ends unanswered: it attaches again and asks again, and that one is answered — still inside the next window.
+      await vi.advanceTimersByTimeAsync(200)
+      while (!settled) await turn()
+      expect(await reply).toEqual({ result: { asked: 2 }, error: undefined })
+      expect(sentTo('quiet-box', 'taskhost.attach')).toHaveLength(2)
+      const ids = sentTo('quiet-box', 'taskpage.session.send').map((m) => m.payload.request_id)
+      expect(ids).toEqual([ids[0], ids[0]])
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   // realtime-js 的 channel(topic) 在同名那条退完之前把它交回来(订在上面等不到 SUBSCRIBED):宿主重启那一声 ready 一来,
