@@ -50,6 +50,8 @@ export type ResolvedAgentHome = {
   /** 把配置根挪过去的环境变量名 —— 递进子进程的就是它。 */
   envVar: string;
   injectEnv?: boolean;
+  /** See `AgentConfigRoot.extraEnv`, resolved to absolute paths. */
+  extraEnv?: readonly { name: string; path: string; whenSignIn: boolean }[];
   /** 扮演「OS home」的那一层 —— 这一家的 `PluginFs` 锚在这里。 */
   shadowHome: string;
   /** 咕咕这一份配置根 —— `envVar` 的值。 */

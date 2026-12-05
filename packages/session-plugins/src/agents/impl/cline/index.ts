@@ -14,8 +14,38 @@ import { BARE_VERSION_LINE, buildStandardCommand, miseDependency } from '@gugu/s
 import { createNativeAcpBehavior } from '../../helpers/acp-stdio';
 import { icon } from './icon';
 
+const CLINE_SOURCE = 'cline 3.0.76 (npm @cline/cli-linux-x64 bin/cline), measured on Linux 2026-12-06';
+
 const sessionBundle = {
-  injectionMode: 'runtime' as const,
+  /**
+   * Gugu runs Cline in its own `CLINE_DIR`, so Gugu's sessions (`data/sessions`, `data/db/sessions.db`) never show in
+   * the person's Cline. Their sign-in is not linked: Cline writes `providers.json` by temp file + rename (a file link
+   * would be replaced), but it reads the whole store from `CLINE_PROVIDER_SETTINGS_PATH`, and the rename then happens in
+   * the person's own directory (measured). Cline's own sandbox mode moves its data with the same variables.
+   */
+  injectionMode: 'managed-config-root' as const,
+  shellEnv: { passThrough: ['CLINE_DIR', 'CLINE_PROVIDER_SETTINGS_PATH'] },
+  configRoot: {
+    envVar: 'CLINE_DIR',
+    userPath: '.cline',
+    evidence: `${CLINE_SOURCE}: Dt() = CLINE_DIR || ~/.cline; data, settings, sessions, db, logs and agents derive from it.`,
+    extraEnv: [{
+      name: 'CLINE_PROVIDER_SETTINGS_PATH',
+      value: { personRoot: 'data/settings/providers.json', whenSignIn: true },
+      evidence: `${CLINE_SOURCE}: Gh() = CLINE_PROVIDER_SETTINGS_PATH || <data>/settings/providers.json; with it set, a key `
+        + 'saved by `cline auth` lands in that file (tmp + rename in its directory) and Gugu\'s root gets nothing.',
+    }],
+    importGroups: [
+      { id: 'settings', paths: ['data/settings/global-settings.json'], evidence: `${CLINE_SOURCE}: Ud() = <data>/settings/global-settings.json.` },
+      { id: 'mcp', paths: ['data/settings/cline_mcp_settings.json'], evidence: `${CLINE_SOURCE}: Ve() = <data>/settings/cline_mcp_settings.json.` },
+      { id: 'rules', paths: ['rules/'], evidence: 'cline/cline@09ee9026 sdk/packages/shared/src/storage/paths.ts resolveRulesConfigSearchPaths: <cline dir>/rules.' },
+      { id: 'agents', paths: ['agents/'], evidence: `${CLINE_SOURCE}: agent files are read from <CLINE_DIR>/agents.` },
+    ],
+    credentialPaths: [{ path: 'data/settings/providers.json', evidence: `${CLINE_SOURCE}: API keys and OAuth tokens, plain text; referenced through CLINE_PROVIDER_SETTINGS_PATH, never copied.` }],
+    carryExclusions: ['data/sessions', 'data/db', 'data/logs', 'data/cache', 'data/teams'].map((path) => ({
+      path, evidence: `${CLINE_SOURCE}: session records, their SQLite index, logs and caches; Cline has no session resume in Gugu (sessions: stateless).`,
+    })),
+  },
   platform: PLATFORM_NOT_WIRED,
   surfaces: ['acp', 'tui'],
   sessionpage: {

@@ -190,11 +190,13 @@ async function hasFirstInstallSource(home: AgentHome): Promise<boolean> {
 /**
  * Harnesses whose sign-in Gugu can reference in the person's own root (never copy): the import offers "Sign-in" for
  * them. Codex and Claude are referenced by the host at spawn (`harness-connections.ts`); a harness that declares
- * `credentialLinks` is referenced by links made at import. Others sign in within Gugu.
+ * `credentialLinks` is referenced by links made at import; one that declares `extraEnv` with `whenSignIn` is pointed at
+ * the person's store at every start. Others sign in within Gugu.
  */
 const HOST_SIGN_IN_REFERENCE: ReadonlySet<string> = new Set(['codex', 'claude']);
 const offersSignInReference = (home: AgentHome, providerId: string) =>
-  HOST_SIGN_IN_REFERENCE.has(providerId) || !!home.credentialLinks?.length || !!home.signInPointer;
+  HOST_SIGN_IN_REFERENCE.has(providerId) || !!home.credentialLinks?.length || !!home.signInPointer
+  || !!home.extraEnv?.some((entry) => entry.whenSignIn);
 
 async function scanResolvedAgentHome(home: AgentHome, providerId: string, name: string, upgradedOnly: boolean): Promise<AgentHomeScan | undefined> {
   // Reads observe migration state without starting or waiting for the copy/index job.

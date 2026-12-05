@@ -15,6 +15,7 @@ import type { ISessionBundleBehavior } from './session-bundle-materialization';
 export type {
   AgentConfigRoot,
   AgentConfigRootCarryExclusion,
+  AgentConfigRootExtraEnv,
   AgentConfigRootSeedFile,
   AgentFirstRunState,
   AgentFirstRunStateContext,
@@ -244,10 +245,24 @@ const importPathSchema = (sibling: boolean) => z.string().min(1).refine((path) =
   && (!path.split('/').includes('..') || sibling && /^\.\.\/[^/]+$/.test(path)),
 { message: 'Import paths must stay inside the declared root (or name one declared sibling file)' });
 
+const extraEnvPathSchema = z.string().min(1).refine(
+  (path) => !path.startsWith('/') && !/^[A-Za-z]:/.test(path) && !path.split(/[/\\]/).includes('..'),
+  { message: "configRoot.extraEnv paths are relative (to the managed home, the person's root or the person's home), never absolute or `..`" },
+);
+
 const agentConfigRootSchema = z
   .object({
     envVar: z.string().min(1),
     injectEnv: z.boolean().optional(),
+    extraEnv: z.array(z.object({
+      name: z.string().regex(/^[A-Z][A-Z0-9_]*$/),
+      value: z.union([
+        z.object({ managed: extraEnvPathSchema }).strict(),
+        z.object({ personRoot: extraEnvPathSchema, whenSignIn: z.literal(true).optional() }).strict(),
+        z.object({ personHome: extraEnvPathSchema, whenSignIn: z.literal(true).optional() }).strict(),
+      ]),
+      evidence: z.string().min(1),
+    }).strict()).optional(),
     // ⚠️ 必须是 **home 相对**:绝对路径会让影子 home 那一层失效(`join` 直接跳到根),
     //    `..` 会让复制的目标落到影子 home 外面 —— 两种都是往用户机器上乱写。
     userPath: z
@@ -632,6 +647,12 @@ const sessionBundleDescriptorSchema: z.ZodType<SessionBundleDescriptor> = z.obje
    */
   injectionMode: z.enum(['runtime', 'managed-config-root']),
 }).superRefine((descriptor, ctx) => {
+  // A variable Gugu computes for the child reaches it only through the pass-through list.
+  for (const { name } of descriptor.configRoot?.extraEnv ?? []) {
+    if (!descriptor.shellEnv?.passThrough?.includes(name)) {
+      ctx.addIssue({ code: 'custom', path: ['configRoot', 'extraEnv'], message: `configRoot.extraEnv ${name} must also be in shellEnv.passThrough` });
+    }
+  }
   // 两个声明不得互相矛盾。建在 schema 上而不是只放考卷里:每一家 definePlugin 的必经之路。
   const managed = descriptor.injectionMode === 'managed-config-root';
   if (managed !== Boolean(descriptor.configRoot)) {

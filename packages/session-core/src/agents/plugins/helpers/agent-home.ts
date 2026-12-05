@@ -113,6 +113,11 @@ export function resolveAgentHome(input: {
   return {
     providerId: input.providerId,
     envVar: spec.envVar,
+    extraEnv: (spec.extraEnv ?? []).map(({ name, value }) => {
+      if ('managed' in value) return { name, path: join(shadowHome, value.managed), whenSignIn: false };
+      const base = 'personRoot' in value ? moved || join(input.osHomeDir, spec.userPath) : input.osHomeDir;
+      return { name, path: join(base, 'personRoot' in value ? value.personRoot : value.personHome), whenSignIn: !!value.whenSignIn };
+    }),
     shadowHome,
     configRoot: join(input.guguHome, ...segments),
     userConfigRoot: moved || join(input.osHomeDir, spec.userPath),

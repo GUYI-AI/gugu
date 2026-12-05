@@ -35,3 +35,20 @@ it('uses the managed home at once, whether or not the user root has configuratio
   await importAgentHome(home, { groups: new Set(['settings']) });
   expect((await provision())?.configRoot).toBe(home.configRoot);
 });
+
+it('resolves extra variables into the managed home or the person\'s home, and marks the ones only a sign-in brings', () => {
+  const home = resolveAgentHome({
+    providerId: 'fixture', injectionMode: 'managed-config-root',
+    configRoot: { ...spec, extraEnv: [
+      { name: 'FIXTURE_DATA', value: { managed: '.local/share' }, evidence: 'Fixture data root.' },
+      { name: 'FIXTURE_PROGRAM', value: { personHome: '.local/share/fixture' }, evidence: 'Fixture program the vendor installed.' },
+      { name: 'FIXTURE_TOKENS', value: { personRoot: 'data/tokens.json', whenSignIn: true }, evidence: 'Fixture token file.' },
+    ] },
+    guguHome: '/gugu', osHomeDir: '/person', sourceEnv: {},
+  })!;
+  expect(home.extraEnv).toEqual([
+    { name: 'FIXTURE_DATA', path: join(home.shadowHome, '.local/share'), whenSignIn: false },
+    { name: 'FIXTURE_PROGRAM', path: join('/person', '.local/share/fixture'), whenSignIn: false },
+    { name: 'FIXTURE_TOKENS', path: join('/person', '.test', 'data/tokens.json'), whenSignIn: true },
+  ]);
+});

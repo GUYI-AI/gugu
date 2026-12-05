@@ -29,14 +29,26 @@ import { getPlugin } from '@main/core/agents/plugin-registry';
 const cache = new Map<string, Promise<Resolved>>();
 let prepareUpgrade: ((providerId: string) => Promise<void>) | undefined;
 
-type Resolved = { env: Record<string, string>; root: string };
+type ManagedHome = NonNullable<ReturnType<typeof resolveAgentHome>>;
+type Resolved = { env: Record<string, string>; root: string; home?: ManagedHome };
 
 export function setAgentHomeUpgradePreparation(prepare: (providerId: string) => Promise<void>): void {
   prepareUpgrade = prepare;
 }
 
 export async function resolveAgentHomeEnv(providerId: string, purpose?: 'version-probe'): Promise<Record<string, string>> {
-  return (await (purpose ? compute(providerId, purpose) : resolveOnce(providerId))).env;
+  const { env, home } = await (purpose ? compute(providerId, purpose) : resolveOnce(providerId));
+  return { ...env, ...(await signInEnv(home)) };
+}
+
+/**
+ * `extraEnv` entries that point at the person's own store once they brought their sign-in. Read per start, outside
+ * the cache: the person can import with or without Sign-in at any time.
+ */
+async function signInEnv(home: ManagedHome | undefined): Promise<Record<string, string>> {
+  const entries = home?.extraEnv?.filter((entry) => entry.whenSignIn) ?? [];
+  if (!home || entries.length === 0 || (await readAgentHomeMarker(home))?.upgradeSignIn !== 'reference') return {};
+  return Object.fromEntries(entries.map(({ name, path }) => [name, path]));
 }
 
 /**
@@ -116,8 +128,10 @@ async function compute(providerId: string, purpose?: 'version-probe'): Promise<R
   // Gugu always runs a managed harness in its own root; importing only decides what is copied in first.
   if (!purpose) await ensureAgentHome(home);
   const spec = configRoot;
+  const fixed = (home.extraEnv ?? []).filter((entry) => !entry.whenSignIn).map(({ name, path }) => [name, path] as const);
   return {
-    env: spec?.injectEnv === false ? {} : { [home.envVar]: home.configRoot },
+    env: spec?.injectEnv === false ? {} : { [home.envVar]: home.configRoot, ...Object.fromEntries(fixed) },
     root: home.shadowHome,
+    home,
   };
 }

@@ -28,6 +28,13 @@ export type AgentHomeImportGroup = {
   evidence: string;
 };
 
+/** See `AgentConfigRoot.extraEnv`. */
+export type AgentConfigRootExtraEnv = {
+  name: string;
+  value: { managed: string } | { personRoot: string; whenSignIn?: true } | { personHome: string; whenSignIn?: true };
+  evidence: string;
+};
+
 /** A persistent per-harness root. Declared groups drive fresh import, upgrade and explicit re-import. */
 export interface AgentConfigRoot {
   importGroups: readonly AgentHomeImportGroup[];
@@ -67,6 +74,15 @@ export interface AgentConfigRoot {
   envVar: string;
   /** Whether the host should override the child process environment with this root. */
   injectEnv?: boolean;
+  /**
+   * More variables the harness needs besides `envVar` to keep its files in Gugu's root, or to find the person's own
+   * store. `managed`: a path inside Gugu's home for this harness (the shadow home), e.g. `XDG_DATA_HOME` →
+   * `.local/share`. `personRoot` / `personHome`: a path in the person's own configuration root (where they keep it,
+   * their own `envVar` included) or in their real home; given always (a program the vendor installed there) or, with
+   * `whenSignIn`, only once the person brought their sign-in (a harness that reads its store from a variable needs no
+   * link). Computed per start next to `envVar`; each name must also be in `shellEnv.passThrough`.
+   */
+  extraEnv?: readonly AgentConfigRootExtraEnv[];
   /** 用户默认那份的位置,**相对 OS home**(如 `.kimi-code`)。❌ 不写绝对路径。 */
   userPath: string;
   /**
