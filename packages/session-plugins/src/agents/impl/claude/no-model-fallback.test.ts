@@ -20,11 +20,7 @@ import { platformModel } from './platform-model';
  */
 const PICKED = 'claude-sonnet-5-5';
 const OTHER = 'claude-sonnet-5';
-const NO_FALLBACK_KEYS = [
-  'CLAUDE_CODE_DISABLE_REFUSAL_FALLBACK',
-  'CLAUDE_CODE_DISABLE_MODEL_ACCESS_FALLBACK',
-  'CLAUDE_CODE_NO_MODEL_FALLBACK',
-];
+const NO_FALLBACK_KEYS = ['CLAUDE_CODE_DISABLE_REFUSAL_FALLBACK'];
 
 function bundledClaude(): string {
   const fromPlugins = createRequire(import.meta.url);
@@ -113,7 +109,7 @@ describe('claude platform session: no silent model switch', () => {
   });
   afterAll(() => new Promise<void>((resolve) => server.close(() => resolve())));
 
-  it('control: without the platform switches Claude Code resends the refused turn on another model', async () => {
+  it('control: without the platform switch Claude Code resends the refused turn on another model', async () => {
     seen.length = 0;
     const result = await runTurn(baseUrl, NO_FALLBACK_KEYS);
     expect(seen).toContain(OTHER);

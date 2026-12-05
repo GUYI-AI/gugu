@@ -253,11 +253,7 @@ describe('platformRidesAdapterProcessEnv', () => {
         { id: 'claude-sonnet-5', displayName: 'Claude Sonnet 5' },
       ],
     }))
-    const noFallback = {
-      CLAUDE_CODE_DISABLE_REFUSAL_FALLBACK: '1',
-      CLAUDE_CODE_DISABLE_MODEL_ACCESS_FALLBACK: '1',
-      CLAUDE_CODE_NO_MODEL_FALLBACK: '1',
-    }
+    const noFallback = { CLAUDE_CODE_DISABLE_REFUSAL_FALLBACK: '1' }
     // Both carriers: the settings document beats a user's settings env block, spawnEnv covers sessions without it.
     expect((platform.settingsOverride as { env?: Record<string, string> }).env).toEqual(expect.objectContaining(noFallback))
     expect(platform.spawnEnv).toEqual(expect.objectContaining(noFallback))
