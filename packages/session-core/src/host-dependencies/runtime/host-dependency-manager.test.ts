@@ -310,7 +310,7 @@ describe('programKind node-script: a same-named native program on PATH is not th
 // is on PATH, `opencode` finds the Electron app. Run with `--version` or `acp` it raises its window instead of answering.
 describe('an Electron desktop app of the same name on PATH is not the CLI', () => {
   const desktop = 'C:\\Users\\test\\AppData\\Local\\Programs\\ai.opencode.desktop\\opencode.exe';
-  const desktopAsar = 'C:\\Users\\test\\AppData\\Local\\Programs\\ai.opencode.desktop\\resources\\app.asar';
+  const desktopMarker = 'C:\\Users\\test\\AppData\\Local\\Programs\\ai.opencode.desktop\\LICENSE.electron.txt';
   const cli = 'C:\\Users\\test\\.local\\bin\\opencode.exe';
   const dependency: DependencyDescriptor = {
     id: 'opencode', name: 'OpenCode', category: 'agent', commands: ['opencode'], versionArgs: ['--version'],
@@ -327,7 +327,7 @@ describe('an Electron desktop app of the same name on PATH is not the CLI', () =
       throw new Error('unexpected ' + command + ' ' + args.join(' '));
     });
     ctx.findWindowsCommandPaths = vi.fn(async (command: string) =>
-      command === 'opencode' ? path : command === desktopAsar ? [desktopAsar] : []);
+      command === 'opencode' ? path : command === desktopMarker ? [desktopMarker] : []);
     const manager = new HostDependencyManager(ctx, { platform: 'windows', dependencies: [dependency], installMethodDetector: unknownDetector });
 
     const state = await manager.probe('opencode', { waitForInstallations: true });
@@ -525,8 +525,8 @@ describe('HostDependencyManager probe env (#6186)', () => {
     vi.mocked(ctx.exec).mockImplementation(async (command, args = [], options = {}) => {
       if (command === 'realpath') return { stdout: `${args[0]}\n`, stderr: '' };
       if (options.env?.PATH !== installedEnv.PATH) throw new Error('not found in inherited PATH');
-      // `where` also looks for a desktop app's `resources\app.asar` next to the hit; there is none.
-      if ((command === 'which' || command === 'where') && !String(args.at(-1)).endsWith('app.asar')) return { stdout: `${bin}\n`, stderr: '' };
+      // `where` also looks for a desktop app's `LICENSE.electron.txt` next to the hit; there is none.
+      if ((command === 'which' || command === 'where') && !String(args.at(-1)).endsWith('LICENSE.electron.txt')) return { stdout: `${bin}\n`, stderr: '' };
       if (command === bin) return { stdout: 'codex-cli 1.2.3\n', stderr: '' };
       throw new Error('unexpected command');
     });
