@@ -106,10 +106,12 @@ export async function subscribe(
     const acquired = await acquireForReader(input.conversationId);
     if (!acquired.ok) return acquired;
     const entry = acquired.value;
-    // The record is not written yet and the stand-in held still says what one made now would: keep it, and wait.
-    if (acquired.waiting && attached?.entry.standIn && !standInMoved(attached.entry)) {
+    // The record is not written yet and a stand-in is held: keep it and wait. ❌ a stand-in made now: once the first
+    // message has left its pending row, one made now says it as a finished turn, and the page would take the row still
+    // showing the turn's progress over to that (the progress gone until the record lands, as if the turn had ended).
+    if (acquired.notWritten && attached?.entry.standIn) {
       release(entry);
-      awaitRecord(acquired.waiting);
+      if (acquired.waiting) awaitRecord(acquired.waiting);
       return stopped ? fail('unsubscribed', '订阅在建好之前就被退掉了') : { ok: true, value: null };
     }
     if (stopped || entry === attached?.entry) {

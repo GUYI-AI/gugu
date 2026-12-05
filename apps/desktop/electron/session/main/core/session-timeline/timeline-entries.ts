@@ -284,14 +284,14 @@ function openFailure<T>(error: unknown): SessionTimelineResult<T> {
  * written. A harness that reported none gives none: the subscription follows its session row's changes as before.
  * Writers keep `acquire`: they act on the record itself.
  */
-export async function acquireForReader(conversationId: string, options: { cachedOnly?: boolean } = {}): Promise<SessionTimelineResult<TimelineEntry> & { waiting?: string }> {
+export async function acquireForReader(conversationId: string, options: { cachedOnly?: boolean } = {}): Promise<SessionTimelineResult<TimelineEntry> & { notWritten?: true; waiting?: string }> {
   const acquired = await acquire(conversationId, options);
   if (acquired.ok || acquired.error.code !== 'record_not_found') return acquired;
   const standIn = standInFor(conversationId);
   if (!standIn.ok) return standIn;
   const row = readSessionRow(conversationId);
   const reported = row?.config?.nativeRecord?.providerSessionId === row?.providerSessionId ? row?.config?.nativeRecord?.path : undefined;
-  return reported ? { ...standIn, waiting: reported } : standIn;
+  return { ...standIn, notWritten: true, ...(reported ? { waiting: reported } : {}) };
 }
 
 /** A stand-in made now (`standInOutdated` says when one made earlier no longer says the same). */

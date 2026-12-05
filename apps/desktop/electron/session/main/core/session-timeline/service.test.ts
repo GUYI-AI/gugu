@@ -1431,6 +1431,24 @@ describe('session timeline service', () => {
       await rm(dir, { recursive: true, force: true });
     });
 
+    it('the first message leaving its pending row before the record is written keeps the stand-in held: no finished turn is drawn in between', async () => {
+      // The pending row draws the first message with the turn's progress; a stand-in made now would say it as a finished
+      // turn and the page would take the row over to that (only the agent's name left until the record lands).
+      state.lifePending = ['conv-1:creation:0'];
+      const { dir, file, opened, events } = await notWrittenYet();
+      expect(userTexts(events.at(-1)!.result), 'the pending row draws it, not the stand-in').toEqual([]);
+      const pushed = events.length;
+      const { sessionLifeViewChannel } = await import('@shared/core/sessions/sessionEvents');
+      state.lifePending = [];
+      broadcast(sessionLifeViewChannel.name, { sessionId: 'conv-1' });
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      expect(events.length, 'no stand-in made now reaches the page').toBe(pushed);
+      await writeFile(file, '{"type":"queue-operation"}\n');
+      await awaitFact('the subscription followed the record', () => opened.length > 0 || undefined);
+      service.unsubscribe('sub-1');
+      await rm(dir, { recursive: true, force: true });
+    });
+
     it('a harness that reported no record path opens no watch: the session row changing is what the viewer follows', async () => {
       const { dir, file, opened, statuses } = await notWrittenYet({ reported: false });
       const { openRecordWatches } = await import('./record-arrival');
