@@ -13,7 +13,7 @@ export type FoldLane = 'open' | 'index';
 export type FoldJob = { session: string; lane: FoldLane };
 
 /** How many folds each lane runs at once. */
-export const FOLD_LANE_WIDTH: Readonly<Record<FoldLane, number>> = { open: 1, index: 1 };
+export const FOLD_LANE_WIDTH: Readonly<Record<FoldLane, number>> = { open: 2, index: 1 };
 
 /** The queued jobs to start now, given those running; `queued` is in the order asked. */
 export function startable<J extends FoldJob>(queued: readonly J[], running: readonly FoldJob[],
