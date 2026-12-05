@@ -173,8 +173,8 @@ export function locateSessionRecord(input: LocateSessionRecordInput): SessionRec
   if (!row.opencode) {
     // A Claude record whose file is known (an imported one, `config.nativeRecord`) is also read where it is, even by a
     // read kept to the managed root: that is reading a known file, not searching the person's config roots.
-    const own = row.format === 'claude' && input.recordPath ? claudeRecordRoot(providerSessionId, input.recordPath) : null;
-    return { supported: true, locator: { harness: row.format, providerSessionId, roots: candidates([...dirs.map((dir) => join(dir, row.sub)), own]) } };
+    const roots = candidates([...dirs.map((dir) => join(dir, row.sub)), knownRecordRoot(row.format, providerSessionId, input.recordPath)]);
+    return { supported: true, locator: { harness: row.format, providerSessionId, roots } };
   }
 
   // opencode 族：库文件名可以被 `<家>_DB` 整个指定(绝对路径排最前;相对路径换掉库名)。
@@ -195,9 +195,10 @@ export function locateSessionRecord(input: LocateSessionRecordInput): SessionRec
   };
 }
 
-/** `<root>/<project>/<session id>.jsonl` → `<root>`; null when the file is not this session's. */
-function claudeRecordRoot(providerSessionId: string, path: string): string | null {
-  return isAbsolute(path) && basename(path) === `${providerSessionId}.jsonl` ? dirname(dirname(path)) : null;
+/** A Claude record file `<root>/<project>/<session id>.jsonl` → `<root>`; null for another harness, or a file not this session's. */
+function knownRecordRoot(format: string, providerSessionId: string, path: string | undefined): string | null {
+  if (format !== 'claude' || !path || !isAbsolute(path) || basename(path) !== `${providerSessionId}.jsonl`) return null;
+  return dirname(dirname(path));
 }
 
 /** 一家的候选根：托管根 → 环境变量指的根(按序)→ 默认根，保序去重。 */
