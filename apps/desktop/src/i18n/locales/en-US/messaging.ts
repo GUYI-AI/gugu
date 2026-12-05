@@ -993,7 +993,7 @@ export default {
     "webhookCardManage": "View in group management",
     "agentOwnerUnavailableTag": "owner unavailable",
     "agentOwnerTag": "{{owner}}'s agent",
-    "agentOwnerSuffix": " ({{owner}}'s agent)",
+    "agentOwner": "{{owner}}'s agent",
     "actions": {
       "keepTemporary": "Make temporary",
       "keepPermanent": "Keep",

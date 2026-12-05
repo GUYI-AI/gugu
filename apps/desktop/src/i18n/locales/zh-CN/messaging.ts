@@ -988,7 +988,7 @@ export default {
     "webhookCardManage": "在群管理里查看",
     "agentOwnerUnavailableTag": "主人信息不可用",
     "agentOwnerTag": "{{owner}} 的智能体",
-    "agentOwnerSuffix": "（{{owner}} 的智能体）",
+    "agentOwner": "{{owner}} 的智能体",
     "actions": {
       "keepTemporary": "设为临时",
       "keepPermanent": "持续保存",
