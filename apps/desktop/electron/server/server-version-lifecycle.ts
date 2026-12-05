@@ -5,7 +5,7 @@ import path from 'node:path'
 import { pruneVersions, readVersionPin } from './server-account-versions'
 import { activityProof, readServerAccount } from './server-layout'
 import { assertPackageEnvironment } from './server-package-environment.mts'
-import { pointCurrent as pointCurrentFile } from './server-boot.cjs'
+import { currentPackageDirectory, pointCurrent as pointCurrentFile } from './server-boot.cjs'
 import { legacyGuardActive, readBadVersions, readPendingVerify, writePendingVerify } from './server-startup'
 import { createServerUpdateStateWriter, readUpdateRecord } from './server-update-state'
 
@@ -87,7 +87,7 @@ export function createServerVersionLifecycle(options: {
         ...held.values(), ...(options.running?.() ?? [])])
       if (previous) keep.add(previous)
       if (legacy) { keep.add(legacy.version); if (legacy.previous) keep.add(legacy.previous) }
-      try { keep.add(path.basename(fs.realpathSync(path.join(home, 'current')))) } catch { return [] }
+      try { keep.add(path.basename(currentPackageDirectory(home))) } catch { return [] }
       const pending = readPendingVerify(home)
       if (pending) { keep.add(pending.from); keep.add(pending.to) }
       // install.sh publishes its lease before the target appears. Recheck at deletion.
@@ -111,7 +111,7 @@ export async function activateServerPackage(home: string, directory: string, opt
   const to = path.basename(target)
   if (isServerPackageBad(home, to)) throw new ServerPackageDeferredError(ROLLED_BACK_MESSAGE)
   const current = path.join(home, 'current')
-  const previous = fs.existsSync(current) ? fs.realpathSync(current) : target
+  const previous = fs.existsSync(current) ? currentPackageDirectory(home) : target
   if (options.migrateFrom && !/^[0-9][A-Za-z0-9.-]*$/.test(options.migrateFrom)) throw new Error('Invalid legacy migration version')
   const from = options.migrateFrom ? fs.realpathSync(path.join(versions, options.migrateFrom)) : previous
   if (path.dirname(from) !== versions) throw new Error('Rollback version is outside the installation')

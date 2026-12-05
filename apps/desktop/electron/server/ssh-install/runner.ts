@@ -60,6 +60,7 @@ import {
   type ProbeResult,
   type SshTarget,
 } from './logic'
+import { windowsProbeCommand } from './windows-shell'
 
 export type SshRunResult = { code: number | null; stdout: string; stderr: string }
 
@@ -224,7 +225,8 @@ function describeMachine(probe: ProbeResult, currentUserId: string | null): Serv
 export async function runSshInstall(target: SshTarget, run: InstallRun, deps: SshInstallDeps): Promise<ServerSshInstallState & { awaitingConfirmation?: true }> {
   const timeouts = { ...DEFAULT_TIMEOUTS, ...deps.timeouts }
   const upgradeOnly = deps.mode === 'upgrade'
-  const scriptArgs = buildSshArgs(target, { controlPath: deps.controlPath, persist: deps.controlPersist, batch: upgradeOnly })
+  const sshOptions = { controlPath: deps.controlPath, persist: deps.controlPersist, batch: upgradeOnly }
+  const scriptArgs = buildSshArgs(target, sshOptions)
   let current: ServerSshInstallStepId = 'connect'
   // 这次运行在那台机器上留下了什么:取消 / 失败时如实说(behavior「不留半截东西而不说」)。
   let didInstall = false
@@ -324,9 +326,21 @@ export async function runSshInstall(target: SshTarget, run: InstallRun, deps: Ss
     current = 'detect'
   }
 
+  let windows = false
   const probe = async (limit: { kind: 'total' | 'idle'; ms: number }, timeoutReason: ServerSshInstallFailureReason): Promise<ProbeResult> => {
-    const result = await ssh(probeScript(), { limit, timeoutReason, sensitiveOutput: true })
-    const parsed = parseProbeOutput(result.stdout)
+    const options = { limit, timeoutReason, sensitiveOutput: true }
+    const probeWindows = () => ssh('', { ...options, args: buildSshArgs(target, { ...sshOptions, remoteCommand: windowsProbeCommand(deps.channel) }) })
+    let result = windows ? await probeWindows() : await ssh(probeScript(), options)
+    let parsed = parseProbeOutput(result.stdout)
+    if (!windows && !parsed && authenticated && result.code !== 0 && result.code !== null) {
+      const fallback = await probeWindows()
+      const detected = parseProbeOutput(fallback.stdout)
+      if (fallback.code === 0 && detected?.os === 'Windows') {
+        windows = true
+        result = fallback
+        parsed = detected
+      }
+    }
     // 认证通过、脚本也跑了,却读不到标记:对方的登录脚本把我们的脚本吞了或改了(`exec zsh`、往 stdin 读东西)。
     if (!parsed) throw new StepFailure('shellStartup', lastLines(`${result.stdout}\n${result.stderr}`))
     if (parsed.statusError) throw new StepFailure('unknown', parsed.statusError)

@@ -61,6 +61,8 @@ function retireAccount(home, account) {
   moveAccount(account, destination)
 }
 function syncAccountAlias(home, id) {
+  // Windows has no older Unix installs that need this compatibility alias.
+  if (process.platform === 'win32') return
   const legacy = path.join(home, 'accounts')
   if (!id && !fs.existsSync(legacy)) return
   fs.mkdirSync(legacy, { recursive: true })
@@ -137,8 +139,22 @@ function pointCurrent(home, directory) {
   if (path.dirname(target) !== versions) throw new Error('Version is outside the managed versions directory')
   const temporary = path.join(home, `current.boot-${process.pid}`)
   fs.rmSync(temporary, { force: true })
-  fs.symlinkSync(path.relative(home, target), temporary)
+  if (process.platform === 'win32') {
+    const name = path.basename(target)
+    if (!version(name)) throw new Error('Invalid managed server version')
+    fs.writeFileSync(temporary, `${name}\n`, { flag: 'wx' })
+  } else fs.symlinkSync(path.relative(home, target), temporary)
   fs.renameSync(temporary, path.join(home, 'current'))
+}
+function currentPackageDirectory(home) {
+  const current = path.join(home, 'current')
+  if (process.platform !== 'win32') return fs.realpathSync(current)
+  const name = fs.readFileSync(current, 'utf8').trim()
+  if (!version(name)) throw new Error('Invalid current server version')
+  const versions = fs.realpathSync(path.join(home, 'versions'))
+  const target = fs.realpathSync(path.join(versions, name))
+  if (path.dirname(target) !== versions) throw new Error('Version is outside the managed versions directory')
+  return target
 }
 function live(pid) {
   try { process.kill(pid, 0) } catch (error) { return error.code !== 'ESRCH' }
@@ -336,7 +352,7 @@ function checkPendingBoot(home) {
   const record = { state: 'idle', version: pending.from, at,
     lastOutcome: { kind: 'rolledBack', bad: pending.to, back: pending.from, at,
       ...(pending.request !== undefined ? { request: pending.request } : {}) } }
-  const current = fs.realpathSync(path.join(home, 'current'))
+  const current = currentPackageDirectory(home)
   pointCurrent(home, previous)
   // Retain this package's retry path: an older rollback package cannot repair our pin.
   try { writeVersionPin(home, record) }
@@ -351,7 +367,7 @@ function checkPendingBoot(home) {
   return true
 }
 
-module.exports = { acquireHomeLock, claimHomeLock, ownsHomeLock, homeLockHolder, readPendingVerify, writePendingVerify, markServerReady, writeJson, pointCurrent, readBadVersions, legacyGuardActive, migrateAccountLayout, prepareAccountLogin, readCurrentAccount, inspectAccountLayout, assertAccountLayoutReady }
+module.exports = { acquireHomeLock, claimHomeLock, ownsHomeLock, homeLockHolder, readPendingVerify, writePendingVerify, markServerReady, writeJson, pointCurrent, currentPackageDirectory, readBadVersions, legacyGuardActive, migrateAccountLayout, prepareAccountLogin, readCurrentAccount, inspectAccountLayout, assertAccountLayoutReady }
 
 // Importing these same helpers from a bundle never counts another attempt.
 if (process.argv[2] === 'run' && process.execArgv.some((arg, i) => arg === '--require' && process.execArgv[i + 1] === __filename)) {
