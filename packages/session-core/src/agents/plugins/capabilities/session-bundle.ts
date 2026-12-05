@@ -269,7 +269,11 @@ const agentConfigRootSchema = z
         omitKeys: z.array(z.string().min(1)).optional(),
         target: importPathSchema(false).optional(),
         isLegacyGeneratedTarget: z.custom<(existing: string) => boolean>((value) => typeof value === 'function').optional(),
-      }).strict()])),
+      }).strict().refine(
+        // The import reads keys only out of JSON(C) and TOML (`parseDocument`); a keyed YAML file fails every import.
+        (entry) => !(entry.keys || entry.omitKeys) || /\.(json|jsonc|toml)$/.test(entry.path),
+        { message: 'configRoot.importGroups[].paths[].keys/omitKeys only apply to .json/.jsonc/.toml files' },
+      )])),
       evidence: z.string().min(1),
     }).strict()),
     credentialPaths: z.array(z.object({ path: z.string().min(1), evidence: z.string().min(1) }).strict()),

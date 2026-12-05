@@ -35,8 +35,9 @@ export const hermesSessionBundleDescriptor = {
   shellEnv: { passThrough: ['HERMES_HOME'] },
   configRoot: {
     importGroups: [
-      { id: 'settings', paths: [{ path: 'config.yaml', omitKeys: ['mcp_servers'] }], evidence: `${HERMES_SOURCE} cli-config.yaml.example: providers, model and agent settings.` },
-      { id: 'mcp', paths: [{ path: 'config.yaml', keys: ['mcp_servers'] }], evidence: `${HERMES_SOURCE} tools/mcp_tool_registration.py reads mcp_servers from config.yaml.` },
+      // One YAML file holds providers, model, agent settings and `mcp_servers`; the import splits only JSON and TOML
+      // files by key, so it travels whole with the settings.
+      { id: 'settings', paths: ['config.yaml'], evidence: `${HERMES_SOURCE} cli-config.yaml.example: providers, model, agent settings and mcp_servers.` },
       { id: 'rules', paths: ['SOUL.md', 'memories/'], evidence: `${HERMES_SOURCE}: SOUL.md is loaded only from HERMES_HOME; memories/ holds MEMORY.md and USER.md.` },
       { id: 'skills', paths: ['skills/'], evidence: `${HERMES_SOURCE}: skills/ under HERMES_HOME.` },
     ],
