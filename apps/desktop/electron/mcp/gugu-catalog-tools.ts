@@ -160,11 +160,19 @@ const toolArgsSchema = z.preprocess(
   z.record(z.string(), z.unknown()).optional(),
 ).describe('As catalog_list shows.')
 
-const CATALOG_DESCRIPTIONS = {
-  // Both halves of what the catalog holds (D-04 咕咕's less-used tools, D-02 / D-10 the installed Apps'): see product-platform-prompt.ts.
-  catalog_list: 'Tools not in your tool list — acting for your owner (as_owner sends, their friends, invitations), topics, groups, schedules, installed Apps\' — one line each: call signature (? = optional) and what it does; an exact tool name as name gives its full definition. A skill line names a SKILL.md to read when your task matches.',
-  catalog_call: 'Run a catalog_list tool by name, with the same checks and results as a listed one; wrong arguments come back with its definition.',
-} as const
+/**
+ * Both halves of what the catalog holds (D-04 咕咕's less-used tools, D-02 / D-10 the installed Apps'): see product-platform-prompt.ts.
+ * 咕咕's half is named by the families of the tools this server registered and does not list (`expert_*`, `topic_*`…), read
+ * off the server, never written by hand: a hand-written list missed experts when they were added (gugu-dev#2265).
+ */
+const catalogListDescription = (families: readonly string[]) =>
+  `Tools not in your tool list — installed Apps' and ${families.map((family) => `${family}_*`).join(', ')} — one line each: call signature (? = optional) and what it does; an exact tool name as name gives its full definition. A skill line names a SKILL.md to read when your task matches.`
+const CATALOG_CALL_DESCRIPTION = 'Run a catalog_list tool by name, with the same checks and results as a listed one; wrong arguments come back with its definition.'
+
+/** The families (`expert` of `expert_list`) of this server's tools that only the catalog holds, in name order. */
+function catalogFamilies(server: McpServer, listedTools: ReadonlySet<string>): string[] {
+  return [...new Set(unlistedTools(server, listedTools).map((tool) => tool.name.split('_')[0]))].sort()
+}
 
 const text = (value: unknown): CallToolResult => ({ content: [{ type: 'text', text: JSON.stringify(value) }] })
 /**
@@ -196,8 +204,10 @@ const callOf = (name: string, schema: Tool['inputSchema']): string => {
   return `${name}(${params.join(', ')})`
 }
 
+/** Register last: catalog_list's description names the families of the tools registered before it. */
 export function registerGuguCatalogTools(server: McpServer, source: CatalogSource, leftOut?: CatalogLeftOut, skills?: CatalogSkills, listedTools = GUGU_LISTED_TOOLS): void {
-  for (const [name, description] of Object.entries(CATALOG_DESCRIPTIONS)) assertMcpToolDescriptionWithinBudget(name, description)
+  const descriptions = { catalog_list: catalogListDescription(catalogFamilies(server, listedTools)), catalog_call: CATALOG_CALL_DESCRIPTION }
+  for (const [name, description] of Object.entries(descriptions)) assertMcpToolDescriptionWithinBudget(name, description)
   const lookup = async (name: string) =>
     unlistedTools(server, listedTools).find((tool) => tool.name === name) ?? (await source(name)).find((tool) => tool.name === name)
   const find = async (name: string): Promise<CatalogTool> => {
@@ -218,7 +228,7 @@ export function registerGuguCatalogTools(server: McpServer, source: CatalogSourc
   }
   server.registerTool(
     'catalog_list',
-    { description: CATALOG_DESCRIPTIONS.catalog_list, inputSchema: z.object({ ...listWindowShape, name: z.string().optional().describe(CATALOG_SEARCH_DESCRIPTION) }).strict() },
+    { description: descriptions.catalog_list, inputSchema: z.object({ ...listWindowShape, name: z.string().optional().describe(CATALOG_SEARCH_DESCRIPTION) }).strict() },
     async (args) => {
       // An exact catalog tool name gives that tool's full definition: what to pass, without another round trip. Asked
       // before any listing, and of the one source holding the name, so an App that never answers holds nothing else up.
@@ -252,7 +262,7 @@ export function registerGuguCatalogTools(server: McpServer, source: CatalogSourc
   )
   server.registerTool(
     'catalog_call',
-    { description: CATALOG_DESCRIPTIONS.catalog_call, inputSchema: z.object({ tool: toolNameSchema.describe(TOOL_NAME_DESCRIPTION), args: toolArgsSchema }).strict() },
+    { description: descriptions.catalog_call, inputSchema: z.object({ tool: toolNameSchema.describe(TOOL_NAME_DESCRIPTION), args: toolArgsSchema }).strict() },
     async ({ tool, args }, extra) => {
       const entry = await find(tool)
       // Claude, fresh from a skill's `catalog_call({ tool, args: { … } })` example, put the arguments in a second `args`
