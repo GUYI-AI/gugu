@@ -13,6 +13,7 @@ import type { TranscriptTurn } from '@session-chat/model';
 import type { PendingPrompt } from '@session-chat/state/pending-prompt';
 import { batch } from 'solid-js';
 import { splitActiveTurn } from '../../../../session-core/src/session-record/runtime-turn';
+import { withContinuedActiveTurn } from '@session-chat/state/conversation-segments';
 import { applyTranscriptSnapshot, planHistorySync } from '../../../../../apps/desktop/src/components/assistant-ui/transcript-sync';
 import { projectSessionPendingDeliveries } from '../../../../../apps/desktop/src/lib/pendingSessionDeliveries';
 import { projectPhonePendingInputs } from '../../../../../apps/desktop/src/components/session-watch/phone-pending-inputs';
@@ -167,8 +168,9 @@ export async function runScenario(scenario: Scenario, shotDir: string): Promise<
 
   /**
    * @@@absent - words nowhere in the page are either lost or above the rows the list keeps rendered. Scroll up to
-   * look (sampling paused, so the scroll itself is not judged); found only after scrolling means scrolled away, and
-   * those findings go.
+   * look once the scenario has ended; found only after scrolling means scrolled away, and those findings go. Looking
+   * mid-run moved the page: a programmatic scroll leaves the reader's follow-the-bottom (ChatRoot `recordReaderScroll`),
+   * and the page then anchored and jumped on the next update (r01: 2.5k px up), a jump the reader never causes.
    */
   const checked = new Set<Finding>();
   const confirmAbsent = async () => {
@@ -182,6 +184,8 @@ export async function runScenario(scenario: Scenario, shotDir: string): Promise<
     if (scroller) {
       paused = true;
       const back = scroller.scrollTop;
+      // Back by distance from the bottom: rows measured while looking change the height above them.
+      const fromBottom = scroller.scrollHeight - scroller.clientHeight - back;
       // Words back in place without scrolling came back after going missing: that absence was real, keep it.
       const ids = new Set(open.map((f) => f.absent!).filter((id) => !returned.has(id)));
       while (ids.size && scroller.scrollTop > 0) {
@@ -192,7 +196,7 @@ export async function runScenario(scenario: Scenario, shotDir: string): Promise<
           if (p && wordsInPage(host, p.text)) { found.add(id); ids.delete(id); }
         }
       }
-      scroller.scrollTop = back;
+      scroller.scrollTop = scroller.scrollHeight - scroller.clientHeight - fromBottom;
       await nextFrame(); await nextFrame();
       paused = false;
     }
@@ -234,7 +238,6 @@ export async function runScenario(scenario: Scenario, shotDir: string): Promise<
       } else {
         for (let i = 0; i < (step.frames ?? 3); i += 1) await nextFrame();
       }
-      await confirmAbsent();
     }
     for (let i = 0; i < 6; i += 1) await nextFrame();
     record(settleRules(host, ledger()));
@@ -318,6 +321,17 @@ function withClientIds(folded: Folded): (turn: TranscriptTurn) => TranscriptTurn
   };
 }
 
+/**
+ * Turn state for R6: the running turn is live, and so are the ended turns it carries on (a turn the agent opened
+ * because its background work finished joins the one before it, conversation-segments `withContinuedActiveTurn`, #2587).
+ */
+function processStates(turns: readonly TranscriptTurn[]): Record<string, 'live' | 'done'> {
+  const { settled, active } = splitActiveTurn(turns, undefined);
+  const { committed } = withContinuedActiveTurn({ committed: settled, active });
+  const live = new Set([...settled.slice(committed.length), ...(active ? [active] : [])]);
+  return Object.fromEntries(turns.map((turn) => [`${turn.id}:process`, live.has(turn) ? 'live' : 'done']));
+}
+
 /** How the host's updates reach the page while a record is written. */
 export type Timing = {
   name: string;
@@ -370,9 +384,7 @@ export function recordScenario(folded: Folded, timing: Timing): Scenario {
     const now = new Set(promise.map((p) => p.id));
     const withdraw = [...before].filter((id) => !now.has(id));
     before = now;
-    const processes: Record<string, 'live' | 'done'> = {};
-    const { active } = splitActiveTurn(turns, undefined);
-    for (const turn of turns) processes[`${turn.id}:process`] = turn === active ? 'live' : 'done';
+    const processes = processStates(turns);
     return {
       note: `record lines 1-${snap.lines}${queued.length ? ` (+${queued.length} queued)` : ''}`,
       promise,
@@ -401,9 +413,7 @@ export function recordScenario(folded: Folded, timing: Timing): Scenario {
  */
 export function recordOpenScenario(folded: Folded): Scenario {
   const turns = folded.cold.turns;
-  const { active } = splitActiveTurn(turns, undefined);
-  const processes: Record<string, 'live' | 'done'> = {};
-  for (const turn of turns) processes[`${turn.id}:process`] = turn === active ? 'live' : 'done';
+  const processes = processStates(turns);
   return { id: `${folded.name}@open`, sources: [folded.name], tail: 2, height: 2400, steps: [{
     note: `record lines 1-${folded.cold.lines}, opened cold`,
     promise: folded.cold.expected.map((e) => ({ id: `line:${e.id}`, text: e.text })),
