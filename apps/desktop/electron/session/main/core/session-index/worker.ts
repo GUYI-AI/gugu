@@ -1,8 +1,12 @@
 import Database from 'better-sqlite3';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { parentPort, workerData } from 'node:worker_threads';
 import type { TranscriptTurn } from '@gugu/session-core/acp';
 import { createSessionRecordSource, createSessionTimeline, emptyRecordSource, type SessionRecordLocator } from '@gugu/session-core/session-record';
 import type { HostTurnEnd } from '@gugu/session-core/session-record/host-turn-end';
+import { createTurnStore } from '../session-timeline/turn-store';
 import { createSessionIndexStore, openSessionIndex, readIndexState } from './store';
 
 export type IndexSource = {
@@ -45,18 +49,25 @@ async function read(job: Extract<IndexCommand, { kind: 'read' }>) {
   try {
     const before = await stamp();
     if (!job.force && before && before === previous?.stamp) return 'unchanged';
-    const timeline = await createSessionTimeline(source, {
-      sessionId,
-      ...(journalSource ? { journal: journalSource } : {}),
-      ...(hostEnds ? { hostTurnEnds: { read: () => hostEnds, subscribe: () => () => {} } } : {}),
-    });
+    // Settled turns go to a store of this read's own, so the index holds one page at a time, not the conversation.
+    const turnsDir = await mkdtemp(join(tmpdir(), 'gugu-index-turns-'));
     try {
-      const turns = timeline.getSnapshot({ limit: Number.MAX_SAFE_INTEGER }).turns;
-      const after = await stamp();
-      if (job.backfill && !active.get(sessionId)) return 'unchanged';
-      store.replace(sessionId, turns, before === after ? before : null);
+      const timeline = await createSessionTimeline(source, {
+        sessionId,
+        turnStore: createTurnStore(turnsDir),
+        ...(journalSource ? { journal: journalSource } : {}),
+        ...(hostEnds ? { hostTurnEnds: { read: () => hostEnds, subscribe: () => () => {} } } : {}),
+      });
+      try {
+        const kept = await store.replace(sessionId, timeline.pages());
+        const after = await stamp();
+        if (job.backfill && !active.get(sessionId)) return 'unchanged';
+        store.finish(sessionId, kept, before === after ? before : null);
+      } finally {
+        timeline.dispose();
+      }
     } finally {
-      timeline.dispose();
+      await rm(turnsDir, { recursive: true, force: true });
     }
     return 'indexed';
   } catch (error) {
