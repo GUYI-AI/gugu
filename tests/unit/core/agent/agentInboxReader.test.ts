@@ -450,15 +450,16 @@ describe('an enqueuing host (session-life)', () => {
   // A desktop session agent's rows are read once it accepts them; the turn it then ran failing is that turn's failure.
   it('a turn that failed after its rows were accepted is said as failed, with the reason the runtime gave, and touches no read marker', async () => {
     const cloud = cloudWith(1)
-    const said: Array<{ reason: string; chatId: string; turn: boolean }> = []
+    const said: Array<{ reason: string; chatId: string; turn: boolean; detail?: string }> = []
     const marked: string[] = []
-    const { deps } = makeDeps(cloud, { postDisclosure: async (row) => { said.push({ reason: row.reason, chatId: row.chatId, turn: row.key.startsWith('turn-failure:') }) }, markRead: async ({ messageId }) => { marked.push(messageId) } })
+    const { deps } = makeDeps(cloud, { postDisclosure: async (row) => { said.push({ reason: row.reason, chatId: row.chatId, turn: row.key.startsWith('turn-failure:'), detail: row.detail }) }, markRead: async ({ messageId }) => { marked.push(messageId) } })
     const source = { row: { ...row(1), chatKind: 'group', chatPublicId: null, chatName: null, chatCreatorUserId: null, listenMode: 'active',
       notificationLevel: 'all', lastReadSeq: 0, senderType: 'human', senderDisplayName: null, senderGuguNumber: null, contentType: 'text', toUserIds: [AGENT],
       isWhisper: false, replyToMessageId: null, replyToSenderUserId: null, replyToContent: null, threadRootId: null, isThreadRoot: false } as AgentInboxUnreadRow }
     const disclosure = await discloseInboxRowsFailed(AGENT, [source], deps, { kind: 'turnFailed', cause: { name: 'WireError', message: 'The Claude Agent process exited unexpectedly' } })
     expect(disclosure).toEqual({ said: true, reason: 'generic' })
-    expect(said).toEqual([{ reason: 'generic', chatId: row(1).chatId, turn: true }])
+    // Unclassified, so the row says the agent's own error as it was given.
+    expect(said).toEqual([{ reason: 'generic', chatId: row(1).chatId, turn: true, detail: 'The Claude Agent process exited unexpectedly' }])
     expect(marked).toEqual([])
   })
 

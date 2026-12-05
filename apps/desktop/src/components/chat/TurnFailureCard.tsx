@@ -13,6 +13,8 @@ import './turn-failure-card.css'
 
 type TurnFailureCardProps = {
   reason: AgentFailureReason
+  /** An unclassified failure's own error, shown as written. */
+  detail?: string | null
   displayName: string
   agentId?: string | null
   avatar?: string | null
@@ -27,7 +29,7 @@ type TurnFailureCardProps = {
 }
 
 /** The same presentation for a persisted chat failure and a retryable device command. */
-export function TurnFailureCard({ reason, displayName: name, agentId, avatar, createdAt, count = 1, recovered = false,
+export function TurnFailureCard({ reason, detail, displayName: name, agentId, avatar, createdAt, count = 1, recovered = false,
   placement, onRetry, retrying, onOpenSettings, onDismiss }: TurnFailureCardProps) {
   const { t } = useTranslation('messaging')
   const identity = useAvatarIdentity(agentId ?? '')
@@ -36,7 +38,7 @@ export function TurnFailureCard({ reason, displayName: name, agentId, avatar, cr
   const [detailOpen, setDetailOpen] = useState(false)
   const presentation = turnFailurePresentation(reason)
   const title = t(presentation.titleKey)
-  const cause = t(presentation.bodyKey)
+  const cause = detail || t(presentation.bodyKey)
   const recoveredLabel = t(presentation.recoveredKey, { name: displayName, count })
   return (
     <div className="tfc-line" data-placement={placement}>
