@@ -4,6 +4,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { GeneralSection } from '@/components/settings/GeneralSection'
 import { i18n, LocalizationProvider } from '@/i18n'
 import '@/i18n/registerMainCatalog'
+import '@/i18n/registerSettingsCatalog'
 import { ThemeProvider } from '@/store/theme'
 import type { AppPlatform, SystemPermissionState } from '@/platform/types'
 import { createReactHarness } from '../../../support/testHarness'
@@ -14,6 +15,7 @@ const host = vi.hoisted(() => {
   return {
     permission,
     refresh: vi.fn(),
+    change: vi.fn().mockResolvedValue(true),
     showNotification: vi.fn<AppPlatform['showNotification']>().mockResolvedValue({ error: 'Native notification refusal' }),
   }
 })
@@ -33,6 +35,7 @@ vi.mock('@/platform', async (original) => {
   }
 })
 vi.mock('@/lib/systemPermissions', () => ({
+  changeSystemPermission: host.change,
   useSystemPermissionStates: () => ({
     states: { notifications: host.permission.value },
     refresh: host.refresh,
@@ -45,23 +48,25 @@ let harness: ReturnType<typeof createReactHarness>
 beforeEach(async () => {
   host.permission.value = 'blocked'
   host.refresh.mockClear()
+  host.change.mockClear()
   host.showNotification.mockClear()
   await i18n.changeLanguage('en-US')
   harness = createReactHarness()
 })
 afterEach(() => harness.cleanup())
 
-const openSettings = (onOpenPermissions = vi.fn()) => harness.render(
-  <LocalizationProvider><ThemeProvider><GeneralSection onOpenPermissions={onOpenPermissions} /></ThemeProvider></LocalizationProvider>,
+const openSettings = () => harness.render(
+  <LocalizationProvider><ThemeProvider><GeneralSection /></ThemeProvider></LocalizationProvider>,
 )
 
-it('routes a blocked notification to Device control and refreshes after a test refusal', async () => {
-  const openPermissions = vi.fn()
-  await openSettings(openPermissions)
+it('sends a blocked notification to system settings and refreshes after a test refusal', async () => {
+  await openSettings()
+  expect(harness.container.querySelector(blockedRow)?.textContent).toContain('The system is blocking')
   const shortcut = harness.container.querySelector<HTMLButtonElement>(`${blockedRow} button`)
-  expect(shortcut?.textContent).toBe('Turn on in Device control')
+  expect(shortcut?.textContent).toBe('Open System Settings')
   await act(async () => { shortcut?.click() })
-  expect(openPermissions).toHaveBeenCalledTimes(1)
+  expect(host.change).toHaveBeenCalledExactlyOnceWith('notifications', 'blocked')
+  host.refresh.mockClear()
 
   const send = harness.container.querySelector<HTMLButtonElement>('button[aria-label="Send a test notification"]')
   expect(send).not.toBeNull()
@@ -71,6 +76,17 @@ it('routes a blocked notification to Device control and refreshes after a test r
   expect(host.refresh).toHaveBeenCalledTimes(1)
   expect(harness.container.querySelector('[role="status"]')?.textContent).toContain('Gugu does not have notification permission')
   expect(harness.container.textContent).not.toContain('Native notification refusal')
+})
+
+it('asks for a permission the system has not asked about yet instead of calling it blocked', async () => {
+  host.permission.value = 'prompt'
+  await openSettings()
+  expect(harness.container.querySelector(blockedRow)?.textContent).not.toContain('blocking')
+  const shortcut = harness.container.querySelector<HTMLButtonElement>(`${blockedRow} button`)
+  expect(shortcut?.textContent).toBe('Turn on notifications')
+  await act(async () => { shortcut?.click() })
+  expect(host.change).toHaveBeenCalledExactlyOnceWith('notifications', 'prompt')
+  expect(host.refresh).toHaveBeenCalledTimes(1)
 })
 
 it('offers the test action without reporting an unreadable permission as blocked', async () => {
