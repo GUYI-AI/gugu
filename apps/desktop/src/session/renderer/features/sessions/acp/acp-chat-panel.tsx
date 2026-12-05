@@ -282,9 +282,11 @@ export const AcpChatPanel = observer(function AcpChatPanel({
   const lastTurnSignIn = useLastTurnSignIn(store?.chatState.transcript);
   // #6264 会话在别的机器上:登录读数与重新登录都在那台机器上(与资源库「账号」一行同一条路)。
   const { auth: harnessAuth } = useAgentAuthStatus(providerId, undefined, { probe: false, machine });
-  const signInExpired = !!lastTurnSignIn && isAuthExpired(harnessAuth);
+  // The person's own sign-in, referenced: Gugu's sign-in would land in its own root, so the line only says what they do.
+  const signInReferenced = lastTurnSignIn === 'referenced';
+  const signInExpired = !!lastTurnSignIn && !signInReferenced && isAuthExpired(harnessAuth);
   // 同一个信号(这一轮因凭据不能用而失败),而这家在这台电脑上压根没登录过(MiMo 没 key 时):说「还没登录」。
-  const signInMissing = !!lastTurnSignIn && !signInExpired && harnessAuth?.status?.kind === 'unauthenticated';
+  const signInMissing = !!lastTurnSignIn && !signInReferenced && !signInExpired && harnessAuth?.status?.kind === 'unauthenticated';
   // Expired credentials go directly to the existing login flow, scoped to this session's machine.
   const signInAgain = useCallback((anchor?: HTMLElement) => {
     if ((signInExpired || lastTurnSignIn === 'revoked') && agent) connections.signIn(agent, machine);
@@ -363,7 +365,7 @@ export const AcpChatPanel = observer(function AcpChatPanel({
         detail: `interrupted-by-${interruptedBy}`,
       });
     }
-    if (!error && birthGroup.join && !signInExpired && !signInMissing) {
+    if (!error && birthGroup.join && !signInExpired && !signInMissing && !signInReferenced) {
       // Started from a group chat and not in it: messages there cannot reach this agent until the join succeeds.
       return {
         code: 'group-join-failed',
@@ -371,6 +373,9 @@ export const AcpChatPanel = observer(function AcpChatPanel({
         detail: birthGroup.join.reason,
         actions: [{ label: translate('transcript.condition.retry'), pending: birthGroup.retrying, run: birthGroup.retry }],
       };
+    }
+    if (!error && signInReferenced) {
+      return { code: 'auth-required', label: translate('chat.signInReferencedLead', { agent: agent?.name ?? providerId ?? '' }), detail: 'sign-in-referenced' };
     }
     if (!error) {
       return (
@@ -545,7 +550,7 @@ export const AcpChatPanel = observer(function AcpChatPanel({
       }
     })();
     return condition;
-  }, [store, store?.loadError, store?.reconcileAwaitingLink, providerId, cliAuthMethod, openAgentAccount, translate, machine, navigate, signInExpired, signInMissing, lastTurnSignIn, signInAgain, agent, connections.signIn, membershipLock, interruptedBy, restarting, birthGroup.join, birthGroup.retrying, birthGroup.retry, machineLinkLabel]);
+  }, [store, store?.loadError, store?.reconcileAwaitingLink, providerId, cliAuthMethod, openAgentAccount, translate, machine, navigate, signInExpired, signInMissing, signInReferenced, lastTurnSignIn, signInAgain, agent, connections.signIn, membershipLock, interruptedBy, restarting, birthGroup.join, birthGroup.retrying, birthGroup.retry, machineLinkLabel]);
   useEffect(() => {
     if (!store) return;
     conditionRuns.current = condition?.actions?.map((action) => action.run) ?? [];

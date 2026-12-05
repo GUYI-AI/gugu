@@ -46,6 +46,7 @@ import {
   makeToolId,
   permissionWaitKind,
   runningBackgroundCommands,
+  turnRevertAnchor,
   withDeclaredEffortCategory,
 } from '@gugu/session-core/acp';
 import type { Result } from '@gugu/session-shared';
@@ -72,7 +73,7 @@ import type {
 } from './cell-deps';
 import { PermissionBroker, selectAutoApproveOption } from './permission-broker';
 import { RawAcpLog, type RawAcpEvent } from './raw-log';
-import { acceptPromptMessage, cancelledPromptResult, settleAcceptedRequests, type PromptRequest, type PromptResult } from './prompt-request';
+import { acceptPromptMessage, cancelledPromptResult, settleAcceptedRequests, settledTurnResult, type PromptRequest, type PromptResult } from './prompt-request';
 import { PromptEchoes } from './prompt-echoes';
 import { prepareNativePrompt, type NativePromptPreparation } from './prompt-preparation';
 import { replyItems } from '@gugu/session-core/session-record/reply-process';
@@ -712,7 +713,7 @@ export class SessionCell {
       && this.machine.phase.kind === 'ready') {
       const classified = classifyTurnFailure({ at: 'prompt', cause: event.error,
         hostCredentials: this.deps.hostCredentials, customModelKey: this.deps.customModelKey, closeRequested: this.closeRequested,
-        credentialRefusal: this.credentialRefusal });
+        credentialRefusal: this.credentialRefusal, credentialReference: this.deps.credentialReference, redeliverable: this.redeliverable(request) });
       this.rawLog.record({ kind: 'prompt_result', sessionId: this.acpSessionId, stopReason: null, error: event.error });
       this.endWork(classified.outcome, { dequeueQueuedPrompt: this.dequeueAfterFailure });
     }
@@ -721,6 +722,18 @@ export class SessionCell {
       this.requests.delete(event.requestId);
       if (dequeueAfterFailure) this.releaseDispatch();
     }
+  }
+
+  /**
+   * A sign-in refusal of this turn can be withdrawn for the host to send the same input again: the session references
+   * the person's sign-in, the input has not gone again before, nothing else shares the turn, and its harness gave the
+   * point to step back to (a conversation's very first prompt has none).
+   */
+  private redeliverable(request: PromptRequest | undefined): boolean {
+    if (!this.deps.credentialReference || !request || request.prompt.redelivered) return false;
+    const turn = this.transcript.activeTurn;
+    const prompts = turn?.items.filter(item => item.kind === 'message' && item.role === 'user') ?? [];
+    return prompts.length === 1 && turnRevertAnchor(turn!) !== null;
   }
 
   private requeueTokenBoundaryPrompt(event: Extract<NormalizedEvent, { kind: 'prompt_result' }>, request: PromptRequest | undefined): void {
@@ -1706,9 +1719,8 @@ export class SessionCell {
   }
 
   private foregroundWorkResult(outcome: TranscriptTurnOutcome): PromptResult {
-    return outcome.kind === 'error'
-      ? acpErr.promptFailed({ name: 'ForegroundError', message: outcome.detail ?? outcome.reason ?? 'Foreground failed' })
-      : outcome.kind === 'cancelled' && this.closeRequested ? cancelledPromptResult(this.sessionId) : ok({ queued: false });
+    return settledTurnResult(this.transcript.history.at(-1) ?? null, outcome,
+      this.closeRequested ? () => cancelledPromptResult(this.sessionId) : undefined);
   }
 
   /**
@@ -1791,10 +1803,11 @@ export class SessionCell {
     // A delivery the provider refused at its token boundary is kept for the next turn (`requeuedAfterTokenBoundary`):
     // that is the delivery's fact, handed to whoever sent it. The turn still ended as it ended (turn-identity C6).
     const requeued = this.requeuedAfterTokenBoundary;
+    const owner = [...this.requests.values()].find(request => request.cycle === this.activeTurnCompletion && !request.steered);
     const classified = classifyTurnFailure({ at: 'prompt',
       cause: toSerializedError(event.error ? Object.assign(new Error(event.error.message), event.error) : new Error('Foreground ended with an error')),
       hostCredentials: this.deps.hostCredentials, customModelKey: this.deps.customModelKey, closeRequested: this.closeRequested,
-      credentialRefusal: this.credentialRefusal });
+      credentialRefusal: this.credentialRefusal, credentialReference: this.deps.credentialReference, redeliverable: this.redeliverable(owner) });
     if (classified.outcome.kind === 'error') this.deps.logger.error('SessionCell: prompt failed', { sessionId: this.sessionId, providerId: this.deps.providerId, acpSessionId: this.acpSessionId, cause: event.error });
     if (this.endWork(classified.outcome, { foreground: event, dequeueQueuedPrompt: requeued ? false : this.dequeueAfterFailure,
       ...(requeued ? { result: ok({ queued: true, requeuedAfterTokenBoundary: true }) } : {}) })) this.lastFailureProvisional = classified.provisional;

@@ -73,6 +73,7 @@
  * Failure previews and their raw details share one disclosure and one measured row.
  */
 import type { MeasureCtx } from '@session-chat/core/define';
+import { stoppedByGugu } from '@gugu/session-core/acp';
 import { measureSoftWrap } from '@session-chat/core/measure/soft-wrap';
 import { readableLabel, rowTranslator, wrappedRowHeight } from '../readable-label';
 import { CreditExhaustionRow, creditExhaustionLayout, isCreditExhaustion } from './credit-exhaustion';
@@ -136,8 +137,8 @@ const ERROR_REASON_KEY: Record<ErrorReason, ChatTranslationKey> = {
   set_mode_failed: 'transcript.reasonSetModeFailed',
 };
 
-/** `interrupted_for_message` has no words: `flatten` draws no row for a turn stopped to take a new message. */
-const CANCELLED_REASON_KEY: Record<Exclude<CancelledReason, 'interrupted_for_message'>, ChatTranslationKey> = {
+/** A stop Gugu made has no words: `flatten` draws no row for it (`stoppedByGugu`). */
+const CANCELLED_REASON_KEY: Record<Exclude<CancelledReason, 'interrupted_for_message' | 'redelivered'>, ChatTranslationKey> = {
   cancelled: 'transcript.reasonCancelledByUser',
 };
 
@@ -154,7 +155,7 @@ function reasonText(outcome: TranscriptTurnOutcome, translate: ChatTranslator): 
       if (outcome.said) return outcome.said;
       return outcome.reason ? translate(ERROR_REASON_KEY[outcome.reason]) : null;
     case 'cancelled':
-      return outcome.reason && outcome.reason !== 'interrupted_for_message' ? translate(CANCELLED_REASON_KEY[outcome.reason]) : null;
+      return outcome.reason && !stoppedByGugu(outcome) ? translate(CANCELLED_REASON_KEY[outcome.reason as keyof typeof CANCELLED_REASON_KEY]) : null;
     default:
       return null;
   }
@@ -231,7 +232,7 @@ function measureOutcomeActions(data: TurnOutcomeItem, ctx: MeasureCtx, t: ChatTr
   const actionWidth = (text: string, icon = false) => readableLabel(text, ctx, ctx.width, 14, 20, 500).width + 20 + (icon ? 18 : 0);
   if (refusalLabel !== undefined) actions.push(actionWidth(refusalLabel));
   if (phoneRetry(outcome, commands)) actions.push(actionWidth(t('transcript.retryPhoneTask')));
-  if (outcome.kind === 'cancelled' && outcome.reason !== 'interrupted_for_message') {
+  if (outcome.kind === 'cancelled' && !stoppedByGugu(outcome)) {
     if (commands?.onContinueTurn) actions.push(actionWidth(t('transcript.continueTurn'), true));
     actions.push(actionWidth(t('transcript.discardTurn')));
   } else if (rewindItemId(data, commands)) actions.push(actionWidth(t('transcript.rewindTurn')));
@@ -296,7 +297,7 @@ export const turnOutcomeUnitDef = defineUnit<TurnOutcomeItem, { rowH: number }>(
     const isCancelled = () => props.data.outcome.kind === 'cancelled';
     // 为插话停下的一轮:下一轮就是接着干(那条消息),所以❌ 没有「继续 / 丢弃」可言。
     const isUserStopped = () =>
-      props.data.outcome.kind === 'cancelled' && props.data.outcome.reason !== 'interrupted_for_message'
+      props.data.outcome.kind === 'cancelled' && !stoppedByGugu(props.data.outcome)
       && commands().isLatestTurn?.(props.data.turnId) !== false;
     // #7103 咕咕拒了这一轮的票:原因那一截与那颗按钮都由宿主按原因表给。
     const refusal = () => {

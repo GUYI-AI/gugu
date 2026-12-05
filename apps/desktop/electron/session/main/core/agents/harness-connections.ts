@@ -621,7 +621,17 @@ async function referencedClaudeSignIn(id: string, input: HarnessConnectionInput)
   const access = await nativeClaudeAccess(env);
   if (!access) throw new Error('Your Claude sign-in was not found; run claude to sign in, or sign in to Claude in Gugu');
   if (input.sessionId) claudeSessionTokenIssued(input.sessionId, access.expiresAt);
-  return { credentialEnv: { [CLAUDE_NATIVE_TOKEN_ENV]: access.accessToken } };
+  return { credentialEnv: { [CLAUDE_NATIVE_TOKEN_ENV]: access.accessToken }, credentialReference: true };
+}
+
+/**
+ * A turn on a referenced sign-in was refused: make the person's sign-in current in their own root, so the restarted
+ * session takes it. Only Claude pins the reference in its process (`credentialReference`); Codex asks for its tokens
+ * while it runs.
+ */
+export async function renewReferencedCredential(providerId: string): Promise<void> {
+  if (providerId !== 'claude') throw new Error(`${providerId} holds no referenced sign-in to renew`);
+  await nativeClaudeAccess({ ...process.env, ...loginShellEnv() });
 }
 
 async function resolveCodexConnection(

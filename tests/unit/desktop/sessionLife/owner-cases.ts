@@ -63,7 +63,7 @@ function rig(options: { block?: StageName; delayReceipt?: boolean; dispatchThrow
       for (const e of effects) {
       if (e.e === 'write-hold') records.get(id)!.hold = e.hold;
       if (e.e === 'write-receipt') { const row = rows.get(e.seq); assert.ok(row); const r = e.receipt;
-        rows.set(e.seq, { ...row, state: r.state, failure: r.state === 'dispatching' ? row.failure : r.state === 'failed' ? r.cause : r.state === 'queued' ? r.channelLost ?? null : null }); }
+        rows.set(e.seq, { ...row, state: r.state, failure: r.state === 'dispatching' ? row.failure : r.state === 'failed' ? r.cause : r.state === 'queued' ? r.redelivered ?? null : null }); }
     } },
     claim(id) { const claimed: Seq[] = []; for (const row of rows.values()) if (row.sessionId === id && row.state === 'dispatching') { rows.set(row.seq, { ...row, state: 'unknown' }); claimed.push(row.seq); } return claimed; },
     acceptedUnsettled(id) { return [...rows.values()].filter(row => row.sessionId === id && row.state === 'accepted' && !settled.has(row.seq)).map(row => row.seq); },
@@ -93,7 +93,7 @@ function rig(options: { block?: StageName; delayReceipt?: boolean; dispatchThrow
           if (at !== 'identity' && at !== 'channel') active.add(lease);
           return (at === 'identity' ? { kind: 'bound', agentUserId: 'agent' } : at === 'channel' ? { ...lease, nativeSession: 'preserved' } : lease) as StageOut[K];
         },
-        async dispatch(_have, row) { dispatched.push(row.seq); dispatchStarted.resolve();
+        async dispatch(_have, row) { dispatched.push(row.seq); dispatchStarted.resolve(); if (row.failure) trace.push(`redelivered:${row.seq}`);
           if (options.rejectDispatch) return { result: 'rejected-before-admission', cause: { name: 'Refused', message: 'not admitted' } };
           if (throwOnce) { throwOnce = false; throw new Error('worker RPC failed'); }
           if (lostTimes > 0) { lostTimes -= 1; return { result: 'channel-lost', cause: { name: 'AcpSessionMissing', message: 'gone' } }; }
@@ -336,6 +336,27 @@ export const ownerCases: readonly { name: string; run: () => Promise<void> }[] =
     const { seq: again } = twice.send(); await twice.owner.quiescent('s');
     assert.deepEqual(twice.dispatched, [again, again]); assert.equal(twice.rows.get(again)!.state, 'failed');
     assert.ok(twice.trace.includes('failure:AcpSessionMissing')); assert.equal(twice.owner.read('s').kind, 'ready');
+  } },
+  { name: 'a turn its referenced credential refused goes once more: held, renewed, restarted, the same row sent first and marked', async run() {
+    const r = rig(); r.session(); await r.owner.signIn('A');
+    const { seq: row } = r.send(); await r.owner.quiescent('s');
+    assert.equal(r.rows.get(row)!.state, 'accepted');
+    let during = '';
+    await r.owner.redeliver('s', row, { name: 'TurnRedelivered', message: 'withdrawn' }, async () => {
+      during = r.owner.read('s').kind;
+      assert.equal(r.active.size, 0, 'nothing runs on the refused credential while it is renewed');
+      assert.equal(r.rows.get(row)!.state, 'queued', 'the row is back at the head before the session starts again');
+    });
+    await r.owner.quiescent('s');
+    assert.equal(during, 'dormant');
+    assert.deepEqual(r.dispatched, [row, row]); assert.equal(r.rows.get(row)!.state, 'accepted');
+    assert.ok(r.trace.includes(`redelivered:${row}`), 'the second delivery carries the mark that stops a third');
+    assert.deepEqual(r.trace.filter(line => line.startsWith('failure:')), [], 'its sources never hear of a failure');
+    const renewalFails = rig(); renewalFails.session(); await renewalFails.owner.signIn('A');
+    const { seq: next } = renewalFails.send(); await renewalFails.owner.quiescent('s');
+    await renewalFails.owner.redeliver('s', next, { name: 'TurnRedelivered', message: 'withdrawn' }, async () => { throw new Error('no renewal'); });
+    await renewalFails.owner.quiescent('s');
+    assert.deepEqual(renewalFails.dispatched, [next, next], 'a failed renewal still sends the row, whose second refusal is an ordinary failed turn');
   } },
   { name: 'archive and delete end the side chats (fork entries); delete still runs its IO and interrupt waits for it', async run() {
     for (const reason of ['archive', 'delete'] as const) {

@@ -2,9 +2,9 @@ import { anySignal } from '@gugu/core/shared/anySignal';
 import { isHumanDmDelivery } from '@gugu/core/local/agent/deliveryEnvelope';
 import { declaredInjectionTiming } from '@gugu/session-core/agents/plugins';
 import { KeyedMutex } from '@gugu/session-core/lib';
-import { withAbort } from '@gugu/session-shared/result';
+import { toSerializedError, withAbort, type SerializedError } from '@gugu/session-shared/result';
 import { resolveSessionpageSessionIntegration } from '@gugu/session-plugins/agents';
-import type { StartSessionInput } from '@gugu/session-core/acp';
+import { TURN_REDELIVERED, type StartSessionInput } from '@gugu/session-core/acp';
 import { isAgentHomeImportCode } from '@gugu/session-core/workspace-server/agent-config';
 import type {
   AdmittedChannel, BoundIdentity, CapabilityGrant, ExitFact, Gen, Have, PlatformTicket, ProcessLease,
@@ -266,7 +266,10 @@ function createAcpStages(attempt: AcpAttempt): AcpStages {
       const platform = read<Platform>(have.platform);
       const resolved = await withHostResolvedCli(platform.command, platform.autoReview);
       const history = await resumeHistoryFacts(resolved.input, {});
-      return lease<Cli>({ command: { ...resolved, input: { ...resolved.input, ...history } } }) as ResolvedCli;
+      // A side chat has no queue row to send again (the fork store owns it): its sign-in refusal stays an ordinary failed turn.
+      const { credentialReference: _reference, ...runContext } = resolved.input.runContext;
+      const input = { ...resolved.input, ...history, ...(fork ? { runContext } : {}) };
+      return lease<Cli>({ command: { ...resolved, input } }) as ResolvedCli;
     },
     process: async () => lease<Worker>(await acpWorkerLease()) as ProcessLease,
     async channel(have, signal, gen): Promise<AdmittedChannel> {
@@ -366,6 +369,7 @@ function sendAcpPrompt(
   return injectEmdashPromptDetached(sessionId, pending.message.text, {
     clientMessageId: pending.message.id,
     sentAt: pending.sentAt,
+    ...(pending.failure ? { redelivered: true as const } : {}),
     ...(origin ? { origin } : {}),
     ...(steerIfBusy ? { steerIfBusy: true } : {}),
     ...(turn.hiddenContext ? { hiddenContext: turn.hiddenContext } : {}),
@@ -385,7 +389,8 @@ async function sendAcpFirstTurn(attempt: AcpAttempt, have: StageOut, pending: Pe
     if (command.outcome === 'declined' || command.outcome === 'missing') return command;
   }
   const turn = renderFirstTurn(pending.message.text, render);
-  return injectEmdashPromptDetached(sessionId, turn.text, { clientMessageId: pending.message.id, origin: turn.origin, sentAt: pending.sentAt, ...attachments });
+  return injectEmdashPromptDetached(sessionId, turn.text, { clientMessageId: pending.message.id, origin: turn.origin, sentAt: pending.sentAt,
+    ...(pending.failure ? { redelivered: true as const } : {}), ...attachments });
 }
 
 function acpDispatchReceipt(attempt: AcpAttempt, pending: PendingRow, sent: AcpAdmission): Awaited<ReturnType<LegAdapter['dispatch']>> {
@@ -396,12 +401,37 @@ function acpDispatchReceipt(attempt: AcpAttempt, pending: PendingRow, sent: AcpA
   if (sent.outcome === 'declined') return { result: 'rejected-before-admission', cause: { name: 'AdmissionDeclined', message: sent.reason ?? 'The ACP runtime declined the prompt' } };
   void sent.completion.then(result => {
     if (result.success || result.error.code === 'CANCELLED' || (attempt.stopping && result.error.code === 'DISCONNECTED')) return;
+    if (result.error.code === TURN_REDELIVERED && !attempt.fork) {
+      void redeliverWithdrawnTurn(sessionId, knownAcpRow(attempt).providerId, pending, result.error);
+      return;
+    }
     log.error('ACP prompt completion failed', { sessionId, requestId: sent.turnId, error: result.error });
     // The row was accepted (its chats saw it read), so the chats it came from hear that its turn failed.
     void sessionLifeSources.reportTurnFailure(pending, result.error).catch((error: unknown) =>
       log.error('ACP turn failure could not be told to its source chats', { sessionId, requestId: sent.turnId, error: String(error) }));
   });
   return { result: 'accepted', nativeReceiptId: sent.turnId ?? null };
+}
+
+/**
+ * The referenced credential refused this row's turn and the turn was withdrawn (`redelivered`): the conversation steps
+ * back to before it (Gugu's display history with it, so nothing of that turn stays), and the row goes once more on the
+ * renewed credential. Its sources were never told of a failure. Only when the step back fails does this become an
+ * ordinary failed turn for them.
+ */
+async function redeliverWithdrawnTurn(sessionId: string, providerId: string, pending: PendingRow, cause: SerializedError): Promise<void> {
+  try {
+    const anchor = (cause.data as { revertAnchor?: unknown } | undefined)?.revertAnchor;
+    if (typeof anchor !== 'string') throw new Error('The withdrawn turn names no point to step back to');
+    const [{ getAcpRuntimeClient }, { sessionLife }, { renewReferencedCredential }] = await Promise.all([
+      import('./runtime-process/host'), import('../sessions/session-life'), import('../agents/harness-connections')]);
+    const reverted = await (await getAcpRuntimeClient()).revertSession({ sessionId, anchor, restoreFiles: true });
+    if (!reverted.success) throw new Error(`The conversation did not step back: ${reverted.error.message ?? reverted.error.type}`);
+    await sessionLife().redeliver(sessionId, pending.seq, cause, () => renewReferencedCredential(providerId));
+  } catch (error) {
+    log.error('A withdrawn turn could not go again', { sessionId, seq: pending.seq, error: String(error) });
+    void sessionLifeSources.reportTurnFailure(pending, toSerializedError(error)).catch(() => {});
+  }
 }
 
 async function runAcpStage<K extends StageName>(attempt: AcpAttempt, stages: AcpStages, at: K, have: Have<K>, ctx: { gen: Gen; signal: AbortSignal }): Promise<StageOut[K]> {

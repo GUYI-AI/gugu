@@ -90,8 +90,11 @@ export type LifeShape =
 export type Life = Brand<LifeShape, 'Life'>
 
 export type Receipt =
-  /** channelLost: the row went back to the queue once because its channel was gone before admission (#552). */
-  | Readonly<{ state: 'queued'; channelLost?: SerializedError }>
+  /**
+   * redelivered: the row went back to the queue once, and never goes back again: its channel was gone before admission
+   * (#552), or the credential the host references refused its turn and was renewed (`SessionLife.redeliver`).
+   */
+  | Readonly<{ state: 'queued'; redelivered?: SerializedError }>
   | Readonly<{ state: 'dispatching'; attempt: Attempt }>
   | Readonly<{ state: 'accepted'; nativeReceiptId: string | null }>
   | Readonly<{ state: 'failed'; cause: SerializedError }>

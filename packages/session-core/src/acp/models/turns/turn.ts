@@ -55,8 +55,25 @@ export type DoneTurnReason = z.infer<typeof doneTurnReasonSchema>;
  * 这一轮,好让刚到的消息作为下一轮进去(transport tool-boundary interruption, #6335)。下一轮就是接着干,
  * 所以界面上❌ 不给「继续 / 丢弃」。
  */
-export const cancelledTurnReasonSchema = z.enum(['cancelled', 'interrupted_for_message']);
+/**
+ * `redelivered`: the turn was refused by a credential the host references (the person's own sign-in) and its input goes
+ * again once, on the renewed credential: the host steps the conversation back to before it, so nothing of this turn stays.
+ */
+export const cancelledTurnReasonSchema = z.enum(['cancelled', 'interrupted_for_message', 'redelivered']);
 export type CancelledTurnReason = z.infer<typeof cancelledTurnReasonSchema>;
+
+/** The prompt result of a `redelivered` turn: its `data.revertAnchor` is where the host steps the conversation back to. */
+export const TURN_REDELIVERED = 'TURN_REDELIVERED';
+
+/** The revert point a turn's own user message carries, if its harness gave one. */
+export function turnRevertAnchor(turn: { items: readonly { kind: string; role?: string; revertAnchor?: string }[] }): string | null {
+  return turn.items.find((item) => item.kind === 'message' && item.role === 'user' && item.revertAnchor)?.revertAnchor ?? null;
+}
+
+/** A stop that is not the person's: Gugu stopped the turn to take a new message, or to send its input again. It draws no row. */
+export function stoppedByGugu(outcome: { kind: string; reason?: string }): boolean {
+  return outcome.kind === 'cancelled' && (outcome.reason === 'interrupted_for_message' || outcome.reason === 'redelivered');
+}
 
 /**
  * Transcript failure categories. The runtime normalizes its failures here; send_failed is produced only by the
@@ -116,8 +133,12 @@ export const transcriptTurnOutcomeSchema = z.discriminatedUnion('kind', [
      * 老版本不认这一格会把它剥掉,照旧显示成一次普通的失败 —— 不会读坏。
      */
     signInRequired: z.boolean().optional(),
-    /** A refresh token explicitly revoked by the provider; older readers ignore this optional reason. */
-    signInReason: z.literal('revoked').optional(),
+    /**
+     * `revoked`: a refresh token explicitly revoked by the provider. `referenced`: the session ran on the person's own
+     * sign-in on this computer (referenced, not copied), and even its renewal was refused: they sign in again in their
+     * own terminal. Older readers ignore this optional reason.
+     */
+    signInReason: z.enum(['revoked', 'referenced']).optional(),
     /**
      * 这一轮是咕咕拒的:跑咕咕平台模型时,这一轮来要票、宿主签不出(#7103「谁拒绝谁说话」)。装的是原因
      * (session-core `GuguCatalogReason`,如 `membership-required`),界面按原因表说那一句、给那个按钮;

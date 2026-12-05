@@ -10,8 +10,8 @@ import { liveSessions } from './subscription-migration';
  * session that references the person's sign-in is moved to a fresh token between turns: when a turn ends (and on a
  * slow timer for idle sessions) any idle session whose token would not outlast another turn is rotated as soon as a
  * renewed token exists, so its next message starts a new process that resumes the same conversation. The CLI renews
- * only in its last minutes, so a long turn that crosses the expiry fails once and resumes on the renewed token.
- * A busy session is never interrupted.
+ * only in its last minutes, so a long turn can still cross the expiry: that turn is withdrawn and its input goes once
+ * more on the renewed token (`redelivered`, `SessionLife.redeliver`). A busy session is never interrupted.
  */
 const CHECK_INTERVAL_MS = 60_000;
 const spawned = new Map<string, { expiresAt: number; unwatch: () => void }>();

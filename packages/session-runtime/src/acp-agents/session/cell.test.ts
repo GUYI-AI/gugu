@@ -3747,3 +3747,43 @@ it('keeps the own-account reviewer selectable through the native authority', asy
   expect(isOk(await cell.setMode('auto-review'))).toBe(true);
   expect(agent.setSessionMode).toHaveBeenCalledWith({ sessionId: 'session-1', modeId: 'auto-review' });
 });
+
+describe('a turn refused on a referenced sign-in', () => {
+  // Claude's own report of an expired token (live reading in session-core `sign-in-failure.ts`).
+  const expired = { message: 'OAuth token has expired. Please obtain a new token or refresh your existing token.', code: -32603, data: { errorKind: 'authentication_failed' } };
+  const refusing = (cell: SessionCell) => vi.fn(async () => {
+    cell.push({ kind: 'agent_state', source: 'agent', state: 'running' });
+    cell.push({ kind: 'agent_state', source: 'agent', state: 'idle', stopReason: 'error', error: expired });
+    return { stopReason: 'end_turn' as const };
+  });
+  const pointed = { point: () => ({ before: 'prompt-uuid-2' }), revert: vi.fn(async () => {}) };
+
+  it('is withdrawn without a row, and names the point the host steps back to before sending it again', async () => {
+    const agent = new FakeAcpAgent();
+    const { cell } = makeCell(agent, { credentialReference: true, revert: pointed });
+    agent.prompt = refusing(cell);
+    const result = await cell.prompt({ text: 'long task', clientMessageId: 'm-1' });
+    expect(cell.history().committed.at(-1)!.outcome).toEqual({ kind: 'cancelled', reason: 'redelivered' });
+    expect(result).toMatchObject({ success: false, error: { cause: { code: 'TURN_REDELIVERED', data: { revertAnchor: 'prompt-uuid-2' } } } });
+  });
+
+  it('[阴性对照] an input that already went again fails as a sign-in the person renews in their own terminal', async () => {
+    const agent = new FakeAcpAgent();
+    const { cell } = makeCell(agent, { credentialReference: true, revert: pointed });
+    agent.prompt = refusing(cell);
+    await cell.prompt({ text: 'long task', clientMessageId: 'm-1', redelivered: true });
+    expect(cell.history().committed.at(-1)!.outcome).toMatchObject({ kind: 'error', signInRequired: true, signInReason: 'referenced' });
+  });
+
+  it('[阴性对照] no reference, or no point to step back to: an ordinary sign-in failure', async () => {
+    for (const extra of [{ revert: pointed }, { credentialReference: true }]) {
+      const agent = new FakeAcpAgent();
+      const { cell } = makeCell(agent, extra);
+      agent.prompt = refusing(cell);
+      await cell.prompt({ text: 'long task' });
+      const outcome = cell.history().committed.at(-1)!.outcome;
+      expect(outcome).toMatchObject({ kind: 'error', signInRequired: true });
+      expect(outcome).not.toHaveProperty('signInReason', 'redelivered');
+    }
+  });
+});

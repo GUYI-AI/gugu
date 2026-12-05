@@ -155,7 +155,7 @@ function receiptEffects(event: ReceiptEvent): Effect[] {
     case 'accepted': return [{ e: 'write-receipt', seq: event.seq, receipt: { state: 'accepted', nativeReceiptId: event.nativeReceiptId } },
       { e: 'mark-source-read', seq: event.seq }]
     case 'rejected-before-admission': return failedRows([event.seq], event.cause)
-    case 'channel-lost': return [{ e: 'write-receipt', seq: event.seq, receipt: { state: 'queued', channelLost: event.cause } }]
+    case 'channel-lost': return [{ e: 'write-receipt', seq: event.seq, receipt: { state: 'queued', redelivered: event.cause } }]
   }
 }
 

@@ -1940,6 +1940,7 @@ export class SessionManager implements InboundRouter {
       billingRoute: input.platformModel ? 'platform' : input.billingRoute ?? 'unknown',
       ...(usesHostCredentials(input) ? { hostCredentials: true } : {}),
       ...(input.runContext.customModel ? { customModelKey: true } : {}),
+      ...(input.runContext.credentialReference && !usesHostCredentials(input) ? { credentialReference: true } : {}),
       ...(provider?.capabilities.acp.liveSettings
         ? { liveSettings: provider.capabilities.acp.liveSettings }
         : {}),

@@ -60,8 +60,7 @@ export function expiredProviderIds(list: Record<string, { auth?: AuthStatusModel
   return ids;
 }
 
-export function lastTurnSignInReason(turns: readonly Pick<TranscriptTurn, 'outcome'>[]): 'required' | 'revoked' | null {
+export function lastTurnSignInReason(turns: readonly Pick<TranscriptTurn, 'outcome'>[]): 'required' | 'revoked' | 'referenced' | null {
   const outcome = turns.at(-1)?.outcome;
-  return outcome?.kind === 'error' && outcome.signInRequired
-    ? outcome.signInReason === 'revoked' ? 'revoked' : 'required' : null;
+  return outcome?.kind === 'error' && outcome.signInRequired ? outcome.signInReason ?? 'required' : null;
 }

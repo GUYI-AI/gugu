@@ -14,6 +14,7 @@ import { continuedActivityHeader, foldActivityUnits, hasUnconfirmedSend, incomin
  */
 
 import { isDeliveryEnvelope } from '@gugu/core/local/agent/deliveryEnvelope';
+import { stoppedByGugu } from '@gugu/session-core/acp';
 import { agentSendOf } from '@gugu/session-core/session-record/reply-process';
 import { CONVERSATION_BLOCK_GAP, CONVERSATION_UTTERANCE_GAP, resolveSeamGap } from '@session-chat/core/spacing';
 import type { FoldGate, ItemSegmenter, Margin, RenderUnit, SegmentCtx } from '@session-chat/core/units';
@@ -546,10 +547,10 @@ export function flattenTier(
 
     function emitOutcome() {
       // A refused turn ends like a done one, but it is the turn a person most needs to step back from.
-      // A turn stopped so the harness could take a new message draws nothing (owner 2026-11-27 05:35: not disclosed): no row,
-      // so the messages on either side of it stay one group.
+      // A turn Gugu stopped (to take a new message, or to send its input again) draws nothing (owner 2026-11-27 05:35: not
+      // disclosed): no row, so the messages on either side of it stay one group.
       if (!ctx.active && turn.outcome && (turn.outcome.kind !== 'done' || turn.outcome.reason === 'refusal')
-        && !(turn.outcome.kind === 'cancelled' && turn.outcome.reason === 'interrupted_for_message')) {
+        && !stoppedByGugu(turn.outcome)) {
         const prompt = turnPrompt(turn);
         processItem({
           kind: 'turn-outcome',

@@ -32,6 +32,8 @@ export const promptInputSchema = z.object({
   sentAt: z.number().optional(),
   /** Runtime admission intent retained while waiting; absent entries keep next-turn semantics. */
   queueTiming: z.literal('next-tool-call').optional(),
+  /** This input already went back to the queue once (a lost channel, or a renewed referenced credential): it never goes again. */
+  redelivered: z.literal(true).optional(),
 });
 export type PromptInput = z.infer<typeof promptInputSchema>;
 

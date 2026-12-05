@@ -316,6 +316,25 @@ export class SessionLife {
     });
   }
 
+  /**
+   * The credential the host references refused the turn of an accepted row, and the turn was withdrawn (`redelivered`,
+   * its conversation already stepped back to before it): the row goes back to the head of the queue, once, and the
+   * session restarts like a rotation, on what `renew` leaves current. A renewal that fails still sends the row: its
+   * second refusal is an ordinary failed turn, which says what the person has to do.
+   */
+  redeliver(sessionId: string, seq: Seq, cause: SerializedError, renew: () => Promise<void>): Promise<void> {
+    return this.rotate([sessionId], async () => {
+      const store = this.ports.store(sessionId);
+      const row = store.row(sessionId, seq);
+      if (row.state !== 'accepted') throw new Error(`Pending ${seq} of session ${sessionId} is not an accepted input`);
+      const receipt: Receipt = { state: 'queued', redelivered: cause };
+      store.commit(sessionId, [{ e: 'write-receipt', seq, receipt }]);
+      this.logReceipt(sessionId, seq, receipt);
+      await renew().catch((error: unknown) => this.ports.logger.warn('A referenced credential could not be renewed; its input goes again as it is',
+        { sessionId, error: error instanceof Error ? error.message : String(error) }));
+    });
+  }
+
   /** Stop old-identity connections while retaining persistent sessions and side
    * chats. Unlike signing out, migration must not delete any runtime fork. */
   pauseForIdentityMigration(owner: string): Promise<void> {

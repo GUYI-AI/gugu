@@ -37,6 +37,8 @@ export const agentRunContextSchema = z.object({
   unsetEnv: z.array(z.string()).optional(),
   /** Selected device credentials. Provider/platform overrides remain authoritative. */
   credentialEnv: z.record(z.string(), z.string()).optional(),
+  /** `credentialEnv` references the person's own sign-in (not a copy): the host renews it when a turn is refused. */
+  credentialReference: z.literal(true).optional(),
   /** The session's chosen custom model, delivered through the host's credential forwarder. */
   customModel: z.object({
     endpoint: z.string().optional(),

@@ -73,6 +73,8 @@ export interface SessionCellDeps {
   hostCredentials?: boolean;
   /** #3939 The host credential is a key the person typed for a custom model: a 401/403 means that key, see `classifyTurnFailure`. */
   customModelKey?: boolean;
+  /** The harness runs on the person's own sign-in, referenced by the host (not copied): the host can renew it under a turn. */
+  credentialReference?: boolean;
   billingRoute?: 'own' | 'platform' | 'unknown';
   agent?: AcpAgentApi;
   /** Provider-declared live setting contract. Missing declarations are an explicit runtime error. */

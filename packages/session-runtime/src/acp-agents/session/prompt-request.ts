@@ -1,5 +1,5 @@
-import type { AcpSendPromptError, AcpTranscriptParser, NormalizedEvent, QueuedPrompt } from '@gugu/session-core/acp';
-import { acpErr } from '@gugu/session-core/acp';
+import type { AcpSendPromptError, AcpTranscriptParser, NormalizedEvent, QueuedPrompt, TranscriptTurn, TranscriptTurnOutcome } from '@gugu/session-core/acp';
+import { acpErr, TURN_REDELIVERED, turnRevertAnchor } from '@gugu/session-core/acp';
 import { ok, type Result } from '@gugu/session-shared';
 import type { SessionPromptResult } from './cell-deps';
 
@@ -9,6 +9,16 @@ export type PromptResult = Result<SessionPromptResult, AcpSendPromptError>;
 export function cancelledPromptResult(sessionId: string, requestId?: string): PromptResult {
   return acpErr.promptFailed({ name: 'AcpPromptCancelled', code: 'CANCELLED', message: 'ACP session stopped',
     data: { reason: 'session-stop', sessionId, ...(requestId ? { requestId } : {}) } });
+}
+
+/** What a settled turn tells whoever waits on its prompt. A withdrawn turn names the point to step back to. */
+export function settledTurnResult(turn: TranscriptTurn | null, outcome: TranscriptTurnOutcome, cancelled?: () => PromptResult): PromptResult {
+  if (outcome.kind === 'error') return acpErr.promptFailed({ name: 'ForegroundError', message: outcome.detail ?? outcome.reason ?? 'Foreground failed' });
+  if (outcome.kind === 'cancelled' && outcome.reason === 'redelivered') {
+    return acpErr.promptFailed({ name: 'TurnRedelivered', code: TURN_REDELIVERED, message: 'The turn was withdrawn to send its input again on a renewed credential',
+      data: { revertAnchor: turn ? turnRevertAnchor(turn) : null } });
+  }
+  return outcome.kind === 'cancelled' && cancelled ? cancelled() : ok({ queued: false });
 }
 
 /** A dispatch is admitted independently of the foreground cycle that owns its native echo. */
@@ -36,11 +46,8 @@ export function settleAcceptedRequests(requests: Map<string, PromptRequest>, tra
   for (const [id, request] of requests) {
     if (!request.accepted) continue;
     const owner = transcript.entityOwner({ ...request.submitted, messageId: request.messageId });
-    const outcome = owner?.outcome;
-    if (!outcome) continue;
-    request.completion.resolve(outcome.kind === 'error'
-      ? acpErr.promptFailed({ name: 'ForegroundError', message: outcome.detail ?? outcome.reason ?? 'Foreground failed' })
-      : outcome.kind === 'cancelled' && cancelled ? cancelled(id) : ok({ queued: false }));
+    if (!owner?.outcome) continue;
+    request.completion.resolve(settledTurnResult(owner, owner.outcome, cancelled && (() => cancelled(id))));
     requests.delete(id);
   }
 }
