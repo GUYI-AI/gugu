@@ -661,7 +661,8 @@ export async function scanAgentHome(home: ResolvedAgentHome) {
     providerId: home.providerId, userRoot: home.userConfigRoot, marker, newestMtime, sourceUpdated,
     groups: home.importGroups.map((group) => {
       const members = items.filter((item) => item.group === group.id);
-      return { id: group.id, count: groupCount(members, group.id), mcpCount: members.reduce((count, item) => count + item.mcpCount, 0) };
+      return { id: group.id, count: groupCount(members, group.id), mcpCount: members.reduce((count, item) => count + item.mcpCount, 0),
+        imported: !!marker && !marker.skipped && marker.groups.includes(group.id) };
     }),
     issues,
     mcpSecrets, mcpNames, projectMcpCount

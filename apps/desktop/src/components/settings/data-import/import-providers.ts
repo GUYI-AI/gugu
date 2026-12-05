@@ -1,5 +1,6 @@
 import type { EnvironmentImportCategory } from '@shared/core/session-import/environment-import'
-import { codexEnvironmentProviders, outsideEnvironmentProviders, withCodexTaskImport } from './environment-import-providers'
+import { outsideEnvironmentProviders, withCodexTaskImport } from './environment-import-providers'
+import { terminalConfigurationProvider } from './terminal-configuration-provider'
 import { rpcOn } from '@renderer/lib/ipc'
 import { resolveImportSource, LOCAL_IMPORT_DEVICE } from '@renderer/features/session-import/import-source'
 import {
@@ -99,8 +100,8 @@ function transcriptProvider(engine: LocalSessionEngine): ImportProvider {
 }
 
 export const importProviders = (Object.keys(LOCAL_SESSION_ENGINE_LABEL) as LocalSessionEngine[]).flatMap(engine => {
-  const provider = transcriptProvider(engine)
-  return engine === 'codex' ? [withCodexTaskImport(provider), ...codexEnvironmentProviders] : [provider]
+  const sessions = engine === 'codex' ? withCodexTaskImport(transcriptProvider(engine)) : transcriptProvider(engine)
+  return [sessions, terminalConfigurationProvider(LOCAL_SESSION_ENGINE_PROVIDER[engine], sessions)]
 }).concat(outsideEnvironmentProviders)
 
 const extraProviders = new Map<string, ImportProvider>()
