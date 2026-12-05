@@ -168,7 +168,7 @@ function perform(sessionId: string | null, tabId: string, action: AppHostAction,
       appSurfaceStore.clearDirtyOfPage(sessionId);
       return;
     case 'openBrowserTab':
-      return performOpenBrowserTab(sessionId, tabId, action);
+      return performOpenBrowserTab(sessionId, tabId, pageId, action);
     case 'compose':
       return performCompose(action);
     default:

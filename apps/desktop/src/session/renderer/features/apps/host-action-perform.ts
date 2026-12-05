@@ -1,5 +1,7 @@
 import { openFolderInTab } from '@renderer/features/sessions/file-view/file-view-kinds';
 import { findSessionAnywhere } from '@renderer/features/sessions/stores/session-selectors';
+import { widgetPanes } from '@/components/chat/sentMessageSurface';
+import { openWebLink } from '@renderer/lib/open-web-link';
 import { composeChatDraft } from '@/lib/composeDraft';
 import { rpc } from '@renderer/lib/ipc';
 import { machineRegistry } from '@renderer/lib/machine-routing';
@@ -175,7 +177,14 @@ export function performOpenAppModal(action: ActionOf<'openAppModal'>, pageId: nu
   return;
 }
 
-export function performOpenBrowserTab(sessionId: string | null, tabId: string, action: ActionOf<'openBrowserTab'>): Performed {
+export function performOpenBrowserTab(sessionId: string | null, tabId: string, pageId: number | null, action: ActionOf<'openBrowserTab'>): Performed {
+  const widget = pageElement(pageId)?.closest('[data-widget-page]');
+  if (widget) {
+    const pane = widgetPanes.get(widget);
+    if (!pane) throw new Error('This chat page is no longer open');
+    openWebLink(action.url, 'app', pane);
+    return;
+  }
   if (!sessionId) return import('@renderer/features/chats/chat-tabs/chat-layouts').then(({ chatPageOrigin }) => {
     const source = chatPageOrigin(tabId);
     if (!source) throw new Error('This chat page is no longer open');
