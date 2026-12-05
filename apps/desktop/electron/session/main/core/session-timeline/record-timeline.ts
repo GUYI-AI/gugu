@@ -117,7 +117,7 @@ async function foldedArchive(input: { locator: SessionRecordLocator; sessionId: 
       ...(input.answerableQuestions ? { answerableQuestions: true } : {}),
     });
   } catch (error) {
-    log.warn('sessionTimeline: fold thread failed; folding on the main thread', { sessionId: input.sessionId, error: String(error) });
+    log.warn('sessionTimeline: fold thread failed; the record is read without its archive', { sessionId: input.sessionId, error: String(error) });
     return null;
   }
 }
