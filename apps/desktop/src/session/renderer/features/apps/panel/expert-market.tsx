@@ -54,7 +54,8 @@ export function ExpertMarket({ query, installedOnly, kind, onKindChange, onUse }
   }
 
   const cards = shown.of(kind, category);
-  const open = openId ? catalog.byId[openId] ?? null : null;
+  // The page belongs to a card on screen: a search or filter that hides the card closes it.
+  const open = cards.find((expert) => expert.id === openId) ?? null;
   const grouped = category === 'all' && kind === 'expert' && !query.trim() && !installedOnly;
   const otherKind: Kind = kind === 'expert' ? 'team' : 'expert';
   const otherCount = query.trim() ? shown.of(otherKind).length : 0;

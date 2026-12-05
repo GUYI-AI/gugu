@@ -108,3 +108,13 @@ it('a card opens its page beside the list; its button and its quick prompts use 
   expect(team.textContent).toContain('测试工程师');
   expect(team.querySelector('[data-testid=expert-market-use]')?.textContent).toBe(t('expert.useTeam'));
 });
+
+it('a search that hides the open card closes its page', async () => {
+  await render();
+  await until('the experts are listed', () => cards().length > 0);
+  await click(host.querySelector('[data-testid=expert-market-card-reviewer]'));
+  expect(host.querySelector('[data-testid=expert-market-page]')).not.toBeNull();
+  await render({ query: '护航' });
+  await until('nothing matches among experts', () => !!host.querySelector('[data-testid=expert-market-empty]'));
+  expect(host.querySelector('[data-testid=expert-market-page]')).toBeNull();
+});
