@@ -844,7 +844,8 @@ export function ChatRoot(props: ChatRootProps) {
     return { ownerId: owner, commands: view.commands, subagents: view.subagents, expanded: view.expanded };
   });
 
-  let pendingPromptCommittedTurns = state().transcript.state.committedTurns;
+  // A history seed is not a receipt: one read before the input's record is written holds nothing, and dropping the
+  // input then leaves the page empty until the next read. It leaves when the seeded history holds it.
   createEffect(() => {
     const s = state();
     const pendingPrompt = s.session.state.pendingPrompt;
@@ -852,10 +853,9 @@ export function ChatRoot(props: ChatRootProps) {
     const hasActiveTurn = s.transcript.state.activeTurnSnapshot !== null;
     if (pendingPrompt && (pendingPrompt.delivery
       ? pendingPromptLanded(pendingPrompt, [...committedTurns, ...(s.transcript.state.activeTurnSnapshot ? [s.transcript.state.activeTurnSnapshot] : [])])
-      : hasActiveTurn || (!pendingPrompt.held && committedTurns !== pendingPromptCommittedTurns))) {
+      : hasActiveTurn || (!pendingPrompt.held && pendingPromptLanded(pendingPrompt, committedTurns)))) {
       s.session.setPendingPrompt(null);
     }
-    pendingPromptCommittedTurns = committedTurns;
   });
 
   const units = createMemo<UnitsView>(() => {

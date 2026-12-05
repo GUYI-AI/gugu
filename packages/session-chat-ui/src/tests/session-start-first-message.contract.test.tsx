@@ -305,6 +305,24 @@ describe('session start with a first message', () => {
     expect(host.textContent).toContain(FIRST)
   })
 
+  it('a first message the host has taken stays through a seed that does not hold it, and leaves with the one that does', async () => {
+    const { state, host } = mount('double', { agentConversation: true })
+    state.session.setPendingPrompt({ id: 'row', text: FIRST, sentAt: Date.now() - 3000, baselineMessageIds: [], held: false })
+    await until('the message on screen', () => host.textContent?.includes(FIRST) === true)
+
+    // The record is not written yet: the timeline is read again and still holds nothing.
+    state.transcript.history.seed([])
+    await until('a later render', () => state.session.state.pendingPrompt?.id === 'row')
+    expect(state.session.state.pendingPrompt, 'an empty seed is not its turn').toMatchObject({ id: 'row' })
+    expect(host.textContent).toContain(FIRST)
+
+    const turn = { id: 'recorded', seq: 0, initiator: 'user' as const, startedAt: Date.now(), endedAt: Date.now(),
+      items: [{ kind: 'message' as const, id: 'recorded-m', seq: 0, role: 'user' as const, text: FIRST }] }
+    state.transcript.history.seed([turn] as unknown as TranscriptTurn[])
+    await until('the recorded turn takes the row over', () => state.session.state.pendingPrompt === null)
+    expect(host.querySelectorAll('[data-user-card]')).toHaveLength(1)
+  })
+
   it.each([false, true])('restoring an existing session reuses its one process line (conversation: %s)', async (agentConversation) => {
     await page.viewport(800, 650)
     const { state, host } = mount('double', { agentConversation })
