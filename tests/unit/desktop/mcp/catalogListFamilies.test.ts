@@ -16,7 +16,8 @@ it('names every family of the tools only the catalog holds, within the descripti
   const listed = guguListedTools(LISTING_CONTEXT)
   const catalogOnly = tools.map((tool) => tool.name).filter((name) => !listed.has(name))
   expect(catalogOnly).toContain('expert_list')
-  const missing = [...new Set(catalogOnly.map(family))].filter((prefix) => !description.includes(`${prefix}_`))
-  expect(missing).toEqual([])
+  // The families as the description writes them: {activity,app,…}_*.
+  const named = description.match(/\{([a-z,]+)\}_\*/)?.[1].split(',') ?? []
+  expect(named).toEqual([...new Set(catalogOnly.map(family))].sort())
   expect(description.length).toBeLessThanOrEqual(CLAUDE_CODE_MCP_TOOL_DESCRIPTION_BUDGET)
 })

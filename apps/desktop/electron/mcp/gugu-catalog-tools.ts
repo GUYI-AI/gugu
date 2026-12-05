@@ -166,7 +166,7 @@ const toolArgsSchema = z.preprocess(
  * off the server, never written by hand: a hand-written list missed experts when they were added (gugu-dev#2265).
  */
 const catalogListDescription = (families: readonly string[]) =>
-  `Tools not in your tool list — installed Apps' and ${families.map((family) => `${family}_*`).join(', ')} — one line each: call signature (? = optional) and what it does; an exact tool name as name gives its full definition. A skill line names a SKILL.md to read when your task matches.`
+  `Tools not in your tool list — installed Apps' and {${families.join(',')}}_* — each row: signature (? = optional) and what it does; an exact tool name as name gives its full definition. A skill line names a SKILL.md to read when your task matches.`
 const CATALOG_CALL_DESCRIPTION = 'Run a catalog_list tool by name, with the same checks and results as a listed one; wrong arguments come back with its definition.'
 
 /** The families (`expert` of `expert_list`) of this server's tools that only the catalog holds, in name order. */
