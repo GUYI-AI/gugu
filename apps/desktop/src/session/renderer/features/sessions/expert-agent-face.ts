@@ -1,4 +1,4 @@
-import { expertFacePicture } from '@/components/ExpertAvatar';
+import { expertFacePicture } from '@/lib/expertFace';
 import { contactsService } from '@/lib/contacts';
 import type { Expert } from '@/lib/experts';
 import { onSessionpageIdentityEvent } from '@renderer/lib/shell-port';

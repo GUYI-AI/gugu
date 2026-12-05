@@ -192,7 +192,7 @@ function ExpertPage({ catalog, expert, categoryLabel, onClose, onUse }: {
           ) : <span className="mb-2"><ExpertAvatar expert={expert} size={64} /></span>}
           <b className="text-base">{expert.name}</b>
           <span className="text-[13px] text-[var(--foreground-muted)]">
-            {team ? translate('expert.leadAndMembers', { count: expert.teamMemberIds.length }) : expert.profession}　{categoryLabel(expert.category)}
+            {team ? translate('expert.leadAndMembers', { count: expert.teamMemberIds.length }) : expert.profession}{'\u3000'}{categoryLabel(expert.category)}
           </span>
           <p className="mt-1 text-sm leading-[22px]">{expert.description}</p>
         </div>
