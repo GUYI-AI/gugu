@@ -7,6 +7,7 @@ export const videoGenerationArgs = z.object({
   chat_id: z.string().trim().min(1).describe('Destination chat the agent belongs to'),
   prompt: z.string().trim().min(1).max(4000).describe('Describe the video to generate'),
   durationSeconds: z.number().int().min(1).max(15).optional().describe('Requested duration in seconds, defaults to 5'),
+  model: z.enum(['doubao-seedance-2-0', 'wan3.0-video']).optional().describe('Video model, defaults to wan3.0-video'),
 }).strict()
 
 export const videoArtifact = z.object({
@@ -22,7 +23,7 @@ export const videoArtifact = z.object({
 export interface SessionVideoGeneration {
   available(): boolean
   run(
-    input: { chatId: string; callId: string; prompt: string; durationSeconds?: number },
+    input: { chatId: string; callId: string } & Pick<z.infer<typeof videoGenerationArgs>, 'prompt' | 'durationSeconds' | 'model'>,
     authenticate: (signal: AbortSignal) => Promise<RuntimeAuth>,
     signal: AbortSignal,
   ): Promise<z.infer<typeof videoArtifact>>
