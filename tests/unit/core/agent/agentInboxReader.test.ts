@@ -30,6 +30,7 @@ import {
   postDeliveryDisclosureRow,
   deliveryDisclosureMessage,
 } from '@gugu/core/local/agent/agentInboxReader'
+import { recordSessionContextRules } from '@gugu/core/local/agent/groupRules'
 import { resolveListenModeDefault } from '@gugu/core/cloud/listenMode'
 import { buildAgentDeliveryEnvelope, readDeliveryEnvelope } from '@gugu/core/local/agent/deliveryEnvelope'
 import { parseSystemNotice } from '@gugu/core/shared/ui/systemNotice'
@@ -2224,5 +2225,72 @@ describe('partial batch admission', () => {
     expect(postDisclosure).toHaveBeenCalledOnce()
     expect(inject.mock.calls.map(([item]) => item.sourceMessageId)).toEqual([1, 2, 3].map(seq => message(seq).id))
     expect(cloud.markReadCalls.map(call => call.messageId)).toEqual([message(2).id, message(3).id])
+  })
+})
+
+describe('group rules on the next delivery (the session context said what the session knows)', () => {
+  const room = '70000000-0000-4000-8000-000000000001'
+  const msg = (seq: number) => `71000000-0000-4000-8000-${String(seq).padStart(12, '0')}`
+
+  function rig(rules: { text: string }, overrides: Partial<AgentInboxReaderDeps> = {}) {
+    const cloud = new FakeCloud()
+    cloud.addChat(room, 'group')
+    cloud.join(room, AGENT)
+    const post = (seq: number) => cloud.post({ chatId: room, id: msg(seq), seq, senderUserId: HUMAN, senderType: 'human', content: `m${seq}` })
+    const readChatFacts = vi.fn(async () => ({ kind: 'group', source_chat_id: null, group_prompt: rules.text }))
+    const d = makeDeps(cloud, { readChatFacts, postDisclosure: async () => {}, ...overrides })
+    const told = () => d.injections.map((entry) => {
+      const match = /<group_rules( removed="true")?\/?>(?:<!\[CDATA\[([\s\S]*?)\]\]><\/group_rules>)?/.exec(entry.text)
+      return match ? (match[1] ? 'removed' : match[2]) : null
+    })
+    return { ...d, post, readChatFacts, told }
+  }
+
+  it('a session with no context read on this host is told nothing here, and the rules are not even read', async () => {
+    const d = rig({ text: 'Rule A' })
+    d.post(1)
+    await pullAgentInbox(AGENT, d.deps)
+    expect({ told: d.told(), reads: d.readChatFacts.mock.calls.length }).toEqual({ told: [null], reads: 0 })
+  })
+
+  it('tells changed rules once, then nothing while they stay; a cleared rule is said as removed', async () => {
+    const rules = { text: 'Rule A' }
+    const d = rig(rules)
+    recordSessionContextRules(AGENT, [[room, 'Rule A']])
+    d.post(1)
+    await pullAgentInbox(AGENT, d.deps)
+    rules.text = 'Rule B'
+    d.post(2)
+    await pullAgentInbox(AGENT, d.deps)
+    d.post(3)
+    await pullAgentInbox(AGENT, d.deps)
+    rules.text = ''
+    d.post(4)
+    await pullAgentInbox(AGENT, d.deps)
+    expect(d.told()).toEqual([null, 'Rule B', null, 'removed'])
+  })
+
+  it('a room new to the session since its context was read is told with its first delivery, once per batch', async () => {
+    const d = rig({ text: 'Rule A' })
+    recordSessionContextRules(AGENT, [])
+    d.post(1)
+    d.post(2)
+    await pullAgentInbox(AGENT, d.deps)
+    expect(d.told()).toEqual(['Rule A', null])
+  })
+
+  it('a delivery the session did not take leaves the rules untold for the next one', async () => {
+    let live = false
+    const d = rig({ text: 'Rule A' }, { inject: async (input) => {
+      if (!live) return 'not-live'
+      d.injections.push({ messageId: input.sourceMessageId, text: input.text })
+      return 'accepted'
+    } })
+    recordSessionContextRules(AGENT, [])
+    d.post(1)
+    await pullAgentInbox(AGENT, d.deps)
+    live = true
+    await pullAgentInbox(AGENT, d.deps)
+    expect(d.told()).toEqual(['Rule A'])
   })
 })

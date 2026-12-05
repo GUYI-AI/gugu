@@ -17,7 +17,7 @@ import { makeIdentityClient } from './supabase'
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { GuguMcpHost, type GuguMcpHostPersistence, type GuguMcpServerFactory } from './gugu-mcp-host'
 // @ts-expect-error -- the MCP tool implementation is an untyped ESM module.
-import { advertisedTool, createGuguImServer, createSessionState, resolveChatIdOf, resolveOwnerGroupOf, sendWidgetOf, serveToolsList, widgetGetOf } from './mcp/gugu-im-server.mjs'
+import { advertisedTool, createGuguImServer, createSessionState, resolveChatIdOf, resolveOwnerGroupOf, sendWidgetOf, serveToolsList, sessionContextOf, widgetGetOf } from './mcp/gugu-im-server.mjs'
 import type { Tool } from '@modelcontextprotocol/sdk/types.js'
 import { guguToolsOff, liveGuguServers, registeredTools, switchGuguTools } from './sessionpage/gugu-tools-off'
 import { registerGuguWidgetTool } from './mcp/gugu-widget-tool'
@@ -361,6 +361,8 @@ export function createDesktopGuguMcpHost(persistence?: GuguMcpHostPersistence): 
       toolScope: guguMcpToolScope(context),
     }),
     persistence,
+    undefined,
+    (context) => sessionContextOf(context),
   )
 }
 
