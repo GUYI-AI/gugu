@@ -232,6 +232,19 @@ describe('documentation/mobile filtering with immutable Mac calls', () => {
     expect(db.some(command => command.job === 'session-db/session' && command.args.includes('session-main-db'))).toBe(true)
     expect(db.some(command => command.job === 'web-smoke')).toBe(false)
   })
+  it('shares the mac1 cores among its runners before any Mac vitest step', () => {
+    const action = YAML.parse(readFileSync('.github/actions/share-mac1-ci-cores/action.yml', 'utf8'))
+    const share = action.runs.steps[0]
+    expect(share.if).toBe("runner.environment == 'self-hosted'")
+    expect(share.run).toContain('GUGU_CI_SLOT_COUNT=16')
+    for (const [file, job] of [['ci-mac-unit.yml', 'unit'], ['ci-mac-session.yml', 'session']] as const) {
+      const steps: Array<{ uses?: string; run?: string }> = YAML.parse(readFileSync(`.github/workflows/${file}`, 'utf8')).jobs[job].steps
+      const shared = steps.findIndex(step => step.uses === './.github/actions/share-mac1-ci-cores')
+      const firstVitest = steps.findIndex(step => step.run?.includes('vitest'))
+      expect(shared, `${file} ${job}`).toBeGreaterThanOrEqual(0)
+      expect(shared, `${file} ${job}`).toBeLessThan(firstVitest)
+    }
+  })
   it('derives all Mac checks and requires spec discovery on both unit routes', () => {
     expect(profiles[0].checks.filter(name => name.startsWith('macOS unit tests / ')).sort())
       .toEqual(['macOS unit tests / Route', 'macOS unit tests / Source checks', 'macOS unit tests / Unit tests'])
@@ -240,7 +253,8 @@ describe('documentation/mobile filtering with immutable Mac calls', () => {
     const commands = collectAutomaticRunnerCommands({ ...inputs, unitRoute: 'unit-mac' })
     const local = commands.filter(command => command.job === 'unit-mac/unit')
     expect(local).toHaveLength(1)
-    expect(local[0].env.GUGU_CI_WORKER_BUDGET).toBe('16')
+    // The mac1 runners share the machine's cores (.github/actions/share-mac1-ci-cores), not a per-job budget.
+    expect(local[0].env.GUGU_CI_WORKER_BUDGET).toBeUndefined()
     expect(local[0].args.some(arg => arg.startsWith('--shard'))).toBe(false)
     expect(commands.some(command => command.job === 'unit')).toBe(false)
     expect(auditChangedSpecExecution({ ...inputs, root: process.cwd(),
