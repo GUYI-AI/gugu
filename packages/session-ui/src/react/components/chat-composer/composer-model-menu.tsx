@@ -261,7 +261,7 @@ function ModelDetail({ item, contextThresholds, efforts, effort, onEffortChange,
     // ❌ Towards the list: it covered the model list it belongs to (UI-154).
     const side = (submenuState.open && sideAwayFromPicker(submenuAnchor, picker ?? null, SUBMENU_WIDTH)) || 'right';
     return <HoverCard id={submenuId} anchor={submenuAnchor} ownPopup={submenuAnchor?.closest<HTMLElement>('[data-hover-card]')}
-      controller={submenu} side={side} align="start" sideOffset={side === 'bottom' ? 4 : styles.MODEL_DETAIL_PAD_X + 4}
+      controller={submenu} side={side} align="start" sideOffset={side === 'bottom' ? 4 : styles.MODEL_DETAIL_PAD_X}
       collisionAvoidance={{ side: 'flip', align: 'shift', fallbackAxisSide: 'none' }}
       className={cx(menu.menuSurfaceOnPopover, styles.detailSubmenu)}
       initialFocus={initialSubmenuFocus}>
@@ -439,7 +439,8 @@ function useComposerModelListFocus(
 function renderModelPanelEnd(onManageModels: (() => void) | undefined, closeAfterSelection: () => void, translate: ReturnType<typeof useMessages>['translate'], notice?: string) {
   return onManageModels && (
     <div data-slot="composer-model-footer">
-      <div role="separator" className={menu.menuSeparator} />
+      {/* The list scrolls sideways at the first pixel past its content box: the line spans that box, not past it. */}
+      <div role="separator" className={menu.menuSeparator} style={{ marginInline: 0 }} />
       <button
         type="button"
         className={styles.plainMenuRow}

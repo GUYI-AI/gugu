@@ -106,6 +106,8 @@ export const menuRowIcon = style(inRecipes({
   color: 'var(--menu-icon)',
 }));
 globalStyle(`${menuRowIcon} > svg`, inRecipes({ width: 20, height: 20 }));
+// A disabled row's icon fades too: a model's coloured logo would otherwise keep the row as loud as the rows that can be picked.
+globalStyle(`${menuRow}[data-disabled] ${menuRowIcon}, ${menuRow}:disabled ${menuRowIcon}`, inRecipes({ opacity: 0.5 }));
 globalStyle(`${menuRow}[data-variant="danger"] ${menuRowIcon}`, inRecipes({ color: 'var(--menu-danger)' }));
 
 export const menuRowLabel = style(inRecipes({ minWidth: 0, flex: 1 }));
