@@ -3,7 +3,7 @@ import { useCallback, useEffect, useSyncExternalStore, type ReactNode } from 're
 import { observer } from 'mobx-react-lite'
 import { readShellSlots } from '@/lib/shellSlots'
 import { readChatSummary } from '@/lib/chatSummariesBridge'
-import { isOwnedAgentPeer } from '@/lib/ownedAgentConversation'
+import { agentConversationOf } from '@/lib/ownedAgentConversation'
 import { ownedAgentResourceSlotKey, ownedAgentResourceHost, canTakeOwnedAgentResource, hostOwnedAgentResources, OWNED_AGENT_RESOURCE_HOST_REQUEST, clearOwnedAgentResources, useOwnedAgentResourceHosts, type OwnedAgentResourceHost } from '@/lib/ownedAgentResources'
 import { panelTabsOf, panelTabOf, openPanelItem, closeChatTab, askedOnSessionPage, type ChatPanelTab } from '@/session/renderer/features/chats/chat-tabs/chat-layouts'
 import { installOwnedAgentResourceTabs } from '@/lib/ownedAgentResources'
@@ -28,7 +28,7 @@ export function OwnedAgentResourcesHost({ ownerId, mobile = false }: { ownerId: 
       // A restored resource tab gets its host again: the private chat with an own agent, or a chat with no peer (a group
       // or topic) whose file a session page opened beside itself (`SessionClickPlace`).
       const summary = target ? readChatSummary(target.chatId) : undefined
-      if (target && summary && !ownedAgentResourceHost(ownerId, target.chatId) && (!summary.peerUserId || isOwnedAgentPeer(summary.peerUserId))) hostOwnedAgentResources(ownerId, target.chatId, target)
+      if (target && summary && !ownedAgentResourceHost(ownerId, target.chatId) && (!summary.peerUserId || agentConversationOf(summary.kind, summary.peerUserId))) hostOwnedAgentResources(ownerId, target.chatId, target)
     }
     window.addEventListener(OWNED_AGENT_RESOURCE_HOST_REQUEST, restore)
     return () => { window.removeEventListener(OWNED_AGENT_RESOURCE_HOST_REQUEST, restore); clearOwnedAgentResources(ownerId) }
