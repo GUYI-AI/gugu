@@ -16,7 +16,8 @@ runs:
     - if: runner.environment == 'self-hosted'
       shell: bash
       run: |
-        busy=$(pgrep -f 'Runner.Worker' | wc -l | tr -d ' ')
+        # -a: macOS pgrep leaves out its own ancestors by default, and this job's Runner.Worker is one of them.
+        busy=$(pgrep -af 'Runner.Worker' | wc -l | tr -d ' ')
         # This job's own worker is running: none found means the count is broken, not that the machine is free.
         [ "$busy" -ge 1 ] || { echo '::error::no running runner job found on this machine, not even this one'; exit 1; }
         # vitest.config.ts gives cores / slots workers: slots = ceil(busy / 1.5) gives about 1.5 x cores / busy.

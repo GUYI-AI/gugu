@@ -64,3 +64,11 @@ it('trims the PTY startup payload and leaves the ACP queue out of its config', (
   expect(row.config).not.toHaveProperty('initialQueue');
   expect(row.providerSessionId).toBeNull();
 });
+
+it('remembers where an imported session\'s record is, from birth', () => {
+  const recordPath = '/home/u/.claude/projects/-work-webapp/native.jsonl';
+  const row = buildSessionRow({ ...base, runtime: 'acp', origin: { kind: 'import', providerSessionId: 'native', recordPath } });
+  expect(row).toMatchObject({ providerSessionId: 'native' });
+  expect(row.config).toMatchObject({ nativeRecord: { providerSessionId: 'native', path: recordPath } });
+  expect(buildSessionRow({ ...base, runtime: 'acp', origin: { kind: 'import', providerSessionId: 'native' } }).config).not.toHaveProperty('nativeRecord');
+});
