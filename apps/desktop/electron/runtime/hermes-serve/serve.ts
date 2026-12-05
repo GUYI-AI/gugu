@@ -1,7 +1,7 @@
 // `hermes serve` as an owned child, plus the bridge-owned managed overlay it reads.
 //
-// The user's HERMES_HOME is inherited untouched (their SOUL, skills, memory, providers, MCP servers, session
-// store). Gugu's additions — this conversation's MCP servers and, on a platform session, the platform provider —
+// HERMES_HOME is inherited from the host: Gugu's own copy (agent-homes/hermes), holding the configuration imported from
+// the person's home, a link to their sign-in when they brought it, and Gugu's session store. Gugu's additions — this conversation's MCP servers and, on a platform session, the platform provider —
 // go into Hermes' managed scope (`HERMES_MANAGED_DIR`: deep-merged per leaf over the user's config, `${VAR}`
 // expanded from the process env only), in a private 0700 dir that lives as long as this bridge.
 import { randomBytes } from 'node:crypto';

@@ -20,10 +20,57 @@ const unverifiedExtension: Degradation = {
 
 // 只开 ACP 腿:终端腿(`tui`)不声明,界面上就没有「编程/Code」这一种展示。
 // ACP 腿是咕咕自己的桥(`runtime/hermes-serve-acp.ts`),说 `hermes serve` —— Hermes Desktop 用的那个后端。
+/** Hermes' default home: `%LOCALAPPDATA%\\hermes` on Windows, `~/.hermes` elsewhere (`hermes_constants.get_hermes_home`). */
+const HERMES_USER_PATH = process.platform === 'win32' ? 'AppData/Local/hermes' : '.hermes';
+const HERMES_SOURCE = 'NousResearch/hermes-agent@2e446270 (2026-12-05)';
+
 export const hermesSessionBundleDescriptor = {
-  injectionMode: 'runtime',
+  /**
+   * Gugu runs `hermes serve` in its own `HERMES_HOME`, so Gugu's sessions (`state.db`, `sessions/`) never show in the
+   * person's Hermes Desktop or CLI. Their configuration is copied at import; their sign-in is linked, never copied.
+   */
+  injectionMode: 'managed-config-root',
   skills: { configRoot: ['skills'], project: [], evidence: 'Listed by the new-task skill picker as <native home>/skills since GUYI-AI/gugu#2778; the vendor location is not re-verified.' },
-  nativeHome: { envVar: 'HERMES_HOME', userPath: '.hermes', evidence: 'hermes_cli:HERMES_HOME,默认 ~/.hermes;serve 继承用户自己的那份(runtime/hermes-serve/serve.ts)' } satisfies NativeHome,
+  nativeHome: { envVar: 'HERMES_HOME', userPath: HERMES_USER_PATH, evidence: `${HERMES_SOURCE} hermes_constants.get_hermes_home: HERMES_HOME, else the default home` } satisfies NativeHome,
+  shellEnv: { passThrough: ['HERMES_HOME'] },
+  configRoot: {
+    importGroups: [
+      { id: 'settings', paths: [{ path: 'config.yaml', omitKeys: ['mcp_servers'] }], evidence: `${HERMES_SOURCE} cli-config.yaml.example: providers, model and agent settings.` },
+      { id: 'mcp', paths: [{ path: 'config.yaml', keys: ['mcp_servers'] }], evidence: `${HERMES_SOURCE} tools/mcp_tool_registration.py reads mcp_servers from config.yaml.` },
+      { id: 'rules', paths: ['SOUL.md', 'memories/'], evidence: `${HERMES_SOURCE}: SOUL.md is loaded only from HERMES_HOME; memories/ holds MEMORY.md and USER.md.` },
+      { id: 'skills', paths: ['skills/'], evidence: `${HERMES_SOURCE}: skills/ under HERMES_HOME.` },
+    ],
+    // hermes_cli/home_data_layout.py lists the home's credential stores (HOME_ENV_FILES, SECRET_CACHE_FILES,
+    // CREDENTIAL_STORE_DIRS); backup.py adds auth.json, vault.key and vault.json.enc. None is ever copied.
+    credentialPaths: [
+      ...['auth.json', '.env', '.op.env', 'vault.key', 'vault.json.enc', 'shared', 'bws_cache.json', 'bws_cache.enc.json',
+        'op_cache.json', 'photon-sidecar.json', 'mcp-tokens', 'vault', 'pairing', 'platforms', 'whatsapp', 'matrix',
+        'backend_migration', 'browser-profile', 'browser_profiles', 'webapp', 'portal-recovery'].map((path) => ({
+        path, evidence: `${HERMES_SOURCE} hermes_cli/home_data_layout.py and backup.py list it as a credential store.`,
+      })),
+    ],
+    credentialLinks: ['auth.json', '.env'].map((path) => ({
+      path,
+      evidence: `${HERMES_SOURCE}: utils/files.atomic_replace resolves a symlink and replaces the real file ("the symlink`
+        + ` survives"); hermes_cli/auth_store_paths.store_lock_path locks beside the link's target, and`
+        + ` auth_oauth_grants treats a linked auth.json as the shared store ("a deliberate way to share one grant").`,
+    })),
+    envVar: 'HERMES_HOME',
+    userPath: HERMES_USER_PATH,
+    evidence: `${HERMES_SOURCE} hermes_constants.get_hermes_home; hermes serve and hermes auth both read HERMES_HOME.`,
+    carryExclusions: [
+      ...['state.db', 'sessions', 'checkpoints', 'response_store.db', 'memory_store.db', 'projects.db', 'kanban.db', 'kanban',
+        'verification_evidence.db', 'cron', 'gateway', 'gateway_state.json', 'channel_directory.json', 'channel_aliases.json',
+        'processes.json', 'feishu_comment_pairing.json', 'webhook_subscriptions.json'].map((path) => ({
+        path, evidence: `${HERMES_SOURCE} backup.py _QUICK_STATE_FILES: session store and per-home runtime state, not configuration.`,
+      })),
+      ...['hermes-agent', 'models', 'runtimes', 'node', 'installs', 'tools', 'cache', 'runtime', 'logs', 'backups',
+        'profiles', 'lost+found'].map((path) => ({
+        path, evidence: `${HERMES_SOURCE} backup.py _EXCLUDED_DIRS / home_data_layout.py: the codebase, downloads, caches,`
+          + ' logs, backups and other profiles; regenerated or not this home\'s configuration.',
+      })),
+    ],
+  },
   platform: harnessPlatform,
   // 令牌在桥进程环境里(`GUGU_HERMES_PLATFORM_KEY`),桥再交给 serve 的进程环境,托管层只写 `${…}` ⇒ 到期按原形态重开。
   // 跨计费路(平台 ↔ 自己的模型)仍按 `replace` 起一条新的:serve 下两种会话已在同一个 HERMES_HOME 的会话库里,
@@ -68,7 +115,7 @@ export const hermesSessionBundleDescriptor = {
     mcp: { kind: 'native', channel: 'acp-session' },
     env: { kind: 'native', channel: 'child-process' },
     // 平台模型(连同整组可切模型与逐模型推理档)以事实交到桥的进程环境(`hermesPlatformEnv`);桥再写进 serve 的
-    // 托管层 config.yaml —— 咕咕自有的那份,❌ 不碰用户的 HERMES_HOME。
+    // 托管层 config.yaml(`HERMES_MANAGED_DIR`)—— 桥自己的那份,叠在咕咕的 HERMES_HOME 之上。
     model: { kind: 'native', channel: 'process-config' },
     autonomy: { kind: 'none', degraded: { code: 'unverified', reason: 'Approvals are a live ACP setting (mode), not a bundle unit.' } },
     // `session/new` 的 `_meta.systemPrompt.append` → 桥写成 `session.create` 的隐藏种子行(Hermes Desktop
@@ -88,7 +135,7 @@ export const hermesSessionBundleDescriptor = {
     todo: { kind: 'native', channel: 'acp-plan' },
     // 记忆文件在磁盘上,读它不需要活着的会话(`AgentPluginHost.readMemoryFiles`,登记见 index.ts)。
     memory: { kind: 'native', channel: 'agents-md' },
-    // introspection 走 `config-scan`:读用户自己的 `~/.hermes/config.yaml` `mcp_servers`(写口由共享适配器钳死)。
+    // introspection 走 `config-scan`:读咕咕这份 HERMES_HOME 的 `config.yaml` `mcp_servers`(写口由共享适配器钳死)。
     introspection: { kind: 'native', channel: 'config-scan' },
   },
 } satisfies SessionBundleDescriptor;

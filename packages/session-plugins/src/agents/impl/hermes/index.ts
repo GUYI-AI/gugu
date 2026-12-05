@@ -68,7 +68,7 @@ const plugin = definePlugin(
           name: 'Nous Portal',
           // #2507 Hermes 自家账号(Nous Portal)。`hermes login` 已删,登录改走 `hermes auth add <provider>`;
           // nous 是设备码:打印 portal 链接(码带在链接里)+ 码,轮询到授权完成,不靠本机回跳、不用回填
-          // (2026.9.24 隔离 HERMES_HOME 实跑)。写进的是用户自己的 `$HERMES_HOME/auth.json` —— 与 `hermes serve`
+          // (2026.9.24 隔离 HERMES_HOME 实跑)。写进的是咕咕这份 `$HERMES_HOME/auth.json`(用户带来登录时它链接到用户那份) —— 与 `hermes serve`
           // 跑会话用的同一处。本机让它自己开浏览器;别的机器加 `--no-browser`。
           args: ['auth', 'add', 'nous', '--type', 'oauth'],
           headlessArgs: ['auth', 'add', 'nous', '--type', 'oauth', '--no-browser'],
@@ -195,7 +195,7 @@ export const provider = registerPluginBehavior(plugin, {
   acp: {
     historyRecovery: { canonicalReplay: true },
     // Gugu's own bridge to `hermes serve` (the backend Hermes Desktop uses), built with the app; the host
-    // resolves its entry (#6394). It drives the user's own `hermes`: their HERMES_HOME, providers and sessions.
+    // resolves its entry (#6394). It drives the user's own `hermes` binary in Gugu's own HERMES_HOME (session-bundle.ts `configRoot`).
     bridge: { kind: 'app-runtime', file: 'hermes-serve-acp.mjs' },
     buildSpawn: (ctx) => ({
       command: process.execPath,
