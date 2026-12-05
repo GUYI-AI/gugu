@@ -15,7 +15,7 @@ vi.mock('../../../../apps/desktop/src/components/ui/Popover', () => ({
     Popup: ({ children, ...props }: { children: unknown; 'data-testid'?: string; role?: string; ref?: import('react').Ref<HTMLElement> }) => createNode('section', { ref: props.ref, tabIndex: -1, 'data-testid': props['data-testid'], role: props.role }, children as never) },
 }))
 const { ProductTour } = await import('../../../../apps/desktop/src/components/productTour/ProductTour')
-const { availableTourSteps } = await import('../../../../apps/desktop/src/components/productTour/tourTargets')
+const { availableTourSteps, PAD } = await import('../../../../apps/desktop/src/components/productTour/tourTargets')
 const { publishPanelToggle } = await import('../../../../apps/desktop/src/lib/panelToggles')
 const { useTourOnScreen } = await import('../../../../apps/desktop/src/lib/sidebarChatsBridge')
 const { i18n } = await import('../../../../apps/desktop/src/i18n/runtime')
@@ -49,7 +49,7 @@ afterEach(() => { sidebar.remove(); vi.clearAllMocks(); vi.unstubAllGlobals() })
 /** Where the spotlight's ring is: the target's box, PAD + 1 outside it. */
 const ring = () => {
   const rect = document.querySelector('.product-tour-ring rect')!
-  return { x: Number(rect.getAttribute('x')) + 9, y: Number(rect.getAttribute('y')) + 9 }
+  return { x: Number(rect.getAttribute('x')) + PAD + 1, y: Number(rect.getAttribute('y')) + PAD + 1 }
 }
 
 const STEPS = ['assistant', 'tasks', 'group', 'chats', 'contacts', 'apps', 'settings'] as const

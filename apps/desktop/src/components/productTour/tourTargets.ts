@@ -7,11 +7,10 @@ import { isElementVisible } from '@/lib/elementVisibility'
  * 每一步指着的真实入口;「下一步」始终可用。
  * 「创建智能体」「按项目建群」「对话」三步在任务页的侧栏里(#2548 一张表),其余几步在侧栏底部我的头像菜单里(界面减法 #51)。
  */
-/** `pad`: how far the spotlight's ring stands outside the element (default PAD). */
-export type Target = { element: HTMLElement; pad?: number }
+export type Target = { element: HTMLElement }
 
 /** The spotlight's ring stands this far outside its target. */
-export const PAD = 8
+export const PAD = 4
 export type TourPlacement = { side: 'right' | 'left' | 'top' | 'bottom'; align: 'start' | 'center' | 'end' }
 /** The card clears the spotlight's ring (PAD) and lines up with its edge. */
 export function placed({ side, align }: TourPlacement = { side: 'right', align: 'start' }) {

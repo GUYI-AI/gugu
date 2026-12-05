@@ -176,7 +176,7 @@ function GroupBuildSteps({ error, onEnd }: { error: string | null; onEnd: () => 
   if (!target || !rect) return null
   const { step } = target
   return <div key={step} className="contents">
-    <Spotlight rect={rect} reach={target.reach?.getBoundingClientRect()} pad={target.pad} />
+    <Spotlight rect={rect} reach={target.reach?.getBoundingClientRect()} />
     <TourBubble anchor={target.element} {...placed(BUILD_PLACEMENT[step])} collisionPadding={12} positionerClassName="product-tour-positioner"
       initialFocus={false} finalFocus={false}
       testId={`group-tour-build-step-${step}`} buttonTestIdPrefix="group-tour-build"

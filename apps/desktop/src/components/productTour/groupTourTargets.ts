@@ -13,9 +13,9 @@ const SHEET = '[data-testid="create-group-modal"]'
 export function findGroupBuildTarget(): GroupBuildTarget | null {
   const sheet = document.querySelector<HTMLElement>(SHEET)
   const reach = visible(sheet) ? sheet : null
-  // Only the two buttons, 跳过 · 创建群聊, 4 outside them (design review 12-05): ❌ the whole footer bar.
+  // Only the two buttons, 跳过 · 创建群聊 (design review 12-05): ❌ the whole footer bar.
   const actions = reach?.querySelector('[data-picker-confirm-actions]') ?? null
-  if (reach && visible(actions)) return { step: 'members', element: actions, reach, pad: 4 }
+  if (reach && visible(actions)) return { step: 'members', element: actions, reach }
   const name = reach?.querySelector('[data-testid="create-group-name"]') ?? null
   if (reach && visible(name)) return { step: 'name', element: name, reach }
   const item = document.querySelector('[data-testid="sidebar-create-create-group"]')

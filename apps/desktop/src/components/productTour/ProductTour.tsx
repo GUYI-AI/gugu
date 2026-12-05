@@ -12,11 +12,11 @@ import { PAD, placed, useTourTarget, type Target, type TourPlacement } from './t
 const log = rendererLogger('product-tour')
 
 /** 四块围住 `box`(外扩 PAD)的遮罩。 */
-function around(rect: DOMRect, pad = PAD) {
-  const x = Math.max(0, rect.left - pad)
-  const y = Math.max(0, rect.top - pad)
-  const w = rect.width + pad * 2
-  const h = rect.height + pad * 2
+function around(rect: DOMRect) {
+  const x = Math.max(0, rect.left - PAD)
+  const y = Math.max(0, rect.top - PAD)
+  const w = rect.width + PAD * 2
+  const h = rect.height + PAD * 2
   return { x, y, w, h, pieces: [
     { left: 0, top: 0, right: 0, height: y },
     { left: 0, top: y + h, right: 0, bottom: 0 },
@@ -30,8 +30,8 @@ function around(rect: DOMRect, pad = PAD) {
  * `reach`:点击能落到的那一块比亮着的大(群引导在弹窗里那两步:亮的是群名框 / 底部按钮,整张弹窗照常能点),遮罩只画不拦,
  * 拦点击的是 `reach` 外面那一圈透明的。
  */
-export function Spotlight({ rect, reach, pad }: { rect: DOMRect; reach?: DOMRect; pad?: number }) {
-  const lit = around(rect, pad)
+export function Spotlight({ rect, reach }: { rect: DOMRect; reach?: DOMRect }) {
+  const lit = around(rect)
   const swallow = (event: React.SyntheticEvent) => { event.preventDefault(); event.stopPropagation() }
   const catcher = (style: React.CSSProperties, shade: boolean, key: number) => <div key={key} className={shade ? 'product-tour-shade' : 'product-tour-catcher'} style={style} onPointerDown={swallow} onClick={swallow} aria-hidden />
   return (
