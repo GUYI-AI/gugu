@@ -141,11 +141,16 @@ function discardable(row: PendingRow): boolean {
   return row.kind === 'ordinary' && row.turn.kind === 'prompt';
 }
 /**
- * A failed or unknown row is settled: nothing sends it again and its source already heard the outcome. A person may resend
- * it or let it go. Inbox batches stay out (their sources were told it failed); a first turn stays out (the run needs it).
+ * A failed or unknown row is settled: nothing sends it again and its source already heard the outcome. A person may let it
+ * go; a first turn stays out (the run needs it). An inbox batch is let go too, ❌ kept for good: its sources were told it
+ * failed, so only its resend stays out (`resendable`), and the row has no other way to leave.
  */
 function settledByHand(row: PendingRow): boolean {
-  return (row.state === 'failed' || row.state === 'unknown') && row.kind !== 'inbox-batch' && row.turn.kind === 'prompt';
+  return (row.state === 'failed' || row.state === 'unknown') && row.turn.kind === 'prompt';
+}
+/** A failed row never reached the provider, so a person may send it again; an inbox batch's sources already heard it failed. */
+function resendableFailure(row: PendingRow): boolean {
+  return row.state === 'failed' && settledByHand(row) && row.kind !== 'inbox-batch';
 }
 
 function claimResendConfirmation(
@@ -169,7 +174,7 @@ function refuseRecovery(resend: boolean, message: string): void {
 }
 
 function canRecoverRow(row: PendingRow | undefined, resend: boolean, confirmation: ResendConfirmation | undefined): row is PendingRow {
-  if (!row || !(row.state === 'unknown' || (resend && row.state === 'failed' && settledByHand(row)))) return false;
+  if (!row || !(row.state === 'unknown' || (resend && resendableFailure(row)))) return false;
   if (confirmation && (confirmation.seq !== row.seq || row.state !== 'unknown')) throw new Error('The message changed after resend confirmation');
   return true;
 }
@@ -972,7 +977,7 @@ export function beginSessionLifeHostQuit(): void {
 function pendingItem(row: PendingRow, life: Life): LifeView['pending']['items'][number] {
   return { seq: row.seq, messageId: row.message.id, preview: row.message.text.slice(0, 160), text: row.message.text, kind: row.kind, sentAt: row.sentAt,
     ...(row.message.delivery?.annotations?.length ? { annotations: row.message.delivery.annotations } : {}), discardable: discardable(row) || settledByHand(row),
-    resendable: (row.state === 'unknown' || (row.state === 'failed' && settledByHand(row))) && life.kind !== 'archived' && life.kind !== 'stopping', state: row.state, failure: row.state === 'failed' ? row.failure?.message ?? null : null };
+    resendable: (row.state === 'unknown' || resendableFailure(row)) && life.kind !== 'archived' && life.kind !== 'stopping', state: row.state, failure: row.state === 'failed' ? row.failure?.message ?? null : null };
 }
 
 function stageOf(entry: Pick<Entry, 'life' | 'since' | 'step'>): LifeView['stage'] {

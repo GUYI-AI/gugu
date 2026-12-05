@@ -286,13 +286,18 @@ it('discarding a failed or unknown row removes it and its message for good', asy
   expect(again.dispatch).not.toHaveBeenCalled();
 });
 
-it('a failed inbox batch is neither resent nor discarded by hand: its sources were told', async () => {
+it('a failed inbox batch is not resent (its sources were told) but can be let go', async () => {
   refused('batch', 'inbox-batch'); const r = rig(); await r.owner.signIn('A');
   const row = r.owner.read('s').pending.items[0]!;
-  expect(row).toMatchObject({ state: 'failed', resendable: false, discardable: false });
+  expect(row).toMatchObject({ state: 'failed', resendable: false, discardable: true });
   await r.owner.retryUnknownRow('s', row.messageId, async () => ({ state: 'absent' as const, reason: 'native_input_absent' as const }));
-  expect(() => r.owner.discardRow('s', row.messageId)).toThrow('cannot be discarded');
   expect(r.dispatch).not.toHaveBeenCalled();
+  r.owner.discardRow('s', row.messageId);
+  expect(r.owner.read('s').pending.items).toEqual([]);
+  await r.owner.signOut();
+  const again = rig(); await again.owner.signIn('A');
+  expect(again.owner.read('s').pending.items).toEqual([]);
+  expect(again.dispatch).not.toHaveBeenCalled();
 });
 
 
