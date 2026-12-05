@@ -111,11 +111,6 @@
   },
   {
     "rule": "copy-leaks-raw-error-field",
-    "file": "apps/desktop/src/lib/teamProvisionSaga.ts",
-    "count": 1
-  },
-  {
-    "rule": "copy-leaks-raw-error-field",
     "file": "apps/desktop/src/session/renderer/features/sessions/stores/git-worktree-store.ts",
     "count": 1
   },

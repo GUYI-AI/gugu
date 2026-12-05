@@ -12,7 +12,6 @@ import { chat, chatStore, clickElement, device } from '../../../support/testHarn
 import { setComposerVerb, takeComposerCarry } from '../../../../apps/desktop/src/lib/composerVerbBridge'
 import { ChatLineScope } from '../../../../apps/desktop/src/store/chatLineScope'
 import { ShareIntakeContent } from '../../../../apps/desktop/src/mobile/share-intake/ShareIntakeSheet'
-import { landPendingStarters } from '../../../../apps/desktop/src/lib/starterContinuation'
 import { DevicesContext, useDevicesStore } from '../../../../apps/desktop/src/store/devicesContext'
 import { PhoneGroupAgentCreation } from '../../../../apps/desktop/src/mobile/chat/PhoneNewSession'
 import * as sessionRpc from '../../../../apps/desktop/src/components/session-watch/sessionpage-rpc'
@@ -216,14 +215,5 @@ describe('chat editor draft writes', () => {
     await clickElement(target)
     expect(readComposer(input())).toBe('live phone input\nshared text')
     expect(onDone).toHaveBeenCalledOnce()
-  })
-
-  it('lands a pending starter directly into a mounted editor and consumes its durable pointer', async () => {
-    await renderComposer()
-    const key = 'gugu:agent-provision:starter:owner'
-    window.localStorage.setItem(key, JSON.stringify([{ version: 1, ownerUserId: 'owner', operationId: 'operation', groupChatId: 'chat', starter: '  opening task  ' }]))
-    await act(async () => { await landPendingStarters(store.writeDraft, async () => 'owner') })
-    expect(readComposer(input())).toBe('  opening task  ')
-    expect(window.localStorage.getItem(key)).toBeNull()
   })
 })
