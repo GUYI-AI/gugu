@@ -4357,28 +4357,70 @@ const ruleSays = (error) => error.detail?.reason === 'folder-rule'
   ? fmt(state.t.ruleDenied, { said: error.detail.message ?? error.detail.rule, line: error.detail.line }) : null
 const failureText = (error) => machineSays(error) ?? ruleSays(error) ?? (error.code === 'unavailable' ? state.t.notNow : fmt(state.t.failed, { e: error.message }))
 
-// `error`: what failed, when the banner says a failure. One a folder rule refused comes with the way to its rules.
+// What the App says. Something that just happened (saved, copied, refused, failed) is a card floating over the bottom
+// of the page, with the host's mark for its kind: a person closes it, and one that is not a failure leaves by itself
+// (not while the pointer is on it). The list keeps as much room below its last row as the card takes, so no row is
+// under it. `sticky` is a note about the open file as it stays (read-only, moved), a line above it. `error`: what
+// failed, when this says a failure: one a folder rule refused comes with the way to its rules.
+const NOTICE_MS = 5000
+let noticeLeaving = 0
+const noticeIcon = (name) => {
+  const icon = document.createElement('gugu-icon')
+  icon.setAttribute('name', name)
+  return icon
+}
+// As tall as the card and its distance from the bottom, while a card is over the list; the card's text may wrap.
+const noticeRoom = () => {
+  const card = $('list-banner')
+  const over = !card.hidden && card.dataset.kind === 'notice'
+  $('file-list').style.setProperty('--notice-room', over ? `${card.offsetHeight + 16}px` : '0px')
+}
+const noticeSize = window.ResizeObserver ? new ResizeObserver(noticeRoom) : null
 function showBanner(message, tone, sticky = false, error = null) {
   const banner = document.body.classList.contains('show-doc') || document.body.classList.contains('no-list') ? $('banner') : $('list-banner')
+  clearTimeout(noticeLeaving)
   banner.hidden = false
   banner.dataset.tone = tone
+  banner.dataset.kind = sticky ? 'note' : 'notice'
   if (sticky) banner.dataset.sticky = '1'
   else delete banner.dataset.sticky
   banner.textContent = message
-  if (!error || !ruleSays(error) || !state.ctx?.chat?.id) return
-  const rules = document.createElement('button')
-  rules.type = 'button'
-  rules.className = 'banner-action'
-  rules.textContent = state.t.rulesSee
-  rules.onclick = () => void showRulesDialog()
-  banner.append(' ', rules)
+  banner.onpointerenter = banner.onpointerleave = null
+  if (sticky) return noticeRoom()
+  const mark = noticeIcon(tone === 'error' ? 'alert-triangle' : 'check-circle-2')
+  mark.className = 'banner-mark'
+  banner.prepend(mark)
+  if (error && ruleSays(error) && state.ctx?.chat?.id) {
+    const rules = document.createElement('button')
+    rules.type = 'button'
+    rules.className = 'banner-action'
+    rules.textContent = state.t.rulesSee
+    rules.onclick = () => void showRulesDialog()
+    banner.append(' ', rules)
+  }
+  const close = document.createElement('button')
+  close.type = 'button'
+  close.className = 'banner-close icon'
+  close.setAttribute('aria-label', state.t.close)
+  close.append(noticeIcon('x'))
+  close.onclick = hideBanner
+  banner.append(close)
+  noticeSize?.observe(banner)
+  noticeRoom()
+  if (tone === 'error') return
+  const leave = () => { noticeLeaving = setTimeout(() => { if (banner.dataset.kind === 'notice') hideBanner() }, NOTICE_MS) }
+  banner.onpointerenter = () => clearTimeout(noticeLeaving)
+  banner.onpointerleave = leave
+  leave()
 }
 
 function hideBanner() {
+  clearTimeout(noticeLeaving)
   for (const banner of [$('banner'), $('list-banner')]) {
     banner.hidden = true
     delete banner.dataset.sticky
   }
+  noticeRoom()
 }
 
 // Side by side needs room (style.css hides its button when narrow): there the choice is Source or Preview, and a
