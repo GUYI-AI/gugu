@@ -1690,7 +1690,9 @@ async function handleMessage(args, deps) {
       if (isWhisper && row.thread_root_id) {
         throw new Error(`message_send: a whisper can only go to the main timeline, and msg:${replyToMessageId} is in thread=${encodeTypedId('msg', row.thread_root_id)}; to say it in that thread, set whisper:false`)
       }
-      row.to_user_ids = toUserIds.length ? toUserIds : null
+      // `to_user_ids: []` written out is stored as {}, not NULL: the database keeps NULL for "not given" (a reply to the
+      // agent's own message then goes where that message went) and {} for "no one".
+      row.to_user_ids = toUserIds.length || addressesNoOneExplicitly ? toUserIds : null
       if (isWhisper) row.is_whisper = true
       else delete row.is_whisper
       // #84 名单里没有本 agent 的私聊(list_member_ids 在主人是成员时也给名单):是主人与好友的私聊就指去代发,
@@ -1714,7 +1716,7 @@ async function handleMessage(args, deps) {
         }
       }
       // A reply in a group addresses the author of the message it replies to, as in a DM (owner 11-16, msg:db712725);
-      // `to_user_ids: []` addresses no one, and a reply to the agent's own message addresses no one either.
+      // `to_user_ids: []` addresses no one. A reply to the agent's own message is left to the database.
       if (kind === 'group' && isReply && !toUserIds?.length && !addressesNoOneExplicitly
         && source.sender_user_id && source.sender_user_id !== deps.context.agentId) {
         toUserIds = [String(source.sender_user_id)]
