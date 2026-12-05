@@ -51,7 +51,7 @@ const NAMING_START_MARGIN_MS = 5_000
  * 显示退回序号名。只从起名器的预算推出来,❌ 另写一个更长的数:60 s 的旧窗口让一次已经被拒的起名在每台设备上
  * 都空挂一分钟。
  */
-const AGENT_NAMING_WINDOW_MS = NAMING_START_MARGIN_MS + SESSION_TITLE_TIMEOUT_MS
+export const AGENT_NAMING_WINDOW_MS = NAMING_START_MARGIN_MS + SESSION_TITLE_TIMEOUT_MS
 
 /** A display-only deadline, measured from the identity (or session) creation time. */
 export function agentNamingUntil(name: string, agentType: string | null | undefined, createdAt: string | number | undefined, now: number): number | null {

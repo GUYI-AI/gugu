@@ -12,7 +12,7 @@ vi.mock('react-i18next', async (importOriginal) => ({
 }))
 
 const { useShownAgentName } = await import('../../../../apps/desktop/src/hooks/useShownAgentName')
-const { SESSION_TITLE_TIMEOUT_MS } = await import('@gugu/core/shared/agentDefaultName')
+const { AGENT_NAMING_WINDOW_MS, SESSION_TITLE_TIMEOUT_MS } = await import('@gugu/core/shared/agentDefaultName')
 
 const CREATED = Date.parse('2026-12-05T12:37:33Z')
 let harness = createReactHarness()
@@ -50,14 +50,14 @@ describe('agent naming placeholder', () => {
 
   it('falls back to the default name within the namer budget plus its start margin, not a minute later', async () => {
     await harness.render(createNode(Probe, { name: 'Codex 2' }))
-    await elapse(SESSION_TITLE_TIMEOUT_MS + 5_000)
+    await elapse(AGENT_NAMING_WINDOW_MS)
     expect(shown).toBe('Codex 2')
   })
 
   it('a timer that fires while the server clock is still short of the deadline arms again instead of sticking', async () => {
     await harness.render(createNode(Probe, { name: 'Codex 2' }))
     // The wall clock was set back 2 s (a clock sync stepping it back) while the timer waited: it fires 2 s early on the server clock.
-    await elapse(SESSION_TITLE_TIMEOUT_MS + 5_000, 2_000)
+    await elapse(AGENT_NAMING_WINDOW_MS, 2_000)
     expect(shown).toBe('agentName.naming')
     await elapse(2_000)
     expect(shown).toBe('Codex 2')
