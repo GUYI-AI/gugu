@@ -30,10 +30,10 @@ publishRendererSession('SIGNED_IN', JSON.parse(readFileSync(args.session, 'utf8'
 
 // @@@older-commits - the runner also replays commits from before the script existed (the red half of red/green):
 // there `transcriptionLanguage` took the interface locale too and there was no script conversion, so both are optional.
+const lang = voiceLanguage as unknown as Record<string, unknown>
 const language = (choice: string, locale: string) =>
-  (voiceLanguage.transcriptionLanguage as (choice: string, locale: string) => Record<string, string>)(choice, locale)
+  (lang.transcriptionLanguage as (choice: string, locale: string) => Record<string, string>)(choice, locale)
 const converter = async (choice: string, locale: string): Promise<(text: string) => string> => {
-  const lang = voiceLanguage as Record<string, unknown>
   if (typeof lang.transcriptConverter !== 'function') return text => text
   const script = (lang.transcriptScript as (choice: string, locale: string) => unknown)(choice, locale)
   return (lang.transcriptConverter as (script: unknown) => Promise<(text: string) => string>)(script)
@@ -43,11 +43,9 @@ const converter = async (choice: string, locale: string): Promise<(text: string)
 const sent: Record<string, unknown>[] = []
 const NativeSocket = globalThis.WebSocket
 globalThis.WebSocket = class extends NativeSocket {
-  override send(data: string) {
-    try {
-      const message = JSON.parse(data)
-      if (message.type === 'session.update') sent.push(message.session.audio.input.transcription)
-    } catch {}
+  override send(data: Parameters<WebSocket['send']>[0]) {
+    const message = typeof data === 'string' ? JSON.parse(data) as { type?: string; session?: { audio: { input: { transcription: Record<string, unknown> } } } } : {}
+    if (message.type === 'session.update' && message.session) sent.push(message.session.audio.input.transcription)
     super.send(data)
   }
 } as typeof WebSocket
