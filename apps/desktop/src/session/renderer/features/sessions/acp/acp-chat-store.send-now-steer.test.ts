@@ -113,7 +113,7 @@ describe('#6574 立即发送按插话能力分两路', () => {
 });
 
 let installed: InstalledSessionInputs | undefined;
-afterEach(() => { vi.unstubAllGlobals(); installed?.dispose(); installed = undefined; });
+afterEach(() => { installed?.dispose(); installed = undefined; });
 
 it('keeps one notice per native queued message across failed retries and retires only its successful retry', async () => {
   const { store, session } = makeStore();

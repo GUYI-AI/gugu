@@ -5,6 +5,7 @@
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest'
+import { importPageScript } from '../../../support/pageScript'
 import { until } from '../../../support/awaitCondition'
 import { fakeSharedMenu } from './sharedMenu'
 
@@ -65,15 +66,17 @@ const listed = () => gugu.files.list.mock.calls.map(([place]) => place)
 const switchRoot = (root: string) => (document.querySelector(`#place-switch [data-root="${root}"]`) as HTMLButtonElement).click()
 const workspaceListed = () => listed().filter((place) => place.workspace)
 
+let leavePage = () => {}
+afterAll(() => leavePage())
 beforeAll(async () => {
   vi.stubGlobal('matchMedia', (query: string) => ({ get matches() { return query === '(hover: none) and (pointer: coarse)' && touch }, addEventListener() {} }))
   const html = readFileSync(resolve(process.cwd(), 'apps/desktop/preinstalled-apps/workspace/index.html'), 'utf8')
   const page = new DOMParser().parseFromString(html, 'text/html')
   document.body.innerHTML = page.body.innerHTML
-  Object.assign(globalThis, { gugu, CSS: { escape: (s: string) => s } })
-  Object.assign(window, { gugu })
+  vi.stubGlobal('gugu', gugu)
+  vi.stubGlobal('CSS', { escape: (s: string) => s })
   // @ts-expect-error — 内置 App 是不经构建的纯 ES module,没有类型;运行时 import 可用。
-  await import('../../../../apps/desktop/preinstalled-apps/workspace/app.js')
+  leavePage = await importPageScript(() => import('../../../../apps/desktop/preinstalled-apps/workspace/app.js'))
   await until('the roots drawn', () => names().length > 0)
 })
 afterAll(() => vi.unstubAllGlobals())
