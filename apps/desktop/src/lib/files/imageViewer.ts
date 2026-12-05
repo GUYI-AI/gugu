@@ -3,17 +3,16 @@
 
 import type { FileProgress } from '@gugu/core/shared/fileResolver'
 import type { ResourceContext } from '@/session/shared/resource-actions'
-import type { TabOpenIntent } from '@/session/shared/view-state'
 import { savedFileName } from '@/session/shared/extensions/app-runtime-protocol'
 import { isRenderableImage } from '@gugu/core/shared/imageMime.mjs'
 import { drawnSvgImage } from '@gugu/session-chat-ui/svg'
 
 /**
- * A file the person opens (a click, a link, an App page's `files.openWith`) that no App claims opens here when it is an
- * image this viewer draws — unless a tab was asked for (「在新标签页打开」, 「在旁边打开」). What an agent opens is not this.
+ * A file the person opens (a click, a link, an App page's `files.openWith`, 「在新标签页打开」, 「在旁边打开」) that no App
+ * claims opens here when it is an image this viewer draws: a picture is never a tab. What an agent opens is not this.
  */
-export function opensInImageViewer(name: string, contentType: string | null | undefined, intent: TabOpenIntent | undefined): boolean {
-  return (intent === undefined || intent === 'navigate') && isRenderableImage(name, contentType ?? undefined)
+export function opensInImageViewer(name: string, contentType: string | null | undefined): boolean {
+  return isRenderableImage(name, contentType ?? undefined)
 }
 
 export interface ImageViewerItem {

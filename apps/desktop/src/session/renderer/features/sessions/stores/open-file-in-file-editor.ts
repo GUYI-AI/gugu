@@ -117,7 +117,7 @@ async function openResolvedFileInPane(
   if ('cancelled' in opener) return undefined;
   const claim = 'tabKind' in opener ? opener : null;
   // The person's (or an App's) open of an image nothing claims: over the session in the image viewer, not a tab.
-  if (!claim && options.view && opensInImageViewer(resolvedPath, null, options.intent)) {
+  if (!claim && options.view && opensInImageViewer(resolvedPath, null)) {
     await viewImages(resolvedPath, options.view);
     return null;
   }
@@ -155,7 +155,7 @@ type ImageView = { projectId: string; workspaceId: string; asked: string; among?
 async function viewImages(resolvedPath: string, view: ImageView): Promise<void> {
   const { workingCopyImageItem, openViewerFromClick } = await import('@/lib/attachmentBytes');
   const at = view.among?.indexOf(view.asked) ?? -1;
-  const paths = at >= 0 ? view.among!.filter((path) => opensInImageViewer(path, null, undefined)) : [];
+  const paths = at >= 0 ? view.among!.filter((path) => opensInImageViewer(path, null)) : [];
   const index = at >= 0 ? paths.indexOf(view.asked) : -1;
   const shown = index >= 0 ? paths.map((path, i) => (i === index ? resolvedPath : path)) : [resolvedPath];
   // The asked image's read, already begun (`@@@first-read-early`), is taken by its first read only.
@@ -191,8 +191,8 @@ function workspaceImageView(
   };
 }
 
-function beginFileImageRead(projectId: string, workspaceId: string, namedInside: string | null, ask: boolean, intent: TabOpenIntent): BegunRead | undefined {
-  return namedInside !== null && !ask && opensInImageViewer(namedInside, null, intent)
+function beginFileImageRead(projectId: string, workspaceId: string, namedInside: string | null, ask: boolean): BegunRead | undefined {
+  return namedInside !== null && !ask && opensInImageViewer(namedInside, null)
     ? beginWorkspaceRead(projectId, workspaceId, namedInside)
     : undefined;
 }
@@ -217,7 +217,7 @@ async function openSessionFile(
   const namedInside = resolveEditorFilePath(workspace.path, filePath);
   // An image the viewer shows is begun beside `fileExists`, not after it (`@@@first-read-early`), so a file on another
   // machine has its pixels a round trip sooner. Missing, a folder, or opened by an App: that one range was read for nothing.
-  const first = beginFileImageRead(projectId, provisioned.workspaceId, namedInside, ask, intent);
+  const first = beginFileImageRead(projectId, provisioned.workspaceId, namedInside, ask);
   // The machine says whether the file is in this working copy and in which spelling (`@@@canonical-path`): an absolute
   // path written through an alias (an old transcript's `accounts/<id>/…`) is inside although its letters are not, and
   // the tab is keyed on the machine's spelling, never on the one this link happened to carry.
@@ -330,7 +330,7 @@ export async function openExternalFilePath(
   // owner 2026-09-10:「文件我点击可以是 tab 打开吧」——默认开在会话页的一个 tab 里,
   // 画不出来的那几种才交给系统(见 `attachmentOpenTarget`)。
   // An image the person opens from outside the working copy: in the image viewer too, its bytes read as its tab would.
-  if (provisioned?.workspaceId && opensInImageViewer(filePath, null, intent)) {
+  if (provisioned?.workspaceId && opensInImageViewer(filePath, null)) {
     const { workspaceId } = provisioned;
     const { workingCopyImageItem, openViewerFromClick } = await import('@/lib/attachmentBytes');
     await openViewerFromClick([workingCopyImageItem(fileBaseName(filePath), () => readWorkspaceFileBytes(projectId, workspaceId, filePath, false))], 0);

@@ -200,7 +200,7 @@ function waitForLinkFile(
   const read = chatFileMetadata.peekValue(target.itemId)
   const known = read?.status === 'ready' ? read.revision : null
   const fileName = request.fileName ?? known?.file_name
-  if (!fileName || opensInImageViewer(fileName, known?.content_type, intent)) return null
+  if (!fileName || opensInImageViewer(fileName, known?.content_type)) return null
   return beginWait(here, {
     itemId: target.itemId,
     fileName,

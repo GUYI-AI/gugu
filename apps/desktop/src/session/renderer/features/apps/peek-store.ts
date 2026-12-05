@@ -25,7 +25,7 @@ class PeekStore {
   }
 
   open(sessionId: string | null, tabId: string, target: PeekTarget): void {
-    if (target.kind === 'chat' && target.detail.choice.kind === 'none' && opensInImageViewer(target.detail.name, target.detail.file.contentType, undefined)) {
+    if (target.kind === 'chat' && target.detail.choice.kind === 'none' && opensInImageViewer(target.detail.name, target.detail.file.contentType)) {
       const { detail } = target;
       openAttachmentImage({ kind: 'item', itemId: detail.itemId }, detail.name, { chatId: detail.chatId });
       return;
