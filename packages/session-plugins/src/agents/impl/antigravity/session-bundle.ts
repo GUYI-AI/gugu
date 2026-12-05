@@ -764,7 +764,9 @@ export function materializeAntigravitySessionBundle(
   return {
     argsAppend: [],
     env: { ...env, ...(mcp?.env ?? {}) },
-    acp: { mcpServers },
+    // Who the agent is and its groups' rules: agy has no SessionStart hook, so the host read them at this open
+    // (`SESSION_CONTEXT_AT_OPEN`) and they sit in the system prompt, where a compaction keeps them.
+    acp: { mcpServers, ...(bundle.sessionContext ? { meta: { antigravity: { systemPrompt: { append: bundle.sessionContext } } } } : {}) },
     ...(mcp ? { jsonOverlays: [mcp.overlay] } : {}),
     ...(relayed.some((server) => server.owner === 'gugu') ? { promptAwaitsGuguTools: true as const } : {}),
     ...(prompt ? { prompt } : {}),
