@@ -1658,8 +1658,9 @@ export const modelSearchField = style({
 globalStyle(`${modelSearchField} > [data-align="inline-start"]`, { paddingLeft: 0 });
 // The row's icon slot drops 3px to sit on a two-line row's first line; the one-line field centres it.
 globalStyle(`${modelSearchField} > [data-align="inline-start"] > *`, { marginTop: 0 });
-// Outranks the input group's own `:has(> inline-start addon) > input` padding: the row's gap already spaces the text.
-globalStyle(`${modelSearchField}:has(>[data-align="inline-start"]) > input`, { paddingLeft: 0 });
+// Outranks the input group's own `:has(> inline-start addon) > input` padding (0,3,1 over 0,2,1, no :has of our own):
+// the row's gap already spaces the text.
+globalStyle(`${modelSearchField} > [data-align="inline-start"] + input[data-slot="input-group-control"]`, { paddingLeft: 0 });
 
 export const modelPanelItemCompact = style({
   alignItems: 'center',
