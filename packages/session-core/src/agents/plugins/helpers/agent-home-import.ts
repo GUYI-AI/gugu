@@ -72,7 +72,7 @@ type Item = {
   linkTarget?: string;
   sourceFile?: string; sourceRoot?: string;
 };
-type SnapshotItem = Item & { bytes: Buffer };
+type SnapshotItem = Item & { bytes: Buffer; source?: Buffer };
 export type AgentHomeDiffState =
   | 'unchanged' | 'userChanged' | 'guguChanged' | 'bothChanged' | 'userAdded' | 'userDeleted';
 export type AgentHomeDiffEntry = { id: string; path: string; group: AgentHomeGroupId; state: AgentHomeDiffState; uncertain?: boolean; revision: string;
@@ -401,7 +401,7 @@ async function collect(home: ResolvedAgentHome, options: CollectOptions = {}) {
       }
       const item: Item = { ...itemMetadata(path, inputStat, entry), hash: hash(projected), count, mcpCount };
       items.push(item);
-      snapshots.push({ ...item, bytes: projected });
+      snapshots.push({ ...item, bytes: projected, source: content });
     }
   }
 }
@@ -518,7 +518,9 @@ async function writeItem(
   if (projected) {
     // A CLI may have written defaults while it was being discovered. Add selected values
     // without removing unrelated runtime settings on the first import.
-    const current = existing ? parseDocument(existing, target) : {};
+    // An old generated overlay is replaced, as a whole file was.
+    const legacy = !!existing && mode === 'upgrade' && items.some((item) => item.spec.isLegacyGeneratedTarget?.(existing.toString('utf8')));
+    const current = existing && !legacy ? parseDocument(existing, target) : {};
     for (const item of items) {
       const subset = parseDocument(item.bytes, item.spec.path);
       if (mode === 'reimport') {
@@ -527,7 +529,10 @@ async function writeItem(
       }
       if (object(subset)) Object.assign(current, subset);
     }
-    bytes = Buffer.from(target.endsWith('.toml') ? toml.stringify(current) : `${JSON.stringify(current, null, 2)}\n`);
+    // @@@verbatim - when Gugu's copy comes out equal to the terminal's whole file, keep that file's own bytes (comments, layout).
+    const source = first.source && parseDocument(first.source, first.spec.path);
+    bytes = source && stable(source) === stable(current) ? first.source!
+      : Buffer.from(target.endsWith('.toml') ? toml.stringify(current) : `${JSON.stringify(current, null, 2)}\n`);
   }
   if (existing) await noLinks(home.configRoot, target).catch((error: unknown) => { if (!missing(error)) throw error; });
   const temporary = existing ? `${target}.${randomUUID()}` : target;
