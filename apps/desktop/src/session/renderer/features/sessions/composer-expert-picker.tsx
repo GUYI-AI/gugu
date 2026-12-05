@@ -102,7 +102,7 @@ export function ComposerExpertPicker({ choice, onPick, teams = true, onOpenMarke
           <div className="flex gap-1 px-2 pt-2" role="tablist">
             {(['expert', 'team'] as const).map((value) => (
               <button key={value} type="button" role="tab" aria-selected={kind === value}
-                className={cn('rounded-md px-3 py-1 text-[length:var(--font-body)] text-(--em-foreground-muted) outline-none hover:bg-(--em-surface-base-hover) focus-visible:bg-(--em-surface-base-hover)',
+                className={cn('rounded-md px-3 py-1 text-[length:var(--font-body)] gg-focus-ring-ink text-(--em-foreground-muted) hover:bg-(--em-surface-base-hover)',
                   kind === value && 'bg-(--em-surface-base-hover) font-medium text-(--em-foreground)')}
                 onClick={() => setKind(value)} data-testid={`composer-expert-tab-${value}`}>
                 {translate(value === 'expert' ? 'expert.tabExperts' : 'expert.tabTeams')}

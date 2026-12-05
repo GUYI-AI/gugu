@@ -52,8 +52,8 @@ import type { BrowserWebviewAdapter } from './browser-webview-types';
 // Selection is conveyed by the checkmark alone (matching SelectItem); the base
 // radio item pins a background on the checked row and mutes unchecked rows.
 const PROFILE_RADIO_ITEM_CLASS = 'text-foreground data-checked:bg-transparent';
-/** The zoom row's buttons sit in the ⋯ menu: keyboard focus shows as the menu's highlight, ❌ the global focus ring. */
-const zoomButtonClassName = 'size-6 outline-none focus-visible:bg-[var(--menu-item-hover)]';
+/** The zoom row's buttons stand on their own in the ⋯ menu: keyboard focus is the text-colour ring (@@@focus-ring-ink). */
+const zoomButtonClassName = 'gg-focus-ring-ink size-6';
 
 export function BrowserToolbar({
   className,
