@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { readFileSync } from 'node:fs';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -294,6 +295,20 @@ describe('inner sidebar', () => {
     await render();
     // An agent created in Planning and pulled into Shop is joined in Shop.
     expect(joinedRows().sort()).toEqual(['member-only', 'mine-in-group']);
+  });
+
+  it('the 「From other groups」 title row takes the section-title rules of 「My agents」: one left edge, one type size and weight', async () => {
+    openChat('group');
+    await render();
+    // jsdom lays nothing out, so the check is that both title rows are what the column's title rules select.
+    const css = readFileSync(new URL('./inner-sidebar-head.css', import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+    const selectorOf = (declaration: string) => css.split('}').find((rule) => rule.includes(declaration))!.split('{')[0].trim();
+    const mine = host.querySelector('[data-inner-sidebar-section="agents"] > :first-child')!;
+    const joined = host.querySelector('[data-inner-joined-agents] > :first-child')!;
+    for (const declaration of ['padding: 4px 12px 6px 26px', 'font-size: var(--font-body); font-weight: 400']) {
+      expect(mine.matches(selectorOf(declaration)), `My agents title: ${declaration}`).toBe(true);
+      expect(joined.matches(selectorOf(declaration)), `From other groups title: ${declaration}`).toBe(true);
+    }
   });
 
   it('no 「From other groups」 block when none of my agents was pulled in', async () => {
