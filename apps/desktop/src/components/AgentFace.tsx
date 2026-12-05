@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react'
 import { useAvatarIdentity } from '@/lib/avatarIdentity'
 import { Avatar } from './Avatar'
 import { Unknown } from './ui/Unknown'
@@ -12,6 +13,12 @@ import { Unknown } from './ui/Unknown'
  * slow fade). The face then arrives in that same place, fading in over `--dur-fast` (`.gg-face-in`); ❌ growing, sliding,
  * or a face drawn from something else swapped for the real one — each of those reads as the row changing rather than as
  * its face arriving, and the row around it must not move at all.
+ *
+ * @@@face-has-pixels — there is never a frame with neither, and the placeholder is never taken away early. Two things
+ * hold that: the face is only drawn once its picture can be painted (`Avatar` draws a picture as a bare `<img>`, whose
+ * element is in the DOM a frame or more before the bytes are decoded), and it is drawn *over* the placeholder, which
+ * stays until the face has finished fading in. Swapping on the id alone left the place empty in between (设计 B, 12-06:
+ * a faint placeholder at +328 ms, nothing at all at +363 ms, the face at +381 ms).
  */
 export function AgentFace({ agentUserId, name, size }: {
   /** The agent, or null while the host has not minted its identity yet. */
@@ -22,10 +29,45 @@ export function AgentFace({ agentUserId, name, size }: {
   size: number
 }) {
   const identity = useAvatarIdentity(agentUserId ?? '')
-  if (!agentUserId) return <Unknown className="rounded-full" style={{ height: size, width: size }} />
+  const picture = identity?.avatar ?? null
+  // A face with no picture of its own is drawn from its id and name, so it paints with its element.
+  const paintable = usePaintable(picture)
+  const shown = agentUserId !== null && paintable
+  const [arrived, setArrived] = useState(false)
+  // Reduced motion has it appear rather than fade (`.gg-face-in` is `animation: none` there), so no end is announced.
+  const fades = useFades()
+  useEffect(() => {
+    if (shown && !fades) setArrived(true)
+  }, [shown, fades])
+
   return (
-    <span className="gg-face-in inline-block">
-      <Avatar name={name} avatarUrl={identity?.avatar ?? null} seed={agentUserId} size={size} isAgent />
+    <span style={{ position: 'relative', display: 'inline-block', width: size, height: size }}>
+      {arrived ? null : <Unknown className="rounded-full" style={{ position: 'absolute', inset: 0, height: size, width: size }} />}
+      {shown ? (
+        <span className="gg-face-in" style={{ position: 'absolute', inset: 0 }} onAnimationEnd={() => setArrived(true)}>
+          <Avatar name={name} avatarUrl={picture} seed={agentUserId} size={size} isAgent />
+        </span>
+      ) : null}
     </span>
   )
+}
+
+/** Whether what goes here can be painted now: nothing to load, or the picture is decoded (one that fails still paints its empty face). */
+function usePaintable(url: string | null): boolean {
+  const [ready, setReady] = useState(url === null)
+  useEffect(() => {
+    if (url === null) { setReady(true); return }
+    setReady(false)
+    let live = true
+    const image = new Image()
+    image.src = url
+    void image.decode().catch(() => undefined).then(() => { if (live) setReady(true) })
+    return () => { live = false }
+  }, [url])
+  return ready
+}
+
+function useFades(): boolean {
+  const [fades] = useState(() => typeof matchMedia !== 'function' || !matchMedia('(prefers-reduced-motion: reduce)').matches)
+  return fades
 }
