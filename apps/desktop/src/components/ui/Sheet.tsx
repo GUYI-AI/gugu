@@ -126,7 +126,7 @@ export function Sheet({
   // Back offers the caller an Escape step first. The sheet closes only if it goes unhandled.
   useBackLayer(() => { if (!onEscape?.()) onClose() }, open)
   const [popup, setPopup] = useState<HTMLElement | null>(null)
-  useSheetKeyboardFollow(mobile && open ? popup : null, viewport?.viewportHeight ?? null, viewport?.viewportOffsetTop ?? 0)
+  useSheetKeyboardFollow(popup, viewport)
 
   function sheetMobileStyle(): CSSProperties {
     const viewportHeight = mobile ? viewport?.viewportHeight ?? null : null

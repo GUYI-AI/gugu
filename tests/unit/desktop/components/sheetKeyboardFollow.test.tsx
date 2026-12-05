@@ -8,7 +8,7 @@ afterEach(() => { h?.cleanup() })
 window.matchMedia = ((query: string) => ({ matches: false, media: query })) as unknown as typeof window.matchMedia
 
 function Follower({ element, height, top }: { element: HTMLElement; height: number; top: number }) {
-  useSheetKeyboardFollow(element, height, top)
+  useSheetKeyboardFollow(element, { viewportHeight: height, viewportOffsetTop: top, inputFocused: false, keyboardVisible: null })
   return null
 }
 

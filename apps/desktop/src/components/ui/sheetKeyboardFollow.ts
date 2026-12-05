@@ -1,4 +1,5 @@
 import { useLayoutEffect, useRef } from 'react'
+import type { PhoneViewport } from '@/mobile/usePhoneViewport'
 
 /** A CSS time as milliseconds ("200ms", "0.2s"). */
 function milliseconds(value: string): number {
@@ -16,8 +17,11 @@ function milliseconds(value: string): number {
  * The entrance slides a fixed distance — the sheet's height when it opened (`--gg-sheet-enter-from`, read by
  * gg-sheet-slide-up) — so a keyboard rising mid-entrance does not re-base a `translateY(100%)` on the new height.
  */
-export function useSheetKeyboardFollow(element: HTMLElement | null, viewportHeight: number | null, viewportOffsetTop: number) {
+export function useSheetKeyboardFollow(element: HTMLElement | null, viewport: PhoneViewport | null) {
   const laidOutTop = useRef<number | null>(null)
+  // A popup exists only while its sheet is open; the viewport has a height only in the phone shell (usePhoneViewport).
+  const viewportHeight = viewport?.viewportHeight ?? null
+  const viewportOffsetTop = viewport?.viewportOffsetTop ?? 0
   useLayoutEffect(() => {
     if (!element || viewportHeight === null) { laidOutTop.current = null; return }
     const top = viewportOffsetTop + element.offsetTop
