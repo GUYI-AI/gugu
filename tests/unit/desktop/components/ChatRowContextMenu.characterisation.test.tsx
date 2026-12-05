@@ -23,7 +23,6 @@ vi.mock('@/store/chatContext', () => ({
 vi.mock('@/store/contactsContext', () => ({
   useContactsStore: () => ({ removeOwnedAgent: mocks.removeOwnedAgent, updateAgentProfile: mocks.updateAgentProfile }),
 }))
-vi.mock('@/store/auth', () => ({ useAuth: () => ({ user: { id: 'owner' } }) }))
 vi.mock('@/components/toastContext', () => ({ useToast: () => ({ toast: mocks.toast }) }))
 vi.mock('@/hooks/useMarkChatsRead', () => ({ useMarkChatsRead: () => mocks.markRead }))
 vi.mock('@/session/renderer/lib/remote-sessions/session-directory', () => ({
@@ -45,6 +44,7 @@ vi.mock('@/components/ui/Menu', () => ({
 }))
 
 const { ChatRowContextMenu } = await import('@/components/chat/ChatRowContextMenu')
+const { installOwnedAgentEntry } = await import('@/lib/agents/ownedAgentConversation')
 
 function chat(overrides: Partial<ChatItem> = {}): ChatItem {
   return {
@@ -55,6 +55,8 @@ function chat(overrides: Partial<ChatItem> = {}): ChatItem {
 }
 
 let root: Root
+let uninstall: () => void = () => {}
+let retiredAssistantId: string | null = null
 let container: HTMLDivElement
 const onHide = vi.fn<() => void>()
 const close = vi.fn()
@@ -64,12 +66,16 @@ beforeEach(() => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
   mocks.chats = []
   mocks.identities = {}
+  retiredAssistantId = null
+  // The owned agent entry, as the shell installs it: an agent of mine that is not the retired assistant.
+  uninstall = installOwnedAgentEntry({ open: () => false, owns: (id) => id !== retiredAssistantId && mocks.identities[id]?.owner_user_id === 'owner' })
   onHide.mockReset()
   container = document.body.appendChild(document.createElement('div'))
   root = createRoot(container)
 })
 
 afterEach(() => {
+  uninstall()
   act(() => root.unmount())
   container.remove()
   vi.unstubAllGlobals()
@@ -113,4 +119,16 @@ it('offers rename and confirmed archive for its owned agent', async () => {
   await act(async () => button('archive')!.click())
   expect(mocks.archive).toHaveBeenCalledExactlyOnceWith('agent', 'Fixture Agent', mocks.removeOwnedAgent)
   expect(mocks.toast).toHaveBeenCalledExactlyOnceWith('toast.deletedAgent', 'success')
+})
+
+// gugu-dev#2318: the retired assistant's chat stays an archive to open and read; only renaming and archiving the agent go.
+it('offers no rename or archive for the retired assistant, and keeps the rest of the menu', async () => {
+  const row = chat({ kind: 'dm', peer_user_id: 'assistant' })
+  mocks.identities.assistant = { type: 'agent', id: 'assistant', owner_user_id: 'owner', display_name: 'Fixture Assistant' }
+  retiredAssistantId = 'assistant'
+  await render(row)
+  expect(button('rename-agent')).toBeNull()
+  expect(button('archive')).toBeNull()
+  expect(button('pin')).not.toBeNull()
+  expect(button('hide-chat')).not.toBeNull()
 })
