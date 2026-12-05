@@ -1,0 +1,55 @@
+# Voice input acceptance
+
+One command plays a fixed set of clips through the desktop client's own transcription code and checks the text that
+would land in the composer draft. It calls the real transcription service and spends credits, so it runs by hand
+before a release, never in CI.
+
+```sh
+GUGU_SUPABASE_URL=… GUGU_SUPABASE_ANON_KEY=… pnpm voice:acceptance --session session.json [--only cough] [--private <dir>]
+```
+
+`session.json` is a Supabase session (`access_token`, `user`) of a test account on the environment the URL points at.
+Use a test project, not production.
+
+## What runs
+
+For each case, `run.ts` does what a recording in the app does:
+
+- `createGatewayVoiceAccess` issues the ticket and opens the WebSocket.
+- `RealtimeTranscription` sends `session.update`, cuts turns at pauses and commits them.
+- `voice-language.ts` supplies the `transcription` fields for the case's setting, and the Simplified/Traditional
+  conversion applied before text reaches the draft.
+
+Audio is fed in 100 ms chunks at real-time pace, as the capture worklet does. The runner only observes the socket.
+
+Output per case: `PASS`/`FAIL`, the `transcription` field that was sent, and the text produced.
+
+`--private <dir>` adds clips that may not be published, such as real recordings, kept in a private location. The
+directory has the same shape as this one: a `cases.json` and a `fixtures/` folder.
+
+## Cases (`cases.json`)
+
+A case can also set `empty` (no text at all), `noHan` (no Chinese characters), `include` and `exclude`.
+
+Every case fails if the text contains a `forbidden` string, or any `prompt` the client sent in `session.update`. The
+service can return the prompt itself for audio without speech.
+
+| Case | Clip | Setting | Expects |
+|---|---|---|---|
+| cough | two coughs | default, Chinese UI | no forbidden text |
+| silence | 3 s of digital silence | default | no text at all |
+| noise | 3 s of pink noise, RMS 0.02 (above the client's speech threshold, so it is sent) | default | no text at all |
+| short-word | 「好的。」 | default | contains 好 |
+| sentence | 「今天下午我们开会，讨论一下下周的发布计划。」 | default, Chinese UI | Simplified keywords |
+| mixed | 「明天把 release notes 发给我，我再 review 一下。」 | default | both English terms and the Chinese part |
+| traditional | the sentence clip | 繁體中文 | Traditional keywords, no Simplified ones |
+
+## Clips (`fixtures/`)
+
+24 kHz mono PCM16 WAV, the format the client receives from the capture worklet.
+
+- Speech is AI-generated: OpenAI `gpt-audio`, voice `alloy`. Each line was kept only when the model's own transcript of
+  its reading matched the script word for word.
+- The coughs are cut from Wikimedia Commons “Cough 1.ogg” (public domain, ezwa via pdsounds.org), at 3.68–4.83 s and
+  13.62–14.76 s.
+- Silence and noise are generated (fixed seed).
