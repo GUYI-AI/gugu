@@ -10,7 +10,7 @@ import { DropdownMenu, MenuItem } from '@/components/ui/Menu';
 import { TourBubble } from '@/components/productTour/TourBubble';
 import { Hint } from '@/components/ui/Tooltip';
 import { MeSlot } from '@/components/me/MeSlot';
-import { requestShellChatAction, useProductTourOnScreen, useSidebarNotificationsOpen } from '@/lib/sidebarChatsBridge';
+import { requestShellChatAction, useTourOnScreen, useSidebarNotificationsOpen } from '@/lib/sidebarChatsBridge';
 import { useAppSettingsKey } from '@renderer/features/settings/use-app-settings-key';
 import { navigateBack } from '@renderer/lib/components/nav-buttons';
 import { getEffectiveHotkey, useShortcutOverrides } from '@renderer/lib/hooks/useKeyboardShortcuts';
@@ -21,7 +21,7 @@ import { formatHotkeyText } from '@renderer/lib/ui/shortcut-format';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 import { cn } from '@renderer/utils/utils';
 import { LOCAL_SESSION_ENGINE_LABEL } from '@shared/core/session-import/session-import';
-import { nextSidebarIntro, SIDEBAR_INTRO_STEPS, sidebarIntroShown, type SidebarIntroEvent } from './sidebar-intro';
+import { endSidebarTip, sidebarTipOwed, sidebarTipShown, type SidebarTip } from './sidebar-intro';
 import { SidebarSearchTrigger } from './sidebar-search-trigger';
 import { SidebarSpace } from './sidebar-space';
 
@@ -238,45 +238,36 @@ function SidebarFoldButton() {
 }
 
 /**
- * C9, the two-step intro (sidebar-intro). Where it is (`step`) is stored in the app settings (`interface.sidebarIntro`, the
- * store the switch itself lives in) and read from there, written only over a read (the main side parses the whole
- * `interface` group on update); coming up (`up`) is this run's. The first-run hint system holds one line and one button
- * and cannot say this.
+ * C9, the two tips (sidebar-intro). Whether each is still owed is stored in the app settings (`interface`, the store the
+ * switch itself lives in) and read from there, written only over a read (the main side parses the whole `interface` group
+ * on update); coming up (`up`) is this run's. The first-run hint system holds one line and one button and cannot say this.
  */
-function useSidebarIntro(innerShownFor: string | null, expanded: boolean) {
+function useSidebarTips(expanded: boolean, historyShown: boolean) {
   const { settings: interfaceSettingsReading, update } = useAppSettingsKey('interface');
-  const interfaceSettings = interfaceSettingsReading.state === 'value' ? interfaceSettingsReading.value.value : undefined;
-  const stored = interfaceSettings?.sidebarIntro;
-  const [up, setUp] = useState(false);
-  const move = useCallback(
-    (event: SidebarIntroEvent) => {
-      if (stored === undefined) return;
-      const next = nextSidebarIntro({ step: stored, up }, event);
-      if (next.up !== up) setUp(next.up);
-      if (next.step !== stored) update({ sidebarIntro: next.step });
-    },
-    [stored, up, update]
-  );
-  // The inner sidebar came up (re-run when the settings are read, and when the sidebar expands again over it).
-  useEffect(() => {
-    if (innerShownFor) move({ kind: 'opened', expanded });
-  }, [innerShownFor, expanded, move]);
+  const stored = interfaceSettingsReading.state === 'value' ? interfaceSettingsReading.value.value : undefined;
+  const [up, setUp] = useState<ReadonlySet<SidebarTip>>(new Set());
+  const comeUp = useCallback((tip: SidebarTip) => {
+    if (stored && sidebarTipOwed(tip, stored)) setUp((current) => (current.has(tip) ? current : new Set([...current, tip])));
+  }, [stored]);
+  const end = (tip: SidebarTip) => { if (stored) update(endSidebarTip(tip, stored)); };
   // Collapsed by any route: every one of them ends in the layout's open state going false. (One before the settings are
   // read is not counted; nothing can be written over an unread group.)
   const wasExpanded = useRef(expanded);
   useEffect(() => {
-    if (wasExpanded.current && !expanded) move({ kind: 'collapsed' });
+    if (wasExpanded.current && !expanded) comeUp('collapse');
     wasExpanded.current = expanded;
-  }, [expanded, move]);
+  }, [expanded, comeUp]);
+  useEffect(() => {
+    if (historyShown) comeUp('history');
+  }, [historyShown, comeUp]);
 
   // The head can be on a hidden retained surface (another place of the shell, a page without the task list): the bubble is
   // portalled, so it asks whether the head is on screen (@@@hint-visibility, an IntersectionObserver).
-  const live = up && (stored === 'collapse' || stored === 'history');
-  const { ref: headRef, shown: onScreen } = useConversationVisibility(live);
+  const { ref: headRef, shown: onScreen } = useConversationVisibility(up.size > 0);
   const notificationsOpen = useSidebarNotificationsOpen();
-  const touring = useProductTourOnScreen();
-  const step = sidebarIntroShown(stored, up, { expanded, onScreen, notificationsOpen, touring });
-  return { headRef, step, move };
+  const touring = useTourOnScreen();
+  const tip = sidebarTipShown(stored, up, { expanded, onScreen, notificationsOpen, touring });
+  return { headRef, tip, end };
 }
 
 /** 会话历史's importable tools, named as the import list names them (❌ another copy of the list). */
@@ -288,78 +279,58 @@ function importableTools(locale: string): string {
 /**
  * The head: the window's drag band, as tall as the window's own controls need it at the sidebar's top (the traffic lights',
  * `--sidebar-head-height`; 0 where they are elsewhere, as Windows' title bar row), then the fold row (SidebarRailRow). Over
- * the head, once: C9 (useSidebarIntro), drawn next to the step's button so it never covers it.
- *
- * `innerShownFor`: what the inner sidebar is drawn for (innerSidebarShownFor: a chat, or the sample), null when none.
+ * the head: C9's tips (useSidebarTips), drawn next to the tip's button so they never cover it.
  */
-export const SidebarOneListHead = observer(function SidebarOneListHead({ innerShownFor = null }: { innerShownFor?: string | null }) {
+export const SidebarOneListHead = observer(function SidebarOneListHead() {
   const { translate, locale } = useSessionMessages();
-  const { navigate } = useNavigate();
   const { pageView: currentView } = useWorkspaceSlots();
   const { isLeftOpen } = useWorkspaceLayoutContext();
   const keyboard = useShortcutOverrides();
   const hotkey = getEffectiveHotkey('app.toggleLeftSidebar', keyboard);
   const shortcut = hotkey ? formatHotkeyText(hotkey) : null;
   const historyShown = isCurrentView(currentView, 'session-history');
-  const intro = useSidebarIntro(innerShownFor, isLeftOpen);
-  const step = intro.step;
-  const end = () => intro.move({ kind: 'end' });
-  // 打开看看: the foot button's navigation, then the intro is over. Already on 会话历史 there is nothing to open (❌ the
-  // button's toggle back).
-  const openHistory = () => {
-    if (!historyShown) navigate('session-history');
-    end();
-  };
+  const { headRef, tip, end } = useSidebarTips(isLeftOpen, historyShown);
   const card =
-    step === 'collapse'
+    tip === 'collapse'
       ? {
           title: translate('sidebar.introCollapseTitle'),
           body: shortcut ? translate('sidebar.introCollapseBody', { shortcut }) : translate('sidebar.introCollapseBodyNoShortcut'),
-          onNext: () => intro.move({ kind: 'next' }),
         }
-      : step === 'history'
-        ? {
-            title: translate('sidebar.introHistoryTitle'),
-            body: translate('sidebar.introHistoryBody', { tools: importableTools(locale) }),
-            onPrevious: () => intro.move({ kind: 'previous' }),
-            onNext: end,
-            extra: (
-              <Button variant="secondary" size="sm" onClick={openHistory} data-testid="sidebar-intro-open-history">
-                {translate('sidebar.introOpenHistory')}
-              </Button>
-            ),
-          }
+      : tip === 'history'
+        ? { title: translate('sidebar.introHistoryTitle'), body: translate('sidebar.introHistoryBody', { tools: importableTools(locale) }) }
         : null;
   return (
     // On one line with the inner column's head and the content's tabs (刘威提议稿 v1: .ltop / .ihead / .mhead share a line):
     // those sit in the card stacked on this list, which starts one surface inset lower, so this band starts there too.
     <>
     <SidebarSpace controls={0} className="mt-(--desktop-surface-inset) !h-(--sidebar-head-height)" data-sidebar-head="" />
-    <SidebarRailRow visibilityRef={intro.headRef} />
-      {/* C9 beside the step's button, in the feature tour's card without its shade: it is contextual and blocks nothing,
+    <SidebarRailRow visibilityRef={headRef} />
+      {/* C9 beside the tip's button, in the feature tour's card without its shade: it is contextual and blocks nothing,
           so it takes no focus, and a click elsewhere neither closes it nor is swallowed by it. Escape ends it and still
-          reaches whatever it was meant for. 会话历史 is in the foot, so its step opens upwards. */}
-      {step && card && (
+          reaches whatever it was meant for. 会话历史 is in the foot, so its tip opens upwards; 侧栏可以收起 comes up on the
+          rail, so beside it. */}
+      {tip && card && (
         <TourBubble
-          key={step}
-          anchor={() => document.querySelector(`[data-region="left-sidebar"] [data-testid="${SIDEBAR_INTRO_ANCHOR[step]}"]`)}
-          side={step === 'history' ? 'top' : 'bottom'}
-          align={step === 'history' ? 'start' : 'end'}
+          key={tip}
+          anchor={() => document.querySelector(`[data-region="left-sidebar"] [data-testid="${SIDEBAR_TIP_ANCHOR[tip]}"]`)}
+          side={tip === 'history' ? 'top' : 'right'}
+          align="start"
           sideOffset={10}
           collisionPadding={8}
           initialFocus={false}
           finalFocus={false}
           onOpenChange={(open, details) => {
             if (open) return;
-            if (details.reason === 'escape-key') end();
+            if (details.reason === 'escape-key') end(tip);
             details.cancel();
             details.allowPropagation();
           }}
-          testId={`sidebar-intro-${step}`}
+          testId={`sidebar-intro-${tip}`}
           buttonTestIdPrefix="sidebar-intro"
-          current={SIDEBAR_INTRO_STEPS.indexOf(step) + 1}
-          total={SIDEBAR_INTRO_STEPS.length}
-          onSkip={end}
+          current={1}
+          total={1}
+          onSkip={() => end(tip)}
+          onNext={() => end(tip)}
           {...card}
         />
       )}
@@ -427,4 +398,4 @@ export const SidebarOneListFoot = observer(function SidebarOneListFoot() {
 });
 
 /** Each step's button: the fold button in the head, 会话历史 in the foot. */
-const SIDEBAR_INTRO_ANCHOR = { collapse: 'sidebar-fold', history: 'sidebar-session-history' } as const;
+const SIDEBAR_TIP_ANCHOR = { collapse: 'sidebar-fold', history: 'sidebar-session-history' } as const;

@@ -147,7 +147,7 @@ const { setInnerSidebarTopicsAll, publishInnerSidebarTopicsView, publishOneListA
 // Which chat has every topic expanded, as the bridge holds it (the shell rows read it through useInnerSidebarTopicsAll).
 const readInnerSidebarTopicsAll = () => ((window as unknown as Record<string, unknown>).__GUGU_INNER_SIDEBAR_TOPICS_ALL__ as string | undefined) ?? null;
 const { installShellSlots, readShellSlots } = await import('@/lib/shellSlots');
-const { HomeColumnBody, innerSidebarChat, innerSidebarShownFor } = await import('./inner-sidebar');
+const { HomeColumnBody, innerSidebarChat } = await import('./inner-sidebar');
 const { ScreenBlockContext } = await import('@renderer/app/screen-block-context');
 const { FoldThisColumn } = await import('./inner-sidebar-fold');
 const { ScreenHomeColumn, screenColumnRestoreLane, useHomeColumnSwitch } = await import('./home-column');
@@ -494,7 +494,6 @@ describe('inner sidebar', () => {
     await act(async () => fold.click());
     expect(folded(), 'folded: its slot closes, the content is the card alone').toBe(true);
     expect(screenColumnFolded()).toBe(true);
-    expect(innerSidebarShownFor.get()).toBeNull();
     // Still the group's block: the list keeps the group lit.
     expect(innerSidebarChat.get()).toEqual({ kind: 'group', chatId: 'group' });
     // The block's leftmost strip leaves the expand button its lane.
@@ -521,7 +520,6 @@ describe('inner sidebar', () => {
     await act(async () => expandButton()!.click());
     expect(folded()).toBe(false);
     expect(expandButton()).toBeNull();
-    expect(innerSidebarShownFor.get()).toBe('group');
   });
 
   it('a modal view over the group (the market) keeps the column: it does not change the page behind it', async () => {

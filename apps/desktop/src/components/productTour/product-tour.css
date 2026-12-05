@@ -1,6 +1,7 @@
 /* 功能栏导览(规范 2.1):遮罩挖空目标、卡片在目标右侧并带箭头。卡片样式和产品控件明显不同(实底 + 投影),❌ 被当成功能去点。 */
 .product-tour-spotlight { position: fixed; inset: 0; z-index: calc(var(--z-settings) - 2); pointer-events: none; }
 .product-tour-shade { position: fixed; background: var(--bg-overlay-modal); pointer-events: auto; }
+.product-tour-catcher { position: fixed; pointer-events: auto; }
 .product-tour-ring { position: fixed; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
 .product-tour-ring rect { fill: none; stroke: var(--accent); stroke-width: 2px; rx: var(--radius-control); }
 .product-tour-positioner { z-index: calc(var(--z-settings) - 1); }

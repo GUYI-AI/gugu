@@ -1,0 +1,161 @@
+import { i18n } from '@/i18n'
+import { messageForUser } from '@/lib/userFacingError'
+import './catalog'
+import './product-tour.css'
+import { useEffect, useState } from 'react'
+import { useTranslation } from 'react-i18next'
+import { GROUP_BUILD_STEPS, GROUP_INSIDE_STEPS, saveGroupTourState, useGroupTourState, type GroupBuildStep, type GroupInsideStep, type GroupTourState } from '../../lib/groupTour'
+import { rendererLogger } from '../../lib/log'
+import { dismissNotice, notify } from '../../lib/notices'
+import { setTourOnScreen, useSidebarChatSignals, useSidebarChatView } from '../../lib/sidebarChatsBridge'
+import { openGroupMemberPicker } from '../../lib/uiEvents'
+import { findGroupBuildTarget, findGroupInsideTarget } from './groupTourTargets'
+import { placed, Spotlight, TourSteps, type TourPlacement } from './ProductTour'
+import { TourBubble } from './TourBubble'
+import { useElementTarget } from './tourTargets'
+
+const log = rendererLogger('group-tour')
+const DONE_NOTICE = 'group-tour-done'
+
+const BUILD_PLACEMENT: Record<GroupBuildStep, TourPlacement> = {
+  menu: { side: 'right', align: 'start' },
+  name: { side: 'right', align: 'center' },
+  members: { side: 'top', align: 'end' },
+}
+const INSIDE_PLACEMENT: Record<GroupInsideStep, TourPlacement> = {
+  agent: { side: 'right', align: 'start' },
+  mention: { side: 'top', align: 'start' },
+  topic: { side: 'bottom', align: 'end' },
+  details: { side: 'bottom', align: 'center' },
+}
+
+/** 「帮助与导览 → 群导览」:每点一次换一个 `at`。 */
+export type GroupTourRequest = { at: number }
+type Running = { kind: 'build' } | { kind: 'inside'; chatId: string }
+
+/**
+ * 群引导(lib/groupTour)。首次引导走完以后才挂上(FirstRunGate),所以不会和功能栏导览同时出。
+ * - 屏幕上是一个群、进群那段还没出过 → 进群四步。
+ * - 屏幕上不是群、我当群主的群一个都没有、没点过「结束引导」→ 建群三步;建好落到新群里,接着进群四步。
+ * - 「群导览」:在群里就重走进群四步;不在群里从建群走起。
+ * 进度读不到时不出(❌ 当成没看过再弹一遍)。
+ */
+export function GroupTour({ userId, request }: { userId: string; request: GroupTourRequest | null }) {
+  const reading = useGroupTourState(userId)
+  const stored = reading.state === 'value' ? reading.value : null
+  const signals = useSidebarChatSignals()
+  const { focusedChatId } = useSidebarChatView()
+  const focusedGroup = focusedChatId && signals?.listedGroups?.has(focusedChatId) ? focusedChatId : null
+  const [running, setRunning] = useState<Running | null>(null)
+  // 「群导览」点过:这一次不看记下的进度,走完 / 结束就放下。
+  const [asked, setAsked] = useState<GroupTourRequest | null>(null)
+  const [taken, setTaken] = useState<GroupTourRequest | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  if (request !== taken) {
+    setTaken(request)
+    if (request) { setAsked(request); setRunning(null) }
+  }
+
+  const save = (change: Partial<GroupTourState>) => {
+    saveGroupTourState(userId, change).catch((cause: unknown) => {
+      log.error({ error: String(cause) }, 'save group tour progress failed')
+      setError(messageForUser(cause))
+    })
+  }
+
+  // 进群四步一旦开始就钉在那个群上,走完 / 跳过才放下;建群那段跟着条件走:建好了(列表里有了我的群)自然收起。
+  const wantsInside = !!focusedGroup && (!!asked || (stored !== null && !stored.insideSeen))
+  const wantsBuild = !focusedGroup && (!!asked || (stored !== null && !stored.buildEnded && signals?.ownsGroup === false))
+  const next: Running | null = running?.kind === 'inside' ? running
+    : wantsInside ? { kind: 'inside', chatId: focusedGroup }
+      : wantsBuild ? { kind: 'build' } : null
+  if (next?.kind !== running?.kind) setRunning(next)
+
+  useEffect(() => {
+    if (!running) return
+    setTourOnScreen(true)
+    return () => setTourOnScreen(false)
+  }, [running])
+
+  if (running?.kind === 'inside') {
+    const chatId = running.chatId
+    return <GroupInsideSteps key={`${chatId}:${asked?.at ?? 0}`} error={error}
+      onStep={() => { if (!stored?.insideSeen) save({ insideSeen: true }) }}
+      onExit={(status) => {
+        setAsked(null)
+        setRunning(null)
+        if (status === 'done') showDoneNotice(chatId)
+      }} />
+  }
+  if (running?.kind === 'build') {
+    return <GroupBuildSteps error={error} onEnd={() => {
+      setAsked(null)
+      setRunning(null)
+      save({ buildEnded: true })
+    }} />
+  }
+  return null
+}
+
+/** A group just opened draws its column and composer over the next frames: wait for the composer (every group has one), at most this long. */
+const INSIDE_SETTLE_MS = 2000
+
+/**
+ * 进群四步。界面上找不到的那一步不出,总数跟着少(规范 2.3,同功能栏导览):开始时等群画出来(输入框在了),再数一遍。
+ */
+function GroupInsideSteps({ error, onStep, onExit }: { error: string | null; onStep: () => void; onExit: (status: 'skipped' | 'done') => void }) {
+  const { t } = useTranslation('productTour')
+  const [steps, setSteps] = useState<readonly GroupInsideStep[] | null>(null)
+  useEffect(() => {
+    const since = performance.now()
+    let frame = 0
+    const look = () => {
+      if (!findGroupInsideTarget('mention') && performance.now() - since < INSIDE_SETTLE_MS) { frame = requestAnimationFrame(look); return }
+      const found = GROUP_INSIDE_STEPS.filter((step) => findGroupInsideTarget(step))
+      if (found.length) setSteps(found)
+      else onExit('skipped')
+    }
+    frame = requestAnimationFrame(look)
+    return () => cancelAnimationFrame(frame)
+  }, []) // eslint-disable-line react-hooks/exhaustive-deps -- counted once, when the group is on screen
+  if (!steps) return null
+  return <TourSteps steps={steps} start={steps[0]} useTarget={useInsideTarget}
+      copy={(step) => ({ title: t(`group.inside.${step}.title`), body: t(`group.inside.${step}.body`) })}
+      placement={(step) => INSIDE_PLACEMENT[step]} testIdPrefix="group-tour-inside" error={error}
+      onStep={onStep} onExit={(_, status) => onExit(status)} />
+}
+
+function useInsideTarget(step: GroupInsideStep) {
+  return useElementTarget(step, () => findGroupInsideTarget(step))
+}
+
+/**
+ * 建群三步:只有「结束引导」,点真按钮才往下走(界面换了,目标跟着换)。每一步换一张卡(`key`):新的一层画在当时开着的弹窗之后,
+ * 弹窗不把它当成外面的点击关掉自己。焦点留在界面上(群名框要直接打字),❌ 抢到卡片上。
+ */
+function GroupBuildSteps({ error, onEnd }: { error: string | null; onEnd: () => void }) {
+  const { t } = useTranslation('productTour')
+  const { target, rect } = useElementTarget('group-build', findGroupBuildTarget)
+  if (!target || !rect) return null
+  const { step } = target
+  return <div key={step} className="contents">
+    <Spotlight rect={rect} reach={target.reach?.getBoundingClientRect()} />
+    <TourBubble anchor={target.element} {...placed(BUILD_PLACEMENT[step])} collisionPadding={12} positionerClassName="product-tour-positioner"
+      initialFocus={false} finalFocus={false}
+      testId={`group-tour-build-step-${step}`} buttonTestIdPrefix="group-tour-build"
+      current={GROUP_BUILD_STEPS.indexOf(step) + 1} total={GROUP_BUILD_STEPS.length}
+      title={t(`group.build.${step}.title`)} body={t(`group.build.${step}.body`)} error={error}
+      onSkip={onEnd} skipLabel={t('group.endGuide')} />
+  </div>
+}
+
+/** 走完:完成提示进右上角那一叠常驻卡。「以后再说」/ × 收起;「拉人进群」打开这个群的添加成员。 */
+function showDoneNotice(chatId: string) {
+  const t = i18n.getFixedT(null, 'productTour')
+  // The card stays up: its words are read when it is drawn, so a language switch redraws them.
+  notify({
+    key: DONE_NOTICE, tier: 'success', ongoing: true,
+    title: () => t('group.doneTitle'), description: () => t('group.doneBody'),
+    action: { label: () => t('group.addMembers'), onClick: () => { openGroupMemberPicker(chatId); dismissNotice(DONE_NOTICE) } },
+  })
+}

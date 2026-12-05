@@ -1,6 +1,5 @@
 import { columnAgents } from './inner-sidebar-column';
 import { ChevronLeft, Search } from '@/lib/icons';
-import { observable } from 'mobx';
 import { observer } from 'mobx-react-lite';
 import { useCallback, useEffect, type ReactNode } from 'react';
 import { Avatar } from '@/components/Avatar';
@@ -73,13 +72,6 @@ function openSessionId(): string | null {
 // 它住在 inner-sidebar-anchor(轻,列表顶上的搜索也读它);从这里照旧拿得到。
 export { innerSidebarChat };
 export { chatScope, mySidebarAgents } from './inner-sidebar-scope';
-
-/**
- * What the inner sidebar is drawn for: a chat's id, `'sample'` for the sample project, null while it is not drawn (none, or
- * folded away). The foot's one-time intro (C9) comes up the first time it appears: the page gets crowded either way, the
- * sample included.
- */
-export const innerSidebarShownFor = observable.box<string | null>(null);
 
 /**
  * The screen's shared column (@@@screen-home, home-column.tsx): its home group's, or the sample's. The head row is lit

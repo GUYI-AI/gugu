@@ -14,6 +14,8 @@ export const CHAT_LIST_SLOT_KEY = 'chat-list'
 type SidebarChatSignals = {
   /** #2569 the group chats the chat list has; null = the list has not loaded yet. */
   readonly listedGroups: ReadonlySet<string> | null
+  /** 群引导(lib/groupTour):列表里有没有我当群主的群(话题不算);null = 列表还没读完。 */
+  readonly ownsGroup: boolean | null
 }
 
 type SidebarChatView = {
@@ -50,12 +52,15 @@ const NOTIFICATIONS_KEY = '__GUGU_SIDEBAR_NOTIFICATIONS_OPEN__'
 const NOTIFICATIONS_EVENT = 'gugu:sidebar-notifications-open'
 const PINNED_AGENTS_KEY = '__GUGU_SIDEBAR_PINNED_AGENTS__'
 const PINNED_AGENTS_EVENT = 'gugu:sidebar-pinned-agents'
-const TOUR_KEY = '__GUGU_PRODUCT_TOUR_ON_SCREEN__'
-const TOUR_EVENT = 'gugu:product-tour-on-screen'
+const TOUR_KEY = '__GUGU_TOUR_ON_SCREEN__'
+const TOUR_EVENT = 'gugu:tour-on-screen'
 
 /** 壳:从聊天列表那一份算出列表里有哪些群。 */
 export function sidebarChatSignals(chats: readonly ChatItem[], loaded = true): SidebarChatSignals {
-  return { listedGroups: loaded ? new Set(chats.flatMap((chat) => (chat.kind === 'group' ? [chat.id] : []))) : null }
+  return {
+    listedGroups: loaded ? new Set(chats.flatMap((chat) => (chat.kind === 'group' ? [chat.id] : []))) : null,
+    ownsGroup: loaded ? chats.some((chat) => chat.kind === 'group' && chat.my_role === 'owner') : null,
+  }
 }
 
 const NO_VIEW: SidebarChatView = { focusedChatId: null, groups: [] }
@@ -98,13 +103,13 @@ export function useSidebarNotificationsOpen(): boolean {
 
 const subscribeTour = subscribeTo(TOUR_EVENT)
 
-/** 壳:功能导览正在屏幕上(#2548:侧栏的两步介绍这时让开,❌ 两个气泡同时出来)。 */
-export function setProductTourOnScreen(onScreen: boolean): void {
+/** 壳:功能导览或群引导正在屏幕上(#2548:侧栏的提示这时让开,❌ 两个气泡同时出来)。两个导览不同时出,一个开关够用。 */
+export function setTourOnScreen(onScreen: boolean): void {
   if ((read<boolean>(TOUR_KEY) ?? false) === onScreen) return
   write(TOUR_KEY, TOUR_EVENT, onScreen)
 }
 
-export function useProductTourOnScreen(): boolean {
+export function useTourOnScreen(): boolean {
   return useSyncExternalStore(subscribeTour, () => read<boolean>(TOUR_KEY) ?? false, () => false)
 }
 
@@ -118,7 +123,8 @@ export function publishSidebarChatSignals(next: SidebarChatSignals): void {
   const current = read<SidebarChatSignals>(SIGNALS_KEY)
   if (
     current &&
-    sameIds(current.listedGroups, next.listedGroups)
+    sameIds(current.listedGroups, next.listedGroups) &&
+    current.ownsGroup === next.ownsGroup
   ) return
   write(SIGNALS_KEY, SIGNALS_EVENT, next)
 }

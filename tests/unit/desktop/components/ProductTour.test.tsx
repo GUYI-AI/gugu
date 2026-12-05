@@ -17,7 +17,7 @@ vi.mock('../../../../apps/desktop/src/components/ui/Popover', () => ({
 const { ProductTour } = await import('../../../../apps/desktop/src/components/productTour/ProductTour')
 const { availableTourSteps } = await import('../../../../apps/desktop/src/components/productTour/tourTargets')
 const { publishPanelToggle } = await import('../../../../apps/desktop/src/lib/panelToggles')
-const { useProductTourOnScreen } = await import('../../../../apps/desktop/src/lib/sidebarChatsBridge')
+const { useTourOnScreen } = await import('../../../../apps/desktop/src/lib/sidebarChatsBridge')
 const { i18n } = await import('../../../../apps/desktop/src/i18n/runtime')
 
 const box = (x: number, y: number, width: number, height: number) => () => ({ width, height, x, y, top: y, left: x, right: x + width, bottom: y + height, toJSON() {} }) as DOMRect
@@ -111,7 +111,7 @@ describe('feature-bar coach marks (onboarding spec §2)', () => {
   })
   it('tells the task page it is on screen while it shows (#2548: the sidebar intro steps aside), and not after', async () => {
     const seen = { onScreen: false }
-    function Probe() { seen.onScreen = useProductTourOnScreen(); return null }
+    function Probe() { seen.onScreen = useTourOnScreen(); return null }
     const probe = createReactHarness()
     await probe.render(createNode(Probe, {}))
     try {
