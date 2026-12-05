@@ -48,13 +48,13 @@ export function AgentFace({ agentUserId, name, size }: {
 
   // The face sizes the box, in flow, and the placeholder covers it — the geometry is classes, ❌ inline style (@@@ui-ruler).
   // Both are positioned, so they paint in source order: the placeholder first, the face fading in over it.
-  // Before the agent has an identity the face is drawn with no picture, which is Avatar's own empty circle: it holds the
-  // box open under the placeholder, and is never seen, since the placeholder only goes once the face has faded in.
+  // Until the face can be painted its box is held open but nothing of it is drawn (`invisible`): Avatar draws a face
+  // from the seed alone, and that face is not this agent's — it must never be what the placeholder gives way to.
   return (
     <span className="relative inline-flex">
       {arrived ? null : <Unknown className="absolute inset-0 h-full w-full rounded-full" />}
-      <span ref={fading} className={shown ? 'relative gg-face-in' : 'relative'}>
-        <Avatar name={name} avatarUrl={shown ? picture : null} seed={agentUserId ?? name} size={size} isAgent />
+      <span ref={fading} data-agent-face={shown ? 'drawn' : 'waiting'} className={shown ? 'relative gg-face-in' : 'invisible'}>
+        <Avatar name={name} avatarUrl={picture} seed={agentUserId ?? name} size={size} isAgent />
       </span>
     </span>
   )
