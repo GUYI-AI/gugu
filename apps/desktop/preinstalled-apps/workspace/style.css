@@ -285,8 +285,9 @@ body.picks-in-preview .sel-bar, body[data-kind='json'] .sel-bar { display: none;
 .banner[data-tone='info'] { color: var(--em-foreground-muted); }
 /* Something that just happened is said in a card floating over the bottom of the page, with the host's mark for its
    kind before its words: it does not push the list down, a person closes it, and what it offers to do about what it
-   says (a refusal's rules) is a link in its line. The list keeps the card's height free below its last row. */
-.banner[data-kind='notice'] { position: fixed; z-index: 18; inset: auto 0 var(--em-spacing-lg) 0; width: fit-content; max-width: min(520px, calc(100vw - 32px)); box-sizing: border-box; margin-inline: auto; padding: var(--em-spacing-sm) 36px var(--em-spacing-sm) 36px; border: 1px solid var(--em-border); border-radius: var(--em-radius-control); background: var(--em-background); box-shadow: var(--em-shadow-lift); color: var(--em-foreground); overflow-wrap: anywhere; }
+   says (a refusal's rules) is a link in its line. The list keeps the card's height free below its last row. Its ground
+   is the host's surface for cards and popovers, a step off the page in dark, so the card reads as over the page. */
+.banner[data-kind='notice'] { position: fixed; z-index: 18; inset: auto 0 var(--em-spacing-lg) 0; width: fit-content; max-width: min(520px, calc(100vw - 32px)); box-sizing: border-box; margin-inline: auto; padding: var(--em-spacing-sm) 36px var(--em-spacing-sm) 36px; border: 1px solid var(--em-border); border-radius: var(--em-radius-control); background: var(--em-background-1); box-shadow: var(--em-shadow-lift); color: var(--em-foreground); overflow-wrap: anywhere; }
 .banner-mark { position: absolute; top: calc(var(--em-spacing-sm) + 2px); inset-inline-start: 12px; width: 16px; height: 16px; color: var(--em-foreground-muted); }
 .banner[data-tone='error'] > .banner-mark { color: var(--em-foreground-destructive); }
 .banner-action { min-height: 0; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-decoration: underline; cursor: pointer; }
