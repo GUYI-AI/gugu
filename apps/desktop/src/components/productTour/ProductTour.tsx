@@ -20,7 +20,7 @@ function around(rect: DOMRect) {
   return { x, y, w, h, pieces: [
     { left: 0, top: 0, right: 0, height: y },
     { left: 0, top: y + h, right: 0, bottom: 0 },
-    { left: 0, top: y, width: x },
+    { left: 0, top: y, width: x, height: h },
     { left: x + w, top: y, right: 0, height: h },
   ] as React.CSSProperties[] }
 }

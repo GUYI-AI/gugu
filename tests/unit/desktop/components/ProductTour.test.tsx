@@ -88,6 +88,10 @@ describe('feature-bar coach marks (onboarding spec §2)', () => {
       expect(h.card().getAttribute('role')).toBe('dialog')
       expect(h.card().querySelector('[data-testid="tour-arrow"]')).not.toBeNull()
       expect(document.querySelector('[data-testid="product-tour-spotlight"]')).not.toBeNull()
+      // Every shade piece is bounded vertically: a piece with no height or bottom is 0 tall and leaves its strip unshaded.
+      const pieces = [...document.querySelectorAll<HTMLElement>('.product-tour-shade')]
+      expect(pieces).toHaveLength(4)
+      for (const piece of pieces) expect(piece.style.height || piece.style.bottom).not.toBe('')
       expect(h.card().textContent).toContain('1 / 7')
       expect(h.card().textContent).toContain('咕咕：你的个人助理')
       expect(h.button('previous')).toBeNull()

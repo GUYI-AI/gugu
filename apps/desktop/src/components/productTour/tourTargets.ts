@@ -73,7 +73,7 @@ function sidebarUnfolding(): boolean {
 
 type Measurement<T extends Target> = { key: string; target: T | null; rect: DOMRect | null }
 /**
- * 一步指着的元素和它此刻的框。`find` 每帧重找(界面在变:弹窗开合、侧栏展开),目标换了或挪了,高亮、卡片、箭头在同一帧里跟上
+ * 一步指着的元素和它此刻的框。`find` 界面一变就重找(弹窗开合、侧栏展开、淡入淡出结束),目标换了或挪了,高亮、卡片、箭头在同一帧里跟上
  * (规范 2.3)。`pending` 为真时找不到先不算「没有」(还在出来的路上)。`key` 换了就是另一步,从头量。
  */
 export function useElementTarget<T extends Target>(key: string, find: () => T | null, options: { prepare?: () => void; pending?: () => boolean } = {}): { target: T | null; rect: DOMRect | null; measured: boolean } {
@@ -108,6 +108,9 @@ export function useElementTarget<T extends Target>(key: string, find: () => T | 
     mutations.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['class', 'style', 'hidden', 'data-starting-style', 'data-ending-style'] })
     window.addEventListener('resize', schedule)
     document.addEventListener('scroll', schedule, true)
+    // A menu fading in ends its opacity transition with no mutation: measured mid-fade it was not visible yet.
+    document.addEventListener('transitionend', schedule, true)
+    document.addEventListener('animationend', schedule, true)
     // Allow the messages controller one render frame before settling an absent target.
     if (find()) measure()
     else schedule()
@@ -117,6 +120,8 @@ export function useElementTarget<T extends Target>(key: string, find: () => T | 
       mutations.disconnect()
       window.removeEventListener('resize', schedule)
       document.removeEventListener('scroll', schedule, true)
+      document.removeEventListener('transitionend', schedule, true)
+      document.removeEventListener('animationend', schedule, true)
     }
   }, [key]) // eslint-disable-line react-hooks/exhaustive-deps -- `find` and `options` belong to `key`: a new key is the only new target
   return measurement?.key === key
