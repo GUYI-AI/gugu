@@ -54,7 +54,7 @@ export async function antigravityAuthStatus(
   platform: NodeJS.Platform = process.platform
 ): Promise<AgentAuthStatus> {
   // 与 kimi 同一条:数据根被**用户自己**挪走、而手上这把 fs 锚在真 home 上时,读到的不是它会读的那份。
-  const relocated = ctx.env?.[ANTIGRAVITY_HOME_ENV]?.trim();
+  const relocated = ctx.env[ANTIGRAVITY_HOME_ENV]?.trim();
   if (relocated && !ctx.fsFollowsConfigRoot) {
     return {
       kind: 'unknown',
@@ -85,7 +85,7 @@ export async function antigravityAuthStatus(
   switch (authType) {
     case 'gemini-api-key':
       // 这条的凭据就是进程环境里的 GEMINI_API_KEY(auth.type 只是选中它)。
-      return ctx.env?.GEMINI_API_KEY?.trim()
+      return ctx.env.GEMINI_API_KEY?.trim()
         ? { kind: 'authenticated' }
         : {
             kind: 'unknown',
@@ -104,7 +104,7 @@ async function oauthCredentialStatus(
   authType: 'oauth-personal' | 'oauth-business',
   platform: NodeJS.Platform
 ): Promise<AgentAuthStatus> {
-  const forceFile = ctx.env?.[FORCE_FILE_STORAGE_ENV]?.trim() === '1';
+  const forceFile = ctx.env[FORCE_FILE_STORAGE_ENV]?.trim() === '1';
   if (platform === 'darwin' && !forceFile) {
     // ⚠️ UNVERIFIED:oauth-business 在钥匙串里是否也是这个 account 没实测(只量过 oauth-personal 的读法)。
     try {
@@ -156,7 +156,7 @@ export async function antigravityCliAuthStatus(
   platform: NodeJS.Platform = process.platform
 ): Promise<AgentAuthStatus> {
   // 与 ACP 那份同一条:手上这把 fs 与 `agy` 会读的那份托管根不是同一处时,API key 模式判不了。
-  const relocated = ctx.env?.[ANTIGRAVITY_HOME_ENV]?.trim();
+  const relocated = ctx.env[ANTIGRAVITY_HOME_ENV]?.trim();
   if (relocated && !ctx.fsFollowsConfigRoot) {
     return {
       kind: 'unknown',
@@ -180,7 +180,7 @@ export async function antigravityCliAuthStatus(
     }
     // 「`gemini` is the only accepted value」(同页 Troubleshooting 表);别的值它当没设、照常走账号。
     if (provider === 'gemini') {
-      return ctx.env?.GEMINI_API_KEY?.trim()
+      return ctx.env.GEMINI_API_KEY?.trim()
         ? { kind: 'authenticated' }
         : {
             kind: 'unknown',
@@ -214,7 +214,7 @@ export async function antigravityCliAuthStatus(
 }
 
 /**
- * Status reads (`agy models`, `/usage`) for commands that lack --gemini-dir. They see the managed account but an empty
+ * Status reads (`agy models`) for commands that lack --gemini-dir. They see the managed account but an empty
  * MCP configuration, so reading a status never starts the person's MCP servers: POSIX through the probe launcher's
  * shadow home, Windows through a scratch profile (HOME/USERPROFILE) holding copies of the credentials, removed after.
  */
@@ -257,7 +257,7 @@ const AGY_MODELS_TIMEOUT_MS = 15_000;
 const AGY_SIGNED_OUT = /please sign in/i;
 
 async function agyModelsAuthStatus(ctx: AgentAuthContext, platform: NodeJS.Platform): Promise<AgentAuthStatus> {
-  const geminiHome = ctx.env?.[ANTIGRAVITY_HOME_ENV]?.trim();
+  const geminiHome = ctx.env[ANTIGRAVITY_HOME_ENV]?.trim();
   if (!geminiHome) return { kind: 'unknown', message: `宿主没给 ${ANTIGRAVITY_HOME_ENV},找不到 agy 的托管根。` };
   try {
     await execAntigravityCli(ctx, ['models'], AGY_MODELS_TIMEOUT_MS, platform);

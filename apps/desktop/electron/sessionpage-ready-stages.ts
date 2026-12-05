@@ -114,7 +114,7 @@ interface SessionReadyDeps extends Pick<LocalSessionActionDispatcherDeps,
   reportBootFailure: (error: unknown) => void
   continuation: Omit<Continuation,
     'SERVER_MODE' | 'emdash' | 'desktopAuthProvider' | 'authProvider' | 'runSessionpageReap' |
-    'localDeviceId' | 'bootOwnerWithin' | 'getSessionpageAuth'>
+    'bootOwnerWithin' | 'getSessionpageAuth'>
 }
 
 export function createSessionpageReadyStages(deps: SessionReadyDeps) {
@@ -204,7 +204,7 @@ export function createSessionpageReadyStages(deps: SessionReadyDeps) {
 
   function installSessionActions(emdash: EmdashBridgeModule, identity: ReturnType<typeof installDeliveryAndIdentity>) {
     const { bootOwnerWithin, sessionpageIdentityHost, sessionpageIdentityDeps } = identity
-    const { adoptSessionNames, nativeInbox } = startSessionIdentityPublication(emdash, sessionpageIdentityHost)
+    const { adoptSessionNames, nativeInbox } = startSessionIdentityPublication(emdash, sessionpageIdentityHost, getSessionpageAuth)
     state.notifyNativePublicationIdentityChanged = nativeInbox.identityChanged
     const ownerConnections = createDesktopOwnerConnectionRuntime({
       emdash, getSessionpageAuth, getDeviceRuntimeHost: () => state.deviceRuntimeHost, localDeviceId,
@@ -218,7 +218,7 @@ export function createSessionpageReadyStages(deps: SessionReadyDeps) {
       bootReady: () => state.desktopClosureBootReady,
       desktopClosureHost,
     }))
-    // 项目的跨设备身份由宿主的群对照维护。
+    // 退役助理的项目登记清理(desktop-project-host)。
     installDesktopProjectHost({ emdash, getSessionpageAuth, localDeviceId })
     setSessionpageAgentCardRevoker(revokeAgentCards)
     const { sessionpagePlatformHooks, reconcile } = installSessionpagePlatformRecovery({
@@ -239,6 +239,7 @@ export function createSessionpageReadyStages(deps: SessionReadyDeps) {
     const landChatPageFirstTurn = createLandChatPageFirstTurn({
       getSessionpageAuth,
       localDeviceId,
+      privateFolderOf: (sessionId) => emdash.emdashPrivateFolder(sessionId),
       getLocalDeviceSelfSnapshot,
       envelopeSenderIdentities,
     })
@@ -384,7 +385,7 @@ export function createSessionpageReadyStages(deps: SessionReadyDeps) {
     const ready = emdashBoot.then(
       createSessionpageBootContinuation({
         ...continuation,
-        SERVER_MODE, emdash, desktopAuthProvider, runSessionpageReap, localDeviceId, bootOwnerWithin, getSessionpageAuth,
+        SERVER_MODE, emdash, desktopAuthProvider, runSessionpageReap, bootOwnerWithin, getSessionpageAuth,
         authProvider: () => state.authProvider,
       }),
       (err) => {

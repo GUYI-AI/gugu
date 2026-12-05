@@ -2,7 +2,6 @@ import { useGroupNotificationRules } from './chat/groupNotificationRules'
 import { PhoneConversationHeading } from '../mobile/chat/PhoneConversationHeading'
 import { PhoneGroupAgentCreation } from '../mobile/chat/PhoneNewSession'
 import { viewAnchor } from '@renderer/features/sidebar/inner-sidebar-anchor'
-import { hasOwnMountedFolders } from '@renderer/features/sidebar/inner-sidebar-scope'
 import { useShownAgentName } from '@/hooks/useShownAgentName'
 import { useMessageQuote } from '@/hooks/useMessageQuote'
 import { GroupRenameContext, useChatCommands } from './chat/use-chat-commands'
@@ -48,7 +47,7 @@ import { useChatRows } from './chat/chatRows'
 import { MessageLoadFailure } from './chat/MessageLoadFailure'
 import { ChatBottomDock } from './chat/ChatBottomDock'
 import { PhoneRoomComposerControls } from '../mobile/chat/PhoneRoomComposerControls'
-import { PhoneProjectEmpty } from '../mobile/chat/PhoneProjectEmpty'
+import { PhoneGroupEmpty } from '../mobile/chat/PhoneGroupEmpty'
 import { PhoneMessagesEmpty } from '../mobile/chat/PhoneMessagesEmpty'
 import { ChatHeaderActions } from './chat/ChatHeaderActions'
 import { useMessageListViewport } from './chat/useMessageListViewport'
@@ -75,9 +74,6 @@ import { useChatSearch } from './chat/useChatSearch'
 import { searchInChat } from '@renderer/features/global-search/search-session'
 export { ChatNotificationLevelControl } from './chat/ChatNotificationLevelControl'
 import { ChatSettingsPanel } from './chat/ChatSettingsPanel'
-import { useChatSlotProjectName } from '../lib/shellSlots'
-import { useChatHasMessages } from '../lib/chatSummariesBridge'
-import { ChatPartSlot } from '../session/renderer/lib/chat-slot'
 interface ChatAreaPanelProps {
   imPage?: boolean // see useImPageTab
   /** 这块面显示哪条会话:对话页给列表选中的那条,「助理」App 给和它的私聊(#7199);不给 = 跟着那条活的线(store/chatLineScope.tsx)。 */
@@ -145,8 +141,6 @@ function ChatAreaSurface({ viewportKey = 'chats', imPage = false, navigationTarg
   const openFilePreview = filePreview.open
   filePreviewCloseRef.current = filePreview.close
   const handleOpenSettingsDrawer = useCallback(() => { if (activeChatId) openInfoTab(activeChatId) }, [activeChatId])
-  const projectName = useChatSlotProjectName()
-  const emptyProject = useChatHasMessages(projectName !== null ? activeChatId ?? undefined : undefined) === false
   const openConversationOrAgentSettings = handleOpenSettingsDrawer
   // #1319 — anchor for the header ⋯ menu. The menu is portalled to document.body and positioned with
   // position:fixed off this button's rect, so an ancestor's overflow:hidden (the header) can't clip it.
@@ -426,6 +420,7 @@ function ChatAreaSurface({ viewportKey = 'chats', imPage = false, navigationTarg
   // 群信息 / 会话信息(owner 10-26):成员、公告、设置合成一枚页签,和群文件夹同一套;从成员钮开就落在成员那一页。
   const infoPage = () => activeChat && activeChatId ? (
     <GroupRenameContext.Provider value={groupRename}><ChatSettingsPanel
+      visible={surfaceVisible && tabs.infoShown}
       key={infoTabOf(activeChatId)?.info.at}
       initialPage={infoTabOf(activeChatId)?.info.page}
       activeChat={activeChat}
@@ -450,7 +445,7 @@ function ChatAreaSurface({ viewportKey = 'chats', imPage = false, navigationTarg
 
   // 手机输入框上的话题条:群里是群的话题,话题里是来源线的话题(当前这条选中;选「群」= 回到群)。
   const roomId = isTopic ? activeChat.source_chat_id : activeChat.id
-  const phoneRoomControls = mobile && roomId && (isTopic || viewAnchor({ kind: 'chat', chatId: activeChat.id, chatKind: activeChat.kind, projectGroup: hasOwnMountedFolders(activeChat.id) })) && !chrome && !blockHost ? <PhoneRoomComposerControls key={roomId} chatId={roomId} topics={topicSurface.topics} topicsReady={topicSurface.topicsReady} current={isTopic ? { chatId: activeChat.id, name: activeChat.name ?? '' } : null} onPick={topic => openTopicChat(topic?.chat_id ?? roomId)} members={drawerMemberProfiles} roster={{ ready: groupCollabSnapshot !== null, failed: groupCollabError !== null, retry: () => { void loadGroupCollab() } }} userId={user?.id ?? null} profileOpener={messageProfile.mainOpener} onOpenAgent={onOpenUserChat} /> : null
+  const phoneRoomControls = mobile && roomId && (isTopic || viewAnchor({ kind: 'chat', chatId: activeChat.id, chatKind: activeChat.kind })) && !chrome && !blockHost ? <PhoneRoomComposerControls key={roomId} chatId={roomId} topics={topicSurface.topics} topicsReady={topicSurface.topicsReady} current={isTopic ? { chatId: activeChat.id, name: activeChat.name ?? '' } : null} onPick={topic => openTopicChat(topic?.chat_id ?? roomId)} members={drawerMemberProfiles} roster={{ ready: groupCollabSnapshot !== null, failed: groupCollabError !== null, retry: () => { void loadGroupCollab() } }} userId={user?.id ?? null} profileOpener={messageProfile.mainOpener} onOpenAgent={onOpenUserChat} /> : null
 
   return (
     <div ref={surfaceElement} data-chat-surface={activeChatId}
@@ -509,7 +504,7 @@ function ChatAreaSurface({ viewportKey = 'chats', imPage = false, navigationTarg
       >
         {filePreview.beside(<ChatPaneContent chatId={activeChat.id} inPane={inBlock && !mobile} data-testid="session-chat-panel" className="relative isolate flex min-h-0 min-w-0 flex-1 flex-col">
         {opener.overlay}
-        {emptyProject ? <ChatPartSlot chatId={activeChat.id} part="empty" className="flex min-h-0 min-w-0 flex-1 flex-col" /> : <div
+        <div
           style={{
             flex: 1,
             minHeight: 0,
@@ -554,7 +549,7 @@ function ChatAreaSurface({ viewportKey = 'chats', imPage = false, navigationTarg
           <div data-testid={AUTOMATION_TEST_IDS.chatMessageList} role={loadingMessages ? 'status' : undefined} style={{ flex: 1, display: 'grid', placeItems: 'center', color: 'var(--text-tertiary)', fontSize: 'var(--font-caption)' }}>{loadingMessages ? t('chatArea.loadingMessages') : null}</div>
         ) : (
           <div style={mobile && isRoomChatSurface ? { flex: 1, display: 'grid', placeItems: 'center', padding: 16 } : { flex: 1, textAlign: 'center', color: 'var(--text-muted)', fontSize: 'var(--font-body)', padding: '40px 0' }}>
-            {mobile && isRoomChatSurface ? isGroupChat ? <PhoneProjectEmpty chatId={activeChat.id} /> : <PhoneMessagesEmpty /> : t('chatArea.noMessages')}
+            {mobile && isRoomChatSurface ? isGroupChat ? <PhoneGroupEmpty chatId={activeChat.id} /> : <PhoneMessagesEmpty /> : t('chatArea.noMessages')}
           </div>
         )
       )}
@@ -651,7 +646,7 @@ function ChatAreaSurface({ viewportKey = 'chats', imPage = false, navigationTarg
       </ChatBottomDock>
 
 
-        </div>}
+        </div>
         </ChatPaneContent>)}
 
         {inTabs(infoPage)}

@@ -55,7 +55,7 @@ export const ProviderSessionMissingView = observer(function ProviderSessionMissi
     if (busy) return
     const session = sessionRegistry.get(sessionId)?.sessions.get(sessionId)
     if (!session) return
-    requestArchiveSession({ projectId: session.data.projectId, sessionId })
+    requestArchiveSession({ sessionId })
   }
 
   return (

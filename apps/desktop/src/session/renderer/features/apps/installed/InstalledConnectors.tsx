@@ -17,7 +17,7 @@ import { RoutedIntegrationsLibraryPage } from '@renderer/features/library/routed
 import { useMcpLibrary } from '@renderer/features/mcp/components/use-mcp-library'
 import { useShowModal } from '@renderer/lib/modal/modal-provider'
 import type { LibraryMcpServer } from '@shared/mcp-library'
-import type { InstalledItem } from './installed-item'
+import { connectorTarget, type InstalledItem } from './installed-item'
 
 type Props = {
   render: (items: readonly InstalledItem[], state: { loading?: boolean; error?: boolean }) => ReactNode
@@ -54,7 +54,7 @@ function ConnectorItems({ render, directManagement }: Props) {
   const installedMcp = (library.servers ?? []).map((server): InstalledItem => ({
     id: `mcp:${server.name}`,
     name: server.name,
-    version: t('installedManager.source.mcp', { target: server.url ?? [server.command, ...(server.args ?? [])].filter(Boolean).join(' ') }),
+    version: t('installedManager.source.mcp', { target: connectorTarget(server) }),
     icon: (size) => <span className="gg-installed-connector-icon" style={{ width: size, height: size }}><Plug size={Math.round(size * .55)} /></span>,
     open: () => { void editMcp(server) },
     enabled: server.enabledByDefault,

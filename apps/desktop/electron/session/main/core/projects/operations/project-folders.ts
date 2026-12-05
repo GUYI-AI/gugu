@@ -109,7 +109,7 @@ export async function getProjectOwningAttachedFolder(
 export async function projectRootFolder(projectId: string): Promise<{ workspaceId: string; path: CanonicalPath } | undefined> {
   const project = await getProjectById(projectId);
   if (!project) return undefined;
-  // 与打开项目(openProject)同一步:项目一定有根目录那一行,指空了也就地按原 id 修好。项目首页本来就先打开项目,
+  // 与打开项目(openProject)同一步:项目一定有根目录那一行,指空了也就地按原 id 修好。群页本来就先打开项目,
   // 这里保留历史工作区锚点;是否还属于项目由 rootFolderDetached 单独记录。
   const workspaceId = ensureRepositoryWorkspace(project);
   const [rootRow] = await db.select({ path: workspaces.path }).from(workspaces).where(eq(workspaces.id, workspaceId)).limit(1);

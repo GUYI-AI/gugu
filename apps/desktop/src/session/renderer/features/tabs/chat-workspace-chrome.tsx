@@ -22,6 +22,7 @@ import type { PaneLayoutStore } from './pane-layout-store';
 import { TAB_STRIP_NARROW_PX, TabBar, TabStripShell } from './tab-bar';
 import { CHAT_TOOL_COMPACT_HEADER_MAX_WIDTH_PX } from './chat-tool-geometry';
 import { ChatWorkspaceTabContext } from './chat-workspace-context';
+import { isDom } from '@shared/dom-realm';
 
 export type ChatWorkspaceChromeProps = {
   actions: ReactNode;
@@ -80,7 +81,7 @@ export const ChatWorkspaceChrome = observer(function ChatWorkspaceChrome({
     if (!ownerDocument || !workspace) return;
     const keyDown = (event: KeyboardEvent) => {
       if (event.key !== 'Escape' || event.defaultPrevented || event.isComposing || ownerDocument.fullscreenElement || ownerDocument.documentElement.hasAttribute('data-gugu-dragging') || !escapeIsFree(event.target)) return;
-      const target = event.target instanceof Element ? event.target : ownerDocument.activeElement;
+      const target = isDom(event.target, 'Element') ? event.target : ownerDocument.activeElement;
       const from = target?.closest('[data-chat-tool-workspace]');
       if (embedded ? from !== workspace : from && from !== workspace) return;
       event.preventDefault();

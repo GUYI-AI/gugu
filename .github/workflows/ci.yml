@@ -34,6 +34,9 @@ jobs:
     name: Detect changed areas
     runs-on: ubuntu-24.04
     timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
     outputs:
       build: ${{ steps.classify.outputs.build }}
       desktop-mac: ${{ steps.classify.outputs.desktop-mac }}
@@ -59,6 +62,7 @@ jobs:
           sparse-checkout: .github
       - id: classify
         env:
+          GH_TOKEN: ${{ github.token }}
           EVENT_NAME: ${{ github.event_name }}
           PR_HEAD_REPOSITORY: ${{ github.event.pull_request.head.repo.full_name }}
           PR_HEAD_REF: ${{ github.event.pull_request.head.ref }}
@@ -176,12 +180,56 @@ jobs:
           policy_mac=false
           unit_hosted=$tests
           unit_mac=false
+          runner=GitHub-hosted
+          reason='Only same-repository PRs targeting dev or main can use mac1'
+          mac_prs='not checked'
+          queue_seconds='not checked'
           if [ "$EVENT_NAME" = pull_request ] &&
-             [ "$GITHUB_REPOSITORY" = GUYI-AI/gugu ] && [ "$PR_HEAD_REPOSITORY" = "$GITHUB_REPOSITORY" ]; then
-            case "$PR_BASE_REF" in
-              # Keep the hosted defaults until PR routing is re-enabled.
-            esac
+             [ "$GITHUB_REPOSITORY" = GUYI-AI/gugu ] && [ "$PR_HEAD_REPOSITORY" = "$GITHUB_REPOSITORY" ] &&
+             { [ "$PR_BASE_REF" = dev ] || [ "$PR_BASE_REF" = main ]; }; then
+            if load=$(
+              set -o pipefail
+              api="repos/$GITHUB_REPOSITORY/actions"
+              # A run whose only unfinished jobs wait for mac1 reports status queued, so both statuses count.
+              runs=$(for status in queued in_progress; do
+                gh api --paginate "$api/workflows/ci.yml/runs?event=pull_request&status=$status&per_page=100" \
+                  --jq '.workflow_runs[] | [.id, (if (.pull_requests | length) == 1 then .pull_requests[0].number else "-" end)] | @tsv' || exit 1
+              done) || exit 1
+              while IFS=$'\t' read -r run pr; do
+                [ -n "$run" ] && [ "$run" != "$GITHUB_RUN_ID" ] || continue
+                # The hosted Route reserves the slot before the Mac jobs are created.
+                # Queued jobs can carry a placeholder started_at equal to created_at.
+                ages=$(gh api --paginate "$api/runs/$run/jobs?per_page=100" --jq '
+                  def mac: .labels | index("gugu-ci");
+                  def route: .name == "macOS unit tests / Route";
+                  .jobs as $jobs | .jobs[]
+                  | select(((.status == "queued" or .status == "in_progress") and (mac or route))
+                    or (route and .conclusion == "success" and all($jobs[]; mac | not)))
+                  | if mac and .status == "queued" and (.started_at == null or .started_at == .created_at)
+                    then (now | floor) - (.created_at | fromdateiso8601) else 0 end') || exit 1
+                [ -n "$ages" ] || continue
+                [ "$pr" != - ] || exit 1
+                while IFS= read -r age; do printf '%s %s\n' "$pr" "$age"; done <<< "$ages"
+              done <<< "$runs" | awk '!seen[$1]++ { prs++ } $2 > oldest { oldest=$2 } END { print prs+0, oldest+0 }'
+            ); then
+              read -r mac_prs queue_seconds <<< "$load"
+              if [ "$mac_prs" -ge 2 ]; then
+                reason='At least 2 PRs are already using or waiting for mac1'
+              elif [ "$queue_seconds" -gt 60 ]; then
+                reason='A mac1 job has been queued for more than 60 seconds'
+              else
+                runner=mac1
+                reason='mac1 has capacity'
+                policy_hosted=false; policy_mac=true; unit_hosted=false; unit_mac=$tests
+              fi
+            else
+              reason='Could not read mac1 pool load from the GitHub API'
+              mac_prs=unavailable
+              queue_seconds=unavailable
+            fi
           fi
+          printf 'CI runner: %s. %s. Active mac1 PRs: %s. Longest mac1 wait (seconds): %s.\n' \
+            "$runner" "$reason" "$mac_prs" "$queue_seconds" | tee -a "$GITHUB_STEP_SUMMARY"
           {
             echo "build=$build"
             echo "desktop-mac=$desktop_mac"
@@ -213,6 +261,7 @@ jobs:
         with:
           save-cache: 'true'
           electron: 'false'
+          native-pnpm: 'true'
       # Restore the latest compatible dev snapshot; ESLint validates file content.
       - uses: actions/cache/restore@v4
         with:
@@ -220,7 +269,11 @@ jobs:
           key: eslint-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.setup.outputs.node-version }}-${{ hashFiles('pnpm-lock.yaml', '.eslintrc*', 'scripts/checks/eslint-cached.mts', 'scripts/checks/eslint-ast-rules.mjs', 'scripts/checks/eslint-ratchet.mjs', 'scripts/checks/button-style-debt-baseline.json') }}-${{ steps.setup.outputs.source-tree }}
           restore-keys: eslint-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.setup.outputs.node-version }}-${{ hashFiles('pnpm-lock.yaml', '.eslintrc*', 'scripts/checks/eslint-cached.mts', 'scripts/checks/eslint-ast-rules.mjs', 'scripts/checks/eslint-ratchet.mjs', 'scripts/checks/button-style-debt-baseline.json') }}-
       - name: Check permanent removal call sites
-        run: node scripts/checks/check-permanent-removal.mts
+        # Runners come with different CPU models; print it so a slow run can be matched to its machine.
+        # lscpu answers on Linux and sysctl on macOS; the step is shared verbatim with ci-mac-unit.yml.
+        run: |
+          echo "CPU: $(lscpu 2>/dev/null | sed -n 's/^Model name: *//p')$(sysctl -n machdep.cpu.brand_string 2>/dev/null) x $(getconf _NPROCESSORS_ONLN)"
+          node scripts/checks/check-permanent-removal.mts
       - name: Check frozen source file growth
         # Counted in statements and JSX elements against scripts/checks/frozen-file-statements-baseline.json,
         # so squeezing lines cannot hide growth and splitting a line for readability is not growth. On a pull
@@ -250,12 +303,12 @@ jobs:
       - name: Verify e2e and integration spec execution coverage
         run: |
           # Read exact callee objects without moving the original PR base.
-          git fetch --no-tags --no-write-fetch-head --depth=1 origin c3c0241add0e9d42d18829988648935f6b2a0fac
-          git fetch --no-tags --no-write-fetch-head --depth=1 origin 9daf10708bd30361f5babdbcac1c6ec0adf14211
+          git fetch --no-tags --no-write-fetch-head --depth=1 origin 5aa32f9132b75f7631a863b3ebcf743f49890433
+          git fetch --no-tags --no-write-fetch-head --depth=1 origin 8dd24ba41dec532b8cbd4c0e1ffd8f53600305f2
           args=()
           if [ "${{ github.event_name }}" = "pull_request" ]; then
-            git fetch --no-tags --depth=1 origin "${{ github.base_ref }}"
-            args+=(--base FETCH_HEAD --head HEAD --base-ref "${{ github.base_ref }}" --event-action "${{ github.event.action }}")
+            # The frozen source check already fetched the merge commit's first parent.
+            args+=(--base HEAD^1 --head HEAD --base-ref "${{ github.base_ref }}" --event-action "${{ github.event.action }}")
           fi
           node scripts/ci/ci-spec-coverage.mts "${args[@]}"
   # Fork PRs and manual runs continue using the three duration-balanced Linux shards.
@@ -289,11 +342,11 @@ jobs:
   unit-mac:
     name: macOS unit tests
     needs: changes
-    uses: GUYI-AI/gugu/.github/workflows/ci-mac-unit.yml@9daf10708bd30361f5babdbcac1c6ec0adf14211
+    uses: GUYI-AI/gugu/.github/workflows/ci-mac-unit.yml@8dd24ba41dec532b8cbd4c0e1ffd8f53600305f2
     with:
       tests-required: ${{ needs.changes.outputs.unit-mac }}
       policy-required: ${{ needs.changes.outputs.policy-mac }}
-      unit-workflow-sha: 9daf10708bd30361f5babdbcac1c6ec0adf14211
+      unit-workflow-sha: 8dd24ba41dec532b8cbd4c0e1ffd8f53600305f2
   renderer-build:
     name: Renderer build (web target)
     needs: changes
@@ -334,13 +387,13 @@ jobs:
           profile: desktop
       - run: pnpm build:app:ci
       - run: pnpm rebuild:native
-  # Immutable callees choose the isolated Mac pool for same-repository PRs; forks stay hosted.
+  # Immutable callees choose the mac1 CI runners for same-repository PRs; forks stay hosted.
   # Keep calls unconditional so docs/mobile skips still register their child checks. Each callee's Route job
   # is guarded by the same input as its child, so a run that does not need the child starts no runner for it.
   desktop-build-mac:
     name: Desktop app build (macos-15)
     needs: changes
-    uses: GUYI-AI/gugu/.github/workflows/ci-mac-build.yml@c3c0241add0e9d42d18829988648935f6b2a0fac
+    uses: GUYI-AI/gugu/.github/workflows/ci-mac-build.yml@5aa32f9132b75f7631a863b3ebcf743f49890433
     with:
       build-required: ${{ needs.changes.outputs.desktop-mac }}
       native-required: ${{ needs.changes.outputs.native }}
@@ -401,7 +454,7 @@ jobs:
   session-db:
     name: Session database, chat UI browser and tooling
     needs: changes
-    uses: GUYI-AI/gugu/.github/workflows/ci-mac-session.yml@e7f50ed97393ab4dfe1a301db41721fab724bab0
+    uses: GUYI-AI/gugu/.github/workflows/ci-mac-session.yml@f74aa0fde6aa81373cfe06c2ba3715551c7e589e
     with:
       tests-required: ${{ needs.changes.outputs.db }}
   projection-media:

@@ -20,7 +20,7 @@ const { MessageBubble } = await import('@/components/chat/MessageBubble');
 const { MessageRow } = await import('@/components/chat/MessageRow');
 
 const lin: MemberProfileCardModel = { id: 'sender-1', displayName: '林知夏', avatar: null, email: null, type: 'human', role: 'member' } as MemberProfileCardModel;
-// Long enough that the bubble fills its column, so whatever is anchored beside it lies outside the column.
+// Long enough that the bubble fills its column (on desktop, all but the message actions slot).
 const TEXT = 'A message long enough to fill the whole message column of this row, edge to edge. '.repeat(4);
 
 let harness: ReturnType<typeof createReactHarness>;
@@ -51,10 +51,12 @@ const hit = (x: number, y: number) => document.elementFromPoint(x, y)
 describe('a laid-out message row does not clip what the bubble draws beside its column', () => {
   for (const compactMobile of [false, true]) {
     it(`${compactMobile ? 'phone' : 'desktop'}: the read receipt left of an own bubble that fills the column paints and takes clicks`, async () => {
-      const { column } = await renderRow(true, compactMobile);
+      const { column, bubble } = await renderRow(true, compactMobile);
       const receipt = harness.container.querySelector<HTMLElement>('[data-testid="message-read-receipt"]')!
       const box = receipt.getBoundingClientRect()
-      expect(box.left, 'receipt lies outside the column').toBeLessThan(column.left - 4)
+      // Desktop reserves the message actions slot inside the column, and the receipt sits in it, left of the bubble.
+      if (compactMobile) expect(box.left, 'receipt lies outside the column').toBeLessThan(column.left - 4)
+      else expect(box.right, 'receipt lies left of the bubble, in the actions slot').toBeLessThanOrEqual(bubble.getBoundingClientRect().left)
       expect(receipt.contains(hit(box.left + box.width / 2, box.top + box.height / 2))).toBe(true)
     });
 

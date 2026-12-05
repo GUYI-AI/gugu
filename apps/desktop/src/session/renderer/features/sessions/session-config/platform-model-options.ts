@@ -1,3 +1,4 @@
+import { runtimeModelId, subscriptionModelRefFromOption } from '@gugu/session-core/models/custom-model';
 import { concreteModelName, isPlaceholderModel, isUserFacingModelId } from '@gugu/session-core/acp/client';
 import type { ComposerModelOption } from '@gugu/session-ui/react/components';
 import { log } from '@renderer/utils/logger';
@@ -119,7 +120,7 @@ function platformComposerOption(model: PlatformModelRow): ComposerModelOption {
  * 背后的中转网关)真报了 `platform:` 开头的名字,炸的就是开发者的整个渲染进程,而且谁也改不了
  * 那个 id。所以按**来源**分:静态表照旧炸,外部来的一律记一条并丢掉。
  */
-export function sanitizeHarnessModelOptions(
+function sanitizeHarnessModelOptions(
   harnessOptions: Record<string, ComposerModelOption> | null,
   /** id 是否出自本仓库的插件静态表(可当场修)。默认 false = 外部 harness 报的,永不抛。 */
   options?: { fromStaticTable?: boolean }
@@ -156,16 +157,18 @@ export function sanitizeHarnessModelOptions(
  */
 function concreteHarnessModels(options: Record<string, ComposerModelOption>): Record<string, ComposerModelOption> {
   const entries = Object.entries(options);
-  const concrete = entries.filter(([id, option]) => !isPlaceholderModel(id, option.name));
+  const concrete = entries.filter(([id, option]) => !isPlaceholderModel(runtimeModelId(id) ?? id, option.name));
   if (concrete.length === entries.length) return options;
   const names = concrete.map(([, option]) => option.name);
   return Object.fromEntries(
     entries.flatMap(([id, option]): [string, ComposerModelOption][] => {
-      if (!isPlaceholderModel(id, option.name)) return [[id, option]];
+      if (!isPlaceholderModel(runtimeModelId(id) ?? id, option.name)) return [[id, option]];
       const { description, ...rest } = option;
       const name = concreteModelName(description, names);
       if (!name) return [];
-      const same = concrete.find(([, other]) => other.name === name);
+      const subscription = subscriptionModelRefFromOption(id);
+      const same = concrete.find(([otherId, other]) => other.name === name
+        && subscriptionModelRefFromOption(otherId)?.connectionId === subscription?.connectionId);
       return [[id, same ? { ...same[1], hiddenFromPicker: true, aliasOf: same[0] } : { ...rest, name }]];
     })
   );
@@ -180,7 +183,7 @@ function decorate(
   providerName: ComposerModelDecor['providerName'],
   tag?: string | null
 ): ComposerModelOption {
-  const provider = resolveModelProvider(modelId, option.name);
+  const provider = resolveModelProvider(runtimeModelId(modelId) ?? modelId, option.name);
   const node = icon?.(provider);
   return {
     ...option,

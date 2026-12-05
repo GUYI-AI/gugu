@@ -123,7 +123,7 @@ export interface SessionpageTurnReceipt {
   queued?: boolean
 }
 
-export type SessionpageInjectionTiming = 'next-tool-call' | 'idle-only'
+type SessionpageInjectionTiming = 'next-tool-call' | 'idle-only'
 
 interface SessionpageInjectionCapability {
   readonly providerId: string
@@ -189,7 +189,7 @@ export class SessionpageLocalDeliveryRouter {
       onWakeComplete?: (agentUserId: string, sessionId: string) => void;
       /**
        * A terminal session takes a message as text typed into its TUI. What waits for its next turn (deferred messages:
-       * a group-rules or rename notice, an App's `delivery: 'defer'`) goes ahead of the message in that same text, as an
+       * a rename notice, an App's `delivery: 'defer'`) goes ahead of the message in that same text, as an
        * ACP request's admission does it (`withDeferredMessagesBeforeAdmission`); otherwise the working edge the message
        * opens would type them in after it. `skipClaim`: the edge's own flush, which must not wait on itself.
        */
@@ -539,8 +539,6 @@ type SessionpageDeliveryBridgeOptions = {
   ) => Promise<{ status: 'ready' } | { status: 'failed'; error: string }>
   // spec agent-status-writer —— 这个 agent 的状态 = 宿主按 agent 的流里的读数(默认单例;注入只为单测)。
   agentStatus?: Pick<AgentStatusFeed, 'get' | 'subscribe'>
-  /** GUYI-AI/gugu-dev#1992 Keep a message on the session for its next turn without starting one (`deferToSession`). */
-  deferToSession?: (input: { sessionId: string; id: string; text: string; key: string }) => void
   /** The session queue's frozen inbox sources (session-life's session_pending_source). */
   claimedSessionSources?: (sessionId: string, messageIds: readonly string[]) => ReadonlyMap<string, boolean>
   /** gugu-dev#1708 An agent whose runtime is not started here (the retired personal assistant): its unread stays unread. */
@@ -621,22 +619,9 @@ export function createSessionpageDeliveryBridge(
 
 function sessionpageDeliverySourceFields(
   localDelivery: SessionpageLocalDeliveryRouter,
-  options: Pick<SessionpageDeliveryBridgeOptions, 'deferToSession' | 'claimedSessionSources'>,
-): Pick<AgentRuntimeBridge, 'deferToAgentSession' | 'claimedInboxSources'> {
+  options: Pick<SessionpageDeliveryBridgeOptions, 'claimedSessionSources'>,
+): Pick<AgentRuntimeBridge, 'claimedInboxSources'> {
   return {
-    // GUYI-AI/gugu-dev#1992 a group-rules notice goes on the agent's bound session, running or not; none bound ⇒ false.
-    ...(options.deferToSession
-      ? {
-          deferToAgentSession: async (agentUserId: string, item: { id: string; key: string; text: string }): Promise<boolean> => {
-            await localDelivery.waitUntilReady()
-            const sessionId = localDelivery.sessionIdForAgent(agentUserId)
-            if (!sessionId) return false
-            // A fresh local id: a notice pulled again after a failed read receipt must not collide with its own first copy.
-            options.deferToSession!({ sessionId, id: randomUUID(), text: item.text, key: item.key })
-            return true
-          },
-        }
-      : {}),
     // 读者的注入口:等 persisted owner 恢复完成再解析映射,启动窗口不会把「还没重注册」误判成 not-live
     // 后又立即唤醒一个其实活着的会话。
     ...(options.claimedSessionSources ? {

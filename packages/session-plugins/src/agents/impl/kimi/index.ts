@@ -69,7 +69,7 @@ import { kimiMcpAdapter } from './mcp';
 
 const sessionBundle = kimiSessionBundleDescriptor satisfies SessionBundleDescriptor;
 
-export const plugin = definePlugin(
+const plugin = definePlugin(
   {
     id: 'kimi',
     name: 'Kimi',

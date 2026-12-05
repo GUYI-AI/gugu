@@ -122,12 +122,14 @@ it('shows the custom empty body only after the contact reading is ready', async 
   expect(harness.container.querySelector('input[role="combobox"]')).toBeNull()
 })
 
-it('confirms with no one picked only when the picker allows none', async () => {
-  const onConfirm = vi.fn()
-  await renderPicker({ onConfirm })
+it('confirms only with someone picked; back hands over the picks', async () => {
+  const onConfirm = vi.fn(), onBack = vi.fn()
+  await renderPicker({ onConfirm, onBack, besideConfirm: <button type="button">Skip</button> })
   expect(confirmation().disabled).toBe(true)
-  await renderPicker({ onConfirm, allowNone: true })
+  expect(confirmation().previousElementSibling?.textContent).toBe('Skip')
+  await clickElement(await option('beta'))
   expect(confirmation().disabled).toBe(false)
-  await clickElement(confirmation())
-  expect(onConfirm).toHaveBeenCalledExactlyOnceWith([])
+  await clickElement(harness.container.querySelector<HTMLElement>('[data-testid="member-picker-back"]')!)
+  expect(onBack).toHaveBeenCalledExactlyOnceWith(['beta'])
+  expect(onConfirm).not.toHaveBeenCalled()
 })

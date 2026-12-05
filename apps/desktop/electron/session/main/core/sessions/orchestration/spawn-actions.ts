@@ -1,7 +1,5 @@
-import { machineLocalProjectsOf, machineOutwardProjectIds } from '../../projects/project-public-id';
-import { getProjectById } from '../../projects/operations/getProjects';
-import { sessionpageProjectGroupForSession } from '@main/core/sessionpage/sessionpage-session-agent';
-import type { RemoteSessionCaller, AppSpawnAction } from '@gugu/session-core/session-record/contract';
+import { resolve, sep } from 'node:path';
+import { NOT_IN_ANY_CHAT, type RemoteSessionCaller, type AppSpawnAction } from '@gugu/session-core/session-record/contract';
 import { appDeviceId } from '@shared/extensions/machine-call';
 import { sessionpageLegFor } from '@shared/core/sessions/provider-selection';
 import { createStageLedger } from '@main/lib/stage-ledger';
@@ -9,14 +7,16 @@ import { sessionpageLegOfView, type SessionRuntime } from '@shared/core/sessions
 import { encodeTypedId } from '@gugu/core/shared/typedId.mjs';
 import { platformOptionId } from '@shared/platform-model-id';
 import { getPlugin } from '../../agents/plugin-registry';
+import { resolveWorkspace } from '@main/core/projects/utils';
+import { otherMachines } from '../session-family';
 import { sessionPlatformModel } from '../platform-model-selection';
 import { mapSessionRowToSession } from '../utils';
-import type { DeliveryEnvelope, SessionAction, SessionCallerContext, SessionRow, SessionSnapshot } from './types';
+import type { DeliveryEnvelope, SessionAction, SessionCallerContext, SessionMessageRoute, SessionRow, SessionSnapshot } from './types';
 import { sessionModel, snapshot, transportOf } from './rows';
 import { envelopeOf, localEnvelopeSender, remoteEnvelopeSender } from './envelope';
 import { assertOfferedHarness, assertSpawnableSurface, callerChildHarnessDefault } from './harness-gates';
 import { carriedPlatformModel, newSessionEngine, newSessionMemory, resolveSpawnModelSelection, spawnModelSelection } from './model-choice';
-import { SPAWN_ACTION_BUDGET_MS, createChildSession, namedPlacement, projectRootPlacement, spawnedBy } from './child-session';
+import { SPAWN_ACTION_BUDGET_MS, createChildSession, directoryPlacement, spawnedBy } from './child-session';
 
 type SpawnAction = Extract<SessionAction, { action: 'spawn' }>;
 
@@ -48,6 +48,40 @@ async function modelForLocalSpawn(
   };
 }
 
+/**
+ * Where the caller talks to its new child: the chat the child is born in (`chat_id`), naming the child by its typed session
+ * address — its user id is minted only at its own session start, and spawn must not wait for that (`to_user_ids` resolves
+ * the address at send time, #4631). A child born in no chat is reached point-to-point.
+ * ⚠️ A message in a group naming no one wakes nobody, so the route always names the child.
+ */
+function spawnMessageRoute(childId: string, chatId: string | undefined): SessionMessageRoute {
+  const childAddress = encodeTypedId('session', childId);
+  return chatId
+    ? { tool: 'message_send', chat_id: chatId, to_user_ids: [childAddress] }
+    : { tool: 'session_message', to: [childAddress] };
+}
+
+const folderKey = (path: string) => resolve(path).replace(/[\\/]+$/, '') || sep;
+
+/**
+ * A child born in a group works in one of that group's folders on this machine (owner 12-04): its mounts, never a
+ * folder outside them and never the task workspace. A cwd named must be one; omitted, the caller's own folder when it
+ * is one, else the group's only folder here. Anything else fails naming the folders, before any agent exists.
+ */
+export async function groupFolderOf(chatId: string, cwd: string | undefined, callerFolder?: string): Promise<string> {
+  const folders = await otherMachines().groupFolders(chatId);
+  const add = `mount one with group_folder_add (group_id ${chatId}, path, device), or pass chat_id "${NOT_IN_ANY_CHAT}"`;
+  if (!folders.length) throw new Error(`group ${chatId} has no folder on this machine for the agent to work in; ${add}`);
+  const named = cwd ?? callerFolder;
+  // The folder as named (the caller's own path, unchanged) once it is one of the group's: the same folder, spelled either way.
+  if (named !== undefined && folders.some((folder) => folderKey(folder) === folderKey(named))) return named;
+  if (cwd === undefined && folders.length === 1) return folders[0]!;
+  const listed = folders.map((folder) => JSON.stringify(folder)).join(', ');
+  throw new Error(cwd === undefined
+    ? `group ${chatId} has ${folders.length} folders on this machine; pass cwd as one of ${listed}`
+    : `cwd ${cwd} is not one of group ${chatId}'s folders on this machine (${listed}); pick one of them, or ${add}`);
+}
+
 export async function spawnSession(
   context: SessionCallerContext, action: SpawnAction, caller: SessionRow, signal?: AbortSignal,
 ): Promise<SessionSnapshot> {
@@ -59,10 +93,12 @@ export async function spawnSession(
     throw new Error('current session workspace is not ready');
   }
 
-  // An unnamed target shares the caller's working copy. A named project uses its root workspace.
-  const named = await namedPlacement(action);
-  const { projectId, workspaceId } = named
-    ? await projectRootPlacement(named, `project ${action.project_path ?? action.project_id}`)
+  // #5665 The child shares the caller's working copy unless it names a cwd: then that directory's root workspace,
+  // the same step as a new session on the session page. Born in a group, that folder is one of the group's.
+  const callerFolder = (await resolveWorkspace(context.projectId, caller.workspaceId))?.path;
+  const cwd = action.chat_id ? await groupFolderOf(action.chat_id, action.cwd, callerFolder) : action.cwd;
+  const { projectId, workspaceId } = cwd && cwd !== callerFolder
+    ? await directoryPlacement(cwd)
     : { projectId: context.projectId, workspaceId: caller.workspaceId };
   signal?.throwIfAborted();
   const transport = action.transport ?? transportOf(caller);
@@ -70,11 +106,6 @@ export async function spawnSession(
   ledger.mark('model-selection-resolved', { source: selectionKind });
   signal?.throwIfAborted();
 
-  // Read the local roster before creating the session. Record why group routing is unavailable.
-  // Read this before creating the child. Hiding a roster read error by silently falling back to point-to-point was the bug; a post-create failure strands a live child with a failed receipt.
-  const projectGroup = await sessionpageProjectGroupForSession(context.sessionId, process.env);
-  ledger.mark('project-group-resolved', { group: projectGroup.kind === 'group' ? 'yes' : projectGroup.reason });
-  signal?.throwIfAborted();
   const { relations, not_reached } = await spawnedBy({ localSessionId: context.sessionId }, action.parent_session_id);
   const row = await createChildSession({
     ledger, projectId, workspaceId, provider, transport, prompt,
@@ -85,16 +116,10 @@ export async function spawnSession(
     // The platform selection lives separately from the harness model and follows the caller.
     model, platformModel, inheritPlatformModelFrom: context.sessionId, relations, signal,
   });
-  const state = snapshot(row, {}, await sessionModel(row), await machineOutwardProjectIds());
-  // #4631 Resolve the typed session address at send time, so spawn need not wait for a user ID.
-  // The same-project group route must name the child: an agent’s unaddressed broadcast never wakes it.
-  const childAddress = encodeTypedId('session', row.id);
   return {
-    ...state,
+    ...snapshot(row, {}, await sessionModel(row)),
     ...(not_reached.length ? { not_reached } : {}),
-    message_route: projectGroup.kind === 'group' && projectId === context.projectId
-      ? { tool: 'message_send', chat_id: projectGroup.groupChatId, to_user_ids: [childAddress] }
-      : { tool: 'session_message', to: [childAddress] },
+    message_route: spawnMessageRoute(row.id, action.chat_id),
   };
 }
 
@@ -127,27 +152,29 @@ async function modelForAppSpawn(input: AppSessionSpawnInput) {
 export function spawnSessionForApp(input: AppSessionSpawnInput & { device?: undefined }): Promise<SessionRow>;
 export function spawnSessionForApp(input: AppSessionSpawnInput): Promise<SessionRow | { agentId: string }>;
 export async function spawnSessionForApp(input: AppSessionSpawnInput): Promise<SessionRow | { agentId: string }> {
+  // An App says where the agent goes, as session_spawn does: a group, or explicitly none (owner 12-04).
+  if (!input.chat) throw new Error(`spawn.chat is required: the group the agent joins (getContext().chat.id), or "${NOT_IN_ANY_CHAT}"`);
   if (input.device !== undefined) {
     const deviceId = appDeviceId(input.device);
-    const { otherMachines } = await import('../session-family');
     if (!(await otherMachines().isThisDevice(deviceId))) {
       if (!input.extensionName) throw new Error('App spawn needs the installed App name');
-      const { title, harness, model, transport, project, chat } = input;
+      const { title, harness, model, transport, cwd, chat } = input;
       return await otherMachines().appSpawn({ extensionId: input.extensionId, extensionName: input.extensionName }, deviceId, {
-        action: 'spawn', prompt: input.prompt, spawn: { title, harness, model, transport, project, chat },
+        action: 'spawn', prompt: input.prompt, spawn: { title, harness, model, transport, cwd, chat },
       });
     }
   }
   const ledger = spawnLedger('App spawn', { extensionId: input.extensionId });
   const prompt = input.prompt.trim();
   if (!prompt) throw new Error('prompt is required');
-  const project = input.project?.trim();
-  const placement = project ? (/[/\\~]/.test(project) ? { project_path: project } : { project_id: project }) : {};
-  const { projectId, workspaceId } = await projectRootPlacement(placement, project ? `project ${project}` : "this machine's home project");
+  // Born in a group: one of its folders here (groupFolderOf). In no group: the folder named, else this machine's home.
+  const chat = input.chat === NOT_IN_ANY_CHAT ? undefined : input.chat;
+  const cwd = input.cwd?.trim() || undefined;
+  const { projectId, workspaceId } = await directoryPlacement(chat ? await groupFolderOf(chat, cwd) : cwd);
   const model = await modelForAppSpawn(input);
   return createChildSession({
     ledger, projectId, workspaceId, ...model, prompt, title: input.title, envelope: input.envelope,
-    ...(input.chat ? { birthGroup: { chatId: input.chat, asTask: false } } : {}),
+    ...(chat ? { birthGroup: { chatId: chat, asTask: false } } : {}),
     awaitStart: true,
     bindIdentityFirst: true,
     relations: {
@@ -155,26 +182,6 @@ export async function spawnSessionForApp(input: AppSessionSpawnInput): Promise<S
       spawnedByExtensionId: input.extensionId,
     },
   });
-}
-
-async function placementForRemoteSpawn(caller: RemoteSessionCaller, action: SpawnAction) {
-  const named = await namedPlacement(action);
-  // Match the caller's group here before falling back to the task workspace.
-  let matchedProjectId: string | undefined;
-  if (!named && caller.groupChatId) [matchedProjectId] = await machineLocalProjectsOf(caller.groupChatId);
-  const placement = named ?? (matchedProjectId ? { project_id: matchedProjectId } : {});
-  const root = await projectRootPlacement(placement,
-    named ? `project ${action.project_path ?? action.project_id} on this machine` : 'default project on this machine');
-  if (named) return { ...root, projectNote: undefined };
-  const project = await getProjectById(root.projectId);
-  if (!project) throw new Error(`Project not found: ${root.projectId}`);
-  // The receipt explains whether the destination matched the caller's group or used the task workspace.
-  const projectNote = matchedProjectId
-    ? `Project "${project.name}" (root workspace, matched the caller's project group).`
-    : caller.groupChatId
-      ? `Task workspace "${project.name}": this device has no local project associated with the caller's project group. Use project_add_device to associate a folder first.`
-      : `Task workspace "${project.name}" (no caller project group supplied).`;
-  return { ...root, projectNote };
 }
 
 function harnessForRemoteSpawn(caller: RemoteSessionCaller, action: SpawnAction) {
@@ -219,7 +226,8 @@ export async function spawnForRemoteCaller(
   const ledger = spawnLedger('remote session spawn action', { callerSessionId: caller.sessionId, callerDeviceId: caller.deviceId });
   const prompt = action.prompt.trim();
   if (!prompt) throw new Error('prompt is required');
-  const { projectId, workspaceId, projectNote } = await placementForRemoteSpawn(caller, action);
+  // The working directory: born in a group, one of the group's folders here; else the cwd named, else this machine's task workspace.
+  const { projectId, workspaceId } = await directoryPlacement(action.chat_id ? await groupFolderOf(action.chat_id, action.cwd) : action.cwd);
   signal?.throwIfAborted();
   const transport = action.transport ?? caller.transport;
   const model = await modelForRemoteSpawn(caller, action, transport);
@@ -238,9 +246,8 @@ export async function spawnForRemoteCaller(
     ...model, relations, signal,
   });
   return {
-    ...snapshot(row, {}, await sessionModel(row), await machineOutwardProjectIds()),
-    ...(projectNote ? { project_note: projectNote } : {}),
+    ...snapshot(row, {}, await sessionModel(row)),
     ...(not_reached.length ? { not_reached } : {}),
-    message_route: { tool: 'session_message', to: [encodeTypedId('session', row.id)] },
+    message_route: spawnMessageRoute(row.id, action.chat_id),
   };
 }

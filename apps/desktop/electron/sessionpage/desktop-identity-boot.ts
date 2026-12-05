@@ -31,8 +31,9 @@ export function installDesktopSessionIdentity(deps: DesktopSessionIdentityDeps):
     getAuth: getSessionpageAuth,
     // #4320② 锁内解析:localDeviceId 不起 tick,不会派发要同一把锁的设备命令。
     resolveDeviceId: localDeviceId,
-    resolveProjectName: (projectId: string) => emdash.emdashProjectName(projectId),
     birthGroupOf: (sessionId: string) => emdash.emdashBirthGroup(sessionId),
+    birthExpertOf: (sessionId: string) => emdash.emdashBirthExpert(sessionId),
+    privateFolderOf: (sessionId: string) => emdash.emdashPrivateFolder(sessionId),
     sessionFacts: (target, options) => emdash.emdashSessionProvisionInput(target, options),
     listSessionFacts: () => emdash.emdashSessionpageSessionFacts(),
   })
@@ -51,7 +52,7 @@ export function installDesktopSessionIdentity(deps: DesktopSessionIdentityDeps):
   return sessionpageIdentityHost
 }
 
-export function startSessionIdentityPublication(emdash: EmdashBridge, sessionpageIdentityHost: IdentityHost) {
+export function startSessionIdentityPublication(emdash: EmdashBridge, sessionpageIdentityHost: IdentityHost, getSessionpageAuth: DesktopSessionIdentityDeps['getSessionpageAuth']) {
   // A name renamed offline is published once the backend answers this process again (no timer).
   let publishing: Promise<void> | null = null
   const publishPendingSessionNames = () => {
@@ -67,10 +68,16 @@ export function startSessionIdentityPublication(emdash: EmdashBridge, sessionpag
     adopt: () => sessionpageIdentityHost.adoptCloudNames().then(() => emdash.adoptLegacySessionNames()).then(() => undefined),
     failed: (error) => createLogger('sessionpage/task-names').error({ error: String(error) }, 'Adopting cloud task names failed'),
   })
+  // Tasks created before birth chats were recorded get their project's group (project-birth-backfill), on each sign-in.
+  const backfillBirthChats = createCloudSessionNameAdopter({
+    adopt: async () => { const auth = await getSessionpageAuth(); if (auth) await emdash.backfillProjectBirthChats(auth) },
+    failed: (error) => createLogger('sessionpage/birth-chats').error({ error: String(error) }, 'Project birth chat backfill failed'),
+  })
+  const adoptSessionNamesAndBirths = () => adoptSessionNames().then(backfillBirthChats)
   const nativeInbox = emdash.startNativeConversationInboxHost({
     open: async target => (await sessionpageIdentityHost.ensureAgentAddress(target)).chatId, publication: sessionpageIdentityHost.nativePublication,
     failed: error => createLogger('sessionpage/personal-inbox').warn({ error: String(error) }, 'Personal conversation address remains pending'),
   })
 
-  return { adoptSessionNames, nativeInbox }
+  return { adoptSessionNames: adoptSessionNamesAndBirths, nativeInbox }
 }

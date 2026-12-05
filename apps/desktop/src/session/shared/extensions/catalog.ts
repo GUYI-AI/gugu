@@ -140,7 +140,7 @@ export function appMonogram(name: string): string {
   return [...trimmed][0]!.toUpperCase();
 }
 
-export type ShelfRelation =
+type ShelfRelation =
   | 'not-installed'
   /** The shelf carries exactly the installed version. */
   | 'installed-same'

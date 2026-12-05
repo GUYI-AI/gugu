@@ -10,23 +10,25 @@ type Step = { name?: string; id?: string; run?: string; uses?: string; if?: stri
 const roots: string[] = []
 afterEach(() => { roots.splice(0).forEach(root => rmSync(root, { recursive: true, force: true })) })
 const steps = (action: string): Step[] => YAML.parse(readFileSync('.github/actions/' + action + '/action.yml', 'utf8')).runs.steps
-function due(step: Step, local: boolean) {
+function due(step: Step, local: boolean, sourceKey = '') {
   return Function('return (' + (step.if ?? 'true')
     .replace(/steps\.[\w-]+\.outputs\.local-cache/g, JSON.stringify(String(local)))
     .replace(/steps\.[\w-]+\.outputs\.cache-hit/g, "'false'")
+    .replaceAll('steps.source-node-key.outputs.key', JSON.stringify(sourceKey))
     .replaceAll('inputs.container-image', "''").replaceAll('inputs.save-cache', "'true'").replaceAll('inputs.electron', "'true'")
     .replaceAll('github.event_name', "'push'").replaceAll('github.ref', "'refs/heads/dev'") + ')')() as boolean
 }
 
 it.each([
-  ['self-hosted', 'macOS', true], ['github-hosted', 'macOS', false],
-  ['self-hosted', 'Linux', false], ['github-hosted', 'Linux', false],
-] as const)('uses the correct cache and actual frozen install for %s / %s', (environment, os, local) => {
+  ['self-hosted', 'macOS', true, false], ['github-hosted', 'macOS', false, false],
+  ['self-hosted', 'Linux', false, false], ['github-hosted', 'Linux', false, false],
+  ['github-hosted', 'Linux', false, true],
+] as const)('uses the right cache and frozen install for %s / %s (local=%s, native=%s)', (environment, os, local, native) => {
   const root = mkdtempSync(join(tmpdir(), 'ci-local-')); roots.push(root)
   const pnpm = join(root, 'pnpm'), output = join(root, 'output'), envFile = join(root, 'env'), argsFile = join(root, 'args')
   writeFileSync(pnpm, '#!/bin/sh\nif [ "$3" = --version ]; then echo "Version 1.59.1"; else printf "%s\\n" "$@" > "$PNPM_ARGS_FILE"; fi\n')
   chmodSync(pnpm, 0o755)
-  const env = { ...process.env, PATH: root + ':' + process.env.PATH, RUNNER_ENVIRONMENT: environment, RUNNER_OS: os, GITHUB_WORKSPACE: root, GITHUB_OUTPUT: output, GITHUB_ENV: envFile, PNPM_ARGS_FILE: argsFile }
+  const env = { ...process.env, PATH: root + ':' + process.env.PATH, RUNNER_ENVIRONMENT: environment, RUNNER_OS: os, GITHUB_WORKSPACE: root, GITHUB_OUTPUT: output, GITHUB_ENV: envFile, PNPM_ARGS_FILE: argsFile, NATIVE_PNPM: String(native) }
   for (const action of ['setup-community', 'setup-playwright']) {
     writeFileSync(output, ''); writeFileSync(envFile, '')
     const all = steps(action), prepare = all.find(step => step.id === (action === 'setup-community' ? 'cache-paths' : 'playwright'))!
@@ -34,13 +36,22 @@ it.each([
     expect(readFileSync(output, 'utf8')).toContain('local-cache=' + String(local))
     expect(readFileSync(envFile, 'utf8').includes('.ci-cache/')).toBe(!local)
     const caches = all.filter(step => step.uses?.startsWith('actions/cache'))
-    expect(caches.every(step => due(step, local) === !local)).toBe(true)
+    for (const cache of caches) {
+      const usesInstalledTree = cache.if?.includes('steps.source-node-key.outputs.key')
+      expect(due(cache, local, native ? 'source-key' : '')).toBe(usesInstalledTree ? native : !local)
+    }
     if (action === 'setup-community') {
+      const outputs = new Map(readFileSync(output, 'utf8').trim().split('\n').map(line => line.split('=', 2) as [string, string]))
+      expect(outputs.get('pnpm-key-prefix')).toBe(native ? 'community-pnpm-native-v1' : 'community-pnpm-v2')
+      expect(outputs.get('pnpm-cpu')).toBe(native ? process.arch : undefined)
       const install = all.filter(step => step.run?.startsWith('pnpm install') && due(step, local))
       expect(install).toHaveLength(1)
-      execFileSync('/bin/bash', ['--noprofile', '--norc', '-e', '-c', install[0].run!], { env })
+      execFileSync('/bin/bash', ['--noprofile', '--norc', '-e', '-c', install[0].run!], {
+        env: { ...env, PNPM_CPU: outputs.get('pnpm-cpu') ?? '' },
+      })
       expect(readFileSync(argsFile, 'utf8').trim().split('\n')).toEqual([
-        'install', '--frozen-lockfile', '--prefer-offline', ...(!local ? ['--store-dir', join(root, '.ci-cache/pnpm')] : []),
+        'install', '--frozen-lockfile', '--prefer-offline', ...(native ? [`--cpu=${process.arch}`] : []),
+        ...(!local ? ['--store-dir', join(root, '.ci-cache/pnpm')] : []),
       ])
       const bootstrap = all.find(step => step.run?.includes('seed-community-caches.mjs'))!
       expect(due(bootstrap, local)).toBe(!local)
@@ -145,6 +156,8 @@ it('only persistent Mac checkouts preserve caches, without changing either immut
     const path = '.github/workflows/' + file
     const current = YAML.parse(readFileSync(path, 'utf8'))
     const previous = YAML.parse(execFileSync('git', ['show', sha + ':' + path], { encoding: 'utf8' }))
+    // Same-repository PRs, hand-started runs and pushes use the ordinary mac1 CI runners.
+    for (const step of previous.jobs.route.steps) if (step.run) step.run = step.run.replace("const runner = trusted ? ['self-hosted', 'macOS', 'gugu-public-ci'] : ['macos-15'];\n", "// Starting a run by hand or pushing needs write access to this repository, as a same-repository PR does.\nconst written = ['workflow_dispatch', 'push'].includes(process.env.CALLER_EVENT_NAME)\n  && process.env.CALLER_REPOSITORY === canonical\n  && process.env.CALLER_REPOSITORY_ID === String(canonicalId)\n  && process.env.CALLER_WORKFLOW_REF === canonical + '/.github/workflows/ci.yml@' + process.env.CALLER_REF;\nconst runner = trusted || written ? ['self-hosted', 'macOS', 'ARM64', 'gugu-ci'] : ['macos-15'];\n")
     const checkout = current.jobs[id].steps.find((step: Step) => step.uses === 'actions/checkout@v4')
     expect(checkout.with.clean).toBe("${{ runner.environment != 'self-hosted' }}")
     delete checkout.with.clean
@@ -165,6 +178,16 @@ it('only persistent Mac checkouts preserve caches, without changing either immut
       })
     } else {
       for (const step of previous.jobs.session.steps.slice(5)) step.if = "github.event_name == 'workflow_dispatch'"
+      // The pull request tests read the job's own empty home; the runner's home comes back right after them.
+      const steps = current.jobs.session.steps
+      for (const [name, run] of [
+        ["Give the tests the job's own home", 'printf \'%s\\n\' "GUGU_RUNNER_HOME=$HOME" "HOME=$GUGU_HOME" >> "$GITHUB_ENV"'],
+        ["Give the later steps the runner's home back", 'printf \'%s\\n\' "HOME=$GUGU_RUNNER_HOME" >> "$GITHUB_ENV"'],
+      ]) {
+        const index = steps.findIndex((step: Step) => step.name === name)
+        expect(steps[index].run).toBe(run)
+        steps.splice(index, 1)
+      }
     }
     expect(current).toEqual(previous)
   }

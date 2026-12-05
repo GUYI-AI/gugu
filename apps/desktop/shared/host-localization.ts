@@ -33,14 +33,14 @@ const HOST_CATALOG = {
     },
     /** 主进程答给界面、界面原样显示的那一句(electron/main.ts、model-access.ts、macDmgUpdater.ts)。 */
     hostErrors: {
-      agentNotOnDevice: '这个 Agent 不在当前设备上运行。',
-      modelSessionUnknown: '模型默认已更新，但暂时无法确定该 Agent 的当前会话（{detail}）。请稍后重试。',
+      agentNotOnDevice: '这个智能体不在当前设备上运行。',
+      modelSessionUnknown: '模型默认已更新，但暂时无法确定该智能体的当前会话（{detail}）。请稍后重试。',
       modelRuntimeUnavailable: '模型默认已更新，但任务页运行时不可用，当前会话未能切换。',
-      agentRuntimeNotConnected: 'Agent 运行时尚未连接。',
-      engineWithoutGuguModels: '这个 Agent 的引擎不支持咕咕提供的模型。',
-      guguModelNotOpen: '这个咕咕模型尚未对当前 Agent 开放（{model} / {protocol}）。',
+      agentRuntimeNotConnected: '智能体运行时尚未连接。',
+      engineWithoutGuguModels: '这个智能体的引擎不支持咕咕提供的模型。',
+      guguModelNotOpen: '这个咕咕模型尚未对当前智能体开放（{model} / {protocol}）。',
       membershipRequired: '咕咕 {model} 需要开通会员。',
-      shareAgentUnavailable: '该任务暂无可分享的 Agent 身份。',
+      shareAgentUnavailable: '该任务暂无可分享的智能体身份。',
       sessionRuntimeUnavailable: '任务页运行时不可用。',
       linkedSessionMissing: '映射的任务或会话已不存在。',
       updateFilesMissing: '没有可用的更新文件信息，请先检查更新。',
@@ -111,7 +111,6 @@ const HOST_CATALOG = {
      * 用设备的语言)。
      */
     sessionHost: {
-      timelineRecordTooLong: '记录太长，暂时折叠不了。',
       /** @@@link-menu — the rows every link's menu offers (src/session/shared/link-menu.ts). */
       linkMenu: { openInApp: '在咕咕浏览器中打开', openInSystem: '在系统浏览器中打开', copyLink: '复制链接' },
       agentNotifications: {
@@ -283,7 +282,6 @@ const HOST_CATALOG = {
       text: 'Notifies you when someone needs your reply',
     },
     sessionHost: {
-      timelineRecordTooLong: 'This record is too long to fold at the moment.',
       linkMenu: { openInApp: 'Open in Gugu Browser', openInSystem: 'Open in System Browser', copyLink: 'Copy Link' },
       agentNotifications: {
         needsApproval: 'Your agent needs your approval',

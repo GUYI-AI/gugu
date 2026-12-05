@@ -4,6 +4,8 @@ import { registerGuguActivityTools } from './mcp/gugu-activity-tool'
 import type { ProjectFileMessage, ProjectFileReplacement, SelectedProjectFile } from './projectFilePublication'
 import type { createAttachmentUploadHost } from './attachmentUploadHost'
 import { registerGuguWebSearchTool, type SessionWebSearch } from './mcp/gugu-web-search-tool'
+import { GENERATE_VIDEO_TOOL, type SessionVideoGeneration } from './mcp/gugu-video-generation'
+import { TRANSCRIBE_AUDIO_TOOL, type SessionAudioTranscription } from './mcp/gugu-audio-transcription'
 // ACP 引擎运行时工具 —— 从已删除的 JSON-RPC automation 层(原 rpc/methods/acpEngine.ts)抽出的
 // 纯生产函数：引擎配置加载 / provider 凭据 allowlist / 注入式社交桥。
 // 由 session-page 会话路径调用。原文件的 registerAcpEngineMethods()(HTTP RPC 端点)随对外
@@ -15,13 +17,13 @@ import { makeIdentityClient } from './supabase'
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { GuguMcpHost, type GuguMcpHostPersistence, type GuguMcpServerFactory } from './gugu-mcp-host'
 // @ts-expect-error -- the MCP tool implementation is an untyped ESM module.
-import { advertisedTool, createGuguImServer, createSessionState, ownerGroupIdsOf, resolveChatIdOf, resolveOwnerGroupOf, sendWidgetOf, serveToolsList, widgetGetOf } from './mcp/gugu-im-server.mjs'
+import { advertisedTool, createGuguImServer, createSessionState, resolveChatIdOf, resolveOwnerGroupOf, sendWidgetOf, serveToolsList, sessionContextOf, widgetGetOf } from './mcp/gugu-im-server.mjs'
 import type { Tool } from '@modelcontextprotocol/sdk/types.js'
 import { guguToolsOff, liveGuguServers, registeredTools, switchGuguTools } from './sessionpage/gugu-tools-off'
 import { registerGuguWidgetTool } from './mcp/gugu-widget-tool'
 import { GUGU_MCP_SERVER_NAME } from './mcp/gugu-mcp-name.mjs'
 import { registerGuguScheduleTools } from './mcp/gugu-schedule-tool'
-import { isProjectMountAlias, registerGuguProjectTools } from './mcp/gugu-project-tool'
+import { registerGuguGroupFolderTools } from './mcp/gugu-group-folder-tool'
 import { registerGuguSessionTools, type SessionDispatcher } from './mcp/gugu-session-tool'
 import { withResolvedChatId } from './mcp/sessionpage-tool-registrar'
 import { registerGuguAppTools } from './mcp/gugu-app-tool'
@@ -141,6 +143,10 @@ export function providerEnv(source: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
   return env
 }
 
+type BoundVideoGeneration = Omit<SessionVideoGeneration, 'run'> & {
+  run(input: Parameters<SessionVideoGeneration['run']>[0], signal: AbortSignal): ReturnType<SessionVideoGeneration['run']>
+}
+
 interface GuguMcpContextBase {
   webSearch?: SessionWebSearch
   expectedOwnerUserId: string
@@ -182,7 +188,9 @@ export type GuguMcpContext = GuguMcpContextBase & (
       agentId: string
       guguHome: string
       getAccessToken: (signal?: AbortSignal) => Promise<string>
-      resolveFile?: (ref: FileRef, actorId: string, options?: { progress?: FileContext['progress'] }) => Promise<ResolvedFile>
+      transcribeAudio?: SessionAudioTranscription
+      generateVideo?: BoundVideoGeneration
+      resolveFile?: (ref: FileRef, actorId: string, options?: Pick<FileContext, 'progress' | 'signal'>) => Promise<ResolvedFile>
       publishFile?: ProjectFilePublish
       attachments?: Pick<ReturnType<typeof createAttachmentUploadHost>, 'declare' | 'drop'>
       runHostAction?: (action: unknown, signal?: AbortSignal) => Promise<unknown>
@@ -206,69 +214,86 @@ export type DesktopGuguMcpHost = GuguMcpHost<GuguMcpContext>
 
 export { applyGuguToolsOff, guguToolsOff, setGuguToolsOffReader } from './sessionpage/gugu-tools-off'
 
-function registerGuguSessionDomains(
-  server: McpServer,
-  getContext: () => GuguMcpContext,
-  grantSignal: AbortSignal,
-  trackRequest: GuguMcpRequestTracker,
-): void {
-  // A chat named to session_* / app_* is resolved as message tools resolve it; without a Gugu identity there is no one to ask.
-  const socialResolver = (resolveOf: typeof resolveChatIdOf) => async (chatId: string) => {
-    const context = getContext()
-    if (context.kind !== 'social') throw new Error(`chat_id ${chatId}: naming a chat needs a session with a Gugu identity`)
-    return await resolveOf({ ...context, getAccessToken: () => context.getAccessToken(grantSignal) }, chatId)
-  }
-  const resolveChatId = { chat: socialResolver(resolveChatIdOf), ownerGroup: socialResolver(resolveOwnerGroupOf) }
-  const sessionDispatcher: SessionDispatcher | undefined = getContext().runSessionAction
-    ? withResolvedChatId(async (action, requestSignal) => {
-        const run = getContext().runSessionAction
-        if (!run) throw new Error('session_* tools are unavailable for this grant')
-        return run(action, anySignal([grantSignal, requestSignal]))
-      }, resolveChatId)
-    : undefined
-  registerGuguSessionTools(server, sessionDispatcher, trackRequest)
-  registerGuguProjectTools(server, sessionDispatcher, trackRequest, resolveChatId.ownerGroup, async () => {
-    const context = getContext()
-    if (context.kind !== 'social') throw new Error('Listing group mounts needs a session with a Gugu identity')
-    return await ownerGroupIdsOf({ ...context, getAccessToken: () => context.getAccessToken(grantSignal) })
-  })
-  registerGuguActivityTools(server, sessionDispatcher, trackRequest)
-  // #7221 schedule_* 与 session_* 同一个分派器:给自己排的已安排只作用于这条会话。
-  registerGuguScheduleTools(server, sessionDispatcher, trackRequest)
-  registerGuguAppTools(
-    server,
-    getContext().runAppAction
-      ? withResolvedChatId((action, requestSignal) => {
-          const run = getContext().runAppAction
-          if (!run) throw new Error('app_* tools are unavailable for this grant')
-          const signal = anySignal([grantSignal, requestSignal])
-          const runSession = getContext().runSessionAction
-          return runAppAction(
-            action,
-            getContext(),
-            (ready, lifetime) => run(ready, lifetime ?? signal),
-            runSession ? (session, lifetime) => runSession(session, lifetime ?? signal) : undefined,
-            signal,
-          )
-        }, resolveChatId)
-      : undefined,
-    trackRequest,
-  )
-}
-
 // 侧边聊天(分叉)不带扩展,与原生条目同一条规矩。
 function appsFor(context: GuguMcpContext): SessionAppCatalog | null {
   return context.kind === 'social' && context.forkOf === undefined && context.grantKey ? sessionAppCatalog : null
 }
 
-function registerGuguCatalogAndWidgets(
-  server: McpServer,
-  getContext: () => GuguMcpContext,
-  grantSignal: AbortSignal,
-  trackRequest: GuguMcpRequestTracker,
-  imState: ReturnType<typeof createSessionState>,
-  listedTools: Set<string>,
-): void {
+/**
+ * 一个 MCP 客户端连上来时组装的那台 server。`off` 里的组照常注册、标成不可用;连着的时候开关再变由 `applyGuguToolsOff` 改。
+ * 同一份开关下清单不变,模型前缀照样复用。
+ */
+function buildGuguMcpServer(off: ReadonlySet<string>, ...[getContext, grantSignal, trackHostRequest]: Parameters<GuguMcpServerFactory<GuguMcpContext>>): McpServer {
+  const initial = getContext()
+  const search = initial.webSearch?.available() ? initial.webSearch : undefined
+  const listedTools = new Set<string>(search ? [...GUGU_LISTED_TOOLS, 'web_search'] : GUGU_LISTED_TOOLS)
+  if (initial.kind === 'social') {
+    listedTools.add(TRANSCRIBE_AUDIO_TOOL)
+    listedTools.add(GENERATE_VIDEO_TOOL)
+  }
+  const trackRequest: GuguMcpRequestTracker = trackHostRequest
+  const imState = createSessionState()
+  const server = initial.kind === 'social'
+    ? createGuguImServer(() => {
+        const latest = getContext()
+        if (latest.kind !== 'social') throw new Error('Gugu MCP grant changed context kind')
+        return latest
+      }, { signal: grantSignal, trackRequest, state: imState })
+    : new McpServer({ name: GUGU_MCP_SERVER_NAME, version: '0.3.0' })
+  // session_* 与 app_* 两个域(#4191)与社交域同 server 注册:
+  // 一条 grant 只要拿得到其中任一半就两个域全部注册,缺的那一半在调用时报错 —— 工具清单不随
+  // 同角色的 grant 变,否则每种组合都是一份新的模型前缀。工具面固定、复用前缀,不是按会话的动态授权清单。
+  if (getContext().runSessionAction || getContext().runAppAction) {
+    // A chat named to session_* / app_* is resolved as message tools resolve it; without a Gugu identity there is no one to ask.
+    const socialResolver = (resolveOf: typeof resolveChatIdOf) => async (chatId: string) => {
+      const context = getContext()
+      if (context.kind !== 'social') throw new Error(`chat_id ${chatId}: naming a chat needs a session with a Gugu identity`)
+      return await resolveOf({ ...context, getAccessToken: () => context.getAccessToken(grantSignal) }, chatId)
+    }
+    const resolveChatId = { chat: socialResolver(resolveChatIdOf), ownerGroup: socialResolver(resolveOwnerGroupOf) }
+    const sessionDispatcher: SessionDispatcher | undefined = getContext().runSessionAction
+      ? withResolvedChatId(async (action, requestSignal) => {
+          const run = getContext().runSessionAction
+          if (!run) throw new Error('session_* tools are unavailable for this grant')
+          return run(action, anySignal([grantSignal, requestSignal]))
+        }, resolveChatId)
+      : undefined
+    registerGuguSessionTools(server, sessionDispatcher, trackRequest)
+    registerGuguGroupFolderTools(server, sessionDispatcher, trackRequest, resolveChatId.chat)
+    registerGuguActivityTools(server, sessionDispatcher, trackRequest)
+    // #7221 schedule_* 与 session_* 同一个分派器:给自己排的已安排只作用于这条会话。
+    registerGuguScheduleTools(server, sessionDispatcher, trackRequest)
+    registerGuguAppTools(
+      server,
+      getContext().runAppAction
+        ? withResolvedChatId((action, requestSignal) => {
+            const run = getContext().runAppAction
+            if (!run) throw new Error('app_* tools are unavailable for this grant')
+            const signal = anySignal([grantSignal, requestSignal])
+            const runSession = getContext().runSessionAction
+            return runAppAction(
+              action,
+              getContext(),
+              (ready, lifetime) => run(ready, lifetime ?? signal),
+              runSession ? (session, lifetime) => runSession(session, lifetime ?? signal) : undefined,
+              signal,
+            )
+          }, resolveChatId)
+        : undefined,
+      trackRequest,
+    )
+  }
+  registerGuguGuideTools(server)
+  // Electron is loaded only when a page is drawn: this server is also built where there is none (listing, tests).
+  registerGuguHtmlPreviewTool(server, async (request, signal) => (await import('./html-render-preview')).previewHtmlRender(request, signal), trackRequest)
+  if (search) registerGuguWebSearchTool(server, {
+    available: search.available,
+    run: (query, signal) => {
+      const latest = getContext().webSearch
+      if (!latest) throw new Error('Web search is unavailable for this session')
+      return latest.run(query, anySignal([grantSignal, signal]))
+    },
+  }, trackRequest)
   registerGuguCatalogTools(server, async (name) => {
     const context = getContext()
     const agentUserId = context.kind === 'social' ? context.agentId : undefined
@@ -292,49 +317,18 @@ function registerGuguCatalogAndWidgets(
     if (context.kind !== 'social') throw new Error('widget_get needs a Gugu identity')
     return trackRequest(widgetGetOf({ ...context, getAccessToken: () => context.getAccessToken(grantSignal) }, widgetId), 'widget_get')
   })
-}
-
-/**
- * 一个 MCP 客户端连上来时组装的那台 server。`off` 里的组照常注册、标成不可用;连着的时候开关再变由 `applyGuguToolsOff` 改。
- * 同一份开关下清单不变,模型前缀照样复用。
- */
-function buildGuguMcpServer(off: ReadonlySet<string>, ...[getContext, grantSignal, trackHostRequest]: Parameters<GuguMcpServerFactory<GuguMcpContext>>): McpServer {
-  const initial = getContext()
-  const search = initial.webSearch?.available() ? initial.webSearch : undefined
-  const listedTools = new Set<string>(search ? [...GUGU_LISTED_TOOLS, 'web_search'] : GUGU_LISTED_TOOLS)
-  const trackRequest: GuguMcpRequestTracker = trackHostRequest
-  const imState = createSessionState()
-  const server = initial.kind === 'social'
-    ? createGuguImServer(() => {
-        const latest = getContext()
-        if (latest.kind !== 'social') throw new Error('Gugu MCP grant changed context kind')
-        return latest
-      }, { signal: grantSignal, trackRequest, state: imState })
-    : new McpServer({ name: GUGU_MCP_SERVER_NAME, version: '0.3.0' })
-  // session_* 与 app_* 两个域(#4191)与社交域同 server 注册:
-  // 一条 grant 只要拿得到其中任一半就两个域全部注册,缺的那一半在调用时报错 —— 工具清单不随
-  // 同角色的 grant 变,否则每种组合都是一份新的模型前缀。工具面固定、复用前缀,不是按会话的动态授权清单。
-  if (getContext().runSessionAction || getContext().runAppAction) {
-    registerGuguSessionDomains(server, getContext, grantSignal, trackRequest)
-  }
-  registerGuguGuideTools(server)
-  // Electron is loaded only when a page is drawn: this server is also built where there is none (listing, tests).
-  registerGuguHtmlPreviewTool(server, async (request, signal) => (await import('./html-render-preview')).previewHtmlRender(request, signal), trackRequest)
-  if (search) registerGuguWebSearchTool(server, {
-    available: search.available,
-    run: (query, signal) => {
-      const latest = getContext().webSearch
-      if (!latest) throw new Error('Web search is unavailable for this session')
-      return latest.run(query, anySignal([grantSignal, signal]))
-    },
-  }, trackRequest)
-  registerGuguCatalogAndWidgets(server, getContext, grantSignal, trackRequest, imState, listedTools)
   registerPasswordBetaTools(server, getContext, trackRequest, grantSignal)
   switchGuguTools(server, off)
   liveGuguServers.add(server)
   const closed = server.server.onclose
   server.server.onclose = () => { liveGuguServers.delete(server); closed?.() }
-  serveToolsList(server, getContext, (name: string) => listedTools.has(name) && registeredTools(server)[name]?.enabled === true)
+  serveToolsList(server, getContext, (name: string) => {
+    if (!listedTools.has(name) || registeredTools(server)[name]?.enabled !== true) return false
+    const latest = getContext()
+    if (name === TRANSCRIBE_AUDIO_TOOL) return latest.kind === 'social' && latest.transcribeAudio?.available() === true
+    if (name === GENERATE_VIDEO_TOOL) return latest.kind === 'social' && latest.generateVideo?.available() === true
+    return true
+  })
   return server
 }
 
@@ -350,7 +344,7 @@ export async function guguMcpTools(): Promise<Tool[]> {
     webSearch: { available: () => true, run: unavailable },
   }
   const server = buildGuguMcpServer(new Set(), () => context, new AbortController().signal, (work) => work)
-  const tools = Object.entries(registeredTools(server)).filter(([name]) => !isProjectMountAlias(name)).map(([name, tool]) => advertisedTool(name, tool) as Tool)
+  const tools = Object.entries(registeredTools(server)).map(([name, tool]) => advertisedTool(name, tool) as Tool)
   await server.close()
   liveGuguServers.delete(server)
   return tools
@@ -367,6 +361,8 @@ export function createDesktopGuguMcpHost(persistence?: GuguMcpHostPersistence): 
       toolScope: guguMcpToolScope(context),
     }),
     persistence,
+    undefined,
+    (context) => sessionContextOf(context),
   )
 }
 
@@ -380,7 +376,9 @@ type ProjectFilePublish = (chatId: string, file: SelectedProjectFile, actor: str
 
 export interface BuildSocialBridgeDeps {
   webSearch?: SessionWebSearch
-  resolveFile?: (ref: FileRef, actor: FileActor, options?: { progress?: FileContext['progress'] }) => Promise<ResolvedFile>
+  transcribeAudio?: SessionAudioTranscription
+  generateVideo?: SessionVideoGeneration
+  resolveFile?: (ref: FileRef, actor: FileActor, options?: Pick<FileContext, 'progress' | 'signal'>) => Promise<ResolvedFile>
   /** The host's file publisher (the composer's): keeps the file on this device when it keeps what it sends; else null. */
   publishFile?: ProjectFilePublish
   attachments: Pick<ReturnType<typeof createAttachmentUploadHost>, 'declare' | 'drop'>
@@ -421,6 +419,8 @@ export async function buildSocialBridge(
       }
       return auth
     }
+    const transcription = deps.transcribeAudio
+    const video = deps.generateVideo
     const grantContext = {
       kind: 'social' as const,
       expectedOwnerUserId,
@@ -432,6 +432,23 @@ export async function buildSocialBridge(
       grantKey: deps.grantKey,
       nativeSessionId: deps.nativeSessionId,
       ...(deps.ownerReads ? { ownerReads: deps.ownerReads } : {}),
+      ...(transcription ? { transcribeAudio: {
+        available: transcription.available,
+        run: async (file: File, diarize: boolean, signal: AbortSignal) => {
+          await getBoundAuth(signal)
+          const bytes = await transcription.run(file, diarize, signal)
+          await getBoundAuth(signal)
+          return bytes
+        },
+      } } : {}),
+      ...(video ? { generateVideo: {
+        available: video.available,
+        run: async (input, signal) => {
+          const artifact = await video.run(input, getBoundAuth, signal)
+          await getBoundAuth(signal)
+          return artifact
+        },
+      } satisfies BoundVideoGeneration } : {}),
       ...(deps.webSearch ? { webSearch: {
         available: deps.webSearch.available,
         run: async (query: string, signal: AbortSignal) => {
@@ -442,7 +459,7 @@ export async function buildSocialBridge(
         },
       } } : {}),
       getAccessToken: async (signal?: AbortSignal) => (await getBoundAuth(signal)).accessToken,
-      ...(deps.resolveFile ? { resolveFile: (ref: FileRef, actorId: string, options?: { progress?: FileContext['progress'] }) => deps.resolveFile!(ref, { accountId: expectedOwnerUserId, actorId }, options) } : {}),
+      ...(deps.resolveFile ? { resolveFile: (ref: FileRef, actorId: string, options?: Pick<FileContext, 'progress' | 'signal'>) => deps.resolveFile!(ref, { accountId: expectedOwnerUserId, actorId }, options) } : {}),
       ...(deps.publishFile ? { publishFile: async (...args: Parameters<ProjectFilePublish>) => {
         await getBoundAuth()
         return deps.publishFile!(...args)

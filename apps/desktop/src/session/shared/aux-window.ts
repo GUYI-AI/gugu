@@ -17,6 +17,9 @@ export const AUX_WINDOW_SHOW = 'aux-window:show';
  */
 export const AUX_WINDOW_HIDE = 'aux-window:hide';
 
+/** Focus an existing native child by its name; an empty name addresses its owning main window. */
+export const AUX_WINDOW_FOCUS = 'aux-window:focus';
+
 /** 构建角标也要浮在原生网页视图之上,不参与宿主文档里的网页遮挡判定。 */
 export const BUILD_TAG_WINDOW_NAME = `${AUX_WINDOW_NAME_PREFIX}build-tag`;
 

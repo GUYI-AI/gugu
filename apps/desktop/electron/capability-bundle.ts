@@ -1,4 +1,4 @@
-import { CONTEXT_THRESHOLD_ENV, CONTEXT_WINDOW_ENV, type SessionContextLimit } from '@gugu/session-core/models/context-threshold'
+import { CONTEXT_THRESHOLD_ENV, CONTEXT_WINDOW_ENV, CONTEXT_WINDOW_OVERRIDE_ENV, type SessionContextLimit } from '@gugu/session-core/models/context-threshold'
 import { platformModelAccessEnv, resolveGuguHome } from '@gugu/core'
 import type {
   CapabilityPackage,
@@ -73,6 +73,8 @@ export interface SessionCapabilityBundle {
   apps: readonly AgentAppContribution[]
   /** The built-in tool groups switched off in the library: `<gugu_apps>` leaves out the lines that name their tools. */
   guguToolsOff?: readonly string[]
+  /** Who the agent is and its groups' rules, for a harness with no SessionStart hook (core `SessionCapabilityBundle.sessionContext`). */
+  sessionContext?: string
   /** #6387 Which extension each extension program in `mcpServers` came from (for the `/mcp` panel). */
   appServerOrigins: readonly { name: string; extensionId: string }[]
   /** #7199 这台机器上 Browser Use App 装着、开着、许给 agent 工具(buildSessionBundle 读一次;交给各家物化器,见 core 那一格)。 */
@@ -345,7 +347,8 @@ async function withSessionContextThreshold<T extends BuildSessionBootstrapBundle
     additionalEnv: {
       ...deps.additionalEnv,
       ...(threshold.tokens ? { [CONTEXT_THRESHOLD_ENV]: String(threshold.tokens) } : {}),
-      [CONTEXT_WINDOW_ENV]: String(threshold.maximum),
+      ...(threshold.maximum && { [CONTEXT_WINDOW_ENV]: String(threshold.maximum) }),
+      ...(threshold.window ? { [CONTEXT_WINDOW_OVERRIDE_ENV]: String(threshold.window) } : {}),
     },
   }
 }
@@ -881,6 +884,7 @@ function toCoreSessionBundle(bundle: SessionCapabilityBundle): CoreSessionCapabi
     promptBlocks: bundle.promptBlocks,
     packages: bundle.packages,
     extensionSkills: bundle.appSkills,
+    ...(bundle.sessionContext ? { sessionContext: bundle.sessionContext } : {}),
     ...(bundle.browserUse ? { browserUse: true as const } : {}),
     ...(bundle.disableNativeBrowser ? { disableNativeBrowser: true as const } : {}),
   }

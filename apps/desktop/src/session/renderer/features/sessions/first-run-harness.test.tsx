@@ -52,6 +52,12 @@ describe('first-run agent selection (#7582)', () => {
     expect(f.queue).toHaveBeenCalledWith(['claude']);
     expect(f.save).toHaveBeenCalledWith({ lastPicked: 'claude' });
   });
+  it('skips without choosing, installing or recording an agent', async () => {
+    await render();
+    await act(async () => host.querySelector<HTMLButtonElement>('[data-testid="first-run-harness-skip"]')!.click());
+    expect(f.done).toHaveBeenCalledWith([]);
+    expect(f.queue).not.toHaveBeenCalled(); expect(f.save).not.toHaveBeenCalled(); expect(f.remember).not.toHaveBeenCalled();
+  });
   it('keeps failed setup saves on screen without starting an unrecorded install', async () => {
     f.save.mockRejectedValueOnce(new Error('offline'));
     await render(); await act(async () => next().click());

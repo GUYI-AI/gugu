@@ -20,6 +20,8 @@ export const UNREAD_LOCATOR_ANCHOR_PAGE = 60
 export const UNREAD_LOCATOR_FORWARD_PAGE = 60
 
 export type UnreadLocatorCommit = {
+  /** Only when the server's anchor is hidden on this device; null means the whole window is hidden. */
+  revealAt?: Pick<MessageItem, 'id' | 'seq'> | null
   /** 锚点页 + forward 页拼成的连续窗口（两页按锚点互补切分同一 stream，拼接天然无洞）。 */
   rows: MessageItem[]
   /** 本次要提交的 read cursor：这条 stream 对本人可见的尾部 seq（#6089，见文件头）。 */
@@ -29,6 +31,7 @@ export type UnreadLocatorCommit = {
 }
 
 export function commitUnreadLocatorWindow(input: {
+  anchorHidden?: boolean
   anchorSeq: number
   /** 该 stream 中 `seq <= anchorSeq` 的最近一页（含锚点本身）。 */
   anchorRows: readonly MessageItem[]
@@ -55,5 +58,7 @@ export function commitUnreadLocatorWindow(input: {
   const rows = [...input.anchorRows, ...input.forwardRows]
   let readSeq = input.tailSeq // @@@6089 cursor = stream 尾部，不是窗口最大 seq（理由见文件头）。
   for (const message of rows) if (message.seq > readSeq) readSeq = message.seq
-  return { rows, readSeq, reachedTail: input.reachedTail }
+  const commit: UnreadLocatorCommit = { rows, readSeq, reachedTail: input.reachedTail }
+  if (input.anchorHidden) commit.revealAt = input.forwardRows[0] ?? input.anchorRows.at(-1) ?? null
+  return commit
 }

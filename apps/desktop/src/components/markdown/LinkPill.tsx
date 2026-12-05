@@ -12,7 +12,7 @@ import { quoteSummary } from '../chat/quoteSummary'
 import { GroupFileName } from './GroupFileName'
 import { MentionPill } from './MentionPill'
 import { linkPillTarget } from './linkPills'
-import { conversationLink, groupFileLink, parseShortRef } from '@gugu/core/shared/ui/guguLink'
+import { groupFileLink, parseShortRef, storedMessageLink } from '@gugu/core/shared/ui/guguLink'
 import type { MessageItem } from '@gugu/core/shared/types/chat'
 import { messagesByIdPrefix } from '../../lib/messageIdPrefix'
 import { shownMemberName } from '../../lib/memberFallbackName'
@@ -98,7 +98,7 @@ function MessagePrefixPill({ href, onClick: _unresolved, children, rest, account
   const reading = useReplica(linkedMessagePrefix, [chatId, prefix])
   const found = reading.state === 'value' ? reading.value : null
   if (found?.length === 1) {
-    const href = conversationLink(chatId, found[0]!.id)
+    const href = storedMessageLink(chatId, found[0]!.id)
     return <ChatPill href={href} onClick={(event) => { event.preventDefault(); openMessage(found[0]!) }} rest={rest} accountId={accountId} chatId={chatId} messageId={found[0]!.id}>{children}</ChatPill>
   }
   if (found?.length === 0 || reading.state === 'error') return <span title={t('linkPill.noSuchMessage', { prefix: `msg:${prefix}` })}>{children}</span>
@@ -131,7 +131,7 @@ function SeveralPill({ href, icon, title, label, choices }: { href: string; icon
  */
 function openMessage(row: MessageItem): void {
   if (row.file_item_id) followLink(groupFileLink(row.file_item_id), { message: row })
-  else followLink(conversationLink(row.chat_id, row.id))
+  else followLink(storedMessageLink(row.chat_id, row.id))
 }
 
 /** A message as a pill names it: `sender: its first words`. */

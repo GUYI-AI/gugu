@@ -17,12 +17,8 @@ export class StoredTextSnapshot {
   readonly awareness = new Awareness(this.doc);
   private closed = false;
 
-  constructor(
-    private readonly host: GuguHost,
-    private readonly entry: AppFileEntry,
-    content: string,
-    private readonly exact: boolean,
-  ) {
+  constructor(private readonly host: GuguHost, private readonly entry: AppFileEntry,
+    content: string, private readonly exact: boolean) {
     if (content) this.text.insert(0, content);
   }
 
@@ -66,7 +62,7 @@ export class StoredTextSnapshot {
   }
 
   handle(blob: Blob): object {
-    const file = Object.defineProperties(liveObject({
+    const file = liveObject({
       entry: { get: () => ({ ...this.entry }) },
       readOnly: { value: true },
       readOnlyReason: { value: 'stored-bytes' },
@@ -114,7 +110,8 @@ export class StoredTextSnapshot {
       bytes: { value: async () => new Uint8Array(await blob.arrayBuffer()) },
       read: { value: async (offset = 0, length = Infinity) => new Uint8Array(await blob.slice(offset, length === Infinity ? undefined : offset + length).arrayBuffer()) },
       size: { get: () => blob.size },
-    }), { type: { value: 'text', enumerable: true } });
+      type: { value: 'text' },
+    });
     internals.set(file, this);
     return Object.freeze(file);
   }

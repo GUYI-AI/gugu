@@ -10,6 +10,7 @@ import { rendererLogger } from '@/lib/log';
 import { AnnotationEditor, AnnotationMarker } from '../sessions/annotations/annotation-editor';
 import { sessionAnnotations } from '../sessions/annotations/session-annotations';
 import { markedAnnotationScreenshot } from './annotation-screenshot';
+import { isDom } from '@shared/dom-realm';
 
 const log = rendererLogger('browser/annotations');
 export type InspectAnnotation = (query: BrowserAnnotationQuery, capture: boolean) => Promise<BrowserAnnotationInspection>;
@@ -82,8 +83,8 @@ const BrowserAnnotationOverlay = observer(function BrowserAnnotationOverlay({ co
       });
     };
     const down = (event: KeyboardEvent) => {
-      if (event.target instanceof Element && event.target.closest('textarea,input,[contenteditable="true"]')) return;
-      if (event.code === 'Space' && !editorOpen && !busyRef.current && !(event.target instanceof Element && event.target.closest('button'))) {
+      if (isDom(event.target, 'Element') && event.target.closest('textarea,input,[contenteditable="true"]')) return;
+      if (event.code === 'Space' && !editorOpen && !busyRef.current && !(isDom(event.target, 'Element') && event.target.closest('button'))) {
         event.preventDefault();
         if (held) return;
         held = true;
@@ -114,7 +115,7 @@ const BrowserAnnotationOverlay = observer(function BrowserAnnotationOverlay({ co
     const stop = events.on(browserAnnotationSpaceChannel, event => {
       if (event.browserId !== browserId || event.pressed) return;
       stopBrowsing();
-      void rpc.browser.focusHost(win.name ?? '').then(() => {
+      void rpc.browser.focusHost(win.name).then(() => {
         win.requestAnimationFrame(() => root.current?.focus({ preventScroll: true }));
       });
     });

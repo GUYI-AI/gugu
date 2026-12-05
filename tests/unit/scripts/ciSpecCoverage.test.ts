@@ -203,7 +203,8 @@ describe('CI e2e/integration spec coverage', () => {
       (candidate: { run?: string }) => candidate.run?.includes('node scripts/ci/ci-spec-coverage.mts'),
     )
 
-    expect(step.run).toContain('--base FETCH_HEAD --head HEAD')
+    expect(step.run).toContain('--base HEAD^1 --head HEAD')
+    expect(step.run).not.toContain('origin "${{ github.base_ref }}"')
     expect(step.run).toContain('--event-action "${{ github.event.action }}"')
     expect(step.run).toContain('node scripts/ci/ci-spec-coverage.mts "${args[@]}"')
     expect(step.if).toBeUndefined()

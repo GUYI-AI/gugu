@@ -54,7 +54,7 @@ vi.mock('../../../../apps/desktop/src/lib/readableTopic', async () => {
 ;(globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
 // Markdown loads the pill on first use; load it once here so a busy run does not spend a case's wait on compiling it.
-beforeAll(async () => { await import('../../../../apps/desktop/src/components/markdown/LinkPill') }, 120000)
+beforeAll(async () => { await import('../../../../apps/desktop/src/components/markdown/LinkPill') })
 // The renderer entry registers this in the app (main.tsx); the mock above stands in for the host.
 setPhoneHostLoader(() => import('../../../../apps/desktop/src/components/appSlot/phoneAppHost'))
 
@@ -128,7 +128,7 @@ describe('chat link pills, drawn in place', () => {
     // This computer's list is in the directory too (the signed-in shell keeps it live there).
     machines([{ id: HERE, sessions: [{ conversationId: SESSION, title: 'Fix the login' }] }])
     await render(`ask [it](${conversationLink(AGENT_CHAT)}) about [the task](gugu://session/${SESSION}) or [that one](gugu://session/cccccccc-cccc-4ccc-8ccc-cccccccccccc)`)
-    await settle(() => expect(pills().map(pill => pill.textContent)).toEqual(['Helper', 'Fix the login', 'Agent 不可用']))
+    await settle(() => expect(pills().map(pill => pill.textContent)).toEqual(['Helper', 'Fix the login', '智能体不可用']))
     expect(pills().map(pill => !!pill.querySelector('.gg-md-mention-icon svg'))).toEqual([true, true, false])
   })
 
@@ -137,20 +137,20 @@ describe('chat link pills, drawn in place', () => {
     const TWIN = 'bbbbbbbb-0000-4bbb-8bbb-bbbbbbbbbbbb'
     machines([{ id: HERE, sessions: [{ conversationId: SESSION, title: 'Fix the login' }] }, { id: SERVER, sessions: [{ conversationId: REMOTE_SESSION, title: 'Deploy docs' }] }])
     await render('lane session:dddddddd, and gugu://session/dddddddd', 'chat', 'chat', undefined, CHAT)
-    await settle(() => expect(pills().map(pill => pill.textContent)).toEqual(['Deploy docs', 'Agent 不可用']))
+    await settle(() => expect(pills().map(pill => pill.textContent)).toEqual(['Deploy docs', '智能体不可用']))
     await act(async () => { pills()[0]!.click() })
     await vi.waitFor(() => expect(openPhoneLink).toHaveBeenCalledTimes(1))
     expect(openPhoneLink.mock.calls[0]![0]).toMatchObject({ kind: 'session', sessionId: REMOTE_SESSION })
     machines([{ id: HERE, sessions: [{ conversationId: SESSION, title: 'Fix the login' }, { conversationId: TWIN, title: 'Fix the logout' }] }])
     await render('lane session:bbbbbbbb', 'chat', 'chat', undefined, CHAT)
-    await settle(() => expect(pills().map(pill => pill.textContent)).toEqual(['2 个 Agent']))
+    await settle(() => expect(pills().map(pill => pill.textContent)).toEqual(['2 个智能体']))
   })
 
   // A task on another machine of the account is named the way a click finds it: by the session directory.
   it('names a task link on another machine by its title, and keeps the words while a machine is still being read', async () => {
     machines([{ id: HERE }, { id: SERVER, sessions: [{ conversationId: REMOTE_SESSION, title: 'Deploy docs' }] }])
     await render(`see [the lane](gugu://session/${REMOTE_SESSION}) and [that one](gugu://session/cccccccc-cccc-4ccc-8ccc-cccccccccccc)`)
-    await settle(() => expect(pills().map(pill => pill.textContent)).toEqual(['Deploy docs', 'Agent 不可用']))
+    await settle(() => expect(pills().map(pill => pill.textContent)).toEqual(['Deploy docs', '智能体不可用']))
     machines([{ id: HERE }, { id: SERVER, reading: true }])
     await settle(() => expect(pills().map(pill => pill.textContent)).toEqual(['the lane', 'that one']))
     expect(pills().map(pill => pill.dataset.unavailable)).toEqual([undefined, undefined])

@@ -116,6 +116,8 @@ export const customModelMetaSchema = z.object({
   models: modelEntriesSchema,
   // Keep per-model settings when a model is switched off. Runtime pickers read only `models`.
   disabledModels: modelEntriesSchema.optional(),
+  /** Last nonempty provider list, for editing the connection. It does not enable any models. */
+  catalogModels: z.array(z.string()).min(1).optional(),
   routes: z.array(customModelRouteSchema).max(100)
     .refine((routes) => new Set(routes.map(({ id }) => id)).size === routes.length, 'Route IDs must be unique').optional(),
   /** The protocol the person picked for a harness (harness id → protocol); a harness not named here takes `matchCustomModel`'s order. */
@@ -131,6 +133,8 @@ export const customModelMetaSchema = z.object({
     /** The model the check asked about. */
     modelId: z.string().max(200).optional(),
   }).optional(),
+  /** First explicit save by the person. Absent on older, still-usable saved connections. */
+  confirmedAt: z.number().int().positive().optional(),
   removed: z.boolean().optional(),
 });
 export type CustomModelMeta = z.infer<typeof customModelMetaSchema>;
@@ -247,6 +251,8 @@ export const customModelConnectionSchema = z.object({
   keySaved: z.boolean(),
   /** A key is stored but this device cannot read it now (the system keychain refused it); `keySaved` is false (#4043). */
   keyUnreadable: z.literal(true).optional(),
+  /** A read-only local candidate, never a saved connection or a runnable menu choice. */
+  pendingImport: z.literal(true).optional(),
   managedNativeHarnesses: z.array(z.enum(['codex', 'claude'])).optional(),
   keyLast4: z.string().max(4).optional(),
   ...customModelMetaSchema.shape,
@@ -255,13 +261,28 @@ export const customModelConnectionSchema = z.object({
    * Present when this machine already had the connection configured; `keyLast4` is all the wire carries of the key.
    * Only this computer's own window reads the whole key, through `CUSTOM_MODEL_KEY_CHANNEL`.
    */
-  discovered: z.object({ source: discoverySourceSchema, keyLast4: z.string().max(4) }).optional(),
+  discovered: z.object({ source: discoverySourceSchema, keyLast4: z.string().max(4), keyAvailable: z.boolean().optional() }).optional(),
 });
 export type CustomModelConnection = z.infer<typeof customModelConnectionSchema>;
 
-/** A managed native API configuration is represented by its saved models, not a second harness catalog. */
-export function nativeModelMenuOptions<T>(harnessId: string | null | undefined, connections: readonly Pick<CustomModelConnection, 'managedNativeHarnesses'>[], options: T): T | null {
-  return connections.some(connection => connection.managedNativeHarnesses?.some(id => id === harnessId)) ? null : options;
+/** Codex advertises its built-in directory even without access. Its saved API and account options have their own IDs. */
+export function nativeModelMenuOptions<T>(harnessId: string | null | undefined, connections: readonly Pick<CustomModelConnection, 'managedNativeHarnesses' | 'pendingImport'>[], options: T): T | null {
+  if (harnessId === 'codex') return null;
+  return connections.some(connection => !connection.pendingImport && connection.managedNativeHarnesses?.some(id => id === harnessId)) ? null : options;
+}
+
+/** Give accounts and API configurations distinct labels when their saved labels match. */
+export function numberSharedLabels<T>(items: readonly T[], labelOf: (item: T) => string): Map<T, string> {
+  const counts = new Map<string, number>();
+  for (const item of items) counts.set(labelOf(item), (counts.get(labelOf(item)) ?? 0) + 1);
+  const seen = new Map<string, number>();
+  return new Map(items.map((item) => {
+    const label = labelOf(item);
+    if (counts.get(label)! < 2) return [item, label];
+    const index = (seen.get(label) ?? 0) + 1;
+    seen.set(label, index);
+    return [item, `${label} ${index}`];
+  }));
 }
 
 /** Electron IPC from this computer's own window: the key a connection reads with, to show it. Never on the device wire. */
@@ -277,10 +298,20 @@ export function customModelRefFromOption(value: string | undefined | null): Cust
   return parts ? { kind: 'custom', connectionId: parts[1]!, ...(parts[2] ? { modelId: parts[2] } : {}) } : null;
 }
 
+/** A model choice in a signed-in subscription vault. */
+export function subscriptionModelOptionId(connectionId: string, modelId: string): string {
+  return `subscription:${connectionId}:${modelId}`;
+}
+
+export function subscriptionModelRefFromOption(value: string | undefined | null) {
+  const match = /^subscription:([A-Za-z0-9_-]+):(.+)$/.exec(value ?? '');
+  return match ? { connectionId: match[1]!, modelId: match[2]! } : null;
+}
+
 /** Every process/display boundary reads a stored model through the same decoder. */
 export function runtimeModelId(value: string | undefined | null): string | undefined {
   const custom = customModelRefFromOption(value);
-  return custom ? custom.modelId : value ?? undefined;
+  return custom ? custom.modelId : subscriptionModelRefFromOption(value)?.modelId ?? value ?? undefined;
 }
 
 export type CustomModelUnavailableReason = 'protocol' | 'missing-key' | 'unsupported' | 'no-model';

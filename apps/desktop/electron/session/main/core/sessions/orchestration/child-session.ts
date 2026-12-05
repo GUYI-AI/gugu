@@ -1,5 +1,4 @@
 import { sessionNameFor } from '../session-name';
-import { machineLocalProjectOf } from '../../projects/project-public-id';
 import { randomUUID } from 'node:crypto';
 import { eq } from 'drizzle-orm';
 import { resolveSession, resolveWorkspace } from '@main/core/projects/utils';
@@ -100,20 +99,14 @@ export async function spawnedBy(
   };
 }
 
-/** Resolve a named project's group to this machine's project id. */
-export async function namedPlacement(action: { project_id?: string; project_path?: string }) {
-  if (action.project_id) return { project_id: await machineLocalProjectOf(action.project_id) };
-  return action.project_path ? { project_path: action.project_path } : null;
-}
-
-/** Use the creation picker's project root, defaulting to this machine's home project. */
-export async function projectRootPlacement(
-  project: { project_id?: string; project_path?: string },
-  what: string,
-): Promise<{ projectId: string; workspaceId: string }> {
+/**
+ * 目录 → 它的根工作区,child 就落在那里:与会话页「新建会话」、远端建会话同一步(resolveProjectWorkspace:还没登记的目录
+ * 当场登记,不存在就说出来)。不给 = 这台机器的隐式主目录。
+ */
+export async function directoryPlacement(cwd: string | undefined): Promise<{ projectId: string; workspaceId: string }> {
   const { resolveProjectWorkspace } = await import('../../session-timeline/create-session');
-  const resolved = await resolveProjectWorkspace({ projectId: project.project_id, projectPath: project.project_path ?? '' });
-  if (!resolved.ok) throw new Error(`${what} is not available: ${resolved.error.message}`);
+  const resolved = await resolveProjectWorkspace({ projectPath: cwd ?? '' });
+  if (!resolved.ok) throw new Error(`${cwd ? `cwd ${cwd}` : 'the task workspace'} on this machine is not available: ${resolved.error.message}`);
   return { projectId: resolved.value.projectId, workspaceId: resolved.value.repositoryWorkspaceId };
 }
 

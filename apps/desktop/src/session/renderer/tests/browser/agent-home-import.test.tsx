@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { createReactHarness, clickElement } from '../../../../../../../tests/support/testHarness'
-import { agentConfigImportHomes, openAgentHomeImport } from '@renderer/features/settings/subscriptions/ensure-agent-home'
+import { agentConfigImportHomes, openAgentHomeImportPage } from '@renderer/features/settings/subscriptions/ensure-agent-home'
 import { readAgentHomeUpgradeResults, showAgentHomeUpgradeNotice } from '@renderer/features/settings/subscriptions/agent-home-upgrade-notice'
 import { AgentHomePreparationStatus } from '@/components/settings/data-import/AgentHomePreparationStatus'
 import { AgentHomeSkippedFiles } from '@/components/settings/data-import/AgentHomeSkippedFiles'
@@ -18,7 +18,7 @@ const calls = vi.hoisted(() => ({ scanHomes: vi.fn(), importHome: vi.fn(), diffH
 vi.mock('@/lib/notices', async (load) => ({ ...await load<typeof import('@/lib/notices')>(), notify: calls.notice, dismissNotice: calls.dismiss }))
 vi.mock('@renderer/lib/agent-config/runtime-client', () => ({
   getAgentConfigRuntimeClient: async (machine: string | null = null) => { calls.machines.push(machine); return ({
-    scanAgentHomes: calls.scanHomes, importAgentHome: calls.importHome, diffAgentHome: calls.diffHome, reimportAgentHome: calls.reimportHome,
+    listCustomModels: async () => ({ success: true, data: [] }), scanAgentHomes: calls.scanHomes, importAgentHome: calls.importHome, diffAgentHome: calls.diffHome, reimportAgentHome: calls.reimportHome,
   }); },
 }))
 // The provider ids come from this computer's icon table; another machine's (every icon, read over its link) is not asked.
@@ -82,22 +82,11 @@ it('lets a person choose Qwen configuration groups and keeps hooks unchecked ini
   await expect.poll(() => dialog()).toBeNull()
 })
 
-it('opens the import page on the requested unmarked remote host without copying data', async () => {
-  calls.scanHomes.mockResolvedValue({ success: true, data: [home] })
+it.each([null, 'remote-headless'])('opens Data Import for %s without copying data', machine => {
   const open = vi.fn()
   window.addEventListener(UI_EVENTS.openSettings, open, { once: true })
-  expect(await openAgentHomeImport('codex', 'remote-headless')).toBe(false)
-  expect(settingsDeviceStore.selected).toBe('remote-headless')
-  expect(open).toHaveBeenCalledWith(expect.objectContaining({ detail: { section: 'data-import', action: undefined } }))
-  expect(calls.machines).toEqual(['remote-headless'])
-  expect(calls.importHome).not.toHaveBeenCalled()
-})
-
-it('opens the import page for an unmarked local home without copying its data', async () => {
-  calls.scanHomes.mockResolvedValue({ success: true, data: [home] })
-  const open = vi.fn()
-  window.addEventListener(UI_EVENTS.openSettings, open, { once: true })
-  expect(await openAgentHomeImport('codex', null)).toBe(false)
+  openAgentHomeImportPage(machine)
+  expect(settingsDeviceStore.selected).toBe(machine ?? 'local')
   expect(open).toHaveBeenCalledWith(expect.objectContaining({ detail: { section: 'data-import', action: undefined } }))
   expect(calls.importHome).not.toHaveBeenCalled()
   expect(calls.diffHome).not.toHaveBeenCalled()
@@ -357,3 +346,14 @@ it('does not publish a remote discovery response after its account watcher is di
   await firstInstallImportHomes.fetch('late-machine')
   expect(calls.notice).not.toHaveBeenCalled()
 })
+
+it('uses the existing import notice for model-only discovery', () => {
+  const account = 'model-only-discovery';
+  showFirstInstallImportNotice([], null, account, 2);
+  expect(calls.notice).toHaveBeenCalledTimes(1);
+  const [notice] = calls.notice.mock.calls[0]!;
+  expect(notice.ongoing).toBe(true);
+  notice.action.onClick();
+  expect(localStorage.getItem(notice.key)).toBe('1');
+  localStorage.removeItem(notice.key);
+});

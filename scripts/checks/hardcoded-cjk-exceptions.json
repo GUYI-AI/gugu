@@ -1,6 +1,8 @@
 {
   "englishCatalogAllowed": [
     { "text": "简体中文", "reason": "A language's own name, shown in the language picker in every UI language." },
+    { "text": "繁體中文", "reason": "A language's own name, shown in the voice input language picker in every UI language." },
+    { "text": "日本語", "reason": "A language's own name, shown in the voice input language picker in every UI language." },
     { "text": "for 咕咕", "reason": "The installed phone app is labelled 咕咕 in system settings; the sentence quotes that label." },
     { "text": "find 咕咕", "reason": "The installed app is labelled 咕咕 in system settings; the sentence quotes that label." },
     { "text": "Apps → 咕咕 →", "reason": "Android settings path; the installed app is labelled 咕咕." },
@@ -34,18 +36,13 @@
     },
     {
         "file": "packages/core/src/local/agent/modelAccess.ts",
-        "text": "'这个 Agent 不在当前设备上运行'",
+        "text": "'这个智能体不在当前设备上运行'",
         "reason": "Existing local-agent selection error; localized error contract is tracked separately from enabling this guard. Refs #3447."
     },
     {
         "file": "packages/core/src/local/agent/transcriptSources/index.ts",
         "text": "`未接通的 transcript 来源：${String(source)}`",
         "reason": "Existing unknown-source diagnostic still listed in the #3447 checklist."
-    },
-    {
-        "file": "packages/core/src/shared/ui/agentModels.ts",
-        "text": "'项目目录必须是设备上的绝对路径，请等待目录加载完成后再选择。'",
-        "reason": "Existing project-path validation error; localized error contract is tracked separately from enabling this guard. Refs #3447."
     }
 ],
   "exceptions": [
@@ -83,6 +80,7 @@
     { "file": "apps/desktop/src/components/productTour/FeatureTour.tsx", "class": "E", "reason": "Caption track label: the language's own name." },
     { "file": "apps/desktop/src/session/renderer/features/apps/panel/agent-market-content.tsx", "class": "E", "reason": "Matches the publisher value the market data uses for open-source agents." },
     { "file": "apps/desktop/src/session/renderer/features/sessions/session-config/model-provider.ts", "class": "E", "reason": "Vendor display names are proper nouns kept out of i18n by design (see ModelProvider.name)." },
-    { "file": "apps/desktop/src/session/shared/core/projects/session-home-project.ts", "class": "E", "reason": "Persisted project name, fixed so that switching the language never changes a stored value." }
+    { "file": "apps/desktop/src/session/shared/core/projects/session-home-project.ts", "class": "E", "reason": "Persisted project name, fixed so that switching the language never changes a stored value." },
+    { "file": "apps/desktop/src/lib/voice/voice-language.ts", "class": "D", "reason": "Transcription prompts sent to the speech-to-text service to pick the Chinese script; never shown on screen." }
   ]
 }

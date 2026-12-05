@@ -1,7 +1,7 @@
 import type { TabOpenIntent } from '@shared/view-state';
 import type { GuguLinkTarget, LinkPlace } from '@gugu/core/shared/ui/guguLink';
 import type { MessageItem } from '@gugu/core/shared/types/chat';
-import type { AppComposeDetail, AppForwardFilesDetail, AppOpenWithDetail, AppShowMessageDetail, PeekTarget, ViewBox } from './app-runtime-protocol';
+import type { AppComposeDetail, AppForwardFilesDetail, AppOpenWithDetail, AppShowMessageDetail, MountedFilePeek, PeekTarget, ViewBox } from './app-runtime-protocol';
 import type { ExtensionManifest } from './manifest';
 import type { MarketCodeSource } from './market';
 import type { AppOrigin } from './upgrade';
@@ -68,7 +68,7 @@ export type AppHostAction =
   /** `files.forward`: the window's forward page for chat files (ChatFileForwardHost). */
   | { kind: 'forwardFiles'; detail: AppForwardFilesDetail }
   /** G1 Beside the page that asked, in its own slot (the origin's): the page stays as it is. */
-  | { kind: 'peek'; target: PeekTarget }
+  | { kind: 'peek'; target: PeekTarget | MountedFilePeek }
   /** A link's or a banner's click (no page asked): the App in a chat's panel, or — naming no chat — on its own page. */
   | { kind: 'openApp'; extensionId: string; tab?: string; chatId?: string }
   /** `sender`: that person's or agent's private chat, as a click on their name opens it (`showSession`'s `orChatWith`). */
@@ -143,7 +143,7 @@ export type AppInstallConsentOutcome =
  * - `here`: this computer's agents, every one (`here:all`; an App nobody chose for reaches them, 125 10-06), kept with the
  *   install;
  * - `agent`: one of the person's agents — what the database keeps is the private chat with it (`id`);
- * - `group`: one of the person's groups, a project's marked (`project`).
+ * - `group`: one of the person's groups.
  */
 export interface EnablePlace {
   id: string;
@@ -151,7 +151,6 @@ export interface EnablePlace {
   name?: string;
   /** An agent's: who it is (its face's seed when it has no picture of its own). */
   agentId?: string;
-  project?: boolean;
   enabled: boolean;
   /** Drawn as the chat list draws it: an agent's face, a group's picture or the default group face. */
   avatar?: string | null;

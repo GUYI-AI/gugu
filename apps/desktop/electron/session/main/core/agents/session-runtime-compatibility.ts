@@ -4,9 +4,7 @@ export {
   assertSessionRuntimeCompatible,
   assertSessionSurfaceDeclared,
   resolveSessionRuntimeCompatible,
-  SessionRuntimeCompatibilityError,
-  type SessionRuntimeCompatibilityErrorCode,
-  type SessionRuntimeResolution,
+  SessionRuntimeCompatibilityError
 } from '@gugu/session-core/agents/plugins';
 
 /**

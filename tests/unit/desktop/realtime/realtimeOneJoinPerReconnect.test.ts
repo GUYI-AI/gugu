@@ -25,7 +25,7 @@ afterEach(async () => {
   bindElectronSupabaseAuth(async () => null)
 })
 
-it('sends one join per channel when the socket comes back after several failed retries', { timeout: 90_000 }, async () => {
+it('sends one join per channel when the socket comes back after several failed retries', async () => {
   const joins: Array<{ connection: number; topic: string }> = []
   let connections = 0
   const listen = async (port = 0) => {

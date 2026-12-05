@@ -20,6 +20,8 @@ import type {
   TranscriptTurnOutcome,
 } from '@gugu/session-core/acp/client';
 import type { ToolRunNow } from '@session-chat/state/tool-run';
+import type { VideoOutput } from '@session-chat/state/video-output';
+import type { TranscriptionOutput } from '@session-chat/state/transcription-output';
 
 export type {
   AcpPermissionRequest,
@@ -92,8 +94,6 @@ export type ChatMessage = {
   ownerNotification?: import('@gugu/session-core/acp/client').TranscriptMessage['ownerNotification'];
   /** Image attachments rendered as a thumbnail strip above the text (user messages). */
   attachments?: ChatAttachment[];
-  /** The folder files sent with a user message, as its turn shows them (what its agent read of them is not drawn). */
-  files?: import('@gugu/session-core/acp/client').TranscriptFileRef[];
   /** The comments sent with a user message; drawn as rows on its attachment strip. */
   annotations?: import('@gugu/session-core/acp/client').TurnAnnotation[];
   /**
@@ -479,19 +479,22 @@ export type TurnOutcomeItem = {
   endedAt?: number;
 };
 
-/**
- * 一轮交出来的一份东西,画成一张附件卡,挂在这一轮最后那条回复下面。
- * 由 `flattenTier` 从这一轮成功的 `session_open_in_tab` 调用造出来:那次调用照常是过程里的一步,
- * 卡片另挂在最后。同一份东西一轮只挂一张。
- */
-export type OpenedOutputItem = {
-  kind: 'opened-output';
+export type ImageOrFileOutput = { id: string } & (
+  { generated?: undefined } | { generated: true; startedAt?: number; completedAt?: number }
+) & (
+  | { kind: 'opened'; output: OpenedOutput }
+  | { kind: 'image'; dataUrl: string }
+  | { kind: 'image-ref'; itemId: string; index: number }
+  | { kind: 'pending' | 'failed' | 'cancelled' | 'unavailable' }
+);
+export type TurnOutput = ImageOrFileOutput | TranscriptionOutput | VideoOutput;
+
+export type TurnOutputsItem = {
+  kind: 'turn-outputs';
   id: string;
   turnId: string;
-  output: OpenedOutput;
-  /** 这一组里第几张(从 0 数)、一共几张:一组卡连成一块时,首尾的圆角与中间的分隔线靠它。 */
-  index: number;
-  count: number;
+  outputs: readonly TurnOutput[];
+  active: boolean;
 };
 
 /**
@@ -672,6 +675,8 @@ export type SessionConditionCode =
   | 'adapter-lost'
   | 'start-failed'
   | 'history-unavailable'
+  /** The host has no heap to read this history now; it opens again by itself once room comes back. */
+  | 'memory-short'
   /** 会话在**别的机器**上,而那台机器此刻问不到(离线 / 没回话)(#6264)。 */
   | 'machine-unreachable'
   /** 那台机器连得上,但有件事要人知道:磁盘快满了、两边版本对不上(#6264)。宿主总是给 label。 */
@@ -737,7 +742,7 @@ export type SyntheticItem =
   | SessionConditionItem
   | BackgroundTasksItem
   | TurnOutcomeItem
-  | OpenedOutputItem
+  | TurnOutputsItem
   | AgentSendItem
   | FileChangeSummaryItem
   | DaySeparatorItem

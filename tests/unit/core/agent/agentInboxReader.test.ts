@@ -10,6 +10,7 @@
  * 每条判据都带必失败对照(变异构造为显式测试用例,红以「断言变异后必然出现坏结果」的形式常驻)。
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { errorDetail } from '@gugu/session-shared'
 import {
   __pullOnceUnguardedForTests,
   kickAgentInboxPull,
@@ -27,7 +28,9 @@ import {
   combineCoalescedPulls,
   isSaidInChat,
   postDeliveryDisclosureRow,
+  deliveryDisclosureMessage,
 } from '@gugu/core/local/agent/agentInboxReader'
+import { recordSessionContextRules } from '@gugu/core/local/agent/groupRules'
 import { resolveListenModeDefault } from '@gugu/core/cloud/listenMode'
 import { buildAgentDeliveryEnvelope, readDeliveryEnvelope } from '@gugu/core/local/agent/deliveryEnvelope'
 import { parseSystemNotice } from '@gugu/core/shared/ui/systemNotice'
@@ -1053,7 +1056,7 @@ describe('P-E4 离线追赶:未读行逐条受理,由队列 drain 合批', () =>
     cloud.join(chat, HUMAN)
     cloud.post({ chatId: chat, id: '10000000-0000-4000-8000-00000000000f', seq: 1, senderUserId: HUMAN, senderType: 'human', content: 'before' })
     // An id that is already typed cannot be encoded into an envelope: every host refuses it, on every pull.
-    cloud.post({ chatId: chat, id: 'msg:20000000-0000-4000-8000-000000000001', seq: 2, senderUserId: OTHER_AGENT, senderType: 'agent', content: 'Agent 本次回复出错，未能完成' })
+    cloud.post({ chatId: chat, id: 'msg:20000000-0000-4000-8000-000000000001', seq: 2, senderUserId: OTHER_AGENT, senderType: 'agent', content: '智能体本次回复出错，未能完成' })
     cloud.post({ chatId: chat, id: '10000000-0000-4000-8000-000000000010', seq: 3, senderUserId: HUMAN, senderType: 'human', content: 'after' })
     const disclosed: unknown[] = []
     const { deps, injections, outcomes } = makeTerminalDeps(cloud, { postDisclosure: async (row) => { disclosed.push(row) } })
@@ -1740,6 +1743,20 @@ describe('三态判决与失败面', () => {
     ['HTTP 403 Forbidden', 'authentication'],
     ['HTTP 403 Forbidden: 积分 2 remaining, 积分 1 required', 'authentication'],
     ['HTTP 403 Forbidden: 积分 1 remaining, 积分 1 required', 'authentication'],
+    ["HTTP 429 rate_limit_error: You've hit your 5-hour limit · resets 5:40am", 'quota'],
+    ["rate_limit: You’ve hit your limit · resets 8am", 'quota'],
+    ['HTTP 429 {"error":{"type":"usage_limit_reached","message":"Usage limit reached"}}', 'quota'],
+    ['HTTP 402 {"error":{"code":"quota_exceeded","message":"You have no quota"}}', 'quota'],
+    ['HTTP 429 {"error":{"status":"RESOURCE_EXHAUSTED","details":[{"reason":"QUOTA_EXHAUSTED"}]}}', 'quota'],
+    ['HTTP 429 You have exhausted your daily quota on this model.', 'quota'],
+    ["HTTP 429: You've hit your weekly limit · resets Sunday", 'weeklyQuota'],
+    ['HTTP 429 Quota exceeded for metric generate_content_requests per minute.', 'rateLimited'],
+    ['HTTP 429 {"error":{"status":"RESOURCE_EXHAUSTED","details":[{"reason":"RATE_LIMIT_EXCEEDED"}]}}', 'rateLimited'],
+    ['HTTP 429 {"error":{"status":"RESOURCE_EXHAUSTED"}}', 'rateLimited'],
+    ['{"error":{"code":429}}', 'rateLimited'],
+    ['code=429', 'rateLimited'],
+    ['HTTP 429 per-model throttle: rateLimitType=five_hour, status=allowed_warning', 'rateLimited'],
+    ['HTTP 429 account window: rateLimitType=seven_day_sonnet, status=rejected', 'weeklyQuota'],
     ['HTTP 429 Too Many Requests: exceeded token rate limit', 'rateLimited'],
   ])('discloses the classified reason for a rejected model request: %s', async (message, reason) => {
     const cloud = seed()
@@ -1751,6 +1768,43 @@ describe('三态判决与失败面', () => {
     const admitted = await pullAgentInbox(AGENT, deps)
     expect(isSaidInChat(await admitted.completion!.catch((error: unknown) => error))).toBe(true)
     expect(notices).toEqual([expect.objectContaining({ reason })])
+  })
+
+  const resetSeconds = Date.parse('2026-12-03T01:50:00+08:00') / 1000
+  it.each([
+    ['Claude Code', { errorKind: 'rate_limit', apiErrorType: 'rate_limit_error', apiError: 'usage_limit_reached', rateLimitType: 'five_hour', status: 'rejected', resetsAt: resetSeconds }],
+    ['Codex', { error: 'usage_limit_reached', resets_at: resetSeconds }],
+    ['Gemini', { reason: 'QUOTA_EXHAUSTED', quotaResetTimeStamp: '2026-12-03T01:50:00+08:00' }],
+  ])('keeps the %s quota reason and its reset on the persisted chat row', async (_engine, data) => {
+    const cloud = seed()
+    const written: ReturnType<typeof deliveryDisclosureMessage>[] = []
+    const message = errorDetail({ name: 'RequestError', message: 'HTTP 429 Too Many Requests', data })
+    const { deps } = makeDeps(cloud, {
+      inject: async () => ({ verdict: 'accepted', completion: Promise.reject(new Error(message)) }),
+      postDisclosure: async input => { written.push(deliveryDisclosureMessage(input)) },
+    })
+    const admitted = await pullAgentInbox(AGENT, deps)
+    await admitted.completion!.catch(() => {})
+    expect(written).toHaveLength(1)
+    expect(parseSystemNotice(written[0]!)).toEqual({ kind: 'turn-failure', reason: 'quota' })
+    expect(written[0]!.content).toContain('Quota resets at 2026-12-02T17:50:00.000Z')
+    expect(written[0]!.content).not.toContain('HTTP 429')
+  })
+
+  it.each([
+    ['HTTP 429 Retry-After: 30', 'rateLimited'],
+    ['HTTP 429 apiError=usage_limit_reached, resetsAt=1796233800bad', 'quota'],
+  ])('does not publish a reset time without a provider reset instant: %s', async (message, reason) => {
+    const written = vi.fn()
+    const { deps } = makeDeps(seed(), {
+      inject: async () => ({ verdict: 'accepted', completion: Promise.reject(new Error(message)) }),
+      postDisclosure: async input => { written(deliveryDisclosureMessage(input)) },
+    })
+    const admitted = await pullAgentInbox(AGENT, deps)
+    await admitted.completion!.catch(() => {})
+    const row = written.mock.calls[0]?.[0]
+    expect(parseSystemNotice(row)).toEqual({ kind: 'turn-failure', reason })
+    expect(row.content).not.toContain('Quota resets at')
   })
 
   it.each([{ named: null }, { named: [AGENT] }, { named: ['*'] }])('keeps the source reference and only addresses its explicitly named human author: $named', async ({ named }) => {
@@ -2174,66 +2228,69 @@ describe('partial batch admission', () => {
   })
 })
 
-// GUYI-AI/gugu-dev#1992 the server tells an agent its group rules with a system whisper; the reader keeps it on the
-// agent's session for its next turn (`deferToAgentSession`) instead of starting one.
-describe('a group-rules notice is kept for the next turn, never a turn of its own', () => {
-  const CHAT = '00000000-0000-4000-8000-0000000000b1'
-  const SET = '10000000-0000-4000-8000-0000000000b2'
-  const CLEARED = '10000000-0000-4000-8000-0000000000b3'
-  const LATER = '10000000-0000-4000-8000-0000000000b4'
-  const notice = (id: string, seq: number, kind: 'set' | 'cleared', content: string): CloudRow => ({
-    chatId: CHAT, id, seq, senderUserId: null, senderType: 'human', content, contentType: 'system',
-    toUserIds: [AGENT], isWhisper: true, clientMessageId: `group-rules:${id}:${kind}`,
-  })
-  function seed(...rows: CloudRow[]): FakeCloud {
+describe('group rules on the next delivery (the session context said what the session knows)', () => {
+  const room = '70000000-0000-4000-8000-000000000001'
+  const msg = (seq: number) => `71000000-0000-4000-8000-${String(seq).padStart(12, '0')}`
+
+  function rig(rules: { text: string }, overrides: Partial<AgentInboxReaderDeps> = {}) {
     const cloud = new FakeCloud()
-    cloud.addChat(CHAT, 'group')
-    cloud.join(CHAT, AGENT)
-    for (const row of rows) cloud.post(row)
-    return cloud
+    cloud.addChat(room, 'group')
+    cloud.join(room, AGENT)
+    const post = (seq: number) => cloud.post({ chatId: room, id: msg(seq), seq, senderUserId: HUMAN, senderType: 'human', content: `m${seq}` })
+    const readChatFacts = vi.fn(async () => ({ kind: 'group', source_chat_id: null, group_prompt: rules.text }))
+    const d = makeDeps(cloud, { readChatFacts, postDisclosure: async () => {}, ...overrides })
+    const told = () => d.injections.map((entry) => {
+      const match = /<group_rules( removed="true")?\/?>(?:<!\[CDATA\[([\s\S]*?)\]\]><\/group_rules>)?/.exec(entry.text)
+      return match ? (match[1] ? 'removed' : match[2]) : null
+    })
+    return { ...d, post, readChatFacts, told }
   }
 
-  it('keeps the rules under the room key, reads the notice, and neither injects nor wakes', async () => {
-    const cloud = seed(notice(SET, 1, 'set', 'Only answer when named.'))
-    const kept: Array<{ id: string; key: string; text: string }> = []
-    const { deps, injections, wakes } = makeDeps(cloud, {
-      inject: async () => 'not-live' as AgentInboxInjectionVerdict,
-      deferToAgentSession: async (_agent, item) => { kept.push(item); return true },
-    })
-    await pullAgentInbox(AGENT, deps)
-    expect(kept.map(({ id, key }) => ({ id, key }))).toEqual([{ id: SET, key: `host:group-rules:${CHAT}` }])
-    expect(kept[0]!.text).toContain('<group_rules><![CDATA[Only answer when named.]]></group_rules>')
-    expect(kept[0]!.text).not.toContain('rules=')
-    expect(injections).toEqual([])
-    expect(wakes).toEqual([])
-    expect(cloud.markReadCalls.map((call) => call.messageId)).toEqual([SET])
+  it('a session with no context read on this host is told nothing here, and the rules are not even read', async () => {
+    const d = rig({ text: 'Rule A' })
+    d.post(1)
+    await pullAgentInbox(AGENT, d.deps)
+    expect({ told: d.told(), reads: d.readChatFacts.mock.calls.length }).toEqual({ told: [null], reads: 0 })
   })
 
-  it('says so when the rules are cleared', async () => {
-    const cloud = seed(notice(CLEARED, 1, 'cleared', '这里现在没有群规。'))
-    const kept: string[] = []
-    const { deps } = makeDeps(cloud, { deferToAgentSession: async (_agent, item) => { kept.push(item.text); return true } })
-    await pullAgentInbox(AGENT, deps)
-    expect(kept).toHaveLength(1)
-    expect(kept[0]).toContain('<group_rules removed="true"/>')
-    expect(kept[0]).not.toContain('这里现在没有群规')
+  it('tells changed rules once, then nothing while they stay; a cleared rule is said as removed', async () => {
+    const rules = { text: 'Rule A' }
+    const d = rig(rules)
+    recordSessionContextRules(AGENT, [[room, 'Rule A']])
+    d.post(1)
+    await pullAgentInbox(AGENT, d.deps)
+    rules.text = 'Rule B'
+    d.post(2)
+    await pullAgentInbox(AGENT, d.deps)
+    d.post(3)
+    await pullAgentInbox(AGENT, d.deps)
+    rules.text = ''
+    d.post(4)
+    await pullAgentInbox(AGENT, d.deps)
+    expect(d.told()).toEqual([null, 'Rule B', null, 'removed'])
   })
 
-  it('without a session here the notice stays unread and wakes nobody; a message after it is delivered as usual', async () => {
-    const cloud = seed(notice(SET, 1, 'set', 'Rules.'))
-    cloud.post({ chatId: CHAT, id: LATER, seq: 2, senderUserId: HUMAN, senderType: 'human', content: 'hello', toUserIds: [AGENT] })
-    const { deps, injections, wakes } = makeDeps(cloud, { deferToAgentSession: async () => false })
-    await pullAgentInbox(AGENT, deps)
-    expect(injections.map((injection) => injection.messageId)).toEqual([LATER])
-    expect(wakes).toEqual([])
-    expect(cloud.markReadCalls.map((call) => call.messageId)).toEqual([LATER])
+  it('a room new to the session since its context was read is told with its first delivery, once per batch', async () => {
+    const d = rig({ text: 'Rule A' })
+    recordSessionContextRules(AGENT, [])
+    d.post(1)
+    d.post(2)
+    await pullAgentInbox(AGENT, d.deps)
+    expect(d.told()).toEqual(['Rule A', null])
   })
 
-  it('a host that cannot keep it fails loudly instead of delivering it as a turn', async () => {
-    const cloud = seed(notice(SET, 1, 'set', 'Rules.'))
-    const { deps, injections } = makeDeps(cloud)
-    await expect(pullAgentInbox(AGENT, deps)).rejects.toThrow('cannot keep a group-rules notice')
-    expect(injections).toEqual([])
-    expect(cloud.markReadCalls).toEqual([])
+  it('a delivery the session did not take leaves the rules untold for the next one', async () => {
+    let live = false
+    const d = rig({ text: 'Rule A' }, { inject: async (input) => {
+      if (!live) return 'not-live'
+      d.injections.push({ messageId: input.sourceMessageId, text: input.text })
+      return 'accepted'
+    } })
+    recordSessionContextRules(AGENT, [])
+    d.post(1)
+    await pullAgentInbox(AGENT, d.deps)
+    live = true
+    await pullAgentInbox(AGENT, d.deps)
+    expect(d.told()).toEqual(['Rule A'])
   })
 })

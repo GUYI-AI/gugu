@@ -12,11 +12,12 @@ const ACCOUNT_REVISION_SKIPPED_KEY = 'account-revision-skipped'
 const DEFAULT_PAGE_SIZE = 100
 // R1 — drain 失败(网络、服务端报错、页序号不连续)后从已提交游标整体重拉的退避节拍。
 const DRAIN_RETRY_DELAYS_MS = [1000, 2000, 5000, 10000, 30000] as const
-// @@@bounded-catch-up — past this many rows behind, replaying costs more than reading the whole account once
-// (one sync_snapshot ≈ 1.9 s; one sync_since page of 100 ≈ 50–140 ms ⇒ break-even ≈ 2,000 rows). sync_since returns no
-// head, and the start / resubscribe wakes carry none, so a drain counts the rows it has replayed instead: after this many
-// with more still to come it stops and takes the snapshot. Worst case = this many rows + one snapshot.
-export const RESNAPSHOT_AFTER_ROWS = 2000
+// @@@bounded-catch-up — past this many rows behind the server head, replaying costs more than reading the whole account
+// once. Measured 12-05 on the shared test backend: a sync_since page of 100 ≈ 60 ms server + 64 KB; a heavy account's
+// sync_snapshot ≈ 620 ms server + 880 KB. On the server the snapshot wins past ≈ 10 pages; on a phone link (100 ms RTT,
+// 1 MB/s) past ≈ 7. A drain learns the head before it pages (the wake's, else `head()`), so a client this far behind
+// reads the snapshot at once instead of paging first.
+export const RESNAPSHOT_AFTER_ROWS = 1000
 const runtimeLog = rendererLogger('chat/account-revision-runtime')
 
 export type AccountRevisionPage = {
@@ -31,6 +32,8 @@ type RawRevisionPage = {
 
 export type AccountRevisionSource = {
   syncSince: (cursor: string, limit: number, signal: AbortSignal) => Promise<AccountRevisionPage>
+  /** The server's head revision for this account now (decimal string; `'0'` before its first revision). */
+  head: (signal: AbortSignal) => Promise<string>
   /**
    * `onWake` 收到的是广播里**服务端此刻的 head revision**(十进制字符串),
    * 拿不到时为 `null` = head 未知。head 是这条通知的全部信息量,也是它的用途:
@@ -44,7 +47,7 @@ export type AccountRevisionSource = {
   ) => () => void
   /**
    * Replace this account's local state with the server's whole account (the cold start's snapshot) and move the cursor to
-   * its revision. Taken when the cursor is too far behind (RESNAPSHOT_AFTER_ROWS) or no longer on the server (revision gap).
+   * its revision. Taken when the cursor is too far behind the head (RESNAPSHOT_AFTER_ROWS) or no longer on the server (revision gap).
    */
   resnapshot: (signal: AbortSignal) => Promise<void>
 }
@@ -71,6 +74,7 @@ export type AccountRevisionRuntime = {
   start: () => void
   stop: () => void
   wake: (head?: string | null) => void
+  resume: () => void
   whenIdle: () => Promise<void>
 }
 
@@ -224,22 +228,29 @@ export function createAccountRevisionRuntime(
     return !isCovered(pendingHead, readCursor())
   }
 
-  const drain = async (runGeneration: number): Promise<void> => {
+  const drain = async (runGeneration: number, wakeHead: string | null): Promise<void> => {
     if (replayPending) {
       await replaySkipped(runGeneration)
       replayPending = false
     }
+    let knownHead = wakeHead
     do {
       wakePending = false
       pendingHead = null
       unknownHeadPending = false
+      const signal = abortController?.signal
+      if (!signal) return
+      // The distance decides replay vs snapshot before the first page: a head the wake did not carry is read first.
+      const head = knownHead ?? await source.head(signal)
+      if (!currentRun(runGeneration)) return
       let cursor = readCursor()
-      let hasMore = true
-      let replayed = 0
+      if (BigInt(head) - BigInt(cursor) > BigInt(RESNAPSHOT_AFTER_ROWS)) {
+        await resnapshot(signal, { reason: 'far-behind', cursor, head })
+        cursor = readCursor()
+      }
+      let hasMore = BigInt(head) > BigInt(cursor)
       let gapResnapshotted = false
       while (currentRun(runGeneration) && hasMore) {
-        const signal = abortController?.signal
-        if (!signal) return
         if (scheduling) await scheduling.beforeRequest(signal)
         if (!currentRun(runGeneration)) return
         // One snapshot per drain answers a gap; a gap right after it (snapshot revision behind the journal) is an error
@@ -253,7 +264,6 @@ export function createAccountRevisionRuntime(
           gapResnapshotted = true
           await resnapshot(signal, { reason: 'revision-gap', cursor })
           cursor = readCursor()
-          replayed = 0
           continue
         }
         if (scheduling) await scheduling.beforeApply(signal)
@@ -263,13 +273,8 @@ export function createAccountRevisionRuntime(
         if (hasMore && page.operations.length === 0) {
           throw new Error('account revision page claims more rows but is empty')
         }
-        replayed += page.operations.length
-        if (hasMore && replayed >= RESNAPSHOT_AFTER_ROWS && currentRun(runGeneration)) {
-          await resnapshot(signal, { reason: 'far-behind', cursor, replayedRows: replayed })
-          cursor = readCursor()
-          replayed = 0
-        }
       }
+      knownHead = unknownHeadPending ? null : pendingHead
     } while (currentRun(runGeneration) && lateWakeNeedsDrain())
     caughtUp = true
   }
@@ -281,15 +286,14 @@ export function createAccountRevisionRuntime(
     wakePending = true
     // @@@5649 Keep the highest pending head; only pull again when uncovered or unknown.
     // Unconditional catch-up cost two ~400 ms round trips for a single read receipt.
-    if (draining) {
+    if (draining || retryTimer !== null) {
       if (head === null) unknownHeadPending = true
       else pendingHead = pendingHead === null ? head : maxRevision(pendingHead, head)
       return
     }
     draining = true
-    clearRetryTimer()
     const runGeneration = generation
-    const running = drain(runGeneration)
+    const running = drain(runGeneration, head)
     drainPromise = running
     void running.then(
       () => {
@@ -337,6 +341,11 @@ export function createAccountRevisionRuntime(
       unsubscribeWake = null
     },
     wake: scheduleWake,
+    resume() {
+      clearRetryTimer()
+      retryAttempt = 0
+      scheduleWake()
+    },
     whenIdle() {
       return drainPromise
     },

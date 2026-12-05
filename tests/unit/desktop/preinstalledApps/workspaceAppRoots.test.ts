@@ -210,7 +210,7 @@ describe('a session\'s tab: one folder, two roots', () => {
       contextChanged!({ ...context, chat: { ...context.chat, id: 'home' }, workspace: { id: 'session:home', sessionId: 'home', taskHome: true, root: '/data/task-home' } })
       switchRoot('workspace')
       await until('its top read', () => crumbs()?.[0] === '/data/task-home' && !$('files-empty').hidden)
-      expect($('files-empty-detail').textContent).toContain('没选项目的任务都在这个文件夹工作')
+      expect($('files-empty-detail').textContent).toContain('没选文件夹的智能体都在这个文件夹工作')
     } finally {
       TREE[''] = top
     }

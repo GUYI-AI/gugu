@@ -6,6 +6,7 @@ import { ComposerCardView } from '../../../../apps/desktop/src/components/chat/C
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { MessageBubble } from '../../../../apps/desktop/src/components/chat/MessageBubble'
 import { serializeComposerCard, type AgentCard } from '../../../../packages/core/src/shared/ui/agentCardModels'
+import { withFileLinkLines } from '../../../../packages/core/src/shared/ui/fileLinkLines'
 import { createNode, createReactHarness, displayIdentity, message, renderWithAppProviders } from '../../../support/testHarness'
 import type { ChatContextValue } from '../../../../apps/desktop/src/store/chatContext'
 import { installIdentityDirectoryBridge, publishIdentityDirectory } from '../../../../apps/desktop/src/lib/identityDirectoryBridge'
@@ -50,6 +51,7 @@ const CARD: AgentCard = {
   v: 1, type: 'task', text: '用一句话介绍你自己', agentUserId: 'agent-1', agentName: 'Codex 1', agentType: 'codex',
   sessionId: 'session-1', projectId: 'project-1', deviceId: 'device-1', machineLabel: 'This computer',
 }
+const BRIEF = 'b1f6e0c2-5a3e-4a1d-9c0e-2f4b7c9d8e11'
 const bubble = (msg: ReturnType<typeof message>, compactMobile = false) => createNode(MessageBubble, {
   msg, compactMobile, onReaction: vi.fn(), memberReadSeqs: {}, onQuote: vi.fn(), onForward: vi.fn(), onDelete: vi.fn(),
   showReadReceipt: true, readReceiptRead: 0, readReceiptTotal: 1,
@@ -143,7 +145,7 @@ describe('Agent card in a chat (gugu-dev#181)', () => {
       id: 'card-1', is_mine: true, content_type: 'card', content: serializeComposerCard(CARD), created_at: '2026-10-22T15:26:00.000Z',
     })))
     const card = harness.container.querySelector('[data-testid="composer-card"]')!
-    expect(card.textContent).toContain('新建 Agent')
+    expect(card.textContent).toContain('新建智能体')
     expect(card.textContent).toMatch(/\d{1,2}:\d{2}/)
     expect(card.textContent).toContain('Codex 1')
     expect(card.querySelector('[data-agent-harness]'), 'the card head is the agent engine mark').not.toBeNull()
@@ -195,9 +197,9 @@ describe('Agent card in a chat (gugu-dev#181)', () => {
     }), true))
     await act(async () => { harness.container.querySelector<HTMLButtonElement>('.gg-chat-reply-jump')!.click() })
     const quote = document.querySelector('.gg-chat-reply-preview > [title="跳到被引用的消息"]')!
-    expect(quote.textContent).toContain('新建 Agent')
+    expect(quote.textContent).toContain('新建智能体')
     expect(quote.textContent).toContain('用一句话介绍你自己')
-    expect(quote.textContent).not.toContain('新建 Agent：')
+    expect(quote.textContent).not.toContain('新建智能体：')
   })
 })
 
@@ -270,13 +272,12 @@ describe('Agent card resource access', () => {
   })
 
   it('names the other owner and says it cannot be viewed, without opening a task', async () => {
-    await renderCard(false, { ...CARD, files: [
-      { itemId: 'brief', name: 'brief.pdf', mimeType: 'application/pdf', sizeBytes: 12 },
-      { itemId: 'notes', name: 'notes.txt', mimeType: 'text/plain', sizeBytes: 4 },
-    ] })
+    await renderCard(false, { ...CARD, text: withFileLinkLines(CARD.text, [
+      { itemId: BRIEF, name: 'brief.pdf' }, { itemId: '83f78a54-dd2e-464e-a3f2-63830653f64c', name: 'notes.txt' },
+    ]) })
     const card = harness.container.querySelector<HTMLElement>('[data-testid="composer-card"]')!
     expect(card.tagName).toBe('DIV')
-    expect(card.textContent).toContain('无法查看 Colleague 的 Agent')
+    expect(card.textContent).toContain('无法查看 Colleague 的智能体')
     expect(card.textContent).toContain('brief.pdf')
     expect(card.textContent).toContain('notes.txt')
     expect(card.querySelector('a')).toBeNull()
@@ -295,7 +296,7 @@ describe('Agent card resource access', () => {
     }))
     const card = harness.container.querySelector<HTMLElement>('[data-testid="composer-card"]')!
     expect(card.tagName).toBe(openable ? 'BUTTON' : 'DIV')
-    if (!openable) expect(card.textContent).toContain('无法查看 Original owner 的 Agent')
+    if (!openable) expect(card.textContent).toContain('无法查看 Original owner 的智能体')
   })
 
   // #446:手机上任务那枚页签 = 开在卡上的话题,点卡就切过去;谁的卡都一样,❌ 去开会话页。
@@ -315,17 +316,20 @@ describe('Agent card resource access', () => {
   // A task's attachments are files in its agent's DM folder: the phone opens them by id, as it opens any chat file.
   it('opens a task attachment with the chat file opener, by its id, without opening the topic', async () => {
     const onOpenTopic = vi.fn(), onOpenFile = vi.fn()
-    const files = [{ itemId: 'brief', name: 'brief.csv', mimeType: 'text/csv', sizeBytes: 12 }]
+    const files = [{ itemId: BRIEF, name: 'brief.csv' }]
     await renderWithAppProviders(harness, createNode(MessageBubble, {
-      msg: message({ id: 'card-1', is_mine: true, content_type: 'card', content: serializeComposerCard({ ...CARD, files }) }),
+      msg: message({ id: 'card-1', is_mine: true, content_type: 'card', content: serializeComposerCard({ ...CARD, text: withFileLinkLines(CARD.text, files) }) }),
       onReaction: vi.fn(), memberReadSeqs: {}, onQuote: vi.fn(), onForward: vi.fn(), onDelete: vi.fn(), compactMobile: true, onOpenTopic, onOpenFile,
     }))
     const card = harness.container.querySelector<HTMLElement>('[data-testid="composer-card"]')!
     expect(card.tagName).toBe('DIV') // a card holding links is not a <button> around them
     const file = card.querySelector<HTMLElement>('[data-testid="agent-card-file"]')!
+    // One line: the file card's type mark, then the name (cut at the end on screen), whole on hover.
     expect(file.textContent).toBe('brief.csv')
+    expect(file.title).toBe('brief.csv')
+    expect(file.querySelector('svg[data-file-icon]')?.getAttribute('width')).toBe('14')
     await act(async () => { file.click() })
-    expect(onOpenFile).toHaveBeenCalledWith({ kind: 'file', fileName: 'brief.csv', mimeType: 'text/csv', sizeBytes: 12, source: { kind: 'item', itemId: 'brief' } })
+    expect(onOpenFile).toHaveBeenCalledWith({ kind: 'file', fileName: 'brief.csv', mimeType: 'text/csv', sizeBytes: 0, source: { kind: 'item', itemId: BRIEF } })
     expect(onOpenTopic).not.toHaveBeenCalled()
     await act(async () => { card.click() })
     expect(onOpenTopic).toHaveBeenCalledWith('card-1')

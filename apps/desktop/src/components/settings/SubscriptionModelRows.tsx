@@ -1,18 +1,17 @@
-import type { HarnessConnection } from '@gugu/session-core/workspace-server/agent-config';
+import type { AuthStatusModelState, HarnessConnection } from '@gugu/session-core/workspace-server/agent-config';
 import type { AgentPayload } from '@shared/core/agents/agent-payload';
 import { Trash2 } from '@/lib/icons';
 import { SettingsNote, SettingsRow } from './SettingsPrimitives';
 import { Unknown } from '@/components/ui/Unknown';
 import { Button } from '@renderer/lib/ui/button';
-import { AppIcon } from '@renderer/lib/components/app-icon';
 import type { ReactNode } from 'react';
 import { CodingPlanGroup } from './CodingPlanGroup';
-import { subscriptionPlans } from '@gugu/session-core/models/provider-presets';
+import { AccountMark } from './AccountMark';
+import { signInAccount } from './sign-in-accounts';
 import { InlineConnectionName } from './InlineConnectionName';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 import { useConnectionDetails } from '@renderer/features/settings/subscriptions/listed-connections';
 import { useAgentAuthStatus } from '@renderer/lib/stores/use-agent-auth-status';
-import { errorText } from '@renderer/features/settings/subscriptions/subscription-queries';
 import { refreshFailure } from '@/lib/replica';
 import { SubscriptionModelQuota } from './SubscriptionModelQuota';
 
@@ -22,7 +21,7 @@ export function SubscriptionModelRows({ agent, connections, onRetry, error, noti
 }) {
   const { translate } = useSessionMessages();
   if (connections?.length === 0 && !error) return null;
-  return <CodingPlanGroup id={agent.id === 'codex' ? 'chatgpt-subscription' : `${agent.id}-subscription`} name={subscriptionPlans[agent.id]?.vendor ?? agent.name} icon={<AppIcon id={agent.id} size={20} />}>
+  return <CodingPlanGroup id={agent.id === 'codex' ? 'chatgpt-subscription' : `${agent.id}-subscription`} name={signInAccount(agent.id).product} icon={<AccountMark agent={agent.id} />}>
     {notice}
     {error && <SettingsRow description={<SettingsNote tone="danger" role="alert">{error}</SettingsNote>} control={<Button size="sm" variant="outline" onClick={onRetry}>{translate('common.retry')}</Button>} />}
     {!error && !connections && <SettingsRow control={<Unknown className="h-4 w-32" />} />}
@@ -36,7 +35,7 @@ function SubscriptionModelRow({ agent, machine, connection, busy, onSignIn, onRe
   const reading = useConnectionDetails(machine, agent.id, connection.id);
   const details = reading.state === 'value' ? reading.value : undefined;
   const { auth } = useAgentAuthStatus(agent.id, undefined, { machine, probe: false });
-  const status = connection.current && auth?.status.kind === 'unauthenticated' && auth.status.reason === 'expired' ? auth.status : details?.status;
+  const status = expiredCurrentAccount(connection.current, auth?.status) ?? details?.status;
   const signedIn = status?.kind === 'authenticated' ? status : undefined;
   const plan = details?.plan;
   const native = connection.kind === 'native';
@@ -46,7 +45,7 @@ function SubscriptionModelRow({ agent, machine, connection, busy, onSignIn, onRe
     : native && signedIn ? 'signedIn' : undefined;
   const state = statusLabel && <span className={expired ? 'gg-model-expired' : 'text-xs text-foreground-muted'}>
     {translate(`subscriptions.connections.${statusLabel}`)}</span>;
-  const signIn = signedIn?.credentialKind !== 'api-key' &&
+  const signIn = (status?.kind === 'unauthenticated' || (native && signedIn && signedIn.credentialKind !== 'api-key')) &&
     <Button size="sm" variant="outline" disabled={busy} data-testid={`model-sign-in-${connection.id}`} onClick={() => onSignIn(connection.id)}>
       {translate('subscriptions.connections.signInAgain')}</Button>;
   return <SubscriptionModelQuota machine={machine} provider={provider} connectionId={connection.id}
@@ -58,10 +57,10 @@ function SubscriptionModelRow({ agent, machine, connection, busy, onSignIn, onRe
         : quota ? state : undefined}
       control={<div className="gg-model-subscription-controls">
         <div className="gg-model-subscription-usage">
-          {quota || <div className="gg-model-subscription-usage-state">{state}{signIn}</div>}
+          {quota || <div className="gg-model-subscription-usage-state">{state}</div>}
         </div>
         <div className="gg-model-subscription-actions">
-          {quota && signIn}
+          {signIn}
           <div className="gg-model-subscription-state">
             <div className="gg-model-subscription-status">
               {(multiple || native || provider === 'antigravity') && (connection.current
@@ -82,27 +81,6 @@ function SubscriptionModelRow({ agent, machine, connection, busy, onSignIn, onRe
   }
 }
 
-export function SubscriptionAccountField({ agent, machine, connectionId, creating, failure, onLogin, onSave, onCancel }: {
-  agent: AgentPayload; machine: string | null; connectionId?: string; creating: boolean; failure: string | null;
-  onLogin: () => void; onSave: () => void; onCancel: () => void;
-}) {
-  const { translate } = useSessionMessages();
-  const details = useConnectionDetails(machine, agent.id, connectionId);
-  const pending = Boolean(connectionId) && details.state === 'unknown';
-  const failed = connectionId && refreshFailure(details);
-  const account = details.state === 'value' && details.value.status.kind === 'authenticated' ? details.value.status : undefined;
-  return <div className="subscription-connection-form">
-    <label>{translate('customModels.account')}<span className="flex items-center gap-2">
-      <input className="h-9 min-w-0 flex-1 rounded-md border bg-muted px-3 text-sm" readOnly aria-label={translate('customModels.account')}
-        value={account ? account.account || translate('subscriptions.connections.account') : translate('customModels.notSignedIn')} />
-      <Button type="button" variant="outline" size="sm" disabled={creating || pending} onClick={onLogin}>{translate('subscriptions.connections.signIn')}</Button>
-    </span></label>
-    {failure && <SettingsNote tone="danger" role="alert">{failure}</SettingsNote>}
-    {failed && <SettingsNote tone="danger" role="alert">{errorText(failed)}</SettingsNote>}
-    {pending && <Unknown className="h-3 w-32" />}
-    <div className="flex justify-end gap-2 pt-2">
-      <Button type="button" variant="outline" disabled={creating} onClick={onCancel}>{translate('common.cancel')}</Button>
-      <Button type="button" data-testid="subscription-model-save" disabled={!account || creating} onClick={onSave}>{translate('common.save')}</Button>
-    </div>
-  </div>;
+function expiredCurrentAccount(current: boolean | undefined, status: AuthStatusModelState['status'] | undefined) {
+  return current && status?.kind === 'unauthenticated' && status.reason === 'expired' ? status : undefined;
 }

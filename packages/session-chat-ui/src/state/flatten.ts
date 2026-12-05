@@ -1,7 +1,7 @@
 import { decorateConversationDensity } from './conversation-density';
 import { conversationOutput } from './conversation-process';
 import { sentMessagesOf } from './sent-replies';
-import { activityArtifacts } from './activity-artifacts';
+import { turnOutputs } from './turn-outputs';
 import { planConversationSegments } from './conversation-segments';
 import { isSubagentChild, planEmitOps, prepareTierTurns, toolRunRow, type EmitOp } from './flatten-tier-parts';
 import { continuedActivityHeader, foldActivityUnits, hasUnconfirmedSend, incomingActivity, outgoingActivity, pendingActivity,
@@ -20,16 +20,15 @@ import type { FoldGate, ItemSegmenter, Margin, RenderUnit, SegmentCtx } from '@s
 import { hasConversationActions } from '@session-chat/components/rows/message/conversation-body';
 import { stampGroupRoles } from '@session-chat/core/units';
 import { localDayKey } from '@session-chat/lib/day-boundary';
-import type { ChatItem, ChatMessage, FileChangeSummaryItem, SyntheticItem, TranscriptItem, TranscriptTurn } from '@session-chat/model';
-import { fileChangeSummary, isListedInSummary, successfulFileDiff } from '@session-chat/state/file-change-summary';
-import { collectOpenedOutputs, openedFilePath, openedOutputKey, outputsOfRun } from '@session-chat/state/opened-outputs';
+import type { ChatItem, ChatMessage, SyntheticItem, TranscriptItem, TranscriptTurn } from '@session-chat/model';
+import { fileChangeSummary, successfulFileDiff } from '@session-chat/state/file-change-summary';
+import { collectOpenedOutputs, outputsOfRun } from '@session-chat/state/opened-outputs';
 import { completedTurnResult, itemIsUser, pendingTurnHeader, placeholderTurnHeader, planTurnFoldRuns, turnFoldView, turnProcessExpanded, type TurnFoldPlan } from '@session-chat/state/turn-fold';
 import { isEmptyAgentTurn } from './turn-visibility';
 import { processHookNotice } from '@session-chat/lib/hook-notice';
 
 export { lastConversationMessage } from './conversation-density';
 export { planTurnFold, turnProcessId } from '@session-chat/state/turn-fold';
-export type { TurnFoldPlan, TurnFoldSegment } from '@session-chat/state/turn-fold';
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
@@ -166,12 +165,13 @@ export function flattenTier(
    * ❌ 气泡先画、步骤挂在气泡底下。这一轮每条输出(message_send 发出去的也是)各自一个气泡,同一个名字下面排着。
    */
   const emitConversationReply = (reply: ChatMessage, sent: readonly ChatMessage[], steps: () => void, bodyActivity = activityEvent,
-    folded?: { output: ChatMessage; activity: AgentActivityEvent | undefined }): RenderUnit | undefined => {
+    folded?: { output: ChatMessage; activity: AgentActivityEvent | undefined }, beforeBody?: () => void): RenderUnit | undefined => {
     const processActivity = activityEvent;
     const head = `${reply.conversationProcess?.id ?? reply.id}:head`;
     // 头不带正文:话只在气泡里画一次(找、复制、计数都只见一份)。
     processItem({ ...reply, id: head, text: '', attachments: undefined, conversationPart: 'head' });
     steps();
+    beforeBody?.();
     // 时间、复制那一行只给收了口那一轮的最后一句(设计稿 0 号「轮次结束且有正文才出 tail」);中途的气泡不带(owner 10-28)。
     const tail = !reply.conversationProcess?.live;
     activityEvent = bodyActivity;
@@ -290,7 +290,22 @@ export function flattenTier(
       replyRow = undefined;
       hasArtifacts = false;
     };
-    const artifactItems = new Set<string>(), turnOutputs = outputsOfRun(opened, turnIndex, absorbed);
+    const artifactItems = new Set<string>(), turnOutputsOpened = outputsOfRun(opened, turnIndex, absorbed);
+    const runEnd = (() => {
+      let end = turnIndex + 1;
+      while (end < turns.length && absorbed[end]) end++;
+      return end;
+    })();
+    const run = turns.slice(turnIndex, runEnd);
+    const allChanges = ctx.active ? null : fileChangeSummary(run, turn.id);
+    let emittedTurnOutputs = false;
+    const emitTurnOutputs = () => {
+      if (emittedTurnOutputs) return;
+      emittedTurnOutputs = true;
+      const outputs = turnOutputs(run.flatMap(part => part.items as readonly ChatItem[]),
+        turnOutputsOpened, allChanges, turn.id, turn.id, ctx.active, turn.outcome?.kind === 'cancelled');
+      if (outputs) processItem(outputs);
+    };
     if (ctx.agentConversation) emitConversation();
     else if (fold) emitFolded(fold);
     else emitUnfolded();
@@ -329,12 +344,20 @@ export function flattenTier(
         sentActivity = output.reply && activityEvent?.direction === 'sent' ? activityEvent : undefined;
         if (activityEvent && live && block === blocks.at(-1)) activityEvent.live = true;
         const replyActivity = activityEvent;
-        // Failure and permission rows must remain discoverable without opening a historical A2A fold.
-        if (mustStayVisible(block)) activityEvent = undefined;
+        if (keepsProcessOutsideFold(block, replyActivity)) activityEvent = undefined;
         // The line stays outside the fold but its send folds into it: under that line the agent's own last words are
         // the bubble, ❌ a line with nothing under it (owner 2026-11-13, #2593). The send stays in the A2A row.
         const standIn = output.said && replyActivity && !activityEvent ? output.said : undefined;
         return { replyActivity, standIn };
+      }
+
+      // Failure and permission rows must remain discoverable without opening a historical A2A fold. A send folds its
+      // process once the run has moved past it; while the turn still ends on it, the process is what the viewer
+      // watches — whoever the send names, and while the send is still in flight — so only the send goes into the
+      // activity row. A segment that is nothing but the send has no process to keep.
+      function keepsProcessOutsideFold(block: ConversationSegment, event: AgentActivityEvent | undefined) {
+        return mustStayVisible(block) || (live && block === blocks.at(-1) && event !== undefined && event.direction !== 'received'
+          && (event.toViewer === true || block.items.some(item => item.kind !== 'mcp-tool-call')));
       }
 
       function mustStayVisible(block: ConversationSegment) {
@@ -349,13 +372,24 @@ export function flattenTier(
         if (standIn) ops = planRows(outsideProcess(output.rest.filter(item => item.id !== standIn.id)));
         const silentCopyText = output.silent && block === blocks.at(-1) && completionResult !== null ? completionResult : undefined;
         if (silentCopyText !== undefined) inlineCompletion = true;
-        const artifacts = activityEvent && !ctx.active ? activityArtifacts(block.items, turnOutputs, turn.id, block.id) : [];
+        const owner = output.reply ? `${block.id}:head` : block.id;
+        const summary = activityEvent && !ctx.active ? fileChangeSummary([{ items: block.items }], turn.id) : null;
+        const outputs = turnOutputs(block.items, turnOutputsOpened, summary ?? allChanges, turn.id, block.id, live, turn.outcome?.kind === 'cancelled');
+        // A reply to the viewer is folded because its text is in the group. Its outputs stay on the session page: right
+        // under the folded line, and where every reply has them once it is open — under the process line, above the bubble.
+        const emitOutputs = () => {
+          if (!outputs) return;
+          const start = out.length;
+          processItem(outputs, undefined, owner);
+          if (activityEvent?.toViewer) for (const unit of out.slice(start)) unit.activityPinned = true;
+        };
         const emitArtifacts = () => {
           if (activityEvent && !ctx.active) for (const item of block.items) artifactItems.add(item.id);
-          hasArtifacts = artifacts.length > 0;
-          for (const artifact of artifacts) processItem(artifact, undefined, output.reply ? `${block.id}:head` : block.id);
+          if (summary) processItem({ ...summary, id: `${block.id}:file-changes` }, undefined, owner);
+          hasArtifacts = summary !== null;
         };
         if (!output.reply && activityEvent && !ops.length) {
+          emitOutputs();
           emitArtifacts();
           activityEvent = undefined;
           inlineCompletion = true;
@@ -405,17 +439,19 @@ export function flattenTier(
             const reply = { ...(standIn ?? output.reply), conversationProcess: process,
               ...(block.fullReply ? { conversationFull: true } : {}) };
             replyRow = standIn
-              ? emitConversationReply(reply, [], steps, undefined, { output: output.reply, activity: replyActivity })
-              : emitConversationReply(reply, [], steps, replyActivity);
+              ? emitConversationReply(reply, [], steps, undefined, { output: output.reply, activity: replyActivity }, emitOutputs)
+              : emitConversationReply(reply, [], steps, replyActivity, undefined, emitOutputs);
           } else if (!output.stopReason && ops.length > 0 && ops.every(op => op.kind === 'row' && op.item.kind === 'compaction')) {
             // A turn that only compacts is that one step, ❌ a header over it (owner 2026-11-30, option A).
             emitOps(ops, turn.id);
+            emitOutputs();
           } else {
             processItem({ kind: 'turn-process', ...process, turnId: turn.id,
               ...(output.silent ? { silent: true } : {}),
               ...(silentCopyText !== undefined ? { silentCopyText } : {}),
               ...(ops.length ? { withBody: true } : { placeholder: true }) });
             steps();
+            emitOutputs();
             if (output.stopReason) processItem(output.stopReason);
           }
         }
@@ -425,7 +461,7 @@ export function flattenTier(
     function emitFolded(fold: TurnFoldPlan) {
       const view = turnFoldView(turn, fold, foldRuns.get(turnIndex), ctx.active, false);
       for (const item of view.leading) processItem(item);
-      for (const segment of view.segments) {
+      for (const [index, segment] of view.segments.entries()) {
         // 先按语义折一遍,再看**剩几行**(owner 2026-09-06 截图:「过程 · 2 步」底下只有一句
         // 「2 个子智能体跑完了」—— 折叠套折叠;「过程 · 1 步」—— 一步也套了头)。
         const header = segment.header;
@@ -464,6 +500,7 @@ export function flattenTier(
           // 自相矛盾:最后一句话之前的平铺、之后的(尾巴,头外面)折着,agent 一开口,折好的那几行就摊开。
           if (expanded) emitOps(ops, turn.id, [{ id: toggle, stored: !header.live }]);
         }
+        if (index === view.segments.length - 1) emitTurnOutputs();
         emitOps(planRows(outsideProcess(segment.tail)), turn.id);
       }
     }
@@ -472,47 +509,33 @@ export function flattenTier(
       // 跑着、还没有可折的过程:头占位,插在人那句话之后(判断与手机会话页同一份,见 `pendingTurnHeader`)。
       // 不折叠的视图(单栏)只在一轮还什么都没有时画:那时它是这一轮唯一的动静,第一行内容一到就让位。
       const pending = pendingTurnHeader(turns[turnIndex] as TranscriptTurn, ctx.active, ctx.foldTurnProcess === true);
+      const emitBody = (body: readonly ChatItem[]) => {
+        const reply = body.findLastIndex(item => item.kind === 'message' && item.role === 'assistant');
+        emitOps(planRows(outsideProcess(reply < 0 ? body : body.slice(0, reply))), turn.id);
+        emitTurnOutputs();
+        if (reply >= 0) emitOps(planRows(outsideProcess(body.slice(reply))), turn.id);
+      };
       if (pending) {
         emitOps(planRows(outsideProcess(items.slice(0, pending.at))), turn.id);
         processItem({ kind: 'turn-process', ...pending.header, turnId: turn.id, ...(ctx.pendingStarting?.() ? { starting: ctx.pendingStarting() } : {}),
           ...(pending.at < items.length ? { withBody: true } : {}) });
-        emitOps(planRows(outsideProcess(items.slice(pending.at))), turn.id);
+        emitBody(items.slice(pending.at));
       } else if (!ctx.active && turn.id === latestTurnId && isEmptyAgentTurn(turn)) {
         for (const item of items.filter(itemIsUser)) processItem(item);
         processItem({ kind: 'turn-process', id: `${turn.id}:process`, turnId: turn.id,
           startedAt: turn.startedAt, endedAt: turn.endedAt, empty: true });
       } else {
-        emitOps(planRows(outsideProcess(items)), turn.id);
+        emitBody(items);
       }
     }
 
     function emitArtifactsAndCompletion() {
-      let summary: FileChangeSummaryItem | null = null;
-      if (!ctx.active) {
-        let runEnd = turnIndex + 1;
-        while (runEnd < turns.length && absorbed[runEnd]) runEnd++;
-        const source = turns.slice(turnIndex, runEnd);
-        summary = fileChangeSummary(artifactItems.size ? source.map(turn => ({ items: (turn.items as readonly ChatItem[]).filter(item => !artifactItems.has(item.id)) })) : source, turn.id);
-        if (summary) processItem(summary, undefined, resultOwner);
-      }
-
-      // 这一轮交出来的东西(含被它并进来的后续轮):最后那条回复下面,一份一张卡;已在「已编辑」卡里的不再画一遍。
-      const outputs = turnOutputs.filter(({ output, item }) => {
-        const path = openedFilePath(output);
-        return !artifactItems.has(item.id) && (!path || !isListedInSummary(summary, path));
-      });
-      outputs.forEach(({ output }, index) => {
-        processItem({
-          kind: 'opened-output',
-          id: `${turn.id}:output:${openedOutputKey(output)}`,
-          turnId: turn.id,
-          output,
-          index,
-          count: outputs.length,
-        }, undefined, resultOwner);
-      });
-
-      hasArtifacts ||= summary !== null || outputs.length > 0;
+      if (!ctx.agentConversation) emitTurnOutputs();
+      const summary = artifactItems.size
+        ? fileChangeSummary(run.map(part => ({ items: (part.items as readonly ChatItem[]).filter(item => !artifactItems.has(item.id)) })), turn.id)
+        : allChanges;
+      if (summary) processItem(summary, undefined, resultOwner);
+      hasArtifacts ||= summary !== null;
       closeReply();
 
       if (completionResult !== null && !inlineCompletion) {

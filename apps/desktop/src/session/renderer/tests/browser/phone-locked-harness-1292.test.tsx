@@ -131,11 +131,12 @@ it.each([false, true])(
       'button[aria-label="发送消息"]'
     )!
     expect(send).not.toBeNull()
+    // #4487 puts the voice input microphone before the send action; nothing else joins the end cluster.
     expect(
-      harness.container.querySelectorAll(
+      [...harness.container.querySelectorAll(
         '[data-slot="composer-actions-end"] > button:not([data-composer-locked-agent])'
-      )
-    ).toHaveLength(1)
+      )].map((button) => button.hasAttribute('data-voice-microphone'))
+    ).toEqual([true, false])
     expect(locked.hasAttribute('data-composer-locked-agent')).toBe(true)
     expect(
       locked.getBoundingClientRect().bottom <= send.getBoundingClientRect().top ||
@@ -183,15 +184,16 @@ it.each([false, true])(
     const attach = harness.container.querySelector('[data-slot="composer-actions-start"] > button')!
     expect(getComputedStyle(bar).gridTemplateColumns.split(' ')).toHaveLength(3)
     expect(harness.container.querySelector('[data-composer-locked-agent]')).toBeNull()
-    expect(
-      harness.container.querySelectorAll('[data-slot="composer-actions-end"] > button')
-    ).toHaveLength(1)
+    // #4487 puts the voice input microphone before the send action; nothing else joins the end cluster.
+    const end = [...harness.container.querySelectorAll('[data-slot="composer-actions-end"] > button')]
+    expect(end.map((button) => button.hasAttribute('data-voice-microphone'))).toEqual([true, false])
     expect(attach.getBoundingClientRect().right).toBeLessThanOrEqual(
       editor.getBoundingClientRect().left
     )
     expect(editor.getBoundingClientRect().right).toBeLessThanOrEqual(
-      send.getBoundingClientRect().left
+      end[0]!.getBoundingClientRect().left
     )
+    expect(end[0]!.getBoundingClientRect().left).toBeLessThan(send.getBoundingClientRect().left)
     await page.screenshot({
       path: `${out}/${group ? 'phone-group-control' : 'phone-dm-control'}.png`
     })

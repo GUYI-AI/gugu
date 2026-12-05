@@ -1,0 +1,188 @@
+import { useState, useSyncExternalStore } from 'react'
+import { useTranslation } from 'react-i18next'
+import type { GroupAgentItem } from '@gugu/core/shared/types/chat'
+import { cn } from '@/lib/cn'
+import { Folder, Monitor, MoreHorizontal, Plus } from '@/lib/icons'
+import { countGroupFolderAgents, folderName, folderPath, groupFolderMachines, groupFolders } from '@/lib/groups/groupFolderView'
+import { mountFolder, unmountFolder, type GroupMount } from '@/lib/groups/groupMounts'
+import { useReplica, valueOf, type Reading } from '@/lib/replica'
+import { useContactList } from '@/store/contactsContext'
+import { useDevicesStore } from '@/store/devicesContext'
+import { useThisDeviceId } from '@/store/thisDevice'
+import { rpc } from '@renderer/lib/ipc'
+import { homeDirectory } from '@renderer/lib/machine-paths'
+import { findRemoteHostsBridge, pickableWorkDevices, readRemoteHostDevices, subscribeRemoteHostDevices } from '@shared/remote-hosts'
+import { Button } from '../ui/Button'
+import { IconButton } from '../ui/IconButton'
+import { DropdownMenu, MenuItem, MenuSeparator } from '../ui/Menu'
+import { Unknown } from '../ui/Unknown'
+
+export function GroupFoldersPage({ chatId, mounts, agents, ownerId, readOnly, onError }: {
+  chatId: string
+  mounts: Reading<GroupMount[]>
+  agents: readonly Pick<GroupAgentItem, 'id'>[]
+  ownerId: string | null
+  readOnly: boolean
+  onError: (error: string | null) => void
+}) {
+  const { t, i18n } = useTranslation('messaging')
+  const localId = useThisDeviceId()
+  const { devices } = useDevicesStore()
+  const contacts = useContactList()
+  const home = valueOf(useReplica(homeDirectory, readOnly ? null : []))
+  const [busy, setBusy] = useState(false)
+  const machines = groupFolderMachines(devices, localId)
+  const groups = groupFolders(valueOf(mounts) ?? [], machines, i18n.language, t('group.folders.local'))
+  const countAgents = countGroupFolderAgents(contacts, agents, ownerId, machines)
+  const empty = mounts.state === 'value' && groups.length === 0
+
+  async function updateMount(change: () => Promise<void>) {
+    setBusy(true)
+    onError(null)
+    try {
+      await change()
+    } catch (error) {
+      onError(error instanceof Error ? error.message : String(error))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  function add(deviceId: string) {
+    void updateMount(async () => {
+      const path = deviceId === localId
+        ? await rpc.app.openSelectDirectoryDialog({ title: t('group.folders.add'), message: t('group.folders.pickMessage') })
+        : await findRemoteHostsBridge()?.pickFolder(deviceId, '~')
+      if (path) await mountFolder({ deviceId, chatId, path })
+    })
+  }
+
+  const addMenu = (centered: boolean) => readOnly ? null : <AddFolderMenu localId={localId} busy={busy} centered={centered} onPick={add} />
+
+  return (
+    <div data-testid="group-folders">
+      <div className="flex min-h-8 items-center justify-between gap-2">
+        <h2 className="text-[length:var(--font-caption)] font-medium text-[var(--muted-fg)]">{t('group.folders.mine')}</h2>
+        {!empty && addMenu(false)}
+      </div>
+      {mounts.state === 'unknown' && <Unknown className="mt-3 w-[12ch]" />}
+      {empty && (
+        // Spaced by the column's gap and the glyph's and button's own margins: a margin on a <p> here is zeroed by the
+        // chat transcript's unlayered element reset once that loads.
+        <div className="flex flex-col items-center gap-1 px-3 py-9 text-center" data-testid="group-folders-empty">
+          <Folder size={28} aria-hidden className="mb-2 text-[var(--faint-fg)]" />
+          <p className="text-[length:var(--font-body)] font-medium">{t('group.folders.empty')}</p>
+          <p className="text-[length:var(--font-caption)] leading-[var(--lh-caption)] text-[var(--muted-fg)]">{t('group.folders.emptyHint')}</p>
+          {addMenu(true)}
+        </div>
+      )}
+      {groups.map(group => (
+        <section key={group.key} className="mt-1" data-testid="group-folder-machine">
+          <div className="flex min-h-9 items-center gap-2">
+            <Monitor size={16} aria-hidden className="shrink-0 text-[var(--muted-fg)]" />
+            <h3 className="min-w-0 truncate text-[length:var(--font-body)] font-medium" title={group.label}>{group.label}</h3>
+            {group.online
+              ? <span role="img" aria-label={t('group.folders.online')} className="size-1.5 shrink-0 rounded-full bg-[var(--green)]" />
+              : <span className="shrink-0 text-[length:var(--font-caption)] text-[var(--muted-fg)]">{t('group.folders.offline')}</span>}
+            <span className="ms-auto shrink-0 text-[length:var(--font-caption)] text-[var(--muted-fg)]">{t('group.folders.folderCount', { count: group.folders.length })}</span>
+          </div>
+          {!group.online && <p className="mb-1 ps-6 text-[length:var(--font-caption)] text-[var(--muted-fg)]">{t('group.folders.offlineHint', { device: group.label })}</p>}
+          {group.folders.map(mount => {
+            const count = countAgents(group.key, mount.path)
+            return (
+              <FolderRow key={JSON.stringify([mount.deviceId, mount.path])} mount={mount}
+                path={group.local ? folderPath(mount.path, home) : mount.path}
+                agentCount={count ? t('group.folders.agentCount', { count }) : t('group.folders.noAgents')}
+                offline={!group.online} busy={busy}
+                onRemove={readOnly ? undefined : () => void updateMount(
+                  () => unmountFolder({ deviceId: mount.deviceId, chatId, path: mount.path }),
+                )}
+              />
+            )
+          })}
+        </section>
+      ))}
+    </div>
+  )
+}
+
+function FolderRow({ mount, path, agentCount, offline, busy, onRemove }: {
+  mount: GroupMount
+  path: string
+  agentCount: string
+  offline: boolean
+  busy: boolean
+  onRemove?: () => void
+}) {
+  // The text makes room for ⋯ while the row is hovered or focused, and while its menu is open (the pointer is then in
+  // the menu, off the row). The open state is the row's own: a `:has()` off the styled element widens invalidation.
+  const [menuOpen, setMenuOpen] = useState(false)
+  return (
+    <div data-testid="group-folder-row" data-menu-open={menuOpen || undefined} className="group/folder relative -me-2 flex min-h-11 items-center rounded-[var(--radius-control)] ps-6 pe-2 hover:bg-[var(--hover)]">
+      <div className={cn('flex min-w-0 flex-1 items-center gap-2', offline && 'opacity-60',
+        onRemove && 'group-hover/folder:pe-9 group-focus-within/folder:pe-9 group-data-[menu-open]/folder:pe-9')}>
+        <Folder size={16} aria-hidden className="shrink-0 text-[var(--muted-fg)]" />
+        <div className="flex min-w-0 flex-1 flex-col">
+          <span className="truncate text-[length:var(--font-body)] leading-5" title={folderName(mount.path)}>{folderName(mount.path)}</span>
+          <span className="truncate text-[length:var(--font-caption)] leading-4 text-[var(--muted-fg)]" title={mount.path}>{path}</span>
+        </div>
+        <span className="shrink-0 text-[length:var(--font-caption)] text-[var(--muted-fg)]">{agentCount}</span>
+      </div>
+      {onRemove && <RemoveFolderMenu name={folderName(mount.path)} busy={busy} onRemove={onRemove} onOpenChange={setMenuOpen} />}
+    </div>
+  )
+}
+
+function AddFolderMenu({ localId, busy, centered, onPick }: {
+  localId: string | null
+  busy: boolean
+  centered: boolean
+  onPick: (deviceId: string) => void
+}) {
+  const { t } = useTranslation('messaging')
+  const devices = useSyncExternalStore(subscribeRemoteHostDevices, readRemoteHostDevices)
+  const choices = pickableWorkDevices(devices, localId)
+  const addMachine = findRemoteHostsBridge()?.openAddMachine
+  return (
+    <DropdownMenu.Root>
+      <DropdownMenu.Trigger data-testid="group-folder-add" disabled={busy}
+        render={<Button variant="ghost" size="sm" className={centered
+          ? 'mt-3 bg-[var(--muted)] text-[var(--fg)]'
+          : 'min-h-7 gap-1 px-2 text-[length:var(--font-caption)] leading-[var(--lh-caption)] text-[var(--muted-fg)] max-[719px]:min-h-7'}>
+          <Plus size={14} aria-hidden />{t('group.folders.add')}
+        </Button>} />
+      <DropdownMenu.Content align={centered ? 'center' : 'end'} className="w-64 max-w-[calc(100vw-2rem)]">
+        <div className="px-3 pt-2 pb-1 text-[length:var(--font-caption)] text-[var(--muted-fg)]">{t('group.folders.addOn')}</div>
+        <MenuItem data-testid="group-folder-device" disabled={!localId} icon={<Monitor size={14} />}
+          shortcut={t('group.folders.thisComputer')} onClick={() => { if (localId) onPick(localId) }}>
+          {t('group.folders.local')}
+        </MenuItem>
+        {choices.map(device => (
+          <MenuItem key={device.id} data-testid="group-folder-device" disabled={!device.isOnline}
+            icon={<Monitor size={14} />} shortcut={device.isOnline ? t('group.folders.online') : t('group.folders.offline')}
+            onClick={() => onPick(device.id)}>
+            {device.label}
+          </MenuItem>
+        ))}
+        {addMachine && <>
+          <MenuSeparator />
+          <MenuItem icon={<Plus size={14} />} onClick={addMachine}>{t('group.folders.addDevice')}</MenuItem>
+        </>}
+      </DropdownMenu.Content>
+    </DropdownMenu.Root>
+  )
+}
+
+function RemoveFolderMenu({ name, busy, onRemove, onOpenChange }: { name: string; busy: boolean; onRemove: () => void; onOpenChange: (open: boolean) => void }) {
+  const { t } = useTranslation('messaging')
+  return (
+    <DropdownMenu.Root onOpenChange={open => onOpenChange(open)}>
+      <DropdownMenu.Trigger data-testid="group-folder-more"
+        render={<IconButton size="sm" aria-label={t('group.folders.more', { name })} disabled={busy}
+          className="pointer-events-none absolute end-1 top-1/2 -translate-y-1/2 opacity-0 group-hover/folder:pointer-events-auto group-hover/folder:opacity-100 group-focus-within/folder:opacity-100 data-popup-open:opacity-100"><MoreHorizontal /></IconButton>} />
+      <DropdownMenu.Content align="end">
+        <MenuItem danger icon={<Folder size={14} />} onClick={onRemove}>{t('group.folders.remove')}</MenuItem>
+      </DropdownMenu.Content>
+    </DropdownMenu.Root>
+  )
+}

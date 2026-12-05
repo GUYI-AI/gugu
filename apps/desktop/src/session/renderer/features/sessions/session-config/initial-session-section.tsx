@@ -1,4 +1,4 @@
-import { AgentCardGroupHint } from '@/components/chat/AgentCardGroupHint';
+import { VoiceChatComposer as ChatComposer } from '@/components/chat/VoiceChatComposer';
 import { registerComposerModelCommand } from '@renderer/lib/commands/composer-model-command';
 import { resolveInitialEffort } from '@shared/core/agents/create-efforts';
 import { rememberPickedEffort } from './last-live-effort';
@@ -7,7 +7,6 @@ import {
   composerPermissionModeOptions,
   draftPermissionMode,
   effortKeyOf,
-  harnessModelUnlockOf,
   resolveInitialModel,
   resolvePlatformModel,
   sessionpageLegForCreation,
@@ -17,7 +16,7 @@ import {
 import type { ProviderPermissionModeMap } from '@gugu/session-core/acp/client';
 import type { SessionOptionGroup } from '@gugu/session-core/session-record/contract';
 import { withAutoReviewHint, type ReviewCostSource } from '../acp/auto-review-permission-hint';
-import { customModelAcceptsImages, customModelDefaultEffort, customModelEfforts, customModelRefFromOption, runtimeModelId } from '@gugu/session-core/models/custom-model';
+import { customModelAcceptsImages, customModelDefaultEffort, customModelEfforts, customModelRefFromOption, runtimeModelId, subscriptionModelOptionId, subscriptionModelRefFromOption } from '@gugu/session-core/models/custom-model';
 import { useReplica } from '@/lib/replica';
 import { customModels } from './custom-models';
 import { useAttachmentFileSelection } from '@/hooks/useAttachmentFileSelection';
@@ -31,7 +30,6 @@ import type { AgentProviderId } from '@gugu/session-plugins/agents';
 import { nativeComposerAppearance } from '@renderer/lib/chat/native-chat-appearance.css';
 import {
   AttachmentViewerDialog,
-  ChatComposer,
   readAttachmentPreviewText,
 } from '@gugu/session-ui/react/components';
 import type {
@@ -136,8 +134,8 @@ import { useSessionAgentCreationTools } from '@renderer/lib/chat/use-session-age
 import { useSessionMentionDrop } from '@renderer/lib/chat/use-session-mention-drop';
 import { remoteHostsStore } from '@renderer/features/remote-hosts/remote-hosts-store';
 import { useComposerFileUploads } from '@renderer/features/sessions/acp/use-composer-file-uploads';
-import type { TurnFileTarget } from '@/lib/attachmentsEndpoint';
-import type { TurnFile } from '@gugu/session-core/session-record/contract';
+import type { FolderFileTarget } from '@/lib/attachmentsEndpoint';
+import type { LinkedFolderFile } from '@gugu/core/shared/ui/fileLinkLines';
 import { guguReasonInText } from '@gugu/session-core/session-record/contract';
 import type { ComposerDraft, DraftContextSelection, SubmittedComposerDraft } from '../composer-drafts';
 import type { SessionContextChoice } from '@shared/core/sessions/session-config';
@@ -148,7 +146,7 @@ import {
 import {
   composerModelSelection,
   composerSelectedOptionId,
-  composerModelFooter,
+  useComposerModelFooter,
   composerOwnTierAgentName,
   useComposerModelOptions,
 } from './use-composer-model-options';
@@ -221,33 +219,7 @@ export type InitialSessionState = {
   harnessNotice: string | null;
   /** Diagnostic reason, only passed to the local log. */
   harnessNoticeDetail: string | null;
-  /**
-   * 去登录的那条路；不是「该去登录」那一态、或开不了登录终端时为 null。
-   *
-   * ⚠️ 它存在的理由就是那句状态本身**不够**：owner 2026-08-26 实测读到「Kimi 需要先登录
-   * （Login with Kimi account）」之后无处可去。一句陈述不是一步操作。
-   * ❌ null 时**不渲染**任何入口 —— 控件要么真生效要么不渲染。
-   *
-   * ⚠️ **2026-09-05 起它只喂模型清单里那一条**(`harnessModelUnlock`)。工具栏上原本还并排着
-   * 一枚「去登录」,已删:用咕咕提供的模型不需要登录任何一家,那颗按钮在用户打开任务、扫一眼
-   * 底排的那一刻与他要做的事无关。更硬的理由是它会**退化成语义为空**——工具栏那句状态在选了
-   * 平台模型时被刻意闭掉(那条会话根本不经过本机 harness),动作词却不受这个条件管,于是句子
-   * 没了、按钮还在,变成一个没有上下文的「去登录」贴在一个不需要登录的模型旁边(owner 2026-09-05
-   * 截图报的正是这一格)。⇒ 登录入口只在用户**正在挑模型**时出现。
-   *
-   * ⚠️ Claude/Codex 就地打开订阅的连接面板，完成或取消仍保留草稿；其他家沿用原有登录入口。
-   */
-  harnessSignIn: ((anchor?: HTMLElement) => void) | null;
   connectionPanel: ReactNode;
-  /**
-   * 模型清单里那一组「你的〈厂商〉模型 / 去登录」,与 `harnessSignIn` 同生共死。
-   *
-   * ⚠️ 为什么非得在**清单里**:没登录时 harness 那档是空的,原来那一行整个不渲染,面板上就只剩
-   * 「推理强度」—— owner 2026-08-26 实测报的正是这句「只有推理强度,反而没有模型」。
-   * 而它又必须**排在清单最前**:owner 2026-08-28 实测放末尾时它躺在咕咕那十几个模型下面,
-   * 「我翻了半天才找到」。
-   */
-  harnessModelUnlock: { groupLabel: string; label: string; title: string; detail?: string } | null;
   /**
    * 选中的平台模型 id,null = 用 harness 自家模型(纯 BYOK)。
    * composer 是会话的唯一决策点:这里为 null 就不注入平台环境,即使 agent 级 model_access
@@ -324,7 +296,7 @@ export type InitialSessionState = {
    * (那一件的 chip 上写着,能重试)。`placed` 是已经放进那个会话的(按文件本身,❌ 按 chip id:改过的图还是那枚
    * chip,却是另一份文件):里面有的不再放第二遍,新放进去的一件一件记进去。
    */
-  placeAttachments: (to: () => Promise<TurnFileTarget>, placed: Map<File, TurnFile>) => Promise<TurnFile[] | null>;
+  placeAttachments: (to: () => Promise<FolderFileTarget>, placed: Map<File, LinkedFolderFile>) => Promise<LinkedFolderFile[] | null>;
   pendingAttachmentFiles: () => Array<{ id: string; file: File }>;
   dropAttachment: (id: string) => void;
   /** 点了失败 chip 上的「重试」。 */
@@ -384,9 +356,9 @@ function useInitialDraftAttachmentPlacement(
   setAttachmentsState: Dispatch<SetStateAction<ComposerAttachment[]>>,
   translate: InitialSessionTranslate,
 ) {
-  const placeTarget = useRef<() => Promise<TurnFileTarget>>(() => Promise.reject(new Error('no task to attach to yet')));
+  const placeTarget = useRef<() => Promise<FolderFileTarget>>(() => Promise.reject(new Error('no task to attach to yet')));
   const placements = useComposerFileUploads({ to: () => placeTarget.current(), setAttachments: setAttachmentsState, translate });
-  const placeAttachments = useCallback(async (to: () => Promise<TurnFileTarget>, placed: Map<File, TurnFile>) => {
+  const placeAttachments = useCallback(async (to: () => Promise<FolderFileTarget>, placed: Map<File, LinkedFolderFile>) => {
     placeTarget.current = to;
     const entries = [...pendingAttachmentFilesRef.current].flatMap(([id, file]) => {
       const chip = attachmentsRef.current.find((attachment) => attachment.id === id);
@@ -628,17 +600,30 @@ function useInitialSessionHarnessCatalog(
   // 在 claude 2.1.229 里根本不被识别（原样透传、窗口回落 200K）。只换下拉不换默认值的话，
   // 界面显示「Not selected」，载荷里却仍旧带着那个死 id 发出去 —— 用户既看不见也改不掉。
   // 目录拿不到时默认就是 null：没有清单就没有模型，交给 harness 用它自己的默认。
-  const resolvedDefaultModel = resolveInitialModel(
-    providerId,
-    effectiveModelsCapability ?? undefined,
-    lastStartedConfiguration
-  );
-  // 同上：来源是 harness 真目录；只有「不说 ACP」那一态才用插件静态表。
+  const codex = providerId === 'codex';
   const modelOptions = harnessCatalogToOptions(
     harnessCatalogState,
-    staticModelsCapability?.modelOptions
+    staticModelsCapability?.modelOptions,
+    providerId,
   );
+  const resolvedDefaultModel = codex
+    ? codexModelDefault(harnessCatalogState, modelOptions, lastStartedConfiguration)
+    : resolveInitialModel(providerId, effectiveModelsCapability ?? undefined, lastStartedConfiguration);
   return { harnessCatalog, harnessCatalogState, modelOptions, staticModelsCapability, resolvedDefaultModel };
+}
+
+function codexModelDefault(
+  state: ReturnType<typeof useHarnessModelCatalog>['state'],
+  options: ReturnType<typeof harnessCatalogToOptions>,
+  lastStarted: Parameters<typeof resolveInitialModel>[2],
+): string | null {
+  const remembered = lastStarted?.provider === 'codex' ? lastStarted.model : null;
+  if (remembered && options?.[remembered]) return remembered;
+  const account = state.subscriptionGroups?.find(group => group.current);
+  if (!account?.models.length) return null;
+  const reported = state.kind === 'ready' ? state.selected : null;
+  const model = account.models.find(model => model.id === reported) ?? account.models[0];
+  return subscriptionModelOptionId(account.connectionId, model.id);
 }
 
 function useInitialSessionCustomSelection({
@@ -687,11 +672,12 @@ function useInitialSessionHarnessLogin({
   // 的恢复路误改到平台。只对活目录 ready 的家问;其余家 modelId 为 null,hook 不发请求、恒 'unknown'。
   // ⚠️ 只取读数:登完之后的作废由抽屉那一行按 provider 前缀做(#6100),❌ 别在这里再留一把
   //    没人调的 refresh —— 上一版留着它,是因为登录终端曾经就在本文件里弹。
-  const harnessDefaultCredential =
-    useHarnessModelCredential(
-      providerId,
-      harnessCatalogState.kind === 'ready' ? resolvedDefaultModel : null
-    );
+  const scopedCodexModel = providerId === 'codex' && subscriptionModelRefFromOption(resolvedDefaultModel);
+  const nativeCredential = useHarnessModelCredential(
+    providerId,
+    harnessCatalogState.kind === 'ready' && !scopedCodexModel ? resolvedDefaultModel : null,
+  );
+  const harnessDefaultCredential = scopedCodexModel ? 'credentialed' : nativeCredential;
   /**
    * 这家是不是**强制登录**（spec: harness-vendor-account）—— 两个信号缺一不可，各管一半：
    *  · `vendorAccount === 'required'` 是**关于这家的固定事实**（给足三方 key 也跑不起来），
@@ -1006,7 +992,7 @@ function initialSessionHarnessNoticeAction({
   machine: InitialSessionState['machine'];
   upgradeCodex: boolean;
   harnessNoticeMessage: ReturnType<typeof harnessCatalogNotice>;
-  harnessSignIn: InitialSessionState['harnessSignIn'];
+  harnessSignIn: (() => void) | null;
   agentDisplayName: string;
   sessionpageSurface: ReturnType<typeof sessionpageLegForCreation>;
   translate: InitialSessionTranslate;
@@ -1045,7 +1031,7 @@ function useInitialSessionHarnessNotice({
   navigate: ReturnType<typeof useNavigate>['navigate'];
   providerId: AgentProviderId | null;
   machine: InitialSessionState['machine'];
-  harnessSignIn: InitialSessionState['harnessSignIn'];
+  harnessSignIn: (() => void) | null;
   agentDisplayName: string;
   sessionpageSurface: ReturnType<typeof sessionpageLegForCreation>;
   translate: InitialSessionTranslate;
@@ -1667,8 +1653,9 @@ export function useInitialSessionState(
   const { harnessDefaultCredential, signInTarget, legLoginGate, needsVendorLogin } = useInitialSessionHarnessLogin({
     providerId, sessionpageSurface, capabilities, agents, harnessCatalogState, resolvedDefaultModel,
   });
+  const defaultCredential = providerId === 'codex' && !resolvedDefaultModel ? 'uncredentialed' : harnessDefaultCredential;
   const platformModel = initialSessionPlatformSelection({
-    needsVendorLogin, harnessCatalogState, harnessDefaultCredential, customSelection,
+    needsVendorLogin, harnessCatalogState, harnessDefaultCredential: defaultCredential, customSelection,
     platformCatalog, providerId, platformModelOverrides, lastStartedConfiguration,
   });
   // Named once the list is read (the provider is chosen only then, `providerKnown`); a retired agent keeps its id.
@@ -1706,14 +1693,6 @@ export function useInitialSessionState(
    */
   // 按这条腿的程序判(#6335,`resolveLegLoginGate`):主程序那一路仍是「目录 auth-required 且声明了登录」。
   const harnessSignIn = legLoginGate.signIn ? openAgentAccount : null;
-  const harnessModelUnlock = harnessModelUnlockOf({
-    harnessSignIn,
-    agents,
-    providerId,
-    agentDisplayName,
-    harnessCatalogState,
-    translate,
-  });
   const { platformCatalogNotice, platformNotice } =
     initialSessionPlatformNotice(platformCatalog, harnessCatalogState, machineUnreachable, translate);
   const harnessNoticeDetail = useInitialSessionHarnessNotice({
@@ -1728,13 +1707,7 @@ export function useInitialSessionState(
   /**
    * ⚠️ **这里原来有一条右下角 toast:「{name} 未登录」。2026-08-28 去掉了(owner 定)。**
    *
-   * 去它的理由不是「话说得不好」,是**说错了时机**:用咕咕自己的模型**不需要**登录任何一家,
-   * 所以用户刚进会话页、还没决定用什么跑的那一刻,这条提示与他要做的事无关 —— 是噪音。
-   * 它还离模型选择器隔了大半屏,而且会自己消失;消失之后那条「去登录」的路就没了。
-   *
-   * 替代它的是**渐进披露**:登录入口挪进模型清单里(见 `harnessModelUnlock` 与
-   * `ComposerModelUnlock`)。用户点开清单、正在挑模型时才看到它 —— 那一刻它才第一次相关,
-   * 而且就在视线里、不会消失。
+   * 用咕咕自己的模型无需登录，刚进会话时没登录的提示与当前任务无关。
    *
    * ❌ 别把它加回来:`byokLoginOptional` 这个判据还留着,但它现在只用来**闭掉**那句
    * 「尚未安装/未登录」的行内说明(见上面 `harnessNoticeMessage`),不再驱动任何弹出物。
@@ -1805,9 +1778,7 @@ export function useInitialSessionState(
     promptCapability: capabilities?.prompt ?? null,
     harnessNotice,
     harnessNoticeDetail,
-    harnessSignIn,
     connectionPanel: connections.panel,
-    harnessModelUnlock,
     setPlatformModel,
     effortOptions,
     effortOptionsForModel,
@@ -1881,7 +1852,6 @@ interface InitialSessionFieldProps {
   placeholder?: string | ((agentName: string) => string);
   /** 这一框是一件事(新任务 / 定时任务,gugu-dev#181):框换那件事的色,标签排在输入行最前面。 */
   verb?: ComposerVerbLook;
-  showAgentCardGroupHint?: boolean;
   textareaClassName?: string;
   showAutoApproveToggle?: boolean;
   /**
@@ -1904,7 +1874,7 @@ function useInitialSessionAgentOptions(
   translate: InitialSessionTranslate,
 ) {
   const installingAgents = useInstallingAgents();
-  // spec 项目首页 (owner): provider selector lives in the composer toolbar (下方小按钮), next to
+  // spec 群页 (owner): provider selector lives in the composer toolbar (下方小按钮), next to
   // Model / 询问 — not as a big full-width row above the input.
   // @@@task-fusion (#2802) — 每个 agent 自带安装读数,从前这里把它扔了:于是列表
   // 扁平一列、全部可选,点中没装的 agent 只会在会话启动时炸(owner 实遇)。口径见
@@ -2258,6 +2228,7 @@ function initialSessionModelControls(
   refreshHarnessModels: ReturnType<typeof useHarnessModelOptions>['refresh'],
   modelPreparationNotice: ReturnType<typeof useCodexPreparationNotice>,
   contextThresholds: ReturnType<typeof useContextThresholds>,
+  modelFooter: ReturnType<typeof useComposerModelFooter>,
 ) {
   return {
     modelOptions: modelOptions === undefined ? null : modelOptions,
@@ -2278,10 +2249,8 @@ function initialSessionModelControls(
     // 一个模型都拿不到时,「模型」那一行改放一枚「登录解锁 X」的标签,点了开登录终端。
     // ❌ 不靠左边工具栏那句「需要先登录」代劳:它离模型控件隔了半个底排,
     //    人在模型那里找不到任何交代(owner 2026-08-26 实测)。
-    modelUnlock: state.harnessModelUnlock,
-    onModelUnlock: state.harnessSignIn ?? undefined,
     // 底部「管理模型 / 升级解锁更多模型」(#7056),三个模型菜单同一份。
-    ...composerModelFooter(state.platformModels),
+    ...modelFooter,
     contextThresholds,
     effortOptions: state.effortOptions,
     selectedEffort: state.effort ?? undefined,
@@ -2318,7 +2287,6 @@ export function InitialSessionField({
   enableMentions = true,
   onPromptBlur,
   placeholder,
-  showAgentCardGroupHint,
   verb,
   textareaClassName,
   showAutoApproveToggle = true,
@@ -2350,10 +2318,12 @@ export function InitialSessionField({
   // 翻译与图标由装配那边给成品 —— `platform-model-options` 自己不碰 i18n(它同时被黑盒 e2e 引用),
   // 也够不到 React。
   // 装配在 `useComposerModelOptions` 里(@@@composer-model-assembly),两个入口共用一份。
+  const modelFooter = useComposerModelFooter(state.platformModels, state.machine);
   const modelOptions = useComposerModelOptions(
     harnessModelOptions,
     state.platformModels,
     state.provider,
+    state.machine,
     null,
     composerSelectedOptionId(state)
   );
@@ -2420,9 +2390,6 @@ export function InitialSessionField({
   return (
     <Field>
       {state.connectionPanel}
-      {showAgentCardGroupHint && state.providerKnown && state.provider && !state.providerError
-        ? <AgentCardGroupHint engine={selectedAgentName} className="break-words px-3 pb-1 text-xs text-(--em-foreground-muted)" />
-        : null}
       <input
         ref={attachInputRef}
         type="file"
@@ -2430,7 +2397,7 @@ export function InitialSessionField({
         className="hidden"
         onChange={handleAttachPicked}
       />
-      {/* The project home and the New session page use the same composer as a session, so they carry
+      {/* The group page and the New session page use the same composer as a session, so they carry
           the same region marker: ← lands the keyboard in here (behavior session-page「键盘导航」), and
           `session.focusComposer` (⇧Esc) — a no-op on these pages until now — starts working too. */}
       <div
@@ -2453,7 +2420,7 @@ export function InitialSessionField({
           agentOptionsLoading={agentOptionsLoading}
           onAgentChange={(id) => state.setProvider(id as AgentProviderId)}
           onAgentAction={remoteCreateForActions ? undefined : (id) => openAgentAppDetail(navigate, id)}
-          {...initialSessionModelControls(state, modelOptions, refreshHarnessModels, modelPreparationNotice, contextThresholds)}
+          {...initialSessionModelControls(state, modelOptions, refreshHarnessModels, modelPreparationNotice, contextThresholds, modelFooter)}
           permissionModeOptions={withAutoReviewHint(permissionModeOptions, state.provider, state.autoReviewCostSource ?? 'unknown')}
           selectedPermissionMode={permissionModeOptions ? state.permissionMode : undefined}
           onPermissionModeChange={(modeId) => {

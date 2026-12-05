@@ -65,7 +65,8 @@ interface ClaudeRecord {
   uuid: string | null
   /**
    * 这一行属于哪条消息。assistant 行是 API 的消息 id（一条消息跨好几行）；用户位上一行就是一条消息，
-   * 用这一行的 uuid —— 连着的两条输入没有各自的 id，就会被接成一条。
+   * 用这一行的 uuid —— 连着的两条输入没有各自的 id，就会被接成一条（会话页按来源再分开：session-core
+   * claude-jsonl 的 `inputRuns`）。
    */
   messageId: string | null
   /** An input inserted into the current native cycle, rather than a new turn. */
@@ -253,10 +254,10 @@ function readClaudeAssistantMessage(record: ClaudeRecord, entry: Record<string, 
 
 function linkRecordedFileChange(record: ClaudeRecord, entry: Record<string, unknown>): void {
   // The top-level result belongs to one tool result. Multiple result blocks provide no unambiguous owner.
-  const [result, extraResult] = record.items.filter(item => item.kind === 'tool_result')
-  if (!result || extraResult || result.isError) return
+  const results = record.items.filter(item => item.kind === 'tool_result')
+  if (results.length !== 1 || results[0].isError) return
   const fileChange = recordedFileChange(entry.toolUseResult)
-  if (fileChange) result.fileChange = fileChange
+  if (fileChange) results[0].fileChange = fileChange
 }
 
 export function readClaudeRecord(entry: Record<string, unknown>): ClaudeRecord {

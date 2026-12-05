@@ -5,6 +5,7 @@ import { createLogger } from './lib/logger'
 import { makeChatClient, makeIdentityClient } from './supabase'
 import type { createAccountAuth } from './foundation/account'
 import { landAgentCardFirstTurn } from './sessionpage/agent-card-first-turn'
+import { privateFolderPlace } from './sessionpage/sessionpage-identity-host'
 import {
   openOwnerDirectChatForAgent,
   provisionSessionpageAgentForSession,
@@ -99,6 +100,8 @@ export function createDesktopSessionTuiHostContext(deps: DesktopSessionTuiContex
 export interface LandChatPageFirstTurnDeps {
   getSessionpageAuth: ReturnType<typeof createAccountAuth>['sessionpageAuth']
   localDeviceId: () => Promise<string | null>
+  /** The folder its private chat gets when it was born outside a chat (`sessionPrivateFolder`). */
+  privateFolderOf: (sessionId: string) => Promise<string | null>
   getLocalDeviceSelfSnapshot: () => Promise<{ label: string } | null>
   envelopeSenderIdentities: (senderUserId: string, accessToken: string | undefined) => Promise<Map<string, GuguIdentity>>
 }
@@ -106,14 +109,13 @@ export interface LandChatPageFirstTurnDeps {
 // Land the first prompt idempotently in chat before startup, then mark it read to prevent redelivery.
 // ACP and PTY both render this temporary envelope; the persisted prompt stays plain text.
 export function createLandChatPageFirstTurn(deps: LandChatPageFirstTurnDeps) {
-  const { getSessionpageAuth, localDeviceId, getLocalDeviceSelfSnapshot, envelopeSenderIdentities } = deps
+  const { getSessionpageAuth, localDeviceId, privateFolderOf, getLocalDeviceSelfSnapshot, envelopeSenderIdentities } = deps
   return async (input: {
     sessionId: string
     guguAgentUserId: string
     knownChatId: string | null | undefined
     messageId: string
     text: string
-    files?: import('@gugu/session-core/session-record/contract').TurnFile[]
     /** gugu-dev#181 派任务:首句落成这个对话里的一张 Agent 卡(agent-card-first-turn.ts),❌ 进 agent 私聊。 */
     taskChatId?: string
     projectId: string
@@ -133,7 +135,6 @@ export function createLandChatPageFirstTurn(deps: LandChatPageFirstTurnDeps) {
         chatId: input.taskChatId,
         messageId: input.messageId,
         text: content,
-        files: input.files,
         deviceId,
         machineLabel: (await getLocalDeviceSelfSnapshot())?.label || hostname(),
         senderIdentities: await envelopeSenderIdentities(auth.userId, auth.accessToken),
@@ -141,7 +142,8 @@ export function createLandChatPageFirstTurn(deps: LandChatPageFirstTurnDeps) {
         env: process.env,
       })
     }
-    const chatId = input.knownChatId || await openOwnerDirectChatForAgent(input.guguAgentUserId, auth.accessToken, process.env)
+    const chatId = input.knownChatId || await openOwnerDirectChatForAgent(input.guguAgentUserId, auth.accessToken, process.env,
+      await privateFolderPlace(privateFolderOf, localDeviceId, input.sessionId))
     // The row's own text is rendered later (renderFirstTurn); landing fixes the chat facts it renders with.
     const render: FirstTurnRender = {
       kind: 'envelope',
@@ -193,9 +195,7 @@ export function createSessionpagePtyHook(deps: SessionpagePtyHookDeps) {
     }
     // Reuse the token baked into a live sidecar; replacing it would revoke the one still in use.
     // Platform and provider work run together. Observe early rejections until Promise.all joins them.
-    // Platform model quota applies to whatever session-page agent is starting, so it wraps the
-    // provider-specific hook rather than being repeated inside each branch. A provider that
-    // needs no divert still gets its argv back unchanged, plus the relay environment.
+    // Apply model quota around every provider hook; a plain launch keeps its own argv and gets the relay environment.
     const hookStartedAt = Date.now()
     let platformMs = 0
     const platformPromise = sessionpagePlatformHooks.ptyPlatform(info).then((it) => {
@@ -229,9 +229,7 @@ export function createSessionpagePtyHook(deps: SessionpagePtyHookDeps) {
       return { ...override, args: [...override.args, ...clientArgs], env: { ...platform.env, ...override.env } }
     }
     return {
-      // The plain case: no divert, so the session is pinned by environment on its own argv.
-      // A provider with no divert still gets its own argv back — the override contract requires
-      // a command, and reconstructing one here would drift from the session backend's buildCommand.
+      // Reuse the session backend's built command for a plain launch; rebuilding it here could drift.
       command: info.baseCommand,
       args: [...info.baseArgs, ...platform.clientArgs],
       env: { ...platform.env, ...platform.spawnEnv },
@@ -239,25 +237,19 @@ export function createSessionpagePtyHook(deps: SessionpagePtyHookDeps) {
   }
 }
 
-export interface EmdashPtySessionpageHookDeps {
-  sessionpagePtyHook: ReturnType<typeof createSessionpagePtyHook>
-}
-
-export function createEmdashPtySessionpageHook(deps: EmdashPtySessionpageHookDeps): EmdashPtySessionpageHook {
-  const { sessionpagePtyHook } = deps
+export function createEmdashPtySessionpageHook(
+  { sessionpagePtyHook }: { sessionpagePtyHook: ReturnType<typeof createSessionpagePtyHook> },
+): EmdashPtySessionpageHook {
   return async (info) => {
     const override = await sessionpagePtyHook(info)
     return override ? { ...override, env: override.env ? definedEnv(override.env) : undefined } : null
   }
 }
 
-export interface EmdashPtyChatStartupEnvelopeDeps {
+export function createEmdashPtyChatStartupEnvelope({ sessionpageProvisionDeps, landChatPageFirstTurn }: {
   sessionpageProvisionDeps: SessionpageProvisionDeps
   landChatPageFirstTurn: ReturnType<typeof createLandChatPageFirstTurn>
-}
-
-export function createEmdashPtyChatStartupEnvelope(deps: EmdashPtyChatStartupEnvelopeDeps): EmdashPtyChatStartupEnvelope {
-  const { sessionpageProvisionDeps, landChatPageFirstTurn } = deps
+}): EmdashPtyChatStartupEnvelope {
   return async (request) => {
     const provisioned = await provisionSessionpageAgentForSession(
       {
@@ -288,12 +280,9 @@ export function createEmdashPtyChatStartupEnvelope(deps: EmdashPtyChatStartupEnv
   }
 }
 
-export interface EmdashPtySessionpageTeardownDeps {
-  sessionpagePlatformHooks: SessionpagePlatformHooks
-}
-
-export function createEmdashPtySessionpageTeardown(deps: EmdashPtySessionpageTeardownDeps): EmdashPtySessionpageTeardown {
-  const { sessionpagePlatformHooks } = deps
+export function createEmdashPtySessionpageTeardown(
+  { sessionpagePlatformHooks }: { sessionpagePlatformHooks: SessionpagePlatformHooks },
+): EmdashPtySessionpageTeardown {
   return async (sessionId) => {
     // Do not revoke sender debt here: stopSession can reopen the same durable conversation/identity.
     // Revocation is permanent and belongs to the archive/delete reaper that removes that identity.

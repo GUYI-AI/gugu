@@ -65,7 +65,7 @@ type TestFiles = Omit<Files, 'onChanged' | 'openWith'> & {
     origin?: Record<string, number | string>;
   }): Promise<void>;
 };
-type ReaderArea = 'clipboard' | 'messages' | 'chats' | 'prompts' | 'credentials' | 'projects' | 'sessions';
+type ReaderArea = 'clipboard' | 'messages' | 'chats' | 'prompts' | 'credentials' | 'sessions';
 type Request = (...args: unknown[]) => Promise<unknown>;
 type Readers = Record<ReaderArea, Record<string, Request>>;
 type CodedHost = Pick<GuguHost, 'onFilesChanged' | 'appFiles' | 'reportError'>;
@@ -223,7 +223,7 @@ describe('the gugu object', () => {
         clipboard: { writeText: vi.fn<Spy>() }, bindings: { get: vi.fn<Spy>() }, onSchedulesChanged: vi.fn<Spy>(),
         messages: { history: vi.fn<Spy>(), search: vi.fn<Spy>() }, chats: { list: vi.fn<Spy>(), members: vi.fn<Spy>() },
         prompts: { list: vi.fn<Spy>(), save: vi.fn<Spy>(), delete: vi.fn<Spy>() }, credentials: { read: vi.fn<Spy>(), write: vi.fn<Spy>() },
-        projects: { list: vi.fn<Spy>() }, sessions: { index: vi.fn<Spy>(), read: vi.fn<Spy>() }, cloud: { read: vi.fn<Spy>() }, onCloudHeard: vi.fn<Spy>(),
+        sessions: { index: vi.fn<Spy>(), read: vi.fn<Spy>() }, cloud: { read: vi.fn<Spy>() }, onCloudHeard: vi.fn<Spy>(),
         onDownloadProgress: vi.fn<Spy>(),
       },
       appFiles: pageFiles(),
@@ -232,7 +232,7 @@ describe('the gugu object', () => {
     expect(Object.keys(gugu)).toEqual([
       'apiVersion', 'reportError', 'getContext', 'showContextMenu', 'dispatch', 'onContext', 'themeColors',
       'files', 'navigation', 'pages', 'surfaces', 'projection', 'modal', 'compose', 'send', 'messageAgent', 'spawnAgent', 'text',
-      'bind', 'codemirror', 'clipboard', 'bindings', 'messages', 'chats', 'prompts', 'credentials', 'projects', 'sessions', 'cloud',
+      'bind', 'codemirror', 'clipboard', 'bindings', 'messages', 'chats', 'prompts', 'credentials', 'sessions', 'cloud',
       'markdown',
     ]);
     expect(Object.keys(gugu.files)).toEqual([
@@ -767,11 +767,11 @@ describe('gugu.bind and gugu.codemirror', () => {
   });
 });
 
-describe('the host’s readers: clipboard, messages, chats, prompts, credentials, projects, sessions', () => {
+describe('the host’s readers: clipboard, messages, chats, prompts, credentials, sessions', () => {
   it('passes each through coded, frozen, with only the members the host has', async () => {
     const members = [
       ['clipboard', ['writeText']], ['messages', ['history', 'search']], ['chats', ['list', 'members']],
-      ['prompts', ['list', 'save', 'delete']], ['credentials', ['read', 'write']], ['projects', ['list']], ['sessions', ['index', 'read']],
+      ['prompts', ['list', 'save', 'delete']], ['credentials', ['read', 'write']], ['sessions', ['index', 'read']],
     ] satisfies [ReaderArea, string[]][];
     type ReaderMocks = Record<string, Mock<(...args: unknown[]) => Promise<string>>>;
     const { gugu, raw } = build({

@@ -24,7 +24,6 @@ describe('session peer sidebar titles', () => {
   const facts = (sessionId: string, title: string, extra: Record<string, unknown> = {}) => ({
     sessionId,
     title,
-    projectName: 'gugu',
     status: null,
     isPinned: false,
     lastInteractedAt: null,
@@ -44,23 +43,12 @@ describe('session peer sidebar titles', () => {
       identity: { users: identity },
       sessionId: binding.sessionId,
       title: 'Review delivery routing',
-      project: 'gugu',
       status: 'needs_user',
       detail: 'approval',
       pinned: true,
       last_active_at: '2026-09-26T10:00:00.000Z',
     }])
   })
-
-  it('does not advertise the implicit task workspace as a project to the assistant', () => {
-    const peers = resolveLocalSessionPeers([binding], [identity], [facts(binding.sessionId, 'Question task', {
-      projectId: '00000000-0000-4000-8000-000000000001', projectName: '任务工作区',
-    })]);
-    expect(peers[0]).toMatchObject({ title: 'Question task', project: '' });
-    expect(resolveLocalSessionPeers([binding], [identity], [facts(binding.sessionId, 'Real project task', {
-      projectId: 'business-project', projectName: '任务工作区',
-    })])[0]?.project).toBe('任务工作区');
-  });
 
   it('#2038 carries the recorded model into each session_peers row', () => {
     const model = { source: 'harness' as const, id: 'gpt-6.2-sol', spawn_model_id: 'gpt-6.2-sol' };

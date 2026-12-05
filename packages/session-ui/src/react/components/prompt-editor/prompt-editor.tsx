@@ -27,6 +27,7 @@ import {
   useEffect,
   useId,
   useImperativeHandle,
+  useLayoutEffect,
   useRef,
   useState,
   useMemo,
@@ -43,6 +44,7 @@ import { buildMentionExtension } from './extensions/mention';
 import { buildSlashCommandExtension } from './extensions/slash-command';
 import { buildSubmitKeymap } from './extensions/submit-keymap';
 import { buildPromptHistoryKeymap } from './extensions/prompt-history-keymap';
+import { Dictation, beginDictation } from './extensions/dictation';
 import { InlineImage, INLINE_IMAGE_NODE } from './extensions/inline-image';
 import { compactMentionPath } from './mention-pill-helpers';
 import { isEmptyPromptDocument, mentionInsertContent, plainTextDoc, serializeDoc, serializeNode, type InlineImageAttrs, type MentionAttrs } from './serialize';
@@ -256,6 +258,7 @@ export const PromptEditor = forwardRef<PromptEditorRef, PromptEditorProps>(funct
     onSubmit,
     clearOnSubmit = true,
     onMentionInsert,
+    onMentionMenuOpenChange,
     mentionProvider,
     renderMentionIcon,
     queryMentions,
@@ -438,6 +441,7 @@ export const PromptEditor = forwardRef<PromptEditorRef, PromptEditorProps>(funct
         // live once sent, read by the one message dialect. A click here only places the caret.
         link: false,
       }),
+      Dictation,
       mentionExtension,
       slashExtension,
       submitKeymap,
@@ -533,6 +537,9 @@ export const PromptEditor = forwardRef<PromptEditorRef, PromptEditorProps>(funct
   }, [editor, editorDom]);
 
   useImperativeHandle(ref, () => ({
+    beginDictation() {
+      return editor ? beginDictation(editor) : null;
+    },
     focus(position) {
       editor?.commands.focus(position);
     },
@@ -626,6 +633,17 @@ export const PromptEditor = forwardRef<PromptEditorRef, PromptEditorProps>(funct
 
   const mentionActive = mentionSuggestion.items.length > 0 || Boolean(mentionProvider?.emptyLabel && mentionSuggestion.rect);
   const commandActive = commandSuggestion.items.length > 0;
+  const mentionMenuOpen = mentionActive && !menusHidden;
+  useLayoutEffect(() => {
+    if (!onMentionMenuOpenChange) return;
+    if (mentionMenuOpen) {
+      onMentionMenuOpenChange(true);
+      return;
+    }
+    // Give the event that closed the picker time to finish before another popup can handle it.
+    const frame = requestAnimationFrame(() => onMentionMenuOpenChange(false));
+    return () => cancelAnimationFrame(frame);
+  }, [mentionMenuOpen, onMentionMenuOpenChange]);
 
   /**
    * @@@aui-combobox-aria —— 菜单开着的时候,把编辑器接成一个 editable combobox。
@@ -686,7 +704,7 @@ export const PromptEditor = forwardRef<PromptEditorRef, PromptEditorProps>(funct
           </span>
         )}
       </div>
-      {mentionActive && !menusHidden &&
+      {mentionMenuOpen &&
         createPortal(
           <ComboboxPopup
             ref={mentionPopupRef}

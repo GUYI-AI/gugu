@@ -20,8 +20,7 @@ import { notifyManager } from '@tanstack/react-query'
 import type { ActiveMemberProfile } from '../../../apps/desktop/src/components/memberProfileModels'
 import type { MemberProfileCardModel } from '../../../apps/desktop/src/components/MemberProfileCard'
 import { closeInfoTab, infoTabOf, openInfoTab } from '../../../apps/desktop/src/session/renderer/features/chats/chat-tabs/chat-layouts'
-import { publishProjectGroupChats } from '../../../apps/desktop/src/session/renderer/features/projects/stores/project-group-chats-bridge'
-import { projectGroupsStore } from '../../../apps/desktop/src/session/renderer/features/projects/stores/project-groups-store'
+import { publishAgentSessions } from '../../../apps/desktop/src/session/renderer/features/sessions/stores/agent-sessions-bridge'
 import type { MemberProfileChatTarget } from '../../../apps/desktop/src/components/MemberProfileCard'
 import { DevicesContext } from '../../../apps/desktop/src/store/devicesContext'
 import { removeDeviceSessions, updateDeviceSessions } from '../../../apps/desktop/src/session/renderer/lib/remote-sessions/session-directory'
@@ -112,7 +111,7 @@ afterEach(() => {
   shell.mobile = false
   closeInfoTab('group-navigation')
   closeInfoTab('other-group-navigation')
-  publishProjectGroupChats([], new Map(), new Map())
+  publishAgentSessions(new Map())
   removeDeviceSessions('navigation-device')
 })
 
@@ -174,7 +173,7 @@ async function click(element: HTMLElement | null) {
 
 describe('#969 leaving the group info page', () => {
   async function renderMembers(onOpenUserChat = vi.fn()) {
-    publishProjectGroupChats([], new Map(), new Map([['claude', { projectId: 'project-1', sessionId: 'session-1' }]]))
+    publishAgentSessions(new Map([['claude', { projectId: 'project-1', sessionId: 'session-1' }]]))
     updateDeviceSessions('navigation-device', { sessions: [{
       conversationId: 'session-1', projectId: 'project-1', title: 'Task', harness: 'claude', runtime: 'acp',
       agentStatus: null, lastInteractedAt: null, supported: true, agent: { userId: 'claude' },
@@ -220,8 +219,8 @@ describe('#969 leaving the group info page', () => {
   })
 })
 
-describe('gugu-dev#181 我的 agent 收成一组', () => {
-  it('「我的 agent」与「其他人的 agent」是两组同级的分区(计数在分区标签右端):我的默认展开,收起后别人的 agent 仍在自己那一组里', async () => {
+describe('gugu-dev#181 我的智能体收成一组', () => {
+  it('「我的智能体」与「其他人的智能体」是两组同级的分区(计数在分区标签右端):我的默认展开,收起后别人的智能体仍在自己那一组里', async () => {
     revisionListeners = []
     await renderWithAppProviders(
       harness,
@@ -237,7 +236,7 @@ describe('gugu-dev#181 我的 agent 收成一组', () => {
     expect(toggle?.textContent).toContain('1')
     expect(rowIds()).toContain('claude')
     const others = q('[data-member-group="others"]')
-    expect(others?.querySelector('[data-slot="section-label"]')?.textContent).toBe('其他人的 agent1')
+    expect(others?.querySelector('[data-slot="section-label"]')?.textContent).toBe('其他人的智能体1')
     expect(others?.querySelector('[data-member-row="codex"]')).not.toBeNull()
     await click(toggle)
     expect(rowIds()).not.toContain('claude')
@@ -361,18 +360,6 @@ describe('#6418 群成员面板 —— 资料卡与管理', () => {
     expect(q('[data-profile-transfer-owner]')).toBeNull()
   })
 
-  it('项目群:转让钮不可点,并写明项目群的群主就是项目主人', async () => {
-    // Mounting folders must preserve the owner transfer action.
-    const projectOf = vi.spyOn(projectGroupsStore, 'projectOfChat').mockImplementation((chatId) => (chatId === 'chat-1' ? 'project-1' : undefined))
-    try {
-      await renderPanel('owner-1')
-      await click(q('[data-member-row="member-1"]'))
-      await waitForCondition(() => q('[data-profile-transfer-owner="member-1"]') !== null, 'transfer action shown')
-      expect((q('[data-profile-transfer-owner="member-1"]') as HTMLButtonElement).disabled).toBe(false)
-      expect(q('[data-profile-transfer-owner-hint="member-1"]')).toBeNull()
-    } finally { projectOf.mockRestore() }
-  })
-
   it('群主行尾 ⋯ → 移出群聊:调到 removeGroupMember 并重读名册;群主自己那行没有 ⋯', async () => {
     await renderPanel('owner-1')
     expect(q('[data-member-row="owner-1"] button[aria-label^="管理"]')).toBeNull()
@@ -437,22 +424,22 @@ describe('Agent owner and source-group listen-mode controls', () => {
     expect(menuItems()).toEqual(['改为主动', '设为管理员', '移出群聊'])
   })
 
-  it('普通成员只在自己的 agent 上有 ⋯:改档位、使 Agent 退出群聊', async () => {
+  it('普通成员只在自己的智能体上有 ⋯:改档位、使智能体退出群聊', async () => {
     await renderPanel('member-1')
     expect(q('[data-member-row="claude"] button[aria-label^="管理"]')).toBeNull()
     expect(q('[data-member-row="member-2"] button[aria-label^="管理"]')).toBeNull()
     await click(q('[data-member-row="codex"] button[aria-label^="管理"]'))
-    expect(menuItems()).toEqual(['改为主动', '使 Agent 退出群聊'])
-    await click([...document.querySelectorAll('[role="menuitem"]')].find((item) => item.textContent === '使 Agent 退出群聊') as HTMLElement)
+    expect(menuItems()).toEqual(['改为主动', '使智能体退出群聊'])
+    await click([...document.querySelectorAll('[role="menuitem"]')].find((item) => item.textContent === '使智能体退出群聊') as HTMLElement)
     expect(removeMember.mock.calls).toEqual([['chat-1', 'codex']])
   })
 
-  it('普通成员点开自己 agent 的资料卡:没有角色选择,有「使 Agent 退出群聊」', async () => {
+  it('普通成员点开自己智能体的资料卡:没有角色选择,有「使智能体退出群聊」', async () => {
     await renderPanel('member-1')
     await click(q('[data-member-row="codex"]'))
     expect(card()).not.toBeNull()
     expect(q('[data-testid="group-member-profile-menu"] select')).toBeNull()
-    expect(q('[data-profile-remove-button="codex"]')?.textContent).toBe('使 Agent 退出群聊')
+    expect(q('[data-profile-remove-button="codex"]')?.textContent).toBe('使智能体退出群聊')
   })
 
   it('没改成:行上写出原因,不是「点了没反应」;下一次点击先清掉', async () => {

@@ -1,4 +1,5 @@
 import type { CanonicalHookEvent, HookWaitKind } from '@gugu/session-core/agents/plugins';
+import { agentQuotaReason } from '@gugu/core/shared/agentQuotaReason';
 import {
   buildNestedJsonHookConfig,
   defaultHookEventParser,
@@ -11,7 +12,7 @@ import { claudePresenceFile } from './presence';
 const CLAUDE_SETTINGS_PATH = '.claude/settings.local.json';
 
 /** 停下来等人回答的工具。它们的对话框也报 `permission_prompt`,只有工具名分得开批准与问题。 */
-const QUESTION_TOOL_WAIT_KINDS: Readonly<Record<string, HookWaitKind>> = {
+const QUESTION_TOOL_WAIT_KINDS: Readonly<Partial<Record<string, HookWaitKind>>> = {
   AskUserQuestion: 'question',
   ExitPlanMode: 'plan',
 };
@@ -89,7 +90,14 @@ function readStopSelfDrivenWork(body: Record<string, unknown>): { backgroundTask
 
 /** `StopFailure` 代替 Stop 到达:失败类别与细节进 `message`,成为 error 的原因。 */
 function parseStopFailure(body: Record<string, unknown>): CanonicalHookEvent {
-  return stopFailureEvent(requireString(body, 'error', 'StopFailure'), body);
+  const error = requireString(body, 'error', 'StopFailure');
+  // Claude's StopFailure includes its rendered refusal separately from the HTTP diagnostic.
+  const rendered = body.last_assistant_message;
+  const quota = error === 'rate_limit' && typeof rendered === 'string' ? agentQuotaReason(rendered) : null;
+  const details = body.error_details;
+  return stopFailureEvent(error, quota && quota !== 'rate-limited'
+    ? { ...body, error_details: [typeof details === 'string' ? details : '', rendered].filter(Boolean).join('\n') }
+    : body);
 }
 
 /**

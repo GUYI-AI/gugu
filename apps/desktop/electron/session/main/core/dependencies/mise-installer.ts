@@ -12,7 +12,7 @@ import type { InstallCommandContext, InstallCommandError, InstallCommandOutcome 
 import { err, ok, type Result } from '@gugu/session-shared';
 import { managedAgentBinDir, managedAgentNpmRoot, managedAgentPrefix, managedMiseBinDir } from './managed-agent-home';
 import { resolveMiseDistribution, type MiseDistribution, type MiseTarget } from './mise-distribution';
-import { MISE_COMMAND_TIMEOUT_MS, MiseCommandError, miseLineActivity, miseProgress, runMiseProcess } from './mise-process';
+import { MISE_COMMAND_TIMEOUT_MS, MiseCommandError, miseLineActivity, miseProgress, runMiseProcess } from '../../../../foundation/mise-process';
 import { startInstallProgressMeter } from './install-progress-meter';
 import { buildAgentEnv } from '@main/core/pty/pty-env';
 import { installerEnvironment } from '../../../../foundation/egress/installer';

@@ -83,9 +83,9 @@ describe('a routing or usage sentence has one owner (#6634 问题 15)', () => {
   const count = (phrase: string) => everything.split(phrase).length - 1
 
   it.each([
-    // message_rules: the backlog hint is the tool's; the prompt says the rules bind you and when they arrive.
+    // message_rules: the backlog hint is the tool's; the prompt says the rules bind you and when to read them.
     ['advisory and never blocks', 'message_rules description'],
-    ['when you join and whenever they change', '<gugu_environment>'],
+    ['before you speak there', '<gugu_environment>'],
     // contact_friend / message_invite: who accepts and what pending means are theirs.
     ['must accept before joining', 'contact_friend description'],
     ['Humans accept for themselves', 'message_invite description'],

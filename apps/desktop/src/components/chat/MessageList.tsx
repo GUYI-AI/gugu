@@ -2,7 +2,7 @@ import type { ReadReceiptHandle } from '@/hooks/useReadReceiptPanel'
 import { createContext, memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createSelectStore, sameShallow, useSelect, type SelectStore } from '@/lib/selectStore'
 import { useAppActive } from '@/lib/onScreenChat'
-import type { CSSProperties, MouseEvent, ReactNode, Ref } from 'react'
+import type { CSSProperties, MouseEvent, PointerEvent, ReactNode, Ref } from 'react'
 import type { MessageItem, MessageSendState, TopicSummary } from '@gugu/core/shared/types/chat'
 import type { HeldMessage } from '@gugu/core/shared/ui/systemNotice'
 import type { ParsedAttachment } from '@gugu/core/shared/ui/attachmentModels'
@@ -30,7 +30,8 @@ import { shouldShowTimeDivider } from './messageRowTime'
 import { visibleReplyQuoteIds } from './replyQuoteVisibility'
 import { MESSAGE_SEEN_THRESHOLDS, messageSeen } from './messageSeen'
 import { useStructurallyShared } from '@/hooks/useStructurallyShared'
-import { collapseSendGroups, newestDelivered, sameAlbums, type MessageAlbums } from './messageAlbum'
+import { useLongPress } from '@/hooks/useLongPress'
+import { collapseSendGroups, newestDelivered, sameAlbums } from './messageAlbum'
 import { MessageAlbumContext } from './MessageAlbumContext'
 import { MessageQuoteSourceContext } from './messageQuoteSource'
 
@@ -259,6 +260,20 @@ const MessageListRow = memo(function MessageListRow({ id, seenRows }: { id: stri
   const shared = useSelect(store, (list) => list.shared, Object.is)
   const anchorRef = useRef<HTMLDivElement | null>(null)
   const { handlers } = shared
+  // 群聊里的发送者头像 → 输入框 @ 他:与点运行中头像同一条插入链路;能 @ 谁同入群灰字(在群、不是自己)。
+  // 桌面是右键;手机是长按 —— 安卓 WebView 长按会发 contextmenu,iOS WKWebView 不发,所以长按自己计时。
+  // 一次按下只 @ 一次:安卓上 contextmenu 和长按计时都会到。
+  const sender = view?.memberProfile
+  const mention = handlers.onMentionMember
+  const mentionTarget = view && sender && mention && shared.isGroupChat && !view.msg.is_mine && sender.membership !== 'former'
+    ? { id: sender.id, name: sender.displayName } : null
+  const mentionedThisPress = useRef(false)
+  const mentionSender = () => {
+    if (!mentionTarget || !mention || mentionedThisPress.current) return
+    mentionedThisPress.current = true
+    mention(mentionTarget)
+  }
+  const avatarLongPress = useLongPress(mentionSender)
   const album = view?.album
   // #2581 A send of several files is one row: it is read when its last file is, and selected, deleted, forwarded whole.
   const whole = useMemo(() => album && {
@@ -295,13 +310,20 @@ const MessageListRow = memo(function MessageListRow({ id, seenRows }: { id: stri
   const { msg, memberProfile, selected: isSelected } = view
   const { isGroupChat, selectMode, bubbleMemberProfiles } = shared
   const notice = parseSystemNotice(msg) // @@@6386 服务端落的「X 加入了群聊」;回合失败那种由气泡里的 SystemMessageNotice 画
-  // 右键群聊里的发送者头像 → 输入框 @ 他:与点运行中头像同一条插入链路;能 @ 谁同入群灰字(在群、不是自己)。
-  const mentionFromAvatar = (event: MouseEvent<HTMLDivElement>) => {
-    if (!isGroupChat || !handlers.onMentionMember || !memberProfile || msg.is_mine || memberProfile.membership === 'former') return
-    if (!(event.target as Element).closest('[data-message-sender-id]')) return
-    event.preventDefault()
-    handlers.onMentionMember({ id: memberProfile.id, name: memberProfile.displayName })
-  }
+  const onSenderAvatar = (event: { target: EventTarget }) => (event.target as Element).closest('[data-message-sender-id]') !== null
+  const mentionGestures = mentionTarget ? {
+    ...avatarLongPress,
+    onPointerDown: (event: PointerEvent<HTMLDivElement>) => {
+      if (!onSenderAvatar(event)) return
+      mentionedThisPress.current = false
+      avatarLongPress.onPointerDown(event)
+    },
+    onContextMenu: (event: MouseEvent<HTMLDivElement>) => {
+      if (!onSenderAvatar(event)) return
+      event.preventDefault()
+      mentionSender()
+    },
+  } : undefined
   const bubble = (
     <MessageSenderProvider message={msg} group={isGroupChat}>
     <MessageBubble
@@ -337,7 +359,7 @@ const MessageListRow = memo(function MessageListRow({ id, seenRows }: { id: stri
 
   return (
     // The row element itself (MessageRow) is drawn by the list: its position and flash change without this row's view.
-    <div ref={anchorRef} style={ROW_CONTENTS_STYLE} onContextMenu={mentionFromAvatar}>
+    <div ref={anchorRef} style={ROW_CONTENTS_STYLE} {...mentionGestures}>
       {view.showTimeDivider && (
         /* @@@ui-ruler 时间分隔 = Chip(小标签的唯一实现:18px 药丸、caption 字号、muted 底)。
            原来是这里自己拍的 10px 圆角 + 2/10 内距 + 裸 11px。 */
@@ -391,19 +413,10 @@ const ROW_STYLE: CSSProperties = { paddingBottom: 'var(--spacing-xs)' }
 export const VIRTUOSO_START_INDEX = 100000
 const LIST_FRAME_STYLE: CSSProperties = { position: 'relative', display: 'flex', flexDirection: 'column' }
 // 原生滚动锚定(overflow-anchor 缺省 auto):视口上方的行变高时浏览器在同一次排版里改位置,见 lib/flowList.ts。
-const LIST_SCROLLER_STYLE: CSSProperties = { flex: 1, minHeight: 0, position: 'relative', overflowX: 'hidden', overflowY: 'auto', outline: 'none' }
+// gg-chat-list: the chat's width, which decides how many message action buttons show (messageBubbleChrome.css @@@message-actions).
+const LIST_SCROLLER_STYLE: CSSProperties = { flex: 1, minHeight: 0, position: 'relative', overflowX: 'hidden', overflowY: 'auto', outline: 'none', container: 'gg-chat-list / inline-size' }
 // 与底部「N 条新消息 ↓」同一身份(强调色药丸 + 浮层阴影),位置照微信放右上角。
 const UNREAD_ABOVE_STYLE: CSSProperties = { position: 'absolute', top: 'var(--spacing-md)', right: 'var(--spacing-md)', zIndex: 'var(--z-float)', borderRadius: 'var(--radius-xl)', fontSize: 'var(--font-caption)', boxShadow: 'var(--shadow-lift)' }
-
-type UnreadAbove = { messageId: string; messageSeq: number; calls: number; onJump: () => void; onSeen?: () => void }
-
-function unreadMessageLocation(rows: readonly ChatListRowItem[], albums: MessageAlbums, unread: UnreadAbove | null | undefined) {
-  if (!unread) return { messageId: undefined, index: null }
-  const index = rows.findIndex((row) => row.message.id === unread.messageId || !!albums.get(row.message.id)?.some(member => member.id === unread.messageId))
-  if (index >= 0) return { messageId: rows[index]!.message.id, index }
-  // 未读行不在窗口里:比窗口最早一条还早 = 在上方(-1);否则是尾部对账还没回来,先不判(null)。
-  return { messageId: unread.messageId, index: rows.length > 0 && rows[0].message.seq > unread.messageSeq ? -1 : null }
-}
 
 /**
  * 列表本体:整个消息窗口按文档流排(store 已把窗口限在 MAX_WINDOW 行内),滚动机制在 lib/flowList.ts。
@@ -439,7 +452,7 @@ export function MessageList({
   style?: CSSProperties
   /** @@@6530 这次打开时的第一条未读:在视口上方时右上角出「↑ 新消息」,点了跳过去。 */
   /** The first unread (or first call) above the viewport; calls > 0 shows their count, as the list's red number. */
-  unreadAbove?: UnreadAbove | null
+  unreadAbove?: { messageId: string; messageSeq: number; calls: number; onJump: () => void; onSeen?: () => void } | null
   /** 接在最后一条后面、随消息流一起滚的那一格(助理聊天里它在处理时的打字气泡);窗口没到最新处时不画。 */
   footer?: ReactNode
   /** A list only looked at (a preview): its rows take no input and report no reads; rowProps from readOnlyRowProps. */
@@ -510,8 +523,17 @@ export function MessageList({
   // Each mounted row's place and the count are written here: as row props, every row element would re-render on each new
   // message (the count grows, and a full loaded window slides by one, which moves every row's position).
   useLayoutEffect(() => { [...contentRef.current?.children ?? []].filter((row) => row.getAttribute('role') === 'listitem').forEach((row, i) => { row.setAttribute('aria-posinset', String(start + i + 1)); row.setAttribute('aria-setsize', String(rows.length)) }) }, [rows, start, end, resetKey])
-  const unreadLocation = unreadMessageLocation(rows, albums, unreadAbove)
-  const showUnreadAbove = useRowAboveViewport(ownScrollerRef, resetKey, unreadLocation.messageId, unreadLocation.index, initialTopMostItemIndex !== null, unreadAbove?.onSeen)
+  let unreadAt: number | null = null
+  let unreadMessageId = unreadAbove?.messageId
+  if (unreadAbove) {
+    const index = rows.findIndex((row) => row.message.id === unreadAbove.messageId || !!albums.get(row.message.id)?.some(member => member.id === unreadAbove.messageId))
+    // 未读行不在窗口里:比窗口最早一条还早 = 在上方(-1);否则是尾部对账还没回来,先不判(null)。
+    if (index >= 0) {
+      unreadMessageId = rows[index]!.message.id
+      unreadAt = index
+    } else if (rows.length > 0 && rows[0].message.seq > unreadAbove.messageSeq) unreadAt = -1
+  }
+  const showUnreadAbove = useRowAboveViewport(ownScrollerRef, resetKey, unreadMessageId, unreadAt, initialTopMostItemIndex !== null, unreadAbove?.onSeen)
   const frameStyle = useMemo<CSSProperties>(() => ({ minHeight: 0, ...(style ?? { flex: 1 }), ...LIST_FRAME_STYLE, visibility: initialTopMostItemIndex === null ? 'hidden' : undefined }), [style, initialTopMostItemIndex])
   return (
     <RowStoreContext.Provider value={rowStore}>

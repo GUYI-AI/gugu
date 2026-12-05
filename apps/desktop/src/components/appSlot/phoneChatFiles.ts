@@ -45,7 +45,7 @@ export function pickFiles(): Promise<AppFileUpload[]> {
   })
 }
 
-export type Result<T> = { success: true; data: T } | { success: false; error: string }
+type Result<T> = { success: true; data: T } | { success: false; error: string }
 const failure = (error: unknown): { success: false; error: string } => ({ success: false, error: error instanceof Error ? error.message : String(error) })
 
 /**

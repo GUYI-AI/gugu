@@ -104,6 +104,7 @@ export const FileZoomViewContext = createContext<FileZoomView | null>(null);
 
 /** Native menus and page keys share the same viewer command, owned by actual focus. `apply` returning false leaves it to the window. */
 export function bindFileZoom(element: HTMLElement, apply: (command: FileZoomCommand) => boolean | void): () => void {
+  const view = element.ownerDocument.defaultView ?? window;
   element.setAttribute(FILE_ZOOM_ATTRIBUTE, '');
   const command = (event: Event) => {
     const detail = (event as CustomEvent<{ command?: unknown; handled?: boolean } | null>).detail;
@@ -111,7 +112,7 @@ export function bindFileZoom(element: HTMLElement, apply: (command: FileZoomComm
     detail.handled = apply(detail.command) !== false;
   };
   const key = (event: KeyboardEvent) => {
-    if (!(event.target instanceof Node) || !element.contains(event.target) || event.defaultPrevented
+    if (!(event.target instanceof view.Node) || !element.contains(event.target) || event.defaultPrevented
       || event.isComposing || !(event.metaKey || event.ctrlKey) || event.altKey) return;
     const command = event.key === '0' ? 'resetZoom' : event.key === '+' || event.key === '=' ? 'zoomIn' : event.key === '-' ? 'zoomOut' : null;
     if (!command || apply(command) === false) return;
@@ -126,7 +127,6 @@ export function bindFileZoom(element: HTMLElement, apply: (command: FileZoomComm
   if (oldTabIndex === null) element.tabIndex = -1;
   element.addEventListener(FILE_ZOOM_EVENT, command);
   // Window capture: the focused viewer owns its zoom keys before app hotkeys, which also listen in capture (code editor bridge, captured commands).
-  const view = element.ownerDocument.defaultView ?? window;
   view.addEventListener('keydown', key, true);
   element.addEventListener('pointerdown', focus);
   return () => {

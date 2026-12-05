@@ -39,9 +39,10 @@ import { buildThreadBootstrapBody, type ThreadMessageRow } from './threadBootstr
 import { encodeTypedId } from '../../shared/typedId.mjs'
 import type { AppInboxFailure } from './appInbox'
 import { coreLogger } from '../../log'
-import { agentFailureReason, type AgentFailureReason } from '../../shared/agentQuotaReason'
-import { isReplyFailure, REPLY_FAILURE_REASONS } from '../../shared/replyFailure'
-import { parseSystemNotice, turnFailureMarker, turnFailureReason } from '../../shared/ui/systemNotice'
+import { effectiveGroupRules, groupRulesToTell, recordGroupRulesTold, resetSessionContextRulesForTests, sessionRulesKnown, type ChatFactsRow } from './groupRules'
+import { agentFailureReason, agentQuotaResetAt, type AgentFailureReason } from '../../shared/agentQuotaReason'
+import { isReplyFailure, replyFailureResetLine, REPLY_FAILURE_REASONS } from '../../shared/replyFailure'
+import { turnFailureMarker, turnFailureReason } from '../../shared/ui/systemNotice'
 import { sessionArchiveRefusesMessage, type SessionArchivalState } from '../../shared/sessionArchival'
 import { beginInboxAttempt, clearInboxReceiptRetry, clearInboxRetry, resetInboxRetries, retryInboxFailure, retryInboxReceipt } from './inboxRetry'
 import { isTransientNetworkError } from '../../shared/networkError'
@@ -196,12 +197,8 @@ export interface AgentInboxReaderDeps {
   // @@@5856 checkAgentReplied / must-reply 违约判定已随**老 active 档**一起退役。
   // 两档之后留下的 active 是「叫得醒它,回不回它自己判断」——对这样的档位判「该回没回」,
   // 判出来的全是假违约,而它喂的是 recordDeliverOutcome 那盏异常计数灯。
-  /**
-   * GUYI-AI/gugu-dev#1992 Keep a group-rules notice on the agent's session for its next turn, without starting one: the
-   * session's deferred messages (`deferToSession`), one per room key, the latest kept. false = the agent has no session
-   * here yet; the notice stays unread and rides in with the next pull that finds one.
-   */
-  deferToAgentSession?: (agentUserId: string, item: { id: string; key: string; text: string }) => boolean | Promise<boolean>
+  /** A room's facts as the agent sees them (chat.chat_facts), for its rules; default: the RPC with this reader's token. */
+  readChatFacts?: (chatId: string, agentUserId: string) => Promise<ChatFactsRow | null>
   /** #2175 异常计数灯:喂灯点从命令结果迁到读者注入结果。 */
   onOutcome?: (outcome: { agentUserId: string; ok: boolean }) => void
   /** Product-level audit: one callback per injectBatch, recording the rows seen together. */
@@ -228,6 +225,7 @@ const batchAudit: Array<{ agentUserId: string; rows: number; units: number }> = 
 
 export function resetAgentInboxReaderStateForTests(): void {
   resetInboxRetries()
+  resetSessionContextRulesForTests()
   inFlightByAgent.clear()
   threadBootstrapped.clear()
   for (const wait of sendWaits.values()) if (wait.timer) clearTimeout(wait.timer)
@@ -246,15 +244,15 @@ export function readAgentInboxBatchAuditForTest(): Array<{ agentUserId: string; 
 const PULL_LIMIT = 80
 
 // ── 缺省云端实现 ────────────────────────────────────────────────────────────────
-async function identityRpc(name: string, body: Record<string, unknown>, accessToken: string): Promise<unknown> {
+async function identityRpc(name: string, body: Record<string, unknown>, accessToken: string, schema = 'identity'): Promise<unknown> {
   const response = await egress.fetch(`${getSupabaseUrl().replace(/\/+$/, '')}/rest/v1/rpc/${name}`, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
       apikey: getSupabaseAnonKey(),
       Authorization: `Bearer ${accessToken}`,
-      'Accept-Profile': 'identity',
-      'Content-Profile': 'identity',
+      'Accept-Profile': schema,
+      'Content-Profile': schema,
     },
     body: JSON.stringify(body),
   })
@@ -273,8 +271,6 @@ async function fetchUnreadViaRpc(
     p_limit: input.limit ?? PULL_LIMIT,
     p_scan_after: input.scanAfter ? { chat_id: input.scanAfter.chatId, seq: input.scanAfter.seq } : null,
     p_scan_max_ingest_seq: input.scanFence ?? null,
-    // GUYI-AI/gugu-supabase#490 this host keeps a group-rules notice for the agent's next turn (`deferToAgentSession`).
-    p_group_rules_notices: true,
   }, accessToken)) as Array<Record<string, unknown>>
   return rows.map(unreadRowFromRpc)
 }
@@ -368,6 +364,7 @@ function deliveryContextOf(raw: Record<string, unknown>): { clientMessageId: str
 
 type DisclosureRow = {
   agentUserId: string; chatId: string; threadRootId: string | null; key: string; reason: AgentFailureReason
+  quotaResetAt?: number
   /** Public group sources only. A single source keeps its reply reference. */
   sourceMessageIds?: string[]
   /** Original human authors who explicitly addressed this Agent. Never visible prose. */
@@ -415,11 +412,12 @@ function disclosureMessageId(key: string): string {
  */
 export function deliveryDisclosureMessage(input: DisclosureRow) {
   const id = disclosureMessageId(input.key)
+  const reset = input.quotaResetAt
   return {
     id,
     chat_id: input.chatId,
     sender_user_id: input.agentUserId,
-    content: FAILURE_CONTENT[input.reason],
+    content: FAILURE_CONTENT[input.reason] + (reset !== undefined ? replyFailureResetLine(reset) : ''),
     content_type: 'system' as const,
     client_message_id: turnFailureMarker(id, input.reason),
     thread_root_id: input.threadRootId,
@@ -695,6 +693,8 @@ type PreparedMessage = {
   envelope: string
   preparationError?: unknown
   bootstrapKey?: string
+  /** The room's rules this envelope tells the session (`<group_rules>`); recorded once it is admitted. */
+  groupRules?: { text: string | null }
 }
 
 type PreparedUnit = {
@@ -734,6 +734,8 @@ type InboxBatch = {
   queueBacked: boolean
   threadSeeds: Map<string, Promise<string | null>>
   threadSeedCache: Map<string, Promise<string | null>>
+  /** Rooms whose rules an earlier envelope of this batch already tells: room → trimmed text. */
+  rulesTold: Map<string, string>
 }
 
 type InboxAdmission = {
@@ -754,12 +756,12 @@ async function injectBatch(
   const env = deps.env ?? process.env
   const toolNames = deps.deliveryToolNames?.(agentUserId) ?? undefined
   const queueBacked = deps.queuesInbox?.(agentUserId) ?? false
-  const rows = await deferGroupRulesNotices(agentUserId, holdIncompleteSends(agentUserId, pulledRows, deps), deps, toolNames, env)
+  const rows = holdIncompleteSends(agentUserId, pulledRows, deps)
   if (rows.length === 0) return { injected: 0, verdict: 'accepted' }
 
   const batch: InboxBatch = {
     agentUserId, deps, env, toolNames, cloudRevision, queueBacked,
-    threadSeeds: new Map(), threadSeedCache: new Map(),
+    threadSeeds: new Map(), threadSeedCache: new Map(), rulesTold: new Map(),
   }
   const units = await prepareInboxBatchUnits(batch, rows)
   deps.onBatch?.({ agentUserId, rows: rows.length, units: units.length })
@@ -772,11 +774,11 @@ async function injectBatch(
 
 // Preparation precedes admission: remember this batch's attempts without committing a thread as bootstrapped.
 async function prepareInboxBatchMessage(batch: InboxBatch, row: AgentInboxUnreadRow): Promise<PreparedMessage> {
-  const { agentUserId, deps, toolNames, env, threadSeeds, threadSeedCache } = batch
+  const { agentUserId, deps, toolNames, env, threadSeeds, threadSeedCache, rulesTold } = batch
   try {
     const reason = undeliverableRowReason(row)
     if (reason !== null) throw new Error(reason)
-    return await prepareMessage(agentUserId, row, deps, toolNames, env, threadSeeds, threadSeedCache)
+    return await prepareMessage(agentUserId, row, deps, toolNames, env, threadSeeds, threadSeedCache, rulesTold)
   } catch (error) {
     return { row, envelope: row.content, preparationError: error }
   }
@@ -873,6 +875,8 @@ async function injectInboxUnit(batch: InboxBatch, admission: InboxAdmission, uni
       completion = observeAdmittedInboxTurn(batch, unit, result.completion)
     }
   } catch (error) {
+    // Its rules were not told after all: a later sibling from the same room tells them.
+    for (const { row, groupRules } of unit.members) if (groupRules) batch.rulesTold.delete(row.chatId)
     await rejectInboxUnit(batch, admission, unit, error)
     return null
   }
@@ -882,6 +886,11 @@ async function injectInboxUnit(batch: InboxBatch, admission: InboxAdmission, uni
   }
   admission.injected += unit.members.length
   if (completion) admission.completions.push(completion)
+  for (const { row, groupRules } of unit.members) {
+    if (!groupRules) continue
+    recordGroupRulesTold(agentUserId, row.chatId, groupRules.text)
+    log.info({ agentUserId, chatId: row.chatId, messageId: row.id, removed: groupRules.text === null }, 'group rules told with this delivery')
+  }
   // Enqueued: the host's queue owns these rows now; acceptance settles them (markInboxRowsRead).
   if (verdict === 'enqueued') admission.enqueued = true
   else await settleAccepted(agentUserId, unit.members, deps)
@@ -955,37 +964,6 @@ const sendWaits = new Map<string, { seen: number; changedAt: number; timer?: Ret
  * the send and what came after it in its conversation wait; a later pull hands them over together. What waited longest
  * goes as it is: a file that never arrives does not hold the conversation.
  */
-/** GUYI-AI/gugu-dev#1992 The server's group-rules notice to this agent (@@@system-notice), read from the row itself. */
-function groupRulesNoticeOf(row: AgentInboxUnreadRow): { cleared: boolean } | null {
-  if (row.localSessionDirect || row.app) return null
-  const notice = parseSystemNotice({ id: row.id, content_type: row.contentType, sender_user_id: row.senderUserId, client_message_id: row.clientMessageId ?? null } as Parameters<typeof parseSystemNotice>[0])
-  return notice?.kind === 'group-rules' ? { cleared: notice.cleared } : null
-}
-
-/**
- * GUYI-AI/gugu-dev#1992 A group-rules notice never starts a turn: it is kept on the agent's session and goes in with the
- * next one (`deferToAgentSession`), then read. Without a session here yet it stays unread for a later pull. A notice that
- * cannot be prepared stays in the batch, where the ordinary path records and discloses it. Returns the other rows.
- */
-async function deferGroupRulesNotices(
-  agentUserId: string,
-  rows: AgentInboxUnreadRow[],
-  deps: AgentInboxReaderDeps,
-  toolNames: AgentDeliveryToolNames | undefined,
-  env: NodeJS.ProcessEnv,
-): Promise<AgentInboxUnreadRow[]> {
-  const rest: AgentInboxUnreadRow[] = []
-  for (const row of rows) {
-    if (!groupRulesNoticeOf(row) || undeliverableRowReason(row) !== null) { rest.push(row); continue }
-    if (!deps.deferToAgentSession) throw new Error('this host cannot keep a group-rules notice for the next turn')
-    const { envelope } = await prepareMessage(agentUserId, row, deps, toolNames, env, new Map())
-    if (await deps.deferToAgentSession(agentUserId, { id: row.id, key: `host:group-rules:${row.chatId}`, text: envelope })) {
-      await settleAccepted(agentUserId, [{ row }], deps)
-    }
-  }
-  return rest
-}
-
 function holdIncompleteSends(agentUserId: string, rows: AgentInboxUnreadRow[], deps: AgentInboxReaderDeps): AgentInboxUnreadRow[] {
   const sends = new Map<string, AgentInboxUnreadRow[]>()
   for (const row of rows) {
@@ -1033,6 +1011,7 @@ async function prepareMessage(
   env: NodeJS.ProcessEnv,
   threadSeeds: Map<string, Promise<string | null>>,
   threadSeedCache: Map<string, Promise<string | null>> = threadSeeds,
+  rulesTold: Map<string, string> = new Map(),
 ): Promise<PreparedMessage> {
   if (row.localSessionDirect) {
     return { row, envelope: row.localSessionDirect.envelope }
@@ -1048,10 +1027,8 @@ async function prepareMessage(
     threadContext = await thread.seed
     if (threadContext !== null) bootstrapKey = thread.key
   }
-  // A group-rules notice carries the rules as <group_rules>, not as words said in the chat.
-  const rulesNotice = groupRulesNoticeOf(row)
-  const groupRules = rulesNotice ? { text: rulesNotice.cleared ? null : row.content } : null
-  const content = rulesNotice ? '' : deliveredContent(row)
+  const groupRules = await groupRulesChangeFor(agentUserId, row, deps, rulesTold)
+  const content = deliveredContent(row)
   const messageContext = buildAgentMentionContext(content, row.toUserIds, identities, agentUserId)
   const chat = deliveryChat(row, deps)
   const envelope = buildAgentDeliveryEnvelope(
@@ -1079,7 +1056,30 @@ async function prepareMessage(
     toolNames,
     { listenMode: resolveListenModeDefault(row.listenMode), threadContext, messageContext, groupRules },
   )
-  return { row, envelope, ...(bootstrapKey ? { bootstrapKey } : {}) }
+  return { row, envelope, ...(bootstrapKey ? { bootstrapKey } : {}), ...(groupRules ? { groupRules } : {}) }
+}
+
+/**
+ * The room's rules, when the agent's session does not know them as they are now: they changed, or the room is new to
+ * it since its session context was read (`groupRules.ts` toldRules). Read fresh each time, as `message_rules` reads
+ * them: the group's owner can change them at any moment.
+ */
+async function groupRulesChangeFor(
+  agentUserId: string,
+  row: AgentInboxUnreadRow,
+  deps: AgentInboxReaderDeps,
+  rulesTold: Map<string, string>,
+): Promise<{ text: string | null } | null> {
+  if ((row.chatKind !== 'group' && row.chatKind !== 'topic') || !sessionRulesKnown(agentUserId)) return null
+  const read = deps.readChatFacts ?? (async (chatId: string) => {
+    const rows = await identityRpc('chat_facts', { p_chat_id: chatId, p_as_user_id: agentUserId }, deps.accessToken, 'chat')
+    return ((Array.isArray(rows) ? rows[0] : rows) ?? null) as ChatFactsRow | null
+  })
+  const current = (await effectiveGroupRules(row.chatId, (chatId) => read(chatId, agentUserId))).trim()
+  if (rulesTold.get(row.chatId) === current) return null
+  const change = groupRulesToTell(agentUserId, row.chatId, current)
+  if (change) rulesTold.set(row.chatId, current)
+  return change
 }
 
 /** Who the envelope can name: the sender, then everyone else it names (recipients, the quoted author) that the row identifies. */
@@ -1307,6 +1307,7 @@ async function discloseBatchFailure(
   beforeAdmission = false,
 ): Promise<Disclosure> {
   const post = deps.postDisclosure ?? ((input: DisclosureRow) => postDeliveryDisclosureRow(input, deps.accessToken))
+  const quotaResetAt = agentQuotaResetAt(reason, errorText(completionError))
   const byChat = new Map<string, Pick<PreparedMessage, 'row'>[]>()
   const byApp = new Map<string, { source: string; key: string }>()
   for (const member of members) {
@@ -1359,7 +1360,7 @@ async function discloseBatchFailure(
     try {
       const publicRows = chatMembers.map(member => member.row).filter(row => !row.isWhisper)
       const groupFailure = isReplyFailure(reason) && publicRows.every(row => row.chatKind === 'group' || row.chatKind === 'topic')
-      await post({ agentUserId, chatId, threadRootId: chatMembers[0]!.row.threadRootId, key, reason,
+      await post({ agentUserId, chatId, threadRootId: chatMembers[0]!.row.threadRootId, key, reason, quotaResetAt,
         ...(groupFailure ? {
           sourceMessageIds: publicRows.map(row => row.id),
           notifyUserIds: [...new Set(publicRows.filter(row => row.senderType === 'human'

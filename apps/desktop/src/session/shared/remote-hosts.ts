@@ -8,9 +8,9 @@
 // 会话本身走那台机器的整套会话页宿主(`openSessionHost`,一套工作台),与本机同一套界面。
 import type { SshLinkState } from '../../../shared/ssh-link';
 import type { DeviceSessionSummary } from '@gugu/core/shared/types/chat';
+import { deviceMachines } from '@gugu/core/shared/deviceMachines';
 import type { ServerMachineNotice } from '@gugu/core/cloud/serverMachineHealth';
 import type { CloudComputerPresence, DeviceServerUpdate } from '@gugu/core/shared/types/deviceHost';
-import type { DeviceProject } from '@gugu/core/shared/types/deviceProject';
 import type { SessionHostPipeOpener } from './lib/ipc/session-host-client';
 
 const REMOTE_HOSTS_BRIDGE_KEY = '__GUGU_REMOTE_HOSTS__';
@@ -83,13 +83,6 @@ export type RemoteHostDevice = {
    * 不是 = 缺席。
    */
   cloudComputerHost?: true;
-  /**
-   * #113 那台机器记在账号上的项目与文件夹(product spec「项目」:项目记在账号上)。没连着它时项目清单、群绑定、文件夹
-   * 都读这一份;连着时以那台机器此刻的为准。缺席 = 这一端还没读到过账号上的那份。
-   */
-  projects?: readonly DeviceProject[];
-  /** 这一端上一次读账号上的那份没读到(原因):`projects` 是更早的那份。读到了 = 缺席。 */
-  projectsError?: string;
   /** #113 那台机器的主目录(心跳报的);认它上面的「~」项目用。老宿主不报 = 缺席。 */
   homeDir?: string;
 };
@@ -182,6 +175,35 @@ export function remoteHostReachable(device: Pick<RemoteHostDevice, 'isOnline' | 
 export function findRemoteHostsBridge(): RemoteHostsBridge | null {
   if (typeof window === 'undefined') return null;
   return (window as RemoteHostsWindow)[REMOTE_HOSTS_BRIDGE_KEY] ?? null;
+}
+
+/** Both creation menus choose one routing endpoint per physical computer. */
+export function pickableWorkDevices(devices: readonly RemoteHostDevice[], localId?: string | null): RemoteHostDevice[] {
+  return deviceMachines(devices.map(device => ({
+    device, device_id: device.id, machine_id: device.machineId, is_online: device.isOnline,
+    last_seen_at: device.lastSeenAt, is_current_device: device.isCurrentMachine || device.id === localId,
+  })))
+    .filter(machine => !machine.current && !machine.device.device.cloudComputerHost)
+    .map(machine => machine.device.device);
+}
+
+const NO_REMOTE_DEVICES: readonly RemoteHostDevice[] = [];
+export function readRemoteHostDevices(): readonly RemoteHostDevice[] {
+  return findRemoteHostsBridge()?.listDevices() ?? NO_REMOTE_DEVICES;
+}
+
+export function subscribeRemoteHostDevices(listener: () => void): () => void {
+  let stop = findRemoteHostsBridge()?.subscribeDevices(listener);
+  const onBridgeChanged = () => {
+    stop?.();
+    stop = findRemoteHostsBridge()?.subscribeDevices(listener);
+    listener();
+  };
+  window.addEventListener(REMOTE_HOSTS_BRIDGE_KEY, onBridgeChanged);
+  return () => {
+    window.removeEventListener(REMOTE_HOSTS_BRIDGE_KEY, onBridgeChanged);
+    stop?.();
+  };
 }
 
 export function installRemoteHostsBridge(bridge: RemoteHostsBridge): () => void {

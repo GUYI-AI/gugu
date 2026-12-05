@@ -6,7 +6,7 @@ import * as electronShim from './electron-shim'
 import type { HostIpc } from '../main/lib/host-ipc'
 
 /** 宿主树交进来的各步都在替身装好之后才 import 宿主模块。 */
-export type HeadlessSessionHostSteps = {
+type HeadlessSessionHostSteps = {
   /** 在任何东西碰网络之前(替身已就位,出口模块可以 import electron)。 */
   installEgress: () => Promise<void>
   /** 资源库 → MCP「咕咕提供」: hand the host's own tool listers to the session backend before boot. */

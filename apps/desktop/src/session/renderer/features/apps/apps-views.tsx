@@ -16,32 +16,34 @@ import { LOCAL_HOST, useInstalledApps, type InstalledApps } from '@renderer/feat
 import { Unknown } from '@/components/ui/Unknown';
 import { reloadAppPage } from '@renderer/features/apps/app-page-unsaved';
 import { AppsLibraryPage } from '@renderer/features/library/apps-library-page';
-import { LibraryHostProvider, LOCAL_LIBRARY_HOST, machineLibraryHost } from '@renderer/features/library/library-host';
+import { LibraryHostProvider, LOCAL_LIBRARY_HOST } from '@renderer/features/library/library-host';
 import { TabBarActionRow } from '@renderer/features/sessions/titlebar-actions';
 import { PageContent, PageLayout } from '@renderer/lib/components/page-layout';
 import { PageModalClose, ShellTitlebar } from '@renderer/lib/components/titlebar/shell-titlebar';
 import { MODAL_HEADER_H, MODAL_TITLE } from '@/components/ui/modalGeometry';
-import { useNavigate, useParams } from '@renderer/lib/layout/navigation-provider';
+import { useParams } from '@renderer/lib/layout/navigation-provider';
 import { appState } from '@renderer/lib/stores/app-state';
 import { navigateBack } from '@renderer/lib/components/nav-buttons';
-import { remoteHostsStore } from '@renderer/features/remote-hosts/remote-hosts-store';
+import { agentDetailHost } from './panel/market-detail-agent-devices';
 import { createAppOperations, AppOperationsContext } from '@renderer/features/apps/panel/app-pending';
 import { InstalledManager } from '@renderer/features/apps/installed/InstalledManager';
 import { appsLocation, currentAppsLocation, moveAppsLocation, previousAppsLocation, type AppsLocation } from './apps-location';
 import { AgentAppDetailDialog } from './agent-app-detail-dialog';
-import { openAgentDeviceSettings, restoreAgentDetailComposer } from './agent-app-detail-navigation';
+import { restoreAgentDetailComposer } from './agent-app-detail-navigation';
 import { Button } from '@renderer/lib/ui/button';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 
 const AppsMainPanel = observer(function AppsMainPanel(): ReactElement {
   const { params, setParams } = useParams('apps');
-  const { navigate } = useNavigate();
   const { agentDetail, agentDetailFrom } = params;
   const location = appsLocation(params);
-  const marketHost = location.deviceId ? deviceDetailHost(location.deviceId) : LOCAL_LIBRARY_HOST;
+  const marketHost = location.deviceId ? agentDetailHost(location.deviceId) : LOCAL_LIBRARY_HOST;
   const installed = location.installed;
-  // Skills keep their own place: the tab never reads or writes the Installed one (apps-location `skills`).
-  const listing = location.tab === 'skills' ? { place: location.skills ?? {}, key: 'skills' as const } : installed && { place: installed, key: 'installed' as const };
+  // Skills keep their own place: the tab never reads or writes the Installed one (apps-location `skills`). Experts show
+  // their Installed in their own tab (AppsSettingsCard), not on the Installed page.
+  const listing = location.tab === 'skills' ? { place: location.skills ?? {}, key: 'skills' as const, section: 'skills' as const }
+    : location.tab === 'experts' ? undefined
+    : installed && { place: installed, key: 'installed' as const, section: location.tab === 'market' ? 'apps' as const : location.tab };
   const [operations] = useState(createAppOperations);
 
   const closeAgentDetail = () => {
@@ -66,7 +68,7 @@ const AppsMainPanel = observer(function AppsMainPanel(): ReactElement {
                     agentDetailFrom: 'apps',
                   })}
                   installedPage={listing && <InstalledManager place={listing.place}
-                    section={location.tab === 'market' ? 'apps' : location.tab}
+                    section={listing.section}
                     onPlace={(next) => moveAppsLocation((here) => ({ ...here, [listing.key]: next }))}
                     onOpenAgent={(agentId, deviceId) => { void followLink({ kind: 'agent-app-detail', agentId, deviceId }); }}
                     onOpenApp={(appId, deviceId) => { void followLink({ kind: 'app-detail', extensionId: appId, deviceId }); }} />}
@@ -80,13 +82,8 @@ const AppsMainPanel = observer(function AppsMainPanel(): ReactElement {
         <AgentDetailHost key={`${agentDetail.deviceId ?? 'local'}:${agentDetail.agentId}`} target={agentDetail}>
           <AgentAppDetailDialog
             agentId={agentDetail.agentId}
-            initialAdvanced={!!installed}
-            onConfigureDevice={deviceId => openAgentDeviceSettings(navigate, agentDetail.agentId, deviceId)}
+            restoreInstalledFocus={!!installed}
             onClose={closeAgentDetail}
-            onCreate={() => {
-              setParams({ agentDetail: undefined, agentDetailFrom: undefined });
-              navigate('new-session', { agentId: agentDetail.agentId, deviceId: agentDetail.deviceId });
-            }}
           />
         </AgentDetailHost>
       )}
@@ -94,22 +91,11 @@ const AppsMainPanel = observer(function AppsMainPanel(): ReactElement {
   );
 });
 
-function deviceDetailHost(deviceId: string) {
-  const device = remoteHostsStore.device(deviceId);
-  return machineLibraryHost({
-    deviceId,
-    deviceLabel: device?.label ?? deviceId,
-    online: device?.isOnline ?? false,
-    lastSeenAt: device?.lastSeenAt ?? null,
-    hostKind: device?.hostKind,
-  });
-}
-
 const AgentDetailHost = observer(function AgentDetailHost({ target, children }: {
   target: AgentAppDetailLink;
   children: ReactNode;
 }) {
-  const host = target.deviceId ? deviceDetailHost(target.deviceId) : LOCAL_LIBRARY_HOST;
+  const host = target.deviceId ? agentDetailHost(target.deviceId) : LOCAL_LIBRARY_HOST;
   return <LibraryHostProvider value={host}>{children}</LibraryHostProvider>;
 });
 

@@ -70,23 +70,23 @@ describe('process logging on parent disconnect', () => {
     expect(result.signal).toBeNull();
     expect(result.stderr).toContain('first shutdown warning');
     expect(result.stderr).toContain('second shutdown warning');
-  }, 20_000);
+  });
 
   it('exits after IPC and the stderr reader close with queued shutdown warnings', async () => {
     const result = await run(true);
     expect(result.code).toBe(0);
     expect(result.signal).toBeNull();
-  }, 20_000);
+  });
 
   it('exits if the parent disconnected before logging was initialized', async () => {
     const result = await run(true, 'late');
     expect(result.code).toBe(0);
     expect(result.signal).toBeNull();
-  }, 20_000);
+  });
 
   it('exits with warnings already backlogged before the parent disconnects', async () => {
     const result = await run(true, 'backlog');
     expect(result.code).toBe(0);
     expect(result.signal).toBeNull();
-  }, 20_000);
+  });
 });

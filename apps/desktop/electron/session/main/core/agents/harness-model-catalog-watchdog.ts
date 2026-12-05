@@ -96,8 +96,7 @@ export function watchForInactivity(
       fire(new ProbeFailure('stalled',
         `${pluginId}: ACP 探测停摆 —— 进程仍活着,但已连续 ${inactivityLimitMs}ms 没有任何输出`
       ));
-    }, inactivityLimitMs);
-    timer.unref?.();
+    }, inactivityLimitMs).unref();
   };
   const bump = (): void => arm();
 

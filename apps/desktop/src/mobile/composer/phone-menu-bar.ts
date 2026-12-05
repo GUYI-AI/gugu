@@ -5,8 +5,8 @@ const PHONE_COMPOSER_MENU_BAR = {
   room: ['topics', 'agents'],
   agent: ['work', 'skills', 'agents'],
   roomAgent: ['work', 'skills', 'topics', 'agents'],
-  create: ['work', 'project', 'skills'],
-  projectTask: ['work', 'folder', 'skills'],
+  create: ['work', 'skills'],
+  groupTask: ['work', 'folder', 'skills'],
 } as const
 
 type PhoneMenuSurface = keyof typeof PHONE_COMPOSER_MENU_BAR

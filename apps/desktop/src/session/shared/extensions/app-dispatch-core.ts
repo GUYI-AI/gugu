@@ -1,4 +1,4 @@
-import type { AppSpawnAction } from '@gugu/session-core/session-record/contract';
+import { NOT_IN_ANY_CHAT, type AppSpawnAction } from '@gugu/session-core/session-record/contract';
 import type { ExtensionCapability } from './manifest';
 import { decodeTypedId } from '@gugu/core/shared/typedId.mjs';
 import { personId } from './app-runtime-protocol';
@@ -157,7 +157,7 @@ export type DispatchSpawn = AppSpawnAction['spawn'];
 
 function spawnOf(spawn: unknown): DispatchSpawn {
   if (!named(spawn)) return {};
-  const shape = 'spawn is { title?, harness?, model?, transport?, project?, chat?, device? }';
+  const shape = 'spawn is { title?, harness?, model?, transport?, cwd?, chat, device? }';
   if (typeof spawn !== 'object' || Array.isArray(spawn)) return invalid(shape);
   const out: DispatchSpawn = {};
   for (const [key, value] of Object.entries(spawn as Record<string, unknown>)) {
@@ -174,9 +174,13 @@ function spawnFieldInto(out: DispatchSpawn, key: string, value: unknown, shape: 
     if (value !== 'acp' && value !== 'pty') invalid('spawn.transport is "acp" (a chat UI session) or "pty" (a terminal session)');
     out.transport = value;
   } else if (key === 'chat') {
-    if (typeof value !== 'string' || !UUID.test(value)) invalid("spawn.chat is a chat's id, a string as getContext() gives it");
-    out.chat = value;
-  } else if (key === 'title' || key === 'harness' || key === 'model' || key === 'project') {
+    if (value !== NOT_IN_ANY_CHAT && (typeof value !== 'string' || !UUID.test(value))) {
+      invalid(`spawn.chat is a chat's id, a string as getContext() gives it, or "${NOT_IN_ANY_CHAT}"`);
+    }
+    out.chat = value as string;
+  } else if (key === 'project') {
+    invalid("spawn.project is gone (API 73): spawn.cwd, one of the group's folders on that computer");
+  } else if (key === 'title' || key === 'harness' || key === 'model' || key === 'cwd') {
     if (typeof value !== 'string' || !value.trim()) invalid(`spawn.${key} is a non-empty string`);
     out[key] = value;
   } else invalid(`${shape}: no ${key}`);

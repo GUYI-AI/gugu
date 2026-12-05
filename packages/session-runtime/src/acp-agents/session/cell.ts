@@ -46,6 +46,7 @@ import {
   makeToolId,
   permissionWaitKind,
   runningBackgroundCommands,
+  withDeclaredEffortCategory,
 } from '@gugu/session-core/acp';
 import type { Result } from '@gugu/session-shared';
 import { errorDetail, ok, toSerializedError } from '@gugu/session-shared';
@@ -75,10 +76,8 @@ import { acceptPromptMessage, cancelledPromptResult, settleAcceptedRequests, typ
 import { PromptEchoes } from './prompt-echoes';
 import { prepareNativePrompt, type NativePromptPreparation } from './prompt-preparation';
 import { replyItems } from '@gugu/session-core/session-record/reply-process';
-import { machineOutcome, outcomeFromStopReason, outlivesTurn } from './cell-turn-outcome';
-import { findToolCall, isEmptyPayload, type FillSource, type ToolUpdateEvent } from './cell-tool-fill';
-import { withoutReplayedContext } from './cell-replay-context';
-import { isOwnerOrigin, promptTrigger } from './cell-prompt-trigger';
+import { isOwnerOrigin, machineOutcome, outcomeFromStopReason, outlivesTurn, promptTrigger } from './cell-turn-metadata';
+import { findToolCall, isEmptyPayload, withoutReplayedContext, type FillSource, type ToolUpdateEvent } from './cell-history';
 import { isInvalidToken, isUnsupportedSessionClose } from './cell-provider-errors';
 import { REVERT_POINT_TIMEOUT_MS, revertAvailable, withTimeout } from './cell-revert-point';
 
@@ -550,7 +549,7 @@ export class SessionCell {
       if (text === prompt.text) continue;
       const result = text === null ? this.removeQueuedPrompt(prompt.id) : this.editQueuedPrompt(prompt.id, {
         text, origin: prompt.origin, hiddenContext: prompt.hiddenContext,
-        attachments: prompt.attachments, files: prompt.files, annotations: prompt.annotations, coalesceKey: prompt.coalesceKey,
+        attachments: prompt.attachments, annotations: prompt.annotations, coalesceKey: prompt.coalesceKey,
       });
       if (!result.success) throw new Error(`Cannot reconcile recovered delivery: ${result.error.type}`);
     }
@@ -634,6 +633,7 @@ export class SessionCell {
 
   push(event: NormalizedEvent, submitted = false): void {
     if (event.kind === 'ignored') return;
+    if (event.kind === 'config') event = { ...event, options: this.withDeclaredCategories(event.options) };
     if (event.kind === 'terminal_snapshots') {
       this.transcript.pushEvent(event);
       return; // Materialization consumes a snapshot; it cannot notify its own producer.
@@ -2298,7 +2298,7 @@ export class SessionCell {
   private markPromptStarted(prompt: QueuedPrompt, opts: SendPromptOptions | undefined): void {
     this.workStartedByOwner = isOwnerOrigin(prompt.origin);
     this.queuedTurnFence = opts?.fromQueue === true
-      && (prompt.queueTiming !== 'next-tool-call' || prompt.origin !== 'communication' || !!prompt.attachments?.length || !!prompt.files?.length);
+      && (prompt.queueTiming !== 'next-tool-call' || prompt.origin !== 'communication' || !!prompt.attachments?.length);
     this.promptSequence += 1;
   }
 
@@ -2379,8 +2379,6 @@ export class SessionCell {
         // Steering does not change who opened the turn; retain this input's own origin for conversation readers.
         ...(steered ? { guguOwnerInput: isOwnerOrigin(prompt.origin) } : {}),
       },
-      ...(prompt.files?.length ? { files: prompt.files.map(({ itemId, name, mimeType, sizeBytes, imageDimensions }) =>
-        ({ itemId, name, mimeType, sizeBytes, ...(imageDimensions ? { imageDimensions } : {}) })) } : {}),
       ...(prompt.annotations?.length ? { annotations: prompt.annotations } : {}),
       content: [{ type: 'text', text: prompt.text }],
       contentMode: 'replace',
@@ -2499,7 +2497,6 @@ export class SessionCell {
     // Typed turns carry someone's words verbatim, without host context beside them.
     return [
       ...(prompt.origin !== 'typed' && prompt.hiddenContext ? [{ type: 'text' as const, text: prompt.hiddenContext }] : []),
-      ...(prompt.files ?? []).flatMap(file => file.promptText ? [{ type: 'text' as const, text: file.promptText }] : []),
     ];
   }
 
@@ -2736,7 +2733,7 @@ export class SessionCell {
   private nextSteerableQueueHead(): QueuedPrompt | undefined {
     const [head] = this.machine.queuedPrompts;
     if (!head || head === this.blockedQueuedSteer || head.queueTiming !== 'next-tool-call'
-      || head.origin !== 'communication' || head.attachments?.length || head.files?.length || head.queueEdit || head.queueDispatching) return undefined;
+      || head.origin !== 'communication' || head.attachments?.length || head.queueEdit || head.queueDispatching) return undefined;
     return head;
   }
 
@@ -2770,6 +2767,11 @@ export class SessionCell {
     return this.agent.steer(promptRequest, dispatch);
   }
 
+  /** The provider's depth option counts as the effort axis however it is filed (its declared `effort.configId`). */
+  private withDeclaredCategories<T extends { id?: unknown; category?: unknown }>(options: readonly T[]): T[] {
+    return withDeclaredEffortCategory(options, this.liveSettings?.effort?.configId);
+  }
+
   private seedTranscriptMeta(meta?: {
     modes?: SessionModeState | null;
     configOptions?: readonly SessionConfigOption[] | null;
@@ -2780,7 +2782,7 @@ export class SessionCell {
     if (meta.configOptions !== undefined) {
       this.transcript.pushEvent({
         kind: 'config',
-        options: meta.configOptions ?? [],
+        options: this.withDeclaredCategories(meta.configOptions ?? []),
       });
     }
     // 稳定版 `modes` 是 unstable `configOptions` 之外的**另一条**档位来源(gemini 只报这条)。
@@ -3031,9 +3033,9 @@ export class SessionCell {
       seq: 0,
       toolCallId,
       title: fromRequest.title ?? 'Permission request',
-      ...(fromRequest?.toolName != null ? { toolName: fromRequest.toolName } : {}),
-      ...(fromRequest?.outputText != null ? { outputText: fromRequest.outputText } : {}),
-      ...(fromRequest?.contentBlocks != null ? { contentBlocks: fromRequest.contentBlocks } : {}),
+      ...(fromRequest.toolName != null ? { toolName: fromRequest.toolName } : {}),
+      ...(fromRequest.outputText != null ? { outputText: fromRequest.outputText } : {}),
+      ...(fromRequest.contentBlocks != null ? { contentBlocks: fromRequest.contentBlocks } : {}),
       toolKind: fromRequest.toolKind ?? null,
       status: 'pending',
       parentToolCallId: undefined,

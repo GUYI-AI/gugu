@@ -126,13 +126,6 @@ export function locate(tree: AXTree, target: AppStepTarget): Located {
   return one(scope ? tree.descendants(scope.node) : tree.nodes, target, targetWords(target));
 }
 
-function stateLabels(node: AXNode): string[] {
-  return STATES.flatMap((state) => {
-    const value = property(node, state);
-    return value === true || value === 'true' ? [` [${state}]`] : value === undefined || value === false || value === 'false' || value === '' ? [] : [` [${state}=${String(value)}]`];
-  });
-}
-
 /**
  * The page as its accessibility tree outlines it, in ARIA YAML (Playwright's aria snapshot): a line a node — role, name,
  * states, a field's value — wrappers folded away, text its parent's name already says left out. At most
@@ -150,7 +143,10 @@ export function ariaSnapshot(nodes: AXNode[]): string {
     }
     const folded = node.ignored || !role || WRAPS.has(role);
     if (!folded) {
-      const states = stateLabels(node);
+      const states = STATES.flatMap((state) => {
+        const value = property(node, state);
+        return value === true || value === 'true' ? [` [${state}]`] : value === undefined || value === false || value === 'false' || value === '' ? [] : [` [${state}=${String(value)}]`];
+      });
       const value = node.value?.value;
       lines.push(`${'  '.repeat(depth)}- ${role}${name ? ` ${JSON.stringify(name)}` : ''}${states.join('')}${value !== undefined && value !== '' ? `: ${JSON.stringify(String(value))}` : ''}`);
       if (FIELD.test(role)) return;

@@ -22,8 +22,8 @@ describe('composerModelTriggerLabel —— 括号是规格还是身份', () => {
 
 
 it('keeps native preparation reachable with zero models and removes the empty menu after preparation', () => {
-  expect(resolveComposerModelPanel({ modelCount: 0, effortCount: 0, unlock: false, notice: true }))
+  expect(resolveComposerModelPanel({ modelCount: 0, effortCount: 0, notice: true }))
     .toEqual({ kind: 'shown', modelRow: 'none' });
-  expect(resolveComposerModelPanel({ modelCount: 0, effortCount: 0, unlock: false }))
+  expect(resolveComposerModelPanel({ modelCount: 0, effortCount: 0 }))
     .toEqual({ kind: 'hidden' });
 });

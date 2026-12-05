@@ -45,7 +45,7 @@ function diagnostics(): ImeHoldDiagnostics {
   return scope.__guguIme;
 }
 
-export interface ImeHold {
+interface ImeHold {
   /** Goes in the binding's compartment: releases early once CodeMirror has read the input. */
   readonly extension: Extension;
   /** CodeMirror edits through an EditContext here (Chrome Android): the patched window, no keyboard-session hold. */

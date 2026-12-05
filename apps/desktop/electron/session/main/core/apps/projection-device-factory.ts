@@ -5,7 +5,7 @@ import { appsService } from './apps-root';
 import { createProjectionImageDecoder } from './projection-image';
 import { openMediaProcess } from '../../../../../native/projection-media/node/host.mjs';
 
-export type ProjectionDeviceFactoryOptions = Pick<ProjectionDeviceHostOptions, 'identity' | 'report'> & {
+type ProjectionDeviceFactoryOptions = Pick<ProjectionDeviceHostOptions, 'identity' | 'report'> & {
   /** Trusted host configuration, never App/RPC arguments. Missing artifacts fail closed. */
   executables(): { executable: string; ffmpeg: string };
 };

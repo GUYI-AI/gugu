@@ -7,8 +7,6 @@ import type { MachineLimitRefusal } from '@gugu/core/cloud/machineLimit'
 import type { SshKeyInstallOutcome, SshPrompt } from '../src/session/shared/ssh-prompt'
 
 export const SERVER_SSH_INSTALL_CHANNELS = {
-  /** 一行安装命令(连不上 SSH 的机器照旧用它),按桌面自己的通道拼好(invoke)。 */
-  info: 'server-ssh-install:info',
   /** 读本机 ~/.ssh/config 里配好的主机(invoke)。 */
   listHosts: 'server-ssh-install:list-hosts',
   /** 开始一次安装(invoke,回 { runId })。 */

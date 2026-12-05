@@ -6,7 +6,10 @@ import { useAppDetailRequest } from '@renderer/features/apps/use-app-detail-requ
 import { currentAppsLocation, moveAppsLocation, openAppsLocation, previousAppsLocation, type AppsLocation, type AppsTab } from '@renderer/features/apps/apps-location';
 import { navigateBack } from '@renderer/lib/components/nav-buttons';
 import { messageForUser } from '@/lib/userFacingError';
-import { BookOpen, CircleAlert, LayoutGrid, Plug, SquareTerminal } from '@/lib/icons';
+import { BookOpen, CircleAlert, LayoutGrid, Plug, SquareTerminal, UserRound } from '@/lib/icons';
+import type { Expert } from '@/lib/experts';
+import { ExpertMarket } from '@renderer/features/apps/panel/expert-market';
+import { expertChoices } from '@renderer/features/sessions/expert-choice';
 import { UI_EVENTS } from '@/lib/uiEvents';
 import { action } from 'mobx';
 import { observer } from 'mobx-react-lite';
@@ -52,7 +55,6 @@ import { AddSkillButton } from '@renderer/features/apps/installed/InstalledSkill
 import { DesktopAppMarket } from '@renderer/features/apps/panel/desktop-app-market';
 import { AgentDetailModal } from '@renderer/features/settings/agents-page/AgentDetailModal';
 import { MarketDetailConfirmations } from '@renderer/features/apps/panel/market-detail-dialog';
-import { openAgentDeviceSettings } from '@renderer/features/apps/agent-app-detail-navigation';
 import { AgentAppDetailDialog } from '@renderer/features/apps/agent-app-detail-dialog';
 import { MarketAppDevices } from '@renderer/features/apps/panel/market-detail-app-devices';
 import { useBrowseList } from '@renderer/features/apps/panel/use-browse-list';
@@ -73,9 +75,7 @@ import {
   localizedManifestText,
   type MarketCategory,
 } from '@shared/extensions/catalog';
-import type {
-  MarketSourceRef,
-} from '@shared/extensions/market';
+import type { MarketListItem, MarketSourceRef } from '@shared/extensions/market';
 import { marketDownloadProgressChannel, marketRefreshedChannel } from '@shared/extensions/marketEvents';
 import type { MarketRefreshed } from '@shared/extensions/market-snapshot';
 import { declaredContexts, type ExtensionManifest } from '@shared/extensions/manifest';
@@ -104,11 +104,8 @@ import {
   takenBack,
   type AppDetail,
   type MarketSubject,
-  type ShelfItem,
   type ShelfState,
 } from './apps-settings-derive';
-
-export type { MarketSubject } from './apps-settings-derive';
 
 export const AppsSettingsCard = observer(function AppsSettingsCard({ onOpenAgentDetail, installedPage, renderInstalledApps, onOpenInstalledApp }: {
   onOpenAgentDetail?: (agentId: string) => void;
@@ -154,6 +151,7 @@ export const AppsSettingsCard = observer(function AppsSettingsCard({ onOpenAgent
   const tab = location.tab;
   // Skills have no market: the tab is its own listing (`location.skills`), never the Installed page.
   const installedPlace = tab === 'skills' ? undefined : installedPlaceOf(location);
+  const [expertKind, setExpertKind] = useState<Expert['kind']>('expert');
   const lastInstalled = useRef(installedPlace);
   const setTab = (next: AppsTab) => {
     if (next === tab) return;
@@ -259,10 +257,10 @@ export const AppsSettingsCard = observer(function AppsSettingsCard({ onOpenAgent
     operations.set(operationKey(id), { result: { version, error } });
   });
   // Permission switches in flight, as `<extensionId>\u0000<permission>`, same shape.
-  const [pendingPermissions, setPendingPermissions] = useState<Record<string, true>>({});
-  const permissionsInFlight = useRef<Record<string, true>>({});
+  const [pendingPermissions, setPendingPermissions] = useState<Partial<Record<string, true>>>({});
+  const permissionsInFlight = useRef<Partial<Record<string, true>>>({});
   // On/off switches in flight, by extension id.
-  const [switching, setSwitching] = useState<Record<string, true>>({});
+  const [switching, setSwitching] = useState<Partial<Record<string, true>>>({});
 
 
   // `useSessionMessages` hands back a fresh closure every render, so keying an
@@ -345,11 +343,11 @@ export const AppsSettingsCard = observer(function AppsSettingsCard({ onOpenAgent
    * null = 市场里没有它;市场读不到就 reject —— 两者对人说的不一样。
    */
   const shelfItemFor = useCallback(
-    async (appId: string): Promise<ShelfItem | null> =>
+    async (appId: string): Promise<MarketListItem | null> =>
       fullShelf?.items.find((item) => item.manifest.id === appId) ?? (await marketEntry.fetch(hostKeyRef.current, appId)),
     [fullShelf]
   );
-  const withShelfItem = async (appId: string, name: string, act: (item: ShelfItem) => void): Promise<void> => {
+  const withShelfItem = async (appId: string, name: string, act: (item: MarketListItem) => void): Promise<void> => {
     try {
       const item = await shelfItemFor(appId);
       if (item) act(item);
@@ -755,10 +753,10 @@ export const AppsSettingsCard = observer(function AppsSettingsCard({ onOpenAgent
   // ── derived views ───────────────────────────────────────────────────────
   const installedById = useMemo(() => (apps ? new Map(apps.manifests.map((manifest) => [manifest.id, manifest])) : null), [apps]);
 
-  const lifecycleOf = (appId: string, item?: Pick<ShelfItem, 'manifest' | 'cloud'>): AppLifecycle =>
+  const lifecycleOf = (appId: string, item?: Pick<MarketListItem, 'manifest' | 'cloud'>): AppLifecycle =>
     lifecycleFor({ apps, installedById, updates, onRail, translate }, appId, item);
 
-  const runLifecycle = (appId: string, state: AppLifecycle, item?: ShelfItem) => {
+  const runLifecycle = (appId: string, state: AppLifecycle, item?: MarketListItem) => {
     const installed = installedById?.get(appId);
     if (!state) return;
     if (state.kind === 'get' && item) void installFromShelf(item.ref, appId);
@@ -768,6 +766,19 @@ export const AppsSettingsCard = observer(function AppsSettingsCard({ onOpenAgent
     else if (state.kind === 'open') openApp(appId);
   };
 
+
+  /**
+   * 「用这个专家」: the composer that opened the market (its 「去市场找更多」) gets it and is shown again; otherwise the
+   * new-agent page. A quick prompt clicked on its page goes into that composer too.
+   */
+  const takeExpert = (expert: Expert, prompt?: string) => {
+    const composer = expertChoices.takeMarketComposer();
+    const draftKey = composer?.draftKey ?? NEW_SESSION_DRAFT_KEY;
+    expertChoices.set(draftKey, expert);
+    if (prompt) composerDrafts.set(draftKey, prompt);
+    if (composer) composer.reopen();
+    else navigate('new-session');
+  };
 
   /** 「对 agent 说」点一句:新建任务那一页,这句已经填在输入框里(它读新建框那一格草稿)。只在本机。 */
   const askAgent = remote
@@ -815,7 +826,7 @@ export const AppsSettingsCard = observer(function AppsSettingsCard({ onOpenAgent
     if (host.local) setMarketDetail({ agentId });
     else (onOpenAgentDetail ?? setAgentDetailId)(agentId);
   };
-  const openShelfDetail = (item: ShelfItem) => {
+  const openShelfDetail = (item: MarketListItem) => {
     setJustInstalled(null);
     keepSubject({ manifest: item.manifest, installRef: item.ref, cloud: item.cloud });
     // Another App picked beside the list: the same step, so the way back is still to before the first.
@@ -880,7 +891,7 @@ export const AppsSettingsCard = observer(function AppsSettingsCard({ onOpenAgent
     setQuery(replacementId);
   };
 
-  const searchPlaceholder = searchPlaceholderOf(tab, translate);
+  const searchPlaceholder = searchPlaceholderOf(tab, translate, expertKind);
   const pendingPermissionsOf = (appId: string) => pendingPermissionsIn(pendingPermissions, appId);
 
   if (renderInstalledApps) {
@@ -951,7 +962,7 @@ export const AppsSettingsCard = observer(function AppsSettingsCard({ onOpenAgent
         aria-label={translate('apps.tabMarket')}
         value={[tab]}
         onValueChange={([value]) => {
-          if (value === 'agents' || value === 'market' || value === 'connectors' || value === 'skills') setTab(value);
+          if (value === 'agents' || value === 'market' || value === 'connectors' || value === 'skills' || value === 'experts') setTab(value);
         }}
       >
         <ToggleGroupItem value="agents" data-testid="apps-section-agents">
@@ -970,9 +981,13 @@ export const AppsSettingsCard = observer(function AppsSettingsCard({ onOpenAgent
           <BookOpen className="size-4" aria-hidden />
           {translate('apps.tabSkills')}
         </ToggleGroupItem>
+        <ToggleGroupItem value="experts" data-testid="apps-section-experts">
+          <UserRound className="size-4" aria-hidden />
+          {translate('apps.tabExperts')}
+        </ToggleGroupItem>
       </ToggleGroup>
       <div className="mk-market-actions">
-        {!installedPlace && tab !== 'skills' && (!detail || browsing) && search}
+        {(tab === 'experts' || (!installedPlace && tab !== 'skills' && (!detail || browsing))) && search}
         {/* Skills have no market: the section is what is on the device (and its projects). */}
         {tab !== 'skills' && <ToggleGroup className="mk-scope" size="sm" aria-label={translate('apps.tabMarket')}
           value={[installedPlace ? 'installed' : 'market']} onValueChange={([value]) => selectScope(value)}>
@@ -1145,7 +1160,7 @@ export const AppsSettingsCard = observer(function AppsSettingsCard({ onOpenAgent
     );
   }
 
-  const listing = tab === 'skills' || !!location.installed;
+  const listing = tab === 'skills' || (tab !== 'experts' && !!location.installed);
   const shownTab = listing ? null : tab;
   return (
     <div className="mk" data-testid="apps-store" ref={rootRef}>
@@ -1155,6 +1170,10 @@ export const AppsSettingsCard = observer(function AppsSettingsCard({ onOpenAgent
         {listing && installedPage}
 
         {shownTab === 'connectors' && <ConnectorMarketPage query={query} />}
+
+        {shownTab === 'experts' && (
+          <ExpertMarket query={query} installedOnly={!!installedPlace} kind={expertKind} onKindChange={setExpertKind} onUse={takeExpert} />
+        )}
 
         {shownTab === 'agents' && (
           <div className="pb-14" data-testid="agent-market-panel">
@@ -1230,13 +1249,7 @@ export const AppsSettingsCard = observer(function AppsSettingsCard({ onOpenAgent
 
       </fieldset>
       {shown && marketDetail && (
-        <AgentAppDetailDialog agentId={marketDetail.agentId} onClose={closeMarketDetail} onConfigureDevice={deviceId => {
-          closeMarketDetail();
-          openAgentDeviceSettings(navigate, marketDetail.agentId, deviceId);
-        }} onCreate={() => {
-          closeMarketDetail();
-          navigate('new-session', { agentId: marketDetail.agentId });
-        }} />
+        <AgentAppDetailDialog agentId={marketDetail.agentId} onClose={closeMarketDetail} />
       )}
       {agentDetailId && <AgentDetailModal agentId={agentDetailId} onClose={() => setAgentDetailId(null)} />}
     </div>

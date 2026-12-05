@@ -1,8 +1,8 @@
 import type { AgentProviderId } from '@gugu/session-plugins/agents';
 import { observer } from 'mobx-react-lite';
-import { useEffect, useMemo } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { asMounted, getGitRepositoryStore, getProjectStore } from '@renderer/features/projects/stores/project-selectors';
-import { useCreateSessionCallback } from '@renderer/features/sessions/create-session-modal/use-create-session-callback';
+import { useCreateSessionCallback, type ExpertCreation } from '@renderer/features/sessions/create-session-modal/use-create-session-callback';
 import { useCreateSessionState } from '@renderer/features/sessions/create-session-modal/use-create-session-state';
 import { useSessionSettings, type NewSessionSettings } from '@renderer/features/sessions/hooks/useSessionSettings';
 import { Unknown } from '@/components/ui/Unknown';
@@ -23,13 +23,13 @@ import { Button } from '@/components/ui/Button';
 import { cn } from '@/lib/cn';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 
-// 新建页与项目首页、会话页共用底部 composer。Project context is optional in the UI.
+// 新建页与群页、会话页共用底部 composer。Project context is optional in the UI.
 // The current session-page task model still requires a
 // projectId internally, so an unscoped task runs in an isolated app-owned git directory; choosing a
 // project replaces that internal context with the selected repository. Projectless sends stay in
 // the global Tasks section; selected-project sends stay under that project.
 
-// Exported so the project home and the chat's task dispatch reuse this exact createSession input and submission path;
+// Exported so the group page and the chat's task dispatch reuse this exact createSession input and submission path;
 // the context tray controls are shared too (composer-context-tray.tsx). 新建页在这份共享 composer 上加标题。
 export const NewSessionComposer = observer(function NewSessionComposer(props: Omit<NewSessionComposerProps, 'sessionSettings'>) {
   const { settings, reload } = useSessionSettings();
@@ -49,7 +49,7 @@ const NewSessionComposerReady = observer(function NewSessionComposerReady({
   isContextPending,
   birthChatId,
   agentCardChatId,
-  joinsProjectGroup = false,
+  birthFolder,
   onSessionCreated,
   machine = null,
   draftKey,
@@ -58,6 +58,8 @@ const NewSessionComposerReady = observer(function NewSessionComposerReady({
   workspaceId,
   preferredProvider,
   sendWithoutProject,
+  expert,
+  askFolder,
 }: {
   projectId: string | undefined;
   // gugu #2525: 非空 = 当前创建上下文不可提交（所选设备离线 / 非本机 / 默认值读写失败）。
@@ -74,8 +76,8 @@ const NewSessionComposerReady = observer(function NewSessionComposerReady({
   birthChatId?: string;
   /** gugu-dev#181 派任务:首句落成这个对话里的一张 Agent 卡,人留在原处;没有 = 建完打开它(见 useCreateSessionCallback)。 */
   agentCardChatId?: string;
-  /** Project provisioning joins the Agent to the project’s group. */
-  joinsProjectGroup?: boolean;
+  /** Explicitly selected folder to mount after admission. */
+  birthFolder?: import('@shared/core/sessions/create-session').BirthGroup['folder'];
   onSessionCreated?: (result: { projectId: string; sessionId: string }) => void;
   /**
    * #6264 所选机器是另一台(一套工作台:项目就是那台机器上的项目,建会话走同一条路);
@@ -92,7 +94,7 @@ const NewSessionComposerReady = observer(function NewSessionComposerReady({
   /** 这一框是「新任务 / 定时任务」:框换色、标签进框(gugu-dev#181)。 */
   verb?: ComposerVerbLook;
   /**
-   * #7341 这个项目里从哪个文件夹开工(项目首页的文件夹卡 / 托盘上选的那一个)。
+   * #7341 这个项目里从哪个文件夹开工(群页的文件夹卡 / 托盘上选的那一个)。
    * 缺省 = 项目根目录。只能是这个项目的文件夹 —— 不是的,主进程建会话时拒掉(fail loud)。
    */
   workspaceId?: string | null;
@@ -102,12 +104,19 @@ const NewSessionComposerReady = observer(function NewSessionComposerReady({
    * 任务在那边按同一条路建。能按 = 有内容、选中了智能体;`blocked` / `blockReason` 照旧挡。
    */
   sendWithoutProject?: (input: InitialSessionState) => void;
+  /** The expert the new agent carries, or the team it leads (AgentCreationBlock's expert chip). */
+  expert?: ExpertCreation | null;
+  /**
+   * No folder chosen yet (every Agent is born with one): send stays pressable, and pressing it asks for the folder here;
+   * true = one was chosen, and the turn goes as soon as this box can send. A cancel sends nothing and says nothing.
+   */
+  askFolder?: () => Promise<boolean>;
   sessionSettings: NewSessionSettings;
 }) {
   const { translate } = useSessionMessages();
   const { navigate } = useNavigate();
   const repositoryWorkspaceId = (projectId ? asMounted(getProjectStore(projectId)) : undefined)?.data.repositoryWorkspaceId ?? null;
-  // Repository store warms lazily; touching it keeps parity with the project home / modal.
+  // Repository store warms lazily; touching it keeps parity with the group page / modal.
   if (projectId) void getGitRepositoryStore(projectId);
 
   const state = useCreateSessionState(
@@ -147,20 +156,31 @@ const NewSessionComposerReady = observer(function NewSessionComposerReady({
       onSessionCreated?.(result);
     },
     birthChatId,
+    birthFolder,
     agentCardChatId,
     beforeCreate: remoteInstall.beforeCreate,
+    expert,
   });
   // 「这一轮带了内容」把附件一并算上:只有附件、没有文字也是一条真首轮(#4325)。
   const hasTurnContent =
     initialSession.prompt.trim().length > 0 || initialSession.attachments.length > 0;
-  const canSend =
-    (sendWithoutProject ? Boolean(initialSession.provider) : canCreate) &&
+  const unblocked =
     !blocked &&
     !blockReason &&
     !isContextPending &&
     !initialSession.providerError &&
     hasTurnContent &&
     !initialSession.issueContextEditorOpen;
+  const canSend = (sendWithoutProject ? Boolean(initialSession.provider) : canCreate) && unblocked && !askFolder;
+  // With no folder there is no project to create in yet (canCreate needs one): words and an agent are enough to ask.
+  const canAsk = Boolean(askFolder) && Boolean(initialSession.provider) && unblocked;
+  // A send that asked for the folder goes once the folder is in: the press already happened.
+  const [sendWhenFolderChosen, setSendWhenFolderChosen] = useState(false);
+  useEffect(() => {
+    if (!sendWhenFolderChosen || !canSend) return;
+    setSendWhenFolderChosen(false);
+    if (sendWithoutProject) sendWithoutProject(initialSession); else handleCreateSession();
+  }, [sendWhenFolderChosen, canSend, handleCreateSession, sendWithoutProject, initialSession]);
   // #2569 交过来的那一句(示例里发的第一句)人已经按过发送了:这一框一能发就替他发一次。只一次 —— 没成就和任何首句一样,
   // 原因写在框下、话留在框里,等他再按。还没有项目的框(示例自己那一框)❌ 替他发:交出去之后它可能还挂着一拍,
   // 这一格已经挪给项目的框了,在这里发只会没项目可建、把「一能发就发」用掉。
@@ -170,7 +190,10 @@ const NewSessionComposerReady = observer(function NewSessionComposerReady({
     draft.setHandoff({ ...handoff, sendWhenReady: false });
     handleCreateSession();
   }, [sendWithoutProject, draft, handoff, canSend, handleCreateSession]);
-  const submit = sendWithoutProject ? () => { if (canSend) sendWithoutProject(initialSession); } : handleCreateSession;
+  // The folder comes first: a send without one (a team's hand-over included) asks for it, then goes.
+  const submit = askFolder ? () => { if (canAsk) void askFolder().then(setSendWhenFolderChosen); }
+    : sendWithoutProject ? () => { if (canSend) sendWithoutProject(initialSession); }
+    : handleCreateSession;
 
   // 外层 wrapper 不画描边/圆角/底色(见 session-composer-styles.ts 的 sessionComposerFrameClassName):
   //    卡的形状归 session-ui 的 composerShell 一处管,这里再画一层就会在四角露出第二条线。
@@ -185,14 +208,13 @@ const NewSessionComposerReady = observer(function NewSessionComposerReady({
       >
           <SessionField
             placeholder={placeholder ?? translate('composer.messagePlaceholder')}
-            showAgentCardGroupHint={Boolean(agentCardChatId && (birthChatId || joinsProjectGroup))}
             verb={verb}
             // Permission profiles are capability-backed and apply to both task and message-page
             // creation. The surface only changes where the created session lands; it must not
             // hide the user's pre-dispatch permission choice.
             showAutoApproveToggle
             onSubmit={submit}
-            canSubmit={canSend}
+            canSubmit={canSend || canAsk}
           />
       </SessionStateProvider>
       {/* gugu #2525: 颜色走 --em-* arbitrary value,不用 text-foreground-destructive 这类 color key ——

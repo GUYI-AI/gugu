@@ -8,8 +8,6 @@ import { CreateSessionPage } from '../../../apps/desktop/src/mobile/agent-watch/
 import { composerDrafts } from '../../../apps/desktop/src/session/renderer/features/sessions/composer-drafts'
 import { mobileCreationDraftKey } from '../../../apps/desktop/src/mobile/agent-watch/create-session-draft'
 import { createNode, createReactHarness, deferred } from '../../support/testHarness'
-import { accountProjectsStore } from '../../../apps/desktop/src/session/renderer/features/projects/stores/account-projects-store'
-import { runInAction } from 'mobx'
 import { freshReplicaAccount } from '../../support/replicaAccount'
 
 type ComposerClient = ReturnType<typeof useAui>['composer']
@@ -29,13 +27,14 @@ vi.mock('../../../apps/desktop/src/components/session-watch/useMachineLabel', ()
 // 新建页从设备目录里挑机器(DESIGN 4a):每一格把要测的那台放进目录。
 const store = vi.hoisted(() => ({ devices: [] as import('@gugu/core/shared/types/chat').Device[] }))
 vi.mock('../../../apps/desktop/src/store/devicesContext', () => ({ useDevicesStore: () => ({ devices: store.devices, phones: [] }) }))
+// Every computer has a folder: a new Agent is born with one (owner 12-04, no 「不用文件夹」).
+vi.mock('../../../apps/desktop/src/lib/groups/groupMounts', async (original) => ({
+  ...(await original<typeof import('../../../apps/desktop/src/lib/groups/groupMounts')>()),
+  myMounts: (await import('../../../apps/desktop/src/lib/replica')).replica({ name: 'myMounts', scope: 'account', fresh: Infinity,
+    read: async () => ['creation-device', 'second-device'].map((deviceId) => ({ chatId: 'any-chat', deviceId, path: '/work/notes', createdAt: '2026-12-04T10:00:00.000Z' })) }),
+}))
 vi.mock('../../../apps/desktop/src/hooks/useWakeCloudComputer', () => ({
   useCloudComputerWake: () => ({ issue: null, dropped: false, retry: vi.fn() }),
-}))
-const rememberRunMachineCloud = vi.hoisted(() => vi.fn(async () => ({})))
-vi.mock('../../../apps/desktop/src/lib/agentCreateDefaults', () => ({
-  readAgentCreateDefaults: async () => ({ deviceId: null, projectByDevice: {}, projectByChat: {}, machineByProject: {} }),
-  rememberAgentCreateRunMachine: rememberRunMachineCloud,
 }))
 vi.mock('../../../apps/desktop/src/components/session-watch/CreateOptionsPill', () => ({ CreateOptionsPill: () => null }))
 vi.mock('../../../apps/desktop/src/components/session-watch/sessionpage-rpc', () => ({
@@ -84,7 +83,7 @@ beforeEach(async () => {
   rpc.create.mockReset()
   rpc.machine.mockReset()
 })
-afterEach(() => { harness.cleanup(); accountProjectsStore.clear() })
+afterEach(() => { harness.cleanup() })
 
 async function sendFirst() {
   await act(async () => { state.composer!.setText('原来的任务'); state.composer!.send() })
@@ -161,33 +160,5 @@ describe('creation keeps its navigation and draft ownership', () => {
     await act(async () => { state.composer!.setText(`${state.composer!.getState().text}整理今天的会议`); state.composer!.send() })
     expect(rpc.create).toHaveBeenCalledWith(device.device_id, expect.objectContaining({ prompt: '@[meeting-notes](/native/skills/meeting-notes/SKILL.md) 整理今天的会议' }))
     expect(composerDrafts.get(mobileCreationDraftKey(state.owner))).toBe('')
-  })
-
-  // DESIGN 点击路径 4a:进来就有「不选项目 · 默认机器」;点项目行选 work,机器按默认规则换到有它文件夹的那台,发送带那台上的本地项目。
-  it('opens with defaults; picking a project moves to a machine holding its folder and creates there', async () => {
-    const folderOf = (id: string, path: string) => ({ localProjectId: id, name: 'work', rootPath: path, createdAt: '2026-11-01T00:00:00.000Z', chatId: 'chat-work', folders: [{ workspaceId: `ws-${id}`, kind: 'root' as const, path, attachedAt: null }] })
-    const mac = { ...device, device_id: 'mac', label: 'mac' }
-    const gpu = { ...device, device_id: 'gpu', label: 'gpu', projects: [folderOf('gpu-work', '/root/work')] }
-    rpc.create.mockResolvedValue(result)
-    const onCreated = vi.fn()
-    store.devices = [mac, gpu]
-    // The project list is the account project list (accountProjectsStore); its folder path is gpu's published record.
-    runInAction(() => { accountProjectsStore.list = [{ chatId: 'chat-work', name: 'work', archived: false, activeAt: '2026-01-01T00:00:00.000Z', bindings: [{ deviceId: 'gpu', localProjectId: 'gpu-work' }] }] })
-    await harness.render(createNode(CreateSessionPage, { onBack: vi.fn(), onCreated }))
-    const row = (dimension: string) => harness.container.querySelector<HTMLButtonElement>(`[data-testid="agent-watch-create-${dimension}"]`)!
-    expect(row('project').textContent).toBe('项目')
-    expect(rpc.options).toHaveBeenLastCalledWith('mac')
-    const originalComposer = state.composer
-    await act(async () => { row('project').click() })
-    await act(async () => { document.querySelector<HTMLButtonElement>('[data-testid="agent-watch-create-target-choice"][data-option-id="chat-work"]')!.click() })
-    expect(row('project').textContent).toBe('项目')
-    expect(rpc.options).toHaveBeenLastCalledWith('gpu')
-    expect(state.composer).toBe(originalComposer)
-    await sendFirst()
-    expect(rpc.create).toHaveBeenCalledWith('gpu', expect.objectContaining({ projectId: 'gpu-work', prompt: '原来的任务' }))
-    expect(onCreated).toHaveBeenCalledWith(gpu, expect.objectContaining({ conversationId: 'created-task' }), expect.anything(), result)
-    // 记下这个项目上次用的机器(键 = 项目群),下次默认还是它。
-    // The machine choice is remembered on the account (agentCreateDefaults.machineByProject), shared with other clients.
-    await vi.waitFor(() => expect(rememberRunMachineCloud).toHaveBeenCalledWith('chat-work', 'gpu'))
   })
 })

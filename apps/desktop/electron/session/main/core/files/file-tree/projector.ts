@@ -308,8 +308,7 @@ export class FileTreeProjector {
     this.flushTimer = setTimeout(() => {
       this.flushTimer = undefined;
       this.flushDirty();
-    }, FLUSH_COALESCE_MS);
-    this.flushTimer.unref?.();
+    }, FLUSH_COALESCE_MS).unref();
   }
 
   private flushDirty(): void {

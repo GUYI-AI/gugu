@@ -886,26 +886,6 @@ export const usageBarFillWarn = style({
 });
 
 /**
- * 模型清单里那条「去登录」。
- *
- * ⚠️ **2026-08-28 从一枚标签改成一条菜单项**:它现在排在自家模型之后、与它们并列
- * (渐进披露,见 `ComposerModelUnlock`),所以它该长得像清单里的一条,
- * ❌ 不再是塞在行右侧值位上的那枚药丸 —— 那个形状是给「占住模型行」用的,那一版已撤。
- *
- * 只改文字色:用 token 里现成的 info 前景,让它跟旁边的模型条目一眼可分(是动作不是取值),
- * 又不至于变成一块自创配色的彩片。❌ 不加边框/底色 —— 菜单项自己有 hover 态。
- */
-export const settingRowUnlock = style({
-  // Its own line under the group label: beside a short label (「你的 Codex 模型」) the two-line row read as one sentence.
-  flexBasis: '100%',
-  display: 'flex',
-  flexDirection: 'column',
-  alignItems: 'flex-start',
-  color: vars.surfaceInfoForeground,
-  whiteSpace: 'nowrap',
-});
-
-/**
  * 模型清单本身不自己滚:滚动区是 `Combobox.List` 外面那层(primitive 的 ScrollContainer,18rem 封顶),
  * 末尾两条去路(`after`)也在里面,跟着清单一起滚(owner 11-25:「配置模型」是列表最后一行)。
  * ❌ 别在这里再挂 maxHeight/overflow:清单自己一滚,去路就又被挤到它外面、像钉死在底下。
@@ -1046,19 +1026,6 @@ globalStyle(`[data-slot="composer"]:has([data-slot="composer-toolbar"][data-disc
 // (`border-b`/`text-muted-foreground`/`data-pressed:bg-accent`),本仓不收 shadcn 类名,
 // 所以逐条换成 token —— 换的是**写法**不是**形状**:间距、圆角、字号、按下态的强弱关系
 // 都按上游那份照抄。
-
-/** 清单上方的那一行(「去登录」)。上游:`flex flex-wrap gap-1 border-b px-3 py-2`。 */
-export const modelFilterRow = style({
-  display: 'flex',
-  flexWrap: 'wrap',
-  gap: '0.25rem',
-  paddingLeft: '0.75rem',
-  paddingRight: '0.75rem',
-  paddingTop: '0.5rem',
-  paddingBottom: '0.5rem',
-  borderBottom: `1px solid ${vars.border}`,
-});
-
 
 /**
  * 底部「思考」那一段 —— 档位控件(owner 2026-09-17 指定)。
@@ -1718,6 +1685,8 @@ export const modelPanelItemTag = style({
   background: vars.background1,
   color: vars.foregroundMuted,
   fontSize: '10px',
+  // The selected row is bold; its tag keeps the weight of every other row's tag.
+  fontWeight: tokenVars.fontWeightNormal,
   lineHeight: '14px',
   whiteSpace: 'nowrap',
   selectors: {

@@ -9,8 +9,7 @@ export const WINDOW_TONE_BG = { light: '#ffffff', dark: '#0f0f0f' } as const // 
 type WindowTone = keyof typeof WINDOW_TONE_BG
 
 interface MainWindowPresentationDeps {
-  readonly mainWindow: BrowserWindow | null
-  hostThemeColors: () => Record<string, string> | undefined
+  state: Readonly<{ mainWindow: BrowserWindow | null; hostThemeColors: Record<string, string> | undefined }>
   IS_TEST_MODE: boolean
   readAppState: () => Record<string, unknown>
   writeAppState: (state: Record<string, unknown>) => void
@@ -18,14 +17,14 @@ interface MainWindowPresentationDeps {
 }
 
 export function createMainWindowPresentation(deps: MainWindowPresentationDeps) {
-  const { IS_TEST_MODE, readAppState, writeAppState, tellHostPresentationChanged, hostThemeColors } = deps
+  const { IS_TEST_MODE, readAppState, writeAppState, tellHostPresentationChanged, state } = deps
 
   const readWindowTone = (): WindowTone => readAppState().windowTone === 'dark' ? 'dark' : 'light'
 
   // Theme CSS can supply a background Electron cannot use; keep the saved tone as the fallback.
   // A pack's own dark background can differ from the default, for example #0d1117.
   function windowBackground(): string {
-    const bg = hostThemeColors()?.['--em-background']
+    const bg = state.hostThemeColors?.['--em-background']
     return bg && /^(#[0-9a-f]{3,8}|rgba?\([^)]*\))$/i.test(bg) ? bg : WINDOW_TONE_BG[readWindowTone()]
   }
 
@@ -42,21 +41,21 @@ export function createMainWindowPresentation(deps: MainWindowPresentationDeps) {
   let mainWindowContentsRequested = false
 
   function loadMainWindowContents(): void {
-    if (!deps.mainWindow || deps.mainWindow.isDestroyed()) return
+    if (!state.mainWindow || state.mainWindow.isDestroyed()) return
     mainWindowContentsRequested = true
     const devUrl = process.env.VITE_DEV_SERVER_URL
-    deps.mainWindow.loadURL(devUrl || 'gugu-app://app/index.html')
-    if (devUrl && !IS_TEST_MODE && process.env.GUGU_DEVTOOLS === '1') deps.mainWindow.webContents.openDevTools()
+    state.mainWindow.loadURL(devUrl || 'gugu-app://app/index.html')
+    if (devUrl && !IS_TEST_MODE && process.env.GUGU_DEVTOOLS === '1') state.mainWindow.webContents.openDevTools()
   }
 
   // Reveal a window hidden in the tray before asking whether to reload or quit.
   // A prompt attached while the window stays hidden can leave recovery blocked and local agents unable to get tokens.
   async function askAfterRepeatedRendererCrashes(count: number): Promise<CrashDialogChoice> {
-    if (!deps.mainWindow || deps.mainWindow.isDestroyed()) return 'no-window'
-    deps.mainWindow.show()
-    deps.mainWindow.focus()
+    if (!state.mainWindow || state.mainWindow.isDestroyed()) return 'no-window'
+    state.mainWindow.show()
+    state.mainWindow.focus()
     const copy = hostCopy().rendererCrash
-    const { response } = await dialog.showMessageBox(deps.mainWindow, {
+    const { response } = await dialog.showMessageBox(state.mainWindow, {
       type: 'error',
       message: copy.title,
       detail: hostText(copy.detail, { count: String(count) }),

@@ -24,7 +24,7 @@ import { watchRendererRevisionReconcile } from './accountRevisionReconcile'
 const log = rendererLogger('chat/line')
 
 /** 一条线的「对端读到哪了」水位表(per-OTHER-member last_read_seq)。容器见 hooks/the conversation owner。 */
-export type MemberReadSeqsStore = {
+type MemberReadSeqsStore = {
   /** 表现在属于哪条 chat(#1529:同会话单调 merge,换会话整体替换)。 */
   memberReadSeqsChatRef: { current: string | null }
   setMemberReadSeqs: Dispatch<SetStateAction<Record<string, number>>>
@@ -32,7 +32,7 @@ export type MemberReadSeqsStore = {
   readMemberReadSeqs: () => Record<string, number>
 }
 
-export type ChatLine = MemberReadSeqsStore & {
+type ChatLine = MemberReadSeqsStore & {
   userId: string
   chatId: string
   /** The thread this line shows (null = its main timeline); only that thread's replies reach the thread view. */

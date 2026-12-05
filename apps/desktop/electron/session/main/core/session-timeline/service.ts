@@ -1,7 +1,7 @@
 import { buildSessionPermissionOptions, PERMISSION_OPTIONS_UNREADABLE } from '@shared/session-permission-options';
 import { nativePublicationFailures, nativePublicationResult } from '../sessions/native-publication-host';
 import { runtimeModelId } from '@gugu/session-core/models/custom-model';
-import { turnAnnotationSchema, promptAttachmentSchema, turnFileSchema } from '@gugu/session-core/acp/client';
+import { turnAnnotationSchema, promptAttachmentSchema } from '@gugu/session-core/acp/client';
 import { SessionInputAdmissionError, sessionInputAdmission } from '@gugu/core/shared/sessionInputAdmission';
 import { priorInputAdmission, sameInput, type InputAdmissionPayload } from './input-admission';
 import { resetAsks, respond as respondAsk, respondQuestion as respondAskQuestion, withdrawAll } from '../asks/ask';
@@ -107,7 +107,6 @@ export type { SessionTimelineFactory } from './record-timeline';
 export { locateRow, readSessionRow, setConnectionConfigRootResolver } from './session-rows';
 export type { ConnectionConfigRootResolver } from './session-rows';
 export { subscribe, subscribePreview, unsubscribe, unsubscribeAll } from './subscriptions';
-export { syncAsked } from './asked-sync';
 export { sessionHasRecordedTurn } from './recorded-turn';
 export type { SessionTimelineFailure, SessionTimelineResult } from './timeline-entries';
 
@@ -572,6 +571,12 @@ export async function readOpenedFile(
   }
 }
 
+/** Look up the requested image in this session before touching its record. */
+export async function readToolImage({ conversationId, itemId, index }: { conversationId: string; itemId: string; index: number }) {
+  // The visible tile already came from a loaded timeline. Reading it must not restart the record source.
+  return withTimeline(conversationId, timeline => timeline.readToolImage?.(itemId, index) ?? null, { cachedOnly: true });
+}
+
 /** 这条会话给人打开过的文件与网页,最近的在前(桌面「输出」、手机读的都是这一份)。 */
 export async function outputs(input: { conversationId: string }): Promise<SessionTimelineResult<OpenedOutput[]>> {
   return { ok: true, value: await sessionOutputs(input.conversationId) };
@@ -640,7 +645,7 @@ const sessionsSubscriptions = new Map<string, { stop: () => void }>();
 const SESSIONS_PUSH_DEBOUNCE_MS = 200;
 
 /** 列表上看得见、又不经状态写入者的变化:会话增删、这几格元信息,以及会话给自己排的定时。 */
-const LISTED_FIELDS = ['title', 'isPinned', 'isPinnedToSidebar', 'archivedAt', 'parentSessionId', 'nativeUnreadKeys', 'nativeLastMessage', 'lastAnswered'];
+const LISTED_FIELDS = ['title', 'isPinned', 'isPinnedToSidebar', 'archivedAt', 'parentSessionId', 'nativeUnreadKeys', 'nativeLastMessage', 'lastAnswered', 'bornInChatId'];
 function changesSessionList(channel: string, data: unknown): boolean {
   if (channel === sessionCreatedChannel.name) {
     return true;
@@ -764,17 +769,16 @@ export async function send(input: InputAdmissionPayload, admissionFence?: () => 
 
 type InputRequestError = { code: string; message: string };
 
-function invalidSendInput({ clientMessageId, text, files, attachments, annotations, steerIfBusy }: InputAdmissionPayload): InputRequestError | undefined {
+function invalidSendInput({ clientMessageId, text, attachments, annotations, steerIfBusy }: InputAdmissionPayload): InputRequestError | undefined {
   if (steerIfBusy !== undefined && steerIfBusy !== true) return { code: 'invalid_request', message: '插话意图无效' };
-  if ((files !== undefined && !turnFileSchema.array().safeParse(files).success)
-    || (attachments !== undefined && !promptAttachmentSchema.array().safeParse(attachments).success)) {
+  if (attachments !== undefined && !promptAttachmentSchema.array().safeParse(attachments).success) {
     return { code: 'invalid_request', message: '附件引用无效' };
   }
   if (annotations !== undefined && !turnAnnotationSchema.array().safeParse(annotations).success) return { code: 'invalid_request', message: '评论无效' };
   if (clientMessageId !== undefined && (!clientMessageId.trim() || clientMessageId.length > 256)) {
     return { code: 'invalid_request', message: '消息标识无效' };
   }
-  if (!text.trim() && !files?.length && !attachments?.length && !annotations?.length) {
+  if (!text.trim() && !attachments?.length && !annotations?.length) {
     return { code: 'empty_text', message: '消息是空的' };
   }
 }
@@ -793,13 +797,13 @@ function checkSendAdmission(input: InputAdmissionPayload, rejection?: InputReque
 }
 
 function sendToRuntimeFork(
-  { conversationId, text, clientMessageId, files, attachments, annotations, steerIfBusy }: InputAdmissionPayload,
+  { conversationId, text, clientMessageId, attachments, annotations, steerIfBusy }: InputAdmissionPayload,
   admissionFence?: () => void,
 ): InputAdmissionResult {
   try {
     admissionFence?.();
     sessionLife().enqueue({ sessionId: conversationId, messageId: clientMessageId ?? crypto.randomUUID(), text: text.trim(), kind: 'ordinary',
-      delivery: { queue: true, origin: 'manual', ...(steerIfBusy ? { steerIfBusy } : {}), ...(files?.length ? { files } : {}), ...(attachments?.length ? { attachments } : {}),
+      delivery: { queue: true, origin: 'manual', ...(steerIfBusy ? { steerIfBusy } : {}), ...(attachments?.length ? { attachments } : {}),
         ...(annotations?.length ? { annotations } : {}) } });
     return { ok: true, value: { accepted: 'queued', admission: 'accepted', ...(clientMessageId ? { clientMessageId } : {}) } };
   } catch (error) {
@@ -868,7 +872,7 @@ export async function updateSession(
       await renameSession(row.id, input.title);
     }
     if (typeof input.pinned === 'boolean') {
-      const { setSessionPinned } = await import('@main/core/sessions/setSessionPinned');
+      const { setSessionPinned } = await import('@main/core/sessions/session-pin-write');
       await setSessionPinned(row.id, input.pinned);
     }
     if (input.archived === true) {

@@ -55,8 +55,8 @@
 .gg-model-card-heading .gg-model-icon-button { width: 28px; height: 28px; }
 .gg-model-page .gg-settings-row-control > div { gap: 12px; }
 .gg-model-page .gg-settings-row-control .gg-model-icon-button { width: 28px; height: 28px; }
-/* Every provider uses settings | connection test | removal, including empty action slots. */
-.gg-model-page .gg-model-connection-actions { display: grid; grid-template-columns: repeat(3, 28px); align-items: center; gap: 4px; }
+/* Keep review beside the existing icon actions; confirmed rows retain their empty action slots. */
+.gg-model-page .gg-model-connection-actions { display: flex; flex-wrap: nowrap; align-items: center; gap: 4px; }
 .gg-model-expired { display: inline-flex; align-items: center; height: 20px; border-radius: 4px; padding: 0 6px; background: var(--model-sign-in-expired-bg); color: var(--model-sign-in-expired-fg); font-size: 12px; white-space: nowrap; }
 .gg-auxiliary-models .gg-settings-row-control { max-width: 100%; }
 .gg-model-page .gg-auxiliary-models .gg-settings-row-title { font-weight: 400; }
@@ -95,6 +95,7 @@
 .gg-model-check { display: inline-flex; height: 20px; align-items: center; gap: 8px; font-size: 14px; line-height: 20px; color: var(--text-primary); cursor: pointer; user-select: none; }
 .gg-model-check[data-disabled] { color: var(--text-tertiary); cursor: default; }
 .gg-model-hint { margin-top: 8px; font-size: var(--font-caption); line-height: 18px; color: var(--text-secondary); }
+.gg-model-import-description { margin-top: 0; margin-bottom: 14px; }
 .gg-model-hint[data-tone='warning'] { color: var(--warn-fg); }
 /* A box with a note under it takes its own row, so the note sits under that box with its text in the labels' column. */
 .gg-model-check-row { display: flex; flex-basis: 100%; flex-direction: column; align-items: flex-start; }
@@ -149,7 +150,7 @@
 .gg-model-page .gg-model-subscription-controls,
 .gg-model-page .gg-model-subscription-usage > .gg-model-quota { display: contents; }
 .gg-model-page .gg-model-subscription-usage { display: grid; grid-template-columns: subgrid; grid-column: 1 / 3; align-items: center; }
-/* Beside a quota, the account's state sits under its name; without one, it and sign-in take the quota's columns. */
+/* Beside a quota, the account's state sits under its name; without one, the state takes the quota's columns. */
 .gg-model-page .gg-model-subscription-row .gg-settings-row-body { grid-column: 1; flex-direction: column; align-items: flex-start; gap: 0; }
 .gg-model-page .gg-model-subscription-usage-state { grid-column: 1 / -1; display: flex; align-items: center; gap: 8px; }
 .gg-model-page .gg-model-subscription-row .gg-settings-row-title { width: 100%; }
@@ -160,10 +161,66 @@
 .gg-model-page .gg-model-subscription-usage .gg-model-quota-window { display: grid; grid-template-columns: repeat(3, max-content); align-items: center; gap: 8px; }
 .gg-model-page .gg-model-subscription-usage [data-window-minutes='300'] { grid-column: 1; }
 .gg-model-page .gg-model-subscription-usage [data-window-minutes='10080'] { grid-column: 2; }
-/* Beside a quota, sign-in joins current/switch and delete: one line when the group has room, else current/switch and
-   delete wrap under it. */
-.gg-model-page .gg-model-subscription-actions { grid-column: 3; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px 12px; }
+.gg-model-page .gg-model-subscription-actions { grid-column: 3; display: flex; align-items: center; justify-content: flex-end; gap: 8px; }
 .gg-model-page .gg-model-subscription-state { display: flex; align-items: center; gap: 12px; }
 .gg-model-page .gg-model-subscription-status { display: flex; width: 56px; align-items: center; justify-content: center; white-space: nowrap; }
 .gg-model-page .gg-model-subscription-status > * { width: 100%; flex-shrink: 0; text-align: center; white-space: nowrap; }
 .gg-model-page .gg-model-subscription-remove { display: flex; width: 28px; min-height: 28px; align-items: center; justify-content: center; }
+
+.gg-model-dialog.gg-plan-dialog { max-height: calc(100dvh - 2rem); }
+.gg-plan-dialog [data-slot='dialog-header'] { padding: 18px 20px 7px; }
+.gg-plan-dialog .gg-model-dialog-body { padding: 8px 20px 0; scrollbar-gutter: auto; }
+.gg-plan-dialog .gg-model-field { gap: 6px; }
+.gg-plan-dialog .gg-model-field-label { color: var(--fg); font-size: var(--font-body); }
+.gg-plan-dialog .gg-model-select-trigger { height: 38px; border-radius: 9px; }
+/* Signing in, step one: a row per account (design: 登录三家直选). */
+.gg-plan-choices { display: flex; flex-direction: column; gap: 8px; padding-bottom: 12px; }
+.gg-plan-choice { justify-content: flex-start; gap: 12px; height: 56px; padding: 0 16px; width: 100%; border-radius: 12px; }
+.gg-plan-choice:hover { border-color: var(--fg); }
+/* The maker's mark (AccountMark): 20px in a Subscriptions group heading, 18px in a sign-in row. */
+.gg-account-mark { display: inline-flex; width: 20px; height: 20px; flex: none; }
+.gg-plan-choice .gg-account-mark { width: 18px; height: 18px; }
+.gg-plan-choice-product { font-weight: 600; }
+.gg-plan-choice-maker { display: flex; align-items: center; gap: 4px; margin-left: auto; color: var(--muted-fg); font-size: 12px; }
+/* Step two names the account being signed in to where the rows were. */
+.gg-plan-account { display: flex; align-items: center; height: 38px; padding: 0 12px; border-radius: 9px; background: var(--muted); font-weight: 500; }
+.gg-plan-dialog .gg-model-dialog-footer,
+.gg-plan-auth-footer {
+  display: flex; align-items: center; justify-content: flex-end; gap: 8px;
+  padding: 12px 20px 16px; border-top: 1px solid var(--border); background: var(--background-quaternary-1);
+}
+.gg-plan-dialog .gg-model-dialog-body:has(> .gg-model-form) { padding-bottom: 14px; }
+.gg-plan-auth-flow { margin-top: 13px; }
+.gg-plan-modes { min-width: 0; margin: 0 0 13px; padding: 0; border: 0; }
+.gg-plan-modes legend { margin-bottom: 6px; color: var(--fg); font-size: var(--font-body); }
+.gg-plan-modes > div { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px; padding: 3px; border-radius: 9px; background: var(--muted); }
+.gg-plan-modes label {
+  position: relative; display: grid; place-items: center; min-height: 28px; padding: 3px 5px; border-radius: 7px;
+  color: var(--text-secondary); font-size: 12px; font-weight: 500; text-align: center; cursor: pointer;
+}
+.gg-plan-modes input { position: absolute; width: 1px; opacity: 0; }
+.gg-plan-modes label:has(:checked) { background: var(--background); color: var(--fg); box-shadow: 0 1px 2px #0002; }
+.gg-plan-modes label:has(:focus-visible:not([data-pointer-focus])) { outline: 2px solid var(--fg); outline-offset: -2px; }
+.gg-plan-modes label:has(:disabled) { opacity: .55; cursor: default; }
+.gg-plan-modes .gg-plan-auth-hint { margin-top: 6px; }
+.gg-plan-authorization {
+  display: flex; flex-direction: column; gap: 10px; padding: 13px 14px; background: var(--background-secondary);
+}
+.gg-plan-auth-header, .gg-plan-device-code { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.gg-plan-auth-header > span { display: flex; align-items: center; gap: 5px; }
+.gg-plan-auth-header > span:first-child { font-size: var(--font-body); font-weight: 600; }
+.gg-plan-auth-status { padding: 2px 8px; border-radius: 99px; background: var(--muted); color: var(--fg); font-size: 12px; }
+.gg-plan-auth-status[data-failed] { color: var(--foreground-destructive); }
+.gg-plan-auth-url, .gg-plan-device-code { margin: 0; padding: 8px 10px; background: var(--background); }
+.gg-plan-auth-url { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 12px/17px ui-monospace, monospace; user-select: text; }
+.gg-plan-device-code > span { display: flex; flex-direction: column; font-size: var(--font-caption); }
+.gg-plan-auth-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.gg-plan-auth-actions button { white-space: normal; }
+.gg-plan-auth-code { display: grid; gap: 7px; padding-top: 10px; border-top: 1px solid var(--border); }
+.gg-plan-auth-code input { min-width: 0; }
+.gg-plan-auth-code button { flex: none; }
+.gg-plan-auth-hint { margin: 0; color: var(--text-secondary); font-size: 12px; line-height: 17px; }
+.gg-plan-auth-footer { margin: 15px -20px 0; }
+.gg-plan-auth-footer > span { margin-right: auto; color: var(--text-secondary); font-size: 12px; }
+.gg-plan-group-description { display: block; color: var(--text-secondary); font-size: 12px; font-weight: 400; }
+.gg-model-page [data-subscription-model] .gg-model-name svg { opacity: 1; }

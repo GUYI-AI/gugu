@@ -35,6 +35,11 @@ export interface SessionCapabilityBundle {
   /** #6387 Skills installed extensions bring to this session. */
   extensionSkills?: readonly ExtensionSkill[];
   /**
+   * Who the agent is and its groups' rules, read at this start (`sessionContextOf`), for a harness that has no
+   * SessionStart hook to read it itself (`SESSION_CONTEXT_AT_OPEN`). Absent for every other harness: they run the hook.
+   */
+  sessionContext?: string;
+  /**
    * #7199 The Browser Use App is installed, on and allowed to give agents tools on this machine: the session's browser is
    * its `browser_*` tools. Set by the host when the session opens; absent = no Gugu browser in this session.
    */

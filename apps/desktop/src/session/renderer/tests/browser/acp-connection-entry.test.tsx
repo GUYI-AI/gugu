@@ -14,7 +14,7 @@ import type { AgentPayload } from '@shared/core/agents/agent-payload'
 import '@/styles/tokens.css'
 import '@renderer/index.css'
 
-const active = vi.hoisted(() => ({ store: null as unknown, provider: '', source: null as unknown, agents: [] as AgentPayload[], expired: false }))
+const active = vi.hoisted(() => ({ store: null as unknown, provider: '', source: null as unknown, agents: [] as AgentPayload[], expired: false, created: [] as unknown[] }))
 vi.mock('@renderer/lib/stores/use-agent-auth-status', () => ({
   useAgentAuthStatus: () => ({ auth: active.expired ? { status: { kind: 'unauthenticated', reason: 'expired' }, login: null } : null, refresh: async () => {} }),
   useAgentAuthStatuses: () => ({ auths: [], refresh: async () => {} }),
@@ -58,6 +58,7 @@ beforeEach(() => { replicaClient.clear() })
 afterEach(() => {
   modalStore.closeModal()
   active.expired = false
+  active.created = []
   root?.unmount()
   host?.remove()
   store?.dispose()
@@ -87,6 +88,12 @@ vi.mock('@renderer/lib/agent-config/runtime-client', () => ({
     refreshAuthStatus: async () => ({ success: true, data: { kind: 'unauthenticated' } }),
     listConnections: async () => ({ success: true, data: [active.expired ? { id: 'saved-expired', kind: 'account', name: 'Saved plan', current: true } : { id: 'native', kind: 'native', name: 'CLI', current: true }] }),
     readSubscription: async () => ({ success: true, data: { payer: 'not-signed-in' } }),
+    // #4530: Codex signs an expired saved account in again through a staged attempt bound to that account's identity.
+    createConnection: async (input: Record<string, unknown>) => {
+      active.created.push(input)
+      return { success: true, data: { id: 'codex-reauth-attempt', kind: 'account', name: 'Saved plan', current: false } }
+    },
+    cancelLogin: async () => ({ success: true }),
   }),
 }))
 
@@ -138,7 +145,13 @@ it.each([{ provider: 'claude', declared: false }, { provider: 'claude', declared
   await userEvent.click(signIn)
   if (expired) {
     await until('the saved account opens the existing login dialog directly', () => modalStore.activeModalId === 'agentSignInModal')
-    expect(modalStore.activeModalArgs).toMatchObject({ providerId: provider, connectionId: 'saved-expired' })
+    if (provider === 'codex') {
+      expect(active.created).toEqual([{ providerId: 'codex', kind: 'account', reauthenticateConnectionId: 'saved-expired' }])
+      expect(modalStore.activeModalArgs).toMatchObject({ providerId: provider, connectionId: 'codex-reauth-attempt' })
+    } else {
+      expect(active.created).toEqual([])
+      expect(modalStore.activeModalArgs).toMatchObject({ providerId: provider, connectionId: 'saved-expired' })
+    }
     expect(document.querySelector('.subscription-connection-menu[data-open], .subscription-connection-form')).toBeNull()
   } else if (provider === 'opencode') {
     // OpenCode's only account is its CLI's own sign-in (owner 2026-11-30): the action opens that sign-in, no panel first.

@@ -1,0 +1,32 @@
+.gugu-dictation-partial { color: var(--text-tertiary); white-space: pre-wrap; }
+[data-slot='composer-voice-row'] {
+  display: flex; align-items: center; gap: 8px; position: relative; min-width: 0; padding: 0 12px 12px;
+}
+[data-slot='composer-voice-row'] > button { flex: none; border-radius: 50%; width: 30px; height: 30px; min-width: 30px; }
+[data-slot='composer-voice-row'] > button:first-child, [data-slot='composer-voice-row'] > button:nth-last-child(2) { border: 1px solid var(--border); }
+[data-slot='voice-waveform'] { flex: 1; min-width: 0; overflow: hidden; height: 26px; display: flex; justify-content: flex-end; align-items: center; gap: 2px; }
+[data-slot='voice-waveform'] > i { flex: none; width: 2px; border-radius: 1px; background: var(--text-secondary); }
+/* Design 12-03: a small solid square in the bordered circle (10/24 of the 15px glyph; 18px on the phone), in the body
+   text colour, not the button's secondary one. */
+[data-slot='voice-stop-glyph'] { width: 6px; height: 6px; border-radius: 1px; background: var(--text-primary); }
+[data-slot='voice-offline'] { position: absolute; left: 54px; right: 90px; background: var(--card); color: var(--text-secondary); font-size: var(--font-body); line-height: 20px; }
+[data-slot='composer'][data-voice-recording] [data-slot='composer-input'] { max-height: 176px; }
+[data-voice-microphone] { color: var(--text-secondary); position: relative; }
+[data-voice-microphone][data-denied]::after { content: ''; position: absolute; height: 1px; width: 20px; background: currentColor; transform: rotate(45deg); }
+[data-slot='composer'][data-phone-capsule] [data-voice-microphone] {
+  grid-column: 3; grid-row: 3; justify-self: end; align-self: end; margin: 0 44px 6px 0;
+  width: 36px; height: 44px; z-index: 1; padding: 8px;
+}
+/* The microphone's 44px mobile target ends 44px from the edge, 42px past the send target. Add that to every line
+   state's end gutter instead of replacing it: the text never runs under the microphone, and the one-line and
+   multiline text widths stay equal when the paperclip moves sides. */
+[data-slot='composer'][data-phone-capsule][data-voice-enabled]:not([data-voice-recording]) { --phone-composer-voice-gutter: 42px; }
+[data-slot='composer'][data-phone-capsule][data-voice-recording] [data-slot='composer-input'] {
+  grid-row: 3; border-radius: 24px 24px 0 0; padding: 14px 18px 0; min-height: 48px; max-height: 208px;
+}
+[data-slot='composer'][data-phone-capsule] [data-slot='composer-voice-row'] {
+  grid-row: 4; grid-column: 1 / -1; border-radius: 0 0 24px 24px; background: var(--muted); padding: 8px 10px 11px;
+}
+[data-slot='composer'][data-phone-capsule] [data-slot='composer-voice-row'] > button { width: 36px; height: 36px; }
+[data-slot='composer'][data-phone-capsule] [data-slot='voice-stop-glyph'] { width: 8px; height: 8px; }
+[data-slot='composer'][data-phone-capsule] [data-slot='voice-offline'] { background: var(--muted); font-size: var(--font-body); }

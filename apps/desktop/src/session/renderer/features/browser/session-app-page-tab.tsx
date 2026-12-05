@@ -14,7 +14,7 @@ import { GenericTabDragPreview, GenericTabItem } from '@renderer/features/tabs/t
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 import { browserTabLabel } from './browser-tab-item';
 
-export type SessionAppPageTabState = { deviceId: string; sessionId: string };
+type SessionAppPageTabState = { deviceId: string; sessionId: string };
 
 export class SessionAppPageResource implements TabResource {
   /** The page there, as its toolbar shows it; null until the first report arrives. */

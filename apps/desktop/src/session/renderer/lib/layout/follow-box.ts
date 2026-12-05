@@ -1,3 +1,4 @@
+import { isDom } from '@shared/dom-realm'
 /** Following a box after it starts being followed: until it holds still this many frames, or this long. */
 const FOLLOW_STILL_FRAMES = 10;
 const FOLLOW_MAX_MS = 2_000;
@@ -7,9 +8,9 @@ export function ancestorsOf(element: HTMLElement): Element[] {
   const out: Element[] = [];
   let node: Node | null = element;
   while (node) {
-    if (node instanceof Element) out.push(node);
+    if (isDom(node, 'Element')) out.push(node);
     const parent: Node | null = node.parentNode;
-    node = parent instanceof ShadowRoot ? parent.host : parent;
+    node = isDom(parent, 'ShadowRoot') ? parent.host : parent;
   }
   return out;
 }

@@ -1,4 +1,4 @@
-import { mkdir, open, rename, rm, writeFile } from 'node:fs/promises';
+import { mkdir, open, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
 import {
   createSessionRecordSource,
@@ -27,12 +27,14 @@ export const TURNS_PER_MESSAGE = 64;
  * slices sent ahead would be deserialized as one long block.
  */
 export type FoldReply =
+  | { id: number; started: { fileBytes: number | null; at: number } }
   | { id: number; archive: null }
   | { id: number; head: TimelineArchive; turns: number }
   | { id: number; turns: TranscriptTurn[] }
   | { id: number; error: { name: string; message: string } }
-  | { id: number; complete: true }
-  | { id: number; warning: string };
+  | { id: number; warning: string }
+  /** Last for every fold, after the checkpoint write: the thread holds no more of this fold's heap. */
+  | { id: number; done: true };
 /** The main thread took a slice and let its event loop run: the next one may come. */
 export type FoldAck = { id: number; ack: true };
 
@@ -40,13 +42,18 @@ export type FoldAck = { id: number; ack: true };
  * @@@fold-off-main - folding a long record is seconds of reducer work (a 277 MB Claude record: 5 s), and on the
  * main thread every viewer, tunnel and inbox waits behind it. So the fold runs on a worker thread: it starts from the
  * last checkpoint, reads only what the record grew since, and hands back the archive, which the main thread restores
- * in tens of milliseconds (`createSessionTimeline` with `archive`; 45 ms for that record). This thread is the only
- * writer of the checkpoint. `write` stores the archive as the next checkpoint; it is separate so the caller can hand
- * the archive over first.
+ * in tens of milliseconds (`createSessionTimeline` with `archive`; 45 ms for that record). One fold of a checkpoint
+ * runs at a time (fold-client.ts), so it is the file's only writer. `write` stores the archive as the next checkpoint;
+ * it is separate so the caller can hand the archive over first.
  */
-export async function foldRecord(request: FoldRequest): Promise<{ archive: TimelineArchive | null; write(): Promise<void> }> {
+export async function foldRecord(request: FoldRequest, started?: (fileBytes: number | null) => void): Promise<{ archive: TimelineArchive | null; write(): Promise<void> }> {
+  const source = createSessionRecordSource(request.locator, { parentLineage: request.parentLineage });
+  if (started) {
+    const path = await source.recordPath?.().catch(() => null);
+    started(path ? await stat(path).then(info => info.size, () => null) : null);
+  }
   const checkpoint = await readCheckpoint(request.checkpoint);
-  const timeline = await createSessionTimeline(createSessionRecordSource(request.locator, { parentLineage: request.parentLineage }), {
+  const timeline = await createSessionTimeline(source, {
     sessionId: request.sessionId,
     archive: checkpoint,
     ...(request.answerableQuestions ? { answerableQuestions: true } : {}),

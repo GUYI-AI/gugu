@@ -107,11 +107,9 @@ export async function listAgentsForApp(
   // A Gugu model's name as the model menu shows it, kept with the session's decision (read once per session and model).
   const models = new Map(await Promise.all(here.map(async ({ session: { conversationId: id, harness, runtime } }) =>
     [id, await sessionServices.agentModel(id, harnessModels.get(id) ?? null, harness, runtime)] as const)));
-  const outward = await sessionServices.outwardProjectIdsOnMachines();
-  const projectIds = await Promise.all(rows.map((row) => (row.session.projectId ? outward(row.session.projectId, row.deviceId) : null)));
-  const agents = rows.flatMap((row, index) => {
+  const agents = rows.flatMap((row) => {
     const id = row.session.conversationId;
-    return agentViewOf(row, agentOf, options.extensionId, row.deviceId === null ? { summary: summaries[id], model: models.get(id)?.model ?? null, modelLabel: models.get(id)?.modelLabel ?? null } : null, projectIds[index] ?? null) ?? [];
+    return agentViewOf(row, agentOf, options.extensionId, row.deviceId === null ? { summary: summaries[id], model: models.get(id)?.model ?? null, modelLabel: models.get(id)?.modelLabel ?? null } : null) ?? [];
   });
   return { agents, unreached: elsewhere.unreached };
 }
@@ -300,7 +298,7 @@ export async function spawnAgentForApp(options: {
   harness?: string;
   model?: string;
   transport?: 'acp' | 'pty';
-  project?: string;
+  cwd?: string;
   chat?: string;
   device?: string;
 }): Promise<{ agentId: string }> {

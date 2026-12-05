@@ -35,7 +35,7 @@ export function appKey(identity: AppIdentity): string {
 }
 
 /** An account as the publisher rule needs it, from the identity directory (`identity.users`). */
-export interface PublisherAccount {
+interface PublisherAccount {
   type: string | null;
   owner_user_id: string | null;
   display_name: string | null;

@@ -21,6 +21,7 @@ export function segmentCtxFor(context: ChatContext, state: ChatState, caches: Ch
     caches,
     nativePublicationFailures: state.session.state.nativePublicationFailures,
     deliveredMessage: (id) => state.session.state.deliveredMessages?.get(id),
+    folderFileSize: state.transcript.folderFileSize,
     agentConversation: context.theme.layout?.agentConversation,
     expanded: (_id: string) => false,
     active,

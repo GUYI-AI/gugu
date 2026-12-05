@@ -1,4 +1,4 @@
-import { uuidPrefixRange } from '../idPrefix'
+import { uuidPrefixRange } from '../idPrefix.ts'
 export { guguLinkScheme, tierSuffix } from './linkScheme.mjs'
 
 export type LinkPlace = { chat: string } | { session: string }
@@ -303,7 +303,6 @@ export type GuguLinkTarget =
    * session the task list does not draw is opened through its machine); `beside` keeps the screen view's layout.
    */
   | { kind: 'session'; sessionId: string; projectId?: string; deviceId?: string; beside?: true }
-  | { kind: 'project'; projectId: string }
   | { kind: 'server-login'; code: string }
 
 /** An agent's session, found by the one opening a link (its machine's mapping, else its machine's session list). Not a URL. */
@@ -382,7 +381,8 @@ function readResourceLink(url: URL, host: string): GuguLinkTarget | null {
   if (!id || id.includes('/') || url.search || url.hash) return null
   try {
     if (host === 'session') return { kind: 'session', sessionId: decodeURIComponent(id) }
-    if (host === 'project') return { kind: 'project', projectId: decodeURIComponent(id) }
+    // A project's outward id is its group's chat id: an old project link opens that group.
+    if (host === 'project') return { kind: 'chat', chatId: decodeURIComponent(id) }
   } catch { return null }
   return null
 }
@@ -455,9 +455,8 @@ export function guguLink(target: Exclude<GuguLinkTarget, { kind: 'server-login' 
     case 'app-detail': return serializeAppDetail(target, scheme)
     case 'agent-app-detail': return serializeAgentAppDetail(target, scheme)
     case 'session':
-    case 'project':
       if (!scheme) throw new Error('An external resource link needs the build scheme')
-      return `${scheme}://${target.kind}/${encodeURIComponent(target.kind === 'session' ? target.sessionId : target.projectId).replace(/[()]/g, escaped)}`
+      return `${scheme}://session/${encodeURIComponent(target.sessionId).replace(/[()]/g, escaped)}`
   }
 }
 
@@ -506,7 +505,8 @@ export function linkTargetOf(args: Record<string, unknown>, own: LinkTargetOwner
     case 'chat': return { kind: 'chat', chatId: linkArgumentText(args.chat, 'chat'), ...(args.message ? { messageId: linkArgumentText(args.message, 'message') } : {}) }
     case 'file': return fileLinkTarget(args)
     case 'session': return { kind: 'session', sessionId: linkArgumentText(args.session, 'session') }
-    case 'project': return { kind: 'project', projectId: linkArgumentText(args.project, 'project') }
+    // A project is its group: `{ kind: 'project', project }` names the group's chat id.
+    case 'project': return { kind: 'chat', chatId: linkArgumentText(args.project, 'project') }
     case 'app': return appTabLinkTarget(args, own)
     default: throw new Error(`Unknown link target: ${String(args.kind)}`)
   }

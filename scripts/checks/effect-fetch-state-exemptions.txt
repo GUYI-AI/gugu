@@ -1,6 +1,7 @@
 # Findings of scripts/checks/effect-fetch-state.mts that are not a read put into component state, one line each:
 # `<path under apps/desktop/src>: <kind>(<category>) - <reason>`. Per file and kind there are as many lines as findings.
 # The categories are EXEMPTIONS in effect-fetch-state.mts. Generated from the old markers by convert-markers.py; edit by hand.
+components/ExpertAvatar.tsx: effect-flow(code) - lazy-loads the expert's face, a bundled svg chunk (import.meta.glob), not data
 components/FeedbackHost.tsx: effect-flow(command) - each feedback event gathers that report's attachments on this machine once (main: screenshot, records, logs) and opens the form with that result; nothing is polled or re-read
 components/FeedbackModal.tsx: effect-flow(view-state) - restores the unsent draft into the editable form (③ draft: the form owns it afterwards)
 components/ImagePreviewProvider.tsx: effect-flow(lifecycle) - registers the image viewer host; each request opens a modal viewer, and state holds that open viewer's handle (the PhotoSwipe instance and the items it was opened with) until it closes; its offline explanation is asked afresh on purpose (lib/fileHost.ts)
@@ -19,7 +20,6 @@ components/preview/HtmlPreviewFrame.tsx: effect-flow(lifecycle) - registers a pr
 components/preview/HtmlPreviewFrame.tsx: effect-flow(command) - pushes the edited buffer to the registered preview (debounced)
 components/productTour/ProductTour.tsx: effect-flow(command) - records that the tour started (a write)
 components/productTour/ProductTour.tsx: effect-flow(dom) - prunes a step whose target is not on screen (DOM measured)
-components/productTour/ProductTour.tsx: effect-flow(input) - the highlighted target's click advances the tour (user input)
 components/productTour/ProductTour.tsx: effect-flow(input) - tour keyboard: Enter, arrows, Esc, Tab (user input)
 components/session-watch/PhoneSessionBrowser.tsx: effect-flow(lifecycle) - mounts the live browser projection stream into this element and closes it on hide (a stream mount)
 components/session-watch/PhoneSessionBrowser.tsx: effect-flow(command) - tells the remote page its viewport size (a command); the error is that command's outcome
@@ -37,6 +37,7 @@ features/team/TeamInviteDialog.tsx: effect-flow(command) - a resend chosen from 
 features/team/TeamTopupDialog.tsx: effect-flow(command) - settling this checkout consumes its original intent and refreshes the parent balance. Order data stays in the query; the asynchronous continuation only reports this interaction's refresh failure.
 hooks/useWakeCloudComputer.ts: effect-flow(command) - opening a page on a sleeping cloud computer wakes it once (a command); its state is read from the cloudComputer replica
 lib/devices/sshLinkChannel.ts: reading-default(route) - routing decision of this moment (not drawn): a list not read yet routes through the cloud, as before it is read; `sshMachinesReady` is awaited first where it matters
+lib/voice/use-voice-input.ts: effect-flow(lifecycle) - stops this surface's active microphone when hidden; state holds only the recording/connection handle, not a fetched reading
 mobile/AndroidChatBackgroundWatch.tsx: effect-flow(event) - follows whether the app is in the foreground (a local flag) and hears the permission request event; the permission itself is the replica `systemPermission`
 mobile/agent-watch/CreateSessionPage.tsx: effect-flow(lifecycle) - acquire this editor's account-bound draft and settle its hydration/cleanup barrier.
 mobile/market/phoneMarketTargets.ts: reading-default(paired) - a device not read yet is not among the ones it is installed on; its row says so by `status` ('checking')
@@ -55,7 +56,6 @@ session/renderer/features/settings/agents-page/AcpAuthenticateSignIn.tsx: effect
 session/renderer/features/settings/agents-page/AgentSignInModal.tsx: effect-flow(command) - starts this window's own login run and follows that run's status (pushed, ❌ polled)
 session/renderer/features/settings/components/IntegrationsCard.tsx: reading-default(moment) - a click on the button drawn for a connected GitHub, whose accounts are read by then
 session/renderer/features/settings/subscriptions/ConnectionModelPicker.tsx: effect-flow(command) - probing the key being typed (debounced); the key is never put in a cache.
-session/renderer/features/settings/subscriptions/SubscriptionConnections.tsx: effect-flow(command) - carries out a sign-in press once the readings it acts on have landed; state holds only whether the sheet opens
 session/renderer/lib/codemirror/diff-editor.tsx: effect-flow(render) - mounts the diff editor (lazy language load) for content already in hand
 session/renderer/lib/components/github-device-flow-modal.tsx: effect-flow(command) - GitHub device-code sign-in (a flow: the code, its expiry and the poll for approval)
 session/renderer/lib/components/github-device-flow-modal.tsx: effect-flow(input) - keyboard shortcuts of the device-code dialog (copy the code, open the page); nothing is read

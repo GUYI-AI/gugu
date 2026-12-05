@@ -3,7 +3,7 @@ import type { SessionContextChoice } from '@shared/core/sessions/session-config'
 import { useContextThresholds } from '../session-config/use-context-thresholds';
 import { usePermissionMenu } from '@renderer/features/sessions/session-config/use-permission-menu';
 import { withAutoReviewHint } from './auto-review-permission-hint';
-import { customModelAcceptsImages, customModelEfforts, customModelOptionId, customModelRefFromOption, runtimeModelId } from '@gugu/session-core/models/custom-model';
+import { customModelAcceptsImages, customModelEfforts, customModelOptionId, customModelRefFromOption, subscriptionModelRefFromOption, runtimeModelId } from '@gugu/session-core/models/custom-model';
 import { useReplica } from '@/lib/replica';
 import { customModels } from '@renderer/features/sessions/session-config/custom-models';
 import { AnnotationTray } from '../annotations/annotation-tray';
@@ -26,10 +26,9 @@ import { AgentFailureSlot } from '@/components/AgentFailureSlot';
 import { sessionAgentBindings } from '@renderer/features/sessions/stores/session-agent-bindings';
 import { useSessionPromptEditor } from './use-session-prompt-editor';
 import { consumeSessionQuote, getSessionQuote, quotedSessionPrompt } from './session-quote-draft';
-import { inlineImageOrder, inlineImageTurnText } from './inline-image-turn';
+import { composerTurnText } from './inline-image-turn';
 import { continueSessionTurn } from './continue-session-turn';
 import { reloadWorkingModel } from './reload-working-model';
-import type { TurnFile } from '@gugu/session-core/session-record/contract';
 import type {
   ComposerAgentOption,
   ComposerAttachment,
@@ -86,10 +85,9 @@ import {
 } from '@renderer/features/sessions/session-config/effort-options';
 import {
   composerModelSelection,
-  composerModelFooter,
+  useComposerModelFooter,
   composerOwnTierAgentName,
   composerSelectedOptionId,
-  composerTierLabel,
   useComposerModelOptions,
 } from '@renderer/features/sessions/session-config/use-composer-model-options';
 import { ownModelTierOptions } from '@renderer/features/sessions/session-config/own-model-tier';
@@ -212,7 +210,7 @@ export const ComposerForStore = observer(function ComposerForStore({
    * 那一件的 chip 上写着为什么、能重试。正文在等的时候留在输入框里,❌ 先清掉再说。
    */
   const sendWhenReady = useCallback(
-    async (value: string, deliver: (text: string, files: TurnFile[], annotations?: TurnAnnotation[]) => void | Promise<void>) => {
+    async (value: string, deliver: (text: string, annotations?: TurnAnnotation[]) => void | Promise<void>) => {
       if (sendingRef.current) return;
       sendingRef.current = true;
       const annotated = annotationDraft.items;
@@ -225,9 +223,10 @@ export const ComposerForStore = observer(function ComposerForStore({
           started: onScrollToBottom, unsettled: () => fileUploads.unsettled(),
           waitForUploads: async () => { await fileUploads.waitForUploads(); },
           hasFailedAttachments: () => attachmentsRef.current.some(att => att.state === 'error'),
-          files: () => fileUploads.files(inlineImageOrder(value, attachmentsRef.current.map(att => att.id))),
+          placedFiles: () => fileUploads.files(attachmentsRef.current.map(att => att.id)).length,
           status: setSendHold,
-          deliver: (text, files, annotations) => deliver(inlineImageTurnText(text, id => fileUploads.files([id])[0], translate('composer.inlineImage')), files, annotations),
+          deliver: (text, annotations) => deliver(composerTurnText(text, attachmentsRef.current.map(att => att.id), id => fileUploads.files([id])[0],
+            translate('composer.inlineImage')), annotations),
           committed: () => flushSync(() => {
             annotationDraft.submitted(annotated);
             setAttachments([]);
@@ -248,8 +247,8 @@ export const ComposerForStore = observer(function ComposerForStore({
     // The quote card's quote leads the prompt as its source block (messageQuoteText); the card clears once that send is handed over.
     (value: string) => {
       const id = store.draftSubmissionId, quote = getSessionQuote(store);
-      return sendWhenReady(value, (text, files, annotations) => {
-        const sent = store.submitPrompt(quotedSessionPrompt(text, quote), [], files, id, annotations);
+      return sendWhenReady(value, (text, annotations) => {
+        const sent = store.submitPrompt(quotedSessionPrompt(text, quote), [], id, annotations);
         consumeSessionQuote(store, quote);
         return sent;
       });
@@ -482,7 +481,7 @@ export const ComposerForStore = observer(function ComposerForStore({
   // #7342 停下了(宿主停掉进程、起不来)同理 —— 没有活会话就没有活清单,触发器连模型名都对不上。
   //   开销:主进程按 provider 缓存、不等 harness(冷缓存在后台探);远端按会话所在那台机器问(hook 自己选线)。
   const [catalogMenuSession, setCatalogMenuSession] = useState<string | null>(null);
-  const readOwnCatalog = route !== 'own' || !store.session || catalogMenuSession === store.sessionId;
+  const readOwnCatalog = providerId === 'codex' || route !== 'own' || !store.session || catalogMenuSession === store.sessionId;
   const harnessCatalog = useHarnessModelCatalog(readOwnCatalog ? providerId : null, 'acp');
   const modelPreparationNotice = useCodexPreparationNotice(harnessCatalog.preparation);
   const onModelMenuOpen = () => {
@@ -553,26 +552,23 @@ export const ComposerForStore = observer(function ComposerForStore({
     }),
     [route, runningCustomModel, store.modelOptions, startupOwnOptions, harnessCatalog.state]
   );
-  // 「你的 X 模型」读不到(探针失败)时,这一档在菜单里不消失:组头照旧,下面一句「读取失败」+ 重试 —— 与新建页同一份
-  // 判定(harnessCatalogNotice)。只说「坏了」这一态:没装、没登录各有各的入口,不在这里。
-  // #2982 PR-A 合进来以后收编进 ReadingSlot(读数三态的唯一画法)。
+  // 目录读取失败仍可主动重读。
   const ownCatalogFailure = !ownTier && harnessCatalog.state.kind === 'unavailable'
     ? harnessCatalogNotice(harnessCatalog.state, composerOwnTierAgentName(agents ?? null, providerId), translate)
     : null;
-  const ownCatalogRetry = ownCatalogFailure
-    ? {
-        groupLabel: composerTierLabel('own', composerOwnTierAgentName(agents ?? null, providerId), translate),
-        label: translate(ownCatalogFailure.key, ownCatalogFailure.values),
-        title: [ownCatalogFailure.cause, ownCatalogFailure.detail].filter(Boolean).join('\n'),
-        detail: translate('harnessCatalog.retry'),
-      }
-    : null;
+  const modelCatalogRetry = ownCatalogFailure ? {
+    reason: translate(ownCatalogFailure.key, ownCatalogFailure.values),
+    label: translate('harnessCatalog.retry'),
+    detail: [ownCatalogFailure.cause, ownCatalogFailure.detail].filter(Boolean).join('\n'),
+    run: harnessCatalog.retry,
+  } : undefined;
   // 「这条会话现在切得动哪些」的清单:活会话报的;还在起的那段是启动那一步会设的那份(同上)。
   const advertisedModels = useMemo(
     () => Object.keys(store.modelOptions ?? startupOwnOptions ?? {}),
     [store.modelOptions, startupOwnOptions]
   );
-  const merged = useComposerModelOptions(ownTier, platformCatalog.models, providerId, runningPlatformModel,
+  const modelFooter = useComposerModelFooter(platformCatalog.models, machineRegistry.machineOf(store.projectId) ?? null);
+  const merged = useComposerModelOptions(ownTier, platformCatalog.models, providerId, machineRegistry.machineOf(store.projectId) ?? null, runningPlatformModel,
     composerSelectedOptionId({ platformModel: runningPlatformModel, model: store.model, customModel: runningCustomModel }));
 
   const planForOption = useCallback((id: string) => planModelSwitch({
@@ -895,7 +891,7 @@ export const ComposerForStore = observer(function ComposerForStore({
                 outcome.effectiveValue,
                 platformCatalog.models.map((entry) => entry.id),
               ) ?? plan.modelId
-            : customModelRefFromOption(plan.modelId) ? plan.modelId : outcome.effectiveValue;
+            : (customModelRefFromOption(plan.modelId) || subscriptionModelRefFromOption(plan.modelId)) ? plan.modelId : outcome.effectiveValue;
           try {
             await rpc.sessions.recordLiveModelSwitch({
               sessionId: store.sessionId,
@@ -1166,10 +1162,9 @@ export const ComposerForStore = observer(function ComposerForStore({
         modelSettingNotice={modelSettingNotice}
         modelMenuNotice={lockedForTurn ? translate('composer.modelBusy') : modelPreparationNotice}
         onModelMenuOpen={onModelMenuOpen}
-        modelUnlock={ownCatalogRetry}
-        onModelUnlock={ownCatalogRetry ? harnessCatalog.retry : undefined}
+        modelCatalogRetry={modelCatalogRetry}
         // 底部「管理模型 / 升级解锁更多模型」(#7056),三个模型菜单同一份。
-        {...composerModelFooter(platformCatalog.models)}
+        {...modelFooter}
         effortOptions={localizeEffortOptions(sessionEffortOptions, translate)}
         selectedEffort={store.effort ?? undefined}
         defaultEffort={detachedDefaultEffort}

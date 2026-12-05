@@ -12,8 +12,7 @@ type EmdashLinkOpener = Pick<typeof import('./sessionpage/emdash-main-bridge'), 
 
 /** Read the window and bridge on demand; both can be replaced by the host. */
 export interface DeepLinkHostDeps {
-  mainWindow: () => BrowserWindow | null
-  emdashBridge: () => EmdashLinkOpener | null
+  state: Readonly<{ mainWindow: BrowserWindow | null; emdashBridge: EmdashLinkOpener | null }>
   focusMainWindow: () => void
 }
 
@@ -45,7 +44,7 @@ export function installDeepLinkHost(deps: DeepLinkHostDeps): DeepLinkHost {
   const GUGU_LINK_SCHEME = guguLinkScheme({ tier: process.env.GUGU_TIER, devLaunch: Boolean(process.defaultApp) })
   // The renderer's opened-links stream carries OS links, including OAuth callbacks.
   const openedLinks = new OpenedLinkMailbox(() => {
-    const mainWindow = deps.mainWindow()
+    const mainWindow = deps.state.mainWindow
     if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('opened-links:available')
   })
   // A cold Windows/Linux link must reach the renderer even if the session-page host cannot boot.
@@ -61,12 +60,12 @@ export function installDeepLinkHost(deps: DeepLinkHostDeps): DeepLinkHost {
       focusMainWindow()
       return
     }
-    if (!guguLinksReady || !deps.emdashBridge()) {
+    if (!guguLinksReady || !deps.state.emdashBridge) {
       pendingGuguLinks.push(url)
       return
     }
     focusMainWindow()
-    void deps.emdashBridge()!.openEmdashLink(url).then(
+    void deps.state.emdashBridge!.openEmdashLink(url).then(
       (outcome) => {
         if (outcome.kind !== 'failed') return
         // 人点了链接、在等:打不开要当面说清为什么,❌ 只记日志。
@@ -80,7 +79,7 @@ export function installDeepLinkHost(deps: DeepLinkHostDeps): DeepLinkHost {
         }[outcome.reason]
         const detail = hostText(template, { name: outcome.name, detail: outcome.detail ?? '' })
         const options = { type: 'warning' as const, message: copy.title, detail }
-        const mainWindow = deps.mainWindow()
+        const mainWindow = deps.state.mainWindow
         void (mainWindow && !mainWindow.isDestroyed()
           ? dialog.showMessageBox(mainWindow, options)
           : dialog.showMessageBox(options))

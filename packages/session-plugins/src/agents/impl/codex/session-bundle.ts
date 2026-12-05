@@ -1,4 +1,4 @@
-import { CONTEXT_THRESHOLD_ENV, contextCompactionSettings } from '@gugu/session-core/models/context-threshold';
+import { CONTEXT_THRESHOLD_ENV, CONTEXT_WINDOW_OVERRIDE_ENV, contextThresholdTokens, contextWindowOverride } from '@gugu/session-core/models/context-threshold';
 import { harnessPlatform } from './platform';
 import { createHash } from 'node:crypto';
 import { join } from 'node:path';
@@ -169,7 +169,7 @@ const CODEX_NATIVE_HOME = {
  * Where Codex reads skills. `builtIn` is the one rule for "Codex's own, not the person's": the skill library skips it, the
  * Data import of Codex skills skips it, and the managed-home copy leaves it out (Codex writes it again itself).
  */
-export const CODEX_SKILLS = {
+const CODEX_SKILLS = {
   configRoot: ['skills'],
   home: ['.agents/skills'],
   project: ['.agents/skills'],
@@ -902,6 +902,11 @@ function configureCodexAcpDefaults(
   if (bundle.mcpServers.some((server) => server.alwaysLoad)) {
     env[GUGU_CODEX_DIRECT_TOOL_NAMESPACES_ENV] = JSON.stringify(codexDirectNamespaces(bundle));
   }
+  const modelWindow = bundle.model?.contextWindow;
+  const window = contextWindowOverride(bundle.env, modelWindow);
+  const threshold = contextThresholdTokens(bundle.env, window ?? modelWindow);
+  if (threshold) env[CONTEXT_THRESHOLD_ENV] = String(threshold);
+  if (window) env[CONTEXT_WINDOW_OVERRIDE_ENV] = String(window);
 }
 
 type CodexThreadConfigEntry = readonly [string, unknown];
@@ -928,10 +933,14 @@ function appendCodexAppServerMcpEntries(
 
 function codexAppServerThreadConfig(
   bundle: SessionCapabilityBundle, env: Record<string, string>,
-  threshold: ReturnType<typeof contextCompactionSettings>, toggleDirective: CodexSessionMcpToggle,
+  toggleDirective: CodexSessionMcpToggle,
 ) {
   const entries: CodexThreadConfigEntry[] = [['tools.update_plan.enabled', true]];
-  if (threshold) entries.push(['model_auto_compact_token_limit', threshold.tokens]);
+  const modelWindow = bundle.model?.contextWindow;
+  const window = contextWindowOverride(bundle.env, modelWindow);
+  const threshold = contextThresholdTokens(bundle.env, window ?? modelWindow);
+  if (window) entries.push(['model_context_window', window]);
+  if (threshold) entries.push(['model_auto_compact_token_limit', threshold]);
   appendCodexAppServerMcpEntries(entries, bundle, env);
   if (toggleDirective.kind === 'config-content') {
     for (const name of toggleDirective.disabled) {
@@ -1020,10 +1029,8 @@ export function materializeCodexSessionBundle(
   const skillRoot = extensionSkillRoot(bundle);
   if (ctx.surface === 'acp') configureCodexAcpDefaults(bundle, env, skillRoot);
   const usesAcpChannel = ctx.surface === 'acp';
-  const threshold = contextCompactionSettings(bundle.env, bundle.model?.contextWindow);
-  if (usesAcpChannel && threshold) env[CONTEXT_THRESHOLD_ENV] = String(threshold.tokens);
   const threadConfig = ctx.surface === 'app-server'
-    ? codexAppServerThreadConfig(bundle, env, threshold, toggleDirective)
+    ? codexAppServerThreadConfig(bundle, env, toggleDirective)
     : undefined;
   const prompt = codexSessionPrompt(ctx, bundle);
   const threadPermission = codexThreadPermission(bundle);

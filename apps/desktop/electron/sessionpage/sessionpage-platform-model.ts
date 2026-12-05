@@ -2052,6 +2052,13 @@ export function heldPlatformModelForSession(sessionId: string): SessionpagePlatf
   return activeAccessSessions.get(sessionId)?.launch ?? null
 }
 
+/** Only a callable route on the active runtime lease can send a host tool request. */
+export function platformToolRelayForSession(sessionId: string, route: string, models: readonly string[]): string | undefined {
+  const held = activeAccessSessions.get(sessionId)
+  const granted = held?.launch.modelCapability?.platformCallableRoutes?.[route]
+  return held?.credentialRoute && models.some(model => granted?.includes(model)) ? held.relayUrl : undefined
+}
+
 /** Host-only metadata for the Claude search tool; credentials stay in the runtime lease. */
 export function claudePlatformSearchSession(sessionId: string): {
   model: string | null

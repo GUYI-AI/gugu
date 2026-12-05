@@ -643,14 +643,13 @@ function DeviceRow({
     </div>
   )
 
-  const renderUpdateFailure = () => failedUpdate !== null && (
-    <span className={retrying || restarting ? undefined : 'text-[var(--danger-fg)]'} data-testid="settings-device-match-failed">
-      {retrying || restarting ? t('devices.loginState.matchRetrying') : t('devices.loginState.matchFailed')}
-      {!retrying && !restarting && bootFailed && restartTarget && onRestartVersionNow && asking === null && (
-        <>{' '}<InlineAction onClick={askRestart} testId="settings-device-match-restart-now">{t('devices.update.updateNow')}</InlineAction></>
-      )}
-      {!retrying && !bootFailed && onRetryVersionMatch && (
-        <>{' '}<InlineAction
+  const renderUpdateFailure = () => {
+    const retryInProgress = retrying || restarting
+    return failedUpdate !== null && <span className={retryInProgress ? undefined : 'text-[var(--danger-fg)]'} data-testid="settings-device-match-failed">
+      {retryInProgress ? t('devices.loginState.matchRetrying') : t('devices.loginState.matchFailed')}
+      {!retryInProgress && bootFailed && restartTarget && onRestartVersionNow && asking === null &&
+        <>{' '}<InlineAction onClick={askRestart} testId="settings-device-match-restart-now">{t('devices.update.updateNow')}</InlineAction></>}
+      {!retrying && !bootFailed && onRetryVersionMatch && <>{' '}<InlineAction
           onClick={() => {
             setRetriedFor(failedUpdate)
             // 一分钟后还报同一次失败(又没成)= 重新给「重试」;心跳 30 秒一次,够它报回「正在下载」。
@@ -662,10 +661,9 @@ function DeviceRow({
             void onRetryVersionMatch().then((ok) => (ok ? void setTimeout(reset, 60_000) : failed()), failed)
           }}
           testId="settings-device-match-retry"
-        >{t('devices.loginState.retryUpdate')}</InlineAction></>
-      )}
+        >{t('devices.loginState.retryUpdate')}</InlineAction></>}
     </span>
-  )
+  }
 
   const describeUpdateStatus = () => {
     if (restarting) return t('devices.update.restarting')

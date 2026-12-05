@@ -5,7 +5,7 @@ import { vi } from 'vitest'
 import { contentMenuLayout, type ContentMenuItem } from '../../../../apps/desktop/src/session/shared/content-context-menu'
 import { appContextMenuOf } from '../../../../apps/desktop/src/session/shared/extensions/app-context-menu'
 
-export type SharedItem = {
+type SharedItem = {
   type?: 'separator'; id?: string; label?: string; enabled?: boolean; checked?: boolean; danger?: boolean; title?: string; person?: string
   program?: string; fold?: true; alone?: string; hotkey?: string; items?: SharedItem[]
 }

@@ -16,7 +16,6 @@ import {
   pickableMachineIdsOf,
   projectNameOf,
   remoteSessionKey,
-  syncedMachineIds,
   wakeFailureOf,
 } from './remote-hosts-store-machines';
 
@@ -127,24 +126,12 @@ describe('pickableMachineIdsOf', () => {
   });
 });
 
-describe('syncedMachineIds', () => {
-  it('lists the machines whose list was read, in order', () => {
-    const hosts = new Map([['a', { synced: true }], ['b', { synced: false }], ['c', { synced: true }]]);
-    expect(syncedMachineIds(hosts.entries())).toEqual(['a', 'c']);
-    expect(syncedMachineIds([])).toEqual([]);
-  });
-});
-
 describe('machineListMissing', () => {
-  it('is true only when a machine was neither read nor has an account copy', () => {
+  it('is true only when a machine was not read yet', () => {
     expect(machineListMissing([])).toBe(false);
-    expect(machineListMissing([{ synced: false, device: device() }])).toBe(true);
-    expect(machineListMissing([{ synced: false, device: device({ projects: [] }) }])).toBe(false);
-    expect(machineListMissing([{ synced: true, device: device() }])).toBe(false);
-    expect(machineListMissing([
-      { synced: true, device: device({ id: 'a' }) },
-      { synced: false, device: device({ id: 'b' }) },
-    ])).toBe(true);
+    expect(machineListMissing([{ synced: false }])).toBe(true);
+    expect(machineListMissing([{ synced: true }])).toBe(false);
+    expect(machineListMissing([{ synced: true }, { synced: false }])).toBe(true);
   });
 });
 

@@ -1,7 +1,9 @@
 import { buildSessionPermissionOptions } from '@shared/session-permission-options';
 import { customModelEfforts, customModelRefFromOption, runtimeModelId } from '@gugu/session-core/models/custom-model';
 import { createFailureLogFields } from './create-failure-log-fields';
-import { catalogAllowsAutoReview, turnFileSchema } from '@gugu/session-core/acp/client';
+import { catalogAllowsAutoReview } from '@gugu/session-core/acp/client';
+import { readFileLinkLines } from '@gugu/core/shared/ui/fileLinkLines';
+import { withLegacyTurnFiles } from './input-admission';
 import { randomUUID } from 'node:crypto';
 import { homedir } from 'node:os';
 import { isAbsolute, join, resolve } from 'node:path';
@@ -357,12 +359,12 @@ export async function createModels(
     const hostReviewer = hostReview?.ok ? hostReview.reviewer : undefined;
     const reviewByHaiku = hostReviewer?.kind === 'connection' && hostReviewer.byHaiku === true;
     const reviewReason = hostReview && !hostReview.ok ? reviewer.CLAUDE_REVIEW_REASON_KEYS[hostReview.reason] : undefined;
-    const cliVersion = state.kind === 'ready' || state.kind === 'auth-required' ? state.cliVersion : undefined;
+    const { cliVersion, permissionModes: native } = state.kind === 'ready' || state.kind === 'auth-required' ? state : {};
     const floor = agent.capabilities?.autoApprove?.modes?.['ai-review']?.reviewRequirements?.minimumCliVersion;
     const versionTooOld = cliVersion && floor && cliVersion.split('.').reduce((n, part) => n * 10000 + Number(part), 0) < floor.split('.').reduce((n, part) => n * 10000 + Number(part), 0);
     const permissionOptions = buildSessionPermissionOptions({
       modeMap: agent.capabilities?.autoApprove?.modes,
-      native: state.kind === 'ready' || state.kind === 'auth-required' ? state.permissionModes : undefined,
+      native,
       structuralFullAccess: request.harness === 'grok',
       leg: sessionpageLegOfView(view.view),
       review: { allowed: reviewAllowed, byHaiku: reviewByHaiku,
@@ -497,17 +499,18 @@ function creationInstallFailure(provider: AgentProviderId, error: unknown): Crea
   return fail('harness_install_failed', message);
 }
 
-/** The first turn the request names: its words, and what titles the session (the words, else its files' names). */
-function requestedFirstTurn(request: SessionpageSessionCreateRequest): CreateSessionResult<{ prompt: string; titleSource: string }> {
-  const prompt = request.prompt.trim();
-  if (request.files !== undefined && (!request.taskChatId?.trim() || !turnFileSchema.array().safeParse(request.files).success)) {
-    return fail('invalid_request', 'First-turn files go with a card in a chat, each a file of its folder');
-  }
-  if (request.fileNames !== undefined && (request.files !== undefined || !Array.isArray(request.fileNames)
+/**
+ * The first turn the request names: its words with the links of its files (`fileLinkLines`), and what titles the session
+ * (the words, else its files' names).
+ */
+function requestedFirstTurn(request: SessionpageSessionCreateRequest): CreateSessionResult<{ prompt: string; words: string; fileNames: string[]; titleSource: string }> {
+  const prompt = withLegacyTurnFiles(request.prompt, (request as { files?: unknown }).files).trim();
+  if (request.fileNames !== undefined && (!Array.isArray(request.fileNames)
     || request.fileNames.some(name => typeof name !== 'string' || !name.trim()))) return fail('invalid_request', 'Invalid first-turn file names');
-  const fileNames = request.fileNames ?? request.files?.map(file => file.name) ?? [];
+  const linked = readFileLinkLines(prompt);
+  const fileNames = request.fileNames ?? linked.files.map(file => file.name);
   if (!prompt && !fileNames.length) return fail('prompt_empty', '要开一条会话,总得先有一句话');
-  return { ok: true, value: { prompt, titleSource: prompt || fileNames.join(' ') } };
+  return { ok: true, value: { prompt, words: linked.text, fileNames, titleSource: linked.text || fileNames.join(' ') } };
 }
 
 async function createSessionSteps(
@@ -516,7 +519,7 @@ async function createSessionSteps(
 ): Promise<CreateSessionResult<SessionpageSessionCreateResult>> {
   const firstTurn = requestedFirstTurn(request);
   if (!firstTurn.ok) return firstTurn;
-  const { prompt, titleSource } = firstTurn.value;
+  const { prompt, words, fileNames, titleSource } = firstTurn.value;
   // The first turn is sent by the caller once the session and its agent's DM exist (`fileNames`).
   const firstTurnLater = !!request.fileNames?.length;
 
@@ -596,7 +599,6 @@ async function createSessionSteps(
       const agentCardChatId = request.taskChatId?.trim() || undefined;
       const agentCardMessageId = agentCardChatId && !firstTurnLater ? randomUUID() : undefined;
       const sessionId = randomUUID();
-      const files = request.files ?? [];
       // 与桌面 composer 同一个翻译点。首轮内容的投递方式跟着腿走:聊天腿把第一句放进 ACP 启动队列,
       // 终端腿放进 initialPrompt(与 use-create-session-callback 对 startup-capable provider 的做法同)。
       const initialSession = {
@@ -604,8 +606,8 @@ async function createSessionSteps(
           id: sessionId,
           provider,
           sessionView,
-          prompt: request.prompt,
-          attachmentNames: request.fileNames ?? files.map(file => file.name),
+          prompt: words,
+          attachmentNames: fileNames,
           permissionMode,
           model,
           effort,
@@ -613,9 +615,7 @@ async function createSessionSteps(
           ...(platformModel !== undefined ? { platformModel } : {}),
           startupOrigin: 'session-page',
         }),
-        // A terminal reads one text: the files' lines after the words.
-        ...(!firstTurnLater ? (runtime === 'acp' ? { initialQueue: [{ text: prompt, origin: 'manual' as const, ...(files.length ? { files } : {}) }] }
-          : { initialPrompt: [prompt, ...files.map(file => file.promptText)].filter(Boolean).join('\n\n') }) : {}),
+        ...(!firstTurnLater ? (runtime === 'acp' ? { initialQueue: [{ text: prompt, origin: 'manual' as const }] } : { initialPrompt: prompt }) : {}),
         ...(agentCardChatId ? { taskChatId: agentCardChatId, ...(agentCardMessageId ? { initialMessageId: agentCardMessageId } : {}) } : request.initialMessageId ? { initialMessageId: request.initialMessageId } : {}),
       };
       const params: CreateSessionParams = {

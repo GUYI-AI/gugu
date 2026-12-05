@@ -186,6 +186,7 @@ describe('0046 revision ingestion', () => {
         { revision: '1', event: 'chat_changed', payload: { chat_id: 'chat', tombstone: true } },
         { revision: '2', event: 'presence_changed', payload: { agent_user_id: 'agent' } },
       ], hasMore: false } : { operations: [], hasMore: false },
+      head: async () => '2',
       subscribeWake: () => () => {},
       resnapshot: async () => { throw new Error('unexpected account snapshot') },
     })
@@ -251,7 +252,7 @@ describe('0046 revision ingestion', () => {
       { revision: '2', event: 'presence_changed', payload: { agent_user_id: 'agent' } },
     ]
     vi.spyOn(adapter, 'commit').mockRejectedValueOnce(new Error('crash before IDB cursor'))
-    const source = { syncSince: async () => ({ operations, hasMore: false }), subscribeWake: () => () => {}, resnapshot: async () => { throw new Error('unexpected account snapshot') }, }
+    const source = { syncSince: async () => ({ operations, hasMore: false }), head: async () => '2', subscribeWake: () => () => {}, resnapshot: async () => { throw new Error('unexpected account snapshot') }, }
     const runtime = createAccountRevisionRuntime('account', repository, source)
     runtime.start()
     await expect(runtime.whenIdle()).rejects.toThrow('crash before IDB cursor')

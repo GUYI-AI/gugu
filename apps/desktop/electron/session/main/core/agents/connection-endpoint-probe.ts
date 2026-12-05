@@ -161,8 +161,7 @@ export async function probeEndpointProtocols(
   const early = input.modelId && !input.listOnly ? tryProtocols(input.modelId) : undefined;
   const listed = await listing;
   const failures: ProtocolProbe['failures'] = [];
-  const found = listed.find((list) => list.kind === 'listed');
-  const models = found?.kind === 'listed' ? found.models : [];
+  const models = listed.find(list => list.kind === 'listed')?.models ?? [];
   // What the last OpenAI-shaped list said is the reported reason, as before Gemini lists were read.
   const lastOpenAi = listed[openaiBases.length - 1];
   if (!models.length) failures.push({ step: 'models', reason: lastOpenAi?.kind === 'unlisted' ? lastOpenAi.reason : 'no-list' });

@@ -167,12 +167,9 @@ export function deviceSessionsOf(device: Device, liveSessions: Readonly<Record<s
   const digest = sessionListFromDigest(device.session_digest, device.is_online)
   // A row restored from the last run carries no digest: its sessions are not known until the devices read lands.
   const digestKnown = device.session_digest !== undefined
-  const recorded = (device.projects ?? []).map((project) => ({ id: project.localProjectId, name: project.name, path: project.rootPath }))
-  const known = new Set(recorded.map((project) => project.id))
-  const projects = [...recorded, ...digest.projects.filter((project) => !known.has(project.id))]
   return device.is_online
-    ? { ...digest, projects, cached: true, loading: live?.loading ?? true, error: live?.error ?? null, hostOnline: true }
-    : { ...digest, projects, cached: false, loading: !digestKnown, error: null, hostOnline: false }
+    ? { ...digest, cached: true, loading: live?.loading ?? true, error: live?.error ?? null, hostOnline: true }
+    : { ...digest, cached: false, loading: !digestKnown, error: null, hostOnline: false }
 }
 
 /** 全部机器的行;地址是行上的机器,❌ 人进的是哪台。 */

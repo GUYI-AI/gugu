@@ -4,7 +4,7 @@
  */
 
 /** Enough for a notebook or a cache index; not a place for datasets. */
-export const MAX_APP_DATA_FILE_BYTES = 8 * 1024 * 1024;
+const MAX_APP_DATA_FILE_BYTES = 8 * 1024 * 1024;
 
 /** Why content of this many bytes cannot be written there, or null. */
 export function appDataTooLarge(bytes: number): string | null {

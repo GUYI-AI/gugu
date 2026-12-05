@@ -72,7 +72,7 @@ function MessageBodyContent({
     const voice = parseVoiceAttachmentContent(msg.content)
     if (voice) return <VoiceAttachmentBubble fileName={voice.fileName} durationMs={voice.durationMs} transcript={voice.transcript} isMine={msg.is_mine} />
     const media = parseAttachmentContent(msg.content, msg)
-    if (media) return <MediaAttachmentBubble meta={media} messageId={msg.id} isMine={msg.is_mine} onOpenFile={onOpenFile ? (file) => onOpenFile(file, msg) : undefined} senderName={senderName} chatId={msg.chat_id} />
+    if (media) return <MediaAttachmentBubble meta={media} message={msg} isMine={msg.is_mine} onOpenFile={onOpenFile ? (file) => onOpenFile(file, msg) : undefined} senderName={senderName} chatId={msg.chat_id} />
     return <span style={{ color: 'var(--text-link)' }}>{t('message.attachment')}</span>
   }
   return <div style={compact ? { alignSelf: 'stretch', minWidth: 0, maxWidth: '100%' } : { display: 'contents' }}>{(() => {

@@ -9,6 +9,7 @@
 //   ⑤ 协作规则在二级页编辑,「完成」才写,写完回到一级页。
 //   ⑥ 退出群聊走抽屉内确认,❌ window.confirm。
 import { act } from 'react'
+import { installRemoteHostsBridge } from '@shared/remote-hosts'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 // Destructive actions ask first (lib/confirmDanger); here the person confirms.
 const confirmDangerMock = vi.hoisted(() => vi.fn(async (_args: unknown) => true))
@@ -29,6 +30,33 @@ vi.mock('../../../apps/desktop/src/lib/chat', () => ({
   },
   GroupCollabEmptyError: class GroupCollabEmptyError extends Error {},
 }))
+const folders = vi.hoisted(() => ({
+  path: null as string | null,
+  unmount: vi.fn(async () => {}),
+  mount: vi.fn(async () => {}),
+}))
+vi.mock('@/lib/groups/groupMounts', async original => {
+  const { useSyncExternalStore } = await import('react')
+  const listeners = new Set<() => void>()
+  folders.unmount.mockImplementation(async () => {
+    folders.path = null
+    listeners.forEach(listener => listener())
+  })
+  function subscribe(listener: () => void) {
+    listeners.add(listener)
+    return () => { listeners.delete(listener) }
+  }
+  return {
+    ...await original<Record<string, unknown>>(),
+    useGroupMounts: () => {
+      const path = useSyncExternalStore(subscribe, () => folders.path)
+      return { state: 'value', value: path ? [{ chatId: 'chat-1', deviceId: 'box', path }] : [], error: null }
+    },
+    unmountFolder: folders.unmount,
+    mountFolder: folders.mount,
+  }
+})
+
 const shell = vi.hoisted(() => ({ mobile: false }))
 vi.mock('../../../apps/desktop/src/hooks/useMobileShell', () => ({ useMobileShell: () => shell.mobile, readMobileShell: () => shell.mobile }))
 vi.mock('../../../apps/desktop/src/lib/topics', () => ({
@@ -71,7 +99,7 @@ beforeEach(() => {
   harness = createReactHarness()
   getSettings.mockResolvedValue(settingsRow())
 })
-afterEach(() => { harness.cleanup(); vi.clearAllMocks(); shell.mobile = false })
+afterEach(() => { harness.cleanup(); vi.clearAllMocks(); shell.mobile = false; folders.path = null })
 
 async function renderDrawer(viewerId: string, callbacks: Record<string, unknown> = {}, waitForSettings = true, memberSettings: Partial<GroupChatSettings> = {}) {
   if (viewerId !== 'owner-1') getSettings.mockResolvedValue(settingsRow({ my_role: 'member', can_manage: false, can_dissolve: false, ...memberSettings }))
@@ -145,13 +173,13 @@ describe('#6418 群聊设置 —— 并发与非法输入(code review 回归)', 
     await renderDrawer('owner-1')
     await click(q('[data-testid="group-settings-manage"]'))
     await click(switchByLabel('允许普通成员邀请联系人'))
-    await click(switchByLabel('Agent 加入需要审批'))
-    await waitForCondition(() => switchByLabel('Agent 加入需要审批')?.getAttribute('aria-checked') === 'true', 'second on')
+    await click(switchByLabel('智能体加入需要审批'))
+    await waitForCondition(() => switchByLabel('智能体加入需要审批')?.getAttribute('aria-checked') === 'true', 'second on')
     expect(switchByLabel('允许普通成员邀请联系人')?.getAttribute('aria-checked')).toBe('true')
     // 第一次写最后才回来,它的返回里 agent_join_approval 是旧值 false —— 同样不许盖掉第二次写。
     await act(async () => { first.resolve(settingsRow({ allow_member_invite: true })) })
     expect(switchByLabel('允许普通成员邀请联系人')?.getAttribute('aria-checked')).toBe('true')
-    expect(switchByLabel('Agent 加入需要审批')?.getAttribute('aria-checked')).toBe('true')
+    expect(switchByLabel('智能体加入需要审批')?.getAttribute('aria-checked')).toBe('true')
   })
 
   it('设置还没读到时点协作规则不进编辑页(否则空草稿一点「完成」就清掉库里的规则)', async () => {
@@ -467,4 +495,92 @@ it('shows a saved description to a mobile group member without a write action', 
   expect(q('textarea')).toBeNull()
   expect(buttonByText('完成')).toBeUndefined()
   expect(updateSettings).not.toHaveBeenCalled()
+})
+
+
+describe('Devices and folders in group settings', () => {
+  it('puts a summary below rules and opens the grouped desktop page, including removal of its last folder', async () => {
+    folders.path = '/srv/work/repo'
+    await renderDrawer('owner-1')
+    const nav = q('[data-testid="group-settings-devices-folders"]')
+    expect(nav?.previousElementSibling?.getAttribute('data-testid')).toBe('group-settings-rules')
+    expect(nav?.textContent).toContain('1 台设备，1 个文件夹')
+    expect(q('[data-testid="group-folder-row"]')).toBeNull()
+
+    await click(nav)
+    expect(page()).toBe('folders')
+    expect(q('[data-testid="group-folder-row"]')?.textContent).toContain('repo')
+    expect(q('[title="/srv/work/repo"]')?.textContent).toBe('/srv/work/repo')
+    await click(q('[data-testid="group-folder-more"]'))
+    await click(q('[role="menuitem"]'))
+    expect(folders.unmount).toHaveBeenCalledExactlyOnceWith({ chatId: 'chat-1', deviceId: 'box', path: '/srv/work/repo' })
+    expect(q('[data-testid="group-folders-empty"]')?.textContent).toContain('还没有添加文件夹')
+    expect(q('[data-testid="group-folder-add"]')).toBeTruthy()
+    expect(confirmDangerMock).not.toHaveBeenCalled()
+  })
+
+  // Design 12-03 (devices and folders): the open ⋯ menu keeps the row's text clear of it, the empty folder is a 28px
+  // faint glyph, and both 「添加文件夹」 buttons carry a 14px plus. The pixels are checked in the app; these are the values.
+  it('draws the folder menu, the empty state and the add buttons to the design values', async () => {
+    folders.path = '/srv/work/repo'
+    await renderDrawer('owner-1')
+    await click(q('[data-testid="group-settings-devices-folders"]'))
+    expect(q('[data-testid="group-folder-add"] svg')?.getAttribute('width')).toBe('14')
+    const more = q('[data-testid="group-folder-more"]')
+    await click(more)
+    expect(more?.hasAttribute('data-popup-open')).toBe(true)
+    const row = q('[data-testid="group-folder-row"]')
+    expect([row?.hasAttribute('data-menu-open'), row?.firstElementChild?.className]).toEqual([true, expect.stringContaining('group-data-[menu-open]/folder:pe-9')])
+    await click(q('[role="menuitem"]'))
+    const glyph = q('[data-testid="group-folders-empty"] svg')
+    expect([glyph?.getAttribute('width'), glyph?.getAttribute('class')]).toEqual(['28', expect.stringContaining('text-[var(--faint-fg)]')])
+    expect(q('[data-testid="group-folder-add"] svg')?.getAttribute('width')).toBe('14')
+    // Hint to button 4 + 12 = 16px, on the column's gap and the button: a <p>'s margin is reset away (see the page).
+    expect(q('[data-testid="group-folders-empty"]')?.className.split(' ')).toContain('gap-1')
+    expect(q('[data-testid="group-folder-add"]')?.className).toContain('mt-3')
+    expect([...document.querySelectorAll('[data-testid="group-folders-empty"] p')].map(p => p.className).join(' ')).not.toMatch(/\bm[tb]-/)
+  })
+
+  it('shares the device list, disables offline machines, and adds through the selected remote folder picker', async () => {
+    const device = (id: string, machineId: string, label: string, isOnline: boolean) => ({
+      id, machineId, label, isOnline, directTerminal: false, sessionDigest: null, lastSeenAt: null, platform: 'linux',
+    })
+    const pickFolder = vi.fn(async () => '/home/remote/selected')
+    const devices = [
+      device('online-old', 'office', 'Old office installation', false),
+      device('online', 'office', 'Office', true),
+      device('offline', 'home', 'Home', false),
+    ]
+    const dispose = installRemoteHostsBridge({
+      listDevices: () => devices,
+      subscribeDevices: () => () => {},
+      pickFolder,
+      openAddMachine: () => {},
+    })
+    try {
+      await renderDrawer('owner-1')
+      await click(q('[data-testid="group-settings-devices-folders"]'))
+      await click(q('[data-testid="group-folder-add"]'))
+      const choices = [...document.querySelectorAll<HTMLElement>('[data-testid="group-folder-device"]')]
+      expect(choices.map(choice => choice.textContent)).toEqual(['本机这台电脑', 'Office在线', 'Home离线'])
+      expect(choices[2].getAttribute('aria-disabled')).toBe('true')
+      await click(choices[1])
+      expect(pickFolder).toHaveBeenCalledExactlyOnceWith('online', '~')
+      expect(folders.mount).toHaveBeenCalledExactlyOnceWith({ chatId: 'chat-1', deviceId: 'online', path: '/home/remote/selected' })
+    } finally {
+      await act(async () => { dispose() })
+    }
+  })
+
+  it('opens the same grouped page read-only on mobile and keeps the separate chat files entry', async () => {
+    shell.mobile = true
+    folders.path = '/srv/work/repo'
+    await renderDrawer('owner-1')
+    expect(q('[data-testid="group-settings-folder"]')).toBeTruthy()
+    await click(q('[data-testid="group-settings-devices-folders"]'))
+    expect(page()).toBe('folders')
+    expect(q('[data-testid="group-folder-row"]')?.textContent).toContain('repo')
+    expect(q('[data-testid="group-folder-add"]')).toBeNull()
+    expect(q('[data-testid="group-folder-more"]')).toBeNull()
+  })
 })

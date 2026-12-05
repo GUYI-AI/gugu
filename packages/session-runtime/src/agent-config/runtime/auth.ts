@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { agentRunContextKey, type AgentRunContext } from '@gugu/session-core/acp';
+import { suppressBrowserLaunch } from '@gugu/session-core/agents/browser-launch';
 import type { AgentAuthStatus, AgentHostError } from '@gugu/session-core/agents/plugins';
 import { PtyRegistry, type PtyExitInfo, type PtySession } from '@gugu/session-core/pty';
 import type { AgentConfigAuthError, AuthStatusModelState } from '@gugu/session-core/workspace-server';
@@ -54,6 +55,7 @@ type LoginContext = {
   runContext: AgentRunContext;
   /** #6264 从别的电脑发起:跑这家的 `headlessArgs`(见 plugin-host `buildLoginCommand`)。 */
   headless: boolean;
+  manualBrowser: boolean;
 };
 
 /**
@@ -275,7 +277,7 @@ export class AgentAuthManager {
     methodId: string,
     runContext: AgentRunContext,
     program?: string,
-    options: { headless?: boolean } = {},
+    options: { headless?: boolean; manualBrowser?: boolean } = {},
     connectionId?: string
   ): Promise<Result<void, AgentConfigAuthError>> {
     if (!this.hasProvider(providerId)) return err({ type: 'unknown-provider', providerId });
@@ -291,6 +293,7 @@ export class AgentAuthManager {
       generation,
       runContext,
       headless: options.headless === true,
+      manualBrowser: options.manualBrowser === true,
     });
     this.loginLeases.set(key, { generation, lease });
     try {
@@ -383,15 +386,16 @@ export class AgentAuthManager {
   private async createLoginSession(context: LoginContext, scope: Scope): Promise<LoginSession> {
     const { providerId, program, connectionId } = context;
     const key = authKey(providerId, program, connectionId);
-    if (this.acpAuthenticateMethodId(providerId, program, context.methodId) !== null) {
-      return this.createAcpLoginSession(context, scope);
+    const codexBrowser = providerId === 'codex' && context.manualBrowser && !context.headless;
+    if (codexBrowser || this.acpAuthenticateMethodId(providerId, program, context.methodId) !== null) {
+      return this.createAcpLoginSession(context, scope, codexBrowser);
     }
     const loginCommand = await this.deps.agentHost.buildLoginCommand(
       providerId,
       context.methodId,
       context.runContext,
       program,
-      { headless: context.headless }
+      { headless: context.headless, manualBrowser: context.manualBrowser }
     );
     if (!loginCommand.success) throw new Error(agentConfigAuthErrorMessage(loginCommand.error));
     const { command, args, env } = loginCommand.data;
@@ -473,27 +477,25 @@ export class AgentAuthManager {
    * 协议登录那一趟(`acp-authenticate`)。
    *
    * 起进程**与真会话同一条** `buildAcpSpawn`(同一份可执行文件、同一份 env —— 含插件自己加的回环
-   * NO_PROXY),所以登进去的就是会话会用的那个配置根。❌ 不加模型目录探针那条 `BROWSER` 屏蔽:
-   * 这是用户亲手点的登录,浏览器就该弹出来。
+   * NO_PROXY)。Codex 的显式网页授权沿用 CLI 登录的连接环境，app-server 返回链接给界面。
    *
    * 结局写进 `login.outcome`;无论成败都重读一次登录态 —— 登没登上只有 harness 的凭据说了算。
    * 模型目录的强制重读由界面在关窗时做(`AgentAccountSection` 的 refreshAfterLogin),与终端登录同一条。
    */
-  private async createAcpLoginSession(context: LoginContext, scope: Scope): Promise<LoginSession> {
+  private async createAcpLoginSession(context: LoginContext, scope: Scope, codexBrowser: boolean): Promise<LoginSession> {
     const { providerId, program, connectionId } = context;
     const key = authKey(providerId, program, connectionId);
-    const upstreamMethodId = this.acpAuthenticateMethodId(providerId, program, context.methodId)!;
-    const spawn = await this.deps.agentHost.buildAcpSpawn(providerId, {
-      cwd: this.deps.agentHost.homeDir,
-      runContext: context.runContext,
-      authProgram: program ?? null,
-    });
+    const upstreamMethodId = codexBrowser ? context.methodId : this.acpAuthenticateMethodId(providerId, program, context.methodId)!;
+    const cwd = this.deps.agentHost.homeDir;
+    const spawn = codexBrowser
+      ? await this.deps.agentHost.buildLoginCommand(providerId, context.methodId, context.runContext, program)
+          .then(result => result.success ? ok({ ...result.data, cwd }) : result)
+      : await this.deps.agentHost.buildAcpSpawn(providerId, { cwd, runContext: context.runContext, authProgram: program ?? null });
     if (!spawn.success) throw new Error(agentConfigAuthErrorMessage(spawn.error));
     if (!this.isCurrentLogin(key, context.generation)) {
       throw new Error('Login was superseded while resolving the ACP spawn');
     }
     const abort = new AbortController();
-    scope.add(() => abort.abort());
     const seenUrls = new Set<string>();
     this.publish(
       providerId,
@@ -513,14 +515,19 @@ export class AgentAuthManager {
     );
     const run = (this.runAcpAuthenticate ?? runAcpAuthenticate)({
       spawn: {
-        command: spawn.data.command,
-        args: spawn.data.args,
-        env: spawn.data.env,
+        command: codexBrowser ? spawn.data.env.GUGU_CODEX_BIN?.trim() || spawn.data.command : spawn.data.command,
+        args: codexBrowser ? ['app-server'] : spawn.data.args,
+        env: context.manualBrowser && !codexBrowser ? suppressBrowserLaunch(spawn.data.env) : spawn.data.env,
         cwd: spawn.data.cwd,
       },
+      ...(codexBrowser ? { codexBrowser: true } : {}),
       methodId: upstreamMethodId,
       signal: abort.signal,
       onUrl: (url) => this.detectUrl(context, seenUrls, url),
+    });
+    scope.add(async () => {
+      abort.abort();
+      await run.catch(() => undefined);
     });
     void run.then(
       (outcome) => this.handleAcpLoginOutcome(context, outcome),
@@ -550,6 +557,9 @@ export class AgentAuthManager {
     const { providerId, program, generation, connectionId } = context;
     const key = authKey(providerId, program, connectionId);
     if (!this.isCurrentLogin(key, generation)) return;
+    if (outcome.kind === 'failed') {
+      this.deps.logger.warn('AgentAuthManager: ACP sign-in failed', { providerId, program, connectionId, message: outcome.message });
+    }
     this.publish(
       providerId,
       program,
@@ -574,6 +584,12 @@ export class AgentAuthManager {
     const { providerId, program, generation, connectionId } = context;
     const key = authKey(providerId, program, connectionId);
     if (!this.isCurrentLogin(key, generation)) return;
+    // The harness's own words are the only record of why a sign-in did not finish.
+    if (info.exitCode !== 0 || info.signal) {
+      this.deps.logger.warn('AgentAuthManager: sign-in command did not finish', {
+        providerId, program, connectionId, exitCode: info.exitCode, signal: info.signal, tail: info.tail,
+      });
+    }
     this.publishLoginExit(context, info);
     await this.releaseLogin(key, generation);
     if (this.scope.disposed) return;
@@ -588,7 +604,15 @@ export class AgentAuthManager {
     ) {
       this.deps.logger.info('AgentAuthManager: signed in again, expiry cleared', { providerId });
     }
-    await this.probeStatus({ providerId, program, connectionId, runContext: context.runContext }).catch(
+    await this.probeStatus({ providerId, program, connectionId, runContext: context.runContext }).then(
+      (status) => {
+        // A clean exit that left no sign-in where this account reads it: the credential went somewhere else.
+        if (info.exitCode === 0 && status.kind !== 'authenticated') {
+          this.deps.logger.warn('AgentAuthManager: sign-in command finished but the account is not signed in', {
+            providerId, program, connectionId, status: status.kind, tail: info.tail,
+          });
+        }
+      },
       (error: unknown) => {
         this.deps.logger.warn('AgentAuthManager: failed to refresh auth after login exit', {
           providerId,

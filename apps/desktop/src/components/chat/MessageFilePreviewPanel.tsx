@@ -30,6 +30,7 @@ import { usePinchZoom } from '@/hooks/usePinchZoom'
 import { pinchZoom, DOCUMENT_MIN_ZOOM, DOCUMENT_MAX_ZOOM } from '@/session/shared/preview/pinch-zoom'
 import type { HtmlPreviewRegistration } from '../preview/HtmlPreviewFrame'
 import type { FilePlace } from '@gugu/core/shared/ui/guguLink'
+import { isDom } from '@shared/dom-realm'
 
 // pdf.js, docx-preview and the sheet parser load with the first document opened, not with the chat.
 const DocumentPreviewContent = lazy(() => import('./DocumentPreviewContent').then((m) => ({ default: m.DocumentPreviewContent })))
@@ -80,17 +81,14 @@ export function MessageFilePreviewPanel(props: MessageFilePreviewPanelProps) {
   const [annotationToolbar, setAnnotationToolbar] = useState<HTMLSpanElement | null>(null)
   const htmlAnnotation = kind === 'html' && !mobile ? annotation : undefined
   const annotationAction = htmlAnnotation ? <span ref={setAnnotationToolbar} className="inline-flex" /> : null
-  const fileToolbar = renderToolbar()
   const [undrawable, setUndrawable] = useState<string | null>(null)
   const failure = error ?? (undrawable !== null && undrawable === content ? t('chatArea.filePreview.renderFailed') : undefined)
   const fullWidth = mobile || fill
-  const textRef = useRef<HTMLDivElement>(null)
-  const selectionRoot = useRef<HTMLDivElement>(null)
+  const textRef = useRef<HTMLDivElement>(null), selectionRoot = useRef<HTMLDivElement>(null)
   useFilePreviewCommentSelection(selectionRoot, selectable, kind, content)
   const { zoom, setZoom } = useFileZoom(kind === 'markdown' ? 'markdown' : 'text-code', textRef, undefined, zoomView)
   usePinchZoom(textRef, delta => setZoom(value => pinchZoom(value, delta, DOCUMENT_MIN_ZOOM, DOCUMENT_MAX_ZOOM)))
-  function renderToolbar() {
-    return tabbed && !mobile && pane && tabId
+  const fileToolbar = (() => tabbed && !mobile && pane && tabId
       ? <FileToolbar host={pane} tabId={tabId} path={<span className="flex min-w-0 flex-1 items-center justify-end overflow-hidden whitespace-nowrap">
         <span className="flex min-w-0 flex-[0_2_auto] items-center justify-end overflow-hidden text-xs text-[var(--text-secondary)]">
           {folders?.map(({ name, open }, index) => <span key={index} className="flex shrink-0 items-center">{open ? <ToolbarButton size="xs" variant="ghost" className="h-auto px-0 font-normal" onClick={open}>{name}</ToolbarButton> : name}<span className="px-1">/</span></span>)}
@@ -104,8 +102,7 @@ export function MessageFilePreviewPanel(props: MessageFilePreviewPanelProps) {
           {onOpenExternal && <DropdownMenuItem onClick={onOpenExternal}><ExternalLink />{t('chatArea.filePreview.openExternal')}</DropdownMenuItem>}
           {READING_ZOOM[kind] ? <><DropdownMenuSeparator /><ZoomMenuRow kind={READING_ZOOM[kind]} view={zoomView} /></> : null}
         </DropdownMenuContent>
-      </DropdownMenu>} /> : null
-  }
+      </DropdownMenu>} /> : null)()
   function renderHeader() {
     // The tab already owns the file title and close action. A second header would repeat both.
     if (tabbed && !mobile) return null
@@ -134,14 +131,12 @@ export function MessageFilePreviewPanel(props: MessageFilePreviewPanelProps) {
     </header>
   }
   function renderActions() {
-    if (fileToolbar || mobile) return fileToolbar
-    return <><div style={{ display: 'flex', gap: 8, padding: '10px 18px', flexShrink: 0 }}>
+    return fileToolbar || mobile ? fileToolbar : <><div style={{ display: 'flex', gap: 8, padding: '10px 18px', flexShrink: 0 }}>
       {actions.map((item) => <Button key={item.key} variant="secondary" size="sm" aria-label={item.label} title={item.label} disabled={item.disabled} onClick={item.onSelect}><item.icon size={15} />{item.label}</Button>)}
       {onOpenExternal ? <Button variant="secondary" size="sm" aria-label={t('chatArea.filePreview.openExternal')} title={t('chatArea.filePreview.openExternal')} onClick={onOpenExternal}><ExternalLink size={15} />{t('chatArea.filePreview.openExternal')}</Button> : null}
       {tabbed && connection ? <span className="flex min-w-0 items-center text-[length:var(--font-caption)] text-[var(--text-secondary)]">{connection}</span> : null}
     </div>
-    {(!loading && !error || file.sizeBytes !== 0) && <div style={{ padding: '0 18px 10px', color: 'var(--text-tertiary)', fontSize: 'var(--font-caption)', flexShrink: 0 }}>{formatAttachmentSize(file.sizeBytes)}{file.mimeType ? ` (${file.mimeType})` : ''}</div>}
-    </>
+    {(!loading && !error || file.sizeBytes !== 0) && <div style={{ padding: '0 18px 10px', color: 'var(--text-tertiary)', fontSize: 'var(--font-caption)', flexShrink: 0 }}>{formatAttachmentSize(file.sizeBytes)}{file.mimeType ? ` (${file.mimeType})` : ''}</div>}</>
   }
   function renderContent() {
     // Short local reads can finish before a loading label is useful. Keep the content area quiet until the reader exposes progress.
@@ -204,7 +199,7 @@ function useFilePreviewCommentSelection(selectionRoot: RefObject<HTMLDivElement 
       if (kind === 'html' && request.htmlSelectionPoint && request.selection.text.trim()) {
         const { x, y } = request.htmlSelectionPoint, { text } = request.selection
         const frame = body.ownerDocument.elementFromPoint(x, y)
-        const rect = frame instanceof HTMLIFrameElement && body.contains(frame) ? htmlSelectionRect(frame, text) : null
+        const rect = isDom(frame, 'HTMLIFrameElement') && body.contains(frame) ? htmlSelectionRect(frame, text) : null
         open(rect ?? new DOMRect(x, y, 0, 0), text)
       } else if (isTextKind(kind) && typeof content === 'string') {
         const selected = body.ownerDocument.getSelection()

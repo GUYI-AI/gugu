@@ -30,7 +30,7 @@ import {
   ToolGroupRoot,
   ToolGroupTrigger,
 } from "./tool-group.aui";
-import { ComposerAboveExtras, ComposerExtras, ComposerInputHeader, ThreadTailExtras, useComposerAttachmentPlacement, useComposerAttachmentReplace, useComposerEditorRef, useComposerPlaceholder, useComposerStop } from "./composer-extras";
+import { ComposerAboveExtras, ComposerExtras, ComposerInputHeader, ThreadTailExtras, useComposerAttachmentPlacement, useComposerAttachmentReplace, useComposerComponent, useComposerEditorRef, useComposerPlaceholder, useComposerStop } from "./composer-extras";
 import { useAuiCopy } from "./copy";
 import { TooltipIconButton } from "./tooltip-icon-button";
 import { Button } from "@/components/ui/Button";
@@ -333,6 +333,7 @@ export function ThreadComposer({ autoFocus, submitOnEnter, sendDisabled }: { aut
   const { resolvedLocale } = useLocale();
   const { theme } = useTheme();
   const mobile = useMobileShell();
+  const Composer = useComposerComponent() ?? ChatComposer;
   const composer = useAui().composer;
   const { text, attachments, isEmpty, canSend } = useAuiState((s) => s.composer);
   const fileSelection = useAttachmentFileSelection(attachments, composer);
@@ -390,7 +391,7 @@ export function ThreadComposer({ autoFocus, submitOnEnter, sendDisabled }: { aut
     <SessionUiTheme theme={theme}>
       <MessageProvider locale={resolvedLocale} translate={translateSessionMessage}>
         {capabilities.attachments && <input ref={picker} type="file" multiple hidden onChange={(event) => { addFiles(Array.from(event.target.files ?? [])); event.target.value = ''; }} />}
-        <ChatComposer editorApiRef={receiveEditor} mobile={mobile} placeholder={placeholder}
+        <Composer editorApiRef={receiveEditor} mobile={mobile} placeholder={placeholder}
           renderPhoneHeader={mobile && capabilities.attachments && attachmentPlacement === 'menu' ? () => <PhoneAttachmentMenuBar disabled={isDisabled} onOpen={() => picker.current?.click()} /> : undefined}
           editorOptions={{ enterBehavior: submitOnEnter ? 'submit' : 'newline', clearOnSubmit: false }}
           disabled={isDisabled} canSubmit={!sendDisabled && canSend && (!isRunning || capabilities.queue)}

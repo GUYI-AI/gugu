@@ -245,7 +245,8 @@ export function createDeviceActionsRuntime(input: {
     },
     registerIpc(ipcMain, getWindows) {
       ipcMain.handle(DEVICE_ACTIONS_CHANNELS.state, () => state())
-      ipcMain.handle(DEVICE_ACTIONS_CHANNELS.connect, async (_event, group: unknown): Promise<DeviceActionsConnectResult> =>
+      // 先碰一下系统能力，第一次连接会弹系统授权框。
+      ipcMain.handle('device-actions:connect', async (_event, group: unknown): Promise<DeviceActionsConnectResult> =>
         typeof group === 'string' ? connect(group) : { ok: false, code: 'unknown_group', message: 'group must be a string' })
       ipcMain.handle(DEVICE_ACTIONS_CHANNELS.disconnect, (_event, group: unknown) => {
         if (typeof group !== 'string') return false
@@ -270,7 +271,8 @@ export function createDeviceActionsRuntime(input: {
         store.resetActionOverrides()
         return true
       })
-      ipcMain.handle(DEVICE_ACTIONS_CHANNELS.openSystemSettings, async (_event, url: unknown) => {
+      // 打开 x-apple.systempreferences: 或 ms-settings: 对应的系统设置面板。
+      ipcMain.handle('device-actions:open-system-settings', async (_event, url: unknown) => {
         if (typeof url !== 'string' || !/^(x-apple\.systempreferences:|ms-settings:)/.test(url)) return false
         await input.openSystemSettings(url)
         return true

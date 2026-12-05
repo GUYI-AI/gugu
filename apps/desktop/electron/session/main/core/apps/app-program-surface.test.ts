@@ -82,11 +82,6 @@ vi.mock('@main/core/apps/app-files', () => ({
   replaceAppFile,
   appFilesCanDelete,
 }));
-// This computer's projects: one of the person's, and the hidden home folder sessions start in with no project chosen.
-// Projects as an agent's project_list lists them (project-agent-actions.ts, which leaves out the folder tasks with no project share).
-vi.mock('@main/core/projects/project-agent-actions', () => ({
-  runProjectAgentAction: async () => [{ project_id: 'project-chat-1', name: 'gugu', path: '/repo/gugu' }],
-}));
 const dispatchForApp = vi.fn(async (_id: string, args: { to?: unknown }) => ({ to: args.to, id: 'm-1' }));
 const messagesHistory = vi.fn(async () => ({ messages: [], next: null }));
 vi.mock('@main/core/apps/app-send', () => ({ dispatchForApp, messagesForApp: { history: messagesHistory, search: vi.fn() } }));
@@ -454,20 +449,11 @@ describe('an App program as a caller of its App (F16)', () => {
     const local = { ref: { workspace: 'session:session-1', name: 'notes.md' } };
     expect(await call(child, 54, 'filesOpen', local, 'call-1')).toMatchObject({ ok: true });
     expect(openAppFile).toHaveBeenLastCalledWith({ pageId: surface.pageId, extensionId: 'board', handed: null, callId: expect.any(String), signal: expect.any(AbortSignal) }, local);
-    // So is a project's folder (L1, 170 10-19): no membership to check a folder against — the capability's, as a session's.
-    const project = { ref: { workspace: 'project:project-1', name: 'docs/plan.md' } };
-    expect(await call(child, 55, 'filesOpen', project, 'call-2')).toMatchObject({ ok: true });
-    expect(openAppFile).toHaveBeenLastCalledWith({ pageId: surface.pageId, extensionId: 'board', handed: null }, project);
+    // So is a group's folder (L1, 170 10-19): no membership to check a folder against — the capability's, as a session's.
+    const folder = { ref: { workspace: 'folder:device-1//repo/gugu', name: 'docs/plan.md' } };
+    expect(await call(child, 55, 'filesOpen', folder, 'call-2')).toMatchObject({ ok: true });
+    expect(openAppFile).toHaveBeenLastCalledWith({ pageId: surface.pageId, extensionId: 'board', handed: null }, folder);
     await release();
-  });
-
-  // L1 gugu.projects.list(): the projects this computer has a folder of, by the id agents say — by files:read.
-  it('projects: listed by project group id and name with files:read — no path; without it, denied', async () => {
-    const child = fakeChild();
-    attachProgramSurface('board', child as unknown as ChildProcess);
-    expect(await call(child, 70, 'projectsList', {})).toMatchObject({ ok: false, code: 'denied' });
-    granted.add('files:read');
-    expect(await call(child, 71, 'projectsList', {}, 'call-1')).toEqual(expect.objectContaining({ ok: true, value: { projects: [{ id: 'project-chat-1', name: 'gugu', workspace: 'project:project-chat-1' }] } }));
   });
 
   // gugu.chats: an agent's call lists its own agent's chats, and reads the members of a chat it handed (or a handed

@@ -23,9 +23,10 @@ const { i18n } = await import('../../../../apps/desktop/src/i18n/runtime')
 const box = (x: number, y: number, width: number, height: number) => () => ({ width, height, x, y, top: y, left: x, right: x + width, bottom: y + height, toJSON() {} }) as DOMRect
 const place = <T extends HTMLElement>(element: T, rect: () => DOMRect) => { element.getBoundingClientRect = rect; element.scrollIntoView = vi.fn(); return element }
 let me: HTMLElement
-/** The task page's one-list sidebar (#2548): 创建智能体 on top, the list's scroller under it. */
+/** The task page's one-list sidebar (#2548): 创建智能体 and its 「+」 on top, the list's scroller under it. */
 let sidebar: HTMLElement
 let createAgent: HTMLElement
+let plus: HTMLElement
 let list: HTMLElement
 beforeEach(async () => {
   vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} })
@@ -34,22 +35,24 @@ beforeEach(async () => {
   sidebar.dataset.region = 'left-sidebar'
   createAgent = place(document.createElement('button'), box(72, 52, 200, 32))
   createAgent.dataset.testid = 'sidebar-create-agent'
+  plus = place(document.createElement('button'), box(280, 52, 32, 32))
+  plus.dataset.testid = 'sidebar-create-menu'
   list = place(document.createElement('div'), box(60, 92, 260, 560))
   list.dataset.region = 'sidebar-scroll'
   // 界面减法 #51: the assistant, 联系人, 市场 and 设置 steps point at my avatar at the sidebar's foot.
   me = place(document.createElement('button'), box(70, 656, 200, 36))
   me.dataset.testid = 'me-menu-trigger'
-  sidebar.append(createAgent, list, me)
+  sidebar.append(createAgent, plus, list, me)
   document.body.append(sidebar)
 })
-afterEach(() => { sidebar.remove(); document.querySelector('[data-tour="sample-project"]')?.remove(); vi.clearAllMocks(); vi.unstubAllGlobals() })
+afterEach(() => { sidebar.remove(); vi.clearAllMocks(); vi.unstubAllGlobals() })
 /** Where the spotlight's ring is: the target's box, PAD + 1 outside it. */
 const ring = () => {
   const rect = document.querySelector('.product-tour-ring rect')!
   return { x: Number(rect.getAttribute('x')) + 9, y: Number(rect.getAttribute('y')) + 9 }
 }
 
-const STEPS = ['assistant', 'tasks', 'chats', 'contacts', 'apps', 'settings'] as const
+const STEPS = ['assistant', 'tasks', 'group', 'chats', 'contacts', 'apps', 'settings'] as const
 async function settleTargets() {
   // A missing entry can advance once per measured frame; keep those DOM observer
   // updates inside React's interaction boundary, including an entirely absent tour.
@@ -85,12 +88,12 @@ describe('feature-bar coach marks (onboarding spec §2)', () => {
       expect(h.card().getAttribute('role')).toBe('dialog')
       expect(h.card().querySelector('[data-testid="tour-arrow"]')).not.toBeNull()
       expect(document.querySelector('[data-testid="product-tour-spotlight"]')).not.toBeNull()
-      expect(h.card().textContent).toContain('1 / 6')
+      expect(h.card().textContent).toContain('1 / 7')
       expect(h.card().textContent).toContain('咕咕：你的个人助理')
       expect(h.button('previous')).toBeNull()
       expect(h.button('skip')).not.toBeNull()
       await clickElement(h.button('next')!)
-      expect(h.card().textContent).toContain('2 / 6')
+      expect(h.card().textContent).toContain('2 / 7')
       expect(h.button('previous')).not.toBeNull()
       expect(io.save).toHaveBeenLastCalledWith('owner-1', { step: 'tasks', status: 'active' })
     } finally { h.cleanup() }
@@ -98,7 +101,7 @@ describe('feature-bar coach marks (onboarding spec §2)', () => {
   it('ends with Done and no Skip, and records the tour as seen', async () => {
     const h = await mount('settings')
     try {
-      expect(h.card().textContent).toContain('6 / 6')
+      expect(h.card().textContent).toContain('7 / 7')
       expect(h.button('skip')).toBeNull()
       expect(h.button('next')!.textContent).toBe('完成')
       await clickElement(h.button('next')!)
@@ -124,9 +127,9 @@ describe('feature-bar coach marks (onboarding spec §2)', () => {
     try {
       await key('Enter')
       await key('ArrowRight')
-      expect(h.card().textContent).toContain('3 / 6')
+      expect(h.card().textContent).toContain('3 / 7')
       await key('ArrowLeft')
-      expect(h.card().textContent).toContain('2 / 6')
+      expect(h.card().textContent).toContain('2 / 7')
       await key('Escape')
       expect(h.done).toHaveBeenCalledOnce()
       expect(io.save).toHaveBeenLastCalledWith('owner-1', { step: 'tasks', status: 'skipped' })
@@ -138,9 +141,9 @@ describe('feature-bar coach marks (onboarding spec §2)', () => {
       const target = me
       await clickElement(target)
       target.focus()
-      expect(h.card().textContent).toContain('1 / 6')
+      expect(h.card().textContent).toContain('1 / 7')
       await key('ArrowRight')
-      expect(h.card().textContent).toContain('2 / 6')
+      expect(h.card().textContent).toContain('2 / 7')
       expect(document.activeElement).toBe(h.button('next'))
     } finally { h.cleanup() }
   })
@@ -149,7 +152,7 @@ describe('feature-bar coach marks (onboarding spec §2)', () => {
     try {
       const shade = document.querySelector<HTMLElement>('.product-tour-shade')!
       await clickElement(shade)
-      expect(h.card().textContent).toContain('1 / 6')
+      expect(h.card().textContent).toContain('1 / 7')
       expect(h.done).not.toHaveBeenCalled()
     } finally { h.cleanup() }
   })
@@ -165,48 +168,30 @@ describe('feature-bar coach marks (onboarding spec §2)', () => {
         await act(async () => { theme.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true })) })
       }
       expect(h.done).not.toHaveBeenCalled()
-      expect(h.card().textContent).toContain('6 / 6')
+      expect(h.card().textContent).toContain('7 / 7')
     } finally { h.cleanup(); settings.remove() }
   })
-  it.each(['next', 'Enter', 'ArrowRight', 'sample'])('lets the sample step continue using %s', async (action) => {
-    const sample = document.createElement('div')
-    sample.dataset.tour = 'sample-project'
-    sample.getBoundingClientRect = box(60, 200, 220, 36)
-    sample.scrollIntoView = vi.fn()
-    list.append(sample)
-    const h = await mount('tasks')
-    try {
-      expect(h.button('next')).not.toBeNull()
-      expect(h.card().textContent).toContain('或点击「下一步」继续')
-      expect(h.button('skip')).not.toBeNull()
-      expect(h.button('previous')).not.toBeNull()
-      if (action === 'next') await clickElement(h.button('next')!)
-      else if (action === 'sample') await clickElement(sample)
-      else await key(action)
-      await waitForCondition(() => h.card().textContent!.includes('3 / 6'), 'advanced from the sample step')
-      expect(io.save.mock.calls.filter(([, state]) => (state as { step: string }).step === 'chats')).toHaveLength(1)
-    } finally { h.cleanup() }
-  })
-  it('without the sample it points at 创建智能体 (no click action), and Next goes on', async () => {
+  it('points at 创建智能体, and Next goes on to 按项目建群', async () => {
     const h = await mount('tasks')
     try {
       expect(ring()).toEqual({ x: 72, y: 52 })
-      expect(h.card().querySelector('h2')!.textContent).toBe('创建 Agent')
-      expect(h.card().textContent).toContain('输入一句需求以创建 Agent，新 Agent 显示在左侧列表中。')
+      expect(h.card().querySelector('h2')!.textContent).toBe('创建智能体')
+      expect(h.card().textContent).toContain('输入一句需求以创建智能体，新智能体显示在左侧列表中。')
       await clickElement(createAgent)
       expect(h.card().dataset.testid).toBe('product-tour-step-tasks')
       await clickElement(h.button('next')!)
-      expect(h.card().dataset.testid).toBe('product-tour-step-chats')
+      expect(h.card().dataset.testid).toBe('product-tour-step-group')
     } finally { h.cleanup() }
   })
-  it('the sample row comes first when it is there, with its own copy', async () => {
-    const sample = place(document.createElement('div'), box(60, 300, 260, 56))
-    sample.dataset.tour = 'sample-project'
-    list.append(sample)
-    const h = await mount('tasks')
+  it('按项目建群 spotlights only the sidebar 「+」, as step 2 of 7 in the real order', async () => {
+    const h = await mount('group', ['tasks', 'group', 'chats', 'contacts', 'apps', 'assistant', 'settings'])
     try {
-      expect(ring()).toEqual({ x: 60, y: 300 })
-      expect(h.card().querySelector('h2')!.textContent).toBe('项目：集中推进一件事')
+      expect(ring()).toEqual({ x: 280, y: 52 })
+      expect(h.card().textContent).toContain('2 / 7')
+      expect(h.card().querySelector('h2')!.textContent).toBe('群：按项目建群')
+      expect(h.card().textContent).toContain('把人、智能体、设备和文件夹放进同一个群里。')
+      await clickElement(h.button('next')!)
+      expect(h.card().dataset.testid).toBe('product-tour-step-chats')
     } finally { h.cleanup() }
   })
   it('对话 points at the one list itself, ❌ a header or a page tab', async () => {
@@ -214,7 +199,7 @@ describe('feature-bar coach marks (onboarding spec §2)', () => {
     try {
       expect(ring()).toEqual({ x: 60, y: 92 })
       expect(h.card().querySelector('h2')!.textContent).toBe('对话')
-      expect(h.card().textContent).toContain('Agent、群、项目和联系人显示在同一列表中，按最近活动排序；需要你处理的项显示红色数字。')
+      expect(h.card().textContent).toContain('智能体、群和联系人显示在同一列表中，按最近活动排序；需要你处理的项显示红色数字。')
     } finally { h.cleanup() }
   })
   it.each([false, true])('skips an unavailable 创建智能体 without trapping or revisiting the step (lost during tour=%s)', async (during) => {
@@ -223,25 +208,12 @@ describe('feature-bar coach marks (onboarding spec §2)', () => {
     try {
       if (during) await act(async () => { createAgent.remove() })
       await settleTargets()
-      await waitForCondition(() => document.querySelector('[data-testid="product-tour-step-chats"]') !== null, 'continued without 创建智能体')
-      expect(h.card().textContent).toContain('2 / 5')
+      await waitForCondition(() => document.querySelector('[data-testid="product-tour-step-group"]') !== null, 'continued without 创建智能体')
+      expect(h.card().textContent).toContain('2 / 6')
       await clickElement(h.button('previous')!)
       expect(h.card().dataset.testid).toBe('product-tour-step-assistant')
       await clickElement(h.button('next')!)
-      expect(h.card().dataset.testid).toBe('product-tour-step-chats')
-    } finally { h.cleanup() }
-  })
-  it('continues when the highlighted sample disappears during step 2', async () => {
-    const sample = place(document.createElement('div'), box(60, 200, 220, 36))
-    sample.dataset.tour = 'sample-project'
-    list.append(sample)
-    const h = await mount('tasks')
-    try {
-      await act(async () => { sample.remove() })
-      await settleTargets()
-      await waitForCondition(() => h.card()?.textContent?.includes('输入一句需求以创建 Agent') === true, '创建智能体 fallback shown')
-      await clickElement(h.button('next')!)
-      expect(h.card().dataset.testid).toBe('product-tour-step-chats')
+      expect(h.card().dataset.testid).toBe('product-tour-step-group')
     } finally { h.cleanup() }
   })
   it('the sidebar on screen without the entry: the step goes', async () => {
@@ -249,7 +221,7 @@ describe('feature-bar coach marks (onboarding spec §2)', () => {
     const h = await mount('tasks')
     try {
       await settleTargets()
-      await waitForCondition(() => document.querySelector('[data-testid="product-tour-step-chats"]') !== null, 'went on without 创建智能体')
+      await waitForCondition(() => document.querySelector('[data-testid="product-tour-step-group"]') !== null, 'went on without 创建智能体')
     } finally { h.cleanup() }
   })
   it('the sidebar collapsed: unfolds it by its own controller', async () => {
@@ -281,7 +253,7 @@ describe('feature-bar coach marks (onboarding spec §2)', () => {
       })
       await settleTargets()
       await waitForCondition(() => document.querySelector('[data-testid="product-tour-step-tasks"]') !== null, 'the tasks step after unfolding')
-      expect(document.querySelector('[data-testid="product-tour-step-tasks"]')!.textContent).toContain('2 / 6')
+      expect(document.querySelector('[data-testid="product-tour-step-tasks"]')!.textContent).toContain('2 / 7')
     } finally { harness.cleanup(); release() }
   })
   it('finishes once when no supplied step has a real anchor', async () => {

@@ -4,8 +4,8 @@ import type { LocalPasswordVault } from '../../../../apps/desktop/electron/passw
 import { BetaPasswordLogin } from '../../../../apps/desktop/electron/password-vault/beta-login'
 
 const fixture = vi.hoisted(() => ({ review: vi.fn(), showRequest: vi.fn() }))
+vi.mock('../../../../apps/desktop/electron/sessionpage/host-api/password-vault-log', () => ({ log: {} }))
 vi.mock('../../../../apps/desktop/electron/sessionpage/host-api/password-vault', () => ({
-  log: {},
   browserWebContentsRegistry: {
     browsersOfSession: () => [{ browserId: 'browser', webContents: { getURL: () => 'https://login.example.com/form' } }],
     registeredPartitions: new Set(['test']),

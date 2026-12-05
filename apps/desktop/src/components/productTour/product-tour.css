@@ -14,7 +14,7 @@
 /* Keep the feature film aligned with the original feature-layer / feature-card design; colors are the theme's tokens (both themes). */
 .product-tour-kicker { font-size: var(--font-caption); color: var(--text-secondary); margin-bottom: var(--spacing-sm); }
 .product-tour-bubble h2 { font-size: var(--font-title); font-weight: var(--font-weight-medium); margin: 0 0 var(--spacing-sm); }
-.product-tour-bubble p { font-size: var(--font-body); line-height: var(--lh-body); color: var(--text-secondary); margin: 0 0 var(--spacing-md); }
+.product-tour-bubble p { font-size: var(--font-body); line-height: var(--lh-body); color: var(--text-secondary); margin: 0 0 var(--spacing-md); text-wrap: pretty; }
 .product-tour-actions, .product-tour-actions > div { display: flex; align-items: center; gap: var(--spacing-sm); }
 .product-tour-actions { justify-content: space-between; margin-top: var(--spacing-md); }
 /* @@@tour-height-container 矮窗口的紧凑排版按整窗高度判断,用容器查询而不是 @media (max-height):视口高度在手机上随输入法开合

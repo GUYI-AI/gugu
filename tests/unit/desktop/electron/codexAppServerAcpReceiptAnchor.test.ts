@@ -86,6 +86,7 @@ function start(historyMode: string | undefined, recordPath?: string) {
       ...process.env,
       GUGU_HOME: join(dir, 'gugu-home'),
       GUGU_USER_DATA_DIR: join(dir, 'user-data'),
+      CODEX_HOME: join(dir, 'codex-home'),
       GUGU_CODEX_BIN: fake,
       ...(recordPath ? { NATIVE_RECORD_PATH: recordPath } : {}),
       ...(historyMode ? { HISTORY_MODE: historyMode } : {}),
@@ -119,6 +120,28 @@ async function openSession(rig: ReturnType<typeof start>) {
 }
 
 const prompt = (text: string) => [{ type: 'text', text }]
+
+it('relays native image generation start and saved output under the same call ID', async () => {
+  const rig = start('paginated')
+  const sessionId = await openSession(rig)
+  const pixel = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/p9sAAAAASUVORK5CYII='
+  const root = join(dir, 'codex-home', 'generated_images', sessionId)
+  const savedPath = join(root, 'image-1.png')
+  mkdirSync(root, { recursive: true })
+  writeFileSync(savedPath, Buffer.from(pixel, 'base64'))
+  const item = { type: 'imageGeneration', id: 'image-1' }
+  const notifications = [{ method: 'item/started', params: { item: { ...item, status: 'in_progress' } } }]
+  const items = [{ ...item, status: 'completed', fileId: 'file-native', savedPath }]
+  await rig.reply(rig.send('session/prompt', { sessionId, prompt: prompt(`OUTCOME ${JSON.stringify({ status: 'completed', notifications, items })}`) }), 'receipt')
+  await awaitFact('turn end', () => rig.idle()[0])
+  const updates = rig.updates.filter(update => update.sessionUpdate === 'tool_call_update')
+  expect(updates).toMatchObject([
+    { toolCallId: 'image-1', title: 'image_gen.imagegen', status: 'in_progress' },
+    { toolCallId: 'image-1', title: 'image_gen.imagegen', status: 'completed', content: [
+      { type: 'content', content: { type: 'image', mimeType: 'image/png', data: pixel } },
+    ] },
+  ])
+})
 
 describe('Codex ACP prompt receipt carries the turn it opened', () => {
   it.each(['new', 'resume', 'fork'])('reports the actual rollout returned by native session/%s', async operation => {

@@ -126,16 +126,25 @@ export type ChatCommands = {
   onViewAttachment?: (arg: {
     attachment: ChatAttachment;
     itemId: string;
-    source: 'user-message';
+    source: 'user-message' | 'tool-output';
     /** 被点的那张缩略图(文件 chip 没有)。 */
     thumb?: HTMLElement;
   }) => void;
+
+  /** Fetch a tool result image from its own conversation record without loading the other media. */
+  readToolImage?: (itemId: string, index: number) => Promise<{ mimeType: string; data: string } | null>;
 
   /**
    * Resolve an attachment id to a displayable data URL. Used for committed
    * messages whose transcript stores attachment metadata but not bytes.
    */
   resolveAttachment?: (attachment: { id: string; name: string }) => Promise<string | null>;
+
+  /**
+   * Where a published video (its file link) is read in ranges, for its first frame as the cover of its output tile.
+   * The tile releases it when it is no longer drawn. Null: no such address (the tile shows no cover).
+   */
+  resolveVideo?: (href: string) => Promise<{ url: string; release: () => void } | null>;
 
   /**
    * Called when the user clicks the stop button on the current user message

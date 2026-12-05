@@ -82,6 +82,30 @@ async function storedList(): Promise<{ rows: ChatItem[]; identities: ReturnType<
   return { rows, identities: previous.identities() }
 }
 
+it('publishes a trusted group mention while another conversation still needs a list read', async () => {
+  const projection = createChatProjection(VIEWER)
+  await projection.hydrate('5', signal())
+
+  errorsByKey.set('rpc:list_rows', { message: 'statement timeout' })
+  await expect(projection.applyChannel([{ kind: 'reread', chat_ids: ['g-2'] }], '6', signal()))
+    .rejects.toThrow('statement timeout')
+  calls.length = 0
+
+  const message = { chat_id: 'g-1', id: 'g-1-m2', seq: 2, created_at: '2026-11-04T00:00:00Z',
+    preview: 'mention', content_type: 'text', sender_user_id: PEER, client_message_id: 'g-1-m2' }
+  const rows = await projection.applyChannel([
+    { kind: 'head_gap', group_id: message.chat_id, head_seq: 2 },
+    { kind: 'news', chat_id: message.chat_id, order: 2, seq: message.seq, message_id: message.id,
+      mine: false, calls_me: true, preview: message },
+  ], '7', signal())
+
+  const position = { message_id: message.id, seq: message.seq }
+  expect(rows?.find(row => row.id === message.chat_id)).toMatchObject({
+    calls: 1, first_call: position, first_unread: position, last_message_preview: message.preview,
+  })
+  expect(calls.filter(call => call.key === 'rpc:list_rows')).toEqual([])
+})
+
 describe('warm start adopts the stored list', () => {
   it('reads nothing at start, nor on a refresh after the cursor moved', async () => {
     const stored = await storedList()

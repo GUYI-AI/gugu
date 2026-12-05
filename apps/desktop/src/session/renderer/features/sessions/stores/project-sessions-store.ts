@@ -1,5 +1,5 @@
 import type { AgentProviderId } from '@gugu/session-plugins/agents';
-import { customModelRefFromOption, runtimeModelId } from '@gugu/session-core/models/custom-model';
+import { customModelRefFromOption, runtimeModelId, subscriptionModelRefFromOption } from '@gugu/session-core/models/custom-model';
 import { makeObservable, observable, reaction, runInAction, toJS } from 'mobx';
 import { notify } from '@/lib/notices';
 import { match } from 'ts-pattern';
@@ -35,7 +35,6 @@ import type {
 import type { SessionViewSnapshot } from '@shared/view-state';
 import { SessionCreationFailedError, type SessionFailure } from './session-failure';
 
-export { SessionCreationFailedError };
 import {
   createUnprovisionedSession,
   createUnregisteredSession,
@@ -354,7 +353,7 @@ export class ProjectSessionsStore {
       title: ic.title ?? '',
       lastInteractedAt: new Date().toISOString(),
       ...(ic.permissionMode !== undefined && { permissionMode: ic.permissionMode }),
-      model: runtimeModelId(ic.model),
+      model: subscriptionModelRefFromOption(ic.model) ? ic.model : runtimeModelId(ic.model),
       customModel: customModelRefFromOption(ic.model) ?? undefined,
       effort: ic.effort,
       initialQueue: ic.initialQueue,

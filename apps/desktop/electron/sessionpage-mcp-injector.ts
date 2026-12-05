@@ -7,6 +7,8 @@ import { resolveGuguHome, type RuntimeAuth, type RuntimeAuthProvider } from '@gu
 import type { FirstTurnRender } from '@gugu/core/local/agent/firstTurnRender'
 import { createLogger } from './lib/logger'
 import { resolveSessionPermissionMode } from '@gugu/session-core/acp'
+import { SESSION_CONTEXT_AT_OPEN } from '@gugu/session-core/agents/plugins/helpers'
+import { GUGU_MCP_SERVER_NAME } from './mcp/gugu-mcp-name.mjs'
 import {
   mcpService,
   type EmdashSessionStartInfo,
@@ -32,7 +34,7 @@ import {
   type BuildSocialBridgeDeps,
   type DesktopGuguMcpHost,
 } from './acp-engine-utils'
-import { GUGU_PLATFORM_BLOCK, buildSessionpageProjectContextBlock } from './product-platform-prompt'
+import { GUGU_PLATFORM_BLOCK, buildSessionpageChatContextBlock } from './product-platform-prompt'
 import { resolveRuntimeForkSource } from './sessionpage/sessionpage-session-agent'
 import { writeCapabilityLoadReport } from './capability-report-store'
 import { sessionpageSurfaceKey } from './sessionpage/session-surface'
@@ -68,7 +70,6 @@ export interface SessionpageMcpInjectorDeps {
     knownChatId: string | null | undefined
     messageId: string
     text: string
-    files?: import('@gugu/session-core/session-record/contract').TurnFile[]
     taskChatId?: string
     projectId: string
   }) => Promise<{ chatId: string; render: FirstTurnRender }>
@@ -339,7 +340,6 @@ export function createSessionpageMcpInjector(deps: SessionpageMcpInjectorDeps): 
         messageId: info.initialMessageId,
         text: chatPageFirstTurnText,
         taskChatId: info.taskChatId,
-        files: info.initialMessageFiles,
         projectId: info.projectId,
       })
       provisionedChatId = delivered.chatId
@@ -393,7 +393,7 @@ export function createSessionpageMcpInjector(deps: SessionpageMcpInjectorDeps): 
       injectMark('platform-model+mcp-list+identity-block')
       // gugu-dev#1708 The personal assistant is retired: its session is not started, and only a person's retry asks again.
       if (assistantRole) throw Object.assign(new Error('assistant_retired: the personal assistant is retired and is not started'), { awaitsPerson: true })
-      const projectContextBlock = buildSessionpageProjectContextBlock(provisioned.projectContext)
+      const chatContextBlock = buildSessionpageChatContextBlock(provisioned.chatContext)
       const bundle = await buildSessionBundle({
         runtime: { authProvider: authProvider()!, env: process.env },
         agentUserId: provisioned.guguAgentUserId,
@@ -412,7 +412,7 @@ export function createSessionpageMcpInjector(deps: SessionpageMcpInjectorDeps): 
         // ⚠️ 解析式与运行时 `applyConfiguredPermissionMode` 同源(都从 permissionMode 来),
         //    ❌ 别在这里另写一套映射:两条路对同一个用户选择解释出不同档 = 界面与实际不一致。
         autonomy: { permissionMode: resolveSessionPermissionMode(info) },
-        promptBlocks: { platform: `${GUGU_PLATFORM_BLOCK}${projectContextBlock}`, identity: identityBlock },
+        promptBlocks: { platform: `${GUGU_PLATFORM_BLOCK}${chatContextBlock}`, identity: identityBlock },
         ...(processConfigPlatform
           ? {
               additionalEnv: {
@@ -433,7 +433,13 @@ export function createSessionpageMcpInjector(deps: SessionpageMcpInjectorDeps): 
         },
       })
       injectMark('session-bundle-built')
-      const capabilities = loadSessionAcpCapabilities(info.providerId, bundle, {
+      const guguGrant = SESSION_CONTEXT_AT_OPEN.has(info.providerId)
+        ? bundle.mcpServers.find((server) => server.owner !== 'user' && server.name === GUGU_MCP_SERVER_NAME)
+        : undefined
+      const sessionContext = guguGrant && guguGrant.transport !== 'stdio'
+        ? await primaryGuguMcpHost()!.sessionContextAt(guguGrant.url)
+        : undefined
+      const capabilities = loadSessionAcpCapabilities(info.providerId, sessionContext ? { ...bundle, sessionContext } : bundle, {
         cwd: info.cwd,
         lifecycle: info.lifecycle,
         providerSessionId: openedProviderSession(info),

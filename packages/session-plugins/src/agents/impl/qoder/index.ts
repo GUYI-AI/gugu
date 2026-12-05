@@ -24,7 +24,7 @@ import { icon } from './icon';
 
 const sessionBundle = qoderSessionBundleDescriptor satisfies SessionBundleDescriptor;
 
-export const plugin = definePlugin(
+const plugin = definePlugin(
   {
     id: 'qoder',
     name: 'Qoder CLI',

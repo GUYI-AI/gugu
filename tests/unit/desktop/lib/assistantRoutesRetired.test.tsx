@@ -22,7 +22,6 @@ vi.mock('@renderer/lib/stores/app-state-ref', async () => ({ appState: (await im
 vi.mock('@renderer/features/sessions/stores/session-agent-bindings', () => ({ sessionAgentBindings: { bindingFor: () => ({ agentUserId: session.agentId }) } }))
 vi.mock('@renderer/features/projects/project-presence', () => ({ projectPresence: () => 'present' }))
 vi.mock('@renderer/features/sessions/stores/session-selectors', () => ({ getSessionManagerStore: () => ({ listState: 'read', sessions: new Map([['task', { data: { archivedAt: null } }]]) }) }))
-vi.mock('@renderer/features/sessions/leave-session-view', () => ({ sessionLeaveDestination: () => ({ viewId: 'new-session' }) }))
 
 const shell = (over: Partial<ShellIdentity> = {}): ShellIdentity => ({
   ownerId: OWNER, ownerName: 'U', ownerAvatar: null,

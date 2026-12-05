@@ -4,8 +4,7 @@ import { setCloudHostProjects } from '@renderer/features/projects/cloud-host-pro
 // 是同一张表、同一套界面(behavior gugu-server.md 第 8 条,一套工作台):连上一台就把它的项目清单
 // 并进 projectManager,之后的一切调用按实体所在机器走那台机器的连接(lib/machine-routing.ts)。
 //
-// 机器离线时,它的项目和会话照样列在侧栏里(项目清单照账号上记着的那份 #113,会话照会话目录的底稿)、标离线,❌ 从侧栏消失;
-// 连上之后原地换成此刻的。
+// 机器离线时,它的会话照样列在侧栏里(照会话目录的底稿)、标离线,❌ 从侧栏消失;连上之后原地换成此刻的。
 // 项目只在用到时挂(projectManager.ensureMounted),列出 ❌ 挂。
 import { comparer, computed, makeAutoObservable, observable, reaction, runInAction } from 'mobx';
 import type { SessionpageSessionSummary } from '@gugu/session-core/session-record/contract';
@@ -25,7 +24,7 @@ import {
   subscribeMachineLink,
   type MachineLinkState,
 } from '@renderer/lib/machine-clients';
-import { projectGroupsStore } from '@renderer/features/projects/stores/project-groups-store';
+import { publishAgentSessions } from '@renderer/features/sessions/stores/agent-sessions-bridge';
 import { aliasFixedId, machineCodec, machineRegistry } from '@renderer/lib/machine-routing';
 import { appState, sidebarStore } from '@renderer/lib/stores/app-state-ref';
 import { sessionAgentBindings } from '@renderer/features/sessions/stores/session-agent-bindings';
@@ -34,15 +33,6 @@ import { pageSessions } from '@renderer/features/sessions/stores/session-selecto
 import { log } from '@renderer/utils/logger';
 import type { HostConnectionState } from './connection-status';
 import { findHomeProject } from './machine-home';
-import {
-  accountBindingsOf,
-  accountCopyKey,
-  accountCopyReplacesLive,
-  accountFoldersOf,
-  accountProjectsOf,
-  forgetRetiredProjectCaches,
-} from './account-projects';
-import type { ProjectFolder } from '@shared/core/projects/project-folders';
 import { machineSessionListClient } from './machine-session-list';
 import {
   liveDeviceSessions,
@@ -68,7 +58,6 @@ import {
   type RemoteHostDevice,
   type RemoteHostsBridge,
 } from '@/session/shared/remote-hosts';
-import { browserStorage } from './browser-storage';
 import { i18n } from '@/i18n';
 import { platform } from '@/platform';
 import { agentStatusText } from '@/lib/agentStatusText';
@@ -86,7 +75,6 @@ import {
   machineListMissing,
   pickableMachineIdsOf,
   projectNameOf,
-  syncedMachineIds,
   wakeFailureOf,
   type CloudWake,
   type RemoteHostState,
@@ -144,8 +132,6 @@ export class RemoteHostsStore {
   private readonly listSyncs = new Map<string, SessionListSync>();
   private readonly linkOffs = new Map<string, () => void>();
   private readonly projectPromises = new Map<string, Promise<string>>();
-  /** #113 deviceId → 经连接读到它的清单之后、连着期间看到的账号上那份(内容指纹;见 accountCopyReplacesLive)。 */
-  private readonly accountSeenLive = new Map<string, string>();
   /** deviceId → its sessions' last readings, the baseline a new list is diffed against (bannerWaits). */
   private readonly waitReadings = new Map<string, AgentWatchStatusMap>();
   private stopDevices: (() => void) | null = null;
@@ -158,7 +144,7 @@ export class RemoteHostsStore {
   constructor() {
     makeAutoObservable<
       RemoteHostsStore,
-      'bridge' | 'linkOffs' | 'projectPromises' | 'accountSeenLive' | 'waitReadings' | 'stopDevices' | 'started' | 'reconciling' | 'rosterRead' | 'listSyncs' | 'directorySessions' | 'digestSessions'
+      'bridge' | 'linkOffs' | 'projectPromises' | 'waitReadings' | 'stopDevices' | 'started' | 'reconciling' | 'rosterRead' | 'listSyncs' | 'directorySessions' | 'digestSessions'
     >(this, {
       bridge: observable.ref,
       directory: observable.ref,
@@ -167,12 +153,11 @@ export class RemoteHostsStore {
       listSyncs: false,
       linkOffs: false,
       projectPromises: false,
-      accountSeenLive: false,
       waitReadings: false,
       stopDevices: false,
       started: false,
       reconciling: false,
-      rosterRead: false,
+      rosterRead: observable,
     });
   }
 
@@ -180,7 +165,6 @@ export class RemoteHostsStore {
   start(): void {
     if (this.started || typeof window === 'undefined') return;
     this.started = true;
-    forgetRetiredProjectCaches(browserStorage());
     sidebarStore.machines = {
       machineOf: (projectId) => machineRegistry.machineOf(projectId),
       label: (deviceId) => this.device(deviceId)?.label ?? null,
@@ -190,9 +174,8 @@ export class RemoteHostsStore {
       isCloudComputer: (deviceId) => this.device(deviceId)?.cloudComputerHost === true,
       connected: (deviceId) => this.connectionState(deviceId) === 'connected',
     };
-    // 各台机器上的本地项目绑的项目群(群操作、Agent 卡 用;❌ 用它定侧栏有哪些项目)。
-    projectGroupsStore.start(
-      () => syncedMachineIds(this.hosts.entries()),
+    // 哪个 agent 是哪条会话(这台电脑与连着的每台机器上的):资料卡「发消息」据此打开它的会话。
+    reaction(
       () => [
         ...[...appState.projects.projects.values()].flatMap((project) => {
           if (machineRegistry.machineOf(project.id)) return [];
@@ -202,8 +185,10 @@ export class RemoteHostsStore {
             })));
         }),
         ...this.allListedSessions().map(({ summary }) => ({ projectId: summary.projectId, sessionId: summary.conversationId, agentUserId: summary.agent?.userId })),
-      ],
-      () => sidebarStore.sidebarProjects.map(({ id }) => id)
+      ].flatMap(({ agentUserId, projectId, sessionId }) => agentUserId ? [[agentUserId, { projectId, sessionId }] as const] : [])
+        .sort(([a], [b]) => a.localeCompare(b)),
+      (sessions) => publishAgentSessions(new Map(sessions)),
+      { fireImmediately: true, equals: comparer.structural }
     );
     subscribeDeviceSessions(() => runInAction(() => (this.directory = liveDeviceSessions())));
     onRemoteHostsBridgeChange(() => this.attach(findRemoteHostsBridge()));
@@ -293,24 +278,21 @@ export class RemoteHostsStore {
   }
 
   /** 人能选来开任务或挂文件夹的机器;每台只列一个版本,不列本机和个人助理宿主。路由仍保留全部版本。 */
+  get hasReadDevices(): boolean { return this.rosterRead; }
+
   pickableMachineIds(): string[] {
     return pickableMachineIdsOf(this.hosts.values());
   }
 
   /**
    * 别的机器的项目清单这一端还没齐:还没接上设备名册(开机恢复上次视图的那一刻,会话页还没起来),或名下有一台机器
-   * 既没连上读过、账号上也还没有它的那份(#113)。是 ⇒ 不在项目表里的项目还不知道在不在(见 projects/project-presence.ts)。
+   * 还没连上读过。是 ⇒ 不在项目表里的项目还不知道在不在(见 projects/project-presence.ts)。
    */
   awaitsMachineLists(): boolean {
     if (!this.started) return true;
     // #3433 名册还没接上 / 接上了设备列表还没读 / 正在一台台登记:空的名册(或登记到一半的)不等于「名下没有别的机器」。
     if (this.reconciling || !this.bridge || this.bridge.devicesRead?.() === false) return true;
     return machineListMissing(this.hosts.values());
-  }
-
-  /** 那台机器自己的项目清单这一端读到过了(连上读的,不是账号上记着的那份)。 */
-  hasReadList(deviceId: string): boolean {
-    return this.hosts.get(deviceId)?.synced === true;
   }
 
   /** 这个项目在哪台别的机器上;本机项目 = null。 */
@@ -636,7 +618,6 @@ export class RemoteHostsStore {
       if (device.cloudComputer === 'awake' && this.wakes.get(device.id)?.status === 'failed') this.wakes.delete(device.id);
     });
     if (!current) this.watch(device.id);
-    else this.applyAccountProjects(device.id);
     // 心跳说它在(远程 SSH:设备连接没报问题)就连;刚从离线回来的不等退避。
     if (remoteHostReachable(device)) {
       const client = machineClient(device.id);
@@ -646,8 +627,6 @@ export class RemoteHostsStore {
   }
 
   private watch(deviceId: string): void {
-    // 账号上记着的清单先列出来(离线也照样在侧栏里);连上之后以那台机器此刻的为准。
-    this.applyAccountProjects(deviceId);
     let wasOpen = false;
     let lastLink: MachineLinkState | null = null;
     const onLink = () => {
@@ -667,8 +646,6 @@ export class RemoteHostsStore {
           if (wasOpen) appState.projects.refreshMachineProjects(deviceId);
           wasOpen = true;
         });
-      } else {
-        this.applyAccountProjects(deviceId);
       }
     };
     this.linkOffs.set(deviceId, subscribeMachineLink(deviceId, onLink));
@@ -693,8 +670,6 @@ export class RemoteHostsStore {
         const state = this.hosts.get(deviceId);
         if (state) state.synced = true;
       });
-      const records = this.hosts.get(deviceId)?.device.projects;
-      if (records) this.accountSeenLive.set(deviceId, accountCopyKey(records));
     } catch (error) {
       log.warn('[machines] 读那台机器的项目清单失败', { deviceId, error: String(error) });
     }
@@ -755,7 +730,6 @@ export class RemoteHostsStore {
     removeDeviceSessions(deviceId);
     this.linkOffs.get(deviceId)?.();
     this.linkOffs.delete(deviceId);
-    this.accountSeenLive.delete(deviceId);
     closeMachineClient(deviceId);
     appState.projects.dropMachine(deviceId);
     machineRegistry.forgetMachine(deviceId);
@@ -767,48 +741,6 @@ export class RemoteHostsStore {
       const rest = homeDirsWithout(this.homeDirs, deviceId);
       runInAction(() => (this.homeDirs = rest));
     }
-  }
-
-  /**
-   * #113 没连着那台机器时,它的项目清单与群绑定照账号上记着的那份。这一端还没读到过账号上的那份就不动(❌ 拿空清单把侧栏里
-   * 它的项目清掉)。连接已建立但尚未读到机器的项目清单时仍用账号记录。读到后以机器的回答为准,这时看到的账号记录记下来:
-   * 断开之后它没变,就照旧列着连着时读到的(见 accountCopyReplacesLive)。
-   */
-  private applyAccountProjects(deviceId: string): void {
-    const state = this.hosts.get(deviceId);
-    const records = state?.device.projects;
-    if (!state || !records) return;
-    if (state.synced && machineLinkState(deviceId) === 'open') {
-      this.accountSeenLive.set(deviceId, accountCopyKey(records));
-      return;
-    }
-    if (!this.accountIsNewer(deviceId)) return;
-    const sessions = this.sessionsOf(deviceId).sessions;
-    appState.projects.syncMachineProjects(deviceId, accountProjectsOf(deviceId, records), sessions, 'account');
-    projectGroupsStore.applyBindings(deviceId, accountBindingsOf(deviceId, records), 'account');
-  }
-
-  /** #113 账号上那份比这一端经连接读到的新(或这一端还没经连接读到过它):没连着时以账号上那份为准。 */
-  accountIsNewer(deviceId: string): boolean {
-    const state = this.hosts.get(deviceId);
-    const records = state?.device.projects;
-    if (!state || !records) return false;
-    return accountCopyReplacesLive({
-      answeredLive: state.synced,
-      seenWhileLive: this.accountSeenLive.get(deviceId),
-      current: accountCopyKey(records),
-    });
-  }
-
-  /** 这一端上一次读账号上那台机器的项目没读到:accountFolders 给的是更早读到的那份。 */
-  accountUnread(deviceId: string): boolean {
-    return !!this.device(deviceId)?.projectsError;
-  }
-
-  /** #113 账号上记着的那台机器上这个项目的文件夹;没读到过账号上的那份 / 那里没有这个项目 = null。 */
-  accountFolders(deviceId: string, projectId: string): ProjectFolder[] | null {
-    const records = this.device(deviceId)?.projects;
-    return records ? accountFoldersOf(deviceId, records, projectId) : null;
   }
 }
 

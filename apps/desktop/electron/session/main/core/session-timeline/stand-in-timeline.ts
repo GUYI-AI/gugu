@@ -17,9 +17,9 @@ import type { TranscriptTurn } from '@gugu/session-core/acp/client';
  * 真记录出现之后(再试一次成功了):订阅的人收到一批换了世代的空增量 —— 那是客户端「整份重拉」的信号,
  * 重拉时宿主已经换成真时间线。❌ 不把替身和真记录拼成一份。
  */
-export const STAND_IN_EPOCH_PREFIX = 'stand-in:';
+const STAND_IN_EPOCH_PREFIX = 'stand-in:';
 
-export type StandInTimelineInput = {
+type StandInTimelineInput = {
   sessionId: string;
   /** 第一句话;没有(存量空壳)就是空转录。 */
   firstMessage: string | null;
@@ -32,7 +32,7 @@ export type StandInTimelineInput = {
   clearInterval?: (handle: unknown) => void;
 };
 
-export function standInTurns(input: Pick<StandInTimelineInput, 'sessionId' | 'firstMessage' | 'createdAt'>): TranscriptTurn[] {
+function standInTurns(input: Pick<StandInTimelineInput, 'sessionId' | 'firstMessage' | 'createdAt'>): TranscriptTurn[] {
   const text = input.firstMessage?.trim();
   if (!text) return [];
   const turnId = `stand-in-${input.sessionId}`;

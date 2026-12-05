@@ -3,7 +3,7 @@ import { listDevices, type DeviceTableClient, type RuntimeAuth, type RuntimeAuth
 import { createDeviceActionCaller, type DeviceActionCaller } from '@gugu/core/cloud/deviceActionCaller'
 import { isCloudComputerNotOpen, wakeCloudComputerUntilOnline, type CloudComputerClient } from '@gugu/core/cloud/cloudComputer'
 import { createDeviceRpcRequester } from '@gugu/core/cloud/deviceRpcRequester'
-import { listAccountProjects, type AccountProjectsRpcClient } from '@gugu/core/cloud/deviceProjects'
+import { listMyMounts, mountsOf, type GroupMountsRpcClient } from '@gugu/core/cloud/groupMounts'
 import { createLogger } from './lib/logger'
 import { makeIdentityClient, supabase } from './supabase'
 import { openCloudDeviceRpcPipe, openSshDeviceRpcPipe } from './device-rpc-requester'
@@ -26,12 +26,12 @@ const cloudComputerError = (error: unknown): string =>
 export async function linkReachesDevice(deviceId: string, deps: {
   requireAuth: () => Promise<RuntimeAuth>
   sshMachineStore: () => SshMachineStore | null
-  tunnelMachines: () => TunnelMachines | null
+  state: Readonly<{ tunnelMachines: TunnelMachines | null }>
   findSshMachine: typeof findSshMachine
 }): Promise<boolean> {
   const store = deps.sshMachineStore()
   return !!(store && deps.findSshMachine(store.list(), deviceId, (await deps.requireAuth()).userId))
-    || !!deps.tunnelMachines()?.linkMachine(deviceId)
+    || !!deps.state.tunnelMachines?.linkMachine(deviceId)
 }
 
 export interface DeviceActionCallerDeps {
@@ -39,17 +39,18 @@ export interface DeviceActionCallerDeps {
   desktopAuthProvider: () => RuntimeAuthProvider
   localDeviceId: () => Promise<string | null>
   deviceActionsRuntime: () => DeviceActionsRuntime
-  crossMachineRequester: () => DeviceRpcRequester | null
+  state: Readonly<{ crossMachineRequester: DeviceRpcRequester | null }>
 }
 
 export interface CrossMachineDeps {
   requireAuth: () => Promise<RuntimeAuth>
-  sshLinks: () => ReturnType<typeof registerSshLinkIpc> | null
   linkReaches: (deviceId: string) => Promise<boolean>
-  emdashBridge: () => EmdashBridgeModule | null
-  setCrossMachineRequester: (requester: DeviceRpcRequester) => void
+  state: {
+    readonly sshLinks: ReturnType<typeof registerSshLinkIpc> | null
+    readonly emdashBridge: EmdashBridgeModule | null
+    crossMachineRequester: DeviceRpcRequester | null
+  }
   localDeviceId: () => Promise<string | null>
-  loadEmdashBridge: () => EmdashBridgeModule | null
   cloudComputerClient: () => Promise<CloudComputerClient | null>
 }
 
@@ -59,7 +60,7 @@ let deviceActionCallerInstance: DeviceActionCaller | null = null
 // Discover other devices, but route this device's actions directly to its native host.
 export function sharedDeviceActionCaller(deps: DeviceActionCallerDeps): DeviceActionCaller {
   if (deviceActionCallerInstance) return deviceActionCallerInstance
-  const { crossMachine, desktopAuthProvider, localDeviceId, deviceActionsRuntime, crossMachineRequester } = deps
+  const { crossMachine, desktopAuthProvider, localDeviceId, deviceActionsRuntime, state } = deps
   const machines = crossMachine()
   const caller = createDeviceActionCaller({
     listDevices: async () => {
@@ -82,7 +83,7 @@ export function sharedDeviceActionCaller(deps: DeviceActionCallerDeps): DeviceAc
     },
     rpc: async (deviceId, type, payload, options) => {
       if (await machines.isThisDevice(deviceId)) return deviceActionsRuntime().callLocal(type, payload)
-      const requester = crossMachineRequester()
+      const requester = state.crossMachineRequester
       if (!requester) throw new Error('device RPC requester is not ready')
       return requester.call(deviceId, type, payload, options)
     },
@@ -97,23 +98,23 @@ export function sharedDeviceActionCaller(deps: DeviceActionCallerDeps): DeviceAc
 export function sharedCrossMachineSessions(deps: CrossMachineDeps): CrossMachineSessions {
   if (crossMachineSessions) return crossMachineSessions
   const {
-    requireAuth, sshLinks, linkReaches, emdashBridge, setCrossMachineRequester, localDeviceId, loadEmdashBridge,
+    requireAuth, state, linkReaches, localDeviceId,
     cloudComputerClient,
   } = deps
   const userId = async () => (await requireAuth()).userId
   const requester = createDeviceRpcRequester({
     userId,
-    openPipe: async (deviceId, handlers) => (sshLinks() && await linkReaches(deviceId)
-      ? openSshDeviceRpcPipe(sshLinks()!, deviceId, handlers)
+    openPipe: async (deviceId, handlers) => (state.sshLinks && await linkReaches(deviceId)
+      ? openSshDeviceRpcPipe(state.sshLinks!, deviceId, handlers)
       : openCloudDeviceRpcPipe({ supabase, deviceId, userId, ...handlers })),
     // #7199 Keep the result channel while calls are in flight. Reusing the call id can reopen a closed channel because the device republishes the result every 5 s.
     onEvent: (deviceId, payload) => {
       // #1607 node 5: a picture of an App projection this computer watches there.
-      if (emdashBridge()?.projectionRemoteEvent(deviceId, payload)) return
+      if (state.emdashBridge?.projectionRemoteEvent(deviceId, payload)) return
       deviceActionCallerInstance?.onEvent(deviceId, payload)
     },
   })
-  setCrossMachineRequester(requester)
+  state.crossMachineRequester = requester
   app.on('will-quit', () => requester.closeAll())
   return (crossMachineSessions = createCrossMachineSessions({
     thisDeviceId: async () => {
@@ -138,11 +139,6 @@ export function sharedCrossMachineSessions(deps: CrossMachineDeps): CrossMachine
       })
     },
     requester,
-    outbound: async (action) => {
-      const bridge = loadEmdashBridge()
-      if (!bridge) throw new Error('Project registry is unavailable')
-      await bridge.assertOutboundProjectIds(action)
-    },
     // #7199 Share the renderer's cloud-computer manager address; development may override it. Use the signed-in account's token.
     cloudComputerState: async () => {
       try {
@@ -213,17 +209,21 @@ export function installCrossMachineSessionHost(deps: CrossMachineSessionHostDeps
   emdash.setOtherMachines({
     devices: () => crossMachine().devices(),
     isThisDevice: (deviceId) => crossMachine().isThisDevice(deviceId),
+    groupFolders: async (chatId) => {
+      const auth = await readAuth()
+      if (!auth?.accessToken) throw new Error('this machine is not signed in to 咕咕, so it cannot read the group\'s folders')
+      const [mounts, here] = await Promise.all([
+        listMyMounts(makeIdentityClient(auth.accessToken) as unknown as GroupMountsRpcClient),
+        crossMachine().thisDevice(),
+      ])
+      return mountsOf(mounts, chatId).filter((mount) => mount.deviceId === here.deviceId).map((mount) => mount.path)
+    },
     appSpawn: (app, deviceId, action) => crossMachine().appSpawn(app, deviceId, action),
     sessions: (since, options) => crossMachine().sessionsElsewhere(since, options),
     sessionHome: (sessionId) => crossMachine().sessionHome(sessionId),
     archive: (deviceId, sessionId, removeSocialIdentity) => crossMachine().archiveOn(deviceId, sessionId, removeSocialIdentity),
     appMessage: (app, deviceId, sessionId, text, how) => crossMachine().appMessage(app, deviceId, sessionId, text, how),
     appCall: (app, deviceId, action) => crossMachine().appCall(app, deviceId, action),
-    accountProjects: async () => {
-      const auth = await readAuth()
-      if (!auth?.accessToken) throw new Error('this machine is not signed in to 咕咕')
-      return listAccountProjects(makeIdentityClient(auth.accessToken) as unknown as AccountProjectsRpcClient)
-    },
   })
   // Prefer a local session mapping and recover its platform credentials before opening.
   emdash.setSessionOpening({

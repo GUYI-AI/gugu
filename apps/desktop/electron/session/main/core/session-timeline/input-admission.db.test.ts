@@ -21,7 +21,8 @@ import { forkStore, openRuntimeFork } from '../sessions/session-life-forks';
 import { acceptPendingSessionDirectMessage, readAcceptedMessage, rejectPendingSessionDirectMessage } from '../sessions/sendMessage';
 import { setSessionMessageRouter } from '../sessions/session-message-router';
 import { deliverSessionText } from './write-bridge';
-import { priorInputAdmission } from './input-admission';
+import { priorInputAdmission, sessionSendInput } from './input-admission';
+import previousSend from '../../../../../../../tests/fixtures/session-input-with-files.json';
 import { startNativeConversationPublicationHost } from '../sessions/native-publication-host';
 import { nativeInputPublication, pendingNativePublications } from '../sessions/native-publication-journal';
 import { recordNativePublicationTurn } from '../sessions/native-publication-turn';
@@ -40,16 +41,15 @@ describe('task input custody from the real write receipts', () => {
 
   it('retains the side chat receipt only for its original input and steering mode', () => {
     const forkId = 'side-chat';
-    const file = { itemId: 'd01ce639-d1ab-4880-b578-c9cba0ff31d8', name: 'a.txt', mimeType: 'text/plain', sizeBytes: 4, promptText: 'a.txt' };
     openRuntimeFork({ forkId, parentId: 's', forkFromProviderSessionId: 'provider-parent' });
     try {
       forkStore.enqueue({ sessionId: forkId, messageId: 'fork-input', text: '  original  ', kind: 'ordinary',
-        delivery: { queue: true, origin: 'manual', steerIfBusy: true, files: [file] } });
-      const replay = { conversationId: forkId, clientMessageId: 'fork-input', text: 'original', files: [file], steerIfBusy: true as const };
+        delivery: { queue: true, origin: 'manual', steerIfBusy: true } });
+      const replay = { conversationId: forkId, clientMessageId: 'fork-input', text: 'original', steerIfBusy: true as const };
       expect(readAcceptedMessage(replay.clientMessageId)).toBeUndefined();
       expect(priorInputAdmission(replay)).toBe('accepted');
       expect(priorInputAdmission({ ...replay, steerIfBusy: undefined })).toBe('uncertain');
-      expect(priorInputAdmission({ ...replay, files: [{ ...file, itemId: 'b7c2a0f4-5a51-4d8e-9a43-2f6b6f0e1c11' }] })).toBe('uncertain');
+      expect(priorInputAdmission({ ...replay, text: 'changed' })).toBe('uncertain');
     } finally { forkStore.remove(forkId); }
   });
 
@@ -81,37 +81,45 @@ describe('task input custody from the real write receipts', () => {
       publish: async () => { throw Error('offline'); }, failed: () => {},
     });
     setSessionMessageRouter(async () => ({ status: 'not-ready', preserve: true, reason: 'provider unavailable' }));
-    const files = [{ itemId: 'd01ce639-d1ab-4880-b578-c9cba0ff31d8', name: 'a.txt', mimeType: 'text/plain', sizeBytes: 4, promptText: '[附件] a.txt (text/plain)' }];
     const target = { id: 's', projectId: 'p', runtime: 'pty', providerId: 'codex' } as SessionWriteTarget;
-    await expect(deliverSessionText(target, { text: 'caption', clientMessageId: 'input', files })).rejects.toThrow('kept');
+    await expect(deliverSessionText(target, { text: 'caption', clientMessageId: 'input' })).rejects.toThrow('kept');
     const publication = nativeInputPublication('s', 'input');
     expect(publication).toMatchObject({ sessionId: 's', ownerUserId: 'owner' });
-    const input = { conversationId: 's', clientMessageId: 'input', text: 'caption', files };
+    const input = { conversationId: 's', clientMessageId: 'input', text: 'caption' };
     expect(priorInputAdmission(input)).toBe('accepted');
     if (state === 'accepted') acceptPendingSessionDirectMessage('s', 'input');
     else rejectPendingSessionDirectMessage('s', 'input', new Error('native startup failed'));
     expect(JSON.parse(readAcceptedMessage('input')!.metadata!).state).toBe(state);
     expect(nativeInputPublication('s', 'input')?.id).toBe(publication!.id);
     expect(priorInputAdmission(input)).toBe('accepted');
-    expect(priorInputAdmission({ ...input, files: [{ ...files[0]!, itemId: 'e02ce639-d1ab-4880-b578-c9cba0ff31d9' }] })).toBe('uncertain');
+    expect(priorInputAdmission({ ...input, text: 'changed caption' })).toBe('uncertain');
   });
 
-  it.each([
-    ['acp', false], ['acp', true], ['pty', false], ['pty', true],
-  ] as const)('recognizes the original %s input after a lost ACK (files=%s)', async (runtime, withFiles) => {
+  it.each(['delivery', 'sourceInput'] as const)('matches a persisted attachment receipt from the previous client (%s)', where => {
+    const { text, files, clientRequestId } = previousSend.input;
+    const original = { conversationId: 's', clientMessageId: clientRequestId, text, files };
+    const metadata = { kind: 'session-direct', [where]: where === 'sourceInput' ? { text, files } : { files, queue: true, origin: 'manual' } };
+    fixture.sqlite.prepare('INSERT INTO messages (id,session_id,content,sender,metadata) VALUES (?, ?, ?, ?, ?)').run(
+      clientRequestId, 's', text, 'user', JSON.stringify(metadata));
+    expect(priorInputAdmission(sessionSendInput(original))).toBe('accepted');
+    expect(priorInputAdmission(sessionSendInput({ ...original, text: 'Changed caption' }))).toBe('uncertain');
+    // The original host compared the file itself even when a stale copy of its prompt text accompanied a different ID.
+    expect(priorInputAdmission(sessionSendInput({ ...original, files: [{ ...files[0], itemId: 'different-file' }] }))).toBe('uncertain');
+    expect(fixture.sqlite.prepare('SELECT count(*) AS n FROM messages WHERE id=?').get(clientRequestId)).toEqual({ n: 1 });
+  });
+
+  it.each(['acp', 'pty'] as const)('recognizes the original %s input after a lost ACK', async (runtime) => {
     fixture.sqlite.prepare('UPDATE sessions SET runtime=? WHERE id=?').run(runtime, 's');
     const target = { id: 's', projectId: 'p', runtime, providerId: 'codex' } as SessionWriteTarget;
-    const files = withFiles ? [{ itemId: 'd01ce639-d1ab-4880-b578-c9cba0ff31d8', name: 'a.txt', mimeType: 'text/plain', sizeBytes: 4, promptText: '[附件] a.txt (text/plain)' }] : undefined;
-    await deliverSessionText(target, { text: '  original caption  ', clientMessageId: 'input', files });
+    await deliverSessionText(target, { text: '  original caption  ', clientMessageId: 'input' });
     const receipt = readAcceptedMessage('input');
     expect(receipt).toBeTruthy();
     expect(JSON.parse(receipt!.metadata!).kind).toBe('session-direct');
     // The initial response was lost; a later provider refusal must not retract this custody.
     fixture.sqlite.prepare("UPDATE sessions SET provider='' WHERE id='s'").run();
-    const input = { conversationId: 's', clientMessageId: 'input', text: 'original caption', files };
+    const input = { conversationId: 's', clientMessageId: 'input', text: 'original caption' };
     expect(priorInputAdmission(input)).toBe('accepted');
     expect(priorInputAdmission({ ...input, text: 'changed caption' })).toBe('uncertain');
-    if (files) expect(priorInputAdmission({ ...input, files: [{ ...files[0]!, itemId: 'e02ce639-d1ab-4880-b578-c9cba0ff31d9' }] })).toBe('uncertain');
     expect(fixture.sqlite.prepare("SELECT count(*) AS n FROM messages WHERE id='input'").get()).toEqual({ n: 1 });
   });
 });

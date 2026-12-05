@@ -61,7 +61,7 @@ export type AgentStatusWriterHooks = {
 };
 
 /** 写口的参数:写哪条会话。`projectId` 缺省时从会话行取。 */
-export type StatusWriteParams = { sessionId: string; projectId?: string };
+type StatusWriteParams = { sessionId: string; projectId?: string };
 
 /** 一条会话的日志,以及最后一次写下的那句话。 */
 interface SessionStatusLog {
@@ -95,7 +95,7 @@ function presenceTargetReading(
 }
 
 /** 一条会话出生时写下的那一行(建行的列值来自出生规则 `birthStatusColumns`)。 */
-export type SessionBirth = Pick<Session, 'id' | 'projectId' | 'agentStatus' | 'agentStatusDetail'>;
+type SessionBirth = Pick<Session, 'id' | 'projectId' | 'agentStatus' | 'agentStatusDetail'>;
 
 class AgentStatusWriter implements IDisposable, Hookable<AgentStatusWriterHooks> {
   private readonly logs = new Map<string, SessionStatusLog>();

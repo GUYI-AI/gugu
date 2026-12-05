@@ -11,7 +11,7 @@ export const PROJECT_FILE_STREAM = 'file.stream'
 const LINE_BUDGET_MS = 2_500
 type ReadRequest = { ref: FileRef; offset: number; length: number; etag?: string }
 type ProjectFileChunk = { revision: FileRevision; offset: number; etag: string; data: string }
-export type ProjectFileReader = (request: ReadRequest) => Promise<ProjectFileChunk>
+type ProjectFileReader = (request: ReadRequest) => Promise<ProjectFileChunk>
 
 /** Where a held file is on this device: this device's own store, or its project's root (`host_root`) the record names. */
 export async function heldFileRoot(revision: { host_project_id?: string; host_root?: string | null }, store: () => Promise<string>): Promise<string> {

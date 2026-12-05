@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { appState } from '@renderer/lib/stores/app-state';
 import { auxWindows } from './aux-windows';
-import { focusScreenBlock, openInWindow, placeOnScreen, resolveBlockDrop, returnToScreen, showBesideOnScreen, showOnScreen, windowFocused } from './screen-layout-actions';
+import { focusScreenBlock, openInWindow, placeOnScreen, resolveBlockDrop, returnToScreen, showBesideOnScreen, showInWindow, showOnScreen, windowFocused } from './screen-layout-actions';
 import { screenLayout, windowableContent } from './screen-layout';
 import { publishChatSummaries } from '@/lib/chatSummariesBridge';
 
@@ -86,6 +86,64 @@ describe('单独成窗:主窗不留占位,摆回之前看的(刘威、yangchichi
 const chat = (chatId: string) => ({ kind: 'chat' as const, chatId });
 const blocksOn = () => screenLayout.order.map((blockId) => screenLayout.blocks.get(blockId));
 
+describe('navigation from a standalone conversation list', () => {
+  beforeEach(reset);
+  afterEach(() => { reset(); vi.restoreAllMocks(); });
+
+  it('changes only this window and retains the group entry beside topics and agents', () => {
+    showOnScreen(chat('main'));
+    const id = auxWindows.add(chat('group'));
+    showInWindow(id, chat('topic'));
+    expect(auxWindows.windows.get(id)).toMatchObject({ entry: chat('group'), content: chat('topic') });
+    showInWindow(id, windowed('agent'));
+    expect(auxWindows.windows.get(id)).toMatchObject({ entry: chat('group'), content: windowed('agent') });
+    expect(blocksOn()).toEqual([chat('main')]);
+    expect(screenLayout.currentEntry).toBe('chat:main');
+    expect(appState.navigation.viewParamsStore.chat).toEqual({ chatId: 'main' });
+  });
+
+  it('raises an existing content window on every click without replacing either view', () => {
+    showOnScreen(chat('main'));
+    const source = auxWindows.add(chat('group'));
+    const target = auxWindows.add(chat('topic'));
+    const focus = vi.fn();
+    auxWindows.setHandle(target, { focus } as unknown as Window);
+    showInWindow(source, chat('topic'));
+    showInWindow(source, chat('topic'));
+    expect(focus).toHaveBeenCalledTimes(2);
+    expect(auxWindows.windows.get(source)?.content).toEqual(chat('group'));
+    expect(blocksOn()).toEqual([chat('main')]);
+  });
+
+  it('raises the main window when it already displays that content', () => {
+    showOnScreen(chat('main'));
+    const id = auxWindows.add(chat('group'));
+    const focus = vi.spyOn(window, 'focus').mockImplementation(() => {});
+    showInWindow(id, chat('main'));
+    expect(focus).toHaveBeenCalledOnce();
+    expect(auxWindows.windows.get(id)?.content).toEqual(chat('group'));
+    expect(blocksOn()).toEqual([chat('main')]);
+  });
+
+  it('double-click detaches the topic after its first click, leaving the group column in the original window', () => {
+    showOnScreen(chat('main'));
+    const id = auxWindows.add(chat('group'));
+    showInWindow(id, chat('topic'));
+    openInWindow(chat('topic'), undefined, id);
+    expect(auxWindows.windows.get(id)?.content).toEqual(chat('group'));
+    expect(auxWindows.windowOf(chat('topic'))?.id).not.toBe(id);
+    expect(auxWindows.windows.size).toBe(2);
+    expect(blocksOn()).toEqual([chat('main')]);
+  });
+
+  it('does not reopen a window closed while a session was being prepared', () => {
+    const id = auxWindows.add(chat('group'));
+    auxWindows.remove(id);
+    showInWindow(id, windowed('agent'));
+    expect(auxWindows.windows.size).toBe(0);
+  });
+});
+
 describe('一个对话单独成窗(群、话题、私聊;刘威、yangchichi 12-01)', () => {
   beforeEach(reset);
   afterEach(reset);
@@ -138,7 +196,7 @@ describe('一个对话单独成窗(群、话题、私聊;刘威、yangchichi 12-
 
   it('拖到窗口外松手的那份带着标题:成窗的只认它是哪一样', () => {
     expect(windowableContent({ ...chat('g'), title: 'G' } as never)).toEqual(chat('g'));
-    expect(windowableContent({ kind: 'project', projectId: 'p' })).toBeNull();
+    expect(windowableContent({ kind: 'sample-project' })).toBeNull();
   });
 });
 

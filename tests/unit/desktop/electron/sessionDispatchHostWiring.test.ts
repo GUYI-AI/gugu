@@ -22,7 +22,7 @@ function section(startMarker: string, endMarker: string, source = main): string 
 type Action = (auth: unknown, context: unknown, action: unknown, signal: AbortSignal) => Promise<unknown>
 
 function dispatchHost() {
-  const state = section('const { run: runLocalSessionAction,', 'let crossMachineRequester:')
+  const state = section('const { run: runLocalSessionAction,', '\n', main)
   const helper = compile(readFileSync(new URL('local-session-actions.ts', electron), 'utf8'))
   const createLocalSessionActionPort = runInNewContext(`${helper}\nexports.createLocalSessionActionPort`, {
     exports: {}, require: () => ({}),

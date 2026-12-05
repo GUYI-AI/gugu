@@ -62,12 +62,11 @@ function definedEnv(env: NodeJS.ProcessEnv | undefined): Record<string, string> 
 }
 
 /** 会话页后端交来的 pty 会话启动信息(取 gugu 需要的字段)。 */
-export interface CodexPtyStartInfo {
+interface CodexPtyStartInfo {
   sessionId: string
   providerId: string
   cwd: string
-  /** 该会话所属的会话页项目 / 任务(spec ⑨:项目 = 群)。provisioning 据此把 agent 放进对应项目群,
-   *  并记在 roster 上供项目/任务级联删除时回收;无项目 → 该 agent 就是私聊身份,不进群。 */
+  /** The session page project the session runs in (the roster records it as the session's address). */
   projectId?: string | null
   /** The task's name, written at creation (session-name.ts); the identity this leg mints carries it. */
   agentDisplayName?: string
@@ -117,7 +116,7 @@ interface CodexPtyProvisionDeps extends SessionpageProvisionDeps {
     model: SessionModelCapability,
     autonomy: SessionAutonomyCapability | null,
     includePromptBlocks: boolean,
-    projectContext?: ProvisionedSessionpageAgent['projectContext'],
+    chatContext?: ProvisionedSessionpageAgent['chatContext'],
     /** Facts already known during provisioning avoid another identity query (#5331). */
     // #5331 Pass facts known during creation. In a test with the database 3 s away, the redundant identity read held up the Codex terminal surface.
     identityFacts?: ProvisionedSessionpageAgent['agentIdentityFacts'],
@@ -223,7 +222,7 @@ async function loadPtyEngineOptions(
     },
     { permissionMode: resolveSessionPermissionMode(info) },
     !resumeThreadId,
-    provisioned.projectContext,
+    provisioned.chatContext,
     provisioned.agentIdentityFacts,
   ), signal, (ms) => { codexSteps['capabilities-loaded'] = ms })
   // The bundle owns MCP, identity, model, permission and notify in threadConfig (#5380).

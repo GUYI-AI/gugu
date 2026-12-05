@@ -3,7 +3,7 @@ import { createOutbox, type Outbox, type OutboxAccount, type OutboxItem, type Ou
 import { createChatOutbox, recordOf, type ChatOutboxDeps, type ChatSend } from '../../../../apps/desktop/src/store/chatOutbox'
 import type { OutboxRecord } from '../../../../apps/desktop/src/lib/imRepository'
 
-export const ACCOUNT = 'user-1'
+const ACCOUNT = 'user-1'
 
 type Memory = OutboxStorage & { rows: Map<string, OutboxItem>; failNextWrite?: Error; beforeWrite?: (puts: readonly OutboxItem[], removes: readonly string[]) => Promise<void> }
 

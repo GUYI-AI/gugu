@@ -32,7 +32,6 @@ import type {
   ChatState,
   ChatView,
   ChatViewOptions,
-  TranscriptTurn,
 } from '@gugu/session-chat-ui';
 import { createElement, Fragment, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
@@ -253,15 +252,8 @@ function renderTranscriptTooltip(entry: TranscriptTooltip, index: number) {
 export type {
   ChatView,
   ChatCommands,
-  ChatViewCommand,
   ChatViewCommandId,
-  ScrollToItemOptions,
-  ChatHighlighter,
-  HighlightResult,
-  CodeToken,
-  MentionProvider,
   ChatContext,
   ChatState,
   TranscriptTurn,
 } from '@gugu/session-chat-ui';
-export type LoadOlderFn = (turns: TranscriptTurn[]) => void;

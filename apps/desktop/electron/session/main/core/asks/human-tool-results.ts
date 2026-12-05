@@ -93,7 +93,7 @@ export function prepareHumanToolResult(record: HumanToolRecord, result: unknown)
 
 const delivering = new Map<string, Promise<void>>();
 /** Stable clientMessageId hands responsibility to the existing durable session outbox, exactly once. */
-export function deliverHumanToolResult(record: HumanToolRecord, projectId?: string): Promise<void> {
+function deliverHumanToolResult(record: HumanToolRecord, projectId?: string): Promise<void> {
   const previous = delivering.get(record.id);
   if (previous) return previous;
   const operation = (async () => {

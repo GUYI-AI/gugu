@@ -84,6 +84,7 @@ const originalRpc = (name: string, args: RpcArgs): RpcOutcome => {
   switch (name) {
     case 'workspace_get_as': return ok(rows.filter(row => row.id === args.p_item_id));
     case 'workspace_list_as': return ok(rows.filter(row => args.p_exact !== true || row.filename === args.p_name));
+    case 'workspace_items_as': return ok(rows.filter(row => (args.p_item_ids as string[]).includes(row.id)));
     case 'workspace_search':
     case 'workspace_recent': return ok([{ ...document, chat_name: 'Notebook', chat_kind: 'group', opened_at: AT }]);
     case 'chat_facts': return ok({ id: args.p_chat_id, kind: 'topic', source_chat_id: CHAT });
@@ -165,6 +166,9 @@ describe('App workspace file operations', () => {
     expect(await files.recent({ limit: 1 })).toMatchObject([{ id: DOC }]);
     expect(await files.viewedAmong(CHAT, IMAGE, [SECOND_IMAGE, IMAGE, FOLDER])).toMatchObject([{ itemId: SECOND_IMAGE }, { itemId: IMAGE }]);
     expect(await files.viewedAmong(CHAT, IMAGE, [SECOND_IMAGE])).toEqual([]);
+    // Only the images named are read, in one call: never the whole chat's list.
+    expect(backend.rpc).toHaveBeenCalledWith('workspace_items_as', expect.objectContaining({ p_chat_id: CHAT, p_item_ids: [SECOND_IMAGE, IMAGE, FOLDER] }));
+    expect(backend.rpc).not.toHaveBeenCalledWith('workspace_list_as', expect.anything());
   });
 
   it('opens the same named live document through its grant and closes its old relay registration', async () => {

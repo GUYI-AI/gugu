@@ -3,12 +3,11 @@ import { useNativeAgentChats } from '@/hooks/useNativeAgentChats'
 import { useEffect, useSyncExternalStore } from 'react'
 import { createPortal } from 'react-dom'
 import { installShellSlots, readShellSlots } from '../lib/shellSlots'
-import { useProjectGroupChats } from '../lib/projectGroupChatsBridge'
 import { subscribeShellChatActions, takeShellChatAction, type ShellChatAction, CHAT_LIST_SLOT_KEY, publishSidebarChatSignals, sidebarChatSignals } from '../lib/sidebarChatsBridge'
 import { useChatStore } from '../store/chatContext'
 import { ChatListPanel } from './ChatListPanel'
 import { InnerSidebarTopics } from './chat/InnerSidebarTopics'
-import { INNER_SIDEBAR_TOPICS_SLOT_PREFIX, innerSidebarTopicsSlotChat } from '../lib/innerSidebarBridge'
+import { INNER_SIDEBAR_TOPICS_SLOT_PREFIX, innerSidebarTopicsSlotChat, innerSidebarTopicsSlotWindow } from '../lib/innerSidebarBridge'
 import { useMarkChatsRead } from '../hooks/useMarkChatsRead'
 
 installShellSlots()
@@ -36,10 +35,9 @@ export function ChatListSlotHost() {
     take()
     return subscribeShellChatActions(take)
   }, [markRead])
-  const projectGroupChats = useProjectGroupChats()
   useEffect(() => {
-    publishSidebarChatSignals(sidebarChatSignals(chats, projectGroupChats, !loadingChats))
-  }, [chats, projectGroupChats, loadingChats])
+    publishSidebarChatSignals(sidebarChatSignals(chats, !loadingChats))
+  }, [chats, loadingChats])
   const slots = readShellSlots()
   const targets = useSyncExternalStore(
     (listener) => slots?.subscribeSlots(listener) ?? (() => undefined),
@@ -48,7 +46,7 @@ export function ChatListSlotHost() {
   return [...targets].map(([key, element]) => {
     if (key === CHAT_LIST_SLOT_KEY) return createPortal(<ChatListPanel placement="sidebar" />, element, key)
     // #2548 内层侧栏「话题」那一格:聊天列表嵌在群下面的那几行,挂到内层侧栏里。
-    if (key.startsWith(INNER_SIDEBAR_TOPICS_SLOT_PREFIX)) return createPortal(<InnerSidebarTopics chatId={innerSidebarTopicsSlotChat(key)} />, element, key)
+    if (key.startsWith(INNER_SIDEBAR_TOPICS_SLOT_PREFIX)) return createPortal(<InnerSidebarTopics chatId={innerSidebarTopicsSlotChat(key)} windowId={innerSidebarTopicsSlotWindow(key)} />, element, key)
     return null
   })
 }

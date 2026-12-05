@@ -5,7 +5,6 @@ import { AgentSettingsModal } from './agentsettings/AgentSettingsModal'
 import { displayName, sortContactsPinnedFirst, sortGroupChatsPinnedFirst } from '../lib/contactsListSort'
 // @@@ui-ruler 通讯录只消费原语:列/列头 → Pane/PaneHeader、行 → ListRow、图标钮 → IconButton、
 // 分区标签 → SectionLabel、小标签/计数 → Chip。几何一律来自 tokens.css 的那把尺子。
-import { Sheet } from './ui/Sheet'
 import { Pane, PaneHeader } from './ui/Pane'
 import { navigateMobile } from '@/mobile/navigateMobile'
 import { SectionLabel } from './ui/SectionLabel'
@@ -29,7 +28,7 @@ import { NewFriendsPanel } from './NewFriendsPanel'
 import { AddFriendSearch } from './AddFriendSearch'
 import { ContactsHeaderActions } from './contacts/AddContactMenu'
 import { IconButton } from './contactsDetailControls'
-import { CreateGroupChatForm, MEMBER_PICKER_SHEET } from './CreateGroupChatModal'
+import { CreateGroupChatSheet } from './CreateGroupChatModal'
 import { ContactsGroupSectionState } from './contacts/ContactsSectionState'
 import { ContactsSectionNav } from './contacts/ContactsDeviceSections'
 import { useContactsSections, type ContactsSection } from './contacts/contactsSections'
@@ -59,8 +58,6 @@ import { confirmOwnedAgentArchive } from '../lib/archiveOwnedAgent'
 import { confirmConversationAction } from '../lib/confirmDanger'
 import { ContactDetail, GroupChatRow, PaneBackButton } from './contacts/ContactDetail'
 import { ct, profileBodyClass, groupChatListCountLabel, groupChatListTitle, groupChatSummaryLabel } from './contacts/contactsPanelStyles'
-// #855 契约：GroupJoinConfirmDialog 曾从本模块导出，实现搬走后仍从这里透出，外部 import 不受影响。
-export { GroupJoinConfirmDialog } from './contacts/GroupInvite'
 interface ContactsPanelProps {
   externalContactId?: string
   mobile?: boolean
@@ -814,19 +811,12 @@ export const ContactsPanel = memo(function ContactsPanel({
     }
   }
 
-  const groupModal = <Sheet open={showGroupModal} onClose={() => setShowGroupModal(false)} {...MEMBER_PICKER_SHEET} testId="create-group-modal" ariaLabel={ct('createGroup.title')}>
-    {showGroupModal ? (
-      <CreateGroupChatForm
-        initialSelectedIds={[...selectedContactIds]}
-        onClose={() => setShowGroupModal(false)}
-        onCreated={() => {
-          setShowGroupModal(false)
-          finishContactSelectionMode()
-          void refreshChats()
-        }}
-      />
-    ) : null}
-  </Sheet>
+  const groupModal = <CreateGroupChatSheet open={showGroupModal} initialSelectedIds={[...selectedContactIds]} onClose={() => setShowGroupModal(false)}
+    onCreated={() => {
+      setShowGroupModal(false)
+      finishContactSelectionMode()
+      void refreshChats()
+    }} />
   const groupInviteJoinModal = groupInviteJoin ? (
     <GroupInviteJoinModal key={groupInviteJoin.token} publicId={groupInviteJoin.publicId}
       joinToken={groupInviteJoin.joinToken} onClose={() => setGroupInviteJoin(null)} />

@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest'
-import { agentTaskHomes, withoutAgentDm, sidebarPinnedRows } from '@/lib/sidebarOneList'
+import { agentTaskHomes, oneListShows, withoutAgentDm, sidebarPinnedRows } from '@/lib/sidebarOneList'
 
 const session = (conversationId: string, agentId: string, parentConversationId?: string) =>
   ({ conversationId, projectId: 'p', agent: { userId: agentId }, parentConversationId }) as never
 const rows = (sessions: never[]) =>
-  agentTaskHomes([{ deviceId: 'd', projects: [], sessions }], { firstRead: false, accountProject: () => false })
+  agentTaskHomes([{ sessions }])
 
 describe('agent rows', () => {
   it('places a fork under its listed parent or on its own row if the parent is missing', () => {
@@ -27,5 +27,18 @@ describe('agent rows', () => {
     expect(withoutAgentDm(tasks, [])).toEqual(tasks)
     expect(withoutAgentDm(tasks, [{ kind: 'dm', peerUserId: 'new-agent' }])).toEqual([tasks[0]])
     expect(withoutAgentDm(tasks, [{ kind: 'group', peerUserId: null }])).toEqual(tasks)
+  })
+
+  it('one rule for every list (desktop sidebar, phone Messages, web): an agent of mine that lives in a group is no row', () => {
+    const homes = { withTopLevelSession: new Set(['standalone']), onlyForks: new Set<string>(),
+      inGroups: new Set(['in-group', 'pinned']), pinned: new Set(['pinned']) }
+    const mine = (id: string) => id !== 'person'
+    const dm = (peer: string) => ({ kind: 'dm' as const, peer_user_id: peer })
+    expect(oneListShows(dm('in-group'), true, homes, mine), 'it is reached from its group').toBe(false)
+    expect(oneListShows(dm('pinned'), true, homes, mine), 'pinned to the sidebar keeps its row').toBe(true)
+    expect(oneListShows(dm('standalone'), false, homes, mine), 'a standalone agent with a task is a row before its DM has a message').toBe(true)
+    expect(oneListShows(dm('person'), true, homes, mine)).toBe(true)
+    expect(oneListShows(dm('person'), false, homes, mine), 'an empty DM with a person is not a row yet').toBe(false)
+    expect(oneListShows({ kind: 'topic', peer_user_id: null }, true, homes, mine)).toBe(false)
   })
 })

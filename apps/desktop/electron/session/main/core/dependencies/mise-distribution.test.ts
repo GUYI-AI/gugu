@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { acpRegistryExecutable, resolveMiseDistribution, vendorPlatformLookupKey } from './mise-distribution';
-import { miseProgress } from './mise-process';
+import { miseProgress } from '../../../../foundation/mise-process';
 
 const target = {
   kind: 'mise' as const,

@@ -11,11 +11,12 @@ import { until } from '../../support/awaitCondition'
 import { readComposer, writeComposer } from '../../support/composerEditor'
 import { freshReplicaAccount } from '../../support/replicaAccount'
 import { setLocalePreference } from '../../../apps/desktop/src/i18n'
+import { translateSessionMessage } from '../../../apps/desktop/src/session/renderer/localization/locale-store'
 
 const rpc = vi.hoisted(() => ({ options: vi.fn(), models: vi.fn(), create: vi.fn(), place: vi.fn() }))
 vi.mock('../../../apps/desktop/src/lib/attachmentsEndpoint', async (original) => ({
   ...(await original<object>()),
-  placeTurnFile: (file: File, to: { chatId: string }) => rpc.place(file, to),
+  placeFolderFile: (file: File, to: { chatId: string }) => rpc.place(file, to),
 }))
 vi.mock('@renderer/features/settings/subscriptions/ensure-agent-home', () => ({
   ensureAgentHomeImported: async () => undefined,
@@ -30,6 +31,16 @@ vi.mock('../../../apps/desktop/src/components/session-watch/useMachineLabel', ()
 }))
 // 新建页从设备目录里挑机器(DESIGN 4a):每一格把要测的那台放进目录。
 const store = vi.hoisted(() => ({ devices: [] as import('@gugu/core/shared/types/chat').Device[] }))
+// A group task starts only in one of the group's folders: every group here has one on the computer the tests pick.
+vi.mock('../../../apps/desktop/src/lib/groups/groupMounts', async (original) => ({
+  ...(await original<typeof import('../../../apps/desktop/src/lib/groups/groupMounts')>()),
+  // Outside a group too: the computer has a folder, so a new Agent starts there (owner 12-04, no 「不用文件夹」).
+  myMounts: (await import('../../../apps/desktop/src/lib/replica')).replica({ name: 'myMounts', scope: 'account', fresh: Infinity,
+    read: async () => [{ chatId: 'any-chat', deviceId: 'create-gate-phone', path: '/work/build', createdAt: '2026-12-04T10:00:00.000Z' }] }),
+  useGroupMounts: (chatId: string | null) => chatId
+    ? { state: 'value', value: [{ chatId, deviceId: 'create-gate-phone', path: '/work/build', createdAt: '2026-12-04T10:00:00.000Z' }] }
+    : { state: 'unknown' },
+}))
 vi.mock('../../../apps/desktop/src/store/devicesContext', () => ({ useDevicesStore: () => ({ devices: store.devices, phones: [] }) }))
 vi.mock('../../../apps/desktop/src/hooks/useWakeCloudComputer', () => ({
   useCloudComputerWake: () => ({ issue: null, dropped: false, retry: vi.fn() }),
@@ -77,18 +88,18 @@ beforeEach(async () => {
   rpc.options.mockReset()
   rpc.models.mockReset().mockResolvedValue({ harness: 'pi', models: [], efforts: [], selected: null, selectedEffort: null })
   rpc.create.mockReset().mockResolvedValue({ conversationId: 'made', projectId: 'phone-project', title: 'Task', session: { conversationId: 'made', supported: true } })
-  rpc.place.mockReset().mockImplementation(async (file: File) => turnFile(file))
+  rpc.place.mockReset().mockImplementation(async (file: File) => folderFile(file))
 })
 afterEach(() => {
   harness.cleanup()
   Element.prototype.scrollTo = scrollTo
 })
-function turnFile(file: File) {
-  return { itemId: file.name, name: file.name, mimeType: file.type, sizeBytes: file.size, promptText: `[附件] ${file.name}` }
+function folderFile(file: File) {
+  return { itemId: file.name, name: file.name }
 }
 const form = () => document.querySelector('[data-testid="phone-group-agent-sheet"]') ?? harness.container
 const input = () => form().querySelector<HTMLElement>('[data-testid="prompt-editor"]')!
-const send = () => form().querySelector<HTMLButtonElement>('[data-slot="composer-actions-end"] > button')!
+const send = () => form().querySelector<HTMLButtonElement>(`button[aria-label="${translateSessionMessage('composer.sendMessage')}"]`)!
 async function write(text: string) {
   await act(async () => { writeComposer(input(), text) })
 }
@@ -120,6 +131,41 @@ describe('phone first-send host readiness', () => {
       ],
     }))
   }
+
+  // Design review 12-04 (⑤): a computer with no folder keeps the controls where they are, and in the composer's place a
+  // capsule of the same shape says why, with nothing to type in or send.
+  it('outside a group, a computer with no folder: the controls stay, the composer\'s place says so, nothing to send', async () => {
+    prepareCodex(true)
+    await harness.render(pageOn({ ...remote, device_id: 'bare-computer' }, { onCreated: vi.fn() }))
+    await until('the folder notice', () => !!document.querySelector('[data-testid="phone-task-folder-missing"]'))
+    const notice = document.querySelector<HTMLElement>('[data-testid="phone-task-folder-missing"]')!
+    expect(notice.textContent).toBe('这台电脑还没有文件夹，先在电脑上选一个')
+    expect(notice.getAttribute('data-slot')).toBe('composer')
+    expect(notice.querySelector('[data-slot="composer-input"]')?.getAttribute('aria-disabled')).toBe('true')
+    expect(notice.querySelector('[contenteditable], button, input, textarea')).toBeNull()
+    expect(document.querySelector('[data-testid="prompt-editor"]')).toBeNull()
+    expect(document.querySelector('[data-testid="agent-watch-create-folder"]')).not.toBeNull()
+    expect(document.querySelector('[data-testid="agent-watch-create-model-device"]')).not.toBeNull()
+    expect(document.body.textContent).not.toContain('没有可用的机器')
+    expect(rpc.create).not.toHaveBeenCalled()
+  })
+
+  // owner 12-04: outside a group a task is born with a folder on its computer; the full page draws the folder menu too.
+  it('outside a group, the computer\'s folder is chosen and its menu opens on the full page; the task starts there', async () => {
+    prepareCodex(true)
+    await harness.render(pageOn(remote, { onCreated: vi.fn() }))
+    await until('the folder control', () => !!document.querySelector('[data-testid="agent-watch-create-folder"]'))
+    await act(async () => { document.querySelector<HTMLButtonElement>('[data-testid="agent-watch-create-folder"]')!.click() })
+    await until('the folder menu', () => !!document.querySelector('[data-testid="phone-task-folder-card"]'))
+    const rows = [...document.querySelectorAll('[data-testid="phone-task-folder"]')].map((row) => row.textContent)
+    expect(rows).toHaveLength(1)
+    expect(rows[0]).toContain('build')
+    expect(document.querySelector('[data-testid="phone-task-folder-none"]')).toBeNull()
+    await act(async () => { document.querySelector<HTMLElement>('[data-testid="phone-task-folder"]')!.click() })
+    await write('Look at the build')
+    await act(async () => { send().click() })
+    expect(rpc.create).toHaveBeenCalledExactlyOnceWith(remote.device_id, expect.objectContaining({ cwd: '/work/build', prompt: 'Look at the build' }))
+  })
 
   it('keeps the draft editable but waits for the existing catalogue before sending an automatic default', async () => {
     prepareCodex()
@@ -163,21 +209,16 @@ describe('phone first-send host readiness', () => {
       { id: request.initialMessageId, text: 'Keep one bubble', sentAt: expect.any(Number) }, expect.anything())
   })
 
-  it('shows the selected engine in the group hint and sends the first message to the same group', async () => {
+  it('sends the first message to the selected group without a destination hint', async () => {
     prepareCodex()
     store.devices = [remote]
     await harness.render(createNode(CreateSessionSheet, { group: { chatId: 'group-1', name: 'Group' }, onClose: vi.fn(), onCreated: vi.fn() }))
-    const hint = () => form().querySelector('[data-testid="agent-card-group-hint"]')?.textContent
-    expect(hint()).toBe('这条消息将发给新建的 Claude Code Agent，它会加入这个群。')
     await pickCodex()
-    expect(hint()).toBe('这条消息将发给新建的 Codex Agent，它会加入这个群。')
     await write('Look at the build')
-    expect(hint()).toBe('这条消息将发给新建的 Codex Agent，它会加入这个群。')
-    await act(async () => { setLocalePreference('en-US') })
-    expect(hint()).toBe('Your message will go to the new Codex Agent, which will join this group.')
+    expect(form().textContent).not.toContain('它会加入这个群')
     await act(async () => { send().click() })
     expect(rpc.create).toHaveBeenCalledExactlyOnceWith(remote.device_id, expect.objectContaining({
-      harness: 'codex', chatId: 'group-1', taskChatId: 'group-1', prompt: 'Look at the build',
+      harness: 'codex', chatId: 'group-1', taskChatId: 'group-1', prompt: 'Look at the build', cwd: '/work/build',
     }))
   })
 
@@ -202,7 +243,7 @@ describe('phone first-send host readiness', () => {
       let fail = true
       rpc.place.mockImplementation(async (file: File) => {
         if (file === second && fail) { fail = false; throw new Error('Upload disconnected') }
-        return turnFile(file)
+        return folderFile(file)
       })
     }
     const placedInto = () => rpc.place.mock.calls.map(([file, to]) => [(file as File).name, (to as { chatId: string }).chatId])
@@ -223,7 +264,7 @@ describe('phone first-send host readiness', () => {
       await until('the card is made', () => rpc.create.mock.calls.length === 1)
       expect(placedInto()).toEqual([['first.txt', 'group-1'], ['second.txt', 'group-1'], ['second.txt', 'group-1']])
       expect(rpc.create).toHaveBeenCalledExactlyOnceWith(remote.device_id, expect.objectContaining({
-        taskChatId: 'group-1', files: [turnFile(first), turnFile(second)],
+        taskChatId: 'group-1', prompt: 'Look at these files\n\n[first.txt](gugu-file://first.txt)\n[second.txt](gugu-file://second.txt)',
       }))
     })
 
@@ -241,7 +282,7 @@ describe('phone first-send host readiness', () => {
         ['first.txt', 'group-1'], ['second.txt', 'group-1'], ['first.txt', 'group-2'], ['second.txt', 'group-2'],
       ])
       expect(rpc.create).toHaveBeenCalledExactlyOnceWith(remote.device_id, expect.objectContaining({
-        taskChatId: 'group-2', files: [turnFile(first), turnFile(second)],
+        taskChatId: 'group-2', prompt: 'Look at these files\n\n[first.txt](gugu-file://first.txt)\n[second.txt](gugu-file://second.txt)',
       }))
     })
   })

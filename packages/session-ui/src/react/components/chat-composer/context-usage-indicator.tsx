@@ -22,7 +22,7 @@ export interface ContextUsage {
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
 /** 千/兆的进位判据与压缩行、模型 tooltip 同一份(session-shared);这里只是沿用旧名。 */
-export function formatTokens(n: number): string {
+function formatTokens(n: number): string {
   return formatTokenCount(n);
 }
 
@@ -45,6 +45,24 @@ function formatCost(cost: { amount: number; currency: string }, locale: string):
   }
 }
 
+function AutoCompactSetting({ threshold, limits }: { threshold: ContextThreshold; limits?: ContextUsage['autoCompact'] }) {
+  const { translate } = useMessages();
+  if (!threshold.set && !threshold.setWindowFirst) return null;
+  const value = formatAutoCompactThreshold(effectiveAutoCompactThreshold(threshold, limits));
+  return (
+    <div className={styles.contextUsageFooter}>
+      <ContextThresholdMenu threshold={threshold} autoCompact={limits} label={<>
+        <span>{translate('composer.autoCompact')}</span>
+        <span className={styles.modelDetailControlValue}>
+          {value ?? '—'}
+          {threshold.set && <ChevronRight size={14} aria-hidden />}
+        </span>
+      </>} />
+      {threshold.setWindowFirst && <p className={styles.effortMenuLockedReason}>{translate('composer.setContextWindowFirst')}</p>}
+    </div>
+  );
+}
+
 export function ContextUsageIndicator({
   usage,
   threshold,
@@ -56,9 +74,8 @@ export function ContextUsageIndicator({
   harness?: { name: string; icon?: ReactNode };
   disabled?: boolean;
 }) {
-  const autoCompact = threshold && formatAutoCompactThreshold(effectiveAutoCompactThreshold(threshold, usage?.autoCompact));
   const { locale, translate } = useMessages();
-  const size = threshold?.maximum ?? usage?.size ?? 0;
+  const size = threshold?.maximum || usage?.size || 0;
   const fraction = usage && size > 0 ? Math.min(1, Math.max(0, usage.used / size)) : 0;
   const pct = Math.round(fraction * 1000) / 10;
   const providerCost = usage && providerCostForRoute(usage);
@@ -106,7 +123,7 @@ export function ContextUsageIndicator({
             <span className={styles.usageTokenCount}>
               {usage
                 ? translate('composer.contextTokensUsed', { used: formatTokens(usage.used), size: formatTokens(size) })
-                : formatTokens(size)}
+                : size > 0 ? formatTokens(size) : '—'}
             </span>
           </div>
           <div className={styles.usageBarTrack} aria-hidden="true">
@@ -120,17 +137,7 @@ export function ContextUsageIndicator({
               {translate('composer.cost', { cost: formatCost(providerCost, locale) })}
             </div>
           ) : null}
-          {threshold?.set && autoCompact && size > threshold.minimum && (
-            <div className={styles.contextUsageFooter}>
-              <ContextThresholdMenu threshold={threshold} autoCompact={usage?.autoCompact} label={<>
-                <span>{translate('composer.autoCompact')}</span>
-                <span className={styles.modelDetailControlValue}>
-                  {autoCompact}
-                  <ChevronRight size={14} aria-hidden />
-                </span>
-              </>} />
-            </div>
-          )}
+          {threshold && <AutoCompactSetting threshold={threshold} limits={usage?.autoCompact} />}
         </div>
       </Popover.Content>
     </Popover.Root>

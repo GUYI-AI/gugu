@@ -1,6 +1,5 @@
 import type { CustomModelConnection, ModelProtocol } from '../models/custom-model';
 import type { QuestionAnswer, SettlementOption, SettlementQuestion } from '../../../core/src/shared/questionAnswer.ts';
-import type { TurnFile } from '../acp/models/turn-files';
 import type { TerminalState } from '../acp/models/terminals';
 import type { PermissionSubject } from '../acp/models/permissions';
 /**
@@ -188,8 +187,7 @@ export type TurnStart = { position: number; state?: unknown; timeline?: unknown 
  *
  * 为什么(#980):图本来就在记录里,时间线存档再抄一份,存档 72–96% 是 base64(一份 50MB 的存档里 36MB 是图),
  * 每次冷开都要整份读进来再解析。存档只记位置。
- * Nothing reads a picture back by its place any more (tool pictures are not drawn); the archive keeps the field so its
- * format does not change.
+ * The timeline reads the referenced bytes on demand for a visible tool output.
  */
 export type RecordImageRef = {
   readonly path: string;
@@ -548,6 +546,7 @@ export interface SessionTimeline {
   readonly epoch: string;
   getCursor(): RecordCursor;
   getRecordLineage?(): readonly RecordLineageNode[] | null;
+  readToolImage?(itemId: string, index: number): Promise<import('../acp/models/turns/tool-calls').ToolImage | null>;
   getSnapshot(options?: { limit?: number; committedOnly?: boolean }): TimelineSnapshot;
   /** 从 cursor 之后取；epoch 不对或 cursor 超前 → reset + 快照。`terminalPatch`: see `TimelineBatch.terminalIds`. */
   getAfter(cursor: RecordCursor, options?: { terminalPatch?: boolean }): TimelineAfterResult;
@@ -625,8 +624,6 @@ export interface SessionTimeline {
 export const AGENT_SESSION_ACTIONS = [
   'activity_list', 'activity_context', 'peers', 'locate', 'list_harnesses', 'list_models', 'spawn', 'children', 'message',
   'get', 'get_many', 'stop', 'archive', 'set_parent', 'schedule_list', 'schedule_cancel', 'app_install', 'app_manage', 'app_call',
-  'project_list', 'project_create', 'project_get', 'project_add_folder', 'project_remove_folder',
-  'project_remove_device', 'project_restore_device', 'project_prepare_device', 'project_bind_folder',
 ] as const;
 
 /** An explicit session_spawn chat_id that leaves the child outside any chat. */
@@ -656,8 +653,6 @@ export type RemoteSessionCaller = {
    * 可选:旧版本的发起方不带,收方按没配处理。
    */
   childHarness?: string | null;
-  /** 调用方项目的跨设备身份;旧调用方或任务工作区不带。 */
-  groupChatId?: string;
   transport: 'acp' | 'pty';
   /** 发起方跑的 harness 自家模型;没有 = null。 */
   model: string | null;
@@ -680,9 +675,12 @@ export type RemoteCaller = RemoteSessionCaller | RemoteAppCaller;
 /** App 发消息的送法(`messageAgent` 的 queue / defer / key):本机这台和别的机器上同一份。 */
 export type AppMessageOptions = { delivery?: 'queue' | 'defer'; key?: string };
 export type AppMessageReceipt = { id: string; deferred?: true };
-/** An App starts an agent on another computer through the same App spawn core. */
+/**
+ * An App starts an agent (here or on another computer) through the same App spawn core. `chat`: the group it joins, or
+ * NOT_IN_ANY_CHAT; the spawn core refuses one without it. `cwd`: one of that group's folders on the computer it runs on.
+ */
 export type AppSpawnAction = { action: 'spawn'; prompt: string; spawn: {
-  title?: string; harness?: string; model?: string; transport?: 'acp' | 'pty'; project?: string; chat?: string; device?: string;
+  title?: string; harness?: string; model?: string; transport?: 'acp' | 'pty'; cwd?: string; chat?: string; device?: string;
 } };
 /** App 调用方给一条会话发消息(会话 id 由发起方从那台机器的会话列表里取)。 */
 export type AppMessageAction = { action: 'message'; session_ids: [string]; text: string } & AppMessageOptions;
@@ -1184,12 +1182,10 @@ export type SessionpageSessionCreateRequest = {
   taskChatId?: string;
   /** 在项目的哪个文件夹里开工(那台机器上的绝对路径或 `~` 开头),须是这个项目的文件夹;不给 = 项目根目录。老宿主不认这一格。 */
   cwd?: string;
-  /** The first turn's files, already in the folder of the chat its card lands in (with `taskChatId`): queued with it. */
-  files?: TurnFile[];
   /**
    * The first turn has files that go into the agent's DM folder, which exists only once the session does: the session is
-   * created with no first turn, and the caller sends it with its files (`sessionSend`, id `initialMessageId`). These are
-   * their names, the first turn's content until then (its title, `firstUtterance`).
+   * created with no first turn, and the caller sends it with their links (`sessionSend`, id `initialMessageId`). These
+   * are their names, the first turn's content until then (its title, `firstUtterance`).
    */
   fileNames?: string[];
 };
@@ -1337,14 +1333,11 @@ export type SessionpageSessionSendRequest = {
   clientMessageId?: string;
   /** The person's explicit insert-now action; ordinary sends never set this. */
   steerIfBusy?: true;
-  /** The files sent with the turn, already in a chat's folder: what the turn shows, and the lines its agent reads (P3). */
-  files?: TurnFile[];
   /** Existing runtime-store images, used only when replaying an edited turn. */
   attachments?: import('../acp/models/attachments').PromptAttachment[];
   /** Comments left on what the person was looking at (only to a host whose device row reports `task_annotations`). */
   annotations?: import('../acp/models/turn-annotations').TurnAnnotation[];
 };
-export type { TurnFile } from '../acp/models/turn-files';
 /** 端上对一条结算的回答(会话 id 与回答者由调用方补上)。 */
 export type SettlementResponse =
   /**

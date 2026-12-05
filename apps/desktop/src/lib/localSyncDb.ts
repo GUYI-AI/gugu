@@ -479,7 +479,15 @@ function createIndexedDbAdapter(handle: IndexedDbHandle): LocalImDbAdapter {
       await done
       if (isRetired) return Object.fromEntries(IM_STORE_NAMES.map(name => [name, []])) as unknown as Record<ImStoreName, LocalImRow[]>
       const raw = Object.fromEntries(entries) as Record<ImStoreName, LocalImRow[]>
-      const { rows, dropped } = validatedCachedRows(raw, accountId)
+      // Validate user-authored data first; never discard an invalid unsent message.
+      const outbox = raw.outbox.map((row) => validateCurrentRow('outbox', row, accountId))
+      // @@@row-level-cache - server-derived rows are a cache: one row an older build wrote in a shape this build rejects
+      // drops that row only. Everything else stays the first frame; dropping the revision cursor makes the account snapshot
+      // rebuild the dropped rows behind it. (Discarding the whole cache emptied the list after updates until the snapshot.)
+      const dropped: DroppedRow[] = []
+      const rows = Object.fromEntries(IM_STORE_NAMES.map((name) => [name, name === 'outbox' ? outbox : raw[name].flatMap((row) => {
+        try { return [validateCurrentRow(name, row, accountId)] } catch (error) { dropped.push(droppedRow(name, row, error)); return [] }
+      })])) as Record<ImStoreName, LocalImRow[]>
       if (dropped.length === 0) return rows
       cacheLog.error({ accountId, count: dropped.length, dropped: dropped.slice(0, 20) }, 'dropped local IM rows this build rejects; rebuilding them from the account snapshot')
       return { ...rows, sync_state: rows.sync_state.filter((row) => row.key !== ACCOUNT_REVISION_CURSOR_KEY) }
@@ -541,19 +549,6 @@ function createIndexedDbAdapter(handle: IndexedDbHandle): LocalImDbAdapter {
     },
     close: () => handle.close(),
   }
-}
-
-function validatedCachedRows(raw: Record<ImStoreName, LocalImRow[]>, accountId: string) {
-  // Validate user-authored data first; never discard an invalid unsent message.
-  const outbox = raw.outbox.map((row) => validateCurrentRow('outbox', row, accountId))
-  // @@@row-level-cache - server-derived rows are a cache: one row an older build wrote in a shape this build rejects
-  // drops that row only. Everything else stays the first frame; dropping the revision cursor makes the account snapshot
-  // rebuild the dropped rows behind it. (Discarding the whole cache emptied the list after updates until the snapshot.)
-  const dropped: DroppedRow[] = []
-  const rows = Object.fromEntries(IM_STORE_NAMES.map((name) => [name, name === 'outbox' ? outbox : raw[name].flatMap((row) => {
-    try { return [validateCurrentRow(name, row, accountId)] } catch (error) { dropped.push(droppedRow(name, row, error)); return [] }
-  })])) as Record<ImStoreName, LocalImRow[]>
-  return { rows, dropped }
 }
 
 // @@@account-key-range - every store's primary key starts with accountId (KEY_PATHS), so one account's rows are exactly

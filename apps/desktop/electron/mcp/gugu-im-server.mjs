@@ -39,6 +39,8 @@ import { createGroupWithInvitations } from '../../../../packages/core/src/cloud/
 import { createGroupAdmin, setGroupAvatar } from '../../../../packages/core/src/cloud/groupAdmin'
 import { createGroupWebhooks, groupWebhookUrl } from '../../../../packages/core/src/cloud/groupWebhooks'
 import { registerGuguTool } from './register-gugu-tool.mjs'
+import { currentGuguToolInvocation } from '../../shared/mcp/tool-call-context.mjs'
+import { GENERATE_VIDEO_TOOL, videoGenerationArgs } from './gugu-video-generation'
 import {
   agentStatusFilterSchema,
   listWindowShape,
@@ -47,9 +49,10 @@ import {
   windowResult,
 } from './list-window.mjs'
 import { GUGU_MCP_SERVER_NAME } from './gugu-mcp-name.mjs'
+import { readTranscriptionAudio, TRANSCRIBE_AUDIO_TOOL, TRANSCRIPT_CONTENT_TYPE, transcriptionArgs, transcriptionFilename } from './gugu-audio-transcription'
 import { chatActivityTool } from './chat-activity.mjs'
 import { createLogger } from '../lib/logger'
-import { effectiveGroupRules } from '../../../../packages/core/src/local/agent/groupRules'
+import { effectiveGroupRules, recordSessionContextRules } from '../../../../packages/core/src/local/agent/groupRules'
 import { anySignal } from '@gugu/core/shared/anySignal'
 
 const log = createLogger('gugu-mcp-host')
@@ -684,12 +687,6 @@ export async function resolveChatIdOf(context, chatId, injected = {}) {
   return resolved
 }
 
-export async function ownerGroupIdsOf(context, injected = {}) {
-  const deps = createDeps(context, injected)
-  const groups = await ownerGroupsAs(deps, deps.context.agentId, 'group_folder_list')
-  return new Set(groups.map((group) => group.chat_id))
-}
-
 /**
  * A spawn's `chat_id`: the child joins it as its owner's agent, so it must be a group the owner is in — the list group_list
  * reads (list_owner_groups_as). One that is not, or names no chat, fails here, before any agent exists.
@@ -913,6 +910,49 @@ async function memberRowsOfMyChat(chatId, deps) {
  * its version did not), `differs`: a second card of the same version would not reach anyone who has the first.
  * Ids come back bare: the tool layer types them once (sessionpage-tool-registrar encodes `message_id`).
  */
+/**
+ * What a session of this agent is told when it starts, resumes or is compacted (GUGU_SESSION_CONTEXT_URL, read by
+ * the harness's SessionStart hook): who it is, who its owner is, and the rules of every group and topic it is in.
+ * Read now, never remembered: a name or a room's rules may have changed since the last start.
+ */
+export async function sessionContextOf(context, injected = {}) {
+  if (context.kind !== 'social' || context.forkOf !== undefined) return ''
+  const deps = createDeps(context, injected)
+  const agentId = context.agentId
+  const [rows, chats, expert] = await Promise.all([
+    deps.restGet(`users?id=eq.${enc(agentId)}&select=display_name,gugu_number,bio,owner_user_id`, 'identity'),
+    myChats(deps),
+    carriedExpertBlock(deps, agentId),
+  ])
+  const self = rows[0]
+  if (!self) throw new Error(`session context: agent user:${agentId} is not readable`)
+  const owners = self.owner_user_id
+    ? await deps.restGet(`users?id=eq.${enc(self.owner_user_id)}&select=id,display_name,gugu_number`, 'identity')
+    : []
+  const owner = owners[0]
+  const rooms = chats.filter((chat) => (chat.kind === 'group' || chat.kind === 'topic') && chat.status === 'active')
+  const rules = await Promise.all(rooms.map(async (chat) => ({ chat, rules: await currentGroupRules(deps, chat.chat_id) })))
+  // What this session now knows: a later delivery adds <group_rules> only for a room whose rules differ from this.
+  recordSessionContextRules(agentId, rules.map(({ chat, rules: text }) => [chat.chat_id, typeof text === 'string' ? text : '']))
+  const lines = [
+    `You are the Gugu participant user:${agentId}, now named ${JSON.stringify(self.display_name ?? '')}`
+      + (self.gugu_number ? ` (gugu:${self.gugu_number})` : '') + '.',
+    ...(typeof self.bio === 'string' && self.bio.trim() ? [`Your profile says: ${self.bio.trim()}`] : []),
+    owner
+      ? `Your owner is ${JSON.stringify(owner.display_name ?? '')}, user:${owner.id}` + (owner.gugu_number ? ` (gugu:${owner.gugu_number})` : '') + '.'
+      : 'You have no owner.',
+  ]
+  const blocks = rules
+    .filter(({ rules: text }) => typeof text === 'string' && text.trim())
+    .map(({ chat, rules: text }) => `<group_rules chat_id="${chat.chat_id}" name=${JSON.stringify(chat.name ?? '')}>\n${text.trim()}\n</group_rules>`)
+  return [
+    '<agent_profile>', ...lines, '</agent_profile>',
+    ...(expert ? [expert] : []),
+    ...blocks,
+    ...(rooms.length > blocks.length ? ['Your other groups have no rules.'] : []),
+  ].join('\n')
+}
+
 export async function sendAppCardOf(context, { chatId, filePath, fileName, sha256 }, injected = {}) {
   const deps = createDeps(context, injected)
   const chat = await requireChat({ chat_id: String(chatId) }, deps)
@@ -1197,8 +1237,8 @@ async function chatFactsOf(deps, chatId, { fresh = false } = {}) {
 }
 
 async function currentGroupRules(deps, chatId) {
-  // 每次现读:群规是可变量(见 chatFactsOf 的注释)。话题自己没立规矩时沿用来源群的 —— 与后端写给 agent 的
-  // group-rules 通知(chat_private.group_rules_in_force)同一个判定。
+  // 每次现读:群规是可变量(见 chatFactsOf 的注释)。话题自己没立规矩时沿用来源群的
+  // (与后端 chat_private.group_rules_in_force 同一个判定)。
   return effectiveGroupRules(chatId, (id) => chatFactsOf(deps, id, { fresh: true }))
 }
 
@@ -1906,10 +1946,6 @@ async function ownerPinnedChatIds(deps) {
   return new Set((Array.isArray(rows) ? rows : []).map((row) => row.chat_id))
 }
 
-function localAgentStatus(row) {
-  return { status: row.status ?? null, detail: row.detail ?? null, status_from: 'this_machine' }
-}
-
 function cloudAgentStatus(result) {
   const presence = result?.status === 'presence' ? result.presence : null
   if (!presence) return null
@@ -1942,7 +1978,7 @@ async function agentStatusReadings(deps, agentUserIds) {
       const local = await deps.context.runHostAction({ action: 'agent-status', agentUserIds })
       if (!Array.isArray(local)) throw new Error('host returned a non-list result')
       for (const row of local) {
-        readings.set(row.agentUserId, localAgentStatus(row))
+        readings.set(row.agentUserId, { status: row.status ?? null, detail: row.detail ?? null, status_from: 'this_machine' })
       }
     } catch (err) {
       problems.push(`this machine: ${err?.message ?? err}`)
@@ -2376,6 +2412,73 @@ async function friendsWithPinnedDm(deps, ownerUserId, friendIds) {
   return new Set(peers.map((row) => row.user_id).filter((id) => friends.has(id)))
 }
 
+// The twelve categories identity.experts accepts; the client names them.
+export const EXPERT_CATEGORIES = ['product_design', 'engineering', 'data_ai', 'marketing_growth', 'content', 'sales',
+  'operations_hr', 'finance', 'legal_compliance', 'education', 'game_dev', 'consulting']
+const EXPERT_FIELDS = {
+  name: z.string().min(1).max(40).describe('What people call it, e.g. 合同审查顾问.'),
+  profession: z.string().min(1).max(40).describe('Its job title, naming the business it serves.'),
+  category: z.enum(EXPERT_CATEGORIES),
+  description: z.string().min(1).max(200).describe('One line: what it is good at.'),
+  tags: z.array(z.string().min(1).max(20)).length(3),
+  quick_prompts: z.array(z.string().min(1).max(100)).length(3).describe('Three things a person would ask it first.'),
+  body: z.string().min(1).max(20000).describe('The system prompt: 核心能力 / 工作流程 / 输出规范 / 注意事项.'),
+}
+const EXPERT_LIST_COLUMNS = 'id,slug,kind,name,profession,category,description,tags,quick_prompts,owner_user_id,team_lead_id,team_member_ids'
+
+async function expertRows(deps, filter) {
+  return deps.restGet(`experts?${filter}&select=${EXPERT_LIST_COLUMNS},body&order=sort_order,created_at`, 'identity')
+}
+
+/** The block an agent carrying an expert is told at session start and when it puts one on: its expert, and its team. */
+export function expertBlock(expert, team) {
+  const lines = [`<expert name=${JSON.stringify(expert.name)} profession=${JSON.stringify(expert.profession)}>`, expert.body.trim()]
+  if (team) {
+    lines.push(expert.id === team.team_lead_id
+      ? team.body.trim()
+      : `You are a member of the expert team ${JSON.stringify(team.name)}, which works together in this group.`)
+  }
+  lines.push('</expert>')
+  return lines.join('\n')
+}
+
+async function carriedExpertBlock(deps, agentId) {
+  const [carried] = await deps.restGet(`agent_experts?agent_user_id=eq.${enc(agentId)}&select=expert_id,team_id`, 'identity')
+  if (!carried) return null
+  const ids = [carried.expert_id, carried.team_id].filter(Boolean)
+  const rows = await expertRows(deps, `id=in.(${ids.map(enc).join(',')})`)
+  const expert = rows.find((row) => row.id === carried.expert_id)
+  if (!expert) throw new Error(`session context: expert ${carried.expert_id} is not readable`)
+  return expertBlock(expert, carried.team_id ? rows.find((row) => row.id === carried.team_id) ?? null : null)
+}
+
+async function handleExpert(args, deps) {
+  if (args.action === 'save') {
+    const id = await deps.restRpc('save_expert', {
+      p_expert_id: args.expert_id ?? null, p_name: args.name, p_profession: args.profession, p_category: args.category,
+      p_description: args.description, p_tags: args.tags, p_quick_prompts: args.quick_prompts, p_body: args.body,
+    }, 'identity')
+    return JSON.stringify({ expert_id: id })
+  }
+  if (args.action === 'list') {
+    const rows = await deps.restGet(`experts?select=${EXPERT_LIST_COLUMNS}&order=sort_order,created_at${args.kind ? `&kind=eq.${args.kind}` : ''}`, 'identity')
+    return rows.map(({ owner_user_id: owner, slug: _slug, team_lead_id: _lead, team_member_ids: _members, ...row }) => ({ ...row, mine: owner !== null }))
+  }
+  if (args.action === 'get') {
+    const [row] = await expertRows(deps, `id=eq.${enc(args.expert_id)}`)
+    if (!row) throw new Error(`expert_get: no expert ${args.expert_id} you can read`)
+    const { owner_user_id: owner, slug: _slug, ...expert } = row
+    return JSON.stringify({ ...expert, mine: owner !== null })
+  }
+  if (args.action === 'use') {
+    await deps.restRpc('use_expert', { p_agent_user_id: deps.context.agentId, p_expert_id: args.expert_id, p_team_id: null }, 'identity')
+    if (args.expert_id === null) return 'Expert taken off: from now on you follow no expert.'
+    const [expert] = await expertRows(deps, `id=eq.${enc(args.expert_id)}`)
+    return `Expert put on. From now on, follow it:\n${expertBlock(expert, null)}`
+  }
+  throw new Error(`expert: unknown action ${args.action}`)
+}
+
 async function handleProfile(args, deps) {
   if (args.action === 'owner-friends') {
     const ownerUserId = await currentAuthUserId(deps)
@@ -2406,7 +2509,7 @@ async function handleProfile(args, deps) {
     return humanFriends
   }
   if (args.action === 'whoami') {
-    // 自己此刻的状态都在这里现读:名字会变,所以不写进 agent 的上下文;主人是谁;在哪些群里、各是什么角色与监听档。
+    // 自己此刻的状态都在这里现读:名字会变(会话开始时 sessionContextOf 给的是那一刻的名字);主人是谁;在哪些群里、各是什么角色与监听档。
     const rows = await deps.restGet(`users?id=eq.${enc(deps.context.agentId)}&select=gugu_number,display_name,avatar,bio,owner_user_id`, 'identity')
     const { owner_user_id: ownerId = null, ...profile } = rows[0] ?? {}
     const [owners, chats] = await Promise.all([
@@ -2639,6 +2742,55 @@ async function folderItemAs(deps, itemId, as) {
   }
 }
 
+async function generateVideo({ prompt, durationSeconds, chat_id }, deps) {
+  const { agentId, generateVideo: adapter } = deps.context
+  const callId = currentGuguToolInvocation()
+  if (!adapter?.available() || !callId) throw new Error('Video generation is unavailable for this session')
+  const chatId = await requireChat({ chat_id }, deps)
+  const members = await memberRowsOfMyChat(chatId, deps)
+  if (!members.some(member => String(member.user_id) === agentId)) {
+    throw new Error('generate_video: the agent must be a member of the destination chat')
+  }
+  return adapter.run(
+    { chatId, callId, prompt, durationSeconds },
+    deps.signal ?? new AbortController().signal,
+  )
+}
+
+async function transcribeAudio({ audioRef, diarize = false }, deps) {
+  const { agentId, transcribeAudio: adapter } = deps.context
+  if (!adapter?.available(diarize)) throw new Error('Audio transcription is unavailable for this session and mode')
+  const source = await deps.resolveFile(audioRef, agentId, { signal: deps.signal })
+  if (source.status !== 'ready') throw new Error('This audio file is not readable')
+  const { item_id: itemId, chat_id: chatId, file_name: sourceName } = source.revision
+  let audio
+  try {
+    // A private attachment has no chat-folder item. Publish only alongside an audio file already visible in that folder.
+    const item = itemId && await folderItemAs(deps, itemId, agentId)
+    if (!chatId || !item || item.chat_id !== chatId) throw new Error('Transcription requires an audio file in a readable chat folder')
+    audio = await readTranscriptionAudio(source, deps.signal)
+  } finally {
+    await source.dispose()
+  }
+  const bytes = await adapter.run(audio, diarize, deps.signal ?? new AbortController().signal)
+  if (bytes.byteLength > WORKSPACE_TEXT_MAX_BYTES) throw new Error('The transcript is too large for a Markdown document')
+  deps.signal?.throwIfAborted()
+  const filename = transcriptionFilename(sourceName)
+  const endpoint = await deps.attachmentsEndpoint()
+  const file = await withUploadedAttachment(endpoint, { name: filename, contentType: TRANSCRIPT_CONTENT_TYPE, bytes },
+    { chat_id: chatId, as: agentId }, stagingKey => placeAttachment(endpoint, {
+      staging_key: stagingKey, chat_id: chatId, as_user_id: agentId, file_name: filename, content_type: TRANSCRIPT_CONTENT_TYPE,
+    }))
+  if (typeof file.id !== 'string' || !UUID_RE.test(file.id) || file.chat_id !== chatId ||
+    typeof file.filename !== 'string' || !/\.md$/i.test(file.filename)) {
+    throw new Error('The file service did not confirm the transcript publication')
+  }
+  return {
+    type: 'artifact.ready', index: 0, kind: 'document',
+    fileRef: { item_id: file.id }, filename: file.filename, mimeType: TRANSCRIPT_CONTENT_TYPE, sizeBytes: bytes.byteLength,
+  }
+}
+
 /**
  * download_file's one source, by its `file` link, and who reads it:
  *   - gugu-file://<item> — a folder file (whatever else the link carries: the file as it is now), read by the agent; or,
@@ -2756,7 +2908,9 @@ function attachmentNameOf(message) {
 
 /**
  * 历史 / 搜索的一行:附件指着的群文件夹文件写成它的 link(download_file 取它,也是给人看的),替掉裸 id。
- * `file_version` is a column the backend keeps for old clients (always 1): a file is one object, so agents never see it.
+ * @@@legacy-shim - `file_version` is a column the backend keeps for 0.3.15 and older (always 1): a file is one object, so
+ * agents never see it. Drop it here when the backend drops the column, once 0.3.15 and older are under 5% of 14 days'
+ * heartbeats.
  */
 function withFolderFile(row) {
   const { file_item_id: itemId, file_version: _legacy, ...rest } = row
@@ -3044,6 +3198,22 @@ export const TOOL_DEFS = [
         ...(typeof item.updated_at === 'string' && args.read_only !== true ? { file: groupFileLink(String(item.id), { stamp: item.updated_at }) } : {}),
         name: item.filename, path: item.path ?? item.filename, type: item.kind === 'document' ? 'document' : 'file' })
     },
+  },
+  {
+    name: GENERATE_VIDEO_TOOL,
+    writer: true,
+    structuredOutput: true,
+    description: 'Generate a video from a text prompt and publish it in a chat folder. Use when the user asks for video generation.',
+    schema: videoGenerationArgs,
+    handler: (args, deps) => generateVideo(videoGenerationArgs.parse(args), deps),
+  },
+  {
+    name: TRANSCRIBE_AUDIO_TOOL,
+    writer: true,
+    structuredOutput: true,
+    description: 'Transcribe a readable audio file and publish a Markdown transcript in the same chat folder.',
+    schema: transcriptionArgs,
+    handler: (args, deps) => transcribeAudio(transcriptionArgs.parse(args), deps),
   },
   {
     name: 'message_send_as_owner',
@@ -3361,6 +3531,37 @@ export const TOOL_DEFS = [
     }),
     handler: (args, deps) => handleProfile({ ...args, action: 'update' }, deps),
   },
+  // ── expert_ ── 专家:平台预置的(市场)和主人名下的(本主人的 Agent 存的);挂哪个专家在 identity.agent_experts
+  {
+    name: 'expert_save',
+    writer: true,
+    description: 'Save one of your owner\'s own experts (a reusable system prompt): new without expert_id, else a whole replacement of it (expert_get it first). Only your owner and their agents see it. Returns its id. Read guide_read expert-manager first.',
+    schema: z.object({
+      expert_id: z.string().optional(),
+      ...EXPERT_FIELDS,
+    }),
+    handler: (args, deps) => handleExpert({ ...args, action: 'save' }, deps),
+  },
+  {
+    name: 'expert_list',
+    description: 'Experts you can use: the market\'s (mine:false) and your owner\'s own (mine:true). No body: expert_get reads one.',
+    schema: z.object({ ...listWindowShape, kind: z.enum(['expert', 'team']).optional() }),
+    list: { namesOf: (row) => [row.name, row.profession, row.description, ...row.tags] },
+    handler: (args, deps) => handleExpert({ ...args, action: 'list' }, deps),
+  },
+  {
+    name: 'expert_get',
+    description: 'One expert in full, with its body; a team with its lead and members.',
+    schema: z.object({ expert_id: z.string() }),
+    handler: (args, deps) => handleExpert({ ...args, action: 'get' }, deps),
+  },
+  {
+    name: 'expert_use',
+    writer: true,
+    description: 'Put an expert on yourself (its body becomes your instructions from now on and in every later session), or expert_id null to take it off. Only when your owner asks.',
+    schema: z.object({ expert_id: z.string().nullable() }),
+    handler: (args, deps) => handleExpert({ ...args, action: 'use' }, deps),
+  },
   {
     name: 'profile_lookup',
     description: 'Resolve a Gugu identity someone gave you — pass the canonical user:<uuid> address or a numeric Gugu number. A person or public agent, anywhere, not only in this chat, is returned with their user: id, name and type, plus whether they are already one of the owner\'s contacts. A number is also addressable directly as gugu:<number> in to_user_ids / session_message without this lookup. Messaging still needs a shared chat or a local session route.',
@@ -3385,15 +3586,13 @@ export const TOOL_DEFS = [
       ...listWindowShape,
       // device 的写法在 session_spawn 上写一次(P5)。
       device: z.string().min(1).optional(),
-      project: z.string().optional().describe('Project name contains this.'),
       status: agentStatusFilterSchema,
       pinned: pinnedFilterSchema,
     }),
     list: {
       namesOf: (row) => [row?.title, row?.name],
       statusFilter: true,
-      keep: (row, args) => (!args.project || String(row?.project ?? '').toLocaleLowerCase().includes(args.project.trim().toLocaleLowerCase()))
-        && matchesAgentStatus(row, args.status)
+      keep: (row, args) => matchesAgentStatus(row, args.status)
         && (args.pinned === undefined || Boolean(row?.pinned) === args.pinned),
     },
     handler: async (args, deps) => {
@@ -3439,7 +3638,7 @@ async function dispatchTool(context, name, args, injected, state) {
   const deps = createDeps(context, injected, state)
   const decoded = await resolveMessagePrefixes(decodeImArgs(args || {}), deps)
   const out = await def.handler(decoded, deps)
-  if (def.rawOutput) return out
+  if (def.rawOutput || def.structuredOutput) return out
   // 列表工具(def.list)的 handler 回整张排好序的表,在这里按 list-window 的约定切窗(与 sessionpage 注册机同一个函数)。
   return encodeImOutput(name, decoded, def.list ? JSON.stringify(windowResult(def.list, out, decoded)) : out)
 }
@@ -3503,8 +3702,13 @@ export function createGuguImServer(getContext, deps = {}) {
       const fetchImpl = deps.fetch ?? egress.fetch
       const out = await dispatchTool(context, def.name, toolArgs, {
         ...deps,
+        signal,
         fetch: (input, init) => fetchImpl(input, { ...init, signal }),
       }, state)
+      if (def.structuredOutput) {
+        const text = JSON.stringify({ ...out, link: groupFileLink(out.fileRef.item_id) })
+        return { content: [{ type: 'text', text }], structuredContent: out }
+      }
       return { content: [{ type: 'text', text: String(out) }] }
     }, deps.trackRequest)
   }

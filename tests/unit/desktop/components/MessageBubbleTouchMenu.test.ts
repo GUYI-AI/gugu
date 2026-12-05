@@ -384,13 +384,13 @@ describe('MessageBubble touch menu', () => {
   it('labels another user\'s agent, missing ownership, and my agent distinctly', async () => {
     const externalAgent = agentProfile({ ownerUserId: 'owner-2', ownerDisplayName: 'Alice' })
     await renderMessage(undefined, false, vi.fn(), { memberProfile: externalAgent })
-    expect(harness.container.querySelector('[data-message-agent-owner="true"]')?.textContent).toBe('Alice 的 agent')
+    expect(harness.container.querySelector('[data-message-agent-owner="true"]')?.textContent).toBe('Alice 的智能体')
 
     await renderMessage(undefined, false, vi.fn(), { memberProfile: agentProfile({ ownerUserId: 'owner-2', ownerDisplayName: null }) })
     expect(harness.container.querySelector('[data-message-agent-owner="true"]')?.textContent).toBe('主人信息不可用')
 
     await renderMessage(undefined, false, vi.fn(), { memberProfile: agentProfile({ ownerUserId: 'user-1', ownerDisplayName: 'User' }) })
-    expect(harness.container.querySelector('[data-message-agent-owner="true"]')?.textContent).toBe('我的 Agent')
+    expect(harness.container.querySelector('[data-message-agent-owner="true"]')?.textContent).toBe('我的智能体')
   })
   it('#6791/#1062 keeps sender and ownership metadata in a capped line', async () => {
     await renderMessage(undefined, true, vi.fn(), { memberProfile: agentProfile({ ownerUserId: 'user-1', ownerDisplayName: 'User' }) })
@@ -423,9 +423,11 @@ describe('MessageBubble touch menu', () => {
     expect(receipt?.style.right).toBe('100%')
     expect(receipt?.style.left).toBe('')
     expect(innerRow?.style.position).toBe('relative')
-    expect(innerRow?.style.width).toBe('fit-content')
-    expect(innerRow?.style.justifyContent).toBe('flex-end')
     expect(innerRow?.style.gap).toBe('4px')
+    // 气泡行和它旁边的按钮条那一格同在一行(messageBubbleChrome.css:fit-content,我方靠右)。
+    const actionRow = innerRow?.parentElement as HTMLElement | null
+    expect(actionRow?.hasAttribute('data-message-actions-row')).toBe(true)
+    expect(actionRow?.hasAttribute('data-mine')).toBe(true)
   })
   // @@@mobile-select-guard (#1227) — 触屏 long-press 已是菜单入口，必须禁原生文本选中/callout
   it('disables native text selection + callout on compact mobile (long-press is the menu)', async () => {

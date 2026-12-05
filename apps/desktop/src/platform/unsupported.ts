@@ -3,6 +3,7 @@ import { unsupportedAccountClosure } from '../../shared/account-closure'
 import type { AppPlatform } from './types'
 import { unavailableCapability } from './errors'
 import { publicWebUrl } from '@gugu/core/shared/publicWebHost'
+import { writeBrowserClipboardImage } from './browserClipboard'
 
 export function createUnsupportedPlatform(
   kind: AppPlatform['kind'],
@@ -58,6 +59,7 @@ export function createUnsupportedPlatform(
       return blob
     },
     writeClipboardText: async () => { throw unsupported('Clipboard') },
+    writeClipboardImage: writeBrowserClipboardImage,
     setBadge: () => { throw unsupported('Badge updates') },
     scanQrCode: async () => { throw unsupported('QR scan') },
     showNotification: async () => { throw unsupported('Notifications') },

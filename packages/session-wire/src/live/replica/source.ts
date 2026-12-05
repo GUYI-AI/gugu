@@ -18,7 +18,7 @@ export function managedLiveSource<K, T>(
     },
     async subscribe(cb: (update: LiveUpdate) => void, options?: LiveSubscribeOptions) {
       const lease = source.acquire(key);
-      let unsubscribe: Unsubscribe | undefined;
+      let unsubscribe: Unsubscribe;
       try {
         const value = await lease.ready();
         unsubscribe = await getSource(value).subscribe(cb, options);
@@ -28,7 +28,7 @@ export function managedLiveSource<K, T>(
       }
 
       return () => {
-        unsubscribe?.();
+        unsubscribe();
         void lease.release();
       };
     },

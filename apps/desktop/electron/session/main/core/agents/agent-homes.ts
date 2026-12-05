@@ -146,7 +146,7 @@ async function prepareAutomaticImport(providerId: string): Promise<void> {
       await importHarnessHome(providerId, defaultAgentHomeGroups(home.importGroups));
     })().catch(async (error: unknown) => {
       if (migrationAbort.signal.aborted) return;
-      const cause = error instanceof AgentHomeMigrationFailure ? error.cause : error;
+      const { cause, stage } = error instanceof AgentHomeMigrationFailure ? error : { cause: error, stage: 'marker' as const };
       if (cause instanceof AgentHomeSpaceError) { migrationSpace = cause.space; log.info('Deferred configuration migration until disk space is available'); return; }
       if ((cause as NodeJS.ErrnoException)?.code === 'ENOSPC') {
         spaceAdmission = undefined;
@@ -157,14 +157,13 @@ async function prepareAutomaticImport(providerId: string): Promise<void> {
       const { code, syscall } = (cause ?? {}) as NodeJS.ErrnoException;
       log.error('Automatic harness configuration import failed', {
         providerId,
-        stage: error instanceof AgentHomeMigrationFailure ? error.stage : 'marker',
+        stage,
         error: cause instanceof Error ? cause.name : typeof cause,
         code: code ?? null,
         syscall: code ? syscall ?? null : null,
         message: !code && cause instanceof Error ? cause.message : null,
       });
-      reportAgentHomeMigrationFailure(error instanceof AgentHomeMigrationFailure ? error.cause : error,
-        error instanceof AgentHomeMigrationFailure ? error.stage : 'marker');
+      reportAgentHomeMigrationFailure(cause, stage);
     }).finally(() => migrationPreparation.delete(providerId));
     automaticAttempts.set(providerId, pending);
   }

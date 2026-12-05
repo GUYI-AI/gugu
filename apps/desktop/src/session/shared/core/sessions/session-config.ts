@@ -1,5 +1,5 @@
 import z from 'zod';
-import { GUGU_PERMISSION_MODES, turnFileSchema, promptInputSchema, providerSessionStateSchema } from '@gugu/session-core/acp/client';
+import { GUGU_PERMISSION_MODES, promptInputSchema, providerSessionStateSchema, upgradeStoredTurnFiles } from '@gugu/session-core/acp/client';
 import { defineVersionedSchema } from '@shared/lib/versioned-schema/versioned-schema';
 
 const sessionConfigV0Schema = z.object({
@@ -13,14 +13,15 @@ const sessionConfigV0Schema = z.object({
   agentDisplayName: z.string().optional(),
 });
 
-const initialQueuePromptSchema = z.object({
+// A first turn stored before files were linked in the words lists them beside the words: read as one written today.
+const initialQueuePromptSchema = z.preprocess((stored) => typeof (stored as { text?: unknown } | null)?.text === 'string'
+  ? upgradeStoredTurnFiles(stored as { text: string }) : stored, z.object({
   text: z.string(),
-  files: z.array(turnFileSchema).optional(),
   hiddenContext: z.string().optional(),
   // Absent only on text stored without one (rows from before #6823, 「重来」's replay); the row reader fills it.
   origin: promptInputSchema.shape.origin,
   kind: z.literal('session-direct').optional(),
-});
+}));
 
 const sessionMessageSchema = z.object({
   id: z.string().min(1),
@@ -99,6 +100,8 @@ export type SessionLibraryMcpFact = z.infer<typeof sessionLibraryMcpFactSchema>;
 export const sessionContextChoiceSchema = z.object({
   model: z.string().min(1),
   window: z.number().int().positive().max(Number.MAX_SAFE_INTEGER),
+  // Preserve the native ceiling when subsequent usage reports contain only the overridden window.
+  modelWindow: z.number().int().positive().max(Number.MAX_SAFE_INTEGER).optional(),
 });
 export type SessionContextChoice = z.infer<typeof sessionContextChoiceSchema>;
 
@@ -142,6 +145,9 @@ const sessionLaunchFields = {
   birthChatId: z.string().optional(),
   /** Its join there was announced (an App's agent, an ordinary seat); absent = a task seat, joined quietly. */
   birthJoinAnnounced: z.literal(true).optional(),
+  birthFolder: z.object({ deviceId: z.string(), path: z.string() }).optional(),
+  /** The expert its agent was created carrying (create-session BirthExpert): put on at its first mint. */
+  birthExpert: z.object({ expertId: z.string(), teamId: z.string().optional() }).optional(),
   /** Typed session messages queued through sessions.sendMessage before the process is ready. */
   messageOutbox: z.array(sessionMessageSchema).optional(),
   /** Provider-neutral spawn lifecycle. Present only while a gugu_session spawn is starting. */

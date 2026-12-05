@@ -1,11 +1,9 @@
 import { lifeHoldIsFailure, type LifeView } from '@/session/shared/core/sessions/session-life'
 import { readDeliveryEnvelope } from '@gugu/core/local/agent/deliveryEnvelope'
 import type { SessionInputAdmission } from '@gugu/core/shared/sessionInputAdmission'
-import { translateSessionMessage } from '@renderer/localization/locale-store'
 export type SessionInput = {
   id: string; accountId: string; deviceId: string | null; sessionId: string; text: string; createdAt: number
   attachments?: import('@gugu/session-core/session-record/contract').SessionpageSessionSendRequest['attachments']
-  files?: import('@gugu/session-core/session-record/contract').TurnFile[]
   annotations?: import('@gugu/session-core/session-record/contract').SessionpageSessionSendRequest['annotations']
   failure?: SessionInputFailure
   /** Only the receiving boundary can stop automatic recovery: a refused input waits for the person. */
@@ -77,11 +75,6 @@ export function sessionInputBubbles(sender: readonly SessionInput[], host: reado
   ]
 }
 
-/** A queued file sent to an old host keeps its caption and explains what was omitted. */
-export function withoutQueuedAttachments(input: SessionInput, count: number): SessionInput {
-  const { files: _files, failure: _failure, ...body } = input
-  return { ...body, text: [input.text, translateSessionMessage('composer.attachmentsNotSent', { count })].filter(Boolean).join('\n\n') }
-}
 /** How long a send-now or a phone task send waits for its host to answer; the outbox keeps its own deadline. */
 export async function withSessionInputDeadline<T>(operation: Promise<T>, timeoutMs = 30_000): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined

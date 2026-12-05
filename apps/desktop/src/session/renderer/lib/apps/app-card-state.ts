@@ -9,7 +9,7 @@ import type { AppOrigin } from '@shared/extensions/upgrade';
  * uninstalled, an old card still said «Open»).
  */
 
-export interface VersionedPackage {
+interface VersionedPackage {
   manifest: { id: string; version: string };
 }
 
@@ -22,7 +22,7 @@ export function newestPackageOf<P extends VersionedPackage>(packages: Iterable<P
   return best;
 }
 
-export type CardOffer =
+type CardOffer =
   /** Not here: install this card's version — or the newer one around (`newer`), never an older one. */
   | { action: 'install'; version: string; newer: boolean }
   /**

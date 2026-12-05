@@ -11,7 +11,7 @@ import type { AppBundle } from '../app-pages/partitions';
 import { backgrounds } from './app-background-registry';
 
 export type { BackgroundRuntime } from './app-background-registry';
-export { appBackgroundWebContentsId, postAppBackground, runningAppBackgrounds } from './app-background-registry';
+export { appBackgroundWebContentsId, runningAppBackgrounds } from './app-background-registry';
 
 /**
  * 一个扩展**一个**常驻后台实例 —— 「跨会话共享的活实例」的载体。

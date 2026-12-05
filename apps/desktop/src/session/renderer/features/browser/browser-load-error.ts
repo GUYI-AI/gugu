@@ -137,7 +137,7 @@ export function describeBrowserLoadError(
 }
 
 /** The host is raw URL data; only the "no usable URL" stand-in is localized. */
-export function hostLabel(url: string, translate: ProjectsTranslate): string {
+function hostLabel(url: string, translate: ProjectsTranslate): string {
   const trimmed = url.trim();
   if (trimmed.length === 0 || trimmed === 'about:blank') {
     return translate('browser.loadError.fallbackHost');

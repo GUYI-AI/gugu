@@ -1,14 +1,15 @@
 import { createHash } from 'node:crypto';
 import { constants, promises as fs, type Stats } from 'node:fs';
 import { createRequire } from 'node:module';
-import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { parse } from 'yaml';
 import type { ResolvedAgentHome } from '@gugu/session-core/agents/plugins';
 import { pluginRegistry } from '@gugu/session-plugins/agents';
 import {
-  AgentHomeSensitiveLinkError, checkAgentHomeImportSpace, directoryLinkType, resolveAgentHomeImportLink,
+  AgentHomeSensitiveLinkError, checkAgentHomeImportSpace, resolveAgentHomeImportLink,
   snapshotAgentHomeDirectory, streamImportFile, type AgentHomeDirectorySnapshot,
 } from '@gugu/session-core/agents/plugins/helpers';
+import { publishImportedSkill } from '../skill-library/publish';
 
 const disk: typeof fs = process.versions.electron
   ? createRequire(import.meta.url)('original-fs').promises : fs;
@@ -266,42 +267,17 @@ export async function scanCodexSkills(options: Options): Promise<CodexSkillScan>
   return (await inspect(options)).scan;
 }
 
-async function removeStaging(path: string): Promise<void> {
-  const stat = await disk.lstat(path);
-  if (stat.isDirectory()) {
-    await disk.chmod(path, 0o700);
-    for (const child of await disk.readdir(path)) {
-      const next = join(path, child);
-      if ((await disk.lstat(next)).isDirectory()) await removeStaging(next);
-    }
-  }
-  await disk.rm(path, { recursive: true, force: true });
-}
-
 async function publish(home: ResolvedAgentHome, candidate: Candidate, signal?: AbortSignal): Promise<void> {
   const { item, source } = candidate;
-  const root = dirname(item.target);
-  await disk.mkdir(root, { recursive: true, mode: 0o700 });
-  if (!(await disk.lstat(root)).isDirectory()) throw new Error('Managed skill root is not a directory');
-  // A hidden complete tree plus an exclusive visible link gives atomic publication without overwriting
-  // an existing target. Where it came from is recorded in the skill library (`recordImported`).
-  const temporary = await disk.mkdtemp(join(root, '.gugu-skill-'));
-  let published = false;
-  try {
+  await publishImportedSkill(item.target, async (temporary) => {
     // The copier writes only below a Gugu-owned private root without links: here that root is the library's folder.
-    const copied = await snapshotAgentHomeDirectory({ ...home, shadowHome: root }, source, { destination: temporary, signal });
+    const copied = await snapshotAgentHomeDirectory({ ...home, shadowHome: dirname(item.target) }, source, { destination: temporary, signal });
     const verified = await snapshotAgentHomeDirectory(home, temporary, { signal });
     const current = await snapshotAgentHomeDirectory(home, source, { signal });
     if (issueReason(copied) || issueReason(verified) || issueReason(current)
       || [copied, verified, current].some((snapshot) => fingerprint(snapshot) !== item.fingerprint)) throw stale();
     signal?.throwIfAborted();
-    // Windows: a junction (no privilege needed) and it must be absolute; elsewhere the relative link keeps the library movable.
-    const linkTarget = process.platform === 'win32' ? temporary : basename(temporary);
-    await disk.symlink(linkTarget, item.target, directoryLinkType(linkTarget));
-    published = true;
-  } finally {
-    if (!published) await removeStaging(temporary);
-  }
+  });
 }
 
 /** Caller owns RPC registration and the shared journal. Selection never accepts renderer-provided paths. */

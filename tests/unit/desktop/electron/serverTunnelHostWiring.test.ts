@@ -40,7 +40,7 @@ function setup(SERVER_MODE: boolean) {
     process: { env: { GUGU_SERVER_ACCOUNT: 'owner' }, platform: 'linux', arch: 'x64' },
   })
   const host = runInNewContext(`${outputText}\nserverTunnelHost`, {
-    SERVER_MODE, localDeviceId, deviceRuntimeHost: null, createServerTunnelHost,
+    SERVER_MODE, localDeviceId, state: { deviceRuntimeHost: null }, createServerTunnelHost,
   }) as {
     ensureServerTunnelEndpoint: () => void
     tunnelRpcHandlers: () => Record<string, Rpc>

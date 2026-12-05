@@ -507,6 +507,9 @@ export const AcpChatPanel = observer(function AcpChatPanel({
             detail: error.message,
             actions: [retry],
           };
+        case 'memory_short':
+          // Opens again by itself when the heap has room (acp-chat-store `_awaitFoldHeap`): nothing to press.
+          return { code: 'memory-short', detail: error.message };
         case 'history_unavailable':
           return {
             code: 'history-unavailable',
@@ -703,7 +706,7 @@ export const AcpChatPanel = observer(function AcpChatPanel({
       onViewAttachment: (arg: {
         attachment: { id: string; name: string; kind?: 'image' | 'file' | 'annotation'; dataUrl?: string };
         itemId: string;
-        source: 'user-message';
+        source: 'user-message' | 'tool-output';
         thumb?: HTMLElement;
       }) => {
         const path = pathAttachmentTarget(arg.attachment.id);
@@ -748,6 +751,12 @@ export const AcpChatPanel = observer(function AcpChatPanel({
           from: sessionConversationTabId(layout, sessionId),
           intent: 'beside',
         });
+      },
+      readToolImage: async (itemId: string, index: number) => {
+        if (!store) return null;
+        const result = await rpc.sessionTimeline.sessionToolImageRead({ conversationId: store.sessionId, itemId, index });
+        if (!result.ok) throw new Error(result.error.message);
+        return result.value;
       },
       onOpenOutput: ({ output }) => {
         if (!store) return;

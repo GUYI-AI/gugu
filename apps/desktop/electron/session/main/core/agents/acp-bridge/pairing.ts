@@ -99,14 +99,14 @@ export function pickRelease(bridge: CompatBridge, cliVersion: string): ReleasePi
   return chosen ? { release: chosen, reason: 'in-range' } : { release: releases[0]!, reason: 'below-lowest' };
 }
 
-/** 上一次为哪个 CLI 版本联网查过表(没查到更新也记,免得每开一次会话就查一次)。 */
+/** 上一次为哪个 CLI 版本联网查到了表(表里没有更新也记,免得每开一次会话就查一次;没查到不记)。 */
 export type CompatCheck = { cli: string; at: number };
 
 const COMPAT_RECHECK_MS = 6 * 60 * 60 * 1000;
 
 /**
  * 要不要联网取最新的表 —— 只在「用户的 CLI 比手上这张表知道的都新」时才要(#6394 的约定:
- * 当前桥接还管得了当前 CLI 就不探测)。同一个 CLI 版本查过一次,6 小时内不再查。
+ * 当前桥接还管得了当前 CLI 就不探测)。同一个 CLI 版本查到过一次,6 小时内不再查。
  */
 export function shouldRefreshCompat(input: {
   bridge: CompatBridge;

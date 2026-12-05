@@ -11,7 +11,7 @@ import {
 import { openInAppIdSchema } from '@shared/openInApps';
 import { SESSION_TITLE_INSTRUCTIONS_MAX } from '@shared/core/sessions/session-title-namer';
 import { COMMANDS } from '@shared/commands';
-import type { DevicePreferences } from '../../../../shared/device-preferences';
+import { VOICE_INPUT_LANGUAGES, type DevicePreferences } from '../../../../shared/device-preferences';
 import { isGuguPermissionMode, type GuguPermissionMode } from '@gugu/session-core/acp/client';
 
 const projectSettingsSchema = z.object({
@@ -66,6 +66,7 @@ const terminalSettingsSchema = z.object({
 const devicePreferencesSchema = z.object({
   theme: z.enum(['light', 'dark', 'system']),
   locale: z.enum(['system', 'zh-CN', 'en-US']),
+  voiceInputLanguage: z.enum(VOICE_INPUT_LANGUAGES).default('follow'),
   sidebarTint: z.boolean(),
   trayBadge: z.boolean(),
   chatMessages: z.boolean(),
@@ -228,8 +229,8 @@ const dataImportSettingsSchema = z.object({
 const tokenCount = z.number().int().positive().max(Number.MAX_SAFE_INTEGER);
 const contextThresholdsSchema = z.record(z.string().max(500), z.object({
   tokens: tokenCount,
-  maximum: tokenCount,
-}).refine(({ tokens, maximum }) => tokens < maximum));
+  maximum: tokenCount.optional(),
+}).refine(({ tokens, maximum }) => maximum === undefined || tokens < maximum));
 
 export function createAppSettingsSchemas(isValidProviderId: (value: unknown) => value is AgentProviderId) {
   /**
@@ -297,7 +298,6 @@ export function createAppSettingsSchemas(isValidProviderId: (value: unknown) => 
 
 export type AppSettings = z.infer<ReturnType<typeof createAppSettingsSchemas>['appSettingsSchema']>;
 export type AppSettingsKey = keyof AppSettings;
-export type ProjectSettings = AppSettings['project'];
 export type SessionSettings = AppSettings['sessions'];
 export type NewSessionMemory = AppSettings['newSessionMemory'];
 export type ChangesViewMode = AppSettings['changesViewMode'];

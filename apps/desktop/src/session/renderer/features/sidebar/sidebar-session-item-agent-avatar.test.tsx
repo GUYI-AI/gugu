@@ -12,6 +12,13 @@ import { presentAgentStatus, type AgentStatusPresentation } from '@gugu/core/sha
 const state = vi.hoisted(() => ({
   agentUserId: 'agent-1' as string | null,
   presentation: null as AgentStatusPresentation | null,
+  view: 'chat',
+  cursorFromPointer: vi.fn(),
+  navigate: vi.fn(),
+  openWhenReady: vi.fn(),
+  showBeside: vi.fn(),
+  showInWindow: vi.fn(),
+  raiseWindow: vi.fn(),
 }));
 vi.mock('@renderer/features/sessions/stores/session-agent-bindings', () => ({
   sessionAgentBindings: { bindingFor: () => (state.agentUserId ? { agentUserId: state.agentUserId } : undefined) },
@@ -34,7 +41,7 @@ vi.mock('./sidebar-identity-card', async () => ({
 }));
 vi.mock('./sidebar-store', () => ({ mountedSessionPresentation: () => null }));
 vi.mock('./session-drop-target', () => ({ sessionDropTarget: () => ({}), nestVerdict: () => true }));
-vi.mock('./session-keyboard-nav', () => ({ sessionKeyboardNav: { cursor: null, pendingArchiveSessionId: null, syncCursorFromPointer: () => {} } }));
+vi.mock('./session-keyboard-nav', () => ({ sessionKeyboardNav: { cursor: null, pendingArchiveSessionId: null, syncCursorFromPointer: state.cursorFromPointer } }));
 vi.mock('./with-mounted-session', () => ({ withMountedSession: () => {} }));
 vi.mock('@renderer/features/sessions/stores/session-registry', () => ({
   sessionRegistry: {
@@ -53,13 +60,11 @@ vi.mock('@renderer/features/sessions/stores/session-registry', () => ({
 }));
 vi.mock('@renderer/features/sessions/stores/session-selectors', () => ({ getSessionView: () => undefined }));
 vi.mock('@renderer/lib/stores/app-state', () => ({
-  appState: { navigation: { currentViewId: 'chat', viewParamsStore: {} } },
+  appState: { navigation: { get currentViewId() { return state.view; }, viewParamsStore: {}, navigate: state.navigate } },
   sidebarStore: {
     remoteSession: () => undefined,
-    rowOfSession: () => 'project-row',
     agentNameOnHoverEnabled: false,
     launchedByAssistant: () => false,
-    nestedProjectLabel: () => null,
     parentOf: () => null,
     isWithin: () => false,
   },
@@ -80,11 +85,13 @@ vi.mock('@renderer/features/apps/installed-apps', () => ({ LOCAL_HOST: 'local', 
 vi.mock('@renderer/features/sessions/archive-session-flow', () => ({ requestArchiveSession: () => {} }));
 vi.mock('@renderer/features/sessions/set-session-parent-flow', () => ({ moveSessionUnder: () => {} }));
 vi.mock('@renderer/features/sessions/fork-session', () => ({ startSessionFork: () => {} }));
-vi.mock('@renderer/features/sessions/open-session-in-session', () => ({ openSessionInSessionWhenReady: () => {} }));
+vi.mock('@renderer/features/sessions/open-session-in-session', () => ({ openSessionInSessionWhenReady: state.openWhenReady }));
 vi.mock('@renderer/app/screen-layout-actions', () => ({
   closeScreenBlock: () => {},
-  isScreenView: () => false,
-  showSessionBeside: () => {},
+  isScreenView: (view: string) => view === 'screen',
+  showSessionBeside: state.showBeside,
+  showInWindow: state.showInWindow,
+  raiseWindowOf: state.raiseWindow,
 }));
 vi.mock('@renderer/lib/commands/registry', () => ({ commandRegistry: { dispatch: () => {} } }));
 vi.mock('@/platform', () => ({ platform: { writeClipboardText: () => Promise.resolve() } }));
@@ -92,12 +99,13 @@ vi.mock('@renderer/localization/use-session-messages', () => ({
   useSessionMessages: () => ({ translate: (key: string) => key }),
 }));
 
-const { SidebarSessionItem } = await import('./sidebar-session-item');
+const { SidebarSessionItem, openSidebarSession } = await import('./sidebar-session-item');
 
 let host: HTMLDivElement;
 let root: Root;
 beforeEach(() => {
-  Object.assign(state, { agentUserId: 'agent-1', presentation: null });
+  vi.clearAllMocks();
+  Object.assign(state, { agentUserId: 'agent-1', presentation: null, view: 'chat' });
   host = document.createElement('div');
   document.body.append(host);
   root = createRoot(host);
@@ -142,4 +150,34 @@ it('a row that does not ask for it keeps the harness logo', async () => {
   await render(false);
   expect(avatar()).toBeNull();
   expect(harnessIcon()).not.toBeNull();
+});
+
+it('moves the keyboard cursor to the clicked conversation and opens it in its owning task', () => {
+  const target = { projectId: 'project-1', sessionId: 'conv-1' };
+  openSidebarSession(target.projectId, target.sessionId, true);
+  expect(state.cursorFromPointer).toHaveBeenCalledExactlyOnceWith({ kind: 'conversation', ...target });
+  expect(state.navigate).toHaveBeenCalledExactlyOnceWith('session', target);
+  expect(state.openWhenReady).toHaveBeenCalledExactlyOnceWith(target);
+  expect(state.showBeside).not.toHaveBeenCalled();
+});
+
+it('opens alongside the current screen only after the selected conversation becomes ready', () => {
+  state.view = 'screen';
+  const target = { projectId: 'project-2', sessionId: 'conv-2' };
+  openSidebarSession(target.projectId, target.sessionId, true);
+  expect(state.cursorFromPointer).toHaveBeenCalledExactlyOnceWith({ kind: 'conversation', ...target });
+  expect(state.navigate).not.toHaveBeenCalled();
+  expect(state.openWhenReady).toHaveBeenCalledExactlyOnceWith({ ...target, onReady: expect.any(Function) });
+  expect(state.showBeside).not.toHaveBeenCalled();
+  state.openWhenReady.mock.calls[0]![0].onReady();
+  expect(state.showBeside).toHaveBeenCalledExactlyOnceWith(target);
+});
+
+it('opens from a standalone column only in that window after preparation', () => {
+  const target = { projectId: 'project-2', sessionId: 'conv-2' };
+  openSidebarSession(target.projectId, target.sessionId, false, 'w1');
+  expect(state.navigate).not.toHaveBeenCalled();
+  expect(state.cursorFromPointer).not.toHaveBeenCalled();
+  state.openWhenReady.mock.calls[0]![0].onReady();
+  expect(state.showInWindow).toHaveBeenCalledExactlyOnceWith('w1', { kind: 'session', ...target });
 });

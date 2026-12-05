@@ -31,12 +31,6 @@ import { setSessionIdentityHost } from '../session/main/core/sessions/session-id
 import { setCustomModelEffortResolver, setPlatformModelCatalogResolver, setPlatformModelGate } from '../session/main/core/agents/platform-model-catalog-hook'
 import { listCustomModelEffortFacts } from '../model-access'
 import {
-  notifyProjectGroupBindingChanged,
-  setProjectGroupHost,
-} from '../session/main/core/projects/project-group-host'
-import { createSessionpageProjectGroupHost } from './sessionpage-project-group-binding'
-import { onProjectGroupMappingChanged } from './sessionpage-project-groups'
-import {
   setEmdashPlatformCheckpoint,
   setEmdashPlatformInjector,
   setEmdashPlatformRelease,
@@ -53,7 +47,7 @@ import {
 import { SESSIONPAGE_PLATFORM_CATALOG_CHANNEL, sessionpagePlatformGate } from './sessionpage-platform-catalog'
 import { SESSIONPAGE_PLATFORM_RETRY_CHANNEL } from '../../src/session/shared/core/agents/platform-model'
 import { clearPlatformIssueBackoff } from './sessionpage-platform-model'
-import { adoptLegacySessionNames, emdashSessionProvisionInput, emdashProjectName, emdashSessionpageSessionFacts, emdashBirthGroup, setSessionNamer, setSessionNameOwner } from '../session/main/embedded-boot'
+import { adoptLegacySessionNames, backfillProjectBirthChats, emdashPrivateFolder, emdashSessionProvisionInput, emdashSessionpageSessionFacts, emdashBirthGroup, emdashBirthExpert, setSessionNamer, setSessionNameOwner } from '../session/main/embedded-boot'
 import type { HostIpc } from '../session/main/lib/host-ipc'
 import { log } from '../session/main/lib/logger'
 import { createLogger } from '../lib/logger'
@@ -107,8 +101,9 @@ export function wireHeadlessSessionpageIdentity(hostIpc: HostIpc): { dispose(): 
       capabilities: () => (capabilities ??= detectDeviceCapabilities()),
       warn: (message) => log.warn(`[session-host] session-page ${message}`),
     }),
-    resolveProjectName: (projectId) => emdashProjectName(projectId),
     birthGroupOf: (sessionId) => emdashBirthGroup(sessionId),
+    birthExpertOf: (sessionId) => emdashBirthExpert(sessionId),
+    privateFolderOf: (sessionId) => emdashPrivateFolder(sessionId),
     sessionFacts: (target, options) => emdashSessionProvisionInput(target, options),
     listSessionFacts: () => emdashSessionpageSessionFacts(),
   })
@@ -172,9 +167,6 @@ export function wireHeadlessSessionpageIdentity(hostIpc: HostIpc): { dispose(): 
   const broadcast = <T>(definition: EventDefinition<T>, data: T): void => {
     hostIpc.broadcast(definition.name, data)
   }
-  // #7341 第二步 项目跨设备:`projects.*` 的项目群四件事与桌面主进程同一份实现,只喂它这个宿主的登录态。
-  setProjectGroupHost(createSessionpageProjectGroupHost({ getAuth: auth.get }))
-  const unsubscribeGroupMapping = onProjectGroupMappingChanged(({ projectId }) => notifyProjectGroupBindingChanged(projectId))
   const unsubscribeProvisioned = onSessionpageAgentProvisioned((event) => {
     // 浏览器那头按事件定义认领(键叫 conversationId),❌ 原样转主进程这份事件(它叫 sessionId)。
     broadcast(sessionpageAgentProvisionedEvent, {
@@ -197,6 +189,8 @@ export function wireHeadlessSessionpageIdentity(hostIpc: HostIpc): { dispose(): 
       if (next) await identity.adoptCloudNames()
       // Once, after the cloud names: a legacy task's old title names its default-named identity (0043).
       if (next) await adoptLegacySessionNames()
+      // Tasks created before birth chats were recorded get their project's group (project-birth-backfill).
+      if (next) await backfillProjectBirthChats(next).catch((error: unknown) => log.error('[session-host] project birth chat backfill failed', { error: String(error) }))
       log.info('[session-host] identity auth ' + (next ? `set for ${next.userId}` : 'cleared'))
     },
     agentCard: (sessionId) => identity.agentCard(sessionId),
@@ -222,8 +216,6 @@ export function wireHeadlessSessionpageIdentity(hostIpc: HostIpc): { dispose(): 
       setSessionNamer(null)
       unsubscribeProvisioned()
       unsubscribeBirthGroupJoin()
-      unsubscribeGroupMapping()
-      setProjectGroupHost(null)
       setSessionIdentityHost(null)
       setEmdashMcpInjector(null)
       setEmdashIdentityProvisioner(null)

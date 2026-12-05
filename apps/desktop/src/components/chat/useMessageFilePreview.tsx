@@ -13,6 +13,8 @@ import { MessageFilePreview, type PreviewFile } from './MessageFilePreview'
 import { isRenderableImage } from '@gugu/core/shared/imageMime.mjs'
 import { TrackCut } from '@renderer/features/tabs/pane-track-cut'
 import { openAttachmentImage } from '../../lib/attachmentBytes'
+import { sendingFileItem } from '../../lib/messages/sendingFileItem'
+import { askedSince, asksSoFar } from '../../session/renderer/features/chats/chat-tabs/chat-layouts'
 
 export type { PreviewFile } from './MessageFilePreview'
 
@@ -42,9 +44,17 @@ export function useMessageFilePreview({ mobile, visible, closeRightSurfaces, toa
       openAttachmentImage(file.source, file.fileName, message ? { chatId: message.chat_id, messageId: message.id } : undefined)
       return
     }
-    // App-capable hosts use App-first; iOS keeps the built-in preview without a native App host.
-    if (!readOnly && !hosted && file.source.kind === 'item' && (platform.kind === 'electron' || platform.capabilities.mobileApps)) {
-      void openLinkTarget({ kind: 'file', itemId: file.source.itemId }, { message, restore, fileName: file.fileName }).catch((error) => {
+    // App-capable hosts use App-first; iOS keeps the built-in preview without a native App host. A chat file is opened
+    // by its folder item, one way whenever it is clicked: a file this device is still sending waits for the item its send
+    // commits (❌ the preview until then, the App after) — unless this chat was asked for something else meanwhile.
+    const sending = file.source.kind !== 'item' && message?.local_send_state === 'sending' ? message : null
+    if (!readOnly && !hosted && (file.source.kind === 'item' || sending) && (platform.kind === 'electron' || platform.capabilities.mobileApps)) {
+      const mark = asksSoFar()
+      const item = file.source.kind === 'item' ? Promise.resolve(file.source.itemId) : sendingFileItem(sending!.id)
+      void item.then((itemId) => {
+        if (sending && askedSince(sending.chat_id, mark)) return
+        return openLinkTarget({ kind: 'file', itemId }, { message, restore, fileName: file.fileName })
+      }).catch((error) => {
         if (error instanceof OpenSuperseded) return
         fileOpenLog.error({ error }, 'opening the group file failed')
         toast(downloadFailed, 'error', messageForUser(error))

@@ -55,7 +55,7 @@ const geminiMcp = geminiMcpAdapter();
  *    量出来**不一样**的地方（`auto_edit` 下划线 vs qwen 的 `auto-edit` 连字符、
  *    没有 `--continue`、MCP 的信任门与 node-26 断连）都记在各自的格上。
  */
-export const plugin = definePlugin(
+const plugin = definePlugin(
   {
     id: 'gemini',
     name: 'Gemini CLI',
