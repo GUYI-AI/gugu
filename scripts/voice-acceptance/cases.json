@@ -3,7 +3,7 @@
   "cases": [
     { "name": "cough", "file": "cough.wav", "language": "follow", "locale": "zh-CN" },
     { "name": "silence", "file": "silence.wav", "language": "follow", "locale": "zh-CN", "empty": true },
-    { "name": "noise", "file": "noise.wav", "language": "follow", "locale": "zh-CN" },
+    { "name": "noise", "file": "noise.wav", "language": "follow", "locale": "zh-CN", "empty": true },
     { "name": "short-word", "file": "short-word.wav", "language": "follow", "locale": "zh-CN", "include": ["好"] },
     { "name": "sentence", "file": "sentence.wav", "language": "follow", "locale": "zh-CN", "include": ["下周的发布计划", "讨论"] },
     { "name": "mixed", "file": "mixed.wav", "language": "follow", "locale": "zh-CN", "include": ["release notes", "review", "发给我"] },

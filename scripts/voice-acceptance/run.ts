@@ -91,7 +91,7 @@ async function transcribe(item: Case) {
 
 function judge(item: Case, draft: string, prompts: string[]) {
   const problems: string[] = []
-  for (const text of [...forbidden, ...prompts]) if (draft.includes(text)) problems.push(`contains 「${text}」`)
+  for (const text of new Set([...forbidden, ...prompts])) if (draft.includes(text)) problems.push(`contains 「${text}」`)
   if (item.empty && draft.trim()) problems.push('expected no text')
   if (item.noHan && /\p{Script=Han}/u.test(draft)) problems.push('contains Chinese characters')
   for (const text of item.include ?? []) if (!draft.toLowerCase().includes(text.toLowerCase())) problems.push(`missing 「${text}」`)

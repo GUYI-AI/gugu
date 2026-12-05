@@ -38,7 +38,7 @@ service can return the prompt itself for audio without speech.
 |---|---|---|---|
 | cough | two coughs | default, Chinese UI | no forbidden text |
 | silence | 3 s of digital silence | default | no text at all |
-| noise | 3 s of pink noise, RMS 0.02 (above the client's speech threshold, so it is sent) | default | no forbidden text |
+| noise | 3 s of pink noise, RMS 0.02 (above the client's speech threshold, so it is sent) | default | no text at all |
 | short-word | 「好的。」 | default | contains 好 |
 | sentence | 「今天下午我们开会，讨论一下下周的发布计划。」 | default, Chinese UI | Simplified keywords |
 | mixed | 「明天把 release notes 发给我，我再 review 一下。」 | default | both English terms and the Chinese part |
