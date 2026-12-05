@@ -31,9 +31,6 @@ export function parseSessionTitleModelOptions(raw: unknown): SessionTitleModelOp
   });
 }
 
-/** 从开始起名(签票 + 模型)到落名的预算。过了就放弃,名字留在序号名 / harness 起的名上。 */
-export const SESSION_TITLE_TIMEOUT_MS = 5_000;
-
 /** 完整的短首轮直接作为自动名,不为它花一次模型调用。 */
 const SHORT_FIRST_UTTERANCE = 16;
 

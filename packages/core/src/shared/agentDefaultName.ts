@@ -40,7 +40,18 @@ export function parseCreatedAt(value: string | undefined): number | null {
   return Number.isFinite(at) ? at : null
 }
 
-const AGENT_NAMING_WINDOW_MS = 60_000
+/** 从开始起名(签票 + 模型)到落名的预算。过了就放弃,名字留在序号名 / harness 起的名上(apps/desktop/electron/session-title-namer.ts)。 */
+export const SESSION_TITLE_TIMEOUT_MS = 5_000
+
+/** 从建出会话 / 身份到起名开始(身份供给、云端落地)留的余量。 */
+const NAMING_START_MARGIN_MS = 5_000
+
+/**
+ * 「正在生成名称…」最多显示这么久:起名器能用的全部时间。到点名字还是序号名 = 起名没成(没开、被拒、超时),
+ * 显示退回序号名。只从起名器的预算推出来,❌ 另写一个更长的数:60 s 的旧窗口让一次已经被拒的起名在每台设备上
+ * 都空挂一分钟。
+ */
+const AGENT_NAMING_WINDOW_MS = NAMING_START_MARGIN_MS + SESSION_TITLE_TIMEOUT_MS
 
 /** A display-only deadline, measured from the identity (or session) creation time. */
 export function agentNamingUntil(name: string, agentType: string | null | undefined, createdAt: string | number | undefined, now: number): number | null {
