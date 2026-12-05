@@ -103,8 +103,9 @@ describe('gugu in a program', () => {
 
   it('lists agents over its channel, as a page asks', async () => {
     const { gugu, sent, deliver, nextCall } = await program();
+    const before = sent.length;
     const listing = (gugu.listAgents as (o: { report: boolean }) => Promise<unknown>)({ report: true });
-    const call = await nextCall(sent.length);
+    const call = await nextCall(before);
     expect(call).toMatchObject({ m: APP_FRAME_MARKER, method: 'listAgents', args: { report: true } });
     deliver({ m: APP_FRAME_MARKER, t: 'result', id: call.id, ok: true, value: { agents: [], unreached: [], devices: [], checkedAt: 'now' } });
     await expect(listing).resolves.toMatchObject({ agents: [] });
