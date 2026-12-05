@@ -618,6 +618,34 @@ describe('文件夹规则', () => {
     try { expect(said()).toEqual(['文件夹规则已保存']) } finally { css.remove() }
   })
 
+  // What just happened is said in a card over the bottom of the page: closed by the person, and gone by itself after a
+  // while when it is not a failure. A failure stays until it is closed or the next thing is done.
+  test('what just happened is a notice a person closes; one that is not a failure leaves by itself, a failure stays', async () => {
+    const later = vi.spyOn(window, 'setTimeout')
+    const leaves = () => later.mock.calls.filter(([, ms]) => ms === 5000)
+    await openRules()
+    $('rules-save').click()
+    await until('saved and said', () => !$('list-banner').hidden)
+    expect([$('list-banner').dataset.kind, $('list-banner').dataset.tone, $('list-banner').textContent]).toEqual(['notice', 'info', '文件夹规则已保存'])
+    expect(leaves()).toHaveLength(1)
+    ;(leaves()[0]![0] as () => void)()
+    expect($('list-banner').hidden).toBe(true)
+
+    later.mockClear()
+    gugu.files.move.mockRejectedValueOnce(coded('unavailable', 'offline'))
+    more('notes')!.click()
+    await menu.pick('更多', '移动到…')
+    await settle()
+    ;[...$('move-targets').querySelectorAll<HTMLButtonElement>('.move-target')].find((t) => t.textContent === '合同')!.click()
+    await until('the failure said', () => !$('list-banner').hidden)
+    expect([$('list-banner').dataset.kind, $('list-banner').dataset.tone, leaves()]).toEqual(['notice', 'error', []])
+    const close = $('list-banner').querySelector<HTMLButtonElement>('.banner-close')!
+    expect(close.getAttribute('aria-label')).toBe('关闭')
+    close.click()
+    expect($('list-banner').hidden).toBe(true)
+    later.mockRestore()
+  })
+
   test('a member who may not change them reads only: no save, the one button closes, and who can is said', async () => {
     gugu.files.rules.mockResolvedValueOnce({ chat: 'chat-1', rules: RULES, revision: 4, updatedAt: ago(30), canEdit: false })
     await openRules()
