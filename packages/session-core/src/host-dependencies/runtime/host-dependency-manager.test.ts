@@ -335,6 +335,12 @@ describe('an Electron desktop app of the same name on PATH is not the CLI', () =
     expect(state).toMatchObject({ path: expected, status: expected ? 'available' : 'missing' });
     expect(manager.getHostDependency('opencode')?.installations.map((installation) => installation.realpath))
       .toEqual(expected ? [expected] : []);
+    // ❌ `resources\app.asar` as the marker. This suite runs in plain Node, where an .asar is a file like any other, so an
+    // app.asar check passes here; the product runs discovery inside Electron, whose fs reads an .asar as a directory:
+    // `fs.statSync('…\ai.opencode.desktop\resources\app.asar')` under gugu's own Electron 45.3.4 (ELECTRON_RUN_AS_NODE)
+    // printed `isFile=false isDir=true`, and the packaged app kept running the desktop app. Only a plain file works.
+    expect(vi.mocked(ctx.findWindowsCommandPaths!).mock.calls.map(([command]) => command).filter((command) => /\.asar$/i.test(command)))
+      .toEqual([]);
   });
 });
 
