@@ -9,8 +9,6 @@ import { onMachineEvent, rpcOn } from '@renderer/lib/ipc';
 import { machineLinkState, onMachineReconnected, subscribeMachineLink } from '@renderer/lib/machine-clients';
 import { value, type TimelineFeed } from './acp-timeline-feed';
 
-const OLDER_PAGE = 100;
-
 /** The stream's failure with its code: an unreachable machine stays a lost line the page reopens on (acp-load-error). */
 function streamError(stream: SessionStreamState): Error {
   return Object.assign(new Error(stream.error ?? 'timeline unavailable'), stream.errorCode ? { code: stream.errorCode } : {});
@@ -20,6 +18,8 @@ function streamError(stream: SessionStreamState): Error {
 function machineTimeline(machine: string): TimelineStreamClient {
   const host = rpcOn(machine).sessionTimeline;
   return {
+    pages: { older: 100, lean: FOLDED },
+    keeps: true,
     fetchSnapshot: (_device, conversationId, limit, lean) => value(host.sessionSnapshot({ conversationId, limit, trim: true, lean })),
     fetchOlder: (_device, conversationId, beforeTurnId, limit, lean) => value(host.sessionOlder({ conversationId, beforeTurnId, limit, trim: true, lean })),
     fetchAfter: (_device, conversationId, cursor, lean) => value(host.sessionAfter({ conversationId, cursor, trim: true, terminalPatch: true, lean })),
@@ -97,7 +97,7 @@ export class RemoteTimelineFeed implements TimelineFeed {
   /** Follows the session's stream; settles once it holds a timeline (at once when the page before held one). */
   open(): Promise<void> {
     this.close();
-    const reader = followSessionStream({ client: this.client, ...this.key, enabled: true, lean: FOLDED }, this.failed);
+    const reader = followSessionStream({ client: this.client, ...this.key, enabled: true }, this.failed);
     this.reader = reader;
     return new Promise((resolve, reject) => {
       let settled = false;
@@ -129,7 +129,7 @@ export class RemoteTimelineFeed implements TimelineFeed {
   /** The page before the oldest turn held, oldest first; empty at the top. */
   async older(): Promise<TranscriptTurn[]> {
     const reader = this.reader;
-    const added = await reader?.older(OLDER_PAGE) ?? [];
+    const added = await reader?.older() ?? [];
     return this.reader === reader ? added : [];
   }
 

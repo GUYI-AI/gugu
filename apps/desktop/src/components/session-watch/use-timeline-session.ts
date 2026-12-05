@@ -10,15 +10,19 @@ import type {
   TimelineSnapshot,
 } from '@gugu/session-core/session-record/contract'
 import type { AgentWatchTimeline } from './agent-watch-store'
-import { FOLDED } from './folded-pages'
+import type { TimelinePages } from './folded-pages'
 import { settlePendingSends, userMessageIds, type PendingSend } from './pending-sends'
 import { followSessionStream, newLocalId, rpcErrorCode, sessionStreamSynced } from './session-stream'
-import { initialSessionStream, sessionStreamKey, sessionStreams, writeCachedTimeline, type AgentWatchPhase, type TimelineLink } from './timeline-cache'
+import { initialSessionStream, sessionStreamKey, sessionStreams, type AgentWatchPhase, type TimelineLink } from './timeline-cache'
 import { useSelect } from '@/lib/selectStore'
 
 /** 读写**另一台机器**上一条会话所需的那几问(手机用 sessionpage-rpc.ts 那一组;单测换成假的)。 */
 export type SessionpageTimelineClient = {
-  /** `lean`: how much of each page to ask for (`folded-pages`); a whole page when absent. */
+  /** How this line's pages come (`TimelinePages`): what the session's stream asks for. */
+  readonly pages: TimelinePages
+  /** A copy of what was read stays for the next visit (in memory and the local store): the first frame without a read. */
+  readonly keeps: boolean
+  /** `lean`: the form of the page (`folded-pages`); a whole page when absent. */
   fetchSnapshot(deviceId: string, sessionId: string, limit?: number, lean?: LeanPage): Promise<TimelineSnapshot>
   /** `lean` on after / subscribe: the form of the snapshot a reset answer carries (`folded-pages`). */
   fetchAfter(deviceId: string, sessionId: string, cursor: RecordCursor, lean?: LeanPage): Promise<TimelineAfterResult>
@@ -100,10 +104,7 @@ export function useTimelineSession(
    * `id` 是建会话请求里给它铸的那个(宿主以它收下首句):乐观那一行、待发行、原生消息是同一个身份(#2296)。
    */
   firstPrompt?: FirstPrompt,
-  /** A conversation view reading another machine: ask for pages folded and read a held turn whole on `fillHeld` (`folded-pages`). */
-  folded = false,
 ): AgentWatchSession {
-  const lean = folded ? FOLDED : undefined
   /*
    * 会话流 store / 内存里有上次看到的那一份就拿它当**初值**:第一帧就是完整的时间线。❌ 先画一帧空线程、再在 follow 里换上 ——
    * 那一帧(真机几百 ms)里写的是「Nothing in this task yet」,随后整段历史从透明淡入、再跳到底:
@@ -133,13 +134,13 @@ export function useTimelineSession(
 
   useEffect(() => {
     if (!deviceId || !sessionId) return
-    const reader = followSessionStream({ client, deviceId, sessionId, enabled, lean }, (err) => setActionError(describe(err)))
+    const reader = followSessionStream({ client, deviceId, sessionId, enabled }, (err) => setActionError(describe(err)))
     stream.current = reader
     return () => {
       if (stream.current === reader) stream.current = null
       reader.detach()
     }
-  }, [client, deviceId, sessionId, enabled, lean])
+  }, [client, deviceId, sessionId, enabled])
 
   /*
    * 边看边存。**防抖**:一条流式消息每秒推好几次,每次都整份序列化 + 写库
@@ -147,13 +148,10 @@ export function useTimelineSession(
    * 流结束时的最后一次存由会话流自己做(`session-stream` 的 keep,不依赖这个定时器还没烧完)。
    */
   useEffect(() => {
-    if (!deviceId || !sessionId) return
     if (!timeline.cursor || timeline.turns.length === 0) return
-    const timer = setTimeout(() => {
-      writeCachedTimeline({ deviceId, sessionId }, timeline)
-    }, 1_500)
+    const timer = setTimeout(() => stream.current?.keep(), 1_500)
     return () => clearTimeout(timer)
-  }, [client, deviceId, sessionId, timeline])
+  }, [timeline])
 
   /** 懒加载更早的轮。翻不动了由宿主报 hasOlder=false，界面据此收起入口。 */
   const loadOlder = useCallback(async () => {

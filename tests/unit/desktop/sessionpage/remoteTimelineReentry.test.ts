@@ -55,6 +55,8 @@ async function setup(name: string) {
     deliver: true, acknowledge: true, rejectSnapshot: false,
   }
   const client = {
+    pages: { lean: 'folded' },
+    keeps: true,
     reconcileOnSubscribe: true,
     fetchSnapshot: vi.fn(async () => {
       await wire.snapshotGate
@@ -82,7 +84,7 @@ async function setup(name: string) {
   } satisfies TimelineStreamClient
   const stream = () => sessionStreams.get()[sessionStreamKey({ deviceId, sessionId })]!
   const open = () => {
-    const reader = followSessionStream({ client, deviceId, sessionId, enabled: true, lean: 'folded' }, () => undefined)
+    const reader = followSessionStream({ client, deviceId, sessionId, enabled: true }, () => undefined)
     let attached = true
     const leave = () => { if (attached) { attached = false; reader.detach() } }
     disposers.push(leave)

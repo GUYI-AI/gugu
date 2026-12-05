@@ -31,6 +31,8 @@ const { sessionStreams, sessionStreamKey } = await import('@/components/session-
 
 /** The timeline page's own client (the phone / peek one). */
 const pageClient = {
+  pages: { lean: 'folded' as const },
+  keeps: true,
   fetchSnapshot: async () => snapshot(),
   fetchOlder: async () => { throw new Error('not asked here') },
   fetchAfter: async () => { host.afters += 1; throw new Error('not asked here') },
@@ -41,7 +43,7 @@ const pageClient = {
 }
 
 async function timelinePage(sessionId: string) {
-  const page = followSessionStream({ client: pageClient, deviceId: 'dev', sessionId, enabled: true, lean: 'folded' }, () => undefined)
+  const page = followSessionStream({ client: pageClient, deviceId: 'dev', sessionId, enabled: true }, () => undefined)
   await vi.waitFor(() => expect(sessionStreams.get()[sessionStreamKey({ deviceId: 'dev', sessionId })]?.phase).toBe('ready'))
   return page
 }

@@ -1,9 +1,10 @@
 import type { TranscriptTurn } from '@gugu/session-core/acp/client'
-import type { LeanPage, Settlement } from '@gugu/session-core/session-record/contract'
+import type { Settlement } from '@gugu/session-core/session-record/contract'
 import { rendererLogger } from '@/lib/log'
 import { messageForUser } from '@/lib/userFacingError'
 import { createHeldTurnReader } from './folded-pages'
-import { forgetSessionStream, hydrateCachedTimeline, initialSessionStream, sessionStreamKey, sessionStreams, updateSessionStream, writeCachedTimeline } from './timeline-cache'
+import type { AgentWatchTimeline } from './agent-watch-store'
+import { forgetSessionStream, hydrateCachedTimeline, initialSessionStream, sessionStreamKey, sessionStreams, updateSessionStream, writeCachedTimeline, type SessionStreamState } from './timeline-cache'
 import { initialFollow, step, type Effect, type Failure, type Follow, type FollowEvent } from './timeline-follow'
 import { recoverTimelineRead } from './timeline-read-recovery'
 import type { SessionpageTimelineClient } from './use-timeline-session'
@@ -17,11 +18,23 @@ import type { SessionpageTimelineClient } from './use-timeline-session'
  * turns a client's answers and pushes into events, carries out the effects, and writes the state to `sessionStreams`.
  */
 
-/** What following a session's stream asks of its machine: pages, the subscription and its pushes, the link. */
-export type TimelineStreamClient = Pick<SessionpageTimelineClient, 'fetchSnapshot' | 'fetchAfter' | 'fetchOlder' | 'subscribeSession' | 'unsubscribeSession'
-  | 'subscribeSessionEvents' | 'subscribeSessionErrors' | 'onLinkChange' | 'reconcileOnSubscribe'>
-/** `lean`: the first page following a session sets it for the stream; folded pages keep what reply progress and question cards read. */
-export type FollowParams = { client: TimelineStreamClient; deviceId: string; sessionId: string; enabled: boolean; lean?: LeanPage }
+/**
+ * What following a session's stream asks of its machine: pages and how they come, the subscription and its pushes, the
+ * link, and whether a copy is kept. A session on this computer and one on another machine differ in this client only.
+ */
+export type TimelineStreamClient = Pick<SessionpageTimelineClient, 'pages' | 'keeps' | 'fetchSnapshot' | 'fetchAfter' | 'fetchOlder' | 'subscribeSession'
+  | 'unsubscribeSession' | 'subscribeSessionEvents' | 'subscribeSessionErrors' | 'onLinkChange' | 'reconcileOnSubscribe'>
+export type FollowParams = { client: TimelineStreamClient; deviceId: string; sessionId: string; enabled: boolean }
+
+/** Where a stream's copy stays between visits: the local store for a line that keeps one, nowhere for one that does not. */
+type Copies = {
+  first: (key: StreamKey) => SessionStreamState
+  stored: (key: StreamKey) => Promise<AgentWatchTimeline | null>
+  keep: (key: StreamKey, timeline: AgentWatchTimeline) => void
+}
+type StreamKey = { deviceId: string; sessionId: string }
+const kept: Copies = { first: initialSessionStream, stored: hydrateCachedTimeline, keep: writeCachedTimeline }
+const unkept: Copies = { first: () => initialSessionStream(null), stored: async () => null, keep: () => undefined }
 
 const timelineLog = rendererLogger('agent-watch/timeline')
 
@@ -44,12 +57,13 @@ const failureOf = (err: unknown): Failure => ({ message: messageForUser(err), co
 type SessionFollow = {
   params: FollowParams
   followers: number
+  copies: Copies
   /** Hear a held turn's whole read fail: every page showing the stream. */
   readFailed: Set<(error: unknown) => void>
   state: () => Follow
   dispatch: (event: FollowEvent) => void
   catchUp: () => Promise<void>
-  older: (limit?: number) => Promise<TranscriptTurn[]>
+  older: () => Promise<TranscriptTurn[]>
   fillHeld: (itemId: string) => void
   dispose: () => void
 }
@@ -60,7 +74,8 @@ function createFollow(first: FollowParams): SessionFollow {
   const { deviceId, sessionId } = first
   const key = { deviceId, sessionId }
   const id = sessionStreamKey(key)
-  let state = initialFollow(newLocalId(), sessionStreams.get()[id] ?? initialSessionStream(key), { reconcileOnSubscribe: first.client.reconcileOnSubscribe })
+  const copies = first.client.keeps ? kept : unkept
+  let state = initialFollow(newLocalId(), sessionStreams.get()[id] ?? copies.first(key), { reconcileOnSubscribe: first.client.reconcileOnSubscribe })
   /** What a run holds open: its push listeners, its timers, its reads. Released when the run ends. */
   const runs = new Map<number, { abort: AbortController; release: Array<() => void>; listening: boolean }>()
   const runOf = (run: number) => {
@@ -72,7 +87,7 @@ function createFollow(first: FollowParams): SessionFollow {
   const olderReads = new Map<string, Promise<TranscriptTurn[]>>()
 
   const follow: SessionFollow = {
-    params: first, followers: 0, readFailed: new Set(),
+    params: first, followers: 0, copies, readFailed: new Set(),
     state: () => state,
     dispatch: (event) => {
       const next = step(state, event)
@@ -87,13 +102,14 @@ function createFollow(first: FollowParams): SessionFollow {
       return state.reading ? new Promise((resolve) => { caughtUp.push(resolve) }) : Promise.resolve()
     },
     // 基准是手里**最早那一轮的 id**(❌ 不是下标:两次请求之间那一轮可能被分叉掉,下标会指到另一轮上去)。
-    older: (limit) => {
+    older: () => {
       const pinned = state.stream.timeline
       const oldest = pinned.turns.at(0)
       if (!pinned.hasOlder || !oldest) return Promise.resolve([])
       const epoch = pinned.cursor?.epoch ?? null
       const asked = `${epoch}\u0000${oldest.id}`
-      const reading = olderReads.get(asked) ?? follow.params.client.fetchOlder(deviceId, sessionId, oldest.id, limit, follow.params.lean).then((page) => {
+      const { client } = follow.params
+      const reading = olderReads.get(asked) ?? client.fetchOlder(deviceId, sessionId, oldest.id, client.pages.older, client.pages.lean).then((page) => {
         const held = new Set(state.stream.timeline.turns.map((turn) => turn.id))
         follow.dispatch({ kind: 'older', oldest: oldest.id, epoch, page })
         return state.stream.timeline.turns.filter((turn) => !held.has(turn.id))
@@ -123,17 +139,18 @@ function createFollow(first: FollowParams): SessionFollow {
     void asked.then((value) => follow.dispatch(landed(value)), (err: unknown) => follow.dispatch({ kind: failed, run, failure: failureOf(err) }))
   }
   const carryOut = (effect: Effect): void => {
-    const { client, lean } = follow.params
+    const { client } = follow.params
+    const { lean } = client.pages
     switch (effect.kind) {
       case 'hydrate': {
         const { run, budgetMs } = effect
-        const stored = hydrateCachedTimeline(key)
+        const stored = copies.stored(key)
         const within = budgetMs === null ? stored : Promise.race([stored, new Promise<null>((resolve) => setTimeout(resolve, budgetMs, null))])
         void within.then((timeline) => follow.dispatch({ kind: 'hydrated', run, stored: timeline }))
         return
       }
       case 'snapshot':
-        return answer(effect.run, client.fetchSnapshot(deviceId, sessionId, undefined, lean), (snapshot) => ({ kind: 'snapshot', run: effect.run, snapshot }), 'loadFailed')
+        return answer(effect.run, client.fetchSnapshot(deviceId, sessionId, client.pages.first, lean), (snapshot) => ({ kind: 'snapshot', run: effect.run, snapshot }), 'loadFailed')
       case 'subscribe': {
         const { run, subscriptionId, cursor } = effect
         const held = runOf(run)
@@ -168,7 +185,7 @@ function createFollow(first: FollowParams): SessionFollow {
       }
       case 'keep':
         // 走之前把手里这份存下来:下次进来第一帧就有东西。
-        return writeCachedTimeline(key, effect.timeline)
+        return copies.keep(key, effect.timeline)
       case 'note':
         return timelineLog[effect.level](effect.fields, effect.message)
     }
@@ -210,9 +227,11 @@ export function followSessionStream(params: FollowParams, readFailed: (error: un
     /** Ask now for what came after the cursor (a revert, read at once); settles when it has landed or failed. */
     catchUp: () => active.catchUp(),
     /** Reads the page before the oldest turn held into the stream; resolves with the turns it added (none at the top, or when it no longer fits). */
-    older: (limit?: number) => active.older(limit),
+    older: () => active.older(),
     /** A row of a turn sent folded came on screen from behind a fold: read that turn whole (`folded-pages`). */
     fillHeld: (itemId: string) => active.fillHeld(itemId),
+    /** Keeps the copy held now (a page that shows a stream as it grows asks on its own beat). */
+    keep: () => active.copies.keep(params, active.state().stream.timeline),
     /** The host's own word on a settlement (an answer's reply), merged in. */
     settled: (settlement: Settlement) => active.dispatch({ kind: 'settled', settlement }),
     /** Read again from the host; `fresh` reads a snapshot whatever is held. */
