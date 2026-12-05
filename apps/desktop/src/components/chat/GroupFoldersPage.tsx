@@ -139,9 +139,9 @@ function AddFolderMenu({ localId, busy, centered, onPick }: {
   centered: boolean
   onPick: (deviceId: string) => void
 }) {
-  const { t } = useTranslation('messaging')
+  const { t, i18n } = useTranslation('messaging')
   const devices = useSyncExternalStore(subscribeRemoteHostDevices, readRemoteHostDevices)
-  const choices = pickableWorkDevices(devices, localId)
+  const choices = pickableWorkDevices(devices, i18n.language, localId)
   const addMachine = findRemoteHostsBridge()?.openAddMachine
   return (
     <DropdownMenu.Root>

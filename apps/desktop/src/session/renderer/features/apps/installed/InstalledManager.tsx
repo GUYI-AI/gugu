@@ -29,13 +29,13 @@ export const InstalledManager = observer(function InstalledManager({
   onOpenAgent: (id: string, deviceId?: string) => void
   onOpenApp: (id: string, deviceId?: string) => void
 }) {
-  const { t } = useTranslation('main')
+  const { t, i18n } = useTranslation('main')
   const itemsRef = useRef<HTMLDivElement>(null)
   const layout = place.layout ?? (section === 'apps' || section === 'skills' ? 'list' : 'grid')
   const selected = place.deviceId ?? LOCAL_IMPORT_DEVICE
   const setLayout = (next: InventoryView) => onPlace({ ...place, layout: next })
   const setSelected = (id: string) => onPlace({ ...place, deviceId: id === LOCAL_IMPORT_DEVICE ? undefined : id, scroll: undefined, focusId: undefined, query: undefined })
-  const choices = orderMachines(useInstalledMachines())
+  const choices = orderMachines(useInstalledMachines(), i18n.language)
 
   const selectedChoice = choices.find(({ id }) => id === selected)
   const machine: MachineChoice = selectedChoice ?? (selected === LOCAL_IMPORT_DEVICE ? choices[0]! : {

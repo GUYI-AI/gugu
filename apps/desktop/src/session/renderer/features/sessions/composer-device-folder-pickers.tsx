@@ -30,8 +30,8 @@ const pickerTrigger = cn(sessionComposerTrayTriggerClassName,
   'hover:bg-[color-mix(in_srgb,var(--em-foreground)_5%,transparent)] active:bg-transparent data-popup-open:bg-transparent');
 
 /** The computers this account can create an agent on: this one first, then the pickable machines. */
-export function composerDeviceIds(localDeviceId: string | null): (string | null)[] {
-  return [localDeviceId, ...remoteHostsStore.pickableMachineIds()];
+export function composerDeviceIds(localDeviceId: string | null, locale: string): (string | null)[] {
+  return [localDeviceId, ...remoteHostsStore.pickableMachineIds(locale)];
 }
 
 function useComposerDeviceLabel() {
@@ -47,9 +47,9 @@ export const ComposerDevicePicker = observer(function ComposerDevicePicker({ dev
   onPick: (deviceId: string | null) => void;
   disabled?: boolean;
 }) {
-  const { translate } = useSessionMessages();
+  const { translate, locale } = useSessionMessages();
   const labelOf = useComposerDeviceLabel();
-  const ids = composerDeviceIds(useThisDeviceId());
+  const ids = composerDeviceIds(useThisDeviceId(), locale);
   // 「添加新设备…」 from this menu: the computers listed when it was pressed. The first one that appears after that is the
   // one just added, and it is picked. A computer added anywhere else leaves the person's choice alone.
   const addingFrom = useRef<ReadonlySet<string | null> | null>(null);
@@ -142,7 +142,7 @@ export function ComposerFolderPicker({ deviceId, folders, choice, lastUsed, last
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
 }) {
-  const { translate } = useSessionMessages();
+  const { translate, locale } = useSessionMessages();
   const labelOf = useComposerDeviceLabel();
   const [search, setSearch] = useState('');
   const query = search.trim().toLowerCase();
@@ -205,7 +205,7 @@ export function ComposerFolderPicker({ deviceId, folders, choice, lastUsed, last
           // In a group the folder says its computer, so there is no computer picker beside it: another folder is browsed
           // on the computer picked here, and a computer is added here too (owner 12-03, one menu).
           <MenuSubmenu icon={<Plus size={14} />} label={translate('groupAgent.otherFolder')} data-testid="group-agent-other-folder">
-            <ComposerMachineRows ids={composerDeviceIds(localDeviceId)} unavailable={(id) => !canBrowse(machineOf(id))} onPick={(id) => onBrowse(machineOf(id))} />
+            <ComposerMachineRows ids={composerDeviceIds(localDeviceId, locale)} unavailable={(id) => !canBrowse(machineOf(id))} onPick={(id) => onBrowse(machineOf(id))} />
           </MenuSubmenu>
         ) : <MenuItem icon={<Plus size={14} />} onClick={() => onBrowse(remote)} disabled={!canBrowse(remote)}>{translate('groupAgent.otherFolder')}</MenuItem>}
       </DropdownMenu.Content>

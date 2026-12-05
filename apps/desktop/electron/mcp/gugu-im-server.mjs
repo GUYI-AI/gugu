@@ -2424,10 +2424,12 @@ const EXPERT_FIELDS = {
   quick_prompts: z.array(z.string().min(1).max(100)).length(3).describe('Three things a person would ask it first.'),
   body: z.string().min(1).max(20000).describe('The system prompt: 核心能力 / 工作流程 / 输出规范 / 注意事项.'),
 }
-const EXPERT_LIST_COLUMNS = 'id,slug,kind,name,profession,category,description,tags,quick_prompts,owner_user_id,team_lead_id,team_member_ids'
+// What expert_list shows of each expert; expert_get adds the team's people and the body.
+const EXPERT_LIST_FIELDS = ['id', 'kind', 'name', 'profession', 'category', 'description', 'tags', 'quick_prompts']
 
-async function expertRows(deps, filter) {
-  return deps.restGet(`experts?${filter}&select=${EXPERT_LIST_COLUMNS},body&order=sort_order,created_at`, 'identity')
+// The experts `agentId` reads (its owner's account's and the platform's), judged by the agent: all, or `ids`, of `kind`.
+async function expertRows(deps, agentId, { ids = null, kind = null } = {}) {
+  return deps.restRpc('experts_as', { p_as_user_id: agentId, p_ids: ids, p_kind: kind }, 'identity')
 }
 
 /** The block an agent carrying an expert is told at session start and when it puts one on: its expert, and its team. */
@@ -2443,10 +2445,9 @@ export function expertBlock(expert, team) {
 }
 
 async function carriedExpertBlock(deps, agentId) {
-  const [carried] = await deps.restGet(`agent_experts?agent_user_id=eq.${enc(agentId)}&select=expert_id,team_id`, 'identity')
+  const [carried] = await deps.restRpc('agent_expert_as', { p_as_user_id: agentId }, 'identity')
   if (!carried) return null
-  const ids = [carried.expert_id, carried.team_id].filter(Boolean)
-  const rows = await expertRows(deps, `id=in.(${ids.map(enc).join(',')})`)
+  const rows = await expertRows(deps, agentId, { ids: [carried.expert_id, carried.team_id].filter(Boolean) })
   const expert = rows.find((row) => row.id === carried.expert_id)
   if (!expert) throw new Error(`session context: expert ${carried.expert_id} is not readable`)
   return expertBlock(expert, carried.team_id ? rows.find((row) => row.id === carried.team_id) ?? null : null)
@@ -2461,19 +2462,19 @@ async function handleExpert(args, deps) {
     return JSON.stringify({ expert_id: id })
   }
   if (args.action === 'list') {
-    const rows = await deps.restGet(`experts?select=${EXPERT_LIST_COLUMNS}&order=sort_order,created_at${args.kind ? `&kind=eq.${args.kind}` : ''}`, 'identity')
-    return rows.map(({ owner_user_id: owner, slug: _slug, team_lead_id: _lead, team_member_ids: _members, ...row }) => ({ ...row, mine: owner !== null }))
+    const rows = await expertRows(deps, deps.context.agentId, { kind: args.kind ?? null })
+    return rows.map((row) => ({ ...Object.fromEntries(EXPERT_LIST_FIELDS.map((field) => [field, row[field]])), mine: row.owner_user_id !== null }))
   }
   if (args.action === 'get') {
-    const [row] = await expertRows(deps, `id=eq.${enc(args.expert_id)}`)
+    const [row] = await expertRows(deps, deps.context.agentId, { ids: [args.expert_id] })
     if (!row) throw new Error(`expert_get: no expert ${args.expert_id} you can read`)
-    const { owner_user_id: owner, slug: _slug, ...expert } = row
-    return JSON.stringify({ ...expert, mine: owner !== null })
+    const expert = Object.fromEntries([...EXPERT_LIST_FIELDS, 'team_lead_id', 'team_member_ids', 'body'].map((field) => [field, row[field]]))
+    return JSON.stringify({ ...expert, mine: row.owner_user_id !== null })
   }
   if (args.action === 'use') {
     await deps.restRpc('use_expert', { p_agent_user_id: deps.context.agentId, p_expert_id: args.expert_id, p_team_id: null }, 'identity')
     if (args.expert_id === null) return 'Expert taken off: from now on you follow no expert.'
-    const [expert] = await expertRows(deps, `id=eq.${enc(args.expert_id)}`)
+    const [expert] = await expertRows(deps, deps.context.agentId, { ids: [args.expert_id] })
     return `Expert put on. From now on, follow it:\n${expertBlock(expert, null)}`
   }
   throw new Error(`expert: unknown action ${args.action}`)

@@ -794,7 +794,7 @@ export default {
         "zh-CN": "简体中文"
       },
       "voiceInputLanguage": "Voice input language",
-      "voiceInputLanguageDescription": "The language speech is transcribed in, so short phrases aren't mistaken for another language. Follows the interface language by default.",
+      "voiceInputLanguageDescription": "The language speech is transcribed in. By default the spoken language is detected automatically, and Chinese is written in the script of the interface language.",
       "voiceInputLanguageOptions": {
         "follow": "Same as interface",
         "zh-CN": "简体中文",

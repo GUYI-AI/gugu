@@ -23,7 +23,7 @@ vi.mock('@renderer/lib/ipc', () => ({
   } }),
   onMachineEvent: () => () => undefined,
 }))
-vi.mock('@renderer/lib/machine-clients', () => ({ machineLinkState: () => 'open', subscribeMachineLink: () => () => undefined }))
+vi.mock('@renderer/lib/machine-clients', () => ({ machineLinkState: () => 'open', subscribeMachineLink: () => () => undefined, onMachineReconnected: () => () => undefined }))
 
 const { followSessionStream } = await import('@/components/session-watch/use-timeline-session')
 const { RemoteTimelineFeed } = await import('../../../../apps/desktop/src/session/renderer/features/sessions/acp/remote-timeline-feed')

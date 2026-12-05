@@ -776,7 +776,7 @@ export default {
         "zh-CN": "简体中文"
       },
       "voiceInputLanguage": "语音输入语言",
-      "voiceInputLanguageDescription": "指定语音转文字的识别语种，避免短句被误判成其他语种；默认跟随当前界面语言。",
+      "voiceInputLanguageDescription": "指定语音转文字的识别语种。默认自动识别语种，中文字形跟随界面语言。",
       "voiceInputLanguageOptions": {
         "follow": "跟随界面语言",
         "zh-CN": "简体中文",
