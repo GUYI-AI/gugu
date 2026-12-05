@@ -9,7 +9,7 @@ export interface VoiceAccess {
   dispose(): void
 }
 export type VoiceAccessInvoke = (body: Record<string, unknown>) => Promise<Record<string, unknown>>
-interface Ticket { session_id: string; token: string; ws_url: string; expires_at: string; renew_at: string }
+interface Ticket { session_id: string; token: string; model_id: string; ws_url: string; expires_at: string; renew_at: string }
 
 function readTimes(result: { expires_at?: unknown; renew_at?: unknown }) {
   const { expires_at, renew_at } = result
@@ -20,24 +20,28 @@ function readTimes(result: { expires_at?: unknown; renew_at?: unknown }) {
   return { expires_at, renew_at }
 }
 
-function readTicket(result: Record<string, unknown>, sessionId: string) {
+function readTicket(result: Record<string, unknown>, sessionId: string, model: string) {
   const ticket = result as unknown as Ticket
   if (ticket.session_id !== sessionId || typeof ticket.token !== 'string' || !ticket.token
-    || typeof ticket.ws_url !== 'string') throw new VoiceAccessError('internal')
+    || ticket.model_id !== model || typeof ticket.ws_url !== 'string') throw new VoiceAccessError('internal')
   readTimes(ticket)
   const url = new URL(ticket.ws_url)
   if (url.protocol !== 'wss:' || url.username || url.password || url.hash || !url.pathname.endsWith('/v1/realtime')
-    || url.search !== '?model=gpt-4o-transcribe') throw new VoiceAccessError('internal')
+    || url.search !== `?${new URLSearchParams({ model })}`) throw new VoiceAccessError('internal')
   return { ticket, url }
 }
 
-/** One recording owns its tickets. A lost issue response retries the same UUID, never an Agent's ticket. */
-export function createVoiceAccess(invoke: VoiceAccessInvoke, socketFactory: (url: string, protocols: string[]) => VoiceSocket = (url, protocols) => new WebSocket(url, protocols)): VoiceAccess {
+/**
+ * One recording owns its tickets. A lost issue response retries the same UUID, never an Agent's ticket.
+ * `chooseModel` names the model each ticket is issued for (the device's pick from the service's list).
+ */
+export function createVoiceAccess(invoke: VoiceAccessInvoke, chooseModel: () => Promise<string>,
+  socketFactory: (url: string, protocols: string[]) => VoiceSocket = (url, protocols) => new WebSocket(url, protocols)): VoiceAccess {
   let sessionId = crypto.randomUUID()
   let released = false
   let attemptedIssue = false
   let held: { ticket: Ticket; socket: VoiceSocket; timer?: ReturnType<typeof setTimeout> } | undefined
-  const request = (action: string, id: string) => invoke({ action, purpose: 'voice_transcription', session_id: id })
+  const request = (action: string, id: string, extra: Record<string, unknown> = {}) => invoke({ action, purpose: 'voice_transcription', session_id: id, ...extra })
   const release = (current = held) => {
     if (!current || current !== held) return
     held = undefined
@@ -76,9 +80,11 @@ export function createVoiceAccess(invoke: VoiceAccessInvoke, socketFactory: (url
   return {
     async connect() {
       if (released) throw new DOMException('Cancelled', 'AbortError')
+      const model = await chooseModel()
+      if (released) throw new DOMException('Cancelled', 'AbortError')
       let result: Record<string, unknown>
       attemptedIssue = true
-      try { result = await request('issue', sessionId) }
+      try { result = await request('issue', sessionId, { model_id: model }) }
       catch (error) {
         if (error instanceof VoiceAccessError && error.reason === 'session_ended') sessionId = crypto.randomUUID()
         throw error
@@ -93,11 +99,11 @@ export function createVoiceAccess(invoke: VoiceAccessInvoke, socketFactory: (url
         throw new VoiceAccessError('credits_exhausted')
       }
       try {
-        const { ticket, url } = readTicket(result, sessionId)
+        const { ticket, url } = readTicket(result, sessionId, model)
         const socket = socketFactory(url.href, ['realtime', `openai-insecure-api-key.${ticket.token}`])
         const current = { ticket, socket }; held = current
         renew(current)
-        return { socket, release: () => release(current) }
+        return { socket, model, release: () => release(current) }
       } catch (error) {
         void request('revoke', sessionId).catch(() => {})
         attemptedIssue = false
@@ -113,28 +119,39 @@ export function createVoiceAccess(invoke: VoiceAccessInvoke, socketFactory: (url
   }
 }
 
-/** Use the same account-published JWT and public project headers as other renderer data calls. */
-export function createGatewayVoiceAccess(): VoiceAccess {
+/**
+ * The ticket endpoint with the signed-in login's JWT and the public project headers, as other renderer data calls.
+ * `userId`: the login a recording started under; a different one signed in since is `signed_out`.
+ */
+export async function gatewayVoiceInvoke(body: Record<string, unknown>, userId = getRendererSession()?.user.id): Promise<Record<string, unknown>> {
+  const [{ getSupabaseUrl, getSupabaseAnonKey }, { getRendererAccessToken }] = await Promise.all([
+    import('@gugu/core/cloud/config'), import('@/lib/sessionPublication'),
+  ])
+  const token = getRendererAccessToken()
+  if (!token || !userId || getRendererSession()?.user.id !== userId) throw new VoiceAccessError('signed_out')
+  let response: Response
+  try {
+    response = await fetch(`${getSupabaseUrl().replace(/\/$/, '')}/functions/v1/model-access`, {
+      method: 'POST', cache: 'no-store', signal: AbortSignal.timeout(15000),
+      headers: { 'Content-Type': 'application/json', apikey: getSupabaseAnonKey(), Authorization: `Bearer ${token}` },
+      body: JSON.stringify(body),
+    })
+  } catch { throw new VoiceAccessError('gateway_unreachable', true) }
+  const payload = await response.json().catch(() => ({})) as Record<string, unknown>
+  if (!response.ok) {
+    const reason = typeof payload.reason === 'string' ? payload.reason : 'internal'
+    throw new VoiceAccessError(reason, ['gateway_busy', 'gateway_unreachable', 'internal', 'session_ended'].includes(reason))
+  }
+  return payload
+}
+
+/** The model is the device's pick (Settings → Models → Voice input) from the service's current list. */
+export function createGatewayVoiceAccess(chooseModel = async () => {
+  const [{ voiceModels, chooseVoiceModel }, { readDevicePreferences }] = await Promise.all([
+    import('./voice-models'), import('@/lib/devicePreferences'),
+  ])
+  return chooseVoiceModel(await voiceModels.fetch(), readDevicePreferences().voiceInputModel)
+}): VoiceAccess {
   const userId = getRendererSession()?.user.id
-  return createVoiceAccess(async body => {
-    const [{ getSupabaseUrl, getSupabaseAnonKey }, { getRendererAccessToken }] = await Promise.all([
-      import('@gugu/core/cloud/config'), import('@/lib/sessionPublication'),
-    ])
-    const token = getRendererAccessToken()
-    if (!token || !userId || getRendererSession()?.user.id !== userId) throw new VoiceAccessError('signed_out')
-    let response: Response
-    try {
-      response = await fetch(`${getSupabaseUrl().replace(/\/$/, '')}/functions/v1/model-access`, {
-        method: 'POST', cache: 'no-store', signal: AbortSignal.timeout(15000),
-        headers: { 'Content-Type': 'application/json', apikey: getSupabaseAnonKey(), Authorization: `Bearer ${token}` },
-        body: JSON.stringify(body),
-      })
-    } catch { throw new VoiceAccessError('gateway_unreachable', true) }
-    const payload = await response.json().catch(() => ({})) as Record<string, unknown>
-    if (!response.ok) {
-      const reason = typeof payload.reason === 'string' ? payload.reason : 'internal'
-      throw new VoiceAccessError(reason, ['gateway_busy', 'gateway_unreachable', 'internal', 'session_ended'].includes(reason))
-    }
-    return payload
-  })
+  return createVoiceAccess(body => gatewayVoiceInvoke(body, userId), chooseModel)
 }

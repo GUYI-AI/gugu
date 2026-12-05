@@ -9,7 +9,7 @@ export interface VoiceSocket {
   send(data: string): void
   close(): void
 }
-export interface VoiceConnection { socket: VoiceSocket; release(): void }
+export interface VoiceConnection { socket: VoiceSocket; /** The model the ticket was issued for; the session must name the same. */ model: string; release(): void }
 export interface VoiceJournal {
   save(id: string, audio: Uint8Array): Promise<void>
   remove(id: string): Promise<void>
@@ -195,7 +195,7 @@ export class RealtimeTranscription {
       socket.onopen = () => {
         if (generation !== this.generation) return
         try { socket.send(JSON.stringify({ type: 'session.update', session: { type: 'transcription', audio: { input: {
-          format: { type: 'audio/pcm', rate: 24000 }, transcription: { model: 'gpt-4o-transcribe', ...this.deps.language }, turn_detection: null,
+          format: { type: 'audio/pcm', rate: 24000 }, transcription: { model: connection.model, ...this.deps.language }, turn_detection: null,
         } } } })) } catch { this.disconnected() }
       }
       socket.onmessage = event => {
