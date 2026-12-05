@@ -125,9 +125,22 @@ const shownText = (text: string) => text.replace(/\[([^\]]*)\]\([^)\s]*\)/g, '$1
   .replace(/^[ \t]*(?:\d+[.)]|[-*+]|>|#{1,6})[ \t]+/gm, '').replace(/\s+/g, ' ').trim();
 
 /** Everything one input line shows a reader: each person's delivery, then what the person typed around them. */
+/**
+ * What a delivered body says to a person: the lines telling the agent where an attachment is, and an attachment
+ * message's own lines (`[附件] name`, `[Size]`, `[Kind]`, then `[Caption]` and its words), are how files travel, not
+ * words; the file is drawn as a file. Only the rest, or the caption, is read.
+ */
+const ATTACHMENT_LINE = /^\[(?:Folder file gugu-file:\/\/|Image attached|File at local path:|Not on this computer\.|Deleted: there are no bytes|File saved at local path:|File not saved:)/;
+function spokenBody(body: string): string {
+  const lines = body.split('\n').filter((line) => !ATTACHMENT_LINE.test(line));
+  if (!lines[0]?.startsWith('[附件] ')) return lines.join('\n');
+  const caption = lines.indexOf('[Caption]');
+  return caption < 0 ? '' : lines.slice(caption + 1).join('\n');
+}
+
 function lineMessages(text: string): string[] {
   const out = [...text.matchAll(DELIVERY_BODY)].filter((m) => /\bfrom_type="human"/.test(m[1]!))
-    .map((m) => shownText(m[2]!)).filter(Boolean);
+    .map((m) => shownText(spokenBody(m[2]!))).filter(Boolean);
   const words = typedWords(text);
   return words ? [...out, shownText(words)] : out;
 }
