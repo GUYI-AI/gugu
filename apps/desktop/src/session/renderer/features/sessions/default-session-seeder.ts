@@ -30,13 +30,17 @@ export class DefaultSessionSeeder {
     private readonly sessionId: string,
     private readonly paneLayout: PaneLayoutStore
   ) {
+    // fireImmediately: a seeder made inside the action that also fills this session's conversations (a session this page
+    // created, project-sessions-store createSession) takes its first reading after that action, already non-empty — with
+    // no change after it, a plain reaction would never seed it.
     this._sessionDisposer = reaction(
       () => sessionRegistry.get(this.sessionId)?.sessions.size ?? 0,
       (size) => {
         if (!this._enabled || size === 0) return;
         this.seed();
         if (this._consumed) this._sessionDisposer();
-      }
+      },
+      { fireImmediately: true }
     );
     this._tabDisposer = reaction(
       () => this.conversationTabId() !== undefined,
