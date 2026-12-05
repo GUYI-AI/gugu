@@ -121,7 +121,7 @@ function createJsonlReadState<S>(
       openTrace.step('source: check resume data + clone parser state', checkAt, { hadResume: !!resume, canResume });
       const resumeAt = openTrace.now();
       const resumed = canResume ? await reader.resumeFrom(data!.tail, emit) : false;
-      openTrace.step('source: resumeFrom (stat check + read delta + parse + build)', resumeAt, { resumed, fromByte: data?.tail.lineOffset ?? null, toByte: reader.currentOffset });
+      openTrace.step('source: resumeFrom (stat check + read delta + parse + build)', resumeAt, { resumed, fromByte: data?.tail?.lineOffset ?? null, toByte: reader.currentOffset });
       if (!resumed) {
         // 要过存档、却没能续上 ⇒ 必须显式作废上层那份状态:不说的话整份重读会被旧去重表全部吃掉，
         // 留下一份过期且不再更新的历史。
