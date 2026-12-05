@@ -188,7 +188,7 @@ export function MarketDevicePicker({ open, onOpenChange, rows, submitLabel, bloc
             <DeviceLine key={row.id} row={row}
               checked={row.state === 'current' || row.state === 'working' && batch.has(row.id) || selected.has(row.id)}
               onCheck={(checked) => toggle(row.id, checked)} />
-          ))}</ul> : <p className="px-2 py-3 text-[var(--menu-icon)]">
+          ))}</ul> : <p className="px-3 py-3 text-[var(--menu-icon)]">
             {translate(rows.length > 0 ? 'marketDetail.noMatchingDevices' : 'marketDetail.noOtherDevices')}
           </p>}
         </div>

@@ -5,6 +5,7 @@ import { Check, ChevronDown, Clock } from '@/lib/icons';
 import { Button } from '@renderer/lib/ui/button';
 import { PopoverRoot as Popover, PopoverContent, PopoverTrigger } from '@/components/ui/Popover';
 import { menuButtonRowClassName, menuRowCheckClassName, menuRowClassName, menuRowLabelClassName } from '@/components/ui/Menu';
+import { menuGroupLabel } from '@gugu/session-ui/styles/recipes/menu';
 import type { SessionMessageLookupKey } from '@renderer/localization/messages';
 import type { SessionMessageValues } from '@renderer/localization/locale-store';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
@@ -78,7 +79,7 @@ export function HistoryTimeFilterButton({ value, onChange }: { value: HistoryTim
         <ChevronDown className="size-4 text-foreground-muted" />
       </PopoverTrigger>
       <PopoverContent align="start" menu className="w-60" data-testid="session-history-time-menu">
-        <div className="px-2 pt-1 pb-1 text-xs text-foreground-muted">{translate('sessionHistory.timeHeading')}</div>
+        <div className={menuGroupLabel}>{translate('sessionHistory.timeHeading')}</div>
         {item(value.kind === 'any', translate('sessionHistory.timeAny'), () => pick({ kind: 'any' }), 'session-history-time-any')}
         {([7, 30, 90] as const).map((days) =>
           item(

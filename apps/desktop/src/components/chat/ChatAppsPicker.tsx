@@ -31,11 +31,11 @@ export function ChatAppsPicker({ chatId, onOpen, mobile, anchor, onClose }: {
   const installed = useInstalledApps(HERE_HOST)
   const body = (
     <div data-testid={AUTOMATION_TEST_IDS.chatAppsPicker}>
-      <div className="flex items-center justify-between gap-2 px-2 pb-2">
+      <div className="flex items-center justify-between gap-2 px-3 pb-2">
         <h2 className="flex-1 text-[length:var(--font-body)] font-medium">{t('header.apps')}</h2>
         <IconButton size="sm" aria-label={t('common.close')} onClick={onClose}><X /></IconButton>
       </div>
-      {!HERE_HOST ? <p className="px-2 py-3 text-[length:var(--font-caption)] text-[var(--text-secondary)]">{t('header.noApps')}</p>
+      {!HERE_HOST ? <p className="px-3 py-3 text-[length:var(--font-caption)] text-[var(--text-secondary)]">{t('header.noApps')}</p>
         : <ReadingSlot reading={installed} placeholder="m-2 w-32">{(value) => <ChatAppRows chatId={chatId} installed={value} onOpen={onOpen} onClose={onClose} />}</ReadingSlot>}
     </div>
   )
@@ -57,7 +57,7 @@ function ChatAppRows({ chatId, installed, onOpen, onClose }: { chatId: string | 
           <RailAppIcon app={app} className="gg-sidebar-launch-icon" /><span className={`${menuRowLabelClassName} truncate`}>{app.name}</span>
         </ButtonPrimitive>
       ))}
-      {apps.length === 0 && <p className="px-2 py-3 text-[length:var(--font-caption)] text-[var(--text-secondary)]">{t('header.noApps')}</p>}
+      {apps.length === 0 && <p className="px-3 py-3 text-[length:var(--font-caption)] text-[var(--text-secondary)]">{t('header.noApps')}</p>}
     </>
   )
 }

@@ -41,7 +41,7 @@ export function ComposerNotificationControl({ preview, userId, mentionMenuOpen, 
   const mention = (member: NotificationMember) => { setOpen(false); seen(); onMention(member) }
   const row = (member: NotificationMember) => <div role="listitem" key={member.id}>
     <ButtonPrimitive className={`${menuButtonRowClassName} composer-notification-row`} aria-label={copy('one', { name: member.name })}
-      onClick={() => mention(member)}><Face member={member} size={24} /><span className="composer-notification-name">{member.name}</span>
+      onClick={() => mention(member)}><Face member={member} /><span className="composer-notification-name">{member.name}</span>
       <span className="composer-notification-role">{role(member)}</span><span className="composer-notification-at" aria-hidden="true">@</span></ButtonPrimitive>
   </div>
   return <div className="composer-notification" ref={anchor} data-testid="composer-notification" data-kind={kind}>
