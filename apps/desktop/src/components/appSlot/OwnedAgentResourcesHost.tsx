@@ -13,6 +13,7 @@ import { ChatTabPage } from './ChatTabHosts'
 import { portalToPaneSlot } from './paneSlotPortal'
 import { RightPanel } from '../chat/RightPanel'
 import { useChatOpener } from './useChatOpener'
+import { useAgentFolderChat } from '@/lib/sessionConversation'
 import { PaneContext } from '@renderer/features/tabs/pane-context'
 import { getSessionView } from '@/session/renderer/features/sessions/stores/session-selectors'
 
@@ -40,7 +41,9 @@ function ResourceHost({ ownerId, chatId, projectId, sessionId, mobile }: OwnedAg
     return open({ projectId: target.projectId, sessionId: target.sessionId, chatId, sourceTabId: tabId })
   }, [ownerId])
   // The phone's task page has no panes: the file is a page over it, as over a chat (ChatAreaPanel).
-  const opener = useChatOpener(chatId, mobile ? undefined : show, () => canTakeOwnedAgentResource(ownerId, chatId))
+  // Its files are the agent's folder's (`agentFolderChat`: its birth group's, else this private chat's).
+  const folderChat = useAgentFolderChat(sessionId) ?? chatId
+  const opener = useChatOpener(chatId, mobile ? undefined : show, () => canTakeOwnedAgentResource(ownerId, chatId), folderChat)
   if (mobile) return <>
     {opener.overlay}
     <ChatTabPage chatId={chatId} info={() => null} panel={tab =>
