@@ -73,14 +73,13 @@ export class SessionPageStore {
       prs: observable.ref,
     });
 
-    // Create stable session-lifetime stores immediately for registered sessions.
-    if (state !== 'unregistered') {
-      this.ensureRegisteredStores();
-    }
+    // Create stable session-lifetime stores immediately for a session that is drawn: a registered one, and one this page
+    // is creating (its page is drawn from the send, drawnWithoutWorkspace).
+    this.ensureRegisteredStores();
   }
 
   ensureRegisteredStores(): void {
-    if (this.state === 'unregistered') return;
+    if (this.state === 'unregistered' && this.phase !== 'creating') return;
     if (!this.viewModel) {
       this.viewModel = new WorkspaceViewModel(this);
     }

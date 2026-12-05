@@ -10,7 +10,8 @@ vi.mock('react-i18next', async importOriginal => ({ ...await importOriginal<type
 vi.mock('./open-session-in-session', () => ({ openSessionInSessionWhenReady: fill }));
 vi.mock('@renderer/features/sessions/stores/session-selectors', () => ({
   // A listed session's store: unprovisioned until ready; a project that never mounted has none.
-  getSessionPageStore: () => ['idle', 'provisioning', 'provision-error'].includes(state.kind)
+  getSessionPageStore: () => state.kind === 'creating' ? { state: 'unregistered', phase: 'creating', data: { projectId: 'p' } }
+    : ['idle', 'provisioning', 'provision-error'].includes(state.kind)
     ? { state: 'unprovisioned', phase: ({ idle: 'idle', provisioning: 'provision', 'provision-error': 'provision-error' } as Record<string, string>)[state.kind], data: { projectId: 'p' } }
     : state.kind === 'ready' ? { state: 'provisioned', data: { projectId: 'p' } } : undefined,
   sessionViewKind: () => state.kind,
@@ -128,6 +129,13 @@ describe('a session whose machine does not answer', () => {
   // A just-created agent's workspace is being prepared: its usual page from the first frame, ❌ a spinner page between.
   it('draws its usual page while its workspace is being prepared and the machine answers', () => {
     state.kind = 'provisioning'; state.reach = null; state.link = 'open';
+    render();
+    expect(container.textContent).toBe('Task workspace');
+  });
+
+  // From the send: the page this agent will have, its first message on it (@@@creation-before-the-host), ❌ "Creating agent".
+  it('draws its usual page while it is being created', () => {
+    state.kind = 'creating'; state.reach = null; state.link = 'open';
     render();
     expect(container.textContent).toBe('Task workspace');
   });

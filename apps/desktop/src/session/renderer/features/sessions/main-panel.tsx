@@ -40,11 +40,12 @@ const spinnerLog = rendererLogger('sessionpage/loading-span');
  * ❌ 别把它挪到 store 或 selector 里:那两处会在没画任何东西的时候也跑,量出来的就不是
  *    「用户看着转圈等了多久」。
  */
-function useLoadingSpanStopwatch(kind: string, projectId: string, sessionId: string): void {
+function useLoadingSpanStopwatch(kind: string, drawn: boolean, projectId: string, sessionId: string): void {
   const span = useRef<{ startedAt: number; phases: Array<[string, number]>; lastAt: number } | null>(null);
   useEffect(() => {
-    const spinning = kind === 'creating' || kind === 'project-mounting'
-      || kind === 'provisioning' || kind === 'idle';
+    // A session drawn without its workspace (drawnWithoutWorkspace: being created or prepared) is its page, not a spinner.
+    const spinning = !drawn && (kind === 'creating' || kind === 'project-mounting'
+      || kind === 'provisioning' || kind === 'idle');
     const now = Date.now();
     if (spinning) {
       if (!span.current) span.current = { startedAt: now, phases: [], lastAt: now };
@@ -70,7 +71,7 @@ function useLoadingSpanStopwatch(kind: string, projectId: string, sessionId: str
       totalMs: now - current.startedAt,
       phases: Object.fromEntries(current.phases),
     }, 'loading span closed');
-  }, [kind, projectId, sessionId]);
+  }, [kind, drawn, projectId, sessionId]);
 }
 
 
@@ -109,8 +110,9 @@ function SessionErrorScreen({
 
 export const SessionMainPanel = observer(function SessionMainPanel() {
   const { projectId, sessionId } = useSessionViewContext();
-  const kind = sessionViewKind(getSessionPageStore(projectId, sessionId), projectId);
-  useLoadingSpanStopwatch(kind, projectId, sessionId);
+  const store = getSessionPageStore(projectId, sessionId);
+  const kind = sessionViewKind(store, projectId);
+  useLoadingSpanStopwatch(kind, drawnWithoutWorkspace(store), projectId, sessionId);
   return (
     <SessionContentGate>
       <ReadySessionMainPanel />
@@ -149,7 +151,7 @@ export const SessionContentGate = observer(function SessionContentGate({ childre
   const deviceId = machineRegistry.machineOf(projectId);
   const device = deviceId ? remoteHostsStore.device(deviceId) : null;
   const needsWorkspace = kind === 'project-mounting' || kind === 'provisioning' || kind === 'idle' || kind === 'provision-error' || kind === 'project-error';
-  // Its machine does not answer, or its workspace is being prepared: its usual page, without a workspace.
+  // Its machine does not answer, or it is being created or its workspace prepared: its usual page, without a workspace.
   const withoutWorkspace = drawnWithoutWorkspace(sessionPageStore);
   const recovery = useRef({ projectId, sessionId, pending: false });
   useEffect(() => {
@@ -165,17 +167,6 @@ export const SessionContentGate = observer(function SessionContentGate({ childre
   }, [withoutWorkspace, unreachable, needsWorkspace, kind, projectId, sessionId]);
   const tunnelProgress = device?.tunnel === 'connecting' && !device.directTerminal
     ? translate('remoteWorkspace.tunnel.connecting') : null;
-
-  if (kind === 'creating') {
-    return (
-      <div className="flex h-full w-full flex-col items-center justify-center text-foreground-muted">
-        <LoadingIndicator
-          ariaLabel={translate('session.creatingTask')}
-          label={translate('session.creatingTask')}
-        />
-      </div>
-    );
-  }
 
   if (kind === 'create-error') {
     // 任务本身没建成 ⇒ 没有可重来的东西，出口是回到项目。
