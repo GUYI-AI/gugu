@@ -79,6 +79,7 @@ import { log } from '@renderer/utils/logger';
 import { sessionHasPriorContext } from '@renderer/lib/core/sessions/prior-context';
 import { sessionRegistry } from '../stores/session-registry';
 import { getSessionPageStore } from '../stores/session-selectors';
+import type { SessionPageStore } from '../stores/session-store';
 import { isUnregistered } from '../stores/session-page-guards';
 import { type AcpLoadError, isConnectionLostError, resultError, toLoadError } from './acp-load-error';
 import { bindSessionTerminalOutputs } from './acp-terminal-output-binding';
@@ -136,6 +137,11 @@ function ordinaryLifeInputIds(
     && sender.some(input => !input.sendQueue && input.queued === false && input.id !== prior.id);
   return new Set([...sender.filter(input => !input.sendQueue && input.queued === false).map(input => input.id),
     ...(prior?.delivery && !replacingTerminal ? [prior.id] : [])]);
+}
+
+/** A session this page created, still being created or prepared by the host (@@@creation-before-the-host). */
+function preparingBornHere(page: SessionPageStore): boolean {
+  return page.bornHere && ((isUnregistered(page) && page.phase === 'creating') || (page.state === 'unprovisioned' && page.phase === 'provision'));
 }
 
 function startingLifePrompt(
@@ -254,7 +260,7 @@ export class AcpChatStore {
 
   private _view: ChatView | null = null;
   private _bootstrapped = false;
-  /** Waiting for the host's row of a session this page just created (@@@creation-before-the-host); its stop. */
+  /** Waiting for the host to prepare a session this page created (@@@creation-before-the-host); its stop. */
   private _awaitingRegistration: (() => void) | null = null;
   private _incomingHistoryResolved = new Set<string>();
   private _incomingHistoryReading = false;
@@ -1145,24 +1151,23 @@ export class AcpChatStore {
       return;
     }
     if (this._bootstrapped || this._awaitingRegistration) return;
-    // @@@creation-before-the-host - a session this page just created, before the host has its row (it is drawn as its
+    // @@@creation-before-the-host - a session this page created, before the host has prepared it (it is drawn as its
     // usual page from the send, ❌ a spinner page): draw its first message as the host's first pending row will be (same
     // id, creationMessageId; starting) from the optimistic data alone, and open nothing — no timeline, no life read, no
-    // start — for a session the host does not know. Registered (session:created), it bootstraps as any session: the host's
-    // row takes the drawn one over by its id.
+    // start. The host mounts the session while preparing its workspace (DefaultSessionSeeder); talking to it before that
+    // finds it not mounted. Prepared, it bootstraps as any session: the host's row takes the drawn one over by its id.
     const page = this.runtimeView ? undefined : getSessionPageStore(this.projectId, this.sessionId);
-    if (page && isUnregistered(page) && page.phase === 'creating') {
+    if (page && preparingBornHere(page)) {
       this._drawCreationTurn(page.data);
       this._awaitingRegistration = when(
+        // A creation or preparation that fails says so on the page and opens nothing; its retry still ends here.
         () => {
-          const current = getSessionPageStore(this.projectId, this.sessionId);
-          return !current || !isUnregistered(current) || current.phase !== 'creating';
+          const state = getSessionPageStore(this.projectId, this.sessionId)?.state;
+          return state === undefined || state === 'provisioned';
         },
         () => {
           this._awaitingRegistration = null;
-          const current = getSessionPageStore(this.projectId, this.sessionId);
-          // Creation failed (the page says so) or the session went away: nothing to open.
-          if (!this._disposed && current && !isUnregistered(current)) this.bootstrap();
+          if (!this._disposed && getSessionPageStore(this.projectId, this.sessionId)) this.bootstrap();
         },
       );
       return;
@@ -1182,7 +1187,7 @@ export class AcpChatStore {
     void this._open();
   }
 
-  /** The first message of a session the host does not know yet, drawn as `_showLifeHead` draws its pending row. */
+  /** The first message of a session the host has not prepared yet, drawn as `_showLifeHead` draws its pending row. */
   private _drawCreationTurn(data: Session): void {
     const text = data.firstUtterance;
     if (!text) return;

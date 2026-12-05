@@ -7,8 +7,12 @@ import { CHAT_TAB_KINDS } from './view/session-pane-policy';
  * Seeds the one automatic default conversation tab for a fresh task.
  *
  * - Suppressed when restored tab state already existed (`markConsumed(true)`).
- * - Starts only after the owning workspace is provisioned, so opening the tab
- *   cannot race the main-process task provider registration.
+ * - Starts once the owning workspace is provisioned: the host mounts the task
+ *   (buildSessionFromWorkspace, "builds task providers") while preparing it,
+ *   and a conversation talking to the host before that finds it not mounted.
+ *   A session this page created starts it at its birth instead (drawn from the
+ *   send): its conversation draws only its first message and opens nothing
+ *   until the workspace is provisioned (AcpChatStore, creation-before-the-host).
  * - Handles both conversations that already exist at start and conversations
  *   that arrive later, then self-disposes after consuming the default.
  * - Only this task's own conversation tab consumes the default. A page the host

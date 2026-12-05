@@ -123,6 +123,8 @@ export class WorkspaceViewModel implements ILifecycle, WorkspaceSurface {
     });
     // agent 打开的、从对话里点开的开在这条会话自己的对话右边(spec session-page「并排」)。
     this._seeder = new DefaultSessionSeeder(this.sessionId, this.paneLayout);
+    // A session this page created is drawn from the send: its conversation tab opens at its birth, not once prepared.
+    if (_sessionPageStore.bornHere && _sessionPageStore.state === 'unregistered') this._seeder.start();
 
     makeAutoObservable(this, {
       paneLayout: false,
@@ -394,9 +396,9 @@ export class WorkspaceViewModel implements ILifecycle, WorkspaceSurface {
     this._snapshotDisposer = snapshotRegistry.register(`session:${this.sessionId}`, () => this.snapshot);
     this.paneLayout.startPersistence();
 
-    // Open the default conversation tab only after provision has registered the task
-    // provider in the main process. If tab state was restored, even an empty tab list
-    // represents the user's persisted choice.
+    // Open the default conversation tab once provision has mounted the task in the main
+    // process (a session this page created opened it at birth, see the constructor). If tab
+    // state was restored, even an empty tab list represents the user's persisted choice.
     this._seeder.start();
 
     // 只留下摆在这条会话里的 App(behavior tab-extensions「一个 App 只有一份」)—— 接在 hydrate/seed 之后,

@@ -29,7 +29,7 @@ import { startPhase } from '@shared/core/sessions/session-life';
 
 const records = vi.hoisted(() => new Map<string, Partial<Session>>());
 /** Session page stores by id (only the sessions a case says are being created have one). */
-const pages = vi.hoisted(() => new Map<string, { state: string; phase: string | null; data: Partial<Session> }>());
+const pages = vi.hoisted(() => new Map<string, { state: string; phase: string | null; bornHere: boolean; data: Partial<Session> }>());
 const link = vi.hoisted(() => ({
   state: 'open' as 'open' | 'closed',
   reconnected: new Set<() => void>(),
@@ -264,12 +264,12 @@ const parked = (store: Store) => vi.waitFor(() => {
   expect(store.starting).toBe(false);
 });
 
-// @@@creation-before-the-host: a session this page just created is drawn from the send, before the host has its row.
-describe('a session this page is creating, before the host has its row', () => {
+// @@@creation-before-the-host: a session this page created is drawn from the send, before the host has prepared it.
+describe('a session this page created, before the host has prepared it', () => {
   const creating = (text = 'Build the release notes') => {
     const { store } = storeFor({ providerId: 'claude', firstUtterance: text, createdAt: '2026-12-05T10:00:00.000Z' });
     const data = records.get(store.sessionId)!;
-    pages.set(store.sessionId, runInAction(() => observableStub({ state: 'unregistered', phase: 'creating', data: { ...data, id: store.sessionId } })));
+    pages.set(store.sessionId, runInAction(() => observableStub({ state: 'unregistered', phase: 'creating', bornHere: true, data: { ...data, id: store.sessionId } })));
     return store;
   };
 
@@ -288,12 +288,18 @@ describe('a session this page is creating, before the host has its row', () => {
     store.dispose();
   });
 
-  it('opens as any session once registered; the host\'s row takes the drawn message over by its id, drawn once', async () => {
+  it('opens as any session once prepared, not at registration; the host\'s row takes the drawn message over by its id, drawn once', async () => {
     const store = creating();
-    host.storedPages = [page()]; host.storedReads = 0;
+    host.storedPages = [page()]; host.storedReads = 0; life.reads = 0; life.start.mockClear();
     store.bootstrap();
-    expect(host.storedReads).toBe(0);
+    // Registered, the host is still preparing it (its session is not mounted yet): still nothing is opened.
     runInAction(() => { const p = pages.get(store.sessionId)!; p.state = 'unprovisioned'; p.phase = 'provision'; });
+    await new Promise(resolve => setTimeout(resolve, 20));
+    expect(host.storedReads).toBe(0);
+    expect(life.reads).toBe(0);
+    expect(life.start).not.toHaveBeenCalled();
+    expect(store.chatState.session.state.pendingPrompt?.id).toBe(`${store.sessionId}:creation:0`);
+    runInAction(() => { const p = pages.get(store.sessionId)!; p.state = 'provisioned'; p.phase = null; });
     await vi.waitFor(() => expect(host.storedReads).toBe(1));
     const id = `${store.sessionId}:creation:0`;
     life.pend(store.sessionId, 'starting', [{ seq: 1, messageId: id, preview: 'Build the release notes', text: 'Build the release notes', kind: 'ordinary', sentAt: Date.parse('2026-12-05T10:00:00.000Z'), state: 'queued', failure: null }]);
@@ -302,7 +308,7 @@ describe('a session this page is creating, before the host has its row', () => {
     store.dispose();
   });
 
-  it('a creation that fails opens nothing', async () => {
+  it('a creation or a preparation that fails opens nothing; a preparation retried opens once prepared', async () => {
     const store = creating();
     host.storedReads = 0;
     store.bootstrap();
@@ -310,6 +316,18 @@ describe('a session this page is creating, before the host has its row', () => {
     await new Promise(resolve => setTimeout(resolve, 20));
     expect(host.storedReads).toBe(0);
     store.dispose();
+
+    const prepared = creating();
+    prepared.bootstrap();
+    host.storedPages = [page()];
+    runInAction(() => { const p = pages.get(prepared.sessionId)!; p.state = 'unprovisioned'; p.phase = 'provision-error'; });
+    await new Promise(resolve => setTimeout(resolve, 20));
+    expect(host.storedReads).toBe(0);
+    // Its retry prepares it: then it opens.
+    runInAction(() => { const p = pages.get(prepared.sessionId)!; p.phase = 'provision'; });
+    runInAction(() => { const p = pages.get(prepared.sessionId)!; p.state = 'provisioned'; p.phase = null; });
+    await vi.waitFor(() => expect(host.storedReads).toBe(1));
+    prepared.dispose();
   });
 });
 
