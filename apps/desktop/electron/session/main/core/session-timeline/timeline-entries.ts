@@ -87,6 +87,14 @@ function scheduleIdleDispose(entry: TimelineEntry): void {
   entry.idleTimer.unref?.();
 }
 
+/** The record file the session row names (`config.nativeRecord`), for the agent session it is on now. */
+function knownRecordPath(row: SessionRow): string | undefined {
+  const providerSessionId = row.providerSessionId?.trim();
+  return row.config?.nativeRecord?.providerSessionId === providerSessionId ? row.config?.nativeRecord?.path : undefined;
+}
+
+// Compared with what the row named when the entry opened, not with where the locator looked: a Claude locator names
+// no file (an imported session's row does), and a Codex one names none when the row's file is not one it reads.
 function recordMoved(cached: TimelineEntry, providerSessionId: string | undefined, recordPath: string | undefined): boolean {
   return cached.recordPath !== recordPath || Boolean(cached.providerSessionId && providerSessionId && cached.providerSessionId !== providerSessionId);
 }
@@ -98,8 +106,7 @@ export async function acquire(conversationId: string, { cachedOnly = false } = {
   // @@@record-moved - a model switch across billing routes forks the agent session onto a new record
   // (reloadEmdashSession); the cached timeline still reads the old one and would never show the next turn.
   const providerSessionId = row.providerSessionId?.trim();
-  const recordPath = row.config?.nativeRecord?.providerSessionId === providerSessionId ? row.config?.nativeRecord?.path : undefined;
-  if (cached && recordMoved(cached, providerSessionId, recordPath)) {
+  if (cached && recordMoved(cached, providerSessionId, knownRecordPath(row))) {
     evict(cached);
     cached = undefined;
   }
@@ -185,7 +192,7 @@ function registerOpenedTimeline(
     runtimeRequests: [],
     disposed: false,
     providerSessionId: location.supported ? location.locator.providerSessionId : null,
-    ...(location.supported && location.locator.recordPath ? { recordPath: location.locator.recordPath } : {}),
+    ...(knownRecordPath(row) ? { recordPath: knownRecordPath(row) } : {}),
   };
   entries.set(conversationId, entry);
   try {
