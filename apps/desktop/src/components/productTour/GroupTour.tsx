@@ -104,11 +104,15 @@ function nextRunning(running: Running | null, { focusedGroup, asked, stored, own
   return asked || (stored !== null && !stored.buildEnded && ownsGroup === false) ? { kind: 'build' } : null
 }
 
-/** A group just opened draws its column and composer over the next frames: wait for the composer (every group has one), at most this long. */
+/**
+ * A group just opened draws its column and composer over the next frames: wait until the composer (every group has one)
+ * stands still, at most this long. Its first frame is not enough: a new group's inner column (创建智能体) is still parked
+ * off screen then and moves in on the next one.
+ */
 const INSIDE_SETTLE_MS = 2000
 
 /**
- * 进群四步。界面上找不到的那一步不出,总数跟着少(规范 2.3,同功能栏导览):开始时等群画出来(输入框在了),再数一遍。
+ * 进群四步。界面上找不到的那一步不出,总数跟着少(规范 2.3,同功能栏导览):开始时等群画好(输入框在了、不再挪),再数一遍。
  */
 function GroupInsideSteps({ error, onStep, onExit }: { error: string | null; onStep: () => void; onExit: (status: 'skipped' | 'done') => void }) {
   const { t } = useTranslation('productTour')
@@ -116,8 +120,12 @@ function GroupInsideSteps({ error, onStep, onExit }: { error: string | null; onS
   useEffect(() => {
     const since = performance.now()
     let frame = 0
+    let last = ''
     const look = () => {
-      if (!findGroupInsideTarget('mention') && performance.now() - since < INSIDE_SETTLE_MS) { frame = requestAnimationFrame(look); return }
+      const at = composerAt()
+      const settled = at !== '' && at === last
+      last = at
+      if (!settled && performance.now() - since < INSIDE_SETTLE_MS) { frame = requestAnimationFrame(look); return }
       const found = GROUP_INSIDE_STEPS.filter((step) => findGroupInsideTarget(step))
       if (found.length) setSteps(found)
       else onExit('skipped')
@@ -130,6 +138,12 @@ function GroupInsideSteps({ error, onStep, onExit }: { error: string | null; onS
       copy={(step) => ({ title: t(`group.inside.${step}.title`), body: t(`group.inside.${step}.body`) })}
       placement={(step) => INSIDE_PLACEMENT[step]} testIdPrefix="group-tour-inside" error={error}
       onStep={onStep} onExit={(_, status) => onExit(status)} />
+}
+
+/** Where the group's composer is drawn this frame; '' while it is not there yet. */
+function composerAt(): string {
+  const box = findGroupInsideTarget('mention')?.element.getBoundingClientRect()
+  return box ? `${box.left},${box.top},${box.width},${box.height}` : ''
 }
 
 function useInsideTarget(step: GroupInsideStep) {
