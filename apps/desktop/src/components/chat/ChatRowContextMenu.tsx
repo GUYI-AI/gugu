@@ -10,6 +10,8 @@ import { chatsInReadScope, conversationCanHide, hasUnreadInRows, personalConvers
 import { directoryRows, useDirectoryDevices, useLiveDeviceSessions } from '../../session/renderer/lib/remote-sessions/session-directory'
 import { nativeUnreadTargets } from '../../lib/nativeUnreadTargets'
 import { confirmOwnedAgentArchive } from '../../lib/archiveOwnedAgent'
+import { isOwnedAgent } from '../../lib/agents/agentOwnership'
+import { useRetiredAssistant } from '../../lib/retiredAssistant'
 import { rendererLogger } from '../../lib/log'
 import { messageForUser } from '../../lib/userFacingError'
 import { MoreHorizontal } from '@/lib/icons'
@@ -40,13 +42,16 @@ export function ChatRowContextMenu({ chat, onPin, onUnpinFromSidebar, onLeaveSpl
   const { chats, identitiesById } = useChatStore('chats', 'identitiesById')
   const nativeRows = directoryRows(useDirectoryDevices(), useLiveDeviceSessions())
   const { user } = useAuth()
+  const retired = useRetiredAssistant()
+  const retiredAssistantId = retired.state === 'value' ? retired.value.agentId : null
   const { removeOwnedAgent, updateAgentProfile } = useContactsStore()
   const { t } = useTranslation('messaging')
   const { toast } = useToast()
   const markRead = useMarkChatsRead()
   const peer = chat.peer_user_id ? identitiesById[chat.peer_user_id] : undefined
   const agent = chat.kind === 'dm' && peer?.type === 'agent'
-  const ownedAgent = agent && user && peer.owner_user_id === user.id && !peer.removed_at ? peer : undefined
+  // The menu archives and edits an agent of mine: not one already deleted, and not the retired assistant, whose DM is an archive (as entry.owns).
+  const ownedAgent = agent && isOwnedAgent(peer, user?.id) && !peer.removed_at && peer.id !== retiredAssistantId ? peer : undefined
   const canArchive = !!ownedAgent && !ownedAgent.session_archived_at
   const name = chatDisplayName(chat, peer?.display_name)
   const scope = chatsInReadScope(chats, chat.id)

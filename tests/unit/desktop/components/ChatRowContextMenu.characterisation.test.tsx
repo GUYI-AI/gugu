@@ -12,7 +12,8 @@ const mocks = vi.hoisted(() => ({
   showModal: vi.fn(),
   toast: vi.fn(),
   chats: [] as ChatItem[],
-  identities: {} as Record<string, { type: string; id: string; owner_user_id?: string; display_name: string }>,
+  identities: {} as Record<string, { type: string; id: string; owner_user_id?: string; display_name: string; removed_at?: string }>,
+  retiredAssistantId: null as string | null,
 }))
 
 vi.mock('@/store/chatContext', () => ({
@@ -30,6 +31,9 @@ vi.mock('@/session/renderer/lib/remote-sessions/session-directory', () => ({
   directoryRows: () => [], useDirectoryDevices: () => [], useLiveDeviceSessions: () => [],
 }))
 vi.mock('@/lib/archiveOwnedAgent', () => ({ confirmOwnedAgentArchive: mocks.archive }))
+vi.mock('@/lib/retiredAssistant', () => ({
+  useRetiredAssistant: () => ({ state: 'value', value: { agentId: mocks.retiredAssistantId } }),
+}))
 vi.mock('@renderer/lib/modal/modal-provider', () => ({ showModal: mocks.showModal }))
 vi.mock('react-i18next', async (importOriginal) => ({
   ...await importOriginal<typeof import('react-i18next')>(),
@@ -64,6 +68,7 @@ beforeEach(() => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
   mocks.chats = []
   mocks.identities = {}
+  mocks.retiredAssistantId = null
   onHide.mockReset()
   container = document.body.appendChild(document.createElement('div'))
   root = createRoot(container)
@@ -113,4 +118,23 @@ it('offers rename and confirmed archive for its owned agent', async () => {
   await act(async () => button('archive')!.click())
   expect(mocks.archive).toHaveBeenCalledExactlyOnceWith('agent', 'Fixture Agent', mocks.removeOwnedAgent)
   expect(mocks.toast).toHaveBeenCalledExactlyOnceWith('toast.deletedAgent', 'success')
+})
+
+// gugu-dev#2277: the menu archives and edits an agent of mine, as the owned agent entry decides it: the retired
+// assistant's DM is an archive, and a deleted agent has nothing left to archive or rename.
+it('offers no rename or archive for the retired assistant', async () => {
+  const row = chat({ kind: 'dm', peer_user_id: 'assistant' })
+  mocks.identities.assistant = { type: 'agent', id: 'assistant', owner_user_id: 'owner', display_name: 'Fixture Assistant' }
+  mocks.retiredAssistantId = 'assistant'
+  await render(row)
+  expect(button('rename-agent')).toBeNull()
+  expect(button('archive')).toBeNull()
+})
+
+it('offers no rename or archive for a deleted agent', async () => {
+  const row = chat({ kind: 'dm', peer_user_id: 'agent' })
+  mocks.identities.agent = { type: 'agent', id: 'agent', owner_user_id: 'owner', display_name: 'Fixture Agent', removed_at: '2026-12-01' }
+  await render(row)
+  expect(button('rename-agent')).toBeNull()
+  expect(button('archive')).toBeNull()
 })
