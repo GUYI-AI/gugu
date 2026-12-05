@@ -78,6 +78,38 @@ export async function changeSystemPermission(permission: SystemPermission, state
   }
 }
 
+const NOTIFICATION_ASKED_KEY = 'gugu:notification-permission-asked'
+let notificationAsk: Promise<void> | null = null
+
+/**
+ * 第一次打开一个聊天(私聊、群、智能体会话)时问一次通知权限,一台设备只问一次。
+ * ❌ 启动时问:还没选要看哪个聊天就弹框,只会招来拒绝。之后要开,去「本机控制」或「通用 → 通知」。
+ * 系统答过才记下;请求本身失败(原因由 changeSystemPermission 记进日志)就留到下次打开聊天再试。
+ */
+export function requestAlertPermissionOnce(): void {
+  if (notificationAsk || notificationAskedHere()) return
+  notificationAsk = askNotificationPermission()
+    .then(rememberNotificationAsked, () => undefined)
+    .finally(() => { notificationAsk = null })
+}
+
+async function askNotificationPermission(): Promise<void> {
+  if (platform.systemPermissions.includes('notifications')) {
+    const state = await platform.checkSystemPermission('notifications')
+    if (state === 'prompt') await changeSystemPermission('notifications', state)
+    return
+  }
+  if (typeof Notification !== 'undefined' && Notification.permission === 'default') await Notification.requestPermission()
+}
+
+/** localStorage 可能被禁用或抛异常:读不到就当没问过,写不进就下次再问。 */
+function notificationAskedHere(): boolean {
+  try { return localStorage.getItem(NOTIFICATION_ASKED_KEY) !== null } catch { return false }
+}
+function rememberNotificationAsked(): void {
+  try { localStorage.setItem(NOTIFICATION_ASKED_KEY, '1') } catch { /* 见上 */ }
+}
+
 type SystemPermissionStates = Partial<Record<SystemPermission, SystemPermissionState>>
 
 const permissionLog = rendererLogger('system-permissions')

@@ -17,6 +17,7 @@ import { writeRead } from '../lib/readWriter'
 import { useGroupCreation } from './useGroupCreation'
 import { optimisticReplyFields, upsertMessageById } from '@gugu/core/shared/ui/messageListModels'
 import { useDevicePreferences } from '../lib/devicePreferences'
+import { requestAlertPermissionOnce } from '../lib/systemPermissions'
 import {
   openImRepository,
   imSelectors,
@@ -458,7 +459,10 @@ export function ChatProvider({ children, active = true }: { children: React.Reac
     if (activeChatIdRef.current === id) return
     activeChatIdRef.current = id
     setActiveChatIdState(id)
-    if (id) readChatWindow(id)
+    if (!id) return
+    readChatWindow(id)
+    // 每个私聊、群都从这里打开;智能体会话从看管页的时间线打开(AgentWatchPage)。
+    requestAlertPermissionOnce()
   }, [readChatWindow, setActiveChatIdState])
 
   const unreadNavigation = useChatUnreadStreamNavigation({ user, chatsRef, activeChatIdRef, getMessageSnapshotEpoch, setActiveChatId,
