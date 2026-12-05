@@ -140,6 +140,7 @@ function checkAgentOptions(args: Record<string, unknown>, draft: boolean, to: Di
   if (named(args.delivery) && args.delivery !== 'queue' && args.delivery !== 'defer') invalid("delivery is 'queue' or 'defer'");
   if (named(args.key) && (typeof args.key !== 'string' || !args.key)) invalid('key is a non-empty string');
   if ((named(args.delivery) || named(args.key)) && (draft || (to && !('agent' in to)))) invalid('delivery and key are for one of your agents: to { agent }');
+  if (named(args.key) && !named(args.delivery)) invalid("key replaces your message still waiting, so it needs delivery: 'queue' or 'defer'");
   if (named(args.spawn) && (draft || (to && !('new' in to)))) invalid('spawn is for a new agent: to { new: true }');
 }
 

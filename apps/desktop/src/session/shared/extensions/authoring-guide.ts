@@ -177,7 +177,7 @@ Handing something to someone (\`apiVersion\` 15):
 
 - \`dispatch(text, { to?, draft?, refs?, images?, visible?, delivery?, key?, spawn?, offer? })\` → \`{ to, id?, deferred? }\` |
   \`{ cancelled: true }\`. \`to\`: \`{ chat, member }\` (a whisper as the operator; \`visible: true\`: the chat sees it),
-  \`{ agent }\` (as \`session_message\`; \`delivery: 'queue' | 'defer'\`, \`key\` replaces your waiting one), \`{ new: true }\`
+  \`{ agent }\` (as \`session_message\`; \`delivery: 'queue' | 'defer'\`, \`key\`, with a \`delivery\`, replaces your waiting one), \`{ new: true }\`
   (\`spawn\`: \`session_spawn\`'s words; answers \`{ to: { agent } }\`). \`draft: true\`: only into \`{ chat }\`'s / \`{ agent }\`'s
   composer (or \`refs\`' chat; \`images: [blob]\` a chat's) — they send it, or not.
 - No \`to\` (a click or key): gugu's sheet shows the text (theirs to edit), the pills and whom — the chat's agents and people,
