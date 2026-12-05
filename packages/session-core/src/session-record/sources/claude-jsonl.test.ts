@@ -8,7 +8,7 @@ import { awaitPending } from '../../../../../tests/support/awaitFact';
 
 import type { RecordEntry, SessionRecordSource, SessionTimeline, TimelineAfterResult } from '../contract';
 import { createSessionTimeline } from '../timeline';
-import { createClaudeJsonlSource } from './claude-jsonl';
+import { createClaudeJsonlSource, resolveSessionFile } from './claude-jsonl';
 import { isDeliveryEnvelope, readDeliveryEnvelope } from '@gugu/core/local/agent/deliveryEnvelope';
 import { readQuestion } from './question-tools';
 import { SessionRecordForkDivergedError, SessionRecordNotFoundError } from './shared';
@@ -172,6 +172,23 @@ describe('claude jsonl 记录源', () => {
       roots: [root]
     });
     await expect(start(source)).rejects.toBeInstanceOf(SessionRecordNotFoundError);
+  });
+
+  it('finds the record where it was read before without searching the roots, but never outside them', async () => {
+    const { root, file } = await stage();
+    // Another file of that name earlier in the root: a search finds that one first.
+    const earlier = join(root, '-aaa', `${SESSION_ID}.jsonl`);
+    await mkdir(dirname(earlier), { recursive: true });
+    await writeFile(earlier, '');
+    const locator = { harness: 'claude' as const, providerSessionId: SESSION_ID, roots: [root] };
+    expect(await resolveSessionFile(locator)).toBe(earlier);
+    expect(await resolveSessionFile(locator, false, file)).toBe(file);
+    // A file read before under another root (the person's, for a read kept to the managed root) is not taken.
+    const other = await stage();
+    expect(await resolveSessionFile(locator, false, other.file)).toBe(earlier);
+    await rm(earlier);
+    await rm(file);
+    await expect(resolveSessionFile(locator, false, other.file)).rejects.toBeInstanceOf(SessionRecordNotFoundError);
   });
 
   it('把真实记录解码成领域事件', async () => {

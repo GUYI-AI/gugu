@@ -1,5 +1,5 @@
 import { readdir, stat } from 'node:fs/promises';
-import { basename, dirname, join } from 'node:path';
+import { basename, dirname, join, sep } from 'node:path';
 import { readFirstLines } from '@gugu/core/local/agent/transcriptInventory';
 import { readAllLines } from '@gugu/core/local/jsonl.mjs';
 import { isDeliveryEnvelope } from '@gugu/core/local/agent/deliveryEnvelope';
@@ -137,7 +137,8 @@ class ClaudeJsonlSource implements SessionRecordSource {
 
   async start(events: SessionRecordSourceEvents, resume?: SessionRecordResume): Promise<void> {
     this.events = events;
-    const path = await resolveSessionFile(this.locator, this.nativeChild);
+    // The file the saved read was of, when there is one: found again without searching the roots for it.
+    const path = await resolveSessionFile(this.locator, this.nativeChild, (resume?.data as ClaudeResumeData | undefined)?.primaryPath);
     this.primaryPath = path;
     this.openReader(path, events);
     this.resetTree();
@@ -294,11 +295,11 @@ class ClaudeJsonlSource implements SessionRecordSource {
   }
 
   recordPath(): Promise<string | null> {
-    return resolveSessionFile(this.locator, this.nativeChild).catch(() => null);
+    return resolveSessionFile(this.locator, this.nativeChild, this.primaryPath).catch(() => null);
   }
 
   async stamp(): Promise<string | null> {
-    const path = await resolveSessionFile(this.locator, this.nativeChild).catch(() => null);
+    const path = await resolveSessionFile(this.locator, this.nativeChild, this.primaryPath).catch(() => null);
     if (!path) return null;
     const info = await stat(path);
     // Subagents write their own files (one per subagent): a change there changes the stamp too.
@@ -656,8 +657,13 @@ async function readFirstMessageUuid(path: string): Promise<string | null> {
  * 项目目录名是 cwd 的转义，locator 只给根 —— 与其在这里再造一套转义规则（它随 claude 版本变），
  * 不如把根下的目录列一遍去 stat：一次 readdir + 若干 stat，几十毫秒，而且转义规则怎么变都不会错。
  */
-export async function resolveSessionFile(locator: SessionRecordLocator, nativeChild = false): Promise<string> {
+/**
+ * The session's record file. `known` (where it was found before) is taken as it is when it is still a file of that name
+ * under one of the roots; otherwise the roots are searched, which for a person's config root is every project in it.
+ */
+export async function resolveSessionFile(locator: SessionRecordLocator, nativeChild = false, known?: string | null): Promise<string> {
   const name = `${nativeChild ? 'agent-' : ''}${locator.providerSessionId}.jsonl`;
+  if (known && basename(known) === name && locator.roots.some((root) => known.startsWith(join(root, sep))) && await isFile(known)) return known;
   for (const root of locator.roots) {
     if (await isFile(join(root, name))) return join(root, name);
   }
