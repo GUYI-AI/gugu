@@ -194,10 +194,11 @@ export function marketRowsOf(shelf: ShelfState): MarketListItem[] {
   return shelf.status === 'ready' ? shelf.items : [];
 }
 
-/** The search box's placeholder for the tab. */
-export function searchPlaceholderOf(tab: AppsTab, translate: SessionTranslate): string {
+/** The search box's placeholder for the tab (the experts tab: for the kind it shows). */
+export function searchPlaceholderOf(tab: AppsTab, translate: SessionTranslate, expertKind: 'expert' | 'team' = 'expert'): string {
   return translate(tab === 'agents' ? 'apps.searchAgents'
-    : tab === 'connectors' ? 'apps.searchConnectors' : 'apps.searchApps');
+    : tab === 'connectors' ? 'apps.searchConnectors'
+    : tab === 'experts' ? (expertKind === 'team' ? 'expert.searchTeams' : 'expert.searchExperts') : 'apps.searchApps');
 }
 
 /** One App's permission switches in flight, from the `<extensionId>\u0000<permission>` keys. */

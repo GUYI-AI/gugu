@@ -2,7 +2,7 @@ import type { AgentProviderId } from '@gugu/session-plugins/agents';
 import { observer } from 'mobx-react-lite';
 import { useEffect, useMemo, useState } from 'react';
 import { asMounted, getGitRepositoryStore, getProjectStore } from '@renderer/features/projects/stores/project-selectors';
-import { useCreateSessionCallback } from '@renderer/features/sessions/create-session-modal/use-create-session-callback';
+import { useCreateSessionCallback, type ExpertCreation } from '@renderer/features/sessions/create-session-modal/use-create-session-callback';
 import { useCreateSessionState } from '@renderer/features/sessions/create-session-modal/use-create-session-state';
 import { useSessionSettings, type NewSessionSettings } from '@renderer/features/sessions/hooks/useSessionSettings';
 import { Unknown } from '@/components/ui/Unknown';
@@ -58,6 +58,7 @@ const NewSessionComposerReady = observer(function NewSessionComposerReady({
   workspaceId,
   preferredProvider,
   sendWithoutProject,
+  expert,
   askFolder,
 }: {
   projectId: string | undefined;
@@ -103,6 +104,8 @@ const NewSessionComposerReady = observer(function NewSessionComposerReady({
    * 任务在那边按同一条路建。能按 = 有内容、选中了智能体;`blocked` / `blockReason` 照旧挡。
    */
   sendWithoutProject?: (input: InitialSessionState) => void;
+  /** The expert the new agent carries, or the team it leads (AgentCreationBlock's expert chip). */
+  expert?: ExpertCreation | null;
   /**
    * No folder chosen yet (every Agent is born with one): send stays pressable, and pressing it asks for the folder here;
    * true = one was chosen, and the turn goes as soon as this box can send. A cancel sends nothing and says nothing.
@@ -156,6 +159,7 @@ const NewSessionComposerReady = observer(function NewSessionComposerReady({
     birthFolder,
     agentCardChatId,
     beforeCreate: remoteInstall.beforeCreate,
+    expert,
   });
   // 「这一轮带了内容」把附件一并算上:只有附件、没有文字也是一条真首轮(#4325)。
   const hasTurnContent =
@@ -175,8 +179,8 @@ const NewSessionComposerReady = observer(function NewSessionComposerReady({
   useEffect(() => {
     if (!sendWhenFolderChosen || !canSend) return;
     setSendWhenFolderChosen(false);
-    handleCreateSession();
-  }, [sendWhenFolderChosen, canSend, handleCreateSession]);
+    if (sendWithoutProject) sendWithoutProject(initialSession); else handleCreateSession();
+  }, [sendWhenFolderChosen, canSend, handleCreateSession, sendWithoutProject, initialSession]);
   // #2569 交过来的那一句(示例里发的第一句)人已经按过发送了:这一框一能发就替他发一次。只一次 —— 没成就和任何首句一样,
   // 原因写在框下、话留在框里,等他再按。还没有项目的框(示例自己那一框)❌ 替他发:交出去之后它可能还挂着一拍,
   // 这一格已经挪给项目的框了,在这里发只会没项目可建、把「一能发就发」用掉。
@@ -186,8 +190,9 @@ const NewSessionComposerReady = observer(function NewSessionComposerReady({
     draft.setHandoff({ ...handoff, sendWhenReady: false });
     handleCreateSession();
   }, [sendWithoutProject, draft, handoff, canSend, handleCreateSession]);
-  const submit = sendWithoutProject ? () => { if (canSend) sendWithoutProject(initialSession); }
-    : askFolder ? () => { if (canAsk) void askFolder().then(setSendWhenFolderChosen); }
+  // The folder comes first: a send without one (a team's hand-over included) asks for it, then goes.
+  const submit = askFolder ? () => { if (canAsk) void askFolder().then(setSendWhenFolderChosen); }
+    : sendWithoutProject ? () => { if (canSend) sendWithoutProject(initialSession); }
     : handleCreateSession;
 
   // 外层 wrapper 不画描边/圆角/底色(见 session-composer-styles.ts 的 sessionComposerFrameClassName):

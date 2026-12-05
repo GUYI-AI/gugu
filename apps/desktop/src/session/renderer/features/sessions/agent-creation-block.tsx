@@ -19,6 +19,15 @@ import { machineComposerProps, useMachineCreateContext } from './use-machine-cre
 import { defaultGroupMount, sameFolder } from './agent-folder-default';
 import { openFolderProject } from './open-folder-project';
 import { rememberGroupFolder, retryGroupFolderMemory, useGroupFolderMemory } from './group-agent-folder';
+import { getRendererSession } from '@/lib/sessionPublication';
+import type { Expert } from '@/lib/experts';
+import { openAppsLocation } from '@renderer/features/apps/apps-location';
+import { openChatOnScreen } from '@renderer/features/chats/open-chat';
+import { useNavigate } from '@renderer/lib/layout/navigation-provider';
+import type { ExpertCreation } from './create-session-modal/use-create-session-callback';
+import { ComposerExpertPicker, useExpertCatalog } from './composer-expert-picker';
+import { expertChoices } from './expert-choice';
+import { handTeamToNewGroup } from './expert-team-handoff';
 
 const folderPrompts = ['groupAgent.explainFolder', 'groupAgent.fixTest', 'groupAgent.summarizeFile'] as const;
 const generalPrompts = ['groupAgent.research', 'groupAgent.releaseNotes', 'groupAgent.brainstormNames'] as const;
@@ -175,6 +184,57 @@ function useAgentFolderChoice({ memoryKey, chatId, required = false, initial }: 
   };
 }
 
+/**
+ * The expert or team a new agent is created carrying (dev management msg:2fdb9cd1): the chip after the folder picker,
+ * kept with the draft (`expertChoices`). A team in a group is its lead plus members, created by this composer; a team
+ * picked on a private page is handed to a new group named after it (`handTeamToNewGroup`), whose box creates them.
+ */
+function useAgentExpert(draftKey: string, chatId: string | null, folder: { deviceId: string; path: string } | null | undefined) {
+  const { translate } = useSessionMessages();
+  const { navigate } = useNavigate();
+  const catalog = useExpertCatalog();
+  const expert = expertChoices.get(draftKey);
+  const [handing, setHanding] = useState(false);
+  const lead = expert?.teamLeadId ? catalog?.byId[expert.teamLeadId] ?? null : null;
+  const creation: ExpertCreation | null = expert && catalog ? {
+    expert,
+    lead,
+    members: expert.teamMemberIds.flatMap((id) => catalog.byId[id] ?? []),
+    memberFirstTurn: (member: Expert) => translate('expert.memberFirstTurn', { team: expert.name, lead: lead?.name ?? member.name }),
+  } : null;
+  const handTeam = expert?.kind === 'team' && !chatId ? (input: Parameters<typeof handTeamToNewGroup>[0]['input']) => {
+    const userId = getRendererSession()?.user.id;
+    if (!folder || !userId || handing) return;
+    setHanding(true);
+    void handTeamToNewGroup({ draftKey, input, team: expert, folder: { deviceId: folder.deviceId, path: folder.path }, userId })
+      .catch((error: unknown) => {
+        log.error('[agent-creation] hand a team to its new group failed', { team: expert.id, error: error instanceof Error ? error.message : String(error) });
+        toast({ title: translate('expert.teamGroupFailed'), tier: 'error' });
+      })
+      .finally(() => setHanding(false));
+  } : undefined;
+  return {
+    expert,
+    picker: (
+      <ComposerExpertPicker
+        choice={expert}
+        onPick={(next) => expertChoices.set(draftKey, next)}
+        disabled={handing}
+        onOpenMarket={() => {
+          expertChoices.openedMarketFrom({ draftKey, reopen: chatId ? () => openChatOnScreen(chatId, false) : () => navigate('new-session') });
+          openAppsLocation({ tab: 'experts' });
+        }}
+      />
+    ),
+    composerProps: {
+      expert: creation,
+      ...(handTeam && { sendWithoutProject: handTeam }),
+      // The catalog is read before an expert's agent can be created: its team's members come from it.
+      ...(expert && !catalog && { isContextPending: true }),
+    },
+  };
+}
+
 function MemoryReadFailed({ shown, retry }: { shown: boolean; retry: () => void }) {
   const { translate } = useSessionMessages();
   return shown ? <button type="button" className="mb-1 px-2 text-xs underline" onClick={retry}>{translate('sessionDispatch.projectMemoryFailed')}</button> : null;
@@ -214,13 +274,16 @@ export const AgentCreationBlock = observer(function AgentCreationBlock({
   const { translate } = useSessionMessages();
   const dock = useRef<HTMLDivElement>(null);
   const place = useAgentFolderChoice({ memoryKey, chatId, initial, required: Boolean(chatId) });
+  const team = useAgentExpert(draftKey, chatId, place.choice);
   return (
     <section data-testid={testId} className="flex min-h-0 min-w-0 flex-1 flex-col">
       <div className="flex min-h-0 flex-1 items-center justify-center px-4">
         <ComposerEmptyHero
           title={title}
           hint={hint}
-          starters={(place.choice ? folderPrompts : generalPrompts).map((key) => ({ label: translate(key), prompt: translate(key) }))}
+          starters={team.expert
+            ? team.expert.quickPrompts.map((prompt) => ({ label: prompt, prompt }))
+            : (place.choice ? folderPrompts : generalPrompts).map((key) => ({ label: translate(key), prompt: translate(key) }))}
           draftKey={draftKey}
           onStarter={() => { if (dock.current) focusSessionComposer(dock.current); }}
         />
@@ -228,13 +291,14 @@ export const AgentCreationBlock = observer(function AgentCreationBlock({
       <div className={sessionComposerDockBandClassName}>
         <div ref={dock} className={sessionComposerDockedWidthClassName} data-testid={`${testId}-composer`}>
           <MemoryReadFailed shown={place.readFailed} retry={place.retryReads} />
-          <ComposerTray bare projectPicker={null} devicePicker={place.devicePicker} folderPicker={place.folderPicker(lastUsedLabel)} host={place.host}>
+          <ComposerTray bare projectPicker={null} devicePicker={place.devicePicker} folderPicker={<>{place.folderPicker(lastUsedLabel)}{team.picker}</>} host={place.host}>
             <NewSessionComposer
               // A different computer is a different create target: its agents and models, not the last one's.
               key={place.remote ?? 'local'}
               {...composer}
               draftKey={draftKey}
               {...place.composerProps}
+              {...team.composerProps}
               onSessionCreated={(result) => {
                 place.remember();
                 onCreated?.(result);

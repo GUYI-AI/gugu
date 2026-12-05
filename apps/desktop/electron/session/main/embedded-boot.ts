@@ -545,7 +545,7 @@ export async function exportEmdashRawAcpLog(sessionId: string): Promise<string> 
 }
 
 export async function emdashProjectRoot(projectId: string): Promise<string | null> { return (await getProjectById(projectId))?.path ?? null }
-export { sessionBirthGroup as emdashBirthGroup, sessionPrivateFolder as emdashPrivateFolder } from '@main/core/sessions/session-birth-group';
+export { sessionBirthGroup as emdashBirthGroup, sessionBirthExpert as emdashBirthExpert, sessionPrivateFolder as emdashPrivateFolder } from '@main/core/sessions/session-birth-group';
 
 export {
   emdashSessionProvisionInput,

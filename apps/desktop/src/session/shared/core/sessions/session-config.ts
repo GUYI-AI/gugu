@@ -146,6 +146,8 @@ const sessionLaunchFields = {
   /** Its join there was announced (an App's agent, an ordinary seat); absent = a task seat, joined quietly. */
   birthJoinAnnounced: z.literal(true).optional(),
   birthFolder: z.object({ deviceId: z.string(), path: z.string() }).optional(),
+  /** The expert its agent was created carrying (create-session BirthExpert): put on at its first mint. */
+  birthExpert: z.object({ expertId: z.string(), teamId: z.string().optional() }).optional(),
   /** Typed session messages queued through sessions.sendMessage before the process is ready. */
   messageOutbox: z.array(sessionMessageSchema).optional(),
   /** Provider-neutral spawn lifecycle. Present only while a gugu_session spawn is starting. */
