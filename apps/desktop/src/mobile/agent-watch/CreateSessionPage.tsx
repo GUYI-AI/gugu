@@ -163,7 +163,6 @@ export function CreateSessionSheet({ group, onClose, onCreated }: GroupSheet & P
 }
 
 function CreateSessionForm({ agentCardGroup = null, onBack, onCreated }: CreateSessionPageProps & { agentCardGroup?: AgentCardGroup | null }) {
-  const { t } = useTranslation('main')
   const { t: tFlow } = useTranslation('mobileTaskFlow')
   const ownerId = useAuth().user?.id ?? null
   const { devices: hosts, phones } = useDevicesStore()
