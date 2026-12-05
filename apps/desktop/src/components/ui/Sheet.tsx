@@ -1,4 +1,4 @@
-import { useContext, type CSSProperties, type ReactNode } from 'react'
+import { useContext, useState, type CSSProperties, type ReactNode } from 'react'
 import type { Dialog as DialogPrimitive } from '@base-ui/react/dialog'
 import { useTranslation } from 'react-i18next'
 import { UiPortalContainerProvider, useUiPopupZIndex } from '@gugu/session-ui/react/primitives'
@@ -8,6 +8,7 @@ import { PhoneViewportContext } from '@/mobile/usePhoneViewport'
 import { Dialog } from './Dialog'
 import { sheetBackdropMotion, sheetContentMotion } from './sheetMotion'
 import { useBackLayer } from './sheetStack'
+import { useSheetKeyboardFollow } from './sheetKeyboardFollow'
 
 // 几何归 `.gg-window-layer`(tokens.css @@@window-layer):铺在 Windows 标题栏行下面,不盖住窗口外框。
 const sheetViewport = 'gg-window-layer flex justify-center pointer-events-none'
@@ -124,6 +125,8 @@ export function Sheet({
   const zIndex = zIndexProp ?? layered
   // Back offers the caller an Escape step first. The sheet closes only if it goes unhandled.
   useBackLayer(() => { if (!onEscape?.()) onClose() }, open)
+  const [popup, setPopup] = useState<HTMLElement | null>(null)
+  useSheetKeyboardFollow(mobile && open ? popup : null, viewport?.viewportHeight ?? null, viewport?.viewportOffsetTop ?? 0)
 
   function sheetMobileStyle(): CSSProperties {
     const viewportHeight = mobile ? viewport?.viewportHeight ?? null : null
@@ -192,6 +195,7 @@ export function Sheet({
           style={viewportStyle}
         >
           <Dialog.Popup
+            ref={setPopup}
             className={cn('gg-sheet-content', sheetContentMotion)}
             aria-modal="true"
             finalFocus={finalFocus}
