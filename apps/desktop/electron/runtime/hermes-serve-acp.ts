@@ -25,6 +25,7 @@ import {
   type ModelChoice,
 } from './hermes-serve/mapping.ts';
 import { managedOverlay, startServe, type AcpMcpServer, type Serve } from './hermes-serve/serve.ts';
+import { adoptEarlierSession } from './hermes-serve/adopt.ts';
 
 /**
  * The serve contract this bridge is written against. Hermes reports it in every session's info; a different
@@ -119,6 +120,24 @@ function requireGateway(): Gateway {
 }
 
 // ── serve lifecycle ────────────────────────────────────────────────────────────
+
+/** Hermes' answer to `session.resume` for an id its store does not have (v2026.9.24, measured 2026-12-05). */
+const SESSION_NOT_FOUND = 4007;
+
+/**
+ * A session Gugu started before Hermes ran in Gugu's own HERMES_HOME is in the person's store: move it over once
+ * (./hermes-serve/adopt.ts), then resume. Anything else, or a session already moved, keeps Hermes' own refusal.
+ */
+async function resumeOrAdopt(gw: Gateway, sessionId: string): Promise<Json> {
+  try {
+    return await gw.request('session.resume', { session_id: sessionId, source: 'acp' });
+  } catch (error) {
+    const guguHome = process.env.HERMES_HOME?.trim();
+    if (!(error instanceof GatewayError) || error.code !== SESSION_NOT_FOUND || !guguHome || !serve) throw error;
+    if (!(await adoptEarlierSession({ sessionId, guguHome, bin: hermesBin as string, serve }))) throw error;
+    return await gw.request('session.resume', { session_id: sessionId, source: 'acp' });
+  }
+}
 
 async function ensureGateway(mcpServers: AcpMcpServer[] | undefined): Promise<Gateway> {
   if (gateway) return gateway;
@@ -599,7 +618,7 @@ async function handleRequest(id: unknown, method: string, params: Json) {
   }
   if (method === 'session/load') {
     const gw = await ensureGateway(params.mcpServers as AcpMcpServer[] | undefined);
-    const resumed = await gw.request('session.resume', { session_id: String(params.sessionId ?? ''), source: 'acp' });
+    const resumed = await resumeOrAdopt(gw, String(params.sessionId ?? ''));
     await openSession({ ...resumed, stored_session_id: resumed.stored_session_id ?? params.sessionId }, gw);
     // Replay before answering: the host leaves its load window when it gets the response.
     if (((params._meta as Json | undefined)?.history as Json | undefined)?.replay !== false) {
