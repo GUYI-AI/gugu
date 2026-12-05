@@ -152,7 +152,11 @@ export class PageSessionsStore implements IDisposable {
     return this.onEvent(sessionCreatedChannel, ({ session }) => {
       if (session.id !== this.id || session.projectId !== this.projectId) return;
       runInAction(() => {
-        this.addSession(session);
+        // A session this page made optimistically (its name not chosen yet: the host picks it) takes the host's row as
+        // `reconcile` does, so its title and the turn header's name are there from the first frame they are drawn.
+        const held = this.sessions.get(session.id);
+        if (held) held.applySession(session);
+        else this.addSession(session);
       });
     });
   }
