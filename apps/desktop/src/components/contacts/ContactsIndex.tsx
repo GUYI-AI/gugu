@@ -28,7 +28,6 @@ import { useBackLayer } from '../ui/sheetStack'
 import { LoadingIndicator } from '@/lib/loading/LoadingIndicator'
 import { ContactsAzIndex } from './ContactsLetterPicker'
 import { SelectionCheckbox } from './ContactSearch'
-import { isOthersAgent } from '@/lib/agents/ownedAgentConversation'
 
 const rowKeyActivate = (activate: () => void) => (event: KeyboardEvent<HTMLDivElement>) => {
   if (event.key !== 'Enter' && event.key !== ' ') return
@@ -59,7 +58,7 @@ function ContactRow({ contact, currentUserId, selected, multiSelected, selection
   const { status } = useAgentDisplayStatus(contact.type === 'agent' ? contact.id : null)
   const { allowsLiveActions } = agentContactPresentation(status)
   const shownStatus = useShownAgentStatus().status(contact.id, status) // #7199 宿主闲时收回着:不画睡团
-  const isAnotherUsersAgent = isOthersAgent(contact, currentUserId)
+  const isAnotherUsersAgent = contact.type === 'agent' && Boolean(contact.owner_user_id) && contact.owner_user_id !== currentUserId
   const canSelect = selectionMode && !isAnotherUsersAgent
   const shownName = useShownAgentName({ name: displayName(contact), agentType: contact.agent_type, createdAt: !selectionMode && contact.type === 'agent' ? contact.created_at ?? undefined : undefined })
   const hasRowMenu = canOpenMenu()

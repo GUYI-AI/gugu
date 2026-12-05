@@ -3,13 +3,13 @@ import type { ChatItem, NotificationLevel } from '@gugu/core/shared/types/chat'
 import { useTranslation } from 'react-i18next'
 import { useChatStore } from '../../store/chatContext'
 import { useContactsStore } from '../../store/contactsContext'
+import { useAuth } from '../../store/auth'
 import { useToast } from '../toastContext'
 import { useMarkChatsRead } from '../../hooks/useMarkChatsRead'
 import { chatsInReadScope, conversationCanHide, hasUnreadInRows, personalConversationMenu, type PersonalConversationAction } from '@renderer/lib/conversation-row-menu'
 import { directoryRows, useDirectoryDevices, useLiveDeviceSessions } from '../../session/renderer/lib/remote-sessions/session-directory'
 import { nativeUnreadTargets } from '../../lib/nativeUnreadTargets'
 import { confirmOwnedAgentArchive } from '../../lib/archiveOwnedAgent'
-import { isOwnedAgentPeer } from '../../lib/agents/ownedAgentConversation'
 import { rendererLogger } from '../../lib/log'
 import { messageForUser } from '../../lib/userFacingError'
 import { MoreHorizontal } from '@/lib/icons'
@@ -39,13 +39,14 @@ type ChatRowContextMenuProps = {
 export function ChatRowContextMenu({ chat, onPin, onUnpinFromSidebar, onLeaveSplit, onOpenInWindow, onSetNotificationLevel, onHide, ...menu }: ChatRowContextMenuProps) {
   const { chats, identitiesById } = useChatStore('chats', 'identitiesById')
   const nativeRows = directoryRows(useDirectoryDevices(), useLiveDeviceSessions())
+  const { user } = useAuth()
   const { removeOwnedAgent, updateAgentProfile } = useContactsStore()
   const { t } = useTranslation('messaging')
   const { toast } = useToast()
   const markRead = useMarkChatsRead()
   const peer = chat.peer_user_id ? identitiesById[chat.peer_user_id] : undefined
   const agent = chat.kind === 'dm' && peer?.type === 'agent'
-  const ownedAgent = agent && isOwnedAgentPeer(peer.id) && !peer.removed_at ? peer : undefined
+  const ownedAgent = agent && user && peer.owner_user_id === user.id && !peer.removed_at ? peer : undefined
   const canArchive = !!ownedAgent && !ownedAgent.session_archived_at
   const name = chatDisplayName(chat, peer?.display_name)
   const scope = chatsInReadScope(chats, chat.id)

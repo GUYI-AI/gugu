@@ -71,7 +71,6 @@ import { useUnifiedMembers } from './useUnifiedMembers'
 import { useListenModeEditControls } from './useListenModeEditControls'
 import { ChevronRight } from '../../lib/icons'
 import type { RoomCollabError } from '../../hooks/useRoomCollab'
-import { isOwnedAgent } from '@/lib/agents/ownedAgentConversation'
 // gugu-dev#181「我的 agent」那一行的折叠箭头:放在计数后面,分区名留在和行、搜索、标题同一条左边线上。
 const myAgentsChevronStyle = (open: boolean): React.CSSProperties => ({
   width: 14, height: 14, flexShrink: 0, transform: open ? 'rotate(90deg)' : undefined,
@@ -386,8 +385,8 @@ function visibleMemberRoster(
   })
   const nothingMatches = Boolean(needle) && shownPeople.length === 0 && shownAgents.length === 0
   // gugu-dev#181:一个任务一个 agent,群里我的 agent 越开越多 ⇒ 收成一组「我的 agent · N」,点开再看;搜索时摊开。
-  const myAgents = shownAgents.filter((member) => isOwnedAgent(identities[member.id], currentUserId))
-  const otherAgents = shownAgents.filter((member) => !isOwnedAgent(identities[member.id], currentUserId))
+  const myAgents = shownAgents.filter((member) => identities[member.id]?.owner_user_id === currentUserId)
+  const otherAgents = shownAgents.filter((member) => identities[member.id]?.owner_user_id !== currentUserId)
   return { needle, shownPeople, shownAgents, nothingMatches, myAgents, otherAgents }
 }
 

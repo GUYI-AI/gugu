@@ -1,4 +1,5 @@
 import type { NativeComposerDraft } from '../nativeComposerHandoff'
+import type { ContactUser } from '@gugu/core/shared/types/contacts'
 import type { SessionDirectoryRow } from '@/session/renderer/lib/remote-sessions/session-directory'
 import type { SessionpageAgentContext } from '../sessionpageAgentProjection'
 import type { SenderFile } from '../guguLinks'
@@ -36,10 +37,9 @@ export function useOwnedAgentEntries(): boolean {
   return Boolean(useSyncExternalStore(listener => { window.addEventListener(CHANGED, listener); return () => window.removeEventListener(CHANGED, listener) }, entry, () => undefined))
 }
 
-type Owned = { type?: string | null; owner_user_id?: string | null } | null | undefined
-/** Whose agent it is, answered here only: this person's, or someone else's (an agent with no owner is neither). */
-export function isOwnedAgent(contact: Owned, ownerId: string | null | undefined): boolean { return !!ownerId && contact?.type === 'agent' && contact.owner_user_id === ownerId }
-export function isOthersAgent(contact: Owned, ownerId: string | null | undefined): boolean { return contact?.type === 'agent' && !!contact.owner_user_id && contact.owner_user_id !== ownerId }
+export function isOwnedAgent(contact: Pick<ContactUser, 'type' | 'owner_user_id'> | undefined, ownerId: string | null | undefined): boolean {
+  return !!ownerId && contact?.type === 'agent' && contact.owner_user_id === ownerId
+}
 
 /** All personal entry points name the existing session, never a second chat workspace. */
 export async function ownedAgentConversation(agentId: string, deps: {

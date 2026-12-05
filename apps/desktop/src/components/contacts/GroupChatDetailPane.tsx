@@ -23,7 +23,6 @@ import { ContactGroupAvatar } from './ContactSearch'
 import { GroupInviteRow } from './GroupInvite'
 import { ct, detailCaptionClass, detailPlaceholderClass, nameClampClass, profileBodyClass, profileCardStyles as card } from './contactsPanelStyles'
 import { ProfileCardAction } from './ProfileCardAction'
-import { isOwnedAgent } from '@/lib/agents/ownedAgentConversation'
 
 // 群资料:桌面通讯录的抽屉与手机群列表点进去的是同一份。头部(群头像 · 名字 · 人数 · 发消息,与 agent、人的资料卡同一排动作)、
 // 群号与项目文件夹、成员按「人 / Agent」分开列;我自己的 Agent 说它在哪台机器、此刻在做什么。
@@ -126,7 +125,7 @@ function MemberList({ label, total, members }: { label: string; total: number; m
       <div className={cn(detailCaptionClass, '!mb-1 flex justify-between')}><span>{label}</span><span>{total}</span></div>
       {members.map((member, index) => {
         const identity = identitiesById[member.id]
-        const mine = member.type === 'agent' && isOwnedAgent(identity, user?.id)
+        const mine = member.type === 'agent' && !!user?.id && identity?.owner_user_id === user.id
         return (
           <div key={member.id} className="flex min-h-[var(--control-h-touch)] min-w-0 items-center gap-3">
             <Avatar name={names[index]!} avatarUrl={identity?.avatar} seed={member.id} size="sm" isAgent={member.type === 'agent'} />

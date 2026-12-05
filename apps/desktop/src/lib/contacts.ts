@@ -27,7 +27,6 @@ import type {
   PublicGroupJoinResult,
   DiscoverableGroup,
 } from '@gugu/core/shared/types/contacts'
-import { isOwnedAgent } from '@/lib/agents/ownedAgentConversation'
 
 // 「新的请求」的好友申请:待处理的全读(按钮与角标靠它);已处理的只取最近 FRIEND_REQUEST_HISTORY_LIMIT 条、新的在前 ——
 // 历史无界,不排序不限量会被 PostgREST 的行数上限截成任意子集,连待处理的都可能被截掉。
@@ -250,7 +249,7 @@ function firstRpcRow<T>(data: T | T[] | null): T | null {
 
 async function enrichAgentMetadata(users: ContactUser[], currentUserId: string): Promise<ContactUser[]> {
   const ownedAgentIds = new Set(users
-    .filter((user) => isOwnedAgent(user, currentUserId))
+    .filter((user) => user.type === 'agent' && user.owner_user_id === currentUserId)
     .map((user) => user.id))
 
   if (ownedAgentIds.size === 0) return users
