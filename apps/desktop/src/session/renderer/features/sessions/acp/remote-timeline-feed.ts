@@ -1,9 +1,9 @@
 import type { TranscriptTurn } from '@gugu/session-core/acp/client';
-import type { LeanPage, SessionpageSessionEvent } from '@gugu/session-core/session-record/contract';
-import { emptyAgentWatchTimeline, prependOlder, type AgentWatchTimeline } from '@/components/session-watch/agent-watch-store';
-import { createHeldTurnReader, FOLDED, withWholeTurns } from '@/components/session-watch/folded-pages';
+import type { SessionpageSessionEvent } from '@gugu/session-core/session-record/contract';
+import { emptyAgentWatchTimeline, type AgentWatchTimeline } from '@/components/session-watch/agent-watch-store';
+import { FOLDED } from '@/components/session-watch/folded-pages';
 import { sessionStreamKey, sessionStreams, type SessionStreamState } from '@/components/session-watch/timeline-cache';
-import { followSessionStream, type TimelineStreamClient } from '@/components/session-watch/use-timeline-session';
+import { followSessionStream, type TimelineStreamClient } from '@/components/session-watch/session-stream';
 import { sessionpageSessionTimelineChannel } from '@shared/core/session-timeline/sessionTimelineEvents';
 import { onMachineEvent, rpcOn } from '@renderer/lib/ipc';
 import { machineLinkState, onMachineReconnected, subscribeMachineLink } from '@renderer/lib/machine-clients';
@@ -17,10 +17,11 @@ function streamError(stream: SessionStreamState): Error {
 }
 
 /** That machine's timeline through this window's line to it (`rpcOn`), trimmed for the wire (`transport-trim`). */
-function machineTimeline(machine: string) {
+function machineTimeline(machine: string): TimelineStreamClient {
   const host = rpcOn(machine).sessionTimeline;
-  const stream: TimelineStreamClient = {
+  return {
     fetchSnapshot: (_device, conversationId, limit, lean) => value(host.sessionSnapshot({ conversationId, limit, trim: true, lean })),
+    fetchOlder: (_device, conversationId, beforeTurnId, limit, lean) => value(host.sessionOlder({ conversationId, beforeTurnId, limit, trim: true, lean })),
     fetchAfter: (_device, conversationId, cursor, lean) => value(host.sessionAfter({ conversationId, cursor, trim: true, terminalPatch: true, lean })),
     subscribeSession: (_device, conversationId, subscriptionId, cursor, lean) =>
       value(host.sessionSubscribe({ conversationId, subscriptionId, cursor, trim: true, terminalPatch: true, lean })),
@@ -48,11 +49,6 @@ function machineTimeline(machine: string) {
       };
     },
   };
-  return {
-    stream,
-    older: (conversationId: string, beforeTurnId: string, limit?: number, lean?: LeanPage) =>
-      value(host.sessionOlder({ conversationId, beforeTurnId, limit, trim: true, lean })),
-  };
 }
 
 /**
@@ -63,13 +59,11 @@ function machineTimeline(machine: string) {
  */
 export class RemoteTimelineFeed implements TimelineFeed {
   private readonly key: { deviceId: string; sessionId: string };
-  private readonly machine: ReturnType<typeof machineTimeline>;
+  private readonly client: TimelineStreamClient;
   private reader: ReturnType<typeof followSessionStream> | null = null;
   private stopWatch: (() => void) | null = null;
   /** Settles an open still waiting when the page closes (the store checks its own generation after it). */
   private abandon: (() => void) | null = null;
-  private generation = 0;
-  readonly fillHeld: (itemId: string) => void;
 
   constructor(
     sessionId: string,
@@ -79,16 +73,7 @@ export class RemoteTimelineFeed implements TimelineFeed {
     private readonly failed: (error: unknown) => void,
   ) {
     this.key = { deviceId, sessionId };
-    this.machine = machineTimeline(deviceId);
-    this.fillHeld = createHeldTurnReader({
-      pages: {
-        snapshot: (limit) => this.machine.stream.fetchSnapshot(deviceId, sessionId, limit),
-        older: (beforeTurnId, limit) => this.machine.older(sessionId, beforeTurnId, limit),
-      },
-      turns: () => this.state.turns,
-      land: (whole) => this.reader?.setTimeline((current) => ({ ...current, turns: withWholeTurns(current.turns, whole) })),
-      failed,
-    });
+    this.client = machineTimeline(deviceId);
   }
 
   private get stream(): SessionStreamState | undefined {
@@ -107,10 +92,12 @@ export class RemoteTimelineFeed implements TimelineFeed {
     return this.state.hasOlder;
   }
 
+  readonly fillHeld = (itemId: string): void => this.reader?.fillHeld(itemId);
+
   /** Follows the session's stream; settles once it holds a timeline (at once when the page before held one). */
   open(): Promise<void> {
     this.close();
-    const reader = followSessionStream({ client: this.machine.stream, ...this.key, enabled: true, lean: FOLDED }, () => { this.generation++; });
+    const reader = followSessionStream({ client: this.client, ...this.key, enabled: true, lean: FOLDED }, this.failed);
     this.reader = reader;
     return new Promise((resolve, reject) => {
       let settled = false;
@@ -141,19 +128,13 @@ export class RemoteTimelineFeed implements TimelineFeed {
 
   /** The page before the oldest turn held, oldest first; empty at the top. */
   async older(): Promise<TranscriptTurn[]> {
-    const generation = this.generation;
-    const first = this.state.turns[0];
-    if (!this.reader || !this.state.hasOlder || !first) return [];
-    const page = await this.machine.older(this.key.sessionId, first.id, OLDER_PAGE, FOLDED);
-    if (generation !== this.generation || !this.reader) return [];
-    const held = new Set(this.state.turns.map((turn) => turn.id));
-    this.reader.setTimeline((current) => (current.turns[0]?.id === first.id ? prependOlder(current, page) : current));
-    return page.turns.filter((turn) => !held.has(turn.id));
+    const reader = this.reader;
+    const added = await reader?.older(OLDER_PAGE) ?? [];
+    return this.reader === reader ? added : [];
   }
 
   /** Stops reading the stream; the stream keeps its copy for the next reader of this session. */
   close(): void {
-    this.generation++;
     this.abandon?.();
     this.abandon = null;
     this.stopWatch?.();

@@ -7,7 +7,7 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { createSessionRecordSource, createSessionTimeline } from '@gugu/session-core/session-record'
 import type { RecordCursor, TimelineAfterResult } from '@gugu/session-core/session-record/contract'
 import { splitActiveTurn } from '@gugu/session-core/session-record/runtime-turn'
-import { followSessionStream, type TimelineStreamClient } from '@/components/session-watch/use-timeline-session'
+import { followSessionStream, type TimelineStreamClient } from '@/components/session-watch/session-stream'
 import { getAgentWatchStore } from '@renderer/lib/remote-sessions/local-store'
 import { sessionStreamKey, sessionStreams } from '@/components/session-watch/timeline-cache'
 
@@ -61,6 +61,7 @@ async function setup(name: string) {
       if (wire.rejectSnapshot) throw Object.assign(new Error('Session history unavailable'), { code: 'session_not_found' })
       return host.getSnapshot()
     }),
+    fetchOlder: vi.fn(async (_device: string, _session: string, beforeTurnId: string) => host.getOlder({ beforeTurnId })),
     fetchAfter: vi.fn(async (_device: string, _session: string, cursor: RecordCursor) => {
       await host.catchUp()
       return host.getAfter(cursor)

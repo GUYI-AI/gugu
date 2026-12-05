@@ -1,0 +1,226 @@
+import type { TranscriptTurn } from '@gugu/session-core/acp/client'
+import type { LeanPage, Settlement } from '@gugu/session-core/session-record/contract'
+import { rendererLogger } from '@/lib/log'
+import { messageForUser } from '@/lib/userFacingError'
+import { createHeldTurnReader } from './folded-pages'
+import { forgetSessionStream, hydrateCachedTimeline, initialSessionStream, sessionStreamKey, sessionStreams, updateSessionStream, writeCachedTimeline } from './timeline-cache'
+import { initialFollow, step, type Effect, type Failure, type Follow, type FollowEvent } from './timeline-follow'
+import { recoverTimelineRead } from './timeline-read-recovery'
+import type { SessionpageTimelineClient } from './use-timeline-session'
+
+/**
+ * A session's stream: the one copy of its timeline in this window, read from its machine and followed, shared by every
+ * page showing it (the timeline page, the peek view, a question card, the desktop session page). A reader that comes
+ * after another continues from the copy that one held, ❌ reads the first page again.
+ *
+ * What is read when, and what a result does to the copy, is `timeline-follow`'s `step`. This file is its shell: it
+ * turns a client's answers and pushes into events, carries out the effects, and writes the state to `sessionStreams`.
+ */
+
+/** What following a session's stream asks of its machine: pages, the subscription and its pushes, the link. */
+export type TimelineStreamClient = Pick<SessionpageTimelineClient, 'fetchSnapshot' | 'fetchAfter' | 'fetchOlder' | 'subscribeSession' | 'unsubscribeSession'
+  | 'subscribeSessionEvents' | 'subscribeSessionErrors' | 'onLinkChange' | 'reconcileOnSubscribe'>
+/** `lean`: the first page following a session sets it for the stream; folded pages keep what reply progress and question cards read. */
+export type FollowParams = { client: TimelineStreamClient; deviceId: string; sessionId: string; enabled: boolean; lean?: LeanPage }
+
+const timelineLog = rendererLogger('agent-watch/timeline')
+
+export function newLocalId(): string {
+  const browser: { crypto?: { randomUUID?: Crypto['randomUUID'] } } = globalThis
+  const randomUUID = browser.crypto?.randomUUID
+  if (typeof randomUUID !== 'function') throw new Error('crypto.randomUUID is required to mint a sessionpage subscription / pending-send id')
+  return randomUUID.call(browser.crypto)
+}
+
+/** 设备接口报的错带 code(跨 bundle 时 instanceof 不可靠,按形状认)。 */
+export function rpcErrorCode(err: unknown): string | null {
+  const code = err && typeof err === 'object' && 'code' in err ? err.code : null
+  return typeof code === 'string' ? code : null
+}
+
+const failureOf = (err: unknown): Failure => ({ message: messageForUser(err), code: rpcErrorCode(err) })
+
+/** One follow of a session's host stream, shared by every page showing it (ref-counted); writes `sessionStreams`. */
+type SessionFollow = {
+  params: FollowParams
+  followers: number
+  /** Hear a held turn's whole read fail: every page showing the stream. */
+  readFailed: Set<(error: unknown) => void>
+  state: () => Follow
+  dispatch: (event: FollowEvent) => void
+  catchUp: () => Promise<void>
+  older: (limit?: number) => Promise<TranscriptTurn[]>
+  fillHeld: (itemId: string) => void
+  dispose: () => void
+}
+// One follow per session stream (the entry it writes): ❌ per client object or `enabled`.
+const follows = new Map<string, SessionFollow>()
+
+function createFollow(first: FollowParams): SessionFollow {
+  const { deviceId, sessionId } = first
+  const key = { deviceId, sessionId }
+  const id = sessionStreamKey(key)
+  let state = initialFollow(newLocalId(), sessionStreams.get()[id] ?? initialSessionStream(key), { reconcileOnSubscribe: first.client.reconcileOnSubscribe })
+  /** What a run holds open: its push listeners, its timers, its reads. Released when the run ends. */
+  const runs = new Map<number, { abort: AbortController; release: Array<() => void>; listening: boolean }>()
+  const runOf = (run: number) => {
+    let held = runs.get(run)
+    if (!held) runs.set(run, (held = { abort: new AbortController(), release: [], listening: false }))
+    return held
+  }
+  const caughtUp: Array<() => void> = []
+  const olderReads = new Map<string, Promise<TranscriptTurn[]>>()
+
+  const follow: SessionFollow = {
+    params: first, followers: 0, readFailed: new Set(),
+    state: () => state,
+    dispatch: (event) => {
+      const next = step(state, event)
+      const shown = state.stream
+      state = next.state
+      if (state.stream !== shown) updateSessionStream(key, state.stream)
+      for (const effect of next.effects) carryOut(effect)
+      if (!state.reading) for (const done of caughtUp.splice(0)) done()
+    },
+    catchUp: () => {
+      follow.dispatch({ kind: 'catchUp' })
+      return state.reading ? new Promise((resolve) => { caughtUp.push(resolve) }) : Promise.resolve()
+    },
+    // 基准是手里**最早那一轮的 id**(❌ 不是下标:两次请求之间那一轮可能被分叉掉,下标会指到另一轮上去)。
+    older: (limit) => {
+      const pinned = state.stream.timeline
+      const oldest = pinned.turns.at(0)
+      if (!pinned.hasOlder || !oldest) return Promise.resolve([])
+      const epoch = pinned.cursor?.epoch ?? null
+      const asked = `${epoch}\u0000${oldest.id}`
+      const reading = olderReads.get(asked) ?? follow.params.client.fetchOlder(deviceId, sessionId, oldest.id, limit, follow.params.lean).then((page) => {
+        const held = new Set(state.stream.timeline.turns.map((turn) => turn.id))
+        follow.dispatch({ kind: 'older', oldest: oldest.id, epoch, page })
+        return state.stream.timeline.turns.filter((turn) => !held.has(turn.id))
+      }).finally(() => { olderReads.delete(asked) })
+      olderReads.set(asked, reading)
+      return reading
+    },
+    fillHeld: createHeldTurnReader({
+      pages: {
+        snapshot: (limit) => follow.params.client.fetchSnapshot(deviceId, sessionId, limit),
+        older: (beforeTurnId, limit) => follow.params.client.fetchOlder(deviceId, sessionId, beforeTurnId, limit),
+      },
+      turns: () => state.stream.timeline.turns,
+      land: (whole) => follow.dispatch({ kind: 'held', whole }),
+      failed: (error) => { for (const failed of [...follow.readFailed]) failed(error) },
+    }),
+    dispose: () => {
+      follow.dispatch({ kind: 'close' })
+      stopLink()
+      document.removeEventListener('visibilitychange', onVisible)
+      // Its link, phase and error were this follow's (❌ the next open's first frame).
+      forgetSessionStream(key)
+    },
+  }
+
+  const answer = <T>(run: number, asked: Promise<T>, landed: (value: T) => FollowEvent, failed: 'loadFailed' | 'afterFailed') => {
+    void asked.then((value) => follow.dispatch(landed(value)), (err: unknown) => follow.dispatch({ kind: failed, run, failure: failureOf(err) }))
+  }
+  const carryOut = (effect: Effect): void => {
+    const { client, lean } = follow.params
+    switch (effect.kind) {
+      case 'hydrate': {
+        const { run, budgetMs } = effect
+        const stored = hydrateCachedTimeline(key)
+        const within = budgetMs === null ? stored : Promise.race([stored, new Promise<null>((resolve) => setTimeout(resolve, budgetMs, null))])
+        void within.then((timeline) => follow.dispatch({ kind: 'hydrated', run, stored: timeline }))
+        return
+      }
+      case 'snapshot':
+        return answer(effect.run, client.fetchSnapshot(deviceId, sessionId, undefined, lean), (snapshot) => ({ kind: 'snapshot', run: effect.run, snapshot }), 'loadFailed')
+      case 'subscribe': {
+        const { run, subscriptionId, cursor } = effect
+        const held = runOf(run)
+        // 先挂监听再发 subscribe:反过来的话,宿主在应答与挂监听之间推的那一批没人收。
+        if (!held.listening) {
+          held.listening = true
+          held.release.push(client.subscribeSessionEvents(deviceId, subscriptionId, (result) => follow.dispatch({ kind: 'pushed', run, result })))
+          const stopErrors = client.subscribeSessionErrors?.(deviceId, subscriptionId, (err) => follow.dispatch({ kind: 'hostEnded', run, failure: failureOf(err) }))
+          if (stopErrors) held.release.push(stopErrors)
+        }
+        return answer(run, client.subscribeSession(deviceId, sessionId, subscriptionId, cursor, lean), () => ({ kind: 'subscribed', run }), 'loadFailed')
+      }
+      case 'unsubscribe': {
+        const held = runs.get(effect.run)
+        runs.delete(effect.run)
+        held?.abort.abort()
+        for (const release of held?.release ?? []) release()
+        // 退订是尽力而为:页面已经走了,退订失败只会让宿主多推一会儿给没人听的 subscriptionId。
+        void client.unsubscribeSession(deviceId, effect.subscriptionId).catch(() => undefined)
+        return
+      }
+      case 'after': {
+        const { run, cursor } = effect
+        // 会自己好的读失败按既有退避自动补几次,耗尽才报;期间不把重试按钮留给用户。
+        return answer(run, recoverTimelineRead(() => client.fetchAfter(deviceId, sessionId, cursor, lean), runOf(run).abort.signal),
+          (result) => ({ kind: 'after', run, asked: cursor, result }), 'afterFailed')
+      }
+      case 'timer': {
+        const timer = setTimeout(() => follow.dispatch({ kind: 'retry', run: effect.run }), effect.ms)
+        runOf(effect.run).release.push(() => clearTimeout(timer))
+        return
+      }
+      case 'keep':
+        // 走之前把手里这份存下来:下次进来第一帧就有东西。
+        return writeCachedTimeline(key, effect.timeline)
+      case 'note':
+        return timelineLog[effect.level](effect.fields, effect.message)
+    }
+  }
+
+  // 窗口断了:标断开;又通了:那台机器已经拆了这条订阅(订阅跟着窗口生灭),整个重来 —— 手里有游标就只重订 + 补差量。
+  const stopLink = first.client.onLinkChange(deviceId, (open) => follow.dispatch({ kind: 'link', open }))
+  const onVisible = () => { if (document.visibilityState === 'visible') void follow.catchUp() }
+  document.addEventListener('visibilitychange', onVisible)
+  return follow
+}
+
+/**
+ * Follow a session's host stream from one more page. `readFailed` hears a held turn's whole read fail.
+ * 三条路都汇进同一个 reducer(见 agent-watch-store):① 进入时的整份快照 ② 订阅推来的增量 ③ 重连 / 回前台后拿 cursor
+ * 调 after 补的那一段。❌ 不为「重连」另写一套合并逻辑 —— 两套合并必然分叉,而分叉的症状是消息重复或缺一段。
+ */
+export function followSessionStream(params: FollowParams, readFailed: (error: unknown) => void = () => undefined) {
+  const id = sessionStreamKey(params)
+  let follow = follows.get(id)
+  if (!follow) {
+    follows.set(id, (follow = createFollow(params)))
+    follow.dispatch({ kind: 'start', live: params.enabled })
+  } else if (params.enabled && !follow.params.enabled) {
+    // A page that can reach the machine joins one that could not: the follow reads now (❌ stays on the cached picture).
+    follow.params = params
+    follow.dispatch({ kind: 'start', live: true })
+  }
+  const active = follow
+  active.followers += 1
+  active.readFailed.add(readFailed)
+  return {
+    detach: () => {
+      active.readFailed.delete(readFailed)
+      if (--active.followers > 0) return
+      follows.delete(id)
+      active.dispose()
+    },
+    /** Ask now for what came after the cursor (a revert, read at once); settles when it has landed or failed. */
+    catchUp: () => active.catchUp(),
+    /** Reads the page before the oldest turn held into the stream; resolves with the turns it added (none at the top, or when it no longer fits). */
+    older: (limit?: number) => active.older(limit),
+    /** A row of a turn sent folded came on screen from behind a fold: read that turn whole (`folded-pages`). */
+    fillHeld: (itemId: string) => active.fillHeld(itemId),
+    /** The host's own word on a settlement (an answer's reply), merged in. */
+    settled: (settlement: Settlement) => active.dispatch({ kind: 'settled', settlement }),
+    /** Read again from the host; `fresh` reads a snapshot whatever is held. */
+    restart: (fresh = false) => active.dispatch({ kind: 'start', live: active.params.enabled, fresh }),
+  }
+}
+
+/** The copy held of this session was reconciled with its machine: only then is a row not in it known to be new. */
+export function sessionStreamSynced(key: { deviceId: string; sessionId: string }): boolean {
+  return follows.get(sessionStreamKey(key))?.state().synced === true
+}

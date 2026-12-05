@@ -25,13 +25,14 @@ vi.mock('@renderer/lib/ipc', () => ({
 }))
 vi.mock('@renderer/lib/machine-clients', () => ({ machineLinkState: () => 'open', subscribeMachineLink: () => () => undefined, onMachineReconnected: () => () => undefined }))
 
-const { followSessionStream } = await import('@/components/session-watch/use-timeline-session')
+const { followSessionStream } = await import('@/components/session-watch/session-stream')
 const { RemoteTimelineFeed } = await import('../../../../apps/desktop/src/session/renderer/features/sessions/acp/remote-timeline-feed')
 const { sessionStreams, sessionStreamKey } = await import('@/components/session-watch/timeline-cache')
 
 /** The timeline page's own client (the phone / peek one). */
 const pageClient = {
   fetchSnapshot: async () => snapshot(),
+  fetchOlder: async () => { throw new Error('not asked here') },
   fetchAfter: async () => { host.afters += 1; throw new Error('not asked here') },
   subscribeSession: async (_d: string, _s: string, _id: string, cursor: unknown) => { host.subscribedFrom.push(cursor) },
   unsubscribeSession: async () => undefined,
