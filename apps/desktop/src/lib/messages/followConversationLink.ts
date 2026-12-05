@@ -2,14 +2,24 @@ import { followLink, openLinkTarget, OpenSuperseded } from '../guguLinks'
 import { chatService } from '../chat'
 import { getCurrentAuthUserId } from '../supabase'
 import { parseAttachmentContent } from '@gugu/core/shared/ui/attachmentModels'
+import { parseGuguLink } from '@gugu/core/shared/ui/guguLink'
 import { notify } from '../notices'
 import { messageForUser } from '../userFacingError'
 import { parseSentAttachmentLink } from '@gugu/session-core/session-record/send-receipt'
 
-/** Sent-file receipts can name a message before its folder-file pointer is in the local IM window. */
-export function followConversationLink(href: string): boolean {
+/**
+ * Sent-file receipts can name a message before its folder-file pointer is in the local IM window. `askedIn`: the
+ * conversation the transcript is (an agent's page: the private chat with it) — a folder file's link opens there when that
+ * conversation shows the file's folder (`chatShowingFile`), so beside the agent's page, ❌ its group brought up instead.
+ */
+export function followConversationLink(href: string, askedIn?: string | null): boolean {
   const target = parseSentAttachmentLink(href)
-  if (!target) return followLink(href)
+  if (!target) {
+    const file = askedIn ? parseGuguLink(href) : null
+    if (file?.kind !== 'file') return followLink(href)
+    void openLinkTarget(file, { from: { chatId: askedIn! } }).catch(error => { if (!(error instanceof OpenSuperseded)) notify({ tier: 'error', title: messageForUser(error) }) })
+    return true
+  }
   void openMessageAttachment(target.messageId, target.chatId).catch(error => { if (!(error instanceof OpenSuperseded)) notify({ tier: 'error', title: messageForUser(error) }) })
   return true
 }
