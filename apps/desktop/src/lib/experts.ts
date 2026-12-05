@@ -49,12 +49,11 @@ export const expertCatalog = replica({
   name: 'expertCatalog',
   scope: 'account',
   read: async (): Promise<ExpertCatalog> => {
-    const identity = dataClient.schema('identity')
     const [experts, uses] = await Promise.all([
-      identity.from('experts')
+      dataClient.schema('identity').from('experts')
         .select('id,slug,kind,name,profession,category,description,tags,quick_prompts,summary,team_lead_id,team_member_ids,owner_user_id')
         .order('sort_order').order('created_at'),
-      identity.from('expert_uses').select('expert_id,used_at'),
+      dataClient.schema('identity').from('expert_uses').select('expert_id,used_at'),
     ])
     if (experts.error) throw experts.error
     if (uses.error) throw uses.error
