@@ -9,7 +9,7 @@ import type { TranscriptTurn } from '@session-chat/model';
 import { recordOpenScenario, recordScenario, runScenario, type Report, type Scenario } from './driver';
 import { handScenarios } from './scenarios';
 
-const folded = import.meta.glob<{ name: string; steps: { lines: number; turns: TranscriptTurn[]; expected: { line: number; text: string }[] }[]; error: string | null }>(
+const folded = import.meta.glob<{ name: string; steps: { lines: number; turns: TranscriptTurn[]; expected: { id: string; line: number; text: string }[] }[]; error: string | null }>(
   './.folded/*.json', { eager: true, import: 'default' });
 
 const onlyRaw = (import.meta.env.VITE_RENDER_VERIFY_ONLY as string | undefined)?.split(',').filter(Boolean) ?? [];

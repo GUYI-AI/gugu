@@ -8,9 +8,10 @@
  * R4 not-blank — once a handed-over message has been on screen, the page never goes without a row with content.
  * "On screen" means the words lie inside the card's visible box, not only in its DOM (a folded bubble hides its end).
  * R5 kept      — a user message once on screen (and not withdrawn by the host) stays on screen in every frame.
- * R6 fold      — after the page settles: a live turn's process is open while it is the newest process on the page
- *                (a steered turn's earlier segments are finished ones), a finished one closed, a reader's own
- *                toggle kept across the turn's end. Rows that cannot fold (no steps) are not judged.
+ * R6 fold      — after the page settles: a process the page marks live is open, one it marks finished is closed, a
+ *                reader's own toggle is kept across the turn's end; and no process of a turn the host has ended is
+ *                still marked live. Which segment is live is the page's call (turn-fold splits a turn at questions,
+ *                arrivals and sends); the ledger only knows turns. Rows that cannot fold (no steps) are not judged.
  * R9 timely    — a handed-over user message is on screen within LATE_FRAMES painted frames.
  */
 
@@ -25,15 +26,28 @@ export type Ledger = {
   promised: readonly Promised[];
   /** Ids of promised messages that must be on screen now (the tail: older ones may be virtualised away). */
   mustShow: ReadonlySet<string>;
-  /** Expected fold per `[data-conversation-process]` id, checked only at settle points. `live`: open if newest. */
-  fold?: ReadonlyMap<string, 'open' | 'closed' | 'live'>;
+  /** The reader's own toggles: `[data-conversation-process]` id → open. Checked at settle points. */
+  toggled?: ReadonlyMap<string, boolean>;
+  /** Turns the host has ended (`<turnId>:process`): none of their process rows may still be marked live. */
+  ended?: ReadonlySet<string>;
   /** Promised ids already seen on screen at least once. */
   shownOnce: ReadonlySet<string>;
   /** Painted frames each promised id has been owed so far. */
   owedFrames: ReadonlyMap<string, number>;
 };
 
-export type Violation = { rule: RuleId; detail: string; evidence: string };
+/**
+ * `focus`: the element worth a close-up screenshot (where misplaced words actually are). `absent`: the promised id
+ * whose words are nowhere in the page — maybe lost, maybe only scrolled out of the rendered window; the driver
+ * scrolls to tell (driver.ts `confirmAbsent`).
+ */
+export type Violation = { rule: RuleId; detail: string; evidence: string; focus?: HTMLElement; absent?: string };
+
+/** Whether a message's words are anywhere in the page's rows, drawn or clipped. */
+export function wordsInPage(host: HTMLElement, text: string): boolean {
+  const k = squash(key(text));
+  return [...host.querySelectorAll<HTMLElement>('[data-row-kind]')].some((row) => squash(row.textContent ?? '').includes(k));
+}
 
 const RAW = /<\/?gugu_[a-z_]+|<!\[CDATA\[/;
 
@@ -45,9 +59,15 @@ export const key = (text: string) => text.replace(/\s+/g, ' ').trim().slice(0, 4
 
 type Card = { id: string; text: string; height: number; el: HTMLElement };
 
+/**
+ * A person's message as drawn: a user card, or a conversation card on the reader's right that holds none (a person's
+ * message arriving mid-turn is drawn that way, with its sender's name).
+ */
 function cards(host: HTMLElement): Card[] {
-  return [...host.querySelectorAll<HTMLElement>('[data-user-card]')].map((el) => ({
-    id: el.getAttribute('data-user-card') ?? '',
+  const right = [...host.querySelectorAll<HTMLElement>('[data-agent-conversation-message][data-side="right"]')]
+    .filter((el) => !el.querySelector('[data-user-card]'));
+  return [...host.querySelectorAll<HTMLElement>('[data-user-card]'), ...right].map((el) => ({
+    id: el.getAttribute('data-user-card') ?? el.getAttribute('data-agent-conversation-message') ?? '',
     text: (el.textContent || '').replace(/\s+/g, ' ').trim(),
     height: el.getBoundingClientRect().height,
     el,
@@ -56,35 +76,37 @@ function cards(host: HTMLElement): Card[] {
 
 /**
  * Whether the words a key starts with are where a reader can see them: inside every clipping box up to the card
- * (a folded bubble keeps its text in the DOM but cuts it off at "Show all"). The words are looked up by their first
- * 12 characters in one text node, else their first word; not finding them counts as not visible, so a miss is loud.
+ * (a folded bubble keeps its text in the DOM but cuts it off at "Show all"). The card's text nodes are joined without
+ * whitespace (a mention or link splits words across nodes) to find where the words start; not finding them counts as
+ * not visible, so a miss is loud.
  */
 function wordsVisible(card: HTMLElement, k: string): boolean {
-  // The words' start: their first 12 characters if one text node holds them, else their first word.
-  const pattern = (probe: string) => new RegExp(probe.trim().split(/\s+/).map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('\\s+'));
-  const probes = [pattern(k.slice(0, 12)), pattern(k.split(' ')[0]!)];
-  for (const probe of probes) {
-    const walker = document.createTreeWalker(card, NodeFilter.SHOW_TEXT);
-    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-      const raw = node.textContent ?? '';
-      const found = probe.exec(raw);
-      if (!found) continue;
-      const range = document.createRange();
-      range.setStart(node, found.index);
-      range.setEnd(node, found.index + 1);
-      const r = range.getBoundingClientRect();
-      if (r.height === 0) return false;
-      for (let el: HTMLElement | null = node.parentElement; el; el = el.parentElement) {
-        if (getComputedStyle(el).overflow !== 'visible') {
-          const box = el.getBoundingClientRect();
-          if (r.top < box.top - 1 || r.bottom > box.bottom + 1) return false;
-        }
-        if (el === card) break;
-      }
-      return true;
-    }
+  const nodes: { node: Text; from: number; offsets: number[] }[] = [];
+  let joined = '';
+  const walker = document.createTreeWalker(card, NodeFilter.SHOW_TEXT);
+  for (let node = walker.nextNode() as Text | null; node; node = walker.nextNode() as Text | null) {
+    const raw = node.data;
+    const offsets: number[] = [];
+    for (let i = 0; i < raw.length; i += 1) if (!/\s/.test(raw[i]!)) { offsets.push(i); joined += raw[i]; }
+    nodes.push({ node, from: joined.length - offsets.length, offsets });
   }
-  return false;
+  const at = joined.indexOf(squash(k));
+  if (at < 0) return false;
+  const hit = nodes.find((n) => at >= n.from && at < n.from + n.offsets.length)!;
+  const range = document.createRange();
+  const offset = hit.offsets[at - hit.from]!;
+  range.setStart(hit.node, offset);
+  range.setEnd(hit.node, offset + 1);
+  const r = range.getBoundingClientRect();
+  if (r.height === 0) return false;
+  for (let el: HTMLElement | null = hit.node.parentElement; el; el = el.parentElement) {
+    if (getComputedStyle(el).overflow !== 'visible') {
+      const box = el.getBoundingClientRect();
+      if (r.top < box.top - 1 || r.bottom > box.bottom + 1) return false;
+    }
+    if (el === card) break;
+  }
+  return true;
 }
 
 /** The promised text a card draws: the longest one it contains ("hello" must not claim "hello again"). */
@@ -158,22 +180,34 @@ export function frameRules(host: HTMLElement, ledger: Ledger): Violation[] {
   for (const p of ledger.promised) {
     if (!ledger.mustShow.has(p.id) || !key(p.text)) continue;
     if (userCards.some((card) => shown(card, p.text, ledger.promised))) continue;
-    const evidence = userCards.map((c) => `${c.id}:${c.text.slice(0, 30)}`).join(' | ') || 'no user cards';
-    if (ledger.shownOnce.has(p.id)) out.push({ rule: 'R5', detail: `user message "${key(p.text)}" (${p.id}) left the screen`, evidence });
-    else if ((ledger.owedFrames.get(p.id) ?? 0) > LATE_FRAMES) out.push({ rule: 'R9', detail: `user message "${key(p.text)}" (${p.id}) not drawn ${LATE_FRAMES} frames after it was handed over`, evidence });
+    // Where the words are, if anywhere: another kind of row, a card that clips them, or nowhere in the page.
+    const holder = [...host.querySelectorAll<HTMLElement>('[data-row-kind]')].find((row) => squash(row.textContent ?? '').includes(squash(key(p.text))));
+    const box = holder?.getBoundingClientRect();
+    const inside = holder?.parentElement?.closest<HTMLElement>('[data-slot], [data-row-kind], [aria-hidden="true"]');
+    const where = holder && box ? `words in a ${holder.getAttribute('data-row-kind')} row (${holder.getAttribute('data-item-id') ?? ''}) at ${Math.round(box.top)},${Math.round(box.height)}px`
+      + (inside ? ` inside ${inside.getAttribute('data-slot') ?? inside.getAttribute('data-row-kind') ?? 'aria-hidden'}` : '') : 'words nowhere in the page';
+    const markup = holder ? ` markup: ${holder.outerHTML.replace(/\s+/g, ' ').slice(0, 700)};` : '';
+    const evidence = `${where};${markup} user cards: ${userCards.map((c) => `${c.id}:${c.text.slice(0, 30)}`).join(' | ') || 'none'}`;
+    if (ledger.shownOnce.has(p.id)) out.push({ rule: 'R5', detail: `user message "${key(p.text)}" (${p.id}) left the screen`, evidence, focus: holder, absent: holder ? undefined : p.id });
+    else if ((ledger.owedFrames.get(p.id) ?? 0) > LATE_FRAMES) out.push({ rule: 'R9', detail: `user message "${key(p.text)}" (${p.id}) not drawn ${LATE_FRAMES} frames after it was handed over`, evidence, focus: holder, absent: holder ? undefined : p.id });
   }
   return out;
 }
 
 export function settleRules(host: HTMLElement, ledger: Ledger): Violation[] {
   const out: Violation[] = [];
-  const all = [...host.querySelectorAll<HTMLElement>('[data-conversation-process]')];
-  for (const [id, expected] of ledger.fold ?? []) {
-    const row = host.querySelector<HTMLElement>(`[data-conversation-process="${CSS.escape(id)}"]`);
-    if (!row || !row.hasAttribute('aria-expanded')) continue;
-    const want = expected !== 'live' ? expected : row === all.at(-1) ? 'open' : 'closed';
+  for (const row of host.querySelectorAll<HTMLElement>('[data-conversation-process]')) {
+    if (!row.hasAttribute('aria-expanded')) continue;
+    const id = row.getAttribute('data-conversation-process') ?? '';
+    const live = row.getAttribute('data-live') === 'true';
     const got = row.getAttribute('aria-expanded') === 'true' ? 'open' : 'closed';
-    if (got !== want) out.push({ rule: 'R6', detail: `process ${id} is ${got}, expected ${want}`, evidence: row.outerHTML.slice(0, 200) });
+    const own = ledger.toggled?.get(id);
+    const want = own !== undefined ? (own ? 'open' : 'closed') : live ? 'open' : 'closed';
+    const why = own !== undefined ? 'the reader set it' : live ? 'marked live' : 'marked finished';
+    if (got !== want) out.push({ rule: 'R6', detail: `process ${id} is ${got}, expected ${want} (${why})`, evidence: row.outerHTML.slice(0, 200) });
+    if (live && ledger.ended?.has(id.replace(/#\d+$/, ''))) {
+      out.push({ rule: 'R6', detail: `process ${id} still marked live after its turn ended`, evidence: row.outerHTML.slice(0, 200) });
+    }
   }
   return out;
 }

@@ -22,6 +22,8 @@ import type { SessionRecordSource } from '../../src/session-record/contract';
 
 const FIXTURES = fileURLToPath(new URL('../../src/session-record/__fixtures__/', import.meta.url));
 const RECORDS = fileURLToPath(new URL('../../../session-chat-ui/src/tests/render-verify/records/', import.meta.url));
+/** Real session records cut on a test machine: never committed (gitignored), deleted after the run. */
+const REAL = fileURLToPath(new URL('../../../session-chat-ui/src/tests/render-verify/records-real/', import.meta.url));
 const OUT = fileURLToPath(new URL('../../../session-chat-ui/src/tests/render-verify/.folded/', import.meta.url));
 const SESSION = 'f1b2c3d4-0000-4000-8000-000000000001';
 const THREAD = '019ed98a-a0ce-7f63-a9aa-04e0760a80c2';
@@ -62,7 +64,26 @@ function typedWords(text: string): string {
   return NOT_TYPED.test(text.trim()) || /^<[a-z_][a-z0-9_-]*[\s>]/i.test(words) ? '' : words;
 }
 
-type Typed = { line: number; text: string };
+/** `id`: line and position in it, so a line with a delivery and words yields two messages. */
+type Typed = { id: string; line: number; text: string };
+
+/**
+ * The body of each Gugu delivery a person sent (`from_type="human"`): their words, drawn as their own card. An
+ * agent's delivery folds into a "Received N messages" row by design, and an envelope without from_type is told apart
+ * only by the host's roster, which the replay has not: neither is expected as a card.
+ */
+const DELIVERY_BODY = /<gugu_delivery\b([^>]*)>\s*<!\[CDATA\[([\s\S]*?)\]\]>/g;
+
+/** As a reader sees it: a link or mention shows its label (`@[name](aid:…)` → `@name`). */
+const shownText = (text: string) => text.replace(/\[([^\]]*)\]\([^)\s]*\)/g, '$1').replace(/\s+/g, ' ').trim();
+
+/** Everything one input line shows a reader: each person's delivery, then what the person typed around them. */
+function lineMessages(text: string): string[] {
+  const out = [...text.matchAll(DELIVERY_BODY)].filter((m) => /\bfrom_type="human"/.test(m[1]!))
+    .map((m) => shownText(m[2]!)).filter(Boolean);
+  const words = typedWords(text);
+  return words ? [...out, shownText(words)] : out;
+}
 
 /**
  * What the person typed in a record prefix, read off the raw JSON lines. Claude: `user` lines (not meta, not tool
@@ -88,8 +109,7 @@ function rawTyped(harness: Harness, lines: string[]): Typed[] {
       else if (row.type === 'attachment' && row.attachment?.type === 'queued_command') parts = row.attachment.prompt;
       const text = typeof parts === 'string' ? parts : Array.isArray(parts)
         ? parts.filter((b: any) => b?.type === 'text').map((b: any) => b.text).join('\n') : '';
-      const words = typedWords(text);
-      if (words) typed.push({ line: i + 1, text: words });
+      lineMessages(text).forEach((words, k) => typed.push({ id: `${i + 1}:${k}`, line: i + 1, text: words }));
     });
     return typed;
   }
@@ -102,7 +122,7 @@ function rawTyped(harness: Harness, lines: string[]): Typed[] {
     if (row.type !== 'response_item' || p.type !== 'message' || p.role !== 'user') return;
     const text = (p.content ?? []).filter((b: any) => b?.type === 'input_text').map((b: any) => b.text).join('\n');
     const words = typedWords(text);
-    if (words) typed.push({ line: i + 1, text: words });
+    if (words) typed.push({ id: `${i + 1}:0`, line: i + 1, text: words });
   });
   return typed;
 }
@@ -121,9 +141,11 @@ async function inputs(): Promise<{ name: string; harness: Harness; file: string 
     const harness: Harness | null = file.startsWith('claude-') ? 'claude' : file.startsWith('codex-') ? 'codex' : null;
     if (harness) out.push({ name: `fixture-${basename(file, '.jsonl')}`, harness, file: join(FIXTURES, file) });
   }
-  for (const file of await readdir(RECORDS).catch(() => [] as string[])) {
-    const match = /^(claude|codex)-(.+)\.jsonl$/.exec(file);
-    if (match) out.push({ name: `record-${match[2]}`, harness: match[1] as Harness, file: join(RECORDS, file) });
+  for (const dir of [RECORDS, REAL]) {
+    for (const file of await readdir(dir).catch(() => [] as string[])) {
+      const match = /^(claude|codex)-(.+)\.jsonl$/.exec(file);
+      if (match) out.push({ name: `record-${match[2]}`, harness: match[1] as Harness, file: join(dir, file) });
+    }
   }
   return out;
 }
