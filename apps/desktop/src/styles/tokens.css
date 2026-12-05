@@ -1212,7 +1212,8 @@ button, [role="button"] {
 /* A message stream's top edge: what scrolls up under the head fades out instead of being cut (group, topic: MessageList;
    session page: ChatTranscript). A mask, so it follows whatever page is behind it in either theme. It grows over the first
    16px of scroll and stays: at the very top the first message is not washed out, and below the head only a thin edge
-   softens, ❌ the first line of text (owner 12-02: 48px read as a band that takes up room). Scroll-driven like .gg-topic-list:
+   softens, ❌ the first line of text (owner 12-02: 48px read as a band that takes up room). Phones end the stream at the
+   head's hairline instead and drop the fade (phone-shell.css, owner 12-05). Scroll-driven like .gg-topic-list:
    no listener, so a pane switched away and back reads its fade off the scroll position it kept. */
 @property --gg-scroll-top-fade { syntax: '<length>'; inherits: false; initial-value: 0px; }
 @keyframes gg-scroll-top-fade-in { from { --gg-scroll-top-fade: 0px; } to { --gg-scroll-top-fade: 16px; } }
@@ -2070,7 +2071,6 @@ body.barcode-scanner-active #root {
   transition-duration: var(--mobile-motion-duration);
   transition-timing-function: var(--mobile-motion-ease);
 }
-@media (max-width: 719px) {
 /* The keyboard resizes the whole WebView in one step (AndroidManifest adjustResize); the phone sheet follows the visual viewport
    (Sheet.tsx), so its box jumped to the new place in one frame, and mid-entrance its translateY(100%) re-based on the new height.
    Its geometry moves over the same phone motion instead: the sheet glides up with the keyboard, also while sliding in (owner 12-05). */
@@ -2078,6 +2078,7 @@ body.barcode-scanner-active #root {
   transition: top var(--mobile-motion-duration) var(--mobile-motion-ease), height var(--mobile-motion-duration) var(--mobile-motion-ease);
 }
 .gg-sheet-content[data-sheet-mobile='true'] { transition-property: opacity, transform, translate, scale, rotate, height, max-height; }
+@media (max-width: 719px) {
   [data-slot='popover-popup'], .gg-menu {
     transition-duration: var(--mobile-motion-duration);
     transition-timing-function: var(--mobile-motion-ease);
