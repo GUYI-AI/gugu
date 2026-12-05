@@ -41,7 +41,7 @@ export function createFoldClient(warn: (message: string, detail: Record<string, 
     // a limit of its own, this thread's heap grows as if memory were free (a fold left alone reached ~500 MB), and the
     // process ran out of memory with the main thread at 2.9 GB and folds side by side at 0.8 GB.
     const own = new Worker(desktopWorkerPath('session-timeline-fold'), { name: 'session-timeline-fold',
-      resourceLimits: { maxOldGenerationSizeMb: 512 } });
+      resourceLimits: {} });
     own.on('message', (reply: FoldReply) => {
       if ('warning' in reply) { warn('sessionTimeline: fold thread', { warning: reply.warning }); return; }
       const request = pending.get(reply.id);
