@@ -82,6 +82,7 @@ describe("a page's files.openWith answer", () => {
 describe('opening links in the chat shell', () => {
   let root: Root;
   const opened = vi.fn();
+  const openedAs = vi.fn();
   const openChat = vi.fn();
   const readChat = vi.fn<(id: string) => Promise<ChatItem | undefined>>();
   const openSender = vi.fn();
@@ -91,11 +92,11 @@ describe('opening links in the chat shell', () => {
   beforeEach(async () => {
     state.fileChat = GROUP;
     state.fileLookupPending = null;
-    for (const mock of [state.fileLookup, opened, readChat, openChat, openSender, openApp, openOwnApp]) mock.mockReset();
+    for (const mock of [state.fileLookup, opened, openedAs, readChat, openChat, openSender, openApp, openOwnApp]) mock.mockReset();
     function Shell() {
       useLinkNavigation({
         ownerId: 'owner', chats: () => chats, contacts: () => [sender], readChat,
-        openChat, openSender, openFile: (chatId) => { opened(chatId); }, openApp, openOwnApp,
+        openChat, openSender, openFile: (chatId, _target, _request, detail) => { opened(chatId); openedAs(detail); }, openApp, openOwnApp,
       });
       return null;
     }
@@ -152,6 +153,18 @@ describe('opening links in the chat shell', () => {
   it('stays in the topic when a message there asks', async () => {
     await act(async () => { await openLinkTarget({ kind: 'file', itemId: ITEM }, { message: { id: 'm', chat_id: TOPIC } as never, fileName: 'gradient.png' }); });
     expect(opened).toHaveBeenCalledWith(TOPIC);
+  });
+
+  it('hands a click in a message body to the chat as such, in its topic and in the group; other asks are not marked', async () => {
+    for (const chat of [TOPIC, GROUP]) {
+      openedAs.mockReset();
+      await act(async () => { await openLinkTarget({ kind: 'file', itemId: ITEM }, { message: { id: 'm', chat_id: chat } as never, via: 'message-body' }); });
+      expect(opened).toHaveBeenLastCalledWith(chat);
+      expect(openedAs).toHaveBeenCalledWith(expect.objectContaining({ via: 'message-body' }));
+    }
+    openedAs.mockReset();
+    await act(async () => { await openLinkTarget({ kind: 'file', itemId: ITEM }, { message: { id: 'm', chat_id: TOPIC } as never }); });
+    expect(openedAs.mock.calls[0]?.[0]).not.toHaveProperty('via');
   });
 
   it("brings the file's own chat up when the open was asked nowhere (a banner, the OS)", async () => {
