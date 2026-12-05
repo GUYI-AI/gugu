@@ -529,9 +529,9 @@ export default {
     "attachmentPersistenceFailed": "附件 {{fileName}} 保存失败。",
     "attach": "添加",
     "attachmentsMenu": "附件",
-    "cancelQuote": "取消引用",
+    "cancelQuote": "取消回复",
     "disabled": "当前对话不可发送",
-    "exitWhisper": "退出悄悄话",
+    "exitWhisper": "改为公开发送",
     "replyUnavailable": "原消息不可用，取消回复后可发送新消息。",
     "file": "文件",
     "photos": "照片",
@@ -565,8 +565,9 @@ export default {
       "timeout": "发送超时，请稍后重新发送",
       "unavailable": "发送未完成，请稍后重新发送"
     },
-    "whisperBanner": "给 {{name}} 发悄悄话，仅你与对方可见。",
-    "whisperPlaceholder": "悄悄话给 {{name}}…"
+    "whisperOnlyYouTwo": "只有你们两人能看到",
+    "whisperPlaceholder": "悄悄话给 {{name}}…",
+    "whisperTo": "悄悄话给 {{name}}"
   },
   "emoji": {
     "moreReactions": "更多表情",

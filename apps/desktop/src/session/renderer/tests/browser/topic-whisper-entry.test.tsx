@@ -50,5 +50,5 @@ it.each(['topic', 'group'] as const)('a card opened on a message in a %s offers 
   const card = await until(() => document.querySelector<HTMLElement>('[data-testid="message-avatar-profile-menu"]'), 'the profile card')
   const whisper = await until(() => [...card.querySelectorAll<HTMLElement>('button')].find((button) => button.textContent?.trim() === 'Whisper'), 'the Whisper action')
   whisper.click()
-  await until(() => document.body.textContent?.includes('Whisper to Mate, visible only to you both.'), 'the whisper band')
+  await until(() => document.querySelector('[aria-label="Send publicly"]') && document.body.textContent?.includes('Whisper to Mate'), 'the whisper card')
 })
