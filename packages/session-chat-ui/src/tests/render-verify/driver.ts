@@ -9,6 +9,7 @@ import { createChatContext } from '@session-chat/chat-context';
 import { createChatState } from '@session-chat/state/chat-state';
 import { createChatView } from '@session-chat/chat-view';
 import type { TranscriptTurn } from '@session-chat/model';
+import { isQuestionOrPlanToolName } from '@gugu/session-core/session-record/question-tools';
 import { untilStable } from '../../../../../tests/support/awaitCondition';
 import { plainMessageBody } from '../fixtures/plain-message-body';
 import { frameRules, onScreen, settleRules, type Ledger, type Promised, type RuleId, type Violation } from './rules';
@@ -50,7 +51,24 @@ export type Report = { scenario: string; sources: string[]; frames: number; find
 
 const nextFrame = () => new Promise<number>((resolve) => requestAnimationFrame(resolve));
 
+/**
+ * @@@fonts - a browser without usable fonts paints empty bubbles and the rules stop seeing what a reader sees
+ * (12-05: in a font-less container a reverted #4661 came out green). Refuse to run instead.
+ */
+function assertFonts() {
+  for (const sample of ['Looking at the numbers.', '帮我看一下这个项目的目录结构。']) {
+    const probe = document.createElement('span');
+    probe.style.cssText = 'position:fixed;left:-9999px;font:14px system-ui,sans-serif;white-space:nowrap';
+    probe.textContent = sample;
+    document.body.append(probe);
+    const width = probe.getBoundingClientRect().width;
+    probe.remove();
+    if (width < sample.length * 4) throw new Error(`render-verify: no usable font for "${sample}" (laid out at ${width}px)`);
+  }
+}
+
 export async function runScenario(scenario: Scenario, shotDir: string): Promise<Report> {
+  assertFonts();
   await page.viewport(scenario.width ?? 640, 850);
   const context = createChatContext({ locale: () => 'zh-CN' });
   context.setLayout({ preset: 'double', userGutter: 72, agentConversation: true });
@@ -71,10 +89,10 @@ export async function runScenario(scenario: Scenario, shotDir: string): Promise<
   const ledger = (): Ledger => {
     const list = [...promised.values()].sort((a, b) => a.order - b.order);
     const tail = list.slice(-(scenario.tail ?? list.length));
-    const fold = new Map<string, 'open' | 'closed'>();
+    const fold = new Map<string, 'open' | 'closed' | 'live'>();
     for (const [id, phase] of processes) {
       const own = userOpen.get(id);
-      fold.set(id, own !== undefined ? (own ? 'open' : 'closed') : phase === 'live' ? 'open' : 'closed');
+      fold.set(id, own !== undefined ? (own ? 'open' : 'closed') : phase === 'live' ? 'live' : 'closed');
     }
     return { promised: list, mustShow: new Set(tail.map((p) => p.id)), fold, shownOnce, owedFrames };
   };
@@ -97,7 +115,7 @@ export async function runScenario(scenario: Scenario, shotDir: string): Promise<
         continue;
       }
       const f: Finding = { ...v, frame, frames: 1, ms: Math.round(performance.now() - start), step: stepIndex,
-        stepNote: scenario.steps[stepIndex]?.note ?? 'mount' };
+        stepNote: stepIndex < 0 ? 'mount' : scenario.steps[stepIndex]?.note ?? 'end' };
       runs.set(runKey, { last: frame, finding: f });
       findings.push(f);
       if (!firstByRule[f.rule]) {
@@ -147,6 +165,8 @@ export async function runScenario(scenario: Scenario, shotDir: string): Promise<
     }
     for (let i = 0; i < 6; i += 1) await nextFrame();
     record(settleRules(host, ledger()));
+    // The settled page, for a reader or an image judge, whatever the rules said.
+    await page.screenshot({ element: host, path: `${shotDir}/${scenario.id}-final.png` }).catch(() => undefined);
   } finally {
     sampling = false;
     await Promise.all(shots);
@@ -172,8 +192,13 @@ export function recordScenario(folded: { name: string; steps: { lines: number; t
     const now = new Set(promise.map((p) => p.id));
     const withdraw = [...before].filter((id) => !now.has(id));
     before = now;
+    // A running turn that ends on a question waits on a person: its process so far is a finished segment.
+    const waiting = (turn: TranscriptTurn) => {
+      const last = turn.items.at(-1) as { title?: string; toolName?: string } | undefined;
+      return isQuestionOrPlanToolName(last?.toolName ?? last?.title);
+    };
     const processes: Record<string, 'live' | 'done'> = {};
-    for (const turn of snap.turns) processes[`${turn.id}:process`] = turn.endedAt === undefined ? 'live' : 'done';
+    for (const turn of snap.turns) processes[`${turn.id}:process`] = turn.endedAt === undefined && !waiting(turn) ? 'live' : 'done';
     return {
       note: `record lines 1-${snap.lines}`,
       promise,

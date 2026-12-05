@@ -7,7 +7,8 @@
  * R3 no-raw    — no protocol text on screen (<gugu_…> envelopes, CDATA).
  * R4 not-blank — once a handed-over message has been on screen, the page never goes without a row with content.
  * R5 kept      — a user message once on screen (and not withdrawn by the host) stays on screen in every frame.
- * R6 fold      — after the page settles: a live turn's process is open, a finished one closed, a reader's own
+ * R6 fold      — after the page settles: a live turn's process is open while it is the newest process on the page
+ *                (a steered turn's earlier segments are finished ones), a finished one closed, a reader's own
  *                toggle kept across the turn's end. Rows that cannot fold (no steps) are not judged.
  * R9 timely    — a handed-over user message is on screen within LATE_FRAMES painted frames.
  */
@@ -23,8 +24,8 @@ export type Ledger = {
   promised: readonly Promised[];
   /** Ids of promised messages that must be on screen now (the tail: older ones may be virtualised away). */
   mustShow: ReadonlySet<string>;
-  /** Expected fold per `[data-conversation-process]` id, checked only at settle points. */
-  fold?: ReadonlyMap<string, 'open' | 'closed'>;
+  /** Expected fold per `[data-conversation-process]` id, checked only at settle points. `live`: open if newest. */
+  fold?: ReadonlyMap<string, 'open' | 'closed' | 'live'>;
   /** Promised ids already seen on screen at least once. */
   shownOnce: ReadonlySet<string>;
   /** Painted frames each promised id has been owed so far. */
@@ -48,14 +49,24 @@ function cards(host: HTMLElement): Card[] {
   }));
 }
 
-function shown(card: Card, text: string): boolean {
-  return card.height > 0 && card.text.includes(key(text));
+/** The promised text a card draws: the longest one it contains ("hello" must not claim "hello again"). */
+function drawnText(card: Card, promised: readonly Promised[]): string | undefined {
+  let best: string | undefined;
+  for (const p of promised) {
+    const k = key(p.text);
+    if (k && card.text.includes(k) && (!best || k.length > best.length)) best = k;
+  }
+  return best;
+}
+
+function shown(card: Card, text: string, promised: readonly Promised[]): boolean {
+  return card.height > 0 && drawnText(card, promised) === key(text);
 }
 
 /** Which promised ids are on screen in this frame (the driver keeps `shownOnce` / `owedFrames` from it). */
 export function onScreen(host: HTMLElement, promised: readonly Promised[]): Set<string> {
   const userCards = cards(host);
-  return new Set(promised.filter((p) => key(p.text) && userCards.some((card) => shown(card, p.text))).map((p) => p.id));
+  return new Set(promised.filter((p) => key(p.text) && userCards.some((card) => shown(card, p.text, promised))).map((p) => p.id));
 }
 
 export function frameRules(host: HTMLElement, ledger: Ledger): Violation[] {
@@ -74,7 +85,7 @@ export function frameRules(host: HTMLElement, ledger: Ledger): Violation[] {
   for (const p of ledger.promised) sentTimes.set(key(p.text), (sentTimes.get(key(p.text)) ?? 0) + 1);
   for (const [text, sent] of sentTimes) {
     if (!text) continue;
-    const drawn = userCards.filter((card) => shown(card, text));
+    const drawn = userCards.filter((card) => shown(card, text, ledger.promised));
     if (drawn.length > sent) {
       out.push({ rule: 'R1', detail: `user text "${text}" in ${drawn.length} cards, sent ${sent}`, evidence: drawn.map((c) => c.id).join(', ') });
     }
@@ -83,7 +94,8 @@ export function frameRules(host: HTMLElement, ledger: Ledger): Violation[] {
   // R2: positions of promised texts among cards must not go backwards.
   let last = -1;
   for (const card of userCards) {
-    const hit = ledger.promised.find((p) => p.text && card.text.includes(key(p.text)));
+    const text = drawnText(card, ledger.promised);
+    const hit = text === undefined ? undefined : ledger.promised.find((p) => key(p.text) === text);
     if (!hit) continue;
     if (hit.order < last) out.push({ rule: 'R2', detail: `"${key(hit.text)}" drawn after a later message`, evidence: card.id });
     last = Math.max(last, hit.order);
@@ -107,7 +119,7 @@ export function frameRules(host: HTMLElement, ledger: Ledger): Violation[] {
   // R5: a message that was on screen stays; R9: a message is on screen soon after it is handed over.
   for (const p of ledger.promised) {
     if (!ledger.mustShow.has(p.id) || !key(p.text)) continue;
-    if (userCards.some((card) => shown(card, p.text))) continue;
+    if (userCards.some((card) => shown(card, p.text, ledger.promised))) continue;
     const evidence = userCards.map((c) => `${c.id}:${c.text.slice(0, 30)}`).join(' | ') || 'no user cards';
     if (ledger.shownOnce.has(p.id)) out.push({ rule: 'R5', detail: `user message "${key(p.text)}" (${p.id}) left the screen`, evidence });
     else if ((ledger.owedFrames.get(p.id) ?? 0) > LATE_FRAMES) out.push({ rule: 'R9', detail: `user message "${key(p.text)}" (${p.id}) not drawn ${LATE_FRAMES} frames after it was handed over`, evidence });
@@ -117,9 +129,11 @@ export function frameRules(host: HTMLElement, ledger: Ledger): Violation[] {
 
 export function settleRules(host: HTMLElement, ledger: Ledger): Violation[] {
   const out: Violation[] = [];
-  for (const [id, want] of ledger.fold ?? []) {
+  const all = [...host.querySelectorAll<HTMLElement>('[data-conversation-process]')];
+  for (const [id, expected] of ledger.fold ?? []) {
     const row = host.querySelector<HTMLElement>(`[data-conversation-process="${CSS.escape(id)}"]`);
     if (!row || !row.hasAttribute('aria-expanded')) continue;
+    const want = expected !== 'live' ? expected : row === all.at(-1) ? 'open' : 'closed';
     const got = row.getAttribute('aria-expanded') === 'true' ? 'open' : 'closed';
     if (got !== want) out.push({ rule: 'R6', detail: `process ${id} is ${got}, expected ${want}`, evidence: row.outerHTML.slice(0, 200) });
   }
