@@ -3,8 +3,8 @@ import { isAgentHostDevice } from '@gugu/core/cloud/devices'
 import { orderMachineList } from '@gugu/core/shared/deviceMachines'
 
 // 设备列表排序（面板 + create-agent selector 共用单一事实源）：本机 → 其余按名字；状态只标在行上，不挪位置。
-export function sortDevices(devices: readonly Device[]): Device[] {
-  return orderMachineList(devices, d => ({ local: d.is_current_device === true, label: d.label, id: d.device_id }))
+export function sortDevices(devices: readonly Device[], locale: string): Device[] {
+  return orderMachineList(devices, d => ({ local: d.is_current_device === true, label: d.label, id: d.device_id }), locale)
 }
 
 /**

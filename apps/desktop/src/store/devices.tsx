@@ -5,6 +5,7 @@ import { isLifecycleCancellation } from '../lib/authBoundedFetch'
 import { isLocalDeviceUnidentified } from '../lib/localDeviceIdentity'
 import { rendererLogger } from '../lib/log'
 import { partitionPhones, sortDevices } from '../lib/devicesSort'
+import { useLocale } from '../i18n'
 import { usePhoneHostIdentity } from '../mobile/local-agent/usePhoneHostIdentity'
 import { isPhoneDevice } from '@gugu/core/cloud/devices'
 import { useAuth } from './auth'
@@ -60,10 +61,11 @@ export function DevicesProvider({ children, active = true }: { children: React.R
   const reading = useReplica(devicesModel, [], { read: userId !== null })
   const readError = reading.state === 'error' ? reading.error : reading.state === 'value' ? reading.error : null
   const error = readError?.message ?? null
+  const { resolvedLocale } = useLocale()
   const devices = useMemo(() => {
     if (reading.state !== 'value') return []
-    return sortDevices(reading.value)
-  }, [reading])
+    return sortDevices(reading.value, resolvedLocale)
+  }, [reading, resolvedLocale])
   const loading = userId !== null && reading.state === 'unknown'
 
   const refresh = useCallback(async () => {

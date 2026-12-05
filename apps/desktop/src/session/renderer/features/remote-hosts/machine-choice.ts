@@ -104,8 +104,8 @@ export function machineChoiceFromHost(
 }
 
 /** 机器列表的顺序与设置里的设备列表同一份:本机第一,其余按名字;在线与否只标在行上 —— ❌ 状态一变就挪位置。 */
-export function orderMachines(machines: readonly MachineChoice[]): MachineChoice[] {
-  return orderMachineList(machines, (m) => ({ local: m.isLocal, label: m.label, id: m.id }));
+export function orderMachines(machines: readonly MachineChoice[], locale: string): MachineChoice[] {
+  return orderMachineList(machines, (m) => ({ local: m.isLocal, label: m.label, id: m.id }), locale);
 }
 
 /** 系统名是产品名(macOS / Linux / Windows),不随语言翻译;认不出的不标。 */

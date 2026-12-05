@@ -36,7 +36,7 @@ const openFolder = async (machine: string | null, path: string) => (await openFo
  * alike): then the folder menu when a folder here can be used, else the folder dialog (askFolder).
  */
 function useAgentFolderChoice({ memoryKey, chatId, required = false, initial }: { memoryKey: string; chatId: string | null; required?: boolean; initial?: Selection }) {
-  const { translate } = useSessionMessages();
+  const { translate, locale } = useSessionMessages();
   const [selection, setSelection] = useState<Selection | undefined>(initial);
   const { userId, memory } = useGroupFolderMemory(memoryKey, required);
   const localDeviceId = useThisDeviceId();
@@ -45,7 +45,7 @@ function useAgentFolderChoice({ memoryKey, chatId, required = false, initial }: 
 
   const remembered = memory.state === 'value' && !memory.error ? memory.value : undefined;
   const mounts = chatId ? mountsOf(valueOf(mountsReading) ?? [], chatId) : [];
-  const ownedIds = composerDeviceIds(localDeviceId);
+  const ownedIds = composerDeviceIds(localDeviceId, locale);
   const rememberedDevice = remembered?.deviceId;
   const preferredDevice = rememberedDevice && ownedIds.includes(rememberedDevice) ? rememberedDevice : localDeviceId;
   const legacyDevice = selection ? selection.deviceId : preferredDevice;

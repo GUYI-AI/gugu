@@ -36,7 +36,7 @@ function DeviceAutomationProviders({ device, children }: { device: RemoteHostDev
 export const AutomationsView = observer(function AutomationsView() {
   const rootRef = useRef<HTMLDivElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
-  const { translate } = useSessionMessages();
+  const { translate, locale } = useSessionMessages();
   const { setParams } = useParams('automations');
   const [search, setSearch] = useState('');
   const [creation, setCreation] = useState<{ deviceId: string; template?: BuiltinAutomationTemplate } | null>(null);
@@ -55,7 +55,7 @@ export const AutomationsView = observer(function AutomationsView() {
       device,
       connection: remoteHostsStore.connectionState(device.id),
     }))
-  ));
+  ), locale);
   const target = machines.find((machine) => machine.id === creation?.deviceId);
   const targetDevice = target && !target.isLocal ? remoteHostsStore.device(target.id) : null;
 
