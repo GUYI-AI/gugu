@@ -241,6 +241,33 @@ describe('platformRidesAdapterProcessEnv', () => {
     expect(materialized.spawnEnv?.ANTHROPIC_MODEL).toBe('claude-opus-5[1m]')
   })
 
+  it('claude:平台会话关掉 Claude Code 的自动换模型,用户自己的 Claude 会话不动', () => {
+    const platform = materializeModelCapability(buildAcpModelCapability({
+      dialect: 'provider-env',
+      engineId: 'claude',
+      model: 'claude-sonnet-5-5',
+      env: {},
+      platformAccess: { relayUrl: RELAY_ROOT, token: TOKEN, contextWindow: CONTEXT_WINDOW },
+      platformModels: [
+        { id: 'claude-sonnet-5-5', displayName: 'Claude Sonnet 5.5' },
+        { id: 'claude-sonnet-5', displayName: 'Claude Sonnet 5' },
+      ],
+    }))
+    const noFallback = { CLAUDE_CODE_NO_MODEL_FALLBACK: '1', CLAUDE_CODE_DISABLE_MODEL_ACCESS_FALLBACK: '1' }
+    // Both carriers: the settings document beats a user's settings env block, spawnEnv covers sessions without it.
+    expect((platform.settingsOverride as { env?: Record<string, string> }).env).toEqual(expect.objectContaining(noFallback))
+    expect(platform.spawnEnv).toEqual(expect.objectContaining(noFallback))
+
+    const native = materializeModelCapability(buildAcpModelCapability({
+      dialect: 'provider-env',
+      engineId: 'claude',
+      model: 'claude-sonnet-5-5',
+      env: {},
+    }))
+    expect(native.spawnEnv?.CLAUDE_CODE_NO_MODEL_FALLBACK).toBeUndefined()
+    expect(native.spawnEnv?.CLAUDE_CODE_DISABLE_MODEL_ACCESS_FALLBACK).toBeUndefined()
+  })
+
   // ── 反例:半份注入 ─────────────────────────────────────────────────────────
   // 「模型钉成一个网关认得、凭据却没到」的会话比不注入更糟:每一轮都被网关拒,
   // 而用户看到的只是会话起不来。
