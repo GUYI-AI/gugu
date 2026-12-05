@@ -239,6 +239,9 @@ function requestShownByHeader(item: ToolPayloadItem, width: number, fonts: FontC
   return textWidth(item.name, fonts.body.font) + textWidth(item.request, fonts.code.font) + HEADER_CHROME_X <= toolPayloadWidth(width);
 }
 
+/** Columns a wrapped payload line hangs under its marker (`toolPayloadLine`'s padding and negative indent). */
+const PAYLOAD_HANG_COLUMNS = 2;
+
 function sectionSourceLines(slot: ToolPayloadSlot, text: string): string[] {
   const marker = SLOT_MARKER[slot];
   // The marker is part of the measured text, the way execute's `$` is: a gutter
@@ -268,7 +271,10 @@ export function layoutToolPayload(
   fonts: FontConfig,
   expanded: boolean
 ): ToolPayloadSection[] {
-  const contentWidth = toolPayloadWidth(width);
+  // Every wrap after a line's first starts `PAYLOAD_HANG_COLUMNS` in, so the breaks are measured against that width; the
+  // first visual line then has the same columns to spare, never too few.
+  const hang = measureNaturalWidth(prepareWithSegments(' '.repeat(PAYLOAD_HANG_COLUMNS), fonts.code.font, { whiteSpace: 'pre-wrap' }));
+  const contentWidth = Math.max(1, toolPayloadWidth(width) - hang);
   const sections: ToolPayloadSection[] = [];
 
   const texts: Array<[ToolPayloadSlot, string | undefined]> = [
