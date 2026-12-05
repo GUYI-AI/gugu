@@ -583,7 +583,25 @@ export const kimiSessionBundleDescriptor = {
       { id: 'skills', paths: ['skills/'], evidence: 'Kimi skills directory.' },
       { id: 'agents', paths: ['agents/', 'plugins/'], evidence: 'Kimi agents and plugins directories.' },
     ],
-    credentialPaths: [{ path: 'credentials', evidence: 'Kimi OAuth credential directory; never imported.' }],
+    credentialPaths: [
+      { path: 'credentials', evidence: 'Kimi OAuth credential directory; never imported.' },
+      { path: 'oauth', evidence: 'Kimi OAuth refresh lock files; never imported.' },
+    ],
+    // Measured 2026-12-06 (Kimi Code 2.9.0, stub OAuth host rotating refresh tokens): a linked token file is replaced by
+    // the save's rename, leaving the person on a rotated-away token (signed out); linked directories keep one store,
+    // and a person's and Gugu's refresh at the same moment make one request under the shared lock.
+    credentialLinks: [
+      {
+        path: 'credentials', directory: true, sharesMcpAuthorization: true,
+        evidence: 'MoonshotAI/kimi-code@c2dcfe7 packages/oauth/src/storage.ts:68-90 FileTokenStorage.save writes a temporary file '
+          + 'in this directory and renames it over the token; MCP OAuth grants live here too (credentials/mcp).',
+      },
+      {
+        path: 'oauth', directory: true,
+        evidence: 'MoonshotAI/kimi-code@c2dcfe7 packages/oauth/src/oauth-manager.ts:167-210: the refresh lock is '
+          + '`<KIMI_CODE_HOME>/oauth/<name>` (none on Windows); linked, the person\'s Kimi and Gugu\'s share it.',
+      },
+    ],
     envVar: KIMI_HOME_ENV,
     userPath: '.kimi-code',
     // Kimi reads thinking settings and Gugu hooks from this owned config root.

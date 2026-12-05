@@ -229,6 +229,7 @@ async function signInFields(home: AgentHome, providerId: string, marker: Awaited
   if (await signInStoredInPointerFile(home)) return { signInInFile: true as const };
   return {
     ...(offersSignInReference(home, providerId) ? { signInReference: marker?.upgradeSignIn === 'reference' } : {}),
+    ...(home.signInSharesMcpAuthorization ? { signInSharesMcpAuthorization: true as const } : {}),
     ...(home.sharedSignIn ? { sharedSignIn: true as const } : {}),
   };
 }

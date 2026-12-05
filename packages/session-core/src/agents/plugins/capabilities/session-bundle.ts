@@ -277,7 +277,10 @@ const agentConfigRootSchema = z
       evidence: z.string().min(1),
     }).strict()),
     credentialPaths: z.array(z.object({ path: z.string().min(1), evidence: z.string().min(1) }).strict()),
-    credentialLinks: z.array(z.object({ path: z.string().min(1), evidence: z.string().min(1) }).strict()).optional(),
+    credentialLinks: z.array(z.object({
+      path: z.string().min(1), evidence: z.string().min(1),
+      directory: z.literal(true).optional(), sharesMcpAuthorization: z.literal(true).optional(),
+    }).strict()).optional(),
     sharedSignIn: z.object({ evidence: z.string().min(1) }).strict().optional(),
     signInPointer: z.object({
       path: z.string().min(1), keys: z.array(z.string().min(1)).min(1), storedWith: z.string().min(1), evidence: z.string().min(1),

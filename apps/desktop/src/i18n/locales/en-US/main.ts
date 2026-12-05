@@ -207,6 +207,7 @@ export default {
   "signIn": "Sign-in (stays in your terminal; Gugu uses it there)",
   "signInInFile": "Your {{name}} sign-in is saved as plain text in its own configuration file, because this computer has no keychain for it. Gugu does not copy it: sign in to {{name}} inside Gugu.",
   "sharedSignIn": "Sign-in is shared with your own {{name}} on this computer: signing in or out in either one changes both.",
+  "signInSharesMcpAuthorization": "With Sign-in, your sign-in and MCP authorizations are shared with your own {{name}} on this computer.",
   "issue": {
     "historyLimit": "Outside the recent 4 GiB session budget; the original is unchanged",
     "groupHistoryLimitSummary_one": "{{count}} older session was not migrated; the original is unchanged",

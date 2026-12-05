@@ -20,6 +20,7 @@ function SignInNote({ home }: { home: AgentHomeScan }) {
   const { t } = useTranslation('main')
   if (home.sharedSignIn) return <span className="gg-import-meta">{t('agentHome.sharedSignIn', { name: home.name })}</span>
   if (home.signInInFile) return <span className="gg-import-meta">{t('agentHome.signInInFile', { name: home.name })}</span>
+  if (home.signInSharesMcpAuthorization) return <span className="gg-import-meta">{t('agentHome.signInSharesMcpAuthorization', { name: home.name })}</span>
   return null
 }
 

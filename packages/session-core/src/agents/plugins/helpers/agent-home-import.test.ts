@@ -531,7 +531,7 @@ it('streams large files inside declared skill trees instead of omitting them by 
 
 it('references a declared sign-in by linking it, and never replaces a sign-in made inside Gugu', async () => {
   const { home, source } = await fixture();
-  const linked = { ...home, credentialLinks: ['auth.json', '.env'] };
+  const linked = { ...home, credentialLinks: ['auth.json', '.env'].map((path) => ({ path, directory: false })) };
   await source('auth.json', '{"providers":{"nous":{}}}');
   await importAgentHome(linked, { groups: new Set(['settings']) });
   await linkAgentHomeCredentials(linked);
@@ -544,8 +544,31 @@ it('references a declared sign-in by linking it, and never replaces a sign-in ma
   const { home: other } = await fixture();
   await mkdir(other.configRoot, { recursive: true });
   await writeFile(join(other.configRoot, 'auth.json'), '{"signed in":"inside Gugu"}');
-  await expect(linkAgentHomeCredentials({ ...other, credentialLinks: ['auth.json'] })).rejects.toThrow(/own auth\.json/);
+  await expect(linkAgentHomeCredentials({ ...other, credentialLinks: [{ path: 'auth.json', directory: false }] })).rejects.toThrow(/own auth\.json/);
   expect(await readFile(join(other.configRoot, 'auth.json'), 'utf8')).toBe('{"signed in":"inside Gugu"}');
+});
+
+it('links a whole credential directory so a save by rename lands in the person\'s store', async () => {
+  const { home, source } = await fixture();
+  const linked = { ...home, credentialLinks: ['credentials', 'oauth'].map((path) => ({ path, directory: true })) };
+  await source('credentials/kimi-code.json', '{"refresh_token":"person-0"}');
+  await mkdir(join(home.configRoot, 'oauth'), { recursive: true }); // made by the harness before the link: replaced
+  await linkAgentHomeCredentials(linked);
+  await linkAgentHomeCredentials(linked);
+  // The harness saves by writing a temporary file and renaming it over the old one (Kimi's FileTokenStorage.save).
+  const tmp = join(home.configRoot, 'credentials', 'kimi-code.json.tmp');
+  await writeFile(tmp, '{"refresh_token":"renewed-1"}');
+  await rename(tmp, join(home.configRoot, 'credentials', 'kimi-code.json'));
+  expect(await readFile(join(home.userConfigRoot, 'credentials', 'kimi-code.json'), 'utf8')).toBe('{"refresh_token":"renewed-1"}');
+  // The person had no lock directory yet: it is created in their root, so both share one lock.
+  expect((await stat(join(home.userConfigRoot, 'oauth'))).isDirectory()).toBe(true);
+  expect(await realpath(join(home.configRoot, 'oauth'))).toBe(await realpath(join(home.userConfigRoot, 'oauth')));
+
+  const { home: other } = await fixture();
+  await mkdir(join(other.configRoot, 'credentials'), { recursive: true });
+  await writeFile(join(other.configRoot, 'credentials', 'kimi-code.json'), '{"signed in":"inside Gugu"}');
+  await expect(linkAgentHomeCredentials({ ...other, credentialLinks: [{ path: 'credentials', directory: true }] })).rejects.toThrow(/own credentials/);
+  expect(await readFile(join(other.configRoot, 'credentials', 'kimi-code.json'), 'utf8')).toBe('{"signed in":"inside Gugu"}');
 });
 
 it('carries only the account pointer of a keychain sign-in, and nothing of a sign-in stored in the file', async () => {

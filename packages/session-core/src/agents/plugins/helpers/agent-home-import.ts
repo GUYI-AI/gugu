@@ -408,23 +408,27 @@ async function collect(home: ResolvedAgentHome, options: CollectOptions = {}) {
 
 /**
  * A referenced sign-in for a harness that declares `credentialLinks`: each path in the managed root becomes a link to
- * the same path in the person's root (see `AgentConfigRoot.credentialLinks`). A link that is already there is kept;
- * anything else at that path fails loudly, because replacing it would drop a sign-in made inside Gugu.
+ * the same path in the person's root (see `AgentConfigRoot.credentialLinks`). A link that is already there is kept,
+ * and so is an empty directory the harness made before the link (it is replaced). Anything else at that path fails
+ * loudly, because replacing it would drop a sign-in made inside Gugu. A linked directory the person's root lacks is
+ * created empty (0700), as the harness itself would on its first save: both copies must meet in one directory.
  */
 export async function linkAgentHomeCredentials(home: ResolvedAgentHome): Promise<void> {
-  for (const path of home.credentialLinks ?? []) {
+  for (const { path, directory } of home.credentialLinks ?? []) {
     const source = join(home.userConfigRoot, localPath(path));
     const target = join(home.configRoot, localPath(path));
     const existing = await disk.lstat(target).catch((error: unknown) => {
       if (missing(error)) return null;
       throw error;
     });
-    if (existing) {
-      if (existing.isSymbolicLink() && (await disk.readlink(target)) === source) continue;
+    if (existing?.isSymbolicLink() && (await disk.readlink(target)) === source) continue;
+    if (existing && !(directory && existing.isDirectory() && (await disk.readdir(target)).length === 0)) {
       throw new Error(`Managed configuration already has its own ${path}; it is not replaced by a link to the person's sign-in`);
     }
+    if (existing) await disk.rmdir(target);
+    if (directory) await disk.mkdir(source, { recursive: true, mode: 0o700 });
     await disk.mkdir(dirname(target), { recursive: true, mode: 0o700 });
-    await disk.symlink(source, target, 'file');
+    await disk.symlink(source, target, directory ? directoryLinkType(source) : 'file');
   }
 }
 

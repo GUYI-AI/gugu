@@ -36,10 +36,15 @@ export interface AgentConfigRoot {
   /**
    * Sign-in by reference: when the person brings their sign-in, each of these paths in the managed root becomes a
    * link to the same path in their own root, so both read and renew one store. Declared only by a harness whose own
-   * writes keep such a link (it resolves the link and replaces the real file, and its lock follows the link); each
-   * `evidence` cites that. Every path is also a `credentialPaths` entry: it is linked, never copied.
+   * writes keep such a link; each `evidence` cites that. A file link holds only when the harness resolves the link and
+   * replaces the real file, and its lock follows the link. A harness that saves by writing a temporary file and
+   * renaming it over the old one replaces a file link with its own copy (Kimi: the person's refresh token is then
+   * rotated away and their own CLI is signed out), so it links the whole `directory`: the rename then lands in the
+   * person's directory. Link its lock directory the same way. `sharesMcpAuthorization`: the linked store also holds
+   * the harness's MCP OAuth grants, and the import says they are shared too. Every path is also a `credentialPaths`
+   * entry: it is linked, never copied.
    */
-  credentialLinks?: readonly { path: string; evidence: string }[];
+  credentialLinks?: readonly { path: string; evidence: string; directory?: true; sharesMcpAuthorization?: true }[];
   /**
    * The harness keeps its sign-in outside this root, in a store its own installation also uses (a keychain item, a
    * data directory). Moving the root cannot separate them: the import says the sign-in is shared and offers no

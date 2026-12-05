@@ -123,7 +123,8 @@ export function resolveAgentHome(input: {
       return moved && path.path.startsWith('../') ? { ...path, path: path.path.slice(3) } : entry;
     }) })),
     credentialPaths: spec.credentialPaths.map((entry) => entry.path),
-    credentialLinks: (spec.credentialLinks ?? []).map((entry) => entry.path),
+    credentialLinks: (spec.credentialLinks ?? []).map((entry) => ({ path: entry.path, directory: !!entry.directory })),
+    ...(spec.credentialLinks?.some((entry) => entry.sharesMcpAuthorization) ? { signInSharesMcpAuthorization: true } : {}),
     ...(spec.sharedSignIn ? { sharedSignIn: true } : {}),
     ...(spec.signInPointer ? { signInPointer: { path: spec.signInPointer.path, keys: spec.signInPointer.keys, storedWith: spec.signInPointer.storedWith } } : {}),
     historySession: spec.historySession,
