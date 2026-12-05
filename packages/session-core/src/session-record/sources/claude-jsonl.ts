@@ -39,6 +39,7 @@ import { TailReader, type TailResume } from './tail-reader';
 import { claudeLine } from './claude-branches';
 import { hasEvent, initialTree, keepNode, markTurn, type RecordFork, type RecordNode, type TreeState } from './record-tree';
 import { withSubagentSources } from './subagent-sources';
+import { openTrace } from '../open-trace';
 
 
 /** 续读点里那份 claude 自己的数据。形状或读法变了就升版本号,老存档一律作废重读。8: 读出压缩和 `/compact` 那一轮。9: 压缩的摘要和被拒的 `/compact`（`withCompaction`）。 */
@@ -137,18 +138,25 @@ class ClaudeJsonlSource implements SessionRecordSource {
 
   async start(events: SessionRecordSourceEvents, resume?: SessionRecordResume): Promise<void> {
     this.events = events;
+    const who = this.nativeChild ? 'child' : 'root';
+    const findAt = openTrace.now();
     // The file the saved read was of, when there is one: found again without searching the roots for it.
     const path = await resolveSessionFile(this.locator, this.nativeChild, (resume?.data as ClaudeResumeData | undefined)?.primaryPath);
+    openTrace.add(`claude ${who}: resolveSessionFile`, findAt);
     this.primaryPath = path;
     this.openReader(path, events);
     this.resetTree();
     this.reading = true;
     try {
+      const resumeAt = openTrace.now();
       const resumed = this.options?.readMode !== 'snapshot' && resume ? await this.resumeRead(path, resume) : false;
+      openTrace.add(`claude ${who}: resumeRead (${resumed ? 'resumed' : 'not resumed'})`, resumeAt);
       if (!resumed || this.tree.fresh) {
         // Invalidate a saved timeline before rereading so its dedupe cannot drop the replacement history.
         if (resume) events.onReset('source_replaced');
+        const wholeAt = openTrace.now();
         await this.readWhole(path, events);
+        openTrace.add(`claude ${who}: readWhole`, wholeAt);
       }
     } finally {
       this.reading = false;
@@ -234,18 +242,24 @@ class ClaudeJsonlSource implements SessionRecordSource {
       this.rememberConsumed(file, bytes);
     }
     // 链末先自己走一遍：它要是变了，说明中间出现过新的分叉文件。
+    const chainAt = openTrace.now();
     const tailPath = await this.chainForks(path).catch(() => null);
+    openTrace.add(`claude ${this.nativeChild ? 'child' : 'root'}: chainForks`, chainAt);
     if (tailPath === null || tailPath !== data.tailPath) return false;
     if (tailPath !== path) this.reader!.retarget(tailPath);
     this.launches = data.launches;
     this.compaction = data.compaction ?? null;
     this.summaries = data.summaries ?? {};
     this.childRoots = data.childRoots;
+    const setAt = openTrace.now();
     this.seenUuids = new Set(data.seenUuids);
+    openTrace.add(`claude ${this.nativeChild ? 'child' : 'root'}: seenUuids Set (bytes = entries)`, setAt, data.seenUuids.length);
     this.lastUuid = data.lastUuid;
     this.knownForks = data.forks ?? [];
     this.tree = { ...initialTree(this.knownForks), leaf: data.leaf ?? null };
+    const deltaAt = openTrace.now();
     const ok = await this.reader!.resumeFrom(data.tail, (lines, offsets) => this.emitLines(lines, offsets));
+    openTrace.add(`claude ${this.nativeChild ? 'child' : 'root'}: resumeFrom (bytes = delta read)`, deltaAt, this.reader!.currentOffset - data.tail.lineOffset);
     if (!ok) {
       // Reset dedupe before the caller rereads a changed tail.
       this.seenUuids = new Set();

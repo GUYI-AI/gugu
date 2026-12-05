@@ -55,6 +55,7 @@ export function onRecordSourceFailed(handler: (conversationId: string, error: un
 // ─── timeline 缓存 ──────────────────────────────────────────────────────────
 
 function disposeEntry(entry: TimelineEntry): void {
+  log.info('openTrace', { where: 'entry', event: 'disposed', sessionId: entry.conversationId, refs: entry.refs, evicted: !!entry.evicted, stack: new Error().stack?.split('\n').slice(2, 6).join(' | ') });
   entry.disposed = true;
   try {
     entry.pendingWatch?.dispose();
@@ -100,6 +101,7 @@ function recordMoved(cached: TimelineEntry, providerSessionId: string | undefine
 }
 
 export async function acquire(conversationId: string, { cachedOnly = false } = {}): Promise<SessionTimelineResult<TimelineEntry>> {
+  log.info('openTrace', { where: 'entry', event: 'acquire', sessionId: conversationId, cached: entries.has(conversationId), opening: opening.has(conversationId), cachedOnly, stack: new Error().stack?.split('\n').slice(2, 5).join(' | ') });
   const row = readSessionRow(conversationId);
   if (!row) return fail('session_not_found', `这台机器上没有会话 ${conversationId}`);
   let cached = entries.get(conversationId);
@@ -195,6 +197,7 @@ function registerOpenedTimeline(
     ...(knownRecordPath(row) ? { recordPath: knownRecordPath(row) } : {}),
   };
   entries.set(conversationId, entry);
+  log.info('openTrace', { where: 'entry', event: 'opened', sessionId: conversationId });
   try {
     attachInteractive(entry, row);
     if (!row.archivedAt) entry.stopIndex = followSessionIndex(conversationId, timeline, () => foldedIndexSource(row, location));
@@ -286,6 +289,7 @@ function openFailure<T>(error: unknown): SessionTimelineResult<T> {
 }
 
 export function evict(entry: TimelineEntry): void {
+  log.info('openTrace', { where: 'entry', event: 'evicted', sessionId: entry.conversationId, refs: entry.refs, stack: new Error().stack?.split('\n').slice(2, 6).join(' | ') });
   entries.delete(entry.conversationId);
   entry.evicted = true;
   if (entry.idleTimer) clearTimeout(entry.idleTimer);

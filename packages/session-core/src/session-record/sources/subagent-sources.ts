@@ -1,4 +1,5 @@
 import type { NormalizedEvent } from '../../acp/reducer/normalized-event';
+import { openTrace } from '../open-trace';
 import type { RecordEntry, SessionRecordResume, SessionRecordSource, SessionRecordSourceEvents } from '../contract';
 import type { SessionRecordSourceOptions } from './shared';
 
@@ -82,6 +83,7 @@ export function withSubagentSources(
       const stored = saved?.nativeChildren === 2 ? saved : undefined;
       childResumes = stored?.children ?? {};
       for (const id of Object.keys(childResumes)) childIds.add(id);
+      const rootAt = openTrace.now();
       await root.start({ ...events,
         onReset(reason) {
           stopChildren();
@@ -98,11 +100,14 @@ export function withSubagentSources(
           if (!initializing) for (const id of childIds) void ensureChild(id);
         },
       }, stored ? stored.root : resume);
+      openTrace.step('subagents: root start', rootAt, { resumedChildren: Object.keys(childResumes).length });
+      const childrenAt = openTrace.now();
       initializing = false;
       // One child at a time, in root launch order: each reaches the timeline as it is read, so a session's children are
       // never all decoded in memory at once.
       for (const id of [...childIds]) await ensureChild(id);
       await Promise.all(starting.values());
+      openTrace.step('subagents: children start, one at a time', childrenAt, { children: childIds.size });
     },
     async catchUp() {
       if (replacement) return replacement.catchUp?.();
