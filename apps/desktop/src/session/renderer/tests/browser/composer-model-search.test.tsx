@@ -4,6 +4,7 @@ import { page, userEvent } from 'vitest/browser'
 import { until } from '../../../../../../../tests/support/awaitCondition'
 import { i18n } from '@/i18n'
 import { ChatComposer } from '@gugu/session-ui/react/components'
+import { ThemeProvider } from '@gugu/session-ui/react/primitives'
 import { SessionLocalizationProvider } from '@renderer/localization/localization-provider'
 import { composerModelOptions } from '@renderer/features/sessions/session-config/platform-model-options'
 import '@gugu/session-ui/styles/global'
@@ -41,8 +42,11 @@ describe('desktop model menu search', () => {
     root = createRoot(container)
     root.render(
       <SessionLocalizationProvider>
-        <ChatComposer modelOptions={models} selectedModel="platform:glm-5.2" onModelChange={() => {}}
-          onSubmit={() => {}} onStop={() => {}} />
+        {/* ThemeProvider brings the scroll area's styles: the list's reserved scrollbar gutter is part of the alignment. */}
+        <ThemeProvider theme="light">
+          <ChatComposer modelOptions={models} selectedModel="platform:glm-5.2" onModelChange={() => {}}
+            onSubmit={() => {}} onStop={() => {}} />
+        </ThemeProvider>
       </SessionLocalizationProvider>
     )
     await until('model trigger mounted', () => document.querySelector('[data-testid="composer-model-trigger"]') != null)
