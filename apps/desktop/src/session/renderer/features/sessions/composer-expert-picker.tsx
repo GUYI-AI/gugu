@@ -1,6 +1,6 @@
 import { useMemo, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { ChevronDown, LayoutGrid, UserRound, ArrowUp, ArrowDown } from '@/lib/icons';
+import { ChevronDown, LayoutGrid, UserRound, ArrowUp, ArrowDown, Search } from '@/lib/icons';
 import { cn } from '@/lib/cn';
 import { DropdownMenu, MenuItem } from '@/components/ui/Menu';
 import { useUiPortalContainer } from '@gugu/session-ui/react/primitives';
@@ -10,9 +10,9 @@ import { expertCatalog, expertMatches, usedFirst, type Expert, type ExpertCatalo
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 import { sessionComposerTrayTriggerClassName } from './session-composer-styles';
 
-const pickerTrigger = cn(sessionComposerTrayTriggerClassName,
-  'hover:bg-[color-mix(in_srgb,var(--em-foreground)_5%,transparent)] active:bg-transparent data-popup-open:bg-transparent');
-const selectedRow = 'aria-checked:bg-(--em-surface-base-hover)';
+// Only the row under the pointer or the keys is lit (the menu's own highlight); the chosen one has its check.
+// `group`: the lit row shows its ↵.
+const row = 'group';
 
 export function useExpertCatalog(): ExpertCatalog | undefined {
   return valueOf(useReplica(expertCatalog, []));
@@ -26,13 +26,24 @@ export function teamPeople(catalog: ExpertCatalog, team: Expert): Expert[] {
   });
 }
 
-export function ExpertFace({ catalog, expert, size }: { catalog: ExpertCatalog; expert: Expert; size: number }) {
+/**
+ * An expert's face; a team's is its lead's, large, then `members` of its members small beside it (the market page's
+ * team head drawn small). `ring` is the surface it sits on: each small face is cut from the one before by it.
+ */
+export function ExpertFace({ catalog, expert, size, members = 2, ring = 'var(--menu-bg)' }: {
+  catalog: ExpertCatalog; expert: Expert; size: number; members?: number; ring?: string;
+}) {
   if (expert.kind === 'expert') return <ExpertAvatar expert={expert} size={size} />;
-  const [lead, second] = teamPeople(catalog, expert);
+  const [lead, ...rest] = teamPeople(catalog, expert);
+  const small = Math.round(size * 0.56);
   return (
-    <span className="relative inline-flex shrink-0" style={{ width: size * 1.4, height: size }}>
-      {second ? <span className="absolute top-0" style={{ left: size * 0.4 }}><ExpertAvatar expert={second} size={size} /></span> : null}
-      {lead ? <span className="absolute left-0 top-0 rounded-full shadow-[0_0_0_1.5px_var(--menu-bg)]"><ExpertAvatar expert={lead} size={size} /></span> : null}
+    <span className="inline-flex shrink-0 items-end">
+      {lead ? <ExpertAvatar expert={lead} size={size} /> : null}
+      {rest.slice(0, members).map((person) => (
+        <span key={person.id} className="-ms-1.5 rounded-full" style={{ boxShadow: `0 0 0 1.5px ${ring}` }}>
+          <ExpertAvatar expert={person} size={small} />
+        </span>
+      ))}
     </span>
   );
 }
@@ -82,8 +93,8 @@ export function ComposerExpertPicker({ choice, onPick, teams = true, onOpenMarke
 
   return (
     <DropdownMenu.Root onOpenChange={(open) => { if (!open) { setPreview(null); setQuery(''); } }}>
-      <DropdownMenu.Trigger className={`${pickerTrigger} max-w-[45%]`} data-testid="composer-expert-trigger" aria-label={translate('expert.choose')} disabled={disabled}>
-        {chosen && catalog ? <ExpertFace catalog={catalog} expert={chosen} size={14} /> : <UserRound className="size-3 shrink-0" aria-hidden />}
+      <DropdownMenu.Trigger className={`${sessionComposerTrayTriggerClassName} max-w-[45%]`} data-testid="composer-expert-trigger" aria-label={translate('expert.choose')} disabled={disabled}>
+        {chosen && catalog ? <ExpertFace catalog={catalog} expert={chosen} size={14} members={0} /> : <UserRound className="size-3 shrink-0" aria-hidden />}
         <span className="truncate">{chosen ? chosen.name : translate('expert.none')}</span>
         <ChevronDown className="size-3 shrink-0" aria-hidden />
       </DropdownMenu.Trigger>
@@ -103,6 +114,7 @@ export function ComposerExpertPicker({ choice, onPick, teams = true, onOpenMarke
           </div>
         ) : null}
         <label className="mx-1 flex items-center gap-2 border-b border-[var(--border)] px-3 py-2">
+          <Search size={14} aria-hidden className="shrink-0 text-[var(--menu-icon)]" />
           <input value={query} onChange={(event) => setQuery(event.target.value)}
             onKeyDown={(event) => { if (!['Escape', 'Tab', 'ArrowDown', 'ArrowUp', 'Enter'].includes(event.key)) event.stopPropagation(); }}
             placeholder={translate(kind === 'expert' ? 'expert.searchExperts' : 'expert.searchTeams')}
@@ -113,7 +125,7 @@ export function ComposerExpertPicker({ choice, onPick, teams = true, onOpenMarke
         <div className="min-h-0 flex-1 overflow-y-auto p-1" onScroll={() => setPreview(null)}
           onMouseOver={(event) => previewOf(event.target as HTMLElement)} onFocusCapture={(event) => previewOf(event.target as HTMLElement)}>
           {!query.trim() ? (
-            <MenuItem className={selectedRow} checked={chosen === null} onClick={() => onPick(null)} data-testid="composer-expert-none">
+            <MenuItem className={row} checked={chosen === null} onClick={() => onPick(null)} data-testid="composer-expert-none">
               <span className="flex items-center gap-2.5">
                 <span className="grid size-8 shrink-0 place-items-center rounded-full border border-[var(--border)] text-(--em-foreground-muted)"><UserRound size={14} aria-hidden /></span>
                 <TwoLines title={translate('expert.none')} detail={translate('expert.noneHint')} />
@@ -121,12 +133,13 @@ export function ComposerExpertPicker({ choice, onPick, teams = true, onOpenMarke
             </MenuItem>
           ) : null}
           {catalog ? rows.map((expert) => (
-            <MenuItem key={expert.id} className={selectedRow} checked={chosen?.id === expert.id} onClick={() => onPick(expert)}
+            <MenuItem key={expert.id} className={row} checked={chosen?.id === expert.id} onClick={() => onPick(expert)}
               data-testid="composer-expert-row">
               <span className="flex min-w-0 items-center gap-2.5" data-expert-id={expert.id}>
                 <ExpertFace catalog={catalog} expert={expert} size={32} />
                 <TwoLines title={expert.name} aside={expert.kind === 'team' ? translate('expert.leadAndMembers', { count: String(expert.teamMemberIds.length) }) : expert.profession} detail={expert.description} />
               </span>
+              <Key className="ms-auto hidden size-6 rounded-md bg-[var(--menu-bg)] group-data-[highlighted]:inline-grid">↵</Key>
             </MenuItem>
           )) : null}
           {catalog && query.trim() && !rows.length ? (
@@ -152,8 +165,8 @@ export function ComposerExpertPicker({ choice, onPick, teams = true, onOpenMarke
   );
 }
 
-function Key({ children }: { children: ReactNode }) {
-  return <span className="inline-grid size-4 place-items-center rounded border border-[var(--border)]" aria-hidden>{children}</span>;
+function Key({ children, className = 'inline-grid' }: { children: ReactNode; className?: string }) {
+  return <span className={cn('size-4 shrink-0 place-items-center rounded border border-[var(--border)]', className)} aria-hidden>{children}</span>;
 }
 
 function TwoLines({ title, aside, detail }: { title: string; aside?: string; detail: string }) {
@@ -175,7 +188,7 @@ function ExpertPreviewCard({ catalog, expert, style }: { catalog: ExpertCatalog;
     <div className="gg-menu-surface z-[80] w-[300px] rounded-xl border border-[var(--border)] bg-[var(--menu-bg)] p-4 text-[var(--menu-fg)] shadow-[var(--shadow-popover)]"
       style={style} data-testid="composer-expert-preview">
       <div className="flex items-center gap-3">
-        <ExpertFace catalog={catalog} expert={expert} size={40} />
+        <ExpertFace catalog={catalog} expert={expert} size={40} members={3} />
         <div className="min-w-0">
           <div className="truncate text-[15px] font-semibold">{expert.name}</div>
           <div className="truncate text-[length:var(--font-caption)] text-(--em-foreground-muted)">
@@ -187,7 +200,7 @@ function ExpertPreviewCard({ catalog, expert, style }: { catalog: ExpertCatalog;
         <>
           <div className="mb-1.5 mt-3 text-[length:var(--font-caption)] text-(--em-foreground-muted)">{translate('expert.askLike')}</div>
           {expert.quickPrompts.map((prompt) => (
-            <div key={prompt} className="mt-1 flex items-center gap-2 rounded-lg bg-(--em-surface-base-hover) px-2.5 py-2 text-[length:var(--font-body)]">
+            <div key={prompt} className="mt-1 flex items-center gap-2 rounded-lg bg-[var(--menu-item-hover)] px-2.5 py-2 text-[length:var(--font-body)]">
               <span aria-hidden className="shrink-0 text-(--em-foreground-muted)">↵</span>{prompt}
             </div>
           ))}
@@ -200,7 +213,7 @@ function ExpertPreviewCard({ catalog, expert, style }: { catalog: ExpertCatalog;
               <ExpertAvatar expert={person} size={24} />
               <span className="truncate">{person.name}</span>
               <span className="truncate text-[length:var(--font-caption)] text-(--em-foreground-muted)">{person.profession}</span>
-              {index === 0 ? <span className="ms-auto shrink-0 rounded bg-(--em-surface-base-hover) px-1.5 text-[length:var(--font-caption)] text-(--em-foreground-muted)">{translate('expert.lead')}</span> : null}
+              {index === 0 ? <span className="ms-auto shrink-0 rounded bg-[var(--menu-item-hover)] px-1.5 text-[length:var(--font-caption)] text-(--em-foreground-muted)">{translate('expert.lead')}</span> : null}
             </div>
           ))}
         </>

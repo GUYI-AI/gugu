@@ -99,7 +99,7 @@ export function ExpertMarket({ query, installedOnly, kind, onKindChange, onUse }
             <b className="text-sm text-[var(--foreground)]">{query.trim() ? translate('expert.noResults', { query: query.trim() }) : translate('expert.nothingHere')}</b>
             <span>{translate('expert.tryOther')}</span>
             {otherCount > 0 && (
-              <button type="button" className="text-[13px] text-[var(--accent)]" data-testid="expert-market-other-kind" onClick={() => pickKind(otherKind)}>
+              <button type="button" className="text-[13px] text-[var(--text-link)] hover:underline" data-testid="expert-market-other-kind" onClick={() => pickKind(otherKind)}>
                 {translate('expert.otherKindHas', { kind: translate(otherKind === 'team' ? 'expert.tabTeams' : 'expert.tabExperts'), count: otherCount })}
               </button>
             )}
@@ -136,7 +136,7 @@ function ExpertCard({ catalog, expert, selected, installed, onOpen }: {
     <button type="button" data-testid={`expert-market-card-${expert.slug ?? expert.id}`} aria-current={selected || undefined} onClick={onOpen}
       className="flex h-[124px] w-full min-w-0 flex-col rounded-xl border border-[var(--border)] bg-[var(--background)] p-5 text-left transition-colors hover:border-[var(--foreground-passive)] aria-[current]:border-[var(--accent)] aria-[current]:shadow-[0_0_0_1px_var(--accent)]">
       <span className="flex min-w-0 items-center gap-3">
-        <ExpertFace catalog={catalog} expert={expert} size={40} />
+        <ExpertFace catalog={catalog} expert={expert} size={40} ring="var(--background)" />
         <span className="flex min-w-0 flex-col">
           <b className="truncate text-[15px] leading-[22px]">{expert.name}</b>
           <span className="truncate text-[13px] leading-[18px] text-[var(--foreground-muted)]">

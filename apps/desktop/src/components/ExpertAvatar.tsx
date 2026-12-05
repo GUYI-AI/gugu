@@ -24,6 +24,13 @@ function expertFaceSvg(face: string, [background, body]: readonly [string, strin
     + `<rect x="7" y="8" width="34" height="34" rx="9" transform="rotate(-12 24 25)" fill="${body}"/>${face}</g></svg>`
 }
 
+/** A market expert's face as one SVG in the light colours, for a picture that outlives the theme (an agent's avatar); null = no face (an account's own expert). */
+export async function expertFacePicture(expert: Pick<Expert, 'slug'>): Promise<string | null> {
+  const colors = expert.slug ? EXPERT_FACE_COLORS[expert.slug] : undefined
+  const face = expert.slug ? loadFace(expert.slug) : null
+  return colors && face ? expertFaceSvg(await face, colors.light) : null
+}
+
 const dataUrl = (svg: string) => `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`
 
 export function ExpertAvatar({ expert, size }: { expert: Pick<Expert, 'id' | 'slug' | 'name'>; size: number }) {

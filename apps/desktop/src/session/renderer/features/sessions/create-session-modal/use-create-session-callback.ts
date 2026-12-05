@@ -27,6 +27,7 @@ import { composerDrafts, type PendingCreationMessage, type SubmittedComposerDraf
 import { createComposerFileUploads } from '../acp/use-composer-file-uploads';
 import type { Expert } from '@/lib/experts';
 import { teamMemberCreation } from '../expert-team-members';
+import { giveExpertFaceAtBirth } from '../expert-agent-face';
 
 interface CreatedSession {
   projectId: string;
@@ -161,6 +162,7 @@ function createTeamMembers(lead: CreateSessionParams, { expert: team, members, m
   const machine = machineRegistry.machineOf(projectId) ?? null;
   void Promise.allSettled(members.map(async (member) => {
     const sessionId = crypto.randomUUID();
+    giveExpertFaceAtBirth(sessionId, member);
     await sessionManager!.createSession(teamMemberCreation(lead, team, member, sessionId, memberFirstTurn(member)));
     const started = await rpcOn(machine).sessionTimeline.sessionStart({ conversationId: sessionId });
     if (!started.ok) throw new Error(`start ${member.name} failed: ${String(started.error)}`);
@@ -421,6 +423,8 @@ export function useCreateSessionCallback({
     let openedOptimistically = false;
     void (beforeCreate ? beforeCreate() : Promise.resolve()).then(async () => {
       try {
+        const carried = expert?.expert.kind === 'team' ? expert.lead : expert?.expert;
+        if (carried) giveExpertFaceAtBirth(sessionId, carried);
         await sessionManager.createSession(createInput, {
           onOptimistic: () => {
             if (agentCardChatId) return;
