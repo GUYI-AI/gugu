@@ -8,8 +8,6 @@ export type AcpLoadError =
   | { kind: 'auth_required'; message: string; signInReason?: 'revoked' }
   | { kind: 'adapter_lost'; message: string }
   | { kind: 'history_unavailable'; message: string }
-  /** The shared heap has no room to read this history now; it opens again by itself once room comes back. */
-  | { kind: 'memory_short'; message: string }
   | { kind: 'provider_session_missing'; message: string }
   | { kind: 'harness_not_installed'; message: string }
   /**
@@ -89,7 +87,6 @@ export function isConnectionLostError(error: unknown): boolean {
 /** @param machine 这条会话所在的那台别的机器;本机会话 = null(线断了照旧按原话说)。 */
 export function toLoadError(error: unknown, machine: string | null = null): AcpLoadError {
   const message = errorText(error);
-  if ((error as { code?: unknown } | null)?.code === 'memory_short') return { kind: 'memory_short', message };
   if (machine && isConnectionLostError(error)) {
     return { kind: 'connection_lost', message, deviceId: machine };
   }

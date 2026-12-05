@@ -362,12 +362,13 @@ function makeTimeline(onCatchUp: () => void = () => undefined) {
       ok: true,
       batch: { from: cursor.seq, cursor, turns: [], removedTurnIds: [], settlements: [] },
     }),
-    getOlder: ({ beforeTurnId }: { beforeTurnId: string; limit?: number }) => ({
+    getOlder: async ({ beforeTurnId }: { beforeTurnId: string; limit?: number }) => ({
       epoch: 'e1',
       turns: [],
       // 把入参回显出来,用例才判得出「服务层把 beforeTurnId 原样递下去了」。
       hasOlder: beforeTurnId === 'has-more',
     }),
+    async *pages() { yield []; },
     subscribe: (_cursor, listener) => {
       listeners.add(listener);
       return () => listeners.delete(listener);
@@ -1375,6 +1376,20 @@ describe('session timeline service', () => {
     expect(opened.size).toBe(2);
     service.unsubscribe('sub-1');
     expect(opened.get('sess-2')!.timeline.listenerCount()).toBe(0);
+  });
+
+  it('keeps the timeline of a session whose row names its record file, as every reader asks for it again', async () => {
+    let opens = 0;
+    const { timeline } = makeTimeline();
+    service.setSessionTimelineFactory(async () => { opens += 1; return timeline; });
+    // An imported Claude session: its row names the file it was imported from; the locator names none.
+    state.rows = [row({ providerSessionId: 'sess-1', config: { type: 'acp', nativeRecord: { providerSessionId: 'sess-1', path: '/home/me/.claude/projects/-work/sess-1.jsonl' } } })];
+    expect(await service.snapshot({ conversationId: 'conv-1' })).toMatchObject({ ok: true });
+    await service.subscribe({ conversationId: 'conv-1', subscriptionId: 'sub-1', cursor: null }, () => {});
+    expect(await service.snapshot({ conversationId: 'conv-1' })).toMatchObject({ ok: true });
+    expect(opens).toBe(1);
+    expect(timeline.disposed).toBe(0);
+    service.unsubscribe('sub-1');
   });
 
   it('a subscriber of a session not started yet gets its timeline the moment the session gets its agent session, with no record wait', async () => {

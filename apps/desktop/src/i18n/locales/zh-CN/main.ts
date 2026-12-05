@@ -528,7 +528,6 @@ export default {
       "byMobile": "手机端"
     },
     "create": {
-      "title": "创建智能体",
       "pickMachine": "选择机器",
       "welcome": "在 {{machine}} 上新建智能体",
       "placeholder": "输入任务内容",

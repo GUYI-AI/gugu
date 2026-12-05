@@ -1,3 +1,4 @@
+import type { SupportedLocale } from '@gugu/session-shared/format'
 import { replica } from './replica'
 import { dataClient } from './supabase'
 
@@ -5,7 +6,8 @@ import { dataClient } from './supabase'
  * @@@experts — reusable system prompts an agent can carry (gugu-supabase identity.experts). The market's are the
  * platform's (no owner, a slug the avatar is drawn from); the account's own are saved by its agents (expert_save). A team
  * is the platform's only: a lead expert plus members. The body is not read here: it reaches the agent through its session
- * context, never the page.
+ * context, never the page. A platform expert's texts come in each UI language it has (`localized`); `localizedCatalog` puts the
+ * reader's in place of the row's own.
  */
 export type ExpertCategory = 'product_design' | 'engineering' | 'data_ai' | 'marketing_growth' | 'content' | 'sales'
   | 'operations_hr' | 'finance' | 'legal_compliance' | 'education' | 'game_dev' | 'consulting'
@@ -29,7 +31,12 @@ export type Expert = {
   teamMemberIds: string[]
   /** The account's own (saved by its agents), not the market's. */
   mine: boolean
+  /** The texts above in other UI languages, by locale: the market's experts have them, an account's own has none. */
+  localized: Readonly<Partial<Record<SupportedLocale, ExpertTexts>>>
 }
+
+/** What a person reads of an expert, the part that has a text per UI language. */
+export type ExpertTexts = Pick<Expert, 'name' | 'profession' | 'description' | 'tags' | 'quickPrompts' | 'summary'>
 
 export type ExpertCatalog = {
   experts: Expert[]
@@ -43,15 +50,17 @@ type ExpertRow = {
   id: string; slug: string | null; kind: 'expert' | 'team'; name: string; profession: string; category: ExpertCategory
   description: string; tags: string[]; quick_prompts: string[]; summary: string | null; team_lead_id: string | null; team_member_ids: string[] | null
   owner_user_id: string | null
+  localized: Partial<Record<SupportedLocale, { name: string; profession: string; description: string; tags: string[]; quick_prompts: string[]; summary: string | null }>>
 }
 
 export const expertCatalog = replica({
-  name: 'expertCatalog',
+  // .v2: an expert gained `localized`; an older build's kept catalog has none.
+  name: 'expertCatalog.v2',
   scope: 'account',
   read: async (): Promise<ExpertCatalog> => {
     const [experts, uses] = await Promise.all([
       dataClient.schema('identity').from('experts')
-        .select('id,slug,kind,name,profession,category,description,tags,quick_prompts,summary,team_lead_id,team_member_ids,owner_user_id')
+        .select('id,slug,kind,name,profession,category,description,tags,quick_prompts,summary,team_lead_id,team_member_ids,owner_user_id,localized')
         .order('sort_order').order('created_at'),
       dataClient.schema('identity').from('expert_uses').select('expert_id,used_at'),
     ])
@@ -61,6 +70,10 @@ export const expertCatalog = replica({
       id: row.id, slug: row.slug, kind: row.kind, name: row.name, profession: row.profession, category: row.category,
       description: row.description, tags: row.tags, quickPrompts: row.quick_prompts, summary: row.summary, teamLeadId: row.team_lead_id,
       teamMemberIds: row.team_member_ids ?? [], mine: row.owner_user_id !== null,
+      localized: Object.fromEntries(Object.entries(row.localized).map(([locale, texts]) => [locale, {
+        name: texts.name, profession: texts.profession, description: texts.description, tags: texts.tags,
+        quickPrompts: texts.quick_prompts, summary: texts.summary,
+      }])),
     }))
     return {
       experts: list,
@@ -71,6 +84,15 @@ export const expertCatalog = replica({
   fresh: 5 * 60_000,
   persist: { maxBytes: 256 * 1024, maxEntries: 1 },
 })
+
+/** The catalog as a reader in `locale` sees it: each expert's texts in that language where it has them, else its own. */
+export function localizedCatalog(catalog: ExpertCatalog, locale: SupportedLocale): ExpertCatalog {
+  const experts = catalog.experts.map((expert) => {
+    const texts = expert.localized[locale]
+    return texts ? { ...expert, ...texts } : expert
+  })
+  return { ...catalog, experts, byId: Object.fromEntries(experts.map((expert) => [expert.id, expert])) }
+}
 
 /** Installed, as the market says it: used, or the account's own. */
 export function isInstalled(catalog: ExpertCatalog, expert: Expert): boolean {

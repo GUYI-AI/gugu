@@ -2,6 +2,7 @@ import type { AppFileEntry, AppFileRef, AppPlace } from './app-runtime-protocol'
 import { dispatchNeeds, dispatchNeedsGesture } from './app-dispatch-core';
 import type { ExtensionCapability } from './manifest';
 import type { AppSurfaceEvent } from './app-surface';
+import type { AgentStatusLabel, AgentStatusTone } from '@gugu/core/shared/agentStatusPresentation';
 
 /**
  * The host↔extension bridge — the whole vocabulary an extension has. Its one version
@@ -211,7 +212,10 @@ export const EXTENSION_WIDGET_READY_API_VERSION = 64;
 // 74 (app-files-core): `files.rules({ chat })` reads a chat folder's rules (text, revision, canEdit) and
 // `files.setRules({ chat }, text, { revision })` replaces them. A write a rule refuses is `denied` with
 // `detail.reason: 'folder-rule'` (line, match, op, path, rule, message). An older host has neither verb.
-export const EXTENSION_API_VERSION = 74;
+// 75 (framed-host, agent-view): an App's program has `listAgents`, scoped by the same `agents:read` words as a page; every
+// row carries `presentation` `{ tone, label }`, the status as gugu draws it (agentStatusPresentation). An older host has
+// neither: `typeof gugu.listAgents` in a program, `row.presentation === undefined`.
+export const EXTENSION_API_VERSION = 75;
 
 /** `gugu.toast(text)`: the longest line, and the least time between two toasts of one App. */
 export const APP_TOAST_MAX = 80;
@@ -558,6 +562,13 @@ export interface ExtensionAgentView {
    * 退出或还没跑过)。`error` 没有细分,为 `null`;没有状态源的会话也是 `null`。
    */
   detail: string | null;
+  /**
+   * API 75 The status as gugu draws it — the sidebar, the avatar and the phone read the same `presentAgentStatus`:
+   * `tone` (`running`, `parked`, `needs_user`, `error`, `done`, `idle`, `none`…) and `label`, the key of its words in
+   * gugu's catalogs (`agentStatus.<label>`: `running` 运行中, `needsApproval` 等你批准…). `done` is a finished turn its
+   * owner has not seen yet. Count and show by this; ❌ derive another from `status` / `detail`.
+   */
+  presentation: { tone: AgentStatusTone; label: AgentStatusLabel };
   /** Panel sessions only; `null` for a terminal, which cannot be asked. */
   isGenerating: boolean | null;
   lastStopReason: string | null;

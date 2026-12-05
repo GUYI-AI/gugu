@@ -6,7 +6,7 @@ import { RowHoverCard } from '@/components/ui/RowHoverCard';
 import { RowHoverCardController, useRowHoverCardOpen, useRowHoverCardTrigger } from '@/components/ui/rowHoverCardController';
 import { ExpertAvatar } from '@/components/ExpertAvatar';
 import { useReplica, valueOf } from '@/lib/replica';
-import { expertCatalog, expertMatches, usedFirst, type Expert, type ExpertCatalog } from '@/lib/experts';
+import { expertCatalog, expertMatches, localizedCatalog, usedFirst, type Expert, type ExpertCatalog } from '@/lib/experts';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 import { sessionComposerTrayTriggerClassName } from './session-composer-styles';
 
@@ -18,7 +18,13 @@ const row = 'group';
 const expertPreviewCard = new RowHoverCardController('composer-expert');
 
 export function useExpertCatalog(): ExpertCatalog | undefined {
-  return valueOf(useReplica(expertCatalog, []));
+  return useLocalizedCatalog(valueOf(useReplica(expertCatalog, [])));
+}
+
+/** The catalog in the reader's UI language (`localizedCatalog`). */
+export function useLocalizedCatalog(catalog: ExpertCatalog | undefined): ExpertCatalog | undefined {
+  const { locale } = useSessionMessages();
+  return useMemo(() => catalog && localizedCatalog(catalog, locale), [catalog, locale]);
 }
 
 /** A team's lead and members, in that order, as the catalog has them. */
@@ -80,7 +86,8 @@ export function ComposerExpertPicker({ choice, onPick, teams = true, onOpenMarke
     expert: catalog?.experts.filter((expert) => expert.kind === 'expert').length ?? 0,
     team: catalog?.experts.filter((expert) => expert.kind === 'team').length ?? 0,
   }), [catalog]);
-  const chosen = choice;
+  // The choice as the catalog has it now, in the UI language of this moment.
+  const chosen = choice && (catalog?.byId[choice.id] ?? choice);
 
   return (
     <DropdownMenu.Root onOpenChange={(open) => { if (!open) setQuery(''); }}>
@@ -197,7 +204,8 @@ function ExpertPreviewCard({ catalog, expert }: { catalog: ExpertCatalog; expert
       <div className="flex items-center gap-3">
         <ExpertFace catalog={catalog} expert={expert} size={40} members={3} ring="var(--popover)" />
         <div className="min-w-0">
-          <div className="truncate text-[length:var(--font-title)] font-semibold">{expert.name}</div>
+          {/* A name is read whole: up to two lines (an English team's name runs long), never cut on the first. */}
+          <div className="line-clamp-2 break-words text-[length:var(--font-title)] font-semibold" data-testid="composer-expert-preview-name">{expert.name}</div>
           <div className="truncate text-[length:var(--font-caption)] text-(--em-foreground-muted)">
             {expert.kind === 'team' ? translate('expert.leadAndMembers', { count: String(expert.teamMemberIds.length) }) : expert.profession}
           </div>
@@ -218,8 +226,9 @@ function ExpertPreviewCard({ catalog, expert }: { catalog: ExpertCatalog; expert
           {teamPeople(catalog, expert).map((person, index) => (
             <div key={person.id} className="flex items-center gap-3 py-2 text-[length:var(--font-body)]">
               <ExpertAvatar expert={person} size={24} />
-              <span className="truncate">{person.name}</span>
-              <span className="truncate text-[length:var(--font-caption)] text-(--em-foreground-muted)">{person.profession}</span>
+              {/* The name whole; where the row is short, the grey profession after it gives way first. */}
+              <span className="shrink-0 whitespace-nowrap" data-testid="composer-expert-preview-member">{person.name}</span>
+              <span className="min-w-0 truncate text-[length:var(--font-caption)] text-(--em-foreground-muted)">{person.profession}</span>
               {index === 0 ? <span className="ms-auto shrink-0 rounded bg-[var(--menu-item-hover)] px-2 text-[length:var(--font-caption)] text-(--em-foreground-muted)">{translate('expert.lead')}</span> : null}
             </div>
           ))}

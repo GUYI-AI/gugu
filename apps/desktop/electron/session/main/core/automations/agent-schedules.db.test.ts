@@ -8,8 +8,6 @@ import { runAgentScheduleAction } from './agent-schedules';
 import { agentScheduleChangeText, tellAgentScheduleChanged } from './agent-schedule-notice';
 import { AutomationScheduler, type SchedulerCallbacks } from './automation-scheduler';
 import { archiveSession } from '@main/core/sessions/archiveSession';
-import { sessionEvents } from '@main/core/sessions/session-events';
-import { projectEvents } from '@main/core/projects/project-events';
 import { AutomationsService } from './automations-service';
 import { closeSpentOneTimeAutomation, getAutomation, insertRun, startCreatingSession } from './repo';
 import { setOwnerTimeZoneContext } from '@shared/core/automations/timezone';
@@ -588,20 +586,7 @@ describe('人动了它排的那条,告诉它(owner 10-19 B)', () => {
   });
 });
 
-describe('orphaned agent schedules (#933)', () => {
-  it('cleans a truly missing agent on list load through ordinary run cleanup and is idempotent', async () => {
-    const orphan = scheduleIdOf(await runAgentScheduleAction(AGENT, { action: 'schedule_create', prompt: 'orphan', at: '2026-10-15T07:00', tz: 'Asia/Shanghai' }, service));
-    const retained = scheduleIdOf(await runAgentScheduleAction(OTHER, { action: 'schedule_create', prompt: 'keep', at: '2026-10-15T07:00', tz: 'Asia/Shanghai' }, service));
-    // A completed one-time schedule without an agent target is not an orphan, even without a project.
-    fixture.sqlite.prepare('UPDATE automations SET agent_session_id = NULL, project_id = NULL, enabled = 0 WHERE id = ?').run(retained);
-    fixture.sqlite.prepare('DELETE FROM sessions WHERE id = ?').run(AGENT.sessionId);
-    expect((await service.listAutomations()).map(row => row.id)).toEqual([retained]);
-    expect(await getAutomation(orphan)).toBeNull();
-    expect(fixture.sqlite.prepare('SELECT id FROM automation_runs WHERE automation_id = ?').all(orphan)).toEqual([]);
-    expect((await service.listAutomations()).map(row => row.id)).toEqual([retained]);
-    expect((await getAutomation(retained))?.enabled).toBe(false);
-  });
-
+describe('archived agent schedules (#933)', () => {
   it('retains archived schedules and history unchanged and shows them again after Restore', async () => {
     const id = scheduleIdOf(await runAgentScheduleAction(AGENT, { action: 'schedule_create', prompt: 'restore', cron: '0 8 * * *', tz: 'Asia/Shanghai' }, service));
     const before = fixture.sqlite.prepare('SELECT * FROM automations WHERE id = ?').get(id);
@@ -614,38 +599,5 @@ describe('orphaned agent schedules (#933)', () => {
     fixture.sqlite.prepare('UPDATE sessions SET archived_at = NULL WHERE id = ?').run(AGENT.sessionId);
     expect((await service.listAutomations()).map(row => row.id)).toEqual([id]);
     expect(fixture.sqlite.prepare('SELECT * FROM automations WHERE id = ?').get(id)).toEqual(before);
-  });
-
-  it('keeps an orphan with an active run and reports the existing deletion refusal', async () => {
-    const id = scheduleIdOf(await runAgentScheduleAction(AGENT, { action: 'schedule_create', prompt: 'active', at: '2026-10-15T07:00', tz: 'Asia/Shanghai' }, service));
-    const run = (await service.getNextScheduledRun(id))!;
-    await insertRun({ automationId: id, triggerConfigSnapshot: run.triggerConfigSnapshot,
-      agentConfigSnapshot: run.agentConfigSnapshot, scheduledAt: run.scheduledAt, status: 'creating_session',
-      triggerKind: 'cron', startedAt: NOW });
-    fixture.sqlite.prepare('DELETE FROM sessions WHERE id = ?').run(AGENT.sessionId);
-    await expect(service.listAutomations()).rejects.toThrow('automation_runs_active');
-    expect(await getAutomation(id)).not.toBeNull();
-    expect(fixture.sqlite.prepare('SELECT deleted_at FROM automations WHERE id = ?').get(id)).toEqual({ deleted_at: null });
-  });
-
-  it.each(['session', 'project'] as const)('cleans after a real %s deletion event even without opening the list', async (kind) => {
-    const id = scheduleIdOf(await runAgentScheduleAction(AGENT, { action: 'schedule_create', prompt: 'cascade', at: '2026-10-15T07:00', tz: 'Asia/Shanghai' }, service));
-    // Exercise the real lifecycle emitter while keeping this database test out of the scheduler's timer loop.
-    const start = vi.spyOn(AutomationScheduler.prototype, 'start').mockImplementation(() => {});
-    try {
-      service.start();
-      if (kind === 'session') {
-        fixture.sqlite.prepare('DELETE FROM sessions WHERE id = ?').run(AGENT.sessionId);
-        sessionEvents._emit('session:deleted', AGENT.sessionId);
-      } else {
-        fixture.sqlite.prepare('DELETE FROM projects WHERE id = ?').run('project-1');
-        projectEvents._emit('project:deleted', 'project-1');
-      }
-      await vi.waitFor(async () => expect(await getAutomation(id)).toBeNull());
-      expect(fixture.sqlite.prepare('SELECT id FROM automation_runs WHERE automation_id = ?').all(id)).toEqual([]);
-    } finally {
-      service.stop();
-      start.mockRestore();
-    }
   });
 });

@@ -5,7 +5,7 @@ would land in the composer draft. It calls the real transcription service and sp
 before a release, never in CI.
 
 ```sh
-GUGU_SUPABASE_URL=… GUGU_SUPABASE_ANON_KEY=… pnpm voice:acceptance --session session.json [--only cough] [--private <dir>]
+GUGU_SUPABASE_URL=… GUGU_SUPABASE_ANON_KEY=… pnpm voice:acceptance --session session.json [--only cough] [--private <dir>] [--model <id>]
 ```
 
 `session.json` is a Supabase session (`access_token`, `user`) of a test account on the environment the URL points at.
@@ -15,7 +15,8 @@ Use a test project, not production.
 
 For each case, `run.ts` does what a recording in the app does:
 
-- `createGatewayVoiceAccess` issues the ticket and opens the WebSocket.
+- `createGatewayVoiceAccess` issues the ticket and opens the WebSocket. The model is the service's recommended one
+  from `voice_models`, or `--model` when the service lists it (the transcription field shows which was used).
 - `RealtimeTranscription` sends `session.update`, cuts turns at pauses and commits them.
 - `voice-language.ts` supplies the `transcription` fields for the case's setting, and the Simplified/Traditional
   conversion applied before text reaches the draft.

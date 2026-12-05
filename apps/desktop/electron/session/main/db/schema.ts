@@ -409,7 +409,7 @@ export const automations = sqliteTable(
     deletedAt: integer('deleted_at'),
     /**
      * #7221 非空 = agent 给自己排的:到点把 prompt 送回这条会话,不新开会话。
-     * No FK cascade: true deletion uses the automation service's run cleanup/barrier; list load repairs older orphans.
+     * No FK cascade: permanently deleting the session deletes these first, through the automation service's run cleanup/barrier.
      * Archiving retains this identity and its schedule so Restore can show it again.
      */
     agentSessionId: text('agent_session_id'),

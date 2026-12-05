@@ -11,6 +11,7 @@ import { createNode, createReactHarness, displayIdentity, message, renderWithApp
 import type { ChatContextValue } from '../../../../apps/desktop/src/store/chatContext'
 import { installIdentityDirectoryBridge, publishIdentityDirectory } from '../../../../apps/desktop/src/lib/identityDirectoryBridge'
 import { setLocalePreference } from '../../../../apps/desktop/src/i18n'
+import { AGENT_NAMING_WINDOW_MS } from '@gugu/core/shared/agentDefaultName'
 import { freshReplicaAccount } from '../../../support/replicaAccount'
 import { devicesModel } from '../../../../apps/desktop/src/store/devicesCache'
 import type { Device } from '@gugu/core/shared/types/chat'
@@ -78,7 +79,7 @@ describe('Agent cards follow the current agent identity', () => {
     const placeholder = locale === 'zh-CN' ? '正在生成名称…' : 'Generating name…'
     expect(content().textContent).toContain(placeholder)
     expect(content().textContent).not.toContain('Codex 1')
-    await act(async () => { await vi.advanceTimersByTimeAsync(59_999) })
+    await act(async () => { await vi.advanceTimersByTimeAsync(AGENT_NAMING_WINDOW_MS - 1) })
     expect(content().textContent).toContain(placeholder)
     await act(async () => { await vi.advanceTimersByTimeAsync(1) })
     expect(content().textContent).toContain('Codex 1')
