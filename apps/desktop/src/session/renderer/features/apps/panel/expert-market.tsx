@@ -69,11 +69,11 @@ export function ExpertMarket({ query, installedOnly, kind, onKindChange, onUse }
 
   return (
     <div className="flex min-h-[480px] items-start gap-6 pb-14" data-testid="expert-market-panel">
-      <nav className="flex w-[152px] flex-none flex-col gap-0.5" aria-label={translate('apps.infoCategory')}>
-        <div className="mb-2 flex rounded-lg bg-[var(--mk-field)] p-0.5" role="tablist">
+      <nav className="flex w-[152px] flex-none flex-col gap-px" aria-label={translate('apps.infoCategory')}>
+        <div className="mb-2 flex rounded-lg bg-[var(--mk-field)] p-px" role="tablist">
           {(['expert', 'team'] as const).map((value) => (
             <button key={value} type="button" role="tab" aria-selected={kind === value} data-testid={`expert-market-kind-${value}`}
-              className="h-7 flex-1 rounded-md text-[13px] text-[var(--foreground-muted)] aria-selected:bg-[var(--background)] aria-selected:font-semibold aria-selected:text-[var(--foreground)] aria-selected:shadow-[0_1px_2px_rgb(0_0_0/.08)]"
+              className="h-7 flex-1 rounded-md text-[length:var(--font-body)] text-[var(--foreground-muted)] aria-selected:bg-[var(--background)] aria-selected:font-semibold aria-selected:text-[var(--foreground)] aria-selected:shadow-[0_1px_2px_rgb(0_0_0/.08)]"
               onClick={() => pickKind(value)}>
               {translate(value === 'expert' ? 'expert.tabExperts' : 'expert.tabTeams')}
             </button>
@@ -83,7 +83,7 @@ export function ExpertMarket({ query, installedOnly, kind, onKindChange, onUse }
           const count = shown.of(kind, value).length;
           return (
             <button key={value} type="button" aria-current={category === value || undefined} data-testid={`expert-market-category-${value}`}
-              className="flex h-8 flex-none items-center justify-between rounded-lg px-3 text-[13px] text-[var(--foreground)] hover:bg-[var(--mk-field)] aria-[current]:bg-[var(--mk-field)] aria-[current]:font-semibold"
+              className="flex h-8 flex-none items-center justify-between rounded-lg px-3 text-[length:var(--font-body)] text-[var(--foreground)] hover:bg-[var(--mk-field)] aria-[current]:bg-[var(--mk-field)] aria-[current]:font-semibold"
               onClick={() => setCategory(value)}>
               <span className="truncate">{value === 'all' ? translate('expert.all') : categoryLabel(value)}</span>
               <span className="text-xs font-normal text-[var(--foreground-passive)]">{count || ''}</span>
@@ -99,7 +99,7 @@ export function ExpertMarket({ query, installedOnly, kind, onKindChange, onUse }
             <b className="text-sm text-[var(--foreground)]">{query.trim() ? translate('expert.noResults', { query: query.trim() }) : translate('expert.nothingHere')}</b>
             <span>{translate('expert.tryOther')}</span>
             {otherCount > 0 && (
-              <button type="button" className="text-[13px] text-[var(--text-link)] hover:underline" data-testid="expert-market-other-kind" onClick={() => pickKind(otherKind)}>
+              <button type="button" className="text-[length:var(--font-body)] text-[var(--text-link)] hover:underline" data-testid="expert-market-other-kind" onClick={() => pickKind(otherKind)}>
                 {translate('expert.otherKindHas', { kind: translate(otherKind === 'team' ? 'expert.tabTeams' : 'expert.tabExperts'), count: otherCount })}
               </button>
             )}
@@ -138,15 +138,15 @@ function ExpertCard({ catalog, expert, selected, installed, onOpen }: {
       <span className="flex min-w-0 items-center gap-3">
         <ExpertFace catalog={catalog} expert={expert} size={40} ring="var(--background)" />
         <span className="flex min-w-0 flex-col">
-          <b className="truncate text-[15px] leading-[22px]">{expert.name}</b>
-          <span className="truncate text-[13px] leading-[18px] text-[var(--foreground-muted)]">
+          <b className="truncate text-[length:var(--font-title)] leading-[22px]">{expert.name}</b>
+          <span className="truncate text-[length:var(--font-body)] leading-[18px] text-[var(--foreground-muted)]">
             {expert.kind === 'team' ? translate('expert.leadAndMembers', { count: expert.teamMemberIds.length }) : expert.profession}
           </span>
         </span>
       </span>
-      <span className="mt-2.5 truncate text-sm leading-5 text-[var(--foreground-muted)]" title={expert.description}>{expert.description}</span>
+      <span className="mt-3 truncate text-sm leading-5 text-[var(--foreground-muted)]" title={expert.description}>{expert.description}</span>
       <span className="mt-auto flex gap-2 overflow-hidden whitespace-nowrap text-xs leading-[18px] text-[var(--foreground-muted)]">
-        {installed && <span className="inline-flex items-center gap-0.5"><Check className="size-3" aria-hidden />{translate('expert.installed')}</span>}
+        {installed && <span className="inline-flex items-center gap-px"><Check className="size-3" aria-hidden />{translate('expert.installed')}</span>}
         {expert.tags.map((tag) => <span key={tag}>{tag}</span>)}
       </span>
     </button>
@@ -191,30 +191,30 @@ function ExpertPage({ catalog, expert, categoryLabel, onClose, onUse }: {
             </div>
           ) : <span className="mb-2"><ExpertAvatar expert={expert} size={64} /></span>}
           <b className="text-base">{expert.name}</b>
-          <span className="text-[13px] text-[var(--foreground-muted)]">
+          <span className="text-[length:var(--font-body)] text-[var(--foreground-muted)]">
             {team ? translate('expert.leadAndMembers', { count: expert.teamMemberIds.length }) : expert.profession}{'\u3000'}{categoryLabel(expert.category)}
           </span>
           <p className="mt-1 text-sm leading-[22px]">{expert.description}</p>
         </div>
-        <div className="mt-3 flex flex-wrap gap-1.5">
-          {expert.tags.map((tag) => <span key={tag} className="rounded-md bg-[var(--mk-field)] px-2 py-0.5 text-xs text-[var(--foreground-muted)]">{tag}</span>)}
+        <div className="mt-3 flex flex-wrap gap-2">
+          {expert.tags.map((tag) => <span key={tag} className="rounded-md bg-[var(--mk-field)] px-2 py-px text-xs text-[var(--foreground-muted)]">{tag}</span>)}
         </div>
         {team && (
           <>
             <h5 className={heading}>{translate('expert.members')}</h5>
             {people.map((person) => (
-              <div key={person.id} className="flex h-10 items-center gap-2.5 text-sm">
+              <div key={person.id} className="flex h-10 items-center gap-3 text-sm">
                 <ExpertAvatar expert={person} size={28} />
                 {person.name}
-                <span className="text-[13px] text-[var(--foreground-muted)]">{person.profession}</span>
-                {person.id === expert.teamLeadId && <em className="rounded-[5px] bg-[var(--mk-field)] px-1.5 text-xs not-italic text-[var(--foreground-muted)]">{translate('expert.lead')}</em>}
+                <span className="text-[length:var(--font-body)] text-[var(--foreground-muted)]">{person.profession}</span>
+                {person.id === expert.teamLeadId && <em className="rounded bg-[var(--mk-field)] px-2 text-xs not-italic text-[var(--foreground-muted)]">{translate('expert.lead')}</em>}
               </div>
             ))}
           </>
         )}
         <h5 className={heading}>{translate('expert.askLike')}</h5>
         {expert.quickPrompts.map((prompt) => (
-          <button key={prompt} type="button" className="flex min-h-9 w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-sm hover:bg-[var(--mk-field)]"
+          <button key={prompt} type="button" className="flex min-h-9 w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-sm hover:bg-[var(--mk-field)]"
             onClick={() => onUse(expert, prompt)}>
             <ReturnArrow />
             {prompt}

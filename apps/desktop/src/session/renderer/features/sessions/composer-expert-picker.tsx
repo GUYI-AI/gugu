@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import { ChevronDown, LayoutGrid, UserRound, ArrowUp, ArrowDown, Search } from '@/lib/icons';
 import { cn } from '@/lib/cn';
 import { DropdownMenu, MenuItem } from '@/components/ui/Menu';
-import { useUiPortalContainer } from '@gugu/session-ui/react/primitives';
+import { useUiPopupZIndex, useUiPortalContainer } from '@gugu/session-ui/react/primitives';
 import { ExpertAvatar } from '@/components/ExpertAvatar';
 import { useReplica, valueOf } from '@/lib/replica';
 import { expertCatalog, expertMatches, usedFirst, type Expert, type ExpertCatalog } from '@/lib/experts';
@@ -71,6 +71,7 @@ export function ComposerExpertPicker({ choice, onPick, teams = true, onOpenMarke
   const [preview, setPreview] = useState<{ expert: Expert; top: number; left: number } | null>(null);
   const popupRef = useRef<HTMLDivElement | null>(null);
   const portal = useUiPortalContainer();
+  const cardZ = useUiPopupZIndex('var(--z-menu)');
   const categoryLabel = (category: Expert['category']) => translate(`expert.category.${category}` as 'expert.category.engineering');
   const rows = useMemo(() => {
     if (!catalog) return [];
@@ -105,7 +106,7 @@ export function ComposerExpertPicker({ choice, onPick, teams = true, onOpenMarke
           <div className="flex gap-1 px-2 pt-2" role="tablist">
             {(['expert', 'team'] as const).map((value) => (
               <button key={value} type="button" role="tab" aria-selected={kind === value}
-                className={cn('rounded-md px-2.5 py-1 text-[length:var(--font-body)] text-(--em-foreground-muted)',
+                className={cn('rounded-md px-3 py-1 text-[length:var(--font-body)] text-(--em-foreground-muted)',
                   kind === value && 'bg-(--em-surface-base-hover) font-medium text-(--em-foreground)')}
                 onClick={() => { setKind(value); setPreview(null); }} data-testid={`composer-expert-tab-${value}`}>
                 {translate(value === 'expert' ? 'expert.tabExperts' : 'expert.tabTeams')}
@@ -127,7 +128,7 @@ export function ComposerExpertPicker({ choice, onPick, teams = true, onOpenMarke
           onMouseOver={(event) => previewOf(event.target as HTMLElement)} onFocusCapture={(event) => previewOf(event.target as HTMLElement)}>
           {!query.trim() ? (
             <MenuItem className={row} checked={chosen === null} onClick={() => onPick(null)} data-testid="composer-expert-none">
-              <span className="flex items-center gap-2.5">
+              <span className="flex items-center gap-3">
                 <span className="grid size-8 shrink-0 place-items-center rounded-full border border-[var(--border)] text-(--em-foreground-muted)"><UserRound size={14} aria-hidden /></span>
                 <TwoLines title={translate('expert.none')} detail={translate('expert.noneHint')} />
               </span>
@@ -136,7 +137,7 @@ export function ComposerExpertPicker({ choice, onPick, teams = true, onOpenMarke
           {catalog ? rows.map((expert) => (
             <MenuItem key={expert.id} className={row} checked={chosen?.id === expert.id} onClick={() => onPick(expert)}
               data-testid="composer-expert-row">
-              <span className="flex w-full min-w-0 items-center gap-2.5" data-expert-id={expert.id}>
+              <span className="flex w-full min-w-0 items-center gap-3" data-expert-id={expert.id}>
                 <ExpertFace catalog={catalog} expert={expert} size={32} />
                 <TwoLines title={expert.name} aside={expert.kind === 'team' ? translate('expert.leadAndMembers', { count: String(expert.teamMemberIds.length) }) : expert.profession} detail={expert.description} />
                 <Key className="ms-auto hidden size-6 rounded-md bg-[var(--menu-bg)] group-data-[highlighted]:inline-grid">↵</Key>
@@ -151,14 +152,14 @@ export function ComposerExpertPicker({ choice, onPick, teams = true, onOpenMarke
           ) : null}
         </div>
         <div className="flex items-center gap-2 border-t border-[var(--border)] px-3 py-2 text-[length:var(--font-caption)] text-(--em-foreground-muted)">
-          <MenuItem className="!h-auto !min-h-0 !px-1 !py-0.5 text-[length:var(--font-caption)] text-(--em-foreground-muted)" icon={<LayoutGrid size={12} aria-hidden />} onClick={onOpenMarket} data-testid="composer-expert-market">
+          <MenuItem className="!h-auto !min-h-0 !px-1 !py-px text-[length:var(--font-caption)] text-(--em-foreground-muted)" icon={<LayoutGrid size={12} aria-hidden />} onClick={onOpenMarket} data-testid="composer-expert-market">
             {translate('expert.toMarket')}
           </MenuItem>
           <span className="ms-auto flex shrink-0 items-center gap-1 whitespace-nowrap"><Key><ArrowUp size={10} /></Key><Key><ArrowDown size={10} /></Key>{translate('expert.keysSelect')}</span>
           <span className="flex shrink-0 items-center gap-1 whitespace-nowrap"><Key>↵</Key>{translate('expert.keysConfirm')}</span>
         </div>
         {preview && catalog && portal ? createPortal(
-          <ExpertPreviewCard catalog={catalog} expert={preview.expert} style={{ position: 'fixed', top: preview.top, left: preview.left }} />,
+          <ExpertPreviewCard catalog={catalog} expert={preview.expert} style={{ position: 'fixed', top: preview.top, left: preview.left, zIndex: cardZ }} />,
           portal,
         ) : null}
       </DropdownMenu.Content>
@@ -173,7 +174,7 @@ function Key({ children, className = 'inline-grid' }: { children: ReactNode; cla
 function TwoLines({ title, aside, detail }: { title: string; aside?: string; detail: string }) {
   return (
     <span className="flex min-w-0 flex-col">
-      <span className="flex min-w-0 items-baseline gap-1.5">
+      <span className="flex min-w-0 items-baseline gap-2">
         <span className="truncate font-medium text-(--em-foreground)">{title}</span>
         {aside ? <span className="shrink-0 text-[length:var(--font-caption)] text-(--em-foreground-muted)">{aside}</span> : null}
       </span>
@@ -186,12 +187,12 @@ function TwoLines({ title, aside, detail }: { title: string; aside?: string; det
 function ExpertPreviewCard({ catalog, expert, style }: { catalog: ExpertCatalog; expert: Expert; style: React.CSSProperties }) {
   const { translate } = useSessionMessages();
   return (
-    <div className="gg-menu-surface z-[80] w-[300px] rounded-xl border border-[var(--border)] bg-[var(--menu-bg)] p-4 text-[var(--menu-fg)] shadow-[var(--shadow-popover)]"
+    <div className="gg-menu-surface w-[300px] rounded-xl border border-[var(--border)] bg-[var(--menu-bg)] p-4 text-[var(--menu-fg)] shadow-[var(--shadow-popover)]"
       style={style} data-testid="composer-expert-preview">
       <div className="flex items-center gap-3">
         <ExpertFace catalog={catalog} expert={expert} size={40} members={3} />
         <div className="min-w-0">
-          <div className="truncate text-[15px] font-semibold">{expert.name}</div>
+          <div className="truncate text-[length:var(--font-title)] font-semibold">{expert.name}</div>
           <div className="truncate text-[length:var(--font-caption)] text-(--em-foreground-muted)">
             {expert.kind === 'team' ? translate('expert.leadAndMembers', { count: String(expert.teamMemberIds.length) }) : expert.profession}
           </div>
@@ -201,7 +202,7 @@ function ExpertPreviewCard({ catalog, expert, style }: { catalog: ExpertCatalog;
         <>
           <div className="mb-1.5 mt-3 text-[length:var(--font-caption)] text-(--em-foreground-muted)">{translate('expert.askLike')}</div>
           {expert.quickPrompts.map((prompt) => (
-            <div key={prompt} className="mt-1 flex items-center gap-2 rounded-lg bg-[var(--menu-item-hover)] px-2.5 py-2 text-[length:var(--font-body)]">
+            <div key={prompt} className="mt-1 flex items-center gap-2 rounded-lg bg-[var(--menu-item-hover)] px-3 py-2 text-[length:var(--font-body)]">
               <span aria-hidden className="shrink-0 text-(--em-foreground-muted)">↵</span>{prompt}
             </div>
           ))}
@@ -210,11 +211,11 @@ function ExpertPreviewCard({ catalog, expert, style }: { catalog: ExpertCatalog;
         <>
           <div className="mb-1.5 mt-3 text-[length:var(--font-caption)] text-(--em-foreground-muted)">{translate('expert.members')}</div>
           {teamPeople(catalog, expert).map((person, index) => (
-            <div key={person.id} className="flex items-center gap-2.5 py-1.5 text-[length:var(--font-body)]">
+            <div key={person.id} className="flex items-center gap-3 py-2 text-[length:var(--font-body)]">
               <ExpertAvatar expert={person} size={24} />
               <span className="truncate">{person.name}</span>
               <span className="truncate text-[length:var(--font-caption)] text-(--em-foreground-muted)">{person.profession}</span>
-              {index === 0 ? <span className="ms-auto shrink-0 rounded bg-[var(--menu-item-hover)] px-1.5 text-[length:var(--font-caption)] text-(--em-foreground-muted)">{translate('expert.lead')}</span> : null}
+              {index === 0 ? <span className="ms-auto shrink-0 rounded bg-[var(--menu-item-hover)] px-2 text-[length:var(--font-caption)] text-(--em-foreground-muted)">{translate('expert.lead')}</span> : null}
             </div>
           ))}
         </>

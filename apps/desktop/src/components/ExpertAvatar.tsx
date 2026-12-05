@@ -27,8 +27,9 @@ export function ExpertAvatar({ expert, size }: { expert: Pick<Expert, 'id' | 'sl
     if (!colors) return dataUrl(agentBeamSvg(expert.id, theme))
     return face?.slug === expert.slug ? dataUrl(expertFaceSvg(face.svg, colors[theme])) : null
   }, [colors, expert.id, expert.slug, face, theme])
-  const style = { width: size, height: size, borderRadius: '50%', flex: 'none', display: 'block' } as const
+  const box = { width: size, height: size } as const
+  const blank = { ...box, background: colors?.[theme][0] }
   return src
-    ? <img src={src} alt={expert.name} draggable={false} data-expert-avatar style={style} />
-    : <span data-expert-avatar style={{ ...style, background: colors?.[theme][0] }} aria-label={expert.name} />
+    ? <img src={src} alt={expert.name} draggable={false} data-expert-avatar className="block flex-none rounded-full" style={box} />
+    : <span data-expert-avatar className="block flex-none rounded-full" style={blank} aria-label={expert.name} />
 }

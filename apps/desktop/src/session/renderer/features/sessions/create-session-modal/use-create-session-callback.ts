@@ -157,7 +157,9 @@ function takeDraftSubmission(draft: SessionDraft, initialSession: InitialSession
  * A team's members, once its lead exists: each one more agent in the lead's group and folder, started here because nobody
  * opens it. They are created together, not one after another; one that fails is said (the others and the lead stay).
  */
-function createTeamMembers(lead: CreateSessionParams, { expert: team, members, memberFirstTurn }: ExpertCreation, projectId: string) {
+function createTeamMembers(lead: CreateSessionParams, creation: ExpertCreation | null | undefined, projectId: string) {
+  if (creation?.expert.kind !== 'team') return;
+  const { expert: team, members, memberFirstTurn } = creation;
   const sessionManager = getSessionManagerStore(projectId);
   const machine = machineRegistry.machineOf(projectId) ?? null;
   void Promise.allSettled(members.map(async (member) => {
@@ -173,6 +175,22 @@ function createTeamMembers(lead: CreateSessionParams, { expert: team, members, m
     toast({ title: translateSessionMessage('expert.teamCreateFailed', { names: failed.map(({ member }) => member).join('、') }), tier: 'warning' });
   });
 }
+
+/**
+ * What an expert changes in the created agent's own creation: it carries the expert; a team's agent is its lead, named
+ * after the lead expert and carrying it as the team's lead, and it needs a group for the members to join.
+ */
+function expertBirth<S extends object>(creation: ExpertCreation | null | undefined, birthChatId: string | undefined, session: S) {
+  if (!creation) return { initialSession: session };
+  const { expert, lead } = creation;
+  if (expert.kind !== 'team') return { initialSession: session, birthExpert: { expertId: expert.id } };
+  if (!birthChatId) throw new Error(`the team ${expert.id} is created in a group, and this composer has none`);
+  if (!lead) throw new Error(`the team ${expert.id} has no lead`);
+  return { initialSession: { ...session, title: lead.name }, birthExpert: { expertId: lead.id, teamId: expert.id } };
+}
+
+/** The expert whose face the created agent takes: a team's agent is its lead. */
+const carriedExpert = (creation: ExpertCreation | null | undefined) => (creation?.expert.kind === 'team' ? creation.lead : creation?.expert) ?? null;
 
 export function useCreateSessionCallback({
   selectedProjectId,
@@ -390,9 +408,7 @@ export function useCreateSessionCallback({
           } satisfies PendingMessage
         : null;
       const resolvedWorkspaceConfig = state.workspaceConfig.resolvedConfig;
-      const team = expert?.expert.kind === 'team' ? expert.expert : null;
-      if (team && !birthChatId) throw new Error(`the team ${team.id} is created in a group, and this composer has none`);
-      if (team && !expert?.lead) throw new Error(`the team ${team.id} has no lead`);
+      const { initialSession: carryingSession, ...birthExpert } = expertBirth(expert, birthChatId, session);
       if (!resolvedWorkspaceConfig) throw new Error(`project ${selectedProjectId} has no workspace to run this session in`);
       const createInput = {
         projectId: selectedProjectId,
@@ -400,13 +416,13 @@ export function useCreateSessionCallback({
           version: '1' as const,
           name: state.sessionName.effectiveSessionName,
           linkedIssue: state.linkedType === 'issue' ? (state.linkedIssue ?? undefined) : undefined,
-          initialSession: team ? { ...session, title: expert!.lead!.name } : session,
+          initialSession: carryingSession,
         },
         workspaceConfig: resolvedWorkspaceConfig,
         // 对话里派的新任务(agentCardChatId)进群坐任务座位:不发入群提示。群里「+ → 新建 Agent」也走派任务,同样是任务座位;
         // 只给出生群、不带 agentCardChatId 的调用方现在没有,那时按普通座位进群(发入群提示)。
         ...(birthChatId ? { birthGroup: { chatId: birthChatId, asTask: Boolean(agentCardChatId), ...(birthFolder && { folder: birthFolder }) } } : {}),
-        ...(expert ? { birthExpert: team ? { expertId: expert.lead!.id, teamId: team.id } : { expertId: expert.expert.id } } : {}),
+        ...birthExpert,
       };
       return { createInput, message, selectionKey };
     };
@@ -423,8 +439,7 @@ export function useCreateSessionCallback({
     let openedOptimistically = false;
     void (beforeCreate ? beforeCreate() : Promise.resolve()).then(async () => {
       try {
-        const carried = expert?.expert.kind === 'team' ? expert.lead : expert?.expert;
-        if (carried) giveExpertFaceAtBirth(sessionId, carried);
+        giveExpertFaceAtBirth(sessionId, carriedExpert(expert));
         await sessionManager.createSession(createInput, {
           onOptimistic: () => {
             if (agentCardChatId) return;
@@ -462,7 +477,7 @@ export function useCreateSessionCallback({
       finishSubmission(submission);
       setDeliveryError(null);
       draft?.completeHandoff();
-      if (expert?.expert.kind === 'team') createTeamMembers(createInput, expert, selectedProjectId);
+      createTeamMembers(createInput, expert, selectedProjectId);
       onCreated?.({ ...destination });
       // @@@start-failure-exit - A task dispatched from a chat stays in the chat because its card lands there; a task
       // whose workspace could not be prepared never lands one. Staying would leave the person with no card, no task and

@@ -13,8 +13,8 @@ import { log } from '@renderer/utils/logger';
 const waiting = new Map<string, Expert>();
 let unsubscribe: (() => void) | null = null;
 
-export function giveExpertFaceAtBirth(sessionId: string, expert: Expert): void {
-  if (!expert.slug) return;
+export function giveExpertFaceAtBirth(sessionId: string, expert: Expert | null): void {
+  if (!expert?.slug) return;
   waiting.set(sessionId, expert);
   unsubscribe ??= onSessionpageIdentityEvent(({ conversationId, agentUserId }) => {
     const carried = waiting.get(conversationId);
