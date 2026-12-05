@@ -108,14 +108,14 @@ export function indexSessionRecord(sessionId: string, source: IndexSource, optio
 const FLUSH_MS = 500;
 
 /** The interactive timeline publishes changes; the worker owns all search projection and writes. */
-export function followSessionIndex(sessionId: string, timeline: SessionTimeline, source: () => IndexSource): () => void {
+export function followSessionIndex(sessionId: string, timeline: SessionTimeline, source: () => Promise<IndexSource>): () => void {
   const changed = new Map<string, TranscriptTurn>();
   const removed = new Set<string>();
   let timer: ReturnType<typeof setTimeout> | undefined;
   let reset = false;
   let initial = true;
   const report = (error: unknown) => log.warn('sessionIndex: update failed', { sessionId, error: String(error) });
-  const requestSnapshot = async (force: boolean) => indexSessionRecord(sessionId, source(), { force, backfill: true });
+  const requestSnapshot = async (force: boolean) => indexSessionRecord(sessionId, await source(), { force, backfill: true });
   const flush = () => {
     timer = undefined;
     if (initial || reset) {

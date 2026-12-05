@@ -91,8 +91,8 @@ import {
   type PreparedQuestionAnswer,
   type SessionWriteTarget,
 } from './write-bridge';
-import { timelineFactory } from './record-timeline';
-import { indexSource, locateRow, readLocalProjects, readSessionRow, readSessionRows, summaryRuntime } from './session-rows';
+import { foldedIndexSource, timelineFactory } from './record-timeline';
+import { locateRow, readLocalProjects, readSessionRow, readSessionRows, summaryRuntime } from './session-rows';
 import { unsubscribeAll } from './subscriptions';
 import { acquire, beginEntriesReset, disposeAllEntries, entries, fail, release, resetGeneration, withTimeline, type SessionTimelineResult } from './timeline-entries';
 
@@ -513,7 +513,12 @@ async function findTurn(timeline: SessionTimeline, test: (turn: TranscriptTurn) 
 export async function backfillSessionIndex(conversationId: string, respectRetry = true) {
   const row = readSessionRow(conversationId);
   if (!row || entries.has(conversationId)) return 'unchanged';
-  return indexSessionRecord(conversationId, indexSource(row, locateRow(row, true)), { backfill: true, respectRetry });
+  const location = locateRow(row, true);
+  const result = await indexSessionRecord(conversationId, await foldedIndexSource(row, location), { backfill: true, respectRetry });
+  if (result === 'missing' && location.supported) {
+    log.warn('sessionIndex: record not found', { sessionId: conversationId, harness: location.locator.harness, roots: location.locator.roots });
+  }
+  return result;
 }
 
 /** The settling watch owns this reader. It cannot populate or dispose the interactive cache. */
