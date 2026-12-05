@@ -9,6 +9,7 @@ import { useMemo, useSyncExternalStore } from 'react'
  */
 export type PendingAgentCard = { id: string; chatId: string; sessionId: string; text: string; createdAt: string; agentType?: string }
 
+/** A birth's clock: 0 = sent here, not drawn yet; then the instant it was first drawn (its motion plays from there). */
 type State = { cards: readonly PendingAgentCard[]; births: Record<string, number> }
 const KEY = '__GUGU_PENDING_AGENT_CARDS__'
 const EVENT = 'gugu:pending-agent-cards'
@@ -25,8 +26,7 @@ const publish = (next: Partial<State>) => {
 
 /** The card is on its way: drawn in its chat now; its card and its session are born now. */
 export function addPendingAgentCard(card: PendingAgentCard): void {
-  const now = Date.now()
-  publish({ cards: [...state().cards.filter((c) => c.id !== card.id), card], births: { ...state().births, [card.id]: now, [card.sessionId]: now } })
+  publish({ cards: [...state().cards.filter((c) => c.id !== card.id), card], births: { ...state().births, [card.id]: 0, [card.sessionId]: 0 } })
 }
 
 /** Creating failed, or the host's row is here: the pending card goes. */
@@ -34,9 +34,15 @@ export function removePendingAgentCard(id: string): void {
   if (state().cards.some((c) => c.id === id)) publish({ cards: state().cards.filter((c) => c.id !== id) })
 }
 
-/** When this device gave birth to this card or session (epoch ms), or null: only those play their arrival. */
+/**
+ * When this device's card or session was first drawn (epoch ms), or null for one not sent here: only those play their
+ * arrival, from their first frame on screen (❌ from the send, a frame or two earlier, which would start the motion late).
+ */
 export function agentCardBirth(id: string | null | undefined): number | null {
-  return id ? state().births[id] ?? null : null
+  if (!id) return null
+  const births = state().births
+  if (births[id] === 0) births[id] = Date.now()
+  return births[id] ?? null
 }
 
 const subscribe = (listener: () => void) => {
