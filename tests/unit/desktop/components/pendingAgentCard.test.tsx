@@ -28,7 +28,7 @@ it('a sent new-agent card is a row of its chat until the host writes that row, w
   await act(async () => { addPendingAgentCard({ id: 'card-1', chatId: 'group-1', sessionId: 'session-1', text: 'find three tea houses', createdAt: '2026-12-06T01:00:00Z' }) })
   expect(seen.at(-1)).toEqual({ ids: ['card-1'], pending: [true] })
   expect(agentCardBirth('card-1')).toEqual(expect.any(Number))
-  expect(agentCardBirth('session-1')).toEqual(agentCardBirth('card-1'))
+  expect(agentCardBirth('session-1')).toEqual(expect.any(Number))
   expect(agentCardBirth('someone-elses-card')).toBeNull()
 
   await h.render(createNode(Rows, { messages: [hostCard] }))

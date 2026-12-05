@@ -1,4 +1,4 @@
-import { useEffect, type CSSProperties, type ReactNode } from 'react'
+import { useEffect, useState, type CSSProperties, type ReactNode } from 'react'
 import type { TFunction } from 'i18next'
 import { useTranslation } from 'react-i18next'
 import { presentAgentStatus } from '@gugu/core/shared/agentStatusPresentation'
@@ -308,8 +308,12 @@ const ARRIVAL_MS = 900
  * after it, or on a card from elsewhere, nothing is drawn. Reduced motion draws none of it (tokens.css).
  */
 function CardArrival({ id }: { id?: string }) {
-  const born = agentCardBirth(id)
-  const elapsed = born === null ? null : Date.now() - born
+  // Read once per mount: the animations start at mount, so their offset is how long ago the card was born at that moment —
+  // ❌ re-read on a later render (the host's row taking over), which would push every animation ahead by that much again.
+  const [elapsed] = useState(() => {
+    const born = agentCardBirth(id)
+    return born === null ? null : Date.now() - born
+  })
   if (elapsed === null || elapsed >= ARRIVAL_MS) return null
   return (
     <span aria-hidden className="gg-card-arrival" style={{ '--gg-arrival-elapsed': `${elapsed}ms` } as CSSProperties}>

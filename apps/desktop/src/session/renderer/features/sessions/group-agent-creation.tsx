@@ -36,7 +36,9 @@ export const GroupAgentChatBody = observer(function GroupAgentChatBody({ chatId,
         {children}
       </div>
       {creating
-        ? <div data-agent-creation-layer={chatId} className={launched ? 'gg-agent-creation-layer invisible' : 'gg-agent-creation-layer'}><GroupAgentCreation key={`${chatId}:${request}`} chatId={chatId} /></div>
+        // Hidden by display, ❌ visibility: under reduced motion every property change is a 0.01ms transition
+        // (tokens.css), and a visibility one keeps the emptied page on screen for a frame or two.
+        ? <div data-agent-creation-layer={chatId} data-launched={launched || undefined} className="gg-agent-creation-layer"><GroupAgentCreation key={`${chatId}:${request}`} chatId={chatId} /></div>
         : <ComposerVerbDock chatId={chatId} />}
     </div>
   );
@@ -86,9 +88,12 @@ function leaveAsIs(layer: HTMLElement): void {
   still.classList.add('gg-agent-creation-leaving');
   layer.after(still);
   if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) { still.remove(); return; }
+  // The chat's own box lies where the copy's box is: its placeholder waits for the copy to go, ❌ two lines of words in one place.
+  const box = layer.parentElement;
+  box?.setAttribute('data-agent-launching', '');
   const style = getComputedStyle(still);
   const fade = still.animate([{ opacity: 1 }, { opacity: 0 }], {
     duration: milliseconds(style.getPropertyValue('--dur-slow')), easing: style.getPropertyValue('--ease').trim(), fill: 'forwards',
   });
-  void fade.finished.finally(() => still.remove());
+  void fade.finished.finally(() => { still.remove(); box?.removeAttribute('data-agent-launching'); });
 }

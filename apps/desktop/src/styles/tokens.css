@@ -1519,7 +1519,8 @@ body.barcode-scanner-active #root {
 /* @@@card-arrival - a card this device just sent draws itself in place (ComposerCardView CardArrival): it does not rise, fly
    or scale. Ink traces its edge from the top-left as one decelerating run of 2 × --dur-slow (designer 12-06: one run, ❌ two
    300ms halves that slow at a corner), a light crosses its words meanwhile, then over --dur-slow the ink settles back into
-   the grey edge and a faint halo fades. --gg-arrival-elapsed is how long ago it was sent: a remounted card goes on, ❌ again.
+   the grey edge and a faint halo fades (forwards: neither shows before its turn). --gg-arrival-elapsed is how long ago the
+   card was first drawn when this one mounted: a remounted card goes on, ❌ again.
    transform / opacity / stroke-dashoffset only (check-panel-motion). Reduced motion: none of it, the card is just there. */
 .gg-card-arrival { position: absolute; inset: -1px; pointer-events: none; border-radius: inherit; }
 .gg-card-arrival-trace { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
@@ -1528,7 +1529,7 @@ body.barcode-scanner-active #root {
   fill: none; stroke: var(--fg); stroke-width: 1.5px; stroke-dasharray: 1; stroke-dashoffset: 1;
   animation:
     gg-card-trace calc(2 * var(--dur-slow)) var(--ease) calc(0ms - var(--gg-arrival-elapsed, 0ms)) both,
-    gg-card-settle var(--dur-slow) var(--ease) calc(2 * var(--dur-slow) - var(--gg-arrival-elapsed, 0ms)) both;
+    gg-card-settle var(--dur-slow) var(--ease) calc(2 * var(--dur-slow) - var(--gg-arrival-elapsed, 0ms)) forwards;
 }
 .gg-card-arrival-sheen { position: absolute; inset: 1px; overflow: hidden; border-radius: inherit; }
 .gg-card-arrival-sheen > i {
@@ -1539,7 +1540,7 @@ body.barcode-scanner-active #root {
 .gg-card-arrival-halo {
   position: absolute; inset: 0; border-radius: inherit; opacity: 0;
   box-shadow: 0 0 0 6px color-mix(in oklab, var(--fg) 8%, transparent);
-  animation: gg-card-halo var(--dur-slow) var(--ease) calc(2 * var(--dur-slow) - var(--gg-arrival-elapsed, 0ms)) both;
+  animation: gg-card-halo var(--dur-slow) var(--ease) calc(2 * var(--dur-slow) - var(--gg-arrival-elapsed, 0ms)) forwards;
 }
 @keyframes gg-card-trace { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
 @keyframes gg-card-settle { from { opacity: 1; } to { opacity: 0; } }
@@ -1550,7 +1551,11 @@ body.barcode-scanner-active #root {
    pressed a still copy of it (.gg-agent-creation-leaving) fades out over --dur-slow; the page stays mounted, hidden, until
    creating is over (failed: it is back with its words and its reason). */
 .gg-agent-creation-layer { position: absolute; inset: 0; z-index: 1; display: flex; flex-direction: column; background: var(--bg-primary); }
+/* Sent: the page itself is out of sight by display, ❌ visibility — under reduced motion every change is a 0.01ms transition
+   (the global reduced-motion rule further down) and a visibility one keeps the emptied page on screen for a frame or two. */
+.gg-agent-creation-layer[data-launched] { display: none; }
 .gg-agent-creation-leaving { pointer-events: none; }
+[data-agent-launching] [data-slot='prompt-editor-placeholder'] { visibility: hidden; }
 /* The row of the agent just made comes in with its card: it fades in over --dur-med, ❌ grows (sidebar-session-item). */
 [data-arriving][role='treeitem'] { animation: gg-fade-in var(--dur-med) var(--ease) both; }
 @keyframes gg-fade-in { from { opacity: 0; } }
