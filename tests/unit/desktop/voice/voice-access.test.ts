@@ -35,6 +35,8 @@ it('retries a lost issue response with the same UUID and closes a ticket that ar
   }, model, () => socket())
   await expect(access.connect()).rejects.toMatchObject({ retryable: true })
   const pending = access.connect()
+  // The model is chosen first, so the issue request leaves a moment after connect().
+  await vi.waitFor(() => expect(requests).toHaveLength(2))
   access.dispose(); resolve!(issue(requests[1]))
   await expect(pending).rejects.toMatchObject({ name: 'AbortError' })
   expect(requests[0].session_id).toBe(requests[1].session_id)
