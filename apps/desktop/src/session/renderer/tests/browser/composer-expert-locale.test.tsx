@@ -31,6 +31,7 @@ vi.mock('@/lib/replica', async (importOriginal) => ({
 import { setLocalePreference } from '@/i18n'
 import { ComposerExpertPicker } from '@renderer/features/sessions/composer-expert-picker'
 import { SessionLocalizationProvider } from '@renderer/localization/localization-provider'
+import { UiPortalContainerProvider } from '@gugu/session-ui/react/primitives'
 import '@/styles/tokens.css'
 import '@renderer/index.css'
 
@@ -48,10 +49,13 @@ async function open(locale: 'en-US' | 'zh-CN', choice: Expert | null = null) {
   container.style.cssText = 'position:fixed;left:24px;bottom:24px'
   document.body.appendChild(container)
   root = createRoot(container)
+  // The app's portal layer (embedded.tsx): menus and cards are drawn into it.
   root.render(
-    <SessionLocalizationProvider>
-      <ComposerExpertPicker choice={choice} onPick={() => {}} onOpenMarket={() => {}} />
-    </SessionLocalizationProvider>,
+    <UiPortalContainerProvider value={document.body}>
+      <SessionLocalizationProvider>
+        <ComposerExpertPicker choice={choice} onPick={() => {}} onOpenMarket={() => {}} />
+      </SessionLocalizationProvider>
+    </UiPortalContainerProvider>,
   )
   await until('expert trigger mounted', () => document.querySelector('[data-testid="composer-expert-trigger"]') != null)
   await userEvent.click(document.querySelector<HTMLElement>('[data-testid="composer-expert-trigger"]')!)
