@@ -5,11 +5,12 @@
 // Only that one session id is moved, the person's store is never written, and the move is recorded beside Gugu's
 // HERMES_HOME so it happens once. A failure is reported as such, never turned into a fresh session.
 // Measured on Hermes v2026.9.24 (juma3, 2026-12-05): see rig/hermes-move-probe.mts in the managed-home lane.
-import { execFile } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { promisify } from 'node:util';
+import { execFile } from '../../../../../packages/core/src/local/childProcess.ts';
+import { loopbackFetch } from '../../../../../packages/core/src/local/loopback.ts';
 
 const run = promisify(execFile);
 
@@ -65,7 +66,7 @@ export async function adoptEarlierSession(opts: {
       throw new Error(`Could not read this conversation from your own Hermes to continue it in Gugu (${said.split('\n').pop() || 'export failed'})`);
     }
     const sessions = readFileSync(file, 'utf8').split('\n').filter((line) => line.trim()).map((line) => JSON.parse(line) as unknown);
-    const response = await fetch(`http://127.0.0.1:${serve.port}/api/sessions/import`, {
+    const response = await loopbackFetch(`http://127.0.0.1:${serve.port}/api/sessions/import`, {
       method: 'POST',
       headers: { 'content-type': 'application/json', 'X-Hermes-Session-Token': serve.token },
       body: JSON.stringify({ sessions }),

@@ -369,6 +369,15 @@ function combineImportIssues(issues: readonly AgentHomeImportIssue[], cleanupIss
     !issues.some((item) => item.path === issue.path && item.reason === issue.reason))];
 }
 
+/** The person brought their sign-in: record the reference, linking its store when the harness declares links. */
+function referenceSignIn(home: AgentHome, providerId: string, signIn: boolean) {
+  if (!signIn || !offersSignInReference(home, providerId)) return {};
+  return { afterCommit: async () => {
+    await linkAgentHomeCredentials(home);
+    return { upgradeSignIn: 'reference' as const };
+  } };
+}
+
 async function importHarnessHomeOnce(home: AgentHome, providerId: string, groups: readonly AgentHomeGroupId[], skip: boolean, signIn: boolean) {
   const migration = !skip && !!(await upgradeProviders())?.has(providerId);
   const pending = migration && providerId === 'codex' ? await readAgentHomePending(home) : null;
@@ -384,10 +393,7 @@ async function importHarnessHomeOnce(home: AgentHome, providerId: string, groups
     ...(migration ? {
       upgradeSummary: upgradeImportSummary(plan, pending, cleanupIssues, failedSessions),
       afterCommit: () => migrateUpgradeSignIn(home, providerId, (nextNotice) => { notice = nextNotice; }),
-    } : signIn && offersSignInReference(home, providerId) ? { afterCommit: async () => {
-      await linkAgentHomeCredentials(home);
-      return { upgradeSignIn: 'reference' as const };
-    } } : {}),
+    } : referenceSignIn(home, providerId, signIn)),
   });
   if (migration && result.marker.migratedFrom === 'shared') log.info('Imported previous harness configuration', {
     providerId, sourceRoot: home.userConfigRoot, configRoot: home.configRoot, groups: result.marker.groups,
