@@ -83,7 +83,7 @@ describe('documentation/mobile filtering with immutable Mac calls', () => {
       expect.stringContaining('--project session-main-db --project session-migrations --project tooling'),
       expect.stringContaining('--project gugu --project session-main --project session-packages'),
     ])
-    expect(session.steps.slice(7).map((step: { if?: string }) => step.if))
+    expect(session.steps.slice(8).map((step: { if?: string }) => step.if))
       .toEqual(Array(6).fill("github.event_name == 'workflow_dispatch'"))
     const browserSkipped = Object.fromEntries(browserJobs.map(id => [id, 'skipped']))
     expect(gate('true', browserSkipped)).toBe(0)
@@ -236,7 +236,9 @@ describe('documentation/mobile filtering with immutable Mac calls', () => {
     const action = YAML.parse(readFileSync('.github/actions/share-mac1-ci-cores/action.yml', 'utf8'))
     const share = action.runs.steps[0]
     expect(share.if).toBe("runner.environment == 'self-hosted'")
-    expect(share.run).toContain('GUGU_CI_SLOT_COUNT=16')
+    // The share is the running jobs on the machine at start, counted from their worker processes, never a fixed number.
+    expect(share.run).toContain("pgrep -f 'Runner.Worker'")
+    expect(share.run).toContain('GUGU_CI_SLOT_COUNT=$busy')
     for (const [file, job] of [['ci-mac-unit.yml', 'unit'], ['ci-mac-session.yml', 'session']] as const) {
       const steps: Array<{ uses?: string; run?: string }> = YAML.parse(readFileSync(`.github/workflows/${file}`, 'utf8')).jobs[job].steps
       const shared = steps.findIndex(step => step.uses === './.github/actions/share-mac1-ci-cores')

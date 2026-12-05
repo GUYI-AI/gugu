@@ -1,14 +1,20 @@
-name: Share the mac1 CI machine's cores among its runners
+name: Share the mac1 CI machine's cores among the jobs running on it
 description: >-
-  On the self-hosted mac1 CI runners, tell vitest.config.ts how many runners share this machine, so each job's workers
-  are cores / runners and all of them together never exceed the cores. Read on mac1 on 2026-12-05: 32 cores
-  (24 performance, 8 efficiency) and 16 gugu CI runners (mac1-ci-01 … mac1-ci-16), all able to run a job at once.
-  Without it each job's vitest took its default, cores - 1 = 31 workers, and a few concurrent jobs put hundreds of
-  workers on 32 cores. Hosted runners (fork pull requests) are left alone. Change the count here when runners are
-  added or removed on mac1.
+  On the self-hosted mac1 CI runners, tell vitest.config.ts how many runner jobs are running on this machine when this
+  job starts (this one included: one Runner.Worker process each), so its workers are cores / running jobs. Read on mac1
+  on 2026-12-05: 32 cores (24 performance, 8 efficiency) and 29 runners (16 of this repository, 6 of the community backend, 7 operations ones), any
+  of which can be running a job. Without it each job's vitest took its default, cores - 1 = 31 workers, whatever else
+  was running. A fixed share of the 16 runners (2 workers) kept the sum within the cores but made a job alone take
+  610 s instead of about 90 s. A job decides once, when it starts: one that started alone keeps its share when others
+  join, so the sum can briefly exceed the cores until it finishes. Hosted runners (fork pull requests) are left alone.
 runs:
   using: composite
   steps:
     - if: runner.environment == 'self-hosted'
       shell: bash
-      run: printf '%s\n' "GUGU_CI_SLOT_ID=$RUNNER_NAME" "GUGU_CI_SLOT_COUNT=16" >> "$GITHUB_ENV"
+      run: |
+        busy=$(pgrep -f 'Runner.Worker' | wc -l | tr -d ' ')
+        # This job's own worker is running: none found means the count is broken, not that the machine is free.
+        [ "$busy" -ge 1 ] || { echo '::error::no running runner job found on this machine, not even this one'; exit 1; }
+        echo "Sharing $(sysctl -n hw.ncpu) cores among $busy running runner jobs"
+        printf '%s\n' "GUGU_CI_SLOT_ID=$RUNNER_NAME" "GUGU_CI_SLOT_COUNT=$busy" >> "$GITHUB_ENV"
