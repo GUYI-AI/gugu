@@ -62,7 +62,7 @@ export const menuRow = style(inRecipes({
   minHeight: 36,
   alignItems: 'center',
   gap: 8,
-  padding: 'var(--gg-menu-item-padding, 6px 10px)',
+  padding: 'var(--gg-menu-item-padding, 8px 12px)',
   textAlign: 'left',
   outline: 'none',
   borderRadius: 'var(--radius-control)',
@@ -110,6 +110,13 @@ globalStyle(`${menuRowIcon} > svg`, inRecipes({ width: 20, height: 20 }));
 globalStyle(`${menuRow}[data-disabled] ${menuRowIcon}, ${menuRow}:disabled ${menuRowIcon}`, inRecipes({ opacity: 0.5 }));
 globalStyle(`${menuRow}[data-variant="danger"] ${menuRowIcon}`, inRecipes({ color: 'var(--menu-danger)' }));
 
+/**
+ * A product's logo in the icon slot (an agent, a model): 16px in the 20px slot (a logo sized to fill its box gets 16),
+ * in its own colours; a one-colour logo takes the text colour, not the muted icon colour. Only a disabled row's logo
+ * fades (the rule above).
+ */
+export const menuRowLogo = style(inRecipes({ boxSizing: 'border-box', padding: 2, color: 'var(--menu-fg)' }));
+
 export const menuRowLabel = style(inRecipes({ minWidth: 0, flex: 1 }));
 
 /** What a row says on its far side: a shortcut, a rate, a state. */
@@ -150,14 +157,15 @@ export const menuGroupLabel = style(inRecipes({
 
 /** A line of text in a menu that is not a row: a notice, an empty list, why a choice is locked. */
 export const menuNote = style(inRecipes({
-  padding: 'var(--gg-menu-item-padding, 6px 10px)',
+  padding: 'var(--gg-menu-item-padding, 8px 12px)',
   fontSize: 'var(--font-body)',
   color: 'var(--menu-icon)',
 }));
 
 /**
  * The search field over a long list: it stays on top while the rows under it scroll. Across the full width of the
- * 4px-padded surface; a surface without padding sets `--gg-menu-padding: 0`.
+ * 4px-padded surface, its icon on the rows' icon edge (surface padding + the row's 12px); a surface without padding sets
+ * `--gg-menu-padding: 0`.
  */
 export const menuSearch = style(inRecipes({
   position: 'sticky',
@@ -167,7 +175,7 @@ export const menuSearch = style(inRecipes({
   alignItems: 'center',
   gap: 8,
   margin: 'calc(-1 * var(--gg-menu-padding, 4px)) calc(-1 * var(--gg-menu-padding, 4px)) 4px',
-  padding: '8px 12px',
+  padding: '8px calc(var(--gg-menu-padding, 4px) + 12px)',
   borderBottom: '1px solid var(--border)',
   backgroundColor: 'inherit',
   color: 'var(--menu-icon)',

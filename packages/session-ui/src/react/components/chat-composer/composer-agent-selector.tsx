@@ -176,7 +176,7 @@ export function ComposerAgentSelector({
                     data-testid={optionTestIdPrefix ? `${optionTestIdPrefix}-${item.id}` : undefined}
                   >
                     {/* The menu's row (@@@one-menu-look): icon slot, then the name. */}
-                    {item.icon && <span className={menu.menuRowIcon}>{item.icon}</span>}
+                    {item.icon && <span className={`${menu.menuRowIcon} ${menu.menuRowLogo}`}>{item.icon}</span>}
                     <span className={styles.composerRowName}>{item.name}</span>
                     {item.badge && <span className={styles.agentRowBadge}>{item.badge}</span>}
                     {/* 行动作(目前只有「安装」)。静息时不显示 —— 32 行各挂一枚同样的标签是
