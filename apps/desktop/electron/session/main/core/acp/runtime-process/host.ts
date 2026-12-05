@@ -208,7 +208,7 @@ type AcpRuntimePrivateCalls = {
     prompt: PromptInput;
     steerIfBusy?: boolean;
   }): Promise<{ requestId: string; queued: boolean; steered?: boolean; declined: boolean; missing?: true; reason?: string }>;
-  waitPromptDetached(input: { requestId: string }): Promise<{ queued: boolean }>;
+  waitPromptDetached(input: { requestId: string }): Promise<{ queued: boolean; resumes?: true }>;
   /**
    * 告诉一条会话一件事:转录里一行 / agent 下一轮的开头(见 SessionManager.announce)。
    * 这条会话正在起 ⇒ 等它起完再送(宿主这一侧的事实往往就是在它起的那一秒里得出的)。

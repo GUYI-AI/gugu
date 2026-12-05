@@ -39,7 +39,7 @@ export type StartSessionInput = AcpRuntimeStartInput;
 type SendPromptInput = { sessionId: string; prompt: PromptInput; steerIfBusy?: boolean };
 
 export function createAcpProcedures(runtime: AcpRuntime) {
-  const detachedPrompts = new Map<string, Promise<Result<{ queued: boolean }, AcpSendPromptError>>>();
+  const detachedPrompts = new Map<string, Promise<Result<{ queued: boolean; resumes?: true }, AcpSendPromptError>>>();
   return {
     startSession(input: {
       input: StartSessionInput;
@@ -106,13 +106,13 @@ export function createAcpProcedures(runtime: AcpRuntime) {
         declined: false,
       };
     },
-    async waitPromptDetached(input: { requestId: string }): Promise<{ queued: boolean }> {
+    async waitPromptDetached(input: { requestId: string }): Promise<{ queued: boolean; resumes?: true }> {
       const completion = detachedPrompts.get(input.requestId);
       if (!completion) throw new Error(`detached prompt ${input.requestId} was not found`);
       detachedPrompts.delete(input.requestId);
       const result = await completion;
       if (!result.success) throw detachedPromptError(result.error);
-      return result.data;
+      return { queued: result.data.queued, ...(result.data.resumes ? { resumes: true as const } : {}) };
     },
     async queuePrompt(input: {
       sessionId: string;
