@@ -6,6 +6,7 @@ import { Button } from '../ui/Button'
 import { IconButton } from '../ui/IconButton'
 import { PaneHeader } from '../ui/Pane'
 import { useTranslation } from 'react-i18next'
+import { useReleaseMediaOnUnmount } from '@/hooks/useReleaseMediaOnUnmount'
 import { openCommentLine } from '@renderer/features/sessions/annotations/selection-line'
 import { FILE_VIEWER_MENU_EVENT, type FileViewerMenuRequest } from '@/session/shared/preview/file-viewer-menu'
 import { useUiPortalContainer } from '@gugu/session-ui/react/primitives'
@@ -147,7 +148,7 @@ export function MessageFilePreviewPanel(props: MessageFilePreviewPanelProps) {
     // Offer a manual read again only after automatic recovery is exhausted.
     if (failure) return <div style={{ ...statusStyle, color: 'var(--danger-fg)' }}><p role="alert">{failure}</p>
       {onReadAgain ? <Button size="sm" variant="secondary" onClick={onReadAgain}>{t('chatArea.filePreview.readAgain')}</Button> : unreadable}</div>
-    if (kind === 'video') return <video data-testid="message-file-preview-video" src={videoUrl} onError={event => onVideoError?.(event.currentTarget)} controls autoPlay playsInline className="block max-h-full w-full" />
+    if (kind === 'video') return <PreviewVideo src={videoUrl} onError={onVideoError} />
     if (kind === 'unsupported') return <div style={statusStyle}>{t('chatArea.filePreview.unsupported')}{unreadable}</div>
     if (typeof content !== 'string') return null
     if (kind === 'image') return <ImageRenderer file={{ path: file.fileName, content }} onError={() => setUndrawable(content)} />
@@ -212,4 +213,10 @@ function useFilePreviewCommentSelection(selectionRoot: RefObject<HTMLDivElement 
     viewer.addEventListener(FILE_VIEWER_MENU_EVENT, receive)
     return () => viewer.removeEventListener(FILE_VIEWER_MENU_EVENT, receive)
   }, [commentContainer, commentFile, content, conversation, kind, selectionRoot, sends])
+}
+
+function PreviewVideo({ src, onError }: { src: string | undefined; onError?: (video: HTMLVideoElement) => void }) {
+  const video = useRef<HTMLVideoElement>(null)
+  useReleaseMediaOnUnmount(video)
+  return <video ref={video} data-testid="message-file-preview-video" src={src} onError={event => onError?.(event.currentTarget)} controls autoPlay playsInline className="block max-h-full w-full" />
 }
