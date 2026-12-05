@@ -9,6 +9,7 @@ const io = vi.hoisted(() => ({
   save: vi.fn(async (_userId: string, change: object): Promise<void> => { if (io.state) io.state = { ...io.state, ...change } }),
   notify: vi.fn(),
   dismiss: vi.fn(),
+  follow: vi.fn(),
 }))
 vi.mock('../../../../apps/desktop/src/lib/groupTour', async (original) => ({
   ...await original<Record<string, unknown>>(),
@@ -16,6 +17,7 @@ vi.mock('../../../../apps/desktop/src/lib/groupTour', async (original) => ({
   saveGroupTourState: io.save,
 }))
 vi.mock('../../../../apps/desktop/src/lib/notices', () => ({ notify: io.notify, dismissNotice: io.dismiss }))
+vi.mock('../../../../apps/desktop/src/lib/guguLinks', () => ({ followLink: io.follow }))
 vi.mock('../../../../apps/desktop/src/lib/supabase', () => ({ identityDb: {} }))
 // The primitive owns floating geometry; this suite measures the workflow, not jsdom's zero-sized layout.
 vi.mock('../../../../apps/desktop/src/components/ui/Popover', () => ({
@@ -46,7 +48,7 @@ beforeEach(async () => {
   plus = el('button', box(280, 52, 32, 32), { 'data-testid': 'sidebar-create-menu' })
   sidebar.append(plus)
   document.body.append(sidebar)
-  publishSidebarChatSignals({ listedGroups: new Set(['other']), ownsGroup: false })
+  publishSidebarChatSignals({ listedGroups: new Set(['other']), ownsGroup: false, latestGroup: 'other' })
   publishSidebarChatView({ focusedChatId: null, groups: [] })
 })
 afterEach(() => {
@@ -70,7 +72,9 @@ function openSheet(page: 'name' | 'members') {
   if (page === 'name') sheet.append(el('input', box(440, 260, 380, 40), { 'data-testid': 'create-group-name' }))
   else {
     const footer = el('div', box(400, 440, 476, 56))
-    footer.append(el('button', box(700, 450, 60, 32), { 'data-testid': 'create-group-skip' }), el('button', box(770, 450, 90, 32)))
+    const actions = el('div', box(700, 450, 160, 32), { 'data-picker-confirm-actions': '' })
+    actions.append(el('button', box(700, 450, 60, 32), { 'data-testid': 'create-group-skip' }), el('button', box(768, 450, 92, 32)))
+    footer.append(actions)
     sheet.append(footer)
   }
   document.body.append(sheet)
@@ -105,6 +109,9 @@ describe('group onboarding: build the first group (3 steps), then inside it (4 s
       await frames()
       expect(card()!.dataset.testid).toBe('group-tour-build-step-members')
       expect(card()!.textContent).toContain('3 / 3')
+      // Lit: only 跳过 · 创建群聊 (700…860), 4 outside them, not the footer bar (400…876).
+      const ring = document.querySelector('.product-tour-ring rect')!
+      expect([ring.getAttribute('x'), ring.getAttribute('width')]).toEqual(['695', '170'])
 
       // Cancelled: back to step 1.
       document.querySelector('[data-testid="create-group-modal"]')!.remove()
@@ -125,15 +132,15 @@ describe('group onboarding: build the first group (3 steps), then inside it (4 s
   })
 
   it('does not show the build steps when I own a group, nor before the list or the progress is read', async () => {
-    publishSidebarChatSignals({ listedGroups: new Set(['mine']), ownsGroup: true })
+    publishSidebarChatSignals({ listedGroups: new Set(['mine']), ownsGroup: true, latestGroup: 'mine' })
     let h = await mount()
     expect(card()).toBeNull()
     h.cleanup()
-    publishSidebarChatSignals({ listedGroups: null, ownsGroup: null })
+    publishSidebarChatSignals({ listedGroups: null, ownsGroup: null, latestGroup: null })
     h = await mount()
     expect(card()).toBeNull()
     h.cleanup()
-    publishSidebarChatSignals({ listedGroups: new Set(), ownsGroup: false })
+    publishSidebarChatSignals({ listedGroups: new Set(), ownsGroup: false, latestGroup: null })
     io.state = null
     h = await mount()
     expect(card()).toBeNull()
@@ -149,7 +156,7 @@ describe('group onboarding: build the first group (3 steps), then inside it (4 s
     try {
       await waitForCondition(() => card()?.dataset.testid === 'group-tour-build-step-menu', 'build card shown')
       await act(async () => {
-        publishSidebarChatSignals({ listedGroups: new Set(['other', 'new']), ownsGroup: true })
+        publishSidebarChatSignals({ listedGroups: new Set(['other', 'new']), ownsGroup: true, latestGroup: 'new' })
         publishSidebarChatView({ focusedChatId: 'new', groups: [] })
       })
       await frames(6)
@@ -177,7 +184,7 @@ describe('group onboarding: build the first group (3 steps), then inside it (4 s
 
   it('a group I was added to counts: its first time on screen shows the four steps; once seen, not again', async () => {
     document.body.append(el('button', box(80, 40, 120, 28), { 'data-inner-head-create': '' }), el('div', box(400, 600, 600, 80), { 'data-chat-composer-host': '' }))
-    publishSidebarChatSignals({ listedGroups: new Set(['theirs']), ownsGroup: false })
+    publishSidebarChatSignals({ listedGroups: new Set(['theirs']), ownsGroup: false, latestGroup: 'theirs' })
     publishSidebarChatView({ focusedChatId: 'theirs', groups: [] })
     let h = await mount()
     try {
@@ -188,5 +195,31 @@ describe('group onboarding: build the first group (3 steps), then inside it (4 s
     h = await mount()
     expect(card()).toBeNull()
     h.cleanup()
+  })
+
+  it('群导览 from outside a group: opens the latest group and starts there on 在群里建智能体; with no group, builds one', async () => {
+    document.body.append(el('button', box(80, 40, 120, 28), { 'data-inner-head-create': '' }), el('div', box(400, 600, 600, 80), { 'data-chat-composer-host': '' }))
+    io.state = { buildEnded: true, insideSeen: true }
+    publishSidebarChatSignals({ listedGroups: new Set(['00000000-0000-4000-8000-0000000000a1', '00000000-0000-4000-8000-0000000000a2']), ownsGroup: true, latestGroup: '00000000-0000-4000-8000-0000000000a2' })
+    const harness = createReactHarness()
+    await harness.render(createNode(GroupTour, { userId: 'owner-1', request: { at: 1 } }))
+    try {
+      await frames()
+      expect(card()).toBeNull()
+      expect(io.follow).toHaveBeenCalledOnce()
+      expect(io.follow.mock.calls[0][0]).toContain('00000000-0000-4000-8000-0000000000a2')
+      await act(async () => { publishSidebarChatView({ focusedChatId: '00000000-0000-4000-8000-0000000000a2', groups: [] }) })
+      await frames(6)
+      await waitForCondition(() => card()?.dataset.testid === 'group-tour-inside-step-agent', 'inside card shown')
+    } finally { harness.cleanup() }
+    io.follow.mockClear()
+    publishSidebarChatView({ focusedChatId: null, groups: [] })
+    publishSidebarChatSignals({ listedGroups: new Set(), ownsGroup: false, latestGroup: null })
+    const again = createReactHarness()
+    await again.render(createNode(GroupTour, { userId: 'owner-1', request: { at: 2 } }))
+    try {
+      await waitForCondition(() => card()?.dataset.testid === 'group-tour-build-step-menu', 'build card shown')
+      expect(io.follow).not.toHaveBeenCalled()
+    } finally { again.cleanup() }
   })
 })

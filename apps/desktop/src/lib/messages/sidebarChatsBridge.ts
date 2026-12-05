@@ -6,6 +6,7 @@
 // 两边都只 import 这一个文件,❌ 各写一份键名。
 import { useSyncExternalStore } from 'react'
 import type { ChatItem } from '@gugu/core/shared/types/chat'
+import { chatActivityAt } from '@gugu/core/shared/ui/chatModels'
 import type { JoinedGroup } from '../sidebarJoinedGroups'
 
 /** 会话页侧栏「对话」那一格在 lib/shellSlots 里的键:会话页登记,壳的 components/ChatListSlotHost.tsx 往里画。 */
@@ -16,6 +17,8 @@ type SidebarChatSignals = {
   readonly listedGroups: ReadonlySet<string> | null
   /** 群引导(lib/groupTour):列表里有没有我当群主的群(话题不算);null = 列表还没读完。 */
   readonly ownsGroup: boolean | null
+  /** 群引导「群导览」重走:最近有动静的那个群(会话列表的排序键 chatActivityAt);null = 没有群或列表还没读完。 */
+  readonly latestGroup: string | null
 }
 
 type SidebarChatView = {
@@ -60,7 +63,14 @@ export function sidebarChatSignals(chats: readonly ChatItem[], loaded = true): S
   return {
     listedGroups: loaded ? new Set(chats.flatMap((chat) => (chat.kind === 'group' ? [chat.id] : []))) : null,
     ownsGroup: loaded ? chats.some((chat) => chat.kind === 'group' && chat.my_role === 'owner') : null,
+    latestGroup: loaded ? latestGroupOf(chats) : null,
   }
+}
+
+function latestGroupOf(chats: readonly ChatItem[]): string | null {
+  let latest: ChatItem | null = null
+  for (const chat of chats) if (chat.kind === 'group' && (!latest || chatActivityAt(chat) > chatActivityAt(latest))) latest = chat
+  return latest?.id ?? null
 }
 
 const NO_VIEW: SidebarChatView = { focusedChatId: null, groups: [] }
@@ -124,7 +134,8 @@ export function publishSidebarChatSignals(next: SidebarChatSignals): void {
   if (
     current &&
     sameIds(current.listedGroups, next.listedGroups) &&
-    current.ownsGroup === next.ownsGroup
+    current.ownsGroup === next.ownsGroup &&
+    current.latestGroup === next.latestGroup
   ) return
   write(SIGNALS_KEY, SIGNALS_EVENT, next)
 }

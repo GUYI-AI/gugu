@@ -7,15 +7,15 @@ export type GroupBuildTarget = Target & { step: GroupBuildStep; reach: HTMLEleme
 const SHEET = '[data-testid="create-group-modal"]'
 
 /**
- * 建群三步走到哪由界面上开着什么决定(❌ 自己记一个步数,和界面对不上):选人那一页开着 = 第 3 步,指着底部的「跳过 / 创建群聊」;
+ * 建群三步走到哪由界面上开着什么决定(❌ 自己记一个步数,和界面对不上):选人那一页开着 = 第 3 步,指着底部的「跳过」「创建群聊」两个按钮;
  * 起群名那一页开着 = 第 2 步,指着群名框;都没开 = 第 1 步,+ 菜单开着指「新建群聊」,没开指「+」。弹窗关掉(取消)就回到第 1 步。
  */
 export function findGroupBuildTarget(): GroupBuildTarget | null {
   const sheet = document.querySelector<HTMLElement>(SHEET)
   const reach = visible(sheet) ? sheet : null
-  const skip = reach?.querySelector('[data-testid="create-group-skip"]')
-  const footer = skip?.parentElement ?? null
-  if (reach && visible(footer)) return { step: 'members', element: footer, reach }
+  // Only the two buttons, 跳过 · 创建群聊, 4 outside them (design review 12-05): ❌ the whole footer bar.
+  const actions = reach?.querySelector('[data-picker-confirm-actions]') ?? null
+  if (reach && visible(actions)) return { step: 'members', element: actions, reach, pad: 4 }
   const name = reach?.querySelector('[data-testid="create-group-name"]') ?? null
   if (reach && visible(name)) return { step: 'name', element: name, reach }
   const item = document.querySelector('[data-testid="sidebar-create-create-group"]')

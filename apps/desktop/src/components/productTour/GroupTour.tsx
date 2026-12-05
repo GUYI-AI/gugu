@@ -1,4 +1,6 @@
 import { i18n } from '@/i18n'
+import { followLink } from '@/lib/guguLinks'
+import { conversationLink } from '@gugu/core/shared/ui/guguLink'
 import { messageForUser } from '@/lib/userFacingError'
 import './catalog'
 import './product-tour.css'
@@ -37,7 +39,7 @@ type Running = { kind: 'build' } | { kind: 'inside'; chatId: string }
  * 群引导(lib/groupTour)。首次引导走完以后才挂上(FirstRunGate),所以不会和功能栏导览同时出。
  * - 屏幕上是一个群、进群那段还没出过 → 进群四步。
  * - 屏幕上不是群、我当群主的群一个都没有、没点过「结束引导」→ 建群三步;建好落到新群里,接着进群四步。
- * - 「群导览」:在群里就重走进群四步;不在群里从建群走起。
+ * - 「群导览」:在群里就重走进群四步;不在群里先去最近的那个群再走;一个群都没有,从建群走起。
  * 进度读不到时不出(❌ 当成没看过再弹一遍)。
  */
 export function GroupTour({ userId, request }: { userId: string; request: GroupTourRequest | null }) {
@@ -63,8 +65,10 @@ export function GroupTour({ userId, request }: { userId: string; request: GroupT
     })
   }
 
-  const next = nextRunning(running, { focusedGroup, asked: !!asked, stored, ownsGroup: signals?.ownsGroup ?? null })
+  const latestGroup = signals?.latestGroup ?? null
+  const next = nextRunning(running, { focusedGroup, asked: !!asked, stored, ownsGroup: signals?.ownsGroup ?? null, latestGroup })
   if (next?.kind !== running?.kind) setRunning(next)
+  useOpenLatestGroup(!!asked && !focusedGroup && running?.kind !== 'inside' ? latestGroup : null)
 
   useEffect(() => {
     if (!running) return
@@ -92,15 +96,27 @@ export function GroupTour({ userId, request }: { userId: string; request: GroupT
   return null
 }
 
-/** 进群四步一旦开始就钉在那个群上,走完 / 跳过才放下;建群那段跟着条件走:建好了(列表里有了我的群)自然收起。 */
-function nextRunning(running: Running | null, { focusedGroup, asked, stored, ownsGroup }: {
+/** 「群导览」点在群外、手上有群:打开最近的那个群,进群四步等它到了屏幕上再出(nextRunning)。 */
+function useOpenLatestGroup(chatId: string | null) {
+  useEffect(() => {
+    if (chatId) followLink(conversationLink(chatId))
+  }, [chatId])
+}
+
+/**
+ * 进群四步一旦开始就钉在那个群上,走完 / 跳过才放下;建群那段跟着条件走:建好了(列表里有了我的群)自然收起。
+ * 「群导览」:在群里重走进群四步;不在群里、有群,先去最近的那个群(useOpenLatestGroup);一个群都没有,才从建群走起。
+ */
+function nextRunning(running: Running | null, { focusedGroup, asked, stored, ownsGroup, latestGroup }: {
   focusedGroup: string | null
   asked: boolean
   stored: GroupTourState | null
   ownsGroup: boolean | null
+  latestGroup: string | null
 }): Running | null {
   if (running?.kind === 'inside') return running
   if (focusedGroup) return asked || (stored !== null && !stored.insideSeen) ? { kind: 'inside', chatId: focusedGroup } : null
+  if (asked && latestGroup) return null
   return asked || (stored !== null && !stored.buildEnded && ownsGroup === false) ? { kind: 'build' } : null
 }
 
@@ -160,7 +176,7 @@ function GroupBuildSteps({ error, onEnd }: { error: string | null; onEnd: () => 
   if (!target || !rect) return null
   const { step } = target
   return <div key={step} className="contents">
-    <Spotlight rect={rect} reach={target.reach?.getBoundingClientRect()} />
+    <Spotlight rect={rect} reach={target.reach?.getBoundingClientRect()} pad={target.pad} />
     <TourBubble anchor={target.element} {...placed(BUILD_PLACEMENT[step])} collisionPadding={12} positionerClassName="product-tour-positioner"
       initialFocus={false} finalFocus={false}
       testId={`group-tour-build-step-${step}`} buttonTestIdPrefix="group-tour-build"
