@@ -12,7 +12,8 @@ import { log } from '@main/lib/logger';
  * - Only the one record file the harness reported itself (`nativeRecord`, e.g. Claude Code's `transcript_path`), one
  *   wait per conversation whoever asks (several viewers share it).
  * - One non-recursive watch on the file's nearest existing folder, taking only the next path segment towards the file;
- *   when that folder appears, the watch moves one level down.
+ *   when that folder appears, the watch moves one level down. Each watch taken looks once more `WATCH_TAKES_HOLD_MS`
+ *   later, for a change made before the platform's watch took hold.
  * - A wait always ends: the file is there (`arrived`), its session stopped or the service was reset (`stopped`), the
  *   window passed (`timeout`), or watching failed (`failed`, loud). Every end closes all of its watches.
  * - At most `MAX_WATCHES` watches are open at once in the process; one more fails the wait that asked for it.
@@ -25,6 +26,12 @@ export type RecordArrivalEnd =
 
 export const RECORD_WAIT_WINDOW_MS = 45_000;
 export const MAX_WATCHES = 64;
+/**
+ * How long after a watch is taken it is surely watching. On macOS a folder watch is an FSEvents stream, started after
+ * `watch()` returns, and a change made before it starts is never reported (12-05, mac1 at load 60, a folder made that
+ * long after `watch()`, 30 trials each: missed 24 at 0 ms, 7 at 10 ms, none from 20 ms on).
+ */
+export const WATCH_TAKES_HOLD_MS = 250;
 
 type Waiter = (end: RecordArrivalEnd) => void;
 type Wait = { file: string; waiters: Set<Waiter>; watches: Map<string, FSWatcher>; timer: ReturnType<typeof setTimeout> };
@@ -102,8 +109,10 @@ function watchTowards(conversationId: string, wait: Wait, file: string): void {
   wait.watches.set(file, watcher);
   openWatches += 1;
   log.info('sessionTimeline: watching for a record', { conversationId, dir, next, file: basename(file), openWatches });
-  // Written between the first look and the watch taking hold: nothing would report it.
+  // Written between the first look and the watch taking hold: nothing would report it. Look now, and once more when the
+  // watch surely holds (one look per watch taken, not a clock).
   look();
+  setTimeout(look, WATCH_TAKES_HOLD_MS).unref?.();
 }
 
 /**

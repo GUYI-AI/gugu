@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { writeFileSync } from 'node:fs';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -52,6 +53,19 @@ describe('waiting for an agent record to be written', () => {
     await writeFile(file, '{"type":"queue-operation"}\n');
     await awaitFact('the record arrived', () => seen.length > 0 || undefined);
     expect(seen).toEqual([{ kind: 'arrived', path: file }]);
+  });
+
+  it('a file written the moment its watch is taken, before the platform watch holds, is found by the one look after', async () => {
+    // macOS reports nothing made before its folder watch starts (FSEvents): at 0 ms, 24 of 30 were missed on mac1. Ten
+    // at once, with a window that runs out long before 45 s: a miss is a timeout here, not a pass by luck.
+    const projects = await root();
+    const waits = Array.from({ length: 10 }, (_, index) => ({ file: join(projects, `sess-${index}.jsonl`), ...ends() }));
+    for (const [index, wait] of waits.entries()) {
+      waitForRecord(`conv-${index}`, wait.file, wait.onEnd, 2_000);
+      writeFileSync(wait.file, '{"type":"queue-operation"}\n');
+    }
+    await awaitFact('every wait ended', () => waits.every((wait) => wait.seen.length > 0) || undefined);
+    expect(waits.map((wait) => wait.seen[0]?.kind)).toEqual(Array(10).fill('arrived'));
   });
 
   it('an empty file, or a first line still being written, is not the record yet; a whole first line is', async () => {
