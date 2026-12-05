@@ -31,22 +31,24 @@ const windows = new WeakMap<Document, WindowVisibility>()
  * surface pause in animation-visibility.css would stop reaching it. The playback rate leaves that alone.
  */
 function holdAnimations(doc: Document, state: WindowVisibility, hold: boolean): void {
-  if (!hold) {
-    for (const [animation, rate] of state.held) {
-      animation.playbackRate = rate
-      // A loop stood still while the document clock ran on: back on the shared beat, with what starts after it.
-      // ❌ one removed meanwhile (idle): a time written to it would bring it back, paused.
-      if (animation.playState !== 'idle' && animation.effect?.getComputedTiming().iterations === Infinity && animation.timeline?.currentTime != null) animation.currentTime = animation.timeline.currentTime
-    }
-    state.held.clear()
-    return
-  }
+  if (!hold) return releaseHeld(state.held)
   for (const animation of doc.getAnimations?.() ?? []) {
     // Only what is moving: a finished animation would start counting as running at rate 0.
     if (animation.playState !== 'running' || animation.playbackRate === 0 || state.held.has(animation)) continue
     state.held.set(animation, animation.playbackRate)
     animation.playbackRate = 0
   }
+}
+
+/** Gives each held animation its playback rate back. */
+function releaseHeld(held: Map<Animation, number>): void {
+  for (const [animation, rate] of held) {
+    animation.playbackRate = rate
+    // A loop stood still while the document clock ran on: back on the shared beat, with what starts after it.
+    // ❌ one removed meanwhile (idle): a time written to it would bring it back, paused.
+    if (animation.playState !== 'idle' && animation.effect?.getComputedTiming().iterations === Infinity && animation.timeline?.currentTime != null) animation.currentTime = animation.timeline.currentTime
+  }
+  held.clear()
 }
 
 /**
@@ -145,11 +147,31 @@ export function observeAnimationViewport(element: HTMLElement, changed: (visible
  *  data-animation-off; retained surfaces pause instead). It starts removed, so motion that never reaches the viewport
  *  never exists. */
 export function stopAnimationsOffscreen(element: HTMLElement, rootMargin?: string): () => void {
+  // @@@skipped-subtree-hold - the attribute removes motion through the style pass, which never reaches a subtree that
+  // content-visibility:hidden skips (a retained surface: lib/retainedSurface.ts). A loop left there has nothing painted,
+  // so it is ticked on the main thread every frame and re-styles every animated element with it (~90 passes a second).
+  // So what is running as it goes off is also held by its playback rate, which needs no style pass; it gets its rate
+  // back on return (a loop the attribute did remove is idle by then, and stays gone).
+  const held = new Map<Animation, number>()
+  let isOff = true
   const off = (stop: boolean) => {
-    if (stop) element.setAttribute('data-animation-off', '')
-    else element.removeAttribute('data-animation-off')
+    if (stop === isOff) return
+    isOff = stop
+    if (stop) {
+      // Asked before the attribute dirties the subtree: the style is clean here, so this resolves nothing.
+      for (const animation of element.getAnimations({ subtree: true })) {
+        if (animation.playState !== 'running' || animation.playbackRate === 0) continue
+        held.set(animation, animation.playbackRate)
+        animation.playbackRate = 0
+      }
+      element.setAttribute('data-animation-off', '')
+      return
+    }
+    element.removeAttribute('data-animation-off')
+    releaseHeld(held)
   }
-  off(true)
+  // Starts removed without asking for animations: nothing under a fresh element has started yet.
+  element.setAttribute('data-animation-off', '')
   const stop = observeAnimationViewport(element, (visible) => off(!visible), rootMargin)
   return () => { stop(); element.removeAttribute('data-animation-off') }
 }

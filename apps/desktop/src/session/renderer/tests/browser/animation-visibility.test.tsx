@@ -5,6 +5,7 @@ import { Avatar } from '@/components/Avatar';
 import { RunningTokenBar } from '@/components/RunningTokenBar';
 import { ANIMATION_WINDOW_SEEN_EVENT, isAnimationWindowVisible } from '@gugu/session-shared/animation-visibility';
 import { mirrorDocument } from '@renderer/lib/aux-document';
+import { RETAINED_SURFACE_HIDDEN_STYLE } from '@/lib/retainedSurface';
 import { until } from '../../../../../../../tests/support/awaitCondition';
 import { restyledElements } from '../../../../../../../tests/support/styleRecalc';
 import '@/styles/tokens.css';
@@ -107,6 +108,22 @@ it('stops an avatar corner glyph scrolled out of view and starts it again on the
   await until('the glyphs turn again on screen', () => host.getAnimations({ subtree: true }).length === animations.length && cornerOf()[0]?.playState === 'running');
   // Back on the shared beat.
   await until('they are back on the shared beat', () => host.getAnimations({ subtree: true }).every(onBeat));
+});
+
+// @@@skipped-subtree-hold — a retained surface hides with content-visibility:hidden, whose subtree is never re-styled:
+// data-animation-off cannot reach a glyph there, and a loop with nothing painted is ticked on the main thread every
+// frame (a private chat's running turn behind the group being read: ~90 style passes a second on an idle window).
+it('stops a glyph whose retained surface hides it, and starts it again on the shared beat when the surface returns', async () => {
+  const { host } = await mount();
+  const corner = () => host.querySelector('.av-status--working')!.getAnimations({ subtree: true });
+  // The surface's own hidden style, as a retained page gets it (the glyphs' host is the surface).
+  Object.assign(host.style, RETAINED_SURFACE_HIDDEN_STYLE);
+  expect(getComputedStyle(host).contentVisibility).toBe('hidden');
+  await until('the glyphs are marked off screen', () => [...host.querySelectorAll('.gg-running-glyph')].every((glyph) => glyph.hasAttribute('data-animation-off')));
+  await until('nothing in the hidden surface keeps turning', () => host.getAnimations({ subtree: true }).every((animation) => animation.playState !== 'running' || held(animation)));
+  host.style.cssText = '';
+  await until('the glyph turns again when the surface returns', () => corner().length === 1 && corner()[0]!.playState === 'running' && corner()[0]!.playbackRate === 1);
+  await until('back on the shared beat', () => corner().every(onBeat));
 });
 
 it('gives the hidden copies a narrow running bar keeps for measuring no animation at all', async () => {
