@@ -134,7 +134,8 @@ function showToast(notice: Notice): string | number {
     cancel: secondaryAction ? { label: noticeText(secondaryAction.label), onClick: secondaryAction.onClick } : undefined,
     onDismiss: () => finishToast(key, id, onDismiss, true),
     onAutoClose: () => finishToast(key, id, onAutoClose),
-    className: passthrough ? 'gugu-notice-passthrough' : undefined,
+    // Two buttons do not fit beside the words: they take their own row under them (notice-host.css).
+    className: passthrough ? 'gugu-notice-passthrough' : secondaryAction ? 'gugu-notice-two-actions' : undefined,
     duration,
     ...(position || live ? { position } : {}),
     // A new toast shows in the window it was asked from (aux-layers; NoticeHost draws a strip in each pop-out). One

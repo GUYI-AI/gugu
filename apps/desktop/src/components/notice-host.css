@@ -24,6 +24,18 @@
   line-height: var(--lh-body);
 }
 
+/* 两个按钮(sonner 的 action + cancel)放不进文字旁边:单独一行,靠右。 */
+.gugu-notices [data-sonner-toast][data-styled='true'].gugu-notice-two-actions {
+  flex-wrap: wrap;
+  row-gap: 12px;
+}
+.gugu-notices [data-sonner-toast].gugu-notice-two-actions [data-content] {
+  flex: 1 1 calc(100% - 32px);
+}
+.gugu-notices [data-sonner-toast].gugu-notice-two-actions [data-cancel] {
+  margin-left: auto;
+}
+
 /* 成功 / 提示是转瞬的确认:点击穿透,❌ 把下面的按钮挡住一个停留周期。要读的两档、常驻的、带动作的不在此列。
    只有它的关闭钮接点击:每一条都能当场关掉(NoticeHost 统一给的)。 */
 .gugu-notices [data-sonner-toast].gugu-notice-passthrough {
