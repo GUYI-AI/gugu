@@ -57,6 +57,7 @@ import { setupViewCommandProvider } from '@renderer/lib/commands/view-command-pr
 import { wireExternalLinkRequests } from '@renderer/lib/external-link-requests';
 import { wireSessionsOnScreenReport } from '@renderer/app/sessions-on-screen';
 import { leaveSplit, openImageWindow, openInWindow, showInWindow } from '@renderer/app/screen-layout-actions';
+import { screenLayout } from '@renderer/app/screen-layout';
 import { reaction } from 'mobx';
 import { auxWindows } from '@renderer/app/aux-windows';
 import { rpc, rpcOn } from '@renderer/lib/ipc';
@@ -173,6 +174,10 @@ function wireProcess(): void {
   installSessionViewRequestBridge(window, {
     openChat: openChatOnScreen,
     returnToChat: returnToChatOnScreen,
+    focusedChat: () => {
+      const focused = screenLayout.focusedBlockId ? screenLayout.blocks.get(screenLayout.focusedBlockId) : undefined;
+      return focused?.kind === 'chat' ? focused.chatId : null;
+    },
     openChatResource,
     openChatInWindow: (chatId, fromWindowId) => openInWindow({ kind: 'chat', chatId }, undefined, fromWindowId),
     openChatWithinWindow: (windowId, chatId) => showInWindow(windowId, { kind: 'chat', chatId }),

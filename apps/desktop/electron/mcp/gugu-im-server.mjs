@@ -3702,6 +3702,18 @@ export async function sendWidgetOf(context, args, content, injected = {}, state 
   return JSON.stringify({ status: 'sent', message_id: row.message_id, widget_id: row.widget_id, source_link: conversationLink(chatId, row.message_id) })
 }
 
+/**
+ * A write a chat's folder rule refused (file_put, a file in message_send, a folder made on the way): the server's refusal
+ * already names the statement; where an agent reads that chat's rules goes with it. Any other error as it is.
+ */
+export function withFolderRulesPointer(error) {
+  const code = 'workspace_rule_denied'
+  if (error instanceof AttachmentsError ? error.code === code : error instanceof RpcHttpError && error.detail?.endsWith(code)) {
+    error.message += ' — workspace__rules (in the catalog) reads them.'
+  }
+  return error
+}
+
 // ── MCP server（官方 SDK） ─────────────────────────────────────────
 // 不连 transport——便于单测用 InMemoryTransport 接客户端；deps 可注入免 live REST。
 export function createGuguImServer(getContext, deps = {}) {
@@ -3724,7 +3736,7 @@ export function createGuguImServer(getContext, deps = {}) {
         ...deps,
         signal,
         fetch: (input, init) => fetchImpl(input, { ...init, signal }),
-      }, state)
+      }, state).catch((error) => { throw withFolderRulesPointer(error) })
       if (def.structuredOutput) {
         const text = JSON.stringify({ ...out, link: groupFileLink(out.fileRef.item_id) })
         return { content: [{ type: 'text', text }], structuredContent: out }

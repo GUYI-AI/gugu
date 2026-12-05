@@ -130,7 +130,7 @@ function SeveralPill({ href, icon, title, label, choices }: { href: string; icon
  * viewer, over the chat), since the pill names it by the file; any other message is gone to in its chat.
  */
 function openMessage(row: MessageItem): void {
-  if (row.file_item_id) followLink(groupFileLink(row.file_item_id), { message: row })
+  if (row.file_item_id) followLink(groupFileLink(row.file_item_id), { message: row, via: 'message-body' })
   else followLink(storedMessageLink(row.chat_id, row.id))
 }
 

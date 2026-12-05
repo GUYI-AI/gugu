@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, createElement } from 'react'
+import { act, createElement, memo, useContext } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { Markdown } from '@/components/markdown/Markdown'
@@ -8,10 +8,11 @@ import { PaneContext, type PaneContextValue } from '@renderer/features/tabs/pane
 import { ChatPaneContent } from '@/components/appSlot/ChatTabHosts'
 import { followLink } from '@/lib/guguLinks'
 
-vi.mock('@renderer/features/chats/chat-tabs/chat-layouts', () => ({
-  chatLayoutOf: () => ({ groups: [{ paneId: 'chat-pane', pane: { open, entries: new Map([['conversation', {}]]) } }], windowPanes: new Map(), activePaneId: 'chat-pane' }),
-  chatTabOf: () => 'conversation',
-}))
+// One layout per chat, as the product keeps it (chatLayoutOf caches it).
+vi.mock('@renderer/features/chats/chat-tabs/chat-layouts', () => {
+  const layout = { groups: [{ paneId: 'chat-pane', pane: { open: (...args: unknown[]) => open(...args), entries: new Map([['conversation', {}]]) } }], windowPanes: new Map(), activePaneId: 'chat-pane' }
+  return { chatLayoutOf: () => layout, chatTabOf: () => 'conversation' }
+})
 vi.mock('@/platform', () => ({ platform: { kind: 'web' } }))
 vi.mock('@/lib/guguLinks', async (actual) => ({ ...(await actual<typeof import('@/lib/guguLinks')>()), followLink: vi.fn(() => false) }))
 ;(globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
@@ -65,6 +66,14 @@ describe('Markdown web links in a file tab and a chat', () => {
       createElement(Markdown, { trust: 'chat', content: `[prices](${web})` }))))
     expect(await click(web)).toBe(true)
     expect(open).toHaveBeenCalledExactlyOnceWith('browser', { initialUrl: web }, { intent: 'beside' })
+  })
+
+  it('keeps the pane value while the chat surface around it renders again', async () => {
+    const seen: unknown[] = []
+    const Reader = memo(function Reader() { seen.push(useContext(PaneContext)); return null })
+    const reader = createElement(Reader)
+    for (let i = 0; i < 3; i++) await act(async () => root.render(createElement(ChatPaneContent, { chatId: 'chat-1', inPane: true, title: String(i) }, reader)))
+    expect(seen).toHaveLength(1)
   })
 
   it('keeps the external fallback when no desktop pane is present', async () => {

@@ -12,7 +12,6 @@ import { followSettingsFocus } from './settings-focus';
 import { useAppSettingsKey } from '@renderer/features/settings/use-app-settings-key';
 import { SessionTitleModelRow } from '@renderer/features/settings/components/SessionSettingsRows';
 import { SettingValue } from '@renderer/features/settings/components/SettingControls';
-import { InfoTooltip } from '@renderer/lib/ui/info-tooltip';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@renderer/lib/ui/select';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 import { SettingsGroup, SettingsNote, SettingsRow } from './SettingsPrimitives';
@@ -62,11 +61,10 @@ function AvailableAuxiliaryModelsGroup() {
   return <SettingsGroup className="gg-auxiliary-models" data-testid="settings-auxiliary-models"
     title={translate('customModels.auxiliaryTitle')} note={translate('customModels.auxiliaryDescription')}>
     <SessionTitleModelRow auxiliary />
-    <SettingsRow data-settings-anchor="review-model" title={<span className="flex items-center gap-2">{translate('customModels.reviewerModel')}
-      <InfoTooltip label={translate('customModels.reviewerModel')} content={translate('customModels.reviewerHint')} />
-    </span>} control={<SettingValue reading={reviewer.settings} placeholder="h-8 w-[355px]">
+    <SettingsRow data-settings-anchor="review-model" title={translate('customModels.reviewerModel')} description={translate('customModels.reviewerHint')}
+      control={<SettingValue reading={reviewer.settings} placeholder="h-8 w-[200px]">
       {() => {
-        if (options === null) return <Unknown className="h-8 w-[355px]" />;
+        if (options === null) return <Unknown className="h-8 w-[200px]" />;
         const current = selected?.value ?? (stale ? '__stale__' : '__default__');
         return <Select value={current} disabled={reviewer.isSaving}
           onValueChange={next => {

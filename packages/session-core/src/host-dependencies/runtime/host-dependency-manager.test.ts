@@ -306,6 +306,44 @@ describe('programKind node-script: a same-named native program on PATH is not th
   });
 });
 
+// The OpenCode desktop app installs `OpenCode.exe` into `%LOCALAPPDATA%\Programs\ai.opencode.desktop`; when that directory
+// is on PATH, `opencode` finds the Electron app. Run with `--version` or `acp` it raises its window instead of answering.
+describe('an Electron desktop app of the same name on PATH is not the CLI', () => {
+  const desktop = 'C:\\Users\\test\\AppData\\Local\\Programs\\ai.opencode.desktop\\opencode.exe';
+  const desktopMarker = 'C:\\Users\\test\\AppData\\Local\\Programs\\ai.opencode.desktop\\LICENSE.electron.txt';
+  const cli = 'C:\\Users\\test\\.local\\bin\\opencode.exe';
+  const dependency: DependencyDescriptor = {
+    id: 'opencode', name: 'OpenCode', category: 'agent', commands: ['opencode'], versionArgs: ['--version'],
+  };
+
+  it.each([
+    { path: [desktop], expected: null },
+    { path: [desktop, cli], expected: cli },
+    { path: [cli, desktop], expected: cli },
+  ])('PATH $path → $expected, and the desktop app is never run', async ({ path, expected }) => {
+    const ctx = makeCtx(async (command: string, args: string[]) => {
+      if (command === desktop) throw new Error('the desktop app must not be run');
+      if (command === cli && args[0] === '--version') return { stdout: 'opencode v2.4.3\n', stderr: '' };
+      throw new Error('unexpected ' + command + ' ' + args.join(' '));
+    });
+    ctx.findWindowsCommandPaths = vi.fn(async (command: string) =>
+      command === 'opencode' ? path : command === desktopMarker ? [desktopMarker] : []);
+    const manager = new HostDependencyManager(ctx, { platform: 'windows', dependencies: [dependency], installMethodDetector: unknownDetector });
+
+    const state = await manager.probe('opencode', { waitForInstallations: true });
+
+    expect(state).toMatchObject({ path: expected, status: expected ? 'available' : 'missing' });
+    expect(manager.getHostDependency('opencode')?.installations.map((installation) => installation.realpath))
+      .toEqual(expected ? [expected] : []);
+    // ❌ `resources\app.asar` as the marker. This suite runs in plain Node, where an .asar is a file like any other, so an
+    // app.asar check passes here; the product runs discovery inside Electron, whose fs reads an .asar as a directory:
+    // `fs.statSync('…\ai.opencode.desktop\resources\app.asar')` under gugu's own Electron 45.3.4 (ELECTRON_RUN_AS_NODE)
+    // printed `isFile=false isDir=true`, and the packaged app kept running the desktop app. Only a plain file works.
+    expect(vi.mocked(ctx.findWindowsCommandPaths!).mock.calls.map(([command]) => command).filter((command) => /\.asar$/i.test(command)))
+      .toEqual([]);
+  });
+});
+
 // gugu-dev#1963: without the developer tools macOS's /usr/bin/git is an xcrun stub; running it fails and opens the system
 // install prompt. Discovery decides that from `xcode-select -p` and the directory it names, never by running the stub.
 describe('macOS /usr/bin/git stub without the developer tools is no git', () => {
@@ -493,7 +531,8 @@ describe('HostDependencyManager probe env (#6186)', () => {
     vi.mocked(ctx.exec).mockImplementation(async (command, args = [], options = {}) => {
       if (command === 'realpath') return { stdout: `${args[0]}\n`, stderr: '' };
       if (options.env?.PATH !== installedEnv.PATH) throw new Error('not found in inherited PATH');
-      if (command === 'which' || command === 'where') return { stdout: `${bin}\n`, stderr: '' };
+      // `where` also looks for a desktop app's `LICENSE.electron.txt` next to the hit; there is none.
+      if ((command === 'which' || command === 'where') && !String(args.at(-1)).endsWith('LICENSE.electron.txt')) return { stdout: `${bin}\n`, stderr: '' };
       if (command === bin) return { stdout: 'codex-cli 1.2.3\n', stderr: '' };
       throw new Error('unexpected command');
     });

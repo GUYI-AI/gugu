@@ -38,6 +38,12 @@ vi.mock('@renderer/lib/agent-config/runtime-client', () => ({
   }),
 }))
 
+// The ••• menu's items as plain buttons: these tests are about what an action does, not how the menu opens.
+vi.mock('@/components/settings/RowMoreMenu', () => ({
+  RowMoreMenu: ({ actions }: { actions: Array<{ label: string; onSelect: () => void; disabled?: boolean }> }) => <>{actions.map((action) =>
+    <button key={action.label} aria-label={action.label} disabled={action.disabled} onClick={action.onSelect}>{action.label}</button>)}</>,
+}))
+
 const connection: CustomModelConnection = {
   id: '481825a8-60b9-4c83-8d1b-f104e3db0269', name: 'Fixture models', preset: null,
   credentialRef: 'ref', keySaved: true, models: [],

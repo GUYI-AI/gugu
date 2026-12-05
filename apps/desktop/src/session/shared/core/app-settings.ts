@@ -157,13 +157,13 @@ const interfaceSettingsSchema = z.object({
   confirmBeforeCancelAndSend: z.boolean(),
 
   /**
-   * GUYI-AI/gugu#2548 C9: where the one-list sidebar's two-step intro is (renderer `sidebar-intro.ts`). `collapse` = step 1
-   * (侧栏可以收起来, on the collapse button) is next; `history` = step 1 is done with (下一步, or the sidebar was collapsed
-   * once by any route) and step 2 (会话历史) is next; `ended` = 跳过 / 完成 / 打开看看 / Escape, it never comes up again.
-   * Internal, no settings UI. Coming up is not stored: an unfinished intro comes up again, at this step, the first time a
-   * group or project opens while the sidebar is expanded.
+   * GUYI-AI/gugu#2548 C9, the one-list sidebar's two tips (renderer `sidebar-intro.ts`). Named after the two-step intro they
+   * were: `collapse` = 侧栏可以收起 not shown yet (it comes up the first time the sidebar is collapsed); `history` = it was;
+   * `ended` = both were. Internal, no settings UI.
    */
   sidebarIntro: z.enum(['collapse', 'history', 'ended']),
+  /** C9's 智能体历史 tip was shown (it comes up the first time 会话历史 is opened). Also done when `sidebarIntro` is `ended`. */
+  sidebarHistoryTipSeen: z.boolean(),
 });
 
 const changesViewModeSchema = z.object({

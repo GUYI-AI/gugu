@@ -17,7 +17,8 @@ const { openImRepositoryMock, revisionListeners, revisionCoordinatorMock, coordi
   /** The realtime topics' listeners, `topic|event` → each subscription's listener. */
   channelListeners: new Map<string, Set<(payload: unknown) => void>>(),
   coordinatorFactory: vi.fn(),
-  shell: { native: false, channelReady: true, visibleChat: null as string | null, foreground: new EventTarget() },
+  shell: { native: false, channelReady: true, visibleChat: null as string | null, foreground: new EventTarget(),
+    notificationState: 'granted' as 'granted' | 'prompt', askNotifications: vi.fn(async () => 'granted' as const) },
   openImRepositoryMock: vi.fn(),
   revisionListeners: new Map<string, Set<(operations: readonly unknown[]) => void | Promise<void>>>(),
   revisionCoordinatorMock: {
@@ -41,6 +42,9 @@ vi.mock('../../../../apps/desktop/src/platform', async (original) => {
   const actual = await original<typeof import('../../../../apps/desktop/src/platform')>()
   return { ...actual, platform: { ...actual.platform,
     get kind() { return shell.native ? 'capacitor' : 'web' },
+    systemPermissions: ['notifications'],
+    checkSystemPermission: async () => shell.notificationState,
+    requestSystemPermission: shell.askNotifications,
     subscribeAppForeground: (listener: () => void) => {
       shell.foreground.addEventListener('foreground', listener)
       return () => shell.foreground.removeEventListener('foreground', listener)
@@ -655,4 +659,49 @@ describe('打开会话的第一帧', () => {
     } finally { harness.cleanup() }
   })
 
+})
+
+describe('第一次打开聊天时问通知权限', () => {
+  beforeEach(async () => {
+    clearMessageWindows('user1')
+    initializeMessageWindows('user1')
+    localStorage.clear()
+    network = deferred<void>()
+    network.resolve()
+    shell.notificationState = 'prompt'
+    shell.askNotifications.mockClear()
+    projectionStub.reset()
+    projectionStub.rows = [chatA, chatB]
+    const actual = await vi.importActual<typeof import('../../../../apps/desktop/src/lib/imRepository')>('../../../../apps/desktop/src/lib/imRepository')
+    repository = await actual.openImRepository('user1', { adapter: createMemoryLocalSyncDb() })
+    openImRepositoryMock.mockReset()
+    openImRepositoryMock.mockResolvedValue(repository)
+  })
+
+  it('opening a DM asks the system, and not at startup', async () => {
+    const harness = await mount()
+    try {
+      expect(shell.askNotifications).not.toHaveBeenCalled()
+      await act(async () => { select('chatA') })
+      await vi.waitFor(() => expect(shell.askNotifications).toHaveBeenCalledExactlyOnceWith('notifications'), WAIT)
+    } finally { await harness.cleanup() }
+  })
+
+  it('does not ask again on this device, also after the app starts again', async () => {
+    let harness = await mount()
+    try {
+      await act(async () => { select('chatA') })
+      await vi.waitFor(() => expect(shell.askNotifications).toHaveBeenCalledTimes(1), WAIT)
+      await act(async () => { select('chatB') })
+      await act(async () => { select(null) })
+      await act(async () => { select('chatA') })
+    } finally { await harness.cleanup() }
+    // The person dismissed it; Android still reports it as askable after a first refusal.
+    harness = await mount()
+    try {
+      await act(async () => { select('chatB') })
+      await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)) })
+      expect(shell.askNotifications).toHaveBeenCalledTimes(1)
+    } finally { await harness.cleanup() }
+  })
 })

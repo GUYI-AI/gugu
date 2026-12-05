@@ -51,6 +51,10 @@ vi.mock('@renderer/features/sessions/acp/acp-chat-panel', () => ({
 }));
 
 // Logger uses window.electronAPI which doesn't exist in the node test environment.
+// The person leaves the session view the moment its archive arrives (leave-session-view decides where to).
+const leaveSessionView = vi.hoisted(() => vi.fn());
+vi.mock('@renderer/features/sessions/leave-session-view', () => ({ leaveSessionView }));
+
 vi.mock('@renderer/utils/logger', () => ({
   log: { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() },
 }));
@@ -244,8 +248,12 @@ describe('WorkspaceViewModel terminal drawer snapshot', () => {
       changes: { archivedAt: '2026-09-11 01:00:00' },
     });
     expect(retire).toHaveBeenCalledWith('conversation-1');
+    // The same event takes the person off the view, in the same turn: no frame of the session's blank block
+    // while the archive call is still finishing (removing the agent from groups and contacts).
+    expect(leaveSessionView).toHaveBeenCalledWith('conversation-1');
 
     retire.mockClear();
+    leaveSessionView.mockClear();
     // 阴控 ①:别的字段变化不收拾现场(那一行还在列表里)。
     changedListener?.({
       sessionId: 'conversation-1',
@@ -253,6 +261,7 @@ describe('WorkspaceViewModel terminal drawer snapshot', () => {
       changes: { title: 'renamed' },
     });
     expect(retire).not.toHaveBeenCalled();
+    expect(leaveSessionView).not.toHaveBeenCalled();
 
     // 阴控 ②:别的会话的归档与这个 view model 无关。
     changedListener?.({
@@ -261,6 +270,7 @@ describe('WorkspaceViewModel terminal drawer snapshot', () => {
       changes: { archivedAt: '2026-09-11 01:00:00' },
     });
     expect(retire).not.toHaveBeenCalled();
+    expect(leaveSessionView).not.toHaveBeenCalled();
 
     retire.mockRestore();
     viewModel.dispose();

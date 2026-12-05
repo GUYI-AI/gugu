@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import type { DependencyId, Installation } from '@gugu/session-core/deps/runtime';
-import { resolveActiveInstallation, resolveCommandPath } from '@gugu/session-core/deps/runtime';
+import { isDesktopAppExecutable, resolveActiveInstallation, resolveCommandPath } from '@gugu/session-core/deps/runtime';
 import type { IHostDependencyStore } from '@main/core/dependencies/host-dependency-store';
 import type { IExecutionContext } from '@gugu/session-core/exec';
 import { log } from '@main/lib/logger';
@@ -235,6 +235,13 @@ export async function resolveAgentExecutable({
 
   // Live resolution via execution context
   const resolved = await resolveCommandPath(harnessName, ctx);
+  // Discovery skips a same-named desktop app (`isDesktopAppExecutable`); this lookup must not hand it back.
+  if (resolved && await isDesktopAppExecutable(resolved, ctx)) {
+    throw new HarnessNotInstalledError(providerId, harnessName, [
+      `"${harnessName}" on PATH is a desktop app, not the ${harnessName} CLI: ${resolved}`,
+      `Fix: install the ${harnessName} CLI in agent settings, or choose the CLI's executable path there, then retry.`,
+    ].join('\n'));
+  }
   if (resolved) {
     resolvedPathCache.set(key, resolved);
     return resolved;

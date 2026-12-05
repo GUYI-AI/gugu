@@ -30,7 +30,7 @@ function rig(timing: 'next-tool-call' | 'idle-only' = 'next-tool-call', ownedBy 
       }, dispatch, teardown,
       onExit: () => () => {} }),
     forks: () => [], allForks: () => [], parentOf: () => null, ownedBy,
-    markRead: async () => {}, reportFailure: async () => {}, publish: () => {}, removed: () => {}, failed: vi.fn(), now: Date.now });
+    markRead: async () => {}, letGo: async () => {}, reportFailure: async () => {}, publish: () => {}, removed: () => {}, failed: vi.fn(), now: Date.now });
   return { owner, dispatch, teardown, platform: (next: () => Promise<void>) => { platform = next; },
     send: (id: string) => owner.enqueue({ sessionId: 's', messageId: id, text: id, kind: 'ordinary' }) };
 }

@@ -674,3 +674,35 @@ it('a file sent read-only keeps read_only in its durable commit and sends it wit
   await vi.waitFor(() => expect(f.appendMessage).toHaveBeenCalledWith(expect.objectContaining({ id: 'read-only-1', seq: 42 })))
   f.wiring.dispose()
 })
+
+// A folder rule of the chat refuses the sent file when it is committed. The same file gets the same answer while the
+// rule stands, so its failed row offers no resend (only discard); a send the network failed is still resent.
+it('a file a folder rule refuses offers no resend; a send the network failed still does', async () => {
+  vi.spyOn(attachmentEndpoint, 'attachmentsEndpoint').mockResolvedValue(endpoint)
+  const committed = vi.spyOn(attachmentsApi, 'commitAttachment').mockRejectedValue(new attachmentsApi.AttachmentsError('commit', 400, 'workspace_rule_denied',
+    'A folder rule of this chat does not allow putting /附件/setup.exe there: 群里不收可执行文件.', JSON.stringify({ op: 'create', path: '/附件/setup.exe', line: 8, message: '群里不收可执行文件' })))
+  const f = wiringHarness('ruled-1')
+  const row = { ...optimisticMessage('ruled-1'), content_type: 'attachment' as const }
+  await f.wiring.stageAttachment(row)
+  await f.wiring.commitAttachment(row, { staging_key: 'staged', sha256: 'ab'.repeat(32), size_bytes: 5 }, nativeCommit('ruled-1', 'setup.exe'))
+  await vi.waitFor(() => expect(f.messages().find(m => m.id === 'ruled-1')).toMatchObject({ local_send_state: 'failed', local_send_retryable: false }))
+  expect(f.messages().find(m => m.id === 'ruled-1')!.local_send_error).toContain('群里不收可执行文件')
+  expect(committed).toHaveBeenCalledOnce()
+  expect(outboxRows()).toEqual([expect.objectContaining({ clientMessageId: 'ruled-1', state: 'failed', refusedByRule: true })])
+
+  f.wiring.dispose()
+
+  committed.mockRejectedValue(new TypeError('Failed to fetch'))
+  vi.spyOn(chatService, 'getMessageById').mockResolvedValue(null)
+  const g = wiringHarness('offline-1')
+  const other = { ...optimisticMessage('offline-1'), content_type: 'attachment' as const }
+  await g.wiring.stageAttachment(other)
+  vi.useFakeTimers()
+  try {
+    await g.wiring.commitAttachment(other, { staging_key: 'staged-2', sha256: 'cd'.repeat(32), size_bytes: 5 }, nativeCommit('offline-1', 'notes.txt'))
+    await vi.advanceTimersByTimeAsync(25_000)
+  } finally { vi.useRealTimers() }
+  await vi.waitFor(() => expect(g.messages().find(m => m.id === 'offline-1')).toMatchObject({ local_send_state: 'failed', local_send_retryable: true }))
+  expect(outboxRows().find(r => r.clientMessageId === 'offline-1')).not.toHaveProperty('refusedByRule')
+  g.wiring.dispose()
+})

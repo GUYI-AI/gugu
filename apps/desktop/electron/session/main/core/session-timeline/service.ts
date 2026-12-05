@@ -94,6 +94,7 @@ import {
 import { timelineFactory } from './record-timeline';
 import { indexSource, locateRow, readLocalProjects, readSessionRow, readSessionRows, summaryRuntime } from './session-rows';
 import { unsubscribeAll } from './subscriptions';
+import { stopAllRecordWaits } from './record-arrival';
 import { acquire, beginEntriesReset, disposeAllEntries, entries, fail, release, resetGeneration, withTimeline, type SessionTimelineResult } from './timeline-entries';
 
 /**
@@ -261,7 +262,8 @@ export function snapshot(input: {
   limit?: number;
 }): Promise<SessionTimelineResult<TimelineSnapshot>> {
   return withTimeline(input.conversationId, (timeline) =>
-    ({ ...timeline.getSnapshot(input.limit === undefined ? undefined : { limit: input.limit }), nativePublicationFailures: nativePublicationFailures(input.conversationId) })
+    ({ ...timeline.getSnapshot(input.limit === undefined ? undefined : { limit: input.limit }), nativePublicationFailures: nativePublicationFailures(input.conversationId) }),
+    { reader: true },
   );
 }
 
@@ -275,7 +277,7 @@ export function after(input: {
     await timeline.catchUp();
     const options = { terminalPatch: input.terminalPatch === true };
     return nativePublicationResult(input.conversationId, timeline.getAfter(input.cursor, options));
-  });
+  }, { reader: true });
 }
 
 /**
@@ -1039,6 +1041,7 @@ export function resetSessionTimelineService(): void {
   resetAsks();
   beginEntriesReset();
   unsubscribeAll();
+  stopAllRecordWaits();
   disposeAllEntries();
 }
 

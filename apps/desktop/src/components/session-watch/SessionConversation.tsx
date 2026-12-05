@@ -37,7 +37,7 @@ import type { SettlementResponse, SessionpageSessionRespondResult, SessionpageSe
 import { withFileLinkLines } from '@gugu/core/shared/ui/fileLinkLines'
 import { chatService } from '@/lib/chat'
 import { getRendererSession } from '@/lib/sessionPublication'
-import { agentFolderChat } from '@/lib/sessionConversation'
+import { agentFolderChat, sessionConversation } from '@/lib/sessionConversation'
 import type { AgentWatchTimeline } from './agent-watch-store'
 import type { PendingSend } from './pending-sends'
 import { stopBackgroundTask } from './sessionpage-rpc'
@@ -582,7 +582,9 @@ function useSessionTranscriptCommands(
       void runNativeInputAction(sessionId, id, local ? null : deviceId, () => machineRpc(deviceId, local).sessions.lifeDiscard(sessionId, id))
     },
     ...(nativeRecord && !phoneHost ? userAttachments : { onViewAttachment: userAttachments.onViewAttachment }),
-    classifyLink: classifyFileLink, onOpenLink: followConversationLink, onOpenSender: openMessageSender,
+    classifyLink: classifyFileLink,
+    // On the desktop a link here is asked in the private chat with this session's agent (`followConversationLink`).
+    onOpenLink: href => followConversationLink(href, phoneHost ? null : sessionConversation(sessionId, deviceId)), onOpenSender: openMessageSender,
     onOpenFile: ({ path, source }) => openFile(path, source),
     // The session's turns are stamped on its machine's clock: time them on that clock (`@@@host-clock`).
     readToolImage: async (itemId, index) => {

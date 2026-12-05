@@ -208,7 +208,10 @@ export const EXTENSION_WIDGET_READY_API_VERSION = 64;
 // 73 (spawn-actions.ts): `dispatch`'s `spawn.project` is `spawn.cwd`, and `spawn.chat` is required: the group the agent joins,
 // or `'not_in_any_chat'`. In a group, `cwd` is one of that group's folders on the computer it starts on (omitted: its only one);
 // anything else is refused naming them. An older host takes `project` and starts an agent with no `chat` in no group.
-export const EXTENSION_API_VERSION = 73;
+// 74 (app-files-core): `files.rules({ chat })` reads a chat folder's rules (text, revision, canEdit) and
+// `files.setRules({ chat }, text, { revision })` replaces them. A write a rule refuses is `denied` with
+// `detail.reason: 'folder-rule'` (line, match, op, path, rule, message). An older host has neither verb.
+export const EXTENSION_API_VERSION = 74;
 
 /** `gugu.toast(text)`: the longest line, and the least time between two toasts of one App. */
 export const APP_TOAST_MAX = 80;
@@ -1077,6 +1080,9 @@ export const BRIDGE_VERBS = {
   /** 子文件夹: a folder made (all the way down; one already there is answered), and a file or folder moved into another. */
   filesMkdir: { needs: 'files:write', machine: 'place' },
   filesMove: { needs: 'files:write', machine: 'place' },
+  /** A chat folder's rules: read by whoever reads its files, replaced by whoever may write them (the database says who). */
+  filesRules: { needs: 'files:read' },
+  filesSetRules: { needs: 'files:write' },
   /** One part of a file going into a working copy (`files.upload` with bytes): where the working copy is, however large the file. */
   filesWriteChunk: { needs: 'files:write', machine: 'place' },
   /** A working copy's file or folder shown in this computer's file manager. */

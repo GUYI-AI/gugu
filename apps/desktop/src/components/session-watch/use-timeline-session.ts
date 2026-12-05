@@ -56,6 +56,14 @@ export type SessionpageTimelineClient = {
 }
 
 /** 设备接口报的错带 code(跨 bundle 时 instanceof 不可靠,按形状认)。 */
+/**
+ * The host answers a session whose agent has not written its record yet with its stand-in, and pushes the record when it
+ * is written (@@@record-arrival): until then the page says it is waiting for the agent, ❌ a reading in progress.
+ */
+function awaitsRecord(cursor: RecordCursor | null): boolean {
+  return !!cursor?.epoch.startsWith('stand-in:')
+}
+
 function rpcErrorCode(err: unknown): string | null {
   const code = err && typeof err === 'object' && 'code' in err ? err.code : null
   return typeof code === 'string' ? code : null
@@ -457,6 +465,7 @@ function runSessionFollow(follow: SessionFollow, forceSnapshot = false): () => v
     }
     follow.cursor = next.cursor
     setTimeline(() => next)
+    if (!result.ok) write({ waitingForRecord: awaitsRecord(next.cursor) })
     return true
   }
   const cached = stream()?.timeline ?? readCachedTimeline(cacheKey)
@@ -535,8 +544,15 @@ function runSessionFollow(follow: SessionFollow, forceSnapshot = false): () => v
       write({ link: 'ok', error: null, errorCode: null })
     }
   })
-  const stopErrors = client.subscribeSessionErrors?.(deviceId, subscriptionId, () => {
+  const stopErrors = client.subscribeSessionErrors?.(deviceId, subscriptionId, (err) => {
     if (cancelled) return
+    // The host ended the subscription because the record never came (not written in its window, its session stopped)
+    // or watching for it failed: that is the page's error, ❌ a link to catch up on.
+    const code = rpcErrorCode(err)
+    if (code === 'record_not_found' || code === 'record_watch_failed') {
+      write({ waitingForRecord: false, error: messageForUser(err), errorCode: code, phase: 'error' })
+      return
+    }
     write({ link: 'lost' })
     void catchUp()
   })
@@ -552,7 +568,6 @@ function runSessionFollow(follow: SessionFollow, forceSnapshot = false): () => v
   }
   document.addEventListener('visibilitychange', onVisible)
 
-  const startedAt = Date.now()
   let retryTimer: ReturnType<typeof setTimeout> | null = null
   let attempt = 0
   write({ waitingForRecord: false })
@@ -562,14 +577,10 @@ function runSessionFollow(follow: SessionFollow, forceSnapshot = false): () => v
     const code = rpcErrorCode(err)
     attempt += 1
     // Retry recoverable failures before showing a page-level error.
-    const delay = follow.ready ? LOAD_RETRY_DELAYS_MS.at(attempt - 1) ?? null
-      : loadRetryDelay({ code, attempt, elapsedMs: Date.now() - startedAt })
+    const delay = follow.ready ? LOAD_RETRY_DELAYS_MS.at(attempt - 1) ?? null : loadRetryDelay({ code, attempt })
     if (delay !== null) {
       // That machine did not answer: still tried again, but the page can say so meanwhile (link), ❌ a silent spinner.
       if (code === 'timeout') write({ link: 'lost' })
-      // 记录还没写出来:留在 loading,过一会儿再读;❌ 不报红。
-      write({ waitingForRecord: code === 'record_not_found' })
-      if (code === 'record_not_found') follow.synced = true
       retryTimer = setTimeout(() => { void loadSnapshot() }, delay)
       return
     }
@@ -599,7 +610,7 @@ function runSessionFollow(follow: SessionFollow, forceSnapshot = false): () => v
       follow.ready = true
       follow.synced = true
       setTimeline((current) => applySnapshot(current, snapshot))
-      write({ waitingForRecord: false, error: null, phase: 'ready' })
+      write({ waitingForRecord: awaitsRecord(snapshot.cursor), error: null, phase: 'ready' })
       await client.subscribeSession(deviceId, sessionId, subscriptionId, snapshot.cursor, lean)
       if (isCancelled()) return
       attempt = 0

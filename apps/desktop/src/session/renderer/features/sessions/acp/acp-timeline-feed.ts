@@ -3,7 +3,7 @@ import type { SessionpageRecordStatusEvent, SessionpageSessionEvent, TimelineAft
 import { applySnapshot, applyTimelineResult, emptyAgentWatchTimeline, prependOlder, type AgentWatchTimeline } from '@/components/session-watch/agent-watch-store';
 import { sessionpageRecordStatusChannel, sessionpageSessionTimelineChannel } from '@shared/core/session-timeline/sessionTimelineEvents';
 import { onMachineEvent, rpcOn } from '@renderer/lib/ipc';
-import { loadRetryDelay, recordWaitDelay } from '@/components/session-watch/record-wait';
+import { loadRetryDelay } from '@/components/session-watch/record-wait';
 import { sessionChangedChannel } from '@shared/core/sessions/sessionEvents';
 
 export async function value<T>(result: Promise<{ ok: true; value: T } | { ok: false; error: { code: string; message: string } }>): Promise<T> {
@@ -86,7 +86,11 @@ export class AcpTimelineFeed implements TimelineFeed {
       const stopEvents = onMachineEvent<SessionpageSessionEvent>(null, { name: `${sessionpageSessionTimelineChannel.name}.${id}` }, event => {
         if (generation === this.generation && this.opened) this.apply(applyTimelineResult(this.state, event.result));
       });
-      this.subscription = { id, stop: stopEvents };
+      // The host ends a subscription that cannot go on (a record never written, its watch failed): say so, as a read would.
+      const stopStatus = onMachineEvent<SessionpageRecordStatusEvent>(null, { name: `${sessionpageRecordStatusChannel.name}.${id}` }, event => {
+        if (generation === this.generation && event.error) this.failed(Object.assign(new Error(event.error.message), { code: event.error.code }));
+      });
+      this.subscription = { id, stop: () => { stopEvents(); stopStatus(); } };
       const snapshot = await this.firstSnapshot(generation, recovering);
       if (!snapshot || generation !== this.generation) return;
       this.state = applySnapshot(this.state, snapshot);
@@ -126,9 +130,12 @@ export class AcpTimelineFeed implements TimelineFeed {
     } finally { if (generation === this.generation) this.abandon = null; }
   }
 
-  /** Snapshot-based providers also retry transient failures when a gap requires a replacement snapshot. */
+  /**
+   * Snapshot-based providers retry transient failures when a gap requires a replacement snapshot. A record its agent has
+   * not written yet is no failure: the host answers with the stand-in and pushes the record when it is written
+   * (@@@record-arrival), so nothing here asks again on a clock.
+   */
   private async firstSnapshot(generation: number, recovering: boolean) {
-    const started = Date.now();
     let attempt = 0;
     for (;;) {
       try {
@@ -136,8 +143,7 @@ export class AcpTimelineFeed implements TimelineFeed {
       } catch (error) {
         if (generation !== this.generation) return null;
         const code = (error as { code?: string }).code ?? null;
-        const elapsedMs = Date.now() - started;
-        const delay = recovering ? loadRetryDelay({ code, attempt: ++attempt, elapsedMs }) : recordWaitDelay(code, elapsedMs);
+        const delay = recovering ? loadRetryDelay({ code, attempt: ++attempt }) : null;
         if (delay === null) throw error;
         await new Promise((resolve) => setTimeout(resolve, delay));
         if (generation !== this.generation) return null;

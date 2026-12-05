@@ -85,6 +85,10 @@ const gugu = {
       return { ...row }
     }),
     openWith: vi.fn(async () => {}),
+    // 「文件夹规则」: the chat folder's rules as the host answers them; a case sets what is read and how a save ends.
+    rules: vi.fn(async (): Promise<Record<string, unknown>> => ({ chat: 'chat-1', rules: '', revision: 0, updatedAt: null, canEdit: true })),
+    setRules: vi.fn(async (_place: unknown, rules: string, options: { revision?: number }): Promise<Record<string, unknown>> =>
+      ({ chat: 'chat-1', rules, revision: (options.revision ?? 0) + 1, updatedAt: ago(0), canEdit: true })),
     upload: vi.fn(async (): Promise<Entry[]> => []),
     download: vi.fn(async () => true),
   },
@@ -140,6 +144,7 @@ const goTop = () => {
   expect($('crumbs').hidden, 'back at the top').toBe(true)
 }
 
+const noticeResized: Array<() => void> = []
 beforeAll(async () => {
   reset()
   const html = readFileSync(resolve(process.cwd(), 'apps/desktop/preinstalled-apps/workspace/index.html'), 'utf8')
@@ -147,6 +152,8 @@ beforeAll(async () => {
   document.body.innerHTML = page.body.innerHTML
   for (const attr of Array.from(page.body.attributes)) document.body.setAttribute(attr.name, attr.value)
   Object.assign(globalThis, { gugu, CSS: { escape: (s: string) => s } })
+  // jsdom lays nothing out: the notice's size is what a case says it is, and it changes when the case says so.
+  vi.stubGlobal('ResizeObserver', class { constructor(resized: () => void) { noticeResized.push(resized) } observe() {} disconnect() {} })
   Object.assign(window, { gugu })
   // @ts-expect-error — 内置 App 是不经构建的纯 ES module,没有类型;运行时 import 可用。
   await import('../../../../apps/desktop/preinstalled-apps/workspace/app.js')
@@ -172,6 +179,7 @@ beforeEach(async () => {
   await refreshed()
   for (const banner of document.querySelectorAll<HTMLElement>('.banner')) banner.hidden = true
   $('conflicts').hidden = true
+  $('rules-dialog').hidden = true
   // Each folder read once, as a person who opened them (the first case reads them; later ones find them kept).
   await enter('contracts')
   await enter('y2026')
@@ -581,6 +589,186 @@ describe('workspace file resource drag', () => {
       context.capabilities = capabilities
       filter.value = ''
       filter.dispatchEvent(new Event('input', { bubbles: true }))
+    }
+  })
+})
+
+// 文件夹规则(gugu-supabase 20261205010000):「+」里的「文件夹规则…」打开对话框,读出来的是规则原文;能改的人整份保存(带读到的
+// revision),不能改的人只读;存不进去的规则说第几行第几列,对话框留着;被规则拒的移动,横幅说规则作者写的那句话和第几行。
+describe('文件夹规则', () => {
+  const RULES = 'match "/合同/**" {\n  deny delete : "合同归档后不能删"\n}'
+  const text = () => $('rules-text') as HTMLTextAreaElement
+  const openRules = async () => {
+    $('new-doc').click()
+    await menu.pick('文件夹规则…')
+    await until('the rules read and shown', () => !$('rules-dialog').hidden)
+  }
+
+  test('whoever may change them reads the text and saves the whole of it at the revision read', async () => {
+    gugu.files.rules.mockResolvedValueOnce({ chat: 'chat-1', rules: RULES, revision: 4, updatedAt: ago(30), canEdit: true })
+    await openRules()
+    expect(gugu.files.rules).toHaveBeenLastCalledWith({ chat: 'chat-1' })
+    expect([$('rules-title').textContent, text().value, text().readOnly, $('rules-save').hidden, $('rules-cancel').textContent]).toEqual(['文件夹规则', RULES, false, false, '取消'])
+    // What the dialog says about rules is drawn on the list page too (with the App's own stylesheet applied).
+    const sheet = styled()
+    try { expect([drawn($('rules-hint')), $('rules-hint').textContent]).toEqual([true, '规定这个文件夹里哪些事不能做。规则只拒绝、不放行，对所有人生效（包括群主和智能体）；已有的文件不受影响。']) } finally { sheet.remove() }
+    text().value = `${RULES}\nmatch "/**" { deny create if size > 1000000 }`
+    gugu.files.setRules.mockClear()
+    $('rules-save').click()
+    await until('saved and closed', () => $('rules-dialog').hidden === true)
+    expect(gugu.files.setRules.mock.calls).toEqual([[{ chat: 'chat-1' }, `${RULES}\nmatch "/**" { deny create if size > 1000000 }`, { revision: 4 }]])
+    const css = styled()
+    try { expect(said()).toEqual(['文件夹规则已保存']) } finally { css.remove() }
+  })
+
+  // What just happened is said in a card over the bottom of the page: closed by the person, and gone by itself after a
+  // while when it is not a failure. A failure stays until it is closed or the next thing is done.
+  test('what just happened is a notice a person closes; one that is not a failure leaves by itself, a failure stays', async () => {
+    const later = vi.spyOn(window, 'setTimeout')
+    const leaves = () => later.mock.calls.filter(([, ms]) => ms === 5000)
+    await openRules()
+    $('rules-save').click()
+    await until('saved and said', () => !$('list-banner').hidden)
+    expect([$('list-banner').dataset.kind, $('list-banner').dataset.tone, $('list-banner').textContent]).toEqual(['notice', 'info', '文件夹规则已保存'])
+    expect(leaves()).toHaveLength(1)
+    ;(leaves()[0]![0] as () => void)()
+    expect($('list-banner').hidden).toBe(true)
+
+    later.mockClear()
+    gugu.files.move.mockRejectedValueOnce(coded('unavailable', 'offline'))
+    more('notes')!.click()
+    await menu.pick('更多', '移动到…')
+    await settle()
+    ;[...$('move-targets').querySelectorAll<HTMLButtonElement>('.move-target')].find((t) => t.textContent === '合同')!.click()
+    await until('the failure said', () => !$('list-banner').hidden)
+    expect([$('list-banner').dataset.kind, $('list-banner').dataset.tone, leaves()]).toEqual(['notice', 'error', []])
+    const close = $('list-banner').querySelector<HTMLButtonElement>('.banner-close')!
+    expect(close.getAttribute('aria-label')).toBe('关闭')
+    close.click()
+    expect($('list-banner').hidden).toBe(true)
+    later.mockRestore()
+  })
+
+  test('a notice has the host\'s mark for its kind, and one that would leave waits while the pointer is on it', async () => {
+    const later = vi.spyOn(window, 'setTimeout')
+    const cleared = vi.spyOn(window, 'clearTimeout')
+    const leaves = () => later.mock.results.filter((_, at) => later.mock.calls[at]![1] === 5000).map((made) => made.value as number)
+    await openRules()
+    $('rules-save').click()
+    await until('saved and said', () => !$('list-banner').hidden)
+    const mark = () => $('list-banner').querySelector('.banner-mark')!.getAttribute('name')
+    expect(mark()).toBe('check-circle-2')
+    const first = leaves()[0]!
+    $('list-banner').dispatchEvent(new Event('pointerenter'))
+    expect(cleared).toHaveBeenCalledWith(first)
+    $('list-banner').dispatchEvent(new Event('pointerleave'))
+    expect(leaves()).toHaveLength(2)
+
+    gugu.files.move.mockRejectedValueOnce(coded('unavailable', 'offline'))
+    more('notes')!.click()
+    await menu.pick('更多', '移动到…')
+    await settle()
+    ;[...$('move-targets').querySelectorAll<HTMLButtonElement>('.move-target')].find((t) => t.textContent === '合同')!.click()
+    await until('the failure said', () => $('list-banner').dataset.tone === 'error')
+    expect(mark()).toBe('alert-triangle')
+    $('list-banner').querySelector<HTMLButtonElement>('.banner-close')!.click()
+    later.mockRestore()
+    cleared.mockRestore()
+  })
+
+  // A failure stays, over the bottom of the list: the list keeps the card's height (and its distance from the bottom)
+  // free below its last row, so that row scrolls clear of the card, and the room follows the card when its words wrap.
+  test('the list keeps as much room below its last row as the notice over it takes, as tall as the notice is now', async () => {
+    let height = 40
+    Object.defineProperty($('list-banner'), 'offsetHeight', { configurable: true, get: () => height })
+    const room = () => $('file-list').style.getPropertyValue('--notice-room')
+    try {
+      gugu.files.move.mockRejectedValueOnce(coded('unavailable', 'offline'))
+      more('notes')!.click()
+      await menu.pick('更多', '移动到…')
+      await settle()
+      ;[...$('move-targets').querySelectorAll<HTMLButtonElement>('.move-target')].find((t) => t.textContent === '合同')!.click()
+      await until('the failure said', () => !$('list-banner').hidden)
+      expect(room()).toBe('56px')
+      height = 62 // its words wrapped to a second line
+      for (const resized of noticeResized) resized()
+      expect(room()).toBe('78px')
+      $('list-banner').querySelector<HTMLButtonElement>('.banner-close')!.click()
+      expect(room()).toBe('0px')
+      const sheet = styled()
+      try { expect(sheet.textContent).toContain('var(--notice-room, 0px)') } finally { sheet.remove() }
+    } finally {
+      delete ($('list-banner') as unknown as { offsetHeight?: number }).offsetHeight
+    }
+  })
+
+  test('a member who may not change them reads only: no save, the one button closes, and who can is said', async () => {
+    gugu.files.rules.mockResolvedValueOnce({ chat: 'chat-1', rules: RULES, revision: 4, updatedAt: ago(30), canEdit: false })
+    await openRules()
+    expect([text().value, text().readOnly, $('rules-save').hidden, $('rules-cancel').textContent]).toEqual([RULES, true, true, '关闭'])
+    expect($('rules-hint').textContent).toContain('群主和管理员可以修改。')
+    $('rules-cancel').click()
+    expect($('rules-dialog').hidden).toBe(true)
+  })
+
+  test('rules that do not parse stay in the dialog with where the mistake is; rules changed by someone else are not overwritten', async () => {
+    await openRules()
+    const refused = (line: number, column: number, message: string) => gugu.files.setRules.mockRejectedValueOnce(Object.assign(
+      new Error(`Folder rules, line ${line}, column ${column}: ${message}`), { code: 'invalid', detail: { reason: 'rules-syntax', line, column, message } }))
+    // In Chinese, the database's sentence in plain words, and the caret where the mistake is.
+    text().value = 'match "/a" {\n  allow create\n}'
+    refused(2, 3, 'expected a statement: deny <operations> [if <condition> | unless <condition>] [: "message"]')
+    $('rules-save').click()
+    await until('the mistake said', () => !$('rules-error').hidden)
+    expect([$('rules-dialog').hidden, $('rules-error').textContent, text().value]).toEqual([false, '第 2 行第 3 列：这里应该是 deny 开头的一行。上面的 match 是不是少了 }？', 'match "/a" {\n  allow create\n}'])
+    expect([document.activeElement, text().selectionStart, text().selectionEnd]).toEqual([text(), 15, 15])
+    // A column is counted in characters: past one outside the BMP the caret is two units on.
+    text().value = 'match "/😀" { deny create if kind == 7 }'
+    refused(1, 31, '== compares two values of one kind, not a string and a int')
+    $('rules-save').click()
+    await until('the next mistake said', () => $('rules-error').textContent!.includes('=='))
+    expect([$('rules-error').textContent, text().selectionStart]).toEqual(['第 1 行第 31 列：== 两边得是同一类的值，这里是文字和数字。', 31])
+    // A sentence this App does not know is shown as the database said it.
+    refused(1, 1, 'a sentence of a later database')
+    $('rules-save').click()
+    await until('said as it is', () => $('rules-error').textContent!.includes('later'))
+    expect($('rules-error').textContent).toBe('第 1 行第 1 列：a sentence of a later database')
+    gugu.files.setRules.mockRejectedValueOnce(coded('content-changed', 'The folder rules changed since revision 0 was read (now 1); read them again'))
+    $('rules-save').click()
+    await until('the conflict said', () => $('rules-error').textContent!.startsWith('别人'))
+    expect([$('rules-dialog').hidden, $('rules-error').textContent]).toEqual([false, '别人刚改过这份规则，还没保存。关掉再打开可以看到最新的。'])
+    text().dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+    expect($('rules-dialog').hidden).toBe(true)
+  })
+
+  test('a move a folder rule refuses says what the rule\'s author wrote, and which line', async () => {
+    gugu.files.move.mockRejectedValueOnce(Object.assign(new Error('A folder rule of this chat does not allow putting /合同/notes.md there: 合同文件名写成 20261204-标题.pdf. The rule (line 2, in match "/合同/**"): deny create …'),
+      { code: 'denied', detail: { reason: 'folder-rule', op: 'create', path: '/合同/notes.md', match: '/合同/**', line: 2, rule: 'deny create …', message: '合同文件名写成 20261204-标题.pdf' } }))
+    more('notes')!.click()
+    await menu.pick('更多', '移动到…')
+    await settle()
+    const css = styled()
+    try {
+      const targets = [...$('move-targets').querySelectorAll<HTMLButtonElement>('.move-target')]
+      targets.find((t) => t.textContent === '合同')!.click()
+      await until('the refusal said', () => said().length > 0)
+      expect(said()).toEqual(['文件夹规则不允许：合同文件名写成 20261204-标题.pdf（规则第 2 行） 查看规则'])
+      expect(row('notes').isConnected).toBe(true)
+      // The refusal leads to the rules themselves; a failure that is not a rule's has no such way.
+      gugu.files.rules.mockResolvedValueOnce({ chat: 'chat-1', rules: RULES, revision: 4, updatedAt: ago(30), canEdit: false })
+      document.querySelector<HTMLButtonElement>('.banner .banner-action')!.click()
+      await until('the rules opened from the refusal', () => !$('rules-dialog').hidden)
+      expect([text().value, text().readOnly]).toEqual([RULES, true])
+      $('rules-cancel').click()
+      gugu.files.move.mockRejectedValueOnce(coded('unavailable', 'offline'))
+      more('notes')!.click()
+      await menu.pick('更多', '移动到…')
+      await settle()
+      ;[...$('move-targets').querySelectorAll<HTMLButtonElement>('.move-target')].find((t) => t.textContent === '合同')!.click()
+      await until('the other failure said', () => said().length > 0 && !said()[0]!.includes('规则'))
+      expect(document.querySelector('.banner .banner-action')).toBeNull()
+    } finally {
+      css.remove()
     }
   })
 })

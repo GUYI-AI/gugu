@@ -48,9 +48,9 @@ function host(teardown: LegAdapter['teardown'] = async () => {}) {
       }, dispatch, teardown,
       onExit: (_have, cb) => { exits.push(cb); return () => {}; } }),
     forks: () => [], allForks: () => [], parentOf: () => null, ownedBy: async () => true,
-    markRead: async () => {}, reportFailure, publish: () => {}, removed: () => {}, failed, now: Date.now });
+    markRead: async () => {}, letGo: async () => {}, reportFailure, publish: () => {}, removed: () => {}, failed, now: Date.now });
   const startFailures = () => failed.mock.calls.map(([, error]) => String(error)).filter(text => text.includes('Start stage'));
-  return { owner, stages, exits, dispatch, reportFailure, startFailures,
+  return { owner, stages, exits, dispatch, letGo: async () => {}, reportFailure, startFailures,
     handshake: (next: () => Promise<void>) => { handshake = next; },
     send: (id: string) => owner.enqueue({ sessionId: 's', messageId: id, text: id, kind: 'session-direct' }) };
 }

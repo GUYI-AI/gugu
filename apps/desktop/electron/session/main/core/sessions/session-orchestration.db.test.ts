@@ -561,7 +561,7 @@ describe('session orchestration', () => {
               return (at === 'identity' ? { kind: 'bound', agentUserId: 'agent' } : { at, gen: ctx.gen, timing: 'next-tool-call' }) as Out[K];
             }, dispatch, teardown: async () => {}, onExit: () => () => {} }),
           forks: () => [], allForks: () => [], parentOf: () => null, ownedBy: async () => true,
-          markRead: async () => {}, reportFailure: async () => {}, publish: () => {}, removed: () => {}, failed: vi.fn(), now: Date.now });
+          markRead: async () => {}, letGo: async () => {}, reportFailure: async () => {}, publish: () => {}, removed: () => {}, failed: vi.fn(), now: Date.now });
         mocks.lifeEnqueue.mockImplementation(input => owner.enqueue(input as Parameters<typeof owner.enqueue>[0]));
         mocks.lifeRecover.mockImplementation((...args) => owner.recoverQueuedDelivery(...args));
         return owner;

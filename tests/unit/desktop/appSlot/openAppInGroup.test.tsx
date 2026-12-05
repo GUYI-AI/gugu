@@ -21,6 +21,11 @@ vi.mock('../../../../apps/desktop/src/platform', () => ({
 vi.mock('../../../../apps/desktop/src/components/appSlot/appsHere', () => ({
   appsHere: { runs: () => host.runs, grantable: (manifest: unknown) => host.grantable(manifest), installAttachment: vi.fn(), groupFileOpener: vi.fn(), appInChat: vi.fn(async () => ({ success: true, data: { files: [] } })), setOpenWithDefault: vi.fn() },
 }))
+const viewer = vi.hoisted(() => ({ opened: vi.fn(async () => {}) }))
+vi.mock('../../../../apps/desktop/src/lib/attachmentBytes', async original => ({
+  ...await original<typeof import('../../../../apps/desktop/src/lib/attachmentBytes')>(),
+  openAttachmentImages: viewer.opened,
+}))
 const card = vi.hoisted(() => ({ manifest: null as unknown }))
 vi.mock('../../../../apps/desktop/src/components/appBundle/sharedPackages', () => ({
   readPackageSummary: async () => ({ ok: true, manifest: card.manifest }),
@@ -156,6 +161,24 @@ describe('the chat on screen answers 「在本群打开」 (useChatOpener)', () 
     expect(board!.tabId).not.toBe(folder)
     expect(chatPaneOf('source-panel', board!.tabId)?.navigationOf(board!.tabId)?.index).toBe(0)
     expect(chatPaneOf('source-panel', folder)?.navigationOf(folder)?.index).toBe(1)
+  })
+
+  it('a picture clicked in a message body opens in the panel as its file tab; one asked any other way keeps the image viewer', async () => {
+    const picture = (chatId: string, itemId: string, via?: 'message-body') => ({
+      chatId, itemId, name: `${itemId}.png`, typedName: `${itemId}.png`, file: { contentType: 'image/png' }, choice: { kind: 'none' },
+      ...(via ? { via } : {}),
+    }) as never
+    await harness.render(createElement(Chat, { id: 'body-1' }))
+    viewer.opened.mockClear()
+    askNow('body-1', { itemId: 'P1', opener: picture('body-1', 'P1', 'message-body') })
+    await act(async () => { await Promise.resolve() })
+    expect(shownPanelTab('body-1')?.item).toMatchObject({ itemId: 'P1' })
+    expect(viewer.opened).not.toHaveBeenCalled()
+    // An attachment's or an App page's picture: the pop-out viewer, no tab (#4341).
+    askNow('body-1', { itemId: 'P2', opener: picture('body-1', 'P2') })
+    await act(async () => { await Promise.resolve() })
+    expect(viewer.opened).toHaveBeenCalledOnce()
+    expect(panelTabsOf('body-1').map((tab) => tab.item.itemId)).not.toContain('P2')
   })
 
   it('another chat than the one on screen is not answered here', async () => {
