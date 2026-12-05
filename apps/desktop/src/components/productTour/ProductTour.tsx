@@ -38,7 +38,7 @@ export function Spotlight({ rect, reach }: { rect: DOMRect; reach?: DOMRect }) {
     <div className="product-tour-spotlight" data-testid="product-tour-spotlight">
       {reach
         ? <>
-          {lit.pieces.map((style, at) => <div key={at} className="product-tour-shade" style={{ ...style, pointerEvents: 'none' }} aria-hidden />)}
+          {lit.pieces.map((style, at) => <div key={at} className="product-tour-shade product-tour-shade-passive" style={style} aria-hidden />)}
           {around(reach).pieces.map((style, at) => catcher(style, false, at))}
         </>
         : lit.pieces.map((style, at) => catcher(style, true, at))}

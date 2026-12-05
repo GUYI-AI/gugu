@@ -2,6 +2,7 @@
 .product-tour-spotlight { position: fixed; inset: 0; z-index: calc(var(--z-settings) - 2); pointer-events: none; }
 .product-tour-shade { position: fixed; background: var(--bg-overlay-modal); pointer-events: auto; }
 .product-tour-catcher { position: fixed; pointer-events: auto; }
+.product-tour-shade-passive { pointer-events: none; }
 .product-tour-ring { position: fixed; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
 .product-tour-ring rect { fill: none; stroke: var(--accent); stroke-width: 2px; rx: var(--radius-control); }
 .product-tour-positioner { z-index: calc(var(--z-settings) - 1); }

@@ -63,12 +63,7 @@ export function GroupTour({ userId, request }: { userId: string; request: GroupT
     })
   }
 
-  // 进群四步一旦开始就钉在那个群上,走完 / 跳过才放下;建群那段跟着条件走:建好了(列表里有了我的群)自然收起。
-  const wantsInside = !!focusedGroup && (!!asked || (stored !== null && !stored.insideSeen))
-  const wantsBuild = !focusedGroup && (!!asked || (stored !== null && !stored.buildEnded && signals?.ownsGroup === false))
-  const next: Running | null = running?.kind === 'inside' ? running
-    : wantsInside ? { kind: 'inside', chatId: focusedGroup }
-      : wantsBuild ? { kind: 'build' } : null
+  const next = nextRunning(running, { focusedGroup, asked: !!asked, stored, ownsGroup: signals?.ownsGroup ?? null })
   if (next?.kind !== running?.kind) setRunning(next)
 
   useEffect(() => {
@@ -95,6 +90,18 @@ export function GroupTour({ userId, request }: { userId: string; request: GroupT
     }} />
   }
   return null
+}
+
+/** 进群四步一旦开始就钉在那个群上,走完 / 跳过才放下;建群那段跟着条件走:建好了(列表里有了我的群)自然收起。 */
+function nextRunning(running: Running | null, { focusedGroup, asked, stored, ownsGroup }: {
+  focusedGroup: string | null
+  asked: boolean
+  stored: GroupTourState | null
+  ownsGroup: boolean | null
+}): Running | null {
+  if (running?.kind === 'inside') return running
+  if (focusedGroup) return asked || (stored !== null && !stored.insideSeen) ? { kind: 'inside', chatId: focusedGroup } : null
+  return asked || (stored !== null && !stored.buildEnded && ownsGroup === false) ? { kind: 'build' } : null
 }
 
 /** A group just opened draws its column and composer over the next frames: wait for the composer (every group has one), at most this long. */
