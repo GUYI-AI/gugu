@@ -9,7 +9,7 @@
     }
   },
   "author": "咕咕",
-  "version": "0.2.94",
+  "version": "0.2.95",
   "apiVersion": 74,
   "platforms": ["desktop", "phone"],
   "entry": "index.html",
