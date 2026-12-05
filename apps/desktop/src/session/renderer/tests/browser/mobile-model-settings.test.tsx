@@ -62,7 +62,12 @@ it.each(['android', 'ios'])('%s keeps one desktop guidance line, never starts de
   await renderWithAppProviders(harness, <><ModelSection addRequested /><AuxiliaryModelsGroup /></>, { auth: { id: `mobile-models-${os}`, nickname: '测试账号', avatarUrl: '' }, contacts: {} });
   await expect.element(page.getByTestId('settings-models-desktop-only')).toHaveTextContent('Coding Plan、API Key 和自定义模型目前只能在电脑上设置。');
   expect(document.querySelectorAll('[data-testid="settings-models-desktop-only"]')).toHaveLength(1);
-  expect(document.querySelector('[data-testid="settings-coding-plans"], [data-testid="settings-api-models"], [data-testid="settings-custom-models"], [data-testid="custom-model-dialog"], [data-testid="settings-auxiliary-models"], [data-testid="settings-model-machine"]')).toBeNull();
+  expect(document.querySelector('[data-testid="settings-coding-plans"], [data-testid="settings-api-models"], [data-testid="settings-custom-models"], [data-testid="custom-model-dialog"], [data-testid="settings-model-machine"]')).toBeNull();
+  // Voice input records on the phone too, so the auxiliary group shows there with that row alone; naming and review
+  // need a desktop host (#4702).
+  const auxiliary = document.querySelector('[data-testid="settings-auxiliary-models"]');
+  expect(auxiliary?.querySelector('[data-testid="settings-voice-input-model"]')).not.toBeNull();
+  expect(auxiliary?.querySelector('[data-testid="auto-review-model"], [data-settings-anchor="review-model"]')).toBeNull();
   expect(page.getByRole('button', { name: '重试', exact: true }).query()).toBeNull();
   expect(document.body.textContent).not.toContain('host bridge');
   await act(async () => { await userEvent.click(page.getByTestId('settings-model-provided-manage')); });
