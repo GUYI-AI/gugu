@@ -1199,6 +1199,7 @@ export default {
     "membersOnly": "Available with a membership",
     "noMatch": "No matching models",
     "providerName": "Gugu",
+    "providedDescription": "Included with your Gugu account",
     "provided": "Models provided by Gugu",
     "retry": "Retry",
     "saveFailed": "Could not save. Try again.",

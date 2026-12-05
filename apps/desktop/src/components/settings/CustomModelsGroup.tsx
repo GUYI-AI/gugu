@@ -9,7 +9,7 @@ import { useTheme } from '@/store/theme';
 import { LibraryHostProvider, machineLibraryHost } from '@renderer/features/library/library-host';
 import { useMemo, useState, type ReactNode } from 'react';
 import { observer } from 'mobx-react-lite';
-import { Pencil, Trash2, Link, RefreshCw, Globe, Plus, Settings2 } from '@/lib/icons';
+import { RefreshCw, Globe, Plus, ChevronRight } from '@/lib/icons';
 import { useReplica, valueOf } from '@/lib/replica';
 import { Button } from '@renderer/lib/ui/button';
 import { getAgentConfigRuntimeClient } from '@renderer/lib/agent-config/runtime-client';
@@ -26,7 +26,7 @@ import { settingsDeviceStore } from '@renderer/features/remote-hosts/device-scop
 import { SettingsGroup, SettingsNote, SettingsRow } from './SettingsPrimitives';
 import { modelImportSource, modelImportOrigin } from './model-import-source';
 import { CustomModelDialog } from './CustomModelDialog';
-import { CodingPlanGroup } from './CodingPlanGroup';
+import { RowMoreMenu } from './RowMoreMenu';
 import { planLabel } from '@renderer/features/settings/subscriptions/subscription-view';
 import type { AgentPayload } from '@shared/core/agents/agent-payload';
 import { SubscriptionConnections } from '@renderer/features/settings/subscriptions/SubscriptionConnections';
@@ -121,27 +121,24 @@ const CustomModels = observer(function CustomModels({ machine, addRequested, onA
   };
   return <>
     {MODEL_GROUPS.map(({ id: group, testId, addId, title, add }) => {
-      const renderPlan = (connection: CustomModelConnection) => <SettingsRow
-        key={connection.id} data-custom-connection={connection.id} title={connection.name}
-        description={!connection.confirmedAt ? translate(connection.discovered ? 'customModels.reviewSource' : 'customModels.needsReview', modelImportOrigin(connection)) : connection.keyUnreadable ? translate('customModels.keyUnreadable') : !connection.keySaved ? translate('customModels.keyMissing') : undefined}
-        control={<div className="flex items-center gap-1">
+      const renderPlan = (connection: CustomModelConnection, vendor: string) => <SettingsRow
+        key={connection.id} data-custom-connection={connection.id} leading={connectionIcon(connection)} title={connection.name}
+        aria-label={translate('customModels.edit')} onClick={() => editModel(connection)}
+        description={[vendor, !connection.confirmedAt ? translate(connection.discovered ? 'customModels.reviewSource' : 'customModels.needsReview', modelImportOrigin(connection)) : connection.keyUnreadable ? translate('customModels.keyUnreadable') : !connection.keySaved ? translate('customModels.keyMissing') : null].filter(Boolean).join(' · ')}
+        control={<RowEnd>
           {!connection.confirmedAt && <Button variant="secondary" size="sm" onClick={() => editModel(connection)}>{translate('customModels.review')}</Button>}
-          <Button className="gg-model-icon-button" size="icon" variant="ghost" aria-label={translate('customModels.edit')} onClick={() => editModel(connection)}><Pencil className="size-4" /></Button>
-          <Button className="gg-model-icon-button" size="icon" variant="ghost" aria-label={translate('customModels.remove')} disabled={busy === connection.id} onClick={() => void removeConnection(connection)}><Trash2 className="size-4" /></Button>
-        </div>}
+          <RowMoreMenu actions={[{ label: translate('customModels.remove'), danger: true, disabled: busy === connection.id, onSelect: () => void removeConnection(connection) }]} />
+        </RowEnd>}
       />;
-      return <SettingsGroup key={group} data-testid={testId} title={<span className="gg-model-card-heading">
-      <span>{translate(title)}{group === 'coding-plan' && <span className="gg-plan-group-description">{translate('customModels.subscriptionDescription')}</span>}</span>
-      <span className="flex items-center gap-2">
+      return <SettingsGroup key={group} data-testid={testId} title={translate(title)}
+        note={group === 'coding-plan' ? translate('customModels.subscriptionDescription') : undefined} actions={<span className="flex items-center gap-2">
         {group === 'coding-plan' && <Button size="icon" variant="ghost" className="gg-model-icon-button" aria-label={translate('subscriptions.refresh')} title={translate('subscriptions.refresh')}
           data-testid="coding-plan-refresh" disabled={refreshing} onClick={() => void refreshPlans()}>{refreshing ? <LoadingIndicator size="inline" /> : <RefreshCw className="size-4" />}</Button>}
-        <Button size={group === 'coding-plan' ? 'sm' : 'icon'} variant={group === 'coding-plan' ? 'outline' : 'ghost'}
-          className={group === 'coding-plan' ? undefined : 'gg-model-icon-button'} aria-label={translate(add)} title={translate(add)}
+        <Button size="sm" variant={group === 'coding-plan' ? 'outline' : 'ghost'}
           onClick={() => setEditing({ group: group === 'coding-plan' ? group : 'api' })} data-testid={addId}>
-          {group === 'coding-plan' ? translate(add) : <Plus aria-hidden="true" className="size-4" />}
+          {group === 'custom' && <Plus aria-hidden="true" className="size-4" />}{translate(add)}
         </Button>
-      </span>
-    </span>} footer={feedback?.group === group ? <SettingsNote role="status">{feedback.text}</SettingsNote> : undefined}>
+      </span>} footer={feedback?.group === group ? <SettingsNote role="status">{feedback.text}</SettingsNote> : undefined}>
       {group === 'coding-plan' && accountAgents.sort((a, b) => Number(a.id === 'claude') - Number(b.id === 'claude')).map(agent => (
         <SubscriptionConnections key={agent.id} agent={agent} machine={machine} modelRows />
       ))}
@@ -153,17 +150,14 @@ const CustomModels = observer(function CustomModels({ machine, addRequested, onA
           {group === 'custom' && providerPresets.filter(preset => preset.group === 'coding-plan').map(preset => {
             const connections = reading.value.filter(connection => isCodingPlan(connection) && connection.preset === preset.id);
             if (!connections.length) return null;
-            const icon = modelProviderIcon({ id: preset.id, name: preset.name, iconKey: preset.icon });
-            return <CodingPlanGroup key={preset.id} id={preset.id} name={vendorName(preset.name)} icon={icon}>
-              {connections.map(renderPlan)}
-            </CodingPlanGroup>;
+            return connections.map(connection => renderPlan(connection, vendorName(preset.name)));
           })}
           {group === 'custom' && reading.value.filter(connection => !isCodingPlan(connection)).sort((a, b) => Number(Boolean(a.pendingImport)) - Number(Boolean(b.pendingImport))).map(connection => {
             if (connection.pendingImport) return <SettingsRow key={connection.id} data-custom-connection={connection.id} title={connection.name}
               leading={connectionIcon(connection)}
               description={translate('customModels.pendingImport', { source: modelImportSource(connection) === 'claude' ? 'Claude Code' : 'Codex' })}
-              control={<div className="flex items-center gap-1"><Button variant="secondary" size="sm" onClick={() => editModel(connection)}>{translate('customModels.confirm')}</Button>
-                <Button className="gg-model-icon-button" size="icon" variant="ghost" aria-label={translate('customModels.ignore')} disabled={busy === connection.id} onClick={() => void removeConnection(connection)}><Trash2 className="size-4" /></Button></div>} />;
+              control={<RowEnd><Button variant="secondary" size="sm" onClick={() => editModel(connection)}>{translate('customModels.confirm')}</Button>
+                <RowMoreMenu actions={[{ label: translate('customModels.ignore'), danger: true, disabled: busy === connection.id, onSelect: () => void removeConnection(connection) }]} /></RowEnd>} />;
             const actions = {
               busy: busy === connection.id,
               // A connection with a saved key opens as a whole; one without opens its first model to take the key.
@@ -192,9 +186,9 @@ const DetectedCodingPlan = observer(function DetectedCodingPlan({ agent, machine
   const { translate } = useSessionMessages();
   const plan = valueOf(useSubscriptionPlan(machine, agent.id));
   if (plan?.payer !== 'subscription') return null;
-  return <CodingPlanGroup id={agent.id} name={agent.name} icon={<AppIcon id={agent.id} asset={agent.icon} size={20} />}>
-    <SettingsRow title={planLabel(plan, translate) ?? translate('subscriptions.payer.subscription')} />
-  </CodingPlanGroup>;
+  return <SettingsRow data-coding-provider={agent.id} leading={<AppIcon id={agent.id} asset={agent.icon} size={20} />}
+    title={planLabel(plan, translate) ?? translate('subscriptions.payer.subscription')}
+    description={translate('customModels.fromAgentCli', { agent: agent.name })} />;
 });
 
 type ConnectionActions = {
@@ -221,24 +215,24 @@ function ModelConnectionGroup({ connection, name, showAddress, busy, onEdit, onT
   ].filter(Boolean).join(' · ');
   return <div data-custom-connection={connection.id}>
     <ModelProviderRow icon={connectionIcon(connection)} name={name} description={details || undefined}
-      manageLabel={manageLabel} onManage={onEdit} endAction={<>{!connection.confirmedAt && <Button variant="secondary" size="sm" onClick={onEdit}>{translate('customModels.review')}</Button>}<Button className="gg-model-icon-button" size="icon" variant="ghost"
-        aria-label={translate('customModels.test')} disabled={busy} onClick={onTest}><Link className="size-4" /></Button>
-        <Button className="gg-model-icon-button" size="icon" variant="ghost"
-        aria-label={translate('customModels.remove')} disabled={busy} onClick={onRemove}><Trash2 className="size-4" /></Button></>} />
+      manageLabel={manageLabel} onManage={onEdit} endAction={<>{!connection.confirmedAt && <Button variant="secondary" size="sm" onClick={onEdit}>{translate('customModels.review')}</Button>}
+        <RowMoreMenu actions={[{ label: translate('customModels.test'), disabled: busy, onSelect: onTest },
+          { label: translate('customModels.remove'), danger: true, disabled: busy, onSelect: onRemove }]} /></>} />
   </div>;
 }
 
+/** A model source's row: the whole row opens its models; its end keeps the next step and •••, or a › when there is none. */
 export function ModelProviderRow({ icon, name, description, manageLabel, onManage, endAction, manageTestId }: {
-  icon: ReactNode; name: ReactNode; description?: string; manageLabel: string; onManage: () => void; endAction?: ReactNode; manageTestId?: string;
+  icon: ReactNode; name: ReactNode; description?: ReactNode; manageLabel: string; onManage: () => void; endAction?: ReactNode; manageTestId?: string;
 }) {
-  return <SettingsRow className="gg-model-connection-header" leading={icon} stack title={name} description={description}
-    control={<div className="gg-model-connection-actions">
-      <Button className="gg-model-icon-button" size="icon" variant="ghost" aria-label={manageLabel} title={manageLabel}
-        data-testid={manageTestId} onClick={onManage}>
-        <Settings2 aria-hidden="true" className="size-4" />
-      </Button>
-      {endAction ?? <span className="gg-model-icon-button" aria-hidden="true" />}
-    </div>} />;
+  return <SettingsRow className="gg-model-connection-header" leading={icon} title={name} description={description}
+    aria-label={manageLabel} data-testid={manageTestId} onClick={onManage}
+    control={endAction ? <RowEnd>{endAction}</RowEnd> : <ChevronRight size={16} aria-hidden="true" className="gg-settings-row-chevron" />} />;
+}
+
+/** A clickable row's end: its buttons act on their own, without also opening the row. */
+function RowEnd({ children }: { children: ReactNode }) {
+  return <div className="gg-model-row-actions" onClick={event => event.stopPropagation()} onKeyDown={event => event.stopPropagation()}>{children}</div>;
 }
 
 /** What a connection reads as in Settings: its provider when it has one, else the name or address it was saved with. */
