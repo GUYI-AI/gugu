@@ -3,8 +3,10 @@
  * (与它开会话、与语音笔记同一个签发口 `model-access issue`,按积分记在它名下),把首轮交给设置里选的模型要一个短名。
  *
  * - 自动名先到先得、只起一次:harness 先起了名、或人先改了名,模型回来的那一刻 `applyTitle` 就不收(判据在落库事务里)。
- * - 预算 5 秒(签票 + 模型):过了就放弃,名字留在序号名 / harness 起的名上;不等待、不重试。显示层独立处理起名占位。
- * - 长首轮没积分、模型要会员、没登录 = 不调用模型,与关掉起名一样安静;这不是故障,只记 info。
+ * - 预算 5 秒(签票 + 模型,`SESSION_TITLE_TIMEOUT_MS`):过了就放弃,名字留在序号名 / harness 起的名上;不等待、不重试。
+ *   显示层的「正在生成名称…」只挂这个预算加起名开始前的余量(`agentNamingUntil`),到点仍是序号名就退回序号名。
+ * - 长首轮没积分、模型要会员、没登录 = 不调用模型,与关掉起名一样安静;这不是故障,只记 info。起名的模型签不出票
+ *   (下架、不在 Chat Completions 上、服务连不上)是故障:记 warn,结局 `failed`。
  *
  * 签票必须挂在一个归当前账号的 agent 名下,而新会话的身份是建完之后才供给的 ⇒ 建会话时只记下来,
  * 等 `onSessionpageAgentProvisioned` 那一刻再起;本机身份到了之后它的云端那一发可能还在路上,签票前先等它落地
@@ -12,16 +14,16 @@
  */
 import { egress } from '@gugu/core/shared/egress'
 import type { RuntimeAuthProvider } from '@gugu/core'
-import { parseCreatedAt } from '@gugu/core/shared/agentDefaultName'
+import { parseCreatedAt, SESSION_TITLE_TIMEOUT_MS } from '@gugu/core/shared/agentDefaultName'
 import {
   issuePlatformModelAccess,
   modelAccessFailureReason,
   revokePlatformModelAccess,
   type IssuedModelAccess,
+  type ModelAccessFailureReason,
 } from './model-access'
 import { createLogger } from './lib/logger'
 import {
-  SESSION_TITLE_TIMEOUT_MS,
   parseGeneratedSessionTitle,
   sessionTitleRequestBody,
   shouldGenerateSessionTitle,
@@ -79,6 +81,13 @@ function contentText(payload: unknown): string | null {
 
 /** 网关替模型回的「不给」(gugu-speak 渠道的错误码):积分用完、这一档要会员。 */
 const GATEWAY_REFUSAL_CODES = new Set(['credits_exhausted', 'membership_required'])
+
+/** 签票被拒、但这是账号此刻的档位或额度,不是故障。 */
+const QUIET_TICKET_REASONS: ReadonlySet<ModelAccessFailureReason> = new Set<ModelAccessFailureReason>([
+  'membership-required',
+  'team-monthly-cap-reached',
+  'team-credits-exhausted',
+])
 
 class Timeout extends Error {}
 
@@ -138,8 +147,15 @@ export function createSessionTitleNamer(deps: SessionTitleNamerDeps) {
           return 'timeout'
         }
         const reason = modelAccessFailureReason(error)
-        log.info({ sessionId, model, reason, err: error }, 'session title: could not get a platform ticket, keeping the current title')
-        return reason === 'signed-out' ? 'signed-out' : 'refused'
+        if (reason === 'signed-out') return 'signed-out'
+        // 没会员、团队额度到顶 = 这个账号此刻不该花钱起名,与关掉起名一样安静。别的原因(模型下架或不在这条协议上、
+        // 服务连不上)是起名这条路坏了:每一条新会话都会照样失败,❌ 当成「不给」吞掉。
+        if (QUIET_TICKET_REASONS.has(reason)) {
+          log.info({ sessionId, model, reason, err: error }, 'session title: no platform ticket for this account, keeping the current title')
+          return 'refused'
+        }
+        log.warn({ sessionId, model, reason, err: error }, 'session title: could not get a platform ticket, keeping the current title')
+        return 'failed'
       }
       if (access.membershipLocked.includes(model) || access.membershipLocked.includes(access.model)) {
         log.info({ sessionId, model }, 'session title: the chosen model needs a membership on this account, keeping the current title')
