@@ -46,6 +46,7 @@ import { resolveWorkspacePath } from './workspace-path';
 import { workspaceRegistry } from './workspace-registry';
 import { makeFileLinkHandlers } from './open-file-in-file-editor';
 import { workspaceReachLabel, type WorkspaceSurface, type WorkspaceSurfaceWorkspace } from '../workspace-backend/workspace-surface';
+import { leaveSessionView } from '@renderer/features/sessions/leave-session-view';
 
 export class WorkspaceViewModel implements ILifecycle, WorkspaceSurface {
   sidebarTab: SidebarTab;
@@ -164,12 +165,16 @@ export class WorkspaceViewModel implements ILifecycle, WorkspaceSurface {
     // source, or the app state would keep describing panes that are gone.
     this._disposers.push(() => clearInstalledAppStateSource(this.sessionId));
 
-    // Archiving removes the task from the active list; retire its tabs through the same local cleanup.
+    // Archiving removes the task from the active list; retire its tabs through the same local cleanup, and take the
+    // person off this view in the same turn. The list drops the row on this event, while the archive call can still be
+    // finishing (removing the agent from groups and contacts): leaving only when that call returns showed the view's
+    // empty block for that long.
     this._disposers.push(
       onMachineEvent(machineRegistry.machineOf(projectId), sessionChangedChannel, ({ sessionId, projectId: eventProjectId, changes }) => {
         if (eventProjectId !== projectId || sessionId !== this.sessionId) return;
         if (!changes.archivedAt) return;
         this._retireSessionTabs(sessionId);
+        leaveSessionView(sessionId);
       })
     );
   }
