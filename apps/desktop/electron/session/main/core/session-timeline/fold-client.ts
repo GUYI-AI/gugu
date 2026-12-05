@@ -12,6 +12,11 @@ type Pending = {
   fileBytes: number | null;
 };
 
+/** The fold thread itself failed (it exited, ran out of memory, or is shutting down), not the record it was reading. */
+export class FoldThreadError extends Error {
+  override name = 'FoldThreadError';
+}
+
 export type FoldClient = {
   /**
    * The record folded off the main thread (`fold.ts`), ready for `createSessionTimeline({ archive })`; null when it has
@@ -57,13 +62,13 @@ export function createFoldClient(warn: (message: string, detail: Record<string, 
     own.on('error', (error) => {
       if (worker !== own) return;
       worker = null;
-      fail(error);
+      fail(new FoldThreadError(`Session timeline fold thread failed: ${error.message}`, { cause: error }));
       void own.terminate();
     });
     own.on('exit', (code) => {
       if (worker !== own) return;
       worker = null;
-      fail(new Error(`Session timeline fold thread exited (${code})`));
+      fail(new FoldThreadError(`Session timeline fold thread exited (${code})`));
     });
     own.unref();
     return own;
@@ -81,13 +86,16 @@ export function createFoldClient(warn: (message: string, detail: Record<string, 
         const entry: Pending = { sessionId: request.sessionId, startedAt: null, fileBytes: null,
           resolve: archive => { finished(true); resolve(archive); }, reject: error => { finished(false, error); reject(error); } };
         pending.set(id, entry);
-        try { own.postMessage({ id, request, lane }); } catch (error) { pending.delete(id); reject(error as Error); }
+        try { own.postMessage({ id, request, lane }); } catch (error) {
+          pending.delete(id);
+          entry.reject(new FoldThreadError(`Session timeline fold thread unreachable: ${(error as Error).message}`, { cause: error }));
+        }
       });
     },
     async dispose() {
       const own = worker;
       worker = null;
-      fail(new Error('Session timeline fold is shutting down'));
+      fail(new FoldThreadError('Session timeline fold is shutting down'));
       if (own) await own.terminate();
     },
   };
