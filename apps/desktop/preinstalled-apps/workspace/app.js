@@ -91,6 +91,7 @@ const STRINGS = {
     rulesSyntax: '第 {line} 行第 {column} 列：{message}',
     rulesChanged: '别人刚改过这份规则，还没保存。关掉再打开可以看到最新的。',
     ruleDenied: '文件夹规则不允许：{said}（规则第 {line} 行）',
+    rulesSee: '查看规则',
     chatFolderShort: '聊天',
     sendToChat: '发到群里',
     noWorkspace: '这里没有文件。在聊天或任务里打开「文件」，或者从聊天里的文件「用文件打开」。',
@@ -352,6 +353,7 @@ const STRINGS = {
     rulesSyntax: 'Line {line}, column {column}: {message}',
     rulesChanged: 'Someone else just changed these rules; yours are not saved. Close and open again to see the latest.',
     ruleDenied: 'A folder rule does not allow this: {said} (rule line {line})',
+    rulesSee: 'See the rules',
     chatFolderShort: 'Chat',
     sendToChat: 'Send to chat',
     noWorkspace: 'There are no files here. Open Files in a chat or task, or use it to open a file from a chat.',
@@ -1167,7 +1169,7 @@ async function chatFolderMenu(x, y, chat) {
     if (state.ctx?.chat?.id !== chat) return
     state.showAppData = preference.showAppData
     renderList()
-  } catch (error) { showBanner(failureText(error), 'error') }
+  } catch (error) { showBanner(failureText(error), 'error', false, error) }
 }
 // What is directly in each folder, made once per list of entries (state.entries is replaced, never changed in place): a
 // drawing of the list, and every dragover, asks it for every folder row.
@@ -1812,7 +1814,7 @@ async function moveTo(entry, folderId) {
     await gugu.files.move(entry, { folder: folderId ?? '' })
   } catch (error) {
     // Not moved: the row stays where it is, with the banner saying why.
-    return showBanner(error.code === 'name-taken' ? fmt(state.t.nameTaken, { name: entry.name }) : failureText(error), 'error')
+    return showBanner(error.code === 'name-taken' ? fmt(state.t.nameTaken, { name: entry.name }) : failureText(error), 'error', false, error)
   }
   if (inWorkspace()) await readAgain(entry, folderId ?? '')
   await refreshList()
@@ -1832,7 +1834,7 @@ async function showMoveDialog(entry) {
       state.entries = entries
     } catch (error) {
       if (state.current === current && state.ctx.file?.id === file.id && state.ctx.chat?.id === chat) {
-        showBanner(error.code === 'denied' ? state.t.denied : failureText(error), 'error')
+        showBanner(error.code === 'denied' ? state.t.denied : failureText(error), 'error', false, error)
       }
       return
     }
@@ -1895,7 +1897,7 @@ async function showRulesDialog() {
   try {
     read = await gugu.files.rules({ chat })
   } catch (error) {
-    return showBanner(failureText(error), 'error')
+    return showBanner(failureText(error), 'error', false, error)
   }
   if (state.ctx?.chat?.id !== chat) return
   state.rules = { chat, revision: read.revision }
@@ -2106,7 +2108,7 @@ const offline = (entry) => entry.storedOn?.online === false && !entry.keep
 // it is on is read afresh then, never from the list as it was loaded: the list is read again to show it.
 async function navigate(delta) {
   try { return await gugu.navigation.go(delta) }
-  catch (error) { showBanner(failureText(error), 'error'); return false }
+  catch (error) { showBanner(failureText(error), 'error', false, error); return false }
 }
 window.addEventListener('keydown', (event) => {
   if (event.defaultPrevented || event.isComposing || !(event.metaKey || event.ctrlKey) || event.altKey || event.shiftKey) return
@@ -2282,7 +2284,7 @@ function listItem(entry, now = new Date(Date.now())) {
   } else {
     // DataTransfer is writable only during dragstart, before any asynchronous host answer.
     void gugu.linkTo({ kind: 'file', file: entry }).then((link) => drag(link, true))
-      .catch((error) => showBanner(failureText(error), 'error'))
+      .catch((error) => showBanner(failureText(error), 'error', false, error))
   }
   if (folder) dropOnto(li, entry.id)
   // At the row's end: how long its cloud copy has left, and the machine it stays on.
@@ -2364,7 +2366,7 @@ function fileMenuItems(target, entry, { canDelete = false, head = false } = {}) 
   const readOnly = state.current?.entry.id === entry.id && state.current.file.readOnly
   const writable = canWriteHere(entry) && !entry.systemRole && !readOnly
   const touch = !!touchPane?.matches
-  const failed = (error) => showBanner(failureText(error), 'error')
+  const failed = (error) => showBanner(failureText(error), 'error', false, error)
   const copied = (text) => gugu.clipboard.writeText(text).then(() => showBanner(t.copied, 'info'), failed)
   // The keys a row of the list answers to (fileMenu's keydown); the open file's ⋯ has no row.
   const key = (hotkey) => (head ? {} : { hotkey })
@@ -2428,11 +2430,11 @@ const onThisComputer = (copy = copyOf()) => !!copy?.root && copy.thisMachine !==
 // Asked again with each context: settings can change the list, and main keeps the scan of what is installed.
 const hearOpenInApps = () => {
   if (!gugu.files.openInApps || !(onThisComputer() || chatFolders().some((folder) => folder.thisMachine))) return
-  gugu.files.openInApps().then((apps) => { openInApps = apps }, (error) => showBanner(failureText(error), 'error'))
+  gugu.files.openInApps().then((apps) => { openInApps = apps }, (error) => showBanner(failureText(error), 'error', false, error))
 }
 function openInPrograms(ref) {
   if (touchPane?.matches) return []
-  const failed = (error) => showBanner(failureText(error), 'error')
+  const failed = (error) => showBanner(failureText(error), 'error', false, error)
   return openInApps.map((app) => ({ text: app.label, program: app.id, run: () => gugu.files.openIn(ref, app.id).catch(failed) }))
 }
 const openInItems = (ref) => (openInApps.length && !touchPane?.matches ? [{ text: state.t.openIn, children: openInPrograms(ref) }] : [])
@@ -2451,7 +2453,7 @@ async function copyContent(entry, copied) {
       file.close()
     }
   } catch (error) {
-    showBanner(failureText(error), 'error')
+    showBanner(failureText(error), 'error', false, error)
   }
 }
 
@@ -2570,7 +2572,7 @@ async function downloadEntry(entry) {
     if (saved?.skipped) showBanner(counted('savedSkipped', { name: entry.name, n: saved.skipped.length, names: saved.skipped.join(', ') }), 'info')
     else if (row && saved) showBanner(fmt(state.t.saved, { name: entry.name }), 'info')
   } catch (error) {
-    if (!row?.signal.aborted) showBanner(failureText(error), 'error')
+    if (!row?.signal.aborted) showBanner(failureText(error), 'error', false, error)
   } finally {
     row?.done()
   }
@@ -2611,7 +2613,7 @@ async function copyLink(entry, at) {
     await gugu.clipboard.writeText(await gugu.linkTo(at ? { kind: 'file', file: entry, at } : { kind: 'file', file: entry }))
     showBanner(state.t.linkCopied, 'info')
   } catch (error) {
-    showBanner(failureText(error), 'error')
+    showBanner(failureText(error), 'error', false, error)
   }
 }
 
@@ -2630,7 +2632,7 @@ async function openInHost(entry, ask = false, intent = 'navigate') {
     const viewState = { root: state.root, folder: state.folder, filter: state.filter, kind: state.kind, sort: state.sort, filters: state.filters, picked: [...state.picked], selecting: state.selecting, pickFrom: state.pickFrom, scrollTop: $('file-list').scrollTop }
     await gugu.files.openWith(entry, { intent, viewState, ...(ask ? { ask: true } : {}), ...(ask ? {} : viewedWith(entry)) })
   } catch (error) {
-    if (!attempt || state.openingImage === attempt) showBanner(failureText(error), 'error')
+    if (!attempt || state.openingImage === attempt) showBanner(failureText(error), 'error', false, error)
   } finally {
     if (attempt && state.openingImage === attempt) {
       state.openingImage = undefined
@@ -2671,7 +2673,7 @@ function startRename(li, entry) {
       try {
         await gugu.files.rename(entry, name)
       } catch (error) {
-        showBanner(error.code === 'name-taken' ? fmt(state.t.nameTaken, { name }) : failureText(error), 'error')
+        showBanner(error.code === 'name-taken' ? fmt(state.t.nameTaken, { name }) : failureText(error), 'error', false, error)
       }
       if (inWorkspace()) readAgain(entry)
     }
@@ -2701,7 +2703,7 @@ async function createDoc() {
     await openInHost(entry)
     await refreshList()
   } catch (error) {
-    showBanner(failureText(error), 'error')
+    showBanner(failureText(error), 'error', false, error)
   }
 }
 
@@ -2716,7 +2718,7 @@ async function createFolder() {
     const li = $('file-list').querySelector(`[data-id="${CSS.escape(entry.id)}"]`)
     if (li) startRename(li, state.entries.find((e) => e.id === entry.id) ?? entry)
   } catch (error) {
-    showBanner(failureText(error), 'error')
+    showBanner(failureText(error), 'error', false, error)
   }
 }
 
@@ -2756,7 +2758,7 @@ function startCreate(kind) {
       busy = false
       input.setAttribute('aria-invalid', 'true')
       input.focus()
-      showBanner(error.code === 'name-taken' ? fmt(state.t.nameTaken, { name }) : failureText(error), 'error')
+      showBanner(error.code === 'name-taken' ? fmt(state.t.nameTaken, { name }) : failureText(error), 'error', false, error)
     }
   }
   input.onkeydown = (event) => {
@@ -2796,7 +2798,7 @@ function uploadDropped(transfer, folder) {
     try {
       for (const root of roots) await walk(root, '', files, folders)
     } catch (error) {
-      return showBanner(failureText(error), 'error')
+      return showBanner(failureText(error), 'error', false, error)
     }
     await uploadToCopy(files, folder, folders)
   })()
@@ -2836,7 +2838,7 @@ async function uploadToCopy(files, folder, folders = []) {
     }
     if (!row.signal.aborted) showBanner(fmt(t.uploaded, { name: files.length === 1 ? files[0].path : String(files.length) }), 'info')
   } catch (error) {
-    if (!row.signal.aborted) showBanner(failureText(error), 'error')
+    if (!row.signal.aborted) showBanner(failureText(error), 'error', false, error)
   } finally {
     row.done()
     state.uploading = false
@@ -2882,7 +2884,7 @@ async function uploadFiles(place = { chat: state.ctx.chat.id, ...(state.folder ?
   } catch (error) {
     // A partial failure rejects too, after the rest are stored: the list shows what arrived.
     await refreshList()
-    showBanner(error.code === 'too-large' ? fmt(state.t.uploadTooLarge, { e: error.message }) : failureText(error), 'error')
+    showBanner(error.code === 'too-large' ? fmt(state.t.uploadTooLarge, { e: error.message }) : failureText(error), 'error', false, error)
   } finally {
     state.uploading = false
   }
@@ -2929,7 +2931,7 @@ function askAboutNames(arrived, before) {
           if (!$('conflict-list').children.length) finish()
           else remainingChoice()
         } catch (error) {
-          showBanner(failureText(error), 'error')
+          showBanner(failureText(error), 'error', false, error)
         }
         await refreshList()
         for (const b of $('conflicts').querySelectorAll('button')) b.disabled = false
@@ -2964,7 +2966,7 @@ async function removeFile(entry) {
     await gugu.files.remove(entry)
     if (inWorkspace()) readAgain(entry)
   } catch (error) {
-    showBanner(failureText(error), 'error')
+    showBanner(failureText(error), 'error', false, error)
   }
   await refreshList()
 }
@@ -3536,7 +3538,7 @@ async function cite(current, picks) {
     // Words picked go with the selection; a block cited from its menu had none on screen to drop.
     if (picks.some((pick) => pick.text)) dropSelection()
   } catch (error) {
-    showBanner(failureText(error), 'error')
+    showBanner(failureText(error), 'error', false, error)
   }
 }
 
@@ -3770,7 +3772,7 @@ function showBlockHandle(event) {
   if (handleFrame === null) handleFrame = requestAnimationFrame(() => {
     try { placeBlockHandle() } catch (error) {
       hideBlockHandle(true)
-      showBanner(failureText(error), 'error')
+      showBanner(failureText(error), 'error', false, error)
     }
   })
 }
@@ -3862,7 +3864,7 @@ function resolvedRange(current, range) {
 
 function blockAction(run) {
   return async () => {
-    try { return await run() } catch (error) { showBanner(failureText(error), 'error') }
+    try { return await run() } catch (error) { showBanner(failureText(error), 'error', false, error) }
   }
 }
 
@@ -3926,7 +3928,7 @@ function changeBlock(current, range, change, userEvent = 'input.complete') {
     view.focus()
     hideBlockHandle(true)
   } catch (error) {
-    showBanner(failureText(error), 'error')
+    showBanner(failureText(error), 'error', false, error)
   }
 }
 
@@ -4028,7 +4030,7 @@ function contentMenu(event, inPreview) {
       ...(current.file.type === 'text' ? {} : { code: true }),
     } } : {}),
     ...(under ? { place: placeAt(under) } : {}),
-  }).catch((error) => showBanner(failureText(error), 'error'))
+  }).catch((error) => showBanner(failureText(error), 'error', false, error))
 }
 
 // The source lines of the reading's top-level block under a point.
@@ -4355,13 +4357,21 @@ const ruleSays = (error) => error.detail?.reason === 'folder-rule'
   ? fmt(state.t.ruleDenied, { said: error.detail.message ?? error.detail.rule, line: error.detail.line }) : null
 const failureText = (error) => machineSays(error) ?? ruleSays(error) ?? (error.code === 'unavailable' ? state.t.notNow : fmt(state.t.failed, { e: error.message }))
 
-function showBanner(message, tone, sticky = false) {
+// `error`: what failed, when the banner says a failure. One a folder rule refused comes with the way to its rules.
+function showBanner(message, tone, sticky = false, error = null) {
   const banner = document.body.classList.contains('show-doc') || document.body.classList.contains('no-list') ? $('banner') : $('list-banner')
   banner.hidden = false
   banner.dataset.tone = tone
   if (sticky) banner.dataset.sticky = '1'
   else delete banner.dataset.sticky
   banner.textContent = message
+  if (!error || !ruleSays(error) || !state.ctx?.chat?.id) return
+  const rules = document.createElement('button')
+  rules.type = 'button'
+  rules.className = 'banner-action'
+  rules.textContent = state.t.rulesSee
+  rules.onclick = () => void showRulesDialog()
+  banner.append(' ', rules)
 }
 
 function hideBanner() {
@@ -4384,7 +4394,7 @@ async function writableCopyOf(entry) {
     const copy = await gugu.files.copy(entry)
     await openFile(copy, 'newTab')
   } catch (error) {
-    showBanner(failureText(error), 'error')
+    showBanner(failureText(error), 'error', false, error)
   }
 }
 
@@ -4435,8 +4445,8 @@ function toggleMenu(anchor, items, context = {}) {
     if (state.menuOpened !== opened) return
     closeMenu()
     if (picked?.ask) return toggleMenu(anchor, [{ text: picked.ask, danger: true, run: picked.run }], context)
-    try { await picked?.run() } catch (error) { showBanner(failureText(error), 'error') }
-  }, (error) => showBanner(failureText(error), 'error'))
+    try { await picked?.run() } catch (error) { showBanner(failureText(error), 'error', false, error) }
+  }, (error) => showBanner(failureText(error), 'error', false, error))
 }
 
 // ─── 多选 ───────────────────────────────────────────────────────────────────
@@ -4569,7 +4579,7 @@ async function downloadPicked() {
     const saved = await gugu.files.download(entries)
     if (typeof saved === 'number' && saved > 0) showBanner(counted('savedFiles', { n: saved }), 'info')
   } catch (error) {
-    showBanner(failureText(error), 'error')
+    showBanner(failureText(error), 'error', false, error)
   }
 }
 
@@ -4857,7 +4867,7 @@ function start() {
   }
   $('empty-draft').onclick = () => {
     const current = state.current
-    if (current) gugu.dispatch(state.t.emptyAsk, { draft: true, refs: [{ file: current.entry }] }).catch((error) => showBanner(failureText(error), 'error'))
+    if (current) gugu.dispatch(state.t.emptyAsk, { draft: true, refs: [{ file: current.entry }] }).catch((error) => showBanner(failureText(error), 'error', false, error))
   }
   // A pill's place stays marked, and what was said of it, until the next press on the file.
   for (const id of ['editor', 'preview']) {

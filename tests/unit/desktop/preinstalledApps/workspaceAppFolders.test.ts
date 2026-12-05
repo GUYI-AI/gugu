@@ -668,8 +668,21 @@ describe('文件夹规则', () => {
       const targets = [...$('move-targets').querySelectorAll<HTMLButtonElement>('.move-target')]
       targets.find((t) => t.textContent === '合同')!.click()
       await until('the refusal said', () => said().length > 0)
-      expect(said()).toEqual(['文件夹规则不允许：合同文件名写成 20261204-标题.pdf（规则第 2 行）'])
+      expect(said()).toEqual(['文件夹规则不允许：合同文件名写成 20261204-标题.pdf（规则第 2 行） 查看规则'])
       expect(row('notes').isConnected).toBe(true)
+      // The refusal leads to the rules themselves; a failure that is not a rule's has no such way.
+      gugu.files.rules.mockResolvedValueOnce({ chat: 'chat-1', rules: RULES, revision: 4, updatedAt: ago(30), canEdit: false })
+      document.querySelector<HTMLButtonElement>('.banner .banner-action')!.click()
+      await until('the rules opened from the refusal', () => !$('rules-dialog').hidden)
+      expect([text().value, text().readOnly]).toEqual([RULES, true])
+      $('rules-cancel').click()
+      gugu.files.move.mockRejectedValueOnce(coded('unavailable', 'offline'))
+      more('notes')!.click()
+      await menu.pick('更多', '移动到…')
+      await settle()
+      ;[...$('move-targets').querySelectorAll<HTMLButtonElement>('.move-target')].find((t) => t.textContent === '合同')!.click()
+      await until('the other failure said', () => said().length > 0 && !said()[0]!.includes('规则'))
+      expect(document.querySelector('.banner .banner-action')).toBeNull()
     } finally {
       css.remove()
     }

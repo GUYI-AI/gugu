@@ -283,6 +283,8 @@ body.picks-in-preview .sel-bar, body[data-kind='json'] .sel-bar { display: none;
 .banner { flex: none; margin: 0; border-radius: 0; }
 .banner[data-tone='error'] { color: var(--em-foreground-destructive); }
 .banner[data-tone='info'] { color: var(--em-foreground-muted); }
+/* What a banner offers to do about what it says (a refusal's rules): a link in the banner's own line. */
+.banner-action { min-height: 0; padding: 0; border: 0; background: none; color: var(--em-foreground); font: inherit; text-decoration: underline; cursor: pointer; }
 .doc-info { flex: none; min-width: 0; display: flex; flex-wrap: nowrap; align-items: center; gap: var(--em-spacing-xs) var(--em-spacing-md); padding: var(--em-spacing-xs) var(--em-spacing-md); font-size: var(--em-font-caption); line-height: var(--em-lh-caption); color: var(--em-foreground-muted); }
 .doc-info > .file-activity { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sources { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 2px; }
