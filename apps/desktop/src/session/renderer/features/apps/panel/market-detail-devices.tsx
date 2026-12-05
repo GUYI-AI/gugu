@@ -1,13 +1,14 @@
+import { Button as ButtonPrimitive } from '@base-ui/react/button';
 import { useMutation, useMutationState } from '@tanstack/react-query';
 import { useReplicas, type Reading as ReplicaReading } from '@/lib/replica';
 import { marketDeviceReading, readOnDevicesWith } from '../market-device-readings';
 import { useEffect, useState } from 'react';
-import { ChevronDown } from '@/lib/icons';
+import { Check, ChevronDown } from '@/lib/icons';
 import type { RemoteHostDevice } from '@shared/remote-hosts';
 import { remoteHostReachable } from '@shared/remote-hosts';
 import { Button } from '@renderer/lib/ui/button';
-import { Checkbox } from '@renderer/lib/ui/checkbox';
 import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from '@renderer/lib/ui/popover';
+import { menuButtonRowClassName, menuRowCheckClassName, menuRowLabelClassName } from '@/components/ui/Menu';
 import { SearchInput } from '@renderer/lib/ui/search-input';
 import { Spinner } from '@renderer/lib/ui/spinner';
 import { toast } from '@renderer/lib/hooks/use-toast';
@@ -175,19 +176,19 @@ export function MarketDevicePicker({ open, onOpenChange, rows, submitLabel, bloc
         {translate('marketDetail.otherDevices')}
         <ChevronDown className={open ? 'rotate-180' : undefined} aria-hidden />
       </PopoverTrigger>
-      <PopoverContent align="start" className="w-[min(360px,calc(100vw-2rem))] gap-0 rounded-2xl bg-background p-0" data-testid="market-detail-device-picker">
+      <PopoverContent align="start" menu className="w-[min(360px,calc(100vw-2rem))] p-0" data-testid="market-detail-device-picker">
         <PopoverTitle className="sr-only">{translate('marketDetail.otherDevices')}</PopoverTitle>
         {searchable && (
           <div className="border-b border-border p-3">
             <SearchInput type="search" aria-label={searchLabel} placeholder={searchLabel} value={search} onChange={(event) => setSearch(event.target.value)} />
           </div>
         )}
-        <div className="max-h-[min(360px,45vh)] overflow-y-auto px-3 py-2">
+        <div className={`p-1 max-h-[min(360px,45vh)] overflow-y-auto`}>
           {matched.length > 0 ? <ul>{matched.map((row) => (
             <DeviceLine key={row.id} row={row}
               checked={row.state === 'current' || row.state === 'working' && batch.has(row.id) || selected.has(row.id)}
               onCheck={(checked) => toggle(row.id, checked)} />
-          ))}</ul> : <p className="px-2 py-3 text-foreground-muted">
+          ))}</ul> : <p className="px-2 py-3 text-[var(--menu-icon)]">
             {translate(rows.length > 0 ? 'marketDetail.noMatchingDevices' : 'marketDetail.noOtherDevices')}
           </p>}
         </div>
@@ -202,12 +203,16 @@ export function MarketDevicePicker({ open, onOpenChange, rows, submitLabel, bloc
   );
 }
 
+/** A device is a row of a multi-choice menu: picking it keeps the list open and marks it with the trailing check. */
 function DeviceLine({ row, checked, onCheck }: { row: PickerRow; checked: boolean; onCheck: (checked: boolean) => void }) {
   return (
-    <li className="flex min-h-8 items-center gap-2 rounded-md px-2 py-1 data-[state=blocked]:text-foreground-muted" data-device-id={row.id} data-state={row.state}>
-      <Checkbox aria-label={row.name} checked={checked} disabled={row.state !== 'available'} onCheckedChange={onCheck} />
-      <span className="min-w-0 flex-1 truncate" title={row.name}>{row.name}</span>
-      <span className="text-right text-xs text-foreground-muted" title={row.hint}>{row.state === 'working' ? <Spinner size="sm" /> : row.detail}</span>
+    <li data-device-id={row.id} data-state={row.state}>
+      <ButtonPrimitive role="checkbox" aria-checked={checked} aria-label={row.name} disabled={row.state !== 'available'}
+        className={menuButtonRowClassName} onClick={() => onCheck(!checked)}>
+        <span className={`${menuRowLabelClassName} truncate`} title={row.name}>{row.name}</span>
+        <span className="text-right text-xs text-[var(--menu-icon)]" title={row.hint}>{row.state === 'working' ? <Spinner size="sm" /> : row.detail}</span>
+        <Check size={16} aria-hidden className={checked ? menuRowCheckClassName : `${menuRowCheckClassName} invisible`} />
+      </ButtonPrimitive>
     </li>
   );
 }

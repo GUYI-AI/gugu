@@ -57,8 +57,11 @@
   text-align: left;
   cursor: pointer;
   position: relative;
+  outline: none;
 }
-.gg-me-row:hover { background: var(--hover); }
+/* A row shows keyboard focus as a menu row does, with the highlight: ❌ the global focus ring. */
+.gg-me-row:hover,
+.gg-me-row:focus-visible:not([data-pointer-focus]) { background: var(--hover); }
 .gg-me-row-icon { display: flex; width: 20px; justify-content: center; color: var(--muted-fg); }
 .gg-me-row-icon svg { width: 19px; height: 19px; }
 .gg-me-row-label { flex: 1 1 auto; min-width: 0; }

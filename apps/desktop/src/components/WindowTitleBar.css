@@ -63,6 +63,7 @@
   color: var(--text-secondary);
   font: inherit;
   cursor: default;
+  outline: none;
   transition: background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
 }
 
