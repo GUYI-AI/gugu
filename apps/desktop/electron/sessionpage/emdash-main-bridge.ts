@@ -84,13 +84,12 @@ export {
   type SessionpageAgentSessionStartInput,
   type SessionpageAgentSessionProvisioned,
   emdashOpenSessionFile,
-  // @@@sessionpage TASKPAGE-FUSION — the live-conversation set + a "something may have been removed"
-  // trigger, so the host can reconcile its contacts/groups projection and reap agents whose conversation
-  // was truly deleted; archived conversations keep their original identities.
+  // @@@sessionpage TASKPAGE-FUSION — every task's archival state + an archive/restore trigger, so the host can
+  // project archival onto its roster and synchronize it; archived conversations keep their original identities.
   emdashSessionpageInventory,
   emdashSessionArchivalState,
   emdashSessionMessageRefused,
-  onEmdashSessionpageReapTrigger,
+  onEmdashSessionpageArchivalTrigger,
   runSessionAction,
   // agent 的 session_* 跨机器(owner 2026-09-30):别的机器发来的动作、本机发起方的自述、「这个 id 在不在本机」。
   // 同 runEmdashExtensionAction 那条教训:漏在这张清单外只会在真有人跨机器时才炸。
