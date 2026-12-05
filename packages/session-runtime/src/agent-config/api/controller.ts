@@ -18,7 +18,7 @@ export function createAgentConfigController(runtime: AgentConfigRuntime) {
         return { type: 'command-failed' as const, message, cause: message, output: '' };
       },
     },
-    agents: runtime.agentsLiveHost(),
+    authCellChanged: runtime.authCellStream(),
     loginOutput: (key) => runtime.loginOutputLog(key.providerId, key.program, key.connectionId),
     mcpServers: runtime.mcpLiveHost(),
   });

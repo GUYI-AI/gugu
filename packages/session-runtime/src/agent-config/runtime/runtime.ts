@@ -17,13 +17,11 @@ import type {
   DependencyState,
 } from '@gugu/session-core/workspace-server';
 import { err, ok, type Result } from '@gugu/session-shared';
-import type { LiveJobContext, LiveLog } from '@gugu/session-wire';
+import { agentConfigRuntimeContract } from '@gugu/session-core/workspace-server';
+import { createEventStreamHost, type EventStreamHost, type LiveJobContext, type LiveLog } from '@gugu/session-wire';
 import {
-  createAgentConfigAgentsLiveHost,
-  createAgentConfigAgentsModel,
   createAgentConfigMcpLiveHost,
   createAgentConfigMcpModel,
-  type AgentConfigAgentsLiveHost,
   type AgentConfigMcpLiveHost,
 } from '../state/live-models';
 import { AgentAuthManager, authExpiryKey } from './auth';
@@ -39,9 +37,9 @@ type PackageManagerStrategy = { kind: 'package-manager'; method?: string };
 type UsageReading = { reading: SubscriptionUsageReading; fetchedAt?: number };
 
 export class AgentConfigRuntime {
-  private readonly agentsHost = createAgentConfigAgentsLiveHost();
+  /** 每一格登录读数推给宿主(`agents.list` 在宿主那边,见 `AgentConfigListOwner`)。 */
+  private readonly authCells = createEventStreamHost(agentConfigRuntimeContract.authCellChanged);
   private readonly mcpHost = createAgentConfigMcpLiveHost();
-  private readonly agentsModel = createAgentConfigAgentsModel(this.agentsHost);
   private readonly mcpModel = createAgentConfigMcpModel(this.mcpHost);
 
   readonly install: AgentInstallManager;
@@ -49,13 +47,13 @@ export class AgentConfigRuntime {
   readonly mcp: AgentMcpConfigManager;
 
   constructor(private readonly deps: AgentConfigRuntimeDeps) {
-    this.install = new AgentInstallManager(deps, this.agentsModel);
-    this.auth = new AgentAuthManager(deps, this.install);
+    this.install = new AgentInstallManager(deps);
+    this.auth = new AgentAuthManager(deps, (cell) => this.authCells.emit(undefined, cell));
     this.mcp = new AgentMcpConfigManager(deps, this.mcpModel);
     this.deps.scope.add(async () => {
       await this.auth.dispose();
       this.install.dispose();
-      this.agentsHost.dispose();
+      this.authCells.dispose();
       this.mcpHost.dispose();
     });
     if (!deps.hostDependencyLedger) this.install.initialize();
@@ -64,8 +62,8 @@ export class AgentConfigRuntime {
     });
   }
 
-  agentsLiveHost(): AgentConfigAgentsLiveHost {
-    return this.agentsHost;
+  authCellStream(): EventStreamHost<typeof agentConfigRuntimeContract.authCellChanged> {
+    return this.authCells;
   }
 
   mcpLiveHost(): AgentConfigMcpLiveHost {
@@ -79,8 +77,8 @@ export class AgentConfigRuntime {
   }
 
   /**
-   * Consume the host owner’s ledger and completed readings together.
-   * A worker must not start another executable to re-create the same inventory.
+   * Take the host owner’s ledger. The worker resolves CLIs from it; it must not start another executable to
+   * re-create the same inventory. The install column of `agents.list` is the host's own.
    */
   async syncHostDependencyLedger(
     snapshot: HostDependencyLedgerSnapshot
@@ -93,10 +91,8 @@ export class AgentConfigRuntime {
       });
     }
     ledger.apply(snapshot);
-    if (snapshot.readings !== undefined) {
-      this.install.acceptHostReadings(snapshot.readings);
-      return ok();
-    }
+    // 读数随账一起来时,宿主已经量过了(装没装的那一行也在宿主那边)。
+    if (snapshot.readings !== undefined) return ok();
     return this.install.refresh({});
   }
 

@@ -13,7 +13,6 @@ import {
   type Scope,
 } from '@gugu/session-wire/util';
 import { applyAuthExpiry, AuthExpiryMarks } from './auth-expiry';
-import type { AgentInstallManager } from './install';
 import type { AgentConfigRuntimeDeps } from './types';
 import { runAcpAuthenticate, type AcpAuthenticateOptions } from './acp-authenticate';
 import { LoginOutputReader } from './login-prompt';
@@ -40,6 +39,16 @@ function authKey(providerId: string, program: string | undefined, connectionId?:
   const key = program === undefined ? providerId : `${providerId}\u0000${program}`;
   return connectionId ? `${key}\u0000connection:${connectionId}` : key;
 }
+
+const UNREAD: AuthStatusModelState = { status: { kind: 'unknown' }, login: null };
+
+/** 一格登录读数:主程序 `auth`、伴随程序 `programAuth[program]`、某个连接 `connectionAuth[connectionId]`。 */
+export type AuthCell = {
+  providerId: string;
+  program?: string;
+  connectionId?: string;
+  auth: AuthStatusModelState;
+};
 
 type LoginContext = {
   providerId: string;
@@ -137,10 +146,15 @@ export class AgentAuthManager {
   private probeTail: Promise<unknown> = Promise.resolve();
   private invalidations = 0;
   private readonly currentConnection = new Map<string, string>();
+  /**
+   * 这个进程探到 / 登录推进到的每一格(键 `authKey`)。只是「上一次推出去的是什么」,好在它上面改一处;
+   * 列表本身在宿主(`AgentConfigListOwner`),每改一格就整格交给 `onCellChanged`。
+   */
+  private readonly cells = new Map<string, AuthStatusModelState>();
 
   constructor(
     private readonly deps: AgentConfigRuntimeDeps,
-    private readonly install: AgentInstallManager
+    private readonly onCellChanged: (cell: AuthCell) => void
   ) {
     this.scope = deps.scope.child('auth');
     this.expiry = deps.authExpiry ?? new AuthExpiryMarks();
@@ -182,7 +196,13 @@ export class AgentAuthManager {
       this.lastRunContext.clear();
       this.currentConnection.clear();
       this.recentReadings.clear();
+      this.cells.clear();
     });
+  }
+
+  /** 这一格现在的读数;没探过 = 「没读过」。 */
+  cell(providerId: string, program?: string, connectionId?: string): AuthStatusModelState {
+    return this.cells.get(authKey(providerId, program, connectionId)) ?? UNREAD;
   }
 
   async refreshAuthStatus(
@@ -816,8 +836,10 @@ export class AgentAuthManager {
     connectionId?: string
   ): void {
     if (this.scope.disposed) return;
-    const current = this.install.getAuth(providerId, program, connectionId);
-    this.install.updateAuth(providerId, update(current), program, connectionId);
+    const key = authKey(providerId, program, connectionId);
+    const auth = update(this.cells.get(key) ?? UNREAD);
+    this.cells.set(key, auth);
+    this.onCellChanged({ providerId, program, connectionId, auth });
   }
 
   private hasProvider(providerId: string): boolean {

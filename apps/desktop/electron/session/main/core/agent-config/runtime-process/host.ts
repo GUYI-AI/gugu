@@ -11,9 +11,15 @@ import {
   withValidation,
   type ContractClient,
 } from '@gugu/session-wire/api';
-import { agentConfigListSchema } from '@gugu/session-core/workspace-server/agent-config';
-import { ReplicaState } from '@gugu/session-wire';
 import { lazyWorker, type WorkerHandle } from '@gugu/session-wire/worker';
+import { pluginRegistry } from '@gugu/session-plugins/agents';
+import {
+  AgentConfigListOwner,
+  AuthExpiryMarks,
+  authExpiryHomeKey,
+  homeKeyedAuthExpiryPersistence,
+} from '@gugu/session-runtime/agent-config/host';
+import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { app } from 'electron';
 import { authProgramRole, toPlatform } from '@gugu/session-core/deps/runtime';
@@ -40,6 +46,42 @@ import { connectionFailure } from '@main/core/sessions/subscription-sessions-bus
 const AGENT_CONFIG_WIRE_CHANNEL = 'agent-config-wire';
 
 const agentConfigRuntimeScope = appScope.child('agent-config-runtime-host');
+
+// #6264「登录已失效」标记按「这台机器 × 这家的配置家」记(见 session-runtime auth-expiry-file.ts):
+// 咕咕 server 上放在几个账号共用的数据根(同机账号共用 claude 那份登录,A 发现过期 B 也看得到);
+// 桌面上一台机器一份数据目录,仍放那里。worker 写它,`agents.list` 的持有者(这里)读它。
+function authExpiryFile(): string {
+  return join(
+    process.env.GUGU_SERVER_MODE === '1' && process.env.GUGU_SERVER_HOME ? process.env.GUGU_SERVER_HOME : app.getPath('userData'),
+    'agent-auth-expiry.json'
+  );
+}
+
+let agentsListOwner: AgentConfigListOwner | null = null;
+
+/**
+ * `agents.list` 只在这里有一份:装没装是这台机器那本账的读数,登没登是 worker 推来的那几格。
+ * 只订阅的面(首页输入框的模型列表、会话的模型菜单)读它,❌ 起 worker;要探登录、要登录才起。
+ */
+function agentsList(): AgentConfigListOwner {
+  if (agentsListOwner) return agentsListOwner;
+  const expiry = new AuthExpiryMarks(
+    homeKeyedAuthExpiryPersistence(authExpiryFile(), authExpiryHomeKey(pluginRegistry, process.env, homedir())),
+    (error) => log.warn('[AgentConfigRuntimeHost] auth expiry marks could not be read', { error: String(error) })
+  );
+  const owner = new AgentConfigListOwner(
+    listPlugins().map((provider) => ({
+      id: provider.metadata.id,
+      name: provider.metadata.name,
+      installOptions: localDependencyManager.getInstallOptions(provider.metadata.id),
+    })),
+    expiry
+  );
+  agentConfigRuntimeScope.add(() => owner.dispose());
+  agentsListOwner = owner;
+  return owner;
+}
+
 const agentConfigWorker = lazyWorker(
   () => ({
     name: 'agent-config',
@@ -47,9 +89,6 @@ const agentConfigWorker = lazyWorker(
     entry: desktopWorkerPath('agent-config'),
     host: harnessWorkerHost,
     scope: agentConfigRuntimeScope,
-    // #6264「登录已失效」标记按「这台机器 × 这家的配置家」记(见 session-runtime auth-expiry-file.ts):
-    // 咕咕 server 上放在几个账号共用的数据根(同机账号共用 claude 那份登录,A 发现过期 B 也看得到);
-    // 桌面上一台机器一份数据目录,仍放那里。
     // 回环免代理:登录、认证、额度探针都经 composeAgentSpawnEnv;只有 `which` / `--version` 这类宿主依赖探针
     // 直接继承这个 worker 的环境,同一条规矩也在这里用上。
     env: withLoopbackNoProxy({
@@ -58,68 +97,80 @@ const agentConfigWorker = lazyWorker(
       // shell/process/system-proxy precedence as the agents it configures (#6892: harness login and model-list
       // probes run in this worker and reach the internet).
       ...connectionProbeProxyEnv(),
-      GUGU_AGENT_AUTH_EXPIRY_FILE: join(
-        process.env.GUGU_SERVER_MODE === '1' && process.env.GUGU_SERVER_HOME ? process.env.GUGU_SERVER_HOME : app.getPath('userData'),
-        'agent-auth-expiry.json'
-      ),
+      GUGU_AGENT_AUTH_EXPIRY_FILE: authExpiryFile(),
     }),
   }),
   {
-    onSpawned: (handle) => {
-      wireHostDependencyLedger(handle);
+    onSpawned: async (handle) => {
+      // 它探到的每一格登录读数都回到 `agents.list`;它重启了,那几格跟着作废。
+      const owner = agentsList();
+      handle.scope.add(await handle.client.authCellChanged.subscribe(undefined, {
+        onEvent: (cell) => owner.acceptAuthCell(cell),
+      }));
+      handle.scope.add(handle.onRestarted(() => {
+        void owner.forgetAuth();
+        void syncHostInventory('worker-restarted');
+      }));
+      spawnedWorker = handle;
+      handle.scope.add(() => {
+        if (spawnedWorker === handle) spawnedWorker = null;
+        void owner.forgetAuth();
+      });
+      void syncHostInventory('worker-spawned');
     },
   }
 );
 
+let spawnedWorker: AgentConfigRuntimeHandle | null = null;
+let pendingReason: string | null = null;
+let syncing = false;
+
 /**
- * 把这台机器那**一本账**推给 worker,并在它变的时候再推(#6101)。
+ * 这台机器那**一本账**:读数进 `agents.list`(装没装那一列),账连同读数推给起着的 worker(#6101)。
  *
  * worker 够不到主进程的 KV。没有这条推送时它只能自己探,于是同一台机器上同一家有两套读数:
  * 主进程知道用户选了哪一份、哪一份是咕咕装的,worker 那边 `ours` 恒 false、看不见用户的选择。
- * 与 `withHostResolvedCli` 同一条路子(#5683):**知道答案的那一侧算好了递过去**。
+ * 与 `withHostResolvedCli` 同一条路子(#5683):**知道答案的那一侧算好了递过去**。没起 worker 就只更新列表,
+ * ❌ 为了推账去起它。
  *
- * 推失败只记一行、不抛:worker 是懒起的,推送失败时它仍然能跑,只是那一刻答的是 PATH 赢家 ——
- * 而下一次账变动会再推一次。❌ 不静默:失败没有日志正是 #6101 第四条要治的东西。
+ * 推失败只记一行、不抛:下一次账变动会再推一次。❌ 不静默:失败没有日志正是 #6101 第四条要治的东西。
  */
-function wireHostDependencyLedger(handle: AgentConfigRuntimeHandle): void {
-  const platform = toPlatform(process.platform);
-  let pendingReason: string | null = null;
-  let pushing = false;
-  const push = async (reason: string): Promise<void> => {
-    pendingReason = reason;
-    if (pushing) return;
-    pushing = true;
-    try {
-      while (pendingReason) {
-        const currentReason = pendingReason;
-        pendingReason = null;
-        try {
-          const snapshot = await hostDependencyInventory(platform);
-          // Status events produced by the owner’s inventory share its completed result.
-          if (pendingReason) continue;
-          const result = await handle.client.syncHostDependencyLedger(snapshot);
-          if (!result.success) {
-            log.warn('[AgentConfigRuntimeHost] worker rejected the host-dependency ledger', { reason: currentReason, error: result.error });
-          }
-        } catch (error) {
-          log.warn('[AgentConfigRuntimeHost] failed to push the host-dependency ledger', { reason: currentReason, error: String(error) });
+async function syncHostInventory(reason: string): Promise<void> {
+  pendingReason = reason;
+  if (syncing) return;
+  syncing = true;
+  try {
+    while (pendingReason) {
+      const currentReason = pendingReason;
+      pendingReason = null;
+      try {
+        const snapshot = await hostDependencyInventory();
+        // Status events produced by the owner’s inventory share its completed result.
+        if (pendingReason) continue;
+        agentsList().acceptHostReadings(snapshot.readings);
+        if (!spawnedWorker) continue;
+        const result = await spawnedWorker.client.syncHostDependencyLedger(snapshot);
+        if (!result.success) {
+          log.warn('[AgentConfigRuntimeHost] worker rejected the host-dependency ledger', { reason: currentReason, error: result.error });
         }
+      } catch (error) {
+        log.warn('[AgentConfigRuntimeHost] failed to sync the host-dependency ledger', { reason: currentReason, error: String(error) });
       }
-    } finally { pushing = false; }
-  };
+    }
+  } finally { syncing = false; }
+}
 
-  agentConfigRuntimeScope.add(localDependencyManager.onStatusUpdated.subscribe(({ id }) => {
-    void push(`reading-changed:${id}`);
-  }));
-  void push('worker-spawned');
-  agentConfigRuntimeScope.add(handle.onRestarted(() => void push('worker-restarted')));
-  agentConfigRuntimeScope.add(
-    hostDependencyStore.onChanged.subscribe(({ hostId, depId }) => {
-      // 远端那本账与 worker 无关:worker 只对这台机器答话。
-      if (hostId !== 'local') return;
-      void push(`ledger-changed:${depId}`);
-    })
-  );
+function followHostInventory(): () => void {
+  const unsubscribeReadings = localDependencyManager.onStatusUpdated.subscribe(({ id }) => {
+    void syncHostInventory(`reading-changed:${id}`);
+  });
+  const unsubscribeLedger = hostDependencyStore.onChanged.subscribe(({ hostId, depId }) => {
+    // 远端那本账与这里无关:这份列表与 worker 只对这台机器答话。
+    if (hostId !== 'local') return;
+    void syncHostInventory(`ledger-changed:${depId}`);
+  });
+  void syncHostInventory('boot');
+  return () => { unsubscribeReadings(); unsubscribeLedger(); };
 }
 
 async function hostDependencyInventory(platform = toPlatform(process.platform)) {
@@ -137,7 +188,8 @@ async function hostDependencyInventory(platform = toPlatform(process.platform)) 
 }
 
 type AgentConfigRuntimeHandle = WorkerHandle<AgentConfigRuntimeContract>;
-type AgentConfigRuntimeClient = ContractClient<AgentConfigContract>;
+/** The renderer contract minus `agents`, which this host answers itself (`agentsList`). */
+type AgentConfigRuntimeClient = Omit<ContractClient<AgentConfigContract>, 'agents'>;
 
 /**
  * worker 的 client:第一条真要 worker 答的请求才把它起来。宿主自己答的那一半(`withHostResolvedCli`:
@@ -148,8 +200,12 @@ const agentConfigRuntimeClient = client(agentConfigRuntimeContract, agentConfigW
 let rendererWireDispose: (() => void) | null = null;
 const codexDraftStarts = new Map<string, Promise<unknown>>();
 
-/** Hang the renderer's wire; it starts nothing (see `agentConfigRuntimeClient`). */
+let inventoryDispose: (() => void) | null = null;
+
+/** Hang the renderer's wire and seed `agents.list`; it starts no worker (see `agentConfigRuntimeClient`). */
 export function exposeAgentConfigRuntimeWire(): void {
+  agentsList();
+  inventoryDispose ??= followHostInventory();
   rendererWireDispose ??= exposeRendererWire();
 }
 
@@ -157,16 +213,9 @@ export async function getAgentConfigRuntimeClient(): Promise<AgentConfigRuntimeC
   return withHostResolvedCli(agentConfigRuntimeClient);
 }
 
-/** Read the worker's published status without launching an auth probe. */
+/** This provider's row of `agents.list` as it stands: no auth probe, no worker. */
 export async function readPublishedAgentConfig(providerId: string) {
-  const client = await getAgentConfigRuntimeClient();
-  const agents = new ReplicaState(client.agents.state(undefined, 'list'), { schema: agentConfigListSchema });
-  try {
-    await agents.ready;
-    return agents.current()[providerId];
-  } finally {
-    agents.dispose();
-  }
+  return agentsList().current()[providerId];
 }
 
 /** The account row's sign-in reading (the CLI and config root a session runs); `null` when the worker cannot read it. */
@@ -210,6 +259,8 @@ export async function clearAgentAuthExpired(providerId: string, sessionId?: stri
 export async function disposeAgentConfigRuntimeProcess(): Promise<void> {
   rendererWireDispose?.();
   rendererWireDispose = null;
+  inventoryDispose?.();
+  inventoryDispose = null;
   const { releaseNativeCodexAuthSources } = await import('@main/core/agents/codex-native-auth-source');
   await releaseNativeCodexAuthSources();
   await agentConfigWorker.dispose();
@@ -248,7 +299,9 @@ export function withHostResolvedCli(
         if (input.providerId && !listPlugins().some((provider) => provider.metadata.id === input.providerId)) return err({ type: 'unknown-provider' as const, providerId: input.providerId });
         if (input.providerId) await localDependencyManager.probe(input.providerId, { waitForInstallations: true });
         else await localDependencyManager.probeCategory('agent');
-        return client.syncHostDependencyLedger(await hostDependencyInventory());
+        const snapshot = await hostDependencyInventory();
+        agentsList().acceptHostReadings(snapshot.readings);
+        return spawnedWorker ? spawnedWorker.client.syncHostDependencyLedger(snapshot) : ok();
       } catch (error) {
         return err({ type: 'invalid-state' as const, message: String(error) });
       }
@@ -403,7 +456,11 @@ function exposeRendererWire(): () => void {
     },
     () => agentConfigRuntimeClient,
     (runtimeClient) =>
-      withValidation(agentConfigContract, forwardController(agentConfigContract, withHostResolvedCli(runtimeClient)), runtimeWireValidationPolicy()),
+      withValidation(
+        agentConfigContract,
+        forwardController(agentConfigContract, withHostResolvedCli(runtimeClient), { agents: agentsList().liveHost() }),
+        runtimeWireValidationPolicy()
+      ),
     { channel: AGENT_CONFIG_WIRE_CHANNEL }
   );
 }

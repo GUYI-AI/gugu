@@ -3,7 +3,6 @@ import { AgentPluginHost, type CLIAgentPluginProvider } from '@gugu/session-core
 import {
   createAgentHomeProvisioner,
   createLocalPluginFs,
-  resolveAgentHome,
 } from '@gugu/session-core/agents/plugins/helpers';
 import {
   createLedgerBackedDetector,
@@ -24,7 +23,7 @@ import {
 import { createAgentConfigController } from '../api/controller';
 import { AgentConfigRuntime } from '../runtime/runtime';
 import { AuthExpiryMarks } from '../runtime/auth-expiry';
-import { homeKeyedAuthExpiryPersistence } from './auth-expiry-file';
+import { authExpiryHomeKey, homeKeyedAuthExpiryPersistence } from './auth-expiry-file';
 
 export type BootAgentConfigRuntimeProcessOptions = {
   pluginRegistry: PluginRegistry<CLIAgentPluginProvider>;
@@ -74,29 +73,7 @@ export function bootAgentConfigRuntimeProcess(options: BootAgentConfigRuntimePro
         resolveProviderEnv: options.resolveProviderEnv,
       });
       const expiryFile = env.GUGU_AGENT_AUTH_EXPIRY_FILE?.trim();
-      // 这家的登录态住在哪个配置家:托管的家 = 这个账号自己的影子 home;其余 = 这个 Linux 用户真正的 home
-      // (同机几个咕咕账号共用)。纯路径拼接,❌ 不在这里复制/建影子 home。
-      const harnessHomeKey = (providerId: string): string => {
-        let home = homeDir;
-        const bundle = options.pluginRegistry.get(providerId)?.capabilities.sessionBundle;
-        const guguHome = env.GUGU_HOME?.trim();
-        if (bundle && guguHome && bundle.injectionMode === 'managed-config-root') {
-          try {
-            home =
-              resolveAgentHome({
-                providerId,
-                injectionMode: bundle.injectionMode,
-                configRoot: bundle.configRoot,
-                guguHome,
-                osHomeDir: homeDir,
-                sourceEnv: env,
-              })?.shadowHome ?? homeDir;
-          } catch {
-            // 声明自相矛盾时 plugin host 自己会响亮报;这里按真 home 记,❌ 让标记整体失效
-          }
-        }
-        return `${providerId}|${home}`;
-      };
+      const harnessHomeKey = authExpiryHomeKey(options.pluginRegistry, env, homeDir);
       const authExpiry = new AuthExpiryMarks(
         expiryFile ? homeKeyedAuthExpiryPersistence(expiryFile, harnessHomeKey) : null,
         (error) => logger.warn('agent-config: auth expiry marks could not be read or written', { error: String(error) })

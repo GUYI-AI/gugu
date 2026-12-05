@@ -1,5 +1,5 @@
 import { agentHomeDiffSchema, agentHomeGroupIdSchema, agentHomeImportResultSchema, agentHomeIssueSchema, agentHomeScanSchema } from './homes';
-import { defineContract, fallible, liveJob, liveLog, liveModel, liveState } from '@gugu/session-wire';
+import { defineContract, eventStream, fallible, liveJob, liveLog, liveModel, liveState } from '@gugu/session-wire';
 import { z } from 'zod';
 import { customModelEffortResultSchema, customModelEntrySchema } from '../../models/custom-model';
 import { customModelConnectionSchema, customModelProtocolProbeSchema, detectCustomModelProtocolsSchema, saveCustomModelSchema, testCustomModelSchema } from './custom-models';
@@ -27,6 +27,7 @@ import {
   agentInstallProgressSchema,
   agentUninstallErrorSchema,
   authCommandSchema,
+  authStatusModelStateSchema,
   dependencyStateSchema,
   harnessModelCredentialStatusSchema,
   hostDependencyLedgerSnapshotSchema,
@@ -59,12 +60,6 @@ const commonAgentConfigContract = defineContract({
   renameConnection: fallible({ input: renameHarnessConnectionSchema, data: harnessConnectionSchema, error: agentConfigAuthErrorSchema }),
   selectConnection: fallible({ input: harnessConnectionSelectSchema, data: z.void(), error: agentConfigAuthErrorSchema }),
   removeConnection: fallible({ input: harnessConnectionSelectSchema, data: z.void(), error: agentConfigAuthErrorSchema }),
-  agents: liveModel({
-    key: z.void().optional(),
-    states: {
-      list: liveState({ data: agentConfigListSchema }),
-    },
-  }),
   refreshAgents: fallible({
     input: z.object({ providerId: z.string().optional() }),
     data: z.void(),
@@ -183,6 +178,17 @@ export const subscriptionUsageRuntimeCommandSchema = subscriptionUsageCommandSch
 
 export const agentConfigContract = defineContract({
   ...commonAgentConfigContract,
+  /**
+   * 每家 agent 装没装、登没登、登录进行到哪一步。**主进程**持有这一份(装没装那本账本来就在主进程,
+   * 「登录已失效」的文件也是主进程交出去的);worker 只探登录、跑登录,每一格的新读数经
+   * `authCellChanged` 推回来。所以只订阅、不探测的面(首页输入框的模型列表)不会把 worker 拉起来。
+   */
+  agents: liveModel({
+    key: z.void().optional(),
+    states: {
+      list: liveState({ data: agentConfigListSchema }),
+    },
+  }),
   scanAgentHomes: fallible({ input: z.object({ providerIds: z.array(z.string()).optional(), upgradedOnly: z.boolean().optional(), firstInstallOnly: z.boolean().optional() }), data: z.array(agentHomeScanSchema), error: agentConfigAuthErrorSchema }),
   importAgentHome: fallible({ input: provider.extend({ groups: z.array(agentHomeGroupIdSchema), skip: z.boolean().optional() }), data: agentHomeImportResultSchema, error: agentConfigAuthErrorSchema }),
   diffAgentHome: fallible({ input: provider, data: agentHomeDiffSchema, error: agentConfigAuthErrorSchema }),
@@ -191,6 +197,19 @@ export const agentConfigContract = defineContract({
 
 export const agentConfigRuntimeContract = defineContract({
   ...commonAgentConfigContract,
+  /**
+   * worker 探到 / 登录推进到的**一格**登录读数(主程序 `auth`、伴随程序 `programAuth[program]`、
+   * 某个连接 `connectionAuth[connectionId]`),整格送给主进程的 `agents.list`。worker 自己不持有那份列表。
+   */
+  authCellChanged: eventStream({
+    key: z.void(),
+    event: z.object({
+      providerId: z.string(),
+      program: z.string().optional(),
+      connectionId: z.string().optional(),
+      auth: authStatusModelStateSchema,
+    }),
+  }),
   /**
    * 主进程把「装没装 / 谁装的 / 用户选了哪一份」那一本账递进来(#6101)。
    *

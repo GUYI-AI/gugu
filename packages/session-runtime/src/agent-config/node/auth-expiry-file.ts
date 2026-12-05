@@ -1,5 +1,8 @@
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
+import type { CLIAgentPluginProvider } from '@gugu/session-core/agents/plugins';
+import { resolveAgentHome } from '@gugu/session-core/agents/plugins/helpers';
+import type { PluginRegistry } from '@gugu/session-shared/plugins';
 import type { AuthExpiryPersistence } from '../runtime/auth-expiry';
 
 /**
@@ -48,5 +51,37 @@ export function homeKeyedAuthExpiryPersistence(path: string, keyFor: (providerId
       await writeFile(tmp, `${JSON.stringify({ version: 2, expired: next })}\n`, 'utf8');
       await rename(tmp, path);
     },
+  };
+}
+
+/**
+ * 这家的登录态住在哪个配置家:托管的家 = 这个账号自己的影子 home;其余 = 这个 Linux 用户真正的 home
+ * (同机几个咕咕账号共用)。纯路径拼接,❌ 不在这里复制/建影子 home。写标记的 worker 与读标记的宿主用同一把。
+ */
+export function authExpiryHomeKey(
+  pluginRegistry: PluginRegistry<CLIAgentPluginProvider>,
+  env: NodeJS.ProcessEnv,
+  homeDir: string
+): (providerId: string) => string {
+  return (providerId) => {
+    let home = homeDir;
+    const bundle = pluginRegistry.get(providerId)?.capabilities.sessionBundle;
+    const guguHome = env.GUGU_HOME?.trim();
+    if (bundle && guguHome && bundle.injectionMode === 'managed-config-root') {
+      try {
+        home =
+          resolveAgentHome({
+            providerId,
+            injectionMode: bundle.injectionMode,
+            configRoot: bundle.configRoot,
+            guguHome,
+            osHomeDir: homeDir,
+            sourceEnv: env,
+          })?.shadowHome ?? homeDir;
+      } catch {
+        // 声明自相矛盾时 plugin host 自己会响亮报;这里按真 home 记,❌ 让标记整体失效
+      }
+    }
+    return `${providerId}|${home}`;
   };
 }

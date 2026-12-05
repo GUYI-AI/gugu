@@ -10,6 +10,7 @@
     "./agent-config/node": "./src/agent-config/node/index.ts",
     "./acp-agents/node": "./src/acp-agents/node/index.ts",
     "./agent-config": "./src/agent-config/index.ts",
+    "./agent-config/host": "./src/agent-config/host/index.ts",
     "./package.json": "./package.json",
     "./acp-agents": "./src/acp-agents/index.ts"
   },

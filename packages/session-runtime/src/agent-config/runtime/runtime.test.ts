@@ -281,10 +281,10 @@ describe('AgentConfigRuntime', () => {
     const { runtime } = makeRuntime({ ptySpawner });
     await runtime.startLogin('claude', 'login', SELECTED_CLI);
     const process = ptySpawner.processes[0]!;
-    expect(runtime.install.getAuth('claude').login).toMatchObject({ userCode: null, awaitingInput: false });
+    expect(runtime.auth.cell('claude').login).toMatchObject({ userCode: null, awaitingInput: false });
 
     process.emitData('Enter this one-time code\n  ABCD-EFGH\nPaste code here if prompted > ');
-    expect(runtime.install.getAuth('claude').login).toMatchObject({
+    expect(runtime.auth.cell('claude').login).toMatchObject({
       userCode: 'ABCD-EFGH',
       awaitingInput: true,
       inputPromptCount: 1,
@@ -292,11 +292,11 @@ describe('AgentConfigRuntime', () => {
 
     expect(runtime.sendLoginInput('claude', 'xyz\r')).toEqual(ok(undefined));
     expect(process.writes).toEqual(['xyz\r']);
-    expect(runtime.install.getAuth('claude').login?.awaitingInput).toBe(false);
+    expect(runtime.auth.cell('claude').login?.awaitingInput).toBe(false);
 
     process.emitData('\r\nOAuth error: invalid code\r\n');
     process.emitExit({ exitCode: 1, signal: null });
-    expect(runtime.install.getAuth('claude').login?.exit).toMatchObject({
+    expect(runtime.auth.cell('claude').login?.exit).toMatchObject({
       exitCode: 1,
       tail: expect.stringContaining('OAuth error: invalid code'),
     });
@@ -332,7 +332,7 @@ describe('AgentConfigRuntime', () => {
     ptySpawner.processes[0]?.emitData(
       '1. Open this link in your browser\n   \x1b[94mhttps://auth.openai.com/codex/device\x1b[0m\n'
     );
-    expect(runtime.install.getAuth('claude').login?.pendingUrl?.url).toBe(
+    expect(runtime.auth.cell('claude').login?.pendingUrl?.url).toBe(
       'https://auth.openai.com/codex/device'
     );
     await runtime.dispose();
@@ -352,24 +352,24 @@ describe('AgentConfigRuntime', () => {
         process.emitData(`${listener}${prompt}${url}\r\n`);
       } else {
         process.emitData(listener);
-        expect(runtime.install.getAuth('claude').login?.pendingUrl).toBeNull();
+        expect(runtime.auth.cell('claude').login?.pendingUrl).toBeNull();
         process.emitData(prompt);
         if (delivery === 'one character at a time') {
           for (const character of `\x1b[94m${url}\x1b[0m`) {
             process.emitData(character);
-            expect(runtime.install.getAuth('claude').login?.pendingUrl).toBeNull();
+            expect(runtime.auth.cell('claude').login?.pendingUrl).toBeNull();
           }
           process.emitData('\r\n');
         } else if (delivery === 'split URL') {
           process.emitData('\x1b[9');
           process.emitData(`4m${url.slice(0, 150)}`);
-          expect(runtime.install.getAuth('claude').login?.pendingUrl).toBeNull();
+          expect(runtime.auth.cell('claude').login?.pendingUrl).toBeNull();
           process.emitData(`${url.slice(150)}\x1b[0m\r\n`);
         } else {
           process.emitData(`${url}\r\n`);
         }
       }
-      expect(runtime.install.getAuth('claude').login?.pendingUrl?.url).toBe(url);
+      expect(runtime.auth.cell('claude').login?.pendingUrl?.url).toBe(url);
       await runtime.dispose();
     }
   );
@@ -381,7 +381,7 @@ describe('AgentConfigRuntime', () => {
       const { runtime } = makeRuntime({ ptySpawner });
       await runtime.startLogin('claude', 'login', SELECTED_CLI);
       ptySpawner.processes[0]!.emitData(`Listening on ${listener}.\nhttps://example.com/login\n`);
-      expect(runtime.install.getAuth('claude').login?.pendingUrl?.url).toBe('https://example.com/login');
+      expect(runtime.auth.cell('claude').login?.pendingUrl?.url).toBe('https://example.com/login');
       await runtime.dispose();
     }
   );
@@ -514,7 +514,7 @@ describe('AgentConfigRuntime', () => {
       expect(t.captured()?.spawn).toEqual(SPAWN);
       expect(t.ptySpawner.processes).toHaveLength(0);
       expect(t.runtime.loginOutputLog('claude')).toBeNull();
-      expect(t.runtime.install.getAuth('claude').login).toMatchObject({
+      expect(t.runtime.auth.cell('claude').login).toMatchObject({
         methodId: 'google',
         transport: 'acp-authenticate',
         pendingUrl: null,
@@ -542,7 +542,7 @@ describe('AgentConfigRuntime', () => {
         }));
         expect(ptySpawner.processes).toHaveLength(0);
         tryLogin.mock.calls[0]![0].onUrl?.('https://auth.openai.com/oauth/authorize?fixture=review');
-        expect(runtime.install.getAuth('codex', undefined, 'work').login?.pendingUrl?.url).toBe('https://auth.openai.com/oauth/authorize?fixture=review');
+        expect(runtime.auth.cell('codex', undefined, 'work').login?.pendingUrl?.url).toBe('https://auth.openai.com/oauth/authorize?fixture=review');
         await expect(runtime.cancelLogin('codex', undefined, 'work')).resolves.toEqual(ok(undefined));
         expect(tryLogin.mock.calls[0]![0].signal.aborted).toBe(true);
       } finally {
@@ -554,14 +554,14 @@ describe('AgentConfigRuntime', () => {
       const t = acpRuntime();
       await t.runtime.startLogin('claude', 'google', SELECTED_CLI);
       t.captured()?.onUrl?.('https://accounts.google.com/o/oauth2/v2/auth?x=1');
-      expect(t.runtime.install.getAuth('claude').login?.pendingUrl?.url).toBe(
+      expect(t.runtime.auth.cell('claude').login?.pendingUrl?.url).toBe(
         'https://accounts.google.com/o/oauth2/v2/auth?x=1'
       );
       t.settle({ kind: 'succeeded' });
       await until('auth is re-checked after the login succeeds', () => t.authCheckStatus.mock.calls.length, (n) => n >= 1);
       expect(t.authCheckStatus.mock.calls[0]?.[0].cli).toBe(SELECTED_CLI_PATH);
-      await until('the finished login is cleared', () => t.runtime.install.getAuth('claude').login, (login) => login === null);
-      expect(t.runtime.install.getAuth('claude').status).toEqual({ kind: 'authenticated' });
+      await until('the finished login is cleared', () => t.runtime.auth.cell('claude').login, (login) => login === null);
+      expect(t.runtime.auth.cell('claude').status).toEqual({ kind: 'authenticated' });
       await t.runtime.dispose();
     });
 
@@ -571,10 +571,10 @@ describe('AgentConfigRuntime', () => {
       t.settle({ kind: 'failed', message: 'authenticate: boom' });
       await until(
         'the failed login records its outcome',
-        () => t.runtime.install.getAuth('claude').login?.outcome ?? null,
+        () => t.runtime.auth.cell('claude').login?.outcome ?? null,
         (outcome) => outcome !== null,
       );
-      expect(t.runtime.install.getAuth('claude').login?.outcome).toEqual({
+      expect(t.runtime.auth.cell('claude').login?.outcome).toEqual({
         kind: 'failed',
         message: 'authenticate: boom',
       });
@@ -587,7 +587,7 @@ describe('AgentConfigRuntime', () => {
       const signal = t.captured()!.signal;
       await expect(t.runtime.cancelLogin('claude')).resolves.toEqual(ok(undefined));
       expect(signal.aborted).toBe(true);
-      expect(t.runtime.install.getAuth('claude').login).toBeNull();
+      expect(t.runtime.auth.cell('claude').login).toBeNull();
       expect(t.authCheckStatus).not.toHaveBeenCalled();
       await t.runtime.dispose();
     });
@@ -606,15 +606,15 @@ describe('AgentConfigRuntime', () => {
       );
       expect(main).not.toHaveBeenCalled();
       expect(tui.mock.calls[0]?.[0].cli).toBe('/opt/managed/fake-tui');
-      expect(runtime.install.getAuth('claude', 'claude-tui').status).toEqual({
+      expect(runtime.auth.cell('claude', 'claude-tui').status).toEqual({
         kind: 'unauthenticated',
         message: 'no tui creds',
       });
-      expect(runtime.install.getAuth('claude').status).toEqual({ kind: 'unknown' });
+      expect(runtime.auth.cell('claude').status).toEqual({ kind: 'unknown' });
 
       await runtime.refreshAuthStatus('claude', SELECTED_CLI);
-      expect(runtime.install.getAuth('claude').status).toEqual({ kind: 'authenticated' });
-      expect(runtime.install.getAuth('claude', 'claude-tui').status.kind).toBe('unauthenticated');
+      expect(runtime.auth.cell('claude').status).toEqual({ kind: 'authenticated' });
+      expect(runtime.auth.cell('claude', 'claude-tui').status.kind).toBe('unauthenticated');
       await runtime.dispose();
     });
 
@@ -637,8 +637,8 @@ describe('AgentConfigRuntime', () => {
       expect(buildLoginCommand).toHaveBeenCalledWith(expect.objectContaining({ cli: '/opt/managed/fake-tui', env: expect.any(Object) }), 'tui-login');
       // 主程序那一趟没把伴随程序那一趟顶掉
       expect(ptySpawner.processes[0]?.killed).toBe(false);
-      expect(runtime.install.getAuth('claude', 'claude-tui').login?.methodId).toBe('tui-login');
-      expect(runtime.install.getAuth('claude').login?.methodId).toBe('login');
+      expect(runtime.auth.cell('claude', 'claude-tui').login?.methodId).toBe('tui-login');
+      expect(runtime.auth.cell('claude').login?.methodId).toBe('login');
 
       expect(runtime.sendLoginInput('claude', 'a', 'claude-tui')).toEqual(ok(undefined));
       expect(runtime.sendLoginInput('claude', 'b')).toEqual(ok(undefined));
@@ -648,7 +648,7 @@ describe('AgentConfigRuntime', () => {
       await runtime.cancelLogin('claude', 'claude-tui');
       expect(ptySpawner.processes[0]?.killed).toBe(true);
       expect(ptySpawner.processes[1]?.killed).toBe(false);
-      expect(runtime.install.getAuth('claude', 'claude-tui').login).toBeNull();
+      expect(runtime.auth.cell('claude', 'claude-tui').login).toBeNull();
       await runtime.dispose();
     });
 
@@ -719,7 +719,7 @@ describe('AgentConfigRuntime', () => {
     expect(authCheckStatus).toHaveBeenCalledTimes(2);
     await expect(stale).resolves.toEqual(ok({ kind: 'authenticated' }));
     // 慢的那次读数晚到,❌ 不许盖掉较新的那次发布出去的状态。
-    expect(runtime.install.getAuth('claude').status).toEqual({ kind: 'unauthenticated' });
+    expect(runtime.auth.cell('claude').status).toEqual({ kind: 'unauthenticated' });
     await runtime.dispose();
   });
 
@@ -794,8 +794,8 @@ describe('AgentConfigRuntime', () => {
     await runtime.refreshAuthStatus('claude', native, undefined, 'native');
     expect(authCheckStatus).toHaveBeenCalledTimes(1);
     // Both slots got the reading.
-    expect(runtime.install.getAuth('claude').status).toEqual({ kind: 'unauthenticated' });
-    expect(runtime.install.getAuth('claude', undefined, 'native').status).toEqual({ kind: 'unauthenticated' });
+    expect(runtime.auth.cell('claude').status).toEqual({ kind: 'unauthenticated' });
+    expect(runtime.auth.cell('claude', undefined, 'native').status).toEqual({ kind: 'unauthenticated' });
     await runtime.dispose();
   });
 
@@ -816,7 +816,7 @@ describe('AgentConfigRuntime', () => {
     releaseOld();
     expect(await during).toEqual(ok({ kind: 'unauthenticated' }));
     await vi.waitFor(() => expect(authCheckStatus).toHaveBeenCalledTimes(2));
-    await vi.waitFor(() => expect(runtime.install.getAuth('claude').status).toEqual({ kind: 'authenticated', account: 'ada@example.com' }));
+    await vi.waitFor(() => expect(runtime.auth.cell('claude').status).toEqual({ kind: 'authenticated', account: 'ada@example.com' }));
     expect(await runtime.refreshAuthStatus('claude', SELECTED_CLI)).toEqual(ok({ kind: 'authenticated', account: 'ada@example.com' }));
     expect(authCheckStatus).toHaveBeenCalledTimes(2);
     await runtime.dispose();
@@ -845,7 +845,7 @@ describe('AgentConfigRuntime sign-in expiry (#6264)', () => {
     expect(await runtime.refreshAuthStatus('claude', SELECTED_CLI)).toEqual(ok({ kind: 'authenticated', account: 'ada@example.com' }));
 
     expect(await runtime.markAuthExpired('claude')).toEqual(ok(undefined));
-    expect(runtime.install.getAuth('claude').status).toEqual({ kind: 'unauthenticated', reason: 'expired' });
+    expect(runtime.auth.cell('claude').status).toEqual({ kind: 'unauthenticated', reason: 'expired' });
 
     expect(await runtime.refreshAuthStatus('claude', SELECTED_CLI)).toEqual(ok({ kind: 'unauthenticated', reason: 'expired' }));
     await runtime.dispose();
@@ -913,7 +913,7 @@ describe('AgentConfigRuntime sign-in expiry (#6264)', () => {
     await runtime.markAuthExpired('claude');
 
     expect(await runtime.clearAuthExpired('claude')).toEqual(ok(undefined));
-    expect(runtime.install.getAuth('claude').status).toEqual({ kind: 'authenticated', account: 'ada@example.com' });
+    expect(runtime.auth.cell('claude').status).toEqual({ kind: 'authenticated', account: 'ada@example.com' });
     expect(authCheckStatus.mock.calls.at(-1)?.[0].cli).toBe(SELECTED_CLI_PATH);
     await runtime.dispose();
   });
@@ -939,7 +939,7 @@ describe('AgentConfigRuntime sign-in expiry (#6264)', () => {
     await until('auth is re-checked after the cancelled login', () => authCheckStatus.mock.calls.length, (n) => n >= 1);
     await until(
       'the cancelled login keeps the expired mark',
-      () => runtime.install.getAuth('claude').status,
+      () => runtime.auth.cell('claude').status,
       (status) => deepEquals(status, { kind: 'unauthenticated', reason: 'expired' }),
     );
 
@@ -947,7 +947,7 @@ describe('AgentConfigRuntime sign-in expiry (#6264)', () => {
     ptySpawner.processes[1]?.emitExit({ exitCode: 0, signal: null });
     await until(
       'the successful login clears the expired mark',
-      () => runtime.install.getAuth('claude').status,
+      () => runtime.auth.cell('claude').status,
       (status) => deepEquals(status, { kind: 'authenticated', account: 'ada@example.com' }),
     );
     await runtime.dispose();
@@ -979,7 +979,7 @@ describe('AgentConfigRuntime sign-in expiry (#6264)', () => {
     const b = makeRuntime({ authExpiry: new AuthExpiryMarks(persistence) });
     await until(
       'the restarted worker publishes the persisted expired mark',
-      () => b.runtime.install.getAuth('claude').status,
+      () => b.runtime.auth.cell('claude').status,
       (status) => deepEquals(status, { kind: 'unauthenticated', reason: 'expired' }),
     );
     await b.runtime.dispose();
@@ -1181,8 +1181,8 @@ describe('subscription connection isolation', () => {
     runtime.sendLoginInput('claude', 'work-code', undefined, 'work');
     expect(ptySpawner.processes[0].writes).toEqual([]);
     expect(ptySpawner.processes[1].writes).toEqual(['work-code']);
-    expect(runtime.install.getAuth('claude').login).toBeNull();
-    expect(runtime.install.getAuth('claude', undefined, 'personal').login).not.toBeNull();
+    expect(runtime.auth.cell('claude').login).toBeNull();
+    expect(runtime.auth.cell('claude', undefined, 'personal').login).not.toBeNull();
     await runtime.cancelLogin('claude', undefined, 'personal');
     expect(ptySpawner.processes[0].killed).toBe(true);
     expect(ptySpawner.processes[1].killed).toBe(false);
@@ -1219,14 +1219,14 @@ describe('subscription connection isolation', () => {
     await runtime.refreshAuthStatus('claude', personal, undefined, 'personal');
     await runtime.refreshAuthStatus('claude', work);
     await runtime.markAuthExpired('claude', 'personal');
-    expect(runtime.install.getAuth('claude').status.kind).toBe('authenticated');
-    expect(runtime.install.getAuth('claude', undefined, 'personal').status).toMatchObject({ kind: 'unauthenticated', reason: 'expired' });
+    expect(runtime.auth.cell('claude').status.kind).toBe('authenticated');
+    expect(runtime.auth.cell('claude', undefined, 'personal').status).toMatchObject({ kind: 'unauthenticated', reason: 'expired' });
     expect(await runtime.modelCredential('claude', 'model', work)).toEqual(ok('credentialed'));
     expect(await runtime.modelCredential('claude', 'model', personal)).toEqual(ok('uncredentialed'));
     await runtime.markAuthExpired('claude', 'work');
-    expect(runtime.install.getAuth('claude').status.kind).toBe('unauthenticated');
+    expect(runtime.auth.cell('claude').status.kind).toBe('unauthenticated');
     await runtime.clearAuthExpired('claude', 'work');
-    expect(runtime.install.getAuth('claude').status.kind).toBe('authenticated');
+    expect(runtime.auth.cell('claude').status.kind).toBe('authenticated');
     await runtime.dispose();
   });
 });
@@ -1242,7 +1242,7 @@ it('a login started before switching cannot republish the old account over the c
   await runtime.refreshAuthStatus('claude', work);
   ptySpawner.processes[0].emitExit({ exitCode: 0, signal: null });
   await until('the old login has been checked', () => authCheckStatus.mock.calls.length >= 3);
-  expect(runtime.install.getAuth('claude').status).toMatchObject({ kind: 'authenticated', account: 'work' });
+  expect(runtime.auth.cell('claude').status).toMatchObject({ kind: 'authenticated', account: 'work' });
   await runtime.dispose();
 });
 
@@ -1349,7 +1349,7 @@ it('refuses to start login over an authenticated account without clearing its st
   await runtime.readSubscriptionUsage('claude', existing, true);
   expect((await runtime.startLogin('claude', 'login', existing, undefined, {}, 'existing')).success).toBe(false);
   expect(ptySpawner.processes).toHaveLength(0);
-  expect(runtime.install.getAuth('claude').status).toMatchObject({ kind: 'authenticated', account: 'existing@example.test' });
+  expect(runtime.auth.cell('claude').status).toMatchObject({ kind: 'authenticated', account: 'existing@example.test' });
   expect(await runtime.readSubscriptionUsage('claude', existing, false)).toMatchObject({ data: { kind: 'windows', readAt: 123 } });
   await runtime.dispose();
 });
@@ -1389,33 +1389,18 @@ it('cancelling a new isolated login preserves the original account, quota and lo
   expect(ptySpawner.processes[0].spec.env?.CLAUDE_CONFIG_DIR).toBe('/private/addition/.claude');
   await runtime.cancelLogin('claude', undefined, 'addition');
   expect(ptySpawner.processes[0].killed).toBe(true);
-  expect(runtime.install.getAuth('claude').status).toMatchObject({ kind: 'authenticated', account: 'original@example.test' });
+  expect(runtime.auth.cell('claude').status).toMatchObject({ kind: 'authenticated', account: 'original@example.test' });
   expect(await runtime.readSubscriptionUsage('claude', original, false)).toMatchObject({ data: { kind: 'windows', readAt: 123 } });
   await runtime.dispose();
 });
 
 
 describe('host-owned startup inventory', () => {
-  it('uses the owner’s completed signal failure without initializing or re-probing in the worker', async () => {
+  it('takes the owner’s completed signal failure without initializing or re-probing in the worker', async () => {
     const { runtime, exec } = makeRuntime({ hostDependencyLedger: createReplicaLedger() });
     const failed = { id: 'claude', category: 'agent' as const, status: 'error' as const, version: null, path: '/opt/fake-agent', checkedAt: 123, error: 'Process terminated by SIGKILL' };
     try {
-      await runtime.syncHostDependencyLedger({ ownedDirs: { ownedNpmRoots: [], ownedShimDirs: [], ownedMiseBinDirs: [] }, entries: [], readings: [failed] });
-      expect(runtime.agentsLiveHost().get(undefined)!.states.list.snapshot().data.claude.install).toEqual(failed);
-      expect(exec.exec).not.toHaveBeenCalled();
-    } finally { await runtime.dispose(); }
-  });
-
-  it('publishes a new owner reading after repair while preserving the worker’s independent auth state', async () => {
-    const { runtime, exec } = makeRuntime({ hostDependencyLedger: createReplicaLedger() });
-    const snapshot = (status: 'error' | 'available', version: string | null, checkedAt: number) => ({ ownedDirs: { ownedNpmRoots: [], ownedShimDirs: [], ownedMiseBinDirs: [] }, entries: [], readings: [{ id: 'claude', category: 'agent' as const, status, version, path: '/opt/fake-agent', checkedAt }] });
-    try {
-      runtime.install.updateAuth('claude', { status: { kind: 'authenticated' }, login: null });
-      await runtime.syncHostDependencyLedger(snapshot('error', null, 1));
-      await runtime.syncHostDependencyLedger(snapshot('available', '2.1.9', 2));
-      const row = runtime.agentsLiveHost().get(undefined)!.states.list.snapshot().data.claude;
-      expect(row.install).toEqual(snapshot('available', '2.1.9', 2).readings[0]);
-      expect(row.auth.status.kind).toBe('authenticated');
+      expect(await runtime.syncHostDependencyLedger({ ownedDirs: { ownedNpmRoots: [], ownedShimDirs: [], ownedMiseBinDirs: [] }, entries: [], readings: [failed] })).toEqual(ok());
       expect(exec.exec).not.toHaveBeenCalled();
     } finally { await runtime.dispose(); }
   });
@@ -1441,7 +1426,6 @@ describe('one startup probe across inventory and worker entrances', () => {
       await runtime.syncHostDependencyLedger(snapshot);
       await runtime.syncHostDependencyLedger(snapshot);
       expect((await readFile(counter, 'utf8')).trim().split('\n')).toEqual(['probe']);
-      expect(runtime.agentsLiveHost().get(undefined)!.states.list.snapshot().data.claude.install).toEqual(reading);
       expect(exec.exec).not.toHaveBeenCalled();
     } finally { await runtime.dispose(); ctx.dispose(); await rm(dir, { recursive: true, force: true }); }
   });
