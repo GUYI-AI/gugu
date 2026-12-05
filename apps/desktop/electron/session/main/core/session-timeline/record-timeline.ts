@@ -10,6 +10,7 @@ import { log } from '@main/lib/logger';
 import { timelineArchiveFile, timelineTurnsDir } from './archive-store';
 import { createTurnStore } from './turn-store';
 import { createFoldClient, type FoldClient } from './fold-client';
+import type { FoldLane } from './fold-schedule';
 import type { SessionRow } from '@main/db/schema';
 import type { IndexSources } from '../session-index/session-index';
 import type { SessionRecordLocation } from './locate';
@@ -48,7 +49,7 @@ const defaultTimelineFactory: SessionTimelineFactory = async ({ locator, journal
   const own = locator ?? journal;
   if (!own) throw new Error(`session ${sessionId}: neither a record nor a journal to read`);
   // 存档只是捷径:读不出来 / 对不上,`createSessionTimeline` 自己会退回整份重读。
-  const archive = !locator || readMode === 'snapshot' ? null : await foldedArchive({ locator, sessionId, parentLineage, answerableQuestions });
+  const archive = !locator || readMode === 'snapshot' ? null : await foldedArchive({ locator, sessionId, parentLineage, answerableQuestions }, 'open');
   const row = readSessionRow(sessionId, { includeArchived: true });
   const pty = row && row.runtime !== 'acp';
   const source = locator ? createSessionRecordSource(locator, { readMode, parentLineage }) : emptyRecordSource(own);
@@ -101,14 +102,14 @@ export function foldedIndexSources(row: SessionRow, location: SessionRecordLocat
       const source = plain();
       const turns = timelineTurnsDir(row.id);
       if (!source.locator || !turns) return source;
-      const archive = await foldedArchive({ locator: source.locator, sessionId: row.id, ...(remoteAnswerFor(row) ? { answerableQuestions: true } : {}) });
+      const archive = await foldedArchive({ locator: source.locator, sessionId: row.id, ...(remoteAnswerFor(row) ? { answerableQuestions: true } : {}) }, 'index');
       return archive ? { ...source, folded: { archive, turns } } : source;
     },
   };
 }
 
 /** The record folded on the fold thread (`fold.ts`); if that thread fails, the timeline folds the record here. */
-async function foldedArchive(input: { locator: SessionRecordLocator; sessionId: string; parentLineage?: readonly RecordLineageNode[]; answerableQuestions?: boolean }) {
+async function foldedArchive(input: { locator: SessionRecordLocator; sessionId: string; parentLineage?: readonly RecordLineageNode[]; answerableQuestions?: boolean }, lane: FoldLane) {
   const checkpoint = timelineArchiveFile(input.sessionId);
   const turns = timelineTurnsDir(input.sessionId);
   if (!checkpoint || !turns) return null;
@@ -121,7 +122,7 @@ async function foldedArchive(input: { locator: SessionRecordLocator; sessionId: 
       turns,
       ...(input.parentLineage ? { parentLineage: input.parentLineage } : {}),
       ...(input.answerableQuestions ? { answerableQuestions: true } : {}),
-    });
+    }, lane);
   } catch (error) {
     log.warn('sessionTimeline: fold thread failed; the record is read without its archive', { sessionId: input.sessionId, error: String(error) });
     return null;
