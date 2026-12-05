@@ -221,9 +221,10 @@
   border-radius: 8px;
   background: var(--md-fill);
 }
-/* The copy button sits in the header row beside the language, never over the code: a chat bubble is as wide as its
-   longest line, so a button floating over the body covered that line's end. The row keeps the button's height (28)
-   and, on the right, its width, so even a one-word block leaves the language readable. */
+/* The header row: the language on the left (`text` when the fence names none), the copy button on the right. The
+   button stays in the row, never over the code: a chat bubble is as wide as its longest line, so a button floating
+   over the body covered that line's end. The row keeps the button's height (28) and, on the right, its width, so even
+   a one-word block leaves the language readable. */
 .gg-md [data-streamdown='code-block-header'] {
   height: auto;
   min-height: 32px;
@@ -241,6 +242,12 @@
   border: 0;
   background: transparent;
   backdrop-filter: none;
+}
+/* The button shows while the pointer is on the block or focus is inside it; a touch screen has no hover, so it keeps
+   the button showing. Same rule as the transcript's code blocks (session-chat-ui copy-button.css.ts). */
+@media (hover: hover) {
+  .gg-md [data-streamdown='code-block-actions'] { opacity: 0; transition: opacity 150ms ease; }
+  .gg-md [data-streamdown='code-block']:is(:hover, :focus-within) [data-streamdown='code-block-actions'] { opacity: 1; }
 }
 .gg-md [data-streamdown='code-block-body'] {
   padding: var(--md-code-pad);

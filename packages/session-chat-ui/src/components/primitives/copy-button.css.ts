@@ -56,6 +56,8 @@ export const copyButtonOverlay = style([
     selectors: {
       [`${codeGroup}:hover &`]: { opacity: 1 },
     },
+    // A touch screen has no hover: the code block's copy button keeps showing there (same rule as markdown.css).
+    '@media': { '(hover: none)': { opacity: 1 } },
   },
 ]);
 
