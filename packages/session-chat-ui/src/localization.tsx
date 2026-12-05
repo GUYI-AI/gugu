@@ -119,7 +119,7 @@ const fallbackMessages = {
   'transcript.backgroundCommand': 'Background command',
   'transcript.backgroundSource': 'Background',
   'transcript.processStepBackground': 'Moved to background ↓',
-  'transcript.processStepStopped': 'Stopped',
+  'transcript.subagentLost': 'Lost contact',
   'transcript.backgroundTasks.label': 'Background tasks ({parts})',
   'transcript.backgroundTasks.commandsOne': '{count} command',
   'transcript.backgroundTasks.commands': '{count} commands',
