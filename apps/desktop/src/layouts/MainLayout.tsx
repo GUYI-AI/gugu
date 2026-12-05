@@ -121,6 +121,7 @@ import { pageModalOpen } from '../session/renderer/app/page-modal'
 import { useEmbeddedSessionPage } from './mainLayout/useEmbeddedSessionPage'
 import { useCommandProvider } from '@renderer/lib/commands/use-command-provider'
 import { useOpenSettingsSection } from './mainLayout/useOpenSettingsSection'
+import { isOthersAgent } from '@/lib/agents/agentOwnership'
 
 const openChatLog = rendererLogger('chat/open-dm')
 
@@ -448,7 +449,7 @@ function useSwitchToChat({
     // @@@no-unowned-agent-dm (#509) - a user may not open a private DM with an agent
     // you do not own. #1735: 原先仅 console.warn = 用户视角的静默 no-op（发现页点别人的公开
     // agent「什么都不发生」）——规则不变，反馈从静默升级为可见 toast（fail-loud）。
-    if (target.type === 'agent' && target.owner_user_id != null && target.owner_user_id !== user.id) {
+    if (isOthersAgent(target, user.id)) {
       console.warn('[chat] DM with an agent you do not own is not allowed; use the shared group', target.id)
       toast(t('shell.toast.unownedAgentDm'), 'error')
       return

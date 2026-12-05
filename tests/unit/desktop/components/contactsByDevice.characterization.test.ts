@@ -12,7 +12,7 @@ function device(deviceId: string, machineId: string, label: string, current = fa
 }
 
 function agent(id: string, deviceId: string, owner = 'owner'): ContactUser {
-  return { id, display_name: id, avatar: null, bio: null, device_id: deviceId, owner_user_id: owner }
+  return { id, type: 'agent', display_name: id, avatar: null, bio: null, device_id: deviceId, owner_user_id: owner }
 }
 
 function group(id: string, members: string[]): ContactGroupChat {

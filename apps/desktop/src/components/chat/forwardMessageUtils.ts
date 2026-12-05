@@ -4,6 +4,7 @@ import { compareChatsByActivityDesc, comparePinnedFirst, isChatListed, isRoomCha
 import type { ChatPickRow } from './ChatPickSheet'
 import { groupTopicsBySource, isTopLevelChatRow, isTopicRow, splitSunkTopics } from '../chatListTopicNesting'
 import { parseWidgetMessage } from '@gugu/core/shared/ui/widgetModels'
+import { isOwnedAgent } from '@/lib/agents/agentOwnership'
 
 /** Compact, non-text-content preview label for the forwarded message. */
 export function forwardPreview(
@@ -89,7 +90,7 @@ export function sendablePeople(contacts: readonly ContactUser[], shown: readonly
   // The source's peer is no one to forward to: their private chat is where the words come from.
   const inList = new Set([...shown, ...(q.source ? [q.source] : [])].flatMap((chat) => chat.kind === 'dm' && chat.peer_user_id ? [chat.peer_user_id] : []))
   return contacts.filter((contact) => contact.id !== q.ownerId && !contact.removed_at && !inList.has(contact.id)
-    && (contact.type !== 'agent' || (!!q.ownerId && contact.owner_user_id === q.ownerId))
+    && (contact.type !== 'agent' || isOwnedAgent(contact, q.ownerId))
     && (!needle || `${contact.alias ?? ''} ${contact.display_name}`.toLocaleLowerCase().includes(needle)))
 }
 

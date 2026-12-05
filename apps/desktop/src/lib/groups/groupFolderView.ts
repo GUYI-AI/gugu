@@ -3,6 +3,7 @@ import type { Device, GroupAgentItem } from '@gugu/core/shared/types/chat'
 import type { ContactUser } from '@gugu/core/shared/types/contacts'
 import { basenameFromAnyPath } from '@shared/path-name'
 import type { GroupMount } from './groupMounts'
+import { isOwnedAgent } from '@/lib/agents/agentOwnership'
 
 export function groupFolderMachines(devices: readonly Device[], localId: string | null) {
   const machines = deviceMachines(devices)
@@ -60,7 +61,7 @@ export function countGroupFolderAgents(contacts: readonly ContactUser[], members
   const memberIds = new Set(members.map(member => member.id))
   const counts = new Map<string, Map<string, number>>()
   for (const agent of contacts) {
-    if (!ownerId || agent.owner_user_id !== ownerId || agent.type !== 'agent' || !memberIds.has(agent.id) || !agent.device_id || !agent.project_path) continue
+    if (!isOwnedAgent(agent, ownerId) || !memberIds.has(agent.id) || !agent.device_id || !agent.project_path) continue
     const key = machines.keyOf(agent.device_id)
     let byPath = counts.get(key)
     if (!byPath) counts.set(key, byPath = new Map())

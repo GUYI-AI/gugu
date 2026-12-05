@@ -39,6 +39,7 @@ import {
   ct, detailBlockClass, detailBodyClass, detailCaptionClass, detailNoticeClass, detailPlaceholderClass, detailTitleClass, detailTitleTypeClass,
   formatDateTime, getAgentProjectPath, rowKeyActivate
 } from './contactsPanelStyles'
+import { isOwnedAgent } from '@/lib/agents/agentOwnership'
 
 /** 移动壳详情页的返回键:列头 leading 槽,44 触控命中框(#4292);安卓返回键走同一个 onBack。 */
 export function PaneBackButton({ label, onBack }: { label: string; onBack: () => void }) {
@@ -185,7 +186,7 @@ function AgentDetail({
   const { status, presence, opening, openRuntime: handleOpenRuntime } = useAgentDisplayStatus(contact.id)
   const { tone: statusTone, label: statusLabel } = useShownAgentContactStatus(contact.id, status, presence.presentation) // #7199
   const desiredStatus = contact.desired_status === 'offline' ? 'offline' : 'online'
-  const isOwned = Boolean(user?.id && contact.owner_user_id === user.id)
+  const isOwned = isOwnedAgent(contact, user?.id)
   const sourceText = isOwned ? ct('profile.ownedSource') : contact.owner_user_id ? ct('profile.otherOwnerSource') : ct('common.unknown')
   const [desiredStatusSaving, setDesiredStatusSaving] = useState(false)
   const [desiredStatusFailed, setDesiredStatusFailed] = useState(false)

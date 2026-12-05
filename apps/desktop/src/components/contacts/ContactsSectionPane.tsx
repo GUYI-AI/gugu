@@ -13,6 +13,7 @@ import { sessionSkinClassName } from '../sessionpage/sessionSkin'
 import { ContactsAgentSectionState, ContactsGroupSectionState, ContactsPersonSectionState } from './ContactsSectionState'
 import { ContactsCreateAgentButton } from './ContactsCreateAgentButton'
 import { ContactsPageFrame } from './ContactsPageFrame'
+import { isOwnedAgent } from '@/lib/agents/agentOwnership'
 
 // 右边整块是这一组的总览,全部排在同一套列轨上(ContactsGrid):agent 按派生关系成家族、一个家族一格(AgentFamilies),
 // 人和群一行一格。点一行,详情在 ContactsPageFrame 右边那一列抽屉里打开,总览不换页。
@@ -54,7 +55,7 @@ export function ContactsSectionPane({ section, rows, detail, onCloseDetail, onCr
             <div data-agent-families-drop {...agentFamiliesUnnest}>
               {section.agents.length > 0 ? <SectionLabel className="!mt-4">{t('sectionPane.agents')} · {section.agents.length}</SectionLabel> : null}
               <AgentFamilies forest={forest} selectedId={rows.selectedContactId} onSelect={onSelectAgent} menuFor={agentMenu}
-                pick={rows.selectionMode ? { ids: rows.selectedContactIds, can: (c) => c.owner_user_id === rows.currentUserId } : undefined} />
+                pick={rows.selectionMode ? { ids: rows.selectedContactIds, can: (c) => isOwnedAgent(c, rows.currentUserId) } : undefined} />
               {/* 落点高亮那一层另画一份:会话页那份(workspace)在这一页时藏着(content-visibility hidden),画了也看不见。
                   它是会话页的组件,穿会话页的皮(同 SessionModalHost):拒收的红色来自会话页的 token,皮外不生效。 */}
               <div className={sessionSkinClassName(theme)}><DropHighlightLayer /></div>

@@ -1,4 +1,5 @@
 import type { ContactGroupChat, ContactUser } from '@gugu/core/shared/types/contacts'
+import { isOthersAgent } from '@/lib/agents/agentOwnership'
 
 export type AgentRequestState = 'available' | 'requesting' | 'requested' | 'joined'
 
@@ -19,7 +20,7 @@ export function requestStateForAgent({
   sentRequestIds: Set<string>
   requestingAgentId: string | null
 }): AgentRequestState | null {
-  if (!currentUserId || !agent.owner_user_id || agent.owner_user_id === currentUserId) return null
+  if (!currentUserId || !isOthersAgent(agent, currentUserId)) return null
   if (commonGroup) return 'joined'
   if (requestingAgentId === agent.id) return 'requesting'
   if (sentRequestIds.has(agent.id)) return 'requested'

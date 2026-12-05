@@ -25,6 +25,7 @@ import { useAgentHeaderStatus } from '../../hooks/useAgentHeaderStatusText'
 import { displayStatusOf } from '@gugu/core/shared/ui/agentConversationStatusModels'
 import { useContactsStore } from '../../store/contactsContext'
 import { AgentContactStatusMark } from '../AgentContactStatusMark'
+import { isOwnedAgent } from '@/lib/agents/agentOwnership'
 
 interface AgentSettingsModalProps {
   agent: ContactUser
@@ -42,7 +43,7 @@ export function AgentSettingsModal({ agent: openedAgent, onClose, initialTab = '
   const { contacts } = useContactsStore()
   const agent = contacts.find((contact) => contact.id === openedAgent.id) ?? openedAgent
   const { user } = useAuth()
-  const ownsAgent = !!user && agent.owner_user_id === user.id
+  const ownsAgent = isOwnedAgent(agent, user?.id)
   const { presence } = useAgentDisplayStatus(agent.id)
   const headerStatus = useAgentHeaderStatus(agent.id)
   // 标识与那一句状态读同一格,画法同头像角(AgentContactStatusMark):在线不画。
