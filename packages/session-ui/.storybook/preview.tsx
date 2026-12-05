@@ -47,6 +47,8 @@ const STORY_MESSAGES: Record<string, string> = {
   'composer.editQueuedPrompt': 'Edit queued prompt {index}',
   'composer.effort': 'Thinking',
   'composer.manageModels': 'Configure custom models',
+  'composer.noMatchingModels': 'No matching models',
+  'composer.searchModels': 'Search models',
   'composer.modelDetailContext': 'Context',
   'composer.modelDetailSpeed': 'Speed',
   'composer.modelDetailIntelligence': 'Intelligence',
