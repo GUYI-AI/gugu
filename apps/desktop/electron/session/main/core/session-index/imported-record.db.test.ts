@@ -6,6 +6,7 @@ import { afterEach, expect, it } from 'vitest';
 import { createSessionRecordSource, createSessionTimeline } from '@gugu/session-core/session-record';
 import { matchSessionTurns } from '../search/session-turn-matches';
 import { locateSessionRecord } from '../session-timeline/locate';
+import { createTurnStore } from '../session-timeline/turn-store';
 import { createSessionIndexStore, openSessionIndex, sessionIndexPath } from './store';
 
 // Background indexing reads only the managed config root (#3658). An imported Claude session's record stays in the
@@ -37,8 +38,6 @@ it('indexes an imported session nobody opened yet from its own record file, and 
   const location = locateSessionRecord({ provider: 'claude', providerSessionId: SESSION, recordPath,
     managedConfigRoot: managed, managedOnly: true, env: {}, homeDir: join(root, 'home') });
   if (!location.supported) throw new Error(location.reason);
-  const timeline = await createSessionTimeline(createSessionRecordSource(location.locator, { readMode: 'snapshot' }), { sessionId: SESSION });
-  cleanups.push(() => timeline.dispose());
 
   const fixture = await openFixture('empty');
   cleanups.push(() => fixture.close());
@@ -48,7 +47,12 @@ it('indexes an imported session nobody opened yet from its own record file, and 
   cleanups.push(() => rm(sessionIndexPath(fixture.sqlite.name), { force: true }));
   cleanups.push(() => index.close());
   fixture.sqlite.prepare('ATTACH DATABASE ? AS history_search').run(index.name);
-  createSessionIndexStore(index).replace(SESSION, timeline.getSnapshot({ limit: Number.MAX_SAFE_INTEGER }).turns, 'stamp');
+  const turns = await mkdtemp(join(root, 'turns-'));
+  const timeline = await createSessionTimeline(createSessionRecordSource(location.locator, { readMode: 'snapshot' }),
+    { sessionId: SESSION, turnStore: createTurnStore(turns) });
+  cleanups.push(() => timeline.dispose());
+  const store = createSessionIndexStore(index);
+  store.finish(SESSION, await store.replace(SESSION, timeline.pages()), 'stamp');
   expect(matchSessionTurns(fixture.sqlite, 'imported harbor', undefined, undefined, 'history_search')).toMatchObject([{ sessionId: SESSION }]);
 });
 
