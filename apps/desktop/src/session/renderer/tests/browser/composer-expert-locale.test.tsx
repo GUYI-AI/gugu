@@ -22,7 +22,7 @@ const mine: Expert = {
 }
 const fe: Expert = {
   ...ui, id: 'fe', slug: 'fe', name: '前端工程师', profession: '界面开发', category: 'engineering',
-  localized: { 'en-US': { ...ui.localized['en-US']!, name: 'Frontend Engineer', profession: 'UI development' } },
+  localized: { 'en-US': { ...ui.localized['en-US']!, name: 'Frontend Engineer', profession: 'UI development', tags: ['React', 'Motion', 'Accessibility'] } },
 }
 // A team whose English name and members run longer than the Chinese: its card must not cut them.
 const site: Expert = {
