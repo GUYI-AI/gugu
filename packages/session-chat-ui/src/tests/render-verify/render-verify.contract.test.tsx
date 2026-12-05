@@ -12,7 +12,8 @@ import { handScenarios } from './scenarios';
 const folded = import.meta.glob<{ name: string; steps: { lines: number; turns: TranscriptTurn[] }[]; error: string | null }>(
   './.folded/*.json', { eager: true, import: 'default' });
 
-const only = (import.meta.env.VITE_RENDER_VERIFY_ONLY as string | undefined)?.split(',').filter(Boolean);
+const onlyRaw = (import.meta.env.VITE_RENDER_VERIFY_ONLY as string | undefined)?.split(',').filter(Boolean) ?? [];
+const only = onlyRaw.length > 0 ? onlyRaw : null;
 const scenarios: Scenario[] = [
   ...handScenarios,
   ...Object.values(folded).filter((f) => f.steps.length > 0).map(recordScenario),
