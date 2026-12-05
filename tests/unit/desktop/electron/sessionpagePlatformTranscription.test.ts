@@ -66,7 +66,7 @@ describe('platform audio transcription', () => {
   test('does not report a provider error body or emit a malformed transcript', async () => {
     relay.mockReturnValue('https://staging.example.test')
     fetch.mockResolvedValueOnce(new Response('private provider detail', { status: 403 }))
-    await expect(tool().run(audio, false, signal())).rejects.toThrow(/^Transcription failed \(HTTP 403\)$/)
+    await expect(tool().run(audio, false, signal())).rejects.toThrow(/^The transcription service refused the request \(HTTP 403\)\. This was not charged\. Try again in a moment; if it keeps failing, the recording may be unsupported or too long\.$/)
     fetch.mockResolvedValueOnce(Response.json({ text: 'Hello.', segments: [] }))
     await expect(tool().run(audio, true, signal())).rejects.toThrow('invalid transcript')
   })
