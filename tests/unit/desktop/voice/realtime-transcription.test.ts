@@ -18,7 +18,7 @@ function fixture(language: TranscriptionLanguage = {}) {
   const saved = new Map<string, Uint8Array>()
   const append = vi.fn(), partial = vi.fn(), failure = vi.fn(), changed = vi.fn()
   const client = new RealtimeTranscription({
-    connect: async () => { const socket = new Socket(); sockets.push(socket); return { socket, release: vi.fn() } },
+    connect: async () => { const socket = new Socket(); sockets.push(socket); return { socket, model: 'test-transcribe', release: vi.fn() } },
     language,
     journal: { save: async (id, audio) => { saved.set(id, audio) }, remove: async id => { saved.delete(id) }, clear: async () => { saved.clear() } },
     append, partial, failure, changed,
@@ -48,12 +48,12 @@ describe('Voice input language', () => {
       return ((s.sent[0].session as { audio: { input: { transcription: Record<string, unknown> } } }).audio.input.transcription)
     }
     const expected: Record<VoiceInputLanguage, Record<string, unknown>> = {
-      follow: { model: 'gpt-4o-transcribe' },
-      auto: { model: 'gpt-4o-transcribe' },
-      'zh-CN': { model: 'gpt-4o-transcribe', language: 'zh' },
-      'zh-TW': { model: 'gpt-4o-transcribe', language: 'zh' },
-      en: { model: 'gpt-4o-transcribe', language: 'en' },
-      ja: { model: 'gpt-4o-transcribe', language: 'ja' },
+      follow: { model: 'test-transcribe' },
+      auto: { model: 'test-transcribe' },
+      'zh-CN': { model: 'test-transcribe', language: 'zh' },
+      'zh-TW': { model: 'test-transcribe', language: 'zh' },
+      en: { model: 'test-transcribe', language: 'en' },
+      ja: { model: 'test-transcribe', language: 'ja' },
     }
     for (const choice of VOICE_INPUT_LANGUAGES) expect(await sent(choice), choice).toEqual(expected[choice])
   })
@@ -191,12 +191,12 @@ describe('Realtime dictation', () => {
     f.client.dispose()
   })
   it('does not issue concurrent tickets when online notifications arrive during connection', async () => {
-    let resolve: ((connection: { socket: Socket; release(): void }) => void) | undefined
-    const connect = vi.fn(() => new Promise<{ socket: Socket; release(): void }>(done => { resolve = done }))
+    let resolve: ((connection: { socket: Socket; model: string; release(): void }) => void) | undefined
+    const connect = vi.fn(() => new Promise<{ socket: Socket; model: string; release(): void }>(done => { resolve = done }))
     const client = new RealtimeTranscription({ connect, language: {}, journal: { save: async () => {}, remove: async () => {}, clear: async () => {} }, append: vi.fn(), partial: vi.fn(), changed: vi.fn(), failure: vi.fn() })
     const pending = client.start(); client.reconnectNow(); client.reconnectNow()
     expect(connect).toHaveBeenCalledOnce()
-    resolve!({ socket: new Socket(), release: vi.fn() }); await pending
+    resolve!({ socket: new Socket(), model: 'test-transcribe', release: vi.fn() }); await pending
     client.dispose()
   })
   it('stops capture after two offline minutes, keeps the draft and local pending turn', async () => {

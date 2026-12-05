@@ -21,7 +21,7 @@ const IDLE: VoiceState = { recording: false, pending: false, offline: false }
 /** Levels kept for the recording row's wave: a bar is 2px wide and 2px apart, so 600 fill a 2400px row. */
 const LEVELS = 600
 
-export function useVoiceInput(editor: RefObject<PromptEditorRef | null>, createAccess: () => VoiceAccess = createGatewayVoiceAccess, enabled = true) {
+export function useVoiceInput(editor: RefObject<PromptEditorRef | null>, createAccess: (choice: string) => VoiceAccess = createGatewayVoiceAccess, enabled = true) {
   const [state, setState] = useState(IDLE)
   const [busy, setBusy] = useState(false)
   const [denied, setDenied] = useState(false)
@@ -57,7 +57,7 @@ export function useVoiceInput(editor: RefObject<PromptEditorRef | null>, createA
     if (!enabled || current.current) return
     const draft = editor.current?.beginDictation()
     if (!draft) return
-    const run: Run = { abort: new AbortController(), draft, access: createAccess(), userId: getRendererSession()?.user.id, failed: false }
+    const run: Run = { abort: new AbortController(), draft, access: createAccess(readDevicePreferences().voiceInputModel), userId: getRendererSession()?.user.id, failed: false }
     current.current = run; setBusy(true)
     const runFailed = (kind: VoiceFailure, reason?: string) => { if (current.current === run) failed(kind, reason) }
     try {

@@ -19,6 +19,8 @@ export type DevicePreferences = {
   theme: ThemePreference
   locale: LocalePreference
   voiceInputLanguage: VoiceInputLanguage
+  /** Speech-to-text model id from the service's list; '' = the one the service recommends. */
+  voiceInputModel: string
   sidebarTint: boolean
   trayBadge: boolean
   /** Chat messages raise a notification (direct messages, a group message that names you). */
@@ -40,6 +42,7 @@ export const DEVICE_PREFERENCES_FACTORY: DevicePreferences = {
   theme: 'light',
   locale: 'system',
   voiceInputLanguage: 'follow',
+  voiceInputModel: '',
   sidebarTint: false,
   trayBadge: true,
   chatMessages: true,
@@ -85,6 +88,11 @@ export const STORED_PREFERENCES = {
     key: 'gugu.voice-input-language',
     read: (raw) => ((VOICE_INPUT_LANGUAGES as readonly string[]).includes(raw) ? { voiceInputLanguage: raw as VoiceInputLanguage } : undefined),
     write: (p) => p.voiceInputLanguage,
+  },
+  voiceInputModel: {
+    key: 'gugu.voice-input-model',
+    read: (raw) => ({ voiceInputModel: raw }),
+    write: (p) => p.voiceInputModel,
   },
   sidebarTint: {
     key: 'gugu.sidebar-tint',

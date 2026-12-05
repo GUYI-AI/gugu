@@ -5,7 +5,7 @@ import { createGatewayVoiceAccess, type VoiceAccess } from '@/lib/voice/voice-ac
 
 /** All three hosts retain their existing drafts, send handlers and model controls. */
 export function VoiceChatComposer({ createVoiceAccess = createGatewayVoiceAccess, voiceEnabled = true, ...props }: ComponentProps<typeof ChatComposer> & {
-  createVoiceAccess?: () => VoiceAccess
+  createVoiceAccess?: (choice: string) => VoiceAccess
   voiceEnabled?: boolean
 }) {
   const latest = useRef(props)

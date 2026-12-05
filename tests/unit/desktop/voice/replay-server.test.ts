@@ -15,7 +15,7 @@ it('replays the browser handshake and OpenAI wire events over a real local WebSo
     socket.on('message', data => {
       const event = JSON.parse(data.toString())
       if (event.type === 'session.update') {
-        expect(event.session.audio.input).toEqual({ format: { type: 'audio/pcm', rate: 24000 }, transcription: { model: 'gpt-4o-transcribe' }, turn_detection: null })
+        expect(event.session.audio.input).toEqual({ format: { type: 'audio/pcm', rate: 24000 }, transcription: { model: 'test-transcribe' }, turn_detection: null })
         socket.send(JSON.stringify({ type: 'session.updated' }))
       } else if (event.type === 'input_audio_buffer.append') frames.push(Buffer.from(event.audio, 'base64'))
       else if (event.type === 'input_audio_buffer.commit') {
@@ -27,7 +27,7 @@ it('replays the browser handshake and OpenAI wire events over a real local WebSo
   })
   const address = server.address() as { port: number }
   const finals: string[] = [], partials: string[] = []
-  const client = new RealtimeTranscription({ connect: async () => ({ socket: new WebSocket(`ws://127.0.0.1:${address.port}/v1/realtime?model=gpt-4o-transcribe`, ['realtime', 'openai-insecure-api-key.fixture-only']), release() {} }),
+  const client = new RealtimeTranscription({ connect: async () => ({ socket: new WebSocket(`ws://127.0.0.1:${address.port}/v1/realtime?model=test-transcribe`, ['realtime', 'openai-insecure-api-key.fixture-only']), model: 'test-transcribe', release() {} }),
     language: {},
     journal: { save: async () => {}, remove: async () => {}, clear: async () => {} },
     append: text => finals.push(text), partial: text => partials.push(text), changed() {}, failure: kind => { throw new Error(kind) } })
@@ -35,6 +35,6 @@ it('replays the browser handshake and OpenAI wire events over a real local WebSo
     await client.start(); client.audio(new Uint8Array(14400).fill(7)); await client.finish()
     expect(finals).toEqual(['语音输入。']); expect(partials).toContain('语音')
     expect(Buffer.concat(frames)).toEqual(Buffer.alloc(14400, 7))
-    expect(requestPaths).toEqual(['/v1/realtime?model=gpt-4o-transcribe'])
+    expect(requestPaths).toEqual(['/v1/realtime?model=test-transcribe'])
   } finally { client.dispose() }
 })

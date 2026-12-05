@@ -65,7 +65,7 @@ vi.mock('@/lib/voice/microphone', () => ({ captureMicrophone: fixture.capture })
 vi.mock('@/lib/voice/voice-access', async original => ({
   ...(await original<typeof import('@/lib/voice/voice-access')>()),
   createGatewayVoiceAccess: () => ({
-    connect: async () => ({ socket: new CreationVoiceSocket(), release: vi.fn() }),
+    connect: async () => ({ socket: new CreationVoiceSocket(), model: 'test-transcribe', release: vi.fn() }),
     dispose: vi.fn(),
   }),
 }))
