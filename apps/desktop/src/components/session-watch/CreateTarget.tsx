@@ -105,7 +105,6 @@ export function CreateTarget({ machines, machine, onMachine, machineLabel: label
       footer={view === 'skills' && skillCount !== null && skillCount > 0 ? <CreateSkillSearch search={search} onSearch={setSearch} /> : undefined}>
       {view === 'device' && <>
         {existingSession ? <Summary dimension="machine" title={t('device')} value={machineName} readOnly onClick={() => {}} /> : <>
-        <div className="gg-phone-composer-section-label">{t('device')}</div>
         {machines.map((row) => <Choice key={row.device.device_id} id={row.device.device_id} dimension="machine" name={label(row.device)}
           icon={<DeviceIcon device={row.device} />} description={row.path}
           selected={machine?.device.device_id === row.device.device_id} disabled={!row.available || busy} onClick={() => onMachine(row.device.device_id)} />)}

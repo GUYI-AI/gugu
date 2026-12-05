@@ -149,6 +149,9 @@ it('a long machine name is cut short inside the row and the menu says where it r
     expect(row.scrollWidth).toBeLessThanOrEqual(row.clientWidth)
     await page.getByTestId('agent-watch-create-model-device').click()
     await expect.element(page.getByRole('heading', { name: 'Where to run it', exact: true })).toBeVisible()
+    // Design review 12-05: the machines follow the title directly, no 「Run on」 line above them.
+    const sheet = document.querySelector<HTMLElement>('[data-testid="agent-watch-create-controls-sheet"]')!
+    expect(sheet.textContent).not.toContain('Run on')
   } finally { machines[0]!.device.label = 'Mac' }
 })
 

@@ -4,9 +4,13 @@ import { Button } from '@/components/ui/Button';
 import { cn } from '@/lib/cn';
 import { composerDrafts } from './composer-drafts';
 
-/** The starters of a new Agent's empty state: with a folder to start in, ones about that folder. */
-export const FOLDER_STARTERS = ['groupAgent.explainFolder', 'groupAgent.fixTest', 'groupAgent.summarizeFile'] as const;
-export const GENERAL_STARTERS = ['groupAgent.research', 'groupAgent.releaseNotes', 'groupAgent.brainstormNames'] as const;
+const FOLDER_STARTERS = ['groupAgent.explainFolder', 'groupAgent.fixTest', 'groupAgent.summarizeFile'] as const;
+const GENERAL_STARTERS = ['groupAgent.research', 'groupAgent.releaseNotes', 'groupAgent.brainstormNames'] as const;
+
+/** The starters of a new Agent's empty state, on the desktop and the phone alike: with a folder chosen, ones about it. */
+export function starterKeys(folderChosen: boolean) {
+  return folderChosen ? FOLDER_STARTERS : GENERAL_STARTERS;
+}
 
 /**
  * The empty state above a create composer: one ink illustration, a page title, one line of hint, and starters that

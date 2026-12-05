@@ -169,6 +169,9 @@ it.each(['light', 'dark'] as const)('%s: the full page carries the desktop empty
   const hero = surface.querySelector<HTMLElement>('[data-testid="agent-watch-create-hero"]')!
   expect(hero.querySelector('[data-illustration="new-task"]')).not.toBeNull()
   expect(hero.textContent).toContain('说说你想做的事，电脑和文件夹在下面选。')
+  // A folder is chosen (the fixture computer has one): the desktop page's folder starters, by the same rule.
+  expect([...hero.querySelectorAll('[data-testid="agent-watch-create-starter"]')].map(one => one.textContent)).toEqual(['讲讲这个文件夹', '修一个挂掉的测试', '总结一个文件'])
+  expect(hero.querySelector('h1')).toBeNull()
   const machine = surface.querySelector<HTMLElement>('[data-testid="agent-watch-create-model-device"]')!
   expect(machine.textContent).toBe('Test device')
   await page.elementLocator(machine).click()

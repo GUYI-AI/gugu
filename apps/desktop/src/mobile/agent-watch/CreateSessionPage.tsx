@@ -55,7 +55,7 @@ import { creationThinking } from '../../components/session-watch/creation-thinki
 import { creationFailureDiagnostic } from './create-failure-diagnostic'
 import { PhoneComposerSheet } from '../composer/PhoneComposerControls'
 import { useNewTaskPlace } from '../chat/usePhoneGroupTaskFolder'
-import { ComposerEmptyHero, FOLDER_STARTERS, GENERAL_STARTERS } from '@renderer/features/sessions/composer-empty-hero'
+import { ComposerEmptyHero, starterKeys } from '@renderer/features/sessions/composer-empty-hero'
 import '../../components/session-watch/session-flow-catalog'
 import '../../components/session-watch/agent-watch.css'
 import {
@@ -499,14 +499,14 @@ function CreateOnMachine({
   // The empty thread is the desktop New agent page's empty state (owner 12-05): its ink drawing, its hint and its
   // starters, which put their sentence into the composer below (never send it). No composer (no folder yet), no starters.
   const composer = runtime.thread.composer
-  const starterKeys = noticeComposer ? NO_STARTERS : cwd ? FOLDER_STARTERS : GENERAL_STARTERS
+  const starters = noticeComposer ? NO_STARTERS : starterKeys(!!cwd)
   const Welcome = useMemo(() => function CreateWelcome() {
     return <div className="aui-thread-welcome-root gg-aw-create-intro">
       <ComposerEmptyHero hint={translateSessionMessage('session.newTaskHint')} draftKey={draftKey ?? ''} testId="agent-watch-create-hero"
         starterTestId="agent-watch-create-starter" onStarter={(prompt) => composer.setText(prompt)}
-        starters={draftKey ? starterKeys.map((key) => ({ label: translateSessionMessage(key), prompt: translateSessionMessage(key) })) : []} />
+        starters={draftKey ? starters.map((key) => ({ label: translateSessionMessage(key), prompt: translateSessionMessage(key) })) : []} />
     </div>
-  }, [composer, draftKey, starterKeys])
+  }, [composer, draftKey, starters])
 
   const errorNotice = createError ? (
     <div

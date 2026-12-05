@@ -12,7 +12,7 @@ import { useSessionMessages } from '@renderer/localization/use-session-messages'
 import { log } from '@renderer/utils/logger';
 import { toast } from '@renderer/lib/hooks/use-toast';
 import { NewSessionComposer } from './new-session-composer';
-import { ComposerEmptyHero, FOLDER_STARTERS, GENERAL_STARTERS } from './composer-empty-hero';
+import { ComposerEmptyHero, starterKeys } from './composer-empty-hero';
 import { ComposerTray } from './composer-tray';
 import { sessionComposerDockBandClassName, sessionComposerDockedWidthClassName } from './session-composer-styles';
 import { ComposerDevicePicker, ComposerFolderPicker, composerDeviceIds, useComposerFolderBrowse, type ComposerFolder, type ComposerFolderPlace } from './composer-device-folder-pickers';
@@ -282,7 +282,7 @@ export const AgentCreationBlock = observer(function AgentCreationBlock({
           hint={hint}
           starters={team.expert
             ? team.expert.quickPrompts.map((prompt) => ({ label: prompt, prompt }))
-            : (place.choice ? FOLDER_STARTERS : GENERAL_STARTERS).map((key) => ({ label: translate(key), prompt: translate(key) }))}
+            : starterKeys(Boolean(place.choice)).map((key) => ({ label: translate(key), prompt: translate(key) }))}
           draftKey={draftKey}
           onStarter={() => { if (dock.current) focusSessionComposer(dock.current); }}
         />
