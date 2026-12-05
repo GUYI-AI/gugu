@@ -534,7 +534,7 @@ export default {
     "attachmentsMenu": "Attachments",
     "cancelQuote": "Cancel reply",
     "disabled": "You cannot send messages in this chat",
-    "exitWhisper": "Exit whisper mode",
+    "exitWhisper": "Send publicly",
     "replyUnavailable": "The original message is unavailable. Cancel the reply to send a new message.",
     "file": "File",
     "photos": "Photos",
@@ -569,8 +569,9 @@ export default {
       "timeout": "The send timed out. Try sending again later.",
       "unavailable": "The send did not finish. Try sending again later."
     },
-    "whisperBanner": "Whisper to {{name}}, visible only to you both.",
-    "whisperPlaceholder": "Whisper to {{name}}…"
+    "whisperOnlyYouTwo": "Only you two can see it",
+    "whisperPlaceholder": "Whisper to {{name}}…",
+    "whisperTo": "Whisper to {{name}}"
   },
   "emoji": {
     "moreReactions": "More reactions",

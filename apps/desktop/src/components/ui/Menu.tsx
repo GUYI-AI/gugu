@@ -228,7 +228,7 @@ export function MenuSearch({ value, onChange, placeholder, noResults, empty, cla
 }) {
   return (<>
     <div className={cn('gg-menu-search', menu.menuSearch, className)}>
-      <Search size={14} aria-hidden className="shrink-0" />
+      <Search size={14} aria-hidden />
       <input
         value={value}
         onChange={event => onChange(event.target.value)}

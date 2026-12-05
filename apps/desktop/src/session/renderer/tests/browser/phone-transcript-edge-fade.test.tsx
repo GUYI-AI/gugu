@@ -13,7 +13,8 @@ import '@/mobile/phone-look.css';
 // owner 11-09 (phone Beta, dark): a bright band under the title bar and above the composer. The composer's edge
 // fades are drawn in --chat-bg; on the phone the transcript has no surface of its own and sits on the shell's page
 // color, so a --chat-bg that differs from it paints a lighter strip instead of a fade. The top edge is a mask on the
-// scroller (tokens.css .gg-scroll-top-fade): it has no color, so it cannot paint a band.
+// scroller (tokens.css .gg-scroll-top-fade): it has no color, so it cannot paint a band. On phones the stream now ends at
+// the solid head's hairline and does not fade at all (#4704, owner 12-05 picked B3; phone-shell.css).
 const cleanups: (() => void)[] = [];
 const oldTheme = document.documentElement.dataset.theme;
 afterEach(() => {
@@ -46,6 +47,6 @@ it.each(['dark', 'light'] as const)('%s: phone transcript edge fades follow the 
   expect(getComputedStyle(probe).backgroundColor, 'the chat page color is the phone page color').toBe(page_);
   const scroller = root.querySelector<HTMLElement>('[data-chat-scroll]')!;
   expect(scroller.classList.contains('gg-scroll-top-fade'), 'the top edge is the shared mask fade').toBe(true);
-  expect(getComputedStyle(scroller).maskImage, 'the top fade is a mask, not a painted strip').not.toBe('none');
+  expect(getComputedStyle(scroller).maskImage, 'phones end the stream at the head\'s hairline, without a top fade').toBe('none');
   expect(getComputedStyle(root, '::before').backgroundImage, 'no painted top strip').toBe('none');
 });

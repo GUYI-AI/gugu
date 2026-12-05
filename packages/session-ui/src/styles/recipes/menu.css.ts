@@ -181,6 +181,9 @@ export const menuSearch = style(inRecipes({
   color: 'var(--menu-icon)',
 }));
 
+// The magnifier fills the rows' 20px icon slot (a 14px glyph, centred), so the typed text starts where a row's label does.
+globalStyle(`${menuSearch} > svg:first-child`, inRecipes({ boxSizing: 'content-box', flexShrink: 0, width: 14, height: 14, paddingInline: 3 }));
+
 export const menuSearchInput = style(inRecipes({
   minWidth: 0,
   flex: 1,

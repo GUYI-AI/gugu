@@ -1,4 +1,4 @@
-import type { ComposerModelOption } from '@gugu/session-ui/react/components'
+import { modelMatchesSearch, type ComposerModelOption } from '@gugu/session-ui/react/components'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
@@ -373,9 +373,7 @@ export function ModelChoices({
   const { t } = useTranslation('main')
   const { t: controls } = useTranslation('mobileCreateControls')
   const [search, setSearch] = useState('')
-  const query = search.trim().toLocaleLowerCase()
-  const matches = (id: string, name: string, description?: string) =>
-    !query || [id, name, description ?? ''].some((value) => value.toLocaleLowerCase().includes(query))
+  const query = search.trim()
   const ownModelCopy = (id: string, name: string, description?: string) => ({
     name: phoneModelName(id, name, controls),
     description: phoneModelDescription(id, name, description, controls),
@@ -386,10 +384,10 @@ export function ModelChoices({
       id, ...option, source: composerModelSelection(id).source === 'platform' ? 'gugu' as const : 'harness' as const,
       ...(composerModelSelection(id).source === 'platform' ? {} : ownModelCopy(id, option.name, option.description)),
     }))
-  const filteredRows = offeredRows.filter(({ id, name, description }) => matches(id, name, description))
+  const filteredRows = offeredRows.filter((row) => modelMatchesSearch(search, row))
   const searchField = <div className="gg-aw-model-search"><SearchField value={search}
-    placeholder={controls('searchModels')} onValueChange={setSearch}
-    clearLabel={controls('clearModelSearch')} onClear={() => setSearch('')} /></div>
+    placeholder={translateSessionMessage('composer.searchModels')} onValueChange={setSearch}
+    clearLabel={translateSessionMessage('composer.clearModelSearch')} onClear={() => setSearch('')} /></div>
   // 组空时写什么:harness 那组按探测状态措辞(状态码 ❌ 不给人看),`unavailable` 再附机器原话;
   // 咕咕那组机器报的是原因码,按界面语言说(老版本机器送来的原文认成「暂时用不了」,❌ 原样写)。
   const harnessEmptyText = (m: SessionpageSessionCreateModels): string => {
@@ -443,7 +441,7 @@ export function ModelChoices({
             )
           })
         : null}
-      {query && (sessionOptions || state === 'ready') && !filteredRows.length && <p role="status" className="gg-aw-choice-note">{controls('noMatchingModels')}</p>}
+      {query && (sessionOptions || state === 'ready') && !filteredRows.length && <p role="status" className="gg-aw-choice-note">{translateSessionMessage('composer.noMatchingModels')}</p>}
       {!sessionOptions && models && !query ? (
         <ModelMenuFooter
           lockedModels={models.models.filter((m) => m.source === 'gugu' && m.requires_membership).map((m) => m.name)}

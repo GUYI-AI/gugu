@@ -1,6 +1,6 @@
 /** Composer model list and its anchored model details. */
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Check, ChevronDown, ChevronRight, Pencil, Sparkles } from '../../../icons';
+import { Check, ChevronDown, ChevronRight, Pencil, Search, Sparkles } from '../../../icons';
 import { Combobox } from '@session-ui/react/primitives/combobox/combobox';
 // 「思考」那一段是**一条有序标尺**,所以是 Slider 而不是一组单选药丸 ——
 // 见 chat-composer.css.ts 的 modelEffortRow 抬头(owner 2026-09-17 指定)。
@@ -66,6 +66,19 @@ export function composerModelTriggerLabel(label: string, siblings: readonly stri
     if (sharing >= 2) return label;
   }
   return stripped;
+}
+
+/**
+ * The one model-search rule, for the phone and desktop model lists alike. Besides the model itself it matches who
+ * offers it (provider, group, row tag): owner 11-25 removed the provider groups from the menu and left finding one
+ * provider's models to the search ("OpenAI", "智谱", "Gugu").
+ */
+export function modelMatchesSearch(search: string, model: {
+  id: string; name: string; description?: string; providerLabel?: string; groupLabel?: string; tag?: string;
+}): boolean {
+  const query = search.trim().toLocaleLowerCase();
+  return !query || [model.id, model.name, model.description, model.providerLabel, model.groupLabel, model.tag]
+    .some(value => value?.toLocaleLowerCase().includes(query));
 }
 
 // ── Model panel shape ─────────────────────────────────────────────────────────
@@ -356,6 +369,7 @@ function useComposerModelMenuOpen({
   onOpen, panel, disabled, registerOpenCommand, openRequest,
 }: Pick<ComposerModelMenuProps, 'onOpen' | 'panel' | 'disabled' | 'registerOpenCommand' | 'openRequest'>) {
   const [modelPanelOpen, setModelPanelOpen] = useState(false);
+  const [search, setSearch] = useState('');
   const onOpenRef = useRef(onOpen);
   const modelTrigger = useRef<HTMLButtonElement>(null);
   const focusListOnOpen = useRef(false);
@@ -372,7 +386,11 @@ function useComposerModelMenuOpen({
   useEffect(() => {
     if (openRequest) openModelPanel();
   }, [openRequest, openModelPanel]);
-  return { modelPanelOpen, setModelPanelOpen, modelTrigger, openModelPanel, focusListOnOpen };
+  // Each opening starts from the whole list.
+  useEffect(() => {
+    if (!modelPanelOpen) setSearch('');
+  }, [modelPanelOpen]);
+  return { modelPanelOpen, setModelPanelOpen, modelTrigger, openModelPanel, focusListOnOpen, search, setSearch };
 }
 
 /**
@@ -436,6 +454,33 @@ function useComposerModelListFocus(
   }, [modelPanelOpen, panelEl, selectedRowId, modelCount, focusListOnOpen]);
 }
 
+/**
+ * @@@model-search-field — a plain field, ❌ `Combobox.Input`: base-ui sends any focus inside the list back to an
+ * input placed in the popup (`ComboboxPopup` onFocus), while this menu keeps real focus on its rows (arrow keys,
+ * → into the detail card). The field narrows the items handed to the combobox; ArrowDown steps into the rows.
+ */
+function ModelSearchField({ value, onChange, label }: { value: string; onChange: (value: string) => void; label: string }) {
+  return (
+    <div data-slot="composer-model-search-row" className={cx(menu.menuSearch, styles.modelSearchField)}>
+      <Search size={14} aria-hidden />
+      <input className={menu.menuSearchInput} value={value} aria-label={label} placeholder={label} data-testid="composer-model-search"
+        onChange={event => {
+          // The panel opens upward from the trigger: keep its opened height so the field does not slide down as
+          // rows filter out.
+          const panel = event.currentTarget.closest<HTMLElement>('[data-slot="combobox-content"]');
+          if (panel && !panel.style.minHeight) panel.style.minHeight = `${panel.offsetHeight}px`;
+          onChange(event.currentTarget.value);
+        }}
+        onKeyDown={event => {
+          const first = modelOptions(event.currentTarget.closest<HTMLElement>('[data-slot="combobox-content"]'))[0];
+          if (event.key !== 'ArrowDown' || event.nativeEvent.isComposing || !first) return;
+          event.preventDefault();
+          first.focus();
+        }} />
+    </div>
+  );
+}
+
 function renderModelPanelEnd(onManageModels: (() => void) | undefined, closeAfterSelection: () => void, translate: ReturnType<typeof useMessages>['translate'], notice?: string) {
   return onManageModels && (
     <div data-slot="composer-model-footer">
@@ -489,7 +534,7 @@ export function ComposerModelMenu({
   const { translate, locale } = useMessages();
   const effortItems = allEffortItems.filter(({ id }) => id.toLowerCase() !== 'default');
 
-  const { modelPanelOpen, setModelPanelOpen, modelTrigger, openModelPanel, focusListOnOpen } = useComposerModelMenuOpen({ onOpen, panel, disabled, registerOpenCommand, openRequest });
+  const { modelPanelOpen, setModelPanelOpen, modelTrigger, openModelPanel, focusListOnOpen, search, setSearch } = useComposerModelMenuOpen({ onOpen, panel, disabled, registerOpenCommand, openRequest });
   const { detailCard, setPanelEl, panelEl, setRepairTarget, setKeyboardEntry, repairTarget,
     detailHoverProps, keyboardEntry } = useComposerModelRowDetail(modelPanelOpen);
   useHoldHighlightWhileScrolling(panelEl);
@@ -696,7 +741,7 @@ export function ComposerModelMenu({
     // Keep the menu's slot addressable without introducing a toolbar flex item.
     <span data-slot="composer-model" style={{ display: 'contents' }}>
       <Combobox.Root
-        items={visibleModels}
+        items={visibleModels.filter(item => modelMatchesSearch(search, item))}
         value={selectedModelEntry}
         filter={null}
         itemToStringLabel={item => item.name}
@@ -725,9 +770,13 @@ export function ComposerModelMenu({
             </div>
           )}
           {/* owner 12-04：不引导用户登录自己的账号，只配置模型。 */}
-          {panel.modelRow === 'list' && <Combobox.List className={styles.modelPanelList} after={modelPanelEnd}>
-            {renderComposerModelRow}
-          </Combobox.List>}
+          {panel.modelRow === 'list' && <>
+            <ModelSearchField value={search} onChange={setSearch} label={translate('composer.searchModels')} />
+            <Combobox.Empty>{translate('composer.noMatchingModels')}</Combobox.Empty>
+            <Combobox.List className={styles.modelPanelList} after={modelPanelEnd}>
+              {renderComposerModelRow}
+            </Combobox.List>
+          </>}
           {/* Thinking stays outside the scrolling list and uses the harness's effort levels. */}
           <ComposerThinking effortItems={panel.modelRow === 'list' && !phoneActions ? [] : effortItems} selectedEffort={selectedEffort}
             onEffortChange={onEffortChange} defaultEffort={defaultEffort}

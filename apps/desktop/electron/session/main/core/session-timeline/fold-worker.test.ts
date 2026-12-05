@@ -1,0 +1,59 @@
+import { beforeAll, describe, expect, it, vi } from 'vitest';
+import type { FoldRequest } from './fold';
+import type { FoldLane } from './fold-schedule';
+
+// The thread's port and its folds are fakes: each fold waits until the test lets it finish, then its write until the test
+// lets that finish too, so the test sees which folds are running at every point.
+const port = vi.hoisted(() => {
+  const listeners: Array<(message: unknown) => void> = [];
+  return { on: (_event: 'message', listener: (message: unknown) => void) => listeners.push(listener),
+    emit: (_event: 'message', message: unknown) => listeners.forEach((listener) => listener(message)), postMessage: () => {} };
+});
+const folds = vi.hoisted(() => [] as Array<{ session: string; finish(): void; written(): void; writing: boolean }>);
+vi.mock('node:worker_threads', () => ({ parentPort: port }));
+vi.mock('./fold', () => ({
+  foldRecord: (request: FoldRequest) => new Promise((resolve) => {
+    const entry = { session: request.sessionId, writing: false, finish: () => {}, written: () => {} };
+    entry.finish = () => resolve({ archive: null, write: () => new Promise<void>((done) => { entry.writing = true; entry.written = done; }) });
+    folds.push(entry);
+  }),
+}));
+
+beforeAll(async () => { await import('./fold-worker'); });
+
+let id = 0;
+const ask = (session: string, lane: FoldLane) => port.emit('message', { id: ++id, lane,
+  request: { sessionId: session, checkpoint: `/archive/${session}.json`, turns: `/archive/${session}.turns`, locator: { harness: 'claude', providerSessionId: session, roots: [] } } });
+const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+const runningNow = () => folds.filter((fold) => !fold.writing).map((fold) => fold.session);
+
+describe('the fold thread', () => {
+  it('runs two opens beside an index fold, holds a third, and a session\'s next fold until its last is written', async () => {
+    ask('big', 'index');
+    ask('small', 'open');
+    ask('other', 'open');
+    ask('third', 'open');
+    ask('big', 'open');
+    await settle();
+    expect(runningNow()).toEqual(['big', 'small', 'other']);
+
+    folds[1]!.finish();
+    await settle();
+    // `small` is writing: its place in the open lane is still taken until its checkpoint is written.
+    expect(runningNow()).toEqual(['big', 'other']);
+    folds[1]!.written();
+    await settle();
+    // `third` goes before `big`'s open, which waits for `big`'s index fold.
+    expect(folds.map((fold) => fold.session)).toEqual(['big', 'small', 'other', 'third']);
+
+    for (const fold of folds.slice(2)) fold.finish();
+    await settle();
+    for (const fold of folds.slice(2)) fold.written();
+    folds[0]!.finish();
+    await settle();
+    expect(folds).toHaveLength(4);
+    folds[0]!.written();
+    await settle();
+    expect(folds.map((fold) => fold.session)).toEqual(['big', 'small', 'other', 'third', 'big']);
+  });
+});

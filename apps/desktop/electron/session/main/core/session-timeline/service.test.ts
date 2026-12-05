@@ -580,9 +580,9 @@ describe('session timeline service', () => {
     }) + '\n';
     await writeFile(file, line('question', 'user', 'The last prompt'));
     const opened: SessionTimeline[] = [];
-    const factory = vi.fn(async ({ readMode }: { readMode?: 'snapshot' }) => {
-      const timeline = await createSessionTimeline(createSessionRecordSource({ harness: 'claude', providerSessionId: 'record', roots: [root] },
-        { readMode }), { sessionId: 'conv-1' });
+    const factory = vi.fn(async () => {
+      const timeline = await createSessionTimeline(createSessionRecordSource({ harness: 'claude', providerSessionId: 'record', roots: [root] }),
+        { sessionId: 'conv-1' });
       const dispose = timeline.dispose.bind(timeline);
       let disposed = 0;
       opened.push(Object.assign(timeline, { dispose: () => { disposed++; dispose(); }, disposals: () => disposed }));
@@ -598,7 +598,6 @@ describe('session timeline service', () => {
       await appendFile(file, line('answer', 'assistant', 'LATE REPLY'));
       await watching;
       expect(settled).toBe(true);
-      expect(factory.mock.calls[0][0]).not.toHaveProperty('readMode');
       expect((opened[0] as unknown as { disposals: () => number }).disposals()).toBe(1);
 
       const stop = new AbortController();
