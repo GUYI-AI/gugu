@@ -1,0 +1,113 @@
+/**
+ * Render-verify rules: what a correct session page holds in every painted frame, whatever bug is being chased.
+ * Each rule reads the DOM and the scenario's ledger (what the host has handed over so far), never a specific bug.
+ *
+ * R1 once      — a message is drawn once: no item id twice, no user text in more cards than the host sent it.
+ * R2 order     — user messages appear in the order they were sent.
+ * R3 no-raw    — no protocol text on screen (<gugu_…> envelopes, CDATA).
+ * R4 not-blank — while the host has handed over a message, the page shows at least one row with content.
+ * R5 kept      — a user message the host handed over (and did not withdraw) is on screen in every frame.
+ * R6 fold      — after the page settles: a live turn's process is open, a finished one closed, a reader's own
+ *                toggle kept across the turn's end.
+ */
+
+export type RuleId = 'R1' | 'R2' | 'R3' | 'R4' | 'R5' | 'R6';
+
+export type Promised = { id: string; text: string; order: number };
+
+export type Ledger = {
+  /** User messages the host has handed over and not withdrawn, oldest first. */
+  promised: readonly Promised[];
+  /** Ids of promised messages that must be on screen now (the tail: older ones may be virtualised away). */
+  mustShow: ReadonlySet<string>;
+  /** Expected fold per `[data-conversation-process]` id, checked only at settle points. */
+  fold?: ReadonlyMap<string, 'open' | 'closed'>;
+};
+
+export type Violation = { rule: RuleId; detail: string; evidence: string };
+
+const RAW = /<\/?gugu_[a-z_]+|<!\[CDATA\[/;
+
+/** First 48 chars, whitespace collapsed: enough to find a message's words inside a card that adds UI text. */
+export const key = (text: string) => text.replace(/\s+/g, ' ').trim().slice(0, 48);
+
+type Card = { id: string; text: string; height: number };
+
+function cards(host: HTMLElement): Card[] {
+  return [...host.querySelectorAll<HTMLElement>('[data-user-card]')].map((el) => ({
+    id: el.getAttribute('data-user-card') ?? '',
+    text: (el.innerText || el.textContent || '').replace(/\s+/g, ' ').trim(),
+    height: el.getBoundingClientRect().height,
+  }));
+}
+
+function shown(card: Card, text: string): boolean {
+  return card.height > 0 && card.text.includes(key(text));
+}
+
+export function frameRules(host: HTMLElement, ledger: Ledger): Violation[] {
+  const out: Violation[] = [];
+  const userCards = cards(host);
+  const rows = [...host.querySelectorAll<HTMLElement>('[data-row-kind][data-item-id]')];
+
+  // R1: item ids, then user texts against how many times the host sent them.
+  const seen = new Map<string, number>();
+  for (const row of rows) {
+    const id = `${row.getAttribute('data-row-kind')}:${row.getAttribute('data-item-id')}`;
+    seen.set(id, (seen.get(id) ?? 0) + 1);
+  }
+  for (const [id, n] of seen) if (n > 1) out.push({ rule: 'R1', detail: `row ${id} drawn ${n} times`, evidence: id });
+  const sentTimes = new Map<string, number>();
+  for (const p of ledger.promised) sentTimes.set(key(p.text), (sentTimes.get(key(p.text)) ?? 0) + 1);
+  for (const [text, sent] of sentTimes) {
+    if (!text) continue;
+    const drawn = userCards.filter((card) => shown(card, text));
+    if (drawn.length > sent) {
+      out.push({ rule: 'R1', detail: `user text "${text}" in ${drawn.length} cards, sent ${sent}`, evidence: drawn.map((c) => c.id).join(', ') });
+    }
+  }
+
+  // R2: positions of promised texts among cards must not go backwards.
+  let last = -1;
+  for (const card of userCards) {
+    const hit = ledger.promised.find((p) => p.text && card.text.includes(key(p.text)));
+    if (!hit) continue;
+    if (hit.order < last) out.push({ rule: 'R2', detail: `"${key(hit.text)}" drawn after a later message`, evidence: card.id });
+    last = Math.max(last, hit.order);
+  }
+
+  // R3: raw protocol text anywhere on the page.
+  const pageText = host.innerText || '';
+  const raw = RAW.exec(pageText);
+  if (raw) {
+    const at = raw.index;
+    out.push({ rule: 'R3', detail: `protocol text "${raw[0]}" on screen`, evidence: pageText.slice(Math.max(0, at - 40), at + 80).replace(/\s+/g, ' ') });
+  }
+
+  // R4: something with content is painted while a message is owed.
+  if (ledger.mustShow.size > 0) {
+    const painted = rows.some((row) => row.getBoundingClientRect().height > 0 && (row.innerText || '').trim().length > 0)
+      || userCards.some((card) => card.height > 0 && card.text.length > 0);
+    if (!painted) out.push({ rule: 'R4', detail: `page blank while ${ledger.mustShow.size} message(s) are owed`, evidence: `${rows.length} rows, ${userCards.length} cards in DOM` });
+  }
+
+  // R5: every owed message is on screen.
+  for (const p of ledger.promised) {
+    if (!ledger.mustShow.has(p.id) || !key(p.text)) continue;
+    if (!userCards.some((card) => shown(card, p.text))) {
+      out.push({ rule: 'R5', detail: `user message "${key(p.text)}" (${p.id}) not on screen`, evidence: userCards.map((c) => `${c.id}:${c.text.slice(0, 30)}`).join(' | ') || 'no user cards' });
+    }
+  }
+  return out;
+}
+
+export function settleRules(host: HTMLElement, ledger: Ledger): Violation[] {
+  const out: Violation[] = [];
+  for (const [id, want] of ledger.fold ?? []) {
+    const row = host.querySelector<HTMLElement>(`[data-conversation-process="${CSS.escape(id)}"]`);
+    if (!row) continue;
+    const got = row.getAttribute('aria-expanded') === 'true' ? 'open' : 'closed';
+    if (got !== want) out.push({ rule: 'R6', detail: `process ${id} is ${got}, expected ${want}`, evidence: row.outerHTML.slice(0, 200) });
+  }
+  return out;
+}
