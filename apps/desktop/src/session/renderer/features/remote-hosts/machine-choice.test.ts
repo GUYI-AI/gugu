@@ -12,7 +12,7 @@ describe('orderMachines', () => {
     ];
     const expected = ['Here', 'Cloud', 'Laptop', 'Studio', 'Tower'];
     for (const state of [{}, { outdated: 'updating' as const }, { isOnline: false, lastSeenAt: '2026-12-05T04:00:00.000Z' }, { isOnline: false, lastSeenAt: null }]) {
-      expect(orderMachines(machines(state)).map((m) => m.label)).toEqual(expected);
+      expect(orderMachines(machines(state), 'en').map((m) => m.label)).toEqual(expected);
     }
   });
 });

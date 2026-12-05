@@ -20,6 +20,11 @@ it('keeps every device in place while its state moves between online, updating, 
     { is_online: false, status: 'offline' as const, last_seen_at: '2026-01-01T00:00:00.000Z' },
     { is_online: false, status: 'offline' as const, cloud_computer: 'asleep' as const },
   ]) {
-    expect(labels(sortDevices(fleet(state)))).toEqual(expected)
+    expect(labels(sortDevices(fleet(state), 'en'))).toEqual(expected)
   }
+})
+
+it('reads numbers in names by value: mac2 before mac10', () => {
+  const list = [device('b', [], { label: 'mac10' }), device('a', [], { label: 'mac2' }), device('c', [], { label: 'mac1' })]
+  expect(labels(sortDevices(list, 'en'))).toEqual(['mac1', 'mac2', 'mac10'])
 })
