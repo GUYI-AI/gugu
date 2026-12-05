@@ -71,6 +71,7 @@ vi.mock('@renderer/lib/ui/shortcut-format', () => ({ formatHotkeyText: (hotkey: 
 vi.mock('@renderer/lib/layout/layout-provider', async () => {
   const { useLayoutEffect, useRef } = await import('react');
   return {
+  SIDEBAR_RAIL_PX: 68,
   sidebarRailTextOpacity: (progress: number) => Math.min(1, Math.max(0, 2 * progress - 1)),
   useSidebarProgressFollow: (follow: (element: HTMLElement, progress: number, railLayout: boolean) => void) => {
     const ref = useRef<HTMLElement | null>(null);
@@ -192,9 +193,13 @@ describe('the top: 创建智能体 and the 「+」 menu', () => {
     let reads = 0;
     Object.defineProperty(row, 'clientWidth', { get: () => { reads += 1; return 260; } });
     Object.defineProperty(plus, 'offsetWidth', { get: () => 32 });
-    // 260 − 12 − 32 − 18 = 198 to travel, all of it in the half of the fold where the names are gone.
-    for (const progress of [1, 0.6, 0.4, 0.3, 0.2, 0.1, 0]) followTopRow(row, progress, false);
-    expect(plus.style.transform).toBe('translateX(-198px)');
+    // From 260 − 12 − 32 to 68 − 18 − 32: 198 to travel, with the fold from its first frame (@@@onto-rail).
+    followTopRow(row, 1, false);
+    expect(plus.style.transform).toBe('');
+    followTopRow(row, 0.9, false);
+    expect(Number(/translate\((-?[\d.]+)px/.exec(plus.style.transform)?.[1])).toBeCloseTo(-19.8);
+    for (const progress of [0.6, 0.4, 0.3, 0.2, 0.1, 0]) followTopRow(row, progress, false);
+    expect(plus.style.transform).toBe('translate(-198px, 0px)');
     expect(reads).toBe(1);
     followTopRow(row, 0, true);
     expect(plus.style.transform).toBe('');
