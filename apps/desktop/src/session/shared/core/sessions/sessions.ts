@@ -134,6 +134,8 @@ export type SessionOrigin =
       kind: 'import';
       /** provider 自己的会话 id:第一次启动就 resume 它,而不是开新的。 */
       providerSessionId: string;
+      /** The record file it was imported from (host-validated): where its record is read, also by background reads. */
+      recordPath?: string;
     }
   | {
       kind: 'resident';

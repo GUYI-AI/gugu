@@ -1,5 +1,5 @@
 import { homedir } from 'node:os';
-import { isAbsolute, join } from 'node:path';
+import { basename, dirname, isAbsolute, join } from 'node:path';
 import { resolveGuguHome } from '@gugu/core/local/state/paths';
 import type { SessionRecordHarness, SessionRecordLocator } from '@gugu/session-core/session-record';
 import { piAgentDir } from '@gugu/session-plugins/agents/pi-agent-dir';
@@ -169,7 +169,10 @@ export function locateSessionRecord(input: LocateSessionRecordInput): SessionRec
   const dirs = input.managedOnly ? candidates([managed]) : candidates([...homesOf(row, where, managed), ...(input.fallbackConfigRoots ?? [])]);
   if (row.format === 'codex') return codexLocation(providerSessionId, input.recordPath, dirs.map(dir => join(dir, row.sub)));
   if (!row.opencode) {
-    return { supported: true, locator: { harness: row.format, providerSessionId, roots: dirs.map((dir) => join(dir, row.sub)) } };
+    // A Claude record whose file is known (an imported one, `config.nativeRecord`) is also read where it is, even by a
+    // read kept to the managed root: that is reading a known file, not searching the person's config roots.
+    const own = row.format === 'claude' && input.recordPath ? claudeRecordRoot(providerSessionId, input.recordPath) : null;
+    return { supported: true, locator: { harness: row.format, providerSessionId, roots: candidates([...dirs.map((dir) => join(dir, row.sub)), own]) } };
   }
 
   // opencode 族：库文件名可以被 `<家>_DB` 整个指定(绝对路径排最前;相对路径换掉库名)。
@@ -188,6 +191,11 @@ export function locateSessionRecord(input: LocateSessionRecordInput): SessionRec
       ...(dbEnv || flagOn(env[channelOffEnv]) ? {} : { channelDbs: { app, dirs } }),
     },
   };
+}
+
+/** `<root>/<project>/<session id>.jsonl` → `<root>`; null when the file is not this session's. */
+function claudeRecordRoot(providerSessionId: string, path: string): string | null {
+  return isAbsolute(path) && basename(path) === `${providerSessionId}.jsonl` ? dirname(dirname(path)) : null;
 }
 
 /** 一家的候选根：托管根 → 环境变量指的根(按序)→ 默认根，保序去重。 */
