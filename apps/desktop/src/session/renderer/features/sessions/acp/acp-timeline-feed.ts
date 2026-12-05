@@ -1,4 +1,3 @@
-import { DISPLAY_PAGE_TURNS } from '@gugu/session-core/session-record/display-contract';
 import type { TranscriptTurn } from '@gugu/session-core/acp/client';
 import type { SessionpageRecordStatusEvent, SessionpageSessionEvent, TimelineAfterResult } from '@gugu/session-core/session-record/contract';
 import { applySnapshot, applyTimelineResult, emptyAgentWatchTimeline, prependOlder, type AgentWatchTimeline } from '@/components/session-watch/agent-watch-store';
@@ -12,6 +11,10 @@ export async function value<T>(result: Promise<{ ok: true; value: T } | { ok: fa
   if (!next.ok) throw Object.assign(new Error(next.error.message), { code: next.error.code });
   return next.value;
 }
+
+/** The newest turns read when a page opens; older ones come a page at a time as the reader scrolls up. */
+const OLDER_PAGE = 100;
+const FIRST_PAGE = 50;
 
 function canLearnLocation(error: unknown): boolean {
   return ['record_not_found', 'record_unreadable'].includes((error as { code?: string })?.code ?? '');
@@ -129,7 +132,7 @@ export class AcpTimelineFeed implements TimelineFeed {
     let attempt = 0;
     for (;;) {
       try {
-        return await value(this.host.sessionSnapshot({ conversationId: this.sessionId, limit: DISPLAY_PAGE_TURNS }));
+        return await value(this.host.sessionSnapshot({ conversationId: this.sessionId, limit: FIRST_PAGE }));
       } catch (error) {
         if (generation !== this.generation) return null;
         const code = (error as { code?: string }).code ?? null;
@@ -157,7 +160,7 @@ export class AcpTimelineFeed implements TimelineFeed {
     const generation = this.generation;
     const first = this.state.turns[0];
     if (!this.state.hasOlder || !first) return [];
-    const page = await value(this.host.sessionOlder({ conversationId: this.sessionId, beforeTurnId: first.id, limit: DISPLAY_PAGE_TURNS }));
+    const page = await value(this.host.sessionOlder({ conversationId: this.sessionId, beforeTurnId: first.id, limit: OLDER_PAGE }));
     if (generation !== this.generation) return [];
     const held = new Set(this.state.turns.map((turn) => turn.id));
     this.apply(prependOlder(this.state, page));

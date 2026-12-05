@@ -55,17 +55,16 @@ import { messageQuoteLink } from '@gugu/core/shared/ui/messageQuote';
 function useSessionTimelineProjection<T>(
   sessionId: string | undefined,
   select: (turns: TimelineTurn[]) => T,
-) {
+): T {
   const session = sessionId
     ? sessionRegistry.get(sessionId)?.sessions.get(sessionId)
     : undefined;
   void session?.status;
   const store = sessionId ? findAcpChatStore(sessionId) : undefined;
   void store?.messageCount;
-  // A page of older outline rows sits above the live transcript projection.
-  const outline = useOutline(sessionId, store?.chatState.transcript.state.committedTurns[0]?.id, store?.canLoadOlderHistory === true, store?.historyEpoch);
-  const selected = useTranscriptTimeline(store?.chatState.transcript, getSharedChatContext().selfIdentity, select, store?.chatState.session, outline.page.turns);
-  return { selected, outline };
+  // The turns older than the loaded ones come from their outline, so the rail covers the whole conversation.
+  const outline = useOutline(sessionId, store?.chatState.transcript.state.committedTurns[0]?.id, store?.canLoadOlderHistory === true);
+  return useTranscriptTimeline(store?.chatState.transcript, getSharedChatContext().selfIdentity, select, store?.chatState.session, outline);
 }
 
 const selectTurns = (turns: TimelineTurn[]) => turns;
@@ -77,12 +76,11 @@ function useSessionTimelineTurns(sessionId: string | undefined) {
 
 /** The column only needs presence; streaming text must not rerender its whole workbench. */
 export function useSessionTimelinePresence(sessionId: string | undefined) {
-  const { selected, outline } = useSessionTimelineProjection(sessionId, selectHasTurns);
-  return selected || Boolean(outline.page.older || outline.page.newer);
+  return useSessionTimelineProjection(sessionId, selectHasTurns);
 }
 
 /**
- * The turn under the reading line, read off the transcript DOM. The engine
+ * The turn under the reading line, read off the transcript DOM — the last turn once the transcript is scrolled to its end. The engine
  * owns scrolling and virtualisation and exposes no「current anchor」, so the
  * rail listens for scroll in the capture phase on its own parent — scroll
  * does not bubble, but it does capture, and this survives the chat root
@@ -121,7 +119,7 @@ function useReadingTurn(
         }
       }
     }
-    return observeReadingTurn(host, turnOfItem, setCurrent);
+    return observeReadingTurn(host, turnOfItem, setCurrent, turnsRef.current.at(-1)?.id ?? null);
   }, [navRef, signature]);
   return current;
 }
@@ -132,7 +130,7 @@ export const SessionTimeline = observer(function SessionTimeline({
   sessionId: string;
 }) {
   // Read the same live transcript as the chat column.
-  const { selected: turns, outline } = useSessionTimelineTurns(sessionId);
+  const turns = useSessionTimelineTurns(sessionId);
   const store = findAcpChatStore(sessionId);
   const navRef = useRef<HTMLElement | null>(null);
   const currentTurnId = useReadingTurn(navRef, turns);
@@ -141,7 +139,6 @@ export const SessionTimeline = observer(function SessionTimeline({
     <SessionTimelineRail
       turns={turns}
       currentTurnId={currentTurnId}
-      outline={outline}
       onJump={(anchorItemId) => {
         // A turn that is not loaded is revealed the way a search hit is: the transcript loads back to it, then shows it.
         const reference = turns.find((turn) => turn.anchorItemId === anchorItemId)?.reference;

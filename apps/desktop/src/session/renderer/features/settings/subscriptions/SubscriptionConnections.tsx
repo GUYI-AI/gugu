@@ -159,7 +159,8 @@ export function SubscriptionConnections({
   signInRequested
 }: {
   modelRows?: boolean
-  modelAccount?: { onClose: () => void; queue: RefObject<Promise<void>> }
+  /** Adding a plan: `started` once the person pressed Sign in (the dialog's step two); `onBack` returns to choosing. */
+  modelAccount?: { onClose: () => void; queue: RefObject<Promise<void>>; started: boolean; onBack: () => void }
   /** A fresh object is created only by an explicit press on the transcript's expired-login action. */
   signInRequested?: object
   trigger?: ReactElement | null
@@ -523,7 +524,7 @@ export function SubscriptionConnections({
         onSignIn={id => signIn(id)} onRemove={id => action.mutate({ kind: 'remove', id })} onSelect={select} onRename={(id, name) => rename.mutateAsync({ id, name })}
         onRetry={refresh} error={rename.error ? translate('mcpLibrary.saveFailed') : modelReadError ? translate('customModels.connectionsReadFailed', { provider: agent.name }) : null} /> : modelAccount ? (
           <ModelPlanSignIn agent={agent} remote={signInRemote(machine, host)} methodId={canSignIn ? method?.id : undefined}
-            program={signInProgram} queue={modelAccount.queue} onClose={modelAccount.onClose}
+            program={signInProgram} queue={modelAccount.queue} onClose={modelAccount.onClose} started={modelAccount.started} onBack={modelAccount.onBack}
             prepare={async () => {
               const client = await getAgentConfigRuntimeClient(machine)
               const { id } = await createAccountConnection(client, agent.id)
@@ -584,10 +585,12 @@ type ModelPlanSignInProps = {
   program?: string
   queue: RefObject<Promise<void>>
   onClose: () => void
+  started: boolean
+  onBack: () => void
   prepare: NonNullable<Parameters<typeof LinkSignIn>[0]['inline']>['prepare']
 }
 
-function ModelPlanSignIn({ agent, remote, methodId, program, queue, onClose, prepare }: ModelPlanSignInProps) {
+function ModelPlanSignIn({ agent, remote, methodId, program, queue, onClose, started, onBack, prepare }: ModelPlanSignInProps) {
   const { translate } = useSessionMessages()
   const [device, setDevice] = useState(true)
   const [cancelled, setCancelled] = useState(false)
@@ -598,10 +601,7 @@ function ModelPlanSignIn({ agent, remote, methodId, program, queue, onClose, pre
     setCancelled(false)
     setAttempt(previous => previous + 1)
   }
-  if (!methodId) return <div className="gg-plan-auth-footer">
-    <span role="status">{translate('customModels.accountUnavailable')}</span>
-    <Button type="button" variant="outline" onClick={onClose}>{translate('common.close')}</Button>
-  </div>
+  if (!methodId) return <p className="gg-plan-auth-hint" role="status">{translate('customModels.accountUnavailable')}</p>
   return <div className="gg-plan-auth-flow">
     {codex && <fieldset className="gg-plan-modes">
       <legend>{translate('customModels.authorization.method')}</legend>
@@ -617,11 +617,12 @@ function ModelPlanSignIn({ agent, remote, methodId, program, queue, onClose, pre
       </div>
       {remote && <p className="gg-plan-auth-hint">{translate('customModels.authorization.remote')}</p>}
     </fieldset>}
-    {cancelled
+    {/* ❌ Sign in as the plan is chosen: only the person's Sign in (the dialog's step two) asks for a link. */}
+    {!started ? null : cancelled
       ? <SubscriptionAuthPanel phase="failed" mode={mode} onClose={onClose} onCancel={onClose} onRetry={retry} />
       : <LinkSignIn key={attempt} providerId={agent.id} providerName={agent.name} program={program} methodId={methodId}
           stepLabel={null} remote={remote ? { ...remote, headless: true, command: agent.id } : undefined}
-          onClose={onClose} onSuccess={onClose} inline={{ mode, queue, prepare, onCancel: () => setCancelled(true), onRetry: retry }} />}
+          onClose={onClose} onSuccess={onClose} inline={{ mode, queue, prepare, onBack, onCancel: () => setCancelled(true), onRetry: retry }} />}
   </div>
 }
 

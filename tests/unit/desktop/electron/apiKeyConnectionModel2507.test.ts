@@ -5,6 +5,7 @@
 import { mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { pluginRegistry } from '@gugu/session-plugins/agents'
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const listAgents = vi.fn<(...args: unknown[]) => Promise<unknown>>()
@@ -128,6 +129,22 @@ describe('connectionModelLaunch: a connection in the platform launch shape, neve
     const document = JSON.parse(launch.spawnEnv.OPENCODE_CONFIG_CONTENT!)
     expect(document.model).toBe('api-key-connection/m-1')
     expect(Object.keys(document.provider['api-key-connection'].models).sort()).toEqual(['m-1', 'm-2', 'm-3'])
+  })
+
+  it.each(['dsh', 'hermes', 'qwen', 'opencode', 'pi'])('%s: the declared model set of a several-model connection includes the start model', (providerId) => {
+    const launch = connectionModelLaunch({ providerId, surface: 'cui', name: NAME, endpoint: ENDPOINT, apiKey: KEY, models: ['m-1', 'm-2'] })
+    expect(launch.modelCapability?.platformModels?.map(({ id }) => id)).toEqual(['m-1', 'm-2'])
+  })
+
+  it('dsh: a several-model connection starts on the selected model', () => {
+    const launch = connectionModelLaunch({ providerId: 'dsh', surface: 'cui', name: NAME, endpoint: ENDPOINT, apiKey: KEY, protocol: 'anthropic-messages', models: ['deepseek-flash', 'deepseek-v4-pro'] })
+    const materialized = pluginRegistry.get('dsh')!.behavior.sessionBundle!.materialize(
+      { surface: 'acp', lifecycle: 'fresh', cwd: tmpdir() },
+      { mcpServers: [], env: { GUGU_HOME: mkdtempSync(join(tmpdir(), 'gugu-dsh-connection-')) }, model: launch.modelCapability, autonomy: null, promptBlocks: {}, packages: [] } as never,
+    )
+    const rows = JSON.parse(materialized.artifacts[0]!.content) as { id: string; config?: { model?: string; models?: { id: string }[] } }[]
+    expect(rows.find(({ id }) => id === 'acp')?.config?.model).toBe('deepseek-flash')
+    expect(rows.find(({ id }) => id === 'llm-deepseek')?.config?.models?.map(({ id }) => id)).toEqual(['deepseek-flash', 'deepseek-v4-pro'])
   })
 
   it('an address that only speaks Chat Completions: pi writes `openai-completions`, opencode the openai-compatible package', async () => {

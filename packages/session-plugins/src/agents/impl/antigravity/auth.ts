@@ -214,7 +214,7 @@ export async function antigravityCliAuthStatus(
 }
 
 /**
- * Status reads (`agy models`, `/usage`) for commands that lack --gemini-dir. They see the managed account but an empty
+ * Status reads (`agy models`) for commands that lack --gemini-dir. They see the managed account but an empty
  * MCP configuration, so reading a status never starts the person's MCP servers: POSIX through the probe launcher's
  * shadow home, Windows through a scratch profile (HOME/USERPROFILE) holding copies of the credentials, removed after.
  */

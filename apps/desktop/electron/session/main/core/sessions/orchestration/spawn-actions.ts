@@ -1,4 +1,5 @@
-import type { RemoteSessionCaller, AppSpawnAction } from '@gugu/session-core/session-record/contract';
+import { resolve, sep } from 'node:path';
+import { NOT_IN_ANY_CHAT, type RemoteSessionCaller, type AppSpawnAction } from '@gugu/session-core/session-record/contract';
 import { appDeviceId } from '@shared/extensions/machine-call';
 import { sessionpageLegFor } from '@shared/core/sessions/provider-selection';
 import { createStageLedger } from '@main/lib/stage-ledger';
@@ -6,6 +7,8 @@ import { sessionpageLegOfView, type SessionRuntime } from '@shared/core/sessions
 import { encodeTypedId } from '@gugu/core/shared/typedId.mjs';
 import { platformOptionId } from '@shared/platform-model-id';
 import { getPlugin } from '../../agents/plugin-registry';
+import { resolveWorkspace } from '@main/core/projects/utils';
+import { otherMachines } from '../session-family';
 import { sessionPlatformModel } from '../platform-model-selection';
 import { mapSessionRowToSession } from '../utils';
 import type { DeliveryEnvelope, SessionAction, SessionCallerContext, SessionMessageRoute, SessionRow, SessionSnapshot } from './types';
@@ -58,6 +61,27 @@ function spawnMessageRoute(childId: string, chatId: string | undefined): Session
     : { tool: 'session_message', to: [childAddress] };
 }
 
+const folderKey = (path: string) => resolve(path).replace(/[\\/]+$/, '') || sep;
+
+/**
+ * A child born in a group works in one of that group's folders on this machine (owner 12-04): its mounts, never a
+ * folder outside them and never the task workspace. A cwd named must be one; omitted, the caller's own folder when it
+ * is one, else the group's only folder here. Anything else fails naming the folders, before any agent exists.
+ */
+export async function groupFolderOf(chatId: string, cwd: string | undefined, callerFolder?: string): Promise<string> {
+  const folders = await otherMachines().groupFolders(chatId);
+  const add = `mount one with group_folder_add (group_id ${chatId}, path, device), or pass chat_id "${NOT_IN_ANY_CHAT}"`;
+  if (!folders.length) throw new Error(`group ${chatId} has no folder on this machine for the agent to work in; ${add}`);
+  const named = cwd ?? callerFolder;
+  // The folder as named (the caller's own path, unchanged) once it is one of the group's: the same folder, spelled either way.
+  if (named !== undefined && folders.some((folder) => folderKey(folder) === folderKey(named))) return named;
+  if (cwd === undefined && folders.length === 1) return folders[0]!;
+  const listed = folders.map((folder) => JSON.stringify(folder)).join(', ');
+  throw new Error(cwd === undefined
+    ? `group ${chatId} has ${folders.length} folders on this machine; pass cwd as one of ${listed}`
+    : `cwd ${cwd} is not one of group ${chatId}'s folders on this machine (${listed}); pick one of them, or ${add}`);
+}
+
 export async function spawnSession(
   context: SessionCallerContext, action: SpawnAction, caller: SessionRow, signal?: AbortSignal,
 ): Promise<SessionSnapshot> {
@@ -70,9 +94,11 @@ export async function spawnSession(
   }
 
   // #5665 The child shares the caller's working copy unless it names a cwd: then that directory's root workspace,
-  // the same step as a new session on the session page.
-  const { projectId, workspaceId } = action.cwd
-    ? await directoryPlacement(action.cwd)
+  // the same step as a new session on the session page. Born in a group, that folder is one of the group's.
+  const callerFolder = (await resolveWorkspace(context.projectId, caller.workspaceId))?.path;
+  const cwd = action.chat_id ? await groupFolderOf(action.chat_id, action.cwd, callerFolder) : action.cwd;
+  const { projectId, workspaceId } = cwd && cwd !== callerFolder
+    ? await directoryPlacement(cwd)
     : { projectId: context.projectId, workspaceId: caller.workspaceId };
   signal?.throwIfAborted();
   const transport = action.transport ?? transportOf(caller);
@@ -126,26 +152,29 @@ async function modelForAppSpawn(input: AppSessionSpawnInput) {
 export function spawnSessionForApp(input: AppSessionSpawnInput & { device?: undefined }): Promise<SessionRow>;
 export function spawnSessionForApp(input: AppSessionSpawnInput): Promise<SessionRow | { agentId: string }>;
 export async function spawnSessionForApp(input: AppSessionSpawnInput): Promise<SessionRow | { agentId: string }> {
+  // An App says where the agent goes, as session_spawn does: a group, or explicitly none (owner 12-04).
+  if (!input.chat) throw new Error(`spawn.chat is required: the group the agent joins (getContext().chat.id), or "${NOT_IN_ANY_CHAT}"`);
   if (input.device !== undefined) {
     const deviceId = appDeviceId(input.device);
-    const { otherMachines } = await import('../session-family');
     if (!(await otherMachines().isThisDevice(deviceId))) {
       if (!input.extensionName) throw new Error('App spawn needs the installed App name');
-      const { title, harness, model, transport, project, chat } = input;
+      const { title, harness, model, transport, cwd, chat } = input;
       return await otherMachines().appSpawn({ extensionId: input.extensionId, extensionName: input.extensionName }, deviceId, {
-        action: 'spawn', prompt: input.prompt, spawn: { title, harness, model, transport, project, chat },
+        action: 'spawn', prompt: input.prompt, spawn: { title, harness, model, transport, cwd, chat },
       });
     }
   }
   const ledger = spawnLedger('App spawn', { extensionId: input.extensionId });
   const prompt = input.prompt.trim();
   if (!prompt) throw new Error('prompt is required');
-  // An App names the child's directory on this machine (its `project`: a folder path); none = this machine's home.
-  const { projectId, workspaceId } = await directoryPlacement(input.project?.trim() || undefined);
+  // Born in a group: one of its folders here (groupFolderOf). In no group: the folder named, else this machine's home.
+  const chat = input.chat === NOT_IN_ANY_CHAT ? undefined : input.chat;
+  const cwd = input.cwd?.trim() || undefined;
+  const { projectId, workspaceId } = await directoryPlacement(chat ? await groupFolderOf(chat, cwd) : cwd);
   const model = await modelForAppSpawn(input);
   return createChildSession({
     ledger, projectId, workspaceId, ...model, prompt, title: input.title, envelope: input.envelope,
-    ...(input.chat ? { birthGroup: { chatId: input.chat, asTask: false } } : {}),
+    ...(chat ? { birthGroup: { chatId: chat, asTask: false } } : {}),
     awaitStart: true,
     bindIdentityFirst: true,
     relations: {
@@ -197,8 +226,8 @@ export async function spawnForRemoteCaller(
   const ledger = spawnLedger('remote session spawn action', { callerSessionId: caller.sessionId, callerDeviceId: caller.deviceId });
   const prompt = action.prompt.trim();
   if (!prompt) throw new Error('prompt is required');
-  // The working directory: the cwd named, else this machine's task workspace.
-  const { projectId, workspaceId } = await directoryPlacement(action.cwd);
+  // The working directory: born in a group, one of the group's folders here; else the cwd named, else this machine's task workspace.
+  const { projectId, workspaceId } = await directoryPlacement(action.chat_id ? await groupFolderOf(action.chat_id, action.cwd) : action.cwd);
   signal?.throwIfAborted();
   const transport = action.transport ?? caller.transport;
   const model = await modelForRemoteSpawn(caller, action, transport);

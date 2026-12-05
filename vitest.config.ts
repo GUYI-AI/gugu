@@ -334,6 +334,7 @@ export default defineConfig({
             // ACP 适配器(dist-electron/runtime 里跑的那几个 .mjs)从前没有任何 project 收它们,
             // 于是那一层一条判据都放不下 —— 图片附件被适配器丢掉这件事因此没有闸拦住(#5269)。
             'apps/desktop/electron/runtime/**/*.test.ts',
+            'apps/desktop/electron/foundation/**/*.test.ts',
             // .tsx 同收:渲染层的 node 用例也有写 JSX 的(agent-icon.test.tsx 从前因为后缀没被任何 project 收)。
             'apps/desktop/src/session/**/*.test.{ts,tsx}',
           ],

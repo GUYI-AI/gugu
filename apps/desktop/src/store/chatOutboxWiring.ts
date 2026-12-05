@@ -291,7 +291,10 @@ export function createOutboxWiring(io: OutboxWiringIo): OutboxWiring {
     attachmentTimings.delete(record.clientMessageId)
     uploadRetries.delete(record.clientMessageId)
     uploadedAgain.delete(record.clientMessageId)
-    adoptSentFile(record.clientMessageId, persisted)
+    // The revision sent: an upload names it before its row commits; a file published from this device commits ready.
+    const sent = record.operation?.kind === 'attachment' ? record.operation.commit.sha256
+      : persisted.file_metadata?.status === 'ready' ? persisted.file_metadata.revision.sha256 : null
+    adoptSentFile(record.clientMessageId, persisted, sent ?? null)
     settleSentFile(record, persisted)
     if (!active) return
     const user = io.user()

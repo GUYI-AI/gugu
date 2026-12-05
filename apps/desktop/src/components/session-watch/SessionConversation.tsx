@@ -37,6 +37,7 @@ import type { SettlementResponse, SessionpageSessionRespondResult, SessionpageSe
 import { withFileLinkLines } from '@gugu/core/shared/ui/fileLinkLines'
 import { chatService } from '@/lib/chat'
 import { getRendererSession } from '@/lib/sessionPublication'
+import { agentFolderChat } from '@/lib/sessionConversation'
 import type { AgentWatchTimeline } from './agent-watch-store'
 import type { PendingSend } from './pending-sends'
 import { stopBackgroundTask } from './sessionpage-rpc'
@@ -158,7 +159,7 @@ export function SessionConversation({ timeline, deviceId, sessionId, agentName, 
     { deviceId, sessionId, local, phoneHost, hostReachable, pendingSends, mobile, agentWorking, stopping, queueReady, steers: options.steers })
   const quotes = usePhoneSessionQuotes({ deviceId, sessionId, timeline, draftText, setDraftText, queue: queue.props, onLoadOlder, editor, view })
   const receiveEditor = useReceiveSessionEditor(editor, draftText, quotes.composer.queuedPromptEdit)
-  const { uploads, draftPreview } = useSessionAttachmentUploads({ agentUserId,
+  const { uploads, draftPreview } = useSessionAttachmentUploads({ agentUserId, deviceId, sessionId,
     localQueueKey, shown: visibility.shown, mobile }, editor, inFlight, setAttachments)
   const { addFiles, changeAttachments } = sessionAttachmentActions(attachmentState, uploads, inFlight, mobile)
   useConversationComposerHandoff(sessionId, visibility.shown, editor, { addFiles, setDraftText, draftText })
@@ -268,15 +269,17 @@ function useReceiveSessionEditor(editor: EditorRef, draftText: string,
 }
 
 function useSessionAttachmentUploads(
-  { agentUserId, localQueueKey, shown, mobile }: Pick<SessionConversationProps, 'agentUserId'>
+  { agentUserId, deviceId, sessionId, localQueueKey, shown, mobile }: Pick<SessionConversationProps, 'agentUserId' | 'deviceId' | 'sessionId'>
     & { localQueueKey: string; shown: boolean; mobile: boolean },
   editor: EditorRef, inFlight: InFlightSubmission, setAttachments: AttachmentState['setAttachments'],
 ) {
-  // 附件放进这个 agent 私聊的文件夹(P3;与通讯录「发消息」同一个 getOrCreateDM),这一轮带着它们发出去。
+  // 附件放进这个 agent 的文件夹(agentFolderChat:出生群,否则私聊 —— 与通讯录「发消息」同一个 getOrCreateDM),这一轮带着它们发出去(P3)。
   const uploads = useComposerFileUploads({ setAttachments, translate: translateSessionMessage,
     to: async () => {
       const owner = getRendererSession()?.user.id
       if (!owner) throw new Error('attachments: not signed in')
+      const folder = agentFolderChat(sessionId, deviceId)
+      if (folder) return { chatId: folder, owner }
       if (!agentUserId) throw Object.assign(new Error('attachments: no agent chat to place them in'), { code: 'task_identity_missing' })
       return { chatId: await chatService.getOrCreateDM(owner, agentUserId), owner }
     } })
@@ -585,14 +588,6 @@ function useSessionTranscriptCommands(
     readToolImage: async (itemId, index) => {
       const result = await machineRpc(deviceId, local).sessionTimeline.sessionToolImageRead({ conversationId: sessionId, itemId, index })
       if (!result.ok) throw new Error(result.error.message)
-      return result.value
-    },
-    readToolOutput: async itemId => {
-      const result = await machineRpc(deviceId, local).sessionTimeline.sessionToolDetail({ conversationId: sessionId, itemId })
-      if (!result.ok) {
-        if (result.error.code === 'record-gone') return 'record-gone' as const
-        throw new Error(result.error.message)
-      }
       return result.value
     },
     conversationClock: () => hostNow(local ? null : deviceId),

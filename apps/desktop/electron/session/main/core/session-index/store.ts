@@ -87,17 +87,10 @@ export function createSessionIndexStore(sqlite: Database.Database) {
   const insertTurn = sqlite.prepare('INSERT OR REPLACE INTO session_index_turns VALUES (?, ?, ?, ?, ?, ?, ?)');
   const insertText = sqlite.prepare(`INSERT INTO turn_text_rows (session_id, turn_id, started_at, item_id, role, text, activity)
     VALUES (?, ?, ?, ?, ?, ?, ?)`);
+  const storedIds = sqlite.prepare('SELECT turn_id FROM session_index_turns WHERE session_id = ?').pluck();
   const markIndexed = sqlite.prepare('INSERT OR REPLACE INTO session_index_state (session_id, stamp) VALUES (?, ?)');
   const clearStamp = sqlite.prepare('UPDATE session_index_state SET stamp = NULL WHERE session_id = ?');
   const deleteState = sqlite.prepare('DELETE FROM session_index_state WHERE session_id = ?');
-  // Keep the list of removed turns in SQLite, even for a record with many years of turns.
-  sqlite.pragma('temp_store = FILE');
-  sqlite.exec('CREATE TEMP TABLE IF NOT EXISTS unseen_index_turns (turn_id TEXT PRIMARY KEY) WITHOUT ROWID');
-  const rememberTurns = sqlite.prepare('INSERT INTO unseen_index_turns SELECT turn_id FROM session_index_turns WHERE session_id = ?');
-  const markSeen = sqlite.prepare('DELETE FROM unseen_index_turns WHERE turn_id = ?');
-  const dropUnseen = ['turn_text_rows', 'session_index_turns', 'session_index_hashes'].map(table => sqlite.prepare(
-    `DELETE FROM ${table} WHERE session_id = ? AND turn_id IN (SELECT turn_id FROM unseen_index_turns)`,
-  ));
 
   function dropTurn(sessionId: string, id: string): void {
     removeText.run(sessionId, id);
@@ -126,37 +119,15 @@ export function createSessionIndexStore(sqlite: Database.Database) {
     return true;
   }
 
-  type TurnPage = readonly TranscriptTurn[];
-  async function replace(
-    sessionId: string,
-    pages: Iterable<TurnPage> | AsyncIterable<TurnPage>,
-    finish: () => Promise<{ stamp: string | null } | null>,
-  ): Promise<boolean> {
-    // The index worker runs one job at a time. WAL readers keep seeing the prior index until the last page commits.
-    sqlite.exec('BEGIN IMMEDIATE');
-    try {
-      rememberTurns.run(sessionId);
-      for await (const page of pages) {
-        for (const turn of page) {
-          markSeen.run(turn.id);
-          putTurn(sessionId, turn);
-        }
-      }
-      const publish = await finish();
-      if (!publish) return false;
-      pruneUnseen(sessionId);
-      markIndexed.run(sessionId, publish.stamp);
-      sqlite.exec('COMMIT');
-      return true;
-    } finally {
-      if (sqlite.inTransaction) sqlite.exec('ROLLBACK');
+  const replace = sqlite.transaction((sessionId: string, turns: readonly TranscriptTurn[], stamp: string | null) => {
+    const gone = new Set(storedIds.all(sessionId) as string[]);
+    for (const turn of turns) {
+      gone.delete(turn.id);
+      putTurn(sessionId, turn);
     }
-  }
-
-  function pruneUnseen(sessionId: string): void {
-    for (const statement of dropUnseen) statement.run(sessionId);
-    sqlite.exec('DELETE FROM unseen_index_turns');
-  }
+    for (const id of gone) dropTurn(sessionId, id);
+    markIndexed.run(sessionId, stamp);
+  });
 
   const update = sqlite.transaction((sessionId: string, turns: readonly TranscriptTurn[], removed: readonly string[]) => {
     let changed = removed.length > 0;
@@ -166,18 +137,14 @@ export function createSessionIndexStore(sqlite: Database.Database) {
   });
 
   const drop = sqlite.transaction((sessionId: string) => {
-    rememberTurns.run(sessionId);
-    pruneUnseen(sessionId);
+    for (const id of storedIds.all(sessionId) as string[]) dropTurn(sessionId, id);
     deleteState.run(sessionId);
   });
 
   const missing = sqlite.prepare(`INSERT INTO session_index_state (session_id, retry_at) VALUES (?, ?)
     ON CONFLICT(session_id) DO UPDATE SET retry_at = excluded.retry_at WHERE retry_at IS NOT NULL`);
 
-  const refresh = sqlite.transaction((sessionId: string, turns: readonly TranscriptTurn[]) => {
-    for (const turn of turns) putTurn(sessionId, turn);
-  });
-  return { replace, update, refresh, drop,
+  return { replace, update, drop,
     failed(sessionId: string, retryAt: number) { missing.run(sessionId, retryAt); },
   };
 }

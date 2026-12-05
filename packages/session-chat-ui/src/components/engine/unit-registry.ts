@@ -43,6 +43,8 @@ import {
 import { subagentFromItem, subagentUnitDef } from '@session-chat/components/rows/tools/subagent/subagent.def';
 import { toolGroupUnitDef } from '@session-chat/components/rows/tools/tool-group/tool-group.def';
 import { toolFromItem, toolUnitDef } from '@session-chat/components/rows/tools/tool/tool.def';
+import { toolFailureText } from '@session-chat/components/rows/tools/tool/tool.layout';
+import { toolStepDetail } from '@session-chat/lib/tool-step-detail';
 import { turnOutcomeUnitDef } from '@session-chat/components/rows/turn-outcome/turn-outcome.def';
 import { turnProcessUnitDef } from '@session-chat/components/rows/turn-process/turn-process.def';
 import { turnCompletionUnitDef } from '@session-chat/components/rows/turn-process/turn-completion.def';
@@ -165,26 +167,7 @@ function toToolGroupNode(item: ToolNode, ctx: SegmentCtx): ItemNode {
   return { item: header, children };
 }
 
-/**
- * A tool whose large output stayed in the session record (`outputRecord`) is drawn with the output read when its card
- * was opened; until then, or when the record is gone, its card says so where the output would be.
- */
 function toUnitData(item: ToolNode, ctx: SegmentCtx): ToolPresentationData {
-  if (!('outputRecord' in item) || !item.outputRecord) return presentTool(item, ctx);
-  const held = ctx.heldOutput?.(item.id);
-  if (held?.kind === 'read') {
-    const { kind: _kind, ...output } = held;
-    return presentTool({ ...item, ...output } as ToolNode, ctx);
-  }
-  const data = presentTool(item, ctx);
-  // Only the tool row draws a result slot to say it in.
-  if (data.kind !== 'tool') return data;
-  const note = ctx.translate(held?.kind === 'gone' ? 'transcript.outputRecordGone'
-    : held?.kind === 'failed' ? 'transcript.outputHeldFailed' : 'transcript.outputHeldReading');
-  return { ...data, heldNote: note };
-}
-
-function presentTool(item: ToolNode, ctx: SegmentCtx): ToolPresentationData {
   switch (item.kind) {
     case 'execute-tool-call':
       return executeFromItem(item, ctx);
@@ -209,6 +192,16 @@ function toolNodeSegment(kind: ToolNode['kind']): ItemSegmenter {
     chrome: COMPOSITE_CHROME,
     segment(item, ctx) {
       const tool = item as ToolNode;
+      // A failed call that says why is the shared tool row MCP uses (owner 2026-12-03 three layers): its chevron, the
+      // error mark at the end and the `!` reason under it are one component, ❌ a second drawing in the step row. The
+      // row keeps the step's words: what it did, and the command or argument it did it with.
+      if (ctx.agentConversation && tool.kind !== 'tool-group' && tool.kind !== 'mcp-tool-call' && tool.status === 'error'
+        && !isQuestionOrPlanToolName(toolCallName(tool))) {
+        const detail = toolStepDetail(tool);
+        const data: ChatToolCall = { ...toolFromItem(tool, ctx), name: conversationStepData(tool, ctx.translate).actionLabel,
+          ...(detail ? { inputSummary: detail, request: detail } : {}) };
+        if (toolFailureText(data)) return [unit('tool', tool, data, { key: 'self' })];
+      }
       // MCP keeps the shared tool row: its server/tool and expandable request/result are part of the call.
       if (ctx.agentConversation && tool.kind !== 'tool-group' && tool.kind !== 'mcp-tool-call' && !isQuestionOrPlanToolName(toolCallName(tool))) {
         const row = unit('conversation-step', tool, conversationStepData(tool, ctx.translate), { key: 'self' });

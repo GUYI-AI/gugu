@@ -1,4 +1,5 @@
 import { VoiceAccessError } from './voice-access'
+import type { TranscriptionLanguage } from './voice-language'
 /** OpenAI transcription protocol; audio and credentials never enter application logs. */
 export interface VoiceSocket {
   readyState: number
@@ -18,6 +19,8 @@ export type VoiceFailure = 'transcription' | 'storage' | 'offline-timeout'
 export interface VoiceState { recording: boolean; pending: boolean; offline: boolean }
 interface Dependencies {
   connect(): Promise<VoiceConnection>
+  /** Read once per recording from Settings → General → Voice input language. */
+  language: TranscriptionLanguage
   journal: VoiceJournal
   append(text: string): void
   partial(text: string): void
@@ -192,7 +195,7 @@ export class RealtimeTranscription {
       socket.onopen = () => {
         if (generation !== this.generation) return
         try { socket.send(JSON.stringify({ type: 'session.update', session: { type: 'transcription', audio: { input: {
-          format: { type: 'audio/pcm', rate: 24000 }, transcription: { model: 'gpt-4o-transcribe' }, turn_detection: null,
+          format: { type: 'audio/pcm', rate: 24000 }, transcription: { model: 'gpt-4o-transcribe', ...this.deps.language }, turn_detection: null,
         } } } })) } catch { this.disconnected() }
       }
       socket.onmessage = event => {

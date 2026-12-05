@@ -4,7 +4,6 @@ import { isGuguServer } from '../acp/models/turns/opened-outputs';
 import { catalogCall, toolCallName } from '../acp/models/turns/tool-calls';
 import { foldDeliveryEnvelope, readDeliveryEnvelope } from '@gugu/core/local/agent/deliveryEnvelope';
 import { isQuestionOrPlanToolName } from './sources/question-tools';
-import { readElidedPicture } from './sources/picture-elider';
 import { sendAddressesOf } from './send-addresses';
 import { deriveToolInputSummary } from './tool-input-summary';
 import type {
@@ -39,7 +38,7 @@ const TRIMMED_FIELDS = ['outputText', 'rawOutput', 'rawInput', 'content'] as con
  * 图不算裁掉的字 —— 它没丢,还在记录里,❌ 记进 `trimmedChars`。
  */
 function imageRefsOf(images: readonly ToolImage[]): ToolImageRef[] {
-  return images.map((image) => ({ mimeType: image.mimeType, chars: readElidedPicture(image.data)?.chars ?? image.data.length }));
+  return images.map((image) => ({ mimeType: image.mimeType, chars: image.data.length }));
 }
 
 const TRANSPORTED_BLOCKS = new Set(['diff', 'terminal']);

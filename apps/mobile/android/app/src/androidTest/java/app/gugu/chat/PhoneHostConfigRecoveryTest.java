@@ -71,7 +71,7 @@ public class PhoneHostConfigRecoveryTest {
     private void assertUnreadable() throws Exception {
         try { GuguAgentHostStore.read(context, owner); fail("Nonempty corrupt credentials were accepted"); }
         catch (SecurityException error) {
-            assertEquals("手机宿主凭据文件损坏，请在「这台手机」中重新启动手机 Agent", error.getMessage());
+            assertEquals("手机宿主凭据文件损坏，请在「这台手机」中重新启动手机智能体", error.getMessage());
         }
     }
 
@@ -164,7 +164,7 @@ public class PhoneHostConfigRecoveryTest {
         write(snapshot(), new byte[0]);
         try { GuguAgentHostService.readState(context, owner); fail("Unknown sessions were returned as an empty list"); }
         catch (IllegalStateException error) {
-            assertEquals("手机宿主状态文件损坏，请在「这台手机」中重新启动手机 Agent", error.getMessage());
+            assertEquals("手机宿主状态文件损坏，请在「这台手机」中重新启动手机智能体", error.getMessage());
         }
         GuguAgentHostService.stopOwner(context, owner, true);
         assertTrue(snapshot().exists());

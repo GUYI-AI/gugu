@@ -115,6 +115,7 @@ export function buildDeviceSessionpageBridge(deps: DeviceSessionpageBridgeDeps) 
           }),
           resolveDeviceId: async () => deviceId,
           birthGroupOf: (sessionId: string) => emdash.emdashBirthGroup(sessionId),
+          birthExpertOf: (sessionId: string) => emdash.emdashBirthExpert(sessionId),
           provisionOneTrip: (input) => provisionSessionpageAgentOneTrip({ ...input, fetchImpl: egress.fetch }),
           env: process.env,
         })

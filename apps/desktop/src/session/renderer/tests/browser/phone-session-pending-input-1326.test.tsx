@@ -265,7 +265,7 @@ it.each([
   await act(async () => { await userEvent.click(document.querySelector<HTMLElement>('[data-testid="message-send-retry"]')!); });
   await until('the existing native delivery confirmation is open', () => !!document.querySelector('[role="dialog"]'));
   const dialog = document.querySelector<HTMLElement>('[role="dialog"]')!;
-  expect(dialog.textContent).toContain(locale === 'zh-CN' ? 'Agent 那边的对话记录' : "the agent's conversation record");
+  expect(dialog.textContent).toContain(locale === 'zh-CN' ? '智能体那边的对话记录' : "the agent's conversation record");
   expect(dialog.textContent).toContain(locale === 'zh-CN' ? '再次发送可能产生重复' : 'could create a duplicate');
   expect(dialog.textContent).not.toMatch(/原生记录|native history/i);
   expect(dialog.textContent).not.toContain('native_tail_does_not_cover_history');

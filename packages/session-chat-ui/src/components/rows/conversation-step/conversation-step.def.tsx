@@ -21,11 +21,11 @@ function stepText(item: Step): ChatMessage {
   return { kind: 'message', id: item.id, role: 'assistant', text };
 }
 function stateLabel(item: Step, translate: ChatTranslator): string | null {
+  // A launch row is the call, not the subagent (owner 2026-09-06, `Subagent.tsx`): how the subagent ended is said by its
+  // own done row, so completed / failed / stopped never follow 「启动」. `lost` gets no done row, so its word stays here.
   if (item.kind === 'spawn-subagent-tool-call') {
-    if (item.agentStatus === 'completed') return translate('transcript.completed');
-    if (item.agentStatus === 'failed' || item.agentStatus === 'lost') return translate('transcript.failed');
-    if (item.agentStatus === 'stopped') return translate('transcript.processStepStopped');
-    if (item.status === 'done') return translate('transcript.processStepBackground');
+    if (item.agentStatus === 'lost') return translate('transcript.subagentLost');
+    if (item.status === 'done' && (!item.agentStatus || item.agentStatus === 'running')) return translate('transcript.processStepBackground');
   }
   if (item.kind === 'execute-tool-call' && item.backgroundTaskId) return translate(item.backgroundTaskDone ? 'transcript.completed' : 'transcript.processStepBackground');
   return null;

@@ -13,7 +13,7 @@
  * (justify-center、绝对定位的 inset-y-0、flex 的兜底挤压都只有真引擎说得清)。
  */
 import { createRoot, type Root } from 'react-dom/client';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { MAX_TICKS } from '@renderer/features/sessions/view/session-timeline-geometry';
 import { SessionTimelineRail } from '@renderer/features/sessions/view/session-timeline-rail';
 import type { TimelineTurn } from '@renderer/features/sessions/view/session-timeline-turns';
@@ -23,7 +23,6 @@ import '@renderer/index.css';
 // project-selectors / open-web-link read the store through app-state-ref, which app-state binds when it loads;
 // this test loaded app-state only through them, so load it here as before.
 import '@renderer/lib/stores/app-state';
-import { until, untilStable } from '../../../../../../../tests/support/awaitCondition';
 
 /** owner 报这个 bug 时的窗口:1280×900,减掉 40px 顶栏 = 聊天栏这一列的高度。 */
 const COLUMN_HEIGHT = 860;
@@ -65,10 +64,10 @@ const turns = (count: number): TimelineTurn[] =>
  * 挂上去 + 等几何**稳定**。⚠️ 不能只等两帧:轨高是 ResizeObserver 量出来的,量到之后
  * React 还要带着 2000 张预览卡重渲一遍,慢于两帧(实测那一刻量到的是首帧的 flex 挤压态)。
  */
-async function render(count: number): Promise<HTMLElement[]> {
+async function render(count: number, rows = turns(count), onJump: (anchorItemId: string) => void = () => {}): Promise<HTMLElement[]> {
   root.render(
     <SessionLocalizationProvider>
-      <SessionTimelineRail turns={turns(count)} currentTurnId={`t${count - 1}`} onJump={() => {}} />
+      <SessionTimelineRail turns={rows} currentTurnId={`t${count - 1}`} onJump={onJump} />
     </SessionLocalizationProvider>
   );
   let last = '';
@@ -149,33 +148,26 @@ describe('minimap 长会话几何 (#4874)', () => {
     );
   });
 
+  it('「你在这」那一格说的是正在读的那一轮,不是格子里最早的那条投递', async () => {
+    // owner 2026-12-05:一条几乎全是投递的长会话,最底下那格的预览却是 51 条输入之前的那条。正在读的是哪一轮
+    // (没到底时是阅读线上那一轮,到底时是最后一轮)由 session-timeline-reading 定,这里只判那一格跟着它。
+    const delivered = turns(260).map((turn) => ({ ...turn, sender: { kind: 'chat' as const, name: 'Avery' } }));
+    const jumps: string[] = [];
+    const ticks = await render(260, delivered, (anchorItemId) => jumps.push(anchorItemId));
+    const current = ticks.find((tick) => tick.dataset.tickCurrent === 'true')!;
+    expect(current.dataset.tickSpan).toBe('253-260');
+    expect(current.getAttribute('aria-label')).toContain('第 260 轮');
+    current.click();
+    expect(jumps).toEqual(['u259']);
+    // 别的格子照旧从头一轮起:轨还能带你回到会话开头。
+    expect(ticks[0].getAttribute('aria-label')).toContain('第 1 轮');
+  });
+
   it('轨自己不吃指针事件 —— 那条空白车道不许替 transcript 挡掉点击', async () => {
     await render(20);
     const rail = column.querySelector<HTMLElement>('[data-region="session-timeline"]')!;
     expect(getComputedStyle(rail).pointerEvents).toBe('none');
     const tick = column.querySelector<HTMLElement>('[data-tick-index]')!;
     expect(getComputedStyle(tick).pointerEvents).toBe('auto');
-  });
-
-  it('keeps both page controls and the jumpable ticks inside a short rail', async () => {
-    column.style.height = '72px';
-    const move = vi.fn();
-    const jump = vi.fn();
-    root.render(<SessionLocalizationProvider>
-      <SessionTimelineRail turns={turns(40)} currentTurnId="t39" onJump={jump}
-        outline={{ page: { turns: [], older: 't0', newer: 't39' }, asking: false, move }} />
-    </SessionLocalizationProvider>);
-    const nav = () => column.querySelector('nav');
-    await until('outline page controls appear', () => nav()?.querySelectorAll('button').length === 6);
-    await untilStable('the outline rail settles', () => nav()?.getBoundingClientRect().height);
-    const buttons = [...nav()!.querySelectorAll('button')];
-    const outer = column.getBoundingClientRect();
-    expect(spread(buttons).top).toBeGreaterThanOrEqual(outer.top - 0.5);
-    expect(spread(buttons).bottom).toBeLessThanOrEqual(outer.bottom + 0.5);
-    buttons[0]!.click();
-    buttons.at(-1)!.click();
-    buttons[1]!.click();
-    expect(move.mock.calls).toEqual([['older'], ['newer']]);
-    expect(jump).toHaveBeenCalledWith('u0');
   });
 });

@@ -18,6 +18,7 @@ import { createJsonlReader, jsonlParseError } from './jsonl-reader.mjs'
 import { CODEX_PREPARATION_PREFIX, retryCodexPreparation, codexBackfillWaiting } from '../../../../packages/core/src/local/codex-initialize.mjs'
 import { fileURLToPath } from 'node:url'
 import { GUGU_MCP_CONFIG_KEY } from '../mcp/gugu-mcp-name.mjs'
+import { codexSessionContextHooks, sessionContextEnv } from '../../../../packages/session-core/src/agents/plugins/helpers/session-context-hook.ts'
 import { joinPromptText, promptInputItems } from './codex-app-server-prompt.mjs'
 import { historyUnknownError, replayHistoryWithinBudget, resumeReplayRequest } from './codex-app-server-history.mjs'
 import { codexForkHandoffItems } from './codex-fork-handoff.mjs'
@@ -351,10 +352,14 @@ function mcpServerOptions(servers) {
       }
       env[envName] = value
       config[`mcp_servers.${key}.bearer_token_env_var`] = envName
+      // Gugu's own grant also answers the SessionStart hook (`sessionContextHooks`).
+      if (key === GUGU_MCP_CONFIG_KEY) Object.assign(env, sessionContextEnv(url, value))
     }
   }
+  if (env.GUGU_SESSION_CONTEXT_URL) config.hooks = codexSessionContextHooks()
   return { config, env }
 }
+
 
 /** @param {NativeThreadConfig} config */
 function applyMcpConfigFragment(config) {
@@ -1924,7 +1929,7 @@ function questionTitle(question) {
   const header = String(question?.header ?? '').trim()
   const body = String(question?.question ?? '').trim()
   if (header && body && header !== body) return `${header} — ${body}`
-  return body || header || 'Agent 有一个问题'
+  return body || header || '智能体有一个问题'
 }
 
 /** @param {string} itemId @param {UserInputQuestion & {options: UserInputOption[]}} question */

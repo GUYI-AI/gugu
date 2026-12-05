@@ -13,8 +13,6 @@ export type TurnNameMiss = 'not-a-prompt' | 'no-receipt' | 'ambiguous';
 /** How a running turn gave way to the record's copy of it: under the runtime's name (`kept`), or why not. */
 export type TurnHandover = 'kept' | TurnNameMiss;
 
-type RestoredTurn = { version: number; complete: boolean; turn: TranscriptTurn };
-
 /**
  * A person's prompt as they sent it, in place of the native prompt an agent's record holds for it.
  *
@@ -29,7 +27,14 @@ export class HostPrompts {
   private readonly known = new Map<string, HostPrompt | null>();
   private readonly missed = new Set<string>();
   private version = 0;
-  private restored = new WeakMap<TranscriptTurn, RestoredTurn>();
+  /**
+   * @@@named-by-keys - when each key last changed (`d:` a sent prompt's digest, `r:` a receipt's links, `n:` an agent
+   * message id). A turn not named yet is looked at again only when a key it was looked up by changed: a long session
+   * has thousands of such turns, and the runtime adds a key with nearly every message, so looking at all of them on
+   * each change cost seconds of the host's one thread per message.
+   */
+  private readonly changedAt = new Map<string, number>();
+  private restored = new WeakMap<TranscriptTurn, { version: number; complete: boolean; keys: readonly string[]; turn: TranscriptTurn }>();
   /** The runtime's links, before the host's copy of them can be read (`learn`). */
   private readonly linksByReceipt = new Map<string, PromptTurn[]>();
   private readonly linksByNative = new Map<string, PromptTurn>();
@@ -38,16 +43,21 @@ export class HostPrompts {
   private readonly misses = new Map<string, TurnNameMiss>();
   private readonly joinedCache = new WeakMap<TranscriptTurn, { parts: TranscriptTurn[]; turn: TranscriptTurn }>();
 
-  constructor(private readonly receipts?: HostPromptReceipts, private readonly turns?: PromptTurnReceipts,
-    private readonly display?: {
-      nativeItems: ReadonlySet<string>;
-      publishedTurns: ReadonlySet<string>;
-      replayNames?: ReadonlyMap<string, PromptTurn>;
-    }) {}
+  constructor(private readonly receipts?: HostPromptReceipts, private readonly turns?: PromptTurnReceipts) {}
 
   /** Why the record's turn `turnId` kept the record's name, as `restore` last found; undefined = it took the runtime's. */
   missOf(turnId: string): TurnNameMiss | undefined {
     return this.misses.get(turnId);
+  }
+
+  /** Changes whenever `restore` may name a turn differently. */
+  get revision(): number {
+    return this.version;
+  }
+
+  private changed(key: string): void {
+    this.version += 1;
+    this.changedAt.set(key, this.version);
   }
 
   /** The runtime's turn: what the person sent with each of its prompts, before any receipt is kept. */
@@ -57,51 +67,14 @@ export class HostPrompts {
       if (this.known.has(digest) && sameHostPrompt(this.known.get(digest), prompt)) continue;
       this.known.set(digest, this.known.has(digest) ? null : prompt);
       this.missed.delete(digest);
-      this.version += 1;
+      this.changed(`d:${digest}`);
     }
     for (const { digest, native, link } of indexPromptTurns(turn)) {
       if (digest !== undefined) {
         const links = this.linksByReceipt.get(digest) ?? [];
-        if (!links.some(one => one.turn === link.turn && one.opened === link.opened)) { this.linksByReceipt.set(digest, [...links, link]); this.version += 1; }
+        if (!links.some(one => one.turn === link.turn && one.opened === link.opened)) { this.linksByReceipt.set(digest, [...links, link]); this.changed(`r:${digest}`); }
       }
-      if (native && !this.linksByNative.has(native)) { this.linksByNative.set(native, link); this.version += 1; }
-    }
-  }
-
-  /** The producer keeps the visible, running and held turns here. Older receipts can be read from storage again. */
-  retain(turns: readonly TranscriptTurn[]): void {
-    const ids = new Set<string>();
-    const digests = new Set<string>();
-    const natives = new Set<string>();
-    const restored = new WeakMap<TranscriptTurn, RestoredTurn>();
-    for (const turn of turns) {
-      const cached = this.restored.get(turn);
-      const shown = cached?.turn ?? turn;
-      if (cached) restored.set(turn, cached);
-      ids.add(turn.id);
-      ids.add(shown.id);
-      for (const item of shown.items) {
-        const native = ownMessageId(item);
-        if (native !== undefined) natives.add(native);
-        if (item.kind === 'message' && item.role === 'user') {
-          const digest = item._meta?.[HOST_PROMPT_HASH];
-          digests.add(typeof digest === 'string' ? digest : recordedPromptDigest(item));
-        }
-      }
-    }
-    this.restored = restored;
-    pruneKeys(this.known, digests);
-    pruneKeys(this.missed, digests);
-    pruneKeys(this.unnamed, natives);
-    pruneKeys(this.misses, ids);
-    for (const [digest, links] of this.linksByReceipt) {
-      // Repeated text does not keep every old runtime turn with the same digest alive.
-      const keep = digests.has(digest) ? links.filter(link => ids.has(link.turn)) : [];
-      if (!keep.length) this.linksByReceipt.delete(digest);
-      else if (keep.length !== links.length) this.linksByReceipt.set(digest, keep);
-    }
-    for (const [native, link] of this.linksByNative) {
-      if (!natives.has(native) || !ids.has(link.turn)) this.linksByNative.delete(native);
+      if (native && !this.linksByNative.has(native)) { this.linksByNative.set(native, link); this.changed(`n:${native}`); }
     }
   }
 
@@ -111,33 +84,27 @@ export class HostPrompts {
    * opened with. A turn the record opened with a prompt sent into a running turn
    * is that turn, and goes into it. A turn that does not change is the same object.
    */
-  restore(turns: readonly TranscriptTurn[], projected?: (source: TranscriptTurn, shown: TranscriptTurn) => void): TranscriptTurn[] {
+  restore(turns: readonly TranscriptTurn[]): TranscriptTurn[] {
     const named = turns.map((turn) => {
       const cached = this.restored.get(turn);
-      if (cached && (cached.complete || cached.version === this.version)) return cached.turn;
+      if (cached && (cached.complete || cached.keys.every(key => (this.changedAt.get(key) ?? 0) <= cached.version))) return cached.turn;
       let complete = true;
+      const keys: string[] = [];
       const items = turn.items.map((item) => {
         const one = this.restoreItem(item);
-        if (one.unknown) complete = false;
+        if (one.unknown) { complete = false; keys.push(`d:${one.digest}`); }
         return one.item;
       });
       const restored = items.every((item, index) => item === turn.items[index]) ? turn : { ...turn, items };
-      if (this.display?.publishedTurns.has(turn.id)) {
-        this.restored.set(turn, { version: this.version, complete, turn: restored });
-        return restored;
-      }
-      const replay = this.display?.replayNames;
-      const name = replay?.get(turn.id);
-      const found = name ? { link: name } : replay ? { miss: 'no-receipt' as const } : this.nameOf(restored);
+      const found = this.nameOf(restored, keys);
       // A turn not named yet can still be: by a receipt kept later, or by an id the agent gives at the end of the turn.
       if ('miss' in found && found.miss !== 'not-a-prompt') complete = false;
       const next = 'link' in found ? renamed(restored, found.link) : restored;
       if ('miss' in found) this.misses.set(next.id, found.miss);
       else this.misses.delete(next.id);
-      this.restored.set(turn, { version: this.version, complete, turn: next });
+      this.restored.set(turn, { version: this.version, complete, keys, turn: next });
       return next;
     });
-    if (projected) turns.forEach((turn, at) => projected(turn, named[at]!));
     return this.joined(named);
   }
 
@@ -164,17 +131,20 @@ export class HostPrompts {
    * prompt first, then the agent's own messages; else the receipt of the opening prompt when exactly one turn was
    * opened with those words. The words alone cannot tell the same prompt sent twice apart; the agent's ids can.
    */
-  private nameOf(turn: TranscriptTurn): { link: PromptTurn } | { miss: TurnNameMiss } {
+  private nameOf(turn: TranscriptTurn, keys: string[]): { link: PromptTurn } | { miss: TurnNameMiss } {
     const opening = turn.items.find((item): item is Extract<TranscriptItem, { kind: 'message' }> => item.kind === 'message' && item.role === 'user');
     const owned = opening ? [opening, ...turn.items.filter(item => item !== opening)] : turn.items;
     for (const item of owned) {
       const native = ownMessageId(item);
-      const link = native === undefined ? undefined : this.byNative(native);
+      if (native === undefined) continue;
+      keys.push(`n:${native}`);
+      const link = this.byNative(native);
       if (link) return { link };
     }
     if (!opening) return { miss: 'not-a-prompt' };
     const digest = opening._meta?.[HOST_PROMPT_HASH];
     if (typeof digest !== 'string') return { miss: 'no-receipt' };
+    keys.push(`r:${digest}`);
     const links = [...(this.linksByReceipt.get(digest) ?? []), ...(this.turns?.byReceipt(digest) ?? [])]
       .filter((one, index, all) => all.findIndex(other => other.turn === one.turn && other.opened === one.opened) === index);
     if (links.length === 0) return { miss: 'no-receipt' };
@@ -183,9 +153,9 @@ export class HostPrompts {
   }
 
   /**
-   * The turn the agent's message `native` was in. A miss in the host's copy is remembered: every message of every
-   * unnamed record turn is looked up on each change, and the host keeps a link only for a turn the runtime ran, which
-   * `learn` has seen first.
+   * The turn the agent's message `native` was in. A miss in the host's copy is remembered: an unnamed record turn's
+   * messages are looked up again when a key of theirs changes, and the host keeps a link only for a turn the runtime
+   * ran, which `learn` has seen first.
    */
   private byNative(native: string): PromptTurn | undefined {
     const learned = this.linksByNative.get(native);
@@ -195,14 +165,20 @@ export class HostPrompts {
     return kept;
   }
 
-  private restoreItem(item: TranscriptItem): { item: TranscriptItem; unknown: boolean } {
-    if (item.kind !== 'message' || item.role !== 'user') return { item, unknown: false };
-    const keptDigest = item._meta?.[HOST_PROMPT_HASH];
-    if (typeof keptDigest === 'string' && !this.display?.nativeItems.has(item.id)) return { item, unknown: false };
-    const digest = typeof keptDigest === 'string' ? keptDigest : recordedPromptDigest(item);
+  private restoreItem(item: TranscriptItem): { item: TranscriptItem; unknown: false } | { item: TranscriptItem; unknown: true; digest: string } {
+    if (item.kind !== 'message' || item.role !== 'user' || typeof item._meta?.[HOST_PROMPT_HASH] === 'string') return { item, unknown: false };
+    const digest = recordedPromptDigest(item);
     const sent = this.lookup(digest);
-    const marked = typeof keptDigest === 'string' ? item : { ...item, _meta: { ...item._meta, [HOST_PROMPT_HASH]: digest } };
-    return { item: sent ? restoreNativePrompt(marked, sent) : marked, unknown: sent === undefined };
+    const marked = { ...item, _meta: { ...item._meta, [HOST_PROMPT_HASH]: digest } };
+    if (sent === undefined) return { item: marked, unknown: true, digest };
+    if (!sent) return { item: marked, unknown: false };
+    const { annotations: _annotations, ...rest } = marked;
+    // A receipt kept before files were linked in the words lists them beside the words: read as one written today.
+    const sizes = new Map<string, StoredPictureSize>();
+    const restored = upgradeStoredTurnFiles({ ...rest, text: sent.text, ...('files' in sent ? { files: sent.files } : {}) },
+      (id, size) => sizes.set(id, size));
+    return { item: { ...restored, ...(sizes.size ? { _meta: { ...restored._meta, [STORED_PICTURE_SIZES]: Object.fromEntries(sizes) } } : {}), content: [{ type: 'text', text: restored.text }],
+      ...(sent.annotations?.length ? { annotations: sent.annotations } : {}) }, unknown: false };
   }
 
   private lookup(digest: string): HostPrompt | null | undefined {
@@ -213,20 +189,6 @@ export class HostPrompts {
     else this.known.set(digest, kept);
     return kept;
   }
-}
-
-export function restoreNativePrompt(item: Extract<TranscriptItem, { kind: 'message' }>, sent: HostPrompt): TranscriptItem {
-  const { annotations: _annotations, ...rest } = item;
-  // A receipt kept before files were linked in the words lists them beside the words: read as one written today.
-  const sizes = new Map<string, StoredPictureSize>();
-  const restored = upgradeStoredTurnFiles({ ...rest, text: sent.text, ...('files' in sent ? { files: sent.files } : {}) },
-    (id, size) => sizes.set(id, size));
-  return { ...restored, ...(sizes.size ? { _meta: { ...restored._meta, [STORED_PICTURE_SIZES]: Object.fromEntries(sizes) } } : {}), content: [{ type: 'text', text: restored.text }],
-    ...(sent.annotations?.length ? { annotations: sent.annotations } : {}) };
-}
-
-function pruneKeys(cache: Map<string, unknown> | Set<string>, keep: ReadonlySet<string>): void {
-  for (const key of cache.keys()) if (!keep.has(key)) cache.delete(key);
 }
 
 /** `turn` under the name `link` gives it: its id, and every id in it that its old id prefixed. */

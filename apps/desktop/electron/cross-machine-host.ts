@@ -3,6 +3,7 @@ import { listDevices, type DeviceTableClient, type RuntimeAuth, type RuntimeAuth
 import { createDeviceActionCaller, type DeviceActionCaller } from '@gugu/core/cloud/deviceActionCaller'
 import { isCloudComputerNotOpen, wakeCloudComputerUntilOnline, type CloudComputerClient } from '@gugu/core/cloud/cloudComputer'
 import { createDeviceRpcRequester } from '@gugu/core/cloud/deviceRpcRequester'
+import { listMyMounts, mountsOf, type GroupMountsRpcClient } from '@gugu/core/cloud/groupMounts'
 import { createLogger } from './lib/logger'
 import { makeIdentityClient, supabase } from './supabase'
 import { openCloudDeviceRpcPipe, openSshDeviceRpcPipe } from './device-rpc-requester'
@@ -208,6 +209,15 @@ export function installCrossMachineSessionHost(deps: CrossMachineSessionHostDeps
   emdash.setOtherMachines({
     devices: () => crossMachine().devices(),
     isThisDevice: (deviceId) => crossMachine().isThisDevice(deviceId),
+    groupFolders: async (chatId) => {
+      const auth = await readAuth()
+      if (!auth?.accessToken) throw new Error('this machine is not signed in to 咕咕, so it cannot read the group\'s folders')
+      const [mounts, here] = await Promise.all([
+        listMyMounts(makeIdentityClient(auth.accessToken) as unknown as GroupMountsRpcClient),
+        crossMachine().thisDevice(),
+      ])
+      return mountsOf(mounts, chatId).filter((mount) => mount.deviceId === here.deviceId).map((mount) => mount.path)
+    },
     appSpawn: (app, deviceId, action) => crossMachine().appSpawn(app, deviceId, action),
     sessions: (since, options) => crossMachine().sessionsElsewhere(since, options),
     sessionHome: (sessionId) => crossMachine().sessionHome(sessionId),

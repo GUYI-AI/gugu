@@ -1,5 +1,4 @@
-import { ChevronDown, ChevronUp } from '@/lib/icons';
-import { formatNumber, metadataSeparator } from '@/i18n/format'
+import { metadataSeparator } from '@/i18n/format'
 import { memo, useCallback, useLayoutEffect, useRef, useState } from 'react';
 import { HoverCard } from '@/components/ui/RowHoverCard';
 import { useProbedRef } from '@/lib/overlayOcclusion';
@@ -14,7 +13,6 @@ import {
 } from './session-timeline-geometry';
 import { ticksFromTurns, type TimelineSender, type TimelineTurn } from './session-timeline-turns';
 import { chatDisplayName } from '@renderer/lib/chat/chat-name';
-import type { useOutline } from './session-timeline-outline';
 
 /**
  * The rail itself: ticks, lens and preview cards, given the turns. Split from
@@ -47,15 +45,13 @@ export function SessionTimelineRail({
   currentTurnId,
   onJump,
   railRef,
-  outline,
 }: {
   turns: TimelineTurn[];
-  /** The turn under the reading line; its tick is drawn solid. */
+  /** The turn being read (under the reading line; the last turn at the bottom); its tick is drawn solid. */
   currentTurnId: string | null;
   onJump: (anchorItemId: string) => void;
   /** `SessionTimeline` reads the reading line off this node's parent. */
   railRef?: React.RefObject<HTMLElement | null>;
-  outline?: ReturnType<typeof useOutline>;
 }) {
   const { translate } = useSessionMessages();
   const ownRef = useRef<HTMLElement | null>(null);
@@ -70,7 +66,7 @@ export function SessionTimelineRail({
   const latestJump = useRef(onJump);
   latestJump.current = onJump;
   const jump = useCallback((anchorItemId: string) => latestJump.current(anchorItemId), []);
-  const hasTurns = turns.length > 0 || Boolean(outline?.page.older || outline?.page.newer);
+  const hasTurns = turns.length > 0;
   useLayoutEffect(() => {
     const rail = navRef.current;
     if (!rail) return;
@@ -82,15 +78,11 @@ export function SessionTimelineRail({
     return () => observer.disconnect();
   }, [navRef, hasTurns]);
 
-  if (!hasTurns) return null;
+  if (turns.length === 0) return null;
 
-  const paging = Number(Boolean(outline?.page.older)) + Number(Boolean(outline?.page.newer));
-  const capacity = railCapacity(railHeight - paging * ITEM_SIZE);
-  let stride = turnsPerTick(turns.length, capacity);
-  let ticks = ticksFromTurns(turns, stride, paging > 0);
-  // Keeping the page and the loaded end apart can cost one tick: take the next stride rather than overflow the column.
-  while (ticks.length > capacity && stride < turns.length) ticks = ticksFromTurns(turns, ++stride, true);
+  const stride = turnsPerTick(turns.length, railCapacity(railHeight));
   const currentIndex = currentTurnId ? turns.findIndex((turn) => turn.id === currentTurnId) : -1;
+  const ticks = ticksFromTurns(turns, stride, currentIndex);
 
   return (
     <nav
@@ -98,16 +90,14 @@ export function SessionTimelineRail({
       data-region="session-timeline"
       data-timeline-stride={stride}
       aria-label={translate('session.timelineLabel')}
-      aria-busy={outline?.asking}
       // inset-y-0 + justify-center:轨道**就是**这一列的高度,格数由它算出来,所以永远落在框内。
       // ❌ top-1/2 + -translate-y-1/2 —— 那是让一条「内容高度」的轨从中点往两头长,越长越出框。
       // 轨占满整列后自己不吃指针事件,否则那 36px 宽的空白车道会替 transcript 挡掉点击。
       className="pointer-events-none absolute inset-y-0 left-3 z-10 flex flex-col items-start justify-center"
     >
-      {outline?.page.older && <OutlinePageButton direction="older" outline={outline} />}
       {ticks.map((tick, index) => (
         <TimelineTick
-          key={tick.turn.id}
+          key={tick.from}
           turn={tick.turn}
           from={tick.from}
           to={tick.to}
@@ -121,21 +111,7 @@ export function SessionTimelineRail({
           onJump={jump}
         />
       ))}
-      {outline?.page.newer && <OutlinePageButton direction="newer" outline={outline} />}
     </nav>
-  );
-}
-
-function OutlinePageButton({ direction, outline }: { direction: 'older' | 'newer'; outline: ReturnType<typeof useOutline> }) {
-  const { translate } = useSessionMessages();
-  const Icon = direction === 'older' ? ChevronUp : ChevronDown;
-  const label = translate(direction === 'older' ? 'session.timelineOlderPage' : 'session.timelineNewerPage');
-  return (
-    <button type="button" className="pointer-events-auto shrink-0 rounded-sm text-foreground-muted hover:text-foreground"
-      style={{ width: ITEM_SIZE, height: ITEM_SIZE }} aria-label={label} title={label} disabled={outline.asking}
-      onClick={() => outline.move(direction)}>
-      <Icon size={ITEM_SIZE} aria-hidden="true" />
-    </button>
   );
 }
 
@@ -160,7 +136,7 @@ const TimelineTick = memo(function TimelineTick({ turn, chat, from, to, delivere
   const previewRef = useProbedRef<HTMLDivElement>('session-preview-card');
   const spansMany = to > from;
   const label = senderLabel(turn.sender, chat, translate);
-  const range = translate('session.timelineTurnRange', { from: formatNumber(from), to: formatNumber(to) });
+  const range = translate('session.timelineTurnRange', { from, to });
   // design.md:blue 只表示 live/running/connected/**currently selected**;「这一轮是不是
   // 从别处送进来的」是来源属性,不是活的状态,不该抢那个蓝 —— 2026-09-22 按它改:isCurrent
   // 一件事拿蓝(foreground-info = --live),delivered 只改墨的填充比例(深浅)分来源。

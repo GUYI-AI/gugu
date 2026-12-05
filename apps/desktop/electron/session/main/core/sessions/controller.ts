@@ -8,7 +8,7 @@ import { getSessions } from './getSessions';
 import { getSessionsForProject } from './getSessionsForProject';
 import { getUnarchivedSession } from './getUnarchivedSession';
 import { forkSession } from './fork-session';
-import { getOutlinePage } from './session-outline';
+import { getOutline } from './session-outline';
 import { hydrateSession } from './hydrateSession';
 import { markSessionSeen } from './markSessionSeen';
 import { renameSession } from './renameSession';
@@ -37,7 +37,7 @@ import { setSessionsOnScreen } from './sessions-on-screen';
  */
 export const sessionController = createRPCController({
   getSessions,
-  getOutlinePage,
+  getOutline,
   forkSession,
   restartSession,
   switchSessionRuntime,

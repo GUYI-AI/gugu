@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto';
 import type { Dirent } from 'node:fs';
 import { readdir } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
@@ -14,7 +13,6 @@ import type { RecordEntry, SessionRecordLocator, SessionRecordSource } from '../
 import { createJsonlTailSource } from './jsonl-tail-source';
 import { CodexRecordEvents } from './codex-record-events';
 import { RECORD_START, type RecordNode } from './record-tree';
-import type { RecordDiskIndex } from './record-disk-index';
 import { openWindowByteSource } from '../window-cache/file-source';
 import { childState, withSubagentSources } from './subagent-sources';
 import {
@@ -43,18 +41,19 @@ const DIR_CONCURRENCY = 16;
  */
 type Child = { id: string; name: string; callId: string; session?: string; model?: string };
 type Ordinals = {
-  turn: number; item: number; userSeen: boolean;
-  /** The previous line on the chain and the logical end of the turn stack on disk. */
-  last: string; threadTurns: number;
+  turn: number; item: number; userSeen: boolean; calls: Record<string, Record<string, unknown>>; children: Record<string, Child>;
+  /** The previous line on the chain, and the turns still in the thread: each turn's first line and the line before it. */
+  last: string; turns: Array<{ id: string; parent: string }>;
   /** The running turn's own id (`task_started.turn_id`), null when its line has none. */
   turnId: string | null;
+  failedImageCalls: readonly string[];
   /**
    * @@@codex-output-items - Codex's history is the items it completes in a turn (`item_completed` `AgentMessage` /
    * `Reasoning`), each written just before the model output it names. A record that writes them (`outputItems`) shows
    * only the outputs Codex completed: one with no item (the handoff summary a `/compact` turn writes) is `held` until
    * its turn says what it is: a completed compaction takes it as its summary; anything else lets it out at the turn's end.
    */
-  outputItems: boolean; completedGroup: number; heldGroup: number; heldCount: number;
+  outputItems: boolean; completed: string[]; held: Array<{ id: string; entry: RecordEntry }>;
   /**
    * @@@codex-user-item - The person's message last read, until Codex says its id for it: Codex records the prompt
    * (`response_item`) and on the next line completes it as a `UserMessage` item, whose id is the one the app-server gives
@@ -63,50 +62,8 @@ type Ordinals = {
   userMessage: string | null;
 };
 
-const initialOrdinals = (): Ordinals => ({ turn: 0, item: -1, userSeen: false, last: RECORD_START, threadTurns: 0, turnId: null,
-  outputItems: false, completedGroup: 0, heldGroup: 0, heldCount: 0, userMessage: null });
-const CALLS = 'codex-calls', CHILDREN = 'codex-children', CHILD_NAMES = 'codex-child-names', THREAD_TURNS = 'codex-thread-turns';
-
-type HeldOutput = { entry: RecordEntry; previous: number | null };
-const heldRows = (state: Ordinals) => `codex-held:${state.heldGroup}`;
-const heldItems = (state: Ordinals) => `codex-held-items:${state.heldGroup}`;
-const completedItems = (state: Ordinals) => `codex-completed:${state.completedGroup}`;
-
-function holdOutput(index: RecordDiskIndex, state: Ordinals, id: string, entry: RecordEntry): void {
-  const previous = index.get<number>(heldItems(state), id) ?? null;
-  const key = ++state.heldCount;
-  index.put(heldRows(state), String(key), { entry, previous } satisfies HeldOutput);
-  index.put(heldItems(state), id, key);
-}
-
-function releaseOutput(index: RecordDiskIndex, state: Ordinals, id: string): RecordEntry[] {
-  const released: RecordEntry[] = [];
-  const rows = heldRows(state);
-  const items = heldItems(state);
-  let key = index.get<number | null>(items, id) ?? null;
-  if (key === null) return released;
-  while (key !== null) {
-    const row: HeldOutput | undefined = index.get<HeldOutput>(rows, String(key));
-    if (!row) throw new Error('Missing Codex held output row');
-    released.push(row.entry);
-    index.put(rows, String(key), null);
-    key = row.previous;
-  }
-  index.put(items, id, null);
-  return released.reverse();
-}
-
-function drainOutput(index: RecordDiskIndex, state: Ordinals): RecordEntry[] {
-  const released: RecordEntry[] = [];
-  const rows = heldRows(state);
-  for (let key = 1; key <= state.heldCount; key++) {
-    const row = index.get<HeldOutput | null>(rows, String(key));
-    if (row) released.push(row.entry);
-  }
-  state.heldGroup++;
-  state.heldCount = 0;
-  return released;
-}
+const initialOrdinals = (): Ordinals => ({ turn: 0, item: -1, userSeen: false, calls: {}, children: {}, last: RECORD_START, turns: [], turnId: null,
+  outputItems: false, completed: [], held: [], userMessage: null, failedImageCalls: [] });
 
 export function createCodexJsonlSource(locator: SessionRecordLocator, options?: SessionRecordSourceOptions, nativeChild = false, ancestors: ReadonlySet<string> = new Set()): SessionRecordSource {
   const lineage = new Set(ancestors);
@@ -117,34 +74,30 @@ export function createCodexJsonlSource(locator: SessionRecordLocator, options?: 
     // 12: outputs are held until Codex completes them as items (`@@@codex-output-items`).
     // 13: messages carry Codex's own item ids (`@@@codex-user-item`).
     // 14: a native image generation keeps its original slot and explicit terminal status.
-    // 15: historical decoder indexes are committed independently of the small scalar state.
-    resumeVersion: 15,
+    resumeVersion: 14,
     resolve: () => options?.readMode === 'snapshot' || nativeChild ? resolveRolloutFile(locator, options?.readMode === 'snapshot') : resolveLiveRollout(locator),
     watch: (failed) => new CodexRecordEvents({ ...locator, roots: threadRoots(locator) }, failed),
     continuesElsewhere: true,
     // A child's record is named by a line already written in its parent's: one that is missing is a failure.
-    ...(nativeChild ? {} : { awaitsRecord: true as const, locatesOutputs: true as const }),
+    ...(nativeChild ? {} : { awaitsRecord: true as const }),
     prefixes: (path) => rolloutPrefixes(locator, path),
     initial: () => initialOrdinals(),
+    // `calls`, `children`, `turns`, `completed` and `held` are replaced, never changed in place: a snapshot need not copy them.
     snapshot: (ordinals) => ({ ...ordinals }),
-    childIds: (index, revision) => index.keys(CHILDREN, revision),
+    childIds: (ordinals) => Object.keys(ordinals.children),
     node: codexRecordNode,
-    decode: (record, ordinals, index) => decodeCodexLine(record, ordinals, index!, locator, nativeChild, lineage),
+    decode: (record, ordinals) => decodeCodexLine(record, ordinals, locator, nativeChild, lineage),
   });
   return withSubagentSources(
     root,
     // A child's pictures are in its own file: a place kept for them would point into the root record.
-    (id) => {
-      const suffix = createHash('sha256').update(id).digest('hex').slice(0, 16);
-      const childOptions = options && { ...options, fill: undefined, ...(options.indexFile ? { tailDriver: 'external' as const } : {}), indexFile: options.indexFile && `${options.indexFile}-${suffix}` };
-      return createCodexJsonlSource({ ...locator, recordPath: undefined, providerSessionId: id }, childOptions, true, lineage);
-    },
+    (id) => createCodexJsonlSource({ ...locator, recordPath: undefined, providerSessionId: id }, options && { ...options, fill: undefined }, true, lineage),
     () => createCodexJsonlSource(locator, options, nativeChild, ancestors),
     options,
   );
 }
 
-function codexRecordNode(record: Record<string, unknown>, ordinals: Ordinals, index: RecordDiskIndex): RecordNode {
+function codexRecordNode(record: Record<string, unknown>, ordinals: Ordinals): RecordNode {
   // 序号按**每一条记录**推进，不按「解出了 event 的记录」推进:
   // 这样以后给某个记录类型补上解码，已有 key 不会整体错位。回退掉的行也照样数。
   const codex = readCodexRecord(record);
@@ -158,18 +111,18 @@ function codexRecordNode(record: Record<string, unknown>, ordinals: Ordinals, in
   ordinals.last = id;
   const rollback = rolledBackTurns(record);
   if (rollback !== null) {
-    const back = rollBack(ordinals, rollback, index);
+    const back = rollBack(ordinals, rollback);
     return { id, parent: back === undefined ? parent : back, kind: 'rewind' };
   }
   if (!codex.turnStart) return { id, parent, kind: 'line' };
-  index.put(THREAD_TURNS, String(++ordinals.threadTurns), parent);
+  ordinals.turns = [...ordinals.turns, { id, parent }];
   const turnId = asRecord(record.payload)?.turn_id;
   ordinals.turnId = typeof turnId === 'string' && turnId ? turnId : null;
   return { id, parent, kind: 'prompt' };
 }
 
 function decodeCodexLine(
-  record: Record<string, unknown>, ordinals: Ordinals, index: RecordDiskIndex, locator: SessionRecordLocator,
+  record: Record<string, unknown>, ordinals: Ordinals, locator: SessionRecordLocator,
   nativeChild: boolean, lineage: ReadonlySet<string>,
 ): RecordEntry[] {
   const codex = readCodexRecord(record);
@@ -182,31 +135,40 @@ function decodeCodexLine(
   }
   if (rolledBackTurns(record) !== null) return [];
   // A turn's bounds let out what it held: it was no compaction's summary.
-  const released = (codex.turnStart || codex.end) ? drainOutput(index, ordinals) : [];
-  if (codex.turnStart || codex.end) ordinals.completedGroup++;
+  const released = (codex.turnStart || codex.end) ? ordinals.held.map((held) => held.entry) : [];
+  if (codex.turnStart || codex.end) {
+    ordinals.held = [];
+    ordinals.completed = [];
+    ordinals.failedImageCalls = [];
+  }
   const item = codex.item;
-  const failedImages = `codex-failed-images:${ordinals.completedGroup}`;
-  if (item?.kind === 'image_generation' && item.status === 'failed') index.put(failedImages, item.id);
+  if (item?.kind === 'image_generation' && item.status === 'failed') {
+    ordinals.failedImageCalls = [...ordinals.failedImageCalls, item.id];
+  }
   // A model-facing explanation can follow the native failure without a failure flag of its own.
-  if (item?.kind === 'tool_result' && index.has(failedImages, item.callId)) item.failed = true;
+  if (item?.kind === 'tool_result' && ordinals.failedImageCalls.includes(item.callId)) item.failed = true;
   if (nativeChild && codex.turnStart) return [...released, { key, at: parseTimestamp(codex.timestamp), event: childState(locator.providerSessionId, 'in_progress') }];
-  const peer = decodeCodexPeer(record, codex, key, index, lineage);
+  const peer = decodeCodexPeer(record, codex, key, ordinals, lineage);
   if (peer) return peer;
-  const completed = decodeCodexCompletion(codex, key, ordinals, index);
+  const completed = decodeCodexCompletion(codex, key, ordinals);
   if (completed) return completed;
-  return decodeCodexItem(codex, key, ordinals, index, released, locator);
+  return decodeCodexItem(codex, key, ordinals, released, locator);
 }
 
-function decodeCodexCompletion(codex: CodexRecord, key: string, ordinals: Ordinals, index: RecordDiskIndex): RecordEntry[] | null {
+function decodeCodexCompletion(codex: CodexRecord, key: string, ordinals: Ordinals): RecordEntry[] | null {
   if (codex.completedOutput) {
     ordinals.outputItems = true;
-    const own = releaseOutput(index, ordinals, codex.completedOutput);
-    if (own.length > 0) return own;
-    index.put(completedItems(ordinals), codex.completedOutput);
+    const own = ordinals.held.filter((held) => held.id === codex.completedOutput);
+    if (own.length > 0) {
+      ordinals.held = ordinals.held.filter((held) => held.id !== codex.completedOutput);
+      return own.map((held) => held.entry);
+    }
+    ordinals.completed = [...ordinals.completed, codex.completedOutput];
     return [];
   }
   if (codex.item?.kind === 'compaction') {
-    const summary = drainOutput(index, ordinals).flatMap(entry => entry.event?.kind === 'message' ? [entry.event.text] : []).join('\n\n');
+    const summary = ordinals.held.flatMap((held) => held.entry.event?.kind === 'message' ? [held.entry.event.text] : []).join('\n\n');
+    ordinals.held = [];
     const at = parseTimestamp(codex.timestamp);
     return [{ key, ...(at !== undefined ? { at } : {}), event: { kind: 'compaction', compactionId: codex.item.id, status: 'completed', ...(summary ? { summary } : {}) } }];
   }
@@ -214,18 +176,18 @@ function decodeCodexCompletion(codex: CodexRecord, key: string, ordinals: Ordina
 }
 
 function decodeCodexPeer(
-  record: Record<string, unknown>, codex: CodexRecord, key: string, index: RecordDiskIndex, lineage: ReadonlySet<string>,
+  record: Record<string, unknown>, codex: CodexRecord, key: string, ordinals: Ordinals, lineage: ReadonlySet<string>,
 ): RecordEntry[] | null {
   const item = codex.item;
   if (item?.kind === 'tool_call' && item.namespace === 'collaboration') {
     let input = item.input;
     if (typeof input === 'string') { try { input = JSON.parse(input); } catch { input = null; } }
-    if (asRecord(input)) index.put(CALLS, item.id, input);
+    if (asRecord(input)) ordinals.calls = { ...ordinals.calls, [item.id]: { ...asRecord(input), name: item.name } };
     return [];
   }
-  if (item?.kind === 'tool_result' && index.has(CALLS, item.callId)) return [];
-  if (item?.kind === 'subagent') return codexChildEntries(item, codex, key, index, lineage);
-  const answer = finalAnswer(record, index);
+  if (item?.kind === 'tool_result' && ordinals.calls[item.callId]) return [];
+  if (item?.kind === 'subagent') return codexChildEntries(item, codex, key, ordinals, lineage);
+  const answer = finalAnswer(record, ordinals.children);
   if (answer) return [{ key, at: parseTimestamp(codex.timestamp), event: {
     kind: 'subagent_done', parentRecord: true, toolCallId: answer.child.id, agentId: answer.child.id, status: 'completed', outputText: answer.text } }];
   return null;
@@ -233,21 +195,18 @@ function decodeCodexPeer(
 
 function codexChildEntries(
   item: Extract<CodexRecordItem, { kind: 'subagent' }>, codex: CodexRecord,
-  key: string, index: RecordDiskIndex, lineage: ReadonlySet<string>,
+  key: string, ordinals: Ordinals, lineage: ReadonlySet<string>,
 ): RecordEntry[] {
   // Native peer activity may point back to this record or one of its ancestors.
   if (lineage.has(item.threadId)) return [];
-  const input = index.get<Record<string, unknown>>(CALLS, item.id) ?? {};
-  const existing = index.get<Child>(CHILDREN, item.threadId);
-  const child = existing ?? {
+  const input = ordinals.calls[item.id] ?? {};
+  const child = ordinals.children[item.threadId] ?? {
     id: item.threadId, name: item.name, callId: item.id,
     ...(typeof input.message === 'string' ? { session: input.message } : {}),
     ...(typeof input.model === 'string' ? { model: input.model } : {}),
   };
-  if (!existing) {
-    index.put(CHILDREN, child.id, child);
-    index.put(CHILD_NAMES, child.name, child.id);
-  }
+  const first = !ordinals.children[item.threadId];
+  ordinals.children = { ...ordinals.children, [item.threadId]: child };
   const at = parseTimestamp(codex.timestamp);
   // The child's own record updates its card; the root's `completed` / `interrupted` activity is the row saying it
   // ended, in the root turn that was running when it did (a completed child's text arrives with its FINAL_ANSWER,
@@ -255,7 +214,7 @@ function codexChildEntries(
   const ended = item.activity === 'completed' ? 'completed' : item.activity === 'interrupted' ? 'stopped' : null;
   const done: RecordEntry[] = ended
     ? [{ key, at, event: { kind: 'subagent_done', parentRecord: true, toolCallId: child.id, agentId: child.id, status: ended } }] : [];
-  if (existing) return done;
+  if (!first) return done;
   return [{ key: `${key}#0`, at, event: {
     kind: 'subagent', toolCallId: child.id, subagentSessionId: child.id,
     ...(child.name ? { title: child.name } : {}),
@@ -267,12 +226,12 @@ function codexChildEntries(
   } }, ...done];
 }
 
-function decodeCodexItem(codex: CodexRecord, key: string, ordinals: Ordinals, index: RecordDiskIndex, released: RecordEntry[], locator: SessionRecordLocator): RecordEntry[] {
+function decodeCodexItem(codex: CodexRecord, key: string, ordinals: Ordinals, released: RecordEntry[], locator: SessionRecordLocator): RecordEntry[] {
   const entry = decode(codex, key, locator);
   const event = entry?.event;
   const output = codex.item?.kind === 'thinking' || (codex.item?.kind === 'text' && codex.item.role === 'assistant') ? codex.item : null;
-  if (entry && output?.id && ordinals.outputItems && !index.has(completedItems(ordinals), output.id)) {
-    holdOutput(index, ordinals, output.id, entry);
+  if (entry && output?.id && ordinals.outputItems && !ordinals.completed.includes(output.id)) {
+    ordinals.held = [...ordinals.held, { id: output.id, entry }];
     return released;
   }
   if (released.length > 0) return [...released, ...(entry ? [entry] : [])];
@@ -306,33 +265,25 @@ function rolledBackTurns(record: Record<string, unknown>): number | null {
  * back turns stay in the file: the rollback line hangs off the line before the first of them, which makes them an
  * abandoned branch (`record-tree.ts`). Undefined = nothing to take back.
  */
-function rollBack(ordinals: Ordinals, count: number, index: RecordDiskIndex): string | undefined {
-  if (count <= 0 || ordinals.threadTurns === 0) return undefined;
-  const kept = Math.max(0, Math.trunc(ordinals.threadTurns - count));
-  const parent = index.get<string>(THREAD_TURNS, String(kept + 1));
-  if (parent === undefined) throw new Error('Missing Codex rollback anchor');
-  ordinals.threadTurns = kept;
-  return parent;
+function rollBack(ordinals: Ordinals, count: number): string | undefined {
+  if (count <= 0 || ordinals.turns.length === 0) return undefined;
+  const kept = ordinals.turns.slice(0, Math.max(0, ordinals.turns.length - count));
+  const first = ordinals.turns[kept.length]!;
+  ordinals.turns = kept;
+  return first.parent;
 }
 
 /** A child's final answer, which Codex hands to its parent as an `agent_message` in the parent's record:
  * `Message Type: FINAL_ANSWER` … `Payload:` and the child's reply. */
-function finalAnswer(record: Record<string, unknown>, index: RecordDiskIndex): { child: Child; text: string } | null {
+function finalAnswer(record: Record<string, unknown>, children: Record<string, Child>): { child: Child; text: string } | null {
   const payload = asRecord(record.payload);
   if (record.type !== 'response_item' || payload?.type !== 'agent_message' || typeof payload.author !== 'string') return null;
   // A path names one live agent at a time (Codex refuses a second live one), so the latest child with it is the sender.
-  const childId = index.get<string>(CHILD_NAMES, payload.author);
-  const child = childId === undefined ? undefined : index.get<Child>(CHILDREN, childId);
+  const child = Object.values(children).findLast((candidate) => candidate.name === payload.author);
   if (!child || !Array.isArray(payload.content)) return null;
   const text = payload.content.map((part: unknown) => asRecord(part)?.text).filter((part): part is string => typeof part === 'string').join('');
   const reply = /^Message Type: FINAL_ANSWER\n[\s\S]*?\nPayload:\n([\s\S]*)$/.exec(text)?.[1];
   return reply === undefined ? null : { child, text: reply };
-}
-
-/** The tool result one Codex rollout line holds, decoded as the source decodes it (`readToolOutput`). */
-export function codexToolOutputs(line: Record<string, unknown>, locator: SessionRecordLocator): NormalizedEvent[] {
-  const event = decode(readCodexRecord(line), '', locator)?.event;
-  return event?.kind === 'tool_update' ? [event] : [];
 }
 
 function decode(record: CodexRecord, key: string, locator: SessionRecordLocator): RecordEntry | null {

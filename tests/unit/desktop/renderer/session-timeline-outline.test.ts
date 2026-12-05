@@ -25,10 +25,6 @@ const envelope = (overrides: Partial<Parameters<typeof renderDeliveryEnvelope>[0
 const rowsOf = (turns: readonly TranscriptTurn[]): OutlineMessageRow[] => turns.flatMap(one => one.items.flatMap(item => item.kind === 'message'
   ? [{ turnId: one.id, referenceId: one.referenceId ?? null, initiator: one.initiator, itemId: item.id, role: item.role, text: item.text }] : []));
 
-/** The outline the machine stores for these turns: each entry keeps its turn's place, as `outlineEntryOfTurn` writes it. */
-const outlineOf = (turns: readonly TranscriptTurn[]) =>
-  outlineOfMessages(rowsOf(turns)).map(one => ({ ...one, seq: turns.find(each => each.id === one.id)!.seq }));
-
 const transcript: TranscriptTurn[] = [
   turn(0, 'user', [msg('s:turn:s0:u', 'user', '  typed ask  '), tool('s:turn:s0:t'), msg('s:turn:s0:a', 'assistant', 'first reply'), msg('s:turn:s0:b', 'assistant', 'later')]),
   // Three inputs in one provider turn; the second has no reply before the third.
@@ -62,13 +58,13 @@ const comparable = (turns: ReturnType<typeof timelineTurnsFromTranscript>) => tu
 describe('the rail reads the same entries off an outline as off the turns', () => {
   it.each([['with a directory', directory], ['without one', {}]] as const)('%s', (_name, options) => {
     const loaded = timelineTurnsFromTranscript(transcript, self, options);
-    const outlined = timelineTurnsFromOutline(outlineOf(transcript), self, options);
+    const outlined = timelineTurnsFromOutline(outlineOfMessages(rowsOf(transcript)), self, options);
     expect(comparable(outlined)).toEqual(comparable(loaded));
     expect(loaded.length).toBeGreaterThan(6);
   });
 
   it('shows what the directory comes to know, without asking the machine again', () => {
-    const outline = outlineOf(transcript);
+    const outline = outlineOfMessages(rowsOf(transcript));
     const before = timelineTurnsFromOutline(outline, self, {}).map(one => one.prompt);
     const after = timelineTurnsFromOutline(outline, self, directory).map(one => one.prompt);
     // Ada's type came with her delivery; Bo's is known only to the directory, and Cy turns out to be an agent.
@@ -77,14 +73,14 @@ describe('the rail reads the same entries off an outline as off the turns', () =
   });
 
   it('anchors an entry on its message and carries the reference a reveal is asked with', () => {
-    const outlined = timelineTurnsFromOutline(outlineOf(transcript), self, directory);
+    const outlined = timelineTurnsFromOutline(outlineOfMessages(rowsOf(transcript)), self, directory);
     expect(outlined[0]).toMatchObject({ id: 's:turn:s0', anchorItemId: 's:turn:s0:u', itemIds: ['s:turn:s0:u'], reference: 's:turn:s0:u' });
     expect(outlined.at(-1)).toMatchObject({ id: 's:turn:s11', anchorItemId: 's:turn:s11:u', reference: 'ref-11:u' });
   });
 
   it('keeps previews short, whatever the message holds', () => {
     const long = 'é'.repeat(5_000);
-    const [input] = outlineOf([turn(0, 'user', [msg('u', 'user', long), msg('a', 'assistant', long)])])[0]!.inputs;
+    const [input] = outlineOfMessages(rowsOf([turn(0, 'user', [msg('u', 'user', long), msg('a', 'assistant', long)])]))[0]!.inputs;
     expect([...input!.candidates[0]!.text]).toHaveLength(OUTLINE_PROMPT_CHARS);
     expect([...input!.reply]).toHaveLength(OUTLINE_REPLY_CHARS);
   });
@@ -93,11 +89,11 @@ describe('the rail reads the same entries off an outline as off the turns', () =
     const quoted = messageQuoteText({ kind: 'session', sessionId: 's', itemId: 'a' }, 'the quoted answer', 'Agent') + 'my follow-up';
     const turns = [turn(0, 'user', [msg('s:turn:s0:u', 'user', quoted), msg('s:turn:s0:a', 'assistant', 'ok')])];
     expect(timelineTurnsFromTranscript(turns, self).map(one => one.prompt)).toEqual(['my follow-up']);
-    expect(timelineTurnsFromOutline(outlineOf(turns), self).map(one => one.prompt)).toEqual(['my follow-up']);
+    expect(timelineTurnsFromOutline(outlineOfMessages(rowsOf(turns)), self).map(one => one.prompt)).toEqual(['my follow-up']);
   });
 
   it('lists no turn that has nothing a rail could show', () => {
-    const outline = outlineOf(transcript);
+    const outline = outlineOfMessages(rowsOf(transcript));
     expect(outline.map(one => one.id)).toEqual([0, 1, 2, 5, 6, 7, 8, 11].map(seq => `s:turn:s${seq}`));
   });
 });

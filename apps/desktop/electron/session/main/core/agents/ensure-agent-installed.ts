@@ -46,11 +46,11 @@ export function describeAgentInstallFailure(provider: string, error: DependencyI
   const reason = ((): string => {
     switch (error.type) {
       case 'unknown-dependency':
-        return `咕咕无法识别该 agent / unknown agent (${error.id})`;
+        return `咕咕无法识别该智能体 / unknown agent (${error.id})`;
       case 'no-install-command':
         return '这台机器的系统上没有可用的安装方式 / no install method for this platform';
       case 'not-detected-after-install':
-        return '安装命令已完成,但仍未检测到该 agent / installed, but still not found afterwards';
+        return '安装命令已完成,但仍未检测到该智能体 / installed, but still not found afterwards';
       case 'unsupported-host':
         return '无法在这台机器上安装,请先手动安装 / cannot install here; install it manually';
       case 'permission-denied':

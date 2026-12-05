@@ -3,9 +3,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { TranscriptTurn } from '../acp/models/turns/turn';
-import { HOST_PROMPT_HASH, nativePromptDigest, nativePromptMeta, type HostPrompt, type PromptTurn } from '../acp/native-prompt';
-import { createSessionRecordSource, createSessionTimeline } from './index';
+import { HOST_PROMPT_HASH, nativePromptMeta, type HostPrompt } from '../acp/native-prompt';
 import { HostPrompts } from './host-prompts';
+import { createSessionRecordSource, createSessionTimeline } from './index';
 
 // What the host sends for a task turn with a picture (`cell.ts`): the picture, the person's words if any, and host
 // context the person did not write (`hiddenContext`, such as a mentioned issue).
@@ -142,92 +142,42 @@ describe('a running turn that sent only a picture', () => {
   });
 });
 
-function rawPrompt(id: string, text: string, native = id): TranscriptTurn {
-  return { id, seq: 0, initiator: 'user', items: [
-    { kind: 'message', id: `${id}:message:${native}`, seq: 0, role: 'user', text },
-  ] };
-}
+describe('a long record on each live update', () => {
+  // Turns the host kept no receipt for stay unnamed: their names can still come, but only from what names them.
+  const TURNS = 200;
+  const live = (...more: string[]) => ({ id: 'S:turn:live', seq: 0, initiator: 'user', referenceId: 'ref-live', items: [
+    { kind: 'message', id: 'S:turn:live:message:client-1', seq: 0, role: 'user', text: 'now', _meta: { guguNativeMessageId: 'native-live' } },
+    ...more.map((id, seq) => ({ kind: 'message', id: `S:turn:live:message:${id}`, seq: seq + 1, role: 'assistant', text: id })),
+  ] }) as TranscriptTurn;
 
-function learnedPrompt(id: string, original: string, recorded: string, native = id): TranscriptTurn {
-  return { ...rawPrompt(id, original), referenceId: id, items: [
-    { kind: 'message', id: `${id}:message:client`, seq: 0, role: 'user', text: original,
-      _meta: { [HOST_PROMPT_HASH]: nativePromptDigest(recorded), guguNativeMessageId: native } },
-  ] };
-}
+  async function longTimeline() {
+    const root = await record('claude', Array.from({ length: TURNS }, (_, i) => `prompt ${i}`));
+    const promptTurns = { byReceipt: vi.fn(() => []), byNativeId: vi.fn(() => undefined) };
+    const timeline = await createSessionTimeline(createSessionRecordSource({ harness: 'claude', providerSessionId: SESSION, roots: [root] }),
+      { sessionId: 'S', promptTurns });
+    timeline.syncActiveTurn(live());
+    expect(timeline.getSnapshot({ limit: TURNS + 10 }).turns).toHaveLength(TURNS + 1);
+    return { timeline, promptTurns };
+  }
 
-describe('host prompts retained by the display window', () => {
-  it('releases finished prompt bodies and turn links while keeping running and held links', () => {
-    const prompts = new HostPrompts();
-    for (let index = 0; index < 200; index++) {
-      prompts.learn(learnedPrompt(`runtime-${index}`, 'host original', `sent-${index}`, `recorded-${index}`));
-    }
-    const released = rawPrompt('recorded-0', 'sent-0');
-    expect(prompts.restore([released])[0]).toMatchObject({ id: 'runtime-0', items: [{ text: 'host original' }] });
-    const running = learnedPrompt('running', 'running original', 'running sent', 'native-running');
-    const held = learnedPrompt('held', 'held original', 'held sent', 'native-held');
-    prompts.learn(running);
-    prompts.learn(held);
-    prompts.retain([running, held]);
-
-    expect(prompts.restore([released])[0]).toMatchObject({ id: 'recorded-0', items: [{ text: 'sent-0' }] });
-    expect(prompts.restore([
-      rawPrompt('recorded-running', 'running sent', 'native-running'),
-      rawPrompt('recorded-held', 'held sent', 'native-held'),
-    ])).toMatchObject([
-      { id: 'running', items: [{ text: 'running original' }] },
-      { id: 'held', items: [{ text: 'held original' }] },
-    ]);
+  it('a message the agent adds to its running turn looks up none of the unnamed record turns again', async () => {
+    const { timeline, promptTurns } = await longTimeline();
+    try {
+      promptTurns.byReceipt.mockClear();
+      timeline.syncActiveTurn(live('reply-1'));
+      timeline.syncActiveTurn(live('reply-1', 'reply-2'));
+      expect(promptTurns.byReceipt).not.toHaveBeenCalled();
+    } finally { timeline.dispose(); }
   });
 
-  it('reads known and missed receipts again after eviction and sees a late native identity', () => {
-    const saved = new Map<string, HostPrompt>([[nativePromptDigest('kept sent'), { text: 'kept original' }]]);
-    const nativeLinks = new Map<string, PromptTurn>();
-    const receipts = vi.fn((digest: string) => saved.get(digest));
-    const byNativeId = vi.fn((id: string) => nativeLinks.get(id));
-    const prompts = new HostPrompts(receipts, { byNativeId, byReceipt: () => [] });
-    const known = rawPrompt('kept', 'kept sent');
-    const late = rawPrompt('late', 'late sent');
-    const first = prompts.restore([known, late]);
-    expect(first).toMatchObject([{ items: [{ text: 'kept original' }] }, { items: [{ text: 'late sent' }] }]);
-    expect(prompts.missOf('late')).toBe('no-receipt');
-    prompts.retain([known, late]);
-    expect(prompts.restore([known, late])[1]).toBe(first[1]);
-    expect(receipts).toHaveBeenCalledTimes(2);
-    expect(byNativeId).toHaveBeenCalledTimes(2);
-
-    prompts.retain([]);
-    expect(prompts.missOf('late')).toBeUndefined();
-    saved.set(nativePromptDigest('late sent'), { text: 'late original' });
-    nativeLinks.set('late', { turn: 'runtime-late', referenceId: 'reference', opened: true });
-    expect(prompts.restore([known, late])).toMatchObject([
-      { id: 'kept', items: [{ text: 'kept original' }] },
-      { id: 'runtime-late', referenceId: 'reference', items: [{ text: 'late original' }] },
-    ]);
-    expect(receipts).toHaveBeenCalledTimes(4);
-    expect(byNativeId).toHaveBeenCalledTimes(4);
-  });
-
-  it('keeps persisted ambiguity for repeated prompts and takes a late learned native identity', () => {
-    const digest = nativePromptDigest('same sent');
-    const old = { turn: 'old', referenceId: 'old', opened: true };
-    const prompts = new HostPrompts(undefined, {
-      byNativeId: () => undefined, byReceipt: key => key === digest ? [old] : [],
-    });
-    const running = learnedPrompt('running', 'same original', 'same sent', 'native-running');
-    const pending = rawPrompt('recorded', 'same sent', 'native-late');
-    prompts.learn(learnedPrompt('old', 'same original', 'same sent', 'native-old'));
-    prompts.learn(running);
-    prompts.restore([pending]);
-    prompts.retain([running, pending]);
-    const [before] = prompts.restore([rawPrompt('another', 'same sent')]);
-    expect(before.id).toBe('another');
-    expect(prompts.missOf('another')).toBe('ambiguous');
-
-    prompts.learn(learnedPrompt('running', 'same original', 'same sent', 'native-late'));
-    expect(prompts.restore([pending])[0]).toMatchObject({
-      id: 'running', referenceId: 'running', items: [{ text: 'same original' }],
-    });
-    prompts.retain([pending]);
-    expect(prompts.restore([pending])[0].id).toBe('running');
+  it('a queue or live reply change does not fold the record again', async () => {
+    const { timeline } = await longTimeline();
+    const restore = vi.spyOn(HostPrompts.prototype, 'restore');
+    try {
+      timeline.syncQueuedPrompts([{ id: 'q1', text: 'next' }]);
+      timeline.syncQueuedPrompts([]);
+      timeline.syncLiveReply({ sourceMessageId: 'incoming', activity: { phase: 'replying' } });
+      expect(restore).not.toHaveBeenCalled();
+    } finally { restore.mockRestore(); timeline.dispose(); }
   });
 });

@@ -46,6 +46,7 @@ import {
   makeToolId,
   permissionWaitKind,
   runningBackgroundCommands,
+  withDeclaredEffortCategory,
 } from '@gugu/session-core/acp';
 import type { Result } from '@gugu/session-shared';
 import { errorDetail, ok, toSerializedError } from '@gugu/session-shared';
@@ -632,6 +633,7 @@ export class SessionCell {
 
   push(event: NormalizedEvent, submitted = false): void {
     if (event.kind === 'ignored') return;
+    if (event.kind === 'config') event = { ...event, options: this.withDeclaredCategories(event.options) };
     if (event.kind === 'terminal_snapshots') {
       this.transcript.pushEvent(event);
       return; // Materialization consumes a snapshot; it cannot notify its own producer.
@@ -2765,6 +2767,11 @@ export class SessionCell {
     return this.agent.steer(promptRequest, dispatch);
   }
 
+  /** The provider's depth option counts as the effort axis however it is filed (its declared `effort.configId`). */
+  private withDeclaredCategories<T extends { id?: unknown; category?: unknown }>(options: readonly T[]): T[] {
+    return withDeclaredEffortCategory(options, this.liveSettings?.effort?.configId);
+  }
+
   private seedTranscriptMeta(meta?: {
     modes?: SessionModeState | null;
     configOptions?: readonly SessionConfigOption[] | null;
@@ -2775,7 +2782,7 @@ export class SessionCell {
     if (meta.configOptions !== undefined) {
       this.transcript.pushEvent({
         kind: 'config',
-        options: meta.configOptions ?? [],
+        options: this.withDeclaredCategories(meta.configOptions ?? []),
       });
     }
     // 稳定版 `modes` 是 unstable `configOptions` 之外的**另一条**档位来源(gemini 只报这条)。

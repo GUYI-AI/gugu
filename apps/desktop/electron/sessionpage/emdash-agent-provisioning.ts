@@ -1,6 +1,7 @@
 import type { SessionBootTasks } from '@gugu/core/shared/sessionBootTasks'
 import { isImplicitSessionHomeProjectId } from '@gugu/core/shared/sessionProject'
 import { joinBirthGroup } from './sessionpage-birth-group-join'
+import { putOnBirthExpert } from './sessionpage-birth-expert'
 // @@@sessionpage TASKPAGE-FUSION — AUTO-PROVISIONING (Part C, the real thing). Turns a session-page session
 // whose exact provider/surface declares addressable identity into a gugu agent at session start, so agents can
 // message each other in the shipped product with NO test hook. Two delivery transports feed the SAME
@@ -28,7 +29,7 @@ import { joinBirthGroup } from './sessionpage-birth-group-join'
 // + sessionpage_group_chat_id), and serialized in-process. Fail-loud: any step that can't complete (no owner auth,
 // no device id) THROWS so session start fails rather than launching a codex agent that silently can't
 // message back.
-import type { BirthGroup } from '../../src/session/shared/core/sessions/create-session'
+import type { BirthExpert, BirthGroup } from '../../src/session/shared/core/sessions/create-session'
 import type { SessionpageChatContext } from '../../src/session/shared/prompt-injection'
 import { randomUUID } from 'node:crypto'
 import { createLogger } from '../lib/logger'
@@ -49,7 +50,8 @@ import {
   resolveSessionpageSessionIntegration,
   type SessionpageSessionSurface,
 } from '@gugu/session-plugins/agents'
-import { makeChatClient } from '../supabase'
+import { makeChatClient, makeIdentityClient } from '../supabase'
+import { mountGroupFolder, type GroupMountsRpcClient } from '@gugu/core/cloud/groupMounts'
 import { agentsForOwner } from '@gugu/core/local/state/agentOwner'
 import { AGENT_CLOUD_IDENTITY_STATE_CACHE_KEY } from '@gugu/core/local/state/agentCloudIdentity'
 import { emdashAgentRegistry, registerEmdashAgent, unregisterEmdashAgent } from './emdash-agent-registry'
@@ -287,6 +289,8 @@ export interface SessionpageProvisionDeps {
    * or that left it, is not put back.
    */
   birthGroupOf?: (sessionId: string) => Promise<BirthGroup | null | undefined>
+  /** The expert a conversation's agent was created carrying, recorded on its session row: put on at the first mint. */
+  birthExpertOf?: (sessionId: string) => Promise<BirthExpert | null | undefined>
   /**
    * #4277 老名册行没记 owner:问云端一次「这个 agent 归当前账号吗」。缺席 ⇒ 按「归我」认领(老行为,
    * 单账号机器上永远正确);在场 ⇒ 别家的行被停放、当前账号自己登记一个。
@@ -1068,6 +1072,7 @@ type CloudProvisionJob = {
   provisionalLocalRow: boolean
   /** The chat it was born in — given only while the identity has never landed (its creation, or a retry of it). */
   birthGroup?: BirthGroup
+  birthExpertOf?: SessionpageProvisionDeps['birthExpertOf']
 }
 
 async function currentCloudRosterRow({ env, guguAgentUserId }: CloudProvisionJob) {
@@ -1080,7 +1085,7 @@ function startCloudBinding(
   identity: Pick<CloudProvisionJob, 'ownerAuth' | 'guguAgentUserId' | 'displayName' | 'nameMode' | 'agentType' | 'deviceId' | 'provisionalLocalRow'>,
 ): void {
   startCloudProvision({
-    ...identity, env, afterBinding, oneTrip: deps.provisionOneTrip, sessionId: info.sessionId,
+    ...identity, env, afterBinding, oneTrip: deps.provisionOneTrip, birthExpertOf: deps.birthExpertOf, sessionId: info.sessionId,
     localPath: info.cwd || null,
     // A retry before the first mint still joins the original birth group.
     ...(!info.replacesRemovedIdentity && birth ? { birthGroup: birth } : {}),
@@ -1187,6 +1192,10 @@ async function runCloudProvision(job: CloudProvisionJob, log: ReturnType<typeof 
   const groupChatId = await joinBirthGroup({
     env: job.env, accessToken: job.ownerAuth.accessToken, ownerUserId: job.ownerAuth.userId, sessionId: job.sessionId,
     agentUserId: job.guguAgentUserId, group: job.birthGroup, log,
+  })
+  // Created carrying an expert: put on now, before the first session's context is read.
+  await putOnBirthExpert({
+    accessToken: job.ownerAuth.accessToken, agentUserId: job.guguAgentUserId, expert: await job.birthExpertOf?.(job.sessionId), log,
   })
   const current = await currentCloudRosterRow(job)
   await updateAgent({ guguUserId: job.guguAgentUserId }, {
@@ -1398,11 +1407,16 @@ async function findOwnerDirectChat(accessToken: string, guguAgentUserId: string)
  * 这一个 seam** 上，而不是让每个调用方各自记得等：ensure-agent-address 与聊天页首轮的启动信封是同一个
  * 派生动作的两个入口。公网身份铸失败即原样抛出，❌ 不交出一个服务端查不到目标的地址。
  * 顺带把读-改-写也排开了：下面写回 roster 的那一笔不再与后台那一发撞车。
+ *
+ * `folder`: an Agent born outside a group has its folder on this private chat (owner 12-04: every Agent is born with a
+ * folder) — the directory it works in, mounted here as soon as the chat exists, before the chat is remembered. A failed
+ * mount fails this call and remembers nothing, so the next ask opens (idempotent) and mounts again.
  */
 export async function openOwnerDirectChatForAgent(
   guguAgentUserId: string,
   accessToken: string,
   env: NodeJS.ProcessEnv,
+  folder?: { deviceId: string; path: string } | null,
 ): Promise<string> {
   const target = guguAgentUserId.trim()
   if (!target) throw new Error('session-page agent address: agent identity is empty')
@@ -1411,6 +1425,9 @@ export async function openOwnerDirectChatForAgent(
   if (error) throw new Error(`session-page agent address: open_dm failed for ${target}: ${error.message}`)
   const chatId = typeof data === 'string' ? data.trim() : ''
   if (!chatId) throw new Error(`session-page agent address: open_dm returned no chat for ${target}`)
+  if (folder) {
+    await mountGroupFolder(makeIdentityClient(accessToken) as unknown as GroupMountsRpcClient, { chatId, deviceId: folder.deviceId, path: folder.path })
+  }
   const record = (await listAgents(env, { includeGuests: true }))
     .find((agent) => agent.gugu_user_id === target)
   if (!record) throw new Error(`session-page agent address: no roster row for ${target}`)

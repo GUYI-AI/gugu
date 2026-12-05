@@ -4,6 +4,7 @@ import type { MessageItem } from '@gugu/core/shared/types/chat'
 import { parseAttachmentContent, type ParsedAttachment } from '@gugu/core/shared/ui/attachmentModels'
 import { isRenderableImage } from '@gugu/core/shared/imageMime.mjs'
 import { AUTOMATION_TEST_IDS } from '../../lib/automationDom'
+import { revisionSha } from '@gugu/core/shared/fileResolver'
 import { registerAttachmentImage, sourceKeyOf, useAttachmentObjectUrl } from '../../lib/attachmentBytes'
 import { openImageFromThumb } from '../../lib/imageViewer'
 import { sentFileCopy } from '../../lib/sentFileCopies'
@@ -12,6 +13,7 @@ import { layoutAlbum, type AlbumLayout } from './albumLayout'
 import { sendStillArriving } from './messageAlbum'
 import { Button } from '../ui/Button'
 import { MediaAttachmentBubble } from './MediaAttachmentBubble'
+import { useImageFileNow } from './useImageFileNow'
 import { originalSize } from './originalSize'
 import { AttachmentUploadOverlay } from './AttachmentUploadOverlay'
 import { useNearViewport } from './useNearViewport'
@@ -76,16 +78,18 @@ function AlbumTiles({ parts, chatId, awaited }: { parts: Part[]; chatId: string;
   </div>
 }
 
-function AlbumTile({ part: { member, meta }, chatId, style }: { part: Part; chatId: string; style: CSSProperties }) {
+function AlbumTile({ part: { member, meta: sent }, chatId, style }: { part: Part; chatId: string; style: CSSProperties }) {
   const { t } = useTranslation('messaging')
   const box = useRef<HTMLElement>(null)
   // A sending row draws from its local preview at once; others are fetched once they come near the screen.
   const onMount = useContext(SentMessageSurface)
   const near = useNearViewport(box, !onMount) || onMount
+  const meta = useImageFileNow(sent, near)
   const view = useAttachmentObjectUrl(meta.source, 'thumb', near, meta.fileMetadata, member.id)
   const img = useRef<HTMLImageElement>(null)
   const ready = view.status === 'ready'
   const sourceKey = sourceKeyOf(meta.source)
+  const revision = revisionSha(meta.fileMetadata)
   const size = originalSize(meta)
   // The viewer opens on the thumbnail and swaps in the original when it reaches this image (same as one image).
   useEffect(() => {
@@ -93,7 +97,7 @@ function AlbumTile({ part: { member, meta }, chatId, style }: { part: Part; chat
     return registerAttachmentImage(img.current, meta.source, { name: meta.fileName, contentType: meta.mimeType },
       { chatId, messageId: member.id }, size)
     // eslint-disable-next-line react-hooks/exhaustive-deps -- sourceKey 就是 meta.source 的身份
-  }, [ready, sourceKey, meta.fileName, meta.mimeType, chatId, member.id, size?.width, size?.height])
+  }, [ready, sourceKey, revision, meta.fileName, meta.mimeType, chatId, member.id, size?.width, size?.height])
   const failed = member.local_send_state === 'failed'
   return <div ref={box as RefObject<HTMLDivElement>} data-album-failed={failed || undefined} className="absolute overflow-hidden bg-[var(--muted)]" style={style}>
     <Button variant="ghost" size="icon" aria-label={meta.fileName} disabled={!ready} onClick={() => img.current && openImageFromThumb(img.current)}

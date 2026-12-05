@@ -507,6 +507,9 @@ export const AcpChatPanel = observer(function AcpChatPanel({
             detail: error.message,
             actions: [retry],
           };
+        case 'memory_short':
+          // Opens again by itself when the heap has room (acp-chat-store `_awaitFoldHeap`): nothing to press.
+          return { code: 'memory-short', detail: error.message };
         case 'history_unavailable':
           return {
             code: 'history-unavailable',
@@ -753,15 +756,6 @@ export const AcpChatPanel = observer(function AcpChatPanel({
         if (!store) return null;
         const result = await rpc.sessionTimeline.sessionToolImageRead({ conversationId: store.sessionId, itemId, index });
         if (!result.ok) throw new Error(result.error.message);
-        return result.value;
-      },
-      readToolOutput: async (itemId: string) => {
-        if (!store) throw new Error('No session');
-        const result = await rpc.sessionTimeline.sessionToolDetail({ conversationId: store.sessionId, itemId });
-        if (!result.ok) {
-          if (result.error.code === 'record-gone') return 'record-gone' as const;
-          throw new Error(result.error.message);
-        }
         return result.value;
       },
       onOpenOutput: ({ output }) => {

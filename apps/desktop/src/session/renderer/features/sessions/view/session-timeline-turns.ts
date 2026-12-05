@@ -37,11 +37,9 @@ export interface TimelineTurn {
   sender?: TimelineSender;
   /** Set while the turn is not loaded: the message's durable reference, which a jump asks the transcript to reveal. */
   reference?: string;
-  /** The provider turn's 0-based place in the whole conversation; a paged rail numbers its ticks by it. */
-  seq?: number;
 }
 
-/** What the machine that keeps the conversation says about one turn this window has not loaded (`getOutlinePage`). */
+/** What the machine that keeps the conversation says about one turn this window has not loaded (`getOutline`). */
 export type TimelineOutlineTurn = SessionOutlineTurn;
 
 function senderOf(facts: DeliveryReadFacts, self: SelfIdentity | null): TimelineSender {
@@ -54,16 +52,13 @@ function senderOf(facts: DeliveryReadFacts, self: SelfIdentity | null): Timeline
   return { kind: 'chat', name };
 }
 
-function timelineEntry(
-  turnId: string, seq: number | undefined, itemId: string, index: number, first: boolean, prompt: string, sender?: TimelineSender,
-): TimelineTurn {
+function timelineEntry(turnId: string, itemId: string, index: number, first: boolean, prompt: string, sender?: TimelineSender): TimelineTurn {
   const isFirst = first && index === 0;
   return {
     id: isFirst ? turnId : `${turnId}:${itemId}${index ? `:${index}` : ''}`,
     ...(isFirst ? {} : { sourceTurnId: turnId }),
     anchorItemId: itemId, itemIds: [itemId], prompt, reply: '',
     ...(sender ? { sender } : {}),
-    ...(seq === undefined ? {} : { seq }),
   };
 }
 
@@ -76,7 +71,7 @@ function appendTimelineInputs(
   const humans = timelineRailMessages(item.text, { ...options, selfUserId: self?.userId ?? options.selfUserId });
   let current: TimelineTurn | undefined;
   for (const [index, human] of humans.entries()) {
-    current = timelineEntry(turn.id, turn.seq, item.id, index, firstInput, human.text, human.sender ? senderOf(human.sender, self) : undefined);
+    current = timelineEntry(turn.id, item.id, index, firstInput, human.text, human.sender ? senderOf(human.sender, self) : undefined);
     turns.push(current);
   }
   // A reply to a mixed batch cannot be attributed to any one human.
@@ -137,7 +132,7 @@ export function timelineTurnsFromOutline(
     for (const [index, human] of humans.entries()) {
       const sender = human.sender ? senderOf(human.sender as DeliveryReadFacts, self) : undefined;
       turns.push({
-        ...timelineEntry(turn.id, turn.seq, input.itemId, index, input.first, human.text, sender),
+        ...timelineEntry(turn.id, input.itemId, index, input.first, human.text, sender),
         reply: attributed && index === humans.length - 1 ? input.reply : '',
         reference: input.reference,
       });
@@ -151,7 +146,7 @@ export function timelineTurnsFromOutline(
  * 于是「一格 = 一轮」不再恒成立,`from`/`to` 说清它到底代表哪几轮(1 基,闭区间)。
  */
 interface TimelineTick {
-  /** 代表这一格的那一轮:格子里有投递就取第一条投递,否则取头一轮。 */
+  /** 代表这一格的那一轮:正在读的那一轮在这一格里就是它;否则格子里有投递就取第一条投递,再否则取头一轮。 */
   turn: TimelineTurn;
   from: number;
   to: number;
@@ -163,34 +158,29 @@ interface TimelineTick {
   delivered: boolean;
 }
 
-/** 按「一格 n 轮」把轮次切成格子:每一轮都归属某一格,❌ 没有一轮被丢在格子之外。 */
+/**
+ * 按「一格 n 轮」把轮次切成格子:每一轮都归属某一格,❌ 没有一轮被丢在格子之外。
+ * `currentIndex`(0 基)是正在读的那一轮:它那一格的预览与跳转说的是它 —— 一格 51 轮时,格子里第一条投递
+ * 是视口之前 50 条的那条(owner 2026-12-05:视口停在最新一条,「你在这」那格的卡片却是三天前的)。
+ */
 export function ticksFromTurns(
   turns: readonly TimelineTurn[],
   turnsPerTick: number,
-  /**
-   * A rail that holds one page of a long conversation numbers a tick by its turns' places in the whole conversation, and
-   * never lets one tick span the page and the loaded end below it (they need not be adjacent).
-   */
-  paged = false,
+  currentIndex = -1
 ): TimelineTick[] {
   const stride = Math.max(1, Math.floor(turnsPerTick));
   const ticks: TimelineTick[] = [];
-  for (let start = 0; start < turns.length;) {
-    let end = Math.min(turns.length, start + stride);
-    if (paged) {
-      const boundary = turns.findIndex((turn, at) => at > start && at < end && !turn.reference !== !turns[start]!.reference);
-      if (boundary !== -1) end = boundary;
-    }
-    const group = turns.slice(start, end);
+  for (let start = 0; start < turns.length; start += stride) {
+    const group = turns.slice(start, start + stride);
+    const reading = currentIndex >= start && currentIndex < start + group.length ? turns[currentIndex] : undefined;
     const delivered = group.find((turn) => turn.sender !== undefined);
-    const places = paged ? group.flatMap((turn) => turn.seq === undefined ? [] : [turn.seq + 1]) : [];
     ticks.push({
-      turn: delivered ?? group[0],
-      from: places.length ? Math.min(...places) : start + 1,
-      to: places.length ? Math.max(...places) : end,
-      delivered: delivered !== undefined,
+      turn: reading ?? delivered ?? group[0],
+      from: start + 1,
+      to: start + group.length,
+      // 正在读的那一格拿蓝(不看 delivered),卡片上的投递圆点与跳转说法跟着它代表的那一轮。
+      delivered: reading ? reading.sender !== undefined : delivered !== undefined,
     });
-    start = end;
   }
   return ticks;
 }

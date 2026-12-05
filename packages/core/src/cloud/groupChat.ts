@@ -10,13 +10,14 @@ export async function createGroupChat(
   memberIds: string[],
   groupPrompt?: string | null,
   creatingAgentId?: string,
+  /** The id the group will have; a caller that drew the group's face before creating it passes the id it drew. */
+  chatId: string = crypto.randomUUID(),
 ): Promise<string> {
   const normalizedName = name.trim()
   if (!normalizedName) throw new Error('Group name is required')
   const selectedMemberIds = [...new Set(memberIds)].filter((id) => id && id !== creatorId)
   if (creatingAgentId && !selectedMemberIds.includes(creatingAgentId)) throw new Error('Creating Agent must be an initial member')
 
-  const chatId = crypto.randomUUID()
   const { data, error } = await client.rpc('create_gugu_group', {
     p_chat_id: chatId,
     p_name: normalizedName,
@@ -53,12 +54,13 @@ export async function createGroupWithInvitations(
   actor: string,
   identities: readonly GroupCreationIdentity[],
   groupPrompt?: string | null,
+  newChatId?: string,
 ): Promise<GroupCreationResult> {
   const selected = [...new Map(identities.filter((row) => row.id !== owner).map((row) => [row.id, row])).values()]
   if (selected.some((row) => !['human', 'agent'].includes(row.type))) throw new Error('Selected group identity does not exist')
   const direct = selected.filter((row) => row.type === 'agent' && row.owner_user_id === owner).map((row) => row.id)
   // The creating Agent has management authority; its human stays the sole owner.
-  const chatId = await createGroupChat(client, name, owner, direct, groupPrompt, actor === owner ? undefined : actor)
+  const chatId = await createGroupChat(client, name, owner, direct, groupPrompt, actor === owner ? undefined : actor, newChatId)
   const admin = createGroupAdmin(client, actor)
   const result: GroupCreationResult = { chat_id: chatId, name: name.trim(), member_user_ids: [owner, ...direct], invitations: [], invitation_errors: [] }
   for (const target of selected.filter((row) => !direct.includes(row.id))) {

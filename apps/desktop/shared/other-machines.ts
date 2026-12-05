@@ -6,6 +6,8 @@ import type { AppCallAction, AppMessageOptions, AppMessageReceipt, AppSpawnActio
 export type OtherMachines = {
   devices(): Promise<Array<{ deviceId: string; label: string; online: boolean; thisMachine: boolean }>>;
   isThisDevice(deviceId: string): Promise<boolean>;
+  /** The owner's folders on this machine mounted on one group (identity.list_my_mounts), in the order they were made. */
+  groupFolders(chatId: string): Promise<string[]>;
   appSpawn(app: { extensionId: string; extensionName: string }, deviceId: string, action: AppSpawnAction): Promise<{ agentId: string }>;
   /**
    * 别的机器上的会话(界面那份列表的整行);够不着的报在 unreached。`since` 之前就离线的机器不报,null = 都报。

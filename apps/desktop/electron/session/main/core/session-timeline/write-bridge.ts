@@ -97,7 +97,7 @@ export async function ensureAcpSessionLive(sessionId: string): Promise<void> {
   if (!sessionWake) {
     throw new SessionWriteError(
       'session_not_live',
-      '该会话在该设备上已没有运行中的 agent,且这台机器未接入唤醒通道'
+      '该会话在该设备上已没有运行中的智能体,且这台机器未接入唤醒通道'
     );
   }
   try {
@@ -105,7 +105,7 @@ export async function ensureAcpSessionLive(sessionId: string): Promise<void> {
   } catch (error) {
     throw new SessionWriteError(
       'session_wake_failed',
-      `这条会话的 agent 已经不在了,重新拉起也失败了:${errorMessage(error)}`
+      `这条会话的智能体已经不在了,重新拉起也失败了:${errorMessage(error)}`
     );
   }
 }
@@ -300,9 +300,9 @@ export async function deliverQuestionAnswer(
     const { type, written } = result.error;
     const message = {
       not_found: '这条会话的终端已经不在了',
-      not_a_conversation: '这不是一条 agent 会话的终端',
+      not_a_conversation: '这不是一条智能体会话的终端',
       question_closed: '终端里的选择器已经关了(在终端里答过、拒过,或执行已停止)',
-      question_gone: '这道题问出来之后终端里的 agent 重启过,选择器已经不在了',
+      question_gone: '这道题问出来之后终端里的智能体重启过,选择器已经不在了',
       render_timeout: '写了取消键之后终端没有重画',
     }[type];
     return { ok: false, error: new SessionWriteError(type === 'not_found' ? 'session_not_live' : type, message), written };
@@ -330,7 +330,7 @@ export async function deliverQuestionAnswer(
     });
     return {
       ok: false,
-      error: new SessionWriteError('answer_not_delivered', '选择框已经关了,但回答没有发到 agent,请直接给它发一条消息'),
+      error: new SessionWriteError('answer_not_delivered', '选择框已经关了,但回答没有发到智能体,请直接给它发一条消息'),
       written: 1,
     };
   }

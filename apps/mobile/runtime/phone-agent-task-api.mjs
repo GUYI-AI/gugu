@@ -74,15 +74,15 @@ export function createPhoneTaskApi({ ownerId, store, models, timelines, actions,
     const catalog = await models.catalog()
     return { mode: null, effort: null,
       model: { selected: `platform:${agent.modelId}`, available: catalog.map((model) => ({ id: `platform:${model.id}`, name: model.display_name })) },
-      modelMenu: { conversationSelection: { modelId: agent.modelId }, agentName: '手机 Agent',
+      modelMenu: { conversationSelection: { modelId: agent.modelId }, agentName: '手机智能体',
         platformModels: catalog.map((model) => ({ id: model.id, displayName: model.display_name, creditMultiplier: model.credit_multiplier ?? null, contextWindow: model.context_window ?? null, reasoningEfforts: null, requiresMembership: model.requires_membership === true, hidden: model.hidden === true })),
         ownCatalog: null, ownAuth: null,
         liveSetting: { channel: 'acp-config-option', ack: 'ack-read-back', busy: 'reject', reloadRequired: false, recovery: 'none' } } }
   }
   const changeModel = async (method, input, agent) => {
     if (agent.status === 'working' || Object.values(store.state.jobs).some((job) => job.agentUserId === agent.agentUserId && job.status === 'queued')) throw failure('session_busy', '手机任务正在运行，请结束或取消后再更换模型')
-    if (method === 'sessionSetOption' && input.dimension !== 'model') throw failure('unsupported', '手机 Agent 当前只提供模型选择，权限由手机能力授权控制')
-    if (method === 'sessionReloadModel' && input.modelSource !== 'platform') throw failure('unsupported', '手机 Agent 当前只支持咕咕平台模型')
+    if (method === 'sessionSetOption' && input.dimension !== 'model') throw failure('unsupported', '手机智能体当前只提供模型选择，权限由手机能力授权控制')
+    if (method === 'sessionReloadModel' && input.modelSource !== 'platform') throw failure('unsupported', '手机智能体当前只支持咕咕平台模型')
     const selected = method === 'sessionSetOption' ? input.value : input.model
     if (typeof selected !== 'string' || !selected) throw failure('invalid_args', '请选择可用的平台模型')
     agent.modelId = await models.resolve(selected.startsWith('platform:') ? selected : `platform:${selected}`)

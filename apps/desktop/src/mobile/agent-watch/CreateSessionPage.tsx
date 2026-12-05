@@ -31,7 +31,7 @@ import { LiveGlyph } from '../../components/session-watch/StatusGlyph'
 import { creationSkillInput } from '../../components/session-watch/create-skill-draft'
 import { useMachineLabel } from '../../components/session-watch/useMachineLabel'
 import { visibleMachines } from '../../components/session-watch/machine-list'
-import { createMachines, defaultCreateMachine } from '../../components/session-watch/create-target'
+import { createMachines } from '../../components/session-watch/create-target'
 import { CreateTarget, type CreationConfiguration } from '../../components/session-watch/CreateTarget'
 import { PhoneHostSetupEntry } from '../../components/session-watch/PhoneHostSetupEntry'
 import { ConnectionStatus } from '@/components/connection/ConnectionStatus'
@@ -54,7 +54,7 @@ import { createAttachmentDraftAdapter } from './create-attachment-adapter'
 import { creationThinking } from '../../components/session-watch/creation-thinking'
 import { creationFailureDiagnostic } from './create-failure-diagnostic'
 import { PhoneComposerSheet } from '../composer/PhoneComposerControls'
-import { usePhoneGroupTaskFolder } from '../chat/usePhoneGroupTaskFolder'
+import { useNewTaskPlace } from '../chat/usePhoneGroupTaskFolder'
 import '../../components/session-watch/session-flow-catalog'
 import '../../components/session-watch/agent-watch.css'
 import {
@@ -116,7 +116,8 @@ async function placeFolderFiles(files: readonly File[], to: FolderFileTarget, pl
 }
 
 /**
- * A first turn with files sent once its session exists: the files go into the session's agent DM (each at most once,
+ * A first turn with files sent once its session exists: the files go into the agent's folder (`agentFolderChat`: the
+ * group it is born in, known here from the request before any list names the session, else its DM; each at most once,
  * across tries), then the turn goes as any later one. Until it is sent, the draft keeps the made session
  * (`createdAwaitingFiles`), so sending the draft again finishes this turn instead of making another session.
  */
@@ -126,7 +127,7 @@ async function sendFirstTurnAfterCreation({ draftKey, deviceId, phone, owner, re
 }): Promise<{ id: string }> {
   const placed = awaiting?.placed ?? new Map<File, LinkedFolderFile>()
   if (draftKey) createdAwaitingFiles.set(draftKey, { deviceId, request, result, placed })
-  const chatId = phone ? result.chatId : await ensureAgentChatOn(deviceId, { projectId: result.projectId, sessionId: result.conversationId })
+  const chatId = request.chatId ?? (phone ? result.chatId : await ensureAgentChatOn(deviceId, { projectId: result.projectId, sessionId: result.conversationId }))
   if (!chatId) throw new Error('The agent chat of this session is not available')
   const placedFiles = await placeFolderFiles(files, { chatId, owner }, placed)
   const sent = await enqueueSessionInput({ deviceId, sessionId: result.conversationId, text: withFileLinkLines(text, placedFiles) })
@@ -161,6 +162,7 @@ export function CreateSessionSheet({ group, onClose, onCreated }: GroupSheet & P
 
 function CreateSessionForm({ agentCardGroup = null, onBack, onCreated }: CreateSessionPageProps & { agentCardGroup?: AgentCardGroup | null }) {
   const { t } = useTranslation('main')
+  const { t: tFlow } = useTranslation('mobileTaskFlow')
   const ownerId = useAuth().user?.id ?? null
   const { devices: hosts, phones } = useDevicesStore()
   const { isHome, label: machineLabel } = useMachineLabel()
@@ -170,22 +172,24 @@ function CreateSessionForm({ agentCardGroup = null, onBack, onCreated }: CreateS
   const [pickedId, pick] = useState<string | null>(null)
   const draftKey = ownerId ? mobileCreationDraftKey(ownerId, agentCardGroup?.chatId) : null
   const submittedDeviceId = awaitingDeviceId(draftKey)
-  // In a group: one of my folders mounted there may be where the task starts (and so its device).
-  const folder = usePhoneGroupTaskFolder(agentCardGroup?.chatId ?? null)
-  const machine = folder?.machine ?? rows.find(row => row.device.device_id === (submittedDeviceId ?? pickedId ?? defaultCreateMachine(rows)))
+  // Every Agent is born with a folder (owner 12-04): in a group one of its folders, outside one a folder on that computer.
+  const place = useNewTaskPlace(agentCardGroup?.chatId ?? null, rows, submittedDeviceId ?? pickedId)
+  const { machine } = place
   const previous = useRef<{ ownerId: typeof ownerId; machine?: typeof machine }>({ ownerId })
   if (previous.current.ownerId !== ownerId) previous.current = { ownerId }
   if (machine) previous.current.machine = machine
   const editingMachine = machine ?? (submittedDeviceId && previous.current.machine?.device.device_id !== submittedDeviceId ? undefined : previous.current.machine)
   const target = (busy: boolean, configuration?: CreationConfiguration) => (
-    <CreateTarget machines={rows} machine={machine} onMachine={pick} machineLabel={machineLabel}
+    <CreateTarget machines={place.choices} machine={machine} onMachine={pick} machineLabel={machineLabel}
       conversationKey={`create:${ownerId ?? 'signed-out'}:${agentCardGroup?.chatId ?? ''}`}
-      busy={busy} configuration={configuration} groupFolder={folder?.control} scopeChatId={agentCardGroup?.chatId ?? null} />
+      busy={busy} configuration={configuration} groupFolder={place.control} scopeChatId={agentCardGroup?.chatId ?? null} />
   )
 
   if (!editingMachine) {
     if (agentCardGroup) return <div className="gg-aw gg-phone-group-agent-form">
-      {target(false)}{folder?.overlay}<PhoneHostSetupEntry />
+      {target(false)}{place.overlay}
+      {place.missing && <p className="gg-phone-composer-sheet-status" data-testid="phone-task-folder-missing">{tFlow(place.missing)}</p>}
+      <PhoneHostSetupEntry />
     </div>
     return (
       <AgentWatchScreen title={t('agentWatch.create.title')} onBack={onBack} testId="agent-watch-create-page">
@@ -197,16 +201,37 @@ function CreateSessionForm({ agentCardGroup = null, onBack, onCreated }: CreateS
     <CreateOnMachine
       key={ownerId ?? 'signed-out'}
       device={editingMachine.device}
-      targetAvailable={!!machine && (!folder?.machine || machine.available)}
-      cwd={folder?.machine?.path ?? undefined}
+      targetAvailable={place.usable}
+      composerNotice={place.missing ? tFlow(place.missing) : null}
+      cwd={place.cwd}
       draftKey={draftKey}
-      overlay={folder?.overlay}
+      overlay={place.overlay}
       target={target}
       agentCardGroup={agentCardGroup}
       onBack={onBack}
-      onCreated={(...created) => onCreated(editingMachine.device, ...created)}
+      onCreated={(...created) => {
+        place.remember(ownerId, editingMachine.device.device_id)
+        onCreated(editingMachine.device, ...created)
+      }}
     />
   )
+}
+
+/**
+ * The composer's place when a computer has no folder to start in (design review 12-04): the phone capsule's own shape
+ * (phone-composer.css keys it on these data-slots: same height and corners, the muted ground) carrying the reason in
+ * secondary text, and nothing to type, press or send. The controls above it stay where they are.
+ */
+function folderNeededComposer(text: string): typeof VoiceChatComposer {
+  return function FolderNeededComposer() {
+    return (
+      <div data-slot="composer" data-mobile data-phone-capsule data-testid="phone-task-folder-missing">
+        <div data-slot="composer-bar">
+          <div data-slot="composer-input" aria-disabled="true" className="gg-phone-folder-needed">{text}</div>
+        </div>
+      </div>
+    )
+  } as unknown as typeof VoiceChatComposer
 }
 
 /** Device choices change catalogs while retaining the existing composer and native composition. */
@@ -217,11 +242,14 @@ function CreateOnMachine({
   overlay,
   target,
   targetAvailable,
+  composerNotice,
   agentCardGroup,
   onBack,
   onCreated,
 }: {
   device: Device
+  /** In place of the composer, why there is nothing to start in yet (a computer with no folder); null: the composer. */
+  composerNotice: string | null
   /** The shared control row is locked while a creation is in flight or unconfirmed. */
   target: (busy: boolean, configuration?: CreationConfiguration) => ReactNode
   targetAvailable: boolean
@@ -238,6 +266,7 @@ function CreateOnMachine({
   const { t: tFlow } = useTranslation('mobileTaskFlow')
   const { t: tc } = useTranslation('common')
   const inSheet = agentCardGroup !== null
+  const noticeComposer = useMemo(() => composerNotice ? folderNeededComposer(composerNotice) : null, [composerNotice])
   const { label: machineLabel } = useMachineLabel()
   const ownerId = useAuth().user?.id ?? null
   const phone = isPhoneDevice(device)
@@ -588,8 +617,10 @@ function CreateOnMachine({
   </div>
   const form = <AssistantRuntimeProvider runtime={runtime}>
     <div className={inSheet ? 'gg-aw gg-phone-group-agent-form gg-aw-create-host' : 'gg-aw-thread-host gg-aw-create-host'} data-testid="agent-watch-create-thread">
-      {inSheet && <>{subtitle && !optionsNotice && <div className="gg-phone-group-agent-status">{subtitle}{actions}</div>}{controls}{overlay}</>}
-      <ComposerExtrasProvider attachmentPlacement="input" editorApiRef={skillEditor} replaceAttachment={replaceAttachment} composer={VoiceChatComposer}
+      {inSheet && <>{subtitle && !optionsNotice && <div className="gg-phone-group-agent-status">{subtitle}{actions}</div>}{controls}</>}
+      {/* The folder menu, in a group's sheet and on the full page alike (outside a group a task is born with a folder too). */}
+      {overlay}
+      <ComposerExtrasProvider attachmentPlacement="input" editorApiRef={skillEditor} replaceAttachment={replaceAttachment} composer={noticeComposer ?? VoiceChatComposer}
         placeholder={t('agentWatch.create.placeholder')} extras={null} above={inSheet ? undefined : controls}>
         {inSheet
           ? <ThreadComposer autoFocus={false} submitOnEnter={false} sendDisabled={!canSubmit} />

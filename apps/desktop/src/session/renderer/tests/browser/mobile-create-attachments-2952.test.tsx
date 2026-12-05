@@ -50,6 +50,15 @@ vi.mock('@/components/session-watch/sessionpage-rpc', () => ({
   createSession: fixture.create, ensureAgentChatOn: fixture.chat,
   fetchPhoneCreateOptions: vi.fn(), fetchPhoneCreateModels: vi.fn(), createPhoneSession: fixture.create,
 }))
+// A group task starts only in one of the group's folders: the group has one on the fixture device.
+vi.mock('@/lib/groups/groupMounts', async original => ({ ...await original<object>(),
+  // Outside a group too: the computer has a folder, so a new Agent starts there (owner 12-04, no 「不用文件夹」).
+  myMounts: (await import('@/lib/replica')).replica({ name: 'myMounts', scope: 'account', fresh: Infinity,
+    read: async () => [{ chatId: 'any-chat', deviceId: 'attachment-device', path: '/fixture', createdAt: '2026-12-04T00:00:00.000Z' }] }),
+  useGroupMounts: (chatId: string | null) => chatId
+    ? { state: 'value', value: [{ chatId, deviceId: 'attachment-device', path: '/fixture', createdAt: '2026-12-04T00:00:00.000Z' }], stale: false, error: null }
+    : { state: 'unknown' },
+}))
 vi.mock('@/lib/attachmentsEndpoint', () => ({ placeFolderFile: (file: File, to: unknown) => fixture.place(file, to) }))
 vi.mock('@/lib/outbox/kinds/sessionInput', async original => ({ ...(await original<object>()), enqueueSessionInput: fixture.enqueue }))
 vi.mock('@/lib/voice/microphone', () => ({ captureMicrophone: fixture.capture }))
@@ -136,7 +145,7 @@ async function mount(theme: 'light' | 'dark', inGroup = false) {
   )
   await until('real empty creation input and attachment control', () => !!surface()?.querySelector('[contenteditable]') && !!surface()?.querySelector('[data-phone-attachment]'))
   const mounted = surface()!
-  expect(mounted.textContent).toContain('创建 Agent')
+  expect(mounted.textContent).toContain('创建智能体')
   expect(mounted.querySelector('[contenteditable]')?.getAttribute('aria-label')).toBe('输入任务内容')
   expect(mounted.textContent).not.toContain('agentWatch.')
   return mounted
@@ -167,7 +176,8 @@ it.each(voiceSurfaces)('voice entry on the $name sends the finalized recording a
   expect(microphone!.querySelector('svg')!.getBoundingClientRect().right).toBeLessThanOrEqual(sendButton.querySelector('svg')!.getBoundingClientRect().left)
   await page.elementLocator(microphone!).click()
   await until('the microphone is capturing inside the creation composer', () => fixture.capture.mock.calls.length === 1)
-  fixture.capture.mock.calls[0]![1](new Uint8Array(14400), .5)
+  // 0.3 s at speech level: quiet alone is never transcribed (`realtime-transcription`).
+  fixture.capture.mock.calls[0]![1](new Uint8Array(14400).fill(0x22), .5)
   const recording = page.elementLocator(surface.querySelector('[data-slot="composer-voice-row"]')!)
   await recording.getByRole('button', { name: '发送消息' }).click()
   await until('the first prompt was submitted and accepted', () => fixture.created.mock.calls.length === 1)
@@ -285,6 +295,22 @@ it('a first turn with files: the session is made with none, its files go into it
   expect(fixture.enqueue).toHaveBeenCalledExactlyOnceWith({ deviceId: fixture.device.device_id, sessionId: created.conversationId, text: links(file) })
   // onCreated(device, session, firstPrompt, result): the first turn is the one the outbox took.
   expect(fixture.created.mock.calls[0]![2]).toMatchObject({ id: 'first-input', text: '' })
+})
+
+it('in a group, files with no words: the agent is born in that group, so they go into its folder, ❌ the agent\'s DM', async () => {
+  const sheet = await mount('dark', true)
+  const file = new File(['group bytes'], 'brief.txt', { type: 'text/plain' })
+  // The sheet is drawn over the page (a portal), not in the page's host.
+  const picker = sheet.querySelector<HTMLInputElement>('input[type="file"]')!
+  const selection = new DataTransfer(); selection.items.add(file); picker.files = selection.files
+  picker.dispatchEvent(new Event('change', { bubbles: true }))
+  await until('the sheet staged the file', () => !!sheet.querySelector('[data-slot="composer-attachment"]'))
+  await until('the sheet can send', () => sheet.querySelector<HTMLButtonElement>('[data-phone-send]')?.disabled === false)
+  await page.elementLocator(sheet.querySelector<HTMLElement>('[data-phone-send]')!).click()
+  await until('the first turn was sent', () => fixture.created.mock.calls.length === 1)
+  expect(fixture.place.mock.calls).toEqual([[file, { chatId: group.chatId, owner: fixture.owner }]])
+  expect(fixture.chat).not.toHaveBeenCalled()
+  expect(fixture.enqueue).toHaveBeenCalledExactlyOnceWith({ deviceId: fixture.device.device_id, sessionId: created.conversationId, text: links(file) })
 })
 
 async function chooseBoth(first: File, second: File) {

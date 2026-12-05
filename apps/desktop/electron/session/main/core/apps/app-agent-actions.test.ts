@@ -1331,7 +1331,7 @@ describe('app_create { template: "group-json" }', () => {
     expect(existsSync(path.join(apps, 'kanban', 'manifest.json'))).toBe(true);
     expect(existsSync(path.join(workDir, 'repo')), 'nothing in the working copy').toBe(false);
     expect(callerWorkspaceRoot).not.toHaveBeenCalled();
-    expect(created.next).toMatch(new RegExp(`^Written to ${path.join(apps, 'kanban').replace(/[\\\\^$.*+?()[\]{}|]/g, '\\\\$&')}, this computer's App folder — outside your working copy\\.`));
+    expect(created.next).toMatch(new RegExp(`^Written to ${path.join(apps, 'kanban').replace(/[\\^$.*+?()[\]{}|]/g, '\\$&')}, this computer's App folder — outside your working copy\\.`));
     // Again: the same folder, updated in place (F93).
     const again = (await runAppAgentAction(
       { action: 'create', id: 'kanban', name: 'Kanban', template: 'group-json', files: { 'app.js': '// mine\n' } },

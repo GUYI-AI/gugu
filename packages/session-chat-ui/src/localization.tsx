@@ -67,9 +67,6 @@ const fallbackMessages = {
   'transcript.thought': 'Thought',
   // `{name}` 是用户自己的附件文件名——原始数据，不翻译，只被这句话包住。
   'transcript.outputTrimmed': '{chars} characters omitted from this preview; the original record is unchanged.',
-  'transcript.outputHeldReading': 'Reading the output…',
-  'transcript.outputHeldFailed': 'This output could not be read',
-  'transcript.outputRecordGone': 'This output is no longer in the session record',
   'transcript.viewImage': 'View image: {name}',
   'transcript.viewAttachment': 'Open attachment: {name}',
   'transcript.copy': 'Copy',
@@ -122,7 +119,7 @@ const fallbackMessages = {
   'transcript.backgroundCommand': 'Background command',
   'transcript.backgroundSource': 'Background',
   'transcript.processStepBackground': 'Moved to background ↓',
-  'transcript.processStepStopped': 'Stopped',
+  'transcript.subagentLost': 'Lost contact',
   'transcript.backgroundTasks.label': 'Background tasks ({parts})',
   'transcript.backgroundTasks.commandsOne': '{count} command',
   'transcript.backgroundTasks.commands': '{count} commands',
@@ -344,6 +341,8 @@ const fallbackMessages = {
   'transcript.condition.adapterLost': 'Lost the connection to the engine',
   'transcript.condition.startFailed': 'The engine could not start',
   'transcript.condition.historyFailed': 'Could not load the conversation history',
+  'transcript.condition.memoryShort':
+    'Not enough memory to open this conversation now. It will open by itself once other conversations finish loading or are closed.',
   'transcript.condition.machineUnreachable': 'Cannot reach the machine this agent runs on',
   'transcript.condition.machineAttention': 'The machine this agent runs on needs attention',
   'transcript.condition.membershipRequired': 'This Gugu model needs a membership',

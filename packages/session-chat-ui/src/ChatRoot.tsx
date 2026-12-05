@@ -96,7 +96,6 @@ import {
 } from './state/flatten';
 import type { UnitsView } from './state/flatten';
 import { segmentCtxFor } from './state/segment-ctx';
-import { holdsOutput } from './state/held-outputs';
 import type { LayoutSnapshot } from './state/geometry';
 import { sameRange } from './state/geometry';
 import {
@@ -599,17 +598,6 @@ export function ChatRoot(props: ChatRootProps) {
   // An incremental append only reads the new tail's fold keys. Keep the full
   // fold snapshot reactive so older headers still rebuild their hidden rows.
   const committedFolds = createMemo(() => viewState().snapshot());
-  // An opened card whose output stayed in the session record reads it, and the tier redraws when it lands.
-  const heldOutputVersion = () => state().heldOutputs.version();
-  createEffect(() => {
-    const read = commands().readToolOutput;
-    const open = Object.keys(committedFolds());
-    const { committed, active } = projectedInputs();
-    if (!read || !open.length) return;
-    const turns = active ? [...committed, active] : committed;
-    const held = state().heldOutputs;
-    untrack(() => { for (const id of open) if (holdsOutput(turns, id)) void held.load(id, read); });
-  });
 
   /**
    * One build of the committed tier, derived from the previous build.
@@ -627,7 +615,6 @@ export function ChatRoot(props: ChatRootProps) {
     state: ChatState;
     source: readonly TranscriptTurn[];
     folds: Record<string, boolean>;
-    heldOutputs: number;
     publicationFailures?: ReadonlySet<string>;
     units: ReturnType<typeof flattenTier>;
     indexById: ReadonlyMap<string, number>;
@@ -635,10 +622,9 @@ export function ChatRoot(props: ChatRootProps) {
     reseed: boolean;
   };
 
-  function canAppendCommitted(previous: CommittedBuild, next: readonly TranscriptTurn[], ctx: SegmentCtx, folds: CommittedBuild['folds'], heldOutputs: number): boolean {
+  function canAppendCommitted(previous: CommittedBuild, next: readonly TranscriptTurn[], ctx: SegmentCtx, folds: CommittedBuild['folds']): boolean {
     const old = previous.source;
-    if (ctx.nativePublicationFailures !== previous.publicationFailures || folds !== previous.folds || heldOutputs !== previous.heldOutputs
-      || next.length <= old.length) return false;
+    if (ctx.nativePublicationFailures !== previous.publicationFailures || folds !== previous.folds || next.length <= old.length) return false;
     const last = old.at(-1);
     // A new turn can move the acknowledgement or join the preceding turn's fold.
     if (last && (next[old.length - 1] !== last || isEmptyAgentTurn(last))) return false;
@@ -659,13 +645,12 @@ export function ChatRoot(props: ChatRootProps) {
     const next = projectedCommitted();
     const ctx = { ...segmentCtx(false), settled: true };
     const folds = committedFolds();
-    const heldOutputs = heldOutputVersion();
     // A model swap (view.setModel) starts from an empty incremental cache.
     const prev = previous && previous.state === s ? previous : undefined;
     const prevSource = prev?.source ?? [];
     const prevUnits = prev?.units ?? [];
 
-    if (prev && canAppendCommitted(prev, next, ctx, folds, heldOutputs)) {
+    if (prev && canAppendCommitted(prev, next, ctx, folds)) {
       // Incremental append: only process the new tail.
       const tail = next.slice(prevSource.length);
       const prevKind = prevUnits.at(-1)?.kind;
@@ -673,7 +658,7 @@ export function ChatRoot(props: ChatRootProps) {
       const indexById = new Map(prev.indexById);
       indexCommittedUnits(newUnits, indexById, prevUnits.length);
       return {
-        state: s, source: next, folds, heldOutputs, publicationFailures: ctx.nativePublicationFailures, units: appendActivityUnits(prevUnits, newUnits), indexById,
+        state: s, source: next, folds, publicationFailures: ctx.nativePublicationFailures, units: appendActivityUnits(prevUnits, newUnits), indexById,
         dayKey: trailingDayKey(tail, prev.dayKey, ctx.latestTurnId), reseed: false,
       };
     }
@@ -683,7 +668,7 @@ export function ChatRoot(props: ChatRootProps) {
     const indexById = new Map<string, number>();
     indexCommittedUnits(units, indexById);
     return {
-      state: s, source: next, folds, heldOutputs, publicationFailures: ctx.nativePublicationFailures, units, indexById,
+      state: s, source: next, folds, publicationFailures: ctx.nativePublicationFailures, units, indexById,
       dayKey: trailingDayKey(next, undefined, ctx.latestTurnId),
       // Folding, prepending and tail replacement can all move units between numeric slots.
       reseed: prevUnits.some((unit, index) => units[index]?.id !== unit.id),
@@ -859,7 +844,8 @@ export function ChatRoot(props: ChatRootProps) {
     return { ownerId: owner, commands: view.commands, subagents: view.subagents, expanded: view.expanded };
   });
 
-  let pendingPromptCommittedTurns = state().transcript.state.committedTurns;
+  // A history seed is not a receipt: one read before the input's record is written holds nothing, and dropping the
+  // input then leaves the page empty until the next read. It leaves when the seeded history holds it.
   createEffect(() => {
     const s = state();
     const pendingPrompt = s.session.state.pendingPrompt;
@@ -867,10 +853,9 @@ export function ChatRoot(props: ChatRootProps) {
     const hasActiveTurn = s.transcript.state.activeTurnSnapshot !== null;
     if (pendingPrompt && (pendingPrompt.delivery
       ? pendingPromptLanded(pendingPrompt, [...committedTurns, ...(s.transcript.state.activeTurnSnapshot ? [s.transcript.state.activeTurnSnapshot] : [])])
-      : hasActiveTurn || (!pendingPrompt.held && committedTurns !== pendingPromptCommittedTurns))) {
+      : hasActiveTurn || (!pendingPrompt.held && pendingPromptLanded(pendingPrompt, committedTurns)))) {
       s.session.setPendingPrompt(null);
     }
-    pendingPromptCommittedTurns = committedTurns;
   });
 
   const units = createMemo<UnitsView>(() => {
@@ -1748,6 +1733,17 @@ export function ChatRoot(props: ChatRootProps) {
   });
 
   // ── Scroll helpers ────────────────────────────────────────────────────────
+  // @@@smooth-return-lands — the one way to start a smooth scroll. It ends at the browser's scrollend (onScrollEnd below),
+  // so a distance the browser does not animate is written at once: it fires no scroll and no scrollend. Already there,
+  // a zero-length animation also held the settle window open, and the rows of the send that asked for it (the composer
+  // returns the reader to the end) waited it out below the view, ~120 ms.
+  const smoothScrollTo = (el: HTMLElement, top: number) => {
+    if (Math.abs(top - el.scrollTop) <= SCROLL_END_EPSILON_PX) { writeScrollTop(top); return; }
+    frame.smoothScrolling = true;
+    frame.smoothScrollTarget = top;
+    el.scrollTo({ top, behavior: 'smooth' });
+  };
+
   const doScrollToTop = (opts?: { behavior?: ScrollBehavior }) => {
     const el = scrollEl;
     if (!el) return;
@@ -1755,13 +1751,8 @@ export function ChatRoot(props: ChatRootProps) {
     if (firstUnit) {
       setAnchor({ kind: 'anchor', itemId: firstUnit.itemId, edge: 'top', offset: -padTop() });
     }
-    if (opts?.behavior === 'smooth') {
-      frame.smoothScrolling = true;
-      frame.smoothScrollTarget = 0;
-      el.scrollTo({ top: 0, behavior: 'smooth' });
-    } else {
-      writeScrollTop(0);
-    }
+    if (opts?.behavior === 'smooth') smoothScrollTo(el, 0);
+    else writeScrollTop(0);
   };
 
   const doScrollToBottom = (opts?: { behavior?: ScrollBehavior }) => {
@@ -1769,15 +1760,8 @@ export function ChatRoot(props: ChatRootProps) {
     if (!el) return;
     const target = maxScrollTop();
     setAnchor({ kind: 'tail' });
-    // Already there: no animation. A smooth scroll of zero length still opened the settle window, and the rows of the
-    // send that asked for it (the composer returns the reader to the end) waited it out below the view, ~120 ms.
-    if (opts?.behavior === 'smooth' && target - el.scrollTop > SCROLL_END_EPSILON_PX) {
-      frame.smoothScrolling = true;
-      frame.smoothScrollTarget = target;
-      el.scrollTo({ top: target, behavior: 'smooth' });
-    } else {
-      writeScrollTop(target);
-    }
+    if (opts?.behavior === 'smooth') smoothScrollTo(el, target);
+    else writeScrollTop(target);
   };
 
   const committedViewerInput = createMemo(() => latestViewerInput(projectedCommitted(), props.context.selfIdentity()?.userId));
@@ -1853,9 +1837,7 @@ export function ChatRoot(props: ChatRootProps) {
     }
 
     if (behavior === 'smooth') {
-      frame.smoothScrolling = true;
-      frame.smoothScrollTarget = t0;
-      el.scrollTo({ top: t0, behavior: 'smooth' });
+      smoothScrollTo(el, t0);
     } else {
       writeScrollTop(t0);
       requestAnimationFrame(() => {
@@ -1936,9 +1918,22 @@ export function ChatRoot(props: ChatRootProps) {
     }
 
     const onScroll = () => { frame.announcedScrollTop = el.scrollTop; scheduler.request(); };
+    // @@@smooth-return-lands — the browser ends its animation with scrollend, also where it stopped short of the target:
+    // the end it can reach is rounded to device pixels, and at a fractional scale (Windows at 125 % or 150 %) it sits up
+    // to a pixel and a half above an end computed from row heights. Waiting there for scrollTop to come within a pixel
+    // of the target kept the return running, and its settle window held every projection back, the tail's included,
+    // until the reader's next input: a message just sent stayed under the composer.
+    const onScrollEnd = () => {
+      if (!frame.smoothScrolling || frame.smoothScrollTarget === undefined) return;
+      frame.smoothScrollTarget = undefined;
+      frame.needsProject = true;
+      scheduler.request();
+    };
     el.addEventListener('scroll', onScroll, { passive: true });
+    el.addEventListener('scrollend', onScrollEnd);
     onCleanup(() => {
       el.removeEventListener('scroll', onScroll);
+      el.removeEventListener('scrollend', onScrollEnd);
       cancelPrefetch();
     });
 

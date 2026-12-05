@@ -103,6 +103,9 @@ describe('the verb row: what a call needs', () => {
     expect(() => dispatchCallOf({ text: 'x', to: { new: true }, spawn: { transport: 'tty' } })).toThrow(/spawn.transport/);
     expect(() => dispatchCallOf({ text: 'x', to: { new: true }, spawn: { title: 7 } })).toThrow(/spawn.title is a non-empty string/);
     expect(() => dispatchCallOf({ text: 'x', to: { new: true }, spawn: { birthGroup: GROUP } })).toThrow(/no birthGroup/);
+    // API 73: the folder is `cwd`; an older App's `project` is told where it went, never taken as something else.
+    expect(() => dispatchCallOf({ text: 'x', to: { new: true }, spawn: { project: '/w' } })).toThrow(/spawn.project is gone \(API 73\): spawn.cwd/);
+    expect(dispatchCallOf({ text: 'x', to: { new: true }, spawn: { chat: 'not_in_any_chat', cwd: '/w' } }).spawn).toEqual({ chat: 'not_in_any_chat', cwd: '/w' });
     expect(dispatchCallOf({ text: 'x', to: { new: true }, spawn: { chat: GROUP, title: 'Card', transport: 'acp', model: null } }).spawn).toEqual({ chat: GROUP, title: 'Card', transport: 'acp' });
   });
 

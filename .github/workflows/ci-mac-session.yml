@@ -60,7 +60,12 @@ jobs:
             && ['dev', 'main'].includes(pr?.base?.ref)
             && process.env.CALLER_REF === mergeRef
             && process.env.CALLER_WORKFLOW_REF === canonical + '/.github/workflows/ci.yml@' + mergeRef;
-          const runner = trusted ? ['self-hosted', 'macOS', 'gugu-public-ci'] : ['macos-15'];
+          // Starting a run by hand or pushing needs write access to this repository, as a same-repository PR does.
+          const written = ['workflow_dispatch', 'push'].includes(process.env.CALLER_EVENT_NAME)
+            && process.env.CALLER_REPOSITORY === canonical
+            && process.env.CALLER_REPOSITORY_ID === String(canonicalId)
+            && process.env.CALLER_WORKFLOW_REF === canonical + '/.github/workflows/ci.yml@' + process.env.CALLER_REF;
+          const runner = trusted || written ? ['self-hosted', 'macOS', 'ARM64', 'gugu-ci'] : ['macos-15'];
           fs.appendFileSync(process.env.GITHUB_OUTPUT, 'runner=' + JSON.stringify(runner) + '\n');
           NODE
   session:
@@ -86,8 +91,16 @@ jobs:
       - uses: ./.github/actions/setup-community
         with:
           save-cache: 'true'
+      # The pull request tests read the job's own empty home, not the runner account's real Codex and agent
+      # configuration. Set after setup-community, which keeps the runner's warm caches; restored right after.
+      - name: Give the tests the job's own home
+        shell: bash
+        run: printf '%s\n' "GUGU_RUNNER_HOME=$HOME" "HOME=$GUGU_HOME" >> "$GITHUB_ENV"
       - run: pnpm exec vitest run --project session-main-db --project session-migrations --project tooling
       - run: pnpm exec vitest run --project gugu --project session-main --project session-packages tests/unit/desktop/electron/deviceActions tests/unit/desktop/electron/loginShellProbe apps/desktop/electron/session/main/core/browser/browser-cookie-import packages/session-plugins/src/agents/impl/copilot/subscription packages/session-core/src/services/fs-watch/
+      - name: Give the later steps the runner's home back
+        shell: bash
+        run: printf '%s\n' "HOME=$GUGU_RUNNER_HOME" >> "$GITHUB_ENV"
       - name: Native browser handoff and page protocol in real Electron
         if: github.event_name == 'workflow_dispatch'
         env:

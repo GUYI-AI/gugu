@@ -47,8 +47,8 @@ export default {
     }
   },
   "connection": {
-    "checkDeviceAfterMigration": "请在「{{device}}」打开咕咕并检查网络。如果刚迁移了账号，请在那台电脑用原邮箱重新登录，原 agent 随后可继续。",
-    "signInOnDevice": "请到「{{device}}」用原邮箱重新登录咕咕，原 agent 随后可继续。",
+    "checkDeviceAfterMigration": "请在「{{device}}」打开咕咕并检查网络。如果刚迁移了账号，请在那台电脑用原邮箱重新登录，原智能体随后可继续。",
+    "signInOnDevice": "请到「{{device}}」用原邮箱重新登录咕咕，原智能体随后可继续。",
     "online": "在线",
     "connecting": "连接中",
     "deviceOffline": "设备离线",
@@ -87,7 +87,7 @@ export default {
     "makingPublic": "正在开启…",
     "makePublicHint": "开启公开后才有咕咕号和邀请链接",
     "makePublicFailed": "开启公开失败",
-    "title": "分享 Agent"
+    "title": "分享智能体"
   },
   "dialog": {
     "close": "关闭对话框",

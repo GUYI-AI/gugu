@@ -197,8 +197,6 @@ export type ChatToolCall = {
   result?: string;
   /** A measured disclosure explaining transport-shortened tool content. */
   transportNote?: string;
-  /** Said where the result would be while the output left in the session record is read, or when it cannot be. */
-  heldNote?: string;
   /** Id of the parent tool call (for hierarchical rendering). */
   parentId?: string;
 };
@@ -677,6 +675,8 @@ export type SessionConditionCode =
   | 'adapter-lost'
   | 'start-failed'
   | 'history-unavailable'
+  /** The host has no heap to read this history now; it opens again by itself once room comes back. */
+  | 'memory-short'
   /** 会话在**别的机器**上,而那台机器此刻问不到(离线 / 没回话)(#6264)。 */
   | 'machine-unreachable'
   /** 那台机器连得上,但有件事要人知道:磁盘快满了、两边版本对不上(#6264)。宿主总是给 label。 */

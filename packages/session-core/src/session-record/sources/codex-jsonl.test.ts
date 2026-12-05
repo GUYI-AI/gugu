@@ -1,5 +1,5 @@
 import { recordProjection } from '../test-support';
-import { appendFile, mkdir, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { appendFile, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -7,7 +7,7 @@ import { zstdCompressSync } from 'node:zlib';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { awaitPending } from '../../../../../tests/support/awaitFact';
 
-import type { RecordEntry, SessionRecordResume, SessionRecordSource, TimelineAfterResult } from '../contract';
+import type { RecordEntry, SessionRecordSource, TimelineAfterResult } from '../contract';
 import { createSessionTimeline, type TimelineArchive } from '../timeline';
 import {
   boundaryEntries,
@@ -17,8 +17,7 @@ import {
   type ToolItemView
 } from '../test-support';
 import { toolDisplayName, type ToolCallItem } from '../../acp/models/turns/tool-calls';
-import { codexToolOutputs, createCodexJsonlSource } from './codex-jsonl';
-import { readToolOutput } from './tool-outputs';
+import { createCodexJsonlSource } from './codex-jsonl';
 import { sentMessageOf } from '../sent-message';
 import { SessionRecordNotFoundError } from './shared';
 import { TailReader } from './tail-reader';
@@ -249,7 +248,7 @@ describe('codex rollout 记录源', () => {
     expect(recordProjection(entries)).toMatchSnapshot();
   });
 
-  it.each(['legacy', 'indexed'])('native subagent activity preserves nested ownership and history (%s)', async (mode) => {
+  it('native subagent activity loads its own record, preserving nested ownership and history', async () => {
     const childId = 'native-child-thread';
     const nestedId = 'native-nested-thread';
     const line = (type: string, payload: object) => JSON.stringify({ type, timestamp: '2026-06-18T07:03:21Z', payload });
@@ -284,9 +283,7 @@ describe('codex rollout 记录源', () => {
       line('response_item', { type: 'message', role: 'assistant', content: [{ type: 'output_text', text: 'NESTED_RESULT' }] }),
       line('event_msg', { type: 'task_complete' }),
     ].join('\n') + '\n');
-    const locator = { harness: 'codex' as const, providerSessionId: THREAD_ID, roots: [root] };
-    const options = mode === 'indexed' ? { indexFile: join(root, 'decoder'), indexWorkDir: root, repairIndex: true } : undefined;
-    const source = createCodexJsonlSource(locator, options);
+    const source = createCodexJsonlSource({ harness: 'codex', providerSessionId: THREAD_ID, roots: [root] });
     const timeline = await createSessionTimeline(source, { sessionId: 'native-parent' });
     disposers.push(() => timeline.dispose());
     const snapshot = timeline.getSnapshot();
@@ -311,7 +308,7 @@ describe('codex rollout 记录源', () => {
     timeline.dispose();
     const archive = await pendingArchive;
     expect(archive).not.toBeNull();
-    const reopened = await createSessionTimeline(createCodexJsonlSource(locator, options), {
+    const reopened = await createSessionTimeline(createCodexJsonlSource({ harness: 'codex', providerSessionId: THREAD_ID, roots: [root] }), {
       sessionId: 'native-parent', archive: archive!,
     });
     disposers.push(() => reopened.dispose());
@@ -1039,267 +1036,5 @@ describe('codex rollout 记录源', () => {
       await timeline.catchUp();
       expect(settlement()).toMatchObject({ state, resolvedBy: null, resultRecorded: true });
     });
-  });
-});
-describe('disk-backed Codex resume', () => {
-  const line = (type: string, payload: object) => JSON.stringify({ type, payload });
-  const user = (text: string) => line('response_item', { type: 'message', role: 'user', content: [{ type: 'input_text', text }] });
-  const turn = (id: string, text: string) => [
-    line('event_msg', { type: 'task_started', turn_id: id }), user(text), line('event_msg', { type: 'task_complete' }),
-  ];
-  const meta = (threadId: string, bytes: number, count: number) => line('session_meta', {
-    history_base: { thread_id: threadId, end_byte_offset: bytes, end_ordinal_exclusive: count },
-  });
-
-  async function collect(source: SessionRecordSource, resume?: Awaited<ReturnType<NonNullable<SessionRecordSource['resumePoint']>>>) {
-    const entries: RecordEntry[] = [];
-    let resets = 0;
-    disposers.push(() => source.stop());
-    await source.start({
-      onEntries(batch) { entries.push(...batch); },
-      onReset() { entries.length = 0; resets++; },
-    }, resume ?? undefined);
-    return { entries, get resets() { return resets; } };
-  }
-
-  it('keeps history and a long held output out of the resume point and restores them from disk', async () => {
-    const { root, file } = await stage(turn('first', 'one'));
-    const locator = { harness: 'codex' as const, providerSessionId: THREAD_ID, roots: [root] };
-    const options = { indexFile: join(root, 'decoder') };
-    const before = createCodexJsonlSource(locator, options);
-    await collect(before);
-    const small = await before.resumePoint!();
-    before.stop();
-
-    const oldHistory = Array.from({ length: 1200 }, (_, n) => [
-      line('event_msg', { type: 'task_started', turn_id: `old-${n}` }),
-      line('response_item', { type: 'function_call', namespace: 'collaboration', name: 'spawn_agent',
-        call_id: `historical-call-${n}`, arguments: JSON.stringify({ message: 'A long call record '.repeat(10), model: 'model' }) }),
-      line('event_msg', { type: 'task_complete' }),
-    ]).flat();
-    const heldText = 'Unsettled assistant text '.repeat(4000);
-    const held = [
-      line('event_msg', { type: 'task_started', turn_id: 'held' }),
-      user('keep it until completion'),
-      line('event_msg', { type: 'item_completed', item: { type: 'AgentMessage', id: 'first-output' } }),
-      line('response_item', { type: 'message', role: 'assistant', id: 'deferred',
-        content: [{ type: 'output_text', text: heldText }] }),
-    ];
-    await appendFile(file, [...oldHistory, ...held].join('\n') + '\n');
-
-    const withHistory = createCodexJsonlSource(locator, options);
-    await collect(withHistory, small);
-    const saved = await withHistory.resumePoint!();
-    expect(Buffer.byteLength(JSON.stringify(saved))).toBeLessThan(2048);
-    expect(Buffer.byteLength(JSON.stringify(saved)) - Buffer.byteLength(JSON.stringify(small))).toBeLessThan(256);
-    expect(saved?.data).toMatchObject({ root: { data: { generation: expect.any(String) } } });
-    withHistory.stop();
-    await appendFile(file, line('event_msg', { type: 'item_completed', item: { type: 'AgentMessage', id: 'deferred' } }) + '\n');
-
-    const prefix = vi.spyOn(TailReader.prototype, 'readPrefix');
-    const full = vi.spyOn(TailReader.prototype, 'readInitial');
-    try {
-      const reopened = createCodexJsonlSource(locator, options);
-      const suffix = await collect(reopened, saved);
-      expect(suffix.resets).toBe(0);
-      expect(prefix).not.toHaveBeenCalled();
-      expect(full).not.toHaveBeenCalled();
-      expect(suffix.entries).toMatchObject([{ event: { kind: 'message', role: 'assistant', text: heldText } }]);
-      const stable = await reopened.resumePoint!();
-      expect(await reopened.resumePoint!()).toEqual(stable);
-    } finally {
-      prefix.mockRestore();
-      full.mockRestore();
-    }
-  });
-
-  it('reopens a failed Codex delivery from the last committed decoder generation', async () => {
-    const { root, file } = await stage(turn('one', 'committed'));
-    const locator = { harness: 'codex' as const, providerSessionId: THREAD_ID, roots: [root] };
-    const options = { indexFile: join(root, 'decoder'), tailDriver: 'external' as const };
-    const source = createCodexJsonlSource(locator, options);
-    disposers.push(() => source.stop());
-    const deliver = vi.fn();
-    await source.start({ onEntries: deliver, onReset: () => {} });
-    const committed = await source.resumePoint!();
-    expect(committed).not.toBeNull();
-    const failedTurn = turn('two', 'failed');
-    await appendFile(file, failedTurn.join('\n') + '\n');
-    deliver.mockRejectedValueOnce(new Error('Codex delivery failed'));
-    await expect(source.catchUp!()).rejects.toThrow('Codex delivery failed');
-    await expect(source.resumePoint!()).rejects.toThrow('Codex delivery failed');
-    await appendFile(file, turn('three', 'later').join('\n') + '\n');
-    await expect(source.catchUp!()).rejects.toThrow('Codex delivery failed');
-    source.stop();
-
-    const { entries, resets } = await collect(createCodexJsonlSource(locator, options), committed);
-    expect(resets).toBe(0);
-    expect(entries.flatMap(entry => entry.event?.kind === 'message' ? [entry.event.text] : []))
-      .toEqual(['failed', 'later']);
-  });
-
-  it('resumes a completed rollback without re-reading its discarded branch', async () => {
-    const rollback = line('event_msg', { type: 'thread_rolled_back', num_turns: 1 });
-    const { root, file } = await stage([...turn('one', 'preserved'), ...turn('two', 'discarded'), rollback]);
-    const locator = { harness: 'codex' as const, providerSessionId: THREAD_ID, roots: [root] };
-    const options = { indexFile: join(root, 'decoder') };
-    const source = createCodexJsonlSource(locator, options);
-    const first = await collect(source);
-    expect(first.resets).toBe(1);
-    expect(JSON.stringify(first.entries)).toContain('preserved');
-    expect(JSON.stringify(first.entries)).not.toContain('discarded');
-    const saved = await source.resumePoint!();
-    source.stop();
-    await appendFile(file, turn('three', 'after rollback').join('\n') + '\n');
-    const full = await collect(createCodexJsonlSource(locator, { readMode: 'snapshot' }));
-    const reread = vi.spyOn(TailReader.prototype, 'readInitial');
-    try {
-      const suffix = await collect(createCodexJsonlSource(locator, options), saved);
-      expect(suffix.resets).toBe(0);
-      expect(reread).not.toHaveBeenCalled();
-      expect(recordProjection([...first.entries, ...suffix.entries])).toEqual(recordProjection(full.entries));
-    } finally {
-      reread.mockRestore();
-    }
-  });
-
-  it('continues through a new Codex segment, reusing only the declared parent prefix', async () => {
-    const parent = turn('parent', 'before branch');
-    const contents = parent.join('\n') + '\n';
-    const { root, file } = await stage([...parent, ...turn('past-fork', 'past cutoff')]);
-    const locator = { harness: 'codex' as const, providerSessionId: THREAD_ID, roots: [root] };
-    const options = { indexFile: join(root, 'decoder') };
-    const source = createCodexJsonlSource(locator, options);
-    const initial = await collect(source);
-    expect(JSON.stringify(initial.entries)).toContain('past cutoff');
-
-    const tail = file.replace('07-03-21', '08-03-21').replace('.jsonl', '_continuation.jsonl');
-    await writeFile(tail, [meta(THREAD_ID, Buffer.byteLength(contents), parent.length), ...turn('new-file', 'continued')].join('\n') + '\n');
-    await source.catchUp?.();
-    expect(initial.resets).toBe(1);
-    expect(JSON.stringify(initial.entries)).not.toContain('past cutoff');
-    expect(JSON.stringify(initial.entries)).toContain('before branch');
-    expect(JSON.stringify(initial.entries)).toContain('continued');
-    const saved = await source.resumePoint!();
-    source.stop();
-
-    await appendFile(tail, turn('next', 'direct suffix').join('\n') + '\n');
-    const full = await collect(createCodexJsonlSource(locator, { readMode: 'snapshot' }));
-    const replayPrefix = vi.spyOn(TailReader.prototype, 'readPrefix');
-    try {
-      const suffix = await collect(createCodexJsonlSource(locator, options), saved);
-      expect(suffix.resets).toBe(0);
-      expect(replayPrefix).not.toHaveBeenCalled();
-      expect(recordProjection([...initial.entries, ...suffix.entries])).toEqual(recordProjection(full.entries));
-    } finally {
-      replayPrefix.mockRestore();
-    }
-  });
-
-  it('continues from a committed byte inside a large parent prefix', async () => {
-    const parentId = '019ed98a-bbbd-7f63-a9aa-04e0760a80c2';
-    const parentRows = Array.from({ length: 260 }, (_, i) => turn(`parent-${i}`, `父轮 ${i} ${'正文'.repeat(1050)}`)).flat();
-    const contents = parentRows.join('\n') + '\n';
-    const prefixBytes = Buffer.byteLength(contents);
-    const { root, file } = await stage([
-      meta(parentId, prefixBytes, parentRows.length), ...turn('fork', 'newer record'),
-    ]);
-    await writeFile(file.replace(THREAD_ID, parentId), contents);
-    const locator = { harness: 'codex' as const, providerSessionId: THREAD_ID, roots: [root] };
-    const options = { indexFile: join(root, 'decoder') };
-    const source = createCodexJsonlSource(locator, options);
-    disposers.push(() => source.stop());
-    const initial: RecordEntry[] = [];
-    const interruption: { resume?: SessionRecordResume; bytes?: number } = {};
-    await source.start({
-      onEntries(batch) { initial.push(...batch); },
-      onReset() { initial.length = 0; },
-      async onCheckpoint() {
-        const budget = { remainingBytes: prefixBytes * 3 };
-        const resume = await source.resumePoint!(budget);
-        if (!resume) return;
-        interruption.resume = resume;
-        interruption.bytes = prefixBytes * 3 - budget.remainingBytes;
-        source.stop();
-      },
-    });
-    expect(interruption.bytes).toBeGreaterThan(0);
-    expect(interruption.bytes).toBeLessThan(prefixBytes);
-    expect(interruption.resume).not.toBeNull();
-
-    const complete = await collect(createCodexJsonlSource(locator, { readMode: 'snapshot' }));
-    const ranges = vi.spyOn(TailReader.prototype, 'readPrefix');
-    try {
-      const continued = await collect(createCodexJsonlSource(locator, options), interruption.resume);
-      expect(continued.resets).toBe(0);
-      expect(ranges.mock.calls).toHaveLength(1);
-      expect(ranges.mock.calls[0]).toEqual([prefixBytes, expect.any(Function), {
-        startByteOffset: interruption.bytes,
-      }]);
-      expect(recordProjection([...initial, ...continued.entries])).toEqual(recordProjection(complete.entries));
-    } finally {
-      ranges.mockRestore();
-    }
-  });
-
-  it('does not reuse a saved decoder when the parent of a fork has changed', async () => {
-    const parentId = '019ed98a-aaad-7f63-a9aa-04e0760a80c2';
-    const original = turn('parent', 'original parent').join('\n') + '\n';
-    const replacement = turn('parent', 'replaced parent').join('\n') + '\n';
-    const { root, file } = await stage([
-      meta(parentId, Buffer.byteLength(original), 3), ...turn('fork', 'fork input'),
-    ]);
-    const parentFile = file.replace(THREAD_ID, parentId);
-    await writeFile(parentFile, original);
-    const locator = { harness: 'codex' as const, providerSessionId: THREAD_ID, roots: [root] };
-    const options = { indexFile: join(root, 'decoder') };
-    const source = createCodexJsonlSource(locator, options);
-    const originalView = await collect(source);
-    expect(JSON.stringify(originalView.entries)).toContain('original parent');
-    const saved = await source.resumePoint!();
-    source.stop();
-
-    await rename(parentFile, parentFile + '.previous');
-    await writeFile(parentFile, replacement);
-    const rebuilt = await collect(createCodexJsonlSource(locator, options), saved);
-    expect(rebuilt.resets).toBe(1);
-    expect(JSON.stringify(rebuilt.entries)).toContain('replaced parent');
-    expect(JSON.stringify(rebuilt.entries)).toContain('fork input');
-  });
-});
-
-describe('large tool outputs', () => {
-  it('leaves a settled large output in the rollout and reads it back from its line; a small one stays inline', async () => {
-    const big = `BEGIN ${'第一行 rollout output\n'.repeat(300)} END`;
-    const line = (type: string, payload: object) => JSON.stringify({ type, timestamp: '2026-06-18T07:03:21Z', payload });
-    const { root, file } = await stage([
-      line('event_msg', { type: 'task_started' }),
-      line('response_item', { type: 'message', role: 'user', content: [{ type: 'input_text', text: 'show the log' }] }),
-      line('response_item', { type: 'function_call', name: 'exec_command', call_id: 'big', arguments: '{"cmd":"cat log"}' }),
-      line('response_item', { type: 'function_call_output', call_id: 'big', output: big }),
-      line('response_item', { type: 'function_call', name: 'exec_command', call_id: 'small', arguments: '{"cmd":"pwd"}' }),
-      line('response_item', { type: 'function_call_output', call_id: 'small', output: 'ok' }),
-      line('response_item', { type: 'message', role: 'assistant', content: [{ type: 'output_text', text: 'done' }] }),
-      line('event_msg', { type: 'task_complete' }),
-      line('event_msg', { type: 'task_started' }),
-      line('response_item', { type: 'message', role: 'user', content: [{ type: 'input_text', text: 'next' }] }),
-    ]);
-    const locator = { harness: 'codex' as const, providerSessionId: THREAD_ID, roots: [root] };
-    const timeline = await createSessionTimeline(createCodexJsonlSource(locator), { sessionId: 'codex-held-output' });
-    disposers.push(() => timeline.dispose());
-    const live = timeline.getSnapshot().turns.flatMap(turn => turn.items);
-    expect(live.find(item => 'toolCallId' in item && item.toolCallId === 'big')).toHaveProperty('outputText', big);
-    const settled = timeline.displaySlice!().turns.flatMap(row => row.turn.items);
-    const held = settled.find(item => 'toolCallId' in item && item.toolCallId === 'big') as ToolCallItem;
-    const inline = settled.find(item => 'toolCallId' in item && item.toolCallId === 'small') as ToolCallItem;
-    expect(held.outputText).toBeUndefined();
-    expect(inline.outputText).toBe('ok');
-    expect(inline.outputRecord).toBeUndefined();
-    const decode = (record: Record<string, unknown>) => codexToolOutputs(record, locator);
-    await expect(readToolOutput(file, held.outputRecord!, 'big', decode)).resolves.toEqual({ outputText: big });
-    await expect(readToolOutput(file, { ...held.outputRecord!, start: held.outputRecord!.start + 1 }, 'big', decode)).resolves.toBeNull();
-    await expect(readToolOutput(file, held.outputRecord!, 'small', decode)).resolves.toBeNull();
-    await writeFile(file, (await readFile(file, 'utf8')).replace('第一行', '另一行'));
-    await expect(readToolOutput(file, held.outputRecord!, 'big', decode)).resolves.toBeNull();
   });
 });

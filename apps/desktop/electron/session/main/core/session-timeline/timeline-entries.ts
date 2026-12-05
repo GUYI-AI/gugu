@@ -6,12 +6,14 @@ import {
 import { mapSessionRowToSession } from '@main/core/sessions/utils';
 import { type SessionRow } from '@main/db/schema';
 import { log } from '@main/lib/logger';
+import {
+  dropTimelineArchive,
+} from './archive-store';
 import { ensureJournal, journalLocator } from '../sessions/session-journal';
 import { createStandInTimeline } from './stand-in-timeline';
 import { sessionLife } from '@main/core/sessions/session-life';
-import { creationMessageId } from '@main/core/sessions/session-life-creation';
 import { attachInteractive } from './live-feed';
-import { missingRecord, resetSessionDisplayWriters, timelineFactory } from './record-timeline';
+import { timelineFactory } from './record-timeline';
 import { entries, type TimelineEntry } from './timeline-entry-cache';
 import { indexSource, journalOnly, locateRow, readSessionRow, recordReadable, remoteAnswerFor, summaryRuntime } from './session-rows';
 
@@ -63,8 +65,8 @@ function disposeEntry(entry: TimelineEntry): void {
     });
   }
   entry.pendingWatch = null;
-  try { entry.stopIndex?.(); }
-  finally { entry.timeline.dispose(); }
+  entry.stopIndex?.();
+  entry.timeline.dispose();
 }
 
 function scheduleIdleDispose(entry: TimelineEntry): void {
@@ -174,10 +176,6 @@ function registerOpenedTimeline(
     timeline.dispose();
     throw new Error('会话时间线服务在这份记录打开的过程中被重置了');
   }
-  if (!readSessionRow(conversationId, { includeArchived: true })) {
-    timeline.dispose();
-    throw missingRecord(conversationId);
-  }
   const entry: TimelineEntry = {
     conversationId,
     timeline,
@@ -207,24 +205,36 @@ function rowCreatedAt(row: SessionRow): number | null {
 }
 
 /**
- * 这个人发出去的第一句话:还没投出去的首轮(聊天腿),或者建会话时记下的那句(终端腿)。
- * 聊天腿的首轮一入队就是会话的 pending 行,各端从那一行画它(连同发送、启动、失败的状态);那一行还在时,
- * 替身 ❌ 再带一份 —— 同一句话会画成两个气泡。
+ * 这个人发出去的第一句话:还没投出去的首轮,或者建会话时记下的那句(`firstUtterance`)。
+ * 聊天腿的第一句一进会话就是它的第一条 pending 行,各端从那一行画它(连同发送、启动、失败的状态);
+ * 会话还没跑过时,它的 pending 行只可能是这第一句 —— 不管它是怎么进来的:建会话时排进去的首轮
+ * (`<id>:creation:0` 或创建面铸的 id),还是先建会话、再当普通消息发的那句(带文件的首轮,
+ * use-create-session-callback 的 `filesAfterCreation`,id 是那次发送自己的)。所以有 pending 行,
+ * 替身就 ❌ 再带一份,否则同一句话会画成两个气泡。终端腿没有 pending 行,替身照带。
  */
 function firstMessageOf(row: SessionRow): string | null {
   const session = mapSessionRowToSession(row);
-  const first = session.initialQueue?.[0];
-  if (!first) return session.firstUtterance ?? null;
-  const messageId = creationMessageId(session, 0);
-  return sessionLife().read(row.id).pending.items.some((item) => item.messageId === messageId) ? null : first.text;
+  const text = session.initialQueue?.[0]?.text ?? session.firstUtterance ?? null;
+  if (!text || session.runtime !== 'acp') return text;
+  return sessionLife().read(row.id).pending.items.length > 0 ? null : text;
+}
+
+/**
+ * A stand-in says the first message only while no pending row holds it, and it says what it read when it was made.
+ * The creation turns become pending rows at launch, which can come after a viewer opened the stand-in: then the stand-in
+ * still carries the message the pending row now draws too. True when a stand-in made now would say something else.
+ */
+export function standInOutdated(entry: TimelineEntry, row: SessionRow): boolean {
+  return !!entry.standIn && entry.standIn.firstMessage !== firstMessageOf(row);
 }
 
 function standInEntry(row: SessionRow): TimelineEntry {
+  const firstMessage = firstMessageOf(row);
   return {
     conversationId: row.id,
     timeline: createStandInTimeline({
       sessionId: row.id,
-      firstMessage: firstMessageOf(row),
+      firstMessage,
       createdAt: rowCreatedAt(row),
       recordAvailable: () => recordReadable(row.id),
     }),
@@ -233,16 +243,18 @@ function standInEntry(row: SessionRow): TimelineEntry {
     pendingWatch: null,
     runtimeRequests: [],
     disposed: false,
-    standIn: true,
+    standIn: { firstMessage },
     providerSessionId: null,
   };
 }
 
 /** `resetSessionTimelineService`, before the subscriptions go. */
-export function beginEntriesReset(): Promise<void> {
+export function beginEntriesReset(): void {
+  // 存档跟着一起作废:重置意味着「这一层记的东西可能都不作数了」,
+  // 留着一份自称还对得上的存档,下次开会话就会拿它去续一段不存在的历史。
+  for (const id of entries.keys()) void dropTimelineArchive(id);
   resetGeneration += 1;
   opening.clear();
-  return resetSessionDisplayWriters();
 }
 
 /** `resetSessionTimelineService`, after the subscriptions went. */
@@ -261,8 +273,8 @@ export function disposeAllEntries(): void {
 function openFailure<T>(error: unknown): SessionTimelineResult<T> {
   // 「记录不在这台机器上」与「记录在但读不动」是两件事：前者用户能自己判断（会话是在别处跑的），
   // 后者是本机故障。合成一个 code 就把这条判断从用户手里拿走了。
-  const code =
-    (error as Error)?.name === 'SessionRecordNotFoundError' ? 'record_not_found' : 'record_unreadable';
+  const name = (error as Error)?.name;
+  const code = name === 'SessionRecordNotFoundError' ? 'record_not_found' : name === 'FoldHeapShortError' ? 'memory_short' : 'record_unreadable';
   return fail(code, (error as Error)?.message ?? String(error));
 }
 
@@ -272,14 +284,6 @@ export function evict(entry: TimelineEntry): void {
   if (entry.idleTimer) clearTimeout(entry.idleTimer);
   entry.idleTimer = null;
   if (entry.refs <= 0) disposeEntry(entry);
-}
-
-/** Permanent deletion invalidates the cached view, including views still held by a subscriber. */
-export function forgetSessionTimeline(conversationId: string): void {
-  const entry = entries.get(conversationId);
-  if (!entry) return;
-  evict(entry);
-  if (!entry.disposed) disposeEntry(entry);
 }
 
 export function release(entry: TimelineEntry): void {
@@ -295,7 +299,7 @@ export function release(entry: TimelineEntry): void {
     }
     return;
   }
-  if (entry.refs > 0 || entry.disposed) return;
+  if (entry.refs > 0) return;
   entry.refs = 0;
   scheduleIdleDispose(entry);
 }

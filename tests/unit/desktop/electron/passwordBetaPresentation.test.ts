@@ -18,9 +18,9 @@ describe('password request names from native session records', () => {
   })
   it('uses readable labels when names are missing or UUID-shaped', () => {
     state.bound = undefined; state.title = undefined
-    expect(passwordRequestPresentation('owner', 'agent', 'session')).toEqual({ agentName: '此 Agent', sessionTitle: '当前会话' })
+    expect(passwordRequestPresentation('owner', 'agent', 'session')).toEqual({ agentName: '此智能体', sessionTitle: '当前会话' })
     state.bound = { ownerUserId: 'owner', agentUserId: 'agent', name: '11111111-1111-4111-8111-111111111111' }; state.title = 'session:11111111-1111-4111-8111-111111111111'
-    expect(passwordRequestPresentation('owner', 'agent', 'session')).toEqual({ agentName: '此 Agent', sessionTitle: '当前会话' })
+    expect(passwordRequestPresentation('owner', 'agent', 'session')).toEqual({ agentName: '此智能体', sessionTitle: '当前会话' })
   })
   it.each(['owner', 'agent'])('refuses a %s binding mismatch instead of borrowing another identity name', field => {
     expect(() => passwordRequestPresentation(field === 'owner' ? 'foreign' : 'owner', field === 'agent' ? 'foreign' : 'agent', 'session')).toThrow('password_presentation_unavailable')

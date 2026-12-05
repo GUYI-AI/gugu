@@ -10,7 +10,6 @@ const state = vi.hoisted(() => ({
   pushes: new Map<string, (event: unknown) => void>(),
   legacyStarts: vi.fn(),
   readToolImage: vi.fn(),
-  readToolDetail: vi.fn(),
   unsubscribe: vi.fn(),
   unsubscribeSessions: vi.fn(),
   /** 设了就让订阅停在「等底」那一步,直到测试放行。 */
@@ -27,7 +26,6 @@ vi.mock('./create-session', () => ({
 vi.mock('./service', () => ({
   nativeAttachment: vi.fn(),
   readToolImage: state.readToolImage,
-  readToolDetail: state.readToolDetail,
   snapshot: async () => ({ ok: true, value: { cursor: { epoch: 'e', seq: 1 }, turns: [turnWith(HUGE)], settlements: [], hasOlder: false } }),
   // A cursor of another epoch (the host restarted): the answer is a reset with a new snapshot.
   after: async () => ({ ok: true, value: { ok: false, reset: 'epoch_changed', snapshot: { cursor: { epoch: 'e2', seq: 1 }, turns: [turnWith(HUGE)], settlements: [], hasOlder: false } } }),
@@ -69,7 +67,6 @@ beforeEach(() => {
   state.pushes.clear();
   state.legacyStarts.mockClear();
   state.readToolImage.mockReset();
-  state.readToolDetail.mockReset();
   state.unsubscribe = vi.fn();
   state.unsubscribeSessions = vi.fn();
   state.gate = null;
@@ -82,14 +79,6 @@ describe('会话时间线路由(本机、别的电脑、手机同一张)', () =>
     state.readToolImage.mockResolvedValue(response);
     await expect(call(1, 'sessionToolImageRead', request)).resolves.toEqual(response);
     expect(state.readToolImage).toHaveBeenCalledExactlyOnceWith(request);
-  });
-
-  it('reads a tool output left in the session record, or says the record is gone', async () => {
-    const request = { conversationId: 'c1', itemId: 'command' };
-    const gone = { ok: false, error: { code: 'record-gone', message: 'This output is no longer in the session record' } };
-    state.readToolDetail.mockResolvedValue(gone);
-    await expect(call(1, 'sessionToolDetail', request)).resolves.toEqual(gone);
-    expect(state.readToolDetail).toHaveBeenCalledExactlyOnceWith(request);
   });
 
   it('preserves the existing cross-connection legacy reconnect selection', async () => {

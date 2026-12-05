@@ -53,15 +53,17 @@
  * off-screen before mount like every other section.
  */
 
+import { measureNaturalWidth, prepareWithSegments } from '@chenglou/pretext';
 import type { FontConfig } from '@session-chat/core/config';
 import { MEASURED_SCROLLBAR_GUTTER_X, measureSoftWrap } from '@session-chat/core/measure/soft-wrap';
 import type { ChatToolCall } from '@session-chat/model';
 
 /** Payload contract shared by generic and specialized tool rows. */
-export type ToolPayloadItem = Pick<ChatToolCall, 'id' | 'status' | 'request' | 'result' | 'error' | 'transportNote' | 'heldNote'> & { reasoning?: string };
+export type ToolPayloadItem = Pick<ChatToolCall, 'id' | 'status' | 'request' | 'result' | 'error' | 'transportNote'>
+  & Partial<Pick<ChatToolCall, 'name' | 'inputSummary'>> & { reasoning?: string };
 
 /** Which payload a section carries; doubles as its `data-slot` suffix. */
-export type ToolPayloadSlot = 'request' | 'result' | 'held' | 'error' | 'reasoning' | 'notice';
+export type ToolPayloadSlot = 'request' | 'result' | 'error' | 'reasoning' | 'notice';
 
 /**
  * Leading marker for each section's first line.
@@ -80,7 +82,6 @@ export type ToolPayloadSlot = 'request' | 'result' | 'held' | 'error' | 'reasoni
 const SLOT_MARKER: Record<ToolPayloadSlot, string> = {
   request: '→',
   result: '←',
-  held: '←',
   error: '!',
   reasoning: '⋯',
   notice: '…',
@@ -220,7 +221,22 @@ export function toolDisclosedResult(item: ToolPayloadItem): string | undefined {
  * not make: a row with no request, no result and no reason grows no chevron.
  */
 export function hasToolPayload(item: ToolPayloadItem): boolean {
-  return Boolean(item.transportNote || item.request || item.reasoning || item.heldNote || toolDisclosedResult(item) || toolFailureText(item));
+  return Boolean(item.transportNote || item.request || item.reasoning || toolDisclosedResult(item) || toolFailureText(item));
+}
+
+/** Chevron slot, the row's three gaps, the end mark and the summary chip's padding (tool.css). */
+const HEADER_CHROME_X = 14 + 3 * 6 + 16 + 12;
+
+/**
+ * The request says nothing the header has not: it is the header's summary, and the header shows it whole. A command
+ * row's request is its command, which is also its summary; opened, it repeats the command only when the header clips
+ * it (owner 2026-12-03 three layers: the error leads, then `→` the call as it went out). A request that differs from
+ * the summary, as an MCP call's JSON arguments do, is always shown.
+ */
+function requestShownByHeader(item: ToolPayloadItem, width: number, fonts: FontConfig): boolean {
+  if (!item.request || item.request !== item.inputSummary || item.name === undefined) return false;
+  const textWidth = (text: string, font: string) => measureNaturalWidth(prepareWithSegments(text, font, { whiteSpace: 'pre-wrap' }));
+  return textWidth(item.name, fonts.body.font) + textWidth(item.request, fonts.code.font) + HEADER_CHROME_X <= toolPayloadWidth(width);
 }
 
 function sectionSourceLines(slot: ToolPayloadSlot, text: string): string[] {
@@ -258,10 +274,8 @@ export function layoutToolPayload(
   const texts: Array<[ToolPayloadSlot, string | undefined]> = [
     ['notice', expanded ? item.transportNote : undefined],
     ['error', expanded ? toolFailureText(item) : undefined],
-    ['request', expanded ? item.request : undefined],
+    ['request', expanded && !requestShownByHeader(item, width, fonts) ? item.request : undefined],
     ['reasoning', expanded ? item.reasoning : undefined],
-    // The output is still in the session record: said where it would be.
-    ['held', expanded ? item.heldNote : undefined],
     ['result', expanded ? toolDisclosedResult(item) : undefined],
   ];
 

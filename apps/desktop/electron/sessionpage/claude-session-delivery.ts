@@ -370,7 +370,7 @@ const realSend: RendezvousSend = (sockPath, text, wallMs, beforeAdmission) =>
           return done({ ok: false, error: `daemon 拒收这条消息(${type})—— 没有送达` })
         }
         if (type === 'shutting-down') {
-          return done({ ok: false, unavailable: true, error: 'agent 正在退出 —— 没有送达' })
+          return done({ ok: false, unavailable: true, error: '智能体正在退出 —— 没有送达' })
         }
       }
     })

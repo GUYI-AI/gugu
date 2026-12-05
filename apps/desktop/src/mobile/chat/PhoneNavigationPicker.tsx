@@ -5,7 +5,7 @@ import { registerLocaleNamespace } from '@/i18n/runtime'
 import './phone-navigation-picker.css'
 
 registerLocaleNamespace('phoneNavigationPicker', {
-  'zh-CN': { agents: '搜索 Agent', topics: '搜索话题', clear: '清除搜索', noResults: '没有匹配结果' },
+  'zh-CN': { agents: '搜索智能体', topics: '搜索话题', clear: '清除搜索', noResults: '没有匹配结果' },
   'en-US': { agents: 'Search agents', topics: 'Search topics', clear: 'Clear search', noResults: 'No matches' },
 })
 

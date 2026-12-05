@@ -9,28 +9,12 @@ import { awaitPending } from '../../../../../tests/support/awaitFact';
 import type { RecordEntry, SessionRecordSource, SessionTimeline, TimelineAfterResult } from '../contract';
 import { createSessionTimeline } from '../timeline';
 import { createClaudeJsonlSource } from './claude-jsonl';
+import { isDeliveryEnvelope, readDeliveryEnvelope } from '@gugu/core/local/agent/deliveryEnvelope';
 import { readQuestion } from './question-tools';
 import { SessionRecordForkDivergedError, SessionRecordNotFoundError } from './shared';
 
 // 记下每份记录被「整份读」了几次：打开时间线串分叉链时，无关的记录不许被整份读进来。
 const wholeReads = vi.hoisted(() => new Map<string, number>());
-const nativeReadBytes = vi.hoisted(() => new Map<string, number>());
-vi.mock('node:fs/promises', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('node:fs/promises')>();
-  return { ...actual, async open(...args: Parameters<typeof actual.open>) {
-    const handle = await actual.open(...args);
-    const path = String(args[0]);
-    if (nativeReadBytes.has(path)) {
-      const read = handle.read.bind(handle);
-      handle.read = (async (...readArgs: unknown[]) => {
-        const result = await Reflect.apply(read, handle, readArgs) as { bytesRead: number };
-        nativeReadBytes.set(path, nativeReadBytes.get(path)! + result.bytesRead);
-        return result;
-      }) as typeof handle.read;
-    }
-    return handle;
-  } };
-});
 vi.mock('@gugu/core/local/jsonl.mjs', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@gugu/core/local/jsonl.mjs')>();
   return {
@@ -305,6 +289,32 @@ describe('claude jsonl 记录源', () => {
     expect(entries.map((entry) => (entry.event as { text?: string }).text)).toContain(delivery);
   });
 
+  // The real line shape (claude record, 12-05): a delivery queued while the agent worked and the person's words typed
+  // after it, taken in together as one line with a block each (`mergedSendUuids`).
+  it('reads a delivery and the person\'s words Claude took in together as two messages of one turn', async () => {
+    const delivery = '<gugu_delivery route="session-direct" from="Lane" from_id="session:lane" msg="msg:e457" at="2026-12-05 03:04 UTC+0" then="wait">\n'
+      + '<![CDATA[Red/green is still running.]]>\n  <arrival>Reply with session_message.</arrival>\n</gugu_delivery>';
+    const second = '<gugu_delivery route="session-direct" from="Lane" from_id="session:lane" msg="msg:e458" at="2026-12-05 03:04 UTC+0">\n'
+      + '<![CDATA[One more thing.]]>\n</gugu_delivery>';
+    const words = 'is that also part of the cpu issue?';
+    const { root } = await stage([
+      JSON.stringify({ type: 'user', uuid: 'merged-input', timestamp: '2026-12-05T03:04:42.083Z', sessionId: SESSION_ID,
+        origin: { kind: 'human' }, mergedSendUuids: ['send-1', 'send-2'],
+        message: { role: 'user', content: [{ type: 'text', text: delivery }, { type: 'text', text: second }, { type: 'text', text: words }] } }),
+      JSON.stringify({ type: 'assistant', uuid: 'reply', timestamp: '2026-12-05T03:04:50.000Z', sessionId: SESSION_ID,
+        message: { id: 'm1', role: 'assistant', stop_reason: 'end_turn', content: [{ type: 'text', text: 'No, separate.' }] } }),
+    ]);
+    const entries = await startAll(createClaudeJsonlSource({ harness: 'claude', providerSessionId: SESSION_ID, roots: [root] }));
+    const turns = recordProjection(entries).turns.map((turn) => JSON.parse(turn) as { items: Array<Record<string, unknown>> });
+    expect(turns).toHaveLength(1);
+    const inputs = turns[0]!.items.filter((item) => item.kind === 'message' && item.role === 'user').map((item) => item.text as string);
+    // The deliveries stay one batch, read as deliveries; the person's words are a message of their own, nothing else in it.
+    expect(inputs).toEqual([delivery + second, words]);
+    expect(readDeliveryEnvelope(inputs[0]!)?.segments.map((segment) => segment.facts?.messageId)).toEqual(['msg:e457', 'msg:e458']);
+    expect(isDeliveryEnvelope(inputs[1]!)).toBe(false);
+    expect(turns[0]!.items.at(-1)).toMatchObject({ kind: 'message', role: 'assistant', text: 'No, separate.' });
+  });
+
   it('AskUserQuestion 能被上层认成提问', async () => {
     const { root } = await stage();
     const entries = await start(
@@ -435,65 +445,6 @@ describe('claude jsonl 记录源', () => {
       })
     );
     expect(entries).toHaveLength(baseline.length + 1);
-  });
-
-  it('stores consumed fork signatures outside the head and reads only the warm suffix', async () => {
-    const forkId = 'aaaaaaaa-0000-4000-8000-0000000000ef';
-    const row = (uuid: string, parentUuid: string | null, role: 'user' | 'assistant', content: string, sessionId: string) =>
-      JSON.stringify({ uuid, parentUuid, sessionId, type: role,
-        message: { id: uuid, role, content: [{ type: 'text', text: content }] } });
-    const prompt = 'old source '.repeat(40_000);
-    const initial = [row('base-user', null, 'user', prompt, SESSION_ID),
-      row('base-answer', 'base-user', 'assistant', 'old answer', SESSION_ID)];
-    const { root, file } = await stage(initial);
-    const continuation = join(dirname(file), `${forkId}.jsonl`);
-    await writeFile(continuation, [...initial.map(line => line.replaceAll(SESSION_ID, forkId)),
-      row('fork-answer', 'base-answer', 'assistant', 'first continuation', forkId)].join('\n') + '\n');
-    const later = new Date(Date.now() + 60_000);
-    await utimes(continuation, later, later);
-    const locator = { harness: 'claude' as const, providerSessionId: SESSION_ID, roots: [root] };
-    const options = { indexFile: join(root, 'decoder'), indexWorkDir: root, repairIndex: true, tailDriver: 'external' as const };
-    const cold = createClaudeJsonlSource(locator, options);
-    const coldEntries = await startAll(cold);
-    expect(coldEntries.map(entry => entry.key)).toContain('claude:fork-answer');
-    const consumed = (await stat(file)).size + (await stat(continuation)).size;
-    const budget = { remainingBytes: consumed };
-    const resume = await cold.resumePoint!(budget);
-    expect(budget.remainingBytes).toBe(0);
-    // The bound is on what the head keeps per consumed file, not on where the test's temporary directory happens to be:
-    // that path appears in the head and its length differs between machines.
-    expect(Buffer.byteLength(JSON.stringify(resume).replaceAll(root, ''))).toBeLessThan(1024);
-    expect(JSON.stringify(resume)).not.toContain('consumedFiles');
-    cold.stop();
-
-    const suffix = row('warm-answer', 'fork-answer', 'assistant', 'only read the new suffix', forkId) + '\n';
-    await appendFile(continuation, suffix);
-    await utimes(continuation, later, later);
-    const warm = createClaudeJsonlSource(locator, options);
-    disposers.push(() => warm.stop());
-    const warmEntries: RecordEntry[] = [];
-    const onReset = vi.fn();
-    nativeReadBytes.set(file, 0);
-    nativeReadBytes.set(continuation, 0);
-    try {
-      await warm.start({ onEntries: rows => warmEntries.push(...rows), onReset }, resume!);
-      expect(onReset).not.toHaveBeenCalled();
-      expect(warmEntries.map(entry => entry.key)).toEqual(['claude:warm-answer']);
-      expect(nativeReadBytes.get(file)).toBe(0);
-      // Tree validation and delivery each read only the appended suffix.
-      expect(nativeReadBytes.get(continuation)).toBe(2 * Buffer.byteLength(suffix));
-    } finally {
-      nativeReadBytes.clear();
-      warm.stop();
-    }
-
-    await writeFile(file, initial.map(line => line.replace('old answer', 'edited old answer')).join('\n') + '\n');
-    const changed = createClaudeJsonlSource(locator, options);
-    disposers.push(() => changed.stop());
-    const afterChange: RecordEntry[] = [];
-    await changed.start({ onEntries: rows => afterChange.push(...rows), onReset }, resume!);
-    expect(onReset).toHaveBeenCalledWith('source_replaced');
-    expect(JSON.stringify(recordProjection(afterChange))).toContain('edited old answer');
   });
 
   it('串分叉链时，首条消息对不上的「更新、更大」的记录只看开头，不整份读', async () => {

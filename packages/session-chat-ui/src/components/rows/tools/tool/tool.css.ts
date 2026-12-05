@@ -168,8 +168,6 @@ export const toolPayloadLine = style({
 // summarizes — while the result is the answer the user opened the row for.
 export const toolPayloadRequest = style({ color: vars.fgMuted });
 export const toolPayloadResult = style({ color: vars.fg });
-/** Where a result still in the session record would be: a note about the output, not the output. */
-export const toolPayloadHeld = style({ color: vars.fgMuted });
 
 // The failure section carries the same token the error icon does, so the mark in
 // the status slot and the text explaining it are one statement in one colour
