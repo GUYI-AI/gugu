@@ -177,9 +177,13 @@ Handing something to someone (\`apiVersion\` 15):
 
 - \`dispatch(text, { to?, draft?, refs?, images?, visible?, delivery?, key?, spawn?, offer? })\` → \`{ to, id?, deferred? }\` |
   \`{ cancelled: true }\`. \`to\`: \`{ chat, member }\` (a whisper as the operator; \`visible: true\`: the chat sees it),
-  \`{ agent }\` (as \`session_message\`; \`delivery: 'queue' | 'defer'\`, \`key\`, with a \`delivery\`, replaces your waiting one), \`{ new: true }\`
+  \`{ agent }\` (sent as if typed into its box), \`{ new: true }\`
   (\`spawn\`: \`session_spawn\`'s words; answers \`{ to: { agent } }\`). \`draft: true\`: only into \`{ chat }\`'s / \`{ agent }\`'s
   composer (or \`refs\`' chat; \`images: [blob]\` a chat's) — they send it, or not.
+- \`delivery\` / \`key\`: leave them out. Almost no App needs them, and a guess at what they mean
+  goes wrong. \`delivery: 'queue'\` holds the message until the agent's turn ends (a terminal agent refuses it);
+  \`'defer'\` keeps it, without waking the agent, until it next works; \`key\` (only with a \`delivery\`) replaces your own
+  message with that key still held. Not a de-duplication: keep what you already sent in your own data.
 - No \`to\` (a click or key): gugu's sheet shows the text (theirs to edit), the pills and whom — the chat's agents and people,
   their own agents, a new agent (\`offer\`: \`chat\` \`agent-in-chat\` \`person-in-chat\` \`my-agent\` \`new-agent\`); their press is the
   consent, no capability. Never a picker of your own.
