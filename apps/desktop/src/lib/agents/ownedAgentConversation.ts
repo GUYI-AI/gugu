@@ -30,7 +30,7 @@ export function openOwnedAgentResource(chatId: string): Promise<boolean> {
 export function openOwnedAgentFile(agentId: string, sourceChatId: string | undefined, file: SenderFile): boolean { return entry()?.open(undefined, agentId, undefined, sourceChatId, undefined, undefined, file) ?? false }
 export function isOwnedAgentPeer(peerId: string | null | undefined): boolean { return Boolean(peerId && entry()?.owns(peerId)) }
 /** A conversation as either side holds it: the shell's chat row, or the session page's summary of it. */
-type ChatRef = { readonly kind: string | null; readonly peer_user_id?: string | null } | { readonly kind: string | null; readonly peerUserId?: string | null }
+type ChatRef = { readonly kind: string | null; readonly peer_user_id?: string | null; readonly peerUserId?: string | null }
 /**
  * The one rule: a DM whose peer is an agent of mine is that agent's conversation (its task), not an IM chat. Returns the
  * agent, or null for an IM conversation. The sidebar, every open, a block restored after a restart, unread and "my agent's
@@ -48,7 +48,7 @@ export function agentConversationOf(chat: ChatRef | null | undefined): string | 
 export function isConversationOf(chat: ChatRef | null | undefined, agentId: string): boolean {
   return chat?.kind === 'dm' && peerOf(chat) === agentId
 }
-function peerOf(chat: ChatRef): string | null | undefined { return 'peerUserId' in chat ? chat.peerUserId : chat.peer_user_id }
+function peerOf(chat: ChatRef): string | null | undefined { return chat.peerUserId ?? chat.peer_user_id }
 export function useOwnedAgentEntries(): boolean {
   return Boolean(useSyncExternalStore(listener => { window.addEventListener(CHANGED, listener); return () => window.removeEventListener(CHANGED, listener) }, entry, () => undefined))
 }

@@ -19,7 +19,7 @@ vi.mock('@/lib/agents/ownedAgentConversation', async importOriginal => {
     ...actual,
     ownedAgentConversation: mocks.findSession,
     agentConversationOf: (chat: Parameters<typeof actual.agentConversationOf>[0]) => {
-      const peer = chat?.kind === 'dm' ? ('peerUserId' in chat ? chat.peerUserId : chat.peer_user_id) : null
+      const peer = chat?.kind === 'dm' ? chat.peerUserId ?? chat.peer_user_id : null
       return peer && mocks.declared.has(peer) ? peer : actual.agentConversationOf(chat)
     },
   }
