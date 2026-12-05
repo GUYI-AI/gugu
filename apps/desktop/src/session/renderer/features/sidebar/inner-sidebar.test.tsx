@@ -111,8 +111,8 @@ vi.mock('@renderer/lib/stores/app-state-ref', async () => {
 vi.mock('@renderer/lib/drop-highlight', async (original) => ({ ...(await original<object>()), showDropHighlight: (...args: unknown[]) => state.showDropHighlight(...args) }));
 vi.mock('@renderer/features/sessions/set-session-parent-flow', () => ({ moveSessionUnder: (...args: unknown[]) => state.moveSessionUnder(...args) }));
 vi.mock('./sidebar-session-item', () => ({
-  SidebarSessionItem: ({ sessionId, agentAvatar }: { sessionId: string; agentAvatar?: boolean }) => (
-    <div data-session-row={sessionId} data-agent-avatar={agentAvatar === true || undefined} />
+  SidebarSessionItem: ({ sessionId, agentAvatar, staysInGroup }: { sessionId: string; agentAvatar?: boolean; staysInGroup?: boolean }) => (
+    <div data-session-row={sessionId} data-agent-avatar={agentAvatar === true || undefined} data-stays-in-group={staysInGroup === true || undefined} />
   ),
 }));
 
@@ -163,7 +163,9 @@ type ScreenBlockContent = import('@renderer/app/screen-layout').ScreenBlockConte
 let host: HTMLDivElement;
 let root: Root;
 const sections = () => [...host.querySelectorAll<HTMLElement>('[data-inner-sidebar-section]')].map((section) => section.dataset.innerSidebarSection);
-const sessionRows = () => [...host.querySelectorAll<HTMLElement>('[data-session-row]')].map((row) => row.dataset.sessionRow);
+// The rows of 「My agents」 (created here); 「From other groups」 is its own block below them (joinedRows).
+const sessionRows = () => [...host.querySelectorAll<HTMLElement>('[data-session-row]')].filter((row) => !row.closest('[data-inner-joined-agents]')).map((row) => row.dataset.sessionRow);
+const joinedRows = () => [...host.querySelectorAll<HTMLElement>('[data-inner-joined-agents] [data-session-row]')].map((row) => row.dataset.sessionRow);
 const moreRows = () => [...host.querySelectorAll<HTMLElement>('[data-more-row]')].map((row) => row.textContent);
 // The screen's one column, attached to the stable navigation entry.
 const FocusedBlock = observer(function FocusedBlock() {
@@ -279,6 +281,28 @@ describe('inner sidebar', () => {
     expect(sessionRows()).toEqual(['shop-chat-agent', 'shop-idle', 'shop-task']);
   });
 
+  it('「From other groups」: my agents created elsewhere and pulled into this group, in their own block under My agents; not anyone else\'s, not mine that are not members (owner 12-05)', async () => {
+    openChat('group');
+    await render();
+    // member-only was created in a DM and is a member of Planning; mine-elsewhere (agent-b) is not a member; someone-elses-agent is not mine.
+    expect(sessionRows()).toEqual(['mine-in-group']);
+    expect(joinedRows()).toEqual(['member-only']);
+    expect(host.querySelector('[data-inner-joined-agents]')?.textContent).toContain('sidebar.joinedAgents');
+    expect(host.querySelector('[data-inner-joined-agents] [data-session-row]')?.getAttribute('data-stays-in-group'), 'its row opens inside this group').toBe('true');
+    expect(host.querySelector('[data-session-row="mine-in-group"]')?.getAttribute('data-stays-in-group'), 'the rows created here open as before').toBeNull();
+    openChat('shop-chat');
+    await render();
+    // An agent created in Planning and pulled into Shop is joined in Shop.
+    expect(joinedRows().sort()).toEqual(['member-only', 'mine-in-group']);
+  });
+
+  it('no 「From other groups」 block when none of my agents was pulled in', async () => {
+    state.agents = new Map([['mine-in-group', 'agent-a'], ['mine-elsewhere', 'agent-b']]);
+    openChat('group');
+    await render();
+    expect(host.querySelector('[data-inner-joined-agents]')).toBeNull();
+  });
+
   it('lists an Agent in its birth group when it works in another group’s folder', async () => {
     state.items = [...state.items, item('borrowed-folder', 'p-shop', idle, 0, null, 'group')];
     openChat('group');
@@ -314,8 +338,9 @@ describe('inner sidebar', () => {
   it("agent rows lead with the agent's own avatar: every row asks the session row for it (mock v33)", async () => {
     openChat('shop-chat');
     await render();
+    // Both blocks: the three created in Shop and the two pulled in from other groups.
     const rows = [...host.querySelectorAll<HTMLElement>('[data-session-row]')];
-    expect(rows).toHaveLength(3);
+    expect(rows).toHaveLength(5);
     expect(rows.every((row) => row.dataset.agentAvatar === 'true')).toBe(true);
   });
 
