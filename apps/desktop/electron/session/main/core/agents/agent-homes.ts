@@ -2,7 +2,7 @@ import { prepareManagedCodexHistory as prepareCodexHistoryAtHome } from './manag
 import { access, readdir } from 'node:fs/promises';
 import { startNativeCodexHistoryRelocation, nativeCodexHistoryCounts, nativeCodexHistoryPreparation } from './codex-native-history';
 import { homedir } from 'node:os';
-import { eq } from 'drizzle-orm';
+import { and, eq, isNotNull } from 'drizzle-orm';
 import { pluginRegistry } from '@gugu/session-plugins/agents';
 import type { AgentHomeGroupId } from '@gugu/session-core/agents/plugins';
 import {
@@ -11,7 +11,7 @@ import {
 } from '@gugu/session-core/agents/plugins/helpers';
 import type { AgentHomeScan } from '@gugu/session-core/workspace-server/agent-config';
 import { db } from '@main/db/client';
-import { markProviderSessionsMoved, providerSessionsOpenedOutside } from '@main/core/sessions/mark-provider-session-missing';
+import { markProviderSessionMissing } from '@main/core/sessions/mark-provider-session-missing';
 import { KV } from '@main/db/kv';
 import { sessions } from '@main/db/schema';
 import { ensureAgentDependenciesProbed, localDependencyManager } from '@main/core/dependencies/dependency-managers';
@@ -399,8 +399,13 @@ async function importHarnessHomeOnce(home: AgentHome, providerId: string, groups
   const cleanupIssues = migration && !pending && !(await readAgentHomeMarker(home))
     ? await cleanLegacyAgentHome(home, groups, historyPaths)
     : [];
-  // A harness whose sessions stay behind in the person's root: its earlier Gugu chats say they cannot continue.
-  const openedOutside = migration && home.upgradeLeavesSessions ? await providerSessionsOpenedOutside(providerId) : undefined;
+  // A harness whose sessions stay behind in the person's root (`upgradeLeavesSessions`): every Gugu chat of it that
+  // already has an engine session was opened there (no session starts in Gugu's root before the import), so once the
+  // new root is published those chats get the ordinary "engine no longer has this session" state and its card.
+  const openedOutside = migration && home.upgradeLeavesSessions
+    ? await db.select({ id: sessions.id, providerSessionId: sessions.providerSessionId }).from(sessions)
+      .where(and(eq(sessions.provider, providerId), isNotNull(sessions.providerSessionId)))
+    : [];
   const result = await importAgentHome(home, {
     skip, groups: new Set(groups), ...(migration ? { migratedFrom: 'shared' as const, historyPaths, historyIssues } : {}),
     ...(migration && providerId === 'codex' && groups.length ? { prepareAfterPublish: () => prepareManagedCodexHistory(home) } : {}),
@@ -413,9 +418,8 @@ async function importHarnessHomeOnce(home: AgentHome, providerId: string, groups
     providerId, sourceRoot: home.userConfigRoot, configRoot: home.configRoot, groups: result.marker.groups,
     files: Object.keys(result.marker.files).length, skipped: result.issues.length,
   });
-  if (openedOutside?.length && result.marker.migratedFrom === 'shared') {
-    const moved = await markProviderSessionsMoved(openedOutside);
-    log.info('Marked chats opened in the person\'s own harness before the move', { providerId, moved });
+  if (result.marker.migratedFrom === 'shared') {
+    for (const { id, providerSessionId } of openedOutside) if (providerSessionId) await markProviderSessionMissing(id, providerSessionId);
   }
   if (providerId === 'codex') startNativeCodexHistoryRelocation(home, migrationAbort.signal);
   const issues = combineImportIssues(result.issues, cleanupIssues);

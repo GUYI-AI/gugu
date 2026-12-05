@@ -1,4 +1,4 @@
-import { and, eq, isNotNull } from 'drizzle-orm'
+import { and, eq } from 'drizzle-orm'
 import { db } from '@main/db/client'
 import { sessions } from '@main/db/schema'
 import { events } from '@main/lib/events'
@@ -78,33 +78,4 @@ export async function clearProviderSessionMissing(
     changes: { providerSessionState: null }
   })
   return true
-}
-
-/**
- * The upgrade that moves a harness into Gugu's own root, for a harness whose history it does not copy. Before it
- * publishes the new root, `providerSessionsOpenedOutside` lists the Gugu sessions of that harness that already have a
- * provider session: no session can start in Gugu's root before then (a start waits for the import), so each of them
- * was opened in the person's own installation. Once the root is published, `markProviderSessionsMoved` marks exactly
- * those, so opening one says it cannot continue and offers a new chat instead of a resume that would fail inside the
- * harness. Listing first keeps a session started right after the publish out of the list.
- */
-export async function providerSessionsOpenedOutside(provider: string): Promise<string[]> {
-  const rows = await db.select({ id: sessions.id }).from(sessions)
-    .where(and(eq(sessions.provider, provider), isNotNull(sessions.providerSessionId)))
-  return rows.map(row => row.id)
-}
-
-/** Marks the listed sessions `moved` (a session that already has a provider-session state keeps it). Returns how many. */
-export async function markProviderSessionsMoved(sessionIds: readonly string[]): Promise<number> {
-  let marked = 0
-  for (const id of sessionIds) {
-    const [row] = await db.select({ projectId: sessions.projectId, config: sessions.config }).from(sessions).where(eq(sessions.id, id))
-    if (!row?.config || row.config.providerSessionState) continue
-    await db.update(sessions)
-      .set({ config: { ...row.config, providerSessionState: 'moved' }, updatedAt: new Date().toISOString() })
-      .where(eq(sessions.id, id))
-    events.emit(sessionChangedChannel, { sessionId: id, projectId: row.projectId, changes: { providerSessionState: 'moved' } })
-    marked++
-  }
-  return marked
 }

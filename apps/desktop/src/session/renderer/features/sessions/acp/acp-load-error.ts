@@ -11,8 +11,6 @@ export type AcpLoadError =
   /** The shared heap has no room to read this history now; it opens again by itself once room comes back. */
   | { kind: 'memory_short'; message: string }
   | { kind: 'provider_session_missing'; message: string }
-  /** Opened in the person's own harness before the upgrade moved it into Gugu's directory (`providerSessionState: 'moved'`). */
-  | { kind: 'provider_session_moved'; message: string }
   | { kind: 'harness_not_installed'; message: string }
   /**
    * #5173 — the harness is on disk but mid-replacement (a self-update or reinstall), so

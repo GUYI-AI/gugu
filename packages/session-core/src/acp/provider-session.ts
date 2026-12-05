@@ -1,11 +1,6 @@
 import { z } from 'zod'
 
-/**
- * `moved`: the conversation was opened in the person's own installation before Gugu ran this harness in its own
- * root, and Gugu does not copy that harness's history, so it cannot continue (the person starts a new chat; Gugu's own
- * record stays). Set once, by the upgrade.
- */
-export const providerSessionStateSchema = z.enum(['missing', 'restart_failed', 'moved'])
+export const providerSessionStateSchema = z.enum(['missing', 'restart_failed'])
 export type ProviderSessionState = z.infer<typeof providerSessionStateSchema>
 
 /** A provider's local lookup confirmed the requested native conversation cannot be found. */

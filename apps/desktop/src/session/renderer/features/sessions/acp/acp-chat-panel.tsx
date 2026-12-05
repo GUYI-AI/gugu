@@ -499,13 +499,6 @@ export const AcpChatPanel = observer(function AcpChatPanel({
                 : []),
             ],
           };
-        case 'provider_session_moved':
-          return {
-            code: 'provider-session-moved',
-            detail: error.message,
-            labelValues: { agent: agent?.name ?? providerId ?? '' },
-            actions: [{ label: translate('transcript.condition.newChat'), run: () => navigate('new-session') }],
-          };
         case 'adapter_lost':
           return {
             code: 'adapter-lost',

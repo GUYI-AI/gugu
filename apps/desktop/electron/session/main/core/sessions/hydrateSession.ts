@@ -16,7 +16,7 @@ export async function hydrateSession(
   if (session.runtime === 'acp') {
     return;
   }
-  if (session.providerSessionState === 'missing' || session.providerSessionState === 'moved') return;
+  if (session.providerSessionState === 'missing') return;
 
   // PTY path.
   const mount = resolveSession(projectId, sessionId);

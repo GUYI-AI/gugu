@@ -67,8 +67,9 @@ export interface AgentConfigRoot {
   signOutKeepsPersonSignedIn?: { evidence: string };
   /**
    * The harness keeps its sessions inside the root Gugu moves and the upgrade does not copy them: a Gugu chat opened
-   * in the person's own installation cannot resume afterwards. The upgrade marks those chats so opening one says so
-   * and offers a new chat. `evidence` is where the harness keeps its sessions.
+   * in the person's own installation cannot resume afterwards. The upgrade gives those chats the ordinary
+   * provider-session-missing state, whose card keeps the history and offers a fresh start. `evidence` is where the
+   * harness keeps its sessions.
    */
   upgradeLeavesSessions?: { evidence: string };
   /**

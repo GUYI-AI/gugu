@@ -1274,9 +1274,6 @@ const enUSCoreMessages = {
   'transcript.condition.providerSessionMissing': 'The engine no longer has this session',
   'transcript.condition.providerSessionMissingWithHistory':
     'The engine no longer has this session. Everything above is still here',
-  'transcript.condition.providerSessionMoved':
-    'This chat was started in {agent} on your computer before the upgrade. Gugu now uses its own directory for it, so it cannot continue; start a new chat. The history stays here.',
-  'transcript.condition.newChat': 'New chat',
   'transcript.condition.adapterLost': 'Lost the connection to the engine',
   'transcript.condition.startFailed': 'The engine could not start',
   'transcript.condition.historyFailed': 'Could not load the conversation history',
@@ -2676,9 +2673,6 @@ const zhCNCoreMessages: Record<CoreSessionMessageKey, string> = {
   'transcript.condition.providerSessionMissing': '引擎中已没有此会话',
   'transcript.condition.providerSessionMissingWithHistory':
     '引擎中已没有此会话；以上内容仍然保留',
-  'transcript.condition.providerSessionMoved':
-    '这条聊天是升级前在你本机的 {agent} 里开的，咕咕现在用独立目录，接不上了；新开一条聊天吧，历史记录仍然留在这里',
-  'transcript.condition.newChat': '新开聊天',
   'transcript.condition.adapterLost': '与引擎的连接已断开',
   'transcript.condition.startFailed': '引擎无法启动',
   'transcript.condition.historyFailed': '无法读取会话历史',

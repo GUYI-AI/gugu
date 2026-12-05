@@ -1697,7 +1697,7 @@ export class AcpChatStore {
     if (this.isTransient) return true;
     const record = this._sessionRecord();
     if (!record) return false;
-    return record.providerSessionState === 'missing' || record.providerSessionState === 'moved'
+    return record.providerSessionState === 'missing'
       || pendingPersistentFork(record) !== undefined;
   }
 
@@ -1930,15 +1930,6 @@ export class AcpChatStore {
       // Opening a session whose engine record is gone only shows why; the person's retry (reconnect to the original
       // engine session) goes on to session-life, which loads the recorded id again and fails the same way if it is
       // still gone.
-      // A chat from before the upgrade that moved its harness into Gugu's directory has nothing to reconnect to: say so.
-      if (session?.providerSessionState === 'moved') {
-        await storedHistoryReady;
-        runInAction(() => {
-          this.historyLoading = false;
-          this.loadError = { kind: 'provider_session_moved', message: '' };
-        });
-        return;
-      }
       if (session?.providerSessionState === 'missing' && retry !== true) {
         // provider 那侧的会话引用永久失效了。会话**照常打开**,时间线照常上屏 ——
         // 失效的是「接着聊」这件事,不是「看看我说过什么」。
