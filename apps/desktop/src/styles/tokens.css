@@ -1517,10 +1517,11 @@ body.barcode-scanner-active #root {
 }
 
 /* @@@card-arrival - a card this device just sent draws itself in place (ComposerCardView CardArrival): it does not rise, fly
-   or scale. Ink traces its edge from the top-left as one decelerating run of 2 × --dur-slow (designer 12-06: one run, ❌ two
-   300ms halves that slow at a corner), a light crosses its words meanwhile, then over --dur-slow the ink settles back into
-   the grey edge and a faint halo fades (forwards: neither shows before its turn). --gg-arrival-elapsed is how long ago the
-   card was first drawn when this one mounted: a remounted card goes on, ❌ again.
+   or scale. Ink traces its edge from the top-left as one even run of 2 × --dur-slow on ease-in-out, at the bottom-right
+   corner at half time (designer 12-06: one run, ❌ two 300ms halves; ❌ --ease, which drew the top and right in 60ms and
+   crept round the left — a black frame popping up), a light crosses its words meanwhile, then over --dur-slow the ink
+   settles back into the grey edge and a faint halo fades (forwards: neither shows before its turn). --gg-arrival-elapsed is
+   how long ago the card was first drawn when this one mounted: a remounted card goes on, ❌ again.
    transform / opacity / stroke-dashoffset only (check-panel-motion). Reduced motion: none of it, the card is just there. */
 .gg-card-arrival { position: absolute; inset: -1px; pointer-events: none; border-radius: inherit; }
 .gg-card-arrival-trace { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
@@ -1528,14 +1529,14 @@ body.barcode-scanner-active #root {
   x: 0.75px; y: 0.75px; width: calc(100% - 1.5px); height: calc(100% - 1.5px); rx: 12px;
   fill: none; stroke: var(--fg); stroke-width: 1.5px; stroke-dasharray: 1; stroke-dashoffset: 1;
   animation:
-    gg-card-trace calc(2 * var(--dur-slow)) var(--ease) calc(0ms - var(--gg-arrival-elapsed, 0ms)) both,
+    gg-card-trace calc(2 * var(--dur-slow)) ease-in-out calc(0ms - var(--gg-arrival-elapsed, 0ms)) both,
     gg-card-settle var(--dur-slow) var(--ease) calc(2 * var(--dur-slow) - var(--gg-arrival-elapsed, 0ms)) forwards;
 }
 .gg-card-arrival-sheen { position: absolute; inset: 1px; overflow: hidden; border-radius: inherit; }
 .gg-card-arrival-sheen > i {
   position: absolute; inset-block: -20px; inset-inline-start: 0; width: 72px; opacity: 0;
   background: linear-gradient(90deg, transparent, color-mix(in oklab, var(--bg-primary) 80%, transparent) 50%, transparent);
-  animation: gg-card-sheen calc(2 * var(--dur-slow)) var(--ease) calc(0ms - var(--gg-arrival-elapsed, 0ms)) both;
+  animation: gg-card-sheen calc(2 * var(--dur-slow)) ease-in-out calc(0ms - var(--gg-arrival-elapsed, 0ms)) both;
 }
 .gg-card-arrival-halo {
   position: absolute; inset: 0; border-radius: inherit; opacity: 0;
