@@ -4,6 +4,7 @@
 //
 //   GUGU_SUPABASE_URL=… GUGU_SUPABASE_ANON_KEY=… pnpm voice:acceptance --session <supabase session JSON> [--only <case>]
 //     [--private <dir>]   also run the clips in <dir> (its own cases.json and fixtures/), kept outside this repository
+//     [--model <id>]      transcribe with this model from the service's list instead of its recommended one
 //
 // Exit code 0 only when every case passes. See README.md for the clips and what each one expects.
 import { readFileSync } from 'node:fs'
@@ -11,12 +12,13 @@ import { join } from 'node:path'
 import { parseArgs } from 'node:util'
 import { publishRendererSession } from '../../apps/desktop/src/lib/account/sessionPublication'
 import { createGatewayVoiceAccess } from '../../apps/desktop/src/lib/voice/voice-access'
+import { chooseVoiceModel, fetchVoiceModels } from '../../apps/desktop/src/lib/voice/voice-models'
 import { RealtimeTranscription, type VoiceJournal } from '../../apps/desktop/src/lib/voice/realtime-transcription'
 import * as voiceLanguage from '../../apps/desktop/src/lib/voice/voice-language'
 
 interface Case { name: string; file: string; language: string; locale: string; empty?: boolean; nonSpeech?: boolean; noHan?: boolean; noLatin?: boolean; include?: string[]; exclude?: string[]; dir: string }
 const here = __dirname
-const { values: args } = parseArgs({ options: { session: { type: 'string' }, only: { type: 'string' }, private: { type: 'string' } } })
+const { values: args } = parseArgs({ options: { session: { type: 'string' }, only: { type: 'string' }, private: { type: 'string' }, model: { type: 'string' } } })
 /** A clip directory holds `cases.json` and the WAV files it names; `--private` adds one kept outside this repository. */
 function load(dir: string) {
   const set = JSON.parse(readFileSync(join(dir, 'cases.json'), 'utf8')) as { forbidden?: string[]; cases: Omit<Case, 'dir'>[] }
@@ -66,7 +68,7 @@ const CHUNK = 24000 * 2 / 10
 async function transcribe(item: Case) {
   sent.length = 0
   const convert = await converter(item.language, item.locale)
-  const access = createGatewayVoiceAccess()
+  const access = createGatewayVoiceAccess(async () => chooseVoiceModel(await fetchVoiceModels(), args.model ?? null))
   let draft = ''
   const failures: string[] = []
   const client = new RealtimeTranscription({
