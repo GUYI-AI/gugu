@@ -2,7 +2,7 @@ import { appendFile, mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } fr
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createSessionRecordSource, createSessionTimeline, type SessionRecordLocator, type SessionTimeline } from '@gugu/session-core/session-record';
 import { foldRecord } from './fold';
 import { createTurnStore } from './turn-store';
@@ -44,6 +44,15 @@ describe('fold off the main thread', () => {
     expect(sizes).toEqual([(await stat(record)).size]);
     expect(archive?.parser.transcript.committed.length).toBeGreaterThan(0);
     expect(shown(await open(locator, archive))).toEqual(shown(await open(locator)));
+  });
+
+  it('follows nothing: its readers start no poll or watch after they read', async () => {
+    const { locator, checkpoint, turns } = await stage();
+    const polls = vi.spyOn(globalThis, 'setInterval');
+    try {
+      await (await foldRecord({ locator, sessionId: 'session', checkpoint, turns })).write();
+      expect(polls).not.toHaveBeenCalled();
+    } finally { polls.mockRestore(); }
   });
 
   it('writes the archive as the checkpoint, rewrites it only after the record grew, and goes on from it', async () => {

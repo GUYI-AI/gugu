@@ -22,19 +22,27 @@ function detached(text: string): string {
  * 存原图 —— 只是省不下,不会错。
  */
 export function locateImages(entries: RecordEntry[], line: string, lineStart: number, path: string): void {
+  // The images of a line come in the order written: each search starts where the last image ended, and its bytes are
+  // counted from there, so a line is scanned once however many images it holds.
   let from = 0;
+  let fromBytes = 0;
   for (const entry of entries) {
     const event = entry.event;
     if (event?.kind !== 'tool_update' || !event.images?.length) continue;
     (entry as Extract<RecordEntry, { event: NormalizedEvent }>).imageOrigins = event.images.map(({ data }) => {
       if (data.length < PROBE_CHARS * 2) return null; // 小图随存档存着就是了,不值一次读盘
       let at = line.indexOf(data, from);
-      if (at < 0) at = line.indexOf(data);
-      if (at < 0) return null;
+      let bytes = at < 0 ? 0 : fromBytes + Buffer.byteLength(line.slice(from, at), 'utf8');
+      if (at < 0) {
+        at = line.indexOf(data);
+        if (at < 0) return null;
+        bytes = Buffer.byteLength(line.slice(0, at), 'utf8');
+      }
       from = at + data.length;
+      fromBytes = bytes + Buffer.byteLength(data, 'utf8');
       return {
         path,
-        start: lineStart + Buffer.byteLength(line.slice(0, at), 'utf8'),
+        start: lineStart + bytes,
         chars: data.length,
         head: detached(data.slice(0, PROBE_CHARS)),
         tail: detached(data.slice(-PROBE_CHARS)),
