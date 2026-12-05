@@ -40,6 +40,13 @@ export interface AppHostActionOrigin {
   chatId: string | null;
 }
 
+/**
+ * Where a link was clicked. `via: 'message-body'`: a file chip or link in a message's body — a picture opened this way
+ * shows in the chat's panel as a file tab, ❌ the pop-out image viewer (owner 2026-12-05). Attachments and App pages
+ * never set it: they keep the viewer.
+ */
+export type LinkClickSource = { message?: MessageItem; via?: 'message-body' };
+
 export type AppHostAction =
   | { kind: 'taskMessage'; text: string }
   | { kind: 'navigateTab'; delta: -1 | 1 }
@@ -72,7 +79,7 @@ export type AppHostAction =
   /** A link's or a banner's click (no page asked): the App in a chat's panel, or — naming no chat — on its own page. */
   | { kind: 'openApp'; extensionId: string; tab?: string; chatId?: string }
   /** `sender`: that person's or agent's private chat, as a click on their name opens it (`showSession`'s `orChatWith`). */
-  | { kind: 'openLinkTarget'; target: GuguLinkTarget | { kind: 'sender'; userId: string }; source?: { message?: MessageItem } }
+  | { kind: 'openLinkTarget'; target: GuguLinkTarget | { kind: 'sender'; userId: string }; source?: LinkClickSource }
   /** An install could not give the chat it was asked for (main's own, no page asks it): the window says so, with the App's page. */
   | { kind: 'notGivenAt'; extensionId: string; chat: { id: string; name: string } }
   /** A banner's click naming a chat's file: opened in its chat, as a link to it is. */
