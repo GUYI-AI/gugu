@@ -5,6 +5,7 @@ import { Button } from '@session-ui/react/primitives/button';
 import { Popover } from '@session-ui/react/primitives/popover';
 import { cx } from '@session-ui/styles/utilities/cx';
 import * as styles from './chat-composer.css';
+import * as menu from '@session-ui/styles/recipes/menu.css';
 import { useMessages } from '../../localization/message-provider';
 import { formatTokenCount } from '@gugu/session-shared/format';
 
@@ -52,11 +53,9 @@ function AutoCompactSetting({ threshold, limits }: { threshold: ContextThreshold
   return (
     <div className={styles.contextUsageFooter}>
       <ContextThresholdMenu threshold={threshold} autoCompact={limits} label={<>
-        <span>{translate('composer.autoCompact')}</span>
-        <span className={styles.modelDetailControlValue}>
-          {value ?? '—'}
-          {threshold.set && <ChevronRight size={14} aria-hidden />}
-        </span>
+        <span className={menu.menuRowLabel}>{translate('composer.autoCompact')}</span>
+        <span className={menu.menuRowTrailing}>{value ?? '—'}</span>
+        {threshold.set && <ChevronRight size={14} aria-hidden className={menu.menuRowChevron} />}
       </>} />
       {threshold.setWindowFirst && <p className={styles.effortMenuLockedReason}>{translate('composer.setContextWindowFirst')}</p>}
     </div>

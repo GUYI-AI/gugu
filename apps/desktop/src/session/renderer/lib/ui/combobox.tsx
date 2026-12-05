@@ -11,7 +11,7 @@ import {
   InputGroupInput,
 } from '@renderer/lib/ui/input-group';
 import { cn } from '@/lib/cn';
-import { menuOptionClassName, menuSurfaceClassName, useMenuLayerStyle } from '@/components/ui/Menu';
+import { menuRowClassName, menuSurfaceClassName, useMenuLayerStyle } from '@/components/ui/Menu';
 import { useProbedRef } from '@/lib/overlayOcclusion';
 const Combobox = ComboboxPrimitive.Root;
 /** Free text with the items as suggestions: Base UI's Autocomplete root drives the same Content, List, Item and Empty parts. */
@@ -164,7 +164,7 @@ function ComboboxItem({
     <ComboboxPrimitive.Item
       data-slot="combobox-item"
       className={cn(
-        menuOptionClassName, 'data-[selected]:bg-[var(--selected)]',
+        menuRowClassName, 'data-[selected]:bg-[var(--selected)]',
         className
       )}
       {...props}
