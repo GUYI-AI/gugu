@@ -61,6 +61,8 @@ vi.mock('./controller', () => ({
     client: { sessions: { state: () => ({ value: {} }) } },
   }),
   onAcpRuntimeSpawned: () => () => {},
+  // The runtime is already up when the bridge initializes, so it attaches to that one.
+  peekAcpRuntimeClient: async () => ({}),
 }));
 
 const SESSION = 'conv-7342';

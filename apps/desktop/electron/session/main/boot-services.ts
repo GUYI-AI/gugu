@@ -23,8 +23,8 @@ import { applyKeyboardSettings } from '@main/core/settings/keyboard-settings'
 import { setBrowserCorsRelaxationSettings } from '@main/core/browser/browser-profile-session'
 import { promptLibraryService } from '@main/core/prompt-library/service'
 import { agentHookService } from '@main/core/agent-hooks/agent-hook-service'
-import { initializeAcpRuntimeProcess } from '@main/core/acp/controller'
-import { initializeAgentConfigRuntimeProcess } from '@main/core/agent-config/controller'
+import { exposeAcpRuntimeWire } from '@main/core/acp/controller'
+import { exposeAgentConfigRuntimeWire } from '@main/core/agent-config/controller'
 import { acpAgentStatusBridge } from '@main/core/acp/agent-status-bridge'
 import { setConnectionConfigRootResolver, setSessionStatusFeed } from '@main/core/session-timeline/service'
 import { connectionConfigRoot } from '@main/core/agents/harness-connections'
@@ -105,13 +105,11 @@ export function connectSessionHostServices({
     log.error('Failed to start agent event service:', e)
   })
 
-  // --- Wire surface #2: ACP + agent-config runtime workers (index.ts:159-165). ---
-  initializeAcpRuntimeProcess().catch((e: unknown) => {
-    log.error('Failed to start ACP runtime process:', e)
-  })
-  initializeAgentConfigRuntimeProcess().catch((e: unknown) => {
-    log.error('Failed to start agent-config runtime process:', e)
-  })
+  // --- Wire surface #2: ACP + agent-config runtime workers. Only the wires hang here; each worker starts on the
+  // first request that needs it (a local session, a login, an install) — an account whose agents are all remote
+  // never starts either.
+  exposeAcpRuntimeWire()
+  exposeAgentConfigRuntimeWire()
   acpAgentStatusBridge.initialize()
   installPlatformCheckpointFeed()
   // #6334 用量页的运行时长底账:同一条 'agent:status' 输出的第二个订阅者,外加每分钟一次与

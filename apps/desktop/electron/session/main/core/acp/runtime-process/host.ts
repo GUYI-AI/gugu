@@ -334,8 +334,12 @@ export function onAcpRuntimeSpawned(listener: (runtime: object) => void): () => 
 
 let rendererWireDispose: (() => void) | null = null;
 
-export async function initializeAcpRuntimeProcess(): Promise<AcpRuntimeHandle> {
+/** Hang the renderer's wire at boot; it starts nothing — the first connect does (see `exposeRendererWire`). */
+export function exposeAcpRuntimeWire(): void {
   rendererWireDispose ??= exposeRendererWire();
+}
+
+export async function initializeAcpRuntimeProcess(): Promise<AcpRuntimeHandle> {
   return decorateAcpRuntimeHandle(await acpWorker.get());
 }
 
@@ -354,7 +358,6 @@ type AcpWorkerLease = {
  * running now, and the two facts that end every session it hosts — a restart, or an exit without restart.
  */
 export async function acpWorkerLease(): Promise<AcpWorkerLease> {
-  rendererWireDispose ??= exposeRendererWire();
   const handle = await acpWorker.get();
   return {
     client: handle.client as AcpRuntimeProcessClient,

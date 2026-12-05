@@ -1,4 +1,4 @@
 export {
   disposeAgentConfigRuntimeProcess,
-  initializeAgentConfigRuntimeProcess,
+  exposeAgentConfigRuntimeWire,
 } from './runtime-process/host';

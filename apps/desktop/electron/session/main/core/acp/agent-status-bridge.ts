@@ -18,7 +18,7 @@ import {
   type ContextReading,
 } from '../sessions/record-context-usage';
 import { deriveAcpAgentStatusActions, type AcpAgentStatusAction } from './agent-status-transition';
-import { initializeAcpRuntimeProcess, onAcpRuntimeSpawned } from './controller';
+import { initializeAcpRuntimeProcess, onAcpRuntimeSpawned, peekAcpRuntimeClient } from './controller';
 
 type SessionSummaryList = Record<string, SessionSummary>;
 
@@ -44,13 +44,14 @@ class AcpAgentStatusBridge {
   private attachedRuntime: object | null = null;
 
   /**
-   * 开机先接一次;此后**每起来一个运行时**都重新接上。开机那次可能没起来(冷机超过就绪预算),
-   * 稍后会话启动把运行时拉起来、回合照跑 —— 只接一次的话,从那以后这台机器上所有 ACP 会话的状态都停在原地,
-   * 设备摘要里永远 idle,管家据此把正在干活的机器睡掉(#7199)。
+   * **每起来一个运行时**就接上它(第一条本地会话把它拉起的那次、之后任何一次重起)。❌ 开机为了接而把它拉起:
+   * 没起 ⇒ 这台机器上没有 ACP 会话,没有状态可报。若开机前它已经起着(订阅晚于它),就接那一个。
+   * 只接一次的话,从那以后这台机器上所有 ACP 会话的状态都停在原地,设备摘要里永远 idle,
+   * 管家据此把正在干活的机器睡掉(#7199)。
    */
   initialize(): void {
     this.spawnedUnsubscribe = onAcpRuntimeSpawned((runtime) => this.connect(runtime));
-    this.connect(null);
+    void peekAcpRuntimeClient().then((runtime) => { if (runtime) this.connect(null); });
   }
 
   dispose(): void {
@@ -62,7 +63,7 @@ class AcpAgentStatusBridge {
     this.detach();
   }
 
-  /** `runtime`:起来的那个运行时(开机那次是 null,接谁由 `get()` 定)。已经接在它上面就不动。 */
+  /** `runtime`:起来的那个运行时(null = 已经起着的那个,接谁由 `get()` 定)。已经接在它上面就不动。 */
   private connect(runtime: object | null): void {
     if (runtime !== null && runtime === this.attachedRuntime) return;
     if (this.attaching) {
@@ -71,7 +72,7 @@ class AcpAgentStatusBridge {
     }
     void this.attach()
       .catch((error: unknown) => {
-        // 不重试:下一个起来的运行时会再叫到这里(会话启动就会拉起它)。
+        // 不重试:下一个起来的运行时会再叫到这里。
         log.warn('ACP agent status bridge failed to attach; it attaches when the runtime next comes up', {
           error: String(error),
         });

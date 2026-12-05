@@ -5,6 +5,7 @@ import {
   type AgentConfigRuntimeContract,
 } from '@gugu/session-core/workspace-server';
 import {
+  client,
   exposeWireToWindows,
   forwardController,
   withValidation,
@@ -138,20 +139,22 @@ async function hostDependencyInventory(platform = toPlatform(process.platform)) 
 type AgentConfigRuntimeHandle = WorkerHandle<AgentConfigRuntimeContract>;
 type AgentConfigRuntimeClient = ContractClient<AgentConfigContract>;
 
+/**
+ * worker 的 client:第一条真要 worker 答的请求才把它起来。宿主自己答的那一半(`withHostResolvedCli`:
+ * 扫配置家、自定义模型、连接……)从不起它 —— 开机时渲染层只读这些,❌ 为一次读拉起一个进程。
+ */
+const agentConfigRuntimeClient = client(agentConfigRuntimeContract, agentConfigWorker.connection());
+
 let rendererWireDispose: (() => void) | null = null;
 const codexDraftStarts = new Map<string, Promise<unknown>>();
 
-export async function initializeAgentConfigRuntimeProcess(): Promise<AgentConfigRuntimeHandle> {
+/** Hang the renderer's wire; it starts nothing (see `agentConfigRuntimeClient`). */
+export function exposeAgentConfigRuntimeWire(): void {
   rendererWireDispose ??= exposeRendererWire();
-  return agentConfigWorker.get();
-}
-
-async function getAgentConfigRuntimeHandle(): Promise<AgentConfigRuntimeHandle> {
-  return initializeAgentConfigRuntimeProcess();
 }
 
 export async function getAgentConfigRuntimeClient(): Promise<AgentConfigRuntimeClient> {
-  return withHostResolvedCli((await getAgentConfigRuntimeHandle()).client);
+  return withHostResolvedCli(agentConfigRuntimeClient);
 }
 
 /** Read the worker's published status without launching an auth probe. */
@@ -189,8 +192,7 @@ export async function markAgentAuthExpired(providerId: string, sessionId?: strin
   // 「重新登录」(一条他根本没有的路),他自家的模型清单也一起被顶掉(见 renderer 的 `withAuthExpiry`)。
   // 那一轮被拒这件事由会话自己说。
   if (reading.success && reading.data.kind === 'authenticated' && reading.data.credentialKind === 'api-key') return;
-  const handle = await getAgentConfigRuntimeHandle();
-  const result = await handle.client.markAuthExpired({ providerId, connectionId });
+  const result = await agentConfigRuntimeClient.markAuthExpired({ providerId, connectionId });
   if (!result.success) throw new Error(`markAuthExpired: ${JSON.stringify(result.error)}`);
   if (providerId === 'codex' && connectionId) {
     const { clearCodexSubscriptionModelCatalog } = await import('@main/core/agents/harness-model-catalog');
@@ -201,8 +203,7 @@ export async function markAgentAuthExpired(providerId: string, sessionId?: strin
 export async function clearAgentAuthExpired(providerId: string, sessionId?: string): Promise<void> {
   const connectionId = await sessionHarnessConnectionId(sessionId);
   if (sessionId && !connectionId) return;
-  const handle = await getAgentConfigRuntimeHandle();
-  const result = await handle.client.clearAuthExpired({ providerId, connectionId });
+  const result = await agentConfigRuntimeClient.clearAuthExpired({ providerId, connectionId });
   if (!result.success) throw new Error(`clearAuthExpired: ${JSON.stringify(result.error)}`);
 }
 
@@ -392,7 +393,7 @@ function subscriptionRunContext(providerId: string, connectionId?: string) {
   return resolveLocalAgentRunContext(providerId, { role: authProgramRole(plugin, subscriptionProgram(providerId)), connectionId });
 }
 
-/** 与 ACP 那条同形(见 acp/runtime-process/host.ts `exposeRendererWire`):开机就挂上,每次 connect 先 `get()`。 */
+/** 开机就挂上;connect 不起 worker,经 `agentConfigRuntimeClient` 到第一条要 worker 答的请求才起。 */
 function exposeRendererWire(): () => void {
   const hostIpc = getHostIpc();
   return exposeWireToWindows(
@@ -400,9 +401,9 @@ function exposeRendererWire(): () => void {
       ipcMain: hostIpc.ipcMain,
       createMessageChannel: (event) => hostIpc.createMessageChannel(event),
     },
-    () => agentConfigWorker.get(),
-    (handle) =>
-      withValidation(agentConfigContract, forwardController(agentConfigContract, withHostResolvedCli(handle.client)), runtimeWireValidationPolicy()),
+    () => agentConfigRuntimeClient,
+    (runtimeClient) =>
+      withValidation(agentConfigContract, forwardController(agentConfigContract, withHostResolvedCli(runtimeClient)), runtimeWireValidationPolicy()),
     { channel: AGENT_CONFIG_WIRE_CHANNEL }
   );
 }
