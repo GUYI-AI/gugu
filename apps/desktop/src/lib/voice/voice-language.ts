@@ -7,9 +7,13 @@ export interface TranscriptionLanguage { language?: string }
 // ISO-639-1 codes: Simplified and Traditional Chinese share `zh`; the script is fixed afterwards by `transcriptScript`.
 const FIXED: Record<Exclude<VoiceInputLanguage, 'follow' | 'auto'>, string> = { 'zh-CN': 'zh', 'zh-TW': 'zh', en: 'en', ja: 'ja' }
 
-/** Only a language the user picked is sent; the default (`follow`) and `auto` leave detection to the service. */
-export function transcriptionLanguage(choice: VoiceInputLanguage): TranscriptionLanguage {
-  return choice === 'follow' || choice === 'auto' ? {} : { language: FIXED[choice] }
+const FOLLOW: Record<SupportedLocale, keyof typeof FIXED> = { 'zh-CN': 'zh-CN', 'en-US': 'en' }
+
+/** The default (`follow`) sends the interface language, so short phrases and noise are not taken for another language;
+ * only `auto` leaves detection to the service. */
+export function transcriptionLanguage(choice: VoiceInputLanguage, interfaceLocale: SupportedLocale): TranscriptionLanguage {
+  if (choice === 'auto') return {}
+  return { language: FIXED[choice === 'follow' ? FOLLOW[interfaceLocale] : choice] }
 }
 
 export type TranscriptScript = 'simplified' | 'traditional'

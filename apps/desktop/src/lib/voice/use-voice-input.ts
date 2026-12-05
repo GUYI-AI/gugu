@@ -62,11 +62,12 @@ export function useVoiceInput(editor: RefObject<PromptEditorRef | null>, createA
     const runFailed = (kind: VoiceFailure, reason?: string) => { if (current.current === run) failed(kind, reason) }
     try {
       const choice = readDevicePreferences().voiceInputLanguage
-      const converter = transcriptConverter(transcriptScript(choice, getLocaleSnapshot().resolvedLocale))
+      const locale = getLocaleSnapshot().resolvedLocale
+      const converter = transcriptConverter(transcriptScript(choice, locale))
       const journal = await openVoiceJournal(crypto.randomUUID())
       const convert = await converter
       if (current.current !== run) { await journal.clear(); return }
-      const client = new RealtimeTranscription({ connect: () => run.access.connect(), language: transcriptionLanguage(choice), journal, stopCapture: () => run.microphone?.stop() ?? Promise.resolve(), append: text => flushSync(() => draft.append(convert(text))), partial: text => draft.partial(convert(text)), failure: runFailed,
+      const client = new RealtimeTranscription({ connect: () => run.access.connect(), language: transcriptionLanguage(choice, locale), journal, stopCapture: () => run.microphone?.stop() ?? Promise.resolve(), append: text => flushSync(() => draft.append(convert(text))), partial: text => draft.partial(convert(text)), failure: runFailed,
         changed: next => { if (current.current === run) setState(next) },
         completed: () => {
           if (current.current !== run || run.finishing) return
