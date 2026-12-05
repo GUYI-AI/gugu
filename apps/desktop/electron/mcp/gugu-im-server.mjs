@@ -730,7 +730,7 @@ async function resolveWriteTarget(args, deps, toolName) {
   // A terminal session checks the owner's chat with the member list the send reads anyway (assertNotTerminalOwnerChat).
   if (ownerReads === 'session' && UUID_RE.test(chatId)) {
     const kind = await chatKindOf(deps, chatId)
-    if (kind === 'dm' || kind === 'ai') {
+    if (kind === 'dm') {
       const members = await memberRowsOfMyChat(chatId, deps)
       if (await isOwnerPrivateChat(deps, members)) return { owner: await currentAuthUserId(deps), chatId }
     }
@@ -755,7 +755,7 @@ function terminalOwnerWriteError(toolName) {
 async function assertNotTerminalOwnerChat(deps, chatId, memberRows, toolName) {
   if (deps.context.ownerReads !== 'terminal') return
   const kind = await chatKindOf(deps, chatId)
-  if ((kind === 'dm' || kind === 'ai') && await isOwnerPrivateChat(deps, memberRows)) throw terminalOwnerWriteError(toolName)
+  if (kind === 'dm' && await isOwnerPrivateChat(deps, memberRows)) throw terminalOwnerWriteError(toolName)
 }
 
 async function sendOwnerNotification(args, deps, target, recipients, file) {
@@ -1703,7 +1703,7 @@ async function handleMessage(args, deps) {
       if (kind === 'group' && !memberRows.some((row) => String(row.user_id) === deps.context.agentId)) {
         throw new Error(`message_send: you are not a member of group ${chatId}. Reply in your own session or use session_message to contact another session.`)
       }
-      if ((kind === 'dm' || kind === 'ai') && isReply && !toUserIds?.length) {
+      if (kind === 'dm' && isReply && !toUserIds?.length) {
         const memberIds = [...new Set(memberRows.map((row) => String(row.user_id)))]
         const peerIds = memberIds.filter((userId) => userId !== deps.context.agentId)
         if (!memberIds.includes(deps.context.agentId) || memberIds.length !== 2 || peerIds.length !== 1) {
