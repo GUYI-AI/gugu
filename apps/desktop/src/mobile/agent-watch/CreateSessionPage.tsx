@@ -71,6 +71,7 @@ import {
 } from '../../components/session-watch/create-session-form'
 
 const createLog = rendererLogger('mobile/agent-watch')
+const NO_STARTERS = [] as const
 /** Before the machine's options are read nothing is picked (the options pill is not drawn until they are). */
 const NO_SELECTION: CreateSelection = { harness: null, model: null, permissionMode: null, effort: null }
 
@@ -496,9 +497,9 @@ function CreateOnMachine({
   }, [otherGroupAttempt, phoneAttempt, pendingText, runtime.thread.composer])
 
   // The empty thread is the desktop New agent page's empty state (owner 12-05): its ink drawing, its hint and its
-  // starters, which put their sentence into the composer below (never send it).
+  // starters, which put their sentence into the composer below (never send it). No composer (no folder yet), no starters.
   const composer = runtime.thread.composer
-  const starterKeys = cwd ? FOLDER_STARTERS : GENERAL_STARTERS
+  const starterKeys = noticeComposer ? NO_STARTERS : cwd ? FOLDER_STARTERS : GENERAL_STARTERS
   const Welcome = useMemo(() => function CreateWelcome() {
     return <div className="aui-thread-welcome-root gg-aw-create-intro">
       <ComposerEmptyHero hint={translateSessionMessage('session.newTaskHint')} draftKey={draftKey ?? ''} testId="agent-watch-create-hero"
