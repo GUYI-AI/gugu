@@ -3,6 +3,7 @@ import type { ContactRowMenuActions } from './ContactRowActions'
 import { GroupSectionRow, PersonContactRow } from './ContactRowItems'
 import { ct } from './contactsPanelStyles'
 import { useGroupRowFacts } from './groupRowFacts'
+import { isOwnedAgent } from '@/lib/agents/agentOwnership'
 
 // 通讯录分组页 / 搜索里人行、群行、agent 右键菜单要的那一份选中态与动作:ContactsPanel 给一次,各处读这里。
 /** 一个分组里每种行要的那一份选中态与动作(右键菜单同款 chat-scoped 动作,#886 / #1694)。由 ContactsPanel 给一次。 */
@@ -50,7 +51,7 @@ export function useContactRowRenderers(h: ContactsRowHandlers) {
   const pinnedGroup = (g: ContactGroupChat) => h.groupPinned?.get(g.id) ?? false
   return {
     /** 一个 agent / 人的右键菜单(没有菜单动作 = undefined);自己的 agent 才给。 */
-    agentMenu: (c: ContactUser) => (c.owner_user_id === h.currentUserId ? contactMenu(c) : undefined),
+    agentMenu: (c: ContactUser) => (isOwnedAgent(c, h.currentUserId) ? contactMenu(c) : undefined),
     renderPerson: (c: ContactUser) => (
       <PersonContactRow
         key={c.id} contact={c}

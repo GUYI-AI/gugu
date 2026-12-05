@@ -11,6 +11,7 @@ import { useAgentSessionEntry } from '../session-watch/useAgentSessionRow'
 import { InlineAction } from '../settings/addServer/InlineAction'
 import { Button } from '../ui/Button'
 import { agentReplyFailureParts } from '../../lib/agentTurnFailure'
+import { isOwnedAgent } from '@/lib/agents/agentOwnership'
 
 /** Body only: the ordinary MessageBubble supplies avatar, name, quote and time. */
 export function AgentReplyFailureBody({ message }: { message: MessageItem & { turnFailure?: TurnFailureGroup } }) {
@@ -20,7 +21,7 @@ export function AgentReplyFailureBody({ message }: { message: MessageItem & { tu
   const reason = replyFailureReason(message)!
   const { cause, session: needsSession } = replyFailureCopy(reason)
   const reset = cause === 'quota' ? replyFailureResetAt(message.content) : undefined
-  const mine = !!user && contacts.some(agent => agent.id === message.sender_user_id && agent.owner_user_id === user.id)
+  const mine = contacts.some(agent => agent.id === message.sender_user_id && isOwnedAgent(agent, user?.id))
   const session = useAgentSessionEntry(mine && needsSession ? message.sender_user_id : null)
   const plural = (message.turnFailure?.count ?? 1) > 1 || !message.reply_to_message_id
   const text = agentReplyFailureParts(reason, { owner: mine, plural })

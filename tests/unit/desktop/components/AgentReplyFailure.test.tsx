@@ -8,7 +8,7 @@ import { clickElement, createNode, createReactHarness, message } from '../../../
 
 const state = vi.hoisted(() => ({ owner: 'me', session: { projectId: 'project', sessionId: 'offline-session' } as object | undefined, follow: vi.fn() }))
 vi.mock('../../../../apps/desktop/src/store/auth', () => ({ useAuth: () => ({ user: { id: 'me' } }) }))
-vi.mock('../../../../apps/desktop/src/store/contactsContext', () => ({ useContactsStore: () => ({ contacts: [{ id: 'agent', owner_user_id: state.owner }] }) }))
+vi.mock('../../../../apps/desktop/src/store/contactsContext', () => ({ useContactsStore: () => ({ contacts: [{ id: 'agent', type: 'agent', owner_user_id: state.owner }] }) }))
 vi.mock('../../../../apps/desktop/src/components/session-watch/useAgentSessionRow', () => ({ useAgentSessionEntry: (agent: string | null) => agent ? state.session : undefined }))
 vi.mock('../../../../apps/desktop/src/lib/guguLinks', () => ({ followLink: state.follow }))
 vi.mock('react-i18next', async original => ({ ...await original<typeof import('react-i18next')>(), useTranslation: () => ({ t: (key: string, values?: Record<string, unknown>) => {

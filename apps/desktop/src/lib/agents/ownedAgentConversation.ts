@@ -1,5 +1,4 @@
 import type { NativeComposerDraft } from '../nativeComposerHandoff'
-import type { ContactUser } from '@gugu/core/shared/types/contacts'
 import type { SessionDirectoryRow } from '@/session/renderer/lib/remote-sessions/session-directory'
 import type { SessionpageAgentContext } from '../sessionpageAgentProjection'
 import type { SenderFile } from '../guguLinks'
@@ -33,9 +32,7 @@ export function useOwnedAgentEntries(): boolean {
   return Boolean(useSyncExternalStore(listener => { window.addEventListener(CHANGED, listener); return () => window.removeEventListener(CHANGED, listener) }, entry, () => undefined))
 }
 
-export function isOwnedAgent(contact: Pick<ContactUser, 'type' | 'owner_user_id'> | undefined, ownerId: string): boolean {
-  return contact?.type === 'agent' && contact.owner_user_id === ownerId
-}
+export { isOwnedAgent } from './agentOwnership'
 
 /** All personal entry points name the existing session, never a second chat workspace. */
 export async function ownedAgentConversation(agentId: string, deps: {

@@ -14,6 +14,7 @@ import { validateAgentAvatarFileCode, type AgentAvatarValidationCode } from '../
 import { Button } from '../ui/Button'
 import { AgentPauseRow } from './AgentPauseRow'
 import './AgentProfilePane.css'
+import { isOwnedAgent } from '@/lib/agents/agentOwnership'
 
 const AVATAR_VALIDATION_KEYS = {
   'invalid-type': 'settings.profile.invalidType',
@@ -29,7 +30,7 @@ export function AgentProfilePane({ agent, onClose }: AgentSettingsPaneProps) {
   const { user } = useAuth()
   const { toast } = useToast()
 
-  const isOwnedAgent = agent.type === 'agent' && !!agent.owner_user_id && agent.owner_user_id === user?.id
+  const ownedAgent = isOwnedAgent(agent, user?.id)
 
   const [name, setName] = useState(agent.display_name)
   // #1228: bio 受控 — 原先 textarea 是 defaultValue 非受控、保存只存 name、bio 静默丢。
@@ -47,7 +48,7 @@ export function AgentProfilePane({ agent, onClose }: AgentSettingsPaneProps) {
   }, [previewUrl])
 
   function selectFile(file: File | undefined) {
-    if (!file || !isOwnedAgent || saving) return
+    if (!file || !ownedAgent || saving) return
     const validationCode = validateAgentAvatarFileCode(file)
     if (validationCode) {
       toast(t(AVATAR_VALIDATION_KEYS[validationCode]), 'error')
@@ -60,7 +61,7 @@ export function AgentProfilePane({ agent, onClose }: AgentSettingsPaneProps) {
   }
 
   async function handleSave() {
-    if (!isOwnedAgent) return
+    if (!ownedAgent) return
     const normalizedName = name.trim()
     if (!normalizedName) {
       setNameError(t('settings.profile.nameRequired'))
@@ -90,7 +91,7 @@ export function AgentProfilePane({ agent, onClose }: AgentSettingsPaneProps) {
   }
 
   async function handleDelete() {
-    if (!isOwnedAgent) return
+    if (!ownedAgent) return
     setRemoving(true)
     try {
       if (!(await confirmOwnedAgentArchive(agent.id, agent.display_name, removeOwnedAgent))) { setRemoving(false); return }
@@ -129,7 +130,7 @@ export function AgentProfilePane({ agent, onClose }: AgentSettingsPaneProps) {
                 setName(e.target.value)
                 if (nameError) setNameError(null)
               }}
-              disabled={!isOwnedAgent || saving}
+              disabled={!ownedAgent || saving}
               aria-invalid={nameError ? 'true' : undefined}
               aria-describedby={nameError ? 'agent-profile-name-error' : undefined}
               // TODO(agent-bio-update): read-only for non-owned agents; rename only for owned
@@ -168,7 +169,7 @@ export function AgentProfilePane({ agent, onClose }: AgentSettingsPaneProps) {
             variant="secondary"
             size="sm"
             className="gg-as-profile-upload"
-            disabled={!isOwnedAgent || saving}
+            disabled={!ownedAgent || saving}
             onClick={() => avatarInputRef.current?.click()}
           >
             <Image aria-hidden="true" className="h-4 w-4" />
@@ -182,7 +183,7 @@ export function AgentProfilePane({ agent, onClose }: AgentSettingsPaneProps) {
           accept="image/png,image/jpeg,image/gif,image/webp"
           data-testid="agent-avatar-upload-input"
           className="sr-only"
-          disabled={!isOwnedAgent || saving}
+          disabled={!ownedAgent || saving}
           onChange={(event) => {
             selectFile(event.target.files?.[0])
             event.currentTarget.value = ''
@@ -214,20 +215,20 @@ export function AgentProfilePane({ agent, onClose }: AgentSettingsPaneProps) {
           placeholder={t('settings.profile.bioPlaceholder')}
           value={bio}
           onChange={(e) => setBio(e.target.value)}
-          disabled={!isOwnedAgent || saving}
+          disabled={!ownedAgent || saving}
         />
       </div>
 
         <div className="gg-agent-profile-manage">
           <AgentPauseRow agent={agent} />
-          <Button className="gg-as-profile-danger" variant="danger" onClick={handleDelete} disabled={!isOwnedAgent || saving || removing}>
+          <Button className="gg-as-profile-danger" variant="danger" onClick={handleDelete} disabled={!ownedAgent || saving || removing}>
             {removing ? t('settings.profile.deleting') : t('settings.profile.deleteAgent')}
           </Button>
         </div>
       </div>
       <div className="gg-agent-profile-actions" data-testid="agent-profile-actions">
         <div className="gg-agent-profile-save-row">
-          <Button className="gg-as-profile-save" variant="primary" onClick={handleSave} disabled={!isOwnedAgent || saving || removing}>
+          <Button className="gg-as-profile-save" variant="primary" onClick={handleSave} disabled={!ownedAgent || saving || removing}>
             {saving ? t('common.saving') : t('common.save')}
           </Button>
         </div>
