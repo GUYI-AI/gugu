@@ -56,7 +56,7 @@ vi.mock('@renderer/features/sidebar/sidebar-one-list-chrome', async original => 
 vi.mock('@renderer/lib/components/nav-buttons', () => ({ navigateBack: vi.fn() }))
 vi.mock('@renderer/features/sidebar/inner-sidebar', async () => {
   const { observable } = await import('mobx')
-  return { innerSidebarChat: observable.box(null, { deep: false }), innerSidebarShownFor: observable.box(null) }
+  return { innerSidebarChat: observable.box(null, { deep: false }) }
 })
 
 let shell: ReturnType<typeof createReactHarness>

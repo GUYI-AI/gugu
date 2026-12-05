@@ -25,7 +25,7 @@ function source(text: string, size = Buffer.byteLength(text)) {
   return { api, change(value: Partial<SourceSnapshot>) { snapshot = { ...snapshot, ...value }; } };
 }
 
-describe('native input evidence after an admission timeout', () => {
+describe('native input evidence after a failed dispatch', () => {
   it('recognizes a real user input independently of the missing host projection', async () => {
     const tail = await inspectNativeInputTail(source(jsonl(meta, user(input.text))).api, locator);
     expect(tail.find(input)).toMatchObject({ state: 'received' });

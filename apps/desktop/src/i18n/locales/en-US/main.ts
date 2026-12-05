@@ -375,10 +375,7 @@ export default {
     "tourChoiceSub": "A one-minute introduction to the left sidebar.",
     "tourChoiceStart": "Start tour (1 min)",
     "tourChoiceSkip": "Skip tour",
-    "themeTitle": "Choose a theme",
-    "themeSub": "GitHub is the default. You can change it anytime in Settings → Interface.",
     "skip": "Skip",
-    "themeDone": "Done",
     "back": "Back",
     "stepCount": "{{current}} / {{total}}",
     "terminalLater": "Change it later in Settings → General",
@@ -546,7 +543,6 @@ export default {
       "byMobile": "the phone"
     },
     "create": {
-      "title": "Create agent",
       "pickMachine": "Choose machine",
       "welcome": "Start a new agent on {{machine}}",
       "placeholder": "Describe the task…",
@@ -813,7 +809,8 @@ export default {
       "notificationsEmpty": { "title": "No notifications yet", "hint": "Shows up here when an agent is waiting on you or hits an error." },
       "notificationsScope": "These settings cover Gugu messages only. Notifications for agents are set on the Agents page.",
       "notificationsBlocked": "The system is blocking Gugu's notifications.",
-      "notificationsBlockedAction": "Turn on in Device control",
+      "notificationsOff": "Gugu notifications are not on yet.",
+      "notificationsTurnOn": "Turn on notifications",
       "notificationsSound": "Notification sound",
       "notificationsSoundAria": "Enable notification sound",
       "notificationsAndroidReceiving": "Gugu is receiving new messages",

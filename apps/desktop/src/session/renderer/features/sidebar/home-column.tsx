@@ -6,7 +6,7 @@ import { useReplica } from '@/lib/replica';
 import { useChatSummaries } from '@/lib/chatSummariesBridge';
 import { useSampleProject } from '@renderer/features/sample-project/use-sample-project';
 import type { ScreenBlockContent } from '@renderer/app/screen-layout';
-import { contentKey, screenLayout } from '@renderer/app/screen-layout';
+import { chatOfEntry, contentKey, screenLayout } from '@renderer/app/screen-layout';
 import { isScreenView } from '@renderer/app/screen-views';
 import { appState } from '@renderer/lib/stores/app-state';
 import { readPaneWidth, writePaneWidth } from '@/lib/paneWidth';
@@ -30,7 +30,7 @@ import { homeRoomOfContent } from './inner-sidebar-scope';
 import { FoldThisColumn, screenColumnFolded, setScreenColumnFolded } from './inner-sidebar-fold';
 import { publishPanelToggle } from '@/lib/panelToggles';
 import { publishInnerSidebarPresent } from '@/lib/innerSidebarBridge';
-import { HomeColumnBody, innerSidebarShownFor } from './inner-sidebar';
+import { HomeColumnBody } from './inner-sidebar';
 import { InnerSidebarFoldButton } from './inner-sidebar-parts';
 
 /**
@@ -58,7 +58,8 @@ function entryContent(): ScreenBlockContent | undefined {
   const entry = screenLayout.currentEntry;
   const content = [...screenLayout.blocks.values()].find((block) => contentKey(block) === entry);
   if (content) return content;
-  if (entry?.startsWith('chat:')) return { kind: 'chat', chatId: entry.slice(5) };
+  const chatId = chatOfEntry(entry);
+  if (chatId) return { kind: 'chat', chatId };
   return screenLayout.blocks.get(screenLayout.order[0]);
 }
 
@@ -179,11 +180,6 @@ export const ScreenHomeColumn = observer(function ScreenHomeColumn({ children }:
   useEffect(() => {
     if (focused) runInAction(() => innerSidebarChat.set(room));
   }, [focused, room?.kind, room?.chatId]);
-  useEffect(() => {
-    if (!shown) return;
-    runInAction(() => innerSidebarShownFor.set(homeKey));
-    return () => runInAction(() => { if (innerSidebarShownFor.get() === homeKey) innerSidebarShownFor.set(null); });
-  }, [shown, homeKey]);
   const resized = useRef(false);
   const expand = () => (folded ? setScreenColumnFolded(false) : setOpenedCrowded(true));
   const fold = useCallback(() => setScreenColumnFolded(true), []);

@@ -79,7 +79,7 @@ import {
 // 这几格另有一个读者:会话页会话自己的一侧(`@main/core/sessionpage/sessionpage-session-agent`)。写者在这边、读者在
 // 那边,键名各写一份就会在改名时无声分家 —— 读者查不到、悄悄退回点对点,正是 #4566 的病灶形状。所以键名只有一处定义。
 export const SESSION_CACHE_KEY = SESSIONPAGE_SESSION_CACHE_KEY
-export const GROUP_CACHE_KEY = SESSIONPAGE_GROUP_CHAT_CACHE_KEY
+const GROUP_CACHE_KEY = SESSIONPAGE_GROUP_CHAT_CACHE_KEY
 const DIRECT_CHAT_CACHE_KEY = 'sessionpage_direct_chat_id'
 export const PROJECT_CACHE_KEY = SESSIONPAGE_PROJECT_CACHE_KEY
 const PROVIDER_CACHE_KEY = 'sessionpage_provider_id'

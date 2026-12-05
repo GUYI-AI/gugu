@@ -53,7 +53,9 @@ export function installPhoneChatMotion(page: HTMLElement, underlay: HTMLElement,
   const slideBack = (velocity = 0) => {
     const place = state().place
     finishing = true
-    spring(distance, width(), paintSlide, () => commit(place), velocity)
+    // The page is gone once less than a pixel of it is left on screen: leave then, ❌ after the spring's sub-pixel tail
+    // settles. Waiting for rest kept the list on screen without its tab bar for ~0.5 s on every back (owner 12-05).
+    spring(distance, width(), (x) => { if (x < width() - 1) paintSlide(x); else commit(place) }, () => commit(place), velocity)
   }
   const back = () => {
     if (!canBack()) return false

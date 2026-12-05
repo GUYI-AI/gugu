@@ -96,24 +96,11 @@ export class FakeAcpAgent implements AcpAgentApi {
     connect: (_io, toClient) => {
       if (this.nativeState) {
         const observed = this.observed();
-        // As connectStdioAcpV2: a native receipt that misses its admission deadline is cancelled and rejected.
         const api = new Proxy(observed, { get: (target, property) => property === 'steer'
           // As connectStdioAcpV2: native steering is the negotiated `_session/steering` request.
           ? async (params: PromptRequest) => (await target.extMethod!('_session/steering', { ...params,
             _meta: { steering: { idleBehavior: 'promptRequired', delivery: 'next' } } })).outcome as 'injected' | 'promptRequired'
-          : property !== 'prompt' ? Reflect.get(target, property)
-          : (params: PromptRequest, dispatch?: Parameters<AcpAgentApi['prompt']>[1]) => {
-            const receipt = target.prompt(params, dispatch);
-            const timeoutMs = dispatch?.admissionTimeoutMs;
-            if (timeoutMs === undefined) return receipt;
-            let timer: ReturnType<typeof setTimeout> | undefined;
-            return Promise.race([receipt, new Promise<never>((_resolve, reject) => {
-              timer = setTimeout(() => {
-                void target.cancel({ sessionId: params.sessionId });
-                reject(Object.assign(new Error(`Native prompt admission timed out after ${timeoutMs}ms`), { code: 'prompt_admission_timeout' }));
-              }, timeoutMs);
-            })]).finally(() => clearTimeout(timer));
-          } });
+          : Reflect.get(target, property) });
         this.capturedClient = toClient(api);
         return api;
       }

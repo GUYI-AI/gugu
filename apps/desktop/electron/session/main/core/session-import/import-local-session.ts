@@ -185,7 +185,9 @@ export async function bindLocalSession(
           title,
           // 导入是另一个动词:历史本来就在引擎那边，咕咕只是把它认领进来 ——
           // 带上 provider 自己的会话 id，第一次启动就 resume 它而不是开新的。
-          origin: { kind: 'import', providerSessionId: providerSessionId },
+          // Claude's record is found by its id under a config root; the imported file names the root it is in. (A Codex
+          // record's place is stored when Codex reports it, `session-record-location.ts`.)
+          origin: { kind: 'import', providerSessionId: providerSessionId, ...(params.engine === 'claude-code' ? { recordPath: params.filePath } : {}) },
           type: runtime,
           // 档位显式写进记录:缺席时终端腿会退回「不加旗标」= harness 自己挑档(#7366)。与新建缺省同一个答案。
           permissionMode: NEW_SESSION_PERMISSION_MODE,

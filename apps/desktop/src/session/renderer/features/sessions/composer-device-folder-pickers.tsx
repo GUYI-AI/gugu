@@ -105,7 +105,7 @@ const ComposerMachineRows = observer(function ComposerMachineRows({ ids, picked,
           key={id ?? 'local'}
           className={`${selectedMenuRow}${offline(id) ? ' text-(--em-foreground-muted)' : ''}`}
           icon={<Monitor size={14} />}
-          shortcut={id === localDeviceId ? translate('groupAgent.thisComputer') : offline(id) ? translate('session.deviceOffline') : undefined}
+          shortcut={offline(id) ? translate('session.deviceOffline') : undefined}
           checked={picked === undefined ? undefined : id === picked}
           disabled={unavailable?.(id)}
           onClick={() => onPick(id)}

@@ -88,6 +88,7 @@ import { SessionModalHost } from '../components/SessionModalHost'
 import { useToast } from '../components/toastContext'
 import { askChat, askChatFile } from '../session/renderer/features/chats/chat-tabs/chat-layouts'
 import { openOwnedAgentResource } from '../lib/ownedAgentConversation'
+import { hostOwnedAgentResources } from '../lib/ownedAgentResources'
 import { filePillText } from '../components/markdown/filePills'
 import { draftWithPills } from '@gugu/session-shared/markdown'
 import { APP_COMPOSE_EVENT, APP_OPEN_IN_CHAT_EVENT, APP_OPEN_WITH_EVENT, type AppComposeDetail, type AppOpenInChatDetail, type AppOpenWithDetail } from '../session/shared/extensions/app-runtime-protocol'
@@ -339,6 +340,13 @@ function useShellLinkRoutes({
       openSettings('apps')
     },
     openFile: async (chatId, target, source, opener) => {
+      // Clicked on a session page: the chat's files show in that page's own tab beside it, ❌ the chat in place of the page.
+      const page = source.from && 'kind' in source.from ? source.from : undefined
+      if (page) {
+        hostOwnedAgentResources(user.id, chatId, { projectId: page.projectId, sessionId: page.sessionId })
+        await askChatFile(chatId, { itemId: target.itemId, opener, asked: page, ...(target.at ? { at: target.at } : {}), ...(source.restore ? { restore: source.restore } : {}) })
+        return
+      }
       let asked = chatId
       if (!await openOwnedAgentResource(chatId)) {
         openChatTarget(chatId, 'resource')

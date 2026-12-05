@@ -33,10 +33,10 @@ function launch(id: string): RecordEntry {
 }
 
 function message(key: string, role: 'user' | 'assistant' = 'assistant'): RecordEntry {
-  return { key, position: 50, at: 10, event: { kind: 'message', role, messageId: key, text: key } };
+  return { key, at: 10, event: { kind: 'message', role, messageId: key, text: key } };
 }
 
-it('flushes initial child records in root order and then delivers live lines queued during the flush', async () => {
+it('reads initial child records one at a time in root order, each line reaching the timeline as it is read', async () => {
   const firstRead = Promise.withResolvers<void>();
   const secondRead = Promise.withResolvers<void>();
   const root = recordSource('root', async sink => sink.onEntries([launch('first'), launch('second')]));
@@ -51,20 +51,23 @@ it('flushes initial child records in root order and then delivers live lines que
       if (entries.some(entry => entry.key === 'second:reply')) first.publish(message('first:tail'));
     },
   });
-  await Promise.all([first.opened, second.opened]);
-  second.publish(message('second:reply'), { key: 'second:end', boundary: { kind: 'turn_aborted' } });
-  secondRead.resolve();
+  await first.opened;
   first.publish(
     message('first:question', 'user'), message('first:reply'),
     { key: 'first:failed', boundary: { kind: 'turn_failed' } },
     { key: 'first:end', boundary: { kind: 'turn_end' } },
-    { key: 'nested:update', position: 75, event: {
+    { key: 'nested:update', event: {
       kind: 'subagent_update', toolCallId: 'nested', agentId: 'nested',
       subagentSessionId: 'nested', status: 'completed',
     } },
     { key: 'nested:done', event: { kind: 'subagent_done', toolCallId: 'nested', agentId: 'nested', status: 'completed' } },
   );
+  // The second child's record is not opened while the first one's is read.
+  expect(second.source.start).not.toHaveBeenCalled();
   firstRead.resolve();
+  await second.opened;
+  second.publish(message('second:reply'), { key: 'second:end', boundary: { kind: 'turn_aborted' } });
+  secondRead.resolve();
   await started;
 
   expect(seen).toMatchObject([
@@ -78,7 +81,6 @@ it('flushes initial child records in root order and then delivers live lines que
     { key: 'second:end', event: { kind: 'subagent_update', status: 'stopped' } },
     { key: 'first:tail', event: { kind: 'subagent_stream', subagentSessionId: 'first' } },
   ]);
-  expect(seen.every(entry => entry.position === undefined)).toBe(true);
 
   combined.stop();
   expect(root.source.stop).toHaveBeenCalledOnce();
@@ -89,25 +91,18 @@ it('flushes initial child records in root order and then delivers live lines que
 });
 
 it('restores known children and reads all archive points before the source stops', async () => {
-  const root = recordSource('root');
+  const root = recordSource('root', async sink => sink.onEntries([launch('alpha')]));
   const rootPoint = { data: { line: 31 }, fingerprint: 'root' };
   const existing = recordSource('zulu');
   const existingPoint = { data: { line: 8 }, fingerprint: 'zulu' };
   const known = recordSource('alpha');
   const runningRead = Promise.withResolvers<SessionRecordResume>();
   root.source.resumePoint.mockReturnValue(runningRead.promise);
-  const rootSource = {
-    ...root.source,
-    startingAt: vi.fn(async () => rootPoint),
-    childIdsAt: vi.fn(() => ['alpha']),
-  };
   const createChild = vi.fn((id: string) => id === 'zulu' ? existing.source : known.source);
-  const combined = withSubagentSources(rootSource, createChild, () => rootSource);
-  const cursor = await combined.startingAt?.(30, { prior: 'state' });
-  expect(cursor).toEqual({ data: { nativeChildren: 2, root: rootPoint, children: {}, known: ['alpha'] }, fingerprint: 'root' });
+  const combined = withSubagentSources(root.source, createChild, () => root.source);
   await combined.start({ onEntries: vi.fn(), onReset: vi.fn() }, {
     fingerprint: 'root|zulu:zulu',
-    data: { nativeChildren: 2, root: rootPoint, children: { zulu: existingPoint }, known: ['zulu', 'alpha'] },
+    data: { nativeChildren: 2, root: rootPoint, children: { zulu: existingPoint } },
   });
   expect(createChild.mock.calls).toEqual([['zulu'], ['alpha']]);
   expect(root.source.start).toHaveBeenCalledWith(expect.any(Object), rootPoint);

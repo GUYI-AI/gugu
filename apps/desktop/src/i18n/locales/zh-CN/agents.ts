@@ -61,10 +61,6 @@ export default {
       "online": "在线 · 可运行",
       "title": "运行设备"
     },
-    "cleanupStage": {
-      "remove": "移除智能体",
-      "stop": "停止运行时"
-    },
     "error": {
       "cancellationPending": "仍在取消智能体创建，以下步骤尚未完成：{{steps}}。请留在此页面直到完成。",
       "cancellationPhase": "正在取消智能体创建（{{phase}}）",
@@ -142,23 +138,6 @@ export default {
       "broadPickAnother": "换一个"
     },
     "title": "创建智能体",
-    "unfinished": {
-      "title": "未完成创建",
-      "continue": "继续",
-      "delete": "删除",
-      "deleteTitle": "删除这次创建？",
-      "deleteDescription": "将取消“{{name}}”尚未完成的创建。",
-      "readFailed": "无法读取创建状态，记录已保留"
-    },
-    "toast": {
-      "cancelFailed": "取消智能体创建失败。请重试。",
-      "cancelled": "已取消这次智能体创建",
-      "cancelWarning": "智能体已取消，{{steps}} 未完成",
-      "createFailed": "智能体创建失败。请重试。",
-      "online": "智能体正在上线：{{name}}",
-      "startFailed": "智能体启动失败，可重试同一智能体",
-      "stillStarting": "智能体仍在启动，没有重复创建"
-    },
     "toolCategory": "AI 工具",
     "toolDescription": {
       "claude-code": "Anthropic 的 AI 编程助手",
@@ -350,8 +329,5 @@ export default {
       "title_other": "定时任务（{{count}}）",
       "unscheduled": "未排期"
     }
-  },
-  "wizard": {
-    "starterRecoveryFailed": "开场智能体恢复失败。请重试。"
   }
 } as const;

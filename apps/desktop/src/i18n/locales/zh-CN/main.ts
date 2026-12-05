@@ -363,10 +363,7 @@ export default {
     "tourChoiceSub": "用 1 分钟了解左侧栏。",
     "tourChoiceStart": "开始导览（1 分钟）",
     "tourChoiceSkip": "跳过导览",
-    "themeTitle": "选一个主题",
-    "themeSub": "默认是 GitHub，以后可以在设置 → 界面里随时更换。",
     "skip": "跳过",
-    "themeDone": "完成",
     "back": "上一步",
     "stepCount": "{{current}} / {{total}}",
     "terminalLater": "之后可在设置 → 通用中更改",
@@ -528,7 +525,6 @@ export default {
       "byMobile": "手机端"
     },
     "create": {
-      "title": "创建智能体",
       "pickMachine": "选择机器",
       "welcome": "在 {{machine}} 上新建智能体",
       "placeholder": "输入任务内容",
@@ -795,7 +791,8 @@ export default {
       "notificationsEmpty": { "title": "暂无通知", "hint": "智能体等你确认或出错时会显示在这里。" },
       "notificationsScope": "此处仅设置咕咕消息的通知。智能体的通知请在「智能体」页设置。",
       "notificationsBlocked": "系统已阻止咕咕的通知。",
-      "notificationsBlockedAction": "在「本机控制」中开启",
+      "notificationsOff": "咕咕的通知还没有开启。",
+      "notificationsTurnOn": "开启通知",
       "notificationsSound": "提示音",
       "notificationsSoundAria": "开启通知提示音",
       "notificationsAndroidReceiving": "咕咕正在接收新消息",

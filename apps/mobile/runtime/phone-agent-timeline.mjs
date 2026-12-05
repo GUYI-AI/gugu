@@ -188,7 +188,8 @@ export function createPhoneTimelineRuntime({ root, store, authorize, confirmatio
   })
   const deliver = async (agent, read) => {
     const epoch = agent.contextEpoch
-    const raw = read(await timeline(agent))
+    // Older pages read the turn store: `getOlder` is asynchronous.
+    const raw = await read(await timeline(agent))
     const identify = turns => phoneInputIdentity(turns, jobsOf(agent), agent.inputIdentities?.epoch === agent.contextEpoch ? agent.inputIdentities.records : undefined)
     const value = Array.isArray(raw.turns) ? { ...raw, turns: identify(raw.turns) }
       : raw.ok === true && raw.batch ? { ...raw, batch: { ...raw.batch, turns: identify(raw.batch.turns) } }
@@ -212,7 +213,7 @@ export function createPhoneTimelineRuntime({ root, store, authorize, confirmatio
     reset(sessionId) { live.reset(sessionId); discard(open, sessionId); discard(hidden, sessionId) },
     async snapshot(agent, input) { pageSize(input); return readable(agent, (read) => { const result = read.getSnapshot({ limit: input.limit }); return input.trim ? trimSnapshotForTransport(result) : result }) },
     async after(agent, input) { if (!input.cursor || typeof input.cursor.epoch !== 'string' || !Number.isSafeInteger(input.cursor.seq) || input.cursor.seq < 0) throw failure('invalid_args', '手机任务时间线游标无效'); return readable(agent, (read) => { const result = read.getAfter(input.cursor); return input.trim ? trimAfterResultForTransport(result) : result }) },
-    async older(agent, input) { pageSize(input); if (typeof input.beforeTurnId !== 'string') throw failure('invalid_args', '请指定要往前读取的任务轮次'); return readable(agent, (read) => { const result = read.getOlder(input); return input.trim ? trimOlderForTransport(result) : result }) },
+    async older(agent, input) { pageSize(input); if (typeof input.beforeTurnId !== 'string') throw failure('invalid_args', '请指定要往前读取的任务轮次'); return readable(agent, async (read) => { const result = await read.getOlder(input); return input.trim ? trimOlderForTransport(result) : result }) },
     async close() { closed = true; await Promise.allSettled([...opening.values()]); for (const { timeline } of [...open.values(), ...hidden.values()]) timeline.dispose(); open.clear(); hidden.clear(); live.clear() },
   }
 }

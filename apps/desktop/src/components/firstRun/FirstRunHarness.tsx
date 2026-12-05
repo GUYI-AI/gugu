@@ -17,6 +17,7 @@ import { useReplica } from '../../lib/replica'
 import { Unknown } from '../ui/Unknown'
 import { agentInstallationStatus } from '@renderer/lib/stores/agent-replicas'
 import { localCopyOf, type LocalCopy } from './local-copy'
+import { FirstRunFrame } from './FirstRunFrame'
 import './first-run-harness.css'
 
 /** 多选推荐；本机已有且够新的副本直接用，没有或太旧才装咕咕托管的一份（见 FirstRunInstallProvider）。 */
@@ -60,9 +61,14 @@ export function FirstRunHarness({ userId, initial, onBack, onDone }: {
   }
 
   return (
-    <>
-      <h1 className="ta-onb-title">{t('firstRun.harnessTitle')}</h1>
-      <p className="ta-onb-sub">{t('firstRun.harnessSub')}</p>
+    <FirstRunFrame step="harness" title={t('firstRun.harnessTitle')} sub={t('firstRun.harnessSub')}
+      footerStart={onBack ? <Button variant="ghost" size="lg" className="rounded-full" onClick={onBack} disabled={saving} data-testid="first-run-harness-back">{t('firstRun.back')}</Button> : null}
+      footerEnd={<>
+        <Button variant="ghost" size="lg" className="rounded-full" onClick={() => onDone([])} disabled={saving} data-testid="first-run-harness-skip">{t('firstRun.skip')}</Button>
+        <Button variant="primary" size="lg" className="rounded-full" disabled={!canContinue} onClick={() => void proceed()} data-testid="first-run-harness-continue">
+          {saving ? t('firstRun.saving') : t('firstRun.continue')}
+        </Button>
+      </>}>
       <div className="first-run-harness-choices" role="group" aria-label={t('firstRun.harnessTitle')}>
         {PREFERRED_SESSION_PROVIDERS.map((id) => (
           <HarnessChoice key={id} id={id}
@@ -76,14 +82,7 @@ export function FirstRunHarness({ userId, initial, onBack, onDone }: {
         </div>
       ) : null}
       {error ? <p className="ta-onb-error" role="alert">{error}</p> : null}
-      <div className="ta-onb-actions first-run-harness-actions first-run-step-actions">
-        {onBack ? <Button variant="ghost" size="lg" className="rounded-full" onClick={onBack} disabled={saving} data-testid="first-run-harness-back">{t('firstRun.back')}</Button> : null}
-        <Button variant="ghost" size="lg" className="rounded-full" onClick={() => onDone([])} disabled={saving} data-testid="first-run-harness-skip">{t('firstRun.skip')}</Button>
-        <Button variant="primary" size="lg" className="rounded-full" disabled={!canContinue} onClick={() => void proceed()} data-testid="first-run-harness-continue">
-          {saving ? t('firstRun.saving') : t('firstRun.continue')}
-        </Button>
-      </div>
-    </>
+    </FirstRunFrame>
   )
 }
 

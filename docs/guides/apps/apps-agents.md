@@ -2,7 +2,8 @@
 
 These `window.gugu` verbs reach agents by consented scope, independent of page location: plain words reach agents you
 started, `:all` everyone here, `:all-machines` other computers too. readAgentHistory stays local; sessions.index/read
-can name a device. Other APIs: `apps-page`. Monitoring without an open page belongs in the background page.
+can name a device. Other APIs: `apps-page`. Monitoring without an open page belongs in the background page, or in your
+program (API 75: it has `listAgents` too, by the same words) — a headless server runs a background page only when it has Chrome.
 
 Free — what the app is showing:
 
@@ -24,7 +25,10 @@ Needs `agents:read` (or `agents:read:all` / `agents:read:all-machines`, which co
 - `listAgents()` → every agent you may see, as `{ agentId (user:<uuid>), sessionId, deviceId, deviceLabel, chatId (the chat it was created in; null: none), title,
   providerId, model, modelLabel (its name in the model menu; null: show model), transport, parentAgentId, spawnedByThisExtension, status, detail, isGenerating,
   lastStopReason, failure, lastActionAt, pendingPermissionCount, queuedPromptCount, contextTokens, rateLimit,
-  updatedAt }`.
+  updatedAt, presentation }`.
+  `presentation` (API 75): `{ tone, label }`, the status as gugu draws it everywhere — `tone` `running` | `parked` |
+  `needs_user` | `error` | `done` (a finished turn its owner has not seen) | `idle` | `none`…, `label` the key of its words
+  (`agentStatus.<label>`). Show and count by it; never derive your own from `status` / `detail`.
   `detail` refines `status`: `running` | `parked` (only background work); `approval` | `question` |
   `plan` | `dialog`; `done` (turn finished) | `plain` (stopped, exited); `null` for `error` or no status.
   `failure`: why a panel agent's engine went away by itself, `{ kind: 'adapter-exit' | 'start-failed', message,
