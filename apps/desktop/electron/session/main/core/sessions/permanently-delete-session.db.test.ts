@@ -61,6 +61,7 @@ const { setSessionIdentityHost } = await import('./session-identity-host');
 const { setOtherMachines } = await import('./session-family');
 const { sessionEvents } = await import('./session-events');
 const { log } = await import('@main/lib/logger');
+const { createAgentSchedule, getAutomation } = await import('../automations/repo');
 
 const identityHost = {
   archive: vi.fn(async (_sessionId: string): Promise<RemovedSessionIdentity | null> => null),
@@ -249,6 +250,45 @@ describe('permanentlyDeleteSessions', () => {
     identityHost.purgeHistory.mockImplementation(async (ids: string[]) => ids);
     expect((await permanentlyDeleteSessions([{ projectId: 'p1', sessionId: 'many' }])).deleted).toHaveLength(1);
     expect(exists('many')).toBe(false);
+  });
+
+  it('takes the roster row and the Agent\'s own schedules with the session; other schedules stay', async () => {
+    insertSession('agent', { removed: 'agent-gone' });
+    insertSession('neighbour', { archived: false });
+    const daily = { expr: '0 9 * * *', tz: 'Asia/Shanghai' };
+    const schedule = (sessionId: string) => createAgentSchedule({ agentSessionId: sessionId, projectId: 'p1', name: sessionId, prompt: 'wake up', provider: 'claude', triggerConfig: daily });
+    const own = (await schedule('agent')).automation.id;
+    const neighbours = (await schedule('neighbour')).automation.id;
+    const runsOf = (id: string) => fixture.sqlite.prepare('SELECT id FROM automation_runs WHERE automation_id = ?').all(id);
+    expect(runsOf(own)).toHaveLength(1);
+
+    const outcome = await permanentlyDeleteSessions([{ projectId: 'p1', sessionId: 'agent' }]);
+
+    expect(outcome).toEqual({ deleted: [{ projectId: 'p1', sessionId: 'agent' }], unreached: [], failed: [] });
+    // Its identity was removed at an earlier archive; the roster row is released again here, before the row goes.
+    expect(identityHost.release).toHaveBeenCalledWith(REMOVED('agent-gone'));
+    expect(identityHost.release.mock.invocationCallOrder[0]).toBeLessThan(identityHost.purgeHistory.mock.invocationCallOrder[0]);
+    expect(await getAutomation(own)).toBeNull();
+    expect(runsOf(own)).toEqual([]);
+    expect(await getAutomation(neighbours)).not.toBeNull();
+    expect(runsOf(neighbours)).toHaveLength(1);
+  });
+
+  it('keeps the session (failed) while one of its schedules has a run in flight, and deletes both on retry', async () => {
+    insertSession('busy', { removed: 'agent-busy' });
+    const id = (await createAgentSchedule({ agentSessionId: 'busy', projectId: 'p1', name: 'busy', prompt: 'wake up', provider: 'claude',
+      triggerConfig: { expr: '0 9 * * *', tz: 'Asia/Shanghai' } })).automation.id;
+    fixture.sqlite.prepare("INSERT INTO automation_runs (id, automation_id, status, trigger_kind) VALUES ('in-flight', ?, 'starting_agent', 'cron')").run(id);
+
+    const outcome = await permanentlyDeleteSessions([{ projectId: 'p1', sessionId: 'busy' }]);
+
+    expect(outcome.failed).toEqual([{ projectId: 'p1', sessionId: 'busy', reason: 'failed' }]);
+    expect(exists('busy')).toBe(true);
+    expect(await getAutomation(id)).not.toBeNull();
+    fixture.sqlite.prepare("DELETE FROM automation_runs WHERE id = 'in-flight'").run();
+    expect((await permanentlyDeleteSessions([{ projectId: 'p1', sessionId: 'busy' }])).deleted).toHaveLength(1);
+    expect(exists('busy')).toBe(false);
+    expect(await getAutomation(id)).toBeNull();
   });
 
   it('reports restored, and keeps the row, when the session is restored between the cloud purge and the local delete', async () => {
