@@ -23,7 +23,7 @@ import { LoadingIndicator } from '../loading-indicator/LoadingIndicator';
  * 其余几何一个不改,颜色换成本仓 token(见 chat-composer.css.ts)。
  */
 import { metadataSeparator } from '@gugu/session-shared/format';
-import { Check, Folder, Lock, X } from '../../../icons';
+import { Check, Folder, X } from '../../../icons';
 import { FileMark } from '../../../file-mark';
 import { useMessages } from '../../localization/message-provider';
 import { attachmentPreviewKind } from './composer-attachment-preview';
@@ -135,11 +135,6 @@ export function ComposerAttachmentChip({ attachment: att, onView, onRemove, onRe
           </span>
         )}
       </span>
-      {onReadOnlyChange && <button type="button" className={stripStyles.mobileReadOnly} aria-pressed={att.readOnly === true}
-        aria-label={translate('composer.readOnly')} title={translate('composer.readOnlyHint')}
-        disabled={readOnlyLocked} onClick={event => { event.stopPropagation(); onReadOnlyChange(att.id); }}>
-        <Lock aria-hidden="true" className={styles.attachmentIcon} />
-      </button>}
       <span className={styles.attachmentTrailing}>
         {state === 'uploading' && !canRemove ? (
           <LoadingIndicator size="inline" />
