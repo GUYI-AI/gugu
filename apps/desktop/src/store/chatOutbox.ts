@@ -13,11 +13,13 @@ import { chatSendTimings, finishChatSendTiming } from '../lib/chatSendTiming'
 import { folderRuleSendRefusal } from '../lib/files/folderRuleRefusal'
 
 const CHAT_MESSAGE = 'chatMessage'
+/** The failure code of a file a folder rule refused. */
+const FOLDER_RULE = 'folder-rule'
 /** A native publication hashes and records the file on this device first; it gets longer than a request. */
 const NATIVE_PUBLICATION_MS = 10 * 60_000
 
 /** What is stored: the record without the outbox's own state. */
-export type ChatSend = Omit<OutboxRecord, 'clientMessageId' | 'dependsOn' | 'dependencyDiscarded' | 'state' | 'attempts' | 'lastError' | 'updatedAt'> & {
+export type ChatSend = Omit<OutboxRecord, 'clientMessageId' | 'dependsOn' | 'dependencyDiscarded' | 'refusedByRule' | 'state' | 'attempts' | 'lastError' | 'updatedAt'> & {
   /** The file's bytes are being declared: the row holds its lane until its commit. */
   uploading?: true
 }
@@ -41,6 +43,7 @@ export function recordOf(item: OutboxItem<ChatSend>): OutboxRecord {
     clientMessageId: item.id,
     ...(item.dependsOn[0] ? { dependsOn: item.dependsOn[0] } : {}),
     ...(item.failure?.reason === 'dependency' ? { dependencyDiscarded: true } : {}),
+    ...(item.failure?.code === FOLDER_RULE ? { refusedByRule: true } : {}),
     state: item.state === 'failed' ? 'failed' : uploading ? 'uploading' : item.state === 'sending' ? 'sending' : 'pending',
     attempts: item.attempts,
     lastError: item.failure?.message ?? null,
@@ -49,7 +52,7 @@ export function recordOf(item: OutboxItem<ChatSend>): OutboxRecord {
 }
 
 function sendOf(record: OutboxRecord, uploading: boolean): ChatSend {
-  const { clientMessageId: _id, dependsOn: _dependsOn, dependencyDiscarded: _discarded, state: _state, attempts: _attempts, lastError: _error, updatedAt: _updated, ...send } = record
+  const { clientMessageId: _id, dependsOn: _dependsOn, dependencyDiscarded: _discarded, refusedByRule: _refused, state: _state, attempts: _attempts, lastError: _error, updatedAt: _updated, ...send } = record
   return uploading ? { ...send, uploading: true } : send
 }
 
@@ -149,7 +152,7 @@ function registerChatMessageKind(outbox: Outbox, deps: ChatOutboxDeps): () => vo
       if (error instanceof OutboxTimeout) return { reason: 'unreachable', message: i18n.t('outbox.deliveryTimeout', { ns: 'messaging', seconds: OUTBOX_TIMEOUT_MS / 1000 }) }
       // A file refused by a folder rule when it is committed says what the rule's author wrote, as a refused upload does.
       const refused = folderRuleSendRefusal(error)
-      return refused ? { ...failureOf(error), message: refused } : failureOf(error)
+      return refused ? { ...failureOf(error), message: refused, code: FOLDER_RULE } : failureOf(error)
     },
     blocked: (item, source) => i18n.t(source.failure?.reason === 'dependency' ? 'outbox.sourceDiscarded' : item.payload.operation?.kind === 'forward' ? 'outbox.sourceNotSent' : 'outbox.followedNotSent', { ns: 'messaging' }),
     onState: (item) => deps.onState(recordOf(item)),
