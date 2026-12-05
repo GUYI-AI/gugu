@@ -2,6 +2,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Check, ChevronDown, ChevronRight, Pencil, Search, Sparkles } from '../../../icons';
 import { Combobox } from '@session-ui/react/primitives/combobox/combobox';
+import { InputGroup } from '@session-ui/react/primitives/input-group';
 // 「思考」那一段是**一条有序标尺**,所以是 Slider 而不是一组单选药丸 ——
 // 见 chat-composer.css.ts 的 modelEffortRow 抬头(owner 2026-09-17 指定)。
 // ❌ 别退回 RadioGroup:并列选项这个语义本身就说不出"深浅"。
@@ -361,6 +362,7 @@ function useComposerModelMenuOpen({
   onOpen, panel, disabled, registerOpenCommand, openRequest,
 }: Pick<ComposerModelMenuProps, 'onOpen' | 'panel' | 'disabled' | 'registerOpenCommand' | 'openRequest'>) {
   const [modelPanelOpen, setModelPanelOpen] = useState(false);
+  const [search, setSearch] = useState('');
   const onOpenRef = useRef(onOpen);
   const modelTrigger = useRef<HTMLButtonElement>(null);
   const focusListOnOpen = useRef(false);
@@ -377,7 +379,11 @@ function useComposerModelMenuOpen({
   useEffect(() => {
     if (openRequest) openModelPanel();
   }, [openRequest, openModelPanel]);
-  return { modelPanelOpen, setModelPanelOpen, modelTrigger, openModelPanel, focusListOnOpen };
+  // Each opening starts from the whole list.
+  useEffect(() => {
+    if (!modelPanelOpen) setSearch('');
+  }, [modelPanelOpen]);
+  return { modelPanelOpen, setModelPanelOpen, modelTrigger, openModelPanel, focusListOnOpen, search, setSearch };
 }
 
 /**
@@ -441,6 +447,27 @@ function useComposerModelListFocus(
   }, [modelPanelOpen, panelEl, selectedRowId, modelCount, focusListOnOpen]);
 }
 
+/**
+ * @@@model-search-field — a plain field, ❌ `Combobox.Input`: base-ui sends any focus inside the list back to an
+ * input placed in the popup (`ComboboxPopup` onFocus), while this menu keeps real focus on its rows (arrow keys,
+ * → into the detail card). The field narrows the items handed to the combobox; ArrowDown steps into the rows.
+ */
+function ModelSearchField({ value, onChange, label }: { value: string; onChange: (value: string) => void; label: string }) {
+  return (
+    <InputGroup.Root variant="embedded">
+      <InputGroup.Addon align="inline-start"><Search /></InputGroup.Addon>
+      <InputGroup.Input type="search" value={value} aria-label={label} placeholder={label}
+        data-testid="composer-model-search" onChange={event => onChange(event.currentTarget.value)}
+        onKeyDown={event => {
+          const first = modelOptions(event.currentTarget.closest<HTMLElement>('[data-slot="combobox-content"]'))[0];
+          if (event.key !== 'ArrowDown' || event.nativeEvent.isComposing || !first) return;
+          event.preventDefault();
+          first.focus();
+        }} />
+    </InputGroup.Root>
+  );
+}
+
 function renderModelPanelEnd(onManageModels: (() => void) | undefined, closeAfterSelection: () => void, translate: ReturnType<typeof useMessages>['translate'], notice?: string) {
   return onManageModels && (
     <div className={styles.modelPanelActions} data-slot="composer-model-footer">
@@ -492,7 +519,7 @@ export function ComposerModelMenu({
   const { translate, locale } = useMessages();
   const effortItems = allEffortItems.filter(({ id }) => id.toLowerCase() !== 'default');
 
-  const { modelPanelOpen, setModelPanelOpen, modelTrigger, openModelPanel, focusListOnOpen } = useComposerModelMenuOpen({ onOpen, panel, disabled, registerOpenCommand, openRequest });
+  const { modelPanelOpen, setModelPanelOpen, modelTrigger, openModelPanel, focusListOnOpen, search, setSearch } = useComposerModelMenuOpen({ onOpen, panel, disabled, registerOpenCommand, openRequest });
   const { detailCard, setPanelEl, panelEl, setRepairTarget, setKeyboardEntry, repairTarget,
     detailHoverProps, keyboardEntry } = useComposerModelRowDetail(modelPanelOpen);
   useHoldHighlightWhileScrolling(panelEl);
@@ -699,9 +726,9 @@ export function ComposerModelMenu({
     // Keep the menu's slot addressable without introducing a toolbar flex item.
     <span data-slot="composer-model" style={{ display: 'contents' }}>
       <Combobox.Root
-        items={visibleModels}
+        items={visibleModels.filter(item => modelMatchesSearch(search, item))}
         value={selectedModelEntry}
-        filter={(item: ComposerModelItem, query: string) => modelMatchesSearch(query, item)}
+        filter={null}
         itemToStringLabel={item => item.name}
         onValueChange={(item: ComposerModelItem | null) => {
           if (!item) return;
@@ -729,8 +756,7 @@ export function ComposerModelMenu({
           )}
           {/* owner 12-04：不引导用户登录自己的账号，只配置模型。 */}
           {panel.modelRow === 'list' && <>
-            <Combobox.Input showTrigger={false} leftAddon={<Search />} aria-label={translate('composer.searchModels')}
-              placeholder={translate('composer.searchModels')} data-testid="composer-model-search" />
+            <ModelSearchField value={search} onChange={setSearch} label={translate('composer.searchModels')} />
             <Combobox.Empty>{translate('composer.noMatchingModels')}</Combobox.Empty>
             <Combobox.List className={styles.modelPanelList} after={modelPanelEnd}>
               {renderComposerModelRow}
