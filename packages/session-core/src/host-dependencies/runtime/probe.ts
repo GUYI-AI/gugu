@@ -254,6 +254,33 @@ export async function isMissingMacDeveloperTool(
   }
 }
 
+/**
+ * Whether `candidate` is the main executable of an Electron desktop app: `resources/app.asar` sits beside it. A desktop
+ * app is never the CLI of the same name, and running it (`--version`, `acp`) opens or raises its window instead of
+ * answering: the OpenCode desktop app is `OpenCode.exe` in `%LOCALAPPDATA%\Programs\ai.opencode.desktop`, which `opencode`
+ * finds once that directory is on PATH. Decided from the file layout on the target host, without running it.
+ */
+export async function isDesktopAppExecutable(
+  candidate: string,
+  ctx: IExecutionContext,
+  platform?: Platform,
+  env?: Record<string, string>,
+): Promise<boolean> {
+  const plat = targetPlatform(platform);
+  if (plat === 'macos') return false; // An app bundle keeps its executable in Contents/MacOS, which is not put on PATH.
+  const real = await resolveRealpath(candidate, ctx, plat);
+  const separator = Math.max(real.lastIndexOf('\\'), real.lastIndexOf('/'));
+  if (separator < 0) return false;
+  const directory = real.slice(0, separator);
+  if (plat === 'windows') return (await resolveCommandPath(`${directory}\\resources\\app.asar`, ctx, plat, env)) !== null;
+  try {
+    await ctx.exec('test', ['-f', `${directory}/resources/app.asar`], { timeout: WHICH_TIMEOUT_MS, env });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 const NODE_SCRIPT_NAME = /\.[cm]?js$/i;
 
 /**

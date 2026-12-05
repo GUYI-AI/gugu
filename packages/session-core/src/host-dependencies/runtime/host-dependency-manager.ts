@@ -8,6 +8,7 @@ import type { HostDependencyLedger } from './ledger';
 import { createInstallMethodDetector, type InstallMethodDetector } from './method-detection';
 import {
   defaultProbeStatus,
+  isDesktopAppExecutable,
   isMissingMacDeveloperTool,
   isNodeScript,
   resolveAllCommandPaths,
@@ -1489,8 +1490,9 @@ export class HostDependencyManager<Ctx extends IExecutionContext = IExecutionCon
    * The one discovery order: PATH hits of each command name (stopping at the first name that has an
    * accepted hit), then the vendor's known paths. A hit that is not the descriptor's program is skipped,
    * not returned: the zcode .deb puts its Electron app on PATH as `zcode`, and taking it would hide the
-   * CLI at the known path (`programKind`). macOS's `/usr/bin/git` stub without the developer tools is skipped the same
-   * way, without running it (`isMissingMacDeveloperTool`).
+   * CLI at the known path (`programKind`). An Electron desktop app of the same name is skipped for every descriptor: the
+   * OpenCode desktop app on PATH answers `opencode` (`isDesktopAppExecutable`). macOS's `/usr/bin/git` stub without the
+   * developer tools is skipped the same way, without running it (`isMissingMacDeveloperTool`).
    */
   private async discoverPaths(descriptor: DependencyDescriptor): Promise<string[]> {
     // Discovery and version probes share the host's current environment. A worker's
@@ -1506,6 +1508,7 @@ export class HostDependencyManager<Ctx extends IExecutionContext = IExecutionCon
   private async programPaths(descriptor: DependencyDescriptor, paths: string[], env?: Record<string, string>): Promise<string[]> {
     const keep = await Promise.all(paths.map(async (candidate) =>
       !await isMissingMacDeveloperTool(candidate, this.ctx, this.platform, env) &&
+      !await isDesktopAppExecutable(candidate, this.ctx, this.platform, env) &&
       (descriptor.programKind !== 'node-script' || await isNodeScript(candidate, this.ctx, this.platform))));
     return paths.filter((_, index) => keep[index]);
   }
