@@ -12,8 +12,12 @@
 export type FoldLane = 'open' | 'index';
 export type FoldJob = { session: string; lane: FoldLane };
 
-/** How many folds each lane runs at once. */
-export const FOLD_LANE_WIDTH: Readonly<Record<FoldLane, number>> = { open: 1, index: 1 };
+/**
+ * How many folds each lane runs at once. Two opens: a session clicked while a large one folds shows in about a second
+ * instead of after that whole fold (measured: 1.2 s against 6.4–7.6 s behind a 1.55 GB record). The fold thread's
+ * heap is capped (`fold-client.ts`), so a wider lane makes folds share that cap, not raise it.
+ */
+export const FOLD_LANE_WIDTH: Readonly<Record<FoldLane, number>> = { open: 2, index: 1 };
 
 /** The queued jobs to start now, given those running; `queued` is in the order asked. */
 export function startable<J extends FoldJob>(queued: readonly J[], running: readonly FoldJob[],

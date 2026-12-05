@@ -37,9 +37,10 @@ export function createFoldClient(warn: (message: string, detail: Record<string, 
     pending.clear();
   };
   function start(): Worker {
-    // @@@fold-heap - two folds run at most (`fold-schedule.ts`), and a fold of a 3 GB record completes in 256 MB. Without
-    // a limit of its own, this thread's heap grows as if memory were free (a fold left alone reached ~500 MB), and the
-    // process ran out of memory with the main thread at 2.9 GB and folds side by side at 0.8 GB.
+    // @@@fold-heap - three folds run at most (`fold-schedule.ts`), and a fold's heap does not grow with its record: a fold
+    // of a 3 GB record peaks at 108–136 MB under this limit. Without a limit of its own, this thread's heap grows as if
+    // memory were free (~320 MB for that same fold, ~500 MB measured once), and the process ran out of memory with the
+    // main thread at 2.9 GB and folds side by side at 0.8 GB.
     const own = new Worker(desktopWorkerPath('session-timeline-fold'), { name: 'session-timeline-fold',
       resourceLimits: { maxOldGenerationSizeMb: 512 } });
     own.on('message', (reply: FoldReply) => {

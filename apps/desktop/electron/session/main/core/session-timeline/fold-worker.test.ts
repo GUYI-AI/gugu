@@ -28,31 +28,32 @@ const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 const runningNow = () => folds.filter((fold) => !fold.writing).map((fold) => fold.session);
 
 describe('the fold thread', () => {
-  it('runs an open beside an index fold, holds a second open, and a session\'s next fold until its last is written', async () => {
+  it('runs two opens beside an index fold, holds a third, and a session\'s next fold until its last is written', async () => {
     ask('big', 'index');
     ask('small', 'open');
     ask('other', 'open');
+    ask('third', 'open');
     ask('big', 'open');
     await settle();
-    expect(runningNow()).toEqual(['big', 'small']);
+    expect(runningNow()).toEqual(['big', 'small', 'other']);
 
     folds[1]!.finish();
     await settle();
-    // `small` is writing: the open lane is still taken until its checkpoint is written.
-    expect(runningNow()).toEqual(['big']);
+    // `small` is writing: its place in the open lane is still taken until its checkpoint is written.
+    expect(runningNow()).toEqual(['big', 'other']);
     folds[1]!.written();
     await settle();
-    // `other` goes before `big`'s open, which waits for `big`'s index fold.
-    expect(folds.map((fold) => fold.session)).toEqual(['big', 'small', 'other']);
+    // `third` goes before `big`'s open, which waits for `big`'s index fold.
+    expect(folds.map((fold) => fold.session)).toEqual(['big', 'small', 'other', 'third']);
 
-    folds[2]!.finish();
+    for (const fold of folds.slice(2)) fold.finish();
     await settle();
-    folds[2]!.written();
+    for (const fold of folds.slice(2)) fold.written();
     folds[0]!.finish();
     await settle();
-    expect(folds).toHaveLength(3);
+    expect(folds).toHaveLength(4);
     folds[0]!.written();
     await settle();
-    expect(folds.map((fold) => fold.session)).toEqual(['big', 'small', 'other', 'big']);
+    expect(folds.map((fold) => fold.session)).toEqual(['big', 'small', 'other', 'third', 'big']);
   });
 });

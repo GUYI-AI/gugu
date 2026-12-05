@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { startable, type FoldJob, type FoldLane } from './fold-schedule';
 
 type Width = Record<FoldLane, number>;
+const ONE: Width = { open: 1, index: 1 };
 
 type Job = FoldJob & { id: number };
 const job = (id: number, session: string, lane: FoldLane): Job => ({ id, session, lane });
@@ -59,15 +60,15 @@ describe('which folds the fold thread starts', () => {
 
   it('an open never waits for the index', () => {
     const indexing = job(1, 'big', 'index');
-    expect(startable([job(2, 'other', 'open')], [indexing]).map((j) => j.id)).toEqual([2]);
+    expect(startable([job(2, 'other', 'open')], [indexing], ONE).map((j) => j.id)).toEqual([2]);
     // Behind other opens it waits; behind its own session's fold too.
-    expect(startable([job(3, 'third', 'open')], [indexing, job(2, 'other', 'open')])).toEqual([]);
-    expect(startable([job(4, 'big', 'open')], [indexing])).toEqual([]);
+    expect(startable([job(3, 'third', 'open')], [indexing, job(2, 'other', 'open')], ONE)).toEqual([]);
+    expect(startable([job(4, 'big', 'open')], [indexing], ONE)).toEqual([]);
   });
 
   it('a fold held behind its own session lets the next of its lane go first', () => {
     const queued = [job(2, 'big', 'open'), job(3, 'small', 'open')];
-    expect(startable(queued, [job(1, 'big', 'index')]).map((j) => j.id)).toEqual([3]);
+    expect(startable(queued, [job(1, 'big', 'index')], ONE).map((j) => j.id)).toEqual([3]);
   });
 
   it('a lane two wide runs two of its folds, of different sessions', () => {
@@ -77,6 +78,6 @@ describe('which folds the fold thread starts', () => {
 
   it('starts one of each lane at once from idle, the first asked of each', () => {
     const queued = [job(1, 'a', 'index'), job(2, 'b', 'index'), job(3, 'c', 'open'), job(4, 'd', 'open')];
-    expect(startable(queued, []).map((j) => j.id)).toEqual([1, 3]);
+    expect(startable(queued, [], ONE).map((j) => j.id)).toEqual([1, 3]);
   });
 });
