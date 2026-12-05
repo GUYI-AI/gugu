@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { observer } from 'mobx-react-lite';
 import { readComposerVerbChat, setComposerVerb, takeComposerCarry, useComposerVerb, useComposerVerbRequest } from '@/lib/composerVerbBridge';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
@@ -6,9 +6,9 @@ import { composerDrafts } from './composer-drafts';
 import { cancelComposerVerb, composerVerbLook, sessionDispatchDraftKey } from './composer-verb-tag';
 import { ComposerVerbDock } from './session-dispatch-composer';
 import { AgentCreationBlock } from './agent-creation-block';
-import { usePendingAgentCards } from '@/lib/messages/pendingAgentCardBridge';
+import { onAgentCardLaunch, usePendingAgentCards } from '@/lib/messages/pendingAgentCardBridge';
 
-export function GroupAgentChatBody({ chatId, children }: { chatId: string; children: ReactNode }) {
+export const GroupAgentChatBody = observer(function GroupAgentChatBody({ chatId, children }: { chatId: string; children: ReactNode }) {
   const verb = useComposerVerb(chatId);
   const request = useComposerVerbRequest(chatId);
   const creating = verb === 'task' && readComposerVerbChat(chatId)?.joinable === true;
@@ -16,19 +16,31 @@ export function GroupAgentChatBody({ chatId, children }: { chatId: string; child
   // It stays mounted (its draft, its error) until creating is over: done clears the verb; failed takes the card back, and
   // the page is there again with the words and the reason.
   const sent = usePendingAgentCards(creating ? chatId : null).length > 0;
+  const box = useRef<HTMLDivElement>(null);
+  const [launched, setLaunched] = useState(false);
+  // Sent: the page leaves as it was the instant send was pressed — a still copy of it fades out — ❌ showing its emptied
+  // box and its suggestions again while the card is on its way. The page itself stays, hidden, until creating is over.
+  useEffect(() => onAgentCardLaunch(chatId, () => {
+    const layer = box.current?.querySelector<HTMLElement>(':scope > [data-agent-creation-layer]');
+    if (layer) leaveAsIs(layer);
+    setLaunched(true);
+  }), [chatId]);
+  // Creating failed (the card was taken back, the page is still here): the page is there again, with its words and reason.
+  const failed = launched && creating && !sent && !composerDrafts.creating(sessionDispatchDraftKey(chatId));
+  useEffect(() => { if (!creating || failed) setLaunched(false); }, [creating, failed]);
   // The chat stays laid out under the page (invisible, ❌ display:none): its list keeps its place and its tail, so the card
   // shows where it belongs the frame it is sent, ❌ the list catching up a frame later.
   return (
-    <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
+    <div ref={box} className="relative flex min-h-0 min-w-0 flex-1 flex-col">
       <div className={`${creating && !sent ? 'invisible' : ''} flex min-h-0 min-w-0 flex-1 flex-col`}>
         {children}
       </div>
       {creating
-        ? <div data-agent-creation-layer={chatId} className={sent ? 'gg-agent-creation-layer gg-agent-creation-leaving' : 'gg-agent-creation-layer'}><GroupAgentCreation key={`${chatId}:${request}`} chatId={chatId} /></div>
+        ? <div data-agent-creation-layer={chatId} className={launched ? 'gg-agent-creation-layer invisible' : 'gg-agent-creation-layer'}><GroupAgentCreation key={`${chatId}:${request}`} chatId={chatId} /></div>
         : <ComposerVerbDock chatId={chatId} />}
     </div>
   );
-}
+});
 
 const GroupAgentCreation = observer(function GroupAgentCreation({ chatId }: { chatId: string }) {
   const { translate } = useSessionMessages();
@@ -53,14 +65,30 @@ const GroupAgentCreation = observer(function GroupAgentCreation({ chatId }: { ch
         agentCardChatId: chatId,
         birthChatId: chatId,
       }}
-      onCreated={() => void leaveThenClose(chatId)}
+      onCreated={() => setComposerVerb(chatId, null)}
     />
   );
 });
 
-/** Created: the page goes once it has faded out (it may have been created before its fade is over), ❌ cut mid-fade. */
-async function leaveThenClose(chatId: string): Promise<void> {
-  const layer = document.querySelector<HTMLElement>(`[data-agent-creation-layer="${CSS.escape(chatId)}"]`);
-  await Promise.allSettled((layer?.getAnimations() ?? []).map((animation) => animation.finished));
-  setComposerVerb(chatId, null);
+/** A CSS time as milliseconds ("300ms", "0.3s"). */
+function milliseconds(value: string): number {
+  const time = value.trim();
+  return time.endsWith('ms') ? parseFloat(time) : parseFloat(time) * 1000;
+}
+
+/** A still copy of the page as it is now, over it, fading out over --dur-slow on --ease; gone when its fade is over. */
+function leaveAsIs(layer: HTMLElement): void {
+  const still = layer.cloneNode(true) as HTMLElement;
+  still.removeAttribute('data-agent-creation-layer');
+  for (const node of [still, ...still.querySelectorAll<HTMLElement>('[data-testid],[id]')]) { node.removeAttribute('data-testid'); node.removeAttribute('id'); }
+  still.setAttribute('aria-hidden', 'true');
+  still.inert = true;
+  still.classList.add('gg-agent-creation-leaving');
+  layer.after(still);
+  if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) { still.remove(); return; }
+  const style = getComputedStyle(still);
+  const fade = still.animate([{ opacity: 1 }, { opacity: 0 }], {
+    duration: milliseconds(style.getPropertyValue('--dur-slow')), easing: style.getPropertyValue('--ease').trim(), fill: 'forwards',
+  });
+  void fade.finished.finally(() => still.remove());
 }

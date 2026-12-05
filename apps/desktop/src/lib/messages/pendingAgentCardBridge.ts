@@ -52,3 +52,17 @@ export function usePendingAgentCards(chatId: string | null | undefined): readonl
     return mine.length ? mine : EMPTY
   }, [cards, chatId])
 }
+
+const LAUNCH = 'gugu:agent-card-launch'
+
+/** Send was pressed on a chat's Create Agent page: said before the page's draft is taken (it still shows what was sent). */
+export function announceAgentCardLaunch(chatId: string): void {
+  window.dispatchEvent(new CustomEvent<string>(LAUNCH, { detail: chatId }))
+}
+
+/** Hear a chat's launches, synchronously, while its page still shows what was sent. */
+export function onAgentCardLaunch(chatId: string, listener: () => void): () => void {
+  const hear = (event: Event) => { if ((event as CustomEvent<string>).detail === chatId) listener() }
+  window.addEventListener(LAUNCH, hear)
+  return () => window.removeEventListener(LAUNCH, hear)
+}

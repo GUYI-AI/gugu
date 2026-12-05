@@ -28,7 +28,7 @@ import { createComposerFileUploads } from '../acp/use-composer-file-uploads';
 import type { Expert } from '@/lib/experts';
 import { teamMemberCreation } from '../expert-team-members';
 import { giveExpertFaceAtBirth } from '../expert-agent-face';
-import { addPendingAgentCard, removePendingAgentCard } from '@/lib/messages/pendingAgentCardBridge';
+import { addPendingAgentCard, announceAgentCardLaunch, removePendingAgentCard } from '@/lib/messages/pendingAgentCardBridge';
 
 interface CreatedSession {
   projectId: string;
@@ -531,6 +531,8 @@ export function useCreateSessionCallback({
 
   const handleCreateSession = useCallback(() => {
     if (creating() || !canCreate || (!pendingMessage() && refused())) return;
+    // @@@pending-agent-card - the chat's page leaves from what it shows now, before its draft is taken below.
+    if (agentCardChatId) announceAgentCardLaunch(agentCardChatId);
     setIsCreating(true);
     // A retry is not recovery: retain this failure episode until the send succeeds. A retry whose files have not gone
     // in takes them again; otherwise keep the live draft for retainNewerInput on success.

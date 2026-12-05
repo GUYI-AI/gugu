@@ -1548,18 +1548,16 @@ body.barcode-scanner-active #root {
 @keyframes gg-card-sheen { 0% { opacity: 1; transform: translateX(-110px) skewX(-18deg); } 99% { opacity: 1; } 100% { opacity: 0; transform: translateX(340px) skewX(-18deg); } }
 @keyframes gg-card-halo { from { opacity: 1; transform: scale(0.98); } to { opacity: 0; transform: scale(1.02); } }
 
-/* The group's new-agent page lies over its chat, which stays laid out underneath (group-agent-creation.tsx). Once its card
-   is sent it fades over --dur-slow and stays mounted, untouchable, until creating is over (failed: it is back with its words
-   and its reason). */
+/* The group's new-agent page lies over its chat, which stays laid out underneath (group-agent-creation.tsx). When send is
+   pressed a still copy of it (.gg-agent-creation-leaving) fades out over --dur-slow; the page stays mounted, hidden, until
+   creating is over (failed: it is back with its words and its reason). */
 .gg-agent-creation-layer { position: absolute; inset: 0; z-index: 1; display: flex; flex-direction: column; background: var(--bg-primary); }
-.gg-agent-creation-leaving { pointer-events: none; animation: gg-fade-away var(--dur-slow) var(--ease) both; }
-@keyframes gg-fade-away { to { opacity: 0; } }
+.gg-agent-creation-leaving { pointer-events: none; }
 /* The row of the agent just made comes in with its card: it fades in over --dur-med, ❌ grows (sidebar-session-item). */
 [data-arriving][role='treeitem'] { animation: gg-fade-in var(--dur-med) var(--ease) both; }
 @keyframes gg-fade-in { from { opacity: 0; } }
 @media (prefers-reduced-motion: reduce) {
   .gg-card-arrival { display: none; }
-  .gg-agent-creation-leaving { animation: none; opacity: 0; }
   [data-arriving][role='treeitem'] { animation: none; }
 }
 
