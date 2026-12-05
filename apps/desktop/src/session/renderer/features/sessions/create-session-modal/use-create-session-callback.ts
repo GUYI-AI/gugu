@@ -70,7 +70,8 @@ interface UseCreateSessionCallbackParams {
   expert?: ExpertCreation | null;
 }
 
-export type ExpertCreation = { expert: Expert; members: readonly Expert[]; memberFirstTurn: (member: Expert) => string };
+/** `lead` is the team's lead expert (null for a single expert): the lead agent is called by its name, as the members are told. */
+export type ExpertCreation = { expert: Expert; lead: Expert | null; members: readonly Expert[]; memberFirstTurn: (member: Expert) => string };
 
 function retainNewerInput(submitted: string, current: string): string {
   if (current === submitted) return '';
@@ -389,7 +390,7 @@ export function useCreateSessionCallback({
       const resolvedWorkspaceConfig = state.workspaceConfig.resolvedConfig;
       const team = expert?.expert.kind === 'team' ? expert.expert : null;
       if (team && !birthChatId) throw new Error(`the team ${team.id} is created in a group, and this composer has none`);
-      if (team && !team.teamLeadId) throw new Error(`the team ${team.id} has no lead`);
+      if (team && !expert?.lead) throw new Error(`the team ${team.id} has no lead`);
       if (!resolvedWorkspaceConfig) throw new Error(`project ${selectedProjectId} has no workspace to run this session in`);
       const createInput = {
         projectId: selectedProjectId,
@@ -397,13 +398,13 @@ export function useCreateSessionCallback({
           version: '1' as const,
           name: state.sessionName.effectiveSessionName,
           linkedIssue: state.linkedType === 'issue' ? (state.linkedIssue ?? undefined) : undefined,
-          initialSession: session,
+          initialSession: team ? { ...session, title: expert!.lead!.name } : session,
         },
         workspaceConfig: resolvedWorkspaceConfig,
         // 对话里派的新任务(agentCardChatId)进群坐任务座位:不发入群提示。群里「+ → 新建 Agent」也走派任务,同样是任务座位;
         // 只给出生群、不带 agentCardChatId 的调用方现在没有,那时按普通座位进群(发入群提示)。
         ...(birthChatId ? { birthGroup: { chatId: birthChatId, asTask: Boolean(agentCardChatId), ...(birthFolder && { folder: birthFolder }) } } : {}),
-        ...(expert ? { birthExpert: team ? { expertId: team.teamLeadId!, teamId: team.id } : { expertId: expert.expert.id } } : {}),
+        ...(expert ? { birthExpert: team ? { expertId: expert.lead!.id, teamId: team.id } : { expertId: expert.expert.id } } : {}),
       };
       return { createInput, message, selectionKey };
     };
