@@ -47,7 +47,7 @@ export function SessionTimelineRail({
   railRef,
 }: {
   turns: TimelineTurn[];
-  /** The turn under the reading line; its tick is drawn solid. */
+  /** The turn being read (under the reading line; the last turn at the bottom); its tick is drawn solid. */
   currentTurnId: string | null;
   onJump: (anchorItemId: string) => void;
   /** `SessionTimeline` reads the reading line off this node's parent. */
@@ -81,8 +81,8 @@ export function SessionTimelineRail({
   if (turns.length === 0) return null;
 
   const stride = turnsPerTick(turns.length, railCapacity(railHeight));
-  const ticks = ticksFromTurns(turns, stride);
   const currentIndex = currentTurnId ? turns.findIndex((turn) => turn.id === currentTurnId) : -1;
+  const ticks = ticksFromTurns(turns, stride, currentIndex);
 
   return (
     <nav
@@ -97,7 +97,7 @@ export function SessionTimelineRail({
     >
       {ticks.map((tick, index) => (
         <TimelineTick
-          key={tick.turn.id}
+          key={tick.from}
           turn={tick.turn}
           from={tick.from}
           to={tick.to}

@@ -7,6 +7,8 @@ import { resolveGuguHome, type RuntimeAuth, type RuntimeAuthProvider } from '@gu
 import type { FirstTurnRender } from '@gugu/core/local/agent/firstTurnRender'
 import { createLogger } from './lib/logger'
 import { resolveSessionPermissionMode } from '@gugu/session-core/acp'
+import { SESSION_CONTEXT_AT_OPEN } from '@gugu/session-core/agents/plugins/helpers'
+import { GUGU_MCP_SERVER_NAME } from './mcp/gugu-mcp-name.mjs'
 import {
   mcpService,
   type EmdashSessionStartInfo,
@@ -431,7 +433,13 @@ export function createSessionpageMcpInjector(deps: SessionpageMcpInjectorDeps): 
         },
       })
       injectMark('session-bundle-built')
-      const capabilities = loadSessionAcpCapabilities(info.providerId, bundle, {
+      const guguGrant = SESSION_CONTEXT_AT_OPEN.has(info.providerId)
+        ? bundle.mcpServers.find((server) => server.owner !== 'user' && server.name === GUGU_MCP_SERVER_NAME)
+        : undefined
+      const sessionContext = guguGrant && guguGrant.transport !== 'stdio'
+        ? await primaryGuguMcpHost()!.sessionContextAt(guguGrant.url)
+        : undefined
+      const capabilities = loadSessionAcpCapabilities(info.providerId, sessionContext ? { ...bundle, sessionContext } : bundle, {
         cwd: info.cwd,
         lifecycle: info.lifecycle,
         providerSessionId: openedProviderSession(info),

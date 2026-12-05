@@ -154,22 +154,24 @@ describe('the forms it opens', () => {
     expect(field('custom-model-key').required).toBe(true)
   })
 
-  it('adds a plan with no plan chosen until the person picks one: no form, no Save, Sign in waiting', async () => {
+  it('signs in with no account chosen until a row is picked: three rows, only Cancel, no form', async () => {
     await open({ group: 'coding-plan' })
-    expect(title()).toBe('Add plan')
-    expect(q('custom-model-provider')!.textContent).toBe('Choose a plan')
+    expect(title()).toBe('Sign in')
+    expect(['codex', 'claude', 'antigravity'].map(id => q(`subscription-plan-${id}`) !== null)).toEqual([true, true, true])
+    expect(q('custom-model-provider')).toBeNull()
     expect(document.getElementById('custom-model-form')).toBeNull()
     expect(q('custom-model-save')).toBeNull()
-    expect(button('subscription-plan-sign-in').disabled).toBe(true)
+    expect([...document.querySelectorAll('.gg-model-dialog-footer button')].map(element => element.textContent)).toEqual(['Cancel'])
     expect(h.calls).toEqual([])
   })
 
-  it('adds a plan through the agent’s own sign-in for the account it was opened for', async () => {
-    await open({ group: 'coding-plan', initialAccount: 'claude' })
-    expect(title()).toBe('Add plan')
-    expect(providerName()).toBe('Claude subscription')
+  it('a picked row goes to that account’s own sign-in', async () => {
+    await open({ group: 'coding-plan' })
+    await click(button('subscription-plan-claude'))
+    expect(title()).toBe('Sign in to Claude subscription')
+    expect(q('subscription-plan-account')!.textContent).toBe('Claude subscription')
+    expect(q('subscription-plan-claude')).toBeNull()
     expect(document.getElementById('custom-model-form')).toBeNull()
-    expect(q('custom-model-save')).toBeNull()
     expect(document.body.textContent).toContain('This plan cannot be signed in on this device right now.')
     expect(h.calls).toEqual([])
   })

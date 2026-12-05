@@ -298,7 +298,7 @@ it('says a saved key this device cannot read as unreadable, not as missing (#404
   expect(row()?.textContent).toContain('The saved key can’t be read on this device right now');
   expect(row()?.textContent).not.toContain('No key saved on this device');
 });
-it('keeps coding plans separate and groups API and custom models by their connections', async () => {
+it('lists Coding Plans with the API and custom models, each grouped by its connection', async () => {
   state.rows = [
     { ...record(), endpoints: [{ protocol: 'openai-responses', baseUrl: 'https://plan.test/v1' }], id: 'plan', preset: 'kimi-coding', keySaved: true, models: [{ id: 'plan-model' }] },
     { ...record(), endpoints: [{ protocol: 'openai-responses', baseUrl: 'https://api.test/v1' }], id: 'api', preset: 'deepseek', keySaved: true, models: [{ id: 'api-model' }] },
@@ -306,22 +306,35 @@ it('keeps coding plans separate and groups API and custom models by their connec
   ];
   render(<CustomModelsGroup />);
   await until('all three existing connections render', () => document.querySelectorAll('[data-custom-connection]').length === 3);
-  expect(document.querySelector('[data-custom-connection="plan"]')?.closest('section')?.getAttribute('data-testid')).toBe('settings-coding-plans');
+  // A Coding Plan is an API key on a preset address: it sits with the person's own models, not with the account sign-ins.
+  expect(document.querySelector('[data-custom-connection="plan"]')?.closest('section')?.getAttribute('data-testid')).toBe('settings-custom-models');
   expect(document.querySelector('[data-custom-connection="api"]')?.closest('section')?.getAttribute('data-testid')).toBe('settings-custom-models');
   const custom = document.querySelector('[data-custom-connection="custom"]')!;
   expect(custom.closest('section')?.getAttribute('data-testid')).toBe('settings-custom-models');
   expect(custom.textContent).toContain('Existing provider');
 });
-it.each([
-  ['coding-plan', 'Add plan', 'Claude subscription', 'ChatGPT subscription', 'DeepSeek'],
-  ['api', 'Add API key', 'DeepSeek', 'OpenAI', 'Claude subscription'],
-] as const)('the %s dialog offers only providers from its own card', async (group, title, first, second, absent) => {
-  render(<CustomModelDialog machine={null} group={group} onClose={() => {}} />);
-  await expect.element(page.getByRole('dialog', { name: title, exact: true })).toBeVisible();
+it('the sign-in dialog offers the three accounts as rows, with only Cancel below them', async () => {
+  render(<CustomModelDialog machine={null} group="coding-plan" onClose={() => {}} />);
+  const dialog = page.getByRole('dialog', { name: 'Sign in', exact: true });
+  await expect.element(dialog).toBeVisible();
+  const rows = [...document.querySelectorAll<HTMLElement>('.gg-plan-choice')];
+  const words = (row: HTMLElement) => [...row.querySelectorAll('.gg-plan-choice-product, .gg-plan-choice-maker')].map(part => part.textContent);
+  expect(rows.map(words)).toEqual([['ChatGPT', 'OpenAI'], ['Claude', 'Anthropic'], ['Gemini', 'Google']]);
+  expect(page.getByTestId('custom-model-provider').query()).toBeNull();
+  const footer = document.querySelector('.gg-model-dialog-footer')!;
+  expect([...footer.querySelectorAll('button')].map(button => button.textContent)).toEqual(['Cancel']);
+});
+it('the API key dialog offers the API providers, the Coding Plans and a custom address, no account', async () => {
+  render(<CustomModelDialog machine={null} group="api" onClose={() => {}} />);
+  await expect.element(page.getByRole('dialog', { name: 'Add API key', exact: true })).toBeVisible();
   await userEvent.click(page.getByTestId('custom-model-provider'));
-  await expect.element(page.getByRole('option', { name: first, exact: true })).toBeVisible();
-  await expect.element(page.getByRole('option', { name: second, exact: true })).toBeVisible();
-  expect(page.getByRole('option', { name: absent, exact: true }).query()).toBeNull();
+  await expect.element(page.getByRole('option', { name: 'DeepSeek', exact: true })).toBeVisible();
+  const options = [...document.querySelectorAll<HTMLElement>('[role="option"]')].map(option => option.textContent);
+  const plans = providerPresets.filter(preset => preset.group === 'coding-plan');
+  expect(plans).toHaveLength(4);
+  for (const plan of plans) expect(document.querySelector(`[role="option"] [data-provider-id="${plan.id}"]`), plan.id).not.toBeNull();
+  expect(options).toContain('Custom');
+  expect(options).not.toContain('Claude subscription');
 });
 it('edits an address and model name with the saved key without returning the key', async () => {
   const existing = { ...record(), keySaved: true, models: [{ id: 'model:a' }] };
@@ -894,7 +907,7 @@ it('a save the settings process refuses is said beside Save, translated, with th
   expect(dialogBody().scrollHeight).toBeGreaterThan(dialogBody().clientHeight);
   await userEvent.click(page.getByTestId('custom-model-save'));
   const failure = page.getByTestId('custom-model-save-failure');
-  await expect.element(failure).toHaveTextContent('还有 Agent 在用这个地址，请新加一条配置。');
+  await expect.element(failure).toHaveTextContent('还有智能体在用这个地址，请新加一条配置。');
   expect(failure.element().closest('.gg-model-dialog-footer')).toBe(page.getByTestId('custom-model-save').element().parentElement);
   const box = failure.element().getBoundingClientRect();
   expect(box.top >= 0 && box.bottom <= window.innerHeight).toBe(true);

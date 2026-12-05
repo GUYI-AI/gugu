@@ -5,28 +5,22 @@ import type {
   ISubscriptionBehavior,
   SubscriptionPlanReading,
   SubscriptionUsageReading,
-  SubscriptionUsageWindow,
 } from '@gugu/session-core/agents/plugins';
 import {
-  clampPercent,
-  errorMessage,
-  finiteNumber,
   readJsonObject,
   usageUnavailable,
-  usageWindows,
 } from '../../helpers/subscription';
-import { ANTIGRAVITY_CLI_SETTINGS_PATH, ANTIGRAVITY_HOME_ENV, antigravityCliAuthStatus, execAntigravityCli } from './auth';
+import { ANTIGRAVITY_CLI_SETTINGS_PATH, antigravityCliAuthStatus } from './auth';
 import { readAgyAcpTier, readCachedAgyTier } from './acp-tier';
 
 /**
  * Antigravity 的「订阅」读数(product spec)。读的是终端版 `agy` 那条登录(能力里声明
  * `program: antigravity-cli`,宿主据此把 `ctx.cli` 解析成 `agy`)。
  *
- * 用量:`agy -p "/usage" --output-format json` —— 官方命令(antigravity.google/docs/cli/commands/usage),
- * agy 1.1.11 更新日志写明「不起对话、不花额度」;本机 1.2.11 实测 10 秒、`num_turns:0`,
- * `command.data.groups[].buckets[]` 每格 `{window: '5h'|'weekly', remaining_fraction, reset_time}`。
- * ⚠️ 没登录时 `agy -p` 会自己起 Google 登录流程并在约 60 秒后打开浏览器(2026-10-13 调研时实撞)⇒
- *    只在本地凭据状态答「登着」之后才问，而且 30 秒必停 —— 赶在它可能弹浏览器之前。
+ * 用量:不报。agy 能给剩余量的只有打印模式 `agy -p /usage`,而打印模式读额度之前先过它自己的资格闸
+ * (agy 1.5.24 `printmode.run → printmode.waitForEligibility`):loadCodeAssist 答 ineligible(如
+ * 「not currently available in your location」)就退出，哪怕这个账号在对话里照常能用。ACP 只给档位
+ * (`session/new._meta.antigravity.tier`)和上下文窗口(`usage_update`),17 个方法里没有一个读额度。
  *
  * 套餐:优先读同一登录的 `agy acp` 的 `session/new._meta.antigravity.tier.name`(ACP 1.4+官方扩展),
  * 只握手、不开推理、不触发登录。旧 CLI 不提供此字段时，Antigravity 桌面版(IDE)的旧缓存仍作后备:
@@ -35,10 +29,8 @@ import { readAgyAcpTier, readCachedAgyTier } from './acp-tier';
  * 没装 IDE / 读不出 ⇒ 档位读不出。Ultra 的 5x / 20x 只能按内部编号分，对应关系没验证 ⇒ Ultra 一律 `tierUnknown`。
  */
 
-const AGY_USAGE_TIMEOUT_MS = 30_000;
 const SQLITE_TIMEOUT_MS = 5_000;
 const USER_STATUS_KEY = 'antigravityUnifiedStateSync.userStatus';
-const GOOGLE_USAGE_PAGE = 'https://antigravity.google/docs/plans';
 
 export function antigravitySubscriptionBehavior(): ISubscriptionBehavior {
   return { readPlan: readAntigravityPlan, readUsage: readAntigravityUsage };
@@ -114,56 +106,8 @@ function tierFromUserStatus(value: string): { id: string; name: string; tierUnkn
 }
 
 export async function readAntigravityUsage(
-  ctx: AgentAuthContext,
+  _ctx: AgentAuthContext,
   plan: SubscriptionPlanReading
 ): Promise<SubscriptionUsageReading> {
-  if (plan.payer === 'not-signed-in') return usageUnavailable('not-signed-in');
-  if (plan.payer !== 'subscription') return usageUnavailable('not-reported');
-  const geminiHome = ctx.env[ANTIGRAVITY_HOME_ENV]?.trim();
-  if (!geminiHome) return usageUnavailable('error', { message: `宿主没给 ${ANTIGRAVITY_HOME_ENV},找不到 agy 的托管根。` });
-  // A cached plan is not proof that credentials are still valid. Guard -p /usage so it cannot start login.
-  const auth = await antigravityCliAuthStatus(ctx);
-  if (auth.kind === 'unauthenticated') return usageUnavailable('not-signed-in');
-  if (auth.kind === 'unknown') return usageUnavailable('error', { message: auth.message ?? 'Antigravity sign-in could not be confirmed.' });
-  try {
-    // 与登录读数同一个启动器(只换 agy 这一个进程的 HOME,mac 上接好钥匙串软链)。
-    const { stdout } = await execAntigravityCli(ctx, ['-p', '/usage', '--output-format', 'json'], AGY_USAGE_TIMEOUT_MS);
-    const windows = windowsFromAgyUsage(stdout);
-    return windows.length > 0
-      ? usageWindows(windows)
-      : usageUnavailable('error', { message: 'agy 的 /usage 没有给出额度窗口。', consoleUrl: GOOGLE_USAGE_PAGE });
-  } catch (error) {
-    return usageUnavailable('error', { message: errorMessage(error), consoleUrl: GOOGLE_USAGE_PAGE });
-  }
-}
-
-const WINDOW_MINUTES: Record<string, number> = { '5h': 300, weekly: 10_080 };
-
-/** `agy -p /usage --output-format json` 的输出 → 窗口(剩余比例换成已用百分比)。 */
-export function windowsFromAgyUsage(stdout: string): SubscriptionUsageWindow[] {
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(stdout);
-  } catch {
-    return [];
-  }
-  const groups = (parsed as { command?: { data?: { groups?: unknown } } } | null)?.command?.data?.groups;
-  if (!Array.isArray(groups)) return [];
-  const windows: SubscriptionUsageWindow[] = [];
-  for (const group of groups as Array<{ name?: unknown; buckets?: unknown }>) {
-    if (!Array.isArray(group?.buckets)) continue;
-    for (const bucket of group.buckets as Array<Record<string, unknown>>) {
-      const remaining = finiteNumber(bucket.remaining_fraction);
-      if (remaining === undefined) continue;
-      const minutes = typeof bucket.window === 'string' ? WINDOW_MINUTES[bucket.window] : undefined;
-      const resetsAt = typeof bucket.reset_time === 'string' ? Date.parse(bucket.reset_time) : NaN;
-      windows.push({
-        ...(typeof group.name === 'string' ? { group: group.name } : {}),
-        ...(minutes !== undefined ? { windowMinutes: minutes } : {}),
-        usedPercent: clampPercent(Math.round((1 - remaining) * 1000) / 10),
-        ...(Number.isFinite(resetsAt) ? { resetsAt } : {}),
-      });
-    }
-  }
-  return windows;
+  return usageUnavailable(plan.payer === 'not-signed-in' ? 'not-signed-in' : 'not-reported');
 }

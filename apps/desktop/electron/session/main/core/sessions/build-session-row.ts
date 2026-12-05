@@ -4,7 +4,7 @@ import type { GuguPermissionMode } from '@gugu/session-core/acp';
 import type { sessions } from '@main/db/schema';
 import type { LinkedIssue } from '@shared/core/linked-issue';
 import type { SessionConfig } from '@shared/core/sessions/session-config';
-import { birthGroupConfig, type BirthGroup } from '@shared/core/sessions/create-session';
+import { birthExpertConfig, birthGroupConfig, type BirthExpert, type BirthGroup } from '@shared/core/sessions/create-session';
 import type {
   SessionOrigin,
   SessionRuntime,
@@ -59,6 +59,8 @@ type BuildSessionRowInput = {
   taskChatId?: string;
   /** #2599 the group it was created in and joins at its identity's first mint: where it lives. */
   birthGroup?: BirthGroup;
+  /** The expert its agent is born carrying, put on at its identity's first mint. */
+  birthExpert?: BirthExpert;
   /** Required: the task's one name until it is bound to an identity (session-name.ts). ❌ Never derived from the first prompt. */
   agentDisplayName: string;
   parentSessionId?: string | null;
@@ -174,6 +176,7 @@ function configAtBirth(
     ...(input.initialMessageId && { initialMessageId: input.initialMessageId }),
     ...(input.taskChatId && { taskChatId: input.taskChatId }),
     ...birthGroupConfig(input.birthGroup),
+    ...birthExpertConfig(input.birthExpert),
     agentDisplayName,
     ...(input.spawnedByRemote && { spawnedByRemote: input.spawnedByRemote }),
     ...(input.parentRemote && { parentRemote: input.parentRemote }),

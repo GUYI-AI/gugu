@@ -47,7 +47,7 @@ import type {
 } from './normalized-event';
 import { foldMessageContent } from './message-fold';
 import { parseMcpToolName } from '../models/turns/opened-outputs';
-import { patchToolEntity } from './tool-patch';
+import { commandOfToolInput, patchToolEntity } from './tool-patch';
 import { projectToolContent } from '../models/tool-payload';
 
 export type FoldEvent =
@@ -281,7 +281,7 @@ export function createToolCallItem(params: {
     return {
       kind: 'execute-tool-call',
       ...base,
-      command: title,
+      command: commandOfToolInput(params.rawInput) ?? title,
       ...(params.terminalId !== undefined ? { terminalId: params.terminalId } : {}),
       ...(params.exitStatus !== undefined ? { exitStatus: params.exitStatus } : {}),
     };

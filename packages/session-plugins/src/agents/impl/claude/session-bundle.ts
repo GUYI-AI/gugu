@@ -19,7 +19,7 @@ import type {
   SessionMcpServer,
 } from '@gugu/session-core/agents/plugins';
 import { extensionSkillFolderName } from '@gugu/session-core/agents/plugins';
-import { stripManagedJsonHooks } from '@gugu/session-core/agents/plugins/helpers';
+import { sessionContextEnv, sessionContextHookCommand, stripManagedJsonHooks } from '@gugu/session-core/agents/plugins/helpers';
 import { claudePlatformModelOption } from '@gugu/session-core/acp/platform-model-address';
 import { mcpToggleDirective, type McpToggleServer } from '@gugu/session-core/mcp';
 import {
@@ -30,6 +30,8 @@ import { deliveredPromptBlocks, renderPromptBlocks } from '../../helpers/session
 
 const CLAUDE_GUGU_PACKAGE_ID = 'gugu-product';
 const CLAUDE_GUGU_PACKAGE_VERSION = '1.0.0';
+/** Gugu's own server in the bundle (GUGU_MCP_SERVER_NAME on the desktop side). */
+const GUGU_SERVER_NAME = 'gugu';
 /**
  * 资源库 → MCP 带上的那几台(用户自己的 server,经咕咕送)单独装进这个插件,❌ 装进 `gugu-product`。
  * 工具名于是是 `mcp__plugin_mcp-library_<server>__<tool>`,和用户自己装的插件同形;装在咕咕品牌的插件里时,
@@ -69,6 +71,12 @@ export const CLAUDE_GUGU_CAPABILITY_PACKAGE: CapabilityPackage = {
     {
       path: 'gugu-capabilities.json',
       content: `${JSON.stringify(capabilityAudit, null, 2)}\n`,
+      mode: 0o644,
+    },
+    // Who the agent is and the rules of its groups, told on startup, resume, clear and compaction alike (no matcher).
+    {
+      path: 'hooks/hooks.json',
+      content: `${JSON.stringify({ hooks: { SessionStart: [{ hooks: [{ type: 'command', command: sessionContextHookCommand() }] }] } }, null, 2)}\n`,
       mode: 0o644,
     },
   ],
@@ -583,6 +591,8 @@ function materializeMcpEnv(bundle: SessionCapabilityBundle, env: Record<string, 
     env[mcpUrlEnv(server.name)] = server.url;
     const auth = sessionMcpAuthorization(server, bundle.env, 'Claude');
     if (auth) env[mcpAuthEnv(server.name)] = auth;
+    // Gugu's own grant also answers the SessionStart hook in this plugin (hooks/hooks.json).
+    if (auth && server.name === GUGU_SERVER_NAME && server.owner !== 'user') Object.assign(env, sessionContextEnv(server.url, auth));
   }
 }
 

@@ -52,6 +52,9 @@ vi.mock('@/components/session-watch/sessionpage-rpc', () => ({
 }))
 // A group task starts only in one of the group's folders: the group has one on the fixture device.
 vi.mock('@/lib/groups/groupMounts', async original => ({ ...await original<object>(),
+  // Outside a group too: the computer has a folder, so a new Agent starts there (owner 12-04, no 「不用文件夹」).
+  myMounts: (await import('@/lib/replica')).replica({ name: 'myMounts', scope: 'account', fresh: Infinity,
+    read: async () => [{ chatId: 'any-chat', deviceId: 'attachment-device', path: '/fixture', createdAt: '2026-12-04T00:00:00.000Z' }] }),
   useGroupMounts: (chatId: string | null) => chatId
     ? { state: 'value', value: [{ chatId, deviceId: 'attachment-device', path: '/fixture', createdAt: '2026-12-04T00:00:00.000Z' }], stale: false, error: null }
     : { state: 'unknown' },
@@ -142,7 +145,7 @@ async function mount(theme: 'light' | 'dark', inGroup = false) {
   )
   await until('real empty creation input and attachment control', () => !!surface()?.querySelector('[contenteditable]') && !!surface()?.querySelector('[data-phone-attachment]'))
   const mounted = surface()!
-  expect(mounted.textContent).toContain('创建 Agent')
+  expect(mounted.textContent).toContain('创建智能体')
   expect(mounted.querySelector('[contenteditable]')?.getAttribute('aria-label')).toBe('输入任务内容')
   expect(mounted.textContent).not.toContain('agentWatch.')
   return mounted

@@ -1,7 +1,6 @@
 import { buildAgentDeliveryEnvelope, buildAgentMentionContext, formatDeliveryTimestamp, identityShown } from '../../../../packages/core/src/local/agent/deliveryEnvelope.ts'
 import { buildThreadBootstrapBody } from '../../../../packages/core/src/local/agent/threadBootstrap.ts'
 import { resolveListenModeDefault } from '../../../../packages/core/src/cloud/listenMode.ts'
-import { parseSystemNotice } from '../../../../packages/core/src/shared/ui/systemNotice.ts'
 
 const fail = (code, message) => Object.assign(new Error(message), { code })
 const uuid = (value, label) => {
@@ -42,13 +41,10 @@ export function nativeChatDelivery(input) {
   const toUserIds = row.to_user_ids
   if (toUserIds != null && !Array.isArray(toUserIds)) throw fail('cloud_protocol_error', 'Inbox recipients are invalid')
   const recipients = toUserIds == null ? null : toUserIds.map(value => value === '*' ? value : uuid(value, 'Recipient'))
-  // A server notice whispered to this agent (a reaction, its group rules) has no sender; its one recipient is the agent.
+  // A server notice whispered to this agent (a reaction) has no sender; its one recipient is the agent.
   if (row.is_whisper === true && (recipients?.length !== 1 || recipients[0] === '*' || (!sender && recipients[0] !== agent))) throw fail('cloud_protocol_error', 'Private inbox message has no exact whisper pair')
   const replyId = optionalUUID(row.reply_to_message_id, 'Reply message'), replySender = optionalUUID(row.reply_to_sender_user_id, 'Reply sender')
   const thread = optionalUUID(row.thread_root_id, 'Thread') ?? (row.is_thread_root === true ? id : null)
-  // GUYI-AI/gugu-dev#1992 the server's group-rules notice: its rules go in as <group_rules>, kept for the next turn.
-  const notice = parseSystemNotice({ id, content_type: row.content_type, sender_user_id: sender, client_message_id: row.client_message_id ?? null })
-  const groupRules = notice?.kind === 'group-rules' ? { text: notice.cleared ? null : row.content } : null
   let threadContext = null
   if (input.threadMessages != null) {
     if (!thread || !Array.isArray(input.threadMessages)) throw fail('invalid_args', 'Thread bootstrap requires an authoritative thread')
@@ -59,7 +55,7 @@ export function nativeChatDelivery(input) {
     })
     threadContext = buildThreadBootstrapBody(messages, { selfAgentUserId: agent, labelFor: id => identityShown(identities, id) ?? `user:${id}` })
   }
-  const content = groupRules ? '' : row.content
+  const content = row.content
   const messageContext = buildAgentMentionContext(content, recipients, identities, agent)
   const envelope = buildAgentDeliveryEnvelope({ guguUserId: agent, chatId: chat, messageId: id, seq: row.seq, senderUserId: sender,
     contentType: row.content_type, content,
@@ -67,8 +63,7 @@ export function nativeChatDelivery(input) {
     threadRootId: thread, whisperTo: row.is_whisper === true ? recipients : null, viaApp: typeof row.via_app === 'string' ? row.via_app : null }, identities,
   { publicId: typeof row.chat_public_id === 'number' ? row.chat_public_id : null, name: typeof row.chat_name === 'string' ? row.chat_name : null, kind: row.chat_kind,
     ownDm: (row.chat_kind === 'dm' || row.chat_kind === 'ai') && sender === owner }, formatDeliveryTimestamp(row.created_at), null,
-  { message: 'message_send' }, { listenMode: resolveListenModeDefault(row.listen_mode), messageContext, threadContext, groupRules })
+  { message: 'message_send' }, { listenMode: resolveListenModeDefault(row.listen_mode), messageContext, threadContext })
   return { sourceMessageId: id, seq: row.seq, chatId: chat, envelope,
-    route: { kind: 'chat', chatId: chat, sourceMessageId: id, senderUserId: sender, threadRootId: thread, whisper: row.is_whisper === true },
-    deferKey: groupRules ? `host:group-rules:${chat}` : null }
+    route: { kind: 'chat', chatId: chat, sourceMessageId: id, senderUserId: sender, threadRootId: thread, whisper: row.is_whisper === true } }
 }

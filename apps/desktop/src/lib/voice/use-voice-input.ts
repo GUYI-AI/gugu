@@ -11,6 +11,9 @@ import { openVoiceJournal } from './voice-journal'
 import { RealtimeTranscription, type VoiceFailure, type VoiceState } from './realtime-transcription'
 
 import { type VoiceAccess, createGatewayVoiceAccess } from './voice-access'
+import { transcriptionLanguage } from './voice-language'
+import { readDevicePreferences } from '@/lib/devicePreferences'
+import { getLocaleSnapshot } from '@/i18n'
 
 type Draft = NonNullable<ReturnType<PromptEditorRef['beginDictation']>>
 interface Run { abort: AbortController; draft: Draft; access: VoiceAccess; userId?: string; client?: RealtimeTranscription; microphone?: MicrophoneCapture; finishing?: Promise<boolean>; failed: boolean }
@@ -60,7 +63,8 @@ export function useVoiceInput(editor: RefObject<PromptEditorRef | null>, createA
     try {
       const journal = await openVoiceJournal(crypto.randomUUID())
       if (current.current !== run) { await journal.clear(); return }
-      const client = new RealtimeTranscription({ connect: () => run.access.connect(), journal, stopCapture: () => run.microphone?.stop() ?? Promise.resolve(), append: text => flushSync(() => draft.append(text)), partial: draft.partial, failure: runFailed,
+      const language = transcriptionLanguage(readDevicePreferences().voiceInputLanguage, getLocaleSnapshot().resolvedLocale)
+      const client = new RealtimeTranscription({ connect: () => run.access.connect(), language, journal, stopCapture: () => run.microphone?.stop() ?? Promise.resolve(), append: text => flushSync(() => draft.append(text)), partial: draft.partial, failure: runFailed,
         changed: next => { if (current.current === run) setState(next) },
         completed: () => {
           if (current.current !== run || run.finishing) return

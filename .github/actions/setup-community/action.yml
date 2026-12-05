@@ -37,7 +37,11 @@ runs:
         cd -- "${GITHUB_WORKSPACE:?}"
         test "$(git rev-parse --show-prefix)" = ''
         git clean -ffdx -e node_modules -e .ci-cache
+    # Each job installs pnpm in its own folder: the default ~/setup-pnpm is shared by every runner
+    # of a host account, and two jobs installing there at once remove each other's files.
     - uses: pnpm/action-setup@v4
+      with:
+        dest: ${{ runner.temp }}/setup-pnpm
     - id: node
       uses: ./.github/actions/setup-vendor-node
       with:

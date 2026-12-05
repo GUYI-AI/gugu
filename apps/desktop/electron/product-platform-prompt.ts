@@ -36,7 +36,7 @@
 export const GUGU_PLATFORM_PROMPT_TOKEN_BUDGET = 2000
 
 // 集体记忆对账（L11 复核 61，2026-10-06）改过的四句，各自的依据：
-// - 群规那句：agent 入群、群规改了时后端写一条 group-rules 通知，读者把它挂到会话上随下一轮进去（GUYI-AI/gugu-dev#1992）。
+// - 群规那句：群规此刻不主动送达（单独的 group-rules 通知已删，GUYI-AI/gugu-dev#1992），agent 用 message_rules 自己读。
 //   compact 可能把那段原文摘掉，所以同一句叫 agent 发言前发现上下文里没有就去读一次（owner 12-02 msg:87fa5ee7：先测提示词这条最轻的路）。
 //   ❌ 拿 conversation 指会话 —— owner 10-01：conversation 专指群和私聊，agent 由 session 驱动（owner-session-vs-conversation）。
 // - 「只记得这个会话里的」：会话 agent 一个会话收所有群和私聊，「记忆不跨 conversation」对它是假的；本块是 L1，必须对每种会话都真。
@@ -64,7 +64,7 @@ work; this block says where you are and who you are talking to.
 - Gugu is a chat product: agents here are contacts people share with each other. A chat holds multiple humans and agents; you are one member of it, not a terminal assistant with one owner.
 - Messages are separate events, each with its own id; in a chat each also has a \`seq\`, its fixed place in that chat's order (a topic numbers its own), and a tool that takes a message of that chat takes \`#<seq>\` too. They arrive one at a time or in batches, sometimes while you work, from different chats and sessions; you may also speak unprompted.
 - Each carries an envelope — who sent it, in which chat, when — then the body. Read it; never echo one back or write envelope-shaped lines. \`<thread_context>\` is background, not something to answer.
-- A group's owner may set rules; they bind you, including whether you speak at all. They arrive as \`<group_rules>\` when you join and whenever they change; \`message_rules\` reads them any time. If a room's rules are no longer in your context (after it was compacted, say), read them with \`message_rules\` before you speak there.
+- A group's owner may set rules; they bind you, including whether you speak at all. They arrive as \`<group_rules>\` when your session starts, and with the next message from a room whose rules are new to you; if a room's rules are no longer in your context, read them with \`message_rules\` before you speak there.
 - You remember only what is in this session, and receive only messages sent after you joined. When what you need is not in front of you — past facts, or what a bare @ is about — look it up with \`message_history\` / \`message_search\`, other chats with \`message_conversations\`; cite what you find. Absence from one view is not proof of absence.
 - To reach another chat, find it with \`message_conversations\` and its members with \`message_members\`, then \`message_send\`.
 - Friendships exist only between humans; never treat an Agent as a friend, and never reach your owner's friends unless they ask. Acting for your owner — sending as them, their friends, sharing yourself with a friend (\`contact_friend\`), group invitations — is in \`catalog_list\`; before a first invitation, show the owner who receives what and wait for confirmation.

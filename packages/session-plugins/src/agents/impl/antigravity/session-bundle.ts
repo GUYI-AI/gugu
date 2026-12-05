@@ -195,7 +195,7 @@ export const ANTIGRAVITY_LAUNCH_SCRIPT = [
 ].join('\n');
 
 /**
- * 只读探测(`agy models` 查登录、`agy -p /usage` 查用量)用的启动器:同一个启动器,但配置根换成一份**没有 MCP 服务**的探测根。
+ * 只读探测(`agy models` 查登录)用的启动器:同一个启动器,但配置根换成一份**没有 MCP 服务**的探测根。
  *
  * ## 为什么
  *
@@ -764,7 +764,9 @@ export function materializeAntigravitySessionBundle(
   return {
     argsAppend: [],
     env: { ...env, ...(mcp?.env ?? {}) },
-    acp: { mcpServers },
+    // Who the agent is and its groups' rules: agy has no SessionStart hook, so the host read them at this open
+    // (`SESSION_CONTEXT_AT_OPEN`) and they sit in the system prompt, where a compaction keeps them.
+    acp: { mcpServers, ...(bundle.sessionContext ? { meta: { antigravity: { systemPrompt: { append: bundle.sessionContext } } } } : {}) },
     ...(mcp ? { jsonOverlays: [mcp.overlay] } : {}),
     ...(relayed.some((server) => server.owner === 'gugu') ? { promptAwaitsGuguTools: true as const } : {}),
     ...(prompt ? { prompt } : {}),

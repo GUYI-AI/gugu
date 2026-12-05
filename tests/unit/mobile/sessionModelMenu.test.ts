@@ -87,7 +87,7 @@ describe('#6845 手机会话胶囊的模型那一档 = 桌面会话菜单', () =
   })
 })
 
-describe('#6845 新建面(手机新建会话、无宿主 web 新建 Agent)与桌面同一份装配', () => {
+describe('#6845 新建面(手机新建会话、无宿主 web 新建智能体)与桌面同一份装配', () => {
   const subscribedTerra = subscriptionModelOptionId('personal', ownTerra.id)
   const models: SessionpageSessionCreateModels = {
     harness: 'codex',

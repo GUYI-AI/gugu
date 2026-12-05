@@ -6,7 +6,10 @@ import { useAppDetailRequest } from '@renderer/features/apps/use-app-detail-requ
 import { currentAppsLocation, moveAppsLocation, openAppsLocation, previousAppsLocation, type AppsLocation, type AppsTab } from '@renderer/features/apps/apps-location';
 import { navigateBack } from '@renderer/lib/components/nav-buttons';
 import { messageForUser } from '@/lib/userFacingError';
-import { BookOpen, CircleAlert, LayoutGrid, Plug, SquareTerminal } from '@/lib/icons';
+import { BookOpen, CircleAlert, LayoutGrid, Plug, SquareTerminal, UserRound } from '@/lib/icons';
+import type { Expert } from '@/lib/experts';
+import { ExpertMarket } from '@renderer/features/apps/panel/expert-market';
+import { expertChoices } from '@renderer/features/sessions/expert-choice';
 import { UI_EVENTS } from '@/lib/uiEvents';
 import { action } from 'mobx';
 import { observer } from 'mobx-react-lite';
@@ -148,6 +151,7 @@ export const AppsSettingsCard = observer(function AppsSettingsCard({ onOpenAgent
   const tab = location.tab;
   // Skills have no market: the tab is its own listing (`location.skills`), never the Installed page.
   const installedPlace = tab === 'skills' ? undefined : installedPlaceOf(location);
+  const [expertKind, setExpertKind] = useState<Expert['kind']>('expert');
   const lastInstalled = useRef(installedPlace);
   const setTab = (next: AppsTab) => {
     if (next === tab) return;
@@ -763,6 +767,19 @@ export const AppsSettingsCard = observer(function AppsSettingsCard({ onOpenAgent
   };
 
 
+  /**
+   * 「用这个专家」: the composer that opened the market (its 「去市场找更多」) gets it and is shown again; otherwise the
+   * new-agent page. A quick prompt clicked on its page goes into that composer too.
+   */
+  const takeExpert = (expert: Expert, prompt?: string) => {
+    const composer = expertChoices.takeMarketComposer();
+    const draftKey = composer?.draftKey ?? NEW_SESSION_DRAFT_KEY;
+    expertChoices.set(draftKey, expert);
+    if (prompt) composerDrafts.set(draftKey, prompt);
+    if (composer) composer.reopen();
+    else navigate('new-session');
+  };
+
   /** 「对 agent 说」点一句:新建任务那一页,这句已经填在输入框里(它读新建框那一格草稿)。只在本机。 */
   const askAgent = remote
     ? undefined
@@ -874,7 +891,7 @@ export const AppsSettingsCard = observer(function AppsSettingsCard({ onOpenAgent
     setQuery(replacementId);
   };
 
-  const searchPlaceholder = searchPlaceholderOf(tab, translate);
+  const searchPlaceholder = searchPlaceholderOf(tab, translate, expertKind);
   const pendingPermissionsOf = (appId: string) => pendingPermissionsIn(pendingPermissions, appId);
 
   if (renderInstalledApps) {
@@ -945,7 +962,7 @@ export const AppsSettingsCard = observer(function AppsSettingsCard({ onOpenAgent
         aria-label={translate('apps.tabMarket')}
         value={[tab]}
         onValueChange={([value]) => {
-          if (value === 'agents' || value === 'market' || value === 'connectors' || value === 'skills') setTab(value);
+          if (value === 'agents' || value === 'market' || value === 'connectors' || value === 'skills' || value === 'experts') setTab(value);
         }}
       >
         <ToggleGroupItem value="agents" data-testid="apps-section-agents">
@@ -964,9 +981,13 @@ export const AppsSettingsCard = observer(function AppsSettingsCard({ onOpenAgent
           <BookOpen className="size-4" aria-hidden />
           {translate('apps.tabSkills')}
         </ToggleGroupItem>
+        <ToggleGroupItem value="experts" data-testid="apps-section-experts">
+          <UserRound className="size-4" aria-hidden />
+          {translate('apps.tabExperts')}
+        </ToggleGroupItem>
       </ToggleGroup>
       <div className="mk-market-actions">
-        {!installedPlace && tab !== 'skills' && (!detail || browsing) && search}
+        {(tab === 'experts' || (!installedPlace && tab !== 'skills' && (!detail || browsing))) && search}
         {/* Skills have no market: the section is what is on the device (and its projects). */}
         {tab !== 'skills' && <ToggleGroup className="mk-scope" size="sm" aria-label={translate('apps.tabMarket')}
           value={[installedPlace ? 'installed' : 'market']} onValueChange={([value]) => selectScope(value)}>
@@ -1139,7 +1160,7 @@ export const AppsSettingsCard = observer(function AppsSettingsCard({ onOpenAgent
     );
   }
 
-  const listing = tab === 'skills' || !!location.installed;
+  const listing = tab === 'skills' || (tab !== 'experts' && !!location.installed);
   const shownTab = listing ? null : tab;
   return (
     <div className="mk" data-testid="apps-store" ref={rootRef}>
@@ -1149,6 +1170,10 @@ export const AppsSettingsCard = observer(function AppsSettingsCard({ onOpenAgent
         {listing && installedPage}
 
         {shownTab === 'connectors' && <ConnectorMarketPage query={query} />}
+
+        {shownTab === 'experts' && (
+          <ExpertMarket query={query} installedOnly={!!installedPlace} kind={expertKind} onKindChange={setExpertKind} onUse={takeExpert} />
+        )}
 
         {shownTab === 'agents' && (
           <div className="pb-14" data-testid="agent-market-panel">

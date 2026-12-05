@@ -22,7 +22,7 @@ describe('group invitation owner consent', () => {
     await renderWithAppProviders(harness, createNode(GroupInvitationsPanel), {
       contacts: { groupInvitations: [invitation], refreshRequests },
     })
-    expect(harness.container.textContent).toContain('你和这个 Agent 将一同加入')
+    expect(harness.container.textContent).toContain('你和这个智能体将一同加入')
     expect(harness.container.textContent).toContain('审稿助手')
     await clickElement(harness.container.querySelector('[data-testid="group-invitation-accept"]') as HTMLButtonElement)
     expect(decideGroupInvitation).toHaveBeenCalledWith('invite-1', true)
@@ -74,7 +74,7 @@ describe('group invitation owner consent', () => {
       contacts: { groupInvitations: [{ ...invitation, status: 'rejected' as const }] },
     })
     expect(harness.container.textContent).toContain('已拒绝')
-    expect(harness.container.textContent).not.toContain('你和这个 Agent 将一同加入')
+    expect(harness.container.textContent).not.toContain('你和这个智能体将一同加入')
     expect(harness.container.querySelector('[data-testid="group-invitation-accept"]')).toBeNull()
   })
   it('declines without refreshing the joined conversation list', async () => {

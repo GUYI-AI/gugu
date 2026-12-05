@@ -26,7 +26,7 @@ export async function resolveAgentSessionProject(requestedPath: string) {
     const existing = await getLocalProjectByPath(path);
     if (existing) return existing;
     if (!existsSync(path) || !statSync(path).isDirectory()) {
-      throw new Error(`这台机器上没有目录 ${path},没法在那儿创建 agent`);
+      throw new Error(`这台机器上没有目录 ${path},没法在那儿创建智能体`);
     }
     const created = await createLocalProject({
       path,

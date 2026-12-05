@@ -156,6 +156,8 @@ it('only persistent Mac checkouts preserve caches, without changing either immut
     const path = '.github/workflows/' + file
     const current = YAML.parse(readFileSync(path, 'utf8'))
     const previous = YAML.parse(execFileSync('git', ['show', sha + ':' + path], { encoding: 'utf8' }))
+    // Same-repository PRs, hand-started runs and pushes use the ordinary mac1 CI runners.
+    for (const step of previous.jobs.route.steps) if (step.run) step.run = step.run.replace("const runner = trusted ? ['self-hosted', 'macOS', 'gugu-public-ci'] : ['macos-15'];\n", "// Starting a run by hand or pushing needs write access to this repository, as a same-repository PR does.\nconst written = ['workflow_dispatch', 'push'].includes(process.env.CALLER_EVENT_NAME)\n  && process.env.CALLER_REPOSITORY === canonical\n  && process.env.CALLER_REPOSITORY_ID === String(canonicalId)\n  && process.env.CALLER_WORKFLOW_REF === canonical + '/.github/workflows/ci.yml@' + process.env.CALLER_REF;\nconst runner = trusted || written ? ['self-hosted', 'macOS', 'ARM64', 'gugu-ci'] : ['macos-15'];\n")
     const checkout = current.jobs[id].steps.find((step: Step) => step.uses === 'actions/checkout@v4')
     expect(checkout.with.clean).toBe("${{ runner.environment != 'self-hosted' }}")
     delete checkout.with.clean
@@ -176,6 +178,16 @@ it('only persistent Mac checkouts preserve caches, without changing either immut
       })
     } else {
       for (const step of previous.jobs.session.steps.slice(5)) step.if = "github.event_name == 'workflow_dispatch'"
+      // The pull request tests read the job's own empty home; the runner's home comes back right after them.
+      const steps = current.jobs.session.steps
+      for (const [name, run] of [
+        ["Give the tests the job's own home", 'printf \'%s\\n\' "GUGU_RUNNER_HOME=$HOME" "HOME=$GUGU_HOME" >> "$GITHUB_ENV"'],
+        ["Give the later steps the runner's home back", 'printf \'%s\\n\' "HOME=$GUGU_RUNNER_HOME" >> "$GITHUB_ENV"'],
+      ]) {
+        const index = steps.findIndex((step: Step) => step.name === name)
+        expect(steps[index].run).toBe(run)
+        steps.splice(index, 1)
+      }
     }
     expect(current).toEqual(previous)
   }

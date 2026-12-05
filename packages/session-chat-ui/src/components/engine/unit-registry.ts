@@ -43,6 +43,8 @@ import {
 import { subagentFromItem, subagentUnitDef } from '@session-chat/components/rows/tools/subagent/subagent.def';
 import { toolGroupUnitDef } from '@session-chat/components/rows/tools/tool-group/tool-group.def';
 import { toolFromItem, toolUnitDef } from '@session-chat/components/rows/tools/tool/tool.def';
+import { toolFailureText } from '@session-chat/components/rows/tools/tool/tool.layout';
+import { toolStepDetail } from '@session-chat/lib/tool-step-detail';
 import { turnOutcomeUnitDef } from '@session-chat/components/rows/turn-outcome/turn-outcome.def';
 import { turnProcessUnitDef } from '@session-chat/components/rows/turn-process/turn-process.def';
 import { turnCompletionUnitDef } from '@session-chat/components/rows/turn-process/turn-completion.def';
@@ -190,6 +192,16 @@ function toolNodeSegment(kind: ToolNode['kind']): ItemSegmenter {
     chrome: COMPOSITE_CHROME,
     segment(item, ctx) {
       const tool = item as ToolNode;
+      // A failed call that says why is the shared tool row MCP uses (owner 2026-12-03 three layers): its chevron, the
+      // error mark at the end and the `!` reason under it are one component, ❌ a second drawing in the step row. The
+      // row keeps the step's words: what it did, and the command or argument it did it with.
+      if (ctx.agentConversation && tool.kind !== 'tool-group' && tool.kind !== 'mcp-tool-call' && tool.status === 'error'
+        && !isQuestionOrPlanToolName(toolCallName(tool))) {
+        const detail = toolStepDetail(tool);
+        const data: ChatToolCall = { ...toolFromItem(tool, ctx), name: conversationStepData(tool, ctx.translate).actionLabel,
+          ...(detail ? { inputSummary: detail, request: detail } : {}) };
+        if (toolFailureText(data)) return [unit('tool', tool, data, { key: 'self' })];
+      }
       // MCP keeps the shared tool row: its server/tool and expandable request/result are part of the call.
       if (ctx.agentConversation && tool.kind !== 'tool-group' && tool.kind !== 'mcp-tool-call' && !isQuestionOrPlanToolName(toolCallName(tool))) {
         const row = unit('conversation-step', tool, conversationStepData(tool, ctx.translate), { key: 'self' });
