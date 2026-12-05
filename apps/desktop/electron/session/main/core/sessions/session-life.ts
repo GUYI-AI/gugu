@@ -47,6 +47,8 @@ export interface SessionLifePorts {
   ownedBy(sessionId: string, userId: string): Promise<boolean>;
   markRead(row: PendingRow): Promise<void>;
   reportFailure(rows: readonly PendingRow[], cause: SerializedError): Promise<void>;
+  /** A person let a settled row go: its sources are settled first, so no pull hands them over again. */
+  letGo(row: PendingRow): Promise<void>;
   /** A bounded native-source lookup, shared across one reconciliation pass. It never starts an executor. */
   nativeInputs?(sessionId: string): NativeInputLookup;
   publish(view: LifeView): void;
@@ -529,11 +531,13 @@ export class SessionLife {
   }
 
   /** A person discards their own message they stopped before it went, or a settled one: it is gone, and nothing sends it later. */
-  discardRow(sessionId: string, messageId: string): void {
+  async discardRow(sessionId: string, messageId: string): Promise<void> {
     const row = this.ports.store(sessionId).unaccepted(sessionId).find(item => item.message.id === messageId);
     if (!row) throw new Error(`Session ${sessionId} holds no pending row for ${messageId}`);
     // Settled rows are outside the reducer's queue, so the owner removes them directly (as recoverUnknownRow settles them).
     if (settledByHand(row)) {
+      // Deleting the row drops the source membership that kept its sources from being handed over again: settle them first.
+      if (row.sources.length) await this.ports.letGo(row);
       this.ports.store(sessionId).commit(sessionId, [{ e: 'delete-row', seq: row.seq }]);
       this.publish(sessionId, this.entry(sessionId));
       return;

@@ -645,7 +645,7 @@ describe('restoreSession(内部接口,UI 上没有入口)', () => {
     const owner = new SessionLife({
       sessions: () => ['restore-real'], store: () => store, adapter,
       forks: () => [], allForks: () => [], parentOf: () => null,
-      ownedBy: async () => true, markRead: async () => {}, reportFailure: async () => {},
+      ownedBy: async () => true, markRead: async () => {}, letGo: async () => {}, reportFailure: async () => {},
       publish, removed: () => {}, failed: (_id, error) => { throw error; },
       logger: { info: () => {} }, now: Date.now,
     });

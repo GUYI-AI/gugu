@@ -1224,10 +1224,18 @@ export async function discloseInboxRowsFailed(agentUserId: string, sources: read
   // Handed over, never resent, outcome unknown: said truthfully, then settled. A read marker that cannot land (an identity
   // removed by the archive may not mark read) was logged and must not stop the unit from settling.
   const said = await discloseBatchFailure(agentUserId, sources, deps, undefined, 'outcomeUnknown')
-  await advanceCursor(agentUserId, sources.map((source) => ({ ...source, envelope: '' })), deps).catch((error: unknown) => {
+  await settleInboxRowsOnCursor(agentUserId, sources, deps).catch((error: unknown) => {
     if (isSqliteBusy(error)) throw error
   })
   return said
+}
+
+/**
+ * These rows will never be handed over (their outcome is unknown, or a person let their failed row go): settled on the
+ * cursor, so no later pull hands them over again. Their chats were already told.
+ */
+export async function settleInboxRowsOnCursor(agentUserId: string, sources: readonly AgentInboxSource[], deps: AgentInboxReaderDeps): Promise<void> {
+  await advanceCursor(agentUserId, sources.map((source) => ({ ...source, envelope: '' })), deps)
 }
 
 /**
