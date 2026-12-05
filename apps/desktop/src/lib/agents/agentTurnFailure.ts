@@ -1,5 +1,5 @@
 // #2115 普通 ACP 回合失败:composer 槽里那一条失败(宿主没在聊天里说的那种),来自失败命令行(storedAgentTurnFailures)。
-// 原因是宿主落命令时分好的码(deviceCommands 的 reply_notice + reason),这里与界面都不再读原始错误。
+// 原因是宿主落命令时分好的码(deviceCommands 的 reply_notice + reason);没分类的(generic)带上命令行的原始错误(`error`)。
 
 import { i18n } from '@/i18n'
 import { turnFailurePresentation } from '@gugu/core/shared/turnFailurePresentation'
@@ -11,6 +11,8 @@ export interface AgentTurnFailure {
   /** 失败的 agent.deliver 命令 id——「重试」按它 CAS error→pending 重排原命令。 */
   commandId: string
   reason: AgentFailureReason
+  /** generic 时 agent 自己的原始错误,原样显示。 */
+  detail?: string
   /** 失败时刻（墙钟 ms），显示相对时间用。 */
   at: number
 }
