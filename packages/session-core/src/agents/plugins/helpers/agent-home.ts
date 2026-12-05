@@ -138,6 +138,7 @@ export function resolveAgentHome(input: {
     ...(spec.homeSwap ? { homeSwap: true } : {}),
     ...(spec.signInPointer ? { signInPointer: { path: spec.signInPointer.path, keys: spec.signInPointer.keys, storedWith: spec.signInPointer.storedWith } } : {}),
     historySession: spec.historySession,
+    ...(spec.upgradeSessionKey ? { upgradeSessionKey: spec.upgradeSessionKey } : {}),
     upgradeHistory: spec.carryExclusions.filter((entry) => entry.upgradeHistory).map((entry) => entry.path),
     legacyCleanup: spec.legacyCleanup,
     seedFiles: (spec.seedFiles ?? []).map((seed) => ({ path: seed.path, content: seed.content })),

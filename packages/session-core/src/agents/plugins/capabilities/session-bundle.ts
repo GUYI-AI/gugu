@@ -326,6 +326,7 @@ const agentConfigRootSchema = z
         .strict()
     ),
     historySession: z.custom<NonNullable<AgentConfigRoot['historySession']>>((value) => typeof value === 'function').optional(),
+    upgradeSessionKey: z.custom<NonNullable<AgentConfigRoot['upgradeSessionKey']>>((value) => typeof value === 'function').optional(),
     legacyCleanup: z.array(z.object({
       path: importPathSchema(false),
       update: z.custom<NonNullable<AgentConfigRoot['legacyCleanup']>[number]['update']>((value) => typeof value === 'function'),

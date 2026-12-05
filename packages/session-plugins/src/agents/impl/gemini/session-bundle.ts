@@ -84,9 +84,25 @@ export const geminiSessionBundleDescriptor = {
     credentialPaths: ['oauth_creds.json', 'google_accounts.json', 'gemini-credentials.json'].map((path) => ({
       path, evidence: `${GEMINI_SOURCE}: Google sign-in and the file fallback of the keyring API key; never copied.`,
     })),
-    carryExclusions: ['tmp', 'history', 'projects.json', 'installation_id', 'trustedFolders.json'].map((path) => ({
-      path, evidence: `${GEMINI_SOURCE}: chats, history and per-install state written at ACP session/new.`,
-    })),
+    // A chat Gugu started before its root moved lives in the person's ~/.gemini; the upgrade copies Gugu's own chats
+    // (and the project names Gemini finds them by), never the person's other chats.
+    historySession: (path: string) => {
+      const match = /^tmp\/[^/]+\/chats\/session-[^/]*-([0-9a-f]{8})\.jsonl$/.exec(path);
+      if (match) return { id: match[1]!, primary: true };
+      // A project's marker is shared (Gemini needs it to find the chats); anything else under tmp is the person's own
+      // (their logs and checkpoints): it gets no Gugu session, so the upgrade leaves it.
+      return path.startsWith('tmp/') && !path.endsWith('/.project_root') ? { id: '', primary: false } : null;
+    },
+    upgradeSessionKey: (providerSessionId: string) => providerSessionId.slice(0, 8).toLowerCase(),
+    carryExclusions: [
+      ...['tmp', 'projects.json'].map((path) => ({
+        path, upgradeHistory: true,
+        evidence: `${GEMINI_SOURCE}: chats are tmp/<project>/chats/session-<time>-<first 8 of id>.jsonl (first line holds the full sessionId); projects.json names <project> for a working directory.`,
+      })),
+      ...['history', 'installation_id', 'trustedFolders.json'].map((path) => ({
+        path, evidence: `${GEMINI_SOURCE}: shell history and per-install state.`,
+      })),
+    ],
   },
   platform: harnessPlatform,
   // 平台令牌是适配器进程环境里的 `GEMINI_API_KEY`(三键同进同出),spawn 后换不了值 ⇒ 到期按原形态重开。

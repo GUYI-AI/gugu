@@ -125,6 +125,12 @@ export interface AgentConfigRoot {
   carryExclusions: readonly AgentConfigRootCarryExclusion[];
   /** Pure path classifier: primary transcripts define sessions; associated files share their ID. Null is non-session data. */
   historySession?: (path: string) => { id: string; primary: boolean } | null;
+  /**
+   * The upgrade copies only Gugu's own sessions: those whose `historySession` id equals this key of a session id Gugu
+   * recorded for the harness (the person's own sessions in that root stay theirs). Without it the upgrade copies every
+   * session in `upgradeHistory`. Gemini names a chat file after the first 8 characters of its id.
+   */
+  upgradeSessionKey?: (providerSessionId: string) => string;
   /** Existing installs only. Each edit removes a known Gugu-generated entry before import snapshots it. */
   legacyCleanup?: readonly {
     path: string;

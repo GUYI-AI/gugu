@@ -56,8 +56,15 @@ const migrationPreparation = new Map<string, NonNullable<AgentHomeScan['migratio
 const historyPlans = new Map<string, ReturnType<typeof planAgentHomeHistory>>();
 function historyPlan(home: NonNullable<ReturnType<typeof homeFor>>) {
   let plan = historyPlans.get(home.configRoot);
-  if (!plan) { plan = planAgentHomeHistory(home); historyPlans.set(home.configRoot, plan); }
+  if (!plan) { plan = planAgentHomeHistory(home, AGENT_HISTORY_LIMIT, guguSessionSelection(home)); historyPlans.set(home.configRoot, plan); }
   return plan;
+}
+/** `upgradeSessionKey`: the upgrade copies only the sessions Gugu recorded for this harness. */
+function guguSessionSelection(home: NonNullable<ReturnType<typeof homeFor>>) {
+  const key = home.upgradeSessionKey;
+  if (!key) return {};
+  const rows = db.select({ id: sessions.providerSessionId }).from(sessions).where(eq(sessions.provider, home.providerId)).all();
+  return { sessionIds: new Set(rows.flatMap(({ id }) => id ? [key(id)] : [])) };
 }
 async function prepareManagedCodexHistory(home: NonNullable<ReturnType<typeof homeFor>>) {
   migrationPreparation.set(home.providerId, { phase: 'history', startedAt: Date.now(), attempt: 1 });
