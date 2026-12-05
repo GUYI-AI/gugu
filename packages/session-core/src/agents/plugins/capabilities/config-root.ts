@@ -49,6 +49,8 @@ export type ResolvedAgentHome = {
   providerId: string;
   /** 把配置根挪过去的环境变量名 —— 递进子进程的就是它。 */
   envVar: string;
+  /** The value `envVar` is given: `configRoot`, or its parent when the harness appends a directory (`envAppends`). */
+  envValue?: string;
   injectEnv?: boolean;
   /** See `AgentConfigRoot.extraEnv`, resolved to absolute paths. */
   extraEnv?: readonly { name: string; path: string; whenSignIn: boolean }[];

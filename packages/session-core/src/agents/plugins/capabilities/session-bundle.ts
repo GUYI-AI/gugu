@@ -254,6 +254,7 @@ const agentConfigRootSchema = z
   .object({
     envVar: z.string().min(1),
     injectEnv: z.boolean().optional(),
+    envAppends: z.string().regex(/^[A-Za-z0-9._-]+$/).optional(),
     extraEnv: z.array(z.object({
       name: z.string().regex(/^[A-Z][A-Z0-9_]*$/),
       value: z.union([
@@ -647,6 +648,10 @@ const sessionBundleDescriptorSchema: z.ZodType<SessionBundleDescriptor> = z.obje
    */
   injectionMode: z.enum(['runtime', 'managed-config-root']),
 }).superRefine((descriptor, ctx) => {
+  const root = descriptor.configRoot;
+  if (root?.envAppends && !root.userPath.split('/').filter(Boolean).at(-1)?.startsWith(root.envAppends)) {
+    ctx.addIssue({ code: 'custom', path: ['configRoot', 'envAppends'], message: 'configRoot.userPath must end with the directory envAppends names' });
+  }
   // A variable Gugu computes for the child reaches it only through the pass-through list.
   for (const { name } of descriptor.configRoot?.extraEnv ?? []) {
     if (!descriptor.shellEnv?.passThrough?.includes(name)) {

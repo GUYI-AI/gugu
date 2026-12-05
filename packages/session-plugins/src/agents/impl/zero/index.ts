@@ -18,8 +18,27 @@ import {
 } from '@gugu/session-core/agents/plugins/helpers';
 import { icon } from './icon';
 
+const ZERO_SOURCE = '@gitlawb/zero 0.9.0 (Go binary), measured on Linux 2026-12-06';
+
 const sessionBundle = {
-  injectionMode: 'runtime' as const,
+  /**
+   * Gugu moves only zero's data root: `$XDG_DATA_HOME/zero/sessions` lands in Gugu's own home, so Gugu's sessions never
+   * show in the person's zero. Its configuration and OAuth tokens (`$XDG_CONFIG_HOME/zero`) stay the person's, so the
+   * sign-in is shared. Moving `XDG_CONFIG_HOME` as well would also move where git, run by the agent, looks for its
+   * configuration (`$XDG_CONFIG_HOME/git`). Gugu writes nothing into zero's configuration (no hooks, no MCP).
+   */
+  injectionMode: 'managed-config-root' as const,
+  shellEnv: { passThrough: ['XDG_DATA_HOME'] },
+  configRoot: {
+    envVar: 'XDG_DATA_HOME',
+    envAppends: 'zero',
+    userPath: '.local/share/zero',
+    evidence: `${ZERO_SOURCE}: sessions are $XDG_DATA_HOME/zero/sessions (default ~/.local/share/zero); XDG_DATA_HOME=<dir> moved them there.`,
+    importGroups: [],
+    credentialPaths: [],
+    sharedSignIn: { evidence: `${ZERO_SOURCE}: OAuth tokens are $XDG_CONFIG_HOME/zero/oauth-tokens.json (or the keyring), outside the moved data root.` },
+    carryExclusions: [{ path: 'sessions', evidence: `${ZERO_SOURCE}: session records; zero has no session resume in Gugu (sessions: stateless).` }],
+  },
   platform: PLATFORM_NOT_WIRED,
   surfaces: ['tui'],
   sessionpage: { 'tui': { identity: 'addressable', messageTransport: 'local-session' } },

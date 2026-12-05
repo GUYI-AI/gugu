@@ -59,7 +59,7 @@ export async function harnessSkillDirs(providerId: string, input: { projectDir?:
   if (bundle.configRoot) {
     const managed = resolveAgentHome({ providerId, injectionMode: bundle.injectionMode, configRoot: bundle.configRoot,
       guguHome: process.env.GUGU_HOME ?? '', osHomeDir: homedir(), sourceEnv: env });
-    if (managed) env[bundle.configRoot.envVar] = managed.configRoot;
+    if (managed) env[bundle.configRoot.envVar] = managed.envValue ?? managed.configRoot;
   }
   return harnessSkillDirsOf(bundle, env, input);
 }

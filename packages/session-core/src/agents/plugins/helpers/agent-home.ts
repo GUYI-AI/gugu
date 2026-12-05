@@ -109,17 +109,20 @@ export function resolveAgentHome(input: {
   // 影子 home = 布局里除掉 userPath 那几段之后剩下的部分。
   const shadowSegments = segments.slice(0, 2);
   const shadowHome = join(input.guguHome, ...shadowSegments);
-  const moved = input.sourceEnv?.[spec.envVar]?.trim();
+  const sourceValue = input.sourceEnv?.[spec.envVar]?.trim();
+  const moved = sourceValue && (spec.envAppends ? join(sourceValue, spec.envAppends) : sourceValue);
+  const configRoot = join(input.guguHome, ...segments);
   return {
     providerId: input.providerId,
     envVar: spec.envVar,
+    envValue: spec.envAppends ? dirname(configRoot) : configRoot,
     extraEnv: (spec.extraEnv ?? []).map(({ name, value }) => {
       if ('managed' in value) return { name, path: join(shadowHome, value.managed), whenSignIn: false };
       const base = 'personRoot' in value ? moved || join(input.osHomeDir, spec.userPath) : input.osHomeDir;
       return { name, path: join(base, 'personRoot' in value ? value.personRoot : value.personHome), whenSignIn: !!value.whenSignIn };
     }),
     shadowHome,
-    configRoot: join(input.guguHome, ...segments),
+    configRoot,
     userConfigRoot: moved || join(input.osHomeDir, spec.userPath),
     osHomeDir: input.osHomeDir,
     carryExclusions: spec.carryExclusions.map((entry) => entry.path),

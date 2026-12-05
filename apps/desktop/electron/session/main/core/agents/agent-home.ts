@@ -130,7 +130,7 @@ async function compute(providerId: string, purpose?: 'version-probe'): Promise<R
   const spec = configRoot;
   const fixed = (home.extraEnv ?? []).filter((entry) => !entry.whenSignIn).map(({ name, path }) => [name, path] as const);
   return {
-    env: spec?.injectEnv === false ? {} : { [home.envVar]: home.configRoot, ...Object.fromEntries(fixed) },
+    env: spec?.injectEnv === false ? {} : { [home.envVar]: home.envValue ?? home.configRoot, ...Object.fromEntries(fixed) },
     root: home.shadowHome,
     home,
   };

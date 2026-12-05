@@ -75,6 +75,12 @@ export interface AgentConfigRoot {
   /** Whether the host should override the child process environment with this root. */
   injectEnv?: boolean;
   /**
+   * The harness appends this directory to `envVar` itself (XDG style: `$XDG_DATA_HOME/zero`). The managed root then
+   * still ends in it (`userPath` `.local/share/zero`), and `envVar` is given its parent, so the harness lands in that
+   * root and no wider: a person's `XDG_DATA_HOME` is never taken for the harness's own root.
+   */
+  envAppends?: string;
+  /**
    * More variables the harness needs besides `envVar` to keep its files in Gugu's root, or to find the person's own
    * store. `managed`: a path inside Gugu's home for this harness (the shadow home), e.g. `XDG_DATA_HOME` →
    * `.local/share`. `personRoot` / `personHome`: a path in the person's own configuration root (where they keep it,

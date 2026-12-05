@@ -52,3 +52,12 @@ it('resolves extra variables into the managed home or the person\'s home, and ma
     { name: 'FIXTURE_TOKENS', path: join('/person', '.test', 'data/tokens.json'), whenSignIn: true },
   ]);
 });
+
+it('gives an XDG-style variable the parent of the managed root, and finds a moved person root under it', () => {
+  const xdg: AgentConfigRoot = { ...spec, envVar: 'XDG_DATA_HOME', userPath: '.local/share/fixture', envAppends: 'fixture' };
+  const home = resolveAgentHome({ providerId: 'fixture', injectionMode: 'managed-config-root', configRoot: xdg,
+    guguHome: '/gugu', osHomeDir: '/person', sourceEnv: { XDG_DATA_HOME: '/person/data' } })!;
+  expect(home.configRoot).toBe(join(home.shadowHome, '.local/share/fixture'));
+  expect(home.envValue).toBe(join(home.shadowHome, '.local/share'));
+  expect(home.userConfigRoot).toBe(join('/person/data', 'fixture'));
+});
