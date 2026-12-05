@@ -38,7 +38,7 @@ function gate(tests: string, overrides: Record<string, string> = {}, full = test
 describe('documentation/mobile filtering with immutable Mac calls', () => {
   it('keeps the Mac calls unconditional with exact pins and original changes inputs', () => {
     for (const [id, key, input, sha] of [
-      ['session-db', 'db', 'tests-required', 'f74aa0fde6aa81373cfe06c2ba3715551c7e589e'],
+      ['session-db', 'db', 'tests-required', 'b09d5d9398ed0dad82717a05d994dba9ed3569af'],
       ['desktop-build-mac', 'desktop-mac', 'build-required', '5aa32f9132b75f7631a863b3ebcf743f49890433'],
     ]) {
       expect(ci.jobs[id].if).toBeUndefined()
@@ -46,11 +46,11 @@ describe('documentation/mobile filtering with immutable Mac calls', () => {
       expect(ci.jobs[id].with[input]).toBe(`\${{ needs.changes.outputs.${key} }}`)
     }
     expect(ci.jobs['unit-mac'].if).toBeUndefined()
-    expect(ci.jobs['unit-mac'].uses).toBe('GUYI-AI/gugu/.github/workflows/ci-mac-unit.yml@8dd24ba41dec532b8cbd4c0e1ffd8f53600305f2')
+    expect(ci.jobs['unit-mac'].uses).toBe('GUYI-AI/gugu/.github/workflows/ci-mac-unit.yml@b09d5d9398ed0dad82717a05d994dba9ed3569af')
     expect(ci.jobs['unit-mac'].with).toEqual({
       'tests-required': '${{ needs.changes.outputs.unit-mac }}',
       'policy-required': '${{ needs.changes.outputs.policy-mac }}',
-      'unit-workflow-sha': '8dd24ba41dec532b8cbd4c0e1ffd8f53600305f2',
+      'unit-workflow-sha': 'b09d5d9398ed0dad82717a05d994dba9ed3569af',
     })
     expect(ci.jobs['desktop-build-mac'].with['native-required']).toBe('${{ needs.changes.outputs.native }}')
   })
@@ -83,7 +83,7 @@ describe('documentation/mobile filtering with immutable Mac calls', () => {
       expect.stringContaining('--project session-main-db --project session-migrations --project tooling'),
       expect.stringContaining('--project gugu --project session-main --project session-packages'),
     ])
-    expect(session.steps.slice(7).map((step: { if?: string }) => step.if))
+    expect(session.steps.slice(8).map((step: { if?: string }) => step.if))
       .toEqual(Array(6).fill("github.event_name == 'workflow_dispatch'"))
     const browserSkipped = Object.fromEntries(browserJobs.map(id => [id, 'skipped']))
     expect(gate('true', browserSkipped)).toBe(0)
@@ -232,6 +232,22 @@ describe('documentation/mobile filtering with immutable Mac calls', () => {
     expect(db.some(command => command.job === 'session-db/session' && command.args.includes('session-main-db'))).toBe(true)
     expect(db.some(command => command.job === 'web-smoke')).toBe(false)
   })
+  it('shares the mac1 cores among its runners before any Mac vitest step', () => {
+    const action = YAML.parse(readFileSync('.github/actions/share-mac1-ci-cores/action.yml', 'utf8'))
+    const share = action.runs.steps[0]
+    expect(share.if).toBe("runner.environment == 'self-hosted'")
+    // The share is the running jobs on the machine at start, counted from their worker processes, never a fixed number.
+    expect(share.run).toContain("pgrep -f 'Runner.Worker'")
+    expect(share.run).toContain('slots=$(( (2 * busy + 2) / 3 ))')
+    expect(share.run).toContain('GUGU_CI_SLOT_COUNT=$slots')
+    for (const [file, job] of [['ci-mac-unit.yml', 'unit'], ['ci-mac-session.yml', 'session']] as const) {
+      const steps: Array<{ uses?: string; run?: string }> = YAML.parse(readFileSync(`.github/workflows/${file}`, 'utf8')).jobs[job].steps
+      const shared = steps.findIndex(step => step.uses === './.github/actions/share-mac1-ci-cores')
+      const firstVitest = steps.findIndex(step => step.run?.includes('vitest'))
+      expect(shared, `${file} ${job}`).toBeGreaterThanOrEqual(0)
+      expect(shared, `${file} ${job}`).toBeLessThan(firstVitest)
+    }
+  })
   it('derives all Mac checks and requires spec discovery on both unit routes', () => {
     expect(profiles[0].checks.filter(name => name.startsWith('macOS unit tests / ')).sort())
       .toEqual(['macOS unit tests / Route', 'macOS unit tests / Source checks', 'macOS unit tests / Unit tests'])
@@ -240,7 +256,8 @@ describe('documentation/mobile filtering with immutable Mac calls', () => {
     const commands = collectAutomaticRunnerCommands({ ...inputs, unitRoute: 'unit-mac' })
     const local = commands.filter(command => command.job === 'unit-mac/unit')
     expect(local).toHaveLength(1)
-    expect(local[0].env.GUGU_CI_WORKER_BUDGET).toBe('16')
+    // The mac1 runners share the machine's cores (.github/actions/share-mac1-ci-cores), not a per-job budget.
+    expect(local[0].env.GUGU_CI_WORKER_BUDGET).toBeUndefined()
     expect(local[0].args.some(arg => arg.startsWith('--shard'))).toBe(false)
     expect(commands.some(command => command.job === 'unit')).toBe(false)
     expect(auditChangedSpecExecution({ ...inputs, root: process.cwd(),

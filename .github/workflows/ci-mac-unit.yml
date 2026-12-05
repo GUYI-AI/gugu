@@ -72,7 +72,6 @@ jobs:
     timeout-minutes: 25
     env:
       GUGU_VITEST_MODULE_CACHE: '1'
-      GUGU_CI_WORKER_BUDGET: '16'
     steps:
       - uses: actions/checkout@v4
         with:
@@ -87,6 +86,7 @@ jobs:
           chmod 700 "$profile" "$profile/home" "$profile/user-data"
           printf '%s\n' "GUGU_HOME=$profile/home" "GUGU_USER_DATA_DIR=$profile/user-data" >> "$GITHUB_ENV"
       - uses: ./.github/actions/setup-community
+      - uses: ./.github/actions/share-mac1-ci-cores
       # The tests read the job's own empty home, not the runner account's real Codex and agent configuration.
       # Set after setup-community, which keeps the runner's warm caches; the tests are the job's last step.
       # The temporary folder is a short real path: macOS's default /var/folders is a link to /private/var/folders,
