@@ -8,7 +8,7 @@
 // 会话本身走那台机器的整套会话页宿主(`openSessionHost`,一套工作台),与本机同一套界面。
 import type { SshLinkState } from '../../../shared/ssh-link';
 import type { DeviceSessionSummary } from '@gugu/core/shared/types/chat';
-import { deviceMachines } from '@gugu/core/shared/deviceMachines';
+import { deviceMachines, orderMachineList } from '@gugu/core/shared/deviceMachines';
 import type { ServerMachineNotice } from '@gugu/core/cloud/serverMachineHealth';
 import type { CloudComputerPresence, DeviceServerUpdate } from '@gugu/core/shared/types/deviceHost';
 import type { SessionHostPipeOpener } from './lib/ipc/session-host-client';
@@ -177,14 +177,15 @@ export function findRemoteHostsBridge(): RemoteHostsBridge | null {
   return (window as RemoteHostsWindow)[REMOTE_HOSTS_BRIDGE_KEY] ?? null;
 }
 
-/** Both creation menus choose one routing endpoint per physical computer. */
-export function pickableWorkDevices(devices: readonly RemoteHostDevice[], localId?: string | null): RemoteHostDevice[] {
-  return deviceMachines(devices.map(device => ({
+/** Both creation menus choose one routing endpoint per physical computer, listed by name (the one machine-list order). */
+export function pickableWorkDevices(devices: readonly RemoteHostDevice[], locale: string, localId?: string | null): RemoteHostDevice[] {
+  const picked = deviceMachines(devices.map(device => ({
     device, device_id: device.id, machine_id: device.machineId, is_online: device.isOnline,
     last_seen_at: device.lastSeenAt, is_current_device: device.isCurrentMachine || device.id === localId,
   })))
     .filter(machine => !machine.current && !machine.device.device.cloudComputerHost)
     .map(machine => machine.device.device);
+  return orderMachineList(picked, device => ({ local: false, label: device.label, id: device.id }), locale);
 }
 
 const NO_REMOTE_DEVICES: readonly RemoteHostDevice[] = [];

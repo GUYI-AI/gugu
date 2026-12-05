@@ -57,8 +57,8 @@ export function wakeFailureOf(wake: CloudWake | undefined): CloudComputerWakeFai
 }
 
 /** 人能选来开任务或挂文件夹的机器(RemoteHostsStore.pickableMachineIds):每台只列一个版本,不列本机和个人助理宿主。 */
-export function pickableMachineIdsOf(hosts: Iterable<Pick<RemoteHostState, 'device'>>): string[] {
-  return pickableWorkDevices(Array.from(hosts, ({ device }) => device)).map(device => device.id);
+export function pickableMachineIdsOf(hosts: Iterable<Pick<RemoteHostState, 'device'>>, locale: string): string[] {
+  return pickableWorkDevices(Array.from(hosts, ({ device }) => device), locale).map(device => device.id);
 }
 
 /** 有一台机器还没连上读过它的项目清单(RemoteHostsStore.awaitsMachineLists 的最后一问)。 */
