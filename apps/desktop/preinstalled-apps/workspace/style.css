@@ -251,6 +251,8 @@ img.details-picture { object-fit: contain; }
 .rules-hint, .rules-error { white-space: pre-wrap; overflow-wrap: anywhere; }
 .rules-text { height: min(320px, 50vh); min-height: 160px; resize: vertical; overflow: hidden; border: 1px solid var(--em-border); border-radius: var(--em-radius-control); background: var(--em-background); font-size: var(--em-font-caption); }
 .rules-text .cm-editor { height: 100%; }
+/* Rules are typed character by character: `!=` and `==` stay two characters, not the code face's ligatures. */
+.rules-text .cm-content { font-variant-ligatures: none; }
 .rules-text[data-read-only] .cm-content { color: var(--em-foreground-muted); }
 /* The statement that refused what was just tried: marked as a found line is, not as a mistake. */
 .cm-rule-refused { background: color-mix(in srgb, var(--em-accent-11) 16%, transparent); box-shadow: inset 2px 0 var(--em-accent-11); }
