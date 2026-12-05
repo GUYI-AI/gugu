@@ -61,10 +61,6 @@ export default {
       "online": "Online · Ready",
       "title": "Run on"
     },
-    "cleanupStage": {
-      "remove": "removing the Agent",
-      "stop": "stopping the runtime"
-    },
     "error": {
       "cancellationPending": "Agent creation is still being cancelled. These steps have not finished yet: {{steps}}. Stay on this page until it does.",
       "cancellationPhase": "Cancelling Agent creation ({{phase}})",
@@ -142,23 +138,6 @@ export default {
       "broadPickAnother": "Pick another"
     },
     "title": "Create agent",
-    "unfinished": {
-      "title": "Unfinished creation",
-      "continue": "Continue",
-      "delete": "Delete",
-      "deleteTitle": "Delete this creation?",
-      "deleteDescription": "Cancel the unfinished creation of “{{name}}”.",
-      "readFailed": "Could not read creation status. The record was kept"
-    },
-    "toast": {
-      "cancelFailed": "Could not cancel Agent creation. Try again.",
-      "cancelled": "Agent creation cancelled",
-      "cancelWarning": "Agent cancelled; {{steps}} did not finish",
-      "createFailed": "Could not create the Agent. Try again.",
-      "online": "Agent is coming online: {{name}}",
-      "startFailed": "Agent failed to start. You can retry the same Agent.",
-      "stillStarting": "Agent is still starting; no duplicate was created"
-    },
     "toolCategory": "AI tools",
     "toolDescription": {
       "claude-code": "AI coding assistant from Anthropic",
@@ -350,8 +329,5 @@ export default {
       "title_other": "Scheduled tasks ({{count}})",
       "unscheduled": "Not scheduled"
     }
-  },
-  "wizard": {
-    "starterRecoveryFailed": "Could not restore the opening agent. Try again."
   }
 } as const;
