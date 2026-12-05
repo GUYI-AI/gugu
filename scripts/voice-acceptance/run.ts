@@ -3,6 +3,7 @@
 // that would land in the composer draft. It spends real transcription credits, so it runs only by hand and never in CI.
 //
 //   GUGU_SUPABASE_URL=… GUGU_SUPABASE_ANON_KEY=… pnpm voice:acceptance --session <supabase session JSON> [--only <case>]
+//     [--private <dir>]   also run the clips in <dir> (its own cases.json and fixtures/), kept outside this repository
 //
 // Exit code 0 only when every case passes. See README.md for the clips and what each one expects.
 import { readFileSync } from 'node:fs'
@@ -13,10 +14,17 @@ import { createGatewayVoiceAccess } from '../../apps/desktop/src/lib/voice/voice
 import { RealtimeTranscription, type VoiceJournal } from '../../apps/desktop/src/lib/voice/realtime-transcription'
 import * as voiceLanguage from '../../apps/desktop/src/lib/voice/voice-language'
 
-interface Case { name: string; file: string; language: string; locale: string; empty?: boolean; include?: string[]; exclude?: string[] }
-const here = import.meta.dirname
-const { forbidden, cases } = JSON.parse(readFileSync(join(here, 'cases.json'), 'utf8')) as { forbidden: string[]; cases: Case[] }
-const { values: args } = parseArgs({ options: { session: { type: 'string' }, only: { type: 'string' } } })
+interface Case { name: string; file: string; language: string; locale: string; empty?: boolean; noHan?: boolean; include?: string[]; exclude?: string[]; dir: string }
+const here = __dirname
+const { values: args } = parseArgs({ options: { session: { type: 'string' }, only: { type: 'string' }, private: { type: 'string' } } })
+/** A clip directory holds `cases.json` and the WAV files it names; `--private` adds one kept outside this repository. */
+function load(dir: string) {
+  const set = JSON.parse(readFileSync(join(dir, 'cases.json'), 'utf8')) as { forbidden?: string[]; cases: Omit<Case, 'dir'>[] }
+  return { forbidden: set.forbidden ?? [], cases: set.cases.map(item => ({ ...item, dir: join(dir, 'fixtures') })) }
+}
+const sets = [load(here), ...(args.private ? [load(args.private)] : [])]
+const forbidden = sets.flatMap(set => set.forbidden)
+const cases = sets.flatMap(set => set.cases)
 if (!args.session) throw new Error('--session <file> is required: a Supabase session JSON (access_token, user) of a test account')
 publishRendererSession('SIGNED_IN', JSON.parse(readFileSync(args.session, 'utf8')))
 
@@ -45,8 +53,8 @@ globalThis.WebSocket = class extends NativeSocket {
 } as typeof WebSocket
 
 /** 24 kHz mono PCM16 WAV, the format the capture worklet hands the client. */
-function pcm(file: string) {
-  const wav = readFileSync(join(here, 'fixtures', file))
+function pcm(dir: string, file: string) {
+  const wav = readFileSync(join(dir, file))
   if (wav.toString('ascii', 0, 4) !== 'RIFF' || wav.readUInt16LE(22) !== 1 || wav.readUInt32LE(24) !== 24000
     || wav.readUInt16LE(34) !== 16) throw new Error(`${file}: expected 24 kHz mono PCM16 WAV`)
   let at = 12
@@ -71,7 +79,7 @@ async function transcribe(item: Case) {
   try {
     await client.start()
     // Real time, in the worklet's 100 ms chunks: the client cuts turns by the quiet it measures between them.
-    const audio = pcm(item.file)
+    const audio = pcm(item.dir, item.file)
     for (let at = 0; at < audio.length && !failures.length; at += CHUNK) {
       client.audio(audio.subarray(at, at + CHUNK))
       await new Promise(resolve => setTimeout(resolve, 100))
@@ -85,22 +93,26 @@ function judge(item: Case, draft: string, prompts: string[]) {
   const problems: string[] = []
   for (const text of [...forbidden, ...prompts]) if (draft.includes(text)) problems.push(`contains 「${text}」`)
   if (item.empty && draft.trim()) problems.push('expected no text')
+  if (item.noHan && /\p{Script=Han}/u.test(draft)) problems.push('contains Chinese characters')
   for (const text of item.include ?? []) if (!draft.toLowerCase().includes(text.toLowerCase())) problems.push(`missing 「${text}」`)
   for (const text of item.exclude ?? []) if (draft.includes(text)) problems.push(`contains 「${text}」`)
   return problems
 }
 
-let failed = 0
-for (const item of cases.filter(item => !args.only || item.name === args.only)) {
-  const { draft, failures, sent } = await transcribe(item)
-  // Any prompt the client sent is forbidden in the result as well: the service can echo it back on non-speech.
-  const prompts = sent.map(field => field.prompt).filter((text): text is string => typeof text === 'string')
-  const problems = [...failures.map(failure => `client failure ${failure}`), ...judge(item, draft, prompts)]
-  if (problems.length) failed++
-  console.log(`${problems.length ? 'FAIL' : 'PASS'} ${item.name} (${item.language}, ${item.locale} UI)`)
-  console.log(`  sent: ${JSON.stringify(sent)}`)
-  console.log(`  text: ${JSON.stringify(draft)}`)
-  for (const problem of problems) console.log(`  - ${problem}`)
+async function main() {
+  let failed = 0
+  for (const item of cases.filter(item => !args.only || item.name === args.only)) {
+    const { draft, failures, sent } = await transcribe(item)
+    // Any prompt the client sent is forbidden in the result as well: the service can echo it back on non-speech.
+    const prompts = sent.map(field => field.prompt).filter((text): text is string => typeof text === 'string')
+    const problems = [...failures.map(failure => `client failure ${failure}`), ...judge(item, draft, prompts)]
+    if (problems.length) failed++
+    console.log(`${problems.length ? 'FAIL' : 'PASS'} ${item.name} (${item.language}, ${item.locale} UI)`)
+    console.log(`  sent: ${JSON.stringify(sent)}`)
+    console.log(`  text: ${JSON.stringify(draft)}`)
+    for (const problem of problems) console.log(`  - ${problem}`)
+  }
+  console.log(failed ? `${failed} case(s) failed` : 'all cases passed')
+  process.exit(failed ? 1 : 0)
 }
-console.log(failed ? `${failed} case(s) failed` : 'all cases passed')
-process.exit(failed ? 1 : 0)
+main().catch(error => { console.error(error); process.exit(2) })

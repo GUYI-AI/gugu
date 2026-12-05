@@ -5,7 +5,7 @@ would land in the composer draft. It calls the real transcription service and sp
 before a release, never in CI.
 
 ```sh
-GUGU_SUPABASE_URL=… GUGU_SUPABASE_ANON_KEY=… pnpm voice:acceptance --session session.json [--only cough]
+GUGU_SUPABASE_URL=… GUGU_SUPABASE_ANON_KEY=… pnpm voice:acceptance --session session.json [--only cough] [--private <dir>]
 ```
 
 `session.json` is a Supabase session (`access_token`, `user`) of a test account on the environment the URL points at.
@@ -13,7 +13,7 @@ Use a test project, not production.
 
 ## What runs
 
-For each case, `run.mts` does what a recording in the app does:
+For each case, `run.ts` does what a recording in the app does:
 
 - `createGatewayVoiceAccess` issues the ticket and opens the WebSocket.
 - `RealtimeTranscription` sends `session.update`, cuts turns at pauses and commits them.
@@ -24,7 +24,12 @@ Audio is fed in 100 ms chunks at real-time pace, as the capture worklet does. Th
 
 Output per case: `PASS`/`FAIL`, the `transcription` field that was sent, and the text produced.
 
+`--private <dir>` adds clips that may not be published, such as real recordings, kept in a private location. The
+directory has the same shape as this one: a `cases.json` and a `fixtures/` folder.
+
 ## Cases (`cases.json`)
+
+A case can also set `empty` (no text at all), `noHan` (no Chinese characters), `include` and `exclude`.
 
 Every case fails if the text contains a `forbidden` string, or any `prompt` the client sent in `session.update`. The
 service can return the prompt itself for audio without speech.

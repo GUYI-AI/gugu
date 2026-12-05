@@ -83,7 +83,7 @@
     "test:unit": "pnpm preflight:node && vitest run --project gugu --project tooling --project session-packages --project session-main --project session-chat-ui",
     "test:unit:mutation:worker-attribution": "tsx scripts/test-infra/vitest-worker-attribution-mutation.ts",
     "typecheck": "pnpm preflight:node && tsgo --noEmit",
-    "voice:acceptance": "tsx scripts/voice-acceptance/run.mts",
+    "voice:acceptance": "tsx scripts/voice-acceptance/run.ts",
     "build:mise": "node scripts/build/build-mise-bundle.mjs",
     "build:frpc": "node scripts/build/build-frpc-bundle.mjs",
     "build:cc-switch": "node scripts/build/build-cc-switch-bundle.mjs",
