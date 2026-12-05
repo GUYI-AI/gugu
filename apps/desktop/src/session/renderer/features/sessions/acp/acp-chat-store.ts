@@ -73,8 +73,7 @@ import { translateSessionMessage } from '@renderer/localization/locale-store';
 import type { SessionMessageKey } from '@renderer/localization/messages';
 import { failureReason, failureText } from '../gugu-reason';
 import type { ModelSettingRejection } from '../session-config/model-setting-rejection';
-import { onMachineEvent, rpc } from '@renderer/lib/ipc';
-import { sessionFoldHeapFreedChannel } from '@shared/core/sessions/sessionEvents';
+import { rpc } from '@renderer/lib/ipc';
 import { log } from '@renderer/utils/logger';
 import { sessionHasPriorContext } from '@renderer/lib/core/sessions/prior-context';
 import { sessionRegistry } from '../stores/session-registry';
@@ -292,8 +291,6 @@ export class AcpChatStore {
    */
   private _linkOpenings = 0;
   private _unwatchMachineLink: (() => void) | null = null;
-  /** Set while the history waits for heap (`memory_short`): the next `sessionFoldHeapFreedChannel` opens it again. */
-  private _unwatchFoldHeap: (() => void) | null = null;
   /** 在宽限里等线回来的那几次开场(`_awaitMachineLink`):线变通、会话页关掉时各叫一遍。 */
   private readonly _linkWaiters = new Set<() => void>();
   private _visualEvidenceOverride = false;
@@ -1512,8 +1509,6 @@ export class AcpChatStore {
     this._awaitingRegistration = null;
     this._attachmentAbort?.abort();
     this._history?.close();
-    this._unwatchFoldHeap?.();
-    this._unwatchFoldHeap = null;
     unregisterSessionCommands(this.runtimeSessionId);
     if (this._draftTimer !== null) {
       window.clearTimeout(this._draftTimer);
@@ -1622,16 +1617,6 @@ export class AcpChatStore {
     });
   }
 
-  /** Opens the history again once, when the host reports room in its heap; no polling and no button. */
-  private _awaitFoldHeap(): void {
-    if (this._unwatchFoldHeap) return;
-    this._unwatchFoldHeap = onMachineEvent(machineRegistry.machineOf(this.runtimeSessionId), sessionFoldHeapFreedChannel, () => {
-      this._unwatchFoldHeap?.();
-      this._unwatchFoldHeap = null;
-      if (!this._disposed && this.loadError?.kind === 'memory_short') this._retry('open');
-    });
-  }
-
   /** 开场 / 打开途中的失败归哪一种(acp-load-error)。 */
   private _loadErrorOf(error: unknown, openingAtStart: number): AcpLoadError {
     const loadError = toLoadError(error, machineRegistry.machineOf(this.runtimeSessionId));
@@ -1721,7 +1706,6 @@ export class AcpChatStore {
       }
     }
     log.warn('ACP chat could not open its history or watch the running session', { sessionId: this.sessionId, error });
-    if (loadError.kind === 'memory_short') this._awaitFoldHeap();
     runInAction(() => {
       this.historyLoading = false;
       this.loadError = loadError;

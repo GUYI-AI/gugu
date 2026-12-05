@@ -76,13 +76,19 @@ export function CreateTarget({ machines, machine, onMachine, machineLabel: label
   const skillCount = skillCatalog.state === 'value' ? skillCatalog.value.skills.length : null
   const thinking = existingModel ?? (configuration ? creationThinking(configuration.models, configuration.selection) : null)
   const autoReview = configuration?.models?.autoReview
-  const title = t(view === 'device' || !view ? 'modelDevice' : view === 'harness' ? 'agent' : view)
+  // A new Agent's control names the machine it will run on, its menu asks where (the desktop New agent page's words);
+  // an existing session's control keeps 「工作」 over its fixed set.
+  const machineName = machine ? label(machine.device) : tf('noMachine')
+  const workLabel = existingSession ? t('modelDevice') : machineName
+  const title = view === 'device' || !view
+    ? existingSession ? t('modelDevice') : translateSessionMessage('groupAgent.chooseDevice')
+    : t(view === 'harness' ? 'agent' : view)
   const select = (next: CreateSelection, modelPicked?: boolean) => { configuration?.onChange(next, modelPicked); setView('device') }
   const workOpen = view !== null && view !== 'skills'
   const panelAnchor = view === 'skills' ? skillsButton : modelButton
   return <>
     <div className="gg-phone-create-controls" data-testid="agent-watch-create-target"><PhoneComposerControlRow conversationKey={conversationKey ?? scopeChatId ?? undefined}>
-      {menu.includes('work') && <PhoneComposerControl label={t('modelDevice')} icon={<DeviceIcon device={machine?.device} />} active={workOpen} disabled={busy}
+      {menu.includes('work') && <PhoneComposerControl label={workLabel} icon={<DeviceIcon device={machine?.device} />} active={workOpen} disabled={busy}
         menuExpanded={workOpen}
         testId="agent-watch-create-model-device" buttonRef={modelButton} onClick={() => setView('device')} />}
       {menu.includes('folder') && groupFolder && <PhoneComposerControl label={t('folder')} icon={<Folder />} disabled={busy}
@@ -98,8 +104,7 @@ export function CreateTarget({ machines, machine, onMachine, machineLabel: label
       anchor={panelAnchor} testId="agent-watch-create-controls-sheet"
       footer={view === 'skills' && skillCount !== null && skillCount > 0 ? <CreateSkillSearch search={search} onSearch={setSearch} /> : undefined}>
       {view === 'device' && <>
-        {existingSession ? <Summary dimension="machine" title={t('device')} value={machine ? label(machine.device) : tf('noMachine')} readOnly onClick={() => {}} /> : <>
-        <div className="gg-phone-composer-section-label">{t('device')}</div>
+        {existingSession ? <Summary dimension="machine" title={t('device')} value={machineName} readOnly onClick={() => {}} /> : <>
         {machines.map((row) => <Choice key={row.device.device_id} id={row.device.device_id} dimension="machine" name={label(row.device)}
           icon={<DeviceIcon device={row.device} />} description={row.path}
           selected={machine?.device.device_id === row.device.device_id} disabled={!row.available || busy} onClick={() => onMachine(row.device.device_id)} />)}

@@ -29,7 +29,7 @@ interface LinkNavigationState {
   /** `beside`: a Ctrl/Cmd-click, beside what the screen view shows. */
   openChat: (chatId: string, beside?: boolean) => string | void
   openSender?: (sender: ContactUser, sourceChatId?: string, beside?: boolean) => Promise<void> | void
-  openFile: (chatId: string, target: Extract<GuguLinkTarget, { kind: 'file' }>, source: Pick<LinkNavigation, 'message' | 'restore'>, opener: AppOpenWithDetail) => void | Promise<void>
+  openFile: (chatId: string, target: Extract<GuguLinkTarget, { kind: 'file' }>, source: Pick<LinkNavigation, 'message' | 'restore' | 'from'>, opener: AppOpenWithDetail) => void | Promise<void>
   openApp: (chatId: string, appId: string, tab: string) => void
   openAppDetail?: (target: ExtensionAppDetailLink) => void | Promise<void>
   openOwnApp: (appId: string, tab: string) => void
@@ -157,8 +157,10 @@ async function openFileTarget(
 }
 
 function linkFileContext(request: LinkNavigation) {
-  // Where it was asked: the page that asked (its chat), or the chat of the message it was clicked in.
-  const { from, intent } = request
+  // Where it was asked: the page that asked (its chat), or the chat of the message it was clicked in. A session page is
+  // no chat: nothing waits in a chat for it, the file's own chat is the one it shows (MainLayout hosts it on the page).
+  const { intent } = request
+  const from = request.from && !('kind' in request.from) ? request.from : undefined
   const here = from?.chatId ?? request.message?.chat_id
   return { here, from, intent }
 }

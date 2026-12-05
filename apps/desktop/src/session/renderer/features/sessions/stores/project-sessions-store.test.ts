@@ -561,7 +561,7 @@ describe('ProjectSessionsStore session lifecycle', () => {
     expect(held?.state).toBe('unprovisioned');
     expect(held?.phase).toBe('provision');
     expect(held?.viewModel).not.toBeNull();
-    finish({ stage: 'provision', result: { success: true, data: { path: '/tmp/workspace-1', workspaceId: 'workspace-1' } } });
+    finish({ stage: 'provision', result: { success: true, data: { path: '/projects/workspace-1', workspaceId: 'workspace-1' } } });
     await creating;
     expect(held?.state).toBe('provisioned');
     manager.dispose();

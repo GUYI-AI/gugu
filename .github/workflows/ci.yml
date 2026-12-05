@@ -48,8 +48,6 @@ jobs:
       native: ${{ steps.classify.outputs.native }}
       unit-hosted: ${{ steps.classify.outputs.unit-hosted }}
       unit-mac: ${{ steps.classify.outputs.unit-mac }}
-      policy-hosted: ${{ steps.classify.outputs.policy-hosted }}
-      policy-mac: ${{ steps.classify.outputs.policy-mac }}
       db: ${{ steps.classify.outputs.db }}
       contract: ${{ steps.classify.outputs.contract }}
     steps:
@@ -175,9 +173,7 @@ jobs:
               contract=true
             fi
           fi
-          # Route source checks and any due unit tests; the pinned Mac callee verifies admission.
-          policy_hosted=true
-          policy_mac=false
+          # Route any due unit tests; the pinned Mac callee verifies admission. Source checks always run hosted.
           unit_hosted=$tests
           unit_mac=false
           runner=GitHub-hosted
@@ -220,7 +216,7 @@ jobs:
               else
                 runner=mac1
                 reason='mac1 has capacity'
-                policy_hosted=false; policy_mac=true; unit_hosted=false; unit_mac=$tests
+                unit_hosted=false; unit_mac=$tests
               fi
             else
               reason='Could not read mac1 pool load from the GitHub API'
@@ -241,16 +237,13 @@ jobs:
             echo "native=$native"
             echo "unit-hosted=$unit_hosted"
             echo "unit-mac=$unit_mac"
-            echo "policy-hosted=$policy_hosted"
-            echo "policy-mac=$policy_mac"
             echo "db=$db"
             echo "contract=$contract"
           } >> "$GITHUB_OUTPUT"
-          echo "::notice title=ci-job-outputs::build=$build desktop-mac=$desktop_mac desktop-linux=$desktop_linux android=$android tests=$tests full=$full browser=$browser native=$native unit-hosted=$unit_hosted unit-mac=$unit_mac policy-hosted=$policy_hosted policy-mac=$policy_mac db=$db contract=$contract"
+          echo "::notice title=ci-job-outputs::build=$build desktop-mac=$desktop_mac desktop-linux=$desktop_linux android=$android tests=$tests full=$full browser=$browser native=$native unit-hosted=$unit_hosted unit-mac=$unit_mac db=$db contract=$contract"
   policy:
     name: Source checks
     needs: changes
-    if: needs.changes.outputs.policy-hosted == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -304,7 +297,7 @@ jobs:
         run: |
           # Read exact callee objects without moving the original PR base.
           git fetch --no-tags --no-write-fetch-head --depth=1 origin 5aa32f9132b75f7631a863b3ebcf743f49890433
-          git fetch --no-tags --no-write-fetch-head --depth=1 origin 8dd24ba41dec532b8cbd4c0e1ffd8f53600305f2
+          git fetch --no-tags --no-write-fetch-head --depth=1 origin 7b23963e61fc58ce7b7ce19b6308a1fc632e962b
           args=()
           if [ "${{ github.event_name }}" = "pull_request" ]; then
             # The frozen source check already fetched the merge commit's first parent.
@@ -342,11 +335,9 @@ jobs:
   unit-mac:
     name: macOS unit tests
     needs: changes
-    uses: GUYI-AI/gugu/.github/workflows/ci-mac-unit.yml@8dd24ba41dec532b8cbd4c0e1ffd8f53600305f2
+    uses: GUYI-AI/gugu/.github/workflows/ci-mac-unit.yml@7b23963e61fc58ce7b7ce19b6308a1fc632e962b
     with:
       tests-required: ${{ needs.changes.outputs.unit-mac }}
-      policy-required: ${{ needs.changes.outputs.policy-mac }}
-      unit-workflow-sha: 8dd24ba41dec532b8cbd4c0e1ffd8f53600305f2
   renderer-build:
     name: Renderer build (web target)
     needs: changes
@@ -454,7 +445,7 @@ jobs:
   session-db:
     name: Session database, chat UI browser and tooling
     needs: changes
-    uses: GUYI-AI/gugu/.github/workflows/ci-mac-session.yml@f74aa0fde6aa81373cfe06c2ba3715551c7e589e
+    uses: GUYI-AI/gugu/.github/workflows/ci-mac-session.yml@7b23963e61fc58ce7b7ce19b6308a1fc632e962b
     with:
       tests-required: ${{ needs.changes.outputs.db }}
   projection-media:
@@ -653,25 +644,13 @@ jobs:
           not_due() {
             case "$1" in success|skipped) ;; *) exit 1 ;; esac
           }
-          case "${{ needs.changes.outputs.policy-hosted }}:${{ needs.changes.outputs.policy-mac }}" in
-            true:false)
-              test "${{ needs.policy.result }}" = success
-              not_due "${{ needs.unit-mac.result }}"
-              ;;
-            false:true)
-              not_due "${{ needs.policy.result }}"
-              test "${{ needs.unit-mac.result }}" = success
-              ;;
-            *) exit 1 ;;
-          esac
+          test "${{ needs.policy.result }}" = success
           case "${{ needs.changes.outputs.tests }}:${{ needs.changes.outputs.unit-hosted }}:${{ needs.changes.outputs.unit-mac }}" in
             true:true:false)
-              test "${{ needs.changes.outputs.policy-hosted }}" = true
               test "${{ needs.unit.result }}" = success
               not_due "${{ needs.unit-mac.result }}"
               ;;
             true:false:true)
-              test "${{ needs.changes.outputs.policy-mac }}" = true
               not_due "${{ needs.unit.result }}"
               test "${{ needs.unit-mac.result }}" = success
               ;;

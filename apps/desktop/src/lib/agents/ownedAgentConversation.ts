@@ -29,6 +29,10 @@ export function openOwnedAgentResource(chatId: string): Promise<boolean> {
 /** False: not an agent of this person's. */
 export function openOwnedAgentFile(agentId: string, sourceChatId: string | undefined, file: SenderFile): boolean { return entry()?.open(undefined, agentId, undefined, sourceChatId, undefined, undefined, file) ?? false }
 export function isOwnedAgentPeer(peerId: string | null | undefined): boolean { return Boolean(peerId && entry()?.owns(peerId)) }
+/** The one rule: a DM whose peer is an agent of mine is that agent's conversation (its task), not an IM chat; null = IM. Not stored: ownership can arrive after the chat row. */
+export function agentConversationOf(kind: string | null | undefined, peer: string | null | undefined): string | null { return kind === 'dm' && peer && isOwnedAgentPeer(peer) ? peer : null }
+/** The same rule from an agent already known to be mine (a pin, my session's agent), so ownership is not asked again. */
+export function isConversationOf(kind: string | null | undefined, peer: string | null | undefined, agentId: string): boolean { return kind === 'dm' && peer === agentId }
 export function useOwnedAgentEntries(): boolean {
   return Boolean(useSyncExternalStore(listener => { window.addEventListener(CHANGED, listener); return () => window.removeEventListener(CHANGED, listener) }, entry, () => undefined))
 }

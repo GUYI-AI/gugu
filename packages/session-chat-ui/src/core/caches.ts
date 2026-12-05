@@ -238,6 +238,8 @@ const HIGHLIGHT_CACHE_MAX = 200;
 const DIFF_CACHE_MAX = 100;
 const MERMAID_CACHE_MAX = 100;
 const HTML_RENDER_HEIGHTS_MAX = 200;
+// Messages whose parsed blocks are kept: far more than a screen shows, far fewer than a long chat holds.
+const BLOCK_CACHE_MAX = 500;
 
 // ── createSharedCaches ────────────────────────────────────────────────────────
 //
@@ -356,7 +358,7 @@ export function createParseCaches(
   commandProvider?: CommandProvider,
   uri?: string
 ): ParseCaches {
-  // Block parse cache — keyed by messageId.
+  // Block parse cache — keyed by messageId, the most recently read last; the oldest go past BLOCK_CACHE_MAX.
   const blockCache = new Map<string, { text: string; blocks: Block[] }>();
 
   // Streaming parse records — keyed by messageId. Cleared when the non-streaming
@@ -370,9 +372,13 @@ export function createParseCaches(
       // Clear any streaming record — this path is taken after turn freeze.
       streamCache.delete(id);
       const hit = blockCache.get(id);
-      if (hit && hit.text === markdown) return hit.blocks;
+      blockCache.delete(id);
+      if (hit && hit.text === markdown) {
+        blockCache.set(id, hit);
+        return hit.blocks;
+      }
       const blocks = parseMarkdownToBlocks(id, markdown, mentionProvider, commandProvider, 0, uri);
-      blockCache.set(id, { text: markdown, blocks });
+      lruSet(blockCache, id, { text: markdown, blocks }, BLOCK_CACHE_MAX);
       return blocks;
     },
 

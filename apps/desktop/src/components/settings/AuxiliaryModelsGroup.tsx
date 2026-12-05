@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { platform } from '@/platform';
 import { errorText } from '@renderer/features/settings/subscriptions/subscription-queries';
-import { useReplica } from '@/lib/replica';
+import { useReplica, type Reading } from '@/lib/replica';
 import { RefreshFailed } from '@/components/ui/RefreshFailed';
 import { Unknown } from '@/components/ui/Unknown';
 import { customModels } from '@renderer/features/sessions/session-config/custom-models';
@@ -15,9 +15,62 @@ import { SettingValue } from '@renderer/features/settings/components/SettingCont
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@renderer/lib/ui/select';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 import { SettingsGroup, SettingsNote, SettingsRow } from './SettingsPrimitives';
+import { SettingsChoice } from './SettingsChoice';
+import { useMobileShell } from '@/hooks/useMobileShell';
+import { SettingsInfoTitle } from './SettingsInfoTitle';
+import { useDevicePreferences, writeDevicePreferences } from '@/lib/devicePreferences';
+import { chooseVoiceModel, voiceModels, type VoiceModelList } from '@/lib/voice/voice-models';
 
+/** Naming and review run on a desktop host; voice input runs wherever the composer records, phones included. */
 export function AuxiliaryModelsGroup() {
-  return platform.capabilities.modelSettings ? <AvailableAuxiliaryModelsGroup /> : null;
+  return platform.capabilities.modelSettings ? <AvailableAuxiliaryModelsGroup /> : <VoiceOnlyAuxiliaryModelsGroup />;
+}
+
+/** The service read and offers no voice model: the voice row, and a group holding only that row, are not shown. */
+const noVoiceModels = (list: Reading<VoiceModelList>) => list.state === 'value' && list.value.models.length === 0;
+
+/** Without a desktop host only the voice row applies; the group note is about naming and review, so it is left out. */
+function VoiceOnlyAuxiliaryModelsGroup() {
+  const { translate } = useSessionMessages();
+  if (noVoiceModels(useReplica(voiceModels, []))) return null;
+  return <SettingsGroup className="gg-auxiliary-models" data-testid="settings-auxiliary-models" title={translate('customModels.auxiliaryTitle')}>
+    <VoiceInputModelRow />
+  </SettingsGroup>;
+}
+
+/**
+ * The speech-to-text model: the service's list as given (names, taglines, order; the recommended one first), the pick kept
+ * on this device like the voice input language. Never picked, or picked and since withdrawn: the recommended one, silently.
+ * No voice offered here: no row.
+ */
+function VoiceInputModelRow() {
+  const { translate } = useSessionMessages();
+  const mobile = useMobileShell();
+  const list = useReplica(voiceModels, []);
+  const picked = useDevicePreferences().voiceInputModel;
+  if (noVoiceModels(list)) return null;
+  const label = translate('customModels.voiceInput');
+  return <SettingsRow data-testid="settings-voice-input-model"
+    title={<SettingsInfoTitle label={label} hint={translate('customModels.voiceInputHint')} />}
+    control={<SettingValue reading={list} placeholder="h-8 w-[200px]">
+      {(value) => {
+        const { models } = value;
+        const current = chooseVoiceModel(value, picked);
+        const pick = (id: string) => writeDevicePreferences({ voiceInputModel: id });
+        if (mobile) return <SettingsChoice id="settings-voice-input-model-choice" label={label} mobile value={current} onChange={pick}
+          options={models.map(model => ({ value: model.id, label: model.name, detail: model.tagline }))} />;
+        return <Select value={current} onValueChange={next => { if (typeof next === 'string') pick(next); }}>
+          <SelectTrigger className="gg-auxiliary-model-select" data-testid="voice-input-model"><SelectValue>
+            {models.find(model => model.id === current)?.name}
+          </SelectValue></SelectTrigger>
+          <SelectContent align="end">
+            {models.map(model => <SelectItem key={model.id} value={model.id}>
+              <span className="flex flex-col"><span>{model.name}</span>{model.tagline && <span className="text-xs text-muted-foreground">{model.tagline}</span>}</span>
+            </SelectItem>)}
+          </SelectContent>
+        </Select>;
+      }}
+    </SettingValue>} />;
 }
 
 const PLATFORM_PREFIX = 'platform:';
@@ -61,7 +114,7 @@ function AvailableAuxiliaryModelsGroup() {
   return <SettingsGroup className="gg-auxiliary-models" data-testid="settings-auxiliary-models"
     title={translate('customModels.auxiliaryTitle')} note={translate('customModels.auxiliaryDescription')}>
     <SessionTitleModelRow auxiliary />
-    <SettingsRow data-settings-anchor="review-model" title={translate('customModels.reviewerModel')} description={translate('customModels.reviewerHint')}
+    <SettingsRow data-settings-anchor="review-model" title={<SettingsInfoTitle label={translate('customModels.reviewerModel')} hint={translate('customModels.reviewerHint')} />}
       control={<SettingValue reading={reviewer.settings} placeholder="h-8 w-[200px]">
       {() => {
         if (options === null) return <Unknown className="h-8 w-[200px]" />;
@@ -88,6 +141,7 @@ function AvailableAuxiliaryModelsGroup() {
         </Select>;
       }}
     </SettingValue>} />
+    <VoiceInputModelRow />
     {failure && <SettingsNote tone="danger" role="alert">{failure}</SettingsNote>}
     {models.state !== 'unknown' && <RefreshFailed reading={models} />}
     {catalog.state !== 'unknown' && <RefreshFailed reading={catalog} />}

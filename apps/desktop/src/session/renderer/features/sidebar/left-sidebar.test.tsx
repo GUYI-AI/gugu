@@ -49,7 +49,6 @@ vi.mock('./session-keyboard-nav', () => ({ sessionKeyboardNav: { syncCursorFromP
 vi.mock('./use-sidebar-drop', () => ({ useSidebarDrop: () => ({ isDragOver: false }) }));
 vi.mock('./sidebar-one-list', () => ({ SidebarOneList: () => null }));
 vi.mock('./sidebar-one-list-empty', () => ({ SidebarOneListEmpty: () => null }));
-vi.mock('./unfinished-agent-creates', () => ({ UnfinishedAgentCreates: () => null }));
 vi.mock('./rail-row-hint', () => ({ RailRowHint: () => null }));
 vi.mock('./sidebar-one-list-chrome', () => ({
   SidebarOneListTop: ({ onCreateAgent }: { onCreateAgent: () => void }) => <button type="button" onClick={onCreateAgent}>Create agent</button>,

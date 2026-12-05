@@ -636,7 +636,6 @@ export default {
       "offline": "Offline",
       "offlineHint": "{{device}} is offline. Its folders are still here.",
       "local": "Local",
-      "thisComputer": "This computer",
       "addOn": "Add a folder on one of these devices",
       "addDevice": "Add a new device…",
       "pickMessage": "Choose a folder to add to this group"

@@ -45,7 +45,12 @@ export interface AppHostActionOrigin {
  * shows in the chat's panel as a file tab, ❌ the pop-out image viewer (owner 2026-12-05). Attachments and App pages
  * never set it: they keep the viewer.
  */
-export type LinkClickSource = { message?: MessageItem; via?: 'message-body' };
+export type LinkClickSource = { message?: MessageItem; via?: 'message-body'; from?: SessionClickPlace };
+/**
+ * A click on an agent's session page: what it opens shows beside that page, ❌ in place of it (owner 2026-12-05). The
+ * page itself is the place — whether a private chat with the agent exists has no say in it.
+ */
+export type SessionClickPlace = { kind: 'session'; projectId: string; sessionId: string };
 
 export type AppHostAction =
   | { kind: 'taskMessage'; text: string }

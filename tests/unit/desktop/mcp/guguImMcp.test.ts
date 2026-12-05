@@ -2071,7 +2071,8 @@ describe('gugu 原子工具 MCP server（#1060 SDK 迁移 → #4191 原子化）
     await client.close()
   })
   // Owner 11-16 (msg:db712725): a reply in a group addresses the replied message's author, as in a DM; `to_user_ids: []`
-  // addresses no one; a reply to the agent's own message never addresses the agent itself.
+  // addresses no one and is stored as {}, apart from "not given" (NULL); a reply to the agent's own message never
+  // addresses the agent itself.
   const groupReply = async (sourceSender: string, extra: Record<string, unknown> = {}) => {
     const h = harness(['agent-1', 'owner-1'])
     replyHistory(h, [{ id: 'source-message', sender_user_id: sourceSender, is_whisper: false }])
@@ -2098,7 +2099,13 @@ describe('gugu 原子工具 MCP server（#1060 SDK 迁移 → #4191 原子化）
     const { result, inserts } = await groupReply('owner-1', { to_user_ids: [] })
     expect(result.isError).not.toBe(true)
     expect(inserts).toHaveLength(1)
-    expect(inserts[0]?.[1]).toMatchObject({ reply_to_message_id: 'source-message', to_user_ids: null })
+    expect(inserts[0]?.[1]).toMatchObject({ reply_to_message_id: 'source-message', to_user_ids: [] })
+  })
+  test('group reply to the agent\'s own message stores to_user_ids: [] as an empty list, and leaves it out as NULL', async () => {
+    const empty = await groupReply('agent-1', { to_user_ids: [] })
+    expect(empty.inserts[0]?.[1]).toMatchObject({ reply_to_message_id: 'source-message', to_user_ids: [] })
+    const unset = await groupReply('agent-1')
+    expect(unset.inserts[0]?.[1]).toMatchObject({ reply_to_message_id: 'source-message', to_user_ids: null })
   })
   test('group reply to the agent\'s own message never addresses the agent itself', async () => {
     const { result, inserts } = await groupReply('agent-1')

@@ -248,15 +248,6 @@ export async function listAutomations(projectId?: string): Promise<Automation[]>
   return mapAutomationRows(await query);
 }
 
-/** Only a missing local identity is orphaned; archived tasks still have their row. */
-export async function listOrphanedAgentScheduleIds(sessionId?: string): Promise<string[]> {
-  const rows = await db.select({ id: automations.id }).from(automations)
-    .leftJoin(sessions, eq(sessions.id, automations.agentSessionId))
-    .where(and(isNull(automations.deletedAt), isNotNull(automations.agentSessionId), isNull(sessions.id),
-      sessionId === undefined ? undefined : eq(automations.agentSessionId, sessionId)));
-  return rows.map(({ id }) => id);
-}
-
 /** #7221 这条会话给自己排的(没删的),建得早的在前。 */
 export async function listAgentSchedules(agentSessionId: string): Promise<Automation[]> {
   const rows = await db

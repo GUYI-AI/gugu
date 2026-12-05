@@ -42,7 +42,7 @@ afterEach(() => { root?.unmount(); host?.remove(); capture.audio = null; capture
 function mountDraftHost(socket: FakeSocket, dispose: () => void, sent: (draft: string) => void) {
   function Host() {
     const [draft, setDraft] = useState('')
-    return <VoiceChatComposer createVoiceAccess={() => ({ connect: async () => ({ socket, release: vi.fn() }), dispose })}
+    return <VoiceChatComposer createVoiceAccess={() => ({ connect: async () => ({ socket, model: 'gpt-live-transcribe', release: vi.fn() }), dispose })}
       canSubmit={!!draft.trim()} onInputChange={setDraft} onSubmit={() => sent(draft)} />
   }
   host = document.body.appendChild(document.createElement('div')); host.style.width = '768px'
@@ -80,7 +80,7 @@ it('ignores cancelled microphone frames and failures after a new recording start
   host = document.body.appendChild(document.createElement('div')); host.style.width = '768px'
   root = createRoot(host)
   root.render(<SessionLocalizationProvider><VoiceChatComposer
-    createVoiceAccess={() => ({ connect: async () => ({ socket: new FakeSocket(), release: vi.fn() }), dispose })}
+    createVoiceAccess={() => ({ connect: async () => ({ socket: new FakeSocket(), model: 'gpt-live-transcribe', release: vi.fn() }), dispose })}
     onSubmit={vi.fn()} /></SessionLocalizationProvider>)
   const start = () => host!.querySelector<HTMLButtonElement>('[data-voice-microphone]')
   const row = () => host!.querySelector('[data-slot="composer-voice-row"]')

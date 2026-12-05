@@ -326,17 +326,14 @@ describe('WorkspaceViewModel default conversation tab', () => {
   // A session this page created is drawn from the send (@@@creation-before-the-host): its conversation is there at once,
   // ❌ an empty tab picker until the host has prepared it. Its conversation opens nothing on the host until then.
   it('opens the conversation of a session this page created at its birth, before provision', async () => {
-    const sessions = sessionRegistry.acquire('conversation-1', 'project-1', []);
-    vi.spyOn(sessions, 'hydrateSession').mockResolvedValue();
-    vi.spyOn(sessions, 'dehydrateSession').mockResolvedValue();
-    const viewModel = new WorkspaceViewModel({
-      data: makeSession({ workspaceId: 'workspace-1' }), state: 'unregistered', phase: 'creating', bornHere: true,
-    } as unknown as SessionPageStore);
-
+    // As createSession does it: the page store (and so its view model) first, then its conversations, in one action.
+    let viewModel!: WorkspaceViewModel;
     runInAction(() => {
-      addSession(sessions, { id: 'conversation-1' });
+      viewModel = new WorkspaceViewModel({
+        data: makeSession({ workspaceId: 'workspace-1' }), state: 'unregistered', phase: 'creating', bornHere: true,
+      } as unknown as SessionPageStore);
+      sessionRegistry.acquire('conversation-1', 'project-1', [makeSession()]);
     });
-    await Promise.resolve();
 
     expect(sessionTabIds(viewModel)).toEqual(['conversation-1']);
 
