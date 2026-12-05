@@ -144,6 +144,7 @@ const goTop = () => {
   expect($('crumbs').hidden, 'back at the top').toBe(true)
 }
 
+const noticeResized: Array<() => void> = []
 beforeAll(async () => {
   reset()
   const html = readFileSync(resolve(process.cwd(), 'apps/desktop/preinstalled-apps/workspace/index.html'), 'utf8')
@@ -151,6 +152,8 @@ beforeAll(async () => {
   document.body.innerHTML = page.body.innerHTML
   for (const attr of Array.from(page.body.attributes)) document.body.setAttribute(attr.name, attr.value)
   Object.assign(globalThis, { gugu, CSS: { escape: (s: string) => s } })
+  // jsdom lays nothing out: the notice's size is what a case says it is, and it changes when the case says so.
+  vi.stubGlobal('ResizeObserver', class { constructor(resized: () => void) { noticeResized.push(resized) } observe() {} disconnect() {} })
   Object.assign(window, { gugu })
   // @ts-expect-error — 内置 App 是不经构建的纯 ES module,没有类型;运行时 import 可用。
   await import('../../../../apps/desktop/preinstalled-apps/workspace/app.js')
@@ -644,6 +647,59 @@ describe('文件夹规则', () => {
     close.click()
     expect($('list-banner').hidden).toBe(true)
     later.mockRestore()
+  })
+
+  test('a notice has the host\'s mark for its kind, and one that would leave waits while the pointer is on it', async () => {
+    const later = vi.spyOn(window, 'setTimeout')
+    const cleared = vi.spyOn(window, 'clearTimeout')
+    const leaves = () => later.mock.results.filter((_, at) => later.mock.calls[at]![1] === 5000).map((made) => made.value as number)
+    await openRules()
+    $('rules-save').click()
+    await until('saved and said', () => !$('list-banner').hidden)
+    const mark = () => $('list-banner').querySelector('.banner-mark')!.getAttribute('name')
+    expect(mark()).toBe('check-circle-2')
+    const first = leaves()[0]!
+    $('list-banner').dispatchEvent(new Event('pointerenter'))
+    expect(cleared).toHaveBeenCalledWith(first)
+    $('list-banner').dispatchEvent(new Event('pointerleave'))
+    expect(leaves()).toHaveLength(2)
+
+    gugu.files.move.mockRejectedValueOnce(coded('unavailable', 'offline'))
+    more('notes')!.click()
+    await menu.pick('更多', '移动到…')
+    await settle()
+    ;[...$('move-targets').querySelectorAll<HTMLButtonElement>('.move-target')].find((t) => t.textContent === '合同')!.click()
+    await until('the failure said', () => $('list-banner').dataset.tone === 'error')
+    expect(mark()).toBe('alert-triangle')
+    $('list-banner').querySelector<HTMLButtonElement>('.banner-close')!.click()
+    later.mockRestore()
+    cleared.mockRestore()
+  })
+
+  // A failure stays, over the bottom of the list: the list keeps the card's height (and its distance from the bottom)
+  // free below its last row, so that row scrolls clear of the card, and the room follows the card when its words wrap.
+  test('the list keeps as much room below its last row as the notice over it takes, as tall as the notice is now', async () => {
+    let height = 40
+    Object.defineProperty($('list-banner'), 'offsetHeight', { configurable: true, get: () => height })
+    const room = () => $('file-list').style.getPropertyValue('--notice-room')
+    try {
+      gugu.files.move.mockRejectedValueOnce(coded('unavailable', 'offline'))
+      more('notes')!.click()
+      await menu.pick('更多', '移动到…')
+      await settle()
+      ;[...$('move-targets').querySelectorAll<HTMLButtonElement>('.move-target')].find((t) => t.textContent === '合同')!.click()
+      await until('the failure said', () => !$('list-banner').hidden)
+      expect(room()).toBe('56px')
+      height = 62 // its words wrapped to a second line
+      for (const resized of noticeResized) resized()
+      expect(room()).toBe('78px')
+      $('list-banner').querySelector<HTMLButtonElement>('.banner-close')!.click()
+      expect(room()).toBe('0px')
+      const sheet = styled()
+      try { expect(sheet.textContent).toContain('var(--notice-room, 0px)') } finally { sheet.remove() }
+    } finally {
+      delete ($('list-banner') as unknown as { offsetHeight?: number }).offsetHeight
+    }
   })
 
   test('a member who may not change them reads only: no save, the one button closes, and who can is said', async () => {

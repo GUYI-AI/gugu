@@ -9,7 +9,7 @@ body:not(.show-doc):not(.no-list) .doc { display: none; }
    560px wide, Size and Modified as columns under a head (owner 11-21). The phone keeps its taller two-line rows (below). */
 .files { display: flex; flex-direction: column; min-height: 0; }
 .select-files { display: none; }
-.file-list { margin: 0; padding: 0 var(--em-spacing-sm) var(--em-spacing-sm); gap: 0; overflow: auto; flex: 1; min-height: 0; }
+.file-list { margin: 0; padding: 0 var(--em-spacing-sm) calc(var(--em-spacing-sm) + var(--notice-room, 0px)); gap: 0; overflow: auto; flex: 1; min-height: 0; }
 .file { position: relative; min-height: 30px; padding: 0 var(--em-spacing-sm); border-radius: 6px; }
 .file[data-opening] { cursor: progress; }
 .file-cell[data-opening] { font-size: 0; }
@@ -283,11 +283,13 @@ body.picks-in-preview .sel-bar, body[data-kind='json'] .sel-bar { display: none;
 .banner { flex: none; margin: 0; border-radius: 0; }
 .banner[data-tone='error'] { color: var(--em-foreground-destructive); }
 .banner[data-tone='info'] { color: var(--em-foreground-muted); }
-/* Something that just happened is said in a card floating over the bottom of the page: it does not push the list
-   down, a person closes it, and what it offers to do about what it says (a refusal's rules) is a link in its line. */
-.banner[data-kind='notice'] { position: fixed; z-index: 18; inset: auto 0 var(--em-spacing-lg) 0; width: fit-content; max-width: min(520px, calc(100vw - 32px)); box-sizing: border-box; margin-inline: auto; padding: var(--em-spacing-sm) 36px var(--em-spacing-sm) var(--em-spacing-md); border: 1px solid var(--em-border); border-radius: var(--em-radius-control); background: var(--em-background); box-shadow: var(--em-shadow-lift); overflow-wrap: anywhere; }
-.banner[data-kind='notice'][data-tone='info'] { color: var(--em-foreground); }
-.banner-action { min-height: 0; padding: 0; border: 0; background: none; color: var(--em-foreground); font: inherit; text-decoration: underline; cursor: pointer; }
+/* Something that just happened is said in a card floating over the bottom of the page, with the host's mark for its
+   kind before its words: it does not push the list down, a person closes it, and what it offers to do about what it
+   says (a refusal's rules) is a link in its line. The list keeps the card's height free below its last row. */
+.banner[data-kind='notice'] { position: fixed; z-index: 18; inset: auto 0 var(--em-spacing-lg) 0; width: fit-content; max-width: min(520px, calc(100vw - 32px)); box-sizing: border-box; margin-inline: auto; padding: var(--em-spacing-sm) 36px var(--em-spacing-sm) 36px; border: 1px solid var(--em-border); border-radius: var(--em-radius-control); background: var(--em-background); box-shadow: var(--em-shadow-lift); color: var(--em-foreground); overflow-wrap: anywhere; }
+.banner-mark { position: absolute; top: calc(var(--em-spacing-sm) + 2px); inset-inline-start: 12px; width: 16px; height: 16px; color: var(--em-foreground-muted); }
+.banner[data-tone='error'] > .banner-mark { color: var(--em-foreground-destructive); }
+.banner-action { min-height: 0; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-decoration: underline; cursor: pointer; }
 .banner-close { position: absolute; top: 4px; inset-inline-end: 4px; width: 24px; height: 24px; min-height: 0; padding: 0; color: var(--em-foreground-muted); }
 .doc-info { flex: none; min-width: 0; display: flex; flex-wrap: nowrap; align-items: center; gap: var(--em-spacing-xs) var(--em-spacing-md); padding: var(--em-spacing-xs) var(--em-spacing-md); font-size: var(--em-font-caption); line-height: var(--em-lh-caption); color: var(--em-foreground-muted); }
 .doc-info > .file-activity { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
