@@ -1,10 +1,11 @@
-import { appendFile, mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { appendFile, mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createSessionRecordSource, createSessionTimeline, type SessionRecordLocator, type SessionTimeline } from '@gugu/session-core/session-record';
 import { foldRecord } from './fold';
+import { createTurnStore } from './turn-store';
 
 const FIXTURE = fileURLToPath(new URL('../../../../../../../packages/session-core/src/session-record/__fixtures__/claude-session.jsonl', import.meta.url));
 const SESSION_ID = 'f1b2c3d4-0000-4000-8000-000000000001';
@@ -21,8 +22,8 @@ async function stage() {
   return { record, locator, checkpoint: join(root, 'archive', 'session.json'), turns: join(root, 'archive', 'session.turns') };
 }
 
-const open = async (locator: SessionRecordLocator, archive: Awaited<ReturnType<typeof foldRecord>>['archive'] = null) => {
-  const timeline = await createSessionTimeline(createSessionRecordSource(locator), { sessionId: 'session', archive });
+const open = async (locator: SessionRecordLocator, archive: Awaited<ReturnType<typeof foldRecord>>['archive'] = null, turns?: string) => {
+  const timeline = await createSessionTimeline(createSessionRecordSource(locator), { sessionId: 'session', archive, ...(turns ? { turnStore: createTurnStore(turns) } : {}) });
   disposers.push(() => timeline.dispose());
   return timeline;
 };
@@ -70,4 +71,55 @@ describe('fold off the main thread', () => {
     await expect(stat(checkpoint)).rejects.toMatchObject({ code: 'ENOENT' });
     expect(shown(await open(locator, archive))).toEqual(shown(await open(locator)));
   });
+
+  it('a checkpoint whose stored turns are gone is reported, rewritten by the next fold, and gone on from after that', async () => {
+    const { locator, checkpoint, turns } = await stageLong(400);
+    const request = { locator, sessionId: 'session', checkpoint, turns };
+    // Two folds at once (an open and the index) once left this: each write kept only its own stored turns.
+    const [first, second] = await Promise.all([foldRecord(request), foldRecord(request)]);
+    await first.write();
+    await second.write();
+    const broken = JSON.parse(await readFile(checkpoint, 'utf8'));
+    expect(broken.stored.count).toBeGreaterThan(0);
+    expect(await readdir(turns)).not.toContain(broken.stored.generation);
+
+    const warnings: string[] = [];
+    const whole = await foldRecord(request, undefined, warning => warnings.push(warning));
+    expect(warnings).toEqual([expect.stringContaining(`checkpoint not resumed, the record was read whole: version ${broken.version}, generation ${broken.stored.generation}`)]);
+    expect(warnings[0]).toContain('ENOENT');
+    await whole.write();
+    expect(JSON.parse(await readFile(checkpoint, 'utf8')).stored.generation).toBe(whole.archive?.stored.generation);
+    expect(await readdir(turns)).toEqual([whole.archive?.stored.generation]);
+
+    const next = await foldRecord(request, undefined, warning => warnings.push(warning));
+    expect(next.archive?.stored.generation).toBe(whole.archive?.stored.generation);
+    expect(warnings).toHaveLength(1);
+    // The latest turns are the ones a whole read shows; the older ones are in the store.
+    const latest = async (timeline: SessionTimeline) => timeline.getSnapshot({ limit: 50 }).turns;
+    expect(await latest(await open(locator, next.archive, turns))).toEqual(await latest(await open(locator)));
+  });
 });
+
+const THREAD_ID = '019ed98a-a0ce-7f63-a9aa-04e0760a80c2';
+/** A Codex rollout of `count` turns, each a prompt, a command and a reply: long enough that settled turns are stored. */
+async function stageLong(count: number) {
+  const root = await mkdtemp(join(tmpdir(), 'fold-long-'));
+  disposers.push(() => rm(root, { recursive: true, force: true }));
+  const dayDir = join(root, '2026', '06', '18');
+  await mkdir(dayDir, { recursive: true });
+  const start = Date.UTC(2026, 5, 18, 7, 0, 0);
+  const lines: string[] = [];
+  for (let turn = 0; turn < count; turn += 1) {
+    const line = (second: number, type: string, payload: object) =>
+      JSON.stringify({ type, timestamp: new Date(start + turn * 60_000 + second * 1000).toISOString(), payload });
+    lines.push(
+      line(0, 'event_msg', { type: 'task_started' }),
+      line(1, 'response_item', { type: 'message', role: 'user', content: [{ type: 'input_text', text: `question ${turn}` }] }),
+      line(4, 'response_item', { type: 'message', role: 'assistant', content: [{ type: 'output_text', text: `answer ${turn}` }] }),
+      line(5, 'event_msg', { type: 'task_complete' }),
+    );
+  }
+  await writeFile(join(dayDir, `rollout-2026-06-18T07-00-00-${THREAD_ID}.jsonl`), lines.join('\n') + '\n');
+  const locator: SessionRecordLocator = { harness: 'codex', providerSessionId: THREAD_ID, roots: [root] };
+  return { locator, checkpoint: join(root, 'archive', 'session.json'), turns: join(root, 'archive', 'session.turns') };
+}

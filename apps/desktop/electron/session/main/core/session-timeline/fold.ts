@@ -35,16 +35,19 @@ export type FoldReply =
  * writer of the checkpoint. `write` stores the archive as the next checkpoint; it is separate so the caller can hand
  * the archive over first.
  */
-export async function foldRecord(request: FoldRequest, started?: (fileBytes: number | null) => void): Promise<{ archive: TimelineArchive | null; write(): Promise<void> }> {
+export async function foldRecord(request: FoldRequest, started?: (fileBytes: number | null) => void,
+  warn?: (message: string) => void): Promise<{ archive: TimelineArchive | null; write(): Promise<void> }> {
   const source = createSessionRecordSource(request.locator, { parentLineage: request.parentLineage });
   if (started) {
     const path = await source.recordPath?.().catch(() => null);
     started(path ? await stat(path).then(info => info.size, () => null) : null);
   }
   const checkpoint = await readCheckpoint(request.checkpoint);
+  let failure: unknown = null;
   const timeline = await createSessionTimeline(source, {
     sessionId: request.sessionId,
     archive: checkpoint,
+    onError: (error) => { failure ??= error; },
     turnStore: createTurnStore(request.turns),
     ...(request.answerableQuestions ? { answerableQuestions: true } : {}),
   });
@@ -54,9 +57,16 @@ export async function foldRecord(request: FoldRequest, started?: (fileBytes: num
   } finally {
     timeline.dispose();
   }
+  // A fold goes on from the checkpoint in that checkpoint's generation of stored turns; any other generation means it
+  // could not, and read the record whole. Say so: a checkpoint nothing goes on from makes every open read everything.
+  const resumed = !!checkpoint && archive?.stored.generation === checkpoint.stored.generation;
+  if (checkpoint && !resumed) {
+    warn?.(`checkpoint not resumed, the record was read whole: version ${checkpoint.version}, generation ${checkpoint.stored.generation}`
+      + ` (${checkpoint.stored.count} stored turns)${failure ? `: ${failure instanceof Error ? failure.message : String(failure)}` : ''}`);
+  }
   const write = async () => {
-    // Nothing new was read: the checkpoint on disk already says the same.
-    if (!archive || archive.sourceBytes === checkpoint?.sourceBytes) return;
+    // Nothing new was read from where the checkpoint left off: the checkpoint on disk already says the same.
+    if (!archive || (resumed && archive.sourceBytes === checkpoint.sourceBytes)) return;
     await mkdir(dirname(request.checkpoint), { recursive: true });
     // Beside the target, so the rename is atomic.
     const tmp = `${request.checkpoint}.${process.pid}.fold.tmp`;
