@@ -56,12 +56,12 @@ export function ChatBlockHead({ host, chat, name, avatar, isAgent }: {
       </Popover.Trigger>
       {/* Under the capsule, centred; under the conversation's tab (one shared strip), from the tab's left edge like any tab's
           menu, ❌ centred on its name (it spilled left over the column, owner 12-02). */}
-      {open ? <Popover.Portal><Popover.Positioner side="bottom" align={tabbed(trigger.current) ? 'start' : 'center'} sideOffset={3} collisionPadding={8}
+      <Popover.Portal><Popover.Positioner side="bottom" align={tabbed(trigger.current) ? 'start' : 'center'} sideOffset={3} collisionPadding={8}
         anchor={() => trigger.current?.closest<HTMLElement>('[data-chat-workspace-title], [data-chat-workspace-conversation-tab]') ?? trigger.current}>
         <Popover.Popup aria-label={name} finalFocus={() => escaped.current}>
           <ChatConversationCard chat={chat} name={name} avatar={avatar} isAgent={isAgent} onClose={() => setOpen(false)} onInvite={() => { setOpen(false); setInviting(true) }} />
         </Popover.Popup>
-      </Popover.Positioner></Popover.Portal> : null}
+      </Popover.Positioner></Popover.Portal>
     </Popover.Root>
     {inviting && chat.kind === 'topic' && <TopicInviteSheet key={chat.id} chat={chat} onClose={() => setInviting(false)} />}
     {/* The face goes in a slot of its own: where the conversation is a tab, the tab draws it as its icon (TabChip preSlot),
