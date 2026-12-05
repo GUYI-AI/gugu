@@ -720,14 +720,15 @@ export function ComposerModelMenu({
                 onClick={() => { catalogRetry.run(); setModelPanelOpen(false); }}>{catalogRetry.label}</button>
             </div>
           )}
-          {panel.modelRow === 'list' && <Combobox.Input showTrigger={false} leftAddon={<Search />}
-            aria-label={translate('composer.searchModels')} placeholder={translate('composer.searchModels')}
-            data-testid="composer-model-search" />}
-          {panel.modelRow === 'list' && <Combobox.Empty>{translate('composer.noMatchingModels')}</Combobox.Empty>}
           {/* owner 12-04：不引导用户登录自己的账号，只配置模型。 */}
-          {panel.modelRow === 'list' && <Combobox.List className={styles.modelPanelList} after={modelPanelEnd}>
-            {renderComposerModelRow}
-          </Combobox.List>}
+          {panel.modelRow === 'list' && <>
+            <Combobox.Input showTrigger={false} leftAddon={<Search />} aria-label={translate('composer.searchModels')}
+              placeholder={translate('composer.searchModels')} data-testid="composer-model-search" />
+            <Combobox.Empty>{translate('composer.noMatchingModels')}</Combobox.Empty>
+            <Combobox.List className={styles.modelPanelList} after={modelPanelEnd}>
+              {renderComposerModelRow}
+            </Combobox.List>
+          </>}
           {/* Thinking stays outside the scrolling list and uses the harness's effort levels. */}
           <ComposerThinking effortItems={panel.modelRow === 'list' && !phoneActions ? [] : effortItems} selectedEffort={selectedEffort}
             onEffortChange={onEffortChange} defaultEffort={defaultEffort}
