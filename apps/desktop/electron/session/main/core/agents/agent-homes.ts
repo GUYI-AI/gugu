@@ -187,6 +187,12 @@ async function hasFirstInstallSource(home: AgentHome): Promise<boolean> {
   return entries.some((name) => name !== '.DS_Store');
 }
 
+/**
+ * Harnesses whose sign-in Gugu can reference in the person's own root (never copy): the import offers "Sign-in" for
+ * them. Others sign in within Gugu.
+ */
+const SIGN_IN_REFERENCE: ReadonlySet<string> = new Set(['codex', 'claude']);
+
 async function scanResolvedAgentHome(home: AgentHome, providerId: string, name: string, upgradedOnly: boolean): Promise<AgentHomeScan | undefined> {
   // Reads observe migration state without starting or waiting for the copy/index job.
   const planned = upgradedOnly && upgradeProfile !== undefined ? (await upgradeProviders())?.has(providerId) : false;
@@ -233,6 +239,7 @@ async function scanImportedAgentHome(home: AgentHome, providerId: string, name: 
   return {
     providerId, name, userRoot: home.userConfigRoot, sourceReadable,
     importedAt: scan.marker?.importedAt ?? null, needsImport: !scan.marker,
+    ...(SIGN_IN_REFERENCE.has(providerId) ? { signInReference: scan.marker?.upgradeSignIn === 'reference' } : {}),
     sourceUpdated: scan.sourceUpdated,
     migration,
     ...(nativeHistory ? { nativeHistory } : {}),
@@ -265,12 +272,13 @@ export async function scanAgentHomes(providerIds?: readonly string[], upgradedOn
 
 const imports = new Map<string, ReturnType<typeof importHarnessHomeOnce>>();
 
-export async function importHarnessHome(providerId: string, groups: readonly AgentHomeGroupId[], skip = false) {
+/** `signIn`: the person brings their own sign-in, which Gugu then references in their root (never copies). */
+export async function importHarnessHome(providerId: string, groups: readonly AgentHomeGroupId[], skip = false, signIn = false) {
   const home = homeFor(providerId);
   if (!home) throw new Error('This harness has no managed configuration root');
   const existing = imports.get(home.configRoot);
   if (existing) return existing;
-  const pending = importHarnessHomeOnce(home, providerId, skip ? [] : groups, skip);
+  const pending = importHarnessHomeOnce(home, providerId, skip ? [] : groups, skip, signIn);
   imports.set(home.configRoot, pending);
   try { return await pending; }
   finally { imports.delete(home.configRoot); }
@@ -343,7 +351,7 @@ function combineImportIssues(issues: readonly AgentHomeImportIssue[], cleanupIss
     !issues.some((item) => item.path === issue.path && item.reason === issue.reason))];
 }
 
-async function importHarnessHomeOnce(home: AgentHome, providerId: string, groups: readonly AgentHomeGroupId[], skip: boolean) {
+async function importHarnessHomeOnce(home: AgentHome, providerId: string, groups: readonly AgentHomeGroupId[], skip: boolean, signIn: boolean) {
   const migration = !skip && !!(await upgradeProviders())?.has(providerId);
   const pending = migration && providerId === 'codex' ? await readAgentHomePending(home) : null;
   const plan = migration && groups.length && !pending ? await historyPlan(home) : undefined;
@@ -358,7 +366,7 @@ async function importHarnessHomeOnce(home: AgentHome, providerId: string, groups
     ...(migration ? {
       upgradeSummary: upgradeImportSummary(plan, pending, cleanupIssues, failedSessions),
       afterCommit: () => migrateUpgradeSignIn(home, providerId, (nextNotice) => { notice = nextNotice; }),
-    } : {}),
+    } : signIn ? { afterCommit: async () => ({ upgradeSignIn: 'reference' as const }) } : {}),
   });
   if (migration && result.marker.migratedFrom === 'shared') log.info('Imported previous harness configuration', {
     providerId, sourceRoot: home.userConfigRoot, configRoot: home.configRoot, groups: result.marker.groups,

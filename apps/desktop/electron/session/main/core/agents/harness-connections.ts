@@ -630,9 +630,10 @@ async function resolveCodexConnection(
   const env = Object.fromEntries(Object.entries(input.nativeEnv ?? { ...process.env, ...loginShellEnv() })
     .filter((entry): entry is [string, string] => typeof entry[1] === 'string'));
   const unsetEnv = [...CODEX_CONNECTION_UNSET_ENV];
-  const terminal = id === 'native' ? nativeConfigRoot('codex', env) : undefined;
-  if (input.forLogin && terminal) {
-    return { connectionId: id, unsetEnv, configRootEnv: { CODEX_HOME: terminal } };
+  // Only a person who chose to bring their sign-in has it referenced; otherwise native Codex signs in within Gugu.
+  const terminal = id === 'native' && await signInReferenced('codex') ? nativeConfigRoot('codex', env) : undefined;
+  if (input.forLogin && id === 'native') {
+    return { connectionId: id, unsetEnv, configRootEnv: { CODEX_HOME: terminal ?? managedConfigRoot('codex') } };
   }
   if (terminal) {
     const credentialEnv = await nativeCodexAuthEnvironment(terminal, env);

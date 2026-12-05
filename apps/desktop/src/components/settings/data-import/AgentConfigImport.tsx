@@ -23,18 +23,22 @@ function AgentConfigImportForm({ providerId, machine }: { providerId: string; ma
   const [busy, setBusy] = useState(false)
   const [failed, setFailed] = useState(false)
   const [picked, setPicked] = useState<Set<string>>()
+  const [signIn, setSignIn] = useState(true)
   const [issues, setIssues] = useState<AgentHomeScan['issues']>([])
   const [diff, setDiff] = useState<AgentHomeDiff | null>(null)
   if (reading.state === 'error') return <p role="status" className="gg-import-meta">{t('agentHome.migrationReadFailed')}</p>
   if (reading.state !== 'value' || !reading.value?.sourceReadable || preparing) return null
   const home = reading.value
   const groups = home.groups.filter(({ count }) => count > 0)
-  if (home.needsImport && groups.length === 0) return null
+  if (home.needsImport && groups.length === 0 && home.signInReference === undefined) return null
   const groupIds = groups.filter(({ id }) => picked ? picked.has(id) : id !== 'hooks').map(({ id }) => id)
+  // Offered only where the sign-in can be referenced in the person's own root; it is never copied.
+  const offersSignIn = home.signInReference !== undefined
+  const bringsSignIn = offersSignIn && signIn
 
   async function apply(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (home.needsImport && groupIds.length === 0) return
+    if (home.needsImport && groupIds.length === 0 && !bringsSignIn) return
     setBusy(true)
     setFailed(false)
     try {
@@ -43,7 +47,7 @@ function AgentConfigImportForm({ providerId, machine }: { providerId: string; ma
         return
       }
       const client = await getAgentConfigRuntimeClient(machine)
-      const result = await client.importAgentHome({ providerId: home.providerId, groups: groupIds })
+      const result = await client.importAgentHome({ providerId: home.providerId, groups: groupIds, signIn: bringsSignIn })
       if (!result.success) throw new Error('Could not import terminal configuration')
       setIssues(result.data.issues)
       await agentHome.refresh(machine, providerId)
@@ -73,11 +77,15 @@ function AgentConfigImportForm({ providerId, machine }: { providerId: string; ma
               }} />
               {t(`agentHome.groups.${id}`)}
             </label>)}
+            {offersSignIn && <label className="flex items-center gap-2">
+              <input type="checkbox" value="sign-in" checked={signIn} onChange={(event) => setSignIn(event.target.checked)} />
+              {t('agentHome.signIn')}
+            </label>}
           </fieldset>}
           {failed && <span role="alert" className="text-[var(--danger-fg)]">{t('agentHome.configurationImportFailed')}</span>}
           <AgentHomeSkippedFiles issues={issues} />
         </>}
-        control={<Button type="submit" variant="secondary" size="sm" disabled={busy || (home.needsImport && groupIds.length === 0)}>
+        control={<Button type="submit" variant="secondary" size="sm" disabled={busy || (home.needsImport && groupIds.length === 0 && !bringsSignIn)}>
           {t(home.needsImport ? 'settings.dataImport.action' : 'agentHome.reimport')}
         </Button>} />
     </form>

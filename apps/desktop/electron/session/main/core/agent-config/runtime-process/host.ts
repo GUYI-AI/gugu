@@ -239,7 +239,7 @@ export function withHostResolvedCli(
   return {
     ...client,
     scanAgentHomes: ({ providerIds, upgradedOnly, firstInstallOnly }) => connectionOperation(() => scanAgentHomes(providerIds, upgradedOnly, firstInstallOnly)),
-    importAgentHome: ({ providerId, groups, skip }) => connectionOperation(() => importHarnessHome(providerId, groups, skip)),
+    importAgentHome: ({ providerId, groups, skip, signIn }) => connectionOperation(() => importHarnessHome(providerId, groups, skip, signIn)),
     diffAgentHome: ({ providerId }) => connectionOperation(() => diffHarnessHome(providerId)),
     reimportAgentHome: ({ providerId, decisions }) => connectionOperation(() => reimportHarnessHome(providerId, decisions)),
     refreshAgents: async (input) => {

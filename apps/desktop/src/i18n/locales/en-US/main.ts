@@ -204,6 +204,7 @@ export default {
     "agents": "Agents and commands",
     "models": "Models"
   },
+  "signIn": "Sign-in (stays in your terminal; Gugu uses it there)",
   "issue": {
     "historyLimit": "Outside the recent 4 GiB session budget; the original is unchanged",
     "groupHistoryLimitSummary_one": "{{count}} older session was not migrated; the original is unchanged",
