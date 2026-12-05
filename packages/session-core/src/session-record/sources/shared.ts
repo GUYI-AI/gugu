@@ -1,4 +1,5 @@
 import type { NormalizedEvent, NormalizedToolStatus } from '../../acp/reducer/normalized-event';
+import { openTrace } from '../open-trace';
 import type { EntityContent } from '../../acp/models/entity-content';
 import type { ToolImage } from '../../acp/models/turns/tool-calls';
 import { hasRecordedAnswers, serializePayload, toolOutputText } from '../../acp/models/tool-payload';
@@ -113,7 +114,9 @@ function forEachJsonLine(
 ): void {
   let bad = 0;
   for (let index = 0; index < lines.length; index += 1) {
+    const at = openTrace.now();
     const record = parseJson(lines[index]);
+    openTrace.add('JSON.parse', at, lines[index].length);
     if (!record || !visit(record, index)) bad += 1;
   }
   if (bad > 0) warn(`${name} 记录里有无法解析的行，已跳过`, { count: bad });

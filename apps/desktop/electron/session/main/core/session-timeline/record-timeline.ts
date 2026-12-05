@@ -42,13 +42,17 @@ export type SessionTimelineFactory = (input: {
  * 真开一份时间线的那一刻才加载。
  */
 const defaultTimelineFactory: SessionTimelineFactory = async ({ locator, journal, conversationId: sessionId, answerableQuestions, readMode, parentLineage, onError }) => {
-  const { createSessionRecordSource, createSessionTimeline, emptyRecordSource, readRecordImage } = await import(
+  const { createSessionRecordSource, createSessionTimeline, emptyRecordSource, readRecordImage, openTrace } = await import(
     '@gugu/session-core/session-record'
   );
   const own = locator ?? journal;
   if (!own) throw new Error(`session ${sessionId}: neither a record nor a journal to read`);
   // 存档只是捷径:读不出来 / 对不上,`createSessionTimeline` 自己会退回整份重读。
+  const openAt = openTrace.now();
+  openTrace.drain();
   const archive = !locator || readMode === 'snapshot' ? null : await foldedArchive({ locator, sessionId, parentLineage, answerableQuestions });
+  openTrace.step('main: foldedArchive (worker round trip, incl. structured clone of the archive)', openAt, { archived: !!archive, archivedAt: Date.now() });
+  const mainAt = openTrace.now();
   const row = readSessionRow(sessionId, { includeArchived: true });
   const pty = row && row.runtime !== 'acp';
   const source = locator ? createSessionRecordSource(locator, { readMode, parentLineage }) : emptyRecordSource(own);
@@ -72,6 +76,9 @@ const defaultTimelineFactory: SessionTimelineFactory = async ({ locator, journal
       if (outcome !== 'kept') log.warn('turn identity: record turn kept its own id', { sessionId, harness, reason: outcome });
     },
   });
+  openTrace.step('main: createSessionTimeline from the archive', mainAt);
+  openTrace.step('main: factory total', openAt);
+  log.info('openTrace', { where: 'main', sessionId, ...openTrace.drain() });
   try {
     // Observe only an uncovered native turn. Reopening an ended record must not create new end facts.
     const last = timeline.getSnapshot().turns.at(-1);

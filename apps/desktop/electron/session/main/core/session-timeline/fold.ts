@@ -6,6 +6,7 @@ import {
   type RecordLineageNode,
   type SessionRecordLocator,
   type TimelineArchive,
+  openTrace,
 } from '@gugu/session-core/session-record';
 import { createTurnStore, keepTurnGeneration } from './turn-store';
 
@@ -39,8 +40,11 @@ export async function foldRecord(request: FoldRequest, started?: (fileBytes: num
   warn?: (message: string) => void): Promise<{ archive: TimelineArchive | null; write(): Promise<void> }> {
   const source = createSessionRecordSource(request.locator, { parentLineage: request.parentLineage });
   const startedAt = Date.now();
+  const readAt = openTrace.now();
   const checkpoint = await readCheckpoint(request.checkpoint);
   let failure: unknown = null;
+  openTrace.step('fold: read checkpoint file + JSON.parse', readAt, { checkpointBytes: await stat(request.checkpoint).then(i => i.size, () => null), archiveSourceBytes: checkpoint?.sourceBytes ?? null });
+  const createAt = openTrace.now();
   const timeline = await createSessionTimeline(source, {
     sessionId: request.sessionId,
     archive: checkpoint,
@@ -53,7 +57,9 @@ export async function foldRecord(request: FoldRequest, started?: (fileBytes: num
     const path = await source.recordPath?.().catch(() => null);
     started(path ? await stat(path).then(info => info.size, () => null) : null, startedAt);
   }
+  openTrace.step('fold: createSessionTimeline total', createAt);
   let archive: TimelineArchive | null;
+  const archiveAt = openTrace.now();
   try {
     archive = await timeline.archive?.() ?? null;
   } finally {
@@ -66,6 +72,7 @@ export async function foldRecord(request: FoldRequest, started?: (fileBytes: num
     warn?.(`checkpoint not resumed, the record was read whole: version ${checkpoint.version}, generation ${checkpoint.stored.generation}`
       + ` (${checkpoint.stored.count} stored turns)${failure ? `: ${failure instanceof Error ? failure.message : String(failure)}` : ''}`);
   }
+  openTrace.step('fold: build archive (resident turns + store segments)', archiveAt, { sourceBytes: archive?.sourceBytes ?? null });
   const write = async () => {
     // Nothing new was read from where the checkpoint left off: the checkpoint on disk already says the same.
     if (!archive || (resumed && archive.sourceBytes === checkpoint?.sourceBytes)) return;

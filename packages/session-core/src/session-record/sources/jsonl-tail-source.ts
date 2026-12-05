@@ -10,6 +10,7 @@ import { locateImages } from './record-images';
 import { initialTree, keepNode, markTurn, type RecordNode, type TreeState } from './record-tree';
 import { emitJsonLines, pollInterval, SessionRecordNotWrittenError, warnOf, type SessionRecordSourceOptions } from './shared';
 import { TailReader, type TailResume } from './tail-reader';
+import { openTrace } from '../open-trace';
 import { stat } from 'node:fs/promises';
 import type { CodexRecordEvents } from './codex-record-events';
 
@@ -111,19 +112,25 @@ function createJsonlReadState<S>(
         return;
       }
       const data = resume?.data as ResumeData<S> | undefined;
+      const checkAt = openTrace.now();
       const canResume = data?.version === format.resumeVersion && data.path === found;
       // 状态必须在 `resumeFrom` **之前**装回去:它当场就把「存档之后、重开之前」写进来的行读出来解码。
       // 先读后装 ⇒ 那一段按初始状态编号，键与存档里前几轮撞车，被上层去重表当成重复整条丢掉(#6357)。
       state = canResume ? structuredClone(data!.state) : format.initial();
       prefixBytes = canResume ? data!.prefixBytes ?? 0 : 0;
+      openTrace.step('source: check resume data + clone parser state', checkAt, { hadResume: !!resume, canResume });
+      const resumeAt = openTrace.now();
       const resumed = canResume ? await reader.resumeFrom(data!.tail, emit) : false;
+      openTrace.step('source: resumeFrom (stat check + read delta + parse + build)', resumeAt, { resumed, fromByte: data?.tail.lineOffset ?? null, toByte: reader.currentOffset });
       if (!resumed) {
         // 要过存档、却没能续上 ⇒ 必须显式作废上层那份状态:不说的话整份重读会被旧去重表全部吃掉，
         // 留下一份过期且不再更新的历史。
         if (resume) events.onReset('source_replaced');
         state = format.initial();
         if (format.prefixes) await streamPrefixes(found);
+        const wholeAt = openTrace.now();
         await reader.readFromStart(emit);
+        openTrace.step('source: readFromStart (whole record)', wholeAt, { toByte: reader.currentOffset });
       }
       reader.start();
     },
@@ -197,7 +204,7 @@ class JsonlTailSource<S> {
     if (this.record.stopped || !this.record.sink) return;
     const { format, warn } = this;
     const events = this.record.sink;
-    emitJsonLines(lines, format.name, warn, (entries) => events.onEntries(entries), (record) => format.decode(record, this.record.state),
+    emitJsonLines(lines, format.name, warn, (entries) => { const at = openTrace.now(); events.onEntries(entries); openTrace.add('build (timeline.apply)', at); }, (record) => { const at = openTrace.now(); const out = format.decode(record, this.record.state); openTrace.add('decode', at); return out; },
       file ? (entries, index) => locateImages(entries, lines[index], offsets[index], file) : undefined);
     if (!this.reading && format.again(this.record.state)) {
       this.again = this.whole(() => this.readAgain(events)).catch((error: unknown) => {

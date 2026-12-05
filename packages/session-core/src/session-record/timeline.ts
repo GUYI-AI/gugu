@@ -52,6 +52,7 @@ type PublishedSubagent = {
 const NO_STEPS: readonly ToolNode[] = [];
 import { questionAnswered, readQuestion } from './sources/question-tools';
 import type { ToolNode } from '../acp/models/turns/tool-calls';
+import { openTrace } from './open-trace';
 
 /**
  * 一条已经折算好的时间线的存档。
@@ -360,7 +361,10 @@ class RecordTimeline implements SessionTimeline {
     // 而那几十步没有任何订阅者看得到 —— 首轮统一算一次。
     this.suspended = true;
     const archive = this.deps.archive;
+    const restoreAt = openTrace.now();
     const restored = archive != null && await this.restoreArchive(archive);
+    openTrace.step('timeline: restore archive (version check + edge segment read + parser/state restore)', restoreAt, { hadArchive: archive != null, restored });
+    const startAt = openTrace.now();
     try {
       await this.source.start(
         {
@@ -370,6 +374,7 @@ class RecordTimeline implements SessionTimeline {
         },
         restored ? archive.resume : undefined
       );
+      openTrace.step('timeline: source.start', startAt);
       await this.deps.journal?.start({
         onEntries: (entries) => {
           // A new map for each change: what is placed by it (`journalPlaces`) is kept until it is replaced.
@@ -400,7 +405,9 @@ class RecordTimeline implements SessionTimeline {
       this.recorded = null;
       this.publish();
     });
+    const publishAt = openTrace.now();
     this.publish();
+    openTrace.step('timeline: first publish', publishAt);
   }
 
   /**

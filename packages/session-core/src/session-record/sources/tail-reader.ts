@@ -4,6 +4,7 @@ import { StringDecoder } from 'node:string_decoder';
 import { pipeline } from 'node:stream/promises';
 import { createZstdDecompress } from 'node:zlib';
 import { zstdFrames } from './zstd-frames';
+import { openTrace } from '../open-trace';
 import { openWindowByteSource } from '../window-cache/file-source';
 
 import type { RecordSourceWarn } from './shared';
@@ -76,6 +77,8 @@ export class TailReader {
   ) {}
 
   /** 此刻盯着的那份文件。分叉串联会把它换掉，所以续读点要连它一起记。 */
+  get currentOffset(): number { return this.offset; }
+
   get currentPath(): string {
     return this.path;
   }
@@ -358,7 +361,9 @@ export class TailReader {
       const buffer = Buffer.alloc(chunkSize);
       while (this.offset < info.size) {
         const want = Math.min(chunkSize, info.size - this.offset);
+        const ioAt = openTrace.now();
         const { bytesRead } = await handle.read(buffer, 0, want, this.offset);
+        openTrace.add('io', ioAt, bytesRead);
         if (bytesRead === 0) break;
         this.offset += bytesRead;
         // `text` 的第一个字符正对着文件里的 `lineOffset` 那个字节 —— 这条对齐关系是

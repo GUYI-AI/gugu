@@ -1,4 +1,5 @@
 import { parentPort } from 'node:worker_threads';
+import { openTrace } from '@gugu/session-core/session-record';
 import { foldRecord, type FoldReply, type FoldRequest } from './fold';
 
 const port = parentPort;
@@ -25,7 +26,9 @@ async function fold(id: number, request: FoldRequest): Promise<void> {
     const folded = await foldRecord(request, (fileBytes, at) => send({ id, started: { fileBytes, at } }),
       warning => send({ id, warning: `${request.sessionId}: ${warning}` }));
     write = folded.write;
+    const postAt = Date.now();
     send({ id, archive: folded.archive });
+    send({ id, warning: `openTrace ${JSON.stringify({ where: 'fold-worker', sessionId: request.sessionId, postedAt: postAt, ...openTrace.drain() })}` });
   } catch (error) {
     send({ id, error: { name: error instanceof Error ? error.name : 'Error', message: error instanceof Error ? error.message : String(error) } });
     return;

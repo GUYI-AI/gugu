@@ -260,9 +260,13 @@ export function snapshot(input: {
   conversationId: string;
   limit?: number;
 }): Promise<SessionTimelineResult<TimelineSnapshot>> {
-  return withTimeline(input.conversationId, (timeline) =>
-    ({ ...timeline.getSnapshot(input.limit === undefined ? undefined : { limit: input.limit }), nativePublicationFailures: nativePublicationFailures(input.conversationId) })
-  );
+  const askedAt = Date.now();
+  return withTimeline(input.conversationId, (timeline) => {
+    const at = performance.now();
+    const result = { ...timeline.getSnapshot(input.limit === undefined ? undefined : { limit: input.limit }), nativePublicationFailures: nativePublicationFailures(input.conversationId) };
+    log.info('openTrace', { where: 'snapshot', sessionId: input.conversationId, askedAt, waitedMs: Date.now() - askedAt, getSnapshotMs: Math.round(performance.now() - at), turns: result.turns.length, limit: input.limit ?? null });
+    return result;
+  });
 }
 
 export function after(input: {
