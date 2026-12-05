@@ -31,7 +31,7 @@ export async function injectEmdashPromptDetached(
   sessionId: string,
   text: string,
   opts?: DetachedPromptOptions,
-): Promise<{ outcome: 'started' | 'queued' | 'declined' | 'missing'; completion: Promise<Result<void, SerializedError>>; turnId?: string; reason?: string }> {
+): Promise<{ outcome: 'started' | 'queued' | 'declined' | 'missing'; completion: Promise<Result<{ resumes?: true } | undefined, SerializedError>>; turnId?: string; reason?: string }> {
   const client = await getAcpRuntimeClient();
   // Plain user text keeps its manual queue policy; only actual envelopes may be merged as deliveries.
   const result = await withDeferredMessagesBeforeAdmission(sessionId, text, prepared => client.promptDetached({
@@ -45,7 +45,8 @@ export async function injectEmdashPromptDetached(
     outcome: result.queued ? 'queued' : 'started',
     // Observe rejection when the RPC is created, even if admission's caller has not returned yet.
     // Its owner consumes the result; neither cancellation nor a real fault becomes an orphan rejection.
-    completion: client.waitPromptDetached({ requestId: result.requestId }).then(() => ok(undefined), error => err(toSerializedError(error))),
+    completion: client.waitPromptDetached({ requestId: result.requestId })
+      .then((settled) => ok(settled.resumes ? { resumes: true as const } : undefined), error => err(toSerializedError(error))),
     turnId: result.requestId,
   };
 }

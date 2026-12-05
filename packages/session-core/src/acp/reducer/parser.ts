@@ -115,6 +115,21 @@ export class AcpTranscriptParser {
   }
 
   /**
+   * The harness wrote its own failure notice as the agent's words (Claude's "Failed to authenticate. API Error: …" line)
+   * and the turn's failure repeats it: drop that last assistant message from the active turn. Returns whether it did.
+   */
+  dropFailureNotice(failure: string): boolean {
+    const active = this.state.transcript.active;
+    if (!active) return false;
+    const index = active.items.findLastIndex(item => item.kind === 'message' && item.role === 'assistant');
+    const notice = index < 0 ? undefined : active.items[index];
+    if (!notice || notice.kind !== 'message' || !notice.text.trim() || !failure.includes(notice.text.trim())) return false;
+    this.state = { ...this.state, transcript: { ...this.state.transcript,
+      active: { ...active, items: active.items.filter((_, at) => at !== index) } } };
+    return true;
+  }
+
+  /**
    * Explicitly close the active transcript turn.
    * The foreground owner supplies the boundary; a prompt receipt does not.
    * No-op when there is no active turn.

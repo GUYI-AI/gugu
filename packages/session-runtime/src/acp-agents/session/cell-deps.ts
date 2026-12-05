@@ -144,6 +144,8 @@ export interface SessionPromptResult {
   queued: boolean;
   /** Internal target-side drain outcome; never part of sender admission. */
   requeuedAfterTokenBoundary?: boolean;
+  /** The sign-in the host references expired under the turn (`resumed`): the host renews it and continues the turn. */
+  resumes?: true;
 }
 
 /** Admission is returned to host scheduling before the provider turn settles. */

@@ -297,7 +297,8 @@ export const acpRuntimeApiContract = defineContract({
   }),
   waitPromptDetached: procedure({
     input: detachedPromptWaitInputSchema,
-    output: z.object({ queued: z.boolean() }),
+    /** `resumes`: the turn stopped under an expired referenced sign-in; the host renews it and continues the turn. */
+    output: z.object({ queued: z.boolean(), resumes: z.literal(true).optional() }),
   }),
 });
 

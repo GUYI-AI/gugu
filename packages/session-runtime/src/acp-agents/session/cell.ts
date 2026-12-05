@@ -1801,6 +1801,10 @@ export class SessionCell {
       hostCredentials: this.deps.hostCredentials, customModelKey: this.deps.customModelKey, closeRequested: this.closeRequested,
       credentialRefusal: this.credentialRefusal, credentialReference: this.deps.credentialReference, resumable: this.resumable(owner) });
     if (classified.outcome.kind === 'error') this.deps.logger.error('SessionCell: prompt failed', { sessionId: this.sessionId, providerId: this.deps.providerId, acpSessionId: this.acpSessionId, cause: event.error });
+    // A turn that continues on a renewed sign-in shows nothing of its failure, not even the harness's notice of it.
+    if (classified.outcome.kind === 'cancelled' && classified.outcome.reason === 'resumed' && event.error?.message) {
+      this.transcript.dropFailureNotice(event.error.message);
+    }
     if (this.endWork(classified.outcome, { foreground: event, dequeueQueuedPrompt: requeued ? false : this.dequeueAfterFailure,
       ...(requeued ? { result: ok({ queued: true, requeuedAfterTokenBoundary: true }) } : {}) })) this.lastFailureProvisional = classified.provisional;
   }

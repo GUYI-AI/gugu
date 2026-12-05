@@ -2,7 +2,7 @@ import { anySignal } from '@gugu/core/shared/anySignal';
 import { isHumanDmDelivery } from '@gugu/core/local/agent/deliveryEnvelope';
 import { declaredInjectionTiming } from '@gugu/session-core/agents/plugins';
 import { KeyedMutex } from '@gugu/session-core/lib';
-import { toSerializedError, withAbort, type SerializedError } from '@gugu/session-shared/result';
+import { toSerializedError, withAbort } from '@gugu/session-shared/result';
 import { resolveSessionpageSessionIntegration } from '@gugu/session-plugins/agents';
 import { TURN_CONTINUATION_TEXT, TURN_RESUMES, type StartSessionInput } from '@gugu/session-core/acp';
 import { isAgentHomeImportCode } from '@gugu/session-core/workspace-server/agent-config';
@@ -405,11 +405,11 @@ function acpDispatchReceipt(attempt: AcpAttempt, pending: PendingRow, sent: AcpA
   if (sent.outcome === 'missing') return { result: 'channel-lost', cause: { name: 'AcpSessionMissing', message: 'The ACP runtime has no such session' } };
   if (sent.outcome === 'declined') return { result: 'rejected-before-admission', cause: { name: 'AdmissionDeclined', message: sent.reason ?? 'The ACP runtime declined the prompt' } };
   void sent.completion.then(result => {
-    if (result.success || result.error.code === 'CANCELLED' || (attempt.stopping && result.error.code === 'DISCONNECTED')) return;
-    if (result.error.code === TURN_RESUMES && !attempt.fork) {
-      void resumeTurn(sessionId, knownAcpRow(attempt).providerId, pending, result.error);
+    if (result.success) {
+      if (result.data?.resumes && !attempt.fork) void resumeTurn(sessionId, knownAcpRow(attempt).providerId, pending);
       return;
     }
+    if (result.error.code === 'CANCELLED' || (attempt.stopping && result.error.code === 'DISCONNECTED')) return;
     log.error('ACP prompt completion failed', { sessionId, requestId: sent.turnId, error: result.error });
     // The row was accepted (its chats saw it read), so the chats it came from hear that its turn failed.
     void sessionLifeSources.reportTurnFailure(pending, result.error).catch((error: unknown) =>
@@ -428,7 +428,8 @@ export function resumesTurn(pending: Pick<PendingRow, 'failure'>): boolean {
  * sign-in, on the same conversation, and the row goes once more as Gugu's continuation: what the turn already did
  * stays done. Its sources were never told of a failure; only when this cannot even start do they hear of one.
  */
-async function resumeTurn(sessionId: string, providerId: string, pending: PendingRow, cause: SerializedError): Promise<void> {
+async function resumeTurn(sessionId: string, providerId: string, pending: PendingRow): Promise<void> {
+  const cause = { name: 'TurnResumes', code: TURN_RESUMES, message: 'The sign-in under the turn expired; the turn continues on the renewed one' };
   try {
     const [{ sessionLife }, { renewReferencedCredential }] = await Promise.all([
       import('../sessions/session-life'), import('../agents/harness-connections')]);

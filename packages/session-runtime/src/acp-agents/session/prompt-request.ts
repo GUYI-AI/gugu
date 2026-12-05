@@ -1,5 +1,5 @@
 import type { AcpSendPromptError, AcpTranscriptParser, NormalizedEvent, QueuedPrompt, TranscriptTurnOutcome } from '@gugu/session-core/acp';
-import { acpErr, TURN_RESUMES } from '@gugu/session-core/acp';
+import { acpErr } from '@gugu/session-core/acp';
 import { ok, type Result } from '@gugu/session-shared';
 import type { SessionPromptResult } from './cell-deps';
 
@@ -14,9 +14,7 @@ export function cancelledPromptResult(sessionId: string, requestId?: string): Pr
 /** What a settled turn tells whoever waits on its prompt; a `resumed` one asks the host to continue it. */
 export function settledTurnResult(outcome: TranscriptTurnOutcome, cancelled?: () => PromptResult): PromptResult {
   if (outcome.kind === 'error') return acpErr.promptFailed({ name: 'ForegroundError', message: outcome.detail ?? outcome.reason ?? 'Foreground failed' });
-  if (outcome.kind === 'cancelled' && outcome.reason === 'resumed') {
-    return acpErr.promptFailed({ name: 'TurnResumes', code: TURN_RESUMES, message: 'The sign-in under the turn expired; it continues on the renewed one' });
-  }
+  if (outcome.kind === 'cancelled' && outcome.reason === 'resumed') return ok({ queued: false, resumes: true });
   return outcome.kind === 'cancelled' && cancelled ? cancelled() : ok({ queued: false });
 }
 

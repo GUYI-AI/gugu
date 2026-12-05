@@ -3751,8 +3751,10 @@ it('keeps the own-account reviewer selectable through the native authority', asy
 describe('a turn refused on a referenced sign-in', () => {
   // Claude's own report of an expired token (live reading in session-core `sign-in-failure.ts`).
   const expired = { message: 'OAuth token has expired. Please obtain a new token or refresh your existing token.', code: -32603, data: { errorKind: 'authentication_failed' } };
+  // Claude writes its notice as the agent's words before the turn ends with the same failure (mac1 stub cell 12-05).
   const refusing = (cell: SessionCell) => vi.fn(async () => {
     cell.push({ kind: 'agent_state', source: 'agent', state: 'running' });
+    cell.push({ kind: 'message', role: 'assistant', messageId: null, text: expired.message });
     cell.push({ kind: 'agent_state', source: 'agent', state: 'idle', stopReason: 'error', error: expired });
     return { stopReason: 'end_turn' as const };
   });
@@ -3762,8 +3764,10 @@ describe('a turn refused on a referenced sign-in', () => {
     const { cell } = makeCell(agent, { credentialReference: true });
     agent.prompt = refusing(cell);
     const result = await cell.prompt({ text: 'long task', clientMessageId: 'm-1' });
-    expect(cell.history().committed.at(-1)!.outcome).toEqual({ kind: 'cancelled', reason: 'resumed' });
-    expect(result).toMatchObject({ success: false, error: { cause: { code: 'TURN_RESUMES' } } });
+    const turn = cell.history().committed.at(-1)!;
+    expect(turn.outcome).toEqual({ kind: 'cancelled', reason: 'resumed' });
+    expect(turn.items.some(item => item.kind === 'message' && item.role === 'assistant'), 'the harness notice of the failure is not drawn').toBe(false);
+    expect(result).toEqual({ success: true, data: { queued: false, resumes: true } });
   });
 
   it('the continuation is not drawn as the person\'s words, and its own refusal is a sign-in they renew in their terminal', async () => {
