@@ -1,21 +1,35 @@
 import { parentPort } from 'node:worker_threads';
 import { foldRecord, type FoldReply, type FoldRequest } from './fold';
+import { startable, type FoldJob, type FoldLane } from './fold-schedule';
 
 const port = parentPort;
 if (!port) throw new Error('The session timeline fold requires a worker thread');
-/**
- * One fold of a session at a time, its checkpoint written before the next starts. The next then goes on from that
- * checkpoint, reading only what the record grew since. Two at once would each read the record whole, and each write
- * would keep only its own generation of stored turns, removing the other's: the checkpoint written last would name
- * stored turns the first write removed.
- */
-const folding = new Map<string, Promise<void>>();
 
-port.on('message', (message: { id: number; request: FoldRequest }) => {
-  const file = message.request.checkpoint;
-  const done = (folding.get(file) ?? Promise.resolve()).then(() => fold(message.id, message.request));
-  folding.set(file, done);
-  void done.then(() => { if (folding.get(file) === done) folding.delete(file); });
+/**
+ * The folds asked for, started as `startable` allows (`fold-schedule.ts`). One session's folds run one at a time, each
+ * with its checkpoint written before the next starts, which then goes on from it, reading only what the record grew
+ * since. Two at once would each read the record whole, and each write would keep only its own generation of stored
+ * turns, removing the other's: the checkpoint written last would name stored turns the first write removed.
+ */
+type Job = FoldJob & { id: number; request: FoldRequest };
+const queued: Job[] = [];
+const running: Job[] = [];
+
+function startReady(): void {
+  for (const job of startable(queued, running)) {
+    queued.splice(queued.indexOf(job), 1);
+    running.push(job);
+    // A fold that throws past its own reply (its port gone) still frees its place, then rejects loudly.
+    void fold(job.id, job.request).finally(() => {
+      running.splice(running.indexOf(job), 1);
+      startReady();
+    });
+  }
+}
+
+port.on('message', (message: { id: number; request: FoldRequest; lane: FoldLane }) => {
+  queued.push({ id: message.id, request: message.request, lane: message.lane, session: message.request.checkpoint });
+  startReady();
 });
 
 async function fold(id: number, request: FoldRequest): Promise<void> {
