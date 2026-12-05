@@ -351,11 +351,11 @@ export function flattenTier(
         return { replyActivity, standIn };
       }
 
-      // Failure and permission rows must remain discoverable without opening a historical A2A fold. A reply to the
-      // viewer folds its process once the run has moved past it; while the turn still ends on it, the process is what
-      // the viewer watches, so only the send goes into the A2G row.
+      // Failure and permission rows must remain discoverable without opening a historical A2A fold. A send folds its
+      // process once the run has moved past it; while the turn still ends on it, the process is what the viewer
+      // watches, whoever the send names, so only the send goes into the activity row.
       function keepsProcessOutsideFold(block: ConversationSegment, event: AgentActivityEvent | undefined) {
-        return mustStayVisible(block) || (event?.toViewer === true && live && block === blocks.at(-1));
+        return mustStayVisible(block) || (event?.direction === 'sent' && live && block === blocks.at(-1));
       }
 
       function mustStayVisible(block: ConversationSegment) {

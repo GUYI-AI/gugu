@@ -270,6 +270,21 @@ describe('approved A2A activity', () => {
     expect(t.host.textContent).toContain('Replied to you in gugu');
     expect(t.host.innerHTML).not.toContain('I answered your card.');
   });
+  it('keeps the run live while its last item is a group send, whoever the send names', async () => {
+    const send = (id: string, recipients: string[]): ChatMessage => ({ ...ordinary(`${id}:sent:receipt`), text: `${id} text`,
+      sentAddresses: { target: { kind: 'chat', conversationId: 'group', whisper: false, threadRootId: null },
+        recipients, confirmed: true, chatKind: 'group', replyTo: null } });
+    const liveLine = (t: Awaited<ReturnType<typeof mount>>) => !!t.host.querySelector('[data-slot="turn-process"][data-live="true"], [data-conversation-process][data-live="true"]');
+    for (const [id, recipients] of [['to-viewer', [`user:${me}`]], ['progress', ['user:someone-else']]] as const) {
+      const t = await mount(800, [turn('in', [delivery('incoming')])]);
+      const running: TranscriptTurn = { id: `card-${id}`, seq: 1, initiator: 'user',
+        items: [ordinary('The owner hands over a card.', 'user'), ordinary('Waiting for sleep'), send(id, [...recipients])] as TranscriptTurn['items'] };
+      // The send is the last item and the next step has not arrived yet: the run is still the one on screen.
+      t.state.transcript.activeTurn.set(running, 'generating');
+      await until(`the running process is drawn after a ${id} send`, () => !!t.host.textContent?.includes('Waiting for sleep'));
+      await until(`its process line is live after a ${id} send`, () => liveLine(t));
+    }
+  });
   it('joins a group reply to the viewer with adjacent agent activity in one row', async () => {
     const base: ChatMessage = { ...ordinary('reply:sent:receipt'), text: 'I answered your question.',
       sentAddresses: { target: { kind: 'chat', conversationId: 'group', whisper: false, threadRootId: null },
