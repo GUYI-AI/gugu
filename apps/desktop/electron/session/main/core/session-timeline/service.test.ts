@@ -61,6 +61,9 @@ const state = vi.hoisted(() => ({
   pendingWatchAvailable: true,
   pendingWatchCalls: [] as string[],
   pendingWatchDisposed: 0,
+  /** Held: the watch's first reading is not in until the test calls `readLive` (`watchSessionState`'s `onRead`). */
+  liveReadHeld: false,
+  readLive: null as null | (() => void),
   /** 用例手里的那根线：调它就等于运行时报了一批新的待答审批。 */
   emitPending: null as null | ((requests: PendingRequest[], queuedPrompts: Pick<QueuedPrompt, 'id' | 'text' | 'origin'>[], reply?: null, terminals?: readonly import('@gugu/session-core/acp/client').TerminalState[], active?: import('@gugu/session-core/acp/client').TranscriptTurn | null) => void),
   /** 活运行时报的会话选项(live-options 的桩);默认三格都没有。 */
@@ -288,11 +291,17 @@ vi.mock('@main/core/sessionpage/sessionpage-session-agent', () => ({
 vi.mock('./live-permissions', () => ({
   watchSessionState: async (
     conversationId: string,
-    onChange: (requests: PendingRequest[], queuedPrompts: Pick<QueuedPrompt, 'id' | 'text' | 'origin'>[], reply?: null, terminals?: readonly import('@gugu/session-core/acp/client').TerminalState[], active?: import('@gugu/session-core/acp/client').TranscriptTurn | null) => void
+    onChange: (requests: PendingRequest[], queuedPrompts: Pick<QueuedPrompt, 'id' | 'text' | 'origin'>[], reply?: null, terminals?: readonly import('@gugu/session-core/acp/client').TerminalState[], active?: import('@gugu/session-core/acp/client').TranscriptTurn | null) => void,
+    onRead: () => void = () => undefined
   ) => {
     state.pendingWatchCalls.push(conversationId);
-    if (!state.pendingWatchAvailable) return null;
+    if (!state.pendingWatchAvailable) {
+      onRead();
+      return null;
+    }
     state.emitPending = (requests, queue, reply, terminals = [], active) => onChange(requests, queue, reply, terminals, active);
+    state.readLive = onRead;
+    if (!state.liveReadHeld) onRead();
     return {
       dispose: () => {
         state.pendingWatchDisposed += 1;
@@ -469,6 +478,8 @@ describe('session timeline service', () => {
     service.setSessionTimelineFactory(null);
     service.setConnectionConfigRootResolver(null);
     state.pendingWatchAvailable = true;
+    state.liveReadHeld = false;
+    state.readLive = null;
     state.pendingWatchCalls = [];
     state.pendingWatchDisposed = 0;
     state.emitPending = null;
@@ -1445,6 +1456,29 @@ describe('session timeline service', () => {
       expect(events.length, 'no stand-in made now reaches the page').toBe(pushed);
       await writeFile(file, '{"type":"queue-operation"}\n');
       await awaitFact('the subscription followed the record', () => opened.length > 0 || undefined);
+      service.unsubscribe('sub-1');
+      await rm(dir, { recursive: true, force: true });
+    });
+
+    it("following the written record waits for the live runtime's first reading: the page is never told no turn is running", async () => {
+      // A real build (two takes): attached at once, the record's first push came 1–17 ms before the runtime's reading,
+      // with no running turn in it; the page drew a frame with the turn's progress gone.
+      state.liveReadHeld = true;
+      const { dir, file, events } = await notWrittenYet();
+      const record = makeTimeline();
+      service.setSessionTimelineFactory(async () => {
+        if (!existsSync(file)) throw new SessionRecordNotFoundError('no record yet', [file]);
+        return record.timeline;
+      });
+      const pushed = events.length;
+      state.readLive = null;
+      await writeFile(file, '{"type":"queue-operation"}\n');
+      await awaitFact('the record opened and its live watch began', () => state.readLive ?? undefined);
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      expect(record.timeline.listenerCount(), 'not attached before the reading').toBe(0);
+      expect(events.length, 'the stand-in stays what the page shows').toBe(pushed);
+      state.readLive!();
+      await awaitFact('attached once the reading is in', () => record.timeline.listenerCount() === 1 || undefined);
       service.unsubscribe('sub-1');
       await rm(dir, { recursive: true, force: true });
     });

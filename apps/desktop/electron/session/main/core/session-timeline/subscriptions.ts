@@ -114,6 +114,10 @@ export async function subscribe(
       if (acquired.waiting) awaitRecord(acquired.waiting);
       return stopped ? fail('unsubscribed', '订阅在建好之前就被退掉了') : { ok: true, value: null };
     }
+    // Following, so the reader is shown something already: keep it until the new timeline has the live runtime's first
+    // reading. ❌ attached at once: its first push would say no turn is running (a frame with the turn's progress gone,
+    // 1–17 ms before the reading arrives). ❌ on a first attach: a stuck runtime must not keep a reader from the record.
+    if (attached && entry !== attached.entry) await entry.liveRead;
     if (stopped || entry === attached?.entry) {
       release(entry);
       return stopped ? fail('unsubscribed', '订阅在建好之前就被退掉了') : { ok: true, value: null };
