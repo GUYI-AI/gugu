@@ -255,8 +255,8 @@ export async function isMissingMacDeveloperTool(
 }
 
 /**
- * Whether `candidate` is the main executable of an Electron desktop app: `LICENSE.electron.txt`, which every packaged
- * Electron app ships, sits beside it. A desktop app is never the CLI of the same name, and running it (`--version`,
+ * Whether `candidate` is the main executable of an Electron desktop app: `LICENSE.electron.txt`, which electron-builder
+ * writes beside the executable, is there. A desktop app is never the CLI of the same name, and running it (`--version`,
  * `acp`) starts or raises its window instead of answering. Windows only, because only there does the app answer the
  * CLI's name: the OpenCode desktop app installs `OpenCode.exe` into `%LOCALAPPDATA%\Programs\ai.opencode.desktop`, and a
  * case-insensitive `opencode` lookup finds it once that directory is on PATH (its Linux executable is `ai.opencode`; on
