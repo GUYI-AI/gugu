@@ -122,7 +122,7 @@ export function ComposerExpertPicker({ choice, onPick, teams = true, onOpenMarke
           ) : null}
           {catalog ? rows.map((expert) => (
             <MenuItem key={expert.id} className={selectedRow} checked={chosen?.id === expert.id} onClick={() => onPick(expert)}
-              data-testid="composer-expert-row" shortcut={<span aria-hidden className="opacity-0 group-data-highlighted/menu-item:opacity-100">↵</span>}>
+              data-testid="composer-expert-row">
               <span className="flex min-w-0 items-center gap-2.5" data-expert-id={expert.id}>
                 <ExpertFace catalog={catalog} expert={expert} size={32} />
                 <TwoLines title={expert.name} aside={expert.kind === 'team' ? translate('expert.leadAndMembers', { count: String(expert.teamMemberIds.length) }) : expert.profession} detail={expert.description} />

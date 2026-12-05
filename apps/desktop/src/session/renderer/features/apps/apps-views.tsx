@@ -41,8 +41,9 @@ const AppsMainPanel = observer(function AppsMainPanel(): ReactElement {
   const installed = location.installed;
   // Skills keep their own place: the tab never reads or writes the Installed one (apps-location `skills`). Experts show
   // their Installed in their own tab (AppsSettingsCard), not on the Installed page.
-  const listing = location.tab === 'skills' ? { place: location.skills ?? {}, key: 'skills' as const }
-    : location.tab === 'experts' ? undefined : installed && { place: installed, key: 'installed' as const };
+  const listing = location.tab === 'skills' ? { place: location.skills ?? {}, key: 'skills' as const, section: 'skills' as const }
+    : location.tab === 'experts' ? undefined
+    : installed && { place: installed, key: 'installed' as const, section: location.tab === 'market' ? 'apps' as const : location.tab };
   const [operations] = useState(createAppOperations);
 
   const closeAgentDetail = () => {
@@ -67,7 +68,7 @@ const AppsMainPanel = observer(function AppsMainPanel(): ReactElement {
                     agentDetailFrom: 'apps',
                   })}
                   installedPage={listing && <InstalledManager place={listing.place}
-                    section={location.tab === 'market' ? 'apps' : location.tab}
+                    section={listing.section}
                     onPlace={(next) => moveAppsLocation((here) => ({ ...here, [listing.key]: next }))}
                     onOpenAgent={(agentId, deviceId) => { void followLink({ kind: 'agent-app-detail', agentId, deviceId }); }}
                     onOpenApp={(appId, deviceId) => { void followLink({ kind: 'app-detail', extensionId: appId, deviceId }); }} />}

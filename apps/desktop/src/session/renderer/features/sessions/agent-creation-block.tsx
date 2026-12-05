@@ -179,7 +179,7 @@ function useAgentFolderChoice({ memoryKey, chatId, required = false, initial }: 
  * kept with the draft (`expertChoices`). A team in a group is its lead plus members, created by this composer; a team
  * picked on a private page is handed to a new group named after it (`handTeamToNewGroup`), whose box creates them.
  */
-function useAgentExpert(draftKey: string, chatId: string | null, folder: { deviceId: string; path: string } | null) {
+function useAgentExpert(draftKey: string, chatId: string | null, folder: { deviceId: string; path: string } | null | undefined) {
   const { translate } = useSessionMessages();
   const { navigate } = useNavigate();
   const catalog = useExpertCatalog();
