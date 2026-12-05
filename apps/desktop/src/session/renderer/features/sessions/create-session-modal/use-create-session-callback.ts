@@ -28,7 +28,12 @@ import { createComposerFileUploads } from '../acp/use-composer-file-uploads';
 import type { Expert } from '@/lib/experts';
 import { teamMemberCreation } from '../expert-team-members';
 import { giveExpertFaceAtBirth } from '../expert-agent-face';
-import { addPendingAgentCard, announceAgentCardLaunch, removePendingAgentCard } from '@/lib/messages/pendingAgentCardBridge';
+import { addPendingAgentCard, announceAgentCardLaunch, removePendingAgentCard, type PendingAgentCard } from '@/lib/messages/pendingAgentCardBridge';
+
+/** The card a send into a chat puts in its place (@@@pending-agent-card): its id is the session's first message's. */
+function pendingCardOf(chatId: string | null | undefined, id: string | undefined, sessionId: string, text: string, agentType: string | null | undefined): Omit<PendingAgentCard, 'createdAt'> | null {
+  return chatId && id ? { id, chatId, sessionId, text, ...(agentType ? { agentType } : {}) } : null;
+}
 
 interface CreatedSession {
   projectId: string;
@@ -425,7 +430,7 @@ export function useCreateSessionCallback({
         ...(birthChatId ? { birthGroup: { chatId: birthChatId, asTask: Boolean(agentCardChatId), ...(birthFolder && { folder: birthFolder }) } } : {}),
         ...birthExpert,
       };
-      return { createInput, message, selectionKey, card: cardId && agentCardChatId ? { id: cardId, chatId: agentCardChatId, sessionId, text, ...(input.provider ? { agentType: input.provider } : {}) } : null };
+      return { createInput, message, selectionKey, card: pendingCardOf(agentCardChatId, cardId, sessionId, text, input.provider) };
     };
     const { createInput, message, selectionKey, card } = prepare();
     // #6264 别的机器上还没装所选的家:先在那台机器上装好再建(装不上就不建,原因说出来)。
