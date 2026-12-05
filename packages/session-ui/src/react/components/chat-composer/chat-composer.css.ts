@@ -1642,6 +1642,24 @@ export const composerPanelItemIcon = style({
  * 勾那一列只有 14px,没选中的行不再空出 `composerPanelItem` 那 2.25rem 的勾位。
  */
 const MODEL_ROW_INLINE_PADDING = '1rem';
+/**
+ * The search row above the model list (@@@model-search-field) takes the rows' geometry: the list's 2px padding
+ * (`ComboboxList` padding={2}), the same reserved scrollbar gutter, the row inset, the row's icon slot and gap — so
+ * the magnifier and the typed text start where a row's icon and name start, whatever the platform's scrollbar takes.
+ * It sits on the panel's own surface: a grey field next to the selected row read as a second selected row.
+ */
+export const modelSearchField = style({
+  backgroundColor: 'transparent',
+  overflow: 'hidden',
+  scrollbarGutter: 'stable both-edges',
+  paddingLeft: `calc(2px + ${MODEL_ROW_INLINE_PADDING})`,
+  gap: '0.5rem',
+});
+globalStyle(`${modelSearchField} > [data-align="inline-start"]`, { paddingLeft: 0 });
+// The row's icon slot drops 3px to sit on a two-line row's first line; the one-line field centres it.
+globalStyle(`${modelSearchField} > [data-align="inline-start"] > *`, { marginTop: 0 });
+globalStyle(`${modelSearchField} > input`, { paddingLeft: 0 });
+
 export const modelPanelItemCompact = style({
   alignItems: 'center',
   paddingTop: '0.375rem',

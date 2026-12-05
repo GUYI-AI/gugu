@@ -454,8 +454,10 @@ function useComposerModelListFocus(
  */
 function ModelSearchField({ value, onChange, label }: { value: string; onChange: (value: string) => void; label: string }) {
   return (
-    <InputGroup.Root variant="embedded">
-      <InputGroup.Addon align="inline-start"><Search /></InputGroup.Addon>
+    <InputGroup.Root variant="embedded" className={styles.modelSearchField}>
+      <InputGroup.Addon align="inline-start">
+        <span className={styles.composerPanelItemIcon} aria-hidden="true"><Search size={14} /></span>
+      </InputGroup.Addon>
       <InputGroup.Input value={value} aria-label={label} placeholder={label} data-testid="composer-model-search"
         onChange={event => {
           // The panel opens upward from the trigger: keep its opened height so the field does not slide down as
