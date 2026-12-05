@@ -41,13 +41,29 @@ describe('expert tools', () => {
     expect(parsed.error?.issues.map((issue) => issue.path[0])).toEqual(['tags'])
   })
 
-  it('expert_use puts the expert on this agent and answers with its block', async () => {
+  // Every read is judged by the agent (identity.experts_as), not by the owner's token on the table.
+  it('expert_use puts the expert on this agent and answers with its block, read as the agent', async () => {
     const calls: unknown[] = []
-    const restRpc = async (name: string, body: unknown) => { calls.push([name, body]); return null }
-    const restGet = async () => [MEMBER]
-    const out = String(await callTool(CONTEXT, 'expert_use', { expert_id: 'qa' }, { restRpc, restGet }))
-    expect(calls).toEqual([['use_expert', { p_agent_user_id: 'agent-1', p_expert_id: 'qa', p_team_id: null }]])
+    const restRpc = async (name: string, body: unknown) => { calls.push([name, body]); return name === 'experts_as' ? [MEMBER] : null }
+    const out = String(await callTool(CONTEXT, 'expert_use', { expert_id: 'qa' }, { restRpc }))
+    expect(calls).toEqual([
+      ['use_expert', { p_agent_user_id: 'agent-1', p_expert_id: 'qa', p_team_id: null }],
+      ['experts_as', { p_as_user_id: 'agent-1', p_ids: ['qa'], p_kind: null }],
+    ])
     expect(out).toContain('<expert name="测试工程师"')
+  })
+
+  it('expert_list reads as the agent and shows each expert\'s card, and whether it is the account\'s own', async () => {
+    const calls: unknown[] = []
+    const row = { ...MEMBER, slug: 'qa', kind: 'expert', category: 'engineering', description: 'd', tags: ['a', 'b', 'c'], quick_prompts: ['1', '2', '3'],
+      owner_user_id: null, team_lead_id: null, team_member_ids: null, sort_order: 3 }
+    const restRpc = async (name: string, body: unknown) => { calls.push([name, body]); return [row] }
+    const out = await callTool(CONTEXT, 'expert_list', { kind: 'expert' }, { restRpc })
+    expect(calls).toEqual([['experts_as', { p_as_user_id: 'agent-1', p_ids: null, p_kind: 'expert' }]])
+    expect(JSON.parse(String(out)).items).toEqual([{
+      id: 'qa', kind: 'expert', name: '测试工程师', profession: '质量保障', category: 'engineering', description: 'd',
+      tags: ['a', 'b', 'c'], quick_prompts: ['1', '2', '3'], mine: false,
+    }])
   })
 })
 
@@ -57,8 +73,8 @@ describe('session context', () => {
       const path = new URL(url).pathname + new URL(url).search
       const body = path.includes('/rpc/list_my_chats_as') ? []
         : path.includes('/users?') ? [{ display_name: 'A', gugu_number: null, bio: null, owner_user_id: null }]
-          : path.includes('/agent_experts?') ? [{ expert_id: 'lead', team_id: 'team' }]
-            : path.includes('/experts?') ? [LEAD, TEAM]
+          : path.includes('/rpc/agent_expert_as') ? [{ expert_id: 'lead', team_id: 'team' }]
+            : path.includes('/rpc/experts_as') ? [LEAD, TEAM]
               : (() => { throw new Error(`unexpected ${path}`) })()
       return new Response(JSON.stringify(body), { status: 200 })
     }
