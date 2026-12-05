@@ -7,7 +7,7 @@ import type { phoneDeviceRow } from '../phone-device/phoneDeviceRow'
 
 export const phoneAgentAvailable = () => Capacitor.isNativePlatform() && Capacitor.getPlatform() === 'android' && Capacitor.isPluginAvailable('GuguAgent')
 
-export interface PhoneAgentState {
+interface PhoneAgentState {
   ownerId?: string
   sessionId?: string
   status: 'idle' | 'running' | 'done' | 'failed' | 'cancelled' | 'interrupted'
@@ -48,7 +48,7 @@ export interface PhoneAgentHostCall {
 }
 export interface PhoneAgentHostReply { result?: unknown; error?: DeviceRpcError }
 
-export interface PhoneAgentHostConfig {
+interface PhoneAgentHostConfig {
   ownerId: string
   deviceId: string
   installId: string

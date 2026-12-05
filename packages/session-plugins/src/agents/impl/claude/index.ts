@@ -498,8 +498,4 @@ export const provider = registerPluginBehavior(plugin, {
   trust: buildClaudeTrustBehavior(),
 });
 
-export {
-  CLAUDE_GUGU_CAPABILITY_PACKAGE,
-  claudeSessionBundleDescriptor,
-  materializeClaudeSessionBundle,
-};
+export { CLAUDE_GUGU_CAPABILITY_PACKAGE };

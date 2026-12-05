@@ -28,7 +28,7 @@ const text = 'text-[length:var(--font-body)] leading-[1.5]'
 const caption = 'text-[length:var(--font-caption)] leading-[1.5]'
 
 /** 给人看的只有那几类原因(common 词条 `cloudComputer.reason.*`);管家原话、异常原文进日志。 */
-export type CloudComputerActionFailure = { kind: CloudComputerFailureKind }
+type CloudComputerActionFailure = { kind: CloudComputerFailureKind }
 type ActionFailure = CloudComputerActionFailure
 
 function failureOf(error: unknown, action: string): ActionFailure {
@@ -37,7 +37,7 @@ function failureOf(error: unknown, action: string): ActionFailure {
 }
 
 /** 没成的原因 → 一句话 + 句尾动作。免费档 / 积分用完各有自己的去处,别的是「没开成：」「没能唤醒：」+ 那一类原因。 */
-export function CloudComputerRefusal({
+function CloudComputerRefusal({
   failure,
   prefixKey,
   onUpgrade,
@@ -183,81 +183,5 @@ export function CloudComputerProvisionPanel({
       )}
       {!failed && failure && <CloudComputerRefusal failure={failure} prefixKey="devices.cloud.provisionFailed" onUpgrade={onUpgrade} />}
     </div>
-  )
-}
-
-/**
- * 设备行上云电脑那一格状态(替掉「在线 / 上次在线」):在线;开通中;收回着 / 正在起来 = 不说(owner 10-17 ❌「休息中 / 正在醒来」);
- * 出错(连不上、建助理没成)时是「连不上：云电脑那边出了问题。」+ 「重试」(/wake);管家那句原因进日志(store)。
- */
-export function CloudComputerRowStatus({
-  device,
-  snapshot,
-  onUpgrade,
-  provisionShown = false,
-}: {
-  device: Device
-  snapshot: CloudComputerSnapshot
-  onUpgrade?: () => void
-  /** 开通进度那一块正摆着:出错的原因与「重试」在那一块里说,行上只说「没开成」(❌ 说两遍)。 */
-  provisionShown?: boolean
-}) {
-  const { t } = useTranslation('settings')
-  const { t: tc } = useTranslation('common')
-  const [failure, setFailure] = useState<ActionFailure | null>(null)
-  const wake = useCallback(async () => {
-    setFailure(null)
-    try {
-      await wakeCloudComputer()
-    } catch (error) {
-      setFailure(failureOf(error, 'wake'))
-    }
-  }, [])
-  if (failure) {
-    return (
-      <span className="text-[var(--danger-fg)]" data-testid="settings-cloud-computer-status" data-status="wake-failed">
-        {failure.kind === 'credits_exhausted'
-          ? <>{t('devices.cloud.creditsExhausted')}{onUpgrade && billingLinksAvailable() && <>{' '}<InlineAction onClick={onUpgrade}>{t('devices.cloud.topUp')}</InlineAction></>}</>
-          : <>{t('devices.cloud.wakeFailed')}{tc(`cloudComputer.reason.${failure.kind}`)}{' '}<InlineAction onClick={() => void wake()}>{t('devices.retry')}</InlineAction></>}
-      </span>
-    )
-  }
-  if (snapshot.state === 'error' && provisionShown) {
-    return <span className="text-[var(--danger-fg)]" data-testid="settings-cloud-computer-status" data-status="error">{t('devices.cloud.provisionFailedShort')}</span>
-  }
-  if (snapshot.state === 'error') {
-    return (
-      <span className="text-[var(--danger-fg)]" data-testid="settings-cloud-computer-status" data-status="error">
-        {t('devices.cloud.wakeFailed')}{tc(`cloudComputer.reason.${cloudComputerSnapshotFailureKind(snapshot)}`)}{' '}
-        <InlineAction onClick={() => void wake()} testId="settings-cloud-computer-wake-retry">{t('devices.retry')}</InlineAction>
-      </span>
-    )
-  }
-  const presence = device.cloud_computer
-  if (presence === 'asleep' || presence === 'waking') return null
-  if (presence || snapshot.state === 'provisioning') {
-    const key = presence ?? 'provisioning'
-    return <span data-testid="settings-cloud-computer-status" data-status={key}>{t(`devices.cloud.presence.${key}`)}</span>
-  }
-  // 管家那边已经没有它(刚关掉、列表还没刷新):照这一行本来的在线与否说。
-  return <span data-testid="settings-cloud-computer-status" data-status="plain">{t(device.is_online ? 'devices.online' : 'devices.offline')}</span>
-}
-
-/**
- * 状态点:运行中 = live 实心;离线 = 墨色。收回着 / 正在起来 = 不画(#7199 owner 10-17:那是后台资源的事,
- * ❌ 说「休眠中 / 正在醒来」—— 旁边那句已经不说了,点也 ❌ 用空心圈、呼吸去说同一件事)。
- */
-export function CloudComputerDot({ device }: { device: Device }) {
-  const presence = device.cloud_computer
-  if (presence === 'asleep' || presence === 'waking') return null
-  return (
-    <span
-      aria-hidden
-      data-presence={presence ?? 'none'}
-      className={cn(
-        'size-[7px] shrink-0 rounded-[var(--radius-circle)]',
-        presence === 'awake' || device.is_online ? 'bg-live' : 'bg-[var(--faint-fg)]',
-      )}
-    />
   )
 }

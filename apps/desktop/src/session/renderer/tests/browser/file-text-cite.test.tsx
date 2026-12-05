@@ -10,6 +10,9 @@ import '@gugu/session-ui/styles/global'
 import '@gugu/session-ui/theme/theme.css'
 import '@gugu/session-ui/theme/semantic.css'
 import '@/styles/tokens.css'
+// project-selectors / open-web-link read the store through app-state-ref, which app-state binds when it loads;
+// this test loaded app-state only through them, so load it here as before.
+import '@renderer/lib/stores/app-state'
 
 let host: HTMLDivElement, root: Root
 afterEach(async () => {

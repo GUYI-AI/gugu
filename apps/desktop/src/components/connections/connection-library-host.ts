@@ -1,20 +1,19 @@
-import type { ConnectionMetadataStore } from './connection-metadata'
+import type { ConnectionMetadataStore } from '@/lib/connection-metadata'
 import { builtinConnectionCatalog } from './builtin-connection-catalog'
 import { readOwnerConnectionMetadata } from './owner-connection-metadata'
 import type { LibraryHost, LibraryIntegrationsRpc, LibraryGithubRpc } from '@/session/renderer/features/library/library-host'
 import type { GitHubAccountSummary } from '@/session/shared/github'
-import { readAssistantPanelIntegrations } from '../assistant/assistant-panel-integrations'
 import { translateSessionMessage } from '@/session/renderer/localization/locale-store'
-import { waitForAssistantControl } from '@/lib/assistantControlReady'
-import { isAssistantActionRefusal } from '@/lib/assistantActionRefusal'
+import { waitForConnectionControl } from '@/lib/connectionControlReady'
+import { isConnectionActionRefusal } from '@/lib/connectionActionRefusal'
 import { rendererLogger } from '@/lib/log'
 import { anySignal } from '@gugu/core/shared/anySignal'
 import { supportedCliIntegrations } from '@shared/integration-cli-platform'
 
-const log = rendererLogger('assistant/authorization')
+const log = rendererLogger('connections/authorization')
 
 /** Read-only cloud metadata plus explicit existing authorization actions. */
-export function connectionLibraryHost(base: LibraryHost, panel: ConnectionMetadataStore | undefined, prepare: (signal?: AbortSignal) => Promise<void>,loadError?: unknown, ownerMode = true): LibraryHost {
+export function connectionLibraryHost(base: LibraryHost, panel: ConnectionMetadataStore | undefined, prepare: (signal?: AbortSignal) => Promise<void>,loadError?: unknown): LibraryHost {
   let prepared = false
   const authorizationVersions = new Map<string,number>()
   const pendingPreparations = new Map<string, Set<AbortController>>()
@@ -26,18 +25,18 @@ export function connectionLibraryHost(base: LibraryHost, panel: ConnectionMetada
   async function prepareAction(signal?: AbortSignal) {
     signal?.throwIfAborted()
     await requirePanel().assertCurrent()
-    if (ownerMode) await requirePanel().snapshot()
+    await requirePanel().snapshot()
     signal?.throwIfAborted()
     await prepare(signal)
     signal?.throwIfAborted()
     await requirePanel().assertCurrent()
     if (base.remote) {
       try {
-        await waitForAssistantControl(() => base.integrations.checkConfiguredConnections(), () => requirePanel().assertCurrent(), undefined, signal)
+        await waitForConnectionControl(() => base.integrations.checkConfiguredConnections(), () => requirePanel().assertCurrent(), undefined, signal)
       } catch (cause) {
         signal?.throwIfAborted()
         await requirePanel().assertCurrent()
-        if (isAssistantActionRefusal(cause)) throw cause
+        if (isConnectionActionRefusal(cause)) throw cause
         throw new Error(translateSessionMessage('deviceScope.unreachable', { device: base.remote.deviceLabel }), { cause })
       }
     }
@@ -69,7 +68,7 @@ export function connectionLibraryHost(base: LibraryHost, panel: ConnectionMetada
     return () => { subscriptions.delete(subscription); subscription.dispose?.() }
   }
   const requirePanel = () => { if (!panel) throw loadError ?? new Error('Connection account is still loading'); return panel }
-  const read = (locale = 'en-US') => ownerMode ? readOwnerConnectionMetadata(requirePanel(),locale) : readAssistantPanelIntegrations(requirePanel(),locale)
+  const read = (locale = 'en-US') => readOwnerConnectionMetadata(requirePanel(),locale)
   async function accounts(provider: string) {
     return (await requirePanel().collection('integrations')).filter(row => row.data.providerId === provider && typeof row.data.accountId === 'string')
   }
@@ -78,11 +77,11 @@ export function connectionLibraryHost(base: LibraryHost, panel: ConnectionMetada
     return { success: true as const }
   }
   const integrations: LibraryIntegrationsRpc = {
-    list: async locale => supportedCliIntegrations(ownerMode ? builtinConnectionCatalog(locale ?? 'en-US') : (await read(locale)).items,base.executionHost),
+    list: async locale => supportedCliIntegrations(builtinConnectionCatalog(locale ?? 'en-US'),base.executionHost),
     checkConfiguredConnections: async () => (await read()).configured,
     checkAllConnections: async () => (await read()).statuses,
     accounts: async provider => Promise.all((await accounts(provider)).map(async row => {
-      const data = JSON.parse(new TextDecoder().decode(await requirePanel().body(row)))
+      const data: { connectedAt?: unknown } = JSON.parse(new TextDecoder().decode(await requirePanel().body(row)))
       if (typeof data.connectedAt !== 'number') throw new Error('Saved account metadata is unavailable')
       return { accountId: String(row.data.accountId),displayName: String(row.data.displayName ?? ''),connectedAt: data.connectedAt,isDefault: row.data.isDefault === true,fields: {} }
     })),
@@ -112,8 +111,8 @@ export function connectionLibraryHost(base: LibraryHost, panel: ConnectionMetada
       await requirePanel().assertCurrent()
       try { return await base.integrations.cliLoginWait(provider) }
       catch (error) {
-        log.warn({ provider, code: (error as { code?: string } | null)?.code, refused: isAssistantActionRefusal(error) }, 'authorization status disconnected')
-        if (!base.remote || isAssistantActionRefusal(error)) throw error
+        log.warn({ provider, code: (error as { code?: string } | null)?.code, refused: isConnectionActionRefusal(error) }, 'authorization status disconnected')
+        if (!base.remote || isConnectionActionRefusal(error)) throw error
         // A known sleeping host can be rejected before its pipe opener runs.
         // This is an active authorization's idempotent status read: resume it
         // through preparation, then read the same operation once more.
@@ -126,13 +125,13 @@ export function connectionLibraryHost(base: LibraryHost, panel: ConnectionMetada
           // Resume can hand the connection from realtime back to its SSH tunnel.
           // A read in that handoff is safe to retry within the same deadline.
           try {
-            await waitForAssistantControl(async () => { result = await base.integrations.cliLoginWait(provider) }, async () => {
+            await waitForConnectionControl(async () => { result = await base.integrations.cliLoginWait(provider) }, async () => {
               await requirePanel().assertCurrent()
               if ((authorizationVersions.get(provider) ?? 0) !== version) throw new Error(translateSessionMessage('integrations.authorizationCancelled'))
             }, 90_000, signal)
           } catch (cause) {
             signal.throwIfAborted()
-            if (isAssistantActionRefusal(cause)) throw cause
+            if (isConnectionActionRefusal(cause)) throw cause
             throw new Error(translateSessionMessage('deviceScope.unreachable', { device: deviceLabel }), { cause })
           }
           log.info({ provider, status: result!.status }, 'authorization status resumed')
@@ -145,9 +144,9 @@ export function connectionLibraryHost(base: LibraryHost, panel: ConnectionMetada
   }
   async function githubAccounts(): Promise<GitHubAccountSummary[]> {
     const rows = await accounts('github')
-    const requested = rows.filter(row => row.data.isDefault === true).sort((a,b) => BigInt(a.revision) > BigInt(b.revision) ? -1 : 1)[0]
+    const requested = rows.filter(row => row.data.isDefault === true).sort((a,b) => BigInt(a.revision) > BigInt(b.revision) ? -1 : 1).at(0)
     return Promise.all(rows.map(async row => {
-      const data = JSON.parse(new TextDecoder().decode(await requirePanel().body(row)))
+      const data: { host?: unknown; login?: unknown; avatarUrl?: unknown; credentialSource?: unknown } = JSON.parse(new TextDecoder().decode(await requirePanel().body(row)))
       if (typeof data.host !== 'string' || typeof data.login !== 'string') throw new Error('Saved GitHub account metadata is unavailable')
       return { accountId: String(row.data.accountId),host: data.host,login: data.login,avatarUrl: typeof data.avatarUrl === 'string' ? data.avatarUrl : '',
         credentialSource: data.credentialSource === 'cli' ? 'cli' : data.credentialSource === 'device_flow' ? 'device_flow'
@@ -156,17 +155,16 @@ export function connectionLibraryHost(base: LibraryHost, panel: ConnectionMetada
       }
     }))
   }
-  return { ...base,key: panel ? ownerMode ? `owner-connections:${panel.ownerId}:${panel.authorityEpoch ?? ''}:${panel.deviceId ?? 'all'}:${base.key}`
-    : `assistant-panel:${panel.ownerId}:${panel.assistantId}${panel.authorityEpoch ? `:${panel.authorityEpoch}` : ''}` : ownerMode ? 'connections:loading' : 'assistant-panel:loading',
-    ...(ownerMode ? { connectionMetadata: panel,connectionMetadataExpected: true,connectionMetadataError: loadError } : {}),
-    prepareAssistantAction: prepareAction,integrations,
+  return { ...base,key: panel ? `owner-connections:${panel.ownerId}:${panel.authorityEpoch ?? ''}:${panel.deviceId ?? 'all'}:${base.key}` : 'connections:loading',
+    connectionMetadata: panel,connectionMetadataExpected: true,connectionMetadataError: loadError,
+    prepareConnectionAction: prepareAction,integrations,
     github: {
       listAccounts: githubAccounts,
       async removeAccount(accountId) { await disconnect('github',accountId); return { success: true,accounts: await githubAccounts() } },
       async setDefaultAccount(accountId) {
         const row = (await accounts('github')).find(row => row.data.accountId === accountId)
         if (!row) return { success: false,error: 'The account no longer exists' }
-        await requirePanel().save(row,ownerMode ? { providerId: 'github',accountId,isDefault: true } : { ...row.data,isDefault: true })
+        await requirePanel().save(row,{ providerId: 'github',accountId,isDefault: true })
         const account = (await githubAccounts()).find(row => row.accountId === accountId)!
         return { success: true,account }
       },

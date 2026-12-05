@@ -15,7 +15,7 @@ export type PaneLayoutNode =
 
 export type PaneEdge = 'left' | 'right' | 'top' | 'bottom';
 
-export const edgeOrientation = (edge: PaneEdge): PaneSplitOrientation =>
+const edgeOrientation = (edge: PaneEdge): PaneSplitOrientation =>
   edge === 'left' || edge === 'right' ? 'horizontal' : 'vertical';
 
 const before = (edge: PaneEdge) => edge === 'left' || edge === 'top';
@@ -127,7 +127,7 @@ function removeWithShares(node: PaneLayoutNode, paneId: string): PaneLayoutNode 
 }
 
 /** Sizes that add up to 100, in the same proportions (all zero → even). Not rounded: a width comes back as it was left. */
-export function normalize(sizes: readonly number[]): number[] {
+function normalize(sizes: readonly number[]): number[] {
   const total = sizes.reduce((sum, size) => sum + Math.max(0, size), 0);
   if (total <= 0) return evenSizes(sizes.length);
   const result = sizes.map((size) => (Math.max(0, size) / total) * 100);
@@ -176,8 +176,8 @@ export function layoutFor(paneIds: readonly string[], saved: PaneLayoutSnapshotN
   return { type: 'split', id: splitId(), orientation: 'horizontal', children: paneIds.map(paneLeaf), sizes };
 }
 
-function restoreNode(node: PaneLayoutSnapshotNode, ids: ReadonlySet<string>): PaneLayoutNode | null {
-  if ('pane' in node) return ids.has(node.pane) ? paneLeaf(node.pane) : null;
+function restoreNode(node: PaneLayoutSnapshotNode, ids: Set<string>): PaneLayoutNode | null {
+  if ('pane' in node) return ids.delete(node.pane) ? paneLeaf(node.pane) : null;
   const kept: { child: PaneLayoutNode; size: number }[] = [];
   node.children.forEach((child, index) => {
     const restored = restoreNode(child, ids);

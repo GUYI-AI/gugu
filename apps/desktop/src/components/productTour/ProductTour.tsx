@@ -61,10 +61,8 @@ export function ProductTour({ userId, steps, start, onDone }: {
   }, [])
 
   // 普通目标照常能点;之后键盘换步时,焦点回新卡片,不留在刚才的功能入口。
-  useLayoutEffect(() => {
-    const popup = card.current
-    if (popup) (popup.querySelector<HTMLElement>('[data-primary]') ?? popup).focus({ preventScroll: true })
-  }, [step, target?.element])
+  const focusTarget = () => card.current?.querySelector<HTMLElement>('[data-primary]') ?? card.current
+  useLayoutEffect(() => { focusTarget()?.focus({ preventScroll: true }) }, [step, target?.element])
 
   // 进度先在界面上走,再串行存到账号:存是为了换设备接着看,❌ 锁住下一步。
   const persist = (state: ProductTourState) => {
@@ -99,15 +97,6 @@ export function ProductTour({ userId, steps, start, onDone }: {
     persist({ step: remaining[index], status: 'active' })
   }, [ended, measured, target, last, tourSteps, index]) // eslint-disable-line react-hooks/exhaustive-deps -- Progress callbacks use this render's route; their identity must not restart a settled measurement.
 
-  // Opening the highlighted sample is an alternative to Next.
-  useEffect(() => {
-    if (!target?.action) return
-    const element = target.element
-    const advance = () => next()
-    element.addEventListener('click', advance)
-    return () => element.removeEventListener('click', advance)
-  })
-
   // 键盘(规范 2.2):Enter / → 下一步,← 上一步,Esc 跳过;Tab 只在卡片里转。
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -134,14 +123,13 @@ export function ProductTour({ userId, steps, start, onDone }: {
   })
 
   if (ended || !target || !rect) return null
-  const copy = step === 'tasks' && target.action ? 'tasksSample' : step
   return <>
     <Spotlight rect={rect} />
     <TourBubble
       anchor={target.element} side="right" align="start" alignOffset={-PAD} sideOffset={PAD + 12} collisionPadding={12} positionerClassName="product-tour-positioner"
-      popupRef={card} initialFocus={() => card.current?.querySelector<HTMLElement>('[data-primary]') ?? card.current}
+      popupRef={card} initialFocus={focusTarget}
       testId={`product-tour-step-${step}`} buttonTestIdPrefix="product-tour"
-      current={index + 1} total={tourSteps.length} title={t(`steps.${copy}.title`)} body={t(`steps.${copy}.body`)} error={error}
+      current={index + 1} total={tourSteps.length} title={t(`steps.${step}.title`)} body={t(`steps.${step}.body`)} error={error}
       onSkip={() => exit('skipped')} onPrevious={index > 0 ? previous : undefined} onNext={next}
     />
   </>

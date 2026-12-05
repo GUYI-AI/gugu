@@ -1,6 +1,6 @@
 import { fileBaseName } from '@renderer/features/sessions/stores/workspace-path';
 
-export interface FileTabLabel {
+interface FileTabLabel {
   name: string;
   /** 同名时补在名字后面、能把它和别的同名页签分开的那截路径;不重名时没有。 */
   hint?: string;

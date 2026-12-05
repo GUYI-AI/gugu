@@ -14,12 +14,10 @@
 import { spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { mkdirSync, readFileSync, readdirSync, rmSync } from 'node:fs'
-import { createRequire } from 'node:module'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '../..')
-const require = createRequire(join(repoRoot, 'package.json'))
 
 export const CACHE_ROOT: string = join('node_modules', '.cache', 'eslint')
 
@@ -47,8 +45,8 @@ function main(): void {
       if (entry !== bucket) rmSync(join(cacheRoot, entry), { recursive: true, force: true })
     }
   }
-  const eslintBin = join(dirname(require.resolve('eslint/package.json')), 'bin', 'eslint.js')
-  const result = spawnSync(process.execPath, [eslintBin, ...eslintArgs(process.argv.slice(2), { bucketDir, noCache })], {
+  const lint = join(repoRoot, 'scripts/checks/eslint-ratchet.mjs')
+  const result = spawnSync(process.execPath, [lint, ...eslintArgs(process.argv.slice(2), { bucketDir, noCache })], {
     cwd: repoRoot,
     stdio: 'inherit',
   })

@@ -3,6 +3,8 @@ import { until } from '../../../../../../../tests/support/awaitCondition';
 
 async function getPtyModule() {
   const pty = await import('@renderer/lib/pty/pty');
+  // app-state-ref is bound when app-state loads; this import loaded app-state only through modules that read the ref.
+  await import('@renderer/lib/stores/app-state');
   await pty.loadXterm();
   return pty;
 }

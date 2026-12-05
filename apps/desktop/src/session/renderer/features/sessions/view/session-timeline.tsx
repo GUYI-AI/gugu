@@ -9,7 +9,7 @@ import { SessionTimelineRail } from './session-timeline-rail';
 import type { TimelineTurn } from './session-timeline-turns';
 import { useOutline } from './session-timeline-outline';
 import { useTranscriptTimeline } from './use-transcript-timeline';
-import { askTaskReveal } from '@/hooks/useSourceMessageReveal';
+import { askSessionReveal } from '@/hooks/useSourceMessageReveal';
 import { UI_EVENTS } from '@/lib/uiEvents';
 import { messageQuoteLink } from '@gugu/core/shared/ui/messageQuote';
 
@@ -70,7 +70,7 @@ function useSessionTimelineProjection<T>(
 const selectTurns = (turns: TimelineTurn[]) => turns;
 const selectHasTurns = (turns: TimelineTurn[]) => turns.length > 0;
 
-export function useSessionTimelineTurns(sessionId: string | undefined) {
+function useSessionTimelineTurns(sessionId: string | undefined) {
   return useSessionTimelineProjection(sessionId, selectTurns);
 }
 
@@ -80,7 +80,7 @@ export function useSessionTimelinePresence(sessionId: string | undefined) {
 }
 
 /**
- * The turn under the reading line, read off the transcript DOM. The engine
+ * The turn under the reading line, read off the transcript DOM — the last turn once the transcript is scrolled to its end. The engine
  * owns scrolling and virtualisation and exposes no「current anchor」, so the
  * rail listens for scroll in the capture phase on its own parent — scroll
  * does not bubble, but it does capture, and this survives the chat root
@@ -119,7 +119,7 @@ function useReadingTurn(
         }
       }
     }
-    return observeReadingTurn(host, turnOfItem, setCurrent);
+    return observeReadingTurn(host, turnOfItem, setCurrent, turnsRef.current.at(-1)?.id ?? null);
   }, [navRef, signature]);
   return current;
 }
@@ -143,7 +143,7 @@ export const SessionTimeline = observer(function SessionTimeline({
         // A turn that is not loaded is revealed the way a search hit is: the transcript loads back to it, then shows it.
         const reference = turns.find((turn) => turn.anchorItemId === anchorItemId)?.reference;
         if (!reference) { store?.scrollToItem(anchorItemId); return; }
-        askTaskReveal(sessionId, messageQuoteLink({ kind: 'session', sessionId, itemId: reference }));
+        askSessionReveal(sessionId, messageQuoteLink({ kind: 'session', sessionId, itemId: reference }));
         window.dispatchEvent(new CustomEvent(UI_EVENTS.chatAsked));
       }}
       railRef={navRef}

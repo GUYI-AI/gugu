@@ -22,6 +22,14 @@ const cliLoginMethodSchema = z.object({
   headlessArgs: z.array(z.string()).optional(),
   /** 只加在登录进程上的环境变量(两种 `args` 都带)。 */
   env: z.record(z.string(), z.string()).optional(),
+  /**
+   * 从这个版本起 `args` 跑不通(OpenCode 2.x 删了 `auth login -p`,换成要方向键选的菜单,咕咕的登录窗口没有终端)。
+   * 读到的 CLI 版本在它及以上时，登录窗口不起这条命令，改说「这里登不了」并给出 `manualArgs`,让人在自己的终端里登。
+   * 版本用这一家已有的安装读数(`AgentInstallationStatus.version`),❌ 为登录再探一次。
+   */
+  unsupportedFrom: z.string().optional(),
+  /** 版本在 `unsupportedFrom` 及以上时，让人自己在终端里敲的那条命令的参数(相对这家 CLI)。 */
+  manualArgs: z.array(z.string()).optional(),
 });
 
 const apiKeyEnvVarSchema = z.object({
@@ -136,6 +144,12 @@ export type AgentAuthStatus =
 
 export type AgentAuthContext = {
   cli: string;
+  /**
+   * The version of `cli` as the session-start version gate reads it (the same reading and cache), for a harness
+   * whose commands differ by version (OpenCode 2.x needs `--standalone`, 1.x rejects it). null when the harness
+   * declares no version requirement or the version could not be read.
+   */
+  cliVersion?: string | null;
   exec: (
     command: string,
     args?: string[],

@@ -1,17 +1,32 @@
 import { READING_LINE } from './session-timeline-geometry';
 
-/** Read the first row crossing the reading line from browser-owned intersection geometry. */
+/** Scrolled to the end, within a pixel or two of rounding: nothing below the viewport is left to read. */
+const AT_BOTTOM_SLACK = 2;
+
+/**
+ * Read the first row crossing the reading line from browser-owned intersection geometry — except at the bottom, where
+ * the turn being read is the last one: the reading line sits near the top, so the last few turns never reach it once the
+ * transcript is scrolled to its end, and what the reader is looking at there is the newest turn (白石 2026-12-05).
+ */
 export function observeReadingTurn(
   host: HTMLElement,
   turnOfItem: ReadonlyMap<string, string>,
   onChange: (turn: string | null) => void,
+  lastTurn: string | null = null,
 ): () => void {
   let scroller: HTMLElement | null = null;
   let intersection: IntersectionObserver | null = null;
   let stopped = false;
+  let atBottom = false;
   const rows = new Set<HTMLElement>();
   const visible = new Set<HTMLElement>();
+  // The scroller's own extent, read when it scrolls or is attached — never on a text mutation (rows' geometry stays unread).
+  const readBottom = () => {
+    atBottom = !!scroller && scroller.scrollTop + scroller.clientHeight >= scroller.scrollHeight - AT_BOTTOM_SLACK;
+  };
+  const onScroll = () => { readBottom(); publish(); };
   const publish = () => {
+    if (atBottom && lastTurn !== null) { onChange(lastTurn); return; }
     let first: HTMLElement | null = null;
     for (const row of visible) {
       if (!turnOfItem.has(row.dataset.itemId ?? '')) continue;
@@ -22,7 +37,11 @@ export function observeReadingTurn(
   const syncRows = () => {
     const next = host.querySelector<HTMLElement>('[data-chat-scroll]');
     if (next !== scroller) {
-      intersection?.disconnect(); rows.clear(); visible.clear(); scroller = next;
+      intersection?.disconnect(); rows.clear(); visible.clear();
+      scroller?.removeEventListener('scroll', onScroll);
+      scroller = next;
+      scroller?.addEventListener('scroll', onScroll, { passive: true });
+      readBottom();
       // Match the positive-area predicate below: threshold 0 misses a row that
       // was already intersecting with zero area exactly at the viewport edge.
       intersection = scroller ? new IntersectionObserver(entries => {
@@ -50,5 +69,5 @@ export function observeReadingTurn(
   const mutation = new MutationObserver(syncRows);
   mutation.observe(host, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-item-id'] });
   syncRows();
-  return () => { stopped = true; mutation.disconnect(); intersection?.disconnect(); rows.clear(); visible.clear(); };
+  return () => { stopped = true; mutation.disconnect(); intersection?.disconnect(); scroller?.removeEventListener('scroll', onScroll); rows.clear(); visible.clear(); };
 }

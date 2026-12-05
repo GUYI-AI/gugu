@@ -19,7 +19,7 @@ function admitMessage(store, job, agent, deviceId, key, message) {
 
 export function admitPhonePersonalInput(store, job, { agent, deviceId }) {
   if (!personal(store, job)) return
-  admitMessage(store, job, agent, deviceId, 'input', { role: 'user', text: job.prompt, ...(job.files?.length ? { files: structuredClone(job.files) } : {}), occurredAt: job.createdAt })
+  admitMessage(store, job, agent, deviceId, 'input', { role: 'user', text: job.prompt, occurredAt: job.createdAt })
 }
 
 /** IM and native delivery of one explicit owner notice share this admitted UUID. */

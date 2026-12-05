@@ -33,10 +33,8 @@ import type {
   SessionPromptReceipt,
   StopReason,
   ToolCallItem,
-  ToolNode,
   TranscriptTurn,
   TranscriptTurnOutcome,
-  TranscriptTurnTrigger,
 } from '@gugu/session-core/acp';
 import {
   providerRejectedMissingSession,
@@ -47,15 +45,13 @@ import {
   createToolCallItem,
   makeToolId,
   permissionWaitKind,
-  withoutSessionContext,
   runningBackgroundCommands,
-  SESSION_PLAN_ID,
+  withDeclaredEffortCategory,
 } from '@gugu/session-core/acp';
 import type { Result } from '@gugu/session-shared';
 import { errorDetail, ok, toSerializedError } from '@gugu/session-shared';
 import { GOAL_TOKENS_FLAG, goalAcceptsTokenBudget, invokesCommand, parseGoalCommand } from '@gugu/session-core/acp/commands';
 import { nativePromptDigest, nativePromptMeta, SESSION_CONTEXT_SENT, UNRECORDED_PROMPT } from '@gugu/session-core/acp/native-prompt';
-import { inlinePromptParts } from './inline-images';
 import { annotationPromptText } from '@gugu/session-core/acp/client';
 import { classifyTurnFailure, refusedTurnOutcome } from './turn-failure';
 import {
@@ -80,6 +76,10 @@ import { acceptPromptMessage, cancelledPromptResult, settleAcceptedRequests, typ
 import { PromptEchoes } from './prompt-echoes';
 import { prepareNativePrompt, type NativePromptPreparation } from './prompt-preparation';
 import { replyItems } from '@gugu/session-core/session-record/reply-process';
+import { isOwnerOrigin, machineOutcome, outcomeFromStopReason, outlivesTurn, promptTrigger } from './cell-turn-metadata';
+import { findToolCall, isEmptyPayload, withoutReplayedContext, type FillSource, type ToolUpdateEvent } from './cell-history';
+import { isInvalidToken, isUnsupportedSessionClose } from './cell-provider-errors';
+import { REVERT_POINT_TIMEOUT_MS, revertAvailable, withTimeout } from './cell-revert-point';
 
 export interface AcpChatHistory {
   committed: TranscriptTurn[];
@@ -87,6 +87,62 @@ export interface AcpChatHistory {
 }
 
 type ConfigDimension = 'model' | 'effort' | 'fast';
+type IdleAgentState = Extract<NormalizedEvent, { kind: 'agent_state'; state: 'idle' }>;
+type EndWorkOptions = { dequeueQueuedPrompt?: boolean; foreground?: TranscriptTurn['foreground']; result?: PromptResult };
+
+type QueuedLiveSetting<E extends AcpSetModeOptionError | AcpSetModelOptionError> = {
+  dimension: LiveSettingDimension;
+  value: string;
+  configId: string | null;
+  capability: LiveSettingCapability;
+  startupOnly: boolean;
+  fail: (cause: ReturnType<typeof toSerializedError>) => Result<never, E>;
+};
+
+type SendPromptOptions = {
+  steerIfBusy?: boolean;
+  fromQueue?: boolean;
+  /** 人在别人开的一轮里打字:像「现在插入」一样越过排着的条目(见 queueBehindTurn)。 */
+  overtakeQueue?: boolean;
+  skipAdmission?: boolean;
+  onAdmission?: (result: Result<{ queued: boolean; steered?: boolean }, AcpSendPromptError>) => void;
+};
+type CompletedPromptDispatch = { kind: 'complete'; result: PromptResult };
+type PromptDispatch =
+  | CompletedPromptDispatch
+  | { kind: 'send'; started: boolean; steered: boolean; nativeSteer: boolean };
+type PromptProjection = {
+  transcriptBeforePrompt: ReturnType<AcpTranscriptParser['snapshotState']>;
+  turnContextBeforePrompt: Map<string, string>;
+  sessionContextBeforePrompt: string | null;
+};
+type SubmittedPromptMessage = Extract<NormalizedEvent, { kind: 'message' }>;
+type PromptAgent = NonNullable<SessionCellDeps['agent']>;
+type ProviderPromptRequest = Parameters<PromptAgent['prompt']>[0];
+type ResolvedPromptAttachment = Awaited<ReturnType<SessionCellDeps['resolveAttachment']>>;
+type PromptPreparationCallbacks = {
+  releasePreparation: () => Promise<void> | undefined;
+  confirmPreparation: () => void;
+};
+type PromptAttempt = {
+  kind: 'attempt';
+  prompt: QueuedPrompt;
+  opts: SendPromptOptions | undefined;
+  started: boolean;
+  steered: boolean;
+  nativeSteer: boolean;
+  requestId: string;
+  request: PromptRequest;
+  turnContext: string | null;
+  admit: () => void;
+  refuse: (error: unknown) => void;
+  recordUserMessage: () => void;
+  logReceipt: (receipt: Record<string, unknown>) => void;
+};
+
+const transcriptEventKinds = new Set<NormalizedEvent['kind']>([
+  'message', 'thinking', 'tool_call', 'tool_update', 'subagent', 'search', 'mcp_tool', 'web_fetch', 'plan',
+]);
 
 export class SessionCell {
   private readonly promptEchoes = new PromptEchoes();
@@ -493,7 +549,7 @@ export class SessionCell {
       if (text === prompt.text) continue;
       const result = text === null ? this.removeQueuedPrompt(prompt.id) : this.editQueuedPrompt(prompt.id, {
         text, origin: prompt.origin, hiddenContext: prompt.hiddenContext,
-        attachments: prompt.attachments, files: prompt.files, annotations: prompt.annotations, coalesceKey: prompt.coalesceKey,
+        attachments: prompt.attachments, annotations: prompt.annotations, coalesceKey: prompt.coalesceKey,
       });
       if (!result.success) throw new Error(`Cannot reconcile recovered delivery: ${result.error.type}`);
     }
@@ -577,6 +633,7 @@ export class SessionCell {
 
   push(event: NormalizedEvent, submitted = false): void {
     if (event.kind === 'ignored') return;
+    if (event.kind === 'config') event = { ...event, options: this.withDeclaredCategories(event.options) };
     if (event.kind === 'terminal_snapshots') {
       this.transcript.pushEvent(event);
       return; // Materialization consumes a snapshot; it cannot notify its own producer.
@@ -601,46 +658,20 @@ export class SessionCell {
       return;
     }
     if (event.kind === 'prompt_result') {
-      this.applyReceiptMetadata(event.requestId, event._meta);
-      const request = this.requests.get(event.requestId);
-      if (event.error && request) this.promptEchoes.settle(request, event.error);
-      if (this.promptEchoes.admissionClosed) this.dequeueAfterFailure = false;
-      const dequeueAfterFailure = this.dequeueAfterFailure;
-      if (event.error) this.deps.logger.error('SessionCell: prompt failed', { sessionId: this.sessionId, requestId: event.requestId, cause: event.error });
-      if (request?.prompt.origin === 'communication' && event.error && isInvalidToken(event.error)) {
-        // A refused token needs the next foreground/token boundary, not another immediate steer.
-        const { queueTiming: _timing, ...retry } = request.prompt;
-        const queued = this.dispatch({ type: 'QueuePrompt', prompt: retry, retainIdentity: true });
-        if (queued.success && !request.steered) this.requeuedAfterTokenBoundary = true;
-      }
-      if (event.error && request && !request.steered && request.cycle === this.activeTurnCompletion
-        && this.machine.phase.kind === 'ready') {
-        const classified = classifyTurnFailure({ at: 'prompt', cause: event.error,
-          hostCredentials: this.deps.hostCredentials, customModelKey: this.deps.customModelKey, closeRequested: this.closeRequested,
-          credentialRefusal: this.credentialRefusal });
-        this.rawLog.record({ kind: 'prompt_result', sessionId: this.acpSessionId, stopReason: null, error: event.error });
-        this.endWork(classified.outcome, { dequeueQueuedPrompt: this.dequeueAfterFailure });
-      }
-      if (event.error && request && !request.dispatched) {
-        request.completion.resolve(this.failedPrompt(event.error, event.requestId));
-        this.requests.delete(event.requestId);
-        if (dequeueAfterFailure) this.releaseDispatch();
-      }
+      this.pushPromptResult(event);
       return;
     }
+    this.pushTranscriptEvent(event, submitted);
+  }
+
+  private pushTranscriptEvent(event: NormalizedEvent, submitted: boolean): void {
     if (this.replayingHistory && !this.foldingReplay) {
       this.replayedEvents.push(event);
       return;
     }
-    // #3005 A compaction inside our own idle `/compact` cycle is not the person's `/compact`: say it ran while they were away.
-    if (!this.replayingHistory && this.compacting && event.kind === 'compaction') event = { ...event, trigger: 'idle' };
-    if (!this.replayingHistory && event.kind === 'message' && event.role === 'user') {
-      const resolved = submitted ? event : this.promptEchoes.receive(event, this.transcript, !!this.transcript.activeTurn && !!this.activeTurnCompletion);
-      if (!resolved) return;
-      event = resolved;
-      // Multiple inserted user messages can belong to the same foreground cycle.
-      if (this.transcript.activeTurn && this.activeTurnCompletion) event = { ...event, steering: true };
-    }
+    const prepared = this.prepareTranscriptEvent(event, submitted);
+    if (!prepared) return;
+    event = prepared;
     if (
       this.deps.sessionModes === 'none'
       && (event.kind === 'modes_state' || event.kind === 'mode_selected')
@@ -648,25 +679,8 @@ export class SessionCell {
       return;
     }
 
-    if (!this.replayingHistory && this.takeProviderFailureMessage(event)) return;
-    if (!this.replayingHistory && this.credentialRefusal && event.kind === 'message' && event.role === 'assistant') {
-      this.deps.logger.info('SessionCell: harness text after a gugu credential refusal kept out of the transcript', {
-        sessionId: this.sessionId,
-        providerId: this.deps.providerId,
-        refusal: this.credentialRefusal,
-        text: event.text,
-      });
-      return;
-    }
-    this.trackSubagentSession(event);
-    if (!this.replayingHistory && event.kind === 'tool_call') {
-      this.pendingNativeSteers = this.pendingNativeSteers.filter(
-        (entry) => entry.toolsAtAdmission.has(event.toolCallId)
-      );
-    }
-    if (event.kind === 'message' ? event.role === 'assistant' : this.isTranscriptEvent(event)) {
-      this.turnHadAgentOutput = true;
-    }
+    if (this.ignoreProviderFailureText(event)) return;
+    this.updateTranscriptActivity(event);
 
     // 不自报状态的家:请求已答复之后到的内容只能是上一段的尾巴(#6191)。自报的家开工会先报 running。
     const updatesExistingEntity = this.transcript.hasEntity(event);
@@ -683,6 +697,81 @@ export class SessionCell {
       return;
     }
 
+    this.commitTranscriptEvent(event);
+  }
+
+  private pushPromptResult(event: Extract<NormalizedEvent, { kind: 'prompt_result' }>): void {
+    this.applyReceiptMetadata(event.requestId, event._meta, event.userMessageId);
+    const request = this.requests.get(event.requestId);
+    if (event.error && request) this.promptEchoes.settle(request, event.error);
+    if (this.promptEchoes.admissionClosed) this.dequeueAfterFailure = false;
+    const dequeueAfterFailure = this.dequeueAfterFailure;
+    if (event.error) this.deps.logger.error('SessionCell: prompt failed', { sessionId: this.sessionId, requestId: event.requestId, cause: event.error });
+    this.requeueTokenBoundaryPrompt(event, request);
+    if (event.error && request && !request.steered && request.cycle === this.activeTurnCompletion
+      && this.machine.phase.kind === 'ready') {
+      const classified = classifyTurnFailure({ at: 'prompt', cause: event.error,
+        hostCredentials: this.deps.hostCredentials, customModelKey: this.deps.customModelKey, closeRequested: this.closeRequested,
+        credentialRefusal: this.credentialRefusal });
+      this.rawLog.record({ kind: 'prompt_result', sessionId: this.acpSessionId, stopReason: null, error: event.error });
+      this.endWork(classified.outcome, { dequeueQueuedPrompt: this.dequeueAfterFailure });
+    }
+    if (event.error && request && !request.dispatched) {
+      request.completion.resolve(this.failedPrompt(event.error, event.requestId));
+      this.requests.delete(event.requestId);
+      if (dequeueAfterFailure) this.releaseDispatch();
+    }
+  }
+
+  private requeueTokenBoundaryPrompt(event: Extract<NormalizedEvent, { kind: 'prompt_result' }>, request: PromptRequest | undefined): void {
+    if (request?.prompt.origin === 'communication' && event.error && isInvalidToken(event.error)) {
+      // A refused token needs the next foreground/token boundary, not another immediate steer.
+      const { queueTiming: _timing, ...retry } = request.prompt;
+      const queued = this.dispatch({ type: 'QueuePrompt', prompt: retry, retainIdentity: true });
+      if (queued.success && !request.steered) this.requeuedAfterTokenBoundary = true;
+    }
+  }
+
+  private prepareTranscriptEvent(event: NormalizedEvent, submitted: boolean): NormalizedEvent | null {
+    // #3005 A compaction inside our own idle `/compact` cycle is not the person's `/compact`: say it ran while they were away.
+    if (!this.replayingHistory && this.compacting && event.kind === 'compaction') event = { ...event, trigger: 'idle' };
+    if (!this.replayingHistory && event.kind === 'message' && event.role === 'user') {
+      const resolved = submitted ? event : this.promptEchoes.receive(event, this.transcript, !!this.transcript.activeTurn && !!this.activeTurnCompletion);
+      if (!resolved) return null;
+      event = resolved;
+      // Multiple inserted user messages can belong to the same foreground cycle.
+      if (this.transcript.activeTurn && this.activeTurnCompletion) event = { ...event, steering: true };
+    }
+    return event;
+  }
+
+  private ignoreProviderFailureText(event: NormalizedEvent): boolean {
+    if (!this.replayingHistory && this.takeProviderFailureMessage(event)) return true;
+    if (!this.replayingHistory && this.credentialRefusal && event.kind === 'message' && event.role === 'assistant') {
+      this.deps.logger.info('SessionCell: harness text after a gugu credential refusal kept out of the transcript', {
+        sessionId: this.sessionId,
+        providerId: this.deps.providerId,
+        refusal: this.credentialRefusal,
+        text: event.text,
+      });
+      return true;
+    }
+    return false;
+  }
+
+  private updateTranscriptActivity(event: NormalizedEvent): void {
+    this.trackSubagentSession(event);
+    if (!this.replayingHistory && event.kind === 'tool_call') {
+      this.pendingNativeSteers = this.pendingNativeSteers.filter(
+        (entry) => entry.toolsAtAdmission.has(event.toolCallId)
+      );
+    }
+    if (event.kind === 'message' ? event.role === 'assistant' : this.isTranscriptEvent(event)) {
+      this.turnHadAgentOutput = true;
+    }
+  }
+
+  private commitTranscriptEvent(event: NormalizedEvent): void {
     // 什么都没在跑时,开着的轮只可能是懒开的(后台命令「跑完了」那一行):notice 归进去,一起落定。
     // 没有请求在飞也是事实:自报状态的家发出一句到它报 running 之间,别把那一组提前收口。
     const nothingRunning = this.machine.phase.kind === 'ready' && this.activeTurnCompletion === null;
@@ -938,7 +1027,7 @@ export class SessionCell {
     try {
       await this.agent.cancel({ sessionId: subagentSessionId });
       return ok();
-    } catch (error) { return acpErr.stopTaskFailed(toSerializedError(error)); }
+    } catch (error) { return acpErr.stopSessionFailed(toSerializedError(error)); }
   }
 
   /** Hold prompt admission until the host has persisted the reverted history. */
@@ -1004,7 +1093,7 @@ export class SessionCell {
       }
       return ok();
     } catch (e) {
-      return acpErr.stopTaskFailed(toSerializedError(e));
+      return acpErr.stopSessionFailed(toSerializedError(e));
     }
   }
 
@@ -1180,71 +1269,8 @@ export class SessionCell {
         message: `Cannot change ${dimension} while the current turn is in flight`,
       }));
     }
-    const run = async (): Promise<Result<LiveSettingApplyResult, E>> => {
-      // `queue-next-turn` means the provider accepts the update while a turn is active and
-      // applies it to the next turn. `reject` already returned above, so waiting here would
-      // silently turn the provider's queued capability into the old end-of-turn behavior.
-      const channel = startupOnly
-        ? this.startupChannel(dimension, configId)
-        : dimension === 'permission' && !configId && capability.channel === 'acp-config-option'
-          ? 'acp-mode'
-          : capability.channel;
-      const hasConfigTarget = dimension === 'permission' || configId !== null;
-      if (
-        hasConfigTarget
-        && (startupOnly || (channel !== 'reload-session' && channel !== 'unsupported' && channel !== 'per-prompt'))
-      ) {
-        const validation = dimension === 'permission'
-          ? this.dispatchFor<AcpSetModeOptionError>({ type: 'SetMode', modeId: value }, [
-              'invalid_state',
-              'set_mode_failed',
-            ])
-          : this.dispatchFor<AcpSetModelOptionError>(
-              { type: 'SetConfigOption', configId: configId ?? '', value },
-              ['invalid_state', 'set_config_failed'],
-            );
-        if (!validation.success) return validation as unknown as Result<LiveSettingApplyResult, E>;
-      }
-      let dispatched = false;
-      const onDispatch = () => { dispatched = true; };
-      const result = await this.applyLiveSetting(dimension, value, configId, capability, startupOnly, fail, onDispatch);
-      if (!result.success) {
-        // Local rejection cannot change provider state. Preserve any earlier uncertainty,
-        // but only a dispatched mutation can introduce a new prompt-admission block.
-        if (!dispatched) return result;
-        // A rejected enable has no toggle path back to an already displayed Off value.
-        // Confirm Off once through the same native authority so a failed optional speed
-        // choice cannot strand the next user turn or leave an unconfirmed premium tier.
-        if (dimension === 'fast' && value === 'on') {
-          const off = await this.applyLiveSetting(dimension, 'off', configId, capability, startupOnly, fail, onDispatch);
-          if (off.success && off.data.status === 'applied') {
-            this.settingsBlockedReasons.delete(dimension);
-            return result;
-          }
-        }
-        // The provider's own sentence (`data.details`), not the JSON-RPC envelope's "Internal error".
-        const causeMessage = 'cause' in result.error ? errorDetail(result.error.cause)?.split('\n')[0] : undefined;
-        this.settingsBlockedReasons.set(dimension, causeMessage ?? result.error.message ?? `Unable to apply ${dimension}`);
-        return result;
-      }
-      // 用户在会话里改了档 ⇒ 作答判据跟着换(见 autoApprovePermissions)。
-      // 启动期那一发(startupOnly)是在兑现开会话时的档,不改判据。
-      // 放权只认 provider 确认生效(`applied`);收权在 provider 接下(含 `pending_next_turn`)那一刻
-      // 就生效 —— 咕咕替用户作答的范围永远不宽于用户最新的选择。
-      if (dimension === 'permission' && !startupOnly && result.data.status !== 'restart_required') {
-        const modeId = result.data.status === 'applied' ? result.data.effectiveValue : result.data.requestedValue;
-        const fullAccess =
-          classifyProviderPermissionMode(modeId, this.deps.permissionModeMap) === 'full-access';
-        if (result.data.status === 'applied' || !fullAccess) this.autoApprovePermissions = fullAccess;
-      }
-      if (result.data.status !== 'applied') {
-        this.settingsBlockedReasons.set(dimension,
-          `Setting '${dimension}' was not confirmed (${result.data.status}); next turn is paused`);
-      } else {
-        this.settingsBlockedReasons.delete(dimension);
-      }
-      return result;
-    };
+    const setting = { dimension, value, configId, capability, startupOnly, fail };
+    const run = () => this.runQueuedSetting(setting);
 
     if (startupOnly) return run();
     this.settingsInFlight += 1;
@@ -1263,6 +1289,93 @@ export class SessionCell {
     return settled;
   }
 
+  private async runQueuedSetting<E extends AcpSetModeOptionError | AcpSetModelOptionError>(
+    setting: QueuedLiveSetting<E>,
+  ): Promise<Result<LiveSettingApplyResult, E>> {
+    const { dimension, value, configId, capability, startupOnly, fail } = setting;
+    // `queue-next-turn` means the provider accepts the update while a turn is active and
+    // applies it to the next turn. `reject` already returned above, so waiting here would
+    // silently turn the provider's queued capability into the old end-of-turn behavior.
+    const channel = this.liveSettingChannel(dimension, configId, capability, startupOnly);
+    const validation = this.validateLiveSetting(dimension, value, configId, channel, startupOnly);
+    if (validation && !validation.success) return validation as unknown as Result<LiveSettingApplyResult, E>;
+    let dispatched = false;
+    const onDispatch = () => { dispatched = true; };
+    const result = await this.applyLiveSetting(dimension, value, configId, capability, startupOnly, fail, onDispatch);
+    if (!result.success) {
+      // Local rejection cannot change provider state. Preserve any earlier uncertainty,
+      // but only a dispatched mutation can introduce a new prompt-admission block.
+      if (!dispatched) return result;
+      // A rejected enable has no toggle path back to an already displayed Off value.
+      // Confirm Off once through the same native authority so a failed optional speed
+      // choice cannot strand the next user turn or leave an unconfirmed premium tier.
+      if (dimension === 'fast' && value === 'on') {
+        const off = await this.applyLiveSetting(dimension, 'off', configId, capability, startupOnly, fail, onDispatch);
+        if (off.success && off.data.status === 'applied') {
+          this.settingsBlockedReasons.delete(dimension);
+          return result;
+        }
+      }
+      // The provider's own sentence (`data.details`), not the JSON-RPC envelope's "Internal error".
+      const causeMessage = 'cause' in result.error ? errorDetail(result.error.cause)?.split('\n')[0] : undefined;
+      this.settingsBlockedReasons.set(dimension, causeMessage ?? result.error.message ?? `Unable to apply ${dimension}`);
+      return result;
+    }
+    this.recordLiveSettingConfirmation(dimension, startupOnly, result.data);
+    return result;
+  }
+
+  private liveSettingChannel(
+    dimension: LiveSettingDimension, configId: string | null, capability: LiveSettingCapability, startupOnly: boolean,
+  ): LiveSettingCapability['channel'] {
+    return startupOnly
+      ? this.startupChannel(dimension, configId)
+      : dimension === 'permission' && !configId && capability.channel === 'acp-config-option'
+        ? 'acp-mode'
+        : capability.channel;
+  }
+
+  private validateLiveSetting(
+    dimension: LiveSettingDimension, value: string, configId: string | null,
+    channel: LiveSettingCapability['channel'], startupOnly: boolean,
+  ) {
+    const hasConfigTarget = dimension === 'permission' || configId !== null;
+    if (
+      hasConfigTarget
+      && (startupOnly || (channel !== 'reload-session' && channel !== 'unsupported' && channel !== 'per-prompt'))
+    ) {
+      return dimension === 'permission'
+        ? this.dispatchFor<AcpSetModeOptionError>({ type: 'SetMode', modeId: value }, [
+            'invalid_state',
+            'set_mode_failed',
+          ])
+        : this.dispatchFor<AcpSetModelOptionError>(
+            { type: 'SetConfigOption', configId: configId ?? '', value },
+            ['invalid_state', 'set_config_failed'],
+          );
+    }
+    return undefined;
+  }
+
+  private recordLiveSettingConfirmation(dimension: LiveSettingDimension, startupOnly: boolean, result: LiveSettingApplyResult): void {
+    // 用户在会话里改了档 ⇒ 作答判据跟着换(见 autoApprovePermissions)。
+    // 启动期那一发(startupOnly)是在兑现开会话时的档,不改判据。
+    // 放权只认 provider 确认生效(`applied`);收权在 provider 接下(含 `pending_next_turn`)那一刻
+    // 就生效 —— 咕咕替用户作答的范围永远不宽于用户最新的选择。
+    if (dimension === 'permission' && !startupOnly && result.status !== 'restart_required') {
+      const modeId = result.status === 'applied' ? result.effectiveValue : result.requestedValue;
+      const fullAccess =
+        classifyProviderPermissionMode(modeId, this.deps.permissionModeMap) === 'full-access';
+      if (result.status === 'applied' || !fullAccess) this.autoApprovePermissions = fullAccess;
+    }
+    if (result.status !== 'applied') {
+      this.settingsBlockedReasons.set(dimension,
+        `Setting '${dimension}' was not confirmed (${result.status}); next turn is paused`);
+    } else {
+      this.settingsBlockedReasons.delete(dimension);
+    }
+  }
+
   private finishSetting(): void {
     this.settingsInFlight = Math.max(0, this.settingsInFlight - 1);
     if (this.settingsInFlight !== 0 || this.settingsBlockedReason) return;
@@ -1278,11 +1391,7 @@ export class SessionCell {
     fail: (cause: ReturnType<typeof toSerializedError>) => Result<never, E>,
     onDispatch: () => void,
   ): Promise<Result<LiveSettingApplyResult, E>> {
-    const channel = startupOnly
-      ? this.startupChannel(dimension, configId)
-      : dimension === 'permission' && !configId && capability.channel === 'acp-config-option'
-        ? 'acp-mode'
-        : capability.channel;
+    const channel = this.liveSettingChannel(dimension, configId, capability, startupOnly);
     if (!startupOnly && channel === 'unsupported') {
       return fail({ name: 'LiveSettingUnsupported', message: `No live setting channel for ${dimension}` });
     }
@@ -1310,44 +1419,14 @@ export class SessionCell {
         return this.confirmSettingResponse(dimension, value, configId, capability, response, fail, channel);
       }
 
-      if ((channel === 'acp-config-option' || channel === 'provider-thread-settings') && !configId) {
-        return fail({
-          name: 'LiveSettingExecutorMissing',
-          message: `Agent connection does not expose ${dimension} configuration`,
-        });
-      }
       if (channel === 'acp-config-option' || channel === 'provider-thread-settings') {
-        if (!agent.setSessionConfigOption) {
-          // Compatibility for unannotated ACP test/legacy adapters: a permission setting may use
-          // the stable mode RPC when the unstable config setter is absent. Explicit provider
-          // contracts use `ack-read-back` and must fail instead of silently changing channels.
-          if (dimension === 'permission' && (capability.ack === 'ack' || startupOnly) && agent.setSessionMode) {
-            onDispatch();
-            await agent.setSessionMode({
-              sessionId: this.acpSessionId,
-              modeId: value,
-            } satisfies SetSessionModeRequest);
-            return ok({ status: 'applied', effectiveValue: value, channel: 'acp-mode' });
-          }
+        if (!configId) {
           return fail({
             name: 'LiveSettingExecutorMissing',
-            message: `Agent connection does not support setSessionConfigOption for ${dimension}`,
+            message: `Agent connection does not expose ${dimension} configuration`,
           });
         }
-        const request = {
-          sessionId: this.acpSessionId,
-          configId: configId!,
-          value,
-        } satisfies SetSessionConfigOptionRequest;
-        this.rawLog.record({ kind: 'session_config_option_request', sessionId: this.acpSessionId, request });
-        onDispatch();
-        const response = await agent.setSessionConfigOption(request);
-        this.rawLog.record({
-          kind: 'session_config_option_response',
-          sessionId: this.acpSessionId,
-          response,
-        });
-        return this.confirmSettingResponse(dimension, value, configId, capability, response, fail, channel);
+        return await this.applyAcpConfigSetting(agent, { dimension, value, configId, capability, startupOnly, fail }, channel, onDispatch);
       }
       if (channel !== 'acp-mode' || !agent.setSessionMode) {
         return fail({ name: 'LiveSettingExecutorMissing', message: `No executor for ${dimension}` });
@@ -1364,6 +1443,44 @@ export class SessionCell {
     } catch (error) {
       return fail(toSerializedError(error));
     }
+  }
+
+  private async applyAcpConfigSetting<E extends AcpSetModeOptionError | AcpSetModelOptionError>(
+    agent: NonNullable<SessionCellDeps['agent']>, setting: QueuedLiveSetting<E> & { configId: string },
+    channel: LiveSettingCapability['channel'], onDispatch: () => void,
+  ): Promise<Result<LiveSettingApplyResult, E>> {
+    const { dimension, value, configId, capability, startupOnly, fail } = setting;
+    if (!agent.setSessionConfigOption) {
+      // Compatibility for unannotated ACP test/legacy adapters: a permission setting may use
+      // the stable mode RPC when the unstable config setter is absent. Explicit provider
+      // contracts use `ack-read-back` and must fail instead of silently changing channels.
+      if (dimension === 'permission' && (capability.ack === 'ack' || startupOnly) && agent.setSessionMode) {
+        onDispatch();
+        await agent.setSessionMode({
+          sessionId: this.acpSessionId,
+          modeId: value,
+        } satisfies SetSessionModeRequest);
+        return ok({ status: 'applied', effectiveValue: value, channel: 'acp-mode' });
+      }
+      return fail({
+        name: 'LiveSettingExecutorMissing',
+        message: `Agent connection does not support setSessionConfigOption for ${dimension}`,
+      });
+    }
+    const request = {
+      sessionId: this.acpSessionId,
+      configId,
+      value,
+    } satisfies SetSessionConfigOptionRequest;
+    this.rawLog.record({ kind: 'session_config_option_request', sessionId: this.acpSessionId, request });
+    onDispatch();
+    const response = await agent.setSessionConfigOption(request);
+    this.rawLog.record({
+      kind: 'session_config_option_response',
+      sessionId: this.acpSessionId,
+      response,
+    });
+    return this.confirmSettingResponse(dimension, value, configId, capability, response, fail, channel);
   }
 
   private confirmSettingResponse<E extends AcpSetModeOptionError | AcpSetModelOptionError>(
@@ -1536,7 +1653,7 @@ export class SessionCell {
   }
 
   /** agent 停下:转录里开着的那一组按结局收口,状态回到 ready(抽干队列)。 */
-  private endWork(outcome: TranscriptTurnOutcome, opts?: { dequeueQueuedPrompt?: boolean; foreground?: TranscriptTurn['foreground']; result?: Result<SessionPromptResult, AcpSendPromptError> }): boolean {
+  private endWork(outcome: TranscriptTurnOutcome, opts?: EndWorkOptions): boolean {
     if (outcome.kind === 'cancelled' || outcome.kind === 'error') this.nativeAdmissionGeneration += 1;
     const working = this.machine.isWorking;
     if (!working && this.transcript.activeTurn === null) {
@@ -1562,6 +1679,16 @@ export class SessionCell {
     this.resolveActiveTurnCompletion = null;
     this.closeTurnCompletion();
     this.queuedTurnFence = false;
+    this.finishForegroundDispatch(outcome, working, opts, resolve);
+    return true;
+  }
+
+  private finishForegroundDispatch(
+    outcome: TranscriptTurnOutcome,
+    working: boolean,
+    opts: EndWorkOptions | undefined,
+    resolve: ((result: PromptResult) => void) | null,
+  ): void {
     try {
       // 正在关:这时出队的那一句只会被 `sendPromptInternal` 以「Session is closing」拒掉,而出队已经把它从队列里拿走了
       // ⇒ 人排的话凭空没了(2026-10-28 07:34:06)。关的时候不出队,队列原样留给关闭那一侧决定去留。
@@ -1571,14 +1698,17 @@ export class SessionCell {
       // Commands can finish without ever reporting running. Their explicit completion releases
       // the same lane; WorkEnded in ready records the outcome but does not itself drain it.
       if (!working && opts?.dequeueQueuedPrompt !== false) this.releaseDispatch();
-      resolve?.(opts?.result ?? (outcome.kind === 'error'
-        ? acpErr.promptFailed({ name: 'ForegroundError', message: outcome.detail ?? outcome.reason ?? 'Foreground failed' })
-        : outcome.kind === 'cancelled' && this.closeRequested ? cancelledPromptResult(this.sessionId) : ok({ queued: false })));
+      resolve?.(opts?.result ?? this.foregroundWorkResult(outcome));
     } catch (error) {
       this.deps.logger.error('SessionCell: queued dispatch failed', { sessionId: this.sessionId, error });
       resolve?.(acpErr.promptFailed(toSerializedError(error)));
     }
-    return true;
+  }
+
+  private foregroundWorkResult(outcome: TranscriptTurnOutcome): PromptResult {
+    return outcome.kind === 'error'
+      ? acpErr.promptFailed({ name: 'ForegroundError', message: outcome.detail ?? outcome.reason ?? 'Foreground failed' })
+      : outcome.kind === 'cancelled' && this.closeRequested ? cancelledPromptResult(this.sessionId) : ok({ queued: false });
   }
 
   /**
@@ -1605,30 +1735,14 @@ export class SessionCell {
       }
       return;
     }
+    this.onAgentIdle(event);
+  }
+
+  private onAgentIdle(event: IdleAgentState): void {
     const cycle = this.activeTurnCompletion;
     const finish = (point: AcpRevertPoint | null = null) => {
       if (this.activeTurnCompletion !== cycle) return;
-      // A turn that made no point of its own may report the newest one, which an earlier message already carries.
-      if (point && point.before !== this.transcript.lastRevertAnchor()) this.transcript.setActiveRevertAnchor(point.before, point.files === true);
-      this.rawLog.record({ kind: 'prompt_result', sessionId: this.acpSessionId,
-        stopReason: event.stopReason, ...(event.error ? { error: toSerializedError(Object.assign(new Error(event.error.message), event.error)) } : {}) });
-      if (event.error || event.stopReason === 'error') {
-        // A delivery the provider refused at its token boundary is kept for the next turn (`requeuedAfterTokenBoundary`):
-        // that is the delivery's fact, handed to whoever sent it. The turn still ended as it ended (turn-identity C6).
-        const requeued = this.requeuedAfterTokenBoundary;
-        const classified = classifyTurnFailure({ at: 'prompt',
-          cause: toSerializedError(event.error ? Object.assign(new Error(event.error.message), event.error) : new Error('Foreground ended with an error')),
-          hostCredentials: this.deps.hostCredentials, customModelKey: this.deps.customModelKey, closeRequested: this.closeRequested,
-          credentialRefusal: this.credentialRefusal });
-        if (classified.outcome.kind === 'error') this.deps.logger.error('SessionCell: prompt failed', { sessionId: this.sessionId, providerId: this.deps.providerId, acpSessionId: this.acpSessionId, cause: event.error });
-        if (this.endWork(classified.outcome, { foreground: event, dequeueQueuedPrompt: requeued ? false : this.dequeueAfterFailure,
-          ...(requeued ? { result: ok({ queued: true, requeuedAfterTokenBoundary: true }) } : {}) })) this.lastFailureProvisional = classified.provisional;
-      } else {
-        const reason = event.stopReason;
-        this.endWork(reason === 'end_turn' || reason === 'cancelled' || reason === 'refusal'
-          || reason === 'max_tokens' || reason === 'max_turn_requests'
-          ? this.settledOutcome(reason) : { kind: 'done', reason: 'cycle_end' }, { foreground: event });
-      }
+      this.settleAgentIdle(event, point);
     };
     // The turn settles once its revert point is known, so the point lands on this turn's own user message.
     // A lookup that fails or does not answer in time only means this turn has no revert entry.
@@ -1651,8 +1765,48 @@ export class SessionCell {
     } else settle();
   }
 
-  private applyReceiptMetadata(requestId: string, meta: SessionPromptReceipt['_meta']): void {
+  private settleAgentIdle(event: IdleAgentState, point: AcpRevertPoint | null): void {
+    // A turn that made no point of its own may report the newest one, which an earlier message already carries.
+    if (point && point.before !== this.transcript.lastRevertAnchor()) {
+      this.transcript.setActiveRevertAnchor(point.before, point.files === true);
+      // A point that is the id of the prompt that opened the turn (`pointIsPrompt`) names that message, learned only
+      // now: the commit that follows keeps it with the turn's receipts. A turn holding several prompts cannot tell whose.
+      const prompts = this.deps.revert?.pointIsPrompt
+        ? this.transcript.activeTurn?.items.filter(item => item.kind === 'message' && item.role === 'user') ?? [] : [];
+      if (prompts.length === 1) this.transcript.setNativeMessageId(prompts[0]!.id, point.before);
+    }
+    this.rawLog.record({ kind: 'prompt_result', sessionId: this.acpSessionId,
+      stopReason: event.stopReason, ...(event.error ? { error: toSerializedError(Object.assign(new Error(event.error.message), event.error)) } : {}) });
+    if (event.error || event.stopReason === 'error') {
+      this.settleFailedAgentIdle(event);
+    } else {
+      const reason = event.stopReason;
+      this.endWork(reason === 'end_turn' || reason === 'cancelled' || reason === 'refusal'
+        || reason === 'max_tokens' || reason === 'max_turn_requests'
+        ? this.settledOutcome(reason) : { kind: 'done', reason: 'cycle_end' }, { foreground: event });
+    }
+  }
+
+  private settleFailedAgentIdle(event: IdleAgentState): void {
+    // A delivery the provider refused at its token boundary is kept for the next turn (`requeuedAfterTokenBoundary`):
+    // that is the delivery's fact, handed to whoever sent it. The turn still ended as it ended (turn-identity C6).
+    const requeued = this.requeuedAfterTokenBoundary;
+    const classified = classifyTurnFailure({ at: 'prompt',
+      cause: toSerializedError(event.error ? Object.assign(new Error(event.error.message), event.error) : new Error('Foreground ended with an error')),
+      hostCredentials: this.deps.hostCredentials, customModelKey: this.deps.customModelKey, closeRequested: this.closeRequested,
+      credentialRefusal: this.credentialRefusal });
+    if (classified.outcome.kind === 'error') this.deps.logger.error('SessionCell: prompt failed', { sessionId: this.sessionId, providerId: this.deps.providerId, acpSessionId: this.acpSessionId, cause: event.error });
+    if (this.endWork(classified.outcome, { foreground: event, dequeueQueuedPrompt: requeued ? false : this.dequeueAfterFailure,
+      ...(requeued ? { result: ok({ queued: true, requeuedAfterTokenBoundary: true }) } : {}) })) this.lastFailureProvisional = classified.provisional;
+  }
+
+  private applyReceiptMetadata(requestId: string, meta: SessionPromptReceipt['_meta'], nativeMessageId?: string): void {
     const request = this.requests.get(requestId);
+    // A prompt response that names the person's message (ACP `userMessageId`) gives the same id its record keeps.
+    if (request && nativeMessageId) {
+      this.transcript.setNativeMessageId(request.messageId, nativeMessageId);
+      this.emitTranscriptChanged();
+    }
     // Only a harness that can revert gets revert points: no hook, no entry.
     const point = this.deps.revert ? guguRevertPoint(meta) : null;
     if (request && point) {
@@ -1690,55 +1844,57 @@ export class SessionCell {
       lastCommittedReason:
         (this.transcript.history.at(-1)?.outcome as { reason?: string } | undefined)?.reason ?? null,
     });
-    if (abnormal) {
-      // A provider exit during an active turn is an abnormal terminal boundary. Settle the
-      // transcript before closing the machine so the failed turn and queued prompts remain visible.
-      if (this.machine.isWorking || this.transcript.activeTurn) {
-        this.endWork(
-          classifyTurnFailure({ at: 'process-exit', exit }).outcome,
-          { dequeueQueuedPrompt: false },
-        );
-      } else {
-        // ⚠️ **这一支才是常态,别把它当边角料。** 连接塌掉的顺序是:stdout 先 EOF ⇒ SDK 把在飞的
-        // `session/prompt` 用一句 `ACP connection closed` 拒掉 ⇒ 我们据此把那一轮落成
-        // `prompt_failed` ⇒ **毫秒之后**才轮到进程的 exit 事件。于是等我们知道"引擎死了、
-        // 退出码是多少"的时候,那一轮已经落定了 —— 真机实测(mac1 2026-09-20,回合中途 kill -9)
-        // 就是这个时序:屏幕上留下的是「这条指令没能送达」,而指令其实送达了。
-        // ⇒ 同一件事在更外一层边界上被重新认识,改口(守卫见 reducer 的 `turn_outcome_superseded`)。
-        // ⚠️ **只改口那条暂定的。** provider 真说过话的那一条(网关 4xx、适配器拒收)
-        // 是 final —— 它带着上游 message 与 request id,而那正是 #5858 要救的东西;
-        // 「失败一轮 → 用户关掉会话 → 引擎退出」是最常见的收尾路径之一,
-        // 早一版的时间窗守卫会在那里把它抹掉,连 #4875 ② 一起退回去。
-        if (this.lastFailureProvisional) {
-          this.lastFailureProvisional = false;
-          const prior = this.transcript.history.at(-1)?.outcome;
-          this.transcript.supersedeLastTurnOutcome(
-            classifyTurnFailure({
-              at: 'process-exit',
-              exit,
-              ...(prior?.kind === 'error' && prior.detail ? { priorDetail: prior.detail } : {}),
-            }).outcome,
-          );
-          this.emitTranscriptChanged();
-          // 改口到底落没落地 —— ❌ 不靠「我调过那个方法了」当读数。
-          this.deps.logger.info('SessionCell: turn outcome superseded', {
-            sessionId: this.sessionId,
-            nowReason:
-              (this.transcript.history.at(-1)?.outcome as { reason?: string } | undefined)?.reason
-              ?? null,
-            nowDetail:
-              (this.transcript.history.at(-1)?.outcome as { detail?: string } | undefined)?.detail
-              ?? null,
-          });
-        }
-      }
-    }
+    if (abnormal) this.settleAbnormalExit(exit);
     for (const [id, request] of this.requests) request.completion.resolve(!abnormal
       ? cancelledPromptResult(this.sessionId, id)
       : acpErr.promptFailed({ name: 'ConnectionClosed', message: 'ACP process closed' }));
     this.requests.clear();
     this.promptEchoes.clear();
     this.applyEvent({ type: 'ProcessClosed', exit, abnormal });
+  }
+
+  private settleAbnormalExit(exit: AdapterExit): void {
+    // A provider exit during an active turn is an abnormal terminal boundary. Settle the
+    // transcript before closing the machine so the failed turn and queued prompts remain visible.
+    if (this.machine.isWorking || this.transcript.activeTurn) {
+      this.endWork(
+        classifyTurnFailure({ at: 'process-exit', exit }).outcome,
+        { dequeueQueuedPrompt: false },
+      );
+    } else {
+      // ⚠️ **这一支才是常态,别把它当边角料。** 连接塌掉的顺序是:stdout 先 EOF ⇒ SDK 把在飞的
+      // `session/prompt` 用一句 `ACP connection closed` 拒掉 ⇒ 我们据此把那一轮落成
+      // `prompt_failed` ⇒ **毫秒之后**才轮到进程的 exit 事件。于是等我们知道"引擎死了、
+      // 退出码是多少"的时候,那一轮已经落定了 —— 真机实测(mac1 2026-09-20,回合中途 kill -9)
+      // 就是这个时序:屏幕上留下的是「这条指令没能送达」,而指令其实送达了。
+      // ⇒ 同一件事在更外一层边界上被重新认识,改口(守卫见 reducer 的 `turn_outcome_superseded`)。
+      // ⚠️ **只改口那条暂定的。** provider 真说过话的那一条(网关 4xx、适配器拒收)
+      // 是 final —— 它带着上游 message 与 request id,而那正是 #5858 要救的东西;
+      // 「失败一轮 → 用户关掉会话 → 引擎退出」是最常见的收尾路径之一,
+      // 早一版的时间窗守卫会在那里把它抹掉,连 #4875 ② 一起退回去。
+      if (this.lastFailureProvisional) {
+        this.lastFailureProvisional = false;
+        const prior = this.transcript.history.at(-1)?.outcome;
+        this.transcript.supersedeLastTurnOutcome(
+          classifyTurnFailure({
+            at: 'process-exit',
+            exit,
+            ...(prior?.kind === 'error' && prior.detail ? { priorDetail: prior.detail } : {}),
+          }).outcome,
+        );
+        this.emitTranscriptChanged();
+        // 改口到底落没落地 —— ❌ 不靠「我调过那个方法了」当读数。
+        this.deps.logger.info('SessionCell: turn outcome superseded', {
+          sessionId: this.sessionId,
+          nowReason:
+            (this.transcript.history.at(-1)?.outcome as { reason?: string } | undefined)?.reason
+            ?? null,
+          nowDetail:
+            (this.transcript.history.at(-1)?.outcome as { detail?: string } | undefined)?.detail
+            ?? null,
+        });
+      }
+    }
   }
 
   dispose(): void {
@@ -1803,48 +1959,15 @@ export class SessionCell {
             if (effect.cancelled) this.permissions.cancel(effect.requestId);
             break;
           case 'closed':
-            this.deps.callbacks?.onClosed?.(effect.exitCode);
-            break;
           case 'agentEvent':
-            this.deps.callbacks?.onAgentEvent?.(effect.phase);
+            this.notifyLifecycleEffect(effect);
             break;
           case 'settleAgents':
             this.settleRunningAgents(effect.scope, effect.status);
             break;
-          case 'sendPrompt': {
-            const outgoing = this.composeQueuedBatch(effect.sources);
-            void this.sendQueuedPromptAfterSettings(outgoing).then((result) => {
-              // 出队发送必须**真的开轮**。`queued: true` 说明 decide 又把它排了回去 —— 而排回去的
-              // 是**合并后的那一段**、只带队首一个 id:N 条各自可编辑的条目会静默塌成一条,另外
-              // 那几个 id 凭空消失。所以它与 provider 拒绝走同一条路:按 sources 原样放回队首。
-              // ⚠️ 当前宿主回调下构造不出这个时序(没有可触发的重入点),这一格是防静默丢失的闸,
-              // 不是有读数的路径 —— 它红不了,别把它当判据。
-              if (!result.success || (result.data.queued && !result.data.requeuedAfterTokenBoundary)) {
-                // 失败**不回队列**(#4660)。可见性已经有了,不需要队列兼职当错误显示器:
-                // 这一批的正文在**发出去之前**就作为 user 消息进了 transcript(见 sendPromptInternal),
-                // 而失败会把那一轮结算成 `{kind:'error', reason:'prompt_failed'}` ⇒ 用户看得见
-                // 「这条发过、失败了」。旧做法再把它塞回队列,反而让同一批同时显示成「待发」——
-                // 那是**假的待发**,而且没有任何事件会再来抽干它(滞留)。
-                // ⚠️ 发送方(另一个 agent)侧的可见性仍然缺,那是 #4493 的另一半,不在本次范围内。
-                this.deps.logger.error(
-                  'SessionCell: queued prompt send failed; not re-queued (turn settles as errored)',
-                  {
-                    sessionId: this.sessionId,
-                    promptIds: effect.sources.map((prompt) => prompt.id),
-                    error: result.success
-                      ? new Error('queued send was re-queued instead of starting a turn')
-                      : result.error,
-                  }
-                );
-              } else if (result.data.requeuedAfterTokenBoundary) {
-                this.deps.logger.warn(
-                  'SessionCell: queued communication prompt hit provider token boundary; retained for the next turn',
-                  { sessionId: this.sessionId, promptIds: effect.sources.map((prompt) => prompt.id) },
-                );
-              }
-            });
+          case 'sendPrompt':
+            this.sendQueuedPromptEffect(effect);
             break;
-          }
           case 'promptSteered':
             // 标记性 effect:发送由发起这次 dispatch 的 sendPromptInternal 同步接手(与 started 判定
             // 同型),这里不做事 —— 在这儿再发一次就是双投。
@@ -1860,6 +1983,45 @@ export class SessionCell {
       this.interpretingEffects = false;
     }
     if (stateChanged) this.deps.callbacks?.onSessionStateChanged?.();
+  }
+
+  private notifyLifecycleEffect(effect: Extract<Effect, { type: 'closed' | 'agentEvent' }>): void {
+    if (effect.type === 'closed') this.deps.callbacks?.onClosed?.(effect.exitCode);
+    else this.deps.callbacks?.onAgentEvent?.(effect.phase);
+  }
+
+  private sendQueuedPromptEffect(effect: Extract<Effect, { type: 'sendPrompt' }>): void {
+    const outgoing = this.composeQueuedBatch(effect.sources);
+    void this.sendQueuedPromptAfterSettings(outgoing).then((result) => {
+      // 出队发送必须**真的开轮**。`queued: true` 说明 decide 又把它排了回去 —— 而排回去的
+      // 是**合并后的那一段**、只带队首一个 id:N 条各自可编辑的条目会静默塌成一条,另外
+      // 那几个 id 凭空消失。所以它与 provider 拒绝走同一条路:按 sources 原样放回队首。
+      // ⚠️ 当前宿主回调下构造不出这个时序(没有可触发的重入点),这一格是防静默丢失的闸,
+      // 不是有读数的路径 —— 它红不了,别把它当判据。
+      if (!result.success || (result.data.queued && !result.data.requeuedAfterTokenBoundary)) {
+        // 失败**不回队列**(#4660)。可见性已经有了,不需要队列兼职当错误显示器:
+        // 这一批的正文在**发出去之前**就作为 user 消息进了 transcript(见 sendPromptInternal),
+        // 而失败会把那一轮结算成 `{kind:'error', reason:'prompt_failed'}` ⇒ 用户看得见
+        // 「这条发过、失败了」。旧做法再把它塞回队列,反而让同一批同时显示成「待发」——
+        // 那是**假的待发**,而且没有任何事件会再来抽干它(滞留)。
+        // ⚠️ 发送方(另一个 agent)侧的可见性仍然缺,那是 #4493 的另一半,不在本次范围内。
+        this.deps.logger.error(
+          'SessionCell: queued prompt send failed; not re-queued (turn settles as errored)',
+          {
+            sessionId: this.sessionId,
+            promptIds: effect.sources.map((prompt) => prompt.id),
+            error: result.success
+              ? new Error('queued send was re-queued instead of starting a turn')
+              : result.error,
+          }
+        );
+      } else if (result.data.requeuedAfterTokenBoundary) {
+        this.deps.logger.warn(
+          'SessionCell: queued communication prompt hit provider token boundary; retained for the next turn',
+          { sessionId: this.sessionId, promptIds: effect.sources.map((prompt) => prompt.id) },
+        );
+      }
+    });
   }
 
   /**
@@ -1978,202 +2140,11 @@ export class SessionCell {
     return outcomeFromStopReason(stopReason);
   }
 
-  private async sendPromptInternal(
-    prompt: QueuedPrompt,
-    opts?: {
-      steerIfBusy?: boolean;
-      fromQueue?: boolean;
-      /** 人在别人开的一轮里打字:像「现在插入」一样越过排着的条目(见 queueBehindTurn)。 */
-      overtakeQueue?: boolean;
-      skipAdmission?: boolean;
-      onAdmission?: (result: Result<{ queued: boolean; steered?: boolean }, AcpSendPromptError>) => void;
-    },
-  ): Promise<Result<SessionPromptResult, AcpSendPromptError>> {
-    if (this.closeRequested || this.promptEchoes.admissionClosed) return acpErr.sessionBusy('Session is closing; resume it after teardown');
-    // `/goal --tokens` goes only to an agent whose own /goal takes a budget; elsewhere the flag
-    // would silently become part of the goal text, so the person is told instead.
-    const goal = prompt.origin !== 'communication' && prompt.text !== undefined
-      && invokesCommand(prompt.text, this.config.availableCommands) ? parseGoalCommand(prompt.text) : null;
-    if (goal?.kind === 'set' && goal.tokenBudget !== null && !goalAcceptsTokenBudget(this.config.availableCommands)) {
-      return acpErr.invalidState(`This agent's /goal takes only a goal condition; it has no token budget (${GOAL_TOKENS_FLAG}).`);
-    }
-    if (!opts?.fromQueue) {
-      prompt = { ...prompt, queueTiming: opts?.steerIfBusy && prompt.origin === 'communication'
-        ? 'next-tool-call' : undefined };
-    }
-    // A delivery cannot be steered into the native summarization request. Retain its
-    // original id/bytes in the ordinary durable queue, which drains at command completion.
-    if (this.compacting) {
-      const held = this.dispatchFor<AcpSendPromptError>(
-        { type: 'QueuePrompt', prompt: { ...prompt, origin: prompt.origin ?? 'typed' } }, ['invalid_state'],
-      );
-      if (!held.success) return held;
-      const result = ok({ queued: true });
-      opts?.onAdmission?.(result);
-      return result;
-    }
-    if (this.reverting) return acpErr.sessionBusy('Conversation revert is in progress.');
-    // Preserve input order; explicit queue steering (and the owner overtaking someone else's turn) may bypass waiting inputs.
-    const steerIfBusy = opts?.steerIfBusy === true
-      && (opts.fromQueue === true || opts.overtakeQueue === true || this.machine.queuedPrompts.length === 0);
-    // Settings and receipt admission release the same next-input barrier. A setting still in flight
-    // may yet apply, so the input waits for it; a setting that already failed releases nothing, so
-    // the input is refused with that reason (a queued input would wait for a release that never comes).
-    const settingBarrier = !opts?.skipAdmission && !steerIfBusy && this.machine.phase.kind === 'ready';
-    if (settingBarrier && this.settingsInFlight === 0 && this.settingsBlockedReason !== null) {
-      return acpErr.invalidState(this.settingsBlockedReason);
-    }
-    if (settingBarrier && this.settingsInFlight > 0) {
-      const held = this.dispatchFor<AcpSendPromptError>(
-        { type: 'QueuePrompt', prompt },
-        ['invalid_state'],
-      );
-      if (!held.success) return held;
-      const queued = ok({ queued: true });
-      if (!opts?.skipAdmission) opts?.onAdmission?.(queued);
-      return queued;
-    }
-    const transcriptBeforePrompt = this.transcript.snapshotState();
-    const turnContextBeforePrompt = new Map(this.pendingTurnContext);
-    const sessionContextBeforePrompt = this.pendingSessionContext;
-    const decision = this.dispatchFor<AcpSendPromptError>(
-      {
-        type: 'Prompt',
-        prompt,
-        ...(steerIfBusy ? { steerIfBusy: true } : {}),
-      },
-      ['invalid_state'],
-    );
-    if (!decision.success) return decision;
-    const started = decision.data.some((effect) => effect.type === 'promptStarted');
-    if (started) {
-      this.workStartedByOwner = isOwnerOrigin(prompt.origin);
-      this.queuedTurnFence = opts?.fromQueue === true
-        && (prompt.queueTiming !== 'next-tool-call' || prompt.origin !== 'communication' || !!prompt.attachments?.length || !!prompt.files?.length);
-      this.promptSequence += 1;
-    }
-    // spec session-injection 的 mid-turn 支:同一条标准 session/prompt 立即发进当前 turn。
-    // Concurrent requests report one aggregate request-activity boundary at their transport.
-    const steered = decision.data.some((effect) => effect.type === 'promptSteered');
-    const nativeSteer = steered && this.supportsSteering;
-    if (nativeSteer) this.nativeInputAfterStart = true;
-    if (steered && !nativeSteer && this.agent.interruptForMessage) {
-      const held = this.steerByInterrupt(prompt, opts);
-      if (held.success) this.deps.callbacks?.onPromptSteered?.();
-      return held;
-    }
-    if (!started && !steered) {
-      const queued = ok({ queued: true });
-      if (!opts?.skipAdmission) opts?.onAdmission?.(queued);
-      this.scheduleQueuedSteering();
-      return queued;
-    }
-    // #6387 受理结果说清是「开了一轮」还是「插进了在飞的那一轮」—— 投递方要如实告诉扩展。
-    // Admission is the native receipt (v2) or the request-activity dispatch acknowledgement (v1).
-    let admitted = false;
-    const admit = () => {
-      if (admitted) return;
-      admitted = true;
-      if (!opts?.skipAdmission) opts?.onAdmission?.(ok({ queued: false, ...(steered ? { steered: true } : {}) }));
-    };
-    if (started && !steered) {
-      this.dequeueAfterFailure = !opts?.fromQueue;
-      this.openTurnCompletion();
-      const envelope = this.makeTurnEnvelope();
-      this.latestTurnEnvelope = envelope;
-      this.rawLog.record({
-        kind: 'turn_envelope',
-        sessionId: this.acpSessionId,
-        envelope,
-      });
-    }
-    const cycle = this.activeTurnCompletion;
-    const messageId = prompt.clientMessageId ?? prompt.id;
-    // #6387 扩展的「附带」只随**新开的一轮**进去:插进在飞那一轮的消息(可能是别的 agent / 别的扩展的)
-    // ❌ 把它带走 —— 附带承诺的是「不打断、下一轮」。同步取走 —— 并发的下一轮不会再带上它。
-    const turnContext = started && !steered ? this.takeTurnContext() : null;
-    // A communication prompt that hit the provider's transient token boundary can be
-    // admitted again from the target queue. Keep one transcript row for that stable prompt id.
-    const alreadyRecorded = this.transcript.history
-      .concat(this.transcript.activeTurn ? [this.transcript.activeTurn] : [])
-      .some((turn) => turn.items.some((item) =>
-        item.kind === 'message'
-        && item.role === 'user'
-        && (item.id === prompt.id || item.id.includes(prompt.id))
-      ));
-    // Waiting behind an earlier turn is not this turn's time: its clock starts when that one ended.
-    const sentAt = prompt.sentAt === undefined ? undefined : Math.max(prompt.sentAt, this.transcript.history.at(-1)?.endedAt ?? 0);
-    const submittedMessage: Extract<NormalizedEvent, { kind: 'message' }> = {
-        kind: 'message',
-        role: 'user',
-        messageId,
-        text: prompt.text,
-        _meta: {
-          guguClientMessageId: messageId,
-          // Steering does not change who opened the turn; retain this input's own origin for conversation readers.
-          ...(steered ? { guguOwnerInput: isOwnerOrigin(prompt.origin) } : {}),
-        },
-        ...(prompt.files?.length ? { files: prompt.files.map(({ itemId, version, name, mimeType, sizeBytes, imageDimensions }) =>
-          ({ itemId, version, name, mimeType, sizeBytes, ...(imageDimensions ? { imageDimensions } : {}) })) } : {}),
-        ...(prompt.annotations?.length ? { annotations: prompt.annotations } : {}),
-        content: [{ type: 'text', text: prompt.text }],
-        contentMode: 'replace',
-        attachmentsMode: 'replace',
-        ...(steered ? { steering: true } : { trigger: promptTrigger(prompt), ...(sentAt !== undefined ? { sentAt } : {}) }),
-        ...(prompt.attachments?.length
-          ? {
-              attachments: prompt.attachments.flatMap((attachment, index) => attachment.type === 'attachment' ? [{
-                id: attachment.id,
-                name: attachment.name ?? `image-${index + 1}`,
-                mimeType: attachment.mimeType,
-              }] : []),
-            }
-          : {}),
-      };
-    const recordUserMessage = () => {
-      if (alreadyRecorded) return;
-      this.push(submittedMessage, true);
-    };
-    if (!nativeSteer) recordUserMessage();
-    // 原生插话要等 agent 受理(`injected`)才算发出:它回 `promptRequired` 时这句还没进去(#7087)。
-    // 转录里画成它自己的一行(来自哪个扩展由信封写明),跟在这一句后面、同属这一轮 ——
-    // `steering` 让它不另开一轮(一轮只由人/投递的那一句开),请求里它是一个块(见 turnContextBlocks)。
-    if (turnContext) {
-      this.transcript.pushEvent({
-        kind: 'message',
-        role: 'user',
-        messageId: `${messageId}-context`,
-        text: turnContext,
-        steering: true,
-      });
-      this.emitTranscriptChanged();
-    }
-    const requestId = started ? this.latestTurnEnvelope!.requestId : crypto.randomUUID();
-    // One line per outcome of this send, keyed by the host message id: inserted = the provider echoed it natively;
-    // unknown = it may have reached the provider; failed = it never did.
-    const logReceipt = (receipt: Record<string, unknown>) => this.deps.logger.info('SessionCell: prompt receipt', {
-      sessionId: this.sessionId, promptId: prompt.id, requestId, clientMessageId: prompt.clientMessageId ?? null, receipt,
-    });
-    const request = { messageId, prompt, steered, cycle, submitted: submittedMessage,
-      accepted: false, dispatched: false, completion: Promise.withResolvers<PromptResult>() };
-    this.requests.set(requestId, request);
+  private async sendPromptInternal(input: QueuedPrompt, opts?: SendPromptOptions): Promise<PromptResult> {
+    const attempt = this.planPromptSend(input, opts);
+    if (attempt.kind === 'complete') return attempt.result;
+    const { prompt, request, requestId, nativeSteer, turnContext, refuse, recordUserMessage, logReceipt } = attempt;
     let prepared: NativePromptPreparation | null = null;
-    // Pre-admission refusal: no provider update was received, so this was never a turn. Restore only
-    // our tentative projection, before any failed turn can reach durable history.
-    const refuse = (error: unknown) => {
-      this.promptEchoes.settle(request);
-      this.requests.delete(requestId);
-      this.rawLog.record({ kind: 'prompt_result', sessionId: this.acpSessionId, stopReason: null, error: toSerializedError(error) });
-      this.deps.logger.warn('SessionCell: provider refused a prompt before admission', { sessionId: this.sessionId,
-        promptId: prompt.id, requestId, clientMessageId: prompt.clientMessageId ?? null, receipt: { state: 'failed', cause: toSerializedError(error) } });
-      this.transcript.restoreState(transcriptBeforePrompt);
-      this.pendingTurnContext = new Map([...turnContextBeforePrompt, ...this.pendingTurnContext]);
-      if (sessionContextBeforePrompt && this.pendingSessionContext !== sessionContextBeforePrompt) {
-        this.pendingSessionContext = [sessionContextBeforePrompt, this.pendingSessionContext].filter(Boolean).join('\n\n');
-      }
-      if (started) { this.applyEvent({ type: 'PromptRefused' }); this.closeTurnCompletion(); }
-      this.emitTranscriptChanged();
-    };
     const releasePreparation = () => prepared?.rejected?.().catch(() => {
       this.deps.logger.warn('Resource change reservation release failed', { sessionId: this.sessionId });
     });
@@ -2198,196 +2169,23 @@ export class SessionCell {
       const resolvedAttachments = await Promise.all(
         (prompt.attachments ?? []).map((attachment) => this.deps.resolveAttachment(attachment))
       );
-      // Preserve the runtime's copy in both tentative and native-receipt projections.
-      // Model image support controls the wire blocks, not whether people can reopen their image.
-      if (prompt.attachments?.length) {
-        submittedMessage.attachments = prompt.attachments.flatMap((attachment, index) => {
-          const ref = resolvedAttachments[index]?.ref;
-          return ref ? [ref] : attachment.type === 'attachment' ? [{ id: attachment.id, name: attachment.name ?? `image-${index + 1}`, mimeType: attachment.mimeType }] : [];
-        });
-        if (!nativeSteer) recordUserMessage();
-      }
-      // ③ 只在**第一次真正发出去的那一轮**随行,发完即清。放在最前面:它是这场会话的
-      // 常驻背景,该在用户这一句之前被读到。
-      // ⚠️ 在 await 之后、构造请求之前取并清空 —— 并发的第二轮不会再带上它。
-      const pendingContext = this.pendingSessionContext;
-      this.pendingSessionContext = null;
-      // This agent session already holds the same context: its last process was sent it (the host keeps that, not the replay).
-      const sessionContext = pendingContext && nativePromptDigest(pendingContext) !== this.deps.sessionContextSent ? pendingContext : null;
-      const contextBlocks = sessionContext
-        ? [{ type: 'text' as const, text: sessionContext }]
-        : [];
-      const sendsImage = (index: number) => prompt.attachments?.[index]?.type !== 'local-file' || this.acceptsImagePrompts;
-      const imageBlock = (index: number) => ({ type: 'image' as const, data: resolvedAttachments[index].data, mimeType: resolvedAttachments[index].mimeType });
-      // Pictures the person placed in their words go there (inline-images.ts); the rest lead, as before.
-      const inline = prompt.text ? inlinePromptParts(prompt.text, (itemId) => {
-        const index = prompt.attachments?.findIndex((attachment) => attachment.type === 'local-file' && attachment.fileItemId === itemId) ?? -1;
-        return index >= 0 && sendsImage(index) ? index : null;
-      }) : null;
-      const placed = new Set(inline?.flatMap((part) => 'image' in part ? [part.image] : []));
-      const attachmentBlocks = resolvedAttachments.flatMap((_, index) => sendsImage(index) && !placed.has(index) ? [imageBlock(index)] : []);
-      const turnContextBlocks = [prepared?.text, prepared?.beforeText, turnContext]
-        .filter((text): text is string => !!text).map(text => ({ type: 'text' as const, text }));
-      // The person's comments on what they were looking at go just ahead of their own words, as one block.
-      const annotationText = annotationPromptText(prompt.annotations);
-      const annotationBlocks = annotationText ? [{ type: 'text' as const, text: annotationText }] : [];
-      const textBlocks = inline
-        ? inline.map((part) => 'image' in part ? imageBlock(part.image) : { type: 'text' as const, text: part.text })
-        : prompt.text ? [{ type: 'text' as const, text: prompt.text }] : [];
-      // hiddenContext is host context for this message, such as a mentioned or scheduled issue.
-      // Typed turns carry someone's words verbatim, without host context beside them.
-      const trailingBlocks = [
-        ...(prompt.origin !== 'typed' && prompt.hiddenContext ? [{ type: 'text' as const, text: prompt.hiddenContext }] : []),
-        ...(prompt.files ?? []).flatMap(file => file.promptText ? [{ type: 'text' as const, text: file.promptText }] : []),
-      ];
-      // behavior `acp 命令必须是第一个块` —— 三家 harness 都只在 prompt 的**开头**找命令:
-      // claude 与 codex 只读 `prompt[0]`,opencode 把所有 text 块拼起来再判首字符。所以只要
-      // 这一轮前面还坐着别的块(会话级系统提示词、或用户随手带的一张图),同一句 `/review`
-      // 就会静默退化成一句普通的话 —— 用户看见命令芯片、agent 收到的却是散文。
-      // ⚠️ 判据用 agent **真的报过**的那份名单,不是「以 / 开头」:后者会把
-      // `/Users/foo 这个文件…` 也当成命令(opencode 会把它整轮吞掉)。
-      // Routed envelopes are not commands; with no command list their leading '<' otherwise reorders the reply hint.
-      const leadsWithCommand =
-        prompt.origin !== 'communication'
-        && prompt.text !== undefined
-        && invokesCommand(prompt.text, this.config.availableCommands);
-      const promptRequest = {
-        sessionId: this.acpSessionId,
-        prompt: leadsWithCommand
-          ? [...textBlocks, ...contextBlocks, ...turnContextBlocks, ...attachmentBlocks, ...annotationBlocks, ...trailingBlocks]
-          : [...contextBlocks, ...turnContextBlocks, ...attachmentBlocks, ...annotationBlocks, ...textBlocks, ...trailingBlocks],
-      };
-      // Bind the exact native bytes to the person's own prompt, without putting any marker on the wire: a record holds
-      // the native prompt, and the host restores what the person sent from this receipt (`host-prompts.ts`).
-      submittedMessage._meta = { ...submittedMessage._meta, ...nativePromptMeta(promptRequest.prompt),
-        ...(sessionContext ? { [SESSION_CONTEXT_SENT]: { digest: nativePromptDigest(sessionContext), providerSessionId: this.acpSessionId } } : {}) };
-      if (!nativeSteer) this.push({ ...submittedMessage, steering: true, trigger: undefined }, true);
-      this.rawLog.record({
-        kind: 'prompt',
-        sessionId: this.acpSessionId,
-        content: promptRequest.prompt,
-      });
+      this.updateSubmittedPromptAttachments(attempt, resolvedAttachments);
+      const { promptRequest, sessionContext } = this.buildProviderPrompt(prompt, resolvedAttachments, prepared, turnContext);
+      this.projectProviderPrompt(attempt, promptRequest, sessionContext);
+      const preparation = { releasePreparation, confirmPreparation };
       if (nativeSteer) {
         const admissionGeneration = this.nativeAdmissionGeneration;
         let outcome: 'injected' | 'promptRequired';
         try {
-          outcome = await this.requestSteering(promptRequest, { requestId, message: submittedMessage });
+          outcome = await this.requestSteering(promptRequest, { requestId, message: request.submitted });
         } catch (error) {
-          // C, as for a prompt receipt: an input the provider never took is refused for a missing session,
-          // and an internal error retires the executor (lost -> resume). Other failures stay loud below.
-          this.requests.delete(requestId);
-          if (providerRejectedMissingSession(error)) {
-            await releasePreparation();
-            refuse(error);
-            return acpErr.sessionNotFound(this.sessionId);
-          }
-          if (toSerializedError(error).code === -32603) {
-            logReceipt({ state: 'unknown', cause: toSerializedError(error) });
-            await releasePreparation();
-            recordUserMessage();
-            this.push({ kind: 'prompt_result', requestId, error: toSerializedError(error) });
-            await this.deps.callbacks?.onPromptRejected?.();
-            return acpErr.promptFailed(toSerializedError(error));
-          }
-          throw error;
+          return await this.rejectNativeSteer(attempt, error, releasePreparation);
         }
         this.requests.delete(requestId);
-        if (outcome === 'promptRequired') {
-          // The agent stopped in the race after decide(). Re-enter the normal prompt path exactly
-          // once; it is sent now, or waits in the queue until the agent reports it stopped.
-          const retried = await this.sendPromptInternal(prompt, {
-            fromQueue: opts?.fromQueue,
-            onAdmission: opts?.skipAdmission ? undefined : opts?.onAdmission,
-          });
-          // 「立即发送」的那句仍在排队 ⇒ 排在队首,与 steerQueuedPrompt 没有在干的活时同一个去处。
-          if (opts?.fromQueue && retried.success && retried.data.queued) {
-            const rest = this.machine.queuedPrompts.filter((candidate) => candidate.id !== prompt.id);
-            const reordered = this.reorderQueue([prompt.id, ...rest.map((candidate) => candidate.id)]);
-            if (!reordered.success) return reordered;
-          }
-          return retried;
-        }
-        recordUserMessage();
-        // injected = the channel took it; neither a native echo nor model consumption.
-        logReceipt({ state: 'unknown', admission: 'injected' });
-        this.pendingNativeSteers.push({ prompt, toolsAtAdmission: this.runningToolIds() });
-        // The adapter has the input before a released human tool creates its next boundary.
-        this.deps.callbacks?.onPromptSteered?.();
-        // A stop can race the admission receipt; it must retain that accepted input too.
-        if (this.closeRequested || admissionGeneration !== this.nativeAdmissionGeneration) {
-          this.returnPendingNativeSteers();
-          this.releaseDispatch();
-        }
-        confirmPreparation();
-        admit();
-        // Admission records this input; the primary ACP stream still owns foreground completion.
-        return ok({ queued: false });
+        if (outcome === 'promptRequired') return await this.retryAfterNativeSteer(prompt, opts);
+        return this.admitNativeSteer(attempt, admissionGeneration, confirmPreparation);
       }
-
-      const agent = this.agent;
-      this.promptEchoes.register(request);
-      // B: a communication prompt must not block the inbox on a native receipt that never comes. The
-      // transport cancels it and fails it as prompt_admission_timeout; the procedure owner then stops
-      // the session (procedures.promptDetached). v1 has no native receipt, so no deadline, as on dev.
-      const watched = started && prompt.origin === 'communication' && opts?.onAdmission !== undefined;
-      const receiptOrTimeout = agent.prompt(promptRequest, { requestId, message: submittedMessage,
-        ...(watched ? { admissionTimeoutMs: PROMPT_ADMISSION_TIMEOUT_MS } : {}) });
-      if (steered) this.deps.callbacks?.onPromptSteered?.();
-      // Prepared context is consumed by the model only when its turn completes; a failure, or a cancelled turn
-      // that ends without acting on what it carried (#881), releases it for the next turn.
-      if (!steered) void request.completion.promise.then(result => result.success
-        && this.transcript.entityOwner({ ...submittedMessage, messageId: request.messageId })?.outcome?.kind !== 'cancelled'
-        ? confirmPreparation() : releasePreparation());
-      const receipt = receiptOrTimeout.then(receipt => {
-        if (this._agent !== agent || this.machine.phase.kind === 'closed' || this.machine.phase.kind === 'lost') {
-          logReceipt({ state: 'unknown', outcome: 'retired-before-receipt', receiptStatus: receipt.status });
-          return ok({ queued: false });
-        }
-        if (steered) confirmPreparation();
-        admit();
-        if (receipt.status === 'accepted') {
-          acceptPromptMessage(request, receipt.messageId, event => this.push(event, true), this.deps.providerId,
-            this.promptEchoes.accept(request, receipt.messageId, this.transcript));
-          logReceipt({ state: 'inserted', messageId: receipt.messageId });
-          this.applyReceiptMetadata(requestId, receipt._meta);
-          this.settleRequests();
-          const owner = this.transcript.entityOwner({ ...submittedMessage, messageId: request.messageId });
-          if (!opts?.fromQueue || owner?.outcome?.kind !== 'error') this.releaseDispatch();
-        } else {
-          logReceipt({ state: 'unknown', admission: 'dispatched' });
-          // Request-activity transports identify their aggregate cycle on dispatch acknowledgement.
-          request.dispatched = true;
-          this.promptEchoes.settle(request);
-          void (cycle ?? Promise.resolve(ok({ queued: false }))).then(result => {
-            request.completion.resolve(result);
-            this.requests.delete(requestId);
-            if (result.success && !result.data.queued) this.releaseDispatch();
-          });
-        }
-        return ok({ queued: false });
-      }).catch(async (error: unknown) => {
-        this.promptEchoes.settle(request, toSerializedError(error));
-        if (this._agent !== agent || !providerRejectedMissingSession(error)) logReceipt({ state: 'unknown', cause: toSerializedError(error) });
-        if (this._agent !== agent) return this.failedPrompt(toSerializedError(error), requestId);
-        if (steered) await releasePreparation();
-        // Only a rejection before any provider work is a refusal; after it, the cycle owns the failure.
-        const beforeWork = this.machine.phase.kind !== 'working' && this.machine.phase.kind !== 'cancelling';
-        // A rejected receipt was never admitted: a missing session is a refusal even while v1 request activity runs.
-        if (providerRejectedMissingSession(error)) {
-          refuse(error);
-          const missing = acpErr.sessionNotFound(this.sessionId);
-          request.completion.resolve(missing);
-          return missing;
-        }
-        // C: a JSON-RPC internal error before the receipt is an executor failure. Settle its actual
-        // failure without draining the queue, then retire the executor through lost -> resume.
-        const retire = beforeWork && toSerializedError(error).code === -32603;
-        if (retire) this.dequeueAfterFailure = false;
-        this.push({ kind: 'prompt_result', requestId, error: toSerializedError(error) });
-        if (retire) await this.deps.callbacks?.onPromptRejected?.();
-        return this.failedPrompt(toSerializedError(error), requestId);
-      });
-      return steered ? receipt : request.completion.promise;
+      return this.dispatchProviderPrompt(attempt, promptRequest, preparation);
     } catch (error) {
       this.promptEchoes.settle(request, toSerializedError(error));
       logReceipt({ state: 'unknown', cause: toSerializedError(error) });
@@ -2396,6 +2194,468 @@ export class SessionCell {
       this.push({ kind: 'prompt_result', requestId, error: toSerializedError(error) });
       return this.failedPrompt(toSerializedError(error));
     }
+  }
+
+  private planPromptSend(prompt: QueuedPrompt, opts: SendPromptOptions | undefined): CompletedPromptDispatch | PromptAttempt {
+    if (this.closeRequested || this.promptEchoes.admissionClosed) return { kind: 'complete', result: acpErr.sessionBusy('Session is closing; resume it after teardown') };
+    const invalidGoal = this.promptGoalError(prompt);
+    if (invalidGoal) return { kind: 'complete', result: invalidGoal };
+    if (!opts?.fromQueue) {
+      prompt = { ...prompt, queueTiming: opts?.steerIfBusy && prompt.origin === 'communication'
+        ? 'next-tool-call' : undefined };
+    }
+    // Summarization keeps the original delivery id and bytes in the durable queue.
+    if (this.compacting) return { kind: 'complete', result: this.holdPromptDuringCompaction(prompt, opts) };
+    if (this.reverting) return { kind: 'complete', result: acpErr.sessionBusy('Conversation revert is in progress.') };
+    // Preserve input order; explicit queue steering (and the owner overtaking someone else's turn) may bypass waiting inputs.
+    const steerIfBusy = opts?.steerIfBusy === true
+      && (opts.fromQueue === true || opts.overtakeQueue === true || this.machine.queuedPrompts.length === 0);
+    const settingResult = this.admitPromptThroughSettings(prompt, opts, steerIfBusy);
+    if (settingResult) return { kind: 'complete', result: settingResult };
+    const before = {
+      transcriptBeforePrompt: this.transcript.snapshotState(),
+      turnContextBeforePrompt: new Map(this.pendingTurnContext),
+      sessionContextBeforePrompt: this.pendingSessionContext,
+    };
+    const dispatch = this.dispatchPromptInput(prompt, opts, steerIfBusy);
+    if (dispatch.kind === 'complete') return dispatch;
+    return this.beginPromptAttempt(prompt, opts, dispatch, before);
+  }
+
+  private promptGoalError(prompt: QueuedPrompt): PromptResult | undefined {
+    // `/goal --tokens` goes only to an agent whose own /goal takes a budget; elsewhere the flag
+    // would silently become part of the goal text, so the person is told instead.
+    const goal = prompt.origin !== 'communication' && prompt.text !== undefined
+      && invokesCommand(prompt.text, this.config.availableCommands) ? parseGoalCommand(prompt.text) : null;
+    if (goal?.kind === 'set' && goal.tokenBudget !== null && !goalAcceptsTokenBudget(this.config.availableCommands)) {
+      return acpErr.invalidState(`This agent's /goal takes only a goal condition; it has no token budget (${GOAL_TOKENS_FLAG}).`);
+    }
+    return undefined;
+  }
+
+  private holdPromptDuringCompaction(prompt: QueuedPrompt, opts: SendPromptOptions | undefined): PromptResult {
+    const held = this.dispatchFor<AcpSendPromptError>(
+      { type: 'QueuePrompt', prompt: { ...prompt, origin: prompt.origin ?? 'typed' } }, ['invalid_state'],
+    );
+    if (!held.success) return held;
+    const result = ok({ queued: true });
+    opts?.onAdmission?.(result);
+    return result;
+  }
+
+  private admitPromptThroughSettings(prompt: QueuedPrompt, opts: SendPromptOptions | undefined, steerIfBusy: boolean): PromptResult | undefined {
+    // Settings and receipt admission release the same next-input barrier. A setting still in flight
+    // may yet apply, so the input waits for it; a setting that already failed releases nothing, so
+    // the input is refused with that reason (a queued input would wait for a release that never comes).
+    const settingBarrier = !opts?.skipAdmission && !steerIfBusy && this.machine.phase.kind === 'ready';
+    if (settingBarrier && this.settingsInFlight === 0 && this.settingsBlockedReason !== null) {
+      return acpErr.invalidState(this.settingsBlockedReason);
+    }
+    if (settingBarrier && this.settingsInFlight > 0) {
+      const held = this.dispatchFor<AcpSendPromptError>(
+        { type: 'QueuePrompt', prompt },
+        ['invalid_state'],
+      );
+      if (!held.success) return held;
+      const queued = ok({ queued: true });
+      if (!opts?.skipAdmission) opts?.onAdmission?.(queued);
+      return queued;
+    }
+    return undefined;
+  }
+
+  private dispatchPromptInput(prompt: QueuedPrompt, opts: SendPromptOptions | undefined, steerIfBusy: boolean): PromptDispatch {
+    const decision = this.dispatchFor<AcpSendPromptError>(
+      {
+        type: 'Prompt',
+        prompt,
+        ...(steerIfBusy ? { steerIfBusy: true } : {}),
+      },
+      ['invalid_state'],
+    );
+    if (!decision.success) return { kind: 'complete', result: decision };
+    const started = decision.data.some((effect) => effect.type === 'promptStarted');
+    if (started) this.markPromptStarted(prompt, opts);
+    // spec session-injection 的 mid-turn 支:同一条标准 session/prompt 立即发进当前 turn。
+    // Concurrent requests report one aggregate request-activity boundary at their transport.
+    const steered = decision.data.some((effect) => effect.type === 'promptSteered');
+    const nativeSteer = steered && this.supportsSteering;
+    if (nativeSteer) this.nativeInputAfterStart = true;
+    if (steered && !nativeSteer && this.agent.interruptForMessage) {
+      const held = this.steerByInterrupt(prompt, opts);
+      if (held.success) this.deps.callbacks?.onPromptSteered?.();
+      return { kind: 'complete', result: held };
+    }
+    if (!started && !steered) {
+      const queued = ok({ queued: true });
+      if (!opts?.skipAdmission) opts?.onAdmission?.(queued);
+      this.scheduleQueuedSteering();
+      return { kind: 'complete', result: queued };
+    }
+    return { kind: 'send', started, steered, nativeSteer };
+  }
+
+  private markPromptStarted(prompt: QueuedPrompt, opts: SendPromptOptions | undefined): void {
+    this.workStartedByOwner = isOwnerOrigin(prompt.origin);
+    this.queuedTurnFence = opts?.fromQueue === true
+      && (prompt.queueTiming !== 'next-tool-call' || prompt.origin !== 'communication' || !!prompt.attachments?.length);
+    this.promptSequence += 1;
+  }
+
+  private beginPromptAttempt(
+    prompt: QueuedPrompt, opts: SendPromptOptions | undefined, dispatch: Extract<PromptDispatch, { kind: 'send' }>, before: PromptProjection,
+  ): PromptAttempt {
+    const { started, steered, nativeSteer } = dispatch;
+    // #6387 受理结果说清是「开了一轮」还是「插进了在飞的那一轮」—— 投递方要如实告诉扩展。
+    // Admission is the native receipt (v2) or the request-activity dispatch acknowledgement (v1).
+    let admitted = false;
+    const admit = () => {
+      if (admitted) return;
+      admitted = true;
+      if (!opts?.skipAdmission) opts?.onAdmission?.(ok({ queued: false, ...(steered ? { steered: true } : {}) }));
+    };
+    if (started && !steered) this.startPromptTurn(opts);
+    const cycle = this.activeTurnCompletion;
+    const messageId = prompt.clientMessageId ?? prompt.id;
+    // #6387 扩展的「附带」只随**新开的一轮**进去:插进在飞那一轮的消息(可能是别的 agent / 别的扩展的)
+    // ❌ 把它带走 —— 附带承诺的是「不打断、下一轮」。同步取走 —— 并发的下一轮不会再带上它。
+    const turnContext = started && !steered ? this.takeTurnContext() : null;
+    const alreadyRecorded = this.promptAlreadyRecorded(prompt);
+    const submittedMessage = this.createSubmittedPromptMessage(prompt, messageId, steered);
+    const recordUserMessage = () => {
+      if (alreadyRecorded) return;
+      this.push(submittedMessage, true);
+    };
+    if (!nativeSteer) recordUserMessage();
+    this.projectPromptTurnContext(messageId, turnContext);
+    const requestId = started ? this.latestTurnEnvelope!.requestId : crypto.randomUUID();
+    // One line per outcome of this send, keyed by the host message id: inserted = the provider echoed it natively;
+    // unknown = it may have reached the provider; failed = it never did.
+    const logReceipt = (receipt: Record<string, unknown>) => this.deps.logger.info('SessionCell: prompt receipt', {
+      sessionId: this.sessionId, promptId: prompt.id, requestId, clientMessageId: prompt.clientMessageId ?? null, receipt,
+    });
+    const request = { messageId, prompt, steered, cycle, submitted: submittedMessage,
+      accepted: false, dispatched: false, completion: Promise.withResolvers<PromptResult>() };
+    this.requests.set(requestId, request);
+    // Restore the tentative projection if the provider refuses before admission.
+    const refuse = (error: unknown) => this.refusePromptAttempt(requestId, request, started, before, error);
+    return { kind: 'attempt', prompt, opts, started, steered, nativeSteer, requestId, request, turnContext, admit, refuse, recordUserMessage, logReceipt };
+  }
+
+  private startPromptTurn(opts: SendPromptOptions | undefined): void {
+    this.dequeueAfterFailure = !opts?.fromQueue;
+    this.openTurnCompletion();
+    const envelope = this.makeTurnEnvelope();
+    this.latestTurnEnvelope = envelope;
+    this.rawLog.record({
+      kind: 'turn_envelope',
+      sessionId: this.acpSessionId,
+      envelope,
+    });
+  }
+
+  private promptAlreadyRecorded(prompt: QueuedPrompt): boolean {
+    // A communication prompt that hit the provider's transient token boundary can be
+    // admitted again from the target queue. Keep one transcript row for that stable prompt id.
+    return this.transcript.history
+      .concat(this.transcript.activeTurn ? [this.transcript.activeTurn] : [])
+      .some((turn) => turn.items.some((item) =>
+        item.kind === 'message'
+        && item.role === 'user'
+        && (item.id === prompt.id || item.id.includes(prompt.id))
+      ));
+  }
+
+  private createSubmittedPromptMessage(prompt: QueuedPrompt, messageId: string, steered: boolean): SubmittedPromptMessage {
+    // Waiting behind an earlier turn is not this turn's time: its clock starts when that one ended.
+    const sentAt = prompt.sentAt === undefined ? undefined : Math.max(prompt.sentAt, this.transcript.history.at(-1)?.endedAt ?? 0);
+    return {
+      kind: 'message',
+      role: 'user',
+      messageId,
+      text: prompt.text,
+      _meta: {
+        guguClientMessageId: messageId,
+        // Steering does not change who opened the turn; retain this input's own origin for conversation readers.
+        ...(steered ? { guguOwnerInput: isOwnerOrigin(prompt.origin) } : {}),
+      },
+      ...(prompt.annotations?.length ? { annotations: prompt.annotations } : {}),
+      content: [{ type: 'text', text: prompt.text }],
+      contentMode: 'replace',
+      attachmentsMode: 'replace',
+      ...(steered ? { steering: true } : { trigger: promptTrigger(prompt), ...(sentAt !== undefined ? { sentAt } : {}) }),
+      ...(prompt.attachments?.length
+        ? {
+            attachments: prompt.attachments.flatMap((attachment, index) => attachment.type === 'attachment' ? [{
+              id: attachment.id,
+              name: attachment.name ?? `image-${index + 1}`,
+              mimeType: attachment.mimeType,
+            }] : []),
+          }
+        : {}),
+    };
+  }
+
+  private projectPromptTurnContext(messageId: string, turnContext: string | null): void {
+    // 原生插话要等 agent 受理(`injected`)才算发出:它回 `promptRequired` 时这句还没进去(#7087)。
+    // 转录里画成它自己的一行(来自哪个扩展由信封写明),跟在这一句后面、同属这一轮 ——
+    // `steering` 让它不另开一轮(一轮只由人/投递的那一句开),请求里它是一个块(见 turnContextBlocks)。
+    if (turnContext) {
+      this.transcript.pushEvent({
+        kind: 'message',
+        role: 'user',
+        messageId: `${messageId}-context`,
+        text: turnContext,
+        steering: true,
+      });
+      this.emitTranscriptChanged();
+    }
+  }
+
+  private refusePromptAttempt(requestId: string, request: PromptRequest, started: boolean, before: PromptProjection, error: unknown): void {
+    // Pre-admission refusal: no provider update was received, so this was never a turn. Restore only
+    // our tentative projection, before any failed turn can reach durable history.
+    const { transcriptBeforePrompt, turnContextBeforePrompt, sessionContextBeforePrompt } = before;
+    const { prompt } = request;
+    this.promptEchoes.settle(request);
+    this.requests.delete(requestId);
+    this.rawLog.record({ kind: 'prompt_result', sessionId: this.acpSessionId, stopReason: null, error: toSerializedError(error) });
+    this.deps.logger.warn('SessionCell: provider refused a prompt before admission', { sessionId: this.sessionId,
+      promptId: prompt.id, requestId, clientMessageId: prompt.clientMessageId ?? null, receipt: { state: 'failed', cause: toSerializedError(error) } });
+    this.transcript.restoreState(transcriptBeforePrompt);
+    this.pendingTurnContext = new Map([...turnContextBeforePrompt, ...this.pendingTurnContext]);
+    if (sessionContextBeforePrompt && this.pendingSessionContext !== sessionContextBeforePrompt) {
+      this.pendingSessionContext = [sessionContextBeforePrompt, this.pendingSessionContext].filter(Boolean).join('\n\n');
+    }
+    if (started) { this.applyEvent({ type: 'PromptRefused' }); this.closeTurnCompletion(); }
+    this.emitTranscriptChanged();
+  }
+
+  private updateSubmittedPromptAttachments(attempt: PromptAttempt, resolvedAttachments: ResolvedPromptAttachment[]): void {
+    const { prompt, nativeSteer, recordUserMessage, request: { submitted: submittedMessage } } = attempt;
+    // Preserve the runtime's copy in both tentative and native-receipt projections.
+    // Model image support controls the wire blocks, not whether people can reopen their image.
+    if (prompt.attachments?.length) {
+      submittedMessage.attachments = prompt.attachments.flatMap((attachment, index) => {
+        const ref = resolvedAttachments[index]?.ref;
+        return ref ? [ref] : attachment.type === 'attachment' ? [{ id: attachment.id, name: attachment.name ?? `image-${index + 1}`, mimeType: attachment.mimeType }] : [];
+      });
+      if (!nativeSteer) recordUserMessage();
+    }
+  }
+
+  private buildProviderPrompt(
+    prompt: QueuedPrompt, resolvedAttachments: ResolvedPromptAttachment[], prepared: NativePromptPreparation | null, turnContext: string | null,
+  ): { promptRequest: ProviderPromptRequest; sessionContext: string | null } {
+    // ③ 只在**第一次真正发出去的那一轮**随行,发完即清。放在最前面:它是这场会话的
+    // 常驻背景,该在用户这一句之前被读到。
+    // ⚠️ 在 await 之后、构造请求之前取并清空 —— 并发的第二轮不会再带上它。
+    const pendingContext = this.pendingSessionContext;
+    this.pendingSessionContext = null;
+    // This agent session already holds the same context: its last process was sent it (the host keeps that, not the replay).
+    const sessionContext = pendingContext && nativePromptDigest(pendingContext) !== this.deps.sessionContextSent ? pendingContext : null;
+    const contextBlocks = sessionContext
+      ? [{ type: 'text' as const, text: sessionContext }]
+      : [];
+    const { attachmentBlocks, textBlocks } = this.promptImageBlocks(prompt, resolvedAttachments);
+    const turnContextBlocks = [prepared?.text, prepared?.beforeText, turnContext]
+      .filter((text): text is string => !!text).map(text => ({ type: 'text' as const, text }));
+    // The person's comments on what they were looking at go just ahead of their own words, as one block.
+    const annotationText = annotationPromptText(prompt.annotations);
+    const annotationBlocks = annotationText ? [{ type: 'text' as const, text: annotationText }] : [];
+    const trailingBlocks = this.trailingPromptBlocks(prompt);
+    // behavior `acp 命令必须是第一个块` —— 三家 harness 都只在 prompt 的**开头**找命令:
+    // claude 与 codex 只读 `prompt[0]`,opencode 把所有 text 块拼起来再判首字符。所以只要
+    // 这一轮前面还坐着别的块(会话级系统提示词、或用户随手带的一张图),同一句 `/review`
+    // 就会静默退化成一句普通的话 —— 用户看见命令芯片、agent 收到的却是散文。
+    // ⚠️ 判据用 agent **真的报过**的那份名单,不是「以 / 开头」:后者会把
+    // `/Users/foo 这个文件…` 也当成命令(opencode 会把它整轮吞掉)。
+    // Routed envelopes are not commands; with no command list their leading '<' otherwise reorders the reply hint.
+    const leadsWithCommand =
+      prompt.origin !== 'communication'
+      && prompt.text !== undefined
+      && invokesCommand(prompt.text, this.config.availableCommands);
+    const promptRequest = {
+      sessionId: this.acpSessionId,
+      prompt: leadsWithCommand
+        ? [...textBlocks, ...contextBlocks, ...turnContextBlocks, ...attachmentBlocks, ...annotationBlocks, ...trailingBlocks]
+        : [...contextBlocks, ...turnContextBlocks, ...attachmentBlocks, ...annotationBlocks, ...textBlocks, ...trailingBlocks],
+    };
+    return { promptRequest, sessionContext };
+  }
+
+  private promptImageBlocks(prompt: QueuedPrompt, resolvedAttachments: ResolvedPromptAttachment[]) {
+    const sendsImage = (index: number) => prompt.attachments?.[index]?.type !== 'local-file' || this.acceptsImagePrompts;
+    const attachmentBlocks = resolvedAttachments.flatMap((attachment, index) => sendsImage(index)
+      ? [{ type: 'image' as const, data: attachment.data, mimeType: attachment.mimeType }] : []);
+    const textBlocks = prompt.text ? [{ type: 'text' as const, text: prompt.text }] : [];
+    return { attachmentBlocks, textBlocks };
+  }
+
+  private trailingPromptBlocks(prompt: QueuedPrompt) {
+    // hiddenContext is host context for this message, such as a mentioned or scheduled issue.
+    // Typed turns carry someone's words verbatim, without host context beside them.
+    return [
+      ...(prompt.origin !== 'typed' && prompt.hiddenContext ? [{ type: 'text' as const, text: prompt.hiddenContext }] : []),
+    ];
+  }
+
+  private projectProviderPrompt(attempt: PromptAttempt, promptRequest: ProviderPromptRequest, sessionContext: string | null): void {
+    const { nativeSteer, request: { submitted: submittedMessage } } = attempt;
+    // Bind the exact native bytes to the person's own prompt, without putting any marker on the wire: a record holds
+    // the native prompt, and the host restores what the person sent from this receipt (`host-prompts.ts`).
+    submittedMessage._meta = { ...submittedMessage._meta, ...nativePromptMeta(promptRequest.prompt),
+      ...(sessionContext ? { [SESSION_CONTEXT_SENT]: { digest: nativePromptDigest(sessionContext), providerSessionId: this.acpSessionId } } : {}) };
+    if (!nativeSteer) this.push({ ...submittedMessage, steering: true, trigger: undefined }, true);
+    this.rawLog.record({
+      kind: 'prompt',
+      sessionId: this.acpSessionId,
+      content: promptRequest.prompt,
+    });
+  }
+
+  private async rejectNativeSteer(
+    attempt: PromptAttempt, error: unknown, releasePreparation: PromptPreparationCallbacks['releasePreparation'],
+  ): Promise<PromptResult> {
+    const { requestId, refuse, logReceipt, recordUserMessage } = attempt;
+    // C, as for a prompt receipt: an input the provider never took is refused for a missing session,
+    // and an internal error retires the executor (lost -> resume). Other failures stay loud below.
+    this.requests.delete(requestId);
+    if (providerRejectedMissingSession(error)) {
+      await releasePreparation();
+      refuse(error);
+      return acpErr.sessionNotFound(this.sessionId);
+    }
+    if (toSerializedError(error).code === -32603) {
+      logReceipt({ state: 'unknown', cause: toSerializedError(error) });
+      await releasePreparation();
+      recordUserMessage();
+      this.push({ kind: 'prompt_result', requestId, error: toSerializedError(error) });
+      await this.deps.callbacks?.onPromptRejected?.();
+      return acpErr.promptFailed(toSerializedError(error));
+    }
+    throw error;
+  }
+
+  private admitNativeSteer(
+    attempt: PromptAttempt, admissionGeneration: number, confirmPreparation: PromptPreparationCallbacks['confirmPreparation'],
+  ): PromptResult {
+    const { prompt, recordUserMessage, logReceipt, admit } = attempt;
+    recordUserMessage();
+    // injected = the channel took it; neither a native echo nor model consumption.
+    logReceipt({ state: 'unknown', admission: 'injected' });
+    this.pendingNativeSteers.push({ prompt, toolsAtAdmission: this.runningToolIds() });
+    // The adapter has the input before a released human tool creates its next boundary.
+    this.deps.callbacks?.onPromptSteered?.();
+    // A stop can race the admission receipt; it must retain that accepted input too.
+    if (this.closeRequested || admissionGeneration !== this.nativeAdmissionGeneration) {
+      this.returnPendingNativeSteers();
+      this.releaseDispatch();
+    }
+    confirmPreparation();
+    admit();
+    // Admission records this input; the primary ACP stream still owns foreground completion.
+    return ok({ queued: false });
+  }
+
+  private async retryAfterNativeSteer(prompt: QueuedPrompt, opts: SendPromptOptions | undefined): Promise<PromptResult> {
+    // The agent stopped in the race after decide(). Re-enter the normal prompt path exactly
+    // once; it is sent now, or waits in the queue until the agent reports it stopped.
+    const retried = await this.sendPromptInternal(prompt, {
+      fromQueue: opts?.fromQueue,
+      onAdmission: opts?.skipAdmission ? undefined : opts?.onAdmission,
+    });
+    // 「立即发送」的那句仍在排队 ⇒ 排在队首,与 steerQueuedPrompt 没有在干的活时同一个去处。
+    if (opts?.fromQueue && retried.success && retried.data.queued) {
+      const rest = this.machine.queuedPrompts.filter((candidate) => candidate.id !== prompt.id);
+      const reordered = this.reorderQueue([prompt.id, ...rest.map((candidate) => candidate.id)]);
+      if (!reordered.success) return reordered;
+    }
+    return retried;
+  }
+
+  private dispatchProviderPrompt(attempt: PromptAttempt, promptRequest: ProviderPromptRequest, preparation: PromptPreparationCallbacks): Promise<PromptResult> {
+    const { prompt, opts, started, steered, requestId, request } = attempt;
+    const { submitted: submittedMessage } = request;
+    const { releasePreparation, confirmPreparation } = preparation;
+    const agent = this.agent;
+    this.promptEchoes.register(request);
+    // B: a communication prompt must not block the inbox on a native receipt that never comes. The
+    // transport cancels it and fails it as prompt_admission_timeout; the procedure owner then stops
+    // the session (procedures.promptDetached). v1 has no native receipt, so no deadline, as on dev.
+    const watched = started && prompt.origin === 'communication' && opts?.onAdmission !== undefined;
+    const receiptOrTimeout = agent.prompt(promptRequest, { requestId, message: submittedMessage,
+      ...(watched ? { admissionTimeoutMs: PROMPT_ADMISSION_TIMEOUT_MS } : {}) });
+    if (steered) this.deps.callbacks?.onPromptSteered?.();
+    // Prepared context is consumed by the model only when its turn completes; a failure, or a cancelled turn
+    // that ends without acting on what it carried (#881), releases it for the next turn.
+    if (!steered) void request.completion.promise.then(result => result.success
+      && this.transcript.entityOwner({ ...submittedMessage, messageId: request.messageId })?.outcome?.kind !== 'cancelled'
+      ? confirmPreparation() : releasePreparation());
+    const receipt = receiptOrTimeout.then(receipt => this.acceptProviderPromptReceipt(attempt, agent, receipt, preparation))
+    .catch((error: unknown) => this.rejectProviderPromptReceipt(attempt, agent, error, preparation));
+    return steered ? receipt : request.completion.promise;
+  }
+
+  private acceptProviderPromptReceipt(
+    attempt: PromptAttempt, agent: PromptAgent, receipt: SessionPromptReceipt, preparation: PromptPreparationCallbacks,
+  ): PromptResult {
+    const { opts, steered, request, requestId, admit, logReceipt } = attempt;
+    const { cycle, submitted: submittedMessage } = request;
+    const { confirmPreparation } = preparation;
+    if (this._agent !== agent || this.machine.phase.kind === 'closed' || this.machine.phase.kind === 'lost') {
+      logReceipt({ state: 'unknown', outcome: 'retired-before-receipt', receiptStatus: receipt.status });
+      return ok({ queued: false });
+    }
+    if (steered) confirmPreparation();
+    admit();
+    if (receipt.status === 'accepted') {
+      acceptPromptMessage(request, receipt.messageId, event => this.push(event, true), this.deps.providerId,
+        this.promptEchoes.accept(request, receipt.messageId, this.transcript));
+      logReceipt({ state: 'inserted', messageId: receipt.messageId });
+      this.applyReceiptMetadata(requestId, receipt._meta);
+      this.settleRequests();
+      const owner = this.transcript.entityOwner({ ...submittedMessage, messageId: request.messageId });
+      if (!opts?.fromQueue || owner?.outcome?.kind !== 'error') this.releaseDispatch();
+    } else {
+      logReceipt({ state: 'unknown', admission: 'dispatched' });
+      // Request-activity transports identify their aggregate cycle on dispatch acknowledgement.
+      request.dispatched = true;
+      this.promptEchoes.settle(request);
+      void (cycle ?? Promise.resolve(ok({ queued: false }))).then(result => {
+        request.completion.resolve(result);
+        this.requests.delete(requestId);
+        if (result.success && !result.data.queued) this.releaseDispatch();
+      });
+    }
+    return ok({ queued: false });
+  }
+
+  private async rejectProviderPromptReceipt(
+    attempt: PromptAttempt, agent: PromptAgent, error: unknown, preparation: PromptPreparationCallbacks,
+  ): Promise<PromptResult> {
+    const { steered, request, requestId, refuse, logReceipt } = attempt;
+    const { releasePreparation } = preparation;
+    this.promptEchoes.settle(request, toSerializedError(error));
+    if (this._agent !== agent || !providerRejectedMissingSession(error)) logReceipt({ state: 'unknown', cause: toSerializedError(error) });
+    if (this._agent !== agent) return this.failedPrompt(toSerializedError(error), requestId);
+    if (steered) await releasePreparation();
+    // Only a rejection before any provider work is a refusal; after it, the cycle owns the failure.
+    const beforeWork = this.machine.phase.kind !== 'working' && this.machine.phase.kind !== 'cancelling';
+    // A rejected receipt was never admitted: a missing session is a refusal even while v1 request activity runs.
+    if (providerRejectedMissingSession(error)) {
+      refuse(error);
+      const missing = acpErr.sessionNotFound(this.sessionId);
+      request.completion.resolve(missing);
+      return missing;
+    }
+    // C: a JSON-RPC internal error before the receipt is an executor failure. Settle its actual
+    // failure without draining the queue, then retire the executor through lost -> resume.
+    const retire = beforeWork && toSerializedError(error).code === -32603;
+    if (retire) this.dequeueAfterFailure = false;
+    this.push({ kind: 'prompt_result', requestId, error: toSerializedError(error) });
+    if (retire) await this.deps.callbacks?.onPromptRejected?.();
+    return this.failedPrompt(toSerializedError(error), requestId);
   }
 
   /** A refused preparation leaves the queued input in place and retries it with backoff. */
@@ -2433,13 +2693,9 @@ export class SessionCell {
     if (this.queuedSteeringInFlight) return;
     this.queuedSteeringInFlight = true;
     try {
-      while (!this.closeRequested && !this.promptEchoes.admissionClosed && !this.replayingHistory && !this.compacting && !this.reverting
-        && !this.queuedTurnFence
-        && this.machine.phase.kind === 'working' && this.settingsInFlight === 0
-        && this.settingsBlockedReason === null && this.machine.pendingPermissions.length === 0) {
-        const [head] = this.machine.queuedPrompts;
-        if (!head || head === this.blockedQueuedSteer || head.queueTiming !== 'next-tool-call'
-          || head.origin !== 'communication' || head.attachments?.length || head.files?.length || head.queueEdit || head.queueDispatching) return;
+      while (this.canSteerWaitingQueue()) {
+        const head = this.nextSteerableQueueHead();
+        if (!head) return;
         // Interrupt-only transports already own the next-tool boundary; retain the queue for WorkEnded.
         if (!this.supportsSteering && this.agent.interruptForMessage) {
           if (this.interruptedQueuedHead === head.id) return;
@@ -2456,22 +2712,7 @@ export class SessionCell {
         });
         void sending.then(result => admission.resolve(result), error => admission.resolve(acpErr.promptFailed(toSerializedError(error))));
         const result = await admission.promise;
-        const phaseAfterAdmission = this.sessionState.lifecycle;
-        // injected proves admission, not consumption. A receipt from a withdrawn generation
-        // cannot remove this input's replay copy, regardless of the cell's current phase.
-        const accepted = result.success && !result.data.queued && !this.closeRequested
-          && admissionGeneration === this.nativeAdmissionGeneration;
-        this.dispatch({ type: 'ReleaseQueuedPrompt', id: head.id, accepted });
-        if (!result.success) {
-          this.blockedQueuedSteer = this.machine.queuedPrompts.find(prompt => prompt.id === head.id) ?? null;
-          this.deps.logger.error('SessionCell: queued steering refused; input retained', {
-            sessionId: this.sessionId, promptId: head.id, error: result.error,
-          });
-          return;
-        }
-        if (!accepted) return;
-        // A normal promptRequired race may have opened a new foreground cycle.
-        if (phaseAfterAdmission === 'ready') this.releaseQueueAfterEdit();
+        if (!this.finishQueuedSteering(head, admissionGeneration, result)) return;
       }
     } catch (error) {
       this.deps.logger.error('SessionCell: queued steering failed; input retained', {
@@ -2482,12 +2723,53 @@ export class SessionCell {
     }
   }
 
+  private canSteerWaitingQueue(): boolean {
+    return !this.closeRequested && !this.promptEchoes.admissionClosed && !this.replayingHistory && !this.compacting && !this.reverting
+      && !this.queuedTurnFence
+      && this.machine.phase.kind === 'working' && this.settingsInFlight === 0
+      && this.settingsBlockedReason === null && this.machine.pendingPermissions.length === 0;
+  }
+
+  private nextSteerableQueueHead(): QueuedPrompt | undefined {
+    const [head] = this.machine.queuedPrompts;
+    if (!head || head === this.blockedQueuedSteer || head.queueTiming !== 'next-tool-call'
+      || head.origin !== 'communication' || head.attachments?.length || head.queueEdit || head.queueDispatching) return undefined;
+    return head;
+  }
+
+  private finishQueuedSteering(
+    head: QueuedPrompt, admissionGeneration: number, result: Result<{ queued: boolean }, AcpSendPromptError>,
+  ): boolean {
+    const phaseAfterAdmission = this.sessionState.lifecycle;
+    // injected proves admission, not consumption. A receipt from a withdrawn generation
+    // cannot remove this input's replay copy, regardless of the cell's current phase.
+    const accepted = result.success && !result.data.queued && !this.closeRequested
+      && admissionGeneration === this.nativeAdmissionGeneration;
+    this.dispatch({ type: 'ReleaseQueuedPrompt', id: head.id, accepted });
+    if (!result.success) {
+      this.blockedQueuedSteer = this.machine.queuedPrompts.find(prompt => prompt.id === head.id) ?? null;
+      this.deps.logger.error('SessionCell: queued steering refused; input retained', {
+        sessionId: this.sessionId, promptId: head.id, error: result.error,
+      });
+      return false;
+    }
+    if (!accepted) return false;
+    // A normal promptRequired race may have opened a new foreground cycle.
+    if (phaseAfterAdmission === 'ready') this.releaseQueueAfterEdit();
+    return true;
+  }
+
   private requestSteering(
     promptRequest: Parameters<NonNullable<SessionCellDeps['agent']>['prompt']>[0],
     dispatch: Parameters<NonNullable<SessionCellDeps['agent']>['prompt']>[1],
   ): Promise<'injected' | 'promptRequired'> {
     if (!this.agent.steer) throw new Error('ACP initialize negotiated steering, but its transport has no steering control');
     return this.agent.steer(promptRequest, dispatch);
+  }
+
+  /** The provider's depth option counts as the effort axis however it is filed (its declared `effort.configId`). */
+  private withDeclaredCategories<T extends { id?: unknown; category?: unknown }>(options: readonly T[]): T[] {
+    return withDeclaredEffortCategory(options, this.liveSettings?.effort?.configId);
   }
 
   private seedTranscriptMeta(meta?: {
@@ -2500,7 +2782,7 @@ export class SessionCell {
     if (meta.configOptions !== undefined) {
       this.transcript.pushEvent({
         kind: 'config',
-        options: meta.configOptions ?? [],
+        options: this.withDeclaredCategories(meta.configOptions ?? []),
       });
     }
     // 稳定版 `modes` 是 unstable `configOptions` 之外的**另一条**档位来源(gemini 只报这条)。
@@ -2577,10 +2859,8 @@ export class SessionCell {
 
   private settleRunningAgents(scope: 'turn' | 'all', status: 'completed' | 'failed'): void {
     // 一轮结束只替「活在这一轮里」的子智能体收尾,能比这一轮活得久的由它自己报结局(见 `outlivesTurn`)。
-    const runningAgents = this.transcript.agents.filter((agent) => {
-      if (agent.status !== 'running') return false;
-      return scope === 'all' || !outlivesTurn(agent);
-    });
+    const runningAgents = this.transcript.agents.filter(
+      (agent) => agent.status === 'running' && (scope === 'all' || !outlivesTurn(agent)));
 
     for (const agent of runningAgents) {
       this.push({
@@ -2660,11 +2940,9 @@ export class SessionCell {
       dispatchPending: this.promptEchoes.admissionClosed || this.activeTurnCompletion !== null
         || [...this.requests.values()].some(request => !request.steered && !request.accepted && !request.dispatched),
       modeIds: this.config.modeOptions?.available.map((mode) => mode.id) ?? [],
-      configOptionIds: [
-        ...(['model', 'effort', 'fast'] as const)
-          .map((dimension) => this.configIdForDimension(dimension))
-          .filter((configId): configId is string => configId !== null),
-      ],
+      configOptionIds: (['model', 'effort', 'fast'] as const)
+        .map((dimension) => this.configIdForDimension(dimension))
+        .filter((configId): configId is string => configId !== null),
     };
   }
 
@@ -2698,20 +2976,7 @@ export class SessionCell {
   }
 
   private isTranscriptEvent(event: NormalizedEvent): boolean {
-    switch (event.kind) {
-      case 'message':
-      case 'thinking':
-      case 'tool_call':
-      case 'tool_update':
-      case 'subagent':
-      case 'search':
-      case 'mcp_tool':
-      case 'web_fetch':
-      case 'plan':
-        return true;
-      default:
-        return false;
-    }
+    return transcriptEventKinds.has(event.kind);
   }
 
   private isIdleAgentTranscriptEvent(event: NormalizedEvent): boolean {
@@ -2768,9 +3033,9 @@ export class SessionCell {
       seq: 0,
       toolCallId,
       title: fromRequest.title ?? 'Permission request',
-      ...(fromRequest?.toolName != null ? { toolName: fromRequest.toolName } : {}),
-      ...(fromRequest?.outputText != null ? { outputText: fromRequest.outputText } : {}),
-      ...(fromRequest?.contentBlocks != null ? { contentBlocks: fromRequest.contentBlocks } : {}),
+      ...(fromRequest.toolName != null ? { toolName: fromRequest.toolName } : {}),
+      ...(fromRequest.outputText != null ? { outputText: fromRequest.outputText } : {}),
+      ...(fromRequest.contentBlocks != null ? { contentBlocks: fromRequest.contentBlocks } : {}),
       toolKind: fromRequest.toolKind ?? null,
       status: 'pending',
       parentToolCallId: undefined,
@@ -2786,143 +3051,8 @@ export class SessionCell {
   }
 }
 
-function isUnsupportedSessionClose(error: unknown): boolean {
-  if (typeof error !== 'object' || error === null) return false;
-  const candidate = error as { code?: unknown; message?: unknown };
-  if (candidate.code === -32601) return true;
-  const message = typeof candidate.message === 'string' ? candidate.message : String(error);
-  return /method not found/i.test(message) && /session\/close/.test(message);
-}
-
-function isInvalidToken(error: { message?: string; cause?: { message?: string } }): boolean {
-  return /\binvalid token\b/i.test(`${error.message ?? ''} ${error.cause?.message ?? ''}`);
-}
-
-type ToolUpdateEvent = Extract<NormalizedEvent, { kind: 'tool_update' }>;
-/** 补流里那一行的来源:请求解码出的那条更新，或待批请求里的那一行。 */
-type FillSource = Pick<ToolCallItem, 'toolCallId' | 'rawInput' | 'outputText' | 'toolName'> & { contentBlocks?: ToolUpdateEvent['contentBlocks'] };
-
-/** 流里那一行的 rawInput 没有内容:缺席、空串,或空对象(qwen 的准备帧就是 `{}`)。 */
-function isEmptyPayload(value: string | undefined): boolean {
-  const text = value?.trim() ?? '';
-  return text === '' || text === '{}';
-}
-
-function findToolCall(
-  items: Array<ToolNode | { kind: string; id: string }>,
-  id: string,
-  toolCallId: string
-): ToolCallItem | undefined {
-  for (const item of items) {
-    if (item.kind.endsWith('-tool-call') && 'toolCallId' in item) {
-      if (item.id === id || item.toolCallId === toolCallId) return item as ToolCallItem;
-      const found = findToolCall((item as ToolCallItem).children ?? [], id, toolCallId);
-      if (found) return found;
-    } else if (item.kind === 'tool-group' && 'children' in item) {
-      const found = findToolCall(item.children as ToolNode[], id, toolCallId);
-      if (found) return found;
-    }
-  }
-  return undefined;
-}
-
-function machineOutcome(
-  outcome: TranscriptTurnOutcome
-): { kind: 'stopped'; stopReason: StopReason } | { kind: 'errored' } {
-  if (outcome.kind === 'error') return { kind: 'errored' };
-  if (outcome.kind === 'cancelled') return { kind: 'stopped', stopReason: 'cancelled' };
-  return { kind: 'stopped', stopReason: toStopReason(outcome.reason) };
-}
-
 /** dev 已有的接纳看门狗:communication 的原生 receipt 这么久不来 ⇒ 传输层 cancel,以 prompt_admission_timeout 失败。 */
 const PROMPT_ADMISSION_TIMEOUT_MS = 60_000;
 
 /** 「一个字都没回就正常结束」时,等 stderr 那行失败说明的最长时间。 */
 const STDERR_FAILURE_GRACE_MS = 300;
-function revertAvailable(revert: SessionCellDeps['revert'], agentVersion: string | undefined): boolean {
-  return !!revert && (revert.available?.(agentVersion) ?? true);
-}
-
-/** A harness that does not name a turn's revert point in this long leaves that turn without one. */
-const REVERT_POINT_TIMEOUT_MS = 5_000;
-
-function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const timeout = new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error(`no answer in ${ms} ms`)), ms); });
-  return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
-}
-
-/**
- * 「主人亲手发的」只有一种:会话页输入框打的(`manual`)。插不插队、这一轮算不算主人开的、`trigger` 记不记 owner
- * 三处都只认这一个判断。`typed` / 缺省是别处原样送进来的正文(开场委派、会话直发),不是主人打的字。
- */
-function isOwnerOrigin(origin: QueuedPrompt['origin']): boolean {
-  return origin === 'manual';
-}
-
-/**
- * 一句 prompt 开的一轮是被什么起的(`TranscriptTurn.trigger`)。主人亲手发的(`isOwnerOrigin`)= owner;
- * 投递按信封认:`route="scheduled"` = 到点的定时任务,其余 = delivery,带上信封里的 `chat=`(几条并成一轮时是多个)。
- * `typed` / 缺省(不带信封、原样送进来的正文)也算 delivery,没有 chatIds。
- * 只读信封头这一层属性,❌ 解析正文;信封的唯一属主在 core,这里不另造第二份格式。
- */
-function promptTrigger(prompt: { origin?: QueuedPrompt['origin']; text: string }): TranscriptTurnTrigger {
-  if (isOwnerOrigin(prompt.origin)) return { kind: 'owner' };
-  if (prompt.origin !== 'communication') return { kind: 'delivery' };
-  const heads = prompt.text.match(/<gugu_delivery\s[^>]*>/g) ?? [];
-  if (heads.length > 0 && heads.every((head) => /\sroute="scheduled"/.test(head))) return { kind: 'schedule' };
-  const chatIds = [...new Set(heads.flatMap((head) => {
-    const chat = /\schat="([^"]+)"/.exec(head)?.[1];
-    return chat ? [chat] : [];
-  }))];
-  return { kind: 'delivery', ...(chatIds.length ? { chatIds } : {}) };
-}
-
-/**
- * Replayed history without the session context Gugu sent in front of a prompt (`@@@replay-is-history`): an agent
- * replays it as the person's words, as one message of its own (Antigravity ACP 1.2.1) or joined with theirs.
- */
-function withoutReplayedContext(turns: readonly TranscriptTurn[]): TranscriptTurn[] {
-  return turns.map((turn) => {
-    let changed = false;
-    const items = turn.items.flatMap((item) => {
-      if (item.kind !== 'message' || item.role !== 'user') return [item];
-      const text = withoutSessionContext(item.text);
-      if (text === item.text) return [item];
-      changed = true;
-      return text ? [{ ...item, text, content: [{ type: 'text' as const, text }] }] : [];
-    });
-    return changed ? { ...turn, items } : turn;
-  });
-}
-
-function outcomeFromStopReason(stopReason: StopReason): TranscriptTurnOutcome {
-  if (stopReason === 'cancelled') return { kind: 'cancelled', reason: stopReason };
-  return { kind: 'done', reason: stopReason };
-}
-
-function toStopReason(reason: TranscriptTurnOutcome['reason']): StopReason {
-  switch (reason) {
-    case 'interrupted_for_message':
-      return 'cancelled';
-    case 'cancelled':
-    case 'end_turn':
-    case 'max_tokens':
-    case 'max_turn_requests':
-    case 'refusal':
-      return reason;
-    default:
-      return 'end_turn';
-  }
-}
-
-export { SESSION_PLAN_ID };
-
-/**
- * 这个子智能体能不能比派它的那一轮活得久:后台的,和有自己会话的(结局由它自己的 `subagent_update` /
- * `subagent_state_update` 报 —— ACP v2 的父回合在自己的结果处就结束,子智能体照跑)。
- * 一轮结束不替它们收尾,它们在跑时会话是 park。
- */
-function outlivesTurn(agent: { background?: boolean; subagentSessionId?: string }): boolean {
-  return agent.background === true || agent.subagentSessionId !== undefined;
-}

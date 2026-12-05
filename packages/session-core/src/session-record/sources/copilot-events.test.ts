@@ -59,3 +59,28 @@ describe('a Copilot record with a compaction', () => {
     expect(compactions(open)).toEqual([expect.objectContaining({ compactionId: 'att-3', status: 'in_progress' })]);
   });
 });
+
+describe('a Copilot turn that ended on an error', () => {
+  it('says what the provider said, with the status it answered', async () => {
+    // `session.error` as copilot records it when retries run out (the fixture's shape, copilot 1.0.117).
+    const turns = await read(
+      event('user.message', T0, { content: 'summarize the log' })
+      + event('session.error', T0 + 5_000, { errorType: 'rate_limit', statusCode: 429,
+        message: 'Failed to get response from the AI model; retried 5 times. Last error: All accounts are rate-limited.' }));
+    expect(turns[0]?.outcome).toMatchObject({ kind: 'error', reason: 'prompt_failed',
+      said: 'Failed to get response from the AI model; retried 5 times. Last error: All accounts are rate-limited. (HTTP 429)' });
+  });
+});
+
+it.each([
+  [true, 'result', { success: true, error: { message: 'ignored' }, result: { content: 'result' } }],
+  [false, 'failure', { success: false, error: { message: 'failure' }, result: { content: 'ignored' } }],
+  [false, 'result', { success: false, error: { message: null }, result: { content: 'result' } }],
+] as const)('keeps tool output for success=%s as %s', async (success, outputText, result) => {
+  const [turn] = await read(
+    event('user.message', T0, { content: 'run a tool' })
+    + event('assistant.message', T0 + 1_000, { toolRequests: [{ toolCallId: 'c1', name: 'view' }] })
+    + event('tool.execution_complete', T0 + 2_000, { toolCallId: 'c1', ...result })
+    + event('assistant.message', T0 + 3_000, { content: 'done' }));
+  expect(turn?.items).toContainEqual(expect.objectContaining({ toolCallId: 'c1', status: success ? 'done' : 'error', outputText }));
+});

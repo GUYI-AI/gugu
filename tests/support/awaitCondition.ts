@@ -35,7 +35,7 @@ const POLL_MS = 16
  * (比如依赖预构建半途重载成两份 React,#6325 的读数)会以 job cancelled 收场,说不出是哪一步。
  * 记在 sessionStorage:浏览器模式下各测试文件是同源 iframe、同一个标签页,跨文件共享;下一次运行是新标签页,自然清零。
  */
-export const STREAK_LIMIT = 3
+const STREAK_LIMIT = 3
 const STREAK_KEY = 'gugu:awaiting-fact-streak'
 type Streak = { step: string; count: number }
 
@@ -78,13 +78,13 @@ function describeValue(value: unknown): string {
 function reportPendingOnFailure(test: Test | undefined): void {
   if (!test || reported.has(test)) return
   reported.add(test)
-  onTestFailed(({ task }) => {
+  onTestFailed(({ task: session }) => {
     const waiting = pending.get(test)
     if (!waiting) return
     const streak = readStreak()
     writeStreak({ step: waiting.step, count: streak?.step === waiting.step ? streak.count + 1 : 1 })
     const reason = new Error(`[awaiting-fact] ${waiting.step} — last observed: ${describeValue(waiting.last)}`)
-    task.result?.errors?.push({ name: reason.name, message: reason.message, stack: reason.stack })
+    session.result?.errors?.push({ name: reason.name, message: reason.message, stack: reason.stack })
     console.error(reason.message)
   })
 }

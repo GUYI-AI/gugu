@@ -6,25 +6,25 @@ import { useTranslation } from 'react-i18next'
 import { ChevronLeft, MoreHorizontal, X } from '@/lib/icons'
 import { useAuth } from '../../store/auth'
 import { useOnChange } from '../../hooks/useOnChange'
-import { declaredMenuCommands, declaredToolbarCommands, runExtensionCommand } from '../../session/renderer/features/extensions/extension-commands'
-import { extensionSurfaceStore, extensionTabTitle } from '../../session/renderer/features/extensions/extension-surface-store'
-import { useInstalledApps } from '../../session/renderer/features/extensions/installed-extensions'
+import { declaredMenuCommands, declaredToolbarCommands, runAppCommand } from '../../session/renderer/features/apps/app-commands'
+import { appSurfaceStore, appTabTitle } from '../../session/renderer/features/apps/app-surface-store'
+import { useInstalledApps } from '../../session/renderer/features/apps/installed-apps'
 import type { AppOpenWithDetail } from '../../session/shared/extensions/app-runtime-protocol'
 import { displayNameOf, openerAhead, openerChoice } from '../../session/shared/extensions/file-openers'
-import { installPackageOf, packageKey, type SharedPackage } from '../extensionBundle/sharedPackages'
-import { sharedAppPackages } from '../extensionBundle/packageReplicas'
+import { installPackageOf, packageKey, type SharedPackage } from '../appBundle/sharedPackages'
+import { sharedAppPackages } from '../appBundle/packageReplicas'
 import { useReplica } from '../../lib/replica'
 import { Unknown } from '../ui/Unknown'
 import { marketOffers } from './marketOffers'
 import { parseExtensionTabKind, type ExtensionManifest } from '../../session/shared/extensions/manifest'
-import type { ExtensionOrigin } from '../../session/shared/extensions/upgrade'
-import { availableInstallOffers, type AppInstallOffer, type MarketOffer } from '../extensionBundle/installOffers'
-import { groupUpdateFor } from '../../session/shared/extensions/app-card-state'
+import type { AppOrigin } from '../../session/shared/extensions/upgrade'
+import { availableInstallOffers, type AppInstallOffer, type MarketOffer } from '../appBundle/installOffers'
+import { groupUpdateFor } from '@renderer/lib/apps/app-card-state'
 import { isInstallRefused } from '../../session/shared/extensions/attachment-install'
 import { groupPageSlot, isFolderItem, isWaitingItem, type PanelItem } from '../../session/renderer/features/chats/chat-tabs/chat-panel-item'
 import { PageLoading } from '../../lib/loading/PageLoading'
 import { closeChatTab, panelFull, replacePanelItem, chatPaneOf, chatTabShown, setPanelFull, showChatOnly } from '../../session/renderer/features/chats/chat-tabs/chat-layouts'
-import { refusedLine } from '../extensionBundle/installedHere'
+import { refusedLine } from '../appBundle/installedHere'
 import { Button } from '../ui/Button'
 import { Chip } from '../ui/Chip'
 import { IconButton } from '../ui/IconButton'
@@ -42,11 +42,11 @@ import { MessageFilePreview } from '../chat/MessageFilePreview'
 import { useChatFolderName } from '../chat/chatFolderName'
 import { AppPeekSlot } from './AppPeekSlot'
 import { ClaimedPage } from './ClaimedPage'
-import { peekStore } from '../../session/renderer/features/extensions/peek-store'
-import { extensionViewStore } from '../../session/renderer/features/extensions/extension-view-store'
-import { reloadAppPage } from '../../session/renderer/features/extensions/app-page-unsaved'
-import { ExtensionTabPane } from '../../session/renderer/features/extensions/extension-tab-pane'
-import { ExtensionTabToolbar } from '../../session/renderer/features/extensions/extension-tab-toolbar'
+import { peekStore } from '../../session/renderer/features/apps/peek-store'
+import { appViewStore } from '../../session/renderer/features/apps/app-view-store'
+import { reloadAppPage } from '../../session/renderer/features/apps/app-page-unsaved'
+import { AppTabPane } from '../../session/renderer/features/apps/app-tab-pane'
+import { AppTabToolbar } from '../../session/renderer/features/apps/app-tab-toolbar'
 import { PhoneAppFrame } from './PhoneAppFrame'
 import { updateUnasked } from './updateUnasked'
 import { useSlotMakesWay } from './useSlotMakesWay'
@@ -70,7 +70,7 @@ interface Offer {
  * ranks (`openerAhead`), over this chat's shared packages and then the market's Apps (one shared in the chat is the
  * group's own: the market's copy of the same App is not offered beside it). An installed App is only offered if newer.
  */
-function offerFor(typedName: string, shared: readonly SharedPackage[], market: readonly MarketOffer[] | null, installed: ExtensionManifest[], all: readonly ExtensionManifest[], origins: Readonly<Record<string, ExtensionOrigin>>, locale: string): Offer | null {
+function offerFor(typedName: string, shared: readonly SharedPackage[], market: readonly MarketOffer[] | null, installed: ExtensionManifest[], all: readonly ExtensionManifest[], origins: Readonly<Record<string, AppOrigin>>, locale: string): Offer | null {
   const offers = availableInstallOffers(shared, market, all, origins)
   const best = openerAhead(typedName, installed, offers.map(offer => offer.manifest), 'chat')
   if (!best) return null
@@ -81,7 +81,7 @@ function offerFor(typedName: string, shared: readonly SharedPackage[], market: r
 /** How many toolbar entries fit beside the title in a slot at its narrowest (360); the rest fold into the menu. */
 const INLINE_COMMANDS = 2
 
-export interface GroupTabContentProps {
+interface GroupTabContentProps {
   chatId: string
   tabId: string
   item: PanelItem
@@ -264,7 +264,7 @@ export const GroupTabContent = observer(function GroupTabContent({ chatId, tabId
   const frameCommand = useRef<((commandId: string) => void) | null>(null)
   const runCommand = (commandId: string) => {
     // On the desktop the page drawing this tab is found as a task tab's is (the layer notes its webContents under the slot).
-    if (desktop) runExtensionCommand(null, slot, commandId)
+    if (desktop) runAppCommand(null, slot, commandId)
     else {
       frameCommand.current?.(commandId)
     }
@@ -273,10 +273,10 @@ export const GroupTabContent = observer(function GroupTabContent({ chatId, tabId
   const toolbar = kind && !inWindow ? declaredToolbarCommands(kind) : []
   const inline = toolbar.slice(0, INLINE_COMMANDS)
   const folded = [...toolbar.slice(INLINE_COMMANDS), ...(kind && !inWindow ? declaredMenuCommands(kind) : [])]
-  const shown = extensionSurfaceStore.said(null, slot)
+  const shown = appSurfaceStore.said(null, slot)
   const windowApp = inWindow && kind ? parseExtensionTabKind(kind)?.extensionId ?? null : null
   useEffect(() => {
-    if (windowApp && kind && !item.itemId) extensionViewStore.forgetIdle(kind)
+    if (windowApp && kind && !item.itemId) appViewStore.forgetIdle(kind)
   }, [windowApp, kind, item.itemId])
   // A session opened beside the page needs the room: the tab fills the block while it is up, and back after (170 10-19 ③).
   const peekingSession = peekStore.of(null, slot)?.kind === 'session'
@@ -291,7 +291,7 @@ export const GroupTabContent = observer(function GroupTabContent({ chatId, tabId
       if (panelFull(chatId, tabId)) setPanelFull(chatId, tabId, false)
     }
   }, [peekingSession, tabbed, mobile, chatId, tabId])
-  const heading = extensionTabTitle(shown, isFolderItem(item) ? folderName : kind ? installed?.tabTitle(kind) ?? item.title : item.title, item.itemId && installed && !installed.isChatFile(item.kind, item.fileName) ? { name: item.title, path: item.fileName ?? item.title } : undefined)
+  const heading = appTabTitle(shown, isFolderItem(item) ? folderName : kind ? installed?.tabTitle(kind) ?? item.title : item.title, item.itemId && installed && !installed.isChatFile(item.kind, item.fileName) ? { name: item.title, path: item.fileName ?? item.title } : undefined)
   const badge = shown.badge
   const hasBadge = badge !== null && badge !== ''
   const fileHost = useFileHost(item.itemId && !isFolderItem(item) ? item.itemId : null)
@@ -344,7 +344,7 @@ export const GroupTabContent = observer(function GroupTabContent({ chatId, tabId
   return (
     <div className="relative flex h-full min-h-0 flex-1 flex-col" data-testid="group-app-slot" data-app-kind={kind} data-chat-tab={tabId}>
       {/* 页签里(owner 10-26 选 A):页签就是标题、×、角标和出错,最大化长在页签上;App 声明的按钮同任务页一条(没声明就没有这一行)。 */}
-      {item.file ? null : tabbed ? (kind && !inWindow ? <ExtensionTabToolbar tabKind={kind} sessionId={null} tabId={slot} /> : null) : <PaneHeader
+      {item.file ? null : tabbed ? (kind && !inWindow ? <AppTabToolbar tabKind={kind} sessionId={null} tabId={slot} /> : null) : <PaneHeader
         title={<span title={heading.tooltip}>{heading.label}</span>}
         divider
         // 手机上是一整页:页头和别的手机页同一档(peek 盖上来时也是这一档,一个页头)。
@@ -408,12 +408,12 @@ export const GroupTabContent = observer(function GroupTabContent({ chatId, tabId
       <AppPeekSlot sessionId={null} tabId={slot} chatId={chatId} narrow={mobile}>
         {/* A file asked for, its host not answered yet: the page waits. */}
         {isWaitingItem(item) ? <div className="relative min-h-0 flex-1" data-testid="group-app-slot-opening"><PageLoading /></div> : null}
-        {item.file && (!mobile || visible !== false) ? <MessageFilePreview fill chatId={chatId} tabbed={tabbed} mobile={mobile} message={item.message} onForward={onForward} file={{ kind: 'file', document: item.file.document, fileName: item.fileName ?? item.title, mimeType: item.file.contentType, sizeBytes: item.file.size, source: { kind: 'item', itemId: item.itemId!, version: item.file.version } }} onBack={mobile || backIsPanel ? back : undefined} onClose={close} /> : null}
+        {item.file && (!mobile || visible !== false) ? <MessageFilePreview fill chatId={chatId} tabbed={tabbed} mobile={mobile} message={item.message} onForward={onForward} file={{ kind: 'file', document: item.file.document, fileName: item.fileName ?? item.title, mimeType: item.file.contentType, sizeBytes: item.file.size, source: { kind: 'item', itemId: item.itemId! } }} onBack={mobile || backIsPanel ? back : undefined} onClose={close} /> : null}
         {desktop ? item.file || !kind ? null : (
           offerUnknown || offerFolds ? (
             <div className="min-h-0 flex-1" data-testid="group-app-slot-raw-folded" />
           ) : windowApp ? (
-            <div className="min-h-0 flex-1"><ExtensionTabPane extensionId={windowApp} tabKind={kind} sessionId={null} tabId={slot} chatId={chatId} resourceChat={resourceChat} navigation={navigation} viewState={history?.pages[history.index]?.viewState} {...(item.itemId ? { itemId: item.itemId } : {})} /></div>
+            <div className="min-h-0 flex-1"><AppTabPane extensionId={windowApp} tabKind={kind} sessionId={null} tabId={slot} chatId={chatId} resourceChat={resourceChat} navigation={navigation} viewState={history?.pages[history.index]?.viewState} {...(item.itemId ? { itemId: item.itemId } : {})} /></div>
           ) : (
             <ClaimedPage slotId={slot} chatId={chatId} resourceChat={resourceChat} kind={kind} itemId={item.itemId} takeOpening={item.takeOpening} viewState={history?.pages[history.index]?.viewState} navigation={navigation} />
           )

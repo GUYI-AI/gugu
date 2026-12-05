@@ -249,6 +249,10 @@
   background: transparent;
 }
 .gg-md [data-streamdown='code-block-body'] :is(pre, code) { background: transparent; }
+/* The body is the block's one scroller: Streamdown caps it (`codeBlockMaxHeight`, 400px) and scrolls it both ways.
+   A `pre` that scrolled sideways by itself put its scrollbar at the end of the code, reachable only after scrolling
+   the body to the bottom. */
+.gg-md [data-streamdown='code-block-body'] pre { overflow: visible; }
 /* Streamdown 2.5 gives a code line its `block` class only when line numbers are on. Its lines only: code painted by
    `paintHighlight` (the transcript's runs, App pages) is one span per token with the line breaks between them. */
 .gg-md [data-streamdown='code-block-body'] pre > code > span { display: block; }
@@ -529,3 +533,25 @@
 }
 .gg-md .gg-md-props dt { color: var(--md-muted); }
 .gg-md .gg-md-props dd { margin: 0; overflow-wrap: anywhere; }
+
+/* @@@tail-room — what a bubble pins in its bottom-right corner (a chat bubble's time and reply mark, a task bubble's reply
+   mark) gets room at the end of the body's last line: an invisible run of --gg-md-tail-text after the last words, padded by
+   --gg-md-tail-room. It fits ⇒ the line keeps its place; it does not ⇒ it wraps to a line of its own. A body that ends in no
+   text (a code block, a table) gets a line of --gg-md-tail-line instead. On the markdown body itself or on a wrapper around
+   it (`.gg-md-tail-room`), or on a run of plain text (`.gg-md-tail-room-inline`). */
+.gg-md-tail-room-inline::after,
+:is(.gg-md-tail-room .gg-md, .gg-md.gg-md-tail-room) > :is(p, h1, h2, h3, h4, h5, h6):last-child::after,
+:is(.gg-md-tail-room .gg-md, .gg-md.gg-md-tail-room) > :is(ul, ol):last-child > li:last-child::after,
+:is(.gg-md-tail-room .gg-md, .gg-md.gg-md-tail-room) > :is(ul, ol):last-child > li:last-child > p:last-child::after,
+:is(.gg-md-tail-room .gg-md, .gg-md.gg-md-tail-room) > blockquote:last-child > p:last-child::after {
+  content: var(--gg-md-tail-text, "");
+  display: inline-block;
+  visibility: hidden;
+  padding-left: var(--gg-md-tail-room, 10px);
+  font-size: var(--font-caption);
+  line-height: 1;
+  white-space: nowrap;
+}
+:is(.gg-md-tail-room .gg-md, .gg-md.gg-md-tail-room) > :is(ul, ol):last-child > li:last-child:has(> p:last-child)::after { content: none; }
+.gg-md-tail-room:has(.gg-md > :last-child:not(p, h1, h2, h3, h4, h5, h6, ul, ol, blockquote)),
+.gg-md.gg-md-tail-room:has(> :last-child:not(p, h1, h2, h3, h4, h5, h6, ul, ol, blockquote)) { padding-bottom: var(--gg-md-tail-line, var(--lh-caption)); }

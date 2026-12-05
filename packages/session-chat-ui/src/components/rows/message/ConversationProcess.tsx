@@ -5,6 +5,7 @@ import { useCommands } from '@session-chat/components/contexts/CommandsContext';
 import { formatElapsed } from '@session-chat/lib/format-elapsed';
 import { useViewShown } from '@session-chat/view-visibility';
 import type { ChatMessage } from '@session-chat/model';
+import { startPhaseLabel } from '@session-chat/state/turn-fold';
 import { RunningGlyph } from '@session-chat/components/primitives/RunningGlyph';
 import { runningText } from '@session-chat/styles/effects.css';
 import type { MeasureCtx } from '@session-chat/core/define';
@@ -32,24 +33,25 @@ export function ConversationProcess(props: {
     const timer = setInterval(() => setNow(clock()), 1000);
     onCleanup(() => clearInterval(timer));
   });
-  const elapsed = () => {
-    const { startedAt, endedAt } = props.process;
-    const end = props.process.live ? now() : endedAt;
-    return startedAt !== undefined && end !== undefined && Number.isFinite(startedAt) && Number.isFinite(end)
-      ? formatElapsed(Math.max(0, end - startedAt - (props.process.idleMs ?? 0))) : null;
+  const summary = () => {
+    const { startedAt, endedAt, idleMs, live } = props.process;
+    const end = live ? now() : endedAt;
+    const elapsed = startedAt !== undefined && end !== undefined && Number.isFinite(startedAt) && Number.isFinite(end)
+      ? formatElapsed(Math.max(0, end - startedAt - (idleMs ?? 0))) : null;
+    // Owner's design 0: “1m14s · 10 步”, the duration followed by the count of folded rows.
+    return processSummary(props.process, translate, elapsed);
   };
-  // owner 0 号图:「1m14s · 10 步」—— 时长后面跟这一段过程有几步(折起来的那些行一共几条)。
-  const summary = () => processSummary(props.process, translate, elapsed()) || null;
   const notice = () => commands().conversationProcessNotice?.(props.process.id);
-  const label = () => notice()?.text ?? `${translate(props.process.starting ? `transcript.${props.process.starting}` : 'transcript.thinkingAndExecution')}${summary() ? `${translate('metadata.separator')}${summary()}` : ''}`;
+  const label = () => notice()?.text ?? `${(props.process.starting ? startPhaseLabel(props.process.starting, translate) : translate('transcript.thinkingAndExecution'))}${summary() ? `${translate('metadata.separator')}${summary()}` : ''}`;
   // 在跑:共用的运行字形代替大脑(占大脑那一格),字写「执行中 · 1m15s」;跑完换回大脑 + 用时。
   const collapsible = () => props.collapsible !== false && !props.process.empty;
   const layout = () => processButtonLayout(props.process, props.measureCtx());
   return <button type="button" class={conversationProcessButton} style={{ width: `${layout().width}px`, height: `${layout().height}px` }} data-conversation-process={props.process.id}
+    data-live={props.process.live ? 'true' : 'false'}
     disabled={!collapsible()} data-collapse-id={collapsible() ? props.process.toggleId ?? props.process.id : undefined} data-collapse-anchor={props.anchorId}
     aria-expanded={collapsible() ? props.expanded : undefined} aria-label={label()} title={label()}>
     <Show when={!props.process.live} fallback={<><RunningGlyph class={processGlyphSlot} /><span class={runningText} style={{ display: 'inline-flex', 'flex-wrap': 'wrap', 'min-width': 0, 'line-height': '22px' }}>
-      <span style={{ 'white-space': 'pre-wrap', 'overflow-wrap': 'anywhere', 'max-width': '100%' }}>{translate(props.process.starting ? `transcript.${props.process.starting}` : 'transcript.thinkingLive')}{summary() ? ' ' : ''}</span>
+      <span style={{ 'white-space': 'pre-wrap', 'overflow-wrap': 'anywhere', 'max-width': '100%' }}>{(props.process.starting ? startPhaseLabel(props.process.starting, translate) : translate('transcript.thinkingLive'))}{summary() ? ' ' : ''}</span>
       <Show when={summary()}>{value => <span style={{ 'white-space': 'nowrap' }}>{value()}</span>}</Show>
     </span></>}>
       <svg width="17" height="17" viewBox="0 0 24 22" fill="none" stroke="currentColor" stroke-width="1.4"

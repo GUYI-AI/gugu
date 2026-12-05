@@ -1,6 +1,6 @@
 import { fileRefKey, type FileContext, type FileRef } from '../shared/fileResolver'
 
-export const FILE_METADATA_BATCH_MAX = 200
+const FILE_METADATA_BATCH_MAX = 200
 type Entry = { context: FileContext; waiters: { resolve(value: unknown): void; reject(error: unknown): void }[] }
 
 /** Batch metadata, never permissions or bytes. Actor and cancellation scopes cannot borrow each other's results. */

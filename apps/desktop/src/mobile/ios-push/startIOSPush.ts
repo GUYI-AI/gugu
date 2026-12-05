@@ -29,13 +29,13 @@ export function startIOSPush(): () => void {
     const owner = getIOSOwnerPublicationSnapshot()
     const host = iosHostRuntime.getSnapshot()
     const chat = readDevicePreferences()
-    const task = host.settings.status === 'ready' ? host.settings.meta?.value : null
+    const session = host.settings.status === 'ready' ? host.settings.meta?.value : null
     const binding = owner.status === 'ready' ? owner.binding : null
-    const key = JSON.stringify([binding, task, chat, owner.status])
+    const key = JSON.stringify([binding, session, chat, owner.status])
     if (!force && key === signature) return
     signature = key
     const current = ++epoch
-    if (!binding || !task || host.binding?.ownerId !== binding.ownerId || host.binding?.installationId !== binding.installationId) {
+    if (!binding || !session || host.binding?.ownerId !== binding.ownerId || host.binding?.installationId !== binding.installationId) {
       void native.suspend().catch(() => log.error({}, 'Cannot withdraw notification authority'))
       return
     }
@@ -44,7 +44,7 @@ export function startIOSPush(): () => void {
     flight = flight.catch(() => undefined).then(async () => {
       if (!valid()) return
       await native.configure({ expectedBinding: binding, chatEnabled: chat.chatMessages, chatSoundEnabled: chat.chatSound,
-        taskEnabled: task.enabled, taskSoundEnabled: task.sound })
+        taskEnabled: session.enabled, taskSoundEnabled: session.sound })
       if (!valid()) return
       const status = await native.status({ expectedBinding: binding })
       if (valid() && status.visibleAlertsAllowed) await native.register({ expectedBinding: binding })

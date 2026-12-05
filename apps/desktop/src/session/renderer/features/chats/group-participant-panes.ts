@@ -23,7 +23,7 @@ takeLegacyLocalStorageForAccount((key) => key === LEGACY_KEY, (_, raw, account) 
 });
 
 /** Placement only: closing/replacing this auxiliary block never closes the target's workspace or tabs. */
-export class GroupParticipantPanes {
+class GroupParticipantPanes {
   readonly placements = observable.map<string, Placement>({}, { deep: false });
   rightWidth = 480;
   private accountId: string | null = replicaAccount().id;
@@ -51,8 +51,7 @@ export class GroupParticipantPanes {
       // The screen snapshot is restored later at boot. Retain valid identities, never arbitrary saved content.
       const source = placement?.source;
       const target = placement?.target;
-      const validSource = source?.kind === 'chat' ? typeof source.chatId === 'string'
-        : source?.kind === 'project' && typeof source.projectId === 'string';
+      const validSource = source?.kind === 'chat' && typeof source.chatId === 'string';
       const validTarget = target?.kind === 'chat' ? typeof target.chatId === 'string'
         : target?.kind === 'session' && typeof target.sessionId === 'string' && typeof target.projectId === 'string';
       if (validSource && validTarget) this.placements.set(id, placement);

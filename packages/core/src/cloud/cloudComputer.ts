@@ -44,7 +44,7 @@ export type CloudComputerSnapshot = {
  * 管家那一侧的码:plan_required = 免费档不能开;credits_exhausted = 积分用完、醒不来;already_exists / busy / not_found /
  * unauthorized / internal 照约定;请求没回来 = network;别的原样带回(体不是约定形状时记 `http_<状态>`)。
  */
-export type CloudComputerErrorCode = string
+type CloudComputerErrorCode = string
 
 export class CloudComputerError extends Error {
   constructor(
@@ -76,7 +76,7 @@ function text(value: unknown): string | null {
 }
 
 /** GET /state 的应答 → 快照;形状不对就抛(❌ 当成「没有云电脑」)。 */
-export function parseCloudComputerSnapshot(value: unknown): CloudComputerSnapshot {
+function parseCloudComputerSnapshot(value: unknown): CloudComputerSnapshot {
   if (!value || typeof value !== 'object') throw new CloudComputerError(200, 'bad_response', 'cloud-computer /state returned a non-object')
   const record = value as Record<string, unknown>
   const state = record.state
@@ -148,7 +148,7 @@ export type CloudVersionMatchState = { status: 'idle' } | { status: 'updating' |
  * 一次请求最多等多久。管家的四个接口都是立刻回的(开通、叫醒是 202 + 之后看 /state);挂住不回 = 当作连不上 ——
  * ❌ 让「正在唤醒」「正在关掉」一直挂着,也 ❌ 让后面的重试被这一次挡住。
  */
-export const CLOUD_COMPUTER_REQUEST_TIMEOUT_MS = 20_000
+const CLOUD_COMPUTER_REQUEST_TIMEOUT_MS = 20_000
 
 export function createCloudComputerClient(options: {
   baseUrl: string
@@ -185,16 +185,18 @@ export function createCloudComputerClient(options: {
     if (!response.ok) throw cloudComputerErrorFromResponse(response.status, raw)
     return raw
   }
+  const parseResponse = (raw: string, path: '/state' | '/version-match'): unknown => {
+    try {
+      return JSON.parse(raw)
+    } catch {
+      throw new CloudComputerError(200, 'bad_response', `cloud-computer ${path} returned non-JSON: ${raw.slice(0, 200)}`)
+    }
+  }
   return {
     async matchVersion(deviceId, start, signal) {
       const raw = await request(start ? 'POST' : 'GET', start ? '/version-match' : `/version-match?${new URLSearchParams({ deviceId })}`,
         start ? { deviceId } : undefined, signal)
-      let state: CloudVersionMatchState
-      try {
-        state = JSON.parse(raw) as CloudVersionMatchState
-      } catch {
-        throw new CloudComputerError(200, 'bad_response', `cloud-computer /version-match returned non-JSON: ${raw.slice(0, 200)}`)
-      }
+      const state = parseResponse(raw, '/version-match') as CloudVersionMatchState
       if (!state || !['idle', 'updating', 'ready', 'failed'].includes(state.status)
         || ((state.status === 'updating' || state.status === 'ready') && typeof state.version !== 'string')
         || (state.status === 'failed' && typeof state.error !== 'string')) throw new CloudComputerError(200, 'bad_response', '云端咕咕没有返回有效的升级状态')
@@ -202,13 +204,7 @@ export function createCloudComputerClient(options: {
     },
     async state(signal) {
       const raw = await request('GET', '/state', undefined, signal)
-      let parsed: unknown
-      try {
-        parsed = JSON.parse(raw)
-      } catch {
-        throw new CloudComputerError(200, 'bad_response', `cloud-computer /state returned non-JSON: ${raw.slice(0, 200)}`)
-      }
-      return parseCloudComputerSnapshot(parsed)
+      return parseCloudComputerSnapshot(parseResponse(raw, '/state'))
     },
     async provision(input) {
       await request('POST', '/provision', provisionBody(input))
@@ -254,7 +250,7 @@ export function cloudComputerPresence(
  * 发命令 / 开会话之前:这台是不是一台要先叫醒的云电脑。睡着、正在醒都要先调 /wake(正在醒时再调一次无害),
  * 然后照常发出去 —— 命令进队列等它醒来领,管家也会因为这条待领的命令叫醒它。
  */
-export function cloudComputerNeedsWake(presence: CloudComputerPresence | null): boolean {
+function cloudComputerNeedsWake(presence: CloudComputerPresence | null): boolean {
   return presence === 'asleep' || presence === 'waking'
 }
 
@@ -367,7 +363,7 @@ const CLOUD_COMPUTER_SERVICE_REASONS = [
   'sleep_incomplete',
   'close_incomplete',
 ] as const
-export type CloudComputerServiceReason = (typeof CLOUD_COMPUTER_SERVICE_REASONS)[number]
+type CloudComputerServiceReason = (typeof CLOUD_COMPUTER_SERVICE_REASONS)[number]
 
 /**
  * 给人看的原因只有这几类,各端用自己的文案说(common 词条 `cloudComputer.reason.*`);管家原话、异常原文只进日志 ——

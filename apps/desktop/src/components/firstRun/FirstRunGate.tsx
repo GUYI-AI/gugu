@@ -1,6 +1,6 @@
 import { messageForUser } from '@/lib/userFacingError';
-import '../assistant/assistant-onboarding.css'
-import '../../session/renderer/features/assistant/assistant-today.css'
+import '@/components/firstRun/first-run-onboarding.css'
+import '@/session/renderer/features/apps/app-conversation.css'
 import { useCallback, useEffect, useRef, useState, type ChangeEvent, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { OCCUPATION_KEYS, OCCUPATION_OTHER_MAX, occupationComplete, type Occupation } from '@gugu/core/shared/firstRun'
@@ -29,9 +29,7 @@ import { FirstRunThemePicker } from './FirstRunThemePicker'
 import { readStoredThemePackSlots } from '@renderer/lib/theme/theme-pack-store'
 import { FirstRunInstallProvider } from './FirstRunInstallProvider'
 import { UI_EVENTS } from '../../lib/uiEvents'
-import { startFirstRunHints } from '../../lib/firstRunHints'
 import { enrollSampleProject } from '../../lib/sampleProject'
-import { FirstRunHints } from './FirstRunHints'
 
 import { ReferralCodePreview } from '../referralPreview/ReferralPreview'
 import { HelpImproveCheck } from '../HelpImprove'
@@ -68,9 +66,8 @@ type GateState =
  * 走完(或老账号)= 直接画 children;读不到进度 = 如实说 + 重试,❌ 当新账号重走,❌ 当走完放行。
  */
 
-/** 走完首次引导时做的三件事(提示、示例项目、记在账号上):桌面在问导览那一页,手机在资料那一页的「继续」。 */
+/** 走完首次引导时做的两件事(示例项目、记在账号上):桌面在问导览那一页,手机在资料那一页的「继续」。 */
 async function completeFirstRun(userId: string): Promise<void> {
-  await startFirstRunHints(userId)
   await enrollSampleProject(userId)
   await finishFirstRun()
 }
@@ -107,8 +104,7 @@ function FirstRunFlow({ user, children }: { user: AuthUser; children: ReactNode 
         // 手机只有资料那一页:回到它(已填好),「继续」即走完。
         else if (progress.stage === 'intro' && platform.kind === 'electron') {
           harnessPicked.current = progress.harness
-          if (!progress.harness) setState({ kind: 'harness' })
-          else setState({ kind: progress.terminalSeen ? 'tourChoice' : 'terminal' })
+          setState({ kind: !progress.harness ? 'harness' : progress.terminalSeen ? 'tourChoice' : 'terminal' })
         }
         else setState({ kind: 'profile', occupation: progress.occupation })
       })
@@ -151,11 +147,11 @@ function FirstRunFlow({ user, children }: { user: AuthUser; children: ReactNode 
   const afterTheme = (tour: boolean) => { if (tour) startTour(null); else setState({ kind: 'done' }) }
   const overlay = state.kind === 'tourChoice'
   // 一旦进入过主界面,回到前置页也保留它:嵌入入口每个文档只求值一次。
-  const productVisible = state.kind === 'done' || state.kind === 'theme' || state.kind === 'tour' || state.kind === 'films' || (overlay && platform.kind === 'electron')
+  const productVisible = ['done', 'theme', 'tour', 'films'].includes(state.kind) || (overlay && platform.kind === 'electron')
   const [productMounted, setProductMounted] = useState(productVisible)
   if (productVisible && !productMounted) setProductMounted(true)
 
-  const wizard = state.kind === 'loading' ? <FullScreenLoader /> : (
+  const wizard = () => state.kind === 'loading' ? <FullScreenLoader /> : (
     <div className="ta-first-run" data-ta-scope data-testid={`first-run-${state.kind}`}>
       <div className={`ta-onb${state.kind === 'harness' ? ' first-run-harness-panel' : state.kind === 'terminal' ? ' first-run-terminal-panel' : ''}`}>
         {state.kind === 'unreadable' ? (
@@ -192,18 +188,17 @@ function FirstRunFlow({ user, children }: { user: AuthUser; children: ReactNode 
   const content = productMounted || productVisible ? (
     <PhoneAgentSetupGate key={user.id} ownerId={user.id}>
       <div className="contents" inert={!productVisible || overlay} style={productVisible ? undefined : { display: 'none' }}>{children}</div>
-      {!productVisible && wizard}
-      {state.kind === 'done' && <FirstRunHints key={user.id} userId={user.id} />}
+      {!productVisible && wizard()}
       {state.kind === 'tourChoice' && <div className="ta-first-run ta-first-run-overlay" data-ta-scope data-testid="first-run-tour-choice"><div className="ta-onb"><StepCount step="tourChoice" />
         <FirstRunTourChoice userId={user.id} onBack={() => setState({ kind: 'terminal' })}
           onDone={(tour) => { rememberFirstRunDone(user.id); if (readStoredThemePackSlots() === null) setState({ kind: 'theme', tour }); else afterTheme(tour) }} /></div></div>}
-      {/* 新用户进主界面先挑一次主题(owner 11-26):背后就是真界面,点卡片实时换。关掉后才接导览 / 提示。只走这一次:
+      {/* 新用户进主界面先挑一次主题(owner 11-26):背后就是真界面,点卡片实时换。关掉后才接导览。只走这一次:
           走完已经记在账号和本机上(上一行),中途退出也不会再弹。主题按电脑存:这台电脑上已经选过(别的账号选的)就不问。 */}
       {state.kind === 'theme' && <FirstRunThemePicker onClose={() => afterTheme(state.tour)} />}
       {state.kind === 'tour' && <ProductTour key={user.id} userId={user.id} steps={state.steps} start={state.start} onDone={done} />}
       {state.kind === 'films' && <FeatureFilms onClose={done} />}
     </PhoneAgentSetupGate>
-  ) : wizard
+  ) : wizard()
 
   return platform.kind === 'electron'
     ? <FirstRunInstallProvider showNotification={state.kind === 'done'}>{content}</FirstRunInstallProvider>
@@ -232,7 +227,8 @@ function FirstRunProfile({ user, initial, step, onDone }: { user: AuthUser; init
   }, [user.avatarUrl])
 
   const chosen: Occupation | null = occupation?.key === 'other' ? { key: 'other', text: otherText } : occupation
-  const canContinue = name.trim().length > 0 && occupationComplete(chosen) && busy === null
+  const trimmed = name.trim()
+  const canContinue = chosen !== null && !!trimmed && occupationComplete(chosen) && busy === null
 
   const pickAvatar = async (e: ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0]
@@ -251,13 +247,12 @@ function FirstRunProfile({ user, initial, step, onDone }: { user: AuthUser; init
   }
 
   const submit = async () => {
-    if (!canContinue || !chosen) return
+    if (!canContinue) return
     setBusy('save')
     setError(null)
     try {
       // A typed invitation code is confirmed by this Continue; a refused one keeps the step open with the field's reason.
       if (claimReferral.current && !(await claimReferral.current())) return
-      const trimmed = name.trim()
       if (trimmed !== user.nickname) {
         const res = await authService.updateNickname(user.id, trimmed)
         if (!res.success) throw new Error(res.error ?? t('firstRun.saveFailed'))

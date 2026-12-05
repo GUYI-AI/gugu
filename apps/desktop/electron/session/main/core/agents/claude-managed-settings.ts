@@ -37,7 +37,7 @@ function claudeConfigRoot(env: NodeJS.ProcessEnv): string {
  * `availableModelsMatch` other than "prefix" as "exact", until it is fixed (the docs' invalid-settings table). */
 export function managedPolicyOf(reply: unknown): ClaudeModelPolicy {
   const value = reply && typeof reply === 'object' ? reply as Record<string, unknown> : {};
-  const strings = (list: unknown) => Array.isArray(list) ? list.filter((entry): entry is string => typeof entry === 'string') : [];
+  const strings = (list: unknown) => Array.isArray(list) ? list.filter((entry: unknown): entry is string => typeof entry === 'string') : [];
   return {
     available: value.availableModels === undefined || value.availableModels === null ? null : strings(value.availableModels),
     denied: strings(value.deniedModels),
@@ -81,7 +81,7 @@ export async function readManagedClaudeSettings(env: NodeJS.ProcessEnv, options:
 
 export function managedClaudeModelPolicy(env: NodeJS.ProcessEnv, read: ManagedRead = (sessionEnv) => readManagedClaudeSettings(sessionEnv)): Promise<ClaudeModelPolicy> {
   const holder = globalThis as { [CACHE]?: Map<string, Promise<ClaudeModelPolicy>> };
-  const cache = holder[CACHE] ??= new Map();
+  const cache: Map<string, Promise<ClaudeModelPolicy>> = holder[CACHE] ??= new Map();
   const root = claudeConfigRoot(env);
   const cached = cache.get(root);
   if (cached) return cached;

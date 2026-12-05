@@ -1,8 +1,8 @@
 import { alignSessionProjectReferences, referencedSessionIds, type SessionProjectLocation } from '@shared/core/projects/session-project-references';
-import { appState } from '@renderer/lib/stores/app-state';
 import { screenLayout } from '@renderer/app/screen-layout';
 import { readSavedScreen, writeSavedScreen } from '@renderer/app/screen-layout-actions';
 import type { ScreenLayoutSnapshot } from '@renderer/app/screen-layout';
+import type { NavigationStore } from '@renderer/lib/stores/navigation-store';
 
 /** The host repairs its view-state KV during migration; only saved renderer references need querying. */
 export function savedScreenSessionIds(): string[] {
@@ -19,12 +19,12 @@ export function restoreSavedScreenSessionLocations(locations: readonly SessionPr
   alignSavedScreen(locations);
 }
 
-/** A remote directory changed: update references before the old project is removed and guards revalidate. */
-export function reconcileSessionProjectLocations(locations: readonly SessionProjectLocation[]): void {
+/** The project manager passes appState.navigation so references update before removal and guard revalidation. */
+export function reconcileSessionProjectLocations(locations: readonly SessionProjectLocation[], navigation: NavigationStore): void {
   if (!locations.length) return;
-  const current = appState.navigation.viewParamsStore.session;
+  const current = navigation.viewParamsStore.session;
   const next = alignSessionProjectReferences(current, locations);
-  if (next && next !== current) appState.navigation.updateViewParams('session', next);
+  if (next && next !== current) navigation.updateViewParams('session', next);
   const screen = screenLayout.snapshot, aligned = alignSessionProjectReferences(screen, locations);
   if (aligned && aligned !== screen) screenLayout.restore(aligned);
   alignSavedScreen(locations);

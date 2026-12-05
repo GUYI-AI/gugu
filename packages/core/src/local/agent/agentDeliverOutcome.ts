@@ -1,4 +1,4 @@
-import { createGuguSupabaseClient } from '../../cloud/supabase'
+import { createBearerSupabaseClient } from '../../cloud/bearerSupabaseClient'
 import { readAgentRuntimeSession } from './agentRuntimeSession'
 
 /**
@@ -30,10 +30,7 @@ async function outcomeClient(agentUserId: string, env: NodeJS.ProcessEnv): Promi
   if (!session) {
     throw new Error(`No runtime auth session for ${agentUserId}; cannot record deliver outcome`)
   }
-  return createGuguSupabaseClient({
-    schema: 'identity',
-    headers: { Authorization: `Bearer ${session.accessToken}` }
-  }) as unknown as OutcomeRpcClient
+  return createBearerSupabaseClient(session.accessToken, 'identity') as unknown as OutcomeRpcClient
 }
 
 /** 记录一次 deliver 回合结局,返回记录后的连续异常计数(成功恒 0)。 */

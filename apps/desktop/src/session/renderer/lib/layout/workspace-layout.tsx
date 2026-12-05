@@ -1,4 +1,4 @@
-import { type ReactNode, useCallback, useState } from 'react';
+import { type ReactNode, useCallback, useId, useLayoutEffect, useState } from 'react';
 import { ShellSidebarToggle } from '@renderer/lib/components/titlebar/shell-titlebar';
 import { useWorkspaceLayoutContext } from '@renderer/lib/layout/layout-provider';
 import { SIDEBAR_MIN_WIDTH_PX } from '@renderer/lib/layout/layout-provider';
@@ -36,14 +36,26 @@ export function WorkspaceLayout({ leftSidebar, mainContent }: WorkspaceLayoutPro
   const { translate } = useSessionMessages();
   const {
     track,
-    leftAnimatedWidth,
     workspaceRootRef,
+    setWorkspaceWidth,
     setLeftWidth,
     dragLeftEdge,
     releaseLeftEdge,
   } = useWorkspaceLayoutContext();
   const [isResizing, setIsResizing] = useState(false);
+  // the handles' anchors, which their drag guards are placed by: one per layout
+  const edges = `--edge-${useId().replace(/[^\w-]/g, '')}`;
 
+  // The row's width: the track gives the page the rest and tells it where it will rest (panelRest).
+  useLayoutEffect(() => {
+    const root = workspaceRootRef.current;
+    if (!root) return;
+    const measure = () => setWorkspaceWidth(root.clientWidth);
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(root);
+    return () => observer.disconnect();
+  }, [workspaceRootRef, setWorkspaceWidth]);
   const fillRef = useCallback((element: HTMLDivElement | null) => { track.attachFill(element); }, [track]);
   const maxSidebarWidth = () => {
     const rootWidth = workspaceRootRef.current?.clientWidth ?? 0;
@@ -59,22 +71,12 @@ export function WorkspaceLayout({ leftSidebar, mainContent }: WorkspaceLayoutPro
           fold each is laid out at the size it is drawn at, and the page takes the rest. The list keeps its width through the
           fold and is clipped at its drawn edge (its text fades, left-sidebar); it lands on the rail's width with the rows'
           rail layout. */}
-      <PanelSlot track={track} id="list" className="z-40">
-        <div
-          data-workspace-left-panel=""
-          className={cn(
-            'absolute inset-0 bg-background-tertiary',
-            // 拖分隔条时别让指针顺手把侧栏里的文字选中 —— 与工作区面板同一处方。
-            isResizing && 'select-none'
-          )}
-        >
-          {leftSidebar}
-        </div>
-      </PanelSlot>
-      {/* #2548 a sidebar that collapses to a rail keeps its edge: dragging the rail's edge opens it. */}
-      <PanelResizeHandle
-          offset={leftAnimatedWidth}
-          ariaLabel={translate('task.resizeSidebar')}
+      {/* #2548 a sidebar that collapses to a rail keeps its edge: dragging the rail's edge opens it. The handle is the
+          slot's edge: where the list is drawn in every frame. */}
+      <PanelSlot track={track} id="list" className="z-40" edge={
+        <PanelResizeHandle
+          ariaLabel={translate('session.resizeSidebar')}
+          anchor={`${edges}-list`}
           // #2548 the sidebar as one list draws no line on its edge: hovering it only shows the resize cursor.
           className="hover:bg-transparent"
           // A drag starts from where the edge is now (the rail, or mid-animation).
@@ -88,10 +90,28 @@ export function WorkspaceLayout({ leftSidebar, mainContent }: WorkspaceLayoutPro
           // (mock v18 拖边缘), ❌ the half-the-minimum threshold that collapsed it mid-drag.
           follow={{ onMove: (raw) => dragLeftEdge(raw, maxSidebarWidth()), onRelease: releaseLeftEdge }}
         />
-      <div ref={fillRef} tabIndex={-1} className="relative flex min-h-0 min-w-0 flex-1 flex-col" data-workspace-content-surface="">
+      }>
+        <div
+          data-workspace-left-panel=""
+          className={cn(
+            'absolute inset-0 bg-background-tertiary',
+            // 拖分隔条时别让指针顺手把侧栏里的文字选中 —— 与工作区面板同一处方。
+            isResizing && 'select-none'
+          )}
+        >
+          {leftSidebar}
+        </div>
+      </PanelSlot>
+      <div
+        ref={fillRef}
+        tabIndex={-1}
+        className="relative flex min-h-0 min-w-0 flex-1 flex-col"
+        data-workspace-content-surface=""
+        data-panel-fill=""
+      >
         {mainContent}
       </div>
-      <PanelResizeDragGuard offset={leftAnimatedWidth} />
+      <PanelResizeDragGuard anchor={`${edges}-list`} />
       {/* 左侧栏开关的控制器(快捷键、「消息」再点一下都走它);按钮本身 #2548 起在一张表侧栏的头一行。 */}
       <ShellSidebarToggle />
     </div>

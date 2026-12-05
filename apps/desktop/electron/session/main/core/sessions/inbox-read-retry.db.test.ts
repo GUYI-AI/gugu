@@ -2,7 +2,6 @@ import { openFixture } from '@tooling/utils/db';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { AppDb } from '@main/db/client';
 import { markInboxRowsRead, pullAgentInbox, resetAgentInboxReaderStateForTests, type AgentInboxReaderDeps, type AgentInboxUnreadRow } from '@gugu/core/local/agent/agentInboxReader';
-import { memoryGroupRulesLedger } from '@gugu/core/local/agent/groupRulesDelivery';
 import { until } from '../../../../../../../tests/support/awaitCondition';
 const mocks = vi.hoisted(() => ({ db: undefined as AppDb | undefined }));
 vi.mock('@main/db/client', () => ({ get db() { if (!mocks.db) throw new Error('Missing fixture'); return mocks.db; } }));
@@ -21,7 +20,7 @@ const CHAT = '00000000-0000-4000-8000-000000000002';
 const HUMAN = '00000000-0000-4000-8000-000000000003';
 const message: AgentInboxUnreadRow = {
   id: '00000000-0000-4000-8000-000000000011', seq: 1, chatId: CHAT, chatKind: 'group', chatPublicId: 1, chatName: 'Group', chatCreatorUserId: HUMAN,
-  groupRules: '', listenMode: 'active', notificationLevel: 'all', lastReadSeq: 0, senderUserId: HUMAN, senderType: 'human', senderDisplayName: 'Sender', senderGuguNumber: null,
+  clientMessageId: null, listenMode: 'active', notificationLevel: 'all', lastReadSeq: 0, senderUserId: HUMAN, senderType: 'human', senderDisplayName: 'Sender', senderGuguNumber: null,
   content: '@agent merged', contentType: 'text', toUserIds: [AGENT], isWhisper: false, replyToMessageId: null, replyToSenderUserId: null, replyToContent: null,
   threadRootId: null, isThreadRoot: false, createdAt: '2026-11-05T08:26:10Z',
 };
@@ -31,8 +30,7 @@ it('an accepted message whose read receipt failed says nothing in the chat and i
   let receiptFails = true;
   const postDisclosure = vi.fn(async () => {});
   const deps: AgentInboxReaderDeps = {
-    accessToken: 'fixture', groupRulesLedger: memoryGroupRulesLedger(),
-    fetchUnread: async () => read.has(message.id) ? [] : [message],
+    accessToken: 'fixture',     fetchUnread: async () => read.has(message.id) ? [] : [message],
     claimedSources: (_agent, ids) => claimedSessionSources('s', ids),
     queuesInbox: () => true,
     inject: async input => {

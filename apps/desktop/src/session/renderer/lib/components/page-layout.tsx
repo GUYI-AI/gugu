@@ -6,7 +6,7 @@ import { useSessionMessages } from '@renderer/localization/use-session-messages'
 
 import { STATE_LAYERS } from '@renderer/lib/ui/state-layers';
 
-export type PageSidebarItem<T extends string = string> = {
+type PageSidebarItem<T extends string = string> = {
   id: T;
   label: string;
   isExternal?: boolean;
@@ -82,7 +82,7 @@ export function PageLoading() {
   const { translate } = useSessionMessages();
   return (
     <div className="flex min-h-64 items-center justify-center text-foreground-muted">
-      <LoadingIndicator ariaLabel={translate('task.loading')} />
+      <LoadingIndicator ariaLabel={translate('session.loading')} />
     </div>
   );
 }

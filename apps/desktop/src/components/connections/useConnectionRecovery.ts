@@ -1,8 +1,8 @@
 import { useEffect } from 'react'
 import { connectionBridge } from '@/lib/connectionBridge'
 import { rendererLogger } from '@/lib/log'
-import type { ConnectionMetadataStore } from './connection-metadata'
-import { connectionReadDelay } from './connection-read-policy'
+import type { ConnectionMetadataStore } from '@/lib/connection-metadata'
+import { connectionReadDelay } from '@/lib/connection-read-policy'
 
 /** Retry the original durable UUID, never recreate an intent or replay an unknown effect. */
 export function useConnectionRecovery(store: ConnectionMetadataStore | undefined,allowed: boolean) {

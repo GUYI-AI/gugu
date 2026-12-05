@@ -108,38 +108,33 @@ private final class Fixture {
         let source = UUID().uuidString.lowercased(), chat = UUID().uuidString.lowercased(), sender = UUID().uuidString.lowercased()
         let rulesText = "Original inbox privacy rule"
         f.inboxSender = sender; f.inboxRules = rulesText
-        let rulesVersion = String(SHA256.hash(data: Data(rulesText.utf8)).map { String(format: "%02x", $0) }.joined().prefix(16))
-        var sourceRow: [String: Any] = ["id": source, "chat_id": chat, "chat_kind": "group", "chat_name": "Original group", "seq": 42, "content": "Synthetic inbox input", "content_type": "text", "sender_user_id": sender, "sender_type": "human", "sender_display_name": "Original sender", "to_user_ids": [f.agentId], "is_thread_root": true, "created_at": "2026-11-08T00:00:00Z", "group_rules": rulesText, "named_identities": [:], "file_item_id": NSNull(), "file_version": NSNull(), "file_blob_id": NSNull()]
+        var sourceRow: [String: Any] = ["id": source, "chat_id": chat, "chat_kind": "group", "chat_name": "Original group", "seq": 42, "content": "Synthetic inbox input", "content_type": "text", "sender_user_id": sender, "sender_type": "human", "sender_display_name": "Original sender", "to_user_ids": [f.agentId], "is_thread_root": true, "created_at": "2026-11-08T00:00:00Z", "client_message_id": NSNull(), "named_identities": [:], "file_item_id": NSNull(), "file_blob_id": NSNull()]
         let projectionRuntime = try GuguJavaScriptRuntime(asset: asset, expectedSHA256: f.runtime.sha256, request: { _, done in done(["ok": false, "code": "unexpected", "message": "Projection has no tools"]) }, cancel: { _ in }, event: { _ in })
-        func project(_ row: [String: Any], _ text: String, _ version: String) throws -> GuguIOSInboxDelivery {
+        func project(_ row: [String: Any]) throws -> GuguIOSInboxDelivery {
             let result: [String: Any] = try awaitResult { done in
-                try! projectionRuntime.readDelivery(["agentUserId": f.agentId, "ownerId": f.binding.ownerId, "row": row, "groupRules": ["version": version, "text": text]], completion: done)
+                try! projectionRuntime.readDelivery(["agentUserId": f.agentId, "ownerId": f.binding.ownerId, "row": row], completion: done)
             }
             return try GuguIOSInboxDelivery(row: row, projection: result)
         }
-        let delivery = try project(sourceRow, rulesText, rulesVersion)
+        let delivery = try project(sourceRow)
         let inboxJob = try f.store.inboxJobID(agentId: f.agentId, sourceMessageId: source)
         var allPartsBeforeReceipt = false
         let inbox: Result<Void, Error> = try awaitResult { done in scheduler.admit(agent: try! f.agent, text: delivery.prompt, id: inboxJob, delivery: delivery) { result in
             let disk = try! GuguIOSBackendStore(root: root.appendingPathComponent("normal/backend"), binding: f.binding)
             let input = try! disk.record("inputs", id: inboxJob)!, savedAgent = try! disk.record("agents", id: f.agentId)!
-            let key = "rules:\(f.agentId):\(chat):\(savedAgent["contextEpoch"] as! String)"
             allPartsBeforeReceipt = input["status"] as? String == "queued" && (input["route"] as? [String: Any])?["threadRootId"] as? String == source
                 && (input["usedChatIds"] as? [String]) == [chat] && (savedAgent["usedChatIds"] as? [String]) == [chat]
-                && (try! disk.record("requests", id: key))?["version"] as? String == rulesVersion && f.model.calls == 2
+                && f.model.calls == 2
             done(result)
         } }; _ = try inbox.get(); try f.waitStatus(inboxJob, "done")
-        try require(allPartsBeforeReceipt && f.model.calls == 3, "Inbox receipt preceded durable input/route/source/rules or ran another source identity")
-        cases.append("shared_inbox_projection_atomically_admits_recipient_execution_with_original_source_route_and_rules_before_receipt")
+        try require(allPartsBeforeReceipt && f.model.calls == 3, "Inbox receipt preceded durable input/route/source or ran another source identity")
+        cases.append("shared_inbox_projection_atomically_admits_recipient_execution_with_original_source_and_route_before_receipt")
         sourceRow["sender_display_name"] = "Renamed sender"; sourceRow["chat_name"] = "Renamed group"
-        let changedRules = "Changed rule after original delivery", changedVersion = String(SHA256.hash(data: Data(changedRules.utf8)).map { String(format: "%02x", $0) }.joined().prefix(16))
-        sourceRow["group_rules"] = changedRules
-        let renamed = try project(sourceRow, changedRules, changedVersion)
+        let renamed = try project(sourceRow)
         try require(renamed.prompt != delivery.prompt, "Duplicate-projection negative control did not change rendered facts")
         let duplicateInbox: Result<Void, Error> = try awaitResult { scheduler.admit(agent: try! f.agent, text: renamed.prompt, id: inboxJob, delivery: renamed, completion: $0) }; _ = try duplicateInbox.get()
-        let ruleKey = "rules:\(f.agentId):\(chat):\(try f.agent["contextEpoch"] as! String)"
-        try require(f.model.calls == 3 && (try f.store.record("inputs", id: inboxJob))?["prompt"] as? String == delivery.prompt && (try f.store.record("requests", id: ruleKey))?["version"] as? String == rulesVersion, "Same original inbox ID replayed Pi or rewrote its original projection/rule receipt")
-        cases.append("same_source_ID_after_rename_or_rule_change_retains_original_input_without_execution_or_new_rules_credit")
+        try require(f.model.calls == 3 && (try f.store.record("inputs", id: inboxJob))?["prompt"] as? String == delivery.prompt, "Same original inbox ID replayed Pi or rewrote its original projection")
+        cases.append("same_source_ID_after_rename_retains_original_input_without_execution")
         var stale = try f.agent; stale["contextEpoch"] = UUID().uuidString.lowercased()
         let staleInbox: Result<Void, Error> = try awaitResult { scheduler.admit(agent: stale, text: renamed.prompt, id: inboxJob, delivery: renamed, completion: $0) }
         guard case .failure(let staleError as GuguHostFailure) = staleInbox, staleError.code == "stale_context" else { throw GuguHostFailure(code: "scheduler_test_failed", message: "Stale inbox target reused native source custody") }

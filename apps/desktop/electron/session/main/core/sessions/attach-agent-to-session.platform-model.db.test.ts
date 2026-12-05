@@ -1,11 +1,11 @@
 import { openFixture } from '@tooling/utils/db';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AppDb } from '@main/db/client';
-import { setTaskNamer } from './task-name';
+import { setSessionNamer } from './session-name';
 
-// Sessions are named at creation by the host's namer (task-name.ts); number defaults per provider.
-beforeEach(() => setTaskNamer({ defaultName: async (provider, taken) => `${provider} ${taken.length + 1}`, renameBound: async () => { throw new Error("no identities in this test") } }));
-afterEach(() => setTaskNamer(null));
+// Sessions are named at creation by the host's namer (session-name.ts); number defaults per provider.
+beforeEach(() => setSessionNamer({ defaultName: async (provider, taken) => `${provider} ${taken.length + 1}`, renameBound: async () => { throw new Error("no identities in this test") } }));
+afterEach(() => setSessionNamer(null));
 
 const mocks = vi.hoisted(() => ({
   db: undefined as AppDb | undefined,
@@ -30,6 +30,9 @@ vi.mock('../agents/plugin-registry', () => ({ getPlugin: () => ({}) }));
 // fork 只对能在来源那条腿上分叉的 provider 开放,attachAgentToSession 会先问这一句。
 vi.mock('../agents/fork-legs', () => ({ forkRuntimes: () => ['pty', 'acp'] }));
 vi.mock('../projects/utils', () => ({
+  resolveSession: () => ({ sessions: { startSession: mocks.startSession } }),
+}));
+vi.mock('../projects/resolve-session', () => ({
   resolveSession: () => ({ sessions: { startSession: mocks.startSession } }),
 }));
 vi.mock('./session-events', () => ({ sessionEvents: { _emit: vi.fn() } }));

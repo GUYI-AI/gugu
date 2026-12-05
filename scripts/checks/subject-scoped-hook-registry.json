@@ -125,5 +125,13 @@
   "apps/desktop/src/hooks/useMessageMemberProfiles.ts::useMessageMemberProfiles": {
     "how": "derived",
     "why": "No state of its own: the profile map is computed during render (useMemo) from the chat, roster, statuses, identities and messages it is given; useStructurallyShared only keeps the previous object when its contents are equal, so a different chat yields its own map in the same render."
+  },
+  "apps/desktop/src/hooks/useRowFit.ts::useRowFit": {
+    "how": "subject-scoped",
+    "why": "The fitted count is stored with the key of the items it was measured for; for any other key the hook returns Infinity (everything shown, not yet measured) until that key's own ResizeObserver fit lands."
+  },
+  "apps/desktop/src/hooks/usePanelScroll.ts::usePanelScroll": {
+    "how": "keyed-map",
+    "why": "Scroll positions are kept in a map by the current `key` argument and restored for that key; the only state is the attached element, which describes no subject."
   }
 }

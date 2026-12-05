@@ -20,7 +20,6 @@ vi.mock('@/platform', async original => {
 });
 
 vi.mock('@gugu/core/cloud/config', async (original) => ({ ...(await original<object>()), getSupabaseUrl: () => 'http://supabase.test.local', getSupabaseAnonKey: () => 'test-anon-key' }));
-vi.mock('@/lib/deviceProjects', async (original) => ({ ...await original<object>(), listMyDeviceProjects: async () => ({}) }));
 vi.mock('@/store/devicesRead', () => ({ readDevices: async () => [] }));
 // File storage is a key of the account's own settings row (lib/ownSettings): an empty row = the defaults.
 vi.mock('@gugu/core/cloud/userSettings', async (original) => ({ ...await original<object>(), readUserSettingsConfig: async () => ({}) }));
@@ -37,6 +36,8 @@ vi.mock('@/lib/fileStorage', async (original) => {
   };
 });
 const { SettingsPanel } = await import('@/components/SettingsPanel');
+// app-state-ref is bound when app-state loads; this import loaded app-state only through remote-hosts-store.
+await import('@renderer/lib/stores/app-state');
 
 // Apps and Phone are specific to the phone shell.
 const desktopSections = SETTINGS_SECTIONS.filter((section) => section !== 'apps' && section !== 'phone' && section !== 'connectors');
@@ -75,7 +76,7 @@ describe('settings navigation hierarchy and interaction (#7333)', () => {
     tourFixture.value = { step: 'contacts', status: 'skipped' };
     await renderWithAppProviders(harness, <SettingsPanel initialSection="help" onClose={vi.fn()} />, { auth: user, contacts: {} });
     const card = document.querySelector<HTMLElement>('[data-settings-modal-card]')!;
-    await until('the help page shows the saved third tour step', () => card.querySelector('[data-testid="help-tour-resume"]')?.textContent?.includes('3 / 6') === true);
+    await until('the help page shows the saved fourth tour step', () => card.querySelector('[data-testid="help-tour-resume"]')?.textContent?.includes('4 / 7') === true);
     expect(card.querySelector('[data-testid="settings-nav-help"]')?.getAttribute('aria-current')).toBe('page');
     expect(card.querySelectorAll('[data-testid="about-feedback"]')).toHaveLength(1);
     if (import.meta.env.VITE_HELP_SETTINGS_CAPTURE === '1') {
@@ -87,7 +88,7 @@ describe('settings navigation hierarchy and interaction (#7333)', () => {
     await until('About is selected after moving feedback', () => card.dataset.settingsSection === 'about');
     expect(card.querySelector('[data-testid="about-feedback"]')).toBeNull();
     await userEvent.click(card.querySelector<HTMLElement>('[data-testid="settings-nav-help"]')!);
-    await until('returning to help retains the original resume step', () => card.querySelector('[data-testid="help-tour-resume"]')?.textContent?.includes('3 / 6') === true);
+    await until('returning to help retains the original resume step', () => card.querySelector('[data-testid="help-tour-resume"]')?.textContent?.includes('4 / 7') === true);
   });
 
   it('subscriptions has one shell heading while its refresh action stays available', async () => {

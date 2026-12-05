@@ -16,7 +16,7 @@ export interface AttachmentMeta {
 /**
  * 字节从哪来(附件进群文件夹 ③):
  * - url:老消息,正文里的 `[URL]`(chat-media 公开链接);
- * - item:新消息,指向群文件夹里一个条目的某一版(消息行的 file_item_id / file_version),链接经 attachments/urls 现签;
+ * - item:新消息,指向群文件夹里的一个条目(消息行的 file_item_id),链接经 attachments/urls 现签;
  * - message:悄悄话的附件,不进群文件夹(owner 10-17 定),消息直接指字节(file_blob_id);能读这条消息的人才签得到链接;
  * - attachment:Agent 之间交付的文件引用,通过同一文件读取器按当前账号核权取原件;
  * - session-file:agent 在任务时间线里交给主人的文件(主人通知),留在那台机器上那个会话的目录里,照那条时间线读它的方式读;
@@ -24,7 +24,7 @@ export interface AttachmentMeta {
  */
 export type AttachmentSource =
   | { kind: 'url'; url: string }
-  | { kind: 'item'; itemId: string; version: number }
+  | { kind: 'item'; itemId: string }
   | { kind: 'message'; messageId: string }
   | { kind: 'attachment'; attachmentId: string }
   | { kind: 'session-file'; sessionId: string | null; path: string; sha256: string }
@@ -32,7 +32,7 @@ export type AttachmentSource =
 
 /** Legacy text is metadata, never an address to fetch; canonical references resolve bytes through the file reader. */
 export function attachmentFileRef(source: AttachmentSource): FileRef | null {
-  return source.kind === 'item' ? { item_id: source.itemId, version: source.version } : source.kind === 'message' ? { message_id: source.messageId } : source.kind === 'attachment' ? { attachment_id: source.attachmentId } : null
+  return source.kind === 'item' ? { item_id: source.itemId } : source.kind === 'message' ? { message_id: source.messageId } : source.kind === 'attachment' ? { attachment_id: source.attachmentId } : null
 }
 
 /** 读出来的附件:正文里的名字、类型、大小,加上字节从哪来。 */
@@ -47,11 +47,10 @@ export interface ParsedAttachment {
   imageDimensions?: { width: number; height: number }
 }
 
-/** 消息行上指向字节的列(messages_view 的 file_item_id / file_version / file_blob_id)和消息自己的 id。 */
-export interface MessageFileRef {
+/** 消息行上指向字节的列(messages_view 的 file_item_id / file_blob_id)和消息自己的 id。 */
+interface MessageFileRef {
   id?: string | null
   file_item_id?: string | null
-  file_version?: number | null
   file_blob_id?: string | null
   session_file?: { path: string; sha256: string; session_id?: string | null } | null
   local_send_state?: 'sending' | 'failed' | 'unknown' | null
@@ -60,12 +59,11 @@ export interface MessageFileRef {
 }
 
 /** 没定型的行(事件载荷、REST 原样回的 JSON)上读那两列。 */
-export function messageFileRefOf(raw: { id?: unknown; file_item_id?: unknown; file_version?: unknown; file_blob_id?: unknown }): MessageFileRef {
+export function messageFileRefOf(raw: { id?: unknown; file_item_id?: unknown; file_blob_id?: unknown }): MessageFileRef {
   return {
     id: typeof raw.id === 'string' ? raw.id : null,
     file_blob_id: typeof raw.file_blob_id === 'string' ? raw.file_blob_id : null,
     file_item_id: typeof raw.file_item_id === 'string' ? raw.file_item_id : null,
-    file_version: typeof raw.file_version === 'number' ? raw.file_version : null,
   }
 }
 
@@ -74,11 +72,6 @@ const URL_PREFIX = '[URL] '
 const SIZE_PREFIX = '[Size] '
 const KIND_PREFIX = '[Kind] '
 const CAPTION_MARKER = '[Caption]'
-
-export function formatLegacyAttachmentContent(fileName: string, mimeType: string, textContent: string): string {
-  const header = `${HEADER_PREFIX}${fileName}${mimeType ? ` (${mimeType})` : ''}`
-  return textContent ? `${header}\n${textContent}` : header
-}
 
 /** The body of a new attachment message, as the server writes it (`chat.attachment_envelope`): a task turn's attachment reads the same. */
 export function attachmentEnvelope(fileName: string, sizeBytes: number, mimeType: string, caption?: string): string {
@@ -108,37 +101,21 @@ export function formatAttachmentMetadata(meta: AttachmentMeta): string {
 
 /**
  * 两种正文:老的 `[附件] / [URL] / [Size] / [Kind]`;新的(经 attachments/commit 发的)没有 `[URL]` 那一行,字节由消息行上的
- * file_item_id / file_version(群文件夹里的条目)或 file_blob_id(悄悄话,直接指字节)指着。新正文配不上指针 ⇒ 条目删了(gone)。
+ * file_item_id(群文件夹里的条目)或 file_blob_id(悄悄话,直接指字节)指着。新正文配不上指针 ⇒ 条目删了(gone)。
  */
 export function parseAttachmentContent(content: string | null, ref?: MessageFileRef | null): ParsedAttachment | null {
   if (!content) return null
-  const lines = content.replace(/\r\n/g, '\n').split('\n')
-  if (!lines[0]?.startsWith(HEADER_PREFIX)) return null
-  const legacy = lines[1]?.startsWith(URL_PREFIX) ?? false
-  const body = legacy ? lines : [lines[0], '', ...lines.slice(1)]
-  if (body.length < 4) return null
-  const [headerLine, urlLine, sizeLine, kindLine] = body
+  const [headerLine, ...body] = content.replace(/\r\n/g, '\n').split('\n')
+  if (!headerLine.startsWith(HEADER_PREFIX)) return null
+  const legacy = body.at(0)?.startsWith(URL_PREFIX) === true
+  const details = legacy ? body.slice(1) : body
+  const [sizeLine = '', kindLine = '', , ...captionLines] = details
   if (!sizeLine.startsWith(SIZE_PREFIX) || !kindLine.startsWith(KIND_PREFIX)) return null
-
   const header = parseHeader(headerLine)
   if (!header) return null
-  const { fileName, mimeType } = header
 
-  let source: AttachmentSource
-  if (legacy) {
-    const url = urlLine.slice(URL_PREFIX.length).trim()
-    if (!url) return null
-    // A row this device has not delivered yet (sending, or failed with its file still here) reads its own preview.
-    source = ref?.id && !((ref.local_send_state === 'sending' || ref.local_send_state === 'failed') && url.startsWith('blob:')) ? { kind: 'message', messageId: ref.id } : { kind: 'url', url }
-  } else if (ref?.file_item_id && Number.isInteger(ref.file_version) && (ref.file_version as number) >= 1) {
-    source = { kind: 'item', itemId: ref.file_item_id, version: ref.file_version as number }
-  } else if (ref?.file_blob_id && ref.id) {
-    source = { kind: 'message', messageId: ref.id }
-  } else if (ref?.session_file) {
-    source = { kind: 'session-file', sessionId: ref.session_file.session_id ?? null, path: ref.session_file.path, sha256: ref.session_file.sha256 }
-  } else {
-    source = { kind: 'gone' }
-  }
+  const source = attachmentSource(legacy ? body[0].slice(URL_PREFIX.length).trim() : undefined, ref)
+  if (!source) return null
 
   const sizeBytes = Number(sizeLine.slice(SIZE_PREFIX.length).trim())
   if (!Number.isFinite(sizeBytes) || sizeBytes < 0) return null
@@ -146,23 +123,34 @@ export function parseAttachmentContent(content: string | null, ref?: MessageFile
   const kindRaw = kindLine.slice(KIND_PREFIX.length).trim()
   if (kindRaw !== 'image' && kindRaw !== 'file') return null
 
-  let caption: string | undefined
-  if (body.length > 4) {
-    if (body[4] !== CAPTION_MARKER) return null
-    caption = body.slice(5).join('\n').trim()
-    if (!caption) return null
-  }
+  const caption = captionLines.join('\n').trim()
+  if (details.length > 2 && (details[2] !== CAPTION_MARKER || !caption)) return null
 
   return {
     kind: kindRaw,
-    fileName,
-    mimeType,
+    ...header,
     sizeBytes: Math.round(sizeBytes),
     ...(caption ? { caption } : {}),
     source,
     ...(ref?.file_metadata ? { fileMetadata: ref.file_metadata } : {}),
     ...(ref?.image_dimensions ? { imageDimensions: ref.image_dimensions } : {}),
   }
+}
+
+function attachmentSource(url: string | undefined, ref?: MessageFileRef | null): AttachmentSource | null {
+  if (url !== undefined) {
+    if (!url) return null
+    // A row this device has not delivered yet (sending, or failed with its file still here) reads its own preview.
+    const local = ref?.local_send_state === 'sending' || ref?.local_send_state === 'failed'
+    return ref?.id && !(local && url.startsWith('blob:')) ? { kind: 'message', messageId: ref.id } : { kind: 'url', url }
+  }
+  if (ref?.file_item_id) return { kind: 'item', itemId: ref.file_item_id }
+  if (ref?.file_blob_id && ref.id) return { kind: 'message', messageId: ref.id }
+  if (ref?.session_file) {
+    const { session_id, path, sha256 } = ref.session_file
+    return { kind: 'session-file', sessionId: session_id ?? null, path, sha256 }
+  }
+  return { kind: 'gone' }
 }
 
 function parseHeader(headerLine: string): { fileName: string; mimeType: string } | null {

@@ -11,7 +11,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { archiveAgents, createAgent, updateAgent } from '@gugu/core/local/state/agents';
-import { loadTaskNames } from '../sessions/task-name';
+import { loadSessionNames } from '../sessions/session-name';
 
 // Stop client.ts from opening the real Electron DB at import time.
 // All domain code (repo, run-transitions) will read this getter and get the fixture DB.
@@ -584,7 +584,7 @@ describe('schedules of agent tasks', () => {
         cache: { emdash_session_id: 'archived-session', sessionpage_owner_user_id: 'owner-1' },
       }, env);
       await archiveAgents((agent) => agent.gugu_user_id === 'agent-archived', env);
-      await loadTaskNames(env);
+      await loadSessionNames(env);
       vi.setSystemTime(Date.UTC(2026, 4, 15, 12, 0, 0));
       seedProject(fixture);
       fixture.sqlite.prepare(`INSERT INTO sessions (id, project_id, archived_at) VALUES ('archived-session', 'project-1', '2026-05-01T00:00:00.000Z')`).run();
@@ -594,7 +594,7 @@ describe('schedules of agent tasks', () => {
       expect(countRunsByStatus(fixture, 'scheduled', 'archived-task-schedule')).toBe(1);
     } finally {
       await rm(env.GUGU_HOME, { recursive: true, force: true });
-      await loadTaskNames(env);
+      await loadSessionNames(env);
     }
   });
 

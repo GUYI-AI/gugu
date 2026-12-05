@@ -1,6 +1,6 @@
 import type { GroupAgentItem, GroupMemberRole } from '@gugu/core/shared/types/chat'
 import type { GroupRosterCandidate } from '@/lib/mention'
-import { memberAcceptsNotification, type GroupNotificationRules } from './groupNotificationRuleModel'
+import { memberAcceptsNotification, memberNotificationLevel, type GroupNotificationRules } from './groupNotificationRuleModel'
 
 export type NotificationMember = GroupRosterCandidate & { role: GroupMemberRole }
 export type ComposerNotification = {
@@ -13,8 +13,7 @@ export type ComposerNotification = {
   agents: NotificationMember[]
 }
 
-/** Display projection only. Sending keeps its existing explicit → opening call → cited-author precedence. */
-export function composerNotification(input: {
+type ComposerNotificationInput = {
   text: string
   members: readonly GroupRosterCandidate[]
   agents: readonly GroupAgentItem[] | null | undefined
@@ -23,34 +22,35 @@ export function composerNotification(input: {
   mentionsOnly: boolean
   rules?: GroupNotificationRules | null
   currentUserId?: string | null
-}): ComposerNotification | null {
-  if (!input.text.trim() || !input.agents || !input.rules) return null
-  const roster = new Map(input.agents.filter(agent => agent.account_status !== 'removed').map(agent => [agent.id, agent]))
-  const removed = new Set(input.agents.filter(agent => agent.account_status === 'removed').map(agent => agent.id))
+}
+
+/** Display projection only. Sending keeps its existing explicit → opening call → cited-author precedence. */
+export function composerNotification(input: ComposerNotificationInput): ComposerNotification | null {
+  const { agents: knownAgents, rules, directed, recipientIds } = input
+  if (!input.text.trim() || !knownAgents || !rules) return null
+  const named = new Set(recipientIds)
+  const roster = new Map(knownAgents.filter(agent => agent.account_status !== 'removed').map(agent => [agent.id, agent]))
+  const removed = new Set(knownAgents.filter(agent => agent.account_status === 'removed').map(agent => agent.id))
   const members = input.members.filter(member => member.id !== input.currentUserId)
-    .filter(member => !removed.has(member.id) && (member.type !== 'agent' || roster.has(member.id) || input.recipientIds.includes(member.id)))
-    .map(member => ({ ...member, role: roster.get(member.id)?.role ?? 'member' as GroupMemberRole }))
+    .filter(member => !removed.has(member.id) && (member.type !== 'agent' || roster.has(member.id) || named.has(member.id)))
+    .map<NotificationMember>(member => ({ ...member, role: roster.get(member.id)?.role ?? 'member' }))
   const agents = members.filter(member => member.type === 'agent' && roster.has(member.id))
-  if (!agents.length && !members.some(member => member.type === 'agent' && input.recipientIds.includes(member.id))) return null
-  const all = input.recipientIds.includes('*')
-  const relevant = input.directed ? members.filter(member => all || input.recipientIds.includes(member.id)) : agents
-  if (relevant.some(member => input.rules!.levels[member.id] === undefined)) return null
-  const creator = input.rules.creatorId === input.currentUserId
+  if (!agents.length && !members.some(member => member.type === 'agent' && named.has(member.id))) return null
+  const all = named.has('*')
+  const relevant = directed ? members.filter(member => all || named.has(member.id)) : agents
+  const level = (member: NotificationMember) => memberNotificationLevel(rules, member.id, named.has(member.id))
+  if (relevant.some(member => level(member) === undefined)) return null
   const accepts = (member: NotificationMember, named: boolean) => {
-    const level = input.rules!.levels[member.id]
-    return level !== undefined && memberAcceptsNotification(level, creator, named)
+    const known = level(member)
+    return known !== undefined && memberAcceptsNotification(known, rules.creatorId === input.currentUserId, named)
   }
-  const active = agents.filter(member => roster.get(member.id)?.listen_mode === 'active' && accepts(member, false))
-  const rawActiveCount = agents.filter(member => roster.get(member.id)?.listen_mode === 'active').length
+  const listening = agents.filter(member => roster.get(member.id)?.listen_mode === 'active')
+  const active = listening.filter(member => accepts(member, false))
   const eligibleAgents = agents.filter(member => accepts(member, true))
-  const common = { active, agents: eligibleAgents, everyoneAccepted: false, rawActiveCount, blockedCount: agents.length - eligibleAgents.length }
-  if (all) {
-    const recipients = members.filter(member => accepts(member, input.recipientIds.includes(member.id)))
-    return { ...common, kind: 'everyone', recipients, everyoneAccepted: recipients.length === members.length }
-  }
-  if (input.directed) {
-    const ids = new Set(input.recipientIds)
-    const recipients = members.filter(member => ids.has(member.id) && accepts(member, true))
+  const common = { active, agents: eligibleAgents, everyoneAccepted: false, rawActiveCount: listening.length, blockedCount: agents.length - eligibleAgents.length }
+  if (all || directed) {
+    const recipients = (all ? members : relevant).filter(member => accepts(member, named.has(member.id)))
+    if (all) return { ...common, kind: 'everyone', recipients, everyoneAccepted: recipients.length === members.length }
     return { ...common, kind: recipients.length ? input.mentionsOnly ? 'mentions' : 'directed' : 'passive', recipients }
   }
   return { ...common, kind: active.length ? 'listening' : 'passive', recipients: active }

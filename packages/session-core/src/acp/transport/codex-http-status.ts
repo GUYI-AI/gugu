@@ -4,9 +4,9 @@
  * keeps one level of `data` (`toSerializedError`), so the bridge lifts it with `withCodexHttpStatus` before the error leaves.
  */
 export function codexHttpStatus(error: unknown): number | null {
-  const info = error && typeof error === 'object' ? (error as { codexErrorInfo?: unknown }).codexErrorInfo : undefined;
+  const info = error && typeof error === 'object' ? (error as { codexErrorInfo?: Record<string, unknown> }).codexErrorInfo : undefined;
   if (!info || typeof info !== 'object') return null;
-  for (const detail of Object.values(info)) {
+  for (const detail of Object.values<unknown>(info)) {
     const status = detail && typeof detail === 'object' ? (detail as { httpStatusCode?: unknown }).httpStatusCode : undefined;
     if (typeof status === 'number' && Number.isInteger(status)) return status;
   }

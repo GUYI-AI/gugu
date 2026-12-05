@@ -45,7 +45,7 @@ function isModelAccessProtocol(value: unknown): value is ModelAccessProtocol {
     && (MODEL_ACCESS_PROTOCOL_IDS as string[]).includes(value)
 }
 
-export interface PlatformModelCatalogItem {
+interface PlatformModelCatalogItem {
   id: string
   displayName: string
   protocols: ModelAccessProtocol[]
@@ -176,7 +176,7 @@ export function modelAccessFailureReason(error: unknown): ModelAccessFailureReas
 }
 
 /** 请求根本没到 model-access(断网、DNS、TLS):与「到了但被拒」分开,界面要说的下一步不同。 */
-export class ModelAccessUnreachableError extends Error {
+class ModelAccessUnreachableError extends Error {
   constructor(cause: unknown) {
     super(`model access unreachable: ${cause instanceof Error ? cause.message : String(cause)}`, { cause })
     this.name = 'ModelAccessUnreachableError'
@@ -196,9 +196,18 @@ async function invokeModelAccess(
   return invokeModelAccessAs(auth, body)
 }
 
+export function invokeVideoModelAccess(
+  auth: RuntimeAuth,
+  body: { action: 'generate_video' | 'video_status'; session_id: string } & Record<string, unknown>,
+  signal: AbortSignal,
+): Promise<Record<string, unknown>> {
+  return invokeModelAccessAs(auth, body, signal)
+}
+
 async function invokeModelAccessAs(
   { accessToken }: RuntimeAuth,
   body: Record<string, unknown>,
+  signal?: AbortSignal,
 ): Promise<Record<string, unknown>> {
   if (!platformModelsEnabled()) throw new Error('Official model service is not configured')
   // Model credentials and other cloud requests share the selected egress backend and its connection pool.
@@ -210,6 +219,7 @@ async function invokeModelAccessAs(
       Authorization: `Bearer ${accessToken}`,
     },
     body: JSON.stringify(body),
+    signal,
   }).catch((error: unknown) => { throw new ModelAccessUnreachableError(error) })
   const payload = await response.json().catch(() => ({})) as Record<string, unknown>
   if (!response.ok) {
@@ -661,7 +671,7 @@ export async function claimPlatformAccessForThisProcess(accessSessionId: string)
   })}\n`)
 }
 
-export type ResidualAccessSettlement = {
+type ResidualAccessSettlement = {
   /** 本次撤销成功的票。 */
   settled: string[]
   /** detached 且其会话仍在运行、由本宿主接回续期的票。 */

@@ -26,7 +26,7 @@ export type SessionSchedule = {
 export const MISSED_RUN_CODES: readonly string[] = ['deadline_exceeded', 'previous_running'];
 const MISSED_CODES = new Set(MISSED_RUN_CODES);
 
-export type ScheduleAttention = 'failed' | 'missed';
+type ScheduleAttention = 'failed' | 'missed';
 
 /** 最近一次没送到要不要告诉人:失败,或上面那两种跳过。下一次送到了它自己就不再是最近一次。 */
 export function scheduleAttention(schedule: Pick<SessionSchedule, 'lastRun'>): ScheduleAttention | null {
@@ -67,7 +67,7 @@ export function compareSessionSchedules(a: SessionSchedule, b: SessionSchedule):
  * 桌面本机的行与摘要里那一格(手机、别的电脑)都从这里算,❌ 两边各写一份。
  */
 export function sessionScheduleDigest(schedules: readonly SessionSchedule[]): SessionpageScheduleDigest | null {
-  const first = schedules[0];
+  const first = schedules.at(0);
   if (!first) return null;
   const pending = schedules.find(schedulePending);
   let attention: SessionpageScheduleDigest['attention'] = null;

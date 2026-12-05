@@ -43,6 +43,16 @@ describe('a record turn takes the name the runtime gave it', () => {
       items: [{ ...prompt('S:source:e', 'live-1', digest('e')), _meta: { [HOST_PROMPT_HASH]: digest('e'), guguNativeMessageId: 'uuid-e' } }] } as TranscriptTurn);
     expect(prompts.restore([recordTurn('S:rec-6', [prompt('S:rec-6', 'uuid-e', digest('e'))])]).map(turn => turn.id)).toEqual(['S:source:e']);
   });
+  it('takes the runtime\'s name once it learns the agent\'s id for the prompt, after the same words made the receipt ambiguous', () => {
+    // An ACP v1 agent names the person's message only in its prompt response, at the end of the turn: the record's copy
+    // is read before then, when the receipt alone cannot tell the two same-words turns apart.
+    const prompts = new HostPrompts(undefined, receipts({ [digest('h')]: [link('S:source:h1'), link('S:source:h2')] }));
+    const record = [recordTurn('S:entry-2', [prompt('S:entry-2', 'entry-2', digest('h')), reply('S:entry-2', 'm2')])];
+    expect(prompts.restore(record).map(turn => turn.id)).toEqual(['S:entry-2']);
+    prompts.learn({ id: 'S:source:h2', referenceId: 'source:h2', seq: 1, initiator: 'user',
+      items: [{ ...prompt('S:source:h2', 'live-2', digest('h')), _meta: { [HOST_PROMPT_HASH]: digest('h'), guguNativeMessageId: 'entry-2' } }] } as TranscriptTurn);
+    expect(prompts.restore(record).map(turn => turn.id)).toEqual(['S:source:h2']);
+  });
   it('joins a record turn opened by a prompt sent into the running turn to that turn, the same object while nothing changes', () => {
     const prompts = new HostPrompts(undefined, receipts({ [digest('f')]: [link('S:source:f')], [digest('g')]: [link('S:source:f', false)] }));
     const record = [recordTurn('S:rec-7', [prompt('S:rec-7', 'r7', digest('f')), reply('S:rec-7', 'm7')]),
@@ -51,5 +61,57 @@ describe('a record turn takes the name the runtime gave it', () => {
     expect(joined.map(turn => turn.id)).toEqual(['S:source:f']);
     expect(joined[0]!.items.map(item => item.id)).toEqual(['S:source:f:message:r7', 'S:source:f:message:m7', 'S:source:f:message:r8', 'S:source:f:message:m8']);
     expect(prompts.restore(record)[0]).toBe(joined[0]);
+  });
+});
+
+// A turn is named by any message id the agent itself numbered in it, the person's or its own.
+describe('a record turn takes the name of the runtime turn that held an agent message of it', () => {
+  const runtimeTurn = (id: string, items: readonly unknown[]) => ({ id, referenceId: id.slice('S:'.length), seq: 0, initiator: 'user', items } as TranscriptTurn);
+  it('when its prompt misses its receipt: an opencode prompt recorded part by part', () => {
+    const prompts = new HostPrompts(undefined, receipts({}));
+    // The runtime sent one prompt of two blocks; its receipt is of both, joined.
+    prompts.learn(runtimeTurn('S:source:m', [prompt('S:source:m', 'client-1', digest('1')), reply('S:source:m', 'msg_agent_1')]));
+    // The record holds each text part as a message of its own; the opening one's digest is of its own text.
+    const record = recordTurn('S:rec-9', [prompt('S:rec-9', 'opencode:prt_a', digest('2')), prompt('S:rec-9', 'opencode:prt_b', digest('3')),
+      reply('S:rec-9', 'msg_agent_1')]);
+    const [named] = prompts.restore([record]);
+    expect(named!.id).toBe('S:source:m');
+    expect(prompts.missOf('S:rec-9')).toBeUndefined();
+  });
+  it("from the host's copy, kept by the agent's id", () => {
+    const named = new HostPrompts(undefined, receipts({}, { msg_agent_2: link('S:source:n') }))
+      .restore([recordTurn('S:rec-10', [prompt('S:rec-10', 'opencode:prt_c', digest('4')), reply('S:rec-10', 'msg_agent_2')])]);
+    expect(named.map(turn => turn.id)).toEqual(['S:source:n']);
+  });
+  it('the same words sent twice: two names, one for each turn', () => {
+    const prompts = new HostPrompts(undefined, receipts({}));
+    prompts.learn(runtimeTurn('S:source:p1', [prompt('S:source:p1', 'client-p1', digest('5')), reply('S:source:p1', 'msg_p1')]));
+    prompts.learn(runtimeTurn('S:source:p2', [prompt('S:source:p2', 'client-p2', digest('5')), reply('S:source:p2', 'msg_p2')]));
+    const named = prompts.restore([
+      recordTurn('S:rec-11', [prompt('S:rec-11', 'copilot:u1#0', digest('5')), reply('S:rec-11', 'msg_p1')]),
+      recordTurn('S:rec-12', [prompt('S:rec-12', 'copilot:u2#0', digest('5')), reply('S:rec-12', 'msg_p2')]),
+    ]);
+    expect(named.map(turn => turn.id)).toEqual(['S:source:p1', 'S:source:p2']);
+  });
+  it("by the id a record's prompt carries as the agent's (`guguNativeMessageId`), not its own line number", () => {
+    // Codex: the record numbers the prompt by its line; the next line says the id the live receipt carried.
+    const prompts = new HostPrompts(undefined, receipts({}));
+    prompts.learn(runtimeTurn('S:source:t', [{ ...prompt('S:source:t', 'client-t', digest('b')),
+      _meta: { [HOST_PROMPT_HASH]: digest('b'), guguNativeMessageId: 'codex-user-t' } }]));
+    // Its receipt misses (another digest): only the id can name it.
+    const recorded = { ...prompt('S:rec-15', 'codex:thread:1:1', digest('d')), _meta: { [HOST_PROMPT_HASH]: digest('d'), guguNativeMessageId: 'codex-user-t' } };
+    expect(prompts.restore([recordTurn('S:rec-15', [recorded])]).map(turn => turn.id)).toEqual(['S:source:t']);
+  });
+  it("prefers the person's message id over the agent's own", () => {
+    const prompts = new HostPrompts(undefined, receipts({}, { 'uuid-q': link('S:source:q'), msg_q: link('S:source:other') }));
+    const [named] = prompts.restore([recordTurn('S:rec-13', [reply('S:rec-13', 'msg_q'), prompt('S:rec-13', 'uuid-q', digest('6'))])]);
+    expect(named!.id).toBe('S:source:q');
+  });
+  it('never by an id the reducer made up', () => {
+    const prompts = new HostPrompts(undefined, receipts({}));
+    prompts.learn(runtimeTurn('S:source:r', [prompt('S:source:r', 'client-r', digest('7')), reply('S:source:r', 'auto:assistant:0')]));
+    const [kept] = prompts.restore([recordTurn('S:rec-14', [prompt('S:rec-14', 'r14', digest('8')), reply('S:rec-14', 'auto:assistant:0')])]);
+    expect(kept!.id).toBe('S:rec-14');
+    expect(prompts.missOf('S:rec-14')).toBe('no-receipt');
   });
 });

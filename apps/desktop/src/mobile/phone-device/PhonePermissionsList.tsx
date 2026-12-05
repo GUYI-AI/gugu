@@ -28,9 +28,9 @@ export function PhonePermissionsList({ ownerId }: { ownerId: string }) {
   const { t: tMain } = useTranslation('main')
   const settings = usePhoneDeviceSettings(ownerId)
   const osReading = useReplica(phoneOsState, [])
-  // Read on open and again back from the system settings; a failed read again ❌ shows the earlier answer as now.
-  const read: 'loading' | 'ready' | 'failed' = osReading.state === 'unknown' ? 'loading' : osReading.state === 'value' && !osReading.error ? 'ready' : 'failed'
+  // Only a fresh, successful read drives the current permissions.
   const os = osReading.state === 'value' && !osReading.error ? osReading.value : null
+  const readFailed = !os && osReading.state !== 'unknown'
   const systemRows = systemPermissionRows()
   const system = useSystemPermissionStates(systemRows.map(row => row.permission))
   const [busy, setBusy] = useState<string | null>(null)
@@ -43,8 +43,7 @@ export function PhonePermissionsList({ ownerId }: { ownerId: string }) {
     try { await action() } catch (cause) { setError(messageForUser(cause)) }
     finally { await Promise.all([refresh(), system.refresh()]); setBusy(null) }
   }
-  const choose = async ({ group, requirement }: PhonePermissionRow) => {
-    if (!os || read !== 'ready') return
+  const choose = async ({ group, requirement }: PhonePermissionRow, os: PhoneOsState) => {
     const selected = settings.enabled && settings.groups[group]
     if (group === 'alarm' && selected) {
       setPhoneActionGroup(ownerId, group, false); return
@@ -54,21 +53,20 @@ export function PhonePermissionsList({ ownerId }: { ownerId: string }) {
       if (!requirementGranted(requirement, await phoneOsState.reread())) return
     } else if (group === 'location' && !os.special.location_enabled) await openPhonePermissionSettings('location')
     else if (selected) {
-      if (group === 'health' && (os.health.granted_types.length < HEALTH_TYPES.length || (os.health.background_supported && !os.health.background_granted))) await requestPhoneRequirement('health_connect', os)
+      const healthIncomplete = () => os.health.granted_types.length < HEALTH_TYPES.length || (os.health.background_supported && !os.health.background_granted)
+      if (group === 'health' && healthIncomplete()) await requestPhoneRequirement('health_connect', os)
       else if (group === 'photos' && (!os.data?.images || !os.data.videos)) await requestPhoneRequirement('photos', os)
-      else if (group !== 'alarm') await openPhonePermissionSettings(requirement === 'notification_listener' ? 'notification_listener' : requirement === 'dnd_access' ? 'dnd' : group === 'health' ? 'health' : 'app')
+      else await openPhonePermissionSettings(requirement === 'notification_listener' ? 'notification_listener' : requirement === 'dnd_access' ? 'dnd' : group === 'health' ? 'health' : 'app')
     }
     if (!selected) await resumePhoneAfterAccountClosure(ownerId, () => connectPhoneActionGroupChoice(ownerId, group))
   }
   const status = ({ group, requirement }: PhonePermissionRow) => {
-    if (read === 'failed') return t('phonePermissions.unreadable')
-    if (read !== 'ready' || !os) return '…'
+    if (!os) return readFailed ? t('phonePermissions.unreadable') : '…'
     if ((group === 'health' && os.health.old_app) || (['sms', 'recordings', 'photos'].includes(group) && !os.data?.supported)) return t('phonePermissions.unreadable')
-    if (unsupported(group, os) || !requirementGranted(requirement, os)) return t('phonePermissions.off')
-    if (group === 'location' && !os.special.location_enabled) return t('phonePermissions.off')
+    if (unsupported(group, os) || !requirementGranted(requirement, os) || (group === 'location' && !os.special.location_enabled)) return t('phonePermissions.off')
     return settings.enabled && settings.groups[group] ? t('phonePermissions.on') : t('phonePermissions.off')
   }
-  const feedback = [error, read === 'failed' || system.failed ? t('phonePermissions.partialReadFailed') : null].filter(Boolean).join('；')
+  const feedback = [error, readFailed || system.failed ? t('phonePermissions.partialReadFailed') : null].filter(Boolean).join('；')
   const trailing = (text: string) => <><span className="gg-settings-row-value">{text}</span><ChevronRight className="size-4" aria-hidden="true" /></>
   return <div className="gg-phone-capabilities" data-testid="phone-permissions-list"><SettingsGroup title="咕咕" presentation="navigation">
     {systemRows.map(({ permission, labelKey }) => {
@@ -80,12 +78,13 @@ export function PhonePermissionsList({ ownerId }: { ownerId: string }) {
         })} />
     })}
     </SettingsGroup><SettingsGroup title={t('phonePermissions.agentGroup')} presentation="navigation">
-    {PHONE_PERMISSION_ROWS.map(row => <SettingsRow key={row.id} title={t(`phonePermissions.rows.${row.id}.title`)} description={t(`phonePermissions.rows.${row.id}.purpose`)} data-testid={`phone-device-group-${row.id}`}
-      aria-label={t('phonePermissions.rowLabel', { title: t(`phonePermissions.rows.${row.id}.title`), status: status(row) })} aria-disabled={busy !== null || (!!os && unsupported(row.group, os))} control={trailing(status(row))}
-      onClick={() => {
-        if (busy || (os && unsupported(row.group, os))) return
-        if (read !== 'ready' || !os) { void refresh(); return }
-        void act(row.id, () => choose(row))
-      }} />)}
+    {PHONE_PERMISSION_ROWS.map(row => {
+      const title = t(`phonePermissions.rows.${row.id}.title`)
+      const label = status(row)
+      const disabled = busy !== null || (!!os && unsupported(row.group, os))
+      return <SettingsRow key={row.id} title={title} description={t(`phonePermissions.rows.${row.id}.purpose`)} data-testid={`phone-device-group-${row.id}`}
+        aria-label={t('phonePermissions.rowLabel', { title, status: label })} aria-disabled={disabled} control={trailing(label)}
+        onClick={() => { if (!disabled) void (os ? act(row.id, () => choose(row, os)) : refresh()) }} />
+    })}
   </SettingsGroup>{feedback && <SettingsNote role="alert" tone="danger">{feedback}</SettingsNote>}</div>
 }

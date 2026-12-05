@@ -99,11 +99,6 @@ final class GuguIOSTaskScheduler {
                         if !chats.contains(delivery.chatId) { chats.append(delivery.chatId) }
                         current["usedChatIds"] = chats; agents[agent["agentUserId"] as! String] = current; state["agents"] = agents
                         rows[id]?["route"] = delivery.route; rows[id]?["usedChatIds"] = [delivery.chatId]
-                        if let version = delivery.rulesVersion {
-                            var requests = state["requests"] as? [String: [String: Any]] ?? [:]
-                            requests["rules:\(agent["agentUserId"] as! String):\(delivery.chatId):\(agent["contextEpoch"] as! String)"] = ["version": version, "contextEpoch": agent["contextEpoch"]!]
-                            state["requests"] = requests
-                        }
                     }
                     state["inputs"] = rows
                 }

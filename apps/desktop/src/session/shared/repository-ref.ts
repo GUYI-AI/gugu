@@ -1,4 +1,4 @@
-import { err, ok, type Result } from '@gugu/session-shared';
+import { err, normalizeGitRemoteSlug, ok, type Result } from '@gugu/session-shared';
 
 export type RepositoryRef = {
   host: string;
@@ -22,21 +22,9 @@ export function normalizeRepositoryHost(host: string): string {
   return value === 'www.github.com' ? 'github.com' : value;
 }
 
-function stripGitSuffix(value: string): string {
-  return value.endsWith('.git') ? value.slice(0, -4) : value;
-}
-
-function normalizeSlug(slug: string): string | null {
-  const value = stripGitSuffix(slug.trim()).replace(/^\/+/, '').replace(/\/+$/, '');
-  if (!value || value.includes('\\')) return null;
-  const parts = value.split('/').filter(Boolean);
-  if (parts.length < 2) return null;
-  return parts.join('/');
-}
-
 function toRepositoryRef(host: string, slug: string): RepositoryRef | null {
   const normalizedHost = normalizeRepositoryHost(host);
-  const nameWithOwner = normalizeSlug(slug);
+  const nameWithOwner = normalizeGitRemoteSlug(slug);
   if (!normalizedHost || !nameWithOwner) return null;
 
   const parts = nameWithOwner.split('/');

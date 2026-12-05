@@ -8,6 +8,7 @@ import { forgetLostAcpSession } from '@main/core/acp/runtime-process/host';
 import type { SessionConfig } from '@shared/core/sessions/session-config';
 import { sessionChangedChannel } from '@shared/core/sessions/sessionEvents';
 import { hydrateSession } from './hydrateSession';
+import { sessionRowInProject } from './session-row-in-project';
 import { sessionLife } from './session-life';
 import { sessionHasRecordedTurn } from '../session-timeline/service';
 
@@ -27,17 +28,7 @@ export async function restartSession(
   projectId: string,
   sessionId: string
 ): Promise<void> {
-  const [row] = await db
-    .select()
-    .from(sessions)
-    .where(
-      and(
-        eq(sessions.id, sessionId),
-        eq(sessions.projectId, projectId),
-      )
-    )
-    .limit(1);
-  if (!row) throw new Error('Session not found');
+  const row = await sessionRowInProject(projectId, sessionId);
   if (!row.config) throw new Error(`Session has no config: ${sessionId}`);
 
   // 时间线里已有回合的会话，不重跑首轮。

@@ -16,7 +16,7 @@ import {
   type ServerSshInstallStartRequest,
   type ServerSshInstallStartResponse,
   type ServerSshInstallState,
-} from '../../../src/lib/serverSshInstall'
+} from '../../../shared/server-ssh-install'
 import { createLogger } from '../../lib/logger'
 import { serverDownloadBase } from '../server-download'
 import { createSshPromptBroker, openAskpassWorkspace, workspaceControlPath, type AskpassWorkspace, type SshPromptBroker } from '../ssh-prompts'
@@ -71,7 +71,8 @@ export function registerServerSshInstallIpc(options: {
     if (win && !win.isDestroyed()) win.webContents.send(SERVER_SSH_INSTALL_CHANNELS.state, state)
   }
 
-  ipcMain.handle(SERVER_SSH_INSTALL_CHANNELS.info, (): ServerSshInstallInfo => ({
+  // 连不上 SSH 的机器用一行安装命令，按桌面自己的通道拼好。
+  ipcMain.handle('server-ssh-install:info', (): ServerSshInstallInfo => ({
     installCommand: oneLineInstallCommand(serverDownloadBase(), options.channel),
     installCommandWget: oneLineInstallCommand(serverDownloadBase(), options.channel, 'wget'),
   }))

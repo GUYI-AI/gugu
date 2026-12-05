@@ -22,25 +22,37 @@ export const MAX_SCREEN_BLOCKS = 4;
 export type ScreenSession = { projectId: string; sessionId: string };
 
 /**
- * 一块装的东西:一个会话(连同它分好的格子和页签)、一个 App、一个项目(第一枚页签是项目群,gugu-dev#181)
- * 或一个对话(人和用户群)。
+ * 一块装的东西:一个会话(连同它分好的格子和页签)、一个 App 或一个对话(人和群)。
  */
 export type ScreenBlockContent =
   | ({ kind: 'session' } & ScreenSession)
   | { kind: 'app'; tabKind: string }
-  | { kind: 'project'; projectId: string }
   | { kind: 'chat'; chatId: string }
   /** 一个对话里的一张 App 页(那个对话的那张,或为它的一个文件开的),从那个对话的页签条上拿出来单独占一块。 */
   | { kind: 'chat-app'; chatId: string; tabKind: string; itemId?: string; title: string }
   /** 示例项目(#709):打包在 app 里的一个项目的样子,只有一份。 */
   | { kind: 'sample-project' };
 
-/** 能单独开成一扇窗的:会话、App(项目、对话这一轮只在主窗里)。 */
-export type WindowableContent = Extract<ScreenBlockContent, { kind: 'session' | 'app' }>;
+/** 能单独开成一扇窗的:会话、App、一个对话(群、话题、私聊)。 */
+export type WindowableContent = Extract<ScreenBlockContent, { kind: 'session' | 'app' | 'chat' }>;
+
+/** 它能不能单独成窗:能 = 只留它这一样(拖起来的那份带着标题等多余的字段),不能 = null。 */
+export function windowableContent(content: ScreenBlockContent): WindowableContent | null {
+  switch (content.kind) {
+    case 'session':
+      return { kind: 'session', projectId: content.projectId, sessionId: content.sessionId };
+    case 'app':
+      return { kind: 'app', tabKind: content.tabKind };
+    case 'chat':
+      return { kind: 'chat', chatId: content.chatId };
+    default:
+      return null;
+  }
+}
 
 /**
- * 一块装的是哪一样(同一样东西只在一组的一块里):会话认会话 id,App 认页签类型,项目认项目 id,对话认对话 id。
- * 左边列表(项目、对话)按同一个键认出一行是组里的哪一块。
+ * 一块装的是哪一样(同一样东西只在一组的一块里):会话认会话 id,App 认页签类型,对话认对话 id。
+ * 左边列表按同一个键认出一行是组里的哪一块。
  */
 export function contentKey(content: ScreenBlockContent): string {
   switch (content.kind) {
@@ -48,8 +60,6 @@ export function contentKey(content: ScreenBlockContent): string {
       return blockKey.session(content.sessionId);
     case 'app':
       return blockKey.app(content.tabKind);
-    case 'project':
-      return blockKey.project(content.projectId);
     case 'chat':
       return blockKey.chat(content.chatId);
     case 'chat-app':
@@ -60,7 +70,7 @@ export function contentKey(content: ScreenBlockContent): string {
 }
 
 /** 新的一块从旁边那块分走一半;那一半放不下(调用方量过)= 这一排一起均分(照 VS Code 的 splitSizing: auto)。 */
-export type InsertOptions = { even?: boolean };
+type InsertOptions = { even?: boolean };
 
 /**
  * 一组的摆法:形状和份额(不带切分的 id,读回时重新编)、每块装什么、正看着哪块;`entry` = 这一屏是从左边哪一行进来的
@@ -104,6 +114,11 @@ export class ScreenLayoutStore {
   entry: string | null = null;
   /** 正在打开的这一样算在哪一行入口下(withinEntry:这屏的入口;openUnder:话题算它的群),不另起入口。 */
   private under: string | null = null;
+  /**
+   * 这屏被换掉之前正看着的那一样(show / showRoot 换屏时记下):开去窗里的那块是屏上唯一一块时,主窗摆回它
+   * (screen-layout-actions openInWindow)。一屏单块不进 parked(它就是入口),只有这里记着它。
+   */
+  previous: ScreenBlockContent | null = null;
 
   constructor() {
     makeObservable(this, {
@@ -230,31 +245,6 @@ export class ScreenLayoutStore {
   }
 
   /**
-   * 这一块此刻挨着谁、在它哪一边(拿走之前记下,放回来时回到原处):同一刀里它前面那块 → 在那块的右 / 下边;
-   * 它是第一块 → 在后面那块的左 / 上边。屏上只有它一块 = null。
-   */
-  originOf(blockId: string): { neighborId: string; edge: PaneEdge } | null {
-    const visit = (node: PaneLayoutNode): { neighborId: string; edge: PaneEdge } | null => {
-      if (node.type === 'pane') return null;
-      const at = node.children.findIndex((child) => child.type === 'pane' && child.paneId === blockId);
-      if (at >= 0) {
-        const horizontal = node.orientation === 'horizontal';
-        const before = node.children[at - 1];
-        if (before) return { neighborId: paneOrder(before).at(-1)!, edge: horizontal ? 'right' : 'bottom' };
-        const after = node.children[at + 1];
-        if (after) return { neighborId: paneOrder(after)[0], edge: horizontal ? 'left' : 'top' };
-        return null;
-      }
-      for (const child of node.children) {
-        const found = visit(child);
-        if (found) return found;
-      }
-      return null;
-    };
-    return this.layout ? visit(this.layout) : null;
-  }
-
-  /**
    * 「这样东西此刻是并排着的几块里的一块」的唯一真值(contentKey;一块时为空):侧栏里一行的「取消并排」只认它 ——
    * 会话页自己的行直接读,壳画的行经 sidebarChatView 读同一份。群旁边贴着的那块(group-participant-panes)也算。
    */
@@ -287,6 +277,7 @@ export class ScreenLayoutStore {
       this.focus(at);
       return;
     }
+    this.notePrevious();
     const key = contentKey(content);
     // 从这屏里面点开的:换掉这屏,入口不变(只有一块的那屏就是入口的一步,不另记)。
     const entry = this.currentEntry;
@@ -331,12 +322,18 @@ export class ScreenLayoutStore {
       this.entry = key;
       return this.focus(at);
     }
+    this.notePrevious();
     if (this.entry === key && this.order.length < 2) this.clearScreen();
     else {
       if (this.entry === key) this.entry = null;
       this.park();
     }
     this.showAlone(target, key);
+  }
+
+  private notePrevious(): void {
+    const focused = this.focusedBlockId ? this.blocks.get(this.focusedBlockId) : undefined;
+    if (focused) this.previous = focused;
   }
 
   /** 这屏的入口:记着的那一行;没记(存下来的旧摆法读回、一屏多块拆剩一块)的一块屏 = 那一块自己。 */
@@ -419,8 +416,8 @@ export class ScreenLayoutStore {
     if (!this.layout || this.order.length <= 1 || !this.blocks.has(blockId)) return false;
     const next = neighbourInOrder(this.layout, blockId, 'after') ?? neighbourInOrder(this.layout, blockId, 'before');
     this.layout = removePane(this.layout, blockId);
-    // The row this screen was entered through is no longer on it: what stays is not that row's screen.
-    if (contentKey(this.blocks.get(blockId)!) === this.entry) this.entry = null;
+    // Closing a group's message block leaves its shared conversation list with the remaining messages.
+    if (contentKey(this.blocks.get(blockId)!) === this.entry && !/^(chat|project):/.test(this.entry ?? '')) this.entry = null;
     this.blocks.delete(blockId);
     if (this.lastSessionBlockId === blockId) this.lastSessionBlockId = this.sessions[0]?.blockId ?? null;
     if (this.focusedBlockId === blockId) {
@@ -442,6 +439,7 @@ export class ScreenLayoutStore {
 
   /** 这样东西没了(会话归档删除、App 停用、项目删除):它那块收掉(收起来的组里也一样);是屏上唯一一块就整屏清空。 */
   forgetContent(content: ScreenBlockContent): void {
+    if (this.previous && sameContent(this.previous, content)) this.previous = null;
     const at = this.blockOf(content);
     if (at) this.forget(at);
     else this.release(content);
@@ -616,8 +614,6 @@ function isBlockContent(value: unknown): value is ScreenBlockContent {
       return typeof block.projectId === 'string' && typeof block.sessionId === 'string';
     case 'app':
       return typeof block.tabKind === 'string';
-    case 'project':
-      return typeof block.projectId === 'string';
     case 'chat':
       return typeof block.chatId === 'string';
     case 'chat-app':

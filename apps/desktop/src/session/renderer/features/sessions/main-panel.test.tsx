@@ -120,14 +120,14 @@ describe('a session whose machine does not answer', () => {
   it('keeps an ordinary failure actionable when the machine is connected', () => {
     state.reach = null; state.link = 'open';
     render();
-    expect(container.textContent).toContain('task.setUpWorkspaceFailed');
+    expect(container.textContent).toContain('session.setUpWorkspaceFailed');
     expect(container.querySelector('button')?.textContent).toBe('common.retry');
   });
 
   it('prepares with the usual progress while the machine answers', () => {
     state.kind = 'provisioning'; state.reach = null; state.link = 'open';
     render();
-    expect(container.textContent).toBe('task.settingUpWorkspace');
+    expect(container.textContent).toBe('session.settingUpWorkspace');
   });
 });
 

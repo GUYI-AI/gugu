@@ -23,7 +23,7 @@ export type BrowserAnnotationSelection = {
   /** The actual page capture, with this selection's number drawn on it. */
   screenshot: File;
 };
-export type DiffAnnotationSelection = {
+type DiffAnnotationSelection = {
   kind: 'diff';
   path: string;
   turnId: string;
@@ -155,7 +155,7 @@ function promptCopy(locale: SupportedLocale) {
  * Localized section names; page evidence never becomes an instruction. A comment that opens a section carries its
  * heading, so the agent's texts joined by a blank line read as one sectioned list.
  */
-export function promptAnnotations(items: readonly SessionAnnotation[], locale: SupportedLocale = 'en-US'): TurnAnnotation[] {
+function promptAnnotations(items: readonly SessionAnnotation[], locale: SupportedLocale = 'en-US'): TurnAnnotation[] {
   const copy = promptCopy(locale);
   let previousHeading: PromptKey | undefined;
   return items.map(item => {

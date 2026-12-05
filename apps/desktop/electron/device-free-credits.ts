@@ -7,8 +7,8 @@ import { readFile } from 'node:fs/promises'
 import { atomicWriteText } from '@gugu/core'
 import { teamAccountTokenHint } from '../shared/team-account-claims'
 
-export type DeviceClaimStatus = 'granted' | 'already_claimed' | 'device_full' | 'not_confirmed'
-type ClaimStore = Record<string, DeviceClaimStatus>
+type DeviceClaimStatus = 'granted' | 'already_claimed' | 'device_full' | 'not_confirmed'
+type ClaimStore = Partial<Record<string, DeviceClaimStatus>>
 
 const STATUSES: readonly DeviceClaimStatus[] = ['granted', 'already_claimed', 'device_full', 'not_confirmed']
 /** 这两种之后这个账号在本机不必再问;device_full / not_confirmed 下次启动再问一次(便宜,且状态可能变)。 */

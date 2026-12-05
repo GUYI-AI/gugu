@@ -1,4 +1,6 @@
 export const enUSLegacyDmMessages = {
+  'groupSettings.hideHistoryRetired': 'Hiding group history is no longer available. Your settings were not changed.',
+  'nativePublication.denied': 'This message was not synced. Gugu will automatically try once more when you restart it.',
   'humanDm.friendshipRequired': 'Add this person as a friend before sending messages.',
   'legacyDm.history': 'Old private chat history',
   'details.title': 'Details',
@@ -33,11 +35,13 @@ export const enUSLegacyDmMessages = {
   'assistant.retired': 'The personal assistant has been retired.',
 };
 export const zhCNLegacyDmMessages: Record<keyof typeof enUSLegacyDmMessages, string> = {
+  'groupSettings.hideHistoryRetired': '隐藏历史功能已下线，设置未更改',
+  'nativePublication.denied': '这条消息未同步出去，重启咕咕后会自动再试一次。',
   'humanDm.friendshipRequired': '请先添加对方为好友，再发送消息。',
   'legacyDm.history': '旧私聊历史',
   'details.title': '详情',
-  'details.children': '子 Agent',
-  'details.session': 'Agent',
+  'details.children': '子智能体',
+  'details.session': '智能体',
   'details.search': '搜索对话',
   'details.window': '单独成窗',
   'details.notifications': '消息通知',
@@ -57,8 +61,8 @@ export const zhCNLegacyDmMessages: Record<keyof typeof enUSLegacyDmMessages, str
   'legacyDm.unknownSender': '已移除的账号',
   'legacyDm.chatNumber': '私聊 {number}',
   'conversationDelete.ownerRequired': '只有对话所有者登录后才能删除此对话。',
-  'conversationDelete.identityUnverified': '暂时无法核实这段私聊对应的已归档 Agent，历史记录仍可查阅。',
-  'conversationDelete.agentInUse': '此 Agent 仍在使用中，请先归档该 Agent，再删除此对话。',
+  'conversationDelete.identityUnverified': '暂时无法核实这段私聊对应的已归档智能体，历史记录仍可查阅。',
+  'conversationDelete.agentInUse': '此智能体仍在使用中，请先归档该智能体，再删除此对话。',
   'conversationDelete.assistantInUse': '个人助理仍在使用中，无法删除其对话。',
   'conversationDelete.groupOwnerRequired': '只有群主可以删除这段群聊。',
   'conversationDelete.groupRequired': '这段对话不能按群聊删除。',

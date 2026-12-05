@@ -5,7 +5,7 @@ import type { Device } from '@gugu/core/shared/types/chat'
 import type { SessionpageSessionSummary } from '@gugu/session-core/session-record/contract'
 import { AgentWatchPage, AgentWatchRoot } from '../../../apps/desktop/src/mobile/agent-watch/AgentWatchPage'
 import { useAgentWatchAlerts, useAgentWatchFocus } from '../../../apps/desktop/src/mobile/agent-watch/useAgentWatchAlerts'
-import { useLiveDeviceSessions, type DeviceSessions } from '../../../apps/desktop/src/session/shared/remote-sessions/session-directory'
+import { useLiveDeviceSessions, type DeviceSessions } from '../../../apps/desktop/src/session/renderer/lib/remote-sessions/session-directory'
 import { useDevicesStore } from '../../../apps/desktop/src/store/devicesContext'
 import { sheetStack } from '../../../apps/desktop/src/components/ui/sheetStack'
 import { createNode, createReactHarness } from '../../support/testHarness'
@@ -36,9 +36,9 @@ vi.mock('../../../apps/desktop/src/mobile/agent-watch/useAgentWatchAlerts', () =
   useAgentWatchAlerts: vi.fn(),
   useAgentWatchFocus: vi.fn(),
 }))
-vi.mock('../../../apps/desktop/src/session/shared/remote-sessions/session-directory', async (original) => ({
+vi.mock('../../../apps/desktop/src/session/renderer/lib/remote-sessions/session-directory', async (original) => ({
   // The real rules (rowOpens) — only the live reads are stood in for.
-  ...(await original<typeof import('../../../apps/desktop/src/session/shared/remote-sessions/session-directory')>()),
+  ...(await original<typeof import('../../../apps/desktop/src/session/renderer/lib/remote-sessions/session-directory')>()),
   useLiveDeviceSessions: vi.fn(() => ({})),
 }))
 vi.mock('../../../apps/desktop/src/mobile/agent-watch/ProjectsPage', async () => {
@@ -367,7 +367,7 @@ describe('AgentWatchPage native back routing', () => {
     expect(harness.container.querySelector('[data-testid="projects"]')).toBeTruthy()
   })
 
-  it('#6784 an outside create request (contacts「新建 Agent」) opens the create page, each time', async () => {
+  it('#6784 an outside create request (contacts「新建智能体」) opens the create page, each time', async () => {
     const props = { active: true, onExit: vi.fn() }
     await harness.render(createNode(AgentWatchPage, { ...props, createRequest: 3 }))
     expect(harness.container.querySelector('[data-testid="projects"]'), 'mounting with a count is not a request').toBeTruthy()

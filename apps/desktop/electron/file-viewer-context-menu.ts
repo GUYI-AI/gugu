@@ -1,15 +1,15 @@
 import { randomUUID } from 'node:crypto';
 import { BrowserWindow, clipboard, shell, type App, type ContextMenuParams, type WebContents } from 'electron';
-import { showContentContextMenu } from './content-context-menu';
+import { showContentContextMenu } from './sessionpage/content-context-menu';
 import { isWebLink, linkMenuEntries } from '../src/session/shared/link-menu';
 import { hostCopy } from './host-locale-store';
-import { captureEditableContext, editingEnabled, showEditableContextMenu } from './editable-context-menu';
+import { captureEditableContext, editingEnabled, showEditableContextMenu } from './sessionpage/editable-context-menu';
 import { FILE_VIEWER_ATTRIBUTE, FILE_VIEWER_MENU_EVENT, type FileViewerMenuAction, type FileViewerMenuRequest, type FileViewerMenuLabels, fileViewerMenuItems } from '../src/session/shared/preview/file-viewer-menu';
 
 type Context = FileViewerMenuRequest & { viewerId: string };
 
 /** The host window's own preview under the point (@@@file-content-menu: an App's file menu is `showContextMenu` with `file`). */
-export function viewerContextScript(params: Pick<ContextMenuParams, 'x' | 'y' | 'isEditable'> & Partial<Pick<ContextMenuParams, 'editFlags'>>, requestId: string, selection: FileViewerMenuRequest['selection'], fromChildFrame = false): string {
+function viewerContextScript(params: Pick<ContextMenuParams, 'x' | 'y' | 'isEditable'> & Partial<Pick<ContextMenuParams, 'editFlags'>>, requestId: string, selection: FileViewerMenuRequest['selection'], fromChildFrame = false): string {
   return `(() => {
     const target=document.elementFromPoint(${params.x},${params.y});
     const root=target?.closest('[${FILE_VIEWER_ATTRIBUTE}]');
@@ -21,7 +21,7 @@ export function viewerContextScript(params: Pick<ContextMenuParams, 'x' | 'y' | 
   })()`;
 }
 
-export function viewerActionScript(context: Context, action: FileViewerMenuAction): string {
+function viewerActionScript(context: Context, action: FileViewerMenuAction): string {
   return `(() => {
     const root=[...document.querySelectorAll('[${FILE_VIEWER_ATTRIBUTE}]')].find(e=>e.getAttribute('${FILE_VIEWER_ATTRIBUTE}')===${JSON.stringify(context.viewerId)});
     if (!root) return false;
@@ -31,7 +31,7 @@ export function viewerActionScript(context: Context, action: FileViewerMenuActio
 }
 
 /** The link under the pointer in one of the app's own pages: select it (so the menu is visibly about it), or click it. */
-export function viewerLinkScript(params: Pick<ContextMenuParams, 'x' | 'y'>, offset: { x: number; y: number }, act: 'select' | 'click'): string {
+function viewerLinkScript(params: Pick<ContextMenuParams, 'x' | 'y'>, offset: { x: number; y: number }, act: 'select' | 'click'): string {
   return `(() => {
     const link=document.elementFromPoint(${params.x - offset.x},${params.y - offset.y})?.closest('a[href]');
     if (!link) return null;

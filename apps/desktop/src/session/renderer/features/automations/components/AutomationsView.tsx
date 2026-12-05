@@ -7,7 +7,7 @@ import { machineAcceptsWork, orderMachines } from '@renderer/features/remote-hos
 import { remoteHostsStore } from '@renderer/features/remote-hosts/remote-hosts-store';
 import { useCommandProvider } from '@renderer/lib/commands/use-command-provider';
 import { useParams } from '@renderer/lib/layout/navigation-provider';
-import { Sheet, SheetContent } from '@renderer/lib/ui/sheet';
+import { Drawer, DrawerContent } from '@renderer/lib/ui/drawer';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 import type { RemoteHostDevice } from '@/session/shared/remote-hosts';
 import { AutomationsHostProvider, createMachineAutomationsHost, LOCAL_AUTOMATIONS_HOST } from '../automations-host';
@@ -50,7 +50,7 @@ export const AutomationsView = observer(function AutomationsView() {
   });
 
   const machines = orderMachines(deviceScopeTrayDevices(
-    translate('task.deviceLocal'),
+    translate('session.deviceLocal'),
     [...remoteHostsStore.hosts.values()].map(({ device }) => ({
       device,
       connection: remoteHostsStore.connectionState(device.id),
@@ -59,12 +59,12 @@ export const AutomationsView = observer(function AutomationsView() {
   const target = machines.find((machine) => machine.id === creation?.deviceId);
   const targetDevice = target && !target.isLocal ? remoteHostsStore.device(target.id) : null;
 
-  function openCreateSheet(template?: BuiltinAutomationTemplate) {
+  function openCreateDrawer(template?: BuiltinAutomationTemplate) {
     setParams({ automationId: undefined, automationDeviceId: undefined });
     setCreation({ deviceId: LOCAL_DEVICE_SCOPE, template });
   }
 
-  function closeCreateSheet() {
+  function closeCreateDrawer() {
     setCreation(null);
   }
 
@@ -74,7 +74,7 @@ export const AutomationsView = observer(function AutomationsView() {
       <div className="mx-auto grid min-h-0 w-full max-w-4xl flex-1 grid-cols-1 gap-8">
         <div className="relative min-h-0 w-full min-w-0 overflow-y-auto px-8">
           <div className="@container w-full py-6">
-            <AutomationsHeader searchInputRef={searchRef} search={search} onSearchChange={setSearch} onNewAutomation={() => openCreateSheet()} />
+            <AutomationsHeader searchInputRef={searchRef} search={search} onSearchChange={setSearch} onNewAutomation={() => openCreateDrawer()} />
             <div className="mt-4 space-y-3">
               {machines.map((machine) => (
                 <DeviceAutomationProviders key={machine.id} device={machine.isLocal ? null : remoteHostsStore.device(machine.id)}>
@@ -84,7 +84,7 @@ export const AutomationsView = observer(function AutomationsView() {
                     collapsible={machines.length > 1}
                     search={search}
                     emptyState={machine.isLocal && machines.length === 1 ? (
-                      <AutomationTemplatesEmptyState templates={templates} onSelectTemplate={openCreateSheet} />
+                      <AutomationTemplatesEmptyState templates={templates} onSelectTemplate={openCreateDrawer} />
                     ) : undefined}
                   />
                 </DeviceAutomationProviders>
@@ -93,13 +93,13 @@ export const AutomationsView = observer(function AutomationsView() {
           </div>
         </div>
       </div>
-      <Sheet open={creation !== null} onOpenChange={(open) => { if (!open) closeCreateSheet(); }}>
-        <SheetContent showCloseButton={false}>
+      <Drawer open={creation !== null} onOpenChange={(open) => { if (!open) closeCreateDrawer(); }}>
+        <DrawerContent>
           {creation && (
             <DeviceAutomationProviders key={creation.deviceId} device={targetDevice}>
               <CreateAutomationView
                 readOnly={!target || !machineAcceptsWork(target) || (!target.isLocal && !targetDevice?.isOnline)}
-                onClose={closeCreateSheet}
+                onClose={closeCreateDrawer}
                 onSaved={() => setCreation((current) => current === creation ? null : current)}
                 initialTemplate={creation.template}
                 devicePicker={machines.length > 1 || !target ? (
@@ -113,8 +113,8 @@ export const AutomationsView = observer(function AutomationsView() {
               />
             </DeviceAutomationProviders>
           )}
-        </SheetContent>
-      </Sheet>
+        </DrawerContent>
+      </Drawer>
     </div>
   );
 });

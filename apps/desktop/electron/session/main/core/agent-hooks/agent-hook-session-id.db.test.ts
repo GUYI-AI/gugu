@@ -41,10 +41,10 @@ vi.mock('@main/core/agents/plugin-registry', () => ({
   isValidProviderId: vi.fn(() => true),
 }));
 
-const TASK = '2198914b-9e15-4829-aac8-9624df5eebb4';
+const SESSION = '2198914b-9e15-4829-aac8-9624df5eebb4';
 const BRANCH = 'f46d134e-64b4-4670-b3d1-a7ebe4a754d9';
 const CLEARED = '5a5a5a5a-5a5a-4a5a-8a5a-5a5a5a5a5a5a';
-const ctx = { sessionId: TASK, projectId: 'project-1', providerId: 'claude' };
+const ctx = { sessionId: SESSION, projectId: 'project-1', providerId: 'claude' };
 
 describe('a hook-reported provider session id', () => {
   let fixture: Awaited<ReturnType<typeof openFixture>>;
@@ -59,9 +59,9 @@ describe('a hook-reported provider session id', () => {
     fixture.sqlite.prepare(`INSERT INTO workspaces (id, type, kind, location, path, created_at, updated_at)
       VALUES ('workspace-1', 'local', 'worktree', 'local', '/repo', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)`).run();
     await fixture.db.insert(sessions).values({
-      id: TASK, projectId: 'project-1', workspaceId: 'workspace-1', provider: 'claude', runtime: 'pty',
+      id: SESSION, projectId: 'project-1', workspaceId: 'workspace-1', provider: 'claude', runtime: 'pty',
       config: { agentDisplayName: 'task', version: '1', type: 'pty', permissionMode: 'edit' },
-      providerSessionId: TASK,
+      providerSessionId: SESSION,
     });
   });
 
@@ -75,22 +75,22 @@ describe('a hook-reported provider session id', () => {
 
   it('does not move the task onto a branch the person made in its terminal; the branch keeps its own row', async () => {
     // claude `/branch`: the terminal now runs BRANCH, a fork of this task's session that fork capture registers.
-    mocks.captured = [{ id: BRANCH, forkedFrom: TASK }];
+    mocks.captured = [{ id: BRANCH, forkedFrom: SESSION }];
 
     await expect(handleSessionEvent(ctx, BRANCH)).resolves.toBeUndefined();
 
-    expect(await providerSessionIdOf(TASK)).toBe(TASK);
+    expect(await providerSessionIdOf(SESSION)).toBe(SESSION);
     expect(await providerSessionIdOf(BRANCH)).toBe(BRANCH);
   });
 
   it('still follows a new id that is no other session\'s (`/clear`, a provider-minted id)', async () => {
     await expect(handleSessionEvent(ctx, CLEARED)).resolves.toBe(CLEARED);
 
-    expect(await providerSessionIdOf(TASK)).toBe(CLEARED);
+    expect(await providerSessionIdOf(SESSION)).toBe(CLEARED);
   });
 
   it('does not sweep for forks when the id is the one the task already has', async () => {
-    await expect(handleSessionEvent(ctx, TASK)).resolves.toBe(TASK);
+    await expect(handleSessionEvent(ctx, SESSION)).resolves.toBe(SESSION);
 
     expect(mocks.sweeps).toBe(0);
   });

@@ -5,24 +5,17 @@ import {
   type WebviewPreferences,
 } from '@main/core/browser/webview-security';
 import {
-  hardenExtensionWebviewPreferences,
-  isAllowedExtensionNavigation,
-  stripExtensionWebviewParams,
-  validateExtensionWebviewAttach,
-} from '@main/core/extensions/extension-webview-security';
-import {
-  extensionBridgePreloadCandidates,
-  resolveExtensionBridgePreload,
-} from '@main/core/extensions/bridge-preload-path';
-import { configuredExtensionIds, extensionIdForSession } from '@main/core/extensions/extension-session';
+  appBridgePreloadCandidates,
+  hardenAppWebviewPreferences,
+  isAllowedAppNavigation,
+  resolveAppBridgePreload,
+  stripAppWebviewParams,
+  validateAppWebviewAttach,
+} from '@main/core/app-pages/webview';
+import { configuredAppIds, appIdForSession } from '@main/core/app-pages/partitions';
 import { log } from '@main/lib/logger';
-import { extensionIdFromPartition } from '@shared/extensions/partition';
+import { appIdFromPartition } from '@shared/extensions/partition';
 import { browserWebContentsRegistry } from '@main/core/browser/browser-webcontents-registry';
-
-/** Where the bridge preload landed in this build, or null if it did not — see bridge-preload-path.ts. */
-function extensionBridgePreloadPath(): string | null {
-  return resolveExtensionBridgePreload(__dirname);
-}
 
 /**
  * Admission control for every <webview> in the app.
@@ -78,26 +71,26 @@ function handleWillAttachWebview(
     return;
   }
 
-  if (extensionIdFromPartition(partition)) {
-    const validation = validateExtensionWebviewAttach(params, configuredExtensionIds());
+  if (appIdFromPartition(partition)) {
+    const validation = validateAppWebviewAttach(params, configuredAppIds());
     if (!validation.ok) {
       event.preventDefault();
       log.warn('Denied extension webview attachment', { reason: validation.reason });
       return;
     }
-    hardenExtensionWebviewPreferences(webPreferences);
-    stripExtensionWebviewParams(params);
+    hardenAppWebviewPreferences(webPreferences);
+    stripAppWebviewParams(params);
     // The bridge, and only now: hardening deletes whatever preload the renderer
     // asked for precisely so that *this* line is the one that decides. A preload
     // runs with more authority than the page, so which script that is has to be
     // the main process's choice, not a field in an attach request.
-    const bridge = extensionBridgePreloadPath();
+    const bridge = resolveAppBridgePreload(__dirname);
     if (!bridge) {
       // ❌ 不静默降级:少了桥,扩展会以「装上了却什么都不响应」的样子出现,而那是
       // 打包出的错。拒绝并大声报,好过画一个半死的面、让人去查扩展本身。
       event.preventDefault();
       log.error('Refusing extension webview: bridge preload is missing from this build', {
-        searched: extensionBridgePreloadCandidates(__dirname),
+        searched: appBridgePreloadCandidates(__dirname),
       });
       return;
     }
@@ -117,11 +110,11 @@ function handleWillAttachWebview(
 function handleDidAttachWebview(attached: WebContents): void {
   // Routed by session identity, not URL: the session is known the instant a
   // webview attaches, while its URL can still be empty that early.
-  const extensionId = extensionIdForSession(attached.session);
-  if (extensionId) {
+  const appId = appIdForSession(attached.session);
+  if (appId) {
     browserWebContentsRegistry.bindAppShortcuts(attached, (command) => {
       if (command !== 'app.navigateBack' && command !== 'app.navigateForward') return false;
-      void import('@main/core/extensions/extension-bridge')
+      void import('@main/core/app-pages/bindings')
         .then(({ forwardSurfaceNavigation }) => forwardSurfaceNavigation(attached.id, command === 'app.navigateBack' ? -1 : 1))
         .catch((error: unknown) => log.warn('App tab navigation failed', { error: String(error) }));
       return true;
@@ -130,11 +123,11 @@ function handleDidAttachWebview(attached: WebContents): void {
     // outside the tab the user opened and outside the sandbox they agreed to.
     attached.setWindowOpenHandler(() => ({ action: 'deny' }));
     attached.on('will-navigate', (event, url) => {
-      if (isAllowedExtensionNavigation(url, extensionId)) return;
+      if (isAllowedAppNavigation(url, appId)) return;
       event.preventDefault();
-      log.warn('Blocked extension navigation away from its bundle', { extensionId });
+      log.warn('Blocked extension navigation away from its bundle', { extensionId: appId });
       // And the App's author hears it, pointed at gugu.openBrowserTab (统筹 06:52) — not a silence.
-      void import('@main/core/extensions/extension-bridge').then(({ reportBlockedNavigation }) => reportBlockedNavigation(attached.id, url));
+      void import('@main/core/app-pages/bindings').then(({ reportBlockedNavigation }) => reportBlockedNavigation(attached.id, url));
     });
     return;
   }

@@ -2,7 +2,7 @@ import type { AcpRuntimeStartInput } from '@gugu/session-core/acp';
 import { log } from '@main/lib/logger';
 import { sessionRecordHarnessForProvider } from '@main/core/session-timeline/locate';
 
-export type ResumeHistoryFacts = Pick<AcpRuntimeStartInput, 'replayHistory' | 'recordedDeliveryIds' | 'turnIndexBase' | 'sessionContextSent'>;
+type ResumeHistoryFacts = Pick<AcpRuntimeStartInput, 'replayHistory' | 'recordedDeliveryIds' | 'turnIndexBase' | 'sessionContextSent'>;
 
 type Deps = {
   recordedDeliveryIds?: (conversationId: string) => Promise<string[] | null>;

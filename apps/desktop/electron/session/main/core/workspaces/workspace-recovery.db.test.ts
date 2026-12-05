@@ -31,7 +31,7 @@ describe('workspace operations after the host process loses its cache', () => {
   let fixture: FixtureDb;
   let root: string;
   let registry: typeof import('./workspace-registry').workspaceRegistry;
-  let files: typeof import('../files/file-system/controller').workspaceFileSystemController;
+  let files: ReturnType<typeof import('../files/file-system/controller').createWorkspaceFileSystemController>;
   let resolve: typeof import('../projects/utils').resolveWorkspace;
 
   beforeEach(async () => {
@@ -59,8 +59,13 @@ describe('workspace operations after the host process loses its cache', () => {
       };
     });
     registry = (await import('./workspace-registry')).workspaceRegistry;
-    resolve = (await import('../projects/utils')).resolveWorkspace;
-    files = (await import('../files/file-system/controller')).workspaceFileSystemController;
+    const utils = await import('../projects/utils');
+    const { workspaceBootstrapService } = await import('./workspace-bootstrap-service');
+    utils.setWorkspaceRestorer((projectId, workspaceId) =>
+      workspaceBootstrapService.ensureWorkspaceSetupForWorkspace(projectId, workspaceId)
+    );
+    resolve = utils.resolveWorkspace;
+    files = (await import('../files/file-system/controller')).createWorkspaceFileSystemController(async () => { throw new Error('Unexpected chat preview'); });
   });
 
   afterEach(async () => {

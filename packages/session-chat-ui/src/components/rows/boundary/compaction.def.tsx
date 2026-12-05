@@ -49,15 +49,15 @@ import * as stepStyles from '../conversation-step/conversation-step.css';
  * ⚠️ 改这个值必须同时改 `boundary.css.ts` 里标签的 `line-height`，
  * 否则标签会被行根静静裁掉而高度契约仍然吻合。
  */
-export const COMPACTION_ROW_H = 24;
+const COMPACTION_ROW_H = 24;
 
 /** 75888 → `76k`。压缩前后动辄几万,原样铺出来读不出量级差;千/兆的进位判据与消息区其它地方同一份。 */
-export function formatTokens(n: number): string {
+function formatTokens(n: number): string {
   return formatTokenCount(n);
 }
 
 /** The step's words. `elapsed` only while it runs. */
-export function compactionStepLabel(data: TranscriptCompaction, translate: ChatTranslator, elapsed?: string | null): string {
+function compactionStepLabel(data: TranscriptCompaction, translate: ChatTranslator, elapsed?: string | null): string {
   if (data.status === 'in_progress') return elapsed ? `${translate('transcript.compacting')} ${elapsed}` : translate('transcript.compacting');
   const label = translate(data.trigger === 'idle' ? 'transcript.compactedWhileIdleStep' : 'transcript.compactedStep');
   return data.preTokens !== undefined && data.postTokens !== undefined

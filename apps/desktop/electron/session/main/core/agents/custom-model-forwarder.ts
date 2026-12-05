@@ -1,7 +1,7 @@
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import { modelProtocolSchema, type ModelProtocol } from '@gugu/session-core/models/custom-model';
-import { proxyPlatformCredentialRequest } from '../../../../sessionpage/platform-credential-proxy';
+import { proxyPlatformCredentialRequest } from '../../../../foundation/platform-credential/platform-credential-proxy';
 import { reviewDivert } from './review-routes';
 
 /** `priority`: the session asked for Fast on a model and protocol that carry it. */
@@ -79,16 +79,26 @@ function caller(supplied: Buffer, token: string, sessions: Map<string, string>):
   return null;
 }
 
+function authenticatedCaller(request: IncomingMessage, url: URL, gemini: boolean, token: string, sessions: Map<string, string>) {
+  const auth = request.headers.authorization ?? request.headers['x-api-key'] ?? request.headers['x-goog-api-key']
+    ?? (gemini ? url.searchParams.get('key') : undefined);
+  const supplied = typeof auth === 'string' ? Buffer.from(auth.replace(/^Bearer /, '')) : null;
+  return supplied && caller(supplied, token, sessions);
+}
+
+function forwardPath(endpoint: string, suffix: string, gemini: boolean): string {
+  // Native Gemini writers supply the version path themselves.
+  return gemini && endpoint.endsWith('/v1beta') && suffix.startsWith('/v1beta/')
+    ? suffix.slice('/v1beta'.length) : suffix;
+}
+
 async function forward(request: IncomingMessage, response: ServerResponse, token: string, sessions: Map<string, string>, resolveTarget: TargetResolver): Promise<void> {
   const url = new URL(request.url ?? '/', 'http://127.0.0.1');
   const route = url.pathname.match(/^\/r\/([^/]+)\/([^/]+)(.*)$/);
   const [protocolName, routeId, ...unexpected] = (route?.[2] ?? '').split('~');
   const protocol = modelProtocolSchema.safeParse(protocolName);
   const gemini = protocol.success && protocol.data === 'gemini-generate-content';
-  const auth = request.headers.authorization ?? request.headers['x-api-key'] ?? request.headers['x-goog-api-key']
-    ?? (gemini ? url.searchParams.get('key') : undefined);
-  const supplied = typeof auth === 'string' ? Buffer.from(auth.replace(/^Bearer /, '')) : null;
-  const from = supplied && caller(supplied, token, sessions);
+  const from = authenticatedCaller(request, url, gemini, token, sessions);
   if (!from) {
     response.writeHead(401).end();
     return;
@@ -99,10 +109,8 @@ async function forward(request: IncomingMessage, response: ServerResponse, token
 
   url.searchParams.delete('key');
   const endpoint = target.endpoint.replace(/\/$/, '');
-  const suffix = route[3] ?? '';
-  // Native Gemini writers supply the version path themselves.
-  const path = gemini && endpoint.endsWith('/v1beta') && suffix.startsWith('/v1beta/')
-    ? suffix.slice('/v1beta'.length) : suffix;
+  const suffix = route[3];
+  const path = forwardPath(endpoint, suffix, gemini);
   await proxyPlatformCredentialRequest(request, response, {
     upstream: () => new URL(`${endpoint}${path}${url.search}`),
     localOnlyHeaders: new Set(['x-goog-api-key', 'x-gugu-actor-authorization']),

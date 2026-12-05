@@ -18,10 +18,10 @@ vi.mock('../../../../apps/desktop/src/hooks/useMobileShell', () => ({ useMobileS
 vi.mock('../../../../apps/desktop/src/components/session-watch/sessionpage-rpc', () => ({ SessionpageRpcError: class extends Error {}, fetchSessionOptions: vi.fn(() => new Promise(() => {})), setSessionOption: vi.fn() }))
 vi.mock('../../../../apps/desktop/src/components/session-watch/useAgentWatchSession', () => ({ useAgentWatchSession: () => ({ timeline: emptyAgentWatchTimeline(), phase: 'error', error: 'Host unreachable', pendingSends: [], reload() {}, loadOlder: async () => undefined, cancel() {}, respond() {} }) }))
 vi.mock('../../../../apps/desktop/src/components/assistant-ui/session-transcript-view.aui', () => ({ SessionTranscriptView: ({ composerContent, pendingPrompt }: { composerContent: import('react').ReactNode; pendingPrompt: import('@session-chat/state/pending-prompt').PendingPrompt | null }) => { scope.pendingPrompt = pendingPrompt; return <div>{composerContent}</div> } }))
-vi.mock('../../../../apps/desktop/src/session/renderer/features/extensions/installed-extensions', async (importOriginal) => ({ ...await importOriginal<object>(), useInstalledApps: () => ({ state: 'value', value: { enabledTabContributions: [] }, stale: false, error: null }) }))
+vi.mock('../../../../apps/desktop/src/session/renderer/features/apps/installed-apps', async (importOriginal) => ({ ...await importOriginal<object>(), useInstalledApps: () => ({ state: 'value', value: { enabledTabContributions: [] }, stale: false, error: null }) }))
 vi.mock('../../../../apps/desktop/src/components/ui/sheetStack', async original => ({ ...await original<object>(), useBackLayer() {} }))
 vi.mock('../../../../apps/desktop/src/session/renderer/localization/use-session-messages', () => ({ useSessionMessages: () => ({ translate: (key: string) => key }) }))
-vi.mock('../../../../apps/desktop/src/session/renderer/localization/locale-store', async original => ({ ...await original<object>(), translateSessionMessage: () => 'Waiting for host' }))
+vi.mock('../../../../apps/desktop/src/session/renderer/localization/locale-store', async original => ({ ...await original<object>(), translateSessionMessage: (key: string) => key }))
 vi.mock('../../../../apps/desktop/src/lib/outbox/legacy', () => ({ importLegacyWrites: async () => {} }))
 const harness = createReactHarness()
 // The window's one outbox for this account (the app's follows the replica's account).
@@ -36,7 +36,7 @@ it('accepts and visibly retains a native message without any mounted remote work
   await vi.waitFor(() => expect(field()).not.toBeNull())
   await act(async () => { await handoffNativeComposer('cold-session', { text: 'Send when the host returns' }) })
   await vi.waitFor(() => expect(readComposer(field())).toBe('Send when the host returns'))
-  await act(async () => { harness.container.querySelector<HTMLButtonElement>('[data-slot="composer-actions-end"] > button')!.click() })
+  await act(async () => { harness.container.querySelector<HTMLButtonElement>('button[aria-label="composer.sendMessage"]')!.click() })
   await vi.waitFor(() => expect(scope.pendingPrompt).toMatchObject({ text: 'Send when the host returns', delivery: { state: 'waiting', retryable: false } }))
   expect(scope.pendingPrompt?.delivery).toMatchObject({ state: 'waiting', error: expect.any(String), reason: expect.any(String) })
   // The transcript owns this ordinary input, so the footer must not draw a second copy.

@@ -20,7 +20,7 @@ describe('an interrupted phone attempt has one explicit retry and retains the or
         label = host.querySelector('[data-slot="turn-outcome-badge"]')?.textContent ?? ''
         action = host.querySelector('[data-slot="turn-outcome-phone-retry"]')?.textContent ?? ''
         return { buttons: host.querySelectorAll('button').length }
-      }, { onRetryPhoneTask: retry, onRestorePrompt: restore })
+      }, { onRetryPhoneSession: retry, onRestorePrompt: restore })
       expect(label).toBe(chinese ? '已中断' : 'Interrupted')
       expect(action).toBe(chinese ? '重试' : 'Retry')
       expect(reading.inspected.buttons).toBe(1)
@@ -41,12 +41,12 @@ describe('an interrupted phone attempt has one explicit retry and retains the or
       expect(retry).toHaveBeenCalledExactlyOnceWith({ itemId: 'phone:outcome', jobId: 'original-job' })
       finish(true)
       return {}
-    }, { onRetryPhoneTask: retry })
+    }, { onRetryPhoneSession: retry })
   })
 
   it('shows the interruption without a retry when custody was already retried or the host cannot retry', async () => {
-    for (const [data, commands] of [[item(false), { onRetryPhoneTask: async () => true }], [item(), {}],
-      [item(), { onRetryPhoneTask: async () => true, canRetryPhoneTask: () => false }]] as const) {
+    for (const [data, commands] of [[item(false), { onRetryPhoneSession: async () => true }], [item(), {}],
+      [item(), { onRetryPhoneSession: async () => true, canRetryPhoneSession: () => false }]] as const) {
       const reading = await renderAndMeasureUnit(turnOutcomeUnitDef, data, makeContractCtx({ width: 240 }), host => ({ buttons: host.querySelectorAll('button').length }), commands)
       expect(reading.inspected.buttons).toBe(0)
       expect(reading.dom).toBe(reading.computed)

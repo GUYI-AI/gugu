@@ -9,19 +9,22 @@ import { clearViewState } from '@/lib/viewStateTable';
 import { queryClient as replicaQueries } from '@/lib/replica';
 import type { Session } from '@shared/core/sessions/sessions';
 import type { SearchItem } from '@shared/core/search';
+import { registerComposerModelCommand } from '@renderer/lib/commands/composer-model-command';
 import { openSessionInSessionWhenReady } from '@renderer/features/sessions/open-session-in-session';
 import { sessionRegistry } from '@renderer/features/sessions/stores/session-registry';
 import type { SessionPageStore } from '@renderer/features/sessions/stores/session-store';
 import { SidebarStore } from '@renderer/features/sidebar/sidebar-store';
 import { CommandPaletteModal } from './command-palette-modal';
-import { sidebarOf } from '@renderer/features/sidebar/mirror-account-projects.testing';
 
 type ProjectManager = ConstructorParameters<typeof SidebarStore>[0];
 const fixture = vi.hoisted(() => ({
   projects: null as ProjectManager | null,
   sidebar: null as SidebarStore | null,
   results: [] as SearchItem[],
-  opened: vi.fn(),
+  opened: vi.fn<(kind: string, state: unknown, options: unknown) => void>(),
+  openedIn: vi.fn<(id: string) => void>(),
+  focusGroup: vi.fn<(id: string) => void>(),
+  focusTab: vi.fn<(id: string) => void>(),
   markOpened: vi.fn(),
   search: vi.fn(),
 }));
@@ -43,6 +46,8 @@ vi.mock('@renderer/lib/stores/app-state', () => ({
   },
   get sidebarStore() { return fixture.sidebar; },
 }));
+// Modules app-state's construction loads read the singleton through app-state-ref: route it to the stand-in above.
+vi.mock('@renderer/lib/stores/app-state-ref', async () => ({ appState: (await import('@renderer/lib/stores/app-state')).appState, bindAppState: () => {} }));
 vi.mock('@renderer/lib/machine-routing', () => ({
   machineRegistry: { machineOf: () => null },
 }));
@@ -68,9 +73,7 @@ vi.mock('@renderer/localization/use-session-messages', () => ({
   useSessionMessages: () => ({ translate: (key: string) => key }),
 }));
 vi.mock('@renderer/features/settings/use-app-settings-key', async () => { const { fakeAppSettings } = await import('../../../../../../../tests/support/appSettingsDouble'); return { useAppSettingsKey: () => fakeAppSettings({}) } });
-vi.mock('@renderer/lib/commands/registry', () => ({ commandRegistry: { activeCommands: [] } }));
 vi.mock('@renderer/lib/layout/navigation-provider', () => ({ useNavigate: () => ({ navigate: vi.fn() }) }));
-vi.mock('@renderer/lib/ui/shortcut', () => ({ Shortcut: () => null }));
 vi.mock('@renderer/lib/components/agent-status-indicator', () => ({ AgentStatusIndicator: () => null }));
 vi.mock('@renderer/features/global-search/search-session', () => ({ openGlobalSearch: vi.fn() }));
 vi.mock('@/lib/guguLinks', () => ({ followLink: vi.fn() }));
@@ -88,6 +91,7 @@ let root: Root;
 let queryClient: QueryClient;
 let pages: Map<string, SessionPageStore>;
 let generation: number;
+const paneEntries = new Map<string, Map<string, { tabId: string; kind: string; state: object }>>();
 
 function signIn(id: string) {
   // Synthetic identity only: no token, network, real account or profile.
@@ -101,6 +105,10 @@ beforeEach(() => {
   for (const account of ['recent-account-a', 'recent-account-b']) clearViewState({ conversation: '', panel: 'recent-tasks', account });
   replicaQueries.removeQueries({ queryKey: ['commandPaletteSearch'] });
   fixture.opened.mockClear();
+  fixture.openedIn.mockClear();
+  fixture.focusGroup.mockClear();
+  fixture.focusTab.mockClear();
+  paneEntries.clear();
   fixture.markOpened.mockClear();
   fixture.search.mockReset().mockImplementation(async () => fixture.results);
   generation = 0;
@@ -110,11 +118,20 @@ beforeEach(() => {
     const session = { id, projectId: PROJECT, title: id, runtime: 'acp', providerId: 'codex',
       createdAt: at, lastInteractedAt: at, isPinned: false, agentStatus: null } as Session;
     const manager = sessionRegistry.acquire(id, PROJECT, [session]);
+    const entries = new Map([['existing-tab', { tabId: 'existing-tab', kind: 'file', state: {} }]]);
+    paneEntries.set(id, entries);
     pages.set(id, {
       id, state: 'provisioned', workspaceId: `workspace-${id}`,
       get data() { return manager.sessions.get(id)!.data; },
       get displayName() { return manager.sessions.get(id)!.data.title; },
-      viewModel: { paneLayout: { groups: [{ pane: { tabOrder: ['existing-tab'], entries: new Map([['existing-tab', { tabId: 'existing-tab', kind: 'file', state: {} }]]) } }], open: fixture.opened } },
+      viewModel: { paneLayout: {
+        groups: [{ paneId: `pane-${id}`, pane: { tabOrder: ['existing-tab'], entries, setActiveTab: fixture.focusTab } }],
+        setActiveGroup: fixture.focusGroup,
+        open(kind: string, state: unknown, options: unknown) {
+          fixture.openedIn(id);
+          return fixture.opened(kind, state, options);
+        },
+      } },
     } as unknown as SessionPageStore);
   }
   fixture.projects = {
@@ -122,7 +139,7 @@ beforeEach(() => {
       mountedProject: { sessionManager: { sessions: pages, provisionSession: vi.fn(async () => {}) } } }]]),
     mountProject: vi.fn(async () => {}),
   } as unknown as ProjectManager;
-  fixture.sidebar = sidebarOf(fixture.projects);
+  fixture.sidebar = new SidebarStore(fixture.projects);
   fixture.results = freshIds.map(id => ({ kind: 'session', id, projectId: PROJECT, title: id,
     subtitle: '', score: 0, lastInteractedAt: pages.get(id)!.data.lastInteractedAt }));
   queryClient = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity } } });
@@ -140,7 +157,7 @@ afterEach(async () => {
   window.localStorage.clear();
 });
 
-const taskRows = () => [...host.querySelectorAll('[data-testid="go-to-row"][data-id^="task:"]')]
+const sessionRows = () => [...host.querySelectorAll('[data-testid="go-to-row"][data-id^="task:"]')]
   .map(row => row.getAttribute('data-id')!.slice('task:'.length));
 
 async function emptyPalette() {
@@ -150,7 +167,7 @@ async function emptyPalette() {
     </QueryClientProvider>);
   });
   // Wait for the real query consumer's ten rows, not elapsed wall-clock time.
-  await vi.waitFor(() => expect(taskRows()).toHaveLength(10));
+  await vi.waitFor(() => expect(sessionRows()).toHaveLength(10));
 }
 
 function openOld(onlyIfNoTabs = false) {
@@ -170,31 +187,67 @@ describe('renderer task opening and empty Recent', () => {
     expect(fixture.results.map(row => row.id)).not.toContain(OLD);
     expect(sessionRegistry.get(OLD)?.sessions.has(OLD)).toBe(true);
     await emptyPalette();
-    expect(taskRows()).toEqual(freshIds);
+    expect(sessionRows()).toEqual(freshIds);
     expect(fixture.search).toHaveBeenCalledWith({ query: '' });
 
     // Restoring an already populated pane must not count as an explicit open.
     openOld(true);
     expect(fixture.opened).not.toHaveBeenCalled();
     await emptyPalette();
-    expect(taskRows()).toEqual(freshIds);
+    expect(sessionRows()).toEqual(freshIds);
 
     openOld();
     expect(fixture.opened).toHaveBeenCalledWith('acp-chat', { sessionId: OLD }, { from: null, intent: 'newTab' });
     await emptyPalette();
-    expect(taskRows()).toEqual([OLD, ...freshIds.slice(0, 9)]);
+    expect(sessionRows()).toEqual([OLD, ...freshIds.slice(0, 9)]);
     expect(fixture.results.map(row => row.id)).toEqual(freshIds);
 
     signIn('recent-account-b');
     await emptyPalette();
-    expect(taskRows()).toEqual(freshIds);
+    expect(sessionRows()).toEqual(freshIds);
     signIn('recent-account-a');
     await emptyPalette();
-    expect(taskRows()).toEqual([OLD, ...freshIds.slice(0, 9)]);
+    expect(sessionRows()).toEqual([OLD, ...freshIds.slice(0, 9)]);
+  });
+
+  it('adds the requested conversation to the host session before committing navigation', () => {
+    const hostId = 'fresh-0';
+    const onReady = vi.fn();
+    const dispose = openSessionInSessionWhenReady({
+      projectId: PROJECT, sessionId: OLD, host: { projectId: PROJECT, sessionId: hostId }, onReady,
+    });
+    try {
+      expect(fixture.openedIn).toHaveBeenCalledExactlyOnceWith(hostId);
+      expect(fixture.opened).toHaveBeenCalledExactlyOnceWith(
+        'acp-chat', { sessionId: OLD, projectId: PROJECT, ownerSessionId: OLD }, { from: null, intent: 'newTab' },
+      );
+      expect(fixture.opened).toHaveBeenCalledBefore(onReady);
+      expect(onReady).toHaveBeenCalledOnce();
+    } finally {
+      dispose();
+    }
+  });
+
+  it('focuses the already-open conversation in the host pane without adding a second tab', () => {
+    const hostId = 'fresh-0';
+    paneEntries.get(hostId)?.set('existing-tab', { tabId: 'existing-tab', kind: 'acp-chat', state: { sessionId: OLD } });
+    const onReady = vi.fn();
+    const dispose = openSessionInSessionWhenReady({
+      projectId: PROJECT, sessionId: OLD, host: { projectId: PROJECT, sessionId: hostId }, onReady,
+    });
+    try {
+      expect(fixture.focusGroup).toHaveBeenCalledExactlyOnceWith(`pane-${hostId}`);
+      expect(fixture.focusTab).toHaveBeenCalledExactlyOnceWith('existing-tab');
+      expect(fixture.focusTab).toHaveBeenCalledBefore(onReady);
+      expect(onReady).toHaveBeenCalledOnce();
+      expect(fixture.opened).not.toHaveBeenCalled();
+    } finally {
+      dispose();
+    }
   });
 
   it('keeps the real sidebar ordering and shared interaction timestamps unchanged', async () => {
-    const sidebarIds = () => fixture.sidebar!.placement.entries.get(PROJECT)!.map(row => row.id);
+    const sidebarIds = () => fixture.sidebar!.placement.entries.filter(row => row.projectId === PROJECT).map(row => row.id);
     expect(sidebarIds()).toEqual(allIds);
     const beforeTimes = sharedTimes();
     openOld();
@@ -216,6 +269,29 @@ describe('palette search reading', () => {
     });
   }
 
+  it('offers the composer model command without native Map.groupBy or checkVisibility', async () => {
+    const groupBy = Object.getOwnPropertyDescriptor(Map, 'groupBy')!;
+    const checkVisibility = Object.getOwnPropertyDescriptor(Element.prototype, 'checkVisibility');
+    const trigger = document.body.appendChild(document.createElement('button'));
+    const unregister = registerComposerModelCommand(trigger, vi.fn());
+    Reflect.deleteProperty(Map, 'groupBy');
+    Reflect.deleteProperty(Element.prototype, 'checkVisibility');
+    try {
+      await import('@/lib/engine-polyfills');
+      await typed('');
+      const input = host.querySelector('input')!;
+      const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!;
+      await act(async () => { setValue.call(input, '>'); input.dispatchEvent(new Event('input', { bubbles: true })); });
+      expect(host.querySelector('input')?.value).toBe('>');
+      expect(host.querySelector('[role="option"][data-value="session.switchModel"]')).not.toBeNull();
+    } finally {
+      Object.defineProperty(Map, 'groupBy', groupBy);
+      if (checkVisibility) Object.defineProperty(Element.prototype, 'checkVisibility', checkVisibility);
+      unregister();
+      trigger.remove();
+    }
+  });
+
   it('holds the result rows while the words are being searched, never "no results" first', async () => {
     let answer!: (items: SearchItem[]) => void;
     fixture.search.mockReset().mockImplementation(() => new Promise<SearchItem[]>((resolve) => { answer = resolve; }));
@@ -224,7 +300,7 @@ describe('palette search reading', () => {
     expect(host.textContent).not.toContain('palette.noResults');
     expect(host.querySelector('[data-testid="go-to-pending"] [data-unknown]')).not.toBeNull();
     await act(async () => answer(fixture.results.slice(1, 2)));
-    await vi.waitFor(() => expect(taskRows()).toEqual(['fresh-1']));
+    await vi.waitFor(() => expect(sessionRows()).toEqual(['fresh-1']));
     expect(host.querySelector('[data-testid="go-to-pending"]')).toBeNull();
   });
 
@@ -263,20 +339,20 @@ describe('palette search reading', () => {
     await vi.waitFor(() => expect(host.querySelector('[role=alert]')).not.toBeNull());
     expect(host.textContent).not.toContain('palette.noResults');
     await act(async () => { (host.querySelector('[role=alert] button') as HTMLButtonElement).click(); });
-    await vi.waitFor(() => expect(taskRows()).toEqual(['fresh-2']));
+    await vi.waitFor(() => expect(sessionRows()).toEqual(['fresh-2']));
   });
 
   it('a search read before whose read again fails says so with a retry, its rows staying', async () => {
     fixture.search.mockReset().mockImplementation(async () => fixture.results.slice(3, 4));
     await typed('fresh-3');
-    await vi.waitFor(() => expect(taskRows()).toEqual(['fresh-3']));
+    await vi.waitFor(() => expect(sessionRows()).toEqual(['fresh-3']));
     fixture.search.mockReset().mockRejectedValue(new Error('index gone'));
     const now = Date.now();
     const clock = vi.spyOn(Date, 'now').mockReturnValue(now + 6_000);
     try {
       await typed('fresh-3');
       await vi.waitFor(() => expect(host.querySelector('[role=alert]')).not.toBeNull());
-      expect(taskRows()).toEqual(['fresh-3']);
+      expect(sessionRows()).toEqual(['fresh-3']);
     } finally { clock.mockRestore(); }
   });
 
@@ -290,16 +366,18 @@ describe('palette search reading', () => {
     await typed('f');
     await vi.waitFor(() => expect(answers).toHaveLength(1));
     await act(async () => answers[0]!(fixture.results.slice(0, 3)));
-    await vi.waitFor(() => expect(taskRows()).toHaveLength(3));
+    await vi.waitFor(() => expect(sessionRows()).toHaveLength(3));
+    // The typed words are marked in a row's name, as in the search panel's rows (one panel, one Highlighted).
+    expect([...host.querySelectorAll('[data-testid="go-to-row"][data-id^="task:"] mark')].map((mark) => mark.textContent.toLowerCase())).toContain('f');
 
     const counts: number[] = [];
-    const watch = new MutationObserver(() => { counts.push(taskRows().length); });
+    const watch = new MutationObserver(() => { counts.push(sessionRows().length); });
     watch.observe(host, { subtree: true, childList: true, attributes: true });
     const input = host.querySelector('input')!;
     const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!;
     for (const [index, words] of ['fr', 'fre', 'fres'].entries()) {
       await act(async () => { setValue.call(input, words); input.dispatchEvent(new Event('input', { bubbles: true })); });
-      expect(taskRows().length).toBeGreaterThan(0);
+      expect(sessionRows().length).toBeGreaterThan(0);
       expect(host.querySelector('[data-testid=go-to] [role=listbox][data-stale]')).not.toBeNull();
       // Dimmed only by `.gg-stale` (after 150 ms, styles/staleResultsDelay.test.ts): nothing changes at once.
       const retainedGroup = host.querySelector('[data-testid="go-to-row"][data-id^="task:"]')!.closest('.gg-stale')!;

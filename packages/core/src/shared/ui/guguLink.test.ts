@@ -28,18 +28,18 @@ describe.each([['a current browser', false], ['an old WebView', true]])('parseGu
     expect(parse(`gugu://chat/${CHAT}/message/${MESSAGE}`)).toEqual({ kind: 'chat', chatId: CHAT, messageId: MESSAGE })
     expect(parse(`gugu://file/${CHAT}`)).toMatchObject({ kind: 'file', itemId: CHAT })
     expect(parse('gugu://session/s%201')).toEqual({ kind: 'session', sessionId: 's 1' })
-    expect(parse('gugu://project/p1')).toEqual({ kind: 'project', projectId: 'p1' })
+    expect(parse('gugu://project/p1')).toEqual({ kind: 'chat', chatId: 'p1' })
   })
 
   it('keeps what a custom scheme URL always meant at the edges', () => {
     // Space around a URL is not part of it.
-    expect(parse('  gugu://project/p1 ')).toEqual({ kind: 'project', projectId: 'p1' })
+    expect(parse('  gugu://project/p1 ')).toEqual({ kind: 'chat', chatId: 'p1' })
     // No authority is no link, not a host found in the path.
     expect(parse('gugu:///ext/kanban/board')).toBeNull()
     expect(parse('gugu:ext/kanban/board')).toBeNull()
     // A backslash stays what it was written as: never a path separator.
     expect(parse('gugu://ext/kanban/a\\b')).toMatchObject({ kind: 'app', extensionId: 'kanban', tab: 'a%5Cb' })
-    expect(parse('gugu://project/a\\b')).toEqual({ kind: 'project', projectId: 'a\\b' })
+    expect(parse('gugu://project/a\\b')).toEqual({ kind: 'chat', chatId: 'a\\b' })
     // A port is a port, 443 too: an App detail link with one is refused.
     expect(parse('gugu://app:443/kanban')).toBeNull()
     expect(parse('gugu://app:80/kanban')).toBeNull()

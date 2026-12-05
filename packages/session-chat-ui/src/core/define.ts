@@ -85,6 +85,8 @@ export type MeasureCtx = {
   bodySize?: (messageId: string) => { width: number; height: number } | undefined;
   /** Latest visible conversation bubble: full text without persisting a manual expansion. */
   latestConversationMessageId?: string | null;
+  /** A conversation bubble that draws its reply mark in its bottom-right corner (`conversationReferenceInBubble`). */
+  replyMarkInBubble?: boolean;
   /** The inline user-message editor replaces the measured bubble. */
   editingMessage?: { itemId: string; text: string; notice?: string };
   /**

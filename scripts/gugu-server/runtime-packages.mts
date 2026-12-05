@@ -32,7 +32,7 @@ export const ADAPTER_BRIDGE_ENTRIES: readonly string[] = [
 /** 这些桥所在的包 —— 与桌面同版本(取仓库装好的那份)。 */
 export const ADAPTER_PACKAGES: readonly string[] = ADAPTER_BRIDGE_ENTRIES.map((entry) => packageNameOf(entry))
 
-/** Playwright runs installed Apps' background HTML on the server (server/extension-background.ts). */
+/** Playwright runs installed Apps' background HTML on the server (session/main/core/apps/server-app-background.ts). */
 export const APP_PAGE_PACKAGES: readonly string[] = ['@playwright/mcp']
 
 /**

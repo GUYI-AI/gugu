@@ -12,12 +12,12 @@ import { action, makeObservable, observable } from 'mobx';
 import { IMPLICIT_SESSION_HOME_PROJECT_ID } from '@shared/core/projects/session-home-project';
 
 /** 一次调用里认出的机器:null = 本机。 */
-export type RoutedMachine = string | null;
+type RoutedMachine = string | null;
 
 /** 一份清单是谁说的:那台机器自己答的(定主,register),还是账号上记着的那份(只给没主的定主,propose)。 */
 export type MachineListSource = 'machine' | 'account';
 
-export class MachineRoutingConflictError extends Error {
+class MachineRoutingConflictError extends Error {
   constructor(channel: string, machines: readonly string[]) {
     super(`[machine-routing] the arguments of ${channel} point at several machines: ${machines.join(', ')}`);
     this.name = 'MachineRoutingConflictError';
@@ -65,7 +65,7 @@ function looksLikeEntityId(value: unknown): value is string {
   return typeof value === 'string' && value.length >= 8 && value.length <= 256 && !/[\s/\\]/.test(value);
 }
 
-export class MachineRegistry {
+class MachineRegistry {
   /**
    * 观察得到:界面 / reaction 读过一个 id 的机器,它登记到某台机器、被忘掉时读的人会被告知。别的机器的项目清单常在界面
    * 之后才到 —— 冷启动先恢复屏上的块,那台机器的项目后登记 —— 读的那一刻答的是「本机」,不告知就一直错着(屏上那条
@@ -199,7 +199,7 @@ export const machineRegistry = new MachineRegistry([IMPLICIT_SESSION_HOME_PROJEC
 // `<固定 id>` 在这边叫 `<固定 id>~<机器>`,发过去时换回来(pty 会话 id 的项目段同理)。只换这一个值,
 // 其余一概原样。
 
-export const MACHINE_ALIAS_SEPARATOR = '~';
+const MACHINE_ALIAS_SEPARATOR = '~';
 
 export function aliasFixedId(fixedId: string, deviceId: string): string {
   return `${fixedId}${MACHINE_ALIAS_SEPARATOR}${deviceId}`;
@@ -220,12 +220,12 @@ export function machineOfAlias(value: string, fixedIds: readonly string[]): stri
 type StringMapper = (value: string) => string;
 
 /** 深拷贝时只改需要改的字符串;一处都没改就原样返回同一个对象。 */
-export function mapStrings<T>(value: T, map: StringMapper, depth = 0): T {
+function mapStrings<T>(value: T, map: StringMapper, depth = 0): T {
   if (typeof value === 'string') return map(value) as T;
   if (!value || typeof value !== 'object' || ArrayBuffer.isView(value) || depth > 12) return value;
   if (Array.isArray(value)) {
     let changed = false;
-    const next = value.map((item) => {
+    const next = value.map((item: unknown) => {
       const mapped = mapStrings(item, map, depth + 1);
       if (mapped !== item) changed = true;
       return mapped;

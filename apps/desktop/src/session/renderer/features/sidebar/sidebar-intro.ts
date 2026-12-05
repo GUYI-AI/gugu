@@ -17,10 +17,10 @@
  *   (docs/design/ui-visual-spec.md §2, check-ui-visual-spec).
  */
 export const SIDEBAR_INTRO_STEPS = ['collapse', 'history'] as const;
-export type SidebarIntroStep = (typeof SIDEBAR_INTRO_STEPS)[number];
+type SidebarIntroStep = (typeof SIDEBAR_INTRO_STEPS)[number];
 /** What is stored: the step it is on, or `ended`. */
-export type SidebarIntroStored = SidebarIntroStep | 'ended';
-export type SidebarIntro = { step: SidebarIntroStored; up: boolean };
+type SidebarIntroStored = SidebarIntroStep | 'ended';
+type SidebarIntro = { step: SidebarIntroStored; up: boolean };
 
 export type SidebarIntroEvent =
   /** The inner sidebar came up (a group, a project or the sample project opened). */

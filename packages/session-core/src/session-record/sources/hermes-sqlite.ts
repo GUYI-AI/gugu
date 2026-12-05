@@ -33,7 +33,8 @@ const READ = 'session_id = ? and (active = 1 or compacted = 1)';
 const COLUMNS = 'id, role, content, tool_call_id, tool_calls, tool_name, timestamp, finish_reason, reasoning, reasoning_content, display_kind, _compressed_summary';
 const READ_PAGE_ROWS = 500;
 // 2: times are whole milliseconds; state saved before that carries fractions.
-const HERMES_RESUME_VERSION = 2;
+// 3: a user message's id is its row id (Hermes' own id for it); state saved before that read `hermes:<row>#0`.
+const HERMES_RESUME_VERSION = 3;
 
 /** Hermes 自己替人塞进对话的用户行(`tui_gateway/server.py` 的显示投影同样不把它们画成用户说的话)。 */
 const SYNTHETIC_USER_KINDS = new Set(['hidden', 'model_switch', 'auto_continue', 'async_delegation_complete']);
@@ -68,7 +69,7 @@ class HermesSqliteSource extends SqlitePollSource<SessionRecordLocator> {
   }
 
   protected open(): { db: Database.Database; dbPath: string } {
-    return openSessionDb({ name: 'hermes state.db', dbPaths: this.locator.roots, table: 'sessions', sessionId: this.locator.providerSessionId });
+    return openSessionDb({ name: 'hermes state.db', dbPaths: this.locator.roots, tables: ['sessions'], sessionId: this.locator.providerSessionId });
   }
 
   /** resume-tail: continue after row `afterId`. A turn cut in half there is matched away by the fill. */
@@ -134,20 +135,16 @@ class HermesSqliteSource extends SqlitePollSource<SessionRecordLocator> {
         if (!row._compressed_summary) this.seen += 1;
         entries.push(...this.decode(row));
       }
-      if (rows.length < READ_PAGE_ROWS) { this.finishNew(entries); return; }
+      const lastPage = rows.length < READ_PAGE_ROWS;
+      // 会话关了(`ended_at`)还没收尾的那一轮,就停在了它最后一行的形状上。
+      if (lastPage && this.openTurn) {
+        const session = this.db!.prepare('select ended_at from sessions where id = ?')
+          .get(this.locator.providerSessionId) as { ended_at: number | null } | undefined;
+        if (session?.ended_at != null) entries.push(this.close(this.openTurn, millis(session.ended_at)));
+      }
       if (entries.length > 0) this.events!.onEntries(entries);
+      if (lastPage) return;
     }
-  }
-
-  private finishNew(entries: RecordEntry[]): void {
-    // 会话关了(`ended_at`)还没收尾的那一轮,就停在了它最后一行的形状上。
-    if (this.openTurn) {
-      const session = this.db!.prepare('select ended_at from sessions where id = ?').get(this.locator.providerSessionId) as
-        | { ended_at: number | null }
-        | undefined;
-      if (session?.ended_at != null) entries.push(this.close(this.openTurn, millis(session.ended_at)));
-    }
-    if (entries.length > 0) this.events!.onEntries(entries);
   }
 
   private close(open: OpenTurn, at: number): RecordEntry {
@@ -175,7 +172,8 @@ class HermesSqliteSource extends SqlitePollSource<SessionRecordLocator> {
       if (isSyntheticUser(row, text)) return [];
       // 上一轮没收尾就来了下一句用户话 ⇒ 上一轮停在了它最后一行的形状上。
       if (this.openTurn) out.push(this.close(this.openTurn, at));
-      if (text) push({ kind: 'message', role: 'user', messageId: key(0), text });
+      // The row id is Hermes' own id for the message: its live answer gives the same one (`userMessageId`).
+      if (text) push({ kind: 'message', role: 'user', messageId: String(row.id), text });
       this.openTurn = { rowId: row.id, kind: 'user' };
       return out;
     }
@@ -204,17 +202,20 @@ class HermesSqliteSource extends SqlitePollSource<SessionRecordLocator> {
       return out;
     }
     this.openTurn = null;
-    // Hermes 自己把 `error` / `agent_error` / `content_filter` 都算作出错(`hermes_state.py` 的 finish_reason 分类);
-    // 这里把 `content_filter` 细分成 ACP 的「被拒」(`refusal`),Hermes 的分类里没有这一档。
-    const boundary: RecordBoundary =
-      row.finish_reason === 'content_filter'
-        ? { kind: 'turn_end', stopReason: 'refusal' }
-        : row.finish_reason === 'error' || row.finish_reason === 'agent_error'
-          ? { kind: 'turn_failed' }
-          : { kind: 'turn_end', stopReason: 'end_turn' };
+    const boundary = finishedTurnBoundary(row);
     out.push(boundaryEntry(`hermes:${row.id}`, at, boundary));
     return out;
   }
+}
+
+function finishedTurnBoundary(row: MessageRow): RecordBoundary {
+  // Hermes 自己把 `error` / `agent_error` / `content_filter` 都算作出错(`hermes_state.py` 的 finish_reason 分类);
+  // 这里把 `content_filter` 细分成 ACP 的「被拒」(`refusal`),Hermes 的分类里没有这一档。
+  return row.finish_reason === 'content_filter'
+    ? { kind: 'turn_end', stopReason: 'refusal' }
+    : row.finish_reason === 'error' || row.finish_reason === 'agent_error'
+      ? { kind: 'turn_failed' }
+      : { kind: 'turn_end', stopReason: 'end_turn' };
 }
 
 // ─── 映射 ────────────────────────────────────────────────────────────────────
@@ -237,7 +238,7 @@ function contentText(content: string | null): string {
   }
   if (!Array.isArray(parts)) return '';
   return parts
-    .map((part) => (typeof part === 'string' ? part : (asRecord(part)?.text as string | undefined) ?? ''))
+    .map((part: unknown) => (typeof part === 'string' ? part : (asRecord(part)?.text as string | undefined) ?? ''))
     .filter(Boolean)
     .join('\n');
 }
@@ -252,7 +253,7 @@ function toolCallsOf(raw: string | null): NormalizedEvent[] {
     return [];
   }
   if (!Array.isArray(calls)) return [];
-  return calls.flatMap((value): NormalizedEvent[] => {
+  return calls.flatMap((value: unknown): NormalizedEvent[] => {
     const call = asRecord(value);
     const fn = asRecord(call?.function);
     if (typeof call?.id !== 'string') return [];

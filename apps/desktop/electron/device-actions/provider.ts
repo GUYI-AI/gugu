@@ -26,11 +26,11 @@ const KNOWN_CODES: ReadonlySet<string> = new Set<DeviceActionErrorCode>([
  */
 const PICTURE_MAX_BASE64 = 700_000
 
-export type ConnectResult =
+type ConnectResult =
   | { ok: true }
   | { ok: false; code: 'os_permission' | 'execution_failed' | 'unsupported' | 'unknown_group'; message: string; settingsUrl?: string; restart?: true }
 
-export interface DeviceActionsProvider {
+interface DeviceActionsProvider {
   provider: DeviceActionProvider
   capability(): DeviceActionsCapability | null
   /** 这台电脑这个平台上有的分组(界面顺序)。 */
@@ -52,7 +52,7 @@ export interface DeviceActionsProvider {
 }
 
 /** 把一个错误统一成设备动作的结果(族里抛什么都行,这里收口)。 */
-export function outcomeOfError(error: unknown, appTitle: string): Outcome {
+function outcomeOfError(error: unknown, appTitle: string): Outcome {
   if (error instanceof MacScriptPermissionError) {
     return error.pending
       ? { ok: false, code: 'os_permission', message: `"${error.app}" did not answer: macOS is most likely asking on this computer whether 咕咕 may control ${error.app}. Click "Allow" there, then retry.` }

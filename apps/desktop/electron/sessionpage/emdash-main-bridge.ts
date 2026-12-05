@@ -5,39 +5,46 @@
 // `gugu-bundle-emdash-taskpage` esbuild plugin (vite.config.mts) has a stable entry point to bundle
 // → dist-electron/taskpage/emdash-main-bridge.cjs. The host (gugu main.ts) requires that .cjs and calls
 // the ONE entry + bridges IPC — it never reaches into the session backend's DB / pty / services individually.
+import { wireProvidedTools } from './provided-tools-wiring'
+import { wireAppCloudRealtime } from './app-cloud-realtime'
+// 资源库 → MCP: the host's gugu / connected-apps tool listers, handed in when this module loads, before any boot.
+wireProvidedTools()
+wireAppCloudRealtime()
 export { injectEmdashPromptDetached } from '../session/main/core/acp/inject-prompt'
 export { setSessionIdentityHost } from '../session/main/core/sessions/session-identity-host'
 export { recordConfirmedDeviceSleep } from '../session/main/core/activity/collector'
-export { readAssistantWorkOwnerReceipts } from '../session/main/core/sessions/assistant-work-owner-receipts'
 export { commitOwnerNotification } from '../session/main/core/sessions/owner-notifications'
-export { deliverPasswordBetaDecision, deliverPasswordBetaSaveResult } from '../session/main/core/sessions/password-beta-delivery'
+export { deliverPasswordBetaDecision, deliverPasswordBetaSaveResult } from './password-beta-delivery'
 export { installPasswordBetaHost, passwordBetaAgent, passwordBetaRemoteHandlers } from '../password-vault/beta-host'
+import { passwordVaultForHost } from '../password-vault/beta-host'
+import { bindHostPasswordVault } from '../session/main/core/password-vault/host-password-vault'
+// The session backend reaches the host's vault through this port; bound when this module loads, before installPasswordBetaHost.
+bindHostPasswordVault(passwordVaultForHost)
 export { createServerPasswordAgent } from '../password-vault/server-agent'
 export { passwordRequestPresentation } from '../session/main/core/sessions/password-beta-presentation'
-export { serverTaskPrivateLogin } from '../session/main/core/extensions/task-page-host'
+export { serverSessionPrivateLogin } from '../session/main/core/apps/session-app-page-host'
 export { archiveSession } from '../session/main/core/sessions/archiveSession'
 // #3938 The bound session's model for the agent's card (presence `model_name`), and when to ask again.
 export { sessionModelName } from '../session/main/core/sessions/session-model-name'
 export { onSessionModelChanged } from '../session/main/core/sessions/session-model-events'
 // #3884 The host's quit intent reaches session starts before the shutdown closes what an engine needs.
 export { beginSessionLifeHostQuit } from '../session/main/core/sessions/session-life'
-export { createDesktopAccountClosureHost } from '../session/main/core/desktop-account-closure'
-export { createDesktopAccountClosureV2Host } from '../session/main/core/desktop-account-closure-v2'
+export { createDesktopAccountClosureHost } from './desktop-account-closure'
+export { createDesktopAccountClosureV2Host } from './desktop-account-closure-v2'
 // Session ids written as a prefix are matched against this machine's session list (main.ts localAddressRows).
 export { listSessions as listLocalSessions } from '../session/main/core/session-timeline/service'
 // session_message's reply_to_message_id written short is matched against the deliveries the caller was given.
 export { receivedMessageIds } from '../session/main/core/sessions/session-orchestration'
-export { appInbox } from '../session/main/core/extensions/app-inbox'
+export { appInbox } from '../session/main/core/apps/app-inbox'
 // #1607 node 5: pushes from another computer for an App projection watched from here; the host's requester hands them over.
-export { projectionRemoteEvent } from '../session/main/core/extensions/projection-remote-viewer'
+export { projectionRemoteEvent } from '../session/main/core/app-pages/projection-remote-viewer'
 export {
   bootEmdashModule,
   startSessionpageSearchBackfill,
   startNativeConversationInboxHost,
   setSessionAdmissionPreparation,
-  assistantPanelLocal,
+  connectionLocal,
   readCurrentActivityInput,
-  readCurrentAssistantWorkInput,
   disposeEmdashModule,
   emdashRpcRouter,
   // @@@sessionpage TASKPAGE-FUSION — control-channel entries: the host injects a new ACP turn into a
@@ -47,19 +54,18 @@ export {
   ensureEmdashSession,
   reloadEmdashSession,
   applyEmdashSessionModelSelection,
-  // #6396 宿主往活会话里递一件事(改名告知一行 + agent 下一轮开头的新身份)。
+  // 宿主往活会话里递一件事(见 SessionManager.announce)。
   announceEmdashSession,
   exportEmdashRawAcpLog,
   emdashSessionSummaries,
   emdashSessionpageSessionFacts,
-  // @@@sessionpage TASKPAGE-FUSION — a project's display name, so the host can name the gugu group it
-  // mirrors that project onto (spec ⑨「项目 = 群」) without deep-importing the session backend's projects/DB layer.
-  emdashProjectName,
   emdashProjectRoot,
-  emdashProjectOfGroup,
   emdashBirthGroup,
+  emdashBirthExpert,
+  emdashPrivateFolder,
   // 资源库 → MCP:这条任务带上的那几台(会话能力包的桥问它)。
   emdashLibraryMcpForSession,
+  emdashLibrarySkillsForSession,
   emdashRecordLibraryMcp,
   // #4277 日志按账号分文件:宿主在 owner 边界处叫它,会话页那份 gugu-task.log 跟着切。
   setSessionpageLogFileOwner,
@@ -89,32 +95,25 @@ export {
   // agent 的 session_* 跨机器(owner 2026-09-30):别的机器发来的动作、本机发起方的自述、「这个 id 在不在本机」。
   // 同 runEmdashExtensionAction 那条教训:漏在这张清单外只会在真有人跨机器时才炸。
   runRemoteSessionAction,
-  // 离开这台机器的动作:本地项目 id 不出这台机器(cross-machine-sessions 的唯一出口 call 调它)。
-  assertOutboundProjectIds,
-  readAssistantWorkReceipts,
   sessionCallerFacts,
   localSessionIds,
   // 宿主的唤醒入口要读它:引擎进程在不在跑、归宿主还是 tmux(漏在这里只会在唤醒时才发现)。
   sessionProcess,
   setOtherMachines,
-  // A session is named at creation; the identity host numbers default names (task-name.ts).
-  setTaskNamer,
-  setTaskNameOwner,
-  hasPendingTaskNames,
-  adoptLegacyTaskNames,
+  // A session is named at creation; the identity host numbers default names (session-name.ts).
+  setSessionNamer,
+  setSessionNameOwner,
+  hasPendingSessionNames,
+  adoptLegacySessionNames,
+  backfillProjectBirthChats,
   // 打开会话那一条路上只有宿主知道的两件事(agent 的会话在哪、本机会话的平台恢复)。
   setSessionOpening,
-  // #7341 第二步 项目跨设备:`projects.*` 的项目群四件事由宿主实现(sessionpage-project-group-binding.ts),
-  // 对照变了经 notify 让渲染层重读。漏在这张清单外只会在有人「并进来」时才炸。
-  setProjectGroupHost,
   setAssistantProjectCleanupOwner,
   runPendingAssistantProjectCleanup,
-  notifyProjectGroupBindingChanged,
-  type ProjectGroupHost,
   // agent 的 session_* 跨机器:别的机器问 `agentSession.*` 时由宿主答;别的机器上的 App 发来的消息由这台的 App 发信答。
   setAgentSessionHost,
   answerAppMessage,
-  spawnAgentForExtension,
+  spawnAgentForApp,
   answerAppCall,
   // @@@2374 —— `gugu_session` 的 app_* 动作分派。宿主(main.ts)按 `EmdashBridgeModule`
   // 调它,而那只是个 TS 类型:漏在这张清单外**不会**有任何编译期或加载期报错,直到 agent 真
@@ -125,9 +124,9 @@ export {
   // #6387 系统交给咕咕的 gugu://ext/… 链接。同上一条教训:漏在这里只会在有人点链接时才发现。
   openEmdashLink,
   // #6387 每条会话开场时读:已启用扩展带来的 MCP 程序与 skill。
-  emdashExtensionAgentContributions,
+  emdashAppAgentContributions,
   // #6615 扩展网关经它调 main 托管的扩展程序。
-  emdashExtensionPrograms,
+  emdashAppPrograms,
   // D-30 每条会话开场时读:一个 App 在这台电脑上给了哪些地方,和它在库里的身份。
   emdashAppGiven,
   // F14 少了它,app_check 在哪儿都不列 —— 而症状只是「agent 从来不自检」。
@@ -211,11 +210,11 @@ export {
   // `electron/ipc-bridge`:那样只会把它复制进本 bundle,复制品的窗口永不被赋值,
   // 于是 setTabTitle / setTabBadge / openBrowserTab / reportError / compose
   // 五个动词一律「Renderer not ready」(实机实证)。
-  setExtensionHostWindowChannel,
+  setAppHostWindowChannel,
   setUserPathRefresher,
   setLoginShellEnvProvider,
   setHostCredentialsProbe,
-  type ExtensionHostWindowChannel,
+  type AppHostWindowChannel,
   type EmdashRpcRouter,
   type SessionAction,
   type SessionCallerContext
@@ -224,7 +223,7 @@ export {
 // 不必等 bootEmdashModule 成功(它可失败,失败后宿主继续跑)。注册幂等。
 export { registerWebviewAttachPolicy } from '@main/app/webview-policy'
 // #6615 问题 11 扩展网关给程序盖的调用方上下文(任务、工作副本),每次调用现读。
-export { callerSessionContext as emdashAgentSessionContext } from '@main/core/extensions/extension-programs'
+export { callerSessionContext as emdashAgentSessionContext } from '@main/core/apps/app-programs'
 // @@@touchid-passkey 网页要选通行密钥时,对话框挂在那张网页此刻所在、看得见的咕咕窗口上(停放着 / 窗口收起 ⇒ 无)。
 export { visibleHostOfPage as emdashVisibleHostOfPage } from '@main/core/browser/browser-page-views'
 // #6264「别的机器上的编程只给用 SSH 装上的机器」:
@@ -233,9 +232,7 @@ export { visibleHostOfPage as emdashVisibleHostOfPage } from '@main/core/browser
 export { startSessionPtyAttachServer } from '@main/core/pty/attach/start-attach-server'
 export { broadcastDeviceSessionHostEvent, setDeviceSessionHostShellHandlers } from '@main/host-ws/device-session-host'
 export { setDirectTerminalResolver, type DirectTerminalResolver } from '@main/core/pty/direct-terminal/controller'
-// #113 这台机器的项目记到账号上:那一份,与「它可能变了」的信号(订阅在 boot 之后,同 onEmdashSessionpageReapTrigger)。
-export { deviceProjectsPublished, listDeviceProjectRecords, onDeviceProjectsMaybeChanged } from '@main/core/projects/operations/device-project-records'
-export { projectFoldersPublished } from '@main/core/extensions/extension-bridge'
+export { groupMountsChanged } from '@main/core/apps/app-bridge'
 export { sessionBootTasks } from '../session/main/core/boot-tasks'
 export { flushViewState, viewStateSnapshot } from '@main/core/view-state/view-state-service'
 // @@@device-preferences — the first-frame answer (with the one-time move of the old keys) and the host's followers.

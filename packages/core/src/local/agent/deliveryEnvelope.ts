@@ -1,5 +1,4 @@
 import { storedMessageLink } from '../../shared/ui/guguLink'
-import { SESSION_ATTACHMENTS_MARKER } from '../../cloud/sessionAttachments'
 import { encodeTypedId } from '../../shared/typedId.mjs'
 import { findMentionSpans } from '../../shared/mentionToken.mjs'
 import type { ChatKind, ListenMode } from '../../shared/types/chat'
@@ -26,7 +25,7 @@ import { describeReactions } from '../../shared/ui/reactionCatalog'
  * 来路 = 回程。取值直接标记这条渠道要用的回程工具，agent 不必再做一次映射。
  *
  */
-export type DeliveryRouteKind = GuguRoutedKind
+type DeliveryRouteKind = GuguRoutedKind
 
 /**
  * 经咕咕送达的渠道（#4562 收敛：local-direct 并入 session-direct）：它们都有一个咕咕发信人、一条稳定来源消息。
@@ -39,7 +38,7 @@ export type DeliveryRouteKind = GuguRoutedKind
  * `app`：一个 App 里的事(云端叫醒 agent,内容由 App 自己的程序给,`appInbox.ts`):回程是这个 App 的工具,怎么调由 App 写在 `arrival` 里,
  * ❌ 进任何聊天。
  */
-export type GuguRoutedKind = 'chat' | 'session-direct' | 'extension' | 'system' | 'scheduled' | 'app'
+type GuguRoutedKind = 'chat' | 'session-direct' | 'extension' | 'system' | 'scheduled' | 'app'
 
 /** 每条渠道**真实存在**的回程工具名（#4191 原子工具面）；扩展、咕咕系统、到点的已安排那几条没有。 */
 const RETURN_TOOL_BY_ROUTE: Record<Exclude<GuguRoutedKind, 'extension' | 'system' | 'scheduled' | 'app'>, string> = {
@@ -104,11 +103,8 @@ export function arrivalHint(route: DeliveryRouteKind, mode: DeliveryMode | null 
   return route === 'chat' && chatKind === 'dm' ? `${hint} After replying through message_send, finish this turn without repeating the answer or adding a separate task summary here.` : hint
 }
 
-/** A session message's files are references (`withSessionAttachments`): the next step is said where they arrive. */
-const SESSION_FILES_ARRIVAL = 'Its files are references: message_download_file {source_attachment_id} saves one on this computer.'
-
 /** #6562 没有发送者的系统消息是通知:不是请求。 */
-export type DeliveryMode = 'notice' | 'task'
+type DeliveryMode = 'notice' | 'task'
 
 /**
  * 一条投递进入 agent prompt 前的全部现场事实。
@@ -155,10 +151,9 @@ type CommonEnvelopeFacts = {
    */
   messageContext?: string | null
   /**
-   * 群/话题此刻生效的群规(#3641 会话态必达)。`version` 每条都带(一格事实:agent 据此知道规矩在、是哪一版);
-   * `text` 只在这段上下文还没收到过这一版时才给(原文,不砍字不翻译);`''` = 群规被清空了。
+   * 群/话题的群规原文,不砍字不翻译;null = 这里现在没有群规。
    */
-  groupRules?: { version: string; text: string | null } | null
+  groupRules?: { text: string | null } | null
   /** #6562 系统通知是「不是请求」（见 `arrivalHint`）。 */
   mode?: DeliveryMode | null
   /** session-direct:发信方自己声明的发完以后去向(owner 10-17「相当于一种协议」),不是程序推出的状态。 */
@@ -233,7 +228,6 @@ export function renderDeliveryEnvelope(facts: DeliveryEnvelopeFacts): string {
     attr('source_link', facts.sourceLink),
     attr('at', facts.at),
     attr('listen_mode', facts.listenMode),
-    attr('rules', facts.groupRules?.version),
     attr('mode', facts.mode),
     attr('then', facts.then),
     attr('in_reply_to', facts.inReplyTo),
@@ -245,12 +239,11 @@ export function renderDeliveryEnvelope(facts: DeliveryEnvelopeFacts): string {
       `  <reply_to msg="${escapeXmlAttribute(facts.replyTo.messageId)}" from_id="${escapeXmlAttribute(facts.replyTo.fromId)}"${replyToFrom}><![CDATA[${toCdata(facts.replyTo.preview)}]]></reply_to>`,
     )
   }
-  if (facts.groupRules && facts.groupRules.text !== null) {
-    const version = escapeXmlAttribute(facts.groupRules.version)
+  if (facts.groupRules) {
     lines.push(
-      facts.groupRules.text
-        ? `  <group_rules version="${version}"><![CDATA[${toCdata(facts.groupRules.text)}]]></group_rules>`
-        : `  <group_rules version="${version}" removed="true"/>`,
+      facts.groupRules.text !== null
+        ? `  <group_rules><![CDATA[${toCdata(facts.groupRules.text)}]]></group_rules>`
+        : '  <group_rules removed="true"/>',
     )
   }
   if (facts.threadContext) {
@@ -265,7 +258,7 @@ export function renderDeliveryEnvelope(facts: DeliveryEnvelopeFacts): string {
   // ⚠️ 批量外框 `renderDeliveryEnvelopes` 的 arrival 位置**不在本次改动内**(归 delivery-routing 治理)。
   lines.push(
     `<![CDATA[${toCdata(facts.content)}]]>`,
-    `  <arrival>${escapeXmlText(arrivalHint(facts.route, facts.mode ?? null, facts.chatKind, facts.ownDm === true, facts.arrival))}${facts.route === 'session-direct' && facts.content.includes(SESSION_ATTACHMENTS_MARKER) ? ` ${SESSION_FILES_ARRIVAL}` : ''}</arrival>`,
+    `  <arrival>${escapeXmlText(arrivalHint(facts.route, facts.mode ?? null, facts.chatKind, facts.ownDm === true, facts.arrival))}</arrival>`,
     '</gugu_delivery>',
   )
   return lines.join('\n')
@@ -794,18 +787,13 @@ export function buildAgentDeliveryEnvelope(
     listenMode?: ListenMode
     threadContext?: string | null
     messageContext?: string
-    groupRules?: { version: string; text: string | null } | null
+    groupRules?: { text: string | null } | null
   } = {},
 ): string {
   const messageTool = toolNames.message.trim()
   if (!messageTool) throw new Error('delivery tool names must be non-empty')
   const isSessionDirect = delivery?.kind === 'session-direct'
-  // #3934 a group webhook's message has no identity.users sender either: the webhook itself is the sender.
-  const webhookSender = !isSessionDirect && input.senderUserId === null ? input.viaWebhook ?? null : null
-  const systemSender = input.senderUserId === null && !webhookSender && input.contentType === 'system' && !isSessionDirect
-  if (input.senderUserId === null && !systemSender && !webhookSender) {
-    throw new Error('only a system or webhook chat message may omit its sender identity')
-  }
+  const { webhookSender, systemSender } = deliverySenderKind(input, isSessionDirect)
   const chatId = isSessionDirect ? null : input.chatId?.trim() || null
   if (!isSessionDirect && !chatId) throw new Error('chat delivery envelope requires a real chat id')
   // The provider-visible names remain validated at the transport boundary, but tool capability and
@@ -815,6 +803,40 @@ export function buildAgentDeliveryEnvelope(
   const chatAnchor = chatInfo.publicId != null ? String(chatInfo.publicId) : chatId ?? 'absent'
   return renderDeliveryEnvelope({
     route: isSessionDirect ? 'session-direct' : 'chat',
+    ...senderFacts(input, guguIds, webhookSender, systemSender),
+    messageId: encodeTypedId('msg', input.messageId),
+    seq: isSessionDirect ? null : input.seq ?? null,
+    ...(!isSessionDirect && input.contentType === 'widget' && input.widgetId
+      ? { widgetId: input.widgetId } : {}),
+    at: timestamp,
+    ...roomFacts(input, chatInfo, chatId, chatAnchor, isSessionDirect),
+    ...contextFacts(input, guguIds, context, isSessionDirect, systemSender),
+    content: input.content,
+  })
+}
+
+/** Who sent it when there is no identity.users sender: a group webhook or a Gugu system message; anything else throws. */
+function deliverySenderKind(
+  input: AgentDeliveryEnvelopeInput,
+  isSessionDirect: boolean,
+): { webhookSender: { id: string; name: string } | null; systemSender: boolean } {
+  // #3934 a group webhook's message has no identity.users sender either: the webhook itself is the sender.
+  const webhookSender = !isSessionDirect && input.senderUserId === null ? input.viaWebhook ?? null : null
+  const systemSender = input.senderUserId === null && !webhookSender && input.contentType === 'system' && !isSessionDirect
+  if (input.senderUserId === null && !systemSender && !webhookSender) {
+    throw new Error('only a system or webhook chat message may omit its sender identity')
+  }
+  return { webhookSender, systemSender }
+}
+
+/** The sender facts: the shown name, the typed id (or the webhook / system anchor), and the actor kind when known. */
+function senderFacts(
+  input: AgentDeliveryEnvelopeInput,
+  guguIds: Map<string, GuguIdentity>,
+  webhookSender: { id: string; name: string } | null,
+  systemSender: boolean,
+): Pick<DeliveryEnvelopeFacts, 'from' | 'fromId' | 'fromType'> {
+  return {
     // @@@envelope-names (#952 回港 #4282) - lead with the human name; keep gugu:N / 群号 as copy-paste CLI anchors.
     from: webhookSender ? webhookSender.name : systemSender ? 'Gugu' : identityShown(guguIds, input.senderUserId!),
     // A system event or a webhook has no addressable identity.users row. Never fabricate user:null.
@@ -823,11 +845,18 @@ export function buildAgentDeliveryEnvelope(
     ...(webhookSender ? { fromType: 'webhook' as const }
       : !systemSender && guguIds.get(input.senderUserId!)?.isAgent !== undefined
         ? { fromType: guguIds.get(input.senderUserId!)!.isAgent ? 'agent' as const : 'human' as const } : {}),
-    messageId: encodeTypedId('msg', input.messageId),
-    seq: isSessionDirect ? null : input.seq ?? null,
-    ...(!isSessionDirect && input.contentType === 'widget' && input.widgetId
-      ? { widgetId: input.widgetId } : {}),
-    at: timestamp,
+  }
+}
+
+/** The room facts of a chat delivery; a session-direct delivery has none of them. */
+function roomFacts(
+  input: AgentDeliveryEnvelopeInput,
+  chatInfo: ChatEnvelopeInfo,
+  chatId: string | null,
+  chatAnchor: string,
+  isSessionDirect: boolean,
+): Pick<DeliveryEnvelopeFacts, 'chat' | 'sourceLink' | 'chatKind' | 'ownDm' | 'whisperTo' | 'viaApp' | 'thread'> {
+  return {
     chat: isSessionDirect ? null : chatAnchor,
     sourceLink: chatId ? storedMessageLink(chatId, input.messageId) : null,
     chatKind: isSessionDirect ? null : chatInfo.kind,
@@ -836,6 +865,18 @@ export function buildAgentDeliveryEnvelope(
     whisperTo: isSessionDirect || !input.whisperTo?.length ? null : input.whisperTo.map((id) => encodeTypedId('user', id)).join(' '),
     viaApp: isSessionDirect ? null : input.viaApp ?? null,
     thread: isSessionDirect || !input.threadRootId ? null : encodeTypedId('msg', input.threadRootId),
+  }
+}
+
+/** The context facts: listen mode, the quoted message, thread and message context, group rules, and the notice mode. */
+function contextFacts(
+  input: AgentDeliveryEnvelopeInput,
+  guguIds: Map<string, GuguIdentity>,
+  context: NonNullable<Parameters<typeof buildAgentDeliveryEnvelope>[6]>,
+  isSessionDirect: boolean,
+  systemSender: boolean,
+): Pick<DeliveryEnvelopeFacts, 'listenMode' | 'replyTo' | 'threadContext' | 'messageContext' | 'groupRules' | 'mode'> {
+  return {
     listenMode: context.listenMode ?? null,
     replyTo: input.replyTo
       ? {
@@ -851,8 +892,7 @@ export function buildAgentDeliveryEnvelope(
       .filter(Boolean).join('\n') || undefined,
     groupRules: isSessionDirect ? null : context.groupRules ?? null,
     mode: systemSender ? 'notice' : null,
-    content: input.content,
-  })
+  }
 }
 
 /**
@@ -1066,5 +1106,5 @@ function toCdata(value: string): string {
 /** Human DMs use the same manual queue as the project composer; agent communications keep their own admission policy. */
 export function isHumanDmDelivery(text: string): boolean {
   const parts = readDeliveryEnvelope(text)?.segments
-  return !!parts?.length && parts.every(({ facts }) => facts?.route === 'chat' && facts.fromType === 'human' && (facts.chatKind === 'ai' || facts.chatKind === 'dm'))
+  return !!parts?.length && parts.every(({ facts }) => facts?.route === 'chat' && facts.fromType === 'human' && facts.chatKind === 'dm')
 }

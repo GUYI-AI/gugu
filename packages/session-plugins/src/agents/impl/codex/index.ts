@@ -17,6 +17,7 @@ import {
   codexSessionBundleDescriptor,
   codexCredentialLifecycle,
   codexProjectTrustArgs,
+  codexThreadPermissionFor,
   GUGU_CODEX_MCP_CONFIG_ENV,
   GUGU_CODEX_NOTIFY_CONFIG_ENV,
   materializeCodexSessionBundle,
@@ -86,7 +87,7 @@ function codexAppServerPlatformArgs(platform: AcpPlatformInjection): string[] {
 
 const sessionBundle = codexSessionBundleDescriptor satisfies SessionBundleDescriptor;
 
-export const plugin = definePlugin(
+const plugin = definePlugin(
   {
     id: 'codex',
     name: 'Codex',
@@ -343,6 +344,11 @@ export const provider = registerPluginBehavior(plugin, {
     // `@agentclientprotocol/codex-acp` —— 那座桥没有 notify / 平台模型目录 / MCP 关闭集合这些通道,
     // 回落过去就是 #5050 那种静默的「探测与会话两个 adapter」。
     bridge: { kind: 'app-runtime', file: 'codex-app-server-acp.mjs' },
+    // The probe thread starts as a Gugu session does (Edit), not under the user's own config.toml default.
+    catalogProbeSessionMeta: (() => {
+      const { profile, threadStart } = codexThreadPermissionFor('edit');
+      return { guguCodex: { permissionProfile: profile, threadStart: { ...threadStart } } };
+    })(),
     buildSpawn: (ctx) => {
       const credentialLifecycle = codexCredentialLifecycle('app-server');
       if (
@@ -487,7 +493,6 @@ export const provider = registerPluginBehavior(plugin, {
 export {
   CODEX_GUGU_CAPABILITY_PACKAGE,
   CODEX_ACP_MINIMUM_VERSION,
-  codexSessionBundleDescriptor,
   materializeCodexSessionBundle,
 };
 

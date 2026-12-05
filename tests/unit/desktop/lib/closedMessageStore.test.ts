@@ -3,13 +3,13 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { IDBFactory, IDBKeyRange, IDBObjectStore as FakeStore } from 'fake-indexeddb'
 import { messageItemFromRow } from '@gugu/core/cloud/messageItem'
 import type { ImMessageBatch } from '../../../../apps/desktop/src/session/shared/core/im-messages'
-import { createLocalMessageStore } from '../../../../apps/desktop/src/lib/localMessageStore'
+import { createLocalMessageStore } from '../../../../apps/desktop/src/lib/messages/localMessageStore'
 import { initializeMessages, ingestMessages } from '../../../../apps/desktop/src/lib/messageIngest'
 import { eraseClosedImAccount } from '../../../../apps/desktop/src/lib/imRepository'
 import { openLocalSyncDb } from '../../../../apps/desktop/src/lib/localSyncDb'
 import { requestResult, transactionDone } from '../../../../apps/desktop/src/lib/indexedDbHandle'
 
-const names = ['messages', 'ranges', 'tombstones', 'access', 'accounts']
+const names = ['messages', 'ranges', 'tombstones', 'access', 'accounts', 'overlays']
 const stores: ReturnType<typeof createLocalMessageStore>[] = []
 afterEach(() => { for (const store of stores.splice(0)) store.close(); vi.restoreAllMocks(); vi.unstubAllGlobals() })
 function fixture() {
@@ -23,7 +23,7 @@ function batch(owner: string, id: string): ImMessageBatch {
     content_type: 'text', content: 'private cached message', created_at: '2026-11-02T00:00:00Z' }, owner)!
   return { writes: [{ type: 'chatAccess', access: { chatId: 'room', ownMember: true } },
     { type: 'put', message }, { type: 'delete', chatId: 'room', id: 'absent' }], revisions: [],
-    ranges: [{ chatId: 'room', fromSeq: 1, toSeq: 1 }], throughRevision: '7' }
+    ranges: [{ chatId: 'room', fromSeq: 1, toSeq: 1, ev: 1 }], throughRevision: '7' }
 }
 async function snapshot(factory: IDBFactory, owner: string) {
   const db = await requestResult(factory.open('gugu.messages.v1'))
@@ -39,7 +39,7 @@ async function snapshot(factory: IDBFactory, owner: string) {
 const dataRows = (rows: Awaited<ReturnType<typeof snapshot>>) => names.flatMap(name => rows[name])
 
 describe('trusted deletion of the separate phone message database', () => {
-  it('upgrades the dev v1 message database without dropping its cached rows or cursor', async () => {
+  it('upgrades the dev v1 message database without dropping its cached rows or cursor, but drops coverage of no event number', async () => {
     const f = fixture(), opening = f.factory.open('gugu.messages.v1', 1)
     opening.onupgradeneeded = () => {
       const db = opening.result
@@ -52,12 +52,15 @@ describe('trusted deletion of the separate phone message database', () => {
       if (put.type !== 'put') throw new Error('Missing message fixture')
       opening.transaction!.objectStore('messages').put({ accountId: f.a, id: 'kept', chatId: 'room', claimed: '7', message: put.message })
       opening.transaction!.objectStore('accounts').put({ accountId: f.a, through: '7' })
+      opening.transaction!.objectStore('ranges').put({ accountId: f.a, chatId: 'room', root: '', ranges: [{ fromSeq: 1, toSeq: 1 }] })
     }
     const previous = await requestResult(opening); previous.close()
     const store = f.open()
     expect(await store.throughRevision(f.a)).toBe('7')
     expect((await store.windows(f.a, ['room'], 10)).map(row => row.id)).toEqual(['kept'])
     expect((await snapshot(f.factory, f.a)).retired_accounts).toEqual([])
+    expect((await snapshot(f.factory, f.a)).ranges).toEqual([])
+    expect(await store.page(f.a, { chatId: 'room', beforeSeq: 2, limit: 1 })).toMatchObject({ covered: false, ev: null })
   })
 
   it('purges every A row, rejects cached/late/reopened A writes, and keeps B unchanged', async () => {

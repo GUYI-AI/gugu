@@ -20,6 +20,9 @@ import { mountOutline } from './outline.js'
 import { KINDS, SORTS, compareNames, fitTools, comparer, defaultView, fileUnavailable, keepable, keptAs, kindOf, matches, rangeOf, sectionOf, sizeOf, timeLeft, unavailableState, wantsThumb } from './list.js'
 
 const $ = (id) => document.getElementById(id)
+// The block handle moves into the scroller of the block it marks (placeBlockHandle), which a new document or preview
+// render may empty: keep the element itself, not its id.
+const blockControls = $('block-controls'), blockHandle = $('block-handle')
 
 const STRINGS = {
   zh: {
@@ -82,10 +85,10 @@ const STRINGS = {
     noWorkspace: '这里没有文件。在聊天或任务里打开「文件」，或者从聊天里的文件「用文件打开」。',
     noFiles: '这里还没有文件。',
     folderEmpty: '这个文件夹还是空的。',
-    taskHomeNote: '没选项目的任务都在这个文件夹工作',
+    taskHomeNote: '没选文件夹的智能体都在这个文件夹工作',
     folderMachineOffline: '{machine} 现在离线，上线后才能看这个文件夹。',
     folderGone: '这个文件夹在 {machine} 上找不到了。',
-    taskHomeEmptyDetail: '没选项目的任务都在这个文件夹工作，agent 写的文件会出现在这里。',
+    taskHomeEmptyDetail: '没选文件夹的智能体都在这个文件夹工作，智能体写的文件会出现在这里。',
     listing: '正在读取…',
     noMatch: '没有文件名含「{q}」的文件。',
     denied: '这个应用没有读取{folder}的权限。',
@@ -106,6 +109,8 @@ const STRINGS = {
     offline: '离线：改动会在回线后补上',
     gone: '这个文件不在了：被删掉了，或者你已经不在这个对话里。',
     readOnly: '只读',
+    readOnlyFile: '只读：这个文件不能改。要改，创建一个可写副本。',
+    writableCopy: '创建可写副本',
     notUtf8ReadOnly: '这个文件不是 UTF-8 编码，在这里只能看，不能改。',
     previewCut: '全文较大，预览只显示前 {size}，请在源码里看全文。',
     deletedHere: '这个文件已经被删除了。正文还在，保存一下就重新建出来。',
@@ -149,9 +154,9 @@ const STRINGS = {
     insertDivider: '分割线',
     insertReloaded: '文档已重新载入，请重新选择插入位置。',
     emptyTitle: '这份文档还是空的',
-    emptyHint: '直接开始写，或者请 agent 起个草稿',
+    emptyHint: '直接开始写，或者请智能体起个草稿',
     emptyWrite: '开始写',
-    emptyDraft: '请 agent 起草',
+    emptyDraft: '请智能体起草',
     emptyAsk: '帮我起草这份文档，内容：',
     apply: '应用',
     discard: '放弃',
@@ -177,7 +182,7 @@ const STRINGS = {
     createdBy: '{who} 于 {time} 创建',
     editedBy: '{who} 于 {time} 编辑',
     editedAt: '编辑于 {time}',
-    agent: 'Agent',
+    agent: '智能体',
     system: '系统',
     sources: '来源消息',
     source: '第 {n} 条',
@@ -246,8 +251,6 @@ const STRINGS = {
     d_where: '位置',
     d_stored: '存放',
     d_keep: '保留',
-    d_versions: '版本',
-    d_version: '第 {n} 版',
     noCopy: '没有云端副本',
     machineOnline: '在线',
     machineOffline: '离线',
@@ -333,10 +336,10 @@ const STRINGS = {
     noWorkspace: 'There are no files here. Open Files in a chat or task, or use it to open a file from a chat.',
     noFiles: 'No files here yet.',
     folderEmpty: 'This folder is empty.',
-    taskHomeNote: 'Tasks without a project work in this folder',
+    taskHomeNote: 'Agents without a folder work in this folder',
     folderMachineOffline: '{machine} is offline. This folder can be read once it is back.',
     folderGone: 'This folder is no longer on {machine}.',
-    taskHomeEmptyDetail: 'Tasks without a project work in this folder; what their agents write shows up here.',
+    taskHomeEmptyDetail: 'Agents without a folder work in this folder; what their agents write shows up here.',
     listing: 'Loading…',
     noMatch: 'No file name contains “{q}”.',
     denied: 'This App may not read this folder.',
@@ -357,6 +360,8 @@ const STRINGS = {
     offline: 'Offline: changes catch up when back online',
     gone: 'This file is gone: it was deleted, or you are no longer in this chat.',
     readOnly: 'Read-only',
+    readOnlyFile: 'Read-only: this file cannot be changed. To change it, make a writable copy.',
+    writableCopy: 'Make a writable copy',
     notUtf8ReadOnly: 'This file is not UTF-8: you can read it here, not change it.',
     previewCut: 'This file is large: the preview shows its first {size}. Read the whole file in its source.',
     deletedHere: 'This file has been deleted. Its text is still here: saving makes the file again.',
@@ -497,8 +502,6 @@ const STRINGS = {
     d_where: 'Location',
     d_stored: 'Kept on',
     d_keep: 'Keep',
-    d_versions: 'Versions',
-    d_version: 'Version {n}',
     noCopy: 'No cloud copy',
     machineOnline: 'online',
     machineOffline: 'offline',
@@ -659,7 +662,7 @@ async function previewKit() {
 // A Workspace page starts when its folder or file is opened. Prepare its existing reader while it awaits context.
 const previewReady = previewKit().then((md) => ({ md }), (error) => ({ error }))
 // The headings of the document being read, beside it (outline.js).
-mountOutline($('outline'), $('preview'))
+mountOutline($('outline'), $('preview'), $('preview-doc'))
 
 // A leading `---` block is the file's front matter, as the preview reads it: one quiet block, not the setext heading
 // lezer's markdown makes of `key: value` above the closing `---`.
@@ -820,7 +823,7 @@ function renderChrome() {
     $(`fmt-${fmt}`).setAttribute('aria-label', t[fmt])
     $(`fmt-${fmt}`).title = t[fmt]
   }
-  $('block-handle').setAttribute('aria-label', t.blockActions)
+  blockHandle.setAttribute('aria-label', t.blockActions)
   $('outline').setAttribute('aria-label', t.outline)
   $('doc-empty-title').textContent = t.emptyTitle
   $('preview-cut').textContent = fmt(t.previewCut, { size: sizeOf(LONG_TEXT) })
@@ -1716,8 +1719,11 @@ function enterFolder(folderId) {
     $('filter-clear').hidden = true
   }
   showSearch(false)
-  renderList()
   $('file-list').scrollTop = 0
+  // A chat folder found by a search whose way up is not read yet: read as a page left in it is (refreshList), the folders
+  // above it with it. Drawn before that, it is not among what was read and would be taken for gone.
+  if (!inWorkspace() && state.root === 'chat' && folderId && !state.entries.some((e) => e.id === folderId)) return void refreshList()
+  renderList()
   // A folder is read when it is entered, once (a chat's again on a refresh).
   if (inWorkspace()) void listFolder(folderId ?? '')
   else if (state.root === 'chat') readChatFolder(folderId ?? '')
@@ -1907,13 +1913,13 @@ function fileMark(entry) {
 
 // ─── thumbnails ─────────────────────────────────────────────────────────────
 // An image is read as any image file is (files.open read-only, its blob), drawn small once, and kept for this page by
-// its id and version; only the ones scrolled into view are read, a few at a time. A file kept on a machine is never
+// its id and when it last changed; only the ones scrolled into view are read, a few at a time. A file kept on a machine is never
 // read for its picture (that would upload it), nor one of a working copy on another machine (`wantsThumb`'s `far`): it
 // keeps its suffix.
 const farCopy = () => !!copyOf()?.deviceId || copyOf()?.thisMachine === false
 const thumbHere = (entry) => wantsThumb(entry, inCopy(entry) && farCopy())
 
-const thumbs = new Map() // `${id}:${version}` → Promise<object URL | null>
+const thumbs = new Map() // `${id}:${updatedAt}` → Promise<object URL | null>
 const thumbWaiting = []
 let thumbsReading = 0
 const thumbSeen = typeof IntersectionObserver === 'function'
@@ -1928,7 +1934,7 @@ const thumbSeen = typeof IntersectionObserver === 'function'
 
 function thumbInto(el, entry) {
   if (!thumbSeen) return
-  const key = `${entry.id}:${entry.version ?? ''}`
+  const key = `${entry.id}:${entry.updatedAt ?? ''}`
   const draw = (url) => {
     if (!url) return
     el.style.backgroundImage = `url("${url}")`
@@ -2021,6 +2027,16 @@ window.addEventListener('mouseup', (event) => {
 function openFile(entry, intent = 'navigate') {
   if (entry.storedOn) void refreshList()
   return openInHost(entry, false, intent)
+}
+
+// A read-only file (entry.readOnly): a lock at the row's end, what it means on hover.
+function readOnlyMark() {
+  const mark = Object.assign(document.createElement('span'), { className: 'file-lock', title: state.t.readOnlyFile })
+  mark.setAttribute('aria-label', state.t.readOnly)
+  const lock = document.createElement('gugu-icon')
+  lock.setAttribute('name', 'lock')
+  mark.append(lock)
+  return mark
 }
 
 // A cloud copy kept for a while (entry.keep.expiresAt): how long it has left, faint (owner 10-28) — the day it goes on hover.
@@ -2175,7 +2191,7 @@ function listItem(entry, now = new Date(Date.now())) {
   if (folder) dropOnto(li, entry.id)
   // At the row's end: how long its cloud copy has left, and the machine it stays on.
   li.append(open)
-  const marks = [expiredMark(entry) ?? keepMark(entry, now), entry.storedOn ? storedOnMark(entry.storedOn) : null].filter(Boolean)
+  const marks = [entry.readOnly ? readOnlyMark() : null, expiredMark(entry) ?? keepMark(entry, now), entry.storedOn ? storedOnMark(entry.storedOn) : null].filter(Boolean)
   if (marks.length) {
     const box = Object.assign(document.createElement('span'), { className: 'file-marks' })
     box.append(...marks)
@@ -2223,10 +2239,10 @@ function gridItem(entry, now) {
 
 // File rows and grid cells use the page's existing menu, with the same actions and permission checks.
 // Whether this person may delete a file, asked as its menu opens (a list does not carry it: a whole folder's answer cost
-// seconds before its first row). One answer per version of the entry: a change to it is a new version, asked again.
-const deletable = new Map() // `${id}:${version}` → Promise<boolean>
+// seconds before its first row). One answer per content of the entry: a change to it (its updatedAt) is asked again.
+const deletable = new Map() // `${id}:${updatedAt}` → Promise<boolean>
 const deletableSaid = new Map() // the same key → the answer, once it is back
-const deletableKey = (entry) => `${entry.id}:${entry.version}`
+const deletableKey = (entry) => `${entry.id}:${entry.updatedAt}`
 function mayDelete(entry) {
   if (!canWriteHere(entry) || entry.systemRole) return Promise.resolve(false)
   const key = deletableKey(entry)
@@ -2274,6 +2290,8 @@ function fileMenuItems(target, entry, { canDelete = false, head = false } = {}) 
     ...(openIn.some((row) => !row.separator) ? [{ text: t.openIn, children: openIn }] : []),
     // Where it came from: only a file a message carried.
     ...(entry.sourceMessageIds?.length ? [{ text: t.showInChat, run: () => showSource(entry.sourceMessageIds.at(-1)) }] : []),
+    // A read-only file's way to change: a writable copy of it, opened in a new tab.
+    ...(entry.readOnly && canWriteHere(entry) ? [{ text: t.writableCopy, run: () => writableCopyOf(entry) }] : []),
     // A working copy's folder makes and uploads into itself.
     ...(folder && copy && canWriteHere() && !head ? makeHereItems(() => enterFolder(entry.id)) : []),
     // Forward and Download: daily sharing. A chat folder's folder has neither; a working copy's sends to a chat.
@@ -2348,7 +2366,7 @@ const makeHereItems = (then = () => {}) => [
   { text: state.t.upload, disabled: state.uploading, run: () => { then(); pickUpload() } },
 ]
 
-// Preserve the existing immediate-open and per-version deletion authorization for both entry points.
+// Preserve the existing immediate-open and per-content deletion authorization for both entry points.
 function showFileMenu(anchor, entry, items, context = {}) {
   const said = deletableSaid.get(deletableKey(entry))
   toggleMenu(anchor, items(said === true), { ...context, entry })
@@ -2777,7 +2795,7 @@ async function uploadFiles(place = { chat: state.ctx.chat.id, ...(state.folder ?
 // A name that was already there (子文件夹): the folder kept both — the database gave the new one 「 (n)」. The host says
 // which file it clashed with (`clashWith`): this page never guesses from a name (a file picked as 「photo (2).jpg」 is just
 // that; an NFD name from macOS is the same name). Asked once the files are in: keep both, or put the new content in the
-// old file (its next version; a text file cannot be replaced, so its new copy can only be dropped).
+// old file (its new content; a text file cannot be replaced, so its new copy can only be dropped).
 function askAboutNames(arrived, before) {
   const t = state.t
   const clashes = []
@@ -2828,7 +2846,7 @@ function askAboutNames(arrived, before) {
         const file = await gugu.files.open(entry, { readOnly: true })
         const blob = await file.blob()
         file.close()
-        await gugu.files.replace(old, blob, { expectedVersion: old.version })
+        await gugu.files.replace(old, blob, { expectedUpdatedAt: old.updatedAt })
         await gugu.files.remove(entry)
         return { ...old, contentType: entry.contentType }
       }))
@@ -2873,7 +2891,7 @@ function closeCurrent() {
 function clearShownFile() {
   syncBlockControls()
   $('editor').replaceChildren()
-  $('preview').replaceChildren()
+  $('preview-doc').replaceChildren()
   $('peers').replaceChildren()
   $('doc-empty').hidden = $('preview-cut').hidden = true
   document.body.classList.remove('empty-doc')
@@ -3044,7 +3062,7 @@ function bufferFile(cm, entry, initial, readOnly, source) {
 
 const noteDraftFailure = (error) => void gugu.reportError(`Unsaved edits were not kept for after a crash: ${error.message}`, { level: 'hint' })
 
-/** A chat's file goes back as its next version, `files.replace`; a working copy's as itself, wherever it is. */
+/** A chat's file goes back as its new content, `files.replace`; a working copy's as itself, wherever it is. */
 function wholeFileCalls(current) {
   const ref = () => current.entry
   if (current.entry.workspace) {
@@ -3071,7 +3089,7 @@ function wholeFileCalls(current) {
       }
     },
     async write(text) {
-      current.entry = await gugu.files.replace(ref(), new Blob([text], { type: ref().contentType }), { expectedVersion: ref().version })
+      current.entry = await gugu.files.replace(ref(), new Blob([text], { type: ref().contentType }), { expectedUpdatedAt: ref().updatedAt })
     },
   }
 }
@@ -3107,7 +3125,8 @@ async function openWhole(entry, token, maxBytes, first = null) {
   if (loaded.kind === 'binary') return showDownloadOnly(entry)
   if (loaded.kind === 'too-large') return showTooLarge(entry, loaded.totalSize)
   current.source = source
-  const readOnly = first?.exact === false || !canWriteHere(entry)
+  // A read-only file (a message's attachment, one made so) is read, never written back: its way to change is a copy.
+  const readOnly = first?.exact === false || !canWriteHere(entry) || entry.readOnly
   current.file = bufferFile(cm, entry, loaded.initial, readOnly, source)
   current.readOnlyNote = first?.exact === false
   current.jsonApply = () => saveWhole(current)
@@ -3274,7 +3293,7 @@ async function mountText(current, preview) {
   const longFile = () => current.entry.size > LONG_TEXT
   const render = () => {
     if (state.current !== current) return
-    md.render($('preview'), longFile() ? firstBytes(file.text, LONG_TEXT) : file.text, { density: 'comfortable', frontmatter: true, sourceLines: true, file: current.entry })
+    md.render($('preview-doc'), longFile() ? firstBytes(file.text, LONG_TEXT) : file.text, { density: 'comfortable', frontmatter: true, sourceLines: true, file: current.entry })
     $('preview-cut').hidden = !longFile()
     current.previewPending = current.previewDeferred = false
     syncBlockControls()
@@ -3604,7 +3623,7 @@ function scheduleBlockHandleHide() {
 }
 
 function scheduleBlockHandleHideUnlessHovered() {
-  if (!$('preview').matches(':hover') && !$('block-controls').matches(':hover')) scheduleBlockHandleHide()
+  if (!$('preview').matches(':hover') && !blockControls.matches(':hover')) scheduleBlockHandleHide()
 }
 
 function hideBlockHandle(force = false) {
@@ -3613,11 +3632,11 @@ function hideBlockHandle(force = false) {
     handleFrame = handleTarget = null
   }
   cancelBlockHandleHide()
-  if (!force && $('block-controls').contains(document.activeElement)) return
+  if (!force && blockControls.contains(document.activeElement)) return
   if (force || !blockMenuOpen) {
-    if ($('block-controls').contains(document.activeElement)) $('preview').focus({ preventScroll: true })
+    if (blockControls.contains(document.activeElement)) $('preview').focus({ preventScroll: true })
     handleBlock = null
-    $('block-controls').hidden = true
+    blockControls.hidden = true
   }
 }
 
@@ -3638,7 +3657,6 @@ function syncBlockControls(reposition = false) {
       bind('pointermove', showBlockHandle)
       bind('pointerenter', cancelBlockHandleHide)
       bind('pointerleave', scheduleBlockHandleHide)
-      bind('scroll', hideBlockHandleOnScroll)
     }
   }
   if (!enabled || changed || reposition) {
@@ -3647,13 +3665,11 @@ function syncBlockControls(reposition = false) {
   }
 }
 
-function hideBlockHandleOnScroll() {
-  hideBlockHandle(true)
-}
-
 function showBlockHandle(event) {
   if (!blockControlsEnabled()) return hideBlockHandle(true)
   cancelBlockHandleHide()
+  // The handle sits inside the pane it serves: pointing at it keeps it where it is.
+  if (blockControls.contains(event.target)) return
   handleTarget = { target: event.target, editorView: event.editorView }
   if (handleFrame === null) handleFrame = requestAnimationFrame(() => {
     try { placeBlockHandle() } catch (error) {
@@ -3683,20 +3699,46 @@ function placeBlockHandle() {
     span = [view.state.doc.lineAt(block.from).number, view.state.doc.lineAt(Math.max(block.from, block.to - 1)).number]
   } else {
     element = element?.closest('[data-line]')
-    const root = $('preview').firstElementChild
+    const root = $('preview-doc').firstElementChild
     if (!element || !root?.contains(element)) return
     while (element.parentElement !== root) element = element.parentElement
     span = spanOf(element.dataset.line)
     if (!previewBlock(view.state, state.cm, span)) return hideBlockHandle(true)
   }
-  // One placement per frame, one geometry call; reading mode never registers this path.
-  const box = editor ? view.coordsAtPos(view.state.doc.line(span[0]).from) : element.getBoundingClientRect()
-  if (!box) return hideBlockHandle(true)
+  // One placement per frame; reading mode never registers this path.
+  const first = editor ? view.coordsAtPos(view.state.doc.line(span[0]).from) : firstLine(element)
+  if (!first) return hideBlockHandle(true)
   handleBlock = { span, element, editor }
-  const handle = $('block-controls')
-  handle.style.top = `${box.top + 2}px`
-  handle.style.left = `${Math.max(28, box.left)}px`
-  handle.hidden = false
+  // The handle is placed in its block's own scroller, so scrolling carries it with the text in the same frame. It sits
+  // where block editors put it (Notion, BlockNote, Tiptap): left of the text, centred on the block's first line. Where
+  // the source shows line numbers it takes the place of that line's number, as an IDE draws a breakpoint, rather than
+  // squeezing between the number and the text.
+  const scroller = editor ? view.scrollDOM : $('preview')
+  if (blockControls.parentElement !== scroller) scroller.append(blockControls)
+  const origin = scroller.getBoundingClientRect()
+  const numbers = editor ? view.dom.querySelector('.cm-lineNumbers') : null
+  const column = numbers?.getClientRects().length ? numbers.getBoundingClientRect() : null
+  const x = (left) => left - origin.left - scroller.clientLeft + scroller.scrollLeft
+  blockControls.dataset.at = column ? 'number' : 'margin'
+  blockControls.style.left = `${column ? x(column.left) : Math.max(28, x(first.left))}px`
+  blockControls.style.width = column ? `${column.width}px` : ''
+  blockControls.style.top = `${(first.top + first.bottom) / 2 - origin.top - scroller.clientTop + scroller.scrollTop}px`
+  blockControls.hidden = false
+}
+
+// A rendered block's first line: the line box of its first visible text; a block without text (a picture, a diagram)
+// is its own top, so the handle starts level with it.
+function firstLine(element) {
+  const box = element.getBoundingClientRect()
+  const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT)
+  for (let text = walker.nextNode(); text; text = walker.nextNode()) {
+    if (!text.data.trim()) continue
+    const range = document.createRange()
+    range.selectNodeContents(text)
+    const line = range.getClientRects()[0]
+    if (line?.height) return { left: box.left, top: line.top, bottom: line.bottom }
+  }
+  return { left: box.left, top: box.top, bottom: box.top + blockHandle.offsetHeight }
 }
 
 // Opposite associations retain the first and last characters. A deleted block collapses the range, so the next
@@ -3732,11 +3774,11 @@ function blockAction(run) {
 // open at a time, hover intent, flipping at the window's edge, the keyboard). The handle stays while its menu is open.
 // A pointer's press leaves the focus on the page, not on the handle (a keyboard's stays on the handle).
 async function openBlockMenu(event) {
-  const box = $('block-handle').getBoundingClientRect()
+  const box = blockHandle.getBoundingClientRect()
   blockMenuOpen = true
   try { await blockAction(() => blockMenu(box))() } finally {
     blockMenuOpen = false
-    if (event.detail > 0 && $('block-controls').contains(document.activeElement)) $('preview').focus({ preventScroll: true })
+    if (event.detail > 0 && blockControls.contains(document.activeElement)) $('preview').focus({ preventScroll: true })
     scheduleBlockHandleHideUnlessHovered()
   }
 }
@@ -3896,7 +3938,7 @@ function contentMenu(event, inPreview) {
 // The source lines of the reading's top-level block under a point.
 function readingBlock(target) {
   let block = target instanceof Element ? target.closest('[data-line]') : null
-  const root = $('preview').firstElementChild
+  const root = $('preview-doc').firstElementChild
   if (!block || !root?.contains(block)) return null
   while (block.parentElement !== root) block = block.parentElement
   const span = spanOf(block.dataset.line)
@@ -4237,6 +4279,16 @@ const touchPane = window.matchMedia?.('(hover: none) and (pointer: coarse)') ?? 
 
 const readInHost = () => !!state.current && /\.(html?|csv|svg)$/i.test(state.current.entry.name)
 
+/** 「创建可写副本」: a read-only file's copy, beside it, opened in a new tab — the copy is the one to change. */
+async function writableCopyOf(entry) {
+  try {
+    const copy = await gugu.files.copy(entry)
+    await openFile(copy, 'newTab')
+  } catch (error) {
+    showBanner(failureText(error), 'error')
+  }
+}
+
 function setMode(mode) {
   // These are read in the host's file preview: their tab is there, one page of the same file.
   if (mode === 'preview' && readInHost()) {
@@ -4250,8 +4302,14 @@ function setMode(mode) {
 function applyMode() {
   const mode = narrowPane?.matches && state.mode === 'split' ? 'preview' : state.mode
   document.body.dataset.mode = mode
-  // One toggle: it shows where a press goes — to editing while reading, to reading otherwise; 对照 is a ⋯ item.
-  $('mode-edit').hidden = mode !== 'preview' || readInHost()
+  // One toggle: it shows where a press goes — to editing while reading, to reading otherwise; 对照 is a ⋯ item. A
+  // read-only file is never edited: its ✎ makes a writable copy instead, shown in either mode.
+  const copyInstead = !!state.current?.entry.readOnly && canWriteHere(state.current.entry)
+  const edit = $('mode-edit')
+  edit.hidden = copyInstead ? false : mode !== 'preview' || readInHost()
+  edit.title = copyInstead ? state.t.writableCopy : state.t.edit
+  edit.setAttribute('aria-label', edit.title)
+  edit.querySelector('gugu-icon')?.setAttribute('name', copyInstead ? 'copy' : 'pencil')
   $('mode-preview').hidden = mode === 'preview' && !readInHost()
   $('mode-split').hidden = true
   document.body.classList.toggle('read-in-host', readInHost())
@@ -4491,7 +4549,7 @@ function lasso() {
 
 // ─── details ────────────────────────────────────────────────────────────────
 // A file's details (⋯ › 详情): beside the list where the pane is wide, over it where it is narrow (style.css) — what the row
-// says in full, where it is kept and for how long, and its versions (files.versions), with open, download and its message.
+// says in full, where it is kept and for how long, with open, download and its message.
 function showDetails(entry) {
   const t = state.t
   const same = state.details?.id === entry.id
@@ -4523,7 +4581,7 @@ function showDetails(entry) {
   // A working copy's file was made there, not uploaded.
   fact(inCopy(entry) ? t.d_created : t.d_by, [entry.createdBy && entry.createdBy.kind !== 'system' ? who(entry.createdBy) : '', dated(entry.createdAt)].filter(Boolean).join(state.t.metadataSeparator))
   if (entry.updatedAt && (!entry.createdAt || Date.parse(entry.updatedAt) - Date.parse(entry.createdAt) > 60_000)) {
-    fact(t.d_edited, [entry.updatedBy ? who(entry.updatedBy) : '', dated(entry.updatedAt), entry.version ? fmt(t.d_version, { n: entry.version }) : ''].filter(Boolean).join(state.t.metadataSeparator))
+    fact(t.d_edited, [entry.updatedBy ? who(entry.updatedBy) : '', dated(entry.updatedAt)].filter(Boolean).join(state.t.metadataSeparator))
   }
   const folders = []
   for (let at = state.entries.find((e) => e.id === entry.parentId); at; at = state.entries.find((e) => e.id === at.parentId)) folders.unshift(shownName(at))
@@ -4546,10 +4604,7 @@ function showDetails(entry) {
     dd.append(keep, ...(note ? [Object.assign(document.createElement('div'), { className: 'details-note', textContent: note })] : []))
     facts.append(Object.assign(document.createElement('dt'), { textContent: t.d_keep }), dd)
   }
-  const versions = document.createElement('ol')
-  versions.className = 'details-versions'
-  const versionsHead = Object.assign(document.createElement('h3'), { className: 'details-sub', textContent: t.d_versions, hidden: true })
-  panel.replaceChildren(head, picture, actions, facts, versionsHead, versions)
+  panel.replaceChildren(head, picture, actions, facts)
   // On a phone the details are a sheet: pulled down by its head, it goes.
   head.onpointerdown = (down) => {
     if (down.pointerType === 'mouse') return
@@ -4562,20 +4617,6 @@ function showDetails(entry) {
   panel.hidden = false
   document.body.classList.add('has-details')
   if (!same) close.focus({ preventScroll: true })
-  // Its history, newest first, when it has one (a working copy's file and a live document do not).
-  if (entry.version && entry.version > 1 && typeof gugu.files.versions === 'function') {
-    gugu.files.versions(entry).then((kept) => {
-      if (state.details?.id !== entry.id) return
-      versionsHead.hidden = kept.length === 0
-      versions.replaceChildren(...kept.map((v) => {
-        const li = document.createElement('li')
-        const status = unavailableState(v)
-        li.textContent = [fmt(t.d_version, { n: v.n }), v.by ? who(v.by) : '', dated(v.at), sizeOf(v.size), status ? t[status] : ''].filter(Boolean).join(status ? ' ' : state.t.metadataSeparator)
-        if (status) { li.dataset.expired = ''; li.title = unavailableReason(v) }
-        return li
-      }))
-    }, () => {})
-  }
 }
 
 function closeDetails() {
@@ -4614,9 +4655,11 @@ function start() {
     void folderContextMenu(rect.left + 8, rect.top + 8)
   })
   lasso()
+  // A word being composed (pinyin before it is chosen) is not searched for: what is chosen is (compositionend).
   $('filter').oninput = (event) => {
-    setFilterText(event.target.value)
+    if (!event.isComposing) setFilterText(event.target.value)
   }
+  $('filter').addEventListener('compositionend', (event) => setFilterText(event.target.value))
   $('filter').onkeydown = (event) => { if (event.key === 'Escape') closeSearch() }
   $('filter-clear').onclick = () => { setFilterText(''); $('filter').focus() }
   $('search-cancel').onclick = () => closeSearch()
@@ -4684,7 +4727,8 @@ function start() {
   document.addEventListener('scroll', () => closeMenu(), true)
   window.addEventListener('resize', () => closeMenu())
   narrowPane?.addEventListener?.('change', applyMode)
-  for (const mode of ['edit', 'split', 'preview']) $(`mode-${mode}`).onclick = () => setMode(mode)
+  for (const mode of ['split', 'preview']) $(`mode-${mode}`).onclick = () => setMode(mode)
+  $('mode-edit').onclick = () => (state.current?.entry.readOnly && canWriteHere(state.current.entry) ? void writableCopyOf(state.current.entry) : setMode('edit'))
   $('json-apply').onclick = () => state.current?.jsonApply?.()
   $('json-discard').onclick = () => state.current?.jsonDiscard?.()
   // Keep the editor's focus and selection when a mark's button is pressed.
@@ -4694,10 +4738,10 @@ function start() {
   }
   $('preview').addEventListener('contextmenu', (event) => contentMenu(event, true))
   $('editor').addEventListener('contextmenu', (event) => contentMenu(event, false))
-  $('block-controls').addEventListener('pointerenter', cancelBlockHandleHide)
-  $('block-controls').addEventListener('pointerleave', scheduleBlockHandleHide)
-  $('block-controls').addEventListener('focusout', scheduleBlockHandleHideUnlessHovered)
-  $('block-handle').onclick = (event) => void openBlockMenu(event)
+  blockControls.addEventListener('pointerenter', cancelBlockHandleHide)
+  blockControls.addEventListener('pointerleave', scheduleBlockHandleHide)
+  blockControls.addEventListener('focusout', scheduleBlockHandleHideUnlessHovered)
+  blockHandle.onclick = (event) => void openBlockMenu(event)
   $('preview').addEventListener('change', tickTask)
   $('empty-write').onclick = () => {
     setMode(state.mode === 'split' && !narrowPane?.matches ? 'split' : 'edit')

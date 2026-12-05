@@ -7,8 +7,8 @@ import { promisify } from 'node:util';
 import { app, clipboard, nativeImage } from 'electron';
 import { MAX_ATTACHMENT_BYTES } from '@gugu/session-core/session-record/contract';
 
-export const MAX_DROPPED_BLOB_BYTES = MAX_ATTACHMENT_BYTES;
-export const DROPPED_BLOB_FILENAME_PREFIX = 'gugu-drop-';
+const MAX_DROPPED_BLOB_BYTES = MAX_ATTACHMENT_BYTES;
+const DROPPED_BLOB_FILENAME_PREFIX = 'gugu-drop-';
 export const DROPPED_BLOB_DIRECTORY_NAME = 'gugu-dropped-blobs';
 export const DROPPED_BLOB_MAX_AGE_MS = 24 * 60 * 60 * 1000;
 
@@ -177,7 +177,7 @@ export async function persistClipboardImagePath(): Promise<string | null> {
   const imageTypes = items.flatMap((item) =>
     item.types.filter((type) => type.startsWith('image/')).map((type) => ({ item, type })),
   );
-  const picked = imageTypes.find((t) => t.type === 'image/png') ?? imageTypes[0];
+  const picked = imageTypes.find((t) => t.type === 'image/png') ?? imageTypes.at(0);
   if (!picked) return null;
 
   const blob = (await picked.item.getType(picked.type)) as Blob;

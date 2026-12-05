@@ -2,7 +2,7 @@ import { useEffect, useRef } from 'react';
 import { remoteHostsStore } from './remote-hosts-store';
 
 /** 选中的那台此刻:睡着 / 别的样子 / 还不知道(设备表还没到)。 */
-export type CloudWakeTarget = 'asleep' | 'other' | null;
+type CloudWakeTarget = 'asleep' | 'other' | null;
 
 /**
  * #7199 选中 / 打开一台睡着的云电脑:叫醒它,**每次选中只叫一次**(规定草稿 cloud-computer「点了先叫醒它」)。

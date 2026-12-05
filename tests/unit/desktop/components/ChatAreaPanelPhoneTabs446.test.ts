@@ -3,7 +3,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, type ReactNode } from 'react'
 import { ChatAreaPanel } from '../../../../apps/desktop/src/components/ChatAreaPanel'
-import { chat, createNode, createReactHarness, renderWithAppProviders } from '../../../support/testHarness'
+import { chat, createNode, createReactHarness, renderWithAppProviders, unread } from '../../../support/testHarness'
 import { openImRepository, type AccountImRepository } from '../../../../apps/desktop/src/lib/imRepository'
 import { createMemoryLocalSyncDb } from '../../../../apps/desktop/src/lib/localSyncDb'
 import { queryClient } from '../../../../apps/desktop/src/lib/replica'
@@ -39,7 +39,7 @@ vi.mock('../../../../apps/desktop/src/lib/chat', () => ({
     getGroupCollab: vi.fn(async () => ({
       snapshot: {
         scheduler: { chat_id: 'g1', paused: false, queue_count: 0, blocked_count: 0, summary: null, updated_at: '2026-09-29T00:00:00.000Z' },
-        humans: [], agents: [], tasks: [],
+        humans: [], agents: [], sessions: [],
       },
       identities: [],
     })),
@@ -112,8 +112,7 @@ describe('shared group topic navigation (#446, #837, #2797)', () => {
   })
 
   it('phone: topics calling you precede ordinary unread topics, marked red with the call count; other unread is a grey dot', async () => {
-    const locator = (unread: number, addressed: number) => ({ stream_id: 'main', stream_kind: 'main' as const, thread_root_id: null, message_id: 'm', message_seq: 1, unread_count: unread, addressed_count: addressed, cursor_seq: 0, version: 1, is_marked_unread: false })
-    topicRows = { t1: { unread_count: 9, unread_locator: locator(9, 0) }, t2: { unread_count: 27, unread_locator: locator(27, 2) } }
+    topicRows = { t1: unread(9, 0), t2: unread(27, 2) }
     try {
       await render('g1')
       await openTopics()

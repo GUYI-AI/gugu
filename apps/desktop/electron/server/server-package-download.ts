@@ -38,7 +38,7 @@ export async function downloadServerPackage(url: string, destination: string, id
   } catch (error) {
     // The body stopping (connection reset, truncated, idle) is the download site; only a failing disk write is ours.
     if (!stream.errored) throw error
-    const cause = abort.signal.aborted ? abort.signal.reason : error
+    const cause: unknown = abort.signal.aborted ? abort.signal.reason : error
     throw new DownloadSiteUnreachableError(cause instanceof Error ? cause.message : String(cause), { cause })
   } finally {
     clearTimeout(timer)

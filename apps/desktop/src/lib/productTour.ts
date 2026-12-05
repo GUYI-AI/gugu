@@ -2,10 +2,11 @@ import { ownSettings, updateOwnSettingsKey, useOwnUserSetting } from './ownSetti
 import type { Reading } from './replica'
 
 /**
- * 功能栏导览(规范 4.1 第 6 步):六个功能,按功能栏从上到下的顺序。每一步指着一个真实存在的入口;
+ * 功能栏导览(规范 4.1 第 6 步):七步,按侧栏从上到下的顺序。每一步指着一个真实存在的入口;
  * 当前界面上找不到的那一步跳过,总步数跟着少(规范 2.3)。咕咕是 App 那一组的第一个(owner 11-12),紧跟「App」。
+ * 第 2 步「按项目建群」指着侧栏的「+」(新建群聊引导,owner 12-05)。
  */
-export const TOUR_STEPS = ['tasks', 'chats', 'contacts', 'apps', 'assistant', 'settings'] as const
+export const TOUR_STEPS = ['tasks', 'group', 'chats', 'contacts', 'apps', 'assistant', 'settings'] as const
 export type TourStepId = (typeof TOUR_STEPS)[number]
 /** The order the first version's progress counted its bubbles in (`index`). */
 const V1_STEPS: readonly TourStepId[] = ['assistant', 'tasks', 'chats', 'contacts', 'apps', 'apps', 'settings']
@@ -23,7 +24,7 @@ export type ProductTourState = { step: TourStepId; status: 'active' | 'skipped' 
 const KEY = 'productTour'
 
 /** 没有 = 没看过。格式坏了 throw:❌ 悄悄当成没看过、把人家的进度清零。 */
-export function parseProductTourState(config: Record<string, unknown>): ProductTourState | null {
+function parseProductTourState(config: Record<string, unknown>): ProductTourState | null {
   const value = config[KEY]
   if (value === undefined) return null
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('Invalid product tour progress')

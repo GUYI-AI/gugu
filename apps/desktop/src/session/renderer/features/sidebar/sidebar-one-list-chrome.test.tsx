@@ -94,6 +94,8 @@ vi.mock('@renderer/lib/layout/layout-provider', async () => {
 // The task page's own back (the back button, Mod+[, the window's ←).
 vi.mock('@renderer/lib/components/nav-buttons', () => ({ navigateBack: state.back }));
 vi.mock('@renderer/lib/stores/app-state', () => ({ appState: { history: { get canGoBack() { return state.canGoBack; } } } }));
+// Modules app-state's construction loads read the singleton through app-state-ref: route it to the stand-in above.
+vi.mock('@renderer/lib/stores/app-state-ref', async () => ({ appState: (await import('@renderer/lib/stores/app-state')).appState, bindAppState: () => {} }));
 // jsdom has no IntersectionObserver: the head counts as on screen whenever the bubble asks.
 vi.mock('@/components/chat/useConversationVisibility', async () => {
   const { useRef } = await import('react');
@@ -223,6 +225,24 @@ describe('the top: 创建智能体 and the 「+」 menu', () => {
     await click(q('sidebar-create-add-contact')!);
     expect(state.request).toHaveBeenLastCalledWith('add-contact');
     expect(state.request).toHaveBeenCalledTimes(2);
+  });
+
+  it('a picked item ❌ hands the focus back to the 「+」 (its dialog has taken it: 新建群聊 → the name field); Esc still does', async () => {
+    await render(<SidebarOneListTop collapsed={false} onCreateAgent={vi.fn()} />);
+    const plus = q('sidebar-create-menu')!;
+    const settle = () => act(async () => { await new Promise((resolve) => setTimeout(resolve, 50)); });
+    await click(plus);
+    await click(q('sidebar-create-create-group')!);
+    await settle();
+    expect(q('sidebar-create-create-group')).toBeNull();
+    expect(document.activeElement).not.toBe(plus);
+
+    await click(plus);
+    const item = q('sidebar-create-create-group')!;
+    await act(async () => { item.focus(); item.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); });
+    await settle();
+    expect(q('sidebar-create-create-group')).toBeNull();
+    expect(document.activeElement).toBe(plus);
   });
 
   it('collapsing keeps the top row\'s layout until it lands on the rail and fades 创建智能体 with the progress, ❌ a jump at the start', async () => {

@@ -1,21 +1,21 @@
 import { useShownAgentName } from '@/hooks/useShownAgentName'
 import { useAvatarIdentity } from '@/lib/avatarIdentity'
 import { commandRegistry } from '@renderer/lib/commands/registry';
-import { isScreenView, leaveSplit, openInWindow, showSessionBeside } from '@renderer/app/screen-layout-actions';
+import { isScreenView, leaveSplit, openInWindow, raiseWindowOf, showInWindow, showSessionBeside } from '@renderer/app/screen-layout-actions';
 import { screenLayout } from '@renderer/app/screen-layout';
 import { blockKey } from '@/lib/sidebarJoinedGroups';
 import { AlertTriangle, LayoutGrid, PanelLeft, Sparkles } from '@/lib/icons'
 import { GitFork } from '@/lib/icons'
-import { LOCAL_HOST, useInstalledApps } from '@renderer/features/extensions/installed-extensions';
-import { spawnedByExtensionLabel as spawnedByExtensionLabelFor } from '@renderer/features/extensions/spawned-by-extension-label';
-import { useAssistantShell } from '@renderer/features/assistant/assistant-shell';
+import { LOCAL_HOST, useInstalledApps } from '@renderer/features/apps/installed-apps';
+import { spawnedByAppLabel as getSpawnedByAppLabel } from '@renderer/features/apps/spawned-by-app-label';
+import { useShellIdentity } from '@/lib/shellIdentity';
 import { observer } from 'mobx-react-lite';
 import { useCallback, useRef } from 'react';
 import { requestArchiveSession } from '@renderer/features/sessions/archive-session-flow';
 import { moveSessionUnder } from '@renderer/features/sessions/set-session-parent-flow';
-import { forkTask } from '@renderer/features/sessions/fork-task';
+import { startSessionFork } from '@renderer/features/sessions/fork-session';
 import { copySessionId } from '@renderer/features/sessions/copy-session-id';
-import { sessionMenu, type SessionMenuAction } from '@/session/shared/session-menu';
+import { sessionMenu, type SessionMenuAction } from '@renderer/lib/session-menu';
 import { MenuTableItems } from '@/components/MenuTableItems';
 import { openSessionInSessionWhenReady } from '@renderer/features/sessions/open-session-in-session';
 import { focusedSessionId } from '@renderer/features/sessions/pane-selectors';
@@ -39,7 +39,6 @@ import { sessionKeyboardNav } from './session-keyboard-nav';
 import { SessionRowShell } from './sidebar-session-row';
 import type { SessionBranchSummary } from './sidebar-session-branch';
 import { nestVerdict, sessionDropTarget } from './session-drop-target';
-import { ProjectBadge } from './remote-host-chip';
 import { machineRegistry } from '@renderer/lib/machine-routing';
 import { useRowHoverCardOpen, useRowHoverCardTrigger } from '@/components/ui/rowHoverCardController';
 import { SidebarIdentityCard, sidebarIdentityCard } from './sidebar-identity-card';
@@ -57,6 +56,8 @@ import { useConversationSessionSummary } from '@/hooks/useConversationSessionSum
 import { sidebarPinMenuAction } from './sidebar-pin';
 import { setPinnedToSidebar } from './sidebar-pin-actions';
 import { rowPinOf } from './row-pin';
+import { useScreenBlock } from '@renderer/app/screen-block-context';
+import { auxWindows } from '@renderer/app/aux-windows';
 
 // @@@sessionpage otty-state — sidebar CONVERSATION row, hanging directly under its project (spec
 // session-page: conversations ARE the sessions; tasks are an invisible workspace container). A
@@ -68,14 +69,12 @@ import { rowPinOf } from './row-pin';
 // 那句「会话行不显示 provider 图标」)。标的是**跑这条会话的 harness**(Claude Code / Codex /
 // …),不是模型 —— 一眼看出这条会话归谁跑。图标随 agent 元数据来,拿不到就整个不渲染:不留占位
 // 方块,也就不会在元数据还没到时先撑出一列、到了再塌回去。
-export type SidebarSessionItemProps = {
+type SidebarSessionItemProps = {
   projectId: string;
   sessionId: string;
   /** 'tree' nests under a project; 'section' rows (Pinned / Tasks) sit flush left. */
   rowVariant?: 'tree' | 'section';
   depth?: number;
-  /** 父会话所在的项目(挂在父会话下的行才有),用来判断这一行要不要挂机器标记。 */
-  parentProjectId?: string;
   hasChildren?: boolean;
   expanded?: boolean;
   treeSummary?: SessionBranchSummary;
@@ -92,7 +91,13 @@ export type SidebarSessionItemProps = {
 };
 
 /** Open a session of the sidebar the way clicking its row does. */
-export function openSidebarSession(projectId: string, sessionId: string, beside = false): void {
+export function openSidebarSession(projectId: string, sessionId: string, beside = false, windowId?: string): void {
+  const content = { kind: 'session' as const, projectId, sessionId };
+  if (raiseWindowOf(content)) return;
+  if (windowId) {
+    openSessionInSessionWhenReady({ projectId, sessionId, onReady: () => showInWindow(windowId, content) });
+    return;
+  }
   // behavior session-page「键盘导航」: the highlight is the cursor, so a click moves the cursor too —
   // pressing ↓ right after clicking must continue from the row you just clicked.
   sessionKeyboardNav.syncCursorFromPointer({ kind: 'conversation', projectId, sessionId });
@@ -112,7 +117,6 @@ export const SidebarSessionItem = observer(function SidebarSessionItem({
   sessionId,
   rowVariant = 'tree',
   depth = 0,
-  parentProjectId,
   hasChildren = false,
   expanded = false,
   treeSummary,
@@ -121,6 +125,7 @@ export const SidebarSessionItem = observer(function SidebarSessionItem({
   sidebarPinMark = false,
   agentAvatar = false,
 }: SidebarSessionItemProps) {
+  const { windowId } = useScreenBlock();
   const { navigate } = useNavigate();
   const { currentView } = useWorkspaceSlots();
   const installed = useInstalledApps(LOCAL_HOST);
@@ -128,7 +133,7 @@ export const SidebarSessionItem = observer(function SidebarSessionItem({
   const agents = valueOf(useAgents());
   const { translate } = useSessionMessages();
   const shownStatus = useShownAgentStatus();
-  const assistantName = useAssistantShell()?.assistant?.display_name ?? null;
+  const assistantName = useShellIdentity()?.retiredAssistant?.display_name ?? null;
   // 这一行是谁 —— 指针停在行上,右侧弹出身份卡(#6092;任务名 / 设备 / 文件夹,点一行复制「标签：值」)。
   // 它取代了 #5818 那次「标题就地翻成 agent 名」。会话 ID 不在卡上,在下面右键菜单的「复制会话 ID」。
   // 设置里关掉 = 用户不要这个行为 → 连倒计时都不起。名字是会话的 title(任务只有一个名字)。
@@ -163,8 +168,10 @@ export const SidebarSessionItem = observer(function SidebarSessionItem({
   const presentation = shownStatus.presentation(agentUserId, session
     ? mountedSessionPresentation(session, agentUserId)
     : sessionPresentation(listed!.summary, listed!.live, agentUserId));
-  const sessionIsActive =
-    currentView === 'session' && params.sessionId === sessionId && params.projectId === projectId;
+  const windowContent = windowId ? auxWindows.windows.get(windowId)?.content : undefined;
+  const sessionIsActive = windowId
+    ? windowContent?.kind === 'session' && windowContent.sessionId === sessionId
+    : currentView === 'session' && params.sessionId === sessionId && params.projectId === projectId;
   const sessionView = getSessionView(projectId, sessionId);
   // Active = this conversation's tab is the focused pane's active tab — kind differs by
   // conversation type ('conversation' for PTY, 'acp-chat' for ACP), so check both.
@@ -190,7 +197,7 @@ export const SidebarSessionItem = observer(function SidebarSessionItem({
 
   const launchedByAssistant = sidebarStore.launchedByAssistant(projectId, sessionId);
   const spawnedByExtensionId = row.spawnedByExtensionId;
-  const spawnedByExtensionLabel = spawnedByExtensionLabelFor({
+  const spawnedByAppLabel = getSpawnedByAppLabel({
     extensionId: spawnedByExtensionId,
     installedName: spawnedByExtensionId && installed.state === 'value'
       ? installed.value.appName(spawnedByExtensionId)
@@ -200,18 +207,19 @@ export const SidebarSessionItem = observer(function SidebarSessionItem({
 
   // A row of the inner column (a group's agents) opens inside that group: the screen stays the group's (screen-layout `entry`).
   const openSession = ({ beside = false }: { beside?: boolean } = {}) =>
-    rowVariant === 'section' ? screenLayout.withinEntry(() => openSidebarSession(projectId, sessionId, beside)) : openSidebarSession(projectId, sessionId, beside);
+    windowId ? openSidebarSession(projectId, sessionId, beside, windowId)
+      : rowVariant === 'section' ? screenLayout.withinEntry(() => openSidebarSession(projectId, sessionId, beside)) : openSidebarSession(projectId, sessionId, beside);
 
   const cursor = sessionKeyboardNav.cursor;
   const isCursor = cursor?.kind === 'conversation' && cursor.sessionId === sessionId;
   const isPendingArchive = sessionKeyboardNav.pendingArchiveSessionId === sessionId;
 
   // 行尾 hover 那个按钮与右键那一格是同一个动作、同一条确认、同一条主进程链路(archive-session-flow)。
-  const archiveLabel = translate('task.archiveTaskTitle');
-  const requestArchive = () => withMountedSession(projectId, sessionId, () => requestArchiveSession({ projectId, sessionId }));
+  const archiveLabel = translate('session.archiveTaskTitle');
+  const requestArchive = () => withMountedSession(projectId, sessionId, () => requestArchiveSession({ sessionId }));
 
   // 置顶 = the row this task shows as in the left list (rowPinOf), the same state the tab and the chat list show.
-  const pin = rowPinOf(projectId, sessionId, {
+  const pin = rowPinOf(sessionId, {
     pinned: row.isPinned,
     setPinned: (pinned) => withMountedSession(projectId, sessionId, (_session, manager) => void manager.setSessionPinned(sessionId, pinned)),
   });
@@ -222,16 +230,16 @@ export const SidebarSessionItem = observer(function SidebarSessionItem({
     isPinnedToSidebar: row.isPinnedToSidebar,
   });
 
-  // The row's session menu: the one table (session/shared/session-menu.ts) the tab, the chat list and the phone draw from.
+  // The row's session menu: the one table (session/renderer/lib/session-menu.ts) the tab, the chat list and the phone draw from.
   const menuRun: Partial<Record<SessionMenuAction, () => void>> = {
     pin: () => setPinned(!isPinned),
     'sidebar-pin': () => setPinnedToSidebar(projectId, sessionId, sidebarPin === 'pin'),
     rename: () => commandRegistry.dispatch('session.rename', { projectId, sessionId }),
     archive: requestArchive,
-    fork: () => forkTask({ projectId, sessionId, navigate, translate }),
+    fork: () => startSessionFork({ projectId, sessionId, navigate, translate }),
     'copy-id': () => void copySessionId(sessionId),
     'leave-split': () => leaveSplit(blockKey.session(sessionId)),
-    'open-window': () => openInWindow({ kind: 'session', projectId, sessionId }),
+    'open-window': () => openInWindow({ kind: 'session', projectId, sessionId }, undefined, windowId),
   };
   const menuItems = sessionMenu('sidebar-row', {
     pinned: isPinned,
@@ -254,14 +262,8 @@ export const SidebarSessionItem = observer(function SidebarSessionItem({
   // 也只是这一行加粗,❌ 出数字(owner 11-05);数字只在聊天页那一行。
   const doneUnread = (agentUserId ? presentation?.emphasis === true : row.status === 'idle' && !row.seen) || notificationCount > 0;
 
-  // owner 10-28:会话列表里不标机器(机器只在悬停卡里写)。只剩一样:挂在父会话下、与父会话不在同一个项目行的 child 标它的项目。
-  const projectLabel =
-    parentProjectId !== undefined ? sidebarStore.nestedProjectLabel(projectId, parentProjectId) : null;
-  const badge = projectLabel ? <ProjectBadge label={projectLabel} /> : null;
-
   const badges = (
     <>
-      {badge}
       {row.statusSourceFault !== null ? (
         // spec hook-status-derivation「打断边:会话在场文件」:声明了的状态来源读不出 —— 任务照常,只是按 Esc
         // 打断后状态可能不更新。与 fork / 助理那两条同一个形状:前缀小图标,hover 出原因。
@@ -322,7 +324,7 @@ export const SidebarSessionItem = observer(function SidebarSessionItem({
           </TooltipContent>
         </Tooltip>
       ) : null}
-      {spawnedByExtensionLabel ? (
+      {spawnedByAppLabel ? (
         // behavior tab-extensions「agent 的可见与可控」:扩展起的会话,会话图上要能
         // 表示「由这个扩展发起」;扩展卸载后标记留存,显示为「由已卸载的扩展 X 发起」。
         // 形状照 fork 那条来 —— 前缀小图标 + hover 才出文字,不占这 28px 行的宽度。
@@ -334,7 +336,7 @@ export const SidebarSessionItem = observer(function SidebarSessionItem({
               </span>
             }
           />
-          <TooltipContent className="whitespace-nowrap">{spawnedByExtensionLabel}</TooltipContent>
+          <TooltipContent className="whitespace-nowrap">{spawnedByAppLabel}</TooltipContent>
         </Tooltip>
       ) : null}
     </>
@@ -370,6 +372,8 @@ export const SidebarSessionItem = observer(function SidebarSessionItem({
         // ⚠️ 因此这里**不能**再 `onMouseDown preventDefault` —— 它原本只为「点这一行不抢焦点」
         // 而设,但拦掉 mousedown 的默认动作同时也拦掉了浏览器发起原生拖拽(headless Chromium
         // 实测:拦了就连 dragstart 都不发)。行内那枚标题按钮同理,见 allowNativeDrag。
+        // 双击 = 单独成窗(右键「在新窗口打开」那一项):前两下单击已经照常打开了它,openInWindow 把它从这屏拿走。
+        onDoubleClick: menuRun['open-window'],
         draggable: true,
         onDragStart: (e) => {
           // 拖起来就不是在看这张卡了。

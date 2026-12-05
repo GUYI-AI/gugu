@@ -24,10 +24,9 @@ interface Host {
   mono?: () => number
   wall?: () => number
 }
-interface Task { sequence: number; wallStartMs: number; durationMs: number }
+interface Session { sequence: number; wallStartMs: number; durationMs: number }
 interface Capture {
   index: number
-  target: TypingCaptureTarget
   port: DebugPort
   trigger: TypingDiagnosticRecord
   attached: boolean
@@ -44,7 +43,7 @@ const object = (x: unknown): Record<string, unknown> | null => x !== null && typ
 const finite = (x: unknown): x is number => typeof x === 'number' && Number.isFinite(x) && x >= 0
 
 /** CDP offsets have their own clock. Wall-clock bounds retain command uncertainty. */
-export function cdpTypingSamples(value: unknown, tasks: readonly Task[], sentAt: number, confirmedAt: number) {
+export function cdpTypingSamples(value: unknown, sessions: readonly Session[], sentAt: number, confirmedAt: number) {
   const profile = object(value)
   if (!profile || !Array.isArray(profile.nodes) || !Array.isArray(profile.samples) || !Array.isArray(profile.timeDeltas) || profile.nodes.length > 60_000) return null
   const nodes = new Map<number, Record<string, unknown>>(), parents = new Map<number, number>()
@@ -57,13 +56,13 @@ export function cdpTypingSamples(value: unknown, tasks: readonly Task[], sentAt:
   let elapsedUs = 0, nearby = 0
   const samples: Array<{ offsetMs: number; stack: TypingScriptFrame[]; stackTruncated: boolean }> = []
   for (let i = 0; i < Math.min(profile.samples.length, 400); i++) {
-    const delta = profile.timeDeltas[i]
+    const delta: unknown = profile.timeDeltas[i]
     if (typeof delta !== 'number' || !Number.isFinite(delta) || Math.abs(delta) > 60_000_000) return null
     elapsedUs += delta
     if (elapsedUs < 0) continue
     if (elapsedUs > 60_000_000) return null
     const offsetMs = elapsedUs / 1_000
-    const near = tasks.some(task => sentAt + offsetMs <= task.wallStartMs + task.durationMs + 150 && confirmedAt + offsetMs >= task.wallStartMs - 150)
+    const near = sessions.some(session => sentAt + offsetMs <= session.wallStartMs + session.durationMs + 150 && confirmedAt + offsetMs >= session.wallStartMs - 150)
     if (!near) continue
     nearby++
     if (samples.length >= 8) continue
@@ -87,7 +86,7 @@ export function cdpTypingSamples(value: unknown, tasks: readonly Task[], sentAt:
 /** No target/debugger lookup, native attachment, profiler or timer before an incident. */
 export function createMainTypingCapture(host: Host) {
   const mono = host.mono ?? (() => performance.now()), wall = host.wall ?? Date.now
-  const tasks: Task[] = [], delayed = new Set<ReturnType<typeof setTimeout>>()
+  const sessions: Session[] = [], delayed = new Set<ReturnType<typeof setTimeout>>()
   let active: Capture | null = null, captures = 0, nextAt = -Infinity, disabled = false
   const write = async (record: TypingCaptureRecord) => { try { return await host.write(record) } catch { return false } }
   const status = (trigger: TypingDiagnosticRecord, index: number, state: string, fields: Record<string, unknown> = {}): TypingCaptureRecord => ({ event: 'capture-status', pageId: trigger.pageId, timeOrigin: trigger.timeOrigin, triggerSequence: trigger.sequence, rendererPid: trigger.rendererPid, capture: index, status: state, ...fields })
@@ -127,16 +126,16 @@ export function createMainTypingCapture(host: Host) {
     }
     if (disabled) return
     const endedAt = wall(), durationMs = Math.max(0, mono() - capture.startMono)
-    if (!await write(status(capture.trigger, capture.index, keep && profile && !failed ? 'complete' : 'interrupted', { reason: failed ? 'protocol-error' : reason, requestAt: capture.requestAt, captureStartAt: capture.startConfirmedAt, captureEndAt: endedAt, durationMs }))) { disabled = true; return }
-    if (!profile || failed) return
+    if (!await write(status(capture.trigger, capture.index, profile ? 'complete' : 'interrupted', { reason: failed ? 'protocol-error' : reason, requestAt: capture.requestAt, captureStartAt: capture.startConfirmedAt, captureEndAt: endedAt, durationMs }))) { disabled = true; return }
+    if (!profile) return
     // Release the native connection before waiting for queued long-task batches.
     const timer = setTimeout(() => {
       delayed.delete(timer)
       if (disabled) return
       let result: ReturnType<typeof cdpTypingSamples> = null
-      try { result = cdpTypingSamples(profile, tasks, capture.startSentAt, capture.startConfirmedAt) } catch { disabled = true }
-      if (!result && !disabled) void write(status(capture.trigger, capture.index, 'interrupted', { reason: 'invalid-profile' }))
+      try { result = cdpTypingSamples(profile, sessions, capture.startSentAt, capture.startConfirmedAt) } catch { disabled = true }
       if (result) void write({ event: 'profile', pageId: capture.trigger.pageId, timeOrigin: capture.trigger.timeOrigin, capture: capture.index, rendererPid: capture.trigger.rendererPid, requestAt: capture.requestAt, captureStartAt: capture.startConfirmedAt, ...result }).then(ok => { if (!ok) disabled = true })
+      else if (!disabled) void write(status(capture.trigger, capture.index, 'interrupted', { reason: 'invalid-profile' }))
     }, 1_100)
     delayed.add(timer)
   }
@@ -149,7 +148,7 @@ export function createMainTypingCapture(host: Host) {
     if (!target || target.id !== senderId || target.getOSProcessId() !== trigger.rendererPid || target.isDestroyed() || !target.getURL().startsWith('gugu-app://app/')) { await write(status(trigger, index, 'skipped', { reason: 'target-unavailable' })); return }
     // Check both interfaces: an open DevTools frontend and an existing CDP client.
     if (target.isDevToolsOpened() || target.debugger.isAttached()) { await write(status(trigger, index, 'skipped', { reason: 'occupied' })); return }
-    const capture: Capture = { index, target, port: target.debugger, trigger, attached: false, finishing: false, requestAt: wall(), startSentAt: 0, startConfirmedAt: 0, startMono: mono(), timer: null, detached: () => {} }
+    const capture: Capture = { index, port: target.debugger, trigger, attached: false, finishing: false, requestAt: wall(), startSentAt: 0, startConfirmedAt: 0, startMono: mono(), timer: null, detached: () => {} }
     capture.detached = () => {
       capture.attached = false
       if (!capture.finishing) void finish(capture, false, 'detached')
@@ -180,8 +179,8 @@ export function createMainTypingCapture(host: Host) {
     observe(senderId: number, record: TypingDiagnosticRecord) {
       if (disabled || record.event !== 'long-task' || !finite(record.startMs) || !finite(record.durationMs) || !finite(record.timeOrigin) || !finite(record.sequence) || !finite(record.rendererPid)) return
       const wallStartMs = record.timeOrigin + record.startMs
-      tasks.push({ sequence: record.sequence, wallStartMs, durationMs: record.durationMs })
-      while (tasks.length > 64 || tasks[0]?.wallStartMs < wall() - 60_000) tasks.shift()
+      sessions.push({ sequence: record.sequence, wallStartMs, durationMs: record.durationMs })
+      while (sessions.length > 64 || sessions[0]?.wallStartMs < wall() - 60_000) sessions.shift()
       if (record.durationMs >= 100 && record.typingActive === true && wallStartMs <= wall() + 1_000 && wall() - (wallStartMs + record.durationMs) <= 10_000) void begin(senderId, record).catch(() => { disabled = true; if (active) void finish(active, false, 'protocol-error') })
     },
     stop() {
@@ -189,7 +188,7 @@ export function createMainTypingCapture(host: Host) {
       for (const timer of delayed) clearTimeout(timer)
       delayed.clear()
       if (active) void finish(active, false, 'storage')
-      tasks.length = 0
+      sessions.length = 0
     },
   }
 }

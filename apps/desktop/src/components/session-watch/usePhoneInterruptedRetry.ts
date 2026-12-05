@@ -7,12 +7,12 @@ import { translateSessionMessage } from '@renderer/localization/locale-store'
 
 /** There is no effect that dispatches execution: only the person's Retry tap
  * enters the existing owner-UI transport. Native admission deduplicates taps. */
-export function usePhoneInterruptedRetry(enabled: boolean, deviceId: string, sessionId: string): Pick<ChatCommands, 'onRetryPhoneTask' | 'canRetryPhoneTask'> {
+export function usePhoneInterruptedRetry(enabled: boolean, deviceId: string, sessionId: string): Pick<ChatCommands, 'onRetryPhoneSession' | 'canRetryPhoneSession'> {
   const scope = JSON.stringify([deviceId, sessionId])
   const [acknowledged, setAcknowledged] = useState<{ scope: string; jobs: ReadonlySet<string> } | null>(null)
   return useMemo(() => enabled ? {
-    canRetryPhoneTask: jobId => acknowledged?.scope !== scope || !acknowledged.jobs.has(jobId),
-    onRetryPhoneTask: async ({ jobId }) => {
+    canRetryPhoneSession: jobId => acknowledged?.scope !== scope || !acknowledged.jobs.has(jobId),
+    onRetryPhoneSession: async ({ jobId }) => {
       const accepted = await runNativeInputAction(sessionId, jobId, deviceId, async () => {
         const reply = await invokePhoneHost<{ accepted?: boolean }>(deviceId, 'sessionTimeline.sessionRetry', [{ conversationId: sessionId, jobId }])
         if (!reply.accepted) throw new Error(translateSessionMessage('transcript.retryPhoneTaskFailed'))

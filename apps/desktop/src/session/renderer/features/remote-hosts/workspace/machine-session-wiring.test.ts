@@ -1,0 +1,75 @@
+import type { SessionpagePaneOpenRequest } from '@gugu/session-core/session-record/contract';
+import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { ensureMachineSessionWiring } from './machine-session-wiring';
+import { startRemotePaneViewer } from './remote-pane-viewer';
+
+const fixture = vi.hoisted(() => ({
+  openLink: vi.fn<(url: string) => Promise<boolean> | null>(),
+  openFile: vi.fn(),
+  showPage: vi.fn(),
+  paneTabs: vi.fn(() => []),
+  tab: { kind: 'text', args: { filePath: '/workspace/report.txt' } },
+}));
+
+vi.mock('@/lib/guguLinks', () => ({ openLink: fixture.openLink }));
+vi.mock('@renderer/features/sessions/file-view/file-view-kinds', () => ({ fileTabTarget: () => fixture.tab }));
+vi.mock('@renderer/features/sessions/view/session-pane-policy', () => ({ sessionConversationTabId: () => 'conversation' }));
+vi.mock('@renderer/features/sessions/stores/session-pane-tabs', () => ({ sessionPaneTabs: fixture.paneTabs, closeSessionPaneTab: vi.fn() }));
+vi.mock('@renderer/features/sessions/stores/open-file-in-file-editor', () => ({ openHostRequestedAppInSessionWhenReady: vi.fn() }));
+vi.mock('@renderer/features/sessions/stores/session-registry', () => ({
+  sessionRegistry: { get: () => ({ sessions: new Map([['agent-session', {}]]) }) },
+}));
+vi.mock('@renderer/features/sessions/stores/session-selectors', () => ({
+  getSessionPageStore: () => ({ viewModel: { paneLayout: { open: fixture.openFile }, showPage: fixture.showPage } }),
+  asProvisioned: (store: unknown) => store,
+}));
+vi.mock('@renderer/lib/hooks/use-toast', () => ({ toast: vi.fn() }));
+vi.mock('@renderer/lib/ipc', () => ({ invokeOnMachine: vi.fn(), onMachineEvent: vi.fn(), rpc: {}, rpcOn: vi.fn() }));
+vi.mock('@renderer/lib/machine-clients', () => ({ onMachineReconnected: vi.fn() }));
+vi.mock('@renderer/lib/machine-routing', () => ({ machineRegistry: { machineOf: () => 'remote-device' } }));
+vi.mock('@renderer/lib/remote-link-target', () => ({ setRemoteLinkTargetProvider: vi.fn() }));
+vi.mock('@renderer/lib/session-output-observers', () => ({ observeCommittedTurns: vi.fn(), observePtyOutput: vi.fn() }));
+vi.mock('@renderer/app/sessions-on-screen', () => ({ sessionPagesOnScreen: () => [{ projectId: 'project', sessionId: 'task' }] }));
+vi.mock('@renderer/lib/stores/app-state', () => ({ appState: {} }));
+vi.mock('@renderer/localization/locale-store', () => ({ translateSessionMessage: vi.fn() }));
+vi.mock('@renderer/utils/logger', () => ({ log: { warn: vi.fn() } }));
+vi.mock('../remote-hosts-store', () => ({ remoteHostsStore: { device: () => null } }));
+vi.mock('./machine-port-scanner', () => ({ createMachinePortScanner: () => ({}) }));
+vi.mock('./remote-open-external', () => ({ openExternalFromMachine: vi.fn() }));
+vi.mock('./remote-pane-viewer', async (original) => ({
+  ...await original<typeof import('./remote-pane-viewer')>(),
+  startRemotePaneViewer: vi.fn(() => ({ stop: vi.fn(), setBrowser: vi.fn() })),
+}));
+
+function openRemoteTarget(target: SessionpagePaneOpenRequest['target']) {
+  const viewer = vi.mocked(startRemotePaneViewer).mock.lastCall?.[0];
+  if (!viewer) throw new Error('The visible remote session was not subscribed');
+  return viewer.open({ requestId: 'request', sessionId: 'agent-session', intent: 'preview', target });
+}
+
+describe('visible remote session pane requests', () => {
+  beforeAll(() => {
+    ensureMachineSessionWiring();
+  });
+
+  beforeEach(() => {
+    fixture.openLink.mockReset().mockReturnValue(null);
+    fixture.openFile.mockClear();
+    fixture.showPage.mockClear();
+  });
+
+  it('opens a workspace file beside its conversation without giving away focus', async () => {
+    expect(await openRemoteTarget({ kind: 'file', path: '/workspace/report.txt' })).toEqual({ ok: true, tabs: [] });
+    expect(fixture.openFile).toHaveBeenCalledExactlyOnceWith('text', fixture.tab.args, {
+      from: 'conversation', intent: 'navigate', activate: false,
+    });
+  });
+
+  it('hands a recognized chat link to the chat even without a browser slot', async () => {
+    const url = 'https://example.test/chat';
+    fixture.openLink.mockResolvedValueOnce(false);
+    expect(await openRemoteTarget({ kind: 'browser', url })).toEqual({ ok: false, failure: 'open_failed' });
+    expect(await openRemoteTarget({ kind: 'browser', url })).toEqual({ ok: false, failure: 'no_browser' });
+    expect(fixture.showPage).not.toHaveBeenCalled();
+  });
+});

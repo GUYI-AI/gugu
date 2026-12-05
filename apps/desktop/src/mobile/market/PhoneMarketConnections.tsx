@@ -1,9 +1,10 @@
 import { useState } from 'react'
+import '@/lib/connection-copy'
 import { UNKNOWN } from '@/lib/replica'
 import { useTranslation } from 'react-i18next'
 import type { Device } from '@gugu/core/shared/types/chat'
 import type { ConnectionRoute } from '@gugu/core/cloud/connectionRouting'
-import { assistantConnectedApps, type AssistantConnectedApp } from '@/components/assistant/assistant-app-connections'
+import { connectedApps, type ConnectedApp } from '@/components/connections/connected-apps'
 import { ChannelBrandIcon } from '@/components/settings/channels/ChannelBrandIcon'
 import { builtinConnectionCatalog } from '@/components/connections/builtin-connection-catalog'
 import { ConnectionRouteBoundary } from '@/components/connections/ConnectionRouteBoundary'
@@ -26,10 +27,10 @@ export function PhoneMarketConnections(props: Props) {
 
 function OwnerMarketConnections({ route, mode, devices, installedDeviceId }: Props & { route: ConnectionRoute }) {
   const { t } = useTranslation('main')
-  const [selected, setSelected] = useState<AssistantConnectedApp | null>(null)
+  const [selected, setSelected] = useState<ConnectedApp | null>(null)
   const [target, setTarget] = useState<string | null>(null)
   const close = () => setSelected(null)
-  const open = (app: AssistantConnectedApp) => {
+  const open = (app: ConnectedApp) => {
     setTarget(devices.find(device => device.is_online)?.device_id ?? null)
     setSelected(app)
   }
@@ -65,9 +66,9 @@ function LegacyMarketConnections({ mode }: Props) {
 
 function ReadOnlyConnectorCatalog() {
   const { t, i18n } = useTranslation('main')
-  const { t: assistant } = useTranslation('assistant')
+  const { t: assistant } = useTranslation('connections')
   const { t: settings } = useTranslation('settings')
-  const apps = assistantConnectedApps(builtinConnectionCatalog(i18n.language), UNKNOWN,
+  const apps = connectedApps(builtinConnectionCatalog(i18n.language), UNKNOWN,
     id => settings(`channels.${id}`), assistant('connectors.wechatDescription'))
   return <div className="phone-market">
     <SettingsNote role="status">{t('phoneMarket.assistantRequired')}</SettingsNote>

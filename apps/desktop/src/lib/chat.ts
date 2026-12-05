@@ -1,4 +1,4 @@
-import { ingestMessages } from './messageIngest'
+import { heldMessageEv, ingestMessages, visibleMessageRows } from './messageIngest'
 import { ingestFetchedMessagePage } from './chatMessagePages'
 import { dbPayload } from '@gugu/core/cloud/supabase'
 import { createGroupWithInvitations, groupInvitationNote } from '@gugu/core/cloud/groupChat'
@@ -16,12 +16,7 @@ import {
   type DeviceRpcClient,
 } from '@gugu/core/cloud/devices'
 import { markLocalDevice } from './device-labels'
-import {
-  dataClient,
-  chatDb,
-  identityDb,
-  getCurrentAuthUserId
-} from './supabase'
+import { dataClient, chatDb, identityDb, getCurrentAuthUserId } from './supabase'
 import {
   parseAttachmentContent, type AttachmentKind, type AttachmentSource
 } from '@gugu/core/shared/ui/attachmentModels'
@@ -29,12 +24,9 @@ import { messageItemFromRow, MESSAGES_VIEW_SELECT, type RawMessageRow } from '@g
 import { resolveOrLoud } from '@gugu/core/shared/resolveOrLoud'
 import { readDeviceDisplayIdentities, readDisplayIdentities } from './identityReadAdapter'
 import type { DisplayIdentity } from './displayIdentity'
-import { markMemberUnread } from './chatMemberReadState'
 import { i18n } from '@/i18n'
 import { platform } from '../platform'
-import {
-  normalizeGroupRole
-} from '@gugu/core/shared/enums/groupRoleModels'
+import { normalizeGroupRole } from '@gugu/core/shared/enums/groupRoleModels'
 import { DEFAULT_AGENT_TYPE, nullableAgentType } from '@gugu/core/shared/enums/agentTypeModels'
 import {
   normalizeAgentDisplayName,
@@ -66,23 +58,16 @@ import type {
 } from '@gugu/core/shared/types/chat'
 import {
   loadMessageOverlays,
-  revalidateMessageWindow,
   type MessageOverlay,
-  type WindowRevalidation,
 } from './chatMessageRevalidation'
-import {
-  uploadCanonicalGroupAvatar,
-} from './chatCanonicalStorage'
+import { uploadCanonicalGroupAvatar } from './chatCanonicalStorage'
 import { writeIdempotentChatMessage } from './chatMessageWriter'
 import { readGroupMemberIdentities } from './chatGroupIdentity'
 import { requireThreadCapableChat } from './chatThreadGate'
 import { addGroupAgent, type GroupAgentJoinOutcome, groupJoinError, listMyAgentJoinRequests } from './groupAgentJoinService'
 import { currentGroupAdmin } from './groupAdmin'
-import { hideListedConversation } from './hideListedConversation'
 export type {
   MessageOverlay,
-  MessageMutationPatch,
-  WindowRevalidation,
 } from './chatMessageRevalidation'
 
 type GroupCollabMemberRow = {
@@ -139,7 +124,6 @@ interface GroupChatSettingsRow {
   invite_link_enabled: boolean | null
   agent_join_approval: boolean | null
   join_mode: string | null
-  hide_history: boolean | null
   // @@@group-avatar (#1164 G1) — 群头像公共 URL（chats.avatar_url）。
   avatar_url: string | null
   // @@@1175 — 群主 opt-in「公开到广场」：默认 false，只有公开的群才进 Explore 公开群发现。
@@ -169,7 +153,6 @@ function mapGroupChatSettingsRow(row: GroupChatSettingsRow): GroupChatSettings {
     invite_link_enabled: row.invite_link_enabled ?? true,
     agent_join_approval: row.agent_join_approval ?? false,
     join_mode: normalizeGroupJoinMode(row.join_mode),
-    hide_history: row.hide_history ?? false,
     avatar_url: row.avatar_url ?? null,
     is_discoverable: row.is_discoverable ?? false,
     agent_flood_threshold: row.agent_flood_threshold ?? null,
@@ -180,11 +163,11 @@ function mapGroupChatSettingsRow(row: GroupChatSettingsRow): GroupChatSettings {
 function mapGroupCollabAgents(
   members: GroupMemberItem[],
   agentStates: GroupCollabAgentStateRow[],
-  tasks: GroupCollabTaskRow[],
+  sessions: GroupCollabTaskRow[],
   listenModeByUserId: Map<string, ListenMode>
 ): GroupAgentItem[] {
   const stateByAgentId = new Map(agentStates.map((state) => [state.agent_user_id, state]))
-  const taskTitleById = new Map(tasks.map((task) => [task.id, task.title]))
+  const sessionTitleById = new Map(sessions.map((session) => [session.id, session.title]))
   return members
     .filter((member) => member.type === 'agent')
     .map((member) => {
@@ -197,7 +180,7 @@ function mapGroupCollabAgents(
         permission_scope: state?.permission_scope ?? null,
         current_task_id: state?.current_task_id ?? null,
         current_task_title: state?.current_task_id
-          ? (taskTitleById.get(state.current_task_id) ?? null)
+          ? (sessionTitleById.get(state.current_task_id) ?? null)
           : null,
         last_action: state?.last_action ?? null,
         last_active_at: state?.last_active_at ?? null,
@@ -210,12 +193,12 @@ function mapGroupCollabAgents(
 function buildGroupCollabScheduler(
   schedulerRow: GroupSchedulerState | null,
   chatId: string,
-  tasks: GroupTaskItem[]
+  sessions: GroupTaskItem[]
 ): GroupSchedulerState {
-  const fallbackQueueCount = tasks.filter(
-    (task) => task.status !== 'done' && task.status !== 'cancelled'
+  const fallbackQueueCount = sessions.filter(
+    (session) => session.status !== 'done' && session.status !== 'cancelled'
   ).length
-  const fallbackBlockedCount = tasks.filter((task) => task.status === 'review').length
+  const fallbackBlockedCount = sessions.filter((session) => session.status === 'review').length
 
   if (schedulerRow) {
     return {
@@ -323,10 +306,18 @@ export const chatService = {
       .not('deleted_for_user_ids', 'cs', JSON.stringify([userId]))
     if (ascending) query = query.gt('seq', afterSeq as number)
     else if (typeof beforeSeq === 'number') query = query.lt('seq', beforeSeq)
+    const ev = await heldMessageEv(userId, chatId)
     const { data: msgs, error } = await query.order('seq', { ascending }).limit(limit)
     if (error) throw new Error(error.message)
 
-    return ingestFetchedMessagePage((msgs ?? []) as RawMessageRow[], userId, { chatId, limit, beforeSeq, afterSeq })
+    const rows = await ingestFetchedMessagePage((msgs ?? []) as RawMessageRow[], userId, { ev, chatId, limit, beforeSeq, afterSeq })
+    // An entire network page can be hidden here. An empty display page would end scrolling despite older/newer history.
+    if (!rows.length && limit > 0 && msgs?.length === limit) {
+      const next = Number(msgs.at(-1)?.seq)
+      if (!Number.isSafeInteger(next) || (ascending ? next <= afterSeq! : next >= (beforeSeq ?? Infinity))) throw new Error('Message page did not advance')
+      return chatService.getMessages(chatId, userId, source, limit, ascending ? undefined : next, ascending ? next : undefined)
+    }
+    return rows
   },
 
   /** @@@threads (#957/#2525) — 群话题 root + 回复，按 seq 正序；主线已过滤回复。 */
@@ -341,6 +332,7 @@ export const chatService = {
       throw new Error(`getThreadMessages: invalid thread root id ${JSON.stringify(rootId)}`)
     }
     await requireThreadCapableChat(chatId, 'getThreadMessages')
+    const ev = await heldMessageEv(userId, chatId)
     const { data: msgs, error } = await chatDb
       .from('messages_view')
       .select(MESSAGES_VIEW_SELECT)
@@ -353,7 +345,7 @@ export const chatService = {
       .limit(limit)
     if (error) throw new Error(error.message)
     if (!msgs?.length) return []
-    return ingestFetchedMessagePage(msgs as RawMessageRow[], userId, { chatId, limit, threadRootId: rootId })
+    return ingestFetchedMessagePage(msgs as RawMessageRow[], userId, { ev, chatId, limit, threadRootId: rootId })
   },
 
   /** @@@threads (#1196 Q2/#2525) — 幂等标记群话题 root；私聊由服务边界拒绝。 */
@@ -369,7 +361,7 @@ export const chatService = {
   async getChatFiles(chatId: string, userId: string): Promise<ChatFileItem[]> {
     const { data, error } = await chatDb
       .from('messages_view')
-      .select('id, sender_user_id, content, created_at, file_item_id, file_version, file_blob_id')
+      .select('id, chat_id, sender_user_id, content, created_at, file_item_id, file_blob_id')
       .eq('chat_id', chatId)
       .eq('content_type', 'attachment')
       .is('deleted_at', null)
@@ -379,7 +371,7 @@ export const chatService = {
       .limit(200)
     if (error) throw new Error(error.message)
     const out: ChatFileItem[] = []
-    for (const row of (data ?? []) as Array<{ id: string; sender_user_id: string; content: string | null; created_at: string; file_item_id: string | null; file_version: number | null; file_blob_id: string | null }>) {
+    for (const row of await visibleMessageRows(userId, (data ?? []) as Array<{ id: string; chat_id: string; sender_user_id: string; content: string | null; created_at: string; file_item_id: string | null; file_blob_id: string | null }>)) {
       const meta = parseAttachmentContent(row.content, row)
       if (!meta) continue
       if (typeof row.sender_user_id !== 'string' || !row.sender_user_id) throw new Error(`History file ${row.id} has no sender identity id`)
@@ -396,18 +388,6 @@ export const chatService = {
    *  full load doesn't let mutable overlays (which have no realtime for reactions/retract) go stale. */
   async fetchMessageOverlays(messages: readonly Pick<MessageItem, 'id' | 'chat_id'>[], userId: string): Promise<Map<string, MessageOverlay>> {
     return loadMessageOverlays(messages, userId)
-  },
-
-  /** @@@msg-cache (#621/P2/#947) - bounded reopen revalidation over the cached window's ids: reactions +
-   *  delivery overlays AND edit/retract body patches AND which ids still exist for this user (deleted rows
-   *  fall out of `presentIds`). gugu has no realtime for delete/edit/retract, so this single bounded sweep
-   *  keeps the persistent L2 cache correct on reopen WITHOUT a body refetch of new messages. The overlay
-   *  fetch and the body-mutation sweep run in parallel. */
-  async revalidateWindow(
-    messageIds: string[],
-    userId: string
-  ): Promise<WindowRevalidation> {
-    return revalidateMessageWindow(messageIds, userId)
   },
 
   /** Insert a new message. seq and last_message fields are set by DB triggers.
@@ -448,28 +428,8 @@ export const chatService = {
     })
   },
 
-  async deleteMessage(messageId: string): Promise<{ chatId: string; globallyDeleted: boolean }> {
-    const { data, error } = await chatDb.rpc('delete_message', {
-      p_message_id: messageId
-    })
-    if (error) throw new Error(error.message)
-
-    const row = Array.isArray(data) ? data[0] : data
-    if (!row || typeof row.chat_id !== 'string') {
-      throw new Error(`delete_message returned no chat_id for ${messageId}`)
-    }
-
-    return {
-      chatId: row.chat_id,
-      globallyDeleted: Boolean(row.globally_deleted)
-    }
-  },
-
-  async clearMessagesForMe(chatId: string): Promise<void> {
-    const { error } = await chatDb.rpc('clear_messages_for_me', {
-      p_chat_id: chatId
-    })
-    if (error) throw new Error(error.message)
+  async deleteMessage(messageId: string, chatId: string, userId: string): Promise<void> {
+    await ingestMessages(userId, { writes: [{ type: 'delete', chatId, id: messageId }], revisions: [] })
   },
 
   async setChatPinned(chatId: string, userId: string, pinned: boolean): Promise<void> {
@@ -501,11 +461,11 @@ export const chatService = {
     if (error) throw new Error(error.message)
     if (!msg) return null
     const item = messageItemFromRow(msg as RawMessageRow, userId)
-    if (item) await ingestMessages(userId, { writes: [{ type: 'put', message: item }], revisions: [] })
-    return item
+    if (!item) return null
+    const [stored] = await ingestMessages(userId, { writes: [{ type: 'put', message: item }], revisions: [] })
+    return stored?.type === 'put' ? stored.message : null
   },
 
-  markUnread: markMemberUnread,
 
   /**
    * #1554 解析 DM/ai 单聊对端 user_id。发送时若 activeChat.peer_user_id 未就绪(新开会话
@@ -548,7 +508,7 @@ export const chatService = {
     const collabChatDb = dataClient.schema('chat')
 
     const fetchSnapshotRows = async () => {
-      const [schedulerResult, membersResult, tasksResult, agentStatesResult] =
+      const [schedulerResult, membersResult, sessionsResult, agentStatesResult] =
         await Promise.all([
           collabChatDb
             .from('group_scheduler_states')
@@ -579,7 +539,7 @@ export const chatService = {
         return result.data
       }
       const members = (read('active_members', membersResult) ?? []) as GroupCollabMemberRow[]
-      const tasksRaw = (read('group_tasks', tasksResult) ?? []) as GroupCollabTaskRow[]
+      const tasksRaw = (read('group_tasks', sessionsResult) ?? []) as GroupCollabTaskRow[]
       const agentStatesRaw = (read('group_agent_states', agentStatesResult) ?? []) as GroupCollabAgentStateRow[]
       const schedulerRow = read('group_scheduler_states', schedulerResult) as GroupSchedulerState | null
 
@@ -611,7 +571,7 @@ export const chatService = {
     const agents = mapGroupCollabAgents(baseMembers, agentStatesRaw, tasksRaw, listenModeByUserId)
     const scheduler = buildGroupCollabScheduler(schedulerRow, chatId, tasksRaw)
     // 名册连同身份一起出门(与 replaceChatRowsAndIdentities 同构):从前 usersById 只用来推 type 就丢掉,下游没有任何写入方。
-    return { snapshot: { scheduler, humans, agents, tasks: tasksRaw }, identities: [...usersById.values()] }
+    return { snapshot: { scheduler, humans, agents, sessions: tasksRaw }, identities: [...usersById.values()] }
   },
 
   async getGroupChatSettings(chatId: string): Promise<GroupChatSettings> {
@@ -646,8 +606,6 @@ export const chatService = {
       }
       patch.join_mode = input.join_mode
     }
-    // @@@hide-history (#1018 step4 #860) — 设置位入 patch（按成员门控位由 DB 触发器在入群时置位）
-    if (input.hide_history !== undefined) patch.hide_history = input.hide_history
     // 公开到广场 opt-in;权限由 update_group_as 统一判定。
     if (input.is_discoverable !== undefined) patch.is_discoverable = input.is_discoverable
     // @@@5856 agent 数量线。null 是合法值(= 交回去继承),所以这里判的是 undefined,❌ 不是 falsy。
@@ -674,7 +632,7 @@ export const chatService = {
     joinToken: string,
     message?: string | null
   ): Promise<'joined' | 'pending'> {
-    const { data, error } = await chatDb.rpc('request_group_join', {
+    const { data, error }: import('@supabase/supabase-js').PostgrestSingleResponse<'joined' | 'pending'> = await chatDb.rpc('request_group_join', {
       p_public_id: publicId,
       p_join_token: joinToken,
       p_message: message?.trim() || null,
@@ -703,11 +661,17 @@ export const chatService = {
     const name = normalizeAgentDisplayName(displayName)
     if (!options.deviceId) throw new Error('Device is required to create an agent')
     const agentType = options.agentType ?? DEFAULT_AGENT_TYPE
-    const projectPath = normalizeAgentProjectPath(options.projectPath) ?? null
+    const projectPath = normalizeAgentProjectPath(options.projectPath, i18n.t('group.settings.agentWorkingFolderError', { ns: 'messaging' }))
     const avatar = options.avatar?.trim() || null
 
     const specialFocus = options.specialFocus?.trim() || null
-    const { data, error } = await identityDb.rpc('create_owned_agent', {
+    const { data, error }: import('@supabase/supabase-js').PostgrestSingleResponse<{
+      id: string
+      gugu_number?: number | null
+      display_name: string
+      avatar: string | null
+      created_at: string | null
+    }[]> = await identityDb.rpc('create_owned_agent', {
       p_display_name: name,
       p_avatar: avatar,
       p_agent_type: agentType,
@@ -719,13 +683,7 @@ export const chatService = {
       p_special_focus: specialFocus
     })
     if (error) throw new Error(error.message)
-    const rows = (data ?? []) as {
-      id: string
-      gugu_number?: number | null
-      display_name: string
-      avatar: string | null
-      created_at: string | null
-    }[]
+    const rows = data ?? []
     const row = rows[0]
     if (!row) throw new Error('Agent was not created')
     return {
@@ -810,14 +768,13 @@ export const chatService = {
    * Create a group chat and add all member IDs (creator becomes owner). Returns the new chat ID.
    * groupPrompt(章程)随建群经 SECURITY DEFINER RPC 一次性写入——chats.group_prompt 无客户端 GRANT UPDATE,建群后分开 update 会 RLS 失败(@@@preset-team)。
    */
-  async createGroupChat(name: string, creatorId: string, memberIds: string[], groupPrompt?: string | null) {
+  async createGroupChat(name: string, creatorId: string, memberIds: string[], groupPrompt?: string | null, chatId?: string) {
     const identities = await readDisplayIdentities([...new Set(memberIds)])
     if (identities.length !== new Set(memberIds).size) throw new Error('Selected group member was not found')
-    return createGroupWithInvitations(chatDb, name, creatorId, await getCurrentAuthUserId(), identities, groupPrompt)
+    return createGroupWithInvitations(chatDb, name, creatorId, await getCurrentAuthUserId(), identities, groupPrompt, chatId)
   },
 
-  hideConversation: hideListedConversation,
-  /** Archive the group globally; personal list removal uses hideConversation. */
+  /** Archive the group globally; hiding a row is local to the device (useLocalConversationHiding). */
   async archiveChat(chatId: string) { await (await currentGroupAdmin()).archive(chatId) },
 
   /**
@@ -826,7 +783,7 @@ export const chatService = {
    */
   async getOrCreateDM(currentUserId: string, targetUserId: string): Promise<string> {
     if (!targetUserId || targetUserId === currentUserId) throw new Error('Invalid DM target')
-    const { data, error } = await chatDb.rpc('open_dm', {
+    const { data, error }: import('@supabase/supabase-js').PostgrestSingleResponse<string> = await chatDb.rpc('open_dm', {
       p_target_user_id: targetUserId
     })
     if (error) throw new Error(error.message)

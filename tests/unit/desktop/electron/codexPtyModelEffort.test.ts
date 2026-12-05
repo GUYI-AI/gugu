@@ -1,4 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 vi.mock('@gugu/core/cloud/agentIdentityReconcile', () => ({
 }))
 import {
@@ -12,15 +15,18 @@ import {
 } from '../../../../apps/desktop/electron/capability-bundle'
 import { codexNotifyConfigValue } from '@gugu/session-plugins/agents'
 import { resolveLocalAgentRunContext } from '@main/core/agents/agent-run-context'
+const recordObservers: Array<(record: { providerSessionId: string; path: string }) => void> = []
+let startupRecord: { providerSessionId: string; path: string } | undefined
+const modelObservers: Array<(model: { model: string; modelProvider: string }) => void> = []
 function codexAppServerCapabilities(bundle: SessionCapabilityBundle) {
   return loadCodexAppServerCapabilities(
     {
       ...bundle,
       env: { GUGU_HOME: '/tmp/gugu-codex-test', ...bundle.env },
       packages: PRODUCT_CAPABILITY_PACKAGES,
-      extensionSkills: [],
-      extensionApps: [],
-      extensionServerOrigins: [],
+      appSkills: [],
+      apps: [],
+      appServerOrigins: [],
     },
     { cwd: '/tmp/worktree', lifecycle: 'fresh' },
   )
@@ -64,7 +70,7 @@ vi.mock('../../../../apps/desktop/electron/sessionpage/emdash-agent-registry', (
   unregisterEmdashAgent: vi.fn(),
   emdashAgentRegistry: {
     deliveryTargetName: 'gugu-acp',
-    liveSessionIdByAgent: () => null,
+    boundSessionIdByAgent: () => null,
     releaseAgentClaim: () => {},
     unregisterAgent: (_id: string, onReleased?: () => void) => { onReleased?.() },
   },
@@ -76,7 +82,7 @@ vi.mock('../../../../apps/desktop/electron/sessionpage/local-session-delivery', 
   unregisterLocalSessionDeliveryForAgent: vi.fn(),
   localSessionDeliveryTarget: {
     deliveryTargetName: 'local-session-pty',
-    liveSessionIdByAgent: () => null,
+    boundSessionIdByAgent: () => null,
   },
 }))
 // 宿主替这一家算的运行上下文(#5702)。这里把它按住:真货会去解析「跑哪一份」并读设置栈,
@@ -97,7 +103,12 @@ vi.mock('../../../../apps/desktop/electron/sessionpage/codex-app-server-delivery
     constructor(
       public agentUserId: string,
       public bin: string,
-    ) {}
+      _lifecycle?: unknown,
+      options?: { onThreadModel?: typeof modelObservers[number]; onThreadRecord?: typeof recordObservers[number] },
+    ) {
+      if (options?.onThreadRecord) recordObservers.push(options.onThreadRecord)
+      if (options?.onThreadModel) modelObservers.push(options.onThreadModel)
+    }
     async start(
       cwd: string,
       opts?: {
@@ -112,6 +123,7 @@ vi.mock('../../../../apps/desktop/electron/sessionpage/codex-app-server-delivery
         tuiLoads?: 'create' | 'resume'
       },
     ): Promise<string | null> {
+      if (startupRecord) recordObservers.at(-1)?.(startupRecord)
       started.push({
         cwd,
         extraArgs: opts?.extraArgs ?? [],
@@ -233,9 +245,9 @@ const deps = {
     autonomy,
     promptBlocks: includePromptBlocks ? { platform: PLATFORM, identity: IDENTITY } : {},
     packages: [],
-    extensionSkills: [],
-    extensionApps: [],
-    extensionServerOrigins: [],
+    appSkills: [],
+    apps: [],
+    appServerOrigins: [],
   })),
 } as unknown as Parameters<typeof provisionAndOverride>[1]
 describe('codex-app-server loader 的 model 单元', () => {
@@ -246,9 +258,9 @@ describe('codex-app-server loader 的 model 单元', () => {
     autonomy: null,
     promptBlocks: {},
     packages: [],
-    extensionSkills: [],
-    extensionApps: [],
-    extensionServerOrigins: [],
+    appSkills: [],
+    apps: [],
+    appServerOrigins: [],
   }
   it.each<readonly [string, SessionModelCapability, string[]]>([
     ['两项都选', { dialect: 'codex-config-flags', model: 'gpt-5.6-sol', reasoningEffort: 'xhigh' }, [
@@ -277,6 +289,9 @@ describe('codex-app-server loader 的 model 单元', () => {
 })
 describe('divert 真的把选择接进了 app-server 的启动 argv', () => {
   beforeEach(() => {
+    modelObservers.length = 0
+    recordObservers.length = 0
+    startupRecord = undefined
     started.length = 0
     initialPrompts.length = 0
     waitedFirstDeliveryThreads.length = 0
@@ -290,6 +305,67 @@ describe('divert 真的把选择接进了 app-server 的启动 argv', () => {
     waitForFirstDelivery = null
     provisionCalls = 0
   })
+  it('#2075 does not fail PTY startup when the provider reports an invalid record location', async () => {
+    const sessionId = 'pty-invalid-record-location'
+    const cwd = mkdtempSync(join(tmpdir(), 'codex-record-2075-'))
+    try {
+      startupRecord = { providerSessionId: 'thread-1', path: 'relative.jsonl' }
+      await expect(provisionAndOverride({ sessionId, providerId: 'codex', permissionMode: 'edit', cwd, baseCommand: '/x/codex' }, deps)).resolves.not.toBeNull()
+      expect(started).toHaveLength(1)
+    } finally {
+      await teardown(sessionId)
+      rmSync(cwd, { recursive: true, force: true })
+    }
+  })
+  it('#2038 reports native PTY model observations and changes to the backend without a startup model', async () => {
+    const sessionId = 'pty-reported-model'
+    const recordModel = vi.fn()
+    const cwd = mkdtempSync(join(tmpdir(), 'codex-model-2038-'))
+    try {
+      await provisionAndOverride({ sessionId, providerId: 'codex', permissionMode: 'edit', cwd, baseCommand: '/x/codex', onProviderModel: recordModel }, deps)
+      expect(recordModel).not.toHaveBeenCalled()
+      modelObservers[0]({ model: 'gpt-6.2-sol', modelProvider: 'openai' })
+      modelObservers[0]({ model: 'gpt-6.2-astra', modelProvider: 'gugu_platform' })
+      expect(recordModel.mock.calls).toEqual([
+        ['gpt-6.2-sol', 'harness'],
+        ['gpt-6.2-astra', 'gugu'],
+      ])
+    } finally {
+      await teardown(sessionId)
+      rmSync(cwd, { recursive: true, force: true })
+    }
+  })
+  it.each([
+    { label: 'missing executable', options: { baseCommand: ' ' }, error: /did not send baseCommand|没传 baseCommand/ },
+    { label: 'fork and resume together', options: { forkFromProviderSessionId: 'fork-thread', resumeProviderSessionId: 'resume-thread' }, error: /both fork and resume thread ids/ },
+    { label: 'route switch without a thread', options: { forkKeepsAgent: true }, error: /no thread to fork/ },
+  ])('rejects $label before provisioning the agent', async ({ label, options, error }) => {
+    const sessionId = `invalid-pty-${label}`
+    await expect(provisionAndOverride({
+      sessionId, providerId: 'codex', permissionMode: 'edit', cwd: '/tmp/w', baseCommand: '/x/codex', ...options,
+    }, deps)).rejects.toThrow(error)
+    expect(provisionCalls).toBe(0)
+    expect(started).toEqual([])
+    expect(registeredAgents).toEqual([])
+    expect(emittedProvisionEvents).toEqual([])
+  })
+
+  it('restores the offline delivery owner when capabilities fail before promotion', async () => {
+    const sessionId = 'pty-capabilities-failure'
+    const failure = new Error('Unable to build session capabilities')
+    const loadCapabilities = vi.fn().mockRejectedValue(failure)
+    await expect(provisionAndOverride({
+      sessionId, providerId: 'codex', permissionMode: 'edit', cwd: '/tmp/w', baseCommand: '/x/codex',
+    }, { ...deps, loadCapabilities })).rejects.toBe(failure)
+    expect(provisionCalls).toBe(1)
+    expect(loadCapabilities).toHaveBeenCalledOnce()
+    expect(started).toEqual([])
+    expect(disposedAgents).toEqual(['agent-1'])
+    expect(restoredBlockers).toEqual(['agent-1'])
+    expect(registeredAgents).toEqual([])
+    expect(emittedProvisionEvents).toEqual([])
+  })
+
   it.each(['priority', 'default'] as const)('passes validated speed %s into the inference app-server', async (serviceTier) => {
     const sessionId = `fast-tier-${serviceTier}`
     try {
@@ -366,9 +442,9 @@ describe('divert 真的把选择接进了 app-server 的启动 argv', () => {
         autonomy,
         promptBlocks: includePromptBlocks ? { platform: PLATFORM, identity: IDENTITY } : {},
         packages: [],
-        extensionSkills: [],
-        extensionApps: [],
-        extensionServerOrigins: [],
+        appSkills: [],
+        apps: [],
+        appServerOrigins: [],
       })),
     } as unknown as Parameters<typeof provisionAndOverride>[1]
     const out = await provisionAndOverride(

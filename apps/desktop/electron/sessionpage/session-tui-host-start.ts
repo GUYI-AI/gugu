@@ -14,7 +14,7 @@ import {
   loadSessionTuiCapabilities,
 } from '../capability-bundle'
 import { writeCapabilityLoadReport } from '../capability-report-store'
-import { GUGU_TERMINAL_PLATFORM_BLOCK, buildSessionpageProjectContextBlock } from '../product-platform-prompt'
+import { GUGU_TERMINAL_PLATFORM_BLOCK, buildSessionpageChatContextBlock } from '../product-platform-prompt'
 import { applySessionMaterialization } from '../session-materialization'
 import {
   claudeRendezvousEnv,
@@ -56,9 +56,9 @@ import { withLoopbackNoProxy } from '@gugu/session-core/agents/agent-env'
 // the module boundary; the host returns a command override to run `codex --remote … resume <tid>`).
 // @@@2503 platformModel:composer 记在这个会话上的模型来源({modelId} = 平台;null = harness 自家模型;
 // 字段缺失 = 本决定出现之前建的存量会话 → 回退 agent 级配置)。
-export type SessionTuiStartInfo = { sessionId: string; start: 'fresh' | 'reattach'; providerId: string; cwd: string; projectId: string; workspaceId: string; sourceSessionId?: string; initialPrompt?: string; forkFromProviderSessionId?: string; resumeProviderSessionId?: string; forkKeepsAgent?: boolean; isResuming?: boolean; onProviderSessionId?: (providerSessionId: string) => Promise<void>; onProviderSessionEndpoint?: (endpoint: string) => Promise<void>; onHarnessTitle?: (title: string) => void; baseCommand: string; baseArgs: string[]; model?: string; effort?: string; fastMode?: boolean; userSettingsProvided?: boolean; permissionMode?: GuguPermissionMode; platformModel?: { modelId: string } | null; agentDisplayName?: string; mcpDisabledServers?: readonly string[]; tmuxSessionName?: string }
+export type SessionTuiStartInfo = { sessionId: string; start: 'fresh' | 'reattach'; providerId: string; cwd: string; projectId: string; workspaceId: string; sourceSessionId?: string; initialPrompt?: string; forkFromProviderSessionId?: string; resumeProviderSessionId?: string; forkKeepsAgent?: boolean; isResuming?: boolean; onProviderSessionId?: (providerSessionId: string) => Promise<void>; onProviderSessionEndpoint?: (endpoint: string) => Promise<void>; onHarnessTitle?: (title: string) => void; onProviderModel?: (modelId: string, source: 'harness' | 'gugu') => void; baseCommand: string; baseArgs: string[]; model?: string; effort?: string; fastMode?: boolean; userSettingsProvided?: boolean; permissionMode?: GuguPermissionMode; platformModel?: { modelId: string } | null; agentDisplayName?: string; mcpDisabledServers?: readonly string[]; tmuxSessionName?: string }
 
-export type SessionTuiHostOverride = CodexPtyOverride & { startupGate?: ReturnType<typeof guguMcpToolsListedGate> }
+type SessionTuiHostOverride = CodexPtyOverride & { startupGate?: ReturnType<typeof guguMcpToolsListedGate> }
 
 /** 宿主自己持有、各条腿都要的东西(主进程里的可变状态只经这里取,取的那一刻才读)。 */
 export interface SessionTuiHostContext {
@@ -323,7 +323,7 @@ const startOpencodeServeAttach: HostStart = async (ctx, info, platformPromise, {
       autonomy: { permissionMode: resolveSessionPermissionMode(info) },
       additionalEnv: { ...platform.env, ...platform.spawnEnv },
       promptBlocks: {
-        platform: `${GUGU_TERMINAL_PLATFORM_BLOCK}${buildSessionpageProjectContextBlock(provisioned.projectContext)}`,
+        platform: `${GUGU_TERMINAL_PLATFORM_BLOCK}${buildSessionpageChatContextBlock(provisioned.chatContext)}`,
       },
     },
     identity: {
@@ -476,7 +476,7 @@ const startProviderSessionBundle: HostStart = async (ctx, info, platformPromise)
     // (宿主刻意不发),模型声明整份从这里下去 —— 判据与理由见 `sessionBundleModelFor`。
     model: sessionBundleModelFor(info.providerId, 'tui', platformForBundle),
     promptBlocks: {
-      platform: `${GUGU_TERMINAL_PLATFORM_BLOCK}${buildSessionpageProjectContextBlock(provisioned?.projectContext)}`,
+      platform: `${GUGU_TERMINAL_PLATFORM_BLOCK}${buildSessionpageChatContextBlock(provisioned?.chatContext)}`,
     },
   }
   let identity: Parameters<typeof buildSessionTuiSessionBundle>[0]['identity'] = null
@@ -550,7 +550,7 @@ const startCodexAppServer: HostStart = async (ctx, info, platformPromise, { step
     { ...info, ...(platformForCodex.model ? { model: platformForCodex.model } : {}), serviceTier },
     {
       ...ctx.provisionDeps,
-      loadCapabilities: async (agentUserId, chatId, model, autonomy, includePromptBlocks, projectContext, identityFacts) => {
+      loadCapabilities: async (agentUserId, chatId, model, autonomy, includePromptBlocks, chatContext, identityFacts) => {
         const runtime = ctx.runtime('[sessionpage] PTY divert')
         const mcpHost = ctx.mcpHost('[sessionpage] PTY divert')
         const bundle = await buildSessionBundle({
@@ -570,7 +570,7 @@ const startCodexAppServer: HostStart = async (ctx, info, platformPromise, { step
           additionalEnv: platformForCodex.env,
           promptBlocks: includePromptBlocks
             ? {
-                platform: `${GUGU_TERMINAL_PLATFORM_BLOCK}${buildSessionpageProjectContextBlock(projectContext)}`,
+                platform: `${GUGU_TERMINAL_PLATFORM_BLOCK}${buildSessionpageChatContextBlock(chatContext)}`,
                 identity: await buildAgentIdentityBootstrap(runtime, agentUserId, identityFacts),
               }
             : {},

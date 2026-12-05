@@ -6,7 +6,7 @@ import {
   type HumanToolKind, type HumanToolRecord,
 } from './human-tool-results';
 
-export type HumanToolPending = {
+type HumanToolPending = {
   state: 'pending'; request_id: string; reason: 'interrupted_for_message'; next: string;
 };
 type Operation = {
@@ -60,7 +60,7 @@ export function stopHumanToolWaits(sessionId: string): void {
  * The operation continues under a host lifetime after a steer releases its MCP waiter. Only the
  * narrow, registered Ask interval can yield. Normal tools and normal synchronous answers keep their contract.
  */
-export function runHumanTool<T>(sessionId: string, tool: HumanToolKind, signal: AbortSignal | undefined,
+function runHumanTool<T>(sessionId: string, tool: HumanToolKind, signal: AbortSignal | undefined,
   perform: (signal: AbortSignal) => Promise<T>, pending: (requestId: string) => T): Promise<T> {
   const parent = context.getStore();
   // Internal steps belong to the complete tool operation, including work after its consent.
@@ -98,6 +98,12 @@ export function runHumanTool<T>(sessionId: string, tool: HumanToolKind, signal: 
     try { void context.run(operation, () => perform(controller.signal)).then(result => finish(result, false), error => finish(error, true)); }
     catch (error) { finish(error, true); }
   });
+}
+
+/** runHumanTool for an app_* tool call: a steer answers the caller with humanToolPending. */
+export function runHumanToolAction(sessionId: string, tool: HumanToolKind, signal: AbortSignal | undefined,
+  perform: (signal: AbortSignal) => Promise<unknown>): Promise<unknown> {
+  return runHumanTool<unknown>(sessionId, tool, signal, perform, humanToolPending);
 }
 
 /** Process-bound operations cannot be resurrected as approvals. Say ended, using the original result ID. */

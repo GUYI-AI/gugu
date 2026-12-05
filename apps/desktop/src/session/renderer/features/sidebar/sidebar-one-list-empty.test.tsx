@@ -23,9 +23,9 @@ vi.mock('@renderer/localization/use-session-messages', () => ({
 }));
 vi.mock('@renderer/lib/layout/navigation-provider', () => ({ useNavigate: () => ({ navigate: state.navigate }) }));
 vi.mock('@renderer/lib/layout/layout-provider', () => ({ useWorkspaceLayoutContext: () => ({ isLeftOpen: state.open }) }));
-vi.mock('@renderer/features/assistant/assistant-shell', () => ({ useAssistantShell: () => state.shell }));
+vi.mock('@/lib/shellIdentity', async (original) => ({ ...(await original<object>()), useShellIdentity: () => state.shell }));
 vi.mock('@renderer/utils/logger', () => ({ log: { error: vi.fn() } }));
-vi.mock('@/session/shared/remote-sessions/session-directory', () => ({
+vi.mock('@/session/renderer/lib/remote-sessions/session-directory', () => ({
   useDirectoryDevices: () => state.machines,
   useLiveDeviceSessions: () => ({}),
   deviceSessionsOf: (device: { sessions: Session[] }) => ({ sessions: device.sessions }),
@@ -49,7 +49,7 @@ const asked = () => state.queries.some((query) => query !== null);
 
 beforeEach(() => {
   state.open = true;
-  state.shell = { assistantState: 'found', assistant: { id: 'assistant' } };
+  state.shell = { retiredAssistantState: 'found', retiredAssistant: { id: 'assistant' } };
   state.machines = [{ device_id: 'mac', sessions: [{ conversationId: 's-a', agent: { userId: 'assistant' } }] }];
   state.history = { page: { matched: 3 }, error: null };
   state.queries = [];
@@ -100,7 +100,7 @@ describe('SidebarOneListEmpty', () => {
   });
 
   it('while it is not known whose sessions those are: nothing', async () => {
-    state.shell = { assistantState: 'loading', assistant: null };
+    state.shell = { retiredAssistantState: 'loading', retiredAssistant: null };
     await render();
     expect(asked()).toBe(false);
     expect(host.innerHTML).toBe('');

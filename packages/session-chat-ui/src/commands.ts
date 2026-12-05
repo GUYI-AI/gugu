@@ -58,9 +58,9 @@ export type ChatCommands = {
   /** Retry the same durable input identity, in place. */
   onRetrySend?: (itemId: string) => void;
   /** Mount the host's tooltip or source popover without coupling Solid to the host UI framework. */
-  onTooltipMount?: (target: { root: HTMLElement; text: string; onOpenOriginal?: () => void; originalLabel?: string }) => void | (() => void);
+  onTooltipMount?: (target: { root: HTMLElement; text: string; head?: string; onOpenOriginal?: () => void; originalLabel?: string }) => void | (() => void);
   /** Mount the host's existing failed-message menu in the measured status line. */
-  onInputSendFailureMount?: (target: { root: HTMLElement; itemId: string; error?: string; reason?: string; unknown?: boolean; retryable: boolean }) => void | (() => void);
+  onInputSendFailureMount?: (target: { root: HTMLElement; itemId: string; error?: string; reason?: string; unknown?: boolean; retryable: boolean; discardable?: boolean }) => void | (() => void);
   canDiscardSend?: (itemId: string) => boolean;
   onDiscardSend?: (itemId: string) => void;
   /** A recycled row supplies live getters; the host returns its DOM-listener cleanup. */
@@ -126,16 +126,25 @@ export type ChatCommands = {
   onViewAttachment?: (arg: {
     attachment: ChatAttachment;
     itemId: string;
-    source: 'user-message';
+    source: 'user-message' | 'tool-output';
     /** 被点的那张缩略图(文件 chip 没有)。 */
     thumb?: HTMLElement;
   }) => void;
+
+  /** Fetch a tool result image from its own conversation record without loading the other media. */
+  readToolImage?: (itemId: string, index: number) => Promise<{ mimeType: string; data: string } | null>;
 
   /**
    * Resolve an attachment id to a displayable data URL. Used for committed
    * messages whose transcript stores attachment metadata but not bytes.
    */
   resolveAttachment?: (attachment: { id: string; name: string }) => Promise<string | null>;
+
+  /**
+   * Where a published video (its file link) is read in ranges, for its first frame as the cover of its output tile.
+   * The tile releases it when it is no longer drawn. Null: no such address (the tile shows no cover).
+   */
+  resolveVideo?: (href: string) => Promise<{ url: string; release: () => void } | null>;
 
   /**
    * Called when the user clicks the stop button on the current user message
@@ -205,8 +214,8 @@ export type ChatCommands = {
 
   /** Explicit native-phone retry starts one new attempt and preserves the old
    * ledger. This is not provider rewind or retry of an unaccepted message. */
-  onRetryPhoneTask?: (arg: { itemId: string; jobId: string }) => Promise<boolean>;
-  canRetryPhoneTask?: (jobId: string) => boolean;
+  onRetryPhoneSession?: (arg: { itemId: string; jobId: string }) => Promise<boolean>;
+  canRetryPhoneSession?: (jobId: string) => boolean;
 
   /** The person pressed 「丢弃」 on a stopped turn; the view hides it either way, the host may have more to take back. */
   onDiscardTurn?: (arg: { turnId: string }) => void;

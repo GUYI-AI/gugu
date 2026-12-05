@@ -25,7 +25,7 @@ function builder(key: string, args?: { p_chat_ids?: readonly string[] }): unknow
           const scoped = call.ids && key === 'chats' ? rows.filter(row => call.ids!.includes(String(row.id)))
             : call.ids && key === 'active_members' ? rows.filter(row => call.ids!.includes(String(row.chat_id)))
               : rows
-          return Promise.resolve({ data: scoped, error: errorsByKey.get(key) ?? null }).then(onFulfilled, onRejected)
+          return Promise.resolve({ data: scoped, count: scoped.length, error: errorsByKey.get(key) ?? null }).then(onFulfilled, onRejected)
         }
       }
       return () => chain
@@ -50,7 +50,7 @@ const { createChatProjection, toProjectionOperations } = await import('../../../
 const VIEWER = 'u-viewer'
 const PEER = 'u-peer'
 const seat = (chat_id: string, user_id: string) => ({
-  chat_id, user_id, last_read_seq: 0, is_marked_unread: false, version: 1, notification_level: 'all', is_pinned: false,
+  chat_id, user_id, last_read_seq: 0, version: 1, notification_level: 'all', is_pinned: false,
   updated_at: '2026-10-29T00:00:00Z', joined_at: '2026-10-29T00:00:00Z', inbox_published_at: '2026-10-29T00:00:00Z',
 })
 const chatRow = (id: string, kind: 'group' | 'dm', at: string) => ({
@@ -65,6 +65,11 @@ beforeEach(() => {
   rowsByKey.set('active_members', [seat('g-1', VIEWER), seat('g-2', VIEWER), seat('d-1', VIEWER), seat('d-1', PEER)])
   rowsByKey.set('chats', [chatRow('g-1', 'group', '2026-11-01T00:00:00Z'), chatRow('g-2', 'group', '2026-11-02T00:00:00Z'), chatRow('d-1', 'dm', '2026-11-03T00:00:00Z')])
   rowsByKey.set('contact_overrides', [{ target_kind: 'user', target_id: PEER, alias: 'Pal' }])
+  // The list's own line for each conversation: its last message is what orders the list.
+  rowsByKey.set('rpc:list_rows', ([['g-1', '2026-11-01T00:00:00Z'], ['g-2', '2026-11-02T00:00:00Z'], ['d-1', '2026-11-03T00:00:00Z']] as const).map(([id, at]) => ({
+    chat: chatRow(id, id === 'd-1' ? 'dm' : 'group', at), membership: seat(id, VIEWER), latest_seq: 1, head_seq: id === 'd-1' ? null : 1, first_unread: null, calls: 0, first_call: null,
+    preview: { chat_id: id, id: `${id}-m1`, created_at: at, preview: `last in ${id}`, seq: 1, content_type: 'text', sender_user_id: PEER, client_message_id: `${id}-m1` },
+  })))
 })
 const keysetReads = () => calls.filter(call => call.key === 'active_members' && call.columns === 'chat_id').length
 const signal = () => new AbortController().signal
@@ -77,6 +82,30 @@ async function storedList(): Promise<{ rows: ChatItem[]; identities: ReturnType<
   return { rows, identities: previous.identities() }
 }
 
+it('publishes a trusted group mention while another conversation still needs a list read', async () => {
+  const projection = createChatProjection(VIEWER)
+  await projection.hydrate('5', signal())
+
+  errorsByKey.set('rpc:list_rows', { message: 'statement timeout' })
+  await expect(projection.applyChannel([{ kind: 'reread', chat_ids: ['g-2'] }], '6', signal()))
+    .rejects.toThrow('statement timeout')
+  calls.length = 0
+
+  const message = { chat_id: 'g-1', id: 'g-1-m2', seq: 2, created_at: '2026-11-04T00:00:00Z',
+    preview: 'mention', content_type: 'text', sender_user_id: PEER, client_message_id: 'g-1-m2' }
+  const rows = await projection.applyChannel([
+    { kind: 'head_gap', group_id: message.chat_id, head_seq: 2 },
+    { kind: 'news', chat_id: message.chat_id, order: 2, seq: message.seq, message_id: message.id,
+      mine: false, calls_me: true, preview: message },
+  ], '7', signal())
+
+  const position = { message_id: message.id, seq: message.seq }
+  expect(rows?.find(row => row.id === message.chat_id)).toMatchObject({
+    calls: 1, first_call: position, first_unread: position, last_message_preview: message.preview,
+  })
+  expect(calls.filter(call => call.key === 'rpc:list_rows')).toEqual([])
+})
+
 describe('warm start adopts the stored list', () => {
   it('reads nothing at start, nor on a refresh after the cursor moved', async () => {
     const stored = await storedList()
@@ -84,45 +113,6 @@ describe('warm start adopts the stored list', () => {
     expect((await projection.hydrate('9', signal())).map(row => row.id)).toEqual(['d-1', 'g-2', 'g-1'])
     expect(await projection.hydrate('40', signal())).toHaveLength(3)
     expect(calls).toEqual([])
-  })
-
-  it('publishes a committed hide from the stored row when a membership refresh would fail', async () => {
-    const stored = await storedList()
-    const projection = createChatProjection(VIEWER, { rows: () => stored.rows, identity: () => undefined, durable: () => stored })
-    await projection.hydrate('9', signal())
-    errorsByKey.set('active_members', { message: 'offline' })
-    const hiddenAt = '2026-11-24T18:00:00Z'
-    const receipt = { chat_id: 'g-1', hidden_at: hiddenAt, operation_id: 'hide', account_revision: '12' }
-    const result = await projection.confirmPersonalHiding(receipt, signal())
-    const before = stored.rows.find(row => row.id === 'g-1')
-    expect(result.find(row => row.id === 'g-1')).toEqual({
-      ...before, conversation_hidden_at: hiddenAt, conversation_visibility_revision: '12',
-    })
-    expect(projection.isConversationDeleted('g-1')).toBe(false)
-    expect(calls).toEqual([])
-
-    errorsByKey.clear()
-    const operation = { event: 'chat_members_changed', chatId: 'g-1', entityId: VIEWER, own: true } as const
-    const older = await projection.advance([{ ...operation, revision: '10' }], '10', signal())
-    expect(older!.find(row => row.id === 'g-1')!.conversation_hidden_at).toBe(hiddenAt)
-    await projection.advance([{ ...operation, revision: '13' }], '13', signal())
-    const restored = await projection.confirmPersonalHiding(receipt, signal())
-    expect(restored.find(row => row.id === 'g-1')).toMatchObject({
-      conversation_hidden_at: null, conversation_visibility_revision: '13',
-    })
-  })
-
-  it('a message reads only its conversation, whole, and keeps every other stored row as it was', async () => {
-    const stored = await storedList()
-    const projection = createChatProjection(VIEWER, { rows: () => stored.rows, identity: () => undefined, durable: () => stored })
-    await projection.hydrate('9', signal())
-    rowsByKey.set('chats', [chatRow('g-1', 'group', '2026-11-04T00:00:00Z')])
-    const rows = await projection.advance([{ revision: '10', event: 'message_created', chatId: 'g-1', entityId: 'm-1' }], '10', signal())
-    expect(rows!.map(row => row.id)).toEqual(['g-1', 'd-1', 'g-2'])
-    expect(rows![1]).toBe(stored.rows[0])
-    expect(rows![2]).toBe(stored.rows[1])
-    expect(keysetReads()).toBe(0)
-    expect(new Set(calls.flatMap(call => call.ids ?? []))).toEqual(new Set(['g-1']))
   })
 
   it('an alias change re-assembles the stored DM from its own cells instead of dropping it', async () => {
@@ -136,9 +126,10 @@ describe('warm start adopts the stored list', () => {
     expect(keysetReads()).toBe(0)
   })
 
-  it('a stored conversation whose chat and seat an operation reads still gets its preview and unread read (no partial row)', async () => {
-    rowsByKey.set('rpc:list_chat_previews', [{ chat_id: 'g-1', id: 'm-0', created_at: '2026-11-01T00:00:00Z', preview: 'stored line',
-      seq: 1, content_type: 'text', sender_user_id: PEER, client_message_id: 'm-0' }])
+  it('a stored conversation whose chat and seat an operation reads still gets its list line read (no partial row)', async () => {
+    rowsByKey.set('rpc:list_rows', [{ chat: chatRow('g-1', 'group', '2026-11-01T00:00:00Z'), membership: seat('g-1', VIEWER), latest_seq: 1, head_seq: 1, first_unread: null, calls: 0, first_call: null,
+      preview: { chat_id: 'g-1', id: 'm-0', created_at: '2026-11-01T00:00:00Z', preview: 'stored line',
+        seq: 1, content_type: 'text', sender_user_id: PEER, client_message_id: 'm-0' } }])
     const stored = await storedList()
     const before = stored.rows.find(row => row.id === 'g-1')!
     expect(before.last_message_preview).toBeTruthy()
@@ -149,7 +140,7 @@ describe('warm start adopts the stored list', () => {
       { revision: '11', event: 'chat_members_changed', chatId: 'g-1', entityId: VIEWER, own: true },
     ], '11', signal())
     expect(rows!.find(row => row.id === 'g-1')!.last_message_preview).toEqual(before.last_message_preview)
-    expect(calls.filter(call => call.key === 'rpc:list_chat_previews').flatMap(call => call.ids ?? [])).toContain('g-1')
+    expect(calls.filter(call => call.key === 'rpc:list_rows').flatMap(call => call.ids ?? [])).toContain('g-1')
     expect(keysetReads()).toBe(0)
   })
 
@@ -172,10 +163,15 @@ describe('warm start adopts the stored list', () => {
       ? members.filter(row => row.chat_id !== 'g-1' || row.user_id !== VIEWER)
       : members.map(row => row.chat_id === 'g-1' && row.user_id === VIEWER
         ? { ...row, conversation_deleted_at: '2026-11-19T00:00:00Z' } : row))
-    const operations = toProjectionOperations([{ revision: '10', event: 'chat_members_changed',
-      payload: { chat_id: 'g-1', entity_id: VIEWER, tombstone: kind === 'membership-removed',
-        kind: kind === 'membership-removed' ? 'roster' : 'own' } }])
-    const rows = await projection.advance(operations, '10', signal())
+    // My own deletion reaches the list as a row read (`list removed` on user:, or the read once the channels are
+    // subscribed again after the app was closed); a removal by someone else still comes as a roster revision.
+    const lines = rowsByKey.get('rpc:list_rows') as Array<{ chat: { id: string }; membership: Record<string, unknown> }>
+    rowsByKey.set('rpc:list_rows', lines.map(line => line.chat.id === 'g-1'
+      ? { ...line, membership: { ...line.membership, conversation_deleted_at: '2026-11-19T00:00:00Z' } } : line))
+    const rows = kind === 'personal-delete'
+      ? await projection.applyChannel([{ kind: 'reread', chat_ids: ['g-1'] }], '10', signal())
+      : await projection.advance(toProjectionOperations([{ revision: '10', event: 'chat_members_changed',
+        payload: { chat_id: 'g-1', entity_id: VIEWER, tombstone: true, kind: 'roster' } }]), '10', signal())
     expect(rows!.map(row => row.id)).not.toContain('g-1')
     expect(projection.isConversationDeleted('g-1')).toBe(kind === 'personal-delete')
     expect(projection.isMembershipRevoked('g-1')).toBe(kind === 'membership-removed')
@@ -222,7 +218,7 @@ describe('warm start adopts the stored list', () => {
     expect(projection.isMembershipRevoked('g-1')).toBe(false)
     await projection.readRestoredLayoutMemberships(['g-1'], '10', signal())
     errorsByKey.clear()
-    await projection.advance([{ revision: '11', event: 'message_created', chatId: 'g-2', entityId: 'm-1' }], '11', signal())
+    await projection.advance([{ revision: '11', event: 'chat_meta_changed', chatId: 'g-2', entityId: null }], '11', signal())
     expect(calls.filter(call => call.key === 'active_members' && call.ids?.includes('g-1'))).toHaveLength(1)
     expect(projection.current().map(row => row.id)).toContain('g-1')
   })
@@ -280,8 +276,12 @@ describe('identity publication ordering', () => {
       await initialGet
       expect(f.label()).toBe('hello')
       calls.length = 0
+      // Pinned on another device: if the list holds no seat for it, the event reads the row, which carries the seat.
+      const lines = rowsByKey.get('rpc:list_rows') as Array<{ chat: { id: string }; membership: Record<string, unknown> }>
+      rowsByKey.set('rpc:list_rows', lines.map(line => line.chat.id === 'd-1'
+        ? { ...line, membership: { ...line.membership, is_pinned: true, version: 2 } } : line))
       rowsByKey.set('active_members', [seat('d-1', PEER), { ...seat('d-1', VIEWER), is_pinned: true, version: 2 }])
-      const rows = await f.projection.advance([{ revision: '10', event: 'chat_members_changed', chatId: 'd-1', entityId: VIEWER, own: true }], '10', signal())
+      const rows = await f.projection.applyChannel([{ kind: 'seat', chat_id: 'd-1', version: 2, is_pinned: true }], '10', signal())
       await f.publish(rows!)
       expect(f.label()).toBe('hello')
       expect(f.held()[PEER]!.avatar).toBe('/new.png')
@@ -348,9 +348,57 @@ it('publishes a newly listed DM together with its previously unknown identity', 
     await projection.hydrate('9', signal())
     rowsByKey.set('active_members', [...rowsByKey.get('active_members')!, seat('d-new', VIEWER), seat('d-new', 'new-peer')])
     rowsByKey.set('chats', [...rowsByKey.get('chats')!, chatRow('d-new', 'dm', '2026-11-25T00:00:00Z')])
-    const rows = await projection.advance([{ revision: '10', event: 'chat_changed', chatId: 'd-new', entityId: null }], '10', signal())
+    rowsByKey.set('rpc:list_rows', [...rowsByKey.get('rpc:list_rows')!, { chat: chatRow('d-new', 'dm', '2026-11-25T00:00:00Z'), membership: seat('d-new', VIEWER),
+      latest_seq: 0, head_seq: null, first_unread: null, calls: 0, first_call: null, preview: null }])
+    // It reaches the list as `list joined` on my channel: that row is read whole.
+    const rows = await projection.applyChannel([{ kind: 'reread', chat_ids: ['d-new'] }], '10', signal())
     await replaceChatRowsAndIdentities(repository, rows!, projection.identities)
     expect(imSelectors.chats(repository.snapshot()).find(row => row.id === 'd-new')?.peer_user_id).toBe('new-peer')
     expect(imSelectors.identitiesById(repository.snapshot())['new-peer']?.display_name).toBe('name-new-peer')
   } finally { repository.close() }
+})
+
+describe('projection lifecycle and scheduler', () => {
+  it('keeps non-list journal observations out of a hydrated projection', async () => {
+    const projection = createChatProjection(VIEWER)
+    const rows = await projection.hydrate('5', signal())
+    calls.length = 0
+    const result = await projection.advance([
+      { revision: '6', event: 'chat_members_changed', chatId: 'g-1', entityId: VIEWER, own: true },
+      { revision: '7', event: 'workspace_changed', chatId: 'd-1', entityId: PEER },
+    ], '8', signal())
+    expect(result).toBeNull()
+    expect(projection.current()).toBe(rows)
+    expect(calls).toEqual([])
+  })
+
+  it('clears local archive evidence when resetting the reader', async () => {
+    const projection = createChatProjection(VIEWER)
+    const chats = rowsByKey.get('chats') as Array<ReturnType<typeof chatRow>>
+    const lines = rowsByKey.get('rpc:list_rows') as Array<{ chat: ReturnType<typeof chatRow> }>
+    const archiveGroup = (row: ReturnType<typeof chatRow>) => row.id === 'g-2' ? { ...row, status: 'archived' } : row
+    rowsByKey.set('chats', chats.map(archiveGroup))
+    rowsByKey.set('rpc:list_rows', lines.map(line => ({ ...line, chat: archiveGroup(line.chat) })))
+    await projection.hydrate('5', signal())
+    expect(projection.isConversationArchived('g-2')).toBe(true)
+    projection.reset()
+    expect(projection.current()).toEqual([])
+    expect(projection.ledger()).toEqual([])
+    expect(projection.isConversationArchived('g-2')).toBe(false)
+    rowsByKey.set('chats', chats)
+    rowsByKey.set('rpc:list_rows', lines)
+    expect((await projection.hydrate('8', signal())).map(row => row.id)).toEqual(['d-1', 'g-2', 'g-1'])
+  })
+
+  it('releases a failed entity wave so the next observation can complete it', async () => {
+    const projection = createChatProjection(VIEWER)
+    await projection.hydrate('5', signal())
+    const reread = () => projection.applyChannel([{ kind: 'reread', chat_ids: ['g-1'] }], '6', signal())
+    errorsByKey.set('rpc:list_rows', { message: 'Line server unavailable' })
+    await expect(reread()).rejects.toThrow('Line server unavailable')
+    expect(projection.ledger().at(-1)).toMatchObject({ ok: false, error: 'Line server unavailable' })
+    errorsByKey.delete('rpc:list_rows')
+    expect(await reread()).not.toBeNull()
+    expect(projection.ledger().at(-1)).toMatchObject({ ok: true, revisions: ['6', '6'] })
+  })
 })

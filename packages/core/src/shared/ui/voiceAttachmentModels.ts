@@ -1,22 +1,13 @@
 import { normalizeMimeType } from '../imageMime.mjs'
 
-export const VOICE_ATTACHMENT_LINE_PREFIX = '[语音] durationMs='
-export const VOICE_TRANSCRIPT_LINE_PREFIX = '[转写] '
+const VOICE_ATTACHMENT_LINE_PREFIX = '[语音] durationMs='
+const VOICE_TRANSCRIPT_LINE_PREFIX = '[转写] '
 
-export interface VoiceAttachmentMeta {
+interface VoiceAttachmentMeta {
   fileName: string
   mimeType: string | null
   durationMs: number
   transcript: string
-}
-
-export function formatVoiceAttachmentMetadata(durationMs: number, transcript: string): string {
-  const normalizedDurationMs = Math.max(1, Math.round(durationMs))
-  const normalizedTranscript = transcript.trim()
-  if (!normalizedTranscript) {
-    throw new Error('transcript is required')
-  }
-  return `${VOICE_ATTACHMENT_LINE_PREFIX}${normalizedDurationMs}\n${VOICE_TRANSCRIPT_LINE_PREFIX}${normalizedTranscript}`
 }
 
 export function parseVoiceAttachmentContent(content: string | null): VoiceAttachmentMeta | null {
@@ -51,7 +42,7 @@ export function parseVoiceAttachmentContent(content: string | null): VoiceAttach
     return null
   }
 
-  const fileName = headerMatch[1]?.trim() ?? ''
+  const fileName = headerMatch[1].trim()
   const mimeType = normalizeMimeType(headerMatch[2]) || null
   if (!fileName || !mimeType?.startsWith('audio/')) {
     return null

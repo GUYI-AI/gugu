@@ -4,18 +4,18 @@
 // build's config (`configuredEndpoint`).
 //   upload → the bytes go straight to OSS (a signed form), then
 //   commit → sent as a chat message (the file lands in the chat's 「附件」), or
-//   place  → only put in the chat's folder (a new file, or a new version of one) — no message;
+//   place  → only put in the chat's folder (a new file, or new content for one) — no message;
 //   forward → a new-kind attachment message forwarded (the server makes the target's item);
-//   urls   → signed links for items' versions or whisper messages.
+//   urls   → signed links for items or whisper messages.
 import { egress } from '../shared/egress'
 import { FileDownloadFailure, isDownloadConnectionError, isTransientFileReadError, retryableStatus, retryFileDownload } from './fileDownloadRetry'
 import { AttachmentDeadlineError, runAttachmentStage, waitForAttachmentRetry } from './attachmentDeadline'
 import { serverNow } from '../shared/serverClock'
 import type { FileKeep } from '../shared/fileStorage'
 import { getSupabaseAnonKey, getSupabaseUrl } from './config'
-import { blobSha256, fileSha256 } from '../shared/fileCipher'
+import { blobSha256, fileSha256 } from '../shared/fileDigest'
 
-export type AttachmentByteProgress = { loaded: number; total?: number }
+type AttachmentByteProgress = { loaded: number; total?: number }
 export type AttachmentUploadTransport = (url: string, init: {
   method: 'POST' | 'PUT'; body: Blob | FormData; headers?: Record<string, string>; signal?: AbortSignal
 }, onProgress?: (progress: AttachmentByteProgress) => void) => Promise<{ status: number; said?: string }>
@@ -86,9 +86,14 @@ async function storeAnswer(url: string, response: Response): Promise<string> {
 
 /** A refusal from the function, with its code (upload_used, version_conflict, too_large, denied, …) — said, never swallowed. */
 export class AttachmentsError extends Error {
-  /** `details`: only on recipient_not_member — the refused ids, comma-separated in to_user_ids order (gugu-supabase#242). */
+  /**
+   * `details`: on recipient_not_member, the refused ids, comma-separated in to_user_ids order (gugu-supabase#242); on
+   * upload_needed, the file kept on a device that its device uploads before it is copied (gugu-dev#2137).
+   */
   /** `retryAfter`: only on upload_in_progress — when the other permit writing these bytes ends (server clock, ms). */
-  constructor(readonly route: string, readonly status: number, readonly code: string, readonly reason: string, readonly details?: string, readonly retryAfter?: number) {
+  /** `currentUpdatedAt`: only on version_conflict — the file's updated_at now, an opaque stamp (gugu-dev#1865). */
+  constructor(readonly route: string, readonly status: number, readonly code: string, readonly reason: string, readonly details?: string, readonly retryAfter?: number,
+    readonly currentUpdatedAt?: string) {
     super(`attachments/${route}: ${reason}`)
   }
 }
@@ -108,11 +113,12 @@ async function call(endpoint: AttachmentsEndpoint, route: string, body: Record<s
     let json: unknown = null
     try { json = JSON.parse(text) } catch { /* not json: said below as it is */ }
     if (!response.ok) {
-      const said = (json ?? {}) as { error?: unknown; message?: unknown; details?: unknown; retry_after?: unknown }
+      const said = (json ?? {}) as { error?: unknown; message?: unknown; details?: unknown; retry_after?: unknown; current_updated_at?: unknown }
       const retryAfter = typeof said.retry_after === 'string' ? Date.parse(said.retry_after) : NaN
       throw new AttachmentsError(route, response.status, typeof said.error === 'string' ? said.error : 'failed',
         typeof said.message === 'string' ? said.message : `HTTP ${response.status} ${text.slice(0, 200)}`,
-        typeof said.details === 'string' ? said.details : undefined, Number.isFinite(retryAfter) ? retryAfter : undefined)
+        typeof said.details === 'string' ? said.details : undefined, Number.isFinite(retryAfter) ? retryAfter : undefined,
+        typeof said.current_updated_at === 'string' ? said.current_updated_at : undefined)
     }
     return json
   }
@@ -126,7 +132,7 @@ async function call(endpoint: AttachmentsEndpoint, route: string, body: Record<s
  * claim: the server names the object after it (`stored` when this account already keeps these bytes) and every reader
  * checks the bytes against it.
  */
-export async function planAttachmentUpload(endpoint: AttachmentsEndpoint, file: { size: number; contentType: string; sha256: string },
+async function planAttachmentUpload(endpoint: AttachmentsEndpoint, file: { size: number; contentType: string; sha256: string },
   scope: { chat_id: string | null; as: string; request_id?: string }, signal?: AbortSignal): Promise<AttachmentUploadPlan & { staging_key: string }> {
   if (!/^[0-9a-f]{64}$/.test(file.sha256)) throw new Error('Invalid upload SHA-256')
   return await call(endpoint, 'upload', {
@@ -175,12 +181,11 @@ async function uploadThen<T>(endpoint: AttachmentsEndpoint, file: { bytes: Uint8
       plan = await storeManagedAttachment(endpoint, upload, file, scope, {
         signal: options?.signal, onProgress: options?.onProgress,
         onPlan: next => { given = next; options?.onPlan?.(next) },
-        allowExisting: attempt => attempt > 1 || retried.size > 0 || options?.retry === true && upload.requestId === scope.request_id,
+        allowExisting: attempt => mayReuseUpload(attempt, retried, options, upload, scope),
         objectMissing: () => retried.has('upload_missing'),
       })
     } catch (error) {
-      const used = error instanceof AttachmentsError && error.route === 'upload' && error.status === 409 && error.code === 'upload_used'
-      if (!used || !given?.staging_key || !isDirectKey(given.staging_key) || !given.staging_key.endsWith(`/${upload.requestId}`)) throw error
+      if (!ownsUsedUploadPermit(error, given, upload.requestId)) throw error
       plan = given
     }
     if (!plan?.staging_key) throw new AttachmentsError('upload', 502, 'invalid', 'upload plan has no staging key')
@@ -198,6 +203,20 @@ async function uploadThen<T>(endpoint: AttachmentsEndpoint, file: { bytes: Uint8
   }
 }
 
+function mayReuseUpload(
+  attempt: number, retried: ReadonlySet<string>, options: UploadOptions | undefined,
+  upload: DeclaredUploadState, scope: { request_id?: string },
+): boolean {
+  return attempt > 1 || retried.size > 0 || options?.retry === true && upload.requestId === scope.request_id
+}
+
+function ownsUsedUploadPermit(
+  error: unknown, given: AttachmentUploadPlan | undefined, requestId: string,
+): given is AttachmentUploadPlan {
+  const used = error instanceof AttachmentsError && error.route === 'upload' && error.status === 409 && error.code === 'upload_used'
+  return Boolean(used && given?.staging_key && isDirectKey(given.staging_key) && given.staging_key.endsWith(`/${requestId}`))
+}
+
 /** `use` on a `stored` key whose bytes another permit is still writing waits for them (waitForOtherUpload). */
 async function retryWhileOtherUploads<T>(use: () => Promise<T>, signal?: AbortSignal): Promise<T> {
   const otherUpload = { ms: 1_000 }
@@ -207,7 +226,7 @@ async function retryWhileOtherUploads<T>(use: () => Promise<T>, signal?: AbortSi
 }
 
 /** This process's image decoder: an image's preview (560 px wide at most); a format it cannot decode rejects, and is warned. */
-export type ImagePreviewDrawer = { draw(original: Blob, contentType: string): Promise<Blob>; warn(error: unknown): void }
+type ImagePreviewDrawer = { draw(original: Blob, contentType: string): Promise<Blob>; warn(error: unknown): void }
 let previews: ImagePreviewDrawer | null = null
 /**
  * Every image this process uploads or declares offers a preview drawn here, whichever entry sent it (composer, agent,
@@ -225,7 +244,7 @@ function previewDrawerFor(contentType: string): ImagePreviewDrawer | null {
 
 /**
  * An image's preview: a small image its sender uploads with no chat and offers for the original's bytes (`sha256`), so
- * any version of those bytes shows it. The upload never waits for it; a failure is warned, never thrown.
+ * any file of those bytes shows it. The upload never waits for it; a failure is warned, never thrown.
  */
 export function offerImagePreviewOf(endpoint: AttachmentsEndpoint, original: Uint8Array | Blob, contentType: string, sha256: string, as: string): void {
   const drawer = previewDrawerFor(contentType)
@@ -292,59 +311,8 @@ async function retryUploadRequest<T extends { status: number }>(upload: () => Pr
 async function uploadAttachmentParts(endpoint: AttachmentsEndpoint, key: string, plan: { part_bytes: number; count: number },
   file: { bytes: Uint8Array | Blob; name: string; contentType: string }, attempts: PartAttempts, onProgress?: (progress: AttachmentByteProgress) => void, signal?: AbortSignal) {
   const blob = file.bytes instanceof Blob ? file.bytes : new Blob([file.bytes as BlobPart], { type: file.contentType })
-  const partSize = (n: number) => n < plan.count ? plan.part_bytes : blob.size - (plan.count - 1) * plan.part_bytes
   for (let joins = 0; ; joins++) {
-    const done = new Set<number>(), sending = new Map<number, number>(), running = new Set<Promise<void>>()
-    const ready: SignedPart[] = []
-    // `fruitless`: the last answer signed nothing new, so asking again waits until a part finishes (never a busy loop).
-    let report: number[] = [], signing: Promise<void> | undefined, failure: unknown, fruitless = false
-    const progress = () => onProgress?.({ loaded: [...done].reduce((sum, n) => sum + partSize(n), 0) + [...sending.values()].reduce((a, b) => a + b, 0), total: blob.size })
-    const sign = () => signing ??= (async () => {
-      const told = report
-      report = []
-      try {
-        const answer = await call(endpoint, 'upload-parts', { staging_key: key, done: told }, signal) as { done: number[]; todo: SignedPart[] }
-        for (const n of answer.done) done.add(n)
-        const fresh = answer.todo.filter(part => !done.has(part.n) && !sending.has(part.n) && !ready.some(held => held.n === part.n))
-        ready.push(...fresh)
-        fruitless = !fresh.length
-      } catch (error) { report.unshift(...told); failure ??= error } finally { signing = undefined }
-    })()
-    const send = (part: SignedPart) => {
-      const budget = attempts.get(part.n) ?? { used: 0, resigned: false }
-      attempts.set(part.n, budget)
-      sending.set(part.n, 0)
-      const start = (part.n - 1) * plan.part_bytes
-      const sent = (async () => {
-        if (budget.used >= MAX_STORAGE_ATTEMPTS) throw new AttachmentsError('upload', 409, 'upload_incomplete', `Storage retry limit reached for part ${part.n}`)
-        const { status, said } = await retryUploadRequest(() => putPart(endpoint, part, blob.slice(start, start + part.bytes), loaded => { sending.set(part.n, loaded); progress() }, signal), budget, signal)
-        if (status === 403) {
-          // Not stored, not sending, not held: the next answer signs it again.
-          if (budget.resigned || budget.used >= MAX_STORAGE_ATTEMPTS) throw new AttachmentsError('upload', 403, 'failed', `Storage refused a fresh part signature for part ${part.n}`)
-          budget.resigned = true
-          return
-        }
-        if (status !== 200) throw new AttachmentsError('upload', status, 'failed', `storing part ${part.n} of ${part.bytes} bytes failed: HTTP ${status}${said ? ` (${said})` : ''}`)
-        done.add(part.n)
-        report.push(part.n)
-      })().catch(error => { failure ??= error }).finally(() => { sending.delete(part.n); running.delete(sent); progress() })
-      running.add(sent)
-    }
-    for (;;) {
-      if (!failure) while (running.size < PART_CONCURRENCY && ready.length) send(ready.shift()!)
-      const unsigned = plan.count - done.size - sending.size - ready.length
-      const allSent = !unsigned && !ready.length && !running.size
-      if (!failure && (unsigned > 0 && ready.length < PART_CONCURRENCY && (!fruitless || report.length) || allSent && report.length)) void sign()
-      const pending = [...running, ...(signing ? [signing] : [])]
-      if (!pending.length) break
-      await Promise.race(pending)
-    }
-    if (failure) {
-      // The parts that did go up are reported before giving up, so a later attempt does not send them again. That
-      // report failing too changes nothing: the original failure is the one said.
-      if (report.length) await call(endpoint, 'upload-parts', { staging_key: key, done: report }, signal).catch(() => undefined)
-      throw failure
-    }
+    await uploadPartRound(endpoint, key, plan, blob, attempts, onProgress, signal)
     try {
       await call(endpoint, 'upload-complete', { staging_key: key }, signal)
       return
@@ -353,6 +321,107 @@ async function uploadAttachmentParts(endpoint: AttachmentsEndpoint, key: string,
       if (!(error instanceof AttachmentsError) || error.code !== 'upload_incomplete' || joins >= 2) throw error
     }
   }
+}
+
+type UploadPartRound = {
+  done: Set<number>
+  sending: Map<number, number>
+  running: Set<Promise<void>>
+  ready: SignedPart[]
+  report: number[]
+  signing?: Promise<void>
+  failure?: unknown
+  // The last answer signed nothing new, so asking again waits until a part finishes.
+  fruitless: boolean
+}
+
+async function uploadPartRound(
+  endpoint: AttachmentsEndpoint, key: string, plan: { part_bytes: number; count: number },
+  blob: Blob, attempts: PartAttempts, onProgress?: (progress: AttachmentByteProgress) => void, signal?: AbortSignal,
+): Promise<void> {
+  const round: UploadPartRound = {
+    done: new Set(), sending: new Map(), running: new Set(), ready: [], report: [], fruitless: false,
+  }
+  const { done, sending, running, ready } = round
+  const partSize = (n: number) => n < plan.count ? plan.part_bytes : blob.size - (plan.count - 1) * plan.part_bytes
+  const progress = () => onProgress?.({
+    loaded: [...done].reduce((sum, n) => sum + partSize(n), 0) + [...sending.values()].reduce((a, b) => a + b, 0),
+    total: blob.size,
+  })
+  for (;;) {
+    if (!round.failure) while (running.size < PART_CONCURRENCY && ready.length) {
+      startScheduledPart(endpoint, ready.shift()!, plan.part_bytes, blob, attempts, round, progress, signal)
+    }
+    if (shouldSignUploadParts(round, plan.count)) void signUploadPartRound(endpoint, key, round, signal)
+    const pending = [...running, ...(round.signing ? [round.signing] : [])]
+    if (!pending.length) break
+    await Promise.race(pending)
+  }
+  if (round.failure) {
+    // Report committed parts before giving up. Keep the original failure when the report also fails.
+    if (round.report.length) await call(endpoint, 'upload-parts', { staging_key: key, done: round.report }, signal).catch(() => undefined)
+    throw round.failure
+  }
+}
+
+function shouldSignUploadParts(round: UploadPartRound, count: number): boolean {
+  const { done, sending, running, ready, failure, fruitless, report } = round
+  const unsigned = count - done.size - sending.size - ready.length
+  const allSent = !unsigned && !ready.length && !running.size
+  return Boolean(!failure && (unsigned > 0 && ready.length < PART_CONCURRENCY && (!fruitless || report.length) || allSent && report.length))
+}
+
+function signUploadPartRound(endpoint: AttachmentsEndpoint, key: string, round: UploadPartRound, signal?: AbortSignal): Promise<void> {
+  return round.signing ??= (async () => {
+    const told = round.report
+    round.report = []
+    try {
+      const answer = await call(endpoint, 'upload-parts', { staging_key: key, done: told }, signal) as { done: number[]; todo: SignedPart[] }
+      for (const n of answer.done) round.done.add(n)
+      const fresh = answer.todo.filter(part => !round.done.has(part.n) && !round.sending.has(part.n) && !round.ready.some(held => held.n === part.n))
+      round.ready.push(...fresh)
+      round.fruitless = !fresh.length
+    } catch (error) {
+      round.report.unshift(...told)
+      round.failure ??= error
+    } finally {
+      round.signing = undefined
+    }
+  })()
+}
+
+function startScheduledPart(
+  endpoint: AttachmentsEndpoint, part: SignedPart, partBytes: number, blob: Blob, attempts: PartAttempts,
+  round: UploadPartRound, progress: () => void, signal?: AbortSignal,
+): void {
+  const budget = attempts.get(part.n) ?? { used: 0, resigned: false }
+  attempts.set(part.n, budget)
+  round.sending.set(part.n, 0)
+  const start = (part.n - 1) * partBytes
+  const sent = putScheduledPart(endpoint, part, blob, start, budget, round, progress, signal)
+    .catch(error => { round.failure ??= error })
+    .finally(() => { round.sending.delete(part.n); round.running.delete(sent); progress() })
+  round.running.add(sent)
+}
+
+async function putScheduledPart(
+  endpoint: AttachmentsEndpoint, part: SignedPart, blob: Blob, start: number,
+  budget: { used: number; resigned: boolean }, round: UploadPartRound, progress: () => void, signal?: AbortSignal,
+): Promise<void> {
+  if (budget.used >= MAX_STORAGE_ATTEMPTS) throw new AttachmentsError('upload', 409, 'upload_incomplete', `Storage retry limit reached for part ${part.n}`)
+  const { status, said } = await retryUploadRequest(() => putPart(endpoint, part, blob.slice(start, start + part.bytes), loaded => {
+    round.sending.set(part.n, loaded)
+    progress()
+  }, signal), budget, signal)
+  if (status === 403) {
+    // Not stored, not sending, not held: the next answer signs it again.
+    if (budget.resigned || budget.used >= MAX_STORAGE_ATTEMPTS) throw new AttachmentsError('upload', 403, 'failed', `Storage refused a fresh part signature for part ${part.n}`)
+    budget.resigned = true
+    return
+  }
+  if (status !== 200) throw new AttachmentsError('upload', status, 'failed', `storing part ${part.n} of ${part.bytes} bytes failed: HTTP ${status}${said ? ` (${said})` : ''}`)
+  round.done.add(part.n)
+  round.report.push(part.n)
 }
 
 async function putPart(endpoint: AttachmentsEndpoint, part: SignedPart, body: Blob, onLoaded: (loaded: number) => void, signal?: AbortSignal) {
@@ -391,7 +460,7 @@ function requireUploadSize(size: number, maximum: number, name = 'file'): void {
   if (size > maximum) throw new AttachmentsError('upload', 413, 'too_large', `${name} is ${size} bytes; a file is at most ${maximum}`)
 }
 
-/** Ordinary and temporary uploads execute the same scoped provider plan; signing remains server-side. */
+/** One upload under a plan the server already gave; signing remains server-side. */
 export async function uploadAttachmentPlan(endpoint: AttachmentsEndpoint, form: AttachmentUploadPlan, file: { bytes: Uint8Array | Blob; name: string; contentType: string }, allowExisting = false, onProgress?: (progress: AttachmentByteProgress) => void, signal?: AbortSignal): Promise<void> {
   await uploadWithPermit(endpoint, form, file, allowExisting, new Map(), onProgress, signal)
 }
@@ -415,16 +484,7 @@ async function sendAttachmentPlan(endpoint: AttachmentsEndpoint, form: Attachmen
     if (!form.staging_key) throw new AttachmentsError('upload', 502, 'invalid', 'a multipart upload plan without its staging key')
     return uploadAttachmentParts(endpoint, form.staging_key, form.parts, file, partAttempts, onProgress, signal)
   }
-  const method = form.method ?? 'POST'
-  if (method !== 'POST' && method !== 'PUT') throw new AttachmentsError('upload', 502, 'invalid', 'unsupported upload method')
-  const blob = file.bytes instanceof Blob ? file.bytes : new Blob([file.bytes as BlobPart], { type: file.contentType })
-  let body: Blob | FormData = blob
-  if (method === 'POST') {
-    body = new FormData()
-    for (const [key, value] of Object.entries(form.fields)) body.append(key, value)
-    body.append('file', blob, file.name)
-  }
-  const init = { method, body, headers: method === 'PUT' ? { 'content-type': file.contentType, ...form.headers } : form.headers, signal }
+  const init = objectUploadRequest(form, file, signal)
   const attempts = { used: 0 }
   const posted = await retryUploadRequest(() => sendAttachmentRequest(endpoint, form.url, init, size, onProgress), attempts, signal)
   // The final object is never overwritten. Its store refusing (OSS 409, Supabase 409 or 400 "Duplicate") goes on to
@@ -434,6 +494,21 @@ async function sendAttachmentPlan(endpoint: AttachmentsEndpoint, form: Attachmen
   if (posted.status !== 200 && posted.status !== 204 && !exists) {
     throw new AttachmentsError('upload', posted.status, 'failed', `storing ${file.name} failed: HTTP ${posted.status}${posted.said ? ` (${posted.said})` : ''}`)
   }
+}
+
+function objectUploadRequest(
+  form: AttachmentUploadPlan, file: { bytes: Uint8Array | Blob; name: string; contentType: string }, signal: AbortSignal,
+): Parameters<AttachmentUploadTransport>[1] {
+  const method = form.method ?? 'POST'
+  if (method !== 'POST' && method !== 'PUT') throw new AttachmentsError('upload', 502, 'invalid', 'unsupported upload method')
+  const blob = file.bytes instanceof Blob ? file.bytes : new Blob([file.bytes as BlobPart], { type: file.contentType })
+  let body: Blob | FormData = blob
+  if (method === 'POST') {
+    body = new FormData()
+    for (const [key, value] of Object.entries(form.fields)) body.append(key, value)
+    body.append('file', blob, file.name)
+  }
+  return { method, body, headers: method === 'PUT' ? { 'content-type': file.contentType, ...form.headers } : form.headers, signal }
 }
 
 /** The SHA-256 (hex) an upload claims for its file, read in chunks (natively where the host has node:crypto). */
@@ -524,7 +599,7 @@ async function readManagedUploadPlan(endpoint: AttachmentsEndpoint, file: { size
 }
 
 /** How a sender follows its declared bytes up (all optional: an agent just waits for them). */
-export type DeclaredUploadHooks = {
+type DeclaredUploadHooks = {
   signal?: AbortSignal
   /** The queue keeps the current plan between attempts. A new host can recover it from the original staging key. */
   upload?: DeclaredUploadState
@@ -545,39 +620,13 @@ export async function finishDeclaredAttachment(endpoint: AttachmentsEndpoint, de
   const prefix = isPermitKey(declared.staging_key) ? declared.staging_key.slice(0, declared.staging_key.lastIndexOf('/') + 1) : undefined
   const requestKey = () => prefix && prefix + upload.requestId
 
-  async function finish(uploadKey: string): Promise<boolean> {
-    const until = Date.now() + (hooks.declarationWaitMs ?? 0)
-    let finishFailures = 0
-    const otherUpload = { ms: 1_000 }
-    for (let wait = 500; ; wait = Math.min(wait * 2, 8000)) {
-      if (hooks.stopped?.()) return false
-      try {
-        await finishAttachment(endpoint, { staging_key: declared.staging_key, ...(uploadKey !== declared.staging_key ? { upload_key: uploadKey } : {}),
-          file_name: file.name, content_type: file.contentType, message_id: message.id }, hooks.signal)
-        return true
-      } catch (error) {
-        // A `stored` key whose bytes another permit is still writing: they settle both declarations when they land.
-        if (await waitForOtherUpload(error, otherUpload, hooks.signal)) continue
-        // If the response was lost, repeat the idempotent finish with the same keys and no new storage writes.
-        if (error instanceof AttachmentsError && error.code === 'upload_not_found') {
-          if (Date.now() + wait > until) throw error
-        } else if (!isTransientStorageError(error) || ++finishFailures >= MAX_STORAGE_ATTEMPTS) throw error
-        await waitForAttachmentRetry(wait, hooks.signal)
-      }
-    }
-  }
+  const finish = (uploadKey: string) => finishDeclaredStagingKey(endpoint, declared, file, message, hooks, uploadKey)
 
   // Finish looks at the object: `upload_missing` sends the bytes again under the same permit (a stored answer has none:
   // ask again), `upload_changed` and `expired` move to the next permit. Each at most once.
   const redone = new Set<string>()
-  async function redoAfterFinish(error: unknown, plan: AttachmentUploadPlan | undefined): Promise<boolean> {
-    const code = objectRefusal(error)
-    if (!code || redone.has(code) || code !== 'upload_missing' && !upload.mayRollOver) return false
-    redone.add(code)
-    if (code !== 'upload_missing') await advanceUploadPermit(upload)
-    else if (plan?.status === 'stored') upload.plan = undefined
-    return true
-  }
+  const redoAfterFinish = (error: unknown, plan: AttachmentUploadPlan | undefined) =>
+    retryDeclaredUpload(error, plan, upload, redone)
 
   // A restarted sender may still hold the file after its bytes reached storage. Finish can verify those bytes
   // before we ask for a signature, which an immutable store cannot issue after a successful write.
@@ -595,13 +644,13 @@ export async function finishDeclaredAttachment(endpoint: AttachmentsEndpoint, de
     try {
       plan = await storeManagedAttachment(endpoint, upload, { ...file, name: file.name || 'file', sha256: declared.sha256 }, scope, {
         ...hooks, declaredSize: declared.size_bytes,
-        allowExisting: attempt => attempt > 1 || redone.size > 0 || !declared.plan || upload.plan !== declared.plan,
+        allowExisting: attempt => mayReuseDeclaredUpload(attempt, declared, upload, redone),
         objectMissing: () => redone.has('upload_missing'),
       })
     } catch (error) {
       const key = requestKey()
       // A successor or a concurrent attempt may already have written these bytes.
-      if (!key || !(error instanceof AttachmentsError) || error.route !== 'upload' || error.status !== 409 || error.code !== 'upload_used') throw error
+      if (!confirmedUsedKey(error, key)) throw error
       return finish(key)
     }
     if (!plan) return false
@@ -611,6 +660,52 @@ export async function finishDeclaredAttachment(endpoint: AttachmentsEndpoint, de
       if (!await redoAfterFinish(error, plan)) throw error
     }
   }
+}
+
+function mayReuseDeclaredUpload(
+  attempt: number, declared: Pick<DeclaredAttachment, 'plan'>, upload: DeclaredUploadState, redone: ReadonlySet<string>,
+): boolean {
+  return attempt > 1 || redone.size > 0 || !declared.plan || upload.plan !== declared.plan
+}
+
+function confirmedUsedKey(error: unknown, key: string | undefined): key is string {
+  return Boolean(key && error instanceof AttachmentsError && error.route === 'upload' && error.status === 409 && error.code === 'upload_used')
+}
+
+async function finishDeclaredStagingKey(
+  endpoint: AttachmentsEndpoint, declared: Pick<DeclaredAttachment, 'staging_key'>,
+  file: { name: string; contentType: string }, message: { id: string }, hooks: DeclaredUploadHooks, uploadKey: string,
+): Promise<boolean> {
+  const until = Date.now() + (hooks.declarationWaitMs ?? 0)
+  let finishFailures = 0
+  const otherUpload = { ms: 1_000 }
+  for (let wait = 500; ; wait = Math.min(wait * 2, 8000)) {
+    if (hooks.stopped?.()) return false
+    try {
+      await finishAttachment(endpoint, { staging_key: declared.staging_key, ...(uploadKey !== declared.staging_key ? { upload_key: uploadKey } : {}),
+        file_name: file.name, content_type: file.contentType, message_id: message.id }, hooks.signal)
+      return true
+    } catch (error) {
+      // A `stored` key whose bytes another permit is still writing: they settle both declarations when they land.
+      if (await waitForOtherUpload(error, otherUpload, hooks.signal)) continue
+      // If the response was lost, repeat the idempotent finish with the same keys and no new storage writes.
+      if (error instanceof AttachmentsError && error.code === 'upload_not_found') {
+        if (Date.now() + wait > until) throw error
+      } else if (!isTransientStorageError(error) || ++finishFailures >= MAX_STORAGE_ATTEMPTS) throw error
+      await waitForAttachmentRetry(wait, hooks.signal)
+    }
+  }
+}
+
+async function retryDeclaredUpload(
+  error: unknown, plan: AttachmentUploadPlan | undefined, upload: DeclaredUploadState, redone: Set<string>,
+): Promise<boolean> {
+  const code = objectRefusal(error)
+  if (!code || redone.has(code) || code !== 'upload_missing' && !upload.mayRollOver) return false
+  redone.add(code)
+  if (code !== 'upload_missing') await advanceUploadPermit(upload)
+  else if (plan?.status === 'stored') upload.plan = undefined
+  return true
 }
 
 async function storeManagedAttachment(endpoint: AttachmentsEndpoint, upload: DeclaredUploadState, file: { bytes: Uint8Array | Blob; name: string; contentType: string; sha256: string },
@@ -640,24 +735,13 @@ async function storeManagedAttachment(endpoint: AttachmentsEndpoint, upload: Dec
       return plan
     } catch (error) {
       if (!(error instanceof AttachmentsError) || hooks.stopped?.()) throw error
-      if (isExpiredPermit(error)) {
-        if (error.route === 'upload') {
-          // The local cap may be stale after completed parts extended it. Check the same permit with the server.
-          if (revalidated?.requestId === upload.requestId && revalidated.expiresAt === plan.expires_at) throw error
-          revalidated = { requestId: upload.requestId, expiresAt: plan.expires_at }
-        } else {
-          // The multipart control routes confirm that this permit ended or its bytes were already registered.
-          if (rolled || !upload.mayRollOver) throw error
-          await advanceUploadPermit(upload)
-          partAttempts.clear(); reopened = false; rolled = true
-        }
-      } else if (error.code === 'upload_changed' && isDirectKey(plan.staging_key)) {
-        // A final object of another size was removed by the server: only the next permit may write it again.
-        if (rolled || !upload.mayRollOver) throw error
+      const retry = managedUploadRetry(error, upload, plan, { revalidated, reopened, rolled })
+      if (retry === 'revalidate') {
+        revalidated = { requestId: upload.requestId, expiresAt: plan.expires_at }
+      } else if (retry === 'roll-over') {
         await advanceUploadPermit(upload)
         partAttempts.clear(); reopened = false; rolled = true
       } else {
-        if (reopened || !(error.code === 'upload_changed' || error.route === 'upload-parts' && error.code === 'upload_incomplete')) throw error
         partAttempts.clear()
         reopened = true
       }
@@ -665,6 +749,29 @@ async function storeManagedAttachment(endpoint: AttachmentsEndpoint, upload: Dec
       attempt++
     }
   }
+}
+
+function managedUploadRetry(
+  error: AttachmentsError, upload: DeclaredUploadState, plan: AttachmentUploadPlan,
+  state: { revalidated?: { requestId: string; expiresAt?: string }; reopened: boolean; rolled: boolean },
+): 'revalidate' | 'roll-over' | 'reopen' {
+  if (isExpiredPermit(error)) {
+    if (error.route === 'upload') {
+      // The local cap may be stale after completed parts extended it. Check the same permit with the server.
+      if (state.revalidated?.requestId === upload.requestId && state.revalidated.expiresAt === plan.expires_at) throw error
+      return 'revalidate'
+    }
+    // The multipart control routes confirm that this permit ended or its bytes were already registered.
+    if (state.rolled || !upload.mayRollOver) throw error
+    return 'roll-over'
+  }
+  if (error.code === 'upload_changed' && isDirectKey(plan.staging_key)) {
+    // Only the next permit may write after the server removes a final object of another size.
+    if (state.rolled || !upload.mayRollOver) throw error
+    return 'roll-over'
+  }
+  if (state.reopened || !(error.code === 'upload_changed' || error.route === 'upload-parts' && error.code === 'upload_incomplete')) throw error
+  return 'reopen'
 }
 
 /** A per-permit upload key, `staging/<account>/<request id>` (legacy) or `direct/<account>/<request id>`. */
@@ -695,16 +802,21 @@ export interface CommitArgs {
   via_app?: string | null
   /** 图配文字:服务端接在信封后面(首尾空白去掉;空的就没有)。 */
   caption?: string
-  /** The upload is this folder file's next version, from expected_version (a newer one stored since ⇒ refused, version_conflict). */
+  /**
+   * The upload is this folder file's new content. `expected_updated_at`: the stamp the writer read it at, as given (a
+   * change since ⇒ refused, version_conflict, with the stamp now; gugu-dev#1865).
+   */
   item_id?: string
-  expected_version?: number
+  expected_updated_at?: string
+  /** A new file that refuses every change once sent (refused with `item_id`). */
+  read_only?: boolean
   /** How long this copy stays: part of its declaration (temporary | permanent); not given, the chat's rule. */
   keep?: FileKeep
   /** #2581 Files sent at once: one id for the send and how many files it holds (2–SEND_GROUP_MAX_FILES). Not given, a file sent on its own. */
   send_group_id?: string
   send_group_size?: number
   /** The comments sent beside the caption, on the captioned file only. */
-  annotations?: import('@gugu/session-core/acp/client').TurnAnnotation[]
+  annotations?: import('../shared/turnAnnotations').TurnAnnotation[]
 }
 /** The most files one send holds (the backend refuses a larger send_group_size); more files at once go as consecutive sends. */
 export const SEND_GROUP_MAX_FILES = 10
@@ -720,19 +832,19 @@ export async function commitAttachment(endpoint: AttachmentsEndpoint, args: Comm
  * A declared attachment's bytes are up: under its own staging key, or `upload_key` when they went up again under a new
  * plan (a resumed send). The server hashes them against the declaration; other bytes are refused (upload_mismatch).
  */
-export async function finishAttachment(endpoint: AttachmentsEndpoint, args: { staging_key: string; upload_key?: string; file_name: string; content_type: string; message_id: string; keep?: FileKeep }, signal?: AbortSignal): Promise<void> {
+async function finishAttachment(endpoint: AttachmentsEndpoint, args: { staging_key: string; upload_key?: string; file_name: string; content_type: string; message_id: string; keep?: FileKeep }, signal?: AbortSignal): Promise<void> {
   await call(endpoint, 'finish', { ...args }, signal)
 }
 
 /** A declared attachment whose bytes have not reached the server, as its uploader's account lists them. */
-export type PendingAttachmentUpload = { staging_key: string; message_id: string; chat_id: string; as: string; sha256: string; size_bytes: number; content_type: string; file_name: string | null }
+type PendingAttachmentUpload = { staging_key: string; message_id: string; chat_id: string; as: string; sha256: string; size_bytes: number; content_type: string; file_name: string | null }
 
 /** The caller's declared attachments still waiting for their bytes: a restarted sender resumes those it still holds. */
 export async function pendingAttachmentUploads(endpoint: AttachmentsEndpoint): Promise<PendingAttachmentUpload[]> {
   return ((await call(endpoint, 'pending', {})) as { uploads: PendingAttachmentUpload[] }).uploads
 }
 
-export interface OwnerSendArgs {
+interface OwnerSendArgs {
   staging_key: string
   friend_user_id: string
   agent_user_id: string
@@ -749,18 +861,29 @@ export async function sendFileAsOwner(endpoint: AttachmentsEndpoint, args: Owner
   return answer.message
 }
 
-export type PlaceArgs =
-  | { staging_key: string; chat_id: string; file_name: string; folder?: string | null; as_user_id?: string | null; source_message_ids?: string[]; content_type?: string; keep?: FileKeep }
-  | { staging_key: string; item_id: string; expected_version: number; as_user_id?: string | null; content_type?: string; keep?: FileKeep }
+type PlaceArgs =
+  | { staging_key: string; chat_id: string; file_name: string; folder?: string | null; as_user_id?: string | null; source_message_ids?: string[]; content_type?: string; keep?: FileKeep; read_only?: boolean }
+  | { staging_key: string; item_id: string; expected_updated_at?: string; as_user_id?: string | null; content_type?: string; keep?: FileKeep }
 
-/** Puts the upload in a chat's folder — a new file, or (item_id) a new version of one: the item row, as the *_as functions answer. */
+/** Puts the upload in a chat's folder — a new file (`read_only`: one that refuses every change), or (item_id) new content for one: the item row, as the *_as functions answer. */
 export async function placeAttachment(endpoint: AttachmentsEndpoint, args: PlaceArgs): Promise<Record<string, unknown>> {
   const answer = await call(endpoint, 'place', { ...args }) as { item: Record<string, unknown> | null }
   if (!answer.item) throw new AttachmentsError('place', 500, 'failed', 'no item came back')
   return answer.item
 }
 
-export interface ForwardArgs {
+/**
+ * A device that keeps a file uploaded its bytes for a reader who asked (`files.upload`): the file takes them and is a
+ * stored file from now on, the same content (its stamp and read-only unchanged). Only the account of the device that
+ * keeps the file settles it, with the bytes it published; settled again, it answers the file as it is.
+ */
+export async function settleDeviceUpload(endpoint: AttachmentsEndpoint, args: { item_id: string; staging_key: string }): Promise<{ status: 'stored'; item_id: string; updated_at: string }> {
+  const answer = await call(endpoint, 'file-upload-settle', { ...args }) as { status?: string; item_id?: string; updated_at?: string }
+  if (answer?.status !== 'stored' || answer.item_id !== args.item_id) throw new AttachmentsError('file-upload-settle', 500, 'failed', `${args.item_id} was not settled as stored`)
+  return answer as { status: 'stored'; item_id: string; updated_at: string }
+}
+
+interface ForwardArgs {
   source_message_id: string
   message_id: string
   chat_id: string
@@ -781,10 +904,13 @@ export async function forwardAttachment(endpoint: AttachmentsEndpoint, args: For
   return answer.message
 }
 
-export interface ShareArgs {
+interface ShareArgs {
   item_id: string
-  /** A stored file's version (none = its current one); a text document is always sent as its text is now. */
-  version?: number | null
+  /**
+   * Sent as a file that refuses every change: in the same chat, a writable file is sent as a read-only copy of it; in
+   * another chat the new file is read-only (it inherits a read-only source's either way).
+   */
+  read_only?: boolean
   message_id: string
   chat_id: string
   sender_user_id: string

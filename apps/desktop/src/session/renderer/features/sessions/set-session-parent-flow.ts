@@ -41,7 +41,7 @@ export function moveSessionUnder(child: SessionRef, parent: SessionRef | null, p
           : undefined,
         duration: NEST_UNDO_DWELL_MS,
         action: {
-          label: translateSessionMessage('task.archiveUndo'),
+          label: translateSessionMessage('session.archiveUndo'),
           onClick: () => {
             if (undone) return;
             undone = true;

@@ -13,7 +13,7 @@
 	<key>CFBundleDevelopmentRegion</key>
 	<string>en</string>
 	<key>CFBundleDisplayName</key>
-        <string>咕咕</string>
+	<string>$(GUGU_IOS_DISPLAY_NAME)</string>
 	<key>CFBundleExecutable</key>
 	<string>$(EXECUTABLE_NAME)</string>
 	<key>CFBundleIdentifier</key>
@@ -35,7 +35,7 @@
 	<key>NSCameraUsageDescription</key>
 	<string>用于拍照并发送聊天图片。</string>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>用于录制并发送聊天附件。</string>
+	<string>用于语音输入，把你说的话转成文字，以及录制聊天附件。</string>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
 	<key>UILaunchStoryboardName</key>

@@ -84,7 +84,7 @@ describe('#6377 回合结束但后台任务还在 ⇒ 仍在工作,后台做完�
 
   beforeAll(async () => {
     await agentHookService.initialize();
-    agentStatusWriter.initialize();
+    agentStatusWriter.initialize(agentHookService);
   });
   afterAll(() => {
     agentStatusWriter.dispose();

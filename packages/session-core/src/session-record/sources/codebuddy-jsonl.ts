@@ -167,7 +167,7 @@ function isPersonText(text: string): boolean {
 function texts(content: unknown, type: string): string[] {
   if (typeof content === 'string') return content ? [content] : [];
   if (!Array.isArray(content)) return [];
-  return content.flatMap((part) => {
+  return content.flatMap((part: unknown) => {
     const block = asRecord(part);
     return block?.type === type && typeof block.text === 'string' && block.text ? [block.text] : [];
   });
@@ -191,8 +191,8 @@ function outputText(output: unknown): string | null {
   if (typeof text !== 'string') return null;
   try {
     const blocks = JSON.parse(text) as unknown;
-    if (Array.isArray(blocks) && blocks.length > 0 && blocks.every((block) => asRecord(block)?.type === 'text')) {
-      return blocks.map((block) => String(asRecord(block)!.text ?? '')).join('\n');
+    if (Array.isArray(blocks) && blocks.length > 0 && blocks.every((block: unknown) => asRecord(block)?.type === 'text')) {
+      return blocks.map((block: unknown) => String(asRecord(block)!.text ?? '')).join('\n');
     }
   } catch {
     // 不是内容块数组：原样就是正文。

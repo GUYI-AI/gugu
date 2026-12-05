@@ -1,4 +1,4 @@
-export interface EnvPasteEntry {
+interface EnvPasteEntry {
   key: string;
   value: string;
 }

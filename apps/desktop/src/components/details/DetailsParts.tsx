@@ -63,27 +63,26 @@ export function DetailsList({ children }: { children: ReactNode }) {
 
 /**
  * One row: icon, words, what sits at its end (a value, a switch, the segmented control, a count with ›). The words stay
- * whole: a text value gives way first (truncates); a control that does not fit beside them wraps under them.
+ * whole: a text value gives way first (truncates); a control that does not fit beside them wraps under them and is never wider than the row.
  */
 export function DetailsRow({ icon, label, end, chevron, onClick, danger, testId, disabled }: {
   icon: ReactNode; label: string; end?: ReactNode; chevron?: boolean; onClick?: () => void; danger?: boolean; testId?: string; disabled?: boolean
 }) {
   const text = typeof end === 'string' || typeof end === 'number'
-  return (
-    <div role={onClick ? 'button' : undefined} tabIndex={onClick && !disabled ? 0 : undefined} data-testid={testId} aria-disabled={disabled || undefined}
-      onClick={disabled ? undefined : onClick}
-      onKeyDown={onClick && !disabled ? (event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); onClick() } } : undefined}
-      className={`flex min-h-10 items-center gap-[11px] border-b border-[var(--border)] px-1 text-[length:var(--font-body)] ${text ? '' : 'flex-wrap @max-[380px]/details:gap-y-1 @max-[380px]/details:py-[5px]'} ${onClick && !disabled ? 'cursor-pointer' : ''} ${disabled ? 'opacity-50' : ''} ${danger ? 'border-b-0 text-[var(--danger-fg)]' : ''}`}>
-      <span className={`flex shrink-0 [&_svg]:size-4 ${danger ? '' : 'text-[var(--muted-fg)]'}`}>{icon}</span>
-      <span className="shrink-0 whitespace-nowrap">{label}</span>
-      {end !== undefined && end !== null || chevron ? (
-        <span className={`ms-auto flex items-center justify-end gap-1 text-[length:var(--font-caption)] text-[var(--faint-fg)] ${text ? 'min-w-0 flex-1' : 'shrink-0'}`}>
-          {text ? <span className="min-w-0 truncate" title={String(end)}>{end}</span> : end}
-          {chevron ? <ChevronRight className="size-3.5 shrink-0" /> : null}
-        </span>
-      ) : null}
-    </div>
-  )
+  const activate = disabled ? undefined : onClick
+  return <div role={onClick ? 'button' : undefined} tabIndex={activate ? 0 : undefined} data-testid={testId} aria-disabled={disabled || undefined}
+    onClick={activate}
+    onKeyDown={activate ? (event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); activate() } } : undefined}
+    className={`flex min-h-10 items-center gap-[11px] border-b border-[var(--border)] px-1 text-[length:var(--font-body)] ${text ? '' : 'flex-wrap @max-[380px]/details:gap-y-1 @max-[380px]/details:py-[5px]'} ${activate ? 'cursor-pointer' : ''} ${disabled ? 'opacity-50' : ''} ${danger ? 'border-b-0 text-[var(--danger-fg)]' : ''}`}>
+    <span className={`flex shrink-0 [&_svg]:size-4 ${danger ? '' : 'text-[var(--muted-fg)]'}`}>{icon}</span>
+    <span className="shrink-0 whitespace-nowrap">{label}</span>
+    {end != null || chevron ? (
+      <span className={`ms-auto flex items-center justify-end gap-1 text-[length:var(--font-caption)] text-[var(--faint-fg)] ${text ? 'min-w-0 flex-1' : 'max-w-full shrink-0'}`}>
+        {text ? <span className="min-w-0 truncate" title={String(end)}>{end}</span> : end}
+        {chevron ? <ChevronRight className="size-3.5 shrink-0" /> : null}
+      </span>
+    ) : null}
+  </div>
 }
 
 /** The design's switch (.sw): 30×18, black when on. */

@@ -17,7 +17,7 @@ import { formatHotkeyText } from '@renderer/lib/ui/shortcut-format'
 /** The same conversation menu in the chat header and the desktop group sidebar. */
 export function ChatHeaderMenu({
   chatId, isGroupChat, isRoomChat, open, onOpenChange, onSearch, onOpenFolder, onOpenInfo, onOpenApps,
-  buttonRef, mobile, sidebar, compactButton, children,
+  buttonRef, mobile, compactButton, children,
 }: {
   chatId: string | null
   isGroupChat: boolean
@@ -30,7 +30,6 @@ export function ChatHeaderMenu({
   onOpenApps?: () => void
   buttonRef?: RefObject<HTMLButtonElement | null>
   mobile?: boolean
-  sidebar?: boolean
   compactButton?: boolean
   children?: ReactNode
 }) {
@@ -43,9 +42,9 @@ export function ChatHeaderMenu({
   const canAddMembers = chatId && settings.state === 'value' && groupInviteAccess('group', settings.value).showInvite
 
   return <DropdownMenu.Root open={open} modal={false} onOpenChange={onOpenChange}>
-    <DropdownMenu.Trigger ref={buttonRef} data-testid={sidebar ? 'inner-head-more' : AUTOMATION_TEST_IDS.chatHeaderMoreButton}
+    <DropdownMenu.Trigger ref={buttonRef} data-testid={AUTOMATION_TEST_IDS.chatHeaderMoreButton}
       title={t('header.more')} aria-pressed={open}
-      render={<IconButton size={sidebar || compactButton ? 'sm' : undefined} tone={sidebar ? 'strong' : undefined} on={open || undefined} aria-label={t('header.more')}><MoreHorizontal /></IconButton>} />
+      render={<IconButton size={compactButton ? 'sm' : undefined} on={open || undefined} aria-label={t('header.more')}><MoreHorizontal /></IconButton>} />
     {open && <DropdownMenu.Content data-testid={AUTOMATION_TEST_IDS.groupHeaderMenu} side="bottom" align="end" sideOffset={4} style={{ minWidth: 220 }}>
       {children}
       {onOpenApps && <MenuItem onClick={onOpenApps} icon={<LayoutGrid size={16} />}>{t('header.apps')}</MenuItem>}

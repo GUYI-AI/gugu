@@ -34,7 +34,7 @@ import { programCall } from './program-call';
 /** Who called and from where: each field from its `_meta` key, as gugu's gateway stamped it; one it did not stamp is absent, never empty. */
 const STAMP = { agent: 'gugu/agent', session: 'gugu/sessionId', workspaceRoot: 'gugu/workspaceRoot', model: 'gugu/model', modelLabel: 'gugu/modelLabel',
   agentName: 'gugu/agentName', taskTitle: 'gugu/taskTitle', agentFace: 'gugu/agentFace', callId: 'gugu/call' } as const;
-export type ToolCall = { [field in keyof typeof STAMP]?: string } & { signal: AbortSignal };
+type ToolCall = { [field in keyof typeof STAMP]?: string } & { signal: AbortSignal };
 
 function callOf(meta: Record<string, unknown> | undefined, signal: AbortSignal): ToolCall {
   const call = Object.fromEntries(Object.entries(STAMP).filter(([, key]) => typeof meta?.[key] === 'string' && meta[key]).map(([field, key]) => [field, meta![key]]));
@@ -42,7 +42,7 @@ function callOf(meta: Record<string, unknown> | undefined, signal: AbortSignal):
   return Object.defineProperty(call, 'signal', { value: signal }) as ToolCall;
 }
 
-export interface AppTool {
+interface AppTool {
   description: string;
   inputSchema: Tool['inputSchema'];
   run(args: Record<string, unknown>, call: ToolCall): unknown;
@@ -85,7 +85,7 @@ export function toolsOf(moduleExports: Record<string, unknown>, file: string): M
 }
 
 /** What the App's pages hear after one of its tools answered (`programNotification`). */
-export const TOOLS_CALLED = 'tools/called';
+const TOOLS_CALLED = 'tools/called';
 
 const text = (value: string): CallToolResult => ({ content: [{ type: 'text', text: value }] });
 

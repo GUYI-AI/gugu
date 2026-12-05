@@ -2,9 +2,9 @@
 // file has no runtime imports: the boot smoke test runs it, transpiled as it is, inside a real child binary.
 
 /** 128 + signal number; SIGUSR2 is the supervisor's "restart" (the legacy guard asks for it). */
-export const SIGNAL_EXIT_CODES = { SIGINT: 130, SIGTERM: 143 } as const
+const SIGNAL_EXIT_CODES = { SIGINT: 130, SIGTERM: 143 } as const
 
-export type ExitSignal = 'SIGINT' | 'SIGTERM' | 'SIGUSR2'
+type ExitSignal = 'SIGINT' | 'SIGTERM' | 'SIGUSR2'
 
 export interface SignalExitDeps<Host> {
   serverMode: boolean

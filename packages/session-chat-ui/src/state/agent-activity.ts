@@ -16,7 +16,7 @@ export type AgentActivityEvent = {
   live: boolean;
 };
 export type AgentActivityGroup = { id: string; events: readonly AgentActivityEvent[]; messageIds?: readonly string[] };
-export const activityId = (id: string) => `agent-activity:${id}`;
+const activityId = (id: string) => `agent-activity:${id}`;
 
 type ActivityContext = Pick<SegmentCtx, 'actor' | 'chatName' | 'chatKind' | 'translate' | 'viewerId'>;
 
@@ -46,15 +46,14 @@ export function incomingActivity(item: ChatMessage, ctx: ActivityContext, live =
   return { id: item.id, direction: 'received', actors: actors as ActivityActor[], count: segments.length, live };
 }
 
-function sentGroup(addresses: SendAddresses, ctx: ActivityContext): ActivityActor | undefined {
+function sentGroup(addresses: SendAddresses, ctx: ActivityContext) {
   const target = addresses.target;
   if (target.kind !== 'chat' || target.whisper) return;
   const id = target.conversationId || target.chatId;
   if (!id) return;
-  const name = ctx.chatName?.(id);
   const kind = addresses.chatKind ?? ctx.chatKind?.(id);
   if (kind !== 'group' && kind !== 'topic') return;
-  return { id, name: name || ctx.translate('transcript.activityGroup'), target: { kind: 'chat', chatId: id } };
+  return { id, name: ctx.chatName?.(id) || ctx.translate('transcript.activityGroup'), target: { kind: 'chat', chatId: id } } satisfies ActivityActor;
 }
 
 /**
@@ -68,7 +67,7 @@ export function outgoingActivity(id: string, addresses: SendAddresses | undefine
   const group = sentGroup(addresses, ctx);
   const viewer = ctx.viewerId?.replace(/^user:/, '');
   if (group && viewer && addresses.confirmed && addresses.recipients?.includes(`user:${viewer}`)) {
-    const target = group.target.kind === 'chat' && sentMessageId ? { ...group.target, messageId: sentMessageId } : group.target;
+    const target = sentMessageId ? { ...group.target, messageId: sentMessageId } : group.target;
     return { id, direction: 'sent', actors: [], group: { ...group, target }, toViewer: true, count, live: false };
   }
   const recipients = addresses.recipients ?? (addresses.recipientsExplicit === false && group ? [] : null);
@@ -126,6 +125,8 @@ export function foldActivityUnits(units: readonly RenderUnit[], previous?: Agent
     }
     // A pending send and its receipt use the call identity, so completion never double counts it.
     if (event) events.set(event.id, event);
+    // In the exchange (no second header after it), ❌ behind its gate.
+    if (unit.activityPinned) { result.push(unit); continue; }
     if (unit.kind === 'message' && (unit.data as ChatMessage).conversationPart !== 'head') messageIds.add(unit.itemId);
     const child = { ...unit, activityFold: current.id, activityGroup: current,
       folds: [{ id: current.id, stored: true }, ...(unit.folds ?? [])] };
@@ -165,10 +166,11 @@ export function trailingActivity(units: readonly RenderUnit[]): AgentActivityGro
 /** The preceding tier owns the only header. Its summary changes in place, not its DOM identity. */
 const tailHeaderIndices = new WeakMap<readonly RenderUnit[], { id: string; index: number } | null>();
 export function continuedActivityHeader(prefix: readonly RenderUnit[], tail: readonly RenderUnit[]): { index: number; unit: RenderUnit } | null {
-  const first = tail[0];
+  const first = tail.at(0);
   if (!first?.activityFold || first.kind === 'agent-activity') return null;
   let data = first.activityGroup!;
   for (const child of tail) {
+    if (child.activityPinned) continue;
     if (child.activityFold !== data.id) break;
     data = child.activityGroup!;
   }

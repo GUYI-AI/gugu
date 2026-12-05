@@ -1,5 +1,6 @@
 import type { TranscriptItem, TranscriptTurn } from '../acp/models/turns/turn';
 import { HOST_PROMPT_HASH } from '../acp/native-prompt-key';
+import { ownMessageId } from '../acp/native-prompt';
 
 /**
  * The turn a running agent is in, as its runtime holds it, shown in place of the record's copy of that turn.
@@ -122,10 +123,9 @@ export function identityKeys(turn: Pick<TranscriptTurn, 'items'>): Set<string> {
     if (item.toolCallId) keys.add(`tool:${item.toolCallId}`);
     if (item.kind === 'compaction' && item.compactionId) keys.add(`compaction:${item.compactionId}`);
     if ((item.kind === 'message' || item.kind === 'thinking') && item.id) {
-      const native = item.role === 'user' ? item._meta?.guguNativeMessageId : undefined;
-      // An item id is `${turn id}:message:${message id}`; the turn id differs between the runtime and a record.
-      const own = typeof native === 'string' ? native : /^.*?:(?:message|thinking):(.+)$/.exec(item.id)?.[1];
-      if (own && !own.startsWith('auto:')) keys.add(`message:${own}`);
+      // The turn id in an item id differs between the runtime and a record; the agent's message id does not.
+      const own = ownMessageId(item);
+      if (own) keys.add(`message:${own}`);
       const receipt = item.role === 'user' ? item._meta?.[HOST_PROMPT_HASH] : undefined;
       if (typeof receipt === 'string') keys.add(`receipt:${receipt}`);
     }
@@ -133,4 +133,18 @@ export function identityKeys(turn: Pick<TranscriptTurn, 'items'>): Set<string> {
   };
   for (const item of turn.items) visit(item as Parameters<typeof visit>[0]);
   return keys;
+}
+
+/**
+ * 一份完整的时间线(`TranscriptTurn[]`,按序)里正在进行的那一轮和定稿的历史 —— 会话页、手机、旁观视图同一条规矩。
+ * `activeTurnId` 是运行时报的那一轮(`TimelineRuntime.activeTurnId`,null = 没有在跑的);运行时不报(undefined)
+ * 时,最后一轮还没收尾(没有 `outcome`)就算正在进行。
+ */
+export function splitActiveTurn(turns: readonly TranscriptTurn[], activeTurnId?: string | null): { settled: readonly TranscriptTurn[]; active: TranscriptTurn | null } {
+  if (activeTurnId !== undefined) {
+    const active = activeTurnId === null ? undefined : turns.find(turn => turn.id === activeTurnId);
+    return active ? { settled: turns.filter(turn => turn !== active), active } : { settled: turns, active: null };
+  }
+  const last = turns.at(-1);
+  return last && !last.outcome ? { settled: turns.slice(0, -1), active: last } : { settled: turns, active: null };
 }

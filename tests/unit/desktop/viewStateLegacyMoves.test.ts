@@ -68,7 +68,7 @@ it('per-account memories: tab placement, participant panes, recent tasks, recent
   }, async () => {
     await import('../../../apps/desktop/src/session/renderer/features/tabs/tab-placement-memory')
     await import('../../../apps/desktop/src/session/renderer/features/chats/group-participant-panes')
-    await import('../../../apps/desktop/src/session/renderer/features/command-palette/recent-tasks')
+    await import('../../../apps/desktop/src/session/renderer/features/command-palette/recent-sessions')
     await import('../../../apps/desktop/src/session/renderer/features/global-search/search-session')
     await import('../../../apps/desktop/src/lib/groupMentionRecall')
     await import('../../../apps/desktop/src/components/referralPreview/ReferralPreview')
@@ -83,19 +83,16 @@ it('per-account memories: tab placement, participant panes, recent tasks, recent
   expect(Array.from({ length: localStorage.length }, (_, i) => localStorage.key(i)!).filter((key) => key !== 'gugu.readModel.v1.account' && !key.startsWith('gugu.view-state:'))).toEqual([])
 })
 
-it('the phone\'s last machine for a new project and its folded and expanded projects', async () => {
+it('the phone\'s folded and expanded projects', async () => {
   const { readInterface } = await start({
-    'gugu.partners.newProjectMachine': 'd22',
     'gugu.agent-watch.collapsed.projects': JSON.stringify(['p1']),
     'gugu.agent-watch.more.projects': JSON.stringify(['p2', 3]),
   }, async () => {
-    await import('../../../apps/desktop/src/mobile/partners/PhoneNewProjectPage')
     await import('../../../apps/desktop/src/mobile/agent-watch/ProjectsPage')
   })
-  expect(readInterface('gugu.partners.newProjectMachine')).toBe('d22')
   expect(readInterface('gugu.agent-watch.collapsed.projects')).toEqual(['p1'])
   expect(readInterface('gugu.agent-watch.more.projects')).toEqual(['p2'])
-  expect(left('gugu.partners.newProjectMachine', 'gugu.agent-watch.collapsed.projects', 'gugu.agent-watch.more.projects')).toEqual([])
+  expect(left('gugu.agent-watch.collapsed.projects', 'gugu.agent-watch.more.projects')).toEqual([])
 })
 
 it('with no account known at the start (signed out, or a version that kept no last-account pointer), per-account values wait: their old keys stay until the first account is published', async () => {
@@ -114,4 +111,12 @@ it('with no account known at the start (signed out, or a version that kept no la
   expect(readViewState({ conversation: '', panel: 'screen', account: 'first-account' })).toEqual({ snapshot: screen })
   expect(readViewState({ conversation: 'c1', panel: 'search-recent', account: 'first-account' })).toEqual({ words: ['alpha'] })
   expect(left('gugu.screen-layout.v1', 'gugu.globalSearch.recent')).toEqual([])
+})
+
+it('the server hide, its undo and clear-history of older versions: their pending operations and notices just go', async () => {
+  const keys = ['conversation-hide', 'conversation-clear', 'conversation-hide:acc:c1', 'conversation-hide-undo:op-1', 'conversation-hides:acc']
+  await start({ ...Object.fromEntries(keys.map((key) => [key, '{}'])), 'conversation-hidden-elsewhere': 'kept' },
+    () => import('../../../apps/desktop/src/store/useLocalConversationHiding'))
+  expect(left(...keys)).toEqual([])
+  expect(left('conversation-hidden-elsewhere')).toEqual(['conversation-hidden-elsewhere'])
 })

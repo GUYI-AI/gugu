@@ -6,7 +6,7 @@ import { followRendererSession, queryClient } from '@/lib/replica';
 import { i18n } from '@/i18n';
 
 const state = vi.hoisted(() => ({ withModelMenu: true, failing: false }));
-vi.mock('@/components/assistant/assistantTimelineClient', () => ({
+vi.mock('@/components/session-watch/sessionTimelineClient', () => ({
   conversationOptionClient: () => ({
     read: async () => { if (state.failing) throw new Error('host unreachable'); return {
       mode: { selected: ':read-only', available: [{ id: ':read-only', name: 'native' }] },

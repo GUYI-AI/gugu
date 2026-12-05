@@ -163,42 +163,12 @@ export class SessionPageStore {
 
 }
 
-export type UnregisteredSession = SessionPageStore & {
-  state: 'unregistered';
-  phase: UnregisteredSessionPhase;
-  failure: SessionFailure | undefined;
-};
-
-export type UnprovisionedSession = SessionPageStore & {
-  state: 'unprovisioned';
-  phase: UnprovisionedSessionPhase;
-  failure: SessionFailure | undefined;
-};
-
-export function isUnregistered(t: SessionPageStore): t is UnregisteredSession {
-  return t.state === 'unregistered';
-}
-
-export function isRegistered(
-  t: SessionPageStore
-): t is SessionPageStore & { state: 'unprovisioned' | 'provisioned' } {
-  return t.state !== 'unregistered';
-}
-
-export function isUnprovisioned(t: SessionPageStore): t is UnprovisionedSession {
-  return t.state === 'unprovisioned';
-}
-
-export function isProvisioned(
-  t: SessionPageStore
-): t is SessionPageStore & { state: 'provisioned'; workspaceId: string } {
-  return t.state === 'provisioned';
-}
-
-/** The session record when registered (unprovisioned or provisioned); `undefined` when unregistered. */
-export function registeredSessionData(store: SessionPageStore): Session | undefined {
-  return isRegistered(store) ? store.data : undefined;
-}
+export {
+  isUnregistered,
+  isRegistered,
+  isUnprovisioned,
+  isProvisioned
+} from './session-page-guards';
 
 export function createUnregisteredSession(data: Session): SessionPageStore {
   return new SessionPageStore(data, 'unregistered', 'creating');

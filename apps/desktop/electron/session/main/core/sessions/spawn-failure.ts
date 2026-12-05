@@ -24,7 +24,7 @@ export function getRuntimeUpgradeRequirement(sessionId: string): RuntimeUpgradeR
 }
 
 /** 沿 `cause` / `AggregateError.errors` 找「版本低于下界」那一个;启动失败被包过几层(describeCodexStartFailure)。 */
-export function findRuntimeVersionUnsupported(error: unknown): SessionRuntimeCompatibilityError | null {
+function findRuntimeVersionUnsupported(error: unknown): SessionRuntimeCompatibilityError | null {
   const seen = new Set<unknown>();
   const queue: unknown[] = [error];
   while (queue.length > 0) {
@@ -82,6 +82,8 @@ function toRuntimeUpgradeRequirement(error: SessionRuntimeCompatibilityError): R
     installedVersion: error.installedVersion,
     supportedFloor: error.supportedFloor,
     executable: error.probe?.executable ?? null,
+    ...(error.unsupportedFrom ? { unsupportedFrom: error.unsupportedFrom } : {}),
+    ...(error.unsupportedHint ? { unsupportedHint: error.unsupportedHint } : {}),
   };
 }
 

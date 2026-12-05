@@ -24,7 +24,6 @@ describe('session peer sidebar titles', () => {
   const facts = (sessionId: string, title: string, extra: Record<string, unknown> = {}) => ({
     sessionId,
     title,
-    projectName: 'gugu',
     status: null,
     isPinned: false,
     lastInteractedAt: null,
@@ -44,7 +43,6 @@ describe('session peer sidebar titles', () => {
       identity: { users: identity },
       sessionId: binding.sessionId,
       title: 'Review delivery routing',
-      project: 'gugu',
       status: 'needs_user',
       detail: 'approval',
       pinned: true,
@@ -52,14 +50,10 @@ describe('session peer sidebar titles', () => {
     }])
   })
 
-  it('does not advertise the implicit task workspace as a project to the assistant', () => {
-    const peers = resolveLocalSessionPeers([binding], [identity], [facts(binding.sessionId, 'Question task', {
-      projectId: '00000000-0000-4000-8000-000000000001', projectName: '任务工作区',
-    })]);
-    expect(peers[0]).toMatchObject({ title: 'Question task', project: '' });
-    expect(resolveLocalSessionPeers([binding], [identity], [facts(binding.sessionId, 'Real project task', {
-      projectId: 'business-project', projectName: '任务工作区',
-    })])[0]?.project).toBe('任务工作区');
+  it('#2038 carries the recorded model into each session_peers row', () => {
+    const model = { source: 'harness' as const, id: 'gpt-6.2-sol', spawn_model_id: 'gpt-6.2-sol' };
+    const peers = resolveLocalSessionPeers([binding], [identity], [facts(binding.sessionId, 'Codex', { model })]);
+    expect(peers[0]?.model).toEqual(model);
   });
 
   it('orders rows most recently active first; never-active rows go last', () => {
@@ -75,6 +69,40 @@ describe('session peer sidebar titles', () => {
       ],
     )
     expect(peers.map((peer) => peer.title)).toEqual(['Newer', 'Older', 'Never touched'])
+  })
+
+  it('keeps an archived identity label and sorts a tie by the session ID', () => {
+    const second = { guguAgentUserId: '22222222-2222-4222-8222-222222222222', sessionId: 'conversation-2' }
+    const at = '2026-09-26T10:00:00.000Z'
+    const archivedIdentity = { ...identity, gugu_number: 2048, session_archived_at: at }
+    const peers = resolveLocalSessionPeers(
+      [second, binding],
+      [{ ...identity, id: second.guguAgentUserId }, archivedIdentity],
+      [facts(second.sessionId, 'Second', { lastInteractedAt: at }), facts(binding.sessionId, 'First', { lastInteractedAt: at })],
+    )
+    expect(peers.map(peer => peer.sessionId)).toEqual([binding.sessionId, second.sessionId])
+    expect(peers[0]?.identity.users).toEqual(archivedIdentity)
+    expect(peers[1]?.identity.users).not.toHaveProperty('session_archived_at')
+  })
+
+  it('rejects a session mapped to two identities before joining sidebar facts', () => {
+    const duplicate = { ...binding, guguAgentUserId: '22222222-2222-4222-8222-222222222222' }
+    expect(() => resolveLocalSessionPeers(
+      [binding, duplicate], [identity, { ...identity, id: duplicate.guguAgentUserId }], [],
+    )).toThrow(`local peers identity lookup: ambiguous sessionId ${binding.sessionId} maps to ${identity.id} and ${duplicate.guguAgentUserId}`)
+  })
+
+  it('rejects an identity mapped to a second session', () => {
+    const duplicate = { ...binding, sessionId: 'conversation-2' }
+    expect(() => resolveLocalSessionPeers(
+      [binding, duplicate], [identity], [],
+    )).toThrow(`local peers identity lookup: identity ${identity.id} maps to ${binding.sessionId} and ${duplicate.sessionId}`)
+  })
+
+  it('reports an unresolved identity before an absent sidebar title', () => {
+    expect(() => resolveLocalSessionPeers(
+      [binding], [], [],
+    )).toThrow(`local peers identity lookup: no identity for mapped session(s): ${identity.id}`)
   })
 
   it('fails when the session-page title is missing or ambiguous', () => {

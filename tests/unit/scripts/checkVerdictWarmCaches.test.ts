@@ -20,7 +20,7 @@ const real = { path: '.github/workflows/real.yml', source: JSON.stringify({
   name: 'Required build', on: { push: { branches: ['dev'] } }, jobs: { build: { name: 'Dev build', 'runs-on': 'fixture' } }
 }) }
 const warmNames = ['Seed Linux dependencies and ESLint',
-  ...Array.from({ length: 6 }, (_, i) => `Seed Vitest (${i + 1}/6)`)]
+  ...Array.from({ length: 3 }, (_, i) => `Seed Vitest (${i + 1}/3)`)]
 const push: VerdictEvent = {
   id: 'push:dev', type: 'push', ref: 'refs/heads/dev', changedPaths: ['apps/desktop/src/App.tsx'],
   inventoryRef: 'candidate-sha', workflows: [entry(warmPath), real]

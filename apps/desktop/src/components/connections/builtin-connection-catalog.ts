@@ -1,7 +1,7 @@
 import { integrationIcons } from '@gugu/session-plugins/integration-icons'
 import { cloudComputerEnabled } from '@gugu/core/cloud/optionalServices'
 import type { IntegrationMetadata } from '@/session/renderer/features/integrations/integrations-provider'
-import { integrationListCopy } from '../assistant/assistant-panel-integrations'
+import { integrationListCopy } from './connection-integrations'
 import bundled from './builtin-catalog.generated.json'
 
 // This serialized public payload is generated from the actual provider registry

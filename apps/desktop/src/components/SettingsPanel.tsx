@@ -17,7 +17,7 @@ import { useTeamSession } from '@/features/team/context'
 import { TeamPage } from '@/features/team/TeamPage'
 import { PermissionsSection } from './settings/PermissionsSection'
 import { SettingsDetailNavigation, type SettingsDetailState } from './settings/SettingsDetailNavigation'
-import { usePanelScroll } from '../session/renderer/features/assistant/use-panel-scroll'
+import { usePanelScroll } from '@/hooks/usePanelScroll'
 import { PhoneDeviceActionsPage } from '../mobile/phone-device/PhoneDeviceActionsPage'
 import { SettingsNav } from './settings/SettingsNav'
 import { SessionSettingsSection } from './sessionpage/SessionSettingsSection'
@@ -44,19 +44,19 @@ import { useTranslation } from 'react-i18next'
  * - 会话页那几格只在有会话页宿主的桌面形态上(它们是会话页的组件);手机「我的」不画。
  * - 手机的连接应用入口在市场的连接器页。
  */
-const sectionsFor = (mobile: boolean): ActiveSection[] =>
-  SETTINGS_SECTIONS.filter(
-    (section) =>
-      (section !== 'passwords' || (platform.kind === 'electron' && !mobile)) &&
-      (section !== 'permissions' || platform.kind === 'electron' || platform.systemPermissions.length > 0 || platform.capabilities.calendarSettings) &&
-      (section !== 'apps' || (mobile && platform.capabilities.mobileApps)) &&
-      (section !== 'data-import' || (!mobile && platform.capabilities.sessionHost)) &&
-      (section !== 'phone' || platform.capabilities.phoneDevice || platform.capabilities.phoneAgentHost) &&
-      section !== 'connectors' &&
-      (!SESSION_HOST_SETTINGS_SECTIONS.includes(section) || (!mobile && platform.capabilities.sessionHost)),
-  )
+const sectionsFor = (mobile: boolean): ActiveSection[] => SETTINGS_SECTIONS.filter(section => {
+  switch (section) {
+    case 'passwords': return platform.kind === 'electron' && !mobile
+    case 'permissions': return platform.kind === 'electron' || platform.systemPermissions.length > 0 || platform.capabilities.calendarSettings
+    case 'apps': return mobile && platform.capabilities.mobileApps
+    case 'phone': return platform.capabilities.phoneDevice || platform.capabilities.phoneAgentHost
+    case 'connectors': return false
+    default: return section !== 'data-import' && !SESSION_HOST_SETTINGS_SECTIONS.includes(section) || (!mobile && platform.capabilities.sessionHost)
+  }
+})
 const MOBILE_SECTIONS_FOR_PLATFORM = sectionsFor(true)
 const DESKTOP_SECTIONS_FOR_PLATFORM = sectionsFor(false)
+const AVAILABILITY_GATED_SECTIONS: readonly ActiveSection[] = ['data-import', 'apps', 'prompts']
 /** 内页自己没有一句话说明的几页:由这里补在最上面(其余各页自己有,❌ 重复)。 */
 const DataImportSection = lazy(() => import('./settings/data-import/DesktopDataImportSection').then((module) => ({ default: module.DesktopDataImportSection })))
 const PhoneMarketplace = lazy(() => import('../mobile/market/PhoneMarketplace').then((module) => ({ default: module.PhoneMarketplace })))
@@ -103,12 +103,9 @@ export function SettingsPanel({
   const marketConnections = mobile && (requestedSection === 'connectors' || requestedSection === 'channels')
   const destination = teamAccount && requestedSection === 'subscriptions' ? 'team' : marketConnections ? 'apps' : requestedSection
   const unsupportedSection = (destination === 'team' && !teamAccount)
-    || (destination === 'data-import' && !sections.includes('data-import'))
-    || (destination === 'apps' && !sections.includes('apps'))
-    || (destination === 'prompts' && !sections.includes('prompts'))
+    || ((AVAILABILITY_GATED_SECTIONS.includes(destination) || isAssistantSettingsSection(destination)) && !sections.includes(destination))
     || (destination === 'phone' && !platform.capabilities.phoneDevice && !platform.capabilities.phoneAgentHost)
-  const activeSection = unsupportedSection || (isAssistantSettingsSection(destination) && !sections.includes(destination))
-    ? 'account' : destination
+  const activeSection = unsupportedSection ? 'account' : destination
   const setActiveSection = onSectionChange ?? setInternalSection
   const [internalPane, setInternalPane] = useState<'nav' | 'detail'>(mobile ? 'nav' : 'detail')
   const mobilePane = pane ?? internalPane
@@ -132,7 +129,7 @@ export function SettingsPanel({
     switch (activeSection) {
       case 'prompts': return <div><SessionSettingsSection section="prompts" /></div>
       case 'account':  return <AccountSection user={user} updateUser={updateUser} logout={logout} mobile={mobile} />
-      case 'team': return teamAccount ? <TeamPage /> : null
+      case 'team': return <TeamPage />
       case 'general':  return <GeneralSection onOpenPermissions={() => selectSection('permissions')} />
       case 'data-import': return <Suspense fallback={null}><DataImportSection onClose={() => onClose?.()} /></Suspense>
       case 'devices':  return <DevicesSection onUpgrade={() => selectSection(membershipSettingsSection(mobile))} />

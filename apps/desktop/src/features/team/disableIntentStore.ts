@@ -1,6 +1,6 @@
 import { TeamApiError } from './errors'
 
-export interface TeamDisableIntent {
+interface TeamDisableIntent {
   member_id: string
   handoff_member_id?: string
   expected_revision: number
@@ -19,7 +19,7 @@ export function createTeamDisableIntentStore(storage: Storage, teamId: string, a
   function decode(value: string | null): TeamDisableIntent | null {
     if (value === null) return null
     try {
-      const row = JSON.parse(value)
+      const row: TeamDisableIntent & { version: number; team_id: string; actor_id: string } = JSON.parse(value)
       if (row.version !== 1 || row.team_id !== teamId || row.actor_id !== actorId || row.member_id !== memberId
         || !Number.isSafeInteger(row.expected_revision) || row.expected_revision < 0
         || typeof row.idempotency_key !== 'string' || !row.idempotency_key

@@ -2,7 +2,8 @@ import { appendFile, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/p
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, expect, it, vi } from 'vitest';
-import { createWorkspaceUploads } from './workspace-transfer';
+import { WORKSPACE_CONFLICT_CODE } from '@gugu/session-core/session-record/contract';
+import { createWorkspaceUploads, currentEtag, WorkspaceTransferError } from './workspace-transfer';
 
 const io = vi.hoisted(() => ({ append: vi.fn() }));
 vi.mock('node:fs/promises', async original => ({ ...await original<typeof import('node:fs/promises')>(), appendFile: io.append }));
@@ -51,4 +52,34 @@ it('refuses a modified staging file instead of publishing a wrong-length save', 
   await writeFile(path.join(r.root, temp), 'extra staging data');
   await expect(r.uploads.write(r.root, { ...r.chunk, offset: 2, data: Buffer.from('cd').toString('base64'), final: true })).rejects.toMatchObject({ code: 'upload_lost' });
   expect((await readdir(r.root)).filter(name => name.endsWith('.gugu-tmp'))).toEqual([]);
+});
+
+it('validates only a completed save and drops staged data when validation rejects it', async () => {
+  const r = await fixture();
+  const validate = vi.fn().mockRejectedValue(new WorkspaceTransferError('permission_denied', 'validation rejected the fixture'));
+  await expect(r.uploads.write(r.root, r.chunk, validate)).resolves.toEqual({ received: 2 });
+  expect(validate).not.toHaveBeenCalled();
+  const final = { ...r.chunk, offset: 2, data: Buffer.from('cd').toString('base64'), final: true };
+  await expect(r.uploads.write(r.root, final, validate)).rejects.toMatchObject({ code: 'permission_denied' });
+  expect(validate).toHaveBeenCalledOnce();
+  expect(await readdir(r.root)).toEqual([]);
+  await expect(r.uploads.write(r.root, { ...r.chunk, total: 2, final: true })).resolves.toMatchObject({ committed: { size: 2 } });
+});
+
+it('keeps a newer file on conflict and accepts a new save against its current version', async () => {
+  const r = await fixture();
+  const file = path.join(r.root, r.chunk.path);
+  await writeFile(file, 'previous');
+  const expectedEtag = await currentEtag(file);
+  expect(expectedEtag).not.toBeNull();
+  await r.uploads.write(r.root, { ...r.chunk, expectedEtag });
+  await writeFile(file, 'newer contents');
+  const final = { ...r.chunk, expectedEtag, offset: 2, data: Buffer.from('cd').toString('base64'), final: true };
+  await expect(r.uploads.write(r.root, final)).rejects.toMatchObject({ code: WORKSPACE_CONFLICT_CODE });
+  expect(await readFile(file, 'utf8')).toBe('newer contents');
+  expect(await readdir(r.root)).toEqual([r.chunk.path]);
+  const currentVersion = await currentEtag(file);
+  await expect(r.uploads.write(r.root, { ...r.chunk, expectedEtag: currentVersion, total: 2, final: true }))
+    .resolves.toMatchObject({ committed: { size: 2 } });
+  expect(await readFile(file, 'utf8')).toBe('ab');
 });

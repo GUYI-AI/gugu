@@ -94,6 +94,8 @@ const vendorManifestPlatformsSchema = z.record(
 );
 
 const githubRepoSchema = z.templateLiteral([z.string(), '/', z.string()]);
+/** An exact published version (`2.4.3`) a dependency is pinned to; see the mise target's `version`. */
+const pinnedVersionSchema = z.string().regex(/^\d+\.\d+\.\d+$/);
 
 /**
  * 一个 harness 的**哪条腿**要跑这个程序(与渲染层 `SessionpageLeg` 同一对值,插件契约)。
@@ -116,6 +118,13 @@ export const installOptionSchema = z.object({
         kind: z.literal('mise'),
         package: z.string().regex(/^(?:@[A-Za-z0-9._~-]+\/)?[A-Za-z0-9._~-]+$/),
         binary: z.string().regex(/^[A-Za-z0-9_-]+$/),
+        /**
+         * The exact version this target installs: the one Gugu has verified. Absent = the package's `latest`.
+         * A pin is for a CLI whose new releases can damage state the person shares with their own copy
+         * (OpenCode 2.x rewrites the session database its own CLI also opens), so a release goes out only
+         * after it is verified. npm-registry backends only (`platform-archive`, `npm`).
+         */
+        version: pinnedVersionSchema.optional(),
         /**
          * 内置 mise 用哪种后端取这一家 —— 两种,按**厂商的分发形态**选,不是偏好:
          *
@@ -214,13 +223,16 @@ export const installOptionSchema = z.object({
   registry: z.string().optional(),
   /** npm package queried for per-registry version display. Present with registry. */
   registryPackage: z.string().optional(),
+  /** The pinned version of `registryPackage` (the target's `version`); absent = `latest`. */
+  registryVersion: pinnedVersionSchema.optional(),
 });
 export type InstallOption = z.output<typeof installOptionSchema>;
 export type InstallTarget = NonNullable<InstallOption['target']>;
 
 /** Where to look up the latest published version. */
 export const releaseSourceSchema = z.discriminatedUnion('kind', [
-  z.object({ kind: z.literal('npm'), package: z.string() }),
+  /** `version`: the pinned version (the install target's `version`), read instead of `latest`. */
+  z.object({ kind: z.literal('npm'), package: z.string(), version: pinnedVersionSchema.optional() }),
   /** 官方 ACP 注册表里这一条的 `version`(registry.json 一次取回,所有家共用那一份)。#6335 */
   z.object({ kind: z.literal('acp-registry'), agentId: z.string().regex(ACP_REGISTRY_AGENT_ID) }),
   /** 厂商的按平台版本清单里的 `version`(取本机那一格 —— 装的也是那一格)。#6335 */

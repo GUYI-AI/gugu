@@ -26,9 +26,9 @@ function translateSelectionError(
   }
 }
 
-export type SessionpageLeg = 'acp' | 'tui';
+type SessionpageLeg = 'acp' | 'tui';
 
-export type EffectiveProvider = {
+type EffectiveProvider = {
   providerId: AgentProviderId | null;
   setProviderOverride: (id: AgentProviderId | null) => void;
   createDisabled: boolean;

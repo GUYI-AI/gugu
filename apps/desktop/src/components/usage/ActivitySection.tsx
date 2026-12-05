@@ -1,11 +1,12 @@
 import { useMemo, useState, type ReactNode } from 'react'
 import { Unknown } from '../ui/Unknown'
 import { useTranslation } from 'react-i18next'
+import type { TFunction } from 'i18next'
 import type { UsageDay } from '@gugu/core/shared/usage/dailyUsage'
 import { formatDate, useLocale } from '@/i18n'
 import { useAuth } from '../../store/auth'
 import { useDevicesStore } from '../../store/devicesContext'
-import { useDisplayDevices } from '../../hooks/useAssistantHomeLabel'
+import { useDisplayDevices } from '../../hooks/useCloudComputerName'
 import { SegmentedTabs } from '../ui/SegmentedTabs'
 import { SectionLabel } from '../ui/SectionLabel'
 import { EngineIcon } from '../AgentHarnessIdentity'
@@ -28,7 +29,6 @@ import {
   type HeatMetric,
   type RangePreset,
   type DayRange,
-  type UsageTotals,
 } from '../../lib/usage/derive'
 import { useUsageData, type Loadable } from './useUsageData'
 import { HeatLegend, UsageHeatmap, UsageHeatmapBone } from './UsageHeatmap'
@@ -115,45 +115,43 @@ function Guarded<T>({ state, height = 120, placeholder, children }: { state: Loa
   return <>{children}</>
 }
 
-function Summary({ data, usage, current, previous, preset }: {
-  data: ReturnType<typeof useUsageData>
-  usage: UsageDay[] | null
-  current: { from: string; to: string }
-  previous: { from: string; to: string }
-  preset: RangePreset
-}) {
-  const { t } = useTranslation('settings')
-  const now = usage ? totalsFor(usage, current) : null
-  // 对照段:一年档的上一年要单独取(取失败就说取不到,❌ 装成「没有可比数据」);其余档都落在已取回的近一年里。
-  let prev: UsageTotals | null = null
-  let prevFailed = false
-  if (preset === '1y') {
-    if (data.previousYear?.status === 'ready') prev = totalsFor(data.previousYear.value.usage, previous)
-    prevFailed = data.previousYear?.status === 'error'
-  } else if (usage) {
-    prev = totalsFor(usage, previous)
-  }
-
-  const tile = (key: string, label: string, value: string | null, sub: ReactNode, failed: boolean, detail?: string) => (
+function summaryTile(t: TFunction<'settings'>, key: string, label: string, value: string | null, sub: ReactNode, failed: boolean, detail?: string) {
+  return (
     <div className="gg-usage-tile gg-settings-surface" data-testid={`usage-tile-${key}`} title={detail}>
       <div className="gg-usage-caption">{label}</div>
       <div className="gg-usage-tile-value">{failed ? '—' : value ?? <span className="gg-usage-skeleton">&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;</span>}</div>
       <div className="gg-usage-caption">{failed ? t('usage.unavailable') : value === null ? <span className="gg-usage-skeleton">&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;</span> : sub}</div>
     </div>
   )
-  const change = (current: number, previousValue: number | null) =>
-    <Change now={current} prev={previousValue} failed={prevFailed} />
+}
+
+type SummaryMetric = 'sessions' | 'guguTokens' | 'byokTokens' | 'runSeconds'
+
+function Summary({ data, usage, current, previous, preset }: {
+  data: ReturnType<typeof useUsageData>
+  usage: UsageDay[] | null
+  current: DayRange
+  previous: DayRange
+  preset: RangePreset
+}) {
+  const { t } = useTranslation('settings')
+  const now = usage ? totalsFor(usage, current) : null
+  // The one-year view reads the previous year separately; errors stay visible.
+  const previousYear = data.previousYear
+  const previousUsage = preset === '1y' ? previousYear?.status === 'ready' ? previousYear.value.usage : null : usage
+  const prev = previousUsage ? totalsFor(previousUsage, previous) : null
+  const change = (key: SummaryMetric) => <Change now={now?.[key] ?? 0} prev={prev?.[key] ?? null}
+    failed={preset === '1y' && previousYear?.status === 'error'} />
   const failed = data.usage.status === 'error'
-  // Token 分两格:走咕咕模型(扣积分)的与走自己账号(BYOK)的。说不清来源的那部分(来源记录出现之前的会话)
-  // 不塞进任何一格,只在悬停里说出来,❌ 猜一边。
-  const unknown = now ? Math.max(0, now.tokens - now.guguTokens - now.byokTokens) : 0
-  const detail = now && unknown > 0 ? t('usage.tiles.tokensUnknown', { value: compact(unknown), count: unknown }) : undefined
+  // Usage predating source records belongs only in the hint. Assigning it to either bucket invents a source.
+  const unknown = now && Math.max(0, now.tokens - now.guguTokens - now.byokTokens)
+  const detail = unknown ? t('usage.tiles.tokensUnknown', { value: compact(unknown), count: unknown }) : undefined
   return (
     <div className="gg-usage-tiles">
-      {tile('sessions', t('usage.tiles.sessions'), now ? plain(now.sessions) : null, change(now?.sessions ?? 0, prev?.sessions ?? null), failed)}
-      {tile('gugu-tokens', t('usage.tiles.guguTokens'), now ? compact(now.guguTokens) : null, change(now?.guguTokens ?? 0, prev?.guguTokens ?? null), failed, detail)}
-      {tile('byok-tokens', t('usage.tiles.byokTokens'), now ? compact(now.byokTokens) : null, change(now?.byokTokens ?? 0, prev?.byokTokens ?? null), failed, detail)}
-      {tile('runtime', t('usage.tiles.runtime'), now ? duration(now.runSeconds, t) : null, change(now?.runSeconds ?? 0, prev?.runSeconds ?? null), failed)}
+      {summaryTile(t, 'sessions', t('usage.tiles.sessions'), now ? plain(now.sessions) : null, change('sessions'), failed)}
+      {summaryTile(t, 'gugu-tokens', t('usage.tiles.guguTokens'), now ? compact(now.guguTokens) : null, change('guguTokens'), failed, detail)}
+      {summaryTile(t, 'byok-tokens', t('usage.tiles.byokTokens'), now ? compact(now.byokTokens) : null, change('byokTokens'), failed, detail)}
+      {summaryTile(t, 'runtime', t('usage.tiles.runtime'), now ? duration(now.runSeconds, t) : null, change('runSeconds'), failed)}
     </div>
   )
 }

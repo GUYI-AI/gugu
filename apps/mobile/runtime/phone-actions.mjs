@@ -15,7 +15,7 @@ const phoneFileDescriptions = {
 }
 const confirmationOptions = [{ optionId: 'approve', name: '允许这一次', kind: 'allow_once' }, { optionId: 'cancel', name: '取消', kind: 'reject_once' }]
 
-export function phoneConfirmationSettlement(pending) {
+function phoneConfirmationSettlement(pending) {
   const answered = Boolean(pending.respondedAt ?? pending.approvedByMessageId)
   return { itemId: pending.id, kind: 'permission', title: pending.question,
     detail: `${pending.actionName}\n${JSON.stringify(pending.args)}\n确认有效期至 ${pending.expiresAt}`,
@@ -52,15 +52,14 @@ export async function createPhoneActionRuntime({ ownerId, store, nativeCall, sen
   }
   await reconcile()
 
+  const requirePermit = (permit) => {
+    if (!permit?.ok) throw failure(permit?.code ?? 'not_granted', permit?.message ?? 'Phone capability permission has changed')
+  }
   const check = async (agent, groups, signal, requirements = []) => {
-    if (!groups.length && !requirements.length) return
-    const permit = await nativeCall('permissions.check', { groups: [...new Set(groups)], requirements }, signal, { ownerId, sessionId: agent.sessionId })
-    if (!permit?.ok) throw failure(permit?.code ?? 'not_granted', permit?.message ?? 'Phone capability permission has changed')
+    if (groups.length || requirements.length) requirePermit(await nativeCall('permissions.check', { groups: [...new Set(groups)], requirements }, signal, { ownerId, sessionId: agent.sessionId }))
   }
-  const preflight = async (agent, groups, signal) => {
-    const permit = await nativeCall('permissions.preflight', { groups: [...new Set(groups)] }, signal, { ownerId, sessionId: agent.sessionId })
-    if (!permit?.ok) throw failure(permit?.code ?? 'not_granted', permit?.message ?? 'Phone capability permission has changed')
-  }
+  const preflight = async (agent, groups, signal) =>
+    requirePermit(await nativeCall('permissions.preflight', { groups: [...new Set(groups)] }, signal, { ownerId, sessionId: agent.sessionId }))
   const input = (name, raw) => {
     const action = phoneActionByName(name)
     if (!action) throw failure('unknown_action', `This phone has no ${name} action`)
@@ -157,7 +156,7 @@ export async function createPhoneActionRuntime({ ownerId, store, nativeCall, sen
     },
 
     async respond(agent, input, source, admit) {
-      if (source?.kind !== 'native-ui' || source.ownerId !== ownerId) throw failure('not_granted', '手机操作需要主人在这台手机的任务页确认，其他 Agent 不能代替主人批准')
+      if (source?.kind !== 'native-ui' || source.ownerId !== ownerId) throw failure('not_granted', '手机操作需要主人在这台手机的任务页确认，其他智能体不能代替主人批准')
       if (input.kind !== 'permission' || !confirmationOptions.some((option) => option.optionId === input.optionId)) throw failure('invalid_args', '这条手机操作的确认选项无效')
       const pending = store.state.confirmations[input.itemId]
       if (!pending || pending.ownerId !== ownerId || pending.agentUserId !== agent.agentUserId || pending.sessionId !== agent.sessionId || pending.contextEpoch !== (agent.contextEpoch ?? null)) throw failure('not_granted', '这条手机操作不属于当前主人和任务上下文')

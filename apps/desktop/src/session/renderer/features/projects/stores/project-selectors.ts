@@ -1,16 +1,12 @@
 import type { ProjectsTranslate } from '@renderer/localization/messages-projects';
 import { isWorkspaceProject } from '@renderer/features/sessions/session-home-project-constants';
-import { appState } from '@renderer/lib/stores/app-state';
+import { appState } from '@renderer/lib/stores/app-state-ref';
 import { machineRegistry } from '@renderer/lib/machine-routing';
 import type { LocalProject } from '@shared/projects';
 import type { GitRepositoryStore } from './git-repository-store';
 import type { PrSyncStore } from './pr-sync-store';
-import {
-  isUnmountedProject,
-  isUnregisteredProject,
-  type MountedProject,
-  type ProjectStore,
-} from './project';
+import { isUnmountedProject, isUnregisteredProject } from './project-guards';
+import type { MountedProject, ProjectStore } from './project';
 import type { ProjectManagerStore } from './project-manager';
 import type { ProjectSettingsStore } from './project-settings-store';
 import type { ProjectViewStore } from './project-view';
@@ -26,7 +22,7 @@ export function getProjectStore(projectId: string): ProjectStore | undefined {
 }
 
 /** Summary for routing the project shell; call only inside `observer` (or other MobX reactions). */
-export type ProjectViewKind =
+type ProjectViewKind =
   | 'missing'
   | 'creating'
   | 'bootstrapping'

@@ -40,7 +40,7 @@ const usageDays = replica({
   read: (_userId, from: string, to: string, deviceId: string | null) => fetchUsageDays(from, to, deviceId),
 })
 
-export const usageDevices = replica({
+const usageDevices = replica({
   name: 'usageDevices',
   scope: 'account',
   read: () => fetchUsageDevices(),

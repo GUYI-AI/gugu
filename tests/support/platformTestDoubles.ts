@@ -1,7 +1,11 @@
+import { writeBrowserClipboardImage } from '../../apps/desktop/src/platform/browserClipboard'
+
 export function createCapacitorPlatformTestDouble() {
   return {
     kind: 'capacitor',
     subscribeAppForeground: () => () => {},
+    // As on the phone and the web, a picture goes to the browser clipboard.
+    writeClipboardImage: writeBrowserClipboardImage,
     capabilities: {
       directoryPicker: false,
       appVersion: false,
@@ -14,23 +18,6 @@ export function createCapacitorPlatformTestDouble() {
       mobileApps: true,
       phoneDevice: true,
       readingZoomMemory: false,
-    },
-  }
-}
-
-export function createDesktopPlatformTestDouble() {
-  return {
-    kind: 'desktop',
-    capabilities: {
-      directoryPicker: true,
-      appVersion: true,
-      appUpdates: true,
-      agentRuntime: true,
-      badge: true,
-      clipboard: true,
-      notifications: true,
-      rendererCommandBridge: true,
-      readingZoomMemory: true,
     },
   }
 }

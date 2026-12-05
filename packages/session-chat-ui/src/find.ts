@@ -56,8 +56,7 @@ function unitParts(unit: RenderUnit, caches: Caches): Part[] {
       }
       case 'file-op': {
         const op = item as ChatFileOpToolCall;
-        const paths = op.ops.map((o) => o.path).join('\n');
-        return [...part(paths, op.ops.length > 1 ? behind(outer, op.id) : outer), ...payload(op, outer)];
+        return [...part(op.ops.map((entry) => entry.path).join('\n'), op.ops.length > 1 ? behind(outer, op.id) : outer), ...payload(op, outer)];
       }
       case 'diff': {
         const diff = item as ChatDiff;
@@ -68,7 +67,7 @@ function unitParts(unit: RenderUnit, caches: Caches): Part[] {
       }
       case 'subagent': {
         const sub = item as ChatSubagentToolCall;
-        return [...part(sub.task, outer), ...payload(sub, outer)];
+        return [...part(sub.session, outer), ...payload(sub, outer)];
       }
       default:
         return [];
@@ -249,9 +248,9 @@ export function createChatFind(deps: {
     cancelAnimationFrame(frame);
     current = index;
     const m = matches[index];
-    if (m) reveal(m);
-    else show(null);
-    return m ? { currentIndex: index + 1, total: matches.length } : EMPTY;
+    if (!m) { show(null); return EMPTY; }
+    reveal(m);
+    return { currentIndex: index + 1, total: matches.length };
   };
 
   const find = (next: string): ChatFindStatus => {

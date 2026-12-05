@@ -37,10 +37,11 @@ export function conversationShowsName(item: ChatMessage, previousSpeaker: string
 }
 
 /**
- * The quote moves to the footer when the header has neither a name nor a process row to sit beside. Measure and paint
- * (through `conversationHeaderLayout`) use the same rule.
+ * The quote moves into the bubble's bottom-right corner when the header has neither a name nor a process row to sit
+ * beside, as a chat's reply mark does when its bubble has no sender line (owner 2026-12-01: the same place, glyph and
+ * preview as a group's). Measure and paint (through `conversationHeaderLayout`) use the same rule.
  */
-export function conversationReferenceInFooter(item: ChatMessage, namePainted: boolean): boolean {
+export function conversationReferenceInBubble(item: ChatMessage, namePainted: boolean): boolean {
   return Boolean(messageReplyReference(item)) && !namePainted && !(item.role === 'assistant' && item.conversationProcess);
 }
 

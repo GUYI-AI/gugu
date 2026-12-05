@@ -23,13 +23,18 @@ function texOf(math: Element): string {
 
 /** Read DOM endpoints, never search for a quote (identical paragraphs can occur on different source lines). */
 export function fileTextRange(root: HTMLElement, range: Range, content: string, kind: 'text' | 'markdown'): FileTextRange | null {
-  if (range.collapsed || !root.contains(range.startContainer) || !root.contains(range.endContainer)) return null
+  if (!root.contains(range.startContainer) || !root.contains(range.endContainer)) return null
+  const span = previewSelectionLines(range)
+  if (!span) return null
+  const [first, last] = span, lines = content.split(/\r?\n/)
+  if (Math.max(first, last) > lines.length) return null
+  if (kind === 'text') return { startLine: first, endLine: last, text: lines.slice(first - 1, last).join('\n') }
   const scope = range.commonAncestorContainer
   const walker = root.ownerDocument.createTreeWalker(scope, NodeFilter.SHOW_TEXT)
   let selectedText = '', previousRow: Element | null = null, previousMath: Element | null | undefined = null
   for (let node: Node | null = scope.nodeType === Node.TEXT_NODE ? scope : walker.nextNode(); node; node = walker.nextNode()) {
     const text = node as Text
-    if (!text.length || !range.intersectsNode(text)) continue
+    if (!range.intersectsNode(text)) continue
     const start = range.startContainer === text ? range.startOffset : 0
     const end = range.endContainer === text ? range.endOffset : text.length
     if (start >= end) continue
@@ -42,13 +47,7 @@ export function fileTextRange(root: HTMLElement, range: Range, content: string, 
     previousMath = math
     previousRow = row
   }
-  const span = previewSelectionLines(range)
-  if (!span) return null
-  const [first, last] = span
-  const lines = content.split(/\r?\n/)
-  if (first > lines.length || last > lines.length) return null
-  const selected = kind === 'text' ? lines.slice(first - 1, last).join('\n') : selectedText
-  return kind === 'text' || selected.trim() ? { startLine: first, endLine: last, text: selected } : null
+  return selectedText.trim() ? { startLine: first, endLine: last, text: selectedText } : null
 }
 
 export function sourceLineRange(content: string, from: number, to: number): FileTextRange {

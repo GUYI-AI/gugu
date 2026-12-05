@@ -9,7 +9,7 @@ export async function verifiedFileHandle(bytes: Uint8Array, fields: Partial<File
     if (snapshot.length !== revision.size_bytes || createHash('sha256').update(snapshot).digest('hex') !== revision.sha256) throw Error('Fixture file commitment changed')
     return { size: snapshot.length, read: async (offset: number, length: number) => new Uint8Array(snapshot.subarray(offset, offset + length)), dispose: async () => {} }
   }
-  const file = await createFileResolver({ local: async () => null, metadata: async () => ({ status: 'ready', revision }), managed: open, ssh: async () => null, temporary: open })({ message_id: 'test' }, { accountId: 'owner', actorId: 'agent' })
+  const file = await createFileResolver({ local: async () => null, metadata: async () => ({ status: 'ready', revision }), managed: open, ssh: async () => null })({ message_id: 'test' }, { accountId: 'owner', actorId: 'agent' })
   if (file.status !== 'ready') throw Error('Expected fixture file')
   return file
 }

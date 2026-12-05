@@ -2,7 +2,6 @@ import { useMutation } from '@tanstack/react-query';
 import { queryClient, useReplica, type Reading } from '@/lib/replica';
 import type { AppSettings, AppSettingsKey } from '@shared/core/app-settings';
 import {
-  getAppSettingValueSnapshot,
   invalidateAppSettingsKey,
   mergeAppSettingsValue,
   writeAppSetting,
@@ -11,8 +10,6 @@ import {
   type SettingsMeta,
 } from './app-settings-client';
 import { useSettingsHost } from './settings-host';
-
-export { getAppSettingValueSnapshot };
 
 export type AppSettingsKeyApi<K extends AppSettingsKey> = ReturnType<typeof useAppSettingsKey<K>>;
 

@@ -1,6 +1,6 @@
 import type { SessionPaneTab } from '@gugu/session-core/session-record/contract';
 
-export const TAB_HYGIENE_THRESHOLD = 5;
+const TAB_HYGIENE_THRESHOLD = 5;
 export type TabHygieneResult = { tab_count?: number; tabs?: SessionPaneTab[]; note?: string };
 
 /** Only a live acknowledgement can supply this state; queued opens have none. */

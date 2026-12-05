@@ -34,7 +34,7 @@ const CODEBUDDY_CREDENTIAL_ENVS = ['CODEBUDDY_AUTH_TOKEN', 'CODEBUDDY_API_KEY'] 
  */
 const CODEBUDDY_AUTH_ID = 'Tencent-Cloud.coding-copilot';
 
-export function codebuddyAuthDir(platform: NodeJS.Platform): string {
+function codebuddyAuthDir(platform: NodeJS.Platform): string {
   const base =
     platform === 'darwin'
       ? 'Library/Application Support/CodeBuddyExtension'
@@ -58,7 +58,7 @@ export async function codebuddyAuthStatus(
   ctx: AgentAuthContext,
   platform: NodeJS.Platform = process.platform
 ): Promise<AgentAuthStatus> {
-  if (CODEBUDDY_CREDENTIAL_ENVS.some((name) => ctx.env?.[name]?.trim())) {
+  if (CODEBUDDY_CREDENTIAL_ENVS.some((name) => ctx.env[name]?.trim())) {
     return { kind: 'authenticated', credentialKind: 'api-key' };
   }
   const dir = codebuddyAuthDir(platform);

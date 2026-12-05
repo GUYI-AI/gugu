@@ -59,15 +59,15 @@ describe('markdown dialect', () => {
   it('reads a bare group file link as the same link its markdown form is', () => {
     const id = '3e393e34-4bfb-418f-9909-9bb9aca6970d';
     const urls = (text: string) => collect(run(text, { trust: 'chat' }), 'link').map((node) => ('url' in node ? node.url : ''));
-    expect(urls(`图在这里 gugu-file://${id}?v=1 请看`)).toEqual([`gugu-file://${id}?v=1`]);
-    expect(urls(`图在这里 [对比图](gugu-file://${id}?v=1) 请看`)).toEqual([`gugu-file://${id}?v=1`]);
+    expect(urls(`图在这里 gugu-file://${id} 请看`)).toEqual([`gugu-file://${id}`]);
+    expect(urls(`图在这里 [对比图](gugu-file://${id}) 请看`)).toEqual([`gugu-file://${id}`]);
     // Sentence punctuation after it stays prose (ASCII as GFM leaves it out of an autolink, CJK at the boundary).
-    expect(urls(`see gugu-file://${id}?v=2.`)).toEqual([`gugu-file://${id}?v=2`]);
-    const cjk = run(`在 gugu-file://${id}?v=3。下一句`, { trust: 'chat' });
-    expect(collect(cjk, 'link').map((node) => ('url' in node ? node.url : ''))).toEqual([`gugu-file://${id}?v=3`]);
+    expect(urls(`see gugu-file://${id}.`)).toEqual([`gugu-file://${id}`]);
+    const cjk = run(`在 gugu-file://${id}。下一句`, { trust: 'chat' });
+    expect(collect(cjk, 'link').map((node) => ('url' in node ? node.url : ''))).toEqual([`gugu-file://${id}`]);
     expect(textOf(cjk)).toContain('。下一句');
     // Two in one line, and a link inside inline code or one that names no file, stay as written.
-    expect(urls(`a gugu-file://${id} b gugu-file://${id}?v=4`)).toEqual([`gugu-file://${id}`, `gugu-file://${id}?v=4`]);
+    expect(urls(`a gugu-file://${id} b gugu-file://${id}`)).toEqual([`gugu-file://${id}`, `gugu-file://${id}`]);
     expect(urls(`\`gugu-file://${id}\` and gugu-file://not-a-file`)).toEqual([]);
   });
 
@@ -117,16 +117,31 @@ describe('markdown dialect', () => {
     expect(urls(`see gugu-chat://${chat}/1a2b3c4d.`)).toEqual([]);
   });
 
-  it('keeps raw HTML and images literal for chat trust, and parses them for documents', () => {
-    const source = 'hi <b>bold</b> ![pic](https://example.com/p.png)';
+  it('keeps raw HTML and images it does not draw literal for chat trust, and parses them for documents', () => {
+    const source = 'hi <b>bold</b> ![pic](p.png)';
     const chat = run(source, { trust: 'chat' });
     expect(collect(chat, 'html')).toHaveLength(0);
     expect(collect(chat, 'image')).toHaveLength(0);
-    expect(textOf(chat)).toBe('hi <b>bold</b> ![pic](https://example.com/p.png)');
+    expect(textOf(chat)).toBe('hi <b>bold</b> ![pic](p.png)');
 
     const document = run(source, { trust: 'document' });
     expect(collect(document, 'html').length).toBeGreaterThan(0);
     expect(collect(document, 'image')).toHaveLength(1);
+  });
+
+  it('keeps a group file\'s and a public web address\'s image in chat trust; any other image stays its text', () => {
+    const file = 'gugu-file://3118ebd7-4ab7-47a5-a49f-347062317373';
+    const chat = run(`![old link](${file}?v=1) ![file](${file}) ![web](https://example.com/p.png) ![lan](http://192.168.1.2/p.png) ![local](http://nas.local/p.png) ![rel](p.png) ![data](data:image/png;base64,AAAA)`, { trust: 'chat' });
+    expect(collect(chat, 'image').map((node) => ('url' in node ? node.url : ''))).toEqual([`${file}?v=1`, file, 'https://example.com/p.png']);
+    for (const literal of ['![lan](http://192.168.1.2/p.png)', '![local](http://nas.local/p.png)', '![rel](p.png)', '![data](data:image/png;base64,AAAA)']) expect(textOf(chat)).toContain(literal);
+  });
+
+  it('drops HTML comments in chat trust wherever they stand, and keeps other raw HTML literal', () => {
+    const source = '# t\n\n![a](x.png)\n<!-- top -->\n\n- item\n\n  ![b](y.png)\n  <!-- in a list item -->\n- next\n\ninline<!-- inline -->text <b>bold</b> <!-- a --> <i>i</i>';
+    const chat = run(source, { trust: 'chat' });
+    expect(textOf(chat)).not.toContain('<!--');
+    expect(textOf(chat)).toContain('<b>bold</b>');
+    expect(textOf(chat)).toContain('<i>i</i>');
   });
 
   it('keeps image nodes in chat only for a surface that asks (and never loads them)', () => {

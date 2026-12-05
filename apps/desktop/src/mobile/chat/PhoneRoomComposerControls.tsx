@@ -6,8 +6,7 @@ import { Avatar } from '@/components/Avatar'
 import type { MemberProfileCardModel, MemberProfileChatTarget } from '@/components/MemberProfileCard'
 import type { MemberProfileOpener } from '@/components/memberProfileModels'
 import { Button } from '@/components/ui/Button'
-import { Chip } from '@/components/ui/Chip'
-import { TopicCallChip } from '@/components/chat/GroupTopicsRows'
+import { TopicAttention } from '@/components/chat/GroupTopicsRows'
 import { Popover } from '@/components/ui/Popover'
 import { Check, ChevronRight, Hash, MessageCircle, Users } from '@/lib/icons'
 import { agentDisplayStatusText } from '@/lib/agentStatusText'
@@ -24,7 +23,7 @@ import './room-composer-catalog'
 import './phone-room-composer.css'
 import { phoneMenuBar } from '../composer/phone-menu-bar'
 
-export type PhoneRoomComposerControlsProps = {
+type PhoneRoomComposerControlsProps = {
   chatId: string
   topics: readonly TopicSummary[]
   topicsReady: boolean
@@ -55,7 +54,7 @@ function RoomComposerControls({ chatId, topics, topicsReady, current, onPick, me
   const menu = phoneMenuBar('room', { topics: true, agents: true })
   const choose = (topic: TopicSummary | null) => {
     setView(null)
-    if ((topic?.chat_id ?? null) !== (current?.chatId ?? null)) onPick(topic)
+    if (topic?.chat_id !== current?.chatId) onPick(topic)
   }
   return <div className="gg-phone-room-controls" data-testid="phone-room-composer-controls">
     <PhoneComposerControlRow>
@@ -89,14 +88,12 @@ function RoomComposerControls({ chatId, topics, topicsReady, current, onPick, me
 function TopicChoice({ name, calls, news, selected, onClick, main = false, id }: {
   name: string; calls: number; news: boolean; selected: boolean; onClick: () => void; main?: boolean; id?: string
 }) {
-  const { t: tm } = useTranslation('messaging')
   return <Button variant="ghost" className="gg-phone-room-choice" role="radio" aria-checked={selected}
     data-testid={main ? 'phone-room-main' : 'phone-room-topic'} data-topic-id={id}
     onPointerDown={preserveComposerFocus} onMouseDown={preserveComposerFocus} onClick={onClick}>
     {main ? <MessageCircle aria-hidden /> : <Hash aria-hidden />}
     <span className="gg-phone-room-choice-name gg-phone-room-topic-name">{name}</span>
-    {calls > 0 ? <TopicCallChip count={calls} at />
-      : news ? <Chip shape="dot" role="img" aria-label={tm('chatList.newsNotCallingYou')} title={tm('chatList.newsNotCallingYou')} /> : null}
+    <TopicAttention calls={calls} unread={news} />
     {selected && <Check className="gg-phone-room-check" aria-hidden />}
   </Button>
 }
@@ -109,11 +106,11 @@ function RoomAgentChoice({ profile, userId, opener, onOpen }: {
   const session = useAgentSessionRow(profile.ownerUserId === userId ? profile.id : null)
   const entry = roomAgentEntry(profile, userId, !!session && !!onOpen)
   const status = profile.agentStatus
-  const task = status === 'working' || status === 'parked' || status === 'needs_user' ? profile.agentMeta?.currentTaskTitle : null
+  const currentTitle = status === 'working' || status === 'parked' || status === 'needs_user' ? profile.agentMeta?.currentSessionTitle : null
   const body = <>
     <Avatar name={profile.displayName} seed={profile.id} avatarUrl={profile.avatar} isAgent agentStatus={status} size={36} />
     <span className="gg-phone-room-agent-text"><span className="gg-phone-room-choice-name">{profile.displayName}</span>
-      <span className="gg-phone-room-agent-detail">{status && <span>{agentDisplayStatusText(status)}</span>}{task && <span>{task}</span>}</span>
+      <span className="gg-phone-room-agent-detail">{status && <span>{agentDisplayStatusText(status)}</span>}{currentTitle && <span>{currentTitle}</span>}</span>
     </span><ChevronRight aria-hidden />
   </>
   const props = { variant: 'ghost' as const, className: 'gg-phone-room-choice gg-phone-room-agent',
@@ -122,6 +119,5 @@ function RoomAgentChoice({ profile, userId, opener, onOpen }: {
   if (entry === 'session' && session) return <Button {...props} onClick={() => onOpen?.({ id: profile.id,
     displayName: profile.displayName, avatar: profile.avatar, email: profile.email, bio: profile.bio ?? null, type: 'agent',
     session: { projectId: session.session.projectId, sessionId: session.session.conversationId } })}>{body}</Button>
-  return <Popover.Trigger handle={opener.handle} payload={{ member: profile }}
-    render={<Button {...props}>{body}</Button>} />
+  return <Popover.Trigger handle={opener.handle} payload={{ member: profile }} render={<Button {...props}>{body}</Button>} />
 }

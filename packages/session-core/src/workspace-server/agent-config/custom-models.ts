@@ -8,7 +8,7 @@ export const saveCustomModelSchema = z.object({
   id: z.string().min(1).optional(),
   name: z.string().trim().min(1).max(80),
   apiKey: z.string().trim().min(1).max(8192).optional(),
-  ...customModelMetaSchema.omit({ removed: true }).shape,
+  ...customModelMetaSchema.omit({ removed: true, confirmedAt: true }).shape,
 }).refine(({ id, models, disabledModels }) => models.length > 0 || Boolean(id && disabledModels?.length), 'Pick at least one model');
 export type SaveCustomModel = z.infer<typeof saveCustomModelSchema>;
 
@@ -26,6 +26,8 @@ export const detectCustomModelProtocolsSchema = z.object({
   apiKey: z.string().trim().min(1).max(8192).optional(),
   connectionId: z.string().min(1).optional(),
   modelId: z.string().trim().min(1).max(200).optional(),
+  /** Only read the models the address lists, without asking which protocols it speaks: the list answers in one request. */
+  listOnly: z.boolean().optional(),
 }).refine(({ apiKey, connectionId }) => apiKey || connectionId, 'Supply a key or a saved connection');
 export type DetectCustomModelProtocols = z.infer<typeof detectCustomModelProtocolsSchema>;
 

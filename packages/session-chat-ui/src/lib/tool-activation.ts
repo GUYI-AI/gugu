@@ -1,8 +1,8 @@
 import { catalogCall, toolCallName, type ToolNode } from '@gugu/session-core/acp/client';
 
 /** Framework-neutral activation of a real tool row. The host may show its already admitted picture. */
-export const TOOL_ACTIVATION_EVENT = 'session-tool-activation';
-export function liveToolNames(names: readonly string[]): string[] {
+const TOOL_ACTIVATION_EVENT = 'session-tool-activation';
+function liveToolNames(names: readonly string[]): string[] {
   return names.filter(name => /(?:^|__)(?:computer|browser)[-_]use__/.test(name));
 }
 export function toolActivationNames(item: ToolNode): string[] {

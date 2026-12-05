@@ -5,7 +5,7 @@ import type { Device } from '@gugu/core/shared/types/chat'
 import { translateSessionMessage } from '../../../../apps/desktop/src/session/renderer/localization/locale-store'
 import { act } from 'react'
 import { ToastContext } from '@/components/toastContext'
-import type { SshUpgradeEvent } from '@/lib/sshLink'
+import type { SshUpgradeEvent } from '../../../../apps/desktop/shared/ssh-link'
 
 const state = vi.hoisted(() => ({ devices: [] as Device[], ssh: false, calls: [] as unknown[][], busyAgents: 0 as number | undefined, refused: false, restartError: false, onUpgrade: null as ((event: SshUpgradeEvent) => void) | null, problem: 'waitingIdle', onPrompt: null as ((event: { deviceId: string; prompt: unknown }) => void) | null }))
 vi.mock('@/lib/deviceRpc', () => ({ callDeviceRpc: async (...args: unknown[]) => {
@@ -102,7 +102,7 @@ it('uses a fresh zero count in the tunnel confirmation rather than the heartbeat
   await harness.render(<><NoticeHost /><SshLinkSignIn /></>)
   await clickElement(document.querySelector<HTMLElement>('[data-testid=ssh-link-update-now]')!)
   const text = document.querySelector('[data-testid=ssh-link-update-confirm]')!.textContent!
-  expect(text).toContain('0 个正在运行的 Agent')
+  expect(text).toContain('0 个正在运行的智能体')
   expect(text).not.toContain('devices.update.updateNowConfirmCount')
   expect(text).not.toContain('99')
   expect(state.calls).toEqual([['remote', 'server.versionMatch.activity', {}, { timeoutMs: 15000 }]])

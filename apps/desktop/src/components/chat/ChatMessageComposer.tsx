@@ -1,3 +1,4 @@
+import { VoiceChatComposer as ChatComposer } from './VoiceChatComposer'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { observer } from 'mobx-react-lite'
 import { sessionAnnotations } from '@renderer/features/sessions/annotations/session-annotations'
@@ -5,7 +6,7 @@ import { AnnotationTray } from '@renderer/features/sessions/annotations/annotati
 import { useTranslation } from 'react-i18next'
 import { formatAttachmentSize } from '@gugu/core/shared/ui/attachmentModels'
 import { resolveReplyDelivery } from '@gugu/core/shared/replyDelivery'
-import { ChatComposer, MessageProvider, type ComposerAttachment, type MentionItem, type PromptEditorRef } from '@gugu/session-ui/react/components'
+import { MessageProvider, type ComposerAttachment, type MentionItem, type PromptEditorRef } from '@gugu/session-ui/react/components'
 import { SessionUiTheme } from '@/components/sessionpage/SessionUiTheme'
 import { useLocale } from '@/i18n'
 import { focusComposer, registerComposerFocusTarget, scheduleComposerFocus } from '@/lib/focusComposer'
@@ -16,9 +17,9 @@ import { UI_EVENTS } from '@/lib/uiEvents'
 import { useChatStore } from '../../store/chatContext'
 import { useTheme } from '../../store/theme'
 import { useMobileShell } from '../../hooks/useMobileShell'
-import { useInChatSlot, useChatSlotProjectName } from '../../lib/shellSlots'
+import { useInChatSlot } from '../../lib/shellSlots'
 import { sessionComposerDockedWidthClassName } from '../../session/renderer/features/sessions/session-composer-styles'
-import { useChatTaskDrop } from './useChatTaskDrop'
+import { useChatSessionDrop } from './useChatSessionDrop'
 import { translateSessionMessage } from '../../session/renderer/localization/locale-store'
 import { useDraftAttachmentPreview } from './useDraftAttachmentPreview'
 import { useChatDraft, makePendingAttachment, revokeAttachmentPreviewUrls } from './useChatDraft'
@@ -86,8 +87,8 @@ export const ChatMessageComposer = observer(function ChatMessageComposer(props: 
   const cameraInputRef = useRef<HTMLInputElement>(null)
   // 手机附件面板。
   const [attachOpen, setAttachOpen] = useState(false)
+  const [mentionMenuOpen, setMentionMenuOpen] = useState(false)
   const inChatSlot = useInChatSlot()
-  const projectName = useChatSlotProjectName()
   const takenOver = useComposerVerbTakeover(chatId)
   const { identitiesById, registerDraftEditor } = useChatStore('identitiesById', 'registerDraftEditor')
   const { members, mentionProvider, renderMentionIcon, pickOf } = useGroupMentionProvider({ chatId, isGroupChat: !!isGroupChat, groupMembers, currentUserId: currentUserId ?? null,
@@ -102,7 +103,7 @@ export const ChatMessageComposer = observer(function ChatMessageComposer(props: 
     }))])
     return picked
   }, [fileSelection, setAttachments])
-  const { dataDropTypes, onDataDropped, onDirectoriesDropped, invitation } = useChatTaskDrop({ chatId, isGroupChat: isGroupChat && !mobile, groupMembers, provider: mentionProvider, editorApiRef, enabled: !hidden && !disabled, attachFiles: enqueueFiles })
+  const { dataDropTypes, onDataDropped, onDirectoriesDropped, invitation } = useChatSessionDrop({ chatId, isGroupChat: isGroupChat && !mobile, groupMembers, provider: mentionProvider, editorApiRef, enabled: !hidden && !disabled, attachFiles: enqueueFiles })
   // 照片 / 拍摄先原样进附件区,压完按 id 换成压缩件:这期间发送、删除、切会话都找不到这个 id,换不到别处去。
   const enqueuePhotos = useCallback((files: File[], recentPhotoId?: string) => {
     for (const { file, id } of enqueueFiles(files, recentPhotoId)) {
@@ -120,7 +121,7 @@ export const ChatMessageComposer = observer(function ChatMessageComposer(props: 
     if (!previous) return
     revokeAttachmentPreviewUrls([previous])
     setAttachments((pending) => pending.map((item) => item.id === id
-      ? { ...makePendingAttachment(file, id), recentPhotoId: item.recentPhotoId } : item))
+      ? { ...makePendingAttachment(file, id), recentPhotoId: item.recentPhotoId, readOnly: item.readOnly } : item))
     if (caption) editorApiRef.current?.insertText(caption, 'end')
     if (previous.photo) void compressPhoto(file).then((compressed) => { if (compressed !== file) setAttachments((pending) => pending.map((item) => item.id === id && item.file === file ? { ...item, file: compressed, photo: { original: file, compressed } } : item)) })
   }
@@ -163,6 +164,7 @@ export const ChatMessageComposer = observer(function ChatMessageComposer(props: 
     previewUrl: attachment.previewUrl ?? undefined, mimeType: attachment.file.type, meta: formatAttachmentSize(attachment.file.size),
     hasLocalPreview: mobile,
     imageQuality: attachment.photo && (attachment.file === attachment.photo.compressed ? 'compressed' : 'original'),
+    readOnly: attachment.readOnly === true,
   }))
   const onMentionInsert = (item: MentionItem) => {
     const pick = pickOf(item)
@@ -177,7 +179,8 @@ export const ChatMessageComposer = observer(function ChatMessageComposer(props: 
     mentionIds: activeTargets.map(target => target.userId), reply: quoteContent ? { messageId: quoteContent.messageId, senderId: quoteContent.source?.sender_user_id } : null,
     annotations: annotationDraft?.items })
   const editorOptions = { inputTestId: AUTOMATION_TEST_IDS.chatComposer,
-    inputRef: receiveInput, clearOnSubmit: false, enterBehavior: mobile ? 'newline' as const : 'submit' as const, emptyHint: hint }
+    inputRef: receiveInput, clearOnSubmit: false, enterBehavior: mobile ? 'newline' as const : 'submit' as const, emptyHint: hint,
+    onMentionMenuOpenChange: setMentionMenuOpen }
   // `/`: the person's prompts and their Apps' (prompt-slash-items.ts, the session composer's same list) — the chat's `/` had nothing.
   const { value: prompts, overrides } = usePromptLibrary()
   const queryPrompts = useCallback(async (query: string) => promptSlashItems(prompts, overrides, translateSessionMessage('chat.prompts'), query.trim().toLowerCase()), [prompts, overrides])
@@ -193,16 +196,17 @@ export const ChatMessageComposer = observer(function ChatMessageComposer(props: 
         </>}
         <ChatComposerContextBands {...deliveryProps} />
         {invitation}
-        <Composer {...props.conversation} key={chatId} editorApiRef={editorApiRef} editorOptions={editorOptions} mobile={mobile}
+        <Composer {...props.conversation} key={chatId} voiceEnabled={!hidden && !takenOver} editorApiRef={editorApiRef} editorOptions={editorOptions} mobile={mobile}
           disabled={disabled} disabledPlaceholder={placeholder ?? disabledReason} canSubmit={!sending && (!!text.trim() || attachments.length > 0 || !!annotationDraft?.items.length)}
-          placeholder={props.conversation ? undefined : (whisperTarget ? t('composer.whisperPlaceholder', { name: whisperTarget.displayName }) : placeholder ?? (mobile && isGroupChat ? t('composer.mobilePlaceholder') : projectName && !mobile ? t('composer.projectGroupPlaceholder', { name: projectName }) : t('composer.placeholder')))}
+          placeholder={props.conversation ? undefined : (whisperTarget ? t('composer.whisperPlaceholder', { name: whisperTarget.displayName }) : placeholder ?? (mobile && isGroupChat ? t('composer.mobilePlaceholder') : t('composer.placeholder')))}
           onInputChange={setText} onSubmitWhileWorking={props.conversation ? handleSend : undefined} onSubmit={handleSend} onMentionInsert={onMentionInsert}
           mentionProvider={mentionProvider} renderMentionIcon={renderMentionIcon} queryCommands={queryPrompts} dataDropTypes={dataDropTypes} onDataDropped={onDataDropped}
           onFilesDropped={enqueueFiles} onImageFilesDropped={enqueueFiles} inlineImages={!props.conversation} onDirectoriesDropped={onDirectoriesDropped}
           attachments={composerAttachments} onViewAttachment={draftPreview.open} onAttachmentsChange={(next) => { const kept = attachments.filter((file) => next.some((item) => item.id === file.id)); revokeAttachmentPreviewUrls(attachments.filter((file) => !kept.includes(file))); setAttachments(kept) }}
           attachmentExtra={annotationConversation && annotationDraft?.items.length ? <AnnotationTray conversation={annotationConversation} onSend={() => { void handleSend() }} enabled={!disabled && !sending && !hidden && !takenOver} /> : null}
           onAttachmentQualityChange={(id) => setAttachments((pending) => pending.map((item) => item.id === id && item.photo ? { ...item, file: item.file === item.photo.compressed ? item.photo.original : item.photo.compressed } : item))}
-          beforeSubmit={<ComposerNotificationControl key={chatId} preview={notification} onMention={member => editorApiRef.current?.insertMention({
+          onAttachmentReadOnlyChange={(id) => setAttachments((pending) => pending.map((item) => item.id === id ? { ...item, readOnly: !item.readOnly } : item))}
+          beforeSubmit={<ComposerNotificationControl key={chatId} preview={notification} mentionMenuOpen={mentionMenuOpen} userId={currentUserId} onMention={member => editorApiRef.current?.insertMention({
             id: member.id, label: member.name, name: member.name, role: member.type, kind: 'custom',
           })} />}
           toolbarExtra={mobile

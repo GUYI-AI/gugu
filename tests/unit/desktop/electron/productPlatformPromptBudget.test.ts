@@ -4,12 +4,12 @@ import {
   GUGU_TERMINAL_PLATFORM_BLOCK,
   GUGU_PLATFORM_PROMPT_TOKEN_BUDGET,
   estimatePromptTokens,
-  GUGU_ACKNOWLEDGEMENT, GUGU_OWNER_DM_TRANSPORT, personalAssistantPlatformPrompt,
+  GUGU_OWNER_DM_TRANSPORT,
 } from '../../../../apps/desktop/electron/product-platform-prompt'
 import { GUGU_APPS_SEARCH_LINE, guguSessionSurfaceBlock } from '../../../../apps/desktop/electron/capability-bundle'
 import { z } from 'zod'
 import { listRowsSchema, agentStatusFilterSchema } from '../../../../apps/desktop/electron/mcp/list-window.mjs'
-import { EXTENSION_TOOL_DEFS } from '../../../../apps/desktop/electron/mcp/gugu-extension-tool'
+import { APP_TOOL_DEFS } from '../../../../apps/desktop/electron/mcp/gugu-app-tool'
 import { SESSION_TOOL_DEFS } from '../../../../apps/desktop/electron/mcp/gugu-session-tool'
 // @ts-expect-error -- the MCP tool implementation is an untyped ESM module.
 import { TOOL_DEFS } from '../../../../apps/desktop/electron/mcp/gugu-im-server.mjs'
@@ -18,6 +18,16 @@ describe('GUGU platform prompt budget', () => {
   it('keeps the static platform contract within its paid token budget', () => {
     expect(estimatePromptTokens(GUGU_PLATFORM_BLOCK)).toBeLessThanOrEqual(GUGU_PLATFORM_PROMPT_TOKEN_BUDGET)
     expect(estimatePromptTokens(GUGU_TERMINAL_PLATFORM_BLOCK)).toBeLessThanOrEqual(GUGU_PLATFORM_PROMPT_TOKEN_BUDGET)
+  })
+
+  it.each([
+    ['panel', GUGU_PLATFORM_BLOCK],
+    ['terminal', GUGU_TERMINAL_PLATFORM_BLOCK],
+  ])('puts the unchanged inline HTML guidance first in the %s voice section', (_surface, block) => {
+    const guidance = '- html-render is a one-off visual inside the message: a short progress table, a comparison, a few numbers, a small chart. Use it whenever it reads faster than text. Anything the reader will keep, reopen or edit is a file, not a render.'
+    const voice = block.match(/<gugu_voice>\n([\s\S]*?)\n<\/gugu_voice>/)?.[1]
+    expect(voice?.split('\n')[0]).toBe(guidance)
+    expect(block.split(guidance)).toHaveLength(2)
   })
 
   it('a terminal session differs only in how the owner is answered', () => {
@@ -29,7 +39,7 @@ describe('GUGU platform prompt budget', () => {
 // 那张清单漏掉哪家,哪家的模型就按裸名去找;按家的形态只在会话自述块里(taskTuiCapabilityLaunchContract 守)。
 describe('platform block carries no per-harness tool naming (#6192)', () => {
   it('treats messages as separate events, not turns, and has no silence marker or examples', () => {
-    const blocks = [GUGU_PLATFORM_BLOCK, personalAssistantPlatformPrompt(GUGU_PLATFORM_BLOCK), guguSessionSurfaceBlock('acp', 'claude', true)]
+    const blocks = [GUGU_PLATFORM_BLOCK, guguSessionSurfaceBlock('acp', 'claude', true)]
     for (const block of blocks) {
       expect(block).not.toMatch(/\bturns?\b|\btrigger/i)
       expect(block).not.toContain('NO_REPLY')
@@ -73,9 +83,9 @@ describe('a routing or usage sentence has one owner (#6634 问题 15)', () => {
   const count = (phrase: string) => everything.split(phrase).length - 1
 
   it.each([
-    // message_rules: the send gate and the backlog hint are the tool's; the prompt says the rules bind you and arrive in deliveries.
-    ['counts as read', 'message_rules description'],
+    // message_rules: the backlog hint is the tool's; the prompt says the rules bind you and when to read them.
     ['advisory and never blocks', 'message_rules description'],
+    ['before you speak there', '<gugu_environment>'],
     // contact_friend / message_invite: who accepts and what pending means are theirs.
     ['must accept before joining', 'contact_friend description'],
     ['Humans accept for themselves', 'message_invite description'],
@@ -127,7 +137,7 @@ describe('tool usage belongs to schemas and assistant duplicates keep one owner'
   })
 
   it('keeps App mutation rules in app_install and leaves its game example intact', () => {
-    const install = EXTENSION_TOOL_DEFS.find(tool => tool.name === 'app_install')!
+    const install = APP_TOOL_DEFS.find(tool => tool.name === 'app_install')!
     expect(install.description).toContain('never edit installed files')
     expect(install.description).toContain('Switching an App on belongs to the person')
     expect(GUGU_APPS_SEARCH_LINE).not.toContain('Never edit')
@@ -137,23 +147,7 @@ describe('tool usage belongs to schemas and assistant duplicates keep one owner'
     expect(GUGU_APPS_SEARCH_LINE).not.toMatch(/^>|\(from /m)
   })
 
-  it('keeps all group guidance and general style when suppressing only the assistant acknowledgement duplicate', () => {
-    const assistant = personalAssistantPlatformPrompt(GUGU_PLATFORM_BLOCK)
-    for (const tag of ['gugu_silence', 'gugu_collaboration']) {
-      const section = GUGU_PLATFORM_BLOCK.match(new RegExp(`<${tag}>[\\s\\S]*?</${tag}>`))![0]
-      expect(assistant).toContain(section)
-    }
-    // Same mechanism, different prompt (scenario 09): an agent answers its owner's private chat in its session,
-    // the assistant speaks there through message_send. Only that one transport line differs.
-    expect(GUGU_PLATFORM_BLOCK).toContain(GUGU_OWNER_DM_TRANSPORT)
-    expect(assistant).not.toContain(GUGU_OWNER_DM_TRANSPORT)
-    expect(assistant).toContain('private chat with you is answered with `message_send`')
-    expect(assistant.match(/<gugu_transport>[\s\S]*?<\/gugu_transport>/)![0].split('\n').length)
-      .toBe(GUGU_PLATFORM_BLOCK.match(/<gugu_transport>[\s\S]*?<\/gugu_transport>/)![0].split('\n').length)
-    expect(assistant).toContain('Short. Lead with the answer')
-    expect(assistant).toContain('In mathematical prose')
-    expect(assistant).not.toContain(GUGU_ACKNOWLEDGEMENT)
-    expect(GUGU_PLATFORM_BLOCK).toContain(GUGU_ACKNOWLEDGEMENT)
+  it('describes source_link the same way on session_spawn and session_message', () => {
     for (const name of ['session_spawn', 'session_message']) {
       const schema = SESSION_TOOL_DEFS.find(tool => tool.name === name)!.schema
       const json = z.toJSONSchema(schema, { io: 'input' })

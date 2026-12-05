@@ -54,6 +54,11 @@ vi.mock('@renderer/features/sessions/stores/session-registry', () => ({
     },
   },
 }))
+// session-selectors reads the registry through page-sessions-lookup: route it to the stand-in above, as its import did.
+vi.mock('@renderer/features/sessions/stores/page-sessions-lookup', async () => {
+  const { sessionRegistry } = await import('@renderer/features/sessions/stores/session-registry')
+  return { bindPageSessionsLookup: () => {}, lookupPageSessions: (sessionId: string) => sessionRegistry.get(sessionId) }
+})
 /**
  * 键盘光标那套是**真的**(session-keyboard-nav 没被替),它只从这一格取世界:
  *  · `navigation` 要说得出「主区在哪」,否则 `viewNode` 取不到值;点一行走的 `navigation.navigate`(useNavigate 也只是
@@ -79,13 +84,17 @@ vi.mock('@renderer/lib/stores/app-state', async () => {
   sidebarStore: {
     remoteSession: () => undefined,
     // 这些行都在项目行下:置顶是会话自己的(row-pin.ts)。
-    rowOfSession: () => 'proj-1',
     // 设置 `interface.showLeftSidebarAgentNameOnHover` 的镜像(现在开的是身份卡,#6092)。这里是**开**的那一档;
     // 关掉那一档由下面单独一条用例把它翻过去判。
     agentNameOnHoverEnabled: true,
     // #7199 行上「助理发起」的标记问 store;这里的会话都不是个人助理派的。
     launchedByAssistant: () => false,
   } }
+})
+// Modules app-state's construction loads read the singleton through app-state-ref: route it to the stand-in above.
+vi.mock('@renderer/lib/stores/app-state-ref', async () => {
+  const actual = await import('@renderer/lib/stores/app-state')
+  return { appState: actual.appState, sidebarStore: actual.sidebarStore, bindAppState: () => {} }
 })
 vi.mock('@renderer/features/sessions/archive-session-flow', () => ({
   requestArchiveSession: vi.fn(),
@@ -104,16 +113,16 @@ vi.mock('@renderer/lib/layout/navigation-provider', () => ({
 import { requestArchiveSession } from '@renderer/features/sessions/archive-session-flow'
 import { sessionAgentBindings } from '@renderer/features/sessions/stores/session-agent-bindings'
 import { SidebarSessionItem } from '@renderer/features/sidebar/sidebar-session-item'
-import { removeDeviceSessions, updateDeviceSessions } from '@/session/shared/remote-sessions/session-directory'
+import { removeDeviceSessions, updateDeviceSessions } from '@/session/renderer/lib/remote-sessions/session-directory'
 import { sidebarIdentityCard } from '@renderer/features/sidebar/sidebar-identity-card'
 import { SessionLocalizationProvider } from '@renderer/localization/localization-provider'
 import { translateSessionMessage } from '@renderer/localization/locale-store'
 import '@/styles/tokens.css'
 import '@renderer/index.css'
-import { installedExtensions } from '@renderer/features/extensions/installed-extensions'
+import { installedApps } from '@renderer/features/apps/installed-apps'
 
 // Nothing installed on this computer (the sidebar's rows name no App).
-installedExtensions.set(['local'], { extensions: [], invalid: [] } as never)
+installedApps.set(['local'], { extensions: [], invalid: [] } as never)
 
 let root: Root
 let host: HTMLDivElement
@@ -328,10 +337,10 @@ it('keeps the copyable addressing name raw while the sidebar row shows the namin
 
 /**
  * 复制出去的那一段。测试进程的语言随机器走,两种文案都算;要判的是「标签：值」这个形状与值 ——
- * 中文「Agent 名：X」,英文「Agent: X」。
+ * 中文「智能体名：X」,英文「Agent: X」。
  */
 function pairOf(text: string): [string, string] {
-  const m = /^Agent 名：(.*)$/.exec(text) ?? /^Agent: (.*)$/.exec(text)
+  const m = /^智能体名：(.*)$/.exec(text) ?? /^Agent: (.*)$/.exec(text)
   expect(m, `复制出去的不是「标签：值」的形状:${JSON.stringify(text)}`).not.toBeNull()
   return ['session', m![1]]
 }
@@ -584,7 +593,7 @@ it('fork 来源写父会话此刻的名字(从父会话自己的 store 读,❌ �
   expect(fork, 'fork 会话该挂 fork 图标').not.toBeNull()
   await userEvent.hover(fork!)
   await until('fork lineage tooltip renders', () => document.querySelector('[data-slot="tooltip-content"]') !== null)
-  expect(document.querySelector('[data-slot="tooltip-content"]')!.textContent).toMatch(/^(fork 自|forked from) 母会话改过的名字$/)
+  expect(document.querySelector('[data-slot="tooltip-content"]')!.textContent).toMatch(/^(复制自|forked from) 母会话改过的名字$/)
   await userEvent.hover(park())
   await until('tooltip closes', () => document.querySelector('[data-slot="tooltip-content"]') === null)
 

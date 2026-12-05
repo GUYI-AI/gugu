@@ -12,15 +12,15 @@ import {
   type BrowserPageState,
 } from '@shared/events/browserEvents';
 import { BROWSER_PINCH_MAX_LEVEL } from '@shared/preview/pinch-zoom';
-import { hardenWebPreferences } from '../../../../devtools-lock';
-import { PAGE_FULLSCREEN_PREFERENCES } from '../../../../page-fullscreen';
-import { raiseWindowLayers } from '../../../../window-layers';
+import { hardenWebPreferences } from '../../../../foundation/devtools-lock';
+import { PAGE_FULLSCREEN_PREFERENCES } from '../../../../foundation/page-fullscreen';
+import { raiseWindowLayers } from '../../../../foundation/window-layers';
 import { wirePageDialogs, type PageDialogs } from './browser-page-dialogs';
 import { BrowserPageRuntime } from './browser-page-runtime';
 import { browserWebContentsRegistry } from './browser-webcontents-registry';
 import { isPreviewPageUrl, validateBrowserPageMount } from './webview-security';
 import { nativePagePresentation } from './page-presentation';
-import type { TaskPagePresentation } from '@shared/extensions/task-page-protocol';
+import type { SessionAppPagePresentation } from '@shared/extensions/session-app-page-protocol';
 
 /**
  * #7274 会话页浏览器页签里的网页:主进程持有的 `WebContentsView`,盖在咕咕窗口里页签那一块上。
@@ -79,7 +79,6 @@ const hostsWired = new WeakSet<BrowserWindow>();
 
 function emitPageEvent(page: BrowserPage, type: BrowserPageEventType, detail: Record<string, unknown> = {}): void {
   if (page.webContents.isDestroyed() || page.runtime.initializing) return;
-  if (page.webContents.isDestroyed()) return;
   events.emit(browserPageEventChannel, { browserId: page.browserId, type, detail, state: pageState(page.webContents) });
 }
 
@@ -170,7 +169,7 @@ function onScreen(page: BrowserPage): boolean {
   return pageIsShown(page) && !!host && !host.isDestroyed() && host.isVisible() && !host.isMinimized();
 }
 
-export type MountBrowserPageResult =
+type MountBrowserPageResult =
   | { success: true; reused: boolean; ready: boolean; state: BrowserPageState }
   | { success: false; error: string };
 
@@ -343,6 +342,13 @@ function wirePage(page: BrowserPage): void {
   webContents.on('page-favicon-updated', (_event, favicons) => emitPageEvent(page, 'page-favicon-updated', { favicons }));
   webContents.on('focus', () => emitPageEvent(page, 'focus'));
   webContents.on('blur', () => emitPageEvent(page, 'blur'));
+  // The page's own input (keys, wheel, pointer) has stopped a moment: the picture kept of it is taken again
+  // (browser-page-surface).
+  let idle: ReturnType<typeof setTimeout> | undefined;
+  webContents.on('input-event', () => {
+    clearTimeout(idle);
+    idle = setTimeout(() => emitPageEvent(page, 'input-idle'), 300);
+  });
   webContents.on('zoom-changed', () => notifyPresentation(page));
   // 网页要全屏(视频):view 铺满整个窗口内容区,退出时回到页签那一块。
   webContents.on('enter-html-full-screen', () => {
@@ -471,7 +477,7 @@ function navigationFailed(page: BrowserPage, url: string, error: unknown): void 
 }
 
 function navigatePage(page: BrowserPage, url: string): void {
-  void page.runtime.navigate(url).catch(error => navigationFailed(page, url, error));
+  void page.runtime.navigate(url).catch((error: unknown) => navigationFailed(page, url, error));
 }
 
 export type BrowserPageCommand = 'goBack' | 'goForward' | 'reload' | 'reloadIgnoringCache' | 'stop' | 'focus';
@@ -488,10 +494,10 @@ export function runBrowserPageCommand(browserId: string, command: BrowserPageCom
       page.runtime.goForward();
       return true;
     case 'reload':
-      void page.runtime.reload().catch(error => navigationFailed(page, page.runtime.requestedUrl, error));
+      void page.runtime.reload().catch((error: unknown) => navigationFailed(page, page.runtime.requestedUrl, error));
       return true;
     case 'reloadIgnoringCache':
-      void page.runtime.reload(true).catch(error => navigationFailed(page, page.runtime.requestedUrl, error));
+      void page.runtime.reload(true).catch((error: unknown) => navigationFailed(page, page.runtime.requestedUrl, error));
       return true;
     case 'stop':
       page.runtime.stop();
@@ -515,7 +521,7 @@ export function setBrowserPageZoom(browserId: string, factor: number): boolean {
 }
 
 /** A host-only lookup captured by a task lease; the App never supplies a native contents/window ID. */
-export function browserPagePresentation(browserId: string): TaskPagePresentation | null {
+export function browserPagePresentation(browserId: string): SessionAppPagePresentation | null {
   const page = livePage(browserId);
   try { return page && pageIsShown(page) ? nativePagePresentation(page.view, page.runtime.host) : null; }
   catch (error) { log.warn('Could not measure page presentation', { error: String(error) }); return null; }
@@ -527,7 +533,7 @@ function notifyPresentation(page: BrowserPage): void {
   }
 }
 
-export function onBrowserPagePresentation(browserId: string, listener: (value: TaskPagePresentation | null) => void): () => void {
+export function onBrowserPagePresentation(browserId: string, listener: (value: SessionAppPagePresentation | null) => void): () => void {
   const page = livePage(browserId);
   if (!page) throw new Error('The task page was closed');
   const changed = () => listener(browserPagePresentation(browserId));
@@ -553,8 +559,13 @@ export async function snapshotBrowserPage(browserId: string): Promise<string | n
   // 从没摆好过的网页(视口 0×0)截不出图,Chromium 会一直等。
   if (!page || !page.runtime.host || !page.rect) return null;
   try {
-    const image = await page.runtime.snapshot();
-    if (page.webContents.isDestroyed() || image.isEmpty()) return null;
+    const { width, height } = page.runtime.view.getBounds();
+    const shaped = (image: { isEmpty(): boolean; getAspectRatio(): number }) =>
+      !image.isEmpty() && Math.abs(image.getAspectRatio() - width / height) <= 0.02;
+    let image = await page.runtime.snapshot();
+    // a view just resized can hand back its last frame, at the old shape: the one after it is this page
+    if (!shaped(image)) image = await page.runtime.snapshot();
+    if (page.webContents.isDestroyed() || !shaped(image)) return null;
     return `data:image/jpeg;base64,${image.toJPEG(85).toString('base64')}`;
   } catch {
     return null;

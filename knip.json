@@ -24,8 +24,7 @@
       ],
       "ignore": [
         "tests/fixtures/**",
-        "tests/**/fixtures/**",
-        "tests/unit/desktop/assistantRules/capture.ts"
+        "tests/**/fixtures/**"
       ]
     },
     "apps/desktop": {
@@ -44,6 +43,7 @@
         "electron/session/main/**/runtime-process/entry.ts",
         "electron/session/main/**/token-scan-worker/entry.ts",
         "electron/sessionpage/*-worker.ts",
+        "electron/external-import/cursor-worker.ts",
         "electron/session/drizzle.config.ts",
         "electron/**/test-support/*.ts",
         "native/**/*.node-test.mjs",

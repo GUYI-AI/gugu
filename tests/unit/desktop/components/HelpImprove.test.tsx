@@ -11,11 +11,9 @@ const io = vi.hoisted(() => ({
   readFirstRunProgress: vi.fn(async () => ({ stage: 'profile', occupation: null })),
   writeOccupation: vi.fn(async () => undefined),
   finishFirstRun: vi.fn(async () => '2026-11-09T00:00:00Z'),
-  startFirstRunHints: vi.fn(async () => undefined),
   enrollSampleProject: vi.fn(async (_userId: string) => undefined),
 }))
 vi.mock('../../../../apps/desktop/src/lib/firstRun', () => io)
-vi.mock('../../../../apps/desktop/src/lib/firstRunHints', () => ({ startFirstRunHints: io.startFirstRunHints, readFirstRunHints: vi.fn(async () => null), parseFirstRunHints: () => null, allFirstRunHintsDismissed: () => true, dismissFirstRunHints: vi.fn() }))
 vi.mock('../../../../apps/desktop/src/lib/sampleProject', () => ({ enrollSampleProject: io.enrollSampleProject }))
 vi.mock('../../../../apps/desktop/src/lib/auth', () => ({ authService: { updateNickname: vi.fn(async () => ({ success: true })), updateAvatar: vi.fn() } }))
 vi.mock('../../../../apps/desktop/src/components/firstRun/FirstRunInstallProvider', () => ({
@@ -38,7 +36,7 @@ const invoke = vi.fn(async (channel: string, decision?: string) => {
   throw new Error(`unexpected ${channel}`)
 })
 Object.assign(window, { electronAPI: { invoke, eventOn: (_channel: string, listener: () => void) => { host.changed = listener }, eventSend: vi.fn() } })
-const consent = await import('../../../../apps/desktop/src/lib/errorSummaryConsent')
+const consent = await import('../../../../apps/desktop/src/lib/diagnostics/errorSummaryConsent')
 consent.installErrorSummaryConsent()
 const { FirstRunGate } = await import('../../../../apps/desktop/src/components/firstRun/FirstRunGate')
 const { HelpImproveSettingGroup } = await import('../../../../apps/desktop/src/components/HelpImprove')

@@ -33,13 +33,13 @@ import { conversationRoot, conversationHeader, conversationHeadBreak, conversati
 
 import { CONVERSATION_PREVIEW_MAX_H, USER_PREVIEW_MAX_H } from '@session-chat/components/engine/row-metrics';
 
-export function conversationContext(ctx: MeasureCtx, item?: ChatMessage): MeasureCtx {
+function conversationContext(ctx: MeasureCtx, item: ChatMessage): MeasureCtx {
   return { ...ctx,
-    ...(item ? { expandedId: ctx.latestConversationMessageId === item.id || ctx.expanded(conversationBubbleKey(item)) ? item.id : null } : {}),
+    expandedId: ctx.latestConversationMessageId === item.id || ctx.expanded(conversationBubbleKey(item)) ? item.id : null,
     theme: { ...ctx.theme, layout: { ...ctx.theme.layout, preset: 'double', userGutter: conversationGutter(ctx.width) } } };
 }
 
-export function conversationVars(item: ChatMessage, vars: MessageVars): MessageVars {
+function conversationVars(item: ChatMessage, vars: MessageVars): MessageVars {
   // A person's message folds sooner than a reply: about five lines (owner 2026-11-07, 「折叠的 threshold 压小一点」).
   const [chars, lines, cap] = item.role === 'user' ? [200, 5, USER_PREVIEW_MAX_H] : [700, 10, CONVERSATION_PREVIEW_MAX_H];
   const long = !item.conversationFull && (item.text.length > chars || item.text.split('\n').length > lines);
@@ -64,15 +64,10 @@ export function conversationMessageHeight(item: ChatMessage, ctx: MeasureCtx, va
   return segments(item).reduce((height, segment, index) => height + singleHeight(segment, ctx, vars, bodyHeight) + (index ? CONVERSATION_UTTERANCE_GAP : 0), 0);
 }
 
-/** Only an explicit IM reply or persisted timeline source gets a clickable quote. */
-function messageQuote(item: ChatMessage): NonNullable<ChatMessage['conversationReply']> | null {
-  return messageReplyReference(item) ?? null;
-}
-
-export function conversationSenderName(item: ChatMessage, ctx: MeasureCtx): string {
+function conversationSenderName(item: ChatMessage, ctx: MeasureCtx): string {
   const self = ctx.selfIdentity ?? null, t = rowTranslator(ctx);
   if (item.role === 'assistant') return ctx.commands?.conversationAgentName?.() ?? 'Agent';
-  const sender = item.guguDelivery?.segments[0]?.facts;
+  const sender = item.guguDelivery?.segments.at(0)?.facts;
   if (!sender) return self?.displayName ?? t('transcript.deliveryUnknownSender');
   if (isSelfAddress(sender.fromId, self) && self?.displayName?.trim()) return self.displayName.trim();
   return shownSender(sender.from, sender.fromId, self) ?? t('transcript.deliveryUnknownSender');
@@ -97,18 +92,18 @@ function singleHeight(item: ChatMessage, ctx: MeasureCtx, vars: MessageVars, bod
   if (item.conversationNarration) return conversationNarrationHeight(item, ctx);
   if (item.conversationPart === 'head') {
     const head = headerLayout(item, ctx);
-    return head.height + backgroundHeight(item, ctx) + (head.referenceInFooter ? bodyHeight(item, conversationContext(ctx, item), conversationVars(item, vars)) : 0);
+    return head.height + backgroundHeight(item, ctx) + (head.referenceInBubble ? bodyHeight(item, { ...conversationContext(ctx, item), replyMarkInBubble: true }, conversationVars(item, vars)) : 0);
   }
   const header = conversationBubbleTop(item, ctx);
   const password = passwordRequest(item);
   if (password) return header + passwordCardHeight(password);
   const bodyVars = conversationVars(item, vars);
   // 时间、复制、编辑那一行照原气泡画在气泡下面(owner 定稿 0 号图);没有正文就没有气泡,也不留这一行。
-  const bodyCtx = conversationContext(ctx, item);
+  const bodyCtx = { ...conversationContext(ctx, item), replyMarkInBubble: headerLayout(item, ctx).referenceInBubble };
   const body = bodyHeight(item, bodyCtx, bodyVars);
   // 折着 ⇔ 展开量出来比现在高;那时气泡下面多一行「展开全文」。
   const folded = bodyCtx.expandedId !== item.id && !isMessageEditing(item.id, ctx) && bodyHeight(item, { ...bodyCtx, expandedId: item.id }, bodyVars) > body;
-  const lane = conversationTailLane(item, conversationCanCollapse(item, ctx), headerLayout(item, ctx).referenceInFooter);
+  const lane = conversationTailLane(item, conversationCanCollapse(item, ctx));
   const actions = lane !== 'none' || isMessageEditing(item.id, ctx) ? 0 : userMessageActionsHeight(bodyVars, actionGap(bodyCtx.theme.layout));
   return header + body - actions + (folded ? CONVERSATION_EXPAND_H : 0) + (item.role === 'assistant' && item.conversationProcess ? backgroundHeight(item, ctx) : 0);
 }
@@ -138,19 +133,19 @@ function SingleConversationMessage(props: { data: ChatMessage; ctx: RenderCtx; v
   const commands = useCommands();
   const translate = useChatTranslator();
   const chatName = useChatName();
-  const facts = () => props.data.guguDelivery?.segments[0]?.facts;
   const subject = () => props.data.role === 'assistant';
   const measuredCtx = () => ({ ...props.ctx.measureCtx!(), selfIdentity: self(), commands: commands(), translate, chatName });
   const name = () => conversationSenderName(props.data, measuredCtx());
   const head = createMemo(() => headerLayout(props.data, measuredCtx()));
   const senderTarget = (): MessageSenderTarget | null => {
     if (subject()) return conversationAgentTarget({ sessionId: commands().conversationAgentSession?.(), userId: commands().conversationAgentUserId?.() });
-    return messageSenderTarget(facts()) ?? (!facts() && self()?.userId ? { kind: 'sender', userId: self()!.userId } : null);
+    const facts = props.data.guguDelivery?.segments.at(0)?.facts;
+    return facts ? messageSenderTarget(facts) : conversationAgentTarget({ userId: self()?.userId });
   };
   const quoteLabel = (quote: NonNullable<ChatMessage['conversationReply']>) => replySenderLabel(quote, measuredCtx());
-  const reference = () => <Show when={messageQuote(props.data)}>{quote => <ConversationReplyReference itemId={quote().itemId}
-    text={`${quoteLabel(quote()) ? `${quoteLabel(quote())}\n\n` : ''}${quote().text || translate('transcript.showOriginalMessage')}`} />}</Show>;
-  const bodyCtx: RenderCtx = { ...props.ctx, measureCtx: () => conversationContext(props.ctx.measureCtx!(), props.data) };
+  const reference = () => <Show when={messageReplyReference(props.data)}>{quote => <ConversationReplyReference itemId={quote().itemId}
+    head={quoteLabel(quote()) || undefined} text={quote().text || translate('transcript.showOriginalMessage')} />}</Show>;
+  const bodyCtx: RenderCtx = { ...props.ctx, measureCtx: () => ({ ...conversationContext(props.ctx.measureCtx!(), props.data), replyMarkInBubble: head().referenceInBubble }) };
   return <div class={conversationRoot} data-agent-conversation-message={props.data.id} data-side={subject() ? 'left' : 'right'}
     data-conversation-part={props.data.conversationPart}>
     <Show when={props.data.conversationPart !== 'body' && head().height > 0}>
@@ -158,7 +153,7 @@ function SingleConversationMessage(props: { data: ChatMessage; ctx: RenderCtx; v
       <Show when={head().name}>{label => <SenderName class={conversationName} name={label().text} target={senderTarget()} style={{ width: `${head().nameWidth}px` }} />}</Show>
       <Show when={head().wrap}><span class={conversationHeadBreak} aria-hidden="true" /></Show>
       {reference()}
-      <Show when={messageQuote(props.data) && subject() && props.data.conversationProcess}>
+      <Show when={messageReplyReference(props.data) && subject() && props.data.conversationProcess}>
         <span class={conversationReferenceSeparator} data-slot="conversation-reference-separator" aria-hidden="true"> </span>
       </Show>
       <Show when={subject() && props.data.conversationProcess}>{process =>
@@ -172,9 +167,9 @@ function SingleConversationMessage(props: { data: ChatMessage; ctx: RenderCtx; v
     <Show when={subject() && props.data.conversationProcess}>
       <ProcessBackgroundList ownerId={props.data.id} ctx={props.ctx} />
     </Show>
-    <Show when={props.data.conversationPart !== 'head' || head().referenceInFooter}>
+    <Show when={props.data.conversationPart !== 'head' || head().referenceInBubble}>
       <Show when={passwordRequest(props.data)} fallback={<UserMessageCard data={props.data} ctx={bodyCtx} vars={conversationVars(props.data, props.vars)} conversation sender={name}
-        footerReference={head().referenceInFooter ? reference : undefined} />}>{request => <PasswordRequestCard request={request()} />}</Show>
+        bubbleReference={head().referenceInBubble ? reference : undefined} />}>{request => <PasswordRequestCard request={request()} />}</Show>
     </Show>
   </div>;
 }
@@ -186,12 +181,12 @@ function attachedBackground(ownerId: string, ctx: RenderCtx) {
 
 /** 还在跑的后台任务与过程行同一行(owner 2026-10-27 原型):回复的头、只有过程的那一行(turn-process)都用这一颗。 */
 export function ProcessBackgroundPill(props: { ownerId: string; ctx: RenderCtx }) {
-  return <Show when={attachedBackground(props.ownerId, props.ctx)}>{tasks =>
+  return <Show when={attachedBackground(props.ownerId, props.ctx)}>{sessions =>
     <span style={{ display: 'inline-flex', 'align-items': 'center', gap: '9px', 'margin-left': '-9px', 'padding-left': '9px', 'box-sizing': 'border-box' }}>
       <span class={conversationTimeSeparator} aria-hidden="true" />
       <button type="button" class={conversationProcessButton} data-slot="background-tasks-pill"
         style={{ width: `${backgroundPillLayout(props.ownerId, props.ctx.measureCtx!())!.width}px`, height: `${backgroundPillLayout(props.ownerId, props.ctx.measureCtx!())!.height}px` }}
-        data-collapse-id={BACKGROUND_TASKS_TOGGLE} data-collapse-anchor={props.ownerId} aria-expanded={tasks().expanded}>
+        data-collapse-id={BACKGROUND_TASKS_TOGGLE} data-collapse-anchor={props.ownerId} aria-expanded={sessions().expanded}>
         {/* The text slot is the measured width and nothing more: it must not shrink below its own content. A rendering a
             hair wider than the canvas measure (another font, another pixel ratio) would otherwise wrap the last glyph, and
             the second line spills out of this one-line box over the process header above it. */}
@@ -204,7 +199,7 @@ export function ProcessBackgroundPill(props: { ownerId: string; ctx: RenderCtx }
 
 /** 单子就地展开在过程行下面(高度见 `backgroundHeight`)。 */
 export function ProcessBackgroundList(props: { ownerId: string; ctx: RenderCtx }) {
-  return <Show when={attachedBackground(props.ownerId, props.ctx)?.expanded ? attachedBackground(props.ownerId, props.ctx) : null}>{tasks =>
-    <BackgroundTasksList commands={tasks().commands} subagents={tasks().subagents} measureCtx={props.ctx.measureCtx!} anchorId={props.ownerId} />
+  return <Show when={attachedBackground(props.ownerId, props.ctx)?.expanded ? attachedBackground(props.ownerId, props.ctx) : null}>{sessions =>
+    <BackgroundTasksList commands={sessions().commands} subagents={sessions().subagents} measureCtx={props.ctx.measureCtx!} anchorId={props.ownerId} />
   }</Show>;
 }

@@ -163,7 +163,7 @@ async function resolvePage(cdpUrl) {
 }
 
 async function ensureLoggedIn(page, { email, password }) {
-  const home = page.getByText('新建 Agent', { exact: false }).first()
+  const home = page.getByText('新建智能体', { exact: false }).first()
   if (await home.isVisible().catch(() => false)) return
   if (!email || !password) {
     throw new Error('Renderer is not logged in; set P0_EMAIL/P0_PW or GUGU_SMOKE_EMAIL/GUGU_SMOKE_PASSWORD')
@@ -178,12 +178,12 @@ async function ensureLoggedIn(page, { email, password }) {
 }
 
 async function openCreateAgentModal(page) {
-  const direct = page.getByText('新建 Agent', { exact: false }).first()
+  const direct = page.getByText('新建智能体', { exact: false }).first()
   if (await direct.isVisible().catch(() => false)) {
     await direct.click()
   } else {
     await page.getByRole('button', { name: '新建', exact: true }).click({ position: { x: 6, y: 12 } })
-    await page.getByText('创建 Agent', { exact: true }).click()
+    await page.getByText('创建智能体', { exact: true }).click()
   }
   const modal = page.locator('[data-testid="create-agent-modal"]')
   await modal.waitFor({ state: 'visible' })

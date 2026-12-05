@@ -25,14 +25,17 @@ export function keepNativePromptReceipts(sessionId: string, turn: TranscriptTurn
     tx.insert(kv).values({ key: id, value }).onConflictDoUpdate({ target: kv.key, set: { value } }).run();
   }
   // Which turn each prompt opened or joined (`@@@turn-identity`): by receipt, every turn the same words were sent in,
-  // in the order they were first kept; by the agent's own id for the message, the one turn.
+  // in the order they were first kept; by each message id the agent numbered in the turn (the person's or its own), the
+  // one turn.
   for (const { digest, native, link } of indexPromptTurns(turn)) {
-    const id = turnKey(sessionId, digest);
-    const kept = tx.select({ value: kv.value }).from(kv).where(eq(kv.key, id)).get();
-    const links = kept ? JSON.parse(kept.value) as PromptTurn[] : [];
-    if (!links.some(one => one.turn === link.turn && one.opened === link.opened)) {
-      const value = JSON.stringify([...links, link]);
-      tx.insert(kv).values({ key: id, value }).onConflictDoUpdate({ target: kv.key, set: { value } }).run();
+    if (digest !== undefined) {
+      const id = turnKey(sessionId, digest);
+      const kept = tx.select({ value: kv.value }).from(kv).where(eq(kv.key, id)).get();
+      const links = kept ? JSON.parse(kept.value) as PromptTurn[] : [];
+      if (!links.some(one => one.turn === link.turn && one.opened === link.opened)) {
+        const value = JSON.stringify([...links, link]);
+        tx.insert(kv).values({ key: id, value }).onConflictDoUpdate({ target: kv.key, set: { value } }).run();
+      }
     }
     if (native) {
       const value = JSON.stringify(link);
@@ -58,7 +61,7 @@ export function promptTurnsByReceipt(sessionId: string, digest: string): PromptT
   return kept ? JSON.parse(kept.value) as PromptTurn[] : [];
 }
 
-/** The turn the prompt the agent numbered `nativeId` was sent in; undefined = the agent never said. */
+/** The turn holding the message the agent numbered `nativeId` (the person's or its own); undefined = none kept. */
 export function promptTurnByNativeId(sessionId: string, nativeId: string): PromptTurn | undefined {
   const kept = db.select({ value: kv.value }).from(kv).where(eq(kv.key, nativeTurnKey(sessionId, nativeId))).get();
   return kept ? JSON.parse(kept.value) as PromptTurn : undefined;

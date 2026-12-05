@@ -3,10 +3,10 @@ import { readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { createGugu } from '../../../../apps/desktop/src/session/app-runtime/create-gugu'
-import { EXTENSION_GUIDE_TOPICS } from '../../../../apps/desktop/src/session/shared/extensions/authoring-guide'
+import { APP_GUIDE_TOPICS } from '../../../../apps/desktop/src/session/shared/extensions/authoring-guide'
 import { BRIDGE_VERBS } from '../../../../apps/desktop/src/session/shared/extensions/bridge-protocol'
 import { EXTENSION_CAPABILITIES } from '../../../../apps/desktop/src/session/shared/extensions/manifest'
-import { EXTENSION_TOOL_DEFS } from '../../../../apps/desktop/electron/mcp/gugu-extension-tool'
+import { APP_TOOL_DEFS } from '../../../../apps/desktop/electron/mcp/gugu-app-tool'
 import { GUIDE_TOPIC_BYTE_BUDGET, GUIDE_TOPICS } from '../../../../apps/desktop/electron/mcp/gugu-guide-tool'
 
 // 扩展指南是手写的散文,所以它会过期(#6177 删掉旧判据后就过期过)。这里对着三处源码判覆盖:
@@ -27,7 +27,7 @@ type Guide = { topic: string; text: string }
 const DOCS_DIR = join(__dirname, '../../../../docs/guides/apps')
 const REFERENCE_DOCS: Guide[] = readdirSync(DOCS_DIR).filter((name) => name.endsWith('.md')).sort()
   .map((name) => ({ topic: name.replace(/\.md$/, ''), text: readFileSync(join(DOCS_DIR, name), 'utf8') }))
-const ALL_DOCS: Guide[] = [...EXTENSION_GUIDE_TOPICS, ...REFERENCE_DOCS]
+const ALL_DOCS: Guide[] = [...APP_GUIDE_TOPICS, ...REFERENCE_DOCS]
 
 /** 指南与源码对不上的地方;空 = 对得上。几篇合起来判:动词写在哪一篇都行,但要写在那一篇里对的「Needs」下。 */
 function guideProblems(guides: readonly Guide[], truth: Truth): string[] {
@@ -71,8 +71,7 @@ function preloadVerbs(): string[] {
   // Every host's members come from one table (host-calls.ts): a page's own and the background page's own (`VerbFacts.only`) too.
   // `appFiles.*` and `clipboard.*` are host halves internal to the platform runtime: pages call `gugu.files.*` and
   // `gugu.clipboard.writeText`, which the runtime builds on them (checked below); so is `onFilesChanged`.
-  // `onAssistantChanged` is `gugu.assistant.onChanged`'s host half (#1925), checked below as the page reaches it.
-  const hostHalves = ['navigationGo', 'navigationClaimBack', 'onBack', 'onDownloadProgress', 'onFilesChanged', 'onCloudHeard', 'onBindingResources', 'onVoiceNote', 'onSchedulesChanged', 'onModalFocus', 'onProjection', 'onProjectionSource', 'onTaskPage', 'onSurface', 'onAssistantChanged']
+  const hostHalves = ['navigationGo', 'navigationClaimBack', 'onBack', 'onDownloadProgress', 'onFilesChanged', 'onCloudHeard', 'onSchedulesChanged', 'onModalFocus', 'onProjection', 'onProjectionSource', 'onTaskPage', 'onSurface']
   return [...Object.keys(HOST_CALLS), ...Object.keys(HOST_EVENTS)].filter((key) => !key.includes('.') && !hostHalves.includes(key))
 }
 
@@ -87,7 +86,7 @@ const truth: Truth = {
   // `dispatch` needs what its target needs (app-dispatch-core.ts): written under no single 「Needs」, its section says which.
   capabilityOf: Object.fromEntries(Object.entries(BRIDGE_VERBS).map(([verb, facts]) => [verb, typeof facts.needs === 'function' ? null : facts.needs])),
   capabilities: EXTENSION_CAPABILITIES,
-  tools: EXTENSION_TOOL_DEFS.map((def) => def.name),
+  tools: APP_TOOL_DEFS.map((def) => def.name),
 }
 
 describe('扩展指南与源码对得上 (#6614)', () => {
@@ -104,27 +103,25 @@ describe('扩展指南与源码对得上 (#6614)', () => {
     // 阳控:从运行时读出来的动词不能是空的。
     expect(verbs).toEqual(expect.arrayContaining(['open', 'list', 'create', 'rename', 'remove', 'onChanged']))
     // `gugu.messages.*` and `gugu.chats.*` are the host's own rows (host-calls.ts), as the page reaches them.
-    const messageVerbs = Object.keys(HOST_CALLS).filter((key) => key.startsWith('messages.') || key.startsWith('chats.') || key.startsWith('projects.') || key.startsWith('sessions.'))
+    const messageVerbs = Object.keys(HOST_CALLS).filter((key) => key.startsWith('messages.') || key.startsWith('chats.') || key.startsWith('sessions.'))
     // `gugu.cloud.*`: subscribe / unsubscribe are `cloud.on`'s host half, and a program's write is `cloud.write` (create-gugu.ts).
     const cloudVerbs = ['cloud.read', 'cloud.write', 'cloud.on']
     const modalVerbs = Object.keys(HOST_CALLS).filter((key) => key.startsWith('modal.') && key !== 'modal.key')
-    expect(messageVerbs).toEqual(['messages.history', 'messages.search', 'chats.list', 'chats.members', 'projects.list', 'sessions.index', 'sessions.read'])
+    expect(messageVerbs).toEqual(['messages.history', 'messages.search', 'chats.list', 'chats.members', 'sessions.index', 'sessions.read'])
     const all = ALL_DOCS.map(({ text }) => text).join('\n')
-    // `gugu.assistant.*` (#1925): the host's rows, and `onChanged` built on `onAssistantChanged` (create-gugu.ts).
-    const assistantVerbs = [...Object.keys(HOST_CALLS).filter((key) => key.startsWith('assistant.')), 'assistant.onChanged']
-    expect(assistantVerbs).toEqual(['assistant.status', 'assistant.open', 'assistant.advanceSetup', 'assistant.rename', 'assistant.figure', 'assistant.connect', 'assistant.onChanged'])
-    const missing = [...verbs.map((verb) => `gugu.files.${verb}(`), ...messageVerbs.map((key) => `gugu.${key}(`), ...cloudVerbs.map((key) => `gugu.${key}(`), ...modalVerbs.map((key) => `gugu.${key}(`), ...assistantVerbs.map((key) => `gugu.${key}(`), 'gugu.bind.codemirror(', 'gugu.codemirror(', 'gugu.clipboard.writeText(', 'gugu.navigation.go(']
+    const missing = [...verbs.map((verb) => `gugu.files.${verb}(`), ...messageVerbs.map((key) => `gugu.${key}(`), ...cloudVerbs.map((key) => `gugu.${key}(`), ...modalVerbs.map((key) => `gugu.${key}(`), 'gugu.bind.codemirror(', 'gugu.codemirror(', 'gugu.clipboard.writeText(', 'gugu.navigation.go(']
       .filter((call) => !all.includes(call))
     expect(missing).toEqual([])
   })
 
   it('每篇都不超过上限,且 guide_read 的目录列出了每一篇', () => {
-    const sizes = EXTENSION_GUIDE_TOPICS.map(({ topic, text }) => ({ topic, bytes: Buffer.byteLength(text, 'utf8') }))
+    const sizes = APP_GUIDE_TOPICS.map(({ topic, text }) => ({ topic, bytes: Buffer.byteLength(text, 'utf8') }))
     process.stdout.write(`[guide-topic-bytes] ${JSON.stringify(sizes)}\n`)
-    expect(oversized(EXTENSION_GUIDE_TOPICS)).toEqual([])
-    expect(GUIDE_TOPICS.map(({ topic }) => topic)).toEqual(expect.arrayContaining(EXTENSION_GUIDE_TOPICS.map(({ topic }) => topic)))
-    // The six served guides and nothing else (MCP surface review 11-16): visuals and widgets went into the prompt and widget_send.
-    expect(GUIDE_TOPICS.map(({ topic }) => topic)).toEqual(['apps', 'apps-files', 'apps-page', 'apps-ui', 'apps-programs', 'apps-fork'])
+    expect(oversized(APP_GUIDE_TOPICS)).toEqual([])
+    expect(GUIDE_TOPICS.map(({ topic }) => topic)).toEqual(expect.arrayContaining(APP_GUIDE_TOPICS.map(({ topic }) => topic)))
+    // The six App guides and the expert manager's, nothing else (MCP surface review 11-16): visuals and widgets went into
+    // the prompt and widget_send.
+    expect(GUIDE_TOPICS.map(({ topic }) => topic)).toEqual(['apps', 'apps-files', 'apps-page', 'apps-ui', 'apps-programs', 'apps-fork', 'expert-manager'])
     expect(oversized(GUIDE_TOPICS)).toEqual([])
     // 阳控:一篇超上限的必须被点名。
     expect(oversized([{ topic: 'fat', text: 'x'.repeat(GUIDE_TOPIC_BYTE_BUDGET + 1) }]))

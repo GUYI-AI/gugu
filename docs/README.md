@@ -19,4 +19,3 @@
 - [Devices abstraction](design/devices-abstraction-design.md)
 - [Topic controls use backend authority](design/topic-management-authority.md)
 - [Agent reply cadence](design/agent-reply-cadence.md) · [Agent runtime read cursor](design/agent-runtime-read-cursor.md)
-- Assistant: [context evaluation](design/assistant-context-evaluation.md) · [work ledger](design/assistant-work-ledger.md) · [report retries](design/assistant-work-report-retries.md)

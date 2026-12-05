@@ -306,6 +306,59 @@ describe('programKind node-script: a same-named native program on PATH is not th
   });
 });
 
+// gugu-dev#1963: without the developer tools macOS's /usr/bin/git is an xcrun stub; running it fails and opens the system
+// install prompt. Discovery decides that from `xcode-select -p` and the directory it names, never by running the stub.
+describe('macOS /usr/bin/git stub without the developer tools is no git', () => {
+  const git: DependencyDescriptor = { id: 'git', name: 'Git', category: 'core', commands: ['git'], versionArgs: ['--version'] };
+  const brew = '/opt/homebrew/bin/git';
+  const stub = '/usr/bin/git';
+  const clt = '/Library/Developer/CommandLineTools';
+
+  it.each([
+    { name: 'no developer directory selected', path: [stub], developerDir: null, toolThere: false, expected: null },
+    { name: 'developer directory selected but deleted', path: [stub], developerDir: clt, toolThere: false, expected: null },
+    { name: 'developer tools installed', path: [stub], developerDir: clt, toolThere: true, expected: stub },
+    { name: 'Homebrew git ahead of the stub, no tools', path: [brew, stub], developerDir: null, toolThere: false, expected: brew },
+    { name: 'stub ahead of Homebrew git, no tools', path: [stub, brew], developerDir: null, toolThere: false, expected: brew },
+  ])('$name → $expected', async ({ path, developerDir, toolThere, expected }) => {
+    const ctx = makeCtx(async (command: string, args: string[]) => {
+      if (command === 'which' && args[0] === '-a' && args[1] === 'git') return { stdout: path.join('\n') + '\n', stderr: '' };
+      if (command === 'xcode-select' && args[0] === '-p') {
+        if (!developerDir) throw new Error('xcode-select: error: unable to get active developer directory');
+        return { stdout: developerDir + '\n', stderr: '' };
+      }
+      if (command === 'test' && args[0] === '-x') {
+        if (toolThere && args[1] === `${developerDir}${stub}`) return { stdout: '', stderr: '' };
+        throw new Error('exit 1');
+      }
+      if (command === 'realpath') return { stdout: args[0] + '\n', stderr: '' };
+      if ((command === stub || command === brew) && args[0] === '--version') return { stdout: 'git version 2.39.5\n', stderr: '' };
+      throw new Error('unexpected ' + command + ' ' + args.join(' '));
+    });
+    const manager = new HostDependencyManager(ctx, { platform: 'macos', dependencies: [git], installMethodDetector: unknownDetector });
+
+    const state = await manager.probe('git', { waitForInstallations: true });
+
+    expect(state).toMatchObject(expected ? { path: expected, status: 'available' } : { status: 'missing' });
+    const executed = vi.mocked(ctx.exec).mock.calls.map(([command]) => command);
+    if (!toolThere) expect(executed).not.toContain(stub);
+    expect(manager.getHostDependency('git')?.installations.map((installation) => installation.pathEntry))
+      .toEqual(expected ? [expected] : []);
+  });
+
+  it('is the real /usr/bin/git on Linux, with no xcode-select', async () => {
+    const ctx = makeCtx(async (command: string, args: string[]) => {
+      if (command === 'which') return { stdout: stub + '\n', stderr: '' };
+      if (command === 'realpath') return { stdout: args[0] + '\n', stderr: '' };
+      if (command === stub) return { stdout: 'git version 2.43.0\n', stderr: '' };
+      throw new Error('unexpected ' + command);
+    });
+    const manager = new HostDependencyManager(ctx, { platform: 'linux', dependencies: [git], installMethodDetector: unknownDetector });
+    await expect(manager.probe('git', { waitForInstallations: true })).resolves.toMatchObject({ path: stub, status: 'available' });
+    expect(vi.mocked(ctx.exec).mock.calls.map(([command]) => command)).not.toContain('xcode-select');
+  });
+});
+
 /**
  * A detector stub that returns npm confirmed provenance.
  * Used for tests verifying npm-confirmed manageable installs.
@@ -522,6 +575,7 @@ describe('HostDependencyManager install', () => {
       err({
         type: 'command-failed' as const,
         message: 'default runner should not be called',
+        cause: 'default runner should not be called',
         output: '',
         exitCode: 1,
       }),
@@ -543,7 +597,7 @@ describe('HostDependencyManager install', () => {
   });
 
   it('delegates a download failure exactly once to the host installer', async () => {
-    const run = vi.fn(async () => err({ type: 'command-failed' as const, message: 'failed', output: '', stage: 'download' }));
+    const run = vi.fn(async () => err({ type: 'command-failed' as const, message: 'failed', cause: 'failed', output: '', stage: 'download' }));
     const manager = new HostDependencyManager(missingCtx, { dependencies: TEST_DEPENDENCIES, runInstallCommand: run });
     await manager.install('codex');
     expect(run).toHaveBeenCalledTimes(1);

@@ -84,6 +84,7 @@ export type ChatSessionState = {
   setPermissions(permissions: readonly AcpPermissionRequest[]): void;
   setPlan(plan: SessionPlans | null): void;
   setPendingPrompt(prompt: PendingPrompt | null): void;
+  setNativePublicationFailures(ids: readonly string[]): void;
   setPendingMessages(messages: readonly PendingPrompt[]): void;
   setTerminals(terminals: readonly TerminalState[]): void;
   setGenerating(generating: boolean): void;
@@ -93,7 +94,7 @@ export type ChatSessionState = {
    * 此刻还在跑的后台任务(宿主按花名册算好、滤掉人按过 × 的);没有就给空的。
    * 转录把它画成列表末尾的一行,见 `BackgroundTasksItem`。
    */
-  setBackgroundTasks(tasks: BackgroundTasks): void;
+  setBackgroundTasks(sessions: BackgroundTasks): void;
   setDeliveredMessages(messages: ReadonlyMap<string, DeliveryMessagePresentation>): void;
   /** The host's drawn size of one sent message's MessageBody slot (`onMessageBodyMount`); rows re-measure with it. */
   setBodySize(messageId: string, size: BodySize): void;
@@ -107,6 +108,7 @@ export type ChatSessionSnapshot = {
   readonly plan: SessionPlans | null;
   readonly pendingToolCallIds: Set<string>;
   readonly pendingPrompt: PendingPrompt | null;
+  readonly nativePublicationFailures?: ReadonlySet<string>;
   readonly pendingMessages: readonly PendingPrompt[];
   /**
    * 会话还在忙(#4981):在流式、agent 自发的 cycle 没收口、或还有后台子智能体在跑。
@@ -136,7 +138,11 @@ type LiveReadable<T> = {
 };
 
 export type ConnectSessionSource = {
-  activeTurn: LiveReadable<TranscriptTurn | null>;
+  /**
+   * The running turn, when the caller draws it from this live source. A caller that draws the whole transcript from
+   * elsewhere (the session page from its timeline) leaves it out and sets `transcript.activeTurn` itself.
+   */
+  activeTurn?: LiveReadable<TranscriptTurn | null>;
   plan: LiveReadable<SessionPlans | null>;
   sessionState: LiveReadable<{
     pendingPermissions: readonly AcpPermissionRequest[];
@@ -244,7 +250,7 @@ export function createChatState(ctx: ChatContext, opts?: ChatStateOptions): Chat
 
   createRoot((dispose) => {
     disposeRoot = dispose;
-    transcript = createTranscript();
+    transcript = createTranscript(ctx.folderFileSize);
     parseCaches = createParseCaches(ctx.mentionProvider, ctx.commandProvider, opts?.uri);
     viewState = createViewState();
     [getExpandedUserId, setExpandedUserId] = createSignal<string | null>(null);
@@ -305,7 +311,7 @@ export type BackgroundTasks = {
   readonly subagents: readonly SubagentRosterEntry[];
 };
 
-export const NO_BACKGROUND_TASKS: BackgroundTasks = { commands: [], subagents: [] };
+const NO_BACKGROUND_TASKS: BackgroundTasks = { commands: [], subagents: [] };
 
 /** 画出来会不会不一样:条目、名字、子智能体的起点与走到第几步、能不能停。 */
 function sameBackgroundTasks(a: BackgroundTasks, b: BackgroundTasks): boolean {
@@ -325,6 +331,9 @@ function createSessionState(transcript: TranscriptApi): ChatSessionState {
   const [permissions, setPermissions] = createSignal<readonly AcpPermissionRequest[]>([]);
   const [plan, setPlan] = createSignal<SessionPlans | null>(null);
   const [pendingPrompt, setPendingPrompt] = createSignal<PendingPrompt | null>(null);
+  const [nativePublicationFailures, setNativePublicationFailures] = createSignal<ReadonlySet<string>>(new Set(), {
+    equals: (before, next) => before.size === next.size && [...before].every(id => next.has(id)),
+  });
   const [pendingMessages, setPendingMessages] = createSignal<readonly PendingPrompt[]>([]);
   const [generating, setGenerating] = createSignal(false);
   const [condition, setCondition] = createSignal<SessionCondition | null>(null);
@@ -364,6 +373,7 @@ function createSessionState(transcript: TranscriptApi): ChatSessionState {
     get condition() {
       return condition();
     },
+    get nativePublicationFailures() { return nativePublicationFailures(); },
     get deliveredMessages() { return deliveredMessages(); },
     bodySize: (messageId) => bodySizes().get(messageId),
     get backgroundTasks() {
@@ -380,6 +390,7 @@ function createSessionState(transcript: TranscriptApi): ChatSessionState {
     setPlan,
     setPendingPrompt,
     setPendingMessages,
+    setNativePublicationFailures: ids => setNativePublicationFailures(new Set(ids)),
     setGenerating,
     setCondition,
     setBackgroundTasks,
@@ -393,12 +404,35 @@ function createSessionState(transcript: TranscriptApi): ChatSessionState {
   };
 }
 
+function syncConnectedTurn(
+  state: ChatState,
+  previousTurnId: string | null,
+  turn: TranscriptTurn | null,
+  options: ConnectSessionOptions,
+): void {
+  const pending = state.session.state.pendingPrompt;
+  if (turn && pending && (!pending.delivery || pendingPromptLanded(pending, [turn]))) state.session.setPendingPrompt(null);
+  if (previousTurnId !== null && previousTurnId !== (turn?.id ?? null)) {
+    // ❌ 别在这里就把刚讲完的那一轮抹掉。调用方收到这个回调后要去后端对账（实测一次往返 ~100ms），
+    // 而已提交列表只由对账结果 seed 填充 —— 先抹掉就等于让画面整段空掉一百毫秒：transcript 消失、
+    // 输入框退回空会话的占位文案再弹回来。用户看到的是「答完了反而闪一下」。
+    // 保留最后这一帧，由对账落地时的 seed 覆盖它（失败也会清，见 acp-chat-store._refreshHistory）。
+    options.onTurnCommitted();
+    // 连续排队时,显示节拍可能直接从 A 发到 B,中间没有空帧。同样要对账 A,但立即画 B;
+    // 先通知再换帧,让宿主保留 A 的身份,历史请求回来时才不会把仍在流式的 B 清掉。
+    if (turn) state.transcript.activeTurn.set(turn);
+  } else {
+    state.transcript.activeTurn.set(turn);
+  }
+}
+
 export function connectSession(
   state: ChatState,
   source: ConnectSessionSource,
   options: ConnectSessionOptions
 ): () => void {
-  let activeTurnId = source.activeTurn.getSnapshot()?.id ?? null;
+  const liveTurn = source.activeTurn;
+  let activeTurnId = liveTurn?.getSnapshot()?.id ?? null;
 
   const syncSessionState = (): void => {
     const snapshot = source.sessionState.getSnapshot();
@@ -414,21 +448,9 @@ export function connectSession(
   // are a single Solid batch. Two writes let every row observe the turn without its input in between, so
   // the input's row is unmounted and mounted again with new DOM nodes.
   const syncActiveTurn = (): void => batch(() => {
-    const turn = source.activeTurn.getSnapshot() ?? null;
-    const pending = state.session.state.pendingPrompt;
-    if (turn && pending && (!pending.delivery || pendingPromptLanded(pending, [turn]))) state.session.setPendingPrompt(null);
-    if (activeTurnId !== null && activeTurnId !== (turn?.id ?? null)) {
-      // ❌ 别在这里就把刚讲完的那一轮抹掉。调用方收到这个回调后要去后端对账（实测一次往返 ~100ms），
-      // 而已提交列表只由对账结果 seed 填充 —— 先抹掉就等于让画面整段空掉一百毫秒：transcript 消失、
-      // 输入框退回空会话的占位文案再弹回来。用户看到的是「答完了反而闪一下」。
-      // 保留最后这一帧，由对账落地时的 seed 覆盖它（失败也会清，见 acp-chat-store._refreshHistory）。
-      options.onTurnCommitted();
-      // 连续排队时,显示节拍可能直接从 A 发到 B,中间没有空帧。同样要对账 A,但立即画 B;
-      // 先通知再换帧,让宿主保留 A 的身份,历史请求回来时才不会把仍在流式的 B 清掉。
-      if (turn) state.transcript.activeTurn.set(turn);
-    } else {
-      state.transcript.activeTurn.set(turn);
-    }
+    if (!liveTurn) return;
+    const turn = liveTurn.getSnapshot() ?? null;
+    syncConnectedTurn(state, activeTurnId, turn, options);
     activeTurnId = turn?.id ?? null;
   });
   const syncTerminals = (): void => {
@@ -444,7 +466,7 @@ export function connectSession(
   const unsubs = [
     source.sessionState.subscribe(syncSessionState),
     source.plan.subscribe(syncPlan),
-    source.activeTurn.subscribe(syncActiveTurn),
+    ...(liveTurn ? [liveTurn.subscribe(syncActiveTurn)] : []),
     ...(source.terminals ? [source.terminals.subscribe(syncTerminals)] : []),
   ];
   return () => {

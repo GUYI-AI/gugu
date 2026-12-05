@@ -3,6 +3,7 @@ import { page, userEvent } from 'vitest/browser'
 import { ChatMessageComposer } from '@/components/chat/ChatMessageComposer'
 import { LocalizationProvider, setLocalePreference } from '@/i18n'
 import { readDevicePreferences, writeDevicePreferences } from '@/lib/devicePreferences'
+import { ownSettings } from '@/lib/ownSettings'
 import { createReactHarness, renderWithAppProviders } from '../../../../../../../tests/support/testHarness'
 import { until } from '../../../../../../../tests/support/awaitCondition'
 import type { GroupAgentItem } from '@gugu/core/shared/types/chat'
@@ -16,6 +17,15 @@ const agents: GroupAgentItem[] = members.map(member => ({ id: member.id, type: '
 let harness: ReturnType<typeof createReactHarness>
 let preferences: ReturnType<typeof readDevicePreferences>
 const send = vi.fn(async (_text: string, _options?: { toUserIds?: string[] | null }) => {})
+// The explanation's "seen" is a key of the account's own `user` settings row (lib/composerNotificationIntro), which the
+// replica holds for the signed-in account: sign `user-1` in before the replica module loads.
+const account = vi.hoisted(() => (localStorage.setItem('gugu.readModel.v1.account', 'user-1'), { row: {} as Record<string, unknown>, writes: [] as unknown[] }))
+vi.mock('@gugu/core/cloud/userSettings', async (original) => ({ ...await original<object>(),
+  readUserSettingsConfig: async () => account.row,
+  updateUserSettingsKey: async (_client: unknown, userId: string, scope: string, key: string, edit: (value: unknown) => unknown) => {
+    account.row = { ...account.row, [key]: edit(account.row[key]) }; account.writes.push(account.row[key])
+    return { user_id: userId, scope, config: account.row, version: account.writes.length }
+  } }))
 
 async function mount(roster: GroupAgentItem[] | null = agents) {
   await renderWithAppProviders(harness, <LocalizationProvider><ChatMessageComposer chatId="notification-room" currentUserId="user-1"
@@ -30,7 +40,8 @@ const label = () => page.getByTestId('composer-notification').element().querySel
 
 beforeEach(async () => {
   preferences = readDevicePreferences()
-  writeDevicePreferences({ composerListeningHint: true, composerMentionHint: true, composerListeningIntroSeen: true })
+  writeDevicePreferences({ composerListeningHint: true, composerMentionHint: true, composerListeningIntroSeen: false })
+  account.row = { composerNotificationIntro: 'seen' }; account.writes = []; ownSettings.set(['user'], account.row)
   setLocalePreference('zh-CN'); await page.viewport(1100, 760)
   harness = createReactHarness(); harness.container.style.cssText = 'position:absolute;left:24px;top:340px;width:894px'
   send.mockClear()
@@ -47,7 +58,7 @@ it.each([894, 480, 358])('uses five or three visible avatars without overflow at
   expect(page.getByTestId('composer-notification').elements()).toHaveLength(0)
   await type()
   await until('active notification hint', () => page.getByTestId('composer-notification').elements().length === 1)
-  expect(label().textContent).toBe('通知 7 个 agent')
+  expect(label().textContent).toBe('通知 7 个智能体')
   const visible = [...harness.container.querySelectorAll<HTMLElement>('.composer-notification-avatar')].filter(el => getComputedStyle(el).display !== 'none')
   expect(visible).toHaveLength(width > 600 ? 5 : 3)
   const notification = page.getByTestId('composer-notification').element().getBoundingClientRect()
@@ -76,11 +87,11 @@ it('lets an avatar mention its own person, and one token deletion restores the a
   await until('avatar mention', () => label().textContent === '只通知 Agent 0')
   await input.click(); await userEvent.keyboard('{End}{Backspace}{Backspace}')
   await until('mention token removed whole', () => !input.element().querySelector('[data-mention-id]'))
-  expect(label().textContent).toBe('通知 7 个 agent')
+  expect(label().textContent).toBe('通知 7 个智能体')
 })
 it('opens all agents when none are listening, and Escape closes the list', async () => {
   await mount(agents.map(agent => ({ ...agent, listen_mode: 'passive' }))); await type()
-  expect(label().textContent).toBe('不通知 agent，@ 谁通知谁')
+  expect(label().textContent).toBe('不通知智能体，@ 谁通知谁')
   await userEvent.click(label())
   await until('passive list', () => page.getByTestId('composer-notification-list').elements().length === 1)
   expect(page.getByTestId('composer-notification-list').element().querySelectorAll('button')).toHaveLength(7)
@@ -98,11 +109,82 @@ it('keeps the listening and mention preferences independent', async () => {
   await until('mention hint disabled', () => page.getByTestId('composer-notification').elements().length === 0)
 })
 it('explains active listening once without stealing the editor focus', async () => {
-  writeDevicePreferences({ composerListeningIntroSeen: false })
+  account.row = {}; ownSettings.set(['user'], account.row)
   await mount(); const input = await type()
   await until('explanation opens', () => page.getByTestId('composer-notification-intro').elements().length === 1)
   expect(document.activeElement).toBe(input.element())
   await page.getByRole('button', { name: '知道了', exact: true }).click()
   await until('explanation acknowledged', () => page.getByTestId('composer-notification-intro').elements().length === 0)
-  expect(readDevicePreferences().composerListeningIntroSeen).toBe(true)
+  await until('stored on the account', () => account.writes.length === 1)
+  expect(account.row.composerNotificationIntro).toBe('seen')
+})
+it('lets the first mention candidate take priority over the listening explanation', async () => {
+  account.row = {}; ownSettings.set(['user'], account.row)
+  setLocalePreference('en-US')
+  await page.viewport(390, 760)
+  harness.container.style.cssText = 'position:fixed;left:12px;bottom:16px;width:366px'
+  await mount()
+  const input = await type('hello ')
+  const intro = page.getByTestId('composer-notification-intro')
+  await until('explanation opens', () => intro.elements().length === 1)
+  await userEvent.keyboard('@')
+  const candidate = page.getByRole('option').first()
+  await until('mention candidate opens', () => candidate.elements().length === 1)
+  const option = candidate.element()
+  const box = option.getBoundingClientRect()
+  expect(option.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2))).toBe(true)
+  expect(intro.elements()).toHaveLength(0)
+  await userEvent.keyboard('{Escape}')
+  await until('the explanation returns when the picker closes', () => intro.elements().length === 1)
+  expect(account.writes).toHaveLength(0)
+  expect(document.activeElement).toBe(input.element())
+
+  await userEvent.keyboard('{Backspace}@')
+  await until('the first candidate reopens', () => candidate.elements().length === 1)
+  expect(candidate.element().textContent).toContain('Agent 0')
+  await candidate.click()
+  await until('the selected member was inserted', () => input.element().querySelector('[data-mention-id="notification-agent-0"]') !== null)
+})
+it('keeps the explanation closed in another composer once it was closed any way', async () => {
+  account.row = {}; ownSettings.set(['user'], account.row)
+  await mount(); await type()
+  await until('explanation opens', () => page.getByTestId('composer-notification-intro').elements().length === 1)
+  await userEvent.keyboard('{Escape}')
+  await until('explanation closed', () => page.getByTestId('composer-notification-intro').elements().length === 0)
+  await until('stored on the account', () => account.row.composerNotificationIntro === 'seen')
+  harness.cleanup(); harness = createReactHarness(); harness.container.style.cssText = 'position:absolute;left:24px;top:340px;width:894px'
+  await mount(); await type()
+  await until('the other composer shows its line', () => page.getByTestId('composer-notification').elements().length === 1)
+  expect(page.getByTestId('composer-notification-intro').elements()).toHaveLength(0)
+})
+it('carries an earlier device "Got it" onto the account once, without showing the explanation again', async () => {
+  account.row = {}; ownSettings.set(['user'], account.row)
+  writeDevicePreferences({ composerListeningIntroSeen: true })
+  await mount(); await type()
+  await until('the line shows', () => page.getByTestId('composer-notification').elements().length === 1)
+  await until('carried onto the account', () => account.row.composerNotificationIntro === 'seen')
+  expect(page.getByTestId('composer-notification-intro').elements()).toHaveLength(0)
+  expect(account.writes.length > 0 && account.writes.every(value => value === 'seen')).toBe(true)
+})
+it.each(['zh-CN', 'en-US'] as const)('lays the %s explanation diagram out from its own label lengths', async locale => {
+  setLocalePreference(locale); account.row = {}; ownSettings.set(['user'], account.row)
+  await mount(agents.map((agent, i) => i < 3 ? agent : { ...agent, listen_mode: 'passive' })); await type()
+  await until('explanation opens', () => page.getByTestId('composer-notification-intro').elements().length === 1)
+  const intro = page.getByTestId('composer-notification-intro').element()
+  const box = (selector: string) => intro.querySelector(selector)!.getBoundingClientRect()
+  const diagram = box('.composer-notification-diagram'), line = box('.composer-notification-diagram svg')
+  const message = box('.composer-notification-diagram-message')
+  const targets = [box('.composer-notification-diagram-active'), box('.composer-notification-diagram-other')]
+  for (const part of [message, line, ...targets]) {
+    expect(part.left).toBeGreaterThanOrEqual(diagram.left); expect(part.right).toBeLessThanOrEqual(diagram.right)
+    expect(part.top).toBeGreaterThanOrEqual(diagram.top); expect(part.bottom).toBeLessThanOrEqual(diagram.bottom)
+  }
+  expect(message.right).toBeLessThanOrEqual(line.left)
+  for (const target of targets) expect(line.right).toBeLessThanOrEqual(target.left)
+  expect(targets[0].bottom).toBeLessThanOrEqual(targets[1].top)
+  // The connector's path ends sit at 50% (message) and 25% / 75% (targets) of its own height.
+  const centre = (rect: DOMRect) => rect.top + rect.height / 2
+  expect(Math.abs(centre(message) - (line.top + line.height / 2))).toBeLessThanOrEqual(1)
+  expect(Math.abs(centre(targets[0]) - (line.top + line.height / 4))).toBeLessThanOrEqual(1)
+  expect(Math.abs(centre(targets[1]) - (line.top + line.height * 3 / 4))).toBeLessThanOrEqual(1)
 })

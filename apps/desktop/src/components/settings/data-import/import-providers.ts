@@ -1,5 +1,5 @@
 import type { EnvironmentImportCategory } from '@shared/core/session-import/environment-import'
-import { codexEnvironmentProviders, withCodexTaskImport } from './environment-import-providers'
+import { codexEnvironmentProviders, outsideEnvironmentProviders, withCodexTaskImport } from './environment-import-providers'
 import { rpcOn } from '@renderer/lib/ipc'
 import { resolveImportSource, LOCAL_IMPORT_DEVICE } from '@renderer/features/session-import/import-source'
 import {
@@ -25,7 +25,12 @@ export type ImportProvider = {
   supportsAutomaticSync?: boolean
   localOnly?: boolean
   historyOnly?: boolean
-  scan(deviceId: string | null): Promise<{ count: number; pending: boolean } | null>
+  /** A source that keeps nothing on this computer until asked: the message the person sends it to write its data out. */
+  exportMessage?: string
+  /** Said when an import from this provider finishes without failures. */
+  doneNoteKey?: 'settings.dataImport.connectorGuideSaved'
+  /** `warning`: an import error message (`<code>:<file>`) for something the scan could not read. */
+  scan(deviceId: string | null): Promise<{ count: number; pending: boolean; warning?: string } | null>
   openImportedSession?(session: ImportedSession, deviceId: string | null): Promise<void>
   listHistory?(deviceId: string | null): Promise<Array<ImportedSession & { importedAt: number }>>
   importAll(
@@ -96,7 +101,7 @@ function transcriptProvider(engine: LocalSessionEngine): ImportProvider {
 export const importProviders = (Object.keys(LOCAL_SESSION_ENGINE_LABEL) as LocalSessionEngine[]).flatMap(engine => {
   const provider = transcriptProvider(engine)
   return engine === 'codex' ? [withCodexTaskImport(provider), ...codexEnvironmentProviders] : [provider]
-})
+}).concat(outsideEnvironmentProviders)
 
 const extraProviders = new Map<string, ImportProvider>()
 

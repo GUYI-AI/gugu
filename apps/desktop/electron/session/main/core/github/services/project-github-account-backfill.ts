@@ -24,7 +24,7 @@ type ProjectForGitHubAccountBackfill = {
   }>;
 };
 
-export type ProjectGitHubAccountBackfillResult =
+type ProjectGitHubAccountBackfillResult =
   | { status: 'updated'; accountId: string }
   | { status: 'skipped' };
 

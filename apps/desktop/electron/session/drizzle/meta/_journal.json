@@ -428,6 +428,27 @@
       "when": 1794700700000,
       "tag": "0061_drop_im_messages_text",
       "breakpoints": true
+    },
+    {
+      "idx": 62,
+      "version": "6",
+      "when": 1794700800000,
+      "tag": "0062_message_event_numbers",
+      "breakpoints": true
+    },
+    {
+      "idx": 63,
+      "version": "6",
+      "when": 1794700900000,
+      "tag": "0063_project_root_view_state",
+      "breakpoints": true
+    },
+    {
+      "idx": 64,
+      "version": "6",
+      "when": 1794701000000,
+      "tag": "0064_drop_im_history_cleared_at",
+      "breakpoints": true
     }
   ]
 }

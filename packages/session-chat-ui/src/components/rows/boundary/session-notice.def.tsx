@@ -10,7 +10,7 @@
  *
  * ⚠️ 与 `compaction` / `context-reset` 共用 `boundary.css.ts` 的视觉，但说的不是一件事：
  * 那两条讲的是 **agent 手里的上下文**变了（只剩摘要 / 什么都没有），
- * 这一条讲的是**上下文没问题、跑它的条件变了**(或它的 agent 改了名)。❌ 别合并。
+ * 这一条讲的是**上下文没问题、跑它的条件变了**。❌ 别合并。
  *
  * # 为什么细节不画在行上
  *
@@ -28,21 +28,16 @@ import type { TranscriptSessionNotice } from '@gugu/session-core/acp';
 import { boundaryAction, boundaryLabel, boundaryLabelShrinkable, boundaryRow, boundaryRule } from './boundary.css';
 
 /** 行高（px）。与 `compaction` / `context-reset` / 日界行同一个解剖。 */
-export const SESSION_NOTICE_ROW_H = 24;
+const SESSION_NOTICE_ROW_H = 24;
 
 function noticeLabel(data: TranscriptSessionNotice, translate: import('@session-chat/localization').ChatTranslator): string {
       // 供应商提示:它说什么行上就写什么(title 原文),description 在悬停提示里。
       if (data.code === 'provider-notice') return data.title ?? data.detail;
       const running = data.effectiveValue;
-      // #6396 改名那一条由宿主发出,恒带新旧两个名字(sessionpage-rename-announcement.ts)。
-      if (data.code === 'agent-renamed') {
-        return translate('transcript.sessionNotice.agentRenamed', {
-          previous: data.previousValue ?? '',
-          running: running ?? '',
-        });
-      }
       // 退回:被删掉的几轮 agent 看不到、也切不回去,这里只记一个数。
       if (data.code === 'history-reverted') return translate('transcript.sessionNotice.historyReverted', { count: running ?? '' });
+      // 宿主恒带被跳过的技能名(session-materialization skillUnmountedNotice);原因在悬停的 detail 里。
+      if (data.code === 'skill-unmounted') return translate('transcript.sessionNotice.skillUnmounted', { skills: running ?? '' });
       // 推理档那一条只在 provider 确认了现在的档之后才会发出(runtime applyInitialEffort),恒带 running。
       if (data.code === 'effort-unavailable') {
         return translate('transcript.sessionNotice.effortUnavailable', { running: running ?? '' });

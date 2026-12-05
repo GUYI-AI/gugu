@@ -3,7 +3,7 @@ import { translateSessionMessage as t } from '@renderer/localization/locale-stor
 import type { PullRequest, PullRequestCheck } from '@shared/core/pull-requests/pull-requests';
 
 export type MergeSeverity = 'success' | 'warning' | 'error' | 'neutral';
-export type MergeCheckState = 'pending' | 'failed' | 'passing' | 'unknown';
+type MergeCheckState = 'pending' | 'failed' | 'passing' | 'unknown';
 
 export type MergeUiState = {
   kind: 'ready' | 'draft' | 'conflicts' | 'behind' | 'blocked' | 'unstable' | 'unknown';

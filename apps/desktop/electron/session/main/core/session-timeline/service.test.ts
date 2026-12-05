@@ -4,11 +4,13 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { awaitFact } from '../../../../../../../tests/support/awaitFact';
 import * as asks from '../asks';
-import { askInstallInSession } from '../extensions/consent-in-session';
-import { answerAppInstall } from '@renderer/features/extensions/app-install-approval';
+import { forkStore, openRuntimeFork } from '../sessions/session-life-forks';
+import { askInstallInSession } from '../apps/consent-in-session';
+import { answerAppInstall } from '@renderer/features/apps/app-install-approval';
 import { EXTENSION_API_VERSION_MIN_SUPPORTED } from '@shared/extensions/manifest';
 import type { AppInstallAsk } from '@shared/extensions/host-actions';
 import type { QueuedPrompt } from '@gugu/session-core/acp/client';
+import { SessionInputAdmissionError } from '@gugu/core/shared/sessionInputAdmission';
 import type {
   PendingRequest,
   RecordCursor,
@@ -43,6 +45,8 @@ const state = vi.hoisted(() => ({
   /** 这台机器上会话给自己排的定时(repo.listSessionSchedules 的桩);多数用例没有。 */
   schedules: [] as unknown[],
   deliverText: vi.fn(),
+  forkEnqueue: vi.fn<typeof forkStore.enqueue>(),
+  createModels: vi.fn<typeof import('./create-session').createModels>(),
   nativeUnread: [] as string[],
   deliverPermission: vi.fn(),
   prepareQuestion: vi.fn(),
@@ -87,8 +91,8 @@ vi.mock('../sessions/session-journal', () => ({
   journalHasTurns: () => false,
   journalLocator: (sessionId: string) => ({ harness: 'gugu', providerSessionId: sessionId, roots: [] }),
 }));
-vi.mock('../extensions/extension-bridge-relay', () => ({ requestExtensionInstallConsent: vi.fn(), closeExtensionInstallConsent: vi.fn() }));
-vi.mock('@renderer/features/extensions/install-consent', () => ({ askInShell: vi.fn(), installConsentPrompt: vi.fn() }));
+vi.mock('../apps/app-bridge-relay', () => ({ requestAppInstallConsent: vi.fn(), closeAppInstallConsent: vi.fn() }));
+vi.mock('@renderer/features/apps/install-consent', () => ({ askInShell: vi.fn(), installConsentPrompt: vi.fn() }));
 vi.mock('../sessions/agent-question-store', () => ({
   readAgentQuestionRecords: (id: string) => persistedQuestions.get(id) ?? [],
   rememberAgentQuestion: (id: string, item: PendingRequest | Settlement) => {
@@ -130,7 +134,10 @@ vi.mock('@main/db/client', () => ({
   },
 }));
 
-vi.mock('@main/core/sessions/session-life', () => ({ sessionLife: () => ({ read: () => ({ pending: { items: state.lifePending.map((messageId) => ({ messageId })) } }) }) }));
+vi.mock('@main/core/sessions/session-life', () => ({ sessionLife: () => ({
+  read: () => ({ pending: { items: state.lifePending.map((messageId) => ({ messageId })) } }),
+  enqueue: state.forkEnqueue,
+}) }));
 vi.mock('@main/lib/logger', () => ({ log: { warn: vi.fn(), info: vi.fn(), error: vi.fn() } }));
 const openedOutputs = vi.hoisted(() => new Map<string, ({ kind: 'file'; path: string } | { kind: 'page'; url: string })[]>());
 vi.mock('../sessions/session-outputs', () => ({
@@ -150,6 +157,18 @@ vi.mock('@main/lib/events', () => ({
   },
 }));
 
+const publicationListeners = vi.hoisted(() => new Set<(event: { sessionId: string; failures: string[] }) => void>());
+vi.mock('../sessions/native-publication-host', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  onNativePublicationState: (listener: (event: { sessionId: string; failures: string[] }) => void) => {
+    publicationListeners.add(listener);
+    return () => { publicationListeners.delete(listener); };
+  },
+}));
+function publicationChanged(event: { sessionId: string; failures: string[] }): void {
+  for (const listener of publicationListeners) listener(event);
+}
+
 // 三家都是 runtime 注入 ⇒ 没有托管配置根。这里钉住那条事实，让用例不依赖真实插件表。
 vi.mock('@gugu/session-core/agents/plugins/helpers', async (importOriginal) => ({
   ...(await importOriginal<object>()),
@@ -166,6 +185,9 @@ vi.mock('@main/core/agents/plugin-registry', () => ({
         // hermes 声明了权限档表(impl/hermes/permission-modes.ts 的 HERMES_PERMISSION_MODES 同形);别的家在这里都没声明。
         ...(id === 'hermes'
           ? { autoApprove: { kind: 'supported', modes: { edit: { id: 'default' }, 'full-access': { id: 'yolo' } } } }
+          : {}),
+        ...(id === 'review-provider'
+          ? { autoApprove: { kind: 'supported', modes: { edit: { id: 'edit-native' }, 'ai-review': { id: 'review-native' } } } }
           : {}),
         sessionBundle: {
           injectionMode: 'runtime',
@@ -232,6 +254,7 @@ vi.mock('./start-failures', () => ({
 
 const startCalls = vi.hoisted(() => [] as string[]);
 vi.mock('./create-session', () => ({
+  createModels: state.createModels,
   startSession: async (id: string) => {
     startCalls.push(id);
     return { ok: true, value: { started: true } };
@@ -298,7 +321,7 @@ function row(overrides: Partial<Row> = {}): {
     projectId: 'proj-1',
     ...overrides,
   };
-  // A task's name lives in its pending-bind record (task-name.ts); the fixture title is that name.
+  // A task's name lives in its pending-bind record (session-name.ts); the fixture title is that name.
   session.config = { agentDisplayName: session.title, ...(overrides.config as object | undefined) };
   return {
     session,
@@ -394,6 +417,7 @@ function makeTimeline(onCatchUp: () => void = () => undefined) {
     syncTerminals: () => {},
     syncLiveReply: () => undefined,
     syncActiveTurn: () => undefined,
+    syncRuntime: () => undefined,
     syncQueuedPrompts: (prompts) => {
       queuedPrompts = prompts.map(({ id, text }) => ({ id, text }));
     },
@@ -450,6 +474,8 @@ describe('session timeline service', () => {
     state.lifePending = [];
     state.projects = [];
     state.deliverText = vi.fn(async () => ({ accepted: 'started' as const }));
+    state.forkEnqueue.mockReset().mockImplementation(forkStore.enqueue);
+    state.createModels.mockReset();
     state.deliverPermission = vi.fn(async () => undefined);
     state.prepareQuestion = vi.fn();
     state.deliverQuestion = vi.fn();
@@ -732,9 +758,56 @@ describe('session timeline service', () => {
     state.lifePending = ['msg-1'];
     expect(await firstTurnText()).toEqual([]);
     // Nothing holds it (never admitted, or withdrawn): the stand-in is the only place it is shown.
-    state.lifePending = ['another-input'];
+    state.lifePending = [];
+    expect(await firstTurnText()).toEqual(['hi']);
+    // A resident agent's row keeps only its words; its launch queues them as the creation turn all the same.
+    state.rows = [row({ providerSessionId: null, config: { type: 'acp', firstUtterance: 'hi' } })];
+    state.lifePending = ['conv-1:creation:0'];
+    expect(await firstTurnText()).toEqual([]);
+    // A first turn with files is not queued at creation: the session is made with its words, then they are sent as an
+    // ordinary message under that send's own id. Its pending row draws them.
+    state.lifePending = ['client-message-1'];
+    expect(await firstTurnText()).toEqual([]);
+    // A terminal leg has no pending rows: its stand-in always says it.
+    state.rows = [row({ runtime: 'pty', providerSessionId: null, config: { type: 'acp', firstUtterance: 'hi' } })];
     expect(await firstTurnText()).toEqual(['hi']);
     expect(factory).not.toHaveBeenCalled();
+  });
+
+  it('a page that opened the stand-in before the first message was queued drops it from the stand-in the moment its pending row exists', async () => {
+    // The order the create box meets for a first turn with files (use-create-session-callback `filesAfterCreation`): the
+    // session row is written with the words only (`firstUtterance`, no creation queue), the page subscribes, and only then
+    // are the words sent as an ordinary message under that send's own id. Rows and ids as the product writes them.
+    const factory = vi.fn(async () => makeTimeline().timeline);
+    service.setSessionTimelineFactory(factory);
+    state.rows = [row({ providerSessionId: null, config: { type: 'acp', firstUtterance: 'hi', startupOrigin: 'session-page' } })];
+    state.lifePending = [];
+    const userTexts = (result: TimelineAfterResult) => (result.ok ? result.batch.turns : result.snapshot.turns)
+      .flatMap((turn) => turn.items.filter((item) => item.kind === 'message' && item.role === 'user').map((item) => (item as { text: string }).text));
+    const events: Array<{ result: TimelineAfterResult }> = [];
+    expect(await service.subscribe({ conversationId: 'conv-1', subscriptionId: 'sub-1', cursor: null, recordEvents: true },
+      (event) => events.push(event as never))).toMatchObject({ ok: true });
+    // Not queued yet (and never, when the launch fails before it: spec session-always-openable): the stand-in shows it.
+    expect(userTexts(events.at(-1)!.result)).toEqual(['hi']);
+
+    const { sessionLifeViewChannel } = await import('@shared/core/sessions/sessionEvents');
+    state.lifePending = ['client-message-1'];
+    broadcast(sessionLifeViewChannel.name, { sessionId: 'conv-1' });
+    // The pending row draws it now; the page gets the stand-in again, whole, without it: one bubble, never two.
+    await awaitFact('the stand-in was swapped', () => events.length > 1 || undefined);
+    expect(events.at(-1)!.result).toMatchObject({ ok: false });
+    expect(userTexts(events.at(-1)!.result)).toEqual([]);
+
+    // Another session's life changing is not this page's business.
+    broadcast(sessionLifeViewChannel.name, { sessionId: 'conv-2' });
+    // The row withdrawn (discarded before it ran): the stand-in is again the only place the message can be shown.
+    state.lifePending = [];
+    broadcast(sessionLifeViewChannel.name, { sessionId: 'conv-1' });
+    await awaitFact('the stand-in was swapped back', () => events.length > 2 || undefined);
+    expect(userTexts(events.at(-1)!.result)).toEqual(['hi']);
+    expect(events).toHaveLength(3);
+    expect(factory).not.toHaveBeenCalled();
+    service.unsubscribe('sub-1');
   });
 
   it('单一目录之前绑在非原生连接上的会话:用户根优先,那条连接自己的配置根排最后兜底;原生会话不带它', async () => {
@@ -811,6 +884,35 @@ describe('session timeline service', () => {
     });
   });
 
+  it('uses native review choices while keeping the live selection', async () => {
+    const permissionOptions = { selected: 'review-native', available: [{ id: 'edit-native', name: 'Edit' }, { id: 'review-native', name: 'Review' }] };
+    state.rows = [row({ provider: 'review-provider', runtime: 'pty', config: { permissionMode: 'ai-review' } })];
+    state.readOptions.mockResolvedValueOnce({ mode: { selected: 'edit-native', available: [] }, model: null, effort: null });
+    state.createModels.mockResolvedValueOnce({ ok: true, value: {
+      harness: 'review-provider', transport: 'acp', models: [], selected: null,
+      efforts: [], selectedEffort: null, harnessState: 'ready', harnessReason: null, guguReason: null, permissionOptions,
+    } });
+
+    const result = await service.sessionOptions({ conversationId: 'conv-1' });
+    expect(state.createModels).toHaveBeenCalledExactlyOnceWith({ harness: 'review-provider', sessionView: 'general', model: 'platform:gpt-5' });
+    expect(result).toMatchObject({ ok: true, value: {
+      mode: { ...permissionOptions, selected: 'edit-native' }, permissionAgentName: 'host-name-of-review-provider',
+      modeMap: { edit: { id: 'edit-native' }, 'ai-review': { id: 'review-native' } },
+    } });
+  });
+
+  it('keeps the recorded selection and disables review when the permission catalog fails', async () => {
+    state.rows = [row({ provider: 'review-provider', runtime: 'pty', config: { permissionMode: 'edit' } })];
+    state.createModels.mockResolvedValueOnce({ ok: false, error: { code: 'create_models_failed', message: 'catalog unavailable' } });
+
+    expect(await service.sessionOptions({ conversationId: 'conv-1' })).toMatchObject({ ok: true, value: {
+      mode: { selected: 'edit-native', available: [
+        { id: 'edit-native', name: 'edit-native' },
+        { id: 'review-native', disabled: true, description: 'taskConfig.reviewOptionsUnreadable' },
+      ] },
+    } });
+  });
+
   // #980 打开会话、读会话选项都不叫醒 agent。
   // 判据能判假:把 sessionOptions 里「没在跑就报记录那一档」那一支删掉,第一条用例红(走到唤醒)。
   it('#980 开起来过、此刻没在跑:读选项 ❌ 唤醒,报记录里那一档模型、附模型菜单', async () => {
@@ -883,6 +985,26 @@ describe('session timeline service', () => {
       startFailure: 'platform_model_unreachable',
     });
     expect(sessions.find((s) => s.conversationId === 'conv-3')).not.toHaveProperty('recordState');
+  });
+
+  it('reads a history image without opening or catching up the record', async () => {
+    const { timeline } = makeTimeline();
+    const image = { mimeType: 'image/png', data: 'aGVsbG8=' };
+    timeline.readToolImage = vi.fn(async () => image);
+    const catchUp = vi.spyOn(timeline, 'catchUp');
+    const factory = vi.fn(async () => timeline);
+    service.setSessionTimelineFactory(factory);
+    const request = { conversationId: 'conv-1', itemId: 'screenshot', index: 0 };
+
+    await expect(service.readToolImage(request)).resolves.toMatchObject({ ok: false, error: { code: 'timeline_unavailable' } });
+    expect(factory).not.toHaveBeenCalled();
+    await service.snapshot({ conversationId: 'conv-1' });
+    catchUp.mockClear();
+
+    await expect(service.readToolImage(request)).resolves.toEqual({ ok: true, value: image });
+    expect(timeline.readToolImage).toHaveBeenCalledExactlyOnceWith('screenshot', 0);
+    expect(factory).toHaveBeenCalledTimes(1);
+    expect(catchUp).not.toHaveBeenCalled();
   });
 
   it('同一条会话只开一份 timeline（两个端看同一个 epoch）', async () => {
@@ -1138,6 +1260,64 @@ describe('session timeline service', () => {
     expect(events).toHaveLength(1);
   });
 
+  it('pushes publication failure and ACK as view-only batches without changing the record cursor or items', async () => {
+    const { timeline } = makeTimeline();
+    service.setSessionTimelineFactory(async () => timeline);
+    const before = timeline.getSnapshot();
+    const pushed: Array<{ result: TimelineAfterResult }> = [];
+    await service.subscribe({ conversationId: 'conv-1', subscriptionId: 'publication-watch', cursor: null }, event => pushed.push(event));
+    publicationChanged({ sessionId: 'another', failures: ['foreign'] });
+    expect(pushed).toEqual([]);
+    for (const failures of [['publication-one', 'input-one'], []]) {
+      publicationChanged({ sessionId: 'conv-1', failures });
+      expect(pushed.at(-1)?.result).toEqual({ ok: true, batch: { from: before.cursor.seq, cursor: before.cursor,
+        turns: [], removedTurnIds: [], settlements: [], nativePublicationFailures: failures } });
+    }
+    expect(timeline.getSnapshot()).toEqual(before);
+    service.unsubscribe('publication-watch');
+    expect(publicationListeners.size).toBe(0);
+    publicationChanged({ sessionId: 'conv-1', failures: ['late'] });
+    expect(pushed).toHaveLength(2);
+  });
+
+  it('keeps a publication notification contiguous when another listener emits it before this subscriber receives the advancing batch', async () => {
+    const { createSessionRecordSource, createSessionTimeline } = await import('@gugu/session-core/session-record');
+    const { applySnapshot, applyTimelineResult, emptyAgentWatchTimeline } = await import('../../../../../src/components/session-watch/agent-watch-store');
+    const root = await mkdtemp(join(tmpdir(), 'publication-cursor-'));
+    await writeFile(join(root, 'record.jsonl'), JSON.stringify({ type: 'user', uuid: 'q', parentUuid: null, sessionId: 'record',
+      timestamp: '2026-10-31T00:00:00Z', message: { id: 'q', role: 'user', content: [{ type: 'text', text: 'hello' }] } }) + '\n');
+    const timeline = await createSessionTimeline(createSessionRecordSource({ harness: 'claude', providerSessionId: 'record', roots: [root] }), { sessionId: 'conv-1' });
+    const before = timeline.getSnapshot();
+    let held = applySnapshot(emptyAgentWatchTimeline(), before);
+    const pushed: TimelineAfterResult[] = [];
+    const resets: unknown[] = [];
+    const stopEarlier = timeline.subscribe(before.cursor, () => {
+      publicationChanged({ sessionId: 'conv-1', failures: ['publication-one'] });
+    });
+    service.setSessionTimelineFactory(async () => timeline);
+    try {
+      await service.subscribe({ conversationId: 'conv-1', subscriptionId: 'publication-interleaved', cursor: before.cursor }, event => {
+        pushed.push(event.result);
+        held = applyTimelineResult(held, event.result);
+        if (held.needsSnapshot) resets.push(held.needsSnapshot);
+      });
+      timeline.syncQueuedPrompts([{ id: 'q1', clientMessageId: 'c1', text: 'next' }]);
+      expect(resets).toEqual([]);
+      expect(pushed[0]).toMatchObject({ ok: true, batch: { from: before.cursor.seq, cursor: before.cursor, nativePublicationFailures: ['publication-one'] } });
+      expect(held.queuedPrompts.map(prompt => prompt.id)).toEqual(['q1']);
+      expect(held.cursor).toEqual(timeline.getCursor());
+      publicationChanged({ sessionId: 'conv-1', failures: [] });
+      expect(held.needsSnapshot).toBeNull();
+      expect(held.nativePublicationFailures).toEqual([]);
+      expect(held.queuedPrompts.map(prompt => prompt.id)).toEqual(['q1']);
+    } finally {
+      service.unsubscribe('publication-interleaved');
+      stopEarlier();
+      timeline.dispose();
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
   it('同一个 subscriptionId 再订阅会顶掉前一条,不留下双份监听', async () => {
     const { timeline } = makeTimeline();
     service.setSessionTimelineFactory(async () => timeline);
@@ -1225,8 +1405,43 @@ describe('session timeline service', () => {
     });
   });
 
+  it('queues attachment-only side-chat input and confirms a replay without dispatching it twice', async () => {
+    const forkId = 'fork-input';
+    openRuntimeFork({ forkId, parentId: 'conv-1', forkFromProviderSessionId: 'sess-1' });
+    try {
+      const input = { conversationId: forkId, clientMessageId: 'fork-message', text: ' ', steerIfBusy: true,
+        attachments: [{ type: 'attachment', id: 'image-1', mimeType: 'image/png' }] } satisfies Parameters<typeof service.send>[0];
+      const fence = vi.fn();
+      const accepted = { ok: true, value: { accepted: 'queued', admission: 'accepted', clientMessageId: 'fork-message' } };
+      expect(await service.send(input, fence)).toEqual(accepted);
+      expect(fence).toHaveBeenCalledTimes(2);
+      expect(state.forkEnqueue).toHaveBeenCalledExactlyOnceWith({ sessionId: forkId, messageId: 'fork-message', text: '', kind: 'ordinary',
+        delivery: { queue: true, origin: 'manual', steerIfBusy: true, attachments: input.attachments } });
+      expect(await service.send(input)).toEqual(accepted);
+      expect(await service.send({ ...input, text: 'different' })).toMatchObject({ ok: false, error: { code: 'input_conflict', admission: 'uncertain' } });
+      expect(state.forkEnqueue).toHaveBeenCalledTimes(1);
+      expect(state.deliverText).not.toHaveBeenCalled();
+    } finally {
+      forkStore.remove(forkId);
+    }
+  });
+
+  it('returns the side-chat queue refusal with its admission and diagnostic code', async () => {
+    const forkId = 'fork-refusal';
+    openRuntimeFork({ forkId, parentId: 'conv-1', forkFromProviderSessionId: 'sess-1' });
+    state.forkEnqueue.mockImplementationOnce(() => { throw new SessionInputAdmissionError('queue full', 'rejected', 'queue_full'); });
+    try {
+      expect(await service.send({ conversationId: forkId, text: 'hello' })).toEqual({ ok: false, error: {
+        code: 'queue_full', message: 'queue full', admission: 'rejected',
+      } });
+      expect(state.deliverText).not.toHaveBeenCalled();
+    } finally {
+      forkStore.remove(forkId);
+    }
+  });
+
   it('reports admission from the refusing boundary, never from a diagnostic code', async () => {
-    expect(await service.send({ conversationId: 'conv-1', text: 'hello', clientMessageId: 'input', files: [{}] as never })).toMatchObject({ ok: false,
+    expect(await service.send({ conversationId: 'conv-1', text: 'hello', clientMessageId: 'input', attachments: [{}] as never })).toMatchObject({ ok: false,
       error: { code: 'invalid_request', admission: 'rejected' } });
     for (const admission of ['rejected', 'uncertain'] as const) {
       state.deliverText = vi.fn(async () => { throw new SessionWriteError('identical-code', 'identical reason', admission); });
@@ -1721,6 +1936,27 @@ describe('session timeline service', () => {
       expect(state.hostWaits.at(-1)).toEqual({ sessionId: 'conv-1', id: 'host-ask:agent-question:async', open: false, waitKind: 'question' });
       expect(await service.respond({ conversationId: 'conv-1', itemId: 'agent-question:async', kind: 'question', answers: [{ selected: ['one'] }], by: 'desktop' }))
         .toMatchObject({ ok: true, value: { accepted: false, settlement: { state: 'cancelled' } } });
+    });
+
+    it('leaves a host question pending when sent only an option identifier', async () => {
+      service.setSessionTimelineFactory(async () => makeTimeline().timeline);
+      const controller = new AbortController();
+      const itemId = 'agent-question:full-answer';
+      const answered = asks.ask('conv-1', {
+        itemId, kind: 'question', title: 'Which?',
+        questions: [{ question: 'Which?', multiSelect: false, options: [{ optionId: 'one', name: 'One' }] }],
+        options: [], origin: { source: 'agent-question', payload: {} },
+      }, { signal: controller.signal });
+      try {
+        await service.snapshot({ conversationId: 'conv-1' });
+        expect(await service.respond({ conversationId: 'conv-1', itemId, kind: 'permission', optionId: 'one', by: 'phone' }))
+          .toMatchObject({ ok: false, error: { code: 'answer_invalid' } });
+        expect(await settled(answered)).toBe('still asked');
+        expect(state.deliverPermission).not.toHaveBeenCalled();
+      } finally {
+        controller.abort();
+        await answered;
+      }
     });
 
     it('a disconnected host question is withdrawn; an old answer cannot revive it', async () => {

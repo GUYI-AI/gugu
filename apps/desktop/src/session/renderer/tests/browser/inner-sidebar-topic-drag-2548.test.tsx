@@ -3,7 +3,7 @@
  * 话题开成分栏)。jsdom 证不了「浏览器真的发起了原生拖拽」—— 行里那枚按钮吞掉 mousedown 时连 dragstart 都不发。
  */
 import { act } from 'react';
-import { chat, createNode, createReactHarness, renderWithAppProviders } from '../../../../../../../tests/support/testHarness';
+import { chat, createNode, createReactHarness, renderWithAppProviders, unread } from '../../../../../../../tests/support/testHarness';
 import { afterEach, beforeAll, expect, it, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import { i18n } from '@/i18n';
@@ -21,11 +21,13 @@ vi.mock('@/hooks/useAgentDisplayStatus', async (original) => ({ ...(await origin
 vi.mock('@/components/AddFriendSearch', () => ({ AddFriendSearch: () => null }));
 
 const { ChatListSlotHost } = await import('@/components/ChatListSlotHost');
+// app-state-ref is bound when app-state loads; this import loaded app-state only through remote-hosts-store.
+await import('@renderer/lib/stores/app-state');
 
 const recent = new Date(Date.now() - 5 * 60_000).toISOString();
 const chats = [
   chat({ id: 'grp-1', kind: 'group', name: '产品讨论群', avatar: null, last_message_at: recent }),
-  chat({ id: 't-1', kind: 'topic', name: '定价页方案', source_chat_id: 'grp-1', last_message_at: recent, unread_count: 1 }),
+  chat({ id: 't-1', kind: 'topic', name: '定价页方案', source_chat_id: 'grp-1', last_message_at: recent, ...unread(1) }),
 ];
 
 let harness: ReturnType<typeof createReactHarness>;

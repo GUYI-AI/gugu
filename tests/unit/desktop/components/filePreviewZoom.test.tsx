@@ -12,6 +12,7 @@ import { ZoomMenuRow } from '../../../../apps/desktop/src/components/preview/Zoo
 import { platform } from '../../../../apps/desktop/src/platform'
 import { readInterface, writeInterface } from '../../../../apps/desktop/src/lib/viewStateTable'
 import { viewStateCache } from '../../../../apps/desktop/src/session/renderer/lib/stores/view-state-cache'
+import { PREVIEW_RESTORED_MESSAGE_TYPE, PREVIEW_RESTORE_MESSAGE_TYPE, PREVIEW_SCROLL_MESSAGE_TYPE } from '../../../../apps/desktop/src/session/shared/preview/preview-link-script'
 
 let harness: ReturnType<typeof createReactHarness>
 const originalVisibility = HTMLElement.prototype.checkVisibility
@@ -138,6 +139,34 @@ it('binds HTML zoom to the displayed iframe and refuses unrelated and hidden sou
   await act(async () => change(next.contentWindow))
   expect(readInterface<number>('gugu.file-content-zoom.html')).toBeCloseTo(1.2)
   expect(frame.getAttribute('sandbox')).toBe('allow-scripts')
+})
+
+it.each([false, true])('keeps the old HTML preview visible until its replacement restores, with anchor=%s', async withAnchor => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+  onTestFinished(() => { vi.useRealTimers() })
+  const scroll = { x: 3, y: 5 }
+  const props = { fileName: 'page.html', onLink: () => true, scrollPosition: scroll }
+  const emit = (frame: HTMLIFrameElement, data: object) =>
+    window.dispatchEvent(new MessageEvent('message', { source: frame.contentWindow, data }))
+
+  await harness.render(createElement(HtmlPreviewSurface, { ...props, url: 'blob:current' }))
+  const previous = harness.container.querySelector('iframe')!
+  await act(async () => emit(previous, { type: PREVIEW_SCROLL_MESSAGE_TYPE, x: 12, y: 34 }))
+  expect(scroll).toEqual({ x: 12, y: 34 })
+
+  const anchor = withAnchor ? { id: 'section-2' } : undefined
+  await harness.render(createElement(HtmlPreviewSurface, { ...props, url: 'blob:next', anchor }))
+  const next = harness.container.querySelectorAll('iframe')[1]!
+  const post = vi.spyOn(next.contentWindow!, 'postMessage')
+  await act(async () => next.dispatchEvent(new Event('load')))
+  expect(post).toHaveBeenCalledWith({ type: PREVIEW_RESTORE_MESSAGE_TYPE, ...(anchor ? { anchor: anchor.id } : scroll) }, '*')
+  expect(previous.classList.contains('visible')).toBe(true)
+  expect(next.classList.contains('invisible')).toBe(true)
+
+  await act(async () => emit(next, { type: PREVIEW_RESTORED_MESSAGE_TYPE }))
+  expect(harness.container.querySelectorAll('iframe')).toHaveLength(1)
+  expect(harness.container.querySelector('iframe')).toBe(next)
+  expect(next.classList.contains('visible')).toBe(true)
 })
 
 it('zooms a Word document from keys like every readable view, remembered for Word documents', async () => {

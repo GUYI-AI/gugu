@@ -4,6 +4,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { createChatContext, createChatState, createChatView, buildChatTheme, DEFAULT_CONFIG } from '@gugu/session-chat-ui';
 import type { AcpChatStore } from '../../features/sessions/acp/acp-chat-store';
 import { useSessionMessageQuotes } from '../../features/sessions/acp/use-session-message-quotes';
+import { getSessionQuote } from '../../features/sessions/acp/session-quote-draft';
 import { finishRendererContentMenu, RENDERER_CONTENT_MENU_OPEN, RENDERER_MESSAGE_MENU_OPEN } from '@/lib/contentContextMenu';
 import type { RendererContentContextMenu, RendererMessageMenu } from '@/lib/contentContextMenu';
 import { FORWARD_PIECES_OPEN } from '@/components/chat/forwardToChats';
@@ -17,6 +18,9 @@ import { SelectionLineLayer } from '../../features/sessions/annotations/selectio
 import { sessionAnnotations } from '../../features/sessions/annotations/session-annotations';
 import { ChatStoreProvider } from '@/store/chatContext';
 import { chatStore } from '../../../../../../../tests/support/testHarness';
+// project-selectors / open-web-link read the store through app-state-ref, which app-state binds when it loads;
+// this test loaded app-state only through them, so load it here as before.
+import '@renderer/lib/stores/app-state';
 
 vi.mock('@renderer/localization/use-session-messages', () => ({ useSessionMessages: () => ({ translate: (key: string) => key }) }));
 vi.mock('@/platform', () => ({ platform: { writeClipboardText: vi.fn() } }));
@@ -70,11 +74,13 @@ it('lifts the bubble into the chat\'s message menu from phone bubble padding: co
     expect(menu.lift?.bubble).toBe(bubble);
     expect(menu.lift?.mine).toBe(true);
     expect(menu.onEditMessage).toBeUndefined();
-    expect(menu.onForkTask).toBeUndefined();
+    expect(menu.onForkSession).toBeUndefined();
     menu.onForward?.();
     expect(forwards).toEqual([[{ kind: 'text', sender: null, text: 'Original message words' }]]);
+    // Quoted as the chat quotes: a card with its source, never `> ` lines in the typed words.
     menu.onQuoteToComposer?.();
-    expect(store.setDraftText).toHaveBeenCalledWith('> Original message words\n\n');
+    expect(store.setDraftText).not.toHaveBeenCalled();
+    expect(getSessionQuote(store)).toMatchObject({ source: { kind: 'session', sessionId: 'task-a', itemId: 'source' }, text: 'Original message words' });
   } finally {
     window.removeEventListener(RENDERER_MESSAGE_MENU_OPEN, capture);
     window.removeEventListener(FORWARD_PIECES_OPEN, forward);
@@ -137,6 +143,35 @@ it('offers copying for selected text on Android and keeps its handle adjustments
     await Promise.resolve();
     expect(platform.writeClipboardText).toHaveBeenLastCalledWith('Original');
   } finally { window.removeEventListener(RENDERER_CONTENT_MENU_OPEN, capture); }
+});
+
+it('leaves the Android context-menu event available if the text range disappears after the press', async () => {
+  const android = vi.spyOn(Capacitor, 'getPlatform').mockReturnValue('android');
+  const { text } = await mountMessage();
+  const onRangeError = (event: ErrorEvent) => {
+    if (event.error?.name !== 'IndexSizeError') return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+  };
+  const onContextMenu = vi.fn();
+  window.addEventListener('error', onRangeError, true);
+  document.body.addEventListener('contextmenu', onContextMenu);
+  try {
+    const range = document.createRange();
+    range.selectNodeContents(text);
+    const selection = document.getSelection()!;
+    selection.addRange(range);
+    text.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerType: 'mouse', button: 2 }));
+    selection.removeAllRanges();
+    const event = new MouseEvent('contextmenu', { bubbles: true, cancelable: true });
+    text.dispatchEvent(event);
+    expect(event.defaultPrevented).toBe(false);
+    expect(onContextMenu).toHaveBeenCalledExactlyOnceWith(event);
+  } finally {
+    android.mockRestore();
+    window.removeEventListener('error', onRangeError, true);
+    document.body.removeEventListener('contextmenu', onContextMenu);
+  }
 });
 
 it('offers the selection menu for selected text on the phone web build', async () => {

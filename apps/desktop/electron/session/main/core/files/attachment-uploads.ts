@@ -1,5 +1,5 @@
 import { requireAgentFileTreeAccess } from '@gugu/core/local/state/agentFileBoundary';
-/** Durable task-attachment uploads. Editor saves keep their separate writeChunk contract. */
+/** Durable uploads into a workspace (an owner notification's file). Editor saves keep their separate writeChunk contract. */
 import { constants } from 'node:fs';
 import { mkdir, open, readdir, lstat, link, unlink, rename, rm } from 'node:fs/promises';
 import path from 'node:path';
@@ -16,6 +16,8 @@ const HASH = /^[a-f0-9]{64}$/;
 type Saved = { spec: AttachmentUploadSpec; received: number; state: 'uploading' | 'committed'; expires: number };
 const fail = (code: string, message: string): never => { throw new WorkspaceTransferError(code, message); };
 const missing = (error: unknown) => (error as NodeJS.ErrnoException).code === 'ENOENT';
+const ignoreMissing = (error: unknown) => { if (!missing(error)) throw error; };
+const isUploadError = (error: unknown, code: string) => error instanceof WorkspaceTransferError && error.code === code;
 const hash = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
 async function digest(file: string): Promise<string> {
   const value = createHash('sha256');
@@ -39,7 +41,7 @@ async function directory(root: string, relative: string) {
   for (const segment of relative.split('/')) {
     current = path.join(current, segment);
     await inWorkspace(root, current);
-    await mkdir(current, { mode: 0o700 }).catch(error => { if (error.code !== 'EEXIST') throw error; });
+    await mkdir(current, { mode: 0o700 }).catch((error: NodeJS.ErrnoException) => { if (error.code !== 'EEXIST') throw error; });
     const info = await lstat(current);
     if (!info.isDirectory() || info.isSymbolicLink()) fail('outside_workspace', 'Attachment directory is not a real workspace directory');
     await inWorkspace(root, current);
@@ -48,7 +50,18 @@ async function directory(root: string, relative: string) {
 }
 async function readSaved(file: string): Promise<Saved> {
   const handle = await open(file, constants.O_RDONLY | constants.O_NOFOLLOW);
-  try { return JSON.parse(await handle.readFile('utf8')) as Saved; }
+  try {
+    let saved: Saved;
+    try { saved = JSON.parse(await handle.readFile('utf8')) as Saved; }
+    catch (error) { if (error instanceof SyntaxError) fail('invalid_payload', 'Upload metadata is not valid JSON'); throw error; }
+    if (!saved || typeof saved !== 'object' || !saved.spec || typeof saved.spec !== 'object') {
+      fail('invalid_payload', 'Upload metadata is not an upload record');
+    }
+    validate(saved.spec);
+    if (!Number.isSafeInteger(saved.received) || saved.received < 0 || saved.received > saved.spec.size
+      || !['uploading', 'committed'].includes(saved.state) || !Number.isFinite(saved.expires)) fail('invalid_payload', 'Upload metadata is invalid');
+    return saved;
+  }
   finally { await handle.close(); }
 }
 async function save(file: string, saved: Saved) {
@@ -92,38 +105,36 @@ export function createAttachmentUploads({ now = Date.now, maxAgeMs = MAX_AGE_MS 
       const dir = path.join(staging, entry.name);
       try {
         const saved = await readSaved(path.join(dir, 'upload.json'));
-        if (Number.isFinite(saved.expires) && saved.expires < now()) await rm(dir, { recursive: true, force: true });
-      } catch (error) { if (!missing(error)) throw error; }
+        if (saved.expires < now()) await rm(dir, { recursive: true, force: true });
+      } catch (error) {
+        // 兄弟上传的坏回执不应阻止新上传；保留原文件，由该上传自己的读取报告错误。
+        if (!missing(error) && !isUploadError(error, 'invalid_payload')) throw error;
+      }
     }
   }
   async function load(p: Awaited<ReturnType<typeof paths>>, spec: AttachmentUploadSpec): Promise<Saved> {
-    let saved: Saved;
-    try { saved = await readSaved(p.meta); }
-    catch (error) { if (missing(error)) return fail('upload_lost', 'This upload has no retained partial data'); throw error; }
-    if (!same(saved.spec, spec) || !Number.isSafeInteger(saved.received) || saved.received < 0 || saved.received > spec.size
-      || !['uploading', 'committed'].includes(saved.state) || !Number.isFinite(saved.expires)) fail('invalid_payload', 'Upload identity does not match this file');
-    if (saved.expires < now()) fail('upload_expired', 'The retained upload expired; upload this file again');
-    // A crash or lost reply after publication must not cause another upload.
+    const saved = await readSaved(p.meta).catch(ignoreMissing);
+    if (saved && !same(saved.spec, spec)) fail('invalid_payload', 'Upload identity does not match this file');
+    // 收据过期被清理或发布后崩溃时，按本次请求校验目标即可恢复，不再制造永久收据。
     try {
       const info = await lstat(p.target);
       if (!info.isFile() || info.isSymbolicLink() || info.size !== spec.size || await digest(p.target) !== spec.sha256) {
         fail('conflict', 'The attachment destination contains a different file');
       }
-      if (saved.state !== 'committed') {
-        saved = { ...saved, received: spec.size, state: 'committed', expires: now() + maxAgeMs };
-        await save(p.meta, saved);
-      }
-    } catch (error) { if (!missing(error)) throw error; else if (saved.state === 'committed') fail('upload_lost', 'The committed attachment is no longer available'); }
+      return { spec, received: spec.size, state: 'committed', expires: now() + maxAgeMs };
+    } catch (error) { if (!missing(error)) throw error; }
+    if (!saved) return fail('upload_lost', 'This upload has no retained partial data');
+    if (saved.state === 'committed') fail('upload_lost', 'The committed attachment is no longer available');
+    if (saved.expires < now()) fail('upload_expired', 'The retained upload expired; upload this file again');
     return saved;
   }
   return {
     begin: (root: string, spec: AttachmentUploadSpec) => locked(root, spec, async () => {
       const p = await paths(root, spec);
       try { return view(await load(p, spec)); }
-      catch (error) { if (!(error instanceof WorkspaceTransferError) || error.code !== 'upload_lost') throw error; }
+      catch (error) { if (!isUploadError(error, 'upload_lost')) throw error; }
       // Never reset a known receipt whose final file disappeared.
-      try { await lstat(p.meta); return fail('upload_lost', 'This upload cannot be restarted under the same identity'); }
-      catch (error) { if (!missing(error)) throw error; }
+      if (await lstat(p.meta).catch(ignoreMissing)) return fail('upload_lost', 'This upload cannot be restarted under the same identity');
       await cleanup(p.staging);
       // Without metadata, no prefix was acknowledged. Recover a begin interrupted before its receipt.
       const handle = await open(p.part, constants.O_WRONLY | constants.O_CREAT | constants.O_TRUNC | constants.O_NOFOLLOW, 0o600);
@@ -184,7 +195,7 @@ export function createAttachmentUploads({ now = Date.now, maxAgeMs = MAX_AGE_MS 
         const saved = await load(p, spec);
         if (saved.state === 'committed') return;
         await rm(p.dir, { recursive: true, force: true });
-      } catch (error) { if (!(error instanceof WorkspaceTransferError) || error.code !== 'upload_lost') throw error; }
+      } catch (error) { if (!isUploadError(error, 'upload_lost')) throw error; }
     }),
   };
 }

@@ -13,6 +13,8 @@ const mocks = vi.hoisted(() => ({
   baseline: [] as SessionpageSessionSummary[],
   backgroundWatch: false,
   setBackgroundWatch: vi.fn(async (_label: string | null) => undefined),
+  subscribed: vi.fn(),
+  foreground: null as null | (() => void),
 }))
 
 // 提醒不该再碰提示条 —— 这个 mock 在这里是**探针**:它被调用一次就说明第二个通道又长回来了。
@@ -22,7 +24,10 @@ vi.mock('@/platform', () => ({
     get systemPermissions() { return mocks.systemPermissions },
     capabilities: { get backgroundWatch() { return mocks.backgroundWatch } },
     setBackgroundWatch: (label: string | null) => mocks.setBackgroundWatch(label),
-    subscribeAppForeground: () => () => undefined,
+    subscribeAppForeground: (callback: () => void) => {
+      mocks.foreground = callback
+      return () => { if (mocks.foreground === callback) mocks.foreground = null }
+    },
     showNotification: (...args: unknown[]) => mocks.showNotification(...args),
   },
 }))
@@ -33,10 +38,11 @@ vi.mock('../../../apps/desktop/src/components/session-watch/sessionpage-rpc', ()
   onLinkChange: () => () => undefined,
   onAgentIdentity: () => () => undefined,
   subscribeSessionsListEvents: (
-    _deviceId: string,
+    deviceId: string,
     subscriptionId: string,
     onEvent: (event: { subscriptionId: string; full: { projects: []; sessions: readonly SessionpageSessionSummary[] } }) => void,
   ) => {
+    mocks.subscribed(deviceId)
     mocks.onList = (result) => onEvent({ subscriptionId, full: { projects: [], sessions: result.sessions } })
     return () => undefined
   },
@@ -70,8 +76,12 @@ function WatchingPage({ focus }: { focus: { deviceId: string; sessionId: string 
   useAgentWatchFocus(focus)
   return null
 }
-function Probe({ focus, page = true }: { focus: { deviceId: string; sessionId: string } | null; page?: boolean }) {
-  useAgentWatchAlerts([device])
+function Probe({ focus, page = true, devices = [device] }: {
+  focus: { deviceId: string; sessionId: string } | null
+  page?: boolean
+  devices?: readonly Device[]
+}) {
+  useAgentWatchAlerts(devices)
   return page ? createNode(WatchingPage, { focus }) : null
 }
 
@@ -86,6 +96,8 @@ beforeEach(() => {
   mocks.baseline = [session('working')]
   mocks.backgroundWatch = false
   mocks.setBackgroundWatch.mockClear()
+  mocks.subscribed.mockClear()
+  mocks.foreground = null
 })
 afterEach(() => { harness.cleanup() })
 
@@ -176,5 +188,25 @@ describe('agent watch alert delivery', () => {
     expect(mocks.setBackgroundWatch.mock.calls.some((call) => call[0] === null), 'no tab switch may drop it').toBe(false)
     await harness.render(null)
     expect(mocks.setBackgroundWatch.mock.calls.at(-1)?.[0], 'logging out (root unmount) drops it').toBeNull()
+  })
+
+  it('keeps both online subscriptions when heartbeat order changes', async () => {
+    const second = { ...device, device_id: 'machine-2' }
+    await harness.render(createNode(Probe, { focus: null, devices: [device, second] }))
+    expect(mocks.subscribed.mock.calls).toEqual([['machine-1'], ['machine-2']])
+
+    await harness.render(createNode(Probe, { focus: null, devices: [second, device] }))
+    expect(mocks.subscribed.mock.calls).toEqual([['machine-1'], ['machine-2']])
+  })
+
+  it('reconnects on native foreground and releases that listener when the watch root unmounts', async () => {
+    await mount()
+    expect(mocks.subscribed.mock.calls).toEqual([['machine-1']])
+
+    await act(async () => { mocks.foreground?.() })
+    expect(mocks.subscribed.mock.calls).toEqual([['machine-1'], ['machine-1']])
+
+    await harness.render(null)
+    expect(mocks.foreground).toBeNull()
   })
 })

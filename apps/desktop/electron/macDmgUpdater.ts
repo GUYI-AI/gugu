@@ -22,7 +22,7 @@ import { hostText } from '../shared/host-localization'
 // Developer ID 新包必然不满足,他们的更新会**静默失败**。所以判据换轴成「**本地这个包自己**是不是
 // Developer ID 签名」:老包继续走这条 dmg 路(行为零变化),签名包走 Squirrel 静默。
 
-export interface UpdateFileEntry {
+interface UpdateFileEntry {
   url: string
   sha512?: string
 }

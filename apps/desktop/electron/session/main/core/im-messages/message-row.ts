@@ -38,7 +38,7 @@ export function encodeRest(message: MessageItem): string {
 }
 
 export function restore(row: StoredMessage): MessageItem {
-  const { _absent = [], ...rest } = JSON.parse(row.rest)
+  const { _absent = [], ...rest }: { _absent?: string[]; [key: string]: unknown } = JSON.parse(row.rest)
   const value: Record<string, unknown> = { ...rest }
   for (const key of columns) value[key] = row[key]
   value.is_whisper = row.is_whisper === 1

@@ -1,5 +1,5 @@
-import type { AccountClosureNative, AccountClosureScope } from '@/platform/accountClosure'
-export type { AccountClosureNative, AccountClosureScope } from '@/platform/accountClosure'
+import type { AccountClosureNative, AccountClosureScope } from '../../../../shared/account-closure'
+export type { AccountClosureScope } from '../../../../shared/account-closure'
 /** Only non-secret scope metadata belongs here. The opaque receipt stays in native encrypted storage. */
 export interface AccountClosureJournal {
   write(scope: AccountClosureScope): Promise<void>

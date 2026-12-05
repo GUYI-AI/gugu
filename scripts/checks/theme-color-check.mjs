@@ -1,4 +1,4 @@
-import { readFileSync, writeFileSync } from 'node:fs'
+import { compareCountBaseline, readCountBaseline, ruleCountKey, writeCountBaseline } from './count-baseline.mts'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { readTreeBlobs, repoRoot, treeFiles } from './git-tree-blobs.mts'
@@ -43,8 +43,8 @@ export const ALLOWED_FILES = [
   { re: /\/loading-indicator\/LoadingIndicator\.css$/, why: '属性选择器 path[fill=\'rgb(…)\'] 匹配的是动画素材里的原始填色字符串,不是在用颜色;实际填色已接到 currentColor' },
   { re: /session-chat-ui\/src\/styles\/theme\.css\.ts$/, why: 'session-chat-ui 主题契约的明暗取值' },
   { re: /\/highlight\/bundled-themes\.ts$/, why: '代码高亮配色(shiki 主题),按主题成对给出' },
-  { re: /\/components\/assistantFigure\//, why: '助理小鸟的绘制引擎与服饰调色板:身份色,不随主题变' },
   { re: /\/lib\/identityFace\.ts$/, why: '默认头像(beam、Notionists)的调色板:身份色,不随主题变' },
+  { re: /\/assets\/expert-faces\/colors\.ts$/, why: '市场专家头像的底色和身体色:身份色,明暗各一套写在表里,和 identityFace 一样不取主题变量' },
   { re: /\/notionistsBlend\.ts$/, why: '头像插画的混色' },
   { re: /\/sharePosterCanvas\.ts$/, why: '分享海报/二维码画在 canvas 上,导出的图必须固定黑白' },
   { re: /\/ChannelBrandIcon\.tsx$/, why: '微信 / 飞书 / 钉钉的品牌色' },
@@ -180,42 +180,12 @@ export function scanTree(ref, roots, rootDirectory = repoRoot()) {
   return { entries, scanned: wanted.length, allowed, undefinedRefs, singleColorSvgs }
 }
 
-const entryKey = (entry) => `${entry.rule}\0${entry.file}`
-
 export function compareToBaseline(actualEntries, baselineEntries) {
-  const actualByKey = new Map(actualEntries.map((entry) => [entryKey(entry), entry]))
-  const baselineByKey = new Map(baselineEntries.map((entry) => [entryKey(entry), entry]))
-  const added = []
-  const stale = []
-  for (const [key, entry] of actualByKey) {
-    const expected = baselineByKey.get(key)
-    if (!expected || entry.count > expected.count) added.push({ ...entry, baselineCount: expected?.count ?? 0 })
-  }
-  for (const [key, entry] of baselineByKey) {
-    const observed = actualByKey.get(key)
-    if (!observed || observed.count < entry.count) stale.push({ ...entry, actualCount: observed?.count ?? 0 })
-  }
-  return { added, stale }
+  return compareCountBaseline(actualEntries, baselineEntries, ruleCountKey)
 }
 
 function readBaseline(baselineFile, rootDirectory) {
-  let parsed
-  try {
-    parsed = JSON.parse(readFileSync(path.resolve(rootDirectory, baselineFile), 'utf8'))
-  } catch (error) {
-    throw new Error(`${baselineFile}: ${error.code === 'ENOENT' ? 'baseline not found' : `invalid JSON: ${error.message}`}`)
-  }
-  if (!Array.isArray(parsed)) throw new Error(`${baselineFile}: baseline must be a JSON array`)
-  const seen = new Set()
-  for (const [index, entry] of parsed.entries()) {
-    const at = `${baselineFile}[${index}]`
-    if (!entry || !RULES.includes(entry.rule)) throw new Error(`${at}: unknown rule ${JSON.stringify(entry?.rule)}`)
-    if (typeof entry.file !== 'string' || !entry.file) throw new Error(`${at}: file must be a non-empty string`)
-    if (!Number.isInteger(entry.count) || entry.count < 1) throw new Error(`${at}: count must be a positive integer`)
-    if (seen.has(entryKey(entry))) throw new Error(`${at}: duplicate entry`)
-    seen.add(entryKey(entry))
-  }
-  return parsed
+  return readCountBaseline(baselineFile, rootDirectory, RULES)
 }
 
 function parseArgs(argv) {
@@ -262,7 +232,7 @@ export function run(argv, output = console) {
         output.error('::error::--write refuses to record NEW debt — 用 token / 已定义的变量,不是改基线。')
         return 1
       }
-      writeFileSync(path.resolve(rootDirectory, options.baseline), `${JSON.stringify(entries, null, 2)}\n`)
+      writeCountBaseline(path.resolve(rootDirectory, options.baseline), entries)
       output.log(`baseline updated: ${options.baseline} (${entries.length} entries)`)
       return 0
     }

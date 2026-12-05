@@ -1,3 +1,4 @@
+import { PERMANENT_AUTH_CODES } from './account/authFailureCodes'
 import type { HumanAuthSession } from '@gugu/core'
 import { isAuthRetryableFetchError, type Session, type User } from '@supabase/supabase-js'
 import { hydrateIdentityAuthUser } from './auth'
@@ -9,10 +10,12 @@ import { refreshSshMachines } from './sshLinkChannel'
 import { MAIN_AUTH_STORAGE_KEY, mainAuthSessionStorage, supabase } from './supabase'
 import { phoneHostAuthAvailable, phoneHostGetSession, phoneHostRefreshSession, phoneHostRestoreSession, phoneHostSignOut, setPhoneHostAuthHandoffBarrier, forgetClosedPhoneHostSession } from './phoneHostAuth'
 import { platform } from '../platform'
+import { closedPhoneOwnerQuiesceEntry } from '../platform/mobileRuntimeRegistry'
 import type { AuthUser } from '../store/auth'
 import { ingestMessages } from './messageIngest'
 
-export type SessionCoordinatorStatus = 'boot-restoring' | 'authenticated' | 'degraded' | 'anonymous' | 'expired'
+import type { SessionCoordinatorStatus } from './sessionCoordinatorStatus'
+export type { SessionCoordinatorStatus } from './sessionCoordinatorStatus'
 export type SessionCoordinatorSnapshot = { status: SessionCoordinatorStatus; session: Session | null; user: AuthUser | null; error: Error | null }
 export interface SessionCoordinatorDeps {
   getSession: () => Promise<{ data: { session: Session | null }; error: unknown }>
@@ -72,9 +75,7 @@ function withAuthBudget<T>(label: string, work: Promise<T>, ms = AUTH_CALL_TIMEO
 // (第二次拿同一个旧 refresh token,服务端只当重放)。协调器因此必须在 SDK 这道边界**之前**续期:
 // 它排程的那一刻,SDK 看到的会话永远还没进边界,刷新只由协调器这一次发出。数据请求不经 SDK 会话,见 supabase.ts。
 const AUTH_JS_EXPIRY_MARGIN_MS = 90_000
-export const REFRESH_EARLY_MS = AUTH_JS_EXPIRY_MARGIN_MS + 30_000
-const PERMANENT_AUTH_CODES = new Set(['session_not_found', 'session_expired', 'refresh_token_not_found',
-  'refresh_token_already_used', 'user_not_found', 'user_banned'])
+const REFRESH_EARLY_MS = AUTH_JS_EXPIRY_MARGIN_MS + 30_000
 
 // 服务端不认这张通行证(签名章换了、被提前作废)。它不是「会话没了」—— 刷新凭证照样能换新证 ——
 // 也不是「暂时失败」:拿同一张证重试永远不会好(#6338:换章后在线用户卡满一小时、重启也不好)。
@@ -720,8 +721,7 @@ export const sessionCoordinator = new SessionCoordinator({
   clearPersistedSession: (session, signal) => mainAuthSessionStorage.remove(session, signal),
   clearClosedAccountCache: async ownerId => {
     if (platform.kind === 'capacitor') {
-      const { quiesceClosedPhoneOwner } = await import('../mobile/phone-device/phoneDeviceRuntime')
-      await quiesceClosedPhoneOwner(ownerId)
+      await closedPhoneOwnerQuiesceEntry.get()(ownerId)
     }
     const { eraseClosedImAccount } = await import('./imRepository')
     await eraseClosedImAccount(ownerId)

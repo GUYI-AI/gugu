@@ -136,28 +136,7 @@ export async function createAcpAgentConnection(
     spawnedAt: new Date().toISOString(),
   });
 
-  const stderrTail = createStderrTail();
-  let stderrPartial = '';
-  // stderr 是裸字节流:多字节字符会跨 chunk 边界,逐 chunk `toString()` 会把它劈成两个 U+FFFD
-  // (`tail-reader` / `managed-terminal` 都为此用 StringDecoder;这里是同一条理由)。
-  const stderrDecoder = new StringDecoder('utf8');
-  if (handle.stderr) {
-    const onStderr = (data: Buffer): void => {
-      const text = stderrDecoder.write(data);
-      stderrTail.push(text);
-      if (onStderrLine) {
-        const lines = (stderrPartial + text).split('\n');
-        stderrPartial = lines.pop() ?? '';
-        for (const line of lines) if (line.trim()) onStderrLine(line);
-      }
-      logger.debug('createAcpAgentConnection: agent stderr', { text: text.trim() });
-    };
-    handle.stderr.on('data', onStderr);
-    connectionScope.add(() => {
-      handle.stderr?.off?.('data', onStderr);
-      handle.stderr?.removeListener?.('data', onStderr);
-    });
-  }
+  const stderrTail = captureAdapterStderr(handle, connectionScope, logger, onStderrLine);
 
   let actualExitObserved = false;
   connectionScope.add(() => {
@@ -200,74 +179,16 @@ export async function createAcpAgentConnection(
       initializeAgent(connection, host),
       processClosed.then(failClosedBeforeReady),
     ]);
-    const supportsLoadSession = initialized.agentCapabilities?.loadSession === true;
-    const supportsResumeSession = initialized.agentCapabilities?.sessionCapabilities?.resume != null;
-    const supportsForkSession = initialized.agentCapabilities?.sessionCapabilities?.fork != null;
-    const supportsImagePrompt = initialized.agentCapabilities?.promptCapabilities?.image === true;
-    const initializeMeta = (initialized as InitializeResponse & { _meta?: unknown })._meta;
-    const supportsSteering = isSteeringCapability(initializeMeta);
-    const sessionMeta = (initialized.agentCapabilities?.sessionCapabilities as { _meta?: Record<string, unknown> | null } | undefined)?._meta;
-    const supportsInitialConfigOptions = sessionMeta?.[INITIAL_CONFIG_OPTIONS_META] === true;
+    const capabilities = initializedConnectionCapabilities(initialized);
     const agentVersion = initialized.agentInfo?.version;
-    logger.debug('createAcpAgentConnection: initialized', {
-      supportsLoadSession,
-      supportsResumeSession,
-      supportsForkSession,
-      supportsImagePrompt,
-      supportsSteering,
-      supportsInitialConfigOptions,
-    });
-    const ended = processExit.then(async (exit) => {
-      const closed = { kind: 'exit' as const, exitCode: exit.code, signal: exit.signal };
-      // @@@5405 先把这棵树收干净,再把「进程没了」报出去 —— 顺序本身就是合同的一部分。
-      // 报出去的下一步是宿主结算这一代平台额度(撤令牌 + 删那份 0600 settings 文档)。
-      // 适配器被 SIGKILL 时它没机会收自己拉起的引擎,引擎 reparent 到 PID1 继续跑完手上的工具
-      // 调用,然后拿一份刚被撤销的凭据打网关 —— 实测 401,而用户只看见一次没人解释得了的失败。
-      // ⇒ 收树在前、通知在后;❌ 不在网关那侧吞掉那个 401,那是把症状盖住而不是修顺序。
-      // 收树本身失败不能吞掉这条通知:会话永远停在 ready 比一个孤儿更糟 ⇒ 如实记 reapError。
-      let reaped: number | null = null;
-      let reapedPids: number[] = [];
-      let reapError: string | undefined;
-      try {
-        const result = await handle.reap();
-        reaped = result.reaped;
-        reapedPids = result.pids;
-      } catch (e) {
-        reapError = e instanceof Error ? e.message : String(e);
-      }
-      if (connectionScope.disposed) return;
-      // 适配器**意外**退出 —— 这条独占该进程的会话此刻失去运行时。
-      // 从前这里一行不记:退出码、信号、适配器最后说的话全部丢掉,于是「适配器为什么退」
-      // 在真机上无从回答(#5388:owner 那台 00:31:27 猝死,三个仪器都只能看见后果)。
-      // 哪条会话被带走由 SessionManager 那边报 —— 它才知道记录与 processKey 的绑定。
-      logger.error('session/acp-exit: adapter process exited unexpectedly', {
-        connectionKey,
-        providerId,
-        pid: typeof handle.pid === 'number' ? handle.pid : null,
-        exitCode: exitCodeFromClosed(closed),
-        signal: signalFromClosed(closed),
-        stderrTailLines: stderrTail.lineCount(),
-        stderrTail: stderrTail.text(),
-        // 收掉了几个:0 与「没收」不是同一件事,所以这一格必须出现在每条退出记录上。
-        reapedChildren: reaped,
-        reapedPids,
-        reapError,
-      });
-      onClosed({
-        exitCode: exitCodeFromClosed(closed),
-        signal: signalFromClosed(closed),
-        stderrTail: stderrTail.text(),
-      });
-    });
+    logger.debug('createAcpAgentConnection: initialized', { ...capabilities });
+    const ended = processExit.then((exit) => reportReadyAdapterExit(exit, {
+      handle, connectionScope, stderrTail, logger, connectionKey, providerId, onClosed,
+    }));
     return ok({
       agent: connection,
       process: handle,
-      supportsLoadSession,
-      supportsResumeSession,
-      supportsForkSession,
-      supportsImagePrompt,
-      supportsSteering,
-      supportsInitialConfigOptions,
+      ...capabilities,
       ...(agentVersion ? { agentVersion } : {}),
       pid: typeof handle.pid === 'number' ? handle.pid : null,
       stopProcess: async () => {
@@ -320,8 +241,115 @@ export async function createAcpAgentConnection(
       stderrTail: exit.stderrTail,
     });
     await connectionScope.dispose();
-    return acpErr.initializeFailed(withAdapterExit(cause, exit, stoppedByGugu));
+    const failed = withAdapterExit(cause, exit, stoppedByGugu);
+    const explanation = behavior.explainError?.(failed);
+    return acpErr.initializeFailed(explanation ? { ...failed, message: `${failed.message} ${explanation}` } : failed);
   }
+}
+
+function captureAdapterStderr(
+  handle: AcpProcessHandle,
+  connectionScope: Scope,
+  logger: Logger,
+  onStderrLine: ((line: string) => void) | undefined,
+) {
+  const stderrTail = createStderrTail();
+  let stderrPartial = '';
+  // stderr 是裸字节流:多字节字符会跨 chunk 边界,逐 chunk `toString()` 会把它劈成两个 U+FFFD
+  // (`tail-reader` / `managed-terminal` 都为此用 StringDecoder;这里是同一条理由)。
+  const stderrDecoder = new StringDecoder('utf8');
+  if (handle.stderr) {
+    const onStderr = (data: Buffer): void => {
+      const text = stderrDecoder.write(data);
+      stderrTail.push(text);
+      if (onStderrLine) {
+        const lines = (stderrPartial + text).split('\n');
+        stderrPartial = lines.pop() ?? '';
+        for (const line of lines) if (line.trim()) onStderrLine(line);
+      }
+      logger.debug('createAcpAgentConnection: agent stderr', { text: text.trim() });
+    };
+    handle.stderr.on('data', onStderr);
+    connectionScope.add(() => {
+      handle.stderr?.off?.('data', onStderr);
+      handle.stderr?.removeListener?.('data', onStderr);
+    });
+  }
+  return stderrTail;
+}
+
+function initializedConnectionCapabilities(initialized: InitializeResponse) {
+  const supportsLoadSession = initialized.agentCapabilities?.loadSession === true;
+  const supportsResumeSession = initialized.agentCapabilities?.sessionCapabilities?.resume != null;
+  const supportsForkSession = initialized.agentCapabilities?.sessionCapabilities?.fork != null;
+  const supportsImagePrompt = initialized.agentCapabilities?.promptCapabilities?.image === true;
+  const initializeMeta = (initialized as InitializeResponse & { _meta?: unknown })._meta;
+  const supportsSteering = isSteeringCapability(initializeMeta);
+  const sessionMeta = (initialized.agentCapabilities?.sessionCapabilities as { _meta?: Record<string, unknown> | null } | undefined)?._meta;
+  const supportsInitialConfigOptions = sessionMeta?.[INITIAL_CONFIG_OPTIONS_META] === true;
+  return {
+    supportsLoadSession,
+    supportsResumeSession,
+    supportsForkSession,
+    supportsImagePrompt,
+    supportsSteering,
+    supportsInitialConfigOptions,
+  };
+}
+
+async function reportReadyAdapterExit(
+  exit: { code: number | null; signal: string | null },
+  context: {
+    handle: AcpProcessHandle;
+    connectionScope: Scope;
+    stderrTail: ReturnType<typeof createStderrTail>;
+    logger: Logger;
+    connectionKey: string;
+    providerId: string;
+    onClosed: (exit: AdapterExit) => void;
+  },
+): Promise<void> {
+  const { handle, connectionScope, stderrTail, logger, connectionKey, providerId, onClosed } = context;
+  const closed = { kind: 'exit' as const, exitCode: exit.code, signal: exit.signal };
+  // @@@5405 先把这棵树收干净,再把「进程没了」报出去 —— 顺序本身就是合同的一部分。
+  // 报出去的下一步是宿主结算这一代平台额度(撤令牌 + 删那份 0600 settings 文档)。
+  // 适配器被 SIGKILL 时它没机会收自己拉起的引擎,引擎 reparent 到 PID1 继续跑完手上的工具
+  // 调用,然后拿一份刚被撤销的凭据打网关 —— 实测 401,而用户只看见一次没人解释得了的失败。
+  // ⇒ 收树在前、通知在后;❌ 不在网关那侧吞掉那个 401,那是把症状盖住而不是修顺序。
+  // 收树本身失败不能吞掉这条通知:会话永远停在 ready 比一个孤儿更糟 ⇒ 如实记 reapError。
+  let reaped: number | null = null;
+  let reapedPids: number[] = [];
+  let reapError: string | undefined;
+  try {
+    const result = await handle.reap();
+    reaped = result.reaped;
+    reapedPids = result.pids;
+  } catch (e) {
+    reapError = e instanceof Error ? e.message : String(e);
+  }
+  if (connectionScope.disposed) return;
+  // 适配器**意外**退出 —— 这条独占该进程的会话此刻失去运行时。
+  // 从前这里一行不记:退出码、信号、适配器最后说的话全部丢掉,于是「适配器为什么退」
+  // 在真机上无从回答(#5388:owner 那台 00:31:27 猝死,三个仪器都只能看见后果)。
+  // 哪条会话被带走由 SessionManager 那边报 —— 它才知道记录与 processKey 的绑定。
+  logger.error('session/acp-exit: adapter process exited unexpectedly', {
+    connectionKey,
+    providerId,
+    pid: typeof handle.pid === 'number' ? handle.pid : null,
+    exitCode: exitCodeFromClosed(closed),
+    signal: signalFromClosed(closed),
+    stderrTailLines: stderrTail.lineCount(),
+    stderrTail: stderrTail.text(),
+    // 收掉了几个:0 与「没收」不是同一件事,所以这一格必须出现在每条退出记录上。
+    reapedChildren: reaped,
+    reapedPids,
+    reapError,
+  });
+  onClosed({
+    exitCode: exitCodeFromClosed(closed),
+    signal: signalFromClosed(closed),
+    stderrTail: stderrTail.text(),
+  });
 }
 
 /**

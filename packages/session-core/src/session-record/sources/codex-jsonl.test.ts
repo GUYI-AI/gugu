@@ -59,6 +59,9 @@ function start(source: SessionRecordSource): Promise<ContentEntry[]> {
   return startAll(source).then(contentEntries);
 }
 
+/** A gateway's 400 body as Codex records it on a failed turn's `task_complete` (gpu2, Codex + DeepSeek V4.1 Flash, 2026-12-01). */
+const GATEWAY_REFUSAL = '{"error":{"message":"Chat Completions search uses web_search_options or enable_search, not a hosted tool declaration","type":"invalid_request_error","param":"","code":"bad_response_status_code"}}';
+
 describe('codex rollout 记录源', () => {
   it('rejects an oversized rollout before structured-cloning its resume state', async () => {
     const staged = await stage();
@@ -511,6 +514,49 @@ describe('codex rollout 记录源', () => {
     expect(userTexts).toEqual(['真实用户问题']);
   });
 
+  it("carries Codex's own ids for the turn's messages, the ones the app-server gives them live", async () => {
+    // Codex 0.172.0: the prompt, then its UserMessage item (the id the bridge's receipt and live message carry);
+    // each output's item, then the output under the same id (the id `item/*/delta` streams it under).
+    const at = (s: number) => `2026-11-30T03:44:${String(s).padStart(2, '0')}.000Z`;
+    const { root } = await stage([
+      JSON.stringify({ timestamp: at(0), type: 'event_msg', payload: { type: 'task_started', turn_id: 'turn-1' } }),
+      JSON.stringify({ timestamp: at(1), type: 'response_item', payload: { type: 'message', role: 'user', id: 'msg_prompt',
+        content: [{ type: 'input_text', text: 'Say pong.' }] } }),
+      JSON.stringify({ timestamp: at(1), type: 'event_msg', payload: { type: 'item_completed', turn_id: 'turn-1',
+        item: { type: 'UserMessage', id: '01a22a8d-fada-70c2-93b0-ced9b91d58cd', client_id: 'bridge-client', content: [{ type: 'text', text: 'Say pong.' }] } } }),
+      JSON.stringify({ timestamp: at(2), type: 'event_msg', payload: { type: 'item_completed', turn_id: 'turn-1', item: { type: 'Reasoning', id: 'rs_1' } } }),
+      JSON.stringify({ timestamp: at(2), type: 'response_item', payload: { type: 'reasoning', id: 'rs_1', summary: [{ type: 'summary_text', text: 'Easy.' }] } }),
+      JSON.stringify({ timestamp: at(3), type: 'event_msg', payload: { type: 'item_completed', turn_id: 'turn-1', item: { type: 'AgentMessage', id: 'msg_reply' } } }),
+      JSON.stringify({ timestamp: at(3), type: 'response_item', payload: { type: 'message', role: 'assistant', id: 'msg_reply',
+        content: [{ type: 'output_text', text: 'pong' }] } }),
+      JSON.stringify({ timestamp: at(4), type: 'event_msg', payload: { type: 'task_complete', turn_id: 'turn-1' } }),
+    ]);
+    const timeline = await createSessionTimeline(createCodexJsonlSource({ harness: 'codex', providerSessionId: THREAD_ID, roots: [root] }),
+      { sessionId: 'codex-own-ids' });
+    disposers.push(() => timeline.dispose());
+    const [turn] = timeline.getSnapshot().turns;
+    expect(turn!.items.map(item => [item.kind, item.id.replace(`${turn!.id}:`, ''), 'text' in item ? item.text : undefined,
+      item.kind === 'message' ? item._meta?.guguNativeMessageId : undefined])).toEqual([
+      ['message', expect.stringMatching(/^message:codex:/), 'Say pong.', '01a22a8d-fada-70c2-93b0-ced9b91d58cd'],
+      ['thinking', 'thinking:rs_1', 'Easy.', undefined],
+      ['message', 'message:msg_reply', 'pong', undefined],
+    ]);
+    // Only the id is added: the prompt is as recorded, so its receipt is too.
+    expect(turn!.items[0]).toMatchObject({ content: [{ type: 'text', text: 'Say pong.' }] });
+  });
+
+  it('a rollout that writes no UserMessage item keeps the prompt as it is', async () => {
+    const { root } = await stage([
+      JSON.stringify({ type: 'event_msg', payload: { type: 'task_started', turn_id: 'turn-1' } }),
+      JSON.stringify({ type: 'response_item', payload: { type: 'message', role: 'user', content: [{ type: 'input_text', text: 'Say pong.' }] } }),
+      JSON.stringify({ type: 'event_msg', payload: { type: 'task_complete', turn_id: 'turn-1' } }),
+    ]);
+    const entries = await start(createCodexJsonlSource({ harness: 'codex', providerSessionId: THREAD_ID, roots: [root] }));
+    expect(entries.map(entry => entry.event).filter(event => event.kind === 'message'))
+      .toEqual([expect.objectContaining({ kind: 'message', role: 'user', text: 'Say pong.' })]);
+    expect(entries[0]!.event).not.toHaveProperty('_meta');
+  });
+
   it('canonical gugu delivery input is retained as a user message', async () => {
     const delivery = '<gugu_delivery route="chat"><![CDATA[来自聊天页的消息]]></gugu_delivery>';
     const { root } = await stage([
@@ -541,6 +587,26 @@ describe('codex rollout 记录源', () => {
       disposers.push(() => timeline.dispose());
       return { ...staged, timeline };
     }
+
+    it('replays a native generation once and preserves failed status after the model-facing result', async () => {
+      const line = (type: string, payload: unknown) => JSON.stringify({ timestamp: '2026-12-04T02:40:00Z', type, payload });
+      const event = (type: string, call_id: string, more = {}) => line('event_msg', { type, call_id, ...more });
+      const call = (call_id: string) => line('response_item', { type: 'function_call', namespace: 'image_gen', name: 'imagegen', arguments: '{}', call_id });
+      const pixel = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/p9sAAAAASUVORK5CYII=';
+      const { timeline } = await build([
+        call('successful'), event('image_generation_begin', 'successful'),
+        event('image_generation_end', 'successful', { status: 'completed', result: pixel }),
+        line('response_item', { type: 'function_call_output', call_id: 'successful', output: 'Saved the image' }),
+        call('failed'), event('image_generation_begin', 'failed'),
+        event('image_generation_end', 'failed', { status: 'failed', result: '' }),
+        line('response_item', { type: 'function_call_output', call_id: 'failed', output: 'The image service returned an error' }),
+      ]);
+      const tools = collectItems(timeline.getSnapshot().turns).filter((item): item is ToolCallItem => item.kind.endsWith('-tool-call'));
+      expect(tools).toMatchObject([
+        { toolCallId: 'successful', title: 'image_gen.imagegen', status: 'done', images: [{ mimeType: 'image/png', data: pixel }] },
+        { toolCallId: 'failed', title: 'image_gen.imagegen', status: 'error', outputText: 'The image service returned an error' },
+      ]);
+    });
 
     it('MCP 工具记成 namespace + 名字:按 mcp__<server>__<tool> 认成 MCP 调用(#6900,手机看 Codex 会话)', async () => {
       const call = (name: string, namespace: string, args: unknown) => JSON.stringify({
@@ -835,7 +901,7 @@ describe('codex rollout 记录源', () => {
     const failed = lines.map((line) => {
       const record = JSON.parse(line) as { type?: string; payload?: { type?: string } & Record<string, unknown> };
       if (record.type !== 'event_msg' || record.payload?.type !== 'task_complete') return line;
-      return JSON.stringify({ ...record, payload: { ...record.payload, error: { message: 'stream disconnected before completion' } } });
+      return JSON.stringify({ ...record, payload: { ...record.payload, error: { message: GATEWAY_REFUSAL, codex_error_info: 'other' } } });
     });
     // 对照:改的确实是那条收尾行 —— 没有 task_complete 的话这条用例什么都没测。
     expect(failed.join('\n')).not.toBe(lines.join('\n'));
@@ -843,7 +909,12 @@ describe('codex rollout 记录源', () => {
     const bounds = boundaryEntries(
       await startAll(createCodexJsonlSource({ harness: 'codex', providerSessionId: THREAD_ID, roots: [root] }))
     );
-    expect(bounds.map((bound) => bound.boundary)).toEqual([{ kind: 'turn_failed' }]);
+    expect(bounds.map((bound) => bound.boundary)).toEqual([{ kind: 'turn_failed', detail: GATEWAY_REFUSAL }]);
+    // A turn rebuilt from the rollout says what the gateway said, as the live turn did (not just "could not be completed").
+    const timeline = await createSessionTimeline(createCodexJsonlSource({ harness: 'codex', providerSessionId: THREAD_ID, roots: [root] }), { sessionId: 'codex-failed' });
+    disposers.push(() => timeline.dispose());
+    expect(timeline.getSnapshot().turns.at(-1)?.outcome).toEqual({ kind: 'error', reason: 'prompt_failed', detail: GATEWAY_REFUSAL,
+      said: 'Chat Completions search uses web_search_options or enable_search, not a hosted tool declaration' });
   });
 
 

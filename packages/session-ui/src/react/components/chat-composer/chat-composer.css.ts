@@ -804,7 +804,7 @@ export const modelDetailFastThumb = style({
     [`${modelDetailFastSwitch}[aria-checked="true"] &`]: { transform: 'translateX(10px)', backgroundColor: vars.background },
   },
 });
-export const contextThresholdContent = style({ width: '11rem', padding: '0.25rem' });
+const contextThresholdContent = style({ width: '11rem', padding: '0.25rem' });
 export const modelDetailSubmenu = style([contextThresholdContent, { width: '11.5rem', gap: 0 }]);
 export const contextThresholdInput = style({
   width: '100%', minHeight: '2rem', borderRadius: tokenVars.radiusMd, background: 'transparent',
@@ -883,26 +883,6 @@ export const usageBarFill = style({
 
 export const usageBarFillWarn = style({
   backgroundColor: vars.surfaceWarningForeground,
-});
-
-/**
- * 模型清单里那条「去登录」。
- *
- * ⚠️ **2026-08-28 从一枚标签改成一条菜单项**:它现在排在自家模型之后、与它们并列
- * (渐进披露,见 `ComposerModelUnlock`),所以它该长得像清单里的一条,
- * ❌ 不再是塞在行右侧值位上的那枚药丸 —— 那个形状是给「占住模型行」用的,那一版已撤。
- *
- * 只改文字色:用 token 里现成的 info 前景,让它跟旁边的模型条目一眼可分(是动作不是取值),
- * 又不至于变成一块自创配色的彩片。❌ 不加边框/底色 —— 菜单项自己有 hover 态。
- */
-export const settingRowUnlock = style({
-  // Its own line under the group label: beside a short label (「你的 Codex 模型」) the two-line row read as one sentence.
-  flexBasis: '100%',
-  display: 'flex',
-  flexDirection: 'column',
-  alignItems: 'flex-start',
-  color: vars.surfaceInfoForeground,
-  whiteSpace: 'nowrap',
 });
 
 /**
@@ -1046,19 +1026,6 @@ globalStyle(`[data-slot="composer"]:has([data-slot="composer-toolbar"][data-disc
 // (`border-b`/`text-muted-foreground`/`data-pressed:bg-accent`),本仓不收 shadcn 类名,
 // 所以逐条换成 token —— 换的是**写法**不是**形状**:间距、圆角、字号、按下态的强弱关系
 // 都按上游那份照抄。
-
-/** 清单上方的那一行(「去登录」)。上游:`flex flex-wrap gap-1 border-b px-3 py-2`。 */
-export const modelFilterRow = style({
-  display: 'flex',
-  flexWrap: 'wrap',
-  gap: '0.25rem',
-  paddingLeft: '0.75rem',
-  paddingRight: '0.75rem',
-  paddingTop: '0.5rem',
-  paddingBottom: '0.5rem',
-  borderBottom: `1px solid ${vars.border}`,
-});
-
 
 /**
  * 底部「思考」那一段 —— 档位控件(owner 2026-09-17 指定)。
@@ -1674,7 +1641,7 @@ export const composerPanelItemIcon = style({
  * 左右内距相等(owner 11-25「entry 离右边太远、左边太近」):logo 离面板左边 = 勾离面板右边;
  * 勾那一列只有 14px,没选中的行不再空出 `composerPanelItem` 那 2.25rem 的勾位。
  */
-export const MODEL_ROW_INLINE_PADDING = '1rem';
+const MODEL_ROW_INLINE_PADDING = '1rem';
 export const modelPanelItemCompact = style({
   alignItems: 'center',
   paddingTop: '0.375rem',
@@ -1718,6 +1685,8 @@ export const modelPanelItemTag = style({
   background: vars.background1,
   color: vars.foregroundMuted,
   fontSize: '10px',
+  // The selected row is bold; its tag keeps the weight of every other row's tag.
+  fontWeight: tokenVars.fontWeightNormal,
   lineHeight: '14px',
   whiteSpace: 'nowrap',
   selectors: {
@@ -1777,36 +1746,6 @@ export const modelDetailSummary = style({
   color: vars.foreground,
 });
 
-/** 事实两列:标签灰、值正文色。 */
-export const modelDetailFacts = style({
-  margin: 0,
-  display: 'grid',
-  gridTemplateColumns: 'auto 1fr',
-  columnGap: '0.75rem',
-  rowGap: '0.125rem',
-  fontSize: tokenVars.textTiny,
-  lineHeight: tokenVars.textTinyLineHeight,
-});
-
-export const modelDetailFactLabel = style({ color: vars.foregroundMuted });
-
-/** 「开通会员后可用」那张卡里的模型名:一行一个,好扫。 */
-export const modelDetailList = style({
-  margin: 0,
-  padding: 0,
-  listStyle: 'none',
-  display: 'grid',
-  rowGap: '0.125rem',
-  fontSize: tokenVars.textTiny,
-  lineHeight: tokenVars.textTinyLineHeight,
-});
-
-export const modelDetailFactValue = style({
-  margin: 0,
-  minWidth: 0,
-  overflowWrap: 'anywhere',
-});
-
 /** The custom-model action scrolls with the list, following its divider. */
 export const modelPanelActions = style({
   marginTop: '0.25rem',
@@ -1859,16 +1798,8 @@ export const modelPanelActionRow = style({
   },
 });
 
-/**
- * 「升级解锁更多模型」用 info 前景,与「去登录」同一色:一眼看得出是去路。整行宽,长文案折行不裁(#7123)。
- */
 // 图标位与模型行同一列、同一条中线(`composerPanelItemIcon` 那 3px 下压只属于两段式的行)。
 globalStyle(`${modelPanelActionRow} > ${composerPanelItemIcon}`, { marginTop: 0 });
-
-export const modelPanelUpgrade = style([
-  modelPanelActionRow,
-  { color: vars.surfaceInfoForeground },
-]);
 
 /** 触发器上那枚,不需要 `mt` —— 触发器是单行、垂直居中。 */
 export const modelTriggerIcon = style({

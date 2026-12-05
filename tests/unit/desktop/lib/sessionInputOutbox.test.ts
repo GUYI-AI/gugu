@@ -236,15 +236,15 @@ describe('native session input persistence', () => {
 it('keeps an image and its caption in one durable request across a reopened database', async () => {
   const factory = new IDBFactory()
   install({ send: async () => { throw new Error('offline') }, storage: openOutboxStorage(factory) })
-  const files = [{ itemId: 'image-item', version: 1, name: 'image.png', mimeType: 'image/png', sizeBytes: 4 }]
-  const input = await enqueueSessionInput({ deviceId: 'host', sessionId: 'agent', text: 'look at this', files })
+  const text = 'look at this\n\n[image.png](gugu-file://83f78a54-dd2e-464e-a3f2-63830653f64c)'
+  const input = await enqueueSessionInput({ deviceId: 'host', sessionId: 'agent', text })
   await settle()
   installed!.dispose()
   const received: SessionInput[] = []
   install({ send: async input => { received.push(input) }, storage: openOutboxStorage(factory) })
   await installed!.outbox.loaded(); await settle()
   await retrySessionInputs(); await settle()
-  expect(received).toEqual([expect.objectContaining({ id: input.id, text: 'look at this', files })])
+  expect(received).toEqual([expect.objectContaining({ id: input.id, text })])
   expect(rows()).toEqual([])
 })
 

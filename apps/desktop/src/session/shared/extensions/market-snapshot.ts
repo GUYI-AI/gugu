@@ -47,7 +47,7 @@ export interface MarketSnapshotSource {
   onRefreshed(listener: (refreshed: MarketRefreshed) => void): () => void;
 }
 
-export interface MarketSnapshotOptions {
+interface MarketSnapshotOptions {
   /** 下载站上那份 `index.json` 的原文。连不上、不是 2xx 都抛。 */
   readIndex: () => Promise<string>;
   store: MarketSnapshotStore;
@@ -73,7 +73,7 @@ interface Held {
 
 type Trip = { snapshot: MarketSnapshot; refreshed: MarketRefreshed } | { error: unknown; refreshed: MarketRefreshed };
 
-export function parseMarketIndex(text: string): MarketIndex {
+function parseMarketIndex(text: string): MarketIndex {
   const parsed = marketIndexSchema.safeParse(JSON.parse(text) as unknown);
   if (!parsed.success) {
     // 目录是索引仓的 CI 生成的;形状不对是发布那一侧的事故,照实抛,❌ 当成空市场。

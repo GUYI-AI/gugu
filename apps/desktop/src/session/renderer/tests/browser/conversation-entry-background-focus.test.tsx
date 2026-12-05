@@ -6,9 +6,9 @@ import { LocalizationProvider } from '@/i18n'
 import { requestComposerEntryFocus } from '@/lib/composerEntryFocus'
 import { publishSidebarChatView } from '@/lib/sidebarChatsBridge'
 import { installSessionViewRequestBridge, SESSION_VIEW_REQUEST_BRIDGE_KEY } from '@renderer/features/sessions/stores/session-view-requests'
-import { openChatOnScreen } from '@renderer/features/chats/open-chat'
+import { openChatOnScreen, returnToChatOnScreen } from '@renderer/features/chats/open-chat'
 import { showOnScreen, showBesideOnScreen } from '@renderer/app/screen-layout-actions'
-import { chat, message, createReactHarness, renderWithAppProviders } from '../../../../../../../tests/support/testHarness'
+import { chat, message, createReactHarness, renderWithAppProviders, unread } from '../../../../../../../tests/support/testHarness'
 import { until } from '../../../../../../../tests/support/awaitCondition'
 import '@/i18n/registerMessagingCatalog'
 import '@/i18n/registerMainCatalog'
@@ -42,7 +42,7 @@ beforeEach(async () => {
   vi.mocked(showOnScreen).mockImplementation(screen.show)
   vi.mocked(showBesideOnScreen).mockImplementation(screen.show)
   previousBridge = (window as unknown as Record<string, unknown>)[SESSION_VIEW_REQUEST_BRIDGE_KEY]
-  installSessionViewRequestBridge(window, { openChat: openChatOnScreen })
+  installSessionViewRequestBridge(window, { openChat: openChatOnScreen, returnToChat: returnToChatOnScreen })
   publishSidebarChatView({ focusedChatId: group, groups: [] })
 })
 afterEach(async () => {
@@ -78,7 +78,7 @@ it('hands focus over for pointer and Enter activation, but never for refresh, ne
   await frames()
   expect(document.activeElement).toBe(search())
   const arrived = [message({ id: 'arrived', chat_id: group, content: 'new message' })]
-  const updated = [initial[0]!, { ...initial[1]!, last_message_preview: 'new message', last_message_at: '2099-01-03T00:00:00Z', unread_count: 1 }]
+  const updated = [initial[0]!, { ...initial[1]!, last_message_preview: 'new message', last_message_at: '2099-01-03T00:00:00Z', ...unread(1) }]
   await render(updated, arrived)
   await until('the real list has reordered for the arriving message', () => harness.container.querySelector('[data-chat-row]')?.getAttribute('data-chat-row') === 'background-group-b')
   expect(document.activeElement).toBe(search())
@@ -97,7 +97,7 @@ it('preserves an uncommitted Chinese search composition while messages arrive an
   await protocol().send('Input.imeSetComposition', { text: '中文', selectionStart: 2, selectionEnd: 2 })
   expect(composition).toEqual(['start'])
   expect(search().value).toBe('中文')
-  const updated = [initial[0]!, { ...initial[1]!, last_message_preview: 'incoming during composition', last_message_at: '2099-01-03T00:00:00Z', unread_count: 2 }]
+  const updated = [initial[0]!, { ...initial[1]!, last_message_preview: 'incoming during composition', last_message_at: '2099-01-03T00:00:00Z', ...unread(2) }]
   await render(updated, [message({ id: 'during-ime', chat_id: group, content: 'incoming during composition' })])
   await until('the background row update has reached the actual list', () => harness.container.querySelector('[data-chat-row]')?.getAttribute('data-chat-row') === 'background-group-b')
   await frames()

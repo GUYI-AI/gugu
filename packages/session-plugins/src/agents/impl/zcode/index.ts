@@ -61,7 +61,7 @@ const zcodeMemory = {
   ],
 } satisfies AgentMemoryDescriptor;
 
-export const plugin = definePlugin(
+const plugin = definePlugin(
   {
     id: 'zcode',
     name: 'ZCode',
@@ -158,5 +158,3 @@ export const provider = registerPluginBehavior(plugin, {
     connect: (io, toClient) => connectStdioAcp(io, toClient),
   },
 });
-
-export { materializeZcodeSessionBundle, zcodeSessionBundleDescriptor } from './session-bundle';

@@ -101,17 +101,17 @@ export async function performPlatformRelease(proofs: PlatformClosureReleaseProof
     ports.log.info({ sessionId, accessSessionId: held.accessSessionId, surface: held.surface, guarded }, '平台令牌结清:撤销这条会话手里那一份')
     if (held.renewTimer) clearTimeout(held.renewTimer)
     ports.detachLive()
-    if (held.settingsPath) await rm(held.settingsPath, { force: true }).catch(error => {
+    if (held.settingsPath) await rm(held.settingsPath, { force: true }).catch((error: unknown) => {
       proof.fail(); ports.log.error({ sessionId, file: held.settingsPath, err: error }, '删除会话 platform settings 文件失败')
     })
     for (const file of [held.credentialConfigPath, held.helperPath]) {
       if (!file) continue
-      await rm(file, { force: true }).catch(error => {
+      await rm(file, { force: true }).catch((error: unknown) => {
         proof.fail(); ports.log.error({ sessionId, file, err: error }, '删除会话 platform credential 文件失败')
       })
     }
     ports.detachRoute()
-    await ports.revoke().then(() => proof.complete(), error => {
+    await ports.revoke().then(() => proof.complete(), (error: unknown) => {
       proof.fail()
       ports.log.error({ sessionId, accessSessionId: held.accessSessionId, err: error }, '平台令牌撤销失败:账本保留这张票,下次启动结清')
     })

@@ -13,7 +13,7 @@ import {
   translateSessionMessage,
 } from '@renderer/localization/locale-store';
 import { UnavailableTabPlaceholder } from '@renderer/features/tabs/unavailable-tab';
-import { installedExtensions, peekInstalledApps } from '@renderer/features/extensions/installed-extensions';
+import { installedApps, peekInstalledApps } from '@renderer/features/apps/installed-apps';
 import { until } from '../../../../../../../tests/support/awaitCondition';
 
 // owner (#5265):「如果扩展还在被其他 tab 页面上使用,但是我们把他移除了,这种情况你有考虑吗」
@@ -37,10 +37,10 @@ vi.mock('@renderer/lib/ipc', () => {
     ...mod,
   };
 });
-vi.mock('@renderer/features/extensions/register-extension-tabs', () => ({
-  registerInstalledExtensionTabs: vi.fn(),
-  registerExtensionTabs: mocks.register,
-  unregisterExtensionTabs: vi.fn(),
+vi.mock('@renderer/features/apps/register-app-tabs', () => ({
+  registerInstalledAppTabs: vi.fn(),
+  registerAppTabs: mocks.register,
+  unregisterAppTabs: vi.fn(),
 }));
 
 const probe = parseExtensionManifest({
@@ -82,7 +82,7 @@ const placeholder = () => container.querySelector('[data-testid="unavailable-tab
 describe('a tab whose extension is not enabled', () => {
   it('names the extension and offers Enable, which brings the providers back', async () => {
     await act(async () => {
-      installedExtensions.set(['local'], { extensions: [probe], invalid: [], disabled: ['probe'] } as never);
+      installedApps.set(['local'], { extensions: [probe], invalid: [], disabled: ['probe'] } as never);
     });
     await draw();
     expect(placeholder().getAttribute('data-reason')).toBe('not-enabled');
@@ -103,7 +103,7 @@ describe('a tab whose extension is not enabled', () => {
   });
 
   it('while what is installed is not known, it says neither (placeholders, no Enable)', async () => {
-    await act(async () => { queryClient.removeQueries({ queryKey: [installedExtensions.name] }); });
+    await act(async () => { queryClient.removeQueries({ queryKey: [installedApps.name] }); });
     await draw();
     expect(placeholder().getAttribute('data-reason')).toBe('unknown');
     expect(buttons().find((b) => /^(启用|Enable)$/.test(b.textContent?.trim() ?? ''))).toBeUndefined();
@@ -111,7 +111,7 @@ describe('a tab whose extension is not enabled', () => {
 
   it('an extension that is gone gets the plain placeholder — nothing to enable', async () => {
     await act(async () => {
-      installedExtensions.set(['local'], { extensions: [], invalid: [], disabled: [] } as never);
+      installedApps.set(['local'], { extensions: [], invalid: [], disabled: [] } as never);
     });
     await draw();
     expect(placeholder().getAttribute('data-reason')).toBe('unavailable');

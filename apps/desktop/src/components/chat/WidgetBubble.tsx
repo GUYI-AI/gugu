@@ -12,11 +12,11 @@ import { HERE_HOST } from '../appSlot/hereHost'
 import { PhoneAppFrame } from '../appSlot/PhoneAppFrame'
 import { Button } from '../ui/Button'
 import { APP_OPEN_WITH_EVENT } from '../../session/shared/extensions/app-runtime-protocol'
-import { useInstalledApps } from '../../session/renderer/features/extensions/installed-extensions'
+import { useInstalledApps } from '../../session/renderer/features/apps/installed-apps'
 import { RefreshFailed } from '../ui/RefreshFailed'
 import { isInstallRefused } from '../../session/shared/extensions/attachment-install'
-import { refusedLine } from '../extensionBundle/installedHere'
-import { ExtensionPage } from '../../session/renderer/features/extensions/extension-view-layer'
+import { refusedLine } from '../appBundle/installedHere'
+import { AppPage } from '../../session/renderer/features/apps/app-view-layer'
 import { WidgetLoading, WidgetSnapshot } from './WidgetSnapshot'
 import { useWidgetOriginal } from './useMessageReference'
 import { useWidgetPresence } from './useWidgetPresence'
@@ -26,9 +26,9 @@ import { useStayedInView } from './useStayedInView'
 import { SentMessageSurface, widgetTabId } from './sentMessageSurface'
 import { useAuth } from '../../store/auth'
 import { messageForUser } from '../../lib/userFacingError'
-import { installPackageOf } from '../extensionBundle/sharedPackages'
-import { sharedAppPackages } from '../extensionBundle/packageReplicas'
-import { availableInstallOffers, widgetInstallOffer } from '../extensionBundle/installOffers'
+import { installPackageOf } from '../appBundle/sharedPackages'
+import { sharedAppPackages } from '../appBundle/packageReplicas'
+import { availableInstallOffers, widgetInstallOffer } from '../appBundle/installOffers'
 
 
 type Message = Pick<MessageItem, 'id' | 'chat_id' | 'sender_user_id' | 'content'>
@@ -45,13 +45,18 @@ export function WidgetBubble({ message, slotMessageId = message.id, referenceWid
     return <div><p>{widget.text}</p><RefreshFailed reading={installedReading} /></div>
   }
   const installed = installedReading.state === 'value' ? installedReading.value : null
+  const { manifest, tab, reason } = resolveInstalledWidget(installed, widget)
+  if (reason || !tab?.widget) return <WidgetUnavailable widget={widget} reason={reason ?? 'view'} chatId={message.chat_id} />
+  return referenceWidget ? <WidgetView key={`${referenceWidget.id}:${manifest?.version}`} message={message} slotMessageId={slotMessageId} resolved={referenceWidget} height={widget.height ?? tab.widget.height} />
+    : <OriginalWidgetView message={message} slotMessageId={slotMessageId} height={widget.height ?? tab.widget.height} text={widget.text} />
+}
+
+function resolveInstalledWidget(installed: Extract<ReturnType<typeof useInstalledApps>, { state: 'value' }>['value'] | null, widget: WidgetMessage) {
   const manifest = installed?.manifestFor(widget.app)
   const tab = manifest?.contributes.tabs.find(tab => tab.name === widget.view)
   const reason = !appsHere || (manifest?.platforms && !manifest.platforms.includes(platform.kind === 'electron' ? 'desktop' : 'phone')) ? 'platform'
     : !manifest || !installed ? 'missing' : !installed.isEnabled(widget.app) ? 'disabled' : !tab?.widget ? 'view' : null
-  if (reason || !tab?.widget) return <WidgetUnavailable widget={widget} reason={reason ?? 'view'} chatId={message.chat_id} />
-  return referenceWidget ? <WidgetView key={`${referenceWidget.id}:${manifest?.version}`} message={message} slotMessageId={slotMessageId} resolved={referenceWidget} height={widget.height ?? tab.widget.height} />
-    : <OriginalWidgetView message={message} slotMessageId={slotMessageId} height={widget.height ?? tab.widget.height} text={widget.text} />
+  return { manifest, tab, reason }
 }
 
 function OriginalWidgetView({ message, slotMessageId, height, text }: { message: Message; slotMessageId: string; height: number; text: string }) {
@@ -96,7 +101,7 @@ const WidgetView = observer(function WidgetView({ message, slotMessageId, resolv
         onOpenWith={detail => window.dispatchEvent(new CustomEvent(APP_OPEN_WITH_EVENT, { detail }))}
         testId="widget-frame" missingTestId="widget-frame-missing"
       /> : <div className="absolute inset-0" data-widget-page>
-        <ExtensionPage key={user?.id} kind={kind} extensionId={widget.app} inline={target} accountId={user?.id} onPainted={setPainted} />
+        <AppPage key={user?.id} kind={kind} extensionId={widget.app} inline={target} accountId={user?.id} onPainted={setPainted} />
       </div> : <>
         {phone ? <WidgetLoading text={widget.text} loading={false} /> : null}
         <Button variant="ghost" className="absolute inset-0 h-full min-h-0 cursor-pointer rounded-none p-0" aria-label={t('message.reference.locateActive')} onClick={presence.locate} data-widget-locate>{null}</Button>

@@ -1,6 +1,6 @@
 import { displayIdentityFromRow } from './displayIdentity'
 import { createIndexedDbHandle, requestResult, transactionDone, type IndexedDbHandle } from './indexedDbHandle'
-import { ACCOUNT_REVISION_CURSOR_KEY } from './accountRevisionRuntime'
+import { ACCOUNT_REVISION_CURSOR_KEY } from './accountRevisionCursor'
 import { rendererLogger } from './log'
 
 const cacheLog = rendererLogger('im/local-cache')
@@ -11,10 +11,13 @@ const cacheLog = rendererLogger('im/local-cache')
 // index entry by entry, undo-logged); deleting a whole database is deferred and takes milliseconds. So the live rows
 // are copied into a new database and the old one is deleted only after the copy read back identical.
 const DB_NAME = 'gugu.localSync.v2'
-const DB_VERSION = 1
+// Version 2: a chat row carries the server's unread fields (first_unread, calls, first_call); an older build stored a
+// count instead. The upgrade empties the chat rows and the revision cursor (with the cursor kept, the list would take
+// the empty store as current), so the account snapshot builds them again. Everything else stays.
+const DB_VERSION = 2
 const MIGRATION_STORE = 'migration'
 const LEGACY_DB_NAME = 'gugu.localSync.v1'
-// v4(#7290):消息行多了指向字节的列(file_item_id / file_version / file_blob_id)。老客户端存下的行没有这几列,
+// v4(#7290):消息行多了指向字节的列(file_item_id / file_blob_id 等)。老客户端存下的行没有这几列,
 // 新客户端照它们画会把新式附件当成「文件已删除」(安卓从旧包升上来实测,2026-10-17)。
 // ⇒ 升级时丢掉缓存的消息窗口和从它们推出来的东西:`view`(消息窗口视图、账号修订记录)与 `sync_state`(修订游标 ——
 //   游标留着,会话列表就当本机已是最新、只拿空的消息仓推可见会话,列表变空,安卓实测)。游标归零 = 冷启动那条路:
@@ -114,7 +117,13 @@ function openFreshDatabase(factory: IDBFactory, rows: StoreRows | null): Promise
     let refused = false
     request.onupgradeneeded = (event) => {
       const transaction = request.transaction!
-      if ((event as IDBVersionChangeEvent).oldVersion !== 0) {
+      const { oldVersion } = event as IDBVersionChangeEvent
+      if (oldVersion === 1) {
+        transaction.objectStore('chat').clear()
+        transaction.objectStore('sync_state').clear()
+        return
+      }
+      if (oldVersion !== 0) {
         transaction.abort()
         return
       }
@@ -461,7 +470,7 @@ function createIndexedDbAdapter(handle: IndexedDbHandle): LocalImDbAdapter {
       const db = await handle.get()
       const transaction = db.transaction([...IM_STORE_NAMES, RETIRED_ACCOUNTS], 'readonly')
       const done = transactionDone(transaction)
-      const retired = requestResult(transaction.objectStore(RETIRED_ACCOUNTS).get(accountId))
+      const retired = requestResult<unknown>(transaction.objectStore(RETIRED_ACCOUNTS).get(accountId))
       const entries = await Promise.all(IM_STORE_NAMES.map(async (name) => {
         const values = await requestResult<LocalImRow[]>(transaction.objectStore(name).getAll(accountRange(accountId)))
         return [name, values] as const
@@ -516,7 +525,7 @@ function createIndexedDbAdapter(handle: IndexedDbHandle): LocalImDbAdapter {
       let pending = owners.length, refused = false
       if (!pending) enqueue()
       for (const owner of owners) {
-        const check = transaction.objectStore(RETIRED_ACCOUNTS).get(owner)
+        const check: IDBRequest<unknown> = transaction.objectStore(RETIRED_ACCOUNTS).get(owner)
         check.onsuccess = () => {
           if (refused) return
           if (check.result) {
@@ -525,7 +534,7 @@ function createIndexedDbAdapter(handle: IndexedDbHandle): LocalImDbAdapter {
           if (--pending === 0) enqueue()
         }
       }
-      await done.catch((error) => { throw enqueueError ?? error })
+      await done.catch((error: unknown) => { throw enqueueError ?? error })
     },
     async retireAccount(accountId) {
       assertId(accountId, 'accountId')
@@ -628,8 +637,6 @@ function validateCurrentRow(store: ImStoreName, raw: unknown, accountId: string)
       const value = raw.value
       if (!isRecord(value) || value.id !== raw.id
         || typeof value.kind !== 'string' || typeof value.name !== 'string' || typeof value.created_at !== 'string') throw new Error('chat')
-      // 10-28 之前的客户端落的行没有 addressed_count:按无效缓存走快照重建,❌ 拿全部未读顶上。
-      if (value.unread_locator != null && (!isRecord(value.unread_locator) || !Number.isInteger(value.unread_locator.addressed_count))) throw new Error('chat unread_locator')
     } else if (store === 'membership') {
       if (!isRecord(raw.value) || typeof raw.value.role !== 'string') throw new Error('membership')
     } else if (store === 'outbox') {
@@ -658,7 +665,7 @@ function isLegacyOutboxPayload(value: unknown): boolean {
   return isRecord(value)
     && typeof value.content === 'string'
     && typeof value.contentType === 'string'
-    && (value.toUserIds === null || (Array.isArray(value.toUserIds) && value.toUserIds.every((id) => typeof id === 'string' && id.length > 0)))
+    && (value.toUserIds === null || (Array.isArray(value.toUserIds) && value.toUserIds.every((id: unknown) => typeof id === 'string' && id.length > 0)))
     && (value.replyToMessageId === null || typeof value.replyToMessageId === 'string')
     && (value.threadRootId === null || typeof value.threadRootId === 'string')
     && typeof value.isThreadRoot === 'boolean'

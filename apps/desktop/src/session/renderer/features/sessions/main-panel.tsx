@@ -170,8 +170,8 @@ export const SessionContentGate = observer(function SessionContentGate({ childre
     return (
       <div className="flex h-full w-full flex-col items-center justify-center text-foreground-muted">
         <LoadingIndicator
-          ariaLabel={translate('task.creatingTask')}
-          label={translate('task.creatingTask')}
+          ariaLabel={translate('session.creatingTask')}
+          label={translate('session.creatingTask')}
         />
       </div>
     );
@@ -181,11 +181,11 @@ export const SessionContentGate = observer(function SessionContentGate({ childre
     // 任务本身没建成 ⇒ 没有可重来的东西，出口是回到项目。
     return (
       <SessionErrorScreen
-        title={translate('task.createTaskFailed')}
+        title={translate('session.createTaskFailed')}
         detail={sessionErrorMessage(sessionPageStore, translate)}
         action={{
-          label: translate('task.backToProject'),
-          run: () => leaveSessionView(projectId, sessionId),
+          label: translate('session.backToProject'),
+          run: () => leaveSessionView(sessionId),
         }}
       />
     );
@@ -220,10 +220,10 @@ export const SessionContentGate = observer(function SessionContentGate({ childre
   if (kind === 'project-mounting' || kind === 'provisioning') {
     // provisionProgressMessage 是主进程推来的实时进度原文，原样显示；缺省时才落到本地化外壳。
     const progressMessage =
-      tunnelProgress ?? sessionPageStore?.provisionProgressMessage ?? translate('task.settingUpWorkspace');
+      tunnelProgress ?? sessionPageStore?.provisionProgressMessage ?? translate('session.settingUpWorkspace');
     return (
       <div className="flex h-full w-full flex-col items-center justify-center text-foreground-muted">
-        <LoadingIndicator ariaLabel={translate('task.settingUpWorkspace')} label={progressMessage} />
+        <LoadingIndicator ariaLabel={translate('session.settingUpWorkspace')} label={progressMessage} />
       </div>
     );
   }
@@ -245,7 +245,7 @@ export const SessionContentGate = observer(function SessionContentGate({ childre
           };
     return (
       <SessionErrorScreen
-        title={translate('task.setUpWorkspaceFailed')}
+        title={translate('session.setUpWorkspaceFailed')}
         detail={sessionErrorMessage(sessionPageStore, translate)}
         action={{ label: translate('common.retry'), run: retryRun }}
       />
@@ -255,10 +255,10 @@ export const SessionContentGate = observer(function SessionContentGate({ childre
   if (kind === 'idle') {
     // provisionProgressMessage 是主进程推来的实时进度原文，原样显示；缺省时才落到本地化外壳。
     const progressMessage =
-      tunnelProgress ?? sessionPageStore?.provisionProgressMessage ?? translate('task.settingUpWorkspace');
+      tunnelProgress ?? sessionPageStore?.provisionProgressMessage ?? translate('session.settingUpWorkspace');
     return (
       <div className="flex h-full w-full flex-col items-center justify-center text-foreground-muted">
-        <LoadingIndicator ariaLabel={translate('task.settingUpWorkspace')} label={progressMessage} />
+        <LoadingIndicator ariaLabel={translate('session.settingUpWorkspace')} label={progressMessage} />
       </div>
     );
   }

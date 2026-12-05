@@ -4,12 +4,12 @@ import { cloudFileProviders } from '../../../../packages/core/src/cloud/fileProv
 import { createFileDownloadSession, type FileDownloadSession } from '../../../../packages/core/src/cloud/fileDownloadRouting'
 import { attachmentRequest, AttachmentsError } from '../../../../packages/core/src/cloud/attachmentsApi'
 import { setCoreLoggerFactory } from '../../../../packages/core/src/log'
-import type { FileSink } from '../../../../packages/core/src/shared/fileCipher'
-import type { FileRevision } from '../../../../packages/core/src/shared/fileResolver'
+import type { FileSink } from '../../../../packages/core/src/shared/fileDigest'
+import { FileReadRevokedError, type FileRevision } from '../../../../packages/core/src/shared/fileResolver'
 
 const bytes = new Uint8Array(600_000).fill(53)
 const sha = (data: Uint8Array) => createHash('sha256').update(data).digest('hex')
-const revision: FileRevision = { source: 'managed-object', item_id: 'file', version: 1, chat_id: 'chat', file_name: 'test.bin', content_type: 'application/octet-stream', size_bytes: bytes.length, sha256: sha(bytes) }
+const revision: FileRevision = { source: 'managed-object', item_id: 'file', chat_id: 'chat', file_name: 'test.bin', content_type: 'application/octet-stream', size_bytes: bytes.length, sha256: sha(bytes) }
 const context = { ref: { item_id: 'file' }, actor: { actorId: 'reader', accountId: 'owner' } }
 const network = (code = 'ECONNRESET') => new TypeError('fetch failed', { cause: Object.assign(new Error('socket'), { code }) })
 const logger = { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() }
@@ -48,6 +48,51 @@ function fixture(options: { origin?: boolean; expired?: boolean; signerFails?: b
 }
 async function finish<T>(promise: Promise<T>) { const result = promise.then(value => ({ value }), error => ({ error })); await vi.runAllTimersAsync(); return result }
 function value<T>(result: { value: T } | { error: unknown }): T { if ('error' in result) throw result.error; return result.value }
+
+it('returns display bytes while the final revision check is pending', async () => {
+  const f = fixture()
+  const sign = f.api.getMockImplementation()!
+  let resolveRevision!: (response: Response) => void
+  f.api.mockImplementation((url, init) => String(url).endsWith('/file-resolve')
+    ? new Promise(resolve => { resolveRevision = resolve })
+    : sign(url, init))
+
+  const file = await f.cloud.managed(revision, context)
+  expect(f.committed).toHaveBeenCalledTimes(1)
+  expect(Array.from(await file.read(0, 2))).toEqual(Array.from(bytes.slice(0, 2)))
+  resolveRevision(Response.json({ ...revision, status: 'ready', sha256: sha(new Uint8Array()) }))
+  await expect(file.acknowledged).rejects.toBeInstanceOf(FileReadRevokedError)
+  await expect(file.acknowledged).rejects.toHaveProperty('reason', 'revision')
+})
+
+it.each([true, false])('waits for the final revision check before publishing saved bytes (unchanged=%s)', async unchanged => {
+  const f = fixture()
+  const sign = f.api.getMockImplementation()!
+  let resolveRevision!: (response: Response) => void
+  f.api.mockImplementation((url, init) => String(url).endsWith('/file-resolve')
+    ? new Promise(resolve => { resolveRevision = resolve })
+    : sign(url, init))
+  const write = vi.fn(async (_part: Uint8Array) => {})
+  const abort = vi.fn(async () => {})
+  const saved = { size: bytes.length, read: async () => bytes, dispose: async () => {} }
+  const commit = vi.fn(async () => saved)
+
+  const work = f.cloud.download!(revision, context, { write, abort, commit })
+  await vi.advanceTimersByTimeAsync(0)
+  expect(write).toHaveBeenCalled()
+  expect(commit).not.toHaveBeenCalled()
+  resolveRevision(Response.json({ ...revision, status: unchanged ? 'ready' : 'gone' }))
+  if (unchanged) {
+    await expect(work).resolves.toBe(saved)
+    expect(commit).toHaveBeenCalledTimes(1)
+    expect(abort).not.toHaveBeenCalled()
+  } else {
+    await expect(work).rejects.toBeInstanceOf(FileReadRevokedError)
+    await expect(work).rejects.toHaveProperty('reason', 'gone')
+    expect(commit).not.toHaveBeenCalled()
+    expect(abort).toHaveBeenCalledTimes(1)
+  }
+})
 
 it('retries the same authenticated signing reservation twice at 500/2000ms', async () => {
   const f = fixture(); f.api.mockRejectedValueOnce(network()).mockRejectedValueOnce(network('UND_ERR_CONNECT_TIMEOUT'))

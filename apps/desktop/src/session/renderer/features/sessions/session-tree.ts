@@ -67,7 +67,7 @@ export function familiesByRoot<T extends SessionTreeItem, K>(
 }
 
 /** 一格里先露出来的闲置家族数;多的收进「展开显示」。 */
-export const IDLE_VISIBLE_CAP = 5;
+const IDLE_VISIBLE_CAP = 5;
 
 /**
  * 「展开显示」的折法(桌面项目行、桌面「任务」分区、手机项目分区共用):单位是家族(根),❌ 摊平后的行 ——

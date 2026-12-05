@@ -48,7 +48,7 @@ export interface AcpConnectionEntry extends AcpConnectionContext {
 
 export type PooledAcpProcess = AcpConnectionEntry;
 
-export interface CreateAcpConnectionSourceDeps {
+interface CreateAcpConnectionSourceDeps {
   host: AcpConnectionProcessHost;
   agentHost: AgentPluginHost;
   logger: Logger;
@@ -160,6 +160,8 @@ async function provisionAcpConnection(
           data: {
             installedVersion: versionBlock.installedVersion!,
             supportedFloor: versionBlock.supportedFloor!,
+            ...(versionBlock.unsupportedFrom ? { unsupportedFrom: versionBlock.unsupportedFrom } : {}),
+            ...(versionBlock.unsupportedHint ? { unsupportedHint: versionBlock.unsupportedHint } : {}),
             ...(versionBlock.probe?.executable ? { executable: versionBlock.probe.executable } : {}),
           },
         }

@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { subscriptionModelOptionId } from '@gugu/session-core/models/custom-model'
 import type { LiveSettingCapability } from '@gugu/session-core/agents/plugins'
 import type { SessionOptionGroup, SessionpageSessionCreateModels } from '@gugu/session-core/session-record/contract'
 import type { SessionModelMenu } from '@main/core/session-timeline/session-model-menu'
@@ -86,12 +87,13 @@ describe('#6845 手机会话胶囊的模型那一档 = 桌面会话菜单', () =
   })
 })
 
-describe('#6845 新建面(手机新建会话、无宿主 web 新建 Agent)与桌面同一份装配', () => {
+describe('#6845 新建面(手机新建会话、无宿主 web 新建智能体)与桌面同一份装配', () => {
+  const subscribedTerra = subscriptionModelOptionId('personal', ownTerra.id)
   const models: SessionpageSessionCreateModels = {
     harness: 'codex',
     transport: 'acp',
     models: [
-      { ...ownTerra, source: 'harness' },
+      { ...ownTerra, id: subscribedTerra, description: 'ChatGPT Plus', source: 'harness' },
       { id: 'platform:gpt-5.6-terra', name: 'GPT-5.6 Terra', source: 'gugu', credit_multiplier: 0.5 },
     ],
     selected: null,
@@ -104,13 +106,14 @@ describe('#6845 新建面(手机新建会话、无宿主 web 新建 Agent)与桌
 
   it('两条同名只差一个连字符的模型:行的第二行与收起时的名字分得开', () => {
     const options = createModelOptions(models, 'Codex')
-    expect(options['gpt-5.6-terra']).toMatchObject({ name: 'GPT-5.6-Terra', groupLabel: composerTierLabel('own', 'Codex') })
+    // The host names the subscription in effect by its plan; the phone row carries it as the source tag.
+    expect(options[subscribedTerra]).toMatchObject({ name: 'GPT-5.6-Terra', tag: 'ChatGPT Plus' })
     expect(options['platform:gpt-5.6-terra']).toMatchObject({
       name: 'GPT-5.6 Terra',
       description: rate('×0.5'),
       groupLabel: composerTierLabel('platform', 'Codex'),
     })
-    expect(createModelName(models, 'gpt-5.6-terra')).toBe('GPT-5.6-Terra')
+    expect(createModelName(models, subscribedTerra)).toBe('GPT-5.6-Terra')
     expect(createModelName(models, 'platform:gpt-5.6-terra')).toBe(gugu('GPT-5.6 Terra'))
     expect(createModelName(models, 'gone')).toBeNull()
   })
@@ -125,7 +128,7 @@ describe('#6845 新建面(手机新建会话、无宿主 web 新建 Agent)与桌
         { id: 'platform:grok-4.5', name: 'Grok 4.5', source: 'gugu', hidden: true },
       ],
     }, 'Codex')
-    expect(Object.keys(options)).toEqual(['platform:gpt-5.6-terra', 'gpt-5.6-terra'])
+    expect(Object.keys(options)).toEqual(['platform:gpt-5.6-terra', subscribedTerra])
   })
 })
 
@@ -149,5 +152,80 @@ describe('#7056 手机会话胶囊:正在用的那条要会员了也照列', () 
     expect(ids).toContain('platform:glm-5.3')
     expect(ids).not.toContain('platform:gpt-5.6-terra')
     expect(view.selectedId).toBe('platform:glm-5.3')
+  })
+})
+
+describe('gd#2054 Settings owns managed native API models', () => {
+  const connection: import('@gugu/session-core/models/custom-model').CustomModelConnection = {
+    id: '481825a8-60b9-4c83-8d1b-f104e3db0269', name: 'Relay', credentialRef: 'fixture', keySaved: true,
+    preset: null, endpoints: [{ protocol: 'openai-responses', baseUrl: 'https://relay.example.test/v1' }],
+    models: [{ id: 'kept', label: 'Saved model' }], managedNativeHarnesses: ['codex'],
+  }
+  const customId = `custom:${connection.id}:kept`
+  const native = { selected: 'extra', available: [{ id: 'extra', name: 'Running native model' }, { id: 'kept', name: 'Native duplicate' }] }
+  const modelList: SessionpageSessionCreateModels = {
+    harness: 'codex', transport: 'acp', models: native.available.map(model => ({ ...model, source: 'harness' })),
+    selected: 'extra', efforts: [], selectedEffort: null, harnessState: 'ready', harnessReason: null, guguReason: null,
+    customModels: [connection], modelProtocols: ['openai-responses'],
+  }
+  const menu: SessionModelMenu = {
+    providerId: 'codex', agentName: 'Codex', conversationSelection: null, platformModels,
+    ownCatalog: { kind: 'ready', models: native.available, selected: 'extra', efforts: [], selectedEffort: null },
+    ownAuth: { status: { kind: 'authenticated', credentialKind: 'api-key' }, login: null },
+    liveSetting: codexModelSetting, customModels: [connection], modelProtocols: ['openai-responses'],
+  }
+
+  it.each(['codex', 'claude'] as const)('%s creation uses only saved models for its imported API configuration', harness => {
+    const connections = [{ ...connection, managedNativeHarnesses: [harness] }]
+    const options = createModelOptions({ ...modelList, harness, customModels: connections }, harness)
+    expect(Object.keys(options)).toEqual([customId])
+    expect(options[customId].name).toBe('Saved model')
+  })
+
+  it('live sessions keep the running native name in the trigger, without offering the removed catalog again', () => {
+    const view = sessionModelView(menu, native)
+    const items = view.groups.flatMap(group => group.items)
+    expect(items.filter(item => !item.hiddenFromPicker).map(item => item.id)).toEqual([
+      'platform:gpt-5.6-terra', 'platform:glm-5.3', customId,
+    ])
+    expect(view.selectedId).toBe('extra')
+    expect(items.find(item => item.id === view.selectedId)).toMatchObject({ name: 'Running native model', hiddenFromPicker: true })
+    expect(items.find(item => item.id === customId)?.disabled).not.toBe(true)
+  })
+
+  it('#5808 a platform session still lists an account subscription when no connection manages that harness', () => {
+    const view = sessionModelView({ ...menu, conversationSelection: { modelId: platformModels[0].id },
+      ownAuth: { status: { kind: 'authenticated', credentialKind: 'subscription' }, login: null },
+      customModels: [{ ...connection, managedNativeHarnesses: ['claude'] }],
+      ownCatalog: { kind: 'ready', models: native.available, selected: 'extra', efforts: [], selectedEffort: null,
+        subscriptionGroups: [{ connectionId: 'personal', name: 'Personal', current: true, plan: 'ChatGPT Plus', models: native.available }] },
+    }, { selected: platformModels[0].id, available: [{ id: platformModels[0].id, name: 'Gateway catalog' }] })
+    const items = view.groups.flatMap(group => group.items)
+    expect(items.filter(item => item.subscriptionAccountId === 'personal').map(item => [item.name, item.tag]))
+      .toEqual([['Running native model', 'ChatGPT Plus'], ['Native duplicate', 'ChatGPT Plus']])
+    expect(items.some(item => item.name === 'Gateway catalog')).toBe(false)
+    expect(view.selectedId).toBe(`platform:${platformModels[0].id}`)
+  })
+
+  it('an unreadable or empty managed record never reintroduces its full native catalog', () => {
+    for (const record of [{ ...connection, keySaved: false, keyUnreadable: true as const }, { ...connection, models: [] }]) {
+      expect(createModelOptions({ ...modelList, customModels: [record] }, 'Codex')).toEqual({})
+      const view = sessionModelView({ ...menu, customModels: [record] }, native)
+      expect(view.groups.flatMap(group => group.items).find(item => item.id === 'extra'))
+        .toMatchObject({ name: 'Running native model', hiddenFromPicker: true })
+    }
+  })
+
+  it('keeps the running model name but hides native rows without an attributed connection', () => {
+    const view = sessionModelView({ ...menu, customModels: [] }, native)
+    const current = view.groups.flatMap(group => group.items).find(item => item.id === view.selectedId)
+    expect(current).toMatchObject({ id: 'extra', name: 'Running native model', hiddenFromPicker: true })
+    expect(view.groups.flatMap(group => group.items).some(item => item.id === 'kept')).toBe(false)
+  })
+
+  it('two saved configurations with the same model ID remain distinct choices', () => {
+    const second = { ...connection, id: '9bd5f492-3f5b-4812-9dbd-845a6e3fae5e' }
+    expect(Object.keys(createModelOptions({ ...modelList, customModels: [connection, second] }, 'Codex')))
+      .toEqual([customId, `custom:${second.id}:kept`])
   })
 })

@@ -1,5 +1,6 @@
 import { registerPlugin } from '@capacitor/core'
-import type { AccountClosureNative, AccountClosureResult, AccountClosureScope } from './accountClosure'
+import type { AccountClosureNative, AccountClosureResult, AccountClosureScope } from '../../shared/account-closure'
+import { androidPushSignOutEntry } from './mobileRuntimeRegistry'
 
 interface AndroidClosureBridge {
   put(input: AccountClosureScope & { receipt: string }): Promise<void>
@@ -23,7 +24,7 @@ const fields = (value: unknown): Record<string, unknown> => {
 const retainedNames = new Set(['auth-code-verifier', 'auth-oauth-pending', 'shared-incoming-file-cache', 'shared-outgoing-file-cache', 'shared-runtime-temp-cache'])
 
 /** Only the transport envelope is platform-specific; the v0 contract is imported. */
-export function androidAccountClosure(native: AndroidClosureBridge): AccountClosureNative {
+function androidAccountClosure(native: AndroidClosureBridge): AccountClosureNative {
   return {
     receipt: {
       put: (scope, receipt) => native.put({ ...scope, receipt }),
@@ -42,7 +43,7 @@ export function androidAccountClosure(native: AndroidClosureBridge): AccountClos
     },
   }
 }
-export function androidClosurePreparation(native: AndroidClosureBridge): AndroidClosurePreparation {
+function androidClosurePreparation(native: AndroidClosureBridge): AndroidClosurePreparation {
   return {
     async prepare(ownerId) {
       const reply = fields(await native.prepareSignOut({ ownerId }))
@@ -50,8 +51,7 @@ export function androidClosurePreparation(native: AndroidClosureBridge): Android
       return { deviceId: reply.deviceId }
     },
     async retire(ownerId, deviceId) {
-      const { prepareAndroidPushSignOut } = await import('../mobile/android-push/startAndroidPush')
-      await prepareAndroidPushSignOut(ownerId)
+      await androidPushSignOutEntry.get()(ownerId)
       if (fields(await native.retireDevice({ ownerId, deviceId })).retired !== true) throw invalid()
     },
     async cancel(scope) {

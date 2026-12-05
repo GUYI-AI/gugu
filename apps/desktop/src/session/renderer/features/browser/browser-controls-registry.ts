@@ -1,6 +1,6 @@
 import type { BrowserWebviewAdapter } from './browser-webview-types';
 
-export type BrowserControls = {
+type BrowserControls = {
   adapter: BrowserWebviewAdapter | null;
   focusUrl(): void;
 };

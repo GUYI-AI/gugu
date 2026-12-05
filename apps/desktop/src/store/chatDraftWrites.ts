@@ -1,6 +1,6 @@
 import type { PromptEditorRef } from '@gugu/session-ui/react/components'
 
-export type DraftWrite = string | { at: 'start' | 'end'; text: string } | { clearIf: string }
+type DraftWrite = string | { at: 'start' | 'end'; text: string } | { clearIf: string }
 type DraftEditor = () => PromptEditorRef | null
 type DraftStore = { drafts: Record<string, string>; setDraft: (chatId: string, update: (text: string) => string) => void }
 

@@ -1,14 +1,14 @@
 import type { Device } from '@gugu/core/shared/types/chat'
 import { useReplicas, type Reading as ReplicaReading } from '@/lib/replica'
-import { marketDeviceReading, readOnDevicesWith } from '@renderer/features/extensions/market-device-readings'
-import { PHONE_HOST } from '@renderer/features/extensions/extensions-api'
-import { installedExtensions, useInstalledApps, type InstalledExtensionsList } from '@renderer/features/extensions/installed-extensions'
-import { marketEntry } from '@renderer/features/extensions/market-replicas'
+import { marketDeviceReading, readOnDevicesWith } from '@renderer/features/apps/market-device-readings'
+import { PHONE_HOST } from '@renderer/features/apps/apps-api'
+import { installedApps, useInstalledApps, type InstalledAppsList } from '@renderer/features/apps/installed-apps'
+import { marketEntry } from '@renderer/features/apps/market-replicas'
 import { managementAgent, refreshAgentReadings } from '@renderer/lib/stores/agent-replicas'
-import { askInShell, installConsentPrompt } from '@renderer/features/extensions/install-consent'
+import { askInShell, installConsentPrompt } from '@renderer/features/apps/install-consent'
 import { isInstalledAgent } from '@renderer/features/settings/agents-page/agent-order'
-import { marketAgentInstallPlan } from '@renderer/features/extensions/panel/market-agent-install-plan'
-import { commitMarketInstall, prepareMarketInstall } from '@renderer/features/extensions/panel/market-extension-install-rpc'
+import { marketAgentInstallPlan } from '@renderer/features/apps/panel/market-agent-install-plan'
+import { commitMarketInstall, prepareMarketInstall } from '@renderer/features/apps/panel/market-app-install-rpc'
 import type { LibraryHost } from '@renderer/features/library/library-host'
 import { INSTALL_CONSENT_HUMAN_WINDOW_MS } from '@shared/extensions/host-actions'
 import { compareExtensionVersions } from '@shared/extensions/manifest'
@@ -57,7 +57,7 @@ function usePhoneMarketTargets<T>(devices: readonly Device[], plans: Plans<T>) {
         if (installed) {
           // What the reading is made of first (the device's installed list, its agents), then the reading.
           try {
-            await Promise.all([installedExtensions.refresh(target.host.extensions.key), refreshAgentReadings(device.device_id)])
+            await Promise.all([installedApps.refresh(target.host.extensions.key), refreshAgentReadings(device.device_id)])
             await marketDeviceReading.refresh(readKey, device.device_id)
           } catch (error) {
             log.warn({ item: plans.key, deviceId: device.device_id, error: messageForUser(error) }, 'Install completed but refreshing device readings failed')
@@ -73,7 +73,7 @@ type AppReading = { installedVersion?: string; preinstalled: boolean; offered: M
 
 /** What a device has and is offered, through that host's installed list and market entry. */
 async function readApplication({ host }: Target, id: string): Promise<AppReading> {
-  const [inventory, offered] = await Promise.all([installedExtensions.fetch(host.extensions.key), marketEntry.fetch(host.extensions.key, id)])
+  const [inventory, offered] = await Promise.all([installedApps.fetch(host.extensions.key), marketEntry.fetch(host.extensions.key, id)])
   return {
     installedVersion: inventory.extensions.find(item => item.id === id)?.version,
     preinstalled: inventory.origins?.[id] === 'preinstalled',
@@ -130,8 +130,8 @@ export function usePhoneAgentInstallTargets(id: string, devices: readonly Device
 }
 
 /** What is installed on each online device (its `installedExtensions` entry); an offline one is not asked. */
-export function useDeviceInstalledReadings(devices: readonly Device[]): ReplicaReading<InstalledExtensionsList>[] {
-  return useReplicas(installedExtensions, devices.filter(device => device.is_online).map(device => [marketDeviceHost(device).extensions.key] as [string]))
+function useDeviceInstalledReadings(devices: readonly Device[]): ReplicaReading<InstalledAppsList>[] {
+  return useReplicas(installedApps, devices.filter(device => device.is_online).map(device => [marketDeviceHost(device).extensions.key] as [string]))
 }
 
 export function usePhoneMarketInstalledAppIds(devices: readonly Device[]): Set<string> {

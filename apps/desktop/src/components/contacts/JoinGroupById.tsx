@@ -1,5 +1,5 @@
 import { useGroupDisplayName } from '../../hooks/useGroupDisplayName'
-import { useEffect, useState, type KeyboardEvent } from 'react'
+import { useEffect, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { PublicGroupInviteGroup } from '@gugu/core/shared/types/contacts'
 import { contactsService, type JoinGroupByIdRefusal } from '../../lib/contacts'
@@ -13,7 +13,7 @@ import { ListRowContent } from '../ui/ListRow'
 import { PaneEmptyState } from '../ui/PaneEmptyState'
 import { SearchField } from '../ui/SearchField'
 import { SectionLabel } from '../ui/SectionLabel'
-import { publicGroupInvite } from '../../lib/publicGroupInvite'
+import { publicGroupInvite } from '../../lib/groups/publicGroupInvite'
 import { Check } from '@/lib/icons'
 import { cn } from '@/lib/cn'
 import { isImeComposing } from '@/lib/ime'
@@ -130,7 +130,7 @@ export function JoinGroupById({ headless }: { headless?: boolean }) {
     if (failure) joinGroupLog.error({ publicId: lookupId, error: String(failure) }, 'lookup public group failed')
   }, [failure, lookupId])
 
-  let body
+  let body: ReactNode
   if (invalid) {
     body = <div data-testid="join-group-invalid" className={cn(noteClass, 'pt-2')}>{t('joinGroup.invalidId')}</div>
   } else if (lookupId === null) {

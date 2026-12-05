@@ -10,7 +10,7 @@ import { deviceScopeNotice } from '@renderer/features/remote-hosts/device-scope-
 import { remoteHostsStore } from '@renderer/features/remote-hosts/remote-hosts-store';
 import { useNavigate, useParams } from '@renderer/lib/layout/navigation-provider';
 import { useShowModal } from '@renderer/lib/modal/modal-provider';
-import { Sheet, SheetContent } from '@renderer/lib/ui/sheet';
+import { Drawer, DrawerContent } from '@renderer/lib/ui/drawer';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 import type { Automation } from '@shared/core/automations/automation';
 import { formatAutomationError } from '../automation-run-format';
@@ -195,12 +195,12 @@ export const AutomationDeviceGroup = observer(function AutomationDeviceGroup({
           </>
         )}
       </Collapse>
-      <Sheet
+      <Drawer
         open={liveAutomation !== null}
         onOpenChange={(open) => { if (!open) closeDetails(); }}
         onOpenChangeComplete={handleSheetOpenChangeComplete}
       >
-        <SheetContent showCloseButton={false}>
+        <DrawerContent>
           {liveAutomation && (
             <AutomationDetailView
               readOnly={readOnly}
@@ -210,8 +210,8 @@ export const AutomationDeviceGroup = observer(function AutomationDeviceGroup({
               onToggleEnabled={handleToggleEnabled}
             />
           )}
-        </SheetContent>
-      </Sheet>
+        </DrawerContent>
+      </Drawer>
     </section>
   );
 });

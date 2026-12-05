@@ -1,5 +1,7 @@
 import type { Hold, Receipt, SerializedError, StageName } from '@gugu/core/local/session-life/types';
 import type { AgentStatus } from '@gugu/core/shared/agentStatus';
+import type { AcpStartStage } from '@gugu/session-core/acp';
+import type { StartPhase, StartWord } from '@gugu/session-chat-ui';
 
 /** A start the ACP runtime refused: the failure cause carries its AcpRuntimeError as JSON `data`. */
 export const ACP_START_FAILED = 'AcpStartFailed';
@@ -18,15 +20,25 @@ export interface LifeView {
   readonly sessionId: string;
   readonly version: number;
   readonly kind: 'dormant' | 'starting' | 'ready' | 'stopping' | 'failed' | 'archived';
-  readonly stage: { readonly at: StageName; readonly index: number; readonly total: 7; readonly since: number } | null;
+  /**
+   * step: inside `channel`, the step the engine runtime reports it is on (its summary's `startProgress`), since when.
+   * null = none reported for this stage yet; absent on older hosts.
+   */
+  readonly stage: { readonly at: StageName; readonly index: number; readonly total: 7; readonly since: number;
+    readonly step?: { readonly at: AcpStartStage; readonly since: number } | null } | null;
   readonly pending: {
     readonly count: number;
     /** kind: who wrote the row (the person's own input is ordinary / session-direct; inbox-batch is the agent's mail). */
-    readonly items: readonly { seq: number; messageId: string; preview: string; text: string; kind: 'ordinary' | 'session-direct' | 'inbox-batch'; /** Absent from a host older than this client. */ sentAt?: number; discardable?: boolean; /** Explicit unknown-input recovery; absent on older hosts. */ resendable?: boolean; /** The folder files sent with it (a first message that is a picture alone): drawn with its words while it waits. */ files?: readonly import('@gugu/session-core/session-record/contract').TurnFileRef[]; /** The comments sent with it, as the person sees them. */ annotations?: readonly import('@gugu/session-core/acp/client').TurnAnnotation[]; state: Receipt['state']; failure: string | null }[];
+    readonly items: readonly { seq: number; messageId: string; preview: string; text: string; kind: 'ordinary' | 'session-direct' | 'inbox-batch'; /** Absent from a host older than this client. */ sentAt?: number; discardable?: boolean; /** Explicit unknown-input recovery; absent on older hosts. */ resendable?: boolean; /** The comments sent with it, as the person sees them. */ annotations?: readonly import('@gugu/session-core/acp/client').TurnAnnotation[]; state: Receipt['state']; failure: string | null }[];
   };
+  /** A start continues the engine's own session (said as restoring), not a new one; absent on older hosts. */
+  readonly resumes?: boolean;
   readonly hold: Hold['reason'] | null;
-  /** at = the failed startup stage; null = an effect fault outside any stage. cause = what the leg reported. */
-  readonly failure: { readonly at: StageName | null; readonly message: string; readonly cause: SerializedError } | null;
+  /**
+   * at = the failed startup stage; null = an effect fault outside any stage. step = inside `channel`, the engine step it
+   * failed on (null = none reported, or lost to a host restart; absent on older hosts). cause = what the leg reported.
+   */
+  readonly failure: { readonly at: StageName | null; readonly step?: AcpStartStage | null; readonly message: string; readonly cause: SerializedError } | null;
   readonly lastExit: string | null;
   /** The lifecycle owner observed a process exit; absent on older hosts. */
   readonly processExited?: boolean;
@@ -44,8 +56,36 @@ export function lifeIsStarting(view: Pick<LifeView, 'kind' | 'hold'> & { pending
   return view.kind === 'starting' || (view.kind === 'dormant' && view.hold === null && view.pending.count > 0);
 }
 
+/** The word for where a start is (or failed): the seven stages and the engine's own steps fold into four. null = `platform`, which is said as connecting to the model service. */
+export function startWordOf(at: StageName, step?: AcpStartStage | null): StartWord | null {
+  switch (at) {
+    case 'identity': case 'workspace': case 'capabilities': return 'prepare';
+    case 'platform': return null;
+    case 'cli': return 'engine-check';
+    case 'process': return 'engine';
+    case 'channel': switch (step) {
+      case 'preparing-adapter': case 'checking-executable': return 'engine-check';
+      case 'opening-session': return 'session';
+      default: return 'engine';
+    }
+  }
+}
+
+/**
+ * The one start phase every surface (desktop chat, phone, the loading overlay) draws for a starting session. The platform
+ * stage is the model-access request (ticket), said as connecting so a slow or stuck one is visible and stoppable;
+ * otherwise starting or restoring with the word for its step. undefined = not starting.
+ */
+export function startPhase(view: LifeView | null): StartPhase | undefined {
+  if (view === null || !lifeIsStarting(view)) return undefined;
+  const head = view.resumes ? 'restoring' : 'starting';
+  if (!view.stage) return head;
+  const word = startWordOf(view.stage.at, view.stage.step?.at);
+  return word === null ? 'connecting' : `${head}:${word}`;
+}
+
 /** What the agent status feed carries of a session's LifeView (the chat-page pill). */
-export type LifeStatus = Pick<LifeView, 'kind' | 'stage' | 'processExited'>;
+export type LifeStatus = Pick<LifeView, 'kind' | 'stage' | 'resumes' | 'processExited'>;
 
 /**
  * The one composition of a session-life session's status (session_get, session_peers, the pill): its lifecycle answers

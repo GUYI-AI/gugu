@@ -20,7 +20,7 @@ describe('a group App picked in its group\'s side panel', () => {
   })
 
   it('installs one only shared here from its card — in this group — then opens it', async () => {
-    installAttachment.mockResolvedValue({ success: true, data: { outcome: 'confirmed' } })
+    installAttachment.mockResolvedValue({ success: true, data: { installed: true, outcome: 'confirmed', id: 'board', name: 'Board', version: '1.0.0' } })
     const open = vi.fn()
     await openGroupApp({ extensionId: 'board', name: 'Board', kind: '', iconDataUrl: null, card }, 'chat-1', open)
     expect(installAttachment).toHaveBeenCalledWith(expect.objectContaining({ chatId: 'chat-1' }))
@@ -35,14 +35,24 @@ describe('a group App picked in its group\'s side panel', () => {
     await openGroupApp({ extensionId: 'board', name: 'Board', kind: '', iconDataUrl: null, card }, 'chat-1', open)
     expect(open).not.toHaveBeenCalled()
   })
+
+  it('opens nothing when the person cancels the install', async () => {
+    const open = vi.fn()
+    for (const outcome of ['declined', 'dismissed', 'timeout']) {
+      installAttachment.mockResolvedValueOnce({ success: true, data: { installed: false, outcome, id: 'board', name: 'Board', version: '1.0.0' } })
+      await openGroupApp({ extensionId: 'board', name: 'Board', kind: '', iconDataUrl: null, card }, 'chat-1', open)
+    }
+    expect(installAttachment).toHaveBeenCalledTimes(3)
+    expect(open).not.toHaveBeenCalled()
+  })
 })
 
 describe('the group Apps in a group', () => {
   it('keeps the Apps with a file here when asking about another one fails', async () => {
-    appInChat.mockImplementation(async ({ extensionId }: { extensionId: string }) => {
-      if (extensionId === 'broken') throw new Error('rpc gone')
-      if (extensionId === 'unread') return { success: false, error: 'offline' }
-      return { success: true, data: { files: extensionId === 'board' ? [{ itemId: 'f1', name: 'a.board.json', displayName: 'a' }] : [] } }
+    appInChat.mockImplementation(async ({ extensionId: appId }: { extensionId: string }) => {
+      if (appId === 'broken') throw new Error('rpc gone')
+      if (appId === 'unread') return { success: false, error: 'offline' }
+      return { success: true, data: { files: appId === 'board' ? [{ itemId: 'f1', name: 'a.board.json', displayName: 'a' }] : [] } }
     })
     expect(await appsWithFilesIn('chat-1', ['broken', 'board', 'unread', 'empty'])).toEqual(['board'])
   })

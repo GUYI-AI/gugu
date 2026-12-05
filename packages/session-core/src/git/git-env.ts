@@ -1,6 +1,6 @@
 import { createBoundExec, type BoundExec } from '../exec';
 
-export type CreateGitExecOptions = {
+type CreateGitExecOptions = {
   cwd: string;
   executable?: string;
   env?: NodeJS.ProcessEnv;
@@ -11,7 +11,7 @@ export type CreateGitExecOptions = {
  * SSH_AUTH_SOCK, credential helpers), so it is composed in deliberately — exec itself
  * never merges `process.env`.
  */
-export function gitEnv(extra?: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+function gitEnv(extra?: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
   return {
     ...process.env,
     ...extra,

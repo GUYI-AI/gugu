@@ -7,7 +7,7 @@ import type { ActiveMemberProfile, MemberProfileHandle } from './memberProfileMo
 import { Popover } from './ui/Popover'
 import { useTranslation } from 'react-i18next'
 import { useAuth } from '../store/auth'
-import { openMessageSender } from '../lib/openMessageSender'
+import { hasOneToOneOfMine, openMessageSender } from '../lib/openMessageSender'
 import { useMessageSenderTarget } from './chat/MessageSenderContext'
 
 /** An avatar that opens its member's profile card: the card's Trigger (a second press closes it; its open state is lit). */
@@ -31,11 +31,11 @@ export function MemberProfileAvatarButton({
   const { t } = useTranslation('contacts')
   const identity = useAvatarIdentity(isAgent ? member.id : '')
   const name = useShownAgentName({ name: member.displayName, createdAt: isAgent ? identity?.created_at ?? undefined : undefined })
-  // A message's avatar, Ctrl/Cmd-clicked: that person's 1:1, or my agent's task, opens beside (as a row's does). Someone
-  // else's agent has no 1:1 of mine: its card opens, as on a plain click.
+  // A message's avatar, Ctrl/Cmd-clicked: the sender's 1:1 opens beside (as a row's does) when there is one of mine
+  // (@@@one-to-one); otherwise its card opens, as on a plain click.
   const sender = useMessageSenderTarget()
   const { user } = useAuth()
-  const beside = sender?.kind === 'sender' && sender.userId !== user?.id && (member.type !== 'agent' || member.ownerUserId === user?.id) ? sender : null
+  const beside = sender?.kind === 'sender' && hasOneToOneOfMine(sender.userId, member, user?.id) ? sender : null
   return (
     <Popover.Trigger
       handle={profile.handle}
@@ -66,6 +66,8 @@ export function MemberProfileAvatarButton({
         padding: 0,
         cursor: 'pointer',
         flexShrink: 0,
+        // 手机长按头像是 App 自己的手势(群消息里 = @ 他),❌ 弹系统的图片菜单(存储到相册 / 拷贝)。
+        WebkitTouchCallout: 'none',
       }}
     >
       <Avatar

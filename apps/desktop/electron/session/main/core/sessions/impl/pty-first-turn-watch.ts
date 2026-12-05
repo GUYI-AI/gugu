@@ -6,11 +6,11 @@
  * 来、pty 还在 ⇒ 把屏上最后几十行(去掉疑似密钥)记进日志,并经起失败那条账本在会话页说出来,带上那几行。
  * 来了任何一条、或者 pty 先退了(退出那条路自己会说)⇒ 什么都不做。
  */
-export const FIRST_TURN_WITHIN_MS = 20_000;
+const FIRST_TURN_WITHIN_MS = 20_000;
 export const SCREEN_LINES = 40;
 
 /** 疑似密钥的长串换成 `[redacted]`:令牌、key、Bearer 后面那段。屏上只留人看得见的字,❌ 原样把凭据写进日志。 */
-export function redactScreenLine(line: string): string {
+function redactScreenLine(line: string): string {
   return line
     .replace(/(bearer\s+)\S+/gi, '$1[redacted]')
     .replace(/\b(sk|pk|rk|ghp|gho|xox[abp])[-_][A-Za-z0-9_-]{8,}/g, '[redacted]')
@@ -38,8 +38,7 @@ export function watchFirstTurnTaken(input: {
       .screenText()
       .catch(() => [] as string[])
       .then((lines) => input.report({ lines: lines.map(redactScreenLine), alive: input.alive() }));
-  }, input.withinMs ?? FIRST_TURN_WITHIN_MS);
-  timer.unref?.();
+  }, input.withinMs ?? FIRST_TURN_WITHIN_MS).unref();
   return () => {
     done = true;
     clearTimeout(timer);

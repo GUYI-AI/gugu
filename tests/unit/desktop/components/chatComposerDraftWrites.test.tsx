@@ -3,6 +3,7 @@ import { requestGroupAgentCreation } from '@/lib/uiEvents'
 import { act, useLayoutEffect, useState } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ChatMessageComposer } from '../../../../apps/desktop/src/components/chat/ChatMessageComposer'
+import type { ChatMessageComposerProps } from '../../../../apps/desktop/src/components/chat/chatComposerModels'
 import { createReactHarness, renderWithAppProviders } from '../../../support/testHarness'
 import { readComposer, writeComposer } from '../../../support/composerEditor'
 import { plainTextDoc, serializeDoc } from '../../../../packages/session-ui/src/react/components/prompt-editor/serialize'
@@ -13,21 +14,19 @@ import { ChatLineScope } from '../../../../apps/desktop/src/store/chatLineScope'
 import { ShareIntakeContent } from '../../../../apps/desktop/src/mobile/share-intake/ShareIntakeSheet'
 import { landPendingStarters } from '../../../../apps/desktop/src/lib/starterContinuation'
 import { DevicesContext, useDevicesStore } from '../../../../apps/desktop/src/store/devicesContext'
-import { PhoneGroupAgentCreation } from '../../../../apps/desktop/src/mobile/chat/PhoneNewTask'
+import { PhoneGroupAgentCreation } from '../../../../apps/desktop/src/mobile/chat/PhoneNewSession'
 import * as sessionRpc from '../../../../apps/desktop/src/components/session-watch/sessionpage-rpc'
-import { runInAction } from 'mobx'
-import { accountProjectsStore } from '@/session/renderer/features/projects/stores/account-projects-store'
 
+// The group has one of my folders mounted on 'machine': a group task starts only in one of the group's folders.
+vi.mock('@/lib/groups/groupMounts', async original => ({ ...await original<object>(),
+  useGroupMounts: (chatId: string | null) => chatId === 'chat'
+    ? { state: 'value', value: [{ chatId, deviceId: 'machine', path: '/fixture', createdAt: '2026-12-04T00:00:00.000Z' }], stale: false, error: null }
+    : { state: 'unknown' },
+}))
 vi.mock('@renderer/features/settings/subscriptions/ensure-agent-home', () => ({
   ensureAgentHomeImported: async () => undefined,
 }))
 
-// The task folder card's project is the account project of this group (accountProjectsStore); 'machine' has its folder.
-beforeEach(() => runInAction(() => {
-  accountProjectsStore.list = [{ chatId: 'chat', name: 'Project', archived: false, activeAt: '2026-01-01T00:00:00.000Z', bindings: [{ deviceId: 'machine', localProjectId: 'project' }] }]
-  accountProjectsStore.status = 'ready'
-}))
-afterEach(() => accountProjectsStore.clear())
 
 let harness: ReturnType<typeof createReactHarness>
 const input = () => harness.container.querySelector<HTMLElement>('[data-testid="chat-composer"]')!
@@ -66,7 +65,7 @@ describe('chat editor draft writes', () => {
 
   it('inserts multiline program content after live unsaved input without replacing its mention nodes', async () => {
     await renderComposer()
-    await act(async () => { store.writeDraft('chat', 'draft @[document](gugu-file://0c000000-0000-4000-8000-0000000000a1?v=7)') })
+    await act(async () => { store.writeDraft('chat', 'draft @[document](gugu-file://0c000000-0000-4000-8000-0000000000a1)') })
     const before = readComposer(input())
     const mention = editor().state.doc.firstChild!.lastChild!
     await act(async () => { store.writeDraft('chat', { at: 'end', text: 'App line 1\nApp line 2' }) })
@@ -93,6 +92,54 @@ describe('chat editor draft writes', () => {
     expect(readComposer(input())).toBe('original\nnewer')
   })
 
+  it('passes readiness to the text delivery and clears the composer before readiness runs', async () => {
+    const beforeSend = vi.fn(async () => {})
+    const onSend = vi.fn(async () => {})
+    await renderWithAppProviders(harness, <ChatMessageComposer chatId="chat" beforeSend={beforeSend} onSend={onSend} />)
+    await act(async () => { writeComposer(input(), 'ready later') })
+    await send()
+
+    expect(onSend).toHaveBeenCalledExactlyOnceWith('ready later', expect.objectContaining({ beforeDeliver: beforeSend }))
+    expect(beforeSend).not.toHaveBeenCalled()
+    expect(readComposer(input())).toBe('')
+  })
+
+  it('reuses the submission id when retrying the restored text unchanged', async () => {
+    const onSend = vi.fn<ChatMessageComposerProps['onSend']>().mockRejectedValueOnce(new Error('offline')).mockResolvedValue(undefined)
+    await renderWithAppProviders(harness, <ChatMessageComposer chatId="chat" onSend={onSend} />)
+    await act(async () => { writeComposer(input(), 'send again') })
+    await send()
+    expect(readComposer(input())).toBe('send again')
+    await send()
+
+    expect(onSend).toHaveBeenCalledTimes(2)
+    const firstId = onSend.mock.calls[0][1]?.clientMessageId
+    expect(firstId).toEqual(expect.any(String))
+    expect(onSend.mock.calls[1][1]?.clientMessageId).toBe(firstId)
+    expect(readComposer(input())).toBe('')
+  })
+
+  it('restores a failed message only to its original chat when the composer switches', async () => {
+    let reject!: (reason: Error) => void
+    let choose!: (chatId: string) => void
+    const onSend = vi.fn(() => new Promise<void>((_resolve, fail) => { reject = fail }))
+    function Host() {
+      const drafts = useTextDraftStore()
+      const [base] = useState(chatStore)
+      const [chatId, setChatId] = useState('chat')
+      choose = setChatId
+      return <ChatStoreProvider value={{ ...base, ...drafts }}><ChatMessageComposer chatId={chatId} onSend={onSend} /></ChatStoreProvider>
+    }
+    await renderWithAppProviders(harness, <Host />)
+    await act(async () => { writeComposer(input(), 'first chat only') })
+    await send()
+    await act(async () => { choose('other') })
+    await act(async () => { writeComposer(input(), 'different draft'); reject(new Error('send refused')) })
+    expect(readComposer(input())).toBe('different draft')
+    await act(async () => { choose('chat') })
+    expect(readComposer(input())).toBe('first chat only')
+  })
+
   it('returns the new-task draft directly to the editor when the task is cancelled', async () => {
     await renderComposer()
     await act(async () => { setComposerVerb('chat', 'task') })
@@ -110,10 +157,7 @@ describe('chat editor draft writes', () => {
     vi.spyOn(sessionRpc, 'fetchCreateModels').mockResolvedValue({ harness: 'codex', transport: 'acp', models: [], efforts: [], selected: null, selectedEffort: null, harnessState: 'unknown', harnessReason: null, guguReason: null })
     function Host() {
       const base = useDevicesStore()
-      return <DevicesContext.Provider value={{ ...base, devices: [device('machine', [], { projects: [{
-        localProjectId: 'project', name: 'Project', rootPath: '/project', createdAt: '2026-10-26T00:00:00Z', chatId: 'chat',
-        folders: [{ workspaceId: 'workspace', kind: 'root', path: '/project', attachedAt: null }],
-      }] })] }}><ChatMessageComposer chatId="chat" isGroupChat onSend={async () => {}} /><PhoneGroupAgentCreation chatId="chat" name="Project group" /></DevicesContext.Provider>
+      return <DevicesContext.Provider value={{ ...base, devices: [device('machine', [])] }}><ChatMessageComposer chatId="chat" isGroupChat onSend={async () => {}} /><PhoneGroupAgentCreation chatId="chat" name="Project group" /></DevicesContext.Provider>
     }
     try {
       await import('@/mobile/agent-watch/CreateSessionPage')
@@ -121,8 +165,6 @@ describe('chat editor draft writes', () => {
       const chatInput = input()
       await act(async () => { writeComposer(chatInput, 'group message draft'); requestGroupAgentCreation('chat') })
       const sheet = document.querySelector<HTMLElement>('[data-testid="phone-group-agent-sheet"]')!
-      await clickElement(sheet.querySelector<HTMLElement>('[data-testid="agent-watch-create-folder"]')!)
-      await clickElement(document.querySelector<HTMLElement>('[data-testid="phone-task-folder-card"] [data-testid="project-folder-paper"]')!)
       await act(async () => { writeComposer(sheet.querySelector<HTMLElement>('[contenteditable="true"]')!, 'phone task draft') })
       await clickElement(sheet.querySelector<HTMLButtonElement>('button[aria-label="发送消息"]')!)
       expect(created).toHaveBeenCalledWith('machine', expect.objectContaining({ chatId: 'chat', taskChatId: 'chat', prompt: 'phone task draft' }))

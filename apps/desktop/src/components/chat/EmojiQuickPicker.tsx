@@ -44,7 +44,7 @@ export function EmojiQuickPicker({ popover = false, onPick, onClose, onExpand, c
   const handleToolbarKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return
     const buttons = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>('button'))
-    const current = Math.max(0, buttons.indexOf(document.activeElement as HTMLButtonElement))
+    const current = Math.max(0, buttons.indexOf(event.currentTarget.ownerDocument.activeElement as HTMLButtonElement))
     const next = event.key === 'Home' ? 0 : event.key === 'End' ? buttons.length - 1 : (current + (event.key === 'ArrowRight' ? 1 : -1) + buttons.length) % buttons.length
     event.preventDefault()
     event.stopPropagation()

@@ -1,5 +1,4 @@
 import Foundation
-import CryptoKit
 
 /// The cloud owns unread facts. This reader keeps only one in-memory scan per
 /// recipient; execution custody and rule receipts are committed by the scheduler
@@ -99,14 +98,6 @@ final class GuguIOSInboxPump {
                 do {
                     _ = try allowed.get(); try self.require(agent, id: agentId)
                     var projection: [String: Any] = ["ownerId": self.store.binding.ownerId, "agentUserId": agentId, "row": row]
-                    if ["group", "topic"].contains(row["chat_kind"] as? String ?? "") {
-                        guard let raw = row["group_rules"], raw is NSNull || raw is String else {
-                            throw Self.failure("cloud_protocol_error", "Native inbox has no authoritative rules")
-                        }
-                        let text = raw as? String ?? "", version = Self.version(text)
-                        let delivered = try self.store.record("requests", id: "rules:\(agentId):\(chat):\(epoch)")?["version"] as? String
-                        projection["groupRules"] = ["version": version, "text": delivered == version ? NSNull() : text as Any]
-                    }
                     let project: ([String: Any]) -> Void = { projection in
                         do {
                             try self.runtime.readDelivery(projection) { response in self.queue.async {
@@ -157,9 +148,6 @@ final class GuguIOSInboxPump {
               latest["contextEpoch"] as? String == original["contextEpoch"] as? String else {
             throw Self.failure("stale_context", "Native inbox session changed during delivery")
         }
-    }
-    private static func version(_ text: String) -> String {
-        text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "none" : String(SHA256.hash(data: Data(text.utf8)).map { String(format: "%02x", $0) }.joined().prefix(16))
     }
     private static func failure(_ code: String, _ message: String) -> GuguHostFailure { .init(code: code, message: message) }
 }

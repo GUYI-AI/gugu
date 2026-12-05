@@ -1,4 +1,4 @@
-import { createGuguSupabaseClient } from '@gugu/core/cloud/supabase';
+import { createBearerSupabaseClient } from '@gugu/core/cloud/bearerSupabaseClient';
 import { FILE_LINK_IN_TEXT, groupFileLink, parseGroupFileLink } from '@gugu/core/shared/ui/guguLink';
 import { personId, placeOf } from './app-runtime-protocol';
 
@@ -13,7 +13,7 @@ import { personId, placeOf } from './app-runtime-protocol';
  * what came before they could see it are not there. ❌ No second filter here.
  */
 
-export interface AppMessage {
+interface AppMessage {
   /** What `gugu.showMessage(id)` takes. */
   id: string;
   seq: number;
@@ -26,10 +26,10 @@ export interface AppMessage {
   contentType: string;
   createdAt: string;
   /** Every file link in `text` (a pill, a link), read by the one reader of them (`parseGroupFileLink`). */
-  refs: { file: string; version?: number; at?: Record<string, string> }[];
+  refs: { file: string; at?: Record<string, string> }[];
 }
 
-export interface AppMessagesPage {
+interface AppMessagesPage {
   messages: AppMessage[];
   /** Pass it back as `before` for the page older than this one; null when there is none. */
   next: number | null;
@@ -56,7 +56,7 @@ function refsOf(text: string): AppMessage['refs'] {
   return [...text.matchAll(FILE_LINK_IN_TEXT)].flatMap(([href]) => {
     const link = parseGroupFileLink(href);
     if (!link) return [];
-    return [{ file: link.itemId, ...(link.version === undefined ? {} : { version: link.version }), ...(link.at ? { at: { ...link.at } } : {}) }];
+    return [{ file: link.itemId, ...(link.at ? { at: { ...link.at } } : {}) }];
   });
 }
 
@@ -91,7 +91,7 @@ function queryOf(args: Record<string, unknown>): string {
 export function createAppMessages(platform: { account(): Promise<{ token: string }> }) {
   async function read(name: string, args: Record<string, unknown>, chat: string, limit: number): Promise<AppMessagesPage> {
     const { token } = await platform.account();
-    const { data, error } = await createGuguSupabaseClient({ schema: 'chat', headers: { Authorization: `Bearer ${token}` } }).rpc(name, args);
+    const { data, error } = await createBearerSupabaseClient(token, 'chat').rpc(name, args);
     if (error) throw Object.assign(new Error(error.message), { code: 'failed' as const });
     const rows = (data as MessageRow[] | null) ?? [];
     return {

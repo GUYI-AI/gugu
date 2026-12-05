@@ -1,14 +1,14 @@
 import type { LeanPage, RecordCursor, SessionpageSessionRespondRequest, SessionpageSessionRespondResult, TimelineAfterResult, TimelineOlderResult, TimelineSnapshot } from '@gugu/session-core/session-record/contract'
 import type { SessionpageTimelineClient } from '../../components/session-watch/use-timeline-session'
 import { invokePhoneHost } from './phoneHostRpc'
-import { sendPhoneTaskText } from './phoneTaskSend'
-import { reconnectDelayMs } from '@/session/shared/remote-reconnect'
+import { sendPhoneSessionText } from './phoneSessionSend'
+import { reconnectDelayMs } from '@renderer/lib/remote-sessions/remote-reconnect'
 
 type Poll = { deviceId: string; sessionId: string; cursor: RecordCursor | null; lean?: LeanPage; timer?: ReturnType<typeof setTimeout>; running: boolean; failures: number }
 const POLL_MS = 800
 
 /** Phone timelines use the shared reducer and cursor contract over the existing native/RPC calls. */
-export function createPhoneTimelineClient(invoke = invokePhoneHost): SessionpageTimelineClient {
+function createPhoneTimelineClient(invoke = invokePhoneHost): SessionpageTimelineClient {
   const polls = new Map<string, Poll>()
   const events = new Map<string, (result: TimelineAfterResult) => void>()
   const errors = new Map<string, (error: unknown) => void>()
@@ -85,7 +85,7 @@ export function createPhoneTimelineClient(invoke = invokePhoneHost): Sessionpage
         document.removeEventListener('visibilitychange', wake)
       }
     },
-    sendSessionText: (deviceId, sessionId, text) => sendPhoneTaskText(deviceId, sessionId, text, invoke),
+    sendSessionText: (deviceId, sessionId, text) => sendPhoneSessionText(deviceId, sessionId, text, invoke),
     cancelSessionTurn: (deviceId, sessionId) => invoke<{ cancelled: boolean }>(deviceId, 'sessionTimeline.sessionCancel', [{ conversationId: sessionId }]),
     respondToSettlement: (deviceId, input: SessionpageSessionRespondRequest) => invoke<SessionpageSessionRespondResult>(deviceId, 'sessionTimeline.sessionRespond', [input]),
   }

@@ -1,9 +1,10 @@
-import { type CSSProperties, type ReactNode } from 'react'
+import { useContext, type CSSProperties, type ReactNode } from 'react'
 import type { Dialog as DialogPrimitive } from '@base-ui/react/dialog'
 import { useTranslation } from 'react-i18next'
 import { UiPortalContainerProvider, useUiPopupZIndex } from '@gugu/session-ui/react/primitives'
 import { cn } from '@/lib/cn'
 import { useMobileShell } from '../../hooks/useMobileShell'
+import { PhoneViewportContext } from '@/mobile/usePhoneViewport'
 import { Dialog } from './Dialog'
 import { sheetBackdropMotion, sheetContentMotion } from './sheetMotion'
 import { useBackLayer } from './sheetStack'
@@ -46,7 +47,7 @@ export const PAGE_MODAL_FRAME = {
   zIndex: 'var(--z-settings)',
 } as const satisfies Partial<SheetProps>
 
-export interface SheetProps {
+interface SheetProps {
   open?: boolean
   onClosed?: () => void
   /** Dismiss the sheet (backdrop click, the ✕, or Escape all call this). */
@@ -107,46 +108,51 @@ export interface SheetProps {
 }
 
 export function Sheet({
-  open = true,
-  onClosed,
-  onClose,
-  onEscape,
-  children,
+  open = true, onClosed, onClose, onEscape, children,
   desktopWidth = 'min(420px, 100%)',
   desktopMaxHeight = 'min(560px, calc(100dvh - 32px))',
   desktopHeight,
-  mobileHeight = '85dvh',
-  fullScreenMobile = false,
-  mobileFitContent = false,
-  testId,
-  ariaLabel,
-  finalFocus,
-  titleId,
-  closeOnBackdrop = true,
-  dimNested = false,
-  zIndex: zIndexProp,
+  mobileHeight = '85dvh', fullScreenMobile = false, mobileFitContent = false,
+  testId, ariaLabel, finalFocus, titleId,
+  closeOnBackdrop = true, dimNested = false, zIndex: zIndexProp,
 }: SheetProps) {
   const { t } = useTranslation()
   const mobile = useMobileShell()
+  const viewport = useContext(PhoneViewportContext)
   // An explicit layer is the caller's choice; the default follows the surface it is opened from (useUiPopupZIndex).
   const layered = useUiPopupZIndex('var(--z-modal)')
   const zIndex = zIndexProp ?? layered
+  // Back offers the caller an Escape step first. The sheet closes only if it goes unhandled.
   useBackLayer(() => { if (!onEscape?.()) onClose() }, open)
 
-  const mobileStyle: CSSProperties = {
-    width: '100%',
-    maxWidth: '100%',
-    // Dense panels go full-screen (max-sm:h-[100dvh] rounded-none); light dialogs are the
-    // 85dvh rounded bottom-sheet; fit-content wizards hug their content (mobileHeight = cap only).
-    height: fullScreenMobile ? '100dvh' : mobileFitContent ? 'auto' : mobileHeight,
-    maxHeight: fullScreenMobile ? undefined : mobileHeight,
-    borderRadius: fullScreenMobile ? '0' : 'calc(var(--radius-control) + var(--spacing-lg)) calc(var(--radius-control) + var(--spacing-lg)) 0 0',
-    paddingBlockEnd: 'env(safe-area-inset-bottom)',
+  function sheetMobileStyle(): CSSProperties {
+    const viewportHeight = mobile ? viewport?.viewportHeight ?? null : null
+    return {
+      width: '100%', maxWidth: '100%',
+      background: fullScreenMobile ? 'var(--bg)' : 'var(--modal-bg)',
+      // Dense panels go full-screen (max-sm:h-[100dvh] rounded-none); light dialogs are the
+      // 85dvh rounded bottom-sheet; fit-content wizards hug their content (mobileHeight = cap only).
+      height: fullScreenMobile ? viewportHeight ?? '100dvh' : mobileFitContent ? 'auto' : mobileHeight,
+      maxHeight: viewportHeight === null ? (fullScreenMobile ? undefined : mobileHeight)
+        : fullScreenMobile ? viewportHeight : `min(${mobileHeight}, ${viewportHeight}px)`,
+      borderRadius: fullScreenMobile ? '0' : 'calc(var(--radius-control) + var(--spacing-lg)) calc(var(--radius-control) + var(--spacing-lg)) 0 0',
+      paddingBlockEnd: 'env(safe-area-inset-bottom)',
+    }
   }
-
+  const viewportStyle: CSSProperties = {
+    alignItems: mobile ? 'flex-end' : 'center',
+    padding: mobile ? 0 : '16px',
+    zIndex,
+    ...(mobile && viewport && viewport.viewportHeight !== null ? {
+      top: viewport.viewportOffsetTop,
+      bottom: 'auto',
+      height: viewport.viewportHeight,
+    } : {}),
+  }
+  const backdropStyle = { zIndex, ...(dimNested && { background: 'var(--bg-overlay-modal)' }) }
   const desktopStyle: CSSProperties = {
-    width: desktopWidth,
-    maxWidth: '100%',
+    width: desktopWidth, maxWidth: '100%',
+    background: 'var(--modal-bg)',
     // `desktopHeight` (optional) pins a FIXED desktop frame for dense panels whose layout assumes a
     // stable height (e.g. a full-height nav rail) — without it the card would shrink to content and
     // jump between sections. `maxHeight` still caps it on short viewports. Omitted → content-height.
@@ -178,16 +184,12 @@ export function Sheet({
           forceRender
           className={cn('gg-sheet-backdrop window-no-drag-region', sheetBackdropMotion)}
           data-sheet-mobile={mobile ? 'true' : 'false'}
-          style={{ zIndex, ...(dimNested && { background: 'var(--bg-overlay-modal)' }) }}
+          style={backdropStyle}
         />
         <Dialog.Viewport
           className={cn('gg-sheet-viewport window-no-drag-region', sheetViewport)}
           data-sheet-mobile={mobile ? 'true' : 'false'}
-          style={{
-            alignItems: mobile ? 'flex-end' : 'center',
-            padding: mobile ? 0 : '16px',
-            zIndex,
-          }}
+          style={viewportStyle}
         >
           <Dialog.Popup
             className={cn('gg-sheet-content', sheetContentMotion)}
@@ -197,11 +199,9 @@ export function Sheet({
             data-testid={testId}
             data-sheet-mobile={mobile ? 'true' : 'false'}
             data-sheet-fullscreen={fullScreenMobile ? 'true' : 'false'}
-            style={{ ...(mobile ? mobileStyle : desktopStyle), background: mobile && fullScreenMobile ? 'var(--bg)' : 'var(--modal-bg)' }}
+            style={mobile ? sheetMobileStyle() : desktopStyle}
           >
-            {!titleId && (
-              <Dialog.Title className={visuallyHidden}>{ariaLabel ?? t('dialog.label')}</Dialog.Title>
-            )}
+            {!titleId && <Dialog.Title className={visuallyHidden}>{ariaLabel ?? t('dialog.label')}</Dialog.Title>}
             <UiPortalContainerProvider zIndex={zIndex}>{children}</UiPortalContainerProvider>
             <Dialog.Close
               className={visuallyHidden}

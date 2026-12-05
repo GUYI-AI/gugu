@@ -1,11 +1,11 @@
 import { beforeEach, describe, expect, it, vi, afterEach } from 'vitest';
 import { birthGroupOfConfig } from '@shared/core/sessions/create-session';
 import { createSession } from './createSession';
-import { setTaskNamer } from '../task-name';
+import { setSessionNamer } from '../session-name';
 
-// Sessions are named at creation by the host's namer (task-name.ts); number defaults per provider.
-beforeEach(() => setTaskNamer({ defaultName: async (provider, taken) => `${provider} ${taken.length + 1}`, renameBound: async () => { throw new Error("no identities in this test") } }));
-afterEach(() => setTaskNamer(null));
+// Sessions are named at creation by the host's namer (session-name.ts); number defaults per provider.
+beforeEach(() => setSessionNamer({ defaultName: async (provider, taken) => `${provider} ${taken.length + 1}`, renameBound: async () => { throw new Error("no identities in this test") } }));
+afterEach(() => setSessionNamer(null));
 
 const mocks = vi.hoisted(() => ({
   transaction: vi.fn(),
@@ -187,7 +187,7 @@ describe('createTask', () => {
       expect((captured[0] as Record<string, unknown>).workspaceId).toBe('ws-repo-1');
     });
 
-    // #7341 点项目首页里挂上的那个文件夹 ⇒ 会话的工作区就是那个文件夹(会话在它的路径里开工)。
+    // #7341 点群页里挂上的那个文件夹 ⇒ 会话的工作区就是那个文件夹(会话在它的路径里开工)。
     it('accepts a folder attached to the project and keeps its workspace id', async () => {
       const { captured } = setupTransactionMock();
       mocks.resolveProjectFolder.mockResolvedValue({
@@ -258,8 +258,13 @@ describe('createTask', () => {
       await createSession({ ...params, birthGroup: { chatId: 'chat-group-1', asTask: true } });
       expect(config()).not.toHaveProperty('birthJoinAnnounced');
       expect(birthGroupOfConfig(config())).toEqual({ chatId: 'chat-group-1', asTask: true });
+      const folder = { deviceId: 'device-1', path: '/work/selected' };
+      const group = { chatId: 'chat-group-1', asTask: true, folder };
+      await createSession({ ...params, birthGroup: group });
+      expect(birthGroupOfConfig(config())).toEqual(group);
       await createSession(params);
       expect(config()).not.toHaveProperty('birthChatId');
+      expect(config()).not.toHaveProperty('birthFolder');
     });
 
   });

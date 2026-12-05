@@ -70,21 +70,21 @@ export function PhoneComposerControl({ label, icon, active, dot, disabled, onCli
   </Button>
 }
 
-export function PhoneComposerSheet({ open, onClose, onBack, title, titleCount, children, footer, testId, anchor, className }: {
+export function PhoneComposerSheet({ open, onClose, onBack, title, titleCount, children, footer, testId, anchor, className, shadeClassName }: {
   open: boolean; onClose: () => void; title: string; titleCount?: number; children: ReactNode; footer?: ReactNode; testId: string
   /** Child navigation returns one level; the persistent top-right Close dismisses the whole panel. */
   onBack?: () => void
   /** A short model/device menu grows above its row; long lists use the bottom sheet. */
-  anchor?: RefObject<HTMLButtonElement | null>; className?: string
+  anchor?: RefObject<HTMLButtonElement | null>; className?: string; shadeClassName?: string
 }) {
   const { t } = useTranslation('mobileCreateControls')
   const shade = useRef<HTMLDivElement | null>(null)
   const popup = useRef<HTMLDivElement | null>(null)
   const compact = !!anchor
   const measure = useCallback(() => {
-    const v = window.visualViewport
-    const left = v?.offsetLeft ?? 0, top = v?.offsetTop ?? 0
-    const width = v?.width ?? innerWidth, height = v?.height ?? innerHeight
+    const viewport = window.visualViewport
+    const left = viewport?.offsetLeft ?? 0, top = viewport?.offsetTop ?? 0
+    const width = viewport?.width ?? innerWidth, height = viewport?.height ?? innerHeight
     const anchorTop = anchor?.current?.getBoundingClientRect().top ?? 0
     const rowLeft = anchor?.current?.closest('[data-phone-composer-controls]')?.getBoundingClientRect().left
     const inset = compact && rowLeft !== undefined ? Math.max(12, rowLeft - left) : 12
@@ -106,12 +106,11 @@ export function PhoneComposerSheet({ open, onClose, onBack, title, titleCount, c
   useLayoutEffect(() => {
     if (!open) return
     measure()
-    window.visualViewport?.addEventListener('resize', measure)
-    window.visualViewport?.addEventListener('scroll', measure)
+    const viewport = window.visualViewport
+    for (const event of ['resize', 'scroll']) viewport?.addEventListener(event, measure)
     window.addEventListener('resize', measure)
     return () => {
-      window.visualViewport?.removeEventListener('resize', measure)
-      window.visualViewport?.removeEventListener('scroll', measure)
+      for (const event of ['resize', 'scroll']) viewport?.removeEventListener(event, measure)
       window.removeEventListener('resize', measure)
     }
   }, [open, measure])
@@ -121,7 +120,7 @@ export function PhoneComposerSheet({ open, onClose, onBack, title, titleCount, c
     onClose()
   }}>
     {open ? <Dialog.Portal>
-      <div ref={setShade} className="gg-phone-composer-shade"
+      <div ref={setShade} className={['gg-phone-composer-shade', shadeClassName].filter(Boolean).join(' ')}
         onPointerDown={preserveComposerFocus} onMouseDown={preserveComposerFocus} onClick={onClose} />
       <Dialog.Popup ref={setPopup} className={['gg-phone-composer-sheet', className].filter(Boolean).join(' ')} data-testid={testId} data-compact={compact || undefined}
         initialFocus={true} finalFocus={false} aria-modal={false}

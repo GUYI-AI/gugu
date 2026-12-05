@@ -31,7 +31,7 @@ const ERROR_CODE_CONSTANTS: Record<number, string> = {
   [-501]: 'ERR_INSECURE_RESPONSE',
 };
 
-export function browserLoadErrorConstant(error: BrowserLoadError): string | null {
+function browserLoadErrorConstant(error: BrowserLoadError): string | null {
   const match = error.description.trim().match(ERROR_CONSTANT_PATTERN);
   if (match) return match[1].toUpperCase();
   if (error.code !== undefined && error.code in ERROR_CODE_CONSTANTS) {
@@ -137,7 +137,7 @@ export function describeBrowserLoadError(
 }
 
 /** The host is raw URL data; only the "no usable URL" stand-in is localized. */
-export function hostLabel(url: string, translate: ProjectsTranslate): string {
+function hostLabel(url: string, translate: ProjectsTranslate): string {
   const trimmed = url.trim();
   if (trimmed.length === 0 || trimmed === 'about:blank') {
     return translate('browser.loadError.fallbackHost');

@@ -17,9 +17,8 @@ import type { DisplayIdentity } from '../lib/displayIdentity'
 import { managedGroupChats, type ManagedGroupJoinRequest } from '../lib/groupJoinRequests'
 import { useIdentityLifecycle } from '../hooks/useIdentityLifecycle'
 import { friendRequestEntries } from '../lib/requestHistory'
-import { type AssistantLook } from '../components/assistantFigure/look'
 import { recordContactsRender } from '../lib/perfCounters'
-import { myAssistant } from '../lib/myAssistant'
+import { retiredAssistant } from '../lib/retiredAssistant'
 import { renameOwnedAgent } from '../lib/archiveOwnedAgent'
 import { i18n } from '../i18n'
 
@@ -119,16 +118,17 @@ export function ContactsProvider({ children, active = true }: { children: React.
     // @@@owned-agents-realtime (#671) - reload the owned-agent list when an agent is created/changed,
     // including from another device. 那条新 agent 私聊由投影按键补齐,不再靠整表重拉。
     // agent_provisions writes no revision; a new assistant adds a users row, so `agent_changed` is a hint to read it again.
-    const refreshAgentSurfaces = () => { void myAssistant.refresh(); return refreshStrictly(contactRelations) }
+    const refreshAgentSurfaces = () => { void retiredAssistant.refresh(); return refreshStrictly(contactRelations) }
     // #6091 会话页「重命名 Agent」改名落在主进程 / 宿主(不经过这里的 updateAgentProfile),通讯录缓存着
     // display_name —— 收到广播就按 agent_changed 同一条路重拉,❌ 挂着旧名等 realtime 兜底。
     const handleOwnedAgentRenamed = () => { void contactRelations.refresh() }
     window.addEventListener(UI_EVENTS.ownedAgentRenamed, handleOwnedAgentRenamed)
     const unsubscribes = [
-      subscribeAccountRevision('friend_requests_changed', handleRequestChange),
-      subscribeAccountRevision('group_invitations_changed', () => refreshStrictly(contactRequests)),
-      subscribeAccountRevision('friendship_changed', refreshFriendshipSurfaces),
-      subscribeAccountRevision('agent_changed', refreshAgentSurfaces),
+      // Each of these reads its surfaces whole, so a skipped stretch of revisions (resync) is the same read.
+      subscribeAccountRevision('friend_requests_changed', handleRequestChange, handleRequestChange),
+      subscribeAccountRevision('group_invitations_changed', () => refreshStrictly(contactRequests), () => refreshStrictly(contactRequests)),
+      subscribeAccountRevision('friendship_changed', refreshFriendshipSurfaces, refreshFriendshipSurfaces),
+      subscribeAccountRevision('agent_changed', refreshAgentSurfaces, refreshAgentSurfaces),
     ]
 
     return () => {
@@ -262,10 +262,6 @@ export function ContactsProvider({ children, active = true }: { children: React.
     await refreshChats()
   }, [applyAgentProfileUpdate, refreshChats, updateAgentProfile])
 
-  const setAssistantLook = useCallback(async (agentId: string, look: AssistantLook) => {
-    await updateAgentProfile(agentId, { avatar: contactsService.assistantLookAvatarUrl(look) })
-  }, [updateAgentProfile])
-
   /** 删掉一个联系人 / 自家 agent:云端确认后,本地先拿掉它(落在发起删除的那个账号,❌ 换号后的下一个),再按权威数据重读。 */
   const removeContact = useCallback(
     async (contactId: string) => {
@@ -345,7 +341,6 @@ export function ContactsProvider({ children, active = true }: { children: React.
       setAgentDesiredStatus,
       updateAgentProfile,
       uploadAgentAvatar,
-      setAssistantLook,
       removeOwnedAgent,
       removeContact,
     }
@@ -355,7 +350,7 @@ export function ContactsProvider({ children, active = true }: { children: React.
     loadingGroups, contactsStatus, groupChatsStatus, sendRequest, acceptRequest,
     rejectRequest, loadContacts, loadGroups, refreshAllRequests, loadGroupJoinRequests, createGroup, renameGroup,
     deleteGroup, updateContactAlias, setAgentPublic, setAgentDesiredStatus,
-    updateAgentProfile, uploadAgentAvatar, setAssistantLook, removeOwnedAgent, removeContact,
+    updateAgentProfile, uploadAgentAvatar, removeOwnedAgent, removeContact,
   ])
   const [store] = useState(() => createSelectStore<ContactsContextValue>(value))
   store.publish(value)

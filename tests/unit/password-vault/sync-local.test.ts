@@ -6,7 +6,7 @@ import { randomBytes, randomUUID } from 'node:crypto'
 import { LocalPasswordVault } from '../../../apps/desktop/electron/password-vault/service'
 import { VaultError, type VaultDependencies, type VaultKeyProtector } from '../../../apps/desktop/electron/password-vault/contracts'
 import type { SyncChange } from '../../../apps/desktop/electron/password-vault/management'
-import { VaultSync, syncDirectory } from '../../../apps/desktop/electron/password-vault/sync'
+import { VaultSync, syncDirectory, type SyncRpc } from '../../../apps/desktop/electron/password-vault/sync'
 import { seal, unseal } from '../../../apps/desktop/electron/password-vault/crypto'
 
 // #2481: the local vault publishes each change to the sync engine before committing it, and applies pulled changes.
@@ -27,6 +27,11 @@ async function fixture(publish: (change: SyncChange) => Promise<void>, root?: st
     invalidate, keys, sync: { publish } }
   const vault = new LocalPasswordVault(dependencies); vaults.push(vault)
   return { vault, invalidate, keys, root }
+}
+async function syncFixture(rpc: SyncRpc) {
+  const { vault, keys, root } = await fixture(async () => {})
+  return new VaultSync({ root: syncDirectory(root, owner), ownerId: owner, deviceId: 'fixture-device', keys, changed() {},
+    rpc, vault: { syncExport: () => vault.syncExport(person), syncApply: changes => vault.syncApply(person, changes) } })
 }
 const input = (password: string) => ({ origin: 'https://github.com', account: 'me@example.com', password })
 
@@ -76,5 +81,44 @@ describe('local vault ↔ sync engine', () => {
     await vault.save(person, randomUUID(), input('first'))
     expect(await vault.list(person)).toHaveLength(1)
     sync.dispose()
+  })
+
+  it('leaves an empty local vault off when the account has no vault yet', async () => {
+    const rpc = vi.fn<SyncRpc>().mockResolvedValue({ initialized: false })
+    const sync = await syncFixture(rpc)
+    try {
+      await expect(sync.refresh()).resolves.toEqual({ state: 'off' })
+      expect(rpc).toHaveBeenCalledExactlyOnceWith('password_vault_state', {
+        p_device_id: 'fixture-device', p_since: 0, p_log_since: 0,
+      })
+    } finally {
+      await sync.close()
+    }
+  })
+
+  it('requests membership once and reflects a later refusal from the account vault', async () => {
+    const remote = {
+      initialized: true, epoch: 1, revision: '0', rotationRequired: false, recovery: true,
+      recoveryPublicKey: null, log: [], shares: [], items: [],
+    }
+    const rpc = vi.fn<SyncRpc>().mockResolvedValueOnce({ ...remote, devices: [] }).mockResolvedValueOnce(null)
+    const sync = await syncFixture(rpc)
+    try {
+      await expect(sync.refresh()).resolves.toEqual({ state: 'joining', recovery: true })
+      expect(rpc.mock.calls.map(([name]) => name)).toEqual(['password_vault_state', 'password_vault_request'])
+      const device = {
+        deviceId: 'fixture-device', publicKey: rpc.mock.calls[1][1].p_public_key, label: null, platform: null,
+        hostKind: null, scope: null, commitment: null, approverDeviceId: null, approverNonce: null, deviceNonce: null,
+      }
+      rpc.mockClear()
+      rpc.mockResolvedValueOnce({ ...remote, devices: [{ ...device, status: 'pending' }] })
+      rpc.mockResolvedValueOnce({ ...remote, devices: [{ ...device, status: 'refused' }] })
+
+      await expect(sync.refresh()).resolves.toEqual({ state: 'joining', recovery: true })
+      await expect(sync.refresh()).resolves.toEqual({ state: 'refused', recovery: true })
+      expect(rpc.mock.calls.map(([name]) => name)).toEqual(['password_vault_state', 'password_vault_state'])
+    } finally {
+      await sync.close()
+    }
   })
 })

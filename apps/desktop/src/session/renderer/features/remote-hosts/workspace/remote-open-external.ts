@@ -18,14 +18,14 @@ import { remoteLoopbackPort } from './remote-workspace-routing';
 /** 登录回调的转发留多久:够人在浏览器里登录完(VS Code 的做法是一直留到会话结束;我们按一次登录算)。 */
 export const LOGIN_FORWARD_MS = 15 * 60_000;
 
-export type ExternalOpenTarget = {
+type ExternalOpenTarget = {
   readonly deviceId: string;
   readonly sessionId: string;
   hasBrowserTab(): boolean;
   openInBrowserTab(url: string): void;
 };
 
-export type ExternalOpenDeps = {
+type ExternalOpenDeps = {
   openSystemBrowser: (url: string) => void;
   /** 同号转过来;`busy` = 这台电脑上同号端口被别的程序占着(不换号:回跳会落到它身上)。 */
   forward: (input: { deviceId: string; sessionId: string; remotePort: number; holder: string }) => Promise<'ok' | 'busy' | 'failed'>;

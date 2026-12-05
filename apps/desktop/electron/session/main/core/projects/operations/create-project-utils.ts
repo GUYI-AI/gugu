@@ -8,7 +8,7 @@ import {
 } from '@shared/core/git/utils';
 import type { CreateProjectError } from '@shared/projects';
 
-export async function resolveProjectBaseRef(
+async function resolveProjectBaseRef(
   git: IGitRepository,
   detectedBaseRef: string
 ): Promise<string> {

@@ -57,7 +57,7 @@ export interface ParserState {
   replaying: boolean;
 }
 
-export type ReducerInput =
+type ReducerInput =
   | { kind: 'user_boundary'; at: number }
   /**
    * `turnKey` (a record's events): a turn this event opens is `${sessionId}:${turnKey}`, the record line's own identity
@@ -91,7 +91,7 @@ export type ReducerInput =
    */
   | { kind: 'turn_outcome_superseded'; at: number; outcome: TranscriptTurnOutcome };
 
-export interface ReducerDeps {
+interface ReducerDeps {
   sessionId: string;
   newTurnReference?: () => string;
   /**
@@ -131,7 +131,8 @@ function nextTurnIndex(t: TranscriptSlice, base = 0): number {
 
 /** After the last committed turn; with none held, at the index base (a read that starts at a later turn of a record). */
 function nextTurnSeq(t: TranscriptSlice, base = 0): number {
-  return t.committed.at(-1)?.seq !== undefined ? t.committed.at(-1)!.seq + 1 : base;
+  const lastSeq = t.committed.at(-1)?.seq;
+  return lastSeq === undefined ? base : lastSeq + 1;
 }
 
 /**
@@ -175,7 +176,7 @@ function openTurn(
  * Finalize and commit the active turn to history.
  * No-op when there is no active turn.
  */
-export function closeActive(
+function closeActive(
   t: TranscriptSlice,
   at: number,
   outcome?: TranscriptTurnOutcome,
@@ -197,7 +198,7 @@ export function closeActive(
  * Uses the CURRENT active turn's id — not a tentative next-turn id — so the
  * lookup matches the items already stored in the turn.
  */
-export function isNewUserMessage(
+function isNewUserMessage(
   active: TranscriptTurn | null,
   event: Extract<NormalizedEvent, { kind: 'message' }>,
   segment: SegmentState
@@ -484,37 +485,10 @@ function reduceSubagentStream(
   const launch = active && findToolCallNode(active.items, owner.toolCallId) ? active
     : oldestCommittedWith(s.transcript.committed, owner.toolCallId);
 
-  if (inner.kind === 'agent_state') {
-    const ids = { toolCallId: owner.toolCallId, agentId: owner.agentId, subagentSessionId: stream.subagentSessionId };
-    const event: NormalizedEvent = inner.state === 'running' || inner.state === 'requires_action'
-      ? { kind: 'subagent_update', ...ids, status: 'in_progress' }
-      : { kind: 'subagent_done', ...ids,
-          status: inner.state === 'unknown' ? 'disconnected' : inner.state === 'idle' && inner.stopReason === 'cancelled' ? 'stopped'
-            : inner.state === 'idle' && inner.stopReason === 'error' ? 'failed' : 'completed',
-          ...(inner.state === 'idle' && inner.summary !== undefined ? { summary: inner.summary } : {}) };
-    return reduce(s, { kind: 'event', event, at }, deps);
-  }
-  if (inner.kind === 'config') {
-    const model = inner.options.find(option => option.category === 'model')?.currentValue;
-    return typeof model === 'string' ? { ...s,
-      agents: s.agents.map(agent => agent === owner ? { ...agent, model } : agent) } : s;
-  }
-  if (inner.kind === 'message' && inner.role === 'user') {
-    if (!launch) return s;
-    const previous = findToolCallNode(launch.items, owner.toolCallId);
-    const rawInput = inner.contentMode === 'append' ? (previous && 'rawInput' in previous && typeof previous.rawInput === 'string' ? previous.rawInput : '') + inner.text : inner.text;
-    const items = foldItem(launch.items, { kind: 'subagent', toolCallId: owner.toolCallId,
-      status: null, parentToolCallId: null, rawInput }, launch.id, at, s.replaying ? undefined : at);
-    const updated = { ...launch, items };
-    return { ...s, transcript: { active: launch === active ? updated : active,
-      committed: launch === active ? s.transcript.committed : s.transcript.committed.map(turn => turn === launch ? updated : turn) } };
-  }
-  if (inner.kind === 'message' || inner.kind === 'thinking') {
-    if (inner.kind === 'message' && inner.role !== 'assistant') return s;
-    const field = inner.kind === 'thinking' ? 'reasoning' : 'output';
-    const value = (owner[field] ?? '') + inner.text;
-    return { ...s, agents: s.agents.map((agent) => agent === owner ? { ...agent, [field]: value } : agent) };
-  }
+  if (inner.kind === 'agent_state') return reduceSubagentStatus(s, owner, stream, inner, at, deps);
+  if (inner.kind === 'config') return reduceSubagentConfig(s, owner, inner);
+  if (inner.kind === 'message' && inner.role === 'user') return applySubagentInput(s, owner, launch, active, inner, at);
+  if (inner.kind === 'message' || inner.kind === 'thinking') return applySubagentOutput(s, owner, inner);
 
   switch (inner.kind) {
     case 'tool_call':
@@ -522,24 +496,89 @@ function reduceSubagentStream(
     case 'subagent':
     case 'search':
     case 'mcp_tool':
-    case 'web_fetch': {
-      // The call goes onto this subagent's own step list in the registry, not into the turn that launched it
-      // (#2500): that turn was rewritten whole on every step and grew to megabytes. Which subagent it belongs to
-      // is already known from the stream it came on; the event's own `parentToolCallId` is not consulted (it names
-      // the Agent call, an alias that is registered only when that call's update arrives).
-      const scope = launch?.id ?? owner.launchTurnId ?? owner.toolCallId;
-      const steps = foldSubagentStep(owner.steps ?? [], inner, scope, at, s.replaying ? undefined : at);
-      const nested = { ...inner, parentToolCallId: owner.toolCallId };
-      const registered = updateAgentSlice(s.agents, nested, launch?.id ?? owner.launchTurnId, at);
-      if (steps === owner.steps && registered === s.agents) return s;
-      const agents = registered.map((agent) => agent.agentId === owner.agentId
-        ? { ...agent, steps: [...steps], activityVersion: (agent.activityVersion ?? 0) + 1 } : agent);
-      return { ...s, agents };
-    }
+    case 'web_fetch': return applySubagentToolStep(s, owner, launch, inner, at);
     case 'subagent_stream': return reduce(s, { kind: 'event', event: inner, at }, deps);
     default:
       return s;
   }
+}
+
+function reduceSubagentStatus(
+  s: ParserState,
+  owner: AgentState,
+  stream: Extract<NormalizedEvent, { kind: 'subagent_stream' }>,
+  inner: Extract<NormalizedEvent, { kind: 'agent_state' }>,
+  at: number,
+  deps: ReducerDeps,
+): ParserState {
+  const ids = { toolCallId: owner.toolCallId, agentId: owner.agentId, subagentSessionId: stream.subagentSessionId };
+  const event: NormalizedEvent = inner.state === 'running' || inner.state === 'requires_action'
+    ? { kind: 'subagent_update', ...ids, status: 'in_progress' }
+    : { kind: 'subagent_done', ...ids,
+        status: inner.state === 'unknown' ? 'disconnected' : inner.state === 'idle' && inner.stopReason === 'cancelled' ? 'stopped'
+          : inner.state === 'idle' && inner.stopReason === 'error' ? 'failed' : 'completed',
+        ...(inner.state === 'idle' && inner.summary !== undefined ? { summary: inner.summary } : {}) };
+  return reduce(s, { kind: 'event', event, at }, deps);
+}
+
+function reduceSubagentConfig(
+  s: ParserState,
+  owner: AgentState,
+  inner: Extract<NormalizedEvent, { kind: 'config' }>,
+): ParserState {
+  const model = inner.options.find(option => option.category === 'model')?.currentValue;
+  return typeof model === 'string' ? { ...s,
+    agents: s.agents.map(agent => agent === owner ? { ...agent, model } : agent) } : s;
+}
+
+function applySubagentInput(
+  s: ParserState,
+  owner: AgentState,
+  launch: TranscriptTurn | undefined,
+  active: TranscriptTurn | null,
+  inner: Extract<NormalizedEvent, { kind: 'message' }>,
+  at: number,
+): ParserState {
+  if (!launch) return s;
+  const previous = findToolCallNode(launch.items, owner.toolCallId);
+  const rawInput = inner.contentMode === 'append' ? (previous && 'rawInput' in previous && typeof previous.rawInput === 'string' ? previous.rawInput : '') + inner.text : inner.text;
+  const items = foldItem(launch.items, { kind: 'subagent', toolCallId: owner.toolCallId,
+    status: null, parentToolCallId: null, rawInput }, launch.id, at, s.replaying ? undefined : at);
+  const updated = { ...launch, items };
+  return { ...s, transcript: { active: launch === active ? updated : active,
+    committed: launch === active ? s.transcript.committed : s.transcript.committed.map(turn => turn === launch ? updated : turn) } };
+}
+
+function applySubagentOutput(
+  s: ParserState,
+  owner: AgentState,
+  inner: Extract<NormalizedEvent, { kind: 'message' | 'thinking' }>,
+): ParserState {
+  if (inner.kind === 'message' && inner.role !== 'assistant') return s;
+  const field = inner.kind === 'thinking' ? 'reasoning' : 'output';
+  const value = (owner[field] ?? '') + inner.text;
+  return { ...s, agents: s.agents.map((agent) => agent === owner ? { ...agent, [field]: value } : agent) };
+}
+
+function applySubagentToolStep(
+  s: ParserState,
+  owner: AgentState,
+  launch: TranscriptTurn | undefined,
+  inner: Extract<NormalizedEvent, { kind: 'tool_call' | 'tool_update' | 'subagent' | 'search' | 'mcp_tool' | 'web_fetch' }>,
+  at: number,
+): ParserState {
+  // The call goes onto this subagent's own step list in the registry, not into the turn that launched it
+  // (#2500): that turn was rewritten whole on every step and grew to megabytes. Which subagent it belongs to
+  // is already known from the stream it came on; the event's own `parentToolCallId` is not consulted (it names
+  // the Agent call, an alias that is registered only when that call's update arrives).
+  const scope = launch?.id ?? owner.launchTurnId ?? owner.toolCallId;
+  const steps = foldSubagentStep(owner.steps ?? [], inner, scope, at, s.replaying ? undefined : at);
+  const nested = { ...inner, parentToolCallId: owner.toolCallId };
+  const registered = updateAgentSlice(s.agents, nested, launch?.id ?? owner.launchTurnId, at);
+  if (steps === owner.steps && registered === s.agents) return s;
+  const agents = registered.map((agent) => agent.agentId === owner.agentId
+    ? { ...agent, steps: [...steps], activityVersion: (agent.activityVersion ?? 0) + 1 } : agent);
+  return { ...s, agents };
 }
 
 function resolveTaskNotification(
@@ -694,63 +733,116 @@ function updateAgentSlice(
     return agents;
   }
 
+  const slot = resolveAgentSlot(agents, event, notified);
+  if (slot === null) return agents;
+  const { idx } = slot;
+  const status = toAgentStatus(notified?.status ?? ('status' in event ? (event.status ?? null) : null));
+  const completedAt = agentCompletedAt(agents, idx, status, at);
+
+  if (event.kind === 'subagent') {
+    return upsertLaunchedAgent(agents, event, slot, launchTurnId, status, completedAt, at);
+  }
+
+  return upsertNotifiedAgent(agents, event, notified, slot, launchTurnId, status, completedAt, at);
+}
+
+interface AgentSlot {
+  agentId: string;
+  toolCallId: string;
+  idx: number;
+}
+
+function resolveAgentSlot(
+  agents: AgentState[],
+  event: NormalizedEvent,
+  notified: Extract<NormalizedEvent, { kind: 'subagent_done' }> | undefined
+): AgentSlot | null {
   let agentId = notified?.agentId ?? ('agentId' in event ? event.agentId : undefined) ?? ('toolCallId' in event ? event.toolCallId : undefined);
-  if (!agentId) return agents;
+  if (!agentId) return null;
 
   const toolCallId = notified?.toolCallId ?? ('toolCallId' in event ? event.toolCallId : undefined) ?? agentId;
   const idx = agents.findIndex(
     (agent) => agent.agentId === agentId || agent.toolCallId === toolCallId
   );
   if (!('agentId' in event) && idx >= 0) agentId = agents[idx].agentId;
-  const status = toAgentStatus(notified?.status ?? ('status' in event ? (event.status ?? null) : null));
-  const completedAt =
-    status === 'completed' || status === 'failed' || status === 'stopped'
-      ? { completedAt: at }
-      : idx >= 0
-        ? agents[idx].completedAt !== undefined
-          ? { completedAt: agents[idx].completedAt }
-          : {}
-        : {};
+  return { agentId, toolCallId, idx };
+}
 
-  if (event.kind === 'subagent') {
-    // ⚠️ 登记册记的是**那个智能体**跑没跑完,不是**那次派发调用**完没完成 —— 后台派发里
-    // 这是两件事:启动返回了(调用完成),而它才刚开始干活。
-    //
-    // owner 2026-09-06 定的模型下,转录那一行在启动返回时就完成了,所以这里**不能**
-    // 再拿那一行的状态当智能体的状态,否则登记册会在派出去的同一刻就宣布它跑完了,
-    // 面板上一张卡都留不住。⇒ 后台派发一律先记成 running,等真信号(完成通知 /
-    // SessionOutput 收割)把它推到 completed/failed。
-    // 同步的那种没有这个分裂:调用完成就是它干完了。
-    const launchStatus = (event.background ?? (idx >= 0 ? agents[idx].background : false)) === true ? 'running' : status;
-    const launchCompletedAt = launchStatus === 'running' ? {} : completedAt;
-    const next: AgentState = {
-      ...(idx >= 0 ? agents[idx] : {}),
-      agentId,
-      toolCallId,
-      launchTurnId,
-      // 「缺席 = 保持不变」,与条目那边同一个约定(见 item-fold 的 subagent 分支)。
-      // 供应商的末条事件不带 title,写进来会把先前那个真名字盖掉。
-      // 从来没有过名字时退回**派活那句话**(codex 就只给这个),再退回 agentId ——
-      // 那是个 `call_xxx` 之类的原始 id,摆在侧栏上没人读得懂,只当最后一道。❌ 不编。
-      name: event.title ?? (idx >= 0 ? agents[idx].name : (event.inputSummary ?? agentId)),
-      // 已经收到过完成通知的,❌ 别被后到的派发事件推回 running(同一次派发会来好几条)。
-      status: idx >= 0 && agents[idx].status !== 'running' ? agents[idx].status : launchStatus,
-      startedAt: idx >= 0 ? agents[idx].startedAt : at,
-      ...(event.background !== undefined ? { background: event.background } : {}),
-      ...(event.canCancel !== undefined ? { canCancel: event.canCancel } : {}),
-      ...(event.model !== undefined ? { model: event.model } : {}),
-      ...(event.outputFile !== undefined ? { outputFile: event.outputFile } : {}),
-      // 身份两格只增不改:会话号来自 `subagent_spawned`,别名来自 Agent 那次调用(见
-      // `canonicalizeSubagentIdentity`)。
-      ...(event.subagentSessionId !== undefined ? { subagentSessionId: event.subagentSessionId } : {}),
-      ...(event.agentToolUseId !== undefined ? { agentToolUseId: event.agentToolUseId } : {}),
-      ...(idx >= 0 && agents[idx].completedAt !== undefined
+function agentCompletedAt(agents: AgentState[], idx: number, status: AgentStatus, at: number) {
+  return status === 'completed' || status === 'failed' || status === 'stopped'
+    ? { completedAt: at }
+    : idx >= 0
+      ? agents[idx].completedAt !== undefined
         ? { completedAt: agents[idx].completedAt }
-        : launchCompletedAt),
-    };
-    return idx >= 0 ? agents.map((agent, i) => (i === idx ? next : agent)) : [...agents, next];
-  }
+        : {}
+      : {};
+}
 
+function upsertLaunchedAgent(
+  agents: AgentState[],
+  event: Extract<NormalizedEvent, { kind: 'subagent' }>,
+  slot: AgentSlot,
+  launchTurnId: string | null,
+  status: AgentStatus,
+  completedAt: ReturnType<typeof agentCompletedAt>,
+  at: number
+): AgentState[] {
+  const { agentId, toolCallId, idx } = slot;
+  // ⚠️ 登记册记的是**那个智能体**跑没跑完,不是**那次派发调用**完没完成 —— 后台派发里
+  // 这是两件事:启动返回了(调用完成),而它才刚开始干活。
+  //
+  // owner 2026-09-06 定的模型下,转录那一行在启动返回时就完成了,所以这里**不能**
+  // 再拿那一行的状态当智能体的状态,否则登记册会在派出去的同一刻就宣布它跑完了,
+  // 面板上一张卡都留不住。⇒ 后台派发一律先记成 running,等真信号(完成通知 /
+  // SessionOutput 收割)把它推到 completed/failed。
+  // 同步的那种没有这个分裂:调用完成就是它干完了。
+  const launchStatus = (event.background ?? (idx >= 0 ? agents[idx].background : false)) === true ? 'running' : status;
+  const launchCompletedAt = launchStatus === 'running' ? {} : completedAt;
+  const next: AgentState = {
+    ...(idx >= 0 ? agents[idx] : {}),
+    agentId,
+    toolCallId,
+    launchTurnId,
+    // 「缺席 = 保持不变」,与条目那边同一个约定(见 item-fold 的 subagent 分支)。
+    // 供应商的末条事件不带 title,写进来会把先前那个真名字盖掉。
+    // 从来没有过名字时退回**派活那句话**(codex 就只给这个),再退回 agentId ——
+    // 那是个 `call_xxx` 之类的原始 id,摆在侧栏上没人读得懂,只当最后一道。❌ 不编。
+    name: event.title ?? (idx >= 0 ? agents[idx].name : (event.inputSummary ?? agentId)),
+    // 已经收到过完成通知的,❌ 别被后到的派发事件推回 running(同一次派发会来好几条)。
+    status: idx >= 0 && agents[idx].status !== 'running' ? agents[idx].status : launchStatus,
+    startedAt: idx >= 0 ? agents[idx].startedAt : at,
+    ...launchedAgentFields(event),
+    ...(idx >= 0 && agents[idx].completedAt !== undefined
+      ? { completedAt: agents[idx].completedAt }
+      : launchCompletedAt),
+  };
+  return idx >= 0 ? agents.map((agent, i) => (i === idx ? next : agent)) : [...agents, next];
+}
+
+function launchedAgentFields(event: Extract<NormalizedEvent, { kind: 'subagent' }>) {
+  return {
+    ...(event.background !== undefined ? { background: event.background } : {}),
+    ...(event.canCancel !== undefined ? { canCancel: event.canCancel } : {}),
+    ...(event.model !== undefined ? { model: event.model } : {}),
+    ...(event.outputFile !== undefined ? { outputFile: event.outputFile } : {}),
+    // 身份两格只增不改:会话号来自 `subagent_spawned`,别名来自 Agent 那次调用(见
+    // `canonicalizeSubagentIdentity`)。
+    ...(event.subagentSessionId !== undefined ? { subagentSessionId: event.subagentSessionId } : {}),
+    ...(event.agentToolUseId !== undefined ? { agentToolUseId: event.agentToolUseId } : {}),
+  };
+}
+
+function upsertNotifiedAgent(
+  agents: AgentState[],
+  event: Exclude<NormalizedEvent, { kind: 'subagent' }>,
+  notified: Extract<NormalizedEvent, { kind: 'subagent_done' }> | undefined,
+  slot: AgentSlot,
+  launchTurnId: string | null,
+  status: AgentStatus,
+  completedAt: ReturnType<typeof agentCompletedAt>,
+  at: number
+): AgentState[] {
+  const { agentId, toolCallId, idx } = slot;
   const summary = notified?.summary ?? ('summary' in event ? event.summary : undefined);
   const outputFile = notified?.outputFile ?? ('outputFile' in event ? event.outputFile : undefined);
   const restarted = event.kind === 'subagent_update' && status === 'running' && idx >= 0 && agents[idx].status !== 'running';
@@ -899,75 +991,84 @@ export function reduce(s: ParserState, input: ReducerInput, deps: ReducerDeps): 
 }
 
 function reduceState(s: ParserState, input: ReducerInput, deps: ReducerDeps): ParserState {
-  if (input.kind === 'user_boundary') {
-    return { ...s, transcript: openTurn(closeActive(s.transcript, input.at), deps, 'user', input.at), segment: initialSegment() };
+  switch (input.kind) {
+    case 'user_boundary':
+      return { ...s, transcript: openTurn(closeActive(s.transcript, input.at), deps, 'user', input.at), segment: initialSegment() };
+    case 'replay_start':
+      return { ...initialState(), replaying: true };
+    case 'replay_end': return finishReplay(s, input);
+    case 'turn_outcome_superseded': return supersedeTurnOutcome(s, input);
+    case 'turn_end': return finishTurn(s, input);
+    case 'tail': return foldTurnTail(s, input, deps);
+    case 'event': return reduceSessionEvent(s, input, deps);
   }
-  if (input.kind === 'replay_start') {
-    return { ...initialState(), replaying: true };
-  }
+}
 
-  if (input.kind === 'replay_end') {
-    const transcript = closeActive(s.transcript, input.at, input.outcome);
-    // 重放里派出去、到这儿还没等到完成通知的后台子智能体:它们跑在**上一个**进程里,
-    // resume 不会把它们带过来,也没有接口能去问 —— 见 agents.ts `lost`。
-    // ❌ 不判 completed / failed:我们不知道,也不装知道。
-    const agents = s.agents.map((agent) =>
-      agent.status === 'running' && agent.background === true
-        ? { ...agent, status: 'lost' as const }
-        : agent
-    );
-    // 与 `turn_end` 同理:段计数留给最后那一轮的尾巴(`tail`),否则尾巴的合成 id 撞上它已有的消息。
-    const segment = closeSynthesizedSegment(s.transcript, s.segment, input.at).segment;
-    return { ...s, transcript, agents, segment, replaying: false };
-  }
+function finishReplay(s: ParserState, input: Extract<ReducerInput, { kind: 'replay_end' }>): ParserState {
+  const transcript = closeActive(s.transcript, input.at, input.outcome);
+  // 重放里派出去、到这儿还没等到完成通知的后台子智能体:它们跑在**上一个**进程里,
+  // resume 不会把它们带过来,也没有接口能去问 —— 见 agents.ts `lost`。
+  // ❌ 不判 completed / failed:我们不知道,也不装知道。
+  const agents = s.agents.map((agent) =>
+    agent.status === 'running' && agent.background === true
+      ? { ...agent, status: 'lost' as const }
+      : agent
+  );
+  // 与 `turn_end` 同理:段计数留给最后那一轮的尾巴(`tail`),否则尾巴的合成 id 撞上它已有的消息。
+  const segment = closeSynthesizedSegment(s.transcript, s.segment, input.at).segment;
+  return { ...s, transcript, agents, segment, replaying: false };
+}
 
-  if (input.kind === 'turn_outcome_superseded') {
-    const { committed, active } = s.transcript;
-    const last = committed.at(-1);
-    if (active || !last || last.outcome?.kind !== 'error') return s;
-    const rest = committed.slice(0, -1);
-    return {
-      ...s,
-      transcript: { ...s.transcript, committed: [...rest, { ...last, outcome: input.outcome }] },
-    };
-  }
+function supersedeTurnOutcome(s: ParserState, input: Extract<ReducerInput, { kind: 'turn_outcome_superseded' }>): ParserState {
+  const { committed, active } = s.transcript;
+  const last = committed.at(-1);
+  if (active || !last || last.outcome?.kind !== 'error') return s;
+  const rest = committed.slice(0, -1);
+  return {
+    ...s,
+    transcript: { ...s.transcript, committed: [...rest, { ...last, outcome: input.outcome }] },
+  };
+}
 
-  if (input.kind === 'turn_end') {
-    let transcript = closeActive(
-      s.transcript,
-      input.at,
-      input.outcome,
-      s.replaying ? undefined : input.at
-    );
-    if (input.foreground && transcript !== s.transcript) {
-      transcript = { ...transcript, committed: transcript.committed.map((turn, index) =>
-        index === transcript.committed.length - 1 ? { ...turn, foreground: input.foreground } : turn) };
-    }
-    // 段计数**留给这一轮的尾巴**(`tail`):收口只封住当前开着的段,下一条尾巴拿新号。
-    // 新一轮开起来时(用户消息 / 懒开)才从零数。
-    const segment = closeSynthesizedSegment(s.transcript, s.segment, input.at).segment;
-    return transcript === s.transcript ? { ...s, segment } : { ...s, transcript, segment };
+function finishTurn(s: ParserState, input: Extract<ReducerInput, { kind: 'turn_end' }>): ParserState {
+  let transcript = closeActive(
+    s.transcript,
+    input.at,
+    input.outcome,
+    s.replaying ? undefined : input.at
+  );
+  if (input.foreground && transcript !== s.transcript) {
+    transcript = { ...transcript, committed: transcript.committed.map((turn, index) =>
+      index === transcript.committed.length - 1 ? { ...turn, foreground: input.foreground } : turn) };
   }
+  // 段计数**留给这一轮的尾巴**(`tail`):收口只封住当前开着的段,下一条尾巴拿新号。
+  // 新一轮开起来时(用户消息 / 懒开)才从零数。
+  const segment = closeSynthesizedSegment(s.transcript, s.segment, input.at).segment;
+  return transcript === s.transcript ? { ...s, segment } : { ...s, transcript, segment };
+}
 
-  if (input.kind === 'tail') {
-    const { committed, active } = s.transcript;
-    const last = committed.at(-1);
-    const event: ReducerInput = { kind: 'event', event: input.event, at: input.at };
-    if (active) return reduce(s, event, deps);
-    const reopened: ParserState = last
-      ? { ...s, transcript: { committed: committed.slice(0, -1), active: last } }
-      : s;
-    const folded = reduce(reopened, event, deps);
-    // 重开的那一轮带着自己的 outcome / endedAt,`closeActive` 原样保留;新成的一轮以此刻为终点。
-    const transcript = closeActive(
-      folded.transcript,
-      input.at,
-      undefined,
-      last || s.replaying ? undefined : input.at
-    );
-    return { ...folded, transcript };
-  }
+function foldTurnTail(s: ParserState, input: Extract<ReducerInput, { kind: 'tail' }>, deps: ReducerDeps): ParserState {
+  const { committed, active } = s.transcript;
+  const last = committed.at(-1);
+  const event: ReducerInput = { kind: 'event', event: input.event, at: input.at };
+  if (active) return reduce(s, event, deps);
+  const reopened: ParserState = last
+    ? { ...s, transcript: { committed: committed.slice(0, -1), active: last } }
+    : s;
+  const folded = reduce(reopened, event, deps);
+  // 重开的那一轮带着自己的 outcome / endedAt,`closeActive` 原样保留;新成的一轮以此刻为终点。
+  const transcript = closeActive(
+    folded.transcript,
+    input.at,
+    undefined,
+    last || s.replaying ? undefined : input.at
+  );
+  return { ...folded, transcript };
+}
 
+type EventInput = Extract<ReducerInput, { kind: 'event' }>;
+
+function reduceSessionEvent(s: ParserState, input: EventInput, deps: ReducerDeps): ParserState {
   const event = canonicalizeSubagentIdentity(input.event, s.agents);
 
   if (event.kind === 'subagent_done' && event.subagentSessionId) {
@@ -983,17 +1084,33 @@ function reduceState(s: ParserState, input: ReducerInput, deps: ReducerDeps): Pa
     return { ...s, plan: updatePlanSlice(s.plan, event, input.at), transcript: { ...s.transcript, committed: s.transcript.committed.map(turn => turn === owner ? { ...owner, items } : turn) } };
   }
 
-  if (event.kind === 'plan_remove') {
-    const remove = (turn: TranscriptTurn): TranscriptTurn => {
-      const items = turn.items.filter(item => item.kind !== 'create-plan-tool-call' || item.planId !== event.planId);
-      return items.length === turn.items.length ? turn : { ...turn, items };
-    };
-    return { ...s, plan: updatePlanSlice(s.plan, event, input.at), transcript: {
-      committed: s.transcript.committed.map(remove),
-      active: s.transcript.active ? remove(s.transcript.active) : null,
-    } };
-  }
+  if (event.kind === 'plan_remove') return reducePlanRemoval(s, event, input.at);
 
+  const configuration = reduceConfigurationEvent(s, event);
+  if (configuration !== undefined) return configuration;
+
+  const metadata = reduceSessionMetadataEvent(s, event, input);
+  if (metadata !== undefined) return metadata;
+
+  return reduceTranscriptEvent(s, event, input, deps);
+}
+
+function reducePlanRemoval(
+  s: ParserState,
+  event: Extract<NormalizedEvent, { kind: 'plan_remove' }>,
+  at: number,
+): ParserState {
+  const remove = (turn: TranscriptTurn): TranscriptTurn => {
+    const items = turn.items.filter(item => item.kind !== 'create-plan-tool-call' || item.planId !== event.planId);
+    return items.length === turn.items.length ? turn : { ...turn, items };
+  };
+  return { ...s, plan: updatePlanSlice(s.plan, event, at), transcript: {
+    committed: s.transcript.committed.map(remove),
+    active: s.transcript.active ? remove(s.transcript.active) : null,
+  } };
+}
+
+function reduceConfigurationEvent(s: ParserState, event: NormalizedEvent): ParserState | undefined {
   switch (event.kind) {
     case 'config': {
       const groups = deriveConfigGroups(event.options);
@@ -1037,22 +1154,19 @@ function reduceState(s: ParserState, input: ReducerInput, deps: ReducerDeps): Pa
       return { ...s, config, pendingModeId: null };
     }
     case 'commands': {
-      const availableCommands = event.commands.map((c) => {
-        const raw = c as unknown as {
-          name: string;
-          description: string;
-          input?: { hint?: string };
-        };
-        const cmd: SessionCommand = {
-          name: raw.name,
-          description: raw.description,
-          source: 'provider-command',
-        };
-        if (raw.input?.hint) cmd.inputHint = raw.input.hint;
-        return cmd;
-      });
+      const availableCommands = event.commands.map(({ name, description, input }): SessionCommand => ({
+        name, description, source: 'provider-command',
+        ...(input?.hint ? { inputHint: input.hint } : {}),
+      }));
       return { ...s, config: { ...s.config, availableCommands } };
     }
+    default:
+      return undefined;
+  }
+}
+
+function reduceSessionMetadataEvent(s: ParserState, event: NormalizedEvent, input: EventInput): ParserState | undefined {
+  switch (event.kind) {
     case 'usage': {
       // The account's limit is reported only when it changes: a usage update without one keeps the last (G3).
       const rateLimit = event.usage.rateLimit ?? s.usage?.rateLimit;
@@ -1068,11 +1182,8 @@ function reduceState(s: ParserState, input: ReducerInput, deps: ReducerDeps): Pa
     case 'terminal_chunk':
     case 'ignored':
       return s;
-    case 'terminal_snapshots': {
-      const committed = s.transcript.committed.map(turn => withReferencedTerminals(turn, event.terminals));
-      return committed.some((turn, index) => turn !== s.transcript.committed[index])
-        ? { ...s, transcript: { ...s.transcript, committed } } : s;
-    }
+    case 'terminal_snapshots':
+      return updateCommittedTerminalSnapshots(s, event);
     case 'subagent_update': {
       // ⚠️ 只更新登记册,**从不回头去改转录里那一行**。
       //
@@ -1084,13 +1195,31 @@ function reduceState(s: ParserState, input: ReducerInput, deps: ReducerDeps): Pa
       return agents === s.agents ? s : { ...s, agents };
     }
     default:
-      break; // falls through to transcript handling below
+      return undefined;
   }
+}
 
+function updateCommittedTerminalSnapshots(
+  s: ParserState,
+  event: Extract<NormalizedEvent, { kind: 'terminal_snapshots' }>,
+): ParserState {
+  const committed = s.transcript.committed.map(turn => withReferencedTerminals(turn, event.terminals));
+  return committed.some((turn, index) => turn !== s.transcript.committed[index])
+    ? { ...s, transcript: { ...s.transcript, committed } } : s;
+}
+
+type TranscriptEventState = {
+  transcript: TranscriptSlice;
+  segment: SegmentState;
+  agents: AgentState[];
+  plan: SessionPlans | null;
+};
+
+function reduceTranscriptEvent(s: ParserState, event: NormalizedEvent, input: EventInput, deps: ReducerDeps): ParserState {
   let t = s.transcript;
   let segment = s.segment;
   const plan = updatePlanSlice(s.plan, event, input.at);
-  let agents = s.agents;
+  const agents = s.agents;
 
   // The wall clock to stamp on any turn opened below. During replay `input.at`
   // is the moment we are rebuilding history, not the moment it happened, so
@@ -1106,6 +1235,21 @@ function reduceState(s: ParserState, input: ReducerInput, deps: ReducerDeps): Pa
     }
   }
 
+  const resolvedEvent = resolveTranscriptEvent(event, agents, t);
+  if (resolvedEvent === null) return s;
+
+  const working = { transcript: t, segment, agents, plan };
+  const patched = patchBackgroundCommandOutsideActiveTurn(s, resolvedEvent, input, deps, working);
+  if (patched !== undefined) return patched;
+
+  return foldActiveTranscriptEvent(s, resolvedEvent, input, deps, working, openedAt);
+}
+
+function resolveTranscriptEvent(
+  event: NormalizedEvent,
+  agents: AgentState[],
+  t: TranscriptSlice,
+): NormalizedEvent | null {
   // 「任务跑完了」的通知不只子智能体会发:后台跑的 Bash 命令(`run_in_background`)
   // 走的是**同一条** task_notification 通道,而通知本身不带任务类型(SDK 0.3.197 的
   // task_notification 只有 task_id / tool_use_id / status / summary / output_file)。
@@ -1120,7 +1264,7 @@ function reduceState(s: ParserState, input: ReducerInput, deps: ReducerDeps): Pa
   let resolvedEvent: typeof event = event;
   if (event.kind === 'subagent_done') {
     const target = resolveTaskNotification(event, agents, t);
-    if (target === null) return s;
+    if (target === null) return null;
     resolvedEvent = target;
   }
   if (
@@ -1129,10 +1273,19 @@ function reduceState(s: ParserState, input: ReducerInput, deps: ReducerDeps): Pa
     event.kind === 'async_task_state'
   ) {
     const target = resolveAsyncTask(event, t, agents);
-    if (target === null) return s;
+    if (target === null) return null;
     resolvedEvent = target;
   }
+  return resolvedEvent;
+}
 
+function patchBackgroundCommandOutsideActiveTurn(
+  s: ParserState,
+  resolvedEvent: NormalizedEvent,
+  input: EventInput,
+  deps: ReducerDeps,
+  { transcript: t, segment, agents, plan }: TranscriptEventState,
+): ParserState | undefined {
   // 后台任务的归属/落定要改的那张卡,多半**不在当前轮**:这是协议本意 —— 0.75.1 只为
   // **子智能体**推迟收口(`Turn.deferredSettle`,源码注释「held for background subagents it
   // spawned」),后台 Bash 的轮当场收口,终态之后单独到根会话(真机 `raw-aae46e84.json`:
@@ -1167,6 +1320,19 @@ function reduceState(s: ParserState, input: ReducerInput, deps: ReducerDeps): Pa
       return done ? reduce(patched, { kind: 'event', event: done, at: input.at }, deps) : patched;
     }
   }
+  return undefined;
+}
+
+function foldActiveTranscriptEvent(
+  s: ParserState,
+  resolvedEvent: NormalizedEvent,
+  input: EventInput,
+  deps: ReducerDeps,
+  working: TranscriptEventState,
+  openedAt: number | undefined,
+): ParserState {
+  let { transcript: t, segment, agents } = working;
+  const { plan } = working;
 
   // 命令卡就在当前轮:照常 fold 到卡上,再补一行「跑完了」(见 backgroundCommandDone)。
   const commandDoneAfterFold =

@@ -8,7 +8,7 @@ import type { ImportPreparation, ImportOutcome, ImportedEntity, ImportedSession,
 import { importFailureDescription } from './import-failure-copy'
 import { currentCategoryResults } from './environment-import-view'
 
-export type ImportDevice = { deviceId: string | null; deviceName: string; count: number }
+type ImportDevice = { deviceId: string | null; deviceName: string; count: number }
 export type ImportedEntry = ImportedSession & { deviceId: string | null; deviceName?: string }
 export type ImportTarget = { devices: readonly ImportDevice[]; provider: ImportProvider; automatic?: boolean; seen?: Readonly<Record<string, string>> }
 type JobResult = { imported: ImportedEntry[]; entities: ImportedEntity[]; details: ImportOutcome[]; attempts: Record<string, string>; existing: number; failed: number }
@@ -121,7 +121,7 @@ async function runNext(): Promise<void> {
         Object.assign(result.attempts, read.attempts)
         result.existing += read.existing
         result.failed += read.failed
-        failureDescription ??= read.details?.filter(item => item.status === 'failed')
+        failureDescription ??= read.details?.filter(item => item.status === 'failed' || item.status === 'skipped')
           .map(item => importFailureDescription(item.reason)).find(Boolean)
       } catch (error) {
         failureDescription ??= importFailureDescription(error)
@@ -148,7 +148,10 @@ async function runNext(): Promise<void> {
       notify({
         key,
         tier: failed > 0 ? 'warning' : 'success',
-        description: !cancelled && failed > 0 ? failureDescription : undefined,
+        // What was written is said even when some items were refused: both, failure first.
+        description: cancelled ? undefined : [failed > 0 ? failureDescription : undefined,
+          count > 0 && job.provider.doneNoteKey ? t(job.provider.doneNoteKey, { source: job.provider.label }) : undefined]
+          .filter(Boolean).join(' ') || undefined,
         title: cancelled ? t('settings.dataImport.cancelledSummary', { count }) :
           failed > 0 ? t('settings.dataImport.partialSummary', { count, failed }) :
             count === 0 && result.existing > 0 ? t('settings.dataImport.alreadyImported', { count: result.existing }) :

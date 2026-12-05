@@ -18,19 +18,16 @@ import { opendir } from 'node:fs/promises';
 /** 探测预算。远小于挂载预算，好让「被挡住」在挂载超时之前就被判出来。 */
 export const PATH_ACCESS_PROBE_TIMEOUT_MS = 3_000;
 
-export type PathAccessProbe =
+type PathAccessProbe =
   | { kind: 'ok' }
   /** 探测在预算内没有返回 —— 典型是系统权限弹窗尚未被应答。 */
   | { kind: 'blocked' }
   | { kind: 'failed'; message: string };
 
-export async function probePathAccess(
-  path: string,
-  timeoutMs: number = PATH_ACCESS_PROBE_TIMEOUT_MS
-): Promise<PathAccessProbe> {
+export async function probePathAccess(path: string): Promise<PathAccessProbe> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const budget = new Promise<'blocked'>((resolve) => {
-    timer = setTimeout(() => resolve('blocked'), timeoutMs);
+    timer = setTimeout(() => resolve('blocked'), PATH_ACCESS_PROBE_TIMEOUT_MS);
   });
 
   try {

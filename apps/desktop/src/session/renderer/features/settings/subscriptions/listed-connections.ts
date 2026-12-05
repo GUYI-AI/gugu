@@ -6,7 +6,7 @@ import { connectionAvailability, connectionDetails, harnessConnections } from '.
 import { useReplica } from '@/lib/replica'
 
 /** Manages saved accounts for harnesses that declare account vaults or vendor keys. */
-export function useSubscriptionConnections(machine: string | null, agent: Pick<AgentPayload, 'id' | 'capabilities'>) {
+function useSubscriptionConnections(machine: string | null, agent: Pick<AgentPayload, 'id' | 'capabilities'>) {
   return useReplica(harnessConnections, agentAccountForm(agent) !== null ? [machine, agent.id] : null)
 }
 
@@ -18,7 +18,7 @@ export function useConnectionDetails(machine: string | null, providerId: string,
   return details.state === 'unknown' && signIn.state === 'value' ? { ...signIn, value: { status: signIn.value, plan: null, planError: undefined } } : details
 }
 
-export type ConnectionDetails = Extract<ReturnType<typeof useConnectionDetails>, { state: 'value' }>['value']
+type ConnectionDetails = Extract<ReturnType<typeof useConnectionDetails>, { state: 'value' }>['value']
 
 /** 读得出「谁在付钱」就说明这份配置真有东西(没登录、判不出都不算)。 */
 const CONFIGURED_PAYERS: ReadonlySet<SubscriptionPayer> = new Set(['subscription', 'api-key', 'custom-endpoint'])
@@ -38,7 +38,7 @@ export function nativeConfigured(details: ConnectionDetails | undefined): boolea
  * 或环境里导出了 `OPENAI_API_KEY` 的,是 API 连接,归「API」组,❌ 在这里再冒一条「已登录」;只有 ChatGPT 登录
  * (含登录已过期)才列。其余家照 `nativeConfigured`。
  */
-export function nativeListed(agentId: string, details: ConnectionDetails | undefined): boolean {
+function nativeListed(agentId: string, details: ConnectionDetails | undefined): boolean {
   if (!details || !nativeConfigured(details)) return false
   if (agentId !== 'codex') return true
   const { status, plan } = details
@@ -58,7 +58,7 @@ const CLI_CONFIGURATION: HarnessConnection = { id: 'native', kind: 'native', nam
  * 「现有 CLI 配置」只在真有东西时列(`nativeConfigured`);读不出、还没读到都不列 —— ❌ 摆一个空的、还打着勾的
  * 占位。选不选它是另一回事:主进程那边没选别的连接时,会话照旧走它(底层不变)。
  *
- * `listed` 为 undefined = 还在读(❌ 拿半份读数先说「没有连接」)。
+ * 已保存的连接可以先显示。列表为空且原生状态还在读时，继续显示加载中。
  */
 export function useListedConnections(
   machine: string | null,
@@ -72,14 +72,14 @@ export function useListedConnections(
   const native = useConnectionDetails(machine, agent.id, offered ? 'native' : undefined)
   const configured = nativeListed(agent.id, native.state === 'value' ? native.value : undefined)
   const nativeRead = native.state !== 'unknown'
-  const listed: HarnessConnection[] | undefined = !offered
-    ? []
-    : !nativeRead
-      ? undefined
-      : form
-        ? connections.state === 'value' ? connections.value.filter((connection) => connection.kind !== 'native' || configured) : undefined
-        : configured
-          ? [CLI_CONFIGURATION]
-          : []
+  // The native CLI can take longer to probe than the saved connection list.
+  const saved = connections.state === 'value'
+    ? connections.value.filter(connection => connection.id !== 'native' || configured)
+    : undefined
+  // Filter by id: the Antigravity host marks its native CLI connection as an account.
+  let listed: HarnessConnection[] | undefined
+  if (!offered) listed = []
+  else if (form) listed = nativeRead || saved?.length ? saved : undefined
+  else if (nativeRead) listed = configured ? [CLI_CONFIGURATION] : []
   return { listed, connections, native, nativeConfigured: configured, form, cliSignIn, offered }
 }

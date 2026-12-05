@@ -1,15 +1,15 @@
 import { performance } from 'node:perf_hooks'
 import { stopRuntimeHostWithTimeout } from '@gugu/core'
 
-export interface RuntimeStopHost {
+interface RuntimeStopHost {
   stop: () => Promise<void> | void
 }
 
-export interface RuntimeBeforeQuitEvent {
+interface RuntimeBeforeQuitEvent {
   preventDefault: () => void
 }
 
-export interface RuntimeQuitHandlerOptions {
+interface RuntimeQuitHandlerOptions {
   getHost: () => RuntimeStopHost | null
   setQuitting: (value: boolean) => void
   exit: (code: number) => void

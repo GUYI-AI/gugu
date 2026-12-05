@@ -9,8 +9,9 @@ import { pillCite } from '@gugu/session-shared/markdown'
 import { Markdown } from '../../../../apps/desktop/src/components/markdown/Markdown'
 import { AuthContext } from '../../../../apps/desktop/src/store/auth'
 import { ChatStoreProvider } from '../../../../apps/desktop/src/store/chatContext'
+import { setPhoneHostLoader } from '../../../../apps/desktop/src/lib/phoneHost'
 import { queryClient as attachmentQueryClient } from '../../../../apps/desktop/src/lib/replica'
-import { publishDirectoryDevices, removeDeviceSessions, updateDeviceSessions } from '../../../../apps/desktop/src/session/shared/remote-sessions/session-directory'
+import { publishDirectoryDevices, removeDeviceSessions, updateDeviceSessions } from '../../../../apps/desktop/src/session/renderer/lib/remote-sessions/session-directory'
 
 const ME = '11111111-1111-4111-8111-111111111111'
 const ALICE = '22222222-2222-4222-8222-222222222222'
@@ -23,8 +24,8 @@ const SOURCE = '99999999-9999-4999-8999-999999999999'
 
 const AGENT = '66666666-6666-4666-8666-666666666666'
 const AGENT_CHAT = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'
-const TASK = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'
-const REMOTE_TASK = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd'
+const SESSION = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'
+const REMOTE_SESSION = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd'
 const HERE = 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee'
 const SERVER = 'ffffffff-ffff-4fff-8fff-ffffffffffff'
 
@@ -40,10 +41,22 @@ const { openPhoneLink } = vi.hoisted(() => ({ openPhoneLink: vi.fn(async (_targe
 vi.mock('@/components/appSlot/phoneAppHost', () => ({ openPhoneLink }))
 vi.mock('../../../../apps/desktop/src/lib/fileAccess', () => ({ fileMetadata: mocks.fileMetadata }))
 vi.mock('../../../../apps/desktop/src/lib/chat', () => ({ chatService: { getMessageById: mocks.getMessageById } }))
+vi.mock('../../../../apps/desktop/src/lib/readableTopic', async () => {
+  const { replica } = await import('../../../../apps/desktop/src/lib/replica')
+  return {
+    readableTopic: replica({
+      name: 'readableTopic',
+      scope: 'account',
+      read: async (_owner: string, _chatId: string) => null,
+    }),
+  }
+})
 ;(globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
 // Markdown loads the pill on first use; load it once here so a busy run does not spend a case's wait on compiling it.
-beforeAll(async () => { await import('../../../../apps/desktop/src/components/markdown/LinkPill') }, 120000)
+beforeAll(async () => { await import('../../../../apps/desktop/src/components/markdown/LinkPill') })
+// The renderer entry registers this in the app (main.tsx); the mock above stands in for the host.
+setPhoneHostLoader(() => import('../../../../apps/desktop/src/components/appSlot/phoneAppHost'))
 
 let container: HTMLDivElement
 let root: Root
@@ -62,7 +75,7 @@ afterEach(async () => {
 
 async function render(content: string, trust: 'chat' | 'document' = 'chat', surface: 'chat' | 'bare' = 'chat', mentionMarker?: string, messageChat?: string) {
   const store = { chatsRead: true,
-    chats: [{ id: CHAT, name: 'Design review', kind: 'group' }, { id: TOPIC, name: 'Launch', kind: 'topic' }, { id: AGENT_CHAT, name: '', kind: 'ai', peer_user_id: AGENT }],
+    chats: [{ id: CHAT, name: 'Design review', kind: 'group' }, { id: TOPIC, name: 'Launch', kind: 'topic' }, { id: AGENT_CHAT, name: '', kind: 'dm', peer_user_id: AGENT }],
     identitiesById: { [ALICE]: { id: ALICE, display_name: 'Alice', type: 'human' }, [AGENT]: { id: AGENT, display_name: 'Helper', type: 'agent' } } }
   const markdown = createElement(Markdown, { trust, content, mentionMarker, messageChat })
   await act(async () => {
@@ -76,8 +89,8 @@ const pills = () => [...container.querySelectorAll<HTMLAnchorElement>('a.gg-md-m
 
 describe('a message Cite composed reads as it was written', () => {
   it("draws a chat folder file's cite as the pill to its lines, and a computer file's as its quote and its path", async () => {
-    mocks.fileMetadata.mockResolvedValue({ status: 'ready', revision: { source: 'managed-object', version: 2, file_name: 'pricing.txt', content_type: 'text/plain', size_bytes: 120 } })
-    const target = groupFileLink(DOC, { version: 2, at: { lines: '2' } })
+    mocks.fileMetadata.mockResolvedValue({ status: 'ready', revision: { source: 'managed-object', file_name: 'pricing.txt', content_type: 'text/plain', size_bytes: 120 } })
+    const target = groupFileLink(DOC, { at: { lines: '2' } })
     // Word for word what Cite drafts (selectionCite): a pill per place, named by the file and its lines.
     const folder = pillCite('', [{ label: 'pricing.txt (Line 2)', target }]).draft
     const computer = '> Pro: 99 a month, 5 seats included\n\nnotes.txt (Line 2): /home/me/notes.txt'
@@ -92,10 +105,10 @@ describe('a message Cite composed reads as it was written', () => {
 
 describe('chat link pills, drawn in place', () => {
   it('draws a file link as the file pill with the file name, in the sentence; it is not an @ mention', async () => {
-    mocks.fileMetadata.mockResolvedValue({ status: 'ready', revision: { source: 'managed-object', version: 2, file_name: 'plan.pdf', content_type: 'application/pdf', size_bytes: 2048 } })
-    await render(`see [the spec](${groupFileLink(DOC, { version: 2 })}) before Friday`)
+    mocks.fileMetadata.mockResolvedValue({ status: 'ready', revision: { source: 'managed-object', file_name: 'plan.pdf', content_type: 'application/pdf', size_bytes: 2048 } })
+    await render(`see [the spec](${groupFileLink(DOC)}) before Friday`)
     await settle(() => expect(pills()[0]?.textContent).toBe('plan.pdf'))
-    expect(mocks.fileMetadata).toHaveBeenCalledWith(DOC, 2)
+    expect(mocks.fileMetadata).toHaveBeenCalledWith(DOC)
     // Only an @ pill copies back as `@[name](link)` (hookFilePillCopy); a link pill copies as its words.
     expect(pills()[0]?.dataset.mentionKind).toBe('link')
     expect(pills()[0]?.querySelector('.gg-md-mention-icon')).not.toBeNull()
@@ -113,31 +126,31 @@ describe('chat link pills, drawn in place', () => {
 
   it('names a direct chat with an agent by the agent (that chat has no name of its own), and a task link by its title', async () => {
     // This computer's list is in the directory too (the signed-in shell keeps it live there).
-    machines([{ id: HERE, sessions: [{ conversationId: TASK, title: 'Fix the login' }] }])
-    await render(`ask [it](${conversationLink(AGENT_CHAT)}) about [the task](gugu://session/${TASK}) or [that one](gugu://session/cccccccc-cccc-4ccc-8ccc-cccccccccccc)`)
-    await settle(() => expect(pills().map(pill => pill.textContent)).toEqual(['Helper', 'Fix the login', 'Agent 不可用']))
+    machines([{ id: HERE, sessions: [{ conversationId: SESSION, title: 'Fix the login' }] }])
+    await render(`ask [it](${conversationLink(AGENT_CHAT)}) about [the task](gugu://session/${SESSION}) or [that one](gugu://session/cccccccc-cccc-4ccc-8ccc-cccccccccccc)`)
+    await settle(() => expect(pills().map(pill => pill.textContent)).toEqual(['Helper', 'Fix the login', '智能体不可用']))
     expect(pills().map(pill => !!pill.querySelector('.gg-md-mention-icon svg'))).toEqual([true, true, false])
   })
 
   // Owner 2026-11-27: `session:` and the first 8+ characters in a message is the same pill, matched among the reader's sessions.
   it('draws session:<prefix> in a message as the task pill; several offer the candidates; a link names its task whole', async () => {
     const TWIN = 'bbbbbbbb-0000-4bbb-8bbb-bbbbbbbbbbbb'
-    machines([{ id: HERE, sessions: [{ conversationId: TASK, title: 'Fix the login' }] }, { id: SERVER, sessions: [{ conversationId: REMOTE_TASK, title: 'Deploy docs' }] }])
+    machines([{ id: HERE, sessions: [{ conversationId: SESSION, title: 'Fix the login' }] }, { id: SERVER, sessions: [{ conversationId: REMOTE_SESSION, title: 'Deploy docs' }] }])
     await render('lane session:dddddddd, and gugu://session/dddddddd', 'chat', 'chat', undefined, CHAT)
-    await settle(() => expect(pills().map(pill => pill.textContent)).toEqual(['Deploy docs', 'Agent 不可用']))
+    await settle(() => expect(pills().map(pill => pill.textContent)).toEqual(['Deploy docs', '智能体不可用']))
     await act(async () => { pills()[0]!.click() })
     await vi.waitFor(() => expect(openPhoneLink).toHaveBeenCalledTimes(1))
-    expect(openPhoneLink.mock.calls[0]![0]).toMatchObject({ kind: 'session', sessionId: REMOTE_TASK })
-    machines([{ id: HERE, sessions: [{ conversationId: TASK, title: 'Fix the login' }, { conversationId: TWIN, title: 'Fix the logout' }] }])
+    expect(openPhoneLink.mock.calls[0]![0]).toMatchObject({ kind: 'session', sessionId: REMOTE_SESSION })
+    machines([{ id: HERE, sessions: [{ conversationId: SESSION, title: 'Fix the login' }, { conversationId: TWIN, title: 'Fix the logout' }] }])
     await render('lane session:bbbbbbbb', 'chat', 'chat', undefined, CHAT)
-    await settle(() => expect(pills().map(pill => pill.textContent)).toEqual(['2 个 Agent']))
+    await settle(() => expect(pills().map(pill => pill.textContent)).toEqual(['2 个智能体']))
   })
 
   // A task on another machine of the account is named the way a click finds it: by the session directory.
   it('names a task link on another machine by its title, and keeps the words while a machine is still being read', async () => {
-    machines([{ id: HERE }, { id: SERVER, sessions: [{ conversationId: REMOTE_TASK, title: 'Deploy docs' }] }])
-    await render(`see [the lane](gugu://session/${REMOTE_TASK}) and [that one](gugu://session/cccccccc-cccc-4ccc-8ccc-cccccccccccc)`)
-    await settle(() => expect(pills().map(pill => pill.textContent)).toEqual(['Deploy docs', 'Agent 不可用']))
+    machines([{ id: HERE }, { id: SERVER, sessions: [{ conversationId: REMOTE_SESSION, title: 'Deploy docs' }] }])
+    await render(`see [the lane](gugu://session/${REMOTE_SESSION}) and [that one](gugu://session/cccccccc-cccc-4ccc-8ccc-cccccccccccc)`)
+    await settle(() => expect(pills().map(pill => pill.textContent)).toEqual(['Deploy docs', '智能体不可用']))
     machines([{ id: HERE }, { id: SERVER, reading: true }])
     await settle(() => expect(pills().map(pill => pill.textContent)).toEqual(['the lane', 'that one']))
     expect(pills().map(pill => pill.dataset.unavailable)).toEqual([undefined, undefined])
@@ -161,13 +174,13 @@ describe('chat link pills, drawn in place', () => {
   it('opens the file of a message that is an attachment, and goes to any other message', async () => {
     const TEXT = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc'
     mocks.getMessageById.mockImplementation(async (id: string) => id === MESSAGE
-      ? { id: MESSAGE, chat_id: CHAT, sender_user_id: ALICE, content: '[附件] shot.png (image/png)\n[Size] 2048\n[Kind] image', content_type: 'attachment', file_item_id: DOC, file_version: 3, retracted_at: null }
+      ? { id: MESSAGE, chat_id: CHAT, sender_user_id: ALICE, content: '[附件] shot.png (image/png)\n[Size] 2048\n[Kind] image', content_type: 'attachment', file_item_id: DOC, retracted_at: null }
       : { id: TEXT, chat_id: CHAT, sender_user_id: ALICE, content: 'Ship it', retracted_at: null })
     await render(`[the shot](${conversationLink(CHAT, MESSAGE)}) [the decision](${conversationLink(CHAT, TEXT)})`)
     await settle(() => expect(pills().map(pill => pill.textContent)).toEqual(['Alice：shot.png', 'Alice：Ship it']))
     await act(async () => { pills()[0]!.click() })
     await vi.waitFor(() => expect(openPhoneLink).toHaveBeenCalledTimes(1))
-    expect(openPhoneLink.mock.calls[0]![0]).toMatchObject({ kind: 'file', itemId: DOC, version: 3 })
+    expect(openPhoneLink.mock.calls[0]![0]).toMatchObject({ kind: 'file', itemId: DOC })
     expect(openPhoneLink.mock.calls[0]![1]).toMatchObject({ message: { id: MESSAGE } })
     await act(async () => { pills()[1]!.click() })
     await vi.waitFor(() => expect(openPhoneLink).toHaveBeenCalledTimes(2))
@@ -196,9 +209,9 @@ describe('chat link pills, drawn in place', () => {
   })
 
   it('a file and a message read before whose reads again fail keep their names, greyed with the reason (❌ drawn as current)', async () => {
-    mocks.fileMetadata.mockResolvedValue({ status: 'ready', revision: { source: 'managed-object', version: 2, file_name: 'plan.pdf', content_type: 'application/pdf', size_bytes: 2048 } })
+    mocks.fileMetadata.mockResolvedValue({ status: 'ready', revision: { source: 'managed-object', file_name: 'plan.pdf', content_type: 'application/pdf', size_bytes: 2048 } })
     mocks.getMessageById.mockResolvedValue({ id: MESSAGE, chat_id: CHAT, sender_user_id: ALICE, content: 'Ship it', retracted_at: null })
-    await render(`[the spec](${groupFileLink(DOC, { version: 2 })}) [the decision](${conversationLink(CHAT, MESSAGE)})`)
+    await render(`[the spec](${groupFileLink(DOC)}) [the decision](${conversationLink(CHAT, MESSAGE)})`)
     await settle(() => expect(pills().map(pill => pill.textContent)).toEqual(['plan.pdf', 'Alice：Ship it']))
     expect(pills().map(pill => pill.dataset.unavailable)).toEqual([undefined, undefined])
     mocks.fileMetadata.mockRejectedValue(new Error('offline'))

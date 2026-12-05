@@ -20,8 +20,11 @@ interface DatabaseClient {
   query<Row = Record<string, unknown>>(sql: string, values?: unknown[]): Promise<{ rows: Row[]; fields: Array<{ name: string }> }>
 }
 const { Client } = createRequire(import.meta.url)('pg') as {
-  Client: new (config: { connectionString: string }) => DatabaseClient
+  Client: new (config: { connectionString: string; types: { getTypeParser: (oid: number) => (value: string) => unknown } }) => DatabaseClient
 }
+const { getTypeParser } = createRequire(import.meta.url)('pg').types as { getTypeParser: (oid: number) => (value: string) => unknown }
+// Timestamps stay the text PostgREST answers with (a stamp is an opaque string handed back as given), not a JS Date.
+const TIMESTAMPTZ = 1184
 const connectionString = (process.env.GUGU_INTEGRATION_DATABASE_URL ?? '').trim()
 let db: DatabaseClient
 beforeAll(async () => {
@@ -30,7 +33,7 @@ beforeAll(async () => {
     || !['127.0.0.1', 'localhost', '[::1]'].includes(target.hostname)) {
     throw new Error('workspaceAgentScope6492 requires loopback PostgreSQL')
   }
-  db = new Client({ connectionString })
+  db = new Client({ connectionString, types: { getTypeParser: (oid) => (oid === TIMESTAMPTZ ? (value: string) => value : getTypeParser(oid)) } })
   await db.connect()
 })
 afterAll(async () => { await db?.end() })
@@ -133,10 +136,10 @@ const client = {
   },
 }
 vi.mock('@gugu/core/cloud/supabase', () => ({ createGuguSupabaseClient: () => client }))
-vi.mock('@main/core/extensions/account-token', () => ({ currentAccountAccessToken: async () => `h.${Buffer.from(JSON.stringify({ sub: current!.owner })).toString('base64url')}.s` }))
-vi.mock('@main/core/extensions/file-sync', () => ({ fileSync: { ensureFor: () => undefined } }))
+vi.mock('@main/core/apps/account-token', () => ({ currentAccountAccessToken: async () => `h.${Buffer.from(JSON.stringify({ sub: current!.owner })).toString('base64url')}.s` }))
+vi.mock('@main/core/apps/file-sync', () => ({ fileSync: { ensureFor: () => undefined } }))
 vi.mock('@main/lib/logger', () => ({ log: { warn: () => undefined } }))
-const { handedChatsAs } = await import('../../../apps/desktop/electron/session/main/core/extensions/extension-program-surface')
+const { handedChatsAs } = await import('../../../apps/desktop/electron/session/main/core/apps/app-program-surface')
 
 /** Staged uploads (the bytes the attachments function would read back from OSS), by staging key. */
 const staged = new Map<string, Uint8Array>()
@@ -169,8 +172,8 @@ vi.mock('@gugu/core/cloud/attachmentsApi', async (importOriginal) => {
       }
       const as = args.as_user_id ?? current!.owner
       const { data, error } = args.item_id
-        ? await client.rpc('file_replace_as', { p_staging_key: key, p_item_id: args.item_id, p_as_user_id: as, p_expected_version: args.expected_version })
-        : await client.rpc('file_place_as', { p_staging_key: key, p_chat_id: args.chat_id, p_as_user_id: as, p_file_name: args.file_name, p_folder: args.folder ?? null, p_source_message_ids: args.source_message_ids ?? [] })
+        ? await client.rpc('file_replace_as', { p_staging_key: key, p_item_id: args.item_id, p_as_user_id: as, p_expected_updated_at: args.expected_updated_at })
+        : await client.rpc('file_place_as', { p_staging_key: key, p_chat_id: args.chat_id, p_as_user_id: as, p_file_name: args.file_name, p_folder: args.folder ?? null, p_source_message_ids: args.source_message_ids ?? [], p_read_only: args.read_only ?? false })
       if (error) {
         const [status, code] = error.hint === 'workspace_version_conflict' ? [409, 'version_conflict']
           : /not a chat you are a member of|Not allowed to act as|permission denied/i.test(error.message) ? [403, 'denied'] : [400, 'invalid']
@@ -235,7 +238,7 @@ describe('topic resources use the source container through the real App SDK and 
     expect((await files.groupFiles(w.group, { asAgent: w.agent })).map((entry) => entry.id)).toContain(made.id)
   })
 
-  it.each(['group', 'dm', 'ai'] as const)('%s topics create/list/open the source file, and reject another source', async (kind) => {
+  it.each(['group', 'dm'] as const)('%s topics create/list/open the source file, and reject another source', async (kind) => {
     const w = await world()
     if (kind !== 'group') {
       const dm = randomUUID()
@@ -300,11 +303,11 @@ describe('#6492 an App acting for an agent, against the migrated database', () =
     const { files, surface } = agentFiles(w)
     // 库的拒绝原文随私聊放开(gugu-supabase #97)从「a group or topic」改成「a chat」:这里只核不变的那半句。
     await expect(files.groupFiles(w.group, { asAgent: w.agent })).rejects.toMatchObject({ code: 'denied', message: expect.stringMatching(/you are a member of/) })
-    await expect(files.versions(surface, { ref: { id: doc } })).rejects.toMatchObject({ code: 'not-found' })
+    await expect(files.openTarget(surface, { ref: { chat: w.group, id: doc } })).rejects.toMatchObject({ code: 'not-found' })
 
     await join(w)
     expect((await files.groupFiles(w.group, { asAgent: w.agent })).map((entry) => entry.id)).toEqual([doc])
-    expect(await files.versions(surface, { ref: { id: doc } })).toEqual([])
+    expect(await files.openTarget(surface, { ref: { chat: w.group, id: doc } })).toMatchObject({ chatId: w.group, itemId: doc })
   })
 
   it('a folder past 1,000 items reads whole when the database leaves total out (gugu-supabase workspace_list_recent_page): every row, once', async () => {
@@ -338,7 +341,7 @@ describe('#6492 an App acting for an agent, against the migrated database', () =
       await db.query('RESET role')
       return fields.map((field) => field.name).sort()
     }
-    const meta = ['chat_id', 'content_type', 'created_at', 'created_by', 'filename', 'id', 'kind', 'pointer', 'size_bytes', 'source_message_ids', 'updated_at', 'version']
+    const meta = ['chat_id', 'content_type', 'created_at', 'created_by', 'filename', 'id', 'kind', 'pointer', 'size_bytes', 'source_message_ids', 'updated_at']
     // get_as also hands back the file's epoch: the agent opens <id>@<epoch> on the file service (gugu-supabase 20260929192000, F16).
     // 子文件夹(gugu-supabase 20261016012659)起 get / list 每行还带 parent_id / system_role / path:这两条只钉「至少有这些」,新旧库都过。
     expect(await columnsOf('SELECT * FROM chat.workspace_get_as($1, $2)', [created.id, w.agent])).toEqual(expect.arrayContaining([...meta, 'inline_text', 'epoch']))
@@ -446,38 +449,33 @@ describe('#6492 an App acting for an agent, against the migrated database', () =
   })
 })
 
-/** G1(gugu-supabase 20261011011000):agent 的 edit(item_id, path)经 files.replace 换版本 —— 和人在 App 里换版本同一个 RPC。 */
-describe('G1 files.replace acting for an agent: a stored file\'s next version', () => {
-  it('同一个条目、version 2、历史两版(各是一份 blob);文本文件不换;删掉时客户端不删字节', async () => {
+/** G1(gugu-supabase 20261011011000):agent 的新内容经 files.replace 换进同一个文件 —— 和人在 App 里换内容同一个 RPC。一个文件就是一个对象:没有历史版本。 */
+describe('G1 files.replace acting for an agent: new content for a stored file', () => {
+  it('same item, new bytes in place, no versions kept; a stale or missing stamp is refused; a text file is not replaced; removing it deletes no bytes here', async () => {
     const w = await world()
     await join(w)
     const { files, surface, bytes } = agentFiles(w)
     const [uploaded] = await files.upload(w.group, [{ name: 'deck.pptx', contentType: '', bytes: bytes([1, 2, 3]) }], { asAgent: w.agent })
     const blobOf = async () => (await db.query<{ blob_id: string }>('SELECT blob_id FROM chat.workspace_items WHERE id = $1', [uploaded!.id])).rows[0]!.blob_id
     const first = await blobOf()
-    const replaced = await files.replace(surface, { ref: { id: uploaded!.id }, file: { name: '', contentType: '', bytes: bytes([4, 5, 6, 7]) }, expectedVersion: uploaded!.version })
-    expect(replaced).toMatchObject({ id: uploaded!.id, name: 'deck.pptx', version: 2 })
+    const replaced = await files.replace(surface, { ref: { id: uploaded!.id }, file: { name: '', contentType: '', bytes: bytes([4, 5, 6, 7]) }, expectedUpdatedAt: uploaded!.updatedAt })
+    expect(replaced).toMatchObject({ id: uploaded!.id, name: 'deck.pptx', readOnly: false })
+    expect(replaced).not.toHaveProperty('version')
     expect(Number(replaced.size)).toBe(4)
     const second = await blobOf()
     expect(second).not.toBe(first)
-    const versions = await db.query<{ n: number; blob_id: string; made_by: string }>(
-      'SELECT n, blob_id, made_by FROM chat.workspace_item_versions WHERE item_id = $1 ORDER BY n', [uploaded!.id])
-    expect(versions.rows).toEqual([
-      { n: 1, blob_id: first, made_by: w.agent },
-      { n: 2, blob_id: second, made_by: w.agent },
-    ])
-    // 10-13 换版本要说清从哪一版改起:没说 ⇒ 拒,一个字节都不传;说的是旧版 ⇒ 库里拒,条目还是第 2 版。
+    // 10-13 换内容要说清从哪里改起(updatedAt):没说 ⇒ 拒,一个字节都不传;说的是旧的 ⇒ 库里拒,内容还是刚换的那份。
     const before = staged.size
-    await expect(files.replace(surface, { ref: { id: uploaded!.id }, file: { name: '', contentType: '', bytes: bytes([8]) }, expectedVersion: undefined }))
-      .rejects.toMatchObject({ code: 'invalid', message: expect.stringMatching(/needs the version you started from/) })
+    await expect(files.replace(surface, { ref: { id: uploaded!.id }, file: { name: '', contentType: '', bytes: bytes([8]) } }))
+      .rejects.toMatchObject({ code: 'invalid', message: expect.stringMatching(/needs what you started from/) })
     expect(staged.size).toBe(before)
-    await expect(files.replace(surface, { ref: { id: uploaded!.id }, file: { name: '', contentType: '', bytes: bytes([8]) }, expectedVersion: 1 }))
-      .rejects.toMatchObject({ code: 'content-changed', message: expect.stringMatching(/is version 2 now, not 1/) })
+    await expect(files.replace(surface, { ref: { id: uploaded!.id }, file: { name: '', contentType: '', bytes: bytes([8]) }, expectedUpdatedAt: '2000-01-01T00:00:00Z' }))
+      .rejects.toMatchObject({ code: 'content-changed', message: expect.stringMatching(/changed after it was read/) })
     expect(await blobOf()).toBe(second)
-    // A text document's next version goes to the server's door too (API 67), never refused here: the database takes it only
+    // A text document's new content goes to the server's door too (API 67), never refused here: the database takes it only
     // once the file service has checked it against the live text (prepared), which this fixture has no service for.
     const doc = await files.create(w.group, { name: 'Notes.md', content: 'x' }, { asAgent: w.agent })
-    await expect(files.replace(surface, { ref: { id: doc.id }, file: { name: '', contentType: '', bytes: bytes('# y') }, expectedVersion: doc.version }))
+    await expect(files.replace(surface, { ref: { id: doc.id }, file: { name: '', contentType: '', bytes: bytes('# y') }, expectedUpdatedAt: doc.updatedAt }))
       .rejects.toThrow(/Document replacement is not prepared/)
 
     removed.length = 0

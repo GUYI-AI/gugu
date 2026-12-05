@@ -12,12 +12,12 @@ import { canBeReply, isHookNoticeItem } from '@gugu/session-core/session-record/
 import { localDayKey } from '@session-chat/lib/day-boundary';
 import { formatElapsed } from '@session-chat/lib/format-elapsed';
 import { isGuguSilence } from '@gugu/core/local/agent/silenceMarker';
-import type { ChatItem, ChatMessage, TranscriptItem, TranscriptTurn, TurnProcessItem } from '@session-chat/model';
+import type { ChatItem, StartPhase, TranscriptItem, TranscriptTurn, TurnProcessItem } from '@session-chat/model';
 export { isEmptyAgentTurn } from './turn-visibility';
 
 /** Returns true when the item is a user-role message (boundary seam sentinel). */
 export function itemIsUser(item: ChatItem): boolean {
-  return item.kind === 'message' && (item as ChatMessage).role === 'user';
+  return item.kind === 'message' && item.role === 'user';
 }
 
 /**
@@ -34,7 +34,7 @@ const isAssistantMessage = (item: ChatItem): boolean => canBeReply(item as Trans
 
 /** 这一条里 agent 说的话:它自己的回复,或经 message_send / session_message 说出去的那段(`agentSendOf`)。 */
 function replyText(item: ChatItem): string {
-  return item.kind === 'message' ? ((item as ChatMessage).text ?? '') : (agentSendOf(item as TranscriptItem)?.text ?? '');
+  return item.kind === 'message' ? item.text : (agentSendOf(item as TranscriptItem)?.text ?? '');
 }
 
 /**
@@ -45,7 +45,7 @@ function replyText(item: ChatItem): string {
  * 就会写出编出来的用时(#55 review)。所以通知的时刻只在有钟的轮里算数。
  */
 function itemAt(item: ChatItem, clocked: boolean): number | undefined {
-  if (item.kind === 'message') return (item as ChatMessage).at;
+  if (item.kind === 'message') return item.at;
   if (item.kind === 'session-notice') return clocked ? (item as TranscriptSessionNotice).at : undefined;
   if (item.kind === 'compaction') return (item as TranscriptCompaction).startedAt;
   if (item.kind === 'context-reset') return (item as TranscriptContextReset).at;
@@ -57,8 +57,8 @@ function itemAt(item: ChatItem, clocked: boolean): number | undefined {
  * 它们不是 agent 又去干活了,所以不打断「钩子紧跟在结束语后面」(#55 review)。
  */
 function isPassingEvent(item: ChatItem): boolean {
-  if (item.kind === 'session-notice' || item.kind === 'subagent-done-tool-call' || item.kind === 'background-command-done-tool-call') return true;
-  return item.kind === 'message' && isGuguSilence((item as ChatMessage).text);
+  return item.kind === 'session-notice' || item.kind === 'subagent-done-tool-call'
+    || item.kind === 'background-command-done-tool-call' || (item.kind === 'message' && isGuguSilence(item.text));
 }
 
 // ── Turn process fold (#4874) ─────────────────────────────────────────────────
@@ -169,15 +169,18 @@ function planLiveTurnFold(turn: TranscriptTurn): TurnFoldPlan | null {
   if (turn.outcome && turn.outcome.kind !== 'done') return null;
   const plan = segmentTurn(turn);
   const last = plan.segments[plan.segments.length - 1];
-  if (last) {
-    let end = 1;
-    while (end < last.tail.length && !staysOutside(last.tail[end] as ChatItem)) end++;
-    if (last.tail.slice(1, end).some(isWork)) {
-      last.process = [...last.process, ...last.tail.slice(0, end)];
-      last.tail = last.tail.slice(end);
-    }
+  let end = 1;
+  while (end < last.tail.length && !staysOutside(last.tail[end])) end++;
+  if (last.tail.slice(1, end).some(isWork)) {
+    last.process = [...last.process, ...last.tail.slice(0, end)];
+    last.tail = last.tail.slice(end);
   }
   return foldable(plan);
+}
+
+function userLeadLength(items: readonly ChatItem[]): number {
+  const firstNonUser = items.findIndex((item) => !itemIsUser(item));
+  return firstNonUser === -1 ? items.length : firstNonUser;
 }
 
 /** 一轮里永远画在折叠之外的:边界线、人说的话、问人的那一下(见 `splitAtContextBoundaries`)。 */
@@ -197,8 +200,7 @@ function isWork(item: ChatItem): boolean {
 function segmentTurn(turn: TranscriptTurn): TurnFoldPlan {
   const items = turn.items as readonly ChatItem[];
   const clocked = turn.startedAt !== undefined;
-  let leadEnd = 0;
-  while (leadEnd < items.length && itemIsUser(items[leadEnd])) leadEnd++;
+  const leadEnd = userLeadLength(items);
 
   // 切点 = 紧跟在 agent 一句话后面的钩子通知（那句话 = 这一段的「结束语」）。
   // 通知本身不是回复（`isAssistantMessage` 已经把它排除），所以它落进下一段的过程里，
@@ -206,19 +208,7 @@ function segmentTurn(turn: TranscriptTurn): TurnFoldPlan {
   // ⚠️ 只认「紧跟」：说完那句话 agent 又去干活了（思考、工具、压缩……），钩子就不是在它收尾之后响的
   // （#55：自动压缩之后的 `SessionStart:compact`）—— 在那里切，夹在中间的那几步会落进一段起点比它们
   // 还晚的头里。夹着的只是事件（`isPassingEvent`）不算干活。
-  const cuts: { reply: number; notice: number }[] = [];
-  let pendingReply = -1;
-  for (let i = leadEnd; i < items.length; i++) {
-    const item = items[i] as ChatItem;
-    if (isAssistantMessage(item)) {
-      pendingReply = i;
-    } else if (isHookNotice(item)) {
-      if (pendingReply !== -1) cuts.push({ reply: pendingReply, notice: i });
-      pendingReply = -1;
-    } else if (!isPassingEvent(item)) {
-      pendingReply = -1;
-    }
-  }
+  const cuts = replyCuts(items, leadEnd);
 
   const segments: TurnFoldSegment[] = [];
   let start = leadEnd;
@@ -234,17 +224,11 @@ function segmentTurn(turn: TranscriptTurn): TurnFoldPlan {
     openedAt = itemAt(items[cut.notice] as ChatItem, clocked);
   }
   // 「最后一条回复」= 最后一条 agent **自己**说的话（末段之内）。
-  let lastReply = -1;
-  for (let i = items.length - 1; i >= start; i--) {
-    if (isAssistantMessage(items[i] as ChatItem)) {
-      lastReply = i;
-      break;
-    }
-  }
-  // 整轮一句话都没说、却以钩子的话收尾：那往往就是「为什么停在这里」的唯一说明（`preventContinuation`），
-  // 留在外面（#55 review：钩子通知不再是边界线之后，它本会跟着过程一起折没）。
+  const lastReply = items.findLastIndex((item, i) => i >= start && isAssistantMessage(item));
+  // #55 没有助手回复时，末尾的 hook 可能是唯一停因；随过程一起折会让它消失。
+  // 没有回复时，把结尾的钩子说明留在折叠外（`preventContinuation`，#55）。
   let tailStart = lastReply;
-  if (tailStart === -1 && cuts.length === 0) {
+  if (tailStart === -1 && !cuts.length) {
     let k = items.length;
     while (k > start && isHookNotice(items[k - 1] as ChatItem)) k--;
     if (k < items.length) tailStart = k;
@@ -272,6 +256,24 @@ function segmentTurn(turn: TranscriptTurn): TurnFoldPlan {
     (i) => i !== -1 && replyText(items[i] as ChatItem).trim().length > 0
   );
   return { leading: items.slice(0, leadEnd), segments: visible, spoke };
+}
+
+/** The cut points of `segmentTurn`: a hook notice that directly follows an agent reply, from `leadEnd` on. */
+function replyCuts(items: readonly ChatItem[], leadEnd: number): { reply: number; notice: number }[] {
+  const cuts: { reply: number; notice: number }[] = [];
+  let pendingReply = -1;
+  for (let i = leadEnd; i < items.length; i++) {
+    const item = items[i] as ChatItem;
+    if (isAssistantMessage(item)) {
+      pendingReply = i;
+    } else if (isHookNotice(item)) {
+      if (pendingReply !== -1) cuts.push({ reply: pendingReply, notice: i });
+      pendingReply = -1;
+    } else if (!isPassingEvent(item)) {
+      pendingReply = -1;
+    }
+  }
+  return cuts;
 }
 
 /**
@@ -372,58 +374,54 @@ export function planTurnFoldRuns(
    */
   headLiveAgentTurn = false
 ): { folds: (TurnFoldPlan | null)[]; runs: Map<number, TurnFoldRun>; absorbed: boolean[] } {
-  const foldPlans = turns.map((turn, i) =>
-    !enabled ? null : live && i === turns.length - 1 ? planLiveTurnFold(turn) : planTurnFold(turn)
-  );
+  const foldPlans = turns.map((turn, i) => enabled
+    ? (live && i === turns.length - 1 ? planLiveTurnFold(turn) : planTurnFold(turn)) : null);
   /** 被前面的锚吸收掉的回合，主循环整个跳过。 */
   const absorbed = new Array<boolean>(turns.length).fill(false);
   /** 锚的合并结果，键是锚在 `turns` 里的下标。 */
   const foldRuns = new Map<number, TurnFoldRun>();
-  {
-    let anchor = -1;
-    let dayCursor = prevDayKey;
-    for (let i = 0; i < turns.length; i++) {
-      const turn = turns[i];
-      const opensDay = turn.startedAt !== undefined && localDayKey(turn.startedAt) !== dayCursor;
-      if (turn.startedAt !== undefined) dayCursor = localDayKey(turn.startedAt);
-      const fold = foldPlans[i];
-      if (!fold) {
-        anchor = -1;
-        continue;
-      }
-      const run = anchor >= 0 ? foldRuns.get(anchor) : undefined;
-      // 接得上的是锚的**末段**：只有它还没有尾巴，后面的内容才不会被搬到一条回复的另一侧。
-      const open = run?.segments[run.segments.length - 1];
-      if (run && open && open.tail.length === 0 && fold.leading.length === 0 && !opensDay) {
-        const [first, ...rest] = copySegments(fold.segments);
-        open.process.push(...(first as TurnFoldSegment).process);
-        open.tail = [...(first as TurnFoldSegment).tail];
-        run.segments.push(...rest);
-        run.turnCount += 1;
-        // 并进来的这一段什么时候结束的,整条就什么时候结束 —— 时间头说的是从头到尾。
-        run.endedAt = turn.endedAt;
-        run.completed = turn.outcome?.kind === 'done';
-        // 整个跳过是安全的：被吸收的回合按上面的条件不开新的一天；而折叠本身就要求
-        // `!ctx.active`（不会有 working 行）与 outcome 为 done（不会有 turn-outcome 行），
-        // 所以主循环里那三样它一样都产不出来。
-        absorbed[i] = true;
-        continue;
-      }
-      // agent 自己开头、一句话没说的一轮(只有完成通知、`[NO_REPLY]`)不折,也不当锚(#69):折起来外面
-      // 只剩一个空头;当锚的话,下一次被叫醒的那一轮会并进来,头上的用时就把两次之间的空闲也算进去了。
-      if (fold.leading.length === 0 && turn.initiator !== 'user' && !fold.spoke && !(headLiveAgentTurn && live && i === turns.length - 1)) {
-        foldPlans[i] = null;
-        anchor = -1;
-        continue;
-      }
-      anchor = i;
-      foldRuns.set(i, {
-        segments: copySegments(fold.segments),
-        turnCount: 1,
-        endedAt: turn.endedAt,
-        completed: turn.outcome?.kind === 'done',
-      });
+  let anchor = -1;
+  let dayCursor = prevDayKey;
+  for (let i = 0; i < turns.length; i++) {
+    const turn = turns[i];
+    const opensDay = turn.startedAt !== undefined && localDayKey(turn.startedAt) !== dayCursor;
+    if (turn.startedAt !== undefined) dayCursor = localDayKey(turn.startedAt);
+    const fold = foldPlans[i];
+    if (!fold) {
+      anchor = -1;
+      continue;
     }
+    const run = anchor >= 0 ? foldRuns.get(anchor) : undefined;
+    // 接得上的是锚的**末段**：只有它还没有尾巴，后面的内容才不会被搬到一条回复的另一侧。
+    const open = run?.segments.at(-1);
+    if (run && open && !open.tail.length && !fold.leading.length && !opensDay) {
+      const [first, ...rest] = copySegments(fold.segments);
+      open.process.push(...first.process);
+      open.tail = first.tail;
+      run.segments.push(...rest);
+      run.turnCount++;
+      run.endedAt = turn.endedAt;
+      run.completed = turn.outcome?.kind === 'done';
+      // 整个跳过是安全的：被吸收的回合按上面的条件不开新的一天；而折叠本身就要求
+      // `!ctx.active`（不会有 working 行）与 outcome 为 done（不会有 turn-outcome 行），
+      // 所以主循环里那三样它一样都产不出来。
+      absorbed[i] = true;
+      continue;
+    }
+    // agent 自己开头、一句话没说的一轮(只有完成通知、`[NO_REPLY]`)不折,也不当锚(#69):折起来外面
+    // 只剩一个空头;当锚的话,下一次被叫醒的那一轮会并进来,头上的用时就把两次之间的空闲也算进去了。
+    if (fold.leading.length === 0 && turn.initiator !== 'user' && !fold.spoke && !(headLiveAgentTurn && live && i === turns.length - 1)) {
+      foldPlans[i] = null;
+      anchor = -1;
+      continue;
+    }
+    anchor = i;
+    foldRuns.set(i, {
+      segments: copySegments(fold.segments),
+      turnCount: 1,
+      endedAt: turn.endedAt,
+      completed: turn.outcome?.kind === 'done',
+    });
   }
   return { folds: foldPlans, runs: foldRuns, absorbed };
 }
@@ -434,10 +432,10 @@ export function planTurnFoldRuns(
  * 「在聊天里找」(整条一次 flatten)打开的头也和画出来的对不上(#70 review)。
  */
 export function joinsFoldRunAt(turns: readonly TranscriptTurn[], index: number, enabled: boolean): boolean {
+  if (!enabled || !Number.isInteger(index) || index < 1 || index >= turns.length) return false;
   const first = turns[index];
-  if (!enabled || !first || index === 0) return false;
   const opens = (turn: TranscriptTurn) => {
-    const head = (turn.items as readonly ChatItem[])[0];
+    const head = turn.items.at(0);
     return head !== undefined && itemIsUser(head);
   };
   // 带人话开头的一轮不会并进别人(并进来要求没有开场白),它自己起一条 —— 往回找到最近的那一轮就够了。
@@ -446,7 +444,7 @@ export function joinsFoldRunAt(turns: readonly TranscriptTurn[], index: number, 
   while (start > 0 && !opens(turns[start] as TranscriptTurn)) start--;
   let prevDayKey: string | undefined;
   for (let i = start - 1; i >= 0 && prevDayKey === undefined; i--) {
-    const startedAt = turns[i]?.startedAt;
+    const startedAt = turns[i].startedAt;
     if (startedAt !== undefined) prevDayKey = localDayKey(startedAt);
   }
   return planTurnFoldRuns(turns.slice(start, index + 1), prevDayKey, true).absorbed[index - start] === true;
@@ -467,16 +465,18 @@ export function completedTurnResult(turn: TranscriptTurn, run: TurnFoldRun | und
     else if (item.kind === 'tool' || ('toolCallId' in item && item.kind !== 'subagent-done-tool-call')) lastCall = index;
   });
   if (lastReply >= 0 && lastReply > lastCall) return null;
-  const text = items.flatMap((item) => {
-    if (itemIsUser(item)) return [];
-    if (item.kind === 'message') return isGuguSilence((item as ChatMessage).text) ? [] : [(item as ChatMessage).text.trim()];
-    if (item.kind === 'thinking') return [(item as { text: string }).text];
-    const title = 'title' in item ? item.title : 'name' in item ? item.name : '';
-    const input = 'rawInput' in item && item.rawInput != null ? JSON.stringify(item.rawInput, null, 2) : '';
-    const output = 'outputText' in item ? item.outputText : 'result' in item ? item.result : '';
-    return [[title, input, output].filter((value): value is string => typeof value === 'string' && value.length > 0).join('\n')];
-  }).filter(Boolean).join('\n\n');
+  const text = items.flatMap(completionItemText).filter(Boolean).join('\n\n');
   return text || null;
+}
+
+function completionItemText(item: ChatItem): string[] {
+  if (itemIsUser(item)) return [];
+  if (item.kind === 'message') return isGuguSilence(item.text) ? [] : [item.text.trim()];
+  if (item.kind === 'thinking') return [item.text];
+  const title = 'title' in item ? item.title : 'name' in item ? item.name : '';
+  const input = 'rawInput' in item && item.rawInput != null ? JSON.stringify(item.rawInput, null, 2) : '';
+  const output = 'outputText' in item ? item.outputText : 'result' in item ? item.result : '';
+  return [[title, input, output].filter((value): value is string => typeof value === 'string' && value.length > 0).join('\n')];
 }
 
 /** 头开着没有。开关记的是「点过没有」;跑着默认摊开,所以活动层把它反过来读。 */
@@ -518,7 +518,7 @@ export function turnFoldView(
       // 中间段 上一条通知 → 下一条通知,末段 最后一条通知 → 整轮终点。任一端不知道就两格都不写,
       // 头退回「过程」—— ❌ 别拿整轮的读数去顶某一段,那是个会撒谎的计时器。
       const startedAt = segIndex === 0 ? turn.startedAt : segment.startedAt;
-      const next = merged.segments[segIndex + 1];
+      const next = merged.segments.at(segIndex + 1);
       const endedAt = next ? next.startedAt : merged.endedAt;
       return {
         process: segment.process,
@@ -565,13 +565,12 @@ export function pendingTurnHeader(
 ): { header: TurnProcessHeader; at: number } | null {
   if (!active) return null;
   const items = turn.items as readonly ChatItem[];
-  let lead = 0;
-  while (lead < items.length && itemIsUser(items[lead] as ChatItem)) lead++;
+  const lead = userLeadLength(items);
   if (lead === items.length) return { header: placeholderTurnHeader(turnProcessId(turn.id)), at: lead };
   if (!folding || !(lead > 0 || turn.initiator === 'user')) return null;
   const { segments } = segmentTurn(turn);
   const last = segments[segments.length - 1];
-  if (!last || last.tail.length === 0) return null;
+  if (!last.tail.length) return null;
   return { header: placeholderTurnHeader(turnProcessId(turn.id, segments.length - 1)), at: items.indexOf(last.tail[0] as ChatItem) };
 }
 
@@ -580,6 +579,13 @@ export function pendingTurnHeader(
  * (owner 2026-09-06:「结束后用用时来表达吧」);回放来的一轮两头没有时刻就只写「过程」——
  * 一个会少报的计时器比没有计时器更糟。
  */
+/** The one wording of a start phase: 「启动中 · 启动引擎」, or the phase alone when no step is known. */
+export function startPhaseLabel(starting: StartPhase, translate: (key: string, vars?: Record<string, string>) => string): string {
+  const [phase, word] = starting.split(':');
+  return word ? translate('transcript.startingStep', { phase: translate(`transcript.${phase}`), step: translate(`transcript.startWord.${word}`) })
+    : translate(`transcript.${phase}`);
+}
+
 export function turnProcessLabel(
   process: { live?: boolean; placeholder?: boolean; starting?: TurnProcessItem['starting']; startedAt?: number; endedAt?: number },
   now: number,
@@ -588,7 +594,7 @@ export function turnProcessLabel(
   const { live, startedAt, endedAt } = process;
   if (live) {
     // 占位(还没有可折的过程)与「在跑、但这一段不知道从哪开始」是两件事,两句话(#124 review)。
-    if (process.starting) return translate(`transcript.${process.starting}`);
+    if (process.starting) return startPhaseLabel(process.starting, translate);
     if (process.placeholder) return translate('transcript.turnPlaceholder');
     if (startedAt === undefined) return translate('transcript.working');
     return translate('transcript.turnElapsed', { elapsed: formatElapsed(Math.max(0, now - startedAt)) });

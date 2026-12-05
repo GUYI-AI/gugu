@@ -24,7 +24,9 @@ it('reaches an old copied-OAuth migration even after its original notice was dis
   showAgentHomeUpgradeNotice([old]);
   expect(calls.notify).toHaveBeenCalledTimes(1);
   const notice = calls.notify.mock.calls[0]![0];
-  expect(notice).toMatchObject({ ongoing: true, description: 'agentHome.codexUpgradeRelogin' });
+  expect(notice).toMatchObject({ ongoing: true });
+  // Read when drawn, so the card follows a language switch.
+  expect(notice.description()).toBe('agentHome.codexUpgradeRelogin');
   expect(calls.storage.has(notice.key)).toBe(false);
   notice.action.onClick();
   expect(calls.open).toHaveBeenCalledWith('model');
@@ -41,7 +43,7 @@ it('does not repeat a persistently dismissed OAuth warning after restart', () =>
 
 it('prompts a newly skipped OAuth sign-in but leaves API-key migrations on the ordinary notice', () => {
   showAgentHomeUpgradeNotice([home('new-oauth', 'relogin')]);
-  expect(calls.notify.mock.calls[0]![0].description).toBe('agentHome.codexUpgradeRelogin');
+  expect(calls.notify.mock.calls[0]![0].description()).toBe('agentHome.codexUpgradeRelogin');
   calls.notify.mockClear();
   showAgentHomeUpgradeNotice([home('api-key')]);
   expect(calls.notify).toHaveBeenCalledTimes(1);

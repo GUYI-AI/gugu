@@ -7,7 +7,7 @@ import type { AgentAuthContext, SubscriptionPlanReading } from '@gugu/session-co
  * 前者是真读数(这台机器从没登过)⇒ `not-signed-in`;后者是仪器失败 ⇒ `unknown`。
  * ❌ 把读不出当成没登录(失败仪器的空输出不是阴性读数)。
  */
-export type FileReading =
+type FileReading =
   | { kind: 'absent' }
   | { kind: 'unreadable' }
   | { kind: 'ok'; value: Record<string, unknown> };
@@ -51,7 +51,7 @@ export function isRecord(value: unknown): value is Record<string, unknown> {
  */
 export function relocatedAway(ctx: Pick<AgentAuthContext, 'env' | 'fsFollowsConfigRoot'>, envVars: string[]): string | undefined {
   if (ctx.fsFollowsConfigRoot) return undefined;
-  return envVars.find((name) => Boolean(ctx.env?.[name]?.trim()));
+  return envVars.find((name) => Boolean(ctx.env[name]?.trim()));
 }
 
 export function relocatedReading(envVar: string): SubscriptionPlanReading {

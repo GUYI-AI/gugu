@@ -45,7 +45,7 @@ export function cliToolEnv(recipe: CliToolRecipe, installed: InstalledCliTool): 
 }
 
 /** 进程输出的最后几行:失败时原样给人看(去掉终端颜色与二维码字符画)。 */
-export function outputTail(output: string, lines = 8): string {
+function outputTail(output: string, lines = 8): string {
   return output
     .replace(/\u001b\[[0-9;?]*[A-Za-z]/g, '')
     .split('\n')

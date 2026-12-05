@@ -2,7 +2,7 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { page } from 'vitest/browser'
 import { createReactHarness, message, renderWithAppProviders } from '../../../../../../../tests/support/testHarness'
 import type { MemberProfileCardModel } from '@/components/MemberProfileCard'
-import { serializeComposerCard } from '@gugu/core/shared/ui/taskCardModels'
+import { serializeComposerCard } from '@gugu/core/shared/ui/agentCardModels'
 import { MessageSenderProvider } from '@/components/chat/MessageSenderProvider'
 import { i18n } from '@/i18n'
 import '@/i18n/registerMessagingCatalog'
@@ -109,7 +109,7 @@ for (const mobile of [false, true]) for (const quoted of [false, true]) {
     harness = createReactHarness()
     harness.container.className = 'gugu-skin emlight'
     const width = mobile ? 390 : 447
-    harness.container.style.cssText = `position:fixed;left:0;top:100px;width:${width}px`
+    harness.container.style.cssText = `position:fixed;left:0;top:100px;width:${width}px;container:gg-chat-list / inline-size` // as MessageList's scroller, which sizes the message actions slot
     const agent = { ...sender, type: 'agent', displayName: 'Claude 1', ownerUserId: 'owner', ownerDisplayName: 'lane-readable1036-c38f-1030' } as MemberProfileCardModel
     const msg = message({ id: 'agent-reply', chat_id: 'group', sender_user_id: 'peer', content: 'Agent reply has enough text to fill the available message column.', is_mine: false, reply_to_message_id: quoted ? 'source' : null, reply_to_sender_user_id: 'peer', reply_to_content: 'Original' })
     await renderWithAppProviders(harness, <MessageSenderProvider message={msg} group>

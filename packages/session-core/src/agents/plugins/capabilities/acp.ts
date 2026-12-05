@@ -364,6 +364,11 @@ export interface IAcpBehavior {
    * filed under the new one. Failure must not prevent the conversation opening.
    */
   observeSessionMetadata?(ctx: Pick<AcpSpawnContext, 'env' | 'cli' | 'sessionProgram'>): Promise<(response: unknown) => Promise<void>>;
+  /**
+   * What a failure means for the person, appended to its message; undefined = nothing to add. Asked when a model
+   * cannot be applied at start, and when the agent exits before answering `initialize` (then `cause.data` carries
+   * its exit and `stderrTail`, its last lines).
+   */
   explainError?(cause: SerializedError): string | undefined;
   /** Provider-owned record/replay contract; the runtime does not infer it from the provider id. */
   historyRecovery?: {
@@ -524,9 +529,10 @@ export interface IAcpBehavior {
    * which the probe deletes afterwards. Two uses today: a harness that persists every `session/new` (without it each
    * probe leaves an empty, untitled session in the user's own history; DeepSeek Harness lists them in its app), and
    * the opencode family, whose probe skips external plugins so a cold plugin install cannot hold up the model list
-   * (`opencodeFamilyCatalogProbeOverlay`).
+   * (`opencodeFamilyCatalogProbeOverlay`). `harnessVersion` is what the session-start version gate read from the CLI
+   * this probe spawns (null when the harness declares no version requirement), for flags that only some versions have.
    */
-  catalogProbeOverlay?(scratchDir: string): { args: string[]; files: Array<{ path: string; content: string }> };
+  catalogProbeOverlay?(scratchDir: string, harnessVersion: string | null): { args: string[]; files: Array<{ path: string; content: string }> };
 
   /**
    * This harness answers `session/new` without a model option and publishes it right after in a
@@ -589,6 +595,12 @@ export type AcpRevert = {
    * that needs a request (a Promise) holds the turn's settlement until it answers.
    */
   point(agent: Pick<AcpAgentApi, 'extMethod'>, sessionId: string, response: Readonly<Record<string, unknown>>): AcpRevertPoint | null | Promise<AcpRevertPoint | null>;
+  /**
+   * The point is the agent's own id for the person's message that opened the turn, the id its record keeps on that
+   * message: the runtime's message takes it as its native id (`guguNativeMessageId`), so the record's copy of the turn
+   * takes the runtime's name by it (`HostPrompts.nameOf`). Unset = the point names something else (a turn).
+   */
+  pointIsPrompt?: true;
   /** Step back to before `before`, in place. `restoreFiles: false` must leave files untouched. Throws when it cannot. */
   revert(agent: Pick<AcpAgentApi, 'extMethod'>, sessionId: string, before: string, restoreFiles: boolean): Promise<void>;
 };

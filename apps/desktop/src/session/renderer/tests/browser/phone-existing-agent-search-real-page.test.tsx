@@ -12,7 +12,7 @@ import { SessionUiTheme } from '@/components/sessionpage/SessionUiTheme'
 import { APP_SHOW_SESSION_EVENT } from '@/session/shared/extensions/app-runtime-protocol'
 import { installIdentityDirectoryBridge, publishIdentityDirectory } from '@/lib/identityDirectoryBridge'
 import { publishChatSummaries } from '@/lib/chatSummariesBridge'
-import { publishDirectoryDevices, updateDeviceSessions, removeDeviceSessions } from '@/session/shared/remote-sessions/session-directory'
+import { publishDirectoryDevices, updateDeviceSessions, removeDeviceSessions } from '@/session/renderer/lib/remote-sessions/session-directory'
 import { chat, device, displayIdentity, createReactHarness, renderWithAppProviders } from '../../../../../../../tests/support/testHarness'
 import { until } from '../../../../../../../tests/support/awaitCondition'
 import '@/i18n/registerMainCatalog'
@@ -120,7 +120,7 @@ it('searches the real existing task sidebar and routes duplicate display names b
   await until('real catalog rows in the actual sidebar', () => panel()?.querySelectorAll('[data-testid="phone-sidebar-agent"]').length === 35)
   expect(list().firstElementChild?.firstElementChild).toBe(search())
   expect(getComputedStyle(search()).position).toBe('sticky')
-  await expect.element(page.getByTestId('phone-agents-search')).toHaveAttribute('placeholder', '搜索 Agent')
+  await expect.element(page.getByTestId('phone-agents-search')).toHaveAttribute('placeholder', '搜索智能体')
   expect(header()?.textContent).toContain('受控来源群')
   expect(document.body.textContent).not.toMatch(/agentWatch\.|shell\./)
   list().scrollTop = 400

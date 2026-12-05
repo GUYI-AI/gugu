@@ -1,7 +1,7 @@
 import { observable, runInAction } from 'mobx';
 
 /**
- * What the user folded away in the sidebar: the left list, the inner column, and the inner column's two sections.
+ * What the user folded away in the sidebar: the left list, the screen's shared inner column, and the inner column's two sections.
  * Part of the sidebar's stored snapshot (SidebarStore), which is restored before the session tree first draws, so a
  * restart or an update comes back to the same layout. Only the user's own folds live here: hover peek and zen mode are
  * of the moment and are not kept.

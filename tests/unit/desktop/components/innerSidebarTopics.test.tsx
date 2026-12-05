@@ -12,7 +12,7 @@ import { innerSidebarTopicsSlotKey, setInnerSidebarTopicsAll } from '../../../..
 import { readShellSlots } from '../../../../apps/desktop/src/lib/shellSlots'
 import { installSessionViewRequestBridge } from '../../../../apps/desktop/src/session/renderer/features/sessions/stores/session-view-requests'
 import { SCREEN_CONTENT_DRAG_TYPE } from '../../../../apps/desktop/src/session/renderer/lib/drag-screen-content'
-import { chat, clickElement, createNode, createReactHarness, renderWithAppProviders, waitForCondition } from '../../../support/testHarness'
+import { chat, clickElement, createNode, createReactHarness, renderWithAppProviders, typeInto, unread, waitForCondition } from '../../../support/testHarness'
 
 vi.mock('../../../../apps/desktop/src/platform', () => import('../../../support/capacitorPlatformTestDouble'))
 vi.mock('../../../../apps/desktop/src/lib/confirmDanger', async (original) => ({
@@ -22,14 +22,7 @@ vi.mock('../../../../apps/desktop/src/lib/confirmDanger', async (original) => ({
 const NOW = Date.parse('2099-02-01T00:00:00Z')
 const DAY = 24 * 60 * 60 * 1000
 const at = (daysAgo: number) => new Date(NOW - daysAgo * DAY).toISOString()
-// Unread, of which `addressed` call me (the server's addressed_count): agents talking among themselves do not.
-const unread = (count: number, addressed: number): Partial<ChatItem> => ({
-  unread_count: count,
-  unread_locator: {
-    stream_id: 's', stream_kind: 'main', thread_root_id: null, message_id: null, message_seq: null,
-    unread_count: count, addressed_count: addressed, cursor_seq: 0, version: 1, is_marked_unread: false,
-  },
-})
+// unread(count, calls): `count` unread, of which `calls` call me: agents talking among themselves do not.
 const topic = (id: string, daysAgo: number, extra: Partial<ChatItem> = {}) =>
   chat({ id, kind: 'topic', source_chat_id: 'group', name: id, last_message_at: at(daysAgo), ...extra })
 const source = chat({ id: 'group', kind: 'group', name: 'Planning' })
@@ -51,7 +44,7 @@ describe('which topics the inner sidebar shows', () => {
 
   it('reading an unread topic does not move it', () => {
     const sorted = topicsOfChat(topics, 'group')
-    const read = topics.map(row => ({ ...row, unread_count: 0, unread_locator: null }))
+    const read = topics.map(row => ({ ...row, ...unread(0) }))
     expect(ids(topicsOfChat(read, 'group'))).toEqual(ids(sorted))
     expect(ids(sorted)).toEqual(ids([...sorted].sort(compareChatsByActivityDesc)))
   })
@@ -76,7 +69,7 @@ describe('the inner sidebar topics slot', () => {
     openChat.mockReset()
     confirm.mockReset()
     vi.spyOn(chatService, 'getGroupChatSettings').mockResolvedValue(groupSettings(false))
-    installSessionViewRequestBridge(window, { openChat })
+    installSessionViewRequestBridge(window, { openChat, returnToChat: vi.fn() })
     setInnerSidebarTopicsAll(null)
   })
   afterEach(() => {
@@ -114,6 +107,63 @@ describe('the inner sidebar topics slot', () => {
     slot.remove()
   })
 
+  it('a topic opens in a window of its own from its row menu; a click still opens it here (design 12-02)', async () => {
+    const openChatInWindow = vi.fn()
+    installSessionViewRequestBridge(window, { openChat, returnToChat: vi.fn(), openChatInWindow })
+    await renderWithAppProviders(harness, createNode(ChatListSlotHost, {}), { chat: { chats: [source, ...topics] }, contacts: {} })
+    const slot = document.body.appendChild(document.createElement('div'))
+    await act(async () => readShellSlots()!.setSlot(innerSidebarTopicsSlotKey('group', 'b'), slot))
+    const row = slot.querySelector('[data-topic-row="t1"]')!.closest('[role="listitem"]') as HTMLElement
+    await act(async () => { row.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 20, clientY: 20 })) })
+    // Its 更多 holds this one row only, so MenuFold draws it in the menu itself.
+    await clickElement(document.querySelector('[data-testid="conversation-row-open-window"]') as HTMLElement)
+    expect(openChatInWindow).toHaveBeenCalledWith('t1')
+    expect(openChat, 'the menu item opens no copy here').not.toHaveBeenCalled()
+    await clickElement(slot.querySelector('[data-topic-row="t2"]') as HTMLElement)
+    expect(openChat).toHaveBeenCalledWith('t2', false)
+    slot.remove()
+  })
+
+  it('opens the topic in its own window on double-click without changing single-click navigation', async () => {
+    const openChatInWindow = vi.fn()
+    installSessionViewRequestBridge(window, { openChat, returnToChat: vi.fn(), openChatInWindow })
+    await renderWithAppProviders(harness, createNode(ChatListSlotHost, {}), { chat: { chats: [source, ...topics] }, contacts: {} })
+    const slot = document.body.appendChild(document.createElement('div'))
+    await act(async () => readShellSlots()!.setSlot(innerSidebarTopicsSlotKey('group', 'b'), slot))
+    try {
+      const row = slot.querySelector('[data-topic-row="t1"]')!.closest('[role="listitem"]') as HTMLElement
+      await clickElement(slot.querySelector('[data-topic-row="t1"]') as HTMLElement)
+      expect(openChat).toHaveBeenCalledWith('t1', false)
+      expect(openChatInWindow).not.toHaveBeenCalled()
+      await act(async () => { row.dispatchEvent(new MouseEvent('dblclick', { bubbles: true, cancelable: true })) })
+      expect(openChatInWindow).toHaveBeenCalledExactlyOnceWith('t1')
+    } finally { slot.remove() }
+  })
+
+  it('routes a standalone column to its own window and passes that origin when detaching a topic', async () => {
+    const openChatWithinWindow = vi.fn()
+    const openChatInWindow = vi.fn()
+    installSessionViewRequestBridge(window, {
+      openChat, returnToChat: vi.fn(), openChatInWindow, openChatWithinWindow,
+      windowChatId: () => 't1', subscribeWindowContent: () => () => {},
+    })
+    await renderWithAppProviders(harness, createNode(ChatListSlotHost, {}), { chat: { chats: [source, ...topics] }, contacts: {} })
+    const slot = document.body.appendChild(document.createElement('div'))
+    const key = innerSidebarTopicsSlotKey('group', 'window:w1')
+    try {
+      await act(async () => readShellSlots()!.setSlot(key, slot))
+      const row = slot.querySelector('[data-topic-row="t1"]')!.closest('[role="listitem"]') as HTMLElement
+      await clickElement(slot.querySelector('[data-topic-row="t1"]') as HTMLElement)
+      expect(openChatWithinWindow).toHaveBeenCalledExactlyOnceWith('w1', 't1')
+      expect(openChat).not.toHaveBeenCalled()
+      await act(async () => { row.dispatchEvent(new MouseEvent('dblclick', { bubbles: true, cancelable: true })) })
+      expect(openChatInWindow).toHaveBeenCalledExactlyOnceWith('t1', 'w1')
+    } finally {
+      await act(async () => readShellSlots()!.setSlot(key, null))
+      slot.remove()
+    }
+  })
+
   it('pins a topic independently of whether the viewer can close it', async () => {
     const pinChat = vi.fn(async () => {})
     await renderWithAppProviders(harness, createNode(ChatListSlotHost, {}), { chat: { chats: [source, ...topics], pinChat } })
@@ -131,6 +181,31 @@ describe('the inner sidebar topics slot', () => {
       expect(openChat).not.toHaveBeenCalled()
       expect(confirm).not.toHaveBeenCalled()
     } finally {
+      slot.remove()
+    }
+  })
+
+  it('filters the expanded slot by its trimmed query and opens its matching topic beside the current one', async () => {
+    await renderWithAppProviders(harness, createNode(ChatListSlotHost, {}), { chat: { chats: [source, ...topics] } })
+    const slot = document.body.appendChild(document.createElement('div'))
+    try {
+      await act(async () => readShellSlots()!.setSlot(innerSidebarTopicsSlotKey('group', 'b'), slot))
+      await act(async () => setInnerSidebarTopicsAll('group'))
+      const search = slot.querySelector<HTMLInputElement>('input')
+      if (!search) throw new Error('Expanded topic search did not render')
+
+      await typeInto(search, '  T10  ')
+      expect(rows()).toEqual(['t10'])
+      await act(async () => {
+        slot.querySelector('[data-topic-row="t10"]')!.dispatchEvent(new MouseEvent('click', { bubbles: true, ctrlKey: true }))
+      })
+      expect(openChat).toHaveBeenCalledExactlyOnceWith('t10', true)
+
+      await typeInto(search, 'missing topic')
+      expect(rows()).toEqual([])
+      expect(slot.textContent).toContain(i18n.t('history.empty.searchTopics', { ns: 'messaging' }))
+    } finally {
+      await act(async () => setInnerSidebarTopicsAll(null))
       slot.remove()
     }
   })

@@ -67,24 +67,16 @@ export const COMMANDS = defineCommands({
   'app.library': {
     whenSessionPageHidden: 'reveal',
     label: 'Open Marketplace',
-    labelKey: 'extensions.tabMarket',
+    labelKey: 'apps.tabMarket',
     description: 'Open the Marketplace',
     iconKey: 'library',
     category: 'Apps',
-  },
-  'app.newProject': {
-    whenSessionPageHidden: 'reveal',
-    label: 'New Project',
-    labelKey: 'sidebar.addProject',
-    description: 'Add a new local or SSH project',
-    iconKey: 'folder-plus',
-    category: 'Create',
   },
   'app.newSession': {
     whenSessionPageHidden: 'reveal',
     label: 'New Agent',
     labelKey: 'sidebar.newTask',
-    description: 'Create a new agent in this project',
+    description: 'Create a new agent in this group',
     iconKey: 'bolt',
     defaultHotkey: 'Mod+N',
     category: 'Create',
@@ -284,7 +276,7 @@ export const COMMANDS = defineCommands({
   },
   'task.archive': {
     label: 'Archive agent',
-    labelKey: 'task.archiveTaskTitle',
+    labelKey: 'session.archiveTaskTitle',
     description: 'Archive the current agent',
     iconKey: 'archive',
     defaultHotkey: 'Mod+Shift+E',
@@ -355,7 +347,7 @@ export const COMMANDS = defineCommands({
     capture: true,
     defaultHotkey: 'Mod+K',
     label: 'Quick Switcher',
-    description: 'Switch between agents, groups, projects, and contacts',
+    description: 'Switch between agents, groups, and contacts',
     category: 'Navigation',
   },
   'app.globalSearch': {
@@ -478,8 +470,8 @@ export const COMMANDS = defineCommands({
   },
   'session.projectHome': {
     defaultHotkey: 'ArrowLeft',
-    label: 'Project Home',
-    description: "Jump to the parent project's home, where a new agent is started",
+    label: 'New Agent Page',
+    description: 'Jump to the page where a new agent is started',
     category: 'Navigation',
     conflictBehavior: 'allow',
     ignoreWhenCodeEditorFocused: true,
@@ -518,7 +510,7 @@ export const COMMANDS = defineCommands({
   'session.rename': {
     defaultHotkey: (platform) => sessionActionDefault('R', platform),
     label: 'Rename',
-    labelKey: 'task.rename',
+    labelKey: 'session.rename',
     description: 'Rename the highlighted agent in place',
     category: 'Navigation',
     conflictBehavior: 'allow',
@@ -737,7 +729,7 @@ export type MenuNamedCommandId = {
   [K in CommandId]: (typeof COMMANDS)[K] extends { labelKey: string } ? K : never;
 }[CommandId];
 
-export const CONFIGURABLE_SHORTCUTS = (
+const CONFIGURABLE_SHORTCUTS = (
   Object.entries(COMMANDS) as [
     CommandId,
     (typeof COMMANDS)[CommandId],

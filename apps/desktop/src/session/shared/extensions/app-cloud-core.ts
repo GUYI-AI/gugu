@@ -1,5 +1,5 @@
-import { createGuguSupabaseClient } from '@gugu/core/cloud/supabase';
-import type { ExtensionOrigin } from './upgrade';
+import { createBearerSupabaseClient } from '@gugu/core/cloud/bearerSupabaseClient';
+import type { AppOrigin } from './upgrade';
 
 /**
  * `gugu.cloud` (31): an App's own part of the cloud, as the person signed in. The host knows one rule and nothing of what any
@@ -13,14 +13,14 @@ const invalid = (message: string) => Object.assign(new Error(message), { code: '
 const failed = (message: string) => Object.assign(new Error(message), { code: 'failed' as const });
 
 const FUNCTION_NAME = /^[a-z0-9_]+$/;
-const OWN_ID_ORIGINS: readonly (ExtensionOrigin | undefined)[] = ['market', 'preinstalled'];
+const OWN_ID_ORIGINS: readonly (AppOrigin | undefined)[] = ['market', 'preinstalled'];
 
 /** Refused here when this App has no part of the cloud at all: a folder, a chat's bundle or a fork can name itself anything. */
 function assertOwnId(app: CloudApp): void {
   if (!OWN_ID_ORIGINS.includes(app.origin)) throw denied(`gugu.cloud is for an App installed from the market; ${app.id} is not`);
 }
 
-export interface CloudApp { id: string; origin: ExtensionOrigin | undefined }
+export interface CloudApp { id: string; origin: AppOrigin | undefined }
 
 function functionOf(app: CloudApp, name: unknown): string {
   assertOwnId(app);
@@ -53,7 +53,7 @@ export type CloudHeard = { subscribed: true } | { payload: Record<string, unknow
 export function createAppCloud(platform: { account(): Promise<{ token: string }>; channel?: CloudChannel }) {
   async function client() {
     const { token } = await platform.account();
-    return createGuguSupabaseClient({ schema: 'public', headers: { Authorization: `Bearer ${token}` } });
+    return createBearerSupabaseClient(token, 'public');
   }
   const answer = (result: { data: unknown; error: { message: string } | null }) => {
     // The database's reason word is the message: the App says it in its own words.

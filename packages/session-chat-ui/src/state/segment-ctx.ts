@@ -19,7 +19,9 @@ export function segmentCtxFor(context: ChatContext, state: ChatState, caches: Ch
     chatKind: context.chatKind,
     viewerId: context.selfIdentity()?.userId,
     caches,
+    nativePublicationFailures: state.session.state.nativePublicationFailures,
     deliveredMessage: (id) => state.session.state.deliveredMessages?.get(id),
+    folderFileSize: state.transcript.folderFileSize,
     agentConversation: context.theme.layout?.agentConversation,
     expanded: (_id: string) => false,
     active,
@@ -45,9 +47,9 @@ export function segmentCtxFor(context: ChatContext, state: ChatState, caches: Ch
     condition: () => state.session.state.condition,
     pendingStarting: () => state.session.state.pendingPrompt?.starting,
     backgroundTasks: () => {
-      const tasks = state.session.state.backgroundTasks;
-      if (tasks.commands.length === 0 && tasks.subagents.length === 0) return null;
-      return backgroundTasksView(tasks, (id) => state.viewState.isCollapsed(id));
+      const sessions = state.session.state.backgroundTasks;
+      if (sessions.commands.length === 0 && sessions.subagents.length === 0) return null;
+      return backgroundTasksView(sessions, (id) => state.viewState.isCollapsed(id));
     },
   };
 }

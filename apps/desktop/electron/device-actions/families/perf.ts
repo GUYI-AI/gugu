@@ -6,7 +6,7 @@
  */
 import { fail, ok, type ActionDef, type ActionFamily, type Args } from '../catalog'
 
-const READING = 'cpuPercent (100 = one core), memoryBytes and memoryMetric (footprint = memory each process alone accounts for; rss = older sum that counts shared pages repeatedly), per-kind usage (app processes by type, services, sessions, terminals), page = the main window since the previous sample (longFrames >= 50 ms, blockingMs, slowInteractions >= 100 ms, styleLayoutMs, nodes, listeners), recent = page metrics summed over the last minute'
+const READING = 'cpuPercent (100 = one core), memoryBytes and memoryMetric (footprint = memory each process alone accounts for; rss = older sum that counts shared pages repeatedly), per-kind usage (app processes by type, services, sessions, terminals), page = the main window since the previous sample (longFrames >= 50 ms, blockingMs, slowInteractions >= 100 ms, styleLayoutMs, nodes, listeners), recent = page metrics summed over the last minute, turnHandovers = by harness, since the app started, how many running turns gave way to the agent record under their own name (kept) or not (no-receipt / ambiguous / not-a-prompt: that turn was drawn again)'
 
 async function guarded(ctx: Parameters<ActionDef['run']>[1], read: (perf: NonNullable<typeof ctx.deps.perf>) => Promise<unknown> | unknown) {
   const perf = ctx.deps.perf

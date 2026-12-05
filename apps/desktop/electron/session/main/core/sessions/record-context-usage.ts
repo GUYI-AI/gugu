@@ -7,7 +7,7 @@ import { log } from '@main/lib/logger';
 import { contextUsageBelongsTo, type SessionContextUsage } from '@shared/core/sessions/session-config';
 import { sessionChangedChannel } from '@shared/core/sessions/sessionEvents';
 
-export type ContextUsageSummary = Pick<
+type ContextUsageSummary = Pick<
   SessionSummary,
   'lifecycle' | 'isGenerating' | 'contextTokens' | 'contextSize' | 'contextModelId' | 'modelId'
 >;
@@ -22,7 +22,7 @@ const SETTLED = new Set<SessionSummary['lifecycle']>(['ready', 'working', 'cance
 export type ContextReading = Omit<SessionContextUsage, 'providerSessionId'>;
 
 /** `write` = 记下这份读数;null = 不动。 */
-export type ContextUsageChange = { kind: 'write'; reading: ContextReading } | null;
+type ContextUsageChange = { kind: 'write'; reading: ContextReading } | null;
 
 /**
  * #7342 一份会话摘要要不要改记录里的上下文读数 —— 判据只在这里。

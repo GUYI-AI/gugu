@@ -13,7 +13,8 @@ import {
   type SessionRecordSourceOptions,
   toolCallResult,
   toolCallStart,
-  toolKindTable
+  toolKindTable,
+  failedBoundary,
 } from './shared';
 
 
@@ -26,7 +27,8 @@ import {
 export function createCopilotEventsSource(locator: SessionRecordLocator, options?: SessionRecordSourceOptions): SessionRecordSource {
   return createJsonlTailSource<null>(locator, options, {
     name: 'copilot',
-    resumeVersion: 2,
+    // 3: assistant messages go by the agent's own message id; a resumed reading would mix both ids in one turn.
+    resumeVersion: 3,
     resolve: () => resolveEventsFile(locator),
     initial: () => null,
     decode: (event) => (typeof event.id === 'string' && typeof event.type === 'string' ? decode(event) : null)
@@ -59,19 +61,21 @@ function decode(event: Record<string, unknown>): RecordEntry[] {
   switch (event.type) {
     case 'user.message': {
       if (typeof data.source === 'string' && data.source.startsWith('agent-')) return [];
-      const text = typeof data.content === 'string' ? data.content : '';
-      if (!text) return [];
-      return [{ key: key(0), ...stamp, event: { kind: 'message', role: 'user', messageId: key(0), text } }];
+      if (typeof data.content !== 'string' || !data.content) return [];
+      return [{ key: key(0), ...stamp, event: { kind: 'message', role: 'user', messageId: key(0), text: data.content } }];
     }
     case 'assistant.message': {
       if (data.parentToolCallId !== undefined) return [];
       const out: RecordEntry[] = [];
       const push = (event: NormalizedEvent) => out.push({ key: key(out.length), ...stamp, event });
+      // The agent's own id for this message, the one its ACP `agent_message_chunk` carries live (1.0.117), so the
+      // record's copy of a turn shares it with the runtime's (`identityKeys`, `HostPrompts.nameOf`).
+      const messageId = typeof data.messageId === 'string' && data.messageId ? data.messageId : key(0);
       if (typeof data.reasoningText === 'string' && data.reasoningText) {
-        push({ kind: 'thinking', messageId: key(0), text: data.reasoningText });
+        push({ kind: 'thinking', messageId, text: data.reasoningText });
       }
       if (typeof data.content === 'string' && data.content) {
-        push({ kind: 'message', role: 'assistant', messageId: key(0), text: data.content });
+        push({ kind: 'message', role: 'assistant', messageId, text: data.content });
       }
       const requests = Array.isArray(data.toolRequests) ? data.toolRequests : [];
       for (const value of requests) {
@@ -88,9 +92,7 @@ function decode(event: Record<string, unknown>): RecordEntry[] {
     case 'tool.execution_complete': {
       if (data.parentToolCallId !== undefined || typeof data.toolCallId !== 'string') return [];
       const failed = data.success !== true;
-      const text = failed
-        ? (asRecord(data.error)?.message ?? asRecord(data.result)?.content)
-        : asRecord(data.result)?.content;
+      const text = (failed ? asRecord(data.error)?.message : undefined) ?? asRecord(data.result)?.content;
       return [
         {
           key: key(0),
@@ -105,15 +107,14 @@ function decode(event: Record<string, unknown>): RecordEntry[] {
       // One compaction, paired by `compactionAttemptId` (schemas/session-events.schema.json, copilot 1.0.117).
       const compactionId = typeof data.compactionAttemptId === 'string' && data.compactionAttemptId ? data.compactionAttemptId : id;
       const reading = (value: unknown) => typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : undefined;
-      const trigger = data.trigger === 'manual' ? 'manual' as const : typeof data.trigger === 'string' ? 'automatic' as const : undefined;
+      const trigger = typeof data.trigger === 'string' ? { trigger: data.trigger === 'manual' ? 'manual' as const : 'automatic' as const } : {};
       if (event.type === 'session.compaction_start') {
-        return [{ key: key(0), ...stamp, event: { kind: 'compaction', compactionId, status: 'in_progress', ...(trigger ? { trigger } : {}) } }];
+        return [{ key: key(0), ...stamp, event: { kind: 'compaction', compactionId, status: 'in_progress', ...trigger } }];
       }
       const preTokens = reading(data.preCompactionTokens), postTokens = reading(data.postCompactionTokens);
       const durationMs = reading(asRecord(data.attemptMetrics)?.durationMs);
       return [{ key: key(0), ...stamp, event: { kind: 'compaction', compactionId,
-        status: data.success === true ? 'completed' : 'failed',
-        ...(trigger ? { trigger } : {}),
+        status: data.success === true ? 'completed' : 'failed', ...trigger,
         ...(preTokens !== undefined ? { preTokens } : {}), ...(postTokens !== undefined ? { postTokens } : {}),
         ...(durationMs !== undefined ? { durationMs } : {}),
         ...(typeof data.summaryContent === 'string' && data.summaryContent ? { summary: data.summaryContent } : {}),
@@ -123,7 +124,7 @@ function decode(event: Record<string, unknown>): RecordEntry[] {
       return [boundary({ kind: 'turn_aborted' })];
     case 'session.error':
       // 重试用尽、这一轮停在错误上。
-      return [boundary({ kind: 'turn_failed' })];
+      return [boundary(failedBoundary(data.message, data.statusCode))];
     default:
       return [];
   }

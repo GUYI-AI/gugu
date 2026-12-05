@@ -7,16 +7,14 @@ import { AgentContactStatusMark } from '@/components/AgentContactStatusMark';
 import { agentStatusHasMark } from '@/lib/agentStatusMark';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@renderer/lib/ui/tooltip';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
-import { cn } from '@renderer/utils/utils';
 import type { AgentStatus, AgentStatusDetail } from '@shared/core/agents/agentEvents';
 
-export type AgentIndicatorStatus = AgentStatus | null;
+type AgentIndicatorStatus = AgentStatus | null;
 
 interface AgentStatusIndicatorProps {
   status: AgentIndicatorStatus;
   /** 附属态(spec agent-status-vocabulary):只改画法与那一句 —— 后台在跑画停住的字形、需要你写出在等什么。 */
   detail?: AgentStatusDetail | null;
-  className?: string;
   disableTooltip?: boolean;
 }
 
@@ -30,7 +28,6 @@ interface AgentStatusIndicatorProps {
 export function AgentStatusIndicator({
   status,
   detail = null,
-  className,
   disableTooltip,
 }: AgentStatusIndicatorProps) {
   const { translate } = useSessionMessages();
@@ -45,7 +42,7 @@ export function AgentStatusIndicator({
       data-status-detail={detail ?? undefined}
       data-agent-tone={presentation.tone}
     >
-      <AgentStatusGlyph presentation={presentation} label={label} className={className} />
+      <AgentStatusGlyph presentation={presentation} label={label} />
     </span>
   );
 
@@ -63,16 +60,14 @@ export function AgentStatusIndicator({
 export function AgentStatusGlyph({
   presentation,
   label,
-  className,
 }: {
   presentation: AgentStatusPresentation;
   label: string;
-  className?: string;
 }) {
   const tone = displayStatusOf(presentation.tone);
   if (!agentStatusHasMark(tone)) return null;
   return (
-    <span className={cn('inline-flex', className)} aria-label={label}>
+    <span className="inline-flex" aria-label={label}>
       <AgentContactStatusMark tone={tone} />
     </span>
   );

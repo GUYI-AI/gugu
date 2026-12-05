@@ -17,7 +17,7 @@ export function cloudExistingDevice(getAuth: () => Promise<RuntimeAuth | null>, 
     if ((await getAuth())?.userId !== userId) throw new Error('The desktop account changed while reading the existing device')
     if (error) throw new Error(`Could not read the existing device: ${error.message.replaceAll(auth.accessToken, '[REDACTED]')}`)
     if (!Array.isArray(data) || data.length !== 1) throw new Error('The server installation does not identify exactly one device in this account and environment; its login was preserved')
-    const row = data[0]
+    const row: { device_id?: unknown; user_id?: unknown; machine_id?: unknown; tier?: unknown } = data[0]
     if (row.user_id !== userId || row.machine_id !== machineId || row.tier !== tier
       || typeof row.device_id !== 'string' || !/^[a-zA-Z0-9_-]{1,128}$/.test(row.device_id)) {
       throw new Error('The existing device identity is empty, invalid, or belongs to another account or environment')

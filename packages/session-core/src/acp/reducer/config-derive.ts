@@ -57,6 +57,22 @@ function toModelChoice(raw: RawOption): ModelChoice {
  * Returns partial — only groups present in `options` are set; others stay null.
  * The runtime merges this partial into the existing SessionConfigState.
  */
+/**
+ * The thinking-depth option, wherever a provider files it. ACP names the category `thought_level`; a provider may
+ * spell it `thinking_level`, or file its depth option under another category and declare that option's id instead
+ * (`liveSettings.effort.configId`). Normalising here keeps one notion of "the depth option" for the catalog probe,
+ * the live session and the setting it sends.
+ */
+export function withDeclaredEffortCategory<T extends { id?: unknown; category?: unknown }>(
+  options: readonly T[],
+  effortConfigId: string | null | undefined,
+): T[] {
+  return options.map((option) =>
+    option.category === 'thinking_level' || (effortConfigId && option.id === effortConfigId && option.category !== 'thought_level')
+      ? { ...option, category: 'thought_level' }
+      : option);
+}
+
 export function deriveConfigGroups(
   options: ReadonlyArray<SessionConfigOption>
 ): Pick<SessionConfigState, 'modelOptions' | 'efforts' | 'modeOptions' | 'fastMode'> {
@@ -86,6 +102,7 @@ export function deriveConfigGroups(
         };
         break;
       case 'thought_level':
+      case 'thinking_level':
         efforts = {
           configId: opt.id,
           selected: rawSelected,

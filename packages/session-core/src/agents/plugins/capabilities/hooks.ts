@@ -5,8 +5,6 @@ import { HOOK_EVENTS, type CanonicalHookEvent, type HookRegistration } from './h
 import { citedEvidenceSchema, type HarnessSessionChannelKind } from './session-bundle';
 
 export type { HookRegistration };
-export type { CanonicalHookEvent, HookEvent, HookWaitKind, NotificationType } from './hooks-types';
-export { HOOK_EVENTS, HOOK_WAIT_KINDS } from './hooks-types';
 
 /**
  * 这一次将要 spawn 的那份 harness 的事实。`harnessVersion` 取自 runtime-compatible 探针对**同一个可执行文件**

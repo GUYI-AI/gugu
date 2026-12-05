@@ -24,7 +24,6 @@ import { z } from 'zod';
  * - `compaction` —— agent 手里还有一份摘要；
  * - `context-reset` —— agent 手里**什么都没有**，往上的内容它没读过；
  * - `session-notice` —— **上下文没问题**，是这条会话的运行条件出了事（引擎、模型、登录、连接），
- *   或它的身份变了（改名）。
  */
 export const sessionNoticeCodeSchema = z.enum([
   /**
@@ -42,12 +41,6 @@ export const sessionNoticeCodeSchema = z.enum([
    * 会话照常开在 provider 报的那一档上（`effectiveValue`）—— ❌ 不是把首句扣在队列里。
    */
   'effort-unavailable',
-  /**
-   * #6396 这条会话的 agent 被改了名:它起来时用的名字(`previousValue`)在它登记到云端时已经用过了
-   * (序号只增不减,另一台设备先用了、或以前的 agent 用过),登记成了下一个没用过的名字(`effectiveValue`)。
-   * 名字就是寻址名,所以这件事必须留在对话里 —— ❌ 不是侧栏上的名字悄悄变了。
-   */
-  'agent-renamed',
   /** The conversation was stepped back after this turn; `effectiveValue` is how many turns were removed. */
   'history-reverted',
   /**
@@ -66,6 +59,11 @@ export const sessionNoticeCodeSchema = z.enum([
    * 每来一次是一件事 ⇒ 一行,❌ 按 code 并成一行。
    */
   'provider-notice',
+  /**
+   * One or more skills could not be mounted into this session (a link the OS refused, a source that went away). The
+   * session runs without them; `effectiveValue` names them, `detail` says why. One row per start, not per skill.
+   */
+  'skill-unmounted',
 ]);
 export type SessionNoticeCode = z.infer<typeof sessionNoticeCodeSchema>;
 
@@ -88,14 +86,27 @@ export const transcriptSessionNoticeSchema = z.object({
    * 「现在用的是 X」这句话 —— 没有它，用户只知道自己选的那个不行，不知道现在跑的是什么。
    */
   effectiveValue: z.string().optional(),
-  /** 事前的值(改名这一条就是原来的名字)。和 `effectiveValue` 成对才说得出「X 改成了 Y」。 */
-  previousValue: z.string().optional(),
   /** 供应商那句标题(只有 `provider-notice` 带)。 */
   title: z.string().optional(),
   /** Authentic epoch ms when it happened; absent for an unstamped replay. */
   at: z.number().optional(),
 });
 export type TranscriptSessionNotice = z.infer<typeof transcriptSessionNoticeSchema>;
+
+/**
+ * Notice codes the host no longer writes, which a stored transcript may still hold. They are dropped where stored turns
+ * are read back (`gugu-journal.ts`): the turn keeps reading, and the line is not drawn. Each entry says when and why it
+ * retired. Only what is listed here is dropped; any other unknown code still fails the schema.
+ */
+export const RETIRED_SESSION_NOTICE_CODES: Readonly<Record<string, string>> = {
+  'agent-renamed': '2026-12-02: the "name was already in use" line (#6396); the owner asked that it not be shown',
+};
+
+/** `items` without session notices whose code retired; the same array when there is none. */
+export function withoutRetiredNotices<T extends { kind: string }>(items: readonly T[]): readonly T[] {
+  const retired = (item: T) => item.kind === 'session-notice' && Object.hasOwn(RETIRED_SESSION_NOTICE_CODES, String((item as { code?: unknown }).code));
+  return items.some(retired) ? items.filter((item) => !retired(item)) : items;
+}
 
 /**
  * 钩子说话的那一层格式:逐行 `<Hook> says: `(`Stop says: ` / `SessionStart:compact says: `)。

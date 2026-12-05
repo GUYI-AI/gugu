@@ -4,15 +4,15 @@ import { observer } from 'mobx-react-lite';
 import { useState } from 'react';
 import { Button } from '@renderer/lib/ui/button';
 import {
-  DropdownMenu,
+  DropdownMenuRoot as DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuTrigger,
-} from '@renderer/lib/ui/dropdown-menu';
+} from '@/components/ui/Menu';
 import { EditableNameField } from '@renderer/lib/ui/editable-name-field';
 import { PanelTabs } from '@renderer/lib/ui/panel-tabs';
 import { Switch } from '@renderer/lib/ui/switch';
-import { Tooltip, TooltipContent, TooltipTrigger } from '@renderer/lib/ui/tooltip';
+import { TooltipRoot as Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/Tooltip';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 import { isSpentOneTimeAutomation, type Automation } from '@shared/core/automations/automation';
 import { useAutomations } from '../use-automations';
@@ -22,11 +22,11 @@ import { useAutomationSettingsAutoSave } from '../useAutomationSettingsAutoSave'
 import { AutomationSettingsFields } from './AutomationSettingsFields';
 import { NextRunBanner } from './NextRunBanner';
 import { RunHistory } from './RunHistory';
-import { SheetHeader } from './sheet-header';
+import { AutomationDrawerHeader } from './automation-drawer-header';
 
 type AutomationTab = 'runs' | 'settings';
 
-export interface AutomationDetailViewProps {
+interface AutomationDetailViewProps {
   automation: Automation;
   onClose: () => void;
   onDelete?: (automation: Automation) => void;
@@ -59,7 +59,7 @@ const AutomationSettingsDetailView = observer(function AutomationSettingsDetailV
   if (agents.state !== 'unknown' || props.readOnly) return <AutomationSettingsForm {...props} />;
   return (
     <div className="flex h-full flex-col" data-testid="automation-detail-pending">
-      <SheetHeader title={translate('automations.detailsLabel')} onClose={props.onClose} />
+      <AutomationDrawerHeader title={translate('automations.detailsLabel')} onClose={props.onClose} />
       <div className="flex flex-col gap-2 px-4">
         <Unknown className="h-9 w-full" />
         <Unknown className="h-8 w-full rounded-lg" />
@@ -98,7 +98,7 @@ const AutomationSettingsForm = observer(function AutomationSettingsForm({
 
   return (
     <div className="flex h-full flex-col">
-      <SheetHeader title={translate('automations.detailsLabel')} onClose={onClose} />
+      <AutomationDrawerHeader title={translate('automations.detailsLabel')} onClose={onClose} />
       <div className="flex flex-col gap-2 px-4">
         <div className="flex w-full items-center justify-between gap-2">
           <div className="flex flex-1 flex-row items-center gap-3">
@@ -224,7 +224,7 @@ const AgentScheduleDetailView = observer(function AgentScheduleDetailView({
 
   return (
     <div className="flex h-full flex-col">
-      <SheetHeader title={translate('automations.detailsLabel')} onClose={onClose} />
+      <AutomationDrawerHeader title={translate('automations.detailsLabel')} onClose={onClose} />
       <div className="flex flex-col gap-2 px-4">
         <div className="flex w-full items-center justify-between gap-2">
           <div className="flex flex-1 flex-row items-center gap-3">

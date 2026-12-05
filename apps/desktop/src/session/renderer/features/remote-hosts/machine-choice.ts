@@ -64,27 +64,26 @@ function localPlatform(): string | null {
   }
 }
 
+const updateLabels = new Map<HostConnectionState | null, MachineChoice['outdated']>([
+  ['updating', 'updating'], ['update-failed', 'failed'], ['outdated', 'idle'],
+]);
 /** 名下别的一台机器 → 选择器里的一行。各处(资源库、已安排、设置、导入、新建框)同一份换算。 */
 export function machineChoiceFromHost(
   device: RemoteHostDevice,
   connection: HostConnectionState | null,
   hint?: string | null
 ): MachineChoice {
+  const outdated = updateLabels.get(connection);
+  const attention = isSshAttention(connection) ? connection : null;
   return {
     id: device.id,
     label: device.label,
     isLocal: false,
-    isOnline: device.isOnline && !isSshAttention(connection),
-    ...(isSshAttention(connection) ? { sshAttention: connection } : {}),
+    isOnline: device.isOnline && attention === null,
+    ...(attention ? { sshAttention: attention } : {}),
     notResponding: connection === 'reconnecting',
     ...(connection === 'sign-in' ? { needsSignIn: true } : {}),
-    ...(connection === 'updating'
-      ? { outdated: 'updating' as const }
-      : connection === 'update-failed'
-        ? { outdated: 'failed' as const }
-        : connection === 'outdated'
-          ? { outdated: 'idle' as const }
-          : {}),
+    ...(outdated ? { outdated } : {}),
     // 云电脑没醒着:连接状态说得最全(含这一端叫醒没成);调用方没给连接状态时,照设备行上管家说的。
     ...(connection === 'asleep' || connection === 'waking' || connection === 'wake-failed'
       ? { cloudComputer: connection }
@@ -120,7 +119,7 @@ export function orderMachines(machines: readonly MachineChoice[]): MachineChoice
 }
 
 /** 系统名是产品名(macOS / Linux / Windows),不随语言翻译;认不出的不标。 */
-export function platformHint(platform: string | null | undefined): string | null {
+function platformHint(platform: string | null | undefined): string | null {
   const p = (platform ?? '').toLowerCase();
   if (!p) return null;
   if (p.includes('darwin') || p.includes('mac')) return 'macOS';

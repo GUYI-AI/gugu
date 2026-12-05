@@ -1,7 +1,7 @@
 import { ArrowLeft, ArrowRight, Ellipsis, ExternalLink, Globe, Plus, Reload, RotateCcw, Square } from '@/lib/icons'
 import { LoadingIndicator } from '@/lib/loading/LoadingIndicator'
 import { Minus } from '@/lib/icons'
-import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { useAppSettingsKey } from '@renderer/features/settings/use-app-settings-key';
 import type { ProjectsTranslate } from '@renderer/localization/messages-projects';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
@@ -101,8 +101,7 @@ export function BrowserToolbar({
   const browserSettings = browserSettingsReading.state === 'value' ? browserSettingsReading.value.value : undefined;
   const profiles = browserSettings?.profiles ?? DEFAULT_BROWSER_PROFILES;
   const profileLabel = browserProfileLabel(session.profileId, profiles, translate('browser.isolatedPerTask'));
-  const faviconUrl =
-    session.faviconUrl && session.faviconUrl !== failedFaviconUrl ? session.faviconUrl : null;
+  const faviconUrl = session.faviconUrl === failedFaviconUrl ? null : session.faviconUrl;
 
   useEffect(() => {
     setUrlText(browserUrlInputText(session.currentUrl));
@@ -113,28 +112,19 @@ export function BrowserToolbar({
     setFailedFaviconUrl(null);
   }, [session.faviconUrl]);
 
-  useEffect(() => {
-    onFocusUrl?.(() => {
-      urlInputRef.current?.focus();
-      urlInputRef.current?.select();
-    });
-  }, [onFocusUrl]);
-
+  const focusUrl = useCallback(() => {
+    urlInputRef.current?.focus();
+    urlInputRef.current?.select();
+  }, []);
+  useEffect(() => { onFocusUrl?.(focusUrl); }, [focusUrl, onFocusUrl]);
   useEffect(() => {
     if (!autoFocusUrl) return;
-    const timer = window.setTimeout(() => {
-      urlInputRef.current?.focus();
-      urlInputRef.current?.select();
-    }, 0);
+    const timer = window.setTimeout(focusUrl, 0);
     return () => window.clearTimeout(timer);
-  }, [autoFocusUrl]);
+  }, [autoFocusUrl, focusUrl]);
 
   const navigate = () => {
-    navigateTo(urlText);
-  };
-
-  const navigateTo = (url: string) => {
-    const normalized = normalizeBrowserUrl(url);
+    const normalized = normalizeBrowserUrl(urlText);
     if (!normalized.ok) {
       setUrlError(urlRejectionMessage(normalized.reason, translate));
       return;
@@ -144,27 +134,14 @@ export function BrowserToolbar({
     onNavigate?.(normalized.url);
   };
 
-  const openExternal = () => {
-    openBrowserUrlExternally(session.currentUrl);
-  };
-
-  const openDevTools = () => {
-    void rpc.browser.openDevTools(session.browserId);
-  };
-
-  const confirmClearStorage = () => {
-    confirmClearBrowserStorage(session, adapter, profileLabel, translate);
-  };
-
   const switchProfile = (profileId: string) => {
     if (profileId === session.profileId) return;
     browserSessionStore.setSessionProfile(session.browserId, profileId, profiles);
   };
 
-  const takeScreenshot = () => {
-    void captureBrowserScreenshot(session, translate);
-  };
-
+  const canNavigate = Boolean(adapter) || remote;
+  const loadAction = session.isLoading ? { label: 'browser.stop', Icon: Square } as const : { label: 'browser.reload', Icon: Reload } as const;
+  const errorA11y = urlError ? { 'aria-invalid': true, 'aria-describedby': urlErrorId } : undefined;
   const canOpenExternal = canOpenBrowserUrlExternally(session.currentUrl);
   const zoomFactor = session.zoomFactor;
 
@@ -174,23 +151,23 @@ export function BrowserToolbar({
     <div className="flex h-11 shrink-0 items-center gap-2 px-[10px]">
       <ToolbarIconButton
         label={translate('browser.back')}
-        disabled={(!adapter && !remote) || !session.canGoBack}
+        disabled={!canNavigate || !session.canGoBack}
         onClick={() => onGoBack?.()}
       >
         <ArrowLeft className="size-4" />
       </ToolbarIconButton>
       <ToolbarIconButton
         label={translate('browser.forward')}
-        disabled={(!adapter && !remote) || !session.canGoForward}
+        disabled={!canNavigate || !session.canGoForward}
         onClick={() => onGoForward?.()}
       >
         <ArrowRight className="size-4" />
       </ToolbarIconButton>
       <ToolbarIconButton
-        label={translate(session.isLoading ? 'browser.stop' : 'browser.reload')}
+        label={translate(loadAction.label)}
         onClick={() => onReload?.()}
       >
-        {session.isLoading ? <Square className="size-[15px]" /> : <Reload className="size-[15px]" />}
+        <loadAction.Icon className="size-[15px]" />
       </ToolbarIconButton>
       {annotationAction}
       <form
@@ -223,8 +200,7 @@ export function BrowserToolbar({
             className={cn('h-[30px] truncate rounded-full border-0 bg-background-3 pr-8 pl-7 text-sm shadow-none hover:border-0 focus-visible:border-0 focus-visible:ring-0',
               workspaceStart && 'text-center')}
             aria-label={translate('browser.urlLabel')}
-            aria-invalid={urlError ? true : undefined}
-            aria-describedby={urlError ? urlErrorId : undefined}
+            {...errorA11y}
             placeholder={translate(workspaceStart ? 'browser.workspaceUrlPlaceholder' : 'browser.urlPlaceholder')}
             spellCheck={false}
             autoCapitalize="none"
@@ -237,12 +213,10 @@ export function BrowserToolbar({
         </div>
       </form>
       {/* Always in sight, so opening the page in the system browser needs no shortcut and no menu (@@@open-web-link). */}
-      {!remote && (
-        <ToolbarIconButton label={translate('browser.openExternally')} disabled={!canOpenExternal} onClick={openExternal}>
+      {!remote && <>
+        <ToolbarIconButton label={translate('browser.openExternally')} disabled={!canOpenExternal} onClick={() => openBrowserUrlExternally(session.currentUrl)}>
           <ExternalLink className="size-[15px]" />
         </ToolbarIconButton>
-      )}
-      {!remote && (
         <DropdownMenu>
           <DropdownMenuTrigger
             render={
@@ -260,7 +234,7 @@ export function BrowserToolbar({
           <DropdownMenuContent align="end" className="min-w-56">
             <DropdownMenuItem
               disabled={session.currentUrl === BROWSER_DEFAULT_URL || session.isLoading}
-              onClick={takeScreenshot}
+              onClick={() => void captureBrowserScreenshot(session, translate)}
             >
               {translate('browser.copyScreenshot')}
             </DropdownMenuItem>
@@ -268,7 +242,7 @@ export function BrowserToolbar({
               {translate('browser.forceReload')}
             </DropdownMenuItem>
             {import.meta.env.DEV && (
-              <DropdownMenuItem onClick={openDevTools}>
+              <DropdownMenuItem onClick={() => void rpc.browser.openDevTools(session.browserId)}>
                 {translate('browser.openDevTools')}
               </DropdownMenuItem>
             )}
@@ -368,12 +342,12 @@ export function BrowserToolbar({
             >
               {translate('browser.clearCache')}
             </DropdownMenuItem>
-            <DropdownMenuItem onClick={confirmClearStorage}>
+            <DropdownMenuItem onClick={() => confirmClearBrowserStorage(session, adapter, profileLabel, translate)}>
               {translate('browser.clearStorage')}
             </DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
-      )}
+      </>}
     </div>
     {urlError && <div id={urlErrorId} role="alert" className="border-b border-border bg-background-secondary-1 px-2 py-2 text-sm text-foreground-destructive break-words">{urlError}</div>}
     </div>

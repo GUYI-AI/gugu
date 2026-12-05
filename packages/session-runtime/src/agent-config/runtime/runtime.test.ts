@@ -303,6 +303,27 @@ describe('AgentConfigRuntime', () => {
     await runtime.dispose();
   });
 
+  it('a sign-in that does not finish is logged with the harness\'s own words', async () => {
+    const warn = vi.fn();
+    const ptySpawner = new FakePtySpawner();
+    const { runtime } = makeRuntime({ ptySpawner, logger: { ...noopLogger, warn },
+      authCheckStatus: async () => ({ kind: 'unauthenticated' }) });
+    try {
+      await runtime.startLogin('claude', 'login', SELECTED_CLI);
+      ptySpawner.processes[0]!.emitData('couldn\'t log in: token exchange failed: oauth2: "invalid_grant"\r\n');
+      ptySpawner.processes[0]!.emitExit({ exitCode: 1, signal: null });
+      await vi.waitFor(() => expect(warn).toHaveBeenCalledWith('AgentAuthManager: sign-in command did not finish',
+        expect.objectContaining({ providerId: 'claude', exitCode: 1, tail: expect.stringContaining('invalid_grant') })));
+
+      // A clean exit whose credential landed somewhere this account does not read (agy 1.5.16+ and the macOS keychain).
+      await runtime.startLogin('claude', 'login', SELECTED_CLI);
+      ptySpawner.processes[1]!.emitData('Logged in.\r\n');
+      ptySpawner.processes[1]!.emitExit({ exitCode: 0, signal: null });
+      await vi.waitFor(() => expect(warn).toHaveBeenCalledWith('AgentAuthManager: sign-in command finished but the account is not signed in',
+        expect.objectContaining({ providerId: 'claude', status: 'unauthenticated', tail: expect.stringContaining('Logged in.') })));
+    } finally { await runtime.dispose(); }
+  });
+
   it('#6264 a colored sign-in link is handed out without its terminal escape codes', async () => {
     const ptySpawner = new FakePtySpawner();
     const { runtime } = makeRuntime({ ptySpawner, headlessArgs: ['login', '--device-auth'] });
@@ -500,6 +521,33 @@ describe('AgentConfigRuntime', () => {
         outcome: null,
       });
       await t.runtime.dispose();
+    });
+
+    it('starts explicit Codex browser sign-in with the selected connection environment and cancels it by connection', async () => {
+      const ptySpawner = new FakePtySpawner();
+      const { runtime, agentHost } = makeRuntime({ providerId: 'codex', ptySpawner });
+      const env = { ...HOST_ENV, CODEX_HOME: '/connections/codex-work', GUGU_CODEX_BIN: '/opt/managed/codex' };
+      const buildLogin = vi.spyOn(agentHost, 'buildLoginCommand')
+        .mockResolvedValue(ok({ command: '/host/wrapper', args: ['login'], env }) as Awaited<ReturnType<typeof agentHost.buildLoginCommand>>);
+      const tryLogin = vi.fn<NonNullable<typeof runtime.auth.runAcpAuthenticate>>(options =>
+        new Promise(resolve => options.signal.addEventListener('abort', () => resolve({ kind: 'cancelled' }), { once: true }))
+      );
+      runtime.auth.runAcpAuthenticate = tryLogin;
+      const context = { ...SELECTED_CLI, connectionId: 'work' };
+      try {
+        await expect(runtime.startLogin('codex', 'login', context, undefined, { manualBrowser: true }, 'work')).resolves.toEqual(ok(undefined));
+        expect(buildLogin).toHaveBeenCalledWith('codex', 'login', context, undefined);
+        expect(tryLogin).toHaveBeenCalledWith(expect.objectContaining({
+          codexBrowser: true, spawn: { command: '/opt/managed/codex', args: ['app-server'], env, cwd: '/home/ada' },
+        }));
+        expect(ptySpawner.processes).toHaveLength(0);
+        tryLogin.mock.calls[0]![0].onUrl?.('https://auth.openai.com/oauth/authorize?fixture=review');
+        expect(runtime.install.getAuth('codex', undefined, 'work').login?.pendingUrl?.url).toBe('https://auth.openai.com/oauth/authorize?fixture=review');
+        await expect(runtime.cancelLogin('codex', undefined, 'work')).resolves.toEqual(ok(undefined));
+        expect(tryLogin.mock.calls[0]![0].signal.aborted).toBe(true);
+      } finally {
+        await runtime.dispose();
+      }
     });
 
     it('厂商打出来的登录链接进 pendingUrl(备用链接);成功后重读登录态并清掉这一趟', async () => {
@@ -982,6 +1030,7 @@ describe('MCP preparation failure containment', () => {
 
 function makeRuntime(
   options: {
+    providerId?: 'codex';
     hostDependencyLedger?: ReplicaHostDependencyLedger;
     authCheckStatus?: (ctx: AgentAuthContext) => Promise<AgentAuthStatus>;
     logger?: Logger;
@@ -1008,8 +1057,8 @@ function makeRuntime(
   const registry = createPluginRegistry<CLIAgentPluginProvider>();
   registry.register({
     metadata: {
-      id: 'claude',
-      name: 'Claude Code',
+      id: options.providerId ?? 'claude',
+      name: 'Test agent',
       description: 'Test provider',
       websiteUrl: 'https://example.com',
     },
@@ -1138,6 +1187,21 @@ describe('subscription connection isolation', () => {
     expect(ptySpawner.processes[0].killed).toBe(true);
     expect(ptySpawner.processes[1].killed).toBe(false);
     await runtime.dispose();
+  });
+
+  it('logs every usage read: which account, how many windows, or why none', async () => {
+    const info = vi.fn();
+    const readUsage = vi.fn<() => Promise<SubscriptionUsageReading>>()
+      .mockResolvedValueOnce({ kind: 'windows', readAt: 1, windows: [{ usedPercent: 42, windowMinutes: 300 }, { usedPercent: 10, windowMinutes: 10_080 }] })
+      .mockResolvedValueOnce({ kind: 'unavailable', reason: 'error', message: 'agy gave no usage windows', readAt: 2 });
+    const { runtime } = makeRuntime({ subscriptionUsage: readUsage, logger: { ...noopLogger, info } });
+    try {
+      await runtime.readSubscriptionUsage('claude', personal, true);
+      await runtime.readSubscriptionUsage('claude', work, true);
+      expect(info).toHaveBeenCalledWith('AgentConfigRuntime: subscription usage read', { providerId: 'claude', connectionId: 'personal', windows: 2 });
+      expect(info).toHaveBeenCalledWith('AgentConfigRuntime: subscription usage read',
+        { providerId: 'claude', connectionId: 'work', windows: 0, reason: 'error', message: 'agy gave no usage windows' });
+    } finally { await runtime.dispose(); }
   });
 
   it('never reuses another account’s on-demand quota and never polls on a normal read', async () => {

@@ -11,16 +11,17 @@ import { Sheet } from './ui/Sheet'
 import { useTranslation } from 'react-i18next'
 import { useState, type ReactNode } from 'react'
 import { searchInChat } from '@renderer/features/global-search/search-session'
+import { isDom } from '@shared/dom-realm'
 
 const adjacentSettingsSelector = '[data-testid="sidebar-profile-button"], [data-testid="sidebar-profile-menu"], [data-testid="sidebar-settings-nav"], [data-testid="settings-panel"]'
 
 function isAdjacentSettingsTarget(target: EventTarget | null): boolean {
-  return target instanceof Element && target.closest(adjacentSettingsSelector) !== null
+  return isDom(target, 'Element') && target.closest(adjacentSettingsSelector) !== null
 }
 
 /** On the phone the card is a bottom sheet, outside the popover: the sheet owns its dismissal, a press in it is not outside. */
 function isInProfileSheet(target: EventTarget | null): boolean {
-  return target instanceof Element && !!target.closest('.gg-sheet-content')?.querySelector('[data-profile-member-id]')
+  return isDom(target, 'Element') && !!target.closest('.gg-sheet-content')?.querySelector('[data-profile-member-id]')
 }
 
 /**

@@ -9,6 +9,7 @@ import { awaitPending } from '../../../../../tests/support/awaitFact';
 import type { RecordEntry, SessionRecordSource, SessionTimeline, TimelineAfterResult } from '../contract';
 import { createSessionTimeline } from '../timeline';
 import { createClaudeJsonlSource } from './claude-jsonl';
+import { isDeliveryEnvelope, readDeliveryEnvelope } from '@gugu/core/local/agent/deliveryEnvelope';
 import { readQuestion } from './question-tools';
 import { SessionRecordForkDivergedError, SessionRecordNotFoundError } from './shared';
 
@@ -71,6 +72,32 @@ function start(source: SessionRecordSource): Promise<ContentEntry[]> {
 }
 
 describe('claude jsonl 记录源', () => {
+  it.each([
+    { status: 'failed', state: 'failed' },
+    { status: 'killed', state: 'stopped' },
+  ])('correlates $status background notifications only with a task launched in the record', async ({ status, state }) => {
+    const userLine = (uuid: string, content: unknown, extra: Record<string, unknown> = {}) =>
+      JSON.stringify({ uuid, type: 'user', sessionId: SESSION_ID,
+        message: { role: 'user', content }, ...extra });
+    const notification = (id: string) =>
+      `<task-notification><task-id>${id}</task-id><tool-use-id>bash-call</tool-use-id><status>${status}</status></task-notification>`;
+    const { root } = await stage([
+      userLine('other-done', notification('other')),
+      userLine('invalid-start', [{ type: 'tool_result', content: 'missing call id' }], { toolUseResult: { backgroundTaskId: 'invalid' } }),
+      userLine('invalid-done', notification('invalid')),
+      userLine('task-start', [{ type: 'tool_result', tool_use_id: 'bash-call', content: 'started' }], { toolUseResult: { backgroundTaskId: 'active' } }),
+      userLine('task-done', notification('active')),
+    ]);
+    const source = createClaudeJsonlSource({ harness: 'claude', providerSessionId: SESSION_ID, roots: [root] }, { readMode: 'snapshot' });
+
+    const taskEvents = (await startAll(source)).map(entry => entry.event)
+      .filter(event => event?.kind === 'async_task' || event?.kind === 'async_task_state');
+    expect(taskEvents).toEqual([
+      expect.objectContaining({ kind: 'async_task', asyncTaskId: 'active', toolCallId: 'bash-call' }),
+      { kind: 'async_task_state', asyncTaskId: 'active', toolCallId: 'bash-call', state },
+    ]);
+  });
+
   it('uses a captured native fork after its parent continued, without duplicating the common prefix', async () => {
     const fixture = new URL('../__fixtures__/claude-fork-native/', import.meta.url);
     const parentId = 'e0ce6657-09cc-4b4e-b3c8-b4908b276b42';
@@ -260,6 +287,32 @@ describe('claude jsonl 记录源', () => {
       createClaudeJsonlSource({ harness: 'claude', providerSessionId: SESSION_ID, roots: [root] }),
     );
     expect(entries.map((entry) => (entry.event as { text?: string }).text)).toContain(delivery);
+  });
+
+  // The real line shape (claude record, 12-05): a delivery queued while the agent worked and the person's words typed
+  // after it, taken in together as one line with a block each (`mergedSendUuids`).
+  it('reads a delivery and the person\'s words Claude took in together as two messages of one turn', async () => {
+    const delivery = '<gugu_delivery route="session-direct" from="Lane" from_id="session:lane" msg="msg:e457" at="2026-12-05 03:04 UTC+0" then="wait">\n'
+      + '<![CDATA[Red/green is still running.]]>\n  <arrival>Reply with session_message.</arrival>\n</gugu_delivery>';
+    const second = '<gugu_delivery route="session-direct" from="Lane" from_id="session:lane" msg="msg:e458" at="2026-12-05 03:04 UTC+0">\n'
+      + '<![CDATA[One more thing.]]>\n</gugu_delivery>';
+    const words = 'is that also part of the cpu issue?';
+    const { root } = await stage([
+      JSON.stringify({ type: 'user', uuid: 'merged-input', timestamp: '2026-12-05T03:04:42.083Z', sessionId: SESSION_ID,
+        origin: { kind: 'human' }, mergedSendUuids: ['send-1', 'send-2'],
+        message: { role: 'user', content: [{ type: 'text', text: delivery }, { type: 'text', text: second }, { type: 'text', text: words }] } }),
+      JSON.stringify({ type: 'assistant', uuid: 'reply', timestamp: '2026-12-05T03:04:50.000Z', sessionId: SESSION_ID,
+        message: { id: 'm1', role: 'assistant', stop_reason: 'end_turn', content: [{ type: 'text', text: 'No, separate.' }] } }),
+    ]);
+    const entries = await startAll(createClaudeJsonlSource({ harness: 'claude', providerSessionId: SESSION_ID, roots: [root] }));
+    const turns = recordProjection(entries).turns.map((turn) => JSON.parse(turn) as { items: Array<Record<string, unknown>> });
+    expect(turns).toHaveLength(1);
+    const inputs = turns[0]!.items.filter((item) => item.kind === 'message' && item.role === 'user').map((item) => item.text as string);
+    // The deliveries stay one batch, read as deliveries; the person's words are a message of their own, nothing else in it.
+    expect(inputs).toEqual([delivery + second, words]);
+    expect(readDeliveryEnvelope(inputs[0]!)?.segments.map((segment) => segment.facts?.messageId)).toEqual(['msg:e457', 'msg:e458']);
+    expect(isDeliveryEnvelope(inputs[1]!)).toBe(false);
+    expect(turns[0]!.items.at(-1)).toMatchObject({ kind: 'message', role: 'assistant', text: 'No, separate.' });
   });
 
   it('AskUserQuestion 能被上层认成提问', async () => {
@@ -662,7 +715,7 @@ describe('claude jsonl 记录源', () => {
           said: 'API Error: 400 此 session 已绑定另外的ai账号，请执行/new 开启新 session' },
         { kind: 'error', reason: 'prompt_failed',
           detail: '400 {"error":{"type":"<nil>","message":"prompt is too long: 2160124 tokens > 1000000 maximum (request id: 2026110522)"},"type":"error"}',
-          said: 'prompt is too long: 2160124 tokens > 1000000 maximum (request id: 2026110522)' },
+          said: 'prompt is too long: 2160124 tokens > 1000000 maximum (request id: 2026110522) (HTTP 400)' },
         { kind: 'done', reason: 'end_turn' }
       ]);
       // The error text is the outcome's, never a reply that would fold what the agent did say into its steps.
@@ -821,7 +874,7 @@ describe('claude jsonl 记录源', () => {
         'User rejected tool use'
       );
 
-      // 轮询间隔拉到一分钟:用例里的每一次读都只能来自 catchUp。
+      // 轮询间隔拉到一分钟:轮询不会在用例里读。fs.watch 照样会读(它是加速),所以只在 catchUp 返回后下结论。
       async function open(answerableQuestions?: boolean) {
         const staged = await stage(asked);
         const source = createClaudeJsonlSource(
@@ -861,9 +914,10 @@ describe('claude jsonl 记录源', () => {
 
       it('终端里答了:catchUp 一返回选择器就关了,结算与别的腿同一条规则 —— 已在其他端回答(没人认领、正常结束)', async () => {
         const { file, timeline, settlement } = await open(true);
-        await appendFile(file, answered + '\n');
-        // 阴性对照:不追就读不到(轮询一分钟一次),上面那条断言不是白绿。
+        // 阴性对照:答案写进去之前选择器开着,下面那条断言不是白绿。❌ 放在写入之后:fs.watch 写完十来毫秒就读到,
+        // 和这一行谁先到看时钟。
         expect(timeline.questionOpen(ASK)).toBe(true);
+        await appendFile(file, answered + '\n');
         await Promise.all([timeline.catchUp(), timeline.catchUp()]);
         expect(timeline.questionOpen(ASK)).toBe(false);
         expect(settlement()).toMatchObject({ state: 'resolved', resultRecorded: true, resolvedBy: null });

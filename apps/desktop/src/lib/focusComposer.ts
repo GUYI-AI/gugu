@@ -1,5 +1,6 @@
 import { AUTOMATION_TEST_IDS } from './automationDom'
 import { isElementVisible } from './elementVisibility'
+import { isDom } from '@shared/dom-realm'
 
 /**
  * @@@composer-focus-contract (#4315) — 全 app 唯一一条「聚焦输入框」的路。
@@ -44,7 +45,7 @@ const SESSION_ENTRY_REASONS: ReadonlySet<ComposerFocusReason> = new Set([
   'notification-open',
 ])
 
-export interface ComposerFocusContext {
+interface ComposerFocusContext {
   /** 当前是不是移动壳（`useMobileShell`）。缺省按桌面处理。 */
   mobileShell?: boolean
   /** 聚焦后把光标放在第几个字符（插入表情/提及后回到插入点）。缺省不动光标。 */
@@ -54,7 +55,7 @@ export interface ComposerFocusContext {
 }
 
 /** 纯判定：这次 reason 在这个宿主形态下该不该抢焦点。单测直接测它，不需要 DOM。 */
-export function shouldFocusComposer(
+function shouldFocusComposer(
   reason: ComposerFocusReason,
   context: ComposerFocusContext = {},
 ): boolean {
@@ -90,10 +91,15 @@ function onScreen(element: HTMLElement): boolean {
 
 function resolveComposer(target?: ComposerTargetResolver): HTMLElement | null {
   if (target) return target()
+  // A conversation in a window of its own has its composer there too: the one in the focused window wins.
+  let shown: HTMLElement | null = null
   for (let at = registeredTargets.length - 1; at >= 0; at -= 1) {
     const registered = registeredTargets[at]()
-    if (registered && onScreen(registered)) return registered
+    if (!registered || !onScreen(registered)) continue
+    if (registered.ownerDocument.hasFocus()) return registered
+    shown ??= registered
   }
+  if (shown) return shown
   if (typeof document === 'undefined') return null
   return document.querySelector<HTMLElement>(COMPOSER_SELECTOR)
 }
@@ -104,12 +110,12 @@ export function focusComposer(reason: ComposerFocusReason, context: ComposerFocu
   if (!shouldFocusComposer(reason, context)) return false
   const composer = resolveComposer(context.target)
   if (!composer || composer.matches(':disabled, [aria-disabled="true"]')) return false
-  if (context.caret !== undefined && composer instanceof HTMLTextAreaElement) {
+  if (context.caret !== undefined && isDom(composer, 'HTMLTextAreaElement')) {
     composer.selectionStart = context.caret
     composer.selectionEnd = context.caret
   }
   composer.focus({ preventScroll: true })
-  return document.activeElement === composer
+  return composer.ownerDocument.activeElement === composer
 }
 
 /** Retry across the render boundary without introducing per-entry timers. */

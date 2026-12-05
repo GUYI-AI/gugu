@@ -158,11 +158,25 @@ export function locateRow(row: SessionRow, managedOnly = false): SessionRecordLo
   return locateSessionRecord({
     provider: row.provider,
     providerSessionId: row.providerSessionId,
+    recordPath: row.config?.nativeRecord?.providerSessionId === row.providerSessionId ? row.config.nativeRecord.path : undefined,
     managedConfigRoot: managed.root,
     managedOnly: managedOnly && !!managed.root,
     // 这一家在本机 hook 里报过的配置目录(包装器在进程里改过的那种)排在默认根之后一起找。
     fallbackConfigRoots: [...(legacy ? [legacy] : []), ...knownHarnessConfigRoots(row.provider)],
   });
+}
+
+/**
+ * The agent's own record file of a session (the `.jsonl` its harness writes), or null: no such session, a harness
+ * whose record is not found here, or a record kept in a database.
+ */
+export async function sessionRecordFile(sessionId: string) {
+  const row = readSessionRow(sessionId);
+  const location = row ? locateRow(row) : null;
+  if (!location?.supported) return null;
+  const { createSessionRecordSource } = await import('@gugu/session-core/session-record');
+  const path = await createSessionRecordSource(location.locator, { readMode: 'snapshot' }).recordPath?.().catch(() => null);
+  return path?.endsWith('.jsonl') ? { harness: location.locator.harness, path } : null;
 }
 
 /** Its agent keeps no record gugu reads, and gugu's journal has its turns. */

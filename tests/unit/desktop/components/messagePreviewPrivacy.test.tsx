@@ -1,30 +1,31 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { projectMessagePreview, type MessagePreviewPayload } from '@gugu/session-core/session-record/message-preview'
+import { projectMessagePreview, type MessagePreviewPayload, type MessagePreviewProjection } from '@gugu/session-core/session-record/message-preview'
 import { createReactHarness } from '../../../support/testHarness'
 import { foldedPreviewTurn } from '../../../support/foldedPreviewFixture'
 import { activityPreviewSources } from '@gugu/session-chat-ui/activity-preview'
 
-const fixture = vi.hoisted(() => ({ preview: null as MessagePreviewPayload | null }))
+const fixture = vi.hoisted(() => ({ preview: null as MessagePreviewPayload | null, retracted: false }))
 vi.mock('../../../../apps/desktop/src/hooks/useAgentMessagePreview', () => ({ useAgentMessagePreview: () => ({ status: 'live', preview: fixture.preview }) }))
 vi.mock('../../../../apps/desktop/src/hooks/useShownAgentName', () => ({ useShownAgentName: (value: { name: string } | Array<{ name: string }>) => Array.isArray(value) ? value.map(row => row.name) : value.name }))
 vi.mock('../../../../apps/desktop/src/components/Avatar', () => ({ Avatar: () => <span>Worker</span> }))
-vi.mock('../../../../apps/desktop/src/store/chatContext', async original => ({ ...await original<object>(), useChatStore: () => ({ messages: [{ id: '6417511d-8f36-4cbc-8cbb-81ce9f97df72', sender_user_id: '11111111-1111-4111-8111-111111111111', content: 'someone@example.com', retracted_at: null }], threadMessages: [], identitiesById: {} }) }))
+vi.mock('../../../../apps/desktop/src/store/chatContext', async original => ({ ...await original<object>(), useChatStore: () => ({ messages: [{ id: '6417511d-8f36-4cbc-8cbb-81ce9f97df72', sender_user_id: '11111111-1111-4111-8111-111111111111', content: 'someone@example.com', retracted_at: fixture.retracted ? '2026-01-01' : null }], threadMessages: [], identitiesById: {} }) }))
 vi.mock('../../../../apps/desktop/src/session/renderer/lib/chat/actor-identity', () => ({ chatActor: (id: string) => ({ id, name: id.startsWith('user:111') ? 'Worker' : 'Owner', type: id.startsWith('user:111') ? 'agent' : 'human' }) }))
 vi.mock('../../../../apps/desktop/src/session/renderer/lib/chat/chat-name', () => ({ chatDisplayName: () => 'Test group' }))
 vi.mock('../../../../apps/desktop/src/lib/chatSummariesBridge', () => ({ subscribeChatNames: () => () => undefined, chatNamesVersion: () => 0, useChatSummaries: () => new Map([['group', { kind: 'group' }]]), readChatSummary: () => ({ kind: 'group' }), resolveChatId: (id: string) => id }))
 const { MessagePreviewCard } = await import('../../../../apps/desktop/src/components/MessagePreviewCard')
 let h: ReturnType<typeof createReactHarness>
-beforeEach(() => { h = createReactHarness() })
+beforeEach(() => { h = createReactHarness(); fixture.retracted = false })
 afterEach(() => h.cleanup())
 
-const render = async (kind: 'received' | 'group' | 'owner', version = true) => {
-  const projection = projectMessagePreview([foldedPreviewTurn(kind)], activityPreviewSources)
+const renderPreview = async (projection: MessagePreviewProjection, version = true) => {
   fixture.preview = { ...projection, chatId: 'group', agentId: 'agent', rev: 1, epoch: 'fixture', at: 1,
     ...(version ? {} : { activityVersion: undefined }),
   }
   await h.render(<MessagePreviewCard chatId="group" token={{ id: 'agent', name: 'Worker', avatarUrl: null, avatarSeed: 'worker', stateKey: 'running', toolCount: 1, lastActiveAt: null }} displayName="Worker" open />)
 }
+const render = (kind: 'received' | 'group' | 'owner', version = true) =>
+  renderPreview(projectMessagePreview([foldedPreviewTurn(kind)], activityPreviewSources), version)
 it.each(['received', 'group'] as const)('has no folded body in preview text, titles or accessibility attributes for %s activity', async activity => {
   await render(activity)
   expect(h.container.textContent).not.toContain('someone@example.com')
@@ -38,4 +39,36 @@ it('keeps owner dialogue visible when its source is explicitly outside a fold', 
 it('does not treat an old unclassified preview payload as proven visible owner dialogue', async () => {
   await render('owner', false)
   expect(h.container.innerHTML).not.toContain('someone@example.com')
+})
+
+it('does not show a retracted prompt even when the row with its body is still in the local chat list', async () => {
+  fixture.retracted = true
+  await renderPreview({
+    running: false, now: null, ended: { kind: 'done' }, activityVersion: 1,
+    entries: [{
+      kind: 'prompt', id: 'prompt', messageId: 'msg:6417511d-8f36-4cbc-8cbb-81ce9f97df72',
+      activityVersion: 1, activity: null,
+    }],
+  })
+  expect(h.container.querySelector('[data-preview-prompt="elsewhere"]')).not.toBeNull()
+  expect(h.container.innerHTML).not.toContain('someone@example.com')
+})
+
+it('coalesces only adjacent tool blocks and keeps the presentation of truncated text between them', async () => {
+  await renderPreview({
+    running: true, now: 'reading', ended: null, activityVersion: 1,
+    entries: [
+      { kind: 'tool', id: 'read-a', state: 'reading', count: 1 },
+      { kind: 'tool', id: 'edit', state: 'editing', count: 1 },
+      { kind: 'tool', id: 'read-b', state: 'reading', count: 2 },
+      { kind: 'text', id: 'tail', text: 'visible tail', truncated: true, at: null, activity: null, activityVersion: 1 },
+      { kind: 'tool', id: 'read-c', state: 'reading', count: 4 },
+    ],
+  })
+  const blocks = Array.from(h.container.querySelectorAll<HTMLElement>('[data-preview-entry]'))
+  expect(blocks.map((block) => block.dataset.previewEntry)).toEqual(['tool', 'text', 'tool'])
+  expect(blocks[0]?.textContent).toContain('3')
+  expect(blocks[1]?.textContent).toBe('…visible tail')
+  expect(blocks[2]?.textContent).toContain('4')
+  expect(h.container.querySelector('[data-preview-now="reading"]')).not.toBeNull()
 })

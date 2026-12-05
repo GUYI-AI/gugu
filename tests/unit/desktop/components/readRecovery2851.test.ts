@@ -4,9 +4,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createNode, createReactHarness } from '../../../support/testHarness'
 import { queryClient, replica, useReplica } from '@/lib/replica'
 import { HtmlPreviewFrame, type HtmlPreviewRegistration } from '@/components/preview/HtmlPreviewFrame'
-import { VersionHistorySection } from '@/session/renderer/features/extensions/panel/app-version-history'
-import { marketVersionHistory } from '@/session/renderer/features/extensions/market-replicas'
-import { remoteHostKey } from '@/session/renderer/features/extensions/extensions-api'
+import { VersionHistorySection } from '@/session/renderer/features/apps/panel/app-version-history'
+import { marketVersionHistory } from '@/session/renderer/features/apps/market-replicas'
+import { remoteHostKey } from '@/session/renderer/features/apps/apps-api'
 import { routeMachine } from '@/session/renderer/lib/ipc'
 import { SettingValue } from '@/session/renderer/features/settings/components/SettingControls'
 import { translateSessionMessage } from '@/session/renderer/localization/locale-store'
@@ -61,6 +61,26 @@ describe('HTML registration read recovery', () => {
     expect(ready.release).toHaveBeenCalledTimes(1)
     expect(harness.container.querySelector('iframe')).toBeNull()
   })
+
+  it('keeps one registration and updates only the latest editor buffer after the debounce', async () => {
+    const update = vi.fn(async (_html: string) => 'about:blank#revision')
+    const register = vi.fn(async () => ({ ...registration(), update }))
+    const onLink = vi.fn()
+    const draw = (rawContent: string) => harness.render(createNode(HtmlPreviewFrame, { fileName: 'notes.html', rawContent, register, onLink }))
+    const frames = () => Array.from(harness.container.querySelectorAll('iframe'), frame => frame.getAttribute('src'))
+    await draw('<p>original</p>')
+    await settled(() => expect(frames()).toEqual(['about:blank']))
+    expect(update).not.toHaveBeenCalled()
+
+    await draw('<p>intermediate</p>')
+    await draw('<p>latest</p>')
+    await act(async () => { await vi.advanceTimersByTimeAsync(199) })
+    expect(update).not.toHaveBeenCalled()
+    await act(async () => { await vi.advanceTimersByTimeAsync(1) })
+    expect(update).toHaveBeenCalledExactlyOnceWith('<p>latest</p>')
+    expect(register).toHaveBeenCalledExactlyOnceWith('<p>original</p>')
+    expect(frames()).toEqual(['about:blank', 'about:blank#revision'])
+  })
 })
 
 type HistoryApi = { marketHistory: (args: { extensionId: string }) => Promise<unknown> }
@@ -85,7 +105,7 @@ describe('App version history read recovery', () => {
     const api = { marketHistory: vi.fn().mockResolvedValueOnce({ success: false, error: 'Temporary history failure' })
       .mockResolvedValue({ success: true, data: [] }) }
     await harness.render(createNode(History, { api }))
-    await settled(() => expect(harness.container.textContent).toContain(translateSessionMessage('extensions.historyNone')))
+    await settled(() => expect(harness.container.textContent).toContain(translateSessionMessage('apps.historyNone')))
     expect(api.marketHistory).toHaveBeenCalledTimes(2)
     expect(harness.container.querySelector('[role="alert"]')).toBeNull()
   })
@@ -93,11 +113,11 @@ describe('App version history read recovery', () => {
   it('keeps a previously read history when its refresh persistently fails', async () => {
     const api = { marketHistory: vi.fn().mockResolvedValue({ success: true, data: [] }) }
     await harness.render(createNode(History, { api }))
-    await settled(() => expect(harness.container.textContent).toContain(translateSessionMessage('extensions.historyNone')))
+    await settled(() => expect(harness.container.textContent).toContain(translateSessionMessage('apps.historyNone')))
     api.marketHistory.mockResolvedValue({ success: false, error: 'History service unavailable' })
     await act(async () => refreshHistory())
     await settled(() => expect(harness.container.querySelector('[role="alert"]')?.textContent).toBe('History service unavailable'))
-    expect(harness.container.textContent).toContain(translateSessionMessage('extensions.historyNone'))
+    expect(harness.container.textContent).toContain(translateSessionMessage('apps.historyNone'))
     expect(api.marketHistory).toHaveBeenCalledTimes(5)
     api.marketHistory.mockResolvedValue({ success: true, data: [] })
     await act(async () => harness.container.querySelector('button')!.click())

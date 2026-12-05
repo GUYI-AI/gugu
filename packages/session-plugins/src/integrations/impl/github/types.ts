@@ -2,7 +2,7 @@ import type { Octokit, RestEndpointMethodTypes } from '@octokit/rest';
 import z from 'zod';
 import { credentialString, optionalCredentialString } from '../../helpers/credentials';
 
-export const GITHUB_DOTCOM_API_BASE_URL = 'https://api.github.com';
+const GITHUB_DOTCOM_API_BASE_URL = 'https://api.github.com';
 
 export const gitHubCredentialsSchema = z.object({
   accessToken: credentialString('GitHub access token is required.'),

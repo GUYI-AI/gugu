@@ -9,7 +9,7 @@ export interface PersonPrincipal { kind: 'person' | 'agent'; userId: string }
 export function requirePermissionOwner(principal: PersonPrincipal, ownerId: string): void {
   if (principal.kind !== 'person' || principal.userId !== ownerId) throw new Error('Only the owning person may administer service permissions')
 }
-export interface PrivatePermissionRecord {
+interface PrivatePermissionRecord {
   id: string
   at: string
   phase: 'before' | 'after' | 'administration'
@@ -66,13 +66,13 @@ export class PrivatePermissionRecords {
     if (typeof enabled !== 'boolean') throw new Error('Invalid enforcement setting')
     const directory = await this.prepare(ownerId)
     const target = join(directory, 'enforcement.json')
-    await verifyPrivateFile(target).catch(error => { if (!noFile(error)) throw error })
+    await verifyPrivateFile(target).catch((error: unknown) => { if (!noFile(error)) throw error })
     const temporary = join(directory, `${randomUUID()}.tmp`)
     try {
       await writeFile(temporary, JSON.stringify({ enabled }), { mode: 0o600, flag: 'wx' })
       await verifyPrivateFile(temporary)
       await rename(temporary, target)
-    } finally { await unlink(temporary).catch(error => { if (!noFile(error)) throw error }) }
+    } finally { await unlink(temporary).catch((error: unknown) => { if (!noFile(error)) throw error }) }
   }
   private async salt(ownerId: string): Promise<Buffer> {
     const directory = await this.prepare(ownerId)
@@ -85,7 +85,7 @@ export class PrivatePermissionRecords {
       // Publish complete bytes atomically; another first caller must never read a half-written key.
       try { await link(temporary, path) }
       catch (error) { if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error }
-    } finally { await unlink(temporary).catch(error => { if (!noFile(error)) throw error }) }
+    } finally { await unlink(temporary).catch((error: unknown) => { if (!noFile(error)) throw error }) }
     const key = await readFile(path)
     if (key.length !== 32) throw new Error('Invalid permission record key')
     return key
@@ -116,8 +116,8 @@ export class PrivatePermissionRecords {
   private async prune(ownerId: string): Promise<void> {
     const cutoffDay = new Date(this.now().getTime() - RETENTION_MS).toISOString().slice(0, 10)
     for (const file of await this.files(ownerId)) if (file.slice(0, 10) < cutoffDay) {
-      await verifyPrivateFile(join(this.directory(ownerId), file)).catch(error => { if (!noFile(error)) throw error })
-      await unlink(join(this.directory(ownerId), file)).catch(error => { if (!noFile(error)) throw error })
+      await verifyPrivateFile(join(this.directory(ownerId), file)).catch((error: unknown) => { if (!noFile(error)) throw error })
+      await unlink(join(this.directory(ownerId), file)).catch((error: unknown) => { if (!noFile(error)) throw error })
     }
   }
   async read(principal: PersonPrincipal, ownerId: string, limit = 100): Promise<PrivatePermissionRecord[]> {

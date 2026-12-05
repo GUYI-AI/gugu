@@ -1,5 +1,5 @@
 import { NEW_SESSION_PERMISSION_MODE } from '@gugu/session-core/acp';
-import { taskNameFor } from '../task-name';
+import { sessionNameFor } from '../session-name';
 import { mcpLibraryService } from '@main/core/mcp-library/service';
 import type { AgentProviderId } from '@gugu/session-plugins/agents';
 import { err, ok, type Result } from '@gugu/session-shared';
@@ -49,7 +49,7 @@ async function preflightHarness(
 
 type InitialSession = NonNullable<CreateSessionParams['sessionConfig']['initialSession']>;
 
-export interface PreparedCreateSession {
+interface PreparedCreateSession {
   params: CreateSessionParams;
   workspaceId: string;
   convInsert: ConvInsert;
@@ -113,7 +113,7 @@ export async function prepareCreateSession(
     workspaceId,
     ...(params.sessionConfig.linkedIssue && { linkedIssue: params.sessionConfig.linkedIssue }),
     ...(params.automationRunId && { automationRunId: params.automationRunId }),
-    agentDisplayName: await taskNameFor(ic.provider as AgentProviderId, ic.title),
+    agentDisplayName: await sessionNameFor(ic.provider as AgentProviderId, ic.title),
     provider: ic.provider as AgentProviderId,
     runtime: ic.type ?? 'pty',
     origin: ic.origin,
@@ -130,6 +130,7 @@ export async function prepareCreateSession(
     initialMessageId: ic.initialMessageId,
     taskChatId: ic.taskChatId,
     ...(params.birthGroup && { birthGroup: params.birthGroup }),
+    ...(params.birthExpert && { birthExpert: params.birthExpert }),
     // 首启由 hydrateSession 做(工作区要先 provision 完),所以这一行落库时**不**认领
     // session_id —— 那把尺子留给 hydrate 用。
     claimsFirstSpawn: false,

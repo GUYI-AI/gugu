@@ -26,15 +26,16 @@ interface Window {
     collectFeedback: (context: unknown) => Promise<unknown>
     getAgentCreationTools: () => Promise<unknown>
     writeClipboardText: (value: string) => Promise<boolean>
+    writeClipboardImage: (png: Uint8Array) => Promise<boolean>
     // 内联 import(...) 而不是顶部 import:这是全局声明文件,顶部 import 会把它变成模块,
     // `interface Window` 就不再是全局增补。写成字面量联合会跟 RendererCommandDomain 悄悄漂。
     rendererCmdResult: (
-      domain: import('./lib/rendererCommandProtocol').RendererCommandDomain,
+      domain: import('../shared/renderer-command-protocol').RendererCommandDomain,
       reqId: string,
       result: unknown
     ) => void
     rendererCmdReady: (
-      domain: import('./lib/rendererCommandProtocol').RendererCommandDomain
+      domain: import('../shared/renderer-command-protocol').RendererCommandDomain
     ) => void
     setBadge: (count: number) => void
     /** @@@window-tone 渲染层把主题真值告诉主进程,主进程据此改写无边框窗口的底色。 */

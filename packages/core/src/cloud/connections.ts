@@ -1,9 +1,9 @@
 /** Owner connection metadata. Credentials and third-party authorization stay in
  * their existing stores/services; this protocol never accepts an assistant ID. */
-export type ConnectionTransport = (name: string, args: Record<string, unknown>) => Promise<{
+type ConnectionTransport = (name: string, args: Record<string, unknown>) => Promise<{
   data: unknown; error: { message: string; code?: string } | null; status?: number
 }>
-export type ConnectionItem = {
+type ConnectionItem = {
   scopeKey: string; resourceKey: string; deviceId: string | null; revision: string
   data: Record<string, unknown>; publicMetadata: Record<string, unknown> | null
   document: string | null; bodySha256: string | null; deletedAt: string | null
@@ -39,14 +39,14 @@ export type NativeConnectionAuthorizationBatch = {
   authorityEpoch: string; operationId: string; recreationId: string; providerId: string; operations: { operationId: string; accountId: string }[]
 }
 export type ConnectionBatchReceipt = { operationId: string; revision: string; receipts: ConnectionReceipt[] }
-export type ConnectionRecreation = {
+type ConnectionRecreation = {
   recreationId: string; operationId: string; expectedItemRevision: string | null; revision: string; expiresAt: string
 }
-export type ConnectionAdmission = {
+type ConnectionAdmission = {
   admitted: boolean; revision: string; operationId?: string; operationRevision?: string; requestHash?: string
   admissionId?: string; reason?: string; domain?: 'integrations'; resourceKey?: string; errorCode?: string | null
 }
-export type ConnectionAcknowledgement = Omit<ConnectionReceipt, 'scopeKey' | 'resourceKey'> & {
+type ConnectionAcknowledgement = Omit<ConnectionReceipt, 'scopeKey' | 'resourceKey'> & {
   admissionId: string; status: 'applied' | 'failed'; errorCode: string | null; terminal: boolean
 }
 export type PlatformConnectionReceipt = ConnectionAcknowledgement & { scopeKey: 'platform'; resourceKey: string }
@@ -75,7 +75,7 @@ const dataFields = new Set(['providerId','accountId','displayName','description'
 function publicData(value: unknown, fields: Set<string>): value is Record<string, unknown> {
   return object(value) && Object.entries(value).every(([key, field]) => fields.has(key) && (key === 'catalog'
     ? object(field) && typeof field.categoryId === 'string' && Object.keys(field).every(key => key === 'categoryId' || key === 'aliases')
-      && (field.aliases === undefined || Array.isArray(field.aliases) && field.aliases.every(alias => typeof alias === 'string'))
+      && (field.aliases === undefined || Array.isArray(field.aliases) && field.aliases.every((alias: unknown) => typeof alias === 'string'))
     : field === null || ['string','boolean'].includes(typeof field) || typeof field === 'number' && Number.isFinite(field)))
 }
 function parseItem(value: unknown): ConnectionItem {
@@ -87,17 +87,20 @@ function parseItem(value: unknown): ConnectionItem {
     || !nullableString(value.observedAt) || typeof value.updatedAt !== 'string') return invalid()
   return value as ConnectionItem
 }
-function parseApplication(value: unknown): ConnectionApplication {
+function invalidApplicationAdmission({ admissionId, startedAt, status }: Record<string, unknown>): boolean {
+  return !nullableString(startedAt) || admissionId !== null && !uuid(admissionId)
+    || status === 'started' && (admissionId === null || startedAt === null)
+}
+function parseApplication(value: unknown): ConnectionApplication & Record<string, unknown> {
   if (!object(value) || !uuid(value.operationId) || !scope(value.scopeKey) || typeof value.resourceKey !== 'string' || !value.resourceKey
     || !revision(value.revision) || !['pending','started','failed'].includes(String(value.status))
     || !digest(value.requestHash) || !revision(value.expectedItemRevision) || !operations.includes(String(value.operation))
     || !nullableString(value.deviceId) || (value.scopeKey === 'platform' ? value.deviceId !== null : value.scopeKey !== `device:${value.deviceId}`)
-    || !nullableString(value.startedAt) || value.admissionId !== null && !uuid(value.admissionId)
-    || value.status === 'started' && (value.admissionId === null || value.startedAt === null)
+    || invalidApplicationAdmission(value)
     || !nullableString(value.errorCode) || typeof value.terminal !== 'boolean') return invalid()
-  return value as ConnectionApplication
+  return value as ConnectionApplication & Record<string, unknown>
 }
-export function parseConnectionSnapshot(value: unknown): ConnectionSnapshot {
+function parseConnectionSnapshot(value: unknown): ConnectionSnapshot {
   if (!object(value) || value.version !== 1 || !['not-ready','ready'].includes(String(value.state)) || !revision(value.revision)
     || !Array.isArray(value.items) && !(value.state === 'not-ready' && value.items === null)
     || !Array.isArray(value.application) && !(value.state === 'not-ready' && value.application === null)) return invalid()
@@ -113,11 +116,8 @@ function parseReceipt(value: unknown, operationId: string): Omit<ConnectionRecei
   return value as Omit<ConnectionReceipt, 'scopeKey' | 'resourceKey'>
 }
 function parseChange(value: unknown): ConnectionChange {
-  parseApplication(value)
-  if (!object(value) || !digest(value.requestHash) || !revision(value.expectedItemRevision) || !operations.includes(String(value.operation))
-    || !object(value.payload) || !nullableString(value.deviceId) || !nullableString(value.startedAt)
-    || value.admissionId !== null && !uuid(value.admissionId)) return invalid()
-  return value as ConnectionChange
+  const application = parseApplication(value)
+  return object(application.payload) ? application as ConnectionChange : invalid()
 }
 
 export function createConnectionClient(transport: ConnectionTransport, accountId: () => string | null) {
@@ -161,10 +161,9 @@ export function createConnectionClient(transport: ConnectionTransport, accountId
       p_operation: change.operation,p_data: change.data ?? {},p_document: change.document ?? null,p_device_id: change.deviceId ?? null,
       p_runtime_instance_id: change.runtimeInstanceId ?? null,p_recreation_id: change.recreationId ?? null,
     },value => {
-      const receipt = parseReceipt(value,change.operationId)
       if (!object(value) || value.scopeKey !== change.scopeKey || typeof value.resourceKey !== 'string' || !value.resourceKey
         || change.resourceKey !== null && value.resourceKey !== change.resourceKey) return invalid()
-      return { ...receipt,scopeKey: value.scopeKey as string,resourceKey: value.resourceKey }
+      return { ...parseReceipt(value,change.operationId),scopeKey: value.scopeKey as string,resourceKey: value.resourceKey }
     }),
     commitBatch: (input: { operationId: string; recreationId: string; operations: { operationId: string; data: Record<string,unknown>; document: string }[]; runtimeInstanceId?: string | null }) => request('connection_commit_batch',{
       p_operation_id: input.operationId,p_recreation_id: input.recreationId,p_operations: input.operations,p_runtime_instance_id: input.runtimeInstanceId ?? null,
@@ -172,11 +171,10 @@ export function createConnectionClient(transport: ConnectionTransport, accountId
       if (!object(value) || value.operationId !== input.operationId || !revision(value.revision) || !Array.isArray(value.receipts)
         || value.receipts.length !== input.operations.length) return invalid()
       const expected = new Set(input.operations.map(row => row.operationId))
-      const receipts = value.receipts.map(entry => {
+      const receipts = value.receipts.map((entry: unknown) => {
         if (!object(entry) || typeof entry.operationId !== 'string' || !expected.delete(entry.operationId)) return invalid()
-        const receipt = parseReceipt(entry,entry.operationId)
-        if (!object(entry) || !scope(entry.scopeKey) || typeof entry.resourceKey !== 'string' || !entry.resourceKey) return invalid()
-        return { ...receipt,scopeKey: entry.scopeKey as string,resourceKey: entry.resourceKey }
+        if (!scope(entry.scopeKey) || typeof entry.resourceKey !== 'string' || !entry.resourceKey) return invalid()
+        return { ...parseReceipt(entry,entry.operationId),scopeKey: entry.scopeKey as string,resourceKey: entry.resourceKey }
       })
       if (expected.size || new Set(receipts.map(row => JSON.stringify([row.scopeKey,row.resourceKey]))).size !== receipts.length) return invalid()
       return { operationId: input.operationId,revision: value.revision,receipts }

@@ -116,13 +116,8 @@ if (!isWindowsOnlyBuild && fs.existsSync(path.join(__dirname, 'tmux-bundle', 'tm
 if (isWindowsOnlyBuild && fs.existsSync(path.join(__dirname, 'psmux-bundle', 'tmux.exe'))) {
   extraResources.push({ from: 'psmux-bundle', to: 'psmux-bundle', filter: ['**/*'] })
 }
-// #1931 The assistant App's rules at the version pinned in scripts/assistant-rules-seed.json (scripts/build/assistant-rules-seed.ts):
-// a person upgrading offline starts with them (electron/assistant-rules-root.ts). Absent while no version is pinned.
-if (fs.existsSync(path.join(__dirname, 'assistant-rules-seed', 'seed.json'))) {
-  extraResources.push({ from: 'assistant-rules-seed', to: 'assistant-rules-seed', filter: ['**/*'] })
-}
 // L3 preinstalled Apps (工作区 first): apps/desktop/preinstalled-apps/<id>/ ships as Resources/preinstalled-apps/,
-// and gugu installs it from there at every start (electron/session/main/core/extensions/preinstalled-apps.ts).
+// and gugu installs it from there at every start (electron/session/main/core/apps/preinstalled-apps.ts).
 extraResources.push({ from: 'apps/desktop/preinstalled-apps', to: 'preinstalled-apps', filter: ['**/*', '!README.md'] })
 // The optional legacy full bundle contains only codex-acp. Claude's JavaScript bridge is a
 // production dependency; its CLI always comes from the host's harness installation.
@@ -541,7 +536,7 @@ module.exports = {
       NSContactsUsageDescription: '你的助理要查找、管理你的联系人(只在你于 咕咕 → 设置 → 设备 里连上「通讯录」之后)。',
       NSLocationUsageDescription: '你的助理要用这台电脑的位置回答「附近」「我在哪」这类问题(只在你于 咕咕 → 设置 → 设备 里连上「位置」之后)。',
       NSLocationWhenInUseUsageDescription: '你的助理要用这台电脑的位置回答「附近」「我在哪」这类问题(只在你于 咕咕 → 设置 → 设备 里连上「位置」之后)。',
-      NSMicrophoneUsageDescription: '录语音笔记要用麦克风(只在你于助理的聊天框「+」里开始录音之后)。',
+      NSMicrophoneUsageDescription: '用于语音输入，把你说的话转成文字；也用于你主动录制的语音笔记。',
       NSAppleEventsUsageDescription: 'Allow your agents and installed Apps to communicate with desktop applications when you ask them to.'
     },
     ...macSigning

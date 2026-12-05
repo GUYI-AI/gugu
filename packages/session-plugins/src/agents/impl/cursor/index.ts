@@ -14,7 +14,7 @@ import {
 } from './session-bundle';
 import { cursorMcpAdapter } from './mcp';
 
-export const plugin = definePlugin(
+const plugin = definePlugin(
   {
     id: 'cursor',
     name: 'Cursor',
@@ -126,10 +126,3 @@ export const provider = registerPluginBehavior(plugin, {
   mcp: cursorMcpAdapter(),
   trust: buildCursorTrustBehavior(),
 });
-
-export {
-  CURSOR_ACP_SOURCE,
-  CURSOR_ACP_VERSION,
-  cursorSessionBundleBehavior,
-  cursorSessionBundleDescriptor,
-} from './session-bundle';

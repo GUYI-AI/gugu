@@ -1,6 +1,6 @@
 import type { SessionpageOpenedFileChunk, SessionpageOpenedFileReadRequest } from '@gugu/session-core/session-record/contract'
 import { sessionWorkspace, WORKSPACE_APP_ID, type WorkspaceFileRef } from '../../session/shared/extensions/app-runtime-protocol'
-import { fetchInstalledApps, PHONE_HOST } from '../../session/renderer/features/extensions/installed-extensions'
+import { fetchInstalledApps, PHONE_HOST } from '../../session/renderer/features/apps/installed-apps'
 import { callOnComputer } from './phoneProgramCall'
 
 export type ReadWorkingCopyChunk = (offset: number, length: number) => Promise<SessionpageOpenedFileChunk>

@@ -25,7 +25,7 @@ import type { HtmlBlock } from '@session-chat/core/markdown/document';
 import { hookLinkIconFallback } from '@gugu/session-shared/markdown/dialect';
 import { createEffect, createMemo, on, onCleanup, untrack } from 'solid-js';
 import { render } from 'solid-js/web';
-import { applyBodyType, htmlBlockClass, measureHtml } from './layout';
+import { applyBodyType, applyTailRoom, htmlBlockClass, measureHtml } from './layout';
 
 const KIND_ICONS = { issue: MentionIssueIcon, symbol: MentionSymbolIcon } as const;
 type MentionKind = 'file' | 'issue' | 'symbol' | 'custom';
@@ -113,7 +113,7 @@ function highlightNestedCode(root: HTMLElement, caches: ChatCaches): void {
   for (const code of root.querySelectorAll<HTMLElement>('pre > code[class*="language-"]')) {
     const lang = /language-(\S+)/.exec(code.className)?.[1];
     if (!lang) continue;
-    void caches.highlightWhenReady(code.textContent ?? '', lang).then((result) => {
+    void caches.highlightWhenReady(code.textContent, lang).then((result) => {
       if (result && code.isConnected) paintHighlight(code, result);
     });
   }
@@ -131,6 +131,7 @@ function HtmlBlockView(props: { node: Measured<HtmlLeafLayout> }) {
   // The block stays mounted across re-measures of the same source block (domFromContentOnly): a width change only
   // moves and resizes its frame. What is painted follows the html (a collapsed block's is empty) and the theme's type.
   createEffect(() => applyBodyType(root, theme()));
+  createEffect(() => applyTailRoom(root, props.node.layout.raw));
   // A memo, so a re-measure that hands over the same html notifies nothing.
   const html = createMemo(() => props.node.layout.html);
   createEffect(
@@ -141,7 +142,8 @@ function HtmlBlockView(props: { node: Measured<HtmlLeafLayout> }) {
         root.innerHTML = html;
         onCleanup(hydrateMentionIcons(root));
         highlightNestedCode(root, caches);
-        if (stream) {
+        // A reply that just committed is parsed whole (one block where streaming had many): its text is already on screen.
+        if (stream?.streaming()) {
           const now = performance.now();
           // A block first painted before the reply grew was already there when its row mounted: none of it fades.
           const from = stream.frontier.get(id) ?? (stream.grewSinceMount() ? 0 : Infinity);
@@ -161,7 +163,7 @@ function HtmlBlockView(props: { node: Measured<HtmlLeafLayout> }) {
       if (mention.dataset.mentionKind === 'file' && commands().onOpenLink?.(mention.dataset.mentionId ?? '')) return;
       commands().onClickMention?.({
         id: mention.dataset.mentionId ?? '',
-        label: mention.dataset.mentionLabel ?? mention.textContent ?? '',
+        label: mention.dataset.mentionLabel ?? mention.textContent,
         kind: mention.dataset.mentionKind as MentionKind,
         itemId: props.node.layout.id,
         source: 'prose-mention',
@@ -177,10 +179,7 @@ function HtmlBlockView(props: { node: Measured<HtmlLeafLayout> }) {
     const kind = commands().classifyLink?.(href);
     if (kind?.kind === 'workspace-file') {
       commands().onOpenFile?.({ path: kind.path, itemId: props.node.layout.id, source: 'prose-link', ...(kind.at ? { at: kind.at } : {}) });
-      return;
-    }
-    if (commands().onOpenWebLink?.(href, event)) return;
-    window.open(href, '_blank', 'noopener,noreferrer');
+    } else if (!commands().onOpenWebLink?.(href, event)) window.open(href, '_blank', 'noopener,noreferrer');
   };
 
   return (

@@ -13,7 +13,6 @@ import type {
   ToolCallLocation,
 } from '@agentclientprotocol/sdk';
 import type { AttachmentRef } from '../models/attachments';
-import type { TurnFileRef } from '../models/turn-files';
 import type { TurnAnnotation } from '../models/turn-annotations';
 import type { SessionCommandDefinition, SessionUsage } from '../models/config';
 import type { PlanEntryInput } from '../models/plan';
@@ -32,6 +31,8 @@ export type NormalizedToolLocation = Pick<ToolCallLocation, 'path' | 'line'>;
 export type NormalizedEvent =
   | { kind: 'interrupted_for_message' }
   | { kind: 'prompt_result'; requestId: string; _meta?: Readonly<Record<string, unknown>> | null;
+      /** The agent's own id for the person's message this prompt added (ACP `PromptResponse.userMessageId`). */
+      userMessageId?: string;
       error?: import('@gugu/session-shared').SerializedError }
   | { kind: 'terminal_update'; terminal: SessionTerminalUpdate }
   | { kind: 'terminal_chunk'; terminal: SessionTerminalChunk }
@@ -54,7 +55,6 @@ export type NormalizedEvent =
       steering?: boolean;
       /** Attachment references for user messages submitted with images. */
       attachments?: AttachmentRef[];
-      files?: TurnFileRef[];
       annotations?: TurnAnnotation[];
       /** The runtime has the complete confirmed list; ordinary provider chunks still append. */
       attachmentsMode?: 'replace';
@@ -502,7 +502,6 @@ export type NormalizedEvent =
       code: SessionNoticeCode;
       detail: string;
       effectiveValue?: string;
-      previousValue?: string;
       /** 只有 `provider-notice` 带:供应商 `notice` 的 title。 */
       title?: string;
     }

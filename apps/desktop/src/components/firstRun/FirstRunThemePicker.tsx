@@ -43,7 +43,7 @@ export function FirstRunThemePicker({ onClose }: { onClose: () => void }) {
             <SessionSettingsSection section="theme-packs-first-run" />
           </div>
           <div className="flex justify-end gap-2 px-6 pt-4 pb-6">
-            <Button variant="ghost" onClick={skip} data-testid="first-run-theme-skip">{t('firstRun.themeSkip')}</Button>
+            <Button variant="ghost" onClick={skip} data-testid="first-run-theme-skip">{t('firstRun.skip')}</Button>
             <Button variant="primary" onClick={onClose} data-testid="first-run-theme-done">{t('firstRun.themeDone')}</Button>
           </div>
         </Dialog.Popup>

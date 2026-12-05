@@ -28,9 +28,6 @@ import { buildMimocodeTrustBehavior } from './trust';
 import { mimocodeFailureFromStderrLine } from './turn-failure';
 import { mimocodeMcpAdapter } from './mcp';
 
-export { MIMOCODE_EFFORT_OPTIONS } from './efforts';
-export { MIMOCODE_GUGU_EVENT_MODULE_PATH } from './session-bundle';
-
 // MiMoCode session ids match `^ses.*` (inherited from its OpenCode base). The
 // guard prevents resuming with the session-page conversation UUID that
 // `conversation.sessionId` is seeded with before the first native id is captured.
@@ -38,7 +35,7 @@ const validateProviderSessionId = (id: string) => id.startsWith('ses');
 
 const sessionBundle = mimocodeSessionBundleDescriptor;
 
-export const plugin = definePlugin(
+const plugin = definePlugin(
   {
     id: 'mimocode',
     name: 'MiMo Code',

@@ -16,23 +16,14 @@ export const PHONE_CAPABILITY_SUPPORT = {
   'files:write': 'available',
   'chat:relay': 'available',
   'chat:read': 'available',
-  // The conversation binding (API 49, phone-binding.ts): the phone answers it, as the host binds it there — the voice-note
-  // recorder's and the voice-note manager's verbs there answer per operation (the phone's own recorder, or the closed
-  // `unsupported` state: phone-binding.ts), never a refused manifest.
-  'chat:unread': 'available',
-  'chat:files': 'available',
-  'chat:draft': 'available',
-  'chat:surface': 'available',
-  'chat:resources': 'available',
-  'chat:resources:write': 'available',
-  'chat:voice-notes:manage': 'available',
-  'chat:schedules': 'available',
-  'chat:schedules:control': 'available',
-  'assistant:status': 'available',
-  'assistant:open': 'available',
-  'assistant:rename': 'available',
-  'chat:work': 'available',
-  'chat:voice-notes:record': 'available',
+  // The conversation binding is the desktop's: a phone binds no App to a conversation (its binding, API 49, bound only the
+  // retired personal assistant's App). Declared for the phone, these refuse the manifest.
+  'chat:unread': 'desktop-only',
+  'chat:files': 'desktop-only',
+  'chat:draft': 'desktop-only',
+  'chat:surface': 'desktop-only',
+  'chat:schedules': 'desktop-only',
+  'chat:schedules:control': 'desktop-only',
   'agents:read': 'available',
   'agents:read:all': 'agent',
   'agents:read:all-machines': 'available',
@@ -74,7 +65,7 @@ export function appPlatformDeclarationProblems(raw: unknown, target?: AppPlatfor
 export function appPlatformProblems(raw: unknown, target?: AppPlatform): string[] {
   const problems = appPlatformDeclarationProblems(raw, target);
   if (!raw || typeof raw !== 'object') return problems;
-  const manifest = raw as { platforms?: unknown; permissions?: { capabilities?: unknown } };
+  const manifest = raw as { platforms?: unknown; permissions?: { capabilities?: unknown[] } };
   if (Array.isArray(manifest.platforms) && manifest.platforms.includes('phone') && Array.isArray(manifest.permissions?.capabilities)) {
     for (const capability of manifest.permissions.capabilities) {
       if (typeof capability !== 'string' || !Object.hasOwn(PHONE_CAPABILITY_SUPPORT, capability)) {

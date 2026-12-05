@@ -2,7 +2,7 @@ import { registerLocaleNamespace } from '@/i18n/runtime'
 
 registerLocaleNamespace('mobileCreateControls', {
   'zh-CN': {
-    modelDevice: '工作', project: '项目', folder: '文件夹', skills: '技能',
+    modelDevice: '工作', folder: '文件夹', skills: '技能',
     close: '关闭', back: '返回', device: '运行设备', agent: '智能体', model: '模型', effort: '思考强度', permission: '权限',
     switchingFast: '切换中…',
     modelRecommended: '默认（推荐）',
@@ -30,11 +30,11 @@ registerLocaleNamespace('mobileCreateControls', {
     phoneSkills: {
       configure: '配置 Skill', configureOffline: '连接这台手机后配置 Skill',
       title: '任务 Skill', newSkill: '新 Skill', backToList: '返回 Skill 列表', delete: '删除这个 Skill',
-      scopeNote: '只用于这个手机任务。手机 Agent 按需要读取已启用的说明，手机权限仍以授权设置为准。',
+      scopeNote: '只用于这个手机任务。手机智能体按需要读取已启用的说明，手机权限仍以授权设置为准。',
       loading: '正在读取 Skill…', busy: '任务正在处理或等待确认，结束后请重新读取以配置。',
       configureOnPhone: '请在这台手机上配置任务 Skill。',
       add: '添加 Skill', importing: '正在导入', import: '导入 SKILL.md', importFile: '导入 Skill 文件',
-      empty: '暂无 Skill', emptyHint: '添加操作说明，供手机 Agent 处理手机任务时使用。',
+      empty: '暂无 Skill', emptyHint: '添加操作说明，供手机智能体处理手机任务时使用。',
       unnamed: '未命名 Skill', enabled: '已启用', disabled: '未启用', enableNamed: '启用 {{name}}',
       discardAndReload: '放弃修改后重新读取', reload: '重新读取', unsaved: '修改尚未保存。', keepEditing: '继续编辑',
       discardReload: '放弃修改并重新读取', discardBack: '放弃修改并返回',
@@ -42,7 +42,7 @@ registerLocaleNamespace('mobileCreateControls', {
       fields: {
         name: '名称', when: '什么时候使用', whenPlaceholder: '例如：整理当天的日历安排时',
         instructions: '操作说明', instructionsPlaceholder: '写下步骤、注意事项和希望怎样回复。支持 Markdown。',
-        characters: '{{used}} / {{max}} 字符', enable: '启用这个 Skill', enableHint: '手机 Agent 可在任务中读取这份说明。',
+        characters: '{{used}} / {{max}} 字符', enable: '启用这个 Skill', enableHint: '手机智能体可在任务中读取这份说明。',
         note: '说明只指导现有工具的使用，不授予手机权限，也不运行脚本或附带文件。',
       },
       errors: {
@@ -62,7 +62,7 @@ registerLocaleNamespace('mobileCreateControls', {
     },
   },
   'en-US': {
-    modelDevice: 'Work', project: 'Project', folder: 'Folder', skills: 'Skills',
+    modelDevice: 'Work', folder: 'Folder', skills: 'Skills',
     close: 'Close', back: 'Back', device: 'Run on', agent: 'Agent', model: 'Model', effort: 'Reasoning effort', permission: 'Permissions',
     switchingFast: 'Switching…',
     modelRecommended: 'Default (recommended)',

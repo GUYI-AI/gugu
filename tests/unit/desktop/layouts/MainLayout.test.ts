@@ -15,23 +15,24 @@ import { act, useEffect, type ReactNode } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createDraftWriter } from '../../../../apps/desktop/src/store/chatDraftWrites'
 import { MainLayout } from '../../../../apps/desktop/src/layouts/MainLayout'
+import type { DraftAttachment } from '../../../../apps/desktop/src/store/chatContext'
 import { AUTOMATION_TEST_IDS } from '../../../../apps/desktop/src/lib/automationDom'
 import { UI_EVENTS } from '../../../../apps/desktop/src/lib/uiEvents'
 import { publishChatSummaries } from '../../../../apps/desktop/src/lib/chatSummariesBridge'
 import { openLinkTarget } from '../../../../apps/desktop/src/lib/guguLinks'
 import { conversationLink, parseGuguLink } from '@gugu/core/shared/ui/guguLink'
 import { ToastContext } from '../../../../apps/desktop/src/components/toastContext'
-import { clickElement, createNode, createReactHarness, message } from '../../../support/testHarness'
+import { clickElement, createNode, createReactHarness, message, unread } from '../../../support/testHarness'
 import { chatOnScreen } from '../../../../apps/desktop/src/lib/onScreenChat'
 import { askChat, takeChatAsk } from '../../../../apps/desktop/src/session/renderer/features/chats/chat-tabs/chat-layouts'
 import { APP_OPEN_WITH_EVENT, APP_OPEN_IN_CHAT_EVENT, APP_COMPOSE_EVENT, APP_SHOW_SESSION_EVENT } from '../../../../apps/desktop/src/session/shared/extensions/app-runtime-protocol'
 import { sheetStack } from '../../../../apps/desktop/src/components/ui/sheetStack'
-import { installAssistantShellBridge, publishAssistantShell } from '../../../../apps/desktop/src/lib/assistantShellBridge'
-import { ASSISTANT_APP_ID } from '../../../../apps/desktop/src/lib/assistantEntry'
+import { installShellIdentityBridge, publishShellIdentity } from '../../../../apps/desktop/src/lib/shellIdentity'
+import { ASSISTANT_APP_ID } from '../../../../apps/desktop/src/lib/retiredAssistant'
 import { appState } from '../../../../apps/desktop/src/session/renderer/lib/stores/app-state'
 import { MOBILE_TABS } from '@gugu/core/shared/enums/sidebarTabModels'
-import * as needsYouTasks from '../../../../apps/desktop/src/components/needsYou/useNeedsYouTasks'
-const taskRoute = vi.hoisted(() => ({ contacts: [] as unknown[], remote: false }))
+import * as needsYouTasks from '../../../../apps/desktop/src/components/needsYou/useNeedsYouSessions'
+const sessionRoute = vi.hoisted(() => ({ contacts: [] as unknown[], remote: false }))
 const connectionAuthority = vi.hoisted(() => ({ mode: 'legacy',failed: false }))
 vi.mock('@/lib/connectionBridge',() => ({ connectionBridge: () => ({ routing: { read: async () => {
   if (connectionAuthority.failed) throw new Error('ROUTING_UNAVAILABLE')
@@ -39,7 +40,7 @@ vi.mock('@/lib/connectionBridge',() => ({ connectionBridge: () => ({ routing: { 
 } } }) }))
 vi.mock('../../../../apps/desktop/src/lib/ownedAgentConversation', async original => {
   const actual = await original<typeof import('../../../../apps/desktop/src/lib/ownedAgentConversation')>()
-  return { ...actual, ownedAgentConversation: (...args: Parameters<typeof actual.ownedAgentConversation>) => taskRoute.remote
+  return { ...actual, ownedAgentConversation: (...args: Parameters<typeof actual.ownedAgentConversation>) => sessionRoute.remote
     ? Promise.resolve({ kind: 'remote', deviceId: 'host', session: { conversationId: 'task-session', projectId: 'project', title: 'Task', harness: 'claude', supported: true } })
     : actual.ownedAgentConversation(...args) }
 })
@@ -275,8 +276,8 @@ vi.mock('../../../../apps/desktop/src/store/contactsContext', async () => {
   return {
     ...actual,
     ContactsProvider: ({ children }: { children: unknown }) => children,
-    useContactsStore: () => ({ contacts: taskRoute.contacts, pendingRequests: [] }),
-    useContactsReader: () => () => ({ contacts: taskRoute.contacts, pendingRequests: [] }),
+    useContactsStore: () => ({ contacts: sessionRoute.contacts, pendingRequests: [] }),
+    useContactsReader: () => () => ({ contacts: sessionRoute.contacts, pendingRequests: [] }),
   }
 })
 // gugu-dev#181 桌面上打开一条对话 = 请会话页摆出它那块(会话页装的那座桥,这里装一份假的、只记下请求)。
@@ -285,6 +286,7 @@ const notificationClicks = vi.hoisted(() => ({
   listener: null as ((click: { chatId: string | null }) => void) | null,
   unsubscribe: vi.fn(),
 }))
+const initialDraftAttachments = vi.hoisted((): Record<string, DraftAttachment[]> => ({}))
 const { platformMock, chatStoreMock, chatServiceMock, draftValues } = vi.hoisted(() => ({
   platformMock: {
     kind: 'electron',
@@ -300,7 +302,7 @@ const { platformMock, chatStoreMock, chatServiceMock, draftValues } = vi.hoisted
   chatStoreMock: {
     chats: [] as Array<{ id: string }>,
     identitiesById: {},
-    draftAttachments: {},
+    draftAttachments: initialDraftAttachments,
     setDraftAttachments: vi.fn(),
     setDraftQuote: vi.fn(),
     setDraftWhisper: vi.fn(),
@@ -352,10 +354,23 @@ vi.mock('../../../../apps/desktop/src/lib/devicePreferences', async (importOrigi
 vi.mock('../../../../apps/desktop/src/platform', () => ({
   platform: platformMock
 }))
+const signInState = vi.hoisted(() => ({ blocked: false, shellInset: undefined as string | number | undefined }))
+vi.mock('../../../../apps/desktop/src/hooks/useSessionWriteBlocked', () => ({ useSessionWriteBlocked: () => signInState.blocked }))
+// jsdom drops env() declarations; observe the real shell's incoming style, while still rendering that shell.
+vi.mock('../../../../apps/desktop/src/mobile/PhoneViewportShell', async original => {
+  const actual = await original<typeof import('../../../../apps/desktop/src/mobile/PhoneViewportShell')>()
+  const { createElement } = await import('react')
+  return { ...actual, PhoneViewportShell: (props: Parameters<typeof actual.PhoneViewportShell>[0]) => {
+    if ('data-phone-shell' in props) signInState.shellInset = props.style?.paddingTop
+    return createElement(actual.PhoneViewportShell, props)
+  } }
+})
 let harness: ReturnType<typeof createReactHarness>
 beforeEach(() => {
   harness = createReactHarness()
-  taskRoute.remote = false
+  signInState.blocked = false
+  signInState.shellInset = undefined
+  sessionRoute.remote = false
   connectionAuthority.mode = 'legacy'; connectionAuthority.failed = false
   // Routing assertions commit synchronously in reduced-motion mode; real spring frames are covered in phone-chat-motion.browser.
   vi.stubGlobal('matchMedia', (query: string) => ({ matches: query === '(prefers-reduced-motion: reduce)' }))
@@ -366,7 +381,7 @@ beforeEach(() => {
       this.dispatchEvent(new Event('scroll'))
     },
   })
-  taskRoute.contacts = []
+  sessionRoute.contacts = []
   fileOwner.mockResolvedValue({ data: { chat_id: 'personal-dm' }, error: null })
   activationProbe.calls.length = 0
   chatAreaProbe.mounts = 0
@@ -379,6 +394,8 @@ beforeEach(() => {
   notificationClicks.unsubscribe.mockClear()
   platformMock.subscribeNotificationClicks.mockClear()
   chatStoreMock.chats = []
+  chatStoreMock.draftAttachments = {}
+  chatStoreMock.setDraftAttachments.mockClear()
   chatStoreMock.activeChatId = null
   chatStoreMock.setActiveChatId.mockReset()
   chatStoreMock.refreshChats.mockReset()
@@ -437,6 +454,24 @@ async function nativeBack() {
   })
 }
 describe('MainLayout', () => {
+  it('reserves one phone header row for persistent sign-in state and releases it after recovery', async () => {
+    platformMock.kind = 'capacitor'
+    platformMock.capabilities.sessionHost = false
+    signInState.blocked = true
+    await renderMainLayoutWithToast()
+    const shell = harness.container.querySelector<HTMLElement>('[data-phone-shell]')!
+    const banner = shell.querySelector<HTMLElement>('[role="alert"]')!
+    expect(shell.style.flexDirection).toBe('column')
+    expect(signInState.shellInset).toBe('env(safe-area-inset-top)')
+    expect(banner.style.position).toBe('relative')
+    expect(banner.style.flexShrink).toBe('0')
+    expect(document.querySelectorAll('[data-testid="session-expired-notice"]')).toHaveLength(1)
+    signInState.blocked = false
+    await renderMainLayoutWithToast()
+    expect(shell.querySelector('[role="alert"]')).toBeNull()
+    expect(signInState.shellInset).toBe('env(safe-area-inset-top)')
+  })
+
   it('wires every data owner and the shell marker to the real activation prop', async () => {
     const user = { id: 'account-a', email: 'a@example.com', nickname: 'A' }
     const onShellCommitted = vi.fn()
@@ -552,8 +587,8 @@ describe('MainLayout', () => {
   it.each(['list', 'chat'] as const)('returns from an owned phone task to the unchanged %s opener in one step', async source => {
     platformMock.kind = 'capacitor'
     platformMock.capabilities.sessionHost = false
-    taskRoute.remote = true
-    taskRoute.contacts = [{ id: 'task-agent', type: 'agent', owner_user_id: 'user-1' }]
+    sessionRoute.remote = true
+    sessionRoute.contacts = [{ id: 'task-agent', type: 'agent', owner_user_id: 'user-1' }]
     chatStoreMock.chats = [{ id: 'original-chat', kind: 'group' }, { id: 'task-dm', kind: 'dm', peer_user_id: 'task-agent' }] as never
     chatStoreMock.activeChatId = 'original-chat'
     chatStoreMock.setActiveChatId.mockImplementation(id => { chatStoreMock.activeChatId = id })
@@ -609,8 +644,8 @@ describe('MainLayout', () => {
   it.each(['messages', 'contacts', 'project', 'notification'] as const)('adds one session layer from %s and returns to the retained source', async source => {
     platformMock.kind = 'capacitor'
     platformMock.capabilities.sessionHost = false
-    taskRoute.remote = true
-    taskRoute.contacts = [{ id: 'task-agent', type: 'agent', owner_user_id: 'user-1' }]
+    sessionRoute.remote = true
+    sessionRoute.contacts = [{ id: 'task-agent', type: 'agent', owner_user_id: 'user-1' }]
     chatStoreMock.chats = [{ id: 'task-dm', kind: 'dm', peer_user_id: 'task-agent' }] as never
     await harness.render(createNode(MainLayout, { user: { id: 'user-1', email: 'user@example.com', nickname: 'User' } }))
     if (source !== 'messages') {
@@ -926,16 +961,8 @@ describe('MainLayout', () => {
     expect(harness.container.querySelector('nav')).not.toBeNull()
     expect(pages.filter((page) => !page.hasAttribute('inert')).map((page) => page.dataset.mobileTabPage)).toEqual(['chats'])
   })
-  it('opens the phone Marketplace connectors for the legacy assistant event', async () => {
-    platformMock.kind = 'capacitor'
-    platformMock.capabilities.sessionHost = false
-    await harness.render(createNode(MainLayout, { user: { id: 'user-1', email: 'user@example.com', nickname: 'User' } }))
-    await act(async () => { window.dispatchEvent(new Event(UI_EVENTS.openAssistantConnectors)) })
-    expect(layerOpen('mobile-settings-layer')).toBe(true)
-    expect(harness.container.querySelector('[data-testid="mock-settings-panel"][data-section="connectors"]')).not.toBeNull()
-  })
   // Owner 11-12「设置里面不应该有咕咕设置吧?」: on a computer an old route to its 资料 / 连接应用 never opens Settings (it goes to
-  // the App: assistantEntry.test.ts `openAssistantPageInApp`); any other section still does.
+  // its chat: retiredAssistant.test.ts `openRetiredAssistantPage`); any other section still does.
   it('a desktop Settings route to the assistant\'s pages opens no Settings; another section does', async () => {
     platformMock.kind = 'web'
     platformMock.capabilities.sessionHost = false
@@ -993,7 +1020,7 @@ describe('MainLayout', () => {
   it.each(['error', 'needs_user', null] as const)('keeps global notifications independent of the assistant without prepending attention rows (attention=%s)', async attention => {
     platformMock.kind = 'capacitor'
     platformMock.capabilities.sessionHost = false
-    const read = vi.spyOn(needsYouTasks, 'useNeedsYouTasks').mockReturnValue({ tasks: [], count: 0, attention, error: null, loading: false })
+    const read = vi.spyOn(needsYouTasks, 'useNeedsYouSessions').mockReturnValue({ rows: [], count: 0, attention, error: null, loading: false })
     try {
       await harness.render(createNode(MainLayout, { user: { id: 'user-1', email: 'user@example.com', nickname: 'User' } }))
       expect(read).toHaveBeenCalled()
@@ -1180,13 +1207,13 @@ describe('MainLayout: files.openWith', () => {
 
 it.each(['owned', 'group'] as const)('opens a %s file on its file host and preserves the authorized source message', async kind => {
   const chatId = 'file-chat'
-  const source = message({ id: 'receipt', chat_id: chatId, file_item_id: 'F1', file_version: 1 })
+  const source = message({ id: 'receipt', chat_id: chatId, file_item_id: 'F1' })
   chatStoreMock.chats = [{ id: chatId, kind: kind === 'owned' ? 'dm' : 'group', peer_user_id: kind === 'owned' ? 'agent' : null }] as never
-  if (kind === 'owned') { taskRoute.contacts = [{ id: 'agent', type: 'agent', owner_user_id: 'user-1' }]; taskRoute.remote = true }
+  if (kind === 'owned') { sessionRoute.contacts = [{ id: 'agent', type: 'agent', owner_user_id: 'user-1' }]; sessionRoute.remote = true }
   fileOwner.mockResolvedValue({ data: { chat_id: chatId }, error: null })
   openNativeConversation.mockClear()
   await renderMainLayoutWithToast()
-  await act(async () => { await openLinkTarget({ kind: 'file', itemId: 'F1', version: 1 }, { message: source }) })
+  await act(async () => { await openLinkTarget({ kind: 'file', itemId: 'F1' }, { message: source }) })
   if (kind === 'owned') {
     expect(sessionPageViewRequests.openChat).not.toHaveBeenCalled()
     expect(openNativeConversation).toHaveBeenCalledWith({ kind: 'session', sessionId: 'task-session', projectId: 'project', deviceId: 'host' })
@@ -1203,12 +1230,12 @@ it.each(['owned', 'group'] as const)('opens a %s file on its file host and prese
 // ask behind for the task page to open later.
 it.each(['owned', 'group'] as const)('a %s file the host refuses: nothing is left waiting in its chat', async kind => {
   const chatId = 'refused-file-chat'
-  const source = message({ id: 'receipt-refused', chat_id: chatId, file_item_id: 'F9', file_version: 1 })
+  const source = message({ id: 'receipt-refused', chat_id: chatId, file_item_id: 'F9' })
   chatStoreMock.chats = [{ id: chatId, kind: kind === 'owned' ? 'dm' : 'group', peer_user_id: kind === 'owned' ? 'agent' : null }] as never
-  if (kind === 'owned') { taskRoute.contacts = [{ id: 'agent', type: 'agent', owner_user_id: 'user-1' }]; taskRoute.remote = true }
+  if (kind === 'owned') { sessionRoute.contacts = [{ id: 'agent', type: 'agent', owner_user_id: 'user-1' }]; sessionRoute.remote = true }
   fileOwner.mockResolvedValue({ data: null, error: null })
   await renderMainLayoutWithToast()
-  await act(async () => { await expect(openLinkTarget({ kind: 'file', itemId: 'F9', version: 1 }, { message: source })).rejects.toThrow() })
+  await act(async () => { await expect(openLinkTarget({ kind: 'file', itemId: 'F9' }, { message: source })).rejects.toThrow() })
   expect(takeChatAsk(chatId)).toBeNull()
 })
 
@@ -1229,20 +1256,20 @@ it('opens an owned agent\'s file beside its task on the phone, as on a computer'
   platformMock.capabilities.sessionHost = false
   const chatId = 'phone-file-chat'
   chatStoreMock.chats = [{ id: chatId, kind: 'dm', peer_user_id: 'agent' }] as never
-  taskRoute.contacts = [{ id: 'agent', type: 'agent', owner_user_id: 'user-1' }]; taskRoute.remote = true
+  sessionRoute.contacts = [{ id: 'agent', type: 'agent', owner_user_id: 'user-1' }]; sessionRoute.remote = true
   fileOwner.mockResolvedValue({ data: { chat_id: chatId }, error: null })
   resourceHosts.host.mockClear()
   await renderMainLayoutWithToast()
-  await act(async () => { void openLinkTarget({ kind: 'file', itemId: 'F1', version: 1 }).catch(() => undefined) })
+  await act(async () => { void openLinkTarget({ kind: 'file', itemId: 'F1' }).catch(() => undefined) })
   await vi.waitFor(() => expect(resourceHosts.host).toHaveBeenCalledWith('user-1', chatId, expect.objectContaining({ sessionId: 'task-session', projectId: 'project' })))
   expect(sessionPageViewRequests.openChat).not.toHaveBeenCalled()
   expect(takeChatAsk(chatId)).toMatchObject({ itemId: 'F1' })
 })
 
 it('opens an App card beside the owned agent session without an IM block', async () => {
-  taskRoute.remote = true
+  sessionRoute.remote = true
   chatStoreMock.chats = [{ id: 'owned-app', kind: 'dm', peer_user_id: 'agent' }] as never
-  taskRoute.contacts = [{ id: 'agent', type: 'agent', owner_user_id: 'user-1' }]
+  sessionRoute.contacts = [{ id: 'agent', type: 'agent', owner_user_id: 'user-1' }]
   openNativeConversation.mockClear()
   await renderMainLayoutWithToast()
   await act(async () => { await openLinkTarget({ kind: 'app', extensionId: 'board', tab: 'main', path: '', query: {}, place: { chat: 'owned-app' } }) })
@@ -1268,13 +1295,12 @@ it('rejects file navigation when the task bridge is absent, and toasts a failed 
 })
 
 describe('MainLayout: personal assistant destinations', () => {
-  const shell = { cloudAvailable: false, canHostHere: true, cloud: null, loadError: null,
-    assistant: { id: 'personal-agent', display_name: '咕咕', avatar: null, created_at: null },
-    assistantState: 'found' as const, ownerName: 'User', chatId: 'personal-dm', home: null,
-    setup: null, member: false, preparing: false }
+  const shell = { ownerId: null, ownerName: 'User', ownerAvatar: null,
+    retiredAssistant: { id: 'personal-agent', display_name: '咕咕', avatar: null },
+    retiredAssistantState: 'found' as const, retiredAssistantChatId: 'personal-dm' }
 
-  beforeEach(() => { installAssistantShellBridge(); publishAssistantShell(shell) })
-  afterEach(() => { publishAssistantShell({ ...shell, assistant: null, assistantState: 'none', chatId: null }) })
+  beforeEach(() => { installShellIdentityBridge(); publishShellIdentity(shell) })
+  afterEach(() => { publishShellIdentity({ ...shell, retiredAssistant: null, retiredAssistantState: 'none', retiredAssistantChatId: null }) })
 
   // The assistant is retired: every route into its chat is that chat as any chat, with the requested action kept: file, draft,
   // notification, chat link (verify-pass1 D10).
@@ -1292,7 +1318,7 @@ describe('MainLayout: personal assistant destinations', () => {
       try {
         await renderMainLayoutWithToast()
         await act(async () => {
-          publishAssistantShell({ ...shell, ownerId: 'user-1', chatId: PERSONAL_DM })
+          publishShellIdentity({ ...shell, ownerId: 'user-1', retiredAssistantChatId: PERSONAL_DM })
         })
         await act(async () => {
           if (name === 'resource-file' && 'itemId' in detail) await openLinkTarget({ kind: 'file', itemId: detail.itemId })
@@ -1313,8 +1339,8 @@ it.each(['group', 'topic', 'owned', 'assistant'] as const)('places an annotated 
   const dm = kind === 'owned' || kind === 'assistant'
   chatStoreMock.activeChatId = 'other-chat'
   chatStoreMock.chats = [{ id: parent, kind: 'group' }, { id: target, kind: dm ? 'dm' : kind, source_chat_id: kind === 'topic' ? parent : null, peer_user_id: dm ? 'agent' : null }] as never
-  if (kind === 'owned') taskRoute.contacts = [{ id: 'agent', type: 'agent', owner_user_id: 'user-1' }]
-  if (kind === 'assistant') { installAssistantShellBridge(); publishAssistantShell({ assistant: { id: 'agent' }, chatId: target } as never) }
+  if (kind === 'owned') sessionRoute.contacts = [{ id: 'agent', type: 'agent', owner_user_id: 'user-1' }]
+  if (kind === 'assistant') { installShellIdentityBridge(); publishShellIdentity({ retiredAssistant: { id: 'agent' }, retiredAssistantState: 'found', retiredAssistantChatId: target } as never) }
   await renderMainLayoutWithToast()
   await act(async () => { window.dispatchEvent(new CustomEvent(APP_COMPOSE_EVENT, { detail: {
     chatId: target, text: '① Check this', images: [{ name: 'edited.png', type: 'image/png', bytes: new ArrayBuffer(3) }],
@@ -1324,7 +1350,7 @@ it.each(['group', 'topic', 'owned', 'assistant'] as const)('places an annotated 
   else expect(chatStoreMock.setDraftQuote).not.toHaveBeenCalled()
   expect(chatStoreMock.writeDraft).toHaveBeenCalledWith(target, kind === 'owned' ? '① Check this' : { at: 'end', text: '① Check this' })
   expect(chatStoreMock.setDraftAttachments).toHaveBeenCalledWith(target, [expect.objectContaining({ file: expect.objectContaining({ name: 'edited.png', type: 'image/png' }) })])
-  if (kind === 'assistant') await act(async () => publishAssistantShell({ assistant: null, chatId: null } as never))
+  if (kind === 'assistant') await act(async () => publishShellIdentity({ retiredAssistant: null, retiredAssistantChatId: null } as never))
 })
 
 // #1925 A `{ binding }` draft reaches main's `draftInChat` as a draft into the bound chat: drawn beside the App's page, that
@@ -1333,7 +1359,7 @@ it.each(['group', 'owned'] as const)('a draft for a %s conversation drawn beside
   const target = '0b1e7c1a-0000-4000-8000-000000000003'
   chatStoreMock.activeChatId = 'other-chat'
   chatStoreMock.chats = [{ id: target, kind: kind === 'owned' ? 'dm' : 'group', peer_user_id: kind === 'owned' ? 'agent' : null }] as never
-  if (kind === 'owned') taskRoute.contacts = [{ id: 'agent', type: 'agent', owner_user_id: 'user-1' }]
+  if (kind === 'owned') sessionRoute.contacts = [{ id: 'agent', type: 'agent', owner_user_id: 'user-1' }]
   const navigate = vi.spyOn(appState.navigation, 'navigate').mockImplementation(() => undefined)
   try {
     besideApp.add(target)
@@ -1449,6 +1475,63 @@ describe('MainLayout: opening a topic on the desktop', () => {
 
 
 describe('MainLayout: an App requested from a topic uses the shared source slot', () => {
+  it('ignores App events without a payload', async () => {
+    const { toast } = await renderMainLayoutWithToast()
+    resourceChat.mockClear()
+    await act(async () => {
+      for (const event of [APP_COMPOSE_EVENT, APP_OPEN_WITH_EVENT, APP_OPEN_IN_CHAT_EVENT, UI_EVENTS.openApp]) {
+        window.dispatchEvent(new CustomEvent(event))
+      }
+    })
+    expect(chatStoreMock.writeDraft).not.toHaveBeenCalled()
+    expect(sessionPageViewRequests.openChat).not.toHaveBeenCalled()
+    expect(resourceChat).not.toHaveBeenCalled()
+    expect(toast).not.toHaveBeenCalled()
+  })
+
+  it('appends a cited file and new image without replacing the existing draft attachment', async () => {
+    const chatId = 'draft-citation-chat'
+    const link = 'gugu-file://0c000000-0000-4000-8000-0000000000a1'
+    const existing: DraftAttachment = {
+      id: 'existing', kind: 'image', file: new File(['original'], 'existing.png', { type: 'image/png' }),
+    }
+    chatStoreMock.chats = [{ id: chatId }]
+    chatStoreMock.draftAttachments[chatId] = [existing]
+    draftValues.set(chatId, 'Keep this. ')
+    besideApp.add(chatId)
+    try {
+      await renderMainLayoutWithToast()
+      await act(async () => {
+        window.dispatchEvent(new CustomEvent(APP_COMPOSE_EVENT, { detail: {
+          chatId, text: '', refs: [{ label: 'Evidence', link }],
+          images: [{ bytes: new ArrayBuffer(3), type: 'image/png', name: 'new.png' }],
+        } }))
+      })
+      expect(draftValues.get(chatId)).toBe(`Keep this. \n@[Evidence](${link})`)
+      expect(chatStoreMock.setDraftAttachments).toHaveBeenCalledExactlyOnceWith(chatId, [
+        existing, expect.objectContaining({ kind: 'image', file: expect.objectContaining({ name: 'new.png', size: 3 }) }),
+      ])
+      expect(sessionPageViewRequests.openChat).not.toHaveBeenCalled()
+    } finally {
+      besideApp.delete(chatId)
+    }
+  })
+
+  it('toasts an App route lookup error without opening a chat', async () => {
+    const chatId = 'failed-app-route'
+    chatStoreMock.activeChatId = chatId
+    chatStoreMock.chats = [{ id: chatId }]
+    resourceChat.mockRejectedValueOnce(new Error('App route failed'))
+    const { toast } = await renderMainLayoutWithToast()
+    await act(async () => {
+      window.dispatchEvent(new CustomEvent(APP_OPEN_IN_CHAT_EVENT, { detail: { extensionId: 'board' } }))
+    })
+    expect(resourceChat).toHaveBeenLastCalledWith('layout-token', chatId, 'user-1')
+    expect(toast).toHaveBeenCalledExactlyOnceWith('App route failed', 'error')
+    expect(sessionPageViewRequests.openChat).not.toHaveBeenCalled()
+    expect(takeChatAsk(chatId)).toBeNull()
+  })
+
   it.each([UI_EVENTS.openApp, APP_OPEN_IN_CHAT_EVENT])('%s resolves a topic absent from the local list to its source', async (eventName) => {
     chatStoreMock.chats = [{ id: 'source-app', kind: 'group' }] as never
     resourceChat.mockResolvedValueOnce('source-app')
@@ -1477,7 +1560,7 @@ describe('MainLayout: message link presentation identity', () => {
   it('opens an activity address by public number and reveals only a live message belonging to that conversation', async () => {
     const chat = '0b1e7c1a-0000-4000-8000-000000000001'
     const target = { kind: 'chat', chatId: '123456' } as const
-    const chats = [{ id: chat, public_id: 123456, kind: 'group', unread_count: 0, is_marked_unread: false }]
+    const chats = [{ id: chat, public_id: 123456, kind: 'group', ...unread(0) }]
     chatStoreMock.chats = chats
     await renderMainLayoutWithToast()
     publishChatSummaries(chats)
@@ -1520,13 +1603,13 @@ describe('MainLayout: initial private-chat drafts', () => {
 describe('MainLayout: agent sender-name entry', () => {
   it.each(['owned', 'existing-external', 'new-external'] as const)('uses the contact chat action and its access rules for %s', async scenario => {
     const peer = { id: 'sender-agent', type: 'agent', display_name: 'Sender agent', owner_user_id: scenario === 'owned' ? 'user-1' : 'other-owner' }
-    taskRoute.contacts = [peer]
+    sessionRoute.contacts = [peer]
     openNativeConversation.mockClear()
     if (scenario === 'owned') Object.defineProperty(window, 'electronAPI', { configurable: true, value: {
       invoke: vi.fn(async () => ({ projectId: 'native-project', sessionId: 'native-session', view: 'general', platformRecovery: null, projectionError: null })),
       eventOn: () => () => {},
     } })
-    if (scenario === 'existing-external') chatStoreMock.chats = [{ id: 'sender-dm', kind: 'ai', peer_user_id: peer.id }] as never
+    if (scenario === 'existing-external') chatStoreMock.chats = [{ id: 'sender-dm', kind: 'dm', peer_user_id: peer.id }] as never
     chatServiceMock.getOrCreateDM.mockResolvedValue('sender-dm')
     const { toast } = await renderMainLayoutWithToast()
     await act(async () => { await openLinkTarget({ kind: 'sender', userId: peer.id }) })
@@ -1546,8 +1629,29 @@ describe('MainLayout: agent sender-name entry', () => {
   })
 })
 
+// A double-click on an agent's row: its task opens in a window of its own (the session row's 在新窗口打开), ❌ in front.
+it('opens an owned agent\'s task in a window of its own when asked for one', async () => {
+  const { openOwnedAgentEntry } = await import('../../../../apps/desktop/src/lib/ownedAgentConversation')
+  const { auxWindows } = await import('../../../../apps/desktop/src/session/renderer/app/aux-windows')
+  sessionRoute.contacts = [{ id: 'window-agent', type: 'agent', owner_user_id: 'user-1' }]
+  chatStoreMock.chats = [{ id: 'window-dm', kind: 'dm', peer_user_id: 'window-agent' }] as never
+  Object.defineProperty(window, 'electronAPI', { configurable: true, value: {
+    invoke: vi.fn(async () => ({ projectId: 'native-project', sessionId: 'native-session', view: 'general', platformRecovery: null, projectionError: null })),
+    eventOn: () => () => {},
+  } })
+  openNativeConversation.mockClear()
+  await renderMainLayoutWithToast()
+  try {
+    await act(async () => { expect(openOwnedAgentEntry('window-dm', 'window-agent', undefined, undefined, undefined, 'window')).toBe(true) })
+    await vi.waitFor(() => expect(auxWindows.windowOfSession('native-session')?.content).toEqual({ kind: 'session', projectId: 'native-project', sessionId: 'native-session' }))
+    expect(openNativeConversation).not.toHaveBeenCalled()
+  } finally {
+    for (const id of [...auxWindows.windows.keys()]) auxWindows.remove(id)
+  }
+})
+
 it('does not create private conversations or refresh their timestamps when owned agents appear at startup', async () => {
-  taskRoute.contacts = [
+  sessionRoute.contacts = [
     { id: 'unused-owned-agent', type: 'agent', owner_user_id: 'user-1' },
     { id: 'existing-owned-agent', type: 'agent', owner_user_id: 'user-1' },
   ]

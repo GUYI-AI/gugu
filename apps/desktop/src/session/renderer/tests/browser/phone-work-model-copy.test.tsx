@@ -12,7 +12,7 @@ import { LocalizationProvider, setLocalePreference } from '@/i18n'
 import { SessionUiTheme } from '@/components/sessionpage/SessionUiTheme'
 import { ThemeProvider } from '@/store/theme'
 import { writeThemePreference } from '@renderer/lib/theme/host-theme'
-import { publishDirectoryDevices, updateDeviceSessions, removeDeviceSessions } from '@/session/shared/remote-sessions/session-directory'
+import { publishDirectoryDevices, updateDeviceSessions, removeDeviceSessions } from '@/session/renderer/lib/remote-sessions/session-directory'
 import { publishChatSummaries } from '@/lib/chatSummariesBridge'
 import { installOwnedAgentEntry } from '@/lib/ownedAgentConversation'
 import type { SessionpageSessionSummary } from '@gugu/session-core/session-record/contract'
@@ -32,8 +32,8 @@ import '@/mobile/phone-shell.css'
 import '@/mobile/phone-look.css'
 
 const host = vi.hoisted(() => ({ set: vi.fn(), read: vi.fn(), catalogReady: null as Promise<void> | null, normal: false, supported: true, fast: 'off', effort: 'medium', selected: 'native-model', canSwitch: true }))
-vi.mock('@/components/assistant/assistantTimelineClient', async original => ({
-  ...await original<typeof import('@/components/assistant/assistantTimelineClient')>(),
+vi.mock('@/components/session-watch/sessionTimelineClient', async original => ({
+  ...await original<typeof import('@/components/session-watch/sessionTimelineClient')>(),
   conversationOptionClient: () => {
     const read = (includeOwnModels?: true) => ({
       mode: null,

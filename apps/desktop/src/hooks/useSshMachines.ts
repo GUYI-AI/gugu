@@ -1,6 +1,6 @@
 import { useCallback, useMemo } from 'react'
 import { useReplica } from '../lib/replica'
-import { SERVER_SSH_MACHINES_CHANNELS } from '../lib/serverSshMachines'
+import { SERVER_SSH_MACHINES_CHANNELS } from '../../shared/server-ssh-machines'
 import { sshMachineAddresses, sshMachineIdsOf, watchSshMachineAddresses } from '../lib/sshMachineAddresses'
 import { desktopIpc } from '../platform/desktopIpc'
 

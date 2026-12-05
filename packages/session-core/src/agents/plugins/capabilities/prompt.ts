@@ -56,7 +56,6 @@ export function providerConsumesStartupPrompt(
   transport: 'pty' | 'acp',
 ): boolean {
   if (transport === 'acp') return true;
-  if (transport !== 'pty') return false;
   if (prompt?.startupDelivery === 'delivery-bridge') return false;
   return prompt?.kind === 'argv' || prompt?.kind === 'stdin-pipe';
 }
@@ -83,7 +82,7 @@ export function providerStartupTurnViaLocalSession(
 
 /**
  * Whether the terminal leg can start with a first turn that is a real Gugu message (a chat-page first sentence or a
- * dispatched task card, carried as a route=chat envelope): through its argv/stdin startup slot, or host-injected over
+ * dispatched Agent card, carried as a route=chat envelope): through its argv/stdin startup slot, or host-injected over
  * local-session. The new-task composer offers Terminal for such a creation only when this holds, and the PTY spawn
  * refuses otherwise — one predicate, so the control never offers a leg that cannot start.
  */

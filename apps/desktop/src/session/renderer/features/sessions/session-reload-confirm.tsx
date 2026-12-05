@@ -37,7 +37,7 @@ export type SessionReloadReason = 'model-switch' | 'mcp-toggle' | 'permission-sw
  * ⇒ 要把它加回来,先按 **provider 逐家**量一遍,并把可见域写进类型名或注释里。
  */
 
-export interface SessionReloadConfirmProps {
+interface SessionReloadConfirmProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   reason: SessionReloadReason;
@@ -90,7 +90,7 @@ export function SessionReloadConfirm({
       ? translate('chat.reloadInProgressPermission', { agentName })
       : translate('chat.reloadInProgress')
     : reason === 'manual'
-      ? translate('task.manualReload')
+      ? translate('session.manualReload')
       : translate(
           reason === 'mcp-toggle'
             ? 'chat.reloadConfirmTitleMcp'

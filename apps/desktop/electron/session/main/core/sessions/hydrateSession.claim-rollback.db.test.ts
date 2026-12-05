@@ -25,6 +25,9 @@ vi.mock('@main/db/client', () => ({
 vi.mock('../projects/utils', () => ({
   resolveSession: () => ({ sessions: { startSession: mocks.startSession } }),
 }));
+vi.mock('../projects/resolve-session', () => ({
+  resolveSession: () => ({ sessions: { startSession: mocks.startSession } }),
+}));
 vi.mock('@main/lib/events', () => ({
   events: { emit: mocks.emit },
 }));

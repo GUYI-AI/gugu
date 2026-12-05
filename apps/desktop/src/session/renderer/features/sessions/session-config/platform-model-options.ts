@@ -1,3 +1,4 @@
+import { runtimeModelId, subscriptionModelRefFromOption } from '@gugu/session-core/models/custom-model';
 import { concreteModelName, isPlaceholderModel, isUserFacingModelId } from '@gugu/session-core/acp/client';
 import type { ComposerModelOption } from '@gugu/session-ui/react/components';
 import { log } from '@renderer/utils/logger';
@@ -44,7 +45,7 @@ import {
  * 「×0.7」/「×2.5」。倍率是相对值不是绝对积分数,取不到就返回 null —— 调用方省掉数字,
  * 但「按积分计费」照写:少一个倍率不该让一条目录条目看起来像不花钱。
  */
-export function formatCreditMultiplier(multiplier: number | null): string | null {
+function formatCreditMultiplier(multiplier: number | null): string | null {
   if (multiplier === null || !Number.isFinite(multiplier) || multiplier <= 0) return null;
   return `×${Number(multiplier.toFixed(2))}`;
 }
@@ -56,7 +57,7 @@ export function formatCreditMultiplier(multiplier: number | null): string | null
  * (粗体名 + 灰色小字),而第二行的职责正是「这条与别条的差别」。名字里再挂一个 `×0.7`
  * 等于把同一件事说两遍,还把粗体那行撑长。
  */
-export function platformOptionRowLabel(model: PlatformModelRow): string {
+function platformOptionRowLabel(model: PlatformModelRow): string {
   return model.displayName;
 }
 
@@ -71,7 +72,7 @@ export function platformOptionRowLabel(model: PlatformModelRow): string {
  * 倍率取不到就没有第二行(上游的 description 本来也是可选的),❌ 不猜一个数 ——
  * 「花不花积分」由组头承载,不靠这一行。
  */
-export function platformOptionRowDescription(model: PlatformModelRow): string | undefined {
+function platformOptionRowDescription(model: PlatformModelRow): string | undefined {
   const multiplier = formatCreditMultiplier(model.creditMultiplier);
   return multiplier ? translateSessionMessage(PLATFORM_RATE_KEY, { multiplier }) : undefined;
 }
@@ -119,7 +120,7 @@ function platformComposerOption(model: PlatformModelRow): ComposerModelOption {
  * 背后的中转网关)真报了 `platform:` 开头的名字,炸的就是开发者的整个渲染进程,而且谁也改不了
  * 那个 id。所以按**来源**分:静态表照旧炸,外部来的一律记一条并丢掉。
  */
-export function sanitizeHarnessModelOptions(
+function sanitizeHarnessModelOptions(
   harnessOptions: Record<string, ComposerModelOption> | null,
   /** id 是否出自本仓库的插件静态表(可当场修)。默认 false = 外部 harness 报的,永不抛。 */
   options?: { fromStaticTable?: boolean }
@@ -156,16 +157,18 @@ export function sanitizeHarnessModelOptions(
  */
 function concreteHarnessModels(options: Record<string, ComposerModelOption>): Record<string, ComposerModelOption> {
   const entries = Object.entries(options);
-  const concrete = entries.filter(([id, option]) => !isPlaceholderModel(id, option.name));
+  const concrete = entries.filter(([id, option]) => !isPlaceholderModel(runtimeModelId(id) ?? id, option.name));
   if (concrete.length === entries.length) return options;
   const names = concrete.map(([, option]) => option.name);
   return Object.fromEntries(
     entries.flatMap(([id, option]): [string, ComposerModelOption][] => {
-      if (!isPlaceholderModel(id, option.name)) return [[id, option]];
+      if (!isPlaceholderModel(runtimeModelId(id) ?? id, option.name)) return [[id, option]];
       const { description, ...rest } = option;
       const name = concreteModelName(description, names);
       if (!name) return [];
-      const same = concrete.find(([, other]) => other.name === name);
+      const subscription = subscriptionModelRefFromOption(id);
+      const same = concrete.find(([otherId, other]) => other.name === name
+        && subscriptionModelRefFromOption(otherId)?.connectionId === subscription?.connectionId);
       return [[id, same ? { ...same[1], hiddenFromPicker: true, aliasOf: same[0] } : { ...rest, name }]];
     })
   );
@@ -180,7 +183,7 @@ function decorate(
   providerName: ComposerModelDecor['providerName'],
   tag?: string | null
 ): ComposerModelOption {
-  const provider = resolveModelProvider(modelId, option.name);
+  const provider = resolveModelProvider(runtimeModelId(modelId) ?? modelId, option.name);
   const node = icon?.(provider);
   return {
     ...option,
@@ -193,7 +196,7 @@ function decorate(
   };
 }
 
-export interface ComposerModelDecor {
+interface ComposerModelDecor {
   /**
    * 用户自己那档的**一级**组头,已翻好的成品串(如「你的 Codex 模型」)。
    *

@@ -1,19 +1,16 @@
-import { SubscriptionModelRows, SubscriptionAccountField } from '@/components/settings/SubscriptionModelRows'
+import { SubscriptionModelRows } from '@/components/settings/SubscriptionModelRows'
 import { metadataSeparator } from '@/i18n/format'
 import { Unknown } from '@/components/ui/Unknown';
-import { useCallback, useEffect, useRef, useState, type ReactElement, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactElement, type ReactNode, type RefObject } from 'react'
 import { ChevronDown, MoreHorizontal, Plus } from '@/lib/icons'
 import { useMutation } from '@tanstack/react-query'
 import type { HarnessConnection } from '@gugu/session-core/workspace-server/agent-config'
 import { type AgentPayload } from '@shared/core/agents/agent-payload'
-import { getAgentConfigRuntimeClient } from '@renderer/lib/agent-config/runtime-client'
+import { getAgentConfigRuntimeClient, type AgentConfigRuntimeRpcClient } from '@renderer/lib/agent-config/runtime-client'
 import { onMachineEvent } from '@renderer/lib/ipc'
 import { subscriptionSwitchProgressChannel } from '@shared/core/sessions/subscriptionSwitchEvents'
 import { useSurfaceModal } from '@renderer/lib/modal/modal-surface'
 import { Button } from '@renderer/lib/ui/button'
-import { SelectItem } from '@renderer/lib/ui/select'
-import { AgentHomeRow } from './AgentHomeRow'
-import { AccountSignInRow, ConnectionSettingsRows } from './ConnectionSettingsRows'
 import { Input } from '@renderer/lib/ui/input'
 import {
   Dialog,
@@ -37,11 +34,13 @@ import {
 import { useSessionMessages } from '@renderer/localization/use-session-messages'
 import { useLibraryHost } from '@renderer/features/library/library-host'
 import { remoteHostsStore } from '@renderer/features/remote-hosts/remote-hosts-store'
-import { forceRefreshHarnessModelCatalog } from '@renderer/lib/stores/use-harness-model-catalog'
+import { forceRefreshHarnessModelCatalog, removeSubscriptionFromModelCatalog } from '@renderer/lib/stores/use-harness-model-catalog'
 import { harnessModelCredential } from '@renderer/lib/stores/agent-replicas'
-import { agentSignsInOnly, resolveSignInMethod } from '../agents-page/agent-account'
+import { resolveSignInMethod } from '../agents-page/agent-account'
 import { openShellSettings } from '@renderer/lib/open-shell-settings'
 import { useAgentSignIn } from '../agents-page/use-agent-sign-in'
+import { LinkSignIn } from '../agents-page/AgentSignInModal'
+import { SubscriptionAuthPanel } from '../agents-page/SignInLinkBody'
 import { dropIfNeverSignedIn } from './drop-unsigned-connection'
 import { rendererLogger } from '@/lib/log'
 import { refreshFailure, refreshTag } from '@/lib/replica'
@@ -77,6 +76,69 @@ export type SwitchNotice = {
  */
 type AccountMethod = 'connection' | 'cli' | null
 
+function signInRemote(machine: string | null, host: ReturnType<typeof useLibraryHost>) {
+  if (!machine) return null
+  const deviceLabel = host.remote?.deviceId === machine ? host.remote.deviceLabel : remoteHostsStore.device(machine)?.label ?? machine
+  return { deviceId: machine, deviceLabel }
+}
+
+type Listed = ReturnType<typeof useListedConnections>
+type ConnectionAuth = Extract<ReturnType<typeof useConnectionDetails>, { state: 'value' }>['value']['status']
+
+function canSignInAccount(status: ConnectionAuth | undefined) {
+  return !(status?.kind === 'authenticated' && status.credentialKind === 'api-key')
+}
+
+function accountSignInLabel(status: ConnectionAuth | undefined) {
+  return status?.kind === 'unauthenticated' && status.reason !== 'expired'
+    ? 'subscriptions.connections.signIn' : 'subscriptions.connections.signInAgain'
+}
+
+function useSignInTargets({ agent, machine, host, form, native, cliSignIn }:
+  Pick<Listed, 'form' | 'native' | 'cliSignIn'> & { agent: AgentPayload; machine: string | null; host: ReturnType<typeof useLibraryHost> }) {
+  const signInProgram = agent.capabilities.subscriptionProgram
+  const method = resolveSignInMethod(agent.capabilities, signInProgram)
+  // 账号连接(多个账号、各自登录)只有 Claude / Codex;其余家的账号就是它 CLI 自己那份登录(`cliSignIn`)。
+  const canSignIn = !!form?.accounts && method?.kind === 'cli-login' && (!machine || !!method.headlessArgs)
+  // 面板也从新建任务、会话里打开:CLI 自己那份登在连接所属的那台机器上,❌ 落到资源库正在看的那台。
+  const remote = signInRemote(machine, host)
+  const cli = useAgentSignIn(agent, { probe: false, remote })
+  /**
+   * CLI 自己的账号:现有 CLI 配置还没登上(或几个程序还差一步)就给,❌ 对登好的再登一遍。
+   * 正在用的是不是 API Key 不相干(owner 2026-11-12「要一直都在」):那一趟登录恒在原生环境里跑
+   * (主进程 `harnessLoginConnectionId`),登的是 CLI 自己那份,选中的 key 不进去。
+   */
+  const cliAccount =
+    cliSignIn &&
+    !!cli.row?.canSignIn &&
+    ((native.state === 'value' ? native.value.status.kind : undefined) !== 'authenticated' || cli.row.status === 'partial')
+  const accountMethod: AccountMethod = canSignIn ? 'connection' : cliAccount ? 'cli' : null
+  const vendorKeyMethod = form?.vendorKey === true
+  const canAdd = accountMethod !== null || vendorKeyMethod
+  return { signInProgram, method, canSignIn, cli, accountMethod, vendorKeyMethod, canAdd }
+}
+
+function switchFeedback(action: { error: unknown; isPending: boolean; variables?: { stopBusySessions?: true } },
+  agent: AgentPayload, translate: ReturnType<typeof useSessionMessages>['translate']) {
+  // 跟最近一次动作走:新动作一开始 `action.error` 就清空,重叠的两次里先失败的那次不会把原因留下。
+  const busy = sessionsBusyOf(action.error)
+  // 带着「关掉」还被拒 = 那台机器上的咕咕不认这一格(旧版本):说清楚去更新，❌ 再摆一个按了没反应的按钮。
+  const closeUnsupported = !!busy && action.variables?.stopBusySessions === true
+  // 点了「关掉并切换」到切完之间(等进程退出，最多几十秒):原地说正在做什么,❌ 那一行先空掉、像没反应。
+  const closing = action.isPending && action.variables?.stopBusySessions === true
+  const failure = closing
+    ? translate('subscriptions.connections.closing', { provider: agent.name })
+    : closeUnsupported
+      ? translate('subscriptions.connections.closeUnsupported')
+      : busy
+        ? translate('subscriptions.connections.busy', { count: busy.count, provider: agent.name })
+        : action.error
+          ? errorText(action.error)
+          : null
+  const tone = closing || (busy && !closeUnsupported) ? 'gentle' : 'error'
+  return { busy, closeUnsupported, closing, failure, tone } as const
+}
+
 /**
  * `onError` 把切换失败的原因交给行去摆(整行宽度);这里只管菜单与按钮,❌ 在窄的操作列里画长句。
  *
@@ -92,21 +154,15 @@ export function SubscriptionConnections({
   open: requestedOpen,
   onOpenChange,
   anchor,
-  settingsRows = false,
-  embedded = false,
   modelRows,
   modelAccount,
-  signInRequested,
-  description
+  signInRequested
 }: {
   modelRows?: boolean
-  modelAccount?: { onClose: () => void; onBusyChange?: (busy: boolean) => void }
+  /** Adding a plan: `started` once the person pressed Sign in (the dialog's step two); `onBack` returns to choosing. */
+  modelAccount?: { onClose: () => void; queue: RefObject<Promise<void>>; started: boolean; onBack: () => void }
   /** A fresh object is created only by an explicit press on the transcript's expired-login action. */
   signInRequested?: object
-  settingsRows?: boolean
-  /** 嵌在订阅页那一行里:只画这几行，不另起「连接」一组(资源库详情里才有组头)。 */
-  embedded?: boolean
-  description?: ReactNode
   trigger?: ReactElement | null
   label?: ReactNode
   open?: boolean
@@ -127,56 +183,31 @@ export function SubscriptionConnections({
     [onOpenChange]
   )
   const [adding, setAdding] = useState(false)
-  const [modelAccountId, setModelAccountId] = useState<string>()
   const showSignIn = useSurfaceModal('agentSignInModal')
   const host = useLibraryHost()
   // A failed read says so at once on every surface (a value already read stays, with the failure next to it).
   const { listed, connections, native, form, cliSignIn } = useListedConnections(machine, agent)
   const connectionsError = refreshFailure(connections)
   const nativeError = refreshFailure(native)
-  const nativeDetails = native.state === 'value' ? native.value : undefined
-  const nativePayer = nativeDetails?.plan?.payer
-  const nativeStatus = nativeDetails?.status
-  // Coding Plan only lists the existing CLI connection when there is subscription evidence.
-  const nativeHasPlan = nativePayer !== 'api-key' && nativePayer !== 'custom-endpoint' && (
-    nativeStatus?.kind === 'authenticated' && nativeStatus.credentialKind === 'api-key' ? false
-      : nativePayer === 'subscription' ||
-        (nativeStatus?.kind === 'authenticated' && nativeStatus.credentialKind === 'subscription') ||
-        (nativeStatus?.kind === 'unauthenticated' && nativeStatus.reason === 'expired')
-  )
-  const planRows = listed?.filter(connection => connection.kind !== 'native' && !(agent.id === 'antigravity' && connection.id === 'native') || nativeHasPlan)
+  const planRows = (() => {
+    const nativeDetails = native.state === 'value' ? native.value : undefined
+    const nativePayer = nativeDetails?.plan?.payer
+    const nativeStatus = nativeDetails?.status
+    const credentialKind = nativeStatus?.kind === 'authenticated' ? nativeStatus.credentialKind : undefined
+    // Coding Plan only lists the existing CLI connection when there is subscription evidence.
+    const nativeHasPlan = nativePayer !== 'api-key' && nativePayer !== 'custom-endpoint' && credentialKind !== 'api-key'
+      && (nativePayer === 'subscription' || credentialKind === 'subscription'
+        || (nativeStatus?.kind === 'unauthenticated' && nativeStatus.reason === 'expired'))
+    return listed?.filter(connection => connection.id !== 'native' || nativeHasPlan)
+  })()
   const empty = listed?.length === 0
   const changeOpen = (next: boolean, details?: { reason?: string; event?: Event }) => {
     if (next && empty) setAdding(true)
     else setOpen(next, details)
   }
-  const signInProgram = agent.id === 'antigravity' ? 'antigravity-cli' : undefined
-  const method = resolveSignInMethod(agent.capabilities, signInProgram)
-  // 账号连接(多个账号、各自登录)只有 Claude / Codex;其余家的账号就是它 CLI 自己那份登录(`cliSignIn`)。
-  const canSignIn = !!form?.accounts && method?.kind === 'cli-login' && (!machine || !!method.headlessArgs)
-  // 面板也从新建任务、会话里打开:CLI 自己那份登在连接所属的那台机器上,❌ 落到资源库正在看的那台。
-  const remote = machine
-    ? {
-        deviceId: machine,
-        deviceLabel:
-          host.remote?.deviceId === machine
-            ? host.remote.deviceLabel
-            : (remoteHostsStore.device(machine)?.label ?? machine)
-      }
-    : null
-  const cli = useAgentSignIn(agent, { probe: settingsRows && cliSignIn, remote })
-  /**
-   * CLI 自己的账号:现有 CLI 配置还没登上(或几个程序还差一步)就给,❌ 对登好的再登一遍。
-   * 正在用的是不是 API Key 不相干(owner 2026-11-12「要一直都在」):那一趟登录恒在原生环境里跑
-   * (主进程 `harnessLoginConnectionId`),登的是 CLI 自己那份,选中的 key 不进去。
-   */
-  const cliAccount =
-    cliSignIn &&
-    !!cli.row?.canSignIn &&
-    ((native.state === 'value' ? native.value.status.kind : undefined) !== 'authenticated' || cli.row.status === 'partial')
-  const accountMethod: AccountMethod = canSignIn ? 'connection' : cliAccount ? 'cli' : null
-  const vendorKeyMethod = form?.vendorKey === true
-  const canAdd = accountMethod !== null || vendorKeyMethod
+  const { signInProgram, method, canSignIn, cli, accountMethod, vendorKeyMethod, canAdd } = useSignInTargets({
+    agent, machine, host, form, native, cliSignIn,
+  })
   const refresh = () => {
     refreshTag(SUBSCRIPTIONS, machine, agent.id)
     void harnessModelCredential.refresh(undefined, agent.id)
@@ -207,11 +238,12 @@ export function SubscriptionConnections({
             ? await client.selectConnection(command)
             : await client.removeConnection(command)
         if (!result.success) throw new ConnectionActionError(result.error)
+        if (kind === 'remove' && agent.id === 'codex') removeSubscriptionFromModelCatalog(machine, agent.id, id)
       }
       // Commit the connection first. Model refresh failure must not disguise a successful switch.
       refresh()
       setOpen(false)
-      if (kind === 'select' || (connections.state === 'value' && connections.value.some((c) => c.current && c.id === id))) {
+      if (kind === 'select' || (kind === 'remove' && agent.id === 'codex') || (connections.state === 'value' && connections.value.some((c) => c.current && c.id === id))) {
         await forceRefreshHarnessModelCatalog(agent.id, 'acp', machine)
       }
     }
@@ -227,22 +259,7 @@ export function SubscriptionConnections({
   const select = (id: string) => {
     if (form) action.mutate({ kind: 'select', id })
   }
-  // 跟最近一次动作走:新动作一开始 `action.error` 就清空,重叠的两次里先失败的那次不会把原因留下。
-  const busy = sessionsBusyOf(action.error)
-  // 带着「关掉」还被拒 = 那台机器上的咕咕不认这一格(旧版本):说清楚去更新，❌ 再摆一个按了没反应的按钮。
-  const closeUnsupported = !!busy && action.variables?.stopBusySessions === true
-  // 点了「关掉并切换」到切完之间(等进程退出，最多几十秒):原地说正在做什么,❌ 那一行先空掉、像没反应。
-  const closing = action.isPending && action.variables?.stopBusySessions === true
-  const failure = closing
-    ? translate('subscriptions.connections.closing', { provider: agent.name })
-    : closeUnsupported
-      ? translate('subscriptions.connections.closeUnsupported')
-      : busy
-        ? translate('subscriptions.connections.busy', { count: busy.count, provider: agent.name })
-        : action.error
-          ? errorText(action.error)
-          : null
-  const tone = closing || (busy && !closeUnsupported) ? 'gentle' : 'error'
+  const { busy, closeUnsupported, closing, failure, tone } = switchFeedback(action, agent, translate)
   const [progress, setProgress] = useState<{ closed: number; total: number } | null>(null)
   useEffect(() => {
     if (!closing) return
@@ -251,30 +268,20 @@ export function SubscriptionConnections({
     })
   }, [closing, machine, agent.id])
   // 被拒的那次是切到哪个连接、还是删掉当前那个:「关掉并切换」原样再做一次。
-  const refused =
-    busy && !closeUnsupported && action.variables && action.variables.kind !== 'refresh'
-      ? action.variables
-      : null
-  const refusedId = refused?.id ?? null
-  const refusedKind = refused?.kind ?? null
+  const { id: refusedId, kind: refusedKind } = (() => {
+    const variables = action.variables
+    return busy && !closeUnsupported && variables && variables.kind !== 'refresh' ? variables : { id: null, kind: null }
+  })()
   const { mutate } = action
   const closeAndSwitch = useCallback(() => {
-    if (!refusedId || !refusedKind) return
+    if (!refusedId) return
     setProgress(null)
     mutate({ kind: refusedKind, id: refusedId, stopBusySessions: true })
   }, [refusedId, refusedKind, mutate])
-  useEffect(() => {
-    onError?.(
-      failure === null
-        ? null
-        : {
-            tone,
-            text: failure,
-            ...(refusedId ? { closeAndSwitch } : {}),
-            ...(closing ? { progress } : {})
-          }
-    )
-  }, [failure, tone, refusedId, closeAndSwitch, closing, progress, onError])
+  const notice = useMemo<SwitchNotice | null>(() => failure === null ? null : { tone, text: failure,
+    ...(refusedId ? { closeAndSwitch } : {}), ...(closing ? { progress } : {}) }, [failure, tone, refusedId, closeAndSwitch, closing, progress])
+  useEffect(() => { onError?.(notice) }, [notice, onError])
+  const switchLine = notice?.text ? <SwitchNoticeLine notice={notice} /> : null
   /**
    * 从新建任务、会话里打开(`open` 由外面给):一个连接都没有就直接是「添加连接」表单,❌ 先弹一个只有
    * 「添加连接」一项的菜单。刚存好一把 API Key 回来重开菜单的那一下除外(列表还没重读完)。
@@ -301,8 +308,7 @@ export function SubscriptionConnections({
   const dropIfUnsigned = async (connectionId: string) => {
     try {
       const client = await getAgentConfigRuntimeClient(machine)
-      const outcome = await dropIfNeverSignedIn(client, { providerId: agent.id, connectionId })
-      if (outcome === 'removed') setModelAccountId(current => current === connectionId ? undefined : current)
+      await dropIfNeverSignedIn(client, { providerId: agent.id, connectionId })
     } catch (error) {
       rendererLogger('settings/subscriptions').warn({ error, providerId: agent.id }, 'unsigned connection not removed')
     } finally {
@@ -320,15 +326,38 @@ export function SubscriptionConnections({
       { kind: 'select', id: connectionId },
       {
         onError: () => {
-          if (!settingsRows && !onError) setOpen(true)
+          if (!onError) setOpen(true)
         }
       }
     )
+  const reauthenticateCodex = useMutation({
+    mutationFn: async (connectionId: string) => {
+      const client = await getAgentConfigRuntimeClient(machine)
+      const result = await client.createConnection({ providerId: agent.id, kind: 'account', reauthenticateConnectionId: connectionId })
+      if (!result.success) throw new ConnectionActionError(result.error)
+      return result.data.id
+    },
+  })
   const signIn = (connectionId: string, fresh = false, adoptWhenSignedIn = false) => {
     if (!method || !canSignIn) return
+    if (agent.id === 'codex' && !fresh && connectionId !== 'native') {
+      reauthenticateCodex.mutate(connectionId, {
+        onSuccess: (attempt) => signIn(attempt, true),
+        onError: (error) => onError?.({ tone: 'error', text: errorText(error) }),
+      })
+      return
+    }
     setOpen(false)
-    const finished = () =>
-      adoptWhenSignedIn ? adopt(connectionId) : action.mutate({ kind: 'refresh', id: connectionId })
+    const codexDraft = agent.id === 'codex' && fresh
+    const finished = () => {
+      if (adoptWhenSignedIn && !codexDraft) adopt(connectionId)
+      else action.mutate({ kind: 'refresh', id: connectionId }, {
+        onSuccess: () => {
+          if (codexDraft && adoptWhenSignedIn) adopt(connectionId)
+          else if (agent.id === 'codex') void forceRefreshHarnessModelCatalog(agent.id, 'acp', machine)
+        },
+      })
+    }
     showSignIn({
       providerId: agent.id,
       providerName: agent.name,
@@ -345,7 +374,13 @@ export function SubscriptionConnections({
           }
         : {}),
       onSuccess: finished,
-      onClose: fresh ? () => void dropIfUnsigned(connectionId) : () => action.mutate({ kind: 'refresh', id: connectionId })
+      onClose: codexDraft ? () => {
+        void getAgentConfigRuntimeClient(machine).then(async client => {
+          const result = await client.cancelLogin({ providerId: agent.id, connectionId, ...(signInProgram ? { program: signInProgram } : {}) })
+          if (result.success) await client.refreshAuthStatus({ providerId: agent.id, connectionId })
+          refresh()
+        }).catch(error => rendererLogger('settings/subscriptions').warn({ error, providerId: agent.id }, 'Codex sign-in cleanup failed'))
+      } : fresh ? () => void dropIfUnsigned(connectionId) : () => action.mutate({ kind: 'refresh', id: connectionId })
     })
   }
   /** 「添加连接 → 账号」在只能登 CLI 自己那一份的家:就是从前那颗「登录」做的事,同一个登录窗口。 */
@@ -364,7 +399,7 @@ export function SubscriptionConnections({
     }
     if (!listedRead) return
     signInAttempt.current = signInRequested
-    if (canSignIn) signIn(listed?.find(connection => connection.current)?.id ?? 'native')
+    if (canSignIn) signIn(listed.find(connection => connection.current)?.id ?? 'native')
     else if (cliSignIn) signInCli()
     else setOpen(true)
   }, [signInRequested, listedRead, listed, connectionsError, nativeError, canSignIn, cliSignIn, signIn, signInCli, setOpen])
@@ -376,7 +411,7 @@ export function SubscriptionConnections({
     else if (connection.kind === 'account') signIn(connection.id, true, nothingCurrent)
     // 已有当前连接:就地表单(订阅页那一行、资源库详情)收起就完,新的一条躺在列表里,❌ 自己把选择框弹开。
     // 面板(新建任务、会话里打开)的表单是从菜单里点出来的弹窗:存好回到那份菜单,新的一条在里面可选。
-    else if (!settingsRows) {
+    else {
       reopenedAfterSave.current = true
       setOpen(true)
     }
@@ -390,29 +425,24 @@ export function SubscriptionConnections({
       onCreated={onCreated}
       onCliSignIn={signInCli}
       onLeave={() => setAdding(false)}
-      {...(settingsRows ? { onCancel: () => setAdding(false) } : {})}
     />
   )
   // Account sign-in stays reachable even when a revoked token's file still reads as authenticated.
   const current = listed?.find((c) => c.current)
   const currentDetails = useConnectionDetails(machine, agent.id, current?.id)
   const currentStatus = currentDetails.state === 'value' ? currentDetails.value.status : undefined
-  const currentSignIn = canSignIn && current && !(currentStatus?.kind === 'authenticated' && currentStatus.credentialKind === 'api-key') && (
+  const currentSignIn = canSignIn && current && canSignInAccount(currentStatus) && (
     <Button
-      size={settingsRows ? 'sm' : 'xs'}
+      size="xs"
       variant="outline"
       disabled={action.isPending}
       data-testid={`subscription-sign-in-${agent.id}`}
       onClick={() => signIn(current.id)}
     >
-      {translate(
-        currentStatus?.kind === 'unauthenticated' && currentStatus.reason !== 'expired'
-          ? 'subscriptions.connections.signIn'
-          : 'subscriptions.connections.signInAgain'
-      )}
+      {translate(accountSignInLabel(currentStatus))}
     </Button>
   )
-  const options = (selectItem: boolean) =>
+  const options = () =>
     listed?.map((connection) => (
       <ConnectionOption
         key={connection.id}
@@ -420,67 +450,11 @@ export function SubscriptionConnections({
         agent={agent}
         machine={machine}
         busy={action.isPending}
-        selectItem={selectItem}
         onSignIn={canSignIn ? () => signIn(connection.id) : undefined}
         onRemove={() => action.mutate({ kind: 'remove', id: connection.id })}
       />
     ))
-  return (
-    <>
-      {modelRows ? <SubscriptionModelRows notice={failure ? <SwitchNoticeLine notice={{ tone, text: failure, ...(refusedId ? { closeAndSwitch } : {}), ...(closing ? { progress } : {}) }} /> : undefined} agent={agent} machine={machine} connections={planRows} busy={action.isPending || rename.isPending}
-        onSignIn={id => signIn(id)} onRemove={id => action.mutate({ kind: 'remove', id })} onSelect={select} onRename={(id, name) => rename.mutateAsync({ id, name })}
-        onRetry={refresh} error={rename.error ? translate('mcpLibrary.saveFailed') : connectionsError || nativeError ? translate('customModels.connectionsReadFailed', { provider: agent.name }) : null} /> : modelAccount ? <ConnectionForm
-          agent={agent} machine={machine} account={accountMethod} vendorKey={false}
-          onCreated={connection => { setModelAccountId(connection.id); onCreated(connection) }} onCliSignIn={signInCli}
-          modelAccount={{ connectionId: modelAccountId, onLogin: () => { if (modelAccountId) signIn(modelAccountId) }, onClose: modelAccount.onClose, onBusyChange: modelAccount.onBusyChange }}
-        /> : settingsRows && agentSignsInOnly(agent) ? (
-        <AccountSignInRow
-          agentId={agent.id}
-          name={agent.name}
-          description={description}
-          signedIn={cli.row?.status === 'signed-in'}
-          canSignIn={!!cli.row?.canSignIn}
-          onSignIn={signInCli}
-          embedded={embedded}
-        />
-      ) : settingsRows ? (
-        <ConnectionSettingsRows
-          signIn={currentSignIn || undefined}
-          connections={listed}
-          unreadable={!!connectionsError && listed === undefined}
-          open={open}
-          onOpenChange={setOpen}
-          onSelect={select}
-          onAdd={canAdd ? () => setAdding(true) : undefined}
-          addHint={translate(vendorKeyMethod ? 'agentsPage.connectionAddHintApiKey' : 'agentsPage.connectionAddHintAccount')}
-          busy={action.isPending}
-          description={description}
-          agentId={agent.id}
-          embedded={embedded}
-          notice={
-            failure ? (
-              <SwitchNoticeLine
-                notice={{
-                  tone,
-                  text: failure,
-                  ...(refusedId ? { closeAndSwitch } : {}),
-                  ...(closing ? { progress } : {})
-                }}
-              />
-            ) : (
-              connectionsError && (
-                <p className="subscription-error" role="alert">
-                  {errorText(connectionsError)}
-                </p>
-              )
-            )
-          }
-          form={adding && canAdd ? connectionForm : null}
-          localConfiguration={<AgentHomeRow providerId={agent.id} machine={machine ?? null} />}
-        >
-          {open && options(true)}
-        </ConnectionSettingsRows>
-      ) : (
+  const renderPicker = () => (
         <DropdownMenu open={open} onOpenChange={changeOpen}>
           {/* 由别处的按钮打开(`trigger === null`:新建任务、会话、助理设置引导)也挂一个不显示的 Trigger。
               Base UI 1.6 的根菜单只从挂着的 Trigger 拿到自己在浮层树里的节点号;没有它,连接那一行的 ⋯ 子菜单一打开,
@@ -517,18 +491,7 @@ export function SubscriptionConnections({
           </div>
           <DropdownMenuContent align="end" anchor={anchor} className="subscription-connection-menu">
             {/* 与订阅页那一行同一句、同一个出路(被拒时「关掉并切换」)。 */}
-            {!onError && failure && (
-              <div className="p-2">
-                <SwitchNoticeLine
-                  notice={{
-                    tone,
-                    text: failure,
-                    ...(refusedId ? { closeAndSwitch } : {}),
-                    ...(closing ? { progress } : {})
-                  }}
-                />
-              </div>
-            )}
+            {!onError && switchLine && <div className="p-2">{switchLine}</div>}
             {listed === undefined && !connectionsError && <Unknown className="m-2 h-3 w-40" />}
             {connectionsError && (
               <p className="subscription-error p-2" role="alert">
@@ -536,7 +499,7 @@ export function SubscriptionConnections({
               </p>
             )}
             <DropdownMenuRadioGroup value={current?.id ?? ''} onValueChange={select}>
-              {open && options(false)}
+              {open && options()}
             </DropdownMenuRadioGroup>
             {canAdd && (
               <>
@@ -555,8 +518,53 @@ export function SubscriptionConnections({
             )}
           </DropdownMenuContent>
         </DropdownMenu>
-      )}
-      <Dialog open={adding && canAdd && !settingsRows} onOpenChange={setAdding}>
+  )
+  const modelReadError = connectionsError || nativeError
+  const renderRows = () => modelRows ? <SubscriptionModelRows notice={switchLine ?? undefined} agent={agent} machine={machine} connections={planRows} busy={action.isPending || rename.isPending}
+        onSignIn={id => signIn(id)} onRemove={id => action.mutate({ kind: 'remove', id })} onSelect={select} onRename={(id, name) => rename.mutateAsync({ id, name })}
+        onRetry={refresh} error={rename.error ? translate('mcpLibrary.saveFailed') : modelReadError ? translate('customModels.connectionsReadFailed', { provider: agent.name }) : null} /> : modelAccount ? (
+          <ModelPlanSignIn agent={agent} remote={signInRemote(machine, host)} methodId={canSignIn ? method?.id : undefined}
+            program={signInProgram} queue={modelAccount.queue} onClose={modelAccount.onClose} started={modelAccount.started} onBack={modelAccount.onBack}
+            prepare={async () => {
+              const client = await getAgentConfigRuntimeClient(machine)
+              const { id } = await createAccountConnection(client, agent.id)
+              const target = { providerId: agent.id, connectionId: id, ...(signInProgram ? { program: signInProgram } : {}) }
+              const stop = async () => {
+                const result = await client.cancelLogin(target)
+                if (!result.success) throw new ConnectionActionError(result.error)
+              }
+              return {
+                connectionId: id,
+                confirm: async () => {
+                  // The host settles a Codex draft (including account deduplication) during this read.
+                  const status = await client.refreshAuthStatus(target)
+                  if (!status.success) throw new ConnectionActionError(status.error)
+                  if (status.data.kind !== 'authenticated') throw new Error('The subscription sign-in was not confirmed')
+                  await stop().catch(error => rendererLogger('settings/subscriptions').warn({ error, providerId: agent.id }, 'confirmed login did not stop'))
+                  refresh()
+                  if (nothingCurrent) adopt(id)
+                  else if (agent.id === 'codex') void forceRefreshHarnessModelCatalog(agent.id, 'acp', machine)
+                },
+                cancel: async (started: boolean) => {
+                  try {
+                    await stop()
+                    if (agent.id === 'codex') return
+                    if (started) await dropIfNeverSignedIn(client, target)
+                    else {
+                      const result = await client.removeConnection(target)
+                      if (!result.success) throw new ConnectionActionError(result.error)
+                    }
+                  } finally {
+                    refresh()
+                  }
+                },
+              }
+            }} />
+        ) : renderPicker()
+  return (
+    <>
+      {renderRows()}
+      <Dialog open={adding && canAdd} onOpenChange={setAdding}>
         <DialogContent className="sm:max-w-xl">
           <DialogHeader>
             <DialogTitle>
@@ -570,20 +578,77 @@ export function SubscriptionConnections({
   )
 }
 
+type ModelPlanSignInProps = {
+  agent: AgentPayload
+  remote: ReturnType<typeof signInRemote>
+  methodId?: string
+  program?: string
+  queue: RefObject<Promise<void>>
+  onClose: () => void
+  started: boolean
+  onBack: () => void
+  prepare: NonNullable<Parameters<typeof LinkSignIn>[0]['inline']>['prepare']
+}
+
+function ModelPlanSignIn({ agent, remote, methodId, program, queue, onClose, started, onBack, prepare }: ModelPlanSignInProps) {
+  const { translate } = useSessionMessages()
+  const [device, setDevice] = useState(true)
+  const [cancelled, setCancelled] = useState(false)
+  const [attempt, setAttempt] = useState(0)
+  const codex = agent.id === 'codex'
+  const mode = codex && (remote || device) ? 'device' : agent.id === 'claude' ? 'code' : 'callback'
+  const retry = () => {
+    setCancelled(false)
+    setAttempt(previous => previous + 1)
+  }
+  if (!methodId) return <p className="gg-plan-auth-hint" role="status">{translate('customModels.accountUnavailable')}</p>
+  return <div className="gg-plan-auth-flow">
+    {codex && <fieldset className="gg-plan-modes">
+      <legend>{translate('customModels.authorization.method')}</legend>
+      <div>
+        <label>
+          <input type="radio" name="codex-plan-login" checked={mode === 'device'} onChange={() => { setDevice(true); retry() }} />
+          {translate('customModels.authorization.device')}
+        </label>
+        <label>
+          <input type="radio" name="codex-plan-login" checked={mode === 'callback'} disabled={!!remote} onChange={() => { setDevice(false); retry() }} />
+          {translate('customModels.authorization.browser')}
+        </label>
+      </div>
+      {remote && <p className="gg-plan-auth-hint">{translate('customModels.authorization.remote')}</p>}
+    </fieldset>}
+    {/* ❌ Sign in as the plan is chosen: only the person's Sign in (the dialog's step two) asks for a link. */}
+    {!started ? null : cancelled
+      ? <SubscriptionAuthPanel phase="failed" mode={mode} onClose={onClose} onCancel={onClose} onRetry={retry} />
+      : <LinkSignIn key={attempt} providerId={agent.id} providerName={agent.name} program={program} methodId={methodId}
+          stepLabel={null} remote={remote ? { ...remote, headless: true, command: agent.id } : undefined}
+          onClose={onClose} onSuccess={onClose} inline={{ mode, queue, prepare, onBack, onCancel: () => setCancelled(true), onRetry: retry }} />}
+  </div>
+}
+
+async function createAccountConnection(client: AgentConfigRuntimeRpcClient, providerId: string, fields?: { name?: string; apiKey?: string }): Promise<HarnessConnection> {
+  const result = await client.createConnection({ providerId, kind: 'account', ...fields })
+  if (!result.success) throw new ConnectionActionError(result.error)
+  return result.data
+}
+
+function connectionChoiceDisabled(busy: boolean, reading: ReturnType<typeof useConnectionDetails>,
+  connection: HarnessConnection, status: ConnectionAuth | undefined) {
+  return busy || reading.state === 'unknown' || (connection.kind === 'account' && status?.kind !== 'authenticated')
+}
+
 function ConnectionOption({
   connection,
   agent,
   machine,
   busy,
   onRemove,
-  onSignIn,
-  selectItem = false
+  onSignIn
 }: {
   connection: HarnessConnection
   agent: AgentPayload
   machine: string | null
   busy: boolean
-  selectItem?: boolean
   onRemove: () => void
   onSignIn?: () => void
 }) {
@@ -598,28 +663,27 @@ function ConnectionOption({
   const quota = windows ? remainingLine(windows, translate) : null
   const nearlyUsed = !!windows && windows.some((window) => window.usedPercent >= NEARLY_USED_PERCENT)
   const status = details?.status
-  const canSignIn = !!onSignIn && !(status?.kind === 'authenticated' && status.credentialKind === 'api-key')
-  const signInLabel = translate(status?.kind === 'unauthenticated' && status.reason !== 'expired'
-    ? 'subscriptions.connections.signIn' : 'subscriptions.connections.signInAgain')
+  const canSignIn = !!onSignIn && canSignInAccount(status)
+  const signInLabel = translate(accountSignInLabel(status))
   const name =
     connection.kind === 'native' ? translate('subscriptions.connections.existing') : connection.name
-  const plan = details?.plan
-  const description =
-    status?.kind === 'authenticated' && status.account
-      ? status.account
-      : // 「现有 CLI 配置」写它登的是谁、谁在付钱(Pi 这类没有账号读数的家靠这一条)。
-        connection.kind === 'native' && plan && nativeConfigured(details)
-        ? payerLine(plan, translate, false)
-        : status?.kind === 'unauthenticated'
-          ? translate(
-              status.reason === 'expired'
-                ? 'subscriptions.connections.expired'
-                : 'subscriptions.connections.signedOut'
-            )
-          : reading.state === 'unknown'
-            ? <Unknown className="w-28" />
-            : translate('subscriptions.connections.account')
-  const Choice = selectItem ? SelectItem : DropdownMenuRadioItem
+  const description = (() => {
+    const plan = details?.plan
+    return status?.kind === 'authenticated' && status.account
+        ? status.account
+        : // 「现有 CLI 配置」写它登的是谁、谁在付钱(Pi 这类没有账号读数的家靠这一条)。
+          connection.kind === 'native' && plan && nativeConfigured(details)
+          ? payerLine(plan, translate, false)
+          : status?.kind === 'unauthenticated'
+            ? translate(
+                status.reason === 'expired'
+                  ? 'subscriptions.connections.expired'
+                  : 'subscriptions.connections.signedOut'
+              )
+            : reading.state === 'unknown'
+              ? <Unknown className="w-28" />
+              : translate('subscriptions.connections.account')
+  })()
   const options = (
     <>
       {canSignIn && (
@@ -632,20 +696,7 @@ function ConnectionOption({
       </DropdownMenuItem>}
     </>
   )
-  return (
-    <div className="subscription-connection-option" data-testid={`connection-${connection.id}`}>
-      {/* A refused menu switch stays open; a committed switch closes it itself. */}
-      <Choice
-        {...(!selectItem ? { closeOnClick: false } : {})}
-        value={connection.id}
-        data-testid={`connection-use-${connection.id}`}
-        disabled={
-          busy ||
-          reading.state === 'unknown' ||
-          (connection.kind === 'account' && status?.kind !== 'authenticated')
-        }
-        className="subscription-connection-choice"
-      >
+  const choiceContents = () => (
         <span>
           <span className="subscription-connection-name">
             {name}
@@ -667,26 +718,21 @@ function ConnectionOption({
             <span className="subscription-error block">{errorText(detailsError)}</span>
           )}
         </span>
-      </Choice>
+  )
+  return (
+    <div className="subscription-connection-option" data-testid={`connection-${connection.id}`}>
+      {/* A refused menu switch stays open; a committed switch closes it itself. */}
+      <DropdownMenuRadioItem
+        closeOnClick={false}
+        value={connection.id}
+        data-testid={`connection-use-${connection.id}`}
+        disabled={connectionChoiceDisabled(busy, reading, connection, status)}
+        className="subscription-connection-choice"
+      >
+        {choiceContents()}
+      </DropdownMenuRadioItem>
       {/* 当前连接也能删(落回原生);「现有 CLI 配置」是 CLI 自己那一份，删不掉。 */}
       {(connection.kind !== 'native' || canSignIn) &&
-        (selectItem ? (
-          <DropdownMenu>
-            <DropdownMenuTrigger
-              render={
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  className="size-8"
-                  aria-label={translate('subscriptions.connections.options', { name })}
-                />
-              }
-            >
-              <MoreHorizontal className="size-4" />
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end">{options}</DropdownMenuContent>
-          </DropdownMenu>
-        ) : (
           <DropdownMenuSub>
             <DropdownMenuSubTrigger
               aria-label={translate('subscriptions.connections.options', { name })}
@@ -697,8 +743,7 @@ function ConnectionOption({
             <DropdownMenuSubContent>
               {options}
             </DropdownMenuSubContent>
-          </DropdownMenuSub>
-        ))}
+          </DropdownMenuSub>}
     </div>
   )
 }
@@ -717,44 +762,34 @@ function remainingLine(
     .join(metadataSeparator())
 }
 
-function ConnectionForm({ agent, machine, account, vendorKey, onCreated, onCliSignIn, onCancel, onLeave, modelAccount }: {
+function ConnectionForm({ agent, machine, account, vendorKey, onCreated, onCliSignIn, onLeave }: {
   agent: AgentPayload
   machine: string | null
   account: AccountMethod
   vendorKey: boolean
   onCreated: (connection: HarnessConnection) => void
   onCliSignIn: () => void
-  onCancel?: () => void
   onLeave?: () => void
-  modelAccount?: { connectionId?: string; onLogin: () => void; onClose: () => void; onBusyChange?: (busy: boolean) => void }
 }) {
   const { translate } = useSessionMessages()
   const cliAccount = account === 'cli' && !vendorKey
   const create = useMutation({
     mutationFn: async (element?: HTMLFormElement) => {
       const data = element ? new FormData(element) : new FormData()
-      const result = await (await getAgentConfigRuntimeClient(machine)).createConnection({
-        providerId: agent.id, kind: 'account',
+      const connection = await createAccountConnection(await getAgentConfigRuntimeClient(machine), agent.id, {
         name: String(data.get('name') ?? '').trim() || undefined,
         ...(vendorKey ? { apiKey: String(data.get('apiKey') ?? '').trim() } : {}),
       })
-      if (!result.success) throw new Error(errorText(result.error))
       element?.reset()
-      return result.data
+      return connection
     },
     onSuccess: onCreated,
   })
-  const onBusyChange = modelAccount?.onBusyChange
-  useEffect(() => { onBusyChange?.(create.isPending); return () => onBusyChange?.(false) }, [create.isPending, onBusyChange])
-  if (modelAccount) return <SubscriptionAccountField agent={agent} machine={machine} connectionId={modelAccount.connectionId}
-    creating={create.isPending} failure={create.error ? errorText(create.error) : null}
-    onLogin={() => { if (modelAccount.connectionId) modelAccount.onLogin(); else create.mutate(undefined) }}
-    onSave={modelAccount.onClose} onCancel={modelAccount.onClose} />
   return <form className="subscription-connection-form" onSubmit={(event) => {
     event.preventDefault()
     if (cliAccount) onCliSignIn()
     else create.mutate(event.currentTarget)
-  }} onKeyDown={(event) => { if (event.key === 'Escape') onCancel?.() }}>
+  }}>
     {vendorKey ? <label>API Key<Input name="apiKey" type="password" required autoComplete="off" spellCheck={false} /></label>
       : <p className="subscription-connection-description">{cliAccount
         ? translate('subscriptions.connections.cliAccountHint', { provider: agent.name })
@@ -773,7 +808,6 @@ function ConnectionForm({ agent, machine, account, vendorKey, onCreated, onCliSi
           ? translate('subscriptions.connections.save') : cliAccount
             ? translate('subscriptions.connections.signIn') : translate('subscriptions.connections.addAndSignIn')}</Button>
       {vendorKey && account === 'cli' && <Button type="button" size="sm" variant="outline" disabled={create.isPending} onClick={onCliSignIn}>{translate('subscriptions.connections.signIn')}</Button>}
-      {onCancel && <Button type="button" size="sm" variant="outline" disabled={create.isPending} onClick={onCancel}>{translate('agentsPage.cancel')}</Button>}
     </div>
   </form>
 }

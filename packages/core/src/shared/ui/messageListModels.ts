@@ -48,13 +48,17 @@ function sameLegacyObject(a: FileRevision['legacy_object'], b: FileRevision['leg
   return !!a && !!b && a.bucket_id === b.bucket_id && a.object_name === b.object_name && a.message_id === b.message_id
 }
 
+function sameRevisionContent(a: FileRevision, b: FileRevision): boolean {
+  return a.file_name === b.file_name && a.content_type === b.content_type && a.size_bytes === b.size_bytes
+    && a.sha256 === b.sha256 && a.width === b.width && a.height === b.height
+}
+
 function sameFileRevision(a: FileRevision, b: FileRevision): boolean {
   if (a === b) return true
-  return a.source === b.source && a.item_id === b.item_id && a.version === b.version && a.chat_id === b.chat_id
-    && a.file_name === b.file_name && a.content_type === b.content_type && a.size_bytes === b.size_bytes && a.sha256 === b.sha256
-    && a.width === b.width && a.height === b.height && a.host_device_id === b.host_device_id && a.host_project_id === b.host_project_id
+  return a.source === b.source && a.item_id === b.item_id && a.chat_id === b.chat_id
+    && sameRevisionContent(a, b) && a.host_device_id === b.host_device_id && a.host_project_id === b.host_project_id && a.host_root === b.host_root
     && a.host_account_id === b.host_account_id && a.host_label === b.host_label && a.host_online === b.host_online
-    && a.relative_path === b.relative_path && a.temporary_transfer === b.temporary_transfer
+    && a.relative_path === b.relative_path
     && sameWorkspace(a.workspace, b.workspace) && sameLegacyObject(a.legacy_object, b.legacy_object)
 }
 
@@ -93,7 +97,7 @@ export function shallowEqualMessage(a: MessageItem, b: MessageItem): boolean {
   return (
     a.id === b.id &&
     a.chat_id === b.chat_id &&
-    a.file_item_id === b.file_item_id && a.file_version === b.file_version && a.file_blob_id === b.file_blob_id &&
+    a.file_item_id === b.file_item_id && a.file_blob_id === b.file_blob_id &&
     sameSessionFile(a.session_file, b.session_file) && sameFileMetadata(a.file_metadata, b.file_metadata)
     && sameImageDimensions(a.image_dimensions, b.image_dimensions) &&
     a.send_group_id === b.send_group_id && a.send_group_size === b.send_group_size &&

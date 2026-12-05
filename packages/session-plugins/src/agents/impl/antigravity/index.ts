@@ -61,7 +61,7 @@ const sessionBundle = antigravitySessionBundleDescriptor satisfies SessionBundle
  * `antigravity` 命令(「在 Antigravity IDE 中打开」靠它判 IDE,`openInApps.ts`)。
  * 用户自己用 install.sh 装在 `~/.local/bin/agy` 的那一份,按二进制名 `agy` 照常被认出来。
  */
-export const ANTIGRAVITY_CLI_COMPANION = {
+const ANTIGRAVITY_CLI_COMPANION = {
   id: ANTIGRAVITY_CLI_PROGRAM,
   name: 'Antigravity CLI',
   legs: ANTIGRAVITY_SESSION_TUI_ENABLED ? ['acp' as const, 'tui' as const] : ['acp' as const],
@@ -163,7 +163,7 @@ function buildAntigravityCommand(ctx: CommandContext): AgentCommand {
  *
  * 能力声明的读数底座见 `./session-bundle.ts` 抬头。
  */
-export const plugin = definePlugin(
+const plugin = definePlugin(
   {
     id: 'antigravity',
     name: 'Antigravity',
@@ -176,7 +176,7 @@ export const plugin = definePlugin(
   {
     sessionBundle,
     // API Key 连接:agy 的「自定义 AI API 网关」,按进程选、不写托管根的 settings.json(见 ./api-key-connection.ts)。
-    // 「订阅」页(product spec):用量只有终端版 `agy` 报(官方 /usage,不花额度),打开页面就问。
+    // 「订阅」页(product spec):只报套餐(终端版 `agy` 的 ACP 握手),用量不报(见 ./subscription.ts)。
     subscription: { kind: 'supported', usageRefresh: 'on-open', program: ANTIGRAVITY_CLI_PROGRAM },
     /**
      * `agy_acp_server` 本身就是 stdio JSON-RPC 服务,不带参数直接说 ACP。`initialize` 实测回
@@ -212,6 +212,10 @@ export const plugin = definePlugin(
         },
         effort: {
           channel: 'acp-config-option',
+          // The depth option's id, so the catalog and the live session find it under whatever category agy files it
+          // (inferred from agy 1.5.24's sessionconfig code: `ResolveThoughtLevelSelection`, "Thinking level %q is not
+          // offered for model %q"; not yet read from a signed-in session).
+          configId: 'thinking_level',
           ack: 'ack-read-back',
           busy: 'reject',
           reloadRequired: false,

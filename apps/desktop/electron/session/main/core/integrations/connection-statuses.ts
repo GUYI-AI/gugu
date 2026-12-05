@@ -7,7 +7,7 @@ import { integrationCredentialStore } from './integration-credential-store-insta
 import { platformCredentials } from './platform-credentials-instance';
 
 /** 一家集成「连没连上」从哪读:issue 系统走它的 issue provider(GitHub 的多账号在那),其余直接问凭据。 */
-export type ConnectionSource = Pick<IssueProvider, 'capabilities' | 'checkConnection' | 'isConfigured'>;
+type ConnectionSource = Pick<IssueProvider, 'capabilities' | 'checkConnection' | 'isConfigured'>;
 
 const CONNECTION_CHECK_TIMEOUT_MS = 8_000;
 
@@ -42,7 +42,7 @@ export async function checkSourceConnection(source: ConnectionSource): Promise<C
   }
 }
 
-export async function checkSourceConfigured(source: ConnectionSource): Promise<boolean> {
+async function checkSourceConfigured(source: ConnectionSource): Promise<boolean> {
   if (!source.isConfigured) return (await checkSourceConnection(source)).connected;
   try {
     return await source.isConfigured();

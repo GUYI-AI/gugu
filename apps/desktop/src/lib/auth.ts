@@ -11,7 +11,7 @@ import { accountKindFromMetadata } from '@/features/team/accountKind'
 
 const authLog = rendererLogger('auth/otp')
 
-export interface AuthUser {
+interface AuthUser {
   id: string
   accountKind?: import('../features/team/types').TeamAccountKind
   gugu_number?: number | null
@@ -22,7 +22,7 @@ export interface AuthUser {
   onboardedAt?: string | null
 }
 
-export interface AuthResult {
+interface AuthResult {
   success: boolean
   userId?: string
   session?: Session
@@ -31,7 +31,7 @@ export interface AuthResult {
   otpRejected?: boolean
 }
 
-export type LoginOtpResult = AuthResult & { status?: number; code?: string; retryAfterSeconds?: number; reason?: 'signup_consent_required' }
+type LoginOtpResult = AuthResult & { status?: number; code?: string; retryAfterSeconds?: number; reason?: 'signup_consent_required' }
 function loginOtpFailure(error: unknown, metadata: LoginOtpMetadata, intent?: LoginOtpIntent): LoginOtpResult {
   const detail = error as { status?: number; code?: string; message?: string } | undefined
   const status = metadata.status ?? detail?.status
@@ -43,12 +43,13 @@ function loginOtpFailure(error: unknown, metadata: LoginOtpMetadata, intent?: Lo
   const bodyWait = detail?.message?.match(/(?:after|in)\s+(\d+)\s+seconds?/i)?.[1]
   const cause = metadata.networkError ?? (status !== undefined && status !== detail?.status
     ? { status, code: detail?.code, message: detail?.message ?? String(error) } : error)
+  const needsConsent = signupConsentRequired(error, status)
   return {
     success: false,
-    error: signupConsentRequired(error, status) ? i18n.t('auth.signup.consentRequired', { ns: 'main' })
+    error: needsConsent ? i18n.t('auth.signup.consentRequired', { ns: 'main' })
       : notRegistered ? i18n.t('auth.signup.notRegistered', { ns: 'main' })
       : userVisibleAuthError(cause, 'sendOtp'),
-    ...(signupConsentRequired(error, status) ? { reason: 'signup_consent_required' as const } : {}),
+    ...(needsConsent ? { reason: 'signup_consent_required' as const } : {}),
     ...(status === undefined ? {} : { status }),
     ...(detail?.code ? { code: detail.code } : {}),
     ...(limited ? { retryAfterSeconds: Math.max(1, metadata.retryAfterSeconds ?? (bodyWait ? Number(bodyWait) : 30)) } : {}),
@@ -99,9 +100,7 @@ export const authService = {
           email,
           options: { shouldCreateUser: intent?.kind !== 'login', data }
         })
-        if (error)
-          return loginOtpFailure(error, metadata, intent)
-        return { success: true }
+        return error ? loginOtpFailure(error, metadata, intent) : { success: true }
       } catch (error) {
         authLog.error(
           { error: error instanceof Error ? error.message : String(error) },
