@@ -253,7 +253,11 @@ describe('platformRidesAdapterProcessEnv', () => {
         { id: 'claude-sonnet-5', displayName: 'Claude Sonnet 5' },
       ],
     }))
-    const noFallback = { CLAUDE_CODE_NO_MODEL_FALLBACK: '1', CLAUDE_CODE_DISABLE_MODEL_ACCESS_FALLBACK: '1' }
+    const noFallback = {
+      CLAUDE_CODE_DISABLE_REFUSAL_FALLBACK: '1',
+      CLAUDE_CODE_DISABLE_MODEL_ACCESS_FALLBACK: '1',
+      CLAUDE_CODE_NO_MODEL_FALLBACK: '1',
+    }
     // Both carriers: the settings document beats a user's settings env block, spawnEnv covers sessions without it.
     expect((platform.settingsOverride as { env?: Record<string, string> }).env).toEqual(expect.objectContaining(noFallback))
     expect(platform.spawnEnv).toEqual(expect.objectContaining(noFallback))
@@ -264,8 +268,7 @@ describe('platformRidesAdapterProcessEnv', () => {
       model: 'claude-sonnet-5-5',
       env: {},
     }))
-    expect(native.spawnEnv?.CLAUDE_CODE_NO_MODEL_FALLBACK).toBeUndefined()
-    expect(native.spawnEnv?.CLAUDE_CODE_DISABLE_MODEL_ACCESS_FALLBACK).toBeUndefined()
+    for (const key of Object.keys(noFallback)) expect(native.spawnEnv?.[key]).toBeUndefined()
   })
 
   // ── 反例:半份注入 ─────────────────────────────────────────────────────────

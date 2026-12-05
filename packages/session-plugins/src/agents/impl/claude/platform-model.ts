@@ -242,15 +242,17 @@ export const platformModel: IPlatformModelBehavior = {
       // the harness makes on its own.
       spawnEnv.ANTHROPIC_DEFAULT_HAIKU_MODEL = selectedOption
       spawnEnv.ANTHROPIC_SMALL_FAST_MODEL = selectedOption
-      // @@@no-model-fallback - the user picked this platform model, so a 429 or a refusal must surface as an
-      // error, not as a silent resend on another model the relay happens to list (devdb 12-05: Sonnet 5.5
-      // picked, 429s answered by Claude Code itself resending as claude-sonnet-5, UI still saying 5.5).
-      // CLAUDE_CODE_DISABLE_MODEL_ACCESS_FALLBACK is documented (env-vars, Bedrock/Agent Platform wording) and
-      // only stops the access fallbacks. CLAUDE_CODE_NO_MODEL_FALLBACK is undocumented; in 2.1.301 it also
-      // collapses the availability chain to [primary] (`Ame`: `if(UG())return[e]`), so a fallbackModel in the
-      // user's own settings cannot switch a platform session either. Native sessions keep the user's setup.
-      spawnEnv.CLAUDE_CODE_NO_MODEL_FALLBACK = '1'
+      // @@@no-model-fallback - the user picked this platform model, so a flagged or refused request must surface
+      // as an error, not as a silent resend on another model (devdb 12-05: Sonnet 5.5 picked, a safeguard refusal
+      // answered by Claude Code resending the turn as claude-sonnet-5, UI still saying 5.5).
+      // CLAUDE_CODE_DISABLE_REFUSAL_FALLBACK (documented, env-vars) turns off that refusal switch.
+      // CLAUDE_CODE_DISABLE_MODEL_ACCESS_FALLBACK (documented) turns off the lost-access switch.
+      // CLAUDE_CODE_NO_MODEL_FALLBACK is undocumented; in 2.1.301 it disables both and also collapses the
+      // availability chain to [primary] (`Ame`: `if(UG())return[e]`), so a fallbackModel in the user's own
+      // settings cannot switch a platform session either. Native sessions keep the user's own setup.
+      spawnEnv.CLAUDE_CODE_DISABLE_REFUSAL_FALLBACK = '1'
       spawnEnv.CLAUDE_CODE_DISABLE_MODEL_ACCESS_FALLBACK = '1'
+      spawnEnv.CLAUDE_CODE_NO_MODEL_FALLBACK = '1'
     }
     // 模型钉扎必须与中转键同一层。`--settings` 的 `env` 逐键盖过用户 settings 与进程环境
     // (claude 2.1.223 实测:文档里没写的键会从用户 settings 落下来,写了的键赢)。只导 spawnEnv
