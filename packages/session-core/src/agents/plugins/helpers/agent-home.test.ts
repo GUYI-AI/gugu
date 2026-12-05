@@ -1,8 +1,8 @@
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, expect, it } from 'vitest';
-import { createAgentHomeProvisioner, resolveAgentHome } from './agent-home';
+import { createAgentHomeProvisioner, ensureAgentHome, resolveAgentHome } from './agent-home';
 import { importAgentHome } from './agent-home-import';
 import type { AgentConfigRoot } from '../capabilities/session-bundle';
 
@@ -60,4 +60,17 @@ it('gives an XDG-style variable the parent of the managed root, and finds a move
   expect(home.configRoot).toBe(join(home.shadowHome, '.local/share/fixture'));
   expect(home.envValue).toBe(join(home.shadowHome, '.local/share'));
   expect(home.userConfigRoot).toBe(join('/person/data', 'fixture'));
+});
+
+it('links the person\'s git configuration into a moved XDG_CONFIG_HOME, and leaves a harness\'s own directory alone', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'agent-home-git-'));
+  roots.push(root);
+  const xdg: AgentConfigRoot = { ...spec, envVar: 'XDG_CONFIG_HOME', userPath: '.config/fixture', envAppends: 'fixture' };
+  const home = resolveAgentHome({ providerId: 'fixture', injectionMode: 'managed-config-root', configRoot: xdg,
+    guguHome: join(root, 'gugu'), osHomeDir: join(root, 'user'), sourceEnv: {} })!;
+  await mkdir(join(root, 'user', '.config', 'git'), { recursive: true });
+  await writeFile(join(root, 'user', '.config', 'git', 'config'), '[user]\n\tname = Person\n');
+  await ensureAgentHome(home);
+  await ensureAgentHome(home);
+  expect(await readFile(join(home.envValue!, 'git', 'config'), 'utf8')).toBe('[user]\n\tname = Person\n');
 });

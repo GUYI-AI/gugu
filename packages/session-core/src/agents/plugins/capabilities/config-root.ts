@@ -39,11 +39,13 @@ export type ResolvedAgentHome = {
   importGroups: readonly AgentHomeImportGroup[];
   credentialPaths: readonly string[];
   /** See `AgentConfigRoot.credentialLinks`: relative to the config root, linked to the person's root on a referenced sign-in. */
-  credentialLinks?: readonly { path: string; directory: boolean }[];
+  credentialLinks?: readonly { path: string; directory: boolean; fromHome?: boolean }[];
   /** A linked store also holds the harness's MCP OAuth grants (`credentialLinks[].sharesMcpAuthorization`). */
   signInSharesMcpAuthorization?: boolean;
   /** See `AgentConfigRoot.sharedSignIn`. */
   sharedSignIn?: boolean;
+  /** See `AgentConfigRoot.signOutKeepsPersonSignedIn`. */
+  signOutKeepsPersonSignedIn?: boolean;
   /** See `AgentConfigRoot.signInPointer`. */
   signInPointer?: { path: string; keys: readonly string[]; storedWith: string };
   providerId: string;

@@ -414,9 +414,9 @@ async function collect(home: ResolvedAgentHome, options: CollectOptions = {}) {
  * created empty (0700), as the harness itself would on its first save: both copies must meet in one directory.
  */
 export async function linkAgentHomeCredentials(home: ResolvedAgentHome): Promise<void> {
-  for (const { path, directory } of home.credentialLinks ?? []) {
-    const source = join(home.userConfigRoot, localPath(path));
-    const target = join(home.configRoot, localPath(path));
+  for (const { path, directory, fromHome } of home.credentialLinks ?? []) {
+    const source = join(fromHome ? home.osHomeDir : home.userConfigRoot, localPath(path));
+    const target = join(fromHome ? home.shadowHome : home.configRoot, localPath(path));
     const existing = await disk.lstat(target).catch((error: unknown) => {
       if (missing(error)) return null;
       throw error;

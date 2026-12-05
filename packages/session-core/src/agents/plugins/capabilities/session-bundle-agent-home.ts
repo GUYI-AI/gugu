@@ -48,16 +48,23 @@ export interface AgentConfigRoot {
    * renaming it over the old one replaces a file link with its own copy (Kimi: the person's refresh token is then
    * rotated away and their own CLI is signed out), so it links the whole `directory`: the rename then lands in the
    * person's directory. Link its lock directory the same way. `sharesMcpAuthorization`: the linked store also holds
-   * the harness's MCP OAuth grants, and the import says they are shared too. Every path is also a `credentialPaths`
-   * entry: it is linked, never copied.
+   * the harness's MCP OAuth grants, and the import says they are shared too. `fromHome`: the path is relative to the
+   * home (the person's real one, Gugu's for this harness) rather than the root, for a store kept beside it (an XDG data
+   * directory next to an XDG config root). Every root-relative path is also a `credentialPaths` entry: it is linked,
+   * never copied.
    */
-  credentialLinks?: readonly { path: string; evidence: string; directory?: true; sharesMcpAuthorization?: true }[];
+  credentialLinks?: readonly { path: string; evidence: string; directory?: true; sharesMcpAuthorization?: true; fromHome?: true }[];
   /**
    * The harness keeps its sign-in outside this root, in a store its own installation also uses (a keychain item, a
    * data directory). Moving the root cannot separate them: the import says the sign-in is shared and offers no
    * Sign-in choice. `evidence` names the store.
    */
   sharedSignIn?: { evidence: string };
+  /**
+   * A referenced sign-in whose sign-out, run inside Gugu, removes only Gugu's link to the person's store: the person
+   * stays signed in to their own installation. The import says so. `evidence` cites the measured sign-out.
+   */
+  signOutKeepsPersonSignedIn?: { evidence: string };
   /**
    * Sign-in by reference for a harness that keeps its token in a shared store (a keychain item) but records which
    * account is signed in inside its root: when the person brings their sign-in, these top-level keys of `path` are

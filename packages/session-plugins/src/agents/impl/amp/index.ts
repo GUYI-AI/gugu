@@ -30,10 +30,40 @@ const validateProviderSessionId = (id: string) => id.startsWith('T-');
 import { icon } from './icon';
 import { ampMcpAdapter } from './mcp';
 
+const AMP_SOURCE = '@ampcode/cli (Bun binary), measured on Linux 2026-12-06 and on macOS (XDG roots) the same day';
+
 const sessionBundle = {
-  injectionMode: 'runtime' as const,
+  /**
+   * Gugu runs Amp with its own XDG roots. Its threads are kept on Amp's server; what it keeps locally — settings
+   * (`$XDG_CONFIG_HOME/amp`), the sign-in, account list and device id (`$XDG_DATA_HOME/amp`), logs — lands in Gugu's
+   * home, so an import without Sign-in starts signed out. With Sign-in, `secrets.json` and `accounts.json` are linked to
+   * the person's: Amp resolves a link and writes by temp file + rename in the target's directory (measured), so the
+   * link survives a renewal of its rotating refresh token. Its lock is made beside the link, so the person's Amp and
+   * Gugu's do not share it.
+   */
+  injectionMode: 'managed-config-root' as const,
   platform: PLATFORM_NOT_WIRED,
-  shellEnv: { passThrough: ['AMP_API_KEY', 'AMP_TOOLBOX'] },
+  shellEnv: { passThrough: ['AMP_API_KEY', 'AMP_TOOLBOX', 'XDG_CONFIG_HOME', 'XDG_DATA_HOME', 'XDG_CACHE_HOME'] },
+  configRoot: {
+    envVar: 'XDG_CONFIG_HOME',
+    envAppends: 'amp',
+    userPath: '.config/amp',
+    evidence: `${AMP_SOURCE}: with XDG_CONFIG_HOME, XDG_DATA_HOME and XDG_CACHE_HOME set, every file went to <dir>/amp and HOME got none (macOS included).`,
+    extraEnv: [
+      { name: 'XDG_DATA_HOME', value: { managed: '.local/share' }, evidence: `${AMP_SOURCE}: secrets.json, accounts.json and device-id.json are $XDG_DATA_HOME/amp.` },
+      { name: 'XDG_CACHE_HOME', value: { managed: '.cache' }, evidence: `${AMP_SOURCE}: logs are $XDG_CACHE_HOME/amp/logs.` },
+    ],
+    credentialLinks: ['secrets.json', 'accounts.json'].map((name) => ({
+      path: `.local/share/amp/${name}`, fromHome: true as const,
+      evidence: `${AMP_SOURCE}: amp logout on a linked ${name} wrote a temp file in the target's directory and renamed it over the target; the link survived.`,
+    })),
+    importGroups: [
+      { id: 'settings', paths: ['settings.json'], evidence: 'https://ampcode.com/manual: settings in ~/.config/amp/settings.json (amp.mcpServers included).' },
+      { id: 'rules', paths: ['AGENTS.md'], evidence: 'https://ampcode.com/manual: personal guidance in ~/.config/amp/AGENTS.md.' },
+    ],
+    credentialPaths: [],
+    carryExclusions: [],
+  },
   surfaces: ['tui'],
   sessionpage: { 'tui': { identity: 'addressable', messageTransport: 'local-session' } },
   units: { ...UNVERIFIED_SESSION_BUNDLE_UNITS },

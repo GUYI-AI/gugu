@@ -22,23 +22,37 @@ const ZERO_SOURCE = '@gitlawb/zero 0.9.0 (Go binary), measured on Linux 2026-12-
 
 const sessionBundle = {
   /**
-   * Gugu moves only zero's data root: `$XDG_DATA_HOME/zero/sessions` lands in Gugu's own home, so Gugu's sessions never
-   * show in the person's zero. Its configuration and OAuth tokens (`$XDG_CONFIG_HOME/zero`) stay the person's, so the
-   * sign-in is shared. Moving `XDG_CONFIG_HOME` as well would also move where git, run by the agent, looks for its
-   * configuration (`$XDG_CONFIG_HOME/git`). Gugu writes nothing into zero's configuration (no hooks, no MCP).
+   * Gugu runs zero with its own XDG roots: configuration and OAuth tokens (`$XDG_CONFIG_HOME/zero`) and sessions
+   * (`$XDG_DATA_HOME/zero/sessions`) land in Gugu's home, so the person's zero never lists Gugu's sessions and an
+   * import without Sign-in starts signed out. Git, run by the agent, keeps the person's configuration through the
+   * link every moved `XDG_CONFIG_HOME` gets. With Sign-in, `ZERO_OAUTH_TOKENS_PATH` points at the person's token file:
+   * zero writes it by temp file + rename under a lock, both beside that file (measured), so no link is needed.
    */
   injectionMode: 'managed-config-root' as const,
-  shellEnv: { passThrough: ['XDG_DATA_HOME'] },
+  shellEnv: { passThrough: ['XDG_CONFIG_HOME', 'XDG_DATA_HOME', 'XDG_CACHE_HOME', 'ZERO_OAUTH_TOKENS_PATH'] },
   configRoot: {
-    envVar: 'XDG_DATA_HOME',
+    envVar: 'XDG_CONFIG_HOME',
     envAppends: 'zero',
-    userPath: '.local/share/zero',
-    evidence: `${ZERO_SOURCE}: sessions are $XDG_DATA_HOME/zero/sessions (default ~/.local/share/zero); XDG_DATA_HOME=<dir> moved them there.`,
-    importGroups: [],
-    credentialPaths: [],
-    sharedSignIn: { evidence: `${ZERO_SOURCE}: OAuth tokens are $XDG_CONFIG_HOME/zero/oauth-tokens.json (or the keyring), outside the moved data root.` },
-    carryExclusions: [{ path: 'sessions', evidence: `${ZERO_SOURCE}: session records; zero has no session resume in Gugu (sessions: stateless).` }],
+    userPath: '.config/zero',
+    evidence: `${ZERO_SOURCE}: XDG_CONFIG_HOME=<dir> moved config.json and oauth-tokens.json to <dir>/zero (default ~/.config/zero, on macOS too: internal/config/paths.go).`,
+    extraEnv: [
+      { name: 'XDG_DATA_HOME', value: { managed: '.local/share' }, evidence: `${ZERO_SOURCE}: sessions are $XDG_DATA_HOME/zero/sessions; XDG_DATA_HOME=<dir> moved them.` },
+      { name: 'XDG_CACHE_HOME', value: { managed: '.cache' }, evidence: `${ZERO_SOURCE}: the first model call downloads $XDG_CACHE_HOME/zero/modelsdev.json (6.8 MB).` },
+      {
+        name: 'ZERO_OAUTH_TOKENS_PATH', value: { personRoot: 'oauth-tokens.json', whenSignIn: true },
+        evidence: `${ZERO_SOURCE}: with ZERO_OAUTH_TOKENS_PATH=<file>, a device-flow login wrote <file> (temp file + rename, flock on <file>.lockfile) and nothing under HOME.`,
+      },
+    ],
+    importGroups: [
+      { id: 'settings', paths: ['config.json'], evidence: `${ZERO_SOURCE}: config.json holds the provider choice and the name of the API-key variable, never a key.` },
+      { id: 'rules', paths: ['ZERO.md'], evidence: 'https://github.com/Gitlawb/zero README: a personal ZERO.md under config.UserConfigDir()/zero.' },
+    ],
+    credentialPaths: ['oauth-tokens.json', 'oauth-tokens.json.lockfile'].map((path) => ({
+      path, evidence: `${ZERO_SOURCE}: OAuth tokens and their lock; referenced through ZERO_OAUTH_TOKENS_PATH, never copied.`,
+    })),
+    carryExclusions: [],
   },
+
   platform: PLATFORM_NOT_WIRED,
   surfaces: ['tui'],
   sessionpage: { 'tui': { identity: 'addressable', messageTransport: 'local-session' } },

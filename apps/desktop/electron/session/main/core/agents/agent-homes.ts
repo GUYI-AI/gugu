@@ -232,6 +232,7 @@ async function signInFields(home: AgentHome, providerId: string, marker: Awaited
   return {
     ...(offersSignInReference(home, providerId) ? { signInReference: marker?.upgradeSignIn === 'reference' } : {}),
     ...(home.signInSharesMcpAuthorization ? { signInSharesMcpAuthorization: true as const } : {}),
+    ...(home.signOutKeepsPersonSignedIn ? { signOutKeepsPersonSignedIn: true as const } : {}),
     ...(home.sharedSignIn ? { sharedSignIn: true as const } : {}),
   };
 }

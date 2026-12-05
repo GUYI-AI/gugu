@@ -35,6 +35,8 @@ export const agentHomeScanSchema = z.object({
   signInInFile: z.literal(true).optional(),
   /** Bringing the sign-in also shares the harness's MCP authorizations (`credentialLinks[].sharesMcpAuthorization`). */
   signInSharesMcpAuthorization: z.literal(true).optional(),
+  /** Signing out inside Gugu leaves the person's own installation signed in (`AgentConfigRoot.signOutKeepsPersonSignedIn`). */
+  signOutKeepsPersonSignedIn: z.literal(true).optional(),
   terminalNeedsSignIn: z.boolean().optional(), oldSessionsSkipped: z.number().optional(), upgradeIssues: z.array(agentHomeIssueSchema).optional(),
   groups: z.array(z.object({ id: agentHomeGroupIdSchema, count: z.number(), mcpCount: z.number().optional() })),
   issues: z.array(agentHomeIssueSchema),

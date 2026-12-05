@@ -131,9 +131,10 @@ export function resolveAgentHome(input: {
       return moved && path.path.startsWith('../') ? { ...path, path: path.path.slice(3) } : entry;
     }) })),
     credentialPaths: spec.credentialPaths.map((entry) => entry.path),
-    credentialLinks: (spec.credentialLinks ?? []).map((entry) => ({ path: entry.path, directory: !!entry.directory })),
+    credentialLinks: (spec.credentialLinks ?? []).map((entry) => ({ path: entry.path, directory: !!entry.directory, ...(entry.fromHome ? { fromHome: true } : {}) })),
     ...(spec.credentialLinks?.some((entry) => entry.sharesMcpAuthorization) ? { signInSharesMcpAuthorization: true } : {}),
     ...(spec.sharedSignIn ? { sharedSignIn: true } : {}),
+    ...(spec.signOutKeepsPersonSignedIn ? { signOutKeepsPersonSignedIn: true } : {}),
     ...(spec.signInPointer ? { signInPointer: { path: spec.signInPointer.path, keys: spec.signInPointer.keys, storedWith: spec.signInPointer.storedWith } } : {}),
     historySession: spec.historySession,
     upgradeHistory: spec.carryExclusions.filter((entry) => entry.upgradeHistory).map((entry) => entry.path),
@@ -147,7 +148,29 @@ export type AgentHomeSeed = 'already-present';
 export async function ensureAgentHome(home: ResolvedAgentHome): Promise<AgentHomeSeed> {
   await initializeManagedAgentHome(home);
   await writeSeedFiles(home);
+  await linkGitConfigIntoMovedXdgConfig(home);
   return 'already-present';
+}
+
+/**
+ * A harness whose `XDG_CONFIG_HOME` Gugu moves passes that value on to everything the agent runs, git included, and
+ * git reads `$XDG_CONFIG_HOME/git/config`. So the moved directory gets a link to the person's own `~/.config/git`:
+ * git, run by the agent, keeps the person's configuration (owner rule for every moved home). A link already there is
+ * kept; a real directory there is the harness's own and is left alone. A person without `~/.config/git` gets a link
+ * that points nowhere, which git reads as no file.
+ */
+async function linkGitConfigIntoMovedXdgConfig(home: ResolvedAgentHome): Promise<void> {
+  const moved = home.envVar === 'XDG_CONFIG_HOME' ? home.envValue ?? home.configRoot
+    : home.extraEnv?.find((entry) => entry.name === 'XDG_CONFIG_HOME' && !entry.whenSignIn)?.path;
+  if (!moved) return;
+  const target = join(moved, 'git');
+  const existing = await fs.lstat(target).catch((error: NodeJS.ErrnoException) => {
+    if (error.code === 'ENOENT') return null;
+    throw error;
+  });
+  if (existing) return;
+  await fs.mkdir(moved, { recursive: true, mode: 0o700 });
+  await fs.symlink(join(home.osHomeDir, '.config', 'git'), target, process.platform === 'win32' ? 'junction' : 'dir');
 }
 
 /** Apply descriptor-declared dynamic trust/onboarding state through the shared write port. */
