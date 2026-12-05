@@ -37,7 +37,7 @@ import type { SettlementResponse, SessionpageSessionRespondResult, SessionpageSe
 import { withFileLinkLines } from '@gugu/core/shared/ui/fileLinkLines'
 import { chatService } from '@/lib/chat'
 import { getRendererSession } from '@/lib/sessionPublication'
-import { agentFolderChat, sessionConversation } from '@/lib/sessionConversation'
+import { agentFolderChat } from '@/lib/sessionConversation'
 import type { AgentWatchTimeline } from './agent-watch-store'
 import type { PendingSend } from './pending-sends'
 import { stopBackgroundTask } from './sessionpage-rpc'
@@ -77,6 +77,8 @@ import { rendererLogger } from '@/lib/log'
 
 type SessionConversationProps = {
   timeline: AgentWatchTimeline; deviceId: string; sessionId: string; agentName: string; agentUserId?: string | null
+  /** The session's project: with it, this page is a place a link can be asked on (`SessionClickPlace`). */
+  projectId?: string | null
   /** 这条会话的 harness(claude-code / codex …):输入框里模型左边那颗锁着的标,同桌面会话页。 */
   harness?: string
   draft?: { text: string }; onDraftApplied?: () => void; phoneHost?: boolean
@@ -116,7 +118,7 @@ type ComposerQueue = ReturnType<typeof usePhoneInputQueue>
 type ReceivedInputs = ReturnType<typeof useSessionReceivedInputs>
 
 /** The phone supplies session data and RPC actions to the same project conversation UI. */
-export function SessionConversation({ timeline, deviceId, sessionId, agentName, agentUserId, harness, draft, onDraftApplied, startupPrompt, phoneHost = false, local = false, nativeRecord = false, hostReachable = true,
+export function SessionConversation({ timeline, deviceId, sessionId, projectId, agentName, agentUserId, harness, draft, onDraftApplied, startupPrompt, phoneHost = false, local = false, nativeRecord = false, hostReachable = true,
   machineLabel, sessionRuntime, respondingItemId, onRespond, onSend, pendingSends, sending, agentWorking,
   onStop, stopping, footerNotice, composerControls, permissionsInWork = false, onLoadOlder, onHeldShown, onAtBottom, emptyNote, onBeforeSend,
   queueReady = false, unseen = false, timelineUnavailable = false,
@@ -174,7 +176,7 @@ export function SessionConversation({ timeline, deviceId, sessionId, agentName, 
   const { received, lifeView, receiptHistory, turns, pendingMessages } = useSessionReceivedInputs(
     timeline, { deviceId, sessionId, local, phoneHost, nativeRecord }, { life, placeableLife, pendingSends, projectedInputs, senderInputs })
   const commands = useSessionTranscriptCommands(
-    { deviceId, sessionId, local, phoneHost, nativeRecord, agentUserId, agentName, onStop, onHeldShown },
+    { deviceId, sessionId, projectId, local, phoneHost, nativeRecord, agentUserId, agentName, onStop, onHeldShown },
     { received, lifeView, openFile, outputHandlers, quotes, localClient, setDismissals, setBackgroundError },
   )
   const composer = renderSessionComposer(
@@ -553,8 +555,8 @@ function useSessionUserAttachments(deviceId: string, local: boolean, openFile: S
 }
 
 function useSessionTranscriptCommands(
-  { deviceId, sessionId, local, phoneHost, nativeRecord, agentUserId, agentName, onStop, onHeldShown }:
-    SessionLocation & { nativeRecord: boolean } & Pick<SessionConversationProps, 'agentUserId' | 'agentName' | 'onStop' | 'onHeldShown'>,
+  { deviceId, sessionId, projectId, local, phoneHost, nativeRecord, agentUserId, agentName, onStop, onHeldShown }:
+    SessionLocation & { nativeRecord: boolean } & Pick<SessionConversationProps, 'projectId' | 'agentUserId' | 'agentName' | 'onStop' | 'onHeldShown'>,
   { received, lifeView, openFile, outputHandlers, quotes, localClient, setDismissals, setBackgroundError }: {
     received: ReceivedInputs['received']
     lifeView: ReceivedInputs['lifeView']
@@ -583,8 +585,8 @@ function useSessionTranscriptCommands(
     },
     ...(nativeRecord && !phoneHost ? userAttachments : { onViewAttachment: userAttachments.onViewAttachment }),
     classifyLink: classifyFileLink,
-    // On the desktop a link here is asked in the private chat with this session's agent (`followConversationLink`).
-    onOpenLink: href => followConversationLink(href, phoneHost ? null : sessionConversation(sessionId, deviceId)), onOpenSender: openMessageSender,
+    // On the desktop a link here is asked on this session's page (`followConversationLink`): a folder file opens beside it.
+    onOpenLink: href => followConversationLink(href, phoneHost || !projectId ? null : { kind: 'session', projectId, sessionId }), onOpenSender: openMessageSender,
     onOpenFile: ({ path, source }) => openFile(path, source),
     // The session's turns are stamped on its machine's clock: time them on that clock (`@@@host-clock`).
     readToolImage: async (itemId, index) => {
