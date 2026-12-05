@@ -62,7 +62,7 @@ export function GroupWebhookList({ webhooks, destination, head, bodyStyle, onOpe
     <>
       {head(t('group.webhooks.title'))}
       <div style={bodyStyle} data-testid="group-webhook-list">
-        <p style={introStyle}>{'agentName' in destination ? t('group.webhooks.dmIntro', { name: destination.agentName }) : t('group.webhooks.intro')}</p>
+        <p style={introStyle}>{'agentName' in destination ? t('group.webhooks.dmIntro') : t('group.webhooks.intro')}</p>
         {hooks === null ? null : hooks.length === 0 ? (
           <div style={emptyStyle}>
             <WebhookAvatar size={44} />

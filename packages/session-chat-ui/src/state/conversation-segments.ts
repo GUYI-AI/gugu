@@ -240,6 +240,9 @@ export function planConversationSegments(turn: TranscriptTurn, active: boolean):
   } else if (active && pendingInput && blocks.at(-1)?.kind === 'input') {
     // A real steer has arrived, but no subsequent event yet: one process line, no empty body.
     open().live = true;
+  } else if (active && blocks.at(-1)?.kind === 'segment' && boundary?.includes(':sent:')) {
+    // A send closed the last segment and the next step has not arrived yet: the run is still on that line.
+    (blocks.at(-1) as ConversationSegment).live = true;
   }
   if (active && !blocks.length) open().live = true;
   return blocks;

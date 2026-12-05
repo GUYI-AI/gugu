@@ -1,7 +1,7 @@
 import { eq, sql } from 'drizzle-orm';
 import { db } from '@main/db/client';
 import { sessions } from '@main/db/schema';
-import { birthGroupOfConfig, type BirthGroup } from '@shared/core/sessions/create-session';
+import { birthExpertOfConfig, birthGroupOfConfig, type BirthExpert, type BirthGroup } from '@shared/core/sessions/create-session';
 import { sessionBornInChatId } from '@shared/core/sessions/sessions';
 import { resolveWorkspace } from '@main/core/projects/utils';
 import { sessionParentId } from './utils';
@@ -10,6 +10,12 @@ import { sessionParentId } from './utils';
 export async function sessionBirthGroup(sessionId: string): Promise<BirthGroup | null> {
   const row = (await db.select({ config: sessions.config }).from(sessions).where(eq(sessions.id, sessionId)))[0];
   return birthGroupOfConfig(row?.config);
+}
+
+/** The expert a session's agent was created carrying, as its row keeps it (birthExpertConfig): put on at its first mint. */
+export async function sessionBirthExpert(sessionId: string): Promise<BirthExpert | null> {
+  const row = (await db.select({ config: sessions.config }).from(sessions).where(eq(sessions.id, sessionId)))[0];
+  return birthExpertOfConfig(row?.config);
 }
 
 /**

@@ -1228,7 +1228,6 @@ export type RemoteFailureKind =
   /** 选的展示 / 权限档这家不支持。 */
   | 'option-rejected'
   | 'folder-unavailable'
-  | 'attachment-missing'
   /** 问不到那台机器(离线、没回话)。 */
   | 'machine-unreachable'
   /** #6264 远程 SSH 的机器:要先在这台电脑上登录它(SSH 密码 / 口令 / 新主机指纹)。 */
@@ -1249,9 +1248,6 @@ const REMOTE_FAILURE_KIND_BY_CODE: Readonly<Record<string, RemoteFailureKind>> =
   project_not_found: 'folder-unavailable',
   project_open_failed: 'folder-unavailable',
   project_not_open: 'folder-unavailable',
-  attachment_missing: 'attachment-missing',
-  attachment_incomplete: 'attachment-missing',
-  invalid_attachment: 'attachment-missing',
   device_offline: 'machine-unreachable',
   timeout: 'machine-unreachable',
   // The task-host client's own refusal while the directory says that machine is away (session-host-client `connect`).

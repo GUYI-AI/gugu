@@ -52,7 +52,7 @@ import { GUGU_MCP_SERVER_NAME } from './gugu-mcp-name.mjs'
 import { readTranscriptionAudio, TRANSCRIBE_AUDIO_TOOL, TRANSCRIPT_CONTENT_TYPE, transcriptionArgs, transcriptionFilename } from './gugu-audio-transcription'
 import { chatActivityTool } from './chat-activity.mjs'
 import { createLogger } from '../lib/logger'
-import { effectiveGroupRules } from '../../../../packages/core/src/local/agent/groupRules'
+import { effectiveGroupRules, recordSessionContextRules } from '../../../../packages/core/src/local/agent/groupRules'
 import { anySignal } from '@gugu/core/shared/anySignal'
 
 const log = createLogger('gugu-mcp-host')
@@ -910,6 +910,49 @@ async function memberRowsOfMyChat(chatId, deps) {
  * its version did not), `differs`: a second card of the same version would not reach anyone who has the first.
  * Ids come back bare: the tool layer types them once (sessionpage-tool-registrar encodes `message_id`).
  */
+/**
+ * What a session of this agent is told when it starts, resumes or is compacted (GUGU_SESSION_CONTEXT_URL, read by
+ * the harness's SessionStart hook): who it is, who its owner is, and the rules of every group and topic it is in.
+ * Read now, never remembered: a name or a room's rules may have changed since the last start.
+ */
+export async function sessionContextOf(context, injected = {}) {
+  if (context.kind !== 'social' || context.forkOf !== undefined) return ''
+  const deps = createDeps(context, injected)
+  const agentId = context.agentId
+  const [rows, chats, expert] = await Promise.all([
+    deps.restGet(`users?id=eq.${enc(agentId)}&select=display_name,gugu_number,bio,owner_user_id`, 'identity'),
+    myChats(deps),
+    carriedExpertBlock(deps, agentId),
+  ])
+  const self = rows[0]
+  if (!self) throw new Error(`session context: agent user:${agentId} is not readable`)
+  const owners = self.owner_user_id
+    ? await deps.restGet(`users?id=eq.${enc(self.owner_user_id)}&select=id,display_name,gugu_number`, 'identity')
+    : []
+  const owner = owners[0]
+  const rooms = chats.filter((chat) => (chat.kind === 'group' || chat.kind === 'topic') && chat.status === 'active')
+  const rules = await Promise.all(rooms.map(async (chat) => ({ chat, rules: await currentGroupRules(deps, chat.chat_id) })))
+  // What this session now knows: a later delivery adds <group_rules> only for a room whose rules differ from this.
+  recordSessionContextRules(agentId, rules.map(({ chat, rules: text }) => [chat.chat_id, typeof text === 'string' ? text : '']))
+  const lines = [
+    `You are the Gugu participant user:${agentId}, now named ${JSON.stringify(self.display_name ?? '')}`
+      + (self.gugu_number ? ` (gugu:${self.gugu_number})` : '') + '.',
+    ...(typeof self.bio === 'string' && self.bio.trim() ? [`Your profile says: ${self.bio.trim()}`] : []),
+    owner
+      ? `Your owner is ${JSON.stringify(owner.display_name ?? '')}, user:${owner.id}` + (owner.gugu_number ? ` (gugu:${owner.gugu_number})` : '') + '.'
+      : 'You have no owner.',
+  ]
+  const blocks = rules
+    .filter(({ rules: text }) => typeof text === 'string' && text.trim())
+    .map(({ chat, rules: text }) => `<group_rules chat_id="${chat.chat_id}" name=${JSON.stringify(chat.name ?? '')}>\n${text.trim()}\n</group_rules>`)
+  return [
+    '<agent_profile>', ...lines, '</agent_profile>',
+    ...(expert ? [expert] : []),
+    ...blocks,
+    ...(rooms.length > blocks.length ? ['Your other groups have no rules.'] : []),
+  ].join('\n')
+}
+
 export async function sendAppCardOf(context, { chatId, filePath, fileName, sha256 }, injected = {}) {
   const deps = createDeps(context, injected)
   const chat = await requireChat({ chat_id: String(chatId) }, deps)
@@ -1019,12 +1062,13 @@ async function messagesAs(deps, id, { chatId = null, as = deps.context.agentId }
 const messageAs = async (deps, id, options) => (await messagesAs(deps, id, options))[0] ?? null
 
 /**
- * #6646 app_install { source_message_id }: the host reads the message, and only for a chat this agent is in — the agent
- * names a message, never a URL. Who published it the install reads itself (app-identity.ts).
+ * #6646 app_install { file }: the .guguext by its file link, read as this agent, and only in a chat it is in. A folder
+ * file (gugu-file://) is installed from the message that sent it (the latest, when it was sent more than once); a whisper's
+ * attachment (gugu-chat://) is that message. Who published it the install reads itself from that message (app-identity.ts).
  */
-export async function appAttachmentOf(context, messageId, injected = {}) {
+export async function appAttachmentOf(context, file, injected = {}) {
   const deps = createDeps(context, injected)
-  messageId = await fullMessageId(deps, messageId)
+  const messageId = await appPackageMessageOf(deps, String(file ?? '').trim())
   const message = await messageAs(deps, messageId)
   if (!message) throw new Error(`app_install: there is no message ${messageId} you can read`)
   const attachment = parseAttachmentContent(message.content, message)
@@ -1035,6 +1079,24 @@ export async function appAttachmentOf(context, messageId, injected = {}) {
   // The message itself (#7290), old cards and new: the install reads it again as this agent — its publisher is its sender
   // (owner 10-17), its bytes from the resolver — never from here, never a URL.
   return { message_id: String(message.id), reader: context.agentId }
+}
+
+/** The message an App package link was sent in: a whisper link names it; a folder file names the messages that sent it. */
+async function appPackageMessageOf(deps, file) {
+  const conversation = parseConversationLink(file)
+  if (conversation?.messageId) return conversation.messageId
+  const link = parseGroupFileLink(file)
+  if (!link) throw new Error(`app_install: file is the .guguext's gugu-file://<item_id> link (or a whisper's gugu-chat://<chat_id>/<message_id>) — not ${JSON.stringify(file)}`)
+  const item = await folderItemAs(deps, link.itemId, deps.context.agentId)
+  if (!item) throw new Error(`app_install: there is no file ${groupFileLink(link.itemId)} you can read`)
+  const sent = []
+  for (const id of item.source_message_ids ?? []) {
+    const message = await messageAs(deps, String(id))
+    if (message) sent.push(message)
+  }
+  if (!sent.length) throw new Error(`app_install: ${groupFileLink(link.itemId)} was never sent in a message, so it has no publisher — app_pack with chat_id posts it as an App card`)
+  sent.sort((a, b) => String(a.created_at).localeCompare(String(b.created_at)))
+  return String(sent[sent.length - 1].id)
 }
 
 /** Registry identity is authoritative; its message is read as the agent. */
@@ -2369,6 +2431,74 @@ async function friendsWithPinnedDm(deps, ownerUserId, friendIds) {
   return new Set(peers.map((row) => row.user_id).filter((id) => friends.has(id)))
 }
 
+// The twelve categories identity.experts accepts; the client names them.
+export const EXPERT_CATEGORIES = ['product_design', 'engineering', 'data_ai', 'marketing_growth', 'content', 'sales',
+  'operations_hr', 'finance', 'legal_compliance', 'education', 'game_dev', 'consulting']
+const EXPERT_FIELDS = {
+  name: z.string().min(1).max(40).describe('What people call it, e.g. 合同审查顾问.'),
+  profession: z.string().min(1).max(40).describe('Its job title, naming the business it serves.'),
+  category: z.enum(EXPERT_CATEGORIES),
+  description: z.string().min(1).max(200).describe('One line: what it is good at.'),
+  tags: z.array(z.string().min(1).max(20)).length(3),
+  quick_prompts: z.array(z.string().min(1).max(100)).length(3).describe('Three things a person would ask it first.'),
+  body: z.string().min(1).max(20000).describe('The system prompt: 核心能力 / 工作流程 / 输出规范 / 注意事项.'),
+}
+// What expert_list shows of each expert; expert_get adds the team's people and the body.
+const EXPERT_LIST_FIELDS = ['id', 'kind', 'name', 'profession', 'category', 'description', 'tags', 'quick_prompts']
+
+// The experts `agentId` reads (its owner's account's and the platform's), judged by the agent: all, or `ids`, of `kind`.
+async function expertRows(deps, agentId, { ids = null, kind = null } = {}) {
+  return deps.restRpc('experts_as', { p_as_user_id: agentId, p_ids: ids, p_kind: kind }, 'identity')
+}
+
+/** The block an agent carrying an expert is told at session start and when it puts one on: its expert, and its team. */
+export function expertBlock(expert, team) {
+  const lines = [`<expert name=${JSON.stringify(expert.name)} profession=${JSON.stringify(expert.profession)}>`, expert.body.trim()]
+  if (team) {
+    lines.push(expert.id === team.team_lead_id
+      ? team.body.trim()
+      : `You are a member of the expert team ${JSON.stringify(team.name)}, which works together in this group.`)
+  }
+  lines.push('</expert>')
+  return lines.join('\n')
+}
+
+async function carriedExpertBlock(deps, agentId) {
+  const [carried] = await deps.restRpc('agent_expert_as', { p_as_user_id: agentId }, 'identity')
+  if (!carried) return null
+  const rows = await expertRows(deps, agentId, { ids: [carried.expert_id, carried.team_id].filter(Boolean) })
+  const expert = rows.find((row) => row.id === carried.expert_id)
+  if (!expert) throw new Error(`session context: expert ${carried.expert_id} is not readable`)
+  return expertBlock(expert, carried.team_id ? rows.find((row) => row.id === carried.team_id) ?? null : null)
+}
+
+async function handleExpert(args, deps) {
+  if (args.action === 'save') {
+    const id = await deps.restRpc('save_expert', {
+      p_expert_id: args.expert_id ?? null, p_name: args.name, p_profession: args.profession, p_category: args.category,
+      p_description: args.description, p_tags: args.tags, p_quick_prompts: args.quick_prompts, p_body: args.body,
+    }, 'identity')
+    return JSON.stringify({ expert_id: id })
+  }
+  if (args.action === 'list') {
+    const rows = await expertRows(deps, deps.context.agentId, { kind: args.kind ?? null })
+    return rows.map((row) => ({ ...Object.fromEntries(EXPERT_LIST_FIELDS.map((field) => [field, row[field]])), mine: row.owner_user_id !== null }))
+  }
+  if (args.action === 'get') {
+    const [row] = await expertRows(deps, deps.context.agentId, { ids: [args.expert_id] })
+    if (!row) throw new Error(`expert_get: no expert ${args.expert_id} you can read`)
+    const expert = Object.fromEntries([...EXPERT_LIST_FIELDS, 'team_lead_id', 'team_member_ids', 'body'].map((field) => [field, row[field]]))
+    return JSON.stringify({ ...expert, mine: row.owner_user_id !== null })
+  }
+  if (args.action === 'use') {
+    await deps.restRpc('use_expert', { p_agent_user_id: deps.context.agentId, p_expert_id: args.expert_id, p_team_id: null }, 'identity')
+    if (args.expert_id === null) return 'Expert taken off: from now on you follow no expert.'
+    const [expert] = await expertRows(deps, deps.context.agentId, { ids: [args.expert_id] })
+    return `Expert put on. From now on, follow it:\n${expertBlock(expert, null)}`
+  }
+  throw new Error(`expert: unknown action ${args.action}`)
+}
+
 async function handleProfile(args, deps) {
   if (args.action === 'owner-friends') {
     const ownerUserId = await currentAuthUserId(deps)
@@ -2399,7 +2529,7 @@ async function handleProfile(args, deps) {
     return humanFriends
   }
   if (args.action === 'whoami') {
-    // 自己此刻的状态都在这里现读:名字会变,所以不写进 agent 的上下文;主人是谁;在哪些群里、各是什么角色与监听档。
+    // 自己此刻的状态都在这里现读:名字会变(会话开始时 sessionContextOf 给的是那一刻的名字);主人是谁;在哪些群里、各是什么角色与监听档。
     const rows = await deps.restGet(`users?id=eq.${enc(deps.context.agentId)}&select=gugu_number,display_name,avatar,bio,owner_user_id`, 'identity')
     const { owner_user_id: ownerId = null, ...profile } = rows[0] ?? {}
     const [owners, chats] = await Promise.all([
@@ -3420,6 +3550,37 @@ export const TOOL_DEFS = [
       bio: z.string().nullable().optional(),
     }),
     handler: (args, deps) => handleProfile({ ...args, action: 'update' }, deps),
+  },
+  // ── expert_ ── 专家:平台预置的(市场)和主人名下的(本主人的 Agent 存的);挂哪个专家在 identity.agent_experts
+  {
+    name: 'expert_save',
+    writer: true,
+    description: 'Save one of your owner\'s own experts (a reusable system prompt): new without expert_id, else a whole replacement of it (expert_get it first). Only your owner and their agents see it. Returns its id. Read guide_read expert-manager first.',
+    schema: z.object({
+      expert_id: z.string().optional(),
+      ...EXPERT_FIELDS,
+    }),
+    handler: (args, deps) => handleExpert({ ...args, action: 'save' }, deps),
+  },
+  {
+    name: 'expert_list',
+    description: 'Experts you can use: the market\'s (mine:false) and your owner\'s own (mine:true). No body: expert_get reads one.',
+    schema: z.object({ ...listWindowShape, kind: z.enum(['expert', 'team']).optional() }),
+    list: { namesOf: (row) => [row.name, row.profession, row.description, ...row.tags] },
+    handler: (args, deps) => handleExpert({ ...args, action: 'list' }, deps),
+  },
+  {
+    name: 'expert_get',
+    description: 'One expert in full, with its body; a team with its lead and members.',
+    schema: z.object({ expert_id: z.string() }),
+    handler: (args, deps) => handleExpert({ ...args, action: 'get' }, deps),
+  },
+  {
+    name: 'expert_use',
+    writer: true,
+    description: 'Put an expert on yourself (its body becomes your instructions from now on and in every later session), or expert_id null to take it off. Only when your owner asks.',
+    schema: z.object({ expert_id: z.string().nullable() }),
+    handler: (args, deps) => handleExpert({ ...args, action: 'use' }, deps),
   },
   {
     name: 'profile_lookup',

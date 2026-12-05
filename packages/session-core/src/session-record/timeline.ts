@@ -316,6 +316,13 @@ class RecordTimeline implements SessionTimeline {
   private hostEnds: readonly HostTurnEnd[] = [];
   private hostEnded = new WeakMap<TranscriptTurn, TranscriptTurn>();
   private readonly sent: HostPrompts;
+  /**
+   * `recordedTurns` as last read, with what it was read from. The live state (queue, live reply, terminals, the
+   * runtime's turn) changes many times a turn and the record does not: each change used to fold every recorded turn.
+   * The parser's history and turns are replaced, never changed in place; the journal and host ends are dropped here.
+   */
+  private recorded: { history: readonly TranscriptTurn[]; active: TranscriptTurn | null; sent: number; hostEnds: readonly HostTurnEnd[];
+    value: { turns: TranscriptTurn[]; base: number } } | null = null;
   private placed = new WeakMap<TranscriptTurn, TranscriptTurn>();
   /** Turns handed out by `drainSettled`, and the ids of what they own. */
   private retainedFrom = 0;
@@ -366,11 +373,13 @@ class RecordTimeline implements SessionTimeline {
       await this.deps.journal?.start({
         onEntries: (entries) => {
           for (const entry of entries) if (entry.committed) this.journalTurns.set(entry.key, { turn: entry.committed, recorded: entry.recorded === true });
+          this.recorded = null;
           this.needsPublish = true;
           this.publish();
         },
         onReset: () => {
           this.journalTurns = new Map();
+          this.recorded = null;
           this.needsPublish = true;
           this.publish();
         }
@@ -382,9 +391,11 @@ class RecordTimeline implements SessionTimeline {
     const hostEnds = this.deps.hostTurnEnds;
     this.hostEnds = hostEnds?.read() ?? [];
     this.hostEnded = new WeakMap();
+    this.recorded = null;
     this.stopHostTurnEnds = hostEnds?.subscribe(() => {
       this.hostEnds = hostEnds.read();
       this.hostEnded = new WeakMap();
+      this.recorded = null;
       this.publish();
     });
     this.publish();
@@ -1091,12 +1102,17 @@ class RecordTimeline implements SessionTimeline {
 
   /** The record's turns with the journal's, before the runtime's turn in progress takes its place; `base`: the first record seq. */
   private recordedTurns(): { turns: TranscriptTurn[]; base: number } {
+    const history = this.parser.history;
     const active = this.parser.activeTurn;
-    const folded = this.recordTurns(active ? [...this.parser.history, active] : [...this.parser.history]);
+    const kept = this.recorded;
+    if (kept && kept.history === history && kept.active === active && kept.sent === this.sent.revision && kept.hostEnds === this.hostEnds) return kept.value;
+    const folded = this.recordTurns(active ? [...history, active] : [...history]);
     const journal = [...this.journalTurns.values()];
-    return { turns: withJournalTurns(folded,
+    const value = { turns: withJournalTurns(folded,
       journal.filter((line) => !line.recorded).map((line) => line.turn),
       journal.filter((line) => line.recorded).map((line) => line.turn)), base: folded[0]?.seq ?? 0 };
+    this.recorded = { history, active, sent: this.sent.revision, hostEnds: this.hostEnds, value };
+    return value;
   }
 
   /**

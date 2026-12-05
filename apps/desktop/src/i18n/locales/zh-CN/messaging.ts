@@ -742,7 +742,7 @@ export default {
     "renameHintTopic": "编辑话题名",
     "renamePlaceholderTopic": "话题名称",
     "webhooks": {
-      "dmIntro": "外部系统拿到地址就能往你和 {{name}} 的私聊发消息。只把地址交给需要发通知的系统。",
+      "dmIntro": "外部系统拿到地址，就能往这个私聊发消息。地址相当于密码，只发给要用的系统。",
       "dmEmpty": "添加 Webhook，接收部署、CI 或监控通知。",
       "destination": "消息去向",
       "dmDestination": "消息会发送到你和 {{name}} 的私聊，并唤醒它。",

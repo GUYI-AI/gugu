@@ -162,6 +162,11 @@ export const toolPayloadLine = style({
   fontWeight: vars.typeCodeFontWeight,
   fontFamily: vars.typeCodeFontFamily,
   userSelect: 'text',
+  // Hanging indent: a line opens with its two-column marker (`! `, `→ `, or two spaces under it), and the part a long
+  // line wraps onto starts under the text, ❌ back at the marker's column. `PAYLOAD_HANG_COLUMNS` in tool.layout
+  // measures the wrap against the narrower width these lines really have.
+  paddingLeft: '2ch',
+  textIndent: '-2ch',
 });
 
 // Request reads as the quieter half — it restates what the header already

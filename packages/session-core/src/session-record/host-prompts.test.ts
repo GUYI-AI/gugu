@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { TranscriptTurn } from '../acp/models/turns/turn';
 import { HOST_PROMPT_HASH, nativePromptMeta, type HostPrompt } from '../acp/native-prompt';
+import { HostPrompts } from './host-prompts';
 import { createSessionRecordSource, createSessionTimeline } from './index';
 
 // What the host sends for a task turn with a picture (`cell.ts`): the picture, the person's words if any, and host
@@ -138,5 +139,45 @@ describe('a running turn that sent only a picture', () => {
       timeline.syncActiveTurn(runtime);
       expect(timeline.getSnapshot({ limit: 100 }).turns.map((turn) => turn.id)).toEqual([...before, 'S:turn:live']);
     } finally { timeline.dispose(); }
+  });
+});
+
+describe('a long record on each live update', () => {
+  // Turns the host kept no receipt for stay unnamed: their names can still come, but only from what names them.
+  const TURNS = 200;
+  const live = (...more: string[]) => ({ id: 'S:turn:live', seq: 0, initiator: 'user', referenceId: 'ref-live', items: [
+    { kind: 'message', id: 'S:turn:live:message:client-1', seq: 0, role: 'user', text: 'now', _meta: { guguNativeMessageId: 'native-live' } },
+    ...more.map((id, seq) => ({ kind: 'message', id: `S:turn:live:message:${id}`, seq: seq + 1, role: 'assistant', text: id })),
+  ] }) as TranscriptTurn;
+
+  async function longTimeline() {
+    const root = await record('claude', Array.from({ length: TURNS }, (_, i) => `prompt ${i}`));
+    const promptTurns = { byReceipt: vi.fn(() => []), byNativeId: vi.fn(() => undefined) };
+    const timeline = await createSessionTimeline(createSessionRecordSource({ harness: 'claude', providerSessionId: SESSION, roots: [root] }),
+      { sessionId: 'S', promptTurns });
+    timeline.syncActiveTurn(live());
+    expect(timeline.getSnapshot({ limit: TURNS + 10 }).turns).toHaveLength(TURNS + 1);
+    return { timeline, promptTurns };
+  }
+
+  it('a message the agent adds to its running turn looks up none of the unnamed record turns again', async () => {
+    const { timeline, promptTurns } = await longTimeline();
+    try {
+      promptTurns.byReceipt.mockClear();
+      timeline.syncActiveTurn(live('reply-1'));
+      timeline.syncActiveTurn(live('reply-1', 'reply-2'));
+      expect(promptTurns.byReceipt).not.toHaveBeenCalled();
+    } finally { timeline.dispose(); }
+  });
+
+  it('a queue or live reply change does not fold the record again', async () => {
+    const { timeline } = await longTimeline();
+    const restore = vi.spyOn(HostPrompts.prototype, 'restore');
+    try {
+      timeline.syncQueuedPrompts([{ id: 'q1', text: 'next' }]);
+      timeline.syncQueuedPrompts([]);
+      timeline.syncLiveReply({ sourceMessageId: 'incoming', activity: { phase: 'replying' } });
+      expect(restore).not.toHaveBeenCalled();
+    } finally { restore.mockRestore(); timeline.dispose(); }
   });
 });

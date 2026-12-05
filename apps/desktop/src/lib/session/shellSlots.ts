@@ -4,7 +4,7 @@
 // (DOM 节点)登记在这里,壳把自己的组件 portal 进去 —— 那些组件照旧在壳的 context 里跑(聊天、通讯录、设置……),
 // ❌ 在会话页里另写一份。
 //
-// 格子按字符串认:`chat:<对话 id>` 是画一个对话(项目块里的项目群、对话块)。
+// 格子按字符串认:`chat:<对话 id>` 是画一个对话(对话块)。
 // 谁登记了哪种前缀的格,由壳那边认这个前缀的那一处去画;一个键同一时刻只有一个格子。
 // 只由壳装(装在 window 上);会话页 bundle 只读写 window 上那一个对象,❌ 自己装(会装上一个永远空的副本)。
 
@@ -59,7 +59,7 @@ export function readShellSlots(w: Window = window): ShellSlots | null {
   return (w as SlotsWindow)[SHELL_SLOTS_KEY] ?? null
 }
 
-/** 画一个对话的那种格子(项目块里的项目群、对话块):壳那边 components/ChatSlotHost.tsx 认这个前缀。 */
+/** 画一个对话的那种格子(对话块):壳那边 components/ChatSlotHost.tsx 认这个前缀。 */
 export const CHAT_SLOT_PREFIX = 'chat:'
 export const chatSlotKey = (chatId: string) => `${CHAT_SLOT_PREFIX}${chatId}`
 
