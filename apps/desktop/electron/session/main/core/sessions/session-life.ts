@@ -331,7 +331,7 @@ export class SessionLife {
       const receipt: Receipt = { state: 'queued', redelivered: cause };
       store.commit(sessionId, [{ e: 'write-receipt', seq, receipt }]);
       this.logReceipt(sessionId, seq, receipt);
-      await renew().catch((error: unknown) => this.ports.logger.warn('A referenced credential could not be renewed; its input goes again as it is',
+      await renew().catch((error: unknown) => this.ports.logger.info('A referenced sign-in could not be renewed; the turn continues on what is there',
         { sessionId, error: error instanceof Error ? error.message : String(error) }));
     });
   }

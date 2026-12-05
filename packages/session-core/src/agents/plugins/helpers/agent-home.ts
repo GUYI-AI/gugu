@@ -1,3 +1,4 @@
+import { promises as fs } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { agentHomeSegments, type ResolvedAgentHome } from '../capabilities/config-root';
 import type { AgentInjectionMode, AgentConfigRoot, NativeHome } from '../capabilities/session-bundle';
