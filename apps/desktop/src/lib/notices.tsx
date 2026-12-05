@@ -1,7 +1,6 @@
 import { useEffect, type ReactNode } from 'react'
 import { toast as sonner } from 'sonner'
 import { LoadingIndicator } from '@/lib/loading/LoadingIndicator'
-import { Button } from '@/components/ui/Button'
 import { TOAST_DWELL_MS, type ToastTier } from './messages/toastTiers'
 import { rendererLogger } from './log'
 import { requestToasterId } from '@renderer/app/aux-layers'
@@ -43,11 +42,6 @@ export interface Notice {
   /** 在等:图标是产品里唯一的那个加载态(loading-state spec),❌ 另画 spinner。 */
   waiting?: boolean
   action?: { label: NoticeText; onClick: () => void }
-  /**
-   * Transient only: a second, quieter button before `action` (「稍后」). The two are drawn as the deck card's buttons
-   * (NoticeHost: small ghost + primary) on their own row; clicking either closes the toast.
-   */
-  secondaryAction?: { label: NoticeText; onClick: () => void }
   icon?: ReactNode
   /** 转瞬的:带一次性动作(撤销)的要留够点它的时间;不给就是档位的停留。 */
   duration?: number
@@ -123,37 +117,21 @@ function toastRoute(key: string | undefined, listener: Notice['onHoverChange']) 
 }
 
 function showToast(notice: Notice): string | number {
-  const { key, tier, variant, waiting, action, secondaryAction, icon, duration, position, onDismiss, onAutoClose, onHoverChange } = notice
+  const { key, tier, variant, waiting, action, icon, duration, position, onDismiss, onAutoClose, onHoverChange } = notice
   const title = noticeText(notice.title)
   const description = noticeText(notice.description)
   // 转瞬的确认(成功 / 提示、没有动作)点击穿透,别挡住下面的按钮一个停留周期;只有它的关闭钮接点击(notice-host.css)。
   const passthrough = !action && (tier === 'success' || tier === 'info')
   // 每个字段都显式给(没有就是 undefined):sonner 更新同 id 的提示时是 `{...旧的, ...新的}`,省略的字段会沿用上一次。
-  const route = toastRoute(key, onHoverChange)
-  const { live, toasterId } = route
-  // Two buttons close the toast themselves, so it needs an id even without a key.
-  const id = route.id ?? (secondaryAction ? `notice#${++idSeq}` : undefined)
-  // Answering is not dismissing (no onDismiss), as with sonner's own buttons: close it the way the app does.
-  const closeWith = (run: () => void) => () => {
-    run()
-    if (key !== undefined) dismissToast(key)
-    else if (id !== undefined) { dismissedByApp.add(id); sonner.dismiss(id) }
-  }
+  const { id, live, toasterId } = toastRoute(key, onHoverChange)
   const options = {
     ...(id !== undefined && { id }),
     description,
     icon: waiting ? <LoadingIndicator size="inline" /> : icon,
-    action: action && secondaryAction
-      ? <div className="gugu-notice-card-actions">
-        <span className="gugu-notice-card-spacer" />
-        <Button size="sm" variant="ghost" onClick={closeWith(secondaryAction.onClick)}>{noticeText(secondaryAction.label)}</Button>
-        <Button size="sm" variant="primary" onClick={closeWith(action.onClick)}>{noticeText(action.label)}</Button>
-      </div>
-      : action ? { label: noticeText(action.label), onClick: action.onClick } : undefined,
+    action: action ? { label: noticeText(action.label), onClick: action.onClick } : undefined,
     onDismiss: () => finishToast(key, id, onDismiss, true),
     onAutoClose: () => finishToast(key, id, onAutoClose),
-    // Two buttons do not fit beside the words: they take their own row under them (notice-host.css).
-    className: passthrough ? 'gugu-notice-passthrough' : secondaryAction ? 'gugu-notice-two-actions' : undefined,
+    className: passthrough ? 'gugu-notice-passthrough' : undefined,
     duration,
     ...(position || live ? { position } : {}),
     // A new toast shows in the window it was asked from (aux-layers; NoticeHost draws a strip in each pop-out). One

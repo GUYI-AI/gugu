@@ -16,11 +16,10 @@ export default {
   "retry": "Retry",
   "close": "Close",
   "star": {
-    "tourDoneTitle": "Tour complete!",
+    "tourDoneTitle": "Tour complete",
     "reminderTitle": "Enjoying Gugu?",
     "body": "If you like Gugu, a star on GitHub helps more people discover it.",
-    "star": "Star on GitHub",
-    "later": "Later"
+    "star": "Star on GitHub"
   },
   "steps": {
     "assistant": {

@@ -4,7 +4,7 @@ export const GUGU_REPO_URL = 'https://github.com/GUYI-AI/gugu'
 
 /**
  * 「在 GitHub 上点 Star」卡(owner 12-05):走完功能栏导览(点到最后一步的「完成」,❌ 跳过)那一刻出现一次;
- * 点「稍后」或 ✕ 的,7 天后打开咕咕时再出现一次;最多两次。点了 Star 就再也不出现。记在账号上,换设备也算数。
+ * 在右上角那一叠里收起的,7 天后打开咕咕时再出现一次;最多两次。点了 Star 就再也不出现。记在账号上,换设备也算数。
  */
 export type GithubStarState = { shows: number; lastShownAt: number; starred: boolean }
 const KEY = 'githubStarPrompt'
