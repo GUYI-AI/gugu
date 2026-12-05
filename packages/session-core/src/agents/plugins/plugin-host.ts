@@ -298,11 +298,7 @@ export class AgentPluginHost {
       // A provider explicitly opts into a managed config root (#4834).
       if (!provisioner || bundle?.injectionMode !== 'managed-config-root') return null;
       return provisioner.provision(providerId, bundle.injectionMode, bundle.configRoot);
-    })().then((home) => {
-      // No managed home yet (its import has not settled): ask again next time instead of pinning the user's root.
-      if (!home && this.agentHomeOnce.get(providerId) === task) this.agentHomeOnce.delete(providerId);
-      return home;
-    }, (error: unknown) => {
+    })().catch((error: unknown) => {
       if (this.agentHomeOnce.get(providerId) === task) this.agentHomeOnce.delete(providerId);
       throw error;
     });
