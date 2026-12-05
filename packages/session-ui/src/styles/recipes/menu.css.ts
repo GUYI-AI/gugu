@@ -148,9 +148,9 @@ export const menuSeparator = style(inRecipes({
   backgroundColor: 'var(--border)',
 }));
 
-/** A group's title, inside its group. */
+/** A group's title, inside its group, starting where the rows' content starts (the row's 12px). */
 export const menuGroupLabel = style(inRecipes({
-  padding: '4px 8px',
+  padding: '4px 12px',
   fontSize: 'var(--font-caption)',
   color: 'var(--menu-icon)',
 }));
