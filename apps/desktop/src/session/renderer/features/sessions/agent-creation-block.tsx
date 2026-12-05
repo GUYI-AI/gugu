@@ -11,7 +11,8 @@ import { remoteHostsStore } from '@renderer/features/remote-hosts/remote-hosts-s
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 import { log } from '@renderer/utils/logger';
 import { toast } from '@renderer/lib/hooks/use-toast';
-import { ComposerEmptyHero, NewSessionComposer } from './new-session-composer';
+import { NewSessionComposer } from './new-session-composer';
+import { ComposerEmptyHero, starterKeys } from './composer-empty-hero';
 import { ComposerTray } from './composer-tray';
 import { sessionComposerDockBandClassName, sessionComposerDockedWidthClassName } from './session-composer-styles';
 import { ComposerDevicePicker, ComposerFolderPicker, composerDeviceIds, useComposerFolderBrowse, type ComposerFolder, type ComposerFolderPlace } from './composer-device-folder-pickers';
@@ -29,8 +30,6 @@ import { ComposerExpertPicker, useExpertCatalog } from './composer-expert-picker
 import { expertChoices } from './expert-choice';
 import { handTeamToNewGroup } from './expert-team-handoff';
 
-const folderPrompts = ['groupAgent.explainFolder', 'groupAgent.fixTest', 'groupAgent.summarizeFile'] as const;
-const generalPrompts = ['groupAgent.research', 'groupAgent.releaseNotes', 'groupAgent.brainstormNames'] as const;
 
 type Selection = { deviceId: string | null; folder: ComposerFolder | null };
 type ComposerExtras = Omit<Parameters<typeof NewSessionComposer>[0], 'draftKey' | 'workspaceId' | 'onSessionCreated' | 'projectId'>;
@@ -285,7 +284,7 @@ export const AgentCreationBlock = observer(function AgentCreationBlock({
           hint={hint}
           starters={team.expert
             ? team.expert.quickPrompts.map((prompt) => ({ label: prompt, prompt }))
-            : (place.choice ? folderPrompts : generalPrompts).map((key) => ({ label: translate(key), prompt: translate(key) }))}
+            : starterKeys(Boolean(place.choice)).map((key) => ({ label: translate(key), prompt: translate(key) }))}
           draftKey={draftKey}
           onStarter={() => { if (dock.current) focusSessionComposer(dock.current); }}
         />
