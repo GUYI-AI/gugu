@@ -124,8 +124,6 @@ function FirstRunFlow({ user, children }: { user: AuthUser; children: ReactNode 
       if (active) showAgentHomeUpgradeNotice(homes)
     }).catch((error: unknown) => log.error({ error: String(error) }, 'read configuration upgrade notices failed'))
     const stop = watchFirstInstallImportNotices(user.id)
-    // 一周前点过「稍后」的 Star 卡,到点再出现一次(lib/githubStar)。
-    void offerGithubStar(user.id, 'launch').catch((error: unknown) => log.error({ error: String(error) }, 'offer GitHub star failed'))
     return () => { active = false; stop() }
   }, [state.kind, user.id])
 
@@ -200,8 +198,8 @@ function FirstRunFlow({ user, children }: { user: AuthUser; children: ReactNode 
       {state.kind === 'theme' && <FirstRunThemePicker onClose={() => afterTheme(state.tour)} />}
       {state.kind === 'tour' && <ProductTour key={user.id} userId={user.id} steps={state.steps} start={state.start} onDone={(status) => {
         done()
-        // 走完导览(❌ 跳过)才请他去 GitHub 点 Star。
-        if (status === 'done') void offerGithubStar(user.id, 'tourDone').catch((error: unknown) => log.error({ error: String(error) }, 'offer GitHub star failed'))
+        // 走完导览(❌ 跳过)才请用户去 GitHub 点 Star。
+        if (status === 'done') void offerGithubStar(user.id).catch((error: unknown) => log.error({ error: String(error) }, 'offer GitHub star failed'))
       }} />}
       {state.kind === 'films' && <FeatureFilms onClose={done} />}
     </PhoneAgentSetupGate>

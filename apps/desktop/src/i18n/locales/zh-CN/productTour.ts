@@ -16,8 +16,7 @@ export default {
   "retry": "重试",
   "close": "关闭",
   "star": {
-    "tourDoneTitle": "导览完成",
-    "reminderTitle": "喜欢咕咕吗？",
+    "title": "导览完成",
     "body": "如果你喜欢咕咕，在 GitHub 上点个 Star，可以帮更多人发现它。",
     "star": "在 GitHub 上点 Star"
   },
