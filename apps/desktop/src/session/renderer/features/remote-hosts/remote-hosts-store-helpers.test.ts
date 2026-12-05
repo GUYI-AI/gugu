@@ -120,6 +120,18 @@ describe('pickableMachineIdsOf', () => {
     expect(pickableMachineIdsOf(hosts)).toEqual(['a', 'b', 'seen-later']);
   });
 
+  it('lists machines by name, whatever their state, so a machine going offline or updating never moves', () => {
+    const hosts = (studio: Partial<RemoteHostDevice>) => [
+      device({ id: 't', machineId: 't', label: 'Tower' }),
+      device({ id: 's', machineId: 's', label: 'Studio', ...studio }),
+      device({ id: 'l', machineId: 'l', label: 'Laptop', isOnline: false }),
+      device({ id: 'a', machineId: 'a', label: 'Atlas' }),
+    ].map((host) => ({ device: host }));
+    for (const studio of [{}, { isOnline: false }, { sshLink: 'updating' as const }]) {
+      expect(pickableMachineIdsOf(hosts(studio))).toEqual(['a', 'l', 's', 't']);
+    }
+  });
+
   it('reads any iterable, and none gives none', () => {
     expect(pickableMachineIdsOf(new Map([['x', { device: device({ id: 'x' }) }]]).values())).toEqual(['x']);
     expect(pickableMachineIdsOf([])).toEqual([]);
