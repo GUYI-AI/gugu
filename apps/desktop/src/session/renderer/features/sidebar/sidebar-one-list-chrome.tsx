@@ -121,24 +121,22 @@ export function SidebarOneListTop({ collapsed, onCreateAgent }: { collapsed: boo
             <Plus />
           </DropdownMenu.Trigger>
         </Hint>
-        {menuOpen ? (
-          <DropdownMenu.Content aria-label={menuLabel} side={collapsed ? 'right' : 'bottom'} align={collapsed ? 'start' : 'end'} sideOffset={collapsed ? 8 : 4}
-            onClick={() => { picked.current = true; }} finalFocus={() => !picked.current}>
-            {collapsed && (
-              <MenuItem icon={<SquarePen size={15} />} data-testid="sidebar-create-create-agent" onClick={onCreateAgent}>
-                {translate('sidebar.createAgent')}
+        <DropdownMenu.Content aria-label={menuLabel} side={collapsed ? 'right' : 'bottom'} align={collapsed ? 'start' : 'end'} sideOffset={collapsed ? 8 : 4}
+          onClick={() => { picked.current = true; }} finalFocus={() => !picked.current}>
+          {collapsed && (
+            <MenuItem icon={<SquarePen size={15} />} data-testid="sidebar-create-create-agent" onClick={onCreateAgent}>
+              {translate('sidebar.createAgent')}
+            </MenuItem>
+          )}
+          {ONE_LIST_CREATE_MENU.map((action) => {
+            const Icon = CREATE_MENU_ICON[action];
+            return (
+              <MenuItem key={action} icon={<Icon size={15} />} data-testid={`sidebar-create-${action}`} onClick={() => runOneListCreateAction(action)}>
+                {translate(CREATE_MENU_LABEL[action])}
               </MenuItem>
-            )}
-            {ONE_LIST_CREATE_MENU.map((action) => {
-              const Icon = CREATE_MENU_ICON[action];
-              return (
-                <MenuItem key={action} icon={<Icon size={15} />} data-testid={`sidebar-create-${action}`} onClick={() => runOneListCreateAction(action)}>
-                  {translate(CREATE_MENU_LABEL[action])}
-                </MenuItem>
-              );
-            })}
-          </DropdownMenu.Content>
-        ) : null}
+            );
+          })}
+        </DropdownMenu.Content>
       </DropdownMenu.Root>
     </div>
   );
