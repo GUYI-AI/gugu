@@ -47,7 +47,7 @@ export function SessionTimelineRail({
   railRef,
 }: {
   turns: TimelineTurn[];
-  /** The turn under the reading line; its tick is drawn solid. */
+  /** The turn being read (under the reading line; the last turn at the bottom); its tick is drawn solid. */
   currentTurnId: string | null;
   onJump: (anchorItemId: string) => void;
   /** `SessionTimeline` reads the reading line off this node's parent. */

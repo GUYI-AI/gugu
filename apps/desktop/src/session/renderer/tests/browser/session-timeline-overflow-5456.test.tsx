@@ -149,7 +149,8 @@ describe('minimap 长会话几何 (#4874)', () => {
   });
 
   it('「你在这」那一格说的是正在读的那一轮,不是格子里最早的那条投递', async () => {
-    // owner 2026-12-05:一条几乎全是投递的长会话,视口停在最新一条,最底下那格的预览却是 51 条输入之前的那条。
+    // owner 2026-12-05:一条几乎全是投递的长会话,最底下那格的预览却是 51 条输入之前的那条。正在读的是哪一轮
+    // (没到底时是阅读线上那一轮,到底时是最后一轮)由 session-timeline-reading 定,这里只判那一格跟着它。
     const delivered = turns(260).map((turn) => ({ ...turn, sender: { kind: 'chat' as const, name: 'Avery' } }));
     const jumps: string[] = [];
     const ticks = await render(260, delivered, (anchorItemId) => jumps.push(anchorItemId));
