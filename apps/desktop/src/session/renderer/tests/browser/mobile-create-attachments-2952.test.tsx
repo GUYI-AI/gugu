@@ -165,7 +165,7 @@ async function send() {
 // state (ink illustration, one hint, starters into the composer), and the machine control names the machine, not 「工作」.
 it.each(['light', 'dark'] as const)('%s: the full page carries the desktop empty state and names the machine', async theme => {
   const surface = await mount(theme)
-  expect(surface.querySelector('h1')?.textContent).toBe('新建智能体')
+  expect(surface.querySelector('.gg-pane-title')?.textContent).toBe('新建智能体')
   const hero = surface.querySelector<HTMLElement>('[data-testid="agent-watch-create-hero"]')!
   expect(hero.querySelector('[data-illustration="new-task"]')).not.toBeNull()
   expect(hero.textContent).toContain('说说你想做的事，电脑和文件夹在下面选。')
