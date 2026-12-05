@@ -76,27 +76,31 @@ function sample(shell: HTMLElement): { edge: number; controls: Record<Name, Samp
   return { edge: slot.width, controls };
 }
 
-/** After this frame is drawn: its animation frame callbacks and resize observers have run (the layout's followers are
- *  written from one), and the next frame has not begun. */
-async function drawnFrame() {
-  await new Promise(requestAnimationFrame);
-  await new Promise<void>((resolve) => { const channel = new MessageChannel(); channel.port1.onmessage = () => resolve(); channel.port2.postMessage(null); });
-}
-
-/** From the click until the list's edge has been still for 10 frames, each read as it was drawn. */
+/**
+ * From the click until the list's edge has been still for 10 frames, each read as it is drawn: in a resize observer of the
+ * list's slot made after the layout's own (observers run in the order they were made), so after the followers have been
+ * written for that frame and before anything a later task would change (a render scheduled by the flip of the rows'
+ * layout, if it were not flushed in the same task).
+ */
 async function foldFrames(shell: HTMLElement) {
   const before = sample(shell);
   const started = performance.now();
-  await userEvent.click(shell.querySelector<HTMLElement>(CONTROLS.fold)!);
   const frames: (ReturnType<typeof sample> & { t: number })[] = [];
-  let still = 0;
+  const drawn = new ResizeObserver(() => frames.push({ ...sample(shell), t: Math.round(performance.now() - started) }));
+  drawn.observe(shell.querySelector<HTMLElement>('[data-panel-slot]')!);
+  await new Promise(requestAnimationFrame);
+  frames.length = 0;
+  await userEvent.click(shell.querySelector<HTMLElement>(CONTROLS.fold)!);
+  let still = 0, last = before.edge;
   while (still < 10) {
-    await drawnFrame();
-    const now = sample(shell);
-    frames.push({ ...now, t: Math.round(performance.now() - started) });
-    const last = frames.at(-2)?.edge ?? before.edge;
-    still = Math.abs(now.edge - last) < 0.01 ? still + 1 : 0;
+    await new Promise(requestAnimationFrame);
+    const edge = shell.querySelector<HTMLElement>('[data-panel-slot]')!.getBoundingClientRect().width;
+    still = Math.abs(edge - last) < 0.01 ? still + 1 : 0;
+    last = edge;
   }
+  drawn.disconnect();
+  // A frame after the last resize: what the landing left once every render has run.
+  frames.push({ ...sample(shell), t: Math.round(performance.now() - started) });
   return { before, frames };
 }
 
@@ -113,8 +117,6 @@ it('the fold button, the 「+」 and the bell ride a fold from the first frame, 
   fillShellSlots(shell);
   const folds = [];
   for (const direction of ['collapse', 'expand'] as const) folds.push({ direction, ...(await foldFrames(shell)) });
-  // The readings, for the evidence (one line a fold).
-  for (const fold of folds) console.log(`FOLD-FRAMES ${JSON.stringify(fold)}`);
   for (const { direction, before, frames } of folds) {
     for (const name of Object.keys(CONTROLS) as Name[]) {
       const seen = [before.controls[name], ...frames.map((frame) => frame.controls[name])];
