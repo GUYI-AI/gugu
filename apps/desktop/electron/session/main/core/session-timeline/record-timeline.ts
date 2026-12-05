@@ -113,6 +113,7 @@ async function foldedArchive(input: { locator: SessionRecordLocator; sessionId: 
   const checkpoint = timelineArchiveFile(input.sessionId);
   const turns = timelineTurnsDir(input.sessionId);
   if (!checkpoint || !turns) return null;
+  log.info('openTrace', { where: 'fold-request', sessionId: input.sessionId, threadStarted: !!foldClient, caller: new Error().stack?.split('\n').slice(2, 7).join(' | ') });
   try {
     return await (foldClient ??= createFoldClient((message, detail) => log.warn(message, detail),
       (message, detail) => log.info(message, detail))).fold({

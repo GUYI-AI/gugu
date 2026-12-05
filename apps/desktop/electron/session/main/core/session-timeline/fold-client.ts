@@ -28,7 +28,9 @@ export function createFoldClient(warn: (message: string, detail: Record<string, 
     pending.clear();
   };
   function start(): Worker {
+    const spawnedAt = Date.now();
     const own = new Worker(desktopWorkerPath('session-timeline-fold'), { name: 'session-timeline-fold' });
+    own.once('online', () => info?.('openTrace', { where: 'fold-thread', event: 'online', ms: Date.now() - spawnedAt }));
     own.on('message', (reply: FoldReply) => {
       if ('warning' in reply) { warn('sessionTimeline: fold thread', { warning: reply.warning }); return; }
       const request = pending.get(reply.id);
