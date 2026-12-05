@@ -70,7 +70,7 @@ async function prepareMigration(providerId: Provider): Promise<void> {
 }
 
 /** Claude / Codex:账号连接 + API 连接,换凭据的代码逐家写(下面那一整套)。 */
-function isAccountProvider(providerId: string): providerId is Provider {
+export function isAccountProvider(providerId: string): providerId is Provider {
   return providerId === 'claude' || providerId === 'codex';
 }
 

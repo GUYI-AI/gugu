@@ -18,7 +18,7 @@ import { ensureAgentDependenciesProbed, localDependencyManager } from '@main/cor
 import { log } from '@main/lib/logger';
 import { loginShellEnv } from '@main/utils/userEnv';
 import type { DependencyId } from '@gugu/session-core/deps/runtime';
-import { migrateOwnedHarnessAccounts } from './harness-connections';
+import { isAccountProvider, migrateOwnedHarnessAccounts } from './harness-connections';
 import { setAgentHomeUpgradePreparation } from './agent-home';
 import { appScope } from '@main/app/app-scope';
 import { migrateQwenUpgradeSignIn } from './qwen-upgrade-sign-in';
@@ -197,13 +197,12 @@ async function hasFirstInstallSource(home: AgentHome): Promise<boolean> {
 
 /**
  * Harnesses whose sign-in Gugu can reference in the person's own root (never copy): the import offers "Sign-in" for
- * them. Codex and Claude are referenced by the host at spawn (`harness-connections.ts`); a harness that declares
+ * them. The account providers of `harness-connections.ts` (Codex, Claude) are referenced by the host at spawn; a harness that declares
  * `credentialLinks` is referenced by links made at import; one that declares `extraEnv` with `whenSignIn` is pointed at
  * the person's store at every start. Others sign in within Gugu.
  */
-const HOST_SIGN_IN_REFERENCE: ReadonlySet<string> = new Set(['codex', 'claude']);
 const offersSignInReference = (home: AgentHome, providerId: string) =>
-  HOST_SIGN_IN_REFERENCE.has(providerId) || !!home.credentialLinks?.length || !!home.signInPointer
+  isAccountProvider(providerId) || !!home.credentialLinks?.length || !!home.signInPointer
   || !!home.extraEnv?.some((entry) => entry.whenSignIn);
 
 async function scanResolvedAgentHome(home: AgentHome, providerId: string, name: string, upgradedOnly: boolean): Promise<AgentHomeScan | undefined> {
