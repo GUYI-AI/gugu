@@ -390,6 +390,20 @@ function referenceSignIn(home: AgentHome, providerId: string, signIn: boolean) {
   } };
 }
 
+/**
+ * A harness whose sessions stay behind in the person's root (`upgradeLeavesSessions`): every Gugu chat of it that
+ * already has an engine session was opened there (no session starts in Gugu's root before the import). They are listed
+ * before the new root is published and, once it is, get the ordinary "engine no longer has this session" state and card.
+ */
+async function chatsOpenedOutside(home: AgentHome, providerId: string, migration: boolean) {
+  if (!migration || !home.upgradeLeavesSessions) return [];
+  return db.select({ id: sessions.id, providerSessionId: sessions.providerSessionId }).from(sessions)
+    .where(and(eq(sessions.provider, providerId), isNotNull(sessions.providerSessionId)));
+}
+async function markEngineSessionsMissing(rows: Awaited<ReturnType<typeof chatsOpenedOutside>>, migratedFrom: string | undefined) {
+  if (migratedFrom !== 'shared') return;
+  for (const { id, providerSessionId } of rows) if (providerSessionId) await markProviderSessionMissing(id, providerSessionId);
+}
 async function importHarnessHomeOnce(home: AgentHome, providerId: string, groups: readonly AgentHomeGroupId[], skip: boolean, signIn: boolean) {
   const migration = !skip && !!(await upgradeProviders())?.has(providerId);
   const pending = migration && providerId === 'codex' ? await readAgentHomePending(home) : null;
@@ -399,13 +413,7 @@ async function importHarnessHomeOnce(home: AgentHome, providerId: string, groups
   const cleanupIssues = migration && !pending && !(await readAgentHomeMarker(home))
     ? await cleanLegacyAgentHome(home, groups, historyPaths)
     : [];
-  // A harness whose sessions stay behind in the person's root (`upgradeLeavesSessions`): every Gugu chat of it that
-  // already has an engine session was opened there (no session starts in Gugu's root before the import), so once the
-  // new root is published those chats get the ordinary "engine no longer has this session" state and its card.
-  const openedOutside = migration && home.upgradeLeavesSessions
-    ? await db.select({ id: sessions.id, providerSessionId: sessions.providerSessionId }).from(sessions)
-      .where(and(eq(sessions.provider, providerId), isNotNull(sessions.providerSessionId)))
-    : [];
+  const openedOutside = await chatsOpenedOutside(home, providerId, migration);
   const result = await importAgentHome(home, {
     skip, groups: new Set(groups), ...(migration ? { migratedFrom: 'shared' as const, historyPaths, historyIssues } : {}),
     ...(migration && providerId === 'codex' && groups.length ? { prepareAfterPublish: () => prepareManagedCodexHistory(home) } : {}),
@@ -418,9 +426,7 @@ async function importHarnessHomeOnce(home: AgentHome, providerId: string, groups
     providerId, sourceRoot: home.userConfigRoot, configRoot: home.configRoot, groups: result.marker.groups,
     files: Object.keys(result.marker.files).length, skipped: result.issues.length,
   });
-  if (result.marker.migratedFrom === 'shared') {
-    for (const { id, providerSessionId } of openedOutside) if (providerSessionId) await markProviderSessionMissing(id, providerSessionId);
-  }
+  await markEngineSessionsMissing(openedOutside, result.marker.migratedFrom);
   if (providerId === 'codex') startNativeCodexHistoryRelocation(home, migrationAbort.signal);
   const issues = combineImportIssues(result.issues, cleanupIssues);
   return { issues, ...notice, oldSessionsSkipped: oldSessionsSkipped(result.issues), historyImport: result.marker.historyImport };
