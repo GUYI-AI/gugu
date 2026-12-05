@@ -44,7 +44,7 @@ import { reportAgentHomeMigrationFailure } from '../../../../foundation/error-su
 import { loginShellEnv } from '@main/utils/userEnv';
 import { nativeConfigRoot } from './native-config-root';
 import { nativeCodexAuthEnvironment, readNativeCodexOAuth } from './codex-native-auth-source';
-import { withCodexNativeAuthLease } from './codex-native-auth-lease';
+import { withNativeCredentialLease } from './native-credential-lease';
 import { reconcileCodexNativeReference } from './codex-native-auth-migration';
 import { planFromAuthJson } from '@gugu/session-plugins/agents/codex-auth';
 import { CODEX_NATIVE_AUTH_ROOT, codexOAuthIdentity } from '@gugu/core/local/codex-native-auth.mjs';
@@ -251,7 +251,7 @@ async function withCodexAccountFile<T>(root: string, work: (authFile: string) =>
     if (error.code !== 'ENOENT') throw error;
     return authFile;
   });
-  return withCodexNativeAuthLease(join(homedir(), '.gugu-codex-native-auth-operations'), leaseKey, () => work(authFile));
+  return withNativeCredentialLease(join(homedir(), '.gugu-codex-native-auth-operations'), leaseKey, () => work(authFile), { label: 'Codex' });
 }
 
 export function completeCodexAccountLogin(connectionId: string): Promise<string | null> {

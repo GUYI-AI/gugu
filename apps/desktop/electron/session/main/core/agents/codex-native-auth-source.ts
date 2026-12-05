@@ -11,7 +11,7 @@ import {
 } from '@gugu/core/local/codex-native-auth.mjs';
 import { assertCodexFileCredentialStore } from './codex-auth-slot';
 import { CODEX_CONNECTION_UNSET_ENV } from './harness-connection-launch';
-import { withCodexNativeAuthLease, type CodexAuthProcessObserver } from './codex-native-auth-lease';
+import { withNativeCredentialLease, type NativeCredentialProcessObserver } from './native-credential-lease';
 
 /** Only file-backed authority is in scope. Never treat a stale fallback as the active keyring login. */
 export async function readNativeCodexOAuth(root: string): Promise<Record<string, unknown> | null> {
@@ -108,7 +108,7 @@ export async function nativeCodexAuthEnvironment(root: string, userEnv: Record<s
     // HOME is private in test instances; the native Codex directory itself stays read-only here.
     const lockRoot = join(homedir(), '.gugu-codex-native-auth-operations');
     const context = { env };
-    let admitted: CodexAuthProcessObserver | undefined;
+    let admitted: NativeCredentialProcessObserver | undefined;
     let admittedSignal: AbortSignal | undefined;
     const coordinated = createCodexNativeAuthAuthority({
       identity, read: () => readNativeCodexOAuth(source),
@@ -117,11 +117,11 @@ export async function nativeCodexAuthEnvironment(root: string, userEnv: Record<s
         const controller = new AbortController();
         const job = (async () => {
           const credential = await realpath(join(source, 'auth.json'));
-          return withCodexNativeAuthLease(lockRoot, credential, async observer => {
+          return withNativeCredentialLease(lockRoot, credential, async observer => {
             if (await realpath(join(source, 'auth.json')) !== credential) throw new Error('Native Codex credential authority changed while waiting');
             admitted = observer; admittedSignal = controller.signal;
             try { return await work(); } finally { admitted = undefined; admittedSignal = undefined; }
-          }, { signal: controller.signal });
+          }, { label: 'Codex', signal: controller.signal });
         })();
         refreshing.set(controller, job);
         try { return await job; } finally { refreshing.delete(controller); }

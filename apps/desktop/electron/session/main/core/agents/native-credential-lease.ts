@@ -3,7 +3,7 @@ import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 type Owner = { version: 1; nonce: string; ownerPid: number; phase: 'held' | 'starting' | 'running'; childPid: number | null };
-export type CodexAuthProcessObserver = {
+export type NativeCredentialProcessObserver = {
   beforeSpawn(): Promise<void>;
   spawned(pid: number): Promise<void>;
   closed(): Promise<void>;
@@ -24,16 +24,18 @@ function ownerFrom(value: unknown): Owner | null {
 }
 
 /**
- * Shared by Gugu profiles, outside the user's Codex directory. No TTL takeover:
- * a surviving CLI (or an unrecorded spawn after a host crash) must not overlap a new refresh.
+ * One refresh at a time for a referenced native sign-in, shared by every Gugu profile and kept outside the
+ * harness's own directory. No TTL takeover: a surviving CLI (or an unrecorded spawn after a host crash) must
+ * not overlap a new refresh. `label` names the harness in errors.
  */
-export async function withCodexNativeAuthLease<T>(
+export async function withNativeCredentialLease<T>(
   root: string,
   sourceKey: string,
-  work: (observer: CodexAuthProcessObserver) => Promise<T>,
-  options: { isAlive?: (pid: number) => boolean; waitMs?: number; signal?: AbortSignal } = {},
+  work: (observer: NativeCredentialProcessObserver) => Promise<T>,
+  options: { label: string; isAlive?: (pid: number) => boolean; waitMs?: number; signal?: AbortSignal },
 ): Promise<T> {
   const isAlive = options.isAlive ?? alive;
+  const { label } = options;
   await mkdir(root, { recursive: true, mode: 0o700 });
   const lock = join(root, createHash('sha256').update(sourceKey).digest('hex'));
   const ownerFile = join(lock, 'owner.json');
@@ -47,11 +49,11 @@ export async function withCodexNativeAuthLease<T>(
     try { previous = ownerFrom(JSON.parse(await readFile(ownerFile, 'utf8'))); }
     catch (error) {
       // mkdir precedes the first owner write; allow that live publisher to finish, never delete it.
-      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw new Error('Codex native refresh ownership is unreadable; retry after its owner settles');
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw new Error(`${label} native refresh ownership is unreadable; retry after its owner settles`);
     }
     if (previous && !isAlive(previous.ownerPid)) {
       if (previous.phase === 'starting' && previous.childPid === null) {
-        throw new Error('Codex native refresh spawn has an unknown outcome; another refresh was not started');
+        throw new Error(`${label} native refresh spawn has an unknown outcome; another refresh was not started`);
       }
       if (previous.childPid === null || !isAlive(previous.childPid)) {
         // A deterministic nonempty tombstone prevents a second stale observer from renaming a NEW lock.
@@ -64,7 +66,7 @@ export async function withCodexNativeAuthLease<T>(
         continue;
       }
     }
-    if (Date.now() >= deadline) throw new Error('Codex native refresh is still owned by another process; retry after it finishes');
+    if (Date.now() >= deadline) throw new Error(`${label} native refresh is still owned by another process; retry after it finishes`);
     await new Promise(resolve => setTimeout(resolve, 50));
   }
   const persist = async () => {
@@ -73,10 +75,10 @@ export async function withCodexNativeAuthLease<T>(
     await rename(temporary, ownerFile);
   };
   await persist();
-  const observer: CodexAuthProcessObserver = {
+  const observer: NativeCredentialProcessObserver = {
     beforeSpawn: async () => { owner.phase = 'starting'; owner.childPid = null; await persist(); },
     spawned: async pid => {
-      if (!Number.isInteger(pid) || pid <= 0) throw new Error('Codex native refresh did not provide its child PID');
+      if (!Number.isInteger(pid) || pid <= 0) throw new Error(`${label} native refresh did not provide its child PID`);
       owner.phase = 'running'; owner.childPid = pid; await persist();
     },
     closed: async () => { owner.phase = 'held'; owner.childPid = null; await persist(); },
@@ -88,7 +90,7 @@ export async function withCodexNativeAuthLease<T>(
     // Only closed/never-spawned work can release. Stop failure leaves the exact owner/child receipt.
     if (owner.phase === 'held') {
       const current = ownerFrom(JSON.parse(await readFile(ownerFile, 'utf8')));
-      if (current?.nonce !== owner.nonce) throw new Error('Codex native refresh ownership changed before release');
+      if (current?.nonce !== owner.nonce) throw new Error(`${label} native refresh ownership changed before release`);
       const settled = `${lock}.closed-${owner.nonce}`;
       await rename(lock, settled);
       await rm(settled, { recursive: true });
@@ -98,7 +100,7 @@ export async function withCodexNativeAuthLease<T>(
       // Keep the operation as the primary cause (including revoked-auth classification),
       // while retaining the cleanup failure instead of replacing or silently dropping either.
       throw new AggregateError([outcome.error, releaseError],
-        outcome.error instanceof Error ? outcome.error.message : 'Native Codex auth operation failed', { cause: outcome.error });
+        outcome.error instanceof Error ? outcome.error.message : `Native ${label} auth operation failed`, { cause: outcome.error });
     }
     throw releaseError;
   }

@@ -1,4 +1,5 @@
 import { loopbackFetch } from './loopback.ts'
+import { createNativeCredentialAuthority } from './native-credential-authority.mjs'
 
 /** Native OAuth stays with Codex. Only access-token projections cross the host boundary. */
 export const CODEX_NATIVE_AUTH_ENDPOINT = 'GUGU_CODEX_NATIVE_AUTH_ENDPOINT'
@@ -69,35 +70,13 @@ export function codexAccessProjection(auth, expectedIdentity) {
 
 /** All consumers on the credential-owning host use this queue and its injected interprocess guard. */
 export function createCodexNativeAuthAuthority({ read, refresh, serialize, identity, now = Date.now }) {
-  let pending = null
-  let revoked = null
-  return async function access({ useToken = false, unauthorizedToken } = {}) {
-    const original = await read()
-    if (!original) return null
-    const before = codexAccessProjection(original, identity)
-    if (revoked?.token === before.accessToken) throw revoked.error
-    revoked = null
-    if (!useToken) return before
-    const needs = (auth, view) => codexNativeNeedsRefresh(auth, now()) || unauthorizedToken === view.accessToken
-    if (!needs(original, before)) return before
-    if (pending) return pending
-    const work = serialize(async () => {
-      // Read after admission too: another CLI may have refreshed while we waited.
-      const current = await read()
-      const view = codexAccessProjection(current, identity)
-      if (!needs(current, view)) return view
-      let failure
-      try { await refresh({ accessToken: view.accessToken }) } catch (error) { failure = error }
-      const updated = codexAccessProjection(await read(), identity)
-      if (updated.accessToken !== view.accessToken && (updated.expiresAt === undefined || updated.expiresAt > now())) return updated
-      if (failure instanceof Error && /refresh token.*(?:revoked|reused)|refresh_token_(?:revoked|reused)/i.test(failure.message)) revoked = { token: view.accessToken, error: failure }
-      // RPC success/account presence is not evidence that refresh/persistence succeeded.
-      throw failure ?? new Error('Codex did not persist a usable refreshed native sign-in; run codex login')
-    })
-    pending = work
-    try { return await work }
-    finally { if (pending === work) pending = null }
-  }
+  return createNativeCredentialAuthority({
+    read, refresh, serialize, now,
+    project: auth => codexAccessProjection(auth, identity),
+    needsRefresh: codexNativeNeedsRefresh,
+    isRevoked: error => /refresh token.*(?:revoked|reused)|refresh_token_(?:revoked|reused)/i.test(error.message),
+    unusable: () => new Error('Codex did not persist a usable refreshed native sign-in; run codex login'),
+  })
 }
 
 /** CLI startup can itself renew auth. Do not force a second exchange after its initialize. */
