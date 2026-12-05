@@ -311,7 +311,6 @@ export default {
     "notSignedIn": "请先登录，再将图片发送到对话",
     "originalUnavailable": "原消息已不可用，无法回复。",
     "canvas": "标注画布",
-    "keyboardHint": "R 框;A 箭头;N 编号;P 画笔;T 文字;M 马赛克;C 裁剪;空格加拖动平移;⌘ +/− 缩放",
     "touchHint": "单指绘制，双指缩放或平移，长按选择标注。"
   },
   "firstRun": {
@@ -796,7 +795,8 @@ export default {
       "notificationsEmpty": { "title": "暂无通知", "hint": "智能体等你确认或出错时会显示在这里。" },
       "notificationsScope": "此处仅设置咕咕消息的通知。智能体的通知请在「智能体」页设置。",
       "notificationsBlocked": "系统已阻止咕咕的通知。",
-      "notificationsBlockedAction": "在「本机控制」中开启",
+      "notificationsOff": "咕咕的通知还没有开启。",
+      "notificationsTurnOn": "开启通知",
       "notificationsSound": "提示音",
       "notificationsSoundAria": "开启通知提示音",
       "notificationsAndroidReceiving": "咕咕正在接收新消息",

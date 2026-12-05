@@ -323,7 +323,6 @@ export default {
     "notSignedIn": "Sign in to put the image in a chat",
     "originalUnavailable": "The original message is no longer available to reply to.",
     "canvas": "Annotation canvas",
-    "keyboardHint": "R rectangle;A arrow;N number;P pen;T text;M mosaic;C crop;Space + drag to pan;⌘ +/− zoom",
     "touchHint": "Draw with one finger, pan or zoom with two, and hold a mark to select it."
   },
   "firstRun": {
@@ -814,7 +813,8 @@ export default {
       "notificationsEmpty": { "title": "No notifications yet", "hint": "Shows up here when an agent is waiting on you or hits an error." },
       "notificationsScope": "These settings cover Gugu messages only. Notifications for agents are set on the Agents page.",
       "notificationsBlocked": "The system is blocking Gugu's notifications.",
-      "notificationsBlockedAction": "Turn on in Device control",
+      "notificationsOff": "Gugu notifications are not on yet.",
+      "notificationsTurnOn": "Turn on notifications",
       "notificationsSound": "Notification sound",
       "notificationsSoundAria": "Enable notification sound",
       "notificationsAndroidReceiving": "Gugu is receiving new messages",

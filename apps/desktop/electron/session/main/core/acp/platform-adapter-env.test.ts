@@ -241,7 +241,7 @@ describe('platformRidesAdapterProcessEnv', () => {
     expect(materialized.spawnEnv?.ANTHROPIC_MODEL).toBe('claude-opus-5[1m]')
   })
 
-  it('claude:平台会话关掉 Claude Code 的自动换模型,用户自己的 Claude 会话不动', () => {
+  it('claude:平台会话关掉 Claude Code 拒答后的两种重发(换模型、同模型再来一次),用户自己的 Claude 会话不动', () => {
     const platform = materializeModelCapability(buildAcpModelCapability({
       dialect: 'provider-env',
       engineId: 'claude',
@@ -253,7 +253,7 @@ describe('platformRidesAdapterProcessEnv', () => {
         { id: 'claude-sonnet-5', displayName: 'Claude Sonnet 5' },
       ],
     }))
-    const noFallback = { CLAUDE_CODE_DISABLE_REFUSAL_FALLBACK: '1' }
+    const noFallback = { CLAUDE_CODE_DISABLE_REFUSAL_FALLBACK: '1', CLAUDE_CODE_DISABLE_REFUSAL_RETRY: '1' }
     // Both carriers: the settings document beats a user's settings env block, spawnEnv covers sessions without it.
     expect((platform.settingsOverride as { env?: Record<string, string> }).env).toEqual(expect.objectContaining(noFallback))
     expect(platform.spawnEnv).toEqual(expect.objectContaining(noFallback))

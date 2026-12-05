@@ -157,12 +157,12 @@
 }
 
 /* @@@image-window - the viewer in a window of its own (ImagePreviewProvider): the window has no title bar of the app's
-   own, so the viewer's top bar is where the window is dragged; its buttons stay buttons. It starts clear of the Mac's
-   traffic lights (--aux-leading-reserve, set on a pop-out's body by aux-window-pool; 0 elsewhere). */
-.pswp[data-own-window] .gg-image-viewer__bar {
+   own, so the viewer's top bar (the editor's while editing) is where the window is dragged; its buttons stay buttons. It
+   starts clear of the Mac's traffic lights (--aux-leading-reserve, set on a pop-out's body by aux-window-pool; 0 elsewhere). */
+.pswp[data-own-window] :is(.gg-image-viewer__bar, .ia-editor:not([data-mobile]) .ia-header) {
   -webkit-app-region: drag;
 }
-.pswp[data-own-window] .gg-image-viewer__bar :is(button, a, [role='button']) {
+.pswp[data-own-window] :is(.gg-image-viewer__bar, .ia-header) :is(button, a, [role='button']) {
   -webkit-app-region: no-drag;
 }
 
@@ -174,7 +174,7 @@
   background: var(--page);
   border-bottom: 1px solid var(--border);
 }
-.pswp[data-own-window] .gg-image-viewer__chrome .gg-image-viewer__bar {
+.pswp[data-own-window] :is(.gg-image-viewer__chrome .gg-image-viewer__bar, .ia-editor:not([data-mobile]) .ia-header) {
   padding-inline-start: max(6px, var(--aux-leading-reserve, 0px));
 }
 .pswp.gg-image-viewer .gg-image-viewer__chrome:not([data-mobile]) .gg-image-viewer__btn {

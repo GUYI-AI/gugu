@@ -990,11 +990,6 @@ export default {
     "agentOwnerTag": "{{owner}} 的智能体",
     "agentOwner": "{{owner}} 的智能体",
     "actions": {
-      "keepTemporary": "设为临时",
-      "keepPermanent": "持续保存",
-      "keptTemporary": "已设为临时：到期后将删除云端副本",
-      "keptPermanent": "已设为持续保存",
-      "keepFailed": "更改失败",
       "copy": "复制",
       "copyLink": "复制链接",
       "openLink": "在咕咕浏览器中打开",

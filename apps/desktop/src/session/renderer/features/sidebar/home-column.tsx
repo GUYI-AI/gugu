@@ -30,7 +30,7 @@ import { homeRoomOfContent } from './inner-sidebar-scope';
 import { FoldThisColumn, screenColumnFolded, setScreenColumnFolded } from './inner-sidebar-fold';
 import { publishPanelToggle } from '@/lib/panelToggles';
 import { publishInnerSidebarPresent } from '@/lib/innerSidebarBridge';
-import { HomeColumnBody, innerSidebarShownFor } from './inner-sidebar';
+import { HomeColumnBody } from './inner-sidebar';
 import { InnerSidebarFoldButton } from './inner-sidebar-parts';
 
 /**
@@ -179,11 +179,6 @@ export const ScreenHomeColumn = observer(function ScreenHomeColumn({ children }:
   useEffect(() => {
     if (focused) runInAction(() => innerSidebarChat.set(room));
   }, [focused, room?.kind, room?.chatId]);
-  useEffect(() => {
-    if (!shown) return;
-    runInAction(() => innerSidebarShownFor.set(homeKey));
-    return () => runInAction(() => { if (innerSidebarShownFor.get() === homeKey) innerSidebarShownFor.set(null); });
-  }, [shown, homeKey]);
   const resized = useRef(false);
   const expand = () => (folded ? setScreenColumnFolded(false) : setOpenedCrowded(true));
   const fold = useCallback(() => setScreenColumnFolded(true), []);

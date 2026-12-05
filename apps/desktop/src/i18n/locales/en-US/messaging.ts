@@ -995,11 +995,6 @@ export default {
     "agentOwnerTag": "{{owner}}'s agent",
     "agentOwner": "{{owner}}'s agent",
     "actions": {
-      "keepTemporary": "Make temporary",
-      "keepPermanent": "Keep",
-      "keptTemporary": "Made temporary: the cloud copy is deleted when it expires",
-      "keptPermanent": "Kept",
-      "keepFailed": "Could not change",
       "copy": "Copy",
       "copyLink": "Copy link",
       "openLink": "Open in Gugu browser",

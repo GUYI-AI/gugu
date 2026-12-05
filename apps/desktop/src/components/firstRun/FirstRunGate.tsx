@@ -20,6 +20,7 @@ import { platform } from '../../platform'
 import { ProductTour } from '../productTour/ProductTour'
 import { availableTourSteps } from '../productTour/tourTargets'
 import { FeatureFilms } from '../productTour/FeatureFilms'
+import { GroupTour, type GroupTourRequest } from '../productTour/GroupTour'
 import { offerGithubStar } from '../productTour/githubStarNotice'
 import type { ProductTourRequest, TourStepId } from '../../lib/productTour'
 import { agentHomeUpgradeResults, showAgentHomeUpgradeNotice } from '@renderer/features/settings/subscriptions/agent-home-upgrade-notice'
@@ -83,6 +84,7 @@ export function FirstRunGate(props: { user: AuthUser; children: ReactNode }) {
 function FirstRunFlow({ user, children }: { user: AuthUser; children: ReactNode }) {
   const { t } = useTranslation('main')
   const [state, setState] = useState<GateState>({ kind: 'loading' })
+  const [groupTourRequest, setGroupTourRequest] = useState<GroupTourRequest | null>(null)
   const done = useCallback(() => { rememberFirstRunDone(user.id); setState({ kind: 'done' }) }, [user.id])
   // 退回上一页时「已填的内容还在」(规范 7-2):选过的 Agent 记在这里,称呼和身份由 FirstRunProfile 从账号读回。
   const harnessPicked = useRef<readonly string[] | null>(null)
@@ -139,6 +141,7 @@ function FirstRunFlow({ user, children }: { user: AuthUser; children: ReactNode 
     const reopen = (event: Event) => {
       const detail = (event as CustomEvent<ProductTourRequest | undefined>).detail
       if (detail?.mode === 'films') setState({ kind: 'films' })
+      else if (detail?.mode === 'group') { setState({ kind: 'done' }); setGroupTourRequest({ at: Date.now() }) }
       else startTour(detail?.mode === 'resume' ? detail.step : null)
     }
     window.addEventListener(UI_EVENTS.reopenProductTour, reopen)
@@ -202,6 +205,8 @@ function FirstRunFlow({ user, children }: { user: AuthUser; children: ReactNode 
         if (status === 'done') void offerGithubStar(user.id).catch((error: unknown) => log.error({ error: String(error) }, 'offer GitHub star failed'))
       }} />}
       {state.kind === 'films' && <FeatureFilms onClose={done} />}
+      {/* 群引导:首次引导(含功能栏导览)走完或跳过以后才轮到它,❌ 两个导览同时出(开发管理 12-05)。导览只有桌面端有。 */}
+      {state.kind === 'done' && platform.kind === 'electron' && <GroupTour key={user.id} userId={user.id} request={groupTourRequest} />}
     </PhoneAgentSetupGate>
   ) : wizard()
 
