@@ -13,7 +13,7 @@ import { sessionSkinClassName } from '../sessionpage/sessionSkin'
 import { ContactsAgentSectionState, ContactsGroupSectionState, ContactsPersonSectionState } from './ContactsSectionState'
 import { ContactsCreateAgentButton } from './ContactsCreateAgentButton'
 import { ContactsPageFrame } from './ContactsPageFrame'
-import { isOwnedAgent } from '@/lib/agents/agentOwnership'
+import { isOwnedAgent } from '@/lib/agents/ownedAgentConversation'
 
 // 右边整块是这一组的总览,全部排在同一套列轨上(ContactsGrid):agent 按派生关系成家族、一个家族一格(AgentFamilies),
 // 人和群一行一格。点一行,详情在 ContactsPageFrame 右边那一列抽屉里打开,总览不换页。

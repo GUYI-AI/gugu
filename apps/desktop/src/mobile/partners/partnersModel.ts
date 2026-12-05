@@ -1,7 +1,7 @@
 import type { ContactUser } from '@gugu/core/shared/types/contacts'
 import { groupContacts } from '@/lib/contactsListSort'
 import { contactAgents, peopleContacts } from '@/components/contacts/contactSelectors'
-import { isOthersAgent } from '@/lib/agents/agentOwnership'
+import { isOthersAgent } from '@/lib/agents/ownedAgentConversation'
 
 /** 朋友只列加过的人,与桌面通讯录同一个 people-only selector;群里的 Agent 另列。按读音排。 */
 export function partnerFriends(contacts: readonly ContactUser[]): ContactUser[] {

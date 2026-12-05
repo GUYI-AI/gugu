@@ -11,7 +11,7 @@ import { useAgentSessionEntry } from '../session-watch/useAgentSessionRow'
 import { InlineAction } from '../settings/addServer/InlineAction'
 import { Button } from '../ui/Button'
 import { agentReplyFailureParts } from '../../lib/agentTurnFailure'
-import { isOwnedAgent } from '@/lib/agents/agentOwnership'
+import { isOwnedAgent } from '@/lib/agents/ownedAgentConversation'
 
 /** Body only: the ordinary MessageBubble supplies avatar, name, quote and time. */
 export function AgentReplyFailureBody({ message }: { message: MessageItem & { turnFailure?: TurnFailureGroup } }) {

@@ -1,5 +1,5 @@
 import type { ContactGroupChat, ContactUser } from '@gugu/core/shared/types/contacts'
-import { isOthersAgent } from '@/lib/agents/agentOwnership'
+import { isOthersAgent } from '@/lib/agents/ownedAgentConversation'
 
 export type AgentRequestState = 'available' | 'requesting' | 'requested' | 'joined'
 

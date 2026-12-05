@@ -4,7 +4,7 @@ import { compareChatsByActivityDesc, comparePinnedFirst, isChatListed, isRoomCha
 import type { ChatPickRow } from './ChatPickSheet'
 import { groupTopicsBySource, isTopLevelChatRow, isTopicRow, splitSunkTopics } from '../chatListTopicNesting'
 import { parseWidgetMessage } from '@gugu/core/shared/ui/widgetModels'
-import { isOwnedAgent } from '@/lib/agents/agentOwnership'
+import { isOwnedAgent } from '@/lib/agents/ownedAgentConversation'
 
 /** Compact, non-text-content preview label for the forwarded message. */
 export function forwardPreview(

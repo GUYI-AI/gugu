@@ -36,7 +36,10 @@ export function useOwnedAgentEntries(): boolean {
   return Boolean(useSyncExternalStore(listener => { window.addEventListener(CHANGED, listener); return () => window.removeEventListener(CHANGED, listener) }, entry, () => undefined))
 }
 
-export { isOwnedAgent } from './agentOwnership'
+type Owned = { type?: string | null; owner_user_id?: string | null } | null | undefined
+/** Whose agent it is, answered here only: this person's, or someone else's (an agent with no owner is neither). */
+export function isOwnedAgent(contact: Owned, ownerId: string | null | undefined): boolean { return !!ownerId && contact?.type === 'agent' && contact.owner_user_id === ownerId }
+export function isOthersAgent(contact: Owned, ownerId: string | null | undefined): boolean { return contact?.type === 'agent' && !!contact.owner_user_id && contact.owner_user_id !== ownerId }
 
 /** All personal entry points name the existing session, never a second chat workspace. */
 export async function ownedAgentConversation(agentId: string, deps: {

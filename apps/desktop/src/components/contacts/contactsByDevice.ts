@@ -1,7 +1,7 @@
 import type { Device } from '@gugu/core/shared/types/chat'
 import { machineKeyOf } from '@gugu/core/shared/deviceMachines'
 import type { ContactGroupChat, ContactUser } from '@gugu/core/shared/types/contacts'
-import { isOthersAgent } from '@/lib/agents/agentOwnership'
+import { isOthersAgent } from '@/lib/agents/ownedAgentConversation'
 
 // #5019 通讯录按设备分段(product spec「通讯录按设备分段」):会话页会话的 agent 和群是「这台电脑上的
 // 文件夹」在社交侧的投影,归属是设备不是云。三句模型:账号有号、设备是电脑、会话是文件夹。

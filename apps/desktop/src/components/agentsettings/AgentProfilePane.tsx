@@ -14,7 +14,7 @@ import { validateAgentAvatarFileCode, type AgentAvatarValidationCode } from '../
 import { Button } from '../ui/Button'
 import { AgentPauseRow } from './AgentPauseRow'
 import './AgentProfilePane.css'
-import { isOwnedAgent } from '@/lib/agents/agentOwnership'
+import { isOwnedAgent } from '@/lib/agents/ownedAgentConversation'
 
 const AVATAR_VALIDATION_KEYS = {
   'invalid-type': 'settings.profile.invalidType',

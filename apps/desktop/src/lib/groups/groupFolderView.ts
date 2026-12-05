@@ -3,7 +3,7 @@ import type { Device, GroupAgentItem } from '@gugu/core/shared/types/chat'
 import type { ContactUser } from '@gugu/core/shared/types/contacts'
 import { basenameFromAnyPath } from '@shared/path-name'
 import type { GroupMount } from './groupMounts'
-import { isOwnedAgent } from '@/lib/agents/agentOwnership'
+import { isOwnedAgent } from '@/lib/agents/ownedAgentConversation'
 
 export function groupFolderMachines(devices: readonly Device[], localId: string | null) {
   const machines = deviceMachines(devices)

@@ -28,7 +28,7 @@ import { useBackLayer } from '../ui/sheetStack'
 import { LoadingIndicator } from '@/lib/loading/LoadingIndicator'
 import { ContactsAzIndex } from './ContactsLetterPicker'
 import { SelectionCheckbox } from './ContactSearch'
-import { isOthersAgent } from '@/lib/agents/agentOwnership'
+import { isOthersAgent } from '@/lib/agents/ownedAgentConversation'
 
 const rowKeyActivate = (activate: () => void) => (event: KeyboardEvent<HTMLDivElement>) => {
   if (event.key !== 'Enter' && event.key !== ' ') return

@@ -3,15 +3,13 @@ import type { ChatItem, NotificationLevel } from '@gugu/core/shared/types/chat'
 import { useTranslation } from 'react-i18next'
 import { useChatStore } from '../../store/chatContext'
 import { useContactsStore } from '../../store/contactsContext'
-import { useAuth } from '../../store/auth'
 import { useToast } from '../toastContext'
 import { useMarkChatsRead } from '../../hooks/useMarkChatsRead'
 import { chatsInReadScope, conversationCanHide, hasUnreadInRows, personalConversationMenu, type PersonalConversationAction } from '@renderer/lib/conversation-row-menu'
 import { directoryRows, useDirectoryDevices, useLiveDeviceSessions } from '../../session/renderer/lib/remote-sessions/session-directory'
 import { nativeUnreadTargets } from '../../lib/nativeUnreadTargets'
 import { confirmOwnedAgentArchive } from '../../lib/archiveOwnedAgent'
-import { isOwnedAgent } from '../../lib/agents/agentOwnership'
-import { useRetiredAssistant } from '../../lib/retiredAssistant'
+import { isOwnedAgentPeer } from '../../lib/agents/ownedAgentConversation'
 import { rendererLogger } from '../../lib/log'
 import { messageForUser } from '../../lib/userFacingError'
 import { MoreHorizontal } from '@/lib/icons'
@@ -41,17 +39,13 @@ type ChatRowContextMenuProps = {
 export function ChatRowContextMenu({ chat, onPin, onUnpinFromSidebar, onLeaveSplit, onOpenInWindow, onSetNotificationLevel, onHide, ...menu }: ChatRowContextMenuProps) {
   const { chats, identitiesById } = useChatStore('chats', 'identitiesById')
   const nativeRows = directoryRows(useDirectoryDevices(), useLiveDeviceSessions())
-  const { user } = useAuth()
-  const retired = useRetiredAssistant()
-  const retiredAssistantId = retired.state === 'value' ? retired.value.agentId : null
   const { removeOwnedAgent, updateAgentProfile } = useContactsStore()
   const { t } = useTranslation('messaging')
   const { toast } = useToast()
   const markRead = useMarkChatsRead()
   const peer = chat.peer_user_id ? identitiesById[chat.peer_user_id] : undefined
   const agent = chat.kind === 'dm' && peer?.type === 'agent'
-  // The menu archives and edits an agent of mine: not one already deleted, and not the retired assistant, whose DM is an archive (as entry.owns).
-  const ownedAgent = agent && isOwnedAgent(peer, user?.id) && !peer.removed_at && peer.id !== retiredAssistantId ? peer : undefined
+  const ownedAgent = agent && isOwnedAgentPeer(peer.id) && !peer.removed_at ? peer : undefined
   const canArchive = !!ownedAgent && !ownedAgent.session_archived_at
   const name = chatDisplayName(chat, peer?.display_name)
   const scope = chatsInReadScope(chats, chat.id)

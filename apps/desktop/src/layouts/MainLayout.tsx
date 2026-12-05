@@ -87,7 +87,7 @@ import { platform } from '../platform'
 import { SessionModalHost } from '../components/SessionModalHost'
 import { useToast } from '../components/toastContext'
 import { askChat, askChatFile } from '../session/renderer/features/chats/chat-tabs/chat-layouts'
-import { openOwnedAgentResource } from '../lib/ownedAgentConversation'
+import { isOthersAgent, openOwnedAgentResource } from '../lib/ownedAgentConversation'
 import { hostOwnedAgentResources } from '../lib/ownedAgentResources'
 import { filePillText } from '../components/markdown/filePills'
 import { draftWithPills } from '@gugu/session-shared/markdown'
@@ -122,7 +122,6 @@ import { pageModalOpen } from '../session/renderer/app/page-modal'
 import { useEmbeddedSessionPage } from './mainLayout/useEmbeddedSessionPage'
 import { useCommandProvider } from '@renderer/lib/commands/use-command-provider'
 import { useOpenSettingsSection } from './mainLayout/useOpenSettingsSection'
-import { isOthersAgent } from '@/lib/agents/agentOwnership'
 
 const openChatLog = rendererLogger('chat/open-dm')
 

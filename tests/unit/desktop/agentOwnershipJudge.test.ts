@@ -1,9 +1,9 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { ContactUser } from '@gugu/core/shared/types/contacts'
 
-// gugu-dev#2277: "is this my agent" / "is this someone else's agent" has one answer (lib/agents/agentOwnership). The
+// gugu-dev#2277: "is this my agent" / "is this someone else's agent" has one answer (lib/agents/ownedAgentConversation). The
 // rule is stubbed to contradict owner_user_id: every caller below must follow the rule, not compare owner ids itself.
-vi.mock('../../../apps/desktop/src/lib/agents/agentOwnership', () => ({
+vi.mock('../../../apps/desktop/src/lib/agents/ownedAgentConversation', () => ({
   isOwnedAgent: (contact: { id?: string; type?: string } | null | undefined) => contact?.type === 'agent' && !!contact.id?.startsWith('ruled-mine'),
   isOthersAgent: (contact: { id?: string; type?: string } | null | undefined) => contact?.type === 'agent' && !!contact.id?.startsWith('ruled-theirs'),
 }))

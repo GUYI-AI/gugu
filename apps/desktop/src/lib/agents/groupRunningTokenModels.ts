@@ -5,7 +5,7 @@ import { latestRecentAction } from '../agentRecentActionModel'
 import type { AgentRecentActivity } from '../../hooks/useAgentDisplayStatus'
 import { kindToRunningState } from './agentRunningVerb'
 import type { DisplayIdentity } from '../displayIdentity'
-import { isOwnedAgent } from './agentOwnership'
+import { isOwnedAgent } from './ownedAgentConversation'
 
 /**
  * 群的运行条 token。群聊页与从它长出来的话题页(手机)画的是同一份。

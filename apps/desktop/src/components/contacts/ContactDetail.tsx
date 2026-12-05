@@ -39,7 +39,7 @@ import {
   ct, detailBlockClass, detailBodyClass, detailCaptionClass, detailNoticeClass, detailPlaceholderClass, detailTitleClass, detailTitleTypeClass,
   formatDateTime, getAgentProjectPath, rowKeyActivate
 } from './contactsPanelStyles'
-import { isOwnedAgent } from '@/lib/agents/agentOwnership'
+import { isOwnedAgent } from '@/lib/agents/ownedAgentConversation'
 
 /** 移动壳详情页的返回键:列头 leading 槽,44 触控命中框(#4292);安卓返回键走同一个 onBack。 */
 export function PaneBackButton({ label, onBack }: { label: string; onBack: () => void }) {

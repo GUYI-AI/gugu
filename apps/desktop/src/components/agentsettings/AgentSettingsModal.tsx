@@ -25,7 +25,7 @@ import { useAgentHeaderStatus } from '../../hooks/useAgentHeaderStatusText'
 import { displayStatusOf } from '@gugu/core/shared/ui/agentConversationStatusModels'
 import { useContactsStore } from '../../store/contactsContext'
 import { AgentContactStatusMark } from '../AgentContactStatusMark'
-import { isOwnedAgent } from '@/lib/agents/agentOwnership'
+import { isOwnedAgent } from '@/lib/agents/ownedAgentConversation'
 
 interface AgentSettingsModalProps {
   agent: ContactUser

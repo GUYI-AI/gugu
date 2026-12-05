@@ -3,7 +3,7 @@ import type { ContactRowMenuActions } from './ContactRowActions'
 import { GroupSectionRow, PersonContactRow } from './ContactRowItems'
 import { ct } from './contactsPanelStyles'
 import { useGroupRowFacts } from './groupRowFacts'
-import { isOwnedAgent } from '@/lib/agents/agentOwnership'
+import { isOwnedAgent } from '@/lib/agents/ownedAgentConversation'
 
 // 通讯录分组页 / 搜索里人行、群行、agent 右键菜单要的那一份选中态与动作:ContactsPanel 给一次,各处读这里。
 /** 一个分组里每种行要的那一份选中态与动作(右键菜单同款 chat-scoped 动作,#886 / #1694)。由 ContactsPanel 给一次。 */
