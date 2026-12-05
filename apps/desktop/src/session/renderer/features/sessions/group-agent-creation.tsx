@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { observer } from 'mobx-react-lite';
 import { readComposerVerbChat, setComposerVerb, takeComposerCarry, useComposerVerb, useComposerVerbRequest } from '@/lib/composerVerbBridge';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
@@ -20,14 +20,17 @@ export const GroupAgentChatBody = observer(function GroupAgentChatBody({ chatId,
   const [launched, setLaunched] = useState(false);
   // Sent: the page leaves as it was the instant send was pressed — a still copy of it fades out — ❌ showing its emptied
   // box and its suggestions again while the card is on its way. The page itself stays, hidden, until creating is over.
+  const held = useRef<(() => void) | null>(null);
   useEffect(() => onAgentCardLaunch(chatId, () => {
     const layer = box.current?.querySelector<HTMLElement>(':scope > [data-agent-creation-layer]');
-    if (layer) leaveAsIs(layer);
+    if (layer) held.current = leaveAsIs(layer);
     setLaunched(true);
   }), [chatId]);
   // Creating failed (the card was taken back, the page is still here): the page is there again, with its words and reason.
   const failed = launched && creating && !sent && !composerDrafts.creating(sessionDispatchDraftKey(chatId));
   useEffect(() => { if (!creating || failed) setLaunched(false); }, [creating, failed]);
+  // A copy held without a fade (reduced motion) goes before the frame the card is in place is drawn, or the page is back.
+  useLayoutEffect(() => { if (sent || !launched) { held.current?.(); held.current = null; } }, [sent, launched]);
   // The chat stays laid out under the page (invisible, ❌ display:none): its list keeps its place and its tail, so the card
   // shows where it belongs the frame it is sent, ❌ the list catching up a frame later.
   return (
@@ -78,8 +81,12 @@ function milliseconds(value: string): number {
   return time.endsWith('ms') ? parseFloat(time) : parseFloat(time) * 1000;
 }
 
-/** A still copy of the page as it is now, over it, fading out over --dur-slow on --ease; gone when its fade is over. */
-function leaveAsIs(layer: HTMLElement): void {
+/**
+ * A still copy of the page as it is now, over it, fading out over --dur-slow on --ease; gone when its fade is over. Under
+ * reduced motion it does not fade: it stays as it is until the card is in place, then goes (the returned release), ❌ gone
+ * at once — that left a blank frame or two between the page and the chat with its card.
+ */
+function leaveAsIs(layer: HTMLElement): (() => void) | null {
   const still = layer.cloneNode(true) as HTMLElement;
   still.removeAttribute('data-agent-creation-layer');
   for (const node of [still, ...still.querySelectorAll<HTMLElement>('[data-testid],[id]')]) { node.removeAttribute('data-testid'); node.removeAttribute('id'); }
@@ -87,7 +94,7 @@ function leaveAsIs(layer: HTMLElement): void {
   still.inert = true;
   still.classList.add('gg-agent-creation-leaving');
   layer.after(still);
-  if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) { still.remove(); return; }
+  if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return () => still.remove();
   // The chat's own box lies where the copy's box is: its placeholder waits for the copy to go, ❌ two lines of words in one place.
   const box = layer.parentElement;
   box?.setAttribute('data-agent-launching', '');
@@ -96,4 +103,5 @@ function leaveAsIs(layer: HTMLElement): void {
     duration: milliseconds(style.getPropertyValue('--dur-slow')), easing: style.getPropertyValue('--ease').trim(), fill: 'forwards',
   });
   void fade.finished.finally(() => { still.remove(); box?.removeAttribute('data-agent-launching'); });
+  return null;
 }
