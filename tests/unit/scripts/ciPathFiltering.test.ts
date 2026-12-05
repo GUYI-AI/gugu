@@ -38,7 +38,7 @@ function gate(tests: string, overrides: Record<string, string> = {}, full = test
 describe('documentation/mobile filtering with immutable Mac calls', () => {
   it('keeps the Mac calls unconditional with exact pins and original changes inputs', () => {
     for (const [id, key, input, sha] of [
-      ['session-db', 'db', 'tests-required', 'f74aa0fde6aa81373cfe06c2ba3715551c7e589e'],
+      ['session-db', 'db', 'tests-required', 'b09d5d9398ed0dad82717a05d994dba9ed3569af'],
       ['desktop-build-mac', 'desktop-mac', 'build-required', '5aa32f9132b75f7631a863b3ebcf743f49890433'],
     ]) {
       expect(ci.jobs[id].if).toBeUndefined()
@@ -46,11 +46,11 @@ describe('documentation/mobile filtering with immutable Mac calls', () => {
       expect(ci.jobs[id].with[input]).toBe(`\${{ needs.changes.outputs.${key} }}`)
     }
     expect(ci.jobs['unit-mac'].if).toBeUndefined()
-    expect(ci.jobs['unit-mac'].uses).toBe('GUYI-AI/gugu/.github/workflows/ci-mac-unit.yml@8dd24ba41dec532b8cbd4c0e1ffd8f53600305f2')
+    expect(ci.jobs['unit-mac'].uses).toBe('GUYI-AI/gugu/.github/workflows/ci-mac-unit.yml@b09d5d9398ed0dad82717a05d994dba9ed3569af')
     expect(ci.jobs['unit-mac'].with).toEqual({
       'tests-required': '${{ needs.changes.outputs.unit-mac }}',
       'policy-required': '${{ needs.changes.outputs.policy-mac }}',
-      'unit-workflow-sha': '8dd24ba41dec532b8cbd4c0e1ffd8f53600305f2',
+      'unit-workflow-sha': 'b09d5d9398ed0dad82717a05d994dba9ed3569af',
     })
     expect(ci.jobs['desktop-build-mac'].with['native-required']).toBe('${{ needs.changes.outputs.native }}')
   })

@@ -304,7 +304,7 @@ jobs:
         run: |
           # Read exact callee objects without moving the original PR base.
           git fetch --no-tags --no-write-fetch-head --depth=1 origin 5aa32f9132b75f7631a863b3ebcf743f49890433
-          git fetch --no-tags --no-write-fetch-head --depth=1 origin 8dd24ba41dec532b8cbd4c0e1ffd8f53600305f2
+          git fetch --no-tags --no-write-fetch-head --depth=1 origin b09d5d9398ed0dad82717a05d994dba9ed3569af
           args=()
           if [ "${{ github.event_name }}" = "pull_request" ]; then
             # The frozen source check already fetched the merge commit's first parent.
@@ -346,7 +346,7 @@ jobs:
     with:
       tests-required: ${{ needs.changes.outputs.unit-mac }}
       policy-required: ${{ needs.changes.outputs.policy-mac }}
-      unit-workflow-sha: 8dd24ba41dec532b8cbd4c0e1ffd8f53600305f2
+      unit-workflow-sha: b09d5d9398ed0dad82717a05d994dba9ed3569af
   renderer-build:
     name: Renderer build (web target)
     needs: changes
