@@ -17,7 +17,8 @@ import { platformModelIdFromOption, platformOptionId } from '@/session/shared/pl
 import { PLATFORM_GROUP_HEADING_KEY } from '@/session/shared/platform-model-labels';
 import { composerModelOptions, type PlatformModelRow } from './platform-model-options';
 import { modelProviderIcon } from './model-provider-icon';
-import { billingLinksAvailable, openBillingPage } from '@/lib/appLinks';
+import { billingLinksAvailable } from '@/lib/appLinks';
+import { openDashboard } from '@/lib/session/openDashboard';
 import type { ComposerModelUpgrade } from '@gugu/session-ui/react/components';
 import { openShellSettings } from '@renderer/lib/open-shell-settings';
 import { platform } from '@/platform';
@@ -149,10 +150,10 @@ export function composerOwnTierAgentName(
 /**
  * 要会员那一行上的「开通会员」(#7056 / #7092)⇒ 去网页面板。买会员只在网页面板做
  * (`GUGU_BILLING_URL` 抬头写了为什么),❌ app 里不开第二个购买界面、不报价格。
- * 怎么打开见 `openBillingPage`(三端同一条路)。
+ * 怎么打开见 `openDashboard`(三端同一条路，带着这里的登录)。
  */
 export function openMembershipPage(): void {
-  openBillingPage();
+  openDashboard();
 }
 
 /**

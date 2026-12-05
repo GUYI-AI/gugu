@@ -18,12 +18,14 @@ export function billingLinksAvailable(): boolean {
   return !(Capacitor.isNativePlatform() && Capacitor.getPlatform() === 'ios')
 }
 
+export type DashboardSection = 'topup'
+
 /**
- * 去网页面板(开会员、续费)。三端同一条路:Electron 里 window.open 被主窗口的 setWindowOpenHandler
- * 交给系统浏览器,网页版是用户自己浏览器里的新标签,手机交给系统浏览器。
- * ❌ 任务页那条 `rpc.app.openExternal`:网页版上它由服务器那台机器执行,开不到用户眼前(#7056)。
+ * 面板地址。带 token_hash 时放进 fragment(#handoff=…):fragment 不进服务器日志、不进 Referer;
+ * 面板落地第一件事就把它从地址栏和历史里抹掉、换成自己的会话(gugu-website dashboard/src/lib/handoff.ts)。
+ * 怎么打开见 `openDashboard`(./openDashboard.ts)。
  */
-export function openBillingPage(): void {
-  if (!billingLinksAvailable()) return
-  window.open(GUGU_BILLING_URL, '_blank', 'noopener,noreferrer')
+export function dashboardUrl(section?: DashboardSection, tokenHash?: string | null): string {
+  const parts = [section, tokenHash ? `handoff=${encodeURIComponent(tokenHash)}` : null].filter(Boolean)
+  return parts.length ? `${GUGU_BILLING_URL}#${parts.join('&')}` : GUGU_BILLING_URL
 }

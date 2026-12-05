@@ -9,7 +9,8 @@ import { useReplica, retryOf } from '../../lib/replica'
 import { Unknown } from '../ui/Unknown'
 import { useTranslation } from 'react-i18next'
 import { AUTOMATION_TEST_IDS } from '../../lib/automationDom'
-import { billingLinksAvailable, openBillingPage } from '../../lib/appLinks'
+import { billingLinksAvailable } from '../../lib/appLinks'
+import { openDashboard } from '../../lib/session/openDashboard'
 import { setPlatformModelHidden, type PlatformCatalogModel } from '../../lib/agentModelSelection'
 import { platformModels } from '../../lib/agentModelReplicas'
 import { rendererLogger } from '../../lib/log'
@@ -67,7 +68,7 @@ function ProvidedModels() {
       name={t('model.providerName')} manageLabel={translate('customModels.manageConnectionModels')}
       onManage={() => setOpen(true)} manageTestId="settings-model-provided-manage"
       endAction={canUpgrade ? <Button className="gg-model-icon-button" size="icon" variant="ghost"
-        aria-label={translate('composer.platformModelUpgrade')} data-testid="settings-model-provided-upgrade" onClick={openBillingPage}>
+        aria-label={translate('composer.platformModelUpgrade')} data-testid="settings-model-provided-upgrade" onClick={() => openDashboard()}>
         <Crown aria-hidden="true" className="size-4" />
       </Button> : undefined} />
     <Dialog open={open} onOpenChange={setOpen}>
