@@ -66,7 +66,7 @@ export async function foldRecord(request: FoldRequest, started?: (fileBytes: num
   }
   const write = async () => {
     // Nothing new was read from where the checkpoint left off: the checkpoint on disk already says the same.
-    if (!archive || (resumed && archive.sourceBytes === checkpoint.sourceBytes)) return;
+    if (!archive || (resumed && archive.sourceBytes === checkpoint?.sourceBytes)) return;
     await mkdir(dirname(request.checkpoint), { recursive: true });
     // Beside the target, so the rename is atomic.
     const tmp = `${request.checkpoint}.${process.pid}.fold.tmp`;
