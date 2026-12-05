@@ -957,7 +957,7 @@ export class SessionLife {
   private view(sessionId: string, entry: Omit<Entry, 'events'>): LifeView {
     const life = entry.life;
     // A row going again as its turn's continuation (`resumeTurn`) is no input waiting: the conversation already shows it.
-    const rows = this.ports.store(sessionId).unaccepted(sessionId).filter(row => !(row.state === 'queued' && row.failure?.code === TURN_RESUMES));
+    const rows = this.ports.store(sessionId).unaccepted(sessionId).filter(row => !((row.state === 'queued' || row.state === 'dispatching') && row.failure?.code === TURN_RESUMES));
     const hold = life.kind === 'dormant' || life.kind === 'failed' ? life.hold : life.kind === 'stopping' && life.destination.kind === 'held' ? life.destination.hold : null;
     return { sessionId, version: entry.version, kind: life.kind,
       stage: stageOf(entry), resumes: entry.resumes,

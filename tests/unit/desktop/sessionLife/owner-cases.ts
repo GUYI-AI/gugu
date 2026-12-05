@@ -342,6 +342,7 @@ export const ownerCases: readonly { name: string; run: () => Promise<void> }[] =
     const { seq: row } = r.send(); await r.owner.quiescent('s');
     assert.equal(r.rows.get(row)!.state, 'accepted');
     let during = '';
+    const viewsBefore = r.views.length;
     await r.owner.resumeTurn('s', row, { name: 'TurnResumes', code: 'TURN_RESUMES', message: 'expired' }, async () => {
       during = r.owner.read('s').kind;
       assert.equal(r.active.size, 0, 'nothing runs on the expired sign-in while it is renewed');
@@ -352,7 +353,8 @@ export const ownerCases: readonly { name: string; run: () => Promise<void> }[] =
     assert.deepEqual(r.dispatched, [row, row]); assert.equal(r.rows.get(row)!.state, 'accepted');
     assert.ok(r.trace.includes(`redelivered:${row}:TURN_RESUMES`), 'the adapter sees the mark: it sends the continuation, not the input');
     assert.deepEqual(r.trace.filter(line => line.startsWith('failure:')), [], 'its sources never hear of a failure');
-    assert.ok(!r.views.some(view => view.pending.items.some(item => item.seq === row)), 'the row never shows as an input waiting to go');
+    assert.ok(r.views.length > viewsBefore && !r.views.slice(viewsBefore).some(view => view.pending.items.some(item => item.seq === row) || view.pending.count > 0),
+      'once it continues, the row never shows as an input waiting to go');
     const renewalFails = rig(); renewalFails.session(); await renewalFails.owner.signIn('A');
     const { seq: next } = renewalFails.send(); await renewalFails.owner.quiescent('s');
     await renewalFails.owner.resumeTurn('s', next, { name: 'TurnResumes', code: 'TURN_RESUMES', message: 'expired' }, async () => { throw new Error('no renewal'); });
