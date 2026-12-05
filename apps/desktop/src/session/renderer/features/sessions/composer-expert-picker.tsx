@@ -135,11 +135,11 @@ export function ComposerExpertPicker({ choice, onPick, teams = true, onOpenMarke
           {catalog ? rows.map((expert) => (
             <MenuItem key={expert.id} className={row} checked={chosen?.id === expert.id} onClick={() => onPick(expert)}
               data-testid="composer-expert-row">
-              <span className="flex min-w-0 items-center gap-2.5" data-expert-id={expert.id}>
+              <span className="flex w-full min-w-0 items-center gap-2.5" data-expert-id={expert.id}>
                 <ExpertFace catalog={catalog} expert={expert} size={32} />
                 <TwoLines title={expert.name} aside={expert.kind === 'team' ? translate('expert.leadAndMembers', { count: String(expert.teamMemberIds.length) }) : expert.profession} detail={expert.description} />
+                <Key className="ms-auto hidden size-6 rounded-md bg-[var(--menu-bg)] group-data-[highlighted]:inline-grid">↵</Key>
               </span>
-              <Key className="ms-auto hidden size-6 rounded-md bg-[var(--menu-bg)] group-data-[highlighted]:inline-grid">↵</Key>
             </MenuItem>
           )) : null}
           {catalog && query.trim() && !rows.length ? (
