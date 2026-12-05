@@ -221,7 +221,9 @@ export function materializeDshSessionBundle(
     : [];
   const guguRoot = join(bundle.env.GUGU_HOME!.trim(), ...agentHomeSegments('dsh', '')); // `sessionRunHome` checked it.
   if (ctx.providerSessionId && ctx.lifecycle === 'resume') {
-    const personRoot = bundle.env.DSH_HOME?.trim() || join(bundle.env.HOME?.trim() || homedir(), '.dsh');
+    // The bundle carries only Gugu's own variables; the person's moved home is read where every managed root reads it
+    // (`resolveAgentHome`'s `sourceEnv`): this process's environment, else dsh's default.
+    const personRoot = process.env.DSH_HOME?.trim() || join(homedir(), '.dsh');
     adoptEarlierSession(personRoot, guguRoot, ctx.providerSessionId);
   }
   const rows = [

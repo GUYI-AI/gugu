@@ -175,7 +175,8 @@ it("keeps every DeepSeek Harness session out of the person's own dsh stores", ()
 
 it('resumes a DeepSeek Harness session started before its stores moved by copying it into Gugu\'s stores once', () => {
   const input = bundle();
-  const person = join(CWD, 'home', '.dsh');
+  const person = join(CWD, 'person-dsh');
+  process.env.DSH_HOME = person;
   const project = join(person, 'sessions', '--work--', 'earlier-1');
   mkdirSync(project, { recursive: true });
   writeFileSync(join(project, 'session.v4.jsonl.zstd'), 'transcript');
@@ -193,4 +194,5 @@ it('resumes a DeepSeek Harness session started before its stores moved by copyin
   writeFileSync(join(gugu, 'sessions', '--work--', 'earlier-1', 'session.v4.jsonl.zstd'), 'continued');
   adapter.materialize({ surface: 'acp', lifecycle: 'resume', cwd: CWD, providerSessionId: 'earlier-1' }, input);
   expect(readFileSync(join(gugu, 'sessions', '--work--', 'earlier-1', 'session.v4.jsonl.zstd'), 'utf8')).toBe('continued');
+  delete process.env.DSH_HOME;
 });
