@@ -10,7 +10,8 @@ describe('native admission with real clock intervals', () => {
     expect(await sent.admission).toMatchObject({ success: true });
     expect(await sent.completion).toMatchObject({ success: true });
     expect(records.filter(record => record.event === 'cancel')).toEqual([]);
-    expect(cell.history().committed[0].items).toContainEqual(expect.objectContaining({ kind: 'message', role: 'user', id: expect.stringContaining(':persisted-user'), text: 'body' }));
+    expect(cell.history().committed[0].items).toContainEqual(expect.objectContaining({ kind: 'message', role: 'user', text: 'body',
+      _meta: expect.objectContaining({ guguNativeMessageId: 'persisted-user' }) }));
   });
 
   it('waits 90 seconds for a busy agent to take the prompt in, without cancelling its work', async () => {
