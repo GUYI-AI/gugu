@@ -14,7 +14,7 @@ import { createGatewayVoiceAccess } from '../../apps/desktop/src/lib/voice/voice
 import { RealtimeTranscription, type VoiceJournal } from '../../apps/desktop/src/lib/voice/realtime-transcription'
 import * as voiceLanguage from '../../apps/desktop/src/lib/voice/voice-language'
 
-interface Case { name: string; file: string; language: string; locale: string; empty?: boolean; noHan?: boolean; noLatin?: boolean; include?: string[]; exclude?: string[]; dir: string }
+interface Case { name: string; file: string; language: string; locale: string; empty?: boolean; nonSpeech?: boolean; noHan?: boolean; noLatin?: boolean; include?: string[]; exclude?: string[]; dir: string }
 const here = __dirname
 const { values: args } = parseArgs({ options: { session: { type: 'string' }, only: { type: 'string' }, private: { type: 'string' } } })
 /** A clip directory holds `cases.json` and the WAV files it names; `--private` adds one kept outside this repository. */
@@ -90,6 +90,11 @@ async function transcribe(item: Case) {
 function judge(item: Case, draft: string, prompts: string[]) {
   const problems: string[] = []
   for (const text of new Set([...forbidden, ...prompts])) if (draft.includes(text)) problems.push(`contains 「${text}」`)
+  // Audio without speech that comes back with any word of a prompt is the prompt leaking, even when not word for word.
+  if (item.nonSpeech) {
+    const words = new Set(prompts.flatMap(prompt => prompt.match(/[A-Za-z]{3,}|\p{Script=Han}{2,}/gu) ?? []).map(word => word.toLowerCase()))
+    for (const word of words) if (draft.toLowerCase().includes(word)) problems.push(`contains prompt word 「${word}」`)
+  }
   if (item.empty && draft.trim()) problems.push('expected no text')
   if (item.noHan && /\p{Script=Han}/u.test(draft)) problems.push('contains Chinese characters')
   if (item.noLatin && /\p{Script=Latin}/u.test(draft)) problems.push('contains Latin letters')
