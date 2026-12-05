@@ -9,7 +9,7 @@ import type { LocalDeviceIdResolver } from '@gugu/core/cloud/deviceRuntime'
 //
 // ⚠️ 这不是把桌面版 main.ts 那 10 处触发点全搬来 —— 那些还带着 MCP 注入、投递登记、平台令牌,属于
 // 「会话能收 IM 消息」那一层。本模块只管「会话有身份」:开账号、绑会话、进它出生的群、开私聊。
-import type { BirthGroup } from '../../src/session/shared/core/sessions/create-session'
+import type { BirthExpert, BirthGroup } from '../../src/session/shared/core/sessions/create-session'
 import type {
   SessionShellAgentAddress,
   SessionShellAgentAddressInput,
@@ -66,6 +66,8 @@ interface SessionpageIdentityHostDeps {
   resolveDeviceId: LocalDeviceIdResolver
   /** The chat a conversation's agent was born in (SessionpageProvisionDeps `birthGroupOf`). */
   birthGroupOf?: (sessionId: string) => Promise<BirthGroup | null>
+  /** The expert a conversation's agent was created carrying (SessionpageProvisionDeps `birthExpertOf`). */
+  birthExpertOf?: (sessionId: string) => Promise<BirthExpert | null>
   /** The folder its private chat gets when it was born outside a chat (`sessionPrivateFolder`); null: none. */
   privateFolderOf: (sessionId: string) => Promise<string | null>
   sessionFacts: (target: SessionShellAgentAddressInput, options?: { includeArchived?: boolean }) => Promise<SessionpageSessionFacts | null>
@@ -280,6 +282,7 @@ export function createSessionpageIdentityHost(deps: SessionpageIdentityHostDeps)
     getAuth: deps.getAuth,
     resolveDeviceId: deps.resolveDeviceId,
     ...(deps.birthGroupOf ? { birthGroupOf: deps.birthGroupOf } : {}),
+    ...(deps.birthExpertOf ? { birthExpertOf: deps.birthExpertOf } : {}),
     // #5331 铸身份 + 名字去重 + 进群一次往返。
     provisionOneTrip: (input) => provisionSessionpageAgentOneTrip({ ...input, fetchImpl: egress.fetch }),
     // #4277 老名册行没记 owner 时问云端一次:identity.users 的 owner_user_id 是既有事实,RLS 下 owner

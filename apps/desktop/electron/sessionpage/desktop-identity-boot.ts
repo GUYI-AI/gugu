@@ -32,6 +32,7 @@ export function installDesktopSessionIdentity(deps: DesktopSessionIdentityDeps):
     // #4320② 锁内解析:localDeviceId 不起 tick,不会派发要同一把锁的设备命令。
     resolveDeviceId: localDeviceId,
     birthGroupOf: (sessionId: string) => emdash.emdashBirthGroup(sessionId),
+    birthExpertOf: (sessionId: string) => emdash.emdashBirthExpert(sessionId),
     privateFolderOf: (sessionId: string) => emdash.emdashPrivateFolder(sessionId),
     sessionFacts: (target, options) => emdash.emdashSessionProvisionInput(target, options),
     listSessionFacts: () => emdash.emdashSessionpageSessionFacts(),

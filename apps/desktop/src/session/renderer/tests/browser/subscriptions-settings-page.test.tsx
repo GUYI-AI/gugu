@@ -103,6 +103,8 @@ const control = vi.hoisted(() => ({
   agentHomes: [] as AgentHomeScan[],
   others: false,
   signedOut: false,
+  /** Signed out only these connections (empty: every connection follows `signedOut`). */
+  signedOutOnly: [] as string[],
   expired: false,
   rejectSelect: false,
   selectMessage: 'Switch failed',
@@ -138,6 +140,9 @@ const control = vi.hoisted(() => ({
 
 }));
 
+function signedOut(connectionId: string | undefined): boolean {
+  return control.signedOut && (!control.signedOutOnly.length || control.signedOutOnly.includes(connectionId ?? ''));
+}
 function connectionsOf(providerId: string | undefined): HarnessConnection[] {
   return (providerId && control.connectionsByProvider[providerId]) || control.connections;
 }
@@ -188,7 +193,7 @@ vi.mock('@/lib/billing', async importOriginal => ({
   refreshSpendingPower: () => {},
 }));
 vi.mock('@renderer/lib/stores/use-agent-auth-status', () => ({
-  useAgentAuthStatus: () => ({ auth: { status: control.signedOut ? { kind: 'unauthenticated', ...(control.expired ? { reason: 'expired' } : {}) } : control.bareLogin ? { kind: 'authenticated' } : { kind: 'authenticated', account: 'me@example.test' }, login: null }, refresh: async () => {} }),
+  useAgentAuthStatus: (providerId: string) => ({ auth: { status: signedOut(connectionsOf(providerId).find(connection => connection.current)?.id) ? { kind: 'unauthenticated', ...(control.expired ? { reason: 'expired' } : {}) } : control.bareLogin ? { kind: 'authenticated' } : { kind: 'authenticated', account: 'me@example.test' }, login: null }, refresh: async () => {} }),
   useAgentAuthStatuses: (_id: string | null, programs: unknown[]) => ({ auths: control.bareLogin ? programs.map(() => ({ status: { kind: 'authenticated' }, login: null })) : [], refresh: async () => {} }),
   useExpiredAgentIds: () => new Set(),
 }));
@@ -209,7 +214,7 @@ vi.mock('@renderer/lib/agent-config/runtime-client', () => ({
         if (draft.authenticated && !connectionsOf(providerId).some(connection => connection.id === draft.connection.id)) connectionsOf(providerId).push(draft.connection);
         return { success: true, data: { kind: draft.authenticated ? 'authenticated' : 'unauthenticated' } };
       }
-      return { success: true, data: control.signedOut ? { kind: 'unauthenticated', ...(control.expired ? { reason: 'expired' } : {}) } : { kind: 'authenticated', account: 'me@example.test', ...(providerId === 'antigravity' ? { credentialKind: 'subscription' } : {}), ...(control.origin ? { credentialSource: control.origin } : {}) } };
+      return { success: true, data: signedOut(connectionId) ? { kind: 'unauthenticated', ...(control.expired ? { reason: 'expired' } : {}) } : { kind: 'authenticated', account: 'me@example.test', ...(providerId === 'antigravity' ? { credentialKind: 'subscription' } : {}), ...(control.origin ? { credentialSource: control.origin } : {}) } };
     },
     cancelLogin: async ({ connectionId }: { connectionId: string }) => {
       control.endedAttempts.push(connectionId);
@@ -274,7 +279,7 @@ vi.mock('@renderer/lib/agent-config/runtime-client', () => ({
       if (connectionId === 'native' && control.nativePayer) return { success: true, data: { payer: control.nativePayer } };
       if (control.hold) await control.hold;
       if (control.bareLogin) return { success: true, data: { payer: 'unknown' } };
-      return { success: true, data: control.signedOut ? { payer: 'not-signed-in' } : { payer: 'subscription', plan: providerId === 'antigravity' ? 'Google AI Pro' : 'Claude Max 20x' } };
+      return { success: true, data: signedOut(connectionId) ? { payer: 'not-signed-in' } : { payer: 'subscription', plan: providerId === 'antigravity' ? 'Google AI Pro' : 'Claude Max 20x' } };
     },
     readSubscriptionUsage: async ({ connectionId, force }: { connectionId?: string; force?: boolean }) => {
       if (force && connectionId) control.forcedUsage.push(connectionId);
@@ -330,6 +335,7 @@ beforeEach(() => {
   control.agentHomes = [];
   control.others = false;
   control.signedOut = false;
+  control.signedOutOnly = [];
   control.bareLogin = false;
   control.expired = false;
   control.rejectSelect = false;
@@ -446,16 +452,17 @@ it.each(['claude', 'codex'].flatMap(provider => [{ provider, expired: true }, { 
   const row = host.querySelector(`[data-subscription-model="${provider}:expired-model-account"]`)!;
   const reLogin = page.getByTestId('model-sign-in-expired-model-account');
   if (!expired) {
-    await expect.element(page.getByTestId('model-remove-expired-model-account')).toBeVisible();
+    await expect.element(page.getByTestId('model-more-expired-model-account')).toBeVisible();
     await until('the signed-in quota is read', () => !!row.querySelector('[role="meter"]'));
     await expect.element(reLogin).not.toBeInTheDocument();
     return;
   }
   expect(row.textContent).toContain(capture ? '登录已失效' : 'Sign-in expired');
   const reLoginBox = reLogin.element().getBoundingClientRect();
-  const removeBox = page.getByTestId('model-remove-expired-model-account').element().getBoundingClientRect();
-  expect(reLoginBox.right).toBeLessThanOrEqual(removeBox.left);
-  expect(Math.abs(reLoginBox.y + reLoginBox.height / 2 - removeBox.y - removeBox.height / 2)).toBeLessThan(1);
+  // Re-login is the row's one button, right before its •••.
+  const moreBox = page.getByTestId('model-more-expired-model-account').element().getBoundingClientRect();
+  expect(reLoginBox.right).toBeLessThanOrEqual(moreBox.left);
+  expect(Math.abs(reLoginBox.y + reLoginBox.height / 2 - moreBox.y - moreBox.height / 2)).toBeLessThan(1);
   if (capture) await page.screenshot({ element: host, path: '__screenshots__/design5-models/expired-subscription-fixture.png' });
   await userEvent.click(reLogin);
   await until('the sign-in prompt opens', () => modalStore.activeModalId === 'agentSignInModal');
@@ -526,8 +533,9 @@ it.each(['light', 'dark'] as const)('signs in by account rows and adds Coding Pl
     await until('the account section renders', () => !!section());
     expect(page.getByTestId('coding-plan-add').element().textContent).toBe('登录账号');
     expect(section()!.textContent).toContain('登录你的 ChatGPT、Claude 或 Gemini 账号。');
-    // The ChatGPT group heading carries OpenAI's mark, the same one as the sign-in row.
-    const heading = section()!.querySelector<HTMLElement>('[data-coding-provider="chatgpt-subscription"] .gg-coding-provider-title')!;
+    // A ChatGPT account row leads with OpenAI's mark, the same one as the sign-in row.
+    await until('the ChatGPT account row renders', () => !!section()!.querySelector('[data-coding-provider="chatgpt-subscription"]'));
+    const heading = section()!.querySelector<HTMLElement>('[data-coding-provider="chatgpt-subscription"]')!;
     expect(heading.querySelector('.gg-account-mark [data-provider-id="openai"]')).not.toBeNull();
     await page.screenshot({ element: heading, path: `../../../../../../../test-results/login-three-chatgpt-heading-${theme}.png` });
     await userEvent.click(page.getByTestId('coding-plan-add'));
@@ -586,10 +594,11 @@ it('adds Claude in the same dialog, verifies the code and renames the saved acco
   expect(control.inputs).toEqual(['fixture-code\r']);
   finishFixtureAuthorization();
   await expect.element(page.getByTestId('custom-model-dialog')).not.toBeInTheDocument();
-  await userEvent.click(page.getByRole('button', { name: '重命名 Claude 2' }));
+  await userEvent.click(page.getByTestId('model-more-attempt-1'));
+  await userEvent.click(page.getByTestId('model-rename-attempt-1'));
   await userEvent.fill(page.getByRole('textbox', { name: '重命名' }), 'Claude 工作');
   await userEvent.keyboard('{Enter}');
-  await expect.element(page.getByRole('button', { name: '重命名 Claude 工作' })).toBeVisible();
+  await expect.element(page.getByText('Claude 工作', { exact: true })).toBeVisible();
   await expect.element(page.getByTestId('model-sign-in-attempt-1')).not.toBeInTheDocument();
   expect(control.renamed).toEqual([{ providerId: 'claude', connectionId: 'attempt-1', name: 'Claude 工作' }]);
 });
@@ -617,7 +626,7 @@ it('switches Codex from device to local browser and cancels each previous attemp
   await expect.element(page.getByRole('button', { name: 'Did the page show a code? Enter it here.' })).not.toBeInTheDocument();
   finishFixtureAuthorization();
   await expect.element(page.getByTestId('custom-model-dialog')).not.toBeInTheDocument();
-  await expect.element(page.getByRole('button', { name: 'Rename Codex 2' })).toBeVisible();
+  await expect.element(page.getByText('Codex 2', { exact: true })).toBeVisible();
   expect(control.connectionsByProvider.codex.map(({ id }) => id)).toEqual(['existing-codex', 'attempt-2']);
 });
 
@@ -683,19 +692,22 @@ it('manages Antigravity accounts with their own sign-in program, switching and r
   control.antigravity = true;
   control.signedOut = true;
   control.expired = true;
+  // The current account's sign-in expired; the other one is signed in, so its one next step is to use it.
+  control.signedOutOnly = ['google-a'];
   control.connectionsByProvider.antigravity = [
     { id: 'google-a', kind: 'account', name: 'Google A', current: true },
     { id: 'google-b', kind: 'account', name: 'Google B', current: false },
   ];
   root.render(<ModelsFixture />);
   await until('both Google accounts are on the model page', () => host.querySelectorAll('[data-subscription-model^="antigravity:"]').length === 2);
-  expect(host.querySelectorAll('[data-coding-provider="antigravity-subscription"]')).toHaveLength(1);
+  expect(host.querySelectorAll('[data-coding-provider="antigravity-subscription"]')).toHaveLength(2);
   expect(host.querySelector('[data-coding-provider="antigravity"]')).toBeNull();
   await userEvent.click(page.getByTestId('model-sign-in-google-a'));
   expect(modalStore.activeModalArgs).toMatchObject({ providerId: 'antigravity', connectionId: 'google-a', steps: [{ program: 'antigravity-cli', methodId: 'google' }] });
   modalStore.closeModal();
   await userEvent.click(page.getByTestId('model-switch-google-b'));
   await until('Google B becomes current', () => !!host.querySelector('[data-subscription-model="antigravity:google-b"] [data-testid="model-current-google-b"]'));
+  await userEvent.click(page.getByTestId('model-more-google-a'));
   await userEvent.click(page.getByTestId('model-remove-google-a'));
   await until('Google A is removed', () => !host.querySelector('[data-subscription-model="antigravity:google-a"]'));
   expect(control.removed).toEqual(['google-a']);
@@ -733,8 +745,9 @@ it('keeps Antigravity compact and shows all quota groups and windows on hover', 
   expect(row.querySelector('[data-testid="model-current-google-a"]')?.textContent).toBe('使用中');
   const name = row.querySelector<HTMLElement>('.gg-model-name')!;
   expect(name.getAttribute('title')).toBe('a-very-long-google-account-name@example.test');
-  expect(name.getBoundingClientRect().width).toBeLessThanOrEqual(160);
-  await userEvent.hover(row);
+  expect(getComputedStyle(name).textOverflow).toBe('ellipsis');
+  // The details open from the usage, not from the whole row.
+  await userEvent.hover(row.querySelector<HTMLElement>('[data-testid="model-quota-google-a"]')!);
   await until('all original Google quota windows appear in the tooltip', () => document.querySelectorAll('.gg-model-quota-popup [role="meter"]').length === 4);
   const popup = document.querySelector('.gg-model-quota-popup')!;
   expect(popup.textContent).toContain('me@example.test');
@@ -745,7 +758,7 @@ it('keeps Antigravity compact and shows all quota groups and windows on hover', 
 
 // Antigravity reports its plan (from the agy ACP handshake) and no usage: agy's only usage read, print mode, refuses
 // accounts Google rules ineligible by region. Light and dark captures go to design review.
-it.each(['light', 'dark'] as const)('shows the Antigravity plan with 「不支持查询余量」 in the quota column (%s)', async (theme) => {
+it.each(['light', 'dark'] as const)('shows the Antigravity plan in the row and no usage line when none is reported (%s)', async (theme) => {
   await setLocalePreference('zh-CN');
   await page.viewport(1280, 600);
   document.documentElement.dataset.theme = theme;
@@ -759,30 +772,22 @@ it.each(['light', 'dark'] as const)('shows the Antigravity plan with 「不支�
       <div className="gg-pane gg-settings-detail"><div className="gg-settings-page gg-model-page"><ModelsFixture /></div></div>
     </>);
     const row = () => host.querySelector<HTMLElement>('[data-subscription-model="antigravity:google-a"]');
-    await until('the Antigravity row says its quota is not reported', () => !!row()?.querySelector('[data-testid="model-quota-unavailable"]'));
-    expect(row()!.querySelector('[data-testid="model-quota-unavailable"]')!.textContent).toBe('不支持查询余量');
+    // The description names the product the sign-in row names (Gemini) and the plan; the account keeps its own name.
+    await until('the Antigravity row names its plan', () => row()?.querySelector('.gg-settings-row-description')?.textContent?.includes('Google AI Pro') === true);
+    expect(row()!.querySelector('.gg-settings-row-description')!.textContent).toContain('Gemini');
+    expect(row()!.textContent!.replace('Antigravity 1', '')).not.toContain('Antigravity');
+    // A provider that reports no usage gets no usage line: there is nothing to act on.
+    expect(row()!.querySelector('[data-testid="model-quota-unavailable"]')).toBeNull();
     expect(row()!.querySelector('[role="meter"]')).toBeNull();
-    // The group is titled with the product the sign-in row names (Gemini), not the agent behind it; the account keeps its own name.
-    const group = host.querySelector<HTMLElement>('[data-coding-provider="antigravity-subscription"]')!;
-    expect(group.textContent).toContain('Gemini');
-    expect(group.textContent!.replace('Antigravity 1', '')).not.toContain('Antigravity');
-    await page.screenshot({ element: group, path: `../../../../../../../test-results/gemini-group-${theme}.png` });
     await page.screenshot({ element: row()!, path: `../../../../../../../test-results/antigravity-plan-row-${theme}.png` });
-    // The plan is the heading of the row's detail card.
-    await userEvent.hover(row()!);
-    await until('the detail card names the plan', () => document.querySelector('.gg-model-quota-popup .gg-model-quota-heading')?.textContent?.includes('Google AI Pro') === true);
-    const popup = document.querySelector<HTMLElement>('.gg-model-quota-popup')!;
-    expect(popup.querySelector('[role="meter"]')).toBeNull();
-    await until('the detail card settles', () => popup.getAnimations().every(animation => animation.playState === 'finished'));
-    await page.screenshot({ path: `../../../../../../../test-results/antigravity-plan-card-${theme}.png` });
   } finally {
     delete document.documentElement.dataset.theme;
   }
 });
 
-// The quota column never goes blank: reading, could not read, and a plan that reports no usage each say so; one row has
-// bars for comparison. Light and dark captures go to design review.
-it.each(['light', 'dark'] as const)('says reading, could not read, or no usage on the plan, instead of a blank quota (%s)', async (theme) => {
+// Reading and could-not-read each say so; a plan that reports no usage says nothing; one row has bars for comparison.
+// Light and dark captures go to design review.
+it.each(['light', 'dark'] as const)('says reading or could not read, and nothing for a plan without usage (%s)', async (theme) => {
   await setLocalePreference('zh-CN');
   await page.viewport(1280, 1000);
   document.documentElement.dataset.theme = theme;
@@ -812,24 +817,22 @@ it.each(['light', 'dark'] as const)('says reading, could not read, or no usage o
       !!row('quota-bars')?.querySelector('[role="meter"]')
       && !!row('quota-loading')?.querySelector('[data-testid="model-quota-loading"]')
       && !!row('quota-failed')?.querySelector('[data-testid="model-quota-failed"]')
-      && !!row('quota-not-reported')?.querySelector('[data-testid="model-quota-unavailable"]'));
-    // Reading: the usage page's skeleton, one per window, each where the bar that replaces it starts and ends.
+      && !!row('quota-not-reported'));
+    // Reading: the usage page's skeleton, one per window, each as wide as the bar that replaces it.
     const bones = [...row('quota-loading')!.querySelectorAll<HTMLElement>('.gg-usage-skeleton')];
     const bars = [...row('quota-bars')!.querySelectorAll<HTMLElement>('.gg-model-quota-window')];
     expect(bones).toHaveLength(2);
-    expect(bones.map(bone => Math.round(bone.getBoundingClientRect().left - row('quota-loading')!.getBoundingClientRect().left)))
-      .toEqual(bars.map(bar => Math.round(bar.getBoundingClientRect().left - row('quota-bars')!.getBoundingClientRect().left)));
     expect(bones.map(bone => Math.round(bone.getBoundingClientRect().width))).toEqual(bars.map(bar => Math.round(bar.getBoundingClientRect().width)));
     expect(row('quota-loading')!.querySelector('[role="meter"]')).toBeNull();
-    // Could not read: said only after one more read, in the same muted line as 「不支持查询余量」, never the host's own words.
+    // Could not read: said only after one more read, in a muted line, never the host's own words.
     const failed = row('quota-failed')!.querySelector<HTMLElement>('[data-testid="model-quota-failed"]')!;
     expect(control.usageReads['quota-failed']).toBe(2);
     expect(failed.textContent).toBe('读取失败');
-    expect(failed.className).toBe(row('quota-not-reported')!.querySelector('[data-testid="model-quota-unavailable"]')!.className);
+    expect(failed.className).toBe('text-xs text-foreground-muted');
     expect(failed.getAttribute('role')).toBeNull();
     expect(row('quota-failed')!.textContent).not.toContain('Usage service offline');
     expect(row('quota-failed')!.textContent).not.toContain('0%');
-    expect(row('quota-not-reported')!.querySelector('[data-testid="model-quota-unavailable"]')!.textContent).toBe('不支持查询余量');
+    expect(row('quota-not-reported')!.querySelector('[data-testid="model-quota-unavailable"]')).toBeNull();
     await new Promise(resolve => setTimeout(resolve, 400)); // the skeleton fades in after 150 ms (@@@placeholder-reveal)
     await page.screenshot({ element: host, path: `../../../../../../../test-results/quota-row-states-${theme}.png` });
   } finally {
@@ -860,7 +863,7 @@ it.each(['fail-once', 'error-once'] as const)('retries a failed usage read once 
 });
 
 // Check both the narrower and wider Coding Plan cards.
-it.each([[1100, 'zh-CN'], [640, 'zh-CN'], [640, 'en-US']] as const)('keeps Coding Plan accounts aligned, uncovered and unscrolled in a %ipx card (%s)', async (width, locale) => {
+it.each([[1100, 'zh-CN'], [640, 'zh-CN'], [640, 'en-US']] as const)('keeps each account on one uncovered, unscrolled row in a %ipx card (%s)', async (width, locale) => {
   await setLocalePreference(locale);
   await page.viewport(1280, 1000);
   document.documentElement.dataset.theme = 'light';
@@ -888,48 +891,40 @@ it.each([[1100, 'zh-CN'], [640, 'zh-CN'], [640, 'en-US']] as const)('keeps Codin
     await until('all four account rows have their available quota readings', () => host.querySelectorAll('[data-subscription-model] [role="meter"]').length === 7);
     const rows = [...host.querySelectorAll<HTMLElement>('[data-subscription-model]')];
     expect(rows).toHaveLength(4);
-    const columns = rows.map(row => {
-      const windows = [...row.querySelectorAll<HTMLElement>('.gg-model-quota-window')];
-      const state = row.querySelector<HTMLElement>('[data-testid^="model-current-"], [data-testid^="model-switch-"]')!;
-      const remove = row.querySelector<HTMLElement>('.gg-model-subscription-remove')!;
-      const centre = (element: Element) => { const box = element.getBoundingClientRect(); return box.y + box.height / 2; };
-      if (width === 1100) for (const window of windows) expect(Math.abs(centre(window) - centre(state))).toBeLessThan(1);
-      const range = document.createRange(); range.selectNodeContents(state);
-      const textLines = [...range.getClientRects()].filter(rect => rect.width > 0 && rect.height > 0);
-      expect(new Set(textLines.map(rect => Math.round(rect.y))).size).toBe(1);
-      expect(getComputedStyle(state).whiteSpace).toBe('nowrap');
+    const centre = (element: Element) => { const box = element.getBoundingClientRect(); return box.y + box.height / 2; };
+    for (const row of rows) {
       expect(row.scrollWidth).toBeLessThanOrEqual(Math.ceil(row.clientWidth));
-      const provider = row.closest<HTMLElement>('.gg-coding-provider')!;
-      expect(provider.scrollWidth).toBeLessThanOrEqual(provider.clientWidth);
-      // A name too long for its column ends with an ellipsis; the whole name shows on hover.
+      // The maker's mark leads the row; the product is in the description, not a heading above it.
+      expect(row.querySelector('.gg-settings-row-leading .gg-account-mark')).not.toBeNull();
+      // A name too long for the row ends with an ellipsis; the whole name shows on hover.
       const name = row.querySelector<HTMLElement>('.gg-model-name')!;
       expect(name.getAttribute('title')).toBe(name.textContent);
-      expect(getComputedStyle(name.querySelector('span')!).textOverflow).toBe('ellipsis');
-      // The quota and current/switch do not overlap.
-      const stateBox = state.getBoundingClientRect();
-      for (const window of windows) expect(window.getBoundingClientRect().right).toBeLessThanOrEqual(stateBox.left);
-      // Each window's label, bar and value sit side by side in any language, and the 5-hour window ends before the weekly one.
-      for (const window of windows) {
+      expect(getComputedStyle(name).textOverflow).toBe('ellipsis');
+      // The row's end reads usage, then the one next step, then •••, without overlap. A narrow card may stack the usage
+      // windows; a wide one keeps everything on one line.
+      const end = row.querySelector<HTMLElement>('.gg-model-row-actions')!;
+      const windows = [...end.querySelectorAll<HTMLElement>('.gg-model-quota-window')];
+      const actions = [...end.querySelectorAll<HTMLElement>('[data-testid^="model-switch-"], [data-testid^="model-more-"]')];
+      const parts = [...windows, ...actions];
+      const apart = (a: DOMRect, b: DOMRect) => a.right <= b.left || b.right <= a.left || a.bottom <= b.top || b.bottom <= a.top;
+      for (let i = 0; i < parts.length; i++) for (let j = i + 1; j < parts.length; j++) {
+        expect(apart(parts[i].getBoundingClientRect(), parts[j].getBoundingClientRect())).toBe(true);
+      }
+      for (let i = 1; i < actions.length; i++) expect(actions[i - 1].getBoundingClientRect().right).toBeLessThanOrEqual(actions[i].getBoundingClientRect().left);
+      for (const window of windows) expect(window.getBoundingClientRect().right).toBeLessThanOrEqual(actions[0]!.getBoundingClientRect().left);
+      if (width === 1100) for (const part of parts) expect(Math.abs(centre(part) - centre(parts.at(-1)!))).toBeLessThan(1);
+      // Each window's label, bar and value sit side by side in any language.
+      for (const window of row.querySelectorAll('.gg-model-quota-window')) {
         const [label, track, value] = [...window.children].map(part => part.getBoundingClientRect());
         expect(label.right).toBeLessThanOrEqual(track.left);
         expect(track.right).toBeLessThanOrEqual(value.left);
       }
-      if (windows.length === 2) expect(windows[0].getBoundingClientRect().right).toBeLessThanOrEqual(windows[1].getBoundingClientRect().left);
-      const signIn = row.querySelector<HTMLElement>('[data-testid^="model-sign-in-"]');
-      if (row.dataset.subscriptionModel?.endsWith(':native')) {
-        expect(signIn!.getBoundingClientRect().right).toBeLessThanOrEqual(stateBox.left);
-        expect(Math.abs(centre(signIn!) - centre(state))).toBeLessThan(1);
-      } else {
-        expect(signIn).toBeNull();
-      }
-      return { state: state.getBoundingClientRect().x, remove: remove.getBoundingClientRect().x,
-        weekly: row.querySelector('[data-window-minutes="10080"]')!.getBoundingClientRect().x };
-    });
-    for (const column of columns) for (const key of ['state', 'remove', 'weekly'] as const) {
-      expect(Math.abs(column[key] - columns[0][key])).toBeLessThan(1);
+      // A signed-in terminal login keeps its re-login in •••, not at the row's end.
+      expect(end.querySelector('[data-testid^="model-sign-in-"]')).toBeNull();
     }
+    expect(rows.find(row => row.dataset.subscriptionModel === 'claude:native')!.textContent).toContain(locale === 'zh-CN' ? '来自终端' : 'from terminal');
     expect(host.querySelector('[data-testid="model-current-layout-codex-b"]')?.textContent).toBe(locale === 'zh-CN' ? '使用中' : 'In use');
-    expect(host.querySelector('[data-testid="model-switch-layout-codex-a"]')?.textContent).toBe(locale === 'zh-CN' ? '切换' : 'Switch');
+    expect(host.querySelector('[data-testid="model-switch-layout-codex-a"]')?.textContent).toBe(locale === 'zh-CN' ? '用这个' : 'Use this');
     expect(host.querySelector('[data-testid="model-remove-native"]')).toBeNull();
     await page.screenshot({ element: host, path: `../../../../../../../test-results/coding-plan-rows-${locale}-${width}.png` });
   } finally {
@@ -986,13 +981,17 @@ it.each(['claude', 'codex'].flatMap(provider => [{ provider, expired: true }, { 
   root.render(<QueryClientProvider client={queryClient}><SessionLocalizationProvider><UiPortalContainerProvider value={layer}><CustomModelsGroup /></UiPortalContainerProvider></SessionLocalizationProvider></QueryClientProvider>);
 
   const row = () => host.querySelector(`[data-subscription-model="${provider}:native"]`);
-  await until('the native row displays its actual state', () => row()?.textContent?.includes(expired ? 'Sign-in expired' : 'Signed in') === true);
+  await until('the native row displays its actual state', () => row()?.textContent?.includes(expired ? 'Sign-in expired' : 'from terminal') === true);
   // Both providers have a native connection: scope the click to this provider, never pick the first match.
-  await until('both native providers have their login entry', () => host.querySelectorAll('[data-testid="model-sign-in-native"]').length === 2);
-  expect(row()!.querySelectorAll('[data-testid="model-sign-in-native"]')).toHaveLength(1);
-  const signIn = row()!.querySelector<HTMLButtonElement>('[data-testid="model-sign-in-native"]');
+  // Expired, re-login is the row's one button; signed in, it waits in the row's •••, and a terminal login has no Remove.
+  if (!expired) {
+    expect(row()!.querySelector('[data-testid="model-sign-in-native"]')).toBeNull();
+    await userEvent.click(row()!.querySelector<HTMLElement>('[data-testid="model-more-native"]')!);
+    await until('the row menu is open', () => !!document.querySelector('[role="menu"] [data-testid="model-sign-in-native"]'));
+  }
+  const signIn = (expired ? row()! : document.querySelector('[role="menu"]')!).querySelector<HTMLElement>('[data-testid="model-sign-in-native"]');
   expect(signIn?.textContent).toBe('Sign in again');
-  expect(row()!.querySelector('[data-testid="model-remove-native"]')).toBeNull();
+  expect(document.querySelector('[data-testid="model-remove-native"]')).toBeNull();
   await userEvent.click(signIn!);
   await until('the same native connection signs in', () => modalStore.activeModalId === 'agentSignInModal');
   expect(control.created).toBeNull();
@@ -1016,15 +1015,16 @@ it('shows a localized connection-read failure and retries the same real reading'
   expect(thrown).toEqual([]);
 });
 
-it('groups subscription rows by their real provider and keeps row icons and subtitles out', async () => {
+it('gives each subscription one row that leads with its maker and names its product and source', async () => {
   control.codex = true;
   root.render(<ModelsFixture />);
-  await until('both provider groups are read', () => host.querySelectorAll('[data-coding-provider]').length === 2);
-  expect([...host.querySelectorAll('[data-coding-provider]')].map(group => group.getAttribute('data-coding-provider')))
+  await until('both providers are read', () => host.querySelectorAll('[data-coding-provider]').length === 2);
+  expect([...host.querySelectorAll('[data-coding-provider]')].map(row => row.getAttribute('data-coding-provider')))
     .toEqual(['chatgpt-subscription', 'claude-subscription']);
-  expect(host.querySelectorAll('[data-subscription-model] .gg-settings-row-leading')).toHaveLength(0);
-  // No source subtitle: a line under a name can only be the account's own state (the CLI's sign-in, beside its quota).
-  for (const line of host.querySelectorAll('[data-subscription-model] .gg-settings-row-description')) expect(line.textContent).toBe('Signed in');
+  expect(host.querySelectorAll('[data-subscription-model] .gg-settings-row-leading .gg-account-mark')).toHaveLength(2);
+  // The line under a name starts with the product.
+  expect([...host.querySelectorAll('[data-subscription-model] .gg-settings-row-description')].map(line => line.textContent))
+    .toEqual([expect.stringMatching(/^ChatGPT/), expect.stringMatching(/^Claude/)]);
   expect(host.querySelectorAll('[data-testid="coding-plan-add"]')).toHaveLength(1);
 });
 it('renames a saved subscription with Enter and cancels a later edit with Escape', async () => {
@@ -1032,13 +1032,15 @@ it('renames a saved subscription with Enter and cancels a later edit with Escape
   control.connectionsByProvider.claude = [{ id: 'saved-name', kind: 'account', name: 'Before', current: true }];
   root.render(<ModelsFixture />);
   await until('the saved subscription has its editable name', () => !!host.querySelector('[data-subscription-model="claude:saved-name"] .gg-model-name'));
-  await userEvent.click(page.getByRole('button', { name: '重命名 Before', exact: true }));
+  await userEvent.click(page.getByTestId('model-more-saved-name'));
+  await userEvent.click(page.getByTestId('model-rename-saved-name'));
   await userEvent.fill(page.getByRole('textbox', { name: '重命名', exact: true }), 'After');
   await userEvent.keyboard('{Enter}');
   await until('the existing device mutation is reflected by the list', () => host.querySelector('[data-subscription-model="claude:saved-name"] .gg-model-name')?.textContent === 'After');
   expect(control.renamed).toEqual([{ providerId: 'claude', connectionId: 'saved-name', name: 'After' }]);
   expect(control.selected).toBe('');
-  await userEvent.click(page.getByRole('button', { name: '重命名 After', exact: true }));
+  await userEvent.click(page.getByTestId('model-more-saved-name'));
+  await userEvent.click(page.getByTestId('model-rename-saved-name'));
   await userEvent.fill(page.getByRole('textbox', { name: '重命名', exact: true }), 'Discarded');
   await userEvent.keyboard('{Escape}');
   expect(host.querySelector('[data-subscription-model="claude:saved-name"] .gg-model-name')?.textContent).toBe('After');
@@ -1064,7 +1066,8 @@ it.each([
   root.render(<ModelsFixture />);
   await until('the native configuration is listed', () => !!host.querySelector('[data-subscription-model="claude:native"]'));
   const row = host.querySelector('[data-subscription-model="claude:native"]')!;
-  expect(row.textContent).toContain('现有 CLI 配置');
+  // The terminal login says where it comes from once, in its line; the credential's origin is not repeated.
+  expect(row.textContent).toContain('来自终端');
   expect(row.textContent).toContain('使用中');
   expect(row.textContent).not.toContain('环境变量');
   expect(row.textContent).not.toContain('配置文件');

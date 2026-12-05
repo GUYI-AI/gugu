@@ -1,6 +1,6 @@
 import { messageForUser } from '@/lib/userFacingError';
 import { rendererLogger } from '@/lib/log';
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useRef, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Dialog } from '../ui/Dialog'
 import { Button } from '../ui/Button'
@@ -58,16 +58,6 @@ function FeatureFilm({ index }: { index: number }) {
   const [failed, setFailed] = useState('')
   const [autoplay] = useState(() => !window.matchMedia('(prefers-reduced-motion: reduce)').matches)
   const [playing, setPlaying] = useState(autoplay)
-  useEffect(() => {
-    if (!playing) return
-    let frame: number
-    const updateProgress = () => {
-      if (video.current) setTime(video.current.currentTime)
-      frame = requestAnimationFrame(updateProgress)
-    }
-    frame = requestAnimationFrame(updateProgress)
-    return () => cancelAnimationFrame(frame)
-  }, [playing])
   const chapter = Math.max(0, film.chapterStarts.findLastIndex((start) => time >= start))
   const replay = () => {
     const player = video.current

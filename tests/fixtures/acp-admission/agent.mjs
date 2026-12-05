@@ -20,11 +20,18 @@ input.on('line', line => {
   if (message.method === 'session/prompt') {
     promptId = message.id;
     update({ sessionUpdate: 'state_update', state: 'running' });
-    if (scenario === 'silence') return;
+    if (scenario === 'busy') {
+      // The agent is still on earlier work: it takes the prompt in only after 90 silent seconds.
+      later(90_000, () => {
+        update({ sessionUpdate: 'user_message', messageId: 'persisted-user', content: [{ type: 'text', text: 'body' }] });
+        record({ event: 'receipt', sessionId });
+        send({ id: promptId, result: { messageId: 'persisted-user' } });
+        setImmediate(() => update({ sessionUpdate: 'state_update', state: 'idle', stopReason: 'end_turn' }));
+      });
+      return;
+    }
     update({ sessionUpdate: 'compaction_update', compactionId: 'compact', status: 'in_progress' });
-    if (scenario === 'idle') {
-      later(10, () => update({ sessionUpdate: 'state_update', state: 'idle', stopReason: 'end_turn' }));
-    } else if (scenario === 'exit') {
+    if (scenario === 'exit') {
       later(10, () => process.exit(1));
     } else if (scenario === 'compaction') {
       // Only the native start and end are needed: compaction itself may be silent for >60 seconds.

@@ -95,7 +95,8 @@ it('keeps groups flat and the add action available in the phone layout for hosts
   expect(style.boxShadow).toBe('none');
   expect(style.backgroundColor).toBe('rgba(0, 0, 0, 0)');
   expect(style.borderRadius).toBe('0px');
-  expect(getComputedStyle(group.querySelector('.gg-section-label')!, '::after').borderTopWidth).toBe('1px');
+  // The group label is the shared settings label: no rule of its own under it.
+  expect(getComputedStyle(group.querySelector('.gg-section-label')!, '::after').borderTopWidth).toBe('0px');
   await expect.element(customModels.getByTestId('settings-model-provided-manage')).toBeVisible();
   expect(page.getByTestId('settings-models-desktop-only').query()).toBeNull();
   await act(async () => { await userEvent.click(page.getByTestId('custom-model-add')); });

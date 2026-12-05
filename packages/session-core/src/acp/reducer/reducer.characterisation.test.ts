@@ -99,6 +99,19 @@ describe('ACP reducer lifecycle boundaries', () => {
     });
   });
 
+  test('names a shell call by the command it ran, even when only a later update carries it', () => {
+    const opened = apply(reduce(initialState(), { kind: 'user_boundary', at: 1 }, deps), {
+      kind: 'tool_call', toolCallId: 'bash', title: 'Bash', toolKind: 'execute', status: 'in_progress',
+      parentToolCallId: null, locations: [], rawInput: '{}',
+    }, 2);
+    const updated = apply(opened, {
+      kind: 'tool_update', toolCallId: 'bash', rawInput: '{"command":"cat no-such-file.txt","description":"Read the file"}',
+    }, 3);
+    expect(updated.transcript.active?.items).toMatchObject([
+      { kind: 'execute-tool-call', toolCallId: 'bash', title: 'Bash', command: 'cat no-such-file.txt' },
+    ]);
+  });
+
   test('appends child input to the launching tool in the committed turn while another turn is active', () => {
     const launch = spawnChild(initialState(), 'child', 10, true);
     const closed = reduce(launch, { kind: 'turn_end', at: 15 }, deps);

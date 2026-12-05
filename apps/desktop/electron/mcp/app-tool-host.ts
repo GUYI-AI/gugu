@@ -7,7 +7,7 @@ import { randomUUID } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import { basename } from 'node:path'
 import { REMOTE_WORKSPACE_CHUNK_BYTES } from '@gugu/session-core/session-record/contract'
-import { decodeTypedId, readTypedIdLenient } from '@gugu/core/shared/typedId.mjs'
+import { readTypedIdLenient } from '@gugu/core/shared/typedId.mjs'
 import type { GuguMcpContext } from '../acp-engine-utils'
 // @ts-expect-error -- the MCP tool implementation is an untyped ESM module.
 import { appAttachmentOf, appCheckScopeOf, widgetCheckScopeOf, groupDataFileOf, sendAppCardOf } from './gugu-im-server.mjs'
@@ -68,8 +68,8 @@ async function manageResource(action: Record<string, unknown>, context: GuguMcpC
 
 /** #6646 Install the message attachment. F5 Only check files the agent may read in a chat it belongs to. */
 async function withMessageAttachment(action: unknown, context: GuguMcpContext): Promise<unknown> {
-  const { action: name, source_message_id: messageId, chat_id: chatId, item_id: itemId } = action as {
-    action?: unknown; source_message_id?: unknown; chat_id?: unknown; item_id?: unknown
+  const { action: name, file, chat_id: chatId, item_id: itemId } = action as {
+    action?: unknown; file?: unknown; chat_id?: unknown; item_id?: unknown
   }
   if (name === 'check') {
     const args = action as Parameters<typeof appCheckTargetError>[0]
@@ -86,11 +86,11 @@ async function withMessageAttachment(action: unknown, context: GuguMcpContext): 
     }
     return action
   }
-  if (name !== 'install' || messageId === undefined) return action
+  if (name !== 'install' || file === undefined) return action
   if (context.kind !== 'social' || context.forkOf !== undefined) {
-    throw new Error('app_install: source_message_id needs a session with a Gugu identity; pass source_dir instead')
+    throw new Error('app_install: file needs a session with a Gugu identity; pass source_dir instead')
   }
-  return { action: 'install_attachment', ...(await appAttachmentOf(context, decodeTypedId('msg', messageId, 'source_message_id'))) }
+  return { action: 'install_attachment', ...(await appAttachmentOf(context, file)) }
 }
 
 async function widgetCheckAction(

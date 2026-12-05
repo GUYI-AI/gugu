@@ -646,7 +646,7 @@ const market = phoneMarket(
   (relativePath) => new URL(relativePath, __GUGU_MARKET_URL__).href,
 )
 
-type MarketPackage = ReadPackage & { source: MarketCodeSource; releaseNotes: string }
+type MarketPackage = ReadPackage & { source: MarketCodeSource; releaseNotes: string; releaseNotesLocalized?: Record<string, string> }
 
 /** Packages read for an ask handed back (`return`), kept until the person's yes installs them (`given`): never fetched twice. */
 const held = new Map<string, MarketPackage>()
@@ -684,7 +684,7 @@ async function installFromMarket(args: {
     if (!pkg) {
       const fetched = await market.fetch(appId, version)
       signed = fetched.release !== undefined
-      pkg = { ...(await readPackage(fetched.bytes)), source: fetched.source, releaseNotes: fetched.releaseNotes }
+      pkg = { ...(await readPackage(fetched.bytes)), source: fetched.source, releaseNotes: fetched.releaseNotes, releaseNotesLocalized: fetched.releaseNotesLocalized }
       // Check the identity before presenting the package's permissions on the requested App's card.
       if (pkg.manifest.id !== appId || pkg.manifest.version !== fetched.version)
         throw new Error(`The package holds ${pkg.manifest.id}@${pkg.manifest.version}, not ${appId}@${fetched.version}`)
@@ -697,7 +697,7 @@ async function installFromMarket(args: {
     const before = installed && grantableBy(installed.manifest, PHONE_CAPABILITIES)
     const { asks } = installAsks({ installed: before, installedOrigin: installed?.origin, revokedPermissions: [], candidate: grantable, origin: 'market' })
     const request: InstallConsentAsk = { manifest: grantable, manifestDigest: pkg.manifestDigest, installed: before,
-      revokedPermissions: [], market: { source: pkg.source, releaseNotes: pkg.releaseNotes } }
+      revokedPermissions: [], market: { source: pkg.source, releaseNotes: pkg.releaseNotes, releaseNotesLocalized: pkg.releaseNotesLocalized } }
     const summary = { id: manifest.id, name: manifest.name, version: manifest.version }
     const { files, sha256, manifestDigest, source: marketSource } = pkg
     const install = () => store(manifest, files, { publisher: { id: GUGU_PUBLISHER }, sha256, manifestDigest, origin: 'market', marketSource })

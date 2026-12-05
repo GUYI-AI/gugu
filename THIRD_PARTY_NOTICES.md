@@ -74,6 +74,12 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
+## Notionists
+
+- Project: https://heyzoish.gumroad.com/l/notionists, by Zoish
+- Used in: the faces of the market's experts (`apps/desktop/src/assets/expert-faces/`), drawn with DiceBear's notionists style
+- License: CC0 1.0 (https://creativecommons.org/publicdomain/zero/1.0/)
+
 ## Lucide 0.564.0
 
 - Project: Lucide — https://github.com/lucide-icons/lucide

@@ -9,7 +9,7 @@ import { useBlockFrameGrip } from '@renderer/app/block-frame-context';
 import { RESTORE_LANE_FOLLOWER } from '@renderer/lib/components/titlebar/shell-restore-lane';
 import { isStripOverflowing, readStripTabs, wheelToHorizontal, type StripTabEntry } from './tab-bar/tab-overflow';
 import { readRendererPlatform, shellRestoreLane, WINDOW_CONTROL_BAR_HEIGHT_PX } from '@/lib/window-chrome';
-import { PaneContext, usePaneContext } from '@renderer/features/tabs/pane-context';
+import { PaneValueProvider, usePaneContext } from '@renderer/features/tabs/pane-context';
 import { PaneDropZone } from './tab-bar/draggable-tab';
 import { SESSION_TAB_HEIGHT_PX } from './tab-bar/tab-chip';
 import { isUnavailableTabResource, UnavailableTabBarItem } from './unavailable-tab';
@@ -150,9 +150,9 @@ export const TabBar = observer(function TabBar({
         if (!entry) return null;
         const { tab, host } = entry;
         const Item = host.registry.has(tab.kind) ? host.registry.get(tab.kind).TabBarItem : null;
-        return <PaneContext.Provider key={id} value={{ paneId: entry.paneId, pane: host, isFocusedPane: entry.focused }}>
+        return <PaneValueProvider key={id} paneId={entry.paneId} pane={host} isFocusedPane={entry.focused}>
           {isUnavailableTabResource(tab.resource) || !Item ? <UnavailableTabBarItem tab={tab} host={host} /> : <Item tab={tab} host={host} ctx={host.ctx} />}
-        </PaneContext.Provider>;
+        </PaneValueProvider>;
       })}
       </TabStripMotion>
     </TabStripShell>

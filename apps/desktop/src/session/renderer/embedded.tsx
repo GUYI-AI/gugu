@@ -57,6 +57,7 @@ import { setupViewCommandProvider } from '@renderer/lib/commands/view-command-pr
 import { wireExternalLinkRequests } from '@renderer/lib/external-link-requests';
 import { wireSessionsOnScreenReport } from '@renderer/app/sessions-on-screen';
 import { leaveSplit, openImageWindow, openInWindow, showInWindow } from '@renderer/app/screen-layout-actions';
+import { screenLayout } from '@renderer/app/screen-layout';
 import { reaction } from 'mobx';
 import { auxWindows } from '@renderer/app/aux-windows';
 import { rpc, rpcOn } from '@renderer/lib/ipc';
@@ -169,10 +170,14 @@ function wireProcess(): void {
   //    桥要跟着指向新的那份,否则宿主读的是旧实例里那张永远空着的 Map。装桥本身幂等,每次求值都装无妨。
   installSessionStartupFailureBridge(window);
   wireGroupParticipantAccount();
-  // gugu-dev#181 壳要打开一条对话:对话是这屏的一块(项目群开项目块)(session-view-requests.ts)。同上,热更新前装。
+  // gugu-dev#181 壳要打开一条对话:对话是这屏的一块(session-view-requests.ts)。同上,热更新前装。
   installSessionViewRequestBridge(window, {
     openChat: openChatOnScreen,
     returnToChat: returnToChatOnScreen,
+    focusedChat: () => {
+      const focused = screenLayout.focusedBlockId ? screenLayout.blocks.get(screenLayout.focusedBlockId) : undefined;
+      return focused?.kind === 'chat' ? focused.chatId : null;
+    },
     openChatResource,
     openChatInWindow: (chatId, fromWindowId) => openInWindow({ kind: 'chat', chatId }, undefined, fromWindowId),
     openChatWithinWindow: (windowId, chatId) => showInWindow(windowId, { kind: 'chat', chatId }),

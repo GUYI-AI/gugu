@@ -344,12 +344,20 @@ export function flattenTier(
         sentActivity = output.reply && activityEvent?.direction === 'sent' ? activityEvent : undefined;
         if (activityEvent && live && block === blocks.at(-1)) activityEvent.live = true;
         const replyActivity = activityEvent;
-        // Failure and permission rows must remain discoverable without opening a historical A2A fold.
-        if (mustStayVisible(block)) activityEvent = undefined;
+        if (keepsProcessOutsideFold(block, replyActivity)) activityEvent = undefined;
         // The line stays outside the fold but its send folds into it: under that line the agent's own last words are
         // the bubble, ❌ a line with nothing under it (owner 2026-11-13, #2593). The send stays in the A2A row.
         const standIn = output.said && replyActivity && !activityEvent ? output.said : undefined;
         return { replyActivity, standIn };
+      }
+
+      // Failure and permission rows must remain discoverable without opening a historical A2A fold. A send folds its
+      // process once the run has moved past it; while the turn still ends on it, the process is what the viewer
+      // watches — whoever the send names, and while the send is still in flight — so only the send goes into the
+      // activity row. A segment that is nothing but the send has no process to keep.
+      function keepsProcessOutsideFold(block: ConversationSegment, event: AgentActivityEvent | undefined) {
+        return mustStayVisible(block) || (live && block === blocks.at(-1) && event !== undefined && event.direction !== 'received'
+          && (event.toViewer === true || block.items.some(item => item.kind !== 'mcp-tool-call')));
       }
 
       function mustStayVisible(block: ConversationSegment) {

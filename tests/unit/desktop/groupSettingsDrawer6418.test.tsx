@@ -562,9 +562,9 @@ describe('Devices and folders in group settings', () => {
       await click(q('[data-testid="group-settings-devices-folders"]'))
       await click(q('[data-testid="group-folder-add"]'))
       const choices = [...document.querySelectorAll<HTMLElement>('[data-testid="group-folder-device"]')]
-      expect(choices.map(choice => choice.textContent)).toEqual(['本机这台电脑', 'Office在线', 'Home离线'])
-      expect(choices[2].getAttribute('aria-disabled')).toBe('true')
-      await click(choices[1])
+      expect(choices.map(choice => choice.textContent)).toEqual(['本机这台电脑', 'Home离线', 'Office在线'])
+      expect(choices[1].getAttribute('aria-disabled')).toBe('true')
+      await click(choices[2])
       expect(pickFolder).toHaveBeenCalledExactlyOnceWith('online', '~')
       expect(folders.mount).toHaveBeenCalledExactlyOnceWith({ chatId: 'chat-1', deviceId: 'online', path: '/home/remote/selected' })
     } finally {

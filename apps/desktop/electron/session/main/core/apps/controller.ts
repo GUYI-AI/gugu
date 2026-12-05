@@ -131,7 +131,7 @@ export const appsController = createRPCController({
     try { return { success: true as const, data: await switchAppVariant(id, name, consent) }; }
     catch (error) { return { success: false as const, error: error instanceof Error ? error.message : String(error) }; }
   },
-  openLink: async (args: { target: import('@gugu/core/shared/ui/guguLink').OpenTarget; groupParticipantRequestId?: string; source?: { message?: import('@gugu/core/shared/types/chat').MessageItem } }) =>
+  openLink: async (args: { target: import('@gugu/core/shared/ui/guguLink').OpenTarget; groupParticipantRequestId?: string; source?: import('@shared/extensions/host-actions').LinkClickSource }) =>
     (await import('./gugu-links')).openLink(args.target, args.groupParticipantRequestId, args.source),
   resourceLink: async (target: Exclude<import('@gugu/core/shared/ui/guguLink').GuguLinkTarget, { kind: 'server-login' }>) =>
     (await import('./gugu-links')).linkTo(target),

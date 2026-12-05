@@ -141,6 +141,8 @@ export const HOST_CALLS = {
   'appFiles.rename': { verb: 'filesRename' },
   'appFiles.keep': { verb: 'filesKeep' },
   'appFiles.mkdir': { verb: 'filesMkdir' },
+  'appFiles.rules': { verb: 'filesRules' },
+  'appFiles.setRules': { verb: 'filesSetRules' },
   'appFiles.move': { verb: 'filesMove' },
   'appFiles.writeChunk': { verb: 'filesWriteChunk' },
   'appFiles.reveal': { verb: 'filesReveal' },

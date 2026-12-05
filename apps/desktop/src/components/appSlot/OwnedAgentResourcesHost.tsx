@@ -13,7 +13,8 @@ import { ChatTabPage } from './ChatTabHosts'
 import { portalToPaneSlot } from './paneSlotPortal'
 import { RightPanel } from '../chat/RightPanel'
 import { useChatOpener } from './useChatOpener'
-import { PaneContext } from '@renderer/features/tabs/pane-context'
+import { useAgentFolderChat } from '@/lib/sessionConversation'
+import { PaneContext, PaneValueProvider } from '@renderer/features/tabs/pane-context'
 import { getSessionView } from '@/session/renderer/features/sessions/stores/session-selectors'
 
 installOwnedAgentResourceTabs({ read: panelTabOf, open: openPanelItem, close: closeChatTab })
@@ -40,7 +41,9 @@ function ResourceHost({ ownerId, chatId, projectId, sessionId, mobile }: OwnedAg
     return open({ projectId: target.projectId, sessionId: target.sessionId, chatId, sourceTabId: tabId })
   }, [ownerId])
   // The phone's task page has no panes: the file is a page over it, as over a chat (ChatAreaPanel).
-  const opener = useChatOpener(chatId, mobile ? undefined : show, () => canTakeOwnedAgentResource(ownerId, chatId))
+  // Its files are the agent's folder's (`agentFolderChat`: its birth group's, else this private chat's).
+  const folderChat = useAgentFolderChat(sessionId) ?? chatId
+  const opener = useChatOpener(chatId, mobile ? undefined : show, () => canTakeOwnedAgentResource(ownerId, chatId), folderChat)
   if (mobile) return <>
     {opener.overlay}
     <ChatTabPage chatId={chatId} info={() => null} panel={tab =>
@@ -64,6 +67,6 @@ const ResourcePortals = observer(function ResourcePortals({ chatId, projectId, s
     const element = entries.get(ownedAgentResourceSlotKey(chatId, tab.tabId))
     const layout = getSessionView(projectId, sessionId)?.paneLayout
     const owner = [...(layout?.groups ?? []), ...(layout?.windowPanes.values() ?? [])].find(({ pane }) => [...pane.entries.values()].some(entry => entry.kind === 'chat-resource' && (entry.state as { chatId?: string; sourceTabId?: string }).chatId === chatId && (entry.state as { sourceTabId?: string }).sourceTabId === tab.tabId))
-    return element ? portalToPaneSlot(<PaneContext.Provider value={owner ? { pane: owner.pane, paneId: owner.paneId, isFocusedPane: layout?.activePaneId === owner.paneId } : null}>{panel(tab)}</PaneContext.Provider>, element, tab.tabId) : null
+    return element ? portalToPaneSlot(owner ? <PaneValueProvider pane={owner.pane} paneId={owner.paneId} isFocusedPane={layout?.activePaneId === owner.paneId}>{panel(tab)}</PaneValueProvider> : <PaneContext.Provider value={null}>{panel(tab)}</PaneContext.Provider>, element, tab.tabId) : null
   })}</>
 })

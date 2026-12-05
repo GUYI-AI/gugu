@@ -28,7 +28,7 @@ it('persists one rejected item, discloses a terminal failure, and admits the fol
   const cloudRows = [row(1), row(2)]; const read = new Set<string>();
   const publish = vi.fn();
   const life = new SessionLife({ logger: { info: () => {} }, sessions: () => ['s'], store: () => lifeStore, adapter: () => { throw new Error('Must not start a provider'); },
-    forks: () => [], allForks: () => [], parentOf: () => null, ownedBy: async () => true, markRead: async () => {}, reportFailure: async () => {},
+    forks: () => [], allForks: () => [], parentOf: () => null, ownedBy: async () => true, markRead: async () => {}, letGo: async () => {}, reportFailure: async () => {},
     publish, removed: vi.fn(), failed: vi.fn(), now: Date.now });
   const postDisclosure = vi.fn(async () => {});
   const deps: AgentInboxReaderDeps = {
@@ -65,7 +65,7 @@ it('an archived queue row stays unread and is not delivered again after a restar
   const cloudRows = [row(3)]; const read = new Set<string>();
   const reportFailure = vi.fn(async () => {});
   const life = new SessionLife({ logger: { info: () => {} }, sessions: () => ['s'], store: () => lifeStore, adapter: () => { throw new Error('Must not start a provider'); },
-    forks: () => [], allForks: () => [], parentOf: () => null, ownedBy: async () => true, markRead: async () => {}, reportFailure,
+    forks: () => [], allForks: () => [], parentOf: () => null, ownedBy: async () => true, markRead: async () => {}, letGo: async () => {}, reportFailure,
     publish: vi.fn(), removed: vi.fn(), failed: vi.fn(), now: Date.now });
   const inject = vi.fn(async () => 'enqueued' as const);
   const deps: AgentInboxReaderDeps = {

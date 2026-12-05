@@ -12,7 +12,8 @@ import type { AppShowSessionDetail } from '@/session/shared/extensions/app-runti
 import { useDevicesStore } from '@/store/devicesContext'
 import { useBackLayer } from '@/components/ui/sheetStack'
 import { navigateMobile, skipMobileTransition } from '../navigateMobile'
-import { requestAlertPermissionOnce, useAgentWatchAlerts, useAgentWatchFocus } from './useAgentWatchAlerts'
+import { useAgentWatchAlerts, useAgentWatchFocus } from './useAgentWatchAlerts'
+import { requestAlertPermissionOnce } from '@/lib/systemPermissions'
 import { rowOpens, useLiveDeviceSessions } from '@/session/renderer/lib/remote-sessions/session-directory'
 import { ProjectsPage } from './ProjectsPage'
 import { SessionTimelinePage } from '../../components/session-watch/SessionTimelinePage'
@@ -87,6 +88,10 @@ export function AgentWatchPage({
   // 路由存设备 ID，设备行实时读，避免沿用进页时的在线状态。
   const device = route.name === 'timeline' ? devices.find((d) => d.device_id === route.deviceId) : undefined
   useAgentWatchFocus(active && device && route.name === 'timeline' ? { deviceId: route.deviceId, sessionId: route.session.conversationId } : null)
+  // 智能体会话不论从项目页、聊天列表还是「在会话页打开」进来,都落到这条时间线:在这里问一次通知权限。
+  useEffect(() => {
+    if (active && route.name === 'timeline') requestAlertPermissionOnce()
+  }, [active, route.name])
   // The fallback root must also restore the shell's bottom navigation and back stack.
   useEffect(() => {
     if (route.name === 'timeline' && !device) navigate([{ name: 'projects' }], 'replace')
@@ -165,9 +170,6 @@ export function AgentWatchPage({
       reveal={route.name === 'projects' ? route.reveal : undefined}
       onCreate={() => setRoute({ name: 'create' })}
       onOpenSession={(deviceId, session) => {
-        // 用户打开会话才请求状态提醒权限。
-        // A startup permission prompt invites denial before the person has chosen a session to watch.
-        requestAlertPermissionOnce()
         setRoute({ name: 'timeline', deviceId, session })
       }}
     />

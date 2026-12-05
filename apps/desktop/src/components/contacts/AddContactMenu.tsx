@@ -51,35 +51,33 @@ function AddContactMenu({
       >
         <UserPlus />
       </DropdownMenu.Trigger>
-      {open ? (
-        <DropdownMenu.Content
-          aria-label={t('panel.addContact')}
-          side="bottom"
-          align="end"
-          sideOffset={4}
-          className="min-w-[160px]"
-          // 菜单默认会在关闭时把焦点还给触发按钮 —— 那正好盖掉落地页搜索框的 autoFocus,
-          // 于是「点菜单进去还得再点一下输入框」。选完就该能直接打字,所以这里不收口焦点。
-          // (实测:不设这个,关闭后 activeElement 是 contacts-add-menu-button。)
-          finalFocus={false}
+      <DropdownMenu.Content
+        aria-label={t('panel.addContact')}
+        side="bottom"
+        align="end"
+        sideOffset={4}
+        className="min-w-[160px]"
+        // 菜单默认会在关闭时把焦点还给触发按钮 —— 那正好盖掉落地页搜索框的 autoFocus,
+        // 于是「点菜单进去还得再点一下输入框」。选完就该能直接打字,所以这里不收口焦点。
+        // (实测:不设这个,关闭后 activeElement 是 contacts-add-menu-button。)
+        finalFocus={false}
+      >
+        <MenuItem
+          data-testid="contacts-add-menu-contact"
+          icon={<UserPlus size={15} />}
+          onClick={pick(onAddContact)}
         >
-          <MenuItem
-            data-testid="contacts-add-menu-contact"
-            icon={<UserPlus size={15} />}
-            onClick={pick(onAddContact)}
-          >
-            {t('panel.addContact')}
-          </MenuItem>
-          <MenuItem
-            data-testid="contacts-add-menu-group"
-            icon={<Users size={15} />}
-            onClick={pick(onJoinGroup)}
-          >
-            {t('joinGroup.title')}
-          </MenuItem>
-          <InviteFriendsMenuItem onSelect={pick(() => setInviteOpen(true))} />
-        </DropdownMenu.Content>
-      ) : null}
+          {t('panel.addContact')}
+        </MenuItem>
+        <MenuItem
+          data-testid="contacts-add-menu-group"
+          icon={<Users size={15} />}
+          onClick={pick(onJoinGroup)}
+        >
+          {t('joinGroup.title')}
+        </MenuItem>
+        <InviteFriendsMenuItem onSelect={pick(() => setInviteOpen(true))} />
+      </DropdownMenu.Content>
     </DropdownMenu.Root>
     {inviteOpen && <ReferralSharePreview onClose={() => setInviteOpen(false)} />}
     </>

@@ -31,6 +31,17 @@ export function deviceMachines<T extends MachineEndpoint>(devices: readonly T[])
   })
 }
 
+/**
+ * The one order of every machine list (settings, machine pickers, creation menus, group folders): this machine first, then by name.
+ * Names compare in the interface language with numbers by value (mac2 before mac10). State (online, updating, restarting,
+ * offline, asleep) shows on the row and never moves it.
+ */
+export function orderMachineList<T>(items: readonly T[], keyOf: (item: T) => { local: boolean; label: string; id: string }, locale: string): T[] {
+  return items.map(item => ({ item, ...keyOf(item) }))
+    .sort((a, b) => Number(b.local) - Number(a.local) || a.label.localeCompare(b.label, locale, { numeric: true }) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
+    .map(({ item }) => item)
+}
+
 export function deviceMachineFor<T extends MachineEndpoint>(machines: readonly DeviceMachine<T>[], deviceId: string | null): DeviceMachine<T> | undefined {
   return machines.find(machine => machine.configurations.some(device => device.device_id === deviceId))
 }

@@ -130,6 +130,7 @@ export async function prepareCreateSession(
     initialMessageId: ic.initialMessageId,
     taskChatId: ic.taskChatId,
     ...(params.birthGroup && { birthGroup: params.birthGroup }),
+    ...(params.birthExpert && { birthExpert: params.birthExpert }),
     // 首启由 hydrateSession 做(工作区要先 provision 完),所以这一行落库时**不**认领
     // session_id —— 那把尺子留给 hydrate 用。
     claimsFirstSpawn: false,

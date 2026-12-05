@@ -75,7 +75,7 @@ const agentActionSchema = z.discriminatedUnion('action', [
   z.object({ action: z.literal('bump'), source_dir: z.string().min(1) }),
   z.object({ action: z.literal('install'), ...APP_INSTALL_ARGS }),
   z.object({ action: z.literal('manage'), ...APP_MANAGE_ARGS, consent: handedConsentSchema.optional() }),
-  // #6646 Built by the host from `app_install { source_message_id }` after it read the message as this agent: the card's
+  // #6646 Built by the host from `app_install { file }` after it read the file and the message that sent it as this agent: the card's
   // message (#7290), which the install reads again as `reader`, that agent — who published it is the server's word on
   // it, never a URL.
   z.object({
@@ -945,7 +945,7 @@ async function manageAppForAgent(action: AppAgentActionOf<'manage'>, dependencie
 
 async function installAppForAgent(action: AppAgentActionOf<'install'>, dependencies: AppAgentActionDependencies): Promise<unknown> {
   if ([action.source_dir, action.market, action.app].filter((given) => given !== undefined).length !== 1) {
-    throw new Error('app_install takes exactly one of source_dir, source_message_id, market or app');
+    throw new Error('app_install takes exactly one of source_dir, file, market or app');
   }
   // A Gugu server has no window to run a page in: app_check is not offered as the next step there.
   const following = { checkAvailable: dependencies.checkSurface !== undefined && !dependencies.headless, sentToGroup: action.chat_id !== undefined };

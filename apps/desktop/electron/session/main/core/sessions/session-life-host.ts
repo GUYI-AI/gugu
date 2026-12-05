@@ -8,6 +8,8 @@ import type { PendingRow } from './session-life-adapter';
 interface SessionLifeSourceHost {
   markRead(row: PendingRow): Promise<void>;
   reportFailure(rows: readonly PendingRow[], cause: SerializedError): Promise<void>;
+  /** A person let a failed or unknown row go: its sources are settled, so nothing hands them over again. */
+  letGo(row: PendingRow): Promise<void>;
   /** The agent accepted the row (its sources are read) and the turn it ran for it failed. */
   reportTurnFailure(row: PendingRow, cause: unknown): Promise<void>;
 }
@@ -37,6 +39,11 @@ export const sessionLifeSources: SessionLifeSourceHost = {
     if (!sourced.length) return;
     if (!host) throw new Error('session-life source host is not installed');
     await host.reportFailure(sourced, cause);
+  },
+  async letGo(row) {
+    if (!row.sources.length) return;
+    if (!host) throw new Error('session-life source host is not installed');
+    await host.letGo(row);
   },
   async reportTurnFailure(row, cause) {
     if (!row.sources.length) return;

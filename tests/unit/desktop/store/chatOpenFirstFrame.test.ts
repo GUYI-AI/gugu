@@ -4,6 +4,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { act, createElement, useLayoutEffect } from 'react'
 import { chat, deferred, message, createReactHarness, renderWithAppProviders, WAIT } from '../../../support/testHarness'
+import { awaitFact } from '../../../support/awaitFact'
 import type { MessageItem } from '@gugu/core/shared/types/chat'
 import type { ChatContextValue } from '../../../../apps/desktop/src/store/chatContext'
 const msgA1: MessageItem = message({ id: 'msgA1', chat_id: 'chatA', sender_user_id: 'a1', content: 'hello from A' })
@@ -16,7 +17,8 @@ const { openImRepositoryMock, revisionListeners, revisionCoordinatorMock, coordi
   /** The realtime topics' listeners, `topic|event` → each subscription's listener. */
   channelListeners: new Map<string, Set<(payload: unknown) => void>>(),
   coordinatorFactory: vi.fn(),
-  shell: { native: false, channelReady: true, visibleChat: null as string | null, foreground: new EventTarget() },
+  shell: { native: false, channelReady: true, visibleChat: null as string | null, foreground: new EventTarget(),
+    notificationState: 'granted' as 'granted' | 'prompt', askNotifications: vi.fn(async () => 'granted' as const) },
   openImRepositoryMock: vi.fn(),
   revisionListeners: new Map<string, Set<(operations: readonly unknown[]) => void | Promise<void>>>(),
   revisionCoordinatorMock: {
@@ -40,6 +42,9 @@ vi.mock('../../../../apps/desktop/src/platform', async (original) => {
   const actual = await original<typeof import('../../../../apps/desktop/src/platform')>()
   return { ...actual, platform: { ...actual.platform,
     get kind() { return shell.native ? 'capacitor' : 'web' },
+    systemPermissions: ['notifications'],
+    checkSystemPermission: async () => shell.notificationState,
+    requestSystemPermission: shell.askNotifications,
     subscribeAppForeground: (listener: () => void) => {
       shell.foreground.addEventListener('foreground', listener)
       return () => shell.foreground.removeEventListener('foreground', listener)
@@ -463,9 +468,13 @@ describe('打开会话的第一帧', () => {
           await arrive(message({ id: `send-${seq}`, chat_id: 'chatA', seq, sender_user_id: 'a1', content: 'incoming' }))
         }
       })
-      // The last arrivals land a moment after they are delivered: leave the tail only once the window holds it.
-      await vi.waitFor(() => expect(scopedLines.get('chatA')!.messageWindow.messages.map((row) => row.seq))
-        .toEqual(Array.from({ length: 40 }, (_, index) => index + 82)), WAIT)
+      // The last arrivals land a moment after they are delivered: leave the tail only once the window holds it. A fact,
+      // not a clock (vitest.config.ts @@@no-case-budget): how long the write queue takes is the machine's load.
+      const tail = Array.from({ length: 40 }, (_, index) => index + 82)
+      await awaitFact('the window holds the tail', () => {
+        const seqs = scopedLines.get('chatA')!.messageWindow.messages.map((row) => row.seq)
+        return seqs.join() === tail.join() || undefined
+      })
       await act(async () => { scopedLines.get('chatA')!.setFollowingTail(false) })
       const before = scopedLines.get('chatA')!.messageWindow
       // A window that followed the tail stays at the reset size; it is full at 40.
@@ -650,4 +659,49 @@ describe('打开会话的第一帧', () => {
     } finally { harness.cleanup() }
   })
 
+})
+
+describe('第一次打开聊天时问通知权限', () => {
+  beforeEach(async () => {
+    clearMessageWindows('user1')
+    initializeMessageWindows('user1')
+    localStorage.clear()
+    network = deferred<void>()
+    network.resolve()
+    shell.notificationState = 'prompt'
+    shell.askNotifications.mockClear()
+    projectionStub.reset()
+    projectionStub.rows = [chatA, chatB]
+    const actual = await vi.importActual<typeof import('../../../../apps/desktop/src/lib/imRepository')>('../../../../apps/desktop/src/lib/imRepository')
+    repository = await actual.openImRepository('user1', { adapter: createMemoryLocalSyncDb() })
+    openImRepositoryMock.mockReset()
+    openImRepositoryMock.mockResolvedValue(repository)
+  })
+
+  it('opening a DM asks the system, and not at startup', async () => {
+    const harness = await mount()
+    try {
+      expect(shell.askNotifications).not.toHaveBeenCalled()
+      await act(async () => { select('chatA') })
+      await vi.waitFor(() => expect(shell.askNotifications).toHaveBeenCalledExactlyOnceWith('notifications'), WAIT)
+    } finally { await harness.cleanup() }
+  })
+
+  it('does not ask again on this device, also after the app starts again', async () => {
+    let harness = await mount()
+    try {
+      await act(async () => { select('chatA') })
+      await vi.waitFor(() => expect(shell.askNotifications).toHaveBeenCalledTimes(1), WAIT)
+      await act(async () => { select('chatB') })
+      await act(async () => { select(null) })
+      await act(async () => { select('chatA') })
+    } finally { await harness.cleanup() }
+    // The person dismissed it; Android still reports it as askable after a first refusal.
+    harness = await mount()
+    try {
+      await act(async () => { select('chatB') })
+      await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)) })
+      expect(shell.askNotifications).toHaveBeenCalledTimes(1)
+    } finally { await harness.cleanup() }
+  })
 })

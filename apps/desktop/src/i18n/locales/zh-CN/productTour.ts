@@ -15,6 +15,11 @@ export default {
   "replay": "重播",
   "retry": "重试",
   "close": "关闭",
+  "star": {
+    "title": "导览完成",
+    "body": "如果你喜欢咕咕，在 GitHub 上点个 Star，可以帮更多人发现它。",
+    "star": "在 GitHub 上点 Star"
+  },
   "steps": {
     "assistant": {
       "title": "咕咕：你的个人助理",
@@ -45,10 +50,28 @@ export default {
       "body": "查看额度，调整应用设置。"
     }
   },
+  "group": {
+    "endGuide": "结束引导",
+    "build": {
+      "menu": { "title": "先建一个群", "body": "点 +，选「新建群聊」。" },
+      "name": { "title": "起个群名", "body": "按要做的事起名，之后随时能改。" },
+      "members": { "title": "拉人进群", "body": "拉智能体或联系人进来，可以先跳过。" }
+    },
+    "inside": {
+      "agent": { "title": "在群里建智能体", "body": "建好就是群成员，谁都能 @ 它派活。" },
+      "mention": { "title": "@ 智能体，把事交给它", "body": "输入 @ 选智能体，说清要做的事。" },
+      "topic": { "title": "一件事一个话题", "body": "让智能体开个话题，进度和讨论都收在里面。" },
+      "details": { "title": "点群名，进群详情", "body": "拉人进群、添加文件夹，都在详情里。" }
+    },
+    "doneTitle": "群导览完成",
+    "doneBody": "想再看：设置 → 帮助与导览。",
+    "addMembers": "拉人进群"
+  },
   "help": {
     "label": "帮助与导览",
     "resume": "继续导览 {{current}} / {{total}}",
-    "restart": "从头开始导览"
+    "restart": "从头开始导览",
+    "group": "群导览"
   },
   "feature": {
     "split": {

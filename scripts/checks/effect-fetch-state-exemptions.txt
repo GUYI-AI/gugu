@@ -1,6 +1,7 @@
 # Findings of scripts/checks/effect-fetch-state.mts that are not a read put into component state, one line each:
 # `<path under apps/desktop/src>: <kind>(<category>) - <reason>`. Per file and kind there are as many lines as findings.
 # The categories are EXEMPTIONS in effect-fetch-state.mts. Generated from the old markers by convert-markers.py; edit by hand.
+components/ExpertAvatar.tsx: effect-flow(code) - lazy-loads the expert's face, a bundled svg chunk (import.meta.glob), not data
 components/FeedbackHost.tsx: effect-flow(command) - each feedback event gathers that report's attachments on this machine once (main: screenshot, records, logs) and opens the form with that result; nothing is polled or re-read
 components/FeedbackModal.tsx: effect-flow(view-state) - restores the unsent draft into the editable form (③ draft: the form owns it afterwards)
 components/ImagePreviewProvider.tsx: effect-flow(lifecycle) - registers the image viewer host; each request opens a modal viewer, and state holds that open viewer's handle (the PhotoSwipe instance and the items it was opened with) until it closes; its offline explanation is asked afresh on purpose (lib/fileHost.ts)
@@ -17,9 +18,6 @@ components/chat/messageActionModules.tsx: effect-flow(code) - loads a code chunk
 components/imageAnnotate/AnnotateEditor.tsx: effect-flow(render) - opens the annotation editor: decodes the viewer item's original bytes into its canvas
 components/preview/HtmlPreviewFrame.tsx: effect-flow(lifecycle) - registers a preview URL for the editor buffer in hand and releases it on cleanup
 components/preview/HtmlPreviewFrame.tsx: effect-flow(command) - pushes the edited buffer to the registered preview (debounced)
-components/productTour/ProductTour.tsx: effect-flow(command) - records that the tour started (a write)
-components/productTour/ProductTour.tsx: effect-flow(dom) - prunes a step whose target is not on screen (DOM measured)
-components/productTour/ProductTour.tsx: effect-flow(input) - tour keyboard: Enter, arrows, Esc, Tab (user input)
 components/session-watch/PhoneSessionBrowser.tsx: effect-flow(lifecycle) - mounts the live browser projection stream into this element and closes it on hide (a stream mount)
 components/session-watch/PhoneSessionBrowser.tsx: effect-flow(command) - tells the remote page its viewport size (a command); the error is that command's outcome
 components/session-watch/use-phone-input-queue.ts: effect-flow(outbox) - releases a queued phone input to its session (an outbox send); the state is the send's error

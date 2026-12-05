@@ -26,6 +26,9 @@ export function HelpSection() {
       <SettingsRow data-testid="help-tour-restart" title={t('help.restart')}
         control={<ChevronRight size={16} aria-hidden="true" className="gg-settings-row-chevron" />}
         onClick={() => request({ mode: 'restart' })} />
+      <SettingsRow data-testid="help-tour-group" title={t('help.group')}
+        control={<ChevronRight size={16} aria-hidden="true" className="gg-settings-row-chevron" />}
+        onClick={() => request({ mode: 'group' })} />
     </SettingsGroup>}
     <SettingsGroup>
       <SettingsRow

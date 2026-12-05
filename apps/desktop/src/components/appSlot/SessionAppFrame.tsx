@@ -1,9 +1,8 @@
 import type { Device } from '@gugu/core/shared/types/chat'
-import { APP_OPEN_WITH_EVENT, WORKSPACE_APP_ID, type AppOpenWithDetail } from '../../session/shared/extensions/app-runtime-protocol'
+import { APP_OPEN_WITH_EVENT, type AppOpenWithDetail } from '../../session/shared/extensions/app-runtime-protocol'
 import { AppPeekSlot } from './AppPeekSlot'
 import { PhoneAppFrame } from './PhoneAppFrame'
 import { useSessionConversation, useAgentFolderChat } from '@/lib/sessionConversation'
-import { parseExtensionTabKind } from '../../session/shared/extensions/manifest'
 
 /**
  * owner 10-16 An App's tab on the phone's session page: its page here (the phone draws it, as a desktop does), its program on
@@ -16,7 +15,7 @@ export function SessionAppFrame({ kind, device, session }: { kind: string; devic
   const tabId = session ? `session-app:${session.id}:${kind}` : `app-page:${kind}`
   // A session's tab is in the person's private chat with its agent (`AppWhere`), as on the desktop.
   const conversation = useSessionConversation(session?.id, device?.device_id)
-  const folderChat = useAgentFolderChat(parseExtensionTabKind(kind)?.extensionId === WORKSPACE_APP_ID ? session?.id : null, device?.device_id)
+  const folderChat = useAgentFolderChat(session?.id, device?.device_id)
   return (
     // What the page opens beside it (G1) goes over it, with its back first (AppPeekSlot).
     <AppPeekSlot sessionId={null} tabId={tabId} narrow>

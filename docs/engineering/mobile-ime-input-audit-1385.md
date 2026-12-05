@@ -11,9 +11,8 @@
 | 消息全局搜索 | PhoneMessageSearch → GlobalSearch 的原生 input | 公共机制；Enter 仍打开选中结果，无结果时保留词与结果页 |
 | 消息列表筛选、群内查找 | ChatListPanel / ChatSearch → SearchField | 公共机制；既有过滤和跳转保持 |
 | 伙伴／通讯录搜索 | ContactSearch → HeaderSearch → SearchField | 公共机制；原选结果／无结果逻辑保持 |
-| 项目／文件夹搜索 | HeaderSearch / ChatPickSheet / RemoteFolderPicker | 公共机制；搜索与目录选择保持 |
+| 文件夹搜索 | HeaderSearch / ChatPickSheet / RemoteFolderPicker | 公共机制；搜索与目录选择保持 |
 | 新建群、添加成员 | MemberPicker → SearchField | 公共机制；Enter 仍选成员，创建按钮仍提交 |
-| 新建项目 | PhoneNewProjectPage 原生名称 input | 公共机制；原 create 路径不变 |
 | 群／话题改名、个人备注 | InlineNameInput / AliasSheet / ContactProfileCard / MemberProfileCard | 公共机制；InlineNameInput 特殊接合：手机 Enter 只交给既有 onBlur 保存一次，防失败后再次提交；桌面原提交方式保持 |
 | 任务改名 | SessionsPage → Field.Input | 公共机制；仍走原 rename |
 | 自有 Agent 改名、设备改名 | OwnedAgentNameEditor / DeviceRenameField | 公共机制；原保存／取消保持 |
@@ -71,7 +70,6 @@
 | `packages/session-ui/src/react/primitives/input/input.stories.tsx:67` | `Input` / `"number"` | 单行：公共机制 |
 | `packages/session-ui/src/react/primitives/input/input.stories.tsx:68` | `Input` / `"search"` | 单行：公共机制 |
 | `packages/session-ui/src/react/primitives/input/index.tsx:15` | `InputPrimitive` / `{type}` | 单行：公共机制 |
-| `apps/desktop/src/mobile/partners/PhoneNewProjectPage.tsx:164` | `input` / `"text"` | 单行：公共机制 |
 | `apps/desktop/src/mobile/share-intake/ShareIntakeSheet.tsx:107` | `SearchField` / `"search"` | 单行：公共机制 |
 | `apps/desktop/src/components/session-watch/SessionConversation.tsx:211` | `input` / `"file"` | 非文本控件：过滤 |
 | `apps/desktop/src/components/session-watch/TimelineView.tsx:229` | `Field.Input` / `"text"` | 多行：保留原回车规则 |
@@ -173,7 +171,6 @@
 | `apps/desktop/src/session/renderer/features/library/prompts/prompt-modal.tsx:56` | `Input` / `"text"` | 单行：公共机制 |
 | `apps/desktop/src/session/renderer/features/integrations/integration-setup-modal.tsx:472` | `Input` / `{field.secret && !shown ? 'password' : 'text'}` | 单行：公共机制 |
 | `apps/desktop/src/session/renderer/features/browser/browser-toolbar.tsx:198` | `Input` / `"text"` | 单行：公共机制 |
-| `apps/desktop/src/session/renderer/features/projects/components/create-project-name-modal.tsx:110` | `Input` / `"text"` | 单行：公共机制 |
 | `apps/desktop/src/session/renderer/features/settings/subscriptions/SubscriptionConnections.tsx:314` | `Input` / `"password"` | 单行：公共机制 |
 | `apps/desktop/src/session/renderer/features/settings/subscriptions/SubscriptionConnections.tsx:324` | `input` / `"checkbox"` | 非文本控件：过滤 |
 | `apps/desktop/src/session/renderer/features/settings/subscriptions/SubscriptionConnections.tsx:334` | `Input` / `"url"` | 单行：公共机制 |
