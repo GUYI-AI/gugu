@@ -40,8 +40,9 @@ const openFolder = async (machine: string | null, path: string) => (await openFo
 
 /**
  * Every Agent is born with a folder (owner 12-04): there is no 「不用文件夹」. In a group (`required`) it is one of the
- * group's mounts; outside one it defaults to the folder last used, else the computer's first mounted folder; with none
- * the folder dialog opens and creation waits until a folder is chosen (picked or made there).
+ * group's mounts; outside one it defaults to the folder last used, else the computer's first mounted folder. With none,
+ * nothing is asked until send is pressed (design review 12-05, the New Agent page and a group's Create Agent page
+ * alike): then the folder menu when a folder here can be used, else the folder dialog (askFolder).
  */
 function useAgentFolderChoice({ memoryKey, chatId, required = false, initial }: { memoryKey: string; chatId: string | null; required?: boolean; initial?: Selection }) {
   const { translate } = useSessionMessages();
@@ -109,21 +110,27 @@ function useAgentFolderChoice({ memoryKey, chatId, required = false, initial }: 
   const opened = opening.data;
   const defaultFailed = opening.isError && sameFolder(opening.variables, defaultPlace);
   const choice = selection ? selection.folder : path && sameFolder(opened, defaultPlace) ? opened : null;
-  const prompted = useRef(false);
-  useEffect(() => {
-    if (!selection && !waiting && !readFailed && !missing && !defaultPlace && localDeviceId && !prompted.current) {
-      prompted.current = true;
-      void browse.browse(null);
-    }
-  }, [selection, waiting, readFailed, missing, defaultPlace, localDeviceId, browse]);
   const target = choice?.projectId;
   useEnsureMounted(target ? [target] : []);
   const context = useMachineCreateContext(remote ? { deviceId: remote, projectId: target } : null);
-  const pending = Boolean(waiting || readFailed || browse.browsing || (path && !choice && !defaultFailed) || !choice);
-  // Nothing chosen and nothing on its way: say what is missing, as the phone does for a group with no folder.
-  const unchosen = !choice && !waiting && !readFailed && !browse.browsing && !path;
+  // No folder yet is not pending: the person may write and press send, and is asked then (askFolder).
+  const pending = Boolean(waiting || readFailed || browse.browsing || (path && !choice && !defaultFailed));
+  // A send with no folder asks for one: the folder menu when a folder it offers can be used now, else the folder dialog.
+  // It answers whether one was chosen; the send waits for it (NewSessionComposer), and a cancel leaves the words as they are.
+  const [menuOpen, setMenuOpen] = useState(false);
+  const asking = useRef<((chosen: boolean) => void) | null>(null);
+  const answer = (chosen: Promise<boolean> | boolean) => {
+    const reply = asking.current;
+    asking.current = null;
+    void Promise.resolve(chosen).then((value) => reply?.(value));
+  };
+  const askFolder = () => new Promise<boolean>((resolve) => {
+    asking.current = resolve;
+    if (places.some(available)) setMenuOpen(true);
+    else answer(browse.browse(remote));
+  });
 
-  const pickFolder = (folder: ComposerFolderPlace) => { void browse.pick(folder); };
+  const pickFolder = (folder: ComposerFolderPlace) => { answer(browse.pick(folder)); };
   const pickDevice = (nextId: string | null) => {
     setSelection({ deviceId: nextId, folder: null });
     browse.clearFailed();
@@ -147,7 +154,9 @@ function useAgentFolderChoice({ memoryKey, chatId, required = false, initial }: 
         available={available}
         lastUsedLabel={lastUsedLabel}
         onPick={pickFolder}
-        onBrowse={(machine) => void browse.browse(machine)}
+        onBrowse={(machine) => answer(browse.browse(machine))}
+        open={menuOpen}
+        onOpenChange={(open) => { setMenuOpen(open); if (!open) answer(false); }}
         canBrowse={browse.canBrowse}
         disabled={browse.browsing}
       />
@@ -158,9 +167,10 @@ function useAgentFolderChoice({ memoryKey, chatId, required = false, initial }: 
       ...machineComposerProps(context, {
         projectId: target,
         blockReason: mountFailed ? translate('groupAgent.folderMountFailed') : browse.failed || defaultFailed ? translate('groupAgent.folderFailed')
-          : missing ? translate('groupAgent.folderMissing') : unchosen ? translate('groupAgent.folderNeeded') : null,
+          : missing ? translate('groupAgent.folderMissing') : null,
         isContextPending: pending,
       }),
+      ...(!choice && !pending && { askFolder }),
     },
     remember: () => {
       if (required || !userId) return;
