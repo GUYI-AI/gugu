@@ -1,11 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { startable, type FoldJob, type FoldLane } from './fold-schedule';
 
+type Width = Record<FoldLane, number>;
+
 type Job = FoldJob & { id: number };
 const job = (id: number, session: string, lane: FoldLane): Job => ({ id, session, lane });
 
 /** A run of random asks and finishes, folds started as `startable` says; returns the first rule broken, if any. */
-function simulate(seed: number) {
+function simulate(seed: number, width: Width) {
   let state = seed;
   const random = (n: number) => { state = (state * 1103515245 + 12345) % 2 ** 31; return state % n; };
   const queued: Job[] = [];
@@ -21,17 +23,19 @@ function simulate(seed: number) {
     } else {
       running.splice(random(running.length), 1);
     }
-    for (const start of startable(queued, running)) {
+    for (const start of startable(queued, running, width)) {
       queued.splice(queued.indexOf(start), 1);
       running.push(start);
       started.push(start);
     }
-    // At most one fold per lane, so at most two, and never two of one session.
-    if (new Set(running.map((j) => j.lane)).size !== running.length) return { broken: `two in a lane at step ${step}`, asked, started };
+    // At most a lane's width of folds in it, and never two of one session.
+    for (const lane of ['open', 'index'] as const) {
+      if (running.filter((j) => j.lane === lane).length > width[lane]) return { broken: `${lane} over its width at step ${step}`, asked, started };
+    }
     if (new Set(running.map((j) => j.session)).size !== running.length) return { broken: `one session twice at step ${step}`, asked, started };
     // Nothing left waiting that could start: a queued fold waits for its lane, or for an earlier fold of its session.
     for (const [index, waiting] of queued.entries()) {
-      const laneBusy = running.some((j) => j.lane === waiting.lane);
+      const laneBusy = running.filter((j) => j.lane === waiting.lane).length >= width[waiting.lane];
       const sessionBusy = [...running, ...queued.slice(0, index)].some((j) => j.session === waiting.session);
       if (!laneBusy && !sessionBusy) return { broken: `fold ${waiting.id} left waiting at step ${step}`, asked, started };
     }
@@ -42,7 +46,8 @@ function simulate(seed: number) {
 describe('which folds the fold thread starts', () => {
   it('keeps every rule however asks and finishes interleave', () => {
     for (let seed = 1; seed <= 200; seed += 1) {
-      const { broken, asked, started } = simulate(seed);
+      const width = { open: 1 + (seed % 3), index: 1 + (seed % 2) };
+      const { broken, asked, started } = simulate(seed, width);
       expect(broken, `seed ${seed}`).toBeNull();
       // A session's folds start in the order asked.
       for (const session of new Set(asked.map((j) => j.session))) {
@@ -63,6 +68,11 @@ describe('which folds the fold thread starts', () => {
   it('a fold held behind its own session lets the next of its lane go first', () => {
     const queued = [job(2, 'big', 'open'), job(3, 'small', 'open')];
     expect(startable(queued, [job(1, 'big', 'index')]).map((j) => j.id)).toEqual([3]);
+  });
+
+  it('a lane two wide runs two of its folds, of different sessions', () => {
+    const queued = [job(2, 'a', 'open'), job(3, 'a', 'open'), job(4, 'b', 'open'), job(5, 'c', 'open')];
+    expect(startable(queued, [job(1, 'big', 'index')], { open: 2, index: 1 }).map((j) => j.id)).toEqual([2, 4]);
   });
 
   it('starts one of each lane at once from idle, the first asked of each', () => {
