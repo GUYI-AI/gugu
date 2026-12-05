@@ -8,9 +8,10 @@ import { liveSessions } from './subscription-migration';
 /**
  * A Claude process holds the token it started with for its whole life (`CLAUDE_CODE_OAUTH_TOKEN` is read once). So a
  * session that references the person's sign-in is moved to a fresh token between turns: when a turn ends (and on a
- * slow timer for idle sessions) any idle session whose token would not outlast another turn is renewed in the
- * person's root and rotated, so its next message starts a new process that resumes the same conversation. A busy
- * session is never interrupted; the provider's own 401 handling stays as the fallback, not the path.
+ * slow timer for idle sessions) any idle session whose token would not outlast another turn is rotated as soon as a
+ * renewed token exists, so its next message starts a new process that resumes the same conversation. The CLI renews
+ * only in its last minutes, so a long turn that crosses the expiry fails once and resumes on the renewed token.
+ * A busy session is never interrupted.
  */
 const CHECK_INTERVAL_MS = 60_000;
 const spawned = new Map<string, { expiresAt: number; unwatch: () => void }>();
@@ -38,12 +39,12 @@ export function checkClaudeSessionTokens(now = Date.now()): Promise<void> {
     try {
       const live = new Map(liveSessions('claude').map((session) => [session.sessionId, session]));
       for (const sessionId of [...spawned.keys()]) if (!live.has(sessionId)) forget(sessionId);
-      const due = [...spawned].filter(([sessionId, { expiresAt }]) => !live.get(sessionId)!.busy && expiresAt <= now + CLAUDE_TURN_BUDGET_MS)
-        .map(([sessionId]) => sessionId);
-      if (!due.length) return;
-      // Renew first: rotating onto the same short-lived token would gain nothing.
+      const short = [...spawned].filter(([sessionId, { expiresAt }]) => !live.get(sessionId)!.busy && expiresAt <= now + CLAUDE_TURN_BUDGET_MS);
+      if (!short.length) return;
+      // The CLI renews only near expiry; until then this hands back the same token and nothing moves.
       const access = await nativeClaudeAccess({ ...process.env, ...loginShellEnv() });
-      if (!access?.expiresAt || access.expiresAt <= now + CLAUDE_TURN_BUDGET_MS) return;
+      const due = short.filter(([, { expiresAt }]) => access?.expiresAt !== undefined && access.expiresAt > expiresAt).map(([sessionId]) => sessionId);
+      if (!due.length) return;
       for (const sessionId of due) forget(sessionId);
       await sessionLife().rotate(due, async () => {});
     } catch (error) {
