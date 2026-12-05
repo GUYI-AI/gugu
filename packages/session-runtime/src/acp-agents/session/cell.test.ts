@@ -3770,6 +3770,19 @@ describe('a turn refused on a referenced sign-in', () => {
     expect(result).toEqual({ success: true, data: { queued: false, resumes: true } });
   });
 
+  it('stops the same way when the prompt itself is refused, dropping the notice its data repeats', async () => {
+    const agent = new FakeAcpAgent();
+    const { cell } = makeCell(agent, { credentialReference: true });
+    agent.prompt = vi.fn(async () => {
+      cell.push({ kind: 'message', role: 'assistant', messageId: null, text: expired.message });
+      throw Object.assign(new Error('Internal error'), { code: -32603, data: { errorKind: 'authentication_failed', details: `Failed to authenticate. API Error: 401 ${expired.message}` } });
+    });
+    await cell.prompt({ text: 'long task', clientMessageId: 'm-2' });
+    const turn = cell.history().committed.at(-1)!;
+    expect(turn.outcome).toEqual({ kind: 'cancelled', reason: 'resumed' });
+    expect(turn.items.some(item => item.kind === 'message' && item.role === 'assistant')).toBe(false);
+  });
+
   it('the continuation is not drawn as the person\'s words, and its own refusal is a sign-in they renew in their terminal', async () => {
     const agent = new FakeAcpAgent();
     const { cell } = makeCell(agent, { credentialReference: true });

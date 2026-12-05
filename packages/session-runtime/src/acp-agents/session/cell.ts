@@ -713,7 +713,8 @@ export class SessionCell {
       && this.machine.phase.kind === 'ready') {
       const classified = classifyTurnFailure({ at: 'prompt', cause: event.error,
         hostCredentials: this.deps.hostCredentials, customModelKey: this.deps.customModelKey, closeRequested: this.closeRequested,
-        credentialRefusal: this.credentialRefusal, credentialReference: this.deps.credentialReference, resumable: this.resumable(request) });
+        credentialRefusal: this.credentialRefusal, credentialReference: this.deps.credentialReference, resumable: this.resumable() });
+      this.dropResumedNotice(classified.outcome, event.error);
       this.rawLog.record({ kind: 'prompt_result', sessionId: this.acpSessionId, stopReason: null, error: event.error });
       this.endWork(classified.outcome, { dequeueQueuedPrompt: this.dequeueAfterFailure });
     }
@@ -724,9 +725,23 @@ export class SessionCell {
     }
   }
 
-  /** A sign-in refusal of this turn is continued by the host on the renewed sign-in, once: not when it already is that continuation. */
-  private resumable(request: PromptRequest | undefined): boolean {
-    return !!this.deps.credentialReference && !!request && !request.prompt.continues;
+  /**
+   * A turn that continues on a renewed sign-in shows nothing of its failure, not even the notice the harness wrote of it
+   * as the agent's words (Claude's "Failed to authenticate. API Error: 401 …"): the failure, wherever its fields carry
+   * the text, names that notice.
+   */
+  private dropResumedNotice(outcome: TranscriptTurnOutcome, cause: unknown): void {
+    if (outcome.kind !== 'cancelled' || outcome.reason !== 'resumed') return;
+    if (!this.transcript.dropFailureNotice(JSON.stringify(cause))) {
+      this.deps.logger.info('SessionCell: a resumed turn ended with no notice of its failure to drop', { sessionId: this.sessionId });
+    }
+  }
+
+  /** A sign-in refusal of the active turn is continued by the host on the renewed sign-in, once: not when it already is that continuation. */
+  private resumable(): boolean {
+    const turn = this.transcript.activeTurn;
+    return !!this.deps.credentialReference && !!turn
+      && !turn.items.some(item => item.kind === 'message' && item.role === 'user' && item._meta?.[GUGU_CONTINUATION] === true);
   }
 
   private requeueTokenBoundaryPrompt(event: Extract<NormalizedEvent, { kind: 'prompt_result' }>, request: PromptRequest | undefined): void {
@@ -1795,16 +1810,12 @@ export class SessionCell {
     // A delivery the provider refused at its token boundary is kept for the next turn (`requeuedAfterTokenBoundary`):
     // that is the delivery's fact, handed to whoever sent it. The turn still ended as it ended (turn-identity C6).
     const requeued = this.requeuedAfterTokenBoundary;
-    const owner = [...this.requests.values()].find(request => request.cycle === this.activeTurnCompletion && !request.steered);
     const classified = classifyTurnFailure({ at: 'prompt',
       cause: toSerializedError(event.error ? Object.assign(new Error(event.error.message), event.error) : new Error('Foreground ended with an error')),
       hostCredentials: this.deps.hostCredentials, customModelKey: this.deps.customModelKey, closeRequested: this.closeRequested,
-      credentialRefusal: this.credentialRefusal, credentialReference: this.deps.credentialReference, resumable: this.resumable(owner) });
+      credentialRefusal: this.credentialRefusal, credentialReference: this.deps.credentialReference, resumable: this.resumable() });
     if (classified.outcome.kind === 'error') this.deps.logger.error('SessionCell: prompt failed', { sessionId: this.sessionId, providerId: this.deps.providerId, acpSessionId: this.acpSessionId, cause: event.error });
-    // A turn that continues on a renewed sign-in shows nothing of its failure, not even the harness's notice of it.
-    if (classified.outcome.kind === 'cancelled' && classified.outcome.reason === 'resumed' && event.error?.message) {
-      this.transcript.dropFailureNotice(event.error.message);
-    }
+    if (event.error) this.dropResumedNotice(classified.outcome, event.error);
     if (this.endWork(classified.outcome, { foreground: event, dequeueQueuedPrompt: requeued ? false : this.dequeueAfterFailure,
       ...(requeued ? { result: ok({ queued: true, requeuedAfterTokenBoundary: true }) } : {}) })) this.lastFailureProvisional = classified.provisional;
   }
