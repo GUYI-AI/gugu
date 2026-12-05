@@ -6,7 +6,10 @@ import { createNode, createReactHarness } from '../../../support/testHarness'
 
 const clock = vi.hoisted(() => ({ now: 0 }))
 vi.mock('@gugu/core/shared/serverClock', () => ({ serverNow: () => clock.now }))
-vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }))
+vi.mock('react-i18next', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('react-i18next')>()),
+  useTranslation: () => ({ t: (key: string) => key }),
+}))
 
 const { useShownAgentName } = await import('../../../../apps/desktop/src/hooks/useShownAgentName')
 const { SESSION_TITLE_TIMEOUT_MS } = await import('@gugu/core/shared/agentDefaultName')
