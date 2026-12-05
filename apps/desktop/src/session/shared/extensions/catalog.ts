@@ -210,6 +210,18 @@ export function localizedPromptText(
 }
 
 /**
+ * 「这版改了什么」给 `locale` 的读者看哪一份:市场那一版有各语言的(索引仓 `store/whats-new.<tag>.md`,键同 `about`)
+ * 就挑这种语言的(先完整标签,再语言前缀),没有就是 `releaseNotes`(defaultLocale 那份;早于各语言那一键发布的版本只有它)。
+ */
+export function localizedReleaseNotes<Notes extends string | undefined>(
+  notes: { releaseNotes: Notes; releaseNotesLocalized?: Record<string, string> },
+  locale: string
+): Notes | string {
+  const table = notes.releaseNotesLocalized ?? {};
+  return table[locale] ?? Object.entries(table).find(([tag]) => sameLanguage(tag, locale))?.[1] ?? notes.releaseNotes;
+}
+
+/**
  * 产品页能换成哪几种语言:`defaultLocale` 和 `localized` 的每一个(同一语言只取一个),界面语言那一格打头,没有就是 `defaultLocale`。
  * 每一格的 `locale` 原样交给 `localizedManifestText`,也是市场 `about` 的键。只有一格 = 没得换。
  */
