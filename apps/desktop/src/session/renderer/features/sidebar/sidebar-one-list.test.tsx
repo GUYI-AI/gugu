@@ -104,18 +104,21 @@ describe('rows that are not a conversation yet', () => {
     expect(ends.tail.map((row) => row.id)).toEqual(['task:older', 'sample']);
   });
 
-  it('the handed-over task carries what the row needs: when it was created, its agent once minted, and its open', async () => {
+  it('the handed-over task carries when it was created, and the open its row needs', async () => {
     const created = Date.parse('2026-12-05T10:00:05.000Z');
     state.sessions = [{ projectId: 'workspace', sessionId: 'just-created', time: created, agentUserId: null }];
     await render();
+    // No identity yet: the row draws a placeholder in its face's place until the host mints one (AgentFace).
     expect(readSidebarFreshAgents()).toMatchObject([{ sessionId: 'just-created', agentUserId: null, time: created, lit: false }]);
-
-    walked.lit = 'task:just-created';
-    state.sessions = [{ projectId: 'workspace', sessionId: 'just-created', time: created, agentUserId: 'agent-new' }];
-    await render();
-    expect(readSidebarFreshAgents()).toMatchObject([{ agentUserId: 'agent-new', lit: true }]);
     readSidebarFreshAgents()[0]!.open();
     expect(walked.opened).toEqual(['task:just-created']);
+  });
+
+  it('once the host mints its agent, the row has a face to draw; its page open lights it', async () => {
+    walked.lit = 'task:just-created';
+    state.sessions = [{ projectId: 'workspace', sessionId: 'just-created', time: Date.parse('2026-12-05T10:00:05.000Z'), agentUserId: 'agent-new' }];
+    await render();
+    expect(readSidebarFreshAgents()).toMatchObject([{ agentUserId: 'agent-new', lit: true }]);
   });
 
   it('once its conversation is in the chat list, the task is that row only: handed over no more', async () => {

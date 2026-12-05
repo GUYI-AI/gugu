@@ -406,7 +406,7 @@ export function ChatListPanel({
     const end = (row: OneListEndRow): WalkRow => ({ id: row.id, lit: row.lit, open: () => row.open() })
     // #2304 a just-created agent's row is walked where it is drawn, among the conversations — ❌ at an end, which is
     // neither where the eye finds it nor where its conversation will be.
-    const body: WalkRow[] = [...pinnedRows, ...normalAndFresh].map((line) => line.fresh
+    const body: WalkRow[] = sidebarLines.map((line) => line.fresh
       ? { id: `task:${line.fresh.sessionId}`, lit: () => Boolean(line.fresh?.lit), open: () => line.fresh?.open() }
       : chatRow(line.row))
     return [...head.map(end), ...body, ...tail.map(end)]
