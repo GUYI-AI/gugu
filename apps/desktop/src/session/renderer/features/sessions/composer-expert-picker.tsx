@@ -137,9 +137,9 @@ export function ComposerExpertPicker({ choice, onPick, teams = true, onOpenMarke
           ) : null}
         </div>
         <div className="flex items-center gap-2 border-t border-[var(--border)] px-3 py-2 text-[length:var(--font-caption)] text-(--em-foreground-muted)">
-          <DropdownMenu.Item className="flex cursor-pointer items-center gap-1.5 rounded px-1 outline-none data-highlighted:bg-(--em-surface-base-hover)" onClick={onOpenMarket} data-testid="composer-expert-market">
-            <LayoutGrid size={12} aria-hidden />{translate('expert.toMarket')}
-          </DropdownMenu.Item>
+          <MenuItem className="!h-auto !min-h-0 !px-1 !py-0.5" icon={<LayoutGrid size={12} aria-hidden />} onClick={onOpenMarket} data-testid="composer-expert-market">
+            {translate('expert.toMarket')}
+          </MenuItem>
           <span className="ms-auto flex items-center gap-1"><Key><ArrowUp size={10} /></Key><Key><ArrowDown size={10} /></Key>{translate('expert.keysSelect')}</span>
           <span className="flex items-center gap-1"><Key>↵</Key>{translate('expert.keysConfirm')}</span>
         </div>
