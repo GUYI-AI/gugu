@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -301,7 +302,7 @@ describe('inner sidebar', () => {
     openChat('group');
     await render();
     // jsdom lays nothing out, so the check is that both title rows are what the column's title rules select.
-    const css = readFileSync(new URL('./inner-sidebar-head.css', import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+    const css = readFileSync(join(process.cwd(), 'apps/desktop/src/session/renderer/features/sidebar/inner-sidebar-head.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
     const selectorOf = (declaration: string) => css.split('}').find((rule) => rule.includes(declaration))!.split('{')[0].trim();
     const mine = host.querySelector('[data-inner-sidebar-section="agents"] > :first-child')!;
     const joined = host.querySelector('[data-inner-joined-agents] > :first-child')!;
