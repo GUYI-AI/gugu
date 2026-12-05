@@ -10,6 +10,13 @@ import { createChatState } from '@session-chat/state/chat-state';
 import { createChatView } from '@session-chat/chat-view';
 import type { ChatCommands } from '@session-chat/commands';
 import type { TranscriptTurn } from '@session-chat/model';
+import type { PendingPrompt } from '@session-chat/state/pending-prompt';
+import { batch } from 'solid-js';
+import { splitActiveTurn } from '../../../../session-core/src/session-record/runtime-turn';
+import { applyTranscriptSnapshot, planHistorySync } from '../../../../../apps/desktop/src/components/assistant-ui/transcript-sync';
+import { projectSessionPendingDeliveries } from '../../../../../apps/desktop/src/lib/pendingSessionDeliveries';
+import { projectPhonePendingInputs } from '../../../../../apps/desktop/src/components/session-watch/phone-pending-inputs';
+import type { LifeView } from '../../../../../apps/desktop/src/session/shared/core/sessions/session-life';
 import { untilStable } from '../../../../../tests/support/awaitCondition';
 import { frameRules, onScreen, settleRules, wordsInPage, type Ledger, type Promised, type RuleId, type Violation } from './rules';
 
@@ -97,12 +104,13 @@ export async function runScenario(scenario: Scenario, shotDir: string): Promise<
   const processes = new Map<string, 'live' | 'done'>();
   const shownOnce = new Set<string>();
   const owedFrames = new Map<string, number>();
+  const withdrawn = new Map<string, { text: string; frames: number }>();
   let order = 0;
   const ledger = (): Ledger => {
     const list = [...promised.values()].sort((a, b) => a.order - b.order);
     const tail = list.slice(-(scenario.tail ?? list.length));
     const ended = new Set([...processes].filter(([, phase]) => phase === 'done').map(([id]) => id));
-    return { promised: list, mustShow: new Set(tail.map((p) => p.id)), toggled: userOpen, ended, shownOnce, owedFrames };
+    return { promised: list, mustShow: new Set(tail.map((p) => p.id)), toggled: userOpen, ended, shownOnce, owedFrames, withdrawn };
   };
 
   const findings: Finding[] = [];
@@ -145,6 +153,7 @@ export async function runScenario(scenario: Scenario, shotDir: string): Promise<
     if (!sampling) return;
     if (paused) { requestAnimationFrame(sample); return; }
     frame += 1;
+    for (const w of withdrawn.values()) w.frames += 1;
     const now = ledger();
     const visible = onScreen(host, now.promised);
     for (const p of now.promised) {
@@ -203,7 +212,12 @@ export async function runScenario(scenario: Scenario, shotDir: string): Promise<
     for (stepIndex = 0; stepIndex < scenario.steps.length; stepIndex += 1) {
       const step = scenario.steps[stepIndex]!;
       for (const p of step.promise ?? []) if (!promised.has(p.id)) promised.set(p.id, { ...p, order: order++ });
-      for (const id of step.withdraw ?? []) { promised.delete(id); shownOnce.delete(id); owedFrames.delete(id); }
+      for (const p of step.promise ?? []) withdrawn.delete(p.id);
+      for (const id of step.withdraw ?? []) {
+        const gone = promised.get(id);
+        if (gone) withdrawn.set(id, { text: gone.text, frames: 0 });
+        promised.delete(id); shownOnce.delete(id); owedFrames.delete(id);
+      }
       if (step.toggle) {
         const row = host.querySelector<HTMLElement>(`[data-conversation-process="${CSS.escape(step.toggle)}"]`);
         const open = row?.getAttribute('aria-expanded') === 'true';
@@ -240,43 +254,132 @@ export async function runScenario(scenario: Scenario, shotDir: string): Promise<
   return { scenario: scenario.id, sources: scenario.sources, frames: frame, findings, firstByRule };
 }
 
+/** A folded record (fold.test.ts): live snapshots as keys into one turn table, plus the record read cold at the end. */
+export type Folded = {
+  name: string;
+  table: Record<string, TranscriptTurn>;
+  steps: { lines: number; keys: string[]; expected: Expected[]; arrivals: { line: number; part: number; text: string }[] }[];
+  cold: { lines: number; turns: TranscriptTurn[]; expected: Expected[] };
+  error: string | null;
+};
+type Expected = { id: string; line: number; text: string };
+
 /**
- * A folded record (fold.test.ts) as host steps: each prefix snapshot seeds the finished turns and sets the open one.
- * What must show is what the person typed, counted from the raw lines (`expected`), never from the folded turns.
+ * @@@host - what the session page's host does with one update (session-transcript-view.aui.tsx): split off the running
+ * turn (`splitActiveTurn`), write history by the cheapest step against what it wrote last (`planHistorySync`, by
+ * reference), and set the pending prompt and pending messages, all in one Solid batch.
  */
-export function recordScenario(folded: { name: string; steps: { lines: number; turns: TranscriptTurn[]; expected: { id: string; line: number; text: string }[] }[] }): Scenario {
+export function createHostFeed(state: Mounted['state']) {
+  let written: readonly TranscriptTurn[] = [];
+  return (turns: readonly TranscriptTurn[], pendingPrompt: PendingPrompt | null, pendingMessages: PendingPrompt[]) => {
+    const { settled, active } = splitActiveTurn(turns, undefined);
+    batch(() => {
+      applyTranscriptSnapshot(state.transcript, planHistorySync(written, settled), active);
+      written = settled;
+      state.session.setPendingPrompt(pendingPrompt);
+      state.session.setPendingMessages(pendingMessages);
+    });
+    return { settled, active };
+  };
+}
+
+/** How the host's updates reach the page while a record is written. */
+export type Timing = {
+  name: string;
+  /** Feed every `every`-th snapshot only: updates that coalesce into one render. */
+  every: number;
+  /** Steps an input stays in the host's queue as dispatching after the record has it (its receipt is late). The host's
+   * view never lists an accepted row (session-pending.ts `unaccepted`), so a late row is a dispatching one. */
+  receiptLag: number;
+  /** Midway, a typed send sits in the host's queue for a few steps, then leaves it unsent: the person discards it
+   * (session-life.ts `discardRow`; only an ordinary prompt row can go that way). The record never has it. */
+  takeBack?: boolean;
+};
+
+export const TIMINGS: Timing[] = [
+  { name: 'live', every: 1, receiptLag: 0, takeBack: true },
+  { name: 'burst', every: 3, receiptLag: 0 },
+  { name: 'late-receipt', every: 1, receiptLag: 2 },
+];
+
+/**
+ * A folded record as host updates under one timing. Each input is in the host's queue from the step before the record
+ * has it (a person's delivery as a pending message through `projectSessionPendingDeliveries`, typed words as the pending
+ * prompt through `projectPhonePendingInputs`: the host's own projectors) until its receipt clears, `receiptLag` steps after the record has it. What must
+ * show is counted from the raw lines (`expected`), never from the folded turns, and from the moment it is queued.
+ */
+export function recordScenario(folded: Folded, timing: Timing): Scenario {
+  const snaps = folded.steps.filter((_, i, all) => i % timing.every === timing.every - 1 || i === all.length - 1);
+  const turnsOf = (keys: string[]) => keys.map((key) => folded.table[key]!);
+  const at = (i: number) => folded.steps.indexOf(snaps[i]!);
   let before = new Set<string>();
-  const steps: Step[] = folded.steps.map((snap) => {
-    const done = snap.turns.filter((turn) => turn.endedAt !== undefined);
-    const live = snap.turns.find((turn) => turn.endedAt === undefined) ?? null;
-    const promise = snap.expected.map((typed) => ({ id: `line:${typed.id}`, text: typed.text }));
-    // A rewind or rollback takes messages out of the record: the host withdraws them.
+  let projected: PendingPrompt[] = [];
+  let prompts: PendingPrompt[] = [];
+  let feed: ReturnType<typeof createHostFeed> | null = null;
+  const takeBackAt = timing.takeBack && snaps.length > 6 ? Math.floor(snaps.length / 2) : -1;
+  const takenBack = [{ line: 0, part: 0, text: '这条发出去又撤回了，别回' }];
+  const steps: Step[] = snaps.map((snap, i) => {
+    const turns = turnsOf(snap.keys);
+    const self = at(i);
+    const next = folded.steps[self + 1];
+    // Queued: the next snapshot's inputs (sent, not in the record yet) and this one's, while their receipt lags.
+    // Only inputs the host had queued before (a fed snapshot ago) can still be there dispatching: the page opens on a
+    // record whose earlier inputs are long gone from the queue.
+    const landedFrom = Math.max(at(0) + 1, self - timing.receiptLag + 1);
+    const queued = [
+      ...folded.steps.slice(landedFrom, self + 1).flatMap((s) => s.arrivals.map((a) => ({ ...a, state: 'dispatching' as const }))),
+      ...(next?.arrivals ?? []).map((a) => ({ ...a, state: 'queued' as const })),
+      ...(takeBackAt >= 0 && i >= takeBackAt && i < takeBackAt + 3 ? takenBack.map((a) => ({ ...a, state: 'queued' as const })) : []),
+    ];
+    const deliveries = queued.filter((a) => a.text.includes('<gugu_delivery'));
+    const typed = queued.filter((a) => !a.text.includes('<gugu_delivery'));
+    const ahead = new Map((next?.expected ?? []).map((e) => [e.id, e]));
+    const pendingExpected = queued.flatMap((a) => [...ahead.values()].filter((e) => e.line === a.line));
+    const promise = [...snap.expected, ...pendingExpected.filter((e) => !snap.expected.some((x) => x.id === e.id))]
+      .map((e) => ({ id: `line:${e.id}`, text: e.text }));
+    if (takeBackAt >= 0 && i >= takeBackAt && i < takeBackAt + 3) promise.push({ id: 'taken-back:typed', text: '这条发出去又撤回了，别回' });
     const now = new Set(promise.map((p) => p.id));
     const withdraw = [...before].filter((id) => !now.has(id));
     before = now;
     const processes: Record<string, 'live' | 'done'> = {};
-    for (const turn of snap.turns) processes[`${turn.id}:process`] = turn.endedAt === undefined ? 'live' : 'done';
+    const { active } = splitActiveTurn(turns, undefined);
+    for (const turn of turns) processes[`${turn.id}:process`] = turn === active ? 'live' : 'done';
     return {
-      note: `record lines 1-${snap.lines}`,
+      note: `record lines 1-${snap.lines}${queued.length ? ` (+${queued.length} queued)` : ''}`,
       promise,
       withdraw,
       processes,
       settle: true,
       apply: ({ state }) => {
-        state.transcript.history.seed(done);
-        state.transcript.activeTurn.set(live);
+        if (i === 0) { feed = createHostFeed(state); projected = []; prompts = []; }
+        const row = (a: (typeof queued)[number], kind: 'session-direct' | 'ordinary') => ({ seq: a.line * 100 + a.part, messageId: `row:${a.line}.${a.part}`,
+          text: a.text, preview: a.text.slice(0, 80), kind, state: a.state, failure: null, sentAt: Date.parse('2026-12-05T00:00:00Z') + a.line * 100 + a.part });
+        const life: LifeView = { sessionId: folded.name, version: i + 1, kind: 'ready', stage: null, hold: null, failure: null,
+          lastExit: null, nativeSession: null, pending: { count: deliveries.length, items: deliveries.map((a) => row(a, 'session-direct')) } } as LifeView;
+        projected = projectSessionPendingDeliveries(projected, life, turns);
+        prompts = projectPhonePendingInputs(prompts, [], typed.map((a) => row(a, 'ordinary')), turns);
+        const [prompt = null, ...more] = prompts;
+        feed!(turns, prompt, [...projected, ...more]);
       },
     };
   });
-  return { id: folded.name, sources: [folded.name], tail: 2, height: 2400, steps };
+  return { id: `${folded.name}~${timing.name}`, sources: [folded.name], tail: 2, height: 2400, steps };
 }
 
 /**
- * The same record opened later in one go: the page mounts on the whole record, as a reader reopening the session sees
- * it. Replayed prefix by prefix, a bubble that was once the newest stays expanded; opened cold it is folded.
+ * The record opened later in one go: the page mounts on the whole record read cold, as a reader reopening the session
+ * sees it. Replayed step by step, a bubble that was once the newest stays expanded; opened cold it is folded.
  */
-export function recordOpenScenario(folded: Parameters<typeof recordScenario>[0]): Scenario {
-  const last = folded.steps.at(-1)!;
-  const replay = recordScenario({ ...folded, steps: [last] });
-  return { ...replay, id: `${folded.name}@open` };
+export function recordOpenScenario(folded: Folded): Scenario {
+  const turns = folded.cold.turns;
+  const { active } = splitActiveTurn(turns, undefined);
+  const processes: Record<string, 'live' | 'done'> = {};
+  for (const turn of turns) processes[`${turn.id}:process`] = turn === active ? 'live' : 'done';
+  return { id: `${folded.name}@open`, sources: [folded.name], tail: 2, height: 2400, steps: [{
+    note: `record lines 1-${folded.cold.lines}, opened cold`,
+    promise: folded.cold.expected.map((e) => ({ id: `line:${e.id}`, text: e.text })),
+    processes,
+    settle: true,
+    apply: ({ state }) => { createHostFeed(state)(turns, null, []); },
+  }] };
 }

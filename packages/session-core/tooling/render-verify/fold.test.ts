@@ -1,6 +1,7 @@
 /**
  * Render-verify, stage 1 (node): fold native records through the product timeline (createSessionTimeline) into the
- * snapshots the session page would receive, one per record prefix, and write them for the browser stage
+ * snapshots the session page would receive: one timeline tailing the record as it is written (foldLive), plus the
+ * whole record read cold (foldCold), and write them for the browser stage
  * (src/tests/render-verify/render-verify.contract.test.tsx) to replay frame by frame.
  *
  * Inputs: every Claude / Codex fixture under session-core's __fixtures__ (blind run) and the hand-cut records in
@@ -10,7 +11,7 @@
  * reader (rawTyped below). An expectation taken from the folded turns would share any mistake the reader makes —
  * words it drops or glues to something else would vanish from the expectation too.
  */
-import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { appendFile, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -28,26 +29,68 @@ const OUT = fileURLToPath(new URL('../../../session-chat-ui/src/tests/render-ver
 const SESSION = 'f1b2c3d4-0000-4000-8000-000000000001';
 const THREAD = '019ed98a-a0ce-7f63-a9aa-04e0760a80c2';
 /** At most this many prefixes per record: long fixtures are sampled evenly, the last prefix always kept. */
-const MAX_STEPS = 24;
+const MAX_STEPS = 48;
 
 type Harness = 'claude' | 'codex';
 
-async function stageAndFold(harness: Harness, lines: string[]): Promise<unknown[]> {
+/** Where a harness keeps a record under a root, and its source over that root (`live`: tailed as it grows). */
+async function stage(harness: Harness, root: string, content: string, live: boolean): Promise<{ file: string; source: SessionRecordSource }> {
+  const options = live ? { tailDriver: 'external' as const } : { readMode: 'snapshot' as const };
+  if (harness === 'claude') {
+    await mkdir(join(root, '-work-repo'), { recursive: true });
+    const file = join(root, '-work-repo', `${SESSION}.jsonl`);
+    await writeFile(file, content);
+    return { file, source: createClaudeJsonlSource({ harness: 'claude', providerSessionId: SESSION, roots: [root] }, options) };
+  }
+  const day = join(root, '2026', '06', '18');
+  await mkdir(day, { recursive: true });
+  const file = join(day, `rollout-2026-06-18T07-03-21-${THREAD}.jsonl`);
+  await writeFile(file, content);
+  return { file, source: createCodexJsonlSource({ harness: 'codex', providerSessionId: THREAD, roots: [root] }, options) };
+}
+
+const timelineOptions = (harness: Harness) => ({ sessionId: `rv-${harness}`, now: () => Date.parse('2026-12-05T00:00:00Z') });
+
+/** The whole record read cold, as a page opened later reads it. */
+async function foldCold(harness: Harness, lines: string[]): Promise<unknown[]> {
   const root = await mkdtemp(join(tmpdir(), `render-verify-${harness}-`));
   try {
-    let source: SessionRecordSource;
-    if (harness === 'claude') {
-      await mkdir(join(root, '-work-repo'), { recursive: true });
-      await writeFile(join(root, '-work-repo', `${SESSION}.jsonl`), lines.join('\n') + '\n');
-      source = createClaudeJsonlSource({ harness: 'claude', providerSessionId: SESSION, roots: [root] }, { readMode: 'snapshot' });
-    } else {
-      const day = join(root, '2026', '06', '18');
-      await mkdir(day, { recursive: true });
-      await writeFile(join(day, `rollout-2026-06-18T07-03-21-${THREAD}.jsonl`), lines.join('\n') + '\n');
-      source = createCodexJsonlSource({ harness: 'codex', providerSessionId: THREAD, roots: [root] }, { readMode: 'snapshot' });
-    }
-    const timeline = await createSessionTimeline(source, { sessionId: `rv-${harness}`, now: () => Date.parse('2026-12-05T00:00:00Z') });
+    const { source } = await stage(harness, root, lines.join('\n') + '\n', false);
+    const timeline = await createSessionTimeline(source, timelineOptions(harness));
     try { return [...timeline.getSnapshot({ limit: 200 }).turns]; } finally { timeline.dispose(); }
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+}
+
+/**
+ * The record as the product's timeline sees it while it is written: one timeline tails the file, lines are appended
+ * prefix by prefix and read with `catchUp`. A turn the timeline did not change stays the same object, and the host
+ * compares turns by reference (transcript-sync `planHistorySync`): each snapshot is written as keys into one turn
+ * table, so the browser stage rebuilds the same sharing.
+ */
+async function foldLive(harness: Harness, lines: string[], counts: number[]): Promise<{ table: Record<string, unknown>; keys: string[][] }> {
+  const root = await mkdtemp(join(tmpdir(), `render-verify-${harness}-`));
+  try {
+    const { file, source } = await stage(harness, root, '', true);
+    const timeline = await createSessionTimeline(source, timelineOptions(harness));
+    const ids = new WeakMap<object, string>();
+    const table: Record<string, unknown> = {};
+    const keys: string[][] = [];
+    try {
+      let written = 0;
+      for (const count of counts) {
+        await appendFile(file, lines.slice(written, count).map((line) => line + '\n').join(''));
+        written = count;
+        await timeline.catchUp();
+        keys.push(timeline.getSnapshot({ limit: 200 }).turns.map((turn) => {
+          let key = ids.get(turn);
+          if (!key) { key = `t${Object.keys(table).length}`; ids.set(turn, key); table[key] = turn; }
+          return key;
+        }));
+      }
+      return { table, keys };
+    } finally { timeline.dispose(); }
   } finally {
     await rm(root, { recursive: true, force: true });
   }
@@ -72,10 +115,14 @@ type Typed = { id: string; line: number; text: string };
  * agent's delivery folds into a "Received N messages" row by design, and an envelope without from_type is told apart
  * only by the host's roster, which the replay has not: neither is expected as a card.
  */
-const DELIVERY_BODY = /<gugu_delivery\b([^>]*)>\s*<!\[CDATA\[([\s\S]*?)\]\]>/g;
+const DELIVERY_BODY = /<gugu_delivery\b([^>]*)>\s*(?:<message_context>[\s\S]*?<\/message_context>\s*)?<!\[CDATA\[([\s\S]*?)\]\]>/g;
 
-/** As a reader sees it: a link or mention shows its label (`@[name](aid:…)` → `@name`). */
-const shownText = (text: string) => text.replace(/\[([^\]]*)\]\([^)\s]*\)/g, '$1').replace(/\s+/g, ' ').trim();
+/**
+ * As a reader sees it: a link or mention shows its label (`@[name](aid:…)` → `@name`), and a line's block marker
+ * (`1. `, `- `, `> `, `# `) is drawn as a list number, bullet, quote bar or heading, not as text.
+ */
+const shownText = (text: string) => text.replace(/\[([^\]]*)\]\([^)\s]*\)/g, '$1')
+  .replace(/^[ \t]*(?:\d+[.)]|[-*+]|>|#{1,6})[ \t]+/gm, '').replace(/\s+/g, ' ').trim();
 
 /** Everything one input line shows a reader: each person's delivery, then what the person typed around them. */
 function lineMessages(text: string): string[] {
@@ -94,16 +141,26 @@ function rawTyped(harness: Harness, lines: string[]): Typed[] {
   const rows = lines.map((line) => { try { return JSON.parse(line) as Record<string, any>; } catch { return {}; } });
   const typed: Typed[] = [];
   if (harness === 'claude') {
-    const byUuid = new Map<string, number>();
-    rows.forEach((row, i) => { if (typeof row.uuid === 'string') byUuid.set(row.uuid, i); });
-    const branch = new Set<number>();
-    let at = rows.findLastIndex((row) => typeof row.uuid === 'string');
-    while (at >= 0 && !branch.has(at)) {
-      branch.add(at);
-      at = byUuid.get(rows[at]!.parentUuid) ?? -1;
-    }
+    // The tree rule (record-tree.ts), from the raw lines: only a person's prompt or a revert mark forks, when its parent
+    // is a known line other than the newest one; every line from that parent's first other child up to it is dropped.
+    const at = new Map<string, number>();
+    const dropped = new Set<number>();
+    let leaf: string | null = null;
     rows.forEach((row, i) => {
-      if (!branch.has(i)) return;
+      if (typeof row.uuid !== 'string' || row.isSidechain) return;
+      const content = row.message?.content;
+      const person = row.type === 'user' && !row.isMeta
+        && !(Array.isArray(content) && content.some((b: any) => b?.type === 'tool_result'));
+      const parent = typeof row.parentUuid === 'string' ? row.parentUuid : null;
+      if (person && parent !== null && parent !== leaf && at.has(parent)) {
+        const first = rows.findIndex((r, j) => j > at.get(parent)! && j < i && r.parentUuid === parent);
+        for (let j = first; first >= 0 && j < i; j += 1) dropped.add(j);
+      }
+      at.set(row.uuid, i);
+      leaf = row.uuid;
+    });
+    rows.forEach((row, i) => {
+      if (dropped.has(i)) return;
       let parts: unknown = null;
       if (row.type === 'user' && !row.isMeta) parts = row.message?.content;
       else if (row.type === 'attachment' && row.attachment?.type === 'queued_command') parts = row.attachment.prompt;
@@ -113,18 +170,49 @@ function rawTyped(harness: Harness, lines: string[]): Typed[] {
     });
     return typed;
   }
+  // A rollback takes back whole turns (`task_started` opens one), some of which hold no user message.
+  const turns: Typed[][] = [];
   rows.forEach((row, i) => {
     const p = row.payload ?? {};
+    if (row.type === 'event_msg' && p.type === 'task_started') { turns.push([]); return; }
     if (row.type === 'event_msg' && p.type === 'thread_rolled_back') {
-      typed.splice(Math.max(0, typed.length - (p.num_turns ?? 0)));
+      turns.splice(Math.max(0, turns.length - (p.num_turns ?? 0)));
       return;
     }
     if (row.type !== 'response_item' || p.type !== 'message' || p.role !== 'user') return;
     const text = (p.content ?? []).filter((b: any) => b?.type === 'input_text').map((b: any) => b.text).join('\n');
     const words = typedWords(text);
-    if (words) typed.push({ id: `${i + 1}:0`, line: i + 1, text: words });
+    if (!turns.length) turns.push([]);
+    if (words) turns.at(-1)!.push({ id: `${i + 1}:0`, line: i + 1, text: words });
   });
-  return typed;
+  return turns.flat();
+}
+
+/**
+ * One host queue row an input line came from, before the record has it: each delivery its own row (envelope and all),
+ * typed words one more. The record may merge them into one line (#4661); the queue never does.
+ */
+type Arrival = { line: number; part: number; text: string };
+
+const DELIVERY_BLOCK = /<gugu_delivery\b[\s\S]*?<\/gugu_delivery>/g;
+
+/** The input lines among `lines` (1-based numbers from `from`): user lines and steering attachments, Claude or Codex. */
+function rawInputs(harness: Harness, lines: string[], from: number): Arrival[] {
+  return lines.flatMap((line, i) => {
+    let row: Record<string, any>;
+    try { row = JSON.parse(line); } catch { return []; }
+    let text = '';
+    if (harness === 'claude') {
+      const parts = row.type === 'user' && !row.isMeta ? row.message?.content
+        : row.type === 'attachment' && row.attachment?.type === 'queued_command' ? row.attachment.prompt : null;
+      text = typeof parts === 'string' ? parts : Array.isArray(parts) ? parts.filter((b: any) => b?.type === 'text').map((b: any) => b.text).join('\n') : '';
+    } else if (row.type === 'response_item' && row.payload?.type === 'message' && row.payload?.role === 'user') {
+      text = (row.payload.content ?? []).filter((b: any) => b?.type === 'input_text').map((b: any) => b.text).join('\n');
+    }
+    if (!text.trim() || NOT_TYPED.test(text.trim())) return [];
+    const rest = text.replace(DELIVERY_BLOCK, '').trim();
+    return [...(text.match(DELIVERY_BLOCK) ?? []), ...(rest ? [rest] : [])].map((part, k) => ({ line: from + i, part: k, text: part }));
+  });
 }
 
 function prefixes(count: number): number[] {
@@ -150,21 +238,27 @@ async function inputs(): Promise<{ name: string; harness: Harness; file: string 
   return out;
 }
 
-it('folds every record into per-prefix timeline snapshots', { timeout: 600_000 }, async () => {
+it('folds every record into per-prefix timeline snapshots', { timeout: 1_800_000 }, async () => {
   await mkdir(OUT, { recursive: true });
   for (const input of await inputs()) {
     const lines = (await readFile(input.file, 'utf8')).split('\n').filter((line) => line.trim());
-    const steps: { lines: number; turns: unknown[]; expected: Typed[] }[] = [];
+    const counts = prefixes(lines.length);
     let error: string | null = null;
-    for (const count of prefixes(lines.length)) {
-      try {
-        const prefix = lines.slice(0, count);
-        steps.push({ lines: count, turns: await stageAndFold(input.harness, prefix), expected: rawTyped(input.harness, prefix) });
-      } catch (caught) {
-        error = `prefix ${count}: ${caught instanceof Error ? caught.message : String(caught)}`;
-        break;
-      }
+    let live: Awaited<ReturnType<typeof foldLive>> = { table: {}, keys: [] };
+    let cold: unknown[] = [];
+    try {
+      live = await foldLive(input.harness, lines, counts);
+      cold = await foldCold(input.harness, lines);
+    } catch (caught) {
+      error = caught instanceof Error ? caught.message : String(caught);
     }
-    await writeFile(join(OUT, `${input.name}.json`), JSON.stringify({ name: input.name, harness: input.harness, steps, error }));
+    const steps = live.keys.map((keys, i) => ({
+      lines: counts[i]!,
+      keys,
+      expected: rawTyped(input.harness, lines.slice(0, counts[i]!)),
+      arrivals: rawInputs(input.harness, lines.slice(i ? counts[i - 1]! : 0, counts[i]!), (i ? counts[i - 1]! : 0) + 1),
+    }));
+    await writeFile(join(OUT, `${input.name}.json`), JSON.stringify({ name: input.name, harness: input.harness, table: live.table, steps,
+      cold: { lines: lines.length, turns: cold, expected: rawTyped(input.harness, lines) }, error }));
   }
 });

@@ -12,10 +12,12 @@
  *                reader's own toggle is kept across the turn's end; and no process of a turn the host has ended is
  *                still marked live. Which segment is live is the page's call (turn-fold splits a turn at questions,
  *                arrivals and sends); the ledger only knows turns. Rows that cannot fold (no steps) are not judged.
+ * R7 gone      — a message the host withdraws (a send taken back, a branch rewound away) is off screen within
+ *                LATE_FRAMES painted frames, unless the same words are still owed by another send.
  * R9 timely    — a handed-over user message is on screen within LATE_FRAMES painted frames.
  */
 
-export type RuleId = 'R1' | 'R2' | 'R3' | 'R4' | 'R5' | 'R6' | 'R9';
+export type RuleId = 'R1' | 'R2' | 'R3' | 'R4' | 'R5' | 'R6' | 'R7' | 'R9';
 
 export const LATE_FRAMES = 10;
 
@@ -34,6 +36,8 @@ export type Ledger = {
   shownOnce: ReadonlySet<string>;
   /** Painted frames each promised id has been owed so far. */
   owedFrames: ReadonlyMap<string, number>;
+  /** Messages the host withdrew, with the painted frames since. */
+  withdrawn?: ReadonlyMap<string, { text: string; frames: number }>;
 };
 
 /**
@@ -57,7 +61,8 @@ const squash = (text: string) => text.replace(/\s+/g, '');
 /** First 48 chars, whitespace collapsed: enough to find a message's words inside a card that adds UI text. */
 export const key = (text: string) => text.replace(/\s+/g, ' ').trim().slice(0, 48);
 
-type Card = { id: string; text: string; height: number; el: HTMLElement };
+/** body: the message's own words (its text root), squashed; text: everything the card shows. */
+type Card = { id: string; text: string; body: string; height: number; el: HTMLElement };
 
 /**
  * A person's message as drawn: a user card, or a conversation card on the reader's right that holds none (a person's
@@ -66,9 +71,13 @@ type Card = { id: string; text: string; height: number; el: HTMLElement };
 function cards(host: HTMLElement): Card[] {
   const right = [...host.querySelectorAll<HTMLElement>('[data-agent-conversation-message][data-side="right"]')]
     .filter((el) => !el.querySelector('[data-user-card]'));
-  return [...host.querySelectorAll<HTMLElement>('[data-user-card]'), ...right].map((el) => ({
+  // An assistant reply is a bubble too (data-user-card on the left side): only the person's side is a user card.
+  const userCards = [...host.querySelectorAll<HTMLElement>('[data-user-card]')]
+    .filter((el) => el.closest('[data-agent-conversation-message]')?.getAttribute('data-side') !== 'left');
+  return [...userCards, ...right].map((el) => ({
     id: el.getAttribute('data-user-card') ?? el.getAttribute('data-agent-conversation-message') ?? '',
     text: (el.textContent || '').replace(/\s+/g, ' ').trim(),
+    body: squash(el.querySelector('[data-conversation-text]')?.textContent ?? el.textContent ?? ''),
     height: el.getBoundingClientRect().height,
     el,
   }));
@@ -113,8 +122,11 @@ function wordsVisible(card: HTMLElement, k: string): boolean {
 function drawnText(card: Card, promised: readonly Promised[]): string | undefined {
   let best: string | undefined;
   for (const p of promised) {
+    // A whole message must be the card's whole words ("好" is not drawn by "构建好了"); a long one, their start.
     const k = key(p.text);
-    if (k && squash(card.text).includes(squash(k)) && (!best || k.length > best.length)) best = k;
+    const whole = k.length === p.text.replace(/\s+/g, ' ').trim().length;
+    const drawn = whole ? card.body === squash(k) : card.body.startsWith(squash(k));
+    if (k && drawn && (!best || k.length > best.length)) best = k;
   }
   return best;
 }
@@ -177,6 +189,13 @@ export function frameRules(host: HTMLElement, ledger: Ledger): Violation[] {
   }
 
   // R5: a message that was on screen stays; R9: a message is on screen soon after it is handed over.
+  // R7: a withdrawn message leaves the screen (the same words still owed by another send may stay).
+  for (const [id, w] of ledger.withdrawn ?? []) {
+    if (w.frames <= LATE_FRAMES || ledger.promised.some((p) => key(p.text) === key(w.text))) continue;
+    const drawn = userCards.filter((card) => shown(card, w.text, [...ledger.promised, { id, text: w.text, order: -1 }]));
+    if (drawn.length) out.push({ rule: 'R7', detail: `withdrawn message "${key(w.text)}" (${id}) still on screen ${LATE_FRAMES} frames after it was withdrawn`, evidence: drawn.map((c) => c.id).join(', '), focus: drawn[0]!.el });
+  }
+
   for (const p of ledger.promised) {
     if (!ledger.mustShow.has(p.id) || !key(p.text)) continue;
     if (userCards.some((card) => shown(card, p.text, ledger.promised))) continue;
