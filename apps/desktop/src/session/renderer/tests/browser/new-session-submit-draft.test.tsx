@@ -19,7 +19,7 @@ vi.mock('@renderer/features/sessions/stores/session-selectors', () => ({
   getSessionManagerStore: () => ({ createSession: mocks.create }), getSessionPageStore: () => ({ workspaceId: 'workspace' }), asProvisioned: (value: unknown) => value, sessionViewKind: () => 'ready',
 }));
 vi.mock('@renderer/lib/ipc', async original => ({ ...(await original<object>()), rpc: { sessions: { sendMessage: mocks.send } }, rpcOn: () => ({}) }));
-vi.mock('@renderer/lib/shell-port', () => ({ shellPort: () => ({ ensureAgentAddress: async () => ({ chatId: 'agent-dm' }) }) }));
+vi.mock('@renderer/lib/shell-port', async original => ({ ...(await original<object>()), shellPort: () => ({ ensureAgentAddress: async () => ({ chatId: 'agent-dm' }) }) }));
 vi.mock('@/lib/sessionPublication', async original => ({ ...(await original<object>()), getRendererSession: () => ({ user: { id: 'owner' } }) }));
 vi.mock('@renderer/utils/logger', () => ({ log: { warn: mocks.warn, error: mocks.error } }));
 vi.mock('@renderer/lib/hooks/use-toast', () => ({ toast: vi.fn() }));
