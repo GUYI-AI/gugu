@@ -484,6 +484,8 @@ body[data-state='doc'] .doc-message, body.gone .modes { display: none; }
 /* 实时同步 / 未应用 is read whole: the name is cut before it, down to 3em (design review 12-05). */
 .doc-actions > .status.sync { flex: none; max-width: none; margin-left: 0; }
 .doc-actions > .status.sync:empty { display: none; }
+/* 未应用 stands as far from Discard as Discard from Apply. */
+body.json-dirty .doc-actions > .status.sync { margin-inline-end: calc(var(--em-spacing-sm) - 4px); }
 .doc-actions .peers { max-width: 64px; padding: 0; }
 .doc-actions .doc-info, body[data-mode='preview'] .doc-actions .doc-info { flex: 0 1 auto; width: auto; max-width: 24em; margin: 0; padding: 0; overflow: hidden; }
 .doc-info > .sources { flex: none; flex-wrap: nowrap; }

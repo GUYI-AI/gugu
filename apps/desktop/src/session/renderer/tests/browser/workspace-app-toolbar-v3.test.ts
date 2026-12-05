@@ -61,4 +61,7 @@ it.each([483, 360])('a narrow head cuts the file name, never 未应用 beside Di
   expect(title.scrollWidth).toBeGreaterThan(title.clientWidth);
   expect(get('json-apply').getBoundingClientRect().right).toBeLessThanOrEqual(width);
   expect(get('more').getBoundingClientRect().right).toBeLessThanOrEqual(width);
+  // As far from Discard as Discard is from Apply.
+  const gap = (left: Element, right: Element) => Math.round(right.getBoundingClientRect().left - left.getBoundingClientRect().right);
+  expect(gap(word, get('json-discard'))).toBe(gap(get('json-discard'), get('json-apply')));
 });
