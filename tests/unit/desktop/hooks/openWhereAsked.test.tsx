@@ -107,6 +107,7 @@ describe("a page's files.openWith answer", () => {
 describe('opening links in the chat shell', () => {
   let root: Root;
   const opened = vi.fn();
+  const openedSource = vi.fn();
   const openedAs = vi.fn();
   const openChat = vi.fn();
   const readChat = vi.fn<(id: string) => Promise<ChatItem | undefined>>();
@@ -117,11 +118,11 @@ describe('opening links in the chat shell', () => {
   beforeEach(async () => {
     state.fileChat = GROUP;
     state.fileLookupPending = null;
-    for (const mock of [state.fileLookup, opened, openedAs, readChat, openChat, openSender, openApp, openOwnApp]) mock.mockReset();
+    for (const mock of [state.fileLookup, opened, openedSource, openedAs, readChat, openChat, openSender, openApp, openOwnApp]) mock.mockReset();
     function Shell() {
       useLinkNavigation({
         ownerId: 'owner', chats: () => chats, contacts: () => [sender], readChat,
-        openChat, openSender, openFile: (chatId, _target, _request, detail) => { opened(chatId); openedAs(detail); }, openApp, openOwnApp,
+        openChat, openSender, openFile: (chatId, _target, request, detail) => { opened(chatId); openedSource(request); openedAs(detail); }, openApp, openOwnApp,
       });
       return null;
     }
@@ -215,6 +216,14 @@ describe('opening links in the chat shell', () => {
     openedAs.mockReset();
     await act(async () => { await openLinkTarget({ kind: 'file', itemId: ITEM }, { message: { id: 'm', chat_id: TOPIC } as never }); });
     expect(openedAs.mock.calls[0]?.[0]).not.toHaveProperty('via');
+  });
+
+  it("hands a click on an agent's session page to the shell with that page, in the file's own chat, with no chat's waiting tab", async () => {
+    const page = { kind: 'session' as const, projectId: 'project', sessionId: 'session' };
+    await act(async () => { await openLinkTarget({ kind: 'file', itemId: ITEM }, { from: page }); });
+    expect(opened).toHaveBeenCalledWith(GROUP);
+    expect(openedSource.mock.calls[0]?.[0]).toMatchObject({ from: page });
+    expect(openedAs.mock.calls[0]?.[0]).not.toHaveProperty('wait');
   });
 
   it("brings the file's own chat up when the open was asked nowhere (a banner, the OS)", async () => {

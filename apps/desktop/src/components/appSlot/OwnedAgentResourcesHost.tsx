@@ -5,7 +5,7 @@ import { readShellSlots } from '@/lib/shellSlots'
 import { readChatSummary } from '@/lib/chatSummariesBridge'
 import { isOwnedAgentPeer } from '@/lib/ownedAgentConversation'
 import { ownedAgentResourceSlotKey, ownedAgentResourceHost, canTakeOwnedAgentResource, hostOwnedAgentResources, OWNED_AGENT_RESOURCE_HOST_REQUEST, clearOwnedAgentResources, useOwnedAgentResourceHosts, type OwnedAgentResourceHost } from '@/lib/ownedAgentResources'
-import { panelTabsOf, panelTabOf, openPanelItem, closeChatTab, type ChatPanelTab } from '@/session/renderer/features/chats/chat-tabs/chat-layouts'
+import { panelTabsOf, panelTabOf, openPanelItem, closeChatTab, askedOnSessionPage, type ChatPanelTab } from '@/session/renderer/features/chats/chat-tabs/chat-layouts'
 import { installOwnedAgentResourceTabs } from '@/lib/ownedAgentResources'
 import { readSessionpageViewRequestBridge } from '@/lib/sessionpageViewRequestBridge'
 import { GroupTabContent } from './GroupTabContent'
@@ -25,7 +25,10 @@ export function OwnedAgentResourcesHost({ ownerId, mobile = false }: { ownerId: 
   useEffect(() => {
     const restore = (event: Event) => {
       const target = (event as CustomEvent<OwnedAgentResourceHost>).detail
-      if (target && !ownedAgentResourceHost(ownerId, target.chatId) && isOwnedAgentPeer(readChatSummary(target.chatId)?.peerUserId)) hostOwnedAgentResources(ownerId, target.chatId, target)
+      // A restored resource tab gets its host again: the private chat with an own agent, or a chat with no peer (a group
+      // or topic) whose file a session page opened beside itself (`SessionClickPlace`).
+      const summary = target ? readChatSummary(target.chatId) : undefined
+      if (target && summary && !ownedAgentResourceHost(ownerId, target.chatId) && (!summary.peerUserId || isOwnedAgentPeer(summary.peerUserId))) hostOwnedAgentResources(ownerId, target.chatId, target)
     }
     window.addEventListener(OWNED_AGENT_RESOURCE_HOST_REQUEST, restore)
     return () => { window.removeEventListener(OWNED_AGENT_RESOURCE_HOST_REQUEST, restore); clearOwnedAgentResources(ownerId) }
@@ -43,7 +46,13 @@ function ResourceHost({ ownerId, chatId, projectId, sessionId, mobile }: OwnedAg
   // The phone's task page has no panes: the file is a page over it, as over a chat (ChatAreaPanel).
   // Its files are the agent's folder's (`agentFolderChat`: its birth group's, else this private chat's).
   const folderChat = useAgentFolderChat(sessionId) ?? chatId
-  const opener = useChatOpener(chatId, mobile ? undefined : show, () => canTakeOwnedAgentResource(ownerId, chatId), folderChat)
+  // Asked on a session page: only that page's host takes it — the host as it is now (`ownedAgentResourceHost`), ❌ this
+  // render's props: a click on another page moves the host and asks in the same breath, before this re-renders.
+  const opener = useChatOpener(chatId, mobile ? undefined : show, (ask) => {
+    const asked = askedOnSessionPage(ask)
+    const host = ownedAgentResourceHost(ownerId, chatId)
+    return canTakeOwnedAgentResource(ownerId, chatId) && (!asked || (host?.projectId === asked.projectId && host.sessionId === asked.sessionId))
+  }, folderChat)
   if (mobile) return <>
     {opener.overlay}
     <ChatTabPage chatId={chatId} info={() => null} panel={tab =>
