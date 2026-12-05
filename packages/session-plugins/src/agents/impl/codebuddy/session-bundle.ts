@@ -43,14 +43,55 @@ const unverifiedExtension: Degradation = {
 const SETTINGS_FILE = 'gugu-session-settings.json';
 const MCP_CONFIG_FILE = 'gugu-session-mcp.json';
 
+const CODEBUDDY_SOURCE = '@tencent-ai/codebuddy-code 2.189.0';
+const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+
 export const codebuddySessionBundleDescriptor = {
-  injectionMode: 'runtime',
+  /**
+   * Gugu runs CodeBuddy in its own `CODEBUDDY_CONFIG_DIR`, so Gugu's sessions (`projects/`) never show in the person's
+   * CodeBuddy. Its sign-in lives outside that root and stays shared with theirs (`sharedSignIn`).
+   */
+  injectionMode: 'managed-config-root',
   skills: { configRoot: ['skills'], project: [], evidence: 'Listed by the new-task skill picker as <native home>/skills since GUYI-AI/gugu#2778; the vendor location is not re-verified.' },
   nativeHome: {
     envVar: 'CODEBUDDY_CONFIG_DIR',
     userPath: '.codebuddy',
     evidence: '@tencent-ai/codebuddy-code 2.169.0 dist/codebuddy.js `getUserConfigPath`:CODEBUDDY_CONFIG_DIR 挪走配置根,默认 ~/.codebuddy;官方 env-vars 文档同',
   } satisfies NativeHome,
+  shellEnv: { passThrough: ['CODEBUDDY_CONFIG_DIR'] },
+  configRoot: {
+    importGroups: [
+      { id: 'settings', paths: [{ path: 'settings.json', omitKeys: ['hooks'] }, { path: 'settings.local.json', omitKeys: ['hooks'] }, 'models.json'], evidence: 'https://www.codebuddy.ai/docs/cli/settings and models.json (custom models).' },
+      { id: 'hooks', paths: [{ path: 'settings.json', keys: ['hooks'] }, { path: 'settings.local.json', keys: ['hooks'] }], evidence: 'https://www.codebuddy.ai/docs/cli/hooks' },
+      { id: 'mcp', paths: ['.mcp.json', 'mcp.json'], evidence: 'https://www.codebuddy.ai/docs/cli/mcp ("USER Scope": .mcp.json, then the deprecated mcp.json).' },
+      { id: 'rules', paths: ['CODEBUDDY.md', 'rules/'], evidence: 'https://www.codebuddy.ai/docs/cli/memory' },
+      { id: 'skills', paths: ['skills/'], evidence: 'https://www.codebuddy.ai/docs/cli/skills' },
+      { id: 'agents', paths: ['agents/', 'commands/', 'plugins/'], evidence: 'https://www.codebuddy.ai/docs/cli/sub-agents, /slash-commands and /plugins' },
+    ],
+    credentialPaths: [],
+    sharedSignIn: { evidence: 'codebuddy/auth.ts: the sign-in is <data root>/CodeBuddyExtension/Data/Public/auth, outside CODEBUDDY_CONFIG_DIR.' },
+    envVar: 'CODEBUDDY_CONFIG_DIR',
+    userPath: '.codebuddy',
+    evidence: `${CODEBUDDY_SOURCE} dist/codebuddy.js: CODEBUDDY_CONFIG_DIR replaces ~/.codebuddy for settings, MCP, memory and sessions.`,
+    // The same transcript layout as Claude Code: projects/<project>/<session>.jsonl, with per-session side files.
+    historySession: (path: string) => {
+      const parts = path.split('/');
+      if (parts[0] === 'projects') {
+        if (parts.length === 3 && parts[2]!.endsWith('.jsonl')) return { id: parts[2]!.slice(0, -6).toLowerCase(), primary: true };
+        if (uuid.test(parts[2] ?? '')) return { id: parts[2]!.toLowerCase(), primary: false };
+      }
+      if ((parts[0] === 'file-history' || parts[0] === 'todos') && uuid.test((parts[1] ?? '').slice(0, 36))) {
+        return { id: parts[1]!.slice(0, 36).toLowerCase(), primary: false };
+      }
+      return null;
+    },
+    carryExclusions: [
+      ...['projects', 'file-history', 'todos'].map((path) => ({ path, upgradeHistory: true, evidence: `${CODEBUDDY_SOURCE}: session records, copied when migrating existing Gugu tasks.` })),
+      ...['logs', 'shell-snapshots', 'cache', '.cache', 'statsig', 'telemetry', 'debug', 'plugins/cache', 'plugins/marketplaces', 'history.jsonl'].map((path) => ({
+        path, evidence: `${CODEBUDDY_SOURCE}: runtime logs (logs/<date>/*.log, measured on mac1), caches and snapshots.`,
+      })),
+    ],
+  },
   platform: harnessPlatform,
   credentialLifecycle: {
     'acp': {
