@@ -248,6 +248,22 @@ export function showInWindow(windowId: string, content: Extract<WindowableConten
   auxWindows.update(windowId, content);
 }
 
+let stayingEntry: string | null = null;
+
+/**
+ * 这一下打开的会话停在这屏的入口下,不管它住在哪个群(群侧栏「其他群加入」那一行,owner 12-05):切走再点回这个群回到它,
+ * 侧栏仍是这个群。不带它打开 = entryFor 照旧,会话回到建它的那个群。
+ */
+export function stayInEntry(open: () => void): void {
+  const outer = stayingEntry;
+  stayingEntry = screenLayout.currentEntry;
+  try {
+    open();
+  } finally {
+    stayingEntry = outer;
+  }
+}
+
 /** 摆出一样东西,算在它该在的那一行入口下(entryFor):切走时这一屏记在那行名下,再点那行回到这里。 */
 function showUnderEntry(content: ScreenBlockContent): void {
   screenLayout.openUnder(entryFor(content), () => screenLayout.show(content));
@@ -258,7 +274,7 @@ function showUnderEntry(content: ScreenBlockContent): void {
  * 别的 = null(它自己就是入口)。
  */
 function entryFor(content: ScreenBlockContent): string | null {
-  if (content.kind === 'session') return livesInEntryRoom(content.sessionId) ? screenLayout.currentEntry : null;
+  if (content.kind === 'session') return stayingEntry ?? (livesInEntryRoom(content.sessionId) ? screenLayout.currentEntry : null);
   if (content.kind !== 'chat') return null;
   const room = topicRoomOf(content.chatId);
   if (!room) return null;
