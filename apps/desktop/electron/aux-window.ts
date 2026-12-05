@@ -72,27 +72,53 @@ const plainChildren = new WeakMap<WebContents, Map<string, BrowserWindow>>()
  * 主窗界面请主进程露出它开的一扇子窗(界面画好了)。只认这扇主窗自己开的、还藏着的那扇;别的名字、别的主窗一律不动。
  */
 export function registerAuxWindowShow(ipc: IpcMain): void {
-  ipc.handle(AUX_WINDOW_FOCUS, (event, frameName: unknown) => {
+  ipc.handle(AUX_WINDOW_FOCUS, async (event, frameName: unknown) => {
     if (typeof frameName !== 'string') throw new Error('aux-window:focus takes the window name')
     const children = plainChildren.get(event.sender)
     if (!children) return
     const target = frameName ? children.get(frameName) : BrowserWindow.fromWebContents(event.sender)
     if (!target || target.isDestroyed()) return
     if (target.isMinimized()) target.restore()
-    target.show()
-    target.focus()
+    // A pop-out not on screen yet comes up like one shown when drawn; the asking window itself (no name) just shows.
+    if (frameName && !target.isVisible()) await reveal(target)
+    else target.show()
+    if (!target.isDestroyed()) target.focus()
   })
   ipc.handle(AUX_WINDOW_SHOW, (event, frameName: unknown) => {
     if (typeof frameName !== 'string') throw new Error('aux-window:show takes the window name')
     const child = plainChildren.get(event.sender)?.get(frameName)
     if (!child || child.isDestroyed() || child.isVisible()) return
-    child.show()
+    return reveal(child)
   })
   ipc.handle(AUX_WINDOW_HIDE, (event, frameName: unknown) => {
     if (typeof frameName !== 'string') throw new Error('aux-window:hide takes the window name')
     const child = plainChildren.get(event.sender)?.get(frameName)
     if (child) vanish(child)
   })
+}
+
+/** Longest a pop-out stays transparent waiting for its first frames on screen; past it, it shows as it is, with a warning. */
+const REVEAL_FRAME_BOUND_MS = 500
+const TWO_FRAMES = 'new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => done(true))))'
+
+/**
+ * @@@reveal-presented — a pop-out comes on screen with a frame drawn while it is visible, never with what it held hidden.
+ * What the page draws while its window is hidden does not reach the window's surface (Windows, measured: the viewer's
+ * picture and bar were final ~40 ms before show, and the window still came up white for 1-3 frames, then without its bar).
+ * So the window shows transparent, draws two frames, then turns opaque. Linux has no window opacity (setOpacity does
+ * nothing there): it just shows.
+ */
+async function reveal(child: BrowserWindow): Promise<void> {
+  child.setOpacity(0)
+  child.show()
+  let bound: ReturnType<typeof setTimeout> | undefined
+  const drawn = await Promise.race([
+    child.webContents.executeJavaScript(TWO_FRAMES).then(() => true, () => false),
+    new Promise<false>((resolve) => { bound = setTimeout(() => resolve(false), REVEAL_FRAME_BOUND_MS) }),
+  ])
+  clearTimeout(bound)
+  if (!drawn) createLogger('aux-window').warn({ boundMs: REVEAL_FRAME_BOUND_MS }, 'Pop-out shown before it drew a frame on screen')
+  if (!child.isDestroyed()) child.setOpacity(1)
 }
 
 /**
