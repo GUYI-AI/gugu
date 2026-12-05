@@ -1193,6 +1193,12 @@ button, [role="button"] {
   /* 压在照片上的底和字(看图查看器的遮罩、标注台、App 商店头图):两套主题同值 —— 主题的 fg/bg 会在浅色里出现黑字压黑照片。 */
   --image-bg: #000000;
   --image-fg: #ffffff;
+  /* 标注台的五色(色板和画进图里的笔迹同一组值):画进图里的颜色是内容,不随界面主题变,同一个「红」存出来是同一种红。 */
+  --annotate-danger: #e5383b;
+  --annotate-warn: #fab005;
+  --annotate-live: #1a73e8;
+  --annotate-ok: #16a34a;
+  --annotate-white: #ffffff;
   /* 文档预览画的是白纸:文档内容本身按白页面排版,不随主题变。 */
   --paper: #ffffff;
 }
