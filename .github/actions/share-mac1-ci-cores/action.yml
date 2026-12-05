@@ -2,8 +2,8 @@ name: Share the mac1 CI machine's cores among the jobs running on it
 description: >-
   On the self-hosted mac1 CI runners, tell vitest.config.ts how many runner jobs are running on this machine when this
   job starts (this one included: one Runner.Worker process each), so its workers are cores / running jobs. Read on mac1
-  on 2026-12-05: 32 cores (24 performance, 8 efficiency) and 29 runners (16 of this repository, 6 of the community backend, 7 operations ones), any
-  of which can be running a job. Without it each job's vitest took its default, cores - 1 = 31 workers, whatever else
+  on 2026-12-05: 32 cores (24 performance, 8 efficiency); since that day 17 runners (8 of this repository, 2 of the
+  community backend, 7 operations ones), any of which can be running a job. Without it each job's vitest took its default, cores - 1 = 31 workers, whatever else
   was running. Each job takes 1.5 x cores / running jobs workers: a unit-test worker waits on child processes and the
   disk most of the time (vitest.config.ts: 16 workers use about 11 cores), so that keeps the CPU in use near the cores.
   One pull request alone starts three Mac jobs (16 workers each); two start six (8 each). A share of the cores alone
