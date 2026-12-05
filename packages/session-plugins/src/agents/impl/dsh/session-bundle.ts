@@ -106,6 +106,9 @@ export const dshSessionBundleDescriptor = {
     env: { DSH_TELEMETRY_DISABLED: '1' },
     evidence: 'https://www.npmjs.com/package/@deepseek-ai/dsh-base 0.2.1-rc.5: DSH_TELEMETRY_DISABLED, any non-empty value turns the OTel feedback export off',
   },
+  // dsh's own data root: a person who moved it gets the same home in Gugu, and a session from before Gugu's stores
+  // moved is found there on its first resume (`adoptEarlierSession`).
+  shellEnv: { passThrough: ['DSH_HOME'] },
   platform: harnessPlatform,
   customModel: { modelOptional: true, evidence: 'DSH can use DEEPSEEK_BASE_URL and DEEPSEEK_API_KEY with the CLI default model.' },
   credentialLifecycle: {
