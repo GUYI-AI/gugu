@@ -560,6 +560,10 @@ export function hostAppFrame(
         return files.keep(surface(), { refs: (Array.isArray(args.refs) ? args.refs : []).map(chatRef), how: args.how })
       case 'filesMkdir':
         return files.mkdir(chatPlace(args.place), { path: args.path })
+      case 'filesRules':
+        return files.rules(chatPlace(args.place))
+      case 'filesSetRules':
+        return files.setRules(chatPlace(args.place), { rules: args.rules, revision: args.revision })
       case 'filesMove':
         return files.move(surface(), { ref: chatRef(args.ref), folder: args.folder, name: args.name })
       case 'filesRemove':

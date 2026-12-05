@@ -2,9 +2,10 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { GuguMcpContext } from '../../../../apps/desktop/electron/acp-engine-utils'
 import { runAppAction } from '../../../../apps/desktop/electron/mcp/app-tool-host'
 
-const chat = vi.hoisted(() => ({ sendCard: vi.fn(), widgetScope: vi.fn() }))
+const chat = vi.hoisted(() => ({ sendCard: vi.fn(), widgetScope: vi.fn(), attachment: vi.fn() }))
 vi.mock('../../../../apps/desktop/electron/mcp/gugu-im-server.mjs', () => ({
   sendAppCardOf: chat.sendCard,
+  appAttachmentOf: chat.attachment,
   widgetCheckScopeOf: chat.widgetScope,
 }))
 vi.mock('../../../../apps/desktop/electron/sessionpage/host-api/app-tool-host', () => ({
@@ -23,7 +24,7 @@ const context: GuguMcpContext = {
 }
 
 describe('host-side App actions', () => {
-  beforeEach(() => { chat.sendCard.mockReset(); chat.widgetScope.mockReset() })
+  beforeEach(() => { chat.sendCard.mockReset(); chat.widgetScope.mockReset(); chat.attachment.mockReset() })
 
   it('bumps and repacks once when the chat already has different bytes for this version', async () => {
     const action = { action: 'pack', chat_id: 'storage-chat', source_dir: '/fixture/example' }
@@ -42,6 +43,15 @@ describe('host-side App actions', () => {
       [context, { chatId: action.chat_id, filePath: original.file_path, fileName: original.file_name, sha256: original.sha256 }],
       [context, { chatId: action.chat_id, filePath: bumped.file_path, fileName: bumped.file_name, sha256: bumped.sha256 }],
     ])
+  })
+
+  it('installs a chat\'s .guguext by its file link, as the message that sent it', async () => {
+    const file = 'gugu-file://00000000-0000-4000-8000-000000000002'
+    chat.attachment.mockResolvedValue({ message_id: 'card-message', reader: context.agentId })
+    const run = vi.fn(async (_action: unknown) => ({ installed: true }))
+    expect(await runAppAction({ action: 'install', file }, context, run, undefined)).toEqual({ installed: true })
+    expect(chat.attachment).toHaveBeenCalledExactlyOnceWith(context, file)
+    expect(run).toHaveBeenCalledExactlyOnceWith({ action: 'install_attachment', message_id: 'card-message', reader: context.agentId }, undefined)
   })
 
   it('does not pack or share when installation was declined', async () => {

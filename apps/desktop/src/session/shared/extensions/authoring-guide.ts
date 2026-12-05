@@ -177,7 +177,7 @@ Handing something to someone (\`apiVersion\` 15):
 
 - \`dispatch(text, { to?, draft?, refs?, images?, visible?, delivery?, key?, spawn?, offer? })\` → \`{ to, id?, deferred? }\` |
   \`{ cancelled: true }\`. \`to\`: \`{ chat, member }\` (a whisper as the operator; \`visible: true\`: the chat sees it),
-  \`{ agent }\` (as \`session_message\`; \`delivery: 'queue' | 'defer'\`, \`key\` replaces your waiting one), \`{ new: true }\`
+  \`{ agent }\` (as \`session_message\`; \`delivery: 'queue' | 'defer'\`, \`key\`, with a \`delivery\`, replaces your waiting one), \`{ new: true }\`
   (\`spawn\`: \`session_spawn\`'s words; answers \`{ to: { agent } }\`). \`draft: true\`: only into \`{ chat }\`'s / \`{ agent }\`'s
   composer (or \`refs\`' chat; \`images: [blob]\` a chat's) — they send it, or not.
 - No \`to\` (a click or key): gugu's sheet shows the text (theirs to edit), the pills and whom — the chat's agents and people,
@@ -383,7 +383,7 @@ A call names a file (an entry, \`ctx.file\`, \`{ chat | workspace, name }\`) or 
 - \`gugu.files.openWith(entry)\`: claim or "always use"; \`{ ask: true }\`: pick among all.
   \`intent\`: \`'navigate'\` (default), \`'newTab'\` (double-click), \`'beside'\`.
   \`{ at }\`: opener's \`link\` place. Unclaimed: preview, or details/download. \`{ peek: true }\`: beside this page
-  (always for project files). Gone/unreadable: \`not-found\`.
+  (always for mounted-folder files). Gone/unreadable: \`not-found\`.
 - \`gugu.files.openWith(entry, { tab: 'explore' })\`: your own tab claiming the chat file in \`opensFiles.chat\`;
   no picker/default read or write. \`at\`/\`peek\` work. Invalid/empty/missing/unclaimed tab, \`ask\`, workspace/local:
   \`invalid\`. Gesture/read permissions remain. Old hosts ignore \`tab\` (ordinary opener); no feature detection.

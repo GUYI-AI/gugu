@@ -1,6 +1,6 @@
 import type { WorkingCopyPart } from '@shared/extensions/working-copy-upload';
 import type { TabOpenIntent } from '@shared/view-state';
-import { fileRefOf, type AppFileChunk, type AppFileEntry, type AppFileOpened, type AppFileSearch, type AppFileRef,
+import { fileRefOf, type AppFileChunk, type AppFileEntry, type AppFolderRules, type AppFileOpened, type AppFileSearch, type AppFileRef,
   type AppFileText, type AppFileUpload, type AppPlace, type ChatListOptions } from '@shared/extensions/app-runtime-protocol';
 import type { BridgeErrorCode, ErrorDetail, ExtensionFileChangeBatch, PageCounts } from '@shared/extensions/bridge-protocol';
 import type { AppSessionIndexOptions, AppSessionIndex, AppSessionReadOptions, AppSessionRead } from '@shared/extensions/app-sessions';
@@ -79,6 +79,9 @@ export interface GuguHost extends ProjectionHost, SessionAppPageHost, AppSurface
     create(args: { place: AppPlace; name: string; content: string; sourceMessageIds?: string[]; folder?: string; ifExists?: 'use'; readOnly?: boolean }): Promise<AppFileEntry>;
     /** 子文件夹: a chat's folder at `path`, made all the way down; one already there is answered as it is. */
     mkdir(args: { place: AppPlace; path: string }): Promise<AppFileEntry>;
+    /** A chat folder's rules, and their replacement (`revision`: the one read; not given, whatever is there is replaced). */
+    rules(args: { place: AppPlace }): Promise<AppFolderRules>;
+    setRules(args: { place: AppPlace; rules: string; revision?: number }): Promise<AppFolderRules>;
     /** 子文件夹: into another folder (`folder`, '' the top; not given, where it is), renamed too when `name` is given. */
     move(args: { ref: AppFileRef; folder?: string; name?: string }): Promise<AppFileEntry>;
     remove(args: { ref: AppFileRef }): Promise<void>;

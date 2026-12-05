@@ -425,6 +425,8 @@ const UNREAD_ABOVE_STYLE: CSSProperties = { position: 'absolute', top: 'var(--sp
  * ⚠️ @@@5856 但「滚动」不在这一类里 —— 它是消息列表的**缺省义务**,不是主线的特权:
  * 不传落点 = 停在最新一条;在底部时内容一变就贴底(新消息、markdown 异步撑高)。
  */
+const writeAttribute = (element: Element, name: string, value: string) => { if (element.getAttribute(name) !== value) element.setAttribute(name, value) }
+
 export function MessageList({
   rows: allRows,
   rowProps: allRowProps,
@@ -521,8 +523,9 @@ export function MessageList({
   useEffect(() => { if (appActive) for (const report of [...seenRows.values()]) report() }, [appActive, rowProps.onVisible, seenRows])
   const { start, end } = useFlowList({ scrollerRef: ownScrollerRef, contentRef, resetKey, rowIds, landing: initialTopMostItemIndex, followTail, atBottomThreshold: 80, onAtBottomChange, onStartReached, handleRef: listRef })
   // Each mounted row's place and the count are written here: as row props, every row element would re-render on each new
-  // message (the count grows, and a full loaded window slides by one, which moves every row's position).
-  useLayoutEffect(() => { [...contentRef.current?.children ?? []].filter((row) => row.getAttribute('role') === 'listitem').forEach((row, i) => { row.setAttribute('aria-posinset', String(start + i + 1)); row.setAttribute('aria-setsize', String(rows.length)) }) }, [rows, start, end, resetKey])
+  // message (the count grows, and a full loaded window slides by one, which moves every row's position). Only a value that
+  // changed is written: a new message under a window that does not slide moves no row's place.
+  useLayoutEffect(() => { [...contentRef.current?.children ?? []].filter((row) => row.getAttribute('role') === 'listitem').forEach((row, i) => { writeAttribute(row, 'aria-posinset', String(start + i + 1)); writeAttribute(row, 'aria-setsize', String(rows.length)) }) }, [rows, start, end, resetKey])
   let unreadAt: number | null = null
   let unreadMessageId = unreadAbove?.messageId
   if (unreadAbove) {

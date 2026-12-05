@@ -1,6 +1,6 @@
 // What runs once the session page backend has booted, split out of main.ts: the boot OK line, the server's account
 // socket and remote tunnel, the direct terminal resolver, pending links, the extension catalog and bridges, the
-// library bridges, the reap trigger, the agent status feed and the boot reap passes.
+// library bridges, the agent status feed and the boot-owner naming facts.
 // main.ts still writes `await emdashBoot.then(createSessionpageBootContinuation(deps), <onRejected>)` at the same
 // place; deps is built when `.then` is called, so every main.ts let is read through a getter when the body runs.
 import { app, type ipcMain } from 'electron'
@@ -67,8 +67,6 @@ interface SessionpageBootContinuationDeps {
   /** main.ts `let authProvider`: read each time a session's extension bridge runs, where the old code read it. */
   authProvider: () => RuntimeAuthProvider | null
   getAppGatewayHost: () => AppGatewayHost
-  /** The whenReady callback's `const runSessionpageReap`. */
-  runSessionpageReap: (reason: string) => void
   /** main.ts `const sessionpageActivityLogger`. */
   sessionpageActivityLogger: ReturnType<typeof createLogger>
   /** The whenReady callback's `const bootOwnerWithin`. */
@@ -83,7 +81,7 @@ export function createSessionpageBootContinuation(deps: SessionpageBootContinuat
     sessionpageAgentRehydration, SERVER_MODE, emdash, remoteShellHandlers, desktopFiles, createPrimaryDeviceRpcHandlers,
     resumeAccountMessaging, recordDeviceSleep, ensureServerTunnelEndpoint, sshMachineStore, desktopAuthProvider,
     tunnelMachines, flushPendingGuguLinks, GUGU_LINK_SCHEME, appCallerSessionContext, authProvider,
-    getAppGatewayHost, runSessionpageReap,
+    getAppGatewayHost,
     sessionpageActivityLogger, bootOwnerWithin, getSessionpageAuth,
   } = deps
   // @@@2302 正向信号:产物启动冒烟(scripts/appimage-boot-smoke.sh)靠这一行断言「会话页
@@ -256,10 +254,6 @@ export function createSessionpageBootContinuation(deps: SessionpageBootContinuat
         },
       }
     })
-    // 订阅必须在 boot 之后:会话页后端主进程图被打成一个 esbuild 包,过早订阅会读到还没初始化的单例并抛
-    // unhandledRejection —— 会话页后端直接起不来(e2e 的 launchApp 阶段现形,dev 的 vite 产物顺序
-    // 不同所以只在生产打包里暴露)。
-    emdash.onEmdashSessionpageReapTrigger(runSessionpageReap)
     // #4008 —— 把会话页会话的 agent 状态接成咕咕侧的运行事实:「它在不在干活」是**读**会话页的状态,
     // 不再从「有没有一条投递命令正在执行」反推 —— 用户在会话页自己敲的回合、agent 之间的接力、以及
     // 一注入就返回的 transport,在咕咕的单聊/列表/群里都如实显示运行中。
@@ -277,12 +271,8 @@ export function createSessionpageBootContinuation(deps: SessionpageBootContinuat
       },
       { env: process.env, warn: (message) => sessionpageActivityLogger.warn(message) },
     )
-    // Deletion-sync boot pass (spec ⑨) — ONLY here: it reads the session backend's DB, which the boot above is
-    // what initializes, so running it any earlier races an uninitialized database.
-    runSessionpageReap('boot')
-    // 删身份、读「项目 → 群」映射都要账号令牌,而开机那一刻归属未定、令牌
-    // 拿不到(#5025):归属定下来之后再对一轮。令牌在归属定下与 session 真正恢复之间还有一小段空窗,
-    // 所以有界地等它到位;等不到就喊出来,留给下一次触发。不在任何关键路径上。
+    // 命名事实要账号令牌,而开机那一刻归属未定、令牌拿不到(#5025):归属定下来之后再取。令牌在归属定下与
+    // session 真正恢复之间还有一小段空窗,所以有界地等它到位;等不到就喊出来。不在任何关键路径上。
     void bootOwnerWithin(60_000)
       .then(async (ownerUserId) => {
         if (!ownerUserId) return
@@ -295,18 +285,17 @@ export function createSessionpageBootContinuation(deps: SessionpageBootContinuat
             if (auth.accessToken && auth.userId) {
               refreshAgentNamingFacts({ accessToken: auth.accessToken, userId: auth.userId })
             }
-            runSessionpageReap('boot-owner')
             return
           }
           await new Promise((resolve) => setTimeout(resolve, 500))
         }
-        createLogger('sessionpage/reap').warn(
+        createLogger('sessionpage/naming-facts').warn(
           { ownerUserId },
-          'owner decided but no access token within 60s — the owner-scoped reap is left to the next trigger',
+          'owner decided but no access token within 60s — agent naming facts were not prefetched',
         )
       })
       .catch((err) =>
-        createLogger('sessionpage/reap').warn({ err: (err as Error).message }, '#4277 boot-owner reap pass skipped'),
+        createLogger('sessionpage/naming-facts').warn({ err: (err as Error).message }, '#4277 boot-owner naming facts skipped'),
       )
   }
 }

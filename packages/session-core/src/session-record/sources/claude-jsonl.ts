@@ -658,11 +658,17 @@ async function readFirstMessageUuid(path: string): Promise<string | null> {
  * 不如把根下的目录列一遍去 stat：一次 readdir + 若干 stat，几十毫秒，而且转义规则怎么变都不会错。
  */
 /**
- * The session's record file. `known` (where it was found before) is taken as it is when it is still a file of that name
- * under one of the roots; otherwise the roots are searched, which for a person's config root is every project in it.
+ * The session's record file: the one the harness reported (`locator.recordPath`); else `known` (where it was found
+ * before) while it is still a file of that name under one of the roots; else the roots are searched, which for a
+ * person's config root is every project in it.
  */
 export async function resolveSessionFile(locator: SessionRecordLocator, nativeChild = false, known?: string | null): Promise<string> {
   const name = `${nativeChild ? 'agent-' : ''}${locator.providerSessionId}.jsonl`;
+  // The file the harness reported itself is the record: read it, ❌ search another root for one by the same name.
+  if (!nativeChild && locator.recordPath) {
+    if (await isFile(locator.recordPath)) return locator.recordPath;
+    throw new SessionRecordNotFoundError(`claude 会话记录还没写出来：${locator.recordPath}`, [locator.recordPath]);
+  }
   if (known && basename(known) === name && locator.roots.some((root) => known.startsWith(join(root, sep))) && await isFile(known)) return known;
   for (const root of locator.roots) {
     if (await isFile(join(root, name))) return join(root, name);

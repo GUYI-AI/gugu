@@ -1,5 +1,5 @@
 import { computed } from 'mobx';
-import type { ScreenBlockContent } from '@renderer/app/screen-layout';
+import { chatOfEntry, type ScreenBlockContent } from '@renderer/app/screen-layout';
 import type { ChatSummary } from '@/lib/chatSummariesBridge';
 import { sessionAgentBindings } from '@renderer/features/sessions/stores/session-agent-bindings';
 import { sidebarStore } from '@renderer/lib/stores/app-state-ref';
@@ -47,7 +47,7 @@ export const sidebarFamilies = computed(() => agentFamilies(mySidebarAgents()));
  * 从它里面点开的智能体、切走再回来摆回的那一屏都是。入口是会话、私聊、App = null。
  */
 export function roomOfEntry(entry: string | null, summaries: ReadonlyMap<string, ChatSummary>): InnerSidebarRoomAnchor | null {
-  const [, id] = /^chat:(.+)$/.exec(entry ?? '') ?? [];
+  const id = chatOfEntry(entry);
   return id ? viewAnchor(chatViewOf(id, summaries)) : null;
 }
 

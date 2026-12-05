@@ -188,6 +188,10 @@ it('only persistent Mac checkouts preserve caches, without changing either immut
         expect(steps[index].run).toBe(run)
         steps.splice(index, 1)
       }
+      // Its vitest shares the mac1 cores with the other jobs running there, right after the community setup.
+      const share = steps.findIndex((step: Step) => step.uses === './.github/actions/share-mac1-ci-cores')
+      expect(steps[share - 1].uses).toBe('./.github/actions/setup-community')
+      steps.splice(share, 1)
     }
     expect(current).toEqual(previous)
   }

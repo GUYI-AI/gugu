@@ -1193,6 +1193,12 @@ button, [role="button"] {
   /* 压在照片上的底和字(看图查看器的遮罩、标注台、App 商店头图):两套主题同值 —— 主题的 fg/bg 会在浅色里出现黑字压黑照片。 */
   --image-bg: #000000;
   --image-fg: #ffffff;
+  /* 标注台的五色(色板和画进图里的笔迹同一组值):画进图里的颜色是内容,不随界面主题变,同一个「红」存出来是同一种红。 */
+  --annotate-danger: #e5383b;
+  --annotate-warn: #fab005;
+  --annotate-live: #1a73e8;
+  --annotate-ok: #16a34a;
+  --annotate-white: #ffffff;
   /* 文档预览画的是白纸:文档内容本身按白页面排版,不随主题变。 */
   --paper: #ffffff;
 }
@@ -1206,7 +1212,8 @@ button, [role="button"] {
 /* A message stream's top edge: what scrolls up under the head fades out instead of being cut (group, topic: MessageList;
    session page: ChatTranscript). A mask, so it follows whatever page is behind it in either theme. It grows over the first
    16px of scroll and stays: at the very top the first message is not washed out, and below the head only a thin edge
-   softens, ❌ the first line of text (owner 12-02: 48px read as a band that takes up room). Scroll-driven like .gg-topic-list:
+   softens, ❌ the first line of text (owner 12-02: 48px read as a band that takes up room). Phones end the stream at the
+   head's hairline instead and drop the fade (phone-shell.css, owner 12-05). Scroll-driven like .gg-topic-list:
    no listener, so a pane switched away and back reads its fade off the scroll position it kept. */
 @property --gg-scroll-top-fade { syntax: '<length>'; inherits: false; initial-value: 0px; }
 @keyframes gg-scroll-top-fade-in { from { --gg-scroll-top-fade: 0px; } to { --gg-scroll-top-fade: 16px; } }
@@ -1389,8 +1396,10 @@ input {
   from { opacity: 0; transform: scale(0.97) translateY(6px); }
   to { opacity: 1; transform: none; }
 }
+/* The phone sheet slides up the height it opened at (--gg-sheet-enter-from, sheetKeyboardFollow.ts), ❌ 100% of its current
+   height: a keyboard rising mid-entrance shrinks the sheet, and a percentage would re-base the slide on the new height. */
 @keyframes gg-sheet-slide-up {
-  from { transform: translateY(100%); }
+  from { transform: translateY(var(--gg-sheet-enter-from, 100%)); }
   to { transform: translateY(0); }
 }
 

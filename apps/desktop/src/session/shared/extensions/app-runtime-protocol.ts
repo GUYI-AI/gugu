@@ -476,6 +476,19 @@ export function fileSearchOf(value: unknown): AppFileSearch {
   };
 }
 
+/**
+ * A chat folder's rules (`files.rules`): their text ('' when the chat has none), the revision `files.setRules` names,
+ * when they last changed, and whether whoever asked may change them. `chat` is the chat whose folder it is (a topic's
+ * source chat).
+ */
+export interface AppFolderRules {
+  chat: string;
+  rules: string;
+  revision: number;
+  updatedAt: string | null;
+  canEdit: boolean;
+}
+
 /** A file as the page sees it (`GuguFileEntry`) — itself a ref: `{ chat, id }` or `{ session, id }`. */
 export interface AppFileEntry {
   /** Durable workspace namespaces, including app={publisher,id}; never an access restriction. */
@@ -655,6 +668,8 @@ export interface AppOpenWithDetail {
    */
   among?: ViewedImage[];
   origin?: ViewBox;
+  /** Window-only: clicked in a message's body (`LinkClickSource`) — a picture shows in the panel, ❌ the image viewer. */
+  via?: 'message-body';
   /**
    * Window-only: the conversation the asking page is drawn in. The file shows there when that conversation shows its
    * folder (`chatShowingFile`); `from` names a tab of it.

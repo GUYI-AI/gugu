@@ -1,0 +1,25 @@
+name: Share the mac1 CI machine's cores among the jobs running on it
+description: >-
+  On the self-hosted mac1 CI runners, tell vitest.config.ts how many runner jobs are running on this machine when this
+  job starts (this one included: one Runner.Worker process each), so its workers are cores / running jobs. Read on mac1
+  on 2026-12-05: 32 cores (24 performance, 8 efficiency); since that day 17 runners (8 of this repository, 2 of the
+  community backend, 7 operations ones), any of which can be running a job. Without it each job's vitest took its default, cores - 1 = 31 workers, whatever else
+  was running. Each job takes 1.5 x cores / running jobs workers: a unit-test worker waits on child processes and the
+  disk most of the time (vitest.config.ts: 16 workers use about 11 cores), so that keeps the CPU in use near the cores.
+  One pull request alone starts three Mac jobs (16 workers each); two start six (8 each). A share of the cores alone
+  (cores / running jobs) made the unit tests of a pull request alone take 224 s instead of about 90 s, and a fixed 2
+  workers 610 s. A job decides once, when it starts: one that started alone keeps its share when others join, so the
+  sum can briefly exceed this until it finishes. Hosted runners (fork pull requests) are left alone.
+runs:
+  using: composite
+  steps:
+    - if: runner.environment == 'self-hosted'
+      shell: bash
+      run: |
+        busy=$(pgrep -f 'Runner.Worker' | wc -l | tr -d ' ')
+        # This job's own worker is running: none found means the count is broken, not that the machine is free.
+        [ "$busy" -ge 1 ] || { echo '::error::no running runner job found on this machine, not even this one'; exit 1; }
+        # vitest.config.ts gives cores / slots workers: slots = ceil(busy / 1.5) gives about 1.5 x cores / busy.
+        slots=$(( (2 * busy + 2) / 3 ))
+        echo "Sharing $(sysctl -n hw.ncpu) cores among $busy running runner jobs: $slots slots"
+        printf '%s\n' "GUGU_CI_SLOT_ID=$RUNNER_NAME" "GUGU_CI_SLOT_COUNT=$slots" >> "$GITHUB_ENV"

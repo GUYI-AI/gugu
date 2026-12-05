@@ -141,6 +141,10 @@ export default {
     "importedShared": "共用目录 {{root}}",
     "shareOwn": "只给 {{names}}",
     "shareAll": "给所有智能体",
+    "shareAllConfirmTitle": "改成给所有智能体？",
+    "shareAllConfirmBody_one": "这台电脑上的所有智能体都能看到、使用来自 {{source}} 的这 {{count}} 个技能。之后随时可以切回来。",
+    "shareAllConfirmBody_other": "这台电脑上的所有智能体都能看到、使用来自 {{source}} 的这 {{count}} 个技能。之后随时可以切回来。",
+    "shareAllConfirm": "给所有智能体",
     "shareSaveFailed": "无法保存这批技能给谁，请重试。",
     "groupCount_one": "{{count}} 个技能",
     "groupCount_other": "{{count}} 个技能",
@@ -307,7 +311,6 @@ export default {
     "notSignedIn": "请先登录，再将图片发送到对话",
     "originalUnavailable": "原消息已不可用，无法回复。",
     "canvas": "标注画布",
-    "keyboardHint": "R 框;A 箭头;N 编号;P 画笔;T 文字;M 马赛克;C 裁剪;空格加拖动平移;⌘ +/− 缩放",
     "touchHint": "单指绘制，双指缩放或平移，长按选择标注。"
   },
   "firstRun": {
@@ -580,7 +583,6 @@ export default {
         "model-unavailable": "所选模型在该设备上不可用，请选择其他模型。",
         "option-rejected": "该设备上的智能体不支持某项设置，请修改后重试。",
         "folder-unavailable": "无法在该设备上打开文件夹。请确认文件夹存在，或选择其他文件夹。",
-        "attachment-missing": "部分附件未传送到该设备，请重新添加后发送。",
         "machine-unreachable": "该设备无响应，请确认设备在线后重试。",
         "start-failed": "智能体启动失败，请重试。"
       },
@@ -776,7 +778,7 @@ export default {
         "zh-CN": "简体中文"
       },
       "voiceInputLanguage": "语音输入语言",
-      "voiceInputLanguageDescription": "指定语音转文字的识别语种，避免短句被误判成其他语种；默认跟随当前界面语言。",
+      "voiceInputLanguageDescription": "指定语音转文字的识别语种。默认自动识别语种，中文字形跟随界面语言。",
       "voiceInputLanguageOptions": {
         "follow": "跟随界面语言",
         "zh-CN": "简体中文",
@@ -793,7 +795,8 @@ export default {
       "notificationsEmpty": { "title": "暂无通知", "hint": "智能体等你确认或出错时会显示在这里。" },
       "notificationsScope": "此处仅设置咕咕消息的通知。智能体的通知请在「智能体」页设置。",
       "notificationsBlocked": "系统已阻止咕咕的通知。",
-      "notificationsBlockedAction": "在「本机控制」中开启",
+      "notificationsOff": "咕咕的通知还没有开启。",
+      "notificationsTurnOn": "开启通知",
       "notificationsSound": "提示音",
       "notificationsSoundAria": "开启通知提示音",
       "notificationsAndroidReceiving": "咕咕正在接收新消息",

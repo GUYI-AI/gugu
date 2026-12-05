@@ -85,6 +85,7 @@ function entryFrom(
     apiVersion: version.apiVersion,
     minAppVersion: version.minAppVersion,
     releaseNotes: version.releaseNotes,
+    releaseNotesLocalized: version.releaseNotesLocalized,
     publishedAt: version.publishedAt,
     firstPublishedAt: app.versions.map((entry) => entry.publishedAt).sort()[0]!,
     iconUrl: version.icon ? urlOf(version.icon) : null,
@@ -156,7 +157,7 @@ export function marketUpdatesFrom(
       continue;
     }
     if (offered && offered.compat === null && isUpdateFor(version, offered.version)) {
-      summary.updates[id] = { version: offered.version, releaseNotes: offered.releaseNotes };
+      summary.updates[id] = { version: offered.version, releaseNotes: offered.releaseNotes, releaseNotesLocalized: offered.releaseNotesLocalized };
     }
   }
   return summary;
@@ -171,6 +172,7 @@ export function marketHistoryFrom(app: MarketIndexApp | null, host: MarketHost, 
       version: version.version,
       publishedAt: version.publishedAt,
       releaseNotes: version.releaseNotes,
+      releaseNotesLocalized: version.releaseNotesLocalized,
       apiVersion: version.apiVersion,
       minAppVersion: version.minAppVersion,
       yanked: version.yanked,

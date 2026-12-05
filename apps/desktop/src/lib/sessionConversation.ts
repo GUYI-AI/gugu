@@ -24,7 +24,7 @@ function sessionRow(rows: readonly SessionDirectoryRow[], sessionId: string, dev
   return rows.find((row) => row.session.conversationId === sessionId && (!deviceId || row.deviceId === deviceId))
 }
 
-function sessionConversation(sessionId: string | null | undefined, deviceId?: string | null): string | null {
+export function sessionConversation(sessionId: string | null | undefined, deviceId?: string | null): string | null {
   return sessionId ? sessionRow(sessionRows(), sessionId, deviceId)?.session.chatId ?? null : null
 }
 
@@ -38,6 +38,18 @@ function sessionConversation(sessionId: string | null | undefined, deviceId?: st
 export function useAgentFolderChat(sessionId: string | null | undefined, deviceId?: string | null): string | null {
   const read = useCallback(() => agentFolderChat(sessionId, deviceId), [sessionId, deviceId])
   return useSyncExternalStore(subscribeDeviceSessions, read)
+}
+
+/** `privateChatFolderChat`, subscribed as useAgentFolderChat is: a chat panel's folder follows the session list. */
+export function usePrivateChatFolderChat(chatId: string | null | undefined): string | null {
+  const read = useCallback(() => (chatId ? privateChatFolderChat(chatId) : null), [chatId])
+  return useSyncExternalStore(subscribeDeviceSessions, read)
+}
+
+/** A private chat's agent folder (`agentFolderChat` of the session that talks in it); null when no listed session does. */
+export function privateChatFolderChat(chatId: string): string | null {
+  const row = sessionRows().find((candidate) => candidate.session.chatId === chatId)
+  return row ? agentFolderChat(row.session.conversationId, row.deviceId) : null
 }
 
 export function agentFolderChat(sessionId: string | null | undefined, deviceId?: string | null): string | null {

@@ -201,8 +201,8 @@ export function MachinePicker({
   metaOf,
   elsewhere,
 }: MachinePickerProps) {
-  const { translate } = useSessionMessages();
-  const ordered = orderMachines(machines);
+  const { translate, locale } = useSessionMessages();
+  const ordered = orderMachines(machines, locale);
   const selected = machines.find((m) => m.id === selectedId) ?? null;
   const hasOtherMachines = machines.some((m) => !m.isLocal);
   const compact = size === 'compact';
@@ -288,7 +288,7 @@ export function MachinePicker({
         <>
           <DropdownMenuSeparator className="mx-0 my-0" />
           <div className="max-h-48 overflow-y-auto py-1" data-testid={`${testId}-elsewhere`}>
-            {orderMachines(elsewhere.machines).map((machine) => {
+            {orderMachines(elsewhere.machines, locale).map((machine) => {
               const offline = !machineAcceptsWork(machine);
               return (
                 <DropdownMenuItem

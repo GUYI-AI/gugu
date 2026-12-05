@@ -12,13 +12,57 @@ import { followSettingsFocus } from './settings-focus';
 import { useAppSettingsKey } from '@renderer/features/settings/use-app-settings-key';
 import { SessionTitleModelRow } from '@renderer/features/settings/components/SessionSettingsRows';
 import { SettingValue } from '@renderer/features/settings/components/SettingControls';
-import { InfoTooltip } from '@renderer/lib/ui/info-tooltip';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@renderer/lib/ui/select';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 import { SettingsGroup, SettingsNote, SettingsRow } from './SettingsPrimitives';
+import { SettingsChoice } from './SettingsChoice';
+import { useMobileShell } from '@/hooks/useMobileShell';
+import { SettingsInfoTitle } from './SettingsInfoTitle';
+import { useDevicePreferences, writeDevicePreferences } from '@/lib/devicePreferences';
+import { chooseVoiceModel, voiceModels } from '@/lib/voice/voice-models';
 
+/** Naming and review run on a desktop host; voice input runs wherever the composer records, phones included. */
 export function AuxiliaryModelsGroup() {
-  return platform.capabilities.modelSettings ? <AvailableAuxiliaryModelsGroup /> : null;
+  const { translate } = useSessionMessages();
+  return platform.capabilities.modelSettings ? <AvailableAuxiliaryModelsGroup /> : <SettingsGroup className="gg-auxiliary-models" data-testid="settings-auxiliary-models"
+    title={translate('customModels.auxiliaryTitle')} note={translate('customModels.auxiliaryDescription')}>
+    <VoiceInputModelRow />
+  </SettingsGroup>;
+}
+
+/**
+ * The speech-to-text model: the service's list as given (names, taglines, order; the recommended one first), the pick kept
+ * on this device like the voice input language. Never picked, or picked and since withdrawn: the recommended one, silently.
+ * No voice offered here: no row.
+ */
+function VoiceInputModelRow() {
+  const { translate } = useSessionMessages();
+  const mobile = useMobileShell();
+  const list = useReplica(voiceModels, []);
+  const picked = useDevicePreferences().voiceInputModel;
+  if (list.state === 'value' && list.value.models.length === 0) return null;
+  const label = translate('customModels.voiceInput');
+  return <SettingsRow data-testid="settings-voice-input-model"
+    title={<SettingsInfoTitle label={label} hint={translate('customModels.voiceInputHint')} />}
+    control={<SettingValue reading={list} placeholder="h-8 w-[200px]">
+      {(value) => {
+        const { models } = value;
+        const current = chooseVoiceModel(value, picked);
+        const pick = (id: string) => writeDevicePreferences({ voiceInputModel: id });
+        if (mobile) return <SettingsChoice id="settings-voice-input-model-choice" label={label} mobile value={current} onChange={pick}
+          options={models.map(model => ({ value: model.id, label: model.name, detail: model.tagline }))} />;
+        return <Select value={current} onValueChange={next => { if (typeof next === 'string') pick(next); }}>
+          <SelectTrigger className="gg-auxiliary-model-select" data-testid="voice-input-model"><SelectValue>
+            {models.find(model => model.id === current)?.name}
+          </SelectValue></SelectTrigger>
+          <SelectContent align="end">
+            {models.map(model => <SelectItem key={model.id} value={model.id}>
+              <span className="flex flex-col"><span>{model.name}</span>{model.tagline && <span className="text-xs text-muted-foreground">{model.tagline}</span>}</span>
+            </SelectItem>)}
+          </SelectContent>
+        </Select>;
+      }}
+    </SettingValue>} />;
 }
 
 const PLATFORM_PREFIX = 'platform:';
@@ -62,11 +106,10 @@ function AvailableAuxiliaryModelsGroup() {
   return <SettingsGroup className="gg-auxiliary-models" data-testid="settings-auxiliary-models"
     title={translate('customModels.auxiliaryTitle')} note={translate('customModels.auxiliaryDescription')}>
     <SessionTitleModelRow auxiliary />
-    <SettingsRow data-settings-anchor="review-model" title={<span className="flex items-center gap-2">{translate('customModels.reviewerModel')}
-      <InfoTooltip label={translate('customModels.reviewerModel')} content={translate('customModels.reviewerHint')} />
-    </span>} control={<SettingValue reading={reviewer.settings} placeholder="h-8 w-[355px]">
+    <SettingsRow data-settings-anchor="review-model" title={<SettingsInfoTitle label={translate('customModels.reviewerModel')} hint={translate('customModels.reviewerHint')} />}
+      control={<SettingValue reading={reviewer.settings} placeholder="h-8 w-[200px]">
       {() => {
-        if (options === null) return <Unknown className="h-8 w-[355px]" />;
+        if (options === null) return <Unknown className="h-8 w-[200px]" />;
         const current = selected?.value ?? (stale ? '__stale__' : '__default__');
         return <Select value={current} disabled={reviewer.isSaving}
           onValueChange={next => {
@@ -90,6 +133,7 @@ function AvailableAuxiliaryModelsGroup() {
         </Select>;
       }}
     </SettingValue>} />
+    <VoiceInputModelRow />
     {failure && <SettingsNote tone="danger" role="alert">{failure}</SettingsNote>}
     {models.state !== 'unknown' && <RefreshFailed reading={models} />}
     {catalog.state !== 'unknown' && <RefreshFailed reading={catalog} />}

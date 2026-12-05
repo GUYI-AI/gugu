@@ -252,7 +252,7 @@ export const Markdown = memo(function Markdown({
         const onClick = (event: WebLinkClick & { preventDefault(): void }) => {
           // A link the host did not claim goes to the system browser only if it is a web, mail or phone link.
           const link = href && (event.metaKey || event.ctrlKey) ? besideLink(href) : href
-          if ((href && link && ((messageRef.current ? followLink(link, { message: messageRef.current }) : followLink(link)) || openLinkRef.current?.(href, event) || openWebLinkRef.current(href, event))) || !EXTERNAL_LINK.test(href ?? '')) event.preventDefault()
+          if ((href && link && ((messageRef.current ? followLink(link, { message: messageRef.current, via: 'message-body' }) : followLink(link)) || openLinkRef.current?.(href, event) || openWebLinkRef.current(href, event))) || !EXTERNAL_LINK.test(href ?? '')) event.preventDefault()
         }
         const groupFile = href ? parseGroupFileLink(href) : null
         const classes = typeof rest.className === 'string' ? rest.className.split(/\s+/) : []

@@ -65,8 +65,9 @@ const appInstallDataSchema = z.object({
 export const APP_INSTALL_ARGS = {
   variant: variantNameSchema.describe('With market: switch this installed App to a named variant (upstream is the original).').optional(),
   source_dir: z.string().min(1).describe('The App\'s folder, as app_create returned it.').optional(),
-  // #6646 The host reads the message as this agent and installs it as `install_attachment`; it never reaches the plain install.
-  source_message_id: z.string().min(1).describe('Instead: the chat message (msg:…) whose .guguext to install.').optional(),
+  // #6646 The host reads the file and the message that sent it as this agent and installs it as `install_attachment`; it
+  // never reaches the plain install.
+  file: z.string().min(1).describe('Instead: a chat\'s .guguext, by its file link (gugu-file://<item_id>, or a whisper\'s gugu-chat://<chat_id>/<message_id>).').optional(),
   // App 市场方案 10-07: an App from the market, by its id or a name its card shows.
   market: z.string().min(1).describe('Instead: an App from the market — its id, or the name its card shows; @<version> (radar@0.1.2) for that version.').optional(),
   // 5-minute game rounds 2-3 (10-29): an App installed on this computer — made in another chat, from the market or a card —

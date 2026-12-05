@@ -15,7 +15,7 @@ import { sessionLife } from '@main/core/sessions/session-life';
 import { attachInteractive } from './live-feed';
 import { foldedIndexSources, timelineFactory } from './record-timeline';
 import { entries, type TimelineEntry } from './timeline-entry-cache';
-import { journalOnly, locateRow, readSessionRow, recordReadable, remoteAnswerFor, summaryRuntime } from './session-rows';
+import { journalOnly, locateRow, readSessionRow, remoteAnswerFor, summaryRuntime } from './session-rows';
 
 /**
  * 宿主侧会话时间线服务。
@@ -93,8 +93,8 @@ function knownRecordPath(row: SessionRow): string | undefined {
   return row.config?.nativeRecord?.providerSessionId === providerSessionId ? row.config?.nativeRecord?.path : undefined;
 }
 
-// Compared with what the row named when the entry opened, not with where the locator looked: a Claude locator names
-// no file (an imported session's row does), and a Codex one names none when the row's file is not one it reads.
+// Compared with what the row named when the entry opened, not with where the locator looked: a Codex locator names no
+// file when the row's file is not one it reads.
 function recordMoved(cached: TimelineEntry, providerSessionId: string | undefined, recordPath: string | undefined): boolean {
   return cached.recordPath !== recordPath || Boolean(cached.providerSessionId && providerSessionId && cached.providerSessionId !== providerSessionId);
 }
@@ -243,7 +243,6 @@ function standInEntry(row: SessionRow): TimelineEntry {
       sessionId: row.id,
       firstMessage,
       createdAt: rowCreatedAt(row),
-      recordAvailable: () => recordReadable(row.id),
     }),
     refs: 1,
     idleTimer: null,
@@ -285,6 +284,29 @@ function openFailure<T>(error: unknown): SessionTimelineResult<T> {
   return fail(code, (error as Error)?.message ?? String(error));
 }
 
+/**
+ * What a viewer reads (snapshot, catch-up, subscription). A record its agent has not written yet (`record_not_found`) is
+ * no failure to a viewer: it gets the stand-in, which says the first message. `waiting` is the one file to wait for: the
+ * record the harness reported itself (`nativeRecord`, @@@record-arrival); a subscription follows it the moment it is
+ * written. A harness that reported none gives none: the subscription follows its session row's changes as before.
+ * Writers keep `acquire`: they act on the record itself.
+ */
+export async function acquireForReader(conversationId: string, options: { cachedOnly?: boolean } = {}): Promise<SessionTimelineResult<TimelineEntry> & { notWritten?: true; waiting?: string }> {
+  const acquired = await acquire(conversationId, options);
+  if (acquired.ok || acquired.error.code !== 'record_not_found') return acquired;
+  const standIn = standInFor(conversationId);
+  if (!standIn.ok) return standIn;
+  const row = readSessionRow(conversationId);
+  const reported = row?.config?.nativeRecord?.providerSessionId === row?.providerSessionId ? row?.config?.nativeRecord?.path : undefined;
+  return { ...standIn, notWritten: true, ...(reported ? { waiting: reported } : {}) };
+}
+
+/** A stand-in made now (`standInOutdated` says when one made earlier no longer says the same). */
+export function standInFor(conversationId: string): SessionTimelineResult<TimelineEntry> {
+  const row = readSessionRow(conversationId);
+  return row ? { ok: true, value: standInEntry(row) } : fail('session_not_found', `这台机器上没有会话 ${conversationId}`);
+}
+
 export function evict(entry: TimelineEntry): void {
   entries.delete(entry.conversationId);
   entry.evicted = true;
@@ -314,9 +336,9 @@ export function release(entry: TimelineEntry): void {
 export async function withTimeline<T>(
   conversationId: string,
   use: (timeline: SessionTimeline) => T | Promise<T>,
-  options?: { cachedOnly?: boolean },
+  options?: { cachedOnly?: boolean; reader?: boolean },
 ): Promise<SessionTimelineResult<T>> {
-  const acquired = await acquire(conversationId, options);
+  const acquired = await (options?.reader ? acquireForReader : acquire)(conversationId, options);
   if (!acquired.ok) return acquired;
   try {
     return { ok: true, value: await use(acquired.value.timeline) };

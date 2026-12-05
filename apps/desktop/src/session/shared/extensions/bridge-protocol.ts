@@ -2,6 +2,7 @@ import type { AppFileEntry, AppFileRef, AppPlace } from './app-runtime-protocol'
 import { dispatchNeeds, dispatchNeedsGesture } from './app-dispatch-core';
 import type { ExtensionCapability } from './manifest';
 import type { AppSurfaceEvent } from './app-surface';
+import type { AgentStatusLabel, AgentStatusTone } from '@gugu/core/shared/agentStatusPresentation';
 
 /**
  * The host↔extension bridge — the whole vocabulary an extension has. Its one version
@@ -208,7 +209,13 @@ export const EXTENSION_WIDGET_READY_API_VERSION = 64;
 // 73 (spawn-actions.ts): `dispatch`'s `spawn.project` is `spawn.cwd`, and `spawn.chat` is required: the group the agent joins,
 // or `'not_in_any_chat'`. In a group, `cwd` is one of that group's folders on the computer it starts on (omitted: its only one);
 // anything else is refused naming them. An older host takes `project` and starts an agent with no `chat` in no group.
-export const EXTENSION_API_VERSION = 73;
+// 74 (app-files-core): `files.rules({ chat })` reads a chat folder's rules (text, revision, canEdit) and
+// `files.setRules({ chat }, text, { revision })` replaces them. A write a rule refuses is `denied` with
+// `detail.reason: 'folder-rule'` (line, match, op, path, rule, message). An older host has neither verb.
+// 75 (framed-host, agent-view): an App's program has `listAgents`, scoped by the same `agents:read` words as a page; every
+// row carries `presentation` `{ tone, label }`, the status as gugu draws it (agentStatusPresentation). An older host has
+// neither: `typeof gugu.listAgents` in a program, `row.presentation === undefined`.
+export const EXTENSION_API_VERSION = 75;
 
 /** `gugu.toast(text)`: the longest line, and the least time between two toasts of one App. */
 export const APP_TOAST_MAX = 80;
@@ -555,6 +562,13 @@ export interface ExtensionAgentView {
    * 退出或还没跑过)。`error` 没有细分,为 `null`;没有状态源的会话也是 `null`。
    */
   detail: string | null;
+  /**
+   * API 75 The status as gugu draws it — the sidebar, the avatar and the phone read the same `presentAgentStatus`:
+   * `tone` (`running`, `parked`, `needs_user`, `error`, `done`, `idle`, `none`…) and `label`, the key of its words in
+   * gugu's catalogs (`agentStatus.<label>`: `running` 运行中, `needsApproval` 等你批准…). `done` is a finished turn its
+   * owner has not seen yet. Count and show by this; ❌ derive another from `status` / `detail`.
+   */
+  presentation: { tone: AgentStatusTone; label: AgentStatusLabel };
   /** Panel sessions only; `null` for a terminal, which cannot be asked. */
   isGenerating: boolean | null;
   lastStopReason: string | null;
@@ -1077,6 +1091,9 @@ export const BRIDGE_VERBS = {
   /** 子文件夹: a folder made (all the way down; one already there is answered), and a file or folder moved into another. */
   filesMkdir: { needs: 'files:write', machine: 'place' },
   filesMove: { needs: 'files:write', machine: 'place' },
+  /** A chat folder's rules: read by whoever reads its files, replaced by whoever may write them (the database says who). */
+  filesRules: { needs: 'files:read' },
+  filesSetRules: { needs: 'files:write' },
   /** One part of a file going into a working copy (`files.upload` with bytes): where the working copy is, however large the file. */
   filesWriteChunk: { needs: 'files:write', machine: 'place' },
   /** A working copy's file or folder shown in this computer's file manager. */

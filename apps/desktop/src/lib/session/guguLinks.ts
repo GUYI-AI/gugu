@@ -1,6 +1,6 @@
 import { getSupabaseUrl } from '@gugu/core/cloud/config'
 import { parseGuguLink, type FilePlace, type GuguLinkTarget, type LinkPlace, type OpenTarget } from '@gugu/core/shared/ui/guguLink'
-import type { MessageItem } from '@gugu/core/shared/types/chat'
+import type { ChatItem, MessageItem } from '@gugu/core/shared/types/chat'
 import type { TabOpenIntent } from '@shared/view-state'
 import type { ViewBox } from '@shared/extensions/app-runtime-protocol'
 import { platform } from '../../platform'
@@ -26,6 +26,8 @@ export type LinkNavigation = {
    */
   from?: { chatId: string; tabId?: string }
   intent?: TabOpenIntent
+  /** Where the click was (`LinkClickSource`): a message's body opens a picture in the panel, ❌ the image viewer. */
+  via?: 'message-body'
   /** The chat the asker named the file in: it must be there. */
   chatId?: string
   /** API 57 (`openingViewOf`): the files an App page showed with it, and the clicked picture's box on the window. */
@@ -36,13 +38,26 @@ export type LinkNavigation = {
 }
 
 /**
- * The chat a file (or an App of a folder) shows in: where it was asked, when that chat shows the file's folder — the
- * file's own chat, or a topic of it — and the file's own chat otherwise (asked nowhere: a banner, a URL from the OS; or a
- * forwarded file of another chat). Opening a file never moves the person out of the conversation they asked it in.
- * `folderOf`: the chat whose folder a chat shows (a topic's source; a chat itself), null when it is not known here.
+ * The chat whose folder a conversation shows — the one answer every way of opening a file asks (a link, an App's
+ * `files.openWith`, an App opened in a chat). A group shows its own; a topic, its source group's; a private chat with an
+ * agent, that agent's one folder (`privateChatFolder`: its birth group's, or its parent's, else the private chat's own —
+ * `agentFolderChat`); any other private chat, its own. Null: the conversation is not known (look it up; ❌ read as another).
+ */
+export function folderChatOf(row: Pick<ChatItem, 'id' | 'kind' | 'source_chat_id'> | undefined, privateChatFolder: (chatId: string) => string | null): string | null {
+  if (!row) return null
+  if (row.kind === 'topic') return row.source_chat_id ?? null
+  if (row.kind === 'dm') return privateChatFolder(row.id) ?? row.id
+  return row.id
+}
+
+/**
+ * The chat a file (or an App of a folder) shows in: where it was asked, when that conversation shows the folder the
+ * file's chat shows (`folderChatOf` of both) — the file's own chat, a topic of it, or the private chat of an agent born
+ * there — and the file's own chat otherwise (asked nowhere: a banner, a URL from the OS; or a forwarded file of another
+ * chat). Opening a file never moves the person out of the conversation they asked it in.
  */
 export function chatShowingFile(askedIn: string | null | undefined, fileChat: string, folderOf: (chatId: string) => string | null): string {
-  return askedIn && folderOf(askedIn) === fileChat ? askedIn : fileChat
+  return askedIn && folderOf(askedIn) === (folderOf(fileChat) ?? fileChat) ? askedIn : fileChat
 }
 
 /** Where a page's `files.openWith` answer shows (`chatShowingFile`), with the asking tab when it shows in the page's chat. */
@@ -54,7 +69,7 @@ export function openWithPlace(detail: { askedIn?: string; chatId: string; from?:
 /** The person asked for something else before this open arrived: nothing failed, and no notice is owed for it. */
 export class OpenSuperseded extends Error { constructor() { super('The file opening was superseded') } }
 
-export type LinkSource = Pick<LinkNavigation, 'message' | 'restore' | 'fileName' | 'from' | 'intent' | 'chatId' | 'among' | 'origin'>
+export type LinkSource = Pick<LinkNavigation, 'message' | 'via' | 'restore' | 'fileName' | 'from' | 'intent' | 'chatId' | 'among' | 'origin'>
 export function openLinkTarget(target: GuguLinkTarget | SenderChatTarget, source: LinkSource = {}): Promise<LinkPlace | 'own' | void> {
   return new Promise((resolve, reject) => {
     const detail: LinkNavigation = { target, ...source, resolve, reject }
@@ -63,13 +78,13 @@ export function openLinkTarget(target: GuguLinkTarget | SenderChatTarget, source
 }
 
 /** A click is parsed once here; main receives the target, not a URL to parse a second time. */
-export function openLink(raw: string | OpenTarget, groupParticipantRequestId?: string, source?: Pick<LinkSource, 'message'>): Promise<boolean> | null {
+export function openLink(raw: string | OpenTarget, groupParticipantRequestId?: string, source?: Pick<LinkSource, 'message' | 'via'>): Promise<boolean> | null {
   const target = typeof raw === 'string' ? parseGuguLink(raw, { supabaseUrl: readMobileShell() ? getSupabaseUrl() : undefined }) : raw
   if (!target) return null
   return groupParticipantRequestId || source ? openTarget(target, groupParticipantRequestId, source) : openTarget(target)
 }
 
-export async function openTarget(target: OpenTarget, groupParticipantRequestId?: string, source?: Pick<LinkSource, 'message'>): Promise<boolean> {
+export async function openTarget(target: OpenTarget, groupParticipantRequestId?: string, source?: Pick<LinkSource, 'message' | 'via'>): Promise<boolean> {
   if (target.kind === 'widget') {
     const [{ readMessageReference }, { getCurrentAuthUserId }] = await Promise.all([import('../widgetRegistry'), import('../supabase')])
     const account = await getCurrentAuthUserId()
@@ -82,7 +97,8 @@ export async function openTarget(target: OpenTarget, groupParticipantRequestId?:
   try {
     const outcome = platform.kind === 'electron'
       ? await (await import('../../session/renderer/lib/ipc')).rpc.extensions.openLink({ target, ...(groupParticipantRequestId ? { groupParticipantRequestId } : {}), ...(source ? { source } : {}) })
-      : await (await loadPhoneHost()).openPhoneLink(target, source)
+      // The phone's image viewer is the page itself, not a pop-out beside a panel: a picture from a message keeps it there.
+      : await (await loadPhoneHost()).openPhoneLink(target, source?.message ? { message: source.message } : undefined)
     if (outcome.kind === 'not-gugu-link') return false
     if (outcome.kind === 'failed') {
       if (target.kind === 'session' && outcome.reason === 'no-session') {
@@ -123,7 +139,7 @@ let followed = 0
  * DOM callers claim synchronously; the one promise reports a failure through the existing notice host. A link followed
  * since took its place (a second tap supersedes the first): only the latest one speaks.
  */
-export function followLink(raw: string | OpenTarget, source?: Pick<LinkSource, 'message'>): boolean {
+export function followLink(raw: string | OpenTarget, source?: Pick<LinkSource, 'message' | 'via'>): boolean {
   const opened = source ? openLink(raw, undefined, source) : openLink(raw)
   if (!opened) return false
   const asked = ++followed

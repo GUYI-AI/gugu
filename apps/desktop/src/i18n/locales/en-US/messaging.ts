@@ -564,6 +564,7 @@ export default {
       "signIn": "Your sign-in expired. Sign in and send again.",
       "denied": "You do not have permission to send. Check the conversation permissions before sending again.",
       "busy": "Too many sends. Wait a moment and send again.",
+      "folderRule": "This chat's folder rules do not allow sending this file: {{said}}",
       "chatUnavailable": "The conversation is unavailable. Return to the message list to check it.",
       "timeout": "The send timed out. Try sending again later.",
       "unavailable": "The send did not finish. Try sending again later."
@@ -635,7 +636,6 @@ export default {
       "offline": "Offline",
       "offlineHint": "{{device}} is offline. Its folders are still here.",
       "local": "Local",
-      "thisComputer": "This computer",
       "addOn": "Add a folder on one of these devices",
       "addDevice": "Add a new device…",
       "pickMessage": "Choose a folder to add to this group"
@@ -994,11 +994,6 @@ export default {
     "agentOwnerTag": "{{owner}}'s agent",
     "agentOwnerSuffix": " ({{owner}}'s agent)",
     "actions": {
-      "keepTemporary": "Make temporary",
-      "keepPermanent": "Keep",
-      "keptTemporary": "Made temporary: the cloud copy is deleted when it expires",
-      "keptPermanent": "Kept",
-      "keepFailed": "Could not change",
       "copy": "Copy",
       "copyLink": "Copy link",
       "openLink": "Open in Gugu browser",

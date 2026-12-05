@@ -11,7 +11,7 @@ API 40, the same conversation only: add `"files"` (with `chat:files`) and/or `"d
 `actions`; each is consented and withdrawn on its own, and `get` lists the granted ones in `actions`.
 - `gugu.bindings.list("main", { folder? })` → `{ state: "ready", entries }`: one folder by its path (`""` the top; none: all).
   `gugu.bindings.read("main", "today.json")` → `{ state: "ready", entry, content, truncated, totalSize, binary?, exact? }`, text up to 20 MiB.
-  Entry: `{ name, path, type, contentType, size, version, createdAt, updatedAt }` — no chat, item id, people or messages.
+  Entry: `{ name, path, type, contentType, size, createdAt, updatedAt }` — no chat, item id, people or messages.
 - Otherwise `state` says why, never an empty list: `unbound` (no conversation chosen), `missing` (no such file or folder),
   `unprepared` (there, its content not stored yet), `unavailable` (cannot be read now: try again later). Read only: no
   write, rename or delete, no other chat; a topic is refused. Paths are names from the top; `..`, absolute paths, ids: `invalid`.

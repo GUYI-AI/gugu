@@ -1,9 +1,9 @@
 import { useMemo, useRef, useState, type ReactNode } from 'react';
-import { createPortal } from 'react-dom';
 import { ChevronDown, LayoutGrid, UserRound, ArrowUp, ArrowDown, Search } from '@/lib/icons';
 import { cn } from '@/lib/cn';
 import { DropdownMenu, MenuItem } from '@/components/ui/Menu';
-import { useUiPopupZIndex, useUiPortalContainer } from '@gugu/session-ui/react/primitives';
+import { RowHoverCard } from '@/components/ui/RowHoverCard';
+import { RowHoverCardController, useRowHoverCardOpen, useRowHoverCardTrigger } from '@/components/ui/rowHoverCardController';
 import { ExpertAvatar } from '@/components/ExpertAvatar';
 import { useReplica, valueOf } from '@/lib/replica';
 import { expertCatalog, expertMatches, usedFirst, type Expert, type ExpertCatalog } from '@/lib/experts';
@@ -13,6 +13,9 @@ import { sessionComposerTrayTriggerClassName } from './session-composer-styles';
 // Only the row under the pointer or the keys is lit (the menu's own highlight); the chosen one has its check.
 // `group`: the lit row shows its ↵.
 const row = 'group';
+
+/** A row's card beside it: the product's row hover card (its wait, its swap, its turn to the other side where there is no room). */
+const expertPreviewCard = new RowHoverCardController('composer-expert');
 
 export function useExpertCatalog(): ExpertCatalog | undefined {
   return valueOf(useReplica(expertCatalog, []));
@@ -52,8 +55,8 @@ export function ExpertFace({ catalog, expert, size, members = 2, memberSize, rin
 /**
  * 「不用专家 ⌄」 beside the folder picker on a new-agent composer (owner 05:21 design): which expert, or which expert team,
  * the agent is created carrying. The menu lists every expert (used ones first) under two tabs, a search over name,
- * profession, category, description and tags, and 「不用专家」 first, the default. Hovering a row shows its card beside it:
- * an expert's three quick prompts, a team's members.
+ * profession, category, description and tags, and 「不用专家」 first, the default. Hovering a row, or reaching it by key,
+ * shows its card beside it: an expert's three quick prompts, a team's members.
  */
 export function ComposerExpertPicker({ choice, onPick, teams = true, onOpenMarket, disabled }: {
   choice: Expert | null;
@@ -68,10 +71,6 @@ export function ComposerExpertPicker({ choice, onPick, teams = true, onOpenMarke
   const catalog = useExpertCatalog();
   const [kind, setKind] = useState<'expert' | 'team'>('expert');
   const [query, setQuery] = useState('');
-  const [preview, setPreview] = useState<{ expert: Expert; top: number; left: number } | null>(null);
-  const popupRef = useRef<HTMLDivElement | null>(null);
-  const portal = useUiPortalContainer();
-  const cardZ = useUiPopupZIndex('var(--z-menu)');
   const categoryLabel = (category: Expert['category']) => translate(`expert.category.${category}` as 'expert.category.engineering');
   const rows = useMemo(() => {
     if (!catalog) return [];
@@ -82,25 +81,15 @@ export function ComposerExpertPicker({ choice, onPick, teams = true, onOpenMarke
     team: catalog?.experts.filter((expert) => expert.kind === 'team').length ?? 0,
   }), [catalog]);
   const chosen = choice;
-  // The row under the pointer or the keyboard highlight: its card beside the menu, its top edge on the row's.
-  const previewOf = (target: HTMLElement) => {
-    const row = target.closest<HTMLElement>('[role^="menuitem"]');
-    const id = row?.querySelector<HTMLElement>('[data-expert-id]')?.dataset.expertId;
-    const expert = id ? catalog?.byId[id] : undefined;
-    const popup = popupRef.current?.getBoundingClientRect();
-    if (!row || !expert || !popup) { if (row) setPreview(null); return; }
-    if (preview?.expert.id === expert.id) return;
-    setPreview({ expert, top: row.getBoundingClientRect().top, left: popup.right + 8 });
-  };
 
   return (
-    <DropdownMenu.Root onOpenChange={(open) => { if (!open) { setPreview(null); setQuery(''); } }}>
+    <DropdownMenu.Root onOpenChange={(open) => { if (!open) setQuery(''); }}>
       <DropdownMenu.Trigger className={`${sessionComposerTrayTriggerClassName} max-w-[45%]`} data-testid="composer-expert-trigger" aria-label={translate('expert.choose')} disabled={disabled}>
         {chosen && catalog ? <ExpertFace catalog={catalog} expert={chosen} size={14} members={1} memberSize={14} /> : <UserRound className="size-3 shrink-0" aria-hidden />}
         <span className="truncate">{chosen ? chosen.name : translate('expert.none')}</span>
         <ChevronDown className="size-3 shrink-0" aria-hidden />
       </DropdownMenu.Trigger>
-      <DropdownMenu.Content ref={popupRef} side="top" align="start" className="flex w-[400px] max-w-[calc(100vw-2rem)] flex-col !p-0"
+      <DropdownMenu.Content side="top" align="start" className="flex w-[400px] max-w-[calc(100vw-2rem)] flex-col !p-0"
         style={{ maxHeight: 'min(var(--available-height), 560px)' }} data-testid="composer-expert-menu">
         {teams ? (
           <div className="flex gap-1 px-2 pt-2" role="tablist">
@@ -108,7 +97,7 @@ export function ComposerExpertPicker({ choice, onPick, teams = true, onOpenMarke
               <button key={value} type="button" role="tab" aria-selected={kind === value}
                 className={cn('rounded-md px-3 py-1 text-[length:var(--font-body)] text-(--em-foreground-muted)',
                   kind === value && 'bg-(--em-surface-base-hover) font-medium text-(--em-foreground)')}
-                onClick={() => { setKind(value); setPreview(null); }} data-testid={`composer-expert-tab-${value}`}>
+                onClick={() => setKind(value)} data-testid={`composer-expert-tab-${value}`}>
                 {translate(value === 'expert' ? 'expert.tabExperts' : 'expert.tabTeams')}
                 <span className="ms-1 text-(--em-foreground-muted)">{counts[value]}</span>
               </button>
@@ -124,8 +113,8 @@ export function ComposerExpertPicker({ choice, onPick, teams = true, onOpenMarke
             className="min-w-0 flex-1 bg-transparent text-[length:var(--font-body)] text-inherit outline-none placeholder:text-[var(--menu-icon)]"
             data-testid="composer-expert-search" />
         </label>
-        <div className="min-h-0 flex-1 overflow-y-auto p-1" onScroll={() => setPreview(null)}
-          onMouseOver={(event) => previewOf(event.target as HTMLElement)} onFocusCapture={(event) => previewOf(event.target as HTMLElement)}>
+        <div className="min-h-0 flex-1 overflow-y-auto p-1"
+          onScroll={() => { if (expertPreviewCard.activeKey) expertPreviewCard.close(expertPreviewCard.activeKey); }}>
           {!query.trim() ? (
             <MenuItem className={row} checked={chosen === null} onClick={() => onPick(null)} data-testid="composer-expert-none">
               <span className="flex items-center gap-3">
@@ -135,14 +124,7 @@ export function ComposerExpertPicker({ choice, onPick, teams = true, onOpenMarke
             </MenuItem>
           ) : null}
           {catalog ? rows.map((expert) => (
-            <MenuItem key={expert.id} className={row} checked={chosen?.id === expert.id} onClick={() => onPick(expert)}
-              data-testid="composer-expert-row">
-              <span className="flex w-full min-w-0 items-center gap-3" data-expert-id={expert.id}>
-                <ExpertFace catalog={catalog} expert={expert} size={32} />
-                <TwoLines title={expert.name} aside={expert.kind === 'team' ? translate('expert.leadAndMembers', { count: String(expert.teamMemberIds.length) }) : expert.profession} detail={expert.description} />
-                <Key className="ms-auto hidden size-6 rounded-md bg-[var(--menu-bg)] group-data-[highlighted]:inline-grid">↵</Key>
-              </span>
-            </MenuItem>
+            <ExpertRow key={expert.id} catalog={catalog} expert={expert} checked={chosen?.id === expert.id} onPick={() => onPick(expert)} />
           )) : null}
           {catalog && query.trim() && !rows.length ? (
             <div className="px-3 py-6 text-center text-[length:var(--font-body)] text-(--em-foreground-muted)">
@@ -158,12 +140,36 @@ export function ComposerExpertPicker({ choice, onPick, teams = true, onOpenMarke
           <span className="ms-auto flex shrink-0 items-center gap-1 whitespace-nowrap"><Key><ArrowUp size={10} /></Key><Key><ArrowDown size={10} /></Key>{translate('expert.keysSelect')}</span>
           <span className="flex shrink-0 items-center gap-1 whitespace-nowrap"><Key>↵</Key>{translate('expert.keysConfirm')}</span>
         </div>
-        {preview && catalog && portal ? createPortal(
-          <ExpertPreviewCard catalog={catalog} expert={preview.expert} style={{ position: 'fixed', top: preview.top, left: preview.left, zIndex: cardZ }} />,
-          portal,
-        ) : null}
       </DropdownMenu.Content>
     </DropdownMenu.Root>
+  );
+}
+
+/** One expert or team in the menu, with its card beside it while pointed at (or reached by key). */
+function ExpertRow({ catalog, expert, checked, onPick }: { catalog: ExpertCatalog; expert: Expert; checked: boolean; onPick: () => void }) {
+  const { translate } = useSessionMessages();
+  const anchor = useRef<HTMLDivElement>(null);
+  const { onPointerEnter, onPointerLeave, onPointerDown } = useRowHoverCardTrigger(expertPreviewCard, expert.id);
+  const open = useRowHoverCardOpen(expertPreviewCard, expert.id);
+  return (
+    <>
+      {/* The menu moves focus onto the row it lights, under the pointer too: only a key's focus opens at once. */}
+      <div ref={anchor} data-row-hover-trigger={expertPreviewCard.list} onPointerEnter={onPointerEnter} onPointerLeave={onPointerLeave}
+        onPointerDown={onPointerDown} onFocusCapture={(event) => { if ((event.target as Element).matches(':focus-visible')) expertPreviewCard.open(expert.id); }}>
+        <MenuItem className={row} checked={checked} onClick={onPick} data-testid="composer-expert-row">
+          <span className="flex w-full min-w-0 items-center gap-3">
+            <ExpertFace catalog={catalog} expert={expert} size={32} />
+            <TwoLines title={expert.name} aside={expert.kind === 'team' ? translate('expert.leadAndMembers', { count: String(expert.teamMemberIds.length) }) : expert.profession} detail={expert.description} />
+            <Key className="ms-auto hidden size-6 rounded-md bg-[var(--menu-bg)] group-data-[highlighted]:inline-grid">↵</Key>
+          </span>
+        </MenuItem>
+      </div>
+      {open ? (
+        <RowHoverCard card={expertPreviewCard} rowKey={expert.id} anchor={() => anchor.current} label={expert.name} className="w-[300px] p-4">
+          <ExpertPreviewCard catalog={catalog} expert={expert} />
+        </RowHoverCard>
+      ) : null}
+    </>
   );
 }
 
@@ -184,13 +190,12 @@ function TwoLines({ title, aside, detail }: { title: string; aside?: string; det
 }
 
 /** The card beside a hovered row: an expert with its three quick prompts, a team with its people and their professions. */
-function ExpertPreviewCard({ catalog, expert, style }: { catalog: ExpertCatalog; expert: Expert; style: React.CSSProperties }) {
+function ExpertPreviewCard({ catalog, expert }: { catalog: ExpertCatalog; expert: Expert }) {
   const { translate } = useSessionMessages();
   return (
-    <div className="gg-menu-surface w-[300px] rounded-xl border border-[var(--border)] bg-[var(--menu-bg)] p-4 text-[var(--menu-fg)] shadow-[var(--shadow-popover)]"
-      style={style} data-testid="composer-expert-preview">
+    <div data-testid="composer-expert-preview">
       <div className="flex items-center gap-3">
-        <ExpertFace catalog={catalog} expert={expert} size={40} members={3} />
+        <ExpertFace catalog={catalog} expert={expert} size={40} members={3} ring="var(--popover)" />
         <div className="min-w-0">
           <div className="truncate text-[length:var(--font-title)] font-semibold">{expert.name}</div>
           <div className="truncate text-[length:var(--font-caption)] text-(--em-foreground-muted)">

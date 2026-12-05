@@ -153,6 +153,42 @@ it('opens the draft photo in the shared image viewer out of its chip, with the p
   }
 })
 
+// A camera photo is compressed and gets a quality choice. On a phone that choice sits under the tile: a button inside the
+// picture takes the finger's tap (Android WebView snaps a tap to a nearby native button), so the preview never opened.
+it('a compressed photo keeps its quality choice under the tile, and the tile itself opens the viewer', async () => {
+  const view = vi.fn<(request: ImageViewerRequest) => void>()
+  const unregister = registerImageViewerHost(view)
+  try {
+    await mount(<ChatMessageComposer chatId="attachment-quality-image" isGroupChat onSend={vi.fn(async () => {})} />)
+    const canvas = Object.assign(document.createElement('canvas'), { width: 2400, height: 1800 })
+    const context = canvas.getContext('2d')!
+    const noise = context.createImageData(2400, 1800)
+    for (let i = 0; i < noise.data.length; i += 4) noise.data.set([(i * 7919) % 251, (i * 104729) % 241, 200, 255], i)
+    context.putImageData(noise, 0, 0)
+    const photo = new File([await new Promise<Blob>(resolve => canvas.toBlob(blob => resolve(blob!), 'image/png'))], 'camera.png', { type: 'image/png' })
+    const picker = harness!.container.querySelector<HTMLInputElement>('input[type="file"][accept="image/*"][multiple]')!
+    const transfer = new DataTransfer()
+    transfer.items.add(photo)
+    await act(async () => {
+      picker.files = transfer.files
+      picker.dispatchEvent(new Event('change', { bubbles: true }))
+    })
+    const quality = () => harness!.container.querySelector<HTMLButtonElement>('[data-slot="composer-attachment-cell"] > button')
+    await vi.waitFor(() => expect(quality()?.textContent).toBe('发送原图'), { timeout: 10000 })
+    const chip = tiles()[0] as HTMLElement
+    expect([...chip.querySelectorAll('button')].filter(button => button.getClientRects().length > 0).map(button => button.getAttribute('aria-label'))).toEqual(['移除 camera.jpg'])
+    expect(chip.contains(quality())).toBe(false)
+    await expect.element(page.elementLocator(quality()!)).toBeVisible()
+    await act(async () => quality()!.click())
+    await vi.waitFor(() => expect(quality()!.textContent).toBe('压缩发送'))
+    expect(view).not.toHaveBeenCalled()
+    await act(async () => chip.click())
+    expect(view).toHaveBeenCalledOnce()
+  } finally {
+    unregister()
+  }
+})
+
 it('an edited draft image takes the original\'s place, and its marker notes join the draft text', async () => {
   const view = vi.fn<(request: ImageViewerRequest) => void>()
   const unregister = registerImageViewerHost(view)

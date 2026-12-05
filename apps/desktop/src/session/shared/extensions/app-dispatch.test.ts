@@ -95,6 +95,7 @@ describe('the verb row: what a call needs', () => {
     expect(() => dispatchCallOf({ text: 'x', draft: true, to: { new: true } })).toThrow(/A draft goes into a composer/);
     expect(() => dispatchCallOf({ text: 'x', visible: true, to: { agent: `user:${AGENT}` } })).toThrow(/visible is for a member/);
     expect(() => dispatchCallOf({ text: 'x', delivery: 'queue', to: { chat: GROUP, member: `user:${AGENT}` } })).toThrow(/delivery and key are for one of your agents/);
+    expect(() => dispatchCallOf({ text: 'x', key: 'k', to: { agent: `user:${AGENT}` } })).toThrow(/needs delivery: 'queue' or 'defer'/);
     expect(() => dispatchCallOf({ text: 'x', images: [] })).toThrow(/images go only into a chat/);
     expect(() => dispatchCallOf({ text: 'x', to: { agent: AGENT } })).toThrow(/user:<uuid>/);
     expect(() => dispatchCallOf({ text: 'x', offer: ['everyone'] })).toThrow(/offer is a list/);
