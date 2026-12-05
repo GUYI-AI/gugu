@@ -22,7 +22,7 @@ import {
 } from './agent-watch-store'
 import { createHeldTurnReader, FOLDED, withWholeTurns } from './folded-pages'
 import { settlePendingSends, userMessageIds, type PendingSend } from './pending-sends'
-import { loadRetryDelay, LOAD_RETRY_DELAYS_MS } from './record-wait'
+import { readRetryDelay, LOAD_RETRY_DELAYS_MS } from './read-retry'
 import { forgetSessionStream, hydrateCachedTimeline, initialSessionStream, readCachedTimeline, sessionStreamKey, sessionStreams, updateSessionStream, writeCachedTimeline, type AgentWatchPhase, type SessionStreamState, type StreamWrite, type TimelineLink } from './timeline-cache'
 import { useSelect } from '@/lib/selectStore'
 
@@ -577,7 +577,7 @@ function runSessionFollow(follow: SessionFollow, forceSnapshot = false): () => v
     const code = rpcErrorCode(err)
     attempt += 1
     // Retry recoverable failures before showing a page-level error.
-    const delay = follow.ready ? LOAD_RETRY_DELAYS_MS.at(attempt - 1) ?? null : loadRetryDelay({ code, attempt })
+    const delay = follow.ready ? LOAD_RETRY_DELAYS_MS.at(attempt - 1) ?? null : readRetryDelay({ code, attempt })
     if (delay !== null) {
       // That machine did not answer: still tried again, but the page can say so meanwhile (link), ❌ a silent spinner.
       if (code === 'timeout') write({ link: 'lost' })

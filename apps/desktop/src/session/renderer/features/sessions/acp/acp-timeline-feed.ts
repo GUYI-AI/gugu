@@ -3,7 +3,7 @@ import type { SessionpageRecordStatusEvent, SessionpageSessionEvent, TimelineAft
 import { applySnapshot, applyTimelineResult, emptyAgentWatchTimeline, prependOlder, type AgentWatchTimeline } from '@/components/session-watch/agent-watch-store';
 import { sessionpageRecordStatusChannel, sessionpageSessionTimelineChannel } from '@shared/core/session-timeline/sessionTimelineEvents';
 import { onMachineEvent, rpcOn } from '@renderer/lib/ipc';
-import { loadRetryDelay } from '@/components/session-watch/record-wait';
+import { readRetryDelay } from '@/components/session-watch/read-retry';
 import { sessionChangedChannel } from '@shared/core/sessions/sessionEvents';
 
 export async function value<T>(result: Promise<{ ok: true; value: T } | { ok: false; error: { code: string; message: string } }>): Promise<T> {
@@ -143,7 +143,7 @@ export class AcpTimelineFeed implements TimelineFeed {
       } catch (error) {
         if (generation !== this.generation) return null;
         const code = (error as { code?: string }).code ?? null;
-        const delay = recovering ? loadRetryDelay({ code, attempt: ++attempt }) : null;
+        const delay = recovering ? readRetryDelay({ code, attempt: ++attempt }) : null;
         if (delay === null) throw error;
         await new Promise((resolve) => setTimeout(resolve, delay));
         if (generation !== this.generation) return null;

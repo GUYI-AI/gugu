@@ -10,7 +10,7 @@ vi.mock('@renderer/lib/ipc', () => ({
   },
 }));
 const { AcpTimelineFeed } = await import('./acp-timeline-feed');
-const { LOAD_RETRY_DELAYS_MS } = await import('@/components/session-watch/record-wait');
+const { LOAD_RETRY_DELAYS_MS } = await import('@/components/session-watch/read-retry');
 const snapshot = { cursor: { epoch: 'e1', seq: 1 }, turns: [], settlements: [], hasOlder: false };
 function push(event: SessionpageSessionEvent | SessionpageRecordStatusEvent) {
   const name = 'result' in event ? 'session-timeline:push' : 'session-record:status';
