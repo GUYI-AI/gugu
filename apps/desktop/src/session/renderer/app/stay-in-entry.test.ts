@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import '@renderer/lib/stores/app-state';
 import { showOnScreen, stayInEntry } from './screen-layout-actions';
 import { screenLayout } from './screen-layout';
 import { auxWindows } from './aux-windows';

@@ -338,8 +338,9 @@ describe('inner sidebar', () => {
   it("agent rows lead with the agent's own avatar: every row asks the session row for it (mock v33)", async () => {
     openChat('shop-chat');
     await render();
+    // Both blocks: the three created in Shop and the two pulled in from other groups.
     const rows = [...host.querySelectorAll<HTMLElement>('[data-session-row]')];
-    expect(rows).toHaveLength(3);
+    expect(rows).toHaveLength(5);
     expect(rows.every((row) => row.dataset.agentAvatar === 'true')).toBe(true);
   });
 
