@@ -171,7 +171,9 @@ export function locateSessionRecord(input: LocateSessionRecordInput): SessionRec
   const dirs = input.managedOnly ? candidates([managed]) : candidates([...homesOf(row, where, managed), ...(input.fallbackConfigRoots ?? [])]);
   if (row.format === 'codex') return codexLocation(providerSessionId, input.recordPath, dirs.map(dir => join(dir, row.sub)));
   if (!row.opencode) {
-    return { supported: true, locator: { harness: row.format, providerSessionId, roots: dirs.map((dir) => join(dir, row.sub)) } };
+    // The file the harness reported itself (Claude Code's `transcript_path`, `session-record-location.ts`) is read as is.
+    const recordPath = row.format === 'claude' ? input.recordPath : undefined;
+    return { supported: true, locator: { harness: row.format, providerSessionId, roots: dirs.map((dir) => join(dir, row.sub)), ...(recordPath ? { recordPath } : {}) } };
   }
 
   // opencode 族：库文件名可以被 `<家>_DB` 整个指定(绝对路径排最前;相对路径换掉库名)。

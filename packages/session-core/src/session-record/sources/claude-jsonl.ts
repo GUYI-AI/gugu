@@ -697,6 +697,11 @@ async function readFirstMessageUuid(path: string): Promise<string | null> {
  */
 export async function resolveSessionFile(locator: SessionRecordLocator, nativeChild = false): Promise<string> {
   const name = `${nativeChild ? 'agent-' : ''}${locator.providerSessionId}.jsonl`;
+  // The file the harness reported itself is the record: read it, ❌ search another root for one by the same name.
+  if (!nativeChild && locator.recordPath) {
+    if (await isFile(locator.recordPath)) return locator.recordPath;
+    throw new SessionRecordNotFoundError(`claude 会话记录还没写出来：${locator.recordPath}`, [locator.recordPath]);
+  }
   for (const root of locator.roots) {
     if (await isFile(join(root, name))) return join(root, name);
   }
