@@ -18,6 +18,7 @@ const CONVERSATION_FAILURES = {
   group_manager_required: 'conversationDelete.managerRequired',
   group_not_visible: 'conversationDelete.notVisible',
   assistant_retired: 'assistant.retired',
+  file_storage_no_cloud_copy: 'fileStorage.noCloudCopy',
 } as const
 type ServerDenial = keyof typeof CONVERSATION_FAILURES
 const isServerDenial = (value: unknown): value is ServerDenial => typeof value === 'string' && Object.hasOwn(CONVERSATION_FAILURES, value)
