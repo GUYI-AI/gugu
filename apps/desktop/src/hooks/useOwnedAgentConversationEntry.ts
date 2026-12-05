@@ -9,7 +9,7 @@ import type { ContactUser } from '@gugu/core/shared/types/contacts'
 import { directoryDevices, directoryRows, liveDeviceSessions } from '@/session/renderer/lib/remote-sessions/session-directory'
 import { APP_SHOW_SESSION_EVENT } from '@/session/shared/extensions/app-runtime-protocol'
 import { desktopIpc } from '@/platform/desktopIpc'
-import { agentConversationOf, installOwnedAgentEntry, isOwnedAgent, isOwnedAgentPeer, ownedAgentConversation, type OwnedAgentOpenReceipt, type OwnedAgentPlace } from '@/lib/ownedAgentConversation'
+import { agentConversationOf, installOwnedAgentEntry, isOwnedAgent, ownedAgentConversation, type OwnedAgentOpenReceipt, type OwnedAgentPlace } from '@/lib/ownedAgentConversation'
 import { parseSessionpageAgentContext } from '@/lib/sessionpageAgentProjection'
 import { openTarget, type SenderFile } from '@/lib/guguLinks'
 import { notify } from '@/lib/notices'
@@ -57,10 +57,7 @@ export function useOwnedAgentConversationEntry(input: {
     const isCurrent = () => isLatest() && current.current.ownerId === state.ownerId
     cancelGroupRequest.current?.()
     const store = state.readChats()
-    // The one rule (agentConversationOf). A peer named without its chat (a group participant, a sender's file) is asked as
-    // that agent of mine, the same `owns`.
-    const dm = state.chats().find(chat => chat.id === chatId && chat.kind === 'dm')
-    const agentId = dm ? agentConversationOf(dm) : peerId && isOwnedAgentPeer(peerId) ? peerId : null
+    const agentId = agentConversationOf('dm', state.chats().find(chat => chat.id === chatId && chat.kind === 'dm')?.peer_user_id ?? peerId)
     if (!agentId) return false
     if (purpose && chatId) suspendOwnedAgentResources(state.ownerId, chatId)
     const incoming: NativeComposerDraft | undefined = typeof draft === 'string' ? { text: draft } : draft

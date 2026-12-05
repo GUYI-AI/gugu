@@ -109,7 +109,7 @@ export function oneListShows(
   homes: AgentHomes,
 ): boolean {
   if (chat.kind === 'topic') return false
-  const agent = agentConversationOf(chat)
+  const agent = agentConversationOf(chat.kind, chat.peer_user_id)
   if (!agent) return listed
   return agentHasOwnRow(agent, homes) && (listed || homes.withTopLevelSession.has(agent) || homes.pinned.has(agent))
 }
@@ -125,7 +125,7 @@ export function withoutAgentDm<P extends { readonly agentUserId: string | null }
   chats: Iterable<{ kind: string | null; peerUserId?: string | null }>,
 ): P[] {
   const rows = [...chats]
-  return items.filter((item) => item.agentUserId === null || !rows.some((row) => isConversationOf(row, item.agentUserId!)))
+  return items.filter((item) => item.agentUserId === null || !rows.some((row) => isConversationOf(row.kind, row.peerUserId, item.agentUserId!)))
 }
 
 export function sidebarPinnedRows<C extends Pick<ChatItem, 'kind' | 'peer_user_id'>, P extends Pick<SidebarPinnedAgent, 'agentUserId'>>(
@@ -135,7 +135,7 @@ export function sidebarPinnedRows<C extends Pick<ChatItem, 'kind' | 'peer_user_i
 ): { chat: C; pin: P }[] {
   const rows: { chat: C; pin: P }[] = []
   for (const pin of pins) {
-    const chat = chats.find((candidate) => isConversationOf(candidate, pin.agentUserId) && (!matches || matches(candidate)))
+    const chat = chats.find((candidate) => isConversationOf(candidate.kind, candidate.peer_user_id, pin.agentUserId) && (!matches || matches(candidate)))
     if (chat && !rows.some((row) => row.chat === chat)) rows.push({ chat, pin })
   }
   return rows
@@ -154,7 +154,7 @@ export function oneListAgentRows(
 ): Map<string, OneListAgentRow> {
   const agents = new Map<string, OneListAgentRow>()
   for (const chat of rows) {
-    const agent = agentConversationOf(chat)
+    const agent = agentConversationOf(chat.kind, chat.peer_user_id)
     if (!agent || pinnedRows.has(chat.id)) continue
     const identity = identities[agent]
     agents.set(agent, { chatId: chat.id, name: chatDisplayName(chat, identity?.display_name), avatar: identity?.avatar ?? null, createdAt: identity?.created_at ?? null })

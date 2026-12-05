@@ -21,7 +21,7 @@ export function usePhoneSessionSidebar({ sessionId, entry }: { sessionId: string
   const pins = useSidebarPinnedAgents()
   const homes = useAgentHomes(chats, pins)
   const shown = chats.filter(chat => oneListShows(chat, isChatListed(chat, { hasDraft: !!drafts[chat.id]?.trim() }), homes))
-  const rows = oneListAgentRows(shown, new Map(pins.map(pin => [chats.find(chat => isConversationOf(chat, pin.agentUserId))?.id ?? pin.sessionId, pin])), identitiesById)
+  const rows = oneListAgentRows(shown, new Map(pins.map(pin => [chats.find(chat => isConversationOf(chat.kind, chat.peer_user_id, pin.agentUserId))?.id ?? pin.sessionId, pin])), identitiesById)
   const projectKey = (device: string, project: string) => `${device}\u0000${project}`
   const families = agentFamilies(directory.map(({ deviceId, session }) => ({ id: session.conversationId,
     projectId: projectKey(deviceId, session.projectId), parentSessionId: session.parentConversationId,

@@ -18,10 +18,8 @@ vi.mock('@/lib/agents/ownedAgentConversation', async importOriginal => {
   return {
     ...actual,
     ownedAgentConversation: mocks.findSession,
-    agentConversationOf: (chat: Parameters<typeof actual.agentConversationOf>[0]) => {
-      const peer = chat?.kind === 'dm' ? chat.peerUserId ?? chat.peer_user_id : null
-      return peer && mocks.declared.has(peer) ? peer : actual.agentConversationOf(chat)
-    },
+    agentConversationOf: (kind: string | null | undefined, peer: string | null | undefined) =>
+      kind === 'dm' && peer && mocks.declared.has(peer) ? peer : actual.agentConversationOf(kind, peer),
   }
 })
 vi.mock('@/lib/retiredAssistant', () => ({

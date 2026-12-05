@@ -233,7 +233,7 @@ export function ChatListPanel({
     const visible = new Set(visibleChatIds), source = new Map(imChats.map(chat => [chat.id, chat]))
     mobileListDiagnostics.rows(chats.map(chat => ({ id: chat.id, facts: {
       kind: chat.kind, listed: isListed(chat), rendered: visible.has(chat.id), searchMatch: matchesSearch(chat),
-      owned: agentConversationOf(chat) !== null, imActivity: !!source.get(chat.id)?.last_message_at,
+      owned: agentConversationOf(chat.kind, chat.peer_user_id) !== null, imActivity: !!source.get(chat.id)?.last_message_at,
       projectedActivity: !!chat.last_message_at, selected: chat.id === selectedChatId, draft: !!drafts[chat.id]?.trim(),
     } })), loadingChats)
     // Read the exact render predicates; the diagnostic never changes their decisions.

@@ -35,7 +35,7 @@ function ReadViewport({ chat, entry, readerKey }: { chat: ChatItem; entry: Nativ
 function ReadConversation({ entry, readerKey }: { entry: NativeConversationVisibility; readerKey: string }) {
   const agentId = useConversationSessionSummary(entry.sessionId, undefined, (summary) => summary?.agent?.userId)
   const { chats } = useChatStore('chats')
-  const chat = agentId ? chats.find(chat => isConversationOf(chat, agentId)) : null
+  const chat = agentId ? chats.find(chat => isConversationOf(chat.kind, chat.peer_user_id, agentId)) : null
   return chat ? <ReadViewport key={chat.id} chat={chat} entry={entry} readerKey={readerKey} /> : null
 }
 export function NativeConversationReadHost() {

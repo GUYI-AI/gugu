@@ -28,7 +28,7 @@ export function OwnedAgentResourcesHost({ ownerId, mobile = false }: { ownerId: 
       // A restored resource tab gets its host again: the private chat with an own agent, or a chat with no peer (a group
       // or topic) whose file a session page opened beside itself (`SessionClickPlace`).
       const summary = target ? readChatSummary(target.chatId) : undefined
-      if (target && summary && !ownedAgentResourceHost(ownerId, target.chatId) && (!summary.peerUserId || agentConversationOf(summary))) hostOwnedAgentResources(ownerId, target.chatId, target)
+      if (target && summary && !ownedAgentResourceHost(ownerId, target.chatId) && (!summary.peerUserId || agentConversationOf(summary.kind, summary.peerUserId))) hostOwnedAgentResources(ownerId, target.chatId, target)
     }
     window.addEventListener(OWNED_AGENT_RESOURCE_HOST_REQUEST, restore)
     return () => { window.removeEventListener(OWNED_AGENT_RESOURCE_HOST_REQUEST, restore); clearOwnedAgentResources(ownerId) }

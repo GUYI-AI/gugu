@@ -42,9 +42,7 @@ export function useNativeAgentChats(chats: readonly ChatItem[]): ChatItem[] {
       : withNotifications
   }), [activityText])
   const shared = useRef<ChatItem[]>([])
-  shared.current = shareRows(shared.current, chats.map(chat => {
-    const agent = agentConversationOf(chat)
-    return project(chat, agent ? sessionsByAgent[agent] : undefined)
-  }))
+  shared.current = shareRows(shared.current, chats.map(chat =>
+    project(chat, sessionsByAgent[agentConversationOf(chat.kind, chat.peer_user_id) ?? ''])))
   return shared.current
 }

@@ -158,11 +158,7 @@ export function setChatRowNotificationLevel(chatId: string, level: ChatSummary['
 
 /** 会话页:我的这个 agent 在聊天列表里那一行(和它的私聊)。 */
 export function agentChatOf(agentUserId: string): { chatId: string; summary: ChatSummary } | null {
-  return agentChatIn(read() ?? NO_SUMMARIES, agentUserId)
-}
-/** The same, in summaries already read (a select): isConversationOf, the one rule read from the agent. */
-export function agentChatIn(summaries: Summaries, agentUserId: string): { chatId: string; summary: ChatSummary } | null {
-  for (const [chatId, summary] of summaries) if (isConversationOf(summary, agentUserId)) return { chatId, summary }
+  for (const [chatId, summary] of read() ?? []) if (isConversationOf(summary.kind, summary.peerUserId, agentUserId)) return { chatId, summary }
   return null
 }
 
