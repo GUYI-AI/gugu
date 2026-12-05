@@ -13,7 +13,7 @@ import '@gugu/session-ui/styles/base.css'
 import '@/styles/tokens.css'
 import '@renderer/index.css'
 
-// gugu-dev#2311: the desktop model menu filters as the person types, with the phone list's rule (id, name, description).
+// gugu-dev#2311: the desktop model menu filters as the person types, with the phone list's rule (model, provider, group, tag).
 
 let root: Root | null = null
 let container: HTMLDivElement | null = null
@@ -55,7 +55,7 @@ describe('desktop model menu search', () => {
     container?.remove()
   })
 
-  it('narrows the rows to name, id or description matches and says when none match', async () => {
+  it('narrows the rows by model or source and says when none match', async () => {
     await page.getByTestId('composer-model-trigger').click()
     await until('all rows listed', () => rowNames().length === 3)
     const search = page.getByTestId('composer-model-search')
@@ -67,6 +67,11 @@ describe('desktop model menu search', () => {
     await userEvent.clear(search)
     await userEvent.type(search, 'coding')
     await until('description match', () => rowNames().join() === 'gpt-5.6-codex')
+
+    // Who offers a model matches too: the platform rows carry the Gugu group label.
+    await userEvent.clear(search)
+    await userEvent.type(search, 'gugu')
+    await until('source match', () => rowNames().join() === 'GLM 5.2')
 
     await userEvent.clear(search)
     await userEvent.type(search, 'zzz')

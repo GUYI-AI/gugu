@@ -65,10 +65,17 @@ export function composerModelTriggerLabel(label: string, siblings: readonly stri
   return stripped;
 }
 
-/** The one model-search rule: phone and desktop model lists both match id, name and description with it. */
-export function modelMatchesSearch(search: string, model: { id: string; name: string; description?: string }): boolean {
+/**
+ * The one model-search rule, for the phone and desktop model lists alike. Besides the model itself it matches who
+ * offers it (provider, group, row tag): owner 11-25 removed the provider groups from the menu and left finding one
+ * provider's models to the search ("OpenAI", "智谱", "Gugu").
+ */
+export function modelMatchesSearch(search: string, model: {
+  id: string; name: string; description?: string; providerLabel?: string; groupLabel?: string; tag?: string;
+}): boolean {
   const query = search.trim().toLocaleLowerCase();
-  return !query || [model.id, model.name, model.description ?? ''].some(value => value.toLocaleLowerCase().includes(query));
+  return !query || [model.id, model.name, model.description, model.providerLabel, model.groupLabel, model.tag]
+    .some(value => value?.toLocaleLowerCase().includes(query));
 }
 
 // ── Model panel shape ─────────────────────────────────────────────────────────
