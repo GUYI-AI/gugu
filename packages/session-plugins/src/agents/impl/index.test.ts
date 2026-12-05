@@ -1310,12 +1310,13 @@ describe('pluginRegistry', () => {
     // 别家字节一个没变(mac1 量:去掉这一条后长度 4111、哈希仍是 09c624df…fa913)。
     // kiro 2026-11-08 left this snapshot with its terminal leg: the one entry goes, the others keep every byte.
     // #2815: Codex edit now explicitly sets -s workspace-write, -a on-request, and the user reviewer (+76 serialized bytes).
-    // GUYI-AI/gugu#4729: antigravity's launcher became the shared HOME-swap one. The keychain link moved to the host,
-    // which prepares the managed home, and the restore variables are GUGU_REAL_* (−249; no other entry changed).
-    // Same PR: commandcode runs through that launcher too (`/bin/sh -c <launcher> <command-code> …`, +478).
-    expect(bytes).toHaveLength(3304 - 136 + 620 + 237 + 86 + 163 - 114 + 76 - 249 + 478);
+    // GUYI-AI/gugu#4729: antigravity's launcher became the shared HOME-swap one, with GUGU_REAL_* restore variables
+    // (−249; no other entry changed). Same PR: commandcode runs through that launcher too (`/bin/sh -c <launcher>
+    // <command-code> …`, +478). The launcher links the keychains, .ssh, .gitconfig and .config/git into whatever home it
+    // swaps to, an account's own home included (+271 in each of the two entries, +542).
+    expect(bytes).toHaveLength(3304 - 136 + 620 + 237 + 86 + 163 - 114 + 76 - 249 + 478 + 542);
     expect(createHash('sha256').update(bytes).digest('hex')).toBe(
-      '5c2273b32cc9d06d6816c49cc48f1bcb7ffc28dd18528a3dda2bc2e4cc81f513'
+      'f1e51daf50b1896182eac6c103f03f16112c5f51b3d3cbe41d97da2418c58fee'
     );
   });
 

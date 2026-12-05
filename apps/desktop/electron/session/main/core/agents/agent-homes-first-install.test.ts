@@ -48,7 +48,7 @@ vi.mock('@main/core/dependencies/dependency-managers', () => ({
 }));
 vi.mock('@main/lib/logger', () => ({ log: { info: vi.fn(), warn: vi.fn(), error: vi.fn() } }));
 vi.mock('@main/utils/userEnv', () => ({ loginShellEnv: () => ({}) }));
-vi.mock('./harness-connections', () => ({ migrateOwnedHarnessAccounts: vi.fn() }));
+vi.mock('./harness-connections', () => ({ migrateOwnedHarnessAccounts: vi.fn(), isAccountProvider: (id: string) => id === 'claude' || id === 'codex' }));
 vi.mock('./agent-home', () => ({ setAgentHomeUpgradePreparation: (prepare: typeof state.prepare) => { state.prepare = prepare; } }));
 vi.mock('../../../../foundation/error-summary-reporting-host', () => ({ reportAgentHomeMigrationFailure: state.report }));
 vi.mock('./codex-native-history', () => ({

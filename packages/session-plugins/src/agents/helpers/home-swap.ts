@@ -27,8 +27,14 @@ import type { GeneratedArtifact, SessionCapabilityBundle } from '@gugu/session-c
  *  · other shells (fish, nu) are not covered: their commands see the shadow home.
  * The restore only runs when `GUGU_REAL_HOME` is set, which only this launcher does.
  *
- * The links that keep the person's keychains, `.ssh` and git configuration in the shadow home are made by the host
- * when it prepares the managed home (`linkPersonHomeIntoManagedHome`), not here.
+ * ## Links back to the person's home
+ *
+ * Before swapping, the launcher links into whatever shadow home it runs in (the managed home, an account's own home,
+ * the sign-in command's) what the harness's own commands need from the real home: the macOS keychains (where
+ * `security` and the harness's own sign-in look; without them only the System keychain is left), `.ssh`, `.gitconfig`
+ * and `.config/git`. Only where nothing is there yet or a link already is: a real file or directory is the harness's own
+ * and is left alone. A link to something the person does not have points nowhere, which git and ssh read as no file;
+ * the keychains are linked only where they exist (macOS).
  */
 export const HOME_RESTORE_ZSHENV = '.zshenv';
 export const HOME_RESTORE_BASH_ENV = '.gugu-restore-home.sh';
@@ -75,6 +81,9 @@ export function homeSwapLaunchScript(envVar: string, suffix?: string): string {
       ];
   return [
     ...shadow,
+    'link() { if [ ! -e "$shadow/$1" ] || [ -L "$shadow/$1" ]; then mkdir -p "$(dirname "$shadow/$1")" && ln -sfn "$HOME/$1" "$shadow/$1"; fi; }',
+    'if [ -d "$HOME/Library/Keychains" ]; then link Library/Keychains; fi',
+    'link .ssh; link .gitconfig; link .config/git',
     'export GUGU_REAL_HOME="$HOME"',
     'if [ -n "${ZDOTDIR+x}" ]; then export GUGU_REAL_ZDOTDIR="$ZDOTDIR"; fi',
     'if [ -n "${BASH_ENV+x}" ]; then export GUGU_REAL_BASH_ENV="$BASH_ENV"; fi',

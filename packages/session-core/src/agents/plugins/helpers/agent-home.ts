@@ -156,39 +156,24 @@ export async function ensureAgentHome(home: ResolvedAgentHome): Promise<AgentHom
 }
 
 /**
- * What of the person's own home stays theirs inside a managed home, and why (owner rule for every moved home):
- *  · a moved `XDG_CONFIG_HOME` is passed on to everything the agent runs, git included, and git reads
- *    `$XDG_CONFIG_HOME/git/config`: it gets a link to the person's `~/.config/git`;
- *  · a swapped `HOME` (`homeSwap`) is what the harness's own commands see until a shell puts the real one back: the
- *    shadow home gets links to the macOS keychains (where `security` looks), `.ssh`, `.gitconfig` and `.config/git`.
- * A link already there is kept; a real file or directory there is the harness's own and is left alone. A link to
- * something the person does not have points nowhere, which git and ssh read as no file; the keychains are linked only
- * where they exist (macOS). Called on every start, the read-only probes included: links cost nothing to keep.
+ * A moved `XDG_CONFIG_HOME` is passed on to everything the agent runs, git included, and git reads
+ * `$XDG_CONFIG_HOME/git/config`: it gets a link to the person's `~/.config/git` (owner rule for every moved home: the
+ * person's git configuration stays theirs). A link or a real directory already there is kept. A link to something the
+ * person does not have points nowhere, which git reads as no file. Called on every start, the read-only probes included.
+ * (A swapped `HOME` gets its links from the launcher, `home-swap.ts`, in every home it runs in.)
  */
 export async function linkPersonHomeIntoManagedHome(home: ResolvedAgentHome): Promise<void> {
-  const personGit = join(home.osHomeDir, '.config', 'git');
-  const links: { target: string; source: string; directory: boolean }[] = [];
   const xdgConfig = home.envVar === 'XDG_CONFIG_HOME' ? home.envValue ?? home.configRoot
     : home.extraEnv?.find((entry) => entry.name === 'XDG_CONFIG_HOME' && !entry.whenSignIn)?.path;
-  if (xdgConfig) links.push({ target: join(xdgConfig, 'git'), source: personGit, directory: true });
-  if (home.homeSwap) {
-    const keychains = join(home.osHomeDir, 'Library', 'Keychains');
-    if (await fs.stat(keychains).then(() => true, () => false)) links.push({ target: join(home.shadowHome, 'Library', 'Keychains'), source: keychains, directory: true });
-    links.push(
-      { target: join(home.shadowHome, '.ssh'), source: join(home.osHomeDir, '.ssh'), directory: true },
-      { target: join(home.shadowHome, '.gitconfig'), source: join(home.osHomeDir, '.gitconfig'), directory: false },
-      { target: join(home.shadowHome, '.config', 'git'), source: personGit, directory: true },
-    );
-  }
-  for (const { target, source, directory } of links) {
-    const existing = await fs.lstat(target).catch((error: NodeJS.ErrnoException) => {
-      if (error.code === 'ENOENT') return null;
-      throw error;
-    });
-    if (existing) continue;
-    await fs.mkdir(dirname(target), { recursive: true, mode: 0o700 });
-    await fs.symlink(source, target, directory ? (process.platform === 'win32' ? 'junction' : 'dir') : 'file');
-  }
+  if (!xdgConfig) return;
+  const target = join(xdgConfig, 'git');
+  const existing = await fs.lstat(target).catch((error: NodeJS.ErrnoException) => {
+    if (error.code === 'ENOENT') return null;
+    throw error;
+  });
+  if (existing) return;
+  await fs.mkdir(dirname(target), { recursive: true, mode: 0o700 });
+  await fs.symlink(join(home.osHomeDir, '.config', 'git'), target, process.platform === 'win32' ? 'junction' : 'dir');
 }
 
 /** Apply descriptor-declared dynamic trust/onboarding state through the shared write port. */

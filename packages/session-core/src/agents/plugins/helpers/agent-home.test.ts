@@ -75,27 +75,3 @@ it('links the person\'s git configuration into a moved XDG_CONFIG_HOME, and leav
   expect(await readFile(join(home.envValue!, 'git', 'config'), 'utf8')).toBe('[user]\n\tname = Person\n');
 });
 
-it('gives a swapped home links to the person\'s ssh and git configuration, and keeps what the harness made itself', async () => {
-  const root = await mkdtemp(join(tmpdir(), 'agent-home-swap-'));
-  roots.push(root);
-  const swap: AgentConfigRoot = { ...spec, envVar: 'GUGU_FIXTURE_HOME', userPath: '.fixture', envAppends: '.fixture', homeSwap: { evidence: 'Fixture reads HOME only.' } };
-  const home = resolveAgentHome({ providerId: 'fixture', injectionMode: 'managed-config-root', configRoot: swap,
-    guguHome: join(root, 'gugu'), osHomeDir: join(root, 'user'), sourceEnv: {} })!;
-  await mkdir(join(root, 'user', '.ssh'), { recursive: true });
-  await writeFile(join(root, 'user', '.ssh', 'config'), 'Host example\n');
-  await writeFile(join(root, 'user', '.gitconfig'), '[user]\n\tname = Person\n');
-  await mkdir(join(home.shadowHome, '.config', 'git'), { recursive: true });
-  await writeFile(join(home.shadowHome, '.config', 'git', 'config'), 'harness own\n');
-  await ensureAgentHome(home);
-  expect(home.envValue).toBe(home.shadowHome);
-  expect(await readFile(join(home.shadowHome, '.ssh', 'config'), 'utf8')).toBe('Host example\n');
-  expect(await readFile(join(home.shadowHome, '.gitconfig'), 'utf8')).toBe('[user]\n\tname = Person\n');
-  expect(await readFile(join(home.shadowHome, '.config', 'git', 'config'), 'utf8')).toBe('harness own\n');
-  // No keychains in this home (not macOS): nothing is linked for them.
-  await expect(readFile(join(home.shadowHome, 'Library', 'Keychains', 'x'))).rejects.toThrow();
-  // macOS: `security` finds keychains through HOME, so the shadow home links the person's.
-  await mkdir(join(root, 'user', 'Library', 'Keychains'), { recursive: true });
-  await writeFile(join(root, 'user', 'Library', 'Keychains', 'login.keychain-db'), 'keychain');
-  await ensureAgentHome(home);
-  expect(await readFile(join(home.shadowHome, 'Library', 'Keychains', 'login.keychain-db'), 'utf8')).toBe('keychain');
-});
