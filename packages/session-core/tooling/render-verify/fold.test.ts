@@ -11,14 +11,14 @@ import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { it } from 'vitest';
-import { createSessionTimeline } from '../../../session-core/src/session-record/timeline';
-import { createClaudeJsonlSource } from '../../../session-core/src/session-record/sources/claude-jsonl';
-import { createCodexJsonlSource } from '../../../session-core/src/session-record/sources/codex-jsonl';
-import type { SessionRecordSource } from '../../../session-core/src/session-record/contract';
+import { createSessionTimeline } from '../../src/session-record/timeline';
+import { createClaudeJsonlSource } from '../../src/session-record/sources/claude-jsonl';
+import { createCodexJsonlSource } from '../../src/session-record/sources/codex-jsonl';
+import type { SessionRecordSource } from '../../src/session-record/contract';
 
-const FIXTURES = fileURLToPath(new URL('../../../session-core/src/session-record/__fixtures__/', import.meta.url));
-const RECORDS = fileURLToPath(new URL('../../src/tests/render-verify/records/', import.meta.url));
-const OUT = fileURLToPath(new URL('../../src/tests/render-verify/.folded/', import.meta.url));
+const FIXTURES = fileURLToPath(new URL('../../src/session-record/__fixtures__/', import.meta.url));
+const RECORDS = fileURLToPath(new URL('../../../session-chat-ui/src/tests/render-verify/records/', import.meta.url));
+const OUT = fileURLToPath(new URL('../../../session-chat-ui/src/tests/render-verify/.folded/', import.meta.url));
 const SESSION = 'f1b2c3d4-0000-4000-8000-000000000001';
 const THREAD = '019ed98a-a0ce-7f63-a9aa-04e0760a80c2';
 /** At most this many prefixes per record: long fixtures are sampled evenly, the last prefix always kept. */
