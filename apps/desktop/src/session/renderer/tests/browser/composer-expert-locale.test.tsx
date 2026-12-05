@@ -20,7 +20,16 @@ const mine: Expert = {
   id: 'mine', slug: null, kind: 'expert', name: '我的周报助手', profession: '周报', category: 'content', description: '每周五写周报',
   tags: ['a', 'b', 'c'], quickPrompts: ['写本周周报', '列下周计划', '总结三句话'], summary: null, teamLeadId: null, teamMemberIds: [], mine: true, localized: {},
 }
-const CATALOG: ExpertCatalog = { experts: [ui, mine], byId: { ui, mine }, usedAt: {} }
+const fe: Expert = {
+  ...ui, id: 'fe', slug: 'fe', name: '前端工程师', profession: '界面开发', category: 'engineering',
+  localized: { 'en-US': { ...ui.localized['en-US']!, name: 'Frontend Engineer', profession: 'UI development' } },
+}
+// A team whose English name and members run longer than the Chinese: its card must not cut them.
+const site: Expert = {
+  ...ui, id: 't2', slug: 't2', kind: 'team', name: '官网改版团', teamLeadId: 'ui', teamMemberIds: ['fe'],
+  localized: { 'en-US': { ...ui.localized['en-US']!, name: 'Website Redesign Team' } },
+}
+const CATALOG: ExpertCatalog = { experts: [ui, mine, fe, site], byId: { ui, mine, fe, t2: site }, usedAt: {} }
 
 // The catalog is a backend read; what is judged here is which language its texts are shown in.
 vi.mock('@/lib/replica', async (importOriginal) => ({
@@ -59,7 +68,7 @@ async function open(locale: 'en-US' | 'zh-CN', choice: Expert | null = null) {
   )
   await until('expert trigger mounted', () => document.querySelector('[data-testid="composer-expert-trigger"]') != null)
   await userEvent.click(document.querySelector<HTMLElement>('[data-testid="composer-expert-trigger"]')!)
-  await until('expert menu lists rows', () => rows().length === 2)
+  await until('expert menu lists rows', () => rows().length === 3)
 }
 
 async function hover(name: string) {
@@ -110,5 +119,19 @@ describe('expert picker language', () => {
     expect(rows()[0]).toContain('照需求出高保真稿，带组件规范')
     await hover('UI 设计师')
     for (const prompt of ui.quickPrompts) expect(card()!.textContent).toContain(prompt)
+  })
+
+  it('shows an English team\'s card whole: its name on up to two lines, each member\'s name in full', async () => {
+    await open('en-US')
+    await userEvent.click(document.querySelector<HTMLElement>('[data-testid="composer-expert-tab-team"]')!)
+    await until('team row', () => rows().length === 1)
+    await hover('Website Redesign Team')
+    const name = card()!.querySelector<HTMLElement>('[data-testid="composer-expert-preview-name"]')!
+    expect(name.textContent).toBe('Website Redesign Team')
+    expect(name.scrollHeight).toBeLessThanOrEqual(name.clientHeight + 1)
+    expect(name.scrollWidth).toBeLessThanOrEqual(name.clientWidth + 1)
+    const members = [...card()!.querySelectorAll<HTMLElement>('[data-testid="composer-expert-preview-member"]')]
+    expect(members.map((member) => member.textContent)).toEqual(['UI Designer', 'Frontend Engineer'])
+    for (const member of members) expect(member.scrollWidth).toBeLessThanOrEqual(member.clientWidth + 1)
   })
 })

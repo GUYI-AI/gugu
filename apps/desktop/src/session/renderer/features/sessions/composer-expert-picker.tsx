@@ -199,7 +199,8 @@ function ExpertPreviewCard({ catalog, expert, style }: { catalog: ExpertCatalog;
       <div className="flex items-center gap-3">
         <ExpertFace catalog={catalog} expert={expert} size={40} members={3} />
         <div className="min-w-0">
-          <div className="truncate text-[length:var(--font-title)] font-semibold">{expert.name}</div>
+          {/* A name is read whole: up to two lines (an English team's name runs long), never cut on the first. */}
+          <div className="line-clamp-2 break-words text-[length:var(--font-title)] font-semibold" data-testid="composer-expert-preview-name">{expert.name}</div>
           <div className="truncate text-[length:var(--font-caption)] text-(--em-foreground-muted)">
             {expert.kind === 'team' ? translate('expert.leadAndMembers', { count: String(expert.teamMemberIds.length) }) : expert.profession}
           </div>
@@ -220,8 +221,9 @@ function ExpertPreviewCard({ catalog, expert, style }: { catalog: ExpertCatalog;
           {teamPeople(catalog, expert).map((person, index) => (
             <div key={person.id} className="flex items-center gap-3 py-2 text-[length:var(--font-body)]">
               <ExpertAvatar expert={person} size={24} />
-              <span className="truncate">{person.name}</span>
-              <span className="truncate text-[length:var(--font-caption)] text-(--em-foreground-muted)">{person.profession}</span>
+              {/* The name whole; where the row is short, the grey profession after it gives way first. */}
+              <span className="shrink-0 whitespace-nowrap" data-testid="composer-expert-preview-member">{person.name}</span>
+              <span className="min-w-0 truncate text-[length:var(--font-caption)] text-(--em-foreground-muted)">{person.profession}</span>
               {index === 0 ? <span className="ms-auto shrink-0 rounded bg-[var(--menu-item-hover)] px-2 text-[length:var(--font-caption)] text-(--em-foreground-muted)">{translate('expert.lead')}</span> : null}
             </div>
           ))}
