@@ -1,4 +1,4 @@
-import { mkdir, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { mkdir, open, readdir, rename, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { TimelineSegment, TimelineTurnStore } from '@gugu/session-core/session-record';
 
@@ -18,7 +18,16 @@ export function createTurnStore(dir: string): TimelineTurnStore {
       await rename(tmp, target);
     },
     async read(generation, segment) {
-      return JSON.parse(await readFile(join(dir, generation, `${segment}.json`), 'utf8')) as TimelineSegment;
+      // One positional read of the size it has: a segment is written whole by rename, never appended.
+      const handle = await open(join(dir, generation, `${segment}.json`), 'r');
+      try {
+        const { size } = await handle.stat();
+        const { bytesRead, buffer } = await handle.read(Buffer.allocUnsafe(size), 0, size, 0);
+        if (bytesRead !== size) throw new Error(`turn segment read ${bytesRead} of ${size} bytes`);
+        return JSON.parse(buffer.toString('utf8')) as TimelineSegment;
+      } finally {
+        await handle.close();
+      }
     },
   };
 }
