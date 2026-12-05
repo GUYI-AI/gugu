@@ -525,7 +525,8 @@ describe('HostDependencyManager probe env (#6186)', () => {
     vi.mocked(ctx.exec).mockImplementation(async (command, args = [], options = {}) => {
       if (command === 'realpath') return { stdout: `${args[0]}\n`, stderr: '' };
       if (options.env?.PATH !== installedEnv.PATH) throw new Error('not found in inherited PATH');
-      if (command === 'which' || command === 'where') return { stdout: `${bin}\n`, stderr: '' };
+      // `where` also looks for a desktop app's `resources\app.asar` next to the hit; there is none.
+      if ((command === 'which' || command === 'where') && !String(args.at(-1)).endsWith('app.asar')) return { stdout: `${bin}\n`, stderr: '' };
       if (command === bin) return { stdout: 'codex-cli 1.2.3\n', stderr: '' };
       throw new Error('unexpected command');
     });
