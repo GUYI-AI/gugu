@@ -12,7 +12,7 @@ import { composerCardCopy } from '../../lib/composerCardCopy'
 import type { AgentDisplayStatus } from '@gugu/core/shared/types/chat'
 import { Check, Clock, Sparkles } from '@/lib/icons'
 import { AgentHarnessIcon, EngineIcon } from '../AgentHarnessIdentity'
-import { Avatar } from '../Avatar'
+import { AgentFace } from '../AgentFace'
 import { useAgentDisplayStatuses } from '../../hooks/useAgentDisplayStatus'
 import { useShownAgentName } from '../../hooks/useShownAgentName'
 import { useAvatarIdentity } from '../../lib/avatarIdentity'
@@ -163,7 +163,6 @@ function agentCardRecipient(
   ) : session && (
     <AgentCardHandedTo
       agentName={agentName}
-      agentAvatar={identity?.avatar ?? session.agentAvatar ?? null}
       agentUserId={session.agentUserId}
       note={join === 'pending' ? ` ${t('message.agentCard.awaitingApproval')}` : join === 'rejected' ? ` ${t('message.agentCard.rejected')}` : join === 'unknown' ? '' : label ? ` ${label}` : ''}
       mark={join ? null : <SessionStatusMark status={status} />}
@@ -223,10 +222,10 @@ export function ComposerCardFrame({ cardType, mark, title, time, text, onOpen, t
 }
 
 /** Agent 卡 最后一行「交给 谁 · 在哪 …… 状态」。 */
-export function AgentCardHandedTo({ agentName, agentAvatar, agentUserId, note, mark }: {
+export function AgentCardHandedTo({ agentName, agentUserId, note, mark }: {
   agentName: string
-  agentAvatar: string | null
-  agentUserId: string
+  /** The agent, or null on a card drawn from its send before the host has made the agent (its face is a placeholder). */
+  agentUserId: string | null
   note: string
   mark: ReactNode
 }) {
@@ -235,7 +234,7 @@ export function AgentCardHandedTo({ agentName, agentAvatar, agentUserId, note, m
     <span className="flex h-5 min-w-0 items-center gap-2 text-[length:var(--font-caption)] text-[var(--muted-fg)]">
       <span className="shrink-0">{t('message.agentCard.handedTo')}</span>
       <span className="flex min-w-0 items-center gap-1">
-        <Avatar name={agentName} avatarUrl={agentAvatar} seed={agentUserId} isAgent size={16} />
+        <AgentFace agentUserId={agentUserId} name={agentName} size={16} />
         <b className="truncate font-medium text-[var(--text-secondary)]">{agentName}</b>
       </span>
       <span className="min-w-0 truncate">{note}</span>
@@ -334,7 +333,7 @@ export function PendingAgentCardView({ messageId, text, time, agentType }: { mes
   const naming = common('agentName.naming')
   return (
     <ComposerCardFrame cardType="task" mark={agentType ? <EngineIcon engine={agentType} size={13} /> : <Sparkles size={13} />} title={t('message.agentCard.title')} time={time} text={readFileLinkLines(text).text} arrivalId={messageId}>
-      <AgentCardHandedTo agentName={naming} agentAvatar={null} agentUserId={messageId} note="" mark={null} />
+      <AgentCardHandedTo agentName={naming} agentUserId={null} note="" mark={null} />
     </ComposerCardFrame>
   )
 }
