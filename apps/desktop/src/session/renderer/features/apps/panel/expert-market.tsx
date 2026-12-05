@@ -174,7 +174,7 @@ function ExpertPage({ catalog, expert, categoryLabel, onClose, onUse }: {
   const heading = 'mb-2 mt-6 text-xs font-medium text-[var(--foreground-passive)]';
   return (
     // The page stays in view while the list beside it scrolls, its button at its foot.
-    <aside className="sticky top-4 flex h-[min(720px,calc(100vh-200px))] w-[376px] flex-none flex-col rounded-xl border border-[var(--border)] bg-[var(--background)] shadow-lg" data-testid="expert-market-page">
+    <aside className="sticky top-4 flex h-[min(720px,calc(100vh-260px))] w-[376px] flex-none flex-col rounded-xl border border-[var(--border)] bg-[var(--background)] shadow-lg" data-testid="expert-market-page">
       <button type="button" className="absolute right-3 top-3 rounded p-1 text-[var(--foreground-muted)] hover:bg-[var(--mk-field)]" aria-label={translate('common.close')} onClick={onClose}>
         <X className="size-4" aria-hidden />
       </button>

@@ -13,12 +13,13 @@ export function teamMemberCreation(lead: CreateSessionParams, team: Expert, memb
   const { initialQueue: _queue, initialPrompt: _prompt, initialMessageId: _message, taskChatId: _task, ...rest } = opening as typeof opening & {
     initialQueue?: unknown; initialPrompt?: unknown; initialMessageId?: unknown; taskChatId?: unknown;
   };
+  // The member is called by its expert's name: `title` is what names the agent (session-name.ts).
   const session = rest.type === 'acp'
-    ? { ...rest, id: sessionId, initialQueue: [{ text: firstTurn, origin: 'manual' as const }] }
-    : { ...rest, id: sessionId, initialPrompt: firstTurn };
+    ? { ...rest, id: sessionId, title: member.name, initialQueue: [{ text: firstTurn, origin: 'manual' as const }] }
+    : { ...rest, id: sessionId, title: member.name, initialPrompt: firstTurn };
   return {
     ...lead,
-    sessionConfig: { ...lead.sessionConfig, name: member.name, initialSession: session as typeof opening },
+    sessionConfig: { ...lead.sessionConfig, initialSession: session as typeof opening },
     // A member takes an ordinary seat (joins with the notice), in the same group and folder as its lead.
     birthGroup: { ...lead.birthGroup, asTask: false },
     birthExpert: { expertId: member.id, teamId: team.id },

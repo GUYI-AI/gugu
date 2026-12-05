@@ -19,9 +19,8 @@ const lead = (initialSession: Record<string, unknown>) => ({
 it('a member is one more agent in the lead\'s group and folder, an ordinary seat, carrying its own expert in the team', () => {
   const member = teamMemberCreation(lead({ type: 'acp', id: 'lead-id', provider: 'claude', initialQueue: [{ text: 'ship it' }],
     initialMessageId: 'card', taskChatId: 'group', startupOrigin: 'session-page' }), team, expert('tester'), 'member-id', 'introduce yourself');
-  expect(member.sessionConfig.name).toBe('tester');
   // The lead's words and card stay the lead's: the member's first turn is its own introduction.
-  expect(member.sessionConfig.initialSession).toEqual({ type: 'acp', id: 'member-id', provider: 'claude', startupOrigin: 'session-page',
+  expect(member.sessionConfig.initialSession).toEqual({ type: 'acp', id: 'member-id', provider: 'claude', startupOrigin: 'session-page', title: 'tester',
     initialQueue: [{ text: 'introduce yourself', origin: 'manual' }] });
   expect(member.birthGroup).toEqual({ chatId: 'group', asTask: false, folder: { deviceId: 'mac', path: '/work' } });
   expect(member.birthExpert).toEqual({ expertId: 'tester', teamId: 'launch' });
@@ -29,5 +28,5 @@ it('a member is one more agent in the lead\'s group and folder, an ordinary seat
 
 it('a terminal session takes the introduction as its first prompt', () => {
   const member = teamMemberCreation(lead({ type: 'pty', id: 'lead-id', initialPrompt: 'ship it' }), team, expert('tester'), 'member-id', 'hi');
-  expect(member.sessionConfig.initialSession).toEqual({ type: 'pty', id: 'member-id', initialPrompt: 'hi' });
+  expect(member.sessionConfig.initialSession).toEqual({ type: 'pty', id: 'member-id', title: 'tester', initialPrompt: 'hi' });
 });
