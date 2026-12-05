@@ -8,7 +8,7 @@ import type { CustomModelConnection } from '@gugu/session-core/models/custom-mod
 import { ModelImportDialog } from '../ModelImportDialog'
 import { modelImportSource } from '../model-import-source'
 import { DataImportSection } from './DataImportSection'
-import { AgentConfigImport } from './AgentConfigImport'
+import { AgentConfigImport, TerminalConfigurationGroup } from './AgentConfigImport'
 import { agentConfigImportHomes } from '@renderer/features/settings/subscriptions/ensure-agent-home'
 import { useExternalImportProviders } from './use-external-import-providers'
 
@@ -53,6 +53,6 @@ function TerminalConfigImports({ machine }: { machine: string | null }) {
   const reading = useReplica(agentConfigImportHomes, [machine])
   if (reading.state === 'error') return <p role="status" className="gg-import-meta">{t('agentHome.migrationReadFailed')}</p>
   if (reading.state !== 'value') return null
-  return reading.value.map(({ providerId }) =>
-    <AgentConfigImport key={`${machine ?? 'local'}:${providerId}`} providerId={providerId} machine={machine} />)
+  return <TerminalConfigurationGroup>{reading.value.map(({ providerId }) =>
+    <AgentConfigImport key={`${machine ?? 'local'}:${providerId}`} providerId={providerId} machine={machine} grouped />)}</TerminalConfigurationGroup>
 }

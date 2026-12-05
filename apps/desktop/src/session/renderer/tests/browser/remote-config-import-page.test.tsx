@@ -36,18 +36,19 @@ vi.mock('@renderer/lib/ipc', async original => ({ ...await original<typeof impor
   // Provider ids come from this computer's icon table (`agentIcons`), ❌ the machine's.
   rpcOn: () => ({ agents: { listIcons: async () => { throw new Error('another machine\'s icon table is not read') } } }),
   rpc: { appSettings: { getWithMeta: async () => ({ value: { owners: {} }, defaults: { owners: {} }, overrides: {} }) },
-    agents: { listIcons: async () => ({ codex: {} }) } },
+    agents: { listIcons: async () => ({ codex: {}, claude: {} }) } },
 }))
 vi.mock('@/components/settings/data-import/use-external-import-providers', () => ({ useExternalImportProviders: () => ({ providers: [], historyDialog: null }) }))
 vi.mock('@/components/settings/data-import/import-providers', () => ({ importProviders: [], locateImportProvider: () => undefined, registerExtraImportProviders: () => () => {} }))
 vi.mock('@renderer/lib/agent-config/runtime-client', () => ({ getAgentConfigRuntimeClient: async (machine: string | null = null) => ({
-  scanAgentHomes: async (input: { upgradedOnly?: boolean }) => ({ success: true, data: input.upgradedOnly ? [] : [home(machine)] }),
+  scanAgentHomes: async (input: { upgradedOnly?: boolean; providerIds?: string[] }) => ({ success: true,
+    data: input.upgradedOnly ? [] : (input.providerIds ?? ['codex']).map(providerId => home(machine, providerId)) }),
   importAgentHome: async () => { state.imports.push(machine); state.imported.add(machine ?? 'local'); return { success: true, data: { issues: [] } } },
   diffAgentHome: async () => { state.diffs.push(machine); return { success: true, data: { entries: [], issues: [] } } },
 }) }))
-function home(machine: string | null): AgentHomeScan {
+function home(machine: string | null, providerId = 'codex'): AgentHomeScan {
   const imported = state.imported.has(machine ?? 'local')
-  return { providerId: 'codex', name: 'Codex', userRoot: machine ? '/fixture/remote/.codex' : '/fixture/local/.codex', sourceReadable: true,
+  return { providerId, name: providerId === 'codex' ? 'Codex' : 'Claude Code', userRoot: `/fixture/${machine ? 'remote' : 'local'}/.${providerId}`, sourceReadable: true,
     importedAt: imported ? '2026-11-22T00:00:00.000Z' : null, needsImport: !imported, sourceUpdated: false, migration: false,
     groups: [{ id: 'settings', count: 1 }, { id: 'skills', count: 2 }, { id: 'hooks', count: 1 }], issues: [], mcpSecrets: [], projectMcpCount: 0 }
 }
@@ -70,6 +71,10 @@ async function capture(name: string) {
   await document.fonts.ready
   await page.screenshot({ path: `../../../../../../../test-results/remote-config-import-3515/${name}.png` })
 }
+it('lists every terminal under one Terminal configuration heading', async () => {
+  await expect.element(page.getByTestId('claude-config-import')).toBeVisible()
+  expect(page.getByText('终端配置', { exact: true }).elements().filter(element => element.closest('.gg-settings-group'))).toHaveLength(1)
+})
 it('imports and reopens the diff on A, then switches the same component to B without importing on mount', async () => {
   await capture('local')
   expect(state.imports).toEqual([])

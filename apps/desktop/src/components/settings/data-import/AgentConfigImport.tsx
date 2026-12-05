@@ -1,4 +1,4 @@
-import { useId, useState, type FormEvent } from 'react'
+import { useId, useState, type FormEvent, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Button } from '@/components/ui/Button'
 import { Sheet } from '@/components/ui/Sheet'
@@ -10,12 +10,13 @@ import { AgentHomeSkippedFiles } from './AgentHomeSkippedFiles'
 import { SettingsGroup, SettingsRow } from '../SettingsPrimitives'
 import type { AgentHomeDiff, AgentHomeScan } from '@gugu/session-core/workspace-server/agent-config'
 
-export function AgentConfigImport({ providerId, machine = null }: { providerId: string; machine?: string | null }) {
+/** One terminal's row; `grouped` leaves the Terminal configuration heading to the caller, which lists every terminal under one. */
+export function AgentConfigImport({ providerId, machine = null, grouped = false }: { providerId: string; machine?: string | null; grouped?: boolean }) {
   // A changed target owns a fresh form: selections, errors and an open diff never cross machines.
-  return <AgentConfigImportForm key={`${machine ?? 'local'}:${providerId}`} providerId={providerId} machine={machine} />
+  return <AgentConfigImportForm key={`${machine ?? 'local'}:${providerId}`} providerId={providerId} machine={machine} grouped={grouped} />
 }
 
-function AgentConfigImportForm({ providerId, machine }: { providerId: string; machine: string | null }) {
+function AgentConfigImportForm({ providerId, machine, grouped }: { providerId: string; machine: string | null; grouped: boolean }) {
   const { t } = useTranslation('main')
   const titleId = useId()
   const reading = useReplica(agentHome, [machine, providerId])
@@ -59,8 +60,8 @@ function AgentConfigImportForm({ providerId, machine }: { providerId: string; ma
     void agentHome.refresh(machine, providerId).catch(() => setFailed(true))
   }
 
-  return <SettingsGroup title={t('agentHome.local')} data-testid={`${providerId}-config-import`}>
-    <form onSubmit={(event) => void apply(event)}>
+  const row = <>
+    <form data-testid={`${providerId}-config-import`} onSubmit={(event) => void apply(event)}>
       <SettingsRow title={home.name}
         description={<>
           {home.needsImport && <fieldset className="mt-1 flex flex-wrap gap-x-4 gap-y-1" disabled={busy} aria-label={t('agentHome.local')}>
@@ -86,5 +87,12 @@ function AgentConfigImportForm({ providerId, machine }: { providerId: string; ma
       <ReimportDialog providerId={home.providerId} machine={machine} diff={diff} titleId={titleId}
         onClose={() => setDiff(null)} onSuccess={finishReimport} />
     </Sheet>}
-  </SettingsGroup>
+  </>
+  return grouped ? row : <SettingsGroup title={t('agentHome.local')}>{row}</SettingsGroup>
+}
+
+/** The Terminal configuration heading over every terminal's row; it is not shown while no terminal has a row. */
+export function TerminalConfigurationGroup({ children }: { children: ReactNode }) {
+  const { t } = useTranslation('main')
+  return <SettingsGroup title={t('agentHome.local')} className="not-has-[.gg-settings-card>*]:hidden">{children}</SettingsGroup>
 }
