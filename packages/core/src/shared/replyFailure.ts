@@ -37,8 +37,8 @@ export function replyFailureResetAt(content: string | null): number | undefined 
 const DETAIL_LINE = '\nError: '
 const DETAIL_MAX = 2000
 
-export function turnFailureDetailLine(raw: string): string {
-  const detail = raw.trim()
+export function turnFailureDetailLine(raw: string | undefined): string {
+  const detail = raw?.trim()
   if (!detail) return ''
   return DETAIL_LINE + (detail.length > DETAIL_MAX ? `${detail.slice(0, DETAIL_MAX)}…` : detail)
 }

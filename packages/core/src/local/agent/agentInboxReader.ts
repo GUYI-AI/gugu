@@ -419,8 +419,7 @@ export function deliveryDisclosureMessage(input: DisclosureRow) {
     id,
     chat_id: input.chatId,
     sender_user_id: input.agentUserId,
-    content: FAILURE_CONTENT[input.reason] + (reset !== undefined ? replyFailureResetLine(reset) : '')
-      + (input.detail ? turnFailureDetailLine(input.detail) : ''),
+    content: FAILURE_CONTENT[input.reason] + (reset !== undefined ? replyFailureResetLine(reset) : '') + turnFailureDetailLine(input.detail),
     content_type: 'system' as const,
     client_message_id: turnFailureMarker(id, input.reason),
     thread_root_id: input.threadRootId,
@@ -1319,7 +1318,7 @@ async function discloseBatchFailure(
 ): Promise<Disclosure> {
   const post = deps.postDisclosure ?? ((input: DisclosureRow) => postDeliveryDisclosureRow(input, deps.accessToken))
   const quotaResetAt = agentQuotaResetAt(reason, errorText(completionError))
-  const detail = reason === 'generic' && completionError !== undefined ? errorText(completionError) : undefined
+  const detail = failureDetail(reason, completionError)
   const byChat = new Map<string, Pick<PreparedMessage, 'row'>[]>()
   const byApp = new Map<string, { source: string; key: string }>()
   for (const member of members) {
@@ -1401,6 +1400,11 @@ function errorText(error: unknown): string {
 /** 受理后那一轮失败的原因,按上游的错误说。没受理的(notAdmitted / deliveryRejected / outcomeUnknown)由调用处按阶段直接给。 */
 function failureReason(completionError: unknown): AgentFailureReason {
   return agentFailureReason(errorText(completionError)) ?? 'generic'
+}
+
+/** An unclassified failure says the agent's own error; a classified one is said by its reason alone. */
+function failureDetail(reason: AgentFailureReason, completionError: unknown): string | undefined {
+  return reason === 'generic' && completionError !== undefined ? errorText(completionError) : undefined
 }
 
 /** What a batch failure's disclosure did: whether its row is in the chat, and the reason it was told with. */
