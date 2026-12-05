@@ -83,8 +83,6 @@ export interface DispatchCall {
   /** 50: files a binding draft carries, of its folder or the agent's resources (resources-management.ts). */
   attach?: DraftAttachment[];
   visible: boolean;
-  delivery?: 'queue' | 'defer';
-  key?: string;
   spawn: DispatchSpawn;
   offers: readonly DispatchOffer[] | null;
 }
@@ -110,8 +108,6 @@ export function dispatchCallOf(args: Record<string, unknown>): DispatchCall {
     images: args.images,
     ...(attach ? { attach } : {}),
     visible: args.visible === true,
-    ...(args.delivery === 'queue' || args.delivery === 'defer' ? { delivery: args.delivery } : {}),
-    ...(typeof args.key === 'string' ? { key: args.key } : {}),
     spawn,
     offers,
   };
@@ -137,10 +133,7 @@ function checkMessageTarget(args: Record<string, unknown>, draft: boolean, to: D
 }
 
 function checkAgentOptions(args: Record<string, unknown>, draft: boolean, to: DispatchTarget | null): void {
-  if (named(args.delivery) && args.delivery !== 'queue' && args.delivery !== 'defer') invalid("delivery is 'queue' or 'defer'");
-  if (named(args.key) && (typeof args.key !== 'string' || !args.key)) invalid('key is a non-empty string');
-  if ((named(args.delivery) || named(args.key)) && (draft || (to && !('agent' in to)))) invalid('delivery and key are for one of your agents: to { agent }');
-  if (named(args.key) && !named(args.delivery)) invalid("key replaces your message still waiting, so it needs delivery: 'queue' or 'defer'");
+  if (named(args.delivery) || named(args.key)) invalid('delivery and key are gone: a message to an agent is sent as if typed into its box');
   if (named(args.spawn) && (draft || (to && !('new' in to)))) invalid('spawn is for a new agent: to { new: true }');
 }
 

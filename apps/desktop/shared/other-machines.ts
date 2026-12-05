@@ -1,4 +1,4 @@
-import type { AppCallAction, AppMessageOptions, AppMessageReceipt, AppSpawnAction, SessionpageSessionSummary, UnreachedMachine } from '@gugu/session-core/session-record/contract';
+import type { AppCallAction, AppMessageReceipt, AppSpawnAction, SessionpageSessionSummary, UnreachedMachine } from '@gugu/session-core/session-record/contract';
 
 /**
  * 别的机器,由宿主接上(列会话、收一条,与手机同一套方法;App 发一条消息);没接上(单测、单机)= 只有本机。
@@ -24,7 +24,7 @@ export type OtherMachines = {
   }>;
   archive(deviceId: string, sessionId: string, removeSocialIdentity?: boolean): Promise<void>;
   /** 这台机器上的一个 App 给别的机器上的一条会话发消息(`agents:control:all-machines`)。 */
-  appMessage(app: { extensionId: string; extensionName: string }, deviceId: string, sessionId: string, text: string, how: AppMessageOptions): Promise<AppMessageReceipt>;
+  appMessage(app: { extensionId: string; extensionName: string }, deviceId: string, sessionId: string, text: string): Promise<AppMessageReceipt>;
   /** 这台机器上一个 App 的页面让别的机器做它的一个跟着会话机器的动词(页面所在的会话在那台机器上)。 */
   appCall(app: { extensionId: string; extensionName: string }, deviceId: string, action: AppCallAction): Promise<unknown>;
 };

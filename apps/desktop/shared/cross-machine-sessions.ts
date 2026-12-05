@@ -547,10 +547,10 @@ export function createCrossMachineSessions(deps: CrossMachineDeps) {
   }
 
   /** 这台机器上的一个 App 给别的机器上的一条会话发消息。 */
-  const appMessage: OtherMachines['appMessage'] = async (app, deviceId, sessionId, text, how) => {
+  const appMessage: OtherMachines['appMessage'] = async (app, deviceId, sessionId, text) => {
     const here = await thisDevice()
     const caller: RemoteAppCaller = { kind: 'app', deviceId: here.deviceId, deviceLabel: here.label, ...app }
-    return await call(deviceId, caller, { action: 'message', session_ids: [sessionId], text, ...how } satisfies AppMessageAction) as AppMessageReceipt
+    return await call(deviceId, caller, { action: 'message', session_ids: [sessionId], text } satisfies AppMessageAction) as AppMessageReceipt
   }
 
   /** 这台机器上的一个 App 页面让别的机器做一个跟着会话机器的动词(页面所在的会话在那台机器上)。 */

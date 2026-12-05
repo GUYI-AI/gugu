@@ -673,8 +673,7 @@ export type RemoteAppCaller = {
 export type RemoteCaller = RemoteSessionCaller | RemoteAppCaller;
 
 /** App 发消息的送法(`messageAgent` 的 queue / defer / key):本机这台和别的机器上同一份。 */
-export type AppMessageOptions = { delivery?: 'queue' | 'defer'; key?: string };
-export type AppMessageReceipt = { id: string; deferred?: true };
+export type AppMessageReceipt = { id: string };
 /**
  * An App starts an agent (here or on another computer) through the same App spawn core. `chat`: the group it joins, or
  * NOT_IN_ANY_CHAT; the spawn core refuses one without it. `cwd`: one of that group's folders on the computer it runs on.
@@ -683,7 +682,7 @@ export type AppSpawnAction = { action: 'spawn'; prompt: string; spawn: {
   title?: string; harness?: string; model?: string; transport?: 'acp' | 'pty'; cwd?: string; chat?: string; device?: string;
 } };
 /** App 调用方给一条会话发消息(会话 id 由发起方从那台机器的会话列表里取)。 */
-export type AppMessageAction = { action: 'message'; session_ids: [string]; text: string } & AppMessageOptions;
+export type AppMessageAction = { action: 'message'; session_ids: [string]; text: string };
 
 /**
  * App 调用方让那台机器替它的页面做一个「跟着会话的机器」的动词(页面在那台机器的一条会话里;owner 10-16「程序跟着数据」):

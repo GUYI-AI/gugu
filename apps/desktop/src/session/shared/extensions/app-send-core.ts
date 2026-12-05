@@ -297,7 +297,7 @@ export interface AppDispatchPlatform extends AppSendPlatform {
   draftInChat(detail: AppComposeDetail): Promise<void>;
   agents?: {
     draft(agent: DispatchAgent, text: string): Promise<string>;
-    tell(agent: DispatchAgent, text: string, how: { delivery?: 'queue' | 'defer'; key?: string }): Promise<{ agent: string; id: string; deferred?: true }>;
+    tell(agent: DispatchAgent, text: string): Promise<{ agent: string; id: string }>;
     spawn(prompt: string, spawn: DispatchSpawn, device?: string): Promise<string>;
   };
 }
@@ -325,7 +325,7 @@ export async function dispatchFromApp(
   appId: string,
   args: Record<string, unknown>,
   here: DispatchHere,
-): Promise<{ to: DispatchTarget; id?: string; deferred?: true } | { cancelled: true }> {
+): Promise<{ to: DispatchTarget; id?: string } | { cancelled: true }> {
   const call = dispatchCallOf(args);
   // A binding is the host's to resolve against its own grant (#1927, desktop `dispatchForApp`), before this: one reaching
   // here has no host that resolves it, and is refused rather than read as any other target.
@@ -359,6 +359,6 @@ export async function dispatchFromApp(
   const { content: words } = await withPills((await platform.account()).token, text, call.refs);
   if ('new' in to) return { to: { agent: await agents().spawn(words, call.spawn, to.device) } };
   if ('chat' in to) throw new AppSendError('invalid', 'A chat as such is told nothing: to { chat, member }, or { draft: true }');
-  const told = await agents().tell(agentOf(to), words, { delivery: call.delivery, key: call.key });
-  return { to: { agent: told.agent }, id: told.id, ...(told.deferred ? { deferred: true as const } : {}) };
+  const told = await agents().tell(agentOf(to), words);
+  return { to: { agent: told.agent }, id: told.id };
 }

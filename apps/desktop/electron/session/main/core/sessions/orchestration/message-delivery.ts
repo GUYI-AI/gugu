@@ -283,7 +283,7 @@ export async function messageSessionDeliveryFrom(
   return { id: result.message_id, status: result.status };
 }
 
-/** The App-facing receipt keeps its existing id/deferred shape. */
+/** The receipt as an App or a host notice keeps it: the message id, and `deferred` when it was held. */
 export async function messageSessionFrom(envelope: DeliveryEnvelope, sessionId: string, text: string, options: AppMessageOptions): Promise<{ id: string; deferred?: true }> {
   const result = await messageSessionDeliveryFrom(envelope, sessionId, text, options);
   return { id: result.id, ...(result.status === 'deferred' ? { deferred: true as const } : {}) };

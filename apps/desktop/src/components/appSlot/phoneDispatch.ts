@@ -54,12 +54,12 @@ export function phoneDispatch(app: { extensionId: string; extensionName: string 
       await composeSessionDraft(row, `${text}\n`, true)
       return agent.agent
     },
-    async tell(agent, text, how) {
+    async tell(agent, text) {
       const row = await locatePhoneDispatchAgent(agent.agent)
       if (agent.named && grantedReach(capabilities, 'agents:control') !== 'all-machines' && row.session.spawnedByExtensionId !== app.extensionId) {
         throw new AppSendError('not-found', `${agent.agent} is not an agent this App started; agents:control:all-machines or the person's sheet pick reaches other agents`)
       }
-      const receipt = await request(row.deviceId, { action: 'message', session_ids: [row.session.conversationId], text, ...how })
+      const receipt = await request(row.deviceId, { action: 'message', session_ids: [row.session.conversationId], text })
       return { agent: agent.agent, ...receipt }
     },
     async spawn(prompt, spawn, selectedDevice) {

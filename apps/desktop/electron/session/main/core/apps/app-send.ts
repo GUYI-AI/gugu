@@ -10,7 +10,7 @@ import { selectionConversationOf } from '@shared/extensions/file-selection';
 import type { ExtensionChatFolder } from '@shared/extensions/bridge-protocol';
 import { log, remoteMachines, sessionActions } from '../session-extension-services';
 import { subscribeAppCloudRealtime } from './app-cloud-realtime';
-import type { AppMessageAction, AppMessageOptions, AppMessageReceipt, RemoteAppCaller } from '@gugu/session-core/session-record/contract';
+import type { AppMessageAction, AppMessageReceipt, RemoteAppCaller } from '@gugu/session-core/session-record/contract';
 import type { AppComposeDetail } from '@shared/extensions/app-runtime-protocol';
 import type { DispatchAsk, DispatchPicked } from '@shared/extensions/app-dispatch-core';
 import type { AgentReach } from '@shared/extensions/manifest';
@@ -117,7 +117,7 @@ export async function dispatchForApp(
   args: Record<string, unknown>,
   page: DesktopDispatchPage,
   effects: DesktopDispatchEffects,
-): Promise<{ to: unknown; id?: string; deferred?: true } | { cancelled: true }> {
+): Promise<{ to: unknown; id?: string } | { cancelled: true }> {
   // #1927 `{ binding }`: the one conversation the person chose for this App, found and checked by the host — the answer
   // names the binding, never the chat.
   if (isBoundDestination(args.to)) {
@@ -154,10 +154,10 @@ export async function dispatchForApp(
           await effects.draftInSession({ id: sessionId, projectId: facts.projectId }, `${text}\n`);
           return agent.agent;
         },
-        async tell(agent, text, how) {
+        async tell(agent, text) {
           // Named by the call: within the App's own reach. Picked by the person: any of theirs, here or on its computer.
           const reach = agent.named ? appsService().agentReach(appId, 'agents:control') : 'all-machines';
-          const receipt = await messageAgentFromHostApp(app, reach, { agentId: agent.agent, text, ...how }, { from: effects.from });
+          const receipt = await messageAgentFromHostApp(app, reach, { agentId: agent.agent, text }, { from: effects.from });
           return { agent: agent.agent, ...receipt };
         },
         async spawn(prompt, spawn, selectedDevice) {
@@ -183,12 +183,12 @@ async function tellSessionFromApp(
   sessionId: string,
   text: unknown,
   /** `to`: what the call named the session by — in why it was not told. `from`: the agent's session that works the page. */
-  options: AppMessageOptions & { to: string; from?: string },
+  options: { to: string; from?: string },
 ): Promise<AppMessageReceipt> {
   const said = String(text ?? '').trim();
   if (!said) throw new AppSendError('invalid', 'Say something: text is empty');
   const { extensionId: appId, extensionName: appName } = app;
-  const delivery = { delivery: options.delivery, key: options.key, keyScope: `app:${appId}`, from: options.from };
+  const delivery = { keyScope: `app:${appId}`, from: options.from };
   // Why it was not told, in the session layer's words — naming the agent as the App did (F35), never by its session.
   const refused = (error: unknown): never => {
     const why = error instanceof Error ? error.message : String(error);
@@ -214,16 +214,14 @@ async function tellSessionFromApp(
 export async function messageAgentFromHostApp(
   app: { extensionId: string; extensionName: string },
   reach: AgentReach,
-  args: { agentId: string; text: unknown } & AppMessageOptions,
+  args: { agentId: string; text: unknown },
   options: { from?: string } = {},
 ): Promise<AppMessageReceipt> {
   const { extensionId: appId } = app;
   const to = args.agentId;
-  // Checked where the call is read (`dispatchCallOf`); a built-in App names its own.
-  const how: AppMessageOptions = { ...(args.delivery ? { delivery: args.delivery } : {}), ...(args.key ? { key: args.key } : {}) };
   const { visibleAgentsForApp, sessionsElsewhere } = await import('@main/core/apps/app-agents');
   const sessionId = (await visibleAgentsForApp({ scope: reach, extensionId: appId })).get(to);
-  if (sessionId) return tellSessionFromApp(app, sessionId, args.text, { ...how, ...options, to });
+  if (sessionId) return tellSessionFromApp(app, sessionId, args.text, { ...options, to });
   if (reach !== 'all-machines') throw new AppSendError('not-found', `${to} is not an agent this App reaches on this computer`);
   const { rows, unreached } = await sessionsElsewhere();
   const row = rows.find(({ session }) => session.agent && `user:${session.agent.userId}` === to);
@@ -232,11 +230,11 @@ export async function messageAgentFromHostApp(
     const tail = unreached.length ? ` (not read: ${unreached.map((machine) => machine.label ?? machine.detail).join(', ')})` : '';
     throw new AppSendError(unreached.length ? 'failed' : 'not-found', `${to} is not an agent on this computer or on your other online computers${tail}`);
   }
-  // 那台机器用同一个函数做全部的事(送法、同键):这里只把话和送法交过去。它只认得那条会话,
+  // 那台机器用同一个函数做全部的事:这里只把话交过去。它只认得那条会话,
   // 回来的话里换回 App 叫它的名字(F35)。
   const otherMachines = await remoteMachines();
   const there = `session:${row.session.conversationId}`;
-  return await otherMachines().appMessage(app, row.deviceId, row.session.conversationId, String(args.text ?? ''), how).catch((error: unknown) => {
+  return await otherMachines().appMessage(app, row.deviceId, row.session.conversationId, String(args.text ?? '')).catch((error: unknown) => {
     // 那台机器报的码是 App 认得的那几个之一就照用(会话在那边被归档了 = not-found,与本机同一个码),其余是 failed。
     const code = (error as { code?: unknown })?.code;
     const same = APP_SEND_CODES.find((known) => known === code) ?? 'failed';
@@ -253,6 +251,5 @@ export async function answerAppMessage(caller: RemoteAppCaller, action: AppMessa
   const { visibleAgentsForApp } = await import('@main/core/apps/app-agents');
   const agents = await visibleAgentsForApp({ scope: 'all', extensionId: caller.extensionId });
   if (![...agents.values()].includes(sessionId)) throw new AppSendError('not-found', `session:${sessionId} is not an agent on this machine`);
-  const { delivery, key } = action;
-  return tellSessionFromApp(caller, sessionId, action.text, { delivery, key, to: `session:${sessionId}` });
+  return tellSessionFromApp(caller, sessionId, action.text, { to: `session:${sessionId}` });
 }

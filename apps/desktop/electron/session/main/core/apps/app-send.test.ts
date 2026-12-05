@@ -76,16 +76,16 @@ const REMOTE = '88888888-8888-4888-8888-888888888888';
 /** The other machines: who was told, with what. */
 /** Machines the listing could not read (offline, no answer, too old). */
 let elsewhereUnreached: Array<{ deviceId: string; label: string; detail: string }> = [];
-const remoteSent: Array<{ app: unknown; deviceId: string; sessionId: string; text: string; how: Record<string, unknown> }> = [];
+const remoteSent: Array<{ app: unknown; deviceId: string; sessionId: string; text: string }> = [];
 let remoteFailure: Error | null = null;
 vi.mock('@main/core/sessions/session-family', () => ({
   otherMachines: () => ({
     sessionHome: async (id: string) => (id === 'conv-remote'
       ? { found: { deviceId: 'd1', label: 'ThinkPad', session: { conversationId: 'conv-remote', agent: { userId: REMOTE } }, listsAgents: true }, unreached: [] }
       : { found: null, unreached: elsewhereUnreached }),
-    appMessage: async (app: unknown, deviceId: string, sessionId: string, text: string, how: Record<string, unknown>) => {
+    appMessage: async (app: unknown, deviceId: string, sessionId: string, text: string) => {
       if (remoteFailure) throw remoteFailure;
-      remoteSent.push({ app, deviceId, sessionId, text, how });
+      remoteSent.push({ app, deviceId, sessionId, text });
       return { id: 'msg-remote' };
     },
   }),
@@ -331,10 +331,10 @@ describe('to one of the person\'s agents: told directly, as session_message tell
     expect(remoteSent).toEqual([]);
 
     granted.add('agents:control:all-machines');
-    // That machine does the whole send (送法、同键用它那一份):这里只交话和送法。
-    expect(await tell('keeper', `user:${REMOTE}`, 'keep warm', { delivery: 'queue', key: 'k1' })).toEqual({ to: { agent: `user:${REMOTE}` }, id: 'msg-remote' });
+    // That machine does the whole send: only the words go over.
+    expect(await tell('keeper', `user:${REMOTE}`, 'keep warm')).toEqual({ to: { agent: `user:${REMOTE}` }, id: 'msg-remote' });
     expect(remoteSent).toEqual([{
-      app: { extensionId: 'keeper', extensionName: 'App keeper' }, deviceId: 'd1', sessionId: 'conv-remote', text: 'keep warm', how: { delivery: 'queue', key: 'k1' },
+      app: { extensionId: 'keeper', extensionName: 'App keeper' }, deviceId: 'd1', sessionId: 'conv-remote', text: 'keep warm',
     }]);
     // 复核 136:有一台机器没读到时说不准它在不在,是 failed(❌ not-found 让 App 把它删掉);原话里点名没读到的那台。
     elsewhereUnreached = [{ deviceId: 'd2', label: 'Old Mac', detail: 'offline' }];
@@ -351,10 +351,10 @@ describe('to one of the person\'s agents: told directly, as session_message tell
     expect(remoteSent).toHaveLength(1);
 
     // The other machine's refusal comes back in its words.
-    remoteFailure = new Error('on "ThinkPad" (device:d1): session:conv-remote is a terminal session: delivery "queue" is not supported there');
+    remoteFailure = new Error('on "ThinkPad" (device:d1): session:conv-remote could not be woken');
     await expect(tell('keeper', `user:${REMOTE}`, 'x')).rejects.toMatchObject({
       code: 'failed',
-      message: `on "ThinkPad" (device:d1): user:${REMOTE} is a terminal session: delivery "queue" is not supported there`,
+      message: `on "ThinkPad" (device:d1): user:${REMOTE} could not be woken`,
     });
     expect(remoteSent).toHaveLength(1);
     // 复核 136:那台机器报的码照原样到 App —— 会话在那边被归档了是 not-found(App 据此删掉它),与本机同一个码;不认得的码是 failed。

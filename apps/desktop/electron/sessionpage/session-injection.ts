@@ -189,7 +189,7 @@ export class SessionpageLocalDeliveryRouter {
       onWakeComplete?: (agentUserId: string, sessionId: string) => void;
       /**
        * A terminal session takes a message as text typed into its TUI. What waits for its next turn (deferred messages:
-       * a rename notice, an App's `delivery: 'defer'`) goes ahead of the message in that same text, as an
+       * a rename notice, a schedule change) goes ahead of the message in that same text, as an
        * ACP request's admission does it (`withDeferredMessagesBeforeAdmission`); otherwise the working edge the message
        * opens would type them in after it. `skipClaim`: the edge's own flush, which must not wait on itself.
        */

@@ -94,8 +94,8 @@ describe('the verb row: what a call needs', () => {
     expect(() => dispatchCallOf({ text: 'x', to: { chat: GROUP } })).toThrow(/A chat as such is told nothing/);
     expect(() => dispatchCallOf({ text: 'x', draft: true, to: { new: true } })).toThrow(/A draft goes into a composer/);
     expect(() => dispatchCallOf({ text: 'x', visible: true, to: { agent: `user:${AGENT}` } })).toThrow(/visible is for a member/);
-    expect(() => dispatchCallOf({ text: 'x', delivery: 'queue', to: { chat: GROUP, member: `user:${AGENT}` } })).toThrow(/delivery and key are for one of your agents/);
-    expect(() => dispatchCallOf({ text: 'x', key: 'k', to: { agent: `user:${AGENT}` } })).toThrow(/needs delivery: 'queue' or 'defer'/);
+    expect(() => dispatchCallOf({ text: 'x', delivery: 'queue', to: { agent: `user:${AGENT}` } })).toThrow(/delivery and key are gone/);
+    expect(() => dispatchCallOf({ text: 'x', key: 'k', to: { agent: `user:${AGENT}` } })).toThrow(/delivery and key are gone/);
     expect(() => dispatchCallOf({ text: 'x', images: [] })).toThrow(/images go only into a chat/);
     expect(() => dispatchCallOf({ text: 'x', to: { agent: AGENT } })).toThrow(/user:<uuid>/);
     expect(() => dispatchCallOf({ text: 'x', offer: ['everyone'] })).toThrow(/offer is a list/);
@@ -230,18 +230,18 @@ describe('dispatchFromApp (the shared answer)', () => {
       ...phone().platform,
       agents: {
         draft: async (agent: unknown, text: string) => (calls.push(['draft', agent, text]), `user:${AGENT}`),
-        tell: async (agent: unknown, text: string, how: unknown) => (calls.push(['tell', agent, text, how]), { agent: `user:${AGENT}`, id: 'm1' }),
+        tell: async (agent: unknown, text: string) => (calls.push(['tell', agent, text]), { agent: `user:${AGENT}`, id: 'm1' }),
         spawn: async (prompt: string, spawn: unknown) => (calls.push(['spawn', prompt, spawn]), `user:${AGENT}`),
       },
     };
-    await expect(dispatchFromApp(platform, 'radar', { text: 'ping', to: { agent: `user:${AGENT}` }, delivery: 'defer', key: 'k' }, { chat: null, preselect: null }))
+    await expect(dispatchFromApp(platform, 'radar', { text: 'ping', to: { agent: `user:${AGENT}` } }, { chat: null, preselect: null }))
       .resolves.toEqual({ to: { agent: `user:${AGENT}` }, id: 'm1' });
     await expect(dispatchFromApp(platform, 'kanban', { text: 'do it', to: { new: true }, spawn: { title: 'Card' } }, { chat: null, preselect: null }))
       .resolves.toEqual({ to: { agent: `user:${AGENT}` } });
     await expect(dispatchFromApp(platform, 'kanban', { text: 'look', draft: true, to: { agent: `user:${AGENT}` } }, { chat: null, preselect: null }))
       .resolves.toEqual({ to: { agent: `user:${AGENT}` } });
     expect(calls).toEqual([
-      ['tell', { agent: `user:${AGENT}`, named: true }, 'ping', { delivery: 'defer', key: 'k' }],
+      ['tell', { agent: `user:${AGENT}`, named: true }, 'ping'],
       ['spawn', 'do it', { title: 'Card' }],
       ['draft', { agent: `user:${AGENT}`, named: true }, 'look'],
     ]);
