@@ -714,7 +714,7 @@ export class SessionCell {
       const classified = classifyTurnFailure({ at: 'prompt', cause: event.error,
         hostCredentials: this.deps.hostCredentials, customModelKey: this.deps.customModelKey, closeRequested: this.closeRequested,
         credentialRefusal: this.credentialRefusal, credentialReference: this.deps.credentialReference, resumable: this.resumable() });
-      this.dropResumedNotice(classified.outcome, event.error);
+      this.dropResumedNotice(classified.outcome);
       this.rawLog.record({ kind: 'prompt_result', sessionId: this.acpSessionId, stopReason: null, error: event.error });
       this.endWork(classified.outcome, { dequeueQueuedPrompt: this.dequeueAfterFailure });
     }
@@ -725,16 +725,9 @@ export class SessionCell {
     }
   }
 
-  /**
-   * A turn that continues on a renewed sign-in shows nothing of its failure, not even the notice the harness wrote of it
-   * as the agent's words (Claude's "Failed to authenticate. API Error: 401 …"): the failure, wherever its fields carry
-   * the text, names that notice.
-   */
-  private dropResumedNotice(outcome: TranscriptTurnOutcome, cause: unknown): void {
-    if (outcome.kind !== 'cancelled' || outcome.reason !== 'resumed') return;
-    if (!this.transcript.dropFailureNotice(JSON.stringify(cause))) {
-      this.deps.logger.info('SessionCell: a resumed turn ended with no notice of its failure to drop', { sessionId: this.sessionId });
-    }
+  /** A turn that continues on a renewed sign-in shows nothing of its failure, not even the notice the harness wrote of it. */
+  private dropResumedNotice(outcome: TranscriptTurnOutcome): void {
+    if (outcome.kind === 'cancelled' && outcome.reason === 'resumed') this.transcript.dropFailureNotice();
   }
 
   /** A sign-in refusal of the active turn is continued by the host on the renewed sign-in, once: not when it already is that continuation. */
@@ -1815,7 +1808,7 @@ export class SessionCell {
       hostCredentials: this.deps.hostCredentials, customModelKey: this.deps.customModelKey, closeRequested: this.closeRequested,
       credentialRefusal: this.credentialRefusal, credentialReference: this.deps.credentialReference, resumable: this.resumable() });
     if (classified.outcome.kind === 'error') this.deps.logger.error('SessionCell: prompt failed', { sessionId: this.sessionId, providerId: this.deps.providerId, acpSessionId: this.acpSessionId, cause: event.error });
-    if (event.error) this.dropResumedNotice(classified.outcome, event.error);
+    this.dropResumedNotice(classified.outcome);
     if (this.endWork(classified.outcome, { foreground: event, dequeueQueuedPrompt: requeued ? false : this.dequeueAfterFailure,
       ...(requeued ? { result: ok({ queued: true, requeuedAfterTokenBoundary: true }) } : {}) })) this.lastFailureProvisional = classified.provisional;
   }

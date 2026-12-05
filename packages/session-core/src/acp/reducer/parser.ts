@@ -115,15 +115,15 @@ export class AcpTranscriptParser {
   }
 
   /**
-   * The harness wrote its own failure notice as the agent's words (Claude's "Failed to authenticate. API Error: …" line)
-   * and the turn's failure repeats it: drop that last assistant message from the active turn. Returns whether it did.
+   * The request that failed under the active turn produced nothing from the model, so an assistant message with no step
+   * after it is the harness's own notice of that failure (Claude's "Failed to authenticate. API Error: …" line): drop it.
+   * Returns whether there was one.
    */
-  dropFailureNotice(failure: string): boolean {
+  dropFailureNotice(): boolean {
     const active = this.state.transcript.active;
     if (!active) return false;
     const index = active.items.findLastIndex(item => item.kind === 'message' && item.role === 'assistant');
-    const notice = index < 0 ? undefined : active.items[index];
-    if (!notice || notice.kind !== 'message' || !notice.text.trim() || !failure.includes(notice.text.trim())) return false;
+    if (index < 0 || active.items.slice(index + 1).some(item => item.kind !== 'message' && item.kind !== 'thinking')) return false;
     this.state = { ...this.state, transcript: { ...this.state.transcript,
       active: { ...active, items: active.items.filter((_, at) => at !== index) } } };
     return true;
