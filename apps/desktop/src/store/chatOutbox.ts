@@ -10,6 +10,7 @@ import type { OutboxRecord } from '../lib/imRepository'
 import { i18n } from '@/i18n'
 import { OUTBOX_TIMEOUT_MS, OutboxRejected, OutboxTimeout, failureOf, type Outbox, type OutboxFailure, type OutboxItem } from '../lib/outbox'
 import { chatSendTimings, finishChatSendTiming } from '../lib/chatSendTiming'
+import { folderRuleSendRefusal } from '../lib/files/folderRuleRefusal'
 
 const CHAT_MESSAGE = 'chatMessage'
 /** A native publication hashes and records the file on this device first; it gets longer than a request. */
@@ -144,9 +145,12 @@ function registerChatMessageKind(outbox: Outbox, deps: ChatOutboxDeps): () => vo
       return delivered
     },
     complete: deps.ack && ((item, delivered) => deps.ack!(recordOf(item), delivered)),
-    failure: (error): OutboxFailure => error instanceof OutboxTimeout
-      ? { reason: 'unreachable', message: i18n.t('outbox.deliveryTimeout', { ns: 'messaging', seconds: OUTBOX_TIMEOUT_MS / 1000 }) }
-      : failureOf(error),
+    failure: (error): OutboxFailure => {
+      if (error instanceof OutboxTimeout) return { reason: 'unreachable', message: i18n.t('outbox.deliveryTimeout', { ns: 'messaging', seconds: OUTBOX_TIMEOUT_MS / 1000 }) }
+      // A file refused by a folder rule when it is committed says what the rule's author wrote, as a refused upload does.
+      const refused = folderRuleSendRefusal(error)
+      return refused ? { ...failureOf(error), message: refused } : failureOf(error)
+    },
     blocked: (item, source) => i18n.t(source.failure?.reason === 'dependency' ? 'outbox.sourceDiscarded' : item.payload.operation?.kind === 'forward' ? 'outbox.sourceNotSent' : 'outbox.followedNotSent', { ns: 'messaging' }),
     onState: (item) => deps.onState(recordOf(item)),
     onAck: (item, acknowledged) => {

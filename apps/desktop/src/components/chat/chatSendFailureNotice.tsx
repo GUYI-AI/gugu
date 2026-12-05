@@ -3,21 +3,15 @@ import { resolveFileMimeType } from '@gugu/core/shared/ui/attachmentModels'
 import { AttachmentsError } from '@gugu/core/cloud/attachmentsApi'
 import { serverDenial, messageForUser } from '@/lib/userFacingError'
 import type { Notice } from '@/lib/notices'
-
-/** What a folder rule's refusal says to people: its author's message, or the statement itself (the server's JSON details). */
-function folderRuleSaid(details: string | undefined): string {
-  try {
-    const said = JSON.parse(details ?? '') as { message?: unknown; rule?: unknown }
-    return String(said.message ?? said.rule ?? '')
-  } catch { return '' }
-}
+import { folderRuleSendRefusal } from '@/lib/files/folderRuleRefusal'
 
 /** Diagnostics stay in the send log. Only recognized failures select user copy. */
 export function chatSendFailureReason(error: unknown, t: TFunction<'messaging'>): string {
   if (serverDenial(error)) return messageForUser(error)
+  // A sent file lands in the chat's folder, where a folder rule can refuse it: the server says which statement.
+  const refused = folderRuleSendRefusal(error)
+  if (refused) return refused
   if (error instanceof AttachmentsError) {
-    // A sent file lands in the chat's folder, where a folder rule can refuse it: the server says which statement.
-    if (error.code === 'workspace_rule_denied') return t('composer.failureReason.folderRule', { said: folderRuleSaid(error.details) })
     if (error.code === 'too_large' || error.status === 413) return t('composer.failureReason.tooLarge')
     if (error.status === 401) return t('composer.failureReason.signIn')
     if (error.status === 403) return t('composer.failureReason.denied')
