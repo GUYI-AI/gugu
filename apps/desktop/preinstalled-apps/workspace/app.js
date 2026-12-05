@@ -2938,7 +2938,7 @@ async function openHanded(maxBytes) {
       return
     }
     if (file.type === 'binary' || file.readOnlyReason === 'stored-bytes') {
-      // Text that cannot be a live document opens whole: a working copy's to edit, a chat's stored text only to read.
+      // Text that cannot be a live document is edited whole; a chat's stored text comes with what it holds.
       const first = file.readOnlyReason === 'stored-bytes' ? { content: file.text, exact: file.exact } : null
       const { entry } = file
       file.close()
@@ -3062,7 +3062,7 @@ function bufferFile(cm, entry, initial, readOnly, source) {
 
 const noteDraftFailure = (error) => void gugu.reportError(`Unsaved edits were not kept for after a crash: ${error.message}`, { level: 'hint' })
 
-/** A working copy goes back as itself, wherever it is; a chat's stored text is only read (it changes by a new upload). */
+/** A chat's file goes back as its new content, `files.replace`; a working copy's as itself, wherever it is. */
 function wholeFileCalls(current) {
   const ref = () => current.entry
   if (current.entry.workspace) {
@@ -3087,6 +3087,9 @@ function wholeFileCalls(current) {
       } finally {
         file.close()
       }
+    },
+    async write(text) {
+      current.entry = await gugu.files.replace(ref(), new Blob([text], { type: ref().contentType }), { expectedUpdatedAt: ref().updatedAt })
     },
   }
 }
@@ -3122,10 +3125,10 @@ async function openWhole(entry, token, maxBytes, first = null) {
   if (loaded.kind === 'binary') return showDownloadOnly(entry)
   if (loaded.kind === 'too-large') return showTooLarge(entry, loaded.totalSize)
   current.source = source
-  // A read-only file (a message's attachment, one made so, a chat's stored text) is read, never written back.
-  const readOnly = !entry.workspace || first?.exact === false || !canWriteHere(entry) || entry.readOnly
+  // A read-only file (a message's attachment, one made so) is read, never written back: its way to change is a copy.
+  const readOnly = first?.exact === false || !canWriteHere(entry) || entry.readOnly
   current.file = bufferFile(cm, entry, loaded.initial, readOnly, source)
-  current.readOnlyNote = first?.exact === false ? state.t.notUtf8ReadOnly : !entry.workspace ? state.t.storedTextReadOnly : null
+  current.readOnlyNote = first?.exact === false
   current.jsonApply = () => saveWhole(current)
   current.jsonDiscard = () => source.discard()
   const stopWatching = gugu.files.onChanged(entry.workspace ? { workspace: entry.workspace, id: entry.id } : { chat: entry.chat }, (change) => {
@@ -3145,7 +3148,7 @@ async function showWhole(current) {
   showDoc(current.entry)
   if (file.readOnly) {
     $('doc-status').textContent = state.t.readOnly
-    if (current.readOnlyNote) showBanner(current.readOnlyNote, 'info', true)
+    if (current.readOnlyNote) showBanner(state.t.notUtf8ReadOnly, 'info', true)
   }
   if (file.type === 'text') await mountText(current, previewReady)
   else {
@@ -4089,6 +4092,7 @@ function watchStatus(current) {
     badge.textContent = file.readOnly && status === 'online' ? t.readOnly : status === 'offline' ? t.offline : ''
     if (status === 'gone') goneState(current)
     else if (status === 'offline') showBanner(t.offline, 'info')
+    else if (file.readOnlyReason === 'stored-bytes') showBanner(t.storedTextReadOnly, 'info', true)
     else if (!$('banner').dataset.sticky) hideBanner()
   }
   // Ordinary edits and their confirmations stay quiet; read-only and offline still need saying.
