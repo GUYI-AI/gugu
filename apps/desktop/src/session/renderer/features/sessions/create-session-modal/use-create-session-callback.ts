@@ -19,11 +19,14 @@ import { log } from '@renderer/utils/logger';
 import { shellPort } from '@renderer/lib/shell-port';
 import { toast } from '@renderer/lib/hooks/use-toast';
 import { buildInitialSession } from './build-create-session-params';
+import type { CreateSessionParams } from '@shared/core/sessions/create-session';
 import { firstTurnTransportOf } from './first-turn-transport';
 import { withFileLinkLines, type LinkedFolderFile } from '@gugu/core/shared/ui/fileLinkLines';
 import type { CreateSessionState } from './use-create-session-state';
 import { composerDrafts, type PendingCreationMessage, type SubmittedComposerDraft } from '../composer-drafts';
 import { createComposerFileUploads } from '../acp/use-composer-file-uploads';
+import type { Expert } from '@/lib/experts';
+import { teamMemberCreation } from '../expert-team-members';
 
 interface CreatedSession {
   projectId: string;
@@ -60,7 +63,14 @@ interface UseCreateSessionCallbackParams {
   agentCardChatId?: string;
   /** #6264 建任务之前先做的一步(别的机器上还没装所选的家:先在那台机器上装好)。失败 = 不建,原因说出来。 */
   beforeCreate?: () => Promise<void>;
+  /**
+   * The expert the new agent carries, or the team it leads: a team's members are created beside it, in its group, each
+   * with `memberFirstTurn` as its first turn. A team is created in a group only (a private page hands it to a new group).
+   */
+  expert?: ExpertCreation | null;
 }
+
+export type ExpertCreation = { expert: Expert; members: readonly Expert[]; memberFirstTurn: (member: Expert) => string };
 
 function retainNewerInput(submitted: string, current: string): string {
   if (current === submitted) return '';
@@ -141,6 +151,26 @@ function takeDraftSubmission(draft: SessionDraft, initialSession: InitialSession
   }
 }
 
+/**
+ * A team's members, once its lead exists: each one more agent in the lead's group and folder, started here because nobody
+ * opens it. They are created together, not one after another; one that fails is said (the others and the lead stay).
+ */
+function createTeamMembers(lead: CreateSessionParams, { expert: team, members, memberFirstTurn }: ExpertCreation, projectId: string) {
+  const sessionManager = getSessionManagerStore(projectId);
+  const machine = machineRegistry.machineOf(projectId) ?? null;
+  void Promise.allSettled(members.map(async (member) => {
+    const sessionId = crypto.randomUUID();
+    await sessionManager!.createSession(teamMemberCreation(lead, team, member, sessionId, memberFirstTurn(member)));
+    const started = await rpcOn(machine).sessionTimeline.sessionStart({ conversationId: sessionId });
+    if (!started.ok) throw new Error(`start ${member.name} failed: ${String(started.error)}`);
+  })).then((results) => {
+    const failed = results.flatMap((result, index) => result.status === 'rejected' ? [{ member: members[index]!.name, error: result.reason }] : []);
+    if (!failed.length) return;
+    log.error('create team members failed', { team: team.id, failed });
+    toast({ title: translateSessionMessage('expert.teamCreateFailed', { names: failed.map(({ member }) => member).join('、') }), tier: 'warning' });
+  });
+}
+
 export function useCreateSessionCallback({
   selectedProjectId,
   state,
@@ -152,6 +182,7 @@ export function useCreateSessionCallback({
   birthFolder,
   agentCardChatId,
   beforeCreate,
+  expert,
 }: UseCreateSessionCallbackParams): {
   handleCreateSession: () => void;
   canCreate: boolean;
@@ -233,7 +264,7 @@ export function useCreateSessionCallback({
     submittedText, draft?.attachmentRevision ?? initialSession.attachmentEditSeq,
     initialSession.provider, initialSession.model, initialSession.platformModel, initialSession.effort,
     initialSession.permissionMode, initialSession.sessionView, initialSession.fastMode, initialSession.contextChoice,
-    initialSession.mentionContext,
+    initialSession.mentionContext, expert?.expert.id,
   ]);
   const refused = useCallback(() => (draft ? draft.failedCreationInput : failedCreationRef.current) === creationInput, [draft, creationInput]);
   const canCreate = !isCreating && (
@@ -356,6 +387,9 @@ export function useCreateSessionCallback({
           } satisfies PendingMessage
         : null;
       const resolvedWorkspaceConfig = state.workspaceConfig.resolvedConfig;
+      const team = expert?.expert.kind === 'team' ? expert.expert : null;
+      if (team && !birthChatId) throw new Error(`the team ${team.id} is created in a group, and this composer has none`);
+      if (team && !team.teamLeadId) throw new Error(`the team ${team.id} has no lead`);
       if (!resolvedWorkspaceConfig) throw new Error(`project ${selectedProjectId} has no workspace to run this session in`);
       const createInput = {
         projectId: selectedProjectId,
@@ -369,6 +403,7 @@ export function useCreateSessionCallback({
         // 对话里派的新任务(agentCardChatId)进群坐任务座位:不发入群提示。群里「+ → 新建 Agent」也走派任务,同样是任务座位;
         // 只给出生群、不带 agentCardChatId 的调用方现在没有,那时按普通座位进群(发入群提示)。
         ...(birthChatId ? { birthGroup: { chatId: birthChatId, asTask: Boolean(agentCardChatId), ...(birthFolder && { folder: birthFolder }) } } : {}),
+        ...(expert ? { birthExpert: team ? { expertId: team.teamLeadId!, teamId: team.id } : { expertId: expert.expert.id } } : {}),
       };
       return { createInput, message, selectionKey };
     };
@@ -422,6 +457,7 @@ export function useCreateSessionCallback({
       finishSubmission(submission);
       setDeliveryError(null);
       draft?.completeHandoff();
+      if (expert?.expert.kind === 'team') createTeamMembers(createInput, expert, selectedProjectId);
       onCreated?.({ ...destination });
       // @@@start-failure-exit - A task dispatched from a chat stays in the chat because its card lands there; a task
       // whose workspace could not be prepared never lands one. Staying would leave the person with no card, no task and
@@ -463,6 +499,7 @@ export function useCreateSessionCallback({
     onCreated,
     navigate,
     onClose,
+    expert,
   ]);
 
   const handleCreateSession = useCallback(() => {

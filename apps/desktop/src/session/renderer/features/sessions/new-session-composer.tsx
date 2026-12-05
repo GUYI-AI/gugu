@@ -2,7 +2,7 @@ import type { AgentProviderId } from '@gugu/session-plugins/agents';
 import { observer } from 'mobx-react-lite';
 import { useEffect, useMemo } from 'react';
 import { asMounted, getGitRepositoryStore, getProjectStore } from '@renderer/features/projects/stores/project-selectors';
-import { useCreateSessionCallback } from '@renderer/features/sessions/create-session-modal/use-create-session-callback';
+import { useCreateSessionCallback, type ExpertCreation } from '@renderer/features/sessions/create-session-modal/use-create-session-callback';
 import { useCreateSessionState } from '@renderer/features/sessions/create-session-modal/use-create-session-state';
 import { useSessionSettings, type NewSessionSettings } from '@renderer/features/sessions/hooks/useSessionSettings';
 import { Unknown } from '@/components/ui/Unknown';
@@ -58,6 +58,7 @@ const NewSessionComposerReady = observer(function NewSessionComposerReady({
   workspaceId,
   preferredProvider,
   sendWithoutProject,
+  expert,
 }: {
   projectId: string | undefined;
   // gugu #2525: 非空 = 当前创建上下文不可提交（所选设备离线 / 非本机 / 默认值读写失败）。
@@ -102,6 +103,8 @@ const NewSessionComposerReady = observer(function NewSessionComposerReady({
    * 任务在那边按同一条路建。能按 = 有内容、选中了智能体;`blocked` / `blockReason` 照旧挡。
    */
   sendWithoutProject?: (input: InitialSessionState) => void;
+  /** The expert the new agent carries, or the team it leads (AgentCreationBlock's expert chip). */
+  expert?: ExpertCreation | null;
   sessionSettings: NewSessionSettings;
 }) {
   const { translate } = useSessionMessages();
@@ -150,6 +153,7 @@ const NewSessionComposerReady = observer(function NewSessionComposerReady({
     birthFolder,
     agentCardChatId,
     beforeCreate: remoteInstall.beforeCreate,
+    expert,
   });
   // 「这一轮带了内容」把附件一并算上:只有附件、没有文字也是一条真首轮(#4325)。
   const hasTurnContent =
