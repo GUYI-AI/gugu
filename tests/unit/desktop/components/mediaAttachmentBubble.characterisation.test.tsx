@@ -187,3 +187,10 @@ it('follows a caption link from its message, so it opens in the chat the message
   view.container.querySelector<HTMLAnchorElement>('a[href="gugu-file://plan-id"]')!.click()
   expect(state.follow).toHaveBeenCalledExactlyOnceWith('gugu-file://plan-id', { message, via: 'message-body' })
 })
+
+it("follows a file chip with the file's name it shows, so the panel's tab names it from the click", async () => {
+  const message = sent('chipped')
+  await renderWithAppProviders(view, <MediaAttachmentBubble meta={{ ...file, caption: 'see @[plan.png](gugu-file://5d3f84d4-ce27-4ace-87b5-3e1f45ede313)' }} message={message} isMine={false} />)
+  view.container.querySelector<HTMLAnchorElement>('a.gg-file-pill[href="gugu-file://5d3f84d4-ce27-4ace-87b5-3e1f45ede313"]')!.click()
+  expect(state.follow).toHaveBeenCalledExactlyOnceWith('gugu-file://5d3f84d4-ce27-4ace-87b5-3e1f45ede313', { message, via: 'message-body', fileName: 'plan.png' })
+})

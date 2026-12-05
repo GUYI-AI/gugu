@@ -52,3 +52,21 @@ it('uses the media URL and gives the same video element to its error handler', a
   await act(async () => video.dispatchEvent(new Event('error')))
   expect(onVideoError).toHaveBeenCalledExactlyOnceWith(video)
 })
+
+it("reads a picture with the panel's one loading look: a spinner in the middle, no words, 200 ms after the wait began", async () => {
+  const picture = { fileName: 'plan.png', sizeBytes: 2_431_703, mimeType: 'image/png' }
+  const spinner = () => content().querySelector<HTMLElement>('[data-testid="page-loading"] [data-delayed]')
+  vi.useFakeTimers({ now: 10_000 })
+  try {
+    // Slow, with progress: still the spinner alone (❌ 「读取文件中…」, ❌ a progress bar).
+    await render({ file: picture, kind: 'image', loading: true, loadingFraction: 0.25 })
+    expect(content().textContent).toBe('')
+    expect(content().querySelector('progress')).toBeNull()
+    expect(spinner()?.style.animationDelay).toBe('200ms')
+    // The tab's waiting page showed it 150 ms ago: the read goes on from there, not 200 ms more.
+    await render({ file: picture, kind: 'image', loading: true, loadingSince: 9_850 })
+    expect(spinner()?.style.animationDelay).toBe('50ms')
+    await render({ file: picture, kind: 'image', loading: true, loadingSince: 9_000 })
+    expect(spinner()?.style.animationDelay).toBe('0ms')
+  } finally { vi.useRealTimers() }
+})

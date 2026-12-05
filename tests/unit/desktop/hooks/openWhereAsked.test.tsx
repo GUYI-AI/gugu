@@ -226,6 +226,22 @@ describe('opening links in the chat shell', () => {
     expect(openedAs.mock.calls[0]?.[0]).not.toHaveProperty('wait');
   });
 
+  it("titles a picture's waiting tab with the name its chip showed, from the click through main", async () => {
+    const pending = Promise.withResolvers<void>();
+    state.fileLookupPending = pending.promise;
+    const { takeChatAsk } = await import('@renderer/features/chats/chat-tabs/chat-layouts');
+    await act(async () => {
+      const source = { message: { id: 'm', chat_id: GROUP } as never, via: 'message-body' as const, fileName: 'gradient.png' };
+      const open = applyAppHostAction({ origin: null, action: { kind: 'openLinkTarget', target: { kind: 'file', itemId: ITEM }, source } });
+      await vi.waitFor(() => expect(state.fileLookup).toHaveBeenCalledTimes(1));
+      // Asked before the host answers: the panel's tab already names the file (❌ 「加载中」).
+      expect(takeChatAsk(GROUP)).toMatchObject({ waiting: { itemId: ITEM, fileName: 'gradient.png' } });
+      pending.resolve();
+      await open;
+    });
+    expect(opened).toHaveBeenCalledWith(GROUP);
+  });
+
   it("brings the file's own chat up when the open was asked nowhere (a banner, the OS)", async () => {
     await act(async () => { await applyAppHostAction({ origin: null, action: { kind: 'openLinkTarget', target: { kind: 'file', itemId: ITEM } } }); });
     expect(opened).toHaveBeenCalledWith(GROUP);
