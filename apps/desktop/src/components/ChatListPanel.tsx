@@ -21,7 +21,7 @@ import { chatLineCalls, chatLineIsUnread, latestLineCalls } from '@/lib/chatLine
 import { AUTOMATION_TEST_IDS } from '../lib/automationDom'
 import { readSessionpageViewRequestBridge } from '../lib/sessionpageViewRequestBridge'
 import { showChatOnPhone } from '@/session/renderer/app/screen-layout-actions'
-import { isOwnedAgentPeer, openOwnedAgentEntry, useOwnedAgentEntries } from '../lib/ownedAgentConversation'
+import { agentConversationOf, openOwnedAgentEntry, useOwnedAgentEntries } from '../lib/ownedAgentConversation'
 import { useHeldOrder, usePointerHold } from '../lib/heldOrder'
 import { oneListAgentRows, oneListShows, sidebarFreshLines, sidebarPinnedRows, useAgentHomes } from '../lib/sidebarOneList'
 import { usePublishOneListAgentRows } from '../lib/innerSidebarBridge'
@@ -217,7 +217,7 @@ export function ChatListPanel({
   const isListed = (chat: ChatItem) =>
     (hasSearchQuery || visibleIds.has(chat.id))
       && chat.id !== shownAsLead
-      && oneListShows(chat, listedByActivity(chat), agentHomes, isOwnedAgentPeer)
+      && oneListShows(chat, listedByActivity(chat), agentHomes)
   // A topic is never a row of this list: the desktop one list leaves it to the inner column (oneListShows), the phone to
   // the conversation's own picker (#446); its calls are counted on its source row (chatLineCalls).
   const isTopLevel = (c: ChatItem) => isListed(c) && matchesSearch(c)
@@ -238,7 +238,7 @@ export function ChatListPanel({
   // 键盘上下走的次序与画出来的一致:并过组之后的次序。
   const shownChats = pinnedRows.map(({ row }) => row).concat(normalLines.map(({ row }) => row))
   // #2574 my agents drawn as rows of their own: a standalone agent's inner column opens only on these (one rule, the list's).
-  usePublishOneListAgentRows(oneList ? oneListAgentRows(shownChats, new Map([...pinOf].filter(([, pin]) => pin.home)), isOwnedAgentPeer, identitiesById) : null)
+  usePublishOneListAgentRows(oneList ? oneListAgentRows(shownChats, new Map([...pinOf].filter(([, pin]) => pin.home)), identitiesById) : null)
   const visibleChats = shownChats
   const visibleChatIds = useMemo(() => visibleChats.map((chat) => chat.id), [visibleChats])
 
@@ -247,7 +247,7 @@ export function ChatListPanel({
     const visible = new Set(visibleChatIds), source = new Map(imChats.map(chat => [chat.id, chat]))
     mobileListDiagnostics.rows(chats.map(chat => ({ id: chat.id, facts: {
       kind: chat.kind, listed: isListed(chat), rendered: visible.has(chat.id), searchMatch: matchesSearch(chat),
-      owned: isOwnedAgentPeer(chat.peer_user_id), imActivity: !!source.get(chat.id)?.last_message_at,
+      owned: agentConversationOf(chat.kind, chat.peer_user_id) !== null, imActivity: !!source.get(chat.id)?.last_message_at,
       projectedActivity: !!chat.last_message_at, selected: chat.id === selectedChatId, draft: !!drafts[chat.id]?.trim(),
     } })), loadingChats)
     // Read the exact render predicates; the diagnostic never changes their decisions.

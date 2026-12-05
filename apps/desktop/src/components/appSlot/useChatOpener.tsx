@@ -14,7 +14,7 @@ import { fetchInstalledApps, peekInstalledApps, WORKSPACE_APP_ID, type Installed
 import { APP_OPEN_WITH_EVENT, type AppOpenWithDetail } from '../../session/shared/extensions/app-runtime-protocol'
 import { displayNameOf } from '../../session/shared/extensions/file-openers'
 import { folderItem, isWaitingItem, waitingItem, type PanelItem } from '../../session/renderer/features/chats/chat-tabs/chat-panel-item'
-import { openPanelItem, panelTabsOf, chatPaneOf, takeChatAsk, noteAsk, type ChatFileOpenReceipt } from '../../session/renderer/features/chats/chat-tabs/chat-layouts'
+import { openPanelItem, panelTabsOf, chatPaneOf, takeChatAsk, peekChatAsk, askedOnSessionPage, noteAsk, type ChatFileOpenReceipt, type ChatOpenAsk } from '../../session/renderer/features/chats/chat-tabs/chat-layouts'
 import { translateSessionMessage } from '../../session/renderer/localization/locale-store'
 import { Button } from '../ui/Button'
 import { Sheet } from '../ui/Sheet'
@@ -48,7 +48,7 @@ function noteOpened(itemId: string): void {
  * claims the file, the one kept for its kind (「始终用它」), or the person picks — and it opens as a tab beside the chat
  * (`openPanelItem`). The pick, an App's several files and a file that cannot open are said over the chat (`overlay`).
  */
-export function useChatOpener(chatId: string | null, onShow?: (chatId: string, tabId: string) => void | Promise<void>, canTake?: () => boolean, resourceChatId = chatId): { overlay: ReactNode; openWith: (detail: AppOpenWithDetail, from?: string) => void } {
+export function useChatOpener(chatId: string | null, onShow?: (chatId: string, tabId: string) => void | Promise<void>, canTake?: (ask: ChatOpenAsk) => boolean, resourceChatId = chatId): { overlay: ReactNode; openWith: (detail: AppOpenWithDetail, from?: string) => void } {
   const { t } = useTranslation('messaging')
   const mobile = useMobileShell()
   const asking = useRef(0)
@@ -151,7 +151,10 @@ export function useChatOpener(chatId: string | null, onShow?: (chatId: string, t
     let live = true
     const pendingReceipts = receipts.current
     const take = () => {
-      if (canTakeRef.current && !canTakeRef.current()) return
+      // A chat's openers share its asks: whose this one is is read before it is taken. A file asked on a session page is
+      // that page's (its resource host, `canTake`); a chat's own panel leaves it.
+      const peeked = peekChatAsk(chatId)
+      if (!peeked || (canTakeRef.current ? !canTakeRef.current(peeked) : askedOnSessionPage(peeked))) return
       const ask = takeChatAsk(chatId)
       if (!ask) return
       for (const receipt of receipts.current) receipt.reject(new OpenSuperseded())

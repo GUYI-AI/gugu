@@ -14,6 +14,7 @@ import { useSyncExternalStore } from 'react'
 import { replaceEqualDeep } from '@tanstack/react-query'
 import { memoizeByReference } from '../memoizeByReference'
 import { chatActivityAt } from '@gugu/core/shared/ui/chatModels'
+import { isConversationOf } from '../agents/ownedAgentConversation'
 
 export type ChatSummary = {
   readonly peerUserId?: string | null
@@ -161,7 +162,7 @@ export function setChatRowNotificationLevel(chatId: string, level: ChatSummary['
 
 /** 会话页:我的这个 agent 在聊天列表里那一行(和它的私聊)。 */
 export function agentChatOf(agentUserId: string): { chatId: string; summary: ChatSummary } | null {
-  for (const [chatId, summary] of read() ?? []) if (summary.kind === 'dm' && summary.peerUserId === agentUserId) return { chatId, summary }
+  for (const [chatId, summary] of read() ?? []) if (isConversationOf(summary.kind, summary.peerUserId, agentUserId)) return { chatId, summary }
   return null
 }
 

@@ -1,5 +1,10 @@
-import { describe, expect, it } from 'vitest'
+// @vitest-environment jsdom
+import { afterEach, describe, expect, it } from 'vitest'
 import { agentTaskHomes, oneListShows, sidebarFreshLines, withoutAgentDm, sidebarPinnedRows } from '@/lib/sidebarOneList'
+import { installOwnedAgentEntry } from '@/lib/ownedAgentConversation'
+
+let uninstall = () => {}
+afterEach(() => uninstall())
 
 const session = (conversationId: string, agentId: string, parentConversationId?: string) =>
   ({ conversationId, projectId: 'p', agent: { userId: agentId }, parentConversationId }) as never
@@ -32,14 +37,14 @@ describe('agent rows', () => {
   it('one rule for every list (desktop sidebar, phone Messages, web): an agent of mine that lives in a group is no row', () => {
     const homes = { withTopLevelSession: new Set(['standalone']), onlyForks: new Set<string>(),
       inGroups: new Set(['in-group', 'pinned']), pinned: new Set(['pinned']) }
-    const mine = (id: string) => id !== 'person'
+    uninstall = installOwnedAgentEntry({ open: () => false, owns: (id) => id !== 'person' })
     const dm = (peer: string) => ({ kind: 'dm' as const, peer_user_id: peer })
-    expect(oneListShows(dm('in-group'), true, homes, mine), 'it is reached from its group').toBe(false)
-    expect(oneListShows(dm('pinned'), true, homes, mine), 'pinned to the sidebar keeps its row').toBe(true)
-    expect(oneListShows(dm('standalone'), false, homes, mine), 'a standalone agent with a task is a row before its DM has a message').toBe(true)
-    expect(oneListShows(dm('person'), true, homes, mine)).toBe(true)
-    expect(oneListShows(dm('person'), false, homes, mine), 'an empty DM with a person is not a row yet').toBe(false)
-    expect(oneListShows({ kind: 'topic', peer_user_id: null }, true, homes, mine)).toBe(false)
+    expect(oneListShows(dm('in-group'), true, homes), 'it is reached from its group').toBe(false)
+    expect(oneListShows(dm('pinned'), true, homes), 'pinned to the sidebar keeps its row').toBe(true)
+    expect(oneListShows(dm('standalone'), false, homes), 'a standalone agent with a task is a row before its DM has a message').toBe(true)
+    expect(oneListShows(dm('person'), true, homes)).toBe(true)
+    expect(oneListShows(dm('person'), false, homes), 'an empty DM with a person is not a row yet').toBe(false)
+    expect(oneListShows({ kind: 'topic', peer_user_id: null }, true, homes)).toBe(false)
   })
 })
 
