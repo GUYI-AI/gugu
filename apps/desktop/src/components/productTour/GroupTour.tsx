@@ -10,9 +10,9 @@ import { dismissNotice, notify } from '../../lib/notices'
 import { setTourOnScreen, useSidebarChatSignals, useSidebarChatView } from '../../lib/sidebarChatsBridge'
 import { openGroupMemberPicker } from '../../lib/uiEvents'
 import { findGroupBuildTarget, findGroupInsideTarget } from './groupTourTargets'
-import { placed, Spotlight, TourSteps, type TourPlacement } from './ProductTour'
+import { Spotlight, TourSteps } from './ProductTour'
 import { TourBubble } from './TourBubble'
-import { useElementTarget } from './tourTargets'
+import { placed, useElementTarget, type TourPlacement } from './tourTargets'
 
 const log = rendererLogger('group-tour')
 const DONE_NOTICE = 'group-tour-done'

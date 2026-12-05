@@ -7,10 +7,9 @@ import { rememberProductTourState, saveProductTourState, type ProductTourState, 
 import { rendererLogger } from '../../lib/log'
 import { setTourOnScreen } from '../../lib/sidebarChatsBridge'
 import { TourBubble } from './TourBubble'
-import { useTourTarget, type Target } from './tourTargets'
+import { PAD, placed, useTourTarget, type Target, type TourPlacement } from './tourTargets'
 
 const log = rendererLogger('product-tour')
-export const PAD = 8
 
 /** 四块围住 `box`(外扩 PAD)的遮罩。 */
 function around(rect: DOMRect) {
@@ -50,10 +49,38 @@ export function Spotlight({ rect, reach }: { rect: DOMRect; reach?: DOMRect }) {
   )
 }
 
-export type TourPlacement = { side: 'right' | 'left' | 'top' | 'bottom'; align: 'start' | 'center' | 'end' }
-/** The card clears the spotlight's ring (PAD) and lines up with its edge. */
-export function placed({ side, align }: TourPlacement = { side: 'right', align: 'start' }) {
-  return { side, align, sideOffset: PAD + 12, alignOffset: align === 'center' ? 0 : -PAD }
+/**
+ * 功能栏导览(规范 2、4.1 第 6 步):遮罩挖空目标 + 带箭头的卡片(TourBubble)+ 「n / N」+ 跳过 / 上一步 / 下一步。
+ * 走到哪一步、跳过还是走完都记在账号上;跳过以后不再自动弹出,只能从「帮助与导览」继续或重来(规范 4.3)。
+ */
+export function ProductTour({ userId, steps, start, onDone }: {
+  userId: string
+  /** 开始时界面上找得到的步骤(availableTourSteps)。 */
+  steps: readonly TourStepId[]
+  start: TourStepId
+  onDone: () => void
+}) {
+  const { t } = useTranslation('productTour')
+  const [error, setError] = useState<string | null>(null)
+  const saveTail = useRef(Promise.resolve())
+  // 导览在屏幕上的这段时间,会话页侧栏的提示让开(#2548)。
+  useEffect(() => {
+    setTourOnScreen(true)
+    return () => setTourOnScreen(false)
+  }, [])
+
+  // 进度先在界面上走,再串行存到账号:存是为了换设备接着看,❌ 锁住下一步。
+  const persist = (state: ProductTourState) => {
+    rememberProductTourState(state)
+    saveTail.current = saveTail.current.catch(() => undefined).then(() => saveProductTourState(userId, state)).catch((cause) => {
+      log.error({ error: String(cause) }, 'save product tour progress failed')
+      setError(messageForUser(cause))
+    })
+  }
+  return <TourSteps steps={steps} start={start} useTarget={useTourTarget} testIdPrefix="product-tour" error={error}
+    copy={(step) => ({ title: t(`steps.${step}.title`), body: t(`steps.${step}.body`) })}
+    onStep={(step) => { setError(null); persist({ step, status: 'active' }) }}
+    onExit={(step, status) => { persist({ step, status }); onDone() }} />
 }
 
 /**

@@ -8,6 +8,15 @@ import { isElementVisible } from '@/lib/elementVisibility'
  * 「创建智能体」「按项目建群」「对话」三步在任务页的侧栏里(#2548 一张表),其余几步在侧栏底部我的头像菜单里(界面减法 #51)。
  */
 export type Target = { element: HTMLElement }
+
+/** The spotlight's ring stands this far outside its target. */
+export const PAD = 8
+export type TourPlacement = { side: 'right' | 'left' | 'top' | 'bottom'; align: 'start' | 'center' | 'end' }
+/** The card clears the spotlight's ring (PAD) and lines up with its edge. */
+export function placed({ side, align }: TourPlacement = { side: 'right', align: 'start' }) {
+  return { side, align, sideOffset: PAD + 12, alignOffset: align === 'center' ? 0 : -PAD }
+}
+
 export const visible = (el: Element | null): el is HTMLElement => {
   if (!(el instanceof HTMLElement)) return false
   const box = el.getBoundingClientRect()

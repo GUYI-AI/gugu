@@ -5,7 +5,8 @@ import { clickElement, createNode, createReactHarness, waitForCondition } from '
 
 const io = vi.hoisted(() => ({
   state: { buildEnded: false, insideSeen: false } as { buildEnded: boolean; insideSeen: boolean } | null,
-  save: vi.fn(async (_userId: string, _change: unknown): Promise<void> => undefined),
+  // As saveGroupTourState: the account copy changes before the save resolves.
+  save: vi.fn(async (_userId: string, change: object): Promise<void> => { if (io.state) io.state = { ...io.state, ...change } }),
   notify: vi.fn(),
   dismiss: vi.fn(),
 }))
