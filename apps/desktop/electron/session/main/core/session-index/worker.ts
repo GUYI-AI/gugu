@@ -19,11 +19,12 @@ export type IndexSource = {
 
 export type IndexCommand =
   | { kind: 'ready' }
-  | { kind: 'read'; sessionId: string; source: IndexSource; force?: boolean; backfill?: boolean; respectRetry?: boolean }
+  | { kind: 'read'; sessionId: string; source: IndexSource; force?: boolean; backfill?: boolean; respectRetry?: boolean; check?: boolean }
   | { kind: 'delete'; sessionId: string }
   | { kind: 'update'; sessionId: string; turns: TranscriptTurn[]; removed: string[] };
 
-export type IndexReply = { id: number; result: 'ready' | 'indexed' | 'unchanged' | 'missing' } | { id: number; error: string; name: string };
+/** `stale` answers a `check`: the record changed since it was indexed, and nothing was read. */
+export type IndexReply = { id: number; result: 'ready' | 'indexed' | 'unchanged' | 'missing' | 'stale' } | { id: number; error: string; name: string };
 
 if (!parentPort) throw new Error('Session indexing must run in a worker');
 const port = parentPort;
@@ -52,6 +53,7 @@ async function read(job: Extract<IndexCommand, { kind: 'read' }>) {
   try {
     const before = await stamp();
     if (!job.force && before && before === previous?.stamp) return 'unchanged';
+    if (job.check) return 'stale';
     // Read on from the fold's archive and turn store. With none (a journal only, or the fold failed), settled turns
     // go to a store of this read's own: either way the index holds one page at a time, not the conversation.
     const ownTurns = folded ? null : await mkdtemp(join(tmpdir(), 'gugu-index-turns-'));

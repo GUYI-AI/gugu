@@ -9,7 +9,7 @@ import { answeredAskOf, readAnsweredAsks, recordAnsweredAsk } from '../asks/answ
 import { askSourceSpec } from '../asks/sources';
 import { nativeConversationAliases, nativeConversationUnread, nativeOwnerNotificationUnread } from '../sessions/session-conversation-read';
 import { ownerNotificationFile } from '../sessions/owner-notifications';
-import { indexSessionRecord } from '../session-index/session-index';
+import { indexFoldedRecord } from '../session-index/session-index';
 import { nativeConversationListActivity } from '../sessions/session-conversation-live';
 import { and, eq, inArray, isNull, notInArray } from 'drizzle-orm';
 import { isImplicitSessionHomeProjectId } from '@shared/core/projects/session-home-project';
@@ -91,7 +91,7 @@ import {
   type PreparedQuestionAnswer,
   type SessionWriteTarget,
 } from './write-bridge';
-import { foldedIndexSource, timelineFactory } from './record-timeline';
+import { foldedIndexSources, timelineFactory } from './record-timeline';
 import { locateRow, readLocalProjects, readSessionRow, readSessionRows, summaryRuntime } from './session-rows';
 import { unsubscribeAll } from './subscriptions';
 import { acquire, beginEntriesReset, disposeAllEntries, entries, fail, release, resetGeneration, withTimeline, type SessionTimelineResult } from './timeline-entries';
@@ -514,7 +514,7 @@ export async function backfillSessionIndex(conversationId: string, respectRetry 
   const row = readSessionRow(conversationId);
   if (!row || entries.has(conversationId)) return 'unchanged';
   const location = locateRow(row, true);
-  const result = await indexSessionRecord(conversationId, await foldedIndexSource(row, location), { backfill: true, respectRetry });
+  const result = await indexFoldedRecord(conversationId, foldedIndexSources(row, location), { backfill: true, respectRetry });
   if (result === 'missing' && location.supported) {
     log.warn('sessionIndex: record not found', { sessionId: conversationId, harness: location.locator.harness, roots: location.locator.roots });
   }

@@ -11,7 +11,7 @@ import { timelineArchiveFile, timelineTurnsDir } from './archive-store';
 import { createTurnStore } from './turn-store';
 import { createFoldClient, type FoldClient } from './fold-client';
 import type { SessionRow } from '@main/db/schema';
-import type { IndexSource } from '../session-index/worker';
+import type { IndexSources } from '../session-index/session-index';
 import type { SessionRecordLocation } from './locate';
 import { indexSource, readSessionRow, remoteAnswerFor } from './session-rows';
 import { countTurnHandover } from './turn-handovers';
@@ -93,12 +93,18 @@ const defaultTimelineFactory: SessionTimelineFactory = async ({ locator, journal
 let foldClient: FoldClient | null = null;
 
 /** What the index reads a session from: its record as the fold thread folds it for the chat, so it is not read twice. */
-export async function foldedIndexSource(row: SessionRow, location: SessionRecordLocation): Promise<IndexSource> {
-  const source = indexSource(row, location);
-  const turns = timelineTurnsDir(row.id);
-  if (!source.locator || !turns) return source;
-  const archive = await foldedArchive({ locator: source.locator, sessionId: row.id, ...(remoteAnswerFor(row) ? { answerableQuestions: true } : {}) });
-  return archive ? { ...source, folded: { archive, turns } } : source;
+export function foldedIndexSources(row: SessionRow, location: SessionRecordLocation): IndexSources {
+  const plain = () => indexSource(row, location);
+  return {
+    plain,
+    async folded() {
+      const source = plain();
+      const turns = timelineTurnsDir(row.id);
+      if (!source.locator || !turns) return source;
+      const archive = await foldedArchive({ locator: source.locator, sessionId: row.id, ...(remoteAnswerFor(row) ? { answerableQuestions: true } : {}) });
+      return archive ? { ...source, folded: { archive, turns } } : source;
+    },
+  };
 }
 
 /** The record folded on the fold thread (`fold.ts`); if that thread fails, the timeline folds the record here. */

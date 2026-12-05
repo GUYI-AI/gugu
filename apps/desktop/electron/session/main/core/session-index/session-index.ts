@@ -105,17 +105,32 @@ export function indexSessionRecord(sessionId: string, source: IndexSource, optio
   return run({ kind: 'read', sessionId, source, ...options });
 }
 
+/** A session's record as it is, and as the fold thread folds it (`foldedIndexSources`). */
+export type IndexSources = { plain(): IndexSource; folded(): Promise<IndexSource> };
+
+/**
+ * The record indexed from the fold's archive, the fold asked for only when the record changed since it was indexed:
+ * the worker compares the record's stamp first, and a fold for an index already current would be wasted.
+ */
+export async function indexFoldedRecord(sessionId: string, sources: IndexSources, options?: { backfill?: boolean; force?: boolean; respectRetry?: boolean }): Promise<IndexResult> {
+  if (!options?.force) {
+    const checked = await run({ kind: 'read', sessionId, source: sources.plain(), ...options, check: true });
+    if (checked !== 'stale') return checked;
+  }
+  return indexSessionRecord(sessionId, await sources.folded(), options);
+}
+
 const FLUSH_MS = 500;
 
 /** The interactive timeline publishes changes; the worker owns all search projection and writes. */
-export function followSessionIndex(sessionId: string, timeline: SessionTimeline, source: () => Promise<IndexSource>): () => void {
+export function followSessionIndex(sessionId: string, timeline: SessionTimeline, sources: IndexSources): () => void {
   const changed = new Map<string, TranscriptTurn>();
   const removed = new Set<string>();
   let timer: ReturnType<typeof setTimeout> | undefined;
   let reset = false;
   let initial = true;
   const report = (error: unknown) => log.warn('sessionIndex: update failed', { sessionId, error: String(error) });
-  const requestSnapshot = async (force: boolean) => indexSessionRecord(sessionId, await source(), { force, backfill: true });
+  const requestSnapshot = (force: boolean) => indexFoldedRecord(sessionId, sources, { force, backfill: true });
   const flush = () => {
     timer = undefined;
     if (initial || reset) {

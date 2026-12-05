@@ -13,7 +13,7 @@ import { ensureJournal, journalLocator } from '../sessions/session-journal';
 import { createStandInTimeline } from './stand-in-timeline';
 import { sessionLife } from '@main/core/sessions/session-life';
 import { attachInteractive } from './live-feed';
-import { foldedIndexSource, timelineFactory } from './record-timeline';
+import { foldedIndexSources, timelineFactory } from './record-timeline';
 import { entries, type TimelineEntry } from './timeline-entry-cache';
 import { journalOnly, locateRow, readSessionRow, recordReadable, remoteAnswerFor, summaryRuntime } from './session-rows';
 
@@ -197,7 +197,7 @@ function registerOpenedTimeline(
   entries.set(conversationId, entry);
   try {
     attachInteractive(entry, row);
-    if (!row.archivedAt) entry.stopIndex = followSessionIndex(conversationId, timeline, () => foldedIndexSource(row, location));
+    if (!row.archivedAt) entry.stopIndex = followSessionIndex(conversationId, timeline, foldedIndexSources(row, location));
   }
   catch (error) { entries.delete(conversationId); timeline.dispose(); throw error; }
   return entry;
