@@ -39,9 +39,10 @@ export const mobileQuality = style({
   display: 'none',
   selectors: {
     [`${composerRoot}[data-mobile] &, [data-phone-shell] &`]: {
-      display: 'block', padding: 0, border: 'none', background: 'none', font: 'inherit',
+      // Within its tile's width, centred, on two lines where it needs them: wider, it ran into the next tile's.
+      display: 'block', width: '100%', padding: 0, border: 'none', background: 'none', font: 'inherit',
       fontSize: tokenVars.textTiny, lineHeight: tokenVars.textTinyLineHeight, color: vars.link,
-      whiteSpace: 'nowrap', textAlign: 'center', cursor: 'pointer',
+      overflowWrap: 'break-word', textAlign: 'center', cursor: 'pointer',
     },
     '&:disabled': { opacity: 0.5, cursor: 'default' },
     '&:focus-visible:not([data-pointer-focus])': { outline: `1px solid ${vars.border1}` },
