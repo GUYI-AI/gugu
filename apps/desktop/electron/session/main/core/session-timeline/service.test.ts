@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { existsSync } from 'node:fs';
-import { appendFile, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { appendFile, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { awaitFact } from '../../../../../../../tests/support/awaitFact';
@@ -1519,6 +1519,82 @@ describe('session timeline service', () => {
       await awaitFact('the viewer heard it', () => statuses.length > 0 || undefined);
       expect(statuses[0]).toMatchObject({ error: { code: 'record_not_found' } });
       await rm(dir, { recursive: true, force: true });
+    });
+  });
+
+  describe('a Codex record read as any other: a snapshot, then a subscription from its cursor', () => {
+    // The reader does not subscribe first or wait for a first push for one harness: these go through the real Codex
+    // source and a real timeline, on the real file system.
+    const THREAD = '019ed98a-a0ce-7f63-a9aa-04e0760a80c2';
+    const rollout = new URL('../../../../../../../packages/session-core/src/session-record/__fixtures__/codex-rollout.jsonl', import.meta.url);
+    const codex = async () => {
+      const root = await mkdtemp(join(tmpdir(), 'gugu-codex-snapshot-first-'));
+      const { createSessionRecordSource, createSessionTimeline } = await import('@gugu/session-core/session-record');
+      // The stores the desktop knows of: `known`. A record reported elsewhere is read where it was reported.
+      const known = join(root, 'known');
+      service.setSessionTimelineFactory(async ({ locator, onError }) =>
+        createSessionTimeline(createSessionRecordSource({ ...locator!, roots: [known] }), { sessionId: 'conv-1', onError }));
+      const file = (store: string) => join(root, store, 'sessions', '2026', '06', '18', `rollout-2026-06-18T07-03-21-${THREAD}.jsonl`);
+      const write = async (store: string) => {
+        await mkdir(join(file(store), '..'), { recursive: true });
+        await writeFile(file(store), await readFile(rollout));
+      };
+      const events: TimelineAfterResult[] = [];
+      const statuses: unknown[] = [];
+      const read = async () => {
+        const first = await service.snapshot({ conversationId: 'conv-1' });
+        if (!first.ok) throw new Error(`${first.error.code}: ${first.error.message}`);
+        expect(await service.subscribe({ conversationId: 'conv-1', subscriptionId: 'sub-1', cursor: first.value.cursor },
+          (event) => events.push(event.result), (status) => statuses.push(status))).toMatchObject({ ok: true });
+        return first.value;
+      };
+      const turnsNow = async () => {
+        const now = await service.snapshot({ conversationId: 'conv-1', limit: 1_000 });
+        return now.ok ? now.value.turns.map((turn) => turn.id) : [];
+      };
+      const done = async () => {
+        service.unsubscribe('sub-1');
+        service.resetSessionTimelineService();
+        await rm(root, { recursive: true, force: true });
+      };
+      return { file, write, events, statuses, read, turnsNow, done };
+    };
+
+    it('a new session whose rollout is not written yet: the snapshot is the empty timeline, and the record arrives as batches after its cursor', async () => {
+      const { write, events, statuses, read, turnsNow, done } = await codex();
+      state.rows = [row({ provider: 'codex', providerSessionId: THREAD })];
+      const first = await read();
+      expect(first.turns).toEqual([]);
+      expect(first.cursor.epoch.startsWith('stand-in:'), 'the timeline itself, not a stand-in').toBe(false);
+      expect(events, 'nothing came after the cursor yet').toEqual([]);
+
+      await write('known');
+      await awaitFact('the record was pushed', async () => ((await turnsNow()).length > 0 && events.length > 0) || undefined);
+      // Every push continues the snapshot: same epoch, no reset, and together they name every turn the host now holds.
+      expect(events.every((result) => result.ok && result.batch.cursor.epoch === first.cursor.epoch)).toBe(true);
+      const pushed = new Set(events.flatMap((result) => (result.ok ? result.batch.turns.map((turn) => turn.id) : [])));
+      expect([...pushed].sort()).toEqual((await turnsNow()).sort());
+      expect(statuses).toEqual([]);
+      await done();
+    });
+
+    it('an old session whose rollout is in a store the desktop does not know: the subscription follows the location its agent reports on resume', async () => {
+      const { file, write, events, statuses, read, turnsNow, done } = await codex();
+      await write('elsewhere');
+      state.rows = [row({ provider: 'codex', providerSessionId: THREAD })];
+      const first = await read();
+      expect(first.turns, 'not found in the stores it knows').toEqual([]);
+
+      const { sessionChangedChannel } = await import('@shared/core/sessions/sessionEvents');
+      state.rows = [row({ provider: 'codex', providerSessionId: THREAD, config: { nativeRecord: { providerSessionId: THREAD, path: file('elsewhere') } } })];
+      broadcast(sessionChangedChannel.name, { sessionId: 'conv-1', changes: { nativeRecordPath: true } });
+      await awaitFact('the reported record was pushed', () => events.some((result) => !result.ok && result.snapshot.turns.length > 0) || undefined);
+      // The record is another timeline: it comes as a reset with its whole snapshot, which the reader swaps in.
+      const reset = events.find((result) => !result.ok)!;
+      expect(!reset.ok && reset.snapshot.cursor.epoch).not.toBe(first.cursor.epoch);
+      expect((await turnsNow()).length).toBeGreaterThan(0);
+      expect(statuses).toEqual([]);
+      await done();
     });
   });
 
