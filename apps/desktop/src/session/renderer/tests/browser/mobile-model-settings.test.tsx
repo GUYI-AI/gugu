@@ -4,7 +4,6 @@ import { page, userEvent } from 'vitest/browser';
 import { createReactHarness, renderWithAppProviders } from '../../../../../../../tests/support/testHarness';
 import { until } from '../../../../../../../tests/support/awaitCondition';
 import { ModelSection } from '@/components/settings/ModelSection';
-import { AuxiliaryModelsGroup } from '@/components/settings/AuxiliaryModelsGroup';
 import { Pane } from '@/components/ui/Pane';
 import { capacitorPlatform } from '@/platform/capacitor';
 import { iosPlatform } from '@/platform/ios';
@@ -40,6 +39,12 @@ vi.mock('@/lib/agentModelReplicas', async () => {
     { id: 'available', displayName: '可用平台模型', enabled: true, hidden: false, requiresMembership: false },
   ] }) };
 });
+vi.mock('@/lib/voice/voice-models', async original => {
+  const { replica } = await import('@/lib/replica');
+  return { ...await original<object>(), voiceModels: replica({ name: 'mobile-model-settings-voice', scope: 'account', read: async () => ({
+    models: [{ id: 'voice-fast', name: '快速转写', tagline: '' }], default: 'voice-fast',
+  }) }) };
+});
 vi.mock('@/lib/agentModelSelection', async original => ({ ...await original<object>(), setPlatformModelHidden: (...args: unknown[]) => state.hidden(...args) }));
 
 let harness: ReturnType<typeof createReactHarness>;
@@ -59,10 +64,17 @@ it.each(['android', 'ios'])('%s keeps one desktop guidance line, never starts de
   state.os = os;
   expect((os === 'android' ? capacitorPlatform : iosPlatform).capabilities.modelSettings).toBe(false);
   // addRequested also covers a stale/deep-linked add action; it must not open an unusable dialog.
-  await renderWithAppProviders(harness, <><ModelSection addRequested /><AuxiliaryModelsGroup /></>, { auth: { id: `mobile-models-${os}`, nickname: '测试账号', avatarUrl: '' }, contacts: {} });
+  await renderWithAppProviders(harness, <ModelSection addRequested />, { auth: { id: `mobile-models-${os}`, nickname: '测试账号', avatarUrl: '' }, contacts: {} });
   await expect.element(page.getByTestId('settings-models-desktop-only')).toHaveTextContent('Coding Plan、API Key 和自定义模型目前只能在电脑上设置。');
   expect(document.querySelectorAll('[data-testid="settings-models-desktop-only"]')).toHaveLength(1);
-  expect(document.querySelector('[data-testid="settings-coding-plans"], [data-testid="settings-api-models"], [data-testid="settings-custom-models"], [data-testid="custom-model-dialog"], [data-testid="settings-auxiliary-models"], [data-testid="settings-model-machine"]')).toBeNull();
+  expect(document.querySelector('[data-testid="settings-coding-plans"], [data-testid="settings-api-models"], [data-testid="settings-custom-models"], [data-testid="custom-model-dialog"], [data-testid="settings-model-machine"]')).toBeNull();
+  // Voice input records on phones too, so the auxiliary group stays with that one row: naming and review run on a desktop host.
+  const auxiliary = page.getByTestId('settings-auxiliary-models');
+  await expect.element(auxiliary).toBeVisible();
+  expect(document.querySelectorAll('[data-testid="settings-auxiliary-models"]')).toHaveLength(1);
+  await expect.element(auxiliary.getByTestId('settings-voice-input-model')).toHaveTextContent('快速转写');
+  expect(auxiliary.element().querySelectorAll('.gg-settings-row')).toHaveLength(1);
+  expect(auxiliary.element().querySelector('[data-settings-anchor="review-model"], [data-testid="auto-review-model"]')).toBeNull();
   expect(page.getByRole('button', { name: '重试', exact: true }).query()).toBeNull();
   expect(document.body.textContent).not.toContain('host bridge');
   await act(async () => { await userEvent.click(page.getByTestId('settings-model-provided-manage')); });
