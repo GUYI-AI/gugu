@@ -1,39 +1,52 @@
+/* 首次引导是整页(登录之后、主界面之前),底色同咕咕中性底。每一页画在同一个外框里(FirstRunFrame)。 */
+.ta-first-run { display: flex; height: 100dvh; width: 100%; background: var(--page); color: var(--fg); }
+.ta-first-run-overlay { position: fixed; inset: 0; z-index: var(--z-modal); }
 
-.ta-onb {
-  display: flex;
-  width: min(460px, 100%);
-  flex-direction: column;
-  align-items: center;
-  gap: 16px;
-  padding: 24px;
-  text-align: center;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-surface);
-  background: var(--card);
-  color: var(--fg);
-  overflow-wrap: anywhere;
-}
-.ta-onb-title { margin: 0; font-size: var(--font-size-xl); line-height: var(--lh-page); font-weight: 600; }
-.ta-onb-sub { margin: 0; font-size: var(--font-prose); line-height: var(--lh-prose); color: var(--muted-fg); }
+/* 桌面端的外框(owner、俊杰 12-05 认的稿,尺寸照 LobeHub 桌面端):卡片铺满窗口,四边各留 8;mac 顶上先让出红绿灯那一条
+   (38)。里面一列 600 宽,水平居中、左对齐。页码和标题钉在卡片顶往下同一高度(❌ 随内容上下居中:内容高矮不同的页
+   之间标题会上下挪),底部一行钉在卡片底边往上 32;窗口矮时只有中间那一段滚。 */
+.first-run-frame { -webkit-app-region: no-drag; display: flex; min-width: 0; min-height: 0; flex: 1; margin: 8px; justify-content: center; border: 1px solid var(--border); border-radius: var(--radius-surface); background: var(--card); overflow-wrap: anywhere; }
+:root[data-platform='mac'] .first-run-frame[data-layout='window'] { margin-top: 46px; }
+.first-run-column { display: flex; width: min(600px, 100%); min-height: 0; flex-direction: column; padding: 120px 0 32px; box-sizing: content-box; padding-inline: 24px; }
+.first-run-head { display: flex; flex: none; align-items: flex-start; justify-content: space-between; gap: 24px; min-height: 96px; }
+.first-run-head-text { display: flex; min-width: 0; flex-direction: column; }
+.first-run-step-count { margin: 0 0 16px; font-size: var(--font-caption); line-height: var(--lh-caption); color: var(--text-tertiary); font-variant-numeric: tabular-nums; }
+.ta-onb-title { margin: 0; font-size: var(--font-size-xl); line-height: var(--lh-page); font-weight: 600; color: var(--text-primary); }
+.ta-onb-sub { margin: 8px 0 0; font-size: var(--font-prose); line-height: var(--lh-prose); color: var(--muted-fg); }
+/* 标题右边那一格(资料页的头像和「换头像」):顶和页码齐平。 */
+.first-run-aside { display: flex; flex: none; flex-direction: column; align-items: center; gap: 8px; }
+.first-run-body { display: flex; min-height: 0; flex: 1; flex-direction: column; gap: 24px; padding-top: 32px; overflow-y: auto; }
+.first-run-foot { display: flex; flex: none; align-items: center; justify-content: space-between; gap: 16px; padding-top: 16px; }
+.first-run-foot-start, .first-run-foot-end { display: flex; min-width: 0; align-items: center; gap: 8px; }
+.first-run-foot button { min-height: var(--control-h-touch); }
+.first-run-foot-end > button:last-child { min-width: 120px; }
+/* 左下角的「上一步」是字,字的左边和这一列的左边对齐。 */
+.first-run-foot-start > button { margin-inline-start: calc(-1 * var(--spacing-lg)); }
+
 .ta-onb-field { display: flex; width: 100%; flex-direction: column; gap: 8px; text-align: left; }
-.ta-onb-actions { display: flex; width: 100%; justify-content: center; gap: 8px; margin-top: 8px; }
-.ta-onb-actions > button,
 .ta-onb-chips > button { min-height: var(--control-h-touch); }
 .ta-onb-error { margin: 0; font-size: var(--font-body); line-height: var(--lh-body); color: var(--danger-fg); }
 
 /* 引导输入与其他页面使用同一档控件边界，不叠第二层阴影。 */
-.ta-onb .ta-input { border: 1px solid var(--border); border-radius: var(--radius-control); box-shadow: none; }
-.ta-onb .ta-input:focus-visible:not([data-pointer-focus]) { outline: 2px solid var(--fg); outline-offset: 2px; }
-.ta-onb-actions-stack { flex-direction: column; align-items: stretch; }
-.ta-onb-primary { width: 100%; }
-/* 「继续」下面那一行「帮助改进咕咕」勾选(owner 11-09 方案 B):小字、居中、不和称呼身份抢视线。 */
-.ta-onb-check { display: flex; align-items: flex-start; justify-content: center; gap: 8px; font-size: var(--font-caption); line-height: var(--lh-caption); color: var(--muted-fg); text-align: left; cursor: pointer; }
+.first-run-frame .ta-input { border: 1px solid var(--border); border-radius: var(--radius-control); box-shadow: none; }
+.first-run-frame .ta-input:focus-visible:not([data-pointer-focus]) { outline: 2px solid var(--fg); outline-offset: 2px; }
+/* 「帮助改进咕咕」勾选(owner 11-09 方案 B):小字,不和称呼身份抢视线;桌面端在底部一行的左边。 */
+.ta-onb-check { display: flex; align-items: flex-start; gap: 8px; font-size: var(--font-caption); line-height: var(--lh-caption); color: var(--muted-fg); text-align: left; cursor: pointer; }
 .ta-onb-check input { flex: none; margin: 2px 0 0; accent-color: var(--fg); cursor: pointer; }
 /* 应用没有全局声明 color-scheme,原生复选框在深色下会画成亮白方块;只给这一个控件声明深色。 */
 [data-theme='dark'] .ta-onb-check input { color-scheme: dark; }
 /* 「认识你」(FirstRunProfile):身份一排胶囊单选(ui/Button 的 option 变体),这里只管换行与间距。 */
 .ta-onb-chips { display: flex; flex-wrap: wrap; gap: 8px; }
 
-/* 首次引导是整页(登录之后、主界面之前):卡片居中,底色同咕咕中性底。 */
-.ta-first-run { display: flex; min-height: 100dvh; width: 100%; align-items: center; justify-content: center; padding: 24px 16px; background: var(--page); overflow-y: auto; }
-.ta-first-run-overlay { position: fixed; inset: 0; z-index: var(--z-modal); height: 100dvh; }
+/* 手机只有资料一页:居中的一张小卡片,内容居中,头像在标题上面,「继续」整行宽、勾选在它下面。 */
+.ta-first-run:has(> .first-run-frame[data-layout='card']) { height: auto; min-height: 100dvh; align-items: center; justify-content: center; padding: 24px 16px; overflow-y: auto; }
+.first-run-frame[data-layout='card'] { flex: none; width: min(460px, 100%); margin: 0; }
+.first-run-frame[data-layout='card'] .first-run-column { width: 100%; padding: 24px; box-sizing: border-box; text-align: center; }
+.first-run-frame[data-layout='card'] .first-run-head { flex-direction: column-reverse; align-items: center; gap: 16px; min-height: 0; }
+.first-run-frame[data-layout='card'] .first-run-head-text { align-items: center; }
+.first-run-frame[data-layout='card'] .first-run-body { gap: 16px; padding-top: 16px; overflow: visible; }
+.first-run-frame[data-layout='card'] .first-run-foot { flex-direction: column-reverse; align-items: stretch; gap: 8px; padding-top: 24px; }
+.first-run-frame[data-layout='card'] .first-run-foot-start, .first-run-frame[data-layout='card'] .first-run-foot-end { justify-content: center; }
+.first-run-frame[data-layout='card'] .first-run-foot-start > button { margin-inline-start: 0; }
+.first-run-frame[data-layout='card'] .first-run-foot-end > button { width: 100%; }
+.first-run-frame[data-layout='card'] .ta-onb-check { justify-content: center; }

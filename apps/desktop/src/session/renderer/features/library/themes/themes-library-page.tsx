@@ -5,7 +5,6 @@ import { toast } from '@renderer/lib/hooks/use-toast';
 import { useShowModal } from '@renderer/lib/modal/modal-provider';
 import {
   chooseThemePack,
-  DEFAULT_THEME_PACK_ID,
   readThemePackChoice,
   removeImportedThemePack,
   resetThemePacks,
@@ -130,13 +129,9 @@ function ThemeCard({
 /**
  * 主题选择(owner 2026-11-07)。点卡片 = 立即换,底下一条可撤销的提示。导入的主题卡片上有删除。
  * 这一格只作用于这台电脑(别的格分机器,这一格不分)。
- * 两处用同一份:设置 → 界面最上面(settings,owner 11-26 从「通用」挪来)、
- * 新用户第一次进主界面的选主题弹窗(firstRun:只要卡片,默认族排第一、咕咕默认排最后;
- * 背后整个窗口就是预览,❌ 再弹撤销提示,跳过由弹窗自己回到打开时的选择)。
+ * 在设置 → 界面最上面(owner 11-26 从「通用」挪来)。
  */
-type PickerVariant = 'settings' | 'firstRun';
-
-function ThemePackPicker({ variant }: { variant: PickerVariant }) {
+export function ThemePackSettings() {
   const { translate } = useSessionMessages();
   const { packs, slots } = useThemePacks();
   const effective = useSyncExternalStore(subscribeToHostTheme, readEffectiveHostTheme, readEffectiveHostTheme);
@@ -144,7 +139,6 @@ function ThemePackPicker({ variant }: { variant: PickerVariant }) {
   const resolved = useMemo(() => new Map(packs.map((pack) => [pack.id, resolvedModes(pack)])), [packs]);
 
   const offerUndo = (title: string, before: ThemePackChoice) => {
-    if (variant === 'firstRun') return;
     toast({
       key: 'theme-pack-choice',
       title,
@@ -179,32 +173,23 @@ function ThemePackPicker({ variant }: { variant: PickerVariant }) {
       translate={translate}
     />
   );
-  const ordered = variant === 'firstRun'
-    ? [...packs].sort((a, b) => Number(b.id === DEFAULT_THEME_PACK_ID) - Number(a.id === DEFAULT_THEME_PACK_ID))
-    : packs;
-
   return (
     <div className="flex flex-col text-foreground">
-      {variant === 'firstRun' ? null : (
-        <SectionLabel
-          role="heading"
-          aria-level={2}
-          trailing={
-            <Button variant="ghost" size="xs" className="text-foreground-muted" onClick={() => showImport({})}>
-              <Plus className="size-3" />
-              {translate('themes.import')}
-            </Button>
-          }
-        >
-          {translate('themes.title')}
-        </SectionLabel>
-      )}
-      <div className={cn(
-        'grid grid-cols-3 gap-4 py-4',
-        variant === 'firstRun' && 'py-0'
-      )}>
-        {variant !== 'firstRun' && guguDefault}
-        {ordered.map((pack) => (
+      <SectionLabel
+        role="heading"
+        aria-level={2}
+        trailing={
+          <Button variant="ghost" size="xs" className="text-foreground-muted" onClick={() => showImport({})}>
+            <Plus className="size-3" />
+            {translate('themes.import')}
+          </Button>
+        }
+      >
+        {translate('themes.title')}
+      </SectionLabel>
+      <div className="grid grid-cols-3 gap-4 py-4">
+        {guguDefault}
+        {packs.map((pack) => (
           <ThemeCard
             key={pack.id}
             pack={pack}
@@ -219,17 +204,7 @@ function ThemePackPicker({ variant }: { variant: PickerVariant }) {
             translate={translate}
           />
         ))}
-        {variant === 'firstRun' && guguDefault}
       </div>
     </div>
   );
-}
-
-export function ThemePackSettings() {
-  return <ThemePackPicker variant="settings" />;
-}
-
-/** 首次选主题弹窗里的那一格卡片(弹窗本身归壳:components/firstRun/FirstRunThemePicker.tsx)。 */
-export function FirstRunThemePackGrid() {
-  return <ThemePackPicker variant="firstRun" />;
 }
