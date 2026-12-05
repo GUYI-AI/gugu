@@ -42,6 +42,8 @@ export interface Notice {
   /** 在等:图标是产品里唯一的那个加载态(loading-state spec),❌ 另画 spinner。 */
   waiting?: boolean
   action?: { label: NoticeText; onClick: () => void }
+  /** Transient only: a second, quieter button beside `action` (「稍后」). Clicking either closes the toast. */
+  secondaryAction?: { label: NoticeText; onClick: () => void }
   icon?: ReactNode
   /** 转瞬的:带一次性动作(撤销)的要留够点它的时间;不给就是档位的停留。 */
   duration?: number
@@ -117,7 +119,7 @@ function toastRoute(key: string | undefined, listener: Notice['onHoverChange']) 
 }
 
 function showToast(notice: Notice): string | number {
-  const { key, tier, variant, waiting, action, icon, duration, position, onDismiss, onAutoClose, onHoverChange } = notice
+  const { key, tier, variant, waiting, action, secondaryAction, icon, duration, position, onDismiss, onAutoClose, onHoverChange } = notice
   const title = noticeText(notice.title)
   const description = noticeText(notice.description)
   // 转瞬的确认(成功 / 提示、没有动作)点击穿透,别挡住下面的按钮一个停留周期;只有它的关闭钮接点击(notice-host.css)。
@@ -129,6 +131,7 @@ function showToast(notice: Notice): string | number {
     description,
     icon: waiting ? <LoadingIndicator size="inline" /> : icon,
     action: action ? { label: noticeText(action.label), onClick: action.onClick } : undefined,
+    cancel: secondaryAction ? { label: noticeText(secondaryAction.label), onClick: secondaryAction.onClick } : undefined,
     onDismiss: () => finishToast(key, id, onDismiss, true),
     onAutoClose: () => finishToast(key, id, onAutoClose),
     className: passthrough ? 'gugu-notice-passthrough' : undefined,

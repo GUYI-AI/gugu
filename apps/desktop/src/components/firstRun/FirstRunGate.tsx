@@ -20,6 +20,7 @@ import { platform } from '../../platform'
 import { ProductTour } from '../productTour/ProductTour'
 import { availableTourSteps } from '../productTour/tourTargets'
 import { FeatureFilms } from '../productTour/FeatureFilms'
+import { offerGithubStar } from '../productTour/githubStarNotice'
 import type { ProductTourRequest, TourStepId } from '../../lib/productTour'
 import { agentHomeUpgradeResults, showAgentHomeUpgradeNotice } from '@renderer/features/settings/subscriptions/agent-home-upgrade-notice'
 import { watchFirstInstallImportNotices } from '@renderer/features/settings/subscriptions/first-install-import-notice'
@@ -123,6 +124,8 @@ function FirstRunFlow({ user, children }: { user: AuthUser; children: ReactNode 
       if (active) showAgentHomeUpgradeNotice(homes)
     }).catch((error: unknown) => log.error({ error: String(error) }, 'read configuration upgrade notices failed'))
     const stop = watchFirstInstallImportNotices(user.id)
+    // 一周前点过「稍后」的 Star 卡,到点再出现一次(lib/githubStar)。
+    void offerGithubStar(user.id, 'launch').catch((error: unknown) => log.error({ error: String(error) }, 'offer GitHub star failed'))
     return () => { active = false; stop() }
   }, [state.kind, user.id])
 
@@ -195,7 +198,11 @@ function FirstRunFlow({ user, children }: { user: AuthUser; children: ReactNode 
       {/* 新用户进主界面先挑一次主题(owner 11-26):背后就是真界面,点卡片实时换。关掉后才接导览。只走这一次:
           走完已经记在账号和本机上(上一行),中途退出也不会再弹。主题按电脑存:这台电脑上已经选过(别的账号选的)就不问。 */}
       {state.kind === 'theme' && <FirstRunThemePicker onClose={() => afterTheme(state.tour)} />}
-      {state.kind === 'tour' && <ProductTour key={user.id} userId={user.id} steps={state.steps} start={state.start} onDone={done} />}
+      {state.kind === 'tour' && <ProductTour key={user.id} userId={user.id} steps={state.steps} start={state.start} onDone={(status) => {
+        done()
+        // 走完导览(❌ 跳过)才请他去 GitHub 点 Star。
+        if (status === 'done') void offerGithubStar(user.id, 'tourDone').catch((error: unknown) => log.error({ error: String(error) }, 'offer GitHub star failed'))
+      }} />}
       {state.kind === 'films' && <FeatureFilms onClose={done} />}
     </PhoneAgentSetupGate>
   ) : wizard()

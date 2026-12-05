@@ -42,7 +42,8 @@ export function ProductTour({ userId, steps, start, onDone }: {
   /** 开始时界面上找得到的步骤(availableTourSteps)。 */
   steps: readonly TourStepId[]
   start: TourStepId
-  onDone: () => void
+  /** `done`: the last step was finished (its 完成, or it could not be shown); `skipped`: 跳过 / Esc. */
+  onDone: (status: 'skipped' | 'done') => void
 }) {
   const { t } = useTranslation('productTour')
   const [tourSteps, setTourSteps] = useState(steps)
@@ -80,7 +81,7 @@ export function ProductTour({ userId, steps, start, onDone }: {
   const exit = (status: 'skipped' | 'done') => {
     setEnded(true)
     persist({ step, status })
-    onDone()
+    onDone(status)
   }
   const next = () => (last ? exit('done') : goTo(index + 1))
   const previous = () => { if (index > 0) goTo(index - 1) }

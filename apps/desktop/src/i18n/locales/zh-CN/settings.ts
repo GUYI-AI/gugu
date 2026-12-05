@@ -83,6 +83,7 @@ export default {
     "refreshLabel": "重新读取日历权限"
   },
   "about": {
+    "githubStar": "在 GitHub 上点 Star",
     "brand": "咕咕",
     "checking": "检查中...",
     "checkUpdates": "检查更新",

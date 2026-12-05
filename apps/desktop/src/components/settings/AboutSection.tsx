@@ -4,7 +4,9 @@ import { appVersion } from '../../lib/appVersion'
 import { Unknown } from '../ui/Unknown'
 import { publicAssetPath } from '@gugu/core/shared/ui/publicAssets'
 import { UI_EVENTS } from '../../lib/uiEvents'
-import { ChevronRight } from '@/lib/icons'
+import { ChevronRight, ExternalLink } from '@/lib/icons'
+import { openExternalLinkInBrowser } from '@renderer/lib/open-web-link'
+import { GUGU_REPO_URL } from '../../lib/githubStar'
 import { platform } from '../../platform'
 import { Button } from '../ui/Button'
 import { SettingsGroup, SettingsNote, SettingsPage, SettingsRow } from './SettingsPrimitives'
@@ -100,6 +102,12 @@ export function AboutSection() {
             title={t('about.releaseNotes')}
             control={<ChevronRight size={16} aria-hidden="true" className="gg-settings-row-chevron" />}
             onClick={() => window.dispatchEvent(new CustomEvent(UI_EVENTS.openReleaseNotes))}
+          />
+          <SettingsRow
+            data-testid="about-github-star"
+            title={t('about.githubStar')}
+            control={<ExternalLink size={16} aria-hidden="true" className="gg-settings-row-chevron" />}
+            onClick={() => openExternalLinkInBrowser(GUGU_REPO_URL)}
           />
           {showUpdates && (
             <SettingsRow>
