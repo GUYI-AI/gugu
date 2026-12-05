@@ -83,6 +83,7 @@ export default {
     "refreshLabel": "Refresh Calendar access"
   },
   "about": {
+    "githubStar": "Star on GitHub",
     "brand": "Gugu",
     "checking": "Checking...",
     "checkUpdates": "Check for updates",

@@ -141,14 +141,21 @@
   overflow-wrap: anywhere;
   font-size: var(--font-size-xs, 11px);
 }
+/* 翻页 + 两个按钮放不下一行(中文的长按钮)时折行:两个按钮一起落到下一行靠右,❌ 被卡片边裁掉。 */
 .gugu-notice-card-actions {
   display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
   align-items: center;
   gap: 6px;
   margin-top: 12px;
 }
 .gugu-notice-card-spacer {
   flex: 1;
+}
+.gugu-notice-card-buttons {
+  display: flex;
+  gap: 6px;
 }
 .gugu-notice-card-close {
   position: absolute;

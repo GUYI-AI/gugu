@@ -153,8 +153,10 @@ export function NoticeCard({ notice, pager, onLater, onClear }: {
       {(pager || action || canPostpone) && <div className="gugu-notice-card-actions">
         {pager}
         <span className="gugu-notice-card-spacer" />
-        {canPostpone && action && <Button size="sm" variant="ghost" onClick={onLater}>{t('notice.later')}</Button>}
-        {action && <Button size="sm" variant="primary" onClick={action.onClick}>{noticeText(action.label)}</Button>}
+        {action && <span className="gugu-notice-card-buttons">
+          {canPostpone && <Button size="sm" variant="ghost" onClick={onLater}>{t('notice.later')}</Button>}
+          <Button size="sm" variant="primary" onClick={action.onClick}>{noticeText(action.label)}</Button>
+        </span>}
       </div>}
     </div>
     {close && (

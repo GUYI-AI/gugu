@@ -15,6 +15,11 @@ export default {
   "replay": "Replay",
   "retry": "Retry",
   "close": "Close",
+  "star": {
+    "title": "Tour complete",
+    "body": "If you like Gugu, a star on GitHub helps more people discover it.",
+    "star": "Star on GitHub"
+  },
   "steps": {
     "assistant": {
       "title": "Gugu: your assistant",
