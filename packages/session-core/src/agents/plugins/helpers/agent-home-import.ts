@@ -406,6 +406,28 @@ async function collect(home: ResolvedAgentHome, options: CollectOptions = {}) {
   }
 }
 
+/**
+ * A referenced sign-in for a harness that declares `credentialLinks`: each path in the managed root becomes a link to
+ * the same path in the person's root (see `AgentConfigRoot.credentialLinks`). A link that is already there is kept;
+ * anything else at that path fails loudly, because replacing it would drop a sign-in made inside Gugu.
+ */
+export async function linkAgentHomeCredentials(home: ResolvedAgentHome): Promise<void> {
+  for (const path of home.credentialLinks ?? []) {
+    const source = join(home.userConfigRoot, localPath(path));
+    const target = join(home.configRoot, localPath(path));
+    const existing = await disk.lstat(target).catch((error: unknown) => {
+      if (missing(error)) return null;
+      throw error;
+    });
+    if (existing) {
+      if (existing.isSymbolicLink() && (await disk.readlink(target)) === source) continue;
+      throw new Error(`Managed configuration already has its own ${path}; it is not replaced by a link to the person's sign-in`);
+    }
+    await disk.mkdir(dirname(target), { recursive: true, mode: 0o700 });
+    await disk.symlink(source, target, 'file');
+  }
+}
+
 export async function readAgentHomeMarker(home: ResolvedAgentHome, filename = AGENT_HOME_MARKER): Promise<AgentHomeMarker | null> {
   try {
     const markerPath = join(home.shadowHome, filename);

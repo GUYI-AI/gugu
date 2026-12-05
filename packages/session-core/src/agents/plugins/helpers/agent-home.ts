@@ -123,6 +123,7 @@ export function resolveAgentHome(input: {
       return moved && path.path.startsWith('../') ? { ...path, path: path.path.slice(3) } : entry;
     }) })),
     credentialPaths: spec.credentialPaths.map((entry) => entry.path),
+    credentialLinks: (spec.credentialLinks ?? []).map((entry) => entry.path),
     historySession: spec.historySession,
     upgradeHistory: spec.carryExclusions.filter((entry) => entry.upgradeHistory).map((entry) => entry.path),
     legacyCleanup: spec.legacyCleanup,

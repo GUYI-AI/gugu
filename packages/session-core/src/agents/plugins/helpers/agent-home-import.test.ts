@@ -4,7 +4,7 @@ import { dirname, join } from 'node:path';
 import { afterEach, expect, it, vi } from 'vitest';
 import { promises as fs } from 'node:fs';
 import { ensureAgentHome, resolveAgentHome } from './agent-home';
-import { AGENT_HOME_MARKER, copyAgentHomeHistory, diffAgentHome, importAgentHome, readAgentHomeMarker, reimportAgentHome, scanAgentHome } from './agent-home-import';
+import { AGENT_HOME_MARKER, copyAgentHomeHistory, diffAgentHome, importAgentHome, linkAgentHomeCredentials, readAgentHomeMarker, reimportAgentHome, scanAgentHome } from './agent-home-import';
 import type { AgentConfigRoot } from '../capabilities/session-bundle';
 
 const roots: string[] = [];
@@ -527,4 +527,23 @@ it('streams large files inside declared skill trees instead of omitting them by 
   expect(result.issues).toEqual([]);
   expect((await stat(join(home.configRoot, path))).size).toBe(size);
   expect((await diffAgentHome(home)).entries).toContainEqual(expect.objectContaining({ path, state: 'unchanged' }));
+});
+
+it('references a declared sign-in by linking it, and never replaces a sign-in made inside Gugu', async () => {
+  const { home, source } = await fixture();
+  const linked = { ...home, credentialLinks: ['auth.json', '.env'] };
+  await source('auth.json', '{"providers":{"nous":{}}}');
+  await importAgentHome(linked, { groups: new Set(['settings']) });
+  await linkAgentHomeCredentials(linked);
+  await linkAgentHomeCredentials(linked); // an existing link to the same store is kept
+  expect(await realpath(join(home.configRoot, 'auth.json'))).toBe(await realpath(join(home.userConfigRoot, 'auth.json')));
+  // A store the person does not have yet is still linked: the harness creates it in their root on first write.
+  await writeFile(join(home.configRoot, '.env'), 'KEY=written-through');
+  expect(await readFile(join(home.userConfigRoot, '.env'), 'utf8')).toBe('KEY=written-through');
+
+  const { home: other } = await fixture();
+  await mkdir(other.configRoot, { recursive: true });
+  await writeFile(join(other.configRoot, 'auth.json'), '{"signed in":"inside Gugu"}');
+  await expect(linkAgentHomeCredentials({ ...other, credentialLinks: ['auth.json'] })).rejects.toThrow(/own auth\.json/);
+  expect(await readFile(join(other.configRoot, 'auth.json'), 'utf8')).toBe('{"signed in":"inside Gugu"}');
 });

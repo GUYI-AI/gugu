@@ -30,6 +30,13 @@ export interface AgentConfigRoot {
   /** Never read, copied, hashed or returned to the renderer. */
   credentialPaths: readonly { path: string; evidence: string }[];
   /**
+   * Sign-in by reference: when the person brings their sign-in, each of these paths in the managed root becomes a
+   * link to the same path in their own root, so both read and renew one store. Declared only by a harness whose own
+   * writes keep such a link (it resolves the link and replaces the real file, and its lock follows the link); each
+   * `evidence` cites that. Every path is also a `credentialPaths` entry: it is linked, never copied.
+   */
+  credentialLinks?: readonly { path: string; evidence: string }[];
+  /**
    * 把这家的配置根挪走的环境变量名(如 `KIMI_CODE_HOME` / `CODEX_HOME` / `CLAUDE_CONFIG_DIR`)。
    *
    * ⚠️ 它必须同时在透传白名单里(这一家的 `shellEnv.passThrough`),否则咕咕算出来的路径**递不到**子进程 ——

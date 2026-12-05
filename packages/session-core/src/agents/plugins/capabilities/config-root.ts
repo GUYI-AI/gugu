@@ -38,6 +38,8 @@ export function agentHomeSegments(providerId: string, userPath: string): readonl
 export type ResolvedAgentHome = {
   importGroups: readonly AgentHomeImportGroup[];
   credentialPaths: readonly string[];
+  /** See `AgentConfigRoot.credentialLinks`: relative to the config root, linked to the person's root on a referenced sign-in. */
+  credentialLinks?: readonly string[];
   providerId: string;
   /** 把配置根挪过去的环境变量名 —— 递进子进程的就是它。 */
   envVar: string;

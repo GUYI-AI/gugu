@@ -6,7 +6,7 @@ import { eq } from 'drizzle-orm';
 import { pluginRegistry } from '@gugu/session-plugins/agents';
 import type { AgentHomeGroupId } from '@gugu/session-core/agents/plugins';
 import {
-  AGENT_HISTORY_LIMIT, AgentHomeMigrationFailure, AgentHomeSpaceError, planAgentHomeHistory, readAgentHomePending, checkAgentHomeImportSpace, diffAgentHome, importAgentHome, readAgentHomeMarker, reimportAgentHome, resolveAgentHome,
+  AGENT_HISTORY_LIMIT, AgentHomeMigrationFailure, AgentHomeSpaceError, planAgentHomeHistory, readAgentHomePending, checkAgentHomeImportSpace, diffAgentHome, importAgentHome, linkAgentHomeCredentials, readAgentHomeMarker, reimportAgentHome, resolveAgentHome,
   scanAgentHome, updateAgentHomeSource, type AgentHomeImportIssue,
 } from '@gugu/session-core/agents/plugins/helpers';
 import type { AgentHomeScan } from '@gugu/session-core/workspace-server/agent-config';
@@ -189,9 +189,12 @@ async function hasFirstInstallSource(home: AgentHome): Promise<boolean> {
 
 /**
  * Harnesses whose sign-in Gugu can reference in the person's own root (never copy): the import offers "Sign-in" for
- * them. Others sign in within Gugu.
+ * them. Codex and Claude are referenced by the host at spawn (`harness-connections.ts`); a harness that declares
+ * `credentialLinks` is referenced by links made at import. Others sign in within Gugu.
  */
-const SIGN_IN_REFERENCE: ReadonlySet<string> = new Set(['codex', 'claude']);
+const HOST_SIGN_IN_REFERENCE: ReadonlySet<string> = new Set(['codex', 'claude']);
+const offersSignInReference = (home: AgentHome, providerId: string) =>
+  HOST_SIGN_IN_REFERENCE.has(providerId) || !!home.credentialLinks?.length;
 
 async function scanResolvedAgentHome(home: AgentHome, providerId: string, name: string, upgradedOnly: boolean): Promise<AgentHomeScan | undefined> {
   // Reads observe migration state without starting or waiting for the copy/index job.
@@ -239,7 +242,7 @@ async function scanImportedAgentHome(home: AgentHome, providerId: string, name: 
   return {
     providerId, name, userRoot: home.userConfigRoot, sourceReadable,
     importedAt: scan.marker?.importedAt ?? null, needsImport: !scan.marker,
-    ...(SIGN_IN_REFERENCE.has(providerId) ? { signInReference: scan.marker?.upgradeSignIn === 'reference' } : {}),
+    ...(offersSignInReference(home, providerId) ? { signInReference: scan.marker?.upgradeSignIn === 'reference' } : {}),
     sourceUpdated: scan.sourceUpdated,
     migration,
     ...(nativeHistory ? { nativeHistory } : {}),
@@ -328,6 +331,11 @@ async function migrateUpgradeSignIn(home: AgentHome, providerId: string, reportN
       });
     return upgradeSignIn ? { upgradeSignIn } : undefined;
   }
+  // Before this upgrade the harness ran on the person's own home, so it keeps using their sign-in, now by link.
+  if (home.credentialLinks?.length) {
+    await linkAgentHomeCredentials(home);
+    return { upgradeSignIn: 'reference' as const };
+  }
   if (providerId !== 'claude' && providerId !== 'codex') return;
   const notice = await migrateOwnedHarnessAccounts(providerId, { ...process.env, ...loginShellEnv() }, true);
   reportNotice(notice);
@@ -366,7 +374,10 @@ async function importHarnessHomeOnce(home: AgentHome, providerId: string, groups
     ...(migration ? {
       upgradeSummary: upgradeImportSummary(plan, pending, cleanupIssues, failedSessions),
       afterCommit: () => migrateUpgradeSignIn(home, providerId, (nextNotice) => { notice = nextNotice; }),
-    } : signIn ? { afterCommit: async () => ({ upgradeSignIn: 'reference' as const }) } : {}),
+    } : signIn && offersSignInReference(home, providerId) ? { afterCommit: async () => {
+      await linkAgentHomeCredentials(home);
+      return { upgradeSignIn: 'reference' as const };
+    } } : {}),
   });
   if (migration && result.marker.migratedFrom === 'shared') log.info('Imported previous harness configuration', {
     providerId, sourceRoot: home.userConfigRoot, configRoot: home.configRoot, groups: result.marker.groups,

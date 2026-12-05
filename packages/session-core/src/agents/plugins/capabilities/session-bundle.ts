@@ -273,6 +273,7 @@ const agentConfigRootSchema = z
       evidence: z.string().min(1),
     }).strict()),
     credentialPaths: z.array(z.object({ path: z.string().min(1), evidence: z.string().min(1) }).strict()),
+    credentialLinks: z.array(z.object({ path: z.string().min(1), evidence: z.string().min(1) }).strict()).optional(),
     // ⚠️ **必答,但允许为空**:空数组 = 「这一家的配置根里没有派生物,全都要带」,
     //    那是个合法答案;而字段缺省 = 没人看过这一家的配置根里有什么。
     //    ❌ 别再给它 `.min(1)`:那会逼着为了满足 schema 去编一条排除项。
