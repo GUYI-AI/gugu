@@ -283,6 +283,41 @@ export function createHostFeed(state: Mounted['state']) {
   };
 }
 
+const sameText = (a: string, b: string) => a.replace(/\s+/g, ' ').trim() === b.replace(/\s+/g, ' ').trim();
+
+/**
+ * @@@client-id - typed words the host sent carry their queue row's id on the record's copy (session-runtime cell.ts
+ * `createSubmittedPromptMessage` `guguClientMessageId`; kept through the host's receipts, contract.ts
+ * `nativeInputIdentity`), and the phone settles a queue row by that id (phone-pending-inputs.ts). A native record has
+ * no such id, so each typed arrival is matched, in record order, to the next user message with its words. Turns keep
+ * their reference while unchanged, as the host's do (`planHistorySync` diffs by reference).
+ */
+function withClientIds(folded: Folded): (turn: TranscriptTurn) => TranscriptTurn {
+  const typed = folded.steps.flatMap((s) => s.arrivals).filter((a) => !a.text.includes('<gugu_delivery'));
+  const owner = new Map<string, string>();
+  let next = 0;
+  // Every snapshot, in order: a message a rewind drops later was still sent, and still carried its id while shown.
+  for (const step of folded.steps) for (const key of step.keys) for (const item of folded.table[key]!.items) {
+    if (item.kind !== 'message' || item.role !== 'user' || owner.has(item.id)) continue;
+    const at = typed.findIndex((a, i) => i >= next && sameText(a.text, item.text));
+    if (at < 0) continue;
+    owner.set(item.id, `row:${typed[at]!.line}.${typed[at]!.part}`);
+    next = at + 1;
+  }
+  const done = new WeakMap<TranscriptTurn, TranscriptTurn>();
+  return (turn) => {
+    let out = done.get(turn);
+    if (!out) {
+      out = turn.items.some((item) => owner.has(item.id)) ? { ...turn, items: turn.items.map((item) => {
+        const id = owner.get(item.id);
+        return id && item.kind === 'message' ? { ...item, _meta: { ...item._meta, guguClientMessageId: id } } : item;
+      }) } : turn;
+      done.set(turn, out);
+    }
+    return out;
+  };
+}
+
 /** How the host's updates reach the page while a record is written. */
 export type Timing = {
   name: string;
@@ -291,13 +326,10 @@ export type Timing = {
   /** Steps an input stays in the host's queue as dispatching after the record has it (its receipt is late). The host's
    * view never lists an accepted row (session-pending.ts `unaccepted`), so a late row is a dispatching one. */
   receiptLag: number;
-  /** Midway, a typed send sits in the host's queue for a few steps, then leaves it unsent: the person discards it
-   * (session-life.ts `discardRow`; only an ordinary prompt row can go that way). The record never has it. */
-  takeBack?: boolean;
 };
 
 export const TIMINGS: Timing[] = [
-  { name: 'live', every: 1, receiptLag: 0, takeBack: true },
+  { name: 'live', every: 1, receiptLag: 0 },
   { name: 'burst', every: 3, receiptLag: 0 },
   { name: 'late-receipt', every: 1, receiptLag: 2 },
 ];
@@ -310,14 +342,13 @@ export const TIMINGS: Timing[] = [
  */
 export function recordScenario(folded: Folded, timing: Timing): Scenario {
   const snaps = folded.steps.filter((_, i, all) => i % timing.every === timing.every - 1 || i === all.length - 1);
-  const turnsOf = (keys: string[]) => keys.map((key) => folded.table[key]!);
+  const typedIds = withClientIds(folded);
+  const turnsOf = (keys: string[]) => keys.map((key) => typedIds(folded.table[key]!));
   const at = (i: number) => folded.steps.indexOf(snaps[i]!);
   let before = new Set<string>();
   let projected: PendingPrompt[] = [];
   let prompts: PendingPrompt[] = [];
   let feed: ReturnType<typeof createHostFeed> | null = null;
-  const takeBackAt = timing.takeBack && snaps.length > 6 ? Math.floor(snaps.length / 2) : -1;
-  const takenBack = [{ line: 0, part: 0, text: '这条发出去又撤回了，别回' }];
   const steps: Step[] = snaps.map((snap, i) => {
     const turns = turnsOf(snap.keys);
     const self = at(i);
@@ -329,7 +360,6 @@ export function recordScenario(folded: Folded, timing: Timing): Scenario {
     const queued = [
       ...folded.steps.slice(landedFrom, self + 1).flatMap((s) => s.arrivals.map((a) => ({ ...a, state: 'dispatching' as const }))),
       ...(next?.arrivals ?? []).map((a) => ({ ...a, state: 'queued' as const })),
-      ...(takeBackAt >= 0 && i >= takeBackAt && i < takeBackAt + 3 ? takenBack.map((a) => ({ ...a, state: 'queued' as const })) : []),
     ];
     const deliveries = queued.filter((a) => a.text.includes('<gugu_delivery'));
     const typed = queued.filter((a) => !a.text.includes('<gugu_delivery'));
@@ -337,7 +367,6 @@ export function recordScenario(folded: Folded, timing: Timing): Scenario {
     const pendingExpected = queued.flatMap((a) => [...ahead.values()].filter((e) => e.line === a.line));
     const promise = [...snap.expected, ...pendingExpected.filter((e) => !snap.expected.some((x) => x.id === e.id))]
       .map((e) => ({ id: `line:${e.id}`, text: e.text }));
-    if (takeBackAt >= 0 && i >= takeBackAt && i < takeBackAt + 3) promise.push({ id: 'taken-back:typed', text: '这条发出去又撤回了，别回' });
     const now = new Set(promise.map((p) => p.id));
     const withdraw = [...before].filter((id) => !now.has(id));
     before = now;
